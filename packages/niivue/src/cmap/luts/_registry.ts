@@ -71,6 +71,7 @@ import roi_i256 from './roi_i256.json'
 import slicer3d from './slicer3d.json'
 import surface from './surface.json'
 import thermal from './thermal.json'
+import totalsegmentator from './totalsegmentator.json'
 import turbo from './turbo.json'
 import violet from './violet.json'
 import viridis from './viridis.json'
@@ -148,6 +149,7 @@ export const lutModules = {
   './slicer3d.json': slicer3d,
   './surface.json': surface,
   './thermal.json': thermal,
+  './totalsegmentator.json': totalsegmentator,
   './turbo.json': turbo,
   './violet.json': violet,
   './viridis.json': viridis,

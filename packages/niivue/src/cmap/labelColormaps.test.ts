@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import NiiVue, { type ChunkedVolumeSource } from '@/index'
+import NiiVue, { type ChunkedVolumeSource, lookupColorMap } from '@/index'
 import { devImageUrl, documentFile, niftiBytes } from '@/testing/headless'
 
 // One colormap per volume (issue #69): a label colormap (one with a `labels`
@@ -206,4 +206,16 @@ test('a v9 document with a compiled label LUT loads through the converter', asyn
     draw: 'Itksnap',
     reloaded: 'Aal labels',
   })
+})
+
+test('a bundled label table keeps its codes and cinematic materials', () => {
+  // The bundled loader used to copy only R/G/B/A/I/labels, so a shipped
+  // material table lost what the cinematic renderer and SEG code lookup need.
+  const ts = lookupColorMap('totalsegmentator')
+  const i = ts?.labels?.indexOf('kidney_left') ?? -1
+  expect(ts?.codes?.[i]).toBe('SCT:64033007/SCT:7771000')
+  expect([ts?.S?.length, ts?.surface?.length]).toEqual([
+    ts?.I.length,
+    ts?.I.length,
+  ])
 })

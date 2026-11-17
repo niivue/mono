@@ -212,6 +212,11 @@ test('a bundled label table keeps its codes and cinematic materials', () => {
   // The bundled loader used to copy only R/G/B/A/I/labels, so a shipped
   // material table lost what the cinematic renderer and SEG code lookup need.
   const ts = lookupColorMap('totalsegmentator')
+  // Rows follow TotalSegmentator v2 `total` IDs (1 spleen, 5 liver), not alphabetical order.
+  expect([1, 5].map((id) => ts?.labels?.[ts.I.indexOf(id)])).toEqual([
+    'spleen',
+    'liver',
+  ])
   const i = ts?.labels?.indexOf('kidney_left') ?? -1
   expect(ts?.codes?.[i]).toBe('SCT:64033007/SCT:7771000')
   expect([ts?.S?.length, ts?.surface?.length]).toEqual([

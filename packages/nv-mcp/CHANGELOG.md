@@ -1,3 +1,18 @@
+## 1.0.0-rc.242 (2026-11-28)
+
+### Features
+
+- **niivue:** gzip NVD documents by default ([feb9ee2c](https://github.com/niivue/mono/commit/feb9ee2c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.241
+- Updated uikit to 1.0.0-rc.244
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.241 (2026-11-27)
 
 ### Updated Dependencies

@@ -775,6 +775,24 @@ test('image-space slices refuse new boxes and circles only', () =>
     }
   }))
 
+test('a circle started on a world tile cannot be finished in image space', () =>
+  withStubs(() => {
+    const finish = (tool: string) => {
+      const nv = controller(tool)
+      press(nv, [20, 20, 0])
+      expect(nv._annotationClickStart).not.toBeNull()
+      // As when a mosaic, which stays in world space, is closed
+      nv.view = {
+        ...nv.view,
+        screenSlices: [{ axCorSag: 0, frame: {} }],
+      } as never
+      press(nv, [60, 50, 0])
+      return nv.annotations.length
+    }
+    expect(finish('circle')).toBe(0)
+    expect(finish('line')).toBe(1)
+  }))
+
 test('an existing box can still be selected on an image-space slice', () =>
   withStubs(() => {
     const nv = controller('rectangle')

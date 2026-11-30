@@ -1208,7 +1208,9 @@ export default class NiiVue extends EventTarget {
    * {@link hitTest}), orientation (`axCorSag`; `SLICE_TYPE.RENDER` marks the
    * 3D tile) and, for 2D slice tiles after their first draw, the cached
    * projection geometry (`mvpMatrix`, `planeNormal`, `planePoint`) used by
-   * {@link mmToCanvas}/{@link canvasToMM}.
+   * {@link mmToCanvas}/{@link canvasToMM}. A tile with a `frame` follows the
+   * image grid (`sliceAlignment: 'image'`): its `screen` bounds are in the
+   * frame's aligned space, not world mm.
    *
    * Each entry is a deep copy (every nested field, including `screen`,
    * `crossLines` and the geometry arrays), so the snapshot stays coherent

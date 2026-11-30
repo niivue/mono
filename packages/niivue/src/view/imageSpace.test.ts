@@ -1,14 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 import { mat4, vec3 } from 'gl-matrix'
+import { zoomPan2DAbout } from '@/math/NVTransforms'
 import { LAYOUT_DEFAULTS, SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
-import { calculateVoxelCrosshairSegments } from './NVCrosshair'
+import {
+  calculateVoxelCrosshairSegments,
+  crosshairSegments,
+} from './NVCrosshair'
 import {
   fitSlicesFromModel,
   panToShow,
   type SliceTile,
   sliceTileMatrices,
   tileVisibleWindowMM,
+  zoomExtents,
 } from './NVSliceLayout'
 import { sliceEdgeLabels } from './orientationLabels'
 
@@ -60,6 +65,7 @@ describe('image-space layout', () => {
     for (const isEqualSize of [false, true]) {
       const tiles = tilesOf(modelOf(SHEARED, { isEqualSize }))
       expect(tiles).toHaveLength(3)
+      expect(tiles.every((t) => t.frame)).toBe(true)
       const scales = tiles.flatMap((tile) => {
         const [, , w, h] = tile.leftTopWidthHeight as number[]
         const { mnMM, mxMM } = tile.screen as NonNullable<SliceTile['screen']>
@@ -127,6 +133,16 @@ test('crosshair arms follow the voxel axes and stop at the grid faces', () => {
     })
     expect(vec3.distance(i % 2 ? start : end, at)).toBeCloseTo(5, 3)
   })
+  // Both backends choose the arms here
+  const model = {
+    ...modelOf(SHEARED),
+    mm2tex,
+    scene: { crosshairPos: at },
+    scene2mm: (p: vec3) => p,
+    ui: { crosshairGap: 10 },
+  } as unknown as NVModel
+  expect(crosshairSegments(model, true)).toEqual(arms)
+  expect(crosshairSegments(model, false)).not.toEqual(arms)
 })
 
 /** Where a world point lands in a tile, as clip x and y (-1 to 1 is on screen). */
@@ -202,5 +218,91 @@ test('the visible window covers everything on screen in a tilted tile', () => {
       }
       expect(window?.filter(Boolean)).toHaveLength(2)
     }
+  }
+})
+
+test('the stored slice direction stays upright or level', () => {
+  // Shear between y and z: the sagittal tile keeps one of the two on axis
+  const edgeOnScreen = (permRAS: number[], edge: Triple) => {
+    const layout = { sliceType: SLICE_TYPE.SAGITTAL }
+    const model = modelOf(SHEARED, layout, [0, 0, 0, 1], permRAS)
+    const [tile] = tilesOf(model)
+    const at = clip(model, tile, vec3.create())
+    return vec3.subtract(at, clip(model, tile, vec3.fromValues(...edge)), at)
+  }
+  const z: Triple = [0, 0, 128]
+  const y: Triple = [0, 193.1, 64.6]
+  expect(edgeOnScreen([1, 2, 3], z)[0]).toBeCloseTo(0, 5)
+  expect(Math.abs(edgeOnScreen([1, 2, 3], y)[1])).toBeGreaterThan(0.1)
+  expect(edgeOnScreen([1, 3, 2], y)[1]).toBeCloseTo(0, 5)
+  expect(Math.abs(edgeOnScreen([1, 3, 2], z)[0])).toBeGreaterThan(0.1)
+})
+
+test('normals stay perpendicular to a surface on a sheared slice', () => {
+  const layout = { sliceType: SLICE_TYPE.AXIAL }
+  const model = modelOf(SHEARED, layout)
+  const [tile] = tilesOf(model)
+  const [, modelMatrix, normalMatrix] = sliceTileMatrices(model, tile, false)
+  const turn = (m: mat4, [x, y, z]: Triple) =>
+    vec3.fromValues(
+      m[0] * x + m[4] * y + m[8] * z,
+      m[1] * x + m[5] * y + m[9] * z,
+      m[2] * x + m[6] * y + m[10] * z,
+    )
+  const normal = turn(normalMatrix, [0.6, 0, 0.8])
+  expect(vec3.length(normal)).toBeGreaterThan(0.1)
+  for (const tangent of [
+    [0.8, 0, -0.6],
+    [0, 1, 0],
+  ] as Triple[]) {
+    expect(vec3.dot(normal, turn(modelMatrix, tangent))).toBeCloseTo(0, 5)
+  }
+})
+
+test('zoom is anchored about the volume, not a scene it is off-center in', () => {
+  const model = modelOf(SHEARED)
+  model.extentsMax = vec3.fromValues(200, 500, 300)
+  const tiles = tilesOf(model)
+  const anchor = vec3.fromValues(20, -30, 10)
+  const before = tiles.map((tile) => clip(model, tile, anchor))
+  const pan = zoomPan2DAbout(
+    model.scene.pan2Dxyzmm,
+    2.5,
+    anchor,
+    ...zoomExtents(model, tiles),
+  )
+  const zoomed = modelOf(SHEARED, {}, [...pan, 2.5])
+  tiles.forEach((tile, i) => {
+    const [x, y] = clip(zoomed, tile, anchor)
+    expect(x).toBeCloseTo(before[i][0], 4)
+    expect(y).toBeCloseTo(before[i][1], 4)
+  })
+})
+
+test('a thin volume does not clip the rest of the scene', () => {
+  const thin = grid([220, 0, 0], [0, 220, 0], [0, 30, 5])
+  for (const sliceType of [SLICE_TYPE.AXIAL, SLICE_TYPE.MULTIPLANAR]) {
+    const model = modelOf(thin, { sliceType })
+    for (const tile of tilesOf(model)) {
+      for (let c = 0; c < 8; c++) {
+        const corner = [1, 2, 4].map((bit) => (c & bit ? 200 : -200)) as Triple
+        const z = clip(model, tile, vec3.fromValues(...corner))[2]
+        expect(Math.abs(z)).toBeLessThan(1)
+      }
+    }
+  }
+})
+
+test('panToShow works in a scene a few hundred nanometers wide', () => {
+  const tiny = mat4.clone(TURNED)
+  for (let i = 0; i < 15; i++) if (i % 4 < 3) tiny[i] *= 1e-6
+  const pan = [0, 0, 0, 10]
+  const point = vec3.transformMat4(vec3.create(), [0.62, 0.62, 0.62], tiny)
+  const tiles = tilesOf(modelOf(tiny, {}, pan))
+  const after = modelOf(tiny, {}, [...panToShow(tiles, pan, point), 10])
+  for (const tile of tiles) {
+    const [x, y] = clip(after, tile, point)
+    expect(Math.abs(x)).toBeLessThan(1.001)
+    expect(Math.abs(y)).toBeLessThan(1.001)
   }
 })

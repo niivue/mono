@@ -2251,8 +2251,16 @@ export function initInteraction(ctrl: NiiVue): void {
           // (isClickToPlace), ahead of a selected shape's control points; elsewhere it drops it.
           const parked = ctrl._annotationClickStart
           ctrl._annotationClickStart = null
+          const selTile = (ctrl.view?.screenSlices ?? [])[
+            ctrl.activeTileHit.tileIndex
+          ]
+          // ponytail: boxes and circles are built on world axes, so they would
+          // look turned or stretched in image space. Allow them once shapes
+          // store their in-plane directions.
+          const isRefused = !!selTile?.frame && Annotation.isBoxTool(tool)
           ctrl._annotationClickResumed =
             !!parked &&
+            !isRefused &&
             parked.sliceType === sliceType &&
             isOnSliceOf(ctrl, parked.anchorMM, mm, depthDim)
           if (parked && ctrl._annotationClickResumed) {
@@ -2285,9 +2293,6 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           }
           // Hit-test existing shape annotations for selection
-          const selTile = (ctrl.view?.screenSlices ?? [])[
-            ctrl.activeTileHit.tileIndex
-          ]
           const selTolerance = computeTolerance(ctrl.model)
           for (const ann of ctrl.model.annotations) {
             if (!ann.shape) continue
@@ -2308,10 +2313,7 @@ export function initInteraction(ctrl: NiiVue): void {
           }
           // No selection hit — clear selection and start a new shape.
           ctrl.model._annotationSelection = null
-          // ponytail: boxes and circles are built on world axes, so they would
-          // look turned or stretched in image space. Allow them once shapes
-          // store their in-plane directions.
-          if (selTile?.frame && Annotation.isBoxTool(tool)) {
+          if (isRefused) {
             log.warn(`${tool}: not available when sliceAlignment is 'image'`)
             ctrl.drawScene()
             return

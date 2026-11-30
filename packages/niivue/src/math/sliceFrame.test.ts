@@ -125,6 +125,9 @@ describe('createSliceFrame', () => {
   test('rejects a degenerate grid', () => {
     const flat = grid([100, 0, 0], [50, 0, 0], [0, 0, 10])
     expect(createSliceFrame(flat, 0, 2)).toBeNull()
+    // Parallel off the world axes, so rounding leaves a tiny remainder
+    const parallel = grid([100, 30, 20], [50, 15, 10], [0, 0, 10])
+    expect(createSliceFrame(parallel, 0, 2)).toBeNull()
     const empty = grid([0, 0, 0], [0, 80, 0], [0, 0, 10])
     for (const plane of PLANES) {
       expect(createSliceFrame(empty, plane, 2)).toBeNull()

@@ -24,6 +24,9 @@ const PLANE_AXES = [
   [1, 2, 0],
 ] as const
 
+// Edges this close to parallel (sine of the angle) make a degenerate grid
+const FLAT = 1e-5
+
 /**
  * The frame of one slice plane, or null if the grid is degenerate.
  *
@@ -57,6 +60,11 @@ export function createSliceFrame(
   rows[kept] = vec3.normalize(vec3.create(), edges[kept])
   const skew = vec3.dot(edges[other], rows[kept])
   rows[other] = vec3.scaleAndAdd(vec3.create(), edges[other], rows[kept], -skew)
+  // Rounding leaves a tiny remainder when the edges are parallel. The test is
+  // negated so that NaN also fails.
+  if (!(vec3.length(rows[other]) > FLAT * vec3.length(edges[other]))) {
+    return null
+  }
   vec3.normalize(rows[other], rows[other])
   const normal = vec3.cross(vec3.create(), rows[h], rows[v])
   // (X, Z, Y) is an odd permutation: flip it to keep the frame right-handed
@@ -65,6 +73,7 @@ export function createSliceFrame(
 
   // A row of toAligned is a row of R S = R - (R t) n' / (n.c)
   const depth = vec3.dot(normal, edges[d])
+  if (!(Math.abs(depth) > FLAT * vec3.length(edges[d]))) return null
   const linear = mat4.create()
   for (let r = 0; r < 3; r++) {
     const slide = r === d ? 0 : vec3.dot(rows[r], edges[d]) / depth
@@ -76,7 +85,6 @@ export function createSliceFrame(
   mat4.multiply(toAligned, toAligned, linear)
   mat4.translate(toAligned, toAligned, vec3.negate(vec3.create(), center))
   const toWorld = mat4.create()
-  // NaN from a zero-length edge also fails this test
   if (
     !Array.from(toAligned).every(Number.isFinite) ||
     !mat4.invert(toWorld, toAligned)

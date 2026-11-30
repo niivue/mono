@@ -328,6 +328,27 @@ function imageSpaceLayout(model: NVModel): {
 }
 
 /**
+ * Widen a framed tile's depth, which sets its near and far planes, to hold the
+ * whole scene. The volume alone would clip meshes that reach beyond it. The
+ * in-plane bounds set the scale, so they stay.
+ */
+function fitSceneDepth(model: NVModel, tile: SliceTile): void {
+  const { mnMM, mxMM } = tile.screen as ScreenInfo
+  const m = (tile.frame as SliceFrame).toAligned
+  const d = IDX_MAP[tile.axCorSag][2]
+  let lo = m[12 + d]
+  let hi = lo
+  for (let i = 0; i < 3; i++) {
+    const a = m[4 * i + d] * model.extentsMin[i]
+    const b = m[4 * i + d] * model.extentsMax[i]
+    lo += Math.min(a, b)
+    hi += Math.max(a, b)
+  }
+  mnMM[2] = Math.min(mnMM[2], lo)
+  mxMM[2] = Math.max(mxMM[2], hi)
+}
+
+/**
  * The mesh MVP for a 2D tile when `meshThicknessOn2D` is finite and positive:
  * a slab about the displayed voxel plane (oblique when the volume is), or a
  * world plane through the crosshair when no volume is loaded. Null otherwise:
@@ -1205,6 +1226,7 @@ export function fitSlicesFromModel(
   if (image) {
     for (const tile of fit.screenSlices) {
       tile.frame = image.frames[tile.axCorSag]
+      if (tile.frame) fitSceneDepth(model, tile)
     }
   }
   if (origin[0] !== 0 || origin[1] !== 0) {
@@ -1605,8 +1627,10 @@ export function panToShow(
         point,
         window,
       )
-      // Rounding alone must not change the pan, which would emit an event
-      if (Math.hypot(...next) < 1e-4) continue
+      // Rounding alone must not change the pan, which would emit an event.
+      // Relative to the volume, as scene units are not always mm.
+      const { halfSpan } = tile.frame as SliceFrame
+      if (Math.hypot(...next) < 1e-6 * Math.max(...halfSpan)) continue
       isMoved = true
       for (let r = 0; r < 3; r++) {
         out[r] +=

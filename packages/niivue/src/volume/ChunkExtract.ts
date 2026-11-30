@@ -252,6 +252,8 @@ export interface SubVolumeBox {
   /** Outer edges in world mm (the voxels' corners, not centres). */
   minMM: Vec3f
   maxMM: Vec3f
+  /** The box's eight corners in world mm: on an oblique volume it is turned. */
+  cornersMM: Vec3f[]
 }
 
 /**
@@ -279,6 +281,7 @@ export function subVolumeBox(
   const { origin, size: dims } = region
   const minMM: Vec3f = [Infinity, Infinity, Infinity]
   const maxMM: Vec3f = [-Infinity, -Infinity, -Infinity]
+  const cornersMM: Vec3f[] = []
   // Eight corners, so an oblique volume's outline still encloses its voxels.
   for (let c = 0; c < 8; c++) {
     const mm = applyAffine(
@@ -287,12 +290,13 @@ export function subVolumeBox(
       origin[1] - 0.5 + ((c >> 1) & 1) * dims[1],
       origin[2] - 0.5 + ((c >> 2) & 1) * dims[2],
     )
+    cornersMM.push(mm)
     for (let r = 0; r < 3; r++) {
       minMM[r] = Math.min(minMM[r], mm[r])
       maxMM[r] = Math.max(maxMM[r], mm[r])
     }
   }
-  return { voxelOrigin: origin, voxelDims: dims, minMM, maxMM }
+  return { voxelOrigin: origin, voxelDims: dims, minMM, maxMM, cornersMM }
 }
 
 /**

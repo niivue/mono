@@ -233,7 +233,7 @@ export function manifestOf<I extends InstanceCore>(
     const codec = inst.native ?? CODEC_BY_TRANSFER_SYNTAX[inst.transferSyntax]
     if (!codec)
       throw new Error(
-        `transfer syntax ${inst.transferSyntax} cannot be decoded (JPEG, JPEG 2000 and JPEG-LS are supported)`,
+        `transfer syntax ${inst.transferSyntax} cannot be decoded (JPEG, JPEG 2000, JPEG-LS and some uncompressed layouts are supported)`,
       )
     if (
       level.instances.some((k) => {

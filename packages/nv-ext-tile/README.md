@@ -108,7 +108,7 @@ const slide = NVSlide.fromSource(new DicomWsiSource(index.slides[0], files, { at
   It uses the Basic or Extended Offset Table when present, and otherwise walks the items.
   Native unsigned 8/16-bit MONOCHROME1/2 and interleaved 8-bit RGB levels
   (Explicit VR Little Endian, BitsStored = BitsAllocated) use fixed-size frame
-  spans and reach NVSlide as `raw-gray` or `raw-rgb`, including hosted manifests.
+  spans and reach NVSlide as `raw-gray` or `raw-rgb`, including hosted manifests and DICOMweb.
   uint16 samples retain their precision; padded edge tiles are cropped before display.
   In a page it runs in an inlined worker that reads 1 MiB blocks (`FileReaderSync`), so
   an item walk reads each file through; without a worker (Bun, or a CSP that blocks
@@ -224,7 +224,7 @@ const slide = NVSlide.fromSource(new DicomWsiSource(index.slides[0], files, { at
 
 `indexDicomWsiMetadata(instances)` indexes DICOM-WSI from metadata alone, as a DICOMweb server returns it: PS3.18 DICOM JSON (`{"00480006": {"vr": "UL", "Value": [40]}}`) or dcmjs-naturalized objects (keyword keys, as OHIF's `displaySet.instances`). It places frames with the same code as `indexDicomWsi`, so slides, levels, sparse holes, focal planes, concatenations, spacing and bounds match; frames have no byte spans (`instance` and `frame` name each one, for WADO-RS `/frames/{n}`).
 
-- Transfer syntax: TransferSyntaxUID, else the first AvailableTransferSyntaxUID a tile codec reads, else `''` for the source to resolve. Native syntaxes are skipped, as for local files.
+- Transfer syntax: TransferSyntaxUID; else, from AvailableTransferSyntaxUID, the first a tile codec reads, Explicit VR Little Endian, the first not refused, or the first; `''` (the source resolves it) when neither is stated. Native levels are indexed or skipped as local files' are.
 - ICC profile: `iccProfile.bulkDataURI` to fetch, or `data` when inline.
 - No DimensionOrganizationType and no per-frame positions (or per-frame groups left as bulk data) means implicit TILED_FULL order, as for local files.
 - One call indexes at most 2 x 2^22 frames; instances past that are skipped.
@@ -246,6 +246,7 @@ const slide = NVSlide.fromSource(source)
 - A level whose metadata states no transfer syntax costs one frame request in `open` (all levels at once), which reads the syntax from the bytes. A server that refuses it (HTTP 400, 406 or 415) is assumed to serve JPEG Baseline; other errors fail the open.
 - JPEG tiles are requested in their stored transfer syntax (a server asked for plain `image/jpeg` may send lossless JPEG, which Safari cannot decode).
 - JPEG 2000 and JPEG-LS tiles are requested untranscoded (`transfer-syntax=*`); a tile the server transcoded anyway is refused.
+- Native tiles are requested as `application/octet-stream` in Explicit VR Little Endian; one that is not the exact frame size (plus DICOM's pad byte) is refused. The metadata must state the syntax: raw bytes cannot be sniffed.
 - `fetch` (a `SlideFetch`) serves every request to `seriesUrl`'s origin, the transfer-syntax
   sniff included; a URL on another origin uses `globalThis.fetch`, so credentials never leave
   the series' origin. `dispose()` aborts fetches in flight; later reads reject AbortError.

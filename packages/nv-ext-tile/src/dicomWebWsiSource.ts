@@ -8,7 +8,8 @@ import type {
   SlideTileSource,
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
-import type { DicomJsonSlide } from './dicomJson'
+import { nativeFrameBytes } from './dicomIndex'
+import type { DicomJsonInstance, DicomJsonSlide } from './dicomJson'
 import { levelMaps } from './dicomOrientation'
 import { manifestOf } from './dicomWsiSource'
 import { parseMultipartRelated } from './multipart'
@@ -222,30 +223,31 @@ export class DicomWebWsiSource implements SlideTileSource {
     _label: string,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    const { frames } = this.slide.levels[
+    const { frames, tileWidth, tileHeight } = this.slide.levels[
       level.index
     ] as DicomJsonSlide['levels'][number]
     const map = this.maps[level.index] as Int32Array
     const slot = map[tile.y * level.columns + tile.x] as number
     if (!(slot >= 0)) throw new Error(`no frame for tile ${tile.x},${tile.y}`)
-    const sop = (
-      this.slide.instances[frames.instance[slot] as number] as { id: string }
-    ).id
+    const inst = this.slide.instances[
+      frames.instance[slot] as number
+    ] as DicomJsonInstance
     const ts = level.transferSyntaxUid
     const isJp2 = level.codec === 'image/jp2'
     const isJls = level.codec === 'image/jls'
     const response = await this.seriesFetch(
-      frameUrl(this.series, sop, frames.frame[slot] as number),
+      frameUrl(this.series, inst.id, frames.frame[slot] as number),
       {
         headers: {
           // JPEG 2000 / JPEG-LS: ask for the stored bytes; the checks below
           // refuse a server that transcodes anyway rather than mis-decoding.
           // JPEG: name the stored syntax, else a server may pick its own
           // default (IDC's proxy sends lossless JPEG, which Safari cannot decode).
+          // Native: likewise, as raw bytes.
           Accept:
             isJp2 || isJls
               ? ANY_SYNTAX
-              : `multipart/related; type="image/jpeg"${ts ? `; transfer-syntax=${ts}` : ''}`,
+              : `multipart/related; type="${inst.native ? 'application/octet-stream' : 'image/jpeg'}"${ts ? `; transfer-syntax=${ts}` : ''}`,
         },
         signal: this.signalOf(signal),
       },
@@ -256,6 +258,13 @@ export class DicomWebWsiSource implements SlideTileSource {
       throw new Error('WSI tile is not JPEG 2000 (the server transcoded it)')
     if (isJls && sofMarker(frame) !== 0xf7)
       throw new Error('WSI tile is not JPEG-LS (the server transcoded it)')
+    if (inst.native) {
+      const size = nativeFrameBytes(inst, tileWidth, tileHeight)
+      // An odd-length frame may keep DICOM's pad byte.
+      if (frame.length !== size && frame.length !== size + (size % 2))
+        throw new Error(`WSI tile has ${frame.length} bytes, not ${size}`)
+      return frame.subarray(0, size)
+    }
     return frame
   }
 

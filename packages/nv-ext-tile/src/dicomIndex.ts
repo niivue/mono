@@ -227,7 +227,7 @@ export const T = {
   itemEnd: tagOf(0xfffe, 0xe00d),
   sequenceEnd: tagOf(0xfffe, 0xe0dd),
 }
-/** Top-level attributes instanceGeometry reads, by tag: their DICOM JSON keywords. */
+/** Top-level attributes instanceGeometry and nativeCodec read, by tag: their DICOM JSON keywords. */
 export const TEXT_KEYWORDS: Record<number, string> = {
   [T.transferSyntax]: 'TransferSyntaxUID',
   [T.imageType]: 'ImageType',
@@ -246,6 +246,9 @@ export const NUMBER_KEYWORDS: Record<number, string> = {
   [T.frames]: 'NumberOfFrames',
   [T.rows]: 'Rows',
   [T.columns]: 'Columns',
+  [T.samplesPerPixel]: 'SamplesPerPixel',
+  [T.planar]: 'PlanarConfiguration',
+  [T.bitsAllocated]: 'BitsAllocated',
   [T.bitsStored]: 'BitsStored',
   [T.pixelRepresentation]: 'PixelRepresentation',
   [T.rescaleIntercept]: 'RescaleIntercept',
@@ -266,10 +269,6 @@ const TOP_TAGS = new Set([
   T.absentLab,
   T.eot,
   T.eotLengths,
-  // Native pixel layout (levels and associated images).
-  T.samplesPerPixel,
-  T.planar,
-  T.bitsAllocated,
 ])
 // Each two-letter VR by its bytes, so walk allocates no string per element.
 const VR_NAMES: string[] = []
@@ -1055,7 +1054,7 @@ async function indexInstance(
       length: 0,
     }
     if (u32(b, pixel + 8) === UNDEFINED_LENGTH) {
-      await frameSpans(info, b, pixel, top, readAt)
+      await frameSpans(info, b, pixel, top, attributes.number, readAt)
       image.offset = info.offset[0] as number
       image.length = info.length[0] as number
       return image
@@ -1085,7 +1084,7 @@ async function indexInstance(
     }
     return image
   }
-  await frameSpans(info, b, pixel, top, readAt)
+  await frameSpans(info, b, pixel, top, attributes.number, readAt)
   return info
 }
 
@@ -1115,12 +1114,50 @@ function spacingOf<C>(
     : undefined
 }
 
+/** The tile codec of a native level's frames; throws Skip for a layout none reads. */
+export function nativeCodec(
+  instance: InstanceCore,
+  number: Record<number, number>,
+): 'raw-gray' | 'raw-rgb' {
+  const bits = number[T.bitsAllocated]
+  const samples = number[T.samplesPerPixel]
+  const grey =
+    samples === 1 &&
+    ['MONOCHROME1', 'MONOCHROME2'].includes(instance.photometric)
+  const rgb =
+    samples === 3 &&
+    instance.photometric === 'RGB' &&
+    bits === 8 &&
+    // Type 1C: some writers omit it for interleaved RGB.
+    (number[T.planar] ?? 0) === 0
+  if (
+    instance.transferSyntax !== '1.2.840.10008.1.2.1' ||
+    (bits !== 8 && bits !== 16) ||
+    instance.bitsStored !== bits ||
+    instance.signed ||
+    !(grey || rgb)
+  )
+    throw new Skip(
+      'uncompressed',
+      'native levels require unsigned 8/16-bit monochrome or interleaved 8-bit RGB',
+    )
+  return rgb ? 'raw-rgb' : 'raw-gray'
+}
+
+/** Bytes of one native frame (bitsStored is 8 or 16, the allocated bits). */
+export const nativeFrameBytes = (
+  { native, bitsStored }: InstanceCore,
+  width: number,
+  height: number,
+): number => width * height * (native === 'raw-rgb' ? 3 : bitsStored / 8)
+
 /** Fill `info.offset`/`info.length` from native or encapsulated pixel data. */
 async function frameSpans(
   info: InstanceInfo,
   b: Uint8Array,
   pixel: number,
   top: Map<number, Element>,
+  number: Record<number, number>,
   readAt: ReadAt,
 ): Promise<void> {
   const { frameCount, offset, length } = info
@@ -1130,41 +1167,14 @@ async function frameSpans(
     throw new Skip('malformed', `Pixel Data has VR ${vr}`)
   const pixelLength = u32(b, pixel + 8)
   if (pixelLength !== UNDEFINED_LENGTH) {
-    const view = new DataView(b.buffer, b.byteOffset, b.length)
-    const n = (tag: number) => {
-      const e = top.get(tag)
-      return e ? numberOf(b, view, e) : undefined
-    }
     const { instance, tileWidth, tileHeight } = info
-    const bits = n(T.bitsAllocated)
-    const samples = n(T.samplesPerPixel)
-    const grey =
-      samples === 1 &&
-      ['MONOCHROME1', 'MONOCHROME2'].includes(instance.photometric)
-    const rgb =
-      samples === 3 &&
-      instance.photometric === 'RGB' &&
-      bits === 8 &&
-      // Type 1C: some writers omit it for interleaved RGB.
-      (n(T.planar) ?? 0) === 0
-    if (
-      instance.transferSyntax !== '1.2.840.10008.1.2.1' ||
-      (bits !== 8 && bits !== 16) ||
-      instance.bitsStored !== bits ||
-      instance.signed ||
-      !(grey || rgb)
-    )
-      throw new Skip(
-        'uncompressed',
-        'native levels require unsigned 8/16-bit monochrome or interleaved 8-bit RGB',
-      )
-    const frameBytes = tileWidth * tileHeight * (rgb ? 3 : 1) * (bits / 8)
+    instance.native = nativeCodec(instance, number)
+    const frameBytes = nativeFrameBytes(instance, tileWidth, tileHeight)
     if (
       pixelLength < frameCount * frameBytes ||
       pixel + 12 + pixelLength > size
     )
       throw new Skip('malformed', 'native pixel data is short')
-    instance.native = rgb ? 'raw-rgb' : 'raw-gray'
     for (let f = 0; f < frameCount; f++) {
       offset[f] = pixel + 12 + f * frameBytes
       length[f] = frameBytes

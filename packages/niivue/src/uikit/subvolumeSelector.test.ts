@@ -307,6 +307,9 @@ describe('UIKitSubvolumeSelector.attach', () => {
     canvas.dispatchEvent(axial())
     await settle()
     expect(got[0]?.voxelDims).toEqual([4, 4, 1])
+    const corners = got[0]?.cornersMM
+    expect(corners).toHaveLength(8)
+    expect(host.focusBox).toMatchObject({ cornersMM: corners })
     // Hovering the coronal view previews the depth, fainter.
     host.canvasToMM = () => vox(2, 2, 7)
     canvas.dispatchEvent(coronal('pointermove'))
@@ -316,6 +319,7 @@ describe('UIKitSubvolumeSelector.attach', () => {
     canvas.dispatchEvent(rightClick('pointermove', { clientX: 5 }))
     expect(host.focusBox?.color[3]).toBe(1)
     expect(host.focusBox?.max[2]).toBe(-23)
+    expect(host.focusBox).toMatchObject({ cornersMM: corners })
     host.canvasToMM = () => vox(2, 2, 6)
     canvas.dispatchEvent(coronal())
     expect(got[1]?.voxelOrigin).toEqual([1, 2, 3])

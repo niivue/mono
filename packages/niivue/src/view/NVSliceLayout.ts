@@ -1628,9 +1628,11 @@ export function panToShow(
         window,
       )
       // Rounding alone must not change the pan, which would emit an event.
-      // Relative to the volume, as scene units are not always mm.
+      // Scene units are not always mm, so this is relative to the volume's size
+      // and to the point, as float32 error grows away from the origin.
       const { halfSpan } = tile.frame as SliceFrame
-      if (Math.hypot(...next) < 1e-6 * Math.max(...halfSpan)) continue
+      const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
+      if (Math.hypot(...next) < 1e-6 * reach) continue
       isMoved = true
       for (let r = 0; r < 3; r++) {
         out[r] +=

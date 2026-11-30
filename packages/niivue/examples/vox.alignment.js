@@ -67,7 +67,7 @@ aboutBtn.onclick = () => {
   )
 }
 
-imageSelect.onchange = async () => {
+async function loadImage() {
   await nv1.removeAllMeshes()
   if (imageSelect.value === 'oblique') {
     await nv1.loadVolumes([{ url: '/volumes/fs/T1_oblique.nii.gz' }])
@@ -82,6 +82,15 @@ imageSelect.onchange = async () => {
     await nv1.loadVolumes([{ url: '/volumes/shear.nii.gz' }])
   } else {
     await nv1.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
+  }
+}
+// One load at a time, so a slower one cannot replace a newer choice
+imageSelect.onchange = async () => {
+  imageSelect.disabled = true
+  try {
+    await loadImage()
+  } finally {
+    imageSelect.disabled = false
   }
 }
 

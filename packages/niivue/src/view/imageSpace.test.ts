@@ -306,3 +306,20 @@ test('panToShow works in a scene a few hundred nanometers wide', () => {
     expect(Math.abs(y)).toBeLessThan(1.001)
   }
 })
+
+test('scrolling a volume far from the origin does not change the pan', () => {
+  const far = grid([19, 4, 3], [-4, 19, 2], [-3, -3, 19])
+  for (const [i, offset] of [150, -200, 300].entries()) far[12 + i] += offset
+  const at = (z: number) =>
+    vec3.transformMat4(vec3.create(), [0.83, 0.79, z], far)
+  const layout = { sliceType: SLICE_TYPE.AXIAL }
+  const tiles = tilesOf(modelOf(far, layout))
+  // Scene pan is float32
+  const pan = new Float32Array([0, 0, 0, 4])
+  pan.set(panToShow(tiles, pan, at(0.5)))
+  const start = Array.from(pan.subarray(0, 3))
+  expect(start).not.toEqual([0, 0, 0])
+  for (let step = 0; step <= 200; step++) {
+    expect(panToShow(tiles, pan, at(step / 200))).toEqual(start as Triple)
+  }
+})

@@ -219,13 +219,7 @@ export class UIKitSubvolumeSelector {
       this.outline(null)
       return null
     }
-    this.outline({
-      min: box.minMM,
-      max: box.maxMM,
-      cornersMM: box.cornersMM,
-      color: this.color,
-      thickness: this.thickness,
-    })
+    this.show(box)
     const selection = {
       ...box,
       subVolume: extractSubVolume(vol, box.voxelOrigin, box.voxelDims),
@@ -245,11 +239,15 @@ export class UIKitSubvolumeSelector {
   }
 
   private faint(box: SubVolumeBox): void {
+    this.show(box, [this.color[0], this.color[1], this.color[2], 0.5])
+  }
+
+  private show(box: SubVolumeBox, color = this.color): void {
     this.outline({
       min: box.minMM,
       max: box.maxMM,
       cornersMM: box.cornersMM,
-      color: [this.color[0], this.color[1], this.color[2], 0.5],
+      color,
       thickness: this.thickness,
     })
   }
@@ -380,13 +378,7 @@ export class UIKitSubvolumeSelector {
       this.depthPreview = false
       const vol = host.volumes[0]
       const picked = vol && subVolumeBox(vol, face.a, face.b)
-      if (picked)
-        this.outline({
-          min: picked.minMM,
-          max: picked.maxMM,
-          color: this.color,
-          thickness: this.thickness,
-        })
+      if (picked) this.show(picked)
     }
   }
 

@@ -1137,7 +1137,7 @@ export default class NVGlview {
       // A zero radius is either crosshairWidth: 0 or a degenerate tile; both
       // mean there is nothing to draw.
       if (chRadiusMM > 0) {
-        this.crosshairRenderer.update(md, chRadiusMM)
+        this.crosshairRenderer.update(md, chRadiusMM, !!tile.frame)
         this.crosshairRenderer.draw(
           gl,
           mvpMatrix as Float32Array,
@@ -1148,7 +1148,8 @@ export default class NVGlview {
         const hiddenAlpha = hiddenArmAlpha(
           md.mesh.xRay,
           tile.axCorSag,
-          md.volumes[0]?.oblique_angle ?? 0,
+          // Image-space arms lie in the slice, so it does not hide them
+          tile.frame ? 0 : (md.volumes[0]?.oblique_angle ?? 0),
         )
         if (hiddenAlpha > 0) {
           this.crosshairRenderer.drawXRay(
@@ -1349,6 +1350,8 @@ export default class NVGlview {
           md.layout,
           md.ui.orientationTextPosition,
           ltwh,
+          undefined,
+          tile.frame,
         )) {
           labels.push(
             this.fontRenderer.buildText(

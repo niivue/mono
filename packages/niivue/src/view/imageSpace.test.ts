@@ -1,0 +1,206 @@
+import { describe, expect, test } from 'bun:test'
+import { mat4, vec3 } from 'gl-matrix'
+import { LAYOUT_DEFAULTS, SLICE_TYPE } from '@/NVConstants'
+import type NVModel from '@/NVModel'
+import { calculateVoxelCrosshairSegments } from './NVCrosshair'
+import {
+  fitSlicesFromModel,
+  panToShow,
+  type SliceTile,
+  sliceTileMatrices,
+  tileVisibleWindowMM,
+} from './NVSliceLayout'
+import { sliceEdgeLabels } from './orientationLabels'
+
+type Triple = [number, number, number]
+
+/** tex2mm from the mm edges of the whole grid, centered on the origin. */
+function grid(i: Triple, j: Triple, k: Triple): mat4 {
+  const o = [0, 1, 2].map((r) => -(i[r] + j[r] + k[r]) / 2)
+  return mat4.fromValues(
+    ...([i, j, k].flatMap((e) => [...e, 0]).concat(o, 1) as Parameters<
+      typeof mat4.fromValues
+    >),
+  )
+}
+
+// dev-images shear.nii.gz: a gantry-tilted CT
+const SHEARED = grid([147.6, 0, 0], [0, 193.1, 64.6], [0, 0, 128])
+// Sagittal slices turned 12.5 degrees in plane, like a typical MPRAGE
+const [C, S] = [Math.cos(0.218), Math.sin(0.218)]
+const TURNED = grid([170, 0, 0], [0, 256 * C, 256 * S], [0, -256 * S, 256 * C])
+
+const WORLD = { isRadiological: false }
+
+function modelOf(
+  tex2mm: mat4,
+  layout = {},
+  pan = [0, 0, 0, 1],
+  permRAS = [1, 2, 3],
+): NVModel {
+  return {
+    isSpatialViewHidden: () => false,
+    extentsMin: vec3.fromValues(-200, -200, -200),
+    extentsMax: vec3.fromValues(200, 200, 200),
+    tex2mm,
+    volumes: [{ permRAS }],
+    layout: { ...LAYOUT_DEFAULTS, sliceAlignment: 'image', ...layout },
+    scene: { pan2Dxyzmm: pan },
+    ui: {},
+  } as unknown as NVModel
+}
+
+const tilesOf = (model: NVModel): SliceTile[] =>
+  fitSlicesFromModel(model, [900, 600], 0).screenSlices.filter(
+    (t) => t.axCorSag < SLICE_TYPE.MULTIPLANAR,
+  )
+
+describe('image-space layout', () => {
+  test('keeps one mm scale in every tile of a sheared volume', () => {
+    for (const isEqualSize of [false, true]) {
+      const tiles = tilesOf(modelOf(SHEARED, { isEqualSize }))
+      expect(tiles).toHaveLength(3)
+      const scales = tiles.flatMap((tile) => {
+        const [, , w, h] = tile.leftTopWidthHeight as number[]
+        const { mnMM, mxMM } = tile.screen as NonNullable<SliceTile['screen']>
+        return [w / (mxMM[0] - mnMM[0]), h / (mxMM[1] - mnMM[1])]
+      })
+      for (const scale of scales) expect(scale).toBeCloseTo(scales[0], 3)
+    }
+  })
+
+  test('a single tile spans its slice, not the whole scene', () => {
+    const layout = {
+      sliceType: SLICE_TYPE.AXIAL,
+      isSingleViewFillCanvas: false,
+    }
+    const [{ screen }] = tilesOf(modelOf(SHEARED, layout))
+    expect(screen?.fovMM[0]).toBeCloseTo(147.6, 3)
+    expect(screen?.fovMM[1]).toBeCloseTo(Math.hypot(193.1, 64.6), 3)
+  })
+
+  test('only frames layouts that follow the voxel grid', () => {
+    const framed = (layout: object) =>
+      tilesOf(modelOf(SHEARED, layout)).some((t) => t.frame)
+    expect(framed({})).toBe(true)
+    expect(framed({ sliceType: SLICE_TYPE.AXIAL })).toBe(true)
+    expect(framed({ sliceAlignment: 'world' })).toBe(false)
+    expect(framed({ mosaicString: 'A 0 C 0' })).toBe(false)
+    const customLayout = [{ sliceType: 0, position: [0, 0, 1, 1] }]
+    expect(framed({ customLayout })).toBe(false)
+  })
+})
+
+test('edge letters add a second letter when the tile is turned', () => {
+  const labels = (tex2mm: mat4, sliceType: number) => {
+    const [tile] = tilesOf(modelOf(tex2mm, { sliceType }))
+    return sliceEdgeLabels(sliceType, WORLD, tile.frame)
+  }
+  expect(labels(TURNED, SLICE_TYPE.SAGITTAL)).toEqual({
+    left: 'PI',
+    right: 'AS',
+    top: 'SP',
+    bottom: 'IA',
+  })
+  const straight = grid([170, 0, 0], [0, 256, 0], [0, 0, 256])
+  for (const plane of [0, 1, 2]) {
+    expect(labels(straight, plane)).toEqual(
+      sliceEdgeLabels(plane, WORLD) as NonNullable<
+        ReturnType<typeof sliceEdgeLabels>
+      >,
+    )
+  }
+})
+
+test('crosshair arms follow the voxel axes and stop at the grid faces', () => {
+  const mm2tex = mat4.create()
+  mat4.invert(mm2tex, SHEARED)
+  const frac = [0.2, 0.6, 0.9] as Triple
+  const at = vec3.transformMat4(vec3.create(), frac, SHEARED)
+  const arms = calculateVoxelCrosshairSegments(SHEARED, mm2tex, at, 10)
+  arms.forEach(([start, end], i) => {
+    const axis = Math.floor(i / 2)
+    // The end away from the crosshair is on a face; other axes do not change
+    const far = vec3.transformMat4(vec3.create(), i % 2 ? end : start, mm2tex)
+    frac.forEach((f, a) => {
+      expect(far[a]).toBeCloseTo(a === axis ? i % 2 : f, 4)
+    })
+    expect(vec3.distance(i % 2 ? start : end, at)).toBeCloseTo(5, 3)
+  })
+})
+
+/** Where a world point lands in a tile, as clip x and y (-1 to 1 is on screen). */
+function clip(model: NVModel, tile: SliceTile, point: vec3): vec3 {
+  const [mvp] = sliceTileMatrices(model, tile, false)
+  return vec3.transformMat4(vec3.create(), point, mvp)
+}
+
+test('panToShow brings a point into every tile of a sheared volume', () => {
+  for (const f of [
+    [0.95, 0.9, 0.05],
+    [0.1, 0.02, 0.97],
+  ] as Triple[]) {
+    const point = vec3.transformMat4(vec3.create(), f, SHEARED)
+    const pan = [0, 0, 0, 3]
+    const before = modelOf(SHEARED, {}, pan)
+    const tiles = tilesOf(before)
+    const offscreen = tiles.filter((tile) => {
+      const [x, y] = clip(before, tile, point)
+      return Math.abs(x) > 1 || Math.abs(y) > 1
+    })
+    expect(offscreen.length).toBeGreaterThan(0)
+    const next = panToShow(tiles, pan, point)
+    const after = modelOf(SHEARED, {}, [...next, 3])
+    for (const tile of tiles) {
+      const [x, y] = clip(after, tile, point)
+      expect(Math.abs(x)).toBeLessThan(1.001)
+      expect(Math.abs(y)).toBeLessThan(1.001)
+    }
+    // Already visible: the pan stays exactly as it is
+    expect(panToShow(tiles, [...next, 3], point)).toEqual(next)
+  }
+})
+
+test('panToShow settles when several planes are sheared', () => {
+  // One pass leaves this point outside a tile
+  const m = grid([143.5, 33.7, 27.7], [39.7, 201.9, -15], [-22, 29.9, 123.6])
+  const layout = { multiplanarType: 1 }
+  const pan = [19.9, -41.7, -28.1, 7.8]
+  const point = vec3.transformMat4(vec3.create(), [0.28, 0.31, 0.18], m)
+  const tiles = tilesOf(modelOf(m, layout, pan, [3, 1, 2]))
+  const next = [...panToShow(tiles, pan, point), pan[3]]
+  const after = modelOf(m, layout, next, [3, 1, 2])
+  for (const tile of tiles) {
+    const [x, y] = clip(after, tile, point)
+    expect(Math.abs(x)).toBeLessThan(1.001)
+    expect(Math.abs(y)).toBeLessThan(1.001)
+  }
+})
+
+test('the visible window covers everything on screen in a tilted tile', () => {
+  for (const tex2mm of [SHEARED, TURNED]) {
+    const model = modelOf(tex2mm, {}, [12, -9, 20, 2])
+    for (const tile of tilesOf(model)) {
+      const window = tileVisibleWindowMM(tile, model.scene.pan2Dxyzmm)
+      const [mvp] = sliceTileMatrices(model, tile, false)
+      const inverse = mat4.create()
+      mat4.invert(inverse, mvp)
+      const center = clip(model, tile, vec3.create())
+      for (const x of [-1, 0.3, 1]) {
+        for (const y of [-1, 0.5, 1]) {
+          const p = vec3.transformMat4(
+            vec3.create(),
+            [x, y, center[2]],
+            inverse,
+          )
+          window?.forEach((w, axis) => {
+            if (!w) return
+            expect(p[axis]).toBeGreaterThan(w.minMM - 1e-2)
+            expect(p[axis]).toBeLessThan(w.maxMM + 1e-2)
+          })
+        }
+      }
+      expect(window?.filter(Boolean)).toHaveLength(2)
+    }
+  }
+})

@@ -1,8 +1,9 @@
-import { vec3 } from 'gl-matrix'
+import { type mat4, vec3 } from 'gl-matrix'
 import * as NVShapes from '@/mesh/NVShapes'
 import { generateNormals } from '@/mesh/normals'
 import { packVertices } from '@/mesh/vertexFormat'
 import * as NVConstants from '@/NVConstants'
+import type NVModel from '@/NVModel'
 
 const CYLINDER_SIDES = 20
 const CYLINDER_ENDCAPS = true
@@ -105,6 +106,54 @@ export function calculateCrosshairSegments(
       vec3.fromValues(center[0], center[1], hi[2]),
     ],
   ]
+}
+
+/**
+ * {@link calculateCrosshairSegments} along the voxel axes of a volume, ending
+ * at the faces of its grid. In an image-space tile, the two arms in the slice
+ * show where the other planes cut it.
+ */
+export function calculateVoxelCrosshairSegments(
+  tex2mm: mat4,
+  mm2tex: mat4,
+  crosshairMM: vec3,
+  gap: number,
+): [vec3, vec3][] {
+  const frac = vec3.transformMat4(vec3.create(), crosshairMM, mm2tex)
+  const halfGap = gap / 2
+  return [0, 1, 2].flatMap((axis): [vec3, vec3][] => {
+    const i = axis * 4
+    const dir = vec3.fromValues(tex2mm[i], tex2mm[i + 1], tex2mm[i + 2])
+    const length = vec3.length(dir)
+    vec3.normalize(dir, dir)
+    const at = (mm: number) =>
+      vec3.scaleAndAdd(vec3.create(), crosshairMM, dir, mm)
+    // As above, no arm runs backward when the crosshair is off the grid
+    const lo = Math.min(-frac[axis] * length, -halfGap)
+    const hi = Math.max((1 - frac[axis]) * length, halfGap)
+    return [
+      [at(lo), at(-halfGap)],
+      [at(halfGap), at(hi)],
+    ]
+  })
+}
+
+/** The arms to draw on a tile: along voxel axes in image space, else world axes. */
+export function crosshairSegments(
+  model: NVModel,
+  isImageSpace: boolean,
+): [vec3, vec3][] {
+  const { extentsMin, extentsMax, scene, ui, tex2mm, mm2tex } = model
+  if (isImageSpace && tex2mm && mm2tex) {
+    const mm = vec3.clone(model.scene2mm(scene.crosshairPos) as vec3)
+    return calculateVoxelCrosshairSegments(tex2mm, mm2tex, mm, ui.crosshairGap)
+  }
+  return calculateCrosshairSegments(
+    extentsMin,
+    extentsMax,
+    scene.crosshairPos,
+    ui.crosshairGap,
+  )
 }
 
 export function shouldCullCylinder(cylIdx: number, sliceType: number): boolean {

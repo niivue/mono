@@ -1,6 +1,6 @@
-import { panFollowCrosshair2D } from '@/math/NVTransforms'
+import type { vec3 } from 'gl-matrix'
 import type NiiVueGPU from '@/NVControlBase'
-import { everyTileWindowMM } from '@/view/NVSliceLayout'
+import { panToShow } from '@/view/NVSliceLayout'
 
 /**
  * Event emitters for interaction-driven camera changes (mouse/keyboard rotate,
@@ -46,9 +46,10 @@ export function emitPan2DChange(ctrl: NiiVueGPU): void {
  * off the tiles, mutates the scene, and emits the same `pan2Dxyzmm` change
  * event as every other pan mutation.
  *
- * The window is `everyTileWindowMM` over `view.screenSlices`: the tiles of the
- * last rendered layout, each with the current pan and zoom applied, reduced to
- * the interval every tile agrees on. Reading the tiles rather than the scene
+ * `panToShow` works this out from `view.screenSlices`: the tiles of the last
+ * rendered layout, each with the current pan and zoom applied. For world tiles
+ * that is `everyTileWindowMM`, the interval every tile agrees on; image-space
+ * tiles each use their own axes. Reading the tiles rather than the scene
  * extents is what makes "visible" mean visible: a filled single view or
  * equal-size multiplanar shows more world than the data, and the crosshair is
  * not off-window merely for being past the data edge. Before the first render
@@ -67,8 +68,7 @@ export function applyPanFollowsCrosshair(ctrl: NiiVueGPU): boolean {
   const pan = model.scene.pan2Dxyzmm
   if (!(pan[3] > 1)) return false
   const mm = model.scene2mm(model.scene.crosshairPos)
-  const window = everyTileWindowMM(ctrl.view?.screenSlices ?? [], pan)
-  const next = panFollowCrosshair2D(pan, mm, window)
+  const next = panToShow(ctrl.view?.screenSlices ?? [], pan, mm as vec3)
   if (next[0] === pan[0] && next[1] === pan[1] && next[2] === pan[2]) {
     return false
   }

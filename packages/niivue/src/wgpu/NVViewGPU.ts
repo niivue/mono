@@ -1387,7 +1387,7 @@ export default class NVView {
         if (pipeline) {
           crosshairSlot++
           chDrawn = true
-          this.crosshairRenderer.update(md, chRadiusMM, chSlot)
+          this.crosshairRenderer.update(md, chRadiusMM, chSlot, !!tile.frame)
           this.crosshairRenderer.draw(
             device,
             pass,
@@ -1404,7 +1404,8 @@ export default class NVView {
           const hiddenAlpha = hiddenArmAlpha(
             md.mesh.xRay,
             tile.axCorSag,
-            md.volumes[0]?.oblique_angle ?? 0,
+            // Image-space arms lie in the slice, so it does not hide them
+            tile.frame ? 0 : (md.volumes[0]?.oblique_angle ?? 0),
           )
           const hiddenTile = i + screenSlices.length
           const hiddenPipeline = this.meshXRayPipelines?.phong
@@ -1673,6 +1674,8 @@ export default class NVView {
           md.layout,
           md.ui.orientationTextPosition,
           ltwh,
+          undefined,
+          tile.frame,
         )) {
           labels.push(
             this.fontRenderer.buildText(

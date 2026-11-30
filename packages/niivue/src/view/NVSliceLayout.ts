@@ -211,6 +211,20 @@ export function slicePanUV(
   return [pan[map[0]], pan[map[1]], pan[3] ?? 1]
 }
 
+/** World directions of a framed tile's [-U, +U, +V, -V], along its slice. */
+export function tileAxisDirections(
+  axCorSag: number,
+  frame: SliceFrame,
+): number[][] {
+  const m = frame.toWorld
+  const [u, v] = [IDX_MAP[axCorSag][0], IDX_MAP[axCorSag][1]].map((axis) => [
+    m[4 * axis],
+    m[4 * axis + 1],
+    m[4 * axis + 2],
+  ])
+  return [u.map((x) => -x), u, v, v.map((x) => -x)]
+}
+
 /** {@link slicePanUV} for a tile: a framed tile turns the world pan into its space. */
 export function tilePanUV(
   tile: SliceTile,
@@ -1491,6 +1505,10 @@ export type VisibleWindowMM = [
  * ortho bounds and `panU`, which mirrors what lands on the left of the screen
  * but leaves the world-mm interval identical.
  *
+ * The window of an image-space tile is turned from the world axes, so this
+ * returns the box around its corners on the displayed slice: it can cover more
+ * than is on screen, never less.
+ *
  * Only the two in-plane axes get a window. The depth axis is left `null`
  * because a slice tile shows a plane there, not a range; callers that want the
  * slice position already have it from `tile.sliceMM` or the crosshair.
@@ -1508,10 +1526,41 @@ export function tileVisibleWindowMM(
   tile: SliceTile,
   pan2Dxyzmm: ArrayLike<number> = [0, 0, 0, 1],
 ): VisibleWindowMM | null {
+  const aligned = alignedWindow(tile, pan2Dxyzmm)
+  if (!aligned || !tile.frame) return aligned
+  // Corners of the window on the displayed slice, as a box on the world axes
+  const [h, v, d] = IDX_MAP[tile.axCorSag]
+  const [winH, winV] = [aligned[h], aligned[v]]
+  const out: VisibleWindowMM = [null, null, null]
+  if (!winH || !winV) return out
+  const { toAligned, toWorld, center } = tile.frame
+  const point = tile.planePoint ?? center
+  const depth = vec3.transformMat4(vec3.create(), point, toAligned)[d]
+  const corners = [winH.minMM, winH.maxMM].flatMap((mmH) =>
+    [winV.minMM, winV.maxMM].map((mmV) => {
+      const corner = vec3.create()
+      corner[h] = mmH
+      corner[v] = mmV
+      corner[d] = depth
+      return vec3.transformMat4(corner, corner, toWorld)
+    }),
+  )
+  for (const axis of [h, v]) {
+    const mm = corners.map((corner) => corner[axis])
+    out[axis] = { minMM: Math.min(...mm), maxMM: Math.max(...mm) }
+  }
+  return out
+}
+
+/** The tile's window on its own axes: world axes, or aligned ones when framed. */
+function alignedWindow(
+  tile: SliceTile,
+  pan2Dxyzmm: ArrayLike<number>,
+): VisibleWindowMM | null {
   const map = IDX_MAP[tile.axCorSag]
   if (!map || !tile.screen || tile.space === 'global3d') return null
   const { mnMM, mxMM } = tile.screen
-  const pan = slicePanUV(pan2Dxyzmm, tile.axCorSag)
+  const pan = tilePanUV(tile, pan2Dxyzmm)
   // A zero or non-finite zoom would blow the window up to infinity; treat it
   // the same 1:1 way the MVP does.
   const zoom = Number.isFinite(pan[2]) && pan[2] > 0 ? pan[2] : 1
@@ -1521,6 +1570,52 @@ export function tileVisibleWindowMM(
     const half = Math.abs(mxMM[i] - mnMM[i]) / (2 * zoom)
     if (!Number.isFinite(centre) || !Number.isFinite(half)) continue
     out[map[i]] = { minMM: centre - half, maxMM: centre + half }
+  }
+  return out
+}
+
+/**
+ * The pan that keeps a point visible in every 2D tile, for
+ * pan-follows-crosshair. World tiles share their axes, so one move suits them
+ * all. Image-space tiles are moved one at a time along their own axes. When
+ * more than one plane is sheared, one tile's move can push the point out of
+ * another, so this repeats. Two passes were enough in every random affine tried.
+ */
+export function panToShow(
+  tiles: SliceTile[],
+  pan: ArrayLike<number>,
+  pointMM: vec3,
+): [number, number, number] {
+  const framed = tiles.filter((tile) => tile.frame)
+  if (framed.length === 0) {
+    const window = everyTileWindowMM(tiles, pan)
+    return NVTransforms.panFollowCrosshair2D(pan, pointMM, window)
+  }
+  const out: [number, number, number] = [pan[0], pan[1], pan[2]]
+  for (let pass = 0; pass < 4; pass++) {
+    let isMoved = false
+    for (const tile of framed) {
+      const { toAligned, toWorld } = tile.frame as SliceFrame
+      const current = [...out, pan[3]]
+      const window = alignedWindow(tile, current)
+      if (!window) continue
+      const point = vec3.transformMat4(vec3.create(), pointMM, toAligned)
+      const next = NVTransforms.panFollowCrosshair2D(
+        [0, 0, 0, pan[3]],
+        point,
+        window,
+      )
+      // Rounding alone must not change the pan, which would emit an event
+      if (Math.hypot(...next) < 1e-4) continue
+      isMoved = true
+      for (let r = 0; r < 3; r++) {
+        out[r] +=
+          toWorld[r] * next[0] +
+          toWorld[4 + r] * next[1] +
+          toWorld[8 + r] * next[2]
+      }
+    }
+    if (!isMoved) break
   }
   return out
 }

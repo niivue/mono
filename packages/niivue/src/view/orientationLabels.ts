@@ -1,13 +1,33 @@
+import type { SliceFrame } from '@/math/sliceFrame'
 import type { OrientationTextPosition } from '@/NVTypes'
 import {
   isSliceMirrored,
   type SliceOrientationSettings,
   slice2DTransform,
+  tileAxisDirections,
 } from './NVSliceLayout'
 
+// A world axis gets a letter when the direction leans at least 10 degrees to it
+const MIN_LEAN = Math.sin((10 * Math.PI) / 180)
+
+/** Letters for a world direction, nearest axis first (`A`, or `AI` when tilted). */
+function directionLetters(direction: ArrayLike<number>): string {
+  const length = Math.hypot(direction[0], direction[1], direction[2])
+  return ['RL', 'AP', 'SI']
+    .map((pair, i) => ({
+      letter: pair[direction[i] < 0 ? 1 : 0],
+      lean: Math.abs(direction[i]) / length,
+    }))
+    .sort((a, b) => b.lean - a.lean)
+    .filter((axis, i) => i === 0 || axis.lean >= MIN_LEAN)
+    .map((axis) => axis.letter)
+    .join('')
+}
+
 /**
- * The anatomical direction at each edge of a 2D slice tile, as the single
- * letters the orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`).
+ * The anatomical direction at each edge of a 2D slice tile, as the letters the
+ * orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`). A tilted image-space tile
+ * can have more than one letter at an edge, such as `AI`.
  */
 export type SliceEdgeLabels = {
   left: string
@@ -31,13 +51,16 @@ export type SliceEdgeLabels = {
 export function sliceEdgeLabels(
   axCorSag: number,
   layout: SliceOrientationSettings,
+  frame?: SliceFrame,
 ): SliceEdgeLabels | null {
   // [-U, +U, +V, -V] letters: left, right, top, bottom when unmirrored
-  const letters = [
-    ['L', 'R', 'A', 'P'],
-    ['L', 'R', 'S', 'I'],
-    ['P', 'A', 'S', 'I'],
-  ][axCorSag]
+  const letters = frame
+    ? tileAxisDirections(axCorSag, frame).map(directionLetters)
+    : [
+        ['L', 'R', 'A', 'P'],
+        ['L', 'R', 'S', 'I'],
+        ['P', 'A', 'S', 'I'],
+      ][axCorSag]
   if (!letters) return null
   const [lo, hi, top, bottom] = letters
   const mirrored = isSliceMirrored(axCorSag, layout)
@@ -82,14 +105,19 @@ export function orientationTextPlacements(
   position: OrientationTextPosition,
   ltwh: ArrayLike<number>,
   margin = 4,
+  frame?: SliceFrame,
 ): OrientationTextPlacement[] {
-  const edges = sliceEdgeLabels(axCorSag, layout)
+  const edges = sliceEdgeLabels(axCorSag, layout, frame)
   if (!edges) return []
   const [left, top, width, height] = [ltwh[0], ltwh[1], ltwh[2], ltwh[3]]
   if (position === 'corner') {
     return [
       {
-        text: edges.left + edges.top,
+        // A space keeps letter groups apart: `AI SA`, not `AISA`
+        text:
+          edges.left.length + edges.top.length > 2
+            ? `${edges.left} ${edges.top}`
+            : edges.left + edges.top,
         x: left + margin,
         y: top + margin,
         anchorX: 0,

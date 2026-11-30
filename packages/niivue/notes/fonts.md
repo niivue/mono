@@ -26,14 +26,21 @@ For example, a minimal CJK showcase using the open-source
 [Noto Sans Simplified Chinese](https://fonts.google.com/noto/specimen/Noto+Sans+SC?preview.script=Hans):
 
 ```
-msdf-atlas-gen -font NotoSansSC-Regular.ttf -charset charset.txt -pxrange 2 -dimensions 512 256 -format png -json Poem.json -imageout Poem.png
+msdf-atlas-gen -font NotoSansSC-Regular.ttf -charset charset.txt -type msdf \
+  -size 40 -emrange 0.4 -errorcorrection distance-fast -square4 -yorigin bottom \
+  -nokerning -format png -json Poem.json -imageout raw.png
+zopflipng --iterations=15 --filters=01234mepb raw.png Poem.png
 ```
 
 `charset.txt` should contain the glyphs to include, e.g.:
 
 ```
-"\"\\ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890!`?'.,;:()[]{}<>|/@^$-%+=#_&~*天地玄黄麻雀虽小"
+"\"\\ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890!`?'.,;:()[]{}<>|/@^$-%+=#_&~*°±²³µμ天地玄黄麻雀虽小"
 ```
+
+Include the unit symbols `°±²³µμ` if the font has them. These settings were
+tuned on Ubuntu Medium, so check each new font at the sizes you use. A large
+charset (CJK) needs a larger atlas, so check its size and GPU memory too.
 
 **Preferred: host on a CDN and fetch on demand.** Upload the resulting
 `.json` + `.png` to a CORS-enabled host and load them via
@@ -61,13 +68,17 @@ below).
 
 The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu).
 Its range reaches 0.2 em either side of the edge, so small text is antialiased
-and an outline within it is one grown copy, otherwise eight offset copies.
+and an outline within it is one grown copy, otherwise eight offset copies. A
+wider range makes large text less accurate. 40 px keeps plain text closer to
+the font's shapes than the old 57 px atlas up to 47 device px, for similar GPU
+memory. `distance-fast` removes a dark dot seen inside the 4 of a 28 px atlas;
+`distance-full` falls back to it unless you add `-noscanline`.
 `charset.txt` is ASCII plus `°±²³µμ` (both U+00B5 and U+03BC). Write the result
 to `packages/uikit/src/fonts/ubuntu.{png,json}`, then review the render references.
 
 ```
 msdf-atlas-gen -font Ubuntu-Medium.ttf -charset charset.txt -type msdf -emrange 0.4 \
-  -size 40 -errorcorrection distance-full -square4 -yorigin bottom -format png -json raw.json -imageout raw.png
+  -size 40 -errorcorrection distance-fast -square4 -yorigin bottom -format png -json raw.json -imageout raw.png
 jq 'del(.kerning, .atlas.distanceRangeMiddle) | walk(if type == "number" then (. * 1e5 | round) / 1e5 else . end)' \
   raw.json > ubuntu.json
 zopflipng --iterations=15 --filters=01234mepb raw.png ubuntu.png

@@ -1,3 +1,4 @@
+import { ubuntu } from '../src/assets/fonts/index.ts'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
 
@@ -78,9 +79,17 @@ volumeSelect.onchange = async () => {
 // as the GPU texture source, so the atlas texture loads lazily when
 // the view next renders.
 await populateFromManifest(fontSelect, FONT_BASE, 'font')
+// "Ubuntu" is the bundled font shown at start, not the manifest's older copy.
+if (fontSelect.options.length > 1) fontSelect.value = 'Ubuntu'
 fontSelect.onchange = async () => {
+  if (fontSelect.value === 'Ubuntu') return nv1.setFont(ubuntu)
   const base = FONT_BASE + fontSelect.value
-  await nv1.setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+  fontSelect.disabled = true // so a slow download cannot replace a later choice
+  await nv1
+    .setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+    .finally(() => {
+      fontSelect.disabled = false
+    })
 }
 // --- Colormaps -----------------------------------------------------
 // Lazy-load: populate the dropdown from the manifest but only fetch

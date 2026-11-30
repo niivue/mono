@@ -27,9 +27,8 @@ export interface TextLayoutOptions {
   /** Shift perpendicular to the text direction, in pixels (positive = above line). */
   liftPx?: number
   /**
-   * Outline (halo) width in screen pixels; 0 (default) draws no outline.
-   * Past the atlas's distance range it is drawn as eight offset copies, which
-   * show at large widths.
+   * Outline (halo) width in screen pixels; 0 (default) draws no outline. Wider
+   * than the atlas encodes, it is eight offset copies, which show when large.
    */
   outlineWidthPx?: number
   /**

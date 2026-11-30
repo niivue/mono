@@ -871,7 +871,7 @@ export type UIConfig = {
   rulerTickWidth: number
   /** Measurement ruler minor tick half-length in canvas pixels (majors 2x, end caps 3x). Default 6. */
   rulerTickLength: number
-  /** Least on-screen spacing between measurement ruler ticks, in canvas pixels. Ticks stay 2 CSS pixels clear of each other, so 0 is as close as that allows (up to 200 ticks). Default 12. */
+  /** Least on-screen spacing between measurement ruler ticks, in canvas pixels; 0 ticks every unit, up to 200 ticks. Ticks stay at least 2 CSS pixels clear. Default 12. */
   rulerTickGap: number
   /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined). Default 'boxed'. */
   rulerLabelStyle: RulerLabelStyle

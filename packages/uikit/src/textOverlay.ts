@@ -17,10 +17,9 @@ import {
 /** One piece of text to draw: the string plus its layout pose. */
 export type UIKitTextItem = TextLayoutOptions & { str: string }
 
-// The halo outline is drawn behind the fill in the same draw. Where the atlas
-// encodes distances that far out, it is one copy the shader grows. Past them
-// the field is flat and would fill the quad, so a narrow-range atlas (most
-// community fonts) or a wide outline on small text gets eight offset copies.
+// Halo copies go behind the fill: one the shader grows if the atlas encodes
+// distances that far out, else eight offset ones. Past the encoded distances
+// the field is flat and would fill the quad.
 const GROWN: ReadonlyArray<readonly [number, number]> = [[0, 0]]
 const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -65,13 +64,12 @@ export function layoutTextItems(
   items.forEach((item, i) => {
     const fill = fills[i]
     const w = item.outlineWidthPx ?? 0
-    const offsets = halos[i]
-    if (offsets.length > 0) {
-      const grow = offsets === GROWN ? w : 0
+    if (w > 0) {
+      const grow = halos[i] === GROWN ? w : 0
       const [r, g, b, a] =
         item.outlineColor ?? autoOutlineColor(item.color ?? [1, 1, 1, 1])
       // Recoloured copies of the one layout: position at 0, colour at 8, grow at 15.
-      for (const [ox, oy] of offsets) {
+      for (const [ox, oy] of halos[i]) {
         const dx = ox * w
         const dy = oy * w
         glyphs.set(fill, at)

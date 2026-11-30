@@ -53,10 +53,9 @@ a slide pane takes the same keys from its host's `overlayStyle`, plus
 `rulerWidth` for the line. `rulerTickWidth` is the tick width in canvas px (0,
 the default, matches the line). `rulerTickLength` is a minor tick's
 half-length (default 6 canvas px) and `rulerTickGap` the least spacing between
-ticks (default 12 canvas px). Ticks always stay 2 CSS px clear of each other,
-so 0 draws them as close as that allows, up to 200 ticks. `rulerLabelStyle`
-is `'boxed'` (upright on a backing box, the default) or `'along'` (turned
-along the line, outlined).
+ticks (default 12 canvas px; 0 ticks every unit, up to 200 ticks). Ticks stay
+at least 2 CSS px clear. `rulerLabelStyle` is `'boxed'` (upright on a
+backing box, the default) or `'along'` (turned along the line, outlined).
 `rulerFontSize` sizes the length label in CSS px, tick numbers half that (0,
 the default, follows the UI font).
 

@@ -105,10 +105,11 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
 
 // MSDF text, for uikit's overlays and NiiVue core's labels alike. One instanced
 // quad per glyph (FLOATS_PER_GLYPH floats: rect, uv rect, colour, then atlas
-// range, sin and cos - 1 of a rotation about the rect's top-left, and the px the
-// shape grows by). All-zero rotation floats are exactly unrotated. The quad
-// grows by that and an antialiased edge, as far as the atlas padding allows. The anti-aliasing range comes from
-// screen-space derivatives, so glyphs stay sharp at any scale or angle.
+// range, sin and cos - 1 of a rotation about the rect's top-left, and px to grow
+// by). All-zero rotation floats are exactly unrotated. Quads grow that plus 1 px
+// where the atlas has padding (a space's rect and uv are 0). The anti-aliasing
+// range comes from screen-space derivatives, so glyphs stay sharp at any scale
+// or angle.
 
 export const GL_TEXT_VERT = `#version 300 es
 precision highp float;
@@ -130,17 +131,15 @@ void main() {
   if (vIdx == 1) { pos.x = 1.0; }
   else if (vIdx == 2) { pos.y = 1.0; }
   else if (vIdx == 3) { pos = vec2(1.0); }
-  float pxPerTexel = max(glyphRect.z / max(glyphUvRect.z * texSize.x, 1e-6), 1e-6);
-  float spareTexels = max(glyphParams.x * 0.5 - 1.0, 0.0);
-  float pad = min((glyphParams.w + 1.0) / pxPerTexel, spareTexels);
-  vec2 side = pos * 2.0 - 1.0;
-  vec2 local = pos * glyphRect.zw + side * pad * pxPerTexel;
+  vec2 spare = max(glyphParams.x * 0.5 - 1.0, 0.0) / max(glyphUvRect.zw * texSize, 1e-6);
+  pos += (pos * 2.0 - 1.0) * min((glyphParams.w + 1.0) / max(glyphRect.zw, 1e-6), spare);
+  vec2 local = pos * glyphRect.zw;
   float s = glyphParams.y;
   float c1 = glyphParams.z;
   vec2 pixelPos = glyphRect.xy + local + vec2(c1 * local.x - s * local.y, s * local.x + c1 * local.y);
   vec2 ndc = (pixelPos / canvasSize) * 2.0 - 1.0;
   gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
-  vUv = glyphUvRect.xy + pos * glyphUvRect.zw + side * pad / texSize;
+  vUv = glyphUvRect.xy + pos * glyphUvRect.zw;
   vColor = glyphColor;
   vAtlasRange = glyphParams.x;
   vGrow = glyphParams.w;
@@ -210,18 +209,16 @@ fn vertex_main(
     else if (vIdx == 2u) { pos.y = 1.0; }
     else if (vIdx == 3u) { pos = vec2f(1.0); }
     let texSize = vec2f(textureDimensions(fontTex));
-    let pxPerTexel = max(glyph.rect.z / max(glyph.uvRect.z * texSize.x, 1e-6), 1e-6);
-    let spareTexels = max(glyph.distanceRange * 0.5 - 1.0, 0.0);
-    let pad = min((glyph.grow + 1.0) / pxPerTexel, spareTexels);
-    let side = pos * 2.0 - 1.0;
-    let local = pos * glyph.rect.zw + side * pad * pxPerTexel;
+    let spare = max(glyph.distanceRange * 0.5 - 1.0, 0.0) / max(glyph.uvRect.zw * texSize, vec2f(1e-6));
+    pos += (pos * 2.0 - 1.0) * min((glyph.grow + 1.0) / max(glyph.rect.zw, vec2f(1e-6)), spare);
+    let local = pos * glyph.rect.zw;
     let s = glyph.rotSin;
     let c1 = glyph.rotCosMinus1;
     let pixelPos = glyph.rect.xy + local + vec2f(c1 * local.x - s * local.y, s * local.x + c1 * local.y);
     let ndc = (pixelPos / u.canvasSize) * 2.0 - 1.0;
     var out: VertexOutput;
     out.position = vec4f(ndc.x, -ndc.y, 0.0, 1.0);
-    out.uv = glyph.uvRect.xy + pos * glyph.uvRect.zw + side * pad / texSize;
+    out.uv = glyph.uvRect.xy + pos * glyph.uvRect.zw;
     out.color = glyph.color;
     out.atlasRange = glyph.distanceRange;
     out.grow = glyph.grow;

@@ -59,22 +59,19 @@ below).
 
 ## Rebuilding the bundled atlas
 
-The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu),
-every glyph. Its range reaches 0.4 em either side of the edge, so text is
-antialiased at small sizes and the text shaders can draw an outline as one
-grown copy (`layoutTextItems`). An atlas with a narrower range still works: its
-outlines use eight offset copies. `parseFont` trims the range's padding from the
-glyph boxes. `charset.txt` holds the glyphs in
-`ubuntu.json`: ASCII plus `°±²³µμ` (both U+00B5 and U+03BC). Write the result to
-`packages/uikit/src/fonts/ubuntu.{png,json}`, then review the render references.
+The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu).
+Its range reaches 0.4 em either side of the edge, so small text is antialiased
+and an outline within it is one grown copy, otherwise eight offset copies.
+`charset.txt` is ASCII plus `°±²³µμ` (both U+00B5 and U+03BC). Write the result
+to `packages/uikit/src/fonts/ubuntu.{png,json}`, then review the render references.
 
 ```
 msdf-atlas-gen -font Ubuntu-Medium.ttf -charset charset.txt -type msdf -emrange 0.8 \
-  -size 28 -square4 -yorigin bottom -format png -json ubuntu.json -imageout raw.png
+  -size 28 -square4 -yorigin bottom -format png -json raw.json -imageout raw.png
+jq 'del(.kerning, .atlas.distanceRangeMiddle) | walk(if type == "number" then (. * 1e5 | round) / 1e5 else . end)' \
+  raw.json > ubuntu.json
 zopflipng --iterations=15 --filters=01234mepb raw.png ubuntu.png
-bunx nx run uikit:format
 ```
 
-Keep PNG compression lossless (zopflipng, oxipng and ImageOptim's lossless mode
-are fine). The type is `msdf` because it has no alpha channel: in an `mtsdf` atlas
-alpha is distance, which image decoding and optimizers can corrupt.
+Compress the PNG losslessly. Use `msdf`, not `mtsdf`: image decoding and
+optimizers can corrupt the distances in `mtsdf`'s alpha.

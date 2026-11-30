@@ -1,3 +1,34 @@
+## 1.0.0-rc.243 (2026-11-30)
+
+### Fixes
+
+- **nv-mcp:** edit_measurements refuses ends in no common slice ([9c402076](https://github.com/niivue/mono/commit/9c402076))
+
+### Refactors
+
+- ⚠️  **niivue:** neutral names for the overlay hook types ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- ⚠️  **niivue:** one live-wire cost, cornerstone's LivewireScissors ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- ⚠️  drag-mode measurements and angles are annotations ([861807e0](https://github.com/niivue/mono/commit/861807e0))
+- ⚠️  **uikit:** stand alone, with root, controls and niivue entries ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- ⚠️  core draws annotations; one annotation event; drop annotationMergesOverlaps ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Breaking Changes
+
+- **niivue:** neutral names for the overlay hook types  ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- **niivue:** one live-wire cost, cornerstone's LivewireScissors  ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- drag-mode measurements and angles are annotations  ([861807e0](https://github.com/niivue/mono/commit/861807e0))
+- **uikit:** stand alone, with root, controls and niivue entries  ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- core draws annotations; one annotation event; drop annotationMergesOverlaps  ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.242
+- Updated uikit to 1.0.0-rc.245
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.242 (2026-11-28)
 
 ### Features

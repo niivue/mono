@@ -1,3 +1,35 @@
+## 1.0.0-rc.245 (2026-11-30)
+
+### Features
+
+- **uikit:** UIKitCanvasHost runs uikit on a bare WebGL2 or WebGPU canvas ([81e8788b](https://github.com/niivue/mono/commit/81e8788b))
+- µ ° ± ² ³ in the bundled font; unit labels read µm, mm², µm² ([aa1053a8](https://github.com/niivue/mono/commit/aa1053a8))
+
+### Fixes
+
+- **uikit:** check:standalone passes in a coloured terminal ([d7c1b5f9](https://github.com/niivue/mono/commit/d7c1b5f9))
+- **uikit:** UIKitCanvasHost gives overlays and the clear the whole canvas ([3c4838da](https://github.com/niivue/mono/commit/3c4838da))
+- **uikit:** import uikit's own overlay frame type where core's was renamed ([5b19c884](https://github.com/niivue/mono/commit/5b19c884))
+
+### Refactors
+
+- ⚠️  NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+- ⚠️  **uikit:** stand alone, with root, controls and niivue entries ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- ⚠️  core draws annotations; one annotation event; drop annotationMergesOverlaps ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Breaking Changes
+
+- NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue  ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+  import the slide helpers, UIKitSlideMinimapOverlay,
+  UIKitDrawingSlices and UIKitSubvolumeSelector from '@niivue/niivue/uikit'
+  (was '@niivue/uikit/niivue'). The uikit demo pages are at /demo-uikit/.
+- **uikit:** stand alone, with root, controls and niivue entries  ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- core draws annotations; one annotation event; drop annotationMergesOverlaps  ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.244 (2026-11-28)
 
 ### Updated Dependencies

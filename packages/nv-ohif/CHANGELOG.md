@@ -1,3 +1,42 @@
+## 1.0.0-rc.284 (2026-11-30)
+
+### Fixes
+
+- **nv-ohif:** canvas labels follow the calibration of the series a pane shows ([ae61edbb](https://github.com/niivue/mono/commit/ae61edbb))
+- **nv-ohif:** mode exit drops study state that outlived its panes ([78a18dbc](https://github.com/niivue/mono/commit/78a18dbc))
+
+### Refactors
+
+- ⚠️  NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+- ⚠️  **niivue:** neutral names for the overlay hook types ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- ⚠️  **niivue:** one live-wire cost, cornerstone's LivewireScissors ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- ⚠️  **uikit:** stand alone, with root, controls and niivue entries ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- ⚠️  **nv-ohif:** drop the R1 toolbar buttons no mode ships ([f2acc549](https://github.com/niivue/mono/commit/f2acc549))
+- ⚠️  core draws annotations; one annotation event; drop annotationMergesOverlaps ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Breaking Changes
+
+- NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue  ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+  import the slide helpers, UIKitSlideMinimapOverlay,
+  UIKitDrawingSlices and UIKitSubvolumeSelector from '@niivue/niivue/uikit'
+  (was '@niivue/uikit/niivue'). The uikit demo pages are at /demo-uikit/.
+- **niivue:** neutral names for the overlay hook types  ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- **niivue:** one live-wire cost, cornerstone's LivewireScissors  ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- **uikit:** stand alone, with root, controls and niivue entries  ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- **nv-ohif:** drop the R1 toolbar buttons no mode ships  ([f2acc549](https://github.com/niivue/mono/commit/f2acc549))
+- core draws annotations; one annotation event; drop annotationMergesOverlaps  ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.242
+- Updated nv-ext-drawing to 1.0.0-rc.244
+- Updated nv-ext-tile to 1.0.0-rc.151
+- Updated uikit to 1.0.0-rc.245
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.283 (2026-11-28)
 
 ### Updated Dependencies

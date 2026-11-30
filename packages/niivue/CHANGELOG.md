@@ -1,3 +1,56 @@
+## 1.0.0-rc.242 (2026-11-30)
+
+### Features
+
+- **uikit:** UIKitCanvasHost runs uikit on a bare WebGL2 or WebGPU canvas ([81e8788b](https://github.com/niivue/mono/commit/81e8788b))
+- µ ° ± ² ³ in the bundled font; unit labels read µm, mm², µm² ([aa1053a8](https://github.com/niivue/mono/commit/aa1053a8))
+
+### Fixes
+
+- **niivue:** a hidden selected annotation draws no handles ([e6902e14](https://github.com/niivue/mono/commit/e6902e14))
+- **uikit:** UIKitCanvasHost gives overlays and the clear the whole canvas ([3c4838da](https://github.com/niivue/mono/commit/3c4838da))
+- **niivue:** measured lines have no translucent band, and fewer ticks when short ([b76ce911](https://github.com/niivue/mono/commit/b76ce911))
+- **niivue:** a measured line's end handle edits it at any length too ([7574bad7](https://github.com/niivue/mono/commit/7574bad7))
+- **niivue:** documents saved with mergesOverlaps: false still keep annotations apart ([8737b7c9](https://github.com/niivue/mono/commit/8737b7c9))
+- **niivue:** a measured line keeps its length on a tilted slice and at any size ([0c56a54f](https://github.com/niivue/mono/commit/0c56a54f))
+
+### Refactors
+
+- ⚠️  **niivue:** core text reads uikit's font model ([9ace4e65](https://github.com/niivue/mono/commit/9ace4e65))
+- ⚠️  NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+- ⚠️  **niivue:** neutral names for the overlay hook types ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- ⚠️  **niivue:** one live-wire cost, cornerstone's LivewireScissors ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- ⚠️  drag-mode measurements and angles are annotations ([861807e0](https://github.com/niivue/mono/commit/861807e0))
+- ⚠️  **uikit:** stand alone, with root, controls and niivue entries ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- ⚠️  core draws annotations; one annotation event; drop annotationMergesOverlaps ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Breaking Changes
+
+- **niivue:** core text reads uikit's font model  ([9ace4e65](https://github.com/niivue/mono/commit/9ace4e65))
+  FontMetrics (NVFontData.metrics) is uikit's
+  UIKitFontMetrics. Build a custom font's metrics with parseFont from
+  @niivue/uikit. ipyniivue drops set_font (a Map cannot cross the JSON
+  bridge); use set_font_from_url.
+- NiiVue's uikit widgets move into @niivue/niivue/uikit; uikit drops niivue  ([2f1650c3](https://github.com/niivue/mono/commit/2f1650c3))
+  import the slide helpers, UIKitSlideMinimapOverlay,
+  UIKitDrawingSlices and UIKitSubvolumeSelector from '@niivue/niivue/uikit'
+  (was '@niivue/uikit/niivue'). The uikit demo pages are at /demo-uikit/.
+- **niivue:** neutral names for the overlay hook types  ([62a272a7](https://github.com/niivue/mono/commit/62a272a7))
+- **niivue:** one live-wire cost, cornerstone's LivewireScissors  ([8355b9fe](https://github.com/niivue/mono/commit/8355b9fe))
+- drag-mode measurements and angles are annotations  ([861807e0](https://github.com/niivue/mono/commit/861807e0))
+- **uikit:** stand alone, with root, controls and niivue entries  ([8cdb8fde](https://github.com/niivue/mono/commit/8cdb8fde))
+- core draws annotations; one annotation event; drop annotationMergesOverlaps  ([28eeba2c](https://github.com/niivue/mono/commit/28eeba2c))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.245
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.241 (2026-11-28)
 
 ### Features

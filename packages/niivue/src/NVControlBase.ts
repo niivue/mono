@@ -94,6 +94,7 @@ import {
   NUM_CLIP_PLANE,
   normalizeInset,
   normalizeRotation2D,
+  normalizeSliceAlignment,
   normalizeVolumeRenderMode,
   type OVERLAY_ALPHA_BLEND,
   type OVERLAY_COLOR_BLEND,
@@ -160,6 +161,7 @@ import type {
   SaveVolumeOptions,
   SignalAnnotation,
   SignalSidecar,
+  SliceAlignment,
   SyncOpts,
   VectorAnnotation,
   ViewHitTest,
@@ -1406,6 +1408,27 @@ export default class NiiVue extends EventTarget {
     const value = v ?? null
     this.model.layout.isSagittalNoseLeft = value
     this.emit('change', { property: 'isSagittalNoseLeft', value })
+    this.drawScene()
+  }
+
+  /**
+   * What 2D slice tiles line up with. `'world'` looks along a world axis, so
+   * the slices of an oblique volume look turned and foreshortened. `'image'`
+   * lines up with the background volume's voxel grid: distances within a slice
+   * stay true, voxels keep their physical size, and slices stay in place while
+   * scrolling. If the grid is sheared (e.g. a gantry-tilted CT), some slices
+   * are parallelograms, and geometry away from the slice is drawn sheared.
+   * Mosaic, custom, multi-instance, 3D and mesh-only views ignore this.
+   * @default 'world'
+   * @example nv1.sliceAlignment = 'image'
+   */
+  get sliceAlignment(): SliceAlignment {
+    return this.model.layout.sliceAlignment
+  }
+  set sliceAlignment(v: SliceAlignment) {
+    const value = normalizeSliceAlignment(v)
+    this.model.layout.sliceAlignment = value
+    this.emit('change', { property: 'sliceAlignment', value })
     this.drawScene()
   }
 

@@ -1065,21 +1065,7 @@ export default class NVView {
         tile.space !== 'global3d' &&
         tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
       ) {
-        const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-        const pan = NVSliceLayout.slicePanUV(md.scene.pan2Dxyzmm, tile.axCorSag)
-        const mvp2d = NVTransforms.calculateMvpMatrix2D(
-          ltwh,
-          screen.mnMM,
-          screen.mxMM,
-          tile.azimuth as number,
-          tile.elevation as number,
-          NVSliceLayout.isSliceMirrored(tile.axCorSag, md.layout),
-          md.volumes[0]?.obliqueRAS,
-          undefined,
-          pan,
-          true,
-          tile.clipRot,
-        )
+        const mvp2d = NVSliceLayout.sliceTileMatrices(md, tile, true)
         mvpMatrix = mvp2d[0]
         normalMatrix = mvp2d[2]
         rayDir = mvp2d[3]

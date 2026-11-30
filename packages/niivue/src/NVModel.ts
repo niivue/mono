@@ -234,6 +234,11 @@ export default class NVModel {
       ...(options.isSagittalNoseLeft !== undefined && {
         isSagittalNoseLeft: options.isSagittalNoseLeft,
       }),
+      ...(options.sliceAlignment !== undefined && {
+        sliceAlignment: NVConstants.normalizeSliceAlignment(
+          options.sliceAlignment,
+        ),
+      }),
       ...(options.rotation2D !== undefined && {
         rotation2D: NVConstants.normalizeRotation2D(options.rotation2D),
       }),

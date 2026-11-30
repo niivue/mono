@@ -1582,8 +1582,7 @@ function pinchPointer(
   const camera = pinchCamera(
     pinch,
     touchDistance(touches),
-    ctrl.model.extentsMin,
-    ctrl.model.extentsMax,
+    ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
     ctrl.model.interaction.isYoked3DTo2DZoom,
   )
   if (camera.pan2Dxyzmm) {
@@ -3348,8 +3347,7 @@ export function initInteraction(ctrl: NiiVue): void {
           ctrl.model.scene.pan2Dxyzmm,
           zoom,
           mm,
-          ctrl.model.extentsMin,
-          ctrl.model.extentsMax,
+          ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
         )
         ctrl.model.scene.pan2Dxyzmm[3] = zoom
         ctrl.model.scene.pan2Dxyzmm[0] = pan[0]

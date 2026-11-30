@@ -1,6 +1,11 @@
 import type { LineData } from '@niivue/uikit'
-import { type mat4, vec3, vec4 } from 'gl-matrix'
+import { mat4, vec3, vec4 } from 'gl-matrix'
 import * as NVTransforms from '@/math/NVTransforms'
+import {
+  commonHalfSpan,
+  createSliceFrame,
+  type SliceFrame,
+} from '@/math/sliceFrame'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type {
@@ -29,6 +34,8 @@ export type SliceTile = {
   showLabels?: boolean
   /** Clockwise clip-space turn of a 2D tile (see {@link slice2DTransform}); absent is 0. */
   clipRot?: Rotation2D
+  /** Set on 2D tiles drawn in image space; absent means world-aligned. */
+  frame?: SliceFrame
   // Cached during render loop for fast interactive picking
   mvpMatrix?: mat4
   planeNormal?: vec3
@@ -204,6 +211,108 @@ export function slicePanUV(
   return [pan[map[0]], pan[map[1]], pan[3] ?? 1]
 }
 
+/** {@link slicePanUV} for a tile: a framed tile turns the world pan into its space. */
+export function tilePanUV(
+  tile: SliceTile,
+  pan: ArrayLike<number>,
+): [number, number, number] {
+  if (!tile.frame) return slicePanUV(pan, tile.axCorSag)
+  const m = tile.frame.toAligned
+  const turned = [0, 1, 2].map(
+    (r) => m[r] * pan[0] + m[4 + r] * pan[1] + m[8 + r] * pan[2],
+  )
+  return slicePanUV([...turned, pan[3]], tile.axCorSag)
+}
+
+/**
+ * A laid-out 2D tile's [mvp, model, normal, rayDir]. Both backends and picking
+ * build their matrices here, so they cannot disagree.
+ */
+export function sliceTileMatrices(
+  model: NVModel,
+  tile: SliceTile,
+  clipSpaceZeroToOne: boolean,
+): [mat4, mat4, mat4, vec3] {
+  const { mnMM, mxMM } = tile.screen as ScreenInfo
+  const matrices = NVTransforms.calculateMvpMatrix2D(
+    tile.leftTopWidthHeight as number[],
+    mnMM as number[],
+    mxMM as number[],
+    tile.azimuth as number,
+    tile.elevation as number,
+    isSliceMirrored(tile.axCorSag, model.layout),
+    model.volumes[0]?.obliqueRAS,
+    undefined,
+    tilePanUV(tile, model.scene.pan2Dxyzmm),
+    clipSpaceZeroToOne,
+    tile.clipRot,
+  )
+  if (!tile.frame) return matrices
+  const { toAligned, toWorld } = tile.frame
+  const [mvp, modelMatrix, normalMatrix, rayDir] = matrices
+  // Normals transform by the inverse transpose, which matters under shear
+  const normalToAligned = mat4.transpose(mat4.create(), toWorld)
+  return [
+    mat4.multiply(mvp, mvp, toAligned),
+    mat4.multiply(modelMatrix, modelMatrix, toAligned),
+    mat4.multiply(normalMatrix, normalMatrix, normalToAligned),
+    rayDir,
+  ]
+}
+
+/**
+ * The scene bounds whose center the 2D windows are centered on, for
+ * `NVTransforms.zoomPan2DAbout`: the volume center when tiles are framed.
+ */
+export function zoomExtents(
+  model: NVModel,
+  tiles: readonly SliceTile[] = [],
+): [vec3, vec3] {
+  const center = tiles.find((tile) => tile.frame)?.frame?.center
+  return center ? [center, center] : [model.extentsMin, model.extentsMax]
+}
+
+/**
+ * Image-space frames and the aligned extents to lay them out in, or null to
+ * stay in world space. Only the extents differ from a world layout. Mosaic and
+ * custom layouts place slices by world mm, so they stay in world space.
+ */
+function imageSpaceLayout(model: NVModel): {
+  frames: (SliceFrame | undefined)[]
+  extentsMin: vec3
+  extentsMax: vec3
+} | null {
+  const { sliceAlignment, sliceType, mosaicString, customLayout } = model.layout
+  if (
+    sliceAlignment !== 'image' ||
+    !model.tex2mm ||
+    sliceType > NVConstants.SLICE_TYPE.MULTIPLANAR ||
+    mosaicString.trim() ||
+    customLayout?.length
+  ) {
+    return null
+  }
+  // The third stored dimension is normally the one slices step along
+  const perm = model.volumes[0]?.permRAS ?? []
+  const stored = perm.findIndex((p) => Math.abs(p) === 3)
+  const planes =
+    sliceType === NVConstants.SLICE_TYPE.MULTIPLANAR ? [0, 1, 2] : [sliceType]
+  const frames: (SliceFrame | undefined)[] = []
+  for (const plane of planes) {
+    const frame = createSliceFrame(model.tex2mm, plane, stored < 0 ? 2 : stored)
+    if (!frame) return null
+    frames[plane] = frame
+  }
+  const shown = planes.map((plane) => frames[plane] as SliceFrame)
+  const half = commonHalfSpan(shown, planes)
+  const { center } = shown[0]
+  return {
+    frames,
+    extentsMin: vec3.subtract(vec3.create(), center, half),
+    extentsMax: vec3.add(vec3.create(), center, half),
+  }
+}
+
 /**
  * The mesh MVP for a 2D tile when `meshThicknessOn2D` is finite and positive:
  * a slab about the displayed voxel plane (oblique when the volume is), or a
@@ -271,7 +380,7 @@ export function crosshairRadiusMM(model: NVModel, tile: SliceTile): number {
       tile.screen.mnMM,
       tile.screen.mxMM,
       ltwh,
-      slicePanUV(model.scene.pan2Dxyzmm, tile.axCorSag),
+      tilePanUV(tile, model.scene.pan2Dxyzmm),
       tile.clipRot,
     )
   }
@@ -1053,13 +1162,14 @@ export function fitSlicesFromModel(
   if (model.isSpatialViewHidden()) {
     return { screenSlices: [], graphWidth: baseGraphWidth }
   }
+  const image = imageSpaceLayout(model)
   const fit = fitSlicesAndGraph(
     {
       canvasWH: paneWH,
       sliceType: model.layout.sliceType,
       tileMargin: model.layout.margin,
-      extentsMin: model.extentsMin,
-      extentsMax: model.extentsMax,
+      extentsMin: image?.extentsMin ?? model.extentsMin,
+      extentsMax: image?.extentsMax ?? model.extentsMax,
       isRadiologicalConvention: model.layout.isRadiological,
       isSagittalNoseLeft: model.layout.isSagittalNoseLeft,
       rotation2D: model.layout.rotation2D,
@@ -1078,6 +1188,11 @@ export function fitSlicesFromModel(
     },
     baseGraphWidth,
   )
+  if (image) {
+    for (const tile of fit.screenSlices) {
+      tile.frame = image.frames[tile.axCorSag]
+    }
+  }
   if (origin[0] !== 0 || origin[1] !== 0) {
     for (const tile of fit.screenSlices) {
       const ltwh = tile.leftTopWidthHeight
@@ -1234,22 +1349,8 @@ export function screenSlicePick(
     )
   }
   // Fallback: recompute (first frame before cache is populated)
-  const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-  if (!screen) return null
-  const pan = slicePanUV(model.scene.pan2Dxyzmm, tile.axCorSag)
-  const [mvpMatrix] = NVTransforms.calculateMvpMatrix2D(
-    ltwh,
-    screen.mnMM,
-    screen.mxMM,
-    tile.azimuth as number,
-    tile.elevation as number,
-    isSliceMirrored(tile.axCorSag, model.layout),
-    model.volumes[0]?.obliqueRAS,
-    undefined,
-    pan,
-    true,
-    tile.clipRot,
-  )
+  if (!tile.screen) return null
+  const [mvpMatrix] = sliceTileMatrices(model, tile, true)
   const sliceDim = NVConstants.sliceTypeDim(hit.sliceType)
   const sliceFrac =
     tile.sliceMM !== undefined

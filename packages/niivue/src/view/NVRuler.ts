@@ -4,9 +4,9 @@ import { SLICE_TYPE } from '@/NVConstants'
 import type { RulerUnits } from '@/NVTypes'
 import type { BuildTextFn, GlyphBatch } from './NVFont'
 import type { BuildLineFn } from './NVLine'
-import { type SliceTile, slicePanUV } from './NVSliceLayout'
+import { type SliceTile, tilePanUV } from './NVSliceLayout'
 
-// slicePanUV indexes by orientation, so anything else (RENDER, or a tile from
+// tilePanUV indexes by orientation, so anything else (RENDER, or a tile from
 // an externally assigned screenSlices) would throw rather than draw no ruler.
 const IS_2D: number[] = [
   SLICE_TYPE.AXIAL,
@@ -239,7 +239,7 @@ export function buildRuler(
         tile.screen.mnMM,
         tile.screen.mxMM,
         ltwh,
-        slicePanUV(pan2Dxyzmm, tile.axCorSag),
+        tilePanUV(tile, pan2Dxyzmm),
         tile.clipRot,
       ) * mmPerUnit
     // Cap by the DATA span too: a filled tile is the whole canvas, so sizing on

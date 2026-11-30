@@ -48,21 +48,7 @@ export function tilePickMatrices(
       md.scene.renderPan,
     ) as [mat4, mat4, mat4, vec3]
   }
-  const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-  const pan = NVSliceLayout.slicePanUV(md.scene.pan2Dxyzmm, tile.axCorSag)
-  return NVTransforms.calculateMvpMatrix2D(
-    ltwh,
-    screen.mnMM,
-    screen.mxMM,
-    tile.azimuth as number,
-    tile.elevation as number,
-    NVSliceLayout.isSliceMirrored(tile.axCorSag, md.layout),
-    md.volumes[0]?.obliqueRAS,
-    undefined,
-    pan,
-    clipSpaceZeroToOne,
-    tile.clipRot,
-  )
+  return NVSliceLayout.sliceTileMatrices(md, tile, clipSpaceZeroToOne)
 }
 
 /**

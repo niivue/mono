@@ -8,9 +8,11 @@ import { mat4, vec3 } from 'gl-matrix'
 export type SliceFrame = {
   toAligned: mat4
   toWorld: mat4
+  /** The volume center, which the mapping does not move. */
+  center: vec3
   /**
-   * Half the size in aligned X, Y and Z, about the volume center, which the
-   * mapping does not move. The in-plane values bound every slice.
+   * Half the size in aligned X, Y and Z, about `center`. The in-plane values
+   * bound every slice.
    */
   halfSpan: vec3
 }
@@ -89,7 +91,7 @@ export function createSliceFrame(
       2
   }
   halfSpan[d] = Math.abs(depth) / 2
-  return { toAligned, toWorld, halfSpan }
+  return { toAligned, toWorld, center, halfSpan }
 }
 
 /**

@@ -18,9 +18,15 @@ describe('NVControlBase under bun test', () => {
     nv.rulerTickGap = Number.NaN
     nv.rulerTickLength = -3
     nv.rulerFontSize = Number.POSITIVE_INFINITY
-    expect([nv.rulerTickGap, nv.rulerTickLength, nv.rulerFontSize]).toEqual([
-      12, 0, 0,
-    ])
+    nv.rulerWidth = -6
+    nv.rulerTickWidth = Number.NaN
+    expect([
+      nv.rulerTickGap,
+      nv.rulerTickLength,
+      nv.rulerFontSize,
+      nv.rulerWidth,
+      nv.rulerTickWidth,
+    ]).toEqual([12, 0, 0, 0, 0])
   })
 
   test('worker bridges take their main-thread path', () => {

@@ -53,10 +53,12 @@ ordinary app forms are better as DOM controls, as the slide panels are.
 UIKit is a **separate module with privileged access to NiiVue's rendering
 lifecycle**. NiiVue core exposes a small hook (an overlay draw phase + a backend
 handle + a settled signal); UIKit registers into it, or into the same hook on a
-bare canvas (`UIKitCanvasHost`), with **its own** line/text renderers on both backends. Core draws its own
-annotations, measurements, scale bar and labels; UIKit is an opt-in toolkit
-for richer overlays and in-canvas controls, not core's renderer. The two share
-the overlay hook's shape and the bundled font atlas, not code.
+bare canvas (`UIKitCanvasHost`). Its line, rect and text renderers (both
+backends) and its font, ruler geometry and text layout are also what NiiVue
+core draws with: core depends on uikit, uikit does not depend on core. Core
+decides what to draw (annotations, measurements, scale bar, labels); uikit is
+how it is drawn, and an opt-in toolkit for richer overlays and in-canvas
+controls.
 
 ## Widgets
 
@@ -64,8 +66,7 @@ Each widget is a pure geometry builder (spec in, plain line + text draw data out
 unit-testable without a GPU) paired with an overlay that owns the GPU resources
 and draws that data through the lifecycle hook. The overlays are the API. Of
 the builders, only the measuring widgets' and the primitives' (`buildRuler`,
-`buildCrosshair`, `buildRect`, `buildLine`,
-`buildTerminatedLine`) are exported; the control widgets' models are
+`buildCrosshair`, `buildRect`, `buildLine`) are exported; the control widgets' models are
 package-private (see "Conventions for contributors").
 
 | Model | Overlay | Draws |
@@ -118,12 +119,10 @@ The exported builders are usable on their own if you want the geometry but not
 UIKit's renderers:
 
 ```ts
-import { buildTerminatedLine, LineTerminator } from '@niivue/uikit'
+import { buildLine } from '@niivue/uikit'
 
-// A line with an arrowhead at the end, as plain LineData segments.
-const segments = buildTerminatedLine(0, 0, 100, 40, 2, [1, 0, 0, 1], {
-  end: LineTerminator.ARROW,
-})
+// One line record: from (0, 0) to (100, 40), 2 px wide, red.
+const line = buildLine(0, 0, 100, 40, 2, [1, 0, 0, 1])
 ```
 
 ## Buttons
@@ -805,8 +804,8 @@ overrides of the button style.
 
 - **A widget is a model file plus an overlay file.** `foo.ts` holds the pure
   model: the `FooSpec` and `FooStyle` interfaces, `DEFAULT_FOO_STYLE`,
-  `resolveFooStyle`, `layoutFoo` (spec to boxes), `scaleFoo` (spec and style
-  into device pixels for `cssUnits`), `fooContains` (hit test) and `buildFoo`
+  `layoutFoo` (spec to boxes), `scaleFoo` (spec and style into device pixels
+  for `cssUnits`; styles merge through `resolveStyle` in `style.ts`), `fooContains` (hit test) and `buildFoo`
   (layout and state to line, text and rect draw data). It imports no GPU code
   and is tested in `foo.test.ts` without one. `fooOverlay.ts` holds
   `UIKitFooOverlay`: it keeps the specs and interaction state, implements
@@ -818,16 +817,17 @@ overrides of the button style.
 - **Overlays share the primitives.** Draw through `UIKitRectOverlay`,
   `UIKitLineOverlay` and `UIKitTextOverlay` (and the `render/` renderers under
   them); widget overlays draw them through `UIKitDrawBundle` and keep specs in
-  `UIKitEntryMap` (`overlayParts.ts`); a composite widget composes another
+  `UIKitEntryMap` (`overlayParts.ts`), wired to the widget model by
+  `UIKitEntryOverlay` there; a composite widget composes another
   overlay (the file picker holds a button overlay, the color control a slider
   overlay, the select a menu overlay) rather than redrawing it.
 - **Edit widgets share one edit core.** The number input, text input and
-  text area copy, cut and paste through `clipboardEdit`, which uses an
-  `EditSession` to drop a paste that resolves after the edit ended; the text
-  widgets compare respec values with `sameValue` (both in `textEdit.ts`, the
-  number input compares snapped numbers). Each has a private `respec` that
-  takes a new spec while keeping a live edit, session and scroll. Parsing,
-  paste filtering and other widget rules stay in the widget.
+  text area extend `UIKitFieldOverlay` (`fieldOverlay.ts`; the single-line
+  two through `UIKitLineFieldOverlay`): add, replace and patch while keeping
+  a live edit, session and scroll, focus and commit, and the clipboard keys
+  through `clipboardEdit` (`textEdit.ts`), whose `EditSession` drops a paste
+  that resolves after the edit ended. Parsing, paste filtering, pointer
+  handling and drawing stay in the widget.
 - **Shared behaviour lives in shared models.** Row scrolling is `scroll.ts`,
   single-line editing `textEdit.ts` and `textField.ts`, multi-line editing
   `textArea.ts`, text wrapping `wrapText` in `dialog.ts`. Extend those before

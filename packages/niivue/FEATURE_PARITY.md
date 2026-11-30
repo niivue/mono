@@ -317,7 +317,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `setCustomMeshShader()` / `setCustomMeshShaderFromUrl()` | Not planned | As above |
 | `setMeshShader()` | ✅ | `setMesh(i, { shaderType })`, read with `getMeshShader(i)` |
 | `meshShaderNames()` | Not planned | Legacy listing retired; built-in shader types are documented |
-| Built-in mesh shaders + per-mesh selection | ✅ | phong/flat/matte/toon/outline/rim/silhouette/crevice/vertexColor/crosscut/crosscut2, chosen per-mesh via `shaderType`; `sliceShaderType` (default `''` = inherit) selects a different shader for 2D slice tiles than the 3D render view |
+| Built-in mesh shaders + per-mesh selection | ✅ | phong/flat/harmonics/matte/toon/outline/rim/silhouette/crevice/vertexColor/crosscut/crosscut2, chosen per-mesh via `shaderType`; `sliceShaderType` (default `''` = inherit) selects a different shader for 2D slice tiles than the 3D render view |
 | Built-in volume render shaders | ✅ | `volumeAlphaShader` |
 
 ## 24. Gestures / Input Configuration

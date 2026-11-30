@@ -239,6 +239,7 @@ export default class NVGlview {
     this.meshPipelines = {
       phong: true,
       flat: true,
+      harmonics: true,
       silhouette: true,
       rim: true,
       crevice: true,

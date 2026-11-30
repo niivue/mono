@@ -193,6 +193,44 @@ fn fragment_matte(in: FragmentInput) -> @location(0) vec4f {
   return vec4f(a + d, in.vClr.a);
 }
 
+// Surf Ice's default mesh shader, (c) 2010 Martins Upitis, BSD-2-Clause, with its
+// default settings. Diffuse light is a spherical harmonic fit to the Old Town
+// Square environment map: Ramamoorthi & Hanrahan, "An Efficient Representation
+// for Irradiance Environment Maps", SIGGRAPH 2001.
+const C1 = 0.429043;
+const C2 = 0.511664;
+const C3 = 0.743125;
+const C4 = 0.886227;
+const C5 = 0.247708;
+const L00 = vec3f(0.871297, 0.875222, 0.864470);
+const L1m1 = vec3f(0.175058, 0.245335, 0.312891);
+const L10 = vec3f(0.034675, 0.036107, 0.037362);
+const L11 = vec3f(-0.004629, -0.029448, -0.048028);
+const L2m2 = vec3f(-0.120535, -0.121160, -0.117507);
+const L2m1 = vec3f(0.003242, 0.003624, 0.007511);
+const L20 = vec3f(-0.028667, -0.024926, -0.020998);
+const L21 = vec3f(-0.077539, -0.086325, -0.091591);
+const L22 = vec3f(-0.161784, -0.191783, -0.219152);
+
+fn irradiance(dir: vec3f) -> vec3f {
+  let n = vec3f(dir.x, dir.z, -dir.y); // the light map's axes
+  return C1 * L22 * (n.x * n.x - n.y * n.y) + C3 * L20 * n.z * n.z
+    + C4 * L00 - C5 * L20
+    + 2.0 * C1 * (L2m2 * n.x * n.y + L21 * n.x * n.z + L2m1 * n.y * n.z)
+    + 2.0 * C2 * (L11 * n.x + L1m1 * n.y + L10 * n.z);
+}
+
+@fragment
+fn fragment_harmonics(in: FragmentInput) -> @location(0) vec4f {
+  let v = vec3f(0.0, 0.0, 1.0);
+  let l = vec3f(0.0, 0.422618, 0.906308); // 25 degrees above the viewer
+  let n = normalize(in.vN);
+  let d = in.vClr.rgb * irradiance(-reflect(n, l));
+  let s = 0.25 * pow(max(dot(n, normalize(l + v)), 0.0), 400.0);
+  let edge = min(1.0, 1.0 + 0.05 * (max(dot(n, v), 0.0) - 0.5));
+  return vec4f((d + s) * edge, in.vClr.a);
+}
+
 fn stepmix(a: f32, b: f32, E: f32, x: f32) -> f32 {
   return mix(a, b, smoothstep(a - E, a + E, x));
 }

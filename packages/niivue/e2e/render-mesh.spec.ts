@@ -270,6 +270,26 @@ const SCENES: Scene[] = [
     ],
   },
   {
+    // The outer sphere shows harmonics lighting for every visible normal; the
+    // inner one is drawn only by the x-ray pass.
+    name: 'mesh-harmonics',
+    options: { sliceType: 4, meshXRay: 0.5 },
+    setup: async ({ nv, p }) => {
+      await nv.loadMeshes([
+        {
+          url: p.sphereMesh({ name: 'outer.obj', radius: 12 }),
+          color: [1, 1, 1, 1],
+          shaderType: 'harmonics',
+        },
+        {
+          url: p.sphereMesh({ name: 'inner.obj', radius: 6 }),
+          color: [1, 0.2, 0.1, 1],
+          shaderType: 'harmonics',
+        },
+      ])
+    },
+  },
+  {
     // crosscut2 outlines the mesh where it meets the DISPLAYED voxel plane:
     // within an oblique axial slice the outline holds still (#92).
     name: 'crosscut2-oblique',

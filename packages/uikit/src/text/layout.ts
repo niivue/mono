@@ -40,12 +40,12 @@ export interface TextLayoutOptions {
 
 /**
  * Pick a high-contrast outline color for a fill: black for light fills, white
- * for dark ones, using perceptual (Rec. 601) luminance.
+ * for dark ones, using perceptual (Rec. 601) luminance. Keeps the fill's alpha.
  */
 export function autoOutlineColor(fill: RGBA): RGBA {
-  const [r, g, b] = fill
+  const [r, g, b, a] = fill
   const luminance = 0.299 * r + 0.587 * g + 0.114 * b
-  return luminance > 0.5 ? [0, 0, 0, 1] : [1, 1, 1, 1]
+  return luminance > 0.5 ? [0, 0, 0, a] : [1, 1, 1, a]
 }
 
 /** Total advance width of `str` in pixels at `sizePx`. */

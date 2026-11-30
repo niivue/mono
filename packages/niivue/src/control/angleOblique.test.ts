@@ -747,3 +747,64 @@ test('a stroke swallowed by a locked shape records no undo step', () =>
     expect(nv.annotations).toHaveLength(2)
     expect(nv.annotationUndoTop).toBe(steps)
   }))
+
+// Boxes and circles are built on world axes, so an image-space slice would
+// show them turned or stretched.
+test('image-space slices refuse new boxes and circles only', () =>
+  withStubs(() => {
+    const drawn = (tool: string, frame?: object) => {
+      const nv = controller(tool)
+      const tile = { axCorSag: 0, ...(frame && { frame }) }
+      nv.view = { ...nv.view, screenSlices: [tile] } as never
+      press(nv, [20, 20, 0])
+      press(nv, [60, 50, 0])
+      return nv.annotations.length
+    }
+    for (const tool of [
+      'rectangle',
+      'measureRect',
+      'ellipse',
+      'measureEllipse',
+      'circle',
+      'measureCircle',
+    ]) {
+      expect([tool, drawn(tool, {}), drawn(tool)]).toEqual([tool, 0, 1])
+    }
+    for (const tool of ['line', 'arrow', 'measureLine']) {
+      expect([tool, drawn(tool, {})]).toEqual([tool, 1])
+    }
+  }))
+
+test('an existing box can still be selected on an image-space slice', () =>
+  withStubs(() => {
+    const nv = controller('rectangle')
+    press(nv, [20, 20, 0])
+    press(nv, [60, 50, 0])
+    const [box] = nv.annotations
+    const selected = () => nv.model._annotationSelection?.annotationId
+    nv.model._annotationSelection = null
+    const hits = spyOn(Annotation, 'hitTestAnnotationPolygon')
+    nv.view = {
+      ...nv.view,
+      screenSlices: [{ axCorSag: 0, frame: {} }],
+    } as never
+    try {
+      press(nv, [40, 35, 0])
+      expect(hits).toHaveBeenCalled()
+      expect(nv.annotations).toEqual([box])
+      expect(selected()).toBe(box?.id)
+    } finally {
+      hits.mockRestore()
+    }
+  }))
+
+test('changing sliceAlignment drops a half-drawn shape', () =>
+  withStubs(() => {
+    const nv = controller('circle')
+    press(nv, [20, 20, 0])
+    expect(nv._annotationClickStart).not.toBeNull()
+    nv.sliceAlignment = 'world' // no change, so the shape stays
+    expect(nv._annotationClickStart).not.toBeNull()
+    nv.sliceAlignment = 'image'
+    expect(nv._annotationClickStart).toBeNull()
+  }))

@@ -1418,7 +1418,9 @@ export default class NiiVue extends EventTarget {
    * stay true, voxels keep their physical size, and slices stay in place while
    * scrolling. If the grid is sheared (e.g. a gantry-tilted CT), some slices
    * are parallelograms, and geometry away from the slice is drawn sheared.
-   * Mosaic, custom, multi-instance, 3D and mesh-only views ignore this.
+   * Mosaic, custom, multi-instance, 3D and mesh-only views ignore this. New
+   * rectangles, ellipses and circles cannot be drawn on image-space slices yet;
+   * existing ones keep their world shape and can still be edited.
    * @default 'world'
    * @example nv1.sliceAlignment = 'image'
    */
@@ -1427,6 +1429,10 @@ export default class NiiVue extends EventTarget {
   }
   set sliceAlignment(v: SliceAlignment) {
     const value = normalizeSliceAlignment(v)
+    // A shape started in one space must not be finished in the other
+    if (value !== this.model.layout.sliceAlignment) {
+      this._abandonAnnotationInProgress()
+    }
     this.model.layout.sliceAlignment = value
     this.emit('change', { property: 'sliceAlignment', value })
     this.drawScene()

@@ -210,6 +210,12 @@ async function encodedFrameToThumbnailUrl(
   }
 }
 
+const ACCEPT_JPEG = 'multipart/related; type="image/jpeg"'
+// Asked first: image/jpeg alone means lossless JPEG (PS3.18's default, as IDC's
+// proxy sends), which Safari cannot decode. A request each, as Orthanc
+// rejects a comma-separated Accept.
+const ACCEPT_BASELINE = `${ACCEPT_JPEG}; transfer-syntax=1.2.840.10008.1.2.4.50`
+
 /**
  * Fetch a WSI series' preview image and return an image URL for the study panel
  * (a Blob URL for an encoded frame, a data URL for a decoded raw frame), or null
@@ -230,11 +236,13 @@ export async function fetchWsiThumbnailObjectUrl(
   const url = imageIdUrl(imageId)
   if (!url) return null
   try {
+    const get = (Accept: string) =>
+      fetch(url, { headers: { Accept, ...headers }, signal })
+    let response = await get(ACCEPT_BASELINE)
+    if ([400, 406, 415].includes(response.status))
+      response = await get(ACCEPT_JPEG)
     const frame = await readFirstPart(
-      await fetch(url, {
-        headers: { Accept: 'multipart/related; type="image/jpeg"', ...headers },
-        signal,
-      }),
+      response,
       'WSI thumbnail',
       MAX_THUMBNAIL_FETCH_BYTES,
     )

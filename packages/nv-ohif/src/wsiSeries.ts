@@ -36,11 +36,53 @@ export function wsiSeriesSlide(
     return {
       note:
         paths > 1 || planes > 1
-          ? `This slide has ${paths} optical paths and ${planes} focal planes; slides with more than one of either cannot be shown yet.`
+          ? `This slide has ${paths} optical paths and ${planes} focal planes; they could not be separated for display.`
           : `This series holds ${slides.length} slides; a series with more than one cannot be shown yet.`,
     }
   }
   return { slide, seriesUrl }
+}
+
+/**
+ * A series' instances, split by optical path and focal plane when each has its
+ * own, so that each is a display set (and its SR references that path). Side
+ * images (label, overview) go with every part. Parts sharing an instance, or a
+ * level the index skipped (its path is unknown, and SR could cite it), keep the
+ * series whole, which wsiSeriesSlide refuses.
+ */
+export function splitWsiInstances(
+  instances: ReadonlyArray<Record<string, unknown>>,
+): { instances: ReadonlyArray<Record<string, unknown>>; name?: string }[] {
+  if (!instances.length) return []
+  if (instances.length === 1) return [{ instances }]
+  const { slides } = indexDicomWsiMetadata(instances)
+  const ids = slides.map((s) => new Set(s.instances.map((i) => i.id)))
+  const all = new Set(ids.flatMap((s) => [...s]))
+  const total = ids.reduce((n, s) => n + s.size, 0)
+  const name = (s: DicomJsonSlide) =>
+    `path ${s.opticalPath}${s.focalPlane ? `, plane ${s.focalPlane}` : ''}`
+  const names = new Set(slides.map(name))
+  const isLevelSkipped = instances.some(
+    (i) =>
+      !all.has(i.SOPInstanceUID as string) &&
+      String(i.ImageType).includes('VOLUME'),
+  )
+  if (
+    slides.length < 2 ||
+    all.size !== total ||
+    names.size !== slides.length ||
+    isLevelSkipped
+  )
+    return [{ instances }]
+  return slides
+    .map((s, i) => ({
+      name: name(s),
+      instances: instances.filter((inst) => {
+        const id = inst.SOPInstanceUID as string
+        return ids[i]?.has(id) || !all.has(id)
+      }),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
 }
 
 interface BulkDataSource {

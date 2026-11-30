@@ -25,7 +25,7 @@ describe('niivue SOP class handler', () => {
     const instances = [
       {
         imageId: 'wadors:https://h/instances/a/frames/1',
-        SeriesInstanceUID: 's-1',
+        SeriesInstanceUID: '1.2',
         StudyInstanceUID: 'st-1',
         SeriesDescription: 'HE normal',
         SeriesNumber: 2,
@@ -38,9 +38,9 @@ describe('niivue SOP class handler', () => {
     const ds = sets[0]
     if (!ds) throw new Error('expected a display set')
     expect(ds.Modality).toBe('SM')
-    expect(ds.SeriesInstanceUID).toBe('s-1')
+    expect(ds.SeriesInstanceUID).toBe('1.2')
     expect(ds.StudyInstanceUID).toBe('st-1')
-    expect(ds.displaySetInstanceUID).toBe('s-1-niivue-wsi')
+    expect(ds.displaySetInstanceUID).toBe('1-2-niivue-wsi')
     expect(ds.SOPClassHandlerId).toBe(NIIVUE_SOP_CLASS_HANDLER_ID)
     expect(ds.imageIds).toEqual([
       'wadors:https://h/instances/a/frames/1',

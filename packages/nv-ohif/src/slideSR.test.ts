@@ -81,6 +81,31 @@ test('slide line and polygon rows write SCOORD3D that loadSR reads back', async 
   ).toEqual(['cut', 'gland'])
 })
 
+test('a row on a focal plane keeps its Z (mm) in SCOORD3D', async () => {
+  const fixture = `${import.meta.dir}/../../nv-ext-tile/fixtures/dicom-wsi/bot.json`
+  const plane = {
+    ...(await Bun.file(fixture).json()),
+    ...sm,
+    SharedFunctionalGroupsSequence: [
+      {
+        PixelMeasuresSequence: [{ PixelSpacing: [0.0005, 0.00025] }],
+        PlanePositionSlideSequence: [{ ZOffsetInSlideCoordinateSystem: 2.5 }],
+      },
+    ],
+  }
+  const row = {
+    uid: 'niivue-slide-1-1',
+    points: [
+      [0.5, 0.5, 0],
+      [4.5, 0.5, 0],
+    ],
+    metadata: { slideTool: 'line' },
+  }
+  expect(JSON.stringify(buildSlideSR([row], () => plane, {}))).toContain(
+    '"GraphicData":[10,20,0.0025,10,19.999,0.0025]',
+  )
+})
+
 // External audit: OHIF's microscopy loadSR pairs the adapter's Nth polyline
 // with the Nth POLYLINE measurement group, so a bidirectional writes one group
 // per axis (codes it reads: G-A185 long, G-A186 short).

@@ -20,6 +20,11 @@ describe('buildRuler', () => {
     expect(g.text[0]?.outlineWidthPx).toBe(2)
   })
 
+  it('a label replaces the formatted length', () => {
+    const g = buildRuler({ a: [0, 0], b: [100, 0], length: 40, label: 'L1' })
+    expect(g.text.at(-1)?.str).toBe('L1')
+  })
+
   it('honors an explicit textOutlineWidthPx (0 disables the outline)', () => {
     const g = buildRuler({
       a: [0, 0],

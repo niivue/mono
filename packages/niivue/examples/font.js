@@ -1,3 +1,4 @@
+import { ubuntu } from '../src/assets/fonts/index.ts'
 import NiiVue from '../src/index.ts'
 import { SLICE_TYPE } from '../src/NVConstants.ts'
 
@@ -9,7 +10,10 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 
 // Initial slider value (10) should map to the default fontScale (0.4).
 const SLIDER_TO_FONT_SCALE = 0.04
-const nv1 = new NiiVue()
+const SAMPLE = 'Sphinx of black quartz, judge my vow'
+// Only the bundled Ubuntu has µ μ ± °; others skip them. ¹ is a small digit.
+const UBUNTU_SAMPLE = `${SAMPLE}\n5 µm 5 μm ±1° mm¹ mm² mm³`
+const nv1 = new NiiVue({ placeholderText: UBUNTU_SAMPLE })
 nv1.sliceType = SLICE_TYPE.AXIAL
 nv1.is3DCrosshairVisible = false
 await nv1.attachToCanvas(gl1)
@@ -32,27 +36,38 @@ function populateSelect(selectEl, items) {
   }
 }
 const FONT_BASE = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
+// The bundled font comes first, in place of the manifest's older Ubuntu.
+populateSelect(fontSelect, ['Ubuntu'])
 try {
-  populateSelect(fontSelect, await fetchManifest(FONT_BASE))
+  const names = await fetchManifest(FONT_BASE)
+  const others = names.filter((name) => name !== 'Ubuntu')
+  populateSelect(fontSelect, others)
 } catch (err) {
   console.error('Could not load font manifest:', err)
-  // Overwrite the hidden placeholder so the error is visible while the
-  // dropdown is collapsed, not only when the user opens it.
-  fontSelect.options[0].textContent = '(failed to load font list)'
-  fontSelect.options[0].hidden = false
+  populateSelect(fontSelect, ['(failed to load font list)'])
+  fontSelect.options[1].disabled = true
 }
 fontSelect.onchange = async () => {
+  if (fontSelect.value === 'Ubuntu') {
+    nv1.placeholderText = UBUNTU_SAMPLE
+    return nv1.setFont(ubuntu)
+  }
   // Poem is the only CJK-capable font in the remote manifest; pair
   // it with CJK sample text to exercise the Unicode glyph path.
   if (fontSelect.value === 'Poem') {
     nv1.placeholderText = `麻雀虽小`
   } else {
-    nv1.placeholderText = `Sphinx of black quartz, judge my vow`
+    nv1.placeholderText = SAMPLE
   }
   // URL-encode the font name so any future manifest entries with
   // spaces or non-ASCII characters resolve cleanly.
   const base = FONT_BASE + encodeURIComponent(fontSelect.value)
-  await nv1.setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+  fontSelect.disabled = true // so a slow download cannot replace a later choice
+  await nv1
+    .setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+    .finally(() => {
+      fontSelect.disabled = false
+    })
 }
 fontSlide.oninput = function () {
   nv1.fontScale = Number(this.value) * SLIDER_TO_FONT_SCALE

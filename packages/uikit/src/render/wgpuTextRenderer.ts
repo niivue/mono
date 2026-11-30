@@ -54,7 +54,7 @@ export class WgpuTextRenderer {
           visibility: stages,
           buffer: { type: 'read-only-storage' },
         },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+        { binding: 2, visibility: stages, texture: {} },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
       ],
     })

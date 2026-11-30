@@ -3,6 +3,7 @@ import NiiVue, {
   type RulerLabelStyle,
   SLICE_TYPE,
 } from '@niivue/niivue'
+import { ubuntu } from '@niivue/niivue/assets/fonts'
 import type { Demo } from './types'
 
 // Community MSDF fonts from github.com/niivue/fonts (served with CORS).
@@ -14,6 +15,9 @@ const demo: Demo = async (canvas, { ui, asset }) => {
     isColorbarVisible: true,
     isRulerVisible: true, // the scale bar
     fontColor: [1, 1, 1, 1],
+    // Drawn sizes, so the sliders start right: the 0 defaults are automatic.
+    rulerFontSize: 13,
+    rulerTickWidth: 2 * devicePixelRatio,
   })
   await nv.attachToCanvas(canvas)
   await nv.loadVolumes([{ url: asset('volumes/mni152.nii.gz') }])
@@ -31,14 +35,20 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   const show = ui.status()
   nv.addEventListener('locationChange', (e) => show(e.detail.string))
 
-  ui.select(
+  const fontSelect = ui.select(
     'Font',
     ['Ubuntu', 'UbuntuBold', 'Roboto-Regular', 'Garamond', 'GaramondBold'],
     'Ubuntu',
     async (name) => {
-      await nv.setFontFromUrl({
-        atlas: `${FONTS}${name}.png`,
-        metrics: `${FONTS}${name}.json`,
+      fontSelect.disabled = true // one change at a time
+      const atlas = `${FONTS}${name}.png`
+      const metrics = `${FONTS}${name}.json`
+      const change =
+        name === 'Ubuntu'
+          ? nv.setFont(ubuntu)
+          : nv.setFontFromUrl({ atlas, metrics })
+      await change.finally(() => {
+        fontSelect.disabled = false
       })
     },
   )
@@ -48,11 +58,10 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   ui.select('Ruler text', ['boxed', 'along'], nv.rulerLabelStyle, (v) => {
     nv.rulerLabelStyle = v as RulerLabelStyle
   })
-  // 0: ruler text follows the UI font, ticks match the line, every unit ticks.
-  ui.slider('Ruler text size', 0, 40, nv.rulerFontSize, (v) => {
+  ui.slider('Ruler text size', 8, 40, nv.rulerFontSize, (v) => {
     nv.rulerFontSize = v
   })
-  ui.slider('Tick width', 0, 8, nv.rulerTickWidth, (v) => {
+  ui.slider('Tick width', 1, 8, nv.rulerTickWidth, (v) => {
     nv.rulerTickWidth = v
   })
   ui.slider('Tick length', 0, 20, nv.rulerTickLength, (v) => {

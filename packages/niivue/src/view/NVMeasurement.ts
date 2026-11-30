@@ -139,7 +139,9 @@ export function buildRulers(
   const lineColor = style.measureLineColor
   const lineWidth = style.rulerWidth
   const tickWidth = style.rulerTickWidth || lineWidth
-  const { rulerTickLength: tickLength, rulerTickGap: tickGap } = style
+  const tickLength = style.rulerTickLength
+  // At least 2 CSS px clear between ticks: closer, they merge into a solid bar.
+  const tickGap = Math.max(style.rulerTickGap, tickWidth + 2 * dpr)
   const textColor = style.measureTextColor
   const textBack = measureTextBack(textColor)
   const lines: LineData[] = []

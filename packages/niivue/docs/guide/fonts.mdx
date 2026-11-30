@@ -88,9 +88,15 @@ Build a new atlas with
 glyphs you need in a charset file:
 
 ```bash
-msdf-atlas-gen -font NotoSansSC-Regular.ttf -charset charset.txt -pxrange 2 \
-  -dimensions 512 256 -format png -json Poem.json -imageout Poem.png
+msdf-atlas-gen -font NotoSansSC-Regular.ttf -charset charset.txt -type msdf \
+  -size 40 -emrange 0.4 -errorcorrection distance-fast -square4 -yorigin bottom \
+  -nokerning -format png -json Poem.json -imageout raw.png
+zopflipng --iterations=15 --filters=01234mepb raw.png Poem.png
 ```
+
+Include the unit symbols `°±²³µμ` if the font has them. The 0.4 em range gives
+smooth small text and quick outlines. A large charset (such as Chinese) needs a
+larger atlas, so check its size, and how the text looks at the sizes you use.
 
 Host the PNG and JSON on a server with CORS and load them with
 `setFontFromUrl`. The

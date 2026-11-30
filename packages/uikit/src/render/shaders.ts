@@ -105,20 +105,24 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
 
 // MSDF text, for uikit's overlays and NiiVue core's labels alike. One instanced
 // quad per glyph (FLOATS_PER_GLYPH floats: rect, uv rect, colour, then atlas
-// range, sin and cos - 1 of a rotation about the rect's top-left). All-zero
-// rotation floats are exactly unrotated. The anti-aliasing range comes from
-// screen-space derivatives, so glyphs stay sharp at any scale or angle.
+// range, sin and cos - 1 of a rotation about the rect's top-left, and px to grow
+// by). All-zero rotation floats are exactly unrotated. Quads grow that plus 1 px
+// where the atlas has padding (a space's rect and uv are 0). The anti-aliasing
+// range comes from screen-space derivatives, so glyphs stay sharp at any scale
+// or angle.
 
 export const GL_TEXT_VERT = `#version 300 es
 precision highp float;
 uniform vec2 canvasSize;
+uniform vec2 texSize;
 in vec4 glyphRect;    // x, y, width, height (pixels)
 in vec4 glyphUvRect;  // u, v, width, height (0-1)
 in vec4 glyphColor;
-in vec4 glyphParams;  // atlas range, sin, cos - 1, unused
+in vec4 glyphParams;  // atlas range, sin, cos - 1, grow (pixels)
 out vec2 vUv;
 out vec4 vColor;
 out float vAtlasRange;
+out float vGrow;
 
 void main() {
   int vIdx = gl_VertexID;
@@ -127,6 +131,8 @@ void main() {
   if (vIdx == 1) { pos.x = 1.0; }
   else if (vIdx == 2) { pos.y = 1.0; }
   else if (vIdx == 3) { pos = vec2(1.0); }
+  vec2 spare = max(glyphParams.x * 0.5 - 1.0, 0.0) / max(glyphUvRect.zw * texSize, 1e-6);
+  pos += (pos * 2.0 - 1.0) * min((glyphParams.w + 1.0) / max(glyphRect.zw, 1e-6), spare);
   vec2 local = pos * glyphRect.zw;
   float s = glyphParams.y;
   float c1 = glyphParams.z;
@@ -136,6 +142,7 @@ void main() {
   vUv = glyphUvRect.xy + pos * glyphUvRect.zw;
   vColor = glyphColor;
   vAtlasRange = glyphParams.x;
+  vGrow = glyphParams.w;
 }
 `
 
@@ -146,6 +153,7 @@ uniform vec2 texSize;
 in vec2 vUv;
 in vec4 vColor;
 in float vAtlasRange;
+in float vGrow;
 out vec4 fragColor;
 
 void main() {
@@ -156,7 +164,7 @@ void main() {
   vec2 unitRange = vec2(vAtlasRange) / texSize;
   vec2 screenTexSize = inversesqrt(uv_dx * uv_dx + uv_dy * uv_dy);
   float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-  float opacity = clamp(screenPxRange * (sd - 0.5) + 0.5, 0.0, 1.0);
+  float opacity = clamp(screenPxRange * (sd - 0.5) + 0.5 + vGrow, 0.0, 1.0);
   if (opacity <= 0.0) { discard; }
   fragColor = vec4(vColor.rgb, vColor.a * opacity);
 }
@@ -174,7 +182,7 @@ struct Glyph {
     distanceRange: f32,
     rotSin: f32,
     rotCosMinus1: f32,
-    _pad: f32,
+    grow: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: TextUniforms;
@@ -187,6 +195,7 @@ struct VertexOutput {
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
     @location(2) atlasRange: f32,
+    @location(3) grow: f32,
 };
 
 @vertex
@@ -199,6 +208,9 @@ fn vertex_main(
     if (vIdx == 1u) { pos.x = 1.0; }
     else if (vIdx == 2u) { pos.y = 1.0; }
     else if (vIdx == 3u) { pos = vec2f(1.0); }
+    let texSize = vec2f(textureDimensions(fontTex));
+    let spare = max(glyph.distanceRange * 0.5 - 1.0, 0.0) / max(glyph.uvRect.zw * texSize, vec2f(1e-6));
+    pos += (pos * 2.0 - 1.0) * min((glyph.grow + 1.0) / max(glyph.rect.zw, vec2f(1e-6)), spare);
     let local = pos * glyph.rect.zw;
     let s = glyph.rotSin;
     let c1 = glyph.rotCosMinus1;
@@ -209,6 +221,7 @@ fn vertex_main(
     out.uv = glyph.uvRect.xy + pos * glyph.uvRect.zw;
     out.color = glyph.color;
     out.atlasRange = glyph.distanceRange;
+    out.grow = glyph.grow;
     return out;
 }
 
@@ -222,7 +235,7 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
     let unitRange = vec2f(in.atlasRange) / texSize;
     let screenTexSize = inverseSqrt(uv_dx * uv_dx + uv_dy * uv_dy);
     let screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-    let opacity = clamp(screenPxRange * (sd - 0.5) + 0.5, 0.0, 1.0);
+    let opacity = clamp(screenPxRange * (sd - 0.5) + 0.5 + in.grow, 0.0, 1.0);
     if (opacity <= 0.0) { discard; }
     return vec4f(in.color.rgb, in.color.a * opacity);
 }

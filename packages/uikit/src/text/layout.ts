@@ -2,12 +2,13 @@
 // lift are computed on the CPU here, so the math is unit-testable without a
 // GPU. Each glyph becomes one record for the instanced text renderers: its
 // quad's (rotated) top-left, size, atlas uv rect and colour, then the atlas
-// range and the rotation's sin and cos - 1 (the quad turns about its top-left).
+// range, the rotation's sin and cos - 1 (the quad turns about its top-left) and
+// how far the shape grows (an outline's width).
 //
 // Screen space is y-down (matches the canvas / the line + font projection).
 import type { UIKitFontMetrics, UIKitGlyph } from './font'
 
-/** Floats per glyph record: rect, uv rect, colour, atlas range, sin, cos - 1, pad. */
+/** Floats per glyph record: rect, uv rect, colour, atlas range, sin, cos - 1, grow px. */
 export const FLOATS_PER_GLYPH = 16
 
 export type RGBA = readonly [number, number, number, number]
@@ -26,9 +27,8 @@ export interface TextLayoutOptions {
   /** Shift perpendicular to the text direction, in pixels (positive = above line). */
   liftPx?: number
   /**
-   * Outline (halo) width in screen pixels; 0 (default) draws no outline. The
-   * effective width is bounded by the atlas SDF range, so a small value (1-2)
-   * reads best with the bundled MSDF atlas.
+   * Outline (halo) width in screen pixels; 0 (default) draws no outline. Wider
+   * than the atlas encodes, it is eight offset copies, which show when large.
    */
   outlineWidthPx?: number
   /**

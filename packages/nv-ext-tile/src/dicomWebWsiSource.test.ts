@@ -102,7 +102,7 @@ describe('DicomWebWsiSource', () => {
       `${SERIES}/instances/1.2.3.10/frames/${tile.frame}`,
     )
     expect(calls[0]?.headers.Accept).toBe(
-      'multipart/related; type="image/jpeg"',
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.50',
     )
     expect(calls.map((c) => c.headers.Authorization)).toEqual([
       'Bearer a',
@@ -156,6 +156,12 @@ describe('DicomWebWsiSource', () => {
     expect(s.manifest.levels[0]?.transferSyntaxUid).toBe(
       '1.2.840.10008.1.2.4.80',
     )
+    // JPEG Extended (SOF1): its tiles are requested by this syntax.
+    serve(() => part(JPEG.map((b) => (b === 0xc0 ? 0xc1 : b))))
+    const extended = await DicomWebWsiSource.open(slide, { seriesUrl: SERIES })
+    expect(extended.manifest.levels[0]?.transferSyntaxUid).toBe(
+      '1.2.840.10008.1.2.4.51',
+    )
   })
 
   /** bot plus its second level, both without a stated transfer syntax. */
@@ -202,7 +208,7 @@ describe('DicomWebWsiSource', () => {
     const { level, tile } = firstTile(s)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     expect(calls[2]?.headers.Accept).toBe(
-      'multipart/related; type="image/jpeg"',
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.50',
     )
   })
 

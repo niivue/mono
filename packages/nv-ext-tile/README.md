@@ -244,6 +244,7 @@ const slide = NVSlide.fromSource(source)
 
 - Tiles are fetched by WADO-RS `{seriesUrl}/instances/{sop}/frames/{n}`, with the slide's abort signal. A query on `seriesUrl` (an access token) is kept on each frame URL.
 - A level whose metadata states no transfer syntax costs one frame request in `open` (all levels at once), which reads the syntax from the bytes. A server that refuses it (HTTP 400, 406 or 415) is assumed to serve JPEG Baseline; other errors fail the open.
+- JPEG tiles are requested in their stored transfer syntax (a server asked for plain `image/jpeg` may send lossless JPEG, which Safari cannot decode).
 - JPEG 2000 and JPEG-LS tiles are requested untranscoded (`transfer-syntax=*`); a tile the server transcoded anyway is refused.
 - `fetch` (a `SlideFetch`) serves every request to `seriesUrl`'s origin, the transfer-syntax
   sniff included; a URL on another origin uses `globalThis.fetch`, so credentials never leave

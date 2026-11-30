@@ -180,8 +180,8 @@ export const SETTINGS: readonly Setting[] = [
   }),
   num('fontScale', 'A multiplier on the size of all text.', { min: 0 }),
   color('clipPlaneColor', 'The colour the clip plane is drawn in.'),
-  color('measureLineColor', 'The colour of slide measurement lines.'),
-  color('measureTextColor', 'The colour of slide measurement text.'),
+  color('measureLineColor', 'The colour of measurement lines.'),
+  color('measureTextColor', 'The colour of measurement text.'),
   color('selectionBoxColor', 'The colour of the drag-selection box.'),
   str('placeholderText', 'The text shown when nothing is loaded.'),
   str(
@@ -208,9 +208,13 @@ export const SETTINGS: readonly Setting[] = [
     'Canvas kept clear of the views, colorbar, legend and graph: left, top, right and bottom, in CSS pixels; for a control panel drawn in the canvas.',
     { min: 0 },
   ),
-  num('rulerWidth', 'The width of slide measurement lines, in pixels.', {
-    min: 0,
-  }),
+  num(
+    'rulerWidth',
+    'The width of measurement lines, in pixels; slide panes take theirs from the host overlay style.',
+    {
+      min: 0,
+    },
+  ),
   num(
     'rulerTickWidth',
     'The width of measurement ruler ticks, in pixels; 0 matches the line.',

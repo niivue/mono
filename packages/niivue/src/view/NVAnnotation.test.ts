@@ -8,7 +8,7 @@ import {
   buildAnnotationRenderData,
   projectAnnotationScreenShapes,
 } from './NVAnnotation'
-import type { GlyphBatch } from './NVFont'
+import { emptyBatch, type GlyphBatch } from './NVFont'
 import type { SliceTile } from './NVSliceLayout'
 
 const square = (x: number, y: number, size: number): AnnotationPoint[] => [
@@ -151,7 +151,7 @@ describe('annotation label anchors', () => {
       model,
       [tile],
       () => ({}) as LineData,
-      buildText,
+      { fontPx: 24, buildText, buildTextItems: () => emptyBatch() },
       1,
     )
     return texts

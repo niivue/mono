@@ -223,13 +223,13 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'rulerTickGap',
-    'The least spacing between measurement ruler ticks, in pixels; 0 ticks every unit.',
+    'The least spacing between measurement ruler ticks, in pixels; 0 ticks every unit, up to 200 ticks.',
     { min: 0 },
   ),
   setting(
     'rulerLabelStyle',
     'choice',
-    'Ruler text: boxed (upright on a backing box) or along (turned along the line, outlined).',
+    'Measurement ruler text: boxed (upright on a backing box) or along (turned along the line, outlined).',
     { values: ['boxed', 'along'] },
   ),
   num(

@@ -1,11 +1,10 @@
 import { UI_DEFAULTS } from '@/NVConstants'
 import type { RulerUnits, UIConfig } from '@/NVTypes'
-import type { BuildTextFn, BuildTextItemsFn } from '@/view/NVFont'
 import type { BuildLineFn } from '@/view/NVLine'
-import type { RulerText } from '@/view/NVMeasurement'
 import {
   buildRulers,
   type MeasurementResult,
+  type RulerFont,
   type ScreenRuler,
 } from '@/view/NVMeasurement'
 import { chooseRulerSize, scaleBarLines } from '@/view/NVRuler'
@@ -340,20 +339,11 @@ export function slideOverlayContent(
 /** The overlay as line and glyph batches, for either backend's renderers. */
 export function buildSlideOverlay(
   content: SlideOverlayContent,
-  buildText: BuildTextFn,
+  font: RulerFont,
   buildLine: BuildLineFn,
-  text: RulerText,
-  buildTextItems?: BuildTextItemsFn,
+  dpr: number,
 ): MeasurementResult {
-  const out = buildRulers(
-    content.rulers,
-    content.style,
-    buildText,
-    buildLine,
-    text,
-    undefined,
-    buildTextItems,
-  )
+  const out = buildRulers(content.rulers, content.style, font, buildLine, dpr)
   const b = content.box
   if (b) {
     // A filled translucent box, as NiiVue's: one line as thick as the box.
@@ -375,7 +365,7 @@ export function buildSlideOverlay(
     // A translucent backing keeps the grey bar legible over bright tissue.
     // The label is 0.8 x fontPx tall, ~fontPx with leading.
     const pad = bar.thickness
-    const top = bar.y - bar.thickness - text.fontPx - pad / 2
+    const top = bar.y - bar.thickness - font.fontPx - pad / 2
     const bottom = bar.y + bar.thickness / 2 + pad
     out.lines.push(
       buildLine(
@@ -396,7 +386,7 @@ export function buildSlideOverlay(
         color,
       ),
     )
-    const label = buildText(
+    const label = font.buildText(
       bar.label,
       bar.x + bar.lengthPx / 2,
       bar.y - bar.thickness,
@@ -431,7 +421,7 @@ export function buildSlideOverlay(
       ),
     )
   for (const { x, y, text } of content.labels) {
-    const batch = buildText(text, x, y, 0.8, measureTextColor, 0, 1)
+    const batch = font.buildText(text, x, y, 0.8, measureTextColor, 0, 1)
     if (batch.count > 0) out.labels.push(batch)
   }
   return out

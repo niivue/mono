@@ -1,7 +1,8 @@
 import type { LineData } from '@niivue/uikit'
-import { buildRuler, rulerSegments, rulerTickNumbers } from '@niivue/uikit'
+import { buildRulerText, rulerSegments, rulerTickNumbers } from '@niivue/uikit'
 import type NVModel from '@/NVModel'
-import type { BuildTextFn, BuildTextItemsFn, GlyphBatch } from './NVFont'
+import type { GlyphBatch } from './NVFont'
+import type { NVFontRenderer } from './NVFontRenderer'
 import type { BuildLineFn } from './NVLine'
 
 export type MeasurementResult = { lines: LineData[]; labels: GlyphBatch[] }
@@ -102,35 +103,11 @@ export type ScreenRuler = {
   label?: string
 }
 
-/**
- * Ruler text sizes: the UI font and tick-number heights in device px, and
- * buildText scales (relative to the UI font) for the numbers and the label.
- */
-export type RulerText = {
-  fontPx: number
-  numberPx: number
-  numberScale: number
-  labelScale: number
-}
-
-/** UI-font sizes (numbers 0.5, label 0.8), or `rulerFontSize` CSS px for the label, numbers half. */
-export function rulerText(
-  fontPx: number,
-  rulerFontSize: number,
-  dpr: number,
-): RulerText {
-  if (!(rulerFontSize > 0))
-    return { fontPx, numberPx: fontPx * 0.5, numberScale: 0.5, labelScale: 0.8 }
-  const labelScale = (rulerFontSize * dpr) / fontPx
-  return {
-    fontPx,
-    numberPx: rulerFontSize * dpr * 0.5,
-    numberScale: labelScale * 0.5,
-    labelScale,
-  }
-}
-
-const UI_RULER_TEXT = rulerText(24, 0, 1)
+/** The font renderer, as far as rulers use it. */
+export type RulerFont = Pick<
+  NVFontRenderer,
+  'fontPx' | 'buildText' | 'buildTextItems'
+>
 
 /**
  * Graduated rulers as NiiVue draws them: baseline, end caps, per-unit ticks
@@ -147,22 +124,24 @@ export function buildRulers(
     | 'rulerTickLength'
     | 'rulerTickGap'
     | 'rulerLabelStyle'
+    | 'rulerFontSize'
     | 'isMeasureUnitsVisible'
   >,
-  buildText: BuildTextFn,
+  font: RulerFont,
   buildLine: BuildLineFn,
-  text: RulerText = UI_RULER_TEXT,
+  dpr: number,
   unit = 'mm',
-  buildTextItems?: BuildTextItemsFn,
 ): MeasurementResult {
-  const { numberPx, numberScale, labelScale } = text
+  // Absolute sizes: rulerFontSize must not depend on the UI font, which may be 0.
+  const customPx = style.rulerFontSize * dpr
+  const labelPx = customPx > 0 ? customPx : font.fontPx * 0.8
+  const numberPx = (customPx > 0 ? customPx : font.fontPx) * 0.5
   const lineColor = style.measureLineColor
   const lineWidth = style.rulerWidth
   const tickWidth = style.rulerTickWidth || lineWidth
   const { rulerTickLength: tickLength, rulerTickGap: tickGap } = style
   const textColor = style.measureTextColor
   const textBack = measureTextBack(textColor)
-  const isAlong = style.rulerLabelStyle === 'along' && buildTextItems
   const lines: LineData[] = []
   const labels: GlyphBatch[] = []
   for (const { sx, sy, ex, ey, distance, label: custom } of rulers) {
@@ -176,22 +155,25 @@ export function buildRulers(
     )
     const label =
       custom ?? formatDistance(distance, style.isMeasureUnitsVisible, unit)
-    if (isAlong) {
+    if (style.rulerLabelStyle === 'along') {
       // uikit's ruler text: numbers and length turned along the line, outlined.
-      const items = buildRuler({
+      const items = buildRulerText({
         a: [sx, sy],
         b: [ex, ey],
         length: distance,
+        label,
         sizePx: numberPx * 2,
         tickLength,
         tickGap,
         showTickNumbers: true,
-        textColor: [textColor[0], textColor[1], textColor[2], textColor[3]],
-      }).text
-      // A zero-length ruler (a click before the drag) has no text items.
-      if (items.length === 0) continue
-      items[items.length - 1].str = label
-      const batch = buildTextItems(items)
+        textColor: [
+          textColor[0],
+          textColor[1],
+          textColor[2],
+          textColor[3] ?? 1,
+        ],
+      })
+      const batch = font.buildTextItems(items)
       if (batch.count > 0) labels.push(batch)
       continue
     }
@@ -205,19 +187,30 @@ export function buildRulers(
       numberPx,
       tickGap,
     )) {
-      const b = buildText(t.str, t.x, t.y, numberScale, textColor, 0.5, 0.5)
+      const b = font.buildText(
+        t.str,
+        t.x,
+        t.y,
+        1,
+        textColor,
+        0.5,
+        0.5,
+        undefined,
+        numberPx,
+      )
       if (b.count > 0) labels.push(b)
     }
     const at = rulerLengthLabel(sx, sy, ex, ey, tickLength)
-    const batch = buildText(
+    const batch = font.buildText(
       label,
       at.x,
       at.y,
-      labelScale,
+      1,
       textColor,
       at.anchorX,
       at.anchorY,
       textBack,
+      labelPx,
     )
     if (batch.count > 0) labels.push(batch)
   }

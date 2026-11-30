@@ -17,7 +17,7 @@ import type {
   AnnotationTool,
   VectorAnnotation,
 } from '@/NVTypes'
-import type { BuildTextFn, BuildTextItemsFn, GlyphBatch } from '@/view/NVFont'
+import type { GlyphBatch } from '@/view/NVFont'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
 import {
   chunkExplodeEnabled,
@@ -25,7 +25,7 @@ import {
 } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
 import type { BuildLineFn } from './NVLine'
-import { buildRulers, type RulerText } from './NVMeasurement'
+import { buildRulers, type RulerFont } from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
 
 export type AnnotationRenderData = {
@@ -366,10 +366,8 @@ export function buildAnnotationRenderData(
   model: NVModel,
   screenSlices: SliceTile[],
   buildLine: BuildLineFn,
-  buildText: BuildTextFn | undefined,
+  font: RulerFont | undefined,
   dpr: number,
-  rulerText?: RulerText,
-  buildTextItems?: BuildTextItemsFn,
 ): AnnotationRenderData | null {
   const tolerance = computeTolerance(model)
   const allFillVerts: number[] = []
@@ -419,11 +417,7 @@ export function buildAnnotationRenderData(
       }
     const { start, end } = shape
     if (!shape.isClosed && start && end) {
-      if (
-        shape.tool === 'measureLine' &&
-        shape.length !== undefined &&
-        buildText
-      ) {
+      if (shape.tool === 'measureLine' && shape.length !== undefined && font) {
         // A measured line is a graduated ruler in the shape's own colour; its
         // label (projectAnnotations) then carries only the free text.
         const [sr, sg, sb] = stroke
@@ -445,13 +439,13 @@ export function buildAnnotationRenderData(
             rulerTickLength: model.ui.rulerTickLength,
             rulerTickGap: model.ui.rulerTickGap,
             rulerLabelStyle: model.ui.rulerLabelStyle,
+            rulerFontSize: model.ui.rulerFontSize,
             isMeasureUnitsVisible: true,
           },
-          buildText,
+          font,
           buildLine,
-          rulerText,
+          dpr,
           shape.unit,
-          buildTextItems,
         )
         strokeLines.push(...ruler.lines)
         labels.push(...ruler.labels)
@@ -461,12 +455,12 @@ export function buildAnnotationRenderData(
       }
       if (shape.start2 && shape.end2) line(shape.start2, shape.end2)
     }
-    if (buildText && label) {
+    if (font && label) {
       const [sr, sg, sb] = stroke
       const at = shape.isClosed ? belowBox(polygons, 4 * dpr) : label
       const left = !shape.isClosed && label.align === 'left'
       labels.push(
-        buildText(
+        font.buildText(
           label.lines.join('\n'),
           at.x,
           at.y,

@@ -26,7 +26,6 @@ import {
   DEFAULT_TILE_TEXTURE_BYTES,
   TileTextureCache,
 } from '@/slide/tileTextureCache'
-import { rulerText } from '@/view/NVMeasurement'
 import type { OverlayFrame } from '@/view/NVOverlayHook'
 import { ColorLutTexturesGL } from './colorLut'
 import { FontRenderer } from './font'
@@ -393,10 +392,9 @@ export class SlideRenderer {
     this._font.resize(gl, width, height, dpr)
     const { lines, labels } = buildSlideOverlay(
       this.overlay,
-      (...a) => this._font.buildText(...a),
+      this._font,
       buildLine,
-      rulerText(this._font.fontPx, this.overlay.style.rulerFontSize, dpr),
-      (items) => this._font.buildTextItems(items),
+      dpr,
     )
     this._lines.draw(gl, lines, width, height)
     this._font.draw(gl, labels)

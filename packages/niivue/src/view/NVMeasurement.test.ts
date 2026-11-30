@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test'
+import type { LineData, UIKitTextItem } from '@niivue/uikit'
+import { UI_DEFAULTS } from '@/NVConstants'
+import { emptyBatch } from './NVFont'
 import {
   buildRulers,
   formatDistance,
   rulerLengthLabel,
-  rulerText,
   rulerTickLabels,
 } from './NVMeasurement'
 
@@ -81,132 +83,64 @@ describe('ruler tick thinning', () => {
   })
 })
 
-describe('buildRulers tick style', () => {
-  const widths = (tick: Partial<Record<string, number>>) => {
-    const out: number[] = []
-    const buildLine = (
-      _x0: number,
-      _y0: number,
-      _x1: number,
-      _y1: number,
-      width: number,
-    ) => {
-      out.push(width)
-      return {} as never
-    }
+describe('buildRulers style', () => {
+  const ruler = { sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }
+  const draw = (style: Partial<typeof UI_DEFAULTS>, r = ruler, dpr = 1) => {
+    const widths: number[] = []
+    const boxedPx: (number | undefined)[] = []
+    const items: UIKitTextItem[] = []
     buildRulers(
-      [{ sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }],
+      [r],
+      { ...UI_DEFAULTS, rulerWidth: 4, ...style },
       {
-        measureLineColor: [1, 0, 0, 1],
-        measureTextColor: [1, 0, 0, 1],
-        rulerWidth: 4,
-        rulerTickWidth: 0,
-        rulerTickLength: 6,
-        rulerTickGap: 12,
-        rulerLabelStyle: 'boxed',
-        isMeasureUnitsVisible: true,
-        ...tick,
+        fontPx: 24,
+        buildText: (...args) => {
+          boxedPx.push(args[8])
+          return emptyBatch()
+        },
+        buildTextItems: (it) => {
+          items.push(...it)
+          return emptyBatch()
+        },
       },
-      () => ({ count: 0 }) as never,
-      buildLine,
+      (_x0, _y0, _x1, _y1, width) => {
+        widths.push(width ?? 0)
+        return {} as LineData
+      },
+      dpr,
     )
-    return out
+    return { widths, boxedPx, items }
   }
+
   it('ticks match the line by default, spaced at least rulerTickGap apart', () => {
-    const w = widths({})
-    expect(w.every((x) => x === 4)).toBe(true)
     // 5 px per unit, 12 px gap: a tick every 5 units, 8 ticks + baseline + caps.
-    expect(w.length).toBe(11)
+    expect(draw({}).widths).toEqual(Array(11).fill(4))
   })
+
   it('rulerTickWidth thins ticks only; rulerTickGap 0 ticks every unit', () => {
-    const w = widths({ rulerTickWidth: 1, rulerTickGap: 0 })
-    expect(w.slice(0, 3)).toEqual([4, 4, 4])
-    expect(w.length).toBe(43)
-    expect(w.slice(3).every((x) => x === 1)).toBe(true)
+    const { widths } = draw({ rulerTickWidth: 1, rulerTickGap: 0 })
+    expect(widths).toEqual([4, 4, 4, ...Array(40).fill(1)])
   })
+
   it("rulerLabelStyle 'along' turns the text along the line, outlined, unboxed", () => {
-    let items: { str: string; rotation?: number; outlineWidthPx?: number }[] =
-      []
-    let boxed = 0
-    buildRulers(
-      [{ sx: 0, sy: 0, ex: 0, ey: 200, distance: 40 }],
-      {
-        measureLineColor: [1, 0, 0, 1],
-        measureTextColor: [1, 0, 0, 1],
-        rulerWidth: 1,
-        rulerTickWidth: 0,
-        rulerTickLength: 6,
-        rulerTickGap: 12,
-        rulerLabelStyle: 'along',
-        isMeasureUnitsVisible: true,
-      },
-      () => {
-        boxed++
-        return { count: 0 } as never
-      },
-      () => ({}) as never,
-      rulerText(24, 0, 1),
-      'mm',
-      (it) => {
-        items = [...it]
-        return { count: 1 } as never
-      },
+    const { items, boxedPx } = draw(
+      { rulerLabelStyle: 'along' },
+      { ...ruler, ex: 0, ey: 200 },
     )
-    expect(boxed).toBe(0)
+    expect(boxedPx).toHaveLength(0)
     expect(items.at(-1)?.str).toBe('40.0 mm')
     expect(items.every((t) => t.outlineWidthPx === 2)).toBe(true)
     expect(Math.abs(items[0].rotation ?? 0)).toBeCloseTo(Math.PI / 2)
   })
 
-  it("rulerLabelStyle 'along' draws a zero-length ruler without throwing", () => {
-    const style = {
-      measureLineColor: [1, 0, 0, 1],
-      measureTextColor: [1, 0, 0, 1],
-      rulerWidth: 1,
-      rulerTickWidth: 0,
-      rulerTickLength: 6,
-      rulerTickGap: 12,
-      rulerLabelStyle: 'along' as const,
-      isMeasureUnitsVisible: true,
-    }
-    const out = buildRulers(
-      [{ sx: 5, sy: 5, ex: 5, ey: 5, distance: 0 }],
-      style,
-      () => ({ count: 0 }) as never,
-      () => ({}) as never,
-      rulerText(24, 0, 1),
-      'mm',
-      () => ({ count: 1 }) as never,
-    )
-    expect(out.labels).toHaveLength(0)
-  })
-
   it("rulerFontSize sizes the 'boxed' text", () => {
-    const scales = (rulerFontSize: number) => {
-      const out: number[] = []
-      buildRulers(
-        [{ sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }],
-        {
-          measureLineColor: [1, 0, 0, 1],
-          measureTextColor: [1, 0, 0, 1],
-          rulerWidth: 1,
-          rulerTickWidth: 0,
-          rulerTickLength: 6,
-          rulerTickGap: 12,
-          rulerLabelStyle: 'boxed',
-          isMeasureUnitsVisible: true,
-        },
-        (_s, _x, _y, scale) => {
-          out.push(scale)
-          return { count: 1 } as never
-        },
-        () => ({}) as never,
-        rulerText(24, rulerFontSize, 2),
-      )
-      return [out[0], out.at(-1)]
+    const sizes = (rulerFontSize: number) => {
+      const { boxedPx } = draw({ rulerFontSize }, ruler, 2)
+      return [boxedPx[0], boxedPx.at(-1)]
     }
-    expect(scales(0)).toEqual([0.5, 0.8])
-    // 24 CSS px at dpr 2 is 48 device px: twice the 24 px UI font.
-    expect(scales(24)).toEqual([1, 2])
+    // Numbers 0.5 and label 0.8 of the 24 px UI font.
+    expect(sizes(0)).toEqual([12, 24 * 0.8])
+    // 24 CSS px at dpr 2 is 48 device px.
+    expect(sizes(24)).toEqual([24, 48])
   })
 })

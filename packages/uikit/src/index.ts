@@ -61,7 +61,12 @@ export type {
   RulerSpec,
   Vec2,
 } from './ruler'
-export { buildRuler, rulerSegments, rulerTickNumbers } from './ruler'
+export {
+  buildRuler,
+  buildRulerText,
+  rulerSegments,
+  rulerTickNumbers,
+} from './ruler'
 export { UIKitRulerOverlay } from './rulerOverlay'
 export { loadDefaultFont } from './text/defaultFont'
 export type {

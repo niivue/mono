@@ -803,6 +803,7 @@ export type OrientationTextPosition = 'edges' | 'corner'
 
 /** Ruler text: upright on a backing box, or turned along the line and outlined. */
 export type RulerLabelStyle = 'boxed' | 'along'
+
 /**
  * The scale ruler's unit: `'auto'` picks km, m, cm, mm or um by the field of view;
  * any other value labels the ruler in that unit.
@@ -870,7 +871,7 @@ export type UIConfig = {
   rulerTickWidth: number
   /** Measurement ruler minor tick half-length in canvas pixels (majors 2x, end caps 3x). Default 6. */
   rulerTickLength: number
-  /** Least on-screen spacing between ruler ticks, in canvas pixels; 0 ticks every unit. Default 12. */
+  /** Least on-screen spacing between measurement ruler ticks, in canvas pixels; 0 ticks every unit, up to 200 ticks. Default 12. */
   rulerTickGap: number
   /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined). Default 'boxed'. */
   rulerLabelStyle: RulerLabelStyle

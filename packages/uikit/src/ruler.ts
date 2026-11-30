@@ -3,8 +3,8 @@
 // that stays upright (readability guard). `buildRuler` is pure — it turns a ruler
 // spec into plain line + text draw data — so the geometry is unit-testable and the
 // overlay (rulerOverlay.ts) just draws it. Ported from the old niivue/niivue uikit
-// `drawRuler`. NiiVue core draws its rulers from the same `rulerSegments` and
-// `rulerTickNumbers`, with its own label placement.
+// `drawRuler`. NiiVue core draws its rulers from the same `rulerSegments`, with
+// text from `rulerTickNumbers` ('boxed') or `buildRulerText` ('along').
 
 import { buildLine, type LineData } from './line'
 import { readableAngle } from './text/layout'
@@ -21,6 +21,8 @@ export interface RulerSpec {
   length: number
   /** Unit suffix, e.g. 'mm'. */
   units?: string
+  /** Replaces the formatted length and units. */
+  label?: string
   /** Label text height in pixels. Default 36. */
   sizePx?: number
   /** Decimals in the length label. Default 1. */
@@ -31,7 +33,7 @@ export interface RulerSpec {
   thickness?: number
   /** Half-length of a minor tick in pixels. Default 6. */
   tickLength?: number
-  /** Least on-screen tick spacing in pixels; 0 ticks every unit. Default 2 * tickLength. */
+  /** Least on-screen tick spacing in pixels; 0 ticks every unit, up to 200 ticks. Default 2 * tickLength. */
   tickGap?: number
   /** Draw tick marks every unit (majors every 5). Default true. */
   showTicks?: boolean
@@ -65,9 +67,9 @@ const MAX_RULER_TICKS = 200
 
 /**
  * Units per tick, in 1/2/5 steps (an arbitrary step, 7 say, would number ticks
- * 35, 70, ...): at most MAX_RULER_TICKS ticks, and ticks at least two tick
- * lengths apart on screen (`tickGap` pixels; 0 ticks every unit), so a short
- * or zoomed-out ruler is not a solid comb.
+ * 35, 70, ...): at most MAX_RULER_TICKS ticks, and ticks at least `tickGap`
+ * pixels apart on screen (0: only the cap applies), so a short or zoomed-out
+ * ruler is not a solid comb.
  */
 function tickStep(marks: number, pxPerUnit: number, tickGap: number): number {
   const raw = Math.max(marks / MAX_RULER_TICKS, tickGap / pxPerUnit)
@@ -151,10 +153,10 @@ export function rulerTickNumbers(
 }
 
 /**
- * Build the line + text draw data for a ruler. Pure geometry; font-independent
- * (glyph widths are resolved when the text is laid out at draw time).
+ * A ruler's text: the numbers at its major ticks, when shown, then the length
+ * label. Empty for a zero-length ruler.
  */
-export function buildRuler(spec: RulerSpec): RulerGeometry {
+export function buildRulerText(spec: RulerSpec): UIKitTextItem[] {
   const {
     a,
     b,
@@ -162,36 +164,25 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
     units = '',
     sizePx = 36,
     decimals = 1,
-    lineColor = YELLOW,
+    label = `${length.toFixed(decimals)}${units && ` ${units}`}`,
     textColor = YELLOW,
-    thickness = 2,
     tickLength = 6,
-    tickGap = 2 * tickLength,
+    tickGap,
     showTicks = true,
     showTickNumbers = false,
-    showEndCaps = true,
     textOutlineWidthPx = 2,
   } = spec
-
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
   const len = Math.hypot(dx, dy)
-  const lines: LineData[] = []
   const text: UIKitTextItem[] = []
-  if (len === 0) return { lines, text }
+  if (len === 0) return text
 
   const rawAngle = Math.atan2(dy, dx)
   const { angle, flipped } = readableAngle(rawAngle)
   // The layout lifts along (sin a, -cos a); flipping the angle flips that side, so
   // negate the lift to keep the label on the same side of the line.
   const liftSign = flipped ? -1 : 1
-
-  // Baseline and end caps at `thickness`, ticks at 1 px.
-  const segs = rulerSegments(a, b, showTicks ? length : 0, tickLength, tickGap)
-  segs.forEach(([x0, y0, x1, y1], k) => {
-    if (!showEndCaps && (k === 1 || k === 2)) return
-    lines.push(buildLine(x0, y0, x1, y1, k < 3 ? thickness : 1, lineColor))
-  })
 
   // Graduation numbers just past each numbered major tick.
   const numberScale = 0.5
@@ -221,9 +212,6 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
   // graduation numbers are drawn on the same side, lift the label clear of them
   // (they sit at ~tickLength*2 + sizePx*0.9) so a midpoint number is never
   // covered; otherwise keep it tight to the line.
-  const label = units
-    ? `${length.toFixed(decimals)} ${units}`
-    : length.toFixed(decimals)
   const labelLift = showTickNumbers
     ? tickLength * 2 + sizePx * 1.5
     : tickLength * 2 + sizePx
@@ -239,5 +227,31 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
     outlineWidthPx: textOutlineWidthPx,
   })
 
-  return { lines, text }
+  return text
+}
+
+/**
+ * Build the line + text draw data for a ruler. Pure geometry; font-independent
+ * (glyph widths are resolved when the text is laid out at draw time).
+ */
+export function buildRuler(spec: RulerSpec): RulerGeometry {
+  const {
+    a,
+    b,
+    length,
+    lineColor = YELLOW,
+    thickness = 2,
+    tickLength,
+    tickGap,
+    showTicks = true,
+    showEndCaps = true,
+  } = spec
+  const lines: LineData[] = []
+  // Baseline and end caps at `thickness`, ticks at 1 px.
+  const segs = rulerSegments(a, b, showTicks ? length : 0, tickLength, tickGap)
+  segs.forEach(([x0, y0, x1, y1], k) => {
+    if (!showEndCaps && (k === 1 || k === 2)) return
+    lines.push(buildLine(x0, y0, x1, y1, k < 3 ? thickness : 1, lineColor))
+  })
+  return { lines, text: buildRulerText(spec) }
 }

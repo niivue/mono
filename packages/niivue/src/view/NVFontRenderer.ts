@@ -49,6 +49,7 @@ export abstract class NVFontRenderer extends NVRenderer {
     return measureTextWidth(str, this._fontPx, scale, this.fontMets)
   }
 
+  /** `scale` multiplies `fontPx`, which defaults to the UI font's size. */
   buildText(
     str: string,
     x: number,
@@ -58,13 +59,14 @@ export abstract class NVFontRenderer extends NVRenderer {
     anchorX: number = 0,
     anchorY: number = 0,
     backColor: number[] = [0, 0, 0, 0],
+    fontPx: number = this._fontPx,
   ): GlyphBatch {
     if (!this.isReady || !this.fontMets) return emptyBatch()
     return buildTextLayout(
       str,
       x,
       y,
-      this._fontPx,
+      fontPx,
       scale,
       this.fontMets,
       color,

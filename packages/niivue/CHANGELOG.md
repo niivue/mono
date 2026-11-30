@@ -1,3 +1,22 @@
+## 1.0.0-rc.245 (2026-11-30)
+
+### Features
+
+- **uikit:** wide-range Ubuntu atlas and one-copy text outlines ([36ceb535](https://github.com/niivue/mono/commit/36ceb535))
+
+### Fixes
+
+- **uikit:** rebuild the Ubuntu atlas at 40 px with a 0.4 em range ([cf8f3a34](https://github.com/niivue/mono/commit/cf8f3a34))
+- **niivue:** keep ruler ticks 2 CSS px clear of each other ([d9503b49](https://github.com/niivue/mono/commit/d9503b49))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.248
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.244 (2026-11-30)
 
 ### Features

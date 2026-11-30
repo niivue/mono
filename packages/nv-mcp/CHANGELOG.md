@@ -1,3 +1,18 @@
+## 1.0.0-rc.246 (2026-11-30)
+
+### Fixes
+
+- **niivue:** keep ruler ticks 2 CSS px clear of each other ([d9503b49](https://github.com/niivue/mono/commit/d9503b49))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.245
+- Updated uikit to 1.0.0-rc.248
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.245 (2026-11-30)
 
 ### Features

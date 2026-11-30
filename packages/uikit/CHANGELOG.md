@@ -1,3 +1,18 @@
+## 1.0.0-rc.248 (2026-11-30)
+
+### Features
+
+- **uikit:** wide-range Ubuntu atlas and one-copy text outlines ([36ceb535](https://github.com/niivue/mono/commit/36ceb535))
+
+### Fixes
+
+- **uikit:** rebuild the Ubuntu atlas at 40 px with a 0.4 em range ([cf8f3a34](https://github.com/niivue/mono/commit/cf8f3a34))
+- **uikit:** pick an outline by the smallest glyph's scale ([854160dc](https://github.com/niivue/mono/commit/854160dc))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.247 (2026-11-30)
 
 ### Features

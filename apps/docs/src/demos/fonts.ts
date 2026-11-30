@@ -1,4 +1,8 @@
-import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
+import NiiVue, {
+  measureAnnotation,
+  type RulerLabelStyle,
+  SLICE_TYPE,
+} from '@niivue/niivue'
 import type { Demo } from './types'
 
 // Community MSDF fonts from github.com/niivue/fonts (served with CORS).
@@ -8,10 +12,22 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   const nv = new NiiVue({
     sliceType: SLICE_TYPE.AXIAL,
     isColorbarVisible: true,
+    isRulerVisible: true, // the scale bar
     fontColor: [1, 1, 1, 1],
   })
   await nv.attachToCanvas(canvas)
   await nv.loadVolumes([{ url: asset('volumes/mni152.nii.gz') }])
+  // A 60 mm measurement on the slice shown.
+  const z = nv.getCrosshairPos()[2]
+  const line = measureAnnotation(
+    [
+      [-30, 10, z],
+      [30, 10, z],
+    ],
+    SLICE_TYPE.AXIAL,
+    { fillColor: [1, 1, 0, 1], strokeColor: [1, 1, 0, 1], strokeWidth: 2 },
+  )
+  if (line) nv.addAnnotation(line)
   const show = ui.status()
   nv.addEventListener('locationChange', (e) => show(e.detail.string))
 
@@ -28,6 +44,22 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   )
   ui.slider('Size', 8, 32, nv.fontMinSize, (v) => {
     nv.fontMinSize = v
+  })
+  ui.select('Ruler text', ['boxed', 'along'], nv.rulerLabelStyle, (v) => {
+    nv.rulerLabelStyle = v as RulerLabelStyle
+  })
+  // 0: ruler text follows the UI font, ticks match the line, every unit ticks.
+  ui.slider('Ruler text size', 0, 40, nv.rulerFontSize, (v) => {
+    nv.rulerFontSize = v
+  })
+  ui.slider('Tick width', 0, 8, nv.rulerTickWidth, (v) => {
+    nv.rulerTickWidth = v
+  })
+  ui.slider('Tick length', 0, 20, nv.rulerTickLength, (v) => {
+    nv.rulerTickLength = v
+  })
+  ui.slider('Tick gap', 0, 60, nv.rulerTickGap, (v) => {
+    nv.rulerTickGap = v
   })
   return nv
 }

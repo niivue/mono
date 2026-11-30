@@ -392,9 +392,9 @@ export class SlideRenderer {
     this._font.resize(gl, width, height, dpr)
     const { lines, labels } = buildSlideOverlay(
       this.overlay,
-      (...a) => this._font.buildText(...a),
+      this._font,
       buildLine,
-      this._font.fontPx * 0.5,
+      dpr,
     )
     this._lines.draw(gl, lines, width, height)
     this._font.draw(gl, labels)

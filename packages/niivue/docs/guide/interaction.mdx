@@ -47,6 +47,18 @@ nv.primaryDragMode = DRAG_MODE.measurement
 or `measureAngle` annotation: undo, save and remove it like any annotation
 (`removeAnnotations` with the ids from `annotations`).
 
+A measurement draws as a graduated ruler. On slices its color and line width
+come from the annotation's style, and these NiiVue properties style the rest;
+a slide pane takes the same keys from its host's `overlayStyle`, plus
+`rulerWidth` for the line. `rulerTickWidth` is the tick width in canvas px (0,
+the default, matches the line). `rulerTickLength` is a minor tick's
+half-length (default 6 canvas px) and `rulerTickGap` the least spacing between
+ticks (default 12 canvas px; 0 ticks every unit, up to 200 ticks).
+`rulerLabelStyle` is `'boxed'` (upright on a
+backing box, the default) or `'along'` (turned along the line, outlined).
+`rulerFontSize` sizes the length label in CSS px, tick numbers half that (0,
+the default, follows the UI font).
+
 Drag modes apply to 2D slices. In the 3D render, a left drag rotates the
 view, a right drag turns the active clip plane, and a double-click moves the
 crosshair to the surface under the pointer.

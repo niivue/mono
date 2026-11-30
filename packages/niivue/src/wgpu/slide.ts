@@ -380,9 +380,9 @@ export class SlideRendererGPU {
     this._font.resize(device, width, height, dpr)
     const { lines, labels } = buildSlideOverlay(
       this.overlay,
-      (...a) => this._font.buildText(...a),
+      this._font,
       buildLine,
-      this._font.fontPx * 0.5,
+      dpr,
     )
     // The slide pass has no depth attachment.
     this._lines.draw(

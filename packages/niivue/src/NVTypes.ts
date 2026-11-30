@@ -801,6 +801,9 @@ export type LayoutConfig = {
  */
 export type OrientationTextPosition = 'edges' | 'corner'
 
+/** Ruler text: upright on a backing box, or turned along the line and outlined. */
+export type RulerLabelStyle = 'boxed' | 'along'
+
 /**
  * The scale ruler's unit: `'auto'` picks km, m, cm, mm or um by the field of view;
  * any other value labels the ruler in that unit.
@@ -864,6 +867,16 @@ export type UIConfig = {
   measureLineColor: number[]
   measureTextColor: number[]
   rulerWidth: number
+  /** Measurement ruler tick width in canvas pixels; 0 matches the ruler line. Default 0. */
+  rulerTickWidth: number
+  /** Measurement ruler minor tick half-length in canvas pixels (majors 2x, end caps 3x). Default 6. */
+  rulerTickLength: number
+  /** Least on-screen spacing between measurement ruler ticks, in canvas pixels; 0 ticks every unit, up to 200 ticks. Default 12. */
+  rulerTickGap: number
+  /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined). Default 'boxed'. */
+  rulerLabelStyle: RulerLabelStyle
+  /** Ruler length-label size in CSS pixels, tick numbers half that; 0 follows the UI font. Default 0. */
+  rulerFontSize: number
   /** The scale ruler's unit (`isRulerVisible`, the slide scale bar). Default 'auto'. */
   rulerUnits: RulerUnits
   graph: GraphConfig
@@ -1458,6 +1471,11 @@ export type NiiVueOptions = {
   measureLineColor?: number[]
   measureTextColor?: number[]
   rulerWidth?: number
+  rulerTickWidth?: number
+  rulerTickLength?: number
+  rulerTickGap?: number
+  rulerLabelStyle?: RulerLabelStyle
+  rulerFontSize?: number
   rulerUnits?: RulerUnits
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean

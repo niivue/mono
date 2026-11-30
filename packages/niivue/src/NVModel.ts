@@ -321,6 +321,21 @@ export default class NVModel {
       ...(options.rulerWidth !== undefined && {
         rulerWidth: options.rulerWidth,
       }),
+      ...(options.rulerTickWidth !== undefined && {
+        rulerTickWidth: options.rulerTickWidth,
+      }),
+      ...(options.rulerTickLength !== undefined && {
+        rulerTickLength: options.rulerTickLength,
+      }),
+      ...(options.rulerTickGap !== undefined && {
+        rulerTickGap: options.rulerTickGap,
+      }),
+      ...(options.rulerLabelStyle !== undefined && {
+        rulerLabelStyle: options.rulerLabelStyle,
+      }),
+      ...(options.rulerFontSize !== undefined && {
+        rulerFontSize: options.rulerFontSize,
+      }),
       ...(options.rulerUnits !== undefined && {
         rulerUnits: options.rulerUnits,
       }),

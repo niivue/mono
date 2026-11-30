@@ -211,6 +211,32 @@ export const SETTINGS: readonly Setting[] = [
   num('rulerWidth', 'The width of slide measurement lines, in pixels.', {
     min: 0,
   }),
+  num(
+    'rulerTickWidth',
+    'The width of measurement ruler ticks, in pixels; 0 matches the line.',
+    { min: 0 },
+  ),
+  num(
+    'rulerTickLength',
+    'The half-length of minor measurement ruler ticks, in pixels.',
+    { min: 0 },
+  ),
+  num(
+    'rulerTickGap',
+    'The least spacing between measurement ruler ticks, in pixels; 0 ticks every unit, up to 200 ticks.',
+    { min: 0 },
+  ),
+  setting(
+    'rulerLabelStyle',
+    'choice',
+    'Measurement ruler text: boxed (upright on a backing box) or along (turned along the line, outlined).',
+    { values: ['boxed', 'along'] },
+  ),
+  num(
+    'rulerFontSize',
+    'Measurement ruler label size in CSS pixels, tick numbers half; 0 follows the UI font.',
+    { min: 0 },
+  ),
   setting(
     'rulerUnits',
     'choice',

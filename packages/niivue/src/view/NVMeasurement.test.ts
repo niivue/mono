@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
+import type { LineData, UIKitTextItem } from '@niivue/uikit'
+import { UI_DEFAULTS } from '@/NVConstants'
+import { emptyBatch } from './NVFont'
 import {
+  buildRulers,
   formatDistance,
   rulerLengthLabel,
   rulerTickLabels,
@@ -76,5 +80,67 @@ describe('ruler tick thinning', () => {
     // Labels sit on every fifth drawn tick: 25, 50, ...
     expect(nums[0]).toBe('25')
     expect(nums.every((n) => Number(n) % 25 === 0)).toBe(true)
+  })
+})
+
+describe('buildRulers style', () => {
+  const ruler = { sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }
+  const draw = (style: Partial<typeof UI_DEFAULTS>, r = ruler, dpr = 1) => {
+    const widths: number[] = []
+    const boxedPx: (number | undefined)[] = []
+    const items: UIKitTextItem[] = []
+    buildRulers(
+      [r],
+      { ...UI_DEFAULTS, rulerWidth: 4, ...style },
+      {
+        fontPx: 24,
+        buildText: (...args) => {
+          boxedPx.push(args[8])
+          return emptyBatch()
+        },
+        buildTextItems: (it) => {
+          items.push(...it)
+          return emptyBatch()
+        },
+      },
+      (_x0, _y0, _x1, _y1, width) => {
+        widths.push(width ?? 0)
+        return {} as LineData
+      },
+      dpr,
+    )
+    return { widths, boxedPx, items }
+  }
+
+  it('ticks match the line by default, spaced at least rulerTickGap apart', () => {
+    // 5 px per unit, 12 px gap: a tick every 5 units, 8 ticks + baseline + caps.
+    expect(draw({}).widths).toEqual(Array(11).fill(4))
+  })
+
+  it('rulerTickWidth thins ticks only; rulerTickGap 0 ticks every unit', () => {
+    const { widths } = draw({ rulerTickWidth: 1, rulerTickGap: 0 })
+    expect(widths).toEqual([4, 4, 4, ...Array(40).fill(1)])
+  })
+
+  it("rulerLabelStyle 'along' turns the text along the line, outlined, unboxed", () => {
+    const { items, boxedPx } = draw(
+      { rulerLabelStyle: 'along' },
+      { ...ruler, ex: 0, ey: 200 },
+    )
+    expect(boxedPx).toHaveLength(0)
+    expect(items.at(-1)?.str).toBe('40.0 mm')
+    expect(items.every((t) => t.outlineWidthPx === 2)).toBe(true)
+    expect(Math.abs(items[0].rotation ?? 0)).toBeCloseTo(Math.PI / 2)
+  })
+
+  it("rulerFontSize sizes the 'boxed' text", () => {
+    const sizes = (rulerFontSize: number) => {
+      const { boxedPx } = draw({ rulerFontSize }, ruler, 2)
+      return [boxedPx[0], boxedPx.at(-1)]
+    }
+    // Numbers 0.5 and label 0.8 of the 24 px UI font.
+    expect(sizes(0)).toEqual([12, 24 * 0.8])
+    // 24 CSS px at dpr 2 is 48 device px.
+    expect(sizes(24)).toEqual([24, 48])
   })
 })

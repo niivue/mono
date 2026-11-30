@@ -232,9 +232,8 @@ export function buildOverlayText(
     md,
     frame.screenSlices,
     buildLine,
-    buildText,
+    font,
     dpr,
-    font.fontPx * 0.5,
   )
   if (annotationResult) {
     lines.push(...annotationResult.strokeLines)

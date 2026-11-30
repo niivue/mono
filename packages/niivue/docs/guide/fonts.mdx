@@ -30,6 +30,8 @@ nv.placeholderText = 'Drop an image here'
 Other settings turn text elements on and off: `isOrientationTextVisible`
 for the orientation labels, `isColorbarVisible`, `isLegendVisible` and
 `isMeasureUnitsVisible`.
+`rulerFontSize` sizes distance-ruler text apart from the UI font (see
+[Mouse, touch and events](/guide/interaction/)).
 
 ## Changing the font
 
@@ -48,6 +50,9 @@ await nv.setFontFromUrl({
 The atlas becomes a GPU texture, so swapping the font rebuilds the view. If
 loading fails, NiiVue restores the previous font and rethrows the error. The
 server must send `Access-Control-Allow-Origin` for both files.
+
+The demo also draws the scale bar (`isRulerVisible`) and a 60 mm measurement,
+with controls for the measurement ruler's text and ticks.
 
 <Demo name="fonts" />
 

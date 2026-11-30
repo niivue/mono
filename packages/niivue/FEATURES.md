@@ -146,6 +146,8 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `fontColor`, `fontScale`, `fontMinSize` | Prop | |
 | `selectionBoxColor`, `measureLineColor`, `measureTextColor` | Prop | |
 | `rulerWidth` | Prop | |
+| `rulerTickWidth`, `rulerTickLength`, `rulerTickGap` | Prop | measurement ruler ticks |
+| `rulerLabelStyle`, `rulerFontSize` | Prop | measurement ruler text: boxed or along the line, and its size |
 | `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | 4D graph styling |
 
 ## 7. Volume Rendering (global)
@@ -248,7 +250,7 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 
 | Feature | Kind | Notes |
 |---|---|---|
-| `measureLineColor`, `measureTextColor`, `isMeasureUnitsVisible` | Prop | Style the live drag preview; a finished measurement takes the annotation style |
+| `measureLineColor`, `measureTextColor`, `isMeasureUnitsVisible` | Prop | Style slide-pane rulers; volume measurements take the annotation style |
 | Drag modes `measurement` (2) and `angle` (7) | Enum | Set via `primaryDragMode`/`secondaryDragMode`; a finished drag adds a `measureLine` / `measureAngle` annotation |
 
 ## 12. Interaction

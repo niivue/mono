@@ -461,6 +461,11 @@ export const UI_DEFAULTS: UIConfig = {
   measureLineColor: [1, 0, 0, 1],
   measureTextColor: [1, 0, 0, 1],
   rulerWidth: 2,
+  rulerTickWidth: 0,
+  rulerTickLength: 6,
+  rulerTickGap: 12,
+  rulerLabelStyle: 'boxed',
+  rulerFontSize: 0,
   rulerUnits: 'auto',
   graph: {
     normalizeValues: false,

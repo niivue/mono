@@ -26,43 +26,49 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-1, 0],
   [0, 1],
   [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
 ]
 
 /** Every item's glyph records, each item's offset-halo outline first. */
-function layoutItems(
+export function layoutTextItems(
   metrics: UIKitFontMetrics,
   items: readonly UIKitTextItem[],
 ): { glyphs: Float32Array; count: number } {
-  const parts: Float32Array[] = []
-  for (const item of items) {
+  const fills = items.map((item) => layoutText(metrics, item.str, item).glyphs)
+  let total = 0
+  items.forEach(({ outlineWidthPx = 0 }, i) => {
+    const copies = outlineWidthPx > 0 ? OUTLINE_OFFSETS.length + 1 : 1
+    total += fills[i].length * copies
+  })
+  const glyphs = new Float32Array(total)
+  let at = 0
+  items.forEach((item, i) => {
+    const fill = fills[i]
     const w = item.outlineWidthPx ?? 0
     if (w > 0) {
-      const color =
+      const [r, g, b, a] =
         item.outlineColor ?? autoOutlineColor(item.color ?? [1, 1, 1, 1])
-      for (const [ox, oy] of OUTLINE_OFFSETS)
-        parts.push(
-          layoutText(metrics, item.str, {
-            ...item,
-            x: item.x + ox * w,
-            y: item.y + oy * w,
-            color,
-          }).glyphs,
-        )
+      // Shifted, recoloured copies of the one layout: position at 0, colour at 8.
+      for (const [ox, oy] of OUTLINE_OFFSETS) {
+        const dx = ox * w
+        const dy = oy * w
+        glyphs.set(fill, at)
+        for (const end = at + fill.length; at < end; at += FLOATS_PER_GLYPH) {
+          glyphs[at] += dx
+          glyphs[at + 1] += dy
+          glyphs[at + 8] = r
+          glyphs[at + 9] = g
+          glyphs[at + 10] = b
+          glyphs[at + 11] = a
+        }
+      }
     }
-    parts.push(layoutText(metrics, item.str, item).glyphs) // fill on top
-  }
-  let total = 0
-  for (const p of parts) total += p.length
-  const glyphs = new Float32Array(total)
-  let off = 0
-  for (const p of parts) {
-    glyphs.set(p, off)
-    off += p.length
-  }
+    glyphs.set(fill, at) // fill on top
+    at += fill.length
+  })
   return { glyphs, count: total / FLOATS_PER_GLYPH }
 }
 
@@ -71,8 +77,8 @@ export class UIKitTextOverlay implements UIKitOverlayRenderer {
   private items: UIKitTextItem[]
   private readonly gl = new GlTextRenderer()
   private readonly wgpu = new WgpuTextRenderer()
-  // Laid-out glyphs, cached so a static overlay doesn't re-run text layout (9x
-  // per item for the halo outline) every frame. Rebuilt when the items or font
+  // Laid-out glyphs, cached so a static overlay doesn't re-run text layout (and
+  // copy each item's halo) every frame. Rebuilt when the items or font
   // change.
   private laidOut: { glyphs: Float32Array; count: number } | null = null
 
@@ -99,7 +105,7 @@ export class UIKitTextOverlay implements UIKitOverlayRenderer {
     // Lay out on the first draw after a change; reuse the cache otherwise. The
     // records are in absolute screen pixels (the canvas size is a shader
     // uniform), so they stay valid across pan/zoom of the same items.
-    this.laidOut ??= layoutItems(this.font.metrics, this.items)
+    this.laidOut ??= layoutTextItems(this.font.metrics, this.items)
     const { glyphs, count } = this.laidOut
     if (count === 0) return
     if (handle.backend === 'webgl2') {

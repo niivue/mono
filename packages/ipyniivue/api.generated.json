@@ -1079,6 +1079,65 @@
       "doc": null
     },
     {
+      "jsName": "rulerFontSize",
+      "pyName": "ruler_font_size",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
+      "jsName": "rulerLabelStyle",
+      "pyName": "ruler_label_style",
+      "tsType": "RulerLabelStyle",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "boxed",
+          "along"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
+      "jsName": "rulerTickGap",
+      "pyName": "ruler_tick_gap",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
+      "jsName": "rulerTickLength",
+      "pyName": "ruler_tick_length",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
+      "jsName": "rulerTickWidth",
+      "pyName": "ruler_tick_width",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
       "jsName": "rulerUnits",
       "pyName": "ruler_units",
       "tsType": "RulerUnits",

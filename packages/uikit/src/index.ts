@@ -61,7 +61,12 @@ export type {
   RulerSpec,
   Vec2,
 } from './ruler'
-export { buildRuler, rulerSegments, rulerTickNumbers } from './ruler'
+export {
+  buildRuler,
+  buildRulerText,
+  rulerSegments,
+  rulerTickNumbers,
+} from './ruler'
 export { UIKitRulerOverlay } from './rulerOverlay'
 export { loadDefaultFont } from './text/defaultFont'
 export type {
@@ -81,4 +86,4 @@ export {
 } from './text/layout'
 export { UBUNTU_FONT_ATLAS, UBUNTU_FONT_METRICS } from './text/ubuntuFont'
 export type { UIKitTextItem } from './textOverlay'
-export { UIKitTextOverlay } from './textOverlay'
+export { layoutTextItems, UIKitTextOverlay } from './textOverlay'

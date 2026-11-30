@@ -89,7 +89,7 @@ with the extension placed after `@ohif/extension-cornerstone`:
 - Loads a **DICOM** series by fetching it and converting to NIfTI with
   `@niivue/dcm2niix` (see [DICOM support](#dicom-support)).
 - Renders **whole-slide (SM)** series with **NVSlide** (tiled deep-zoom) on its own
-  canvas: **JPEG, JPEG 2000 and JPEG-LS** slides, TILED_FULL or TILED_SPARSE (colour or
+  canvas: **JPEG, JPEG 2000, JPEG-LS and uncompressed** slides, TILED_FULL or TILED_SPARSE (colour or
   monochrome), are supported; optical paths and focal planes stored in separate
   instances are separate display sets (see [Whole-slide imaging](#whole-slide-imaging)).
 - Mirrors the viewport's tool group's active primary tool (`viewportOptions.toolGroupId`,
@@ -387,13 +387,15 @@ any query (an access token) on the series URL.
 
 Support boundary:
 
-- **Supported:** **JPEG**, **JPEG 2000** and **JPEG-LS** tiles, **TILED_FULL** or
+- **Supported:** **JPEG**, **JPEG 2000**, **JPEG-LS** and uncompressed (unsigned 8/16-bit
+  monochrome, interleaved 8-bit RGB) tiles, **TILED_FULL** or
   **TILED_SPARSE** (frames placed by their per-frame positions), 8-16-bit unsigned samples.
   Optical paths and focal planes stored in separate instances each become a display set,
   picked in the study panel.
   - JPEG frames are requested in their stored transfer syntax, and the study-panel
     thumbnail as JPEG Baseline first: for plain `image/jpeg` a server may send
-    lossless JPEG (IDC's proxy does).
+    lossless JPEG (IDC's proxy does). An uncompressed slide has a thumbnail only if the
+    server answers that JPEG request, and its metadata must state the transfer syntax.
   - JPEG 2000 and JPEG-LS frames are requested untranscoded (`transfer-syntax=*`) and
     decoded by `@niivue/dcm2niix`'s WASM worker pool, registered by
     `@niivue/nv-ext-tile/dicom`'s `registerDcm2niixDecoders` (loaded on the first such
@@ -418,8 +420,8 @@ Support boundary:
     their frames would land in the wrong tile positions. A series whose paths or
     planes share an instance, or with a skipped VOLUME level, is not split.
   - Other transfer syntaxes (JPEG Lossless, RLE, HTJ2K): the note names the syntax.
-    Uncompressed levels are not indexed, so the note says the slide has no tiled levels
-    and why.
+    Other uncompressed layouts (planar RGB, signed samples) are not indexed; when no
+    level is left, the note says why.
   - A slide with no tiled (VOLUME) pyramid levels.
 
 The slide viewport is core's `createSlideView` (WebGL2): pan, the Zoom tool's
@@ -539,7 +541,7 @@ tmtv).
 See `PLAN.md`. Landed: NIfTI + DICOM rendering, a toolbar for views / clip plane /
 overlay / window-level / colormap, the full **Measurement** tool
 group (see [Measurement tools](#measurement-tools)), and **NVSlide whole-slide (SM)
-rendering** for JPEG, JPEG 2000 and JPEG-LS slides (see [Whole-slide imaging](#whole-slide-imaging)).
+rendering** for JPEG, JPEG 2000, JPEG-LS and uncompressed slides (see [Whole-slide imaging](#whole-slide-imaging)).
 SEG, RTSTRUCT, SR, 4D and TMTV landed too (see [Workflows](#workflows)).
 Next: mesh/surface overlay, and **NVSlide for 2-D** single-frame series (see the
 `## TODO — NVSlide for 2D` section in `PLAN.md`).

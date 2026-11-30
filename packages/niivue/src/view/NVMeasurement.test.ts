@@ -3,6 +3,7 @@ import {
   buildRulers,
   formatDistance,
   rulerLengthLabel,
+  rulerText,
   rulerTickLabels,
 } from './NVMeasurement'
 
@@ -144,7 +145,7 @@ describe('buildRulers tick style', () => {
         return { count: 0 } as never
       },
       () => ({}) as never,
-      12,
+      rulerText(24, 0, 1),
       'mm',
       (it) => {
         items = [...it]
@@ -173,10 +174,39 @@ describe('buildRulers tick style', () => {
       style,
       () => ({ count: 0 }) as never,
       () => ({}) as never,
-      12,
+      rulerText(24, 0, 1),
       'mm',
       () => ({ count: 1 }) as never,
     )
     expect(out.labels).toHaveLength(0)
+  })
+
+  it("rulerFontSize sizes the 'boxed' text", () => {
+    const scales = (rulerFontSize: number) => {
+      const out: number[] = []
+      buildRulers(
+        [{ sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }],
+        {
+          measureLineColor: [1, 0, 0, 1],
+          measureTextColor: [1, 0, 0, 1],
+          rulerWidth: 1,
+          rulerTickWidth: 0,
+          rulerTickLength: 6,
+          rulerTickGap: 12,
+          rulerLabelStyle: 'boxed',
+          isMeasureUnitsVisible: true,
+        },
+        (_s, _x, _y, scale) => {
+          out.push(scale)
+          return { count: 1 } as never
+        },
+        () => ({}) as never,
+        rulerText(24, rulerFontSize, 2),
+      )
+      return [out[0], out.at(-1)]
+    }
+    expect(scales(0)).toEqual([0.5, 0.8])
+    // 24 CSS px at dpr 2 is 48 device px: twice the 24 px UI font.
+    expect(scales(24)).toEqual([1, 2])
   })
 })

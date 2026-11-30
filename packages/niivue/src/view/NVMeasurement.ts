@@ -102,14 +102,35 @@ export type ScreenRuler = {
   label?: string
 }
 
-/** Tick-number size in device px: half the ruler font, or half the UI font when unset. */
-export function rulerNumberPx(
+/**
+ * Ruler text sizes: the UI font and tick-number heights in device px, and
+ * buildText scales (relative to the UI font) for the numbers and the label.
+ */
+export type RulerText = {
+  fontPx: number
+  numberPx: number
+  numberScale: number
+  labelScale: number
+}
+
+/** UI-font sizes (numbers 0.5, label 0.8), or `rulerFontSize` CSS px for the label, numbers half. */
+export function rulerText(
   fontPx: number,
   rulerFontSize: number,
   dpr: number,
-): number {
-  return (rulerFontSize > 0 ? rulerFontSize * dpr : fontPx) * 0.5
+): RulerText {
+  if (!(rulerFontSize > 0))
+    return { fontPx, numberPx: fontPx * 0.5, numberScale: 0.5, labelScale: 0.8 }
+  const labelScale = (rulerFontSize * dpr) / fontPx
+  return {
+    fontPx,
+    numberPx: rulerFontSize * dpr * 0.5,
+    numberScale: labelScale * 0.5,
+    labelScale,
+  }
 }
+
+const UI_RULER_TEXT = rulerText(24, 0, 1)
 
 /**
  * Graduated rulers as NiiVue draws them: baseline, end caps, per-unit ticks
@@ -130,10 +151,11 @@ export function buildRulers(
   >,
   buildText: BuildTextFn,
   buildLine: BuildLineFn,
-  numberPx = 12,
+  text: RulerText = UI_RULER_TEXT,
   unit = 'mm',
   buildTextItems?: BuildTextItemsFn,
 ): MeasurementResult {
+  const { numberPx, numberScale, labelScale } = text
   const lineColor = style.measureLineColor
   const lineWidth = style.rulerWidth
   const tickWidth = style.rulerTickWidth || lineWidth
@@ -143,7 +165,7 @@ export function buildRulers(
   const isAlong = style.rulerLabelStyle === 'along' && buildTextItems
   const lines: LineData[] = []
   const labels: GlyphBatch[] = []
-  for (const { sx, sy, ex, ey, distance, label: text } of rulers) {
+  for (const { sx, sy, ex, ey, distance, label: custom } of rulers) {
     // rulerSegments yields the baseline and two end caps, then the ticks.
     rulerSegments([sx, sy], [ex, ey], distance, tickLength, tickGap).forEach(
       ([x0, y0, x1, y1], i) => {
@@ -153,7 +175,7 @@ export function buildRulers(
       },
     )
     const label =
-      text ?? formatDistance(distance, style.isMeasureUnitsVisible, unit)
+      custom ?? formatDistance(distance, style.isMeasureUnitsVisible, unit)
     if (isAlong) {
       // uikit's ruler text: numbers and length turned along the line, outlined.
       const items = buildRuler({
@@ -183,7 +205,7 @@ export function buildRulers(
       numberPx,
       tickGap,
     )) {
-      const b = buildText(t.str, t.x, t.y, 0.5, textColor, 0.5, 0.5)
+      const b = buildText(t.str, t.x, t.y, numberScale, textColor, 0.5, 0.5)
       if (b.count > 0) labels.push(b)
     }
     const at = rulerLengthLabel(sx, sy, ex, ey, tickLength)
@@ -191,7 +213,7 @@ export function buildRulers(
       label,
       at.x,
       at.y,
-      0.8,
+      labelScale,
       textColor,
       at.anchorX,
       at.anchorY,

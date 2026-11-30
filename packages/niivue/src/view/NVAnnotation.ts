@@ -25,7 +25,7 @@ import {
 } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
 import type { BuildLineFn } from './NVLine'
-import { buildRulers } from './NVMeasurement'
+import { buildRulers, type RulerText } from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
 
 export type AnnotationRenderData = {
@@ -368,7 +368,7 @@ export function buildAnnotationRenderData(
   buildLine: BuildLineFn,
   buildText: BuildTextFn | undefined,
   dpr: number,
-  numberPx = 12,
+  rulerText?: RulerText,
   buildTextItems?: BuildTextItemsFn,
 ): AnnotationRenderData | null {
   const tolerance = computeTolerance(model)
@@ -449,7 +449,7 @@ export function buildAnnotationRenderData(
           },
           buildText,
           buildLine,
-          numberPx,
+          rulerText,
           shape.unit,
           buildTextItems,
         )

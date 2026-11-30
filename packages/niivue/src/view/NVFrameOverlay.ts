@@ -17,7 +17,7 @@ import {
 import type { NVFontRenderer } from '@/view/NVFontRenderer'
 import * as NVGraph from '@/view/NVGraph'
 import * as NVLegend from '@/view/NVLegend'
-import { rulerNumberPx } from '@/view/NVMeasurement'
+import { rulerText } from '@/view/NVMeasurement'
 import { buildPlaneOutlineLines } from '@/view/NVPlaneOutline'
 import * as NVRuler from '@/view/NVRuler'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
@@ -235,7 +235,7 @@ export function buildOverlayText(
     buildLine,
     buildText,
     dpr,
-    rulerNumberPx(font.fontPx, md.ui.rulerFontSize, dpr),
+    rulerText(font.fontPx, md.ui.rulerFontSize, dpr),
     font.buildTextItems.bind(font),
   )
   if (annotationResult) {

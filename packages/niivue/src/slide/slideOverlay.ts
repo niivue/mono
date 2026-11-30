@@ -2,6 +2,7 @@ import { UI_DEFAULTS } from '@/NVConstants'
 import type { RulerUnits, UIConfig } from '@/NVTypes'
 import type { BuildTextFn, BuildTextItemsFn } from '@/view/NVFont'
 import type { BuildLineFn } from '@/view/NVLine'
+import type { RulerText } from '@/view/NVMeasurement'
 import {
   buildRulers,
   type MeasurementResult,
@@ -341,7 +342,7 @@ export function buildSlideOverlay(
   content: SlideOverlayContent,
   buildText: BuildTextFn,
   buildLine: BuildLineFn,
-  numberPx: number,
+  text: RulerText,
   buildTextItems?: BuildTextItemsFn,
 ): MeasurementResult {
   const out = buildRulers(
@@ -349,7 +350,7 @@ export function buildSlideOverlay(
     content.style,
     buildText,
     buildLine,
-    numberPx,
+    text,
     undefined,
     buildTextItems,
   )
@@ -372,9 +373,9 @@ export function buildSlideOverlay(
   if (bar) {
     const color = content.style.fontColor
     // A translucent backing keeps the grey bar legible over bright tissue.
-    // The label is 0.8 x fontPx tall, ~2 x numberPx (half fontPx) with leading.
+    // The label is 0.8 x fontPx tall, ~fontPx with leading.
     const pad = bar.thickness
-    const top = bar.y - bar.thickness - 2 * numberPx - pad / 2
+    const top = bar.y - bar.thickness - text.fontPx - pad / 2
     const bottom = bar.y + bar.thickness / 2 + pad
     out.lines.push(
       buildLine(

@@ -155,6 +155,7 @@ import type {
   OrientationTextPosition,
   PlaneOutline,
   Rotation2D,
+  RulerLabelStyle,
   RulerUnits,
   SaveVolumeOptions,
   SignalAnnotation,
@@ -1910,6 +1911,30 @@ export default class NiiVue extends EventTarget {
   set rulerTickGap(v: number) {
     this.model.ui.rulerTickGap = v
     this.emit('change', { property: 'rulerTickGap', value: v })
+    this.drawScene()
+  }
+
+  /**
+   * Ruler text: 'boxed' (upright on a backing box) or 'along' (turned along
+   * the line and outlined, uikit's look).
+   * @example nv1.rulerLabelStyle = 'along'
+   */
+  get rulerLabelStyle(): RulerLabelStyle {
+    return this.model.ui.rulerLabelStyle
+  }
+  set rulerLabelStyle(v: RulerLabelStyle) {
+    this.model.ui.rulerLabelStyle = v
+    this.emit('change', { property: 'rulerLabelStyle', value: v })
+    this.drawScene()
+  }
+
+  /** Ruler length-label size in CSS pixels (tick numbers half); 0 follows the UI font. */
+  get rulerFontSize(): number {
+    return this.model.ui.rulerFontSize
+  }
+  set rulerFontSize(v: number) {
+    this.model.ui.rulerFontSize = v
+    this.emit('change', { property: 'rulerFontSize', value: v })
     this.drawScene()
   }
 

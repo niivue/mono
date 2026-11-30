@@ -330,6 +330,12 @@ export default class NVModel {
       ...(options.rulerTickGap !== undefined && {
         rulerTickGap: options.rulerTickGap,
       }),
+      ...(options.rulerLabelStyle !== undefined && {
+        rulerLabelStyle: options.rulerLabelStyle,
+      }),
+      ...(options.rulerFontSize !== undefined && {
+        rulerFontSize: options.rulerFontSize,
+      }),
       ...(options.rulerUnits !== undefined && {
         rulerUnits: options.rulerUnits,
       }),

@@ -27,6 +27,7 @@ import {
   DEFAULT_TILE_TEXTURE_BYTES,
   TileTextureCache,
 } from '@/slide/tileTextureCache'
+import { rulerNumberPx } from '@/view/NVMeasurement'
 import type { OverlayFrame } from '@/view/NVOverlayHook'
 import { ColorLutTexturesGPU, colorLutLayout } from './colorLut'
 import { FontRenderer } from './font'
@@ -382,7 +383,8 @@ export class SlideRendererGPU {
       this.overlay,
       (...a) => this._font.buildText(...a),
       buildLine,
-      this._font.fontPx * 0.5,
+      rulerNumberPx(this._font.fontPx, this.overlay.style.rulerFontSize, dpr),
+      (items) => this._font.buildTextItems(items),
     )
     // The slide pass has no depth attachment.
     this._lines.draw(

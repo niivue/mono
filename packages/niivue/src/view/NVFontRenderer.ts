@@ -1,4 +1,8 @@
-import { FLOATS_PER_GLYPH } from '@niivue/uikit'
+import {
+  FLOATS_PER_GLYPH,
+  layoutTextItems,
+  type UIKitTextItem,
+} from '@niivue/uikit'
 import {
   buildTextLayout,
   calculateFontSizePx,
@@ -68,6 +72,13 @@ export abstract class NVFontRenderer extends NVRenderer {
       anchorY,
       backColor,
     )
+  }
+
+  /** Uikit text items, outlines included, as one batch with no backing. */
+  buildTextItems(items: readonly UIKitTextItem[]): GlyphBatch {
+    if (!this.isReady || !this.fontMets) return emptyBatch()
+    const { glyphs, count } = layoutTextItems(this.fontMets, items)
+    return { ...emptyBatch(), data: glyphs, count }
   }
 
   /** Every label's glyph records in one reused buffer, and their count. */

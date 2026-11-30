@@ -102,6 +102,7 @@ describe('buildRulers tick style', () => {
         rulerTickWidth: 0,
         rulerTickLength: 6,
         rulerTickGap: 12,
+        rulerLabelStyle: 'boxed',
         isMeasureUnitsVisible: true,
         ...tick,
       },
@@ -121,5 +122,38 @@ describe('buildRulers tick style', () => {
     expect(w.slice(0, 3)).toEqual([4, 4, 4])
     expect(w.length).toBe(43)
     expect(w.slice(3).every((x) => x === 1)).toBe(true)
+  })
+  it("rulerLabelStyle 'along' turns the text along the line, outlined, unboxed", () => {
+    let items: { str: string; rotation?: number; outlineWidthPx?: number }[] =
+      []
+    let boxed = 0
+    buildRulers(
+      [{ sx: 0, sy: 0, ex: 0, ey: 200, distance: 40 }],
+      {
+        measureLineColor: [1, 0, 0, 1],
+        measureTextColor: [1, 0, 0, 1],
+        rulerWidth: 1,
+        rulerTickWidth: 0,
+        rulerTickLength: 6,
+        rulerTickGap: 12,
+        rulerLabelStyle: 'along',
+        isMeasureUnitsVisible: true,
+      },
+      () => {
+        boxed++
+        return { count: 0 } as never
+      },
+      () => ({}) as never,
+      12,
+      'mm',
+      (it) => {
+        items = [...it]
+        return { count: 1 } as never
+      },
+    )
+    expect(boxed).toBe(0)
+    expect(items.at(-1)?.str).toBe('40.0 mm')
+    expect(items.every((t) => t.outlineWidthPx === 2)).toBe(true)
+    expect(Math.abs(items[0].rotation ?? 0)).toBeCloseTo(Math.PI / 2)
   })
 })

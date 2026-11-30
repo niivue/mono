@@ -464,6 +464,8 @@ export const UI_DEFAULTS: UIConfig = {
   rulerTickWidth: 0,
   rulerTickLength: 6,
   rulerTickGap: 12,
+  rulerLabelStyle: 'boxed',
+  rulerFontSize: 0,
   rulerUnits: 'auto',
   graph: {
     normalizeValues: false,

@@ -31,6 +31,8 @@ export interface RulerSpec {
   thickness?: number
   /** Half-length of a minor tick in pixels. Default 6. */
   tickLength?: number
+  /** Least on-screen tick spacing in pixels; 0 ticks every unit. Default 2 * tickLength. */
+  tickGap?: number
   /** Draw tick marks every unit (majors every 5). Default true. */
   showTicks?: boolean
   /** Draw the number at every major tick. Default false. */
@@ -164,6 +166,7 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
     textColor = YELLOW,
     thickness = 2,
     tickLength = 6,
+    tickGap = 2 * tickLength,
     showTicks = true,
     showTickNumbers = false,
     showEndCaps = true,
@@ -184,7 +187,7 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
   const liftSign = flipped ? -1 : 1
 
   // Baseline and end caps at `thickness`, ticks at 1 px.
-  const segs = rulerSegments(a, b, showTicks ? length : 0, tickLength)
+  const segs = rulerSegments(a, b, showTicks ? length : 0, tickLength, tickGap)
   segs.forEach(([x0, y0, x1, y1], k) => {
     if (!showEndCaps && (k === 1 || k === 2)) return
     lines.push(buildLine(x0, y0, x1, y1, k < 3 ? thickness : 1, lineColor))
@@ -198,6 +201,7 @@ export function buildRuler(spec: RulerSpec): RulerGeometry {
       length,
       tickLength,
       sizePx * numberScale,
+      tickGap,
     )) {
       text.push({
         str: `${value}`,

@@ -180,6 +180,7 @@ export type {
   VolumeSourceDescriptor,
   VolumeUpdate,
   OrientationTextPosition,
+  RulerLabelStyle,
   RulerUnits,
   Rotation2D,
   WheelZoomAnchor,

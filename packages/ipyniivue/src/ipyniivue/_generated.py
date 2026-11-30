@@ -220,6 +220,8 @@ off-window crosshair is brought back."""
     render_pan = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=2, maxlen=2, allow_none=True).tag(sync=True)
     render_pivot_mm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
     rotation_2d = traitlets.Float(None, allow_none=True).tag(sync=True)
+    ruler_font_size = traitlets.Float(None, allow_none=True).tag(sync=True)
+    ruler_label_style = traitlets.Enum(["boxed", "along"], None, allow_none=True).tag(sync=True)
     ruler_tick_gap = traitlets.Float(None, allow_none=True).tag(sync=True)
     ruler_tick_length = traitlets.Float(None, allow_none=True).tag(sync=True)
     ruler_tick_width = traitlets.Float(None, allow_none=True).tag(sync=True)

@@ -227,6 +227,17 @@ export const SETTINGS: readonly Setting[] = [
     { min: 0 },
   ),
   setting(
+    'rulerLabelStyle',
+    'choice',
+    'Ruler text: boxed (upright on a backing box) or along (turned along the line, outlined).',
+    { values: ['boxed', 'along'] },
+  ),
+  num(
+    'rulerFontSize',
+    'Measurement ruler label size in CSS pixels, tick numbers half; 0 follows the UI font.',
+    { min: 0 },
+  ),
+  setting(
     'rulerUnits',
     'choice',
     "The scale ruler's unit: auto (cm, mm or um by the field of view), or one fixed unit.",

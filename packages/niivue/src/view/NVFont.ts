@@ -8,6 +8,7 @@ import {
   type RectData,
   type RGBA,
   type UIKitFontMetrics,
+  type UIKitTextItem,
 } from '@niivue/uikit'
 import * as NVLoader from '@/NVLoader'
 
@@ -33,6 +34,9 @@ export type BuildTextFn = (
   anchorY?: number,
   backColor?: number[],
 ) => GlyphBatch
+
+/** Uikit text items (rotated, lifted, outlined) as one glyph batch. */
+export type BuildTextItemsFn = (items: readonly UIKitTextItem[]) => GlyphBatch
 
 const BACK_PADDING = 0.3
 const BACK_RADIUS = 0.25

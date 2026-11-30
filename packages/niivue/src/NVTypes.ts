@@ -805,6 +805,8 @@ export type OrientationTextPosition = 'edges' | 'corner'
  * The scale ruler's unit: `'auto'` picks km, m, cm, mm or um by the field of view;
  * any other value labels the ruler in that unit.
  */
+/** Ruler text: upright on a backing box, or turned along the line and outlined. */
+export type RulerLabelStyle = 'boxed' | 'along'
 export type RulerUnits = 'auto' | 'nm' | 'um' | 'mm' | 'cm'
 
 /** UI config: visual chrome (colorbars, orient, fonts, crosshair appearance, measurements) */
@@ -870,6 +872,10 @@ export type UIConfig = {
   rulerTickLength: number
   /** Least on-screen spacing between ruler ticks, in canvas pixels; 0 ticks every unit. Default 12. */
   rulerTickGap: number
+  /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined). Default 'boxed'. */
+  rulerLabelStyle: RulerLabelStyle
+  /** Ruler length-label size in CSS pixels, tick numbers half that; 0 follows the UI font. Default 0. */
+  rulerFontSize: number
   /** The scale ruler's unit (`isRulerVisible`, the slide scale bar). Default 'auto'. */
   rulerUnits: RulerUnits
   graph: GraphConfig
@@ -1467,6 +1473,8 @@ export type NiiVueOptions = {
   rulerTickWidth?: number
   rulerTickLength?: number
   rulerTickGap?: number
+  rulerLabelStyle?: RulerLabelStyle
+  rulerFontSize?: number
   rulerUnits?: RulerUnits
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean

@@ -112,6 +112,8 @@ const PROPS_RW = [
   ["renderPan", "render_pan"],
   ["renderPivotMM", "render_pivot_mm"],
   ["rotation2D", "rotation_2d"],
+  ["rulerFontSize", "ruler_font_size"],
+  ["rulerLabelStyle", "ruler_label_style"],
   ["rulerTickGap", "ruler_tick_gap"],
   ["rulerTickLength", "ruler_tick_length"],
   ["rulerTickWidth", "ruler_tick_width"],

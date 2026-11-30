@@ -33,7 +33,7 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
 ]
 
 /** Every item's glyph records, each item's offset-halo outline first. */
-function layoutItems(
+export function layoutTextItems(
   metrics: UIKitFontMetrics,
   items: readonly UIKitTextItem[],
 ): { glyphs: Float32Array; count: number } {
@@ -99,7 +99,7 @@ export class UIKitTextOverlay implements UIKitOverlayRenderer {
     // Lay out on the first draw after a change; reuse the cache otherwise. The
     // records are in absolute screen pixels (the canvas size is a shader
     // uniform), so they stay valid across pan/zoom of the same items.
-    this.laidOut ??= layoutItems(this.font.metrics, this.items)
+    this.laidOut ??= layoutTextItems(this.font.metrics, this.items)
     const { glyphs, count } = this.laidOut
     if (count === 0) return
     if (handle.backend === 'webgl2') {

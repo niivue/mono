@@ -1,6 +1,6 @@
 import { UI_DEFAULTS } from '@/NVConstants'
 import type { RulerUnits, UIConfig } from '@/NVTypes'
-import type { BuildTextFn } from '@/view/NVFont'
+import type { BuildTextFn, BuildTextItemsFn } from '@/view/NVFont'
 import type { BuildLineFn } from '@/view/NVLine'
 import {
   buildRulers,
@@ -31,6 +31,8 @@ export type SlideOverlayStyle = Pick<
   | 'rulerTickWidth'
   | 'rulerTickLength'
   | 'rulerTickGap'
+  | 'rulerLabelStyle'
+  | 'rulerFontSize'
   | 'rulerUnits'
   | 'isMeasureUnitsVisible'
   | 'selectionBoxColor'
@@ -340,6 +342,7 @@ export function buildSlideOverlay(
   buildText: BuildTextFn,
   buildLine: BuildLineFn,
   numberPx: number,
+  buildTextItems?: BuildTextItemsFn,
 ): MeasurementResult {
   const out = buildRulers(
     content.rulers,
@@ -347,6 +350,8 @@ export function buildSlideOverlay(
     buildText,
     buildLine,
     numberPx,
+    undefined,
+    buildTextItems,
   )
   const b = content.box
   if (b) {

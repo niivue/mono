@@ -17,7 +17,7 @@ import type {
   AnnotationTool,
   VectorAnnotation,
 } from '@/NVTypes'
-import type { BuildTextFn, GlyphBatch } from '@/view/NVFont'
+import type { BuildTextFn, BuildTextItemsFn, GlyphBatch } from '@/view/NVFont'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
 import {
   chunkExplodeEnabled,
@@ -369,6 +369,7 @@ export function buildAnnotationRenderData(
   buildText: BuildTextFn | undefined,
   dpr: number,
   numberPx = 12,
+  buildTextItems?: BuildTextItemsFn,
 ): AnnotationRenderData | null {
   const tolerance = computeTolerance(model)
   const allFillVerts: number[] = []
@@ -443,12 +444,14 @@ export function buildAnnotationRenderData(
             rulerTickWidth: model.ui.rulerTickWidth,
             rulerTickLength: model.ui.rulerTickLength,
             rulerTickGap: model.ui.rulerTickGap,
+            rulerLabelStyle: model.ui.rulerLabelStyle,
             isMeasureUnitsVisible: true,
           },
           buildText,
           buildLine,
           numberPx,
           shape.unit,
+          buildTextItems,
         )
         strokeLines.push(...ruler.lines)
         labels.push(...ruler.labels)

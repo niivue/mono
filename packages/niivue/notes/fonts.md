@@ -60,18 +60,18 @@ below).
 ## Rebuilding the bundled atlas
 
 The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu).
-Its range reaches 0.4 em either side of the edge, so small text is antialiased
+Its range reaches 0.2 em either side of the edge, so small text is antialiased
 and an outline within it is one grown copy, otherwise eight offset copies.
 `charset.txt` is ASCII plus `°±²³µμ` (both U+00B5 and U+03BC). Write the result
 to `packages/uikit/src/fonts/ubuntu.{png,json}`, then review the render references.
 
 ```
-msdf-atlas-gen -font Ubuntu-Medium.ttf -charset charset.txt -type msdf -emrange 0.8 \
-  -size 28 -square4 -yorigin bottom -format png -json raw.json -imageout raw.png
+msdf-atlas-gen -font Ubuntu-Medium.ttf -charset charset.txt -type msdf -emrange 0.4 \
+  -size 40 -errorcorrection distance-full -square4 -yorigin bottom -format png -json raw.json -imageout raw.png
 jq 'del(.kerning, .atlas.distanceRangeMiddle) | walk(if type == "number" then (. * 1e5 | round) / 1e5 else . end)' \
   raw.json > ubuntu.json
 zopflipng --iterations=15 --filters=01234mepb raw.png ubuntu.png
 ```
 
-Compress the PNG losslessly. Use `msdf`, not `mtsdf`: image decoding and
-optimizers can corrupt the distances in `mtsdf`'s alpha.
+Compress the PNG losslessly. Use `msdf`, not `mtsdf`: some browser image loads
+premultiply by alpha, which holds distance in an `mtsdf` atlas.

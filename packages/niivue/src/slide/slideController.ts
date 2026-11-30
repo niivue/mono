@@ -724,7 +724,9 @@ export class NVSlideController {
     }
     if (!draft || !p) return
     const pts = draft.points
-    if (!draft.tool.startsWith('freehand')) pts[pts.length - 1] = p
+    // An arrow ([tail, tip]) points at the press: the drag moves its tail.
+    if (draft.tool === 'arrow') pts[0] = p
+    else if (!draft.tool.startsWith('freehand')) pts[pts.length - 1] = p
     else if (
       this._cssDistance(p, pts.at(-1) as NVSlidePoint) >= FREEHAND_STEP_CSS_PX
     )

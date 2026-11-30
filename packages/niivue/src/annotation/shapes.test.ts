@@ -122,6 +122,9 @@ describe('dragCorners', () => {
     // Other shapes ignore it.
     expect(dragCorners('rectangle', c, e, true)).toEqual([c, e])
   })
+  test('an arrow ends (its tip) where the drag began', () => {
+    expect(dragCorners('arrow', c, e, false)).toEqual([e, c])
+  })
 })
 
 test('bidirectionalShortAxis: perpendicular through the midpoint, 2/3 the long axis', () => {

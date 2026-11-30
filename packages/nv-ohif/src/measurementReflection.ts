@@ -865,8 +865,8 @@ export function jumpToNiivueMeasurement(
 
   // Navigate to the shape's annotated location, in mm (setCrosshairPos takes mm):
   // an arrow's tip (its target), otherwise the shape/contour CENTER. anchorMM is
-  // only the drag-START corner (an arrow's tail), so it lands off-center — use it
-  // just as a last resort (round-4 R4-4).
+  // only the drag-START corner, so it lands off-center — use it just as a last
+  // resort (round-4 R4-4).
   let target: [number, number, number] | undefined
   const shape = annotation.shape
   if (shape) {

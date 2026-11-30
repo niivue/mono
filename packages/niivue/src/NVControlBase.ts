@@ -1886,6 +1886,33 @@ export default class NiiVue extends EventTarget {
     this.drawScene()
   }
 
+  get rulerTickWidth(): number {
+    return this.model.ui.rulerTickWidth
+  }
+  set rulerTickWidth(v: number) {
+    this.model.ui.rulerTickWidth = v
+    this.emit('change', { property: 'rulerTickWidth', value: v })
+    this.drawScene()
+  }
+
+  get rulerTickLength(): number {
+    return this.model.ui.rulerTickLength
+  }
+  set rulerTickLength(v: number) {
+    this.model.ui.rulerTickLength = v
+    this.emit('change', { property: 'rulerTickLength', value: v })
+    this.drawScene()
+  }
+
+  get rulerTickGap(): number {
+    return this.model.ui.rulerTickGap
+  }
+  set rulerTickGap(v: number) {
+    this.model.ui.rulerTickGap = v
+    this.emit('change', { property: 'rulerTickGap', value: v })
+    this.drawScene()
+  }
+
   /**
    * The scale ruler's unit: 'auto' (cm, mm or um by the field of view), 'nm',
    * 'um', 'mm' or 'cm'. An unknown value is ignored with a warning.

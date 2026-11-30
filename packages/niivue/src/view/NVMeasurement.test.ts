@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  buildRulers,
   formatDistance,
   rulerLengthLabel,
   rulerTickLabels,
@@ -76,5 +77,49 @@ describe('ruler tick thinning', () => {
     // Labels sit on every fifth drawn tick: 25, 50, ...
     expect(nums[0]).toBe('25')
     expect(nums.every((n) => Number(n) % 25 === 0)).toBe(true)
+  })
+})
+
+describe('buildRulers tick style', () => {
+  const widths = (tick: Partial<Record<string, number>>) => {
+    const out: number[] = []
+    const buildLine = (
+      _x0: number,
+      _y0: number,
+      _x1: number,
+      _y1: number,
+      width: number,
+    ) => {
+      out.push(width)
+      return {} as never
+    }
+    buildRulers(
+      [{ sx: 0, sy: 0, ex: 200, ey: 0, distance: 40 }],
+      {
+        measureLineColor: [1, 0, 0, 1],
+        measureTextColor: [1, 0, 0, 1],
+        rulerWidth: 4,
+        rulerTickWidth: 0,
+        rulerTickLength: 6,
+        rulerTickGap: 12,
+        isMeasureUnitsVisible: true,
+        ...tick,
+      },
+      () => ({ count: 0 }) as never,
+      buildLine,
+    )
+    return out
+  }
+  it('ticks match the line by default, spaced at least rulerTickGap apart', () => {
+    const w = widths({})
+    expect(w.every((x) => x === 4)).toBe(true)
+    // 5 px per unit, 12 px gap: a tick every 5 units, 8 ticks + baseline + caps.
+    expect(w.length).toBe(11)
+  })
+  it('rulerTickWidth thins ticks only; rulerTickGap 0 ticks every unit', () => {
+    const w = widths({ rulerTickWidth: 1, rulerTickGap: 0 })
+    expect(w.slice(0, 3)).toEqual([4, 4, 4])
+    expect(w.length).toBe(43)
+    expect(w.slice(3).every((x) => x === 1)).toBe(true)
   })
 })

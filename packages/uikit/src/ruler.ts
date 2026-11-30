@@ -64,14 +64,11 @@ const MAX_RULER_TICKS = 200
 /**
  * Units per tick, in 1/2/5 steps (an arbitrary step, 7 say, would number ticks
  * 35, 70, ...): at most MAX_RULER_TICKS ticks, and ticks at least two tick
- * lengths apart on screen, so a short or zoomed-out ruler is not a solid comb.
+ * lengths apart on screen (`tickGap` pixels; 0 ticks every unit), so a short
+ * or zoomed-out ruler is not a solid comb.
  */
-function tickStep(
-  marks: number,
-  pxPerUnit: number,
-  tickLength: number,
-): number {
-  const raw = Math.max(marks / MAX_RULER_TICKS, (2 * tickLength) / pxPerUnit)
+function tickStep(marks: number, pxPerUnit: number, tickGap: number): number {
+  const raw = Math.max(marks / MAX_RULER_TICKS, tickGap / pxPerUnit)
   if (raw <= 1) return 1
   const decade = 10 ** Math.floor(Math.log10(raw))
   for (const m of [1, 2, 5]) {
@@ -85,13 +82,14 @@ function tickStep(
  * perpendicular end caps at both ends, then ticks every `tickStep` units
  * (majors, twice as long, every fifth drawn tick). `length` is the physical
  * length the ticks divide; <= 0 gives the baseline and caps only, a
- * zero-length ruler nothing.
+ * zero-length ruler nothing. `tickGap` is the least on-screen tick spacing.
  */
 export function rulerSegments(
   a: Vec2,
   b: Vec2,
   length: number,
   tickLength = 6,
+  tickGap = 2 * tickLength,
 ): RulerSegment[] {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
@@ -111,7 +109,7 @@ export function rulerSegments(
     ])
   if (length <= 0) return segs
   const marks = Math.floor(length)
-  const step = tickStep(marks, len / length, tickLength)
+  const step = tickStep(marks, len / length, tickGap)
   for (let i = step; i <= marks; i += step) {
     const t = i / length
     const cx = a[0] + t * dx
@@ -133,10 +131,11 @@ export function rulerTickNumbers(
   length: number,
   tickLength: number,
   numberPx: number,
+  tickGap = 2 * tickLength,
 ): { value: number; t: number }[] {
   if (lenPx === 0 || length <= 0) return []
   const marks = Math.floor(length)
-  const step = tickStep(marks, lenPx / length, tickLength)
+  const step = tickStep(marks, lenPx / length, tickGap)
   const minGapPx = numberPx * (`${marks}`.length * 0.7 + 0.6)
   let lastPx = Number.NEGATIVE_INFINITY
   const out: { value: number; t: number }[] = []

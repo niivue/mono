@@ -864,6 +864,12 @@ export type UIConfig = {
   measureLineColor: number[]
   measureTextColor: number[]
   rulerWidth: number
+  /** Measurement ruler tick width in canvas pixels; 0 matches the ruler line. Default 0. */
+  rulerTickWidth: number
+  /** Measurement ruler minor tick half-length in canvas pixels (majors 2x, end caps 3x). Default 6. */
+  rulerTickLength: number
+  /** Least on-screen spacing between ruler ticks, in canvas pixels; 0 ticks every unit. Default 12. */
+  rulerTickGap: number
   /** The scale ruler's unit (`isRulerVisible`, the slide scale bar). Default 'auto'. */
   rulerUnits: RulerUnits
   graph: GraphConfig
@@ -1458,6 +1464,9 @@ export type NiiVueOptions = {
   measureLineColor?: number[]
   measureTextColor?: number[]
   rulerWidth?: number
+  rulerTickWidth?: number
+  rulerTickLength?: number
+  rulerTickGap?: number
   rulerUnits?: RulerUnits
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean

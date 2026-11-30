@@ -211,6 +211,21 @@ export const SETTINGS: readonly Setting[] = [
   num('rulerWidth', 'The width of slide measurement lines, in pixels.', {
     min: 0,
   }),
+  num(
+    'rulerTickWidth',
+    'The width of measurement ruler ticks, in pixels; 0 matches the line.',
+    { min: 0 },
+  ),
+  num(
+    'rulerTickLength',
+    'The half-length of minor measurement ruler ticks, in pixels.',
+    { min: 0 },
+  ),
+  num(
+    'rulerTickGap',
+    'The least spacing between measurement ruler ticks, in pixels; 0 ticks every unit.',
+    { min: 0 },
+  ),
   setting(
     'rulerUnits',
     'choice',

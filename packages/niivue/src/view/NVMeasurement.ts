@@ -53,6 +53,7 @@ export function rulerTickLabels(
   units: number,
   tickLength = 6,
   numberPx = 12,
+  tickGap = 2 * tickLength,
 ): RulerTickLabel[] {
   const dx = ex - sx
   const dy = ey - sy
@@ -60,7 +61,7 @@ export function rulerTickLabels(
   if (len === 0 || units <= 0) return []
   const [px, py] = downPerp(dx, dy, len)
   const off = tickLength * 3
-  return rulerTickNumbers(len, units, tickLength, numberPx).map(
+  return rulerTickNumbers(len, units, tickLength, numberPx, tickGap).map(
     ({ value, t }) => ({
       str: `${value}`,
       x: sx + t * dx + px * off,
@@ -112,6 +113,9 @@ export function buildRulers(
     | 'measureLineColor'
     | 'measureTextColor'
     | 'rulerWidth'
+    | 'rulerTickWidth'
+    | 'rulerTickLength'
+    | 'rulerTickGap'
     | 'isMeasureUnitsVisible'
   >,
   buildText: BuildTextFn,
@@ -121,25 +125,37 @@ export function buildRulers(
 ): MeasurementResult {
   const lineColor = style.measureLineColor
   const lineWidth = style.rulerWidth
+  const tickWidth = style.rulerTickWidth || lineWidth
+  const { rulerTickLength: tickLength, rulerTickGap: tickGap } = style
   const textColor = style.measureTextColor
   const textBack = measureTextBack(textColor)
   const lines: LineData[] = []
   const labels: GlyphBatch[] = []
   for (const { sx, sy, ex, ey, distance, label: text } of rulers) {
-    for (const [x0, y0, x1, y1] of rulerSegments(
-      [sx, sy],
-      [ex, ey],
+    // rulerSegments yields the baseline and two end caps, then the ticks.
+    rulerSegments([sx, sy], [ex, ey], distance, tickLength, tickGap).forEach(
+      ([x0, y0, x1, y1], i) => {
+        lines.push(
+          buildLine(x0, y0, x1, y1, i < 3 ? lineWidth : tickWidth, lineColor),
+        )
+      },
+    )
+    for (const t of rulerTickLabels(
+      sx,
+      sy,
+      ex,
+      ey,
       distance,
+      tickLength,
+      numberPx,
+      tickGap,
     )) {
-      lines.push(buildLine(x0, y0, x1, y1, lineWidth, lineColor))
-    }
-    for (const t of rulerTickLabels(sx, sy, ex, ey, distance, 6, numberPx)) {
       const b = buildText(t.str, t.x, t.y, 0.5, textColor, 0.5, 0.5)
       if (b.count > 0) labels.push(b)
     }
     const label =
       text ?? formatDistance(distance, style.isMeasureUnitsVisible, unit)
-    const at = rulerLengthLabel(sx, sy, ex, ey)
+    const at = rulerLengthLabel(sx, sy, ex, ey, tickLength)
     const batch = buildText(
       label,
       at.x,

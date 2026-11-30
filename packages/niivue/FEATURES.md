@@ -146,6 +146,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `fontColor`, `fontScale`, `fontMinSize` | Prop | |
 | `selectionBoxColor`, `measureLineColor`, `measureTextColor` | Prop | |
 | `rulerWidth` | Prop | |
+| `rulerTickWidth`, `rulerTickLength`, `rulerTickGap` | Prop | measurement ruler ticks |
 | `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | 4D graph styling |
 
 ## 7. Volume Rendering (global)

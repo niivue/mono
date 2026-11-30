@@ -24,7 +24,7 @@ export interface WsiSlideView {
   zoom(factor: number): void
   /** Fit the whole slide, keeping annotations. */
   fit(): void
-  /** Monochrome display window (stored sample values); colour slides ignore it. */
+  /** Display window (stored sample values); on a colour slide it sets all three channels. */
   setWindow(calMin: number, calMax: number): void
   saveBitmap(filename?: string): Promise<void>
   dispose(): void

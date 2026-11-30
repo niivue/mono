@@ -1,3 +1,26 @@
+## 1.0.0-rc.244 (2026-11-30)
+
+### Features
+
+- rulerLabelStyle 'along' and rulerFontSize for measurement rulers ([db669e37](https://github.com/niivue/mono/commit/db669e37))
+- **niivue:** rulerTickWidth, rulerTickLength and rulerTickGap ruler settings ([b7d28e19](https://github.com/niivue/mono/commit/b7d28e19))
+
+### Fixes
+
+- **niivue:** size ruler text in pixels and share uikit's ruler text ([bc93e22d](https://github.com/niivue/mono/commit/bc93e22d))
+- **niivue:** rulerFontSize sizes boxed ruler text ([4ffcdd84](https://github.com/niivue/mono/commit/4ffcdd84))
+- **niivue:** along ruler label on a zero-length ruler; restore moved JSDoc ([5a3fe746](https://github.com/niivue/mono/commit/5a3fe746))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.247
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.243 (2026-11-30)
 
 ### Features

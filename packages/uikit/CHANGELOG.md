@@ -1,3 +1,21 @@
+## 1.0.0-rc.247 (2026-11-30)
+
+### Features
+
+- rulerLabelStyle 'along' and rulerFontSize for measurement rulers ([db669e37](https://github.com/niivue/mono/commit/db669e37))
+- **niivue:** rulerTickWidth, rulerTickLength and rulerTickGap ruler settings ([b7d28e19](https://github.com/niivue/mono/commit/b7d28e19))
+
+### Fixes
+
+- **niivue:** size ruler text in pixels and share uikit's ruler text ([bc93e22d](https://github.com/niivue/mono/commit/bc93e22d))
+- **uikit:** even text outlines that keep the fill's alpha, laid out once ([24031933](https://github.com/niivue/mono/commit/24031933))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.246 (2026-11-30)
 
 ### Refactors

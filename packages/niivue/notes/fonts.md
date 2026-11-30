@@ -74,4 +74,3 @@ magick extra.png Ubuntu.png -append -strip PNG24:merged.png
 
 then append `extra.json`'s glyphs with `atlasBounds.bottom/top` + 256 and set
 `atlas.height` to 320.
-

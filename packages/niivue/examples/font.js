@@ -11,8 +11,7 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 // Initial slider value (10) should map to the default fontScale (0.4).
 const SLIDER_TO_FONT_SCALE = 0.04
 const SAMPLE = 'Sphinx of black quartz, judge my vow'
-// Only the bundled Ubuntu has all of these. A missing character is skipped
-// (superscripts fall back to small digits).
+// Only the bundled Ubuntu has µ μ ± °; others skip them. ¹ is a small digit.
 const UBUNTU_SAMPLE = `${SAMPLE}\n5 µm 5 μm ±1° mm¹ mm² mm³`
 const nv1 = new NiiVue({ placeholderText: UBUNTU_SAMPLE })
 nv1.sliceType = SLICE_TYPE.AXIAL
@@ -41,10 +40,8 @@ const FONT_BASE = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
 populateSelect(fontSelect, ['Ubuntu'])
 try {
   const names = await fetchManifest(FONT_BASE)
-  populateSelect(
-    fontSelect,
-    names.filter((name) => name !== 'Ubuntu'),
-  )
+  const others = names.filter((name) => name !== 'Ubuntu')
+  populateSelect(fontSelect, others)
 } catch (err) {
   console.error('Could not load font manifest:', err)
   populateSelect(fontSelect, ['(failed to load font list)'])
@@ -53,8 +50,7 @@ try {
 fontSelect.onchange = async () => {
   if (fontSelect.value === 'Ubuntu') {
     nv1.placeholderText = UBUNTU_SAMPLE
-    await nv1.setFont(ubuntu)
-    return
+    return nv1.setFont(ubuntu)
   }
   // Poem is the only CJK-capable font in the remote manifest; pair
   // it with CJK sample text to exercise the Unicode glyph path.
@@ -66,7 +62,12 @@ fontSelect.onchange = async () => {
   // URL-encode the font name so any future manifest entries with
   // spaces or non-ASCII characters resolve cleanly.
   const base = FONT_BASE + encodeURIComponent(fontSelect.value)
-  await nv1.setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+  fontSelect.disabled = true // so a slow download cannot replace a later choice
+  await nv1
+    .setFontFromUrl({ atlas: `${base}.png`, metrics: `${base}.json` })
+    .finally(() => {
+      fontSelect.disabled = false
+    })
 }
 fontSlide.oninput = function () {
   nv1.fontScale = Number(this.value) * SLIDER_TO_FONT_SCALE

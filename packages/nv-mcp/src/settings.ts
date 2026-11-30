@@ -223,7 +223,7 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'rulerTickGap',
-    'The least spacing between measurement ruler ticks, in pixels; 0 ticks every unit, up to 200 ticks.',
+    'The least spacing between measurement ruler ticks, in pixels; 0 is as close as keeps ticks 2 CSS pixels clear of each other, up to 200 ticks.',
     { min: 0 },
   ),
   setting(

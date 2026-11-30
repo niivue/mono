@@ -4,11 +4,13 @@ import { FLOATS_PER_GLYPH } from './text/layout'
 import { layoutTextItems } from './textOverlay'
 
 it('grows one halo copy within the atlas range and offsets eight past it', () => {
-  const box = { left: 0, bottom: 0, right: 30, top: 30 }
+  // 30 texels at 25 per em.
+  const atlasBounds = { left: 0, bottom: 0, right: 30, top: 30 }
+  const planeBounds = { left: 0, bottom: 0, right: 1.2, top: 1.2 }
   const metrics = parseFont({
     // Distances reach 10 of 25 texels per em: 0.4 em.
     atlas: { width: 100, height: 100, distanceRange: 20, size: 25 },
-    glyphs: [{ unicode: 73, advance: 1, atlasBounds: box, planeBounds: box }],
+    glyphs: [{ unicode: 73, advance: 1, atlasBounds, planeBounds }],
   })
   const layout = (sizePx: number) =>
     layoutTextItems(metrics, [

@@ -34,12 +34,19 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
 ]
 
 function haloOffsets(
-  { distanceRange, size }: UIKitFontMetrics,
-  { sizePx, outlineWidthPx: w = 0 }: UIKitTextItem,
+  { distanceRange, textureSize }: UIKitFontMetrics,
+  { outlineWidthPx: w = 0 }: UIKitTextItem,
+  fill: Float32Array,
 ) {
   if (w <= 0) return []
-  const reachPx = ((distanceRange / 2) * sizePx) / size
-  return reachPx >= w + 0.5 ? GROWN : OUTLINE_OFFSETS
+  // The smallest glyph scale, not the font size: parseFont shrinks a digit to
+  // stand in for a missing superscript. A space (no uv width) has no scale.
+  let pxPerTexel = Number.POSITIVE_INFINITY
+  for (let o = 0; o < fill.length; o += FLOATS_PER_GLYPH) {
+    const texels = fill[o + 6] * textureSize[0]
+    if (texels > 0) pxPerTexel = Math.min(pxPerTexel, fill[o + 2] / texels)
+  }
+  return (distanceRange / 2) * pxPerTexel >= w + 0.5 ? GROWN : OUTLINE_OFFSETS
 }
 
 /** Every item's glyph records, each item's halo outline first. */
@@ -48,16 +55,17 @@ export function layoutTextItems(
   items: readonly UIKitTextItem[],
 ): { glyphs: Float32Array; count: number } {
   const fills = items.map((item) => layoutText(metrics, item.str, item).glyphs)
+  const halos = items.map((item, i) => haloOffsets(metrics, item, fills[i]))
   let total = 0
-  items.forEach((item, i) => {
-    total += fills[i].length * (haloOffsets(metrics, item).length + 1)
+  fills.forEach((fill, i) => {
+    total += fill.length * (halos[i].length + 1)
   })
   const glyphs = new Float32Array(total)
   let at = 0
   items.forEach((item, i) => {
     const fill = fills[i]
     const w = item.outlineWidthPx ?? 0
-    const offsets = haloOffsets(metrics, item)
+    const offsets = halos[i]
     if (offsets.length > 0) {
       const grow = offsets === GROWN ? w : 0
       const [r, g, b, a] =

@@ -801,12 +801,12 @@ export type LayoutConfig = {
  */
 export type OrientationTextPosition = 'edges' | 'corner'
 
+/** Ruler text: upright on a backing box, or turned along the line and outlined. */
+export type RulerLabelStyle = 'boxed' | 'along'
 /**
  * The scale ruler's unit: `'auto'` picks km, m, cm, mm or um by the field of view;
  * any other value labels the ruler in that unit.
  */
-/** Ruler text: upright on a backing box, or turned along the line and outlined. */
-export type RulerLabelStyle = 'boxed' | 'along'
 export type RulerUnits = 'auto' | 'nm' | 'um' | 'mm' | 'cm'
 
 /** UI config: visual chrome (colorbars, orient, fonts, crosshair appearance, measurements) */

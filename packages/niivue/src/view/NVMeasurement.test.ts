@@ -156,4 +156,27 @@ describe('buildRulers tick style', () => {
     expect(items.every((t) => t.outlineWidthPx === 2)).toBe(true)
     expect(Math.abs(items[0].rotation ?? 0)).toBeCloseTo(Math.PI / 2)
   })
+
+  it("rulerLabelStyle 'along' draws a zero-length ruler without throwing", () => {
+    const style = {
+      measureLineColor: [1, 0, 0, 1],
+      measureTextColor: [1, 0, 0, 1],
+      rulerWidth: 1,
+      rulerTickWidth: 0,
+      rulerTickLength: 6,
+      rulerTickGap: 12,
+      rulerLabelStyle: 'along' as const,
+      isMeasureUnitsVisible: true,
+    }
+    const out = buildRulers(
+      [{ sx: 5, sy: 5, ex: 5, ey: 5, distance: 0 }],
+      style,
+      () => ({ count: 0 }) as never,
+      () => ({}) as never,
+      12,
+      'mm',
+      () => ({ count: 1 }) as never,
+    )
+    expect(out.labels).toHaveLength(0)
+  })
 })

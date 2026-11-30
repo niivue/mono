@@ -102,10 +102,6 @@ export type ScreenRuler = {
   label?: string
 }
 
-/**
- * Graduated rulers as NiiVue draws them: baseline, end caps, per-unit ticks
- * (majors every fifth), graduation numbers and the length at the midpoint.
- */
 /** Tick-number size in device px: half the ruler font, or half the UI font when unset. */
 export function rulerNumberPx(
   fontPx: number,
@@ -115,6 +111,10 @@ export function rulerNumberPx(
   return (rulerFontSize > 0 ? rulerFontSize * dpr : fontPx) * 0.5
 }
 
+/**
+ * Graduated rulers as NiiVue draws them: baseline, end caps, per-unit ticks
+ * (majors every fifth), graduation numbers and the length at the midpoint.
+ */
 export function buildRulers(
   rulers: readonly ScreenRuler[],
   style: Pick<
@@ -166,6 +166,8 @@ export function buildRulers(
         showTickNumbers: true,
         textColor: [textColor[0], textColor[1], textColor[2], textColor[3]],
       }).text
+      // A zero-length ruler (a click before the drag) has no text items.
+      if (items.length === 0) continue
       items[items.length - 1].str = label
       const batch = buildTextItems(items)
       if (batch.count > 0) labels.push(batch)

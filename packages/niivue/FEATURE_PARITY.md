@@ -169,8 +169,8 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `pan2Dxyzmm` | ✅ | Property |
 | `crosshairPos` | ✅ | Property. Scene fraction, [0,1] per axis across the scene bounding box (not mm); stored as given, no snapping or clamping. Same units as `NiiVueOptions.crosshairPos` and `vox2frac()` |
 | `setCrosshairPos(mm)` / `getCrosshairPos()` | ✅ | RAS world millimetres. `setCrosshairPos` snaps to the nearest background-volume voxel centre when `isSnapToVoxelCenters` is true, then clamps to the scene bounding box. 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)` -> `nv.setCrosshairPos(mm)`; 0.6x `nv.frac2mm(nv.scene.crosshairPos)` -> `nv.getCrosshairPos()`. `AnimationTarget.crosshairMM` is also in mm. See `notes/api.md` (Crosshair units) |
-| World-space 2D slices (`isSliceMM: true`) | ✅ | The only mode in 1.0: slices are resampled in world (mm) space, so voxels of a sheared or oblique image appear rhomboidal |
-| Image-space 2D slices (`isSliceMM: false`, `isPositionInMM`) | ❌ | Not supported by design; 1.0 never shows voxels in image space (where sheared voxels appear rectangular), so the 0.6x `isSliceMM` option and vestigial `isPositionInMM` property were removed. 0.6x demo of both modes: https://niivue.com/demos/features/worldspace.html |
+| World-space 2D slices (`isSliceMM: true`) | ✅ | `sliceAlignment = 'world'`, the default: slices are viewed along the world (mm) axes, so voxels of a sheared or oblique image can appear rhomboidal |
+| Image-space 2D slices (`isSliceMM: false`, `isPositionInMM`) | ⚠️ | `sliceAlignment = 'image'` lines slices up with the voxel grid. Unlike 0.6x it keeps true distances and angles within a slice, so sheared slices are parallelograms, not rectangles. As the views differ, `isSliceMM` in old documents is not mapped. `isPositionInMM` was vestigial and is removed. New boxes, ellipses and circles cannot be drawn on image-space slices yet. 0.6x demo: https://niivue.com/demos/features/worldspace.html |
 
 ## 12. 3D Rendering
 

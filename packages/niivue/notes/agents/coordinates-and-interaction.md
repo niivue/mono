@@ -30,6 +30,16 @@ for exact equality** (0.4 returns 0.40000000596). `stepZoom2D`
 round-trip made the equality unreachable, jamming the wheel zoom at 0.4 in both
 directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`.
 
+### Image-space slices (`sliceAlignment: 'image'`)
+
+`math/sliceFrame.ts` maps a slice plane onto its standard plane, projecting along the voxel axis the slices step along rather than the plane normal. Distances within a slice are kept, every slice lands in the same place, and one matrix serves them all. Without shear the mapping is a rotation; with shear, only geometry off the slice is sheared. Do not recenter a rigid camera per slice instead: the tiles share one pan, so zoom would stay anchored in one tile only. A sheared plane stays a parallelogram with the stored slice axis (`permRAS` entry +/-3) upright or level.
+
+- `imageSpaceLayout` (in `NVSliceLayout.ts`) gives the unchanged layout code image-space extents. Each shared axis takes the longest length any tile needs and shorter tiles are padded, so every tile keeps one mm scale. Then each tile gets its `tile.frame`. No frame means world space. Mosaic, custom, multi-instance and mesh-only layouts never get one.
+- Build 2D matrices only with `sliceTileMatrices` (both backends and picking) and read pan only with `tilePanUV`. `screen.mnMM`/`mxMM` of a framed tile are aligned mm, not world mm.
+- `pan2Dxyzmm` stays a world vector, turned per tile. Wheel and pinch zoom pass `zoomExtents`, because framed windows are centered on the volume, not the scene.
+- Use `panToShow` for follow behavior. `tileVisibleWindowMM` returns the world box around a framed window.
+- `isBoxTool` shapes are built on two world axes, so `interactions.ts` refuses new ones on a framed tile.
+
 ## Crosshair navigation
 
 **`moveCrosshairInVox(di, dj, dk)`**: Steps crosshair by discrete voxels in RAS-resampled ijk space. Snaps to voxel centers via mm→vox (rounded)→mm round-trip.

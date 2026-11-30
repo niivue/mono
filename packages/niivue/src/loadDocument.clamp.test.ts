@@ -101,3 +101,17 @@ test('a document cannot set an invalid rotation2D', async () => {
   }
   expect(out).toEqual([270, 90, 0])
 })
+
+test('a document restores sliceAlignment, and a bad value means world', async () => {
+  const out: string[] = []
+  for (const value of ['image', 'voxel', null, 1]) {
+    const nv = new NiiVue()
+    // Bypass the setter to write a document holding a bad value.
+    nv.model.layout.sliceAlignment = value as 'image'
+    const doc = nv.serializeDocument()
+    nv.sliceAlignment = 'image'
+    await nv.loadDocument(documentFile(doc, 'alignment.nvd'))
+    out.push(nv.sliceAlignment)
+  }
+  expect(out).toEqual(['image', 'world', 'world', 'world'])
+})

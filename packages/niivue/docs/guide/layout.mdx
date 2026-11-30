@@ -58,6 +58,7 @@ A few more properties shape the tiles:
   legend and graph: `[left, top, right, bottom]` in CSS pixels. Overlays
   still draw on the whole canvas, so in-canvas controls can sit there.
 - `isRadiological` flips left and right.
+- `sliceAlignment` sets what 2D slices line up with (see below).
 - `rotation2D` (0, 90, 180 or 270) turns 2D slice tiles clockwise, and
   `isFlipped2DHorizontal` / `isFlipped2DVertical` mirror them on screen,
   after the turn. Render tiles are unaffected.
@@ -69,6 +70,32 @@ nv.multiplanarType = MULTIPLANAR_TYPE.GRID
 nv.showRender = SHOW_RENDER.ALWAYS
 nv.heroFraction = 0.6
 ```
+
+## Oblique and sheared volumes
+
+By default, 2D slices are viewed along the world axes, so the slices of an
+oblique scan look turned and foreshortened. To line them up with the
+background volume's voxel grid instead:
+
+```js
+nv.sliceAlignment = 'image' // default: 'world'
+```
+
+- Distances and angles within a slice stay true, and voxels keep their
+  physical size.
+- Slices and the crosshair stay in place while scrolling.
+- If the grid is sheared (e.g. a gantry-tilted CT), some slices are
+  parallelograms, with the slice direction upright or level. Meshes and tracts
+  are right where they cross the slice, but are drawn sheared away from it. Set
+  `meshThicknessOn2D` to show only the parts near the slice.
+- The crosshair follows the voxel axes. Edge letters show the real directions,
+  such as `PI`. Use the `crosscut2` shader for mesh outlines, as `crosscut`
+  cuts along the world axes.
+- New rectangles, ellipses and circles cannot be drawn on these slices yet.
+  Existing ones keep their world shape and can be edited. Brushes with a
+  radius over 1 mm are also shaped on the world axes.
+- Mosaics, custom layouts, multi-instance views, 3D renders and scenes with
+  only meshes stay in world space.
 
 ## Mosaics
 

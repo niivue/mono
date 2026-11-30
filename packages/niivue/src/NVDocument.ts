@@ -937,6 +937,9 @@ export function applySettingsToModel(
   // A document bypasses the setters, so apply their clamps here.
   model.layout.inset = C.normalizeInset(model.layout.inset)
   model.layout.rotation2D = C.normalizeRotation2D(model.layout.rotation2D)
+  model.layout.sliceAlignment = C.normalizeSliceAlignment(
+    model.layout.sliceAlignment,
+  )
   model.volume.sampleRate = C.clampSampleRate(model.volume.sampleRate)
   model.volume.renderMode = C.normalizeVolumeRenderMode(model.volume.renderMode)
   const v = model.volume

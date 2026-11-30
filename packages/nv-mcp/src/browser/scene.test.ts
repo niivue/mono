@@ -1312,6 +1312,22 @@ describe('set_view', () => {
     }
   })
 
+  it('sets what slices line up with, and refuses an older NiiVue', () => {
+    const view = laidOut()
+    const { set_view } = coreHandlers(host(view))
+    expect(viewState(view)).not.toHaveProperty('sliceAlignment')
+    expect(() => set_view({ slice_alignment: 'image' })).toThrow(
+      'cannot line slices up with the image',
+    )
+    view.sliceAlignment = 'world'
+    expect(set_view({ slice_alignment: 'Image' })).toMatchObject({
+      view: { sliceAlignment: 'image' },
+    })
+    expect(() => set_view({ slice_alignment: 'voxel' })).toThrow(
+      'Unknown slice_alignment "voxel". One of: world, image.',
+    )
+  })
+
   it('leaves the sagittal nose out for a NiiVue without it, and refuses to set it', () => {
     const view = laidOut()
     expect(viewState(view)).not.toHaveProperty('sagittalNose')

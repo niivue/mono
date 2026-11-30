@@ -112,7 +112,7 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 ```
 
 **Layout** (no prefix -- delegate to `model.layout`):
-`sliceType`, `mosaicString`, `showRender`, `multiplanarType`, `heroFraction`, `heroSliceType`, `isEqualSize`, `isMosaicCentered`, `tileMargin`, `layoutInset`, `isRadiological`, `isSagittalNoseLeft`, `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`, `isSingleViewFillCanvas`
+`sliceType`, `mosaicString`, `showRender`, `multiplanarType`, `heroFraction`, `heroSliceType`, `isEqualSize`, `isMosaicCentered`, `tileMargin`, `layoutInset`, `isRadiological`, `isSagittalNoseLeft`, `sliceAlignment`, `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`, `isSingleViewFillCanvas`
 
 **UI** (no prefix -- delegate to `model.ui`):
 `isColorbarVisible`, `isOrientCubeVisible`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible`, `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`

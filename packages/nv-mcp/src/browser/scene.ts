@@ -31,7 +31,9 @@ import {
   type Rotation,
   SAGITTAL_NOSES,
   SHOW_RENDER,
+  SLICE_ALIGNMENT_NAMES,
   SLICE_TYPES,
+  type SliceAlignmentName,
   sagittalNoseName,
   type ViewState,
 } from '../views'
@@ -142,6 +144,9 @@ export function viewState(view: View): ViewState {
       : {}),
     ...(view.orientationTextPosition !== undefined
       ? { orientationText: view.orientationTextPosition }
+      : {}),
+    ...(view.sliceAlignment !== undefined
+      ? { sliceAlignment: view.sliceAlignment }
       : {}),
     ...(view.rotation2D !== undefined
       ? {
@@ -1757,6 +1762,19 @@ export function coreHandlers(host: NiiVueHost): Handlers {
           )
         }
       }
+      const alignment = text(params, 'slice_alignment')?.toLowerCase()
+      if (alignment !== undefined) {
+        if (!(SLICE_ALIGNMENT_NAMES as readonly string[]).includes(alignment)) {
+          throw new Error(
+            `Unknown slice_alignment "${alignment}". One of: ${SLICE_ALIGNMENT_NAMES.join(', ')}.`,
+          )
+        }
+        if (view.sliceAlignment === undefined) {
+          throw new Error(
+            "This page's NiiVue cannot line slices up with the image.",
+          )
+        }
+      }
       const rotation = number(params, 'rotation')
       const flipH = flag(params, 'flip_horizontal')
       const flipV = flag(params, 'flip_vertical')
@@ -1804,6 +1822,10 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         view.orientationTextPosition = orientationText as OrientationTextName
         changed = true
       }
+      if (alignment !== undefined) {
+        view.sliceAlignment = alignment as SliceAlignmentName
+        changed = true
+      }
       if (turns) {
         if (rotation !== undefined) view.rotation2D = rotation as Rotation
         if (flipH !== undefined) view.isFlipped2DHorizontal = flipH
@@ -1816,7 +1838,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       }
       if (!changed) {
         throw new Error(
-          'set_view needs something to set: slice, layout, mosaic, show_render, radiological, sagittal_nose, orientation_text, rotation, flip_horizontal, flip_vertical or colorbar.',
+          'set_view needs something to set: slice, layout, mosaic, show_render, radiological, sagittal_nose, orientation_text, slice_alignment, rotation, flip_horizontal, flip_vertical or colorbar.',
         )
       }
       view.drawScene()

@@ -62,7 +62,7 @@ Complete mapping from old property names/locations to new API.
 | `isRuler` | `ui.isRulerVisible` | `nv1.isRulerVisible` |
 | `isCrossLines` | `ui.isCrossLinesVisible` | `nv1.isCrossLinesVisible` |
 | `isLegend` | `ui.isLegendVisible` | `nv1.isLegendVisible` |
-| `isSliceMM` | none | none: 1.0 always draws slices in world space (equivalent to `isSliceMM: true`); image space is not supported |
+| `isSliceMM` | `layout.sliceAlignment` | `nv1.sliceAlignment`: `'world'` (default, like `true`) or `'image'`. Unlike `false`, `'image'` keeps true distances and angles, so sheared slices are parallelograms |
 | `showMeasureUnits` | `ui.isMeasureUnitsVisible` | `nv1.isMeasureUnitsVisible` |
 | `crosshairColor` | `ui.crosshairColor` | `nv1.crosshairColor` |
 | `crosshairGap` | `ui.crosshairGap` | `nv1.crosshairGap` |

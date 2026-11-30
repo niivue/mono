@@ -231,6 +231,7 @@ off-window crosshair is brought back."""
     secondary_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
     selection_box_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     show_render = traitlets.Float(None, allow_none=True).tag(sync=True)
+    slice_alignment = traitlets.Enum(["world", "image"], None, allow_none=True).tag(sync=True)
     slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     slide_tool = traitlets.Enum(["pen", "eraser", "bucket", "filled", "wand", "vector"], None, allow_none=True).tag(sync=True)
     slide_wand_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)

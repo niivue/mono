@@ -14,6 +14,10 @@ const demo: Demo = async (canvas, { ui, asset }) => {
     isColorbarVisible: true,
     isRulerVisible: true, // the scale bar
     fontColor: [1, 1, 1, 1],
+    // Their 0 defaults mean "follow the UI font" and "match the line"; real
+    // sizes let the sliders start at what is drawn.
+    rulerFontSize: 13,
+    rulerTickWidth: 2 * devicePixelRatio,
   })
   await nv.attachToCanvas(canvas)
   await nv.loadVolumes([{ url: asset('volumes/mni152.nii.gz') }])
@@ -48,11 +52,10 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   ui.select('Ruler text', ['boxed', 'along'], nv.rulerLabelStyle, (v) => {
     nv.rulerLabelStyle = v as RulerLabelStyle
   })
-  // 0: ruler text follows the UI font, ticks match the line, every unit ticks.
-  ui.slider('Ruler text size', 0, 40, nv.rulerFontSize, (v) => {
+  ui.slider('Ruler text size', 8, 40, nv.rulerFontSize, (v) => {
     nv.rulerFontSize = v
   })
-  ui.slider('Tick width', 0, 8, nv.rulerTickWidth, (v) => {
+  ui.slider('Tick width', 1, 8, nv.rulerTickWidth, (v) => {
     nv.rulerTickWidth = v
   })
   ui.slider('Tick length', 0, 20, nv.rulerTickLength, (v) => {

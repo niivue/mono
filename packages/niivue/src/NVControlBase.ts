@@ -101,6 +101,7 @@ import {
   SCENE_DEFAULTS,
   SLICE_TYPE,
   sliceTypeDim,
+  UI_DEFAULTS,
   VOLUME_DEFAULTS,
   VOLUME_RENDER_MODE,
 } from '@/NVConstants'
@@ -479,6 +480,11 @@ function sameSlideSamples(
 type UpdateWaiter = { resolve: () => void; reject: (err: unknown) => void }
 /** Settles a follow-up's callers once its own pass is done (see `_runFollowUp`). */
 type SettlePass = (failed: boolean, err?: unknown) => void
+
+/** A size setting: NaN/Infinity fall back to the default, negatives clamp to 0. */
+function finiteSize(v: number, fallback: number): number {
+  return Number.isFinite(v) ? Math.max(0, v) : fallback
+}
 
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
@@ -1891,8 +1897,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickWidth
   }
   set rulerTickWidth(v: number) {
-    this.model.ui.rulerTickWidth = v
-    this.emit('change', { property: 'rulerTickWidth', value: v })
+    const val = finiteSize(v, UI_DEFAULTS.rulerTickWidth)
+    this.model.ui.rulerTickWidth = val
+    this.emit('change', { property: 'rulerTickWidth', value: val })
     this.drawScene()
   }
 
@@ -1900,8 +1907,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickLength
   }
   set rulerTickLength(v: number) {
-    this.model.ui.rulerTickLength = v
-    this.emit('change', { property: 'rulerTickLength', value: v })
+    const val = finiteSize(v, UI_DEFAULTS.rulerTickLength)
+    this.model.ui.rulerTickLength = val
+    this.emit('change', { property: 'rulerTickLength', value: val })
     this.drawScene()
   }
 
@@ -1909,8 +1917,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickGap
   }
   set rulerTickGap(v: number) {
-    this.model.ui.rulerTickGap = v
-    this.emit('change', { property: 'rulerTickGap', value: v })
+    const val = finiteSize(v, UI_DEFAULTS.rulerTickGap)
+    this.model.ui.rulerTickGap = val
+    this.emit('change', { property: 'rulerTickGap', value: val })
     this.drawScene()
   }
 
@@ -1933,8 +1942,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerFontSize
   }
   set rulerFontSize(v: number) {
-    this.model.ui.rulerFontSize = v
-    this.emit('change', { property: 'rulerFontSize', value: v })
+    const val = finiteSize(v, UI_DEFAULTS.rulerFontSize)
+    this.model.ui.rulerFontSize = val
+    this.emit('change', { property: 'rulerFontSize', value: val })
     this.drawScene()
   }
 

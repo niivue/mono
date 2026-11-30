@@ -13,6 +13,16 @@ describe('NVControlBase under bun test', () => {
     expect(nv.volumes).toEqual([])
   })
 
+  test('ruler size setters keep NaN and negatives out of the model', () => {
+    const nv = new NiiVue()
+    nv.rulerTickGap = Number.NaN
+    nv.rulerTickLength = -3
+    nv.rulerFontSize = Number.POSITIVE_INFINITY
+    expect([nv.rulerTickGap, nv.rulerTickLength, nv.rulerFontSize]).toEqual([
+      12, 0, 0,
+    ])
+  })
+
   test('worker bridges take their main-thread path', () => {
     expect(NVWorker.isSupported()).toBe(false)
   })

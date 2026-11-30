@@ -3,7 +3,7 @@
 NiiVue renders text with MSDF (multi-channel signed distance field) atlases: a
 `.json` metrics file + `.png` atlas pair.
 
-Only `ubuntu` (ASCII plus µ ° ± ² ³) is bundled. Its files live once, in
+Only `ubuntu` (ASCII plus µ μ ° ± ² ³) is bundled. Its files live once, in
 `packages/uikit/src/fonts/`; uikit inlines them (`UBUNTU_FONT_METRICS`,
 `UBUNTU_FONT_ATLAS`) and core's `src/assets/fonts/ubuntu.ts` builds the default
 font from them, so a rebuilt atlas reaches both packages. Community atlases — including CJK-capable fonts like Poem —
@@ -57,20 +57,24 @@ await nv1.setFont({ metrics: parseFont(json), atlasUrl })
 The library bundles only `ubuntu`, kept in `packages/uikit/src/fonts/` (see
 below).
 
-## Extending the bundled atlas
+## Rebuilding the bundled atlas
 
-The five non-ASCII glyphs were added without touching the original 95: they
-were generated alone at the atlas's em size and stacked above it, so every
-existing glyph keeps its texels and metrics (no render reference moved).
-`yOrigin: bottom` bounds of the old glyphs stay valid; the new ones sit 256
-px higher. Write the result to `packages/uikit/src/fonts/ubuntu.{png,json}`.
+The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu),
+every glyph. Its range reaches 0.4 em either side of the edge, so text is
+antialiased at small sizes and the text shaders can draw an outline as one
+grown copy (`layoutTextItems`). An atlas with a narrower range still works: its
+outlines use eight offset copies. `parseFont` trims the range's padding from the
+glyph boxes. `charset.txt` holds the glyphs in
+`ubuntu.json`: ASCII plus `°±²³µμ` (both U+00B5 and U+03BC). Write the result to
+`packages/uikit/src/fonts/ubuntu.{png,json}`, then review the render references.
 
 ```
-msdf-atlas-gen -font Ubuntu-Regular.ttf -charset extra.txt -type msdf -pxrange 2 \
-  -size 56.84375 -dimensions 512 64 -yorigin bottom -format png \
-  -json extra.json -imageout extra.png
-magick extra.png Ubuntu.png -append -strip PNG24:merged.png
+msdf-atlas-gen -font Ubuntu-Medium.ttf -charset charset.txt -type msdf -emrange 0.8 \
+  -size 28 -square4 -yorigin bottom -format png -json ubuntu.json -imageout raw.png
+zopflipng --iterations=15 --filters=01234mepb raw.png ubuntu.png
+bunx nx run uikit:format
 ```
 
-then append `extra.json`'s glyphs with `atlasBounds.bottom/top` + 256 and set
-`atlas.height` to 320.
+Keep PNG compression lossless (zopflipng, oxipng and ImageOptim's lossless mode
+are fine). The type is `msdf` because it has no alpha channel: in an `mtsdf` atlas
+alpha is distance, which image decoding and optimizers can corrupt.

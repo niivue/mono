@@ -55,6 +55,10 @@ export interface RawFontFile {
 export function parseFont(raw: RawFontFile): UIKitFontMetrics {
   const atlas = raw.atlas
   const glyphs = new Map<string, UIKitGlyph>()
+  // Trim a wide range's padding to one texel, so a glyph's box stays near its
+  // ink; the text shaders grow the quad again for edges and outlines.
+  const trim = Math.max(0, atlas.distanceRange / 2 - 1)
+  const trimEm = trim / atlas.size
   for (const glyph of raw.glyphs) {
     const char = String.fromCodePoint(glyph.unicode)
     const a = glyph.atlasBounds
@@ -71,13 +75,18 @@ export function parseFont(raw: RawFontFile): UIKitFontMetrics {
       })
       continue
     }
-    const uvL = a.left / atlas.width
-    const uvB = (atlas.height - a.top) / atlas.height
-    const uvW = (a.right - a.left) / atlas.width
-    const uvH = (a.top - a.bottom) / atlas.height
+    const uvL = (a.left + trim) / atlas.width
+    const uvB = (atlas.height - a.top + trim) / atlas.height
+    const uvW = (a.right - a.left - 2 * trim) / atlas.width
+    const uvH = (a.top - a.bottom - 2 * trim) / atlas.height
     glyphs.set(char, {
       uv: [uvL, uvB, uvW, uvH],
-      plane: [p.left, p.bottom, p.right - p.left, p.top - p.bottom],
+      plane: [
+        p.left + trimEm,
+        p.bottom + trimEm,
+        p.right - p.left - 2 * trimEm,
+        p.top - p.bottom - 2 * trimEm,
+      ],
       xadv: glyph.advance,
     })
   }

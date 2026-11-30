@@ -17,10 +17,11 @@ import {
 /** One piece of text to draw: the string plus its layout pose. */
 export type UIKitTextItem = TextLayoutOptions & { str: string }
 
-// Eight unit offsets for the halo outline. The bundled MSDF atlas has too small
-// a distance range for an in-shader SDF outline (it saturates to a filled rect),
-// so the outline is drawn as offset copies of the glyphs in the outline color
-// behind the fill - works at any size, both backends, in a single draw.
+// The halo outline is drawn behind the fill in the same draw. Where the atlas
+// encodes distances that far out, it is one copy the shader grows. Past them
+// the field is flat and would fill the quad, so a narrow-range atlas (most
+// community fonts) or a wide outline on small text gets eight offset copies.
+const GROWN: ReadonlyArray<readonly [number, number]> = [[0, 0]]
 const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
   [-1, 0],
@@ -32,27 +33,37 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-Math.SQRT1_2, -Math.SQRT1_2],
 ]
 
-/** Every item's glyph records, each item's offset-halo outline first. */
+function haloOffsets(
+  { distanceRange, size }: UIKitFontMetrics,
+  { sizePx, outlineWidthPx: w = 0 }: UIKitTextItem,
+) {
+  if (w <= 0) return []
+  const reachPx = ((distanceRange / 2) * sizePx) / size
+  return reachPx >= w + 0.5 ? GROWN : OUTLINE_OFFSETS
+}
+
+/** Every item's glyph records, each item's halo outline first. */
 export function layoutTextItems(
   metrics: UIKitFontMetrics,
   items: readonly UIKitTextItem[],
 ): { glyphs: Float32Array; count: number } {
   const fills = items.map((item) => layoutText(metrics, item.str, item).glyphs)
   let total = 0
-  items.forEach(({ outlineWidthPx = 0 }, i) => {
-    const copies = outlineWidthPx > 0 ? OUTLINE_OFFSETS.length + 1 : 1
-    total += fills[i].length * copies
+  items.forEach((item, i) => {
+    total += fills[i].length * (haloOffsets(metrics, item).length + 1)
   })
   const glyphs = new Float32Array(total)
   let at = 0
   items.forEach((item, i) => {
     const fill = fills[i]
     const w = item.outlineWidthPx ?? 0
-    if (w > 0) {
+    const offsets = haloOffsets(metrics, item)
+    if (offsets.length > 0) {
+      const grow = offsets === GROWN ? w : 0
       const [r, g, b, a] =
         item.outlineColor ?? autoOutlineColor(item.color ?? [1, 1, 1, 1])
-      // Shifted, recoloured copies of the one layout: position at 0, colour at 8.
-      for (const [ox, oy] of OUTLINE_OFFSETS) {
+      // Recoloured copies of the one layout: position at 0, colour at 8, grow at 15.
+      for (const [ox, oy] of offsets) {
         const dx = ox * w
         const dy = oy * w
         glyphs.set(fill, at)
@@ -63,6 +74,7 @@ export function layoutTextItems(
           glyphs[at + 9] = g
           glyphs[at + 10] = b
           glyphs[at + 11] = a
+          glyphs[at + 15] = grow
         }
       }
     }

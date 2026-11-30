@@ -31,7 +31,10 @@ give it, so you decide what is measured and in which units. By default it
 is yellow, draws a tick every unit with a longer one every fifth, and
 shows one decimal. `showTickNumbers: true` numbers the long ticks,
 `decimals` changes the precision, `sizePx` the label size, and
-`lineColor` and `textColor` the colors. `ruler.clear()` removes it.
+`lineColor` and `textColor` the colors. `tickLength` is a minor tick's
+half-length (default 6 px); `tickGap` is the least spacing between ticks
+(default twice `tickLength`; 0 ticks every unit), so a short ruler thins
+its ticks in 1, 2, 5 steps (2, 5, 10, 20 units apart). `ruler.clear()` removes it.
 
 ## Measuring between two clicks
 
@@ -134,7 +137,9 @@ nv.registerOverlayRenderer(note)
 
 The line runs from (50, 50) to (200, 120), 3 pixels thick. A text outline
 keeps the words readable over a busy image. Change them later with
-`arrow.setLines(...)` and `note.setItems(...)`.
+`pointer.setLines(...)` and `note.setItems(...)`. To draw text with a
+renderer of your own, `layoutTextItems(metrics, items)` returns the same
+glyph records the text overlay draws, outlines first.
 
 ## Extras for whole-slide views
 

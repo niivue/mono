@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>NiiVue Slice Alignment</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/niivue.css" />
+  </head>
+  <body>
+    <header>
+      <label for="imageSelect">Image</label>
+      <select id="imageSelect">
+        <option value="shear" selected>Sheared CT (18.5&deg;)</option>
+        <option value="oblique">Oblique T1 (5&ndash;10&deg;)</option>
+        <option value="mni152">Untilted T1</option>
+      </select>
+      &nbsp;
+      <label for="alignSelect">Align slices to</label>
+      <select id="alignSelect">
+        <option value="world">World</option>
+        <option value="image" selected>Image</option>
+      </select>
+      &nbsp;
+      <select id="sliceType" aria-label="View">
+        <option value="0">Axial</option>
+        <option value="1">Coronal</option>
+        <option value="2">Sagittal</option>
+        <option value="3" selected>A+C+S+R</option>
+      </select>
+      &nbsp;
+      <label for="dragMode">Drag</label>
+      <select id="dragMode">
+        <option value="8" selected>Crosshair</option>
+        <option value="3">Pan and zoom</option>
+      </select>
+      &nbsp;
+      <label for="toolSelect">Draw</label>
+      <select id="toolSelect">
+        <option value="" selected>Off</option>
+        <option value="measureLine">Line</option>
+        <option value="freehand">Freehand</option>
+        <option value="measureRect">Rectangle (world only)</option>
+        <option value="measureCircle">Circle (world only)</option>
+      </select>
+      &nbsp;
+      <label for="brushSlide">Brush</label>
+      <input type="range" id="brushSlide" min="1" max="15" step="1" value="2" />
+      &nbsp;
+      <label for="followCheck">Pan follows crosshair</label>
+      <input type="checkbox" id="followCheck"/>
+      &nbsp;
+      <label for="radioCheck">Radiological</label>
+      <input type="checkbox" id="radioCheck"/>
+      &nbsp;
+      <button type="button" id="rotBtn">Rotate</button>
+      <button type="button" id="flipBtn">Flip</button>
+      &nbsp;
+      <label for="darkCheck">Dark</label>
+      <input type="checkbox" id="darkCheck"/>
+      &nbsp;
+      <label for="webgpuCheck">WebGPU</label>
+      <input type="checkbox" id="webgpuCheck"/>
+      &nbsp;
+      <button type="button" id="aboutBtn">About</button>
+    </header>
+    <main id="canvas-container">
+      <canvas id="gl1"></canvas>
+    </main>
+    <footer id="location">&nbsp;</footer>
+    <script type="module" src="vox.alignment.js"></script>
+  </body>
+</html>

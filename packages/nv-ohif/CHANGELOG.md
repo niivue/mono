@@ -1,3 +1,23 @@
+## 1.0.0-rc.285 (2026-11-30)
+
+### Fixes
+
+- **nv-ohif:** a preset window sets all three channels of an RGB slide ([21083ade](https://github.com/niivue/mono/commit/21083ade))
+- **nv-ohif:** WindowLevel on slides follows the RGB windowing changes ([df2145dd](https://github.com/niivue/mono/commit/df2145dd))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.243
+- Updated nv-ext-drawing to 1.0.0-rc.245
+- Updated nv-ext-tile to 1.0.0-rc.152
+- Updated uikit to 1.0.0-rc.246
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.284 (2026-11-30)
 
 ### Fixes

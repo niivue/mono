@@ -1,3 +1,19 @@
+## 1.0.0-rc.246 (2026-11-30)
+
+### Refactors
+
+- ⚠️  **uikit:** remove the terminated-line API ([000c3a1e](https://github.com/niivue/mono/commit/000c3a1e))
+- ⚠️  one text renderer, uikit's, for core labels and uikit text ([877e31cf](https://github.com/niivue/mono/commit/877e31cf))
+
+### Breaking Changes
+
+- **uikit:** remove the terminated-line API  ([000c3a1e](https://github.com/niivue/mono/commit/000c3a1e))
+- one text renderer, uikit's, for core labels and uikit text  ([877e31cf](https://github.com/niivue/mono/commit/877e31cf))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.245 (2026-11-30)
 
 ### Features

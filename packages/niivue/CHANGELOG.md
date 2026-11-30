@@ -1,3 +1,36 @@
+## 1.0.0-rc.243 (2026-11-30)
+
+### Features
+
+- window/level and the contrast box on RGB slides ([#816](https://github.com/niivue/mono/issues/816))
+
+### Fixes
+
+- **niivue:** a window drag starts from the window a half-set channel renders with ([3a7fff50](https://github.com/niivue/mono/commit/3a7fff50))
+- an RGB slide's unset window starts at 0..255; a tool switch drops a half-placed ruler ([32894f80](https://github.com/niivue/mono/commit/32894f80))
+
+### Performance
+
+- **niivue:** a text-heavy renderer benchmark scenario ([3c96cc62](https://github.com/niivue/mono/commit/3c96cc62))
+
+### Refactors
+
+- ⚠️  one text renderer, uikit's, for core labels and uikit text ([877e31cf](https://github.com/niivue/mono/commit/877e31cf))
+
+### Breaking Changes
+
+- one text renderer, uikit's, for core labels and uikit text  ([877e31cf](https://github.com/niivue/mono/commit/877e31cf))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.246
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.242 (2026-11-30)
 
 ### Features

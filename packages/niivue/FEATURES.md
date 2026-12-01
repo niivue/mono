@@ -144,10 +144,10 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `isThumbnailVisible`, `thumbnailUrl`, `placeholderText` | Prop | Load-time preview |
 | `crosshairColor`, `crosshairGap`, `crosshairWidth` | Prop | |
 | `crosshairColorPerAxis` | Prop | `[xColor, yColor, zColor]` RGBA; `[]` (default) uses `crosshairColor` for every axis |
+| `sliceCompassSize` | Prop | Compass on 2D slices; 0 (default) hides it |
 | `fontColor`, `fontScale`, `fontMinSize` | Prop | |
 | `selectionBoxColor`, `measureLineColor`, `measureTextColor` | Prop | |
 | `rulerWidth` | Prop | |
-| `sliceCompassSize` | Prop | Compass on 2D slices; 0 (default) hides it |
 | `rulerTickWidth`, `rulerTickLength`, `rulerTickGap` | Prop | measurement ruler ticks |
 | `rulerLabelStyle`, `rulerFontSize` | Prop | measurement ruler text: boxed or along the line, and its size |
 | `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | 4D graph styling |

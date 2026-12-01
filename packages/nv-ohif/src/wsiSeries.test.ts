@@ -81,6 +81,27 @@ describe('splitWsiInstances', () => {
     ).toEqual([true, true])
   })
 
+  it('gives a side image only to the parts of the paths it names', async () => {
+    const side = (sop: string, path: string) => ({
+      SOPInstanceUID: sop,
+      ImageType: ['ORIGINAL', 'PRIMARY', 'THUMBNAIL', 'NONE'],
+      OpticalPathSequence: [{ OpticalPathIdentifier: path }],
+    })
+    const parts = splitWsiInstances([
+      await onPath('1.1', '1'),
+      await onPath('1.2', '2'),
+      side('8.1', '1'),
+      side('8.2', '2'),
+      side('8.9', 'other'),
+    ])
+    expect(
+      parts.map((p) => [p.name, p.instances.map((i) => i.SOPInstanceUID)]),
+    ).toEqual([
+      ['path 1', ['1.1', '8.1', '8.9']],
+      ['path 2', ['1.2', '8.2', '8.9']],
+    ])
+  })
+
   it('keeps a series whole when the index skips one of its levels', async () => {
     const skipped = {
       SOPInstanceUID: '9.0',

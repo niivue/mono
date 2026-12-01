@@ -347,6 +347,41 @@ describe('indexDicomWsiOnThread on hostile input', () => {
     })
   })
 
+  test('12 stored bits in 16 allocated index as 16-bit grey samples, high bits masked', async () => {
+    const file = dicom(
+      {
+        syntax: el(0x0002, 0x0010, 'UI', str('1.2.840.10008.1.2.1', '\0')),
+        photometric: el(0x0028, 0x0004, 'CS', str('MONOCHROME2')),
+        samples: el(0x0028, 0x0002, 'US', le(1, 2)),
+        allocated: el(0x0028, 0x0100, 'US', le(16, 2)),
+        stored: el(0x0028, 0x0101, 'US', le(12, 2)),
+        frames: el(0x0028, 0x0008, 'IS', str('1')),
+        rows: el(0x0028, 0x0010, 'US', le(1, 2)),
+        columns: el(0x0028, 0x0011, 'US', le(2, 2)),
+        totalColumns: el(0x0048, 0x0006, 'UL', le(2, 4)),
+        totalRows: el(0x0048, 0x0007, 'UL', le(1, 4)),
+      },
+      el(0x7fe0, 0x0010, 'OW', new Uint8Array([0xff, 0xff, 0x01, 0x00])),
+    )
+    const index = await indexDicomWsiOnThread([file])
+    expect(index.skipped).toEqual([])
+    const slide = index.slides[0]
+    if (!slide) throw new Error('no native slide')
+    const source = new DicomWsiSource(slide, [file])
+    const level = source.manifest.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no native tile')
+    expect(level).toMatchObject({ codec: 'raw-gray', bitsStored: 12 })
+    const bytes = await source.fetchTileBytes(level, tile, '')
+    const decoded = await NVSlide.tileDecoder('raw-gray')?.(bytes, {
+      width: 2,
+      height: 1,
+      level,
+    })
+    expect(decoded).toMatchObject({ samples: new Uint16Array([4095, 1]) })
+    source.dispose()
+  })
+
   test('native levels reject short data and unsupported sample layouts', async () => {
     const mono = {
       syntax: el(0x0002, 0x0010, 'UI', str('1.2.840.10008.1.2.1', '\0')),
@@ -364,6 +399,11 @@ describe('indexDicomWsiOnThread on hostile input', () => {
       ).toEqual(['malformed'])
     const unsupported: Record<string, Uint8Array>[] = [
       { allocated: el(0x0028, 0x0100, 'US', le(32, 2)) },
+      // 8 stored bits in 16: NVSlide would read the words as u8.
+      {
+        allocated: el(0x0028, 0x0100, 'US', le(16, 2)),
+        stored: el(0x0028, 0x0101, 'US', le(8, 2)),
+      },
       { signed: el(0x0028, 0x0103, 'US', le(1, 2)) },
       {
         samples: el(0x0028, 0x0002, 'US', le(3, 2)),

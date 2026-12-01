@@ -243,6 +243,85 @@ describe('DicomWebWsiSource', () => {
     )
   })
 
+  test('asks for plain JPEG once the server refuses the named syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    serve(() =>
+      calls.at(-1)?.headers.Accept?.includes('transfer-syntax')
+        ? new Response('no', { status: 406 })
+        : part(JPEG),
+    )
+    const { level, tile } = firstTile(s)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(calls.slice(2).map((c) => c.headers.Accept)).toEqual([
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.50',
+      'multipart/related; type="image/jpeg"',
+      'multipart/related; type="image/jpeg"',
+    ])
+  })
+
+  test('retries each concurrent request the server refused by syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    // Both requests go out named; the second refusal lands only after the
+    // first request has retried plain, as a slower response would.
+    const held: (() => void)[] = []
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const headers = { ...(init?.headers as Record<string, string>) }
+      calls.push({ url: String(input), headers })
+      if (!headers.Accept?.includes('transfer-syntax')) {
+        held.shift()?.()
+        return part(JPEG)
+      }
+      await new Promise<void>((resolve) => {
+        held.push(resolve)
+        if (held.length === 2) held.shift()?.()
+      })
+      return new Response('no', { status: 406 })
+    }) as typeof fetch
+    const { level } = firstTile(s)
+    const [a, b] = level.tiles.filter((t): t is NVSlideTileManifest => !!t)
+    if (!a || !b) throw new Error('need two tiles')
+    const before = calls.length
+    expect(
+      await Promise.all([
+        s.fetchTileBytes(level, a, ''),
+        s.fetchTileBytes(level, b, ''),
+      ]),
+    ).toEqual([JPEG, JPEG])
+    expect(calls.length - before).toBe(4)
+  })
+
+  test('keeps the plain-JPEG fallback to the refused syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    serve(() =>
+      calls
+        .at(-1)
+        ?.headers.Accept?.endsWith('transfer-syntax=1.2.840.10008.1.2.4.50')
+        ? new Response('no', { status: 406 })
+        : part(JPEG),
+    )
+    const { level, tile } = firstTile(s)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    // Another level stored as .51: it still names its own syntax.
+    level.transferSyntaxUid = '1.2.840.10008.1.2.4.51'
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(calls.at(-1)?.headers.Accept).toBe(
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.51',
+    )
+  })
+
   test('rejects an aborted sniff with AbortError', async () => {
     globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) =>
@@ -617,5 +696,14 @@ describe('parseMultipartRelated', () => {
   test('returns a single-part body whole, and nothing for an empty one', () => {
     expect(parseMultipartRelated(JPEG, 'image/jpeg')).toEqual([JPEG])
     expect(parseMultipartRelated(new Uint8Array(), 'image/jpeg')).toEqual([])
+    // Raw pixels that look like a delimiter line stay whole under a declared type.
+    const raw = enc.encode('--pixels123\r\nmore')
+    expect(parseMultipartRelated(raw, 'application/octet-stream')).toEqual([
+      raw,
+    ])
+    // An absent type still sniffs.
+    expect(
+      parseMultipartRelated(enc.encode('--B\r\n\r\none\r\n--B--'), ''),
+    ).toEqual([enc.encode('one')])
   })
 })

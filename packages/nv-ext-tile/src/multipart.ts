@@ -55,7 +55,10 @@ export function parseMultipartRelated(
   const bytes = body instanceof Uint8Array ? body : new Uint8Array(body)
   // Without the body fallback, a boundary-less multipart response would be
   // returned whole (headers included), corrupting the pixels.
-  const boundary = multipartBoundary(contentType) ?? boundaryFromBody(bytes)
+  // A declared non-multipart type rules out sniffing: raw pixels may start "--".
+  const sniff = !contentType.trim() || /multipart\//i.test(contentType)
+  const boundary =
+    multipartBoundary(contentType) ?? (sniff ? boundaryFromBody(bytes) : null)
   if (!boundary) {
     return bytes.length > 0 ? [bytes] : []
   }

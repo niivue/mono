@@ -239,8 +239,10 @@ export async function fetchWsiThumbnailObjectUrl(
     const get = (Accept: string) =>
       fetch(url, { headers: { Accept, ...headers }, signal })
     let response = await get(ACCEPT_BASELINE)
-    if ([400, 406, 415].includes(response.status))
+    if ([400, 406, 415].includes(response.status)) {
+      await response.body?.cancel()
       response = await get(ACCEPT_JPEG)
+    }
     const frame = await readFirstPart(
       response,
       'WSI thumbnail',

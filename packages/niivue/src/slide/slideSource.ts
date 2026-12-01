@@ -180,6 +180,11 @@ export const tileDecoders = new Map<string, SlideTileDecoder>([
             : bytesPerSample === 2
               ? new Uint16Array(buffer)
               : new Uint8Array(buffer)
+      // DICOM allows overlay or garbage in the unused high bits (HighBit = bitsStored - 1).
+      if (samples instanceof Uint16Array && bitsStored < 16) {
+        const mask = (1 << bitsStored) - 1
+        for (let i = 0; i < samples.length; i++) samples[i] &= mask
+      }
       return { samples, width, height, bitsStored }
     },
   ],

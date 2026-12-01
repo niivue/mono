@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
+import { vec4 } from 'gl-matrix'
+import * as NVTransforms from '@/math/NVTransforms'
 import { SLICE_TYPE } from '@/NVConstants'
-import { calculateCrosshairSegments, hiddenArmAlpha } from '@/view/NVCrosshair'
+import {
+  calculateCrosshairSegments,
+  crosshairMvp,
+  hiddenArmAlpha,
+} from '@/view/NVCrosshair'
 
 const OBLIQUE = 6.7
 
@@ -60,5 +66,35 @@ describe('calculateCrosshairSegments', () => {
       [0, 49],
       [51, 100],
     ])
+  })
+})
+
+describe('crosshairMvp', () => {
+  test('nudges toward the viewer even far from the origin', () => {
+    // 20 mm at z 2490..2510, 500 px tile, 8x zoom, a 1 px crosshair.
+    const mn = [-10, -10, 2490]
+    const mx = [10, 10, 2510]
+    const ltwh = [0, 0, 500, 500]
+    const pan = [0, 0, 8]
+    const radiusMM = NVTransforms.mmPerPixel2D(mn, mx, ltwh, pan) / 2
+    for (const zeroToOne of [true, false]) {
+      const [mvp] = NVTransforms.calculateMvpMatrix2D(
+        ltwh,
+        mn,
+        mx,
+        0,
+        90,
+        false,
+        undefined,
+        undefined,
+        pan,
+        zeroToOne,
+      )
+      const nudged = crosshairMvp(mvp, SLICE_TYPE.AXIAL, radiusMM)
+      const clipZ = (m: typeof mvp) =>
+        vec4.transformMat4(vec4.create(), [0, 0, 2500, 1], m)[2]
+      // Toward the viewer is smaller depth (less-equal depth test).
+      expect(clipZ(nudged)).toBeLessThan(clipZ(mvp))
+    }
   })
 })

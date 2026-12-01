@@ -40,6 +40,7 @@ export const DEFAULT_PROP_ALLOWLIST: PropAllowlist = {
   customLayout: { kind: 'json', emitOnChange: true },
   heroFraction: { kind: 'number', emitOnChange: true },
   isRadiological: { kind: 'boolean', emitOnChange: true },
+  sliceAlignment: { kind: 'string', emitOnChange: true },
 
   // UI chrome
   isColorbarVisible: { kind: 'boolean', emitOnChange: true },

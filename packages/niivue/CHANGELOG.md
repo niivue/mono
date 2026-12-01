@@ -1,3 +1,14 @@
+## 1.0.0-rc.247 (2026-12-01)
+
+### Features
+
+- **niivue:** add studio mesh shader ([f270a205](https://github.com/niivue/mono/commit/f270a205))
+- **niivue:** add harmonics mesh shader ([40229307](https://github.com/niivue/mono/commit/40229307))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.246 (2026-12-01)
 
 ### Fixes

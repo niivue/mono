@@ -15,7 +15,8 @@ const SCENES: Scene[] = [
       multiplanarType: 2,
       sliceAlignment: 'image',
       backgroundColor: [0.5, 0.5, 0.5, 1],
-      crosshairWidth: 1,
+      // One-pixel lines can vanish where they fall between pixels
+      crosshairWidth: 3,
       is3DCrosshairVisible: true,
     },
     setup: async ({ nv, p, check }) => {
@@ -84,13 +85,14 @@ const SCENES: Scene[] = [
     ],
   },
   {
-    // The frame composes with the display turns, flips and conventions.
+    // The frame composes with the display turns, flips and conventions. The
+    // slice hides half of the world-aligned crosshair, which is drawn faintly.
     name: 'image-space-oblique',
     options: {
       sliceType: 2,
       sliceAlignment: 'image',
       backgroundColor: [0.5, 0.5, 0.5, 1],
-      crosshairWidth: 1,
+      crosshairWidth: 3,
       is3DCrosshairVisible: true,
       isRadiological: true,
       rotation2D: 90,
@@ -101,6 +103,7 @@ const SCENES: Scene[] = [
       await nv.loadMeshes([
         { url: p.sphereMesh(), color: [0, 1, 0, 1], shaderType: 'crosscut2' },
       ])
+      nv.moveCrosshairInVox(2, -3, 2)
     },
   },
   {
@@ -118,6 +121,38 @@ const SCENES: Scene[] = [
         run: async ({ nv, check }) => {
           nv.sliceAlignment = 'image'
           check(nv.sliceAlignment === 'image', 'sliceAlignment is set')
+        },
+      },
+    ],
+  },
+  {
+    // Cubes on 2D tiles: the world axes, turned and sheared as the slices are,
+    // and seen from the same side. The 3D cube stays off.
+    name: 'image-space-cubes',
+    size: [320, 320],
+    options: {
+      sliceType: 3,
+      showRender: 1,
+      multiplanarType: 2,
+      sliceAlignment: 'image',
+      isOrientCube2DVisible: true,
+    },
+    setup: async ({ nv, p }) => {
+      await nv.loadVolumes([{ url: p.oblique() }])
+    },
+    steps: [
+      {
+        name: 'radiological',
+        run: async ({ nv }) => {
+          nv.isRadiological = true
+          nv.rotation2D = 90
+        },
+      },
+      {
+        name: 'world',
+        run: async ({ nv }) => {
+          nv.rotation2D = 0
+          nv.sliceAlignment = 'world'
         },
       },
     ],

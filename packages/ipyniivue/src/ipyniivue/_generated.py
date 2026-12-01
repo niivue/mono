@@ -186,6 +186,7 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     is_measure_units_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_mosaic_centered = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_orientation_text_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    is_orient_cube_2d_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_orient_cube_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_pan_following_crosshair = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: when the 2D views are zoomed in ({@link pan2Dxyzmm}`[3] > 1`) and

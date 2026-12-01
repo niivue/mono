@@ -7,7 +7,7 @@ import {
 } from '@/view/crosshairExplode'
 import {
   buildVertexData,
-  crosshairSegments,
+  calculateCrosshairSegments,
   getCylinderIndices,
   MAX_CROSSHAIR_TILES,
   shouldCullCylinder,
@@ -109,18 +109,18 @@ export class CrosshairRenderer extends NVRenderer {
    * `draw`/`drawXRay` for that tile. Slots exist because every write here lands
    * before the frame's submit, so tiles cannot take turns with one region.
    */
-  update(
-    model: NVModel,
-    radiusMM: number,
-    slot = 0,
-    isImageSpace = false,
-  ): void {
+  update(model: NVModel, radiusMM: number, slot = 0): void {
     if (!this.device || !this.isReady) return
 
-    const { ui } = model
+    const { extentsMin, extentsMax, scene, ui } = model
     const radius = radiusMM
     const offset = crosshairSlotOffset(slot)
-    const segments = crosshairSegments(model, isImageSpace)
+    const segments = calculateCrosshairSegments(
+      extentsMin,
+      extentsMax,
+      scene.crosshairPos,
+      ui.crosshairGap,
+    )
 
     // When the active volume is a chunked/exploded plan, shift the crosshair onto
     // the displaced block it sits in so the marker tracks the explosion. The

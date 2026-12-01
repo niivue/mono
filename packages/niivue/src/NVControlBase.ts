@@ -1594,6 +1594,25 @@ export default class NiiVue extends EventTarget {
     this.drawScene()
   }
 
+  /**
+   * Show a small orientation cube at the top right of each 2D slice. It shows
+   * the world axes: how a slice is tilted from them, and which side it is seen
+   * from (radiological axial slices show `I`, neurological ones `S`). On a
+   * sheared volume, image space (see `sliceAlignment`) skews the cube as it
+   * does the slice. Mosaics and very small tiles have no cube. Independent of
+   * `isOrientCubeVisible`, which is for the 3D render.
+   * @default `false`
+   * @example nv1.isOrientCube2DVisible = true
+   */
+  get isOrientCube2DVisible(): boolean {
+    return this.model.ui.isOrientCube2DVisible
+  }
+  set isOrientCube2DVisible(v: boolean) {
+    this.model.ui.isOrientCube2DVisible = v
+    this.emit('change', { property: 'isOrientCube2DVisible', value: v })
+    this.drawScene()
+  }
+
   get isOrientationTextVisible(): boolean {
     return this.model.ui.isOrientationTextVisible
   }

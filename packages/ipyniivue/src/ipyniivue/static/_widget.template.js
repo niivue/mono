@@ -86,6 +86,7 @@ const PROPS_RW = [
   ["isMeasureUnitsVisible", "is_measure_units_visible"],
   ["isMosaicCentered", "is_mosaic_centered"],
   ["isOrientationTextVisible", "is_orientation_text_visible"],
+  ["isOrientCube2DVisible", "is_orient_cube_2d_visible"],
   ["isOrientCubeVisible", "is_orient_cube_visible"],
   ["isPanFollowingCrosshair", "is_pan_following_crosshair"],
   ["isRadiological", "is_radiological"],

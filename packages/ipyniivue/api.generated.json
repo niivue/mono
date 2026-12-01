@@ -765,6 +765,17 @@
       "doc": null
     },
     {
+      "jsName": "isOrientCube2DVisible",
+      "pyName": "is_orient_cube_2d_visible",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
       "jsName": "isOrientCubeVisible",
       "pyName": "is_orient_cube_visible",
       "tsType": "boolean",

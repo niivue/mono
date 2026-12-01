@@ -3,7 +3,6 @@ import * as NVShapes from '@/mesh/NVShapes'
 import { generateNormals } from '@/mesh/normals'
 import { packVertices } from '@/mesh/vertexFormat'
 import * as NVConstants from '@/NVConstants'
-import type NVModel from '@/NVModel'
 
 const CYLINDER_SIDES = 20
 const CYLINDER_ENDCAPS = true
@@ -106,44 +105,6 @@ export function calculateCrosshairSegments(
       vec3.fromValues(center[0], center[1], hi[2]),
     ],
   ]
-}
-
-/**
- * The arms to draw on a tile. In image space they follow the voxel axes and end
- * at the faces of the grid, so the two in the slice show where the other planes
- * cut it. Otherwise they follow the world axes.
- */
-export function crosshairSegments(
-  model: NVModel,
-  isImageSpace: boolean,
-): [vec3, vec3][] {
-  const { extentsMin, extentsMax, scene, ui, tex2mm, mm2tex } = model
-  if (!isImageSpace || !tex2mm || !mm2tex) {
-    return calculateCrosshairSegments(
-      extentsMin,
-      extentsMax,
-      scene.crosshairPos,
-      ui.crosshairGap,
-    )
-  }
-  const crosshairMM = model.scene2mm(scene.crosshairPos) as vec3
-  const frac = vec3.transformMat4(vec3.create(), crosshairMM, mm2tex)
-  const halfGap = ui.crosshairGap / 2
-  return [0, 1, 2].flatMap((axis): [vec3, vec3][] => {
-    const i = axis * 4
-    const dir = vec3.fromValues(tex2mm[i], tex2mm[i + 1], tex2mm[i + 2])
-    const length = vec3.length(dir)
-    vec3.normalize(dir, dir)
-    const at = (mm: number) =>
-      vec3.scaleAndAdd(vec3.create(), crosshairMM, dir, mm)
-    // As above, no arm runs backward when the crosshair is off the grid
-    const lo = Math.min(-frac[axis] * length, -halfGap)
-    const hi = Math.max((1 - frac[axis]) * length, halfGap)
-    return [
-      [at(lo), at(-halfGap)],
-      [at(halfGap), at(hi)],
-    ]
-  })
 }
 
 export function shouldCullCylinder(cylIdx: number, sliceType: number): boolean {

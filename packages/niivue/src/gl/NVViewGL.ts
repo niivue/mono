@@ -4,7 +4,6 @@ import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { deg2rad } from '@/math/NVTransforms'
 import { generateNormals } from '@/mesh/NVMesh'
 import * as NVShapes from '@/mesh/NVShapes'
 import { packVertices } from '@/mesh/vertexFormat'
@@ -47,6 +46,7 @@ import {
 } from '@/view/NVFrameOverlay'
 import type * as NVGraph from '@/view/NVGraph'
 import { isMeshDrawn } from '@/view/NVMeshVisibility'
+import { orientCubeMvp } from '@/view/NVOrientCube'
 import type { OverlayFrame } from '@/view/NVOverlayHook'
 import { markCpuStart, markEnd, markSubmitStart } from '@/view/NVPerfMarks'
 import { pickChunkedVolumeMM, tilePickMatrices } from '@/view/NVPickVolume'
@@ -56,7 +56,6 @@ import {
 } from '@/view/NVPlaneOutline'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
-import * as NVUILayout from '@/view/NVUILayout'
 import { computeBoundsPixels, hitTestTiles } from '@/view/NVViewBounds'
 import {
   drawnOpacity,
@@ -1137,7 +1136,7 @@ export default class NVGlview {
       // A zero radius is either crosshairWidth: 0 or a degenerate tile; both
       // mean there is nothing to draw.
       if (chRadiusMM > 0) {
-        this.crosshairRenderer.update(md, chRadiusMM, !!tile.frame)
+        this.crosshairRenderer.update(md, chRadiusMM)
         this.crosshairRenderer.draw(
           gl,
           mvpMatrix as Float32Array,
@@ -1148,8 +1147,7 @@ export default class NVGlview {
         const hiddenAlpha = hiddenArmAlpha(
           md.mesh.xRay,
           tile.axCorSag,
-          // Image-space arms lie in the slice, so it does not hide them
-          tile.frame ? 0 : (md.volumes[0]?.oblique_angle ?? 0),
+          md.volumes[0]?.oblique_angle ?? 0,
         )
         if (hiddenAlpha > 0) {
           this.crosshairRenderer.drawXRay(
@@ -1295,47 +1293,30 @@ export default class NVGlview {
           by,
         })
       }
-      // Layer 2c: Orientation cube (RENDER tiles only, skip mosaic renders and global3d)
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        tile.renderOrientation === undefined &&
-        md.ui.isOrientCubeVisible &&
-        this.orientCubeGpu
-      ) {
-        const cubePos = NVUILayout.orientCubePosition(ltwh)
-        if (cubePos) {
-          const { x, y, sz } = cubePos
-          const proj = mat4.create()
-          mat4.ortho(proj, 0, ltwh[2], 0, ltwh[3], -10 * sz, 10 * sz)
-          const model = mat4.create()
-          mat4.translate(model, model, [x, y, 0])
-          mat4.scale(model, model, [sz, sz, sz])
-          mat4.rotateX(model, model, deg2rad(270 - md.scene.elevation))
-          mat4.rotateZ(model, model, deg2rad(-md.scene.azimuth))
-          const cubeMVP = mat4.create()
-          mat4.multiply(cubeMVP, proj, model)
-          const identNorm = mat4.create()
-          mesh.useShader(
-            gl,
-            'vertexColor',
-            cubeMVP as Float32Array,
-            identNorm as Float32Array,
-            1.0,
-          )
-          gl.disable(gl.DEPTH_TEST)
-          gl.enable(gl.CULL_FACE)
-          gl.cullFace(gl.BACK)
-          gl.bindVertexArray(this.orientCubeGpu.vao)
-          gl.drawElements(
-            gl.TRIANGLES,
-            this.orientCubeGpu.indexCount,
-            gl.UNSIGNED_INT,
-            0,
-          )
-          gl.bindVertexArray(null)
-          gl.enable(gl.DEPTH_TEST)
-        }
+      // Layer 2c: Orientation cube
+      const cubeMVP = this.orientCubeGpu
+        ? orientCubeMvp(md, tile, this._dpr, false)
+        : null
+      if (cubeMVP && this.orientCubeGpu) {
+        mesh.useShader(
+          gl,
+          'vertexColor',
+          cubeMVP as Float32Array,
+          mat4.create() as Float32Array,
+          1.0,
+        )
+        gl.disable(gl.DEPTH_TEST)
+        gl.enable(gl.CULL_FACE)
+        gl.cullFace(gl.BACK)
+        gl.bindVertexArray(this.orientCubeGpu.vao)
+        gl.drawElements(
+          gl.TRIANGLES,
+          this.orientCubeGpu.indexCount,
+          gl.UNSIGNED_INT,
+          0,
+        )
+        gl.bindVertexArray(null)
+        gl.enable(gl.DEPTH_TEST)
       }
       // Orientation labels for this tile
       // In mosaic mode, labels are off by default; L tag enables, L- disables

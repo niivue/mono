@@ -264,6 +264,9 @@ export default class NVModel {
       ...(options.isOrientCubeVisible !== undefined && {
         isOrientCubeVisible: options.isOrientCubeVisible,
       }),
+      ...(options.isOrientCube2DVisible !== undefined && {
+        isOrientCube2DVisible: options.isOrientCube2DVisible,
+      }),
       ...(options.isOrientationTextVisible !== undefined && {
         isOrientationTextVisible: options.isOrientationTextVisible,
       }),

@@ -823,6 +823,7 @@ export type RulerUnits = 'auto' | 'nm' | 'um' | 'mm' | 'cm'
 export type UIConfig = {
   isColorbarVisible: boolean
   isOrientCubeVisible: boolean
+  isOrientCube2DVisible: boolean
   isOrientationTextVisible: boolean
   /**
    * Where 2D tiles draw their orientation text: `'edges'` (default) a letter at
@@ -1454,6 +1455,7 @@ export type NiiVueOptions = {
   // UI
   isColorbarVisible?: boolean
   isOrientCubeVisible?: boolean
+  isOrientCube2DVisible?: boolean
   isOrientationTextVisible?: boolean
   orientationTextPosition?: OrientationTextPosition
   is3DCrosshairVisible?: boolean

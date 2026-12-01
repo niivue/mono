@@ -258,6 +258,10 @@ export const SETTINGS: readonly Setting[] = [
     'isOrientCubeVisible',
     'Whether the orientation cube is drawn in the render.',
   ),
+  bool(
+    'isOrientCube2DVisible',
+    'Whether a small orientation cube is drawn on each 2D slice.',
+  ),
   bool('isRulerVisible', 'Whether a ruler is drawn.'),
   bool('isMeasureUnitsVisible', 'Whether a slide measurement shows its unit.'),
   bool('isLegendVisible', 'Whether a legend of label names is drawn.'),

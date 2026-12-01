@@ -8,7 +8,7 @@ import {
 } from '@/view/crosshairExplode'
 import {
   buildVertexData,
-  crosshairSegments,
+  calculateCrosshairSegments,
   getCylinderIndices,
   shouldCullCylinder,
   VERTS_PER_CYLINDER,
@@ -34,7 +34,7 @@ export class CrosshairRenderer extends NVRenderer {
   private _geometryChanged(
     radius: number,
     axisColors: ArrayLike<number>,
-    segments: ReturnType<typeof crosshairSegments>,
+    segments: ReturnType<typeof calculateCrosshairSegments>,
     off: ArrayLike<number>,
   ): boolean {
     const key = this._geometryKey
@@ -128,13 +128,18 @@ export class CrosshairRenderer extends NVRenderer {
    * upload is what the next draw uses. Uploads are skipped when nothing that
    * shapes the geometry has moved since the previous call.
    */
-  update(model: NVModel, radiusMM: number, isImageSpace = false): void {
+  update(model: NVModel, radiusMM: number): void {
     if (!this.gl || !this.isReady) return
     const gl = this.gl
 
-    const { ui } = model
+    const { extentsMin, extentsMax, scene, ui } = model
     const radius = radiusMM
-    const segments = crosshairSegments(model, isImageSpace)
+    const segments = calculateCrosshairSegments(
+      extentsMin,
+      extentsMax,
+      scene.crosshairPos,
+      ui.crosshairGap,
+    )
 
     // When the active volume is a chunked/exploded plan, shift the crosshair onto
     // the displaced block it sits in so the marker tracks the explosion. The

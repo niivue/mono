@@ -4,7 +4,6 @@ import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { deg2rad } from '@/math/NVTransforms'
 import { generateNormals } from '@/mesh/NVMesh'
 import * as NVShapes from '@/mesh/NVShapes'
 import { packVertices } from '@/mesh/vertexFormat'
@@ -47,6 +46,7 @@ import {
 } from '@/view/NVFrameOverlay'
 import type * as NVGraph from '@/view/NVGraph'
 import { isMeshDrawn } from '@/view/NVMeshVisibility'
+import { orientCubeMvp } from '@/view/NVOrientCube'
 import type { OverlayFrame } from '@/view/NVOverlayHook'
 import { markCpuStart, markEnd, markSubmitStart } from '@/view/NVPerfMarks'
 import { pickChunkedVolumeMM, tilePickMatrices } from '@/view/NVPickVolume'
@@ -56,7 +56,6 @@ import {
 } from '@/view/NVPlaneOutline'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
-import * as NVUILayout from '@/view/NVUILayout'
 import { computeBoundsPixels, hitTestTiles } from '@/view/NVViewBounds'
 import {
   drawnOpacity,
@@ -1387,7 +1386,7 @@ export default class NVView {
         if (pipeline) {
           crosshairSlot++
           chDrawn = true
-          this.crosshairRenderer.update(md, chRadiusMM, chSlot, !!tile.frame)
+          this.crosshairRenderer.update(md, chRadiusMM, chSlot)
           this.crosshairRenderer.draw(
             device,
             pass,
@@ -1404,8 +1403,7 @@ export default class NVView {
           const hiddenAlpha = hiddenArmAlpha(
             md.mesh.xRay,
             tile.axCorSag,
-            // Image-space arms lie in the slice, so it does not hide them
-            tile.frame ? 0 : (md.volumes[0]?.oblique_angle ?? 0),
+            md.volumes[0]?.oblique_angle ?? 0,
           )
           const hiddenTile = i + screenSlices.length
           const hiddenPipeline = this.meshXRayPipelines?.phong
@@ -1617,48 +1615,31 @@ export default class NVView {
           by: this._boundsOffsetY,
         })
       }
-      // Layer 2c: Orientation cube (RENDER tiles only, skip mosaic renders and global3d)
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        tile.renderOrientation === undefined &&
-        md.ui.isOrientCubeVisible &&
-        this.orientCubeGpu &&
-        this.meshPipelines
-      ) {
-        const cubePos = NVUILayout.orientCubePosition(ltwh)
-        if (cubePos) {
-          const { x, y, sz } = cubePos
-          const proj = mat4.create()
-          mat4.orthoZO(proj, 0, ltwh[2], 0, ltwh[3], -10 * sz, 10 * sz)
-          const model = mat4.create()
-          mat4.translate(model, model, [x, y, 0])
-          mat4.scale(model, model, [sz, sz, sz])
-          mat4.rotateX(model, model, deg2rad(270 - md.scene.elevation))
-          mat4.rotateZ(model, model, deg2rad(-md.scene.azimuth))
-          const cubeMVP = mat4.create()
-          mat4.multiply(cubeMVP, proj, model)
-          const identNorm = mat4.create()
-          const gpu = this.orientCubeGpu
-          const dynamicOffset = Math.trunc(i * (gpu.alignedMeshSize ?? 0))
-          const s = this._uniformScratch
-          s.set(cubeMVP as unknown as ArrayLike<number>, 0)
-          s.set(identNorm as unknown as ArrayLike<number>, 16)
-          s.fill(0, 32) // zero clipPlane, pad, ccMM (offsets 32–43)
-          s[36] = 1.0 // opacity
-          device.queue.writeBuffer(
-            gpu.uniformBuffer as GPUBuffer,
-            dynamicOffset,
-            s,
-          )
-          const pipeline = this.meshPipelines.vertexColorNoDepth
-          if (pipeline) {
-            pass.setPipeline(pipeline)
-            pass.setBindGroup(0, gpu.bindGroup, [dynamicOffset])
-            pass.setVertexBuffer(0, gpu.vertexBuffer as GPUBuffer)
-            pass.setIndexBuffer(gpu.indexBuffer as GPUBuffer, 'uint32')
-            pass.drawIndexed(gpu.indexCount)
-          }
+      // Layer 2c: Orientation cube
+      const cubeMVP =
+        this.orientCubeGpu && this.meshPipelines
+          ? orientCubeMvp(md, tile, this._dpr, true)
+          : null
+      if (cubeMVP && this.orientCubeGpu && this.meshPipelines) {
+        const gpu = this.orientCubeGpu
+        const dynamicOffset = Math.trunc(i * (gpu.alignedMeshSize ?? 0))
+        const s = this._uniformScratch
+        s.set(cubeMVP as unknown as ArrayLike<number>, 0)
+        s.set(mat4.create() as unknown as ArrayLike<number>, 16)
+        s.fill(0, 32) // zero clipPlane, pad, ccMM (offsets 32–43)
+        s[36] = 1.0 // opacity
+        device.queue.writeBuffer(
+          gpu.uniformBuffer as GPUBuffer,
+          dynamicOffset,
+          s,
+        )
+        const pipeline = this.meshPipelines.vertexColorNoDepth
+        if (pipeline) {
+          pass.setPipeline(pipeline)
+          pass.setBindGroup(0, gpu.bindGroup, [dynamicOffset])
+          pass.setVertexBuffer(0, gpu.vertexBuffer as GPUBuffer)
+          pass.setIndexBuffer(gpu.indexBuffer as GPUBuffer, 'uint32')
+          pass.drawIndexed(gpu.indexCount)
         }
       }
       // Orientation labels for this tile (positions relative to canvas, not tile)

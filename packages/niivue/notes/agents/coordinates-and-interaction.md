@@ -38,6 +38,8 @@ directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`
 - Build 2D matrices only with `sliceTileMatrices` (both backends and picking) and read pan only with `tilePanUV`. `screen.mnMM`/`mxMM` of a framed tile are aligned mm, not world mm.
 - `pan2Dxyzmm` stays a world vector, turned per tile. Wheel and pinch zoom pass `zoomExtents`, because framed windows are centered on the volume, not the scene.
 - Use `panToShow` for follow behavior. `tileVisibleWindowMM` returns the world box around a framed window.
+- The crosshair stays on world axes, so the depth test hides what lies behind a tilted slice and `hiddenArmAlpha` redraws it faintly. Do not align it to the voxels: the hidden parts show that the slice is oblique.
+- `orientCubeMvp` (both backends, 3D and 2D cubes) takes the tile's camera, turn and `frame`. The cube mesh is mirrored, with world -y at its +y, so `cubeFrame` changes the frame's signs to match.
 - `isBoxTool` shapes are built on two world axes, so `interactions.ts` refuses new ones on a framed tile.
 
 ## Crosshair navigation

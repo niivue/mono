@@ -12,6 +12,7 @@ import {
   fitSlicesFromModel,
   panToShow,
   type SliceTile,
+  screenSlicePick,
   sliceTileMatrices,
   tileVisibleWindowMM,
   zoomExtents,
@@ -313,6 +314,120 @@ test('scrolling a volume far from the origin does not change the pan', () => {
   for (let step = 0; step <= 200; step++) {
     expect(panToShow(tiles, pan, at(step / 200))).toEqual(start as Triple)
   }
+})
+
+describe('fully oblique framed tiles, under every view option', () => {
+  // Every plane sheared and turned
+  const OBLIQUE = grid(
+    [143.5, 33.7, 27.7],
+    [39.7, 201.9, -15],
+    [-22, 29.9, 123.6],
+  )
+  const layouts: object[] = []
+  for (const isRadiological of [false, true])
+    for (const rotation2D of [0, 90])
+      for (const isFlipped2DHorizontal of [false, true])
+        for (const isFlipped2DVertical of [false, true])
+          for (const isSagittalNoseLeft of [null, true])
+            layouts.push({
+              multiplanarType: 1,
+              isRadiological,
+              rotation2D,
+              isFlipped2DHorizontal,
+              isFlipped2DVertical,
+              isSagittalNoseLeft,
+            })
+  const pans = [
+    [0, 0, 0, 1],
+    [19.9, -41.7, -28.1, 2.6],
+  ]
+  // [horizontal, vertical] tex fractions on the mid slice of each plane
+  const onSlice = (plane: number, u: number, v: number): Triple =>
+    plane === SLICE_TYPE.AXIAL
+      ? [u, v, 0.5]
+      : plane === SLICE_TYPE.CORONAL
+        ? [u, 0.5, v]
+        : [0.5, u, v]
+
+  test('a pick lands on the point drawn under the cursor', () => {
+    let picks = 0
+    for (const layout of layouts) {
+      for (const pan of pans) {
+        const model = modelOf(OBLIQUE, layout, pan)
+        // The mid slice of every plane
+        Object.assign(model, { getSliceTexFrac: () => 0.5 })
+        const tiles = fitSlicesFromModel(model, [900, 600], 0).screenSlices
+        const sliceTiles = tiles.filter(
+          (t) => t.axCorSag < SLICE_TYPE.MULTIPLANAR,
+        )
+        expect(sliceTiles.map((t) => t.axCorSag).sort()).toEqual([0, 1, 2])
+        for (const tile of sliceTiles) {
+          expect(tile.frame).toBeDefined()
+          const [l, t, w, h] = tile.leftTopWidthHeight as number[]
+          for (const [u, v] of [
+            [0.3, 0.6],
+            [0.8, 0.15],
+          ]) {
+            const mm = vec3.transformMat4(
+              vec3.create(),
+              onSlice(tile.axCorSag, u, v),
+              OBLIQUE,
+            )
+            // Where the WebGL2 draw puts it, in canvas pixels
+            const [x, y] = clip(model, tile, mm)
+            if (Math.abs(x) > 1 || Math.abs(y) > 1) continue
+            const hit = screenSlicePick(
+              tiles,
+              model,
+              l + ((x + 1) / 2) * w,
+              t + ((1 - y) / 2) * h,
+              {
+                isRender: false,
+                sliceType: tile.axCorSag,
+                normalizedX: 0,
+                normalizedY: 0,
+                tileIndex: tiles.indexOf(tile),
+              },
+            )
+            if (!hit) throw new Error('pick missed the slice')
+            for (let k = 0; k < 3; k++) expect(hit[k]).toBeCloseTo(mm[k], 3)
+            picks++
+          }
+        }
+      }
+    }
+    // Most points are on screen, so the loop checked something
+    expect(picks).toBeGreaterThan(layouts.length * pans.length * 3)
+  })
+
+  test('panToShow and the zoom anchor hold', () => {
+    const point = vec3.transformMat4(vec3.create(), [0.28, 0.31, 0.18], OBLIQUE)
+    for (const layout of layouts) {
+      for (const pan of pans) {
+        const model = modelOf(OBLIQUE, layout, pan)
+        const tiles = tilesOf(model)
+        const shown = modelOf(OBLIQUE, layout, [
+          ...panToShow(tiles, pan, point),
+          pan[3],
+        ])
+        for (const tile of tiles) {
+          const [x, y] = clip(shown, tile, point)
+          expect(Math.abs(x)).toBeLessThan(1.001)
+          expect(Math.abs(y)).toBeLessThan(1.001)
+        }
+        const before = tiles.map((tile) => clip(model, tile, point))
+        const zoomed = modelOf(OBLIQUE, layout, [
+          ...zoomPan2DAbout(pan, 4, point, ...zoomExtents(model, tiles)),
+          4,
+        ])
+        tiles.forEach((tile, i) => {
+          const [x, y] = clip(zoomed, tile, point)
+          expect(x).toBeCloseTo(before[i][0], 4)
+          expect(y).toBeCloseTo(before[i][1], 4)
+        })
+      }
+    }
+  })
 })
 
 describe('slice compasses', () => {

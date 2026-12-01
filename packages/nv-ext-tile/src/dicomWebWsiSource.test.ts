@@ -243,6 +243,26 @@ describe('DicomWebWsiSource', () => {
     )
   })
 
+  test('asks for plain JPEG once the server refuses the named syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    serve(() =>
+      calls.at(-1)?.headers.Accept?.includes('transfer-syntax')
+        ? new Response('no', { status: 406 })
+        : part(JPEG),
+    )
+    const { level, tile } = firstTile(s)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(calls.slice(2).map((c) => c.headers.Accept)).toEqual([
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.50',
+      'multipart/related; type="image/jpeg"',
+      'multipart/related; type="image/jpeg"',
+    ])
+  })
+
   test('rejects an aborted sniff with AbortError', async () => {
     globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) =>
@@ -617,5 +637,14 @@ describe('parseMultipartRelated', () => {
   test('returns a single-part body whole, and nothing for an empty one', () => {
     expect(parseMultipartRelated(JPEG, 'image/jpeg')).toEqual([JPEG])
     expect(parseMultipartRelated(new Uint8Array(), 'image/jpeg')).toEqual([])
+    // Raw pixels that look like a delimiter line stay whole under a declared type.
+    const raw = enc.encode('--pixels123\r\nmore')
+    expect(parseMultipartRelated(raw, 'application/octet-stream')).toEqual([
+      raw,
+    ])
+    // An absent type still sniffs.
+    expect(
+      parseMultipartRelated(enc.encode('--B\r\n\r\none\r\n--B--'), ''),
+    ).toEqual([enc.encode('one')])
   })
 })

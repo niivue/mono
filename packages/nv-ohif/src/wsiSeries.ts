@@ -48,7 +48,8 @@ export function wsiSeriesSlide(
 /**
  * A series' instances, split by optical path and focal plane when each has its
  * own, so that each is a display set (and its SR references that path). Side
- * images (label, overview) go with every part. Parts sharing an instance, or a
+ * images (label, overview) go with the parts of the optical paths they name,
+ * or with every part when they name none of them. Parts sharing an instance, or a
  * level the index skipped (its path is unknown, and SR could cite it), keep the
  * series whole, which wsiSeriesSlide refuses.
  */
@@ -76,12 +77,23 @@ export function splitWsiInstances(
     isLevelSkipped
   )
     return [{ instances }]
+  const partPaths = new Set(slides.map((s) => s.opticalPath))
+  // A side image goes with the parts of the paths it names, else with every part.
+  const sidePaths = (inst: Record<string, unknown>) => {
+    const named = (
+      (inst.OpticalPathSequence as { OpticalPathIdentifier?: unknown }[]) ?? []
+    )
+      .map((p) => String(p?.OpticalPathIdentifier ?? ''))
+      .filter((p) => partPaths.has(p))
+    return named.length ? new Set(named) : partPaths
+  }
   return slides
     .map((s, i) => ({
       name: name(s),
       instances: instances.filter((inst) => {
         const id = inst.SOPInstanceUID as string
-        return ids[i]?.has(id) || !all.has(id)
+        if (ids[i]?.has(id)) return true
+        return !all.has(id) && sidePaths(inst).has(s.opticalPath)
       }),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))

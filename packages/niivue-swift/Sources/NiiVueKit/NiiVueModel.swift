@@ -29,6 +29,7 @@ public final class NiiVueModel {
     public let customLayout:            NiiVueProp<[CustomLayoutTile]?> = NiiVueProp(path: "customLayout", initial: nil)
     public let heroFraction:            NiiVueProp<Double> = NiiVueProp(path: "heroFraction",         initial: 0.5)
     public let isRadiological:          NiiVueProp<Bool>   = NiiVueProp(path: "isRadiological",       initial: false)
+    public let sliceAlignment:          NiiVueProp<String> = NiiVueProp(path: "sliceAlignment",       initial: "world")
 
     public let isColorbarVisible:        NiiVueProp<Bool> = NiiVueProp(path: "isColorbarVisible",        initial: false)
     public let isOrientCubeVisible:      NiiVueProp<Bool> = NiiVueProp(path: "isOrientCubeVisible",      initial: false)
@@ -86,6 +87,7 @@ public final class NiiVueModel {
         register(customLayout)
         register(heroFraction)
         register(isRadiological)
+        register(sliceAlignment)
 
         register(isColorbarVisible)
         register(isOrientCubeVisible)

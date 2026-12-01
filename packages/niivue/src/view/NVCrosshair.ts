@@ -110,6 +110,10 @@ export function calculateCrosshairSegments(
 // Enough to win depth ties. An arm that crosses a tilted slice stays in front
 // of it for only 10% of its radius / sin(tilt) longer.
 const DEPTH_NUDGE = 0.1
+// The least nudge, relative to the depth translation: the shader's float32
+// sum cancels a large translation (a volume far from the origin), so a smaller
+// one rounds away. 2^-21 is 4 float32 ULPs and 8 depth24 steps.
+const DEPTH_FLOOR = 2 ** -21
 
 /**
  * The MVP for drawing a tile's crosshair, for every pass that draws it. A 2D
@@ -127,7 +131,10 @@ export function crosshairMvp(
   if (sliceType === NVConstants.SLICE_TYPE.RENDER || radiusMM === 0) return mvp
   const out = mat4.clone(mvp)
   // Row 2 is clip depth, which 2D tiles' orthographic camera scales per mm
-  out[14] -= DEPTH_NUDGE * radiusMM * Math.hypot(mvp[2], mvp[6], mvp[10])
+  out[14] -= Math.max(
+    DEPTH_NUDGE * radiusMM * Math.hypot(mvp[2], mvp[6], mvp[10]),
+    DEPTH_FLOOR * Math.max(1, Math.abs(mvp[14])),
+  )
   return out
 }
 

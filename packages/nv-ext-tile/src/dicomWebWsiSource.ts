@@ -106,6 +106,7 @@ export async function readFirstPart(
 
 // Statuses by which a server refuses the any-syntax Accept itself.
 const REFUSED_ACCEPT = new Set([400, 406, 415])
+const PLAIN_JPEG = 'multipart/related; type="image/jpeg"'
 
 /**
  * A level's transfer syntax from one of its frames. A server that refuses
@@ -140,6 +141,7 @@ export class DicomWebWsiSource implements SlideTileSource {
   /** seriesUrl, resolved against the page when relative. */
   private readonly series: URL
   private host: SlideSourceHost | null = null
+  private plainJpeg = false
   private readonly closed = new AbortController()
 
   private constructor(
@@ -235,23 +237,36 @@ export class DicomWebWsiSource implements SlideTileSource {
     const ts = level.transferSyntaxUid
     const isJp2 = level.codec === 'image/jp2'
     const isJls = level.codec === 'image/jls'
-    const response = await this.seriesFetch(
-      frameUrl(this.series, inst.id, frames.frame[slot] as number),
-      {
-        headers: {
-          // JPEG 2000 / JPEG-LS: ask for the stored bytes; the checks below
-          // refuse a server that transcodes anyway rather than mis-decoding.
-          // JPEG: name the stored syntax, else a server may pick its own
-          // default (IDC's proxy sends lossless JPEG, which Safari cannot decode).
-          // Native: likewise, as raw bytes.
-          Accept:
-            isJp2 || isJls
-              ? ANY_SYNTAX
-              : `multipart/related; type="${inst.native ? 'application/octet-stream' : 'image/jpeg'}"${ts ? `; transfer-syntax=${ts}` : ''}`,
-        },
-        signal: this.signalOf(signal),
-      },
+    const isJpeg = level.codec === 'image/jpeg' && !inst.native
+    const get = (Accept: string) =>
+      this.seriesFetch(
+        frameUrl(this.series, inst.id, frames.frame[slot] as number),
+        { headers: { Accept }, signal: this.signalOf(signal) },
+      )
+    // JPEG 2000 / JPEG-LS: ask for the stored bytes; the checks below
+    // refuse a server that transcodes anyway rather than mis-decoding.
+    // JPEG: name the stored syntax, else a server may pick its own
+    // default (IDC's proxy sends lossless JPEG, which Safari cannot decode).
+    // Native: likewise, as raw bytes.
+    let response = await get(
+      isJp2 || isJls
+        ? ANY_SYNTAX
+        : isJpeg && this.plainJpeg
+          ? PLAIN_JPEG
+          : `multipart/related; type="${inst.native ? 'application/octet-stream' : 'image/jpeg'}"${ts ? `; transfer-syntax=${ts}` : ''}`,
     )
+    // A server that refuses the named syntax (an assumed or sniffed label it
+    // does not hold) may still serve its JPEG; ask without it from then on.
+    if (
+      isJpeg &&
+      ts &&
+      !this.plainJpeg &&
+      REFUSED_ACCEPT.has(response.status)
+    ) {
+      await response.body?.cancel()
+      this.plainJpeg = true
+      response = await get(PLAIN_JPEG)
+    }
     const frame = await readFirstPart(response, 'WSI tile')
     this.host?.addWireBytes(frame.byteLength)
     if (isJp2 && !isJpeg2000(frame))

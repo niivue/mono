@@ -1133,23 +1133,28 @@ export function nativeCodec(
   if (
     instance.transferSyntax !== '1.2.840.10008.1.2.1' ||
     (bits !== 8 && bits !== 16) ||
-    instance.bitsStored !== bits ||
+    // 12-bit samples often sit in 16-bit words; NVSlide reads over 8 bits as u16.
+    // shortcut: assumes HighBit is bitsStored - 1 and unused high bits are 0; mask if a writer sets them.
+    (bits === 8
+      ? instance.bitsStored !== 8
+      : instance.bitsStored <= 8 || instance.bitsStored > 16) ||
     instance.signed ||
     !(grey || rgb)
   )
     throw new Skip(
       'uncompressed',
-      'native levels require unsigned 8/16-bit monochrome or interleaved 8-bit RGB',
+      'native levels require unsigned 8-bit or 9..16-bit in 16 monochrome, or interleaved 8-bit RGB',
     )
   return rgb ? 'raw-rgb' : 'raw-gray'
 }
 
-/** Bytes of one native frame (bitsStored is 8 or 16, the allocated bits). */
+/** Bytes of one native frame (bitsStored 8 is 8 allocated bits, 9..16 is 16). */
 export const nativeFrameBytes = (
   { native, bitsStored }: InstanceCore,
   width: number,
   height: number,
-): number => width * height * (native === 'raw-rgb' ? 3 : bitsStored / 8)
+): number =>
+  width * height * (native === 'raw-rgb' ? 3 : bitsStored > 8 ? 2 : 1)
 
 /** Fill `info.offset`/`info.length` from native or encapsulated pixel data. */
 async function frameSpans(

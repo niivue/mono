@@ -249,22 +249,20 @@ export class DicomWebWsiSource implements SlideTileSource {
     // JPEG: name the stored syntax, else a server may pick its own
     // default (IDC's proxy sends lossless JPEG, which Safari cannot decode).
     // Native: likewise, as raw bytes.
+    // Read before the await: a concurrent refusal may add ts meanwhile, and
+    // this request still needs its own retry.
+    const plain = isJpeg && this.plainJpeg.has(ts)
     let response = await get(
       isJp2 || isJls
         ? ANY_SYNTAX
-        : isJpeg && this.plainJpeg.has(ts)
+        : plain
           ? PLAIN_JPEG
           : `multipart/related; type="${inst.native ? 'application/octet-stream' : 'image/jpeg'}"${ts ? `; transfer-syntax=${ts}` : ''}`,
     )
     // A server that refuses the named syntax (an assumed or sniffed label it
     // does not hold) may still serve its JPEG; ask without it from then on,
     // for that syntax only: another level may need its own named.
-    if (
-      isJpeg &&
-      ts &&
-      !this.plainJpeg.has(ts) &&
-      REFUSED_ACCEPT.has(response.status)
-    ) {
+    if (isJpeg && ts && !plain && REFUSED_ACCEPT.has(response.status)) {
       await response.body?.cancel()
       this.plainJpeg.add(ts)
       response = await get(PLAIN_JPEG)

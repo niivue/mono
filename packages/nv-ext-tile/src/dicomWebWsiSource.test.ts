@@ -263,6 +263,43 @@ describe('DicomWebWsiSource', () => {
     ])
   })
 
+  test('retries each concurrent request the server refused by syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    // Both requests go out named; the second refusal lands only after the
+    // first request has retried plain, as a slower response would.
+    const held: (() => void)[] = []
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const headers = { ...(init?.headers as Record<string, string>) }
+      calls.push({ url: String(input), headers })
+      if (!headers.Accept?.includes('transfer-syntax')) {
+        held.shift()?.()
+        return part(JPEG)
+      }
+      await new Promise<void>((resolve) => {
+        held.push(resolve)
+        if (held.length === 2) held.shift()?.()
+      })
+      return new Response('no', { status: 406 })
+    }) as typeof fetch
+    const { level } = firstTile(s)
+    const [a, b] = level.tiles.filter((t): t is NVSlideTileManifest => !!t)
+    if (!a || !b) throw new Error('need two tiles')
+    const before = calls.length
+    expect(
+      await Promise.all([
+        s.fetchTileBytes(level, a, ''),
+        s.fetchTileBytes(level, b, ''),
+      ]),
+    ).toEqual([JPEG, JPEG])
+    expect(calls.length - before).toBe(4)
+  })
+
   test('keeps the plain-JPEG fallback to the refused syntax', async () => {
     serve(() => new Response('no', { status: 406 }))
     const s = await DicomWebWsiSource.open(await twoLevels(), {

@@ -141,7 +141,8 @@ export class DicomWebWsiSource implements SlideTileSource {
   /** seriesUrl, resolved against the page when relative. */
   private readonly series: URL
   private host: SlideSourceHost | null = null
-  private plainJpeg = false
+  /** Transfer syntaxes the server refused by name; their JPEG is asked plain. */
+  private plainJpeg = new Set<string | undefined>()
   private readonly closed = new AbortController()
 
   private constructor(
@@ -251,20 +252,21 @@ export class DicomWebWsiSource implements SlideTileSource {
     let response = await get(
       isJp2 || isJls
         ? ANY_SYNTAX
-        : isJpeg && this.plainJpeg
+        : isJpeg && this.plainJpeg.has(ts)
           ? PLAIN_JPEG
           : `multipart/related; type="${inst.native ? 'application/octet-stream' : 'image/jpeg'}"${ts ? `; transfer-syntax=${ts}` : ''}`,
     )
     // A server that refuses the named syntax (an assumed or sniffed label it
-    // does not hold) may still serve its JPEG; ask without it from then on.
+    // does not hold) may still serve its JPEG; ask without it from then on,
+    // for that syntax only: another level may need its own named.
     if (
       isJpeg &&
       ts &&
-      !this.plainJpeg &&
+      !this.plainJpeg.has(ts) &&
       REFUSED_ACCEPT.has(response.status)
     ) {
       await response.body?.cancel()
-      this.plainJpeg = true
+      this.plainJpeg.add(ts)
       response = await get(PLAIN_JPEG)
     }
     const frame = await readFirstPart(response, 'WSI tile')

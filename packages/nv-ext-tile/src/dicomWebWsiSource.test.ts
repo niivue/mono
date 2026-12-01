@@ -263,6 +263,28 @@ describe('DicomWebWsiSource', () => {
     ])
   })
 
+  test('keeps the plain-JPEG fallback to the refused syntax', async () => {
+    serve(() => new Response('no', { status: 406 }))
+    const s = await DicomWebWsiSource.open(await twoLevels(), {
+      seriesUrl: SERIES,
+    })
+    serve(() =>
+      calls
+        .at(-1)
+        ?.headers.Accept?.endsWith('transfer-syntax=1.2.840.10008.1.2.4.50')
+        ? new Response('no', { status: 406 })
+        : part(JPEG),
+    )
+    const { level, tile } = firstTile(s)
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    // Another level stored as .51: it still names its own syntax.
+    level.transferSyntaxUid = '1.2.840.10008.1.2.4.51'
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
+    expect(calls.at(-1)?.headers.Accept).toBe(
+      'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.51',
+    )
+  })
+
   test('rejects an aborted sniff with AbortError', async () => {
     globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) =>

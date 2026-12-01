@@ -108,6 +108,19 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     )
     return undefined
   },
+  // Image alignment keeps an oblique scan's slice upright and tilts the compass.
+  'vox-alignment': async (page) => {
+    const isIdle = () => page.waitForSelector('#imageSelect:enabled')
+    await isIdle()
+    await page.selectOption('#imageSelect', 'oblique')
+    await isIdle()
+    await page.selectOption('#sliceType', '2')
+    await page.locator('#compassSlide').fill('5')
+    await page.check('#darkCheck')
+    // Frame the compass (top right) and the brain beside it.
+    const r = await canvasBox(page)
+    return { x: r.x + r.width - 600, y: r.y, width: 600, height: 450 }
+  },
   // A short renderer-only run; it ends on the opaque brain mesh.
   benchmark: async (page) => {
     await page.fill('#frameCount', '30')

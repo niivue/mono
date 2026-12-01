@@ -2221,7 +2221,7 @@ describe('raw-gray tile decoder', () => {
   const level = (bitsStored?: number) =>
     ({ ...makePyramid().levels[0], bitsStored }) as NVSlideLevelManifest
 
-  it('reads 16-bit samples, also from an odd byte offset', async () => {
+  it('reads 16-bit samples, also from an odd byte offset, masking unused high bits', async () => {
     const src = new Uint8Array(9)
     src.set(new Uint8Array(new Uint16Array([1, 2, 3, 65535]).buffer), 1)
     const out = await decode(src.subarray(1), {
@@ -2231,7 +2231,7 @@ describe('raw-gray tile decoder', () => {
     })
     expect(out).toMatchObject({ width: 2, height: 2, bitsStored: 12 })
     expect(Array.from((out as NVSlideTileSamples).samples)).toEqual([
-      1, 2, 3, 65535,
+      1, 2, 3, 4095,
     ])
   })
 

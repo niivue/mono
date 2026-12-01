@@ -347,7 +347,7 @@ describe('indexDicomWsiOnThread on hostile input', () => {
     })
   })
 
-  test('12 stored bits in 16 allocated index as 16-bit grey samples', async () => {
+  test('12 stored bits in 16 allocated index as 16-bit grey samples, high bits masked', async () => {
     const file = dicom(
       {
         syntax: el(0x0002, 0x0010, 'UI', str('1.2.840.10008.1.2.1', '\0')),
@@ -361,7 +361,7 @@ describe('indexDicomWsiOnThread on hostile input', () => {
         totalColumns: el(0x0048, 0x0006, 'UL', le(2, 4)),
         totalRows: el(0x0048, 0x0007, 'UL', le(1, 4)),
       },
-      el(0x7fe0, 0x0010, 'OW', new Uint8Array([0xff, 0x0f, 0x01, 0x00])),
+      el(0x7fe0, 0x0010, 'OW', new Uint8Array([0xff, 0xff, 0x01, 0x00])),
     )
     const index = await indexDicomWsiOnThread([file])
     expect(index.skipped).toEqual([])

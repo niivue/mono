@@ -1134,7 +1134,7 @@ export function nativeCodec(
     instance.transferSyntax !== '1.2.840.10008.1.2.1' ||
     (bits !== 8 && bits !== 16) ||
     // 12-bit samples often sit in 16-bit words; NVSlide reads over 8 bits as u16.
-    // shortcut: assumes HighBit is bitsStored - 1 and unused high bits are 0; mask if a writer sets them.
+    // shortcut: assumes HighBit is bitsStored - 1; upgrade if a writer shifts samples up.
     (bits === 8
       ? instance.bitsStored !== 8
       : instance.bitsStored <= 8 || instance.bitsStored > 16) ||

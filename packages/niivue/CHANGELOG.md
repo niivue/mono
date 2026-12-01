@@ -1,3 +1,15 @@
+## 1.0.0-rc.252 (2026-12-01)
+
+### Fixes
+
+- **niivue:** mask unused high bits of 9..15-bit raw-gray samples ([da9cb253](https://github.com/niivue/mono/commit/da9cb253))
+- review follow-ups from PRs #904-#909 ([#904](https://github.com/niivue/mono/issues/904), [#909](https://github.com/niivue/mono/issues/909), [#906](https://github.com/niivue/mono/issues/906), [#907](https://github.com/niivue/mono/issues/907), [#908](https://github.com/niivue/mono/issues/908))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.251 (2026-12-01)
 
 ### Features

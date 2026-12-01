@@ -1,3 +1,20 @@
+## 1.0.0-rc.294 (2026-12-01)
+
+### Fixes
+
+- review follow-ups from PRs #904-#909 ([#904](https://github.com/niivue/mono/issues/904), [#909](https://github.com/niivue/mono/issues/909), [#906](https://github.com/niivue/mono/issues/906), [#907](https://github.com/niivue/mono/issues/907), [#908](https://github.com/niivue/mono/issues/908))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.252
+- Updated nv-ext-drawing to 1.0.0-rc.254
+- Updated nv-ext-tile to 1.0.0-rc.161
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.293 (2026-12-01)
 
 ### Features

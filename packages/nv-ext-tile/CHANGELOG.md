@@ -1,3 +1,21 @@
+## 1.0.0-rc.161 (2026-12-01)
+
+### Fixes
+
+- **nv-ext-tile:** retry every concurrent request refused by syntax ([#910](https://github.com/niivue/mono/issues/910))
+- **nv-ext-tile:** keep the plain-JPEG fallback to the refused syntax ([32bd6347](https://github.com/niivue/mono/commit/32bd6347))
+- **niivue:** mask unused high bits of 9..15-bit raw-gray samples ([da9cb253](https://github.com/niivue/mono/commit/da9cb253))
+- review follow-ups from PRs #904-#909 ([#904](https://github.com/niivue/mono/issues/904), [#909](https://github.com/niivue/mono/issues/909), [#906](https://github.com/niivue/mono/issues/906), [#907](https://github.com/niivue/mono/issues/907), [#908](https://github.com/niivue/mono/issues/908))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.252
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.160 (2026-12-01)
 
 ### Updated Dependencies

@@ -883,7 +883,7 @@ export type UIConfig = {
   rulerTickLength: number
   /** Least on-screen spacing between measurement ruler ticks, in canvas pixels; 0 ticks every unit, up to 200 ticks. Ticks stay at least 2 CSS pixels clear. Default 12. */
   rulerTickGap: number
-  /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined; shape labels outlined and unboxed, at rulerFontSize or 14 CSS px). Default 'boxed'. */
+  /** Ruler text: 'boxed' (upright, backed) or 'along' (turned along the line, outlined; shape labels outlined and unboxed, at rulerFontSize). Default 'boxed'. */
   rulerLabelStyle: RulerLabelStyle
   /** Ruler length-label size in CSS pixels, tick numbers half that; 0 follows the UI font. Default 0. */
   rulerFontSize: number

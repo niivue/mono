@@ -180,7 +180,7 @@ describe('annotation label anchors', () => {
     model.ui.rulerLabelStyle = 'along'
     model.ui.rulerFontSize = rulerFontSize
     try {
-      return draw().filter((t) => t.outline === 1)
+      return draw().filter((t) => t.outline === 2)
     } finally {
       model.ui.rulerLabelStyle = 'boxed'
       model.ui.rulerFontSize = 0
@@ -204,8 +204,8 @@ describe('annotation label anchors', () => {
         const b = rows.find((t) => t.str === 'two')
         return (b?.y ?? 0) - (a?.y ?? 0)
       })
-      // 1.3 em leading: 14 px by default, rulerFontSize when set.
-      expect(one).toBeCloseTo(1.3 * 14)
+      // 1.3 em leading: the UI font (24 px here) by default, rulerFontSize when set.
+      expect(one).toBeCloseTo(1.3 * 24)
       expect(two).toBeCloseTo(1.3 * 28)
     } finally {
       arrow.text = 'tail'

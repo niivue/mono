@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { wsiFetch, wsiRetrieveBulkData, wsiSeriesSlide } from './wsiSeries'
+import {
+  splitWsiInstances,
+  wsiFetch,
+  wsiRetrieveBulkData,
+  wsiSeriesSlide,
+} from './wsiSeries'
 
 // nv-ext-tile's DICOM-WSI fixtures, as PS3.18 DICOM JSON.
 const DIR = `${import.meta.dir}/../../nv-ext-tile/fixtures/dicom-wsi`
@@ -48,6 +53,41 @@ describe('wsiSeriesSlide', () => {
   it('notes a series without tiled levels', () => {
     const r = wsiSeriesSlide({ instances: [] })
     expect('note' in r && r.note).toContain('no tiled (VOLUME) pyramid levels')
+  })
+})
+
+describe('splitWsiInstances', () => {
+  const onPath = async (sop: string, path: string) => ({
+    ...(await instance('bot')),
+    SOPInstanceUID: sop,
+    OpticalPathSequence: [{ OpticalPathIdentifier: path }],
+  })
+
+  it('gives each optical path its own instances and the side images', async () => {
+    const label = { SOPInstanceUID: '9.9', ImageType: ['ORIGINAL', 'LABEL'] }
+    const parts = splitWsiInstances([
+      await onPath('1.2', '2'),
+      label,
+      await onPath('1.1', '1'),
+    ])
+    expect(
+      parts.map((p) => [p.name, p.instances.map((i) => i.SOPInstanceUID)]),
+    ).toEqual([
+      ['path 1', ['9.9', '1.1']],
+      ['path 2', ['1.2', '9.9']],
+    ])
+    expect(
+      parts.map((p) => 'slide' in wsiSeriesSlide({ instances: p.instances })),
+    ).toEqual([true, true])
+  })
+
+  it('keeps a series whole when the index skips one of its levels', async () => {
+    const skipped = {
+      SOPInstanceUID: '9.0',
+      ImageType: ['DERIVED', 'PRIMARY', 'VOLUME', 'NONE'],
+    }
+    const series = [skipped, await onPath('1.1', '1'), await onPath('1.2', '2')]
+    expect(splitWsiInstances(series)).toEqual([{ instances: series }])
   })
 })
 

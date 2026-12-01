@@ -350,6 +350,18 @@ describe('NVSlideController', () => {
     ])
   })
 
+  test('a dragged arrow ([tail, tip]) points at the press', () => {
+    const r = rig({ scale: 1, primary: DRAG_MODE.pan })
+    r.ctl.annotationTool = 'arrow'
+    r.fire('pointerdown', 5, 0)
+    r.fire('pointermove', 10, 0)
+    r.fire('pointerup', 30, 0)
+    expect(r.ctl.annotations.list()[0]?.points).toEqual([
+      { x: 30, y: 0 },
+      { x: 5, y: 0 },
+    ])
+  })
+
   // Review of #837: OHIF re-applies the active tool; a polygon in progress stays.
   test('setting the current tool again keeps a polygon draft', () => {
     const r = rig({ scale: 1, primary: DRAG_MODE.pan })

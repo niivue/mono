@@ -102,7 +102,8 @@ changes, and `penValueChanged` when `drawPenValue` changes. See
 Separate from the voxel drawing, the annotation layer draws vector shapes
 (freehand, ellipse, rectangle, line, arrow and others) in slice coordinates,
 and `annotationsToSVG()` exports them. Turn it on with `annotationIsEnabled`
-and pick a shape with `annotationTool`. Use one layer at a time: while
+and pick a shape with `annotationTool`. An arrow's tip is where the drag
+began. Use one layer at a time: while
 `drawIsEnabled` is on, the voxel pen takes the pointer and annotation editing
 does nothing. Spline and livewire contours are placed one click at a time and
 closed with a double-click on a 2D slice. While a contour is open, a

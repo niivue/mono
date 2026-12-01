@@ -4,6 +4,7 @@
 // panel Save runs storeMeasurements in CORNERSTONE_STRUCTURED_REPORT, which
 // NIIVUE cannot shadow: routeSlideSR wraps that definition so slide rows take
 // this path and every other save goes to OHIF untouched.
+import { indexDicomWsiMetadata } from '@niivue/nv-ext-tile/dicom'
 import { code, header, newUid } from './segExport'
 import { SLIDE_UID_PREFIX } from './toolBridge'
 
@@ -40,13 +41,15 @@ function slideToFrame(sm: Ds): ((p: number[]) => number[]) | undefined {
   if (!Number.isFinite(x0) || !Number.isFinite(y0)) return undefined
   const [o0 = 0, o1 = 0, , o3 = 0, o4 = 0] = o
   const [sr = 0, sc = 0] = ps
+  // The displayed plane's offset, as the slide index reads it (µm).
+  const z = (indexDicomWsiMetadata([sm]).slides[0]?.zOffsetUm ?? 0) / 1000
   // dmv's half-pixel correction: its origin is the first pixel's centre.
   return ([c = 0, r = 0]) => {
     const [u, v] = [c - 0.5, r - 0.5]
     return [
       +(x0 + o0 * sc * u + o3 * sr * v).toFixed(4),
       +(y0 + o1 * sc * u + o4 * sr * v).toFixed(4),
-      0,
+      z,
     ]
   }
 }
@@ -114,9 +117,12 @@ export function buildSlideSR(
   smOf: (row: SlideRow) => Ds | undefined,
   h: { SeriesDescription?: string; SeriesNumber?: number },
 ): Ds | undefined {
+  // Once per instance: slideToFrame indexes all its frames.
+  const transforms = new Map<Ds, ReturnType<typeof slideToFrame>>()
   const placed = rows.flatMap((row) => {
     const sm = smOf(row)
-    const toFrame = sm && slideToFrame(sm)
+    if (sm && !transforms.has(sm)) transforms.set(sm, slideToFrame(sm))
+    const toFrame = sm && transforms.get(sm)
     return sm && toFrame ? [{ row, sm, toFrame }] : []
   })
   const missing = rows.length - placed.length

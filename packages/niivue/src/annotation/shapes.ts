@@ -153,7 +153,8 @@ export function constrainCircleEnd(
  * Circles are square boxes. With `fromCenter` (OHIF/cornerstone's gesture)
  * `start` is the centre: an ellipse's `end` is a corner, a circle's a point on
  * the rim. Shapes stay stored as corners, so selection, resize and erase are
- * unchanged.
+ * unchanged. An arrow points at where the drag began (as in OHIF): its stored
+ * `end`, the tip, is the press.
  */
 export function dragCorners(
   tool: AnnotationTool,
@@ -161,6 +162,7 @@ export function dragCorners(
   end: AnnotationPoint,
   fromCenter: boolean,
 ): [AnnotationPoint, AnnotationPoint] {
+  if (tool === 'arrow') return [end, start]
   const circle = isCircleTool(tool)
   if (
     !fromCenter ||

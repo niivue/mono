@@ -90,8 +90,8 @@ with the extension placed after `@ohif/extension-cornerstone`:
   `@niivue/dcm2niix` (see [DICOM support](#dicom-support)).
 - Renders **whole-slide (SM)** series with **NVSlide** (tiled deep-zoom) on its own
   canvas: **JPEG, JPEG 2000 and JPEG-LS** slides, TILED_FULL or TILED_SPARSE (colour or
-  monochrome), are supported; slides with several optical paths or focal planes are
-  declined with an explanatory note (see [Whole-slide imaging](#whole-slide-imaging)).
+  monochrome), are supported; optical paths and focal planes stored in separate
+  instances are separate display sets (see [Whole-slide imaging](#whole-slide-imaging)).
 - Mirrors the viewport's tool group's active primary tool (`viewportOptions.toolGroupId`,
   default `'default'`) onto NiiVue's left-drag. Windows are per viewport, as in OHIF;
   the initial window comes from the hanging protocol's `displaySetOptions[0].options.voi`
@@ -243,7 +243,7 @@ row in OHIF's **Measurements** panel with its stats.
 | SplineROI | `measureSpline` | multi-click | area (mm2) + intensity |
 | LivewireContour | `measureLivewire` | multi-click | area (mm2) + intensity |
 | Bidirectional | `measureBidirectional` | two drags | long + short diameter (mm) |
-| ArrowAnnotate | `arrow` | drag | label only |
+| ArrowAnnotate | `arrow` | drag from the tip | label only |
 
 PlanarFreehandROI, SplineROI and LivewireContour panel reflection requires exactly
 one contour without holes. Multi-part (eraser-split) or holed contours remain
@@ -365,8 +365,12 @@ Emscripten `exit()` throw inside the Web Worker) and are excluded.
 
 Point an OHIF DICOMweb data source at IDC's proxy (as IDC's own viewer,
 `viewer.imaging.datacommons.cancer.gov/v3/app-config.js`) and open
-`/niivue-viewer/<sourceName>?StudyInstanceUIDs=<uid>`. Slides tile over the
-proxy. A volume or SEG series served by the proxy is fetched whole from IDC's
+`/niivue-viewer/<sourceName>?StudyInstanceUIDs=<uid>`. OHIF's own link parameters
+work: `&SeriesInstanceUIDs=<uid>,<uid>` limits the study to those series (keep a
+SEG's image series), and `&initialSeriesInstanceUID=<SEG uid>` opens a SEG over
+its image, with OHIF's hydrate prompt unless the app config sets
+`disableConfirmationPrompts`. Slides tile over the proxy.
+A volume or SEG series served by the proxy is fetched whole from IDC's
 public S3 objects instead (located by IDC's v3 SQL index): the proxy refuses
 whole-instance downloads and its metadata omits a large SEG's per-frame
 positions. A display set that is only part of a series, or any S3 failure,
@@ -384,8 +388,12 @@ any query (an access token) on the series URL.
 Support boundary:
 
 - **Supported:** **JPEG**, **JPEG 2000** and **JPEG-LS** tiles, **TILED_FULL** or
-  **TILED_SPARSE** (frames placed by their per-frame positions), one optical path and
-  one focal plane, 8-16-bit unsigned samples.
+  **TILED_SPARSE** (frames placed by their per-frame positions), 8-16-bit unsigned samples.
+  Optical paths and focal planes stored in separate instances each become a display set,
+  picked in the study panel.
+  - JPEG frames are requested in their stored transfer syntax, and the study-panel
+    thumbnail as JPEG Baseline first: for plain `image/jpeg` a server may send
+    lossless JPEG (IDC's proxy does).
   - JPEG 2000 and JPEG-LS frames are requested untranscoded (`transfer-syntax=*`) and
     decoded by `@niivue/dcm2niix`'s WASM worker pool, registered by
     `@niivue/nv-ext-tile/dicom`'s `registerDcm2niixDecoders` (loaded on the first such
@@ -405,9 +413,10 @@ Support boundary:
   the viewer draws the finest coarser level that fits and shows a brief note (zoom in for full
   resolution).
 - **Declined (with an in-viewport note, not a crash):**
-  - Several **optical paths** or **focal planes**, or levels whose metadata cannot prove
+  - Several **optical paths** or **focal planes** in one instance, or levels whose metadata cannot prove
     one of each (NumberOfOpticalPaths, TotalPixelMatrixFocalPlanes, NumberOfFrames):
-    their frames would land in the wrong tile positions.
+    their frames would land in the wrong tile positions. A series whose paths or
+    planes share an instance, or with a skipped VOLUME level, is not split.
   - Other transfer syntaxes (JPEG Lossless, RLE, HTJ2K): the note names the syntax.
     Uncompressed levels are not indexed, so the note says the slide has no tiled levels
     and why.
@@ -420,7 +429,8 @@ LivewireContour tools (core's slide overlay; a sub-millimetre length reads with
 one decimal, "180.0 um"), reflected into the Measurements panel. A
 Bidirectional is drawn as its long axis and gets a perpendicular short axis
 (2/3 as long); its row shows length and width. An arrow asks for its text in
-OHIF's dialog. The SR export writes a Bidirectional's two axes.
+OHIF's dialog. The SR export writes a Bidirectional's two axes
+and keeps the focal plane's Z.
 `mountWsiSlideView(canvas, slide, options)` returns a Promise of the view handle
 (`setTool`, `resetView`, `zoom`, `fit`, `setWindow`, `saveBitmap`, `dispose`,
 `canvas`).

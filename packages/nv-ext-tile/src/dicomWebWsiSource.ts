@@ -79,6 +79,7 @@ function sniffSyntax(frame: Uint8Array): string {
   if (isJpeg2000(frame)) return '1.2.840.10008.1.2.4.90'
   const sof = sofMarker(frame)
   if (sof === 0xf7) return '1.2.840.10008.1.2.4.80'
+  if (sof === 0xc1) return '1.2.840.10008.1.2.4.51'
   if (sof !== undefined) return '1.2.840.10008.1.2.4.50'
   throw new Error('WSI frame is not JPEG, JPEG 2000 or JPEG-LS')
 }
@@ -108,7 +109,7 @@ const REFUSED_ACCEPT = new Set([400, 406, 415])
 /**
  * A level's transfer syntax from one of its frames. A server that refuses
  * untranscoded frames (400, 406, 415) gets JPEG Baseline, as nv-ohif assumed
- * before; its tiles are then asked for as image/jpeg. Other statuses (auth,
+ * before; its tiles are then asked for in that syntax. Other statuses (auth,
  * missing, server errors), aborts and network errors reject.
  */
 async function sniffLevel(
@@ -230,6 +231,7 @@ export class DicomWebWsiSource implements SlideTileSource {
     const sop = (
       this.slide.instances[frames.instance[slot] as number] as { id: string }
     ).id
+    const ts = level.transferSyntaxUid
     const isJp2 = level.codec === 'image/jp2'
     const isJls = level.codec === 'image/jls'
     const response = await this.seriesFetch(
@@ -238,10 +240,12 @@ export class DicomWebWsiSource implements SlideTileSource {
         headers: {
           // JPEG 2000 / JPEG-LS: ask for the stored bytes; the checks below
           // refuse a server that transcodes anyway rather than mis-decoding.
+          // JPEG: name the stored syntax, else a server may pick its own
+          // default (IDC's proxy sends lossless JPEG, which Safari cannot decode).
           Accept:
             isJp2 || isJls
               ? ANY_SYNTAX
-              : 'multipart/related; type="image/jpeg"',
+              : `multipart/related; type="image/jpeg"${ts ? `; transfer-syntax=${ts}` : ''}`,
         },
         signal: this.signalOf(signal),
       },

@@ -1,3 +1,29 @@
+## 1.0.0-rc.248 (2026-12-01)
+
+### Features
+
+- **niivue:** replace the 2D slice cubes with a compass ([08263961](https://github.com/niivue/mono/commit/08263961))
+- **niivue:** show slice tilt with a buried crosshair and 2D cubes ([c1501044](https://github.com/niivue/mono/commit/c1501044))
+- **niivue:** convert scenes without isSliceMM to image space ([7a86e024](https://github.com/niivue/mono/commit/7a86e024))
+- **niivue:** draw image-space slices as rectangles ([4c1cfcac](https://github.com/niivue/mono/commit/4c1cfcac))
+- **niivue:** support sliceAlignment in documents, MCP, Python and docs ([c17c6503](https://github.com/niivue/mono/commit/c17c6503))
+- **niivue:** refuse new boxes and circles on image-space slices ([65d0ae80](https://github.com/niivue/mono/commit/65d0ae80))
+- **niivue:** make slice overlays follow image space ([61074b91](https://github.com/niivue/mono/commit/61074b91))
+- **niivue:** add sliceAlignment for image-space slices ([e444e323](https://github.com/niivue/mono/commit/e444e323))
+- **niivue:** add the math for image-space slices ([55ad2f2b](https://github.com/niivue/mono/commit/55ad2f2b))
+
+### Fixes
+
+- **niivue:** derive the 2D volume ray from the framed camera ([24290256](https://github.com/niivue/mono/commit/24290256))
+- **niivue:** address the second image-space slice review ([44633ce0](https://github.com/niivue/mono/commit/44633ce0))
+- **niivue:** address the image-space slice review ([504064b2](https://github.com/niivue/mono/commit/504064b2))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.247 (2026-12-01)
 
 ### Features

@@ -1,3 +1,20 @@
+## 1.0.0-rc.249 (2026-12-01)
+
+### Features
+
+- **niivue:** replace the 2D slice cubes with a compass ([08263961](https://github.com/niivue/mono/commit/08263961))
+- **niivue:** show slice tilt with a buried crosshair and 2D cubes ([c1501044](https://github.com/niivue/mono/commit/c1501044))
+- **niivue:** draw image-space slices as rectangles ([4c1cfcac](https://github.com/niivue/mono/commit/4c1cfcac))
+- **niivue:** support sliceAlignment in documents, MCP, Python and docs ([c17c6503](https://github.com/niivue/mono/commit/c17c6503))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.248
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.248 (2026-12-01)
 
 ### Updated Dependencies

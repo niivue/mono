@@ -234,7 +234,7 @@ export const SETTINGS: readonly Setting[] = [
   setting(
     'rulerLabelStyle',
     'choice',
-    'Measurement ruler text: boxed (upright on a backing box) or along (turned along the line, outlined).',
+    'Measurement ruler text: boxed (upright on a backing box) or along (turned along the line, outlined; shape labels then draw outlined and unboxed at rulerFontSize).',
     { values: ['boxed', 'along'] },
   ),
   num(

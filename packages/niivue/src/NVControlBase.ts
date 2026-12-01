@@ -1980,7 +1980,8 @@ export default class NiiVue extends EventTarget {
 
   /**
    * Ruler text: 'boxed' (upright on a backing box) or 'along' (turned along
-   * the line and outlined, uikit's look).
+   * the line and outlined, uikit's look). 'along' also draws shape labels
+   * outlined and unboxed, at rulerFontSize.
    * @example nv1.rulerLabelStyle = 'along'
    */
   get rulerLabelStyle(): RulerLabelStyle {

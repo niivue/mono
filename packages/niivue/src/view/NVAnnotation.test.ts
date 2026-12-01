@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { LineData } from '@niivue/uikit'
+import type { LineData, UIKitTextItem } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -141,17 +141,22 @@ describe('annotation label anchors', () => {
   } as unknown as SliceTile
 
   const draw = () => {
-    const texts: { str: string; x: number; y: number }[] = []
+    const texts: { str: string; x: number; y: number; outline?: number }[] = []
     const buildText = (str: string, x: number, y: number) => {
       texts.push({ str, x, y })
       return { count: 1 } as GlyphBatch
+    }
+    const buildTextItems = (items: readonly UIKitTextItem[]) => {
+      for (const t of items)
+        texts.push({ str: t.str, x: t.x, y: t.y, outline: t.outlineWidthPx })
+      return emptyBatch()
     }
     projectAnnotationScreenShapes(model, [tile])
     buildAnnotationRenderData(
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems: () => emptyBatch() },
+      { fontPx: 24, buildText, buildTextItems },
       1,
     )
     return texts
@@ -169,6 +174,42 @@ describe('annotation label anchors', () => {
     const bottom = Math.max(...(rect?.outer.map((p) => p.y) ?? []))
     const label = draw().find((t) => t.str.startsWith('Area:'))
     expect(label?.y).toBeGreaterThan(bottom)
+  })
+
+  const drawAlong = (rulerFontSize = 0) => {
+    model.ui.rulerLabelStyle = 'along'
+    model.ui.rulerFontSize = rulerFontSize
+    try {
+      return draw().filter((t) => t.outline === 2)
+    } finally {
+      model.ui.rulerLabelStyle = 'boxed'
+      model.ui.rulerFontSize = 0
+    }
+  }
+
+  test("rulerLabelStyle 'along' outlines a shape's label, one line per row", () => {
+    const rows = drawAlong()
+    expect(rows.map((t) => t.str)).toContain('tail')
+    const i = rows.findIndex((t) => t.str.startsWith('Area:'))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(rows[i + 1]?.y).toBeGreaterThan(rows[i]?.y ?? Infinity)
+  })
+
+  test("'along' keeps an open shape's line breaks and sizes by rulerFontSize", () => {
+    const arrow = model.annotations[1] as VectorAnnotation
+    arrow.text = 'one\ntwo'
+    try {
+      const [one, two] = [drawAlong(), drawAlong(28)].map((rows) => {
+        const a = rows.find((t) => t.str === 'one')
+        const b = rows.find((t) => t.str === 'two')
+        return (b?.y ?? 0) - (a?.y ?? 0)
+      })
+      // 1.3 em leading: the UI font (24 px here) by default, rulerFontSize when set.
+      expect(one).toBeCloseTo(1.3 * 24)
+      expect(two).toBeCloseTo(1.3 * 28)
+    } finally {
+      arrow.text = 'tail'
+    }
   })
 
   test('calibration scales label lengths by s and areas by s²', () => {

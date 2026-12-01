@@ -58,7 +58,8 @@ exception:
   cornerstone configuration shows no prompt to compare against.
 - **Volume lighting**: standard 3D has Shade only; Ambient, Diffuse and Specular
   drive 3D Cinematic. Diffuse shades normal-free samples only, and Specular needs
-  a colormap with a specular channel (`S`), which NiiVue's CT colormaps lack.
+  a colormap with a specular channel (`S`): the cinematic looks have one,
+  NiiVue's CT colormaps do not.
 - **OHIF's own specs** that read cornerstone's SVG layer (handles, label text,
   contour paths) cannot pass on a canvas renderer; the rig maps each to an
   equivalent executed check.

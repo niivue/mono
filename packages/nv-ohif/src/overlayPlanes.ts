@@ -74,6 +74,12 @@ export async function planeFrame(
   return new File([header, file.slice(start, start + frameBytes)], file.name)
 }
 
+/** `nv`'s drawing is an overlay plane (even before its load's continuation). */
+export const showsOverlayPlane = (nv: NiiVue): boolean =>
+  !!nv.drawingVolume &&
+  (shown.get(nv) === nv.drawingVolume ||
+    pending.get(nv) === nv.drawingGeneration)
+
 function closeOwn(nv: NiiVue): void {
   // A plane load starts only on an empty pane and any other install bumps the
   // generation: a drawing at the pending generation is the plane, installed

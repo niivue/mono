@@ -1,3 +1,13 @@
+## 1.0.0-rc.250 (2026-12-01)
+
+### Fixes
+
+- **niivue:** mesh.basic demo keeps the selected shader for new meshes ([f44b1956](https://github.com/niivue/mono/commit/f44b1956))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.249 (2026-12-01)
 
 ### Features

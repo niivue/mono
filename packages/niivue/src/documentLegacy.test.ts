@@ -121,7 +121,8 @@ describe('convertLegacyDocument', () => {
     expect(convert({ isSliceMM: true }).doc.layout?.sliceAlignment).toBe(
       'world',
     )
-    expect(convert({}).doc.layout?.sliceAlignment).toBeUndefined()
+    // A missing key means classic's default, false
+    expect(convert({}).doc.layout?.sliceAlignment).toBe('image')
   })
 
   test('reports unmapped opts + the clip plane', () => {

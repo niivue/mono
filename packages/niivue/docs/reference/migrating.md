@@ -62,7 +62,7 @@ Complete mapping from old property names/locations to new API.
 | `isRuler` | `ui.isRulerVisible` | `nv1.isRulerVisible` |
 | `isCrossLines` | `ui.isCrossLinesVisible` | `nv1.isCrossLinesVisible` |
 | `isLegend` | `ui.isLegendVisible` | `nv1.isLegendVisible` |
-| `isSliceMM` | `layout.sliceAlignment` | `nv1.sliceAlignment`: `'world'` (default, like `true`) or `'image'` (like `false`, the 0.6x default). `convert:legacy` maps both. If a document does not set it, it stays `'world'` |
+| `isSliceMM` | `layout.sliceAlignment` | `nv1.sliceAlignment`: `'world'` (default, like `true`) or `'image'` (like `false`, the 0.6x default). `convert:legacy` maps both, and a missing value becomes `'image'` |
 | `showMeasureUnits` | `ui.isMeasureUnitsVisible` | `nv1.isMeasureUnitsVisible` |
 | `crosshairColor` | `ui.crosshairColor` | `nv1.crosshairColor` |
 | `crosshairGap` | `ui.crosshairGap` | `nv1.crosshairGap` |

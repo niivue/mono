@@ -1,3 +1,18 @@
+## 1.0.0-rc.254 (2026-12-01)
+
+### Fixes
+
+- **niivue:** 'along' shape labels size and outline like the ruler text ([87553127](https://github.com/niivue/mono/commit/87553127))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.253
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.253 (2026-12-01)
 
 ### Updated Dependencies

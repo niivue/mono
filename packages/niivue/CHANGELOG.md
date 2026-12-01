@@ -1,3 +1,19 @@
+## 1.0.0-rc.253 (2026-12-01)
+
+### Features
+
+- **niivue:** rulerLabelStyle 'along' draws shape labels outlined and unboxed ([35072357](https://github.com/niivue/mono/commit/35072357))
+
+### Fixes
+
+- **niivue:** 'along' shape labels size and outline like the ruler text ([87553127](https://github.com/niivue/mono/commit/87553127))
+- **niivue:** 'along' shape labels follow rulerFontSize, keep line breaks, centre like 'boxed' ([e75db792](https://github.com/niivue/mono/commit/e75db792))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.252 (2026-12-01)
 
 ### Fixes

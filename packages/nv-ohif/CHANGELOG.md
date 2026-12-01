@@ -1,3 +1,19 @@
+## 1.0.0-rc.293 (2026-12-01)
+
+### Features
+
+- **nv-ohif:** cinematic looks and label modes; clear a CT preset ([0cbd0b74](https://github.com/niivue/mono/commit/0cbd0b74))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.251
+- Updated nv-ext-drawing to 1.0.0-rc.253
+- Updated nv-ext-tile to 1.0.0-rc.160
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.292 (2026-12-01)
 
 ### Updated Dependencies

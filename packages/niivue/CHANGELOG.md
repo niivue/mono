@@ -1,3 +1,13 @@
+## 1.0.0-rc.251 (2026-12-01)
+
+### Features
+
+- **niivue:** draw the drawing in cinematic renders; volumeCinematic.colormap ([39dd54f6](https://github.com/niivue/mono/commit/39dd54f6))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.250 (2026-12-01)
 
 ### Fixes

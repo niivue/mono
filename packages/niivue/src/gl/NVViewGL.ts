@@ -246,6 +246,7 @@ export default class NVGlview {
       crosscut: true,
       crosscut2: true,
       matte: true,
+      studio: true,
       toon: true,
       outline: true,
       vertexColor: true,

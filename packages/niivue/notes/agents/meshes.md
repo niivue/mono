@@ -20,7 +20,7 @@ CPU-composited scalar overlays on meshes. `perVertexColors` (nullable `Uint32Arr
 
 ## Mesh shaders
 
-Fragment shaders in `gl/meshShader.ts` (GLSL) and `wgpu/mesh.wgsl` (WGSL): phong, flat, harmonics, matte, toon, outline, rim, silhouette, crevice, vertexColor, crosscut. Selected per-mesh via `shaderType`. Vertex layout: interleaved `BYTES_PER_VERTEX` bytes (pos `float32x3` + normal `float32x3` + color `unorm8x4`), defined in `mesh/vertexFormat.ts` with the one mesh packer, `packMeshVertices`, and the color encoding, `packColor`. The crosshair cylinder and the orientation cube still pack their own vertices, and the attribute offsets are still literals (#304).
+Fragment shaders in `gl/meshShader.ts` (GLSL) and `wgpu/mesh.wgsl` (WGSL): phong, flat, harmonics, matte, studio, toon, outline, rim, silhouette, crevice, vertexColor, crosscut. Selected per-mesh via `shaderType`. Vertex layout: interleaved `BYTES_PER_VERTEX` bytes (pos `float32x3` + normal `float32x3` + color `unorm8x4`), defined in `mesh/vertexFormat.ts` with the one mesh packer, `packMeshVertices`, and the color encoding, `packColor`. The crosshair cylinder and the orientation cube still pack their own vertices, and the attribute offsets are still literals (#304).
 
 **Normals** are not read from mesh files; `mesh/normals.ts` derives them.
 `generateNormals` sums each triangle's unnormalised (area-weighted) cross product

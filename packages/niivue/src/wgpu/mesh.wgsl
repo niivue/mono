@@ -231,6 +231,17 @@ fn fragment_harmonics(in: FragmentInput) -> @location(0) vec4f {
   return vec4f((d + s) * edge, in.vClr.a);
 }
 
+// Wrapped diffuse light keeps shading past the terminator, and the light never
+// exceeds 1, so vertex colors neither clip nor shift hue.
+@fragment
+fn fragment_studio(in: FragmentInput) -> @location(0) vec4f {
+  let ambient = 0.6;
+  let diffuse = 0.4;
+  let l = vec3f(0.0, 0.422618, 0.906308); // 25 degrees above the viewer
+  let wrapped = 0.5 + 0.5 * dot(normalize(in.vN), l);
+  return vec4f(in.vClr.rgb * (ambient + diffuse * wrapped), in.vClr.a);
+}
+
 fn stepmix(a: f32, b: f32, E: f32, x: f32) -> f32 {
   return mix(a, b, smoothstep(a - E, a + E, x));
 }

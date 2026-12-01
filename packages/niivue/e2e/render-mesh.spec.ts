@@ -290,6 +290,25 @@ const SCENES: Scene[] = [
     },
   },
   {
+    // As mesh-harmonics, for studio lighting.
+    name: 'mesh-studio',
+    options: { sliceType: 4, meshXRay: 0.5 },
+    setup: async ({ nv, p }) => {
+      await nv.loadMeshes([
+        {
+          url: p.sphereMesh({ name: 'outer.obj', radius: 12 }),
+          color: [1, 1, 1, 1],
+          shaderType: 'studio',
+        },
+        {
+          url: p.sphereMesh({ name: 'inner.obj', radius: 6 }),
+          color: [1, 0.2, 0.1, 1],
+          shaderType: 'studio',
+        },
+      ])
+    },
+  },
+  {
     // crosscut2 outlines the mesh where it meets the DISPLAYED voxel plane:
     // within an oblique axial slice the outline holds still (#92).
     name: 'crosscut2-oblique',

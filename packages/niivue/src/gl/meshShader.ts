@@ -228,6 +228,24 @@ void main() {
 }
 `
 
+// Fragment shader: Studio
+// Wrapped diffuse light keeps shading past the terminator, and the light never
+// exceeds 1, so vertex colors neither clip nor shift hue.
+const meshFragStudio = `#version 300 es
+precision highp float;
+in vec4 vClr;
+in vec3 vN;
+out vec4 fragColor;
+
+void main() {
+    float ambient = 0.6;
+    float diffuse = 0.4;
+    vec3 l = vec3(0.0, 0.422618, 0.906308); // 25 degrees above the viewer
+    float wrapped = 0.5 + 0.5 * dot(normalize(vN), l);
+    fragColor = vec4(vClr.rgb * (ambient + diffuse * wrapped), vClr.a);
+}
+`
+
 // Fragment shader: Toon
 const meshFragToon = `#version 300 es
 precision highp float;
@@ -479,6 +497,7 @@ export const fragmentShaders = {
   outline: meshFragOutline,
   rim: meshFragRim,
   silhouette: meshFragSilhouette,
+  studio: meshFragStudio,
   toon: meshFragToon,
   vertexColor: meshFragVertexColor,
 }

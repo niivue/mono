@@ -127,7 +127,7 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 | `COMPOSITE` (0, default) | emission-absorption OVER | a solid, depth-ordered object |
 | `MAXIMUM` (1) | maximum-intensity projection | the brightest sample per ray, through everything in front of it |
 | `SLICES` (2) | orthogonal slices | the three crosshair planes, composited front to back |
-| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus statistical overlays or a label volume |
+| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus statistical overlays, a label volume or the drawing |
 
 `SLICES` does not ray-march: it takes at most three samples per ray, so it is
 the cheapest 3D view. Overlays, PAQD and the drawing are sampled on the planes
@@ -137,11 +137,15 @@ the way the 2D tiles blend them; clip planes and all lighting are ignored.
 until done. Its transfer function is volume 0's colormap mapped across its
 calMin..calMax; the optional colormap keys `E` (edge alpha), `S` (specular),
 `gradient` `{lo, hi}`, `gMax`, `shininess` and `labelBlend` (see `ColorMap`)
-make it 2D (intensity x gradient), and `addColormap` keeps them. The first drawn
+make it 2D (intensity x gradient), and `addColormap` keeps them.
+`volumeCinematic.colormap` names another one for this render alone, across its
+own `min`..`max` (else volume 0's window), so 2D slices keep volume 0's colormap and window. The first drawn
 label volume on volume 0's grid supplies per-label materials (`S`, `lo`/`hi`
 surface ramp, `surface`, and `normalize` to calibrate uncalibrated intensities;
 calibrated volumes use the colormap's own `min`/`max`), and its `hiddenLabels`
-hide structures. Without visible label, PAQD or streamed overlays, standard overlays use the same
+hide structures. With no overlay or label volume visible, the drawing is the
+labels, with `drawColormap` as materials; `drawOpacity` only turns it on or off
+(0). Without visible label, PAQD or streamed overlays, standard overlays use the same
 registration, colormaps, positive/negative thresholds, opacity and visibility
 as the other render modes (`loadVolumes` / `setVolume`). They are unlit volumes,
 mixed by depth; `clipPlaneOverlay` clips them with the anatomy when enabled;
@@ -150,7 +154,8 @@ voxels match `COMPOSITE`) apply. They reuse the existing overlay texture and do
 not cast anatomical shadows. A hidden background (`opacity: 0` or
 `visible: false`) still shows the overlays. Not drawn: statistics mixed with a
 visible label volume (the labels draw, one warning), PAQD and streamed overlays
-(one warning) and channel stacks. Meshes and the crosshair composite by depth. A
+(one warning), channel stacks, and a drawing with a visible overlay or label
+volume (one warning). Meshes and the crosshair composite by depth. A
 chunked background draws `COMPOSITE` (one warning). Memory:
 a duplicate r16float intensity texture, an rgba16float gradient and a half-res
 extinction texture. Both backends; WebGL2 needs `EXT_color_buffer_float` (else

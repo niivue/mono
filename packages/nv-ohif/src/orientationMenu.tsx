@@ -1,8 +1,19 @@
-import type { NiiVue } from '@niivue/niivue'
+import type { NiiVue, PropertyChangeDetail } from '@niivue/niivue'
 import { SLICE_TYPE, VOLUME_RENDER_MODE } from '@niivue/niivue'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import {
+  applyCinematicLook,
+  cinematicLooks,
+  hasSegments,
+  pickedLook,
+} from './cinematicLooks'
 import { NIIVUE_SLICE_TYPES } from './commands'
-import { NIIVUE_VR_PRESETS } from './vrPresets'
+import {
+  NIIVUE_VR_PRESETS,
+  type PresetDisplay,
+  shownPreset,
+  togglePreset,
+} from './vrPresets'
 
 const VIEWS: Array<[label: string, sliceType: string]> = [
   ['Axial', 'axial'],
@@ -53,15 +64,16 @@ const Glyph = () => (
 /**
  * The pane's upper-left orientation menu, as cornerstone's viewport action
  * corner (OHIF draws that only inside its cornerstone viewport): shown while
- * the pointer is over the pane, it sets this pane's view. A CT pane in 3D also
- * lists cornerstone's volume-rendering presets (VIEWPORT_PRESETS names).
+ * the pointer is over the pane, it sets this pane's view. 3D Cinematic also
+ * lists its looks, and a CT pane in 3D cornerstone's volume-rendering presets
+ * (VIEWPORT_PRESETS names). Picking the shown one again clears it.
  */
 export function OrientationMenu({
   nv,
-  isCT,
+  modality,
 }: {
   nv: NiiVue | null
-  isCT?: boolean
+  modality?: unknown
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
@@ -69,6 +81,25 @@ export function OrientationMenu({
   const [sliceType, setSliceType] = useState<number | undefined>(nv?.sliceType)
   const [renderMode, setRenderMode] = useState(0)
   const [preset, setPreset] = useState<string>()
+  const beforePreset = useRef<PresetDisplay>(undefined)
+  // 3D Cinematic's look, by name; undefined is the default.
+  const [look, setLook] = useState<string>()
+  useEffect(() => {
+    if (!nv) return
+    const update = () => applyCinematicLook(nv, modality, look)
+    const onChange = (e: CustomEvent<PropertyChangeDetail>) => {
+      if (e.detail.property === 'volumeRenderMode') update()
+    }
+    update()
+    nv.addEventListener('change', onChange)
+    nv.addEventListener('drawingChanged', update)
+    nv.addEventListener('volumeLoaded', update)
+    return () => {
+      nv.removeEventListener('change', onChange)
+      nv.removeEventListener('drawingChanged', update)
+      nv.removeEventListener('volumeLoaded', update)
+    }
+  }, [nv, modality, look])
   useEffect(() => {
     // The menu (and so the ref) mounts only once nv is set.
     const pane = nv && ref.current?.parentElement
@@ -88,6 +119,25 @@ export function OrientationMenu({
     }
   }, [nv])
   if (!nv) return null
+  const isRender = sliceType === SLICE_TYPE.RENDER
+  const isCinematic = isRender && renderMode === CINEMATIC
+  const segments = hasSegments(nv)
+  const shown = isCinematic
+    ? pickedLook(modality, segments, look)?.label
+    : shownPreset(nv.volumes[0]?.colormap, preset)
+  const pick = (name: string) => {
+    if (isCinematic) setLook(name === shown ? undefined : name)
+    else {
+      beforePreset.current = togglePreset(nv, name, shown, beforePreset.current)
+      setPreset(name)
+    }
+    setOpen(false)
+  }
+  const presets = isRender && modality === 'CT' ? NIIVUE_VR_PRESETS : {}
+  const sections = [
+    isCinematic ? cinematicLooks(modality, segments) : [],
+    Object.keys(presets).map((label) => ({ label, title: undefined })),
+  ]
   return (
     <div
       ref={ref}
@@ -145,26 +195,22 @@ export function OrientationMenu({
               {label}
             </button>
           ))}
-          {isCT && sliceType === SLICE_TYPE.RENDER
-            ? Object.entries(NIIVUE_VR_PRESETS).map(([name, colormap], i) => (
-                <button
-                  key={name}
-                  type="button"
-                  style={{
-                    ...item(name === preset),
-                    ...(i === 0 ? { borderTop: '1px solid #3a3f99' } : {}),
-                  }}
-                  onClick={() => {
-                    // A CT colormap carries its own Hounsfield window.
-                    void nv.setVolume(0, { colormap })
-                    setPreset(name)
-                    setOpen(false)
-                  }}
-                >
-                  {name}
-                </button>
-              ))
-            : null}
+          {sections.flatMap((section) =>
+            section.map(({ label, title }, i) => (
+              <button
+                key={label}
+                type="button"
+                title={title}
+                style={{
+                  ...item(label === shown),
+                  ...(i === 0 ? { borderTop: '1px solid #3a3f99' } : {}),
+                }}
+                onClick={() => pick(label)}
+              >
+                {label}
+              </button>
+            )),
+          )}
         </div>
       ) : null}
     </div>

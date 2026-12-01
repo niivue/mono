@@ -6,6 +6,7 @@ import {
   planeFrame,
   refreshOverlayPlanes,
   setOverlayPlanes,
+  showsOverlayPlane,
 } from './overlayPlanes'
 
 // A tool group with ImageOverlayViewer in `mode.value`.
@@ -209,4 +210,20 @@ test('a 4D plane shows none past its frames and returns on a step back', async (
   await Bun.sleep(0)
   await Bun.sleep(0)
   expect(core.nv.drawingVolume).not.toBeNull()
+})
+
+test('a plane is told from a segmentation as soon as core installs it', async () => {
+  const core = fakeCore()
+  const load = setOverlayPlanes(core.as, [new File(['x'], 'p.nii')], em, 'g')
+  core.finish()
+  // Core emits drawingChanged here, before the load's continuation.
+  expect(core.nv.drawingVolume).not.toBeNull()
+  expect(showsOverlayPlane(core.as)).toBe(true)
+  await load
+  expect(showsOverlayPlane(core.as)).toBe(true)
+  const release = holdOverlayPlanes(core.as)
+  core.nv.drawingGeneration++
+  core.nv.drawingVolume = {}
+  expect(showsOverlayPlane(core.as)).toBe(false)
+  release()
 })

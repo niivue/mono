@@ -9,6 +9,7 @@ import {
   CinematicFrameTimer,
   calibrationMap,
   canUseCinematicOverlays,
+  cinematicDrawing,
   cinematicGeometry,
   cinematicOptionsForFrame,
   clipParams,
@@ -365,6 +366,26 @@ describe('CinematicCpuCache', () => {
     expect(none?.labels?.info[0]).toBe(0)
   })
 
+  test('itsOwnColormapKeepsItsWindow', () => {
+    addColormap('cinematicTestTf', {
+      R: [0, 255],
+      G: [0, 255],
+      B: [0, 255],
+      min: -1000,
+      max: 1500,
+    })
+    const vol = volume(new Float32Array(n ** 3).fill(50), n)
+    const cache = new CinematicCpuCache()
+    const opts = { ...VOLUME_DEFAULTS.cinematic, colormap: 'cinematicTestTf' }
+    const tf = cache.update(vol, null, opts)?.tf
+    expect([tf?.huMin, tf?.huMax]).toEqual([-1000, 1500])
+    // A 2D window drag (or a linked pane's) must not restart the render.
+    vol.calMax = 200
+    expect(cache.update(vol, null, opts)?.tf).toBeNull()
+    opts.colormap = 'unregistered'
+    expect(cache.update(vol, null, opts)?.tf?.huMax).toBe(200)
+  })
+
   test('rejectsLabelValuesAbove254', () => {
     const big = new Float32Array(n ** 3)
     big[0] = 300
@@ -376,6 +397,116 @@ describe('CinematicCpuCache', () => {
     const out = cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic })
     expect(out?.labels?.ids).toBeNull()
     expect(cache.labelProblem).not.toBe('')
+  })
+})
+
+describe('drawing labels', () => {
+  addColormap('cinematicTestDrawing', {
+    R: [0, 255, 0],
+    G: [0, 0, 255],
+    B: [0, 0, 0],
+    A: [0, 255, 0],
+    I: [0, 1, 2],
+    labels: ['', 'shown', 'hidden'],
+    // Ignored: a drawing never calibrates the intensities.
+    normalize: [
+      [[0], 0],
+      [[1], 100],
+    ],
+  })
+  // Raw axes permuted and unequal: reading the bitmap through img2RAS* would
+  // move its voxels.
+  const layout = {
+    dimsRAS: [3, 4, 3, 2],
+    img2RASstep: [6, 1, 3],
+    img2RASstart: [0, 0, 0],
+  }
+  const base = volume(new Float32Array(24).fill(50), 4, layout)
+  const opts = VOLUME_DEFAULTS.cinematic
+  const drawingOf = (voxels: Record<number, number>) => {
+    const img = new Uint8Array(24)
+    for (const [i, v] of Object.entries(voxels)) img[Number(i)] = v
+    return {
+      vol: { ...volume(new Float32Array(0), 4, layout), img } as NVImage,
+      colormap: 'cinematicTestDrawing',
+      isHeld: false,
+    }
+  }
+
+  test('bitmapIsAlreadyInRASOrder', () => {
+    // Voxel (3, 0, 0) and its x, y and z neighbours.
+    const out = new CinematicCpuCache().update(
+      base,
+      null,
+      opts,
+      drawingOf({ 3: 1 }),
+    )
+    const lit = Array.from(out?.labels?.ids ?? []).flatMap((v, i) =>
+      v ? [i] : [],
+    )
+    expect(lit).toEqual([2, 3, 7, 15])
+  })
+
+  test('hiddenLabelsAreCutOutButUnknownIdsAnd255AreNot', () => {
+    const cache = new CinematicCpuCache()
+    const drawing = drawingOf({ 0: 1, 9: 2, 11: 9, 23: 255 })
+    const ids = cache.update(base, null, opts, drawing)?.labels?.ids
+    expect([0, 9, 11, 23].map((i) => ids?.[i])).toEqual([1, HIDDEN_LABEL, 0, 0])
+    expect(cache.labelProblem).toContain('255')
+  })
+
+  test('nothingVisibleLeavesTheAnatomy', () => {
+    const cases: Record<number, number>[] = [{}, { 5: 2 }]
+    for (const voxels of cases) {
+      const only = { ...opts, labelMode: 'only' as const }
+      const drawing = drawingOf(voxels)
+      const out = new CinematicCpuCache().update(base, null, only, drawing)
+      expect(out?.labels?.info[0]).toBe(0)
+    }
+  })
+
+  test('anEditRebuildsOnlyTheLabelsOnceTheDragEnds', () => {
+    const cache = new CinematicCpuCache()
+    const drawing = drawingOf({ 0: 1 })
+    cache.update(base, null, opts, drawing)
+    ;(drawing.vol.img as Uint8Array)[23] = 1
+    drawing.vol._dataVersion = 1
+    const held = { ...drawing, isHeld: true }
+    expect(cache.update(base, null, opts, held)?.labels).toBeNull()
+    const done = cache.update(base, null, opts, drawing)
+    expect(done?.intensity).toBeNull()
+    expect(done?.labels?.ids?.[23]).toBe(1)
+    // Another drawing does not wait for the drag.
+    const other = { ...drawingOf({ 12: 1 }), isHeld: true }
+    expect(cache.update(base, null, opts, other)?.labels?.ids?.[12]).toBe(1)
+    // Nor does a switch keep the held version of the drawing it replaced.
+    ;(other.vol.img as Uint8Array)[15] = 1
+    other.vol._dataVersion = 1
+    const dropped = { ...other, isHeld: false }
+    expect(cache.update(base, null, opts, dropped)?.labels?.ids?.[15]).toBe(1)
+    // With labels off, an edit leaves the converged image alone.
+    const off = { ...opts, labelMode: 'none' as const }
+    cache.update(base, null, off, drawing)
+    drawing.vol._dataVersion = 2
+    expect(cache.update(base, null, off, drawing)?.labels).toBeNull()
+  })
+
+  test('overlaysComeFirstAndOpacityOnlySwitches', () => {
+    const { vol } = drawingOf({ 0: 1 })
+    const md = (opacity: number) =>
+      ({
+        drawingVolume: vol,
+        draw: { opacity, colormap: 'draw' },
+        _isDragging: false,
+      }) as Parameters<typeof cinematicDrawing>[0]
+    const stats = volume(new Float32Array(27), 3)
+    expect(cinematicDrawing(md(1 / 255), [base])?.vol).toBe(vol)
+    expect(cinematicDrawing(md(0), [base])).toBeNull()
+    expect(cinematicDrawing(md(1), [base, stats])).toBeNull()
+    stats.visible = false
+    expect(cinematicDrawing(md(1), [base, stats])?.vol).toBe(vol)
+    // A drawing left from another grid.
+    expect(cinematicDrawing(md(1), [stats])).toBeNull()
   })
 })
 

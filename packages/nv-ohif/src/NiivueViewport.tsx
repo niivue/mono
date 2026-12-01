@@ -945,6 +945,8 @@ export function NiivueViewport(props: OhifViewportProps) {
       setLoadedSeries(ds.SeriesInstanceUID as string | undefined)
       setLoadedBase(ds.displaySetInstanceUID)
       shownDisplaySetRef.current = ds.displaySetInstanceUID
+      // The last series' look; the orientation menu, where there is one, sets this one's.
+      nv.volumeCinematic = { colormap: '', labelMode: 'none' }
       fillImageIds(ds, props.extensionManager)
       if (kept) nv.setCrosshairPos(kept)
       else centerCrosshair(nv)
@@ -1427,7 +1429,7 @@ export function NiivueViewport(props: OhifViewportProps) {
             ? nvRef.current
             : null
         }
-        isCT={displaySets[0]?.Modality === 'CT'}
+        modality={displaySets[0]?.Modality}
       />
       {props.viewportOptions?.customViewportProps?.hideOverlays ||
       isRender ? null : (

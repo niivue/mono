@@ -5,7 +5,7 @@ Moved from `packages/niivue/AGENTS.md`; read it when working on cinematic (path-
 ## Cinematic render mode
 
 `volumeRenderMode = VOLUME_RENDER_MODE.CINEMATIC` (3): progressive path
-tracing of volumes[0] plus either one label volume or standard overlays, in the render tiles of both
+tracing of volumes[0] plus one label volume, standard overlays or the drawing, in the render tiles of both
 view tile loops. Settings: `model.volume.cinematic` (`CinematicOptions`,
 defaults in `VOLUME_DEFAULTS.cinematic`), controller `volumeCinematic` (setter
 merges a partial object), constructor `volumeCinematic`, saved in NVD with the
@@ -29,7 +29,7 @@ about 1/1024 of the value, so a narrow window on top of a large offset bands.
 **Files:** `view/NVCinematic.ts` (shared CPU side, unit-tested: TF bake, label
 materials, dilation, calibration, clip rescale, light, uniform packing, and
 `CinematicCpuCache`, which rebuilds only on version tokens: `_dataVersion`,
-`colormapKey`, calMin/calMax, label volume identity + `hiddenLabels`, label
+`colormapKey`, the TF window, label volume or drawing identity, `hiddenLabels`, label
 mode, `frac2mm` identity; `calculateRAS` clones it per affine, and only a changed
 voxel order re-uploads intensities). `wgpu/cinematic.ts` + `cinematic*.wgsl` (`cinematicCommon` is prepended
 to the march and extinction so primary and shadow rays classify identically).
@@ -82,7 +82,8 @@ blend, depth, scissor and cull state. Refinement waits on a fence
 main thread (26 long tasks up to 99 ms in 8 s) and tripled the timed cost.
 
 **Inputs:** transfer function = volumes[0]'s colormap mapped across its
-calMin..calMax (scaled units: HU for CT). Optional colormap keys, kept by
+calMin..calMax (scaled units: HU for CT), or `volumeCinematic.colormap` across
+its own `min`..`max` (else volumes[0]'s window), which leaves 2D slices and window syncs alone. Optional colormap keys, kept by
 `addColormap` (as are `min`/`max`): `E` (alpha at high gradient; `A` becomes
 interior alpha), `S` (specular), `gradient {lo, hi}` (HU/mm interior-to-surface
 ramp), `gMax`, `shininess`, `labelBlend`. Label volume: the first volume after
@@ -95,6 +96,17 @@ drawn only by cinematic; 2D tiles are unchanged. Calibration (`normalize`) maps
 label medians piecewise linearly on the CPU; a calibrated volume's TF window is
 the colormap's own `min`/`max` (else the calibrated calMin..calMax).
 
+**Drawing:** the labels when no other volume is visible (`cinematicDrawing`),
+with `drawColormap` as the material table. `drawOpacity` only switches it on or
+off (0 is off): 2D outline styles keep a near-zero fill. The bitmap is already
+RAS ordered although its header is the background's: never read it through
+`getImageDataRAS`. `drawingLabelIds` makes ids the colormap lacks, and 255
+(`HIDDEN_LABEL`, one warning), unlabeled; alpha-0 labels are cut out, as hidden
+label-volume labels are. A drawing with no visible voxel is ignored, so 'only'
+does not blank the tile. `normalize` is ignored. `refreshDrawing` bumps the
+drawing's `_dataVersion`; the rebuild is whole-volume, so it waits for a drag's
+end (`isHeld`) and never touches the intensities.
+
 **Standard overlays:** without a visible label, PAQD or streamed overlay
 (`canUseCinematicOverlays`), both cinematic
 renderers borrow `volumeRenderer.overlayTexture`, whose prep path owns
@@ -105,7 +117,7 @@ with the anatomy by depth, as in the classic shader; clip planes apply only with
 crossed (`overlayStep * length(df * overlayDims)`), so anisotropic overlays
 match classic. A hidden background (opacity 0 or `visible: false`) still draws
 the overlays: the view passes `isBackgroundVisible` and the shader skips the
-anatomy march (`labelInfo.w`). A visible label volume over a hidden background
+anatomy march (`labelInfo.w`). A visible label volume (or the drawing) over a hidden background
 draws as labelMode 'only' (`cinematicOptionsForFrame`): it needs the anatomy
 march, since intensities shape its surfaces, but no unlabeled tissue shows or
 casts shadows. The view bumps `_cinematicOverlayVersion` after
@@ -117,9 +129,9 @@ visible label volume (the same-grid label volume draws alone), and any visible
 PAQD, streamed or off-grid label overlay (all standard overlays omitted).
 Channel stacks draw no overlays. Chunked
 (streamed) and RGB/RGBA backgrounds (no scalar intensity for the TF,
-`hasScalarIntensity`) draw COMPOSITE (one `log.warn` each). The drawing layer is
-not drawn in cinematic render tiles (one `log.warn`; 2D tiles still show it, and
-no drawing pass exists yet). Memory per
+`hasScalarIntensity`) draw COMPOSITE (one `log.warn` each). A drawing is
+not drawn in cinematic render tiles with a visible overlay or label volume (one
+`log.warn`; 2D tiles still show it). Memory per
 cinematic volume: a duplicate r16float intensity texture, an rgba16float
 gradient (8 B/voxel), a half-res rgba16float extinction mip chain, and an r8uint
 label id texture; all freed when no tile is cinematic. Depth picking uses the

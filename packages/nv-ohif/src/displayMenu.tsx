@@ -280,6 +280,8 @@ export function RenderingOptions({
   // cornerstone disables its lighting sliders without shade; these need the
   // path tracer, the only NiiVue renderer with separate lighting terms.
   const cinematic = nv.volumeRenderMode === VOLUME_RENDER_MODE.CINEMATIC
+  // A look has its own window, which Shift does not move.
+  const hasLook = cinematic && !!nv.volumeCinematic.colormap
   for (const key of Object.values(CINEMATIC_LIGHTING))
     lightingMax.current[key] = Math.max(
       lightingMax.current[key] ?? 2,
@@ -303,11 +305,15 @@ export function RenderingOptions({
           }}
         />
       </label>
-      <label style={row}>
+      <label
+        style={row}
+        title={hasLook ? 'Shift applies in standard 3D' : undefined}
+      >
         Shift
         <input
           aria-label="Volume opacity shift"
           type="range"
+          disabled={hasLook}
           min={-width}
           max={width}
           step={width / 100}

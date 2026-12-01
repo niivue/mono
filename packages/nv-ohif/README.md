@@ -125,9 +125,21 @@ with the extension placed after `@ohif/extension-cornerstone`:
   `setVolumeLighting`): Quality is the sample rate, Shift moves the window and
   Shade toggles illumination. Ambient, Diffuse and Specular apply in 3D
   Cinematic only (`volumeCinematic` ambient / volumetricDiffuse / specular,
-  kept per pane). Diffuse shades normal-free samples only, and Specular shows
-  only where the colormap has a specular channel (`S`), which NiiVue's CT
-  colormaps lack.
+  kept per pane), where a look's own window replaces Shift. Diffuse shades
+  normal-free samples only, and Specular shows only where the colormap has a
+  specular channel (`S`): the looks do, NiiVue's CT colormaps do not.
+- **3D Cinematic** (a pane's orientation menu) lists looks from NiiVue's
+  cinematic demo, the default first. CT: Skin + bone, Bone (and the CT
+  presets); MR: Greyscale, fitted to the scan, and
+  Extracted T1 brain. A pane with a segmentation starts on Labels + unlabeled
+  and adds Labels only, both tinted with the panel's colours; a hidden segment
+  is cut out (a hidden RTSTRUCT ROI becomes unlabeled), and with none shown the
+  anatomy is whole. Looks are `volumeCinematic.colormap`, so 2D slices and
+  linked panes keep their window.
+  Contour segmentations (a hydrated RTSTRUCT too) and a segmentation under a
+  fused overlay are not drawn as labels. Picking the shown look again returns to
+  the default; in standard 3D, picking the shown CT preset again restores the
+  display before any preset (gray at the robust range if hung with one).
 - A whole-slide pane shows a **minimap** with the visible region boxed.
 - The pane root carries `data-viewportid` (as cornerstone) and `data-loaded`
   (set once the base volume or slide is shown, absent while loading or after a

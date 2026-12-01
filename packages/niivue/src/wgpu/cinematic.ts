@@ -2,6 +2,7 @@ import type { CinematicOptions, NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
   CinematicCpuCache,
+  type CinematicDrawing,
   CinematicFrameTimer,
   type CinematicGeometry,
   type CinematicTileInput,
@@ -90,7 +91,7 @@ export class CinematicRenderer extends NVRenderer {
     return this.cpu.labelProblem
   }
 
-  /** Whether the last prepare left a label volume on. */
+  /** Whether the last prepare left labels on. */
   get hasLabels(): boolean {
     return this.labelInfo[0] > 0.5
   }
@@ -260,6 +261,7 @@ export class CinematicRenderer extends NVRenderer {
     encoder: GPUCommandEncoder,
     vol: NVImage,
     labelVol: NVImage | null,
+    drawing: CinematicDrawing | null,
     options: CinematicOptions,
     overlayTex: GPUTexture | null,
     overlayVersion: number,
@@ -278,7 +280,7 @@ export class CinematicRenderer extends NVRenderer {
         tile.marchBindGroup = null
       }
     }
-    const update = this.cpu.update(vol, labelVol, options)
+    const update = this.cpu.update(vol, labelVol, options, drawing)
     if (!update) return false
     if (update.intensity) {
       const { values, geometry } = update.intensity

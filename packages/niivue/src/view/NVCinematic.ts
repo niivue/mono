@@ -5,10 +5,12 @@
  */
 import { mat4 } from 'gl-matrix'
 import { colormapKey, lookupColorMap } from '@/cmap/NVCmaps'
+import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { invGamma, isPaqd, NiiDataType } from '@/NVConstants'
+import type NVModel from '@/NVModel'
 import type { CinematicOptions, ColorMap, NVImage } from '@/NVTypes'
 import { displayedFrame, getImageDataRAS } from '@/volume/utils'
-import { drawnOpacity } from './NVVolumeVisibility'
+import { drawnOpacity, isVolumeDrawn } from './NVVolumeVisibility'
 
 /** Transfer function table: intensity (x) by sqrt-spaced gradient magnitude (y). */
 export const TF_W = 256
@@ -190,6 +192,32 @@ export function dilateLabels(
     }
   }
   return out
+}
+
+/**
+ * A drawing's label ids. Its bitmap is already in RAS order, whatever its
+ * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
+ * as hidden labels they would cut holes in the anatomy. Null when no visible
+ * label has a voxel, so an empty drawing cannot blank the 'only' label mode.
+ */
+function drawingLabelIds(
+  bitmap: Uint8Array,
+  table: ColorMap,
+  isVisible: Uint8Array,
+): Uint8Array | null {
+  const remap = new Uint8Array(256)
+  for (let i = 0; i < table.R.length; i++) {
+    const k = table.I?.[i] ?? i
+    if (k > 0 && k < HIDDEN_LABEL) remap[k] = k
+  }
+  const ids = new Uint8Array(bitmap.length)
+  let anyVisible = 0
+  for (let i = 0; i < bitmap.length; i++) {
+    const id = remap[bitmap[i]]
+    ids[i] = id
+    anyVisible |= isVisible[id]
+  }
+  return anyVisible ? ids : null
 }
 
 /**
@@ -612,6 +640,34 @@ export function findLabelVolume(volumes: readonly NVImage[]): NVImage | null {
   return null
 }
 
+/** The drawing as cinematic's labels. */
+export type CinematicDrawing = {
+  vol: NVImage
+  colormap: string
+  /** A drag is under way: edits wait for its end (a rebuild is whole-volume). */
+  isHeld: boolean
+}
+
+/**
+ * The drawing, when cinematic can draw it: overlays and label volumes come
+ * first. Its opacity only turns it on or off, as 2D styles may keep it near 0.
+ */
+export function cinematicDrawing(
+  md: Pick<NVModel, 'drawingVolume' | 'draw' | '_isDragging'>,
+  volumes: readonly NVImage[],
+): CinematicDrawing | null {
+  const vol = md.drawingVolume
+  const base = volumes[0]
+  if (
+    !vol ||
+    !(md.draw.opacity > 0) ||
+    volumes.slice(1).some(isVolumeDrawn) ||
+    ![1, 2, 3].every((d) => vol.dimsRAS?.[d] === base?.dimsRAS?.[d])
+  )
+    return null
+  return { vol, colormap: md.draw.colormap, isHeld: md._isDragging }
+}
+
 /** RGB/RGBA voxels hold no scalar intensity for the transfer function. */
 export function hasScalarIntensity(vol: NVImage): boolean {
   const dt = vol.hdr?.datatypeCode
@@ -683,8 +739,10 @@ export type CinematicUpdate = {
 /**
  * Derived CPU data of the cinematic scene, rebuilt only when its inputs'
  * version tokens change: volume `_dataVersion`, `frac2mm` identity (calculateRAS
- * clones a new matrix per affine), `colormapKey`, calMin/calMax, label volume
- * identity, `_dataVersion` and `hiddenLabels`, label mode.
+ * clones a new matrix per affine), `colormapKey` and window of the transfer
+ * function, label volume or drawing identity, `_dataVersion` and colormap,
+ * `hiddenLabels`, label mode. A drawing never
+ * affects the intensities, so an edit rebuilds only the labels.
  * One per view (both backends); `update` returns what to upload.
  */
 export class CinematicCpuCache {
@@ -727,7 +785,7 @@ export class CinematicCpuCache {
     for (let i = 0; i < scaled.length; i++) {
       const v = Math.round(scaled[i])
       if (!(v >= 0 && v < HIDDEN_LABEL)) {
-        this.labelProblem = 'label values must be 0-254'
+        this.labelProblem = 'labels ignored: label values must be 0-254'
         return null
       }
       ids[i] = v
@@ -741,6 +799,7 @@ export class CinematicCpuCache {
     vol: NVImage,
     labelVol: NVImage | null,
     options: CinematicOptions,
+    drawing: CinematicDrawing | null = null,
   ): CinematicUpdate | null {
     if (!vol.dimsRAS || !vol.frac2mm) return null
     const labelCmap = labelVol?.colormap
@@ -804,45 +863,71 @@ export class CinematicCpuCache {
       this._geometryFrac2mm = vol.frac2mm
       out.geometry = this._geometry
     }
+    const own = options.colormap ? lookupColorMap(options.colormap) : null
     const cmap =
-      lookupColorMap(vol.colormap ?? 'gray') ?? lookupColorMap('gray')
-    const tfKey = [colormapKey(vol.colormap), vol.calMin, vol.calMax]
+      own ?? lookupColorMap(vol.colormap ?? 'gray') ?? lookupColorMap('gray')
+    // Calibrated intensities are in the calibration's units, and a cinematic
+    // colormap leaves volume 0's window to 2D: the window is the colormap's
+    // own (falling back to the calibrated calMin..calMax).
+    const map = this._calibration
+    const [lo, hi] =
+      (map || own) && cmap?.min !== undefined && cmap.max !== undefined
+        ? [cmap.min, cmap.max]
+        : map
+          ? [map(vol.calMin), map(vol.calMax)]
+          : [vol.calMin, vol.calMax]
+    const tfKey = [colormapKey(own ? options.colormap : vol.colormap), lo, hi]
     if (cmap && !sameKey(tfKey, this._tfKey)) {
       this._tfKey = tfKey
-      // Calibrated intensities are in the calibration's units: the window is
-      // the colormap's own (falling back to the calibrated calMin..calMax).
-      const map = this._calibration
-      const [lo, hi] = map
-        ? cmap.min !== undefined && cmap.max !== undefined
-          ? [cmap.min, cmap.max]
-          : [map(vol.calMin), map(vol.calMax)]
-        : [vol.calMin, vol.calMax]
       out.tf = bakeTransferFunction(cmap, lo, hi, this._scale)
       if (out.tf.labelBlend !== this._labelBlend) this._labelKey = []
       this._labelBlend = out.tf.labelBlend
     }
-    const isLabelOn = options.labelMode !== 'none' && !!labelVol && !!labelCmap
-    const labelKey = [
-      isLabelOn,
-      options.labelMode,
-      labelVol,
-      labelVol?._dataVersion ?? 0,
-      labelVol?.frame4D,
-      labelVol ? colormapKey(labelVol.colormap) : '',
-      labelVol?.hiddenLabels?.join(),
-      labelVol?.selectedLabels?.join(),
-    ]
+    const drawn = labelVol ? null : drawing
+    const layer = labelVol ?? drawn?.vol ?? null
+    const layerName = drawn ? drawn.colormap : labelVol?.colormap
+    const layerCmap = layerName ? lookupColorMap(layerName) : null
+    const isLabelOn = options.labelMode !== 'none' && !!layer && !!layerCmap
+    // Labels off: an edit must not restart the render.
+    const labelKey = !isLabelOn
+      ? [false, options.labelMode]
+      : [
+          true,
+          options.labelMode,
+          layer,
+          // A held drawing keeps its built version; another drawing does not wait.
+          drawn?.isHeld && this._labelKey[2] === layer
+            ? this._labelKey[3]
+            : (layer?._dataVersion ?? 0),
+          labelVol?.frame4D,
+          colormapKey(layerName),
+          labelVol?.hiddenLabels?.join(),
+          labelVol?.selectedLabels?.join(),
+        ]
     if (!sameKey(labelKey, this._labelKey)) {
       this._labelKey = labelKey
-      const ids = isLabelOn ? this._labelIds(labelVol) : null
       const unlabeledScale = options.labelMode === 'only' ? 0 : 1
-      if (ids && labelCmap && this._geometry) {
-        const { materials, isVisible } = labelMaterials(
-          labelCmap,
-          labelVol?.hiddenLabels,
-          this._scale,
-          labelVol?.selectedLabels,
-        )
+      const table =
+        isLabelOn && layerCmap
+          ? labelMaterials(
+              layerCmap,
+              labelVol?.hiddenLabels,
+              this._scale,
+              labelVol?.selectedLabels,
+            )
+          : null
+      let ids: Uint8Array | null = null
+      if (table && layerCmap && drawn) {
+        const bitmap = getDrawingBitmap(drawn.vol)
+        ids = drawingLabelIds(bitmap, layerCmap, table.isVisible)
+        this.labelProblem = bitmap.includes(HIDDEN_LABEL)
+          ? 'drawing label 255 is not drawn (cinematic draws 1-254)'
+          : ''
+      } else if (table) {
+        ids = this._labelIds(labelVol)
+      }
+      if (ids && table && this._geometry) {
+        const { materials, isVisible } = table
         out.labels = {
           ids: dilateLabels(ids, this._geometry.dims, isVisible),
           materials,

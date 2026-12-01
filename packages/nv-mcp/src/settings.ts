@@ -470,7 +470,7 @@ export const SETTINGS: readonly Setting[] = [
   setting(
     'volumeCinematic',
     'object',
-    'The cinematic render mode: light, shadows, ambient occlusion, exposure, ray step, frames and labels. Give any of its fields; the rest keep their values.',
+    'The cinematic render mode: light, shadows, ambient occlusion, exposure, ray step, frames, labels and colormap. Give any of its fields; the rest keep their values.',
     {
       fields: [
         num(
@@ -512,8 +512,13 @@ export const SETTINGS: readonly Setting[] = [
         setting(
           'labelMode',
           'choice',
-          'How a label volume colours the render: only (unlabeled tissue hidden), unlabeled (drawn too, with the base colormap), or none (labels ignored).',
+          'How a label volume, or the drawing when no overlay or label volume is visible, colours the render: only (unlabeled tissue hidden), unlabeled (drawn too, with the base colormap), or none (labels ignored).',
           { values: CINEMATIC_LABEL_MODES },
+        ),
+        setting(
+          'colormap',
+          'string',
+          "Colormap for the cinematic render alone, across its own min..max (else the volume's window); 2D slices keep the volume's. Empty uses the volume's colormap and window.",
         ),
         bool(
           'isStochasticLighting',

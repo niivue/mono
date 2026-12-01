@@ -1,3 +1,5 @@
+import type { default as NiiVue, NVImage } from '@niivue/niivue'
+
 // Cornerstone volume-rendering presets (VIEWPORT_PRESETS, as named by OHIF
 // hanging protocols' `displayPreset`) mapped to NiiVue's CT colormaps, which
 // carry their own Hounsfield window. Presets without an analogue (MIP, MR,
@@ -37,6 +39,53 @@ export function displayPresetColormap(
       ? preset
       : (byModality?.[String(modality)] ?? byModality?.default)
   return typeof name === 'string' ? NIIVUE_VR_PRESETS[name] : undefined
+}
+
+/** The preset a colormap shows as: `picked` when it is that one, else the first. */
+export function shownPreset(
+  colormap: string | undefined,
+  picked: string | undefined,
+): string | undefined {
+  if (picked && NIIVUE_VR_PRESETS[picked] === colormap) return picked
+  return Object.keys(NIIVUE_VR_PRESETS).find(
+    (name) => NIIVUE_VR_PRESETS[name] === colormap,
+  )
+}
+
+export interface PresetDisplay {
+  hdr: NVImage['hdr']
+  colormap?: string
+  calMin: number
+  calMax: number
+}
+
+/**
+ * Show CT preset `name` on the base, or, when it is `shown`, bring back
+ * `prior`, the display before any preset (gray at the robust range when it was
+ * hung with one). Returns the display the next call takes as `prior`.
+ */
+export function togglePreset(
+  nv: Pick<NiiVue, 'volumes' | 'setVolume'>,
+  name: string,
+  shown: string | undefined,
+  prior: PresetDisplay | undefined,
+): PresetDisplay | undefined {
+  const vol = nv.volumes[0]
+  if (!vol) return undefined
+  const kept = prior?.hdr === vol.hdr ? prior : undefined
+  const { hdr, colormap, calMin, calMax } = vol
+  if (name === shown) {
+    void nv.setVolume(
+      0,
+      kept
+        ? { colormap: kept.colormap, calMin: kept.calMin, calMax: kept.calMax }
+        : { colormap: 'gray', calMin: Number.NaN, calMax: Number.NaN },
+    )
+    return undefined
+  }
+  // A CT colormap carries its own Hounsfield window.
+  void nv.setVolume(0, { colormap: NIIVUE_VR_PRESETS[name] })
+  return shown ? kept : { hdr, colormap, calMin, calMax }
 }
 
 // OHIF's VTK lighting sliders (0-1) on the 3D Cinematic renderer's terms.

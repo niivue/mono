@@ -1069,8 +1069,8 @@ export type VolumeRenderConfig = {
  * Settings of the cinematic render mode (`VOLUME_RENDER_MODE.CINEMATIC`).
  * Angles in degrees, distances in mm. The transfer function is the background
  * volume's colormap (with the optional cinematic keys `E`, `S`, `gradient`,
- * `gMax`, `shininess`, `labelBlend`) mapped across its calMin..calMax; a label
- * volume on the same grid supplies per-label materials (label-table keys `S`,
+ * `gMax`, `shininess`, `labelBlend`) mapped across its calMin..calMax, or
+ * `colormap`; a label volume on the same grid, or the drawing, supplies per-label materials (label-table keys `S`,
  * `surface`, `lo`, `hi`, `normalize`).
  */
 export type CinematicOptions = {
@@ -1098,11 +1098,17 @@ export type CinematicOptions = {
   /** Specular scale. */
   specular: number
   /**
-   * How a label volume colours the render: 'only' hides unlabeled tissue,
-   * 'unlabeled' also draws it with the base transfer function, 'none' ignores
-   * the labels.
+   * How a label volume, or the drawing when no overlay or label volume is
+   * visible, colours the render: 'only' hides unlabeled tissue, 'unlabeled'
+   * also draws it with the base transfer function, 'none' ignores the labels.
    */
   labelMode: 'only' | 'unlabeled' | 'none'
+  /**
+   * Transfer function of the cinematic render alone, across the colormap's own
+   * `min`..`max` (else volume 0's window): volume 0's colormap and window stay
+   * for 2D slices. '' (default) or an unknown name uses volume 0's.
+   */
+  colormap: string
   /**
    * Trace shadow and ambient occlusion from one sample per ray per frame,
    * picked by its contribution, instead of from every visible sample: about

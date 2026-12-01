@@ -135,7 +135,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 
 | Feature | Kind | Notes |
 |---|---|---|
-| `isColorbarVisible`, `isOrientCubeVisible`, `isOrientCube2DVisible`, `isOrientationTextVisible` | Prop | Toggles |
+| `isColorbarVisible`, `isOrientCubeVisible`, `isOrientationTextVisible` | Prop | Toggles |
 | `orientationTextPosition` | Prop | `'edges'` (default): a letter mid-left and mid-top of each 2D tile; `'corner'`: one combined label (e.g. `RS`) at the tile's top-left corner |
 | `is3DCrosshairVisible`, `isCrossLinesVisible` | Prop | |
 | `isGraphVisible` (4D), `isRulerVisible`, `isLegendVisible` | Prop | `isRulerVisible` also draws over a `setSlidePlane` render when no 2D tile is shown, and on mosaic render tiles; NVSlide panes take it as a `slideOverlayContent` style option (scale bar from `pixelSpacingMM`) |
@@ -147,6 +147,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `fontColor`, `fontScale`, `fontMinSize` | Prop | |
 | `selectionBoxColor`, `measureLineColor`, `measureTextColor` | Prop | |
 | `rulerWidth` | Prop | |
+| `sliceCompassSize` | Prop | Compass on 2D slices; 0 (default) hides it |
 | `rulerTickWidth`, `rulerTickLength`, `rulerTickGap` | Prop | measurement ruler ticks |
 | `rulerLabelStyle`, `rulerFontSize` | Prop | measurement ruler text: boxed or along the line, and its size |
 | `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | 4D graph styling |

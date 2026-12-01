@@ -4,6 +4,7 @@ import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
+import { deg2rad } from '@/math/NVTransforms'
 import { generateNormals } from '@/mesh/NVMesh'
 import * as NVShapes from '@/mesh/NVShapes'
 import { packVertices } from '@/mesh/vertexFormat'
@@ -46,7 +47,6 @@ import {
 } from '@/view/NVFrameOverlay'
 import type * as NVGraph from '@/view/NVGraph'
 import { isMeshDrawn } from '@/view/NVMeshVisibility'
-import { orientCubeMvp } from '@/view/NVOrientCube'
 import type { OverlayFrame } from '@/view/NVOverlayHook'
 import { markCpuStart, markEnd, markSubmitStart } from '@/view/NVPerfMarks'
 import { pickChunkedVolumeMM, tilePickMatrices } from '@/view/NVPickVolume'
@@ -54,8 +54,10 @@ import {
   buildPlaneOutline3DRenderData,
   mergeRenderData,
 } from '@/view/NVPlaneOutline'
+import { sliceCompasses } from '@/view/NVSliceCompass'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
+import * as NVUILayout from '@/view/NVUILayout'
 import { computeBoundsPixels, hitTestTiles } from '@/view/NVViewBounds'
 import {
   drawnOpacity,
@@ -81,6 +83,7 @@ import { GLBench } from './bench'
 import { BoxLineRenderer } from './boxLine'
 import { CinematicRenderer } from './cinematic'
 import { ColorbarRenderer } from './colorbar'
+import { CompassRenderer } from './compass'
 import { CrosshairRenderer } from './crosshair'
 import { FontRenderer } from './font'
 import { blendOver } from './glUtil'
@@ -129,6 +132,7 @@ export default class NVGlview {
   volumeRenderer: VolumeRenderer
   lineRenderer: GlLineRenderer
   boxLineRenderer: BoxLineRenderer
+  compassRenderer: CompassRenderer
   polygonRenderer: PolygonRenderer
   polygon3DRenderer: Polygon3DRenderer
   fontRenderer: FontRenderer
@@ -252,6 +256,7 @@ export default class NVGlview {
     this.volumeRenderer = new VolumeRenderer(defaultMatcap(options.matcaps))
     this.lineRenderer = new GlLineRenderer()
     this.boxLineRenderer = new BoxLineRenderer()
+    this.compassRenderer = new CompassRenderer()
     this.polygonRenderer = new PolygonRenderer()
     this.polygon3DRenderer = new Polygon3DRenderer()
     this.fontRenderer = new FontRenderer()
@@ -335,6 +340,7 @@ export default class NVGlview {
       `WebGL2 ${renderer} :: ${vendor} - maxTexture 2D:${this.max2D} 3D:${this.max3D} antiAlias:${this.isAntiAlias}`,
     )
     this.boxLineRenderer.init(gl)
+    this.compassRenderer.init(gl)
     this.polygonRenderer.init(gl)
     this.polygon3DRenderer.init(gl)
     this.colorbarRenderer.init(gl)
@@ -1293,30 +1299,47 @@ export default class NVGlview {
           by,
         })
       }
-      // Layer 2c: Orientation cube
-      const cubeMVP = this.orientCubeGpu
-        ? orientCubeMvp(md, tile, this._dpr, false)
-        : null
-      if (cubeMVP && this.orientCubeGpu) {
-        mesh.useShader(
-          gl,
-          'vertexColor',
-          cubeMVP as Float32Array,
-          mat4.create() as Float32Array,
-          1.0,
-        )
-        gl.disable(gl.DEPTH_TEST)
-        gl.enable(gl.CULL_FACE)
-        gl.cullFace(gl.BACK)
-        gl.bindVertexArray(this.orientCubeGpu.vao)
-        gl.drawElements(
-          gl.TRIANGLES,
-          this.orientCubeGpu.indexCount,
-          gl.UNSIGNED_INT,
-          0,
-        )
-        gl.bindVertexArray(null)
-        gl.enable(gl.DEPTH_TEST)
+      // Layer 2c: Orientation cube (RENDER tiles only, skip mosaic renders and global3d)
+      if (
+        tile.space !== 'global3d' &&
+        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
+        tile.renderOrientation === undefined &&
+        md.ui.isOrientCubeVisible &&
+        this.orientCubeGpu
+      ) {
+        const cubePos = NVUILayout.orientCubePosition(ltwh)
+        if (cubePos) {
+          const { x, y, sz } = cubePos
+          const proj = mat4.create()
+          mat4.ortho(proj, 0, ltwh[2], 0, ltwh[3], -10 * sz, 10 * sz)
+          const model = mat4.create()
+          mat4.translate(model, model, [x, y, 0])
+          mat4.scale(model, model, [sz, sz, sz])
+          mat4.rotateX(model, model, deg2rad(270 - md.scene.elevation))
+          mat4.rotateZ(model, model, deg2rad(-md.scene.azimuth))
+          const cubeMVP = mat4.create()
+          mat4.multiply(cubeMVP, proj, model)
+          const identNorm = mat4.create()
+          mesh.useShader(
+            gl,
+            'vertexColor',
+            cubeMVP as Float32Array,
+            identNorm as Float32Array,
+            1.0,
+          )
+          gl.disable(gl.DEPTH_TEST)
+          gl.enable(gl.CULL_FACE)
+          gl.cullFace(gl.BACK)
+          gl.bindVertexArray(this.orientCubeGpu.vao)
+          gl.drawElements(
+            gl.TRIANGLES,
+            this.orientCubeGpu.indexCount,
+            gl.UNSIGNED_INT,
+            0,
+          )
+          gl.bindVertexArray(null)
+          gl.enable(gl.DEPTH_TEST)
+        }
       }
       // Orientation labels for this tile
       // In mosaic mode, labels are off by default; L tag enables, L- disables
@@ -1348,6 +1371,11 @@ export default class NVGlview {
         }
       }
     }
+    this.compassRenderer.draw(
+      gl,
+      sliceCompasses(md, screenSlices, this._dpr, false),
+      [bx, fullCanvasH - by],
+    )
     // Reset viewport to bounds region for colormaps/overlays
     gl.viewport(bx, glBoundsY, canvasWidth, canvasHeight)
     // Layer 3: Colormap bars
@@ -1881,6 +1909,7 @@ export default class NVGlview {
     this.volumeRenderer.destroy()
     this.lineRenderer.destroy()
     this.boxLineRenderer.destroy()
+    this.compassRenderer.destroy()
     this.polygonRenderer.destroy()
     this.polygon3DRenderer.destroy()
     this.fontRenderer.destroy()

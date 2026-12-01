@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { mat4, vec3 } from 'gl-matrix'
-import { zoomPan2DAbout } from '@/math/NVTransforms'
-import { createOrientCube } from '@/mesh/NVShapes'
+import {
+  intersectPlane,
+  slicePlaneEquation,
+  zoomPan2DAbout,
+} from '@/math/NVTransforms'
 import { LAYOUT_DEFAULTS, SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
-import { orientCubeMvp } from './NVOrientCube'
+import { sliceCompasses } from './NVSliceCompass'
 import {
   fitSlicesFromModel,
   panToShow,
@@ -131,25 +134,24 @@ describe('image-space layout', () => {
   })
 })
 
-test('edge letters add a second letter when the tile is turned', () => {
+test('edge letters show the nearest direction', () => {
   const labels = (tex2mm: mat4, sliceType: number) => {
     const [tile] = tilesOf(modelOf(tex2mm, { sliceType }))
     return sliceEdgeLabels(sliceType, WORLD, tile.frame)
   }
-  expect(labels(TURNED, SLICE_TYPE.SAGITTAL)).toEqual({
-    left: 'PI',
-    right: 'AS',
-    top: 'SP',
-    bottom: 'IA',
-  })
-  const straight = grid([170, 0, 0], [0, 256, 0], [0, 0, 256])
-  for (const plane of [0, 1, 2]) {
-    expect(labels(straight, plane)).toEqual(
-      sliceEdgeLabels(plane, WORLD) as NonNullable<
-        ReturnType<typeof sliceEdgeLabels>
-      >,
-    )
+  for (const tex2mm of [SHEARED, TURNED]) {
+    for (const plane of [0, 1, 2]) {
+      expect(labels(tex2mm, plane)).toEqual(sliceEdgeLabels(plane, WORLD))
+    }
   }
+  // Past 45 degrees, the plane's usual letters are no longer the nearest
+  const steep = grid([170, 0, 0], [0, 150, 200], [0, -200, 150])
+  expect(labels(steep, SLICE_TYPE.SAGITTAL)).toEqual({
+    left: 'I',
+    right: 'S',
+    top: 'P',
+    bottom: 'A',
+  })
 })
 
 /** Where a world point lands in a tile, as clip x and y (-1 to 1 is on screen). */
@@ -313,145 +315,176 @@ test('scrolling a volume far from the origin does not change the pan', () => {
   }
 })
 
-describe('2D orientation cube', () => {
-  const { positions, indices } = createOrientCube()
-  const vertex = (i: number): Triple => [
-    positions[3 * i],
-    positions[3 * i + 1],
-    positions[3 * i + 2],
-  ]
-  // Cube space, as its letters are placed: P is at +y
-  const FACES: Record<string, Triple> = {
-    L: [-1, 0, 0],
+describe('slice compasses', () => {
+  const AXES: Record<string, Triple> = {
     R: [1, 0, 0],
-    A: [0, -1, 0],
-    P: [0, 1, 0],
+    L: [-1, 0, 0],
+    A: [0, 1, 0],
+    P: [0, -1, 0],
     S: [0, 0, 1],
     I: [0, 0, -1],
   }
 
-  /** Letters of the faces that back-face culling leaves, largest first. */
-  function seen(mvp: mat4): string {
-    const area = new Map<string, number>()
-    for (let t = 0; t < indices.length; t += 3) {
-      const corners = [0, 1, 2].map((k) => vertex(indices[t + k]))
-      const letter = Object.keys(FACES).find((name) =>
-        corners.every((c) => vec3.dot(c, FACES[name]) > 0.99),
-      )
-      if (!letter) continue
-      const [a, b, c] = corners.map((p) =>
-        vec3.transformMat4(vec3.create(), p, mvp),
-      )
-      const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-      if (ccw > 1e-7) area.set(letter, (area.get(letter) ?? 0) + ccw)
-    }
-    return [...area]
-      .sort((a, b) => b[1] - a[1])
-      .map(([letter]) => letter)
-      .join('')
-  }
-
-  const cubeOf = (tex2mm: mat4, layout: object, isShown = true) => {
+  /** The 2D tiles as a frame leaves them, and their compasses. */
+  function drawn(tex2mm: mat4, layout = {}, size = 2, dpr = 1) {
     const model = modelOf(tex2mm, layout)
-    Object.assign(model.ui, { isOrientCube2DVisible: isShown })
-    const [tile] = tilesOf(model)
-    return { model, tile, mvp: orientCubeMvp(model, tile, 1, false) as mat4 }
+    model.ui.sliceCompassSize = size
+    model.scene.pan2Dxyzmm = [10, 5, 0, 2]
+    const tiles = tilesOf(model)
+    for (const tile of tiles) {
+      tile.mvpMatrix = sliceTileMatrices(model, tile, false)[0]
+      const plane = slicePlaneEquation(tex2mm, tile.axCorSag, 0.5)
+      tile.planeNormal = plane?.normal
+      tile.planePoint = plane?.point
+    }
+    return { model, tiles, compasses: sliceCompasses(model, tiles, dpr, false) }
   }
 
-  test('faces the viewer and agrees with the edge letters', () => {
+  /** Where the compass puts a point relative to its center, in clip space. */
+  const offset = (uniforms: Float32Array, p: ArrayLike<number>) =>
+    [0, 1, 2].map(
+      (r) =>
+        uniforms[r] * p[0] + uniforms[4 + r] * p[1] + uniforms[8 + r] * p[2],
+    )
+
+  test('match the edge letters and the side the slice is seen from', () => {
     const straight = grid([170, 0, 0], [0, 256, 0], [0, 0, 256])
-    const near = [
-      ['S', 'I'],
-      ['P', 'A'],
-      ['R', 'L'],
-    ]
+    const near = ['SI', 'PA', 'RL']
     for (const sliceType of [0, 1, 2]) {
       for (const isRadiological of [false, true]) {
         for (const rotation2D of [0, 90, 180, 270]) {
           for (const isFlipped2DHorizontal of [false, true]) {
-            for (const sliceAlignment of ['world', 'image']) {
-              const { model, mvp } = cubeOf(straight, {
-                sliceType,
-                sliceAlignment,
-                isRadiological,
-                rotation2D,
-                isFlipped2DHorizontal,
-              })
-              // A flip shows the slice from behind
-              const side = isRadiological !== isFlipped2DHorizontal ? 1 : 0
-              expect(seen(mvp)).toBe(near[sliceType][side])
-              const edges = sliceEdgeLabels(sliceType, model.layout)
-              const at = (letter: string) => {
-                const origin = vec3.transformMat4(vec3.create(), [0, 0, 0], mvp)
-                const end = vec3.transformMat4(
-                  vec3.create(),
-                  FACES[letter],
-                  mvp,
-                )
-                return vec3.subtract(end, end, origin)
+            const { model, compasses } = drawn(straight, {
+              sliceType,
+              isRadiological,
+              rotation2D,
+              isFlipped2DHorizontal,
+            })
+            const { uniforms } = compasses[0]
+            const at = (letter = '') => offset(uniforms, AXES[letter])
+            // A flip shows the slice from behind
+            const side = isRadiological !== isFlipped2DHorizontal ? 1 : 0
+            expect(at(near[sliceType][side])[2]).toBeLessThan(-0.1)
+            const edges = sliceEdgeLabels(sliceType, model.layout)
+            expect(at(edges?.right)[0]).toBeGreaterThan(0.01)
+            expect(at(edges?.top)[1]).toBeGreaterThan(0.01)
+          }
+        }
+      }
+    }
+  })
+
+  test('are cut where the slice hides them', () => {
+    let hidden = 0
+    for (const tex2mm of [SHEARED, TURNED]) {
+      for (const sliceAlignment of ['world', 'image']) {
+        for (const isRadiological of [false, true]) {
+          const { tiles, compasses } = drawn(tex2mm, {
+            sliceAlignment,
+            isRadiological,
+          })
+          expect(compasses).toHaveLength(3)
+          for (const [i, tile] of tiles.entries()) {
+            const { mvpMatrix, planeNormal, planePoint } =
+              tile as Required<SliceTile>
+            const { uniforms } = compasses[i]
+            for (const x of [-2, 0.5, 1]) {
+              for (const y of [-1, 0.3, 2]) {
+                for (const z of [-1, 0.2, 1]) {
+                  const point = vec3.add(vec3.create(), planePoint, [x, y, z])
+                  const clipPoint = vec3.transformMat4(
+                    vec3.create(),
+                    point,
+                    mvpMatrix,
+                  )
+                  const behind = intersectPlane(
+                    (clipPoint[0] + 1) / 2,
+                    (1 - clipPoint[1]) / 2,
+                    mvpMatrix,
+                    planeNormal,
+                    planePoint,
+                  ) as Triple
+                  const gap =
+                    clipPoint[2] -
+                    vec3.transformMat4(vec3.create(), behind, mvpMatrix)[2]
+                  if (Math.abs(gap) < 1e-5) continue
+                  const height = vec3.dot(uniforms.subarray(16, 19) as vec3, [
+                    x,
+                    y,
+                    z,
+                  ])
+                  expect(height < 0).toBe(gap > 0)
+                  if (gap > 0) hidden++
+                }
               }
-              expect(at(edges?.right ?? '')[0]).toBeGreaterThan(0.01)
-              expect(at(edges?.left ?? '')[0]).toBeLessThan(-0.01)
-              expect(at(edges?.top ?? '')[1]).toBeGreaterThan(0.01)
-              expect(at(edges?.bottom ?? '')[1]).toBeLessThan(-0.01)
             }
           }
         }
       }
     }
+    expect(hidden).toBeGreaterThan(100)
   })
 
-  test('turns and shears as the slice does', () => {
+  test('turn and shear as the slices do, at one size in pixels', () => {
     for (const tex2mm of [SHEARED, TURNED]) {
-      for (const layout of [
-        { sliceType: SLICE_TYPE.SAGITTAL },
-        { sliceType: SLICE_TYPE.AXIAL, isRadiological: true, rotation2D: 90 },
-      ]) {
-        const { model, tile, mvp } = cubeOf(tex2mm, layout)
-        const pixels = (m: mat4, p: Triple) => {
-          const { leftTopWidthHeight: ltwh } = tile as {
-            leftTopWidthHeight: number[]
-          }
-          const a = vec3.transformMat4(vec3.create(), [0, 0, 0], m)
-          const b = vec3.transformMat4(vec3.create(), p, m)
-          return [(b[0] - a[0]) * ltwh[2], (b[1] - a[1]) * ltwh[3]]
-        }
-        const [slice] = sliceTileMatrices(model, tile, false)
-        const scales = [
-          [1, 0, 0],
-          [0, 1, 0],
-          [0, 0, 1],
-        ].flatMap(([x, y, z]) => {
-          const onSlice = pixels(slice, [x, y, z])
-          const onCube = pixels(mvp, [x, -y, z])
-          return [0, 1].flatMap((k) =>
-            Math.abs(onSlice[k]) > 0.05 ? [onCube[k] / onSlice[k]] : [],
+      for (const layout of [{}, { isRadiological: true, rotation2D: 90 }]) {
+        const { tiles, compasses } = drawn(tex2mm, layout)
+        const scales = tiles.flatMap((tile, i) => {
+          const [, , w] = tile.leftTopWidthHeight as number[]
+          const { mvpMatrix: m } = tile as Required<SliceTile>
+          const { uniforms: u } = compasses[i]
+          // Sphere radius in mm, which is the same on every axis
+          const ratios = [0, 1, 4, 5, 8, 9].flatMap((k) =>
+            Math.abs(m[k]) > 1e-4 ? [u[k] / m[k]] : [],
           )
+          for (const r of ratios) expect(r / ratios[0]).toBeCloseTo(1, 3)
+          const frame = tile.frame as NonNullable<SliceTile['frame']>
+          // Pixels per mm along the screen's x axis
+          const camera = mat4.multiply(mat4.create(), m, frame.toWorld)
+          const perMM = (w / 2) * Math.hypot(camera[0], camera[4], camera[8])
+          return [ratios[0] * perMM]
         })
-        expect(scales.length).toBeGreaterThan(1)
-        for (const scale of scales) expect(scale / scales[0]).toBeCloseTo(1, 3)
+        // The rings reach 1.35 sphere radii
+        const { rect, uniforms } = compasses[0]
+        const diameter = (((1 - uniforms[12]) * rect[2]) / 2 - 4) / 0.75
+        for (const s of scales) expect((2.7 * s) / diameter).toBeCloseTo(1, 3)
       }
     }
   })
 
-  test('shows a second face when the slice is tilted through its plane', () => {
-    const layout = { sliceType: SLICE_TYPE.AXIAL }
-    expect(seen(cubeOf(TURNED, layout).mvp)).toMatch(/^S[AP]$/)
-    const world = { ...layout, sliceAlignment: 'world' }
-    expect(seen(cubeOf(TURNED, world).mvp)).toBe('S')
-  })
-
-  test('has its own switch, and skips mosaics and small tiles', () => {
-    const axial = { sliceType: SLICE_TYPE.AXIAL }
-    expect(cubeOf(SHEARED, axial, false).mvp).toBeNull()
-    expect(cubeOf(SHEARED, { mosaicString: 'A 0 10' }).mvp).toBeNull()
-    const { model, tile } = cubeOf(SHEARED, axial)
-    const small = { ...tile, leftTopWidthHeight: [0, 0, 300, 100] }
-    expect(orientCubeMvp(model, small, 1, false)).toBeNull()
-    // The same size in CSS pixels on a Retina screen
-    const retina = { ...tile, leftTopWidthHeight: [0, 0, 600, 200] }
-    expect(orientCubeMvp(model, retina, 2, false)).toBeNull()
-    expect(orientCubeMvp(model, retina, 1, false)).not.toBeNull()
+  test('are sized by the smallest tile that shows one', () => {
+    const { model, tiles } = drawn(SHEARED)
+    const [tile] = tiles
+    const widthOf = (rects: number[][], size = 1, dpr = 1) => {
+      model.ui.sliceCompassSize = size
+      const compasses = sliceCompasses(
+        model,
+        rects.map(([w, h]) => ({ ...tile, leftTopWidthHeight: [0, 0, w, h] })),
+        dpr,
+        false,
+      )
+      // The center's distance from the right edge is 0.75 diameters + 4 CSS px
+      return compasses.map(({ rect, uniforms }) =>
+        Math.round((((1 - uniforms[12]) * rect[2]) / 2 - 4 * dpr) / 0.75),
+      )
+    }
+    expect(widthOf([[900, 600]])).toEqual([30])
+    expect(widthOf([[1200, 1000]], 2)).toEqual([80])
+    expect(
+      widthOf([
+        [900, 600],
+        [700, 1000],
+        [300, 100],
+      ]),
+    ).toEqual([30, 30])
+    expect(widthOf([[400, 300]], 1, 2)).toEqual([48])
+    expect(widthOf([[200, 200]], 1, 2)).toEqual([])
+    expect(widthOf([[200, 200]], 50)).toEqual([100])
+    for (const none of [0, -1, Number.NaN])
+      expect(widthOf([[900, 600]], none)).toEqual([])
+    const mosaic = drawn(SHEARED, { mosaicString: 'A 0 10' })
+    expect(mosaic.tiles.length).toBeGreaterThan(0)
+    expect(mosaic.compasses).toEqual([])
   })
 })
 

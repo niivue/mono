@@ -264,9 +264,6 @@ export default class NVModel {
       ...(options.isOrientCubeVisible !== undefined && {
         isOrientCubeVisible: options.isOrientCubeVisible,
       }),
-      ...(options.isOrientCube2DVisible !== undefined && {
-        isOrientCube2DVisible: options.isOrientCube2DVisible,
-      }),
       ...(options.isOrientationTextVisible !== undefined && {
         isOrientationTextVisible: options.isOrientationTextVisible,
       }),
@@ -311,6 +308,9 @@ export default class NVModel {
       }),
       ...(options.crosshairWidth !== undefined && {
         crosshairWidth: options.crosshairWidth,
+      }),
+      ...(options.sliceCompassSize !== undefined && {
+        sliceCompassSize: options.sliceCompassSize,
       }),
       ...(options.fontColor !== undefined && { fontColor: options.fontColor }),
       ...(options.fontScale !== undefined && { fontScale: options.fontScale }),

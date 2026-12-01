@@ -440,7 +440,6 @@ export const LAYOUT_DEFAULTS: LayoutConfig = {
 export const UI_DEFAULTS: UIConfig = {
   isColorbarVisible: false,
   isOrientCubeVisible: true,
-  isOrientCube2DVisible: false,
   isOrientationTextVisible: true,
   orientationTextPosition: 'edges',
   is3DCrosshairVisible: true,
@@ -457,6 +456,7 @@ export const UI_DEFAULTS: UIConfig = {
   crosshairColorPerAxis: [],
   crosshairGap: 10,
   crosshairWidth: 2,
+  sliceCompassSize: 0,
   fontColor: [0.5, 0.5, 0.5, 1],
   fontScale: 0.4,
   fontMinSize: 13,

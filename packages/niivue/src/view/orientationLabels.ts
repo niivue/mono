@@ -7,27 +7,17 @@ import {
   tileAxisDirections,
 } from './NVSliceLayout'
 
-// A world axis gets a letter when the direction leans at least 10 degrees to it
-const MIN_LEAN = Math.sin((10 * Math.PI) / 180)
-
-/** Letters for a world direction, nearest axis first (`A`, or `AI` when tilted). */
-function directionLetters(direction: ArrayLike<number>): string {
-  const length = Math.hypot(direction[0], direction[1], direction[2])
-  return ['RL', 'AP', 'SI']
-    .map((pair, i) => ({
-      letter: pair[direction[i] < 0 ? 1 : 0],
-      lean: Math.abs(direction[i]) / length,
-    }))
-    .sort((a, b) => b.lean - a.lean)
-    .filter((axis, i) => i === 0 || axis.lean >= MIN_LEAN)
-    .map((axis) => axis.letter)
-    .join('')
+/** The letter of the world axis nearest to a direction. */
+function nearestLetter(direction: number[]): string {
+  const sizes = direction.map(Math.abs)
+  const axis = sizes.indexOf(Math.max(...sizes))
+  return ['RL', 'AP', 'SI'][axis][direction[axis] < 0 ? 1 : 0]
 }
 
 /**
- * The anatomical direction at each edge of a 2D slice tile, as the letters the
- * orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`). A tilted image-space tile
- * can have more than one letter at an edge, such as `AI`.
+ * The anatomical direction at each edge of a 2D slice tile, as the single
+ * letters the orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`). On a tilted
+ * image-space tile, each is the nearest direction.
  */
 export type SliceEdgeLabels = {
   left: string
@@ -55,7 +45,7 @@ export function sliceEdgeLabels(
 ): SliceEdgeLabels | null {
   // [-U, +U, +V, -V] letters: left, right, top, bottom when unmirrored
   const letters = frame
-    ? tileAxisDirections(axCorSag, frame).map(directionLetters)
+    ? tileAxisDirections(axCorSag, frame).map(nearestLetter)
     : [
         ['L', 'R', 'A', 'P'],
         ['L', 'R', 'S', 'I'],
@@ -113,11 +103,7 @@ export function orientationTextPlacements(
   if (position === 'corner') {
     return [
       {
-        // A space keeps letter groups apart: `AI SA`, not `AISA`
-        text:
-          edges.left.length + edges.top.length > 2
-            ? `${edges.left} ${edges.top}`
-            : edges.left + edges.top,
+        text: edges.left + edges.top,
         x: left + margin,
         y: top + margin,
         anchorX: 0,

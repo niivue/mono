@@ -126,7 +126,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Font scale | ✅ | `fontScale` property |
 | Colorbar visibility | ✅ | `isColorbarVisible` |
 | Ruler visibility | ✅ | `isRulerVisible` (2D tiles, mosaic render tiles; not `global3d`, whose camera is perspective); `rulerUnits` fixes the unit |
-| Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `isOrientCube2DVisible` adds a small cube to each 2D slice, off by default |
+| Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `sliceCompassSize` adds a compass to each 2D slice, off (0) by default |
 | 3D crosshair visibility | ✅ | `is3DCrosshairVisible`. Arms the volume render hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`; off while `meshXRay` > 0, which redraws them itself) |
 | Radiological convention | ✅ | `isRadiological` |
 | Sagittal nose left (`sagittalNoseLeft`) | ✅ | `isSagittalNoseLeft`, independent of `isRadiological` as in the old package. Default `null` follows `isRadiological` (radiological: nose left), so unset scenes and documents render as before; `true`/`false` override. Classic NVD `opts.sagittalNoseLeft` is mapped |

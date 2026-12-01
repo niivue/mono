@@ -244,6 +244,7 @@ export function sliceTileMatrices(
   clipSpaceZeroToOne: boolean,
 ): [mat4, mat4, mat4, vec3] {
   const { mnMM, mxMM } = tile.screen as ScreenInfo
+  const obliqueRAS = model.volumes[0]?.obliqueRAS
   const matrices = NVTransforms.calculateMvpMatrix2D(
     tile.leftTopWidthHeight as number[],
     mnMM as number[],
@@ -251,7 +252,8 @@ export function sliceTileMatrices(
     tile.azimuth as number,
     tile.elevation as number,
     isSliceMirrored(tile.axCorSag, model.layout),
-    model.volumes[0]?.obliqueRAS,
+    // Framed tiles derive the ray below, from the framed camera
+    tile.frame ? undefined : obliqueRAS,
     undefined,
     tilePanUV(tile, model.scene.pan2Dxyzmm),
     clipSpaceZeroToOne,
@@ -265,6 +267,11 @@ export function sliceTileMatrices(
   mat4.multiply(mvp, mvp, toAligned)
   mat4.multiply(modelMatrix, modelMatrix, toAligned)
   mat4.multiply(normalMatrix, normalMatrix, normalToAligned)
+  // The volume ray march needs the ray of the camera actually drawn
+  matrices[3] = NVTransforms.calculateRayDirection(
+    mat4.clone(modelMatrix),
+    obliqueRAS,
+  )
   return matrices
 }
 

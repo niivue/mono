@@ -454,3 +454,22 @@ describe('2D orientation cube', () => {
     expect(orientCubeMvp(model, retina, 1, false)).not.toBeNull()
   })
 })
+
+test('the volume ray follows the framed camera down the voxel depth axis', () => {
+  // obliqueRAS columns: unit voxel axes in mm, as calculateOblique builds them
+  const obliqueRAS = mat4.create()
+  for (let i = 0; i < 3; i++) {
+    const edge = [0, 1, 2].map((r) => TURNED[4 * i + r])
+    const length = Math.hypot(...edge)
+    for (let r = 0; r < 3; r++) obliqueRAS[4 * i + r] = edge[r] / length
+  }
+  const model = modelOf(TURNED, { sliceType: SLICE_TYPE.MULTIPLANAR })
+  model.volumes = [{ obliqueRAS }] as unknown as NVModel['volumes']
+  for (const tile of tilesOf(model)) {
+    const [h, v, d] = PLANE_AXES[tile.axCorSag]
+    const [, , , rayDir] = sliceTileMatrices(model, tile, false)
+    expect(Math.abs(rayDir[h])).toBeLessThan(1e-3)
+    expect(Math.abs(rayDir[v])).toBeLessThan(1e-3)
+    expect(Math.abs(rayDir[d])).toBeCloseTo(1, 5)
+  }
+})

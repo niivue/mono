@@ -17,7 +17,10 @@ export function vox2mm(_unused: unknown, XYZ: number[], mtx: mat4): vec3 {
   return pos3
 }
 
-function calculateRayDirection(modelMatrix: mat4, obliqueRAS?: mat4): vec3 {
+export function calculateRayDirection(
+  modelMatrix: mat4,
+  obliqueRAS?: mat4,
+): vec3 {
   if (obliqueRAS) {
     const oblique = mat4.clone(obliqueRAS)
     mat4.multiply(modelMatrix, modelMatrix, oblique)

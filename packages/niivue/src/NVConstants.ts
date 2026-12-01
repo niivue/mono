@@ -55,10 +55,12 @@ export enum DRAG_MODE {
  * has no surface to shade.
  *
  * CINEMATIC is a progressive path tracer for the background volume: a 2D
- * (intensity x gradient) transfer function baked from the volume's colormap,
+ * (intensity x gradient) transfer function baked from the volume's colormap
+ * or `cinematic.colormap`,
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
  * frames. A label volume on the same grid supplies per-label materials;
- * without one, standard overlays draw unlit. A chunked background falls back
+ * without one, standard overlays draw unlit, and with no overlay either the
+ * drawing supplies the labels. A chunked background falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
  * Applies to the 3D render only; a 2D slice draws one plane, where the modes
@@ -520,6 +522,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
     maxFrames: 256,
     specular: 1,
     labelMode: 'unlabeled',
+    colormap: '',
     isStochasticLighting: false,
   },
 }
@@ -561,6 +564,7 @@ export function clampCinematicOptions(
   out.maxFrames = Math.round(out.maxFrames)
   if (!['only', 'unlabeled', 'none'].includes(out.labelMode))
     out.labelMode = d.labelMode
+  if (typeof out.colormap !== 'string') out.colormap = d.colormap
   return out
 }
 

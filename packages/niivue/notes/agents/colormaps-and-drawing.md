@@ -33,7 +33,7 @@ Voxel-level drawing/annotation on 2D slices, visible in both 2D and 3D views. Mo
 
 **Persistence:** `drawingVolume` lives in model, survives view reinitialization. NVD documents serialize bitmap via RLE (v6). Undo buffers not persisted.
 
-**GPU pipeline:** Drawing texture has its own binding slot, separate from overlay. `refreshDrawing()` sets `_drawingDirty` flag, deferred to RAF. `_flushDrawing()` does bitmap→RGBA + GPU upload once per frame. `updateDrawingTexture()` reuses existing texture (no bind group recreation).
+**GPU pipeline:** Drawing texture has its own binding slot, separate from overlay. `refreshDrawing()` sets `_drawingDirty` flag, deferred to RAF, and bumps the drawing's `_dataVersion` (cinematic rebuilds its labels on it; `drawOpacity` sets only the flag). `_flushDrawing()` does bitmap→RGBA + GPU upload once per frame. `updateDrawingTexture()` reuses existing texture (no bind group recreation).
 
 **`draw.isFillOverwriting`** (default `true`): Controls whether pen/fill overwrite existing non-zero voxels. When `false`, skip already-colored voxels (eraser always works).
 

@@ -376,16 +376,17 @@ const SCENES: Scene[] = [
     },
   },
   {
-    // A drawing is not drawn by CINEMATIC: it warns.
+    // CINEMATIC draws the drawing as its labels, unless an overlay is visible
+    // (it warns), at any nonzero fill opacity.
     name: 'cinematic-drawing',
     options: {
       sliceType: RENDER,
       volumeRenderMode: CINEMATIC,
       volumeCinematic: { maxFrames: 2 },
     },
-    setup: async ({ nv, p, check, settle }) => {
+    setup: async ({ nv, view, p, check, settle }) => {
       await nv.loadVolumes([{ url: p.anatomy(), calMin: 0, calMax: 255 }])
-      await settle()
+      const hasLabels = () => view().cinematicRenderer.hasLabels
       const warnings: string[] = []
       const warn = console.warn
       console.warn = (...a: unknown[]) => {
@@ -394,13 +395,23 @@ const SCENES: Scene[] = [
       }
       const ctx = nv.createExtensionContext()
       ctx.createEmptyDrawing()
+      await settle()
+      check(!hasLabels(), 'an empty drawing has no labels')
       ctx.drawing?.update(p.drawingBitmap())
       await settle()
-      console.warn = warn
+      check(hasLabels(), 'an edit reaches the labels')
+      await nv.addVolume({ url: p.anatomy(), colormap: 'red' })
+      await settle()
+      check(!hasLabels(), 'the overlay comes first')
       check(
         warnings.some((w) => w.includes('drawing layer')),
         `warnings: ${warnings}`,
       )
+      await nv.setVolume(1, { visible: false })
+      nv.drawOpacity = 1 / 255
+      await settle()
+      console.warn = warn
+      check(hasLabels(), 'the drawing returns')
     },
   },
   {

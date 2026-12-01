@@ -2112,9 +2112,8 @@ export default class NiiVue extends EventTarget {
    * projection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three
    * crosshair planes, composited front to back, with overlays sampled on them
    * as the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path
-   * tracing of the background volume with either one label volume or standard
-   * overlays, see
-   * {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
+   * tracing of the background volume with one label volume, standard overlays
+   * or the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
    *
    * Only those four values are stored: a fractional value rounds to the
    * nearest mode and anything else falls back to COMPOSITE (see
@@ -2366,7 +2365,7 @@ export default class NiiVue extends EventTarget {
 
   /**
    * Settings of `VOLUME_RENDER_MODE.CINEMATIC` (light, shadows, ambient
-   * occlusion, exposure, step, frame count, label mode). The setter merges a
+   * occlusion, exposure, step, frame count, label mode, colormap). The setter merges a
    * partial object over the current settings and restarts refinement.
    */
   get volumeCinematic(): CinematicOptions {
@@ -2717,7 +2716,11 @@ export default class NiiVue extends EventTarget {
     const val = Math.max(0, Math.min(1, v))
     this.model.draw.opacity = val
     this.emit('change', { property: 'drawOpacity', value: val })
-    if (this.model.drawingVolume) this.refreshDrawing()
+    // Not refreshDrawing: the voxels are unchanged, so cinematic keeps its labels.
+    if (this.model.drawingVolume) {
+      this._drawingDirty = true
+      this.drawScene()
+    }
   }
 
   get drawRimOpacity(): number {
@@ -8055,7 +8058,9 @@ export default class NiiVue extends EventTarget {
    * cost once per frame.
    */
   refreshDrawing(): void {
-    if (!this.model.drawingVolume || !this.view) return
+    const drawing = this.model.drawingVolume
+    if (!drawing || !this.view) return
+    markVolumeDataChanged(drawing)
     this._drawingDirty = true
     this.drawScene()
   }

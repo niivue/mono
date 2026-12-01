@@ -33,7 +33,9 @@ import {
 import * as NVAnnotation from '@/view/NVAnnotation'
 import { type BoxTile, packBoxEdges } from '@/view/NVBoxEdges'
 import {
+  type CinematicDrawing,
   canUseCinematicOverlays,
+  cinematicDrawing,
   cinematicOptionsForFrame,
   findLabelVolume,
   hasScalarIntensity,
@@ -976,6 +978,7 @@ export default class NVView {
     // own encoder during the tile loop and submitted before the main pass.
     let cinematicEncoder: GPUCommandEncoder | null = null
     let cinematicLabels: NVImage | null = null
+    let drawnLabels: CinematicDrawing | null = null
     let isCinematic = false
     // Statistics stay visible when the anatomy is hidden, as in COMPOSITE.
     let hasCinematicOverlay = false
@@ -1002,6 +1005,7 @@ export default class NVView {
         this._warnCinematic('cinematic unavailable; drawing COMPOSITE')
       } else {
         cinematicLabels = findLabelVolume(volumes)
+        drawnLabels = cinematicDrawing(md, volumes)
         const useOverlays =
           !this._isChannelStack(volumes) && canUseCinematicOverlays(volumes)
         const overlay = useOverlays ? this.volumeRenderer.overlayTexture : null
@@ -1012,16 +1016,19 @@ export default class NVView {
           cinematicEncoder,
           base,
           cinematicLabels,
-          cinematicOptionsForFrame(base, cinematicLabels, md.volume.cinematic),
+          drawnLabels,
+          cinematicOptionsForFrame(
+            base,
+            cinematicLabels ?? drawnLabels?.vol ?? null,
+            md.volume.cinematic,
+          ),
           overlay,
           this._cinematicOverlayVersion,
         )
         isCinematicBackgroundVisible =
           drawnOpacity(base) > 0 || this.cinematicRenderer.hasLabels
         if (this.cinematicRenderer.labelProblem) {
-          this._warnCinematic(
-            `labels ignored: ${this.cinematicRenderer.labelProblem}`,
-          )
+          this._warnCinematic(this.cinematicRenderer.labelProblem)
         }
         if (
           !useOverlays &&
@@ -1324,9 +1331,9 @@ export default class NVView {
           isCinematic &&
           tile.space !== 'global3d'
         ) {
-          if (md.drawingVolume) {
+          if (md.drawingVolume && md.draw.opacity > 0 && !drawnLabels) {
             this._warnCinematic(
-              'the drawing layer is not drawn in cinematic render tiles (2D tiles still show it)',
+              'the drawing layer is not drawn in cinematic render tiles with a visible overlay or label volume, or on another grid (2D tiles still show it)',
             )
           }
           // Cinematic draws its own label or standard-overlay pass.

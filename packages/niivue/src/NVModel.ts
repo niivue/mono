@@ -368,6 +368,7 @@ export default class NVModel {
         },
       }),
     }
+    NVConstants.clampRulerSizes(this.ui)
     // Volume — flat options mapped to volume group
     this.volume = {
       ...NVConstants.VOLUME_DEFAULTS,

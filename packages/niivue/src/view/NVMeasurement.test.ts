@@ -133,6 +133,14 @@ describe('buildRulers style', () => {
     expect(Math.abs(items[0].rotation ?? 0)).toBeCloseTo(Math.PI / 2)
   })
 
+  it("rulerLabelStyle 'along' draws a zero-length ruler without throwing", () => {
+    const { items } = draw(
+      { rulerLabelStyle: 'along' },
+      { sx: 5, sy: 5, ex: 5, ey: 5, distance: 0 },
+    )
+    expect(items).toHaveLength(0)
+  })
+
   it("rulerFontSize sizes the 'boxed' text", () => {
     const sizes = (rulerFontSize: number) => {
       const { boxedPx } = draw({ rulerFontSize }, ruler, 2)

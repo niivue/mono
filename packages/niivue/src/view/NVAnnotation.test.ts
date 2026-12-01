@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { LineData } from '@niivue/uikit'
+import type { LineData, UIKitTextItem } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -141,17 +141,22 @@ describe('annotation label anchors', () => {
   } as unknown as SliceTile
 
   const draw = () => {
-    const texts: { str: string; x: number; y: number }[] = []
+    const texts: { str: string; x: number; y: number; outline?: number }[] = []
     const buildText = (str: string, x: number, y: number) => {
       texts.push({ str, x, y })
       return { count: 1 } as GlyphBatch
+    }
+    const buildTextItems = (items: readonly UIKitTextItem[]) => {
+      for (const t of items)
+        texts.push({ str: t.str, x: t.x, y: t.y, outline: t.outlineWidthPx })
+      return emptyBatch()
     }
     projectAnnotationScreenShapes(model, [tile])
     buildAnnotationRenderData(
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems: () => emptyBatch() },
+      { fontPx: 24, buildText, buildTextItems },
       1,
     )
     return texts
@@ -169,6 +174,17 @@ describe('annotation label anchors', () => {
     const bottom = Math.max(...(rect?.outer.map((p) => p.y) ?? []))
     const label = draw().find((t) => t.str.startsWith('Area:'))
     expect(label?.y).toBeGreaterThan(bottom)
+  })
+
+  test("rulerLabelStyle 'along' outlines a shape's label, one line per row", () => {
+    model.ui.rulerLabelStyle = 'along'
+    const texts = draw()
+    model.ui.rulerLabelStyle = 'boxed'
+    const rows = texts.filter((t) => t.outline === 1)
+    expect(rows.map((t) => t.str)).toContain('tail')
+    const area = rows.find((t) => t.str.startsWith('Area:'))
+    const next = rows[rows.indexOf(area as (typeof rows)[number]) + 1]
+    expect(next.y).toBeGreaterThan(area?.y ?? Number.POSITIVE_INFINITY)
   })
 
   test('calibration scales label lengths by s and areas by s²', () => {

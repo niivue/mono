@@ -465,6 +465,25 @@ export function buildAnnotationRenderData(
       const [sr, sg, sb] = stroke
       const at = shape.isClosed ? belowBox(polygons, 4 * dpr) : label
       const left = !shape.isClosed && label.align === 'left'
+      if (model.ui.rulerLabelStyle === 'along') {
+        // uikit's labels: 14 CSS px, outlined, unboxed; a closed shape's lines
+        // stack below its box (baseline-anchored, so the first drops 0.8 em).
+        const sizePx = 14 * dpr
+        const lines = shape.isClosed ? label.lines : [label.lines.join(' ')]
+        const batch = font.buildTextItems(
+          lines.map((str, i) => ({
+            str,
+            x: at.x,
+            y: shape.isClosed ? at.y + sizePx * (0.8 + 1.3 * i) : at.y,
+            sizePx,
+            align: left ? 0 : 0.5,
+            color: [sr, sg, sb, 1],
+            outlineWidthPx: dpr,
+          })),
+        )
+        if (batch.count > 0) labels.push(batch)
+        continue
+      }
       labels.push(
         font.buildText(
           label.lines.join('\n'),

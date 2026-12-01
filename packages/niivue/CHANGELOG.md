@@ -1,3 +1,15 @@
+## 1.0.0-rc.246 (2026-12-01)
+
+### Fixes
+
+- **niivue:** clamp ruler sizes in the constructor and loadDocument ([6c475267](https://github.com/niivue/mono/commit/6c475267))
+- **niivue:** ruler size setters reject NaN and negatives ([3ac54af7](https://github.com/niivue/mono/commit/3ac54af7))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.245 (2026-11-30)
 
 ### Features

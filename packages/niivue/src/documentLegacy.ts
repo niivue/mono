@@ -222,6 +222,13 @@ export function convertLegacyDocument(
         'orientationTextPosition',
         v === true ? 'corner' : 'edges',
       )
+    } else if (k === 'isSliceMM') {
+      setGroup(
+        groups,
+        'layout',
+        'sliceAlignment',
+        v === false ? 'image' : 'world',
+      )
     } else if (OPT_MAP[k]) {
       const [group, key] = OPT_MAP[k]
       setGroup(groups, group as string, key, v)

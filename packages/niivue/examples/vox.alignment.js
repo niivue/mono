@@ -60,10 +60,11 @@ webgpuCheck.onchange = async () => {
 aboutBtn.onclick = () => {
   window.alert(
     'World looks along the world axes, so the slices of an oblique scan look ' +
-      "turned. Image lines them up with the scan's voxel grid. Distances and " +
-      'angles within a slice stay true, so the sagittal slices of the sheared ' +
-      'CT are parallelograms. Slices and the crosshair stay in place while ' +
-      'you scroll. Drop a NIfTI file here to try your own scan.',
+      "turned. Image lines them up with the scan's voxel grid, so slices and " +
+      'voxels are rectangles. For the sheared CT this straightens the sagittal ' +
+      'slices: angles and diagonal distances there are not true on screen, but ' +
+      'saved measurements still are. Slices stay in place while you scroll. ' +
+      'Drop a NIfTI file here to try your own scan.',
   )
 }
 

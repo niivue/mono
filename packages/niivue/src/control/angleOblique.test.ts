@@ -756,8 +756,7 @@ test('image-space slices refuse new boxes and circles only', () =>
       const nv = controller(tool)
       const tile = { axCorSag: 0, ...(frame && { frame }) }
       nv.view = { ...nv.view, screenSlices: [tile] } as never
-      press(nv, [20, 20, 0])
-      press(nv, [60, 50, 0])
+      drag(nv, [20, 20, 0], [60, 50, 0])
       return nv.annotations.length
     }
     for (const tool of [

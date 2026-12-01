@@ -3,10 +3,7 @@ import { mat4, vec3 } from 'gl-matrix'
 import { zoomPan2DAbout } from '@/math/NVTransforms'
 import { LAYOUT_DEFAULTS, SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
-import {
-  calculateVoxelCrosshairSegments,
-  crosshairSegments,
-} from './NVCrosshair'
+import { crosshairSegments } from './NVCrosshair'
 import {
   fitSlicesFromModel,
   panToShow,
@@ -18,6 +15,13 @@ import {
 import { sliceEdgeLabels } from './orientationLabels'
 
 type Triple = [number, number, number]
+
+// [horizontal, vertical, depth] axis of each plane
+const PLANE_AXES = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 2, 0],
+]
 
 /** tex2mm from the mm edges of the whole grid, centered on the origin. */
 function grid(i: Triple, j: Triple, k: Triple): mat4 {
@@ -37,18 +41,13 @@ const TURNED = grid([170, 0, 0], [0, 256 * C, 256 * S], [0, -256 * S, 256 * C])
 
 const WORLD = { isRadiological: false }
 
-function modelOf(
-  tex2mm: mat4,
-  layout = {},
-  pan = [0, 0, 0, 1],
-  permRAS = [1, 2, 3],
-): NVModel {
+function modelOf(tex2mm: mat4, layout = {}, pan = [0, 0, 0, 1]): NVModel {
   return {
     isSpatialViewHidden: () => false,
     extentsMin: vec3.fromValues(-200, -200, -200),
     extentsMax: vec3.fromValues(200, 200, 200),
     tex2mm,
-    volumes: [{ permRAS }],
+    volumes: [{}],
     layout: { ...LAYOUT_DEFAULTS, sliceAlignment: 'image', ...layout },
     scene: { pan2Dxyzmm: pan },
     ui: {},
@@ -75,14 +74,48 @@ describe('image-space layout', () => {
     }
   })
 
-  test('a single tile spans its slice, not the whole scene', () => {
-    const layout = {
-      sliceType: SLICE_TYPE.AXIAL,
-      isSingleViewFillCanvas: false,
+  test('tiles span the voxel edges, not the scene or the sheared outline', () => {
+    const edges = [147.6, Math.hypot(193.1, 64.6), 128]
+    for (const sliceType of [0, 1, 2, SLICE_TYPE.MULTIPLANAR]) {
+      const layout = { sliceType, isSingleViewFillCanvas: false }
+      for (const { axCorSag, screen } of tilesOf(modelOf(SHEARED, layout))) {
+        const [h, v] = PLANE_AXES[axCorSag]
+        expect(screen?.fovMM[0]).toBeCloseTo(edges[h], 3)
+        expect(screen?.fovMM[1]).toBeCloseTo(edges[v], 3)
+      }
     }
-    const [{ screen }] = tilesOf(modelOf(SHEARED, layout))
-    expect(screen?.fovMM[0]).toBeCloseTo(147.6, 3)
-    expect(screen?.fovMM[1]).toBeCloseTo(Math.hypot(193.1, 64.6), 3)
+  })
+
+  test('a sheared slice is a rectangle that stays put while scrolling', () => {
+    const model = modelOf(SHEARED)
+    for (const tile of tilesOf(model)) {
+      const [h, v, d] = PLANE_AXES[tile.axCorSag]
+      const corner = (a: number, b: number, depth: number) => {
+        const f: Triple = [0, 0, 0]
+        f[h] = a
+        f[v] = b
+        f[d] = depth
+        const mm = vec3.transformMat4(vec3.create(), f, SHEARED)
+        return clip(model, tile, mm)
+      }
+      const [left, bottom] = corner(0, 0, 0)
+      const [right, top] = corner(1, 1, 0)
+      for (const depth of [0, 0.5, 1]) {
+        for (const a of [0, 1]) {
+          for (const b of [0, 1]) {
+            const [x, y] = corner(a, b, depth)
+            expect(x).toBeCloseTo(a ? right : left, 4)
+            expect(y).toBeCloseTo(b ? top : bottom, 4)
+          }
+        }
+      }
+    }
+  })
+
+  test('a null mosaic string is empty, as in world space', () => {
+    const tiles = tilesOf(modelOf(SHEARED, { mosaicString: null }))
+    expect(tiles).toHaveLength(3)
+    expect(tiles.every((t) => t.frame)).toBe(true)
   })
 
   test('only frames layouts that follow the voxel grid', () => {
@@ -123,7 +156,15 @@ test('crosshair arms follow the voxel axes and stop at the grid faces', () => {
   mat4.invert(mm2tex, SHEARED)
   const frac = [0.2, 0.6, 0.9] as Triple
   const at = vec3.transformMat4(vec3.create(), frac, SHEARED)
-  const arms = calculateVoxelCrosshairSegments(SHEARED, mm2tex, at, 10)
+  // Both backends choose the arms here
+  const model = {
+    ...modelOf(SHEARED),
+    mm2tex,
+    scene: { crosshairPos: at },
+    scene2mm: (p: vec3) => p,
+    ui: { crosshairGap: 10 },
+  } as unknown as NVModel
+  const arms = crosshairSegments(model, true)
   arms.forEach(([start, end], i) => {
     const axis = Math.floor(i / 2)
     // The end away from the crosshair is on a face; other axes do not change
@@ -133,15 +174,6 @@ test('crosshair arms follow the voxel axes and stop at the grid faces', () => {
     })
     expect(vec3.distance(i % 2 ? start : end, at)).toBeCloseTo(5, 3)
   })
-  // Both backends choose the arms here
-  const model = {
-    ...modelOf(SHEARED),
-    mm2tex,
-    scene: { crosshairPos: at },
-    scene2mm: (p: vec3) => p,
-    ui: { crosshairGap: 10 },
-  } as unknown as NVModel
-  expect(crosshairSegments(model, true)).toEqual(arms)
   expect(crosshairSegments(model, false)).not.toEqual(arms)
 })
 
@@ -177,15 +209,14 @@ test('panToShow brings a point into every tile of a sheared volume', () => {
   }
 })
 
-test('panToShow settles when several planes are sheared', () => {
-  // One pass leaves this point outside a tile
+test('panToShow works when every plane is sheared', () => {
   const m = grid([143.5, 33.7, 27.7], [39.7, 201.9, -15], [-22, 29.9, 123.6])
   const layout = { multiplanarType: 1 }
   const pan = [19.9, -41.7, -28.1, 7.8]
   const point = vec3.transformMat4(vec3.create(), [0.28, 0.31, 0.18], m)
-  const tiles = tilesOf(modelOf(m, layout, pan, [3, 1, 2]))
+  const tiles = tilesOf(modelOf(m, layout, pan))
   const next = [...panToShow(tiles, pan, point), pan[3]]
-  const after = modelOf(m, layout, next, [3, 1, 2])
+  const after = modelOf(m, layout, next)
   for (const tile of tiles) {
     const [x, y] = clip(after, tile, point)
     expect(Math.abs(x)).toBeLessThan(1.001)
@@ -219,23 +250,6 @@ test('the visible window covers everything on screen in a tilted tile', () => {
       expect(window?.filter(Boolean)).toHaveLength(2)
     }
   }
-})
-
-test('the stored slice direction stays upright or level', () => {
-  // Shear between y and z: the sagittal tile keeps one of the two on axis
-  const edgeOnScreen = (permRAS: number[], edge: Triple) => {
-    const layout = { sliceType: SLICE_TYPE.SAGITTAL }
-    const model = modelOf(SHEARED, layout, [0, 0, 0, 1], permRAS)
-    const [tile] = tilesOf(model)
-    const at = clip(model, tile, vec3.create())
-    return vec3.subtract(at, clip(model, tile, vec3.fromValues(...edge)), at)
-  }
-  const z: Triple = [0, 0, 128]
-  const y: Triple = [0, 193.1, 64.6]
-  expect(edgeOnScreen([1, 2, 3], z)[0]).toBeCloseTo(0, 5)
-  expect(Math.abs(edgeOnScreen([1, 2, 3], y)[1])).toBeGreaterThan(0.1)
-  expect(edgeOnScreen([1, 3, 2], y)[1]).toBeCloseTo(0, 5)
-  expect(Math.abs(edgeOnScreen([1, 3, 2], z)[0])).toBeGreaterThan(0.1)
 })
 
 test('normals stay perpendicular to a surface on a sheared slice', () => {
@@ -309,7 +323,7 @@ test('panToShow works in a scene a few hundred nanometers wide', () => {
 
 test('scrolling a volume far from the origin does not change the pan', () => {
   const far = grid([19, 4, 3], [-4, 19, 2], [-3, -3, 19])
-  for (const [i, offset] of [150, -200, 300].entries()) far[12 + i] += offset
+  for (const [i, offset] of [900, -1200, 1500].entries()) far[12 + i] += offset
   const at = (z: number) =>
     vec3.transformMat4(vec3.create(), [0.83, 0.79, z], far)
   const layout = { sliceType: SLICE_TYPE.AXIAL }

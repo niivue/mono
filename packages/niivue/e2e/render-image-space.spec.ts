@@ -5,8 +5,8 @@ import { registerScenes, type Scene } from './renderHarness'
 
 const SCENES: Scene[] = [
   {
-    // A sheared, anisotropic grid, like a gantry-tilted CT. The sagittal tile
-    // is a parallelogram with k upright, and every tile has the same scale.
+    // A sheared, anisotropic grid, like a gantry-tilted CT. Every tile is a
+    // rectangle, all at the same scale.
     name: 'image-space-sheared',
     // The gray background shows each slice's outline.
     options: {

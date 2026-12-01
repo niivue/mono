@@ -1,11 +1,7 @@
 import type { LineData } from '@niivue/uikit'
 import { mat4, vec3, vec4 } from 'gl-matrix'
 import * as NVTransforms from '@/math/NVTransforms'
-import {
-  commonHalfSpan,
-  createSliceFrame,
-  type SliceFrame,
-} from '@/math/sliceFrame'
+import { createSliceFrame, type SliceFrame } from '@/math/sliceFrame'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type {
@@ -263,15 +259,13 @@ export function sliceTileMatrices(
   )
   if (!tile.frame) return matrices
   const { toAligned, toWorld } = tile.frame
-  const [mvp, modelMatrix, normalMatrix, rayDir] = matrices
+  const [mvp, modelMatrix, normalMatrix] = matrices
   // Normals transform by the inverse transpose, which matters under shear
   const normalToAligned = mat4.transpose(mat4.create(), toWorld)
-  return [
-    mat4.multiply(mvp, mvp, toAligned),
-    mat4.multiply(modelMatrix, modelMatrix, toAligned),
-    mat4.multiply(normalMatrix, normalMatrix, normalToAligned),
-    rayDir,
-  ]
+  mat4.multiply(mvp, mvp, toAligned)
+  mat4.multiply(modelMatrix, modelMatrix, toAligned)
+  mat4.multiply(normalMatrix, normalMatrix, normalToAligned)
+  return matrices
 }
 
 /**
@@ -287,44 +281,23 @@ export function zoomExtents(
 }
 
 /**
- * Image-space frames and the aligned extents to lay them out in, or null to
- * stay in world space. Only the extents differ from a world layout. Mosaic and
- * custom layouts place slices by world mm, so they stay in world space.
+ * The frame that lines 2D tiles up with the image grid, or null to stay in
+ * world space. Mosaic and custom layouts place slices by world mm, so they
+ * stay in world space.
  */
-function imageSpaceLayout(model: NVModel): {
-  frames: (SliceFrame | undefined)[]
-  extentsMin: vec3
-  extentsMax: vec3
-} | null {
+function imageSpaceFrame(model: NVModel): SliceFrame | null {
   const { sliceAlignment, sliceType, mosaicString, customLayout } = model.layout
   if (
     sliceAlignment !== 'image' ||
     !model.tex2mm ||
     sliceType > NVConstants.SLICE_TYPE.MULTIPLANAR ||
-    mosaicString.trim() ||
+    // Documents and Python can set null, which the layout takes as empty
+    mosaicString?.trim() ||
     customLayout?.length
   ) {
     return null
   }
-  // The third stored dimension is normally the one slices step along
-  const perm = model.volumes[0]?.permRAS ?? []
-  const stored = perm.findIndex((p) => Math.abs(p) === 3)
-  const planes =
-    sliceType === NVConstants.SLICE_TYPE.MULTIPLANAR ? [0, 1, 2] : [sliceType]
-  const frames: (SliceFrame | undefined)[] = []
-  for (const plane of planes) {
-    const frame = createSliceFrame(model.tex2mm, plane, stored < 0 ? 2 : stored)
-    if (!frame) return null
-    frames[plane] = frame
-  }
-  const shown = planes.map((plane) => frames[plane] as SliceFrame)
-  const half = commonHalfSpan(shown, planes)
-  const { center } = shown[0]
-  return {
-    frames,
-    extentsMin: vec3.subtract(vec3.create(), center, half),
-    extentsMax: vec3.add(vec3.create(), center, half),
-  }
+  return createSliceFrame(model.tex2mm)
 }
 
 /**
@@ -1197,14 +1170,22 @@ export function fitSlicesFromModel(
   if (model.isSpatialViewHidden()) {
     return { screenSlices: [], graphWidth: baseGraphWidth }
   }
-  const image = imageSpaceLayout(model)
+  // Only the extents differ from a world layout. They are the same box for
+  // every plane, so tiles keep one scale.
+  const frame = imageSpaceFrame(model)
+  const { extentsMin, extentsMax } = frame
+    ? {
+        extentsMin: vec3.subtract(vec3.create(), frame.center, frame.halfSpan),
+        extentsMax: vec3.add(vec3.create(), frame.center, frame.halfSpan),
+      }
+    : model
   const fit = fitSlicesAndGraph(
     {
       canvasWH: paneWH,
       sliceType: model.layout.sliceType,
       tileMargin: model.layout.margin,
-      extentsMin: image?.extentsMin ?? model.extentsMin,
-      extentsMax: image?.extentsMax ?? model.extentsMax,
+      extentsMin,
+      extentsMax,
       isRadiologicalConvention: model.layout.isRadiological,
       isSagittalNoseLeft: model.layout.isSagittalNoseLeft,
       rotation2D: model.layout.rotation2D,
@@ -1223,10 +1204,11 @@ export function fitSlicesFromModel(
     },
     baseGraphWidth,
   )
-  if (image) {
+  if (frame) {
     for (const tile of fit.screenSlices) {
-      tile.frame = image.frames[tile.axCorSag]
-      if (tile.frame) fitSceneDepth(model, tile)
+      if (tile.axCorSag > NVConstants.SLICE_TYPE.SAGITTAL) continue
+      tile.frame = frame
+      fitSceneDepth(model, tile)
     }
   }
   if (origin[0] !== 0 || origin[1] !== 0) {
@@ -1598,10 +1580,9 @@ function alignedWindow(
 
 /**
  * The pan that keeps a point visible in every 2D tile, for
- * pan-follows-crosshair. World tiles share their axes, so one move suits them
- * all. Image-space tiles are moved one at a time along their own axes. When
- * more than one plane is sheared, one tile's move can push the point out of
- * another, so this repeats. Two passes were enough in every random affine tried.
+ * pan-follows-crosshair. World tiles share the world axes, and image-space
+ * tiles share the aligned ones. Image-space windows share a center too, so
+ * moving into one never moves out of another.
  */
 export function panToShow(
   tiles: SliceTile[],
@@ -1614,34 +1595,27 @@ export function panToShow(
     return NVTransforms.panFollowCrosshair2D(pan, pointMM, window)
   }
   const out: [number, number, number] = [pan[0], pan[1], pan[2]]
-  for (let pass = 0; pass < 4; pass++) {
-    let isMoved = false
-    for (const tile of framed) {
-      const { toAligned, toWorld } = tile.frame as SliceFrame
-      const current = [...out, pan[3]]
-      const window = alignedWindow(tile, current)
-      if (!window) continue
-      const point = vec3.transformMat4(vec3.create(), pointMM, toAligned)
-      const next = NVTransforms.panFollowCrosshair2D(
-        [0, 0, 0, pan[3]],
-        point,
-        window,
-      )
-      // Rounding alone must not change the pan, which would emit an event.
-      // Scene units are not always mm, so this is relative to the volume's size
-      // and to the point, as float32 error grows away from the origin.
-      const { halfSpan } = tile.frame as SliceFrame
-      const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
-      if (Math.hypot(...next) < 1e-6 * reach) continue
-      isMoved = true
-      for (let r = 0; r < 3; r++) {
-        out[r] +=
-          toWorld[r] * next[0] +
-          toWorld[4 + r] * next[1] +
-          toWorld[8 + r] * next[2]
-      }
+  for (const tile of framed) {
+    const { toAligned, toWorld, halfSpan } = tile.frame as SliceFrame
+    const window = alignedWindow(tile, [...out, pan[3]])
+    if (!window) continue
+    const point = vec3.transformMat4(vec3.create(), pointMM, toAligned)
+    const next = NVTransforms.panFollowCrosshair2D(
+      [0, 0, 0, pan[3]],
+      point,
+      window,
+    )
+    // Rounding alone must not change the pan, which would emit an event.
+    // Scene units are not always mm, so this is relative to the volume's size
+    // and to the point, as float32 error grows away from the origin.
+    const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
+    if (Math.hypot(...next) < 1e-6 * reach) continue
+    for (let r = 0; r < 3; r++) {
+      out[r] +=
+        toWorld[r] * next[0] +
+        toWorld[4 + r] * next[1] +
+        toWorld[8 + r] * next[2]
     }
-    if (!isMoved) break
   }
   return out
 }

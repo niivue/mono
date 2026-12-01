@@ -105,7 +105,7 @@ scene, make the scene deterministic instead (no antialiasing; text, thin lines
 and cinematic only where they pass on both renderers; cinematic needs a fixed
 `maxFrames`, which the harness waits for). Specs group scenes by feature
 (`render-reference` the major render paths in `renderScenes.ts`, `render-mesh`,
-`render-volume`, `render-colormaps`, `render-updates`, `render-cinematic`), so
+`render-volume`, `render-colormaps`, `render-updates`, `render-cinematic`, `render-image-space`), so
 they spread across workers.
 
 A scene is `{ name, options?, size?, setup, sameAs?, steps? }`. `setup` and

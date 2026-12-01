@@ -112,6 +112,18 @@ describe('convertLegacyDocument', () => {
     )
   })
 
+  test('classic isSliceMM picks the slice alignment', () => {
+    const convert = (opts: Record<string, unknown>) =>
+      convertLegacyDocument({ opts })
+    const { doc, warnings } = convert({ isSliceMM: false })
+    expect(doc.layout?.sliceAlignment).toBe('image')
+    expect(warnings.some((w) => w.includes('isSliceMM'))).toBe(false)
+    expect(convert({ isSliceMM: true }).doc.layout?.sliceAlignment).toBe(
+      'world',
+    )
+    expect(convert({}).doc.layout?.sliceAlignment).toBeUndefined()
+  })
+
   test('reports unmapped opts + the clip plane', () => {
     expect(warnings.some((w) => w.includes('someUnknownOpt'))).toBe(true)
     expect(warnings.some((w) => w.includes('clipPlane'))).toBe(true)

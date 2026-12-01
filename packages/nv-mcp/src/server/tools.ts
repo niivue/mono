@@ -632,7 +632,7 @@ export const CORE_SCHEMAS = {
       .enum(SLICE_ALIGNMENT_NAMES)
       .optional()
       .describe(
-        "What 2D slices line up with: world (the default) looks along the world axes, so oblique scans look turned; image lines up with the background volume's voxel grid, so they fill more of the view.",
+        "What 2D slices line up with: world (the default) looks along the world axes, so oblique scans look turned; image lines up with the background volume's voxel grid, so slices and voxels are rectangles, even if the scan is sheared. Mosaics and custom layouts always use world.",
       ),
     rotation: z
       .literal(ROTATIONS)

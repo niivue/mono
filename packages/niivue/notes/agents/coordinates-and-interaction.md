@@ -32,9 +32,9 @@ directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`
 
 ### Image-space slices (`sliceAlignment: 'image'`)
 
-`math/sliceFrame.ts` maps a slice plane onto its standard plane, projecting along the voxel axis the slices step along rather than the plane normal. Distances within a slice are kept, every slice lands in the same place, and one matrix serves them all. Without shear the mapping is a rotation; with shear, only geometry off the slice is sheared. Do not recenter a rigid camera per slice instead: the tiles share one pan, so zoom would stay anchored in one tile only. A sheared plane stays a parallelogram with the stored slice axis (`permRAS` entry +/-3) upright or level.
+`math/sliceFrame.ts` makes one frame per volume. It maps the voxel axes onto X, Y and Z and keeps their mm lengths, so slices and voxels are rectangles, every slice lands in the same place, and one matrix serves them all. Without shear the mapping is a rotation. With shear it straightens the grid, so angles and diagonal distances on sheared planes are not true on screen: measure in world mm, never in aligned mm. Do not recenter a rigid camera per slice instead: the tiles share one pan, so zoom would stay anchored in one tile only.
 
-- `imageSpaceLayout` (in `NVSliceLayout.ts`) gives the unchanged layout code image-space extents. Each shared axis takes the longest length any tile needs and shorter tiles are padded, so every tile keeps one mm scale. Then each tile gets its `tile.frame`. No frame means world space. Mosaic, custom, multi-instance and mesh-only layouts never get one.
+- `fitSlicesFromModel` gives the unchanged layout code the frame's box as its extents, so tiles share one mm scale along the voxel axes. Then each 2D tile gets `tile.frame`. No frame means world space. Mosaic, custom, multi-instance and mesh-only layouts never get one. `fitSceneDepth` then widens only the depth, so meshes beyond the volume are not clipped.
 - Build 2D matrices only with `sliceTileMatrices` (both backends and picking) and read pan only with `tilePanUV`. `screen.mnMM`/`mxMM` of a framed tile are aligned mm, not world mm.
 - `pan2Dxyzmm` stays a world vector, turned per tile. Wheel and pinch zoom pass `zoomExtents`, because framed windows are centered on the volume, not the scene.
 - Use `panToShow` for follow behavior. `tileVisibleWindowMM` returns the world box around a framed window.
@@ -107,7 +107,7 @@ bar's unit for both; mosaic render tiles get the bar from their own screen
 bounds, and `global3d` tiles get none (their camera is perspective, owner
 decision).
 
-**`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
+**`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds; aligned mm with a `frame`), `frame` (image-space slices only), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
 
 ### Single-slice canvas fill (`isSingleViewFillCanvas`, default **true**)
 

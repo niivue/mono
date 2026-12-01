@@ -1416,13 +1416,14 @@ export default class NiiVue extends EventTarget {
   /**
    * What 2D slice tiles line up with. `'world'` looks along a world axis, so
    * the slices of an oblique volume look turned and foreshortened. `'image'`
-   * lines up with the background volume's voxel grid: distances within a slice
-   * stay true, voxels keep their physical size, and slices stay in place while
-   * scrolling. If the grid is sheared (e.g. a gantry-tilted CT), some slices
-   * are parallelograms, and geometry away from the slice is drawn sheared.
-   * Mosaic, custom, multi-instance, 3D and mesh-only views ignore this. New
-   * rectangles, ellipses and circles cannot be drawn on image-space slices yet;
-   * existing ones keep their world shape and can still be edited.
+   * lines up with the background volume's voxel grid: slices and voxels are
+   * rectangles of their physical size, and slices stay in place while
+   * scrolling. If the grid is sheared (e.g. a gantry-tilted CT), this straightens
+   * it, so angles and diagonal distances on sheared slices are not true on
+   * screen. Measured values still are. Mosaic, custom, multi-instance, 3D and
+   * mesh-only views ignore this. New rectangle, ellipse and circle annotations
+   * cannot be drawn on image-space slices yet; existing ones keep their world
+   * shape and can still be edited.
    * @default 'world'
    * @example nv1.sliceAlignment = 'image'
    */
@@ -1433,7 +1434,7 @@ export default class NiiVue extends EventTarget {
     const value = normalizeSliceAlignment(v)
     // A shape started in one space must not be finished in the other
     if (value !== this.model.layout.sliceAlignment) {
-      this._abandonAnnotationInProgress()
+      this._abandonForNewScene()
     }
     this.model.layout.sliceAlignment = value
     this.emit('change', { property: 'sliceAlignment', value })

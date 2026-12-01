@@ -1,4 +1,4 @@
-import { vec3 } from 'gl-matrix'
+import { mat4, vec3 } from 'gl-matrix'
 import * as NVShapes from '@/mesh/NVShapes'
 import { generateNormals } from '@/mesh/normals'
 import { packVertices } from '@/mesh/vertexFormat'
@@ -105,6 +105,30 @@ export function calculateCrosshairSegments(
       vec3.fromValues(center[0], center[1], hi[2]),
     ],
   ]
+}
+
+// Enough to win depth ties. An arm that crosses a tilted slice stays in front
+// of it for only 10% of its radius / sin(tilt) longer.
+const DEPTH_NUDGE = 0.1
+
+/**
+ * The MVP for drawing a tile's crosshair, for every pass that draws it. A 2D
+ * tile's arms are centered on the slice. Where a thin arm falls between pixels,
+ * only its edge is drawn, at the slice's own depth, and the slice can hide it.
+ * This moves the arms toward the viewer by a fraction of their radius. Render
+ * tiles have no such tie.
+ */
+export function crosshairMvp(
+  mvp: mat4,
+  sliceType: number,
+  radiusMM: number,
+): mat4 {
+  // A zero radius draws no crosshair
+  if (sliceType === NVConstants.SLICE_TYPE.RENDER || radiusMM === 0) return mvp
+  const out = mat4.clone(mvp)
+  // Row 2 is clip depth, which 2D tiles' orthographic camera scales per mm
+  out[14] -= DEPTH_NUDGE * radiusMM * Math.hypot(mvp[2], mvp[6], mvp[10])
+  return out
 }
 
 export function shouldCullCylinder(cylIdx: number, sliceType: number): boolean {

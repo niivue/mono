@@ -39,7 +39,7 @@ import {
   hasScalarIntensity,
 } from '@/view/NVCinematic'
 import { crosscutMM, crosscutPlanes } from '@/view/NVCrosscut'
-import { hiddenArmAlpha } from '@/view/NVCrosshair'
+import { crosshairMvp, hiddenArmAlpha } from '@/view/NVCrosshair'
 import {
   appendFrameLines,
   buildOverlayText,
@@ -1392,6 +1392,7 @@ export default class NVView {
         this.crosshairRenderer.isReady
           ? NVSliceLayout.crosshairRadiusMM(md, tile)
           : 0
+      const chMvp = crosshairMvp(mvpMatrix as mat4, tile.axCorSag, chRadiusMM)
       // A zero radius is either crosshairWidth: 0 or a degenerate tile; both
       // mean there is nothing to draw.
       const chSlot = crosshairSlot
@@ -1406,7 +1407,7 @@ export default class NVView {
             device,
             pass,
             pipeline,
-            mvpMatrix as Float32Array,
+            chMvp as Float32Array,
             normalMatrix as Float32Array,
             i,
             tile.axCorSag,
@@ -1431,7 +1432,7 @@ export default class NVView {
               device,
               pass,
               hiddenPipeline,
-              mvpMatrix as Float32Array,
+              chMvp as Float32Array,
               normalMatrix as Float32Array,
               hiddenTile,
               tile.axCorSag,
@@ -1523,7 +1524,7 @@ export default class NVView {
               device,
               pass,
               xPipeline,
-              mvpMatrix as Float32Array,
+              chMvp as Float32Array,
               normalMatrix as Float32Array,
               xrayTile,
               tile.axCorSag,

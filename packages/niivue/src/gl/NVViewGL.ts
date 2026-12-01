@@ -39,7 +39,7 @@ import {
   hasScalarIntensity,
 } from '@/view/NVCinematic'
 import { crosscutMM, crosscutPlanes } from '@/view/NVCrosscut'
-import { hiddenArmAlpha } from '@/view/NVCrosshair'
+import { crosshairMvp, hiddenArmAlpha } from '@/view/NVCrosshair'
 import {
   appendFrameLines,
   buildOverlayText,
@@ -1145,13 +1145,14 @@ export default class NVGlview {
         this.crosshairRenderer.isReady
           ? NVSliceLayout.crosshairRadiusMM(md, tile)
           : 0
+      const chMvp = crosshairMvp(mvpMatrix as mat4, tile.axCorSag, chRadiusMM)
       // A zero radius is either crosshairWidth: 0 or a degenerate tile; both
       // mean there is nothing to draw.
       if (chRadiusMM > 0) {
         this.crosshairRenderer.update(md, chRadiusMM)
         this.crosshairRenderer.draw(
           gl,
-          mvpMatrix as Float32Array,
+          chMvp as Float32Array,
           normalMatrix as Float32Array,
           tile.axCorSag,
         )
@@ -1164,7 +1165,7 @@ export default class NVGlview {
         if (hiddenAlpha > 0) {
           this.crosshairRenderer.drawXRay(
             gl,
-            mvpMatrix as Float32Array,
+            chMvp as Float32Array,
             normalMatrix as Float32Array,
             tile.axCorSag,
             hiddenAlpha,
@@ -1216,7 +1217,7 @@ export default class NVGlview {
         if (chRadiusMM > 0) {
           this.crosshairRenderer.drawXRay(
             gl,
-            mvpMatrix as Float32Array,
+            chMvp as Float32Array,
             normalMatrix as Float32Array,
             tile.axCorSag,
             xrayAlpha,

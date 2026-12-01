@@ -466,15 +466,25 @@ export function buildAnnotationRenderData(
       const at = shape.isClosed ? belowBox(polygons, 4 * dpr) : label
       const left = !shape.isClosed && label.align === 'left'
       if (model.ui.rulerLabelStyle === 'along') {
-        // uikit's labels: 14 CSS px, outlined, unboxed; a closed shape's lines
-        // stack below its box (baseline-anchored, so the first drops 0.8 em).
-        const sizePx = 14 * dpr
-        const lines = shape.isClosed ? label.lines : [label.lines.join(' ')]
+        // uikit's labels: outlined, unboxed, 14 CSS px unless rulerFontSize
+        // sets one. Text is baseline-anchored, so each block is placed where
+        // 'boxed' puts it: hanging below a closed shape's box, centred on a
+        // left-aligned anchor, or ending at a centred one.
+        const sizePx = (model.ui.rulerFontSize || 14) * dpr
+        const lead = 1.3 * sizePx
+        // Free text may hold its own breaks; layout draws one line per item.
+        const rows = label.lines.flatMap((l) => l.split('\n'))
+        const n = rows.length
+        const firstY = shape.isClosed
+          ? at.y + 0.8 * sizePx
+          : left
+            ? at.y + 0.35 * sizePx - ((n - 1) / 2) * lead
+            : at.y - (n - 1) * lead
         const batch = font.buildTextItems(
-          lines.map((str, i) => ({
+          rows.map((str, i) => ({
             str,
             x: at.x,
-            y: shape.isClosed ? at.y + sizePx * (0.8 + 1.3 * i) : at.y,
+            y: firstY + i * lead,
             sizePx,
             align: left ? 0 : 0.5,
             color: [sr, sg, sb, 1],

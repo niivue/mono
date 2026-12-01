@@ -176,15 +176,40 @@ describe('annotation label anchors', () => {
     expect(label?.y).toBeGreaterThan(bottom)
   })
 
-  test("rulerLabelStyle 'along' outlines a shape's label, one line per row", () => {
+  const drawAlong = (rulerFontSize = 0) => {
     model.ui.rulerLabelStyle = 'along'
-    const texts = draw()
-    model.ui.rulerLabelStyle = 'boxed'
-    const rows = texts.filter((t) => t.outline === 1)
+    model.ui.rulerFontSize = rulerFontSize
+    try {
+      return draw().filter((t) => t.outline === 1)
+    } finally {
+      model.ui.rulerLabelStyle = 'boxed'
+      model.ui.rulerFontSize = 0
+    }
+  }
+
+  test("rulerLabelStyle 'along' outlines a shape's label, one line per row", () => {
+    const rows = drawAlong()
     expect(rows.map((t) => t.str)).toContain('tail')
-    const area = rows.find((t) => t.str.startsWith('Area:'))
-    const next = rows[rows.indexOf(area as (typeof rows)[number]) + 1]
-    expect(next.y).toBeGreaterThan(area?.y ?? Number.POSITIVE_INFINITY)
+    const i = rows.findIndex((t) => t.str.startsWith('Area:'))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(rows[i + 1]?.y).toBeGreaterThan(rows[i]?.y ?? Infinity)
+  })
+
+  test("'along' keeps an open shape's line breaks and sizes by rulerFontSize", () => {
+    const arrow = model.annotations[1] as VectorAnnotation
+    arrow.text = 'one\ntwo'
+    try {
+      const [one, two] = [drawAlong(), drawAlong(28)].map((rows) => {
+        const a = rows.find((t) => t.str === 'one')
+        const b = rows.find((t) => t.str === 'two')
+        return (b?.y ?? 0) - (a?.y ?? 0)
+      })
+      // 1.3 em leading: 14 px by default, rulerFontSize when set.
+      expect(one).toBeCloseTo(1.3 * 14)
+      expect(two).toBeCloseTo(1.3 * 28)
+    } finally {
+      arrow.text = 'tail'
+    }
   })
 
   test('calibration scales label lengths by s and areas by s²', () => {

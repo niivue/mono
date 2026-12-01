@@ -71,11 +71,13 @@ const OPT_MAP: Record<string, [keyof NVDocumentData, string]> = {
 
 // classic `meshShaderIndex` -> our `shaderType`, by classic's shader list order
 // (Phong, Matte, Harmonic, Hemispheric, Crevice, Edge, Diffuse, Outline,
-// Specular, Toon, Flat, Matcap, Rim, Silhouette, Crosscut). The six with no
-// counterpart here fall back to 'phong' with a warning.
+// Specular, Toon, Flat, Matcap, Rim, Silhouette, Crosscut). Classic Harmonic
+// used a different light map (Eucalyptus Grove), so colors differ. The five with
+// no counterpart here fall back to 'phong' with a warning.
 const LEGACY_SHADER_NAMES: Record<number, string> = {
   0: 'phong',
   1: 'matte',
+  2: 'harmonics',
   4: 'crevice',
   7: 'outline',
   9: 'toon',

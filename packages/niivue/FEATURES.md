@@ -75,7 +75,7 @@ NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads throug
 | `setTractOptions(meshIndex, NVTractOptions)` | Method | Yes | Radius, sides, decimation, scalars |
 | `getTractGroups(meshIndex)` | Method | No | `string[]` |
 | `setConnectomeOptions(meshIndex, NVConnectomeOptions)` | Method | Yes | Node/edge scale, thresholds |
-| `getMeshShader(meshIndex)` | Method | No | `'phong' \| 'flat' \| 'matte' \| 'toon' \| 'outline' \| 'rim' \| 'silhouette' \| 'crevice' \| 'vertexColor' \| 'crosscut' \| 'crosscut2'` |
+| `getMeshShader(meshIndex)` | Method | No | `'phong' \| 'flat' \| 'harmonics' \| 'matte' \| 'studio' \| 'toon' \| 'outline' \| 'rim' \| 'silhouette' \| 'crevice' \| 'vertexColor' \| 'crosscut' \| 'crosscut2'` |
 | `meshes` | Prop (get) | No | `readonly NVMesh[]` |
 | `meshShaders` | Prop (get) | No | Available shader names |
 | `meshExtensions` / `meshWriteExtensions` | Prop (get) | No | Supported file formats |

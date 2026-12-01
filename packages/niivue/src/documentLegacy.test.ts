@@ -177,10 +177,12 @@ describe('convertLegacyDocument: mesh colour, shader and layers', () => {
       { url: 'a.mz3', meshShaderIndex: 14 },
       { url: 'b.mz3', name: 'b', meshShaderIndex: 3 },
       { url: 'c.mz3' },
+      { url: 'd.mz3', meshShaderIndex: 2 },
     ])
     expect(doc.meshes?.[0].shaderType).toBe('crosscut')
     expect(doc.meshes?.[1].shaderType).toBe('phong')
     expect(doc.meshes?.[2].shaderType).toBeUndefined() // absent -> loader default
+    expect(doc.meshes?.[3].shaderType).toBe('harmonics')
     expect(warnings).toEqual([
       'mesh "b": meshShaderIndex 3 has no equivalent — using \'phong\'',
     ])

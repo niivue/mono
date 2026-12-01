@@ -528,13 +528,33 @@ const SCENES: Scene[] = [
       crosshairWidth: 2,
       crosshairGap: 0,
     },
-    setup: async ({ nv, p }) => {
+    setup: async ({ nv, p, check }) => {
       nv.crosshairColorPerAxis = [
         [1, 0, 0, 1],
         [0, 1, 0, 1],
         [0, 0, 1, 1],
       ]
       await nv.loadVolumes([{ url: p.anatomy() }])
+      // The center lies between pixels, so a one-pixel arm shows only its edge,
+      // at the slice's own depth, and the slice must not hide it. GPUs may pick
+      // either row or column, so this is not a reference image.
+      nv.crosshairWidth = 1
+      const { data, width, height } = nv.getCanvasImage() as ImageData
+      const longest = (channel: number, isRow: boolean) => {
+        const counts = new Array(isRow ? height : width).fill(0)
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + channel] - data[i + 1 - channel] <= 15) continue
+          const pixel = i / 4
+          counts[isRow ? Math.floor(pixel / width) : pixel % width]++
+        }
+        return Math.max(...counts)
+      }
+      const [x, y] = [longest(0, true), longest(1, false)]
+      check(
+        x > 0.9 * width && y > 0.9 * height,
+        `thin arms: x ${x} px, y ${y} px`,
+      )
+      nv.crosshairWidth = 2
       nv.crosshairPos = [0.3, 0.65, 0.5]
     },
     steps: [

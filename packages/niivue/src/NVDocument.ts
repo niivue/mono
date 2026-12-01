@@ -940,6 +940,7 @@ export function applySettingsToModel(
   model.layout.sliceAlignment = C.normalizeSliceAlignment(
     model.layout.sliceAlignment,
   )
+  C.clampRulerSizes(model.ui)
   model.volume.sampleRate = C.clampSampleRate(model.volume.sampleRate)
   model.volume.renderMode = C.normalizeVolumeRenderMode(model.volume.renderMode)
   const v = model.volume

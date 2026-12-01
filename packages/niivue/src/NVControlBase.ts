@@ -83,6 +83,7 @@ import {
   clampCinematicOptions,
   clampCrosscutWidth,
   clampFinite,
+  clampRulerSize,
   clampSampleRate,
   DRAG_MODE,
   GAMMA_RANGE,
@@ -1941,8 +1942,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerWidth
   }
   set rulerWidth(v: number) {
-    this.model.ui.rulerWidth = v
-    this.emit('change', { property: 'rulerWidth', value: v })
+    const val = clampRulerSize('rulerWidth', v)
+    this.model.ui.rulerWidth = val
+    this.emit('change', { property: 'rulerWidth', value: val })
     this.drawScene()
   }
 
@@ -1950,8 +1952,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickWidth
   }
   set rulerTickWidth(v: number) {
-    this.model.ui.rulerTickWidth = v
-    this.emit('change', { property: 'rulerTickWidth', value: v })
+    const val = clampRulerSize('rulerTickWidth', v)
+    this.model.ui.rulerTickWidth = val
+    this.emit('change', { property: 'rulerTickWidth', value: val })
     this.drawScene()
   }
 
@@ -1959,8 +1962,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickLength
   }
   set rulerTickLength(v: number) {
-    this.model.ui.rulerTickLength = v
-    this.emit('change', { property: 'rulerTickLength', value: v })
+    const val = clampRulerSize('rulerTickLength', v)
+    this.model.ui.rulerTickLength = val
+    this.emit('change', { property: 'rulerTickLength', value: val })
     this.drawScene()
   }
 
@@ -1968,8 +1972,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerTickGap
   }
   set rulerTickGap(v: number) {
-    this.model.ui.rulerTickGap = v
-    this.emit('change', { property: 'rulerTickGap', value: v })
+    const val = clampRulerSize('rulerTickGap', v)
+    this.model.ui.rulerTickGap = val
+    this.emit('change', { property: 'rulerTickGap', value: val })
     this.drawScene()
   }
 
@@ -1992,8 +1997,9 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerFontSize
   }
   set rulerFontSize(v: number) {
-    this.model.ui.rulerFontSize = v
-    this.emit('change', { property: 'rulerFontSize', value: v })
+    const val = clampRulerSize('rulerFontSize', v)
+    this.model.ui.rulerFontSize = val
+    this.emit('change', { property: 'rulerFontSize', value: val })
     this.drawScene()
   }
 

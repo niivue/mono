@@ -575,6 +575,25 @@ export function clampFinite(
     : fallback
 }
 
+const RULER_SIZE_KEYS = [
+  'rulerWidth',
+  'rulerTickWidth',
+  'rulerTickLength',
+  'rulerTickGap',
+  'rulerFontSize',
+] as const
+export type RulerSizeKey = (typeof RULER_SIZE_KEYS)[number]
+
+/** A ruler size: NaN/Infinity become the default, negatives clamp to 0. */
+export function clampRulerSize(key: RulerSizeKey, v: number): number {
+  return clampFinite(v, [0, Number.POSITIVE_INFINITY], UI_DEFAULTS[key])
+}
+
+/** Applies clampRulerSize to every ruler size, for paths that bypass the setters. */
+export function clampRulerSizes(ui: UIConfig): void {
+  for (const k of RULER_SIZE_KEYS) ui[k] = clampRulerSize(k, ui[k])
+}
+
 /** A layout inset as four finite, non-negative CSS px; anything else side becomes 0. */
 export function normalizeInset(v: unknown): [number, number, number, number] {
   const a = Array.isArray(v) ? v : []

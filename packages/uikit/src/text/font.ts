@@ -57,6 +57,8 @@ export function parseFont(raw: RawFontFile): UIKitFontMetrics {
   const glyphs = new Map<string, UIKitGlyph>()
   // Trim a wide range's padding to one texel, so a glyph's box stays near its
   // ink; the text shaders grow the quad again for edges and outlines.
+  // Coupled: the vertex shaders' `spare` (range/2 - 1 texels) restores exactly
+  // this trim, and textOverlay's haloOffsets assumes it. Change all three together.
   const trim = Math.max(0, atlas.distanceRange / 2 - 1)
   const trimEm = trim / atlas.size
   for (const glyph of raw.glyphs) {

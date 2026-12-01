@@ -74,6 +74,47 @@ test('meshCrosscutWidth is clamped by the constructor and a document', async () 
   ])
 })
 
+// The constructor and loadDocument bypass the ruler size setters too.
+test('ruler sizes are clamped by the constructor and a document', async () => {
+  const out: number[][] = []
+  for (const bad of [Number.NaN, -3]) {
+    const nv = new NiiVue({
+      backend: 'webgl2',
+      rulerWidth: bad,
+      rulerTickWidth: bad,
+      rulerTickLength: bad,
+      rulerTickGap: bad,
+      rulerFontSize: bad,
+    })
+    const sizes = () => [
+      nv.rulerWidth,
+      nv.rulerTickWidth,
+      nv.rulerTickLength,
+      nv.rulerTickGap,
+      nv.rulerFontSize,
+    ]
+    const fromCtor = sizes()
+    // Bypass the setters to write a document holding the bad values.
+    Object.assign(nv.model.ui, {
+      rulerWidth: bad,
+      rulerTickWidth: bad,
+      rulerTickLength: bad,
+      rulerTickGap: bad,
+      rulerFontSize: bad,
+    })
+    const doc = nv.serializeDocument()
+    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
+    out.push(fromCtor, sizes())
+  }
+  // NaN gives the defaults; -3 clamps to 0.
+  expect(out).toEqual([
+    [2, 0, 6, 12, 0],
+    [2, 0, 6, 12, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+  ])
+})
+
 test('a bad layoutInset is stored as zero sides (#494)', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   nv.layoutInset = null as never

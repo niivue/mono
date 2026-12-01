@@ -39,7 +39,7 @@ directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`
 - `pan2Dxyzmm` stays a world vector, turned per tile. Wheel and pinch zoom pass `zoomExtents`, because framed windows are centered on the volume, not the scene.
 - Use `panToShow` for follow behavior. `tileVisibleWindowMM` returns the world box around a framed window.
 - The crosshair stays on world axes, so the depth test hides what lies behind a tilted slice and `hiddenArmAlpha` redraws it faintly. Do not align it to the voxels: the hidden parts show that the slice is oblique.
-- `orientCubeMvp` (both backends, 3D and 2D cubes) takes the tile's camera, turn and `frame`. The cube mesh is mirrored, with world -y at its +y, so `cubeFrame` changes the frame's signs to match.
+- `sliceCompasses` (both backends) reads each drawn tile's `mvpMatrix` and `planeNormal`. The slice cuts the compass through its center, whose depth does not matter (the camera is orthographic). Cut along `planeNormal`, not the view direction: world-space slices of an oblique volume do not face the camera. Do not reuse the 3D cube's matrix: its mesh is mirrored and its depth reversed.
 - `isBoxTool` shapes are built on two world axes, so `interactions.ts` refuses new ones on a framed tile.
 
 ## Crosshair navigation

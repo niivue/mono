@@ -44,7 +44,7 @@ export const DEFAULT_PROP_ALLOWLIST: PropAllowlist = {
   // UI chrome
   isColorbarVisible: { kind: 'boolean', emitOnChange: true },
   isOrientCubeVisible: { kind: 'boolean', emitOnChange: true },
-  isOrientCube2DVisible: { kind: 'boolean', emitOnChange: true },
+  sliceCompassSize: { kind: 'number', emitOnChange: true },
   isOrientationTextVisible: { kind: 'boolean', emitOnChange: true },
   is3DCrosshairVisible: { kind: 'boolean', emitOnChange: true },
   isCrossLinesVisible: { kind: 'boolean', emitOnChange: true },

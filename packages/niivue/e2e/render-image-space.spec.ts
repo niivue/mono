@@ -126,16 +126,17 @@ const SCENES: Scene[] = [
     ],
   },
   {
-    // Cubes on 2D tiles: the world axes, turned and sheared as the slices are,
-    // and seen from the same side. The 3D cube stays off.
-    name: 'image-space-cubes',
-    size: [320, 320],
+    // Compasses on 2D tiles: cut by the slices, and turned and sheared as they
+    // are. In world space the slices do not face the camera. Large enough that
+    // the edge-on rings are a few pixels wide.
+    name: 'slice-compass',
+    size: [480, 480],
     options: {
       sliceType: 3,
       showRender: 1,
       multiplanarType: 2,
       sliceAlignment: 'image',
-      isOrientCube2DVisible: true,
+      sliceCompassSize: 5,
     },
     setup: async ({ nv, p }) => {
       await nv.loadVolumes([{ url: p.oblique() }])

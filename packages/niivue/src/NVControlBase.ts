@@ -1595,21 +1595,29 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Show a small orientation cube at the top right of each 2D slice. It shows
-   * the world axes: how a slice is tilted from them, and which side it is seen
-   * from (radiological axial slices show `I`, neurological ones `S`). On a
-   * sheared volume, image space (see `sliceAlignment`) skews the cube as it
-   * does the slice. Mosaics and very small tiles have no cube. Independent of
-   * `isOrientCubeVisible`, which is for the 3D render.
-   * @default `false`
-   * @example nv1.isOrientCube2DVisible = true
+   * Size of the ball compass at the top right of each 2D slice; 0 hides it. At
+   * 1, its rings are as wide as 5% of the shorter side of the smallest tile
+   * that shows one, kept to 24-40 CSS px. Other sizes multiply that, up to half
+   * that side. All compasses are the same size. Mosaics, custom tiles with
+   * `sliceMM`, tiles with a side under 120 CSS px and scenes without volumes
+   * have none.
+   *
+   * The compass shows the world axes: a letter at each end and a ring in each
+   * world plane. The slice cuts through its center, and like the crosshair, the
+   * parts behind the slice are faint, so a tilted slice shows which way it
+   * leans. The near letter is the side the slice is seen from: usually `I` for
+   * radiological axial slices and `S` for neurological ones; a single flip
+   * swaps them. On a sheared volume, image space (see `sliceAlignment`) skews
+   * the compass as it does the slice.
+   * @default `0`
+   * @example nv1.sliceCompassSize = 2
    */
-  get isOrientCube2DVisible(): boolean {
-    return this.model.ui.isOrientCube2DVisible
+  get sliceCompassSize(): number {
+    return this.model.ui.sliceCompassSize
   }
-  set isOrientCube2DVisible(v: boolean) {
-    this.model.ui.isOrientCube2DVisible = v
-    this.emit('change', { property: 'isOrientCube2DVisible', value: v })
+  set sliceCompassSize(v: number) {
+    this.model.ui.sliceCompassSize = v
+    this.emit('change', { property: 'sliceCompassSize', value: v })
     this.drawScene()
   }
 

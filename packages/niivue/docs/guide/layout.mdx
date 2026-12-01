@@ -97,11 +97,13 @@ nv.sliceAlignment = 'image' // default: 'world'
 - The crosshair follows the world axes, as in world mode. On an oblique slice it
   can look slanted, and the parts behind the slice are faint, which shows that
   the slice is not aligned to the world.
-- Edge letters show the real directions, such as `PI`.
-- `isOrientCube2DVisible` adds a small cube to each slice. It shows how the slice
-  is tilted from the world axes, and which side it is seen from: in axial
-  slices, `I` for radiological and `S` for neurological. It works in world mode
-  too. On a sheared volume in image mode, the cube is skewed as the slice is.
+- Edge letters show the nearest direction, such as `A`.
+- `sliceCompassSize = 2` adds a ball compass to each slice (0, the default,
+  hides it). Its rings lie in the world planes, and the parts behind the slice
+  are faint, so it shows how the slice is tilted. The near letter is the side
+  the slice is seen from: in axial slices, usually `I` for radiological and `S`
+  for neurological (a single flip swaps them). It works in world mode too. On a sheared volume in image mode,
+  the compass is skewed as the slice is.
 - New rectangle, ellipse and circle annotations cannot be drawn on these
   slices yet. Existing ones keep their world shape and can be edited.
   Annotation brushes with a radius over 1 mm are also shaped on the world axes.

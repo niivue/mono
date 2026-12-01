@@ -171,6 +171,11 @@ export const SETTINGS: readonly Setting[] = [
       min: 0,
     },
   ),
+  num(
+    'sliceCompassSize',
+    'The relative size of the compass on each 2D slice, such as 2; 0 hides it.',
+    { min: 0 },
+  ),
   num('crosshairGap', 'The gap at the centre of the crosshair, in pixels.', {
     min: 0,
   }),
@@ -257,10 +262,6 @@ export const SETTINGS: readonly Setting[] = [
   bool(
     'isOrientCubeVisible',
     'Whether the orientation cube is drawn in the render.',
-  ),
-  bool(
-    'isOrientCube2DVisible',
-    'Whether a small orientation cube is drawn on each 2D slice.',
   ),
   bool('isRulerVisible', 'Whether a ruler is drawn.'),
   bool('isMeasureUnitsVisible', 'Whether a slide measurement shows its unit.'),

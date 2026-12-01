@@ -3,7 +3,7 @@ import NiiVue from '../src/index.ts'
 const aboutBtn = document.getElementById('aboutBtn')
 const alignSelect = document.getElementById('alignSelect')
 const brushSlide = document.getElementById('brushSlide')
-const cubeCheck = document.getElementById('cubeCheck')
+const compassSlide = document.getElementById('compassSlide')
 const darkCheck = document.getElementById('darkCheck')
 const dragMode = document.getElementById('dragMode')
 const flipBtn = document.getElementById('flipBtn')
@@ -45,8 +45,8 @@ brushSlide.oninput = () => {
 followCheck.onchange = () => {
   nv1.isPanFollowingCrosshair = followCheck.checked
 }
-cubeCheck.onchange = () => {
-  nv1.isOrientCube2DVisible = cubeCheck.checked
+compassSlide.oninput = () => {
+  nv1.sliceCompassSize = Number(compassSlide.value)
 }
 radioCheck.onchange = () => {
   nv1.isRadiological = radioCheck.checked
@@ -69,8 +69,8 @@ aboutBtn.onclick = () => {
       'slices: angles and diagonal distances there are not true on screen, but ' +
       'saved measurements still are. Slices stay in place while you scroll. ' +
       'The crosshair follows the world axes and is faint behind a tilted ' +
-      'slice. The cubes show how each slice is tilted, and which side it is ' +
-      'seen from. ' +
+      'slice, as are the compasses, whose rings lie in the world planes. The ' +
+      'letter facing you is the side a slice is seen from. ' +
       'Drop a NIfTI file here to try your own scan.',
   )
 }
@@ -107,5 +107,5 @@ webgpuCheck.checked = nv1.backend === 'webgpu'
 alignSelect.onchange()
 sliceType.onchange()
 brushSlide.oninput()
-cubeCheck.onchange()
+compassSlide.oninput()
 await imageSelect.onchange()

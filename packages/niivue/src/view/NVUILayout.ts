@@ -37,18 +37,3 @@ export function orientCubePosition(
   if (sz < 5) return null
   return { x: 1.8 * sz, y: 1.8 * sz, sz }
 }
-
-/**
- * The smaller cube of a 2D tile, at its top right, clear of the orientation
- * text. Each edge (2 * sz) is 5% of the tile's shorter side, kept to 24-40 CSS
- * px so its letter can be read. Null on tiles too small for it.
- */
-export function orientCubePosition2D(
-  ltwh: number[],
-  dpr: number,
-): { x: number; y: number; sz: number } | null {
-  const side = Math.min(ltwh[2], ltwh[3])
-  if (side < 120 * dpr) return null
-  const sz = Math.min(Math.max(0.025 * side, 12 * dpr), 20 * dpr)
-  return { x: ltwh[2] - 1.8 * sz, y: ltwh[3] - 1.8 * sz, sz }
-}

@@ -122,7 +122,7 @@ export function shouldCullCylinder(cylIdx: number, sliceType: number): boolean {
  * parts behind it. Those parts are redrawn this faintly, as NiiVue 0.x did, so
  * each arm stays whole while the solid and faint halves still show the tilt.
  */
-const HIDDEN_ARM_ALPHA = 0.15
+export const HIDDEN_ARM_ALPHA = 0.15
 
 /**
  * Opacity for redrawing the arms a slice or the volume render hides, or 0 for

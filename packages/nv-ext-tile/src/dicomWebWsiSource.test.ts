@@ -164,6 +164,37 @@ describe('DicomWebWsiSource', () => {
     )
   })
 
+  test('native tiles: raw bytes of the exact size, less a pad byte', async () => {
+    const slide = await slideOf('bot', (o) => {
+      o['00020010'] = { vr: 'UI', Value: ['1.2.840.10008.1.2.1'] }
+      o['00280002'] = { vr: 'US', Value: [1] }
+      o['00280004'] = { vr: 'CS', Value: ['MONOCHROME2'] }
+      o['00280010'] = { vr: 'US', Value: [15] }
+      o['00280011'] = { vr: 'US', Value: [15] }
+    })
+    const s = await DicomWebWsiSource.open(slide, { seriesUrl: SERIES })
+    const { level, tile } = firstTile(s)
+    expect(level.codec).toBe('raw-gray')
+    const pixels = new Uint8Array(15 * 15).fill(7)
+    const padded = new Uint8Array(pixels.length + 1)
+    padded.set(pixels)
+    for (const body of [pixels, padded]) {
+      serve(() => part(body))
+      expect(await s.fetchTileBytes(level, tile, '')).toEqual(pixels)
+    }
+    expect(calls[0]?.headers.Accept).toBe(
+      'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1',
+    )
+    // Not multipart, and its first samples read "--".
+    const dashes = new Uint8Array(pixels.length).fill(0x2d)
+    serve(() => new Response(dashes))
+    expect(await s.fetchTileBytes(level, tile, '')).toEqual(dashes)
+    serve(() => part(JPEG))
+    await expect(s.fetchTileBytes(level, tile, '')).rejects.toThrow(
+      'WSI tile has 14 bytes, not 225',
+    )
+  })
+
   /** bot plus its second level, both without a stated transfer syntax. */
   async function twoLevels(): Promise<DicomJsonSlide> {
     const os = [await json('bot'), await json('bot-l1')]

@@ -6,6 +6,7 @@ import {
   instanceGeometry,
   MAX_SLIDE_TILES,
   NUMBER_KEYWORDS,
+  nativeCodec,
   REFUSED_SYNTAXES,
   Skip,
   type SlideIndex,
@@ -188,16 +189,15 @@ function readAttributes(o: unknown): WsiAttributes<DicomJsonIccProfile> {
   // A WADO-RS /metadata response states AvailableTransferSyntaxUID, not the
   // file meta TransferSyntaxUID; neither leaves '' for the source to resolve.
   // A transcoding server may list several: take the first a tile codec reads,
-  // else the first that is neither refused nor native (open reports it), else
-  // the first (the indexer skips it).
+  // else native (nativeCodec checks its layout), else the first not refused
+  // (open reports it), else the first (the indexer skips it).
   const available = text(
     get(o, 'AvailableTransferSyntaxUID', T.availableTransferSyntax),
   ).split('\\')
   a.text[T.transferSyntax] ||=
     available.find((ts) => Object.hasOwn(CODEC_BY_TRANSFER_SYNTAX, ts)) ??
-    available.find(
-      (ts) => !REFUSED_SYNTAXES.has(ts) && ts !== EXPLICIT_LITTLE,
-    ) ??
+    available.find((ts) => ts === EXPLICIT_LITTLE) ??
+    available.find((ts) => !REFUSED_SYNTAXES.has(ts)) ??
     (available[0] as string)
   for (const [tag, keyword] of Object.entries(NUMBER_KEYWORDS)) {
     const v = num(get(o, keyword, Number(tag)))
@@ -235,7 +235,7 @@ export function indexDicomWsiMetadata(
           `NumberOfFrames ${stated} is past the ${left} left of ${MAX_SLIDE_TILES} for one call`,
         )
       const g = instanceGeometry(a, left)
-      // Same reasons as a local file's: no tile codec reads native pixel data.
+      // Same reasons as a local file's.
       const ts = g.instance.transferSyntax
       if (REFUSED_SYNTAXES.has(ts))
         throw new Skip(
@@ -243,7 +243,7 @@ export function indexDicomWsiMetadata(
           `transfer syntax ${ts} is not explicit VR little endian`,
         )
       if (ts === EXPLICIT_LITTLE)
-        throw new Skip('uncompressed', 'native (uncompressed) pixel data')
+        g.instance.native = nativeCodec(g.instance, a.number)
       infos.push({ ...g, instance: { ...g.instance, input } })
       frames += g.frameCount
     } catch (err) {

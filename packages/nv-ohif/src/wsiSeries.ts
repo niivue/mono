@@ -23,7 +23,9 @@ export function wsiSeriesSlide(
   if (!slide) {
     const why = skipped[0]?.message
     return {
-      note: `This slide has no tiled (VOLUME) pyramid levels to display${why ? ` (${why})` : ''}.`,
+      note: why
+        ? `This slide cannot be displayed: ${why}.`
+        : 'This slide has no tiled (VOLUME) pyramid levels to display.',
     }
   }
   if (!seriesUrl)

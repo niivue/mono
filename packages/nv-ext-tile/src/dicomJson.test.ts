@@ -109,7 +109,7 @@ describe('indexDicomWsiMetadata', () => {
     expect(slide?.pixelSpacingMM).toBeUndefined()
   })
 
-  test('takes AvailableTransferSyntaxUID, leaves an unstated one empty, skips native', async () => {
+  test('takes AvailableTransferSyntaxUID, leaves an unstated one empty, skips unreadable native', async () => {
     const meta = await json('bot')
     delete meta['00020010']
     const ts = (v: Json) =>
@@ -131,6 +131,15 @@ describe('indexDicomWsiMetadata', () => {
       const v = { vr: 'UI', Value: [first, ok] }
       expect(ts({ ...meta, '00083002': v })).toBe(ok)
     }
+    // Readable native before an undecodable compressed syntax, in either order.
+    const grey = {
+      ...meta,
+      '00280002': { vr: 'US', Value: [1] },
+      '00280004': { vr: 'CS', Value: ['MONOCHROME2'] },
+    }
+    avail.Value = ['1.2.840.10008.1.2.4.201', '1.2.840.10008.1.2.1']
+    for (let i = 0; i < 2; i++, avail.Value.reverse())
+      expect(ts({ ...grey, '00083002': avail })).toBe('1.2.840.10008.1.2.1')
     const native = (uid: string) =>
       indexDicomWsiMetadata([
         { ...meta, '00083002': { vr: 'UI', Value: [uid] } },

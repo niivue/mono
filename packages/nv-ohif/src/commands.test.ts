@@ -78,6 +78,9 @@ function stubNiivue() {
     crosshairTargets,
     selectedAnnotations,
     drawScene() {},
+    getCrosshairPos: () => [0, 0, 0],
+    addEventListener() {},
+    removeEventListener() {},
     setCrosshairPos(position: [number, number, number]) {
       crosshairTargets.push(position)
     },

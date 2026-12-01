@@ -77,6 +77,7 @@ import {
   useAnnotationHistory,
   withdrawLastStep,
 } from './history'
+import { keepCrosshair } from './keepCrosshair'
 import { createMagnifyBinding } from './magnify'
 import { MeasurementData } from './measurementData'
 import {
@@ -200,21 +201,16 @@ export const DEFAULT_OPTIONS: Partial<NiiVueOptions> = {
 export type Status = { kind: 'idle' } | { kind: StatusKind; message: string }
 
 /**
- * The crosshair a load keeps: only on a reload of the display set shown (OHIF
- * keeps its UID on a metadata reload, as petSUV's), not on a switch to another,
- * even one split from the same series.
+ * Whether a load keeps the crosshair: only on a reload of the display set shown
+ * (OHIF keeps its UID on a metadata reload, as petSUV's), not on a switch to
+ * another, even one split from the same series.
  */
-export function keptCrosshair(
-  nv: {
-    volumes: readonly unknown[]
-    getCrosshairPos(): [number, number, number]
-  },
+export function keepsCrosshair(
+  nv: { volumes: readonly unknown[] },
   ds: OhifDisplaySet | undefined,
   shownUid: string | undefined,
-): [number, number, number] | undefined {
-  return nv.volumes[0] && shownUid && ds?.displaySetInstanceUID === shownUid
-    ? nv.getCrosshairPos()
-    : undefined
+): boolean {
+  return !!nv.volumes[0] && !!shownUid && ds?.displaySetInstanceUID === shownUid
 }
 
 /**
@@ -899,12 +895,20 @@ export function NiivueViewport(props: OhifViewportProps) {
     // nv.volumes desyncs from the empty overlays — the volume-gated Overlay button
     // would stay enabled on a WSI viewport and toggling it would stack volumes.
     const dropStaleVolumes = () => {
-      if (nv.volumes.length > 0) void nv.removeAllVolumes().catch(() => {})
+      if (nv.volumes.length > 0)
+        void keepCrosshair(nv, 'volumeRemoved', () =>
+          nv.removeAllVolumes(),
+        ).catch(() => {})
     }
 
     // If OHIF hung nothing, stay idle.
     const ds: OhifDisplaySet | undefined = displaySets[0]
-    const kept = keptCrosshair(nv, ds, shownDisplaySetRef.current)
+    const isReload = keepsCrosshair(nv, ds, shownDisplaySetRef.current)
+    // Read at the swap, not here: the crosshair can move while this loads.
+    const loadVolumes: NiiVue['loadVolumes'] = (volumes) =>
+      isReload
+        ? keepCrosshair(nv, 'volumeLoaded', () => nv.loadVolumes(volumes))
+        : nv.loadVolumes(volumes)
     setIsLoaded(false)
     setLoadedSeries(undefined)
     setLoadedBase(undefined)
@@ -948,8 +952,7 @@ export function NiivueViewport(props: OhifViewportProps) {
       // The last series' look; the orientation menu, where there is one, sets this one's.
       nv.volumeCinematic = { colormap: '', labelMode: 'none' }
       fillImageIds(ds, props.extensionManager)
-      if (kept) nv.setCrosshairPos(kept)
-      else centerCrosshair(nv)
+      if (!isReload) centerCrosshair(nv)
       const vol = nv.volumes[0]
       const suv = unitForDisplaySet(ds) === 'SUV'
       const step =
@@ -1000,7 +1003,7 @@ export function NiivueViewport(props: OhifViewportProps) {
       nv.prepareVolume({ ...direct, ...style, ...spec })
         .then(async (image) => {
           if (cancelled) return
-          await nv.loadVolumes([image])
+          await loadVolumes([image])
           if (cancelled) return
           // The view effect ran before any volume was open.
           nv.sliceType = openingSliceType(
@@ -1210,7 +1213,7 @@ export function NiivueViewport(props: OhifViewportProps) {
           converted.sliceFrames,
         )
         return loadConversion(
-          nv,
+          { prepareVolume: (v) => nv.prepareVolume(v), loadVolumes },
           viewportId,
           converted,
           { ...style, ...dicomSpec },
@@ -1233,6 +1236,8 @@ export function NiivueViewport(props: OhifViewportProps) {
             ds.isReconstructable,
           )
           seedWindowLevel(dicomSpec)
+          // A reload shows the first output; the crosshair may be in another.
+          if (converted.alternates) nv.setCrosshairPos(nv.getCrosshairPos())
         })
       })
       .catch((err) => {

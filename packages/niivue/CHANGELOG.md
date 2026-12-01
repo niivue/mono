@@ -1,3 +1,17 @@
+## 1.0.0-rc.249 (2026-12-01)
+
+### Features
+
+- **niivue:** a dragged arrow points at where the drag began ([3b663ae9](https://github.com/niivue/mono/commit/3b663ae9))
+
+### Fixes
+
+- **niivue:** keep thin 2D crosshair lines from vanishing ([cc52b3bb](https://github.com/niivue/mono/commit/cc52b3bb))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.248 (2026-12-01)
 
 ### Features

@@ -1,3 +1,21 @@
+## 1.0.0-rc.158 (2026-12-01)
+
+### Features
+
+- **nv-ext-tile:** uncompressed DICOMweb slide tiles ([5b36a191](https://github.com/niivue/mono/commit/5b36a191))
+
+### Fixes
+
+- **nv-ext-tile:** request DICOMweb JPEG tiles in their stored syntax ([3ee46903](https://github.com/niivue/mono/commit/3ee46903))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.249
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.157 (2026-12-01)
 
 ### Updated Dependencies

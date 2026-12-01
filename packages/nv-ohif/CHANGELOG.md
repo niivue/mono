@@ -1,3 +1,21 @@
+## 1.0.0-rc.291 (2026-12-01)
+
+### Features
+
+- **nv-ohif:** show uncompressed slides, and say why one cannot be shown ([e2fc1c8e](https://github.com/niivue/mono/commit/e2fc1c8e))
+- **nv-ohif:** a display set per optical path and focal plane ([373147e7](https://github.com/niivue/mono/commit/373147e7))
+- **niivue:** a dragged arrow points at where the drag began ([3b663ae9](https://github.com/niivue/mono/commit/3b663ae9))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.249
+- Updated nv-ext-drawing to 1.0.0-rc.251
+- Updated nv-ext-tile to 1.0.0-rc.158
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.290 (2026-12-01)
 
 ### Updated Dependencies

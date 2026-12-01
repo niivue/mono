@@ -54,6 +54,7 @@ import {
   buildPlaneOutline3DRenderData,
   mergeRenderData,
 } from '@/view/NVPlaneOutline'
+import { sliceCompasses } from '@/view/NVSliceCompass'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import * as NVUILayout from '@/view/NVUILayout'
@@ -83,6 +84,7 @@ import { maxBlendSliceDim } from './blendOverlays'
 import { BoxLineRenderer } from './boxLine'
 import { CinematicRenderer } from './cinematic'
 import { ColorbarRenderer } from './colorbar'
+import { CompassRenderer } from './compass'
 import { CrosshairRenderer } from './crosshair'
 import * as depthPick from './depthPick'
 import { FontRenderer } from './font'
@@ -184,6 +186,7 @@ export default class NVView {
   maxTextureDimension3D: number
   lineRenderer: WgpuLineRenderer
   boxLineRenderer: BoxLineRenderer
+  compassRenderer: CompassRenderer
   polygonRenderer: PolygonRenderer
   polygon3DRenderer: Polygon3DRenderer
   fontRenderer: FontRenderer
@@ -325,6 +328,7 @@ export default class NVView {
     // Render layer instances
     this.lineRenderer = new WgpuLineRenderer()
     this.boxLineRenderer = new BoxLineRenderer()
+    this.compassRenderer = new CompassRenderer()
     this.polygonRenderer = new PolygonRenderer()
     this.polygon3DRenderer = new Polygon3DRenderer()
     this.fontRenderer = new FontRenderer()
@@ -1101,21 +1105,7 @@ export default class NVView {
         tile.space !== 'global3d' &&
         tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
       ) {
-        const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-        const pan = NVSliceLayout.slicePanUV(md.scene.pan2Dxyzmm, tile.axCorSag)
-        const mvp2d = NVTransforms.calculateMvpMatrix2D(
-          ltwh,
-          screen.mnMM,
-          screen.mxMM,
-          tile.azimuth as number,
-          tile.elevation as number,
-          NVSliceLayout.isSliceMirrored(tile.axCorSag, md.layout),
-          md.volumes[0]?.obliqueRAS,
-          undefined,
-          pan,
-          true,
-          tile.clipRot,
-        )
+        const mvp2d = NVSliceLayout.sliceTileMatrices(md, tile, true)
         mvpMatrix = mvp2d[0]
         normalMatrix = mvp2d[2]
         rayDir = mvp2d[3]
@@ -1723,6 +1713,8 @@ export default class NVView {
           md.layout,
           md.ui.orientationTextPosition,
           ltwh,
+          undefined,
+          tile.frame,
         )) {
           labels.push(
             this.fontRenderer.buildText(
@@ -1738,6 +1730,11 @@ export default class NVView {
         }
       }
     } //for each screen slice (tile)
+    this.compassRenderer.draw(
+      device,
+      pass,
+      sliceCompasses(md, screenSlices, this._dpr, true),
+    )
     // Use full canvas for colormaps / lines / fonts ---
     pass.setViewport(0, 0, canvasWidth, canvasHeight, 0.0, 1.0)
     // Layer 3: Colormap bars (full-canvas; pipeline uses depthCompare: 'always')
@@ -2089,6 +2086,11 @@ export default class NVView {
     // Initialize render layer modules
     const dpr = effectiveDevicePixelRatio(this.forceDevicePixelRatio)
     await this.boxLineRenderer.init(
+      this.device,
+      this.preferredCanvasFormat,
+      msaaCount,
+    )
+    await this.compassRenderer.init(
       this.device,
       this.preferredCanvasFormat,
       msaaCount,
@@ -2819,6 +2821,7 @@ export default class NVView {
     // Destroy render layer modules
     this.lineRenderer.destroy()
     this.boxLineRenderer.destroy()
+    this.compassRenderer.destroy()
     this.polygonRenderer.destroy()
     this.polygon3DRenderer.destroy()
     this.fontRenderer.destroy()

@@ -26,6 +26,17 @@ export function isCircleTool(tool: AnnotationTool): boolean {
   return tool === 'circle' || tool === 'measureCircle'
 }
 
+/** Rectangles, ellipses and circles, which are built on two world axes. */
+export function isBoxTool(tool: AnnotationTool): boolean {
+  return (
+    isCircleTool(tool) ||
+    tool === 'ellipse' ||
+    tool === 'measureEllipse' ||
+    tool === 'rectangle' ||
+    tool === 'measureRect'
+  )
+}
+
 function generateEllipse(
   start: AnnotationPoint,
   end: AnnotationPoint,

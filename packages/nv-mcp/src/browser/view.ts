@@ -562,6 +562,8 @@ export interface View {
   isSagittalNoseLeft?: boolean | null
   /** Where 2D tiles draw orientation text. Absent before NiiVue had it. */
   orientationTextPosition?: 'edges' | 'corner'
+  /** What 2D slices line up with. Absent before NiiVue had it. */
+  sliceAlignment?: 'world' | 'image'
   /** Clockwise 2D turn (0/90/180/270) and on-screen flips. Absent before NiiVue had them. */
   rotation2D?: 0 | 90 | 180 | 270
   isFlipped2DHorizontal?: boolean

@@ -1215,6 +1215,32 @@
       "doc": null
     },
     {
+      "jsName": "sliceAlignment",
+      "pyName": "slice_alignment",
+      "tsType": "SliceAlignment",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "world",
+          "image"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
+      "jsName": "sliceCompassSize",
+      "pyName": "slice_compass_size",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
       "jsName": "sliceType",
       "pyName": "slice_type",
       "tsType": "number",

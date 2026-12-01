@@ -183,6 +183,7 @@ export type {
   RulerLabelStyle,
   RulerUnits,
   Rotation2D,
+  SliceAlignment,
   WheelZoomAnchor,
 } from './NVTypes'
 // Signal load options

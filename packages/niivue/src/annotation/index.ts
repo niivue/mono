@@ -34,6 +34,7 @@ import {
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
+  isBoxTool,
 } from './shapes'
 import {
   isOnSlice,
@@ -57,6 +58,7 @@ export {
   gridToSlice2D,
   hitTestControlPoint,
   isAnnotationErased,
+  isBoxTool,
   isMeasureTool,
   isOnSlice,
   isTwoLineShape,

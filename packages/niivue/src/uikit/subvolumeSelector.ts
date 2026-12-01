@@ -32,6 +32,10 @@ import {
 
 type Vec3 = [number, number, number]
 
+/** A box's world bounds and, when its voxels are known, their corners. */
+type OutlineBox = Pick<FocusBox, 'min' | 'max'> &
+  Partial<Pick<SubVolumeBox, 'cornersMM'>>
+
 /** The parts of NiiVue the selector picks and outlines with. */
 export interface SubvolumeSelectorHost extends UIKitHost {
   readonly volumes: NVImage[]
@@ -69,11 +73,13 @@ export interface UIKitSubvolumeSelectorOptions {
  * Canvas rects (backing-store px) of `box`'s cross-section on each 2D tile
  * whose plane cuts it, at least `minPx` wide and clipped to the tile.
  * shortcut: the plane is taken along its dominant normal axis, so an oblique
- * tile gets the box's axis-aligned slab, not its exact polygon.
+ * tile gets the box's axis-aligned slab, not its exact polygon. An image-space
+ * tile gets the bounds of the voxels themselves: it looks along the box's depth
+ * edges, so near and far corners land on the same point.
  */
 export function sliceOutlineRects(
   tiles: readonly SliceTile[],
-  box: Pick<FocusBox, 'min' | 'max'>,
+  box: OutlineBox,
   minPx: number,
 ): UIKitBox[] {
   const out: UIKitBox[] = []
@@ -81,21 +87,31 @@ export function sliceOutlineRects(
     const { mvpMatrix: mvp, planeNormal: n, planePoint: pp } = t
     const ltwh = t.leftTopWidthHeight
     if (!mvp || !n || !pp || !ltwh || t.axCorSag === SLICE_TYPE.RENDER) continue
-    const ax = [0, 1, 2]
-    const k = dominantAxis(n)
+    let points = t.frame && box.cornersMM
     // A slice on a voxel edge, as the first corner's own slice can be, sits
     // on the box face give or take float32 rounding.
-    if (pp[k] < box.min[k] - 1e-3 || pp[k] > box.max[k] + 1e-3) continue
-    const [u, v] = ax.filter((a) => a !== k)
+    if (points) {
+      const off = points.map((p) =>
+        [0, 1, 2].reduce((sum, r) => sum + n[r] * (p[r] - pp[r]), 0),
+      )
+      if (Math.min(...off) > 1e-3 || Math.max(...off) < -1e-3) continue
+    } else {
+      const k = dominantAxis(n)
+      if (pp[k] < box.min[k] - 1e-3 || pp[k] > box.max[k] + 1e-3) continue
+      const [u, v] = [0, 1, 2].filter((a) => a !== k)
+      points = [0, 1, 2, 3].map((c) => {
+        const mm: Vec3 = [0, 0, 0]
+        mm[k] = pp[k]
+        mm[u] = c & 1 ? box.max[u] : box.min[u]
+        mm[v] = c & 2 ? box.max[v] : box.min[v]
+        return mm
+      })
+    }
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
     let y1 = -Infinity
-    for (let c = 0; c < 4; c++) {
-      const mm: Vec3 = [0, 0, 0]
-      mm[k] = pp[k]
-      mm[u] = c & 1 ? box.max[u] : box.min[u]
-      mm[v] = c & 2 ? box.max[v] : box.min[v]
+    for (const mm of points) {
       const [x, y] = projectMMToCanvas(mm, mvp, ltwh)
       x0 = Math.min(x0, x)
       y0 = Math.min(y0, y)
@@ -133,7 +149,7 @@ export class UIKitSubvolumeSelector {
   private pickSeq = 0
   private depthPreview = false
   private host: SubvolumeSelectorHost | null = null
-  private shown: FocusBox | null = null
+  private shown: (FocusBox & OutlineBox) | null = null
   private readonly rects = new UIKitRectOverlay()
 
   constructor(options: UIKitSubvolumeSelectorOptions = {}) {
@@ -203,12 +219,7 @@ export class UIKitSubvolumeSelector {
       this.outline(null)
       return null
     }
-    this.outline({
-      min: box.minMM,
-      max: box.maxMM,
-      color: this.color,
-      thickness: this.thickness,
-    })
+    this.show(box)
     const selection = {
       ...box,
       subVolume: extractSubVolume(vol, box.voxelOrigin, box.voxelDims),
@@ -227,11 +238,16 @@ export class UIKitSubvolumeSelector {
     this.faint(box)
   }
 
-  private faint(box: Pick<SubvolumeSelection, 'minMM' | 'maxMM'>): void {
+  private faint(box: SubVolumeBox): void {
+    this.show(box, [this.color[0], this.color[1], this.color[2], 0.5])
+  }
+
+  private show(box: SubVolumeBox, color = this.color): void {
     this.outline({
       min: box.minMM,
       max: box.maxMM,
-      color: [this.color[0], this.color[1], this.color[2], 0.5],
+      cornersMM: box.cornersMM,
+      color,
       thickness: this.thickness,
     })
   }
@@ -265,7 +281,7 @@ export class UIKitSubvolumeSelector {
   }
 
   /** Show `box` on the slices and, unless exploded, the 3D render. */
-  private outline(box: FocusBox | null): void {
+  private outline(box: (FocusBox & OutlineBox) | null): void {
     const host = this.host
     if (!host) return
     this.shown = box
@@ -362,13 +378,7 @@ export class UIKitSubvolumeSelector {
       this.depthPreview = false
       const vol = host.volumes[0]
       const picked = vol && subVolumeBox(vol, face.a, face.b)
-      if (picked)
-        this.outline({
-          min: picked.minMM,
-          max: picked.maxMM,
-          color: this.color,
-          thickness: this.thickness,
-        })
+      if (picked) this.show(picked)
     }
   }
 

@@ -234,6 +234,11 @@ export default class NVModel {
       ...(options.isSagittalNoseLeft !== undefined && {
         isSagittalNoseLeft: options.isSagittalNoseLeft,
       }),
+      ...(options.sliceAlignment !== undefined && {
+        sliceAlignment: NVConstants.normalizeSliceAlignment(
+          options.sliceAlignment,
+        ),
+      }),
       ...(options.rotation2D !== undefined && {
         rotation2D: NVConstants.normalizeRotation2D(options.rotation2D),
       }),
@@ -303,6 +308,9 @@ export default class NVModel {
       }),
       ...(options.crosshairWidth !== undefined && {
         crosshairWidth: options.crosshairWidth,
+      }),
+      ...(options.sliceCompassSize !== undefined && {
+        sliceCompassSize: options.sliceCompassSize,
       }),
       ...(options.fontColor !== undefined && { fontColor: options.fontColor }),
       ...(options.fontScale !== undefined && { fontScale: options.fontScale }),

@@ -123,6 +123,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `tileMargin` | Prop | No | |
 | `isRadiological` | Prop | No | Flip left/right |
 | `isSagittalNoseLeft` | Prop | No | Sagittal nose direction: `true` left, `false` right, `null` (default) follows `isRadiological` |
+| `sliceAlignment` | Prop | No | What 2D slices line up with: `'world'` (default) or `'image'`, the background volume's voxel grid. Mosaic, custom, multi-instance, 3D and mesh-only views stay in world space |
 | `rotation2D` | Prop | No | Clockwise turn of 2D slice tiles, rounded to the nearest quarter turn and stored as 0/90/180/270 |
 | `isFlipped2DHorizontal` / `isFlipped2DVertical` | Prop | No | Mirror 2D slice tiles on screen, after `rotation2D` (view from behind: meshes show their far side) |
 | `rotate2D(quarterTurns)` / `flip2D(axis)` | Method | No | Turn (positive = clockwise) or mirror (`'horizontal'` / `'vertical'`) 2D slice tiles relative to the current screen view |
@@ -146,6 +147,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `fontColor`, `fontScale`, `fontMinSize` | Prop | |
 | `selectionBoxColor`, `measureLineColor`, `measureTextColor` | Prop | |
 | `rulerWidth` | Prop | |
+| `sliceCompassSize` | Prop | Compass on 2D slices; 0 (default) hides it |
 | `rulerTickWidth`, `rulerTickLength`, `rulerTickGap` | Prop | measurement ruler ticks |
 | `rulerLabelStyle`, `rulerFontSize` | Prop | measurement ruler text: boxed or along the line, and its size |
 | `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | 4D graph styling |
@@ -290,7 +292,8 @@ All flat keys; mirrors the prop list above. Grouping (from source):
   `isClipPlaneCutaway`.
 - **Layout**: `sliceType`, `mosaicString`, `showRender`, `multiplanarType`,
   `heroFraction`, `heroSliceType`, `isEqualSize`, `isMosaicCentered`,
-  `tileMargin`, `isRadiological`, `isSagittalNoseLeft`, `rotation2D`,
+  `tileMargin`, `isRadiological`, `isSagittalNoseLeft`, `sliceAlignment`,
+  `rotation2D`,
   `isFlipped2DHorizontal`, `isFlipped2DVertical`, `customLayout`.
 - **UI**: all §6 props.
 - **Volume**: all §7 props.

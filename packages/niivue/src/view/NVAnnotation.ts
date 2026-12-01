@@ -2,6 +2,7 @@ import type { LineData } from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
 import {
   isOnSlice,
+  mmToSlice2D,
   slice2DToMM,
   slice2DToMMOnPlane,
 } from '@/annotation/sliceProjection'
@@ -102,7 +103,12 @@ function buildBrushCursor(
         ptMM[1] += dx
         ptMM[2] += dy
       } // SAGITTAL
-      circleCanvas.push(projectMMToCanvas(ptMM, mvp, ltwh))
+      // As strokes do, follow the slice. World tiles look along the dropped
+      // axis, so there it changes nothing.
+      const onSlice = tile.frame
+        ? slice2DToMMOnPlane(mmToSlice2D(ptMM, sliceType), sliceType, pn, pp)
+        : ptMM
+      circleCanvas.push(projectMMToCanvas(onSlice, mvp, ltwh))
     }
 
     for (let i = 0; i < CURSOR_SEGMENTS; i++) {

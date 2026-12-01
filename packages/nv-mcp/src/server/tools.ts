@@ -24,6 +24,7 @@ import {
   ROTATIONS,
   SAGITTAL_NOSE_NAMES,
   SHOW_RENDER_NAMES,
+  SLICE_ALIGNMENT_NAMES,
   SLICE_NAMES,
   type ViewState,
 } from '../views'
@@ -626,6 +627,12 @@ export const CORE_SCHEMAS = {
       .optional()
       .describe(
         'Where 2D slices draw their orientation letters: edges (a letter mid-left and mid-top) or corner (one label such as RS at the top-left, which keeps the letters off the brain on short, wide tiles).',
+      ),
+    slice_alignment: z
+      .enum(SLICE_ALIGNMENT_NAMES)
+      .optional()
+      .describe(
+        "What 2D slices line up with: world (the default) looks along the world axes, so oblique scans look turned; image lines up with the background volume's voxel grid, so slices and voxels are rectangles, even if the scan is sheared. Mosaics and custom layouts always use world.",
       ),
     rotation: z
       .literal(ROTATIONS)

@@ -1582,8 +1582,7 @@ function pinchPointer(
   const camera = pinchCamera(
     pinch,
     touchDistance(touches),
-    ctrl.model.extentsMin,
-    ctrl.model.extentsMax,
+    ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
     ctrl.model.interaction.isYoked3DTo2DZoom,
   )
   if (camera.pan2Dxyzmm) {
@@ -2252,8 +2251,16 @@ export function initInteraction(ctrl: NiiVue): void {
           // (isClickToPlace), ahead of a selected shape's control points; elsewhere it drops it.
           const parked = ctrl._annotationClickStart
           ctrl._annotationClickStart = null
+          const selTile = (ctrl.view?.screenSlices ?? [])[
+            ctrl.activeTileHit.tileIndex
+          ]
+          // ponytail: boxes and circles are built on world axes, so they would
+          // look turned or stretched in image space. Allow them once shapes
+          // store their in-plane directions.
+          const isRefused = !!selTile?.frame && Annotation.isBoxTool(tool)
           ctrl._annotationClickResumed =
             !!parked &&
+            !isRefused &&
             parked.sliceType === sliceType &&
             isOnSliceOf(ctrl, parked.anchorMM, mm, depthDim)
           if (parked && ctrl._annotationClickResumed) {
@@ -2286,9 +2293,6 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           }
           // Hit-test existing shape annotations for selection
-          const selTile = (ctrl.view?.screenSlices ?? [])[
-            ctrl.activeTileHit.tileIndex
-          ]
           const selTolerance = computeTolerance(ctrl.model)
           for (const ann of ctrl.model.annotations) {
             if (!ann.shape) continue
@@ -2309,6 +2313,11 @@ export function initInteraction(ctrl: NiiVue): void {
           }
           // No selection hit — clear selection and start a new shape.
           ctrl.model._annotationSelection = null
+          if (isRefused) {
+            log.warn(`${tool}: not available when sliceAlignment is 'image'`)
+            ctrl.drawScene()
+            return
+          }
           ctrl._annotationShapeStart = pt2d
           ctrl._annotationPressClient = [evt.clientX, evt.clientY]
           startAnnotationDrag(ctrl, evt)
@@ -3348,8 +3357,7 @@ export function initInteraction(ctrl: NiiVue): void {
           ctrl.model.scene.pan2Dxyzmm,
           zoom,
           mm,
-          ctrl.model.extentsMin,
-          ctrl.model.extentsMax,
+          ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
         )
         ctrl.model.scene.pan2Dxyzmm[3] = zoom
         ctrl.model.scene.pan2Dxyzmm[0] = pan[0]

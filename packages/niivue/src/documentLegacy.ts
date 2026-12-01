@@ -224,6 +224,13 @@ export function convertLegacyDocument(
         'orientationTextPosition',
         v === true ? 'corner' : 'edges',
       )
+    } else if (k === 'isSliceMM') {
+      setGroup(
+        groups,
+        'layout',
+        'sliceAlignment',
+        v === false ? 'image' : 'world',
+      )
     } else if (OPT_MAP[k]) {
       const [group, key] = OPT_MAP[k]
       setGroup(groups, group as string, key, v)
@@ -233,6 +240,10 @@ export function convertLegacyDocument(
   }
   if (unmapped.length > 0) {
     warnings.push(`${unmapped.length} opts not mapped: ${unmapped.join(', ')}`)
+  }
+  // Classic filled a missing `isSliceMM` with its default, false
+  if (!('isSliceMM' in opts)) {
+    setGroup(groups, 'layout', 'sliceAlignment', 'image')
   }
   // Classic filled a missing `sagittalNoseLeft` with its default, false (nose
   // right) whatever the radiological setting. Ours leaves it null, which under

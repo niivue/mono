@@ -77,6 +77,14 @@ export const ORIENTATION_TEXT_NAMES = ['edges', 'corner'] as const
 
 export type OrientationTextName = (typeof ORIENTATION_TEXT_NAMES)[number]
 
+/**
+ * What 2D slices line up with, by NiiVue's `sliceAlignment`: the `world` axes,
+ * or the voxel grid of the background `image`.
+ */
+export const SLICE_ALIGNMENT_NAMES = ['world', 'image'] as const
+
+export type SliceAlignmentName = (typeof SLICE_ALIGNMENT_NAMES)[number]
+
 /** NiiVue's `rotation2D`: clockwise screen turns of 2D slice tiles, in degrees. */
 export const ROTATIONS = [0, 90, 180, 270] as const
 
@@ -103,6 +111,8 @@ export interface ViewState {
   sagittalNose?: SagittalNoseName
   /** Where the orientation text goes, when the page's NiiVue can say. */
   orientationText?: OrientationTextName
+  /** What 2D slices line up with, when the page's NiiVue can say. */
+  sliceAlignment?: SliceAlignmentName
   /** The 2D turn and screen flips, when the page's NiiVue has them. */
   rotation?: Rotation
   flipHorizontal?: boolean

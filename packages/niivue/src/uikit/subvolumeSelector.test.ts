@@ -116,6 +116,32 @@ describe('sliceOutlineRects', () => {
     ])
   })
 
+  it('fits the voxels, not their world box, on an image-space slice', () => {
+    // A 40 x 10 x 8 voxel box turned 30 degrees in plane. The tile shows it
+    // level, so its outline is the box itself.
+    const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)]
+    const turned = mvp.slice()
+    turned.set([c / 64, -s / 64], 0)
+    turned.set([s / 64, c / 64], 4)
+    const cornersMM = [0, 1, 2, 3, 4, 5, 6, 7].map((i): Vec3 => {
+      const [x, y] = [i & 1 ? 20 : -20, i & 2 ? 5 : -5]
+      return [c * x - s * y, s * x + c * y, i & 4 ? 4 : -4]
+    })
+    const at = (f: (...v: number[]) => number): Vec3 =>
+      [0, 1, 2].map((r) => f(...cornersMM.map((p) => p[r]))) as Vec3
+    const box = { min: at(Math.min), max: at(Math.max), cornersMM }
+    const tile = {
+      ...axial,
+      mvpMatrix: turned,
+      frame: {},
+    } as unknown as SliceTile
+    const [rect] = sliceOutlineRects([tile], box, 0)
+    expect(rect.width).toBeCloseTo(40, 3)
+    expect(rect.height).toBeCloseTo(10, 3)
+    const missed = { ...tile, planePoint: [0, 0, 5] } as SliceTile
+    expect(sliceOutlineRects([missed], box, 0)).toEqual([])
+  })
+
   it('skips a slice that misses the box, grows a tiny one, clips to the tile', () => {
     expect(
       sliceOutlineRects([axial], { min: [0, 0, 1], max: [5, 5, 3] }, 0),
@@ -281,6 +307,9 @@ describe('UIKitSubvolumeSelector.attach', () => {
     canvas.dispatchEvent(axial())
     await settle()
     expect(got[0]?.voxelDims).toEqual([4, 4, 1])
+    const corners = got[0]?.cornersMM
+    expect(corners).toHaveLength(8)
+    expect(host.focusBox).toMatchObject({ cornersMM: corners })
     // Hovering the coronal view previews the depth, fainter.
     host.canvasToMM = () => vox(2, 2, 7)
     canvas.dispatchEvent(coronal('pointermove'))
@@ -290,6 +319,7 @@ describe('UIKitSubvolumeSelector.attach', () => {
     canvas.dispatchEvent(rightClick('pointermove', { clientX: 5 }))
     expect(host.focusBox?.color[3]).toBe(1)
     expect(host.focusBox?.max[2]).toBe(-23)
+    expect(host.focusBox).toMatchObject({ cornersMM: corners })
     host.canvasToMM = () => vox(2, 2, 6)
     canvas.dispatchEvent(coronal())
     expect(got[1]?.voxelOrigin).toEqual([1, 2, 3])

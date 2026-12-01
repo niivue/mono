@@ -389,6 +389,7 @@ import type {
   LayoutConfig,
   MeshRenderConfig,
   Rotation2D,
+  SliceAlignment,
   UIConfig,
   VolumeRenderConfig,
 } from '@/NVTypes'
@@ -428,6 +429,7 @@ export const LAYOUT_DEFAULTS: LayoutConfig = {
   inset: [0, 0, 0, 0],
   isRadiological: false,
   isSagittalNoseLeft: null,
+  sliceAlignment: 'world',
   rotation2D: 0,
   isFlipped2DHorizontal: false,
   isFlipped2DVertical: false,
@@ -454,6 +456,7 @@ export const UI_DEFAULTS: UIConfig = {
   crosshairColorPerAxis: [],
   crosshairGap: 10,
   crosshairWidth: 2,
+  sliceCompassSize: 0,
   fontColor: [0.5, 0.5, 0.5, 1],
   fontScale: 0.4,
   fontMinSize: 13,
@@ -605,6 +608,11 @@ export function normalizeInset(v: unknown): [number, number, number, number] {
  */
 export function normalizeRotation2D(v: unknown): Rotation2D {
   return ((((Math.round(Number(v) / 90) % 4) + 4) % 4) * 90 || 0) as Rotation2D
+}
+
+/** `'image'`, or `'world'` for anything else. */
+export function normalizeSliceAlignment(v: unknown): SliceAlignment {
+  return v === 'image' ? 'image' : 'world'
 }
 
 /** Ray-march samples per voxel, clamped to [1, 4]; non-finite gives the default. */

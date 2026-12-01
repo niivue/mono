@@ -30,6 +30,18 @@ for exact equality** (0.4 returns 0.40000000596). `stepZoom2D`
 round-trip made the equality unreachable, jamming the wheel zoom at 0.4 in both
 directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`.
 
+### Image-space slices (`sliceAlignment: 'image'`)
+
+`math/sliceFrame.ts` makes one frame per volume. It maps the voxel axes onto X, Y and Z and keeps their mm lengths, so slices and voxels are rectangles, every slice lands in the same place, and one matrix serves them all. Without shear the mapping is a rotation. With shear it straightens the grid, so angles and diagonal distances on sheared planes are not true on screen: measure in world mm, never in aligned mm. Do not recenter a rigid camera per slice instead: the tiles share one pan, so zoom would stay anchored in one tile only.
+
+- `fitSlicesFromModel` gives the unchanged layout code the frame's box as its extents, so tiles share one mm scale along the voxel axes. Then each 2D tile gets `tile.frame`. No frame means world space. Mosaic, custom, multi-instance and mesh-only layouts never get one. `fitSceneDepth` then widens only the depth, so meshes beyond the volume are not clipped.
+- Build 2D matrices only with `sliceTileMatrices` (both backends and picking) and read pan only with `tilePanUV`. `screen.mnMM`/`mxMM` of a framed tile are aligned mm, not world mm.
+- `pan2Dxyzmm` stays a world vector, turned per tile. Wheel and pinch zoom pass `zoomExtents`, because framed windows are centered on the volume, not the scene.
+- Use `panToShow` for follow behavior. `tileVisibleWindowMM` returns the world box around a framed window.
+- The crosshair stays on world axes, so the depth test hides what lies behind a tilted slice and `hiddenArmAlpha` redraws it faintly. Do not align it to the voxels: the hidden parts show that the slice is oblique.
+- `sliceCompasses` (both backends) reads each drawn tile's `mvpMatrix` and `planeNormal`. The slice cuts the compass through its center, whose depth does not matter (the camera is orthographic). Cut along `planeNormal`, not the view direction: world-space slices of an oblique volume do not face the camera. Do not reuse the 3D cube's matrix: its mesh is mirrored and its depth reversed.
+- `isBoxTool` shapes are built on two world axes, so `interactions.ts` refuses new ones on a framed tile.
+
 ## Crosshair navigation
 
 **`moveCrosshairInVox(di, dj, dk)`**: Steps crosshair by discrete voxels in RAS-resampled ijk space. Snaps to voxel centers via mm→vox (rounded)→mm round-trip.
@@ -97,7 +109,7 @@ bar's unit for both; mosaic render tiles get the bar from their own screen
 bounds, and `global3d` tiles get none (their camera is perspective, owner
 decision).
 
-**`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
+**`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds; aligned mm with a `frame`), `frame` (image-space slices only), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
 
 ### Single-slice canvas fill (`isSingleViewFillCanvas`, default **true**)
 

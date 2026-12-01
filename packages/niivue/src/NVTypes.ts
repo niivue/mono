@@ -756,6 +756,13 @@ export type CustomLayoutTile = {
 /** Clockwise quarter turns of a 2D slice tile, in degrees. */
 export type Rotation2D = 0 | 90 | 180 | 270
 
+/**
+ * What 2D slice tiles line up with. `'world'` looks along a world axis, so the
+ * slices of an oblique volume look turned and foreshortened. `'image'` lines up
+ * with the background volume's voxel grid.
+ */
+export type SliceAlignment = 'world' | 'image'
+
 export type LayoutConfig = {
   sliceType: number
   mosaicString: string
@@ -780,6 +787,8 @@ export type LayoutConfig = {
    * their historic orientation until this is set.
    */
   isSagittalNoseLeft: boolean | null
+  /** What 2D slice tiles line up with (see {@link SliceAlignment}). */
+  sliceAlignment: SliceAlignment
   /**
    * Clockwise screen rotation of 2D slice tiles, applied after
    * `isRadiological` / `isSagittalNoseLeft`. Render tiles are unaffected.
@@ -855,6 +864,7 @@ export type UIConfig = {
    * hides the crosshair.
    */
   crosshairWidth: number
+  sliceCompassSize: number
   fontColor: number[]
   fontScale: number
   fontMinSize: number
@@ -1433,6 +1443,8 @@ export type NiiVueOptions = {
   layoutInset?: [number, number, number, number]
   isRadiological?: boolean
   isSagittalNoseLeft?: boolean | null
+  /** What 2D slice tiles line up with. Default 'world'. */
+  sliceAlignment?: SliceAlignment
   /** Degrees, rounded to the nearest quarter turn (0, 90, 180 or 270). */
   rotation2D?: number
   isFlipped2DHorizontal?: boolean
@@ -1464,6 +1476,7 @@ export type NiiVueOptions = {
    * hides the crosshair.
    */
   crosshairWidth?: number
+  sliceCompassSize?: number
   fontColor?: number[]
   fontScale?: number
   fontMinSize?: number

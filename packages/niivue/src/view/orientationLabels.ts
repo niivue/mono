@@ -1,13 +1,23 @@
+import type { SliceFrame } from '@/math/sliceFrame'
 import type { OrientationTextPosition } from '@/NVTypes'
 import {
   isSliceMirrored,
   type SliceOrientationSettings,
   slice2DTransform,
+  tileAxisDirections,
 } from './NVSliceLayout'
+
+/** The letter of the world axis nearest to a direction. */
+function nearestLetter(direction: number[]): string {
+  const sizes = direction.map(Math.abs)
+  const axis = sizes.indexOf(Math.max(...sizes))
+  return ['RL', 'AP', 'SI'][axis][direction[axis] < 0 ? 1 : 0]
+}
 
 /**
  * The anatomical direction at each edge of a 2D slice tile, as the single
- * letters the orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`).
+ * letters the orientation text draws (`L`/`R`, `A`/`P`, `S`/`I`). On a tilted
+ * image-space tile, each is the nearest direction.
  */
 export type SliceEdgeLabels = {
   left: string
@@ -31,13 +41,16 @@ export type SliceEdgeLabels = {
 export function sliceEdgeLabels(
   axCorSag: number,
   layout: SliceOrientationSettings,
+  frame?: SliceFrame,
 ): SliceEdgeLabels | null {
   // [-U, +U, +V, -V] letters: left, right, top, bottom when unmirrored
-  const letters = [
-    ['L', 'R', 'A', 'P'],
-    ['L', 'R', 'S', 'I'],
-    ['P', 'A', 'S', 'I'],
-  ][axCorSag]
+  const letters = frame
+    ? tileAxisDirections(axCorSag, frame).map(nearestLetter)
+    : [
+        ['L', 'R', 'A', 'P'],
+        ['L', 'R', 'S', 'I'],
+        ['P', 'A', 'S', 'I'],
+      ][axCorSag]
   if (!letters) return null
   const [lo, hi, top, bottom] = letters
   const mirrored = isSliceMirrored(axCorSag, layout)
@@ -82,8 +95,9 @@ export function orientationTextPlacements(
   position: OrientationTextPosition,
   ltwh: ArrayLike<number>,
   margin = 4,
+  frame?: SliceFrame,
 ): OrientationTextPlacement[] {
-  const edges = sliceEdgeLabels(axCorSag, layout)
+  const edges = sliceEdgeLabels(axCorSag, layout, frame)
   if (!edges) return []
   const [left, top, width, height] = [ltwh[0], ltwh[1], ltwh[2], ltwh[3]]
   if (position === 'corner') {

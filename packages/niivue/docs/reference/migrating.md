@@ -62,7 +62,7 @@ Complete mapping from old property names/locations to new API.
 | `isRuler` | `ui.isRulerVisible` | `nv1.isRulerVisible` |
 | `isCrossLines` | `ui.isCrossLinesVisible` | `nv1.isCrossLinesVisible` |
 | `isLegend` | `ui.isLegendVisible` | `nv1.isLegendVisible` |
-| `isSliceMM` | none | none: 1.0 always draws slices in world space (equivalent to `isSliceMM: true`); image space is not supported |
+| `isSliceMM` | `layout.sliceAlignment` | `nv1.sliceAlignment`: `'world'` (default, like `true`) or `'image'` (like `false`, the 0.6x default). `convert:legacy` maps both, and a missing value becomes `'image'` |
 | `showMeasureUnits` | `ui.isMeasureUnitsVisible` | `nv1.isMeasureUnitsVisible` |
 | `crosshairColor` | `ui.crosshairColor` | `nv1.crosshairColor` |
 | `crosshairGap` | `ui.crosshairGap` | `nv1.crosshairGap` |
@@ -168,6 +168,7 @@ Complete mapping from old property names/locations to new API.
 | `setVolumeRenderIllumination(v)` with `v < 0` (the 0.6 "slices" render) | `nv1.volumeRenderMode = VOLUME_RENDER_MODE.SLICES` |
 | `setRadiologicalConvention(v)` | `nv1.isRadiological = v` |
 | `setCornerOrientationText(v)` | `nv1.orientationTextPosition = v ? 'corner' : 'edges'` |
+| `setSliceMM(v)` | `nv1.sliceAlignment = v ? 'world' : 'image'` |
 | `setSliceType(v)` | `nv1.sliceType = v` |
 | `setCrosshairColor(v)` | `nv1.crosshairColor = v` |
 | `setRenderAzimuthElevation(a, e)` | `nv1.azimuth = a; nv1.elevation = e` |

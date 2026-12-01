@@ -54,6 +54,7 @@ import {
   buildPlaneOutline3DRenderData,
   mergeRenderData,
 } from '@/view/NVPlaneOutline'
+import { sliceCompasses } from '@/view/NVSliceCompass'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import * as NVUILayout from '@/view/NVUILayout'
@@ -82,6 +83,7 @@ import { GLBench } from './bench'
 import { BoxLineRenderer } from './boxLine'
 import { CinematicRenderer } from './cinematic'
 import { ColorbarRenderer } from './colorbar'
+import { CompassRenderer } from './compass'
 import { CrosshairRenderer } from './crosshair'
 import { FontRenderer } from './font'
 import { blendOver } from './glUtil'
@@ -130,6 +132,7 @@ export default class NVGlview {
   volumeRenderer: VolumeRenderer
   lineRenderer: GlLineRenderer
   boxLineRenderer: BoxLineRenderer
+  compassRenderer: CompassRenderer
   polygonRenderer: PolygonRenderer
   polygon3DRenderer: Polygon3DRenderer
   fontRenderer: FontRenderer
@@ -255,6 +258,7 @@ export default class NVGlview {
     this.volumeRenderer = new VolumeRenderer(defaultMatcap(options.matcaps))
     this.lineRenderer = new GlLineRenderer()
     this.boxLineRenderer = new BoxLineRenderer()
+    this.compassRenderer = new CompassRenderer()
     this.polygonRenderer = new PolygonRenderer()
     this.polygon3DRenderer = new Polygon3DRenderer()
     this.fontRenderer = new FontRenderer()
@@ -338,6 +342,7 @@ export default class NVGlview {
       `WebGL2 ${renderer} :: ${vendor} - maxTexture 2D:${this.max2D} 3D:${this.max3D} antiAlias:${this.isAntiAlias}`,
     )
     this.boxLineRenderer.init(gl)
+    this.compassRenderer.init(gl)
     this.polygonRenderer.init(gl)
     this.polygon3DRenderer.init(gl)
     this.colorbarRenderer.init(gl)
@@ -815,22 +820,11 @@ export default class NVGlview {
         tile.space !== 'global3d' &&
         tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
       ) {
-        const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-        const pan = NVSliceLayout.slicePanUV(md.scene.pan2Dxyzmm, tile.axCorSag)
-        ;[mvpMatrix, , normalMatrix, rayDir] =
-          NVTransforms.calculateMvpMatrix2D(
-            ltwh,
-            screen.mnMM,
-            screen.mxMM,
-            tile.azimuth as number,
-            tile.elevation as number,
-            NVSliceLayout.isSliceMirrored(tile.axCorSag, md.layout),
-            md.volumes[0]?.obliqueRAS,
-            undefined,
-            pan,
-            false,
-            tile.clipRot,
-          )
+        ;[mvpMatrix, , normalMatrix, rayDir] = NVSliceLayout.sliceTileMatrices(
+          md,
+          tile,
+          false,
+        )
         // Cache MVP and plane equation for fast interactive picking
         tile.mvpMatrix = mat4.clone(mvpMatrix as mat4)
         if (md.tex2mm) {
@@ -1362,6 +1356,8 @@ export default class NVGlview {
           md.layout,
           md.ui.orientationTextPosition,
           ltwh,
+          undefined,
+          tile.frame,
         )) {
           labels.push(
             this.fontRenderer.buildText(
@@ -1377,6 +1373,11 @@ export default class NVGlview {
         }
       }
     }
+    this.compassRenderer.draw(
+      gl,
+      sliceCompasses(md, screenSlices, this._dpr, false),
+      [bx, fullCanvasH - by],
+    )
     // Reset viewport to bounds region for colormaps/overlays
     gl.viewport(bx, glBoundsY, canvasWidth, canvasHeight)
     // Layer 3: Colormap bars
@@ -1910,6 +1911,7 @@ export default class NVGlview {
     this.volumeRenderer.destroy()
     this.lineRenderer.destroy()
     this.boxLineRenderer.destroy()
+    this.compassRenderer.destroy()
     this.polygonRenderer.destroy()
     this.polygon3DRenderer.destroy()
     this.fontRenderer.destroy()

@@ -171,6 +171,11 @@ export const SETTINGS: readonly Setting[] = [
       min: 0,
     },
   ),
+  num(
+    'sliceCompassSize',
+    'The relative size of the compass on each 2D slice, such as 2; 0 hides it.',
+    { min: 0 },
+  ),
   num('crosshairGap', 'The gap at the centre of the crosshair, in pixels.', {
     min: 0,
   }),

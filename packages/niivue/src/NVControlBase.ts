@@ -95,6 +95,7 @@ import {
   NUM_CLIP_PLANE,
   normalizeInset,
   normalizeRotation2D,
+  normalizeSliceAlignment,
   normalizeVolumeRenderMode,
   type OVERLAY_ALPHA_BLEND,
   type OVERLAY_COLOR_BLEND,
@@ -161,6 +162,7 @@ import type {
   SaveVolumeOptions,
   SignalAnnotation,
   SignalSidecar,
+  SliceAlignment,
   SyncOpts,
   VectorAnnotation,
   ViewHitTest,
@@ -1207,7 +1209,9 @@ export default class NiiVue extends EventTarget {
    * {@link hitTest}), orientation (`axCorSag`; `SLICE_TYPE.RENDER` marks the
    * 3D tile) and, for 2D slice tiles after their first draw, the cached
    * projection geometry (`mvpMatrix`, `planeNormal`, `planePoint`) used by
-   * {@link mmToCanvas}/{@link canvasToMM}.
+   * {@link mmToCanvas}/{@link canvasToMM}. A tile with a `frame` follows the
+   * image grid (`sliceAlignment: 'image'`): its `screen` bounds are in the
+   * frame's aligned space, not world mm.
    *
    * Each entry is a deep copy (every nested field, including `screen`,
    * `crossLines` and the geometry arrays), so the snapshot stays coherent
@@ -1411,6 +1415,34 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * What 2D slice tiles line up with. `'world'` looks along a world axis, so
+   * the slices of an oblique volume look turned and foreshortened. `'image'`
+   * lines up with the background volume's voxel grid: slices and voxels are
+   * rectangles of their physical size, and slices stay in place while
+   * scrolling. If the grid is sheared (e.g. a gantry-tilted CT), this straightens
+   * it, so angles and diagonal distances on sheared slices are not true on
+   * screen. Measured values still are. Mosaic, custom, multi-instance, 3D and
+   * mesh-only views ignore this. New rectangle, ellipse and circle annotations
+   * cannot be drawn on image-space slices yet; existing ones keep their world
+   * shape and can still be edited.
+   * @default 'world'
+   * @example nv1.sliceAlignment = 'image'
+   */
+  get sliceAlignment(): SliceAlignment {
+    return this.model.layout.sliceAlignment
+  }
+  set sliceAlignment(v: SliceAlignment) {
+    const value = normalizeSliceAlignment(v)
+    // A shape started in one space must not be finished in the other
+    if (value !== this.model.layout.sliceAlignment) {
+      this._abandonForNewScene()
+    }
+    this.model.layout.sliceAlignment = value
+    this.emit('change', { property: 'sliceAlignment', value })
+    this.drawScene()
+  }
+
+  /**
    * Clockwise screen rotation of 2D slice tiles in degrees, applied after
    * `isRadiological` and `isSagittalNoseLeft`. A tile shows H^h V^v R(theta) of
    * that view (the flips act on screen, after the turn), so (theta, h, v) looks
@@ -1560,6 +1592,33 @@ export default class NiiVue extends EventTarget {
   set isOrientCubeVisible(v: boolean) {
     this.model.ui.isOrientCubeVisible = v
     this.emit('change', { property: 'isOrientCubeVisible', value: v })
+    this.drawScene()
+  }
+
+  /**
+   * Size of the ball compass at the top right of each 2D slice; 0 hides it. At
+   * 1, its rings are as wide as 5% of the shorter side of the smallest tile
+   * that shows one, kept to 24-40 CSS px. Other sizes multiply that, up to half
+   * that side. All compasses are the same size. Mosaics, custom tiles with
+   * `sliceMM`, tiles with a side under 120 CSS px and scenes without volumes
+   * have none.
+   *
+   * The compass shows the world axes: a letter at each end and a ring in each
+   * world plane. The slice cuts through its center, and like the crosshair, the
+   * parts behind the slice are faint, so a tilted slice shows which way it
+   * leans. The near letter is the side the slice is seen from: usually `I` for
+   * radiological axial slices and `S` for neurological ones; a single flip
+   * swaps them. On a sheared volume, image space (see `sliceAlignment`) skews
+   * the compass as it does the slice.
+   * @default `0`
+   * @example nv1.sliceCompassSize = 2
+   */
+  get sliceCompassSize(): number {
+    return this.model.ui.sliceCompassSize
+  }
+  set sliceCompassSize(v: number) {
+    this.model.ui.sliceCompassSize = v
+    this.emit('change', { property: 'sliceCompassSize', value: v })
     this.drawScene()
   }
 

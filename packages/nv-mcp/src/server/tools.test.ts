@@ -312,6 +312,7 @@ describe('core tool schemas', () => {
       'sagittal_nose',
       'show_render',
       'slice',
+      'slice_alignment',
       'tab',
     ])
     expect(required('list_regions')).toEqual([])

@@ -123,6 +123,8 @@ const PROPS_RW = [
   ["secondaryDragMode", "secondary_drag_mode"],
   ["selectionBoxColor", "selection_box_color"],
   ["showRender", "show_render"],
+  ["sliceAlignment", "slice_alignment"],
+  ["sliceCompassSize", "slice_compass_size"],
   ["sliceType", "slice_type"],
   ["slideTool", "slide_tool"],
   ["slideWandTolerance", "slide_wand_tolerance"],

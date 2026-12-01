@@ -126,7 +126,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Font scale | ✅ | `fontScale` property |
 | Colorbar visibility | ✅ | `isColorbarVisible` |
 | Ruler visibility | ✅ | `isRulerVisible` (2D tiles, mosaic render tiles; not `global3d`, whose camera is perspective); `rulerUnits` fixes the unit |
-| Orient cube visibility | ✅ | `isOrientCubeVisible` |
+| Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `sliceCompassSize` adds a compass to each 2D slice, off (0) by default |
 | 3D crosshair visibility | ✅ | `is3DCrosshairVisible`. Arms the volume render hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`; off while `meshXRay` > 0, which redraws them itself) |
 | Radiological convention | ✅ | `isRadiological` |
 | Sagittal nose left (`sagittalNoseLeft`) | ✅ | `isSagittalNoseLeft`, independent of `isRadiological` as in the old package. Default `null` follows `isRadiological` (radiological: nose left), so unset scenes and documents render as before; `true`/`false` override. Classic NVD `opts.sagittalNoseLeft` is mapped |
@@ -169,8 +169,8 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `pan2Dxyzmm` | ✅ | Property |
 | `crosshairPos` | ✅ | Property. Scene fraction, [0,1] per axis across the scene bounding box (not mm); stored as given, no snapping or clamping. Same units as `NiiVueOptions.crosshairPos` and `vox2frac()` |
 | `setCrosshairPos(mm)` / `getCrosshairPos()` | ✅ | RAS world millimetres. `setCrosshairPos` snaps to the nearest background-volume voxel centre when `isSnapToVoxelCenters` is true, then clamps to the scene bounding box. 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)` -> `nv.setCrosshairPos(mm)`; 0.6x `nv.frac2mm(nv.scene.crosshairPos)` -> `nv.getCrosshairPos()`. `AnimationTarget.crosshairMM` is also in mm. See `notes/api.md` (Crosshair units) |
-| World-space 2D slices (`isSliceMM: true`) | ✅ | The only mode in 1.0: slices are resampled in world (mm) space, so voxels of a sheared or oblique image appear rhomboidal |
-| Image-space 2D slices (`isSliceMM: false`, `isPositionInMM`) | ❌ | Not supported by design; 1.0 never shows voxels in image space (where sheared voxels appear rectangular), so the 0.6x `isSliceMM` option and vestigial `isPositionInMM` property were removed. 0.6x demo of both modes: https://niivue.com/demos/features/worldspace.html |
+| World-space 2D slices (`isSliceMM: true`) | ✅ | `sliceAlignment = 'world'`, the default: slices are viewed along the world (mm) axes, so voxels of a sheared or oblique image can appear rhomboidal |
+| Image-space 2D slices (`isSliceMM: false`, `isPositionInMM`) | ⚠️ | `sliceAlignment = 'image'` lines slices up with the voxel grid, so sheared voxels are rectangles. Like 0.6x, but not pixel-identical. Meshes, tracts and annotations are straightened with the volume. `convert:legacy` maps `isSliceMM` (missing means `false`). `isPositionInMM` was vestigial and is removed. New rectangle, ellipse and circle annotations cannot be drawn on image-space slices yet. 0.6x demo: https://niivue.com/demos/features/worldspace.html |
 
 ## 12. 3D Rendering
 

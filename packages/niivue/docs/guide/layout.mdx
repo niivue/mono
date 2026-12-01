@@ -58,6 +58,7 @@ A few more properties shape the tiles:
   legend and graph: `[left, top, right, bottom]` in CSS pixels. Overlays
   still draw on the whole canvas, so in-canvas controls can sit there.
 - `isRadiological` flips left and right.
+- `sliceAlignment` sets what 2D slices line up with (see below).
 - `rotation2D` (0, 90, 180 or 270) turns 2D slice tiles clockwise, and
   `isFlipped2DHorizontal` / `isFlipped2DVertical` mirror them on screen,
   after the turn. Render tiles are unaffected.
@@ -69,6 +70,45 @@ nv.multiplanarType = MULTIPLANAR_TYPE.GRID
 nv.showRender = SHOW_RENDER.ALWAYS
 nv.heroFraction = 0.6
 ```
+
+## Oblique and sheared volumes
+
+By default, 2D slices are viewed along the world axes, so the slices of an
+oblique scan look turned and foreshortened. To line them up with the
+background volume's voxel grid instead:
+
+```js
+nv.sliceAlignment = 'image' // default: 'world'
+```
+
+- Slices and voxels are rectangles of their physical size.
+- Slices stay in place while scrolling, as does the crosshair in the scrolled
+  view.
+- If the grid is not sheared, all distances and angles within a slice are true
+  on screen. If it is (e.g. a gantry-tilted CT), image mode straightens it.
+  Lengths along the voxel axes stay true on screen, but angles and diagonal
+  distances on sheared slices do not. Saved measurements still use world mm. Use
+  `'world'` to see the true shape.
+- Meshes, tracts and annotations are straightened with the volume, so they stay
+  on the right voxels. Use the `crosscut2` shader for mesh outlines, as
+  `crosscut` cuts along the world axes.
+- `meshThicknessOn2D` does not change the volume. It hides the parts of meshes
+  and tracts that are far from the slice.
+- The crosshair follows the world axes, as in world mode. On an oblique slice it
+  can look slanted, and the parts behind the slice are faint, which shows that
+  the slice is not aligned to the world.
+- Edge letters show the nearest direction, such as `A`.
+- `sliceCompassSize = 2` adds a ball compass to each slice (0, the default,
+  hides it). Its rings lie in the world planes, and the parts behind the slice
+  are faint, so it shows how the slice is tilted. The near letter is the side
+  the slice is seen from: in axial slices, usually `I` for radiological and `S`
+  for neurological (a single flip swaps them). It works in world mode too. On a sheared volume in image mode,
+  the compass is skewed as the slice is.
+- New rectangle, ellipse and circle annotations cannot be drawn on these
+  slices yet. Existing ones keep their world shape and can be edited.
+  Annotation brushes with a radius over 1 mm are also shaped on the world axes.
+- Mosaics, custom layouts, multi-instance views, 3D renders and scenes with
+  only meshes stay in world space.
 
 ## Mosaics
 
@@ -133,4 +173,6 @@ the machine has no WebGPU adapter, `attachToCanvas` throws.
 
 - [Layout](/gallery/layout/): every layout property in one page.
 - [Custom layout](/gallery/layout-custom/): several predefined `customLayout`s.
+- [Slice alignment](/gallery/vox-alignment/): oblique and sheared scans in both
+  modes.
 - [Bounds](/gallery/bounds/): two linked viewers on one canvas.

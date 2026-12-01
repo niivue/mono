@@ -29,10 +29,10 @@ meshSelect.onchange = async () => {
   }))
   await nv1.loadMeshes(meshList)
 }
+const applyShader = (index) =>
+  nv1.setMesh(index, { shaderType: shaderSelect.value })
 shaderSelect.onchange = () => {
-  const meshes = nv1.model.getMeshes()
-  if (meshes.length < 1) return
-  nv1.setMesh(meshes.length - 1, { shaderType: shaderSelect.value })
+  for (const index of nv1.meshes.keys()) applyShader(index)
 }
 webgpuCheck.onchange = async function () {
   await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
@@ -48,4 +48,9 @@ for (const shader of nv1.meshShaders) {
   option.textContent = shader.charAt(0).toUpperCase() + shader.slice(1)
   shaderSelect.appendChild(option)
 }
+shaderSelect.value = 'phong'
+// Menu and dropped meshes alike
+nv1.addEventListener('meshLoaded', (e) => {
+  applyShader(nv1.meshes.indexOf(e.detail.mesh))
+})
 meshSelect.onchange()

@@ -19,6 +19,7 @@ const redoBtn = document.getElementById('redoBtn')
 const saveBtn = document.getElementById('saveBtn')
 const show3dCheck = document.getElementById('show3dCheck')
 const strokeWidth = document.getElementById('strokeWidth')
+const textInput = document.getElementById('textInput')
 const toolSelect = document.getElementById('toolSelect')
 const undoBtn = document.getElementById('undoBtn')
 const volOpacity = document.getElementById('volOpacity')
@@ -135,6 +136,15 @@ nv1.addEventListener('locationChange', (e) => {
 nv1.addEventListener('annotationChanged', (e) => {
   document.getElementById('location').textContent =
     `Annotation: ${e.detail.action} | ${nv1.annotations.length} annotation(s)`
+})
+
+// A text box placed with the Text tool takes the field's text.
+nv1.addEventListener('annotationChanged', (e) => {
+  if (e.detail.action !== 'draw' || !textInput.value) return
+  for (const id of e.detail.added) {
+    const ann = nv1.annotations.find((a) => a.id === id)
+    if (ann?.shape?.type === 'text') nv1.setAnnotationText(id, textInput.value)
+  }
 })
 
 async function main() {

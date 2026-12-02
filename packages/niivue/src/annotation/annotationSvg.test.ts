@@ -42,6 +42,18 @@ describe('annotationsToSVG', () => {
     expect(svg.match(/<path /g)?.length).toBe(1)
   })
 
+  test('a text annotation exports as escaped <text>, not a path', () => {
+    const at = { x: 5, y: 5 }
+    const svg = annotationsToSVG({
+      annotations: [
+        makeAnn({ text: 'a<b', shape: { type: 'text', start: at, end: at } }),
+      ],
+      sliceType: SLICE_TYPE.AXIAL,
+    })
+    expect(svg).toContain('>a&lt;b</text>')
+    expect(svg).not.toContain('<path')
+  })
+
   test('filters by slice type', () => {
     const svg = annotationsToSVG({
       annotations: [makeAnn({ sliceType: SLICE_TYPE.CORONAL })],

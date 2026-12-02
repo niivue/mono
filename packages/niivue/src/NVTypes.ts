@@ -2076,6 +2076,8 @@ export type AnnotationTool =
   | 'measureAngle'
   // Four clicks, two lines: the acute angle between them (OHIF's CobbAngle).
   | 'measureCobbAngle'
+  // A single click: a text box (VectorAnnotation.text) anchored at its left middle.
+  | 'text'
 
 export type AnnotationStats = {
   area: number
@@ -2121,6 +2123,8 @@ export type VectorAnnotation = {
   stats?: AnnotationStats
   /** Optional user-entered free-text label shown with the annotation. */
   text?: string
+  /** Label size, times the default (rulerFontSize); a 'text' annotation's text size. */
+  textScale?: number
   shape?: {
     type: AnnotationTool
     start: AnnotationPoint
@@ -2190,6 +2194,8 @@ export type AnnotationScreenShape = {
     x: number
     y: number
     align: 'left' | 'center'
+    /** Size, times the default (VectorAnnotation.textScale). */
+    scale?: number
   }
 }
 

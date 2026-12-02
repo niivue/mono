@@ -109,6 +109,7 @@ export function getControlPoints(shape: {
       return [...ends, { x: midX + px, y: midY + py }] // 2: width handle
     }
     case 'measurePoint':
+    case 'text':
       return [{ x: shape.end.x, y: shape.end.y }]
     default:
       return []
@@ -172,6 +173,7 @@ export function updateShapeBounds(
     case 'measureLine':
       return _updateLineArrow(original, controlPointIndex, newPosition)
     case 'measurePoint':
+    case 'text':
       return {
         start: { ...newPosition },
         end: { ...newPosition },

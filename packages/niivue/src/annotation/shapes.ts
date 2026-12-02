@@ -274,6 +274,7 @@ export function generateShape(
     case 'measureCircle':
       return generateCircle(start, end)
     case 'measurePoint':
+    case 'text':
       // A dot of radius strokeWidth mm; 16 sides suffice at that size.
       return ellipseRing(end.x, end.y, strokeWidth, strokeWidth, 16)
     default:

@@ -51,6 +51,36 @@ const rgba = (c: [number, number, number, number]): string => {
   return `rgba(${chan(c[0])},${chan(c[1])},${chan(c[2])},${alpha})`
 }
 
+// Text size in mm (times textScale): an export has no screen px to match.
+const TEXT_MM = 4
+
+// A text annotation's lines and box in mm, left-middle at its anchor.
+function textLayout(ann: VectorAnnotation): {
+  lines: string[]
+  size: number
+  box: { x: number; y: number }[]
+} {
+  const lines = (ann.text ?? 'Text').split('\n')
+  const size = TEXT_MM * (ann.textScale ?? 1)
+  const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
+  // shortcut: width estimated at 0.6 em per character; measure if it clips.
+  const w = 0.6 * size * Math.max(...lines.map((l) => l.length))
+  const h = (1.3 * size * lines.length) / 2
+  const box = [
+    { x, y: y - h },
+    { x: x + w, y: y - h },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ]
+  return { lines, size, box }
+}
+
+const escapeXml = (str: string): string =>
+  str.replace(
+    /[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c,
+  )
+
 interface Panel {
   sliceType: number
   annotations: VectorAnnotation[]
@@ -72,7 +102,11 @@ function boundsOf(annotations: readonly VectorAnnotation[]): {
   let maxX = -Infinity
   let maxY = -Infinity
   for (const ann of annotations) {
-    for (const poly of ann.polygons) {
+    const polygons =
+      ann.shape?.type === 'text'
+        ? [{ outer: textLayout(ann).box, holes: [] }]
+        : ann.polygons
+    for (const poly of polygons) {
       for (const ring of [poly.outer, ...poly.holes]) {
         for (const p of ring) {
           if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue
@@ -177,6 +211,18 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
       // A non-finite stroke width falls back to SVG's initial value (1), not 0 —
       // a 0-width stroke is invisible, which reads as "the export is broken".
       const sw = svgNumber(ann.style.strokeWidth, 1)
+      if (ann.shape?.type === 'text') {
+        const { lines, size, box } = textLayout(ann)
+        // box[3]: its top-left, in mm with y up.
+        const top = box[3] as { x: number; y: number }
+        lines.forEach((line, i) => {
+          const y = ly(top.y) + size * (1 + 1.3 * i)
+          paths.push(
+            `    <text x="${svgNumber(lx(top.x))}" y="${svgNumber(y)}" font-size="${svgNumber(size)}" fill="${stroke}">${escapeXml(line)}</text>`,
+          )
+        })
+        continue
+      }
       for (const poly of ann.polygons) {
         const d = [poly.outer, ...poly.holes]
           .map(ringPath)

@@ -25,9 +25,12 @@ import {
   explodeOffsetMMAtFrac,
 } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
+import type { NVFontRenderer } from './NVFontRenderer'
 import type { BuildLineFn } from './NVLine'
 import { buildRulers, type RulerFont } from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
+
+type TextFont = Pick<NVFontRenderer, 'fontPx' | 'measureText' | 'isReady'>
 
 export type AnnotationRenderData = {
   fillVertices: Float32Array
@@ -232,6 +235,8 @@ export function buildAnnotation3DRenderData(
   let vertexOffset = 0
 
   for (const ann of annotations) {
+    // Text is drawn on the 2D slices only.
+    if (ann.shape?.type === 'text') continue
     const [fr, fg, fb, fa] = ann.style.fillColor
 
     // Compute plane equation for this annotation's slice to get correct depth
@@ -422,7 +427,7 @@ export function buildAnnotationRenderData(
             )
       }
     const { start, end } = shape
-    if (!shape.isClosed && start && end) {
+    if (!shape.isClosed && shape.tool !== 'text' && start && end) {
       if (shape.tool === 'measureLine' && shape.length !== undefined && font) {
         // A measured line is a graduated ruler in the shape's own colour; its
         // label (projectAnnotations) then carries only the free text.
@@ -470,7 +475,7 @@ export function buildAnnotationRenderData(
         // 'along' ruler text. Text is baseline-anchored, so each block is placed where
         // 'boxed' puts it: hanging below a closed shape's box, centred on a
         // left-aligned anchor, or ending at a centred one.
-        const sizePx = model.ui.rulerFontSize * dpr || font.fontPx
+        const sizePx = alongSizePx(model, font, dpr) * (label.scale ?? 1)
         const lead = 1.3 * sizePx
         // Free text may hold its own breaks; layout draws one line per item.
         const rows = label.lines.flatMap((l) => l.split('\n'))
@@ -499,7 +504,7 @@ export function buildAnnotationRenderData(
           label.lines.join('\n'),
           at.x,
           at.y,
-          0.7,
+          BOXED_SCALE * (label.scale ?? 1),
           [sr, sg, sb, 1],
           left ? 0 : 0.5,
           // A closed shape's label hangs below its box.
@@ -541,7 +546,37 @@ export function buildAnnotationRenderData(
   }
 }
 
-// Line/arrow/bidirectional/angle are open paths; every other tool is an area shape drawn closed.
+// The size labels are drawn at: 'along' in px, 'boxed' times the font's.
+const alongSizePx = (model: NVModel, font: { fontPx: number }, dpr: number) =>
+  model.ui.rulerFontSize * dpr || font.fontPx
+const BOXED_SCALE = 0.7
+
+// A text annotation's drawn box, left-middle at `at`: what picks it.
+function textBox(
+  model: NVModel,
+  font: TextFont,
+  dpr: number,
+  lines: readonly string[],
+  scale: number,
+  at: AnnotationPoint,
+): AnnotationPoint[] {
+  const rows = lines.flatMap((l) => l.split('\n'))
+  const fontScale =
+    (model.ui.rulerLabelStyle === 'along'
+      ? alongSizePx(model, font, dpr) / font.fontPx
+      : BOXED_SCALE) * scale
+  const w = Math.max(...rows.map((r) => font.measureText(r, fontScale)))
+  const h = (1.3 * font.fontPx * fontScale * rows.length) / 2
+  return [
+    { x: at.x, y: at.y - h },
+    { x: at.x + w, y: at.y - h },
+    { x: at.x + w, y: at.y + h },
+    { x: at.x, y: at.y + h },
+  ]
+}
+
+// Line/arrow/bidirectional/angle are open paths, text is a label alone; every
+// other tool is an area shape drawn closed.
 const OPEN_ANNOTATION_TOOLS: ReadonlySet<AnnotationTool> = new Set([
   'line',
   'arrow',
@@ -550,6 +585,7 @@ const OPEN_ANNOTATION_TOOLS: ReadonlySet<AnnotationTool> = new Set([
   'measureBidirectional',
   'measureAngle',
   'measureCobbAngle',
+  'text',
 ])
 
 /**
@@ -561,6 +597,8 @@ function annotationLabelLines(
   unit: string,
   cal: AnnotationCalibration | null,
 ): string[] {
+  // Empty text shows a placeholder, so a text annotation stays visible and pickable.
+  if (ann.shape?.type === 'text') return [ann.text ?? 'Text']
   const text = ann.text ? [ann.text] : []
   if (ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined)
     return text
@@ -579,6 +617,8 @@ function annotationLabelLines(
 function projectAnnotations(
   model: NVModel,
   screenSlices: readonly SliceTile[],
+  font?: TextFont,
+  dpr = 1,
 ): AnnotationScreenShape[] {
   const shapes: AnnotationScreenShape[] = []
   const annotations = resolveAnnotations(model)
@@ -644,6 +684,15 @@ function projectAnnotations(
             ann.sliceType,
           )
           shape.label = { lines, x: mid.x, y: mid.y - 8, align: 'center' }
+        } else if (ann.shape.type === 'text') {
+          const scale = ann.textScale ?? 1
+          shape.label = { lines, ...shape.end, align: 'left', scale }
+          if (font?.isReady) {
+            const outer = textBox(model, font, dpr, lines, scale, shape.end)
+            shape.polygons = [{ outer, holes: [] }]
+            shape.outer = outer
+            shape.holes = []
+          }
         } else if (ann.shape.type === 'arrow') {
           // Anchor the arrow's label just beyond its start (the tail), offset
           // backward (away from the arrowhead) so it does not cover the start.
@@ -683,10 +732,14 @@ function projectAnnotations(
 export function projectAnnotationScreenShapes(
   model: NVModel,
   screenSlices: SliceTile[],
+  font?: TextFont,
+  dpr = 1,
 ): void {
   // An annotation without polygons has nothing to draw or pick.
   model._persistedAnnotationScreenShapes = projectAnnotations(
     model,
     screenSlices,
+    font,
+    dpr,
   ).filter((s) => s.polygons.length > 0)
 }

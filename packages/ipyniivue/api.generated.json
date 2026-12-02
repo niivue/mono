@@ -152,7 +152,8 @@
           "measureBidirectional",
           "measurePoint",
           "measureAngle",
-          "measureCobbAngle"
+          "measureCobbAngle",
+          "text"
         ]
       },
       "hasGetter": true,

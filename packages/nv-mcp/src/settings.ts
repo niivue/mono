@@ -124,6 +124,7 @@ export const ANNOTATION_TOOLS = [
   'measurePoint',
   'measureAngle',
   'measureCobbAngle',
+  'text',
 ] as const
 
 /** NiiVue's `SlideDrawTool` names. */

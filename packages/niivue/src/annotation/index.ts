@@ -385,10 +385,11 @@ export function storeAnnotation(
       ]
 }
 
-// Probes and line-style measurements mark points and lengths, not regions:
+// Probes, text and line-style measurements mark points and lengths, not regions:
 // never unioned with or cut by an ROI, in either direction.
 const UNMERGED_SHAPES = new Set<string>([
   'measurePoint',
+  'text',
   'measureLine',
   'measureAngle',
   'measureCobbAngle',

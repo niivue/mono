@@ -100,7 +100,7 @@ describe('projectAnnotationScreenShapes', () => {
 describe('annotation label anchors', () => {
   const ann = (
     id: string,
-    type: 'measureLine' | 'arrow' | 'rectangle',
+    type: 'measureLine' | 'arrow' | 'rectangle' | 'text',
     extra: Partial<VectorAnnotation>,
   ): VectorAnnotation => ({
     id,
@@ -209,6 +209,38 @@ describe('annotation label anchors', () => {
       expect(two).toBeCloseTo(1.3 * 28)
     } finally {
       arrow.text = 'tail'
+    }
+  })
+
+  test('a text box is picked on its text, which is a placeholder when empty', () => {
+    const text = ann('t', 'text', {
+      shape: { type: 'text', start: { x: 2, y: 3 }, end: { x: 2, y: 3 } },
+    })
+    model.annotations.push(text)
+    try {
+      expect(draw().map((t) => t.str)).toContain('Text')
+      const font = {
+        fontPx: 24,
+        isReady: true,
+        measureText: (str: string, scale: number) => 10 * str.length * scale,
+      }
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const box = model._persistedAnnotationScreenShapes.find(
+        (s) => s.id === 't',
+      )
+      const xs = box?.outer.map((p) => p.x) ?? []
+      // 'Text' at the boxed 0.7 scale: 28 px wide, from the anchor rightward.
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(28)
+      text.textScale = 2
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const big = model._persistedAnnotationScreenShapes.find(
+        (s) => s.id === 't',
+      )
+      expect(Math.max(...(big?.outer.map((p) => p.x) ?? []))).toBeCloseTo(
+        Math.min(...xs) + 56,
+      )
+    } finally {
+      model.annotations.pop()
     }
   })
 

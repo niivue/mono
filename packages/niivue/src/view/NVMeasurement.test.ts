@@ -9,6 +9,7 @@ import {
   labelAway,
   rulerLengthLabel,
   rulerTickLabels,
+  segmentInBounds,
 } from './NVMeasurement'
 
 describe('rulerTickLabels', () => {
@@ -183,5 +184,14 @@ describe('bidirectional label placement', () => {
     // Two separate drags need not cross: the lines met 1500 px away.
     const apart = at([100, 100, 200, 100, 120, 130, 170, 131])
     expect(Math.hypot(apart.x - 150, apart.y - 100)).toBeCloseTo(8, 6)
+  })
+})
+
+describe('segmentInBounds', () => {
+  const box: [number, number, number, number] = [0, 0, 10, 10]
+  it('tests the line, not its bounding box', () => {
+    expect(segmentInBounds({ x: -5, y: 5 }, { x: 15, y: 5 }, box)).toBe(true)
+    // Passes the top-right corner: its box covers the view, the line does not.
+    expect(segmentInBounds({ x: 8, y: -5 }, { x: 15, y: 2 }, box)).toBe(false)
   })
 })

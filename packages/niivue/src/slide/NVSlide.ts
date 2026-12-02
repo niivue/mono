@@ -104,9 +104,10 @@ function frozenChannels(channels: NVChannel[]): readonly NVChannel[] {
 
 /**
  * One displayed slide channel. Field names match VolumeUpdate, so volumes and
- * slides read alike. A non-finite calMin or calMax asks for automatic
- * windowing, as a volume's default window does; NaN for both restores the
- * default.
+ * slides read alike. A non-finite calMin or calMax draws at that end of the
+ * stored sample range, or 1 unit past a finite other bound it would cross.
+ * setChannel with both non-finite draws the full stored range, not the
+ * manifest's window; a window the source reports later shows again.
  */
 export interface NVChannel {
   name: string

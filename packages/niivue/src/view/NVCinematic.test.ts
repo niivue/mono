@@ -397,6 +397,12 @@ describe('CinematicCpuCache', () => {
     const out = cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic })
     expect(out?.labels?.ids).toBeNull()
     expect(cache.labelProblem).not.toBe('')
+    // A label-key change reuses the cached scan but keeps its problem.
+    bad.hiddenLabels = [1]
+    cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic })
+    expect(cache.labelProblem).not.toBe('')
+    cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic, labelMode: 'none' })
+    expect(cache.labelProblem).toBe('')
   })
 })
 
@@ -456,13 +462,19 @@ describe('drawing labels', () => {
   })
 
   test('nothingVisibleLeavesTheAnatomy', () => {
-    const cases: Record<number, number>[] = [{}, { 5: 2 }]
-    for (const voxels of cases) {
-      const only = { ...opts, labelMode: 'only' as const }
-      const drawing = drawingOf(voxels)
-      const out = new CinematicCpuCache().update(base, null, only, drawing)
-      expect(out?.labels?.info[0]).toBe(0)
-    }
+    const only = { ...opts, labelMode: 'only' as const }
+    const cache = new CinematicCpuCache()
+    // An empty drawing is no problem; hidden labels alone are reported.
+    expect(cache.update(base, null, only, drawingOf({}))?.labels?.info[0]).toBe(
+      0,
+    )
+    expect(cache.labelProblem).toBe('')
+    const hidden = drawingOf({ 5: 2 })
+    expect(cache.update(base, null, only, hidden)?.labels?.info[0]).toBe(0)
+    expect(cache.labelProblem).not.toBe('')
+    // Other modes still cut hidden labels out of the anatomy.
+    const out = new CinematicCpuCache().update(base, null, opts, hidden)
+    expect(out?.labels?.ids?.[5]).toBe(HIDDEN_LABEL)
   })
 
   test('anEditRebuildsOnlyTheLabelsOnceTheDragEnds', () => {

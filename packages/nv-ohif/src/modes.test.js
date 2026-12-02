@@ -182,7 +182,7 @@ test('README pluginConfig matches the mode exports; modes import only OHIF', () 
   )
   for (const f of readdirSync(new URL('modes', import.meta.url)))
     for (const [, spec] of read(`src/modes/${f}`).matchAll(
-      /(?:from|import)\s*\(?'([^']+)'/g,
+      /(?:from|import)\s*\(?['"]([^'"]+)['"]/g,
     ))
       expect(spec).toMatch(/^(@ohif\/|\.\/)/)
 })

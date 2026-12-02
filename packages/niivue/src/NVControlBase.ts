@@ -274,6 +274,7 @@ import {
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
+  shownFrame,
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
@@ -5630,7 +5631,7 @@ export default class NiiVue extends EventTarget {
    */
   getFrame4D(id: string): number {
     const vol = this.volumes.find((v) => v.id === id)
-    return vol?.frameSource?.frame ?? vol?.frame4D ?? 0
+    return vol ? shownFrame(vol) : 0
   }
 
   /**
@@ -7782,8 +7783,13 @@ export default class NiiVue extends EventTarget {
       const moved = (k: keyof SyncedState) => {
         const prev = sent?.[k]
         const tol = k === 'crosshair' ? crosshairTol : 0
-        // Not `>`: a change to or from NaN counts as moved.
-        return !prev || !now[k].every((v, i) => Math.abs(v - prev[i]) <= tol)
+        // Not `>`: a change to or from NaN counts as moved; NaN to NaN does not.
+        return (
+          !prev ||
+          !now[k].every(
+            (v, i) => Math.abs(v - prev[i]) <= tol || Object.is(v, prev[i]),
+          )
+        )
       }
       // Within tolerance the last sent crosshair stays, so a slow drag adds up.
       this._syncSent.set(

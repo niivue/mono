@@ -5,7 +5,7 @@
 // annotation coords. The plane and its maps are stats.ts's voxelPlane.
 
 import type { AnnotationPoint, NVImage } from '@/NVTypes'
-import { voxelIntensity } from '@/volume/utils'
+import { shownFrame, voxelIntensity } from '@/volume/utils'
 import { buildScissorsCost, type ScissorsCost } from './livewire'
 import { voxelPlane } from './stats'
 
@@ -23,14 +23,6 @@ export type LivewireSlice = {
   toVox: (pt: AnnotationPoint) => AnnotationPoint
   /** Grid pixel -> slice-2D point, the exact inverse of `toVox`. */
   toSlice2D: (gx: number, gy: number) => AnnotationPoint
-}
-
-/**
- * The 4D frame on show: an on-demand volume (`frameSource`) keeps one frame in
- * buffer slot 0, so `frame4D` stays 0 while its source's frame changes.
- */
-export function shownFrame(volume: NVImage): number {
-  return volume.frameSource?.frame ?? volume.frame4D ?? 0
 }
 
 /**

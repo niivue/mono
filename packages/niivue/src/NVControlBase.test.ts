@@ -180,6 +180,19 @@ describe('broadcastTo', () => {
     expect(b.model.scene.crosshairPos[2]).toBeCloseTo(0.6, 6)
   })
 
+  // NaN !== NaN, so an unchanged NaN crosshair used to count as a move on
+  // every redraw and overwrite the peer's newer one.
+  test("an unchanged NaN crosshair does not undo a peer's move", () => {
+    const a = peer()
+    const b = peer()
+    link(a, b)
+    a.model.scene.crosshairPos = [Number.NaN, 0.5, 0.5]
+    sync(a)
+    b.model.scene.crosshairPos = [0.5, 0.5, 0.6]
+    sync(a)
+    expect(b.model.scene.crosshairPos[2]).toBeCloseTo(0.6, 6)
+  })
+
   test('a crosshair-only receipt keeps a pending pan for the next peer', () => {
     const a = peer()
     const b = peer()

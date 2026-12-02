@@ -1467,6 +1467,14 @@ export function residentPickSampler(
   }
 }
 
+/**
+ * The 4D frame on show: an on-demand volume (`frameSource`) keeps one frame in
+ * buffer slot 0, so `frame4D` stays 0 while its source's frame changes.
+ */
+export function shownFrame(vol: NVImage): number {
+  return vol.frameSource?.frame ?? vol.frame4D ?? 0
+}
+
 /** `vol` viewed at its displayed 4D frame (getImageDataRAS reads frame 0). */
 export function displayedFrame(vol: NVImage): NVImage {
   const n = vol.nVox3D

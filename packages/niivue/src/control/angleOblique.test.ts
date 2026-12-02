@@ -3,6 +3,7 @@ import { mat4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { generateShape } from '@/annotation/index'
 import { buildScissorsCost } from '@/annotation/livewire'
+import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import * as Layout from '@/view/NVSliceLayout'
 import { initInteraction } from './interactions'
@@ -529,6 +530,52 @@ test('live wire without a slice closes near its first click', () =>
     }
   }))
 
+// Review of #921: with a volume-to-texture map the seed press snaps on its
+// tile's own layer (a mosaic slice's sliceMM), not the anchor's.
+test('live wire snaps on the pressed mosaic tile layer', () =>
+  withStubs(() => {
+    const slice = spyOn(Annotation, 'extractLivewireSlice').mockReturnValue(
+      null,
+    )
+    try {
+      const nv = controller('livewire')
+      // 100 voxels over 100 mm: texture fraction is mm / 100.
+      nv.model.mm2tex = mat4.fromScaling(mat4.create(), [0.01, 0.01, 0.01])
+      ;(nv.view as { screenSlices: unknown }).screenSlices = [
+        {
+          mvpMatrix: mat4.create(),
+          planeNormal: [0, 0, 1],
+          planePoint: [0, 0, 37.5],
+          leftTopWidthHeight: [0, 0, 100, 100],
+          sliceMM: 37.5,
+        },
+      ] as never
+      press(nv, [2, 2, 37.5])
+      expect(slice.mock.calls.map((c) => c[2])).toEqual([37])
+    } finally {
+      slice.mockRestore()
+    }
+  }))
+
+// Review of #920: a None drag on a 2D tile fell through to the 3D handler,
+// rotating the render (primary) and moving the clip plane (secondary).
+test('a None drag on a 2D tile leaves the 3D view and clip plane alone', () =>
+  withStubs(() => {
+    const nv = controller('')
+    nv.model.annotation.isEnabled = false
+    nv.model.interaction.primaryDragMode = DRAG_MODE.none
+    nv.model.interaction.secondaryDragMode = DRAG_MODE.none
+    const { azimuth, elevation } = nv.model.scene
+    const clip = nv.getClipPlaneDepthAziElev(nv.activeClipPlaneIndex)
+    drag(nv, [0, 0, 0], [30, 30, 0], 0)
+    drag(nv, [0, 0, 0], [30, 30, 0], 2)
+    expect([nv.model.scene.azimuth, nv.model.scene.elevation]).toEqual([
+      azimuth,
+      elevation,
+    ])
+    expect(nv.getClipPlaneDepthAziElev(nv.activeClipPlaneIndex)).toEqual(clip)
+  }))
+
 // One axial tile, mm (x, y) at canvas (100 + x, 100 - y); `tilt` is the
 // 60-degree slice of controller(tool, true).
 function tile(nv: NiiVue, tilt = false) {
@@ -543,11 +590,11 @@ function tile(nv: NiiVue, tilt = false) {
   ]
 }
 // Press at world `a`, drag to `b`, release (screen from the x, y mm).
-function drag(nv: NiiVue, a: number[], b: number[]) {
+function drag(nv: NiiVue, a: number[], b: number[], button = 0) {
   const at = (p: number[]) =>
     ({
-      button: 0,
-      buttons: 1,
+      button,
+      buttons: button ? 2 : 1,
       pointerType: 'mouse',
       pointerId: 1,
       detail: 1,

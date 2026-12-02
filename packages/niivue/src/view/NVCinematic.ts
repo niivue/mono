@@ -197,14 +197,14 @@ export function dilateLabels(
 /**
  * A drawing's label ids. Its bitmap is already in RAS order, whatever its
  * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
- * as hidden labels they would cut holes in the anatomy. Null when no visible
- * label has a voxel, so an empty drawing cannot blank the 'only' label mode.
+ * as hidden labels they would cut holes in the anatomy. `ids` is null for an
+ * empty drawing; `anyVisible` is set when a visible label has a voxel.
  */
 function drawingLabelIds(
   bitmap: Uint8Array,
   table: ColorMap,
   isVisible: Uint8Array,
-): Uint8Array | null {
+): { ids: Uint8Array | null; anyVisible: number } {
   const remap = new Uint8Array(256)
   for (let i = 0; i < table.R.length; i++) {
     const k = table.I?.[i] ?? i
@@ -212,12 +212,14 @@ function drawingLabelIds(
   }
   const ids = new Uint8Array(bitmap.length)
   let anyVisible = 0
+  let anyLabel = 0
   for (let i = 0; i < bitmap.length; i++) {
     const id = remap[bitmap[i]]
     ids[i] = id
     anyVisible |= isVisible[id]
+    anyLabel |= id
   }
-  return anyVisible ? ids : null
+  return { ids: anyLabel ? ids : null, anyVisible }
 }
 
 /**
@@ -754,6 +756,7 @@ export class CinematicCpuCache {
   private _labelKey: unknown[] = []
   private _rawLabelKey: unknown[] = []
   private _rawLabels: Uint8Array | null = null
+  private _rawLabelProblem = ''
   private _geometry: CinematicGeometry | null = null
   private _geometryFrac2mm: mat4 | null = null
   /** Factor the uploaded intensities carry (see halfFloatScale). */
@@ -772,7 +775,7 @@ export class CinematicCpuCache {
     if (sameKey(key, this._rawLabelKey)) return this._rawLabels
     this._rawLabelKey = key
     this._rawLabels = null
-    this.labelProblem = ''
+    this._rawLabelProblem = ''
     if (!labelVol) return null
     const raw = getImageDataRAS(displayedFrame(labelVol))
     if (!raw) return null
@@ -785,7 +788,7 @@ export class CinematicCpuCache {
     for (let i = 0; i < scaled.length; i++) {
       const v = Math.round(scaled[i])
       if (!(v >= 0 && v < HIDDEN_LABEL)) {
-        this.labelProblem = 'labels ignored: label values must be 0-254'
+        this._rawLabelProblem = 'labels ignored: label values must be 0-254'
         return null
       }
       ids[i] = v
@@ -906,6 +909,7 @@ export class CinematicCpuCache {
         ]
     if (!sameKey(labelKey, this._labelKey)) {
       this._labelKey = labelKey
+      this.labelProblem = ''
       const unlabeledScale = options.labelMode === 'only' ? 0 : 1
       const table =
         isLabelOn && layerCmap
@@ -919,12 +923,22 @@ export class CinematicCpuCache {
       let ids: Uint8Array | null = null
       if (table && layerCmap && drawn) {
         const bitmap = getDrawingBitmap(drawn.vol)
-        ids = drawingLabelIds(bitmap, layerCmap, table.isVisible)
-        this.labelProblem = bitmap.includes(HIDDEN_LABEL)
-          ? 'drawing label 255 is not drawn (cinematic draws 1-254)'
-          : ''
+        const drawnIds = drawingLabelIds(bitmap, layerCmap, table.isVisible)
+        if (bitmap.includes(HIDDEN_LABEL)) {
+          this.labelProblem =
+            'drawing label 255 is not drawn (cinematic draws 1-254)'
+        }
+        // In mode 'only' a drawing of hidden labels alone would blank the
+        // anatomy. Not drawing it at all outranks the 255 warning.
+        if (drawnIds.anyVisible || options.labelMode !== 'only') {
+          ids = drawnIds.ids
+        } else if (drawnIds.ids) {
+          this.labelProblem =
+            "the drawing is not drawn: label mode 'only' with all its labels hidden"
+        }
       } else if (table) {
         ids = this._labelIds(labelVol)
+        this.labelProblem = this._rawLabelProblem
       }
       if (ids && table && this._geometry) {
         const { materials, isVisible } = table

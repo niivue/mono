@@ -235,6 +235,33 @@ describe('annotation label anchors', () => {
     expect(texts.some((t) => t.startsWith('Area:'))).toBe(false)
   })
 
+  // Review of #919: an anchored (bidirectional) label is fitted inside its
+  // tile while an axis shows there, and not drawn once both are panned out.
+  test('a bidirectional label stays in its tile, or is culled with its axes', () => {
+    const bidi = (id: string, x: number, length: number): VectorAnnotation => ({
+      ...ann(id, 'rectangle', { stats: { ...stats, length, shortLength: 2 } }),
+      shape: {
+        type: 'bidirectional',
+        start: { x: x - 5, y: 0 },
+        end: { x, y: 0 },
+        start2: { x, y: -2 },
+        end2: { x, y: 2 },
+      },
+    })
+    const saved = model.annotations
+    // mm x is screen 110 + 10x: x = 9.9 is the tile's right edge, 60 is far past it.
+    model.annotations = [bidi('near', 9.9, 9), bidi('far', 60, 11)]
+    try {
+      const texts = draw()
+      const near = texts.find((t) => t.str.startsWith('L: 9.0'))
+      expect(near).toBeDefined()
+      expect(near?.x).toBeLessThanOrEqual(210)
+      expect(texts.some((t) => t.str.startsWith('L: 11.0'))).toBe(false)
+    } finally {
+      model.annotations = saved
+    }
+  })
+
   test('a hidden selected shape draws no handles', () => {
     const handles = () => {
       const lines: LineData[] = []

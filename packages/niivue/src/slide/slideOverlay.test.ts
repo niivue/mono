@@ -84,6 +84,28 @@ test('annotations draw as culled device-pixel segments with a label', () => {
   expect(edited.handles.slice(0, 3)).toEqual([10, 10, 8])
 })
 
+// Review of #919: slides place a bidirectional's label by anchor, as volumes do.
+test('a bidirectional label carries its anchor', () => {
+  const annotations = new NVSlideAnnotations(() => [0.001, 0.001])
+  annotations.add(
+    'bidirectional',
+    [
+      { x: 10, y: 10 },
+      { x: 40, y: 10 },
+      { x: 35, y: 0 },
+      { x: 35, y: 20 },
+    ],
+    'b',
+  )
+  const [label] = slideOverlayContent(slide(), screen, {
+    ...source,
+    measurements: [],
+    annotations,
+  }).labels
+  expect(label?.anchor).toEqual([0, 0])
+  expect(label?.text).toBe('b L: 30.0 µm W: 20.0 µm')
+})
+
 test('off-screen line annotations are culled', () => {
   const annotations = new NVSlideAnnotations(() => [0.001, 0.001])
   annotations.add('line', [

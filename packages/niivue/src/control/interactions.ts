@@ -1,7 +1,7 @@
 import { type mat4, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationDelta } from '@/annotation/delta'
-import { type LivewireSlice, shownFrame } from '@/annotation/livewireSlice'
+import type { LivewireSlice } from '@/annotation/livewireSlice'
 import {
   shouldAppendMultiClickPoint,
   shouldStartFreshMultiClickContour,
@@ -73,7 +73,12 @@ import {
   rayBlockFacePointMM,
 } from '@/volume/ChunkExplode'
 import { chunksNotClippedOut } from '@/volume/ChunkVisibility'
-import { displayedFrame, getImageDataRAS, voxelSizeMM } from '@/volume/utils'
+import {
+  displayedFrame,
+  getImageDataRAS,
+  shownFrame,
+  voxelSizeMM,
+} from '@/volume/utils'
 
 /** Texture-space coordinate `d` of a world-mm point: its slice along `d`. */
 const texDepth = (p: ArrayLike<number>, d: number, m: mat4): number =>

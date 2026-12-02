@@ -6,7 +6,6 @@ import {
   SLICE_TYPE,
 } from '../src/NVConstants.ts'
 
-const annOpacity = document.getElementById('annOpacity')
 const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
@@ -158,16 +157,6 @@ clearBtn.onclick = () => nv1.clearAnnotations()
 
 show3dCheck.onchange = function () {
   nv1.annotationIsVisibleIn3D = this.checked
-}
-
-annOpacity.oninput = function () {
-  const alpha = parseInt(this.value, 10) / 100
-  const style = nv1.annotationStyle
-  const fc = style.fillColor
-  nv1.annotationStyle = {
-    ...style,
-    fillColor: [fc[0], fc[1], fc[2], alpha],
-  }
 }
 
 volOpacity.oninput = function () {

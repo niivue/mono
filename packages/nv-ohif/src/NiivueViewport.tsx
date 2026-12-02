@@ -1427,6 +1427,12 @@ export function NiivueViewport(props: OhifViewportProps) {
       {/* Reconstructable volumes only, as cornerstone's evaluate.orientationMenu:
           a whole slide or a lone/orthogonal image has no other plane. */}
       <OrientationMenu
+        // A new base series starts at the default look and no preset; a reload of
+        // the same one keeps its look.
+        key={
+          displaySets[0]?.displaySetInstanceUID ??
+          displaySets[0]?.SeriesInstanceUID
+        }
         nv={
           isLoaded &&
           !slideViewRef.current &&
@@ -1435,6 +1441,7 @@ export function NiivueViewport(props: OhifViewportProps) {
             : null
         }
         modality={displaySets[0]?.Modality}
+        protocol={keys.load + keys.display}
       />
       {props.viewportOptions?.customViewportProps?.hideOverlays ||
       isRender ? null : (

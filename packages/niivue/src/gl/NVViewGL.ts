@@ -1056,12 +1056,13 @@ export default class NVGlview {
           if (
             md.drawingVolume &&
             md.draw.opacity > 0 &&
+            // labelMode 'none' turns the drawing's labels off on purpose: no warning.
             (!drawnLabels ||
               (!this.cinematicRenderer.hasLabels &&
                 md.volume.cinematic.labelMode !== 'none'))
           ) {
             this._warnCinematic(
-              'the drawing layer is not drawn in cinematic render tiles with a visible overlay or label volume, or on another grid (2D tiles still show it)',
+              'the drawing layer is not drawn in cinematic render tiles with a visible overlay or label volume, on another grid, or with all its labels hidden (2D tiles still show it)',
             )
           }
           // Cinematic draws its own label or standard-overlay pass.

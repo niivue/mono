@@ -6,8 +6,9 @@ import NiiVue, {
 import { ubuntu } from '@niivue/niivue/assets/fonts'
 import type { Demo } from './types'
 
-// Community MSDF fonts from github.com/niivue/fonts (served with CORS).
-const FONTS = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
+// Community MSDF fonts from github.com/niivue/fonts (served with CORS); v2/
+// atlases have the wide distance range NiiVue's one-copy outlines need.
+const FONTS = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/v2/'
 
 const demo: Demo = async (canvas, { ui, asset }) => {
   const nv = new NiiVue({

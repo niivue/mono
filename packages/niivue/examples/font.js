@@ -10,10 +10,9 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 
 // Initial slider value (10) should map to the default fontScale (0.4).
 const SLIDER_TO_FONT_SCALE = 0.04
-const SAMPLE = 'Sphinx of black quartz, judge my vow'
-// Only the bundled Ubuntu has µ μ ± °; others skip them. ¹ is a small digit.
-const UBUNTU_SAMPLE = `${SAMPLE}\n5 µm 5 μm ±1° mm¹ mm² mm³`
-const nv1 = new NiiVue({ placeholderText: UBUNTU_SAMPLE })
+// Every v2 atlas has µ μ ± ° ² ³; ¹ is drawn as a small digit.
+const SAMPLE = 'Sphinx of black quartz, judge my vow\n5 µm 5 μm ±1° mm¹ mm² mm³'
+const nv1 = new NiiVue({ placeholderText: SAMPLE })
 nv1.sliceType = SLICE_TYPE.AXIAL
 nv1.is3DCrosshairVisible = false
 await nv1.attachToCanvas(gl1)
@@ -35,8 +34,9 @@ function populateSelect(selectEl, items) {
     selectEl.appendChild(opt)
   }
 }
-const FONT_BASE = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
-// The bundled font comes first, in place of the manifest's older Ubuntu.
+const FONT_BASE =
+  'https://raw.githubusercontent.com/niivue/fonts/main/fonts/v2/'
+// The bundled font comes first, in place of the manifest's identical Ubuntu.
 populateSelect(fontSelect, ['Ubuntu'])
 try {
   const names = await fetchManifest(FONT_BASE)
@@ -49,16 +49,12 @@ try {
 }
 fontSelect.onchange = async () => {
   if (fontSelect.value === 'Ubuntu') {
-    nv1.placeholderText = UBUNTU_SAMPLE
+    nv1.placeholderText = SAMPLE
     return nv1.setFont(ubuntu)
   }
   // Poem is the only CJK-capable font in the remote manifest; pair
   // it with CJK sample text to exercise the Unicode glyph path.
-  if (fontSelect.value === 'Poem') {
-    nv1.placeholderText = `麻雀虽小`
-  } else {
-    nv1.placeholderText = SAMPLE
-  }
+  nv1.placeholderText = fontSelect.value === 'Poem' ? '麻雀虽小' : SAMPLE
   // URL-encode the font name so any future manifest entries with
   // spaces or non-ASCII characters resolve cleanly.
   const base = FONT_BASE + encodeURIComponent(fontSelect.value)

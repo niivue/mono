@@ -11,7 +11,6 @@ const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
 const clickPlaceCheck = document.getElementById('clickPlaceCheck')
-const enableCheck = document.getElementById('enableCheck')
 const eraserCheck = document.getElementById('eraserCheck')
 const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
@@ -52,10 +51,6 @@ function updateStyle() {
   }
 }
 
-enableCheck.onchange = function () {
-  nv1.annotationIsEnabled = this.checked
-}
-
 // Every drag mode, so a mode restored from a document always shows.
 for (const select of [primaryDrag, secondaryDrag])
   for (const [name, value] of Object.entries(DRAG_MODE))
@@ -69,14 +64,14 @@ function showBrush() {
 }
 
 toolSelect.onchange = function () {
-  nv1.annotationTool = this.value
+  nv1.annotationIsEnabled = this.value !== ''
+  if (this.value) nv1.annotationTool = this.value
   showBrush()
 }
 
 // The toolbar shows the viewer's state (also after a document loads or drops).
 function syncControls() {
-  enableCheck.checked = nv1.annotationIsEnabled
-  toolSelect.value = nv1.annotationTool
+  toolSelect.value = nv1.annotationIsEnabled ? nv1.annotationTool : ''
   showBrush()
   // A restored label outside the menu gets its own entry.
   const label = String(nv1.annotationActiveLabel)

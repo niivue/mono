@@ -122,6 +122,18 @@ describe('dragCorners', () => {
     // Other shapes ignore it.
     expect(dragCorners('rectangle', c, e, true)).toEqual([c, e])
   })
+  test('Shift squares a box on its larger side, in the drag direction', () => {
+    const up = { x: 7, y: 16 }
+    expect(dragCorners('rectangle', c, up, false, true)).toEqual([
+      c,
+      { x: 6, y: 16 },
+    ])
+    // From the centre: an ellipse becomes a circle.
+    expect(dragCorners('ellipse', c, e, true, true)).toEqual([
+      { x: 6, y: 16 },
+      { x: 14, y: 24 },
+    ])
+  })
   test('an arrow ends (its tip) where the drag began', () => {
     expect(dragCorners('arrow', c, e, false)).toEqual([e, c])
   })

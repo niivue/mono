@@ -10,13 +10,11 @@
   </head>
   <body>
     <header>
-      <label for="enableCheck">Annotate</label>
-      <input type="checkbox" id="enableCheck"/>
-      &nbsp;
       <label for="toolSelect">Tool</label>
       <select id="toolSelect">
+        <option value="" selected>None</option>
         <optgroup label="Shapes">
-          <option value="freehand" selected>Freehand</option>
+          <option value="freehand">Freehand</option>
           <option value="ellipse">Ellipse</option>
           <option value="rectangle">Rectangle</option>
           <option value="circle">Circle</option>
@@ -46,7 +44,7 @@
       <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
       <input type="checkbox" id="fromCenterCheck"/>
       &nbsp;
-      <label for="handleGrabCheck" title="Drag any shape's handle without selecting it first, even with Annotate off, as OHIF">Handle grab</label>
+      <label for="handleGrabCheck" title="Drag any shape's handle without selecting it first, even with Tool set to None, as OHIF">Handle grab</label>
       <input type="checkbox" id="handleGrabCheck"/>
       &nbsp;
       <label for="primaryDrag" title="With Annotate on, a left drag on a 2D slice draws instead">Left drag</label>

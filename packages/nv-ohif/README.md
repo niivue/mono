@@ -259,7 +259,7 @@ row in OHIF's **Measurements** panel with its stats.
 | PlanarFreehandROI | `freehand` | drag | contour only (no stats) |
 | SplineROI | `measureSpline` | multi-click | area (mm2) + intensity |
 | LivewireContour | `measureLivewire` | multi-click | area (mm2) + intensity |
-| Bidirectional | `measureBidirectional` | two drags | long + short diameter (mm) |
+| Bidirectional | `measureBidirectional` | drag the long axis | long + short diameter (mm) |
 | ArrowAnnotate | `arrow` | drag from the tip | label only |
 
 PlanarFreehandROI, SplineROI and LivewireContour panel reflection requires exactly
@@ -270,10 +270,9 @@ schema exposes only one polyline.
 **Gestures.** Drag tools press-drag-release on a 2D slice. The multi-click tools
 (SplineROI, LivewireContour) click to place each vertex, double-click on a 2D slice
 to close the contour (a double-click on the 3D render is ignored), and
-Escape to cancel an in-progress contour. Bidirectional takes two drags on the
-same slice: the long axis first, then the perpendicular short axis. A second drag
-on a different slice starts the measurement over. Loading a document drops any
-half-drawn contour or bidirectional axis.
+Escape to cancel an in-progress contour. Bidirectional is one drag along the long
+axis, with an automatic perpendicular short axis two thirds as long through its
+middle. Loading a document drops any half-drawn contour.
 
 **Editing.** nv-ohif turns on core's `annotationIsHandleGrab`: a press on any
 shown measurement's control point drags it, whatever the active tool, with no

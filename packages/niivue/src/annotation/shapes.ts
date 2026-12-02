@@ -154,16 +154,20 @@ export function constrainCircleEnd(
  * `start` is the centre: an ellipse's `end` is a corner, a circle's a point on
  * the rim. Shapes stay stored as corners, so selection, resize and erase are
  * unchanged. An arrow points at where the drag began (as in OHIF): its stored
- * `end`, the tip, is the press.
+ * `end`, the tip, is the press. `isSquare` (Shift) makes a rectangle a square
+ * and an ellipse a circle.
  */
 export function dragCorners(
   tool: AnnotationTool,
   start: AnnotationPoint,
   end: AnnotationPoint,
   fromCenter: boolean,
+  isSquare = false,
 ): [AnnotationPoint, AnnotationPoint] {
   if (tool === 'arrow') return [end, start]
   const circle = isCircleTool(tool)
+  if (isSquare && !circle && isBoxTool(tool))
+    end = constrainCircleEnd(start, end)
   if (
     !fromCenter ||
     !(circle || tool === 'ellipse' || tool === 'measureEllipse')

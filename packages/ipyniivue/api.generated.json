@@ -1723,7 +1723,7 @@
       },
       "hasGetter": true,
       "hasSetter": false,
-      "doc": "A multi-click contour, bidirectional, click-placed shape or drag-mode\nangle is half-drawn, or an annotation is being dragged."
+      "doc": "A multi-click contour, click-placed shape or drag-mode\nangle is half-drawn, or an annotation is being dragged."
     },
     {
       "jsName": "isAntiAlias",

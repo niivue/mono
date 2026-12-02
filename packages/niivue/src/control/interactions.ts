@@ -624,6 +624,7 @@ function updateShapePreview(
   sliceType: number,
   slicePosition: number,
   anchorMM: [number, number, number],
+  isSquare: boolean,
 ): void {
   const cfg = ctrl.model.annotation
   ;[start, end] = Annotation.dragCorners(
@@ -631,6 +632,7 @@ function updateShapePreview(
     start,
     end,
     cfg.isDrawnFromCenter,
+    isSquare,
   )
   const polygons = Annotation.generateShape(
     cfg.tool,
@@ -784,27 +786,13 @@ function bidirectionalAnnotation(
   return ann
 }
 
-// Live preview during a bidirectional measurement: the long axis (fixed once
-// placed) plus the short axis being dragged.
+// Live preview during a bidirectional drag: the long axis to the cursor and
+// its automatic short axis.
 function bidirectionalPreview(ctrl: NiiVue, cursor: AnnotationPoint): void {
-  let long: Axis | null
-  let short: Axis | null
-  if (ctrl._bidirectionalLong) {
-    long = ctrl._bidirectionalLong
-    short = ctrl._annotationShapeStart
-      ? { start: ctrl._annotationShapeStart, end: cursor }
-      : null
-  } else {
-    long = ctrl._annotationShapeStart
-      ? { start: ctrl._annotationShapeStart, end: cursor }
-      : null
-    short =
-      long && ctrl.model.annotation.isClickToPlace
-        ? autoShortAxis(ctrl, long)
-        : null
-  }
+  const start = ctrl._annotationShapeStart
+  const long = start ? { start, end: cursor } : null
   ctrl.model._annotationPreview = long
-    ? bidirectionalAnnotation(ctrl, long, short)
+    ? bidirectionalAnnotation(ctrl, long, autoShortAxis(ctrl, long))
     : null
 }
 
@@ -1908,8 +1896,19 @@ export function initInteraction(ctrl: NiiVue): void {
       ctrl.isThumbnailVisible = false
       return
     }
-    // If Shift is held, don't start dragging to allow context menu
-    if (evt.shiftKey) {
+    // If Shift is held, don't start dragging to allow context menu; a
+    // Shift+left press placing a box shape keeps it square (a circle).
+    const ann = ctrl.model.annotation
+    if (
+      evt.shiftKey &&
+      !(
+        evt.button === 0 &&
+        ann.isEnabled &&
+        !ann.isErasing &&
+        !rasterDrawWins(ctrl) &&
+        Annotation.isBoxTool(ann.tool)
+      )
+    ) {
       ctrl.isDragging = false
       ctrl.activeTileHit = null
       return
@@ -2142,7 +2141,6 @@ export function initInteraction(ctrl: NiiVue): void {
       !(ctrl.model.annotation.isEnabled && ctrl.model.annotation.isErasing) &&
       ctrl._angleState === 'none' &&
       !ctrl._annotationPolyPoints &&
-      !ctrl._bidirectionalLong &&
       !ctrl._annotationClickStart
     ) {
       const grab = handleUnderPointer(ctrl, evt, ctrl.activeTileHit.tileIndex)
@@ -2179,25 +2177,6 @@ export function initInteraction(ctrl: NiiVue): void {
           mm as [number, number, number],
           sliceType,
         )
-        // A bidirectional long axis belongs to the slice it was drawn on; a
-        // press on another slice starts the measurement over (#111). Compare
-        // texture depths: on an oblique volume the mm depth varies across one
-        // slice.
-        const mm2tex = ctrl.model.mm2tex
-        const dims = ctrl.volumes[0]?.dimsRAS
-        if (
-          ctrl._bidirectionalLong &&
-          (ctrl._annotationSliceType !== sliceType ||
-            (mm2tex &&
-              dims &&
-              Math.abs(
-                texDepth(ctrl._annotationAnchorMM, depthDim, mm2tex) -
-                  texDepth(mm, depthDim, mm2tex),
-              ) >
-                0.5 / dims[depthDim + 1]))
-        ) {
-          ctrl._abandonAnnotationInProgress()
-        }
         ctrl._annotationSliceType = sliceType
         ctrl._annotationSlicePosition = slicePosition
         ctrl._annotationAnchorMM = mm as [number, number, number]
@@ -2209,8 +2188,11 @@ export function initInteraction(ctrl: NiiVue): void {
         // control point; the contour is closed on double-click (see the dblclick
         // handler) or cancelled with Escape. Do NOT start a drag.
         if (isMultiClickTool(tool) && !cfg.isErasing) {
-          // The same slice test as the bidirectional axis above, measured from
-          // the contour's first click (mm without a volume).
+          // Compare texture depths from the contour's first click: on an
+          // oblique volume the mm depth varies across one slice (mm without a
+          // volume).
+          const mm2tex = ctrl.model.mm2tex
+          const dims = ctrl.volumes[0]?.dimsRAS
           const sliceTest: [number, number, number] =
             mm2tex && dims
               ? [
@@ -2568,22 +2550,16 @@ export function initInteraction(ctrl: NiiVue): void {
                 start,
                 pt2d,
                 cfg.isDrawnFromCenter,
+                evt.shiftKey,
               )
             }
             if (ctrl._annotationClickStart) {
               // Parked: nothing to commit yet.
             } else if (isBidirectionalTool(cfg.tool)) {
-              // First drag places the long axis; the second commits the pair.
-              // Click-to-place commits the long axis with an automatic short one.
+              // As cornerstone: the drag is the long axis, with an automatic
+              // short axis through its middle; handles adjust both.
               const drag: Axis = { start, end: pt2d }
-              if (ctrl._bidirectionalLong) {
-                commitBidirectional(ctrl, ctrl._bidirectionalLong, drag)
-                ctrl._bidirectionalLong = null
-              } else if (cfg.isClickToPlace) {
-                commitBidirectional(ctrl, drag, autoShortAxis(ctrl, drag))
-              } else {
-                ctrl._bidirectionalLong = drag
-              }
+              commitBidirectional(ctrl, drag, autoShortAxis(ctrl, drag))
             } else {
               const polygons = Annotation.generateShape(
                 cfg.tool,
@@ -2624,10 +2600,7 @@ export function initInteraction(ctrl: NiiVue): void {
           }
         }
         ctrl._annotationShapeStart = null
-        // Keep the long axis on screen while waiting for the short-axis drag.
-        ctrl.model._annotationPreview = ctrl._bidirectionalLong
-          ? bidirectionalAnnotation(ctrl, ctrl._bidirectionalLong, null)
-          : null
+        ctrl.model._annotationPreview = null
         ctrl.drawScene()
       }
       // Finalize annotation stroke on mouse-up (freehand/eraser)
@@ -2828,14 +2801,12 @@ export function initInteraction(ctrl: NiiVue): void {
                 sliceType,
               )
               if (isBidirectionalTool(ctrl.model.annotation.tool)) {
-                // The parked axis is the long one (click-to-place previews its
-                // automatic short axis), or the short one once the long is placed.
+                // The parked axis is the long one, with its automatic short axis.
                 const axis = { start: parked.start, end }
-                const long = ctrl._bidirectionalLong
                 ctrl.model._annotationPreview = bidirectionalAnnotation(
                   ctrl,
-                  long ?? axis,
-                  long ? axis : autoShortAxis(ctrl, axis, parked),
+                  axis,
+                  autoShortAxis(ctrl, axis, parked),
                   parked,
                 )
               } else
@@ -2846,6 +2817,7 @@ export function initInteraction(ctrl: NiiVue): void {
                   sliceType,
                   parked.slicePosition,
                   parked.anchorMM,
+                  evt.shiftKey,
                 )
             } else if (parked) ctrl.model._annotationPreview = null
             ctrl.drawScene()
@@ -3069,6 +3041,7 @@ export function initInteraction(ctrl: NiiVue): void {
           ctrl._annotationSliceType,
           ctrl._annotationSlicePosition,
           ctrl._annotationAnchorMM,
+          evt.shiftKey,
         )
         ctrl.drawScene()
       }

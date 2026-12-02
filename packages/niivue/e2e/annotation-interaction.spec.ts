@@ -25,16 +25,16 @@ const setup = `
   c.setPointerCapture = () => {}
   c.releasePointerCapture = () => {}
   const r = c.getBoundingClientRect()
-  const ev = (type, x, y, button) => c.dispatchEvent(new PointerEvent(type, {
+  const ev = (type, x, y, button, shiftKey = false) => c.dispatchEvent(new PointerEvent(type, {
     pointerId: 1, bubbles: true, cancelable: true,
     clientX: r.left + x, clientY: r.top + y,
-    button, buttons: 1, pointerType: 'mouse',
+    button, buttons: 1, pointerType: 'mouse', shiftKey,
   }))
-  const drag = (pts) => {
-    ev('pointerdown', pts[0][0], pts[0][1], 0)
-    for (const p of pts.slice(1)) ev('pointermove', p[0], p[1], -1)
+  const drag = (pts, shift = false) => {
+    ev('pointerdown', pts[0][0], pts[0][1], 0, shift)
+    for (const p of pts.slice(1)) ev('pointermove', p[0], p[1], -1, shift)
     const last = pts[pts.length - 1]
-    ev('pointerup', last[0], last[1], 0)
+    ev('pointerup', last[0], last[1], 0, shift)
   }
 `
 
@@ -334,6 +334,27 @@ test('annotationIsClickToPlace: moving onto the render tile drops the rubber ban
   expect(r.previewed).toBe(true)
   expect(r.preview).toBeNull()
   expect(r.parked).toBe(true)
+})
+
+test('Shift squares a rectangle drag but does not start an eraser stroke', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+
+  const r = await page.evaluate(`(async () => {
+    ${setup}
+    drag([[120, 120], [200, 160]], true)
+    const s = nv.annotations[0]?.shape
+    const before = JSON.stringify(nv.annotations)
+    nv.annotationIsErasing = true
+    drag([[100, 140], [220, 140]], true)
+    return {
+      square: !!s && Math.abs(Math.abs(s.end.x - s.start.x) - Math.abs(s.end.y - s.start.y)) < 1e-6,
+      erased: JSON.stringify(nv.annotations) !== before,
+    }
+  })()`)
+
+  expect(r).toEqual({ square: true, erased: false })
 })
 
 test('annotationIsClickToPlace: a parked bidirectional axis rubber-bands with its automatic short axis', async ({

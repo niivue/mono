@@ -711,6 +711,10 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
       "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
     )
   const style = styleFrom(made.style)
+  // A text note needs only its end; its start, which NiiVue reads, defaults to it.
+  const start = (shape as { start?: unknown } | undefined)?.start
+  const textShape =
+    isText && !start ? { ...(shape as object), start: end } : shape
   const width = (shape as { width?: unknown } | undefined)?.width
   return {
     ...made,
@@ -720,6 +724,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     label: typeof made.label === 'number' ? made.label : 1,
     group: typeof made.group === 'string' ? made.group : 'default',
     style,
+    ...(textShape === shape ? {} : { shape: textShape }),
     // Given none, a text note gets the dot NiiVue's text tool draws at its end,
     // so it erases, moves and measures like a drawn one.
     polygons:

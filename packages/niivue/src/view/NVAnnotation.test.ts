@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { LineData, UIKitFontMetrics, UIKitTextItem } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
+import { generateShape } from '@/annotation/shapes'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
@@ -463,4 +464,53 @@ describe('annotation stats labels', () => {
     expect(line?.length).toBe(7)
     expect(line?.unit).toBe('µm')
   })
+})
+
+// Codex 924-r14: a text note with no anchorMM is placed by its end, not the
+// rim of its dot, which lies off an oblique plane through the end.
+test('a text note without anchorMM shows on an oblique slice through its end', () => {
+  const at = { x: 0, y: 0 }
+  const note: VectorAnnotation = {
+    id: 't',
+    label: 1,
+    group: 'g',
+    sliceType: SLICE_TYPE.AXIAL,
+    slicePosition: 0,
+    polygons: generateShape('text', at, at, 2),
+    shape: { type: 'text', start: at, end: at },
+    text: 'Te',
+    style: {
+      fillColor: [1, 0, 0, 1],
+      strokeColor: [0, 1, 0, 1],
+      strokeWidth: 2,
+    },
+  }
+  const model = {
+    ui: { isAnnotationDrawn: false },
+    annotation: { isEnabled: false },
+    annotations: [note],
+    _persistedAnnotationScreenShapes: [],
+    annotationIsHidden: null,
+    getVolumes: () => [],
+  } as unknown as NVModel
+  const metrics = {
+    distanceRange: 4,
+    size: 32,
+    textureSize: [64, 64],
+    glyphs: new Map(
+      [...'Te'].map((c) => [
+        c,
+        { plane: [0, 0, 1, 1], uv: [0, 0, 1, 1], xadv: 0.5 },
+      ]),
+    ),
+  } as unknown as UIKitFontMetrics
+  const tile = {
+    axCorSag: SLICE_TYPE.AXIAL,
+    mvpMatrix: mat4.create(),
+    planeNormal: [Math.SQRT1_2, 0, Math.SQRT1_2],
+    planePoint: [0, 0, 0],
+    leftTopWidthHeight: [0, 0, 100, 100],
+  } as unknown as SliceTile
+  projectAnnotationScreenShapes(model, [tile], { fontPx: 24, metrics }, 1)
+  expect(model._persistedAnnotationScreenShapes.map((s) => s.id)).toEqual(['t'])
 })

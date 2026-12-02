@@ -464,6 +464,18 @@ describe('edit_annotations', () => {
     expect(added).toMatchObject({ id: 't', text: 'Hi' })
     // The dot NiiVue's text tool draws: a 16-gon of the stroke width (2).
     expect(added?.polygons).toEqual(generateShape('text', at, at, 2))
+    // Codex 924-r14: given only its end, its start (which NiiVue reads) is the end.
+    edit_annotations({
+      action: 'add',
+      annotation: {
+        ...note('u'),
+        polygons: undefined,
+        shape: { type: 'text', end: at },
+      },
+    })
+    expect(view.annotations?.find((a) => a.id === 'u')?.shape?.start).toEqual(
+      at,
+    )
   })
 
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {

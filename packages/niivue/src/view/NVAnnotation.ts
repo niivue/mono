@@ -65,8 +65,9 @@ function isInTile(x: number, y: number, ltwh: number[]): boolean {
  */
 function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
-  // A text note (e.g. added through MCP) may have no polygons: its end anchors it.
-  const pt = ann.polygons[0]?.outer[0] ?? ann.shape?.end
+  // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
+  const pt =
+    ann.shape?.type === 'text' ? ann.shape.end : ann.polygons[0]?.outer[0]
   if (!pt) return null
   return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
 }

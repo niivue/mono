@@ -2,7 +2,7 @@ import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['mif', 'mih']
 export const type = 'nii'
@@ -282,6 +282,9 @@ export async function read(
       }
     }
   }
+
+  // The loop above moved whole voxels, so their bytes are still as stored.
+  swapToNativeEndian(hdr, outVs.buffer as ArrayBuffer)
 
   return { hdr, img: outVs.buffer as ArrayBuffer }
 }

@@ -4,7 +4,11 @@ import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import {
+  isPlatformLittleEndian,
+  nifti1Header,
+  swapToNativeEndian,
+} from '@/volume/utils'
 
 export const extensions = ['nrrd', 'nhdr']
 export const type = 'nii'
@@ -15,6 +19,8 @@ export async function read(
   pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   const hdr = nifti1Header([0, 0, 0, 0, 0, 0, 0, 0])
+  // Host order unless an `endian` field says otherwise.
+  hdr.littleEndian = isPlatformLittleEndian()
 
   const bytes = new Uint8Array(buffer)
   let headerText: string | null = null
@@ -262,6 +268,7 @@ export async function read(
   if (dataSection.byteLength > expectedBytes) {
     dataSection = dataSection.slice(0, expectedBytes)
   }
+  swapToNativeEndian(hdr, dataSection)
 
   return { hdr, img: dataSection }
 }

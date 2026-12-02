@@ -16,6 +16,7 @@ import {
   getTypedArrayConstructor,
   getVoxelValue,
   hdrToArrayBuffer,
+  isPlatformLittleEndian,
   isSameGrid,
   remapDrawingToRAS,
   reorientDrawingToNative,
@@ -23,6 +24,7 @@ import {
   residentPickSampler,
   robustDisplayWindow,
   robustMinMax,
+  swapToNativeEndian,
   temporalUnitScale,
   toTypedView,
   toTypedViewOrU8,
@@ -672,6 +674,48 @@ describe('toTypedViewOrU8', () => {
   test('alreadyTypedArray_returnsAsIs', () => {
     const arr = new Uint8Array([7, 8, 9])
     expect(toTypedViewOrU8(arr, NiiDataType.DT_UINT8)).toBe(arr)
+  })
+})
+
+describe('swapToNativeEndian', () => {
+  const foreign = !isPlatformLittleEndian()
+  const header = (datatypeCode: number, numBitsPerVoxel: number): NIFTIHeader =>
+    makeMinimalHeader({ datatypeCode, numBitsPerVoxel, littleEndian: foreign })
+
+  test('float64_reversesEightBytes', () => {
+    const hdr = header(NiiDataType.DT_FLOAT64, 64)
+    const bytes = new Uint8Array(16)
+    const dv = new DataView(bytes.buffer)
+    dv.setFloat64(0, 1.5, foreign)
+    dv.setFloat64(8, -1e300, foreign)
+    swapToNativeEndian(hdr, bytes.buffer)
+    expect(Array.from(new Float64Array(bytes.buffer))).toEqual([1.5, -1e300])
+    expect(hdr.littleEndian).toBe(isPlatformLittleEndian())
+  })
+
+  test('complex64_swapsEachFloat32Part', () => {
+    const hdr = header(NiiDataType.DT_COMPLEX64, 64)
+    const bytes = new Uint8Array(8)
+    const dv = new DataView(bytes.buffer)
+    dv.setFloat32(0, 1.5, foreign)
+    dv.setFloat32(4, -2.25, foreign)
+    swapToNativeEndian(hdr, bytes.buffer)
+    expect(Array.from(new Float32Array(bytes.buffer))).toEqual([1.5, -2.25])
+  })
+
+  test('rgb24_leavesBytesInPlace', () => {
+    const hdr = header(NiiDataType.DT_RGB24, 24)
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6])
+    swapToNativeEndian(hdr, bytes.buffer)
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  test('hostOrder_leavesBytesInPlace', () => {
+    const hdr = header(NiiDataType.DT_INT16, 16)
+    hdr.littleEndian = isPlatformLittleEndian()
+    const bytes = new Uint8Array([1, 2, 3, 4])
+    swapToNativeEndian(hdr, bytes.buffer)
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4])
   })
 })
 

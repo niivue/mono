@@ -234,6 +234,49 @@ export function getBitsPerVoxel(datatypeCode: number): number {
   }
 }
 
+/** True on little-endian hosts (every browser). */
+export function isPlatformLittleEndian(): boolean {
+  return new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+}
+
+/**
+ * Swap raw voxel bytes to the host's byte order, in place. The typed-array
+ * views built downstream (`toTypedViewOrU8`) read in host order, so a reader
+ * that returns the bytes of a file stored in the other order must call this
+ * first. Sets `hdr.littleEndian` to the host order, which the bytes then are.
+ * A complex voxel is two numbers; RGB(A) voxels are single bytes.
+ */
+export function swapToNativeEndian(
+  hdr: NIFTI1 | NIFTI2,
+  img: ArrayBuffer,
+): void {
+  const native = isPlatformLittleEndian()
+  if (hdr.littleEndian === native) return
+  hdr.littleEndian = native
+  let size = hdr.numBitsPerVoxel / 8
+  if (
+    hdr.datatypeCode === NiiDataType.DT_COMPLEX64 ||
+    hdr.datatypeCode === NiiDataType.DT_COMPLEX128 ||
+    hdr.datatypeCode === NiiDataType.DT_COMPLEX256
+  ) {
+    size /= 2
+  } else if (
+    hdr.datatypeCode === NiiDataType.DT_RGB24 ||
+    hdr.datatypeCode === NiiDataType.DT_RGBA32
+  ) {
+    size = 1
+  }
+  if (!(size > 1)) return
+  const bytes = new Uint8Array(img)
+  for (let i = 0; i + size <= bytes.length; i += size) {
+    for (let lo = i, hi = i + size - 1; lo < hi; lo++, hi--) {
+      const t = bytes[lo]
+      bytes[lo] = bytes[hi]
+      bytes[hi] = t
+    }
+  }
+}
+
 // ============================================================================
 // Intensity Range Calculation
 // ============================================================================

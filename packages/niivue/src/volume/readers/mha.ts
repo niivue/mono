@@ -3,7 +3,7 @@ import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['mha', 'mhd']
 export const type = 'nii'
@@ -144,6 +144,7 @@ export async function read(
       raw.byteOffset + raw.byteLength,
     ) as ArrayBuffer
   }
+  swapToNativeEndian(hdr, dataSection)
 
   return { hdr, img: dataSection }
 }

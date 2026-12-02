@@ -30,7 +30,8 @@ bunx nx build docs-site   # static build in apps/docs/dist
 - `scripts/screenshots.ts` (`bunx nx screenshots docs-site [-- slug...]`):
   captures gallery thumbnails, running any per-demo `PREPARE` steps first.
   Set `DOCS_EXAMPLES_BASE` to the server root (`http://localhost:5273/`),
-  not `/examples/`.
+  not `/examples/`. `bunx nx test docs-site` fails when a gallery entry has
+  no thumbnail or a thumbnail has no entry.
 
 Environment variables:
 

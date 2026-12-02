@@ -157,7 +157,9 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | Feature | Kind | Notes |
 |---|---|---|
 | `volumeIllumination` | Prop | 0–1; matcap lighting for 3D render |
-| `volumeRenderMode` | Prop | `VOLUME_RENDER_MODE`: `COMPOSITE` (0), `MAXIMUM` (1, MIP), `SLICES` (2, the three crosshair planes in the 3D tile) |
+| `volumeRenderMode` | Prop | `VOLUME_RENDER_MODE`: `COMPOSITE` (0), `MAXIMUM` (1, MIP), `SLICES` (2, the three crosshair planes in the 3D tile), `CINEMATIC` (3, progressive path tracing of a resident scalar background volume; a streamed or RGB/RGBA background, or WebGL2 without `EXT_color_buffer_float`, draws COMPOSITE) |
+| `volumeCinematic` | Prop | `CinematicOptions` for `CINEMATIC`: light, `shadow`, `ao`, `exposure`, `stepVoxels`, `maxFrames`, `labelMode`, `colormap`, `isStochasticLighting`. Setter merges a partial object and restarts refinement |
+| `cinematicFrameMs` | Prop (read-only) | Mean GPU ms of the cinematic ray march (not the whole frame) over the first 10 frames after a restart, fewer if refinement ends first; null until measured, outside `CINEMATIC`, or without a GPU timer |
 | `volumeOutlineWidth` | Prop | Overlay outline thickness |
 | `volumeAlphaShader` | Prop | Selects ray-march variant |
 | `volumeIsBackgroundMasking` | Prop | |

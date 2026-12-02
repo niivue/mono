@@ -73,3 +73,18 @@ test('quality follows a change made elsewhere; a lowered light can return', asyn
   expect(ambient().max).toBe('3')
   await unmount()
 })
+
+test('Shift is disabled only while a cinematic look sets its own window', async () => {
+  const { nv, render, input, unmount } = mount()
+  const shift = () => input('Volume opacity shift')
+  const cinematic = nv.volumeCinematic as { colormap?: string }
+  await render()
+  expect(shift().disabled).toBe(false)
+  cinematic.colormap = 'niivue_cine_bone'
+  await render()
+  expect(shift().disabled).toBe(true)
+  nv.volumeRenderMode = VOLUME_RENDER_MODE.COMPOSITE
+  await render()
+  expect(shift().disabled).toBe(false)
+  await unmount()
+})

@@ -1427,6 +1427,8 @@ export function NiivueViewport(props: OhifViewportProps) {
       {/* Reconstructable volumes only, as cornerstone's evaluate.orientationMenu:
           a whole slide or a lone/orthogonal image has no other plane. */}
       <OrientationMenu
+        // A new base series starts at the default look and no preset.
+        key={loadedBase}
         nv={
           isLoaded &&
           !slideViewRef.current &&

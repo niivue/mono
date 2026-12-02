@@ -1,5 +1,10 @@
 import type { NVSlide, NVSlideAnnotations } from '@niivue/niivue'
-import { createSlideView, DRAG_MODE, isRgbSlide } from '@niivue/niivue'
+import {
+  createSlideView,
+  DRAG_MODE,
+  isRgbSlide,
+  shownStoredRange,
+} from '@niivue/niivue'
 import { attachSlideMinimap } from '@niivue/niivue/uikit'
 import { OHIF_TO_SLIDE_TOOL } from './toolBridge'
 
@@ -50,24 +55,31 @@ const dragModeFor = (tool: string | undefined): DRAG_MODE =>
  * first).
  */
 export function windowSlideDrag(
-  slide: Pick<NVSlide, 'channels' | 'manifest' | 'setChannel'>,
+  slide: Pick<
+    NVSlide,
+    'channels' | 'manifest' | 'setChannel' | 'lastVisibleTiles' | 'cachedTile'
+  >,
   channel: number,
   dx: number,
   dy: number,
 ): void {
-  const rgb = isRgbSlide(slide.manifest)
-  // RGB tiles decode to 8 bits whatever the source's BitsStored.
-  const top = rgb ? 255 : 2 ** (slide.manifest.levels[0]?.bitsStored ?? 8) - 1
-  const ratio = top / 1024
-  const perPixel = ratio > 1 ? Math.round(ratio) : ratio
+  // An unset window is the range the shown tiles are drawn with (a loading
+  // level's fallback included); null until one decodes, if the level does
+  // not say. It also sets cornerstone's per-pixel step.
+  const range = shownStoredRange(slide)
   // The controller's default windowChannel, -1, means the first channel here.
-  const channels = rgb
+  const channels = isRgbSlide(slide.manifest)
     ? slide.channels.map((_, c) => c)
     : [Math.max(0, channel)]
   for (const c of channels) {
     const ch = slide.channels[c]
-    const lo = Number.isFinite(ch?.calMin) ? (ch?.calMin as number) : 0
-    const hi = Number.isFinite(ch?.calMax) ? (ch?.calMax as number) : top
+    const set = (v: number | undefined) => v !== undefined && Number.isFinite(v)
+    if (!range && !(set(ch?.calMin) && set(ch?.calMax))) continue
+    const lo = set(ch?.calMin) ? (ch?.calMin as number) : (range?.[0] as number)
+    const hi = set(ch?.calMax) ? (ch?.calMax as number) : (range?.[1] as number)
+    const [r0, r1] = range ?? [lo, hi]
+    const ratio = (r1 - r0) / 1024
+    const perPixel = ratio > 1 ? Math.round(ratio) : ratio
     const width = Math.max(perPixel, hi - lo + dx * perPixel)
     const centre = (lo + hi) / 2 + dy * perPixel
     slide.setChannel(c, {

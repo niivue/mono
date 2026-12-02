@@ -723,6 +723,10 @@ describe('default windowing and contrast', () => {
   function windowRig(
     window: [number, number] = [Number.NaN, Number.NaN],
     rgb = false,
+    level: object = { codec: 'raw-gray', bitsStored: 8 },
+    shown?: object,
+    inFallback = false,
+    displayed?: object,
   ) {
     const canvas = Object.assign(new EventTarget(), {
       getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -743,9 +747,19 @@ describe('default windowing and contrast', () => {
         ? { channels: 'rgba', levels: [{ codec: 'raw-rgba', bitsStored: 12 }] }
         : {
             channelInfo: [{ name: 'a' }, { name: 'b' }],
-            levels: [{ codec: 'raw-gray', bitsStored: 8 }],
+            levels: displayed ? [level, displayed] : [level],
           },
       channels,
+      // A decoded tile on screen, as the renderer draws it.
+      lastVisibleTiles:
+        shown || displayed
+          ? {
+              level: displayed ?? level,
+              tiles: [{ key: shown && !inFallback ? 'k' : 'loading' }],
+              fallback: inFallback ? [{ key: 'k' }] : [],
+            }
+          : null,
+      cachedTile: (key: string) => (key === 'k' ? shown : null) ?? null,
       screenToSlide: (x: number, y: number) => ({ x, y }),
       setChannel: (c: number, w: { calMin: number; calMax: number }) =>
         sets.push([c, w.calMin, w.calMax]),
@@ -794,6 +808,55 @@ describe('default windowing and contrast', () => {
     expect(first?.[1]).toBeCloseTo(-6.375)
     expect(first?.[2]).toBeCloseTo(261.375)
     expect(second?.[1]).toBeCloseTo(-12.75)
+  })
+
+  // The first drag on an unset window started from a range the tiles were not
+  // drawn with: 16x wider for 12-bit int16, 256x for float32, 8-bit for
+  // 16-bit raw-gray.
+  test('a first drag starts from the drawn range of signed and float slides', () => {
+    const drag = (
+      level: object,
+      shown?: object,
+      inFallback = false,
+      displayed?: object,
+    ) => {
+      const r = windowRig(undefined, false, level, shown, inFallback, displayed)
+      r.fire('pointerdown', 0, 0)
+      r.fire('pointermove', 10, 0)
+      r.fire('pointerup', 10, 0)
+      return r.sets[0]
+    }
+    // 10 px widens the start window 5% about its centre.
+    const i16 = drag({ codec: 'raw-gray', sampleType: 'i16', bitsStored: 12 })
+    expect(i16?.[1]).toBeCloseTo(-0.5 - 1.05 * 2047.5, 6)
+    expect(i16?.[2]).toBeCloseTo(-0.5 + 1.05 * 2047.5, 6)
+    const f32 = drag({ codec: 'raw-gray', sampleType: 'f32' })
+    expect(f32?.[1]).toBeCloseTo(-0.025, 9)
+    expect(f32?.[2]).toBeCloseTo(1.025, 9)
+    // raw-gray without bitsStored decodes as 16-bit unsigned.
+    const u16 = drag({ codec: 'raw-gray' })
+    expect(u16?.[2]).toBeCloseTo(32767.5 + 1.05 * 32767.5, 6)
+    // JPEG 2000 without bitsStored: the shown tile's decoded precision.
+    const jp2 = { codec: 'image/jp2' }
+    const decoded = {
+      level: jp2,
+      samples: { samples: new Uint16Array(4), bitsStored: 16 },
+    }
+    expect(drag(jp2, decoded)?.[2]).toBeCloseTo(32767.5 + 1.05 * 32767.5, 6)
+    // Nothing decoded and no bitsStored: no window is saved from a guess.
+    expect(drag(jp2)).toBeUndefined()
+    // A finer level still loading: the coarser tile on screen decides.
+    expect(drag(jp2, decoded, true)?.[2]).toBeCloseTo(
+      32767.5 + 1.05 * 32767.5,
+      6,
+    )
+    // A 16-bit base with an 8-bit overview on screen, its tile not yet in.
+    const base = { codec: 'image/jp2', bitsStored: 16 }
+    const overview = { codec: 'image/jp2', bitsStored: 8 }
+    expect(drag(base, undefined, false, overview)?.[2]).toBeCloseTo(
+      127.5 + 1.05 * 127.5,
+      6,
+    )
   })
 
   test('the drag starts from the window in force and follows windowChannel', () => {

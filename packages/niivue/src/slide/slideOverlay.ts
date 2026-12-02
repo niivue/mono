@@ -1,9 +1,14 @@
 import { UI_DEFAULTS } from '@/NVConstants'
 import type { RulerUnits, UIConfig } from '@/NVTypes'
+import { BACK_PADDING } from '@/view/NVFont'
 import type { BuildLineFn } from '@/view/NVLine'
 import {
+  bidirectionalLabelDir,
   buildRulers,
+  fitLabel,
+  labelAway,
   type MeasurementResult,
+  measureTextBack,
   type RulerFont,
   type ScreenRuler,
 } from '@/view/NVMeasurement'
@@ -55,8 +60,14 @@ export interface SlideOverlayContent {
   rulers: ScreenRuler[]
   /** Annotation outlines as segments, x0 y0 x1 y1 each; off-screen ones culled. */
   segments: number[]
-  /** Annotation labels: text with its lower-left corner at x, y. */
-  labels: Array<{ x: number; y: number; text: string }>
+  /** Annotation labels: text with its lower-left corner at x, y, unless
+   * `anchor` (buildText's [x, y], 0-1 of the text box) says otherwise. */
+  labels: Array<{
+    x: number
+    y: number
+    text: string
+    anchor?: [number, number]
+  }>
   /** The selected annotation's edit handles: x, y, half-size each. */
   handles: number[]
   box: { x0: number; y0: number; x1: number; y1: number } | null
@@ -207,10 +218,12 @@ export function slideOverlayContent(
       const drawn = segments.length
       let right = -Infinity
       let top = Infinity
+      const ends: NVSlidePoint[] = []
       for (const [a, b] of slideAnnotationSegments(tool, points, spacing)) {
         const [x0, y0] = toDevice(a)
         const [x1, y1] = toDevice(b)
         segment(x0, y0, x1, y1)
+        ends.push(a, b)
         right = Math.max(right, x0, x1)
         top = Math.min(top, y0, y1)
         if (tool !== 'arrow') continue
@@ -230,12 +243,28 @@ export function slideOverlayContent(
         }
       }
       const text = stats ? slideAnnotationText(label, stats) : label
-      if (text && segments.length > drawn)
+      if (!text || segments.length === drawn) return
+      const [s1, e1, s2, e2] = ends
+      if (tool !== 'bidirectional' || !s1 || !e1 || !s2 || !e2) {
         labels.push({
           x: Math.min(right, W) + 4 * dpr,
           y: Math.max(top, 0),
           text,
         })
+        return
+      }
+      // Chosen in slide pixels, then projected: a pan or zoom cannot flip it.
+      const { cross, dir } = bidirectionalLabelDir(s1, e1, s2, e2)
+      const device = (p: NVSlidePoint) => {
+        const [x, y] = toDevice(p)
+        return { x, y }
+      }
+      const at = labelAway(
+        device(cross),
+        device({ x: cross.x + dir.x, y: cross.y + dir.y }),
+        8 * dpr,
+      )
+      labels.push({ ...at, text })
       return
     }
     const outline = slideAnnotationOutline(tool, points).map(toDevice)
@@ -342,6 +371,8 @@ export function buildSlideOverlay(
   font: RulerFont,
   buildLine: BuildLineFn,
   dpr: number,
+  width: number,
+  height: number,
 ): MeasurementResult {
   const out = buildRulers(content.rulers, content.style, font, buildLine, dpr)
   const b = content.box
@@ -420,8 +451,37 @@ export function buildSlideOverlay(
         measureLineColor,
       ),
     )
-  for (const { x, y, text } of content.labels) {
-    const batch = font.buildText(text, x, y, 0.8, measureTextColor, 0, 1)
+  // The 'along' style draws shape labels unboxed.
+  const back =
+    content.style.rulerLabelStyle === 'along'
+      ? undefined
+      : measureTextBack(measureTextColor)
+  const lineHeight = font.fontPx * 0.8 * 1.2
+  for (const { x, y, text, anchor } of content.labels) {
+    // Only bidirectional labels carry an anchor (the rest keep their
+    // places); theirs stay inside the view.
+    const [ax, ay] = anchor ?? [0, 1]
+    const at = anchor
+      ? fitLabel(
+          x,
+          y,
+          font.measureText(text, 0.8),
+          text.split('\n').length * lineHeight,
+          anchor,
+          [0, 0, width, height],
+          BACK_PADDING * font.fontPx * 0.8,
+        )
+      : { x, y }
+    const batch = font.buildText(
+      text,
+      at.x,
+      at.y,
+      0.8,
+      measureTextColor,
+      ax,
+      ay,
+      back,
+    )
     if (batch.count > 0) out.labels.push(batch)
   }
   return out

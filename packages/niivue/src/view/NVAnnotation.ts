@@ -18,7 +18,7 @@ import type {
   AnnotationTool,
   VectorAnnotation,
 } from '@/NVTypes'
-import type { GlyphBatch } from '@/view/NVFont'
+import { BACK_PADDING, type GlyphBatch } from '@/view/NVFont'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
 import {
   chunkExplodeEnabled,
@@ -26,7 +26,15 @@ import {
 } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
 import type { BuildLineFn } from './NVLine'
-import { buildRulers, type RulerFont } from './NVMeasurement'
+import {
+  bidirectionalLabelDir,
+  buildRulers,
+  fitLabel,
+  labelAway,
+  measureTextBack,
+  type RulerFont,
+  segmentInBounds,
+} from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
 
 export type AnnotationRenderData = {
@@ -463,30 +471,70 @@ export function buildAnnotationRenderData(
     }
     if (font && label) {
       const [sr, sg, sb] = stroke
-      const at = shape.isClosed ? belowBox(polygons, 4 * dpr) : label
+      let at: AnnotationPoint = shape.isClosed
+        ? belowBox(polygons, 4 * dpr)
+        : label
       const left = !shape.isClosed && label.align === 'left'
-      if (model.ui.rulerLabelStyle === 'along') {
+      // buildText anchors: a closed shape's label hangs below its box.
+      const [ax, ay] = label.anchor ?? [
+        left ? 0 : 0.5,
+        shape.isClosed ? 0 : left ? 0.5 : 1,
+      ]
+      // An anchored (bidirectional) label stays inside its tile while either
+      // axis shows there; panned out with its axes, it is not drawn.
+      const t = screenSlices[shape.tileIndex ?? -1]?.leftTopWidthHeight
+      const tile: [number, number, number, number] | null = t
+        ? [t[0], t[1], t[0] + t[2], t[1] + t[3]]
+        : null
+      const { start2, end2 } = shape
+      const along = model.ui.rulerLabelStyle === 'along'
+      // The 'along' size is the ruler's own, so it survives a hidden UI font.
+      const sizePx = along
+        ? model.ui.rulerFontSize * dpr || font.fontPx
+        : font.fontPx * 0.7
+      if (label.anchor && tile && start && end && start2 && end2) {
+        if (
+          !segmentInBounds(start, end, tile) &&
+          !segmentInBounds(start2, end2, tile)
+        )
+          continue
+        const text = label.lines.join('\n')
+        at = fitLabel(
+          at.x,
+          at.y,
+          font.measureText(text, 1, sizePx),
+          text.split('\n').length * sizePx * (along ? 1.3 : 1.2),
+          label.anchor,
+          tile,
+          // Room for the backing's padding (or 'along's outline and descenders).
+          BACK_PADDING * sizePx,
+        )
+      }
+      if (along) {
         // uikit's labels: outlined and unboxed, sized and outlined like the
         // 'along' ruler text. Text is baseline-anchored, so each block is placed where
-        // 'boxed' puts it: hanging below a closed shape's box, centred on a
-        // left-aligned anchor, or ending at a centred one.
-        const sizePx = model.ui.rulerFontSize * dpr || font.fontPx
+        // 'boxed' puts it: hanging below its anchor (ay 0), centred on it
+        // (0.5), or ending at it (1).
         const lead = 1.3 * sizePx
         // Free text may hold its own breaks; layout draws one line per item.
         const rows = label.lines.flatMap((l) => l.split('\n'))
         const n = rows.length
-        const firstY = shape.isClosed
-          ? at.y + 0.8 * sizePx
-          : left
-            ? at.y + 0.35 * sizePx - ((n - 1) / 2) * lead
-            : at.y - (n - 1) * lead
+        // Baselines for anchors 0, 0.5 and 1; a bidirectional label's
+        // continuous anchor interpolates between them.
+        const below = at.y + 0.8 * sizePx
+        const centred = at.y + 0.35 * sizePx - ((n - 1) / 2) * lead
+        const above = at.y - (n - 1) * lead
+        const firstY =
+          ay <= 0.5
+            ? below + (centred - below) * 2 * ay
+            : centred + (above - centred) * (2 * ay - 1)
         const batch = font.buildTextItems(
           rows.map((str, i) => ({
             str,
             x: at.x,
             y: firstY + i * lead,
             sizePx,
-            align: left ? 0 : 0.5,
+            align: ax,
             color: [sr, sg, sb, 1],
             outlineWidthPx: 2,
           })),
@@ -501,10 +549,9 @@ export function buildAnnotationRenderData(
           at.y,
           0.7,
           [sr, sg, sb, 1],
-          left ? 0 : 0.5,
-          // A closed shape's label hangs below its box.
-          shape.isClosed ? 0 : left ? 0.5 : 1,
-          [0, 0, 0, 0.6],
+          ax,
+          ay,
+          measureTextBack([sr, sg, sb]),
         ),
       )
     }
@@ -579,6 +626,7 @@ function annotationLabelLines(
 function projectAnnotations(
   model: NVModel,
   screenSlices: readonly SliceTile[],
+  dpr: number,
 ): AnnotationScreenShape[] {
   const shapes: AnnotationScreenShape[] = []
   const annotations = resolveAnnotations(model)
@@ -658,6 +706,25 @@ function projectAnnotations(
             y: s.y + (dy / len) * off,
             align: 'center',
           }
+        } else if (
+          (tool === 'measureBidirectional' || tool === 'bidirectional') &&
+          ann.shape.start2 &&
+          ann.shape.end2
+        ) {
+          // Chosen in the slice's own mm, then projected: Float32 projection
+          // noise cannot flip the choice on a pan.
+          const { cross, dir } = bidirectionalLabelDir(
+            ann.shape.start,
+            ann.shape.end,
+            ann.shape.start2,
+            ann.shape.end2,
+          )
+          const at = labelAway(
+            project(cross, ann.sliceType),
+            project({ x: cross.x + dir.x, y: cross.y + dir.y }, ann.sliceType),
+            8 * dpr,
+          )
+          shape.label = { lines, ...at, align: 'left' }
         } else {
           const right = project(
             {
@@ -683,10 +750,12 @@ function projectAnnotations(
 export function projectAnnotationScreenShapes(
   model: NVModel,
   screenSlices: SliceTile[],
+  dpr = 1,
 ): void {
   // An annotation without polygons has nothing to draw or pick.
   model._persistedAnnotationScreenShapes = projectAnnotations(
     model,
     screenSlices,
+    dpr,
   ).filter((s) => s.polygons.length > 0)
 }

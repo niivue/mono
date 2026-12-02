@@ -34,7 +34,7 @@ export type BuildTextFn = (
   backColor?: number[],
 ) => GlyphBatch
 
-const BACK_PADDING = 0.3
+export const BACK_PADDING = 0.3
 const BACK_RADIUS = 0.25
 
 /**

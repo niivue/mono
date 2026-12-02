@@ -1,3 +1,19 @@
+## 1.0.0-rc.260 (2026-12-02)
+
+### Fixes
+
+- PR 925 audit follow-ups; trim tests ([02bdbac5](https://github.com/niivue/mono/commit/02bdbac5))
+- keep the cinematic look on a same-series reload; name hidden labels in the tile warning ([19892b2b](https://github.com/niivue/mono/commit/19892b2b))
+- **niivue:** an empty drawing still has no cinematic labels ([#911](https://github.com/niivue/mono/issues/911))
+- **niivue:** #918-#922 review follow-ups ([#918](https://github.com/niivue/mono/issues/918), [#922](https://github.com/niivue/mono/issues/922), [#919](https://github.com/niivue/mono/issues/919), [#921](https://github.com/niivue/mono/issues/921), [#920](https://github.com/niivue/mono/issues/920))
+- **niivue:** cinematic label cut-outs, stale label warning, drawing warning ([#911](https://github.com/niivue/mono/issues/911))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.259 (2026-12-02)
 
 ### Features

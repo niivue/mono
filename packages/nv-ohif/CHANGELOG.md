@@ -1,3 +1,23 @@
+## 1.0.0-rc.303 (2026-12-02)
+
+### Fixes
+
+- PR 925 audit follow-ups; trim tests ([02bdbac5](https://github.com/niivue/mono/commit/02bdbac5))
+- keep the cinematic look on a same-series reload; name hidden labels in the tile warning ([19892b2b](https://github.com/niivue/mono/commit/19892b2b))
+- **nv-ohif:** reset the cinematic look on a new series; menu tests ([#917](https://github.com/niivue/mono/issues/917), [#911](https://github.com/niivue/mono/issues/911))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.260
+- Updated nv-ext-drawing to 1.0.0-rc.262
+- Updated nv-ext-tile to 1.0.0-rc.169
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.302 (2026-12-02)
 
 ### Features

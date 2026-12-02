@@ -35,6 +35,7 @@ export interface TextLabelSpec {
   y: number
   /** One line per `\n`. */
   text: string
+  /** False: still drawn, but not pressed or dragged (like a disabled button). */
   enabled?: boolean
   style?: Partial<TextLabelStyle>
   /** The pointer went down on the label (to select it, or open a menu). */

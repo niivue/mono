@@ -61,4 +61,11 @@ describe('UIKitTextLabelOverlay', () => {
     expect(moves).toEqual([[120, 70]])
     expect(overlay.labelAt(140, 70)).toBe('t')
   })
+
+  it('ignores the pointer when disabled', () => {
+    const overlay = new UIKitTextLabelOverlay(FONT)
+    overlay.addLabel({ id: 't', x: 100, y: 50, text: 'AA', enabled: false })
+    expect(overlay.labelAt(120, 50)).toBeNull()
+    expect(overlay.pointerDown(120, 50)).toBe(false)
+  })
 })

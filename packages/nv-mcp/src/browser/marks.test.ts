@@ -1,5 +1,9 @@
 import { describe, expect, it, mock } from 'bun:test'
-import { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
+import {
+  generateShape,
+  measureAnnotation,
+  NVSlideAnnotations,
+} from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -456,9 +460,10 @@ describe('edit_annotations', () => {
         shape: { type: 'text', start: at, end: at },
       },
     })
-    expect(view.addAnnotation).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: 't', polygons: [], text: 'Hi' }),
-    )
+    const added = view.annotations?.find((a) => a.id === 't')
+    expect(added).toMatchObject({ id: 't', text: 'Hi' })
+    // The dot NiiVue's text tool draws: a 16-gon of the stroke width (2).
+    expect(added?.polygons).toEqual(generateShape('text', at, at, 2))
   })
 
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {

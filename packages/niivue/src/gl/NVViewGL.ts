@@ -1053,7 +1053,13 @@ export default class NVGlview {
             )
           }
         } else if (isCinematic && tile.space !== 'global3d') {
-          if (md.drawingVolume && md.draw.opacity > 0 && !drawnLabels) {
+          if (
+            md.drawingVolume &&
+            md.draw.opacity > 0 &&
+            (!drawnLabels ||
+              (!this.cinematicRenderer.hasLabels &&
+                md.volume.cinematic.labelMode !== 'none'))
+          ) {
             this._warnCinematic(
               'the drawing layer is not drawn in cinematic render tiles with a visible overlay or label volume, or on another grid (2D tiles still show it)',
             )

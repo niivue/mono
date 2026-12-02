@@ -397,6 +397,12 @@ describe('CinematicCpuCache', () => {
     const out = cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic })
     expect(out?.labels?.ids).toBeNull()
     expect(cache.labelProblem).not.toBe('')
+    // A label-key change reuses the cached scan but keeps its problem.
+    bad.hiddenLabels = [1]
+    cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic })
+    expect(cache.labelProblem).not.toBe('')
+    cache.update(base, bad, { ...VOLUME_DEFAULTS.cinematic, labelMode: 'none' })
+    expect(cache.labelProblem).toBe('')
   })
 })
 
@@ -463,6 +469,27 @@ describe('drawing labels', () => {
       const out = new CinematicCpuCache().update(base, null, only, drawing)
       expect(out?.labels?.info[0]).toBe(0)
     }
+  })
+
+  test('aHiddenOnlyDrawingStillCutsOutOfTheAnatomy', () => {
+    const unlabeled = { ...opts, labelMode: 'unlabeled' as const }
+    const out = new CinematicCpuCache().update(
+      base,
+      null,
+      unlabeled,
+      drawingOf({ 5: 2 }),
+    )
+    expect(out?.labels?.info[0]).toBe(1)
+    expect(out?.labels?.ids?.[5]).toBe(HIDDEN_LABEL)
+  })
+
+  test('labelsOffClearTheLabelProblem', () => {
+    const cache = new CinematicCpuCache()
+    const drawing = drawingOf({ 0: 1, 23: 255 })
+    cache.update(base, null, opts, drawing)
+    expect(cache.labelProblem).toContain('255')
+    cache.update(base, null, { ...opts, labelMode: 'none' }, drawing)
+    expect(cache.labelProblem).toBe('')
   })
 
   test('anEditRebuildsOnlyTheLabelsOnceTheDragEnds', () => {

@@ -1752,7 +1752,11 @@ export default class NVView {
     // Layer 4: Lines (full-canvas) — graph, ruler, annotation strokes, cross-lines, outlines
     const lines: LineData[] = []
     // Project this frame's annotations: drawn below, hit-tested by pickAnnotation.
-    NVAnnotation.projectAnnotationScreenShapes(this.model, screenSlices)
+    NVAnnotation.projectAnnotationScreenShapes(
+      this.model,
+      screenSlices,
+      this._dpr,
+    )
     // Layer 5: Font (full-canvas)
     if (this.fontRenderer.isReady) {
       const annotation = buildOverlayText(

@@ -85,11 +85,149 @@ export function formatDistance(
   return label
 }
 
+type XY = { x: number; y: number }
+
+/**
+ * Where a bidirectional measurement's label points, in the axes' own
+ * coordinates (a volume's slice mm, a slide's pixels: unchanged by pan and
+ * zoom, so a view change cannot flip it): from where the axes cross, between
+ * the shorter half of each axis, so the label covers the least of what was
+ * measured. `dir` is a unit vector.
+ */
+export function bidirectionalLabelDir(
+  start: XY,
+  end: XY,
+  start2: XY,
+  end2: XY,
+): { cross: XY; dir: XY } {
+  const [ux, uy] = [end.x - start.x, end.y - start.y]
+  const [vx, vy] = [end2.x - start2.x, end2.y - start2.y]
+  const [wx, wy] = [start2.x - start.x, start2.y - start.y]
+  const ulen = Math.hypot(ux, uy)
+  const det = ux * vy - uy * vx
+  const t = (wx * vy - wy * vx) / det
+  const s = (wx * uy - wy * ux) / det
+  // Axes that do not cross (two separate drags) or are parallel (t and s
+  // NaN or infinite): the long axis's midpoint. The margin keeps a short axis
+  // that editing clamped to the long axis's end crossing there.
+  const inside = (v: number) => v >= -1e-6 && v <= 1 + 1e-6
+  const tc = Math.min(Math.max(t, 0), 1)
+  const cross =
+    inside(t) && inside(s)
+      ? { x: start.x + tc * ux, y: start.y + tc * uy }
+      : { x: start.x + ux / 2, y: start.y + uy / 2 }
+  // Lengths below this are float residue (an endpoint on the crossing).
+  const tiny = 1e-6 * (ulen + Math.hypot(vx, vy))
+  const arm = (p: XY) => {
+    const dx = p.x - cross.x
+    const dy = p.y - cross.y
+    const len = Math.hypot(dx, dy)
+    return len <= tiny
+      ? { len: 0, x: 0, y: 0 }
+      : { len, x: dx / len, y: dy / len }
+  }
+  // The shorter half; on a tie (automatic axes bisect each other) the one
+  // pointing towards +x or +y in shape coordinates, else the second endpoint.
+  const shorter = (p: XY, q: XY) => {
+    const a = arm(p)
+    const b = arm(q)
+    const d = a.x + a.y - (b.x + b.y)
+    const [short, other] =
+      Math.abs(a.len - b.len) > tiny
+        ? a.len < b.len
+          ? [a, b]
+          : [b, a]
+        : d > 1e-3
+          ? [a, b]
+          : [b, a]
+    // A zero-length half (the crossing at an end) points beyond that end.
+    return short.len ? short : { len: 0, x: -other.x, y: -other.y }
+  }
+  const a = shorter(start, end)
+  const b = shorter(start2, end2)
+  let [sx, sy] = [a.x + b.x, a.y + b.y]
+  if (Math.hypot(sx, sy) < 1e-3) {
+    // The halves cancel (collinear axes): beside the long axis.
+    const len = ulen || 1
+    ;[sx, sy] = [-uy / len, ux / len]
+  }
+  const n = Math.hypot(sx, sy) || 1
+  return { cross, dir: { x: sx / n, y: sy / n } }
+}
+
+/**
+ * A label `gap` px from `cross` towards `tip` (both on screen), growing away
+ * from `cross`: buildText's anchor, easing to centred as the direction nears
+ * an axis (continuous, so no rounding can flip it).
+ */
+export function labelAway(
+  cross: XY,
+  tip: XY,
+  gap: number,
+): { x: number; y: number; anchor: [number, number] } {
+  const n = Math.hypot(tip.x - cross.x, tip.y - cross.y) || 1
+  const [dx, dy] = [(tip.x - cross.x) / n, (tip.y - cross.y) / n]
+  const side = (d: number) => 0.5 - 0.5 * Math.min(Math.max(d / 0.25, -1), 1)
+  return {
+    x: cross.x + dx * gap,
+    y: cross.y + dy * gap,
+    anchor: [side(dx), side(dy)],
+  }
+}
+
+/**
+ * Shift a `w` x `h` text block anchored at (x, y) by `anchor` (buildText's)
+ * so it lies `pad` px inside `bounds` [x0, y0, x1, y1] (room for its backing
+ * or outline); its left/top edge wins when it does not fit.
+ */
+export function fitLabel(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  anchor: [number, number],
+  bounds: [number, number, number, number],
+  pad = 0,
+): XY {
+  const fit = (v: number, size: number, lo: number, hi: number, a: number) =>
+    Math.max(lo + pad + a * size, Math.min(v, hi - pad - (1 - a) * size))
+  return {
+    x: fit(x, w, bounds[0], bounds[2], anchor[0]),
+    y: fit(y, h, bounds[1], bounds[3], anchor[1]),
+  }
+}
+
+/** Whether segment p-q touches `bounds` [x0, y0, x1, y1] (Liang-Barsky). */
+export function segmentInBounds(
+  p: XY,
+  q: XY,
+  [x0, y0, x1, y1]: [number, number, number, number],
+): boolean {
+  const dx = q.x - p.x
+  const dy = q.y - p.y
+  let t0 = 0
+  let t1 = 1
+  for (const [d, room] of [
+    [-dx, p.x - x0],
+    [dx, x1 - p.x],
+    [-dy, p.y - y0],
+    [dy, y1 - p.y],
+  ] as const) {
+    if (d === 0) {
+      if (room < 0) return false
+    } else if (d < 0) t0 = Math.max(t0, room / d)
+    else t1 = Math.min(t1, room / d)
+  }
+  return t0 <= t1
+}
+
 /** Translucent backing that keeps measurement text readable on any image. */
 export function measureTextBack(textColor: number[]): number[] {
+  // Fades with the text, so a hidden label leaves no box.
+  const alpha = 0.5 * (textColor[3] ?? 1)
   return textColor[0] + textColor[1] + textColor[2] > 0.8
-    ? [0, 0, 0, 0.5]
-    : [1, 1, 1, 0.5]
+    ? [0, 0, 0, alpha]
+    : [1, 1, 1, alpha]
 }
 
 /** A ruler between two canvas points, `distance` units long (0: no ticks). */
@@ -106,7 +244,7 @@ export type ScreenRuler = {
 /** The font renderer, as far as rulers use it. */
 export type RulerFont = Pick<
   NVFontRenderer,
-  'fontPx' | 'buildText' | 'buildTextItems'
+  'fontPx' | 'buildText' | 'buildTextItems' | 'measureText'
 >
 
 /**

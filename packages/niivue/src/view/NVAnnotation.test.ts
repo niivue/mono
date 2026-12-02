@@ -156,7 +156,7 @@ describe('annotation label anchors', () => {
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems },
+      { fontPx: 24, buildText, buildTextItems, measureText: () => 0 },
       1,
     )
     return texts

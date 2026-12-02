@@ -6,6 +6,7 @@ import { jumpToContourSegment } from './contourSeg'
 import { convertDisplaySetToNifti } from './dicomToNiivue'
 import { displaySetToNiivue } from './displaySetToNiivue'
 import { installClearHistory } from './history'
+import { keepCrosshair } from './keepCrosshair'
 import { takeMeasurementJump } from './measurementReflection'
 import {
   authHeaders,
@@ -716,11 +717,12 @@ export function getNiivueCommandsModule({
       ): Promise<NVImage['hdr'] | undefined> => {
         const image = await nv.prepareVolume(spec)
         if (stillLive() && !abort.signal.aborted) {
-          await nv.addVolume(image)
+          await keepCrosshair(nv, 'volumeLoaded', () => nv.addVolume(image))
           if (stillLive() && !abort.signal.aborted) return image.hdr
           // addVolume stores a copy of `image` that shares its hdr.
           const i = nv.volumes.findIndex((v) => v.hdr === image.hdr)
-          if (i >= 0) await nv.removeVolume(i)
+          if (i >= 0)
+            await keepCrosshair(nv, 'volumeRemoved', () => nv.removeVolume(i))
         }
         // Cancelled: the cancel press cleared the status.
         abort.signal.throwIfAborted()
@@ -869,11 +871,12 @@ export function getNiivueCommandsModule({
       if (index === 0) return
       entry.overlays.delete(displaySetInstanceUID as string)
       showPaneLabel(entry, servicesManager)
-      const removed = entry.nv
-        .removeVolume(index)
-        .catch((err: unknown) =>
-          console.error('[nv-ohif] overlay removal failed', err),
-        )
+      const { nv } = entry
+      const removed = keepCrosshair(nv, 'volumeRemoved', () =>
+        nv.removeVolume(index),
+      ).catch((err: unknown) =>
+        console.error('[nv-ohif] overlay removal failed', err),
+      )
       refreshToolbar(servicesManager, entry.viewportId)
       return removed
     },

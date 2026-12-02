@@ -1,3 +1,4 @@
+import { UIKitMagnifierOverlay } from '@niivue/uikit'
 import NiiVue, { DRAG_MODE } from '../src/index.ts'
 
 const gl1 = document.getElementById('gl1')
@@ -11,8 +12,34 @@ const secondaryDrag = document.getElementById('secondaryDrag')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
+// Magnify is a lens, not a drag mode: the previous mode stays active and the
+// menu returns to it when a press ends the lens.
+let primaryMode = primaryDrag.value
+let unmagnify = null
 primaryDrag.onchange = function () {
-  nv1.primaryDragMode = parseInt(this.value, 10)
+  unmagnify?.()
+  unmagnify = null
+  if (this.value !== 'magnify') {
+    primaryMode = this.value
+    nv1.primaryDragMode = parseInt(this.value, 10)
+    return
+  }
+  const lens = new UIKitMagnifierOverlay({
+    radiusCss: 100,
+    zoom: 3,
+    onExit: () => {
+      primaryDrag.value = primaryMode
+      primaryDrag.onchange()
+    },
+  })
+  const unregister = nv1.registerOverlayRenderer(lens)
+  const detach = lens.attach(nv1)
+  unmagnify = () => {
+    detach()
+    unregister()
+    lens.destroy()
+    nv1.drawScene()
+  }
 }
 secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
@@ -84,6 +111,13 @@ const nv1 = new NiiVue({
 })
 nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
 nv1.addEventListener('dragRelease', (e) => handleDragRelease(e.detail))
+// A backend switch or context recovery replaces the canvas the lens listens
+// on: end the lens and restore the previous mode.
+nv1.addEventListener('viewDestroyed', () => {
+  if (!unmagnify) return
+  primaryDrag.value = primaryMode
+  primaryDrag.onchange()
+})
 await nv1.attachToCanvas(gl1)
 sliceType.onchange()
 await nv1.loadVolumes({ url: '/volumes/mni152.nii.gz' })

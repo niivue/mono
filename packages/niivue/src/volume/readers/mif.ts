@@ -181,6 +181,10 @@ export async function read(
     )
   }
 
+  // Before any typed view: a foreign-order float can read as NaN, and copying
+  // it through a Float view may canonicalize its bits.
+  swapToNativeEndian(hdr, rawImg)
+
   if (layout.length !== hdr.dims[0]) {
     log.warn('dims does not match layout')
   }
@@ -282,9 +286,6 @@ export async function read(
       }
     }
   }
-
-  // The loop above moved whole voxels, so their bytes are still as stored.
-  swapToNativeEndian(hdr, outVs.buffer as ArrayBuffer)
 
   return { hdr, img: outVs.buffer as ArrayBuffer }
 }

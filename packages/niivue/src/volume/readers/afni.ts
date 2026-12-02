@@ -234,7 +234,17 @@ export async function read(
   if (!pairedImgData) {
     throw new Error('pairedImgData not set')
   }
-  if (pairedImgData.byteLength < nBytes) {
+  // A gzip BRIK can exceed nBytes when the data barely compresses.
+  const head = new Uint8Array(
+    pairedImgData,
+    0,
+    Math.min(2, pairedImgData.byteLength),
+  )
+  const isGz = head[0] === 0x1f && head[1] === 0x8b
+  if (
+    pairedImgData.byteLength < nBytes ||
+    (isGz && pairedImgData.byteLength !== nBytes)
+  ) {
     const raw = await decompress(new Uint8Array(pairedImgData))
     const dataSection = raw.buffer.slice(
       raw.byteOffset,

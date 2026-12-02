@@ -21,7 +21,7 @@ export async function read(
   const hdr = nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2
   const img = nifti.readImage(hdr, raw) as ArrayBuffer
   // readImage returns the voxel bytes as stored, in the file's byte order.
-  swapToNativeEndian(hdr as unknown as NIFTI1 | NIFTI2, img)
+  swapToNativeEndian(hdr, img)
 
   return {
     img: img,

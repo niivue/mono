@@ -240,41 +240,51 @@ export function isPlatformLittleEndian(): boolean {
 }
 
 /**
+ * Reverse every `width`-byte component of `bytes` in place; a partial trailing
+ * component is left alone. Integer DataView loads with opposite-endian stores
+ * beat byte loops in Chromium, Firefox and WebKit, and keep float payload bits.
+ */
+export function swapBytesInPlace(bytes: Uint8Array, width: number): void {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const end = bytes.length - width
+  if (width === 2) {
+    for (let i = 0; i <= end; i += 2) dv.setUint16(i, dv.getUint16(i, true))
+  } else if (width === 4) {
+    for (let i = 0; i <= end; i += 4) dv.setUint32(i, dv.getUint32(i, true))
+  } else if (width === 8) {
+    for (let i = 0; i <= end; i += 8) {
+      const lo = dv.getUint32(i, true)
+      dv.setUint32(i, dv.getUint32(i + 4, true))
+      dv.setUint32(i + 4, lo)
+    }
+  } else {
+    // FLOAT128/COMPLEX256: no numeric decoder downstream, kept for fidelity.
+    for (let i = 0; i <= end; i += width) bytes.subarray(i, i + width).reverse()
+  }
+}
+
+/**
  * Swap raw voxel bytes to the host's byte order, in place. The typed-array
  * views built downstream (`toTypedViewOrU8`) read in host order, so a reader
  * that returns the bytes of a file stored in the other order must call this
- * first. Sets `hdr.littleEndian` to the host order, which the bytes then are.
+ * before any typed view reads them. Sets `hdr.littleEndian` to the host order.
  * A complex voxel is two numbers; RGB(A) voxels are single bytes.
  */
 export function swapToNativeEndian(
-  hdr: NIFTI1 | NIFTI2,
+  hdr: Pick<NIFTI1, 'littleEndian' | 'datatypeCode' | 'numBitsPerVoxel'>,
   img: ArrayBuffer,
 ): void {
   const native = isPlatformLittleEndian()
   if (hdr.littleEndian === native) return
   hdr.littleEndian = native
-  let size = hdr.numBitsPerVoxel / 8
-  if (
-    hdr.datatypeCode === NiiDataType.DT_COMPLEX64 ||
-    hdr.datatypeCode === NiiDataType.DT_COMPLEX128 ||
-    hdr.datatypeCode === NiiDataType.DT_COMPLEX256
-  ) {
-    size /= 2
-  } else if (
-    hdr.datatypeCode === NiiDataType.DT_RGB24 ||
-    hdr.datatypeCode === NiiDataType.DT_RGBA32
-  ) {
-    size = 1
-  }
-  if (!(size > 1)) return
-  const bytes = new Uint8Array(img)
-  for (let i = 0; i + size <= bytes.length; i += size) {
-    for (let lo = i, hi = i + size - 1; lo < hi; lo++, hi--) {
-      const t = bytes[lo]
-      bytes[lo] = bytes[hi]
-      bytes[hi] = t
-    }
-  }
+  const dt = hdr.datatypeCode
+  if (dt === NiiDataType.DT_RGB24 || dt === NiiDataType.DT_RGBA32) return
+  const isComplex =
+    dt === NiiDataType.DT_COMPLEX64 ||
+    dt === NiiDataType.DT_COMPLEX128 ||
+    dt === NiiDataType.DT_COMPLEX256
+  const width = hdr.numBitsPerVoxel / (isComplex ? 16 : 8)
+  if (width > 1) swapBytesInPlace(new Uint8Array(img), width)
 }
 
 // ============================================================================

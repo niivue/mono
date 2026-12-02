@@ -94,9 +94,6 @@ export {
   buildTextLabel,
   DEFAULT_TEXT_LABEL_STYLE,
   layoutTextLabel,
-  textLabelContains,
 } from './textLabel'
-export type { UIKitTextLabelOverlayOptions } from './textLabelOverlay'
-export { UIKitTextLabelOverlay } from './textLabelOverlay'
 export type { UIKitTextItem } from './textOverlay'
 export { layoutTextItems, UIKitTextOverlay } from './textOverlay'

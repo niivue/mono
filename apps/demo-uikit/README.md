@@ -22,4 +22,4 @@ and `urlParamSelect.js` are shared by the pages.
 | `slide.html` | The ruler over a Deep Zoom slide in the 3D render tile. By design it measures canvas pixels, not the scene: the zoom slider scales the scene under fixed calipers, and Retina switches device and CSS pixels; a magnifier toggle |
 | `slide-wsi.html` | Tiles: the ruler, scale bar and slide minimap on the standalone tiled viewer (DICOM whole-slide image or Deep Zoom). Zoom slider and right-drag box zoom and a magnifier toggle; a slide without pixel spacing gets a page-drawn bar in slide pixels |
 | `buttons.html` | `UIKitButtonOverlay` on its own: view buttons, a toggling label and a styled reset |
-| `standalone.html` | No NiiVue: `UIKitCanvasHost` on a bare canvas; the app's own triangle shader with sliders, a colour control, a toggle, a button, a ruler and draggable text labels with a properties panel (text, size, outline, colour, backing) over it |
+| `standalone.html` | No NiiVue: `UIKitCanvasHost` on a bare canvas; the app's own triangle shader with sliders, a colour control, a toggle, a button and a ruler over it |

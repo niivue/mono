@@ -14,7 +14,6 @@
 // consumer can recover mm: `mmX = xLocal + minX`, `mmY = maxY - yLocal`.
 
 import {
-  measureWidth,
   parseFont,
   UBUNTU_FONT_METRICS,
   type UIKitFontMetrics,
@@ -69,13 +68,18 @@ function textLayout(
   metrics: UIKitFontMetrics,
 ): {
   lines: string[]
+  widths: number[]
   size: number
   box: { x: number; y: number }[]
 } {
-  const lines = (ann.text ?? 'Text').split('\n')
+  const lines = (ann.text || 'Text').split('\n')
   const size = TEXT_MM * textScaleOf(ann)
   const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
-  const w = Math.max(...lines.map((l) => measureWidth(metrics, l, size)))
+  // A glyph the atlas lacks (e.g. CJK) still takes room in the SVG's own font: 1 em.
+  const widths = lines.map((l) =>
+    [...l].reduce((w, ch) => w + (metrics.glyphs.get(ch)?.xadv ?? 1) * size, 0),
+  )
+  const w = Math.max(...widths)
   const h = (1.3 * size * lines.length) / 2
   const box = [
     { x, y: y - h },
@@ -83,7 +87,7 @@ function textLayout(
     { x: x + w, y: y + h },
     { x, y: y + h },
   ]
-  return { lines, size, box }
+  return { lines, widths, size, box }
 }
 
 const escapeXml = (str: string): string =>
@@ -227,13 +231,17 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
       // a 0-width stroke is invisible, which reads as "the export is broken".
       const sw = svgNumber(ann.style.strokeWidth, 1)
       if (ann.shape?.type === 'text') {
-        const { lines, size, box } = textLayout(ann, metrics)
+        const { lines, widths, size, box } = textLayout(ann, metrics)
         // box[3]: its top-left, in mm with y up.
         const top = box[3] as { x: number; y: number }
         lines.forEach((line, i) => {
           const y = ly(top.y) + size * (1 + 1.3 * i)
+          // textLength fits the viewer's font to the measured box, which framed the viewBox.
+          const fit = widths[i]
+            ? ` textLength="${svgNumber(widths[i])}" lengthAdjust="spacingAndGlyphs"`
+            : ''
           paths.push(
-            `    <text x="${svgNumber(lx(top.x))}" y="${svgNumber(y)}" font-size="${svgNumber(size)}" fill="${stroke}">${escapeXml(line)}</text>`,
+            `    <text x="${svgNumber(lx(top.x))}" y="${svgNumber(y)}" font-size="${svgNumber(size)}"${fit} fill="${stroke}">${escapeXml(line)}</text>`,
           )
         })
         continue

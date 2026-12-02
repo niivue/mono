@@ -865,14 +865,23 @@ function isMarkTool(tool: AnnotationTool): boolean {
   return tool === 'measurePoint' || tool === 'text'
 }
 
-// Text is sized in screen px, so it is hit on its drawn box, not in slice mm.
-function isOnTextBox(ctrl: NiiVue, id: string, evt: PointerEvent): boolean {
+// Text is sized in screen px, so it is hit on its drawn box, not in slice mm:
+// the box drawn in the pressed tile only, as a box overflowing into a
+// neighbour tile belongs to another plane or depth.
+function isOnTextBox(
+  ctrl: NiiVue,
+  id: string,
+  tileIndex: number,
+  evt: PointerEvent,
+): boolean {
   const at = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
   return (
     !!at &&
     ctrl.model._persistedAnnotationScreenShapes.some(
       (s) =>
-        s.id === id && s.polygons.some((p) => polygonDistance(...at, p) === 0),
+        s.id === id &&
+        s.tileIndex === tileIndex &&
+        s.polygons.some((p) => polygonDistance(...at, p) === 0),
     )
   )
 }
@@ -2347,7 +2356,8 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          // Check control point hit on current selection
+          const selTolerance = computeTolerance(ctrl.model)
+          // Check control point hit on current selection, on this tile's plane and depth
           if (ctrl.model._annotationSelection) {
             const cpIdx = Annotation.hitTestControlPoint(
               pt2d,
@@ -2361,6 +2371,8 @@ export function initInteraction(ctrl: NiiVue): void {
               // A probe or text lands on a region's handle, as anywhere inside it.
               if (
                 ann?.shape &&
+                ann.sliceType === sliceType &&
+                isOnTile(ann, selTile, slicePosition, selTolerance) &&
                 isGrabbable(ctrl, ann) &&
                 (!isMarkTool(tool) || ann.shape.type === tool)
               ) {
@@ -2370,7 +2382,6 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           }
           // Hit-test existing shape annotations for selection
-          const selTolerance = computeTolerance(ctrl.model)
           for (const ann of ctrl.model.annotations) {
             if (!ann.shape) continue
             if (ann.sliceType !== sliceType) continue
@@ -2380,7 +2391,7 @@ export function initInteraction(ctrl: NiiVue): void {
             if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
             if (
               ann.shape.type === 'text'
-                ? isOnTextBox(ctrl, ann.id, evt)
+                ? isOnTextBox(ctrl, ann.id, ctrl.activeTileHit.tileIndex, evt)
                 : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
             ) {
               ctrl.model._annotationSelection = {

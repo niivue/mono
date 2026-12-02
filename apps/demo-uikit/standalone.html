@@ -32,8 +32,8 @@
     </div>
 
     <script type="module">
-      import { loadDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay, UIKitTextLabelOverlay } from '@niivue/uikit'
-      import { UIKitButtonOverlay, UIKitColorControlOverlay, UIKitSliderOverlay, UIKitTextAreaOverlay, UIKitToggleOverlay } from '@niivue/uikit/controls'
+      import { loadDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay } from '@niivue/uikit'
+      import { UIKitButtonOverlay, UIKitColorControlOverlay, UIKitSliderOverlay, UIKitToggleOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { createTriangle } from './triangle.js'
       import { urlParamSelect } from './urlParamSelect.js'
@@ -78,9 +78,7 @@
       const colors = new UIKitColorControlOverlay(font, units)
       const toggles = new UIKitToggleOverlay(font, units)
       const buttons = new UIKitButtonOverlay(font, units)
-      const textAreas = new UIKitTextAreaOverlay(font, units)
-      const labels = new UIKitTextLabelOverlay(font, units)
-      const controls = new UIKitControls().add(sliders).add(colors).add(toggles).add(buttons).add(textAreas).add(labels)
+      const controls = new UIKitControls().add(sliders).add(colors).add(toggles).add(buttons)
       // Same calls as on a NiiVue instance.
       host.registerOverlayRenderer(controls)
       host.registerOverlayRenderer(ruler)
@@ -132,64 +130,6 @@
           setStatus('reset')
         },
       })
-
-      // Text labels: drag to move, press to edit in the panel below. The app
-      // keeps the labels (uikit only draws, picks and drags them).
-      const TEXT = { sizePx: 16, color: [1, 1, 1, 1], outlineWidthPx: 2, background: [0, 0, 0, 0] }
-      const textLabels = {
-        title: { x: PANEL + 20, y: 40, text: 'Drag me', style: { ...TEXT, sizePx: 20 } },
-        note: {
-          x: PANEL + 20, y: 90, text: 'A boxed label\non two lines',
-          style: { sizePx: 14, outlineWidthPx: 0, color: [1, 0.85, 0.3, 1], background: [0, 0, 0, 0.6] },
-        },
-      }
-      let selected = 'title'
-      const putLabel = (id) => labels.addLabel({ id, ...textLabels[id], onPress: select, onMove })
-      const editStyle = (patch) => { Object.assign(textLabels[selected].style, patch); putLabel(selected) }
-      const onMove = (id, x, y) => {
-        Object.assign(textLabels[id], { x, y })
-        setStatus(`${id} moved to ${Math.round(x)}, ${Math.round(y)}`)
-      }
-      // Show the selected label's properties in the panel.
-      function select(id) {
-        selected = id
-        const { text, style } = textLabels[id]
-        textAreas.updateTextArea('text', { value: text, label: `Label "${id}"` })
-        sliders.setValue('textSize', style.sizePx)
-        sliders.setValue('outline', style.outlineWidthPx)
-        colors.setValue('textColor', style.color)
-        toggles.setChecked('backing', style.background[3] > 0)
-      }
-      for (const id of Object.keys(textLabels)) putLabel(id)
-
-      textAreas.addTextArea({
-        id: 'text', x: 12, y: 300, width: 220, rows: 3,
-        onInput: (text) => { textLabels[selected].text = text; putLabel(selected) },
-      })
-      sliders.addSlider({
-        id: 'textSize', label: 'Text size', x: 12, y: 390, width: 220,
-        min: 8, max: 48, step: 1, showValue: true, format: (v) => `${v} px`,
-        onInput: (v) => editStyle({ sizePx: v }),
-      })
-      sliders.addSlider({
-        id: 'outline', label: 'Outline', x: 12, y: 436, width: 220,
-        min: 0, max: 6, step: 0.5, showValue: true, format: (v) => `${v} px`,
-        onInput: (v) => editStyle({ outlineWidthPx: v }),
-      })
-      colors.addColorControl({
-        id: 'textColor', label: 'Text colour', x: 12, y: 482, width: 220, value: TEXT.color,
-        palette: [
-          { name: 'White', color: [1, 1, 1, 1] },
-          { name: 'Yellow', color: [1, 0.85, 0.3, 1] },
-          { name: 'Red', color: [1, 0.2, 0.2, 1] },
-        ],
-        onInput: (c) => editStyle({ color: [...c] }),
-      })
-      toggles.addToggle({
-        id: 'backing', label: 'Backing', x: 12, y: 632,
-        onChange: (on) => editStyle({ background: [0, 0, 0, on ? 0.6 : 0] }),
-      })
-      select(selected)
 
       setStatus(`Ready (${host.backend})`, 'ok')
       addEventListener('beforeunload', () => { detach(); host.destroy() })

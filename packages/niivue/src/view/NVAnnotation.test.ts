@@ -213,8 +213,15 @@ describe('annotation label anchors', () => {
   })
 
   test('a text box is drawn and picked as one uikit label, a placeholder when empty', () => {
+    // An emptied box still shows the placeholder; a half-faded stroke fades the label.
     const text = ann('t', 'text', {
+      text: '',
       shape: { type: 'text', start: { x: 2, y: 3 }, end: { x: 2, y: 3 } },
+      style: {
+        fillColor: [0, 0, 0, 0],
+        strokeColor: [0, 1, 0, 0.5],
+        strokeWidth: 1,
+      },
     })
     model.annotations.push(text)
     // Every glyph of 'Text' advances half an em.
@@ -225,14 +232,14 @@ describe('annotation label anchors', () => {
       textureSize: [64, 64],
       glyphs: new Map([...'Text'].map((c) => [c, glyph])),
     }
-    const drawn: string[] = []
+    const drawn: UIKitTextItem[] = []
     const font = {
       fontPx: 24,
       metrics,
       measureText: () => 0,
       buildText: () => emptyBatch(),
       buildTextItems: (items: readonly UIKitTextItem[]) => {
-        drawn.push(...items.map((t) => t.str))
+        drawn.push(...items)
         return { ...emptyBatch(), count: items.length }
       },
     }
@@ -255,10 +262,24 @@ describe('annotation label anchors', () => {
         font,
         1,
       )
-      expect(drawn).toContain('Text')
-      expect(data?.labels.some((b) => (b.backColor[3] ?? 0) > 0)).toBe(true)
+      expect(drawn.find((t) => t.str === 'Text')?.color?.[3]).toBe(0.5)
+      expect(data?.labels.map((b) => b.backColor[3])).toContain(0.25)
       text.textScale = 2
       expect(width()).toBeCloseTo(5.2 * em)
+      // Too wide for the tile's right edge (x 210): shifted back inside it.
+      text.textScale = 3
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const box = () =>
+        model._persistedAnnotationScreenShapes.find((s) => s.id === 't')
+      expect(Math.max(...(box()?.outer.map((p) => p.x) ?? []))).toBeCloseTo(210)
+      // Panned out of the tile: no box to draw or pick.
+      text.shape = {
+        type: 'text',
+        start: { x: 50, y: 3 },
+        end: { x: 50, y: 3 },
+      }
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      expect(box()).toBeUndefined()
     } finally {
       model.annotations.pop()
     }

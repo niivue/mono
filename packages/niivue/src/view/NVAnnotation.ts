@@ -626,17 +626,17 @@ function textLabelStyle(
   font: TextFont,
   dpr: number,
   scale: number,
-  [r, g, b]: readonly number[],
+  [r, g, b, a = 1]: readonly number[],
 ): TextLabelStyle {
   const along = model.ui.rulerLabelStyle === 'along'
   return {
     sizePx:
       (along ? alongSizePx(model, font, dpr) : BOXED_SCALE * font.fontPx) *
       scale,
-    color: [r, g, b, 1],
+    color: [r, g, b, a],
     outlineWidthPx: along ? 2 : 0,
-    // Boxed: the backing the other labels get from measureTextBack.
-    background: along ? [0, 0, 0, 0] : textBack([r, g, b]),
+    // Boxed: the backing the other labels get from measureTextBack (fades with the text).
+    background: along ? [0, 0, 0, 0] : textBack([r, g, b, a]),
   }
 }
 
@@ -663,7 +663,7 @@ function annotationLabelLines(
   cal: AnnotationCalibration | null,
 ): string[] {
   // Empty text shows a placeholder, so a text annotation stays visible and pickable.
-  if (ann.shape?.type === 'text') return [ann.text ?? 'Text']
+  if (ann.shape?.type === 'text') return [ann.text || 'Text']
   const text = ann.text ? [ann.text] : []
   if (ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined)
     return text
@@ -751,7 +751,14 @@ function projectAnnotations(
           shape.label = { lines, x: mid.x, y: mid.y - 8, align: 'center' }
         } else if (ann.shape.type === 'text') {
           const metrics = font?.metrics
-          if (font && metrics) {
+          const [tx, ty, tw, th] = ltwh
+          const { x: ex, y: ey } = shape.end
+          // Panned out of its tile: neither drawn nor picked, not pinned to the edge.
+          if (ex < tx || ex > tx + tw || ey < ty || ey > ty + th) {
+            shape.polygons = []
+            shape.outer = []
+            shape.holes = []
+          } else if (font && metrics) {
             const style = textLabelStyle(
               model,
               font,
@@ -759,11 +766,24 @@ function projectAnnotations(
               textScaleOf(ann),
               ann.style.strokeColor,
             )
-            const l = layoutTextLabel(
-              { id: ann.id, ...shape.end, text: lines.join('\n') },
-              style,
-              metrics,
+            const spec = { id: ann.id, ...shape.end, text: lines.join('\n') }
+            let l = layoutTextLabel(spec, style, metrics)
+            // Kept inside its tile, as drawn and picked: a box overflowing a
+            // neighbour tile would sit over another plane's slice.
+            const fit = fitLabel(
+              l.x,
+              l.y,
+              l.width,
+              l.height,
+              [0, 0],
+              [tx, ty, tx + tw, ty + th],
             )
+            if (fit.x !== l.x || fit.y !== l.y)
+              l = layoutTextLabel(
+                { ...spec, x: spec.x + fit.x - l.x, y: spec.y + fit.y - l.y },
+                style,
+                metrics,
+              )
             const outer = [
               { x: l.x, y: l.y },
               { x: l.x + l.width, y: l.y },

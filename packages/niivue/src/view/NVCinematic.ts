@@ -197,9 +197,9 @@ export function dilateLabels(
 /**
  * A drawing's label ids. Its bitmap is already in RAS order, whatever its
  * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
- * as hidden labels they would cut holes in the anatomy. With `isOnly` (label
- * mode 'only'), null when no visible label has a voxel, so an empty drawing
- * cannot blank the anatomy; other modes still need its hidden-label cut-outs.
+ * as hidden labels they would cut holes in the anatomy. Null for an empty
+ * drawing, and in label mode 'only' (`isOnly`) when no visible label has a
+ * voxel, so it cannot blank the anatomy; other modes keep hidden cut-outs.
  */
 function drawingLabelIds(
   bitmap: Uint8Array,
@@ -214,12 +214,14 @@ function drawingLabelIds(
   }
   const ids = new Uint8Array(bitmap.length)
   let anyVisible = 0
+  let anyLabel = 0
   for (let i = 0; i < bitmap.length; i++) {
     const id = remap[bitmap[i]]
     ids[i] = id
     anyVisible |= isVisible[id]
+    anyLabel |= id
   }
-  return anyVisible || !isOnly ? ids : null
+  return anyVisible || (anyLabel && !isOnly) ? ids : null
 }
 
 /**

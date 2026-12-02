@@ -3235,12 +3235,10 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
-    // 2D slice tiles: dispatch through drag mode system
-    if (
-      ctrl.activeTileHit &&
-      !ctrl.activeTileHit.isRender &&
-      ctrl._activeDragMode !== DRAG_MODE.none
-    ) {
+    // 2D slice tiles: dispatch through drag mode system. None does nothing
+    // here: it must not fall through to the 3D rotate and clip below.
+    if (ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
+      if (ctrl._activeDragMode === DRAG_MODE.none) return
       const sliceHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!sliceHit) return
       const [px, py] = sliceHit

@@ -1,3 +1,13 @@
+## 1.0.0-rc.258 (2026-12-02)
+
+### Fixes
+
+- **niivue:** a slide's first window drag starts from the window on screen ([44b50a39](https://github.com/niivue/mono/commit/44b50a39))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.257 (2026-12-02)
 
 ### Features

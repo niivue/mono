@@ -1,3 +1,19 @@
+## 1.0.0-rc.301 (2026-12-02)
+
+### Fixes
+
+- **niivue:** a slide's first window drag starts from the window on screen ([44b50a39](https://github.com/niivue/mono/commit/44b50a39))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.258
+- Updated nv-ext-drawing to 1.0.0-rc.260
+- Updated nv-ext-tile to 1.0.0-rc.167
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.300 (2026-12-02)
 
 ### Updated Dependencies

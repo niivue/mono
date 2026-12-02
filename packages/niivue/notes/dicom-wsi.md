@@ -114,6 +114,15 @@ by the same dcm2niix pool. Samples are 8-16-bit unsigned; manifests carry DICOM 
 - The slides demo shows a `calMin,calMax` field for monochrome slides; in OHIF,
   `niivueSetWindowLevel` sets it.
 
+**Uncompressed (native) tiles.** Explicit VR Little Endian levels of unsigned 8-bit or
+9-16-bit-in-16 monochrome, or interleaved 8-bit RGB, need no codec: they are `raw-gray` /
+`raw-rgb` (`nativeCodec` in nv-ext-tile's `dicomIndex.ts`). Other native layouts (planar
+RGB, 16-bit RGB, signed) are skipped as `uncompressed`. Over DICOMweb (PR #906)
+`DicomWebWsiSource` requests a native frame as `application/octet-stream` with its
+transfer syntax named, and refuses one that is not the exact frame size (plus DICOM's pad
+byte). The metadata must state the syntax, as raw bytes cannot be sniffed; when
+`AvailableTransferSyntaxUID` lists several, one a codec reads wins, then native.
+
 ---
 
 ## 3. Server implementation (done)

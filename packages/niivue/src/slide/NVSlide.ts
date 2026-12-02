@@ -96,17 +96,18 @@ export interface NVSlideWindow {
   calMax: number
 }
 
-/**
- * One displayed slide channel. Field names match VolumeUpdate, so volumes and
- * slides read alike. A non-finite calMin or calMax means the stored range's
- * end (0 or 2^bitsStored - 1), as a volume's means its default window.
- */
 // Frozen at each (rare) write so liveChannels can hand out the array uncopied.
 function frozenChannels(channels: NVChannel[]): readonly NVChannel[] {
   for (const ch of channels) Object.freeze(ch)
   return Object.freeze(channels)
 }
 
+/**
+ * One displayed slide channel. Field names match VolumeUpdate, so volumes and
+ * slides read alike. A non-finite calMin or calMax asks for automatic
+ * windowing, as a volume's default window does; NaN for both restores the
+ * default.
+ */
 export interface NVChannel {
   name: string
   /** A NiiVue colormap name ('gray', 'red', ...). */

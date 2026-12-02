@@ -63,11 +63,12 @@ and unregisters slides it stops drawing; tile capacity uses the smallest
 registered, so `visibleTiles` (and a HUD) agrees with the renderer.
 
 The slide path already has the queue discipline the volume path lacks: the
-load queue drains LIFO (`pop`, not `shift`) and every dequeued tile is checked
-against the `_wanted` set first, so a tile queued for a viewport the user has
-already left is DROPPED rather than fetched. Under a fast pan that is the
-difference between fetching what is on screen and fetching where the user was
-half a second ago.
+load queue (`TileLoadQueue`, `slide/slideLoadQueue.ts`) dequeues by request
+rank, then distance to the owner's focus, then age, with every 4th dequeue
+serving the oldest non-view load. A load is shared by the owners that want it;
+when the last leaves, a queued load is DROPPED and an in-flight one aborted
+(`_cancel` in `NVSlide.ts`). Under a fast pan that is the difference between
+fetching what is on screen and fetching where the user was half a second ago.
 
 As of `b245524e` it also keeps the previous resolution on screen: a zoom that
 selects a finer level draws the already-cached coarser tiles underneath while

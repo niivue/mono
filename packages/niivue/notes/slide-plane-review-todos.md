@@ -13,11 +13,11 @@ Nothing remaining is blocking.
 - **Done:** codespell/LOD (CI ignore-list already covers it; package codespell
   clean); Hamamatsu-2 (diagnosed as a dicom-parser overrun, marked unsupported,
   demo option removed); all verification targets pass.
-- **Acceptable for now (deferred):** renderer tile-texture cache eviction/reset;
-  unified memory budget; adapter-backed (.nvd) restore warning; vector-only
+- **Acceptable for now (deferred):** unified memory budget; adapter-backed (.nvd) restore warning; vector-only
   restore overlay; bounding the magic-wand reference; formal undo/clear contract.
   Reasons noted inline per item. (SVG field escaping was on this list; it was
-  resolved 2026-07-08 — see the SVG export section.)
+  resolved 2026-07-08 — see the SVG export section. Renderer texture eviction
+  and per-slide keys are done too — see Renderer lifecycle.)
 
 ## CI blockers
 
@@ -27,27 +27,27 @@ Nothing remaining is blocking.
 
 ## Renderer lifecycle and memory
 
-- [ ] Add slide-plane renderer cache lifecycle controls for both backends.
-  The GL and WebGPU slide-plane renderers currently key uploaded tile textures by
+- [x] Add slide-plane renderer cache lifecycle controls for both backends.
+  **Done:** each slide renderer keeps its tile textures in its own
+  byte-budgeted LRU, `TileTextureCache` (`0292adff8`).
+  Previously: The GL and WebGPU slide-plane renderers currently key uploaded tile textures by
   tile key only (`L<level>/<x>/<y>`). Switching slides can reuse stale textures,
   and long sessions can accumulate GPU textures after `NVSlide` evicts its
   `ImageBitmap` cache.
 
-- [ ] Reset or namespace renderer textures on `setSlidePlane()` and
+- [x] Reset or namespace renderer textures on `setSlidePlane()` and
   `clearSlidePlane()`. Prefer also reconciling uploaded textures against visible
   or resident tile keys so stale GPU resources are released promptly.
-  **Acceptable for now:** the demos register one slide per plane and never swap
-  the plane's slide, so the stale-key reuse (e.g. `L0/0/0` colliding across
-  slides) and unbounded growth aren't exercised. Real follow-up for apps that
-  switch slides on a live plane.
+  **Done:** texture keys carry a per-slide id (`slideTileKey` in
+  `slide/tileTextureCache.ts`, `c84714996`), and the LRU evicts stale ones.
 
 - [ ] Unify and expose memory-budget accounting across client-only slide and
   volume paths. `NVSlide` already has `maxCacheBytes`, and chunked volumes
   already have GPU residency budgeting. The remaining gap is decoded CPU/GPU
-  texture accounting, renderer cache eviction, and shared diagnostics rather
-  than a brand-new budget concept.
+  texture accounting and shared diagnostics rather than a brand-new budget
+  concept.
   **Acceptable for now:** larger architectural item; no leak/crash in the demo
-  flow. Pairs with the cache-eviction item above.
+  flow.
 
 ## Document restore contract
 

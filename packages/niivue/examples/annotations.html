@@ -15,19 +15,47 @@
       &nbsp;
       <label for="toolSelect">Tool</label>
       <select id="toolSelect">
-        <option value="freehand" selected>Freehand</option>
-        <option value="ellipse">Ellipse</option>
-        <option value="rectangle">Rectangle</option>
-        <option value="line">Line</option>
-        <option value="arrow">Arrow</option>
-        <option value="circle">Circle</option>
-        <option value="measureEllipse">Measure Ellipse</option>
-        <option value="measureRect">Measure Rect</option>
-        <option value="measureLine">Measure Line</option>
-        <option value="measureCircle">Measure Circle</option>
-        <option value="text">Text</option>
+        <optgroup label="Shapes">
+          <option value="freehand" selected>Freehand</option>
+          <option value="ellipse">Ellipse</option>
+          <option value="rectangle">Rectangle</option>
+          <option value="circle">Circle</option>
+          <option value="line">Line</option>
+          <option value="arrow">Arrow</option>
+          <option value="spline">Spline (clicks)</option>
+          <option value="livewire">Livewire (clicks)</option>
+          <option value="bidirectional">Bidirectional</option>
+          <option value="text">Text</option>
+        </optgroup>
+        <optgroup label="Measurements">
+          <option value="measureEllipse">Ellipse ROI</option>
+          <option value="measureRect">Rect ROI</option>
+          <option value="measureCircle">Circle ROI</option>
+          <option value="measureSpline">Spline ROI (clicks)</option>
+          <option value="measureLivewire">Livewire ROI (clicks)</option>
+          <option value="measureLine">Length</option>
+          <option value="measureBidirectional">Bidirectional</option>
+          <option value="measurePoint">Probe (click)</option>
+          <option value="measureAngle">Angle (3 clicks)</option>
+          <option value="measureCobbAngle">Cobb angle (4 clicks)</option>
+        </optgroup>
       </select>
       <input id="textInput" placeholder="Text" size="10"/>
+      &nbsp;
+      <label for="clickPlaceCheck" title="Click start, click end, as OHIF; a click near a spline's first point closes it">Click to place</label>
+      <input type="checkbox" id="clickPlaceCheck"/>
+      &nbsp;
+      <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
+      <input type="checkbox" id="fromCenterCheck"/>
+      &nbsp;
+      <label for="handleGrabCheck" title="Drag any shape's handle without selecting it first, even with Annotate off, as OHIF">Handle grab</label>
+      <input type="checkbox" id="handleGrabCheck"/>
+      &nbsp;
+      <label for="primaryDrag" title="With Annotate on, a left drag on a 2D slice draws instead">Left drag</label>
+      <select id="primaryDrag"></select>
+      &nbsp;
+      <label for="secondaryDrag" title="On 2D slices; a right drag on the 3D render turns the clip plane">Right drag</label>
+      <select id="secondaryDrag"></select>
       &nbsp;
       <label for="eraserCheck">Eraser</label>
       <input type="checkbox" id="eraserCheck"/>

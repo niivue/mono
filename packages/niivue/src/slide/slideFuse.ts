@@ -19,6 +19,7 @@ import type {
   NVSlideTileSamples,
   NVSlideWindow,
 } from './NVSlide'
+import { isRgbSlide } from './slideChannels'
 import { type GutterAt, gutterTextureBytes } from './tileGutter'
 import {
   DEFAULT_TILE_TEXTURE_BYTES,
@@ -181,13 +182,65 @@ export const isFuseTile = (tile: NVSlideCachedTile): tile is FuseTile =>
  * The stored range a non-finite bound stands for: 0 .. 2^bits - 1 unsigned,
  * -2^(bits-1) .. 2^(bits-1) - 1 for int16, 0 .. 1 for float32 (no stored range).
  */
-function storedRange(s: NVSlideSampleArray, bits: number): [number, number] {
-  if (s instanceof Float32Array) return [0, 1]
-  if (s instanceof Int16Array) {
-    const half = 2 ** (Math.min(bits, 16) - 1)
+export function storedRange(
+  sampleType: 'i16' | 'f32' | undefined,
+  bits?: number,
+): [number, number] {
+  if (sampleType === 'f32') return [0, 1]
+  if (sampleType === 'i16') {
+    const half = 2 ** (Math.min(bits ?? 16, 16) - 1)
     return [-half, half - 1]
   }
-  return [0, 2 ** bits - 1]
+  return [0, 2 ** (bits ?? 8) - 1]
+}
+
+/**
+ * The stored range a tile is drawn with: its decoded sample type, and the
+ * level's bitsStored else the decoder's (a JPEG 2000 codestream's precision,
+ * raw-gray's 16-bit default).
+ */
+export function tileStoredRange({
+  samples: s,
+  level,
+}: Pick<FuseTile, 'samples' | 'level'>): [number, number] {
+  return storedRange(
+    s.samples instanceof Float32Array
+      ? 'f32'
+      : s.samples instanceof Int16Array
+        ? 'i16'
+        : undefined,
+    level.bitsStored ?? s.bitsStored,
+  )
+}
+
+/**
+ * The stored-unit range `slide`'s shown tiles are drawn with: a decoded tile
+ * on screen (the target level's, else the finest fallback drawn while it
+ * loads), else the shown level's metadata (raw-gray decodes 16-bit by
+ * default); RGB 0..255. Null while unknown: nothing decoded and the level
+ * does not say (a JPEG 2000 level without bitsStored). A default window and
+ * a window drag start from it, so they match what is on screen.
+ */
+export function shownStoredRange(
+  slide: Pick<NVSlide, 'manifest' | 'lastVisibleTiles' | 'cachedTile'>,
+): [number, number] | null {
+  if (isRgbSlide(slide.manifest)) return [0, 255]
+  const visible = slide.lastVisibleTiles
+  // The fallback list is coarsest first.
+  for (const t of [
+    ...(visible?.tiles ?? []),
+    ...(visible?.fallback ?? []).slice().reverse(),
+  ]) {
+    const tile = slide.cachedTile(t.key)
+    if (tile && isFuseTile(tile)) return tileStoredRange(tile)
+  }
+  // The level on screen: a pyramid's levels may differ in precision.
+  const level = visible?.level ?? slide.manifest.levels[0]
+  const bits =
+    level?.bitsStored ?? (level?.codec === 'raw-gray' ? 16 : undefined)
+  return bits !== undefined || level?.sampleType
+    ? storedRange(level?.sampleType, bits)
+    : null
 }
 
 /** A channel's window with non-finite bounds resolved to the stored range. */
@@ -333,7 +386,7 @@ export function fusePlan(
   info?: readonly NVSlideChannelInfo[],
   selected?: { channel: number; id: number } | null,
 ): FusePlan {
-  const range = storedRange(s.samples, level.bitsStored ?? s.bitsStored)
+  const range = tileStoredRange({ samples: s, level })
   const layers: FuseLayer[] = []
   // Shared empty until a label channel shows: intensity-only plans allocate nothing more.
   let labels: FuseLabelLayer[] = NO_LABELS

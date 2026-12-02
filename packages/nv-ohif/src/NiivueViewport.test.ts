@@ -14,7 +14,7 @@ import {
   DEFAULT_OPTIONS,
   fillImageIds,
   hangingKeys,
-  keptCrosshair,
+  keepsCrosshair,
   openingSliceType,
   type Status,
   settleBase,
@@ -427,14 +427,13 @@ test('a brief note clears after 6 s, unless a newer status replaced it', () => {
 // Review of #869: a reload of the shown display set keeps the crosshair; a
 // switch re-centres it, even to another display set of the same series.
 test('a reload keeps the crosshair only for the display set shown', () => {
-  const pos: [number, number, number] = [1, 2, 3]
-  const nv = { volumes: [{}], getCrosshairPos: () => pos }
+  const nv = { volumes: [{}] }
   const a = { displaySetInstanceUID: 'a', SeriesInstanceUID: 's' }
   const b = { displaySetInstanceUID: 'b', SeriesInstanceUID: 's' }
-  expect(keptCrosshair(nv, a, 'a')).toEqual(pos)
-  expect(keptCrosshair(nv, b, 'a')).toBeUndefined()
-  expect(keptCrosshair(nv, a, undefined)).toBeUndefined()
-  expect(keptCrosshair({ ...nv, volumes: [] }, a, 'a')).toBeUndefined()
+  expect(keepsCrosshair(nv, a, 'a')).toBe(true)
+  expect(keepsCrosshair(nv, b, 'a')).toBe(false)
+  expect(keepsCrosshair(nv, a, undefined)).toBe(false)
+  expect(keepsCrosshair({ volumes: [] }, a, 'a')).toBe(false)
 })
 
 test('fillImageIds fills one id per instance, else leaves them', () => {

@@ -1,3 +1,44 @@
+## 1.0.0-rc.258 (2026-12-02)
+
+### Fixes
+
+- **niivue:** a slide's first window drag starts from the window on screen ([44b50a39](https://github.com/niivue/mono/commit/44b50a39))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.257 (2026-12-02)
+
+### Features
+
+- **examples:** OHIF-style measurement tools and drag menus in the annotations demo ([fc988e16](https://github.com/niivue/mono/commit/fc988e16))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.256 (2026-12-02)
+
+### Fixes
+
+- **niivue:** bidirectional label beside the axes' crossing; backed measurement labels ([f0ea6594](https://github.com/niivue/mono/commit/f0ea6594))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.255 (2026-12-02)
+
+### Fixes
+
+- **niivue:** live wire snaps and measures on the shown voxel layer ([38b2e2e6](https://github.com/niivue/mono/commit/38b2e2e6))
+- **niivue:** float rounding no longer undoes a linked pane's crosshair move ([a018c735](https://github.com/niivue/mono/commit/a018c735))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.254 (2026-12-02)
 
 ### Fixes

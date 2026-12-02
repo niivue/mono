@@ -3,8 +3,10 @@ import type { LineData, UIKitTextItem } from '@niivue/uikit'
 import { UI_DEFAULTS } from '@/NVConstants'
 import { emptyBatch } from './NVFont'
 import {
+  bidirectionalLabelDir,
   buildRulers,
   formatDistance,
+  labelAway,
   rulerLengthLabel,
   rulerTickLabels,
 } from './NVMeasurement'
@@ -94,6 +96,7 @@ describe('buildRulers style', () => {
       { ...UI_DEFAULTS, rulerWidth: 4, ...style },
       {
         fontPx: 24,
+        measureText: () => 0,
         buildText: (...args) => {
           boxedPx.push(args[8])
           return emptyBatch()
@@ -150,5 +153,35 @@ describe('buildRulers style', () => {
     expect(sizes(0)).toEqual([12, 24 * 0.8])
     // 24 CSS px at dpr 2 is 48 device px.
     expect(sizes(24)).toEqual([24, 48])
+  })
+})
+
+describe('bidirectional label placement', () => {
+  const cross0 = { x: 0, y: 0 }
+  it('sits beside the crossing, stays put through rounding, and falls back to the midpoint', () => {
+    const at = (p: number[]) => {
+      const [a, b, c, d] = [0, 2, 4, 6].map((i) => ({
+        x: p[i] ?? 0,
+        y: p[i + 1] ?? 0,
+      }))
+      const { cross, dir } = bidirectionalLabelDir(
+        a ?? cross0,
+        b ?? cross0,
+        c ?? cross0,
+        d ?? cross0,
+      )
+      return labelAway(cross, { x: cross.x + dir.x, y: cross.y + dir.y }, 8)
+    }
+    // A short right arm used to push the label past the long axis's far end.
+    const right = at([0, 0, 100, 0, 90, -30, 90, 10])
+    expect(right.x).toBeCloseTo(90 + 8 / Math.SQRT2, 9)
+    expect(right.y).toBeCloseTo(8 / Math.SQRT2, 9)
+    // Automatic axes bisect each other: a subpixel change must not flip quadrants.
+    expect(at([0, 0, 100.3, 0, 50.15, -20, 50.15, 20]).anchor).toEqual(
+      at([0, 0, 99.7, 0, 49.85, -20, 49.85, 20]).anchor,
+    )
+    // Two separate drags need not cross: the lines met 1500 px away.
+    const apart = at([100, 100, 200, 100, 120, 130, 170, 131])
+    expect(Math.hypot(apart.x - 150, apart.y - 100)).toBeCloseTo(8, 6)
   })
 })

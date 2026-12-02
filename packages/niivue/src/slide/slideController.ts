@@ -11,7 +11,7 @@ import {
   slideAnnotationSegments,
 } from './slideAnnotations'
 import { isRgbSlide } from './slideChannels'
-import { resolveWindow } from './slideFuse'
+import { resolveWindow, shownStoredRange } from './slideFuse'
 
 /** A point in slide base-level pixels. */
 export type NVSlidePoint = { x: number; y: number }
@@ -66,20 +66,20 @@ export interface NVSlideControllerOptions {
   onChange?: () => void
 }
 
-/** Stored-unit window of `slide`'s channel `c` as it renders: unset bounds fall back to the sample range. */
-function channelWindow(slide: NVSlide, c: number): [number, number] {
-  const level = slide.manifest.levels[0]
-  // RGB tiles are decoded to 8 bits whatever the source's BitsStored, and
-  // rgbWindow's unset window is 0..255.
-  const range: [number, number] = isRgbSlide(slide.manifest)
-    ? [0, 255]
-    : level?.sampleType === 'i16'
-      ? [-32768, 32767]
-      : [0, 2 ** (level?.bitsStored ?? 8) - 1]
-  const { calMin, calMax } = resolveWindow(
-    slide.channels[c] ?? { calMin: Number.NaN, calMax: Number.NaN },
-    range,
-  )
+/**
+ * Stored-unit window of `slide`'s channel `c` as it renders: unset bounds fall
+ * back to the sample range. Null while that range is unknown: a bound is
+ * unset, no tile has decoded and the manifest does not say (a JPEG 2000 level
+ * without bitsStored), so a drag does not save a guessed window.
+ */
+function channelWindow(slide: NVSlide, c: number): [number, number] | null {
+  const ch = slide.channels[c] ?? { calMin: Number.NaN, calMax: Number.NaN }
+  const range = shownStoredRange(slide)
+  if (!range)
+    return Number.isFinite(ch.calMin) && Number.isFinite(ch.calMax)
+      ? [ch.calMin, ch.calMax]
+      : null
+  const { calMin, calMax } = resolveWindow(ch, range)
   return [calMin, calMax]
 }
 
@@ -839,6 +839,8 @@ export class NVSlideController {
       let d = this._windowDrag.get(c)
       if (!d) {
         const start = channelWindow(slide, c)
+        // Nothing decoded to window yet: try again on the next move.
+        if (!start) continue
         d = { start, now: start }
         this._windowDrag.set(c, d)
       }

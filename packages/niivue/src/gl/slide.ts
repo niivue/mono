@@ -395,6 +395,8 @@ export class SlideRenderer {
       this._font,
       buildLine,
       dpr,
+      width,
+      height,
     )
     this._lines.draw(gl, lines, width, height)
     this._font.draw(gl, labels)

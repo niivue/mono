@@ -149,6 +149,37 @@ describe('broadcastTo', () => {
     expect(a.model.scene.crosshairPos).toBe(moved)
   })
 
+  // A resized scene box (an overlay added) keeps the crosshair's mm, but the
+  // float32 round trip shifts it by ~1e-5 mm: that is not a move to send over
+  // a newer one in the other pane.
+  test("rounding from a resized box does not undo a peer's move", () => {
+    const a = peer()
+    const b = peer()
+    link(a, b)
+    const mm = a.model.scene2mm(a.model.scene.crosshairPos)
+    a.model.extentsMin = [-37.3, -41.7, -29.9]
+    a.model.extentsMax = [113.1, 119.3, 131.7]
+    a.model.scene.crosshairPos = a.model.mm2scene(mm)
+    b.model.scene.crosshairPos = [0.5, 0.5, 0.6]
+    sync(a)
+    sync(b)
+    expect(b.model.scene.crosshairPos[2]).toBeCloseTo(0.6, 6)
+  })
+
+  // Removing a pane's last volume leaves the inverted box _setupPivot3D sets.
+  test("an emptied pane's redraw does not undo a peer's move", () => {
+    const a = peer()
+    const b = peer()
+    link(a, b)
+    a.model._setupPivot3D()
+    sync(a)
+    sync(b)
+    b.model.scene.crosshairPos = [0.5, 0.5, 0.6]
+    sync(a)
+    sync(b)
+    expect(b.model.scene.crosshairPos[2]).toBeCloseTo(0.6, 6)
+  })
+
   test('a crosshair-only receipt keeps a pending pan for the next peer', () => {
     const a = peer()
     const b = peer()

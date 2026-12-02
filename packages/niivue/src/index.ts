@@ -285,6 +285,7 @@ export type {
 export { NVSlide } from './slide/NVSlide'
 export type { NVSlideCapacityLimit } from './slide/slideLod'
 export { isRgbSlide, toStored, toValue } from './slide/slideChannels'
+export { shownStoredRange } from './slide/slideFuse'
 export type {
   ManifestRangeSourceOptions,
   SlideFetch,

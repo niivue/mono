@@ -313,10 +313,9 @@ whose plan exceeds the residency budget at a fine level is still needed to read
 - **Persisting the decoded tier.** Same reasoning as above for raw versus
   decoded bytes. It would only pay for a codec expensive enough to rival the
   round trip, and we have not measured one.
-- **Cancellation on the slide path.** Slide tiles are dropped at dequeue time
-  when they leave the wanted set, but a fetch already on the wire runs to
-  completion. The volume path got a real abort because its reads are large; a
-  tile is small enough that the queue discipline is most of the win.
+- **Cancellation on the slide path (DONE).** A tile load nobody wants any more
+  is dropped from the queue, or aborted in flight: `NVSlide._cancel` aborts the
+  load's `AbortController`, whose signal reaches the source's fetch and decode.
 - **A coarser-to-finer fallback on zoom OUT.** The slide fallback layer only
   walks coarser levels. Zooming out to an uncached level still shows
   placeholders even when finer resident tiles cover part of the view. It is the

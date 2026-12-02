@@ -145,6 +145,15 @@ describe('VolumeSliceSource manifest', () => {
     expect(manifest.levels.map((l) => l.columns)).toEqual([2, 1])
     expect(manifest.levels[0].tiles.length).toBe(4)
     expect(manifest.levels.map((l) => l.bitsStored)).toEqual([8, 8])
+    // Signed and float tiles say so: the controller's default window reads it.
+    const typeOf = (datatypeCode: number) =>
+      new VolumeSliceSource(fakeVolume([[4, 4, 4]], { datatypeCode })).manifest
+        .levels[0]?.sampleType
+    expect([typeOf(4), typeOf(16), typeOf(DT_UINT16)]).toEqual([
+      'i16',
+      'f32',
+      undefined,
+    ])
   })
 
   test('clips the tiles that run past a ragged level', () => {

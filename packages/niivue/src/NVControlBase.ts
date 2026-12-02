@@ -297,14 +297,16 @@ const MESH_DRAW_TIME_OPTIONS = new Set([
   'isLegendVisible',
 ])
 
-/** The scene values broadcastTo syncs, as comparable strings. The crosshair
+type SyncedState = { view3d: number[]; crosshair: number[]; pan: number[] }
+
+/** The scene values broadcastTo syncs. The crosshair
  * is compared in world mm, the unit sent: an affine change moves it there. */
-function syncedState(nv: NiiVue): Record<string, string> {
+function syncedState(nv: NiiVue): SyncedState {
   const scene = nv.model.scene
   return {
-    view3d: `${scene.azimuth},${scene.elevation},${scene.scaleMultiplier}`,
-    crosshair: String(Array.from(nv.model.scene2mm(scene.crosshairPos))),
-    pan: String(Array.from(scene.pan2Dxyzmm)),
+    view3d: [scene.azimuth, scene.elevation, scene.scaleMultiplier],
+    crosshair: Array.from(nv.model.scene2mm(scene.crosshairPos)),
+    pan: Array.from(scene.pan2Dxyzmm),
   }
 }
 
@@ -807,7 +809,7 @@ export default class NiiVue extends EventTarget {
   // frame, a load) must not push stale values over a peer's newer move. Per
   // target, so a receipt suppresses only the echo to its sender and a newly
   // linked target still gets a full first sync.
-  private _syncSent = new WeakMap<NiiVue, Record<string, string>>()
+  private _syncSent = new WeakMap<NiiVue, Partial<SyncedState>>()
   private _rafId: number | null = null
   // The transition animateTo is running, if any
   private _animation: Animation | null = null
@@ -7782,11 +7784,28 @@ export default class NiiVue extends EventTarget {
     const opts = this._syncOpts
     const src = this.model.scene
     const now = syncedState(this)
+    // A resized scene box keeps the crosshair's mm only to float32 rounding
+    // (~1e-5 mm): within 1e-6 of the span it is not a move to send. An emptied
+    // scene's box is inverted (min > max), hence the 0.
+    const { extentsMin: lo, extentsMax: hi } = this.model
+    const crosshairTol =
+      1e-6 * Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
     for (const target of this._syncTargets) {
       if (target === this) continue
-      const sent = this._syncSent.get(target) ?? {}
-      const moved = (k: string) => now[k] !== sent[k]
-      this._syncSent.set(target, now)
+      const sent = this._syncSent.get(target)
+      const moved = (k: keyof SyncedState) => {
+        const prev = sent?.[k]
+        const tol = k === 'crosshair' ? crosshairTol : 0
+        // Not `>`: a change to or from NaN counts as moved.
+        return !prev || !now[k].every((v, i) => Math.abs(v - prev[i]) <= tol)
+      }
+      // Within tolerance the last sent crosshair stays, so a slow drag adds up.
+      this._syncSent.set(
+        target,
+        moved('crosshair')
+          ? now
+          : { ...now, crosshair: sent?.crosshair ?? now.crosshair },
+      )
       const dst = target.model.scene
       let changed = false
       if (opts['3d'] && moved('view3d')) {
@@ -7892,8 +7911,8 @@ export default class NiiVue extends EventTarget {
           opts['3d'] && 'view3d',
           (opts['2d'] || opts.crosshair) && 'crosshair',
           opts['2d'] && 'pan',
-        ]
-        for (const k of keys) if (k && moved(k)) back[k] = got[k] as string
+        ] as const
+        for (const k of keys) if (k && moved(k)) back[k] = got[k]
         target._syncSent.set(this, back)
         target.drawScene(false)
         target.createOnLocationChange()

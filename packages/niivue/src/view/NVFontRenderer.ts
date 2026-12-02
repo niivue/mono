@@ -48,10 +48,11 @@ export abstract class NVFontRenderer extends NVRenderer {
     return this.fontMets
   }
 
-  /** Width of `str` in px at `scale`, as buildText draws it; 0 before init. */
-  measureText(str: string, scale: number): number {
+  /** Width of `str` in px at `scale`, as buildText draws it; 0 before init.
+   * `fontPx` defaults to the UI font's size, as in buildText. */
+  measureText(str: string, scale: number, fontPx = this._fontPx): number {
     if (!this.fontMets) return 0
-    return measureTextWidth(str, this._fontPx, scale, this.fontMets)
+    return measureTextWidth(str, fontPx, scale, this.fontMets)
   }
 
   /** `scale` multiplies `fontPx`, which defaults to the UI font's size. */

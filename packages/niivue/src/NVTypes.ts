@@ -2195,6 +2195,8 @@ export type AnnotationScreenShape = {
     x: number
     y: number
     align: 'left' | 'center'
+    /** Text anchor [x, y], 0-1 of its box, when `align` does not set it. */
+    anchor?: [number, number]
   }
   /** A text annotation's laid-out label: what draws it and, as its box, picks it. */
   textLabel?: TextLabelLayout

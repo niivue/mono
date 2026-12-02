@@ -383,6 +383,8 @@ export class SlideRendererGPU {
       this._font,
       buildLine,
       dpr,
+      width,
+      height,
     )
     // The slide pass has no depth attachment.
     this._lines.draw(

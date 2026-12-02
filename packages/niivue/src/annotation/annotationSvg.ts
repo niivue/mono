@@ -19,6 +19,7 @@ import {
   UBUNTU_FONT_METRICS,
   type UIKitFontMetrics,
 } from '@niivue/uikit'
+import { textScaleOf } from '@/annotation/shapes'
 import { log } from '@/logger'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
@@ -72,7 +73,7 @@ function textLayout(
   box: { x: number; y: number }[]
 } {
   const lines = (ann.text ?? 'Text').split('\n')
-  const size = TEXT_MM * (ann.textScale ?? 1)
+  const size = TEXT_MM * textScaleOf(ann)
   const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
   const w = Math.max(...lines.map((l) => measureWidth(metrics, l, size)))
   const h = (1.3 * size * lines.length) / 2

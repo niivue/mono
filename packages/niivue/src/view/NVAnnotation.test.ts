@@ -156,7 +156,7 @@ describe('annotation label anchors', () => {
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems },
+      { fontPx: 24, buildText, buildTextItems, measureText: () => 0 },
       1,
     )
     return texts
@@ -229,6 +229,7 @@ describe('annotation label anchors', () => {
     const font = {
       fontPx: 24,
       metrics,
+      measureText: () => 0,
       buildText: () => emptyBatch(),
       buildTextItems: (items: readonly UIKitTextItem[]) => {
         drawn.push(...items.map((t) => t.str))

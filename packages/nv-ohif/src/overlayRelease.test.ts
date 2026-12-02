@@ -30,6 +30,9 @@ test('a completed DICOM overlay releases its shared conversion', async () => {
     volumes: [{ hdr: {} }] as unknown[],
     prepareVolume: async (spec: object) => ({ ...spec, hdr: {} }),
     addVolume: async (image: unknown) => nv.volumes.push(image),
+    getCrosshairPos: () => [0, 0, 0],
+    addEventListener() {},
+    removeEventListener() {},
   }
   registerNiivue('overlay-release', nv as never)
   updateNiivueViewport('overlay-release', {

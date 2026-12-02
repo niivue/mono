@@ -7,6 +7,7 @@ import {
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
+  textScaleOf,
 } from './shapes'
 
 describe('generateSplineFromPoints', () => {
@@ -138,4 +139,13 @@ test('bidirectionalShortAxis: perpendicular through the midpoint, 2/3 the long a
   expect(sx * end.x + sy * end.y).toBeCloseTo(0, 9)
   expect((short.start.x + short.end.x) / 2).toBeCloseTo(58.5, 9)
   expect((short.start.y + short.end.y) / 2).toBeCloseTo(78, 9)
+})
+
+describe('textScaleOf', () => {
+  test('falls back to 1 for a document value that cannot size text', () => {
+    for (const bad of [Number.NaN, 0, -2, Number.POSITIVE_INFINITY])
+      expect(textScaleOf({ textScale: bad })).toBe(1)
+    expect(textScaleOf({})).toBe(1)
+    expect(textScaleOf({ textScale: 1.5 })).toBe(1.5)
+  })
 })

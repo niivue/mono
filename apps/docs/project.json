@@ -54,6 +54,20 @@
       "command": "bunx biome format {projectRoot} --write",
       "inputs": ["lintable", "{projectRoot}/**/*.astro"]
     },
+    "test": {
+      "command": "bun test",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "inputs": [
+        "typescript",
+        "{projectRoot}/public/img/gallery/*",
+        "{workspaceRoot}/packages/niivue/examples/*.html",
+        "{workspaceRoot}/.github/pages/index.html",
+        "{workspaceRoot}/apps/*/*.html",
+        "{workspaceRoot}/apps/*/src/**/*"
+      ]
+    },
     "screenshots": {
       "command": "bun scripts/screenshots.ts",
       "options": {

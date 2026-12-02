@@ -143,6 +143,10 @@ export class VolumeSliceSource implements SlideTileSource {
         : Ctor === Uint16Array || Ctor === Int16Array
           ? 16
           : 32
+    // The tiles' sample type, so a default window (NVSlide's controller reads
+    // the levels) matches the range they are drawn with.
+    const sampleType =
+      Ctor === Int16Array ? 'i16' : sampleBits === 32 ? 'f32' : undefined
     this.axis = options.axis ?? 'z'
     this.planeAxes = PLANE_AXES[this.axis]
     const normal = AXIS_OF[this.axis]
@@ -205,6 +209,7 @@ export class VolumeSliceSource implements SlideTileSource {
         columns,
         rows,
         bitsStored: sampleBits,
+        ...(sampleType ? { sampleType } : {}),
         tiles,
       })
       // Keep the plane at the same physical position as the level coarsens.

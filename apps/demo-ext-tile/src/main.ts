@@ -59,6 +59,7 @@ const filterSelect = document.getElementById('filter') as HTMLSelectElement
 const credit = document.getElementById('credit') as HTMLDivElement
 const readout = document.getElementById('readout') as HTMLOutputElement
 const dragSelect = document.getElementById('drag') as HTMLSelectElement
+const drag2Select = document.getElementById('drag2') as HTMLSelectElement
 const channelsPanel = document.getElementById('channels') as HTMLElement
 const minimapToggle = document.getElementById('minimap') as HTMLInputElement
 const compareSelect = document.getElementById('compare') as HTMLSelectElement
@@ -138,9 +139,16 @@ filterSelect.addEventListener('change', () => {
   }
 })
 // Windowing and contrast set the channel the panel's radio picks.
+// Every pane with a controller (the comparison pane too) takes both.
 dragSelect.addEventListener('change', () => {
-  if (view.controller)
-    view.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
+  for (const v of views())
+    if (v.controller)
+      v.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
+})
+drag2Select.addEventListener('change', () => {
+  for (const v of views())
+    if (v.controller)
+      v.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
 })
 let detachMinimap: (() => void) | null = null
 const syncMinimap = () => {
@@ -318,8 +326,8 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
       mode === 'lens'
         ? false
         : {
-            primaryDragMode: DRAG_MODE.pan,
-            secondaryDragMode: DRAG_MODE.roiSelection,
+            primaryDragMode: Number(dragSelect.value) as DRAG_MODE,
+            secondaryDragMode: Number(drag2Select.value) as DRAG_MODE,
           },
   }).catch((err) => {
     console.error(err)
@@ -346,6 +354,11 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
       status.textContent = `Compare view: ${err instanceof Error ? err.message : String(err)}`
     }
     return hide()
+  }
+  // The drag selects may have changed while the slide loaded.
+  if (second.controller) {
+    second.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
+    second.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
   }
   const unlink =
     mode === 'lens'

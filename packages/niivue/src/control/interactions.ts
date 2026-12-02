@@ -1,6 +1,7 @@
 import { type mat4, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationDelta } from '@/annotation/delta'
+import { type LivewireSlice, shownFrame } from '@/annotation/livewireSlice'
 import {
   shouldAppendMultiClickPoint,
   shouldStartFreshMultiClickContour,
@@ -481,7 +482,9 @@ function livewireSnappedPath(
   ctrl: NiiVue,
   target: AnnotationPoint,
 ): AnnotationPoint[] {
-  const slice = ctrl._livewireSlice
+  // No seed field (no snapping grid on this contour): nothing to snap to.
+  if (!ctrl._livewireField) return []
+  const slice = livewireSlice(ctrl)
   const field = ctrl._livewireField
   if (!slice || !field) return []
   const g = Annotation.slice2DToGrid(slice, target)
@@ -489,19 +492,63 @@ function livewireSnappedPath(
   return gridPath.map((p) => Annotation.gridToSlice2D(slice, p.x, p.y))
 }
 
+// The voxel layer the pressed tile shows. In image space it is the tile's
+// own texture depth (one value per tile, mosaic slices included), never a
+// press point: Float32 rounding at a half-voxel tie would let two presses on
+// one slice pick different layers. A world-aligned plane has one mm depth.
+function livewireLayer(ctrl: NiiVue, vol: NVImage): number | null {
+  const sliceType = ctrl._annotationPolySliceType
+  const md = ctrl.model
+  if (!md.mm2tex || !vol.dimsRAS)
+    return Annotation.voxelLayer(vol, sliceType, ctrl._annotationAnchorMM)
+  const dim = sliceTypeDim(sliceType)
+  const n = vol.dimsRAS[dim + 1] as number
+  const tile = ctrl.view?.screenSlices?.[ctrl.activeTileHit?.tileIndex ?? -1]
+  const frac =
+    tile?.sliceMM !== undefined
+      ? md.getSliceTexFracAtMM(dim, tile.sliceMM)
+      : md.getSliceTexFrac(dim)
+  // As nearest sampling picks the texel; beyond the volume (a mosaic slice past
+  // the scan) there is no layer to snap to, so the clicks stay unsnapped.
+  // The far face (frac 1) samples the last layer, as the texture clamps.
+  return frac >= 0 && frac <= 1 ? Math.min(Math.floor(frac * n), n - 1) : null
+}
+
+// The live-wire grid for this contour, rebuilt if another 4D frame now shows
+// (its field too, from the current seed). Only a seed press (`create`) builds
+// the first grid: it alone knows the pressed tile's layer.
+function livewireSlice(ctrl: NiiVue, create = false): LivewireSlice | null {
+  const vol = ctrl.model.getVolumes()[0]
+  if (!vol) return null
+  const slice = ctrl._livewireSlice
+  if (!slice && !create) return null
+  if (slice && slice.frame === shownFrame(vol)) return slice
+  const depthVox = slice ? slice.depthVox : livewireLayer(ctrl, vol)
+  const fresh =
+    depthVox === null
+      ? null
+      : Annotation.extractLivewireSlice(
+          vol,
+          ctrl._annotationPolySliceType,
+          depthVox,
+        )
+  ctrl._livewireSlice = fresh
+  const seed = ctrl._livewireSeed
+  if (fresh && seed)
+    ctrl._livewireField = Annotation.livewireFieldScissors(
+      fresh.scissors,
+      fresh.width,
+      fresh.height,
+      seed.x,
+      seed.y,
+    )
+  return fresh
+}
+
 // (Re)seed the live wire at a slice-2D point: extract the slice on first use,
 // then compute the Dijkstra field from that point. False if unavailable.
 function seedLivewire(ctrl: NiiVue, pt: AnnotationPoint): boolean {
-  const vol = ctrl.model.getVolumes()[0]
-  if (!vol) return false
-  if (!ctrl._livewireSlice) {
-    ctrl._livewireSlice = Annotation.extractLivewireSlice(
-      vol,
-      ctrl._annotationPolySliceType,
-      ctrl._annotationPolySlicePosition,
-    )
-  }
-  const slice = ctrl._livewireSlice
+  const slice = livewireSlice(ctrl, true)
   if (!slice) return false
   const g = Annotation.slice2DToGrid(slice, pt)
   ctrl._livewireField = Annotation.livewireFieldScissors(
@@ -656,6 +703,16 @@ function commitMultiClickContour(ctrl: NiiVue): boolean {
     cfg.style,
     ctrl._annotationPolyAnchorMM,
   )
+  // A live-wire contour is measured on the layer it snapped on.
+  const vol = ctrl.model.getVolumes()[0]
+  const slice = ctrl._livewireSlice
+  if (isLivewireTool(cfg.tool) && vol && slice)
+    newAnn.anchorMM = Annotation.anchorOnLayer(
+      vol,
+      ctrl._annotationPolySliceType,
+      ctrl._annotationPolyAnchorMM,
+      slice.depthVox,
+    )
   const bounds = pointsBounds(pts)
   newAnn.shape = { type: cfg.tool, start: bounds.start, end: bounds.end }
   commitAnnotation(ctrl, newAnn)
@@ -3200,12 +3257,10 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
-    // 2D slice tiles: dispatch through drag mode system
-    if (
-      ctrl.activeTileHit &&
-      !ctrl.activeTileHit.isRender &&
-      ctrl._activeDragMode !== DRAG_MODE.none
-    ) {
+    // 2D slice tiles: dispatch through drag mode system. None does nothing
+    // here: it must not fall through to the 3D rotate and clip below.
+    if (ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
+      if (ctrl._activeDragMode === DRAG_MODE.none) return
       const sliceHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!sliceHit) return
       const [px, py] = sliceHit

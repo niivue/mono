@@ -1213,6 +1213,34 @@ export function getVoxelValue(
 }
 
 /**
+ * A reader of one voxel's intensity at in-range RAS (x, y, z), buffer frame `frame`,
+ * chosen once for the volume: packed colour (RGB24/RGBA32) gives luminance of
+ * its 3 or 4 bytes (alpha ignored), anything else the scaled scalar value.
+ */
+export function voxelIntensity(
+  volume: NVImage,
+  frame = 0,
+): (x: number, y: number, z: number) => number {
+  const dt = volume.hdr.datatypeCode
+  const bpp =
+    dt === NiiDataType.DT_RGB24 ? 3 : dt === NiiDataType.DT_RGBA32 ? 4 : 0
+  const { img, img2RASstart: start, img2RASstep: step } = volume
+  if (!bpp || !img || !start || !step)
+    return (x, y, z) => getVoxelValue(volume, x, y, z, frame)
+  const bytes = new Uint8Array(img.buffer, img.byteOffset, img.byteLength)
+  const base = start[0] + start[1] + start[2] + frame * volume.nVox3D
+  // ponytail: no per-voxel bounds check; callers pass in-range coordinates.
+  return (x, y, z) => {
+    const b = (base + x * step[0] + y * step[1] + z * step[2]) * bpp
+    return (
+      0.299 * (bytes[b] as number) +
+      0.587 * (bytes[b + 1] as number) +
+      0.114 * (bytes[b + 2] as number)
+    )
+  }
+}
+
+/**
  * Extract the complex FID at a RAS voxel of a spatial spectroscopic image
  * (MRSI) as an interleaved `[re, im, ...]` Float32Array, or null when the volume
  * carries no FID / the voxel is out of bounds. The output holds ALL transients in

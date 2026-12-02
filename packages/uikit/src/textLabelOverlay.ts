@@ -27,6 +27,8 @@ export interface UIKitTextLabelOverlayOptions
   extends UIKitEntryOverlayOptions<TextLabelStyle> {}
 
 export interface UIKitTextLabelSpec extends TextLabelSpec {
+  /** Overrides the overlay's base style for this label. */
+  style?: Partial<TextLabelStyle>
   /** False: still drawn, but not pressed or dragged (like a disabled button). */
   enabled?: boolean
   /** The pointer went down on the label (to select it, or open a menu). */

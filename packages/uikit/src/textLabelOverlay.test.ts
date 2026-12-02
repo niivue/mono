@@ -52,6 +52,21 @@ describe('UIKitTextLabelOverlay', () => {
     expect(moves).toEqual([[110, 60]])
   })
 
+  it('lays out with the label style over the base style', () => {
+    const overlay = new UIKitTextLabelOverlay(FONT)
+    overlay.addLabel({ id: 't', x: 100, y: 50, text: 'AA' })
+    // 'AA' is two ems: 32 px at the default 16, 80 px at 40.
+    expect(overlay.labelAt(160, 50)).toBeNull()
+    overlay.addLabel({
+      id: 'big',
+      x: 100,
+      y: 50,
+      text: 'AA',
+      style: { sizePx: 40 },
+    })
+    expect(overlay.labelAt(160, 50)).toBe('big')
+  })
+
   it('ignores the pointer when disabled', () => {
     const overlay = new UIKitTextLabelOverlay(FONT)
     overlay.addLabel({ id: 't', x: 100, y: 50, text: 'AA', enabled: false })

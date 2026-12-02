@@ -131,7 +131,7 @@ void main() {
   if (vIdx == 1) { pos.x = 1.0; }
   else if (vIdx == 2) { pos.y = 1.0; }
   else if (vIdx == 3) { pos = vec2(1.0); }
-  vec2 spare = max(glyphParams.x * 0.5 - 1.0, 0.0) / max(glyphUvRect.zw * texSize, 1e-6);
+  vec2 spare = max(glyphParams.x * 0.5 - 1.5, 0.0) / max(glyphUvRect.zw * texSize, 1e-6);
   pos += (pos * 2.0 - 1.0) * min((glyphParams.w + 1.0) / max(glyphRect.zw, 1e-6), spare);
   vec2 local = pos * glyphRect.zw;
   float s = glyphParams.y;
@@ -209,7 +209,7 @@ fn vertex_main(
     else if (vIdx == 2u) { pos.y = 1.0; }
     else if (vIdx == 3u) { pos = vec2f(1.0); }
     let texSize = vec2f(textureDimensions(fontTex));
-    let spare = max(glyph.distanceRange * 0.5 - 1.0, 0.0) / max(glyph.uvRect.zw * texSize, vec2f(1e-6));
+    let spare = max(glyph.distanceRange * 0.5 - 1.5, 0.0) / max(glyph.uvRect.zw * texSize, vec2f(1e-6));
     pos += (pos * 2.0 - 1.0) * min((glyph.grow + 1.0) / max(glyph.rect.zw, vec2f(1e-6)), spare);
     let local = pos * glyph.rect.zw;
     let s = glyph.rotSin;

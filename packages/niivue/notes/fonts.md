@@ -68,7 +68,7 @@ below).
 
 The bundled atlas is [Ubuntu Medium](https://github.com/google/fonts/tree/main/ufl/ubuntu).
 Its range reaches 0.2 em either side of the edge, so small text is antialiased
-and an outline within it is one grown copy, otherwise eight offset copies. A
+and an outline is one grown copy, clamped to that range at the drawn size. A
 wider range makes large text less accurate. 40 px keeps plain text closer to
 the font's shapes than the old 57 px atlas up to 47 device px, for similar GPU
 memory. `distance-fast` removes a dark dot seen inside the 4 of a 28 px atlas;

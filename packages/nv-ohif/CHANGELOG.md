@@ -1,3 +1,13 @@
+## 1.0.0-rc.299 (2026-12-02)
+
+### Fixes
+
+- **nv-ohif:** volume changes and reloads keep the linked crosshair in place ([1974ea16](https://github.com/niivue/mono/commit/1974ea16))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.298 (2026-12-02)
 
 ### Updated Dependencies

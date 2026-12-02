@@ -53,19 +53,20 @@ export type AnnotationRenderData = {
   labels: GlyphBatch[]
 }
 
-/**
- * Get the anchor mm point for an annotation, used for isOnSlice checks.
- * Prefers the stored anchorMM (correct for sheared volumes), falls back
- * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
- */
 function isInTile(x: number, y: number, ltwh: number[]): boolean {
   const [tx, ty, tw, th] = ltwh
   return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
 }
 
+/**
+ * Get the anchor mm point for an annotation, used for isOnSlice checks.
+ * Prefers the stored anchorMM (correct for sheared volumes), falls back
+ * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
+ */
 function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
-  const pt = ann.polygons[0]?.outer[0]
+  // A text note (e.g. added through MCP) may have no polygons: its end anchors it.
+  const pt = ann.polygons[0]?.outer[0] ?? ann.shape?.end
   if (!pt) return null
   return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
 }

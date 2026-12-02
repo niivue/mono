@@ -1,3 +1,13 @@
+## 1.0.0-rc.256 (2026-12-02)
+
+### Fixes
+
+- **niivue:** bidirectional label beside the axes' crossing; backed measurement labels ([f0ea6594](https://github.com/niivue/mono/commit/f0ea6594))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.255 (2026-12-02)
 
 ### Fixes

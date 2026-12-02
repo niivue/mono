@@ -1,3 +1,13 @@
+## 1.0.0-rc.257 (2026-12-02)
+
+### Features
+
+- **examples:** OHIF-style measurement tools and drag menus in the annotations demo ([fc988e16](https://github.com/niivue/mono/commit/fc988e16))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.256 (2026-12-02)
 
 ### Fixes

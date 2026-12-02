@@ -529,6 +529,40 @@ test('live wire without a slice closes near its first click', () =>
     }
   }))
 
+// Review of #921: with a volume-to-texture map the seed press snaps on its
+// tile's own layer (a mosaic slice's sliceMM, not the anchor); a mosaic slice
+// past the scan has no layer, so the clicks stay unsnapped.
+test('live wire snaps on the pressed mosaic tile layer', () =>
+  withStubs(() => {
+    const slice = spyOn(Annotation, 'extractLivewireSlice').mockReturnValue(
+      null,
+    )
+    const seed = (sliceMM: number) => {
+      slice.mockClear()
+      const nv = controller('livewire')
+      // 100 voxels over 100 mm: texture fraction is mm / 100.
+      nv.model.mm2tex = mat4.fromScaling(mat4.create(), [0.01, 0.01, 0.01])
+      ;(nv.view as { screenSlices: unknown }).screenSlices = [
+        {
+          mvpMatrix: mat4.create(),
+          planeNormal: [0, 0, 1],
+          planePoint: [0, 0, sliceMM],
+          leftTopWidthHeight: [0, 0, 100, 100],
+          sliceMM,
+        },
+      ] as never
+      press(nv, [2, 2, sliceMM])
+      return slice.mock.calls.map((c) => c[2])
+    }
+    try {
+      expect(seed(37.5)).toEqual([37])
+      // Not the anchor's layer: a press past the scan builds no grid.
+      expect(seed(150)).toEqual([])
+    } finally {
+      slice.mockRestore()
+    }
+  }))
+
 // One axial tile, mm (x, y) at canvas (100 + x, 100 - y); `tilt` is the
 // 60-degree slice of controller(tool, true).
 function tile(nv: NiiVue, tilt = false) {

@@ -99,7 +99,8 @@ function syncControls() {
   fit(brushRadius, r)
   brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
   const { fillColor, strokeWidth: sw } = nv1.annotationStyle
-  fillOpacity.value = Math.round(fillColor[3] * 100)
+  // Both sliders set the fill alpha.
+  fillOpacity.value = annOpacity.value = Math.round(fillColor[3] * 100)
   fit(strokeWidth, sw)
   volOpacity.value = Math.round((nv1.volumes[0]?.opacity ?? 1) * 100)
 }

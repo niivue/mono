@@ -465,3 +465,64 @@ describe('a drag measurement through the real commit', () => {
     expect(preview?.style).toEqual(ann?.style)
   })
 })
+
+// Review of #920: a None drag on a 2D tile fell through to the 3D handler,
+// rotating the render (primary) and moving the clip plane (secondary).
+test('a None drag on a 2D tile leaves the 3D view and clip plane alone', () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  nv.drawScene = () => {}
+  nv.canvas = {
+    width: 100,
+    height: 100,
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    addEventListener() {},
+    removeEventListener() {},
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  } as never
+  nv.view = {
+    hitTest: () => ({ tileIndex: 0, isRender: false, sliceType: 0 }),
+    screenSlices: [],
+    legendLayout: null,
+    graphLayout: null,
+  } as never
+  nv.model.interaction.primaryDragMode = DRAG_MODE.none
+  nv.model.interaction.secondaryDragMode = DRAG_MODE.none
+  const g = globalThis as { window?: unknown }
+  const prior = g.window
+  g.window = {
+    devicePixelRatio: 1,
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  try {
+    initInteraction(nv)
+    const { azimuth, elevation } = nv.model.scene
+    const clip = nv.getClipPlaneDepthAziElev(nv.activeClipPlaneIndex)
+    for (const button of [0, 2]) {
+      const at = (x: number) =>
+        ({
+          button,
+          buttons: button === 0 ? 1 : 2,
+          pointerType: 'mouse',
+          pointerId: 1,
+          detail: 1,
+          clientX: x,
+          clientY: x,
+          shiftKey: false,
+          preventDefault() {},
+        }) as never
+      nv._eventListeners.pointerdown?.(at(10))
+      nv._eventListeners.pointermove?.(at(40))
+      nv._eventListeners.pointerup?.(at(40))
+    }
+    expect([nv.model.scene.azimuth, nv.model.scene.elevation]).toEqual([
+      azimuth,
+      elevation,
+    ])
+    expect(nv.getClipPlaneDepthAziElev(nv.activeClipPlaneIndex)).toEqual(clip)
+  } finally {
+    g.window = prior
+  }
+})

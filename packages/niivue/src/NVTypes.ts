@@ -2189,8 +2189,12 @@ export type AnnotationScreenShape = {
     lines: string[]
     x: number
     y: number
+    /** Horizontal placement of the text at (x, y); ignored when `anchor` is set. */
     align: 'left' | 'center'
-    /** Text anchor [x, y], 0-1 of its box, when `align` does not set it. */
+    /**
+     * Text anchor [x, y], 0-1 of its box. When set it overrides `align`: a
+     * host placing the label by `align` alone misplaces it.
+     */
     anchor?: [number, number]
   }
 }

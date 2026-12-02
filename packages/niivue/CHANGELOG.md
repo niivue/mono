@@ -1,3 +1,14 @@
+## 1.0.0-rc.255 (2026-12-02)
+
+### Fixes
+
+- **niivue:** live wire snaps and measures on the shown voxel layer ([38b2e2e6](https://github.com/niivue/mono/commit/38b2e2e6))
+- **niivue:** float rounding no longer undoes a linked pane's crosshair move ([a018c735](https://github.com/niivue/mono/commit/a018c735))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.254 (2026-12-02)
 
 ### Fixes

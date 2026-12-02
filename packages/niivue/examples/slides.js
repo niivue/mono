@@ -27,6 +27,7 @@ import {
   slideAnnotationOutline,
   slideStatsSummary,
 } from '../src/index.ts'
+import { attachSlideMagnifier } from '../src/uikit/entry.ts'
 import { backendFromUrl, isAntiAlias } from './displayControls.js'
 import { urlParamSelect } from './urlParamSelect.js'
 
@@ -143,7 +144,6 @@ const els = {
   scaleBar: el('scaleBar'),
   canvas: el('tileCanvas'),
   overlay: el('drawOverlay'),
-  drawBtn: el('drawBtn'),
   drawTool: el('drawTool'),
   wandTol: el('wandTol'),
   penValue: el('penValue'),
@@ -172,7 +172,6 @@ let hoverCss = null // the pointer in canvas CSS px: a pan moves the slide under
 // screen<->slide transform, so the annotation stays registered under pan/zoom.
 const DRAW_RASTER_CAP = 1536
 let drawing = null
-let drawMode = false
 let drawStroke = null // { pointerId } while a stroke is in progress
 let lastRasterPt = null
 let overlayDirty = false
@@ -183,7 +182,10 @@ let rasterImageData = null
 let vector = null
 let vecPoints = null
 let penValue = 1
-let drawTool = 'pen' // pen | eraser | bucket | filled | wand
+// The menu ('' pans, magnify, or a paint tool) and the last paint tool, which
+// Undo keeps using while panning or magnifying.
+let toolMenu = ''
+let drawTool = 'pen' // pen | eraser | bucket | filled | wand | vector
 let wandTolerance = 40
 // The shared "draw" label colormap, so annotation colors match the 3D demo and
 // each pen value paints a distinct label color. Resolved lazily (Vite glob).
@@ -604,7 +606,7 @@ function onDrawDown(event) {
   // A measurement tool owns the left press: the controller starts its gesture.
   if (
     event.button === 0 &&
-    drawMode &&
+    isDrawTool() &&
     drawing &&
     !view?.controller.annotationTool
   ) {
@@ -716,16 +718,36 @@ window.addEventListener('pointercancel', (event) => {
   }
 })
 
-els.drawBtn.addEventListener('click', () => {
-  drawMode = !drawMode
+// None pans; Magnify shows a lens (a press ends it, back to the previous
+// tool); the rest paint with the left button.
+const isDrawTool = () => toolMenu !== '' && toolMenu !== 'magnify'
+let toolBeforeMagnify = ''
+let unmagnify = null
+function setDrawTool(tool) {
+  unmagnify?.()
+  unmagnify = null
+  if (tool === 'magnify' && view) {
+    toolBeforeMagnify = toolMenu
+    unmagnify = attachSlideMagnifier(view, {
+      radiusCss: 100,
+      zoom: 3,
+      onExit: () => {
+        els.drawTool.value = toolBeforeMagnify
+        setDrawTool(toolBeforeMagnify)
+      },
+    })
+  }
+  toolMenu = tool
+  if (isDrawTool()) drawTool = tool
+  // The lens samples the slide frame, not this canvas above it: hide the
+  // drawing rather than show it unmagnified over the lens.
+  els.overlay.style.visibility = tool === 'magnify' ? 'hidden' : ''
+  const paints = isDrawTool()
   if (view?.controller)
-    view.controller.primaryDragMode = drawMode ? DRAG_MODE.none : DRAG_MODE.pan
-  els.drawBtn.textContent = `Draw: ${drawMode ? 'on' : 'off'}`
-  els.canvas.style.cursor = drawMode ? 'crosshair' : 'grab'
-})
-els.drawTool.addEventListener('change', () => {
-  drawTool = els.drawTool.value
-})
+    view.controller.primaryDragMode = paints ? DRAG_MODE.none : DRAG_MODE.pan
+  els.canvas.style.cursor = paints ? 'crosshair' : 'grab'
+}
+els.drawTool.addEventListener('change', () => setDrawTool(els.drawTool.value))
 els.wandTol.addEventListener('change', () => {
   wandTolerance = Number(els.wandTol.value) || 40
 })
@@ -903,7 +925,7 @@ async function main() {
     // Left drag pans (painted instead in draw mode), middle drag pans, right
     // drag zooms to a box, the wheel zooms about the pointer.
     controller: {
-      primaryDragMode: drawMode ? DRAG_MODE.none : DRAG_MODE.pan,
+      primaryDragMode: isDrawTool() ? DRAG_MODE.none : DRAG_MODE.pan,
       secondaryDragMode: DRAG_MODE.roiSelection,
       onHover: (point) => {
         hoverCss =
@@ -914,6 +936,7 @@ async function main() {
     onRender: afterRender,
   })
   els.canvas = view.canvas
+  els.drawTool.disabled = false
   // After the view's controller: in draw mode it leaves the left button free.
   els.canvas.addEventListener('pointerdown', onDrawDown)
   els.canvas.addEventListener('pointermove', onDrawMove)

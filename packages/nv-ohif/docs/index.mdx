@@ -34,7 +34,7 @@ npm install @niivue/nv-ohif@next @niivue/niivue@next
   <TabItem label="pnpm" icon="pnpm">
 
 ```bash
-pnpm add @niivue/nv-ohif@next @niivue/niivue@next
+pnpm add -w @niivue/nv-ohif@next @niivue/niivue@next  # at the OHIF workspace root
 ```
 
   </TabItem>
@@ -56,6 +56,11 @@ bun add @niivue/nv-ohif@next @niivue/niivue@next
 
 OHIF already provides React (18 or 19 both work) and its own packages. The
 DICOM converter and the slide tools come along as regular dependencies.
+
+If pnpm refuses unapproved build scripts, add `cbor-extract: false` under
+`allowBuilds` in `pnpm-workspace.yaml`; it is an optional native speedup NiiVue
+does not need. Each NiiVue pane uses its own WebGL2 context; browsers allow
+about 16 per page and OHIF's TMTV layout uses 10.
 
 ## Registering the extension
 

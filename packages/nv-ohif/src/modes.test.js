@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
 
 // Minimal host stand-ins: OHIF is not installed in this monorepo.
 const basicLayout = { props: { viewports: [{}] } }
@@ -161,4 +162,27 @@ test('the viewer mode is valid for a study with unknown modalities', () => {
   expect(
     isValidMode.call(viewer.modeInstance, { modalities: '', study: {} }).valid,
   ).toBe(true)
+})
+
+// OHIF loads every mode at startup: the README must list exactly the ./modes/*
+// exports, and no mode source may import NiiVue (the extension loads it later).
+test('README pluginConfig matches the mode exports; modes import only OHIF', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const [, json] =
+    /## Enable the NiiVue modes[\s\S]*?```json\n([\s\S]*?)```/.exec(
+      read('README.md'),
+    )
+  const names = JSON.parse(json).modes.map((m) => m.packageName)
+  const subpaths = Object.keys(JSON.parse(read('package.json')).exports).filter(
+    (k) => k.startsWith('./modes/'),
+  )
+  expect(names).toEqual(subpaths.map((k) => `@niivue/nv-ohif${k.slice(1)}`))
+  expect([viewer, tmtv, dynamic].map((m) => m.id).sort()).toEqual(
+    [...names].sort(),
+  )
+  for (const f of readdirSync(new URL('modes', import.meta.url)))
+    for (const [, spec] of read(`src/modes/${f}`).matchAll(
+      /(?:from|import)\s*\(?'([^']+)'/g,
+    ))
+      expect(spec).toMatch(/^(@ohif\/|\.\/)/)
 })

@@ -23,10 +23,15 @@ Documentation: https://niivue.github.io/mono/docs/packages/nv-ohif/
 ## Install
 
 ```bash
-bun add @niivue/nv-ohif
-# peers your OHIF app already provides: @ohif/core, @ohif/extension-default,
-# react@^18.3.1, react-dom@^18.3.1, and @niivue/niivue
+# 1.0 release candidates are on the `next` tag; `latest` is still NiiVue 0.x.
+pnpm add -w @niivue/nv-ohif@next @niivue/niivue@next  # at the OHIF workspace root
+# your OHIF app provides @ohif/core, @ohif/extension-default, react and react-dom (18.3 or 19)
 ```
+
+If pnpm refuses unapproved build scripts, add `cbor-extract: false` under
+`allowBuilds` in `pnpm-workspace.yaml`; it is an optional native speedup NiiVue
+does not need. Each NiiVue pane uses its own WebGL2 context; browsers allow
+about 16 per page and OHIF's TMTV layout uses 10.
 
 ## Register the extension
 

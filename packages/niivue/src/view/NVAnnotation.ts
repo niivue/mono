@@ -53,7 +53,7 @@ export type AnnotationRenderData = {
   labels: GlyphBatch[]
 }
 
-function isInTile(x: number, y: number, ltwh: number[]): boolean {
+export function isInTile(x: number, y: number, ltwh: number[]): boolean {
   const [tx, ty, tw, th] = ltwh
   return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
 }
@@ -63,7 +63,9 @@ function isInTile(x: number, y: number, ltwh: number[]): boolean {
  * Prefers the stored anchorMM (correct for sheared volumes), falls back
  * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
  */
-function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
+export function getAnchorMM(
+  ann: VectorAnnotation,
+): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
   // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
   const pt =

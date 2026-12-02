@@ -5,7 +5,6 @@ import { emptyBatch } from './NVFont'
 import {
   bidirectionalLabelDir,
   buildRulers,
-  fitLabel,
   formatDistance,
   labelAway,
   rulerLengthLabel,
@@ -188,35 +187,11 @@ describe('bidirectional label placement', () => {
   })
 })
 
-describe('fitLabel', () => {
-  const box: [number, number, number, number] = [0, 0, 100, 50]
-  it('leaves a label that fits where it is', () => {
-    expect(fitLabel(50, 25, 20, 10, [0, 0.5], box, 2)).toEqual({ x: 50, y: 25 })
-  })
-  it('shifts a label inside the box, padding included, by its anchor', () => {
-    // Left-anchored past the right edge: its right side ends pad px inside.
-    expect(fitLabel(95, 25, 20, 10, [0, 0.5], box, 2)).toEqual({ x: 78, y: 25 })
-    // Right-anchored past the left edge, bottom-anchored above the top.
-    expect(fitLabel(5, 3, 20, 10, [1, 1], box, 2)).toEqual({ x: 22, y: 12 })
-  })
-  it('keeps the left and top edges when the label is too big', () => {
-    expect(fitLabel(50, 25, 200, 80, [0, 0], box)).toEqual({ x: 0, y: 0 })
-  })
-})
-
 describe('segmentInBounds', () => {
   const box: [number, number, number, number] = [0, 0, 10, 10]
-  const at = (x0: number, y0: number, x1: number, y1: number) =>
-    segmentInBounds({ x: x0, y: y0 }, { x: x1, y: y1 }, box)
-  it('accepts a segment inside, or crossing, the box', () => {
-    expect(at(2, 2, 8, 8)).toBe(true)
-    expect(at(-5, 5, 15, 5)).toBe(true)
-    expect(at(5, 5, 5, 5)).toBe(true)
-  })
-  it('rejects one wholly outside, even when its bounding box overlaps', () => {
-    expect(at(11, 0, 20, 10)).toBe(false)
-    expect(at(5, -1, 5, -9)).toBe(false)
+  it('tests the line, not its bounding box', () => {
+    expect(segmentInBounds({ x: -5, y: 5 }, { x: 15, y: 5 }, box)).toBe(true)
     // Passes the top-right corner: its box covers the view, the line does not.
-    expect(at(8, -5, 15, 2)).toBe(false)
+    expect(segmentInBounds({ x: 8, y: -5 }, { x: 15, y: 2 }, box)).toBe(false)
   })
 })

@@ -6,7 +6,6 @@ import {
   SLICE_TYPE,
 } from '../src/NVConstants.ts'
 
-const annOpacity = document.getElementById('annOpacity')
 const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
@@ -99,8 +98,7 @@ function syncControls() {
   fit(brushRadius, r)
   brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
   const { fillColor, strokeWidth: sw } = nv1.annotationStyle
-  // Both sliders set the fill alpha.
-  fillOpacity.value = annOpacity.value = Math.round(fillColor[3] * 100)
+  fillOpacity.value = Math.round(fillColor[3] * 100)
   fit(strokeWidth, sw)
   volOpacity.value = Math.round((nv1.volumes[0]?.opacity ?? 1) * 100)
 }
@@ -164,16 +162,6 @@ clearBtn.onclick = () => nv1.clearAnnotations()
 
 show3dCheck.onchange = function () {
   nv1.annotationIsVisibleIn3D = this.checked
-}
-
-annOpacity.oninput = function () {
-  const alpha = parseInt(this.value, 10) / 100
-  const style = nv1.annotationStyle
-  const fc = style.fillColor
-  nv1.annotationStyle = {
-    ...style,
-    fillColor: [fc[0], fc[1], fc[2], alpha],
-  }
 }
 
 volOpacity.oninput = function () {

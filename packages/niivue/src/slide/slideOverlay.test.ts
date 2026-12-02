@@ -84,9 +84,8 @@ test('annotations draw as culled device-pixel segments with a label', () => {
   expect(edited.handles.slice(0, 3)).toEqual([10, 10, 8])
 })
 
-// Review of #919: a bidirectional's label sits 8 css px off the axes'
-// crossing, beside its short right arm, anchored away from it.
-test('a bidirectional label sits beside its crossing', () => {
+// Review of #919: slides place a bidirectional's label by anchor, as volumes do.
+test('a bidirectional label carries its anchor', () => {
   const annotations = new NVSlideAnnotations(() => [0.001, 0.001])
   annotations.add(
     'bidirectional',
@@ -103,10 +102,6 @@ test('a bidirectional label sits beside its crossing', () => {
     measurements: [],
     annotations,
   }).labels
-  // Crossing (35, 10) is device (70, 20): the label hangs down-right of it.
-  const d = 16 / Math.SQRT2
-  expect(label?.x).toBeCloseTo(70 + d, 9)
-  expect(label?.y).toBeCloseTo(20 + d, 9)
   expect(label?.anchor).toEqual([0, 0])
   expect(label?.text).toBe('b L: 30.0 µm W: 20.0 µm')
 })

@@ -102,10 +102,12 @@ off (0 is off): 2D outline styles keep a near-zero fill. The bitmap is already
 RAS ordered although its header is the background's: never read it through
 `getImageDataRAS`. `drawingLabelIds` makes ids the colormap lacks, and 255
 (`HIDDEN_LABEL`, one warning), unlabeled; alpha-0 labels are cut out, as hidden
-label-volume labels are. A drawing with no visible voxel is ignored, so 'only'
-does not blank the tile. `normalize` is ignored. `refreshDrawing` bumps the
-drawing's `_dataVersion`; the rebuild is whole-volume, so it waits for a drag's
-end (`isHeld`) and never touches the intensities.
+label-volume labels are. An empty drawing is ignored; in 'only' a drawing of
+hidden labels alone is too (a `labelProblem` warning), so it cannot blank the
+tile, while other modes keep its cut-outs. `normalize` is ignored.
+`refreshDrawing` bumps the drawing's `_dataVersion`; the rebuild is
+whole-volume, so it waits for a drag's end (`isHeld`) and never touches the
+intensities.
 
 **Standard overlays:** without a visible label, PAQD or streamed overlay
 (`canUseCinematicOverlays`), both cinematic

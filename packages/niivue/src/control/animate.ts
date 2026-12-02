@@ -8,6 +8,7 @@ import type {
   AnimationResult,
   AnimationTarget,
 } from '@/NVTypes'
+import { shownFrame } from '@/volume/utils'
 
 /**
  * Timed transitions between scene states, behind `NiiVue.animateTo`.
@@ -286,7 +287,7 @@ export function planAnimation(
       const frames = vol.frameSource?.count ?? vol.nFrame4D ?? 1
       const last = Math.max(0, frames - 1)
       const to = Math.max(0, Math.min(Math.round(want.frame4D), last))
-      const from = vol.frameSource?.frame ?? vol.frame4D ?? 0
+      const from = shownFrame(vol)
       channels.push({
         name: `volumes[${i}].frame4D`,
         tracks: [track(from, to, 'index')],

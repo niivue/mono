@@ -197,16 +197,14 @@ export function dilateLabels(
 /**
  * A drawing's label ids. Its bitmap is already in RAS order, whatever its
  * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
- * as hidden labels they would cut holes in the anatomy. Null for an empty
- * drawing, and in label mode 'only' (`isOnly`) when no visible label has a
- * voxel, so it cannot blank the anatomy; other modes keep hidden cut-outs.
+ * as hidden labels they would cut holes in the anatomy. `ids` is null for an
+ * empty drawing; `anyVisible` is set when a visible label has a voxel.
  */
 function drawingLabelIds(
   bitmap: Uint8Array,
   table: ColorMap,
   isVisible: Uint8Array,
-  isOnly: boolean,
-): Uint8Array | null {
+): { ids: Uint8Array | null; anyVisible: number } {
   const remap = new Uint8Array(256)
   for (let i = 0; i < table.R.length; i++) {
     const k = table.I?.[i] ?? i
@@ -221,7 +219,7 @@ function drawingLabelIds(
     anyVisible |= isVisible[id]
     anyLabel |= id
   }
-  return anyVisible || (anyLabel && !isOnly) ? ids : null
+  return { ids: anyLabel ? ids : null, anyVisible }
 }
 
 /**
@@ -925,15 +923,18 @@ export class CinematicCpuCache {
       let ids: Uint8Array | null = null
       if (table && layerCmap && drawn) {
         const bitmap = getDrawingBitmap(drawn.vol)
-        ids = drawingLabelIds(
-          bitmap,
-          layerCmap,
-          table.isVisible,
-          options.labelMode === 'only',
-        )
+        const drawnIds = drawingLabelIds(bitmap, layerCmap, table.isVisible)
         if (bitmap.includes(HIDDEN_LABEL)) {
           this.labelProblem =
             'drawing label 255 is not drawn (cinematic draws 1-254)'
+        }
+        // In mode 'only' a drawing of hidden labels alone would blank the
+        // anatomy. Not drawing it at all outranks the 255 warning.
+        if (drawnIds.anyVisible || options.labelMode !== 'only') {
+          ids = drawnIds.ids
+        } else if (drawnIds.ids) {
+          this.labelProblem =
+            "the drawing is not drawn: label mode 'only' with all its labels hidden"
         }
       } else if (table) {
         ids = this._labelIds(labelVol)

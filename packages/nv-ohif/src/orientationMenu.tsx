@@ -71,9 +71,12 @@ const Glyph = () => (
 export function OrientationMenu({
   nv,
   modality,
+  protocol,
 }: {
   nv: NiiVue | null
   modality?: unknown
+  /** The hanging protocol's load and display keys. */
+  protocol?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
@@ -100,6 +103,27 @@ export function OrientationMenu({
       nv.removeEventListener('volumeLoaded', update)
     }
   }, [nv, modality, look])
+  // The CT preset on show as the volume unloads, and the protocol it was
+  // picked under: a same-series reload under that protocol shows it again.
+  const shownOnUnload = useRef<string>(undefined)
+  const pickedUnder = useRef<string>(undefined)
+  useEffect(() => {
+    // A pick does not outlive a protocol change, even if the protocol returns.
+    if (pickedUnder.current !== protocol) {
+      pickedUnder.current = undefined
+      beforePreset.current = undefined
+    }
+    if (!nv) return
+    const want = shownOnUnload.current
+    const now = shownPreset(nv.volumes[0]?.colormap, undefined)
+    // Show the wanted preset again, or clear the protocol's one the user cleared.
+    const name = want ?? now
+    if (name && want !== now && pickedUnder.current === protocol)
+      beforePreset.current = togglePreset(nv, name, now, undefined)
+    return () => {
+      shownOnUnload.current = shownPreset(nv.volumes[0]?.colormap, undefined)
+    }
+  }, [nv, protocol])
   useEffect(() => {
     // The menu (and so the ref) mounts only once nv is set.
     const pane = nv && ref.current?.parentElement
@@ -129,6 +153,7 @@ export function OrientationMenu({
     if (isCinematic) setLook(name === shown ? undefined : name)
     else {
       beforePreset.current = togglePreset(nv, name, shown, beforePreset.current)
+      pickedUnder.current = protocol
       setPreset(name)
     }
     setOpen(false)

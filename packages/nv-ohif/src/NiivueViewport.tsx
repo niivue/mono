@@ -440,9 +440,6 @@ export function NiivueViewport(props: OhifViewportProps) {
   const shownDisplaySetRef = useRef<string | undefined>(undefined)
   // The base display set shown: a NIfTI set may carry no series UID.
   const [loadedBase, setLoadedBase] = useState<string>()
-  // The last base that finished loading; unlike loadedBase it is not cleared
-  // mid-load, so reloading the same series keeps the orientation menu's look.
-  const [menuBase, setMenuBase] = useState<string>()
   // The shown conversion, for stepping through a series' other outputs.
   const [conversion, setConversion] = useState<DicomConversion | null>(null)
   // An arrow's text through OHIF's dialog, as cornerstone asks (arrowText.ts).
@@ -951,7 +948,6 @@ export function NiivueViewport(props: OhifViewportProps) {
       baseInstalled(true)
       setLoadedSeries(ds.SeriesInstanceUID as string | undefined)
       setLoadedBase(ds.displaySetInstanceUID)
-      setMenuBase(ds.displaySetInstanceUID)
       shownDisplaySetRef.current = ds.displaySetInstanceUID
       // The last series' look; the orientation menu, where there is one, sets this one's.
       nv.volumeCinematic = { colormap: '', labelMode: 'none' }
@@ -1431,8 +1427,12 @@ export function NiivueViewport(props: OhifViewportProps) {
       {/* Reconstructable volumes only, as cornerstone's evaluate.orientationMenu:
           a whole slide or a lone/orthogonal image has no other plane. */}
       <OrientationMenu
-        // A new base series starts at the default look and no preset.
-        key={menuBase}
+        // A new base series starts at the default look and no preset; a reload of
+        // the same one keeps its look.
+        key={
+          displaySets[0]?.displaySetInstanceUID ??
+          displaySets[0]?.SeriesInstanceUID
+        }
         nv={
           isLoaded &&
           !slideViewRef.current &&
@@ -1441,6 +1441,7 @@ export function NiivueViewport(props: OhifViewportProps) {
             : null
         }
         modality={displaySets[0]?.Modality}
+        protocol={keys.load + keys.display}
       />
       {props.viewportOptions?.customViewportProps?.hideOverlays ||
       isRender ? null : (

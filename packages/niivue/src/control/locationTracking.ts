@@ -12,7 +12,7 @@ import type {
   NVMesh as NVMeshType,
 } from '@/NVTypes'
 import { buildDrawingLut } from '@/view/NVDrawingTexture'
-import { getVoxelRGBA, getVoxelValue } from '@/volume/utils'
+import { getVoxelRGBA, getVoxelValue, shownFrame } from '@/volume/utils'
 
 export interface LocationContext {
   volumes: NVImage[]
@@ -64,7 +64,7 @@ export function buildLocationMessage(
   // A lazy (frame source) volume holds one frame of `count`.
   const back = ctx.volumes[0]
   if (back && (back.frameSource?.count ?? back.nFrame4D ?? 1) > 1) {
-    str += `\u00D7${flt2str(back.frameSource?.frame ?? back.frame4D ?? 0)}`
+    str += `\u00D7${flt2str(shownFrame(back))}`
   }
   // Voxel-based layer intensity
   if (ctx.volumes.length > 0) {

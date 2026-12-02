@@ -34,7 +34,6 @@ export interface TextLabelSpec {
   y: number
   /** One line per `\n`. */
   text: string
-  style?: Partial<TextLabelStyle>
 }
 
 export interface TextLabelLayout extends UIKitBox {

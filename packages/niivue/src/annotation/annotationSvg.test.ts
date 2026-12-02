@@ -52,6 +52,18 @@ describe('annotationsToSVG', () => {
     })
     expect(svg).toContain('>a&lt;b</text>')
     expect(svg).not.toContain('<path')
+    // No region polygons: still exported, as the slice renderer draws it.
+    const bare = annotationsToSVG({
+      annotations: [
+        makeAnn({
+          text: 'Hello',
+          polygons: [],
+          shape: { type: 'text', start: at, end: at },
+        }),
+      ],
+      sliceType: SLICE_TYPE.AXIAL,
+    })
+    expect(bare).toContain('>Hello</text>')
   })
 
   test('text the atlas lacks still frames the viewBox, and empty text shows the placeholder', () => {

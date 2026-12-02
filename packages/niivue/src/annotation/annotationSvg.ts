@@ -165,7 +165,8 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const selected = annotations.filter(
     (a) =>
       (sliceType === undefined || a.sliceType === sliceType) &&
-      a.polygons.length > 0 &&
+      // Text is laid out from its anchor, so it needs no region polygons.
+      (a.polygons.length > 0 || (a.shape?.type === 'text' && !!a.shape.end)) &&
       (depth === undefined || Math.abs(a.slicePosition - depth) <= tolerance),
   )
 

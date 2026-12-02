@@ -234,6 +234,61 @@ export function getBitsPerVoxel(datatypeCode: number): number {
   }
 }
 
+/** True on little-endian hosts (every browser). */
+export function isPlatformLittleEndian(): boolean {
+  return new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+}
+
+/**
+ * Reverse every `width`-byte component of `bytes` in place; a partial trailing
+ * component is left alone. Integer DataView loads with opposite-endian stores
+ * keep float payload bits and beat a generic per-byte loop at every width in
+ * Chromium, Firefox and WebKit (WebKit's 2-byte case trails an unrolled pair
+ * swap, about 16 vs 12 ms per 64 MiB on M4 Pro).
+ */
+export function swapBytesInPlace(bytes: Uint8Array, width: number): void {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const end = bytes.length - width
+  if (width === 2) {
+    for (let i = 0; i <= end; i += 2) dv.setUint16(i, dv.getUint16(i, true))
+  } else if (width === 4) {
+    for (let i = 0; i <= end; i += 4) dv.setUint32(i, dv.getUint32(i, true))
+  } else if (width === 8) {
+    for (let i = 0; i <= end; i += 8) {
+      const lo = dv.getUint32(i, true)
+      dv.setUint32(i, dv.getUint32(i + 4, true))
+      dv.setUint32(i + 4, lo)
+    }
+  } else {
+    // FLOAT128/COMPLEX256: no numeric decoder downstream, kept for fidelity.
+    for (let i = 0; i <= end; i += width) bytes.subarray(i, i + width).reverse()
+  }
+}
+
+/**
+ * Swap raw voxel bytes to the host's byte order, in place. The typed-array
+ * views built downstream (`toTypedViewOrU8`) read in host order, so a reader
+ * that returns the bytes of a file stored in the other order must call this
+ * before any typed view reads them. Sets `hdr.littleEndian` to the host order.
+ * A complex voxel is two numbers; RGB(A) voxels are single bytes.
+ */
+export function swapToNativeEndian(
+  hdr: Pick<NIFTI1, 'littleEndian' | 'datatypeCode' | 'numBitsPerVoxel'>,
+  img: ArrayBuffer,
+): void {
+  const native = isPlatformLittleEndian()
+  if (hdr.littleEndian === native) return
+  hdr.littleEndian = native
+  const dt = hdr.datatypeCode
+  if (dt === NiiDataType.DT_RGB24 || dt === NiiDataType.DT_RGBA32) return
+  const isComplex =
+    dt === NiiDataType.DT_COMPLEX64 ||
+    dt === NiiDataType.DT_COMPLEX128 ||
+    dt === NiiDataType.DT_COMPLEX256
+  const width = hdr.numBitsPerVoxel / (isComplex ? 16 : 8)
+  if (width > 1) swapBytesInPlace(new Uint8Array(img), width)
+}
+
 // ============================================================================
 // Intensity Range Calculation
 // ============================================================================

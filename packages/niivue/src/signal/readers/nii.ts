@@ -1,7 +1,11 @@
 import * as nifti from 'nifti-reader-js'
 import { log } from '@/logger'
 import type { NVSignalRaw, SignalSidecar } from '@/NVTypes'
-import { temporalUnitScale, toTypedViewOrU8 } from '@/volume/utils'
+import {
+  swapToNativeEndian,
+  temporalUnitScale,
+  toTypedViewOrU8,
+} from '@/volume/utils'
 import {
   decodeComplexFID,
   dimProduct,
@@ -33,6 +37,7 @@ export async function read(
     ? nifti.decompress(buffer)
     : buffer
   const img = nifti.readImage(hdr, imageBuffer as ArrayBuffer) as ArrayBuffer
+  swapToNativeEndian(hdr, img)
   const dims = hdr.dims
   const pixDims = hdr.pixDims
   const isSpatial = !(dims[1] === 1 && dims[2] === 1 && dims[3] === 1)

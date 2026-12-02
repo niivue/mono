@@ -1,5 +1,6 @@
 import * as nifti from 'nifti-reader-js'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
+import { swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['nii', 'nii.gz']
 export const type = 'nii'
@@ -19,6 +20,8 @@ export async function read(
     : buffer
   const hdr = nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2
   const img = nifti.readImage(hdr, raw) as ArrayBuffer
+  // readImage returns the voxel bytes as stored, in the file's byte order.
+  swapToNativeEndian(hdr, img)
 
   return {
     img: img,

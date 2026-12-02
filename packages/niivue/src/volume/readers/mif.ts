@@ -2,7 +2,7 @@ import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['mif', 'mih']
 export const type = 'nii'
@@ -180,6 +180,10 @@ export async function read(
       hdr.vox_offset + nvox * (hdr.numBitsPerVoxel / 8),
     )
   }
+
+  // Before any typed view: a foreign-order float can read as NaN, and copying
+  // it through a Float view may canonicalize its bits.
+  swapToNativeEndian(hdr, rawImg)
 
   if (layout.length !== hdr.dims[0]) {
     log.warn('dims does not match layout')

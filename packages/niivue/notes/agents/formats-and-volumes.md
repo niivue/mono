@@ -25,6 +25,12 @@ the caller receives the whole underlying allocation instead of the slice (and, f
 a small pooled Buffer, at a non-zero `byteOffset`). Browser loads never hit this —
 fetch yields offset-0 buffers — so `mgh.test.ts` passes a `Buffer` explicitly.
 
+**Readers return voxels in host byte order.** Downstream typed views ignore
+`hdr.littleEndian`, so a reader of a foreign-order file calls
+`swapToNativeEndian(hdr, img)` (`volume/utils.ts`) on the raw bytes, after
+decompression and before any typed view reads them (a foreign-order float
+copied through a `Float32Array` can lose NaN-pattern bits, see `mif.ts`).
+
 Same pattern for: mesh readers (`mesh/readers/`), volume readers (`volume/readers/`), tract readers (`mesh/tracts/readers/`), connectome readers (`mesh/connectome/readers/`), layer readers (`mesh/layers/readers/`), signal readers (`signal/readers/`), volume and mesh writers (`volume/writers/`, `mesh/writers/`), volume transforms (`volume/transforms/`, shared by the main thread and the transform worker) and colormap LUTs (`cmap/luts/`).
 
 ### Partial 4D loading (`limitFrames4D`)

@@ -3,7 +3,7 @@ import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['mha', 'mhd']
 export const type = 'nii'
@@ -39,12 +39,14 @@ export async function read(
   while (line !== '') {
     let items = line.split(' ')
     if (items.length > 2) items = items.slice(2)
-    if (line.startsWith('BinaryDataByteOrderMSB') && items[0].includes('False'))
-      hdr.littleEndian = true
-    if (line.startsWith('BinaryDataByteOrderMSB') && items[0].includes('True'))
-      hdr.littleEndian = false
-    if (line.startsWith('CompressedData') && items[0].includes('True'))
-      isGz = true
+    // Exact key: `CompressedData` is a prefix of `CompressedDataSize`.
+    const eq = line.indexOf('=')
+    const key = line.slice(0, eq).trim()
+    // MetaIO reads a boolean as true when it starts with T, t or 1.
+    const isTrue = /^[Tt1]/.test(line.slice(eq + 1).trim())
+    if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
+      hdr.littleEndian = !isTrue
+    if (key === 'CompressedData') isGz = isTrue
     if (line.startsWith('TransformMatrix')) {
       for (let d = 0; d < 9; d++) mat33[d] = parseFloat(items[d])
     }
@@ -128,7 +130,9 @@ export async function read(
     [0, 0, 0, 1],
   ]
 
-  while (bytes[pos] === 10) pos++
+  // Consume only the ElementDataFile line ending: payload may begin with 0x0a.
+  if (bytes[pos] === 13) pos++
+  if (bytes[pos] === 10) pos++
   hdr.vox_offset = pos
 
   let dataSection: ArrayBuffer
@@ -144,6 +148,7 @@ export async function read(
       raw.byteOffset + raw.byteLength,
     ) as ArrayBuffer
   }
+  swapToNativeEndian(hdr, dataSection)
 
   return { hdr, img: dataSection }
 }

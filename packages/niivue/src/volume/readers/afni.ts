@@ -4,6 +4,7 @@ import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
+import { isPlatformLittleEndian, swapToNativeEndian } from '@/volume/utils'
 
 function vox2mm(XYZ: number[], mtx: mat4): vec3 {
   const sform = mat4.clone(mtx)
@@ -100,6 +101,8 @@ export async function read(
   pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   const hdr = new nifti.NIFTI1() as NIFTI1
+  // Host order unless BYTEORDER_STRING says otherwise.
+  hdr.littleEndian = isPlatformLittleEndian()
   hdr.dims[0] = 3
   hdr.pixDims = [1, 1, 1, 1, 1, 0, 0, 0]
   let orientSpecific = [0, 0, 0]
@@ -231,13 +234,25 @@ export async function read(
   if (!pairedImgData) {
     throw new Error('pairedImgData not set')
   }
-  if (pairedImgData.byteLength < nBytes) {
-    const raw = await decompress(new Uint8Array(pairedImgData))
-    const dataSection = raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
-    ) as ArrayBuffer
-    return { hdr, img: dataSection }
+  // A gzip BRIK may be no smaller than the raw voxels, and a raw BRIK may
+  // start with the gzip magic. Only an exact-length file can be raw, so any
+  // other inflate failure is a damaged .BRIK.gz and must not load as voxels.
+  const stored = new Uint8Array(pairedImgData)
+  const isGz = stored[0] === 0x1f && stored[1] === 0x8b && stored[2] === 8
+  if (isGz || stored.length < nBytes) {
+    try {
+      const raw = await decompress(stored)
+      const dataSection = raw.buffer.slice(
+        raw.byteOffset,
+        raw.byteOffset + raw.byteLength,
+      ) as ArrayBuffer
+      swapToNativeEndian(hdr, dataSection)
+      return { hdr, img: dataSection }
+    } catch (err) {
+      if (stored.length !== nBytes) throw err
+    }
   }
-  return { hdr, img: pairedImgData.slice(0) }
+  const dataSection = pairedImgData.slice(0)
+  swapToNativeEndian(hdr, dataSection)
+  return { hdr, img: dataSection }
 }

@@ -1,4 +1,9 @@
-import type { LineData } from '@niivue/uikit'
+import {
+  buildTextLabel,
+  type LineData,
+  layoutTextLabel,
+  type TextLabelStyle,
+} from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
 import {
   isOnSlice,
@@ -30,7 +35,7 @@ import type { BuildLineFn } from './NVLine'
 import { buildRulers, type RulerFont } from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
 
-type TextFont = Pick<NVFontRenderer, 'fontPx' | 'measureText' | 'isReady'>
+type TextFont = Pick<NVFontRenderer, 'fontPx' | 'metrics'>
 
 export type AnnotationRenderData = {
   fillVertices: Float32Array
@@ -393,7 +398,20 @@ export function buildAnnotationRenderData(
     ? model._persistedAnnotationScreenShapes
     : []
   for (const shape of shapes) {
-    const { polygons, style, label } = shape
+    const { polygons, style, label, textLabel } = shape
+    if (textLabel && font) {
+      const { text, rects } = buildTextLabel(textLabel)
+      const batch = font.buildTextItems(text)
+      // The backing rides on the batch: [x, y, w, h, radius, …, fill RGBA at 8].
+      const back = rects[0]?.data
+      if (back) {
+        batch.backRect = Array.from(back.subarray(0, 4))
+        batch.backRadius = back[4]
+        batch.backColor = Array.from(back.subarray(8, 12))
+      }
+      if (batch.count > 0) labels.push(batch)
+      continue
+    }
     const [fr, fg, fb, fa] = style.fillColor
     const width = Math.max(1, style.strokeWidth * dpr)
     const stroke = style.strokeColor
@@ -427,7 +445,7 @@ export function buildAnnotationRenderData(
             )
       }
     const { start, end } = shape
-    if (!shape.isClosed && shape.tool !== 'text' && start && end) {
+    if (!shape.isClosed && start && end) {
       if (shape.tool === 'measureLine' && shape.length !== undefined && font) {
         // A measured line is a graduated ruler in the shape's own colour; its
         // label (projectAnnotations) then carries only the free text.
@@ -475,7 +493,7 @@ export function buildAnnotationRenderData(
         // 'along' ruler text. Text is baseline-anchored, so each block is placed where
         // 'boxed' puts it: hanging below a closed shape's box, centred on a
         // left-aligned anchor, or ending at a centred one.
-        const sizePx = alongSizePx(model, font, dpr) * (label.scale ?? 1)
+        const sizePx = alongSizePx(model, font, dpr)
         const lead = 1.3 * sizePx
         // Free text may hold its own breaks; layout draws one line per item.
         const rows = label.lines.flatMap((l) => l.split('\n'))
@@ -504,7 +522,7 @@ export function buildAnnotationRenderData(
           label.lines.join('\n'),
           at.x,
           at.y,
-          BOXED_SCALE * (label.scale ?? 1),
+          BOXED_SCALE,
           [sr, sg, sb, 1],
           left ? 0 : 0.5,
           // A closed shape's label hangs below its box.
@@ -551,28 +569,23 @@ const alongSizePx = (model: NVModel, font: { fontPx: number }, dpr: number) =>
   model.ui.rulerFontSize * dpr || font.fontPx
 const BOXED_SCALE = 0.7
 
-// A text annotation's drawn box, left-middle at `at`: what picks it.
-function textBox(
+// A text annotation as a uikit label, styled like the other labels: what draws and picks it.
+function textLabelStyle(
   model: NVModel,
   font: TextFont,
   dpr: number,
-  lines: readonly string[],
   scale: number,
-  at: AnnotationPoint,
-): AnnotationPoint[] {
-  const rows = lines.flatMap((l) => l.split('\n'))
-  const fontScale =
-    (model.ui.rulerLabelStyle === 'along'
-      ? alongSizePx(model, font, dpr) / font.fontPx
-      : BOXED_SCALE) * scale
-  const w = Math.max(...rows.map((r) => font.measureText(r, fontScale)))
-  const h = (1.3 * font.fontPx * fontScale * rows.length) / 2
-  return [
-    { x: at.x, y: at.y - h },
-    { x: at.x + w, y: at.y - h },
-    { x: at.x + w, y: at.y + h },
-    { x: at.x, y: at.y + h },
-  ]
+  [r, g, b]: readonly number[],
+): TextLabelStyle {
+  const along = model.ui.rulerLabelStyle === 'along'
+  return {
+    sizePx:
+      (along ? alongSizePx(model, font, dpr) : BOXED_SCALE * font.fontPx) *
+      scale,
+    color: [r, g, b, 1],
+    outlineWidthPx: along ? 2 : 0,
+    background: along ? [0, 0, 0, 0] : [0, 0, 0, 0.6],
+  }
 }
 
 // Line/arrow/bidirectional/angle are open paths, text is a label alone; every
@@ -685,10 +698,27 @@ function projectAnnotations(
           )
           shape.label = { lines, x: mid.x, y: mid.y - 8, align: 'center' }
         } else if (ann.shape.type === 'text') {
-          const scale = ann.textScale ?? 1
-          shape.label = { lines, ...shape.end, align: 'left', scale }
-          if (font?.isReady) {
-            const outer = textBox(model, font, dpr, lines, scale, shape.end)
+          const metrics = font?.metrics
+          if (font && metrics) {
+            const style = textLabelStyle(
+              model,
+              font,
+              dpr,
+              ann.textScale ?? 1,
+              ann.style.strokeColor,
+            )
+            const l = layoutTextLabel(
+              { id: ann.id, ...shape.end, text: lines.join('\n') },
+              style,
+              metrics,
+            )
+            const outer = [
+              { x: l.x, y: l.y },
+              { x: l.x + l.width, y: l.y },
+              { x: l.x + l.width, y: l.y + l.height },
+              { x: l.x, y: l.y + l.height },
+            ]
+            shape.textLabel = l
             shape.polygons = [{ outer, holes: [] }]
             shape.outer = outer
             shape.holes = []

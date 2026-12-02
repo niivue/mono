@@ -1,3 +1,4 @@
+import type { UIKitFontMetrics } from '@niivue/uikit'
 import { vec2, type vec3, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationsToSVG } from '@/annotation/annotationSvg'
@@ -323,6 +324,8 @@ type ViewBackend = {
   readonly boundsWidth: number
   readonly boundsHeight: number
   readonly isBusy: boolean
+  /** The UI font, whose metrics measure exported text. */
+  readonly fontRenderer: { readonly metrics: UIKitFontMetrics | null }
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
   updateAffineOverlays?: () => Promise<boolean>
@@ -3320,6 +3323,7 @@ export default class NiiVue extends EventTarget {
       // undefined => every plane present
       sliceType: isSlicePlane ? type : undefined,
       slicePosition: slicePosition,
+      metrics: this.view?.fontRenderer.metrics ?? undefined,
     })
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { LineData, UIKitTextItem } from '@niivue/uikit'
+import type { LineData, UIKitFontMetrics, UIKitTextItem } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -212,33 +212,52 @@ describe('annotation label anchors', () => {
     }
   })
 
-  test('a text box is picked on its text, which is a placeholder when empty', () => {
+  test('a text box is drawn and picked as one uikit label, a placeholder when empty', () => {
     const text = ann('t', 'text', {
       shape: { type: 'text', start: { x: 2, y: 3 }, end: { x: 2, y: 3 } },
     })
     model.annotations.push(text)
+    // Every glyph of 'Text' advances half an em.
+    const glyph = { plane: [0, 0, 1, 1], uv: [0, 0, 1, 1], xadv: 0.5 } as const
+    const metrics: UIKitFontMetrics = {
+      distanceRange: 4,
+      size: 32,
+      textureSize: [64, 64],
+      glyphs: new Map([...'Text'].map((c) => [c, glyph])),
+    }
+    const drawn: string[] = []
+    const font = {
+      fontPx: 24,
+      metrics,
+      buildText: () => emptyBatch(),
+      buildTextItems: (items: readonly UIKitTextItem[]) => {
+        drawn.push(...items.map((t) => t.str))
+        return { ...emptyBatch(), count: items.length }
+      },
+    }
+    const width = () => {
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const xs =
+        model._persistedAnnotationScreenShapes
+          .find((s) => s.id === 't')
+          ?.outer.map((p) => p.x) ?? []
+      return Math.max(...xs) - Math.min(...xs)
+    }
     try {
-      expect(draw().map((t) => t.str)).toContain('Text')
-      const font = {
-        fontPx: 24,
-        isReady: true,
-        measureText: (str: string, scale: number) => 10 * str.length * scale,
-      }
-      projectAnnotationScreenShapes(model, [tile], font, 1)
-      const box = model._persistedAnnotationScreenShapes.find(
-        (s) => s.id === 't',
+      // Boxed: 0.7 of the UI font, 2 em of text plus 0.3 em padding each side.
+      const em = 0.7 * 24
+      expect(width()).toBeCloseTo(2.6 * em)
+      const data = buildAnnotationRenderData(
+        model,
+        [tile],
+        () => ({}) as LineData,
+        font,
+        1,
       )
-      const xs = box?.outer.map((p) => p.x) ?? []
-      // 'Text' at the boxed 0.7 scale: 28 px wide, from the anchor rightward.
-      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(28)
+      expect(drawn).toContain('Text')
+      expect(data?.labels.some((b) => (b.backColor[3] ?? 0) > 0)).toBe(true)
       text.textScale = 2
-      projectAnnotationScreenShapes(model, [tile], font, 1)
-      const big = model._persistedAnnotationScreenShapes.find(
-        (s) => s.id === 't',
-      )
-      expect(Math.max(...(big?.outer.map((p) => p.x) ?? []))).toBeCloseTo(
-        Math.min(...xs) + 56,
-      )
+      expect(width()).toBeCloseTo(5.2 * em)
     } finally {
       model.annotations.pop()
     }

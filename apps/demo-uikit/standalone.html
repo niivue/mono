@@ -32,7 +32,7 @@
     </div>
 
     <script type="module">
-      import { loadDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay } from '@niivue/uikit'
+      import { loadDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay, UIKitTextLabelOverlay } from '@niivue/uikit'
       import { UIKitButtonOverlay, UIKitColorControlOverlay, UIKitSliderOverlay, UIKitToggleOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { createTriangle } from './triangle.js'
@@ -78,7 +78,8 @@
       const colors = new UIKitColorControlOverlay(font, units)
       const toggles = new UIKitToggleOverlay(font, units)
       const buttons = new UIKitButtonOverlay(font, units)
-      const controls = new UIKitControls().add(sliders).add(colors).add(toggles).add(buttons)
+      const labels = new UIKitTextLabelOverlay(font, units)
+      const controls = new UIKitControls().add(sliders).add(colors).add(toggles).add(buttons).add(labels)
       // Same calls as on a NiiVue instance.
       host.registerOverlayRenderer(controls)
       host.registerOverlayRenderer(ruler)
@@ -129,6 +130,14 @@
           host.drawScene()
           setStatus('reset')
         },
+      })
+
+      // Text labels: drag to move. The app keeps them; onMove reports each drop.
+      const onMove = (id, x, y) => setStatus(`${id} moved to ${Math.round(x)}, ${Math.round(y)}`)
+      labels.addLabel({ id: 'title', x: 12, y: 320, text: 'Drag me', style: { sizePx: 20 }, onMove })
+      labels.addLabel({
+        id: 'note', x: 12, y: 370, text: 'A boxed label\non two lines', onMove,
+        style: { sizePx: 14, outlineWidthPx: 0, color: [1, 0.85, 0.3, 1], background: [0, 0, 0, 0.6] },
       })
 
       setStatus(`Ready (${host.backend})`, 'ok')

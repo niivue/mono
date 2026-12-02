@@ -1,3 +1,4 @@
+import type { TextLabelLayout } from '@niivue/uikit'
 import type { mat4, vec2, vec3, vec4 } from 'gl-matrix'
 import type { LogLevel } from '@/logger'
 import type {
@@ -2194,9 +2195,9 @@ export type AnnotationScreenShape = {
     x: number
     y: number
     align: 'left' | 'center'
-    /** Size, times the default (VectorAnnotation.textScale). */
-    scale?: number
   }
+  /** A text annotation's laid-out label: what draws it and, as its box, picks it. */
+  textLabel?: TextLabelLayout
 }
 
 export type AnnotationConfig = {

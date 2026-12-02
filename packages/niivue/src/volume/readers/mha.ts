@@ -39,14 +39,14 @@ export async function read(
   while (line !== '') {
     let items = line.split(' ')
     if (items.length > 2) items = items.slice(2)
+    // Exact key: `CompressedData` is a prefix of `CompressedDataSize`.
+    const eq = line.indexOf('=')
+    const key = line.slice(0, eq).trim()
     // MetaIO reads a boolean as true when it starts with T, t or 1.
-    const isTrue = /^[Tt1]/.test(line.slice(line.indexOf('=') + 1).trim())
-    if (
-      line.startsWith('BinaryDataByteOrderMSB') ||
-      line.startsWith('ElementByteOrderMSB')
-    )
+    const isTrue = /^[Tt1]/.test(line.slice(eq + 1).trim())
+    if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
       hdr.littleEndian = !isTrue
-    if (line.startsWith('CompressedData') && isTrue) isGz = true
+    if (key === 'CompressedData') isGz = isTrue
     if (line.startsWith('TransformMatrix')) {
       for (let d = 0; d < 9; d++) mat33[d] = parseFloat(items[d])
     }

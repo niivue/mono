@@ -242,7 +242,9 @@ export function isPlatformLittleEndian(): boolean {
 /**
  * Reverse every `width`-byte component of `bytes` in place; a partial trailing
  * component is left alone. Integer DataView loads with opposite-endian stores
- * beat byte loops in Chromium, Firefox and WebKit, and keep float payload bits.
+ * keep float payload bits and beat a generic per-byte loop at every width in
+ * Chromium, Firefox and WebKit (WebKit's 2-byte case trails an unrolled pair
+ * swap, about 16 vs 12 ms per 64 MiB on M4 Pro).
  */
 export function swapBytesInPlace(bytes: Uint8Array, width: number): void {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)

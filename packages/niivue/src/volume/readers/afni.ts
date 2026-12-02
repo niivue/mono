@@ -234,24 +234,22 @@ export async function read(
   if (!pairedImgData) {
     throw new Error('pairedImgData not set')
   }
-  // A gzip BRIK can exceed nBytes when the data barely compresses.
-  const head = new Uint8Array(
-    pairedImgData,
-    0,
-    Math.min(2, pairedImgData.byteLength),
-  )
-  const isGz = head[0] === 0x1f && head[1] === 0x8b
-  if (
-    pairedImgData.byteLength < nBytes ||
-    (isGz && pairedImgData.byteLength !== nBytes)
-  ) {
-    const raw = await decompress(new Uint8Array(pairedImgData))
-    const dataSection = raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
-    ) as ArrayBuffer
-    swapToNativeEndian(hdr, dataSection)
-    return { hdr, img: dataSection }
+  // A gzip BRIK may be no smaller than the raw voxels, and a raw BRIK may
+  // start with the gzip magic: try inflating, keep raw if inflating fails.
+  const stored = new Uint8Array(pairedImgData)
+  const isGz = stored[0] === 0x1f && stored[1] === 0x8b && stored[2] === 8
+  if (isGz || stored.length < nBytes) {
+    try {
+      const raw = await decompress(stored)
+      const dataSection = raw.buffer.slice(
+        raw.byteOffset,
+        raw.byteOffset + raw.byteLength,
+      ) as ArrayBuffer
+      swapToNativeEndian(hdr, dataSection)
+      return { hdr, img: dataSection }
+    } catch (err) {
+      if (stored.length < nBytes) throw err
+    }
   }
   const dataSection = pairedImgData.slice(0)
   swapToNativeEndian(hdr, dataSection)

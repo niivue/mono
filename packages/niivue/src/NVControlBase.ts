@@ -776,10 +776,6 @@ export default class NiiVue extends EventTarget {
   // Last pointer position over the canvas (client px); hotkeys only act when
   // it lies within this instance's bounds, as in NiiVue 0.6.
   _pointerClient: [number, number] | null = null
-  // Bidirectional: the committed long axis (drag 1) in slice-2D coords while
-  // waiting for the short axis (drag 2). null when not mid-measurement.
-  _bidirectionalLong: { start: AnnotationPoint; end: AnnotationPoint } | null =
-    null
   _resizingControlPoint = -1
   _resizeOriginalShape: {
     start: AnnotationPoint
@@ -3075,26 +3071,21 @@ export default class NiiVue extends EventTarget {
     if (v === this.model.annotation.tool) return
     this.model.annotation.tool = v
     this.model._annotationSelection = null
-    // Switching tools abandons any half-drawn multi-click / bidirectional shape.
-    if (
-      this._annotationPolyPoints ||
-      this._bidirectionalLong ||
-      this._annotationClickStart
-    )
+    // Switching tools abandons any half-drawn multi-click shape.
+    if (this._annotationPolyPoints || this._annotationClickStart)
       this._abandonAnnotationInProgress()
     this.emit('change', { property: 'annotationTool', value: v })
     this.drawScene()
   }
 
   /**
-   * A multi-click contour, bidirectional, click-placed shape or drag-mode
+   * A multi-click contour, click-placed shape or drag-mode
    * angle is half-drawn, or an annotation is being dragged.
    */
   get isAnnotationInProgress(): boolean {
     return Boolean(
       this._angleState !== 'none' ||
         this._annotationPolyPoints ||
-        this._bidirectionalLong ||
         this._annotationClickStart ||
         this._isAnnotationDrag,
     )
@@ -3108,12 +3099,12 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
-  /** Drop a half-drawn multi-click contour or bidirectional measurement. */
+  /** Drop a half-drawn multi-click contour or click-placed shape. */
   _abandonAnnotationInProgress(): void {
     // A half-placed angle belongs to the old scene too.
     this._cancelAngle()
     // A drag in progress too: pointer-up would otherwise commit it, e.g. a
-    // half-dragged bidirectional short axis as a new long axis (#471).
+    // half-drawn shape on the old scene (#471).
     this._annotationShapeStart = null
     this._annotationClickStart = null
     // A freehand or 3D stroke held mid-drag would commit on pointer-up (#470).
@@ -3130,7 +3121,6 @@ export default class NiiVue extends EventTarget {
     this._resizeOriginalShape = null
     this._resizeUndoSnapshot = null
     this._annotationPolyPoints = null
-    this._bidirectionalLong = null
     this.model._annotationPreview = null
     this._livewireSlice = null
     this._livewireField = null

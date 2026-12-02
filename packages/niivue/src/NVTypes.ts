@@ -2204,11 +2204,9 @@ export type AnnotationConfig = {
    * Two-point shapes (line, measure, arrow, rect, ellipse, circle, bidirectional
    * axes) may also be placed click-move-click, as cornerstone's tools are: a
    * click (press and release in place) parks the start; the next press on the
-   * same slice ends the shape where it is released. Other drags work as
-   * before; a bidirectional, clicked or dragged, commits with its long axis
-   * plus an automatic perpendicular short axis 2/3 as long through its
-   * midpoint; turn this off to drag a custom short axis. A multi-click
-   * contour (spline, live wire) also closes on a click near its first point.
+   * same slice ends the shape where it is released; a drag still works. A
+   * multi-click contour (spline, live wire) also closes on a click near its
+   * first point.
    */
   isClickToPlace: boolean
   /**

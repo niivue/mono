@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { test } from './sharedPage'
 import { syntheticVolume } from './syntheticVolume'
 
-// A half-drawn annotation (bidirectional long axis, multi-click contour) must
+// A half-drawn annotation (multi-click contour, parked click) must
 // stay on its own slice and scene: #111 (slice change), #112 (re-selecting the
 // same tool), #113 (loadDocument), #114 (double-click on the 3D render tile).
 // The volumes are synthetic (`syntheticVolume`), built in the page.
@@ -80,53 +80,23 @@ const setup = (
   }
 `
 
-test('a bidirectional short axis on another slice starts the measurement over (#111)', async ({
+test('one bidirectional drag commits the long axis and its centred short axis', async ({
   page,
 }) => {
   test.setTimeout(90_000)
   const r = await page.evaluate(`(async () => {
     ${setup('AXIAL', 'bidirectional')}
     drag([150, 200], [250, 200])
-    const longAfterFirst = nv._bidirectionalLong !== null
-    nv.moveCrosshairInVox(0, 0, 10)
-    drag([200, 170], [200, 230])
+    const a = nv.annotations[0]
     return {
-      longAfterFirst,
       count: nv.annotations.length,
-      // The second drag is now the long axis of a fresh measurement.
-      restarted: nv._bidirectionalLong !== null,
+      ratio: a.stats.shortLength / a.stats.length,
+      preview: nv.model._annotationPreview,
     }
   })()`)
-  expect(r.longAfterFirst).toBe(true)
-  expect(r.count).toBe(0)
-  expect(r.restarted).toBe(true)
-})
-
-test('a bidirectional measurement on one slice still commits', async ({
-  page,
-}) => {
-  test.setTimeout(90_000)
-  const count = await page.evaluate(`(async () => {
-    ${setup('AXIAL', 'bidirectional')}
-    drag([150, 200], [250, 200])
-    drag([200, 170], [200, 230])
-    return nv.annotations.length
-  })()`)
-  expect(count).toBe(1)
-})
-
-test('a bidirectional measurement on one oblique slice still commits', async ({
-  page,
-}) => {
-  test.setTimeout(90_000)
-  const count = await page.evaluate(`(async () => {
-    ${setup('AXIAL', 'bidirectional', OBLIQUE)}
-    // The axial plane is tilted in mm, so the two drags differ in mm z.
-    drag([150, 200], [250, 200])
-    drag([200, 120], [200, 280])
-    return nv.annotations.length
-  })()`)
-  expect(count).toBe(1)
+  expect(r.count).toBe(1)
+  expect(r.ratio).toBeCloseTo(2 / 3, 5)
+  expect(r.preview).toBeNull()
 })
 
 // The axial plane of an oblique volume is tilted in mm, so clicks on one slice
@@ -191,27 +161,27 @@ test('loadDocument drops a half-drawn measurement and the old undo history (#113
     ${setup('AXIAL', 'bidirectional')}
     const doc = nv.serializeDocument({ format: 'json' })
     // Two committed measurements (undo would bring the first back) and a
-    // half-drawn third.
+    // half-drawn contour.
     drag([150, 200], [250, 200])
-    drag([200, 170], [200, 230])
     drag([150, 300], [250, 300])
-    drag([200, 270], [200, 330])
-    drag([150, 250], [250, 250])
+    nv.annotationTool = 'spline'
+    click([150, 250])
+    click([250, 250])
     const before = {
       count: nv.annotations.length,
-      long: nv._bidirectionalLong !== null,
+      open: nv._annotationPolyPoints !== null,
     }
     await nv.loadDocument(new File([doc], 'scene.nvd'))
     const after = {
-      long: nv._bidirectionalLong,
+      open: nv._annotationPolyPoints,
       preview: nv.model._annotationPreview,
     }
     // Undo must not bring the old scene's measurement into the new one.
     nv.annotationUndo()
     return { before, after, count: nv.annotations.length }
   })()`)
-  expect(r.before).toEqual({ count: 2, long: true })
-  expect(r.after).toEqual({ long: null, preview: null })
+  expect(r.before).toEqual({ count: 2, open: true })
+  expect(r.after).toEqual({ open: null, preview: null })
   expect(r.count).toBe(0)
 })
 
@@ -299,7 +269,6 @@ for (const [volume, oblique] of [
       })
       const [ax, ay] = tileCentre((t) => !t.isRender && t.sliceType === SLICE_TYPE.AXIAL)
       drag([ax - 20, ay], [ax + 20, ay])
-      drag([ax, ay - 10], [ax, ay + 10])
       nv.annotationTool = 'spline'
       click([ax - 10, ay - 10])
       click([ax + 10, ay - 10])
@@ -324,14 +293,11 @@ for (const [volume, oblique] of [
   })
 }
 
-test('Escape mid-drag cancels a bidirectional short axis (#471)', async ({
-  page,
-}) => {
+test('Escape mid-drag cancels a bidirectional (#471)', async ({ page }) => {
   test.setTimeout(90_000)
   const r = await page.evaluate(`(async () => {
     ${setup('AXIAL', 'bidirectional')}
-    drag([150, 200], [250, 200])
-    // Start the short axis, press Escape before releasing, then release.
+    // Press Escape before releasing, then release.
     ev('pointerdown', 200, 170, 0)
     ev('pointermove', 200, 230, -1)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
@@ -343,7 +309,6 @@ test('Escape mid-drag cancels a bidirectional short axis (#471)', async ({
     ev('pointerup', 240, 260, 0)
     return {
       count: nv.annotations.length,
-      long: nv._bidirectionalLong,
       shapeStart: nv._annotationShapeStart,
       dragging,
       turned,
@@ -351,7 +316,6 @@ test('Escape mid-drag cancels a bidirectional short axis (#471)', async ({
   })()`)
   expect(r).toEqual({
     count: 0,
-    long: null,
     shapeStart: null,
     dragging: false,
     turned: false,
@@ -534,11 +498,12 @@ for (const [name, call] of [
   test(`${name} drops a half-drawn measurement (#470)`, async ({ page }) => {
     test.setTimeout(90_000)
     const r = await page.evaluate(`(async () => {
-      ${setup('AXIAL', 'bidirectional')}
-      drag([150, 200], [250, 200])
-      const before = nv._bidirectionalLong !== null
+      ${setup('AXIAL', 'spline')}
+      click([150, 200])
+      click([250, 200])
+      const before = nv._annotationPolyPoints !== null
       ${call}
-      return { before, after: nv._bidirectionalLong }
+      return { before, after: nv._annotationPolyPoints }
     })()`)
     expect(r).toEqual({ before: true, after: null })
   })
@@ -549,15 +514,16 @@ test('a volume move that changes the background drops a half-drawn measurement (
 }) => {
   test.setTimeout(90_000)
   const r = await page.evaluate(`(async () => {
-    ${setup('AXIAL', 'bidirectional')}
+    ${setup('AXIAL', 'spline')}
     await nv.loadVolumes([
       { url: synth() },
       { url: ${OBLIQUE} },
     ])
-    drag([150, 200], [250, 200])
-    const before = nv._bidirectionalLong !== null
+    click([150, 200])
+    click([250, 200])
+    const before = nv._annotationPolyPoints !== null
     await nv.moveVolumeToBottom(1)
-    return { before, after: nv._bidirectionalLong }
+    return { before, after: nv._annotationPolyPoints }
   })()`)
   expect(r).toEqual({ before: true, after: null })
 })

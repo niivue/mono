@@ -20,6 +20,8 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 // A white background shows where each slice ends
 const nv1 = new NiiVue({ backgroundColor: [1, 1, 1, 1] })
 window.nv1 = nv1
+// As OHIF: drag any shape's handles without selecting it first.
+nv1.annotationIsHandleGrab = true
 nv1.addEventListener('locationChange', (e) => {
   location.textContent = e.detail.string
 })

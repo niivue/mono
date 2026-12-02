@@ -3186,7 +3186,18 @@ export function initInteraction(ctrl: NiiVue): void {
                   }
                   const newPolys = []
                   let isClipped = false
-                  for (const poly of ann.polygons) {
+                  // A text note with no polygons (MCP may add one) is erased as
+                  // the dot its tool draws at its anchor.
+                  const polygons =
+                    ann.polygons.length === 0 && ann.shape?.type === 'text'
+                      ? Annotation.generateShape(
+                          'text',
+                          ann.shape.start,
+                          ann.shape.end,
+                          ann.shape.width ?? ann.style.strokeWidth,
+                        )
+                      : ann.polygons
+                  for (const poly of polygons) {
                     if (isOutOfReach(poly.outer)) {
                       newPolys.push(poly)
                       continue

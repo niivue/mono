@@ -823,3 +823,19 @@ test('changing sliceAlignment drops a half-drawn shape', () =>
     nv.sliceAlignment = 'image'
     expect(nv._annotationClickStart).toBeNull()
   }))
+
+// Codex 924-r13: a text note with no polygons (as MCP may add it) is erased
+// when the brush crosses its anchor.
+test('the eraser removes a text note that has no polygons', () =>
+  withStubs(() => {
+    const nv = controller('text')
+    press(nv, [2, 3, 0])
+    tile(nv)
+    expect(nv.annotations).toHaveLength(1)
+    nv.model.annotations = nv.annotations.map((a) => ({ ...a, polygons: [] }))
+    nv.model.annotation.tool = 'freehand'
+    nv.model.annotation.isErasing = true
+    nv.model.annotation.brushRadius = 2
+    drag(nv, [1, 3, 0], [3, 3, 0])
+    expect(nv.annotations).toHaveLength(0)
+  }))

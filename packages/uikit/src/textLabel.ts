@@ -2,8 +2,8 @@
 // middle, optionally on a backing. `layoutTextLabel` measures it once; its box
 // is exactly what is drawn (the backing, padding included), so a host picks
 // and moves the label by that box. `buildTextLabel` turns a layout into draw
-// data. Pure and unit-testable; NiiVue draws and picks its text annotations
-// with these two functions.
+// data. Pure and unit-testable; the overlay (textLabelOverlay.ts) drags it, and
+// NiiVue draws and picks its text annotations with the same two functions.
 
 import type { UIKitGeometry } from './overlayParts'
 import { buildRect, type UIKitBox } from './rect'

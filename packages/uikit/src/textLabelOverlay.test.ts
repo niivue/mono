@@ -58,4 +58,14 @@ describe('UIKitTextLabelOverlay', () => {
     expect(overlay.labelAt(120, 50)).toBeNull()
     expect(overlay.pointerDown(120, 50)).toBe(false)
   })
+
+  it('restacks to the order setLabels gives', () => {
+    const overlay = new UIKitTextLabelOverlay(FONT)
+    const a = { id: 'a', x: 100, y: 50, text: 'AA' }
+    const b = { id: 'b', x: 100, y: 50, text: 'AA' }
+    overlay.setLabels([a, b])
+    expect(overlay.labelAt(110, 50)).toBe('b')
+    overlay.setLabels([b, a])
+    expect(overlay.labelAt(110, 50)).toBe('a')
+  })
 })

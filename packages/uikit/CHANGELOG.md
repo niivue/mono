@@ -1,3 +1,13 @@
+## 1.0.0-rc.249 (2026-12-02)
+
+### Fixes
+
+- **uikit:** one-copy text outlines; inset text quads half a texel ([a24d4f1d](https://github.com/niivue/mono/commit/a24d4f1d))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.248 (2026-11-30)
 
 ### Features

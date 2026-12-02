@@ -777,8 +777,10 @@ function projectAnnotations(
               ann.style.strokeColor,
             )
             const joined = lines.join('\n')
-            // No glyph of it in the UI atlas (e.g. CJK): nothing would draw, so show the placeholder.
-            const text = [...joined].some((c) => metrics.glyphs.has(c))
+            // No visible glyph of it in the UI atlas (e.g. CJK, spaces): nothing would draw, so show the placeholder.
+            const text = [...joined].some(
+              (c) => c.trim() && metrics.glyphs.has(c),
+            )
               ? joined
               : 'Text'
             const spec = { id: ann.id, ...shape.end, text }

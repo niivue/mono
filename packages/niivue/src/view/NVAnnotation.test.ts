@@ -224,13 +224,13 @@ describe('annotation label anchors', () => {
       },
     })
     model.annotations.push(text)
-    // Every glyph of 'Text' advances half an em.
+    // Every glyph of 'Text' (and the space) advances half an em.
     const glyph = { plane: [0, 0, 1, 1], uv: [0, 0, 1, 1], xadv: 0.5 } as const
     const metrics: UIKitFontMetrics = {
       distanceRange: 4,
       size: 32,
       textureSize: [64, 64],
-      glyphs: new Map([...'Text'].map((c) => [c, glyph])),
+      glyphs: new Map([...'Text '].map((c) => [c, glyph])),
     }
     const drawn: UIKitTextItem[] = []
     const font = {
@@ -257,6 +257,9 @@ describe('annotation label anchors', () => {
       expect(width()).toBeCloseTo(2.6 * em)
       // Only glyphs the atlas lacks: the placeholder, not an empty box.
       text.text = '\u6c49'
+      expect(width()).toBeCloseTo(2.6 * em)
+      // A space draws nothing either, even when the atlas has it.
+      text.text = ' \u6c49'
       expect(width()).toBeCloseTo(2.6 * em)
       text.text = ''
       const data = buildAnnotationRenderData(

@@ -1,3 +1,19 @@
+## 1.0.0-rc.254 (2026-12-02)
+
+### Fixes
+
+- **niivue:** reject damaged AFNI .BRIK.gz instead of loading it raw ([85e1b211](https://github.com/niivue/mono/commit/85e1b211))
+- **niivue:** AFNI equal-size gzip BRIK; exact MetaImage keys ([26f8fb2d](https://github.com/niivue/mono/commit/26f8fb2d))
+- **niivue:** specialize byte swap; fix MIF/MHA/AFNI/signal byte-order paths ([bf1e9569](https://github.com/niivue/mono/commit/bf1e9569))
+- **niivue:** byte-swap big-endian NIfTI, NRRD, MetaImage, MIF and AFNI voxels ([c2aeaf29](https://github.com/niivue/mono/commit/c2aeaf29))
+
+### Thank You
+
+- Claude Fable 5.2
+- Claude Opus 5.5
+- heojunfo
+- neurolabusc
+
 ## 1.0.0-rc.253 (2026-12-01)
 
 ### Features

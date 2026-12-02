@@ -691,16 +691,24 @@ const RED: [number, number, number, number] = [1, 0, 0, 1]
 
 /** A VectorAnnotation from an agent's JSON, or an error naming what is missing. */
 function annotationFrom(made: Record<string, unknown>): Annotation {
-  const { id, sliceType, slicePosition, polygons } = made
+  const { id, sliceType, slicePosition, shape } = made
+  // A text note is laid out from its shape's end, so it needs no polygons.
+  const end = (shape as { type?: unknown; end?: { x?: unknown; y?: unknown } })
+    ?.end
+  const isText =
+    (shape as { type?: unknown })?.type === 'text' &&
+    Number.isFinite(end?.x) &&
+    Number.isFinite(end?.y)
+  const polygons = made.polygons ?? (isText ? [] : undefined)
   if (
     typeof id !== 'string' ||
     !Array.isArray(polygons) ||
-    polygons.length === 0 ||
+    (polygons.length === 0 && !isText) ||
     typeof sliceType !== 'number' ||
     typeof slicePosition !== 'number'
   )
     throw new Error(
-      'annotation needs at least id, sliceType, slicePosition and polygons.',
+      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
     )
   return {
     ...made,

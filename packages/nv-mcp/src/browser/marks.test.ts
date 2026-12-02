@@ -443,6 +443,24 @@ describe('edit_annotations', () => {
     )
   })
 
+  it('adds a text note with no polygons, laid out from its shape end', () => {
+    const view = markView()
+    const { edit_annotations } = markHandlers(hostOf(view))
+    const at = { x: 1, y: 2 }
+    edit_annotations({
+      action: 'add',
+      annotation: {
+        ...note('t'),
+        polygons: undefined,
+        text: 'Hi',
+        shape: { type: 'text', start: at, end: at },
+      },
+    })
+    expect(view.addAnnotation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 't', polygons: [], text: 'Hi' }),
+    )
+  })
+
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {
     const view = markView()
     const { edit_annotations } = markHandlers(hostOf(view))
@@ -477,7 +495,11 @@ describe('edit_annotations', () => {
       'Each polygon point must be [x, y] or {x, y}, in mm on the slice plane.',
     )
     expect(bad({ polygons: [] })).toThrow(
-      'annotation needs at least id, sliceType, slicePosition and polygons.',
+      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+    )
+    // A text shape without an end is still refused.
+    expect(bad({ polygons: [], shape: { type: 'text' } })).toThrow(
+      'annotation needs at least id',
     )
     expect(bad({ slicePosition: '0.5' })).toThrow(
       'annotation needs at least id',
@@ -502,7 +524,7 @@ describe('edit_annotations', () => {
     expect(() =>
       edit_annotations({ action: 'add', annotation: { id: 'x' } }),
     ).toThrow(
-      'annotation needs at least id, sliceType, slicePosition and polygons.',
+      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
     )
     expect(() => edit_annotations({ action: 'set_text', id: 'a1' })).toThrow(
       'set_text needs text.',

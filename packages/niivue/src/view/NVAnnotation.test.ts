@@ -255,6 +255,10 @@ describe('annotation label anchors', () => {
       // Boxed: 0.7 of the UI font, 2 em of text plus 0.3 em padding each side.
       const em = 0.7 * 24
       expect(width()).toBeCloseTo(2.6 * em)
+      // Only glyphs the atlas lacks: the placeholder, not an empty box.
+      text.text = '\u6c49'
+      expect(width()).toBeCloseTo(2.6 * em)
+      text.text = ''
       const data = buildAnnotationRenderData(
         model,
         [tile],

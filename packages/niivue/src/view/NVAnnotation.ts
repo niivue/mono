@@ -776,7 +776,12 @@ function projectAnnotations(
               textScaleOf(ann),
               ann.style.strokeColor,
             )
-            const spec = { id: ann.id, ...shape.end, text: lines.join('\n') }
+            const joined = lines.join('\n')
+            // No glyph of it in the UI atlas (e.g. CJK): nothing would draw, so show the placeholder.
+            const text = [...joined].some((c) => metrics.glyphs.has(c))
+              ? joined
+              : 'Text'
+            const spec = { id: ann.id, ...shape.end, text }
             let l = layoutTextLabel(spec, style, metrics)
             // Larger than its tile: shrunk to fit, since a shift alone cannot.
             const shrink = Math.min(1, tw / l.width, th / l.height)

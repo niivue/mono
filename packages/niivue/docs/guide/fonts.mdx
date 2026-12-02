@@ -98,7 +98,9 @@ msdf-atlas-gen -font NotoSansSC-Regular.ttf -charset charset.txt -type msdf \
 zopflipng --iterations=15 --filters=01234mepb raw.png Poem.png
 ```
 
-Include the unit symbols `°±²³µμ` if the font has them. The 0.4 em range gives
+The [niivue/fonts README](https://github.com/niivue/fonts#building-the-atlases-in-fontsv2)
+has the exact recipe that reproduces the `fonts/v2/` atlases. Include the unit
+symbols `°±²³µμ` if the font has them. The 0.4 em range gives
 smooth small text and quick outlines. A large charset (such as Chinese) needs a
 larger atlas, so check its size, and how the text looks at the sizes you use.
 

@@ -1,9 +1,16 @@
 import { describe, expect, test } from 'bun:test'
+import { SLICE_TYPE } from '@/NVConstants'
+import type { NVImage } from '@/NVTypes'
 import {
   buildScissorsCost,
   livewireBacktrack,
   livewireFieldScissors,
 } from './livewire'
+import {
+  extractLivewireSlice,
+  gridToSlice2D,
+  slice2DToGrid,
+} from './livewireSlice'
 
 // A W x H image with a bright vertical stripe at column `stripeX`.
 function stripeImage(w: number, h: number, stripeX: number): Float32Array {
@@ -48,4 +55,36 @@ describe('livewire', () => {
     expect(mid.length).toBeGreaterThan(0)
     for (const p of mid) expect(Math.abs(p.x - 11.5)).toBeLessThanOrEqual(1.5)
   })
+})
+
+// A sheared volume (z mm = k + 0.3 j): the shown axial voxel layer's mm depth
+// varies across the slice. Live wire sampled the world plane through the
+// slice's origin and mapped clicks through it: wrong layer, shifted pixels.
+test('live wire samples and maps the shown voxel layer of a sheared volume', () => {
+  const M = 20
+  const img = new Float32Array(M * M * M)
+  for (let k = 0; k < M; k++) img.fill(k, k * M * M, (k + 1) * M * M)
+  const vol = {
+    img,
+    hdr: { scl_slope: 1, scl_inter: 0 },
+    dimsRAS: [3, M, M, M],
+    pixDimsRAS: [1, 1, 1, 1],
+    matRAS: new Float32Array([
+      1, 0, 0, 0, 0, 1, 0, 0, 0, 0.3, 1, 0, 0, 0, 0, 1,
+    ]),
+    img2RASstart: [0, 0, 0],
+    img2RASstep: [1, M, M * M],
+    nVox3D: M * M * M,
+    calMin: 0,
+    calMax: M,
+  } as unknown as NVImage
+  // Layer 5 is shown; voxel (15, 15, 5) is at mm (15, 15, 9.5), where the
+  // world plane through the slice's origin would be layer 10.
+  const slice = extractLivewireSlice(vol, SLICE_TYPE.AXIAL, 5)
+  if (!slice) throw new Error('no slice')
+  const g = slice2DToGrid(slice, { x: 15, y: 15 })
+  expect(g).toEqual({ x: 15, y: 15 })
+  expect(slice.image[g.y * slice.width + g.x]).toBe(5)
+  const back = gridToSlice2D(slice, 15, 15)
+  expect([back.x, back.y]).toEqual([15, 15])
 })

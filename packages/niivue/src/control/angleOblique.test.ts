@@ -460,23 +460,20 @@ test('starting an angle clears the selection', () => {
 test('live wire needs three clicks to close', () =>
   withStubs(() => {
     const w = 20
-    const id = mat4.create()
     const slice = spyOn(Annotation, 'extractLivewireSlice').mockReturnValue({
       image: new Float32Array(w * w),
       scissors: buildScissorsCost(new Float32Array(w * w), w, w, 0, 1),
       width: w,
       height: w,
-      ax0: 0,
-      ax1: 1,
-      depthDim: 2,
       depthVox: 0,
-      sliceType: 0,
-      slicePosition: 0,
-      mm2vox: id,
-      vox2mm: id,
+      frame: 0,
+      toVox: (p: { x: number; y: number }) => p,
+      toSlice2D: (x: number, y: number) => ({ x, y }),
     } as never)
     try {
       const nv = controller('livewire')
+      // An affine, so the pressed layer resolves and the live wire snaps.
+      ;(nv.model.volumes[0] as { matRAS: unknown }).matRAS = mat4.create()
       // Every point projects to the press position: each click is near A.
       const toCentre = new Float32Array(16)
       toCentre[15] = 1
@@ -490,6 +487,7 @@ test('live wire needs three clicks to close', () =>
       ] as never
       press(nv, [2, 2, 0])
       press(nv, [12, 2, 0])
+      expect(nv._livewireField).not.toBeNull()
       press(nv, [2.2, 2, 0])
       expect(nv.annotations).toHaveLength(0)
       // A third click placed: the next press near A closes.

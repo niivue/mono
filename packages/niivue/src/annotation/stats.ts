@@ -7,7 +7,7 @@ import type {
   NVImage,
   VectorAnnotation,
 } from '@/NVTypes'
-import { getVoxelValue } from '@/volume/utils'
+import { voxelIntensity } from '@/volume/utils'
 import { clipperRegionArea } from './clipper'
 import { constrainCircleEnd, isAnnotationErased, isCircleTool } from './shapes'
 import { IN_PLANE_AXES, mmToSlice2D, slice2DToMM } from './sliceProjection'
@@ -195,34 +195,83 @@ function intactEllipse(
 /** The voxel plane an annotation lies on, and its slice-2D -> voxel map. */
 function annotationPlane(annotation: VectorAnnotation, volume: NVImage) {
   const firstPt = annotation.polygons[0]?.outer[0]
+  if (!firstPt) return null
+  // The anchor the renderer places the ROI by (a tilted plane's depth varies
+  // across the outline).
+  const sliceType = annotation.sliceType
+  const depthVox = voxelLayer(
+    volume,
+    sliceType,
+    annotation.anchorMM ??
+      slice2DToMM(firstPt, annotation.slicePosition, sliceType),
+  )
+  return depthVox === null ? null : voxelPlane(volume, sliceType, depthVox)
+}
+
+/** The voxel layer (index along the slice axis) holding mm point `depthMM`. */
+export function voxelLayer(
+  volume: NVImage,
+  sliceType: number,
+  depthMM: ArrayLike<number>,
+): number | null {
+  if (!volume.matRAS) return null
+  const vox2mm = mat4.transpose(mat4.create(), volume.matRAS)
+  const mm2vox = mat4.invert(mat4.create(), vox2mm)
+  if (!mm2vox) return null
+  const v = vec4.transformMat4(
+    vec4.create(),
+    vec4.fromValues(depthMM[0], depthMM[1], depthMM[2], 1),
+    mm2vox,
+  )
+  return Math.round(v[sliceTypeDim(sliceType)] as number)
+}
+
+/**
+ * `mm` moved along the voxel depth axis just enough that its voxel depth
+ * rounds to `depthVox` (within 0.45 of it): an anchor on a half-voxel tie
+ * otherwise rounds by Float32 noise to either layer.
+ */
+export function anchorOnLayer(
+  volume: NVImage,
+  sliceType: number,
+  mm: ArrayLike<number>,
+  depthVox: number,
+): [number, number, number] {
+  const at: [number, number, number] = [mm[0], mm[1], mm[2]]
+  if (!volume.matRAS) return at
+  const vox2mm = mat4.transpose(mat4.create(), volume.matRAS)
+  const mm2vox = mat4.invert(mat4.create(), vox2mm)
+  if (!mm2vox) return at
+  const v = vec4.transformMat4(
+    vec4.create(),
+    vec4.fromValues(at[0], at[1], at[2], 1),
+    mm2vox,
+  )
+  const d = sliceTypeDim(sliceType)
+  v[d] = Math.min(Math.max(v[d] as number, depthVox - 0.45), depthVox + 0.45)
+  vec4.transformMat4(v, v, vox2mm)
+  return [v[0] as number, v[1] as number, v[2] as number]
+}
+
+/**
+ * The volume's voxel plane for `sliceType` at layer `depthVox`, and its exact
+ * slice-2D <-> voxel maps (continuous voxel coordinates).
+ */
+export function voxelPlane(
+  volume: NVImage,
+  sliceType: number,
+  depthVox: number,
+) {
   const dims = volume.dimsRAS
   const pixDims = volume.pixDimsRAS
-  if (!firstPt || !dims || !pixDims) return null
-
-  const sliceType = annotation.sliceType
+  if (!dims || !pixDims || !volume.matRAS) return null
   const depthDim = sliceTypeDim(sliceType)
   const [ax0, ax1] = IN_PLANE_AXES[sliceType] as [number, number]
   const pixDim0 = pixDims[ax0 + 1]
   const pixDim1 = pixDims[ax1 + 1]
-
-  if (!volume.matRAS) return null
-
-  // The slice's voxel plane: the one holding the anchor the renderer places
-  // the ROI by (a tilted plane's depth varies across the outline).
-  const vox2mm = mat4.transpose(mat4.create(), volume.matRAS)
-  const mm2vox = mat4.invert(mat4.create(), vox2mm)
-  if (!mm2vox) return null
-  const tmpVec = vec4.create()
-  const mm0 =
-    annotation.anchorMM ??
-    slice2DToMM(firstPt, annotation.slicePosition, sliceType)
-  vec4.transformMat4(
-    tmpVec,
-    vec4.set(tmpVec, mm0[0], mm0[1], mm0[2], 1),
-    mm2vox,
-  )
-  const depthVox = Math.round(tmpVec[depthDim] as number)
   if (depthVox < 0 || depthVox >= dims[depthDim + 1]) return null
+  const vox2mm = mat4.transpose(mat4.create(), volume.matRAS)
+  const tmpVec = vec4.create()
 
   // Voxel (i0, i1) on that plane -> slice-2D mm is affine (projecting along the
   // mm depth axis, as slice2DToMMOnPlane places annotations). The rings, their
@@ -265,6 +314,7 @@ function annotationPlane(annotation: VectorAnnotation, volume: NVImage) {
     e1,
     det,
     toVox,
+    toSlice2D,
   }
 }
 
@@ -488,7 +538,9 @@ export function computeAnnotationStats(
       y: (e0.x * dy - dx * e0.y) / det,
     }
   }
-  const frame = volume.frame4D ?? 0
+  // The displayed 4D frame, as the crosshair readout samples it; packed
+  // colour by luminance, as the live-wire grid reads it.
+  const read = voxelIntensity(volume, volume.frame4D ?? 0)
   if (isPoint) {
     const v = toVox(shape.end)
     const ras = [0, 0, 0]
@@ -496,8 +548,7 @@ export function computeAnnotationStats(
     ras[ax1] = Math.round(v.y)
     ras[depthDim] = depthVox
     if (ras.some((x, i) => x < 0 || x >= (dims[i + 1] as number))) return null
-    // The displayed 4D frame, as the crosshair readout samples it.
-    const value = getVoxelValue(volume, ras[0], ras[1], ras[2], frame)
+    const value = read(ras[0], ras[1], ras[2])
     if (!Number.isFinite(value)) return null
     return { area: 0, min: value, mean: value, max: value, stdDev: 0, value }
   }
@@ -604,7 +655,7 @@ export function computeAnnotationStats(
     for (let i0 = r0min; i0 <= r0max; i0++) {
       if (!inRow[i0 - r0min]) continue
       ras[ax0] = i0
-      const val = getVoxelValue(volume, ras[0], ras[1], ras[2], frame)
+      const val = read(ras[0], ras[1], ras[2])
       // NaN: no data there (float padding, a streamed brick not yet decoded).
       if (!Number.isFinite(val)) continue
       count++

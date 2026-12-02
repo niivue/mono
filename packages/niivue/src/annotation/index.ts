@@ -42,9 +42,16 @@ import {
   slice2DToMM,
   slice2DToMMOnPlane,
 } from './sliceProjection'
-import { computeAnnotationStats, isMeasureTool, shapeAngle } from './stats'
+import {
+  anchorOnLayer,
+  computeAnnotationStats,
+  isMeasureTool,
+  shapeAngle,
+  voxelLayer,
+} from './stats'
 
 export {
+  anchorOnLayer,
   bidirectionalShortAxis,
   clipperInflatePath,
   clipperSubtractBrush,
@@ -71,6 +78,7 @@ export {
   slice2DToMM,
   slice2DToMMOnPlane,
   updateShapeBounds,
+  voxelLayer,
 }
 
 export type SelfIntersection = {

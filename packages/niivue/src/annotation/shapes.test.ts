@@ -7,6 +7,7 @@ import {
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
+  textOf,
   textScaleOf,
 } from './shapes'
 
@@ -147,5 +148,17 @@ describe('textScaleOf', () => {
       expect(textScaleOf({ textScale: bad })).toBe(1)
     expect(textScaleOf({})).toBe(1)
     expect(textScaleOf({ textScale: 1.5 })).toBe(1.5)
+  })
+})
+
+describe('textOf', () => {
+  test('shows a placeholder for blank text', () => {
+    expect(['', ' ', '\n', undefined].map((text) => textOf({ text }))).toEqual([
+      'Text',
+      'Text',
+      'Text',
+      'Text',
+    ])
+    expect(textOf({ text: 'a\n' })).toBe('a\n')
   })
 })

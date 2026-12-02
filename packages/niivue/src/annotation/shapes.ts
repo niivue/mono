@@ -327,3 +327,7 @@ export function isAnnotationErased(
 /** `textScale`, or 1 when a document's value is unusable (non-finite, <= 0). */
 export const textScaleOf = ({ textScale = 1 }: { textScale?: number }) =>
   textScale > 0 && Number.isFinite(textScale) ? textScale : 1
+
+// Blank text (empty, spaces, newlines) draws no glyphs, so no box: show a placeholder.
+export const textOf = ({ text }: { text?: string }) =>
+  text?.trim() ? text : 'Text'

@@ -18,7 +18,7 @@ import {
   UBUNTU_FONT_METRICS,
   type UIKitFontMetrics,
 } from '@niivue/uikit'
-import { textScaleOf } from '@/annotation/shapes'
+import { textOf, textScaleOf } from '@/annotation/shapes'
 import { log } from '@/logger'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
@@ -72,7 +72,7 @@ function textLayout(
   size: number
   box: { x: number; y: number }[]
 } {
-  const lines = (ann.text || 'Text').split('\n')
+  const lines = textOf(ann).split('\n')
   const size = TEXT_MM * textScaleOf(ann)
   const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
   // A glyph the atlas lacks (e.g. CJK) still takes room in the SVG's own font: 1 em.

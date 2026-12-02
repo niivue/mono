@@ -5,7 +5,7 @@ import {
   type TextLabelStyle,
 } from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
-import { textScaleOf } from '@/annotation/shapes'
+import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
   isOnSlice,
   mmToSlice2D,
@@ -674,7 +674,7 @@ function annotationLabelLines(
   cal: AnnotationCalibration | null,
 ): string[] {
   // Empty text shows a placeholder, so a text annotation stays visible and pickable.
-  if (ann.shape?.type === 'text') return [ann.text || 'Text']
+  if (ann.shape?.type === 'text') return [textOf(ann)]
   const text = ann.text ? [ann.text] : []
   if (ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined)
     return text

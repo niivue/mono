@@ -75,6 +75,14 @@ describe('isAnnotationErased', () => {
     expect(isAnnotationErased(rect())).toBe(false)
   })
 
+  test('a text note is never erased, even with no polygons', () => {
+    const text = {
+      ...rect([]),
+      shape: { type: 'text', start: end, end },
+    } as VectorAnnotation
+    expect(isAnnotationErased(text)).toBe(false)
+  })
+
   test('a shape whose polygons were cut is erased', () => {
     const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
     expect(isAnnotationErased(rect(cut))).toBe(true)

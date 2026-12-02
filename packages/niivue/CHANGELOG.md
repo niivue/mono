@@ -1,3 +1,14 @@
+## 1.0.0-rc.259 (2026-12-02)
+
+### Features
+
+- **examples:** magnifier tool in vox.gestures and slides; slides tool menu starts at None ([a36f44d9](https://github.com/niivue/mono/commit/a36f44d9))
+- **niivue:** bidirectional is one drag; Shift squares box shapes ([dc9fb576](https://github.com/niivue/mono/commit/dc9fb576))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.258 (2026-12-02)
 
 ### Fixes

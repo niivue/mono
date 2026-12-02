@@ -1,3 +1,19 @@
+## 1.0.0-rc.302 (2026-12-02)
+
+### Features
+
+- **niivue:** bidirectional is one drag; Shift squares box shapes ([dc9fb576](https://github.com/niivue/mono/commit/dc9fb576))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.259
+- Updated nv-ext-drawing to 1.0.0-rc.261
+- Updated nv-ext-tile to 1.0.0-rc.168
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.301 (2026-12-02)
 
 ### Fixes

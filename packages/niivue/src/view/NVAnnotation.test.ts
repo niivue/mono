@@ -272,6 +272,16 @@ describe('annotation label anchors', () => {
       const box = () =>
         model._persistedAnnotationScreenShapes.find((s) => s.id === 't')
       expect(Math.max(...(box()?.outer.map((p) => p.x) ?? []))).toBeCloseTo(210)
+      // Larger than the 200 x 100 tile: shrunk to fit inside it.
+      text.textScale = 30
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const xs = box()?.outer.map((p) => p.x) ?? []
+      const ys = box()?.outer.map((p) => p.y) ?? []
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(10 - 1e-6)
+      expect(Math.max(...xs)).toBeLessThanOrEqual(210 + 1e-6)
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(20 - 1e-6)
+      expect(Math.max(...ys)).toBeLessThanOrEqual(120 + 1e-6)
+      text.textScale = 1
       // Panned out of the tile: no box to draw or pick.
       text.shape = {
         type: 'text',
@@ -280,7 +290,29 @@ describe('annotation label anchors', () => {
       }
       projectAnnotationScreenShapes(model, [tile], font, 1)
       expect(box()).toBeUndefined()
+      // ... and, when selected, no handles.
+      const lines = () => {
+        let n = 0
+        buildAnnotationRenderData(
+          model,
+          [tile],
+          () => {
+            n++
+            return {} as LineData
+          },
+          font,
+          1,
+        )
+        return n
+      }
+      const unselected = lines()
+      model._annotationSelection = {
+        annotationId: 't',
+        controlPoints: [{ x: 50, y: 3 }],
+      } as NVModel['_annotationSelection']
+      expect(lines()).toBe(unselected)
     } finally {
+      model._annotationSelection = null
       model.annotations.pop()
     }
   })

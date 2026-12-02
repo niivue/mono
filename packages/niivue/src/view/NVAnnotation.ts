@@ -58,6 +58,11 @@ export type AnnotationRenderData = {
  * Prefers the stored anchorMM (correct for sheared volumes), falls back
  * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
  */
+function isInTile(x: number, y: number, ltwh: number[]): boolean {
+  const [tx, ty, tw, th] = ltwh
+  return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
+}
+
 function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
   const pt = ann.polygons[0]?.outer[0]
@@ -164,6 +169,12 @@ function buildSelectionHandles(
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
     if (!isOnSlice(anchor, pn, pp, tolerance)) continue
+    // A text box panned out of its tile is hidden (see projection): so are its handles.
+    if (ann.shape.type === 'text' && ann.shape.end) {
+      const end = slice2DToMMOnPlane(ann.shape.end, ann.sliceType, pn, pp)
+      const [ex, ey] = projectMMToCanvas(end, mvp, ltwh)
+      if (!isInTile(ex, ey, ltwh)) continue
+    }
 
     // Project control points to canvas using plane-aware depth
     const cpCanvas: [number, number][] = sel.controlPoints.map((cp) => {
@@ -752,14 +763,13 @@ function projectAnnotations(
         } else if (ann.shape.type === 'text') {
           const metrics = font?.metrics
           const [tx, ty, tw, th] = ltwh
-          const { x: ex, y: ey } = shape.end
           // Panned out of its tile: neither drawn nor picked, not pinned to the edge.
-          if (ex < tx || ex > tx + tw || ey < ty || ey > ty + th) {
+          if (!isInTile(shape.end.x, shape.end.y, ltwh)) {
             shape.polygons = []
             shape.outer = []
             shape.holes = []
           } else if (font && metrics) {
-            const style = textLabelStyle(
+            let style = textLabelStyle(
               model,
               font,
               dpr,
@@ -768,6 +778,16 @@ function projectAnnotations(
             )
             const spec = { id: ann.id, ...shape.end, text: lines.join('\n') }
             let l = layoutTextLabel(spec, style, metrics)
+            // Larger than its tile: shrunk to fit, since a shift alone cannot.
+            const shrink = Math.min(1, tw / l.width, th / l.height)
+            if (shrink < 1) {
+              style = {
+                ...style,
+                sizePx: style.sizePx * shrink,
+                outlineWidthPx: style.outlineWidthPx * shrink,
+              }
+              l = layoutTextLabel(spec, style, metrics)
+            }
             // Kept inside its tile, as drawn and picked: a box overflowing a
             // neighbour tile would sit over another plane's slice.
             const fit = fitLabel(

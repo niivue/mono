@@ -235,7 +235,8 @@ export async function read(
     throw new Error('pairedImgData not set')
   }
   // A gzip BRIK may be no smaller than the raw voxels, and a raw BRIK may
-  // start with the gzip magic: try inflating, keep raw if inflating fails.
+  // start with the gzip magic. Only an exact-length file can be raw, so any
+  // other inflate failure is a damaged .BRIK.gz and must not load as voxels.
   const stored = new Uint8Array(pairedImgData)
   const isGz = stored[0] === 0x1f && stored[1] === 0x8b && stored[2] === 8
   if (isGz || stored.length < nBytes) {
@@ -248,7 +249,7 @@ export async function read(
       swapToNativeEndian(hdr, dataSection)
       return { hdr, img: dataSection }
     } catch (err) {
-      if (stored.length < nBytes) throw err
+      if (stored.length !== nBytes) throw err
     }
   }
   const dataSection = pairedImgData.slice(0)

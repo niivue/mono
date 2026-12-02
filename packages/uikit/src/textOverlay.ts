@@ -17,27 +17,18 @@ import {
 /** One piece of text to draw: the string plus its layout pose. */
 export type UIKitTextItem = TextLayoutOptions & { str: string }
 
-// Halo copies go behind the fill: one the shader grows if the atlas encodes
-// distances that far out, else eight offset ones. Past the encoded distances
-// the field is flat and would fill the quad.
-const GROWN: ReadonlyArray<readonly [number, number]> = [[0, 0]]
-const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [Math.SQRT1_2, Math.SQRT1_2],
-  [Math.SQRT1_2, -Math.SQRT1_2],
-  [-Math.SQRT1_2, Math.SQRT1_2],
-  [-Math.SQRT1_2, -Math.SQRT1_2],
-]
-
-function haloOffsets(
+// An item's outline width: one copy of the fill drawn behind it, grown by the
+// shader. Clamped, at the smallest glyph's scale, to what the quad reaches
+// (half the range less the shaders' half-texel inset) less 0.5 px for the
+// antialiased edge: past the range the flat far field lifts the whole quad (a
+// tinted box on narrow-range atlases). Small text gets a thinner outline, and
+// none once nothing fits.
+function outlineWidth(
   { distanceRange, textureSize }: UIKitFontMetrics,
   { outlineWidthPx: w = 0 }: UIKitTextItem,
   fill: Float32Array,
-) {
-  if (w <= 0) return []
+): number {
+  if (w <= 0) return 0
   // The smallest glyph scale, not the font size: parseFont shrinks a digit to
   // stand in for a missing superscript. A space (no uv width) has no scale.
   let pxPerTexel = Number.POSITIVE_INFINITY
@@ -45,7 +36,7 @@ function haloOffsets(
     const texels = fill[o + 6] * textureSize[0]
     if (texels > 0) pxPerTexel = Math.min(pxPerTexel, fill[o + 2] / texels)
   }
-  return (distanceRange / 2) * pxPerTexel >= w + 0.5 ? GROWN : OUTLINE_OFFSETS
+  return Math.min(w, ((distanceRange - 1) / 2) * pxPerTexel - 0.5)
 }
 
 /** Every item's glyph records, each item's halo outline first. */
@@ -54,34 +45,27 @@ export function layoutTextItems(
   items: readonly UIKitTextItem[],
 ): { glyphs: Float32Array; count: number } {
   const fills = items.map((item) => layoutText(metrics, item.str, item).glyphs)
-  const halos = items.map((item, i) => haloOffsets(metrics, item, fills[i]))
+  const widths = items.map((item, i) => outlineWidth(metrics, item, fills[i]))
   let total = 0
   fills.forEach((fill, i) => {
-    total += fill.length * (halos[i].length + 1)
+    total += fill.length * (widths[i] > 0 ? 2 : 1)
   })
   const glyphs = new Float32Array(total)
   let at = 0
   items.forEach((item, i) => {
     const fill = fills[i]
-    const w = item.outlineWidthPx ?? 0
-    if (w > 0) {
-      const grow = halos[i] === GROWN ? w : 0
+    const grow = widths[i]
+    if (grow > 0) {
       const [r, g, b, a] =
         item.outlineColor ?? autoOutlineColor(item.color ?? [1, 1, 1, 1])
-      // Recoloured copies of the one layout: position at 0, colour at 8, grow at 15.
-      for (const [ox, oy] of halos[i]) {
-        const dx = ox * w
-        const dy = oy * w
-        glyphs.set(fill, at)
-        for (const end = at + fill.length; at < end; at += FLOATS_PER_GLYPH) {
-          glyphs[at] += dx
-          glyphs[at + 1] += dy
-          glyphs[at + 8] = r
-          glyphs[at + 9] = g
-          glyphs[at + 10] = b
-          glyphs[at + 11] = a
-          glyphs[at + 15] = grow
-        }
+      // A recoloured copy of the layout: colour at 8, grow at 15.
+      glyphs.set(fill, at)
+      for (const end = at + fill.length; at < end; at += FLOATS_PER_GLYPH) {
+        glyphs[at + 8] = r
+        glyphs[at + 9] = g
+        glyphs[at + 10] = b
+        glyphs[at + 11] = a
+        glyphs[at + 15] = grow
       }
     }
     glyphs.set(fill, at) // fill on top

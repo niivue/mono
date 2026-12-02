@@ -40,7 +40,7 @@ fonts load at runtime with `setFontFromUrl`, which takes the atlas and
 metrics URLs as named fields so the two cannot be swapped by mistake:
 
 ```js
-const base = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
+const base = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/v2/'
 await nv.setFontFromUrl({
   atlas: `${base}Roboto-Regular.png`,
   metrics: `${base}Roboto-Regular.json`,
@@ -57,8 +57,12 @@ with controls for the measurement ruler's text and ticks.
 <Demo name="fonts" />
 
 The [niivue/fonts](https://github.com/niivue/fonts) repository holds
-community atlases, listed in its `fonts/manifest.json`. One of them, Poem,
-includes CJK glyphs; the [Fonts](/gallery/font/) example pairs it with
+community atlases, listed in its `fonts/v2/manifest.json`. Use `fonts/v2/`:
+its atlases are built like the bundled one, so an outline draws as one grown
+copy whenever its width fits the atlas's distance range at the drawn text
+size (from about 12.5 px text for a 2 px outline); smaller text falls back to
+eight copies. `fonts/` keeps the original atlases for older NiiVue releases.
+One v2 font, Poem, includes CJK glyphs; the [Fonts](/gallery/font/) example pairs it with
 Chinese placeholder text.
 
 For a font you already have in memory (one you imported or fetched

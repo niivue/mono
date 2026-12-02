@@ -16,7 +16,8 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 // files, plus the files themselves.
 const VOLUME_BASE =
   'https://raw.githubusercontent.com/niivue/niivue-demo-images/main/'
-const FONT_BASE = 'https://raw.githubusercontent.com/niivue/fonts/main/fonts/'
+const FONT_BASE =
+  'https://raw.githubusercontent.com/niivue/fonts/main/fonts/v2/'
 const CMAP_BASE =
   'https://raw.githubusercontent.com/niivue/Py2NiiVueColormaps/main/SciPy/'
 const MATCAP_BASE =
@@ -79,7 +80,7 @@ volumeSelect.onchange = async () => {
 // as the GPU texture source, so the atlas texture loads lazily when
 // the view next renders.
 await populateFromManifest(fontSelect, FONT_BASE, 'font')
-// "Ubuntu" is the bundled font shown at start, not the manifest's older copy.
+// "Ubuntu" is the bundled font shown at start (the manifest's copy is identical).
 if (fontSelect.options.length > 1) fontSelect.value = 'Ubuntu'
 fontSelect.onchange = async () => {
   if (fontSelect.value === 'Ubuntu') return nv1.setFont(ubuntu)

@@ -8,7 +8,9 @@ Only `ubuntu` (ASCII plus µ μ ° ± ² ³) is bundled. Its files live once, in
 `UBUNTU_FONT_ATLAS`) and core's `src/assets/fonts/ubuntu.ts` builds the default
 font from them, so a rebuilt atlas reaches both packages. Community atlases — including CJK-capable fonts like Poem —
 live at [niivue/fonts](https://github.com/niivue/fonts) and are fetched on
-demand via `setFontFromUrl` (see `examples/font.html`).
+demand via `setFontFromUrl` (see `examples/font.html`). Use its `fonts/v2/`
+atlases (distance range 16 at size 40, as the bundled one); `fonts/` keeps the
+original range-2 atlases for older NiiVue releases.
 
 ## Swapping fonts at runtime
 

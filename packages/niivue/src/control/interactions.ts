@@ -245,12 +245,8 @@ function handleUnderPointer(
     : ctrl.model.annotations) {
     if (!ann.shape || ann.sliceType !== tile.axCorSag) continue
     if (!isGrabbable(ctrl, ann)) continue
-    if (
-      ann.shape.type === 'text'
-        ? !isTextDrawn(ctrl, ann.id, tileIndex)
-        : !isOnTile(ann, tile, depth, tolerance)
-    )
-      continue
+    const isText = ann.shape.type === 'text'
+    if (!isText && !isOnTile(ann, tile, depth, tolerance)) continue
     const cps = Annotation.getControlPoints(ann.shape)
     for (let i = 0; i < cps.length; i++) {
       const mm = Annotation.slice2DToMMOnPlane(
@@ -260,7 +256,12 @@ function handleUnderPointer(
         planePoint,
       )
       const [cx, cy] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
-      if (Math.hypot(at[0] - cx, at[1] - cy) <= radius) return { ann, cpIdx: i }
+      // Text is grabbable only where drawn; checked last, as it scans the shapes.
+      if (
+        Math.hypot(at[0] - cx, at[1] - cy) <= radius &&
+        (!isText || isTextDrawn(ctrl, ann.id, tileIndex))
+      )
+        return { ann, cpIdx: i }
     }
   }
   return null

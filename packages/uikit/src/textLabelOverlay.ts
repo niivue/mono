@@ -133,10 +133,8 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
 
   pointerMove(x: number, y: number): boolean {
     const entry = this.entries.get(this.pressedId ?? '')
-    if (!entry) {
-      this.setHover(this.hitEntry(x, y))
-      return false
-    }
+    // No hover styling (UIKitControls sets the cursor), so no hover redraw.
+    if (!entry) return false
     // Dragged off the canvas: hold the last place on it.
     if (isOffCanvas(x, y)) return true
     const k = this.entries.scale

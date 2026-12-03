@@ -130,7 +130,7 @@ export default class NVGlview {
   legendLayout: import('@/view/NVLegend').LegendLayout | null
   graphLayout: NVGraph.GraphLayout | null
   isBusy: boolean
-  private _renderRetryPending = false
+  private _renderScheduled = false
   meshPipelines: Record<string, boolean>
   volumeRenderer: VolumeRenderer
   lineRenderer: GlLineRenderer
@@ -621,6 +621,18 @@ export default class NVGlview {
     return this._updateBindings(opts)
   }
 
+  /** Queue one follow-up render; repeat calls before it fires share it. */
+  private _scheduleRender(): void {
+    // Every render() can request a follow-up (busy retry, chunk pump); without
+    // the latch each call starts its own self-perpetuating RAF chain.
+    if (this._renderScheduled) return
+    this._renderScheduled = true
+    requestAnimationFrame(() => {
+      this._renderScheduled = false
+      this.render()
+    })
+  }
+
   render(): boolean {
     const gl = this.gl
     const md = this.model
@@ -629,14 +641,7 @@ export default class NVGlview {
     // streaming loop against a dead context.
     if (this._contextLost || gl.isContextLost()) return false
     if (this.isBusy) {
-      // One retry chain per view: each busy render() otherwise starts its own.
-      if (!this._renderRetryPending) {
-        this._renderRetryPending = true
-        requestAnimationFrame(() => {
-          this._renderRetryPending = false
-          this.render()
-        })
-      }
+      this._scheduleRender()
       return false
     }
     const isCinematicMode = syncVolumeFrameState(
@@ -1528,28 +1533,31 @@ export default class NVGlview {
     // drawing (requestChunksInFrustum still stamps them, so the LRU won't evict
     // them), and the pump resumes on release (pointerup -> drawScene), draining
     // the queued working set then. Standard "stream on interaction-end".
-    if (!md._isDragging) {
-      const fading = this.volumeRenderer.fadeActive
-      this.volumeRenderer
-        .pumpChunkUploads()
-        .then((changed) => {
-          const counts = this.volumeRenderer.chunkStreamCounts()
-          const busy = counts.pending > 0 || counts.inFlight > 0
-          if (changed || fading || busy) {
-            requestAnimationFrame(() => this.render())
-          }
-        })
-        .catch((err) => {
-          log.error('chunk upload pump failed', err)
-          // Keep the self-driven loop alive: an unexpected pump rejection must
-          // not permanently freeze streaming while chunks are still outstanding.
-          const counts = this.volumeRenderer.chunkStreamCounts()
-          if (counts.pending > 0 || counts.inFlight > 0) {
-            requestAnimationFrame(() => this.render())
-          }
-        })
-    }
+    if (!md._isDragging) this._pumpChunkStream()
     return true
+  }
+
+  /** Upload pending chunks, then queue a follow-up frame while streaming continues. */
+  private _pumpChunkStream(): void {
+    const fading = this.volumeRenderer.fadeActive
+    this.volumeRenderer
+      .pumpChunkUploads()
+      .then((changed) => {
+        const counts = this.volumeRenderer.chunkStreamCounts()
+        const busy = counts.pending > 0 || counts.inFlight > 0
+        if (changed || fading || busy) {
+          this._scheduleRender()
+        }
+      })
+      .catch((err) => {
+        log.error('chunk upload pump failed', err)
+        // Keep the self-driven loop alive: an unexpected pump rejection must
+        // not permanently freeze streaming while chunks are still outstanding.
+        const counts = this.volumeRenderer.chunkStreamCounts()
+        if (counts.pending > 0 || counts.inFlight > 0) {
+          this._scheduleRender()
+        }
+      })
   }
 
   /** Lazy bench harness. Not for production use. See ./bench.ts. */

@@ -231,14 +231,17 @@ describe('the bounds of a number', () => {
       set: (v: number) => unknown,
     ) => {
       if (setting.nullAs !== undefined) return
-      const low = set(-2)
-      if (low !== -2 && low !== setting.min) drifts.push(`${label} min ${low}`)
-      const high = set(1000)
-      if (high !== 1000 && high !== setting.max)
-        drifts.push(`${label} max ${high}`)
-      // NiiVue bounds the cinematic fields below only (clampCinematicOptions).
-      if (high === 1000 && setting.max !== undefined && label.includes('.'))
-        drifts.push(`${label} max none`)
+      // Far probes catch clamps beyond the near ones and unbounded schema sides.
+      for (const v of [-2, -1e9, 1000, 1e9]) {
+        const side = v < 0 ? 'min' : 'max'
+        const bound = setting[side]
+        const got = set(v)
+        if (got !== v && got !== bound) drifts.push(`${label} ${side} ${got}`)
+        // NiiVue bounds the cinematic fields below only (clampCinematicOptions).
+        const rejected = bound !== undefined && (v < 0 ? v < bound : v > bound)
+        if (got === v && rejected && label.includes('.'))
+          drifts.push(`${label} ${side} none`)
+      }
     }
     for (const setting of SETTINGS) {
       if (numeric(setting))

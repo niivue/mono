@@ -473,6 +473,38 @@ describe('edit_annotations', () => {
     )
   })
 
+  it('adds an ellipse from its corners alone, for NiiVue to outline', () => {
+    const view = markView()
+    const { edit_annotations } = markHandlers(hostOf(view))
+    const shape = {
+      type: 'ellipse',
+      start: { x: 0, y: 0 },
+      end: { x: 4, y: 2 },
+    }
+    edit_annotations({
+      action: 'add',
+      annotation: { ...note('e'), polygons: undefined, shape },
+    })
+    expect(view.annotations?.find((a) => a.id === 'e')).toMatchObject({
+      shape,
+      polygons: [],
+    })
+    expect(() =>
+      edit_annotations({
+        action: 'add',
+        annotation: {
+          ...note('f'),
+          polygons: undefined,
+          shape: {
+            type: 'freehand',
+            start: { x: 0, y: 0 },
+            end: { x: 1, y: 1 },
+          },
+        },
+      }),
+    ).toThrow('rectangle, ellipse, circle, line, arrow with start and end')
+  })
+
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {
     const view = markView()
     const { edit_annotations } = markHandlers(hostOf(view))
@@ -507,7 +539,7 @@ describe('edit_annotations', () => {
       'Each polygon point must be [x, y] or {x, y}, in mm on the slice plane.',
     )
     expect(bad({ polygons: [] })).toThrow(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      'annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or rectangle, ellipse, circle, line, arrow with start and end).',
     )
     // A text shape without an end is still refused.
     expect(bad({ polygons: [], shape: { type: 'text' } })).toThrow(
@@ -536,7 +568,7 @@ describe('edit_annotations', () => {
     expect(() =>
       edit_annotations({ action: 'add', annotation: { id: 'x' } }),
     ).toThrow(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      'annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or rectangle, ellipse, circle, line, arrow with start and end).',
     )
     expect(() => edit_annotations({ action: 'set_text', id: 'a1' })).toThrow(
       'set_text needs text.',

@@ -30,6 +30,15 @@ import type {
 } from './view'
 import { worldUnit } from './view'
 
+// Shapes NiiVue outlines from two points, as the drawn ones are.
+const ANNOTATION_SHAPES = [
+  'rectangle',
+  'ellipse',
+  'circle',
+  'line',
+  'arrow',
+] as const
+
 const DRAWING_ACTIONS = [
   'create',
   'load',
@@ -693,22 +702,32 @@ const RED: [number, number, number, number] = [1, 0, 0, 1]
 function annotationFrom(made: Record<string, unknown>): Annotation {
   const { id, sliceType, slicePosition } = made
   const shape = made.shape as
-    | { type?: unknown; start?: unknown; end?: { x?: unknown; y?: unknown } }
+    | {
+        type?: unknown
+        start?: { x?: unknown; y?: unknown }
+        end?: { x?: unknown; y?: unknown }
+      }
     | undefined
-  // A text note is laid out from its shape's end, so it may come without polygons.
+  const isAt = (p?: { x?: unknown; y?: unknown }) =>
+    Number.isFinite(p?.x) && Number.isFinite(p?.y)
   const end = shape?.end
-  const isText =
-    shape?.type === 'text' && Number.isFinite(end?.x) && Number.isFinite(end?.y)
-  const polygons = made.polygons ?? (isText ? [] : undefined)
+  // A text note is laid out from its shape's end, and NiiVue outlines a
+  // shape from its corners, so either may come without polygons.
+  const isText = shape?.type === 'text' && isAt(end)
+  const isShape =
+    ANNOTATION_SHAPES.includes(shape?.type as never) &&
+    isAt(shape?.start) &&
+    isAt(end)
+  const polygons = made.polygons ?? (isText || isShape ? [] : undefined)
   if (
     typeof id !== 'string' ||
     !Array.isArray(polygons) ||
-    (polygons.length === 0 && !isText) ||
+    (polygons.length === 0 && !isText && !isShape) ||
     typeof sliceType !== 'number' ||
     typeof slicePosition !== 'number'
   )
     throw new Error(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,
     )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')

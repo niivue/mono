@@ -3190,7 +3190,7 @@ export default class NiiVue extends EventTarget {
   /** Add an annotation; `isUndoable` records an annotationUndo step first. */
   addAnnotation(annotation: VectorAnnotation, isUndoable = false): void {
     if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
-    this.model.annotations.push(annotation)
+    this.model.annotations.push(this._placed(annotation))
     this.emit('annotationChanged', {
       action: 'add',
       added: [annotation.id],
@@ -3240,7 +3240,60 @@ export default class NiiVue extends EventTarget {
     added: readonly VectorAnnotation[],
     isUndoable = false,
   ): void {
-    this._replaceAnnotations(ids, added, isUndoable, 'replace')
+    this._replaceAnnotations(
+      ids,
+      added.map((a) => this._placed(a)),
+      isUndoable,
+      'replace',
+    )
+  }
+
+  // An annotation added by a script or an agent may give only its shape (its
+  // polygons are then made as a drawn shape's are) and no anchorMM: it gets
+  // one on the volume layer the slice at its slicePosition shows (through the
+  // crosshair). Slices are drawn on that layer and show an annotation by its
+  // anchor, so on an oblique volume the world depth alone falls off them.
+  private _placed(given: VectorAnnotation): VectorAnnotation {
+    const { shape } = given
+    const ann =
+      given.polygons.length === 0 && shape && shape.type !== 'text'
+        ? {
+            ...given,
+            polygons: Annotation.generateShape(
+              shape.type,
+              shape.start,
+              shape.end,
+              given.style.strokeWidth,
+            ),
+          }
+        : given
+    const { tex2mm, mm2tex } = this.model
+    const pt =
+      ann.shape?.type === 'text' ? ann.shape.end : ann.polygons[0]?.outer[0]
+    if (ann.anchorMM || !tex2mm || !mm2tex || !pt) return ann
+    const depthDim = sliceTypeDim(ann.sliceType)
+    const at = this.model.scene2mm(this.model.scene.crosshairPos)
+    at[depthDim] = ann.slicePosition
+    const frac = vec4.transformMat4(
+      vec4.create(),
+      vec4.fromValues(at[0], at[1], at[2], 1),
+      mm2tex,
+    )
+    const plane = NVTransforms.slicePlaneEquation(
+      tex2mm,
+      ann.sliceType,
+      frac[depthDim] as number,
+    )
+    if (!plane) return ann
+    return {
+      ...ann,
+      anchorMM: Annotation.slice2DToMMOnPlane(
+        pt,
+        ann.sliceType,
+        plane.normal,
+        plane.point,
+      ),
+    }
   }
 
   // The shared mutation: drop `ids` (survivors keep their order), append

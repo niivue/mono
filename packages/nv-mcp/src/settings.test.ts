@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
+import NiiVue from '@niivue/niivue'
+
 import {
   coerceSetting,
   DRAG_MODES,
@@ -195,8 +197,8 @@ describe('the settings table', () => {
     expect(() => coerceSetting(setting, { labelMode: 'all' })).toThrow(
       'volumeCinematic.labelMode must be one of only, unlabeled, none.',
     )
-    expect(() => coerceSetting(setting, { shadow: 2 })).toThrow(
-      'volumeCinematic.shadow must be at most 1.',
+    expect(() => coerceSetting(setting, { shadow: -1 })).toThrow(
+      'volumeCinematic.shadow must be at least 0.',
     )
     expect(() => coerceSetting(setting, { maxFrames: 1.5 })).toThrow(
       'volumeCinematic.maxFrames must be a whole number.',
@@ -211,5 +213,46 @@ describe('the settings table', () => {
     const read = readSetting(setting, held)
     expect(read).toEqual(held)
     expect(read).not.toBe(held)
+  })
+})
+
+describe('the bounds of a number', () => {
+  it('are the bounds NiiVue clamps it to', () => {
+    const nv = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
+      string,
+      unknown
+    >
+    nv.drawScene = () => {} // no requestAnimationFrame under bun test
+    const numeric = (s: Setting) => s.kind === 'number' || s.kind === 'integer'
+    const drifts: string[] = []
+    const check = (
+      label: string,
+      setting: Setting,
+      set: (v: number) => unknown,
+    ) => {
+      if (setting.nullAs !== undefined) return
+      const low = set(-2)
+      if (low !== -2 && low !== setting.min) drifts.push(`${label} min ${low}`)
+      const high = set(1000)
+      if (high !== 1000 && high !== setting.max)
+        drifts.push(`${label} max ${high}`)
+      // NiiVue bounds the cinematic fields below only (clampCinematicOptions).
+      if (high === 1000 && setting.max !== undefined && label.includes('.'))
+        drifts.push(`${label} max none`)
+    }
+    for (const setting of SETTINGS) {
+      if (numeric(setting))
+        check(setting.name, setting, (v) => {
+          nv[setting.name] = v
+          return nv[setting.name]
+        })
+      for (const field of setting.fields ?? [])
+        if (numeric(field))
+          check(`${setting.name}.${field.name}`, field, (v) => {
+            nv[setting.name] = { [field.name]: v }
+            return (nv[setting.name] as Record<string, unknown>)[field.name]
+          })
+    }
+    expect(drifts).toEqual([])
   })
 })

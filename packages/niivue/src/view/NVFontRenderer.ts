@@ -43,6 +43,11 @@ export abstract class NVFontRenderer extends NVRenderer {
     )
   }
 
+  /** The atlas metrics uikit lays text out with; null before init. */
+  get metrics(): FontMetrics | null {
+    return this.fontMets
+  }
+
   /** Width of `str` in px at `scale`, as buildText draws it; 0 before init.
    * `fontPx` defaults to the UI font's size, as in buildText. */
   measureText(str: string, scale: number, fontPx = this._fontPx): number {

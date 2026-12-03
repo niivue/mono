@@ -13,6 +13,9 @@
 // corner), not absolute mm. Each `<g>` carries `data-origin-mm="minX maxY"` so a
 // consumer can recover mm: `mmX = xLocal + minX`, `mmY = maxY - yLocal`.
 
+import type { UIKitFontMetrics } from '@niivue/uikit'
+import { textOf, textScaleOf } from '@/annotation/shapes'
+import { ubuntu } from '@/assets/fonts/ubuntu'
 import { log } from '@/logger'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
@@ -32,6 +35,8 @@ export interface AnnotationsToSVGParams {
   // Padding (mm) added around each panel's bounding box. Negative is clamped to 0
   // (it would invert the panel and emit a negative viewBox width).
   pad?: number
+  // The font text is measured with; the default UI font (Ubuntu) when omitted.
+  metrics?: UIKitFontMetrics
 }
 
 const PLANE_NAMES: Record<number, string> = {
@@ -51,6 +56,46 @@ const rgba = (c: [number, number, number, number]): string => {
   return `rgba(${chan(c[0])},${chan(c[1])},${chan(c[2])},${alpha})`
 }
 
+// Text size in mm (times textScale): an export has no screen px to match.
+const TEXT_MM = 4
+
+// A text annotation's lines and box in mm, left-middle at its anchor.
+function textLayout(
+  ann: VectorAnnotation,
+  metrics: UIKitFontMetrics,
+): {
+  lines: string[]
+  widths: number[]
+  size: number
+  box: { x: number; y: number }[]
+} {
+  const lines = textOf(ann).split('\n')
+  const size = TEXT_MM * textScaleOf(ann)
+  const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
+  // A glyph the atlas lacks (e.g. CJK) still takes room in the SVG's own font: 1 em.
+  const widths = lines.map((l) =>
+    [...l].reduce((w, ch) => w + (metrics.glyphs.get(ch)?.xadv ?? 1) * size, 0),
+  )
+  const w = Math.max(...widths)
+  const h = (1.3 * size * lines.length) / 2
+  const box = [
+    { x, y: y - h },
+    { x: x + w, y: y - h },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ]
+  return { lines, widths, size, box }
+}
+
+// XML 1.0 forbids C0 controls other than tab and newlines: one would void the
+// whole SVG, so they are dropped.
+const escapeXml = (str: string): string =>
+  str.replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripped on purpose
+    /[&<>"\x00-\x08\x0B\x0C\x0E-\x1F]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? '',
+  )
+
 interface Panel {
   sliceType: number
   annotations: VectorAnnotation[]
@@ -61,7 +106,10 @@ interface Panel {
 }
 
 /** Bounding box over every point of every polygon. Null when there is no geometry. */
-function boundsOf(annotations: readonly VectorAnnotation[]): {
+function boundsOf(
+  annotations: readonly VectorAnnotation[],
+  metrics: UIKitFontMetrics,
+): {
   minX: number
   minY: number
   maxX: number
@@ -72,7 +120,11 @@ function boundsOf(annotations: readonly VectorAnnotation[]): {
   let maxX = -Infinity
   let maxY = -Infinity
   for (const ann of annotations) {
-    for (const poly of ann.polygons) {
+    const polygons =
+      ann.shape?.type === 'text'
+        ? [{ outer: textLayout(ann, metrics).box, holes: [] }]
+        : ann.polygons
+    for (const poly of polygons) {
       for (const ring of [poly.outer, ...poly.holes]) {
         for (const p of ring) {
           if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue
@@ -98,6 +150,7 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const { annotations, sliceType, slicePosition, tolerance = 0.5 } = params
   const rawPad = params.pad ?? 2
   const pad = Number.isFinite(rawPad) ? Math.max(0, rawPad) : 0
+  const metrics = params.metrics ?? ubuntu.metrics
 
   // A depth only means something within one plane (z for axial, y for coronal,
   // x for sagittal), so an all-planes export cannot honor it.
@@ -112,7 +165,8 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const selected = annotations.filter(
     (a) =>
       (sliceType === undefined || a.sliceType === sliceType) &&
-      a.polygons.length > 0 &&
+      // Text is laid out from its anchor, so it needs no region polygons.
+      (a.polygons.length > 0 || (a.shape?.type === 'text' && !!a.shape.end)) &&
       (depth === undefined || Math.abs(a.slicePosition - depth) <= tolerance),
   )
 
@@ -126,7 +180,7 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const panels: Panel[] = []
   for (const plane of [...byPlane.keys()].sort((a, b) => a - b)) {
     const anns = byPlane.get(plane) ?? []
-    const b = boundsOf(anns)
+    const b = boundsOf(anns, metrics)
     if (!b) continue
     panels.push({
       sliceType: plane,
@@ -177,6 +231,22 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
       // A non-finite stroke width falls back to SVG's initial value (1), not 0 —
       // a 0-width stroke is invisible, which reads as "the export is broken".
       const sw = svgNumber(ann.style.strokeWidth, 1)
+      if (ann.shape?.type === 'text') {
+        const { lines, widths, size, box } = textLayout(ann, metrics)
+        // box[3]: its top-left, in mm with y up.
+        const top = box[3] as { x: number; y: number }
+        lines.forEach((line, i) => {
+          const y = ly(top.y) + size * (1 + 1.3 * i)
+          // textLength fits the viewer's font to the measured box, which framed the viewBox.
+          const fit = widths[i]
+            ? ` textLength="${svgNumber(widths[i])}" lengthAdjust="spacingAndGlyphs"`
+            : ''
+          paths.push(
+            `    <text x="${svgNumber(lx(top.x))}" y="${svgNumber(y)}" font-size="${svgNumber(size)}"${fit} fill="${stroke}">${escapeXml(line)}</text>`,
+          )
+        })
+        continue
+      }
       for (const poly of ann.polygons) {
         const d = [poly.outer, ...poly.holes]
           .map(ringPath)

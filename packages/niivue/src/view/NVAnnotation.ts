@@ -1,5 +1,11 @@
-import type { LineData } from '@niivue/uikit'
+import {
+  buildTextLabel,
+  type LineData,
+  layoutTextLabel,
+  type TextLabelStyle,
+} from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
+import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
   isOnSlice,
   mmToSlice2D,
@@ -25,6 +31,7 @@ import {
   explodeOffsetMMAtFrac,
 } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
+import type { NVFontRenderer } from './NVFontRenderer'
 import type { BuildLineFn } from './NVLine'
 import {
   bidirectionalLabelDir,
@@ -37,6 +44,8 @@ import {
 } from './NVMeasurement'
 import type { SliceTile } from './NVSliceLayout'
 
+type TextFont = Pick<NVFontRenderer, 'fontPx' | 'metrics'>
+
 export type AnnotationRenderData = {
   fillVertices: Float32Array
   fillIndices: Uint32Array
@@ -44,14 +53,23 @@ export type AnnotationRenderData = {
   labels: GlyphBatch[]
 }
 
+export function isInTile(x: number, y: number, ltwh: number[]): boolean {
+  const [tx, ty, tw, th] = ltwh
+  return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
+}
+
 /**
  * Get the anchor mm point for an annotation, used for isOnSlice checks.
  * Prefers the stored anchorMM (correct for sheared volumes), falls back
  * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
  */
-function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
+export function getAnchorMM(
+  ann: VectorAnnotation,
+): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
-  const pt = ann.polygons[0]?.outer[0]
+  // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
+  const pt =
+    ann.shape?.type === 'text' ? ann.shape.end : ann.polygons[0]?.outer[0]
   if (!pt) return null
   return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
 }
@@ -155,6 +173,12 @@ function buildSelectionHandles(
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
     if (!isOnSlice(anchor, pn, pp, tolerance)) continue
+    // A text box panned out of its tile is hidden (see projection): so are its handles.
+    if (ann.shape.type === 'text' && ann.shape.end) {
+      const end = slice2DToMMOnPlane(ann.shape.end, ann.sliceType, pn, pp)
+      const [ex, ey] = projectMMToCanvas(end, mvp, ltwh)
+      if (!isInTile(ex, ey, ltwh)) continue
+    }
 
     // Project control points to canvas using plane-aware depth
     const cpCanvas: [number, number][] = sel.controlPoints.map((cp) => {
@@ -240,6 +264,8 @@ export function buildAnnotation3DRenderData(
   let vertexOffset = 0
 
   for (const ann of annotations) {
+    // Text is drawn on the 2D slices only.
+    if (ann.shape?.type === 'text') continue
     const [fr, fg, fb, fa] = ann.style.fillColor
 
     // Compute plane equation for this annotation's slice to get correct depth
@@ -396,7 +422,20 @@ export function buildAnnotationRenderData(
     ? model._persistedAnnotationScreenShapes
     : []
   for (const shape of shapes) {
-    const { polygons, style, label } = shape
+    const { polygons, style, label, textLabel } = shape
+    if (textLabel && font) {
+      const { text, rects } = buildTextLabel(textLabel)
+      const batch = font.buildTextItems(text)
+      // The backing rides on the batch: [x, y, w, h, radius, …, fill RGBA at 8].
+      const back = rects[0]?.data
+      if (back) {
+        batch.backRect = Array.from(back.subarray(0, 4))
+        batch.backRadius = back[4]
+        batch.backColor = Array.from(back.subarray(8, 12))
+      }
+      if (batch.count > 0) labels.push(batch)
+      continue
+    }
     const [fr, fg, fb, fa] = style.fillColor
     const width = Math.max(1, style.strokeWidth * dpr)
     const stroke = style.strokeColor
@@ -490,8 +529,8 @@ export function buildAnnotationRenderData(
       const along = model.ui.rulerLabelStyle === 'along'
       // The 'along' size is the ruler's own, so it survives a hidden UI font.
       const sizePx = along
-        ? model.ui.rulerFontSize * dpr || font.fontPx
-        : font.fontPx * 0.7
+        ? alongSizePx(model, font, dpr)
+        : font.fontPx * BOXED_SCALE
       if (label.anchor && tile && start && end && start2 && end2) {
         if (
           !segmentInBounds(start, end, tile) &&
@@ -547,7 +586,7 @@ export function buildAnnotationRenderData(
           label.lines.join('\n'),
           at.x,
           at.y,
-          0.7,
+          BOXED_SCALE,
           [sr, sg, sb, 1],
           ax,
           ay,
@@ -588,7 +627,36 @@ export function buildAnnotationRenderData(
   }
 }
 
-// Line/arrow/bidirectional/angle are open paths; every other tool is an area shape drawn closed.
+// The size labels are drawn at: 'along' in px, 'boxed' times the font's.
+const alongSizePx = (model: NVModel, font: { fontPx: number }, dpr: number) =>
+  model.ui.rulerFontSize * dpr || font.fontPx
+const BOXED_SCALE = 0.7
+
+const textBack = (rgb: number[]) =>
+  measureTextBack(rgb) as [number, number, number, number]
+
+// A text annotation as a uikit label, styled like the other labels: what draws and picks it.
+function textLabelStyle(
+  model: NVModel,
+  font: TextFont,
+  dpr: number,
+  scale: number,
+  [r, g, b, a = 1]: readonly number[],
+): TextLabelStyle {
+  const along = model.ui.rulerLabelStyle === 'along'
+  return {
+    sizePx:
+      (along ? alongSizePx(model, font, dpr) : BOXED_SCALE * font.fontPx) *
+      scale,
+    color: [r, g, b, a],
+    outlineWidthPx: along ? 2 : 0,
+    // Boxed: the backing the other labels get from measureTextBack (fades with the text).
+    background: along ? [0, 0, 0, 0] : textBack([r, g, b, a]),
+  }
+}
+
+// Line/arrow/bidirectional/angle are open paths, text is a label alone; every
+// other tool is an area shape drawn closed.
 const OPEN_ANNOTATION_TOOLS: ReadonlySet<AnnotationTool> = new Set([
   'line',
   'arrow',
@@ -597,6 +665,7 @@ const OPEN_ANNOTATION_TOOLS: ReadonlySet<AnnotationTool> = new Set([
   'measureBidirectional',
   'measureAngle',
   'measureCobbAngle',
+  'text',
 ])
 
 /**
@@ -608,6 +677,8 @@ function annotationLabelLines(
   unit: string,
   cal: AnnotationCalibration | null,
 ): string[] {
+  // Empty text shows a placeholder, so a text annotation stays visible and pickable.
+  if (ann.shape?.type === 'text') return [textOf(ann)]
   const text = ann.text ? [ann.text] : []
   if (ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined)
     return text
@@ -626,7 +697,8 @@ function annotationLabelLines(
 function projectAnnotations(
   model: NVModel,
   screenSlices: readonly SliceTile[],
-  dpr: number,
+  font?: TextFont,
+  dpr = 1,
 ): AnnotationScreenShape[] {
   const shapes: AnnotationScreenShape[] = []
   const annotations = resolveAnnotations(model)
@@ -692,6 +764,68 @@ function projectAnnotations(
             ann.sliceType,
           )
           shape.label = { lines, x: mid.x, y: mid.y - 8, align: 'center' }
+        } else if (ann.shape.type === 'text') {
+          const metrics = font?.metrics
+          const [tx, ty, tw, th] = ltwh
+          // Panned out of its tile: neither drawn nor picked, not pinned to the edge.
+          if (!isInTile(shape.end.x, shape.end.y, ltwh)) {
+            shape.polygons = []
+            shape.outer = []
+            shape.holes = []
+          } else if (font && metrics) {
+            let style = textLabelStyle(
+              model,
+              font,
+              dpr,
+              textScaleOf(ann),
+              ann.style.strokeColor,
+            )
+            const joined = lines.join('\n')
+            // No visible glyph of it in the UI atlas (e.g. CJK, spaces): nothing would draw, so show the placeholder.
+            const text = [...joined].some(
+              (c) => c.trim() && metrics.glyphs.has(c),
+            )
+              ? joined
+              : 'Text'
+            const spec = { id: ann.id, ...shape.end, text }
+            let l = layoutTextLabel(spec, style, metrics)
+            // Larger than its tile: shrunk to fit, since a shift alone cannot.
+            const shrink = Math.min(1, tw / l.width, th / l.height)
+            if (shrink < 1) {
+              style = {
+                ...style,
+                sizePx: style.sizePx * shrink,
+                outlineWidthPx: style.outlineWidthPx * shrink,
+              }
+              l = layoutTextLabel(spec, style, metrics)
+            }
+            // Kept inside its tile, as drawn and picked: a box overflowing a
+            // neighbour tile would sit over another plane's slice.
+            const fit = fitLabel(
+              l.x,
+              l.y,
+              l.width,
+              l.height,
+              [0, 0],
+              [tx, ty, tx + tw, ty + th],
+            )
+            if (fit.x !== l.x || fit.y !== l.y)
+              l = layoutTextLabel(
+                { ...spec, x: spec.x + fit.x - l.x, y: spec.y + fit.y - l.y },
+                style,
+                metrics,
+              )
+            const outer = [
+              { x: l.x, y: l.y },
+              { x: l.x + l.width, y: l.y },
+              { x: l.x + l.width, y: l.y + l.height },
+              { x: l.x, y: l.y + l.height },
+            ]
+            shape.textLabel = l
+            shape.polygons = [{ outer, holes: [] }]
+            shape.outer = outer
+            shape.holes = []
+          }
         } else if (ann.shape.type === 'arrow') {
           // Anchor the arrow's label just beyond its start (the tail), offset
           // backward (away from the arrowhead) so it does not cover the start.
@@ -750,12 +884,14 @@ function projectAnnotations(
 export function projectAnnotationScreenShapes(
   model: NVModel,
   screenSlices: SliceTile[],
+  font?: TextFont,
   dpr = 1,
 ): void {
   // An annotation without polygons has nothing to draw or pick.
   model._persistedAnnotationScreenShapes = projectAnnotations(
     model,
     screenSlices,
+    font,
     dpr,
   ).filter((s) => s.polygons.length > 0)
 }

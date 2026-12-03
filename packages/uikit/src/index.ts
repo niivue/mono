@@ -85,5 +85,15 @@ export {
   readableAngle,
 } from './text/layout'
 export { UBUNTU_FONT_ATLAS, UBUNTU_FONT_METRICS } from './text/ubuntuFont'
+export type {
+  TextLabelLayout,
+  TextLabelSpec,
+  TextLabelStyle,
+} from './textLabel'
+export {
+  buildTextLabel,
+  DEFAULT_TEXT_LABEL_STYLE,
+  layoutTextLabel,
+} from './textLabel'
 export type { UIKitTextItem } from './textOverlay'
 export { layoutTextItems, UIKitTextOverlay } from './textOverlay'

@@ -7,6 +7,8 @@ import {
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
+  textOf,
+  textScaleOf,
 } from './shapes'
 
 describe('generateSplineFromPoints', () => {
@@ -71,6 +73,14 @@ describe('isAnnotationErased', () => {
 
   test('an intact shape is not erased', () => {
     expect(isAnnotationErased(rect())).toBe(false)
+  })
+
+  test('a text note is never erased, even with no polygons', () => {
+    const text = {
+      ...rect([]),
+      shape: { type: 'text', start: end, end },
+    } as VectorAnnotation
+    expect(isAnnotationErased(text)).toBe(false)
   })
 
   test('a shape whose polygons were cut is erased', () => {
@@ -150,4 +160,25 @@ test('bidirectionalShortAxis: perpendicular through the midpoint, 2/3 the long a
   expect(sx * end.x + sy * end.y).toBeCloseTo(0, 9)
   expect((short.start.x + short.end.x) / 2).toBeCloseTo(58.5, 9)
   expect((short.start.y + short.end.y) / 2).toBeCloseTo(78, 9)
+})
+
+describe('textScaleOf', () => {
+  test('falls back to 1 for a document value that cannot size text', () => {
+    for (const bad of [Number.NaN, 0, -2, Number.POSITIVE_INFINITY])
+      expect(textScaleOf({ textScale: bad })).toBe(1)
+    expect(textScaleOf({})).toBe(1)
+    expect(textScaleOf({ textScale: 1.5 })).toBe(1.5)
+  })
+})
+
+describe('textOf', () => {
+  test('shows a placeholder for blank text', () => {
+    expect(['', ' ', '\n', undefined].map((text) => textOf({ text }))).toEqual([
+      'Text',
+      'Text',
+      'Text',
+      'Text',
+    ])
+    expect(textOf({ text: 'a\n' })).toBe('a\n')
+  })
 })

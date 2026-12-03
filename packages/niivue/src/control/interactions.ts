@@ -6,7 +6,10 @@ import {
   shouldAppendMultiClickPoint,
   shouldStartFreshMultiClickContour,
 } from '@/annotation/multiClick'
-import { pointToSegmentDistance } from '@/annotation/pointInRing'
+import {
+  pointToSegmentDistance,
+  polygonDistance,
+} from '@/annotation/pointInRing'
 import type { ShapeBoundsUpdate } from '@/annotation/selection'
 import {
   emitOrientationChange,
@@ -47,7 +50,7 @@ import type {
   ViewHitTest,
 } from '@/NVTypes'
 import { pickSlideWorld } from '@/slide/slidePlane'
-import { computeTolerance } from '@/view/NVAnnotation'
+import { computeTolerance, getAnchorMM, isInTile } from '@/view/NVAnnotation'
 import { type GraphLayout, graphHitTest } from '@/view/NVGraph'
 import {
   isInLegend,
@@ -242,7 +245,28 @@ function handleUnderPointer(
     : ctrl.model.annotations) {
     if (!ann.shape || ann.sliceType !== tile.axCorSag) continue
     if (!isGrabbable(ctrl, ann)) continue
-    if (!isOnTile(ann, tile, depth, tolerance)) continue
+    if (ann.shape.type === 'text') {
+      // Grabbable only where drawn: its anchor on this plane, its end in the tile.
+      const anchor = getAnchorMM(ann)
+      if (
+        !anchor ||
+        !Annotation.isOnSlice(anchor, planeNormal, planePoint, tolerance)
+      )
+        continue
+      const end = Annotation.slice2DToMMOnPlane(
+        ann.shape.end,
+        ann.sliceType,
+        planeNormal,
+        planePoint,
+      )
+      if (
+        !isInTile(
+          ...projectMMToCanvas(end, mvpMatrix, leftTopWidthHeight),
+          leftTopWidthHeight,
+        )
+      )
+        continue
+    } else if (!isOnTile(ann, tile, depth, tolerance)) continue
     const cps = Annotation.getControlPoints(ann.shape)
     for (let i = 0; i < cps.length; i++) {
       const mm = Annotation.slice2DToMMOnPlane(
@@ -848,6 +872,39 @@ function commitBidirectional(ctrl: NiiVue, long: Axis, short: Axis): void {
   const ann = bidirectionalAnnotation(ctrl, long, short)
   if (!ann) return
   commitAnnotation(ctrl, ann)
+}
+
+// A probe or a text box: placed at a single point, where the press is released.
+function isMarkTool(tool: AnnotationTool): boolean {
+  return tool === 'measurePoint' || tool === 'text'
+}
+
+// Text is sized in screen px, so it is hit on its drawn box, not in slice mm:
+// the box drawn in the pressed tile only, as a box overflowing into a
+// neighbour tile belongs to another plane or depth.
+function isOnTextBox(
+  ctrl: NiiVue,
+  id: string,
+  tileIndex: number,
+  evt: PointerEvent,
+): boolean {
+  const at = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  return (
+    !!at &&
+    ctrl.model._persistedAnnotationScreenShapes.some(
+      (s) =>
+        s.id === id &&
+        s.tileIndex === tileIndex &&
+        s.polygons.some((p) => polygonDistance(...at, p) === 0),
+    )
+  )
+}
+
+// A text note panned out of its tile is not drawn there, so takes no press.
+function isTextDrawn(ctrl: NiiVue, id: string, tileIndex: number): boolean {
+  return ctrl.model._persistedAnnotationScreenShapes.some(
+    (s) => s.id === id && s.tileIndex === tileIndex,
+  )
 }
 
 function clientToCanvasPixel(
@@ -2314,7 +2371,8 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          // Check control point hit on current selection
+          const selTolerance = computeTolerance(ctrl.model)
+          // Check control point hit on current selection, on this tile's plane and depth
           if (ctrl.model._annotationSelection) {
             const cpIdx = Annotation.hitTestControlPoint(
               pt2d,
@@ -2325,11 +2383,15 @@ export function initInteraction(ctrl: NiiVue): void {
               const ann = ctrl.model.annotations.find(
                 (a) => a.id === ctrl.model._annotationSelection?.annotationId,
               )
-              // A probe lands on a region's handle, as anywhere inside it.
+              // A probe or text lands on a region's handle, as anywhere inside it.
               if (
                 ann?.shape &&
+                ann.sliceType === sliceType &&
+                isOnTile(ann, selTile, slicePosition, selTolerance) &&
                 isGrabbable(ctrl, ann) &&
-                (tool !== 'measurePoint' || ann.shape.type === 'measurePoint')
+                (!isMarkTool(tool) || ann.shape.type === tool) &&
+                (ann.shape.type !== 'text' ||
+                  isTextDrawn(ctrl, ann.id, ctrl.activeTileHit.tileIndex))
               ) {
                 startResize(ctrl, evt, ann, cpIdx)
                 return
@@ -2337,16 +2399,18 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           }
           // Hit-test existing shape annotations for selection
-          const selTolerance = computeTolerance(ctrl.model)
           for (const ann of ctrl.model.annotations) {
             if (!ann.shape) continue
             if (ann.sliceType !== sliceType) continue
-            // A probe lands inside a region; only another probe's dot selects.
-            if (tool === 'measurePoint' && ann.shape.type !== 'measurePoint')
-              continue
+            // A probe or text lands inside a region; only its own kind selects.
+            if (isMarkTool(tool) && ann.shape.type !== tool) continue
             if (!isGrabbable(ctrl, ann)) continue
             if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
-            if (Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1) {
+            if (
+              ann.shape.type === 'text'
+                ? isOnTextBox(ctrl, ann.id, ctrl.activeTileHit.tileIndex, evt)
+                : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
+            ) {
               ctrl.model._annotationSelection = {
                 annotationId: ann.id,
                 controlPoints: Annotation.getControlPoints(ann.shape),
@@ -2534,8 +2598,8 @@ export function initInteraction(ctrl: NiiVue): void {
             const cfg = ctrl.model.annotation
             let start = ctrl._annotationShapeStart
             const [pressX, pressY] = ctrl._annotationPressClient
-            if (cfg.tool === 'measurePoint') {
-              // A point lands where the button is released.
+            if (isMarkTool(cfg.tool)) {
+              // A point or text lands where the button is released.
               start = pt2d
             } else if (
               cfg.isClickToPlace &&
@@ -2588,13 +2652,13 @@ export function initInteraction(ctrl: NiiVue): void {
                   end: pt2d,
                 }
                 // A point samples where it was released, not the press.
-                if (cfg.tool === 'measurePoint')
+                if (isMarkTool(cfg.tool))
                   newAnn.anchorMM = [mm[0], mm[1], mm[2]]
                 if (
                   cfg.tool === 'line' ||
                   cfg.tool === 'arrow' ||
                   cfg.tool === 'measureLine' ||
-                  cfg.tool === 'measurePoint'
+                  isMarkTool(cfg.tool)
                 ) {
                   shapeData.width = cfg.style.strokeWidth
                 }
@@ -3001,8 +3065,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ann.shape.start = newBox.start
             ann.shape.end = newBox.end
             // A moved point samples its picked 3D position (oblique slices).
-            if (ann.shape.type === 'measurePoint')
-              ann.anchorMM = [mm[0], mm[1], mm[2]]
+            if (isMarkTool(ann.shape.type)) ann.anchorMM = [mm[0], mm[1], mm[2]]
             if (newBox.width !== undefined) ann.shape.width = newBox.width
             ann.polygons = polygons
             ctrl.model._annotationSelection.controlPoints =
@@ -3131,7 +3194,18 @@ export function initInteraction(ctrl: NiiVue): void {
                   }
                   const newPolys = []
                   let isClipped = false
-                  for (const poly of ann.polygons) {
+                  // A text note with no polygons (MCP may add one) is erased as
+                  // the dot its tool draws at its anchor.
+                  const polygons =
+                    ann.polygons.length === 0 && ann.shape?.type === 'text'
+                      ? Annotation.generateShape(
+                          'text',
+                          ann.shape.start,
+                          ann.shape.end,
+                          ann.shape.width ?? ann.style.strokeWidth,
+                        )
+                      : ann.polygons
+                  for (const poly of polygons) {
                     if (isOutOfReach(poly.outer)) {
                       newPolys.push(poly)
                       continue

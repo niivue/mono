@@ -42,6 +42,48 @@ describe('annotationsToSVG', () => {
     expect(svg.match(/<path /g)?.length).toBe(1)
   })
 
+  test('a text annotation exports as escaped <text>, not a path', () => {
+    const at = { x: 5, y: 5 }
+    const svg = annotationsToSVG({
+      annotations: [
+        makeAnn({ text: 'a<b', shape: { type: 'text', start: at, end: at } }),
+      ],
+      sliceType: SLICE_TYPE.AXIAL,
+    })
+    expect(svg).toContain('>a&lt;b</text>')
+    expect(svg).not.toContain('<path')
+    // No region polygons: still exported, as the slice renderer draws it.
+    const bare = annotationsToSVG({
+      annotations: [
+        makeAnn({
+          text: 'Hello',
+          polygons: [],
+          shape: { type: 'text', start: at, end: at },
+        }),
+      ],
+      sliceType: SLICE_TYPE.AXIAL,
+    })
+    expect(bare).toContain('>Hello</text>')
+  })
+
+  test('text the atlas lacks still frames the viewBox, and empty text shows the placeholder', () => {
+    const at = { x: 5, y: 5 }
+    const svgOf = (text: string) =>
+      annotationsToSVG({
+        annotations: [
+          makeAnn({ text, shape: { type: 'text', start: at, end: at } }),
+        ],
+        sliceType: SLICE_TYPE.AXIAL,
+      })
+    // 4 mm text: two CJK glyphs take 1 em each.
+    const cjk = svgOf('\u4e2d\u6587')
+    expect(cjk).toContain('textLength="8"')
+    expect(
+      Number(cjk.match(/viewBox="[^ ]+ [^ ]+ ([^ ]+)/)?.[1]),
+    ).toBeGreaterThanOrEqual(8)
+    expect(svgOf('')).toContain('>Text</text>')
+  })
+
   test('filters by slice type', () => {
     const svg = annotationsToSVG({
       annotations: [makeAnn({ sliceType: SLICE_TYPE.CORONAL })],

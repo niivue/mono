@@ -1,3 +1,4 @@
+import type { TextLabelLayout } from '@niivue/uikit'
 import type { mat4, vec2, vec3, vec4 } from 'gl-matrix'
 import type { LogLevel } from '@/logger'
 import type {
@@ -2076,6 +2077,8 @@ export type AnnotationTool =
   | 'measureAngle'
   // Four clicks, two lines: the acute angle between them (OHIF's CobbAngle).
   | 'measureCobbAngle'
+  // A single click: a text box (VectorAnnotation.text) anchored at its left middle.
+  | 'text'
 
 export type AnnotationStats = {
   area: number
@@ -2121,6 +2124,8 @@ export type VectorAnnotation = {
   stats?: AnnotationStats
   /** Optional user-entered free-text label shown with the annotation. */
   text?: string
+  /** Label size, times the default (rulerFontSize); a 'text' annotation's text size. */
+  textScale?: number
   shape?: {
     type: AnnotationTool
     start: AnnotationPoint
@@ -2194,6 +2199,8 @@ export type AnnotationScreenShape = {
     /** Text anchor [x, y], 0-1 of its box; overrides `align` when set. */
     anchor?: [number, number]
   }
+  /** A text annotation's laid-out label: what draws it and, as its box, picks it. */
+  textLabel?: TextLabelLayout
 }
 
 export type AnnotationConfig = {

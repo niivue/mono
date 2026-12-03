@@ -278,6 +278,7 @@ export function generateShape(
     case 'measureCircle':
       return generateCircle(start, end)
     case 'measurePoint':
+    case 'text':
       // A dot of radius strokeWidth mm; 16 sides suffice at that size.
       return ellipseRing(end.x, end.y, strokeWidth, strokeWidth, 16)
     default:
@@ -307,15 +308,16 @@ export function bidirectionalShortAxis(
 /**
  * True when the eraser has cut into a drawn shape: its polygons no longer match
  * the outline its bounds generate. Only shapes generateShape can rebuild
- * (rect, ellipse, circle, line, arrow) are judged; contours, bidirectional and
- * freehand annotations return false.
+ * (rect, ellipse, circle, line, arrow) are judged; contours, bidirectional,
+ * text and freehand annotations return false.
  */
 export function isAnnotationErased(
   ann: VectorAnnotation,
   strokeWidth = ann.style.strokeWidth,
 ): boolean {
   const { shape } = ann
-  if (!shape) return false
+  // Text is laid out from its end, whatever its polygons (MCP may give none).
+  if (!shape || shape.type === 'text') return false
   const intact = generateShape(
     shape.type,
     shape.start,
@@ -326,3 +328,11 @@ export function isAnnotationErased(
     intact.length > 0 && JSON.stringify(intact) !== JSON.stringify(ann.polygons)
   )
 }
+
+/** `textScale`, or 1 when a document's value is unusable (non-finite, <= 0). */
+export const textScaleOf = ({ textScale = 1 }: { textScale?: number }) =>
+  textScale > 0 && Number.isFinite(textScale) ? textScale : 1
+
+// Blank text (empty, spaces, newlines) draws no glyphs, so no box: show a placeholder.
+export const textOf = ({ text }: { text?: string }) =>
+  text?.trim() ? text : 'Text'

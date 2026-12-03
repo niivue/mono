@@ -1398,6 +1398,7 @@ export default class NVGlview {
     NVAnnotation.projectAnnotationScreenShapes(
       this.model,
       screenSlices,
+      this.fontRenderer,
       this._dpr,
     )
     // Layer 5: Font/text

@@ -1,5 +1,9 @@
 import { describe, expect, it, mock } from 'bun:test'
-import { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
+import {
+  generateShape,
+  measureAnnotation,
+  NVSlideAnnotations,
+} from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -443,6 +447,37 @@ describe('edit_annotations', () => {
     )
   })
 
+  it('adds a text note with no polygons, laid out from its shape end', () => {
+    const view = markView()
+    const { edit_annotations } = markHandlers(hostOf(view))
+    const at = { x: 1, y: 2 }
+    edit_annotations({
+      action: 'add',
+      annotation: {
+        ...note('t'),
+        polygons: undefined,
+        text: 'Hi',
+        shape: { type: 'text', start: at, end: at },
+      },
+    })
+    const added = view.annotations?.find((a) => a.id === 't')
+    expect(added).toMatchObject({ id: 't', text: 'Hi' })
+    // The dot NiiVue's text tool draws: a 16-gon of the stroke width (2).
+    expect(added?.polygons).toEqual(generateShape('text', at, at, 2))
+    // Codex 924-r14: given only its end, its start (which NiiVue reads) is the end.
+    edit_annotations({
+      action: 'add',
+      annotation: {
+        ...note('u'),
+        polygons: undefined,
+        shape: { type: 'text', end: at },
+      },
+    })
+    expect(view.annotations?.find((a) => a.id === 'u')?.shape?.start).toEqual(
+      at,
+    )
+  })
+
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {
     const view = markView()
     const { edit_annotations } = markHandlers(hostOf(view))
@@ -477,7 +512,11 @@ describe('edit_annotations', () => {
       'Each polygon point must be [x, y] or {x, y}, in mm on the slice plane.',
     )
     expect(bad({ polygons: [] })).toThrow(
-      'annotation needs at least id, sliceType, slicePosition and polygons.',
+      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+    )
+    // A text shape without an end is still refused.
+    expect(bad({ polygons: [], shape: { type: 'text' } })).toThrow(
+      'annotation needs at least id',
     )
     expect(bad({ slicePosition: '0.5' })).toThrow(
       'annotation needs at least id',
@@ -502,7 +541,7 @@ describe('edit_annotations', () => {
     expect(() =>
       edit_annotations({ action: 'add', annotation: { id: 'x' } }),
     ).toThrow(
-      'annotation needs at least id, sliceType, slicePosition and polygons.',
+      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
     )
     expect(() => edit_annotations({ action: 'set_text', id: 'a1' })).toThrow(
       'set_text needs text.',

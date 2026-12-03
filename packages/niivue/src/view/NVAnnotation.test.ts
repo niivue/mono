@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import type { LineData, UIKitTextItem } from '@niivue/uikit'
+import type { LineData, UIKitFontMetrics, UIKitTextItem } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
+import { generateShape } from '@/annotation/shapes'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
@@ -100,7 +101,7 @@ describe('projectAnnotationScreenShapes', () => {
 describe('annotation label anchors', () => {
   const ann = (
     id: string,
-    type: 'measureLine' | 'arrow' | 'rectangle',
+    type: 'measureLine' | 'arrow' | 'rectangle' | 'text',
     extra: Partial<VectorAnnotation>,
   ): VectorAnnotation => ({
     id,
@@ -209,6 +210,121 @@ describe('annotation label anchors', () => {
       expect(two).toBeCloseTo(1.3 * 28)
     } finally {
       arrow.text = 'tail'
+    }
+  })
+
+  test('a text box is drawn and picked as one uikit label, a placeholder when empty', () => {
+    // An emptied box still shows the placeholder; a half-faded stroke fades the label.
+    const text = ann('t', 'text', {
+      text: '',
+      shape: { type: 'text', start: { x: 2, y: 3 }, end: { x: 2, y: 3 } },
+      style: {
+        fillColor: [0, 0, 0, 0],
+        strokeColor: [0, 1, 0, 0.5],
+        strokeWidth: 1,
+      },
+    })
+    model.annotations.push(text)
+    // Every glyph of 'Text' (and the space) advances half an em.
+    const glyph = { plane: [0, 0, 1, 1], uv: [0, 0, 1, 1], xadv: 0.5 } as const
+    const metrics: UIKitFontMetrics = {
+      distanceRange: 4,
+      size: 32,
+      textureSize: [64, 64],
+      glyphs: new Map([...'Text '].map((c) => [c, glyph])),
+    }
+    const drawn: UIKitTextItem[] = []
+    const font = {
+      fontPx: 24,
+      metrics,
+      measureText: () => 0,
+      buildText: () => emptyBatch(),
+      buildTextItems: (items: readonly UIKitTextItem[]) => {
+        drawn.push(...items)
+        return { ...emptyBatch(), count: items.length }
+      },
+    }
+    const width = () => {
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const xs =
+        model._persistedAnnotationScreenShapes
+          .find((s) => s.id === 't')
+          ?.outer.map((p) => p.x) ?? []
+      return Math.max(...xs) - Math.min(...xs)
+    }
+    try {
+      // Boxed: 0.7 of the UI font, 2 em of text plus 0.3 em padding each side.
+      const em = 0.7 * 24
+      expect(width()).toBeCloseTo(2.6 * em)
+      // No polygons and no stored anchor (as MCP may add it): anchored by its end.
+      text.polygons = []
+      expect(width()).toBeCloseTo(2.6 * em)
+      // Only glyphs the atlas lacks: the placeholder, not an empty box.
+      text.text = '\u6c49'
+      expect(width()).toBeCloseTo(2.6 * em)
+      // A space draws nothing either, even when the atlas has it.
+      text.text = ' \u6c49'
+      expect(width()).toBeCloseTo(2.6 * em)
+      text.text = ''
+      const data = buildAnnotationRenderData(
+        model,
+        [tile],
+        () => ({}) as LineData,
+        font,
+        1,
+      )
+      expect(drawn.find((t) => t.str === 'Text')?.color?.[3]).toBe(0.5)
+      expect(data?.labels.map((b) => b.backColor[3])).toContain(0.25)
+      text.textScale = 2
+      expect(width()).toBeCloseTo(5.2 * em)
+      // Too wide for the tile's right edge (x 210): shifted back inside it.
+      text.textScale = 3
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const box = () =>
+        model._persistedAnnotationScreenShapes.find((s) => s.id === 't')
+      expect(Math.max(...(box()?.outer.map((p) => p.x) ?? []))).toBeCloseTo(210)
+      // Larger than the 200 x 100 tile: shrunk to fit inside it.
+      text.textScale = 30
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      const xs = box()?.outer.map((p) => p.x) ?? []
+      const ys = box()?.outer.map((p) => p.y) ?? []
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(10 - 1e-6)
+      expect(Math.max(...xs)).toBeLessThanOrEqual(210 + 1e-6)
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(20 - 1e-6)
+      expect(Math.max(...ys)).toBeLessThanOrEqual(120 + 1e-6)
+      text.textScale = 1
+      // Panned out of the tile: no box to draw or pick.
+      text.shape = {
+        type: 'text',
+        start: { x: 50, y: 3 },
+        end: { x: 50, y: 3 },
+      }
+      projectAnnotationScreenShapes(model, [tile], font, 1)
+      expect(box()).toBeUndefined()
+      // ... and, when selected, no handles.
+      const lines = () => {
+        let n = 0
+        buildAnnotationRenderData(
+          model,
+          [tile],
+          () => {
+            n++
+            return {} as LineData
+          },
+          font,
+          1,
+        )
+        return n
+      }
+      const unselected = lines()
+      model._annotationSelection = {
+        annotationId: 't',
+        controlPoints: [{ x: 50, y: 3 }],
+      } as NVModel['_annotationSelection']
+      expect(lines()).toBe(unselected)
+    } finally {
+      model._annotationSelection = null
+      model.annotations.pop()
     }
   })
 
@@ -375,4 +491,53 @@ describe('annotation stats labels', () => {
     expect(line?.length).toBe(7)
     expect(line?.unit).toBe('µm')
   })
+})
+
+// Codex 924-r14: a text note with no anchorMM is placed by its end, not the
+// rim of its dot, which lies off an oblique plane through the end.
+test('a text note without anchorMM shows on an oblique slice through its end', () => {
+  const at = { x: 0, y: 0 }
+  const note: VectorAnnotation = {
+    id: 't',
+    label: 1,
+    group: 'g',
+    sliceType: SLICE_TYPE.AXIAL,
+    slicePosition: 0,
+    polygons: generateShape('text', at, at, 2),
+    shape: { type: 'text', start: at, end: at },
+    text: 'Te',
+    style: {
+      fillColor: [1, 0, 0, 1],
+      strokeColor: [0, 1, 0, 1],
+      strokeWidth: 2,
+    },
+  }
+  const model = {
+    ui: { isAnnotationDrawn: false },
+    annotation: { isEnabled: false },
+    annotations: [note],
+    _persistedAnnotationScreenShapes: [],
+    annotationIsHidden: null,
+    getVolumes: () => [],
+  } as unknown as NVModel
+  const metrics = {
+    distanceRange: 4,
+    size: 32,
+    textureSize: [64, 64],
+    glyphs: new Map(
+      [...'Te'].map((c) => [
+        c,
+        { plane: [0, 0, 1, 1], uv: [0, 0, 1, 1], xadv: 0.5 },
+      ]),
+    ),
+  } as unknown as UIKitFontMetrics
+  const tile = {
+    axCorSag: SLICE_TYPE.AXIAL,
+    mvpMatrix: mat4.create(),
+    planeNormal: [Math.SQRT1_2, 0, Math.SQRT1_2],
+    planePoint: [0, 0, 0],
+    leftTopWidthHeight: [0, 0, 100, 100],
+  } as unknown as SliceTile
+  projectAnnotationScreenShapes(model, [tile], { fontPx: 24, metrics }, 1)
+  expect(model._persistedAnnotationScreenShapes.map((s) => s.id)).toEqual(['t'])
 })

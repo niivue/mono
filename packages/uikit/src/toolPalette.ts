@@ -27,6 +27,7 @@ export type ToolLook =
   | 'arrow'
   | 'spline'
   | 'livewire'
+  | 'text'
 
 export interface ToolPaletteTool {
   id: string
@@ -198,6 +199,7 @@ const KEY_LOOKS: ReadonlySet<ToolLook> = new Set([
   'arrow',
   'spline',
   'livewire',
+  'text',
 ])
 
 /** The highest a tool reaches above the tray (selected and hovered); 0 for keys only. */
@@ -754,6 +756,16 @@ function shapeGlyph(
       [tx - r * 0.8, ty],
       [tx, ty],
       [tx, ty + r * 0.8],
+    ])
+  } else if (look === 'text') {
+    // A capital T.
+    path([
+      [cx - r, cy - r],
+      [cx + r, cy - r],
+    ])
+    path([
+      [cx, cy - r],
+      [cx, cy + r],
     ])
   } else if (look === 'freehand') {
     // A loose scribble.

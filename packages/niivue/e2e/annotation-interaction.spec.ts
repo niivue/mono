@@ -149,6 +149,34 @@ test('selection survives pointerup and a control-point drag resizes the shape', 
   expect(r.resizingAnnotation).toBeNull()
 })
 
+test('a selected shape handle does not grab from another slice', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  const r = await page.evaluate(`(async () => {
+    ${setup}
+    drag([[120, 120], [160, 160], [200, 200]])
+    ev('pointerdown', 160, 160, 0)
+    ev('pointerup', 160, 160, 0)
+    const selected = !!nv.model._annotationSelection
+    const ann = nv.annotations[0]
+    const before = { pos: ann.slicePosition, end: { ...ann.shape.end } }
+    // Scroll to another slice: the shape (and its handles) no longer show there.
+    nv.crosshairPos = [0.5, 0.5, 0.9]
+    drag([[200, 200], [230, 230], [250, 250]])
+    return {
+      selected,
+      before,
+      after: { pos: ann.slicePosition, end: { ...ann.shape.end } },
+      count: nv.annotations.length,
+    }
+  })()`)
+  expect(r.selected).toBe(true)
+  // The old shape is untouched; the drag drew a new one on this slice.
+  expect(r.after).toEqual(r.before)
+  expect(r.count).toBe(2)
+})
+
 test('erasing a measured ROI in two re-measures both pieces and projects both (#115)', async ({
   page,
 }) => {

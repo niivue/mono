@@ -53,7 +53,7 @@ export type AnnotationRenderData = {
   labels: GlyphBatch[]
 }
 
-export function isInTile(x: number, y: number, ltwh: number[]): boolean {
+function isInTile(x: number, y: number, ltwh: number[]): boolean {
   const [tx, ty, tw, th] = ltwh
   return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
 }
@@ -63,9 +63,7 @@ export function isInTile(x: number, y: number, ltwh: number[]): boolean {
  * Prefers the stored anchorMM (correct for sheared volumes), falls back
  * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
  */
-export function getAnchorMM(
-  ann: VectorAnnotation,
-): [number, number, number] | null {
+function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
   // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
   const pt =
@@ -167,18 +165,20 @@ function buildSelectionHandles(
   const anchor = getAnchorMM(ann)
   if (!anchor) return startOffset
 
-  for (const tile of screenSlices) {
+  for (const [tileIndex, tile] of screenSlices.entries()) {
     if (tile.axCorSag !== ann.sliceType) continue
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
     if (!isOnSlice(anchor, pn, pp, tolerance)) continue
     // A text box panned out of its tile is hidden (see projection): so are its handles.
-    if (ann.shape.type === 'text' && ann.shape.end) {
-      const end = slice2DToMMOnPlane(ann.shape.end, ann.sliceType, pn, pp)
-      const [ex, ey] = projectMMToCanvas(end, mvp, ltwh)
-      if (!isInTile(ex, ey, ltwh)) continue
-    }
+    if (
+      ann.shape.type === 'text' &&
+      !model._persistedAnnotationScreenShapes.some(
+        (s) => s.id === ann.id && s.tileIndex === tileIndex,
+      )
+    )
+      continue
 
     // Project control points to canvas using plane-aware depth
     const cpCanvas: [number, number][] = sel.controlPoints.map((cp) => {

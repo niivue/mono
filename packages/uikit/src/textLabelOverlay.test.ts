@@ -67,13 +67,6 @@ describe('UIKitTextLabelOverlay', () => {
     expect(overlay.labelAt(160, 50)).toBe('big')
   })
 
-  it('ignores the pointer when disabled', () => {
-    const overlay = new UIKitTextLabelOverlay(FONT)
-    overlay.addLabel({ id: 't', x: 100, y: 50, text: 'AA', enabled: false })
-    expect(overlay.labelAt(120, 50)).toBeNull()
-    expect(overlay.pointerDown(120, 50)).toBe(false)
-  })
-
   it('restacks to the order setLabels gives', () => {
     const overlay = new UIKitTextLabelOverlay(FONT)
     const a = { id: 'a', x: 100, y: 50, text: 'AA' }

@@ -89,7 +89,9 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
   /** Add a label, or replace the one with the same id. */
   addLabel(spec: UIKitTextLabelSpec): void {
     this.upsert(spec, (style) => ({ spec, style, layout: null }))
-    this.invalidate()
+    if (spec.enabled === false && this.pressedId === spec.id)
+      this.pointerCancel()
+    this.invalidateLabel(spec.id)
   }
 
   setLabels(specs: readonly UIKitTextLabelSpec[]): void {
@@ -144,13 +146,13 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
       y: (y + this.grab.dy) / k,
     }
     entry.layout = null
-    this.invalidate()
+    this.invalidateLabel(entry.spec.id)
     return true
   }
 
   pointerUp(x: number, y: number): boolean {
     if (this.pressedId === null) return false
-    if (!isOffCanvas(x, y)) this.pointerMove(x, y)
+    this.pointerMove(x, y)
     this.pointerCancel()
     return true
   }
@@ -187,6 +189,13 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
   protected override invalidate(): void {
     super.invalidate()
     for (const bundle of this.bundles.values()) bundle.invalidate()
+  }
+
+  // Rebuild one label's geometry, not every label's.
+  private invalidateLabel(id: string): void {
+    const bundle = this.bundles.get(id)
+    if (bundle) bundle.invalidate()
+    else super.invalidate()
   }
 
   protected override remove(id: string): void {

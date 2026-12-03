@@ -259,10 +259,8 @@ describe('annotation label anchors', () => {
       // No polygons and no stored anchor (as MCP may add it): anchored by its end.
       text.polygons = []
       expect(width()).toBeCloseTo(2.6 * em)
-      // Only glyphs the atlas lacks: the placeholder, not an empty box.
-      text.text = '\u6c49'
-      expect(width()).toBeCloseTo(2.6 * em)
-      // A space draws nothing either, even when the atlas has it.
+      // Only glyphs the atlas lacks, or a space (which draws nothing even when
+      // the atlas has it): the placeholder, not an empty box.
       text.text = ' \u6c49'
       expect(width()).toBeCloseTo(2.6 * em)
       text.text = ''

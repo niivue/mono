@@ -99,8 +99,13 @@ const NON_SERIALIZABLE_METHODS = new Map<string, string>([
 // them via `_msg_outbox` floods the WebSocket and disconnects the
 // JupyterLab comm. These names are filtered out of `NIIVUE_EVENT_NAMES`
 // so `nv.on(...)` rejects subscriptions that would never fire instead
-// of accepting them silently.
-const SKIP_EVENT_FORWARDING = ['canvasResize', 'viewAttached', 'viewDestroyed']
+// of accepting them silently. `slicePointerMove` fires on every hover move.
+const SKIP_EVENT_FORWARDING = [
+  'canvasResize',
+  'slicePointerMove',
+  'viewAttached',
+  'viewDestroyed',
+]
 
 // ============================================================
 // Type classifier

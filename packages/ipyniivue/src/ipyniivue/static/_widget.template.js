@@ -200,6 +200,7 @@ const CONSTRUCTOR_PROPS = [
 // side use cases that justify the bandwidth.
 const SKIP_EVENT_FORWARDING = new Set([
   "canvasResize",
+  "slicePointerMove",
   "viewAttached",
   "viewDestroyed",
 ])
@@ -234,6 +235,9 @@ const EVENTS = [
   "signalLoaded",
   "signalLocationChange",
   "signalRemoved",
+  "slicePointerLeave",
+  "slicePointerMove",
+  "slicePointerUp",
   "sliceTypeChange",
   "viewAttached",
   "viewDestroyed",

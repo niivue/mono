@@ -1,4 +1,5 @@
 import type { ByteLruStats } from '@/byteLru'
+import type { SlicePointerEvent } from '@/extension/types'
 import type {
   AffineMatrix,
   BackendType,
@@ -196,6 +197,10 @@ export interface NVEventMap {
   frameChange: FrameChangeDetail
   dragRelease: DragReleaseInfo
   pointerUp: PointerUpDetail
+  /** Pointer over a 2D slice voxel (move, or release). */
+  slicePointerMove: SlicePointerEvent
+  slicePointerUp: SlicePointerEvent
+  slicePointerLeave: undefined
 
   // Loading
   volumeLoaded: VolumeLoadedDetail

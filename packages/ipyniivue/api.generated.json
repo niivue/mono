@@ -5120,6 +5120,24 @@
       "doc": null
     },
     {
+      "jsName": "slicePointerLeave",
+      "pyName": "slice_pointer_leave",
+      "detailType": "undefined",
+      "doc": null
+    },
+    {
+      "jsName": "slicePointerMove",
+      "pyName": "slice_pointer_move",
+      "detailType": "SlicePointerEvent",
+      "doc": "Pointer over a 2D slice voxel (move, or release)."
+    },
+    {
+      "jsName": "slicePointerUp",
+      "pyName": "slice_pointer_up",
+      "detailType": "SlicePointerEvent",
+      "doc": null
+    },
+    {
       "jsName": "sliceTypeChange",
       "pyName": "slice_type_change",
       "detailType": "SliceTypeChangeDetail",

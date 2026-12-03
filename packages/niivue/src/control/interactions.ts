@@ -2759,10 +2759,7 @@ export function initInteraction(ctrl: NiiVue): void {
     // Emit high-level slice pointer event for extensions
     const sliceEvt = computeSlicePointerEvent(ctrl, evt)
     if (sliceEvt) {
-      ctrl.emit(
-        'slicePointerUp' as keyof import('@/NVEvents').NVEventMap,
-        sliceEvt as never,
-      )
+      ctrl.emit('slicePointerUp', sliceEvt)
     }
     ctrl.emit('pointerUp', {
       x: evt.offsetX,
@@ -2896,10 +2893,7 @@ export function initInteraction(ctrl: NiiVue): void {
       // Emit high-level slice pointer event for extensions
       const sliceEvt = computeSlicePointerEvent(ctrl, evt)
       if (sliceEvt) {
-        ctrl.emit(
-          'slicePointerMove' as keyof import('@/NVEvents').NVEventMap,
-          sliceEvt as never,
-        )
+        ctrl.emit('slicePointerMove', sliceEvt)
       }
       return
     }
@@ -3564,10 +3558,7 @@ export function initInteraction(ctrl: NiiVue): void {
       setNextActionTag('pointerleave')
       ctrl.drawScene()
     }
-    ctrl.emit(
-      'slicePointerLeave' as keyof import('@/NVEvents').NVEventMap,
-      undefined as never,
-    )
+    ctrl.emit('slicePointerLeave')
   }
   // Add event listeners (pointer events on canvas with capture for drag tracking)
   ctrl.canvas?.addEventListener('contextmenu', ctrl._eventListeners.contextmenu)

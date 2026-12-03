@@ -390,21 +390,16 @@ export function computeSlicePointerEvent(
   const vol = nv.volumes[0]
   if (!vol?.matRAS || !vol.dimsRAS) return null
 
-  const rect = nv.canvas.getBoundingClientRect()
-  const dpr = nv.effectiveDevicePixelRatio
-  const canvasX = (evt.clientX - rect.left) * dpr
-  const canvasY = (evt.clientY - rect.top) * dpr
+  const px = nv.clientToCanvas(evt.clientX, evt.clientY)
+  if (!px) return null
+  const [canvasX, canvasY] = px
 
   const hit = nv.view.hitTest(canvasX, canvasY)
   if (!hit || hit.isRender) return null
 
   const mm = NVSliceLayout.screenSlicePick(
     nv.view.screenSlices,
-    (
-      nv as unknown as {
-        model: Parameters<typeof NVSliceLayout.screenSlicePick>[1]
-      }
-    ).model,
+    nv.model,
     canvasX,
     canvasY,
     hit,

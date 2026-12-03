@@ -4,6 +4,14 @@
 
 import type { UIKitAtlasSource } from './glTextRenderer'
 
+// A restored WebGL context keeps its object but none of its resources, so a
+// context's entries are forgotten when it is lost. (A lost GPU device is
+// replaced by a new one, so its entries just go unused.)
+function forgetOnLoss(owner: object, forget: () => void): void {
+  const canvas = (owner as { canvas?: EventTarget }).canvas
+  canvas?.addEventListener?.('webglcontextlost', forget, { once: true })
+}
+
 /**
  * One `make()` per owner and key, kept for the owner's life (programs and
  * pipelines are small and a context needs few): every renderer of a kind
@@ -19,6 +27,7 @@ export function shared<Owner extends object, V>(
   if (!byKey) {
     byKey = new Map()
     cache.set(owner, byKey)
+    forgetOnLoss(owner, () => cache.delete(owner))
   }
   let value = byKey.get(key)
   if (value === undefined) {
@@ -45,6 +54,7 @@ export class AtlasCache<Owner extends object, Texture> {
     if (!textures) {
       textures = new Map()
       this.byOwner.set(owner, textures)
+      forgetOnLoss(owner, () => this.byOwner.delete(owner))
     }
     let entry = textures.get(atlas)
     if (!entry) {

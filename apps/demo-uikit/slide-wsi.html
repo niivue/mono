@@ -54,7 +54,7 @@
     <script type="module">
       import { createSlideView, DRAG_MODE, DziSource, NVSlide } from '@niivue/niivue'
       import { attachSlideMagnifier, attachSlideMinimap } from '@niivue/niivue/uikit'
-      import { loadDefaultFont, UIKitRulerOverlay } from '@niivue/uikit'
+      import { sharedDefaultFont, UIKitRulerOverlay } from '@niivue/uikit'
       import { setStatus } from './statusBar.js'
       import { urlParamSelect } from './urlParamSelect.js'
 
@@ -151,7 +151,7 @@
         src === 'dzi'
           ? NVSlide.fromSource(await DziSource.fromUrl(DZI), opts)
           : await NVSlide.fromManifestUrl(manifestUrl, opts)
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       const ruler = new UIKitRulerOverlay(font)
       // NiiVue's scale bar (isRulerVisible) needs pixel spacing; without it a
       // fixed bottom-left bar in slide pixels stands in.

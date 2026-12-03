@@ -37,10 +37,15 @@ const atlases = new AtlasCache<GPUDevice, GPUTexture>(
         GPUTextureUsage.COPY_DST |
         GPUTextureUsage.RENDER_ATTACHMENT,
     })
-    device.queue.copyExternalImageToTexture({ source: atlas }, { texture }, [
-      atlas.width,
-      atlas.height,
-    ])
+    try {
+      device.queue.copyExternalImageToTexture({ source: atlas }, { texture }, [
+        atlas.width,
+        atlas.height,
+      ])
+    } catch (err) {
+      texture.destroy()
+      throw err
+    }
     return texture
   },
   (_, texture) => texture.destroy(),
@@ -111,8 +116,10 @@ export class WgpuTextRenderer {
 
   private ensureTexture(device: GPUDevice, atlas: UIKitAtlasSource): void {
     if (this.texture && this.atlas === atlas) return
+    // Acquire first: a failed upload leaves this renderer's hold unchanged.
+    const texture = atlases.acquire(device, atlas)
     if (this.atlas) atlases.release(device, this.atlas)
-    this.texture = atlases.acquire(device, atlas)
+    this.texture = texture
     this.atlas = atlas
     this.bindGroup = null
   }

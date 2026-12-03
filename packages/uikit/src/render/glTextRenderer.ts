@@ -10,15 +10,22 @@ import { AtlasCache, shared } from './shared'
 /** An atlas image the text renderers upload: a decoded bitmap or a loaded `<img>`. */
 export type UIKitAtlasSource = ImageBitmap | HTMLImageElement
 
-const atlases = new AtlasCache<WebGL2RenderingContext, WebGLTexture | null>(
+const atlases = new AtlasCache<WebGL2RenderingContext, WebGLTexture>(
   (gl, atlas) => {
-    const texture = gl.createTexture()
+    // While the context is lost a texture would be dead: throw, not cache it.
+    const texture = gl.isContextLost() ? null : gl.createTexture()
+    if (!texture) throw new Error('UIKit: failed to create the font texture')
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
+    } catch (err) {
+      gl.deleteTexture(texture)
+      throw err
+    }
     return texture
   },
   (gl, texture) => gl.deleteTexture(texture),
@@ -83,9 +90,14 @@ export class GlTextRenderer {
   ): void {
     if (this.gl && this.gl !== gl) this.destroy()
     this.gl = gl
-    if (this.texture && this.atlas === atlas) return
-    if (this.atlas) atlases.release(gl, this.atlas)
-    this.texture = atlases.acquire(gl, atlas)
+    // A texture from before a context loss is dead, and its hold died with
+    // the cache's entry: fetch a fresh one without releasing the old.
+    const isLive = !!this.texture && gl.isTexture(this.texture)
+    if (isLive && this.atlas === atlas) return
+    // Acquire first: a failed upload leaves this renderer's hold unchanged.
+    const texture = atlases.acquire(gl, atlas)
+    if (this.atlas && isLive) atlases.release(gl, this.atlas)
+    this.texture = texture
     this.atlas = atlas
   }
 
@@ -135,7 +147,10 @@ export class GlTextRenderer {
 
   /** Release this renderer's hold on the atlas; the program is shared. */
   destroy(): void {
-    if (this.gl && this.atlas) atlases.release(this.gl, this.atlas)
+    // A hold from before a context loss died with the cache's entry.
+    const gl = this.gl
+    if (gl && this.atlas && this.texture && gl.isTexture(this.texture))
+      atlases.release(gl, this.atlas)
     this.gl = null
     this.texture = null
     this.atlas = null

@@ -34,7 +34,7 @@
 
     <script type="module">
       import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
-      import { loadDefaultFont, UIKitControls } from '@niivue/uikit'
+      import { sharedDefaultFont, UIKitControls } from '@niivue/uikit'
       import { acceptExtensions, createBrowserDownload, UIKitButtonOverlay, UIKitColorControlOverlay, UIKitDialogOverlay, UIKitFilePickerOverlay, UIKitMenuOverlay, UIKitNumberInputOverlay, UIKitSegmentedOverlay, UIKitSelectOverlay, UIKitSliderOverlay, UIKitTextAreaOverlay, UIKitTextInputOverlay, UIKitToggleOverlay, UIKitToolPaletteOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { urlParamSelect } from './urlParamSelect.js'
@@ -64,7 +64,7 @@
         nv.scaleMultiplier = scale
       })
 
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       // One control layer owns the pointer and keyboard for every widget. It is
       // registered as the overlay renderer and draws its widgets in order, with
       // open menus on top. cssUnits: positions below are CSS pixels.

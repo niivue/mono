@@ -1,7 +1,7 @@
 import {
   GlRectRenderer,
   GlTextRenderer,
-  loadDefaultFont,
+  sharedDefaultFont,
   UBUNTU_FONT_ATLAS,
   type UIKitAtlasSource,
 } from '@niivue/uikit'
@@ -43,7 +43,7 @@ export class FontRenderer extends NVFontRenderer {
       // The bundled font is uikit's image: one atlas texture with its controls.
       const atlas =
         fontData.atlasUrl === UBUNTU_FONT_ATLAS
-          ? (await loadDefaultFont()).image
+          ? (await sharedDefaultFont()).image
           : await loadFontImage(fontData.atlasUrl)
       if (token !== this._initToken) return
       this._atlas = atlas

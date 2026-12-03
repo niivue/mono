@@ -1,5 +1,5 @@
 import {
-  loadDefaultFont,
+  sharedDefaultFont,
   UBUNTU_FONT_ATLAS,
   WgpuRectRenderer,
   WgpuTextRenderer,
@@ -41,7 +41,7 @@ export class FontRenderer extends NVFontRenderer {
       // controls), so it is never closed here.
       const isShared = fontData.atlasUrl === UBUNTU_FONT_ATLAS
       const atlas = isShared
-        ? (await loadDefaultFont()).image
+        ? (await sharedDefaultFont()).image
         : await createImageBitmap(await loadImageElement(fontData.atlasUrl))
       if (token !== this._initToken) {
         if (!isShared) atlas.close()

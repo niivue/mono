@@ -7,22 +7,24 @@
 import { dataUrlBytes, parseFont, type UIKitFont } from './font'
 import { UBUNTU_FONT_ATLAS, UBUNTU_FONT_METRICS } from './ubuntuFont'
 
-let defaultFont: Promise<UIKitFont> | null = null
+/** Decode the bundled Ubuntu atlas and parse its metrics: the caller owns the image. */
+export async function loadDefaultFont(): Promise<UIKitFont> {
+  const image = await createImageBitmap(
+    new Blob([dataUrlBytes(UBUNTU_FONT_ATLAS)]),
+  )
+  return { metrics: parseFont(UBUNTU_FONT_METRICS), image }
+}
+
+let sharedFont: Promise<UIKitFont> | null = null
 
 /**
- * Decode the bundled Ubuntu atlas and parse its metrics, once: every caller
- * (NiiVue's own text included) shares the image, so the text renderers upload
- * it once per context. Callers must not close it.
+ * The bundled font, decoded once and shared, NiiVue's own text included: the
+ * text renderers then upload it once per context. Borrowed: do not close it.
  */
-export function loadDefaultFont(): Promise<UIKitFont> {
-  defaultFont ??= createImageBitmap(
-    new Blob([dataUrlBytes(UBUNTU_FONT_ATLAS)]),
-  ).then(
-    (image) => ({ metrics: parseFont(UBUNTU_FONT_METRICS), image }),
-    (err) => {
-      defaultFont = null
-      throw err
-    },
-  )
-  return defaultFont
+export function sharedDefaultFont(): Promise<UIKitFont> {
+  sharedFont ??= loadDefaultFont().catch((err) => {
+    sharedFont = null
+    throw err
+  })
+  return sharedFont
 }

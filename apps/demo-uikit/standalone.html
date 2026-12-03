@@ -32,7 +32,7 @@
     </div>
 
     <script type="module">
-      import { loadDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay } from '@niivue/uikit'
+      import { sharedDefaultFont, UIKitCanvasHost, UIKitControls, UIKitRulerOverlay } from '@niivue/uikit'
       import { UIKitButtonOverlay, UIKitColorControlOverlay, UIKitSliderOverlay, UIKitTextAreaOverlay, UIKitTextLabelOverlay, UIKitToggleOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { createTriangle } from './triangle.js'
@@ -47,7 +47,7 @@
       const state = { ...DEFAULTS, color: [...DEFAULTS.color] }
       const PANEL = 260 // CSS px kept clear of the triangle on the left
 
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       const ruler = new UIKitRulerOverlay(font)
       const triangle = createTriangle()
       // The app draws first; the overlays (controls, ruler) follow in the same frame.

@@ -40,7 +40,7 @@ sliders.addSlider({ id: 'k', x: 12, y: 12, width: 200, min: 0, max: 1, value: 0.
   onInput: (v) => { k = v; host.drawScene() } })
 ```
 
-GPU resources are shared per context (or device): every overlay's renderers use one program or pipeline per kind, and one texture per font image. `loadDefaultFont()` returns the same image on every call (NiiVue's own text uses it too), so its atlas is uploaded once per canvas. Do not close that image.
+GPU resources are shared per context (or device): every overlay's renderers use one program or pipeline per kind, and one texture per font image. `loadDefaultFont()` returns a new image the caller owns; `sharedDefaultFont()` returns one borrowed image that NiiVue's own text also uses, so on a NiiVue canvas the atlas is uploaded once. Do not close a shared image.
 
 `bun run check:standalone` (after a build) packs the package, installs it
 without `@niivue/niivue` and typechecks and imports both entries.

@@ -104,6 +104,7 @@ import {
   type OVERLAY_ALPHA_BLEND,
   type OVERLAY_COLOR_BLEND,
   type PEN_SHAPE,
+  RULER_UNITS,
   SCENE_DEFAULTS,
   SLICE_TYPE,
   sliceTypeDim,
@@ -2018,7 +2019,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerUnits
   }
   set rulerUnits(v: RulerUnits) {
-    if (!['auto', 'nm', 'um', 'mm', 'cm'].includes(v)) {
+    if (!RULER_UNITS.includes(v)) {
       log.warn(`rulerUnits: unknown unit '${v}'`)
       return
     }

@@ -391,6 +391,7 @@ import type {
   LayoutConfig,
   MeshRenderConfig,
   Rotation2D,
+  RulerUnits,
   SliceAlignment,
   UIConfig,
   VolumeRenderConfig,
@@ -662,6 +663,14 @@ export function clampUnit(v: number): number {
   return Math.max(0, Math.min(1, v))
 }
 
+export const RULER_UNITS: readonly RulerUnits[] = [
+  'auto',
+  'nm',
+  'um',
+  'mm',
+  'cm',
+]
+
 /** Accepted range for ui.graph.lineWidth. */
 export const GRAPH_LINE_WIDTH_RANGE: [number, number] = [0, 8]
 
@@ -683,13 +692,16 @@ export function normalizeSettings(m: {
   layout.rotation2D = normalizeRotation2D(layout.rotation2D)
   layout.sliceAlignment = normalizeSliceAlignment(layout.sliceAlignment)
   clampRulerSizes(ui)
-  // A document's partial ui.graph can lack either key: NaN gives the default 1.
+  if (!RULER_UNITS.includes(ui.rulerUnits))
+    ui.rulerUnits = UI_DEFAULTS.rulerUnits
+  // A document's partial ui.graph can lack either key, and JSON writes NaN as
+  // null: both give the default 1.
   ui.graph.lineWidth = clampFinite(
-    Number(ui.graph.lineWidth),
+    ui.graph.lineWidth ?? Number.NaN,
     GRAPH_LINE_WIDTH_RANGE,
     1,
   )
-  ui.graph.lineAlpha = clampFinite(Number(ui.graph.lineAlpha), [0, 1], 1)
+  ui.graph.lineAlpha = clampFinite(ui.graph.lineAlpha ?? Number.NaN, [0, 1], 1)
   const vd = VOLUME_DEFAULTS
   v.sampleRate = clampSampleRate(v.sampleRate)
   v.renderMode = normalizeVolumeRenderMode(v.renderMode)

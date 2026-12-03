@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import NiiVue from '@/index'
-import type { NiiVueOptions } from '@/NVTypes'
+import * as NVDocument from '@/NVDocument'
+import type { NiiVueOptions, RulerUnits } from '@/NVTypes'
 import { documentFile } from '@/testing/headless'
 
 // loadDocument writes settings straight into the model, past the setters, so it
@@ -173,6 +174,7 @@ test('constructor options are clamped exactly like their setters', () => {
     'meshXRay',
     'meshCrosscutWidth',
     'rulerWidth',
+    'rulerUnits',
     'drawPenSize',
     'drawOpacity',
   ]
@@ -196,19 +198,23 @@ test('constructor options are clamped exactly like their setters', () => {
   expect(mismatches).toEqual([])
 })
 
-test('a document cannot set graph line or draw settings out of range', async () => {
+test('a document cannot set ruler units, graph line or draw settings out of range', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   const out: number[][] = []
-  for (const bad of [-3, 1e9]) {
+  for (const bad of [Number.NaN, -3, 1e9]) {
     // Bypass the setters to write a document holding the bad values.
     const m = nv.model
+    m.ui.rulerUnits = 'bad' as RulerUnits
     m.ui.graph.lineWidth = bad
     m.ui.graph.lineAlpha = bad
-    m.draw.penSize = bad
-    m.draw.opacity = bad
-    m.draw.clickToSegmentTolerance = bad
+    // The draw setters pass NaN through, so test them with finite values only.
+    const drawBad = Number.isNaN(bad) ? 0.5 : bad
+    m.draw.penSize = drawBad
+    m.draw.opacity = drawBad
+    m.draw.clickToSegmentTolerance = drawBad
     const doc = nv.serializeDocument()
     await nv.loadDocument(documentFile(doc, 'bad.nvd'))
+    expect(nv.rulerUnits).toBe('auto')
     out.push([
       nv.graphLineWidth,
       nv.graphLineAlpha,
@@ -218,6 +224,7 @@ test('a document cannot set graph line or draw settings out of range', async () 
     ])
   }
   expect(out).toEqual([
+    [1, 1, 1, 0.5, 0.5],
     [0, 0, 1, 0, 0],
     [8, 1, 1e9, 1, 1],
   ])
@@ -226,4 +233,12 @@ test('a document cannot set graph line or draw settings out of range', async () 
 test('setting graphLineWidth on one instance leaves new instances at the default', () => {
   new NiiVue({ backend: 'webgl2' }).graphLineWidth = 3
   expect(new NiiVue({ backend: 'webgl2' }).graphLineWidth).toBe(1)
+})
+
+test('a hand-written ui.graph with null or missing line keys loads the defaults', async () => {
+  const nv = new NiiVue({ backend: 'webgl2', graphLineWidth: 3 })
+  const doc = NVDocument.deserialize(nv.serializeDocument())
+  const hand = { ...doc, ui: { ...doc.ui, graph: { lineWidth: null } } }
+  await nv.loadDocument(documentFile(JSON.stringify(hand), 'hand.nvd'))
+  expect([nv.graphLineWidth, nv.graphLineAlpha]).toEqual([1, 1])
 })

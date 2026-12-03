@@ -130,6 +130,7 @@ export default class NVGlview {
   legendLayout: import('@/view/NVLegend').LegendLayout | null
   graphLayout: NVGraph.GraphLayout | null
   isBusy: boolean
+  private _renderRetryPending = false
   meshPipelines: Record<string, boolean>
   volumeRenderer: VolumeRenderer
   lineRenderer: GlLineRenderer
@@ -628,7 +629,14 @@ export default class NVGlview {
     // streaming loop against a dead context.
     if (this._contextLost || gl.isContextLost()) return false
     if (this.isBusy) {
-      requestAnimationFrame(() => this.render())
+      // One retry chain per view: each busy render() otherwise starts its own.
+      if (!this._renderRetryPending) {
+        this._renderRetryPending = true
+        requestAnimationFrame(() => {
+          this._renderRetryPending = false
+          this.render()
+        })
+      }
       return false
     }
     const isCinematicMode = syncVolumeFrameState(

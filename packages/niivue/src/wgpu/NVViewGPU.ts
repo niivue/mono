@@ -175,6 +175,7 @@ export default class NVView {
   // volume's CPU plane pick (view/planeVisibility.ts). Null without a drawing.
   private _drawingPickGrid: RgbaGrid | null = null
   private _destroyed = false
+  private _renderRetryPending = false
   context: GPUCanvasContext | null
   preferredCanvasFormat: GPUTextureFormat
   msaaTexture: GPUTexture | null
@@ -864,7 +865,14 @@ export default class NVView {
     if (!this.canvas.parentNode) return false
     const device = this.device
     if (this.isBusy || !this.fontRenderer.isReady) {
-      requestAnimationFrame(() => this.render())
+      // One retry chain per view: each busy render() otherwise starts its own.
+      if (!this._renderRetryPending) {
+        this._renderRetryPending = true
+        requestAnimationFrame(() => {
+          this._renderRetryPending = false
+          this.render()
+        })
+      }
       return false
     }
     // Off-screen after viewport transform: skip render pass entirely. Sibling instances

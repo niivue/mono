@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test'
-import { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
+import NiiVue, { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -882,5 +882,30 @@ describe('list_slide_annotations and edit_slide_annotations', () => {
     expect(() =>
       markHandlers(hostOf(baseView())).list_slide_annotations({}),
     ).toThrow('This page has no slide annotations.')
+  })
+})
+
+describe('anchorMM', () => {
+  it('lets an agent move a listed shape by its slicePosition', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, edit_measurements, list_annotations } =
+      markHandlers(hostOf(nv as unknown as View))
+    // A core-drawn shape stores its anchor, as edit_measurements add does.
+    edit_annotations({
+      action: 'add',
+      annotation: note('r', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    edit_measurements({ action: 'add', start_mm: [0, 0, 0], end_mm: [5, 0, 0] })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({
+      action: 'replace',
+      ids: listed.map((a) => a.id),
+      annotations: listed.map((a) => ({ ...a, slicePosition: 20 })),
+    })
+    for (const a of nv.annotations)
+      expect([a.slicePosition, a.anchorMM]).toEqual([20, undefined])
   })
 })

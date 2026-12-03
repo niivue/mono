@@ -228,7 +228,9 @@ function describeMeasurement(a: Annotation) {
 
 /** An annotation as the tools report it, its polygons left out unless asked. */
 function describeAnnotation(a: Annotation, full: boolean) {
-  const { polygons, ...rest } = a
+  // A stored anchor would pin a replaced copy to its old slice whatever its
+  // slicePosition says; without one NiiVue places it by slicePosition.
+  const { polygons, anchorMM: _anchorMM, ...rest } = a
   return {
     ...rest,
     slice: nameFor(SLICE_TYPES, a.sliceType),

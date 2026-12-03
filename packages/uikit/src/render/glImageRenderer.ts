@@ -5,38 +5,52 @@
 import type { UIKitBox } from '../rect'
 import { linkProgram } from './glUtil'
 import { GL_IMAGE_FRAG, GL_IMAGE_VERT } from './shaders'
+import { shared } from './shared'
 
 export type UIKitImageSource = ImageBitmap | OffscreenCanvas | HTMLCanvasElement
 
+interface GlImageProgram {
+  program: WebGLProgram
+  // Empty VAO: the quad comes from gl_VertexID, and the host's bound VAO must not leak in.
+  vao: WebGLVertexArrayObject | null
+  uCanvasSize: WebGLUniformLocation | null
+  uBox: WebGLUniformLocation | null
+  uImage: WebGLUniformLocation | null
+}
+
+const programs = new WeakMap<
+  WebGL2RenderingContext,
+  Map<string, GlImageProgram>
+>()
+
+function imageProgram(gl: WebGL2RenderingContext): GlImageProgram {
+  return shared(programs, gl, 'image', () => {
+    const program = linkProgram(gl, GL_IMAGE_VERT, GL_IMAGE_FRAG, 'image')
+    return {
+      program,
+      vao: gl.createVertexArray(),
+      uCanvasSize: gl.getUniformLocation(program, 'canvasSize'),
+      uBox: gl.getUniformLocation(program, 'box'),
+      uImage: gl.getUniformLocation(program, 'image'),
+    }
+  })
+}
+
 export class GlImageRenderer {
   private gl: WebGL2RenderingContext | null = null
-  private program: WebGLProgram | null = null
-  // Empty VAO: the quad comes from gl_VertexID, and the host's bound VAO must not leak in.
-  private vao: WebGLVertexArrayObject | null = null
   private texture: WebGLTexture | null = null
   private source: UIKitImageSource | null = null
   private version = -1
-  private uCanvasSize: WebGLUniformLocation | null = null
-  private uBox: WebGLUniformLocation | null = null
-  private uImage: WebGLUniformLocation | null = null
-
-  private ensure(gl: WebGL2RenderingContext): void {
-    if (this.gl === gl && this.program) return
-    if (this.gl && this.gl !== gl) this.destroy()
-    const program = linkProgram(gl, GL_IMAGE_VERT, GL_IMAGE_FRAG, 'image')
-    this.gl = gl
-    this.program = program
-    this.vao = gl.createVertexArray()
-    this.uCanvasSize = gl.getUniformLocation(program, 'canvasSize')
-    this.uBox = gl.getUniformLocation(program, 'box')
-    this.uImage = gl.getUniformLocation(program, 'image')
-  }
 
   private ensureTexture(
     gl: WebGL2RenderingContext,
     source: UIKitImageSource,
     version: number,
   ): void {
+    if (this.gl && this.gl !== gl) this.destroy()
+    this.gl = gl
+    // A same-canvas restore keeps the context object but kills its textures.
+    if (this.texture && !gl.isTexture(this.texture)) this.texture = null
     if (this.texture && this.source === source && this.version === version)
       return
     this.texture ??= gl.createTexture()
@@ -61,20 +75,20 @@ export class GlImageRenderer {
     width: number,
     height: number,
   ): void {
-    this.ensure(gl)
+    const p = imageProgram(gl)
     this.ensureTexture(gl, source, version)
-    if (!this.program || !this.texture) return
-    gl.useProgram(this.program)
-    gl.uniform2f(this.uCanvasSize, width, height)
-    gl.uniform4f(this.uBox, box.x, box.y, box.width, box.height)
+    if (!this.texture) return
+    gl.useProgram(p.program)
+    gl.uniform2f(p.uCanvasSize, width, height)
+    gl.uniform4f(p.uBox, box.x, box.y, box.width, box.height)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.texture)
-    gl.uniform1i(this.uImage, 0)
+    gl.uniform1i(p.uImage, 0)
     gl.depthMask(false)
     gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-    gl.bindVertexArray(this.vao)
+    gl.bindVertexArray(p.vao)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindVertexArray(null)
     gl.bindTexture(gl.TEXTURE_2D, null)
@@ -82,16 +96,12 @@ export class GlImageRenderer {
     gl.enable(gl.DEPTH_TEST)
   }
 
+  /** Free this renderer's texture; the program is shared. */
   destroy(): void {
     const gl = this.gl
-    if (gl) {
-      if (this.vao) gl.deleteVertexArray(this.vao)
-      if (this.texture) gl.deleteTexture(this.texture)
-      if (this.program) gl.deleteProgram(this.program)
-    }
+    if (gl && this.texture && gl.isTexture(this.texture))
+      gl.deleteTexture(this.texture)
     this.gl = null
-    this.program = null
-    this.vao = null
     this.texture = null
     this.source = null
     this.version = -1

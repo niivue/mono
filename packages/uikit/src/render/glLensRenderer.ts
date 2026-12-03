@@ -12,6 +12,7 @@ import type { UIKitOverlayBounds } from '../hook'
 import type { MagnifierLayout } from '../magnifier'
 import { linkProgram } from './glUtil'
 import { GL_IMAGE_VERT, GL_LENS_FRAG } from './shaders'
+import { forgetOnLoss, shared } from './shared'
 
 interface SceneCopy {
   texture: WebGLTexture | null
@@ -26,21 +27,43 @@ interface SceneCopy {
 }
 const copies = new WeakMap<WebGL2RenderingContext, SceneCopy>()
 
+interface GlLensProgram {
+  program: WebGLProgram
+  // Empty VAO: the quad comes from gl_VertexID, and the host's bound VAO must not leak in.
+  vao: WebGLVertexArrayObject | null
+  u: Record<string, WebGLUniformLocation | null>
+}
+
+const programs = new WeakMap<
+  WebGL2RenderingContext,
+  Map<string, GlLensProgram>
+>()
+
+function lensProgram(gl: WebGL2RenderingContext): GlLensProgram {
+  return shared(programs, gl, 'lens', () => {
+    const program = linkProgram(gl, GL_IMAGE_VERT, GL_LENS_FRAG, 'lens')
+    const u: Record<string, WebGLUniformLocation | null> = {}
+    for (const name of [
+      'canvasSize',
+      'box',
+      'lens',
+      'fill',
+      'imageSize',
+      'imageRect',
+      'image',
+    ])
+      u[name] = gl.getUniformLocation(program, name)
+    return { program, vao: gl.createVertexArray(), u }
+  })
+}
+
 export class GlLensRenderer {
   private gl: WebGL2RenderingContext | null = null
-  private program: WebGLProgram | null = null
-  // Empty VAO: the quad comes from gl_VertexID, and the host's bound VAO must not leak in.
-  private vao: WebGLVertexArrayObject | null = null
   private copy: SceneCopy | null = null
-  private u: Record<string, WebGLUniformLocation | null> = {}
 
   private ensure(gl: WebGL2RenderingContext): void {
-    if (this.gl === gl && this.program) return
     if (this.gl && this.gl !== gl) this.destroy()
-    const program = linkProgram(gl, GL_IMAGE_VERT, GL_LENS_FRAG, 'lens')
     this.gl = gl
-    this.program = program
-    this.vao = gl.createVertexArray()
     let copy = copies.get(gl)
     if (!copy) {
       copy = {
@@ -53,19 +76,13 @@ export class GlLensRenderer {
         users: 0,
       }
       copies.set(gl, copy)
+      // A same-canvas restore keeps the context object but kills the copy's
+      // texture and framebuffer: the next draw makes a new one.
+      forgetOnLoss(gl, () => copies.delete(gl))
     }
+    if (copy === this.copy) return
     copy.users++
     this.copy = copy
-    for (const name of [
-      'canvasSize',
-      'box',
-      'lens',
-      'fill',
-      'imageSize',
-      'imageRect',
-      'image',
-    ])
-      this.u[name] = gl.getUniformLocation(program, name)
   }
 
   private capture(
@@ -159,12 +176,12 @@ export class GlLensRenderer {
     fill: readonly number[],
     frame: object,
   ): void {
+    const { program, vao, u } = lensProgram(gl)
     this.ensure(gl)
-    const { copy, program } = this
-    if (!copy || !program) return
+    const { copy } = this
+    if (!copy) return
     this.capture(gl, bounds, copy, frame)
     if (!copy.texture) return
-    const { u } = this
     const { lens } = layout
     gl.useProgram(program)
     gl.uniform2f(u.canvasSize, bounds.width, bounds.height)
@@ -185,7 +202,7 @@ export class GlLensRenderer {
     gl.depthMask(false)
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.BLEND)
-    gl.bindVertexArray(this.vao)
+    gl.bindVertexArray(vao)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindVertexArray(null)
     gl.enable(gl.BLEND)
@@ -194,21 +211,17 @@ export class GlLensRenderer {
     gl.enable(gl.DEPTH_TEST)
   }
 
+  /** Release this renderer's share of the scene copy; the program is shared. */
   destroy(): void {
     const gl = this.gl
-    if (gl) {
-      if (this.vao) gl.deleteVertexArray(this.vao)
-      if (this.program) gl.deleteProgram(this.program)
-      const copy = this.copy
-      if (copy && --copy.users === 0) {
-        if (copy.texture) gl.deleteTexture(copy.texture)
-        if (copy.fbo) gl.deleteFramebuffer(copy.fbo)
-        copies.delete(gl)
-      }
+    const copy = this.copy
+    // A copy forgotten on context loss died with it, and may have a successor.
+    if (gl && copy && --copy.users === 0 && copies.get(gl) === copy) {
+      if (copy.texture) gl.deleteTexture(copy.texture)
+      if (copy.fbo) gl.deleteFramebuffer(copy.fbo)
+      copies.delete(gl)
     }
     this.gl = null
-    this.program = null
-    this.vao = null
     this.copy = null
   }
 }

@@ -7,7 +7,7 @@ import type { UIKitAtlasSource } from './glTextRenderer'
 // A restored WebGL context keeps its object but none of its resources, so a
 // context's entries are forgotten when it is lost. (A lost GPU device is
 // replaced by a new one, so its entries just go unused.)
-function forgetOnLoss(owner: object, forget: () => void): void {
+export function forgetOnLoss(owner: object, forget: () => void): void {
   const canvas = (owner as { canvas?: EventTarget }).canvas
   canvas?.addEventListener?.('webglcontextlost', forget, { once: true })
 }

@@ -117,3 +117,36 @@ test('magnifier lenses blit into a live scene copy after a same-canvas context r
   b.destroy()
   expect(calls.deleteFramebuffer).toBe(1)
 })
+
+test('a stale renderer destroyed after a restore leaves a live neighbour intact', () => {
+  const { gl, calls, live, bound, lose } = fakeGl()
+  const atlas = { width: 8, height: 8 } as unknown as ImageBitmap
+  const source = { width: 4, height: 4 } as unknown as HTMLCanvasElement
+  const glyphs = new Float32Array(16)
+  const box = { x: 0, y: 0, width: 10, height: 10 }
+  const textA = new GlTextRenderer()
+  const textB = new GlTextRenderer()
+  const imageA = new GlImageRenderer()
+  const imageB = new GlImageRenderer()
+  const drawB = () => {
+    textB.draw(gl, atlas, glyphs, 1, 100, 100)
+    expect(live.has(bound.drawnWith as object)).toBe(true)
+    imageB.draw(gl, source, 0, box, 100, 100)
+    expect(live.has(bound.drawnWith as object)).toBe(true)
+  }
+  textA.draw(gl, atlas, glyphs, 1, 100, 100)
+  imageA.draw(gl, source, 0, box, 100, 100)
+  drawB()
+  lose()
+  drawB()
+  const created = calls.createTexture
+  // A's texture and atlas hold died with the context: nothing to delete.
+  textA.destroy()
+  imageA.destroy()
+  expect(calls.deleteTexture).toBeUndefined()
+  drawB()
+  expect(calls.createTexture).toBe(created)
+  textB.destroy()
+  imageB.destroy()
+  expect(calls.deleteTexture).toBe(2)
+})

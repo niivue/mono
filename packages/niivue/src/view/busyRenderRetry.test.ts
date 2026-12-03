@@ -70,4 +70,39 @@ for (const [name, View] of [
     await Promise.resolve()
     expect(queued.length).toBe(1)
   })
+
+  test(`${name} drains a stream with one frame in flight, then stops`, async () => {
+    const queued = captureRaf()
+    let remaining = 5
+    const renderer = {
+      fadeActive: false,
+      pumpChunkUploads: async () =>
+        remaining > 0 ? (remaining--, true) : false,
+      chunkStreamCounts: () => ({ pending: remaining, inFlight: 0 }),
+    }
+    const view = Object.assign(Object.create(View.prototype), {
+      volumeRenderer: renderer,
+    })
+    // Stand-in for render(): its tail is the pump, which is all this loop needs.
+    view.render = () => {
+      view._pumpChunkStream()
+      return true
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+    view.render()
+    view.render()
+    await settle()
+    let frames = 0
+    while (queued.length > 0 && frames < 50) {
+      expect(queued.length).toBe(1)
+      queued.shift()?.(0)
+      // An external drawScene in the same frame must not fork a second chain.
+      view.render()
+      frames++
+      await settle()
+    }
+    expect(remaining).toBe(0)
+    expect(queued.length).toBe(0)
+    expect(frames).toBeLessThan(10)
+  })
 }

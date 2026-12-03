@@ -417,7 +417,20 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(`There is no annotation with the id "${unknown}".`)
           view.replaceAnnotations(
             ids,
-            given.map((g) => annotationFrom(g as Record<string, unknown>)),
+            given.map((g) => {
+              const made = annotationFrom(g as Record<string, unknown>)
+              const old = annotations().find((a) => a.id === made.id)
+              // The listing omits a stored anchor (exact on tilted slices);
+              // keep it unless the copy moved to another slice.
+              if (
+                !made.anchorMM &&
+                old?.anchorMM &&
+                old.sliceType === made.sliceType &&
+                old.slicePosition === made.slicePosition
+              )
+                made.anchorMM = old.anchorMM
+              return made
+            }),
             flag(params, 'is_undoable') ?? false,
           )
           break

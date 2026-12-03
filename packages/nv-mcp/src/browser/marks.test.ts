@@ -1,5 +1,9 @@
 import { describe, expect, it, mock } from 'bun:test'
-import NiiVue, { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
+import NiiVue, {
+  generateShape,
+  measureAnnotation,
+  NVSlideAnnotations,
+} from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -907,5 +911,37 @@ describe('anchorMM', () => {
     })
     for (const a of nv.annotations)
       expect([a.slicePosition, a.anchorMM]).toEqual([20, undefined])
+  })
+
+  it('keeps a stored anchor when a replace leaves the slice alone', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, list_annotations } = markHandlers(
+      hostOf(nv as unknown as View),
+    )
+    // An ellipse drawn from a click at the origin on a tilted slice: its
+    // outline's first point at slicePosition lies off that plane.
+    const [start, end] = [
+      { x: 0, y: 0 },
+      { x: 15, y: 20 },
+    ]
+    edit_annotations({
+      action: 'add',
+      annotation: note('e', {
+        slicePosition: 0,
+        anchorMM: [0, 0, 0],
+        polygons: generateShape('ellipse', start, end, 1),
+        shape: { type: 'ellipse', start, end },
+      }),
+    })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({
+      action: 'replace',
+      ids: ['e'],
+      annotations: listed.map((a) => ({ ...a, label: 2 })),
+    })
+    expect(nv.annotations[0]).toMatchObject({ label: 2, anchorMM: [0, 0, 0] })
   })
 })

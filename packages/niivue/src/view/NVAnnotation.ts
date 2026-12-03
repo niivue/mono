@@ -72,11 +72,27 @@ function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
   return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
 }
 
-export function computeTolerance(model: NVModel): number {
+/**
+ * Half a voxel: along `planeNormal` (a slice's depth, so a shape shows on the
+ * one slice it was drawn on, as isOnSliceOf merges), else the largest voxel
+ * side (an in-plane distance).
+ */
+export function computeTolerance(
+  model: NVModel,
+  planeNormal?: ArrayLike<number>,
+): number {
   const vol = model.getVolumes()[0]
   if (!vol?.pixDimsRAS) return 0.5
   const pd = vol.pixDimsRAS
-  return Math.max(pd[1], pd[2], pd[3]) * 0.5
+  if (!planeNormal) return Math.max(pd[1], pd[2], pd[3]) * 0.5
+  // Reduces to pd[depth axis] on an axis-aligned tile; blends them when tilted.
+  return (
+    Math.hypot(
+      planeNormal[0] * pd[1],
+      planeNormal[1] * pd[2],
+      planeNormal[2] * pd[3],
+    ) * 0.5
+  )
 }
 
 const CURSOR_SEGMENTS = 32
@@ -86,7 +102,6 @@ function buildBrushCursor(
   screenSlices: SliceTile[],
   buildLine: BuildLineFn,
   strokeLines: LineData[],
-  tolerance: number,
 ): void {
   const cursor = model._annotationCursor
   if (!cursor) return
@@ -107,7 +122,7 @@ function buildBrushCursor(
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
-    if (!isOnSlice(mm, pn, pp, tolerance)) continue
+    if (!isOnSlice(mm, pn, pp, computeTolerance(model, pn))) continue
 
     // Generate circle points in mm-space on the slice plane
     const circleCanvas: [number, number][] = []
@@ -153,7 +168,6 @@ function buildSelectionHandles(
   fillIndices: number[],
   strokeLines: LineData[],
   startOffset: number,
-  tolerance: number,
   dpr: number,
 ): number {
   const sel = model._annotationSelection
@@ -170,7 +184,7 @@ function buildSelectionHandles(
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
-    if (!isOnSlice(anchor, pn, pp, tolerance)) continue
+    if (!isOnSlice(anchor, pn, pp, computeTolerance(model, pn))) continue
     // A text box panned out of its tile is hidden (see projection): so are its handles.
     if (
       ann.shape.type === 'text' &&
@@ -409,7 +423,6 @@ export function buildAnnotationRenderData(
   font: RulerFont | undefined,
   dpr: number,
 ): AnnotationRenderData | null {
-  const tolerance = computeTolerance(model)
   const allFillVerts: number[] = []
   const allFillIndices: number[] = []
   const strokeLines: LineData[] = []
@@ -597,7 +610,7 @@ export function buildAnnotationRenderData(
   }
 
   // Brush cursor circle
-  buildBrushCursor(model, screenSlices, buildLine, strokeLines, tolerance)
+  buildBrushCursor(model, screenSlices, buildLine, strokeLines)
 
   // Selection handles for shape annotations
   buildSelectionHandles(
@@ -608,7 +621,6 @@ export function buildAnnotationRenderData(
     allFillIndices,
     strokeLines,
     vertexOffset,
-    tolerance,
     dpr,
   )
 
@@ -705,12 +717,12 @@ function projectAnnotations(
   if (annotations.length === 0) return shapes
   const unit = sceneUnit(model).label
   const cal = model.annotationCalibration
-  const tolerance = computeTolerance(model)
   const anchors = annotations.map(getAnchorMM)
   for (const [tileIndex, tile] of screenSlices.entries()) {
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
+    const tolerance = computeTolerance(model, pn)
     const project = (
       pt: AnnotationPoint,
       sliceType: number,

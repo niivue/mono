@@ -234,7 +234,7 @@ function handleUnderPointer(
     !at
   )
     return null
-  const tolerance = computeTolerance(ctrl.model)
+  const tolerance = computeTolerance(ctrl.model, planeNormal)
   const radius = GRAB_PX * ctrl.effectiveDevicePixelRatio
   const depth = planePoint[sliceTypeDim(tile.axCorSag)] as number
   // The selected shape first: its handles win where shapes overlap.
@@ -2356,7 +2356,10 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          const selTolerance = computeTolerance(ctrl.model)
+          const selTolerance = computeTolerance(
+            ctrl.model,
+            selTile?.planeNormal,
+          )
           // Check control point hit on current selection, on this tile's plane and depth
           if (ctrl.model._annotationSelection) {
             const cpIdx = Annotation.hitTestControlPoint(
@@ -3146,7 +3149,10 @@ export function initInteraction(ctrl: NiiVue): void {
                 const eraseTile = (ctrl.view?.screenSlices ?? [])[
                   ctrl.activeTileHit?.tileIndex
                 ]
-                const eraseTolerance = computeTolerance(ctrl.model)
+                const eraseTolerance = computeTolerance(
+                  ctrl.model,
+                  eraseTile?.planeNormal,
+                )
                 // The brush reaches its path's bounds plus its radius. A
                 // polygon beyond that is not clipped, and an annotation with
                 // none clipped keeps its identity, so the commit does not

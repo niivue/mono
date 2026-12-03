@@ -29,16 +29,6 @@ import type {
   SlicePointerEvent,
 } from './types'
 
-// ============================================================
-// Internal event names used for high-level slice pointer events
-// ============================================================
-
-const _SLICE_EVENTS = new Set<string>([
-  'slicePointerMove',
-  'slicePointerUp',
-  'slicePointerLeave',
-])
-
 type AnyListener = (...args: unknown[]) => void
 
 // ============================================================

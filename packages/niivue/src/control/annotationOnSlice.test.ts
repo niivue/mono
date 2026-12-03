@@ -1,7 +1,8 @@
-// An annotation is drawn and pressable on the same slices (lane-annotation 2).
+// An annotation is drawn and pressable on the same slices (lane-annotation 1, 2).
 import { expect, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
 import NiiVue from '@/NVControl'
+import { applyDocumentToModel } from '@/NVDocument'
 import type { VectorAnnotation } from '@/NVTypes'
 import {
   computeTolerance,
@@ -110,6 +111,68 @@ function drawnAndGrabbed(
     globalThis.window = savedWindow
   }
 }
+
+// Axial tile through the origin, tilted 10 deg about x.
+const tilt = (10 * Math.PI) / 180
+const tiltedAxial: Tile = {
+  axCorSag: 0,
+  mvpMatrix: mat4.create(),
+  planeNormal: [0, Math.sin(tilt), Math.cos(tilt)],
+  planePoint: [0, 0, 0],
+  leftTopWidthHeight: [0, 0, 100, 100],
+}
+
+test('B7: a shape off a tilted plane is neither drawn nor grabbed', () => {
+  // Its outline starts at y = 20: 20 sin 10 = 3.47 mm off the plane.
+  const ann = line(0, 0, { x: 0, y: 20 })
+  const pushed = (nv: NiiVue) => nv.model.annotations.push(ann)
+  expect(drawnAndGrabbed(tiltedAxial, ann, undefined, pushed)).toEqual({
+    isDrawn: false,
+    isGrabbed: false,
+  })
+})
+
+test('B7: a shape on a tilted plane by its outline is drawn and grabbed', () => {
+  // slicePosition puts its first outline point on the plane.
+  const ann = line(0, -20 * Math.tan(tilt), { x: 0, y: 20 })
+  const pushed = (nv: NiiVue) => nv.model.annotations.push(ann)
+  expect(drawnAndGrabbed(tiltedAxial, ann, undefined, pushed)).toEqual({
+    isDrawn: true,
+    isGrabbed: true,
+  })
+})
+
+test('B7: addAnnotation and loadAnnotationsJSON fill anchorMM', () => {
+  const added = line(0, 0, { x: 0, y: 20 })
+  drawnAndGrabbed(tiltedAxial, added)
+  expect(added.anchorMM).toEqual([0, 20, 0])
+  const json = JSON.stringify([line(0, 0, { x: 0, y: 20 })])
+  const load = (nv: NiiVue) => {
+    nv.loadAnnotationsJSON(json)
+    expect(nv.annotations[0]?.anchorMM).toEqual([0, 20, 0])
+  }
+  expect(drawnAndGrabbed(tiltedAxial, added, undefined, load)).toEqual({
+    isDrawn: false,
+    isGrabbed: false,
+  })
+})
+
+test('B7: replaceAnnotations and document load fill anchorMM', () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  nv.drawScene = () => {}
+  const replaced = line(0, 0, { x: 0, y: 20 })
+  nv.replaceAnnotations([], [replaced])
+  expect(replaced.anchorMM).toEqual([0, 20, 0])
+  // A probe is placed at its point, not its dot's rim.
+  const probe = line(0, 3, { x: 1, y: 2 })
+  probe.shape = {
+    type: 'measurePoint',
+    start: { x: 1, y: 2 },
+    end: { x: 1, y: 2 },
+  }
+  applyDocumentToModel(nv.model, { annotations: [probe] } as never)
+  expect(nv.annotations[0]?.anchorMM).toEqual([1, 2, 3])
+})
 
 // Coronal tile at depth y; the view looks along y, so in-plane z is screen y.
 const coronalAt = (y: number): Tile => ({

@@ -37,6 +37,7 @@ import {
   isBoxTool,
 } from './shapes'
 import {
+  isAnnotationOnPlane,
   isOnSlice,
   mmToSlice2D,
   slice2DToMM,
@@ -65,6 +66,7 @@ export {
   gridToSlice2D,
   hitTestControlPoint,
   isAnnotationErased,
+  isAnnotationOnPlane,
   isBoxTool,
   isMeasureTool,
   isOnSlice,

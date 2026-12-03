@@ -189,17 +189,21 @@ function startResize(
   startAnnotationDrag(ctrl, evt)
 }
 
-// Is `ann` on the slice `tile` shows: its anchor on the tile's plane, else its
-// stored depth near `depth` (the pressed slice's position).
+// Is `ann` on the slice `tile` shows, as the renderer decides; a tile with no
+// plane falls back to the pressed slice's position `depth`.
 function isOnTile(
   ann: VectorAnnotation,
   tile: NVSliceLayout.SliceTile | undefined,
   depth: number,
   tolerance: number,
 ): boolean {
-  const anchor = ann.anchorMM
-  return anchor && tile?.planeNormal && tile.planePoint
-    ? Annotation.isOnSlice(anchor, tile.planeNormal, tile.planePoint, tolerance)
+  return tile?.planeNormal && tile.planePoint
+    ? Annotation.isAnnotationOnPlane(
+        ann,
+        tile.planeNormal,
+        tile.planePoint,
+        tolerance,
+      )
     : Math.abs(ann.slicePosition - depth) <= tolerance
 }
 

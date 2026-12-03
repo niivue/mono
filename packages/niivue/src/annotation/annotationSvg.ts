@@ -15,8 +15,10 @@
 
 import type { UIKitFontMetrics } from '@niivue/uikit'
 import { textOf, textScaleOf } from '@/annotation/shapes'
+import { isAnnotationOnPlane } from '@/annotation/sliceProjection'
 import { ubuntu } from '@/assets/fonts/ubuntu'
 import { log } from '@/logger'
+import { sliceTypeDim } from '@/NVConstants'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
 
@@ -161,13 +163,21 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
     )
     depth = undefined
   }
+  // The axis-aligned plane at `depth`, tested as the renderer tests a tile.
+  const planeNormal = [0, 0, 0]
+  const planePoint = [0, 0, 0]
+  if (depth !== undefined && sliceType !== undefined) {
+    planeNormal[sliceTypeDim(sliceType)] = 1
+    planePoint[sliceTypeDim(sliceType)] = depth
+  }
 
   const selected = annotations.filter(
     (a) =>
       (sliceType === undefined || a.sliceType === sliceType) &&
       // Text is laid out from its anchor, so it needs no region polygons.
       (a.polygons.length > 0 || (a.shape?.type === 'text' && !!a.shape.end)) &&
-      (depth === undefined || Math.abs(a.slicePosition - depth) <= tolerance),
+      (depth === undefined ||
+        isAnnotationOnPlane(a, planeNormal, planePoint, tolerance)),
   )
 
   // One panel per slice plane, in ascending plane order.

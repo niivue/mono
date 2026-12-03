@@ -10,7 +10,11 @@ import type {
 import { voxelIntensity } from '@/volume/utils'
 import { clipperRegionArea } from './clipper'
 import { constrainCircleEnd, isAnnotationErased, isCircleTool } from './shapes'
-import { IN_PLANE_AXES, mmToSlice2D, slice2DToMM } from './sliceProjection'
+import {
+  annotationAnchorMM,
+  IN_PLANE_AXES,
+  mmToSlice2D,
+} from './sliceProjection'
 
 export function isMeasureTool(tool: AnnotationTool): boolean {
   return (
@@ -194,17 +198,12 @@ function intactEllipse(
 
 /** The voxel plane an annotation lies on, and its slice-2D -> voxel map. */
 function annotationPlane(annotation: VectorAnnotation, volume: NVImage) {
-  const firstPt = annotation.polygons[0]?.outer[0]
-  if (!firstPt) return null
+  if (!annotation.polygons[0]?.outer[0]) return null
   // The anchor the renderer places the ROI by (a tilted plane's depth varies
   // across the outline).
   const sliceType = annotation.sliceType
-  const depthVox = voxelLayer(
-    volume,
-    sliceType,
-    annotation.anchorMM ??
-      slice2DToMM(firstPt, annotation.slicePosition, sliceType),
-  )
+  const anchor = annotationAnchorMM(annotation)
+  const depthVox = anchor && voxelLayer(volume, sliceType, anchor)
   return depthVox === null ? null : voxelPlane(volume, sliceType, depthVox)
 }
 
@@ -480,8 +479,7 @@ export function computeAnnotationStats(
       angle: annotation.stats?.angle ?? shapeAngle(shape),
     }
 
-  const firstPt = annotation.polygons[0]?.outer[0]
-  if (!firstPt) return null
+  if (!annotation.polygons[0]?.outer[0]) return null
 
   const sliceType = annotation.sliceType
   const depthDim = sliceTypeDim(sliceType)
@@ -500,9 +498,8 @@ export function computeAnnotationStats(
   if (!mm2vox) return null
   const tmpVec = vec4.create()
   const isPoint = shape.type === 'measurePoint'
-  const mm0 =
-    annotation.anchorMM ??
-    slice2DToMM(firstPt, annotation.slicePosition, sliceType)
+  const mm0 = annotationAnchorMM(annotation)
+  if (!mm0) return null
   vec4.transformMat4(
     tmpVec,
     vec4.set(tmpVec, mm0[0], mm0[1], mm0[2], 1),

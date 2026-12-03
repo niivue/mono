@@ -1,4 +1,5 @@
 import { decode, encode } from 'cbor-x'
+import { fillAnchorMM } from '@/annotation/sliceProjection'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import {
   assertCborFitsInput,
@@ -1020,6 +1021,7 @@ export function applyDocumentToModel(
 
   // Restore annotations (v7+); clear if not present to avoid stale state
   model.annotations = doc.annotations ?? []
+  fillAnchorMM(model.annotations)
 
   // Restore signals (data is embedded, so no async fetch is needed). Route each
   // through addSignal so unique-id handling and graph-cache invalidation run (a

@@ -7,6 +7,7 @@ import {
 import { type vec3, vec4 } from 'gl-matrix'
 import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
+  annotationAnchorMM,
   isOnSlice,
   mmToSlice2D,
   slice2DToMM,
@@ -56,20 +57,6 @@ export type AnnotationRenderData = {
 function isInTile(x: number, y: number, ltwh: number[]): boolean {
   const [tx, ty, tw, th] = ltwh
   return x >= tx && x <= tx + tw && y >= ty && y <= ty + th
-}
-
-/**
- * Get the anchor mm point for an annotation, used for isOnSlice checks.
- * Prefers the stored anchorMM (correct for sheared volumes), falls back
- * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
- */
-function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
-  if (ann.anchorMM) return ann.anchorMM
-  // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
-  const pt =
-    ann.shape?.type === 'text' ? ann.shape.end : ann.polygons[0]?.outer[0]
-  if (!pt) return null
-  return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
 }
 
 /**
@@ -176,7 +163,7 @@ function buildSelectionHandles(
   if (!ann?.shape || model.annotationIsHidden?.(ann)) return startOffset
   const handleSize = 4 * dpr // canvas pixels
   let offset = startOffset
-  const anchor = getAnchorMM(ann)
+  const anchor = annotationAnchorMM(ann)
   if (!anchor) return startOffset
 
   for (const [tileIndex, tile] of screenSlices.entries()) {
@@ -717,7 +704,7 @@ function projectAnnotations(
   if (annotations.length === 0) return shapes
   const unit = sceneUnit(model).label
   const cal = model.annotationCalibration
-  const anchors = annotations.map(getAnchorMM)
+  const anchors = annotations.map(annotationAnchorMM)
   for (const [tileIndex, tile] of screenSlices.entries()) {
     const plane = tilePlane(tile)
     if (!plane) continue

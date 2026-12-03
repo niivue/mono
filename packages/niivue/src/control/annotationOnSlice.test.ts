@@ -1,7 +1,8 @@
 // An annotation is drawn and pressable on the same slices (lane-annotation 1, 2).
 import { expect, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
-import { annotationAnchorMM } from '@/annotation/sliceProjection'
+import { annotationAnchorMM, isOnSlice } from '@/annotation/sliceProjection'
+import { slicePlaneEquation } from '@/math/NVTransforms'
 import NiiVue from '@/NVControl'
 import type { VectorAnnotation } from '@/NVTypes'
 import {
@@ -210,6 +211,23 @@ test('B8: tolerance is half a voxel along the tile depth', () => {
   expect(computeTolerance(model, [0, 1, 0])).toBeCloseTo(0.5)
   expect(computeTolerance(model, [0, 0, 1])).toBeCloseTo(2.5)
   expect(computeTolerance(model)).toBe(2.5)
+})
+
+test('B8: a turned 0.5 x 0.5 x 5 coronal shape shows on one coronal layer', () => {
+  for (const deg of [20, 30]) {
+    const vol = fakeVolume([3, 0.5, 0.5, 5], deg, [3, 256, 256, 30])
+    const layer = (k: number) =>
+      slicePlaneEquation(vol.frac2mm, 1, (k + 0.5) / 256)
+    const drawn = layer(128)
+    const tol = computeTolerance(vol as never, drawn?.normal)
+    let shown = 0
+    for (let k = 120; k <= 137; k++) {
+      const tile = layer(k)
+      if (drawn && tile && isOnSlice(drawn.point, tile.normal, tile.point, tol))
+        shown++
+    }
+    expect(shown).toBe(1)
+  }
 })
 
 test('B8: on 1x1x5 voxels a coronal shape shows on one coronal slice', () => {

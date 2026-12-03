@@ -71,15 +71,22 @@ export function computeTolerance(
   const vol = model.getVolumes()[0]
   if (!vol?.pixDimsRAS) return 0.5
   const pd = vol.pixDimsRAS
-  if (!planeNormal) return Math.max(pd[1], pd[2], pd[3]) * 0.5
-  // Reduces to pd[depth axis] on an axis-aligned tile; blends them when tilted.
-  return (
-    Math.hypot(
-      planeNormal[0] * pd[1],
-      planeNormal[1] * pd[2],
-      planeNormal[2] * pd[3],
-    ) * 0.5
-  )
+  const m = model.mm2tex
+  const dims = vol.dimsRAS
+  if (!planeNormal || !m || !dims) return Math.max(pd[1], pd[2], pd[3]) * 0.5
+  // Voxel index d = g·mm + c (g = row d of mm2tex times dims[d]) steps g·n per
+  // mm along n, so its layers lie 1/|g·n| apart; use the axis most along n.
+  let step = 0
+  let bestCos = -1
+  for (let d = 0; d < 3; d++) {
+    const g = [m[d], m[4 + d], m[8 + d]].map((v) => v * dims[d + 1])
+    const gn = Math.abs(
+      g[0] * planeNormal[0] + g[1] * planeNormal[1] + g[2] * planeNormal[2],
+    )
+    const cos = gn / Math.hypot(g[0], g[1], g[2])
+    if (cos > bestCos) [bestCos, step] = [cos, gn]
+  }
+  return 0.5 / step
 }
 
 const CURSOR_SEGMENTS = 32

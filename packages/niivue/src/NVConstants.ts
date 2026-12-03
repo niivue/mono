@@ -702,7 +702,7 @@ export function normalizeSettings(m: {
   // A document's ui.graph may be partial or not an object at all.
   ui.graph = {
     ...UI_DEFAULTS.graph,
-    ...(typeof ui.graph === 'object' && ui.graph),
+    ...(typeof ui.graph === 'object' && !Array.isArray(ui.graph) && ui.graph),
   }
   // JSON writes NaN as null.
   ui.graph.lineWidth = clampFinite(

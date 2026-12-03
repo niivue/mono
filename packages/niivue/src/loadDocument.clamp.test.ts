@@ -255,12 +255,12 @@ test('a hand-written ui.graph with null or missing line keys loads the defaults'
 
 test('a document whose ui.graph is not an object loads with default graph settings', async () => {
   const out: unknown[] = []
-  for (const bad of [null, 5, 'x']) {
+  for (const bad of [null, 5, 'x', [7, 8]]) {
     const nv = new NiiVue({ backend: 'webgl2' })
     // Bypass the setters to write a document holding the bad value.
     nv.model.ui.graph = bad as unknown as typeof nv.model.ui.graph
     await nv.loadDocument(documentFile(nv.serializeDocument(), 'graph.nvd'))
     out.push(nv.model.ui.graph)
   }
-  expect(out).toEqual(Array(3).fill(UI_DEFAULTS.graph))
+  expect(out).toEqual(Array(4).fill(UI_DEFAULTS.graph))
 })

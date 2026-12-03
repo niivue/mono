@@ -6,12 +6,26 @@
 // draw would overwrite the first's glyphs before the pass runs.
 
 import { FLOATS_PER_GLYPH } from '../text/layout'
-import { AtlasCache } from './atlasCache'
 import type { UIKitAtlasSource } from './glTextRenderer'
 import { WGSL_TEXT } from './shaders'
+import { AtlasCache, shared } from './shared'
 import { overlayPipeline } from './wgpuUtil'
 
 const BYTES_PER_GLYPH = FLOATS_PER_GLYPH * 4
+
+// Pipeline and sampler are shared per device and pass format; each renderer
+// keeps its own buffers, as a pass runs its draws together.
+const pipelines = new WeakMap<
+  GPUDevice,
+  Map<
+    string,
+    {
+      bindLayout: GPUBindGroupLayout
+      pipeline: GPURenderPipeline
+      sampler: GPUSampler
+    }
+  >
+>()
 
 const atlases = new AtlasCache<GPUDevice, GPUTexture>(
   (device, atlas) => {
@@ -57,35 +71,41 @@ export class WgpuTextRenderer {
     if (this.device && this.device !== device) this.destroy()
     this.device = device
     this.key = key
-    this.sampler ??= device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-    })
     this.paramsBuffer ??= device.createBuffer({
       size: 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    const stages = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT
-    this.bindLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: stages, buffer: { type: 'uniform' } },
-        {
-          binding: 1,
-          visibility: stages,
-          buffer: { type: 'read-only-storage' },
-        },
-        { binding: 2, visibility: stages, texture: {} },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-      ],
+    const made = shared(pipelines, device, key, () => {
+      const stages = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT
+      const bindLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: stages, buffer: { type: 'uniform' } },
+          {
+            binding: 1,
+            visibility: stages,
+            buffer: { type: 'read-only-storage' },
+          },
+          { binding: 2, visibility: stages, texture: {} },
+          { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+        ],
+      })
+      const pipeline = overlayPipeline(
+        device,
+        device.createShaderModule({ code: WGSL_TEXT }),
+        bindLayout,
+        colorFormat,
+        sampleCount,
+        depthFormat,
+      )
+      const sampler = device.createSampler({
+        magFilter: 'linear',
+        minFilter: 'linear',
+      })
+      return { bindLayout, pipeline, sampler }
     })
-    this.pipeline = overlayPipeline(
-      device,
-      device.createShaderModule({ code: WGSL_TEXT }),
-      this.bindLayout,
-      colorFormat,
-      sampleCount,
-      depthFormat,
-    )
+    this.bindLayout = made.bindLayout
+    this.pipeline = made.pipeline
+    this.sampler = made.sampler
     this.bindGroup = null
   }
 
@@ -99,7 +119,7 @@ export class WgpuTextRenderer {
 
   private ensureCapacity(device: GPUDevice, count: number): void {
     if (this.glyphBuffer && this.capacity >= count) return
-    this.capacity = Math.max(count, this.capacity * 2, 256)
+    this.capacity = Math.max(count, this.capacity * 2, 64)
     this.glyphBuffer?.destroy()
     this.glyphBuffer = device.createBuffer({
       size: this.capacity * BYTES_PER_GLYPH,

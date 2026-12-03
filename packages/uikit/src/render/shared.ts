@@ -1,9 +1,34 @@
-// One atlas texture per GL context (or GPU device) and atlas image, shared by
-// every text renderer drawing it: N text overlays upload a font once, not N
-// times. Reference counted; the last release frees the texture.
+// GPU resources shared by every uikit renderer on a GL context (or GPU device),
+// so N overlays (or N text labels) cost one program, pipeline and font atlas,
+// not N: low-end devices have far less GPU memory than development machines.
 
 import type { UIKitAtlasSource } from './glTextRenderer'
 
+/**
+ * One `make()` per owner and key, kept for the owner's life (programs and
+ * pipelines are small and a context needs few): every renderer of a kind
+ * shares it. Callers must not delete it.
+ */
+export function shared<Owner extends object, V>(
+  cache: WeakMap<Owner, Map<string, V>>,
+  owner: Owner,
+  key: string,
+  make: () => V,
+): V {
+  let byKey = cache.get(owner)
+  if (!byKey) {
+    byKey = new Map()
+    cache.set(owner, byKey)
+  }
+  let value = byKey.get(key)
+  if (value === undefined) {
+    value = make()
+    byKey.set(key, value)
+  }
+  return value
+}
+
+/** Atlas textures by image, reference counted: the last release frees one. */
 export class AtlasCache<Owner extends object, Texture> {
   private readonly byOwner = new WeakMap<
     Owner,

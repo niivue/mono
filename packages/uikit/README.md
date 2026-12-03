@@ -40,6 +40,8 @@ sliders.addSlider({ id: 'k', x: 12, y: 12, width: 200, min: 0, max: 1, value: 0.
   onInput: (v) => { k = v; host.drawScene() } })
 ```
 
+GPU resources are shared per context (or device): every overlay's renderers use one program or pipeline per kind, and one texture per font image. `loadDefaultFont()` returns the same image on every call (NiiVue's own text uses it too), so its atlas is uploaded once per canvas. Do not close that image.
+
 `bun run check:standalone` (after a build) packs the package, installs it
 without `@niivue/niivue` and typechecks and imports both entries.
 `@webgpu/types` is a peer, as for `@niivue/niivue`.

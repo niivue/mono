@@ -84,10 +84,13 @@ import {
   clampCinematicOptions,
   clampCrosscutWidth,
   clampFinite,
+  clampPenSize,
   clampRulerSize,
   clampSampleRate,
+  clampUnit,
   DRAG_MODE,
   GAMMA_RANGE,
+  GRAPH_LINE_WIDTH_RANGE,
   LOD_BRIGHTNESS_RANGE,
   LOD_OPACITY_RANGE,
   lodGammaExponent,
@@ -2060,7 +2063,7 @@ export default class NiiVue extends EventTarget {
   set graphLineWidth(v: number) {
     // Clamp to a finite, sane range so NaN/Infinity/negatives can't reach the
     // line buffer as an infinite/NaN thickness.
-    const clamped = Number.isFinite(v) ? Math.max(0, Math.min(8, v)) : 1
+    const clamped = clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1)
     this.model.ui.graph.lineWidth = clamped
     this.emit('change', { property: 'graphLineWidth', value: clamped })
     this.drawScene()
@@ -2074,7 +2077,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineAlpha ?? 1
   }
   set graphLineAlpha(v: number) {
-    const clamped = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1
+    const clamped = clampFinite(v, [0, 1], 1)
     this.model.ui.graph.lineAlpha = clamped
     this.emit('change', { property: 'graphLineAlpha', value: clamped })
     this.drawScene()
@@ -2658,7 +2661,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.penSize
   }
   set drawPenSize(v: number) {
-    const val = Math.max(1, Math.round(v))
+    const val = clampPenSize(v)
     this.model.draw.penSize = val
     this.emit('change', { property: 'drawPenSize', value: val })
   }
@@ -2696,7 +2699,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = Math.max(0, Math.min(1, v))
+    const val = clampUnit(v)
     this.model.draw.clickToSegmentTolerance = val
     this.emit('change', {
       property: 'drawClickToSegmentTolerance',
@@ -2716,7 +2719,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.opacity
   }
   set drawOpacity(v: number) {
-    const val = Math.max(0, Math.min(1, v))
+    const val = clampUnit(v)
     this.model.draw.opacity = val
     this.emit('change', { property: 'drawOpacity', value: val })
     // Not refreshDrawing: the voxels are unchanged, so cinematic keeps its labels.

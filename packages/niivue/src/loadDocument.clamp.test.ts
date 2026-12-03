@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import NiiVue from '@/index'
+import type { NiiVueOptions } from '@/NVTypes'
 import { documentFile } from '@/testing/headless'
 
 // loadDocument writes settings straight into the model, past the setters, so it
@@ -155,4 +156,74 @@ test('a document restores sliceAlignment, and a bad value means world', async ()
     out.push(nv.sliceAlignment)
   }
   expect(out).toEqual(['image', 'world', 'world', 'world'])
+})
+
+// Constructor options bypass the setters, so they must store what the setter would.
+test('constructor options are clamped exactly like their setters', () => {
+  const keys = [
+    'gamma',
+    'graphLineWidth',
+    'graphLineAlpha',
+    'volumeSampleRate',
+    'volumeRenderMode',
+    'volumeLodBrightnessCompensation',
+    'volumeLodOpacityCompensation',
+    'volumeGradientOpacity',
+    'volumeSilhouette',
+    'meshXRay',
+    'meshCrosscutWidth',
+    'rulerWidth',
+    'drawPenSize',
+    'drawOpacity',
+  ]
+  const mismatches: string[] = []
+  for (const k of keys) {
+    for (const bad of [Number.NaN, -3, 1e9]) {
+      const viaSetter = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
+        string,
+        unknown
+      >
+      viaSetter[k] = bad
+      const viaCtor = new NiiVue({
+        backend: 'webgl2',
+        [k]: bad,
+      } as NiiVueOptions) as unknown as Record<string, unknown>
+      if (!Object.is(viaCtor[k], viaSetter[k])) {
+        mismatches.push(`${k}(${bad}): ${viaCtor[k]} vs ${viaSetter[k]}`)
+      }
+    }
+  }
+  expect(mismatches).toEqual([])
+})
+
+test('a document cannot set graph line or draw settings out of range', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const out: number[][] = []
+  for (const bad of [-3, 1e9]) {
+    // Bypass the setters to write a document holding the bad values.
+    const m = nv.model
+    m.ui.graph.lineWidth = bad
+    m.ui.graph.lineAlpha = bad
+    m.draw.penSize = bad
+    m.draw.opacity = bad
+    m.draw.clickToSegmentTolerance = bad
+    const doc = nv.serializeDocument()
+    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
+    out.push([
+      nv.graphLineWidth,
+      nv.graphLineAlpha,
+      nv.drawPenSize,
+      nv.drawOpacity,
+      nv.drawClickToSegmentTolerance,
+    ])
+  }
+  expect(out).toEqual([
+    [0, 0, 1, 0, 0],
+    [8, 1, 1e9, 1, 1],
+  ])
+})
+
+test('setting graphLineWidth on one instance leaves new instances at the default', () => {
+  new NiiVue({ backend: 'webgl2' }).graphLineWidth = 3
+  expect(new NiiVue({ backend: 'webgl2' }).graphLineWidth).toBe(1)
 })

@@ -638,6 +638,11 @@ export function clampCrosscutWidth(v: number): number {
   return Number.isFinite(v) ? Math.max(0, v) : MESH_DEFAULTS.crosscutWidth
 }
 
+/** Mesh 2D slab thickness: anything not positive (NaN too) means Infinity, draw all. */
+export function normalizeThicknessOn2D(v: number): number {
+  return v > 0 ? v : Infinity
+}
+
 export const DRAW_DEFAULTS: DrawConfig = {
   isEnabled: false,
   penValue: 1,
@@ -694,8 +699,12 @@ export function normalizeSettings(m: {
   clampRulerSizes(ui)
   if (!RULER_UNITS.includes(ui.rulerUnits))
     ui.rulerUnits = UI_DEFAULTS.rulerUnits
-  // A document's partial ui.graph can lack either key, and JSON writes NaN as
-  // null: both give the default 1.
+  // A document's ui.graph may be partial or not an object at all.
+  ui.graph = {
+    ...UI_DEFAULTS.graph,
+    ...(typeof ui.graph === 'object' && ui.graph),
+  }
+  // JSON writes NaN as null.
   ui.graph.lineWidth = clampFinite(
     ui.graph.lineWidth ?? Number.NaN,
     GRAPH_LINE_WIDTH_RANGE,
@@ -721,6 +730,7 @@ export function normalizeSettings(m: {
   v.cinematic = clampCinematicOptions(v.cinematic)
   mesh.xRay = clampFinite(mesh.xRay, [0, 1], MESH_DEFAULTS.xRay)
   mesh.crosscutWidth = clampCrosscutWidth(mesh.crosscutWidth)
+  mesh.thicknessOn2D = normalizeThicknessOn2D(mesh.thicknessOn2D)
   draw.penSize = clampPenSize(draw.penSize)
   draw.opacity = clampUnit(draw.opacity)
   draw.clickToSegmentTolerance = clampUnit(draw.clickToSegmentTolerance)

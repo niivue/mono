@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import NiiVue from '@/index'
+import { UI_DEFAULTS } from '@/NVConstants'
 import * as NVDocument from '@/NVDocument'
 import type { NiiVueOptions, RulerUnits } from '@/NVTypes'
 import { documentFile } from '@/testing/headless'
@@ -161,6 +162,14 @@ test('a document restores sliceAlignment, and a bad value means world', async ()
 
 // Constructor options bypass the setters, so they must store what the setter would.
 test('constructor options are clamped exactly like their setters', () => {
+  const numeric = [Number.NaN, -3, 1e9]
+  const cases: [string, unknown[]][] = [
+    ['layoutInset', [null, 5, [Number.NaN, -1, 2, 0]]],
+    ['rotation2D', numeric],
+    ['sliceAlignment', [null, 1, 'x']],
+    ['volumeCinematic', [null, { shadow: Number.NaN, ao: -3, maxFrames: 1e9 }]],
+    ['meshThicknessOn2D', numeric],
+  ]
   const keys = [
     'gamma',
     'graphLineWidth',
@@ -178,9 +187,10 @@ test('constructor options are clamped exactly like their setters', () => {
     'drawPenSize',
     'drawOpacity',
   ]
+  for (const k of keys) cases.push([k, numeric])
   const mismatches: string[] = []
-  for (const k of keys) {
-    for (const bad of [Number.NaN, -3, 1e9]) {
+  for (const [k, bads] of cases) {
+    for (const bad of bads) {
       const viaSetter = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
         string,
         unknown
@@ -190,7 +200,7 @@ test('constructor options are clamped exactly like their setters', () => {
         backend: 'webgl2',
         [k]: bad,
       } as NiiVueOptions) as unknown as Record<string, unknown>
-      if (!Object.is(viaCtor[k], viaSetter[k])) {
+      if (!Bun.deepEquals(viaCtor[k], viaSetter[k])) {
         mismatches.push(`${k}(${bad}): ${viaCtor[k]} vs ${viaSetter[k]}`)
       }
     }
@@ -241,4 +251,16 @@ test('a hand-written ui.graph with null or missing line keys loads the defaults'
   const hand = { ...doc, ui: { ...doc.ui, graph: { lineWidth: null } } }
   await nv.loadDocument(documentFile(JSON.stringify(hand), 'hand.nvd'))
   expect([nv.graphLineWidth, nv.graphLineAlpha]).toEqual([1, 1])
+})
+
+test('a document whose ui.graph is not an object loads with default graph settings', async () => {
+  const out: unknown[] = []
+  for (const bad of [null, 5, 'x']) {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    // Bypass the setters to write a document holding the bad value.
+    nv.model.ui.graph = bad as unknown as typeof nv.model.ui.graph
+    await nv.loadDocument(documentFile(nv.serializeDocument(), 'graph.nvd'))
+    out.push(nv.model.ui.graph)
+  }
+  expect(out).toEqual(Array(3).fill(UI_DEFAULTS.graph))
 })

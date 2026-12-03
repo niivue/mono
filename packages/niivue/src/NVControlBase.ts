@@ -100,6 +100,7 @@ import {
   normalizeInset,
   normalizeRotation2D,
   normalizeSliceAlignment,
+  normalizeThicknessOn2D,
   normalizeVolumeRenderMode,
   type OVERLAY_ALPHA_BLEND,
   type OVERLAY_COLOR_BLEND,
@@ -2614,7 +2615,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.thicknessOn2D
   }
   set meshThicknessOn2D(v: number) {
-    const val = v <= 0 ? Infinity : v
+    const val = normalizeThicknessOn2D(v)
     this.model.mesh.thicknessOn2D = val
     this.emit('change', { property: 'meshThicknessOn2D', value: val })
     this.drawScene()

@@ -132,7 +132,7 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
   }
 
   pointerMove(x: number, y: number): boolean {
-    const entry = this.entries.get(this.pressedId ?? '')
+    const entry = this.pressed()
     // No hover styling (UIKitControls sets the cursor), so no hover redraw.
     if (!entry) return false
     // Dragged off the canvas: hold the last place on it.
@@ -157,7 +157,7 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
 
   /** End the drag where it is; fires `onMove` if the label moved. */
   pointerCancel(): void {
-    const entry = this.entries.get(this.pressedId ?? '')
+    const entry = this.pressed()
     this.pressedId = null
     if (!entry) return
     const { id, x, y, onMove } = entry.spec
@@ -187,6 +187,13 @@ export class UIKitTextLabelOverlay extends UIKitEntryOverlay<
   protected override invalidate(): void {
     super.invalidate()
     for (const bundle of this.bundles.values()) bundle.invalidate()
+  }
+
+  // The held label; '' is a valid id, so not looked up as `pressedId ?? ''`.
+  private pressed(): TextLabelEntry | undefined {
+    return this.pressedId === null
+      ? undefined
+      : this.entries.get(this.pressedId)
   }
 
   // Rebuild one label's geometry, not every label's.

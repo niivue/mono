@@ -6,11 +6,31 @@
 // draw would overwrite the first's glyphs before the pass runs.
 
 import { FLOATS_PER_GLYPH } from '../text/layout'
+import { AtlasCache } from './atlasCache'
 import type { UIKitAtlasSource } from './glTextRenderer'
 import { WGSL_TEXT } from './shaders'
 import { overlayPipeline } from './wgpuUtil'
 
 const BYTES_PER_GLYPH = FLOATS_PER_GLYPH * 4
+
+const atlases = new AtlasCache<GPUDevice, GPUTexture>(
+  (device, atlas) => {
+    const texture = device.createTexture({
+      size: [atlas.width, atlas.height],
+      format: 'rgba8unorm',
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    })
+    device.queue.copyExternalImageToTexture({ source: atlas }, { texture }, [
+      atlas.width,
+      atlas.height,
+    ])
+    return texture
+  },
+  (_, texture) => texture.destroy(),
+)
 
 export class WgpuTextRenderer {
   private device: GPUDevice | null = null
@@ -71,20 +91,8 @@ export class WgpuTextRenderer {
 
   private ensureTexture(device: GPUDevice, atlas: UIKitAtlasSource): void {
     if (this.texture && this.atlas === atlas) return
-    this.texture?.destroy()
-    this.texture = device.createTexture({
-      size: [atlas.width, atlas.height],
-      format: 'rgba8unorm',
-      usage:
-        GPUTextureUsage.TEXTURE_BINDING |
-        GPUTextureUsage.COPY_DST |
-        GPUTextureUsage.RENDER_ATTACHMENT,
-    })
-    device.queue.copyExternalImageToTexture(
-      { source: atlas },
-      { texture: this.texture },
-      [atlas.width, atlas.height],
-    )
+    if (this.atlas) atlases.release(device, this.atlas)
+    this.texture = atlases.acquire(device, atlas)
     this.atlas = atlas
     this.bindGroup = null
   }
@@ -155,7 +163,7 @@ export class WgpuTextRenderer {
   destroy(): void {
     this.paramsBuffer?.destroy()
     this.glyphBuffer?.destroy()
-    this.texture?.destroy()
+    if (this.device && this.atlas) atlases.release(this.device, this.atlas)
     this.device = null
     this.pipeline = null
     this.bindLayout = null

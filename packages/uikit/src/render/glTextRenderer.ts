@@ -4,11 +4,26 @@
 // texture re-uploaded when the atlas source changes.
 
 import { FLOATS_PER_GLYPH } from '../text/layout'
+import { AtlasCache } from './atlasCache'
 import { blendOver, linkProgram } from './glUtil'
 import { GL_TEXT_FRAG, GL_TEXT_VERT } from './shaders'
 
 /** An atlas image the text renderers upload: a decoded bitmap or a loaded `<img>`. */
 export type UIKitAtlasSource = ImageBitmap | HTMLImageElement
+
+const atlases = new AtlasCache<WebGL2RenderingContext, WebGLTexture | null>(
+  (gl, atlas) => {
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
+    return texture
+  },
+  (gl, texture) => gl.deleteTexture(texture),
+)
 
 export class GlTextRenderer {
   private gl: WebGL2RenderingContext | null = null
@@ -58,15 +73,8 @@ export class GlTextRenderer {
     atlas: UIKitAtlasSource,
   ): void {
     if (this.texture && this.atlas === atlas) return
-    if (this.texture) gl.deleteTexture(this.texture)
-    const texture = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
-    this.texture = texture
+    if (this.atlas) atlases.release(gl, this.atlas)
+    this.texture = atlases.acquire(gl, atlas)
     this.atlas = atlas
   }
 
@@ -120,7 +128,7 @@ export class GlTextRenderer {
     if (gl) {
       if (this.vao) gl.deleteVertexArray(this.vao)
       if (this.buffer) gl.deleteBuffer(this.buffer)
-      if (this.texture) gl.deleteTexture(this.texture)
+      if (this.atlas) atlases.release(gl, this.atlas)
       if (this.program) gl.deleteProgram(this.program)
     }
     this.gl = null

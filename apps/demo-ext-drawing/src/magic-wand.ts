@@ -225,6 +225,7 @@ function buildWandOptions(sliceAxis: number) {
 }
 
 function clearPreview() {
+  ++previewGen // drop a preview still being computed
   if (!previewActive) return
   previewActive = false
   const dr = ctx.drawing

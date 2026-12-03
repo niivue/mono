@@ -44,11 +44,15 @@ const UNPREFIXED_GROUPS: ReadonlySet<string> = new Set([
 const RENAMED: Readonly<Record<string, string>> = {
   'layout.margin': 'tileMargin',
   'layout.inset': 'layoutInset',
+  'annotation.isAreaGeometric': 'annotationAreaIsGeometric',
 }
 
 // Nested objects set as a whole (one `change` for the object), unlike ui.graph,
 // whose keys each have a setter.
-const WHOLE_OBJECT_SETTERS: ReadonlySet<string> = new Set(['annotationStyle'])
+const WHOLE_OBJECT_SETTERS: ReadonlySet<string> = new Set([
+  'annotationStyle',
+  'volumeCinematic',
+])
 
 function capitalise(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)

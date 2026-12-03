@@ -5,7 +5,7 @@
 import type { UIKitBox } from '../rect'
 import { linkProgram } from './glUtil'
 import { GL_IMAGE_FRAG, GL_IMAGE_VERT } from './shaders'
-import { shared } from './shared'
+import { contextEpoch, shared } from './shared'
 
 export type UIKitImageSource = ImageBitmap | OffscreenCanvas | HTMLCanvasElement
 
@@ -39,6 +39,8 @@ function imageProgram(gl: WebGL2RenderingContext): GlImageProgram {
 export class GlImageRenderer {
   private gl: WebGL2RenderingContext | null = null
   private texture: WebGLTexture | null = null
+  // The contextEpoch the texture was made under.
+  private epoch: object | null = null
   private source: UIKitImageSource | null = null
   private version = -1
 
@@ -50,7 +52,9 @@ export class GlImageRenderer {
     if (this.gl && this.gl !== gl) this.destroy()
     this.gl = gl
     // A same-canvas restore keeps the context object but kills its textures.
-    if (this.texture && !gl.isTexture(this.texture)) this.texture = null
+    const epoch = contextEpoch(gl)
+    if (this.epoch !== epoch) this.texture = null
+    this.epoch = epoch
     if (this.texture && this.source === source && this.version === version)
       return
     this.texture ??= gl.createTexture()
@@ -99,10 +103,11 @@ export class GlImageRenderer {
   /** Free this renderer's texture; the program is shared. */
   destroy(): void {
     const gl = this.gl
-    if (gl && this.texture && gl.isTexture(this.texture))
+    if (gl && this.texture && this.epoch === contextEpoch(gl))
       gl.deleteTexture(this.texture)
     this.gl = null
     this.texture = null
+    this.epoch = null
     this.source = null
     this.version = -1
   }

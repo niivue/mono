@@ -37,6 +37,17 @@ export function shared<Owner extends object, V>(
   return value
 }
 
+const epochs = new WeakMap<object, Map<string, object>>()
+
+/**
+ * A token replaced when `owner`'s WebGL context is lost: a resource made under
+ * an older token is dead. A WeakMap read, not a per-draw `isTexture` (a sync
+ * GPU-process round trip in Chromium).
+ */
+export function contextEpoch(owner: object): object {
+  return shared(epochs, owner, 'epoch', () => ({}))
+}
+
 /** Atlas textures by image, reference counted: the last release frees one. */
 export class AtlasCache<Owner extends object, Texture> {
   private readonly byOwner = new WeakMap<

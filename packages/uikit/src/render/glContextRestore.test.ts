@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { layoutMagnifier } from '../magnifier'
 import { GlImageRenderer } from './glImageRenderer'
 import { GlLensRenderer } from './glLensRenderer'
+import { GlTextRenderer } from './glTextRenderer'
 
 // A WebGL2 stand-in whose objects die on `lose()`, as a same-canvas context
 // restore does: the context object survives, its resources do not.
@@ -21,7 +22,7 @@ function fakeGl() {
         if (key === 'isContextLost') return false
         if (key === 'bindTexture') bound.texture = args[1]
         if (key === 'bindFramebuffer') bound.fbo = args[1]
-        if (key === 'drawArrays') bound.drawnWith = bound.texture
+        if (key.startsWith('drawArrays')) bound.drawnWith = bound.texture
         if (key === 'getParameter') return null
         if (key === 'getContextAttributes') return {}
         if (key.startsWith('create')) {
@@ -59,7 +60,26 @@ test('an image overlay draws a live texture after a same-canvas context restore'
   expect(calls.createTexture).toBe(2)
   expect(calls.drawArrays).toBe(2)
   expect(live.has(bound.drawnWith as object)).toBe(true)
+  // Liveness is tracked from the loss event, not a sync isTexture per draw.
+  expect(calls.isTexture).toBeUndefined()
   image.destroy()
+  expect(calls.deleteTexture).toBe(1)
+})
+
+test('text draws a live atlas after a same-canvas context restore', () => {
+  const { gl, calls, live, bound, lose } = fakeGl()
+  const atlas = { width: 8, height: 8 } as unknown as ImageBitmap
+  const glyphs = new Float32Array(16)
+  const text = new GlTextRenderer()
+  text.draw(gl, atlas, glyphs, 1, 100, 100)
+  lose()
+  text.draw(gl, atlas, glyphs, 1, 100, 100)
+  expect(calls.createTexture).toBe(2)
+  expect(live.has(bound.drawnWith as object)).toBe(true)
+  expect(calls.isTexture).toBeUndefined()
+  // The restored hold is the only one: destroy frees the new atlas.
+  text.destroy()
+  expect(calls.deleteTexture).toBe(1)
 })
 
 test('magnifier lenses blit into a live scene copy after a same-canvas context restore', () => {

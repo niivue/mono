@@ -5,7 +5,7 @@
 import { FLOATS_PER_GLYPH } from '../text/layout'
 import { blendOver, linkProgram } from './glUtil'
 import { GL_TEXT_FRAG, GL_TEXT_VERT } from './shaders'
-import { AtlasCache, shared } from './shared'
+import { AtlasCache, contextEpoch, shared } from './shared'
 
 /** An atlas image the text renderers upload: a decoded bitmap or a loaded `<img>`. */
 export type UIKitAtlasSource = ImageBitmap | HTMLImageElement
@@ -83,6 +83,8 @@ export class GlTextRenderer {
   private gl: WebGL2RenderingContext | null = null
   private texture: WebGLTexture | null = null
   private atlas: UIKitAtlasSource | null = null
+  // The contextEpoch the texture was acquired under.
+  private epoch: object | null = null
 
   private ensureTexture(
     gl: WebGL2RenderingContext,
@@ -92,13 +94,15 @@ export class GlTextRenderer {
     this.gl = gl
     // A texture from before a context loss is dead, and its hold died with
     // the cache's entry: fetch a fresh one without releasing the old.
-    const isLive = !!this.texture && gl.isTexture(this.texture)
+    const epoch = contextEpoch(gl)
+    const isLive = !!this.texture && this.epoch === epoch
     if (isLive && this.atlas === atlas) return
     // Acquire first: a failed upload leaves this renderer's hold unchanged.
     const texture = atlases.acquire(gl, atlas)
     if (this.atlas && isLive) atlases.release(gl, this.atlas)
     this.texture = texture
     this.atlas = atlas
+    this.epoch = epoch
   }
 
   /**
@@ -149,10 +153,11 @@ export class GlTextRenderer {
   destroy(): void {
     // A hold from before a context loss died with the cache's entry.
     const gl = this.gl
-    if (gl && this.atlas && this.texture && gl.isTexture(this.texture))
+    if (gl && this.atlas && this.texture && this.epoch === contextEpoch(gl))
       atlases.release(gl, this.atlas)
     this.gl = null
     this.texture = null
+    this.epoch = null
     this.atlas = null
   }
 }

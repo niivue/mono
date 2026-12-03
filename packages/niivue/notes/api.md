@@ -178,7 +178,7 @@ nv.volumeCinematic = { shadow: 0.8, ao: 0.6, labelMode: 'only' } // merged
 `drawIsEnabled`, `drawPenValue`, `drawPenSize`, `drawIsFillOverwriting`, `drawOpacity`, `drawRimOpacity`, `drawColormap`
 
 **Interaction** (no prefix -- delegate to `model.interaction`):
-`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `isDragDropEnabled`, `wheelZoomAnchor`, `isPanFollowingCrosshair`
+`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
 
 **Annotation** (prefix `annotation` -- delegate to `model.annotation`):
 `annotationIsEnabled`, `annotationActiveLabel`, `annotationActiveGroup`, `annotationBrushRadius`, `annotationIsErasing`, `annotationIsVisibleIn3D`, `annotationStyle`, `annotationTool`

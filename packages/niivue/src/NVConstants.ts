@@ -718,7 +718,6 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   primaryDragMode: DRAG_MODE.crosshair,
   secondaryDragMode: DRAG_MODE.contrast,
   isSnapToVoxelCenters: false,
-  isDragDropEnabled: true,
   isYoked3DTo2DZoom: false,
   wheelZoomAnchor: 'crosshair',
   isViewModeHotKeyEnabled: false,

@@ -1227,7 +1227,6 @@ export type InteractionConfig = {
   primaryDragMode: number
   secondaryDragMode: number
   isSnapToVoxelCenters: boolean
-  isDragDropEnabled: boolean
   isYoked3DTo2DZoom: boolean
   wheelZoomAnchor: WheelZoomAnchor
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).

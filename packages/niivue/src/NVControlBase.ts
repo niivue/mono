@@ -3940,6 +3940,7 @@ export default class NiiVue extends EventTarget {
 
   set isDragDropEnabled(enabled: boolean) {
     this.opts.isDragDropEnabled = enabled
+    this.emit('change', { property: 'isDragDropEnabled', value: enabled })
   }
 
   get devicePixelRatio(): number {

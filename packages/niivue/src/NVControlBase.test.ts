@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
 import NVControlBase from './NVControlBase'
+import * as NVDocument from './NVDocument'
 import type { NVMesh as NVMeshType } from './NVTypes'
 import { createNiftiArray } from './volume/utils'
 import { NVWorker } from './workers/NVWorker'
@@ -242,5 +243,17 @@ describe('broadcastTo', () => {
     expect(Array.from(b.getCrosshairPos())).toEqual(
       Array.from(a.getCrosshairPos()),
     )
+  })
+})
+
+describe('isDragDropEnabled', () => {
+  test('lives on the controller only, and its setter emits change', () => {
+    const nv = new NiiVue({ isDragDropEnabled: false })
+    const doc = NVDocument.deserialize(nv.serializeDocument())
+    expect(doc.interaction).not.toHaveProperty('isDragDropEnabled')
+    const events: unknown[] = []
+    nv.addEventListener('change', (e) => events.push(e.detail))
+    nv.isDragDropEnabled = true
+    expect(events).toEqual([{ property: 'isDragDropEnabled', value: true }])
   })
 })

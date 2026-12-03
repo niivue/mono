@@ -24,9 +24,9 @@ All properties are getters — always reflect current state, no staleness.
 |-------|--------|------|
 | `slicePointerMove` | `SlicePointerEvent` | Pointer moves over a 2D slice (not dragging) |
 | `slicePointerUp` | `SlicePointerEvent` | Pointer released over a 2D slice |
-| `slicePointerLeave` | `undefined` | Pointer leaves the canvas |
+| `slicePointerLeave` | `undefined` | Pointer leaves this instance's slices or the canvas |
 
-**`SlicePointerEvent`** fields: `voxel` (RAS ijk, rounded), `mm` (world coords), `sliceType` (0=axial, 1=coronal, 2=sagittal), `canvasX`/`canvasY` (DPR-adjusted), `pointerEvent` (original DOM event). Hit-testing is done by NiiVue — extensions don't need manual `screenSlicePick` math.
+**`SlicePointerEvent`** fields: `voxel` (RAS ijk, rounded), `mm` (world coords), `sliceType` (0=axial, 1=coronal, 2=sagittal), `canvasX`/`canvasY` (bounds-local device pixels, as `nv.clientToCanvas`), `pointerEvent` (original DOM event). Hit-testing is done by NiiVue — extensions don't need manual `screenSlicePick` math.
 
 Slice pointer events are emitted from `control/interactions.ts` via `computeSlicePointerEvent()`, which runs the hitTest → screenSlicePick → mm2vox pipeline and bounds-checks the result.
 

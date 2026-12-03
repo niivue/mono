@@ -1368,6 +1368,17 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    return v.length <= TJS_TYPED_MAX ? Array.from(v) : null')
   lines.push('  }')
   lines.push('  if (t !== "object") return v')
+  lines.push(
+    '  // DOM events keep their fields in prototype getters, which Object.keys skips.',
+  )
+  lines.push('  if (typeof Event === "function" && v instanceof Event) {')
+  lines.push(
+    '    const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v',
+  )
+  lines.push(
+    '    return { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType }',
+  )
+  lines.push('  }')
   lines.push('  seen ??= new WeakSet()')
   lines.push('  if (seen.has(v)) return null')
   lines.push('  seen.add(v)')

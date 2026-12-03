@@ -1927,6 +1927,14 @@ function finish3DAnnotationStroke(ctrl: NiiVue): void {
 export function initInteraction(ctrl: NiiVue): void {
   // Prevent browser default touch gestures so pointer events fire instead
   if (ctrl.canvas) ctrl.canvas.style.touchAction = 'none'
+  // A bounded instance shares its canvas: leaving its slices is not a canvas
+  // pointerleave, so slicePointerLeave tracks the last slicePointerMove.
+  let isSlicePointerInside = false
+  const emitSlicePointerLeave = () => {
+    if (!isSlicePointerInside) return
+    isSlicePointerInside = false
+    ctrl.emit('slicePointerLeave')
+  }
   // Store bound handlers for cleanup
   ctrl._eventListeners.contextmenu = (e: Event) => {
     const evt = e as PointerEvent
@@ -2759,6 +2767,7 @@ export function initInteraction(ctrl: NiiVue): void {
     // Emit high-level slice pointer event for extensions
     const sliceEvt = computeSlicePointerEvent(ctrl, evt)
     if (sliceEvt) {
+      isSlicePointerInside = true
       ctrl.emit('slicePointerUp', sliceEvt)
     }
     ctrl.emit('pointerUp', {
@@ -2893,8 +2902,9 @@ export function initInteraction(ctrl: NiiVue): void {
       // Emit high-level slice pointer event for extensions
       const sliceEvt = computeSlicePointerEvent(ctrl, evt)
       if (sliceEvt) {
+        isSlicePointerInside = true
         ctrl.emit('slicePointerMove', sliceEvt)
-      }
+      } else emitSlicePointerLeave()
       return
     }
     const deltaX = evt.clientX - ctrl.lastPointerX
@@ -3558,7 +3568,7 @@ export function initInteraction(ctrl: NiiVue): void {
       setNextActionTag('pointerleave')
       ctrl.drawScene()
     }
-    ctrl.emit('slicePointerLeave')
+    emitSlicePointerLeave()
   }
   // Add event listeners (pointer events on canvas with capture for drag tracking)
   ctrl.canvas?.addEventListener('contextmenu', ctrl._eventListeners.contextmenu)

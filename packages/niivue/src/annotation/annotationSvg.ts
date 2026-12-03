@@ -13,12 +13,9 @@
 // corner), not absolute mm. Each `<g>` carries `data-origin-mm="minX maxY"` so a
 // consumer can recover mm: `mmX = xLocal + minX`, `mmY = maxY - yLocal`.
 
-import {
-  parseFont,
-  UBUNTU_FONT_METRICS,
-  type UIKitFontMetrics,
-} from '@niivue/uikit'
+import type { UIKitFontMetrics } from '@niivue/uikit'
 import { textOf, textScaleOf } from '@/annotation/shapes'
+import { ubuntu } from '@/assets/fonts/ubuntu'
 import { log } from '@/logger'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
@@ -90,10 +87,13 @@ function textLayout(
   return { lines, widths, size, box }
 }
 
+// XML 1.0 forbids C0 controls other than tab and newlines: one would void the
+// whole SVG, so they are dropped.
 const escapeXml = (str: string): string =>
   str.replace(
-    /[&<>"]/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c,
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripped on purpose
+    /[&<>"\x00-\x08\x0B\x0C\x0E-\x1F]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? '',
   )
 
 interface Panel {
@@ -150,7 +150,7 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const { annotations, sliceType, slicePosition, tolerance = 0.5 } = params
   const rawPad = params.pad ?? 2
   const pad = Number.isFinite(rawPad) ? Math.max(0, rawPad) : 0
-  const metrics = params.metrics ?? parseFont(UBUNTU_FONT_METRICS)
+  const metrics = params.metrics ?? ubuntu.metrics
 
   // A depth only means something within one plane (z for axial, y for coronal,
   // x for sagittal), so an all-planes export cannot honor it.

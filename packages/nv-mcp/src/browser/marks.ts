@@ -710,6 +710,8 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     throw new Error(
       "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
     )
+  if (made.text !== undefined && typeof made.text !== 'string')
+    throw new Error('annotation text must be a string.')
   const style = styleFrom(made.style)
   // A text note needs only its end; its start, which NiiVue reads, defaults to it.
   const start = (shape as { start?: unknown } | undefined)?.start

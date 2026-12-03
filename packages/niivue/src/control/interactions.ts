@@ -907,6 +907,13 @@ function isOnTextBox(
   )
 }
 
+// A text note panned out of its tile is not drawn there, so takes no press.
+function isTextDrawn(ctrl: NiiVue, id: string, tileIndex: number): boolean {
+  return ctrl.model._persistedAnnotationScreenShapes.some(
+    (s) => s.id === id && s.tileIndex === tileIndex,
+  )
+}
+
 function clientToCanvasPixel(
   ctrl: NiiVue,
   clientX: number,
@@ -2395,7 +2402,9 @@ export function initInteraction(ctrl: NiiVue): void {
                 ann.sliceType === sliceType &&
                 isOnTile(ann, selTile, slicePosition, selTolerance) &&
                 isGrabbable(ctrl, ann) &&
-                (!isMarkTool(tool) || ann.shape.type === tool)
+                (!isMarkTool(tool) || ann.shape.type === tool) &&
+                (ann.shape.type !== 'text' ||
+                  isTextDrawn(ctrl, ann.id, ctrl.activeTileHit.tileIndex))
               ) {
                 startResize(ctrl, evt, ann, cpIdx)
                 return

@@ -1,8 +1,8 @@
 // An annotation is drawn and pressable on the same slices (lane-annotation 1, 2).
 import { expect, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
+import { annotationAnchorMM } from '@/annotation/sliceProjection'
 import NiiVue from '@/NVControl'
-import { applyDocumentToModel } from '@/NVDocument'
 import type { VectorAnnotation } from '@/NVTypes'
 import {
   computeTolerance,
@@ -44,6 +44,21 @@ function line(
   }
 }
 
+// A 10-voxel cube of `pixDims` (RAS, index 1..3) voxels, centred on the origin
+// and turned `deg` about x; `mm2tex` is the model's for it.
+function fakeVolume(pixDims: number[], deg = 0, dims = [3, 10, 10, 10]) {
+  const frac2mm = mat4.fromXRotation(mat4.create(), (deg * Math.PI) / 180)
+  mat4.scale(
+    frac2mm,
+    frac2mm,
+    [1, 2, 3].map((i) => dims[i] * pixDims[i]),
+  )
+  mat4.translate(frac2mm, frac2mm, [-0.5, -0.5, -0.5])
+  const mm2tex = mat4.invert(mat4.create(), frac2mm)
+  const vol = { pixDimsRAS: pixDims, dimsRAS: dims, hdr: { xyzt_units: 2 } }
+  return { frac2mm, mm2tex, getVolumes: () => [vol] }
+}
+
 // One 100 x 100 tile; `pixDims` fakes the first volume's RAS voxel size.
 // Returns whether `ann` is drawn on the tile and whether a press on its
 // (0, 0) handle, which `tile.mvpMatrix` puts at the canvas centre, grabs it.
@@ -77,9 +92,11 @@ function drawnAndGrabbed(
       setPointerCapture() {},
       releasePointerCapture() {},
     } as never
-    if (pixDims)
-      nv.model.getVolumes = () =>
-        [{ pixDimsRAS: pixDims, hdr: { xyzt_units: 2 } }] as never
+    if (pixDims) {
+      const vol = fakeVolume(pixDims)
+      nv.model.getVolumes = vol.getVolumes as never
+      nv.model.mm2tex = vol.mm2tex
+    }
     nv.view = {
       hitTest: () => ({
         isRender: false,
@@ -142,36 +159,33 @@ test('B7: a shape on a tilted plane by its outline is drawn and grabbed', () => 
   })
 })
 
-test('B7: addAnnotation and loadAnnotationsJSON fill anchorMM', () => {
-  const added = line(0, 0, { x: 0, y: 20 })
-  drawnAndGrabbed(tiltedAxial, added)
-  expect(added.anchorMM).toEqual([0, 20, 0])
-  const json = JSON.stringify([line(0, 0, { x: 0, y: 20 })])
-  const load = (nv: NiiVue) => {
-    nv.loadAnnotationsJSON(json)
-    expect(nv.annotations[0]?.anchorMM).toEqual([0, 20, 0])
+test('B7: a host moves a listed shape by its slicePosition', () => {
+  // nv-mcp lists a shape and replaces it with an edited copy: no stored anchor
+  // may pin it to its old slice.
+  const move = (nv: NiiVue) => {
+    nv.addAnnotation(line(0, 0, { x: 0.5, y: 0 }))
+    const [listed] = nv.annotations
+    if (listed) nv.replaceAnnotations(['a'], [{ ...listed, slicePosition: 20 }])
   }
-  expect(drawnAndGrabbed(tiltedAxial, added, undefined, load)).toEqual({
+  const ann = line(0, 20, { x: 0.5, y: 0 })
+  expect(drawnAndGrabbed(axialAt(20), ann, undefined, move)).toEqual({
+    isDrawn: true,
+    isGrabbed: true,
+  })
+  expect(drawnAndGrabbed(axialAt(0), ann, undefined, move)).toEqual({
     isDrawn: false,
     isGrabbed: false,
   })
 })
 
-test('B7: replaceAnnotations and document load fill anchorMM', () => {
-  const nv = new NiiVue({ backend: 'webgl2' })
-  nv.drawScene = () => {}
-  const replaced = line(0, 0, { x: 0, y: 20 })
-  nv.replaceAnnotations([], [replaced])
-  expect(replaced.anchorMM).toEqual([0, 20, 0])
-  // A probe is placed at its point, not its dot's rim.
+test("B7: a probe is placed at its point, not its dot's rim", () => {
   const probe = line(0, 3, { x: 1, y: 2 })
   probe.shape = {
     type: 'measurePoint',
     start: { x: 1, y: 2 },
     end: { x: 1, y: 2 },
   }
-  applyDocumentToModel(nv.model, { annotations: [probe] } as never)
-  expect(nv.annotations[0]?.anchorMM).toEqual([1, 2, 3])
+  expect(annotationAnchorMM(probe)).toEqual([1, 2, 3])
 })
 
 // Coronal tile at depth y; the view looks along y, so in-plane z is screen y.
@@ -192,9 +206,9 @@ const axialAt = (z: number): Tile => ({
 const thickAxial = [1, 1, 1, 5]
 
 test('B8: tolerance is half a voxel along the tile depth', () => {
-  const model = { getVolumes: () => [{ pixDimsRAS: thickAxial }] } as never
-  expect(computeTolerance(model, [0, 1, 0])).toBe(0.5)
-  expect(computeTolerance(model, [0, 0, 1])).toBe(2.5)
+  const model = fakeVolume(thickAxial) as never
+  expect(computeTolerance(model, [0, 1, 0])).toBeCloseTo(0.5)
+  expect(computeTolerance(model, [0, 0, 1])).toBeCloseTo(2.5)
   expect(computeTolerance(model)).toBe(2.5)
 })
 

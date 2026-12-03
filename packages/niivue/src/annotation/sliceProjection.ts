@@ -102,7 +102,8 @@ export function isOnSlice(
  * point at its slicePosition (exact only on axis-aligned volumes).
  */
 export function annotationAnchorMM(
-  ann: VectorAnnotation,
+  ann: Pick<VectorAnnotation, 'anchorMM' | 'slicePosition' | 'sliceType'> &
+    Partial<Pick<VectorAnnotation, 'shape' | 'polygons'>>,
 ): [number, number, number] | null {
   if (ann.anchorMM) return ann.anchorMM
   // A text or probe is placed at its end (as drawn), not its dot's rim.
@@ -110,15 +111,9 @@ export function annotationAnchorMM(
   const pt =
     type === 'text' || type === 'measurePoint'
       ? ann.shape?.end
-      : ann.polygons[0]?.outer[0]
+      : ann.polygons?.[0]?.outer[0]
   if (!pt) return null
   return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
-}
-
-/** Store each annotation's anchor where a host, document or JSON omitted it. */
-export function fillAnchorMM(annotations: readonly VectorAnnotation[]): void {
-  for (const ann of annotations)
-    ann.anchorMM ??= annotationAnchorMM(ann) ?? undefined
 }
 
 /** Whether `ann` lies on a slice plane by its anchor, as the renderer draws it. */

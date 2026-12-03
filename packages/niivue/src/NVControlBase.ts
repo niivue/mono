@@ -6,7 +6,6 @@ import { annotationDelta } from '@/annotation/delta'
 import type { LivewireSlice } from '@/annotation/livewireSlice'
 import { polygonDistance } from '@/annotation/pointInRing'
 import { getAnnotationSelection } from '@/annotation/selection'
-import { fillAnchorMM } from '@/annotation/sliceProjection'
 import { AnnotationUndoStack } from '@/annotation/undoRedo'
 import { ubuntu } from '@/assets/fonts'
 import { cortex } from '@/assets/matcaps'
@@ -3190,7 +3189,6 @@ export default class NiiVue extends EventTarget {
 
   /** Add an annotation; `isUndoable` records an annotationUndo step first. */
   addAnnotation(annotation: VectorAnnotation, isUndoable = false): void {
-    fillAnchorMM([annotation])
     if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
     this.model.annotations.push(annotation)
     this.emit('annotationChanged', {
@@ -3259,7 +3257,6 @@ export default class NiiVue extends EventTarget {
       .filter((a) => drop.has(a.id))
       .map((a) => a.id)
     if (removed.length === 0 && added.length === 0) return
-    fillAnchorMM(added)
     if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
     this.model.annotations = [
       ...this.model.annotations.filter((a) => !drop.has(a.id)),
@@ -3385,9 +3382,7 @@ export default class NiiVue extends EventTarget {
 
   loadAnnotationsJSON(json: string): void {
     const removed = this.model.annotations.map((a) => a.id)
-    const loaded = JSON.parse(json) as VectorAnnotation[]
-    fillAnchorMM(loaded)
-    this.model.annotations = loaded
+    this.model.annotations = JSON.parse(json) as VectorAnnotation[]
     // A half-drawn shape and the selection belong to the replaced set (#470).
     this._abandonForNewScene()
     this.model._annotationSelection = null

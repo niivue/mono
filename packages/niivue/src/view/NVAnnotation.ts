@@ -272,10 +272,11 @@ export function buildAnnotation3DRenderData(
     // Compute plane equation for this annotation's slice to get correct depth
     let planeNormal: vec3 | null = null
     let planePoint: vec3 | null = null
-    if (frac2mm && mm2tex && ann.anchorMM) {
-      _anchorSrc[0] = ann.anchorMM[0]
-      _anchorSrc[1] = ann.anchorMM[1]
-      _anchorSrc[2] = ann.anchorMM[2]
+    const anchor = annotationAnchorMM(ann)
+    if (frac2mm && mm2tex && anchor) {
+      _anchorSrc[0] = anchor[0]
+      _anchorSrc[1] = anchor[1]
+      _anchorSrc[2] = anchor[2]
       vec4.transformMat4(_anchorTmp, _anchorSrc, mm2tex)
       const depthDim = sliceTypeDim(ann.sliceType)
       const plane = slicePlaneEquation(

@@ -412,7 +412,7 @@ function angleToMM(
   ann: Placement,
 ): (p: AnnotationPoint) => ArrayLike<number> {
   const { mm2tex, tex2mm } = ctrl.model
-  const anchor = ann.anchorMM
+  const anchor = Annotation.annotationAnchorMM(ann)
   const plane =
     mm2tex && tex2mm && anchor
       ? NVTransforms.slicePlaneEquation(
@@ -822,11 +822,15 @@ export function commitAnnotation(ctrl: NiiVue, ann: VectorAnnotation): void {
     isEditable: (a) => isGrabbable(ctrl, a),
     isCut: ctrl.annotationIsCut ?? undefined,
     // On an oblique volume a slice's mm depth varies with the press point.
-    isSameSlice: (a, b) =>
-      a.sliceType === b.sliceType &&
-      (a.anchorMM && b.anchorMM
-        ? isOnSliceOf(ctrl, a.anchorMM, b.anchorMM, sliceTypeDim(a.sliceType))
-        : Math.abs(a.slicePosition - b.slicePosition) <= 0.01),
+    isSameSlice: (a, b) => {
+      const [pa, pb] = [a, b].map(Annotation.annotationAnchorMM)
+      return (
+        a.sliceType === b.sliceType &&
+        (pa && pb
+          ? isOnSliceOf(ctrl, pa, pb, sliceTypeDim(a.sliceType))
+          : Math.abs(a.slicePosition - b.slicePosition) <= 0.01)
+      )
+    },
   })
   // A stroke wholly inside a shape it may not cut stores nothing: no step.
   // The store may reorder (measurements last), so compare membership.

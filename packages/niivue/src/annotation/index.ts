@@ -37,6 +37,7 @@ import {
   isBoxTool,
 } from './shapes'
 import {
+  annotationAnchorMM,
   isAnnotationOnPlane,
   isOnSlice,
   mmToSlice2D,
@@ -53,6 +54,7 @@ import {
 
 export {
   anchorOnLayer,
+  annotationAnchorMM,
   bidirectionalShortAxis,
   clipperInflatePath,
   clipperSubtractBrush,

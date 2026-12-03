@@ -123,7 +123,7 @@ test('a withdrawn add spends no Undo and keeps the Redo, in core and OHIF', asyn
   effects.pop()?.()
   // The calibration line lands as a step, and its handler removes it.
   const calibrate = () => {
-    nv.replaceAnnotations([], [{ id: 'line', polygons: [] }] as never, true)
+    nv.replaceAnnotations([], [{ id: 'line' }] as never, true)
     nv.removeAnnotation('line')
     withdrawLastStep(nv, extensionManager)
     expect(ids(nv)).not.toContain('line')

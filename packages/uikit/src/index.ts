@@ -68,7 +68,7 @@ export {
   rulerTickNumbers,
 } from './ruler'
 export { UIKitRulerOverlay } from './rulerOverlay'
-export { loadDefaultFont } from './text/defaultFont'
+export { loadDefaultFont, sharedDefaultFont } from './text/defaultFont'
 export type {
   RawFontFile,
   UIKitFont,

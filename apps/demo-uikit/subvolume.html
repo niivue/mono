@@ -50,7 +50,7 @@
     <script type="module">
       import NiiVue, { chunkVolumeGrid, SLICE_TYPE } from '@niivue/niivue'
       import { UIKitSubvolumeSelector } from '@niivue/niivue/uikit'
-      import { loadDefaultFont, UIKitTextOverlay } from '@niivue/uikit'
+      import { sharedDefaultFont, UIKitTextOverlay } from '@niivue/uikit'
       import { createBrowserDownload, UIKitButtonOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { urlParamSelect } from './urlParamSelect.js'
@@ -139,7 +139,7 @@
         },
       })
 
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       // How-to text on the copy pane while it is empty, laid out per frame size.
       const steps = [
         ['Select a sub-volume', 1],

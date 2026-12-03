@@ -1,4 +1,10 @@
-import { GlRectRenderer, GlTextRenderer } from '@niivue/uikit'
+import {
+  GlRectRenderer,
+  GlTextRenderer,
+  sharedDefaultFont,
+  UBUNTU_FONT_ATLAS,
+  type UIKitAtlasSource,
+} from '@niivue/uikit'
 import { log } from '@/logger'
 import { applyCORS } from '@/NVLoader'
 import type { NVFontData } from '@/NVTypes'
@@ -19,7 +25,7 @@ function loadFontImage(pngPath: string): Promise<HTMLImageElement> {
 export class FontRenderer extends NVFontRenderer {
   private readonly _panels = new GlRectRenderer()
   private readonly _glyphs = new GlTextRenderer()
-  private _atlas: HTMLImageElement | null = null
+  private _atlas: UIKitAtlasSource | null = null
   private _canvasWidth = 1
   private _canvasHeight = 1
   // Bumped by every init and destroy, so an atlas that loads after either is
@@ -34,7 +40,11 @@ export class FontRenderer extends NVFontRenderer {
     if (!fontData) return
     const token = ++this._initToken
     try {
-      const atlas = await loadFontImage(fontData.atlasUrl)
+      // The bundled font is uikit's image: one atlas texture with its controls.
+      const atlas =
+        fontData.atlasUrl === UBUNTU_FONT_ATLAS
+          ? (await sharedDefaultFont()).image
+          : await loadFontImage(fontData.atlasUrl)
       if (token !== this._initToken) return
       this._atlas = atlas
       this.fontMets = fontData.metrics

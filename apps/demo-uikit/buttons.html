@@ -33,7 +33,7 @@
 
     <script type="module">
       import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
-      import { loadDefaultFont } from '@niivue/uikit'
+      import { sharedDefaultFont } from '@niivue/uikit'
       import { UIKitButtonOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { urlParamSelect } from './urlParamSelect.js'
@@ -54,7 +54,7 @@
       document.getElementById('backendSelect').value = nv.backend
       await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz', colormap: 'gray' }])
 
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       // cssUnits: positions and sizes below are CSS pixels; the overlay scales
       // them by the device pixel ratio itself.
       const buttons = new UIKitButtonOverlay(font, { cssUnits: true })

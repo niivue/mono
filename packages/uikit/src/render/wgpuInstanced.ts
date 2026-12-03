@@ -7,7 +7,15 @@
 import { FLOATS_PER_LINE, type LineData } from '../line'
 import { FLOATS_PER_RECT, type RectData } from '../rect'
 import { WGSL_LINE, WGSL_RECT } from './shaders'
+import { shared } from './shared'
 import { overlayPipeline } from './wgpuUtil'
+
+// Pipelines are shared per device, kind and pass format (shared.ts); each
+// renderer keeps its own buffers, as a pass runs its draws together.
+const pipelines = new WeakMap<
+  GPUDevice,
+  Map<string, { bindLayout: GPUBindGroupLayout; pipeline: GPURenderPipeline }>
+>()
 
 class WgpuInstancedRenderer<T extends { data: Float32Array }> {
   private device: GPUDevice | null = null
@@ -43,28 +51,33 @@ class WgpuInstancedRenderer<T extends { data: Float32Array }> {
       size: 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    this.bindLayout = device.createBindGroupLayout({
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.VERTEX,
-          buffer: { type: 'uniform' },
-        },
-        {
-          binding: 1,
-          visibility: GPUShaderStage.VERTEX,
-          buffer: { type: 'read-only-storage' },
-        },
-      ],
+    const made = shared(pipelines, device, `${this.wgsl}|${key}`, () => {
+      const bindLayout = device.createBindGroupLayout({
+        entries: [
+          {
+            binding: 0,
+            visibility: GPUShaderStage.VERTEX,
+            buffer: { type: 'uniform' },
+          },
+          {
+            binding: 1,
+            visibility: GPUShaderStage.VERTEX,
+            buffer: { type: 'read-only-storage' },
+          },
+        ],
+      })
+      const pipeline = overlayPipeline(
+        device,
+        device.createShaderModule({ code: this.wgsl }),
+        bindLayout,
+        colorFormat,
+        sampleCount,
+        depthFormat,
+      )
+      return { bindLayout, pipeline }
     })
-    this.pipeline = overlayPipeline(
-      device,
-      device.createShaderModule({ code: this.wgsl }),
-      this.bindLayout,
-      colorFormat,
-      sampleCount,
-      depthFormat,
-    )
+    this.bindLayout = made.bindLayout
+    this.pipeline = made.pipeline
     // The bind group depends on the layout; force a rebuild.
     this.bindGroup = null
   }

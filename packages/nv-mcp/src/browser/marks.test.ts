@@ -1,9 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test'
-import {
-  generateShape,
-  measureAnnotation,
-  NVSlideAnnotations,
-} from '@niivue/niivue'
+import { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -462,8 +458,7 @@ describe('edit_annotations', () => {
     })
     const added = view.annotations?.find((a) => a.id === 't')
     expect(added).toMatchObject({ id: 't', text: 'Hi' })
-    // The dot NiiVue's text tool draws: a 16-gon of the stroke width (2).
-    expect(added?.polygons).toEqual(generateShape('text', at, at, 2))
+    expect(added?.polygons).toEqual([])
     // Codex 924-r14: given only its end, its start (which NiiVue reads) is the end.
     edit_annotations({
       action: 'add',

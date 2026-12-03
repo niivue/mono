@@ -1,29 +1,53 @@
 // The WebGL2 MSDF text renderer, for uikit's overlays and NiiVue core's labels
 // alike: one instanced quad per glyph record (text/layout.ts FLOATS_PER_GLYPH).
-// Self-contained; lazily initialized from the live context, and the atlas
-// texture re-uploaded when the atlas source changes.
+// Program and atlas are shared per context (shared.ts).
 
 import { FLOATS_PER_GLYPH } from '../text/layout'
 import { blendOver, linkProgram } from './glUtil'
 import { GL_TEXT_FRAG, GL_TEXT_VERT } from './shaders'
+import { AtlasCache, shared } from './shared'
 
 /** An atlas image the text renderers upload: a decoded bitmap or a loaded `<img>`. */
 export type UIKitAtlasSource = ImageBitmap | HTMLImageElement
 
-export class GlTextRenderer {
-  private gl: WebGL2RenderingContext | null = null
-  private program: WebGLProgram | null = null
-  private vao: WebGLVertexArrayObject | null = null
-  private buffer: WebGLBuffer | null = null
-  private texture: WebGLTexture | null = null
-  private atlas: UIKitAtlasSource | null = null
-  private uCanvasSize: WebGLUniformLocation | null = null
-  private uTexSize: WebGLUniformLocation | null = null
-  private uFontTexture: WebGLUniformLocation | null = null
+const atlases = new AtlasCache<WebGL2RenderingContext, WebGLTexture>(
+  (gl, atlas) => {
+    // While the context is lost a texture would be dead: throw, not cache it.
+    const texture = gl.isContextLost() ? null : gl.createTexture()
+    if (!texture) throw new Error('UIKit: failed to create the font texture')
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
+    } catch (err) {
+      gl.deleteTexture(texture)
+      throw err
+    }
+    return texture
+  },
+  (gl, texture) => gl.deleteTexture(texture),
+)
 
-  private ensureProgram(gl: WebGL2RenderingContext): void {
-    if (this.gl === gl && this.program) return
-    if (this.gl && this.gl !== gl) this.destroy()
+interface GlTextProgram {
+  program: WebGLProgram
+  vao: WebGLVertexArrayObject
+  buffer: WebGLBuffer
+  uCanvasSize: WebGLUniformLocation | null
+  uTexSize: WebGLUniformLocation | null
+  uFontTexture: WebGLUniformLocation | null
+}
+
+// GL draws at once, so one program, VAO and buffer serve every text renderer.
+const programs = new WeakMap<
+  WebGL2RenderingContext,
+  Map<string, GlTextProgram>
+>()
+
+function textProgram(gl: WebGL2RenderingContext): GlTextProgram {
+  return shared(programs, gl, 'text', () => {
     const program = linkProgram(gl, GL_TEXT_VERT, GL_TEXT_FRAG, 'text')
     const vao = gl.createVertexArray()
     const buffer = gl.createBuffer()
@@ -44,28 +68,35 @@ export class GlTextRenderer {
       gl.vertexAttribDivisor(loc, 1)
     }
     gl.bindVertexArray(null)
-    this.gl = gl
-    this.program = program
-    this.vao = vao
-    this.buffer = buffer
-    this.uCanvasSize = gl.getUniformLocation(program, 'canvasSize')
-    this.uTexSize = gl.getUniformLocation(program, 'texSize')
-    this.uFontTexture = gl.getUniformLocation(program, 'fontTexture')
-  }
+    return {
+      program,
+      vao,
+      buffer,
+      uCanvasSize: gl.getUniformLocation(program, 'canvasSize'),
+      uTexSize: gl.getUniformLocation(program, 'texSize'),
+      uFontTexture: gl.getUniformLocation(program, 'fontTexture'),
+    }
+  })
+}
+
+export class GlTextRenderer {
+  private gl: WebGL2RenderingContext | null = null
+  private texture: WebGLTexture | null = null
+  private atlas: UIKitAtlasSource | null = null
 
   private ensureTexture(
     gl: WebGL2RenderingContext,
     atlas: UIKitAtlasSource,
   ): void {
-    if (this.texture && this.atlas === atlas) return
-    if (this.texture) gl.deleteTexture(this.texture)
-    const texture = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
+    if (this.gl && this.gl !== gl) this.destroy()
+    this.gl = gl
+    // A texture from before a context loss is dead, and its hold died with
+    // the cache's entry: fetch a fresh one without releasing the old.
+    const isLive = !!this.texture && gl.isTexture(this.texture)
+    if (isLive && this.atlas === atlas) return
+    // Acquire first: a failed upload leaves this renderer's hold unchanged.
+    const texture = atlases.acquire(gl, atlas)
+    if (this.atlas && isLive) atlases.release(gl, this.atlas)
     this.texture = texture
     this.atlas = atlas
   }
@@ -83,10 +114,9 @@ export class GlTextRenderer {
     height: number,
   ): void {
     if (count === 0) return
-    this.ensureProgram(gl)
     this.ensureTexture(gl, atlas)
-    if (!this.program || !this.vao || !this.buffer || !this.texture) return
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+    const p = textProgram(gl)
+    gl.bindBuffer(gl.ARRAY_BUFFER, p.buffer)
     gl.bufferData(
       gl.ARRAY_BUFFER,
       glyphs,
@@ -94,12 +124,12 @@ export class GlTextRenderer {
       0,
       count * FLOATS_PER_GLYPH,
     )
-    gl.useProgram(this.program)
-    if (this.uCanvasSize) gl.uniform2f(this.uCanvasSize, width, height)
-    if (this.uTexSize) gl.uniform2f(this.uTexSize, atlas.width, atlas.height)
+    gl.useProgram(p.program)
+    if (p.uCanvasSize) gl.uniform2f(p.uCanvasSize, width, height)
+    if (p.uTexSize) gl.uniform2f(p.uTexSize, atlas.width, atlas.height)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.texture)
-    if (this.uFontTexture) gl.uniform1i(this.uFontTexture, 0)
+    if (p.uFontTexture) gl.uniform1i(p.uFontTexture, 0)
     // The quad winds clockwise on screen: draw with culling off, then put the
     // host's state back.
     const cull = gl.isEnabled(gl.CULL_FACE)
@@ -107,7 +137,7 @@ export class GlTextRenderer {
     gl.depthMask(false)
     gl.disable(gl.DEPTH_TEST)
     blendOver(gl)
-    gl.bindVertexArray(this.vao)
+    gl.bindVertexArray(p.vao)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
     gl.bindVertexArray(null)
     gl.depthMask(true)
@@ -115,22 +145,14 @@ export class GlTextRenderer {
     if (cull) gl.enable(gl.CULL_FACE)
   }
 
+  /** Release this renderer's hold on the atlas; the program is shared. */
   destroy(): void {
+    // A hold from before a context loss died with the cache's entry.
     const gl = this.gl
-    if (gl) {
-      if (this.vao) gl.deleteVertexArray(this.vao)
-      if (this.buffer) gl.deleteBuffer(this.buffer)
-      if (this.texture) gl.deleteTexture(this.texture)
-      if (this.program) gl.deleteProgram(this.program)
-    }
+    if (gl && this.atlas && this.texture && gl.isTexture(this.texture))
+      atlases.release(gl, this.atlas)
     this.gl = null
-    this.program = null
-    this.vao = null
-    this.buffer = null
     this.texture = null
     this.atlas = null
-    this.uCanvasSize = null
-    this.uTexSize = null
-    this.uFontTexture = null
   }
 }

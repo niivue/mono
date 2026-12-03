@@ -50,7 +50,7 @@ import type {
   ViewHitTest,
 } from '@/NVTypes'
 import { pickSlideWorld } from '@/slide/slidePlane'
-import { computeTolerance, getAnchorMM, isInTile } from '@/view/NVAnnotation'
+import { computeTolerance } from '@/view/NVAnnotation'
 import { type GraphLayout, graphHitTest } from '@/view/NVGraph'
 import {
   isInLegend,
@@ -245,28 +245,8 @@ function handleUnderPointer(
     : ctrl.model.annotations) {
     if (!ann.shape || ann.sliceType !== tile.axCorSag) continue
     if (!isGrabbable(ctrl, ann)) continue
-    if (ann.shape.type === 'text') {
-      // Grabbable only where drawn: its anchor on this plane, its end in the tile.
-      const anchor = getAnchorMM(ann)
-      if (
-        !anchor ||
-        !Annotation.isOnSlice(anchor, planeNormal, planePoint, tolerance)
-      )
-        continue
-      const end = Annotation.slice2DToMMOnPlane(
-        ann.shape.end,
-        ann.sliceType,
-        planeNormal,
-        planePoint,
-      )
-      if (
-        !isInTile(
-          ...projectMMToCanvas(end, mvpMatrix, leftTopWidthHeight),
-          leftTopWidthHeight,
-        )
-      )
-        continue
-    } else if (!isOnTile(ann, tile, depth, tolerance)) continue
+    const isText = ann.shape.type === 'text'
+    if (!isText && !isOnTile(ann, tile, depth, tolerance)) continue
     const cps = Annotation.getControlPoints(ann.shape)
     for (let i = 0; i < cps.length; i++) {
       const mm = Annotation.slice2DToMMOnPlane(
@@ -276,7 +256,12 @@ function handleUnderPointer(
         planePoint,
       )
       const [cx, cy] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
-      if (Math.hypot(at[0] - cx, at[1] - cy) <= radius) return { ann, cpIdx: i }
+      // Text is grabbable only where drawn; checked last, as it scans the shapes.
+      if (
+        Math.hypot(at[0] - cx, at[1] - cy) <= radius &&
+        (!isText || isTextDrawn(ctrl, ann.id, tileIndex))
+      )
+        return { ann, cpIdx: i }
     }
   }
   return null

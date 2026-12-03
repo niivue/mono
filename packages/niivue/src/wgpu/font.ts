@@ -1,4 +1,9 @@
-import { WgpuRectRenderer, WgpuTextRenderer } from '@niivue/uikit'
+import {
+  sharedDefaultFont,
+  UBUNTU_FONT_ATLAS,
+  WgpuRectRenderer,
+  WgpuTextRenderer,
+} from '@niivue/uikit'
 import { log } from '@/logger'
 import { loadImageElement } from '@/NVLoader'
 import type { NVFontData } from '@/NVTypes'
@@ -10,6 +15,7 @@ export class FontRenderer extends NVFontRenderer {
   private readonly _panels = new WgpuRectRenderer()
   private readonly _glyphs = new WgpuTextRenderer()
   private _atlas: ImageBitmap | null = null
+  private _ownsAtlas = false
   // Bumped by every init and destroy, so an atlas that loads after either is
   // dropped instead of reviving a disposed renderer.
   private _initToken = 0
@@ -31,14 +37,18 @@ export class FontRenderer extends NVFontRenderer {
     if (!fontData) return
     const token = ++this._initToken
     try {
-      const atlas = await createImageBitmap(
-        await loadImageElement(fontData.atlasUrl),
-      )
+      // The bundled font is uikit's shared image (one atlas texture with its
+      // controls), so it is never closed here.
+      const isShared = fontData.atlasUrl === UBUNTU_FONT_ATLAS
+      const atlas = isShared
+        ? (await sharedDefaultFont()).image
+        : await createImageBitmap(await loadImageElement(fontData.atlasUrl))
       if (token !== this._initToken) {
-        atlas.close()
+        if (!isShared) atlas.close()
         return
       }
       this._atlas = atlas
+      this._ownsAtlas = !isShared
       this.fontMets = fontData.metrics
       this._format = format
       this._msaaCount = msaaCount
@@ -85,7 +95,7 @@ export class FontRenderer extends NVFontRenderer {
     this._initToken++
     this._panels.destroy()
     this._glyphs.destroy()
-    this._atlas?.close()
+    if (this._ownsAtlas) this._atlas?.close()
     this._atlas = null
     this.fontMets = null
     this.isReady = false

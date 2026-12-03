@@ -691,14 +691,14 @@ const RED: [number, number, number, number] = [1, 0, 0, 1]
 
 /** A VectorAnnotation from an agent's JSON, or an error naming what is missing. */
 function annotationFrom(made: Record<string, unknown>): Annotation {
-  const { id, sliceType, slicePosition, shape } = made
+  const { id, sliceType, slicePosition } = made
+  const shape = made.shape as
+    | { type?: unknown; start?: unknown; end?: { x?: unknown; y?: unknown } }
+    | undefined
   // A text note is laid out from its shape's end, so it may come without polygons.
-  const end = (shape as { type?: unknown; end?: { x?: unknown; y?: unknown } })
-    ?.end
+  const end = shape?.end
   const isText =
-    (shape as { type?: unknown })?.type === 'text' &&
-    Number.isFinite(end?.x) &&
-    Number.isFinite(end?.y)
+    shape?.type === 'text' && Number.isFinite(end?.x) && Number.isFinite(end?.y)
   const polygons = made.polygons ?? (isText ? [] : undefined)
   if (
     typeof id !== 'string' ||
@@ -714,10 +714,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     throw new Error('annotation text must be a string.')
   const style = styleFrom(made.style)
   // A text note needs only its end; its start, which NiiVue reads, defaults to it.
-  const start = (shape as { start?: unknown } | undefined)?.start
-  const textShape =
-    isText && !start ? { ...(shape as object), start: end } : shape
-  const width = (shape as { width?: unknown } | undefined)?.width
+  const textShape = isText && !shape?.start ? { ...shape, start: end } : shape
   return {
     ...made,
     id,
@@ -727,28 +724,8 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     group: typeof made.group === 'string' ? made.group : 'default',
     style,
     ...(textShape === shape ? {} : { shape: textShape }),
-    // Given none, a text note gets the dot NiiVue's text tool draws at its end,
-    // so it erases, moves and measures like a drawn one.
-    polygons:
-      polygons.length === 0
-        ? [
-            textDot(
-              end as { x: number; y: number },
-              typeof width === 'number' ? width : (style.strokeWidth as number),
-            ),
-          ]
-        : polygons.map(polygonFrom),
+    polygons: polygons.map(polygonFrom),
   } as Annotation
-}
-
-// shortcut: mirrors NiiVue's generateShape('text') (a 16-gon of radius r at the
-// anchor) without a runtime import of the optional peer; keep the two in step.
-function textDot({ x, y }: { x: number; y: number }, r: number) {
-  const outer = Array.from({ length: 16 }, (_, i) => {
-    const angle = (i / 16) * Math.PI * 2
-    return { x: x + Math.cos(angle) * r, y: y + Math.sin(angle) * r }
-  })
-  return { outer, holes: [] }
 }
 
 /**

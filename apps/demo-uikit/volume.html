@@ -46,7 +46,7 @@
     <script type="module">
       import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
       import { UIKitDrawingSlices } from '@niivue/niivue/uikit'
-      import { buildRect, loadDefaultFont, UIKitControls, UIKitMagnifierOverlay, UIKitRectOverlay, UIKitRulerOverlay } from '@niivue/uikit'
+      import { buildRect, sharedDefaultFont, UIKitControls, UIKitMagnifierOverlay, UIKitRectOverlay, UIKitRulerOverlay } from '@niivue/uikit'
       import { UIKitSliderOverlay } from '@niivue/uikit/controls'
       import { setStatus } from './statusBar.js'
       import { urlParamSelect } from './urlParamSelect.js'
@@ -67,7 +67,7 @@
       document.getElementById('backendSelect').value = nv.backend
       await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz', colormap: 'gray' }])
       setStatus('Waiting for first click', 'wait')
-      const font = await loadDefaultFont()
+      const font = await sharedDefaultFont()
       const ruler = new UIKitRulerOverlay(font)
       nv.registerOverlayRenderer(ruler)
 

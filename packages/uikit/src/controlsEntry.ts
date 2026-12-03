@@ -147,6 +147,11 @@ export { DEFAULT_TEXT_INPUT_STYLE } from './textInput'
 export type { UIKitTextInputOverlayOptions } from './textInputOverlay'
 export { UIKitTextInputOverlay } from './textInputOverlay'
 export type {
+  UIKitTextLabelOverlayOptions,
+  UIKitTextLabelSpec,
+} from './textLabelOverlay'
+export { UIKitTextLabelOverlay } from './textLabelOverlay'
+export type {
   ToggleLayout,
   ToggleSpec,
   ToggleStyle,

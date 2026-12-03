@@ -144,6 +144,13 @@ export class UIKitEntryMap<L, E extends UIKitEntry<L>> extends Map<string, E> {
     const keep = new Set(specs.map((s) => s.id))
     for (const id of this.ids) if (!keep.has(id)) remove(id)
     for (const spec of specs) add(spec)
+    // Map order is draw and hit order: follow `specs`, the last on top.
+    for (const { id } of specs) {
+      const entry = this.get(id)
+      if (!entry) continue
+      this.delete(id)
+      this.set(id, entry)
+    }
   }
 }
 

@@ -1,8 +1,7 @@
 // The WebGL2 line and rounded-rect renderers, for uikit's overlays and NiiVue
 // core's lines and label panels alike: one instanced 4-vertex strip per record,
-// expanded in the vertex stage. Self-contained; lazily initialized from the
-// live context and re-initialized if the context identity changes (backend
-// switch / context loss).
+// expanded in the vertex stage. GL draws at once, so one program, VAO and
+// buffer per context and kind serve every renderer (shared.ts).
 
 import { FLOATS_PER_LINE, type LineData } from '../line'
 import { FLOATS_PER_RECT, type RectData } from '../rect'
@@ -13,16 +12,24 @@ import {
   GL_RECT_FRAG,
   GL_RECT_VERT,
 } from './shaders'
+import { shared } from './shared'
 
 /** Per-instance attribute: name, float count, byte offset into the record. */
 type Attribute = readonly [string, number, number]
 
+interface GlInstancedProgram {
+  program: WebGLProgram
+  vao: WebGLVertexArrayObject
+  buffer: WebGLBuffer
+  uCanvasSize: WebGLUniformLocation | null
+}
+
+const programs = new WeakMap<
+  WebGL2RenderingContext,
+  Map<string, GlInstancedProgram>
+>()
+
 class GlInstancedRenderer<T extends { data: Float32Array }> {
-  private gl: WebGL2RenderingContext | null = null
-  private program: WebGLProgram | null = null
-  private vao: WebGLVertexArrayObject | null = null
-  private buffer: WebGLBuffer | null = null
-  private uCanvasSize: WebGLUniformLocation | null = null
   // Reused instance-data scratch, grown as needed, to avoid a per-frame alloc.
   private scratch = new Float32Array(0)
 
@@ -34,35 +41,32 @@ class GlInstancedRenderer<T extends { data: Float32Array }> {
     private readonly what: string,
   ) {}
 
-  private ensure(gl: WebGL2RenderingContext): void {
-    if (this.gl === gl && this.program) return
-    if (this.gl && this.gl !== gl) this.destroy()
-    const program = linkProgram(gl, this.vert, this.frag, this.what)
-    const vao = gl.createVertexArray()
-    const buffer = gl.createBuffer()
-    if (!vao || !buffer)
-      throw new Error(`UIKit: failed to create ${this.what} buffers`)
-    gl.bindVertexArray(vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-    for (const [name, size, offset] of this.attributes) {
-      const loc = gl.getAttribLocation(program, name)
-      gl.enableVertexAttribArray(loc)
-      gl.vertexAttribPointer(
-        loc,
-        size,
-        gl.FLOAT,
-        false,
-        this.floats * 4,
-        offset,
-      )
-      gl.vertexAttribDivisor(loc, 1)
-    }
-    gl.bindVertexArray(null)
-    this.gl = gl
-    this.program = program
-    this.vao = vao
-    this.buffer = buffer
-    this.uCanvasSize = gl.getUniformLocation(program, 'canvasSize')
+  private program(gl: WebGL2RenderingContext): GlInstancedProgram {
+    return shared(programs, gl, this.what, () => {
+      const program = linkProgram(gl, this.vert, this.frag, this.what)
+      const vao = gl.createVertexArray()
+      const buffer = gl.createBuffer()
+      if (!vao || !buffer)
+        throw new Error(`UIKit: failed to create ${this.what} buffers`)
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+      for (const [name, size, offset] of this.attributes) {
+        const loc = gl.getAttribLocation(program, name)
+        gl.enableVertexAttribArray(loc)
+        gl.vertexAttribPointer(
+          loc,
+          size,
+          gl.FLOAT,
+          false,
+          this.floats * 4,
+          offset,
+        )
+        gl.vertexAttribDivisor(loc, 1)
+      }
+      gl.bindVertexArray(null)
+      const uCanvasSize = gl.getUniformLocation(program, 'canvasSize')
+      return { program, vao, buffer, uCanvasSize }
+    })
   }
 
   /** Draw `records` in screen-pixel space over a `width` x `height` bounds rect. */
@@ -73,8 +77,7 @@ class GlInstancedRenderer<T extends { data: Float32Array }> {
     height: number,
   ): void {
     if (records.length === 0) return
-    this.ensure(gl)
-    if (!this.program || !this.vao || !this.buffer) return
+    const p = this.program(gl)
     const f = this.floats
     const need = records.length * f
     if (this.scratch.length < need)
@@ -87,33 +90,22 @@ class GlInstancedRenderer<T extends { data: Float32Array }> {
       const r = records[i]
       if (r) data.set(r.data, i * f)
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+    gl.bindBuffer(gl.ARRAY_BUFFER, p.buffer)
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW, 0, need)
-    gl.useProgram(this.program)
-    if (this.uCanvasSize) gl.uniform2f(this.uCanvasSize, width, height)
+    gl.useProgram(p.program)
+    if (p.uCanvasSize) gl.uniform2f(p.uCanvasSize, width, height)
     gl.depthMask(false)
     gl.disable(gl.DEPTH_TEST)
     blendOver(gl)
-    gl.bindVertexArray(this.vao)
+    gl.bindVertexArray(p.vao)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, records.length)
     gl.bindVertexArray(null)
     gl.depthMask(true)
     gl.enable(gl.DEPTH_TEST)
   }
 
-  destroy(): void {
-    const gl = this.gl
-    if (gl) {
-      if (this.vao) gl.deleteVertexArray(this.vao)
-      if (this.buffer) gl.deleteBuffer(this.buffer)
-      if (this.program) gl.deleteProgram(this.program)
-    }
-    this.gl = null
-    this.program = null
-    this.vao = null
-    this.buffer = null
-    this.uCanvasSize = null
-  }
+  /** Nothing of its own to free: the program is shared per context. */
+  destroy(): void {}
 }
 
 export class GlLineRenderer extends GlInstancedRenderer<LineData> {

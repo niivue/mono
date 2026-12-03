@@ -1,3 +1,24 @@
+## 1.0.0-rc.263 (2026-12-03)
+
+### Fixes
+
+- **uikit:** shared GPU resource lifecycle ([80c9ab83](https://github.com/niivue/mono/commit/80c9ab83))
+- no hover redraw for text labels; text handle visibility checked on hit ([e39aa680](https://github.com/niivue/mono/commit/e39aa680))
+- text label audit fixes and reuse ([97beef54](https://github.com/niivue/mono/commit/97beef54))
+
+### Performance
+
+- **uikit:** share programs, pipelines and the default font atlas per context ([24938139](https://github.com/niivue/mono/commit/24938139))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.251
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.262 (2026-12-03)
 
 ### Features

@@ -1,3 +1,28 @@
+## 1.0.0-rc.251 (2026-12-03)
+
+### Features
+
+- **uikit:** UIKitTextLabelOverlay in @niivue/uikit/controls ([#924](https://github.com/niivue/mono/issues/924))
+
+### Fixes
+
+- **uikit:** shared GPU resource lifecycle ([80c9ab83](https://github.com/niivue/mono/commit/80c9ab83))
+- **uikit:** share font atlas textures per context; empty-id label is not held ([0e7ddb44](https://github.com/niivue/mono/commit/0e7ddb44))
+- no hover redraw for text labels; text handle visibility checked on hit ([e39aa680](https://github.com/niivue/mono/commit/e39aa680))
+- text label audit fixes and reuse ([97beef54](https://github.com/niivue/mono/commit/97beef54))
+- **uikit:** a text label's own style overrides the overlay's ([14127526](https://github.com/niivue/mono/commit/14127526))
+- **uikit:** setLabels restacks labels to the given order ([2c1778ab](https://github.com/niivue/mono/commit/2c1778ab))
+
+### Performance
+
+- **uikit:** share programs, pipelines and the default font atlas per context ([24938139](https://github.com/niivue/mono/commit/24938139))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.250 (2026-12-03)
 
 ### Features

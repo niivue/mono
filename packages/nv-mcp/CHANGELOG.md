@@ -1,3 +1,19 @@
+## 1.0.0-rc.264 (2026-12-03)
+
+### Fixes
+
+- text label audit fixes and reuse ([97beef54](https://github.com/niivue/mono/commit/97beef54))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.263
+- Updated uikit to 1.0.0-rc.251
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.263 (2026-12-03)
 
 ### Features

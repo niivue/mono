@@ -928,7 +928,7 @@ describe('anchorMM', () => {
     edit_annotations({
       action: 'add',
       annotation: note('e', {
-        slicePosition: 0,
+        slicePosition: 0.1 + 0.2,
         anchorMM: [0, 0, 0],
         polygons: generateShape('ellipse', start, end, 1),
         shape: { type: 'ellipse', start, end },
@@ -940,7 +940,8 @@ describe('anchorMM', () => {
     edit_annotations({
       action: 'replace',
       ids: ['e'],
-      annotations: listed.map((a) => ({ ...a, label: 2 })),
+      // An agent retypes 0.30000000000000004 as 0.3.
+      annotations: listed.map((a) => ({ ...a, label: 2, slicePosition: 0.3 })),
     })
     expect(nv.annotations[0]).toMatchObject({ label: 2, anchorMM: [0, 0, 0] })
   })

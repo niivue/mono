@@ -421,12 +421,13 @@ export function markHandlers(host: NiiVueHost): Handlers {
               const made = annotationFrom(g as Record<string, unknown>)
               const old = annotations().find((a) => a.id === made.id)
               // The listing omits a stored anchor (exact on tilted slices);
-              // keep it unless the copy moved to another slice.
+              // keep it unless the copy moved to another slice. 0.01 mm is
+              // core's same-slice test, so a retyped float is not a move.
               if (
                 !made.anchorMM &&
                 old?.anchorMM &&
                 old.sliceType === made.sliceType &&
-                old.slicePosition === made.slicePosition
+                Math.abs(old.slicePosition - made.slicePosition) <= 0.01
               )
                 made.anchorMM = old.anchorMM
               return made

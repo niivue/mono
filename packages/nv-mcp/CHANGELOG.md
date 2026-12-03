@@ -1,3 +1,27 @@
+## 1.0.0-rc.263 (2026-12-03)
+
+### Features
+
+- **niivue:** text annotation tool ([d1125067](https://github.com/niivue/mono/commit/d1125067))
+
+### Fixes
+
+- text note audit fixes ([6c5b8dac](https://github.com/niivue/mono/commit/6c5b8dac))
+- place a text note by its end; MCP defaults a text shape's start ([b2dbcec9](https://github.com/niivue/mono/commit/b2dbcec9))
+- **nv-mcp:** a text note added with no polygons gets the text tool's dot ([9c632889](https://github.com/niivue/mono/commit/9c632889))
+- **nv-mcp:** add and replace accept a text note with no polygons ([8b83e787](https://github.com/niivue/mono/commit/8b83e787))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.262
+- Updated uikit to 1.0.0-rc.250
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.262 (2026-12-02)
 
 ### Updated Dependencies

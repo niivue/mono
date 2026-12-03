@@ -1,3 +1,35 @@
+## 1.0.0-rc.262 (2026-12-03)
+
+### Features
+
+- **uikit:** text labels on any canvas; niivue text annotations use them ([a3e31f9d](https://github.com/niivue/mono/commit/a3e31f9d))
+- **niivue:** text annotation tool ([d1125067](https://github.com/niivue/mono/commit/d1125067))
+
+### Fixes
+
+- text note audit fixes ([6c5b8dac](https://github.com/niivue/mono/commit/6c5b8dac))
+- **niivue:** a text note's handle is grabbable only where it is drawn ([293024b7](https://github.com/niivue/mono/commit/293024b7))
+- place a text note by its end; MCP defaults a text shape's start ([b2dbcec9](https://github.com/niivue/mono/commit/b2dbcec9))
+- **niivue:** the eraser removes a text note that has no polygons ([67b212d5](https://github.com/niivue/mono/commit/67b212d5))
+- **niivue:** a text note with no polygons can be moved by its handle ([b4688962](https://github.com/niivue/mono/commit/b4688962))
+- **niivue:** a text note with no polygons is anchored by its shape end ([89680965](https://github.com/niivue/mono/commit/89680965))
+- **niivue:** SVG export keeps a text annotation without region polygons ([bd0815c9](https://github.com/niivue/mono/commit/bd0815c9))
+- **niivue:** a space is not a visible glyph for the text placeholder check ([9cf68a77](https://github.com/niivue/mono/commit/9cf68a77))
+- **niivue:** text with no glyph in the UI atlas shows the placeholder ([9fc102c1](https://github.com/niivue/mono/commit/9fc102c1))
+- **niivue:** blank text annotations show the placeholder ([0fbabefa](https://github.com/niivue/mono/commit/0fbabefa))
+- **niivue:** shrink a text box larger than its tile; no handles when panned out ([e5d761ed](https://github.com/niivue/mono/commit/e5d761ed))
+- **niivue:** text annotation review fixes; move the standalone label overlay out ([#924](https://github.com/niivue/mono/issues/924))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.250
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.261 (2026-12-02)
 
 ### Fixes

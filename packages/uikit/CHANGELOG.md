@@ -1,3 +1,20 @@
+## 1.0.0-rc.250 (2026-12-03)
+
+### Features
+
+- **uikit:** text labels on any canvas; niivue text annotations use them ([a3e31f9d](https://github.com/niivue/mono/commit/a3e31f9d))
+- **niivue:** text annotation tool ([d1125067](https://github.com/niivue/mono/commit/d1125067))
+
+### Fixes
+
+- **uikit:** drop the unused style field from TextLabelSpec ([#930](https://github.com/niivue/mono/issues/930))
+- **niivue:** text annotation review fixes; move the standalone label overlay out ([#924](https://github.com/niivue/mono/issues/924))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.249 (2026-12-02)
 
 ### Fixes

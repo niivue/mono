@@ -459,11 +459,10 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   Math.abs(old.slicePosition - made.slicePosition) > 0.01)
               if (isMoved && hasItsAnchor(old)) delete made.anchorMM
               // One left on its slice with nothing to outline keeps its
-              // place; a new or moved one is placed as an add is. 0.01 mm
-              // is core's same-slice test, so a retyped float is not a move.
+              // place; a new or moved one is placed as an add is.
               const isKept =
-                old?.sliceType === made.sliceType &&
-                Math.abs(old.slicePosition - made.slicePosition) <= 0.01 &&
+                !!old &&
+                !isMoved &&
                 (made.polygons.length > 0 || made.shape?.type === 'text')
               return isKept ? made : placed(made)
             }),

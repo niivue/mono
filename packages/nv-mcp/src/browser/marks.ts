@@ -417,7 +417,16 @@ export function markHandlers(host: NiiVueHost): Handlers {
             ids,
             given.map((g) => {
               const made = annotationFrom(g as Record<string, unknown>)
-              const old = annotations().find((a) => a.id === made.id)
+              const hasItsAnchor = (a: Annotation) =>
+                !!a.anchorMM &&
+                !!made.anchorMM &&
+                made.anchorMM.every(
+                  (v, i) => Math.abs(v - (a.anchorMM?.[i] ?? v)) <= 0.01,
+                )
+              // A renamed shape's source is the replaced one whose anchor it carries.
+              const old =
+                annotations().find((a) => a.id === made.id) ??
+                annotations().find((a) => ids.includes(a.id) && hasItsAnchor(a))
               // A listed copy moved to another slice still carries its old
               // anchor, which would pin it there: drop it to re-derive. 0.01 mm
               // is core's same-slice test, so a retyped float is not a move.
@@ -425,13 +434,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 !!old &&
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > 0.01)
-              const isStale =
-                !!old?.anchorMM &&
-                !!made.anchorMM &&
-                made.anchorMM.every(
-                  (v, i) => Math.abs(v - (old.anchorMM?.[i] ?? v)) <= 0.01,
-                )
-              if (isMoved && isStale) delete made.anchorMM
+              if (isMoved && hasItsAnchor(old)) delete made.anchorMM
               return made
             }),
             flag(params, 'is_undoable') ?? false,

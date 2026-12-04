@@ -224,7 +224,7 @@ describe('the bounds of a number', () => {
     >
     nv.drawScene = () => {} // no requestAnimationFrame under bun test
     const numeric = (s: Setting) => s.kind === 'number' || s.kind === 'integer'
-    const drifts: string[] = []
+    const drifts = new Set<string>() // near and far probes may hit the same drift
     const check = (
       label: string,
       setting: Setting,
@@ -236,11 +236,11 @@ describe('the bounds of a number', () => {
         const side = v < 0 ? 'min' : 'max'
         const bound = setting[side]
         const got = set(v)
-        if (got !== v && got !== bound) drifts.push(`${label} ${side} ${got}`)
+        if (got !== v && got !== bound) drifts.add(`${label} ${side} ${got}`)
         // NiiVue bounds the cinematic fields below only (clampCinematicOptions).
         const rejected = bound !== undefined && (v < 0 ? v < bound : v > bound)
         if (got === v && rejected && label.includes('.'))
-          drifts.push(`${label} ${side} none`)
+          drifts.add(`${label} ${side} none`)
       }
     }
     for (const setting of SETTINGS) {
@@ -256,6 +256,6 @@ describe('the bounds of a number', () => {
             return (nv[setting.name] as Record<string, unknown>)[field.name]
           })
     }
-    expect(drifts).toEqual([])
+    expect([...drifts]).toEqual([])
   })
 })

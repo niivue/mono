@@ -551,6 +551,12 @@ const CINEMATIC_MIN: Record<CinematicNumberKey, number> = {
   specular: 0,
 }
 
+// The shaders lerp 1 -> transmittance by these weights; above 1 light goes negative.
+const CINEMATIC_MAX: Partial<Record<CinematicNumberKey, number>> = {
+  shadow: 1,
+  ao: 1,
+}
+
 /** Cinematic settings with bad values replaced by their defaults or bounds. */
 export function clampCinematicOptions(
   o: Partial<CinematicOptions>,
@@ -560,7 +566,9 @@ export function clampCinematicOptions(
   out.isStochasticLighting = out.isStochasticLighting === true
   for (const k of Object.keys(CINEMATIC_MIN) as CinematicNumberKey[]) {
     const v = Number(out[k])
-    out[k] = Number.isFinite(v) ? Math.max(v, CINEMATIC_MIN[k]) : d[k]
+    out[k] = Number.isFinite(v)
+      ? Math.min(Math.max(v, CINEMATIC_MIN[k]), CINEMATIC_MAX[k] ?? Infinity)
+      : d[k]
   }
   out.maxFrames = Math.round(out.maxFrames)
   if (!['only', 'unlabeled', 'none'].includes(out.labelMode))
@@ -658,14 +666,9 @@ export const DRAW_DEFAULTS: DrawConfig = {
   penShape: PEN_SHAPE.RECTANGLE,
 }
 
-/** Draw pen size: a whole number of at least 1. */
+/** Draw pen size: a whole number of at least 1; non-finite gives the default. */
 export function clampPenSize(v: number): number {
-  return Math.max(1, Math.round(v))
-}
-
-/** `v` clamped to [0, 1]. */
-export function clampUnit(v: number): number {
-  return Math.max(0, Math.min(1, v))
+  return Number.isFinite(v) ? Math.max(1, Math.round(v)) : DRAW_DEFAULTS.penSize
 }
 
 export const RULER_UNITS: readonly RulerUnits[] = [
@@ -732,8 +735,12 @@ export function normalizeSettings(m: {
   mesh.crosscutWidth = clampCrosscutWidth(mesh.crosscutWidth)
   mesh.thicknessOn2D = normalizeThicknessOn2D(mesh.thicknessOn2D)
   draw.penSize = clampPenSize(draw.penSize)
-  draw.opacity = clampUnit(draw.opacity)
-  draw.clickToSegmentTolerance = clampUnit(draw.clickToSegmentTolerance)
+  draw.opacity = clampFinite(draw.opacity, [0, 1], DRAW_DEFAULTS.opacity)
+  draw.clickToSegmentTolerance = clampFinite(
+    draw.clickToSegmentTolerance,
+    [0, 1],
+    DRAW_DEFAULTS.clickToSegmentTolerance,
+  )
 }
 
 export const INTERACTION_DEFAULTS: InteractionConfig = {

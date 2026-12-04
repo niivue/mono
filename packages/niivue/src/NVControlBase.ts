@@ -9,6 +9,7 @@ import { getAnnotationSelection } from '@/annotation/selection'
 import { AnnotationUndoStack } from '@/annotation/undoRedo'
 import { ubuntu } from '@/assets/fonts'
 import { cortex } from '@/assets/matcaps'
+import bundledDrawLut from '@/cmap/luts/draw.json'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import * as NVGz from '@/codecs/NVGz'
 import { Animation, planAnimation } from '@/control/animate'
@@ -87,8 +88,8 @@ import {
   clampPenSize,
   clampRulerSize,
   clampSampleRate,
-  clampUnit,
   DRAG_MODE,
+  DRAW_DEFAULTS,
   GAMMA_RANGE,
   GRAPH_LINE_WIDTH_RANGE,
   LOD_BRIGHTNESS_RANGE,
@@ -490,6 +491,22 @@ function sameSlideSamples(
   )
 }
 
+// The customLayout and drawColormap setters' checks, also applied to
+// constructor options; loadDocument falls back instead.
+function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
+  if (!v) return
+  if (!Array.isArray(v)) throw new Error('customLayout: not an array')
+  const result = validateCustomLayout(v)
+  if (!result.valid) throw new Error(result.error as string)
+}
+
+function assertDrawColormap(v: string): void {
+  if (!NVCmaps.isDrawingColormap(v))
+    throw new Error(
+      `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
+    )
+}
+
 /** A caller queued behind the GPU update lock. */
 type UpdateWaiter = { resolve: () => void; reject: (err: unknown) => void }
 /** Settles a follow-up's callers once its own pass is done (see `_runFollowUp`). */
@@ -875,6 +892,9 @@ export default class NiiVue extends EventTarget {
     this._viewLifecycle = viewLifecycle
     this._distributionBackend = distributionBackend
     // Instances
+    assertCustomLayout(options.customLayout)
+    if (options.drawColormap !== undefined)
+      assertDrawColormap(options.drawColormap)
     this.model = new NVModel(options)
     // An explicit volumeMatcap (a name or URL) wins over the first matcap.
     this.model.volume.matcap =
@@ -1545,8 +1565,8 @@ export default class NiiVue extends EventTarget {
   /**
    * Get or set a custom tile layout. When set to a non-empty array this
    * overrides all built-in layout modes (multiplanar, mosaic, hero).
-   * Each tile specifies a slice type and a normalized [left, top, width, height]
-   * position within the canvas (0–1).
+   * Each tile specifies a slice type (AXIAL, CORONAL, SAGITTAL or RENDER) and
+   * a normalized [left, top, width, height] position within the canvas (0–1).
    *
    * Set to `null` to revert to built-in layouts.
    *
@@ -1562,10 +1582,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.customLayout
   }
   set customLayout(v: CustomLayoutTile[] | null) {
-    if (v && v.length > 0) {
-      const result = validateCustomLayout(v)
-      if (!result.valid) throw new Error(result.error as string)
-    }
+    assertCustomLayout(v)
     this.model.layout.customLayout = v
     this.emit('change', { property: 'customLayout', value: v })
     this.drawScene()
@@ -2715,7 +2732,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = clampUnit(v)
+    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.clickToSegmentTolerance)
     this.model.draw.clickToSegmentTolerance = val
     this.emit('change', {
       property: 'drawClickToSegmentTolerance',
@@ -2735,7 +2752,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.opacity
   }
   set drawOpacity(v: number) {
-    const val = clampUnit(v)
+    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.opacity)
     this.model.draw.opacity = val
     this.emit('change', { property: 'drawOpacity', value: val })
     // Not refreshDrawing: the voxels are unchanged, so cinematic keeps its labels.
@@ -2768,11 +2785,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.colormap
   }
   set drawColormap(v: string) {
-    if (!NVCmaps.isDrawingColormap(v)) {
-      throw new Error(
-        `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
-      )
-    }
+    assertDrawColormap(v)
     this.model.draw.colormap = v
     this._drawLut = null
     this.emit('change', { property: 'drawColormap', value: v })
@@ -8946,8 +8959,19 @@ export default class NiiVue extends EventTarget {
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')
     // Colormaps first: volumes resolve their colormap names while rebuilding.
-    for (const [name, cmap] of Object.entries(doc.colormaps ?? {}))
-      this.addColormap(name, cmap)
+    // All are checked before any is registered, so a malformed one rejects
+    // the document without recoloring the live scene.
+    const colormaps = Object.entries(doc.colormaps ?? {})
+    for (const [name, cmap] of colormaps) NVCmaps.colormapEntry(name, cmap)
+    for (const [name, cmap] of colormaps) this.addColormap(name, cmap)
+    // An invalid layout falls back to the default rather than reject the
+    // scene; drawColormap likewise, after applyDocumentToModel below.
+    try {
+      assertCustomLayout(doc.layout?.customLayout)
+    } catch (err) {
+      log.warn(`loadDocument: customLayout ignored: ${err}`)
+      if (doc.layout) doc.layout.customLayout = null
+    }
 
     // Clear existing data (releases GPU resources)
     this.closeDrawing()
@@ -8981,6 +9005,21 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
+    // Checked once resolved, so a filled default counts too. Older documents
+    // saved 'gray'; one may embed a non-label 'Draw', which then keeps that
+    // name for its volumes while the drawing gets the bundled table.
+    if (!NVCmaps.isDrawingColormap(this.model.draw.colormap)) {
+      log.warn(
+        `loadDocument: drawColormap '${this.model.draw.colormap}' is not a label colormap with IDs 0..255; using the default`,
+      )
+      let fallback = DRAW_DEFAULTS.colormap
+      if (!NVCmaps.isDrawingColormap(fallback)) {
+        fallback = `${fallback} default`
+        if (!NVCmaps.isDrawingColormap(fallback))
+          fallback = this.addColormap(fallback, bundledDrawLut)
+      }
+      this.model.draw.colormap = fallback
+    }
     for (let i = 0; i < signalsBefore.length; i++) {
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
     }

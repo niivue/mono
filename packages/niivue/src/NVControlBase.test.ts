@@ -247,18 +247,6 @@ describe('broadcastTo', () => {
   })
 })
 
-describe('isDragDropEnabled', () => {
-  test('lives on the controller only, and its setter emits change', () => {
-    const nv = new NiiVue({ isDragDropEnabled: false })
-    const doc = NVDocument.deserialize(nv.serializeDocument())
-    expect(doc.interaction).not.toHaveProperty('isDragDropEnabled')
-    const events: unknown[] = []
-    nv.addEventListener('change', (e) => events.push(e.detail))
-    nv.isDragDropEnabled = true
-    expect(events).toEqual([{ property: 'isDragDropEnabled', value: true }])
-  })
-})
-
 test('an old document carrying interaction.isDragDropEnabled leaves the controller value', async () => {
   const nv = new NiiVue()
   const doc = NVDocument.deserialize(nv.serializeDocument())

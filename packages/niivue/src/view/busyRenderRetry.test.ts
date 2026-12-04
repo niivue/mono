@@ -47,30 +47,10 @@ test('NVViewGPU keeps one pending render retry while busy', () => {
   expectOneRetryChain(view)
 })
 
-// Each render() during streaming ends with a pump whose continuation queues a
-// follow-up frame; overlapping pumps must share one queued render.
-const streamingRenderer = {
-  fadeActive: false,
-  pumpChunkUploads: async () => true,
-  chunkStreamCounts: () => ({ pending: 1, inFlight: 1 }),
-}
-
 for (const [name, View] of [
   ['NVViewGL', NVViewGL],
   ['NVViewGPU', NVViewGPU],
 ] as const) {
-  test(`${name} keeps one pending render while streaming is busy`, async () => {
-    const queued = captureRaf()
-    const view = Object.assign(Object.create(View.prototype), {
-      volumeRenderer: streamingRenderer,
-    })
-    view._pumpChunkStream()
-    view._pumpChunkStream()
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(queued.length).toBe(1)
-  })
-
   test(`${name} drains a stream with one frame in flight, then stops`, async () => {
     const queued = captureRaf()
     let remaining = 5

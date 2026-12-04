@@ -32,7 +32,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `backend` | Prop (get) | No | `'webgpu' \| 'webgl2' \| undefined` | Read for UI capability gating |
 | `isAntiAlias` | Prop (get) | No | Read-only; default `true` (pass `false` for WebKit WebGPU, #381) | — |
 | `devicePixelRatio` / `forceDevicePixelRatio` | Prop | No | Override DPR | Tune for Retina/ProMotion |
-| `isDragDropEnabled` | Prop | No | Allow file drag-drop | Usually disable in native shell |
+| `isDragDropEnabled` | Prop | No | Allow file drag-drop; not saved in documents | Usually disable in native shell |
 
 ## 2. Volume Loading & Management
 

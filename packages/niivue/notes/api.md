@@ -288,6 +288,8 @@ nv1.addEventListener('locationChange', (e) => {
 })
 ```
 
+Options are clamped as their setters clamp them (out of range is clamped, non-finite gives the default); `loadDocument` applies the same clamps. An invalid `customLayout` (a tile type other than AXIAL, CORONAL, SAGITTAL or RENDER, or a bad rectangle) or `drawColormap` throws, as its setter does; `loadDocument` instead warns and uses the default (`null`, `'Draw'`).
+
 ### Removed Controller Methods
 
 Legacy setter methods have been replaced by flat property setters:

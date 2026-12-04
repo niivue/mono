@@ -114,7 +114,7 @@ export function makeLabelLut(
 }
 
 /* --------------- JSON LUTs (listed in ./luts/_registry.ts) --------------- */
-type LutDef = {
+export type LutDef = {
   R: number[]
   G: number[]
   B: number[]
@@ -444,6 +444,19 @@ export function addColormap(
   cmap: Pick<ColorMap, 'R' | 'G' | 'B'> &
     Partial<Omit<ColorMap, 'R' | 'G' | 'B'>>,
 ): string {
+  const entry = colormapEntry(name, cmap)
+  const canonical = canonicalName(name)
+  buildLutIndex().set(canonical, entry)
+  _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
+  return canonical
+}
+
+/** `addColormap`'s checks and stored entry, without registering it. */
+export function colormapEntry(
+  name: string,
+  cmap: Pick<ColorMap, 'R' | 'G' | 'B'> &
+    Partial<Omit<ColorMap, 'R' | 'G' | 'B'>>,
+): LutDef {
   const R = cmap.R.map(Number)
   const G = cmap.G.map(Number)
   const B = cmap.B.map(Number)
@@ -492,8 +505,6 @@ export function addColormap(
         `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_GENERATED_LABELS}`,
       )
   }
-  const canonical = canonicalName(name)
-  const map = buildLutIndex()
   const entry: LutDef = { R, G, B, A, I }
   if (Array.isArray(cmap.labels)) entry.labels = cmap.labels.slice()
   // Same rule as bundled LUTs: min = max means "no window".
@@ -510,9 +521,7 @@ export function addColormap(
       Object.assign(entry, { [key]: structuredClone(cmap[key]) })
     }
   }
-  map.set(canonical, entry)
-  _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
-  return canonical
+  return entry
 }
 
 // How many times each canonical name has been (re)registered by addColormap.

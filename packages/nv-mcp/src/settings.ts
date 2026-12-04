@@ -498,8 +498,11 @@ export const SETTINGS: readonly Setting[] = [
         ),
         num('lightIntensity', 'Light intensity.', { min: 0 }),
         num('ambient', 'Ambient light; 1 is full.', { min: 0 }),
-        num('shadow', 'Shadow strength; 1 is full.', { min: 0 }),
-        num('ao', 'Ambient occlusion strength; 1 is full.', { min: 0 }),
+        num('shadow', 'Shadow strength; 1 is full.', { min: 0, max: 1 }),
+        num('ao', 'Ambient occlusion strength; 1 is full.', {
+          min: 0,
+          max: 1,
+        }),
         num('aoRadiusMM', 'Ambient occlusion reach, in millimetres.', {
           min: 0,
         }),

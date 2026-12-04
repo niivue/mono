@@ -1497,6 +1497,11 @@ export default class NVGlview {
       gl?.flush()
       const poll = (): void => {
         const ctx = this.gl
+        // A lost context's fence never signals (getSyncParameter returns null).
+        if (this._contextLost || ctx?.isContextLost()) {
+          this._cinematicScheduled = false
+          return
+        }
         if (
           ctx &&
           fence &&

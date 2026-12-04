@@ -1001,15 +1001,31 @@ function layoutMultiplanar(config: SliceLayoutConfig): SliceTile[] {
 // ---------- Custom layout ----------
 
 /**
- * Validate a custom layout for overlapping tiles and out-of-range positions.
+ * Validate a custom layout: tile types, overlap and out-of-range positions.
  * @returns Object with `valid` flag and optional `error` message.
  */
 export function validateCustomLayout(layout: CustomLayoutTile[]): {
   valid: boolean
   error?: string
 } {
+  const { AXIAL, CORONAL, SAGITTAL, RENDER } = NVConstants.SLICE_TYPE
   for (let i = 0; i < layout.length; i++) {
-    const [l, t, w, h] = layout[i].position
+    if (
+      !([AXIAL, CORONAL, SAGITTAL, RENDER] as number[]).includes(
+        layout[i].sliceType,
+      )
+    )
+      return {
+        valid: false,
+        error: `Custom layout tile ${i} has sliceType ${layout[i].sliceType}; use AXIAL, CORONAL, SAGITTAL or RENDER.`,
+      }
+    const pos = layout[i].position
+    if (!Array.isArray(pos) || pos.length !== 4 || !pos.every(Number.isFinite))
+      return {
+        valid: false,
+        error: `Custom layout tile ${i} position is not four finite numbers.`,
+      }
+    const [l, t, w, h] = pos
     if (w <= 0 || h <= 0) {
       return {
         valid: false,

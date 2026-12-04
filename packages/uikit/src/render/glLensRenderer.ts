@@ -12,7 +12,7 @@ import type { UIKitOverlayBounds } from '../hook'
 import type { MagnifierLayout } from '../magnifier'
 import { linkProgram } from './glUtil'
 import { GL_IMAGE_VERT, GL_LENS_FRAG } from './shaders'
-import { forgetOnLoss, shared } from './shared'
+import { contextEpoch, shared } from './shared'
 
 interface SceneCopy {
   texture: WebGLTexture | null
@@ -24,6 +24,9 @@ interface SceneCopy {
   // The overlay frame last copied (a host builds a new frame object per draw).
   frame: object | null
   users: number
+  // The contextEpoch it was made under: a same-canvas restore keeps the
+  // context object but kills the copy's texture and framebuffer.
+  epoch: object
 }
 const copies = new WeakMap<WebGL2RenderingContext, SceneCopy>()
 
@@ -64,8 +67,9 @@ export class GlLensRenderer {
   private ensure(gl: WebGL2RenderingContext): void {
     if (this.gl && this.gl !== gl) this.destroy()
     this.gl = gl
+    const epoch = contextEpoch(gl)
     let copy = copies.get(gl)
-    if (!copy) {
+    if (copy?.epoch !== epoch) {
       copy = {
         texture: null,
         fbo: gl.createFramebuffer(),
@@ -74,11 +78,9 @@ export class GlLensRenderer {
         y0: 0,
         frame: null,
         users: 0,
+        epoch,
       }
       copies.set(gl, copy)
-      // A same-canvas restore keeps the context object but kills the copy's
-      // texture and framebuffer: the next draw makes a new one.
-      forgetOnLoss(gl, () => copies.delete(gl))
     }
     if (copy === this.copy) return
     copy.users++
@@ -215,8 +217,14 @@ export class GlLensRenderer {
   destroy(): void {
     const gl = this.gl
     const copy = this.copy
-    // A copy forgotten on context loss died with it, and may have a successor.
-    if (gl && copy && --copy.users === 0 && copies.get(gl) === copy) {
+    // A copy from before a context loss died with it, and may have a successor.
+    if (
+      gl &&
+      copy &&
+      --copy.users === 0 &&
+      copies.get(gl) === copy &&
+      copy.epoch === contextEpoch(gl)
+    ) {
       if (copy.texture) gl.deleteTexture(copy.texture)
       if (copy.fbo) gl.deleteFramebuffer(copy.fbo)
       copies.delete(gl)

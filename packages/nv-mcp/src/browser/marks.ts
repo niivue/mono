@@ -440,7 +440,24 @@ export function markHandlers(host: NiiVueHost): Handlers {
             ids,
             given.map((g) => {
               const made = annotationFrom(g as Record<string, unknown>)
-              const old = annotations().find((a) => a.id === made.id)
+              const hasItsAnchor = (a: Annotation) =>
+                !!a.anchorMM &&
+                !!made.anchorMM &&
+                made.anchorMM.every(
+                  (v, i) => Math.abs(v - (a.anchorMM?.[i] ?? v)) <= 0.01,
+                )
+              // A renamed shape's source is the replaced one whose anchor it carries.
+              const old =
+                annotations().find((a) => a.id === made.id) ??
+                annotations().find((a) => ids.includes(a.id) && hasItsAnchor(a))
+              // A listed copy moved to another slice still carries its old
+              // anchor, which would pin it there: drop it to re-derive. 0.01 mm
+              // is core's same-slice test, so a retyped float is not a move.
+              const isMoved =
+                !!old &&
+                (old.sliceType !== made.sliceType ||
+                  Math.abs(old.slicePosition - made.slicePosition) > 0.01)
+              if (isMoved && hasItsAnchor(old)) delete made.anchorMM
               // One left on its slice with nothing to outline keeps its
               // place; a new or moved one is placed as an add is. 0.01 mm
               // is core's same-slice test, so a retyped float is not a move.
@@ -760,6 +777,18 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
   const width = shape?.width
   if (width !== undefined && !(typeof width === 'number' && width > 0))
     throw new Error('shape.width must be a positive number of pixels.')
+  const { anchorMM } = made
+  if (
+    anchorMM !== undefined &&
+    !(
+      Array.isArray(anchorMM) &&
+      anchorMM.length === 3 &&
+      anchorMM.every(Number.isFinite)
+    )
+  )
+    throw new Error(
+      'annotation anchorMM must be [x, y, z], three finite numbers.',
+    )
   const style = styleFrom(made.style)
   // A text note needs only its end; its start, which NiiVue reads, defaults to it.
   const textShape = isText && !shape?.start ? { ...shape, start: end } : shape

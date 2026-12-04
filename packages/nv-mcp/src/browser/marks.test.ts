@@ -559,6 +559,40 @@ describe('edit_annotations', () => {
     )
   })
 
+  it('places a listed shape moved with its stale anchor, and refuses a bad anchor', () => {
+    // As core's placeAnnotation: a shape with an anchor is returned as is.
+    const placeAnnotation = mock((a: Annotation) =>
+      a.anchorMM
+        ? a
+        : {
+            ...a,
+            anchorMM: [0, 10, a.slicePosition] as [number, number, number],
+          },
+    )
+    const replaceAnnotations = mock(() => {})
+    const view = markView({ placeAnnotation, replaceAnnotations })
+    const stored = view.annotations?.find((a) => a.id === 'a1')
+    if (stored) stored.anchorMM = [0, 10, 0]
+    const { edit_annotations } = markHandlers(hostOf(view))
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), anchorMM: [0, 10, 0], slicePosition: 5 }],
+    })
+    expect(replaceAnnotations).toHaveBeenLastCalledWith(
+      ['a1'],
+      [expect.objectContaining({ slicePosition: 5, anchorMM: [0, 10, 5] })],
+      false,
+    )
+    expect(() =>
+      edit_annotations({
+        action: 'replace',
+        ids: ['a1'],
+        annotations: [{ ...note('a1'), anchorMM: 'abc', slicePosition: 5 }],
+      }),
+    ).toThrow('annotation anchorMM must be [x, y, z], three finite numbers.')
+  })
+
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {
     const view = markView()
     const { edit_annotations } = markHandlers(hostOf(view))

@@ -147,7 +147,7 @@ Status:
 | tracts.stroke | Ported | tract.groups | |
 | tracts.group | Partial | tract.groups | AFQ dataset not shown |
 | tracts.cylinder | Ported | tract | cylinders are 1.0's default tract geometry (`fiberRadius`) |
-| tracts.layer.voxel | Missing | | a NIfTI tract layer is silently ignored; tract layers take TSF/TXT only |
+| tracts.layer.voxel | Ported | tract.trk | "T1 intensity (sampled from volume)" color option |
 | connectome | Ported | connectome | FreeSurfer control points not shown |
 | connectome.api | Ported | connectome | |
 | pointset | No demo | | FreeSurfer pointset loads via `loadMeshes` |

@@ -179,7 +179,10 @@ export const LAYER_SCHEMAS = {
         }),
       )
       .optional()
-      .describe('Overlays on the mesh to load with it.'),
+      .describe(
+        'Overlays on the mesh to load with it. On a tract, a voxel volume is sampled at each vertex ' +
+          'and becomes the per-vertex scalar named after it.',
+      ),
   },
   list_meshes: { ...TAB_ARG },
   set_mesh: {

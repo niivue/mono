@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { readVolumeScalars, sampleVolumeScalars } from '@/mesh/layers'
 import * as NVLoader from '@/NVLoader'
 import type { MeshLayerFromUrlOptions, NVTractData } from '@/NVTypes'
 import { readMRtrixHeader } from './readers/tck'
@@ -74,8 +75,9 @@ function readTXT(buffer: ArrayBuffer, nStreamlines: number): Float32Array {
 }
 
 /**
- * Load tract scalar layers (TSF, TXT) and inject into tract data.
- * TSF files add per-vertex scalars (dpv); TXT files add per-streamline scalars (dps).
+ * Load tract scalar layers and inject into tract data. TSF files add
+ * per-vertex scalars (dpv); TXT files add per-streamline scalars (dps); a
+ * voxel volume (NIfTI, MGH, ...) is sampled at every vertex (dpv, frame 0).
  */
 export async function loadTractScalars(
   tractData: NVTractData,
@@ -86,11 +88,13 @@ export async function loadTractScalars(
 
   for (const layer of layers) {
     const ext = NVLoader.getFileExt(layer.url).toUpperCase()
-    if (!dpvExtensions.has(ext) && !dpsExtensions.has(ext)) continue
-
     const buffer = await NVLoader.fetchFile(layer.url)
     const fullName = NVLoader.getName(layer.url)
-    const fileName = fullName.split('/').pop() ?? fullName
+    // getFileExt skips .gz (lesion.nii.gz -> NII), so drop it first.
+    const fileName = (fullName.split('/').pop() ?? fullName).replace(
+      /\.gz$/i,
+      '',
+    )
     // Strip the extension to get the scalar name
     const dotExt = `.${ext.toLowerCase()}`
     const name =
@@ -102,9 +106,19 @@ export async function loadTractScalars(
     if (dpvExtensions.has(ext)) {
       tractData.dpv[name] = readTSF(buffer, nVertices)
       log.debug(`Loaded tract dpv "${name}" from TSF: ${nVertices} values`)
-    } else {
+    } else if (dpsExtensions.has(ext)) {
       tractData.dps[name] = readTXT(buffer, nStreamlines)
       log.debug(`Loaded tract dps "${name}" from TXT: ${nStreamlines} values`)
+    } else {
+      const vol = await readVolumeScalars(buffer, ext, fullName)
+      const sampled =
+        vol && sampleVolumeScalars(vol, tractData.vertices, 1, fullName)
+      if (!sampled) {
+        log.warn(`Tract layers take TSF, TXT or a 3D volume: ${fullName}`)
+        continue
+      }
+      tractData.dpv[name] = sampled
+      log.debug(`Sampled tract dpv "${name}" from ${ext}: ${nVertices} values`)
     }
   }
 }

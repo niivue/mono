@@ -455,6 +455,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 |--------|--------|
 | TCK, TRK, TRX, TT | ✅ |
 | TSF (scalars) | ✅ |
+| Voxel volume as per-vertex scalars | ✅ neighbouring voxel farthest from zero at each vertex, as 0.6; first frame. Demo: `examples/tract.trk.html` |
 | VTK lines | ✅ |
 | AFNI .niml.tract | ✅ |
 

@@ -945,4 +945,23 @@ describe('anchorMM', () => {
     })
     expect(nv.annotations[0]).toMatchObject({ label: 2, anchorMM: [0, 0, 0] })
   })
+
+  it('keeps the anchor of a listed shape copied under a new id', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, list_annotations } = markHandlers(
+      hostOf(nv as unknown as View),
+    )
+    // On a tilted slice the outline's first point at slicePosition lies off
+    // the plane, so the copy must not re-derive its anchor from it.
+    edit_annotations({
+      action: 'add',
+      annotation: note('a', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({ action: 'add', annotation: { ...listed[0], id: 'b' } })
+    expect(nv.annotations[1]).toMatchObject({ id: 'b', anchorMM: [0, 0, 0] })
+  })
 })

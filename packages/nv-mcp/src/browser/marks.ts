@@ -228,9 +228,7 @@ function describeMeasurement(a: Annotation) {
 
 /** An annotation as the tools report it, its polygons left out unless asked. */
 function describeAnnotation(a: Annotation, full: boolean) {
-  // A stored anchor would pin a replaced copy to its old slice whatever its
-  // slicePosition says; without one NiiVue places it by slicePosition.
-  const { polygons, anchorMM: _anchorMM, ...rest } = a
+  const { polygons, ...rest } = a
   return {
     ...rest,
     slice: nameFor(SLICE_TYPES, a.sliceType),
@@ -420,16 +418,20 @@ export function markHandlers(host: NiiVueHost): Handlers {
             given.map((g) => {
               const made = annotationFrom(g as Record<string, unknown>)
               const old = annotations().find((a) => a.id === made.id)
-              // The listing omits a stored anchor (exact on tilted slices);
-              // keep it unless the copy moved to another slice. 0.01 mm is
-              // core's same-slice test, so a retyped float is not a move.
-              if (
-                !made.anchorMM &&
-                old?.anchorMM &&
-                old.sliceType === made.sliceType &&
-                Math.abs(old.slicePosition - made.slicePosition) <= 0.01
-              )
-                made.anchorMM = old.anchorMM
+              // A listed copy moved to another slice still carries its old
+              // anchor, which would pin it there: drop it to re-derive. 0.01 mm
+              // is core's same-slice test, so a retyped float is not a move.
+              const isMoved =
+                !!old &&
+                (old.sliceType !== made.sliceType ||
+                  Math.abs(old.slicePosition - made.slicePosition) > 0.01)
+              const isStale =
+                !!old?.anchorMM &&
+                !!made.anchorMM &&
+                made.anchorMM.every(
+                  (v, i) => Math.abs(v - (old.anchorMM?.[i] ?? v)) <= 0.01,
+                )
+              if (isMoved && isStale) delete made.anchorMM
               return made
             }),
             flag(params, 'is_undoable') ?? false,

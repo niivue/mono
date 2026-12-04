@@ -813,6 +813,8 @@ export interface View {
   planeOutlines?: PlaneOutline[]
 
   // Documents and saving, each a download the browser makes.
+  /** The app's own data, saved in documents. */
+  customData?: unknown
   saveDocument?(filename?: string, options?: DocumentOptions): unknown
   loadDocument?(
     url: string,

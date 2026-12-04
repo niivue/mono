@@ -108,6 +108,8 @@ export default class NVModel {
   private _assocCache: { key: string; data: GraphData } | null = null
   clipPlanes: number[]
   annotations: VectorAnnotation[]
+  /** The app's own data, saved in documents; NiiVue never reads it. */
+  customData: unknown
 
   // --- Drawing volume (internal) ---
   drawingVolume: NVImage | null
@@ -577,6 +579,7 @@ export default class NVModel {
     }
     this.drawingVolume = null
     this.annotations = []
+    this.customData = undefined
     this.meshes = []
     this.volumes = []
     this.signals = []

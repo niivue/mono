@@ -707,3 +707,26 @@ test('2D rotate and flip survive a document round-trip', async () => {
     nv2.isFlipped2DVertical,
   ]).toEqual([270, false, true])
 })
+
+// 0.6 demo document.customdata: an app's own data travels with the scene.
+test('customData: saved in CBOR and JSON documents; a document without it clears it', async () => {
+  const src = new NiiVue()
+  src.customData = { note: 'hello, world!', ids: [1, 2] }
+  for (const format of ['cbor', 'json'] as const) {
+    const nv = new NiiVue()
+    nv.customData = 'stale'
+    await nv.loadDocument(
+      documentFile(src.serializeDocument({ format }), `a.${format}.nvd`),
+    )
+    expect(nv.customData).toEqual({ note: 'hello, world!', ids: [1, 2] })
+  }
+  const nv = new NiiVue()
+  nv.customData = 'stale'
+  const changed: unknown[] = []
+  nv.addEventListener('change', (e) => {
+    if (e.detail.property === 'customData') changed.push(e.detail.value)
+  })
+  await nv.loadDocument(documentFile(new NiiVue().serializeDocument(), 'b.nvd'))
+  expect(nv.customData).toBeUndefined()
+  expect(changed).toEqual([undefined])
+})

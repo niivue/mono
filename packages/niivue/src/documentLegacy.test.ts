@@ -214,4 +214,10 @@ describe('convertLegacyDocument: mesh colour, shader and layers', () => {
       warnings.some((w) => w.includes('mesh "a": a layer has no URL')),
     ).toBe(true)
   })
+
+  test('keeps the classic customData string', () => {
+    const custom = convertLegacyDocument({ ...LEGACY, customData: 'hello' })
+    expect(custom.doc.customData).toBe('hello')
+    expect(convertLegacyDocument(LEGACY).doc.customData).toBeUndefined()
+  })
 })

@@ -5190,6 +5190,11 @@
         "reason": "non-serializable nominal type: AnnotationStyle"
       },
       {
+        "jsName": "customData",
+        "tsType": "unknown",
+        "reason": "non-serializable nominal type: unknown"
+      },
+      {
         "jsName": "customLayout",
         "tsType": "CustomLayoutTile",
         "reason": "non-serializable nominal type: CustomLayoutTile"

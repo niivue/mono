@@ -1745,6 +1745,19 @@ export default class NiiVue extends EventTarget {
     this.drawScene()
   }
 
+  /**
+   * The app's own data, saved in and restored from documents
+   * (`saveDocument` / `loadDocument`). Any JSON-serializable value; NiiVue
+   * never reads it, and loading a document without it clears it.
+   */
+  get customData(): unknown {
+    return this.model.customData
+  }
+  set customData(v: unknown) {
+    this.model.customData = v
+    this.emit('change', { property: 'customData', value: v })
+  }
+
   get placeholderText(): string {
     return this.model.ui.placeholderText
   }
@@ -8917,6 +8930,7 @@ export default class NiiVue extends EventTarget {
     // the removals it implies the way removeAllSignals would.
     const signalsBefore = [...this.model.signals]
     const annotationsBefore = this.model.annotations.map((a) => a.id)
+    const customDataBefore = this.model.customData
     NVDocument.applyDocumentToModel(
       this.model,
       doc,
@@ -8939,6 +8953,12 @@ export default class NiiVue extends EventTarget {
       )
     }
     this.emitSettingsChanges(settingsBefore)
+    if (this.model.customData !== customDataBefore) {
+      this.emit('change', {
+        property: 'customData',
+        value: this.model.customData,
+      })
+    }
 
     // Restore thumbnail if present in document
     const thumbnailUrl = this.model.ui.thumbnailUrl

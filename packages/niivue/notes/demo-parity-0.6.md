@@ -162,7 +162,7 @@ Status:
 | document.meshes | Partial | document.copy | |
 | document.meshes.debug *(unlinked)* | No demo | | debug page |
 | document.drawing | Partial | vox.draw | drawing saved inside a document not shown |
-| document.customdata | Missing | | no free-form custom data field in 1.0 documents |
+| document.customdata | Ported | document.copy | `nv.customData` travels with the copied document |
 | save.html | Ported | demo-ext-save-html | |
 | save.custom.html | Partial | demo-ext-save-html | custom generated JS not shown |
 | labels | Partial | demo-mcp | `addLabel` replaced by uikit `UIKitPointLabelOverlay`; no standalone demo |

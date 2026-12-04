@@ -145,6 +145,7 @@ sliceTypeSelect.onchange = () => {
 let committedBitmap: Uint8Array | null = null
 let previewActive = false
 let previewGen = 0
+let transferPreview: Uint8Array | null = null // last transfer-worker preview
 
 function snapshotCommitted() {
   const dr = ctx.drawing
@@ -273,11 +274,14 @@ async function runPreviewShared(
   const elapsed = (performance.now() - t0).toFixed(1)
   if (!result) return // superseded
   if (gen !== previewGen) {
-    // Cleared mid-flight: the shared worker already wrote the preview in place.
+    // Superseded mid-flight, but the shared worker already wrote this preview
+    // in place: put back what is on screen (a newer transfer preview or none).
     const dr = ctx.drawing
-    if (dr?.bitmap && committedBitmap) dr.update(committedBitmap)
+    const shown = previewActive ? transferPreview : committedBitmap
+    if (dr?.bitmap && shown) dr.update(shown)
     return
   }
+  transferPreview = null
   previewActive = true
   ctx.refreshDrawing()
   status.textContent = formatStatus('Preview', result, seed, elapsed, 'shared')
@@ -310,6 +314,7 @@ async function runPreviewWorker(
   const elapsed = (performance.now() - t0).toFixed(1)
   if (gen !== previewGen) return
   dr.update(bitmap)
+  transferPreview = bitmap
   previewActive = true
   status.textContent = formatStatus('Preview', result, seed, elapsed, 'worker')
 }

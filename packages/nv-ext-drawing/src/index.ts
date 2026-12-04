@@ -271,6 +271,7 @@ export class MagicWandShared {
 
   private _worker: Worker
   private _gen = 0
+  private _pending = new Map<number, (r: MagicWandResult | null) => void>()
 
   constructor(
     dims: DrawingDims,
@@ -295,6 +296,13 @@ export class MagicWandShared {
 
     // Spawn a dedicated worker (separate from the NVWorker singleton)
     this._worker = new DrawingWorker()
+    this._worker.addEventListener('message', (ev: MessageEvent) => {
+      if (ev.data.type !== 'magicWandSharedResult') return
+      const resolve = this._pending.get(ev.data.gen)
+      this._pending.delete(ev.data.gen)
+      // A newer request has since overwritten the shared bitmap.
+      resolve?.(ev.data.gen === this._gen ? ev.data.result : null)
+    })
 
     this.ready = new Promise<void>((resolve) => {
       const h = (ev: MessageEvent) => {
@@ -346,16 +354,7 @@ export class MagicWandShared {
   ): Promise<MagicWandResult | null> {
     const gen = ++this._gen
     return new Promise((resolve) => {
-      const h = (ev: MessageEvent) => {
-        if (ev.data.type !== 'magicWandSharedResult') return
-        this._worker.removeEventListener('message', h)
-        if (ev.data.gen !== gen) {
-          resolve(null)
-          return
-        }
-        resolve(ev.data.result as MagicWandResult)
-      }
-      this._worker.addEventListener('message', h)
+      this._pending.set(gen, resolve)
       this._worker.postMessage({
         type: 'magicWandShared',
         seed,
@@ -368,5 +367,7 @@ export class MagicWandShared {
   /** Terminate the worker and release resources. */
   dispose(): void {
     this._worker.terminate()
+    for (const resolve of this._pending.values()) resolve(null)
+    this._pending.clear()
   }
 }

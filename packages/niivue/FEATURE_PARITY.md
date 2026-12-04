@@ -401,6 +401,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Format | Status |
 |--------|--------|
 | NIfTI (.nii/.nii.gz) | ✅ |
+| Complex NIfTI (COMPLEX64/128, not MRSI) | ✅ real part, as 0.6. Demo: `examples/vox.basic.html` (complex) |
 | NRRD | ✅ |
 | MRtrix MIF | ✅ |
 | AFNI HEAD/BRIK | ✅ |

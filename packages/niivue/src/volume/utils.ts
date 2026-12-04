@@ -310,6 +310,25 @@ export function toTypedView(
   return new Ctor(img)
 }
 
+/** Real parts of interleaved COMPLEX64 or COMPLEX128 voxels, as float32. */
+export function complexRealPart(
+  img: ArrayBuffer | TypedVoxelArray,
+  dt: number,
+): Float32Array {
+  const Ctor = dt === NiiDataType.DT_COMPLEX128 ? Float64Array : Float32Array
+  const src =
+    img instanceof ArrayBuffer
+      ? new Ctor(img)
+      : new Ctor(
+          img.buffer as ArrayBuffer,
+          img.byteOffset,
+          img.byteLength / Ctor.BYTES_PER_ELEMENT,
+        )
+  const dst = new Float32Array(src.length / 2)
+  for (let i = 0; i < dst.length; i++) dst[i] = src[2 * i]
+  return dst
+}
+
 /**
  * Coerce raw NIfTI bytes to a typed view, falling back to a Uint8Array for
  * RGB/RGBA datatypes that have no per-voxel intensity. The fallback matches

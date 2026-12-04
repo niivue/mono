@@ -23,7 +23,7 @@ Status:
 | view *(unlinked)* | Ported | vox.basic | |
 | clone.multiplanar *(unlinked)* | Dropped | | `cloneVolume()` not planned |
 | test_images | Partial | vox.basic, docs:loading | NRRD, FIB and CACTUS samples not shown |
-| complex | Missing | | `complex.nii.gz` throws "Unsupported datatype: 32"; only MRSI complex volumes load |
+| complex | Ported | vox.basic | real part, as 0.6 |
 | fixedsize | No demo | | Fixed-size canvas |
 | afni | Partial | vox.modulate.afni | HEAD/BRIK loads; 4D AFNI with graph not shown |
 | dsistudio | No demo | | `.fib` loads (FA plus V1 from `index0`) |

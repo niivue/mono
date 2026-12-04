@@ -10,10 +10,11 @@ import type {
   NVMeshLayer,
   TypedVoxelArray,
 } from '@/NVTypes'
+import { isComplexDatatype } from '@/signal/mrs'
 import { resolveNegativeRange } from '@/view/NVUILayout'
 import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
-import { toTypedViewOrU8 } from '@/volume/utils'
+import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
 
 // --- Layer readers ---
@@ -164,7 +165,9 @@ export async function readVolumeScalars(
   if (!volReader) return null
   const { hdr, img } = await volReader.read(buffer, name)
   // A raw ArrayBuffer holds hdr.datatypeCode voxels, not float32 bits.
-  const rawImg = toTypedViewOrU8(img, hdr.datatypeCode)
+  const rawImg = isComplexDatatype(hdr.datatypeCode)
+    ? complexRealPart(img, hdr.datatypeCode)
+    : toTypedViewOrU8(img, hdr.datatypeCode)
   let values =
     rawImg instanceof Float32Array ? rawImg : new Float32Array(rawImg)
   const slope = hdr.scl_slope || 1

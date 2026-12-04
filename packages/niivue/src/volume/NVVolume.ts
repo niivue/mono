@@ -16,6 +16,7 @@ import { volumeReaderModules } from './readers/_registry'
 import {
   calculateWorldExtents,
   calMinMax,
+  complexRealPart,
   ensureValidNonZero,
   framesInImage,
   resolveFrame4DCount,
@@ -491,6 +492,26 @@ function convertFloat64ToFloat32(
   return { hdr: newHdr, img: dst }
 }
 
+/**
+ * Keep the real part of a complex volume, as 0.6, FSLeyes and MRIcroGL show
+ * it. MRSI volumes (complex with NIfTI-MRS metadata) take their own path.
+ */
+function convertComplexToReal(
+  hdr: NIFTI1 | NIFTI2,
+  img: ArrayBuffer | TypedVoxelArray,
+): { hdr: NIFTI1 | NIFTI2; img: Float32Array } {
+  const dst = complexRealPart(img, hdr.datatypeCode)
+  const newHdr = {
+    ...hdr,
+    dims: [...hdr.dims],
+    affine: hdr.affine.map((row) => [...row]),
+  }
+  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
+  newHdr.numBitsPerVoxel = 32
+  log.info('Showing the real part of a complex volume')
+  return { hdr: newHdr, img: dst }
+}
+
 export function nii2volume(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
@@ -522,6 +543,13 @@ export function nii2volume(
     hdr = prepped.hdr
     img = prepped.img
     mrsiExtra = { complexFID: prepped.complexFID, mrsMeta: prepped.mrsMeta }
+  } else if (
+    hdr.datatypeCode === NiiDataType.DT_COMPLEX64 ||
+    hdr.datatypeCode === NiiDataType.DT_COMPLEX128
+  ) {
+    const converted = convertComplexToReal(hdr, img)
+    hdr = converted.hdr
+    img = converted.img
   }
   const { extentsMin, extentsMax } = calculateWorldExtents(
     hdr.dims.slice(1, 4),

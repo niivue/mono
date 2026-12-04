@@ -110,6 +110,9 @@ const NIFTI_TYPES = {
   int16: { code: 4, bits: 16, set: 'setInt16' },
   uint16: { code: 512, bits: 16, set: 'setUint16' },
   float32: { code: 16, bits: 32, set: 'setFloat32' },
+  // Complex: `voxel` gives the real and imaginary parts in turn.
+  complex64: { code: 32, bits: 64, set: 'setFloat32', parts: 2 },
+  complex128: { code: 1792, bits: 128, set: 'setFloat64', parts: 2 },
 } as const
 
 /**
@@ -126,7 +129,9 @@ export function niftiBytes(options: {
 }): Uint8Array<ArrayBuffer> {
   const { dims, datatype, voxel, pixDims = [1, 1, 1], intentCode = 0 } = options
   const type = NIFTI_TYPES[datatype]
+  const parts = 'parts' in type ? type.parts : 1
   const bytesPerVoxel = type.bits / 8
+  const bytesPerPart = bytesPerVoxel / parts
   const count = dims.reduce((a, b) => a * b, 1)
   const offset = 352
   const bytes = new Uint8Array(offset + count * bytesPerVoxel)
@@ -147,7 +152,7 @@ export function niftiBytes(options: {
   dv.setFloat32(300, pixDims[1], true)
   dv.setFloat32(320, pixDims[2], true)
   bytes.set([0x6e, 0x2b, 0x31, 0], 344) // 'n+1\0'
-  for (let i = 0; i < count; i++)
-    dv[type.set](offset + i * bytesPerVoxel, voxel(i), true)
+  for (let i = 0; i < count * parts; i++)
+    dv[type.set](offset + i * bytesPerPart, voxel(i), true)
   return bytes
 }

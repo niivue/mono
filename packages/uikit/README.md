@@ -800,7 +800,10 @@ overrides of the button style.
 
 ## Demo pages
 
-`apps/demo-uikit` (`bunx nx dev demo-uikit`).
+`apps/demo-uikit` (`bunx nx dev demo-uikit`). `components.html` shows each
+component alone over a volume, and `components/*.js` holds one short
+self-contained module per component, wired to a NiiVue property, to copy
+into an app.
 
 ## Conventions for contributors
 

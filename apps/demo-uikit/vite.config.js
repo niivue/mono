@@ -9,6 +9,7 @@ const imagesBase = process.env.VITE_IMAGES_BASE ?? ghBase
 
 const PAGES = [
   'index',
+  'components',
   'buttons',
   'volume',
   'subvolume',

@@ -245,7 +245,7 @@
         scale bar
       </label>
       <label class="control" for="drawTool">tool
-        <select id="drawTool" disabled title="Draw on the slide (slide-space annotation); None pans">
+        <select id="drawTool" disabled title="Draw on the slide (slide-space annotation); None pans. Picking a tool turns measure off">
           <option value="">None</option>
           <option value="magnify" title="A lens follows the pointer (touch: drag it, pinch to zoom); a click or tap ends it">Magnify</option>
           <option value="pen">Pen</option>
@@ -257,7 +257,7 @@
         </select>
       </label>
       <label class="control" for="annotateTool">measure
-        <select id="annotateTool" title="Measurement annotation (left button; stats in the console). With a shape tool, click an outline to select it and drag its handles to edit; Escape cancels a drag">
+        <select id="annotateTool" title="Measurement annotation (left button; stats in the console). Picking one sets tool to None">
           <option value="">Off</option>
           <option value="point">Point</option>
           <option value="line">Line</option>
@@ -269,11 +269,12 @@
           <option value="freehandLine">Freehand line</option>
         </select>
       </label>
-      <label class="control" for="wandTol" title="Magic wand colour tolerance">tol
+      <span class="control" id="toolHint"></span>
+      <label class="control" for="wandTol" data-control="tol" title="Magic wand colour tolerance: type or step it; higher grows the region further">tol
         <input id="wandTol" type="number" min="1" max="200" step="5" value="40" style="width: 3.5em;" />
       </label>
-      <label class="control" for="penValue">label
-        <select id="penValue" title="Pen label (color from the draw colormap)">
+      <label class="control" for="penValue" data-control="label">label
+        <select id="penValue" title="Label to paint with (its color comes from the draw colormap)">
           <option value="1">1</option>
           <option value="2">2</option>
           <option value="3">3</option>
@@ -283,7 +284,7 @@
         </select>
       </label>
       <button id="drawUndo" type="button" title="Undo last stroke, polygon or measurement">Undo</button>
-      <button id="drawClear" type="button" title="Clear annotation">Clear</button>
+      <button id="drawClear" type="button" title="Remove all paint and measurements">Clear</button>
       <button id="exportSvg" type="button" title="Export vector shapes and measurements as SVG">SVG</button>
       <button id="hudToggle" type="button" aria-pressed="true" title="Show or hide the overlay panels (I)">HUD: on</button>
       <span class="control backend">

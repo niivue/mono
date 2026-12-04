@@ -2817,6 +2817,7 @@ export function initInteraction(ctrl: NiiVue): void {
     setNextActionTag(ctrl.isDragging ? 'drag' : 'pointermove')
     // Annotation brush cursor preview (hover, no drag required)
     if (ctrl.model.annotation.isEnabled && !ctrl.isDragging) {
+      emitSlicePointerLeave() // annotation hover emits no slicePointerMove
       const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (hit) {
         const tileHit = ctrl.view?.hitTest(hit[0], hit[1]) ?? null

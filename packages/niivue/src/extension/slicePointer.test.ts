@@ -121,3 +121,24 @@ test('moving into a sibling area emits slicePointerLeave once', () => {
   nv._eventListeners.pointerleave?.({} as never)
   expect(log).toEqual(['move', 'leave', 'move', 'leave'])
 })
+
+// Annotation hover emits no slicePointerMove, so an earlier hover must end.
+test('turning on annotation ends a slice pointer hover', () => {
+  const { nv } = setup({ bounds: right })
+  initInteraction(nv)
+  const log: string[] = []
+  nv.addEventListener('slicePointerMove', () => log.push('move'))
+  nv.addEventListener('slicePointerLeave', () => log.push('leave'))
+  const move = (clientX: number) =>
+    nv._eventListeners.pointermove?.({
+      clientX,
+      clientY: 50,
+      buttons: 0,
+      pointerType: 'mouse',
+    } as never)
+  move(300)
+  nv.model.annotation.isEnabled = true
+  move(100)
+  move(90)
+  expect(log).toEqual(['move', 'leave'])
+})

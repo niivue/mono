@@ -774,7 +774,10 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
   const width = shape?.width
-  if (width !== undefined && !(typeof width === 'number' && width > 0))
+  if (
+    width !== undefined &&
+    !(typeof width === 'number' && Number.isFinite(width) && width > 0)
+  )
     throw new Error('shape.width must be a positive number of pixels.')
   const { anchorMM } = made
   if (

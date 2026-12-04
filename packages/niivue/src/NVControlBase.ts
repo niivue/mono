@@ -3265,7 +3265,7 @@ export default class NiiVue extends EventTarget {
               shape.width ?? annotation.style.strokeWidth,
             ),
           }
-        : annotation
+        : { ...annotation }
     const { tex2mm } = this.model
     // A text or probe is placed at its end (as drawn), not its dot's rim.
     const type = ann.shape?.type

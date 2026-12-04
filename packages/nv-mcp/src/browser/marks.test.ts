@@ -509,6 +509,9 @@ describe('edit_annotations', () => {
     expect(() => add('g', { shape: { ...shape, width: 'wide' } })).toThrow(
       'shape.width must be a positive number of pixels.',
     )
+    expect(() =>
+      add('g', { shape: { ...shape, width: Number.POSITIVE_INFINITY } }),
+    ).toThrow('shape.width must be a positive number of pixels.')
     expect(() => add('h', { shape: { ...shape, type: 'freehand' } })).toThrow(
       'rectangle, ellipse, circle, line, arrow with start and end',
     )

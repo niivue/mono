@@ -100,6 +100,8 @@ test('add and replace store what they are given; a given anchor is kept', () => 
   nv.replaceAnnotations([], [ring('b')])
   expect(nv.annotations.map((a) => a.anchorMM)).toEqual([undefined, undefined])
   expect(nv.placeAnnotation(ring('c', [0, 10, 0])).anchorMM).toEqual([0, 10, 0])
+  const given = ring('d', [0, 10, 0])
+  expect(nv.placeAnnotation(given)).not.toBe(given) // always a copy
 })
 
 test('a shape given without polygons is outlined at its width, as a drawn one is', () => {

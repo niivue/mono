@@ -10,9 +10,11 @@
   </head>
   <body>
     <header>
-      <label for="toolSelect">Tool</label>
-      <select id="toolSelect">
-        <option value="" selected>None</option>
+      <label for="toolSelect">Mode</label>
+      <select id="toolSelect" title="One mode at a time: navigate, edit handles, erase, or draw with one tool">
+        <option value="" selected>None (navigate)</option>
+        <option value="select">Select / edit</option>
+        <option value="eraser">Eraser</option>
         <optgroup label="Shapes">
           <option value="freehand">Freehand</option>
           <option value="ellipse">Ellipse</option>
@@ -38,59 +40,60 @@
           <option value="measureCobbAngle">Cobb angle (4 clicks)</option>
         </optgroup>
       </select>
-      <input id="textInput" placeholder="Text" size="10"/>
+      <span id="modeHint"></span>
+      <span data-control="text" title="Type the text first, then click a slice to place it"><input id="textInput" placeholder="Text" size="10" aria-label="Text"/></span>
+      <span data-control="place">
+        <label for="clickPlaceCheck" title="Click start, click end, as OHIF; a click near a spline's first point closes it">Click to place</label>
+        <input type="checkbox" id="clickPlaceCheck"/>
+      </span>
+      <span data-control="center">
+        <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
+        <input type="checkbox" id="fromCenterCheck"/>
+      </span>
+      <span data-control="label" title="Label (color) for the next shape; select a shape and change it to recolor that shape">
+        <label for="labelSelect">Label</label>
+        <select id="labelSelect">
+          <option value="1" selected>1 (Red)</option>
+          <option value="2">2 (Green)</option>
+          <option value="3">3 (Blue)</option>
+          <option value="4">4 (Yellow)</option>
+        </select>
+      </span>
+      <span data-control="brush" title="Drag to set the freehand and eraser brush radius in mm; other tools ignore it">
+        <label for="brushRadius">Brush</label>
+        <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
+        <span id="brushLabel">2.0</span>
+      </span>
+      <span data-control="fill" title="Drag to set the fill opacity of closed shapes; open shapes have no fill">
+        <label for="fillOpacity">Fill</label>
+        <input type="range" min="0" value="30" max="100" id="fillOpacity" />
+      </span>
+      <span data-control="stroke" title="Drag to set the outline width in pixels">
+        <label for="strokeWidth">Stroke</label>
+        <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
+      </span>
       &nbsp;
-      <label for="clickPlaceCheck" title="Click start, click end, as OHIF; a click near a spline's first point closes it">Click to place</label>
-      <input type="checkbox" id="clickPlaceCheck"/>
-      &nbsp;
-      <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
-      <input type="checkbox" id="fromCenterCheck"/>
-      &nbsp;
-      <label for="handleGrabCheck" title="Drag any shape's handle without selecting it first, even with Tool set to None, as OHIF">Handle grab</label>
-      <input type="checkbox" id="handleGrabCheck"/>
-      &nbsp;
-      <label for="primaryDrag" title="With Annotate on, a left drag on a 2D slice draws instead">Left drag</label>
+      <label for="primaryDrag" title="Pointer drags outside a drawing mode; in a drawing mode a left drag on a 2D slice draws instead">Left drag</label>
       <select id="primaryDrag"></select>
       &nbsp;
       <label for="secondaryDrag" title="On 2D slices; a right drag on the 3D render turns the clip plane">Right drag</label>
       <select id="secondaryDrag"></select>
       &nbsp;
-      <label for="eraserCheck">Eraser</label>
-      <input type="checkbox" id="eraserCheck"/>
+      <button type="button" id="undoBtn" title="Click to undo the last shape change">Undo</button>
+      <button type="button" id="redoBtn" title="Click to redo the last undone change">Redo</button>
+      <button type="button" id="clearBtn" title="Remove every shape; this also empties the undo history">Clear</button>
       &nbsp;
-      <label for="labelSelect">Label</label>
-      <select id="labelSelect">
-        <option value="1" selected>1 (Red)</option>
-        <option value="2">2 (Green)</option>
-        <option value="3">3 (Blue)</option>
-        <option value="4">4 (Yellow)</option>
-      </select>
-      &nbsp;
-      <label for="brushRadius">Brush</label>
-      <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
-      <span id="brushLabel">2.0</span>
-      &nbsp;
-      <label for="fillOpacity">Fill</label>
-      <input type="range" min="0" value="30" max="100" id="fillOpacity" />
-      &nbsp;
-      <label for="strokeWidth">Stroke</label>
-      <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
-      &nbsp;
-      <button type="button" id="undoBtn">Undo</button>
-      <button type="button" id="redoBtn">Redo</button>
-      <button type="button" id="clearBtn">Clear</button>
-      &nbsp;
-      <label for="show3dCheck">Show in 3D</label>
+      <label for="show3dCheck" title="Check to draw shapes on the 3D render too">Show in 3D</label>
       <input type="checkbox" id="show3dCheck"/>
       &nbsp;
-      <label for="volOpacity">Vol Opacity</label>
+      <label for="volOpacity" title="Drag to fade the volume so shapes stand out">Vol Opacity</label>
       <input type="range" min="0" value="100" max="100" id="volOpacity" />
       &nbsp;
-      <button type="button" id="saveBtn">Save Doc</button>
-      <button type="button" id="loadBtn">Load Doc</button>
+      <button type="button" id="saveBtn" title="Download the volume and shapes as one .nvd document">Save Doc</button>
+      <button type="button" id="loadBtn" title="Open a saved .nvd document, shapes included">Load Doc</button>
       <input type="file" id="loadFile" accept=".nvd" style="display:none" />
       &nbsp;
-      <label for="webgpuCheck">WebGPU</label>
+      <label for="webgpuCheck" title="Check to render with WebGPU, uncheck for WebGL2">WebGPU</label>
       <input type="checkbox" id="webgpuCheck"/>
     </header>
     <main id="canvas-container">

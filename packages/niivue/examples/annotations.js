@@ -10,13 +10,12 @@ const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
 const clickPlaceCheck = document.getElementById('clickPlaceCheck')
-const eraserCheck = document.getElementById('eraserCheck')
 const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
-const handleGrabCheck = document.getElementById('handleGrabCheck')
 const labelSelect = document.getElementById('labelSelect')
 const loadBtn = document.getElementById('loadBtn')
 const loadFile = document.getElementById('loadFile')
+const modeHint = document.getElementById('modeHint')
 const primaryDrag = document.getElementById('primaryDrag')
 const redoBtn = document.getElementById('redoBtn')
 const saveBtn = document.getElementById('saveBtn')
@@ -56,23 +55,91 @@ for (const select of [primaryDrag, secondaryDrag])
   for (const [name, value] of Object.entries(DRAG_MODE))
     if (typeof value === 'number') select.add(new Option(name, String(value)))
 
-function showBrush() {
-  const shown = toolSelect.value === 'freehand' ? '' : 'none'
-  brushRadius.style.display = shown
-  brushLabel.style.display = shown
-  document.querySelector('label[for="brushRadius"]').style.display = shown
+// The one table of which controls apply in each mode, read from NiiVue's
+// pointer handling. Modes are exclusive: none, select/edit, eraser, or one tool.
+// brush: freehand width (1 or less draws a closed polygon) and the eraser's
+//   width; shapes ignore it. The eraser ignores the tool and cuts every label.
+// fill: closed regions only; a line, arrow, probe or angle is a stroke.
+// stroke: outline width, a line's or arrow's width, a probe's dot radius.
+// place: click-to-place for two-point shapes and closing a spline or livewire.
+// center: only ellipse and circle grow from their centre.
+const CLOSED = ['label', 'fill', 'stroke', 'place']
+const OPEN = ['label', 'stroke']
+const MODE_CONTROLS = {
+  '': [],
+  select: [],
+  eraser: ['brush'],
+  freehand: ['label', 'fill', 'stroke', 'brush'],
+  ellipse: [...CLOSED, 'center'],
+  rectangle: CLOSED,
+  circle: [...CLOSED, 'center'],
+  spline: CLOSED,
+  livewire: CLOSED,
+  line: [...OPEN, 'place'],
+  arrow: [...OPEN, 'place'],
+  bidirectional: [...OPEN, 'place'],
+  text: ['label', 'text'],
+  measureEllipse: [...CLOSED, 'center'],
+  measureRect: CLOSED,
+  measureCircle: [...CLOSED, 'center'],
+  measureSpline: CLOSED,
+  measureLivewire: CLOSED,
+  measureLine: [...OPEN, 'place'],
+  measureBidirectional: [...OPEN, 'place'],
+  measurePoint: OPEN,
+  measureAngle: OPEN,
+  measureCobbAngle: OPEN,
+}
+const MODE_HINTS = {
+  select: 'Click a shape, drag a handle; Esc cancels',
+  eraser: 'Drag over shapes to cut them',
+  spline:
+    'Click points; double-click or click the first point to close; Esc cancels',
+  livewire:
+    'Click points along an edge; double-click or click the first point to close; Esc cancels',
+  text: 'Type text, then click a slice to place it',
+  measurePoint: 'Click a voxel to probe it',
+  measureAngle: 'Click 3 points: arm, vertex, arm; Esc cancels',
+  measureCobbAngle: 'Click 2 points per line, 4 in all; Esc cancels',
+}
+MODE_HINTS.measureSpline = MODE_HINTS.spline
+MODE_HINTS.measureLivewire = MODE_HINTS.livewire
+// Every other tool draws with one drag (or two clicks with Click to place).
+const DRAG_HINT = 'Drag on a slice to draw; Esc cancels'
+
+function showModeControls(mode) {
+  const shown = MODE_CONTROLS[mode] ?? []
+  for (const el of document.querySelectorAll('[data-control]'))
+    el.hidden = !shown.includes(el.dataset.control)
+  modeHint.textContent = MODE_HINTS[mode] ?? (mode ? DRAG_HINT : '')
+}
+
+// Select/edit is NiiVue's handle grab with drawing off: a press on a shape's
+// handle drags it, and a press elsewhere never starts a shape.
+function setMode(mode) {
+  const isTool = mode !== '' && mode !== 'select' && mode !== 'eraser'
+  nv1.annotationIsEnabled = isTool || mode === 'eraser'
+  nv1.annotationIsErasing = mode === 'eraser'
+  nv1.annotationIsHandleGrab = mode === 'select'
+  if (isTool) nv1.annotationTool = mode
+  else nv1.selectAnnotation(null)
+  showModeControls(mode)
+}
+
+function currentMode() {
+  if (nv1.annotationIsEnabled && nv1.annotationIsErasing) return 'eraser'
+  if (nv1.annotationIsEnabled) return nv1.annotationTool
+  return nv1.annotationIsHandleGrab ? 'select' : ''
 }
 
 toolSelect.onchange = function () {
-  nv1.annotationIsEnabled = this.value !== ''
-  if (this.value) nv1.annotationTool = this.value
-  showBrush()
+  setMode(this.value)
 }
 
 // The toolbar shows the viewer's state (also after a document loads or drops).
 function syncControls() {
-  toolSelect.value = nv1.annotationIsEnabled ? nv1.annotationTool : ''
-  showBrush()
+  toolSelect.value = currentMode()
+  showModeControls(toolSelect.value)
   // A restored label outside the menu gets its own entry.
   const label = String(nv1.annotationActiveLabel)
   if (![...labelSelect.options].some((o) => o.value === label))
@@ -80,10 +147,8 @@ function syncControls() {
   labelSelect.value = label
   clickPlaceCheck.checked = nv1.annotationIsClickToPlace
   fromCenterCheck.checked = nv1.annotationIsDrawnFromCenter
-  handleGrabCheck.checked = nv1.annotationIsHandleGrab
   primaryDrag.value = nv1.primaryDragMode
   secondaryDrag.value = nv1.secondaryDragMode
-  eraserCheck.checked = nv1.annotationIsErasing
   show3dCheck.checked = nv1.annotationIsVisibleIn3D
   // A restored value may exceed a slider's range (other pages allow more).
   const fit = (slider, v) => {
@@ -107,20 +172,12 @@ fromCenterCheck.onchange = function () {
   nv1.annotationIsDrawnFromCenter = this.checked
 }
 
-handleGrabCheck.onchange = function () {
-  nv1.annotationIsHandleGrab = this.checked
-}
-
 primaryDrag.onchange = function () {
   nv1.primaryDragMode = parseInt(this.value, 10)
 }
 
 secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
-}
-
-eraserCheck.onchange = function () {
-  nv1.annotationIsErasing = this.checked
 }
 
 labelSelect.onchange = function () {
@@ -209,7 +266,16 @@ nv1.addEventListener('annotationChanged', (e) => {
 })
 
 async function main() {
-  await nv1.attachToCanvas(document.getElementById('gl1'))
+  const canvas = document.getElementById('gl1')
+  await nv1.attachToCanvas(canvas)
+  // Handles show on the selected shape only; with drawing off a click does not
+  // select, so select/edit picks the shape under the click itself.
+  canvas.addEventListener('pointerup', (e) => {
+    if (currentMode() !== 'select') return
+    const at = nv1.clientToCanvas(e.clientX, e.clientY)
+    const hit = at && nv1.pickAnnotation(at[0], at[1])
+    nv1.selectAnnotation(hit?.annotation.id ?? null)
+  })
   await nv1.loadVolumes([
     {
       url: 'https://niivue.github.io/niivue-demo-images/CT_pitch.nii.gz',

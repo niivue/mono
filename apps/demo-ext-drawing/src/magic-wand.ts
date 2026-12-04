@@ -267,10 +267,17 @@ async function runPreviewShared(
   if (!wandShared) return
   const opts = buildWandOptions(sliceType)
   if (!opts) return
+  const gen = ++previewGen
   const t0 = performance.now()
   const result = await wandShared.preview(seed, opts)
   const elapsed = (performance.now() - t0).toFixed(1)
   if (!result) return // superseded
+  if (gen !== previewGen) {
+    // Cleared mid-flight: the shared worker already wrote the preview in place.
+    const dr = ctx.drawing
+    if (dr?.bitmap && committedBitmap) dr.update(committedBitmap)
+    return
+  }
   previewActive = true
   ctx.refreshDrawing()
   status.textContent = formatStatus('Preview', result, seed, elapsed, 'shared')

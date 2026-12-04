@@ -140,6 +140,39 @@ const MEASUREMENT_ACTIONS = [
 
 /** The annotation shapes a measurement or angle (drag mode or tool) makes. */
 export const MEASURE_TYPES = ['measureLine', 'measureAngle']
+/** Shapes NiiVue measures when given without stats (isMeasureTool, two-line). */
+const REMEASURED_TYPES = [
+  'measurePoint',
+  'measureLine',
+  'measureRect',
+  'measureEllipse',
+  'measureCircle',
+  'measureSpline',
+  'measureLivewire',
+  'measureAngle',
+  'measureCobbAngle',
+  'bidirectional',
+  'measureBidirectional',
+]
+
+/** Whether two JSON values match, their numbers within `tol`. */
+function isNear(a: unknown, b: unknown, tol: number): boolean {
+  if (typeof a === 'number' && typeof b === 'number')
+    return Math.abs(a - b) <= tol
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b
+  const [ra, rb] = [a as Record<string, unknown>, b as Record<string, unknown>]
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)])
+  return [...keys].every((k) => isNear(ra[k], rb[k], tol))
+}
+
+/** What a shape's stats are measured from: its plane, anchor and outline. */
+const geometry = (a: Annotation) => [
+  a.sliceType,
+  a.slicePosition,
+  a.anchorMM,
+  a.shape,
+  a.polygons,
+]
 
 /** A slice type by name, when given. */
 function sliceType(params: Params, key: string): number | undefined {
@@ -413,6 +446,12 @@ export function markHandlers(host: NiiVueHost): Handlers {
           )
           if (unknown !== undefined)
             throw new Error(`There is no annotation with the id "${unknown}".`)
+          // A hundredth of a voxel, as 0.01 is on 1 mm data: a retyped float
+          // is not a move, one slice of metre-unit data is.
+          const pix = (
+            view.volumes[0] as { pixDimsRAS?: ArrayLike<number> } | undefined
+          )?.pixDimsRAS
+          const tol = pix ? 0.01 * Math.min(pix[1], pix[2], pix[3]) : 0.01
           view.replaceAnnotations(
             ids,
             given.map((g) => {
@@ -420,20 +459,30 @@ export function markHandlers(host: NiiVueHost): Handlers {
               const hasItsAnchor = (a: Annotation) =>
                 !!a.anchorMM &&
                 !!made.anchorMM &&
-                made.anchorMM.every(
-                  (v, i) => Math.abs(v - (a.anchorMM?.[i] ?? v)) <= 0.01,
-                )
-              // A renamed shape's source is the replaced one whose anchor it carries.
+                isNear(a.anchorMM, made.anchorMM, tol)
+              // A renamed shape's source is the replaced one whose anchor it
+              // carries, or the only one a one-for-one replace drops.
               const old =
                 annotations().find((a) => a.id === made.id) ??
-                annotations().find((a) => ids.includes(a.id) && hasItsAnchor(a))
+                annotations().find(
+                  (a) => ids.includes(a.id) && hasItsAnchor(a),
+                ) ??
+                (ids.length === 1 && given.length === 1
+                  ? annotations().find((a) => a.id === ids[0])
+                  : undefined)
               // A listed copy moved to another slice still carries its old
-              // anchor, which would pin it there: drop it to re-derive. 0.01 mm
-              // is core's same-slice test, so a retyped float is not a move.
+              // anchor, which would pin it there: drop it to re-derive.
               const isMoved =
                 !!old &&
                 (old.sliceType !== made.sliceType ||
-                  Math.abs(old.slicePosition - made.slicePosition) > 0.01)
+                  Math.abs(old.slicePosition - made.slicePosition) > tol)
+              // Stats of other (or unknown) geometry may be stale: NiiVue
+              // remeasures the shapes it can.
+              if (
+                REMEASURED_TYPES.includes(String(made.shape?.type)) &&
+                (!old || !isNear(geometry(old), geometry(made), 0))
+              )
+                delete made.stats
               if (isMoved && hasItsAnchor(old)) delete made.anchorMM
               return made
             }),

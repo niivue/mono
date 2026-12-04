@@ -101,7 +101,8 @@ export const MARK_SCHEMAS = {
       .number()
       .optional()
       .describe(
-        'For svg: the slice position, as a fraction. The crosshair otherwise.',
+        "For svg: only the annotations on the slice at this world position along the plane's own axis (the " +
+          "crosshair's z for an axial slice, as where_am_i reports it). Every slice of the plane otherwise.",
       ),
   },
   edit_annotations: {

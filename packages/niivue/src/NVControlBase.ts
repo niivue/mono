@@ -201,6 +201,7 @@ import {
 import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
+import { computeTolerance } from '@/view/NVAnnotation'
 import { buildDrawingLut, drawingBitmapToRGBA } from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
@@ -3258,9 +3259,30 @@ export default class NiiVue extends EventTarget {
       .map((a) => a.id)
     if (removed.length === 0 && added.length === 0) return
     if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
+    // A measure shape given without stats (an MCP edit drops stale ones) is
+    // measured where it now lies, as a drawn one is. Without its anchor it lies
+    // at slicePosition under its own mark, as the viewer draws one.
+    const vol = this.model.getVolumes()[0]
+    const measured = added.map((a) =>
+      vol &&
+      !a.stats &&
+      a.shape &&
+      (Annotation.isMeasureTool(a.shape.type) ||
+        Annotation.isTwoLineShape(a.shape.type))
+        ? {
+            ...a,
+            stats:
+              Annotation.computeAnnotationStats(
+                a,
+                vol,
+                this.model.annotation.isAreaGeometric,
+              ) ?? undefined,
+          }
+        : a,
+    )
     this.model.annotations = [
       ...this.model.annotations.filter((a) => !drop.has(a.id)),
-      ...added,
+      ...measured,
     ]
     if (drop.has(this.selectedAnnotation ?? ''))
       this.model._annotationSelection = null
@@ -3311,11 +3333,24 @@ export default class NiiVue extends EventTarget {
       type === SLICE_TYPE.AXIAL ||
       type === SLICE_TYPE.CORONAL ||
       type === SLICE_TYPE.SAGITTAL
+    // On a tilted volume the slice at a depth is oblique, as the viewer places shapes.
+    const plane =
+      isSlicePlane && slicePosition !== undefined && this.model.tex2mm
+        ? NVTransforms.slicePlaneEquation(
+            this.model.tex2mm,
+            type,
+            this.model.getSliceTexFracAtMM(sliceTypeDim(type), slicePosition),
+          )
+        : null
     return annotationsToSVG({
       annotations: this.model.annotations,
       // undefined => every plane present
       sliceType: isSlicePlane ? type : undefined,
       slicePosition: slicePosition,
+      plane,
+      ...(plane
+        ? { tolerance: computeTolerance(this.model, plane.normal) }
+        : {}),
       metrics: this.view?.fontRenderer.metrics ?? undefined,
     })
   }

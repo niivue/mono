@@ -387,6 +387,8 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
     dr.voxelSizeMM,
   ).then(({ bitmap, result }) => {
     clearPreview() // a hover preview must not land under, or over, this fill
+    // The shared worker writes its preview in place before it reports back.
+    if (committedBitmap) dr.update(committedBitmap)
     dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
     dr.update(bitmap)
     snapshotCommitted()

@@ -371,7 +371,6 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   }
 
   // Fallback: no preview active (fast click) — run via worker
-  clearPreview() // a hover preview still in flight must not land under this fill's undo
   if (!dr || !bg?.imgRAS) return
   const opts = buildWandOptions(sliceType)
   if (!opts) return
@@ -387,6 +386,7 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
     opts,
     dr.voxelSizeMM,
   ).then(({ bitmap, result }) => {
+    clearPreview() // a hover preview must not land under, or over, this fill
     dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
     dr.update(bitmap)
     snapshotCommitted()

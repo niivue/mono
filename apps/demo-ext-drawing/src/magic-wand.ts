@@ -360,6 +360,7 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
       dr.pushUndo()
       dr.update(previewBitmap)
       committedBitmap = previewBitmap
+      ++previewGen // a preview still being computed must not land over the commit
       previewActive = false
       if (wandShared) wandShared.updateCommitted(committedBitmap)
       status.textContent = status.textContent

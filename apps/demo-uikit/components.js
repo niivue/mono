@@ -110,11 +110,17 @@ const code = document.getElementById('code')
 const help = document.getElementById('help')
 const { nv, font, say, setStatus } = await demoSetup()
 let teardown = null
+let switching = Promise.resolve()
 
-function show(id) {
+// Serialized: a teardown may be async (filePicker reloads the volume).
+const show = (id) => {
+  switching = switching.then(() => swap(id)).catch(console.error)
+}
+
+async function swap(id) {
   const [, label, text] = COMPONENTS.find(([c]) => c === id) ?? COMPONENTS[0]
   const path = `./components/${id}.js`
-  teardown?.()
+  await teardown?.()
   teardown = null
   for (const a of list.children)
     a.toggleAttribute('aria-current', a.dataset.c === id)

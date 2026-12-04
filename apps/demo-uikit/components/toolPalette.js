@@ -16,6 +16,7 @@ const WIDTHS = [
 
 export function mount({ nv, font, say }) {
   const initialPenSize = nv.drawPenSize
+  const initialPenValue = nv.drawPenValue
   let label = 1
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })
   const setTool = (tool) => {
@@ -65,6 +66,7 @@ export function mount({ nv, font, say }) {
     controls.destroy()
     nv.drawIsEnabled = false
     nv.drawPenSize = initialPenSize
+    nv.drawPenValue = initialPenValue
     nv.closeDrawing()
   }
 }

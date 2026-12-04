@@ -6,6 +6,7 @@ import {
 
 // A file picker: the button and readout draw on the canvas, the chooser is
 // the browser's. The picked file replaces the volume (nv.loadVolumes).
+// Teardown returns the reload so the next component sees the original volume.
 export function mount({ nv, font, say }) {
   const initial = nv.volumes.map(({ url, colormap }) => ({ url, colormap }))
   let replaced = false
@@ -31,6 +32,6 @@ export function mount({ nv, font, say }) {
     detach()
     unregister()
     controls.destroy()
-    if (replaced) nv.loadVolumes(initial)
+    if (replaced) return nv.loadVolumes(initial)
   }
 }

@@ -8,8 +8,10 @@ export function mount({ nv }) {
   const ctx = nv.createExtensionContext()
   let hovered = null
   const outline = (tile) => {
-    if (tile === hovered) return
-    hovered = tile
+    // getScreenTiles() returns fresh objects, so compare by position.
+    const key = tile?.leftTopWidthHeight?.join() ?? null
+    if (key === hovered) return
+    hovered = key
     const [x, y, width, height] = tile?.leftTopWidthHeight ?? [0, 0, 0, 0]
     frame.setRects(
       tile

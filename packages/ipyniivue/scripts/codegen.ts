@@ -480,7 +480,8 @@ for (const [name, getter] of getters) {
     pyTraitlet: cls.traitlet,
     hasGetter: true,
     hasSetter: !!setter,
-    doc: extractDoc(setter ?? getter),
+    // NiiVue documents most accessors on the getter.
+    doc: (setter && extractDoc(setter)) ?? extractDoc(getter),
   }
   if (setter) properties.push(desc)
   else readonlyProperties.push(desc)

@@ -134,8 +134,21 @@ along (X = left-right, Y = anterior-posterior, Z = superior-inferior).
 Set to `[]` to fall back to the single {@link crosshairColor} for all axes."""
     crosshair_gap = traitlets.Float(None, allow_none=True).tag(sync=True)
     crosshair_pos = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
+    """Crosshair position as a **scene fraction**, not millimetres: each
+component is in [0,1] across the scene bounding box (the union of all
+loaded volume and mesh extents, in RAS world space), so `[0.5, 0.5, 0.5]`
+is the scene centre. Setting it moves the crosshair as given: no voxel
+snapping and no clamping. It still emits `change` and `locationChange` and
+redraws. The getter returns the live vector; assign a new value rather than
+mutating it.
+
+To work in world millimetres use {@link setCrosshairPos} /
+{@link getCrosshairPos}; for voxel indices use {@link vox2frac}."""
     crosshair_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     custom_data = traitlets.Any(allow_none=True).tag(sync=True)
+    """The app's own data, saved in and restored from documents
+(`saveDocument` / `loadDocument`). Any JSON-serializable value; NiiVue
+never reads it, and loading a document without it clears it."""
     device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_is_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
@@ -157,37 +170,72 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     draw_pen_value = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_rim_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_rim_width = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0."""
     elevation = traitlets.Float(None, allow_none=True).tag(sync=True)
     font_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     font_min_size = traitlets.Float(None, allow_none=True).tag(sync=True)
     font_scale = traitlets.Float(None, allow_none=True).tag(sync=True)
     force_device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     gamma = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Display gamma for the 3D volume render. Applied to each sample's classified
+RGB, never to its alpha, so brightening the image does not change how much
+a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
+a strict no-op. Clamped to GAMMA_RANGE."""
     graph_auto_reset_view = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Whether an explicit-range display change (ppm window / ppm<->Hz / ppm ref)
+resets the transient pan/zoom window so the new range is shown in full
+(default true — see the `graphRangeChange` event for the reactive
+alternative). Set false when a host owns the range via `setGraphRange`."""
     graph_is_range_cal_min_max = traitlets.Bool(None, allow_none=True).tag(sync=True)
     graph_line_alpha = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Opacity (0..1) of the multi-series graph data lines (default 1). Below 1,
+overlapping traces are translucent so intersections are visible."""
     graph_line_width = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Graph data-line thickness multiplier (relative to the DPI-scaled default,
+1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."""
     graph_normalize_values = traitlets.Bool(None, allow_none=True).tag(sync=True)
     graph_show_volume_timecourse = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Volume+physio association graph: whether the crosshair BOLD/volume
+time-course is shown as a series (default true). Set false to plot only the
+attached physio traces (a \"show fMRI trace\" toggle)."""
     hero_fraction = traitlets.Float(None, allow_none=True).tag(sync=True)
     hero_slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     is_3d_crosshair_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_annotation_drawn = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """When false, NiiVue's built-in 2D vector-annotation shapes are not drawn, so
+an external overlay can render them from `annotationScreenShapes`. The brush
+cursor and selection handles are unaffected."""
     is_clip_plane_cutaway = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_colorbar_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_cross_lines_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_drag_drop_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_dragging = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """True during an active pointer drag. Mirrored to `model._isDragging` so the
+view can pause expensive per-frame work (e.g. the chunked-volume upload
+pump) during interaction and keep rotation/pan smooth."""
     is_equal_size = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_flipped_2d_horizontal = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Mirror 2D slice tiles left-right on screen, after `rotation2D` (see there
+for the convention). Drawn as the view from behind the slice, so meshes
+show their far side, as with `isRadiological`."""
     is_flipped_2d_vertical = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as
+the view from behind the slice, so meshes show their far side."""
     is_graph_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_legend_toggle_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Opt-in: clicking a legend entry's colour box hides or shows that label
+(the volume's or mesh layer's `hiddenLabels`); clicking its name still
+moves the crosshair to the label. Double-clicking a colour box shows only
+that label (again, when it is the only one shown, shows all). Default
+false: every click moves the crosshair. Connectome legend entries do not
+toggle."""
     is_legend_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_measure_units_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_mosaic_centered = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_orientation_text_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_orient_cube_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Control whether the orientation cube is shown on the 3D render view.
+Each face of the cube is labeled with an anatomical direction: Anterior (A), Posterior (P), Left (L), Right (R), Superior (S), Inferior (I)."""
     is_pan_following_crosshair = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: when the 2D views are zoomed in ({@link pan2Dxyzmm}`[3] > 1`) and
 the crosshair moves on its own — keyboard step, {@link setCrosshairPos},
@@ -197,72 +245,257 @@ leave it), and explicit pan/zoom gestures are never fought. Enabling also
 applies immediately against the last rendered layout, so an already
 off-window crosshair is brought back."""
     is_radiological = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Control whether 2D slices use radiological or neurological convention."""
     is_ruler_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_sagittal_nose_left = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Which way the nose points on sagittal slices, independent of
+`isRadiological`: `true` draws the nose (anterior) on the left, `false` on
+the right. `null` follows `isRadiological` (radiological puts the nose
+left, neurological right), which is how sagittal tiles have always been
+drawn. Axial and coronal tiles are unaffected."""
     is_single_view_fill_canvas = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Let a single 2D slice (axial, coronal or sagittal alone) use the whole
+canvas rather than a tile letterboxed to the slice's aspect ratio. The
+slice draws at the same scale and position either way; filling only means a
+zoomed view spends the margins on image instead of clipping them away."""
     is_snap_to_voxel_centers = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_thumbnail_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_view_mode_hot_key_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_windowing_upper_bound_only = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """See {@link InteractionConfig.isWindowingUpperBoundOnly}."""
     is_yoked_3d_to_2d_zoom = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Yokes the 2D slice zoom and the 3D render zoom: a wheel, drag or pinch
+zoom on either sets both to the same value. Default false."""
     layout_inset = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
+    """Canvas kept clear of tiles, colorbar, legend and graph: [left, top, right,
+bottom] in CSS px. Overlay renderers (e.g."""
     measure_line_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     measure_text_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     mesh_crosscut_width = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Line width, in device pixels, of the `crosscut` and `crosscut2` mesh shaders."""
     mesh_thickness_on_2d = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """On 2D slices, draw only mesh within this distance (mm, either side) of the displayed
+voxel plane, over the slice. 0 or Infinity (the default) draws all mesh
+in front of the slice."""
     mesh_x_ray = traitlets.Float(None, allow_none=True).tag(sync=True)
     mosaic_string = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     multiplanar_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     orientation_text_position = traitlets.Enum(["edges", "corner"], None, allow_none=True).tag(sync=True)
+    """Where 2D tiles draw their orientation text: `'edges'` puts the left letter
+at the middle of the left edge and the top letter at the middle of the top
+edge; `'corner'` puts one combined label, left letter then top letter (`RS`
+for a radiological coronal tile, `AS` for a nose-left sagittal one), at
+the tile's top-left corner. Corner text keeps the letters off the brain on
+short, wide tiles. Follows `isRadiological` and `isSagittalNoseLeft`, and
+draws only where `isOrientationTextVisible` (or a mosaic `L` tag) allows."""
     pan_2_dxyzmm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     placeholder_text = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     primary_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
     render_pan = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=2, maxlen=2, allow_none=True).tag(sync=True)
     render_pivot_mm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
+    """World-mm pivot the 3D render orbits/zooms about. Null = volume centre. Set
+to the crosshair to keep a focused point framed through rotation and zoom
+(an alternative to the renderPan-offset centring)."""
     rotation_2d = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Clockwise screen rotation of 2D slice tiles in degrees, applied after
+`isRadiological` and `isSagittalNoseLeft`. A tile shows H^h V^v R(theta) of
+that view (the flips act on screen, after the turn), so (theta, h, v) looks
+the same as (theta + 180, !h, !v). Values are rounded to the nearest
+quarter turn (-90 is stored as 270). Render tiles and NVSlide are
+unaffected; not animated."""
     ruler_font_size = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Ruler length-label size in CSS pixels (tick numbers half); 0 follows the UI font."""
     ruler_label_style = traitlets.Enum(["boxed", "along"], None, allow_none=True).tag(sync=True)
+    """Ruler text: 'boxed' (upright on a backing box) or 'along' (turned along
+the line and outlined, uikit's look). 'along' also draws shape labels
+outlined and unboxed, at rulerFontSize."""
     ruler_tick_gap = traitlets.Float(None, allow_none=True).tag(sync=True)
     ruler_tick_length = traitlets.Float(None, allow_none=True).tag(sync=True)
     ruler_tick_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     ruler_units = traitlets.Enum(["auto", "nm", "um", "mm", "cm"], None, allow_none=True).tag(sync=True)
+    """The scale ruler's unit: 'auto' (cm, mm or um by the field of view), 'nm',
+'um', 'mm' or 'cm'. An unknown value is ignored with a warning."""
     ruler_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     scale_multiplier = traitlets.Float(None, allow_none=True).tag(sync=True)
     secondary_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
     selection_box_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     show_render = traitlets.Float(None, allow_none=True).tag(sync=True)
     slice_alignment = traitlets.Enum(["world", "image"], None, allow_none=True).tag(sync=True)
+    """What 2D slice tiles line up with. `'world'` looks along a world axis, so
+the slices of an oblique volume look turned and foreshortened. `'image'`
+lines up with the background volume's voxel grid: slices and voxels are
+rectangles of their physical size, and slices stay in place while
+scrolling. If the grid is sheared (e.g. a gantry-tilted CT), this straightens
+it, so angles and diagonal distances on sheared slices are not true on
+screen. Measured values still are. Mosaic, custom, multi-instance, 3D and
+mesh-only views ignore this. New rectangle, ellipse and circle annotations
+cannot be drawn on image-space slices yet; existing ones keep their world
+shape and can still be edited."""
     slice_compass_size = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Size of the ball compass at the top right of each 2D slice; 0 hides it. At
+1, its rings are as wide as 5% of the shorter side of the smallest tile
+that shows one, kept to 24-40 CSS px. Other sizes multiply that, up to half
+that side. All compasses are the same size. Mosaics, custom tiles with
+`sliceMM`, tiles with a side under 120 CSS px and scenes without volumes
+have none.
+
+The compass shows the world axes: a letter at each end and a ring in each
+world plane. The slice cuts through its center, and like the crosshair, the
+parts behind the slice are faint, so a tilted slice shows which way it
+leans. The near letter is the side the slice is seen from: usually `I` for
+radiological axial slices and `S` for neurological ones; a single flip
+swaps them. On a sheared volume, image space (see `sliceAlignment`) skews
+the compass as it does the slice."""
     slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     slide_tool = traitlets.Enum(["pen", "eraser", "bucket", "filled", "wand", "vector"], None, allow_none=True).tag(sync=True)
+    """Active slide drawing tool."""
     slide_wand_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Magic-wand color tolerance (Euclidean RGB distance)."""
     thumbnail_url = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     tile_margin = traitlets.Float(None, allow_none=True).tag(sync=True)
     volume_alpha_shader = traitlets.Float(None, allow_none=True).tag(sync=True)
     volume_gradient_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
+ray-march, [0, 1]; 0 (the default) is a no-op. Raising it suppresses
+homogeneous interior while leaving edges intact: each sample's alpha is
+scaled by `magnitude ^ (gradientOpacity * 8)`, and the magnitude is near 0
+wherever the data is flat.
+
+Reads the magnitude from the precomputed background gradient texture, so it
+does nothing to overlays or the drawing layer (those estimate a gradient
+in-shader -- see `volumeLayerGradientMode`) and nothing on 2D slices, which
+show one sample with no accumulation. Independent of `volumeIllumination`:
+this changes opacity, that changes lighting, and either works alone.
+See `volumeSilhouette` for the companion rim effect."""
     volume_illumination = traitlets.Float(None, allow_none=True).tag(sync=True)
     volume_is_alpha_clip_dark = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_is_background_masking = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_is_channel_stack = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Blend volumes[0] with the overlays as an equal channel instead of drawing
+it as an opaque base; the fused channels land on the canvas background.
+Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
+fluorescence-style fusion. Stacked channels keep their colormap's alpha
+ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
+channel's opacity sets how dense it looks. Ignored with a single volume,
+while volumes[0] is chunked, and in multi-instance mode. A hidden or
+opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
+atlas path rather than joining as a channel."""
     volume_is_colormap_alpha_on_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Honour the background volume's per-voxel colormap alpha on 2D slices,
+the way the 3D ray-march always has. Default false, because most neuro
+colormaps ramp alpha near the low end and would gain a fade they never
+had in 2D. Turn it on for a colormap that carries structure in alpha
+(constant RGB, ramped A) or to make COLORMAP_TYPE's below-threshold
+fade visible on the background in 2D."""
     volume_is_cubic_interpolation = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Reconstruct the volume with a tricubic B-spline instead of hardware
+trilinear in the 3D ray-march, removing the blocky texel staircase that C0
+trilinear leaves on band edges. 2D slices are unaffected. Costs 8 fetches
+per sample instead of 1. Chunked volumes need a brick halo of at least 2.
+See VolumeRenderConfig.isCubicInterpolation."""
     volume_is_nearest_interpolation = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Force nearest-neighbour 2D sampling for every volume. When false (the
+default), each volume's `isNearestInterpolation` decides, which defaults to
+nearest for label data and linear otherwise. The 3D render is always linear."""
     volume_is_overlay_opacity_corrected = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """See VolumeRenderConfig.isOverlayOpacityCorrected."""
     volume_is_v1_slice_shader = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_layer_gradient_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Which stencil estimates the in-shader LAYER gradient used to light the
+overlay and drawing ray-march passes from their own normals:
+`LAYER_GRADIENT_MODE.CENTRAL` (default), `BLOB`, or `SOBEL8`. The
+background volume is unaffected -- its gradient is precomputed into a
+texture. Only matters when `volumeIllumination` is above 0, which is what
+turns layer shading on. An out-of-range value falls back to CENTRAL in the
+shader. See LAYER_GRADIENT_MODE for the accuracy measurements."""
     volume_lod_brightness_compensation = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """COARSE BRICKS LOOK TOO DARK next to fine ones -> raise this. (Too
+TRANSPARENT rather than too dark -> `volumeLodOpacityCompensation`.)
+
+Coefficient for the per-level brightness compensation applied to coarse
+multi-LOD bricks; 0 disables it, clamped to [0, 1]. Useful magnitudes are
+small: the default is 0.08 per pyramid level and 0.2 is already strong.
+
+A coarse brick integrates darker than the fine data it stands in for
+(averaging voxels destroys the colour/opacity correlation that front-to-back
+compositing weights by), which reads as a brightness step at a LOD boundary.
+The correction is one fixed step per pyramid level (`1 - coefficient *
+log2(k)`). Empirical: sparse material loses more per level than dense.
+
+No-op on any volume that is not a multi-LOD chunked volume, and on the 3D
+render in `VOLUME_RENDER_MODE.SLICES` (one sample per plane whatever the
+level). Call `lodCompensation()` to see whether it applies and what each
+level gets. See VolumeRenderConfig.lodBrightnessCompensation."""
     volume_lod_opacity_compensation = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """COARSE BRICKS LOOK TOO TRANSPARENT next to fine ones -> raise this. (Too
+DARK rather than too transparent -> `volumeLodBrightnessCompensation`,
+which is the one to try first.)
+
+Coefficient for the per-level OPACITY compensation applied to coarse
+multi-LOD bricks in the 3D ray-march; 0 disables it (the default), clamped
+to [0, 1], the same range as `volumeLodBrightnessCompensation`. The march's
+step-size correction assumes a coarse voxel is homogeneous; where it is not,
+the brick renders too see-through. This scales that exponent by
+`1 + c * (k - 1)`.
+
+Measured off by default: it makes dense structure worse (the alpha there is
+already correct, and inflating it front-loads the march onto nearer, dimmer
+samples).
+
+No-op on any volume that is not a multi-LOD chunked volume, and on 2D slice
+tiles (one sample, no accumulation). Call `lodCompensation()` to see whether
+it applies and what each level gets. See
+VolumeRenderConfig.lodOpacityCompensation."""
     volume_matcap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     volume_outline_width = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Black outline around 2D overlay voxels above threshold (0 = off). Not
+drawn while an overlay has `isColormapAlphaKept`."""
     volume_overlay_alpha_blend = traitlets.Enum([0, 1, 2], None, allow_none=True).tag(sync=True)
+    """How overlapping overlays combine opacity: `OVERLAY_ALPHA_BLEND.MAX`
+(default), `ADDITIVE` (for maps whose values sum to 1, e.g. tissue
+fractions), or `UNION` (1 - prod(1 - a)). Only matters with two or more
+overlays."""
     volume_overlay_color_blend = traitlets.Enum([0, 1, 2, 3], None, allow_none=True).tag(sync=True)
+    """How overlapping overlays combine colour: `OVERLAY_COLOR_BLEND.ADDITIVE`
+(default), `MEAN`, `OVER` (later overlays cover earlier ones), or `MAX`
+(each component's brightest weighted value, as fluorescence viewers fuse
+channels). Only matters with two or more overlays. `OVER` sets the colour
+only: pair it with alpha `UNION` for source-over opacity."""
     volume_paqd_uniforms = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     volume_render_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """What the 3D render tile draws: `VOLUME_RENDER_MODE.COMPOSITE` (default, the
+OVER ray-march), `VOLUME_RENDER_MODE.MAXIMUM` (maximum-intensity
+projection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three
+crosshair planes, composited front to back, with overlays sampled on them
+as the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path
+tracing of the background volume with one label volume, standard overlays
+or the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
+
+Only those four values are stored: a fractional value rounds to the
+nearest mode and anything else falls back to COMPOSITE (see
+{@link normalizeVolumeRenderMode}), because the shaders test the mode by
+proximity while the CPU tests it exactly, and a value in between would have
+the depth pick land on a plane the render never drew. The `change` event
+carries the stored value."""
     volume_sample_rate = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Samples per voxel along the ray in the 3D render. Higher values converge the
+ray integral at a proportional fragment cost. Clamped to [1, 4]. This does
+NOT remove concentric banding on smooth structures; for the reconstruction
+filter see volumeIsCubicInterpolation."""
     volume_silhouette = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Silhouette (Fresnel rim) enhancement for the BACKGROUND volume's 3D
+ray-march, [0, 1]; 0 (the default) is a no-op.
+
+Alpha is scaled by `(1 - |dot(normal, rayDir)|) ^ silhouette`, fading
+material that faces the camera and keeping material seen edge-on, so a
+surface reads as an outline; samples more view-aligned than `1 - silhouette`
+are culled outright. Same background-only, 3D-only scope as
+`volumeGradientOpacity`, and the two are independent."""
     volume_transmittance_cutoff = traitlets.Float(None, allow_none=True).tag(sync=True)
     wheel_zoom_anchor = traitlets.Enum(["crosshair", "pointer"], None, allow_none=True).tag(sync=True)
+    """Anchor for the 2D wheel zoom: 'crosshair' (default) holds the crosshair
+still; 'pointer' holds the point under the mouse pointer still, falling
+back to the crosshair when the pointer picks no slice."""
     windowing_step = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=2, maxlen=2, allow_none=True).tag(sync=True)
     """Windowing drag gain; see {@link InteractionConfig.windowingStep}."""
 

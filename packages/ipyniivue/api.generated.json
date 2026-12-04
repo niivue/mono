@@ -270,7 +270,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Crosshair position as a **scene fraction**, not millimetres: each\ncomponent is in [0,1] across the scene bounding box (the union of all\nloaded volume and mesh extents, in RAS world space), so `[0.5, 0.5, 0.5]`\nis the scene centre. Setting it moves the crosshair as given: no voxel\nsnapping and no clamping. It still emits `change` and `locationChange` and\nredraws. The getter returns the live vector; assign a new value rather than\nmutating it.\n\nTo work in world millimetres use {@link setCrosshairPos} /\n{@link getCrosshairPos}; for voxel indices use {@link vox2frac}."
     },
     {
       "jsName": "crosshairWidth",
@@ -292,7 +292,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "The app's own data, saved in and restored from documents\n(`saveDocument` / `loadDocument`). Any JSON-serializable value; NiiVue\nnever reads it, and loading a document without it clears it."
     },
     {
       "jsName": "devicePixelRatio",
@@ -440,7 +440,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0."
     },
     {
       "jsName": "elevation",
@@ -510,7 +510,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Display gamma for the 3D volume render. Applied to each sample's classified\nRGB, never to its alpha, so brightening the image does not change how much\na ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is\na strict no-op. Clamped to GAMMA_RANGE."
     },
     {
       "jsName": "graphAutoResetView",
@@ -521,7 +521,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Whether an explicit-range display change (ppm window / ppm<->Hz / ppm ref)\nresets the transient pan/zoom window so the new range is shown in full\n(default true — see the `graphRangeChange` event for the reactive\nalternative). Set false when a host owns the range via `setGraphRange`."
     },
     {
       "jsName": "graphIsRangeCalMinMax",
@@ -543,7 +543,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Opacity (0..1) of the multi-series graph data lines (default 1). Below 1,\noverlapping traces are translucent so intersections are visible."
     },
     {
       "jsName": "graphLineWidth",
@@ -554,7 +554,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Graph data-line thickness multiplier (relative to the DPI-scaled default,\n1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."
     },
     {
       "jsName": "graphNormalizeValues",
@@ -576,7 +576,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Volume+physio association graph: whether the crosshair BOLD/volume\ntime-course is shown as a series (default true). Set false to plot only the\nattached physio traces (a \"show fMRI trace\" toggle)."
     },
     {
       "jsName": "heroFraction",
@@ -620,7 +620,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "When false, NiiVue's built-in 2D vector-annotation shapes are not drawn, so\nan external overlay can render them from `annotationScreenShapes`. The brush\ncursor and selection handles are unaffected."
     },
     {
       "jsName": "isClipPlaneCutaway",
@@ -675,7 +675,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "True during an active pointer drag. Mirrored to `model._isDragging` so the\nview can pause expensive per-frame work (e.g. the chunked-volume upload\npump) during interaction and keep rotation/pan smooth."
     },
     {
       "jsName": "isEqualSize",
@@ -697,7 +697,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Mirror 2D slice tiles left-right on screen, after `rotation2D` (see there\nfor the convention). Drawn as the view from behind the slice, so meshes\nshow their far side, as with `isRadiological`."
     },
     {
       "jsName": "isFlipped2DVertical",
@@ -708,7 +708,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as\nthe view from behind the slice, so meshes show their far side."
     },
     {
       "jsName": "isGraphVisible",
@@ -730,7 +730,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Opt-in: clicking a legend entry's colour box hides or shows that label\n(the volume's or mesh layer's `hiddenLabels`); clicking its name still\nmoves the crosshair to the label. Double-clicking a colour box shows only\nthat label (again, when it is the only one shown, shows all). Default\nfalse: every click moves the crosshair. Connectome legend entries do not\ntoggle."
     },
     {
       "jsName": "isLegendVisible",
@@ -785,7 +785,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Control whether the orientation cube is shown on the 3D render view.\nEach face of the cube is labeled with an anatomical direction: Anterior (A), Posterior (P), Left (L), Right (R), Superior (S), Inferior (I)."
     },
     {
       "jsName": "isPanFollowingCrosshair",
@@ -807,7 +807,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Control whether 2D slices use radiological or neurological convention."
     },
     {
       "jsName": "isRulerVisible",
@@ -829,7 +829,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Which way the nose points on sagittal slices, independent of\n`isRadiological`: `true` draws the nose (anterior) on the left, `false` on\nthe right. `null` follows `isRadiological` (radiological puts the nose\nleft, neurological right), which is how sagittal tiles have always been\ndrawn. Axial and coronal tiles are unaffected."
     },
     {
       "jsName": "isSingleViewFillCanvas",
@@ -840,7 +840,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Let a single 2D slice (axial, coronal or sagittal alone) use the whole\ncanvas rather than a tile letterboxed to the slice's aspect ratio. The\nslice draws at the same scale and position either way; filling only means a\nzoomed view spends the margins on image instead of clipping them away."
     },
     {
       "jsName": "isSnapToVoxelCenters",
@@ -895,7 +895,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Yokes the 2D slice zoom and the 3D render zoom: a wheel, drag or pinch\nzoom on either sets both to the same value. Default false."
     },
     {
       "jsName": "layoutInset",
@@ -910,7 +910,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Canvas kept clear of tiles, colorbar, legend and graph: [left, top, right,\nbottom] in CSS px. Overlay renderers (e.g."
     },
     {
       "jsName": "measureLineColor",
@@ -951,7 +951,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Line width, in device pixels, of the `crosscut` and `crosscut2` mesh shaders."
     },
     {
       "jsName": "meshThicknessOn2D",
@@ -962,7 +962,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "On 2D slices, draw only mesh within this distance (mm, either side) of the displayed\nvoxel plane, over the slice. 0 or Infinity (the default) draws all mesh\nin front of the slice."
     },
     {
       "jsName": "meshXRay",
@@ -1010,7 +1010,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Where 2D tiles draw their orientation text: `'edges'` puts the left letter\nat the middle of the left edge and the top letter at the middle of the top\nedge; `'corner'` puts one combined label, left letter then top letter (`RS`\nfor a radiological coronal tile, `AS` for a nose-left sagittal one), at\nthe tile's top-left corner. Corner text keeps the letters off the brain on\nshort, wide tiles. Follows `isRadiological` and `isSagittalNoseLeft`, and\ndraws only where `isOrientationTextVisible` (or a mosaic `L` tag) allows."
     },
     {
       "jsName": "pan2Dxyzmm",
@@ -1077,7 +1077,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "World-mm pivot the 3D render orbits/zooms about. Null = volume centre. Set\nto the crosshair to keep a focused point framed through rotation and zoom\n(an alternative to the renderPan-offset centring)."
     },
     {
       "jsName": "rotation2D",
@@ -1088,7 +1088,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Clockwise screen rotation of 2D slice tiles in degrees, applied after\n`isRadiological` and `isSagittalNoseLeft`. A tile shows H^h V^v R(theta) of\nthat view (the flips act on screen, after the turn), so (theta, h, v) looks\nthe same as (theta + 180, !h, !v). Values are rounded to the nearest\nquarter turn (-90 is stored as 270). Render tiles and NVSlide are\nunaffected; not animated."
     },
     {
       "jsName": "rulerFontSize",
@@ -1099,7 +1099,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Ruler length-label size in CSS pixels (tick numbers half); 0 follows the UI font."
     },
     {
       "jsName": "rulerLabelStyle",
@@ -1114,7 +1114,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Ruler text: 'boxed' (upright on a backing box) or 'along' (turned along\nthe line and outlined, uikit's look). 'along' also draws shape labels\noutlined and unboxed, at rulerFontSize."
     },
     {
       "jsName": "rulerTickGap",
@@ -1165,7 +1165,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "The scale ruler's unit: 'auto' (cm, mm or um by the field of view), 'nm',\n'um', 'mm' or 'cm'. An unknown value is ignored with a warning."
     },
     {
       "jsName": "rulerWidth",
@@ -1239,7 +1239,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "What 2D slice tiles line up with. `'world'` looks along a world axis, so\nthe slices of an oblique volume look turned and foreshortened. `'image'`\nlines up with the background volume's voxel grid: slices and voxels are\nrectangles of their physical size, and slices stay in place while\nscrolling. If the grid is sheared (e.g. a gantry-tilted CT), this straightens\nit, so angles and diagonal distances on sheared slices are not true on\nscreen. Measured values still are. Mosaic, custom, multi-instance, 3D and\nmesh-only views ignore this. New rectangle, ellipse and circle annotations\ncannot be drawn on image-space slices yet; existing ones keep their world\nshape and can still be edited."
     },
     {
       "jsName": "sliceCompassSize",
@@ -1250,7 +1250,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Size of the ball compass at the top right of each 2D slice; 0 hides it. At\n1, its rings are as wide as 5% of the shorter side of the smallest tile\nthat shows one, kept to 24-40 CSS px. Other sizes multiply that, up to half\nthat side. All compasses are the same size. Mosaics, custom tiles with\n`sliceMM`, tiles with a side under 120 CSS px and scenes without volumes\nhave none.\n\nThe compass shows the world axes: a letter at each end and a ring in each\nworld plane. The slice cuts through its center, and like the crosshair, the\nparts behind the slice are faint, so a tilted slice shows which way it\nleans. The near letter is the side the slice is seen from: usually `I` for\nradiological axial slices and `S` for neurological ones; a single flip\nswaps them. On a sheared volume, image space (see `sliceAlignment`) skews\nthe compass as it does the slice."
     },
     {
       "jsName": "sliceType",
@@ -1280,7 +1280,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Active slide drawing tool."
     },
     {
       "jsName": "slideWandTolerance",
@@ -1291,7 +1291,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Magic-wand color tolerance (Euclidean RGB distance)."
     },
     {
       "jsName": "thumbnailUrl",
@@ -1335,7 +1335,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D\nray-march, [0, 1]; 0 (the default) is a no-op. Raising it suppresses\nhomogeneous interior while leaving edges intact: each sample's alpha is\nscaled by `magnitude ^ (gradientOpacity * 8)`, and the magnitude is near 0\nwherever the data is flat.\n\nReads the magnitude from the precomputed background gradient texture, so it\ndoes nothing to overlays or the drawing layer (those estimate a gradient\nin-shader -- see `volumeLayerGradientMode`) and nothing on 2D slices, which\nshow one sample with no accumulation. Independent of `volumeIllumination`:\nthis changes opacity, that changes lighting, and either works alone.\nSee `volumeSilhouette` for the companion rim effect."
     },
     {
       "jsName": "volumeIllumination",
@@ -1379,7 +1379,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Blend volumes[0] with the overlays as an equal channel instead of drawing\nit as an opaque base; the fused channels land on the canvas background.\nPair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for\nfluorescence-style fusion. Stacked channels keep their colormap's alpha\nramp, where an overlay is otherwise fully opaque above calMin; in 3D each\nchannel's opacity sets how dense it looks. Ignored with a single volume,\nwhile volumes[0] is chunked, and in multi-instance mode. A hidden or\nopacity-0 volume drops out of the blend, and a PAQD volume keeps its own\natlas path rather than joining as a channel."
     },
     {
       "jsName": "volumeIsColormapAlphaOn2D",
@@ -1390,7 +1390,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Honour the background volume's per-voxel colormap alpha on 2D slices,\nthe way the 3D ray-march always has. Default false, because most neuro\ncolormaps ramp alpha near the low end and would gain a fade they never\nhad in 2D. Turn it on for a colormap that carries structure in alpha\n(constant RGB, ramped A) or to make COLORMAP_TYPE's below-threshold\nfade visible on the background in 2D."
     },
     {
       "jsName": "volumeIsCubicInterpolation",
@@ -1401,7 +1401,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Reconstruct the volume with a tricubic B-spline instead of hardware\ntrilinear in the 3D ray-march, removing the blocky texel staircase that C0\ntrilinear leaves on band edges. 2D slices are unaffected. Costs 8 fetches\nper sample instead of 1. Chunked volumes need a brick halo of at least 2.\nSee VolumeRenderConfig.isCubicInterpolation."
     },
     {
       "jsName": "volumeIsNearestInterpolation",
@@ -1412,7 +1412,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Force nearest-neighbour 2D sampling for every volume. When false (the\ndefault), each volume's `isNearestInterpolation` decides, which defaults to\nnearest for label data and linear otherwise. The 3D render is always linear."
     },
     {
       "jsName": "volumeIsOverlayOpacityCorrected",
@@ -1423,7 +1423,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "See VolumeRenderConfig.isOverlayOpacityCorrected."
     },
     {
       "jsName": "volumeIsV1SliceShader",
@@ -1445,7 +1445,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Which stencil estimates the in-shader LAYER gradient used to light the\noverlay and drawing ray-march passes from their own normals:\n`LAYER_GRADIENT_MODE.CENTRAL` (default), `BLOB`, or `SOBEL8`. The\nbackground volume is unaffected -- its gradient is precomputed into a\ntexture. Only matters when `volumeIllumination` is above 0, which is what\nturns layer shading on. An out-of-range value falls back to CENTRAL in the\nshader. See LAYER_GRADIENT_MODE for the accuracy measurements."
     },
     {
       "jsName": "volumeLodBrightnessCompensation",
@@ -1456,7 +1456,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "COARSE BRICKS LOOK TOO DARK next to fine ones -> raise this. (Too\nTRANSPARENT rather than too dark -> `volumeLodOpacityCompensation`.)\n\nCoefficient for the per-level brightness compensation applied to coarse\nmulti-LOD bricks; 0 disables it, clamped to [0, 1]. Useful magnitudes are\nsmall: the default is 0.08 per pyramid level and 0.2 is already strong.\n\nA coarse brick integrates darker than the fine data it stands in for\n(averaging voxels destroys the colour/opacity correlation that front-to-back\ncompositing weights by), which reads as a brightness step at a LOD boundary.\nThe correction is one fixed step per pyramid level (`1 - coefficient *\nlog2(k)`). Empirical: sparse material loses more per level than dense.\n\nNo-op on any volume that is not a multi-LOD chunked volume, and on the 3D\nrender in `VOLUME_RENDER_MODE.SLICES` (one sample per plane whatever the\nlevel). Call `lodCompensation()` to see whether it applies and what each\nlevel gets. See VolumeRenderConfig.lodBrightnessCompensation."
     },
     {
       "jsName": "volumeLodOpacityCompensation",
@@ -1467,7 +1467,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "COARSE BRICKS LOOK TOO TRANSPARENT next to fine ones -> raise this. (Too\nDARK rather than too transparent -> `volumeLodBrightnessCompensation`,\nwhich is the one to try first.)\n\nCoefficient for the per-level OPACITY compensation applied to coarse\nmulti-LOD bricks in the 3D ray-march; 0 disables it (the default), clamped\nto [0, 1], the same range as `volumeLodBrightnessCompensation`. The march's\nstep-size correction assumes a coarse voxel is homogeneous; where it is not,\nthe brick renders too see-through. This scales that exponent by\n`1 + c * (k - 1)`.\n\nMeasured off by default: it makes dense structure worse (the alpha there is\nalready correct, and inflating it front-loads the march onto nearer, dimmer\nsamples).\n\nNo-op on any volume that is not a multi-LOD chunked volume, and on 2D slice\ntiles (one sample, no accumulation). Call `lodCompensation()` to see whether\nit applies and what each level gets. See\nVolumeRenderConfig.lodOpacityCompensation."
     },
     {
       "jsName": "volumeMatcap",
@@ -1489,7 +1489,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Black outline around 2D overlay voxels above threshold (0 = off). Not\ndrawn while an overlay has `isColormapAlphaKept`."
     },
     {
       "jsName": "volumeOverlayAlphaBlend",
@@ -1505,7 +1505,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "How overlapping overlays combine opacity: `OVERLAY_ALPHA_BLEND.MAX`\n(default), `ADDITIVE` (for maps whose values sum to 1, e.g. tissue\nfractions), or `UNION` (1 - prod(1 - a)). Only matters with two or more\noverlays."
     },
     {
       "jsName": "volumeOverlayColorBlend",
@@ -1522,7 +1522,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "How overlapping overlays combine colour: `OVERLAY_COLOR_BLEND.ADDITIVE`\n(default), `MEAN`, `OVER` (later overlays cover earlier ones), or `MAX`\n(each component's brightest weighted value, as fluorescence viewers fuse\nchannels). Only matters with two or more overlays. `OVER` sets the colour\nonly: pair it with alpha `UNION` for source-over opacity."
     },
     {
       "jsName": "volumePaqdUniforms",
@@ -1548,7 +1548,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "What the 3D render tile draws: `VOLUME_RENDER_MODE.COMPOSITE` (default, the\nOVER ray-march), `VOLUME_RENDER_MODE.MAXIMUM` (maximum-intensity\nprojection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three\ncrosshair planes, composited front to back, with overlays sampled on them\nas the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path\ntracing of the background volume with one label volume, standard overlays\nor the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.\n\nOnly those four values are stored: a fractional value rounds to the\nnearest mode and anything else falls back to COMPOSITE (see\n{@link normalizeVolumeRenderMode}), because the shaders test the mode by\nproximity while the CPU tests it exactly, and a value in between would have\nthe depth pick land on a plane the render never drew. The `change` event\ncarries the stored value."
     },
     {
       "jsName": "volumeSampleRate",
@@ -1559,7 +1559,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Samples per voxel along the ray in the 3D render. Higher values converge the\nray integral at a proportional fragment cost. Clamped to [1, 4]. This does\nNOT remove concentric banding on smooth structures; for the reconstruction\nfilter see volumeIsCubicInterpolation."
     },
     {
       "jsName": "volumeSilhouette",
@@ -1570,7 +1570,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Silhouette (Fresnel rim) enhancement for the BACKGROUND volume's 3D\nray-march, [0, 1]; 0 (the default) is a no-op.\n\nAlpha is scaled by `(1 - |dot(normal, rayDir)|) ^ silhouette`, fading\nmaterial that faces the camera and keeping material seen edge-on, so a\nsurface reads as an outline; samples more view-aligned than `1 - silhouette`\nare culled outright. Same background-only, 3D-only scope as\n`volumeGradientOpacity`, and the two are independent."
     },
     {
       "jsName": "volumeTransmittanceCutoff",
@@ -1596,7 +1596,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Anchor for the 2D wheel zoom: 'crosshair' (default) holds the crosshair\nstill; 'pointer' holds the point under the mouse pointer still, falling\nback to the crosshair when the pointer picks no slice."
     },
     {
       "jsName": "windowingStep",

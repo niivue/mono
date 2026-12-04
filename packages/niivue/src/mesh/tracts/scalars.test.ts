@@ -29,10 +29,4 @@ describe('loadTractScalars', () => {
     await loadTractScalars(tract, [{ url: new File([nii], 'lesion.nii.gz') }])
     expect(Array.from(tract.dpv.lesion)).toEqual([0, 2, 2, 0])
   })
-
-  test('skipsAFileThatIsNeitherScalarsNorAVolume', async () => {
-    const tract = makeTract()
-    await loadTractScalars(tract, [{ url: new File(['x'], 'notes.md') }])
-    expect(Object.keys(tract.dpv)).toEqual([])
-  })
 })

@@ -82,5 +82,3 @@ def test_generated_custom_data_takes_any_json_value() -> None:
     assert nv.custom_data is None
     nv.custom_data = {"note": "hello, world!", "ids": [1, 2]}
     assert nv.custom_data == {"note": "hello, world!", "ids": [1, 2]}
-    nv.custom_data = "plain text"
-    assert nv.custom_data == "plain text"

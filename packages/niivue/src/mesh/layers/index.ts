@@ -1,7 +1,7 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import { meshReaderModules } from '@/mesh/readers/_registry'
-import { COLORMAP_TYPE } from '@/NVConstants'
+import { COLORMAP_TYPE, NiiDataType } from '@/NVConstants'
 import * as NVLoader from '@/NVLoader'
 import type {
   LUT,
@@ -154,7 +154,7 @@ export function createLayer(
 
 /**
  * Read a volume file's voxels as float32 with slope/intercept applied, or
- * null when no volume reader handles `ext`.
+ * null when no volume reader handles `ext`. Throws for an RGB volume.
  */
 export async function readVolumeScalars(
   buffer: ArrayBuffer,
@@ -164,6 +164,12 @@ export async function readVolumeScalars(
   const volReader = volumeReaderByExt.get(ext.toUpperCase())
   if (!volReader) return null
   const { hdr, img } = await volReader.read(buffer, name)
+  if (
+    hdr.datatypeCode === NiiDataType.DT_RGB24 ||
+    hdr.datatypeCode === NiiDataType.DT_RGBA32
+  ) {
+    throw new Error(`${name}: an RGB volume has no scalar per voxel`)
+  }
   // A raw ArrayBuffer holds hdr.datatypeCode voxels, not float32 bits.
   const rawImg = isComplexDatatype(hdr.datatypeCode)
     ? complexRealPart(img, hdr.datatypeCode)
@@ -252,7 +258,8 @@ async function readLayerFile(
   if (vol) {
     const { hdr, values } = vol
     const nVox = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
-    const nFrame = hdr.dims[0] >= 4 ? Math.max(1, hdr.dims[4]) : 1
+    // Dims 4-6 are frames, as for volumes (a 5D statistic map, say).
+    const nFrame = Math.max(1, Math.floor(values.length / nVox))
     if (nVox === nVert) return { values, nFrame4D: nFrame }
     const sampled =
       positions && sampleVolumeScalars(vol, positions, nFrame, name)

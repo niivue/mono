@@ -5464,6 +5464,10 @@ export default class NiiVue extends EventTarget {
   /**
    * Add a scalar overlay layer to a mesh.
    *
+   * A voxel volume whose voxels are not one per vertex is sampled at each
+   * vertex (the neighbouring voxel farthest from zero); it must share the
+   * mesh's space.
+   *
    * @example
    * await nv1.addMeshLayer(0, { url: 'brain.curv', colormap: 'gray', calMin: 0.3, calMax: 0.5 })
    */

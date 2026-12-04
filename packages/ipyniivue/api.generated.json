@@ -2028,7 +2028,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Add a scalar overlay layer to a mesh.",
+      "doc": "Add a scalar overlay layer to a mesh.\n\nA voxel volume whose voxels are not one per vertex is sampled at each\nvertex (the neighbouring voxel farthest from zero); it must share the\nmesh's space.",
       "returnsDoc": null
     },
     {

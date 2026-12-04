@@ -15,6 +15,8 @@ import { mat4 } from 'gl-matrix'
  * @returns frame-major samples (nPoints * nFrame), and how many points fell
  *   inside the grid
  */
+const EPS = 1e-4
+
 export function sampleVolumeAtPoints(
   dims: ArrayLike<number>,
   affine: number[][],
@@ -30,10 +32,12 @@ export function sampleVolumeAtPoints(
   const nPoints = points.length / 3
   // Read as column-major, the row-major flat affine is its transpose, and the
   // inverse of a transpose is the transposed inverse: m is the row-major
-  // mm-to-voxel matrix.
-  const m = mat4.create()
+  // mm-to-voxel matrix. Float64: a float32 inverse (1/3 rounded up) moves a
+  // voxel center off its plane, onto a neighbour or past the last plane.
+  const m = new Float64Array(16)
   const out = new Float32Array(nPoints * nFrame)
-  if (!mat4.invert(m, affine.flat() as mat4)) return { values: out, nInside: 0 }
+  if (!mat4.invert(m as unknown as mat4, affine.flat() as mat4))
+    return { values: out, nInside: 0 }
   let nInside = 0
   for (let p = 0, j = 0; p < nPoints; p++, j += 3) {
     const x = points[j]
@@ -42,27 +46,30 @@ export function sampleVolumeAtPoints(
     const fi = m[0] * x + m[1] * y + m[2] * z + m[3]
     const fj = m[4] * x + m[5] * y + m[6] * z + m[7]
     const fk = m[8] * x + m[9] * y + m[10] * z + m[11]
-    // Negated test so NaN coordinates also read 0.
+    // Negated test so NaN coordinates also read 0. Roundoff leaves a point on
+    // a voxel plane (a voxel center, a marching-cubes vertex of this grid) a
+    // hair off it: within EPS voxel it is on the plane, so it neither reads a
+    // neighbour nor falls past the last plane.
     if (
       !(
-        fi >= 0 &&
-        fj >= 0 &&
-        fk >= 0 &&
-        fi <= nx - 1 &&
-        fj <= ny - 1 &&
-        fk <= nz - 1
+        fi >= -EPS &&
+        fj >= -EPS &&
+        fk >= -EPS &&
+        fi <= nx - 1 + EPS &&
+        fj <= ny - 1 + EPS &&
+        fk <= nz - 1 + EPS
       )
     )
       continue
     nInside++
-    const i0 = Math.floor(fi)
-    const j0 = Math.floor(fj)
-    const k0 = Math.floor(fk)
+    const i0 = Math.floor(fi + EPS)
+    const j0 = Math.floor(fj + EPS)
+    const k0 = Math.floor(fk + EPS)
     // A point on a voxel plane has no neighbour past it, so the last plane
     // never reads outside the grid.
-    const di = fi > i0 ? 1 : 0
-    const dj = fj > j0 ? nx : 0
-    const dk = fk > k0 ? nxy : 0
+    const di = fi - i0 > EPS ? 1 : 0
+    const dj = fj - j0 > EPS ? nx : 0
+    const dk = fk - k0 > EPS ? nxy : 0
     for (let f = 0, v = i0 + j0 * nx + k0 * nxy; f < nFrame; f++, v += nVox) {
       const a = values[v]
       const b = values[v + di]
@@ -74,8 +81,24 @@ export function sampleVolumeAtPoints(
       const l = values[v + dk + dj + di]
       const hi = Math.max(a, b, c, d, e, g, h, l)
       const lo = Math.min(a, b, c, d, e, g, h, l)
-      out[f * nPoints + p] = -lo > hi ? lo : hi
+      // Any NaN neighbour makes both, so best, NaN.
+      const best = -lo > hi ? lo : hi
+      out[f * nPoints + p] = Number.isNaN(best)
+        ? farthestFromZeroSkippingNaN(a, b, c, d, e, g, h, l)
+        : best
     }
   }
   return { values: out, nInside }
+}
+
+/** A NaN neighbour (outside an SPM mask, say) must not hide the others; all
+ * NaN reads 0, as outside the grid. Off the hot path: only when one is NaN. */
+function farthestFromZeroSkippingNaN(...vals: number[]): number {
+  let hi = -Infinity
+  let lo = Infinity
+  for (const v of vals) {
+    if (v > hi) hi = v
+    if (v < lo) lo = v
+  }
+  return hi < lo ? 0 : -lo > hi ? lo : hi
 }

@@ -11,6 +11,7 @@ import type {
   NVImage,
   TypedVoxelArray,
 } from '@/NVTypes'
+import { isComplexDatatype } from '@/signal/mrs'
 import { isMrsiVolume, prepareMrsiVolume } from './mrsi'
 import { volumeReaderModules } from './readers/_registry'
 import {
@@ -543,10 +544,7 @@ export function nii2volume(
     hdr = prepped.hdr
     img = prepped.img
     mrsiExtra = { complexFID: prepped.complexFID, mrsMeta: prepped.mrsMeta }
-  } else if (
-    hdr.datatypeCode === NiiDataType.DT_COMPLEX64 ||
-    hdr.datatypeCode === NiiDataType.DT_COMPLEX128
-  ) {
+  } else if (isComplexDatatype(hdr.datatypeCode)) {
     const converted = convertComplexToReal(hdr, img)
     hdr = converted.hdr
     img = converted.img

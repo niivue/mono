@@ -293,24 +293,26 @@ const deleteState = (model) => {
 // serializing 50 MB across the WebSocket disconnects the kernel.
 const TJS_TYPED_MAX = 1024
 const TJS_ARRAY_MAX = 4096
-const toJsonSafe = (v, seen) => {
+// `full` (trait sync, not events) keeps long arrays: an app's customData
+// is the user's own value, not a payload to trim.
+const toJsonSafe = (v, seen, full = false) => {
   if (v == null) return v
   const t = typeof v
   if (t === "function" || t === "symbol" || t === "undefined") return null
   if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
   if (ArrayBuffer.isView(v)) {
-    return v.length <= TJS_TYPED_MAX ? Array.from(v) : null
+    return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null
   }
   if (t !== "object") return v
   seen ??= new WeakSet()
   if (seen.has(v)) return null
   seen.add(v)
   if (Array.isArray(v)) {
-    if (v.length > TJS_ARRAY_MAX) return null
-    return v.map((x) => toJsonSafe(x, seen))
+    if (!full && v.length > TJS_ARRAY_MAX) return null
+    return v.map((x) => toJsonSafe(x, seen, full))
   }
   const out = {}
-  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen)
+  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full)
   return out
 }
 
@@ -708,6 +710,7 @@ async function initialize({ model }) {
   const observers = []
   for (const [jsName, pyName] of PROPS_RW) {
     const handler = async () => {
+      if (state.fromViewer) return
       await state.mountedPromise
       const v = model.get(pyName)
       try {
@@ -727,6 +730,7 @@ async function initialize({ model }) {
   }
 
   // NiiVue event listeners: JS-to-Python.
+  const RW_PY_NAME = new Map(PROPS_RW)
   const evtListeners = []
   for (const eventName of EVENTS) {
     if (SKIP_EVENT_FORWARDING.has(eventName)) continue
@@ -736,6 +740,15 @@ async function initialize({ model }) {
       // The event can change read-only state (annotation undo top); sync it
       // first so a Python handler reads the new values.
       syncReadOnlyProperties()
+      // Mirror a viewer-side property change (document load, mouse) into
+      // its trait; sendToPython's save_changes flushes it. fromViewer keeps
+      // the observer from writing the JSON copy back into NiiVue.
+      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
+      if (rw) {
+        state.fromViewer = true
+        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}
+        state.fromViewer = false
+      }
       sendToPython({ kind: "event", name: eventName, detail })
     }
     state.nv.addEventListener(eventName, handler)
@@ -807,13 +820,29 @@ async function render({ model, el }) {
   if (!state.hasAttached) {
     await nv.attachToCanvas(canvas)
     state.hasAttached = true
-    // Seed Python with NiiVue's actual current values.
-    for (const [jsName, pyName] of [...PROPS_RW, ...PROPS_RO]) {
+    // A value Python set before display wins: the constructor ignores
+    // options it does not know (customData, slideTool, ...).
+    for (const [jsName, pyName] of PROPS_RW) {
+      const v = model.get(pyName)
+      // forceDevicePixelRatio is a deprecated alias whose trait goes stale
+      // when Python sets device_pixel_ratio; applied last, it would win.
+      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
       try {
-        const v = nv[jsName]
-        if (v !== undefined) model.set(pyName, toJsonSafe(v))
+        if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
       } catch (err) {
-        console.warn("ipyniivue: failed to seed " + pyName + ":", err)
+        console.warn("ipyniivue: failed to set " + jsName + ":", err)
+      }
+    }
+    // Seed Python with NiiVue's actual current values (RW in full, as
+    // the change mirror does).
+    for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {
+      for (const [jsName, pyName] of props) {
+        try {
+          const v = nv[jsName]
+          if (v !== undefined) model.set(pyName, toJsonSafe(v, undefined, full))
+        } catch (err) {
+          console.warn("ipyniivue: failed to seed " + pyName + ":", err)
+        }
       }
     }
     if (state.mountedResolve) {

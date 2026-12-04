@@ -60,10 +60,24 @@ colormapSelect.onchange = () => {
   updateThresholds()
 }
 // A NIfTI layer whose voxels are not one per vertex is sampled at each vertex.
+// URLs stay in script: the Pages build rewrites /meshes/ only there.
+const statUrls = {
+  mz3: '/meshes/BrainMesh_ICBM152.lh.motor.mz3',
+  nii: '/volumes/spmMotor.nii.gz',
+}
 statSelect.onchange = async () => {
-  await nv1.removeMeshLayer(0, 1)
-  await nv1.addMeshLayer(0, { url: statSelect.value, opacity: 0.7 })
-  updateThresholds()
+  // Disabled until the swap ends, so a second change cannot add a layer too.
+  statSelect.disabled = true
+  try {
+    await nv1.removeMeshLayer(0, 1)
+    await nv1.addMeshLayer(0, {
+      url: statUrls[statSelect.value],
+      opacity: 0.7,
+    })
+    updateThresholds()
+  } finally {
+    statSelect.disabled = false
+  }
 }
 
 webgpuCheck.onchange = async function () {
@@ -137,7 +151,7 @@ await nv1.loadMeshes([
         isColorbarVisible: false,
       },
       {
-        url: statSelect.value,
+        url: statUrls[statSelect.value],
         calMin: 1.5,
         calMax: 5,
         calMinNeg: -1.5,
@@ -152,3 +166,5 @@ await nv1.loadMeshes([
 
 nv1.sliceType = 4
 updateThresholds()
+// Disabled in the HTML until the first statistics layer is on the mesh.
+statSelect.disabled = false

@@ -90,11 +90,11 @@ export async function loadTractScalars(
     const ext = NVLoader.getFileExt(layer.url).toUpperCase()
     const buffer = await NVLoader.fetchFile(layer.url)
     const fullName = NVLoader.getName(layer.url)
-    // getFileExt skips .gz (lesion.nii.gz -> NII), so drop it first.
-    const fileName = (fullName.split('/').pop() ?? fullName).replace(
-      /\.gz$/i,
-      '',
-    )
+    // A URL's query (a signed URL, say) is not part of the name; getFileExt
+    // skips .gz (lesion.nii.gz -> NII), so drop it first.
+    const path =
+      typeof layer.url === 'string' ? fullName.split(/[?#]/)[0] : fullName
+    const fileName = (path.split('/').pop() ?? path).replace(/\.gz$/i, '')
     // Strip the extension to get the scalar name
     const dotExt = `.${ext.toLowerCase()}`
     const name =

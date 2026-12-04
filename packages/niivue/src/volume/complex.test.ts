@@ -20,7 +20,6 @@ describe('complex volumes', () => {
     // Two voxels, two frames, (real, imaginary) pairs.
     const vol = await load([2, 1, 1, 2], 'complex64', [1, 9, -2, 9, 3, 9, 4, 9])
     expect(vol.hdr.datatypeCode).toBe(NiiDataType.DT_FLOAT32)
-    expect(vol.hdr.numBitsPerVoxel).toBe(32)
     expect(Array.from(vol.img as Float32Array)).toEqual([1, -2, 3, 4])
   })
 

@@ -620,6 +620,10 @@ and its volumes alive."""
     def add_mesh_layer(self, mesh_index: Any, layer_opts: Any) -> None:
         """Add a scalar overlay layer to a mesh.
 
+        A voxel volume whose voxels are not one per vertex is sampled at each
+        vertex (the neighbouring voxel farthest from zero); it must share the
+        mesh's space.
+
         Parameters
         ----------
         mesh_index : number

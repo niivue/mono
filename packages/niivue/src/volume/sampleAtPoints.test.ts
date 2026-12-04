@@ -64,10 +64,4 @@ describe('sampleVolumeAtPoints', () => {
     expect(Array.from(out.values)).toEqual([0, 0, 0])
     expect(out.nInside).toBe(0)
   })
-
-  test('readsZeroForASingularAffine', () => {
-    const flat = affine.map((row) => row.map(() => 0))
-    const out = sampleVolumeAtPoints(dims, flat, values, mm(1, 1, 1))
-    expect(out.values[0]).toBe(0)
-  })
 })

@@ -1,10 +1,16 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addColormap, makeLabelLut } from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import type { LUT, NVMeshLayer } from '@/NVTypes'
-import { applyLayerColormap, compositeLayers, loadLayerFromUrl } from './index'
+import { niftiBytes } from '@/testing/headless'
+import {
+  applyLayerColormap,
+  compositeLayers,
+  loadLayerFromUrl,
+  loadLayersFromOptions,
+} from './index'
 
 // A non-label FreeSurfer INT32 volume (version 1, not a label file name).
 // Max and sum are its big-endian int32 values (see mgh.test.ts).
@@ -35,6 +41,43 @@ describe('loadLayerFromUrl', () => {
     }
     expect(max).toBe(250)
     expect(sum).toBe(109423756)
+  })
+
+  // 0.6 demo mesh.layer.voxel: a statistical map painted onto a surface.
+  test('samplesAVoxelGridAtVertexPositions', async () => {
+    // 2x2x2 grid, 2 frames, value = x + 10 * frame, identity affine.
+    const nii = niftiBytes({
+      dims: [2, 2, 2, 2],
+      datatype: 'float32',
+      voxel: (i) => (i % 2) + 10 * Math.floor(i / 8),
+    })
+    const positions = new Float32Array([
+      0, 0, 0, 0.25, 1, 1, 1, 0.5, 0.5, 5, 0, 0,
+    ])
+    const [layer] = await loadLayersFromOptions(
+      [{ url: new File([nii], 'grid.nii') }],
+      positions,
+    )
+    expect(layer.nFrame4D).toBe(2)
+    expect(Array.from(layer.values)).toEqual([0, 1, 1, 0, 10, 11, 11, 0])
+  })
+
+  test('doesNotSampleAPerVertexFileOfTheWrongLength', async () => {
+    const nii = niftiBytes({
+      dims: [10, 1, 1],
+      datatype: 'float32',
+      voxel: (i) => i,
+    })
+    const warn = spyOn(log, 'warn').mockImplementation(() => {})
+    const [layer] = await loadLayersFromOptions(
+      [{ url: new File([nii], 'lh.nii') }],
+      new Float32Array(12 * 3),
+    )
+    expect(layer.values.length).toBe(10)
+    expect(warn).toHaveBeenCalledWith(
+      'Volume has 10 voxels but mesh has 12 vertices',
+    )
+    warn.mockRestore()
   })
 })
 

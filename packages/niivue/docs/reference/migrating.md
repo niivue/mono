@@ -181,6 +181,7 @@ Complete mapping from old property names/locations to new API.
 |------------|-----------|
 | `setDefaults(opts, resetBriCon)` | `await nv1.resetSettings()`, then set any options: every setting to its built-in default, and each volume windowed to its robust range |
 | `saveScene(filename)` (a PNG screenshot) | `nv1.saveBitmap(filename)`; scene documents are `saveDocument` |
+| `nv1.document.customData = s` | `nv1.customData = v`: any JSON value, saved and restored with documents |
 
 ## Annotation Options
 

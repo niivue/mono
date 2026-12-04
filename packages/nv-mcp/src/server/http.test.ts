@@ -83,6 +83,8 @@ const CORE_TOOLS = [
   'chunk_stats',
   'save',
   'load_document',
+  'get_custom_data',
+  'set_custom_data',
 ]
 
 /** The smallest extension: one tool, answered by the page's `set_light` handler. */

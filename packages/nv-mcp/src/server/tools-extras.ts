@@ -225,6 +225,15 @@ export const EXTRA_SCHEMAS = {
         'What fills the settings the document leaves out: the defaults, or what the page has now.',
       ),
   },
+  get_custom_data: { ...TAB_ARG },
+  set_custom_data: {
+    ...TAB_ARG,
+    value: z
+      .unknown()
+      .optional()
+      .describe('Any JSON value: a string, number, array or object.'),
+    clear: z.boolean().optional().describe('Remove the custom data instead.'),
+  },
 } as const
 
 export function registerExtraTools(
@@ -315,5 +324,22 @@ export function registerExtraTools(
       'Loads a NiiVue document from an address: its volumes, meshes, drawing and settings replace ' +
       'the scene. Reports what is loaded afterwards.',
     inputSchema: EXTRA_SCHEMAS.load_document,
+  })
+
+  registerSimple(server, context, 'get_custom_data', {
+    title: 'Read the custom data',
+    description:
+      "Reads the page's custom data: the value NiiVue saves in a document for the app (nv.customData). " +
+      'null when there is none.',
+    inputSchema: EXTRA_SCHEMAS.get_custom_data,
+    readOnly: true,
+  })
+
+  registerSimple(server, context, 'set_custom_data', {
+    title: 'Set the custom data',
+    description:
+      'Sets or clears the custom data NiiVue saves in a document for the app (nv.customData): any ' +
+      'JSON value. NiiVue never reads it; loading a document replaces it.',
+    inputSchema: EXTRA_SCHEMAS.set_custom_data,
   })
 }

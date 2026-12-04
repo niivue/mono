@@ -1745,6 +1745,19 @@ export default class NiiVue extends EventTarget {
     this.drawScene()
   }
 
+  /**
+   * The app's own data, saved in and restored from documents
+   * (`saveDocument` / `loadDocument`). Any JSON-serializable value; NiiVue
+   * never reads it, and loading a document without it clears it.
+   */
+  get customData(): unknown {
+    return this.model.customData
+  }
+  set customData(v: unknown) {
+    this.model.customData = v
+    this.emit('change', { property: 'customData', value: v })
+  }
+
   get placeholderText(): string {
     return this.model.ui.placeholderText
   }
@@ -5451,6 +5464,10 @@ export default class NiiVue extends EventTarget {
   /**
    * Add a scalar overlay layer to a mesh.
    *
+   * A voxel volume whose voxels are not one per vertex is sampled at each
+   * vertex (the neighbouring voxel farthest from zero); it must share the
+   * mesh's space.
+   *
    * @example
    * await nv1.addMeshLayer(0, { url: 'brain.curv', colormap: 'gray', calMin: 0.3, calMax: 0.5 })
    */
@@ -5461,11 +5478,10 @@ export default class NiiVue extends EventTarget {
     const meshes = this.model.getMeshes()
     if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return this
     const m = meshes[meshIndex]
-    const nVert = m.positions.length / 3
     // Same option mapping and colormap rule as loadMeshes({ layers }).
     const [newLayer] = await NVMeshLayers.loadLayersFromOptions(
       [layerOpts],
-      nVert,
+      m.positions,
     )
     m.layers.push(newLayer)
     NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
@@ -8918,6 +8934,7 @@ export default class NiiVue extends EventTarget {
     // the removals it implies the way removeAllSignals would.
     const signalsBefore = [...this.model.signals]
     const annotationsBefore = this.model.annotations.map((a) => a.id)
+    const customDataBefore = this.model.customData
     NVDocument.applyDocumentToModel(
       this.model,
       doc,
@@ -8940,6 +8957,12 @@ export default class NiiVue extends EventTarget {
       )
     }
     this.emitSettingsChanges(settingsBefore)
+    if (this.model.customData !== customDataBefore) {
+      this.emit('change', {
+        property: 'customData',
+        value: this.model.customData,
+      })
+    }
 
     // Restore thumbnail if present in document
     const thumbnailUrl = this.model.ui.thumbnailUrl

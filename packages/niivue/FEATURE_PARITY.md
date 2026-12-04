@@ -69,6 +69,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `saveScene()` | ✅ | 0.x saved a screenshot: `saveBitmap()`. Scene documents: `saveDocument()` (NVD) |
 | `saveHTML()` / `generateHTML()` | ✅ | `@niivue/nv-ext-save-html` extension package |
 | `json()` — serialize state | ✅ | `serializeDocument()` returns a `Uint8Array` (CBOR by default) |
+| `document.customData` | ✅ | `nv.customData`: any JSON value, saved in CBOR and JSON documents and restored by `loadDocument` (a document without it clears it); `convert:legacy` keeps the classic string. MCP: `get_custom_data` / `set_custom_data`. Demo: `examples/document.copy.html` |
 | JSON document (export + import) | ✅ (new) | `serializeDocument({ format: 'json' })` / `saveDocument('x.json')` writes a human-readable/portable JSON NVD (typed arrays base64-tagged); `loadDocument` sniffs JSON vs CBOR and reads either. Same document structure as the CBOR `.nvd`. `documentJson.ts`. |
 | Import classic-NiiVue (legacy) JSON `.nvd` | ✅ via converter | Offline converter (`bun run convert:legacy <in> <out.nvd\|.json>`, `documentLegacy.ts`): maps the classic `opts`/`sceneData`/`imageOptionsArray`/`meshesString` to our format, LINKING volumes/meshes by their URL (embedded base64 blobs are not decoded — the URLs must be reachable). Not a runtime loader; a one-shot translation to a new-format document. |
 | Sparse SETTINGS (omit defaults; fill on load) | ✅ (new) | v9: `serialize()` omits any setting equal to its default (all 8 config groups). On load a specified setting always wins; an omitted setting is filled per a **fill policy** — DEFAULT resets it to its built-in default (a document is a complete scene), `'current'` keeps the instance value. Save control: `nv.settingsSavePolicy` (`neverSave`/`alwaysSave`); load control: `nv.settingsFillPolicy` / `loadDocument(src, { fill })` (group or `'group.key'`). Crosshair persistence = `{ 'scene.crosshairPos': 'current' }`. `documentSettings.ts` (`sparsifyGroup`/`fillGroup`). A mono addition. |
@@ -401,6 +402,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Format | Status |
 |--------|--------|
 | NIfTI (.nii/.nii.gz) | ✅ |
+| Complex NIfTI (COMPLEX64/128, not MRSI) | ✅ real part, as 0.6. Demo: `examples/vox.basic.html` (complex) |
 | NRRD | ✅ |
 | MRtrix MIF | ✅ |
 | AFNI HEAD/BRIK | ✅ |
@@ -447,6 +449,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | CIfTI-2 | Not planned |
 | MZ3 overlay | ✅ |
 | FreeSurfer ANNOT | ✅ |
+| Voxel volume (NIfTI, MGH, ...) sampled at vertices | ✅ when its voxels form a 3D grid, not one per vertex: each vertex takes the neighbouring voxel farthest from zero, as 0.6; every frame. Demo: `examples/mesh.layers.html` |
 
 ### Tractography
 
@@ -454,6 +457,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 |--------|--------|
 | TCK, TRK, TRX, TT | ✅ |
 | TSF (scalars) | ✅ |
+| Voxel volume as per-vertex scalars | ✅ neighbouring voxel farthest from zero at each vertex, as 0.6; first frame. Demo: `examples/tract.trk.html` |
 | VTK lines | ✅ |
 | AFNI .niml.tract | ✅ |
 

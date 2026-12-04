@@ -320,6 +320,8 @@ export type NVDocumentData = {
   slidePlane?: NVDocumentSlidePlane
   /** v10: definitions of colormaps registered at runtime, by name. */
   colormaps?: Record<string, ColorMap>
+  /** The app's own data (`nv.customData`): any JSON-serializable value. */
+  customData?: unknown
 }
 
 /**
@@ -742,6 +744,7 @@ export function serialize(
       policy,
     ),
     slidePlane,
+    customData: model.customData,
   }
   const colormaps = NVCmaps.customColormaps()
   // Each label volume saves the table it shows, which can differ from the
@@ -1020,6 +1023,7 @@ export function applyDocumentToModel(
 
   // Restore annotations (v7+); clear if not present to avoid stale state
   model.annotations = doc.annotations ?? []
+  model.customData = doc.customData
 
   // Restore signals (data is embedded, so no async fetch is needed). Route each
   // through addSignal so unique-id handling and graph-cache invalidation run (a

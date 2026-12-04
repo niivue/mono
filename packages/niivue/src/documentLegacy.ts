@@ -313,5 +313,8 @@ export function convertLegacyDocument(
     volumes,
     meshes,
   }
+  if (legacy.customData !== undefined && legacy.customData !== '') {
+    doc.customData = legacy.customData
+  }
   return { doc, warnings }
 }

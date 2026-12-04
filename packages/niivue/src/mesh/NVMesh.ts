@@ -213,7 +213,10 @@ export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
 
   // Load external layer files if specified
   if (layerOptions && layerOptions.length > 0) {
-    const externalLayers = await loadLayersFromOptions(layerOptions, numVerts)
+    const externalLayers = await loadLayersFromOptions(
+      layerOptions,
+      meshData.positions,
+    )
     layers.push(...externalLayers)
   }
 

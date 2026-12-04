@@ -90,6 +90,9 @@ nv.is_colorbar_visible = False
 nv.background_color = [0.2, 0.2, 0.2, 1]
 ```
 
+They also follow the viewer: when NiiVue changes a setting (loading a
+document, say), the Python property updates.
+
 Actions are methods, also in snake case: `setVolume` becomes `set_volume`.
 A dictionary you pass to a method goes to NiiVue unchanged, so its keys keep
 NiiVue's camelCase names:

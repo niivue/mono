@@ -42,10 +42,12 @@ the tubes:
 ## Scalars
 
 Per-vertex and per-streamline values color streamlines through a colormap.
-Load MRtrix TSF files (one value per vertex) and plain text files (one value
-per streamline) as `layers` of the tract; each is named after its file
-without the extension. TRX files carry both kinds inside, under the names
-stored in the file (the demo's `dpsv.trx` has `z` and `DataSetID`). Select a
+Load MRtrix TSF files (one value per vertex), plain text files (one value
+per streamline) and voxel volumes such as NIfTI (sampled at every vertex as
+on a [mesh layer](/guide/meshes/#layers), first frame) as `layers` of the
+tract; each is named after its file without the extension or URL query,
+unless it has a `name`. An RGB volume fails the load. TRX files carry
+both kinds inside, under the names stored in the file (the demo's `dpsv.trx` has `z` and `DataSetID`). Select a
 scalar with `colorBy: 'dpv:<name>'` (per vertex) or `'dps:<name>'` (per
 streamline). `colormap`, `colormapNegative`, `calMin` and `calMax` then map
 the values to colors; when you switch scalars, the range resets to fit the

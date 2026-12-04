@@ -109,6 +109,7 @@ const NIFTI_TYPES = {
   uint8: { code: 2, bits: 8, set: 'setUint8' },
   int16: { code: 4, bits: 16, set: 'setInt16' },
   uint16: { code: 512, bits: 16, set: 'setUint16' },
+  float32: { code: 16, bits: 32, set: 'setFloat32' },
 } as const
 
 /**

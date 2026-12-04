@@ -128,7 +128,7 @@ Status:
 | mesh.atlas.mgh | Partial | mesh.atlas | |
 | mesh.atlas.onavg | Partial | mesh.atlas | |
 | mesh.atlas.suit | Partial | mesh.atlas | SUIT flatmap not shown |
-| mesh.layer.voxel | Missing | | a NIfTI layer is read as one value per vertex, not sampled at vertex positions (warns on count mismatch) |
+| mesh.layer.voxel | Ported | mesh.layers | "Sampled from voxels" statistics option |
 | mesh.create | Partial | mesh.basic | `saveMesh` shown; `createMesh` and File loading not |
 | mesh.tradeoffs | Partial | benchmark | |
 | mosaics.mesh | Partial | layout | mesh mosaics not shown |

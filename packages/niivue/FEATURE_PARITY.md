@@ -447,6 +447,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | CIfTI-2 | Not planned |
 | MZ3 overlay | ✅ |
 | FreeSurfer ANNOT | ✅ |
+| Voxel volume (NIfTI, MGH, ...) sampled at vertices | ✅ when its voxels form a 3D grid, not one per vertex: each vertex takes the neighbouring voxel farthest from zero, as 0.6; every frame. Demo: `examples/mesh.layers.html` |
 
 ### Tractography
 

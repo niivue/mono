@@ -5461,11 +5461,10 @@ export default class NiiVue extends EventTarget {
     const meshes = this.model.getMeshes()
     if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return this
     const m = meshes[meshIndex]
-    const nVert = m.positions.length / 3
     // Same option mapping and colormap rule as loadMeshes({ layers }).
     const [newLayer] = await NVMeshLayers.loadLayersFromOptions(
       [layerOpts],
-      nVert,
+      m.positions,
     )
     m.layers.push(newLayer)
     NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)

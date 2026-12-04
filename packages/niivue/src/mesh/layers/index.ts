@@ -12,6 +12,7 @@ import type {
 } from '@/NVTypes'
 import { resolveNegativeRange } from '@/view/NVUILayout'
 import { volumeReaderModules } from '@/volume/readers/_registry'
+import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
 import { toTypedViewOrU8 } from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
 
@@ -67,6 +68,7 @@ type VolumeReadResult = {
     scl_slope: number
     scl_inter: number
     datatypeCode: number
+    affine: number[][]
   }
   img: ArrayBuffer | TypedVoxelArray
 }
@@ -150,15 +152,74 @@ export function createLayer(
 }
 
 /**
+ * Read a volume file's voxels as float32 with slope/intercept applied, or
+ * null when no volume reader handles `ext`.
+ */
+export async function readVolumeScalars(
+  buffer: ArrayBuffer,
+  ext: string,
+  name: string,
+): Promise<{ hdr: VolumeReadResult['hdr']; values: Float32Array } | null> {
+  const volReader = volumeReaderByExt.get(ext.toUpperCase())
+  if (!volReader) return null
+  const { hdr, img } = await volReader.read(buffer, name)
+  // A raw ArrayBuffer holds hdr.datatypeCode voxels, not float32 bits.
+  const rawImg = toTypedViewOrU8(img, hdr.datatypeCode)
+  let values =
+    rawImg instanceof Float32Array ? rawImg : new Float32Array(rawImg)
+  const slope = hdr.scl_slope || 1
+  const inter = hdr.scl_inter || 0
+  if (slope !== 1 || inter !== 0) {
+    const scaled = new Float32Array(values.length)
+    for (let i = 0; i < values.length; i++) {
+      scaled[i] = values[i] * slope + inter
+    }
+    values = scaled
+  }
+  return { hdr, values }
+}
+
+/**
+ * Sample a volume from readVolumeScalars at world-mm points (first `nFrame`
+ * frames, frame-major), or null when its voxels do not form a 3D grid (a
+ * per-vertex file for another mesh, say). Like 0.6, warns when under a tenth
+ * of the points fall inside the volume: it is probably in another space.
+ */
+export function sampleVolumeScalars(
+  vol: { hdr: VolumeReadResult['hdr']; values: Float32Array },
+  points: ArrayLike<number>,
+  nFrame: number,
+  name: string,
+): Float32Array | null {
+  const d = vol.hdr.dims
+  if (!(d[1] > 1 && d[2] > 1 && d[3] > 1)) return null
+  const { values, nInside } = sampleVolumeAtPoints(
+    d,
+    vol.hdr.affine,
+    vol.values,
+    points,
+    nFrame,
+  )
+  const nPoints = points.length / 3
+  if (nInside < 0.1 * nPoints) {
+    log.warn(`${name}: ${nInside} of ${nPoints} points lie inside the volume`)
+  }
+  return values
+}
+
+/**
  * Read scalar data from a buffer, dispatching to the appropriate reader.
  * Tries layer-only readers, then mesh readers (MZ3/GII in scalar mode),
- * then volume readers (NII/MGH).
+ * then volume readers (NII/MGH). A volume whose voxels are not one value per
+ * vertex is sampled at `positions` (world mm), every frame, when it is a 3D
+ * grid.
  */
 async function readLayerFile(
   buffer: ArrayBuffer,
   ext: string,
   nVert: number,
   name: string,
+  positions?: ArrayLike<number>,
 ): Promise<LayerReadResult> {
   ext = ext.toUpperCase()
 
@@ -183,31 +244,18 @@ async function readLayerFile(
     throw new Error(`Mesh reader for ${ext} returned no scalar data`)
   }
 
-  // 3. Volume readers (NII, MGH) — treat voxel data as per-vertex scalars
-  const volReader = volumeReaderByExt.get(ext)
-  if (volReader) {
-    const volResult = await volReader.read(buffer, name)
-    const hdr = volResult.hdr
+  // 3. Volume readers (NII, MGH): per-vertex scalars, or a voxel grid to sample
+  const vol = await readVolumeScalars(buffer, ext, name)
+  if (vol) {
+    const { hdr, values } = vol
     const nVox = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
-    if (nVox !== nVert) {
-      log.warn(`Volume has ${nVox} voxels but mesh has ${nVert} vertices`)
-    }
     const nFrame = hdr.dims[0] >= 4 ? Math.max(1, hdr.dims[4]) : 1
-    // Convert to Float32Array with slope/intercept scaling
-    // A raw ArrayBuffer holds hdr.datatypeCode voxels, not float32 bits.
-    const rawImg = toTypedViewOrU8(volResult.img, hdr.datatypeCode)
-    let f32 = rawImg instanceof Float32Array ? rawImg : new Float32Array(rawImg)
-    // Apply slope/intercept if needed
-    const slope = hdr.scl_slope || 1
-    const inter = hdr.scl_inter || 0
-    if (slope !== 1 || inter !== 0) {
-      const scaled = new Float32Array(f32.length)
-      for (let i = 0; i < f32.length; i++) {
-        scaled[i] = f32[i] * slope + inter
-      }
-      f32 = scaled
-    }
-    return { values: f32, nFrame4D: nFrame }
+    if (nVox === nVert) return { values, nFrame4D: nFrame }
+    const sampled =
+      positions && sampleVolumeScalars(vol, positions, nFrame, name)
+    if (sampled) return { values: sampled, nFrame4D: nFrame }
+    log.warn(`Volume has ${nVox} voxels but mesh has ${nVert} vertices`)
+    return { values, nFrame4D: nFrame }
   }
 
   // 4. Hail-Mary: try FreeSurfer curv detection
@@ -224,10 +272,11 @@ async function readLayerFile(
 export async function loadLayerFromUrl(
   url: string | File,
   nVert: number,
+  positions?: ArrayLike<number>,
 ): Promise<LayerReadResult> {
   const buffer = await NVLoader.fetchFile(url)
   const ext = NVLoader.getFileExt(url)
-  return readLayerFile(buffer, ext, nVert, NVLoader.getName(url))
+  return readLayerFile(buffer, ext, nVert, NVLoader.getName(url), positions)
 }
 
 /** RGBA offset into a 256-entry LUT for `frac` (clamped to 0..1). */
@@ -412,11 +461,12 @@ export function compositeLayers(
  */
 export async function loadLayersFromOptions(
   layerOptions: MeshLayerFromUrlOptions[],
-  nVert: number,
+  positions: Float32Array,
 ): Promise<NVMeshLayer[]> {
+  const nVert = positions.length / 3
   const layers: NVMeshLayer[] = []
   for (const opts of layerOptions) {
-    const result = await loadLayerFromUrl(opts.url, nVert)
+    const result = await loadLayerFromUrl(opts.url, nVert, positions)
     const urlString = typeof opts.url === 'string' ? opts.url : opts.url.name
     const layer = createLayer(result.values, nVert, {
       nFrame4D: result.nFrame4D,

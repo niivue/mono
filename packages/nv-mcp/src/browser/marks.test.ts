@@ -473,36 +473,81 @@ describe('edit_annotations', () => {
     )
   })
 
-  it('adds an ellipse from its corners alone, for NiiVue to outline', () => {
-    const view = markView()
+  it('has NiiVue place a shape given by its corners, and refuses one too small to draw', () => {
+    // Outlines a shape at least 1 wide, and anchors what has no anchor.
+    const placeAnnotation = mock((a: Annotation) => {
+      const s = a.shape as { start: { x: number }; end: { x: number } }
+      const isDrawn =
+        a.polygons.length > 0 || Math.abs(s.end.x - s.start.x) >= 1
+      return {
+        ...a,
+        polygons: isDrawn && a.polygons.length === 0 ? [[[0, 0]]] : a.polygons,
+        anchorMM: a.anchorMM ?? ([9, 9, 9] as [number, number, number]),
+      }
+    })
+    const view = markView({ placeAnnotation })
     const { edit_annotations } = markHandlers(hostOf(view))
     const shape = {
       type: 'ellipse',
       start: { x: 0, y: 0 },
       end: { x: 4, y: 2 },
     }
-    edit_annotations({
-      action: 'add',
-      annotation: { ...note('e'), polygons: undefined, shape },
-    })
-    expect(view.annotations?.find((a) => a.id === 'e')).toMatchObject({
-      shape,
-      polygons: [],
-    })
-    expect(() =>
+    const add = (id: string, extra: Record<string, unknown>) =>
       edit_annotations({
         action: 'add',
-        annotation: {
-          ...note('f'),
-          polygons: undefined,
-          shape: {
-            type: 'freehand',
-            start: { x: 0, y: 0 },
-            end: { x: 1, y: 1 },
-          },
-        },
+        annotation: { ...note(id), polygons: undefined, shape, ...extra },
+      })
+    add('e', {})
+    expect(view.annotations?.find((a) => a.id === 'e')).toMatchObject({
+      shape,
+      polygons: [[[0, 0]]],
+      anchorMM: [9, 9, 9],
+    })
+    expect(() =>
+      add('f', { shape: { ...shape, end: { x: 0.2, y: 0 } } }),
+    ).toThrow('The ellipse from start to end is too small to draw.')
+    expect(() => add('g', { shape: { ...shape, width: 'wide' } })).toThrow(
+      'shape.width must be a positive number of pixels.',
+    )
+    expect(() => add('h', { shape: { ...shape, type: 'freehand' } })).toThrow(
+      'rectangle, ellipse, circle, line, arrow with start and end',
+    )
+    // A NiiVue without placeAnnotation cannot add a shape by its corners.
+    const { edit_annotations: older } = markHandlers(hostOf(markView()))
+    expect(() =>
+      older({
+        action: 'add',
+        annotation: { ...note('i'), polygons: undefined, shape },
       }),
-    ).toThrow('rectangle, ellipse, circle, line, arrow with start and end')
+    ).toThrow("This page's NiiVue cannot add an annotation.")
+  })
+
+  it('places a replaced annotation only when it moves or needs an outline', () => {
+    const placeAnnotation = mock((a: Annotation) => ({
+      ...a,
+      anchorMM: [9, 9, 9] as [number, number, number],
+    }))
+    const replaceAnnotations = mock(() => {})
+    const view = markView({ placeAnnotation, replaceAnnotations })
+    const { edit_annotations } = markHandlers(hostOf(view))
+    // Same slice, as an SR import left it (no anchor): kept where it is.
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), group: 'other' }],
+    })
+    expect(placeAnnotation).not.toHaveBeenCalled()
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), slicePosition: 3 }],
+    })
+    expect(placeAnnotation).toHaveBeenCalledTimes(1)
+    expect(replaceAnnotations).toHaveBeenLastCalledWith(
+      ['a1'],
+      [expect.objectContaining({ slicePosition: 3, anchorMM: [9, 9, 9] })],
+      false,
+    )
   })
 
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {

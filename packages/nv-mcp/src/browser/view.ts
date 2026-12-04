@@ -799,6 +799,8 @@ export interface View {
   clearAnnotations?(): unknown
   selectAnnotation?(id: string | null): unknown
   setAnnotationText?(id: string, text: string): unknown
+  /** Outline a shape given by its corners and anchor it on the layer the slice at its slicePosition shows. */
+  placeAnnotation?(annotation: Annotation): Annotation
   annotationUndo?(): unknown
   annotationRedo?(): unknown
   getAnnotationsJSON?(): string

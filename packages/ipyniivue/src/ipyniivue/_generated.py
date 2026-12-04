@@ -1447,6 +1447,23 @@ and its volumes alive."""
         """
         return await self._request("pickRay", _make_args(x, y))
 
+    async def place_annotation(self, annotation: Any) -> Any:
+        """A copy of `annotation` placed as a drawn one is, for a script or an agent to add: a rectangle, ellipse, circle, line or arrow given only by its shape is outlined (no polygons when too small to draw), and one without anchorMM is anchored on the volume layer the slice at its slicePosition shows through the crosshair.
+
+        On an oblique volume that layer is tilted,
+        so slicePosition alone falls off the slices. addAnnotation and
+        replaceAnnotations store what they are given.
+
+        Parameters
+        ----------
+        annotation : VectorAnnotation
+
+        Returns
+        -------
+        VectorAnnotation
+        """
+        return await self._request("placeAnnotation", _make_args(annotation))
+
     def rebake_chunked_overlays(self) -> None:
         """Re-bake the streamed/chunked overlays in place: drop their resident bricks so the next frame re-requests and re-bakes only the blocks in the current view frustum, leaving the base volume resident.
 

@@ -392,6 +392,20 @@ export function markHandlers(host: NiiVueHost): Handlers {
           `This page's NiiVue cannot ${action.replace('_', ' ')} an annotation.`,
         )
       const id = text(params, 'id')
+      // NiiVue outlines a shape given by its corners and anchors it on the
+      // layer the slice at its slicePosition shows through the crosshair, as
+      // the agent gives slicePosition. On an oblique volume that layer is
+      // tilted, so slicePosition alone misses the slices.
+      const placed = (made: Annotation): Annotation => {
+        const done = view.placeAnnotation?.(made) ?? made
+        if (done.polygons.length === 0 && done.shape?.type !== 'text')
+          throw view.placeAnnotation
+            ? new Error(
+                `The ${String(done.shape?.type)} from start to end is too small to draw.`,
+              )
+            : missing()
+        return done
+      }
       const needId = () => {
         if (!id) throw new Error(`Action ${action} needs the annotation's id.`)
         if (!annotations().some((a) => a.id === id))
@@ -406,7 +420,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(
               'Adding needs annotation: a NiiVue VectorAnnotation as JSON.',
             )
-          view.addAnnotation(annotationFrom(given))
+          view.addAnnotation(placed(annotationFrom(given)))
           break
         }
         case 'replace': {
@@ -424,7 +438,17 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(`There is no annotation with the id "${unknown}".`)
           view.replaceAnnotations(
             ids,
-            given.map((g) => annotationFrom(g as Record<string, unknown>)),
+            given.map((g) => {
+              const made = annotationFrom(g as Record<string, unknown>)
+              const old = annotations().find((a) => a.id === made.id)
+              // One left on its slice with nothing to outline keeps its
+              // place; a new or moved one is placed as an add is.
+              const isKept =
+                old?.sliceType === made.sliceType &&
+                old.slicePosition === made.slicePosition &&
+                (made.polygons.length > 0 || made.shape?.type === 'text')
+              return isKept ? made : placed(made)
+            }),
             flag(params, 'is_undoable') ?? false,
           )
           break
@@ -706,6 +730,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
         type?: unknown
         start?: { x?: unknown; y?: unknown }
         end?: { x?: unknown; y?: unknown }
+        width?: unknown
       }
     | undefined
   const isAt = (p?: { x?: unknown; y?: unknown }) =>
@@ -731,6 +756,9 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
+  const width = shape?.width
+  if (width !== undefined && !(typeof width === 'number' && width > 0))
+    throw new Error('shape.width must be a positive number of pixels.')
   const style = styleFrom(made.style)
   // A text note needs only its end; its start, which NiiVue reads, defaults to it.
   const textShape = isText && !shape?.start ? { ...shape, start: end } : shape

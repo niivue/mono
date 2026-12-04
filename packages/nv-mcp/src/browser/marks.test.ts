@@ -537,6 +537,15 @@ describe('edit_annotations', () => {
       annotations: [{ ...note('a1'), group: 'other' }],
     })
     expect(placeAnnotation).not.toHaveBeenCalled()
+    // An agent retypes 0.30000000000000004 as 0.3: not a move.
+    const stored = view.annotations?.find((a) => a.id === 'a2')
+    if (stored) stored.slicePosition = 0.1 + 0.2
+    edit_annotations({
+      action: 'replace',
+      ids: ['a2'],
+      annotations: [{ ...note('a2'), slicePosition: 0.3 }],
+    })
+    expect(placeAnnotation).not.toHaveBeenCalled()
     edit_annotations({
       action: 'replace',
       ids: ['a1'],

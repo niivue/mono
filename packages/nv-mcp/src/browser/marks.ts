@@ -442,10 +442,11 @@ export function markHandlers(host: NiiVueHost): Handlers {
               const made = annotationFrom(g as Record<string, unknown>)
               const old = annotations().find((a) => a.id === made.id)
               // One left on its slice with nothing to outline keeps its
-              // place; a new or moved one is placed as an add is.
+              // place; a new or moved one is placed as an add is. 0.01 mm
+              // is core's same-slice test, so a retyped float is not a move.
               const isKept =
                 old?.sliceType === made.sliceType &&
-                old.slicePosition === made.slicePosition &&
+                Math.abs(old.slicePosition - made.slicePosition) <= 0.01 &&
                 (made.polygons.length > 0 || made.shape?.type === 'text')
               return isKept ? made : placed(made)
             }),

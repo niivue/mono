@@ -174,6 +174,10 @@ function classifyType(t: Type): ClassifyResult {
   if (t.isBoolean() || t.isBooleanLiteral()) {
     return { ok: true, traitlet: { kind: 'Bool' }, tsText }
   }
+  // `unknown` marks app-owned JSON (customData): any JSON value syncs as is.
+  if (t.isUnknown()) {
+    return { ok: true, traitlet: { kind: 'Any' }, tsText }
+  }
   if (t.isNumber() || t.isNumberLiteral()) {
     return { ok: true, traitlet: { kind: 'Float' }, tsText }
   }

@@ -284,6 +284,17 @@
       "doc": null
     },
     {
+      "jsName": "customData",
+      "pyName": "custom_data",
+      "tsType": "unknown",
+      "pyTraitlet": {
+        "kind": "Any"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
       "jsName": "devicePixelRatio",
       "pyName": "device_pixel_ratio",
       "tsType": "number",
@@ -5188,11 +5199,6 @@
         "jsName": "annotationStyle",
         "tsType": "AnnotationStyle",
         "reason": "non-serializable nominal type: AnnotationStyle"
-      },
-      {
-        "jsName": "customData",
-        "tsType": "unknown",
-        "reason": "non-serializable nominal type: unknown"
       },
       {
         "jsName": "customLayout",

@@ -135,6 +135,7 @@ Set to `[]` to fall back to the single {@link crosshairColor} for all axes."""
     crosshair_gap = traitlets.Float(None, allow_none=True).tag(sync=True)
     crosshair_pos = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
     crosshair_width = traitlets.Float(None, allow_none=True).tag(sync=True)
+    custom_data = traitlets.Any(allow_none=True).tag(sync=True)
     device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_is_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)

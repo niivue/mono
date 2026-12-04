@@ -74,3 +74,13 @@ def test_generated_pan_following_crosshair_is_a_bool_trait() -> None:
     assert nv.is_pan_following_crosshair is None
     nv.is_pan_following_crosshair = True
     assert nv.is_pan_following_crosshair is True
+
+
+def test_generated_custom_data_takes_any_json_value() -> None:
+    # customData is `unknown` in TypeScript: any JSON value syncs as is.
+    nv = NiiVue()
+    assert nv.custom_data is None
+    nv.custom_data = {"note": "hello, world!", "ids": [1, 2]}
+    assert nv.custom_data == {"note": "hello, world!", "ids": [1, 2]}
+    nv.custom_data = "plain text"
+    assert nv.custom_data == "plain text"

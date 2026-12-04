@@ -43,6 +43,7 @@ const PROPS_RW = [
   ["crosshairGap", "crosshair_gap"],
   ["crosshairPos", "crosshair_pos"],
   ["crosshairWidth", "crosshair_width"],
+  ["customData", "custom_data"],
   ["devicePixelRatio", "device_pixel_ratio"],
   ["drawClickToSegmentIs2D", "draw_click_to_segment_is_2d"],
   ["drawClickToSegmentTolerance", "draw_click_to_segment_tolerance"],

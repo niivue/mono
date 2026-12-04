@@ -766,7 +766,8 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     !Array.isArray(polygons) ||
     (polygons.length === 0 && !isText && !isShape) ||
     typeof sliceType !== 'number' ||
-    typeof slicePosition !== 'number'
+    typeof slicePosition !== 'number' ||
+    !Number.isFinite(slicePosition)
   )
     throw new Error(
       `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,

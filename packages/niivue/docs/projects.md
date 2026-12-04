@@ -79,6 +79,7 @@ viewers inside large analysis suites and data platforms.
 - [reflex-niivue](https://github.com/ecrespo/reflex-niivue) NiiVue component for the [Reflex](https://reflex.dev) Python web framework
 - [scanspeak](https://github.com/Mohith26/scanspeak) local LLM drives a NiiVue viewer of mouse micro-CT through tool calls
 - [SeedSeg](https://seedseg.neurodesk.org/) prostate gold seed segmentation
+- [SimCortex](https://simcortex.app/) browser-based AI cortical surface reconstruction from T1-weighted MRI with local processing and interactive visualization ([source](https://github.com/Kaveh-Moradkhani/SimCortex-WebApp))
 - [Slice:Drop Reloaded](https://gaiborjosue.github.io/slicedrop.github.com/reload/) extends the original [slicedrop](https://slicedrop.com/)
 - [SpinalCordToolbox](https://sct.neurodesk.org/) spinal cord MRI segmentation in the browser
 - [SpinLab NIfTI Viewer](https://spinlab.mrispin.com/nifti-viewer) browser-based viewer in the SpinLab neuroimaging pipeline platform from MRISpin

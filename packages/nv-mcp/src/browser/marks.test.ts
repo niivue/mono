@@ -964,4 +964,51 @@ describe('anchorMM', () => {
     edit_annotations({ action: 'add', annotation: { ...listed[0], id: 'b' } })
     expect(nv.annotations[1]).toMatchObject({ id: 'b', anchorMM: [0, 0, 0] })
   })
+
+  const badAnchors = ['abc', [1, 2], { x: 0, y: 0, z: 0 }, [0, 0, Number.NaN]]
+  const badAnchorError =
+    'annotation anchorMM must be [x, y, z], three finite numbers.'
+  const anchored = () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations } = markHandlers(hostOf(nv as unknown as View))
+    edit_annotations({
+      action: 'add',
+      annotation: note('a', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    return { nv, edit_annotations }
+  }
+
+  it('rejects a bad anchorMM on a moving replace', () => {
+    const { nv, edit_annotations } = anchored()
+    for (const anchorMM of badAnchors)
+      expect(() =>
+        edit_annotations({
+          action: 'replace',
+          ids: ['a'],
+          annotations: [
+            note('a', {
+              slicePosition: 20,
+              anchorMM: anchorMM as [number, number, number],
+            }),
+          ],
+        }),
+      ).toThrow(badAnchorError)
+    expect(nv.annotations[0]).toMatchObject({ slicePosition: 0 })
+  })
+
+  it('rejects a bad anchorMM on add', () => {
+    const { nv, edit_annotations } = anchored()
+    for (const anchorMM of badAnchors)
+      expect(() =>
+        edit_annotations({
+          action: 'add',
+          annotation: note('b', {
+            slicePosition: 0,
+            anchorMM: anchorMM as [number, number, number],
+          }),
+        }),
+      ).toThrow(badAnchorError)
+    expect(nv.annotations.map((a) => a.id)).toEqual(['a'])
+  })
 })

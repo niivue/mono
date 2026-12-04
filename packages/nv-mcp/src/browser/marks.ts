@@ -730,6 +730,18 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
+  const { anchorMM } = made
+  if (
+    anchorMM !== undefined &&
+    !(
+      Array.isArray(anchorMM) &&
+      anchorMM.length === 3 &&
+      anchorMM.every(Number.isFinite)
+    )
+  )
+    throw new Error(
+      'annotation anchorMM must be [x, y, z], three finite numbers.',
+    )
   const style = styleFrom(made.style)
   // A text note needs only its end; its start, which NiiVue reads, defaults to it.
   const textShape = isText && !shape?.start ? { ...shape, start: end } : shape

@@ -1,3 +1,24 @@
+## 1.0.0-rc.265 (2026-12-04)
+
+### Features
+
+- **niivue:** store custom app data in documents ([697eae0c](https://github.com/niivue/mono/commit/697eae0c))
+- **niivue:** color tracts by a voxel volume ([db6b02ae](https://github.com/niivue/mono/commit/db6b02ae))
+- **niivue:** sample a voxel volume onto a mesh layer ([ef15c668](https://github.com/niivue/mono/commit/ef15c668))
+
+### Fixes
+
+- **niivue:** address PR 938 audit ([a96a2c31](https://github.com/niivue/mono/commit/a96a2c31))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.264
+
+### Thank You
+
+- neurolabusc
+- Taylor Hanayik @hanayik
+
 ## 1.0.0-rc.264 (2026-12-03)
 
 ### Fixes

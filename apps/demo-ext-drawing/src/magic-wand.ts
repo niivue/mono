@@ -279,6 +279,8 @@ async function runPreviewShared(
     const dr = ctx.drawing
     const shown = previewActive ? transferPreview : committedBitmap
     if (dr?.bitmap && shown) dr.update(shown)
+    // An older shared preview was on screen: show this one, so a click commits what is seen.
+    else ctx.refreshDrawing()
     return
   }
   transferPreview = null

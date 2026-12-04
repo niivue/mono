@@ -18,6 +18,8 @@ class FakeWorker extends EventTarget {
   terminate() {}
 }
 mock.module('./worker?worker&inline', () => ({ default: FakeWorker }))
+// index.ts imports NVWorker; mocking it keeps this test free of a niivue build.
+mock.module('@niivue/niivue', () => ({ NVWorker: class {} }))
 const { MagicWandShared } = await import('./index')
 
 test('concurrent shared previews each get their own answer', async () => {

@@ -1,3 +1,13 @@
+## 1.0.0-rc.253 (2026-12-05)
+
+### Fixes
+
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.252 (2026-12-05)
 
 ### Fixes

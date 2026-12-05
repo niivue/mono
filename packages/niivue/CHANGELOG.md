@@ -1,3 +1,25 @@
+## 1.0.0-rc.266 (2026-12-05)
+
+### Fixes
+
+- **ipyniivue:** one pending-request model for strict props; drawing mark cannot leak ([3d7f89ff](https://github.com/niivue/mono/commit/3d7f89ff))
+- a full drawing upload survives later strokes; widget saves see queued palettes ([d96368a5](https://github.com/niivue/mono/commit/d96368a5))
+- opacity joins the drawing upload key; widget skips superseded strict values ([5173ac77](https://github.com/niivue/mono/commit/5173ac77))
+- full drawing upload after a palette change; widget strict props in order ([44258b02](https://github.com/niivue/mono/commit/44258b02))
+- a label 'Draw' restyles drawings; ipyniivue strict props after queue ([eaad3c03](https://github.com/niivue/mono/commit/eaad3c03))
+- **niivue:** harden document load; one drawing LUT accessor ([cc7f12da](https://github.com/niivue/mono/commit/cc7f12da))
+- **niivue:** drawColormap setter accepts the default name it reports ([66820a20](https://github.com/niivue/mono/commit/66820a20))
+- **niivue:** a bad document setting cannot empty the viewer ([a913e86a](https://github.com/niivue/mono/commit/a913e86a))
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.253
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.265 (2026-12-05)
 
 ### Fixes

@@ -1,3 +1,19 @@
+## 1.0.0-rc.267 (2026-12-05)
+
+### Fixes
+
+- **niivue:** harden document load; one drawing LUT accessor ([cc7f12da](https://github.com/niivue/mono/commit/cc7f12da))
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.266
+- Updated uikit to 1.0.0-rc.253
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.266 (2026-12-05)
 
 ### Fixes

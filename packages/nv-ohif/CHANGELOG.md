@@ -1,3 +1,12 @@
+## 1.0.0-rc.309 (2026-12-05)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.266
+- Updated nv-ext-drawing to 1.0.0-rc.268
+- Updated nv-ext-tile to 1.0.0-rc.175
+- Updated uikit to 1.0.0-rc.253
+
 ## 1.0.0-rc.308 (2026-12-05)
 
 ### Fixes

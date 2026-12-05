@@ -96,7 +96,12 @@ describe('bindControls: binding a control', () => {
       y: 0,
       bind: 'gamma',
     }) as Reported
-    expect(got.control).toMatchObject({ value: 1, min: 0, bind: 'gamma' })
+    expect(got.control).toMatchObject({
+      value: 1,
+      min: 0.1,
+      max: 10,
+      bind: 'gamma',
+    })
   })
 
   it('fills a select with the choices an enum setting has', () => {

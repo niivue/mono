@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
+import NiiVue from '@niivue/niivue'
+
 import {
   coerceSetting,
   DRAG_MODES,
@@ -195,8 +197,8 @@ describe('the settings table', () => {
     expect(() => coerceSetting(setting, { labelMode: 'all' })).toThrow(
       'volumeCinematic.labelMode must be one of only, unlabeled, none.',
     )
-    expect(() => coerceSetting(setting, { shadow: 2 })).toThrow(
-      'volumeCinematic.shadow must be at most 1.',
+    expect(() => coerceSetting(setting, { shadow: -1 })).toThrow(
+      'volumeCinematic.shadow must be at least 0.',
     )
     expect(() => coerceSetting(setting, { maxFrames: 1.5 })).toThrow(
       'volumeCinematic.maxFrames must be a whole number.',
@@ -211,5 +213,49 @@ describe('the settings table', () => {
     const read = readSetting(setting, held)
     expect(read).toEqual(held)
     expect(read).not.toBe(held)
+  })
+})
+
+describe('the bounds of a number', () => {
+  it('are the bounds NiiVue clamps it to', () => {
+    const nv = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
+      string,
+      unknown
+    >
+    nv.drawScene = () => {} // no requestAnimationFrame under bun test
+    const numeric = (s: Setting) => s.kind === 'number' || s.kind === 'integer'
+    const drifts = new Set<string>() // near and far probes may hit the same drift
+    const check = (
+      label: string,
+      setting: Setting,
+      set: (v: number) => unknown,
+    ) => {
+      if (setting.nullAs !== undefined) return
+      // Far probes catch clamps beyond the near ones and unbounded schema sides.
+      for (const v of [-2, -1e9, 1000, 1e9]) {
+        const side = v < 0 ? 'min' : 'max'
+        const bound = setting[side]
+        const got = set(v)
+        if (got !== v && got !== bound) drifts.add(`${label} ${side} ${got}`)
+        // NiiVue bounds the cinematic fields below only (clampCinematicOptions).
+        const rejected = bound !== undefined && (v < 0 ? v < bound : v > bound)
+        if (got === v && rejected && label.includes('.'))
+          drifts.add(`${label} ${side} none`)
+      }
+    }
+    for (const setting of SETTINGS) {
+      if (numeric(setting))
+        check(setting.name, setting, (v) => {
+          nv[setting.name] = v
+          return nv[setting.name]
+        })
+      for (const field of setting.fields ?? [])
+        if (numeric(field))
+          check(`${setting.name}.${field.name}`, field, (v) => {
+            nv[setting.name] = { [field.name]: v }
+            return (nv[setting.name] as Record<string, unknown>)[field.name]
+          })
+    }
+    expect([...drifts]).toEqual([])
   })
 })

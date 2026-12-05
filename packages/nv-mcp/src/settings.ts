@@ -335,7 +335,10 @@ export const SETTINGS: readonly Setting[] = [
       values: SLICE_TYPES,
     },
   ),
-  num('gamma', 'The gamma applied to volume colours; 1 is none.', { min: 0 }),
+  num('gamma', 'The gamma applied to volume colours, 0.1 to 10; 1 is none.', {
+    min: 0.1,
+    max: 10,
+  }),
   num('scaleMultiplier', 'The 2D zoom; 1 fits the slice to its tile.', {
     min: 0,
   }),
@@ -371,7 +374,10 @@ export const SETTINGS: readonly Setting[] = [
     min: 0,
     max: 1,
   }),
-  num('graphLineWidth', 'The width of graph lines, in pixels.', { min: 0 }),
+  num('graphLineWidth', 'The width of graph lines, in pixels, 0 to 8.', {
+    min: 0,
+    max: 8,
+  }),
   bool('graphNormalizeValues', 'Whether graph values are normalised.'),
   bool(
     'graphShowVolumeTimecourse',
@@ -409,9 +415,10 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'drawClickToSegmentTolerance',
-    'How far in intensity click-to-segment grows.',
+    'How far click-to-segment grows, as a fraction 0 to 1 of the display window.',
     {
       min: 0,
+      max: 1,
     },
   ),
 
@@ -455,9 +462,11 @@ export const SETTINGS: readonly Setting[] = [
   setting('slideTool', 'choice', 'The slide drawing tool in hand.', {
     values: SLIDE_TOOLS,
   }),
-  num('slideWandTolerance', 'How far in intensity the slide wand reaches.', {
-    min: 0,
-  }),
+  num(
+    'slideWandTolerance',
+    'How far the slide wand reaches from the clicked colour, as a distance in RGB (0 to 255 each); at least 1.',
+    { min: 1 },
+  ),
 
   // Volume rendering
   setting(
@@ -488,9 +497,9 @@ export const SETTINGS: readonly Setting[] = [
           { min: 0 },
         ),
         num('lightIntensity', 'Light intensity.', { min: 0 }),
-        num('ambient', 'Ambient light, 0 to 1.', { min: 0, max: 1 }),
-        num('shadow', 'Shadow strength, 0 to 1.', { min: 0, max: 1 }),
-        num('ao', 'Ambient occlusion strength, 0 to 1.', { min: 0, max: 1 }),
+        num('ambient', 'Ambient light; 1 is full.', { min: 0 }),
+        num('shadow', 'Shadow strength; 1 is full.', { min: 0 }),
+        num('ao', 'Ambient occlusion strength; 1 is full.', { min: 0 }),
         num('aoRadiusMM', 'Ambient occlusion reach, in millimetres.', {
           min: 0,
         }),
@@ -499,8 +508,8 @@ export const SETTINGS: readonly Setting[] = [
         }),
         num(
           'volumetricDiffuse',
-          'Diffuse light on samples without a surface, 0 to 1.',
-          { min: 0, max: 1 },
+          'Diffuse light on samples without a surface; 1 is full.',
+          { min: 0 },
         ),
         num('exposure', 'Exposure of the tone-mapped image.', { min: 0 }),
         num('stepVoxels', 'Ray step, in voxels; smaller is finer and slower.', {
@@ -530,9 +539,10 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'volumeSampleRate',
-    'How many samples per voxel the ray-march takes; more is finer and slower.',
+    'How many samples per voxel the ray-march takes, 1 to 4; more is finer and slower.',
     {
-      min: 0,
+      min: 1,
+      max: 4,
     },
   ),
   num('volumeIllumination', 'How strongly the render is lit, 0 to 1.', {
@@ -549,9 +559,10 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'volumeGradientOpacity',
-    "How much a voxel's gradient adds to its opacity in the render.",
+    "How much a voxel's gradient adds to its opacity in the render, 0 to 1.",
     {
       min: 0,
+      max: 1,
     },
   ),
   num(
@@ -596,11 +607,13 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'volumeLodBrightnessCompensation',
-    'How much coarse levels of a chunked volume are brightened.',
+    'How much coarse levels of a chunked volume are brightened, 0 to 1; 0 is off.',
+    { min: 0, max: 1 },
   ),
   num(
     'volumeLodOpacityCompensation',
-    'How much coarse levels of a chunked volume are made more opaque.',
+    'How much coarse levels of a chunked volume are made more opaque, 0 to 1; 0 is off.',
+    { min: 0, max: 1 },
   ),
   setting(
     'volumePaqdUniforms',

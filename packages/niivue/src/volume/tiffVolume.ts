@@ -50,9 +50,9 @@ export interface TiffSource {
 
 /** Which sub-volume of a multi-channel, multi-timepoint TIFF to build. */
 export interface TiffVolumeSelection {
-  /** Channel index. Ignored when the file describes a single channel. */
+  /** Channel index, below the file's channel count. Defaults to 0. */
   channel?: number
-  /** Timepoint index. Ignored when the file describes a single timepoint. */
+  /** Timepoint index, below the file's timepoint count. Defaults to 0. */
   timepoint?: number
 }
 
@@ -115,21 +115,19 @@ export function tiffPlaneIndices(
   const nIfds = source.tiff.ifds.length
   const channel = selection.channel ?? 0
   const timepoint = selection.timepoint ?? 0
-  const validateSelection = (
-    value: number,
-    count: number,
-    name: string,
-  ): void => {
+  // Every branch below picks planes by these; a plain TIFF has one of each.
+  for (const [name, value, count] of [
+    ['channel', channel, tiffChannelCount(source)],
+    ['timepoint', timepoint, tiffTimepointCount(source)],
+  ] as const) {
     if (!Number.isInteger(value) || value < 0 || value >= count) {
       throw new Error(
-        `OME-TIFF: ${name} ${value} is out of range (file has ${count})`,
+        `TIFF: ${name} ${value} is out of range (file has ${count})`,
       )
     }
   }
   if (source.ome) {
     const info = source.ome
-    validateSelection(channel, omeEffectiveSizeC(info), 'channel')
-    validateSelection(timepoint, info.sizeT, 'timepoint')
     if (omePlaneCount(info) > nIfds) {
       // A pyramidal or multi-file OME-TIFF splits its planes across companion
       // files; the plane map here only covers this file's IFDs.
@@ -153,8 +151,6 @@ export function tiffPlaneIndices(
   }
   const lsm = source.lsm
   if (lsm) {
-    validateSelection(channel, lsm.channels, 'channel')
-    validateSelection(timepoint, lsm.frames, 'timepoint')
     // Each image is followed by a thumbnail (NewSubfileType 1).
     const images = source.tiff.ifds.flatMap((ifd, i) =>
       (tagValue(ifd, NEW_SUBFILE_TYPE) ?? 0) & 1 ? [] : [i],
@@ -171,22 +167,27 @@ export function tiffPlaneIndices(
     return images.slice(timepoint * lsm.sizeZ, (timepoint + 1) * lsm.sizeZ)
   }
   const imagej = source.imagej
+  // A contiguous ImageJ file keeps every plane behind its first IFD.
+  if (imagej && imagej.images > nIfds) {
+    throw new Error(
+      `TIFF: ImageJ stack has ${imagej.images} images in ${nIfds} directories; contiguous stacks are not supported`,
+    )
+  }
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
-    validateSelection(channel, imagej.channels, 'channel')
-    validateSelection(timepoint, imagej.frames, 'timepoint')
-    const slices = imagej.slices > 0 ? imagej.slices : nIfds
-    const indices: number[] = []
-    for (let z = 0; z < slices; z++) {
-      // ImageJ hyperstacks are XYCZT: channel varies fastest.
-      const index =
-        channel + z * imagej.channels + timepoint * imagej.channels * slices
-      if (index < nIfds) {
-        indices.push(index)
-      }
+    // ImageJ omits `slices` when there is one.
+    const slices = imagej.slices > 0 ? imagej.slices : 1
+    // ImageJ hyperstacks are XYCZT: channel varies fastest.
+    const first = channel + timepoint * imagej.channels * slices
+    const last = first + (slices - 1) * imagej.channels
+    if (last >= nIfds) {
+      throw new Error(
+        `TIFF: ImageJ plane ${last} is past the file's ${nIfds} directories`,
+      )
     }
-    if (indices.length > 0) {
-      return indices
-    }
+    return Array.from(
+      { length: slices },
+      (_unused, z) => first + z * imagej.channels,
+    )
   }
   return Array.from({ length: nIfds }, (_unused, i) => i)
 }

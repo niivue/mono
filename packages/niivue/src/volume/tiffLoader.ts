@@ -28,15 +28,16 @@ import {
   type TiffVolume,
   tiffChannelCount,
   tiffChannelName,
+  tiffPlaneIndices,
 } from './tiffVolume'
 
 /** Options for {@link loadTiffVolumes}. */
 export interface TiffLoadOptions {
   /**
    * Channel indices to load, in the order the volumes should be returned.
-   * Defaults to every channel.
+   * Defaults to (and `'all'` means) every channel: TIFF has no inactive flag.
    */
-  channels?: number[]
+  channels?: number[] | 'all'
   /** Timepoint to load. Defaults to the first. */
   timepoint?: number
   /** Override the fetcher, e.g. to add credentials or a cache. */
@@ -73,7 +74,7 @@ export async function fetchTiff(
   const response = await fetchImpl(url)
   if (!response.ok) {
     throw new Error(
-      `OME-TIFF: ${url} returned ${response.status} ${response.statusText}`,
+      `TIFF: ${url} returned ${response.status} ${response.statusText}`,
     )
   }
   const raw = await maybeDecompress(await response.arrayBuffer())
@@ -106,14 +107,14 @@ export async function tiffVolumesFrom(
 ): Promise<ImageFromUrlOptions[]> {
   const total = tiffChannelCount(source)
   const wanted =
-    options.channels ?? Array.from({ length: total }, (_unused, i) => i)
-  // Validate up front so a bad index fails before any decode work.
-  for (const channel of wanted) {
-    if (!Number.isInteger(channel) || channel < 0 || channel >= total) {
-      throw new Error(
-        `OME-TIFF: channel ${channel} is out of range (file has ${total})`,
-      )
-    }
+    options.channels === 'all' || !options.channels
+      ? Array.from({ length: total }, (_unused, i) => i)
+      : options.channels
+  const timepoint = options.timepoint ?? 0
+  // Plane lookup validates without decoding; channel 0 checks the timepoint
+  // even when `wanted` is empty.
+  for (const channel of [0, ...wanted]) {
+    tiffPlaneIndices(source, { channel, timepoint })
   }
 
   const colormaps = channelColormapsFor(
@@ -121,10 +122,7 @@ export async function tiffVolumesFrom(
   )
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {
-    const volume = await readTiffVolume(source, {
-      channel,
-      timepoint: options.timepoint ?? 0,
-    })
+    const volume = await readTiffVolume(source, { channel, timepoint })
     const name = tiffChannelName(source, channel)
     volumes.push({
       url: tiffChannelFile(volume, name),

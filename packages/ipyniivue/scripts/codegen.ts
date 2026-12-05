@@ -1935,6 +1935,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // mount so changes set during cold start are applied as soon')
   lines.push('  // as `nv` is attached.')
   lines.push('  const observers = []')
+  lines.push('  state.queueStrict = new Map()')
   lines.push('  for (const [jsName, pyName] of PROPS_RW) {')
   lines.push('    const apply = (v) => {')
   lines.push('      try {')
@@ -1953,28 +1954,33 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push(
+    '    // A strict prop is queued with its value now, in notification order:',
+  )
+  lines.push(
+    '    // after commands already received (an add_colormap it may name),',
+  )
+  lines.push(
+    '    // before later ones, which see it. A value superseded meanwhile',
+  )
+  lines.push(
+    '    // still reaches the viewer, but is not mirrored back to Python.',
+  )
+  lines.push('    const queueStrict = () => {')
+  lines.push('      const v = model.get(pyName)')
+  lines.push('      state.commandQueue = state.commandQueue.then(async () => {')
+  lines.push('        await state.mountedPromise')
+  lines.push('        state.isSuperseded = model.get(pyName) !== v')
+  lines.push('        apply(v)')
+  lines.push('        state.isSuperseded = false')
+  lines.push('      })')
+  lines.push('    }')
+  lines.push(
+    '    if (STRICT_PROPS.has(jsName)) state.queueStrict.set(jsName, queueStrict)',
+  )
   lines.push('    const handler = async () => {')
   lines.push('      if (state.fromViewer) return')
-  lines.push('      if (STRICT_PROPS.has(jsName)) {')
-  lines.push(
-    '        // Queued now, in notification order: after commands already',
-  )
-  lines.push(
-    '        // received (an add_colormap it may name), before later ones.',
-  )
-  lines.push('        const v = model.get(pyName)')
-  lines.push(
-    '        state.commandQueue = state.commandQueue.then(async () => {',
-  )
-  lines.push('          await state.mountedPromise')
-  lines.push(
-    '          // A later notification queued its own entry; replaying this one',
-  )
-  lines.push('          // would mirror the stale value back to Python first.')
-  lines.push('          if (model.get(pyName) === v) apply(v)')
-  lines.push('        })')
-  lines.push('        return')
-  lines.push('      }')
+  lines.push('      if (STRICT_PROPS.has(jsName)) return queueStrict()')
   lines.push('      await state.mountedPromise')
   lines.push('      apply(model.get(pyName))')
   lines.push('    }')
@@ -2007,7 +2013,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
   )
-  lines.push('      if (rw) {')
+  lines.push('      if (rw && !state.isSuperseded) {')
   lines.push('        state.fromViewer = true')
   lines.push(
     '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}',
@@ -2165,27 +2171,12 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '    // After the commands queued before mount (cmdHandler chains them).',
   )
+  lines.push('    for (const [jsName, pyName] of PROPS_RW) {')
+  lines.push('      const v = model.get(pyName)')
   lines.push(
-    '    const strict = PROPS_RW.filter(([jsName]) => STRICT_PROPS.has(jsName))',
+    '      if (STRICT_PROPS.has(jsName) && v !== null && v !== undefined) state.queueStrict.get(jsName)()',
   )
-  lines.push(
-    '      .map(([jsName, pyName]) => [jsName, pyName, model.get(pyName)])',
-  )
-  lines.push('    state.commandQueue = state.commandQueue.then(() => {')
-  lines.push('      const nv = state.nv')
-  lines.push('      for (const [jsName, pyName, v] of strict) {')
-  lines.push(
-    '        if (!nv || v === null || v === undefined || nv[jsName] === v || model.get(pyName) !== v) continue',
-  )
-  lines.push('        try {')
-  lines.push('          nv[jsName] = v')
-  lines.push('        } catch (err) {')
-  lines.push(
-    '          console.warn("ipyniivue: failed to set " + jsName + ":", err)',
-  )
-  lines.push('        }')
-  lines.push('      }')
-  lines.push('    })')
+  lines.push('    }')
   lines.push('    try {')
   lines.push('      model.save_changes()')
   lines.push('    } catch (err) {')

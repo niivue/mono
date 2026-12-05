@@ -731,6 +731,8 @@ export default class NiiVue extends EventTarget {
   // on a chunked background, only the chunks overlapping it are re-uploaded;
   // null means a full upload (first build, undo, clear, colormap change, …).
   _drawDirtyBox: VoxelBox | null = null
+  // Set by markDrawDirty: the next refreshDrawing is a bounded stroke.
+  _drawStrokeMarked = false
   // The same box since the last `drawingChanged`, reported with it.
   _drawChangeBox: VoxelBox | null = null
   // Bumped by every drawing install or close, so a loadDrawing still reading
@@ -8147,6 +8149,10 @@ export default class NiiVue extends EventTarget {
   refreshDrawing(): void {
     const drawing = this.model.drawingVolume
     if (!drawing || !this.view) return
+    // A refresh no stroke marked (undo, clear, an extension's update) may
+    // change any voxel: upload everything, whatever strokes follow.
+    if (!this._drawStrokeMarked) this._drawDirtyBox = null
+    this._drawStrokeMarked = false
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
     this.drawScene()
@@ -8168,7 +8174,10 @@ export default class NiiVue extends EventTarget {
       y = clampToDimension(y, dims[2])
       z = clampToDimension(z, dims[3])
     }
-    this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
+    // A pending refresh with no box is a full upload; a stroke must not narrow it.
+    if (!this._drawingDirty || this._drawDirtyBox)
+      this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
+    this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
   }
 

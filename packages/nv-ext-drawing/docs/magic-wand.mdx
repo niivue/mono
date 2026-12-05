@@ -192,6 +192,8 @@ ctx.on('slicePointerUp', () => {
 ```
 
 Whenever the drawing changes some other way, such as after `ctx.drawUndo()`,
-copy it into `committed` again and pass it to `wand.updateCommitted()`.
+drop the preview (`++gen; drawn = shown = null`), since it was made from the
+old drawing, then copy the drawing into `committed` again and pass it to
+`wand.updateCommitted()`.
 Call `wand.dispose()` when you are done, and make a new wand if you start a
 new drawing.

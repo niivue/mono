@@ -117,6 +117,7 @@ penColorSelect.onchange = () => {
 }
 
 undoBtn.onclick = () => {
+  ++drawingGen
   ctx.drawUndo()
   snapshotCommitted()
   if (wandShared && committedBitmap) wandShared.updateCommitted(committedBitmap)
@@ -124,6 +125,7 @@ undoBtn.onclick = () => {
 }
 
 clearBtn.onclick = () => {
+  ++drawingGen
   ctx.closeDrawing()
   ctx.createEmptyDrawing()
   if (modeSelect.value === 'wand') nv.drawIsEnabled = false
@@ -154,6 +156,8 @@ let shownPreview: Uint8Array | null = null
 // Applied fills run one at a time, each from the fill before it.
 let fillQueue = Promise.resolve()
 let pendingFills = 0
+// Raised when Clear or Undo replaces the drawing: a fill begun before is stale.
+let drawingGen = 0
 
 function snapshotCommitted() {
   const dr = ctx.drawing
@@ -332,6 +336,9 @@ type SlicePointerDetail = NVExtensionEventMap['slicePointerMove']
 ctx.on('slicePointerMove', (e: CustomEvent<SlicePointerDetail>) => {
   if (modeSelect.value !== 'wand') return
   if (e.detail.pointerEvent.buttons !== 0) return
+  // No preview while fills are queued: a click then queues a fill at its own
+  // seed, so a preview would show a region the click does not apply.
+  if (pendingFills) return
 
   const seed = e.detail.voxel as [number, number, number]
   const sliceType = e.detail.sliceType
@@ -352,8 +359,7 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   const dr = ctx.drawing
   const bg = ctx.backgroundVolume
 
-  // A preview predates a queued fill, so it would drop that fill.
-  if (shownPreview && !pendingFills) {
+  if (shownPreview) {
     // Commit the preview on screen: the drawing may hold a newer one not yet
     // rendered. Put the pre-preview bitmap back, push the undo snapshot, then
     // apply the preview, so Undo reverts it.
@@ -376,36 +382,42 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   const opts = buildWandOptions(sliceType)
   if (!opts) return
   const image = bg.imgRAS
+  const gen = drawingGen
   const t0 = performance.now()
+  clearPreview()
   ++pendingFills
-  const fill = () =>
-    magicWandWorker(
-      seed,
-      // Taken once the fill before this one has committed.
-      committedBitmap
-        ? new Uint8Array(committedBitmap)
-        : new Uint8Array(dr.bitmap.length),
-      dr.dims,
-      image,
-      opts,
-      dr.voxelSizeMM,
-    )
-      .then(({ bitmap, result }) => {
-        clearPreview() // a hover preview must not land under, or over, this fill
-        dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
-        dr.update(bitmap)
-        committedBitmap = bitmap
-        if (wandShared) wandShared.updateCommitted(bitmap)
-        const elapsed = (performance.now() - t0).toFixed(1)
-        status.textContent = formatStatus(
-          'Applied',
-          result,
-          seed,
-          elapsed,
-          'worker',
-        )
-      })
-      .finally(() => --pendingFills)
+  status.textContent = 'Applying\u2026'
+  const fill = async () => {
+    try {
+      if (gen !== drawingGen) return
+      const { bitmap, result } = await magicWandWorker(
+        seed,
+        // Taken once the fill before this one has committed.
+        committedBitmap
+          ? new Uint8Array(committedBitmap)
+          : new Uint8Array(dr.bitmap.length),
+        dr.dims,
+        image,
+        opts,
+        dr.voxelSizeMM,
+      )
+      if (gen !== drawingGen) return
+      dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
+      dr.update(bitmap)
+      committedBitmap = bitmap
+      if (wandShared) wandShared.updateCommitted(bitmap)
+      const elapsed = (performance.now() - t0).toFixed(1)
+      status.textContent = formatStatus(
+        'Applied',
+        result,
+        seed,
+        elapsed,
+        'worker',
+      )
+    } finally {
+      --pendingFills
+    }
+  }
   fillQueue = fillQueue.then(fill, fill) // a failed fill must not stall the rest
 })
 

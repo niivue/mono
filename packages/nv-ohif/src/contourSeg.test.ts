@@ -380,7 +380,6 @@ test('anchored and unanchored shapes on one plane count shared voxels once', () 
         img2RASstep: [1, 10, 100],
         img2RASstart: [0, 0, 0],
         matRAS,
-        hdr: { xyzt_units: 2 },
       },
     ],
   }) as unknown as NiiVue

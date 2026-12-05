@@ -7,7 +7,7 @@ import type {
   NVImage,
   VectorAnnotation,
 } from '@/NVTypes'
-import { spatialUnit, voxelIntensity } from '@/volume/utils'
+import { voxelIntensity } from '@/volume/utils'
 import { clipperRegionArea } from './clipper'
 import { constrainCircleEnd, isAnnotationErased, isCircleTool } from './shapes'
 import {
@@ -78,16 +78,13 @@ export function shapeAngle(
  * eraser cuts, self-crossing contours).
  * Measured in slice-2D (projected) coordinates; the caller corrects for tilt.
  */
-function projectedArea(
-  annotation: VectorAnnotation,
-  mmPerUnit: number,
-): number {
+function projectedArea(annotation: VectorAnnotation): number {
   const { shape } = annotation
-  if (shape && !isAnnotationErased(annotation, undefined, mmPerUnit)) {
+  if (shape && !isAnnotationErased(annotation)) {
     const w = Math.abs(shape.end.x - shape.start.x)
     const h = Math.abs(shape.end.y - shape.start.y)
     if (shape.type === 'rectangle' || shape.type === 'measureRect') return w * h
-    const ell = intactEllipse(annotation, mmPerUnit)
+    const ell = intactEllipse(annotation)
     if (ell) return Math.PI * ell.a * ell.b
   }
   return clipperRegionArea(annotation.polygons)
@@ -173,7 +170,6 @@ function fillRingRow(
 /** An intact ellipse or circle's centre and semi-axes (slice-2D mm), else null. */
 function intactEllipse(
   annotation: VectorAnnotation,
-  mmPerUnit: number,
 ): { cx: number; cy: number; a: number; b: number } | null {
   const { shape } = annotation
   if (
@@ -183,7 +179,7 @@ function intactEllipse(
       shape.type === 'measureEllipse' ||
       isCircleTool(shape.type)
     ) ||
-    isAnnotationErased(annotation, undefined, mmPerUnit)
+    isAnnotationErased(annotation)
   )
     return null
   const { start } = shape
@@ -345,7 +341,7 @@ export function forEachAnnotationVoxel(
     minV1 = Infinity,
     maxV0 = -Infinity,
     maxV1 = -Infinity
-  const ell = intactEllipse(annotation, spatialUnit(volume.hdr.xyzt_units).mm)
+  const ell = intactEllipse(annotation)
   if (ell) {
     // Bound the true curve, not its 64-gon: the gon falls short by
     // r(1 - cos(pi/64)), several voxels on a large shape. toVox is linear, so
@@ -559,7 +555,7 @@ export function computeAnnotationStats(
     minV1 = Infinity,
     maxV0 = -Infinity,
     maxV1 = -Infinity
-  const ell = intactEllipse(annotation, spatialUnit(volume.hdr.xyzt_units).mm)
+  const ell = intactEllipse(annotation)
   if (ell) {
     // Bound the true curve, not its 64-gon: the gon falls short by
     // r(1 - cos(pi/64)), several voxels on a large shape. toVox is linear, so
@@ -664,7 +660,7 @@ export function computeAnnotationStats(
   }
 
   const area = isAreaGeometric
-    ? projectedArea(annotation, spatialUnit(volume.hdr.xyzt_units).mm) *
+    ? projectedArea(annotation) *
       tiltAreaScale(volume.matRAS, ax0, ax1, depthDim)
     : count * pixDim0 * pixDim1
   if (count === 0)

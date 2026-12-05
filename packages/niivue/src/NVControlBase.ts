@@ -281,7 +281,6 @@ import {
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
-  sceneUnit,
   shownFrame,
   volumeTR,
   warnMixedUnits,
@@ -3306,7 +3305,6 @@ export default class NiiVue extends EventTarget {
         shape.start,
         shape.end,
         width,
-        sceneUnit(this.model).mm,
       )
       // Selection puts a line's width handle at shape.width (2 when unset).
       const isLine = shape.type === 'line' || shape.type === 'arrow'

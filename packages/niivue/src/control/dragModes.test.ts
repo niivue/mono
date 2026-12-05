@@ -372,7 +372,6 @@ describe('a drag measurement through the real commit', () => {
         dimsRAS: [3, 20, 20, 20],
         pixDimsRAS: [1, 1, 1, 1],
         matRAS: mat4.transpose(mat4.create(), voxelToWorld),
-        hdr: { xyzt_units: 2 },
       },
     ] as never
     nv.model.tex2mm = voxelToWorld

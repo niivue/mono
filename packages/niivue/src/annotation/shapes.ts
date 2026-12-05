@@ -40,24 +40,22 @@ export function isBoxTool(tool: AnnotationTool): boolean {
 function generateEllipse(
   start: AnnotationPoint,
   end: AnnotationPoint,
-  min: number,
 ): PolygonWithHoles[] {
   const cx = (start.x + end.x) / 2
   const cy = (start.y + end.y) / 2
   const rx = Math.abs(end.x - start.x) / 2
   const ry = Math.abs(end.y - start.y) / 2
-  if (rx < min && ry < min) return []
+  if (rx < 0.25 && ry < 0.25) return []
   return ellipseRing(cx, cy, rx, ry)
 }
 
 function generateRectangle(
   start: AnnotationPoint,
   end: AnnotationPoint,
-  min: number,
 ): PolygonWithHoles[] {
   const dx = Math.abs(end.x - start.x)
   const dy = Math.abs(end.y - start.y)
-  if (dx < min && dy < min) return []
+  if (dx < 0.25 && dy < 0.25) return []
   const minX = Math.min(start.x, end.x)
   const minY = Math.min(start.y, end.y)
   const maxX = Math.max(start.x, end.x)
@@ -107,12 +105,11 @@ function generateArrow(
   start: AnnotationPoint,
   end: AnnotationPoint,
   width: number,
-  minLength: number,
 ): PolygonWithHoles[] {
   const dx = end.x - start.x
   const dy = end.y - start.y
   const len = Math.sqrt(dx * dx + dy * dy)
-  if (len < minLength) return []
+  if (len < 0.5) return []
   // Normalize direction
   const ux = dx / len
   const uy = dy / len
@@ -188,13 +185,12 @@ export function dragCorners(
 function generateCircle(
   start: AnnotationPoint,
   end: AnnotationPoint,
-  min: number,
 ): PolygonWithHoles[] {
   const constrained = constrainCircleEnd(start, end)
   const cx = (start.x + constrained.x) / 2
   const cy = (start.y + constrained.y) / 2
   const r = Math.abs(constrained.x - start.x) / 2
-  if (r < min) return []
+  if (r < 0.25) return []
   return ellipseRing(cx, cy, r, r)
 }
 
@@ -258,36 +254,29 @@ export function generatePolygonFromPoints(
   return [{ outer: points.map((p) => ({ x: p.x, y: p.y })), holes: [] }]
 }
 
-/**
- * A two-point shape's outline; nothing when it is too small to draw. The size
- * cutoffs are mm: on a metre volume (`mmPerUnit` 1000) they shrink to scene
- * units, so a shape of a few voxels is drawn. Other units keep them as is.
- */
 export function generateShape(
   tool: AnnotationTool,
   start: AnnotationPoint,
   end: AnnotationPoint,
   strokeWidth: number,
-  mmPerUnit = 1,
 ): PolygonWithHoles[] {
-  const min = mmPerUnit > 1 ? 0.25 / mmPerUnit : 0.25
   switch (tool) {
     case 'ellipse':
     case 'measureEllipse':
-      return generateEllipse(start, end, min)
+      return generateEllipse(start, end)
     case 'rectangle':
     case 'measureRect':
-      return generateRectangle(start, end, min)
+      return generateRectangle(start, end)
     case 'line':
-      return generateLine(start, end, strokeWidth, min)
+      return generateLine(start, end, strokeWidth)
     case 'measureLine':
       // Any nonzero length a measurement measures is kept, drawn or edited.
       return generateLine(start, end, strokeWidth, 0)
     case 'arrow':
-      return generateArrow(start, end, strokeWidth, 2 * min)
+      return generateArrow(start, end, strokeWidth)
     case 'circle':
     case 'measureCircle':
-      return generateCircle(start, end, min)
+      return generateCircle(start, end)
     case 'measurePoint':
     case 'text':
       // A dot of radius strokeWidth mm; 16 sides suffice at that size.
@@ -325,7 +314,6 @@ export function bidirectionalShortAxis(
 export function isAnnotationErased(
   ann: VectorAnnotation,
   strokeWidth = ann.style.strokeWidth,
-  mmPerUnit = 1,
 ): boolean {
   const { shape } = ann
   // Text is laid out from its end, whatever its polygons (MCP may give none).
@@ -335,7 +323,6 @@ export function isAnnotationErased(
     shape.start,
     shape.end,
     shape.width ?? strokeWidth,
-    mmPerUnit,
   )
   return (
     intact.length > 0 && JSON.stringify(intact) !== JSON.stringify(ann.polygons)

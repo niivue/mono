@@ -532,7 +532,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         if (done.polygons.length === 0 && done.shape?.type !== 'text')
           throw view.placeAnnotation
             ? new Error(
-                `The ${String(done.shape?.type)} from start to end is too small to draw.`,
+                `The ${String(done.shape?.type)} from start to end is too small to draw. The minimum size is in world units, about 0.25 across (0.5 long for an arrow), whatever the volume's unit, so a shape of a few voxels on a metre-unit volume is refused.`,
               )
             : missing()
         return done

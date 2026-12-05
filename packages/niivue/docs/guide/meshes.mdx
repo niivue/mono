@@ -60,7 +60,13 @@ Give a mesh scalar layers with `layers` in its load options, or later with
 `addMeshLayer(meshIndex, options)`. Layers composite in order, so put the
 background (curvature, say) first. Layers can come from FreeSurfer curv,
 SMP and STC files, and from MZ3, GIfTI, NIfTI or MGH files that hold
-per-vertex scalars.
+per-vertex scalars. A voxel volume (NIfTI, MGH, NRRD, ...) whose voxels
+are not one per vertex is sampled at each vertex, every frame, so a
+statistical map can be painted onto a surface in the same space. Of the
+8 voxels around a vertex, the one farthest from zero wins, so peaks and
+label values survive; NaN voxels (outside an SPM mask, say) are skipped.
+Vertices outside the volume, or with only NaN around them, read 0. An RGB
+volume is refused: it has no scalar per voxel.
 
 Layer options mirror volume overlays: `colormap`, `calMin`, `calMax`,
 `opacity`, `isColorbarVisible`, `isColormapInverted`, `isAdditiveBlend` and

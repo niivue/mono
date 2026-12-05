@@ -1,3 +1,80 @@
+## 1.0.0-rc.266 (2026-12-05)
+
+### Fixes
+
+- **ipyniivue:** one pending-request model for strict props; drawing mark cannot leak ([3d7f89ff](https://github.com/niivue/mono/commit/3d7f89ff))
+- a full drawing upload survives later strokes; widget saves see queued palettes ([d96368a5](https://github.com/niivue/mono/commit/d96368a5))
+- opacity joins the drawing upload key; widget skips superseded strict values ([5173ac77](https://github.com/niivue/mono/commit/5173ac77))
+- full drawing upload after a palette change; widget strict props in order ([44258b02](https://github.com/niivue/mono/commit/44258b02))
+- a label 'Draw' restyles drawings; ipyniivue strict props after queue ([eaad3c03](https://github.com/niivue/mono/commit/eaad3c03))
+- **niivue:** harden document load; one drawing LUT accessor ([cc7f12da](https://github.com/niivue/mono/commit/cc7f12da))
+- **niivue:** drawColormap setter accepts the default name it reports ([66820a20](https://github.com/niivue/mono/commit/66820a20))
+- **niivue:** a bad document setting cannot empty the viewer ([a913e86a](https://github.com/niivue/mono/commit/a913e86a))
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.253
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.265 (2026-12-05)
+
+### Fixes
+
+- **nv-mcp:** keep no-volume stats only for a rigidly moved outline measure ([a94f6aa5](https://github.com/niivue/mono/commit/a94f6aa5))
+- **nv-mcp:** drop a stale length on a no-volume resize; oblique move e2e ([a35fa530](https://github.com/niivue/mono/commit/a35fa530))
+- **niivue:** remeasure moved annotations; oblique SVG export ([aedc7eb4](https://github.com/niivue/mono/commit/aedc7eb4))
+- **niivue:** ignore an array ui.graph in a loaded document ([87a589c8](https://github.com/niivue/mono/commit/87a589c8))
+- **niivue:** default a non-object ui.graph and normalize meshThicknessOn2D on load ([4e5b3f8b](https://github.com/niivue/mono/commit/4e5b3f8b))
+- **niivue:** slice tolerance from the volume's real voxel axes ([44b2dbb8](https://github.com/niivue/mono/commit/44b2dbb8))
+- **niivue:** derive an annotation's slice anchor, never store it ([2c7061df](https://github.com/niivue/mono/commit/2c7061df))
+- **niivue:** one on-slice test for drawing, picking, stats and SVG export ([2c943377](https://github.com/niivue/mono/commit/2c943377))
+- **niivue:** normalize rulerUnits and null graph line keys on load ([a5cc6838](https://github.com/niivue/mono/commit/a5cc6838))
+- ⚠️  **niivue:** keep isDragDropEnabled on the controller only ([e687371c](https://github.com/niivue/mono/commit/e687371c))
+- **niivue:** clamp constructor options and documents like the setters ([daa7559b](https://github.com/niivue/mono/commit/daa7559b))
+- **niivue:** annotation slice tolerance is half a voxel along the tile depth ([1bffa649](https://github.com/niivue/mono/commit/1bffa649))
+- **niivue:** name document change events after their setters ([9ca64c74](https://github.com/niivue/mono/commit/9ca64c74))
+- **niivue:** share one scheduled render across busy and chunk-pump paths ([f7acebe2](https://github.com/niivue/mono/commit/f7acebe2))
+- **niivue:** keep one pending busy render retry per view ([69e6066c](https://github.com/niivue/mono/commit/69e6066c))
+
+### Breaking Changes
+
+- **niivue:** keep isDragDropEnabled on the controller only  ([e687371c](https://github.com/niivue/mono/commit/e687371c))
+  InteractionConfig no longer has isDragDropEnabled, and
+  documents no longer carry it.
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.252
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.264 (2026-12-04)
+
+### Features
+
+- **niivue:** store custom app data in documents ([697eae0c](https://github.com/niivue/mono/commit/697eae0c))
+- **niivue:** load complex NIfTI as its real part ([c1bfa36c](https://github.com/niivue/mono/commit/c1bfa36c))
+- **niivue:** color tracts by a voxel volume ([db6b02ae](https://github.com/niivue/mono/commit/db6b02ae))
+- **niivue:** sample a voxel volume onto a mesh layer ([ef15c668](https://github.com/niivue/mono/commit/ef15c668))
+
+### Fixes
+
+- **niivue:** address PR 938 audit ([a96a2c31](https://github.com/niivue/mono/commit/a96a2c31))
+
+### Thank You
+
+- neurolabusc
+- Taylor Hanayik @hanayik
+
 ## 1.0.0-rc.263 (2026-12-03)
 
 ### Fixes

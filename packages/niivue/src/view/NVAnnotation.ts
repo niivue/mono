@@ -7,6 +7,7 @@ import {
 import { type vec3, vec4 } from 'gl-matrix'
 import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
+  annotationAnchorMM,
   isOnSlice,
   mmToSlice2D,
   slice2DToMM,
@@ -59,24 +60,33 @@ function isInTile(x: number, y: number, ltwh: number[]): boolean {
 }
 
 /**
- * Get the anchor mm point for an annotation, used for isOnSlice checks.
- * Prefers the stored anchorMM (correct for sheared volumes), falls back
- * to slice2DToMM reconstruction (correct only for axis-aligned volumes).
+ * Half a voxel: along `planeNormal` (a slice's depth, so a shape shows on the
+ * one slice it was drawn on, as isOnSliceOf merges), else the largest voxel
+ * side (an in-plane distance).
  */
-function getAnchorMM(ann: VectorAnnotation): [number, number, number] | null {
-  if (ann.anchorMM) return ann.anchorMM
-  // Text is laid out from its end, not its dot's rim (off-plane on an oblique slice).
-  const pt =
-    ann.shape?.type === 'text' ? ann.shape.end : ann.polygons[0]?.outer[0]
-  if (!pt) return null
-  return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
-}
-
-export function computeTolerance(model: NVModel): number {
+export function computeTolerance(
+  model: NVModel,
+  planeNormal?: ArrayLike<number>,
+): number {
   const vol = model.getVolumes()[0]
   if (!vol?.pixDimsRAS) return 0.5
   const pd = vol.pixDimsRAS
-  return Math.max(pd[1], pd[2], pd[3]) * 0.5
+  const m = model.mm2tex
+  const dims = vol.dimsRAS
+  if (!planeNormal || !m || !dims) return Math.max(pd[1], pd[2], pd[3]) * 0.5
+  // Voxel index d = g·mm + c (g = row d of mm2tex times dims[d]) steps g·n per
+  // mm along n, so its layers lie 1/|g·n| apart; use the axis most along n.
+  let step = 0
+  let bestCos = -1
+  for (let d = 0; d < 3; d++) {
+    const g = [m[d], m[4 + d], m[8 + d]].map((v) => v * dims[d + 1])
+    const gn = Math.abs(
+      g[0] * planeNormal[0] + g[1] * planeNormal[1] + g[2] * planeNormal[2],
+    )
+    const cos = gn / Math.hypot(g[0], g[1], g[2])
+    if (cos > bestCos) [bestCos, step] = [cos, gn]
+  }
+  return 0.5 / step
 }
 
 const CURSOR_SEGMENTS = 32
@@ -86,7 +96,6 @@ function buildBrushCursor(
   screenSlices: SliceTile[],
   buildLine: BuildLineFn,
   strokeLines: LineData[],
-  tolerance: number,
 ): void {
   const cursor = model._annotationCursor
   if (!cursor) return
@@ -107,7 +116,7 @@ function buildBrushCursor(
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
-    if (!isOnSlice(mm, pn, pp, tolerance)) continue
+    if (!isOnSlice(mm, pn, pp, computeTolerance(model, pn))) continue
 
     // Generate circle points in mm-space on the slice plane
     const circleCanvas: [number, number][] = []
@@ -153,7 +162,6 @@ function buildSelectionHandles(
   fillIndices: number[],
   strokeLines: LineData[],
   startOffset: number,
-  tolerance: number,
   dpr: number,
 ): number {
   const sel = model._annotationSelection
@@ -162,7 +170,7 @@ function buildSelectionHandles(
   if (!ann?.shape || model.annotationIsHidden?.(ann)) return startOffset
   const handleSize = 4 * dpr // canvas pixels
   let offset = startOffset
-  const anchor = getAnchorMM(ann)
+  const anchor = annotationAnchorMM(ann)
   if (!anchor) return startOffset
 
   for (const [tileIndex, tile] of screenSlices.entries()) {
@@ -170,7 +178,7 @@ function buildSelectionHandles(
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
-    if (!isOnSlice(anchor, pn, pp, tolerance)) continue
+    if (!isOnSlice(anchor, pn, pp, computeTolerance(model, pn))) continue
     // A text box panned out of its tile is hidden (see projection): so are its handles.
     if (
       ann.shape.type === 'text' &&
@@ -271,10 +279,11 @@ export function buildAnnotation3DRenderData(
     // Compute plane equation for this annotation's slice to get correct depth
     let planeNormal: vec3 | null = null
     let planePoint: vec3 | null = null
-    if (frac2mm && mm2tex && ann.anchorMM) {
-      _anchorSrc[0] = ann.anchorMM[0]
-      _anchorSrc[1] = ann.anchorMM[1]
-      _anchorSrc[2] = ann.anchorMM[2]
+    const anchor = annotationAnchorMM(ann)
+    if (frac2mm && mm2tex && anchor) {
+      _anchorSrc[0] = anchor[0]
+      _anchorSrc[1] = anchor[1]
+      _anchorSrc[2] = anchor[2]
       vec4.transformMat4(_anchorTmp, _anchorSrc, mm2tex)
       const depthDim = sliceTypeDim(ann.sliceType)
       const plane = slicePlaneEquation(
@@ -409,7 +418,6 @@ export function buildAnnotationRenderData(
   font: RulerFont | undefined,
   dpr: number,
 ): AnnotationRenderData | null {
-  const tolerance = computeTolerance(model)
   const allFillVerts: number[] = []
   const allFillIndices: number[] = []
   const strokeLines: LineData[] = []
@@ -597,7 +605,7 @@ export function buildAnnotationRenderData(
   }
 
   // Brush cursor circle
-  buildBrushCursor(model, screenSlices, buildLine, strokeLines, tolerance)
+  buildBrushCursor(model, screenSlices, buildLine, strokeLines)
 
   // Selection handles for shape annotations
   buildSelectionHandles(
@@ -608,7 +616,6 @@ export function buildAnnotationRenderData(
     allFillIndices,
     strokeLines,
     vertexOffset,
-    tolerance,
     dpr,
   )
 
@@ -705,12 +712,12 @@ function projectAnnotations(
   if (annotations.length === 0) return shapes
   const unit = sceneUnit(model).label
   const cal = model.annotationCalibration
-  const tolerance = computeTolerance(model)
-  const anchors = annotations.map(getAnchorMM)
+  const anchors = annotations.map(annotationAnchorMM)
   for (const [tileIndex, tile] of screenSlices.entries()) {
     const plane = tilePlane(tile)
     if (!plane) continue
     const { mvp, ltwh, pn, pp } = plane
+    const tolerance = computeTolerance(model, pn)
     const project = (
       pt: AnnotationPoint,
       sliceType: number,

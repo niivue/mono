@@ -320,6 +320,8 @@ export type NVDocumentData = {
   slidePlane?: NVDocumentSlidePlane
   /** v10: definitions of colormaps registered at runtime, by name. */
   colormaps?: Record<string, ColorMap>
+  /** The app's own data (`nv.customData`): any JSON-serializable value. */
+  customData?: unknown
 }
 
 /**
@@ -742,6 +744,7 @@ export function serialize(
       policy,
     ),
     slidePlane,
+    customData: model.customData,
   }
   const colormaps = NVCmaps.customColormaps()
   // Each label volume saves the table it shows, which can differ from the
@@ -864,11 +867,7 @@ export function applySettingsToModel(
     sd.scaleMultiplier,
     model.scene.scaleMultiplier,
   )
-  model.scene.gamma = NVConstants.clampFinite(
-    scalar('gamma', s.gamma, sd.gamma, model.scene.gamma),
-    NVConstants.GAMMA_RANGE,
-    sd.gamma,
-  )
+  model.scene.gamma = scalar('gamma', s.gamma, sd.gamma, model.scene.gamma)
   model.scene.isClipPlaneCutaway = scalar(
     'isClipPlaneCutaway',
     s.isClipPlaneCutaway,
@@ -882,8 +881,11 @@ export function applySettingsToModel(
     def: readonly number[],
     target: { length: number; [i: number]: number },
   ): void => {
-    const src =
-      docVal ?? (fillModeFor('scene', key, fill) === 'current' ? null : def)
+    const src = Array.isArray(docVal)
+      ? docVal
+      : fillModeFor('scene', key, fill) === 'current'
+        ? null
+        : def
     if (!src) return
     for (let i = 0; i < target.length; i++) target[i] = src[i]
   }
@@ -901,7 +903,7 @@ export function applySettingsToModel(
     def: readonly number[],
     cur: number[],
   ): number[] =>
-    docVal
+    Array.isArray(docVal)
       ? [...docVal]
       : fillModeFor('scene', key, fill) === 'current'
         ? cur
@@ -934,49 +936,16 @@ export function applySettingsToModel(
     model.volume,
     fillGroup('volume', model.volume, C.VOLUME_DEFAULTS, doc.volume, fill),
   )
-  // A document bypasses the setters, so apply their clamps here.
-  model.layout.inset = C.normalizeInset(model.layout.inset)
-  model.layout.rotation2D = C.normalizeRotation2D(model.layout.rotation2D)
-  model.layout.sliceAlignment = C.normalizeSliceAlignment(
-    model.layout.sliceAlignment,
-  )
-  C.clampRulerSizes(model.ui)
-  model.volume.sampleRate = C.clampSampleRate(model.volume.sampleRate)
-  model.volume.renderMode = C.normalizeVolumeRenderMode(model.volume.renderMode)
-  const v = model.volume
-  v.lodBrightnessCompensation = C.clampFinite(
-    v.lodBrightnessCompensation,
-    C.LOD_BRIGHTNESS_RANGE,
-    C.VOLUME_DEFAULTS.lodBrightnessCompensation,
-  )
-  v.lodOpacityCompensation = C.clampFinite(
-    v.lodOpacityCompensation,
-    C.LOD_OPACITY_RANGE,
-    C.VOLUME_DEFAULTS.lodOpacityCompensation,
-  )
-  v.gradientOpacity = C.clampFinite(
-    v.gradientOpacity,
-    [0, 1],
-    C.VOLUME_DEFAULTS.gradientOpacity,
-  )
-  v.silhouette = C.clampFinite(
-    v.silhouette,
-    [0, 1],
-    C.VOLUME_DEFAULTS.silhouette,
-  )
-  // A document from another release may lack newer keys.
-  v.cinematic = C.clampCinematicOptions(v.cinematic)
   Object.assign(
     model.mesh,
     fillGroup('mesh', model.mesh, C.MESH_DEFAULTS, doc.mesh, fill),
   )
-  // A document bypasses the setters, so apply their clamp here.
-  model.mesh.xRay = C.clampFinite(model.mesh.xRay, [0, 1], C.MESH_DEFAULTS.xRay)
-  model.mesh.crosscutWidth = C.clampCrosscutWidth(model.mesh.crosscutWidth)
   Object.assign(
     model.draw,
     fillGroup('draw', model.draw, C.DRAW_DEFAULTS, doc.draw, fill),
   )
+  // A document bypasses the setters, so apply their clamps here.
+  C.normalizeSettings(model)
   Object.assign(
     model.interaction,
     fillGroup(
@@ -1018,8 +987,12 @@ export function applyDocumentToModel(
     model.clipPlanes[i] = clipPlanes[i]
   }
 
-  // Restore annotations (v7+); clear if not present to avoid stale state
-  model.annotations = doc.annotations ?? []
+  // Restore annotations (v7+); clear if not present to avoid stale state. The
+  // scene is already cleared, so a malformed list or entry must not throw.
+  model.annotations = Array.isArray(doc.annotations)
+    ? doc.annotations.filter((a) => a && typeof a === 'object')
+    : []
+  model.customData = doc.customData
 
   // Restore signals (data is embedded, so no async fetch is needed). Route each
   // through addSignal so unique-id handling and graph-cache invalidation run (a
@@ -1027,7 +1000,13 @@ export function applyDocumentToModel(
   // the new signal set). Reset the cursor AND the zoom/pan window so a window
   // from the previous scene isn't clamped onto the restored graph.
   model.signals = []
-  for (const sig of doc.signals ?? []) model.addSignal(reconstructSignal(sig))
+  for (const sig of Array.isArray(doc.signals) ? doc.signals : []) {
+    try {
+      model.addSignal(reconstructSignal(sig))
+    } catch (err) {
+      log.warn('Failed to load signal:', err)
+    }
+  }
   model.signalCursorX = null
   model.signalViewWindow = null
 

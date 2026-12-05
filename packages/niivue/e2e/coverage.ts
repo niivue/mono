@@ -33,8 +33,10 @@ export const coverageOptions: CoverageReportOptions = {
     const { pathname } = new URL(entry.url)
     return pathname.startsWith('/src/') || pathname.startsWith('/assets/')
   },
-  // Dependencies a build inlines into NiiVue's chunks.
-  sourceFilter: (sourcePath) => !sourcePath.includes('node_modules'),
+  // Dependencies a build inlines into NiiVue's chunks, and nv-mcp's handler
+  // (built as an entry for one spec; its `src/` paths would pose as NiiVue's).
+  sourceFilter: (sourcePath) =>
+    !sourcePath.includes('node_modules') && !sourcePath.includes('/nv-mcp/'),
   // To the path Bun's lcov uses (`src/x.ts`), so the two merge file by file.
   // A build's maps name `../src/x.ts`; the dev server's name the bare file,
   // relative to the module URL (`localhost-5273/src/dir/x.ts`, its distFile).

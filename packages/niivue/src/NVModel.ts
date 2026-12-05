@@ -108,6 +108,8 @@ export default class NVModel {
   private _assocCache: { key: string; data: GraphData } | null = null
   clipPlanes: number[]
   annotations: VectorAnnotation[]
+  /** The app's own data, saved in documents; NiiVue never reads it. */
+  customData: unknown
 
   // --- Drawing volume (internal) ---
   drawingVolume: NVImage | null
@@ -347,36 +349,29 @@ export default class NVModel {
       ...(options.rulerUnits !== undefined && {
         rulerUnits: options.rulerUnits,
       }),
-      ...((options.graphNormalizeValues !== undefined ||
-        options.graphIsRangeCalMinMax !== undefined ||
-        options.graphShowVolumeTimecourse !== undefined ||
-        options.graphLineWidth !== undefined ||
-        options.graphLineAlpha !== undefined ||
-        options.graphAutoResetView !== undefined) && {
-        graph: {
-          ...NVConstants.UI_DEFAULTS.graph,
-          ...(options.graphNormalizeValues !== undefined && {
-            normalizeValues: options.graphNormalizeValues,
-          }),
-          ...(options.graphIsRangeCalMinMax !== undefined && {
-            isRangeCalMinMax: options.graphIsRangeCalMinMax,
-          }),
-          ...(options.graphShowVolumeTimecourse !== undefined && {
-            showVolumeTimecourse: options.graphShowVolumeTimecourse,
-          }),
-          ...(options.graphLineWidth !== undefined && {
-            lineWidth: options.graphLineWidth,
-          }),
-          ...(options.graphLineAlpha !== undefined && {
-            lineAlpha: options.graphLineAlpha,
-          }),
-          ...(options.graphAutoResetView !== undefined && {
-            autoResetView: options.graphAutoResetView,
-          }),
-        },
-      }),
+      // Always a copy: the setters write into it, and UI_DEFAULTS.graph is shared.
+      graph: {
+        ...NVConstants.UI_DEFAULTS.graph,
+        ...(options.graphNormalizeValues !== undefined && {
+          normalizeValues: options.graphNormalizeValues,
+        }),
+        ...(options.graphIsRangeCalMinMax !== undefined && {
+          isRangeCalMinMax: options.graphIsRangeCalMinMax,
+        }),
+        ...(options.graphShowVolumeTimecourse !== undefined && {
+          showVolumeTimecourse: options.graphShowVolumeTimecourse,
+        }),
+        ...(options.graphLineWidth !== undefined && {
+          lineWidth: options.graphLineWidth,
+        }),
+        ...(options.graphLineAlpha !== undefined && {
+          lineAlpha: options.graphLineAlpha,
+        }),
+        ...(options.graphAutoResetView !== undefined && {
+          autoResetView: options.graphAutoResetView,
+        }),
+      },
     }
-    NVConstants.clampRulerSizes(this.ui)
     // Volume — flat options mapped to volume group
     this.volume = {
       ...NVConstants.VOLUME_DEFAULTS,
@@ -516,9 +511,6 @@ export default class NVModel {
       ...(options.isLegendToggleEnabled !== undefined && {
         isLegendToggleEnabled: options.isLegendToggleEnabled,
       }),
-      ...(options.isDragDropEnabled !== undefined && {
-        isDragDropEnabled: options.isDragDropEnabled,
-      }),
       ...(options.wheelZoomAnchor !== undefined && {
         wheelZoomAnchor: options.wheelZoomAnchor,
       }),
@@ -575,8 +567,10 @@ export default class NVModel {
         isVisibleIn3D: options.annotationIsVisibleIn3D,
       }),
     }
+    NVConstants.normalizeSettings(this)
     this.drawingVolume = null
     this.annotations = []
+    this.customData = undefined
     this.meshes = []
     this.volumes = []
     this.signals = []

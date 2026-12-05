@@ -179,6 +179,10 @@ function classifyType(t: Type): ClassifyResult {
   if (t.isBoolean() || t.isBooleanLiteral()) {
     return { ok: true, traitlet: { kind: 'Bool' }, tsText }
   }
+  // `unknown` marks app-owned JSON (customData): any JSON value syncs as is.
+  if (t.isUnknown()) {
+    return { ok: true, traitlet: { kind: 'Any' }, tsText }
+  }
   if (t.isNumber() || t.isNumberLiteral()) {
     return { ok: true, traitlet: { kind: 'Float' }, tsText }
   }
@@ -481,7 +485,8 @@ for (const [name, getter] of getters) {
     pyTraitlet: cls.traitlet,
     hasGetter: true,
     hasSetter: !!setter,
-    doc: extractDoc(setter ?? getter),
+    // NiiVue documents most accessors on the getter.
+    doc: (setter && extractDoc(setter)) ?? extractDoc(getter),
   }
   if (setter) properties.push(desc)
   else readonlyProperties.push(desc)
@@ -1260,8 +1265,14 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('')
   lines.push('// Constructor-only options that NiiVue exposes as getters,')
   lines.push('// not setters. Python can still pass them before attach.')
+  lines.push(
+    '// Options whose setter throws on a bad value, such as a colormap',
+  )
+  lines.push('// a queued add_colormap registers, are set after the commands')
+  lines.push('// queued before them, and a failure only warns.')
+  lines.push('const STRICT_PROPS = new Set(["drawColormap"])')
   lines.push('const CONSTRUCTOR_PROPS = [')
-  lines.push('  ...PROPS_RW,')
+  lines.push('  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),')
   lines.push('  ["backend", "backend"],')
   lines.push(']')
   lines.push('')
@@ -1355,7 +1366,11 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('const TJS_TYPED_MAX = 1024')
   lines.push('const TJS_ARRAY_MAX = 4096')
-  lines.push('const toJsonSafe = (v, seen) => {')
+  lines.push(
+    "// `full` (trait sync, not events) keeps long arrays: an app's customData",
+  )
+  lines.push("// is the user's own value, not a payload to trim.")
+  lines.push('const toJsonSafe = (v, seen, full = false) => {')
   lines.push('  if (v == null) return v')
   lines.push('  const t = typeof v')
   lines.push(
@@ -1365,7 +1380,9 @@ function emitJs(api: ApiDescriptor): string {
     '  if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)',
   )
   lines.push('  if (ArrayBuffer.isView(v)) {')
-  lines.push('    return v.length <= TJS_TYPED_MAX ? Array.from(v) : null')
+  lines.push(
+    '    return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null',
+  )
   lines.push('  }')
   lines.push('  if (t !== "object") return v')
   lines.push(
@@ -1383,12 +1400,12 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  if (seen.has(v)) return null')
   lines.push('  seen.add(v)')
   lines.push('  if (Array.isArray(v)) {')
-  lines.push('    if (v.length > TJS_ARRAY_MAX) return null')
-  lines.push('    return v.map((x) => toJsonSafe(x, seen))')
+  lines.push('    if (!full && v.length > TJS_ARRAY_MAX) return null')
+  lines.push('    return v.map((x) => toJsonSafe(x, seen, full))')
   lines.push('  }')
   lines.push('  const out = {}')
   lines.push(
-    '  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen)',
+    '  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full)',
   )
   lines.push('  return out')
   lines.push('}')
@@ -1934,10 +1951,46 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // mount so changes set during cold start are applied as soon')
   lines.push('  // as `nv` is attached.')
   lines.push('  const observers = []')
-  lines.push('  for (const [jsName, pyName] of PROPS_RW) {')
-  lines.push('    const handler = async () => {')
+  lines.push(
+    "  // A strict prop's latest Python request not yet applied. Requests are",
+  )
+  lines.push(
+    '  // queued in notification order: after commands already received (an',
+  )
+  lines.push(
+    '  // add_colormap it may name), before later ones, which see it; a',
+  )
+  lines.push(
+    '  // superseded one still reaches the viewer. While one is pending the',
+  )
+  lines.push(
+    '  // mirror leaves the trait alone, so viewer changes cannot replace it',
+  )
+  lines.push(
+    "  // (their change events, a superseded value's too, still reach Python).",
+  )
+  lines.push('  state.pending = {}')
+  lines.push('  state.requestStrict = (jsName, v) => {')
+  lines.push('    const request = { v }')
+  lines.push('    state.pending[jsName] = request')
+  lines.push('    state.commandQueue = state.commandQueue.then(async () => {')
   lines.push('      await state.mountedPromise')
-  lines.push('      const v = model.get(pyName)')
+  lines.push(
+    '      if (state.pending[jsName] === request) delete state.pending[jsName]',
+  )
+  lines.push('      try {')
+  lines.push('        if (state.nv[jsName] !== v) state.nv[jsName] = v')
+  lines.push('      } catch (err) {')
+  lines.push(
+    '        console.warn("ipyniivue: failed to set " + jsName + ":", err)',
+  )
+  lines.push('      }')
+  lines.push('    }).catch((err) => {')
+  lines.push("      console.error('ipyniivue: command queue error:', err)")
+  lines.push('    })')
+  lines.push('  }')
+  lines.push('  for (const [jsName, pyName] of PROPS_RW) {')
+  lines.push('    const apply = (v) => {')
   lines.push('      try {')
   lines.push('        const nv = state.nv')
   lines.push('        if (nv && nv[jsName] !== v) {')
@@ -1954,11 +2007,20 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push('    const handler = async () => {')
+  lines.push('      if (state.fromViewer) return')
+  lines.push(
+    '      if (STRICT_PROPS.has(jsName)) return state.requestStrict(jsName, model.get(pyName))',
+  )
+  lines.push('      await state.mountedPromise')
+  lines.push('      apply(model.get(pyName))')
+  lines.push('    }')
   lines.push('    model.on("change:" + pyName, handler)')
   lines.push('    observers.push([pyName, handler])')
   lines.push('  }')
   lines.push('')
   lines.push('  // NiiVue event listeners: JS-to-Python.')
+  lines.push('  const RW_PY_NAME = new Map(PROPS_RW)')
   lines.push('  const evtListeners = []')
   lines.push('  for (const eventName of EVENTS) {')
   lines.push('    if (SKIP_EVENT_FORWARDING.has(eventName)) continue')
@@ -1970,6 +2032,25 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      // first so a Python handler reads the new values.')
   lines.push('      syncReadOnlyProperties()')
+  lines.push(
+    '      // Mirror a viewer-side property change (document load, mouse) into',
+  )
+  lines.push(
+    "      // its trait; sendToPython's save_changes flushes it. fromViewer keeps",
+  )
+  lines.push(
+    '      // the observer from writing the JSON copy back into NiiVue.',
+  )
+  lines.push(
+    '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
+  )
+  lines.push('      if (rw && !state.pending[e.detail.property]) {')
+  lines.push('        state.fromViewer = true')
+  lines.push(
+    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}',
+  )
+  lines.push('        state.fromViewer = false')
+  lines.push('      }')
   lines.push('      sendToPython({ kind: "event", name: eventName, detail })')
   lines.push('    }')
   lines.push('    state.nv.addEventListener(eventName, handler)')
@@ -2063,17 +2144,68 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  if (!state.hasAttached) {')
   lines.push('    await nv.attachToCanvas(canvas)')
   lines.push('    state.hasAttached = true')
-  lines.push("    // Seed Python with NiiVue's actual current values.")
-  lines.push('    for (const [jsName, pyName] of [...PROPS_RW, ...PROPS_RO]) {')
+  lines.push(
+    '    // A value Python set before display wins: the constructor ignores',
+  )
+  lines.push('    // options it does not know (customData, slideTool, ...).')
+  lines.push('    for (const [jsName, pyName] of PROPS_RW) {')
+  lines.push('      const v = model.get(pyName)')
+  lines.push(
+    '      // forceDevicePixelRatio is a deprecated alias whose trait goes stale',
+  )
+  lines.push(
+    '      // when Python sets device_pixel_ratio; applied last, it would win.',
+  )
+  lines.push(
+    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue',
+  )
+  lines.push(
+    '      // A strict value set before display, unless a notification queued it.',
+  )
+  lines.push('      if (STRICT_PROPS.has(jsName)) {')
+  lines.push(
+    '        if (!state.pending[jsName]) state.requestStrict(jsName, v)',
+  )
+  lines.push('        continue')
+  lines.push('      }')
   lines.push('      try {')
-  lines.push('        const v = nv[jsName]')
-  lines.push('        if (v !== undefined) model.set(pyName, toJsonSafe(v))')
+  lines.push(
+    '        if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v',
+  )
   lines.push('      } catch (err) {')
   lines.push(
-    '        console.warn("ipyniivue: failed to seed " + pyName + ":", err)',
+    '        console.warn("ipyniivue: failed to set " + jsName + ":", err)',
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push(
+    "    // Seed Python with NiiVue's actual current values (RW in full, as",
+  )
+  lines.push(
+    '    // the change mirror does). fromViewer: a seeded default is not a',
+  )
+  lines.push(
+    '    // Python request (it would replay over a queued document load).',
+  )
+  lines.push('    state.fromViewer = true')
+  lines.push(
+    '    for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {',
+  )
+  lines.push('      for (const [jsName, pyName] of props) {')
+  lines.push('        if (state.pending[jsName]) continue')
+  lines.push('        try {')
+  lines.push('          const v = nv[jsName]')
+  lines.push(
+    '          if (v !== undefined) model.set(pyName, toJsonSafe(v, undefined, full))',
+  )
+  lines.push('        } catch (err) {')
+  lines.push(
+    '          console.warn("ipyniivue: failed to seed " + pyName + ":", err)',
+  )
+  lines.push('        }')
+  lines.push('      }')
+  lines.push('    }')
+  lines.push('    state.fromViewer = false')
   lines.push('    if (state.mountedResolve) {')
   lines.push('      state.mountedResolve()')
   lines.push('      state.mountedResolve = null')

@@ -470,6 +470,22 @@ export function viewportHandlers(host: NiiVueHost): Handlers {
       }
     },
 
+    get_custom_data() {
+      if (!('customData' in view))
+        throw new Error("This page's NiiVue has no custom data.")
+      return { customData: view.customData ?? null }
+    },
+
+    set_custom_data(params: Params) {
+      if (!('customData' in view))
+        throw new Error("This page's NiiVue has no custom data.")
+      const clear = params.clear === true
+      if (!clear && params.value === undefined)
+        throw new Error('set_custom_data needs a value, or clear.')
+      view.customData = clear ? undefined : params.value
+      return { customData: view.customData ?? null }
+    },
+
     async load_document(params: Params) {
       host.beforeAnswer?.()
       if (!view.loadDocument)

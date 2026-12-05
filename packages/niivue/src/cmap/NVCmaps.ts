@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { DRAW_DEFAULTS } from '@/NVConstants'
 import type { ColorMap, LUT } from '@/NVTypes'
 import { lutModules } from './luts/_registry'
 
@@ -114,7 +115,7 @@ export function makeLabelLut(
 }
 
 /* --------------- JSON LUTs (listed in ./luts/_registry.ts) --------------- */
-type LutDef = {
+export type LutDef = {
   R: number[]
   G: number[]
   B: number[]
@@ -142,6 +143,8 @@ const CINEMATIC_KEYS = [
   'normalize',
 ] as const
 let _lutIndex: Map<string, LutDef> | null = null
+// draw.json as loaded, kept when a document re-registers 'Draw'.
+let _bundledDraw: LutDef
 
 function buildLutIndex(): Map<string, LutDef> {
   if (_lutIndex) return _lutIndex
@@ -193,6 +196,7 @@ function buildLutIndex(): Map<string, LutDef> {
   // over a volume's full ID range. This 0..255 entry is what lists, drawings
   // and lookups see.
   map.set('Random', randomLabels(0, 255))
+  _bundledDraw = map.get('Draw') as LutDef
   _lutIndex = map
   return _lutIndex
 }
@@ -444,6 +448,19 @@ export function addColormap(
   cmap: Pick<ColorMap, 'R' | 'G' | 'B'> &
     Partial<Omit<ColorMap, 'R' | 'G' | 'B'>>,
 ): string {
+  const entry = colormapEntry(name, cmap)
+  const canonical = canonicalName(name)
+  buildLutIndex().set(canonical, entry)
+  _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
+  return canonical
+}
+
+/** `addColormap`'s checks and stored entry, without registering it. */
+export function colormapEntry(
+  name: string,
+  cmap: Pick<ColorMap, 'R' | 'G' | 'B'> &
+    Partial<Omit<ColorMap, 'R' | 'G' | 'B'>>,
+): LutDef {
   const R = cmap.R.map(Number)
   const G = cmap.G.map(Number)
   const B = cmap.B.map(Number)
@@ -492,8 +509,6 @@ export function addColormap(
         `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_GENERATED_LABELS}`,
       )
   }
-  const canonical = canonicalName(name)
-  const map = buildLutIndex()
   const entry: LutDef = { R, G, B, A, I }
   if (Array.isArray(cmap.labels)) entry.labels = cmap.labels.slice()
   // Same rule as bundled LUTs: min = max means "no window".
@@ -510,9 +525,7 @@ export function addColormap(
       Object.assign(entry, { [key]: structuredClone(cmap[key]) })
     }
   }
-  map.set(canonical, entry)
-  _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
-  return canonical
+  return entry
 }
 
 // How many times each canonical name has been (re)registered by addColormap.
@@ -530,10 +543,24 @@ export function colormapKey(name?: string): string {
   return `${name}#${_revisions.get(canonical) ?? 0}`
 }
 
-/** Whether a drawing can use `name`: a label colormap with IDs 0..255. */
+// The default drawing colormap is always usable: shadowed by a table a
+// drawing cannot use, it shows the bundled one (drawingColorMap).
+const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
+
+/** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
 export function isDrawingColormap(name: string): boolean {
+  const canonical = canonicalName(name)
+  const def = buildLutIndex().get(canonical)
+  return canonical === DEFAULT_DRAW || (!!def && isDrawingDef(def))
+}
+
+/**
+ * The table a drawing set to `name` shows: `name`'s when a drawing can use it,
+ * else the bundled Draw table (the default, shadowed by another kind).
+ */
+export function drawingColorMap(name: string): ColorMap {
   const def = buildLutIndex().get(canonicalName(name))
-  return !!def && isDrawingDef(def)
+  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
 }
 
 function isDrawingDef(def: LutDef): boolean {
@@ -544,7 +571,7 @@ function isDrawingDef(def: LutDef): boolean {
 export function drawingColormapNames(): string[] {
   const map = buildLutIndex()
   return Array.from(map.entries())
-    .filter(([, def]) => isDrawingDef(def))
+    .filter(([name, def]) => name === DEFAULT_DRAW || isDrawingDef(def))
     .map(([name]) => name)
     .sort()
 }

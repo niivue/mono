@@ -222,6 +222,25 @@ keeps read-only traitlets such as `colormaps`, `volume_transforms`,
 and `selected_annotation` aligned with the live scene instead of
 only reflecting the initial render seed.
 
+### Read-write properties
+
+`PROPS_RW` traits sync both ways:
+
+- Python to JS: a `change:<trait>` observer sets the NiiVue property
+  once mounted.
+- First attach: every non-null RW trait is set on NiiVue unless it
+  already matches (JSON), because the constructor ignores options it
+  does not know (`customData`, `slideTool`, ...). Then RW and RO values
+  are seeded back into Python.
+- JS to Python: a NiiVue `change` event for an RW property (a document
+  load, say) writes the getter's value into its trait, flushed by that
+  event's `sendToPython`. `state.fromViewer` stops the observer writing
+  that copy back. A property NiiVue changes without a `change` event
+  stays stale in Python.
+- RW trait sync calls `toJsonSafe(v, undefined, true)`: no array caps,
+  since `customData` is the user's own value. Events and RO sync keep
+  the caps.
+
 ### anywidget lifecycle gotchas
 
 - `initialize(model)` runs once per Python instance. Do model-level

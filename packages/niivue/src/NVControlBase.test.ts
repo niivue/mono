@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
 import NVControlBase from './NVControlBase'
+import * as NVDocument from './NVDocument'
 import type { NVMesh as NVMeshType } from './NVTypes'
+import { documentFile } from './testing/headless'
 import { createNiftiArray } from './volume/utils'
 import { NVWorker } from './workers/NVWorker'
 
@@ -243,4 +245,16 @@ describe('broadcastTo', () => {
       Array.from(a.getCrosshairPos()),
     )
   })
+})
+
+test('an old document carrying interaction.isDragDropEnabled leaves the controller value', async () => {
+  const nv = new NiiVue()
+  const doc = NVDocument.deserialize(nv.serializeDocument())
+  const old = {
+    ...doc,
+    interaction: { ...doc.interaction, isDragDropEnabled: false },
+  }
+  await nv.loadDocument(documentFile(JSON.stringify(old), 'old.nvd'))
+  expect(nv.isDragDropEnabled).toBe(true)
+  expect(nv.model.interaction).not.toHaveProperty('isDragDropEnabled')
 })

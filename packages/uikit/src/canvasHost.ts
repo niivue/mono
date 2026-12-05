@@ -54,7 +54,21 @@ export class UIKitCanvasHost implements UIKitHost {
     } catch {
       this.observer.observe(canvas) // Safari has no device-pixel-content-box
     }
+    if (gl) {
+      canvas.addEventListener('webglcontextlost', this.onContextLost)
+      canvas.addEventListener('webglcontextrestored', this.onContextRestored)
+    }
   }
+
+  // preventDefault is what makes the browser restore the context. The
+  // renderers rebuild their own resources on the next draw (shared.ts).
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault()
+    cancelAnimationFrame(this.raf)
+    this.raf = 0
+  }
+
+  private readonly onContextRestored = (): void => this.drawScene()
 
   /** Get the context (WebGPU: adapter, device, configured canvas) and draw once. */
   static async create(
@@ -121,6 +135,12 @@ export class UIKitCanvasHost implements UIKitHost {
     cancelAnimationFrame(this.raf)
     this.observer.disconnect()
     this.renderers.length = 0
+    // Before loseContext, which would otherwise ask for a restore.
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.removeEventListener(
+      'webglcontextrestored',
+      this.onContextRestored,
+    )
     this.gl?.getExtension('WEBGL_lose_context')?.loseContext()
     this.gpu?.device.destroy()
   }
@@ -140,6 +160,7 @@ export class UIKitCanvasHost implements UIKitHost {
     const { width, height } = this.canvas
     const [r, g, b, a] = this.options.clearColor ?? [0.05, 0.05, 0.08, 1]
     const { gl, gpu } = this
+    if (gl?.isContextLost()) return
     let handle: UIKitBackendHandle
     let finish: () => void
     if (gl) {

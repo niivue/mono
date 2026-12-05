@@ -179,7 +179,10 @@ export const LAYER_SCHEMAS = {
         }),
       )
       .optional()
-      .describe('Overlays on the mesh to load with it.'),
+      .describe(
+        'Overlays on the mesh to load with it. A voxel volume is sampled at each vertex; on a tract ' +
+          'it becomes the per-vertex scalar named after it.',
+      ),
   },
   list_meshes: { ...TAB_ARG },
   set_mesh: {
@@ -413,7 +416,8 @@ export function registerLayerTools(
     title: 'Overlay a layer on a mesh',
     description:
       'Loads a per-vertex overlay (a statistical map, a curvature, an annotation) from an address ' +
-      'onto a mesh, with its colormap and window. Reports the mesh with its layers.',
+      'onto a mesh, with its colormap and window. A voxel volume in the same space as the mesh is ' +
+      'sampled at each vertex. Reports the mesh with its layers.',
     inputSchema: LAYER_SCHEMAS.add_mesh_layer,
     lead: named('mesh', 'Changed'),
   })

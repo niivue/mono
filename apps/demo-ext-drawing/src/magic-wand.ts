@@ -64,6 +64,8 @@ thresholdModeSelect.onchange = () => {
 modeSelect.onchange = () => {
   const isWand = modeSelect.value === 'wand'
   wandParams.style.display = isWand ? 'flex' : 'none'
+  ++drawingGen // a pending fill must not land over pen strokes
+  clearPreview()
   nv.drawIsEnabled = !isWand
   if (isWand) {
     snapshotCommitted()
@@ -122,6 +124,7 @@ undoBtn.onclick = () => {
   snapshotCommitted()
   if (wandShared && committedBitmap) wandShared.updateCommitted(committedBitmap)
   clearPreview()
+  status.textContent = 'Undone.'
 }
 
 clearBtn.onclick = () => {
@@ -156,7 +159,7 @@ let shownPreview: Uint8Array | null = null
 // Applied fills run one at a time, each from the fill before it.
 let fillQueue = Promise.resolve()
 let pendingFills = 0
-// Raised when Clear or Undo replaces the drawing: a fill begun before is stale.
+// Raised by Clear, Undo and mode switches: a fill begun before is stale.
 let drawingGen = 0
 
 function snapshotCommitted() {

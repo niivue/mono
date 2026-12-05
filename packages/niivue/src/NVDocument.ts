@@ -867,11 +867,7 @@ export function applySettingsToModel(
     sd.scaleMultiplier,
     model.scene.scaleMultiplier,
   )
-  model.scene.gamma = NVConstants.clampFinite(
-    scalar('gamma', s.gamma, sd.gamma, model.scene.gamma),
-    NVConstants.GAMMA_RANGE,
-    sd.gamma,
-  )
+  model.scene.gamma = scalar('gamma', s.gamma, sd.gamma, model.scene.gamma)
   model.scene.isClipPlaneCutaway = scalar(
     'isClipPlaneCutaway',
     s.isClipPlaneCutaway,
@@ -937,49 +933,16 @@ export function applySettingsToModel(
     model.volume,
     fillGroup('volume', model.volume, C.VOLUME_DEFAULTS, doc.volume, fill),
   )
-  // A document bypasses the setters, so apply their clamps here.
-  model.layout.inset = C.normalizeInset(model.layout.inset)
-  model.layout.rotation2D = C.normalizeRotation2D(model.layout.rotation2D)
-  model.layout.sliceAlignment = C.normalizeSliceAlignment(
-    model.layout.sliceAlignment,
-  )
-  C.clampRulerSizes(model.ui)
-  model.volume.sampleRate = C.clampSampleRate(model.volume.sampleRate)
-  model.volume.renderMode = C.normalizeVolumeRenderMode(model.volume.renderMode)
-  const v = model.volume
-  v.lodBrightnessCompensation = C.clampFinite(
-    v.lodBrightnessCompensation,
-    C.LOD_BRIGHTNESS_RANGE,
-    C.VOLUME_DEFAULTS.lodBrightnessCompensation,
-  )
-  v.lodOpacityCompensation = C.clampFinite(
-    v.lodOpacityCompensation,
-    C.LOD_OPACITY_RANGE,
-    C.VOLUME_DEFAULTS.lodOpacityCompensation,
-  )
-  v.gradientOpacity = C.clampFinite(
-    v.gradientOpacity,
-    [0, 1],
-    C.VOLUME_DEFAULTS.gradientOpacity,
-  )
-  v.silhouette = C.clampFinite(
-    v.silhouette,
-    [0, 1],
-    C.VOLUME_DEFAULTS.silhouette,
-  )
-  // A document from another release may lack newer keys.
-  v.cinematic = C.clampCinematicOptions(v.cinematic)
   Object.assign(
     model.mesh,
     fillGroup('mesh', model.mesh, C.MESH_DEFAULTS, doc.mesh, fill),
   )
-  // A document bypasses the setters, so apply their clamp here.
-  model.mesh.xRay = C.clampFinite(model.mesh.xRay, [0, 1], C.MESH_DEFAULTS.xRay)
-  model.mesh.crosscutWidth = C.clampCrosscutWidth(model.mesh.crosscutWidth)
   Object.assign(
     model.draw,
     fillGroup('draw', model.draw, C.DRAW_DEFAULTS, doc.draw, fill),
   )
+  // A document bypasses the setters, so apply their clamps here.
+  C.normalizeSettings(model)
   Object.assign(
     model.interaction,
     fillGroup(

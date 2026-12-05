@@ -84,10 +84,13 @@ import {
   clampCinematicOptions,
   clampCrosscutWidth,
   clampFinite,
+  clampPenSize,
   clampRulerSize,
   clampSampleRate,
+  clampUnit,
   DRAG_MODE,
   GAMMA_RANGE,
+  GRAPH_LINE_WIDTH_RANGE,
   LOD_BRIGHTNESS_RANGE,
   LOD_OPACITY_RANGE,
   lodGammaExponent,
@@ -97,10 +100,12 @@ import {
   normalizeInset,
   normalizeRotation2D,
   normalizeSliceAlignment,
+  normalizeThicknessOn2D,
   normalizeVolumeRenderMode,
   type OVERLAY_ALPHA_BLEND,
   type OVERLAY_COLOR_BLEND,
   type PEN_SHAPE,
+  RULER_UNITS,
   SCENE_DEFAULTS,
   SLICE_TYPE,
   sliceTypeDim,
@@ -2028,7 +2033,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerUnits
   }
   set rulerUnits(v: RulerUnits) {
-    if (!['auto', 'nm', 'um', 'mm', 'cm'].includes(v)) {
+    if (!RULER_UNITS.includes(v)) {
       log.warn(`rulerUnits: unknown unit '${v}'`)
       return
     }
@@ -2073,7 +2078,7 @@ export default class NiiVue extends EventTarget {
   set graphLineWidth(v: number) {
     // Clamp to a finite, sane range so NaN/Infinity/negatives can't reach the
     // line buffer as an infinite/NaN thickness.
-    const clamped = Number.isFinite(v) ? Math.max(0, Math.min(8, v)) : 1
+    const clamped = clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1)
     this.model.ui.graph.lineWidth = clamped
     this.emit('change', { property: 'graphLineWidth', value: clamped })
     this.drawScene()
@@ -2087,7 +2092,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineAlpha ?? 1
   }
   set graphLineAlpha(v: number) {
-    const clamped = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1
+    const clamped = clampFinite(v, [0, 1], 1)
     this.model.ui.graph.lineAlpha = clamped
     this.emit('change', { property: 'graphLineAlpha', value: clamped })
     this.drawScene()
@@ -2623,7 +2628,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.thicknessOn2D
   }
   set meshThicknessOn2D(v: number) {
-    const val = v <= 0 ? Infinity : v
+    const val = normalizeThicknessOn2D(v)
     this.model.mesh.thicknessOn2D = val
     this.emit('change', { property: 'meshThicknessOn2D', value: val })
     this.drawScene()
@@ -2671,7 +2676,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.penSize
   }
   set drawPenSize(v: number) {
-    const val = Math.max(1, Math.round(v))
+    const val = clampPenSize(v)
     this.model.draw.penSize = val
     this.emit('change', { property: 'drawPenSize', value: val })
   }
@@ -2709,7 +2714,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = Math.max(0, Math.min(1, v))
+    const val = clampUnit(v)
     this.model.draw.clickToSegmentTolerance = val
     this.emit('change', {
       property: 'drawClickToSegmentTolerance',
@@ -2729,7 +2734,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.opacity
   }
   set drawOpacity(v: number) {
-    const val = Math.max(0, Math.min(1, v))
+    const val = clampUnit(v)
     this.model.draw.opacity = val
     this.emit('change', { property: 'drawOpacity', value: val })
     // Not refreshDrawing: the voxels are unchanged, so cinematic keeps its labels.
@@ -3950,6 +3955,7 @@ export default class NiiVue extends EventTarget {
 
   set isDragDropEnabled(enabled: boolean) {
     this.opts.isDragDropEnabled = enabled
+    this.emit('change', { property: 'isDragDropEnabled', value: enabled })
   }
 
   get devicePixelRatio(): number {

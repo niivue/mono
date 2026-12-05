@@ -391,6 +391,7 @@ import type {
   LayoutConfig,
   MeshRenderConfig,
   Rotation2D,
+  RulerUnits,
   SliceAlignment,
   UIConfig,
   VolumeRenderConfig,
@@ -637,6 +638,11 @@ export function clampCrosscutWidth(v: number): number {
   return Number.isFinite(v) ? Math.max(0, v) : MESH_DEFAULTS.crosscutWidth
 }
 
+/** Mesh 2D slab thickness: anything not positive (NaN too) means Infinity, draw all. */
+export function normalizeThicknessOn2D(v: number): number {
+  return v > 0 ? v : Infinity
+}
+
 export const DRAW_DEFAULTS: DrawConfig = {
   isEnabled: false,
   penValue: 1,
@@ -652,11 +658,88 @@ export const DRAW_DEFAULTS: DrawConfig = {
   penShape: PEN_SHAPE.RECTANGLE,
 }
 
+/** Draw pen size: a whole number of at least 1. */
+export function clampPenSize(v: number): number {
+  return Math.max(1, Math.round(v))
+}
+
+/** `v` clamped to [0, 1]. */
+export function clampUnit(v: number): number {
+  return Math.max(0, Math.min(1, v))
+}
+
+export const RULER_UNITS: readonly RulerUnits[] = [
+  'auto',
+  'nm',
+  'um',
+  'mm',
+  'cm',
+]
+
+/** Accepted range for ui.graph.lineWidth. */
+export const GRAPH_LINE_WIDTH_RANGE: [number, number] = [0, 8]
+
+/**
+ * Applies every setter's clamp to the settings groups, for the paths that
+ * bypass the setters: constructor options and documents.
+ */
+export function normalizeSettings(m: {
+  scene: { gamma: number }
+  layout: LayoutConfig
+  ui: UIConfig
+  volume: VolumeRenderConfig
+  mesh: MeshRenderConfig
+  draw: DrawConfig
+}): void {
+  const { layout, ui, volume: v, mesh, draw } = m
+  m.scene.gamma = clampFinite(m.scene.gamma, GAMMA_RANGE, SCENE_DEFAULTS.gamma)
+  layout.inset = normalizeInset(layout.inset)
+  layout.rotation2D = normalizeRotation2D(layout.rotation2D)
+  layout.sliceAlignment = normalizeSliceAlignment(layout.sliceAlignment)
+  clampRulerSizes(ui)
+  if (!RULER_UNITS.includes(ui.rulerUnits))
+    ui.rulerUnits = UI_DEFAULTS.rulerUnits
+  // A document's ui.graph may be partial or not an object at all.
+  ui.graph = {
+    ...UI_DEFAULTS.graph,
+    ...(typeof ui.graph === 'object' && !Array.isArray(ui.graph) && ui.graph),
+  }
+  // JSON writes NaN as null.
+  ui.graph.lineWidth = clampFinite(
+    ui.graph.lineWidth ?? Number.NaN,
+    GRAPH_LINE_WIDTH_RANGE,
+    1,
+  )
+  ui.graph.lineAlpha = clampFinite(ui.graph.lineAlpha ?? Number.NaN, [0, 1], 1)
+  const vd = VOLUME_DEFAULTS
+  v.sampleRate = clampSampleRate(v.sampleRate)
+  v.renderMode = normalizeVolumeRenderMode(v.renderMode)
+  v.lodBrightnessCompensation = clampFinite(
+    v.lodBrightnessCompensation,
+    LOD_BRIGHTNESS_RANGE,
+    vd.lodBrightnessCompensation,
+  )
+  v.lodOpacityCompensation = clampFinite(
+    v.lodOpacityCompensation,
+    LOD_OPACITY_RANGE,
+    vd.lodOpacityCompensation,
+  )
+  v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
+  v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)
+  // A document from another release may lack newer keys.
+  v.cinematic = clampCinematicOptions(v.cinematic)
+  mesh.xRay = clampFinite(mesh.xRay, [0, 1], MESH_DEFAULTS.xRay)
+  mesh.crosscutWidth = clampCrosscutWidth(mesh.crosscutWidth)
+  mesh.thicknessOn2D = normalizeThicknessOn2D(mesh.thicknessOn2D)
+  draw.penSize = clampPenSize(draw.penSize)
+  draw.opacity = clampUnit(draw.opacity)
+  draw.clickToSegmentTolerance = clampUnit(draw.clickToSegmentTolerance)
+}
+
 export const INTERACTION_DEFAULTS: InteractionConfig = {
   primaryDragMode: DRAG_MODE.crosshair,
   secondaryDragMode: DRAG_MODE.contrast,
   isSnapToVoxelCenters: false,
-  isDragDropEnabled: true,
   isYoked3DTo2DZoom: false,
   wheelZoomAnchor: 'crosshair',
   isViewModeHotKeyEnabled: false,

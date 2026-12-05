@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
 import NiiVue from '@/index'
+import { UI_DEFAULTS } from '@/NVConstants'
+import * as NVDocument from '@/NVDocument'
+import type { NiiVueOptions, RulerUnits } from '@/NVTypes'
 import { documentFile } from '@/testing/headless'
 
 // loadDocument writes settings straight into the model, past the setters, so it
@@ -155,4 +158,109 @@ test('a document restores sliceAlignment, and a bad value means world', async ()
     out.push(nv.sliceAlignment)
   }
   expect(out).toEqual(['image', 'world', 'world', 'world'])
+})
+
+// Constructor options bypass the setters, so they must store what the setter would.
+test('constructor options are clamped exactly like their setters', () => {
+  const numeric = [Number.NaN, -3, 1e9]
+  const cases: [string, unknown[]][] = [
+    ['layoutInset', [null, 5, [Number.NaN, -1, 2, 0]]],
+    ['rotation2D', numeric],
+    ['sliceAlignment', [null, 1, 'x']],
+    ['volumeCinematic', [null, { shadow: Number.NaN, ao: -3, maxFrames: 1e9 }]],
+    ['meshThicknessOn2D', numeric],
+  ]
+  const keys = [
+    'gamma',
+    'graphLineWidth',
+    'graphLineAlpha',
+    'volumeSampleRate',
+    'volumeRenderMode',
+    'volumeLodBrightnessCompensation',
+    'volumeLodOpacityCompensation',
+    'volumeGradientOpacity',
+    'volumeSilhouette',
+    'meshXRay',
+    'meshCrosscutWidth',
+    'rulerWidth',
+    'rulerUnits',
+    'drawPenSize',
+    'drawOpacity',
+  ]
+  for (const k of keys) cases.push([k, numeric])
+  const mismatches: string[] = []
+  for (const [k, bads] of cases) {
+    for (const bad of bads) {
+      const viaSetter = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
+        string,
+        unknown
+      >
+      viaSetter[k] = bad
+      const viaCtor = new NiiVue({
+        backend: 'webgl2',
+        [k]: bad,
+      } as NiiVueOptions) as unknown as Record<string, unknown>
+      if (!Bun.deepEquals(viaCtor[k], viaSetter[k])) {
+        mismatches.push(`${k}(${bad}): ${viaCtor[k]} vs ${viaSetter[k]}`)
+      }
+    }
+  }
+  expect(mismatches).toEqual([])
+})
+
+test('a document cannot set ruler units, graph line or draw settings out of range', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const out: number[][] = []
+  for (const bad of [Number.NaN, -3, 1e9]) {
+    // Bypass the setters to write a document holding the bad values.
+    const m = nv.model
+    m.ui.rulerUnits = 'bad' as RulerUnits
+    m.ui.graph.lineWidth = bad
+    m.ui.graph.lineAlpha = bad
+    // The draw setters pass NaN through, so test them with finite values only.
+    const drawBad = Number.isNaN(bad) ? 0.5 : bad
+    m.draw.penSize = drawBad
+    m.draw.opacity = drawBad
+    m.draw.clickToSegmentTolerance = drawBad
+    const doc = nv.serializeDocument()
+    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
+    expect(nv.rulerUnits).toBe('auto')
+    out.push([
+      nv.graphLineWidth,
+      nv.graphLineAlpha,
+      nv.drawPenSize,
+      nv.drawOpacity,
+      nv.drawClickToSegmentTolerance,
+    ])
+  }
+  expect(out).toEqual([
+    [1, 1, 1, 0.5, 0.5],
+    [0, 0, 1, 0, 0],
+    [8, 1, 1e9, 1, 1],
+  ])
+})
+
+test('setting graphLineWidth on one instance leaves new instances at the default', () => {
+  new NiiVue({ backend: 'webgl2' }).graphLineWidth = 3
+  expect(new NiiVue({ backend: 'webgl2' }).graphLineWidth).toBe(1)
+})
+
+test('a hand-written ui.graph with null or missing line keys loads the defaults', async () => {
+  const nv = new NiiVue({ backend: 'webgl2', graphLineWidth: 3 })
+  const doc = NVDocument.deserialize(nv.serializeDocument())
+  const hand = { ...doc, ui: { ...doc.ui, graph: { lineWidth: null } } }
+  await nv.loadDocument(documentFile(JSON.stringify(hand), 'hand.nvd'))
+  expect([nv.graphLineWidth, nv.graphLineAlpha]).toEqual([1, 1])
+})
+
+test('a document whose ui.graph is not an object loads with default graph settings', async () => {
+  const out: unknown[] = []
+  for (const bad of [null, 5, 'x', [7, 8]]) {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    // Bypass the setters to write a document holding the bad value.
+    nv.model.ui.graph = bad as unknown as typeof nv.model.ui.graph
+    await nv.loadDocument(documentFile(nv.serializeDocument(), 'graph.nvd'))
+    out.push(nv.model.ui.graph)
+  }
+  expect(out).toEqual(Array(4).fill(UI_DEFAULTS.graph))
 })

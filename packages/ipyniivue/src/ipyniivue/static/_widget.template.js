@@ -868,7 +868,9 @@ async function render({ model, el }) {
       }
     }
     // Seed Python with NiiVue's actual current values (RW in full, as
-    // the change mirror does).
+    // the change mirror does). fromViewer: a seeded default is not a
+    // Python request (it would replay over a queued document load).
+    state.fromViewer = true
     for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {
       for (const [jsName, pyName] of props) {
         if (state.pending[jsName]) continue
@@ -880,6 +882,7 @@ async function render({ model, el }) {
         }
       }
     }
+    state.fromViewer = false
     if (state.mountedResolve) {
       state.mountedResolve()
       state.mountedResolve = null

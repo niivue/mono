@@ -2165,7 +2165,13 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     "    // Seed Python with NiiVue's actual current values (RW in full, as",
   )
-  lines.push('    // the change mirror does).')
+  lines.push(
+    '    // the change mirror does). fromViewer: a seeded default is not a',
+  )
+  lines.push(
+    '    // Python request (it would replay over a queued document load).',
+  )
+  lines.push('    state.fromViewer = true')
   lines.push(
     '    for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {',
   )
@@ -2183,6 +2189,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('        }')
   lines.push('      }')
   lines.push('    }')
+  lines.push('    state.fromViewer = false')
   lines.push('    if (state.mountedResolve) {')
   lines.push('      state.mountedResolve()')
   lines.push('      state.mountedResolve = null')

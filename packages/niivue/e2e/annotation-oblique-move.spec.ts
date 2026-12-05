@@ -20,7 +20,7 @@ test('a dragged probe on an oblique volume moves layers through nv-mcp', async (
   const out = await page.evaluate(`(async () => {
     const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
     const { markHandlers } = await import('/@fs${marks}')
-    const n = 16, c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6)
+    const n = 32, o = n / 2, c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6)
     const buf = new ArrayBuffer(352 + n * n * n * 2)
     const dv = new DataView(buf)
     dv.setInt32(0, 348, true)
@@ -29,7 +29,7 @@ test('a dragged probe on an oblique volume moves layers through nv-mcp', async (
     ;[1, 1, 1, 1].forEach((v, i) => dv.setFloat32(76 + i * 4, v, true))
     dv.setFloat32(108, 352, true); dv.setFloat32(112, 1, true)
     dv.setInt16(254, 1, true) // sform
-    const srow = [[1, 0, 0, -8], [0, c, -s, -8], [0, s, c, -8]]
+    const srow = [[1, 0, 0, -o], [0, c, -s, -o], [0, s, c, -o]]
     srow.forEach((r, i) => r.forEach((v, j) => dv.setFloat32(280 + i * 16 + j * 4, v, true)))
     ;[0x6e, 0x2b, 0x31, 0].forEach((b, i) => dv.setUint8(344 + i, b))
     for (let i = 0; i < n * n * n; i++) dv.setUint16(352 + i * 2, Math.floor(i / (n * n)), true)
@@ -48,8 +48,8 @@ test('a dragged probe on an oblique volume moves layers through nv-mcp', async (
     const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, {
       pointerId: 1, bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y,
       button: type === 'pointermove' ? -1 : 0, buttons: 1, pointerType: 'mouse' }))
-    // Off the crosshair's half-voxel tie; press and release apart.
-    nv.setCrosshairPos(nv.vox2mm([7, 7, 7]))
+    // Off the crosshair's half-voxel tie, mid-volume; press and release apart.
+    nv.setCrosshairPos(nv.vox2mm([o - 1, o - 1, o - 1]))
     ev('pointerdown', 196, 197); ev('pointermove', 199, 199); ev('pointermove', 202, 200); ev('pointerup', 202, 200)
     const h = markHandlers({ view: nv, beforeAnswer() {} })
     const listed = () => h.list_annotations({ polygons: true }).annotations[0]
@@ -58,7 +58,7 @@ test('a dragged probe on an oblique volume moves layers through nv-mcp', async (
     const paths = (svg) => svg.match(/<path /g)?.length ?? 0
     const cross = nv.getCrosshairPos()
     // The viewer's depth (along world z, at the crosshair) that shows layer k.
-    const depthOf = (k) => (k + s * (cross[1] + 8)) / c - 8
+    const depthOf = (k) => (k + s * (cross[1] + o)) / c - o
     const k0 = Math.round(value())
     replace({ ...listed(), slicePosition: listed().slicePosition + 2 / c })
     const rel = { value: value(), atDest: paths(nv.annotationsToSVG(0, depthOf(k0 + 2))), atOld: paths(nv.annotationsToSVG(0, depthOf(k0))) }

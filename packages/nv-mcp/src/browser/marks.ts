@@ -175,17 +175,18 @@ const geometry = (a: Annotation) => [
   a.polygons,
 ]
 
+/** Measurements whose stats come from their outline alone, not voxels. */
+const SHAPE_ONLY_TYPES = [
+  'measureLine',
+  'measureAngle',
+  'measureCobbAngle',
+  'bidirectional',
+  'measureBidirectional',
+]
 type Point = { x: number; y: number }
 const isPoint = (v: unknown): v is Point =>
   typeof (v as Point | null)?.x === 'number' &&
   typeof (v as Point | null)?.y === 'number'
-/** The in-plane points {x, y} of a shape, depth first. */
-const points = (v: unknown): Point[] =>
-  isPoint(v)
-    ? [v]
-    : v && typeof v === 'object'
-      ? Object.values(v).flatMap(points)
-      : []
 /** `v` with every in-plane point moved by (dx, dy). */
 const shifted = (v: unknown, dx: number, dy: number): unknown =>
   isPoint(v)
@@ -197,14 +198,18 @@ const shifted = (v: unknown, dx: number, dy: number): unknown =>
             Object.entries(v).map(([k, e]) => [k, shifted(e, dx, dy)]),
           )
         : v
-/** Whether `b`'s shape is `a`'s moved rigidly within or along one slice. */
+/** Whether `b` is `a` moved rigidly within or along one slice. */
 function isTranslated(a: Annotation, b: Annotation, tol: number): boolean {
-  const [pa, pb] = [points(a.shape)[0], points(b.shape)[0]]
+  const [pa, pb] = [a.shape?.start, b.shape?.start]
   return (
     a.sliceType === b.sliceType &&
-    !!pa &&
-    !!pb &&
-    isNear(shifted(a.shape, pb.x - pa.x, pb.y - pa.y), b.shape, tol)
+    isPoint(pa) &&
+    isPoint(pb) &&
+    isNear(
+      shifted([a.shape, a.polygons], pb.x - pa.x, pb.y - pa.y),
+      [b.shape, b.polygons],
+      tol,
+    )
   )
 }
 
@@ -556,13 +561,15 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
-              // one, only a rigid move keeps them valid.
+              // one, only an outline measure moved rigidly keeps them.
+              const type = String(made.shape?.type)
               if (
-                REMEASURED_TYPES.includes(String(made.shape?.type)) &&
-                (!old || !isNear(geometry(old), geometry(made), 0)) &&
-                (view.volumes.length > 0 ||
-                  !old ||
-                  !isTranslated(old, made, tol))
+                REMEASURED_TYPES.includes(type) &&
+                (!old ||
+                  (!isNear(geometry(old), geometry(made), 0) &&
+                    (view.volumes.length > 0 ||
+                      !SHAPE_ONLY_TYPES.includes(type) ||
+                      !isTranslated(old, made, tol))))
               )
                 delete made.stats
               if (isMoved && hasItsAnchor(old)) {

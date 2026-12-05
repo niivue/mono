@@ -378,7 +378,7 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   const image = bg.imgRAS
   const t0 = performance.now()
   ++pendingFills
-  fillQueue = fillQueue.then(() =>
+  const fill = () =>
     magicWandWorker(
       seed,
       // Taken once the fill before this one has committed.
@@ -389,23 +389,24 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
       image,
       opts,
       dr.voxelSizeMM,
-    ).then(({ bitmap, result }) => {
-      --pendingFills
-      clearPreview() // a hover preview must not land under, or over, this fill
-      dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
-      dr.update(bitmap)
-      committedBitmap = bitmap
-      if (wandShared) wandShared.updateCommitted(bitmap)
-      const elapsed = (performance.now() - t0).toFixed(1)
-      status.textContent = formatStatus(
-        'Applied',
-        result,
-        seed,
-        elapsed,
-        'worker',
-      )
-    }),
-  )
+    )
+      .then(({ bitmap, result }) => {
+        clearPreview() // a hover preview must not land under, or over, this fill
+        dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
+        dr.update(bitmap)
+        committedBitmap = bitmap
+        if (wandShared) wandShared.updateCommitted(bitmap)
+        const elapsed = (performance.now() - t0).toFixed(1)
+        status.textContent = formatStatus(
+          'Applied',
+          result,
+          seed,
+          elapsed,
+          'worker',
+        )
+      })
+      .finally(() => --pendingFills)
+  fillQueue = fillQueue.then(fill, fill) // a failed fill must not stall the rest
 })
 
 ctx.on('slicePointerLeave', () => clearPreview())

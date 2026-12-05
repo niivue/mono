@@ -117,9 +117,9 @@ Pass 18 or 26 as a fifth argument to change the connectivity.
 
 ## Previewing the region under the pointer
 
-To show the region before the user clicks, use `MagicWandShared`. It keeps
-the drawing in memory that both the page and the worker can use, so running
-the wand on every pointer move costs no copying.
+To show the region before the user clicks, use `MagicWandShared`. The page
+and the worker share its working buffer, `wand.bitmap`, so running the wand
+on every pointer move sends nothing to the worker and back.
 
 This needs `SharedArrayBuffer`, which browsers only allow on a
 cross-origin isolated page. Your server must send these two headers:
@@ -132,8 +132,7 @@ Cross-Origin-Embedder-Policy: require-corp
 Static hosts that cannot set headers, such as GitHub Pages, cannot run it,
 so check `crossOriginIsolated` first and use `magicWand` when it is false.
 
-Create the wand from the current drawing and point NiiVue's drawing at the
-wand's memory:
+Create the wand from the current drawing:
 
 ```js
 import { MagicWandShared } from '@niivue/nv-ext-drawing'
@@ -142,7 +141,6 @@ const dr = ctx.drawing
 const bg = ctx.backgroundVolume
 let committed = dr.bitmap.slice()
 const wand = new MagicWandShared(dr.dims, bg.imgRAS, committed, dr.voxelSizeMM)
-nv.drawingVolume.img = wand.bitmap
 await wand.ready
 ```
 
@@ -150,22 +148,41 @@ await wand.ready
 pointer moves, and put the drawing back when it leaves the slice:
 
 ```js
+let gen = 0 // bumped to drop a preview still in flight
+let drawn = null // the preview in the drawing
+let shown = null // the preview a frame has drawn
 ctx.on('slicePointerMove', async (e) => {
+  const g = ++gen
   const result = await wand.preview(e.detail.voxel, { tolerance: 20 })
-  if (result) ctx.refreshDrawing()
+  if (!result || g !== gen) return
+  const preview = wand.bitmap.slice()
+  dr.update(preview)
+  drawn = preview
+  // Runs after the frame that uploads the preview.
+  requestAnimationFrame(() => {
+    if (drawn === preview) shown = preview
+  })
 })
-ctx.on('slicePointerLeave', () => dr.update(committed))
+ctx.on('slicePointerLeave', () => {
+  ++gen
+  drawn = shown = null
+  dr.update(committed)
+})
 ```
 
 Each preview starts again from `committed`. When previews overlap, some
-resolve with `null` instead of a result. Skip the refresh for those.
+resolve with `null` instead of a result. Skip those. Copy the result out of
+`wand.bitmap` rather than drawing from it: the worker writes the next
+preview there before it reports back.
 
-On a click, the preview is already on screen. Keep it, and make it one
-undo step:
+On a click, keep the preview the user has seen, and make it one undo step:
 
 ```js
 ctx.on('slicePointerUp', () => {
-  const kept = dr.bitmap.slice()
+  if (!shown) return
+  const kept = shown
+  ++gen
+  drawn = shown = null
   dr.update(committed) // undo should return to the drawing before the click
   dr.pushUndo()
   dr.update(kept)

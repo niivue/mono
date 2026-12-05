@@ -713,11 +713,7 @@ async function initialize({ model }) {
   // as `nv` is attached.
   const observers = []
   for (const [jsName, pyName] of PROPS_RW) {
-    const handler = async () => {
-      if (state.fromViewer) return
-      await state.mountedPromise
-      if (STRICT_PROPS.has(jsName)) await state.commandQueue
-      const v = model.get(pyName)
+    const apply = (v) => {
       try {
         const nv = state.nv
         if (nv && nv[jsName] !== v) {
@@ -729,6 +725,21 @@ async function initialize({ model }) {
       } catch (err) {
         console.warn("ipyniivue: failed to set " + jsName + ":", err)
       }
+    }
+    const handler = async () => {
+      if (state.fromViewer) return
+      if (STRICT_PROPS.has(jsName)) {
+        // Queued now, in notification order: after commands already
+        // received (an add_colormap it may name), before later ones.
+        const v = model.get(pyName)
+        state.commandQueue = state.commandQueue.then(async () => {
+          await state.mountedPromise
+          apply(v)
+        })
+        return
+      }
+      await state.mountedPromise
+      apply(model.get(pyName))
     }
     model.on("change:" + pyName, handler)
     observers.push([pyName, handler])

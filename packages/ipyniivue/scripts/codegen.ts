@@ -1936,11 +1936,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // as `nv` is attached.')
   lines.push('  const observers = []')
   lines.push('  for (const [jsName, pyName] of PROPS_RW) {')
-  lines.push('    const handler = async () => {')
-  lines.push('      if (state.fromViewer) return')
-  lines.push('      await state.mountedPromise')
-  lines.push('      if (STRICT_PROPS.has(jsName)) await state.commandQueue')
-  lines.push('      const v = model.get(pyName)')
+  lines.push('    const apply = (v) => {')
   lines.push('      try {')
   lines.push('        const nv = state.nv')
   lines.push('        if (nv && nv[jsName] !== v) {')
@@ -1956,6 +1952,27 @@ function emitJs(api: ApiDescriptor): string {
     '        console.warn("ipyniivue: failed to set " + jsName + ":", err)',
   )
   lines.push('      }')
+  lines.push('    }')
+  lines.push('    const handler = async () => {')
+  lines.push('      if (state.fromViewer) return')
+  lines.push('      if (STRICT_PROPS.has(jsName)) {')
+  lines.push(
+    '        // Queued now, in notification order: after commands already',
+  )
+  lines.push(
+    '        // received (an add_colormap it may name), before later ones.',
+  )
+  lines.push('        const v = model.get(pyName)')
+  lines.push(
+    '        state.commandQueue = state.commandQueue.then(async () => {',
+  )
+  lines.push('          await state.mountedPromise')
+  lines.push('          apply(v)')
+  lines.push('        })')
+  lines.push('        return')
+  lines.push('      }')
+  lines.push('      await state.mountedPromise')
+  lines.push('      apply(model.get(pyName))')
   lines.push('    }')
   lines.push('    model.on("change:" + pyName, handler)')
   lines.push('    observers.push([pyName, handler])')

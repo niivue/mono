@@ -723,6 +723,9 @@ export default class NiiVue extends EventTarget {
   } | null = null
   _drawLut: LUT | null = null
   _drawLutKey = ''
+  // The palette (colormapKey) the drawing texture was last built with: a pen
+  // stroke's dirty box may narrow the upload only while it is unchanged.
+  _drawUploadedKey = ''
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
@@ -2792,9 +2795,8 @@ export default class NiiVue extends EventTarget {
     this._recolorDrawing()
   }
 
-  // A new drawing LUT recolours every voxel: upload all chunks, slide too.
+  // A new drawing LUT recolours every voxel (_flushDrawing uploads it all).
   private _recolorDrawing(): void {
-    this._drawDirtyBox = null
     if (this.model.drawingVolume) this.refreshDrawing()
     this._refreshSlideAnnotation()
   }
@@ -8209,8 +8211,10 @@ export default class NiiVue extends EventTarget {
     // chunks it touched (halo-inclusive). A null box (undo/clear/recolour/first
     // build) uploads every chunk. NOTE: the rgba above is still built from the
     // whole bitmap — a fully chunked drawing bitmap is Phase 2.
+    const isSamePalette = this._drawLutKey === this._drawUploadedKey
+    this._drawUploadedKey = this._drawLutKey
     const dirtyChunks =
-      plan && this._drawDirtyBox
+      plan && this._drawDirtyBox && isSamePalette
         ? chunksOverlappingVoxelBox(
             plan,
             this._drawDirtyBox.min,

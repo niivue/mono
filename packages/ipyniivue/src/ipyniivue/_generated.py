@@ -1494,7 +1494,8 @@ and its volumes alive."""
         Call
         this right before `refreshDrawing()` at each pen-stroke site; whole-bitmap
         changes (undo, clear) skip it and fall back to a full upload, and a new
-        palette or opacity uploads in full whatever the box.
+        palette or opacity uploads in full whatever the box. Call it only with that
+        refresh, or the next refresh is treated as bounded.
 
         Parameters
         ----------

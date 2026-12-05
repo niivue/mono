@@ -712,7 +712,28 @@ async function initialize({ model }) {
   // mount so changes set during cold start are applied as soon
   // as `nv` is attached.
   const observers = []
-  state.queueStrict = new Map()
+  // A strict prop's latest Python request not yet applied. Requests are
+  // queued in notification order: after commands already received (an
+  // add_colormap it may name), before later ones, which see it; a
+  // superseded one still reaches the viewer. While one is pending the
+  // mirror leaves the trait alone, so viewer changes cannot replace it
+  // (their change events, a superseded value's too, still reach Python).
+  state.pending = {}
+  state.requestStrict = (jsName, v) => {
+    const request = { v }
+    state.pending[jsName] = request
+    state.commandQueue = state.commandQueue.then(async () => {
+      await state.mountedPromise
+      if (state.pending[jsName] === request) delete state.pending[jsName]
+      try {
+        if (state.nv[jsName] !== v) state.nv[jsName] = v
+      } catch (err) {
+        console.warn("ipyniivue: failed to set " + jsName + ":", err)
+      }
+    }).catch((err) => {
+      console.error('ipyniivue: command queue error:', err)
+    })
+  }
   for (const [jsName, pyName] of PROPS_RW) {
     const apply = (v) => {
       try {
@@ -727,23 +748,9 @@ async function initialize({ model }) {
         console.warn("ipyniivue: failed to set " + jsName + ":", err)
       }
     }
-    // A strict prop is queued with its value now, in notification order:
-    // after commands already received (an add_colormap it may name),
-    // before later ones, which see it. A value superseded meanwhile
-    // still reaches the viewer, but is not mirrored back to Python.
-    const queueStrict = () => {
-      const v = model.get(pyName)
-      state.commandQueue = state.commandQueue.then(async () => {
-        await state.mountedPromise
-        state.isSuperseded = model.get(pyName) !== v
-        apply(v)
-        state.isSuperseded = false
-      })
-    }
-    if (STRICT_PROPS.has(jsName)) state.queueStrict.set(jsName, queueStrict)
     const handler = async () => {
       if (state.fromViewer) return
-      if (STRICT_PROPS.has(jsName)) return queueStrict()
+      if (STRICT_PROPS.has(jsName)) return state.requestStrict(jsName, model.get(pyName))
       await state.mountedPromise
       apply(model.get(pyName))
     }
@@ -766,7 +773,7 @@ async function initialize({ model }) {
       // its trait; sendToPython's save_changes flushes it. fromViewer keeps
       // the observer from writing the JSON copy back into NiiVue.
       const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
-      if (rw && !state.isSuperseded) {
+      if (rw && !state.pending[e.detail.property]) {
         state.fromViewer = true
         try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}
         state.fromViewer = false
@@ -848,7 +855,12 @@ async function render({ model, el }) {
       const v = model.get(pyName)
       // forceDevicePixelRatio is a deprecated alias whose trait goes stale
       // when Python sets device_pixel_ratio; applied last, it would win.
-      if (v === null || v === undefined || jsName === "forceDevicePixelRatio" || STRICT_PROPS.has(jsName)) continue
+      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
+      // A strict value set before display, unless a notification queued it.
+      if (STRICT_PROPS.has(jsName)) {
+        if (!state.pending[jsName]) state.requestStrict(jsName, v)
+        continue
+      }
       try {
         if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
       } catch (err) {
@@ -859,8 +871,7 @@ async function render({ model, el }) {
     // the change mirror does).
     for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {
       for (const [jsName, pyName] of props) {
-        // A strict value Python set is applied below; keep it until then.
-        if (STRICT_PROPS.has(jsName) && model.get(pyName) !== null && model.get(pyName) !== undefined) continue
+        if (state.pending[jsName]) continue
         try {
           const v = nv[jsName]
           if (v !== undefined) model.set(pyName, toJsonSafe(v, undefined, full))
@@ -872,11 +883,6 @@ async function render({ model, el }) {
     if (state.mountedResolve) {
       state.mountedResolve()
       state.mountedResolve = null
-    }
-    // After the commands queued before mount (cmdHandler chains them).
-    for (const [jsName, pyName] of PROPS_RW) {
-      const v = model.get(pyName)
-      if (STRICT_PROPS.has(jsName) && v !== null && v !== undefined) state.queueStrict.get(jsName)()
     }
     try {
       model.save_changes()

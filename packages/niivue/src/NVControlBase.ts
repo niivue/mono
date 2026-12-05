@@ -8148,11 +8148,12 @@ export default class NiiVue extends EventTarget {
    */
   refreshDrawing(): void {
     const drawing = this.model.drawingVolume
+    const isMarked = this._drawStrokeMarked
+    this._drawStrokeMarked = false
     if (!drawing || !this.view) return
     // A refresh no stroke marked (undo, clear, an extension's update) may
     // change any voxel: upload everything, whatever strokes follow.
-    if (!this._drawStrokeMarked) this._drawDirtyBox = null
-    this._drawStrokeMarked = false
+    if (!isMarked) this._drawDirtyBox = null
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
     this.drawScene()
@@ -8163,7 +8164,8 @@ export default class NiiVue extends EventTarget {
    * the next drawing flush re-uploads only the chunks that region touches. Call
    * this right before `refreshDrawing()` at each pen-stroke site; whole-bitmap
    * changes (undo, clear) skip it and fall back to a full upload, and a new
-   * palette or opacity uploads in full whatever the box.
+   * palette or opacity uploads in full whatever the box. Call it only with that
+   * refresh, or the next refresh is treated as bounded.
    */
   markDrawDirty(x: number, y: number, z: number, radius = 0): void {
     const r = Math.max(0, Math.ceil(radius))
@@ -8234,6 +8236,7 @@ export default class NiiVue extends EventTarget {
           )
         : undefined
     this._drawDirtyBox = null
+    this._drawStrokeMarked = false
     this.view.refreshDrawing(
       rgba,
       [dims[1], dims[2], dims[3]],

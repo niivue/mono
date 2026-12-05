@@ -1935,7 +1935,44 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // mount so changes set during cold start are applied as soon')
   lines.push('  // as `nv` is attached.')
   lines.push('  const observers = []')
-  lines.push('  state.queueStrict = new Map()')
+  lines.push(
+    "  // A strict prop's latest Python request not yet applied. Requests are",
+  )
+  lines.push(
+    '  // queued in notification order: after commands already received (an',
+  )
+  lines.push(
+    '  // add_colormap it may name), before later ones, which see it; a',
+  )
+  lines.push(
+    '  // superseded one still reaches the viewer. While one is pending the',
+  )
+  lines.push(
+    '  // mirror leaves the trait alone, so viewer changes cannot replace it',
+  )
+  lines.push(
+    "  // (their change events, a superseded value's too, still reach Python).",
+  )
+  lines.push('  state.pending = {}')
+  lines.push('  state.requestStrict = (jsName, v) => {')
+  lines.push('    const request = { v }')
+  lines.push('    state.pending[jsName] = request')
+  lines.push('    state.commandQueue = state.commandQueue.then(async () => {')
+  lines.push('      await state.mountedPromise')
+  lines.push(
+    '      if (state.pending[jsName] === request) delete state.pending[jsName]',
+  )
+  lines.push('      try {')
+  lines.push('        if (state.nv[jsName] !== v) state.nv[jsName] = v')
+  lines.push('      } catch (err) {')
+  lines.push(
+    '        console.warn("ipyniivue: failed to set " + jsName + ":", err)',
+  )
+  lines.push('      }')
+  lines.push('    }).catch((err) => {')
+  lines.push("      console.error('ipyniivue: command queue error:', err)")
+  lines.push('    })')
+  lines.push('  }')
   lines.push('  for (const [jsName, pyName] of PROPS_RW) {')
   lines.push('    const apply = (v) => {')
   lines.push('      try {')
@@ -1954,33 +1991,11 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      }')
   lines.push('    }')
-  lines.push(
-    '    // A strict prop is queued with its value now, in notification order:',
-  )
-  lines.push(
-    '    // after commands already received (an add_colormap it may name),',
-  )
-  lines.push(
-    '    // before later ones, which see it. A value superseded meanwhile',
-  )
-  lines.push(
-    '    // still reaches the viewer, but is not mirrored back to Python.',
-  )
-  lines.push('    const queueStrict = () => {')
-  lines.push('      const v = model.get(pyName)')
-  lines.push('      state.commandQueue = state.commandQueue.then(async () => {')
-  lines.push('        await state.mountedPromise')
-  lines.push('        state.isSuperseded = model.get(pyName) !== v')
-  lines.push('        apply(v)')
-  lines.push('        state.isSuperseded = false')
-  lines.push('      })')
-  lines.push('    }')
-  lines.push(
-    '    if (STRICT_PROPS.has(jsName)) state.queueStrict.set(jsName, queueStrict)',
-  )
   lines.push('    const handler = async () => {')
   lines.push('      if (state.fromViewer) return')
-  lines.push('      if (STRICT_PROPS.has(jsName)) return queueStrict()')
+  lines.push(
+    '      if (STRICT_PROPS.has(jsName)) return state.requestStrict(jsName, model.get(pyName))',
+  )
   lines.push('      await state.mountedPromise')
   lines.push('      apply(model.get(pyName))')
   lines.push('    }')
@@ -2013,7 +2028,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
   )
-  lines.push('      if (rw && !state.isSuperseded) {')
+  lines.push('      if (rw && !state.pending[e.detail.property]) {')
   lines.push('        state.fromViewer = true')
   lines.push(
     '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}',
@@ -2126,8 +2141,17 @@ function emitJs(api: ApiDescriptor): string {
     '      // when Python sets device_pixel_ratio; applied last, it would win.',
   )
   lines.push(
-    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio" || STRICT_PROPS.has(jsName)) continue',
+    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue',
   )
+  lines.push(
+    '      // A strict value set before display, unless a notification queued it.',
+  )
+  lines.push('      if (STRICT_PROPS.has(jsName)) {')
+  lines.push(
+    '        if (!state.pending[jsName]) state.requestStrict(jsName, v)',
+  )
+  lines.push('        continue')
+  lines.push('      }')
   lines.push('      try {')
   lines.push(
     '        if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v',
@@ -2146,12 +2170,7 @@ function emitJs(api: ApiDescriptor): string {
     '    for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {',
   )
   lines.push('      for (const [jsName, pyName] of props) {')
-  lines.push(
-    '        // A strict value Python set is applied below; keep it until then.',
-  )
-  lines.push(
-    '        if (STRICT_PROPS.has(jsName) && model.get(pyName) !== null && model.get(pyName) !== undefined) continue',
-  )
+  lines.push('        if (state.pending[jsName]) continue')
   lines.push('        try {')
   lines.push('          const v = nv[jsName]')
   lines.push(
@@ -2167,15 +2186,6 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    if (state.mountedResolve) {')
   lines.push('      state.mountedResolve()')
   lines.push('      state.mountedResolve = null')
-  lines.push('    }')
-  lines.push(
-    '    // After the commands queued before mount (cmdHandler chains them).',
-  )
-  lines.push('    for (const [jsName, pyName] of PROPS_RW) {')
-  lines.push('      const v = model.get(pyName)')
-  lines.push(
-    '      if (STRICT_PROPS.has(jsName) && v !== null && v !== undefined) state.queueStrict.get(jsName)()',
-  )
   lines.push('    }')
   lines.push('    try {')
   lines.push('      model.save_changes()')

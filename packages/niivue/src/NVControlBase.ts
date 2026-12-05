@@ -3301,29 +3301,23 @@ export default class NiiVue extends EventTarget {
     let ann = { ...annotation }
     if (annotation.polygons.length === 0 && shape && shape.type !== 'text') {
       const width = shape.width ?? annotation.style.strokeWidth
-      const scaled = (p: AnnotationPoint, k: number) => ({
-        x: p.x * k,
-        y: p.y * k,
-      })
-      let polygons = Annotation.generateShape(
-        shape.type,
-        shape.start,
-        shape.end,
-        width,
-      )
       // The generator's size cutoffs are world units, metres on a metre
-      // volume: retried in mm, so a shape of a few voxels is drawn.
+      // volume: generate in mm there, so a shape of a few voxels is drawn.
       const mm = spatialUnit(this.model.volumes[0]?.hdr.xyzt_units ?? 0).mm
-      if (polygons.length === 0 && mm > 1)
-        polygons = Annotation.generateShape(
-          shape.type,
-          scaled(shape.start, mm),
-          scaled(shape.end, mm),
-          width * mm,
-        ).map(({ outer, holes }) => ({
-          outer: outer.map((p) => scaled(p, 1 / mm)),
-          holes,
-        }))
+      const k = mm > 1 ? mm : 1
+      const scaled = (p: AnnotationPoint, f: number) => ({
+        x: p.x * f,
+        y: p.y * f,
+      })
+      const polygons = Annotation.generateShape(
+        shape.type,
+        scaled(shape.start, k),
+        scaled(shape.end, k),
+        width * k,
+      ).map(({ outer, holes }) => ({
+        outer: outer.map((p) => scaled(p, 1 / k)),
+        holes,
+      }))
       // Selection puts a line's width handle at shape.width (2 when unset).
       const isLine = shape.type === 'line' || shape.type === 'arrow'
       ann = {

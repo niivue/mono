@@ -157,9 +157,10 @@ export const MARK_SCHEMAS = {
           "crosshair's z for an axial slice, as where_am_i reports it) and polygons; and, if " +
           'wanted, label (a number), group, text and style ({fillColor, strokeColor} as ' +
           '[r, g, b, a] 0 to 1, strokeWidth in pixels; red otherwise) and anchorMM (a world point on the ' +
-          'slice; it overrides slicePosition, except that a replace moving a shape to another slice drops ' +
-          'an anchorMM left as listed; add keeps a given anchorMM as is, so drop it from a listed shape ' +
-          'copied with a new slicePosition). Each polygon is a list ' +
+          'slice; it overrides slicePosition. A replace that changes only the slicePosition of a listed shape ' +
+          'moves its anchor along the axis: by the change, or onto the slice the viewer shows when the new ' +
+          "slicePosition is the crosshair's (where_am_i's); another sliceType re-derives it. Add keeps a " +
+          'given anchorMM as is, so drop it from a listed shape copied with a new slicePosition). Each polygon is a list ' +
           'of at least three [x, y] points in world units on the slice plane (axial x and y, coronal x ' +
           'and z, sagittal y and z), or {outer, holes} with such lists. A text note needs no ' +
           "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane.",

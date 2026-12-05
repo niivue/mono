@@ -27,6 +27,7 @@ import type {
   NiiVueHost,
   PlaneOutline,
   SlideAnnotation,
+  View,
 } from './view'
 import { worldUnit } from './view'
 
@@ -173,6 +174,56 @@ const geometry = (a: Annotation) => [
   a.shape,
   a.polygons,
 ]
+
+/**
+ * `anchor` moved along its slice's depth axis: onto the layer through the
+ * crosshair when `to` is the crosshair's depth (where_am_i's slice, as the
+ * viewer shows it), else by `to - from` (a listed depth changed).
+ */
+function movedAnchor(
+  view: View,
+  anchor: [number, number, number],
+  sliceType: number,
+  from: number,
+  to: number,
+  tol: number,
+): [number, number, number] {
+  type Vec = [number, number, number]
+  const axis = 2 - sliceType
+  const moved: Vec = [...anchor]
+  moved[axis] += to - from
+  const cross = view.getCrosshairPos()
+  const o = view.vox2mm?.([0, 0, 0])
+  if (Math.abs(cross[axis] - to) > tol || !o) return moved
+  // The layer's normal: the cross of its two in-plane voxel columns.
+  const [a, b] = (
+    [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ] as const
+  )[sliceType] ?? [0, 1]
+  const col = (d: number): Vec => {
+    const p = view.vox2mm?.(
+      d === 0 ? [1, 0, 0] : d === 1 ? [0, 1, 0] : [0, 0, 1],
+    )
+    return p ? [p[0] - o[0], p[1] - o[1], p[2] - o[2]] : [0, 0, 0]
+  }
+  const [u, v] = [col(a), col(b)]
+  const n = [
+    u[1] * v[2] - u[2] * v[1],
+    u[2] * v[0] - u[0] * v[2],
+    u[0] * v[1] - u[1] * v[0],
+  ]
+  const nAxis = n[axis] ?? 0
+  if (Math.abs(nAxis) < 1e-12) return moved
+  const along = n.reduce(
+    (sum, ni, i) => sum + ni * ((cross[i] ?? 0) - anchor[i]),
+    0,
+  )
+  moved[axis] = anchor[axis] + along / nAxis
+  return moved
+}
 
 /** A slice type by name, when given. */
 function sliceType(params: Params, key: string): number | undefined {
@@ -471,7 +522,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   ? annotations().find((a) => a.id === ids[0])
                   : undefined)
               // A listed copy moved to another slice still carries its old
-              // anchor, which would pin it there: drop it to re-derive.
+              // anchor, which would pin it there.
               const isMoved =
                 !!old &&
                 (old.sliceType !== made.sliceType ||
@@ -483,7 +534,21 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 (!old || !isNear(geometry(old), geometry(made), 0))
               )
                 delete made.stats
-              if (isMoved && hasItsAnchor(old)) delete made.anchorMM
+              if (isMoved && hasItsAnchor(old)) {
+                // On a tilted volume a depth picks a layer only with an in-plane
+                // point, so the anchor is moved along the depth axis rather than
+                // rebuilt from the scalar. Another orientation re-derives it.
+                if (old.sliceType === made.sliceType && old.anchorMM)
+                  made.anchorMM = movedAnchor(
+                    view,
+                    old.anchorMM,
+                    made.sliceType,
+                    old.slicePosition,
+                    made.slicePosition,
+                    tol,
+                  )
+                else delete made.anchorMM
+              }
               return made
             }),
             flag(params, 'is_undoable') ?? false,

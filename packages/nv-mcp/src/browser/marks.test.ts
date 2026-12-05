@@ -909,8 +909,11 @@ describe('anchorMM', () => {
       ids: listed.map((a) => a.id),
       annotations: listed.map((a) => ({ ...a, slicePosition: 20 })),
     })
+    // The anchor moves 20 along its slice's depth axis.
     for (const a of nv.annotations)
-      expect([a.slicePosition, a.anchorMM]).toEqual([20, undefined])
+      expect(
+        a.anchorMM?.map((v, i) => (i === 2 - a.sliceType ? v - 20 : v)),
+      ).toEqual([0, 0, 0])
   })
 
   it('keeps a stored anchor when a replace leaves the slice alone', () => {
@@ -965,7 +968,7 @@ describe('anchorMM', () => {
     expect(nv.annotations[1]).toMatchObject({ id: 'b', anchorMM: [0, 0, 0] })
   })
 
-  it('drops the stale anchor of a shape renamed and moved in one replace', () => {
+  it('moves the anchor of a shape renamed and moved in one replace', () => {
     const nv = new NiiVue({ backend: 'webgl2' })
     nv.drawScene = () => {}
     const { edit_annotations, list_annotations } = markHandlers(
@@ -984,7 +987,7 @@ describe('anchorMM', () => {
       annotations: [{ ...listed[0], id: 'b', slicePosition: 20 }],
     })
     expect(nv.annotations.map((a) => [a.id, a.anchorMM])).toEqual([
-      ['b', undefined],
+      ['b', [0, 0, 20]],
     ])
   })
 

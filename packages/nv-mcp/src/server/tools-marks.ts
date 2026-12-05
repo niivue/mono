@@ -164,7 +164,7 @@ export const MARK_SCHEMAS = {
           'of at least three [x, y] points in world units on the slice plane (axial x and y, coronal x ' +
           'and z, sagittal y and z), or {outer, holes} with such lists. A text note needs no ' +
           "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane. " +
-          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). The polygons of an outlined shape always follow its shape: given ones are ignored, and a replace that leaves the shape unchanged keeps the stored ones, holes included.',
+          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace that leaves its shape unchanged keeps the stored polygons; one that changes it outlines it afresh, ignoring any given.',
       ),
     json: z
       .string()

@@ -598,19 +598,16 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 !!old &&
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
-              // A shape left as it was (as a group edit from the default
-              // listing, which omits polygons) keeps its stored outline,
-              // holes and, on its slice, anchor: rebuilding it from the
-              // corners would drop the holes and change a line's width.
-              if (
-                old &&
-                ANNOTATION_SHAPES.includes(made.shape?.type as never) &&
-                isNear(old.shape, made.shape, 0)
-              ) {
-                made.polygons = structuredClone(old.polygons)
-                if (!isMoved && !made.anchorMM && old.anchorMM)
-                  made.anchorMM = old.anchorMM
-              }
+              // An outlined shape's polygons follow its shape. Left as it
+              // was (as a group edit from a listing, which omits or echoes
+              // them), it keeps its stored outline, holes and, on its slice,
+              // anchor; resized, it is outlined afresh.
+              if (old && ANNOTATION_SHAPES.includes(made.shape?.type as never))
+                if (isNear(old.shape, made.shape, 0)) {
+                  made.polygons = structuredClone(old.polygons)
+                  if (!isMoved && !made.anchorMM && old.anchorMM)
+                    made.anchorMM = old.anchorMM
+                } else made.polygons = []
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
               // one, an appended shape keeps the stats it is given (as `add`
@@ -938,15 +935,14 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
   const isAt = (p?: { x?: unknown; y?: unknown }) =>
     Number.isFinite(p?.x) && Number.isFinite(p?.y)
   const end = shape?.end
-  // A text note is laid out from its shape's end, so may come without
-  // polygons. NiiVue outlines a shape from its corners, so its polygons follow
-  // them: given ones (as echoed by a listing) are ignored.
+  // A text note is laid out from its shape's end, and NiiVue outlines a
+  // shape from its corners, so either may come without polygons.
   const isText = shape?.type === 'text' && isAt(end)
   const isShape =
     ANNOTATION_SHAPES.includes(shape?.type as never) &&
     isAt(shape?.start) &&
     isAt(end)
-  const polygons = isShape ? [] : (made.polygons ?? (isText ? [] : undefined))
+  const polygons = made.polygons ?? (isText || isShape ? [] : undefined)
   if (
     typeof id !== 'string' ||
     !Array.isArray(polygons) ||

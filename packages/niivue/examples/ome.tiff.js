@@ -334,13 +334,14 @@ async function open(label, readBuffer, credit, file = null) {
 }
 
 function describeSource(src) {
+  // An LSM's IFDs include a thumbnail per image, so count from its metadata.
   const flavour = src.ome
-    ? `OME-XML ${src.ome.pixelType}`
-    : src.imagej
-      ? 'ImageJ hyperstack'
-      : 'plain TIFF'
+    ? `OME-XML ${src.ome.pixelType}, ${src.tiff.ifds.length} planes`
+    : src.lsm
+      ? `Zeiss LSM, ${src.lsm.sizeZ} z x ${src.lsm.frames} t`
+      : `${src.imagej ? 'ImageJ hyperstack' : 'plain TIFF'}, ${src.tiff.ifds.length} planes`
   return (
-    `${flavour}, ${src.tiff.ifds.length} planes` +
+    flavour +
     `${src.tiff.isBigTiff ? ', BigTIFF' : ''}` +
     `${tiffIsTiled(src.tiff) ? ', tiled' : ''}`
   )

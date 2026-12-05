@@ -500,7 +500,9 @@ function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
 }
 
 function assertDrawColormap(v: string): void {
-  if (!NVCmaps.isDrawingColormap(v))
+  // The default always draws (drawingColorMap falls back to the bundled table),
+  // even when a document re-registered its name as another kind.
+  if (v !== DRAW_DEFAULTS.colormap && !NVCmaps.isDrawingColormap(v))
     throw new Error(
       `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
     )

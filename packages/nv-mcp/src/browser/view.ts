@@ -41,7 +41,8 @@ export interface LabelTable {
 
 /** A volume as `View.loadVolumes` and `View.addVolume` take it: NiiVue's `ImageFromUrlOptions`, in part. */
 export interface VolumeToLoad {
-  url: string
+  /** An address, or a `File` such as the TIFF and OME-Zarr loaders build. */
+  url: string | File
   name?: string
   colormap?: string
   colormapNegative?: string
@@ -949,7 +950,7 @@ export interface NiiVueHost {
   describe?(): string | Promise<string>
   /** Tells the person something changed that they did not do. */
   announce?(text: string): void
-  /** Called after `load_volume` or `load_ome_zarr` has loaded one. */
+  /** Called after `load_volume`, `load_ome_zarr` or `load_tiff` has loaded one. */
   loaded?(volume: LoadedVolume): void
   /** State of the app's own the server should watch between calls. */
   extraState?(): Record<string, unknown>
@@ -965,6 +966,8 @@ export interface NiiVueHost {
   data?: DataPalette
   /** `@niivue/nv-ext-tile/zarr`, typically `() => import('@niivue/nv-ext-tile/zarr')`; a page without it declines `load_ome_zarr`. */
   omeZarr?: () => Promise<OmeZarrLoaders>
+  /** `{ loadTiffVolumes }` from `@niivue/niivue`; a page without it declines `load_tiff`. */
+  tiff?: TiffLoaders
   /** A slide viewer's annotations (NiiVue's `NVSlideController.annotations`); a page without them declines the slide annotation tools. */
   slideAnnotations?: SlideAnnotations
 }
@@ -1025,6 +1028,15 @@ export interface SlideLocation {
 
 /** How a slide's visible channels combine. */
 export type SlideChannelBlend = 'max' | 'additive'
+
+/** The `@niivue/niivue` function `load_tiff` drives. */
+export interface TiffLoaders {
+  /** Volume options for `loadVolumes`, one per channel, at one timepoint. */
+  loadTiffVolumes(
+    url: string,
+    options?: { channels?: number[]; timepoint?: number },
+  ): Promise<VolumeToLoad[]>
+}
 
 /** The `@niivue/nv-ext-tile/zarr` functions `load_ome_zarr` drives. */
 export interface OmeZarrLoaders {

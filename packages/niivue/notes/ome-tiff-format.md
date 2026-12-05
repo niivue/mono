@@ -119,9 +119,13 @@ what drag-drop and `loadVolumes([{ url: 'stack.tif' }])` use.
 `ImageFromUrlOptions` per channel, each already assigned a distinct colormap:
 
 ```ts
-const channels = await loadTiffVolumes(url, { channels: [0, 2] })
+const channels = await loadTiffVolumes(url, { channels: [0, 2], timepoint: 3 })
 await nv.loadVolumes(channels)
 ```
+
+`channels` defaults to (and `'all'` means) every channel, matching
+`loadOmeZarrVolumes`; `timepoint` defaults to 0. Out-of-range indices throw
+before any decode. nv-mcp's `load_tiff` tool drives this.
 
 The file is fetched and its directories parsed once; each channel then decodes
 only its own planes. `fetchTiff(url)` exposes that parse on its own, so a
@@ -145,6 +149,8 @@ palette entry when the file states none.
   image readers. Any other multi-sample plane uses sample 0, because a
   multi-sample scientific plane is a channel stack, not a colour. An LSM's
   samples are its channels, never a colour.
+- **Contiguous ImageJ stacks** (every plane behind one IFD, as tifffile's
+  `truncate` writes) are refused rather than read as one plane.
 - **LSM:** real files tested are uncompressed; LZW, float and predictor quirks
   are tested on synthetic files. Not handled: channel colours and names, and
   files over 4 GB (wrapped strip offsets). Each channel decodes the whole

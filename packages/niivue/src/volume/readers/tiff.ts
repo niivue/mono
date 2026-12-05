@@ -38,7 +38,9 @@ export async function read(
     )
   }
   if (timepoints > 1) {
-    log.warn(`TIFF has ${timepoints} timepoints; loading timepoint 0 only.`)
+    log.warn(
+      `TIFF has ${timepoints} timepoints; loading timepoint 0 only. Use loadTiffVolumes with timepoint for others.`,
+    )
   }
   const volume = await readTiffVolume(source, { channel: 0, timepoint: 0 })
 

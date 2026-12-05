@@ -155,6 +155,16 @@ The extension is only fetched the first time an agent opens a store. See
 [OME-Zarr volumes](/packages/nv-ext-tile/ome-zarr/) for what it
 reads.
 
+## Opening microscopy TIFFs
+
+`load_tiff` reads OME-TIFF, ImageJ hyperstacks and Zeiss LSM through
+NiiVue itself, so no extension is needed:
+
+```ts
+import { loadTiffVolumes } from '@niivue/niivue'
+host.tiff = { loadTiffVolumes }
+```
+
 ## Adding tools of your own
 
 A tool has two halves. On the page, add a handler next to the core ones.

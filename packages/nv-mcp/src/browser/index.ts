@@ -119,6 +119,7 @@ export type {
   SlideChannelBlend,
   SlideLocation,
   SlideSample,
+  TiffLoaders,
   TilePoint,
   TransformedVolume,
   TransformInfo,

@@ -70,6 +70,10 @@ const atlas: AtlasLike = {
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
+/** A volume's address as text: a `File` by its name. */
+export const href = (volume: VolumeToLoad): string =>
+  volume.url instanceof File ? volume.url.name : volume.url
+
 export interface FakePageOptions {
   /** The server's page socket, `ws://host:port/app`. */
   url: string
@@ -90,8 +94,8 @@ export function fakePage(options: FakePageOptions): FakePage {
   let plane: [number, number, number] = [2, 0, 0]
   const volumes: ShownVolume[] = []
   const shown = (volume: VolumeToLoad): ShownVolume => ({
-    name: volume.name ?? volume.url,
-    url: volume.url,
+    name: volume.name ?? href(volume),
+    url: href(volume),
     ...(volume.colormap === undefined ? {} : { colormap: volume.colormap }),
     ...(volume.opacity === undefined ? {} : { opacity: volume.opacity }),
     calMin: 0,
@@ -100,7 +104,7 @@ export function fakePage(options: FakePageOptions): FakePage {
     globalMax: 255,
   })
   const fetching = async (volume: VolumeToLoad): Promise<void> => {
-    if (volume.url.includes('missing')) throw new Error('404 Not Found')
+    if (href(volume).includes('missing')) throw new Error('404 Not Found')
   }
   const view: View = {
     canvas: {

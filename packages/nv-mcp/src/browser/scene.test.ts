@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test'
 
 import { clipNormal, PLANE_ANGLES, PLANE_NONE, viewDirection } from '../planes'
+import { href } from '../testing/fake-page'
 import { nameFromUrl } from './params'
 import {
   coreHandlers,
@@ -26,8 +27,8 @@ const labelLut = (colormap?: string) =>
 
 /** A volume as NiiVue would keep it after loading `volume`. */
 const shown = (volume: VolumeToLoad): ShownVolume => ({
-  name: volume.name ?? volume.url,
-  url: volume.url,
+  name: volume.name ?? href(volume),
+  url: href(volume),
   ...(volume.colormap === undefined ? {} : { colormap: volume.colormap }),
   ...labelLut(volume.colormap),
   ...(volume.opacity === undefined ? {} : { opacity: volume.opacity }),
@@ -2307,7 +2308,7 @@ describe('add_overlay', () => {
     const view = fakeView()
     const add = view.addVolume
     view.addVolume = mock(async (volume: VolumeToLoad) => {
-      if (volume.url.includes('missing')) throw new Error('404')
+      if (href(volume).includes('missing')) throw new Error('404')
       await add(volume)
     })
     const handlers = coreHandlers(host(view))

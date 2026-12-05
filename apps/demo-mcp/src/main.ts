@@ -19,7 +19,7 @@
  *    the data palette and the page's actions, so an agent can lay out a
  *    demo's controls and the person can use them.
  */
-import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
+import NiiVue, { loadTiffVolumes, SLICE_TYPE } from '@niivue/niivue'
 import {
   AgentClient,
   type AtlasLike,
@@ -184,6 +184,7 @@ const host: NiiVueHost = {
   data: dataPalette(CATALOG),
   // load_ome_zarr: the extension is fetched on first use, not with the page.
   omeZarr: () => import('@niivue/nv-ext-tile/zarr'),
+  tiff: { loadTiffVolumes },
   atlas: requireAtlas,
   labels: showLabels,
   atlasApplies: () => isMni && worldUnit(nv) === 'mm',

@@ -186,10 +186,10 @@ const PROPS_RO = [
 
 // Constructor-only options that NiiVue exposes as getters,
 // not setters. Python can still pass them before attach.
-// Options whose setter throws on a bad value (or on a colormap
-// registered later) are left to the post-attach pass, which
-// catches the error, so they cannot stop the widget mounting.
-const STRICT_PROPS = new Set(["drawColormap", "customLayout"])
+// Options whose setter throws on a bad value, such as a colormap
+// a queued add_colormap registers, are set after the commands
+// queued before them, and a failure only warns.
+const STRICT_PROPS = new Set(["drawColormap"])
 const CONSTRUCTOR_PROPS = [
   ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),
   ["backend", "backend"],
@@ -716,6 +716,7 @@ async function initialize({ model }) {
     const handler = async () => {
       if (state.fromViewer) return
       await state.mountedPromise
+      if (STRICT_PROPS.has(jsName)) await state.commandQueue
       const v = model.get(pyName)
       try {
         const nv = state.nv
@@ -830,7 +831,7 @@ async function render({ model, el }) {
       const v = model.get(pyName)
       // forceDevicePixelRatio is a deprecated alias whose trait goes stale
       // when Python sets device_pixel_ratio; applied last, it would win.
-      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
+      if (v === null || v === undefined || jsName === "forceDevicePixelRatio" || STRICT_PROPS.has(jsName)) continue
       try {
         if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
       } catch (err) {
@@ -841,6 +842,8 @@ async function render({ model, el }) {
     // the change mirror does).
     for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {
       for (const [jsName, pyName] of props) {
+        // A strict value Python set is applied below; keep it until then.
+        if (STRICT_PROPS.has(jsName) && model.get(pyName) !== null && model.get(pyName) !== undefined) continue
         try {
           const v = nv[jsName]
           if (v !== undefined) model.set(pyName, toJsonSafe(v, undefined, full))
@@ -853,6 +856,18 @@ async function render({ model, el }) {
       state.mountedResolve()
       state.mountedResolve = null
     }
+    // After the commands queued before mount (cmdHandler chains them).
+    state.commandQueue = state.commandQueue.then(() => {
+      for (const [jsName, pyName] of PROPS_RW) {
+        const v = model.get(pyName)
+        if (!STRICT_PROPS.has(jsName) || v === null || v === undefined || nv[jsName] === v) continue
+        try {
+          nv[jsName] = v
+        } catch (err) {
+          console.warn("ipyniivue: failed to set " + jsName + ":", err)
+        }
+      }
+    })
     try {
       model.save_changes()
     } catch (err) {

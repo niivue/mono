@@ -543,9 +543,8 @@ export function colormapKey(name?: string): string {
   return `${name}#${_revisions.get(canonical) ?? 0}`
 }
 
-// The default drawing colormap always shows the bundled table: the registry
-// is page-wide, so a document re-registering 'Draw' must not recolor the
-// drawings of other viewers left on the default.
+// The default drawing colormap is always usable: shadowed by a table a
+// drawing cannot use, it shows the bundled one (drawingColorMap).
 const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
 
 /** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
@@ -556,15 +555,12 @@ export function isDrawingColormap(name: string): boolean {
 }
 
 /**
- * The table a drawing set to `name` shows: the bundled Draw table for the
- * default or a name a drawing cannot use, else `name`'s.
+ * The table a drawing set to `name` shows: `name`'s when a drawing can use it,
+ * else the bundled Draw table (the default, shadowed by another kind).
  */
 export function drawingColorMap(name: string): ColorMap {
-  const canonical = canonicalName(name)
-  const def = buildLutIndex().get(canonical)
-  return (canonical !== DEFAULT_DRAW && def && isDrawingDef(def)
-    ? def
-    : _bundledDraw) as unknown as ColorMap
+  const def = buildLutIndex().get(canonicalName(name))
+  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
 }
 
 function isDrawingDef(def: LutDef): boolean {

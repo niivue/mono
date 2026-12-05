@@ -2789,7 +2789,14 @@ export default class NiiVue extends EventTarget {
     this.model.draw.colormap = v
     this._drawLut = null
     this.emit('change', { property: 'drawColormap', value: v })
+    this._recolorDrawing()
+  }
+
+  // A new drawing LUT recolours every voxel: upload all chunks, slide too.
+  private _recolorDrawing(): void {
+    this._drawDirtyBox = null
     if (this.model.drawingVolume) this.refreshDrawing()
+    this._refreshSlideAnnotation()
   }
 
   get drawingVolume(): NVImage | null {
@@ -8534,11 +8541,8 @@ export default class NiiVue extends EventTarget {
         )
     }
     // The drawing's LUT follows the registry (drawingLut); re-upload it.
-    if (
-      this.model.drawingVolume &&
-      NVCmaps.lookupColorMap(this.model.draw.colormap) === def
-    )
-      this.refreshDrawing()
+    if (NVCmaps.lookupColorMap(this.model.draw.colormap) === def)
+      this._recolorDrawing()
     this.emit('colormapAdded', { name: canonical })
     return canonical
   }
@@ -8942,9 +8946,14 @@ export default class NiiVue extends EventTarget {
     const doc = NVDocument.deserialize(data)
     // Lists and sources are checked before the scene is cleared, so a
     // malformed one cannot fail the load half way.
-    for (const key of ['volumes', 'meshes'] as const)
-      if (!Array.isArray(doc[key] ?? []))
-        throw new Error(`loadDocument: ${key} is not a list`)
+    for (const key of ['volumes', 'meshes'] as const) {
+      const list: unknown = doc[key] ?? []
+      if (
+        !Array.isArray(list) ||
+        !list.every((e) => e && typeof e === 'object')
+      )
+        throw new Error(`loadDocument: ${key} is not a list of objects`)
+    }
     for (const v of doc.volumes ?? [])
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')

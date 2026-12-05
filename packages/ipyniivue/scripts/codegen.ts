@@ -1260,10 +1260,12 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('')
   lines.push('// Constructor-only options that NiiVue exposes as getters,')
   lines.push('// not setters. Python can still pass them before attach.')
-  lines.push('// Options whose setter throws on a bad value (or on a colormap')
-  lines.push('// registered later) are left to the post-attach pass, which')
-  lines.push('// catches the error, so they cannot stop the widget mounting.')
-  lines.push('const STRICT_PROPS = new Set(["drawColormap", "customLayout"])')
+  lines.push(
+    '// Options whose setter throws on a bad value, such as a colormap',
+  )
+  lines.push('// a queued add_colormap registers, are set after the commands')
+  lines.push('// queued before them, and a failure only warns.')
+  lines.push('const STRICT_PROPS = new Set(["drawColormap"])')
   lines.push('const CONSTRUCTOR_PROPS = [')
   lines.push('  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),')
   lines.push('  ["backend", "backend"],')
@@ -1937,6 +1939,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    const handler = async () => {')
   lines.push('      if (state.fromViewer) return')
   lines.push('      await state.mountedPromise')
+  lines.push('      if (STRICT_PROPS.has(jsName)) await state.commandQueue')
   lines.push('      const v = model.get(pyName)')
   lines.push('      try {')
   lines.push('        const nv = state.nv')
@@ -2096,7 +2099,7 @@ function emitJs(api: ApiDescriptor): string {
     '      // when Python sets device_pixel_ratio; applied last, it would win.',
   )
   lines.push(
-    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue',
+    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio" || STRICT_PROPS.has(jsName)) continue',
   )
   lines.push('      try {')
   lines.push(
@@ -2116,6 +2119,12 @@ function emitJs(api: ApiDescriptor): string {
     '    for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {',
   )
   lines.push('      for (const [jsName, pyName] of props) {')
+  lines.push(
+    '        // A strict value Python set is applied below; keep it until then.',
+  )
+  lines.push(
+    '        if (STRICT_PROPS.has(jsName) && model.get(pyName) !== null && model.get(pyName) !== undefined) continue',
+  )
   lines.push('        try {')
   lines.push('          const v = nv[jsName]')
   lines.push(
@@ -2132,6 +2141,24 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      state.mountedResolve()')
   lines.push('      state.mountedResolve = null')
   lines.push('    }')
+  lines.push(
+    '    // After the commands queued before mount (cmdHandler chains them).',
+  )
+  lines.push('    state.commandQueue = state.commandQueue.then(() => {')
+  lines.push('      for (const [jsName, pyName] of PROPS_RW) {')
+  lines.push('        const v = model.get(pyName)')
+  lines.push(
+    '        if (!STRICT_PROPS.has(jsName) || v === null || v === undefined || nv[jsName] === v) continue',
+  )
+  lines.push('        try {')
+  lines.push('          nv[jsName] = v')
+  lines.push('        } catch (err) {')
+  lines.push(
+    '          console.warn("ipyniivue: failed to set " + jsName + ":", err)',
+  )
+  lines.push('        }')
+  lines.push('      }')
+  lines.push('    })')
   lines.push('    try {')
   lines.push('      model.save_changes()')
   lines.push('    } catch (err) {')

@@ -79,6 +79,7 @@ import { chunksNotClippedOut } from '@/volume/ChunkVisibility'
 import {
   displayedFrame,
   getImageDataRAS,
+  sceneUnit,
   shownFrame,
   voxelSizeMM,
 } from '@/volume/utils'
@@ -180,6 +181,7 @@ function startResize(
     isErased: Annotation.isAnnotationErased(
       ann,
       ctrl.model.annotation.style.strokeWidth,
+      sceneUnit(ctrl.model).mm,
     ),
     start2: shape.start2 && { ...shape.start2 },
     end2: shape.end2 && { ...shape.end2 },
@@ -657,6 +659,7 @@ function updateShapePreview(
     start,
     end,
     cfg.style.strokeWidth,
+    sceneUnit(ctrl.model).mm,
   )
   if (polygons.length === 0) {
     ctrl.model._annotationPreview = null
@@ -1716,6 +1719,7 @@ function resizedPolygons(
     box.start,
     box.end,
     box.width ?? ctrl.model.annotation.style.strokeWidth,
+    sceneUnit(ctrl.model).mm,
   )
 }
 
@@ -2631,6 +2635,7 @@ export function initInteraction(ctrl: NiiVue): void {
                 start,
                 pt2d,
                 cfg.style.strokeWidth,
+                sceneUnit(ctrl.model).mm,
               )
               if (polygons.length > 0) {
                 const newAnn = Annotation.createAnnotation(

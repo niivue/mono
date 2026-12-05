@@ -281,8 +281,8 @@ import {
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
+  sceneUnit,
   shownFrame,
-  spatialUnit,
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
@@ -3301,23 +3301,13 @@ export default class NiiVue extends EventTarget {
     let ann = { ...annotation }
     if (annotation.polygons.length === 0 && shape && shape.type !== 'text') {
       const width = shape.width ?? annotation.style.strokeWidth
-      // The generator's size cutoffs are world units, metres on a metre
-      // volume: generate in mm there, so a shape of a few voxels is drawn.
-      const mm = spatialUnit(this.model.volumes[0]?.hdr.xyzt_units ?? 0).mm
-      const k = mm > 1 ? mm : 1
-      const scaled = (p: AnnotationPoint, f: number) => ({
-        x: p.x * f,
-        y: p.y * f,
-      })
       const polygons = Annotation.generateShape(
         shape.type,
-        scaled(shape.start, k),
-        scaled(shape.end, k),
-        width * k,
-      ).map(({ outer, holes }) => ({
-        outer: outer.map((p) => scaled(p, 1 / k)),
-        holes,
-      }))
+        shape.start,
+        shape.end,
+        width,
+        sceneUnit(this.model).mm,
+      )
       // Selection puts a line's width handle at shape.width (2 when unset).
       const isLine = shape.type === 'line' || shape.type === 'arrow'
       ann = {

@@ -33,7 +33,11 @@ function controller(tool: string, tilt = false) {
   nv.model.annotation.mergedGroups = []
   nv.model.annotation.isClickToPlace = true
   nv.model.volumes = [
-    { dimsRAS: [3, 100, 100, 100], pixDimsRAS: [1, 1, 1, 1] },
+    {
+      dimsRAS: [3, 100, 100, 100],
+      pixDimsRAS: [1, 1, 1, 1],
+      hdr: { xyzt_units: 2 },
+    },
   ] as never
   // Inverse rotate around x by 60 degrees, so picked world points share voxel z=0.
   if (tilt) {
@@ -337,7 +341,11 @@ test('a close click in a bounded viewer commits a spline', () => {
     nv.model.annotation.isClickToPlace = true
     nv.model.annotation.mergedGroups = []
     nv.model.volumes = [
-      { dimsRAS: [3, 100, 100, 100], pixDimsRAS: [1, 1, 1, 1] },
+      {
+        dimsRAS: [3, 100, 100, 100],
+        pixDimsRAS: [1, 1, 1, 1],
+        hdr: { xyzt_units: 2 },
+      },
     ] as never
     initInteraction(nv)
     // Client x 200 is bounds-local 100, the tile centre: world (0, 0).

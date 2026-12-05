@@ -198,8 +198,11 @@ const shifted = (v: unknown, dx: number, dy: number): unknown =>
             Object.entries(v).map(([k, e]) => [k, shifted(e, dx, dy)]),
           )
         : v
-/** Whether `b` is `a` moved rigidly within or along one slice. */
-function isTranslated(a: Annotation, b: Annotation, tol: number): boolean {
+/**
+ * Whether `b` is `a` moved rigidly within or along one slice. Only roundoff is
+ * allowed: a unit-free tolerance (no volume) could hide a resize.
+ */
+function isTranslated(a: Annotation, b: Annotation): boolean {
   const [pa, pb] = [a.shape?.start, b.shape?.start]
   return (
     a.sliceType === b.sliceType &&
@@ -208,7 +211,7 @@ function isTranslated(a: Annotation, b: Annotation, tol: number): boolean {
     isNear(
       shifted([a.shape, a.polygons], pb.x - pa.x, pb.y - pa.y),
       [b.shape, b.polygons],
-      tol,
+      1e-9,
     )
   )
 }
@@ -561,15 +564,18 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
-              // one, only an outline measure moved rigidly keeps them.
+              // one, a new shape keeps the stats it is given (as `add` does)
+              // and only an outline measure moved rigidly keeps its own.
               const type = String(made.shape?.type)
+              const hasVolume = view.volumes.length > 0
               if (
                 REMEASURED_TYPES.includes(type) &&
-                (!old ||
-                  (!isNear(geometry(old), geometry(made), 0) &&
-                    (view.volumes.length > 0 ||
+                (old
+                  ? !isNear(geometry(old), geometry(made), 0) &&
+                    (hasVolume ||
                       !SHAPE_ONLY_TYPES.includes(type) ||
-                      !isTranslated(old, made, tol))))
+                      !isTranslated(old, made))
+                  : hasVolume)
               )
                 delete made.stats
               if (isMoved && hasItsAnchor(old)) {

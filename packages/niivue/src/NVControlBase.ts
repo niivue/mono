@@ -282,6 +282,7 @@ import {
   reorientDrawingToNative,
   reorientDrawingToRAS,
   shownFrame,
+  spatialUnit,
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
@@ -3297,18 +3298,40 @@ export default class NiiVue extends EventTarget {
    */
   placeAnnotation(annotation: VectorAnnotation): VectorAnnotation {
     const { shape } = annotation
-    const ann =
-      annotation.polygons.length === 0 && shape && shape.type !== 'text'
-        ? {
-            ...annotation,
-            polygons: Annotation.generateShape(
-              shape.type,
-              shape.start,
-              shape.end,
-              shape.width ?? annotation.style.strokeWidth,
-            ),
-          }
-        : { ...annotation }
+    let ann = { ...annotation }
+    if (annotation.polygons.length === 0 && shape && shape.type !== 'text') {
+      const width = shape.width ?? annotation.style.strokeWidth
+      const scaled = (p: AnnotationPoint, k: number) => ({
+        x: p.x * k,
+        y: p.y * k,
+      })
+      let polygons = Annotation.generateShape(
+        shape.type,
+        shape.start,
+        shape.end,
+        width,
+      )
+      // The generator's size cutoffs are world units, metres on a metre
+      // volume: retried in mm, so a shape of a few voxels is drawn.
+      const mm = spatialUnit(this.model.volumes[0]?.hdr.xyzt_units ?? 0).mm
+      if (polygons.length === 0 && mm > 1)
+        polygons = Annotation.generateShape(
+          shape.type,
+          scaled(shape.start, mm),
+          scaled(shape.end, mm),
+          width * mm,
+        ).map(({ outer, holes }) => ({
+          outer: outer.map((p) => scaled(p, 1 / mm)),
+          holes,
+        }))
+      // Selection puts a line's width handle at shape.width (2 when unset).
+      const isLine = shape.type === 'line' || shape.type === 'arrow'
+      ann = {
+        ...annotation,
+        polygons,
+        ...(isLine ? { shape: { ...shape, width } } : {}),
+      }
+    }
     const { tex2mm } = this.model
     // A text or probe is placed at its end (as drawn), not its dot's rim.
     const type = ann.shape?.type

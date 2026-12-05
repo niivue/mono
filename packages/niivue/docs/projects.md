@@ -44,6 +44,7 @@ viewers inside large analysis suites and data platforms.
 - [JHUdemo](https://josephreggy23-coder.github.io/JHUdemo/) CT scan and per-voxel segmentation viewer for JHU BodyMaps ([source](https://github.com/josephreggy23-coder/JHUdemo))
 - [LAMBADA (OpenBrainAtlas)](https://lambada.icm-institute.org/) [atlas](https://lambada.icm-institute.org/atlases/5) of the developing postnatal mouse brain from the Paris Brain Institute
 - [LINC Gallery](https://gallery.lincbrain.org) showcases data from [LINC](https://connects.mgh.harvard.edu), an [NIH BRAIN CONNECTS](https://www.brain-connects.org) center
+- [MedAnvil](https://github.com/aws-samples/sample-medical-imaging-mlops) train, deploy, and monitor medical imaging AI from the browser
 - [MedMCP](https://medmcp.ai/) open agentic workspace for medical imaging workflows ([source](https://github.com/medmcp/medmcp))
 - [MPAT](https://github.com/rokemlab/MPAT) Markov probabilistic absorbing tractography
 - [MRForge](https://github.com/behramsalar/MRForge) guides researchers through MRI and fMRI analysis with locally installed tools such as FSL
@@ -79,6 +80,8 @@ viewers inside large analysis suites and data platforms.
 - [reflex-niivue](https://github.com/ecrespo/reflex-niivue) NiiVue component for the [Reflex](https://reflex.dev) Python web framework
 - [scanspeak](https://github.com/Mohith26/scanspeak) local LLM drives a NiiVue viewer of mouse micro-CT through tool calls
 - [SeedSeg](https://seedseg.neurodesk.org/) prostate gold seed segmentation
+- [SeqSeg](https://numisveinsson.com/tools/seqseg/) trace a coronary artery from a single seed in the browser
+- [SimCortex](https://simcortex.app/) browser-based AI cortical surface reconstruction from T1-weighted MRI with local processing and interactive visualization ([app](https://webapps.neurodesk.org/simcortex/))
 - [Slice:Drop Reloaded](https://gaiborjosue.github.io/slicedrop.github.com/reload/) extends the original [slicedrop](https://slicedrop.com/)
 - [SpinalCordToolbox](https://sct.neurodesk.org/) spinal cord MRI segmentation in the browser
 - [SpinLab NIfTI Viewer](https://spinlab.mrispin.com/nifti-viewer) browser-based viewer in the SpinLab neuroimaging pipeline platform from MRISpin

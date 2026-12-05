@@ -1,3 +1,28 @@
+## 1.0.0-rc.268 (2026-12-05)
+
+### Fixes
+
+- **nv-mcp:** an outlined shape keeps new given polygons; shape match allows a retyped float ([15890d3b](https://github.com/niivue/mono/commit/15890d3b))
+- **nv-mcp:** add keeps given polygons; a replace that changes a shape outlines it afresh ([f76c7faa](https://github.com/niivue/mono/commit/f76c7faa))
+- **nv-mcp:** an outlined shape's polygons follow its shape; width is in world units ([d4dd3e94](https://github.com/niivue/mono/commit/d4dd3e94))
+- **nv-mcp:** a replace that keeps a shape keeps its stored outline and holes ([3ab1fae8](https://github.com/niivue/mono/commit/3ab1fae8))
+- **nv-mcp:** reject a non-finite annotation slicePosition ([bb9a5b51](https://github.com/niivue/mono/commit/bb9a5b51))
+- placeAnnotation always returns a copy; nv-mcp rejects an infinite shape width ([22519eef](https://github.com/niivue/mono/commit/22519eef))
+- **nv-mcp:** drop a stale listed anchor before placing a moved shape ([#935](https://github.com/niivue/mono/issues/935))
+- **nv-mcp:** treat a replace within 0.01 mm as the same slice ([#935](https://github.com/niivue/mono/issues/935))
+- **niivue,nv-mcp:** place agent-added annotations in nv-mcp, not in core ([6e38eade](https://github.com/niivue/mono/commit/6e38eade))
+- **niivue:** anchor added annotations on the layer shown; nv-mcp adds shapes by corners ([a1ac87df](https://github.com/niivue/mono/commit/a1ac87df))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.267
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.267 (2026-12-05)
 
 ### Fixes

@@ -1,3 +1,23 @@
+## 1.0.0-rc.269 (2026-12-05)
+
+### Fixes
+
+- **demo-ext-drawing:** a failed wand fill reports it; MagicWandShared.bitmap doc ([a99f36e7](https://github.com/niivue/mono/commit/a99f36e7))
+- **demo-ext-drawing:** stale wand fills drop after Clear/Undo; no preview while fills queue ([6fc45396](https://github.com/niivue/mono/commit/6fc45396))
+- **demo-ext-drawing:** a failed wand fill no longer stalls the queue; docs copy previews out ([f7457980](https://github.com/niivue/mono/commit/f7457980))
+- **demo-ext-drawing:** show a late shared wand preview when no other is on screen; wand test needs no niivue build ([74c4e6a6](https://github.com/niivue/mono/commit/74c4e6a6))
+- **nv-ext-drawing:** route each shared wand result to its own request; demo keeps a newer transfer preview ([47afac35](https://github.com/niivue/mono/commit/47afac35))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.267
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.268 (2026-12-05)
 
 ### Updated Dependencies

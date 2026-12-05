@@ -1,3 +1,22 @@
+## 1.0.0-rc.310 (2026-12-05)
+
+### Fixes
+
+- **niivue:** ROI stats judge an erased shape at the volume's unit ([17e00754](https://github.com/niivue/mono/commit/17e00754))
+- **niivue,nv-mcp:** place agent-added annotations in nv-mcp, not in core ([6e38eade](https://github.com/niivue/mono/commit/6e38eade))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.267
+- Updated nv-ext-drawing to 1.0.0-rc.269
+- Updated nv-ext-tile to 1.0.0-rc.176
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.309 (2026-12-05)
 
 ### Updated Dependencies

@@ -1,3 +1,25 @@
+## 1.0.0-rc.267 (2026-12-05)
+
+### Fixes
+
+- **niivue:** ROI stats judge an erased shape at the volume's unit ([17e00754](https://github.com/niivue/mono/commit/17e00754))
+- **niivue:** shape size cutoffs are mm on metre volumes when drawn, resized or placed ([2ed87bec](https://github.com/niivue/mono/commit/2ed87bec))
+- **niivue:** placeAnnotation stores a line's width and outlines small shapes on metre volumes ([a06e1fd2](https://github.com/niivue/mono/commit/a06e1fd2))
+- **niivue:** releasing a drag off the slice ends the slice pointer hover ([ceeca8ff](https://github.com/niivue/mono/commit/ceeca8ff))
+- **niivue:** annotation hover ends a slice pointer hover with slicePointerLeave ([fec6b1c0](https://github.com/niivue/mono/commit/fec6b1c0))
+- placeAnnotation always returns a copy; nv-mcp rejects an infinite shape width ([22519eef](https://github.com/niivue/mono/commit/22519eef))
+- **niivue,nv-mcp:** place agent-added annotations in nv-mcp, not in core ([6e38eade](https://github.com/niivue/mono/commit/6e38eade))
+- **niivue:** anchor added annotations on the layer shown; nv-mcp adds shapes by corners ([a1ac87df](https://github.com/niivue/mono/commit/a1ac87df))
+- **demo-ext-drawing:** cancel an in-flight wand preview on clear ([f6574abd](https://github.com/niivue/mono/commit/f6574abd))
+- **niivue:** emit slicePointerLeave when the pointer leaves a bounded instance ([eaedd2c6](https://github.com/niivue/mono/commit/eaedd2c6))
+- **niivue:** resolve slice pointer events in instance bounds ([98fff3b6](https://github.com/niivue/mono/commit/98fff3b6))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.266 (2026-12-05)
 
 ### Fixes

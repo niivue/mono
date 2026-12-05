@@ -938,14 +938,15 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
   const isAt = (p?: { x?: unknown; y?: unknown }) =>
     Number.isFinite(p?.x) && Number.isFinite(p?.y)
   const end = shape?.end
-  // A text note is laid out from its shape's end, and NiiVue outlines a
-  // shape from its corners, so either may come without polygons.
+  // A text note is laid out from its shape's end, so may come without
+  // polygons. NiiVue outlines a shape from its corners, so its polygons follow
+  // them: given ones (as echoed by a listing) are ignored.
   const isText = shape?.type === 'text' && isAt(end)
   const isShape =
     ANNOTATION_SHAPES.includes(shape?.type as never) &&
     isAt(shape?.start) &&
     isAt(end)
-  const polygons = made.polygons ?? (isText || isShape ? [] : undefined)
+  const polygons = isShape ? [] : (made.polygons ?? (isText ? [] : undefined))
   if (
     typeof id !== 'string' ||
     !Array.isArray(polygons) ||
@@ -964,7 +965,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     width !== undefined &&
     !(typeof width === 'number' && Number.isFinite(width) && width > 0)
   )
-    throw new Error('shape.width must be a positive number of pixels.')
+    throw new Error('shape.width must be a positive number of world units.')
   const { anchorMM } = made
   if (
     anchorMM !== undefined &&

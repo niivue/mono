@@ -511,11 +511,11 @@ describe('edit_annotations', () => {
       add('f', { shape: { ...shape, end: { x: 0.2, y: 0 } } }),
     ).toThrow('The ellipse from start to end is too small to draw.')
     expect(() => add('g', { shape: { ...shape, width: 'wide' } })).toThrow(
-      'shape.width must be a positive number of pixels.',
+      'shape.width must be a positive number of world units.',
     )
     expect(() =>
       add('g', { shape: { ...shape, width: Number.POSITIVE_INFINITY } }),
-    ).toThrow('shape.width must be a positive number of pixels.')
+    ).toThrow('shape.width must be a positive number of world units.')
     expect(() => add('g', { slicePosition: Number.POSITIVE_INFINITY })).toThrow(
       'annotation needs at least id, sliceType, slicePosition',
     )

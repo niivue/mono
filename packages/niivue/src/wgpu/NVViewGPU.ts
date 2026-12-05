@@ -175,6 +175,7 @@ export default class NVView {
   // volume's CPU plane pick (view/planeVisibility.ts). Null without a drawing.
   private _drawingPickGrid: RgbaGrid | null = null
   private _destroyed = false
+  private _renderScheduled = false
   context: GPUCanvasContext | null
   preferredCanvasFormat: GPUTextureFormat
   msaaTexture: GPUTexture | null
@@ -854,6 +855,18 @@ export default class NVView {
     }
   }
 
+  /** Queue one follow-up render; repeat calls before it fires share it. */
+  private _scheduleRender(): void {
+    // Every render() can request a follow-up (busy retry, chunk pump); without
+    // the latch each call starts its own self-perpetuating RAF chain.
+    if (this._renderScheduled) return
+    this._renderScheduled = true
+    requestAnimationFrame(() => {
+      this._renderScheduled = false
+      this.render()
+    })
+  }
+
   render(): boolean {
     const md = this.model
     if (!this.device || !this.context || !this.depthTexture) return false
@@ -864,7 +877,7 @@ export default class NVView {
     if (!this.canvas.parentNode) return false
     const device = this.device
     if (this.isBusy || !this.fontRenderer.isReady) {
-      requestAnimationFrame(() => this.render())
+      this._scheduleRender()
       return false
     }
     // Off-screen after viewport transform: skip render pass entirely. Sibling instances
@@ -1895,28 +1908,31 @@ export default class NVView {
     // drawing (requestChunksInFrustum still stamps them, so the LRU won't evict
     // them), and the pump resumes on release (pointerup -> drawScene), draining
     // the queued working set then. Mirrors the WebGL2 backend.
-    if (!this.model._isDragging) {
-      const fading = this.volumeRenderer.fadeActive
-      this.volumeRenderer
-        .pumpChunkUploads()
-        .then((changed) => {
-          const counts = this.volumeRenderer.chunkStreamCounts()
-          const busy = counts.pending > 0 || counts.inFlight > 0
-          if (changed || fading || busy) {
-            requestAnimationFrame(() => this.render())
-          }
-        })
-        .catch((err) => {
-          log.error('chunk upload pump failed', err)
-          // Keep the self-driven loop alive: an unexpected pump rejection must
-          // not permanently freeze streaming while chunks are still outstanding.
-          const counts = this.volumeRenderer.chunkStreamCounts()
-          if (counts.pending > 0 || counts.inFlight > 0) {
-            requestAnimationFrame(() => this.render())
-          }
-        })
-    }
+    if (!this.model._isDragging) this._pumpChunkStream()
     return true
+  }
+
+  /** Upload pending chunks, then queue a follow-up frame while streaming continues. */
+  private _pumpChunkStream(): void {
+    const fading = this.volumeRenderer.fadeActive
+    this.volumeRenderer
+      .pumpChunkUploads()
+      .then((changed) => {
+        const counts = this.volumeRenderer.chunkStreamCounts()
+        const busy = counts.pending > 0 || counts.inFlight > 0
+        if (changed || fading || busy) {
+          this._scheduleRender()
+        }
+      })
+      .catch((err) => {
+        log.error('chunk upload pump failed', err)
+        // Keep the self-driven loop alive: an unexpected pump rejection must
+        // not permanently freeze streaming while chunks are still outstanding.
+        const counts = this.volumeRenderer.chunkStreamCounts()
+        if (counts.pending > 0 || counts.inFlight > 0) {
+          this._scheduleRender()
+        }
+      })
   }
 
   /** Lazy bench harness. Not for production use. See ./bench.ts. */

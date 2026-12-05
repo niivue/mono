@@ -402,43 +402,39 @@ export function drawPoint(params: DrawPointParams): void {
   }
 
   const idx = voxelIndex(x, y, z, dx, dy)
+  const isPlanar =
+    penAxCorSag === PEN_SLICE_TYPE.AXIAL ||
+    penAxCorSag === PEN_SLICE_TYPE.CORONAL ||
+    penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
   if (!skip || drawBitmap[idx] === 0) {
     drawBitmap[idx] = penValue
   }
 
-  if (penSize > 1) {
+  if (penSize > 1 && isPlanar) {
     const halfPenSize = Math.floor(penSize / 2)
-    const isAx = penAxCorSag === PEN_SLICE_TYPE.AXIAL
-    const isCor = penAxCorSag === PEN_SLICE_TYPE.CORONAL
-    const isSag = penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
     // Circle brush: keep voxels whose centre lies within penSize / 2 of the
     // pen centre. `>` (not `>=`) so even sizes keep their on-axis extremes.
     const radiusSq = (penSize / 2) ** 2
     const isCircle = penShape === PEN_SHAPE.CIRCLE
-
-    for (let i = -halfPenSize; i <= halfPenSize; i++) {
-      for (let j = -halfPenSize; j <= halfPenSize; j++) {
+    // In-plane axes (centre, extent, stride) of the slice. Offsets past the
+    // slice would only land on edge voxels already painted, so the loops are
+    // bounded to it: a huge pen stays O(slice), and no per-voxel clamp is needed.
+    const isAx = penAxCorSag === PEN_SLICE_TYPE.AXIAL
+    const isSag = penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
+    const ci = isSag ? z : x
+    const ni = isSag ? dz : dx
+    const si = isSag ? dx * dy : 1
+    const cj = isAx || isSag ? y : z
+    const nj = isAx || isSag ? dy : dz
+    const sj = isAx || isSag ? dx : dx * dy
+    const iLo = Math.max(-halfPenSize, -ci)
+    const iHi = Math.min(halfPenSize, ni - 1 - ci)
+    const jLo = Math.max(-halfPenSize, -cj)
+    const jHi = Math.min(halfPenSize, nj - 1 - cj)
+    for (let i = iLo; i <= iHi; i++) {
+      for (let j = jLo; j <= jHi; j++) {
         if (isCircle && i * i + j * j > radiusSq) continue
-
-        let nx: number, ny: number, nz: number
-
-        if (isAx) {
-          nx = clampToDimension(x + i, dx)
-          ny = clampToDimension(y + j, dy)
-          nz = z
-        } else if (isCor) {
-          nx = clampToDimension(x + i, dx)
-          ny = y
-          nz = clampToDimension(z + j, dz)
-        } else if (isSag) {
-          nx = x
-          ny = clampToDimension(y + j, dy)
-          nz = clampToDimension(z + i, dz)
-        } else {
-          continue
-        }
-
-        const vi = voxelIndex(nx, ny, nz, dx, dy)
+        const vi = idx + i * si + j * sj
         if (!skip || drawBitmap[vi] === 0) {
           drawBitmap[vi] = penValue
         }

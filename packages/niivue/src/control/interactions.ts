@@ -189,17 +189,21 @@ function startResize(
   startAnnotationDrag(ctrl, evt)
 }
 
-// Is `ann` on the slice `tile` shows: its anchor on the tile's plane, else its
-// stored depth near `depth` (the pressed slice's position).
+// Is `ann` on the slice `tile` shows, as the renderer decides; a tile with no
+// plane falls back to the pressed slice's position `depth`.
 function isOnTile(
   ann: VectorAnnotation,
   tile: NVSliceLayout.SliceTile | undefined,
   depth: number,
   tolerance: number,
 ): boolean {
-  const anchor = ann.anchorMM
-  return anchor && tile?.planeNormal && tile.planePoint
-    ? Annotation.isOnSlice(anchor, tile.planeNormal, tile.planePoint, tolerance)
+  return tile?.planeNormal && tile.planePoint
+    ? Annotation.isAnnotationOnPlane(
+        ann,
+        tile.planeNormal,
+        tile.planePoint,
+        tolerance,
+      )
     : Math.abs(ann.slicePosition - depth) <= tolerance
 }
 
@@ -234,7 +238,7 @@ function handleUnderPointer(
     !at
   )
     return null
-  const tolerance = computeTolerance(ctrl.model)
+  const tolerance = computeTolerance(ctrl.model, planeNormal)
   const radius = GRAB_PX * ctrl.effectiveDevicePixelRatio
   const depth = planePoint[sliceTypeDim(tile.axCorSag)] as number
   // The selected shape first: its handles win where shapes overlap.
@@ -408,7 +412,7 @@ function angleToMM(
   ann: Placement,
 ): (p: AnnotationPoint) => ArrayLike<number> {
   const { mm2tex, tex2mm } = ctrl.model
-  const anchor = ann.anchorMM
+  const anchor = Annotation.annotationAnchorMM(ann)
   const plane =
     mm2tex && tex2mm && anchor
       ? NVTransforms.slicePlaneEquation(
@@ -818,11 +822,15 @@ export function commitAnnotation(ctrl: NiiVue, ann: VectorAnnotation): void {
     isEditable: (a) => isGrabbable(ctrl, a),
     isCut: ctrl.annotationIsCut ?? undefined,
     // On an oblique volume a slice's mm depth varies with the press point.
-    isSameSlice: (a, b) =>
-      a.sliceType === b.sliceType &&
-      (a.anchorMM && b.anchorMM
-        ? isOnSliceOf(ctrl, a.anchorMM, b.anchorMM, sliceTypeDim(a.sliceType))
-        : Math.abs(a.slicePosition - b.slicePosition) <= 0.01),
+    isSameSlice: (a, b) => {
+      const [pa, pb] = [a, b].map(Annotation.annotationAnchorMM)
+      return (
+        a.sliceType === b.sliceType &&
+        (pa && pb
+          ? isOnSliceOf(ctrl, pa, pb, sliceTypeDim(a.sliceType))
+          : Math.abs(a.slicePosition - b.slicePosition) <= 0.01)
+      )
+    },
   })
   // A stroke wholly inside a shape it may not cut stores nothing: no step.
   // The store may reorder (measurements last), so compare membership.
@@ -2356,7 +2364,10 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          const selTolerance = computeTolerance(ctrl.model)
+          const selTolerance = computeTolerance(
+            ctrl.model,
+            selTile?.planeNormal,
+          )
           // Check control point hit on current selection, on this tile's plane and depth
           if (ctrl.model._annotationSelection) {
             const cpIdx = Annotation.hitTestControlPoint(
@@ -3146,7 +3157,10 @@ export function initInteraction(ctrl: NiiVue): void {
                 const eraseTile = (ctrl.view?.screenSlices ?? [])[
                   ctrl.activeTileHit?.tileIndex
                 ]
-                const eraseTolerance = computeTolerance(ctrl.model)
+                const eraseTolerance = computeTolerance(
+                  ctrl.model,
+                  eraseTile?.planeNormal,
+                )
                 // The brush reaches its path's bounds plus its radius. A
                 // polygon beyond that is not clipped, and an annotation with
                 // none clipped keeps its identity, so the commit does not

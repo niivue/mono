@@ -106,6 +106,13 @@ task = asyncio.ensure_future(nv.serialize_document())
 Path("scene.nvd").write_bytes(bytes(task.result()))
 ```
 
+Keep your own data in the document with `custom_data`: any JSON value,
+saved with it and restored when it is loaded.
+
+```python
+nv.custom_data = {"subject": "sub-01", "reviewed": True}
+```
+
 ## Drawing a mask
 
 ```python

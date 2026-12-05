@@ -532,6 +532,8 @@ export interface View {
   crosshairPos: Triple
   /** The crosshair in world millimetres. */
   getCrosshairPos(): Triple
+  /** RAS voxel indices to world millimetres; null with no volume. */
+  vox2mm?(vox: Triple): Triple | null
   getClipPlaneDepthAziElev(index: number): [number, number, number]
   setClipPlane(plane: number[]): void
   /** Replaces every volume on show with these. */
@@ -815,6 +817,8 @@ export interface View {
   planeOutlines?: PlaneOutline[]
 
   // Documents and saving, each a download the browser makes.
+  /** The app's own data, saved in documents. */
+  customData?: unknown
   saveDocument?(filename?: string, options?: DocumentOptions): unknown
   loadDocument?(
     url: string,

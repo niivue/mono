@@ -178,7 +178,7 @@ nv.volumeCinematic = { shadow: 0.8, ao: 0.6, labelMode: 'only' } // merged
 `drawIsEnabled`, `drawPenValue`, `drawPenSize`, `drawIsFillOverwriting`, `drawOpacity`, `drawRimOpacity`, `drawColormap`
 
 **Interaction** (no prefix -- delegate to `model.interaction`):
-`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `isDragDropEnabled`, `wheelZoomAnchor`, `isPanFollowingCrosshair`
+`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
 
 **Annotation** (prefix `annotation` -- delegate to `model.annotation`):
 `annotationIsEnabled`, `annotationActiveLabel`, `annotationActiveGroup`, `annotationBrushRadius`, `annotationIsErasing`, `annotationIsVisibleIn3D`, `annotationStyle`, `annotationTool`
@@ -287,6 +287,8 @@ nv1.addEventListener('locationChange', (e) => {
   console.log(e.detail.string)
 })
 ```
+
+Options are clamped as their setters clamp them (out of range is clamped, non-finite gives the default); `loadDocument` applies the same clamps. An invalid `customLayout` (a tile type other than AXIAL, CORONAL, SAGITTAL or RENDER, or a bad rectangle) or `drawColormap` throws, as its setter does; `loadDocument` instead warns and uses the default (`null`, `'Draw'`).
 
 ### Removed Controller Methods
 

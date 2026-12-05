@@ -789,6 +789,26 @@ describe('save', () => {
   })
 })
 
+describe('custom data', () => {
+  it('reads, sets and clears nv.customData', () => {
+    const view = baseView({ customData: undefined })
+    const { get_custom_data, set_custom_data } = viewportHandlers(hostOf(view))
+    expect(get_custom_data({})).toEqual({ customData: null })
+    expect(set_custom_data({ value: { note: 'hi' } })).toEqual({
+      customData: { note: 'hi' },
+    })
+    expect(view.customData).toEqual({ note: 'hi' })
+    expect(set_custom_data({ clear: true })).toEqual({ customData: null })
+    expect(view.customData).toBeUndefined()
+    expect(() => set_custom_data({})).toThrow(
+      'set_custom_data needs a value, or clear.',
+    )
+    expect(() =>
+      viewportHandlers(hostOf(baseView())).get_custom_data({}),
+    ).toThrow("This page's NiiVue has no custom data.")
+  })
+})
+
 describe('load_document', () => {
   it('loads a document and reports what is shown afterwards', async () => {
     const view = baseView({

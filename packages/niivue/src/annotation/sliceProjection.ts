@@ -1,6 +1,6 @@
 import type { vec3 } from 'gl-matrix'
 import { SLICE_TYPE, sliceTypeDim } from '@/NVConstants'
-import type { AnnotationPoint } from '@/NVTypes'
+import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
 
 /**
  * Project a 3D mm-space point to 2D slice-plane coordinates.
@@ -94,4 +94,35 @@ export function isOnSlice(
         (mmPoint[2] - planePoint[2]) * planeNormal[2],
     ) <= tolerance
   )
+}
+
+/**
+ * The mm point that places `ann` on a slice plane: its stored anchorMM (exact
+ * on sheared volumes), else rebuilt from its mark point or first outline
+ * point at its slicePosition (exact only on axis-aligned volumes).
+ */
+export function annotationAnchorMM(
+  ann: Pick<VectorAnnotation, 'anchorMM' | 'slicePosition' | 'sliceType'> &
+    Partial<Pick<VectorAnnotation, 'shape' | 'polygons'>>,
+): [number, number, number] | null {
+  if (ann.anchorMM) return ann.anchorMM
+  // A text or probe is placed at its end (as drawn), not its dot's rim.
+  const type = ann.shape?.type
+  const pt =
+    type === 'text' || type === 'measurePoint'
+      ? ann.shape?.end
+      : ann.polygons?.[0]?.outer[0]
+  if (!pt) return null
+  return slice2DToMM(pt, ann.slicePosition, ann.sliceType)
+}
+
+/** Whether `ann` lies on a slice plane by its anchor, as the renderer draws it. */
+export function isAnnotationOnPlane(
+  ann: VectorAnnotation,
+  planeNormal: ArrayLike<number>,
+  planePoint: ArrayLike<number>,
+  tolerance: number,
+): boolean {
+  const anchor = annotationAnchorMM(ann)
+  return !!anchor && isOnSlice(anchor, planeNormal, planePoint, tolerance)
 }

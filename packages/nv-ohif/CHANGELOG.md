@@ -1,3 +1,39 @@
+## 1.0.0-rc.309 (2026-12-05)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.266
+- Updated nv-ext-drawing to 1.0.0-rc.268
+- Updated nv-ext-tile to 1.0.0-rc.175
+- Updated uikit to 1.0.0-rc.253
+
+## 1.0.0-rc.308 (2026-12-05)
+
+### Fixes
+
+- **niivue:** derive an annotation's slice anchor, never store it ([2c7061df](https://github.com/niivue/mono/commit/2c7061df))
+- **niivue:** one on-slice test for drawing, picking, stats and SVG export ([2c943377](https://github.com/niivue/mono/commit/2c943377))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.265
+- Updated nv-ext-drawing to 1.0.0-rc.267
+- Updated nv-ext-tile to 1.0.0-rc.174
+- Updated uikit to 1.0.0-rc.252
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.307 (2026-12-04)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.264
+- Updated nv-ext-drawing to 1.0.0-rc.266
+- Updated nv-ext-tile to 1.0.0-rc.173
+
 ## 1.0.0-rc.306 (2026-12-03)
 
 ### Updated Dependencies

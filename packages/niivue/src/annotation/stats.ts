@@ -10,7 +10,11 @@ import type {
 import { voxelIntensity } from '@/volume/utils'
 import { clipperRegionArea } from './clipper'
 import { constrainCircleEnd, isAnnotationErased, isCircleTool } from './shapes'
-import { IN_PLANE_AXES, mmToSlice2D, slice2DToMM } from './sliceProjection'
+import {
+  annotationAnchorMM,
+  IN_PLANE_AXES,
+  mmToSlice2D,
+} from './sliceProjection'
 
 export function isMeasureTool(tool: AnnotationTool): boolean {
   return (
@@ -110,29 +114,28 @@ function tiltAreaScale(
 }
 
 /**
- * Length in mm of slice-2D segment a-b on its slice's voxel plane: on a tilted
- * volume the plane's depth changes along the segment, as slice2DToMMOnPlane
- * places it, so the slice-2D distance alone is short.
+ * Slice-2D -> mm on its slice's voxel plane (through the origin): on a tilted
+ * volume the plane's depth changes along it, as slice2DToMMOnPlane places it.
  */
-export function planeLength(
+function voxelPlaneToMM(
   matRAS: ArrayLike<number>,
   sliceType: number,
-  a: AnnotationPoint,
-  b: AnnotationPoint,
-): number {
+): (p: AnnotationPoint) => [number, number, number] {
   const [ax0, ax1] = IN_PLANE_AXES[sliceType] as [number, number]
+  const depthDim = sliceTypeDim(sliceType)
   const col = (k: number) => [matRAS[k], matRAS[4 + k], matRAS[8 + k]] as const
   const [a0, a1, a2] = col(ax0)
   const [b0, b1, b2] = col(ax1)
   const n = [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0]
-  const nd = n[sliceTypeDim(sliceType)] as number
-  const dx = b.x - a.x
-  const dy = b.y - a.y
-  const dz =
-    Math.abs(nd) > 1e-12
-      ? -((n[ax0] as number) * dx + (n[ax1] as number) * dy) / nd
-      : 0
-  return Math.hypot(dx, dy, dz)
+  const nd = n[depthDim] as number
+  return (p) => {
+    const mm: [number, number, number] = [0, 0, 0]
+    mm[ax0] = p.x
+    mm[ax1] = p.y
+    if (Math.abs(nd) > 1e-12)
+      mm[depthDim] = -((n[ax0] as number) * p.x + (n[ax1] as number) * p.y) / nd
+    return mm
+  }
 }
 
 /**
@@ -194,17 +197,12 @@ function intactEllipse(
 
 /** The voxel plane an annotation lies on, and its slice-2D -> voxel map. */
 function annotationPlane(annotation: VectorAnnotation, volume: NVImage) {
-  const firstPt = annotation.polygons[0]?.outer[0]
-  if (!firstPt) return null
+  if (!annotation.polygons[0]?.outer[0]) return null
   // The anchor the renderer places the ROI by (a tilted plane's depth varies
   // across the outline).
   const sliceType = annotation.sliceType
-  const depthVox = voxelLayer(
-    volume,
-    sliceType,
-    annotation.anchorMM ??
-      slice2DToMM(firstPt, annotation.slicePosition, sliceType),
-  )
+  const anchor = annotationAnchorMM(annotation)
+  const depthVox = anchor && voxelLayer(volume, sliceType, anchor)
   return depthVox === null ? null : voxelPlane(volume, sliceType, depthVox)
 }
 
@@ -451,37 +449,33 @@ export function computeAnnotationStats(
   if (!shape) return null
   if (!volume.dimsRAS || !volume.pixDimsRAS) return null
 
+  const { matRAS } = volume
+  const toMM = matRAS
+    ? voxelPlaneToMM(matRAS, annotation.sliceType)
+    : (p: AnnotationPoint): [number, number, number] => [p.x, p.y, 0]
+  const length = (a: AnnotationPoint, b: AnnotationPoint) => {
+    const [p, q] = [toMM(a), toMM(b)]
+    return Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])
+  }
+  const lines = { area: 0, min: 0, mean: 0, max: 0, stdDev: 0 }
   if (shape.type === 'measureLine')
+    return { ...lines, length: length(shape.start, shape.end) }
+  if (shape.type === 'bidirectional' || shape.type === 'measureBidirectional')
     return {
-      area: 0,
-      min: 0,
-      mean: 0,
-      max: 0,
-      stdDev: 0,
-      length: volume.matRAS
-        ? planeLength(
-            volume.matRAS,
-            annotation.sliceType,
-            shape.start,
-            shape.end,
-          )
-        : Math.hypot(shape.end.x - shape.start.x, shape.end.y - shape.start.y),
+      ...lines,
+      length: length(shape.start, shape.end),
+      ...(shape.start2 && shape.end2
+        ? { shortLength: length(shape.start2, shape.end2) }
+        : {}),
     }
-
   if (shape.type === 'measureAngle' || shape.type === 'measureCobbAngle')
-    // Drawing records the angle on its (maybe oblique) plane, which this
-    // signature cannot see; recompute only as a slice-2D fallback.
+    // A recorded angle is kept; a missing one is measured on the slice's voxel plane.
     return {
-      area: 0,
-      min: 0,
-      mean: 0,
-      max: 0,
-      stdDev: 0,
-      angle: annotation.stats?.angle ?? shapeAngle(shape),
+      ...lines,
+      angle: annotation.stats?.angle ?? shapeAngle(shape, toMM),
     }
 
-  const firstPt = annotation.polygons[0]?.outer[0]
-  if (!firstPt) return null
+  if (!annotation.polygons[0]?.outer[0]) return null
 
   const sliceType = annotation.sliceType
   const depthDim = sliceTypeDim(sliceType)
@@ -500,9 +494,8 @@ export function computeAnnotationStats(
   if (!mm2vox) return null
   const tmpVec = vec4.create()
   const isPoint = shape.type === 'measurePoint'
-  const mm0 =
-    annotation.anchorMM ??
-    slice2DToMM(firstPt, annotation.slicePosition, sliceType)
+  const mm0 = annotationAnchorMM(annotation)
+  if (!mm0) return null
   vec4.transformMat4(
     tmpVec,
     vec4.set(tmpVec, mm0[0], mm0[1], mm0[2], 1),

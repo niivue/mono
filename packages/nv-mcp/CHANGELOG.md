@@ -1,3 +1,70 @@
+## 1.0.0-rc.267 (2026-12-05)
+
+### Fixes
+
+- **niivue:** harden document load; one drawing LUT accessor ([cc7f12da](https://github.com/niivue/mono/commit/cc7f12da))
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.266
+- Updated uikit to 1.0.0-rc.253
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.266 (2026-12-05)
+
+### Fixes
+
+- **nv-mcp:** a batch replace drops unmatched stats; roundoff scales with coordinates ([ebefebb8](https://github.com/niivue/mono/commit/ebefebb8))
+- **nv-mcp:** no-volume stats: roundoff-only rigid test; a bulk append keeps its stats ([07816735](https://github.com/niivue/mono/commit/07816735))
+- **nv-mcp:** keep no-volume stats only for a rigidly moved outline measure ([a94f6aa5](https://github.com/niivue/mono/commit/a94f6aa5))
+- **nv-mcp:** drop a stale length on a no-volume resize; oblique move e2e ([a35fa530](https://github.com/niivue/mono/commit/a35fa530))
+- **nv-mcp:** keep stats with no volume to remeasure; quarter-voxel anchor match ([d97fe9e7](https://github.com/niivue/mono/commit/d97fe9e7))
+- **nv-mcp:** move a listed anchor along the axis instead of rebuilding it ([aecf6b54](https://github.com/niivue/mono/commit/aecf6b54))
+- **niivue:** remeasure moved annotations; oblique SVG export ([aedc7eb4](https://github.com/niivue/mono/commit/aedc7eb4))
+- **nv-mcp:** drop the stale anchor of a shape renamed and moved in a replace ([d46892a1](https://github.com/niivue/mono/commit/d46892a1))
+- **nv-mcp:** reject an anchorMM that is not three finite numbers ([f2ca0db4](https://github.com/niivue/mono/commit/f2ca0db4))
+- **nv-mcp:** list anchors again; a moving replace drops a stale one ([84f960e6](https://github.com/niivue/mono/commit/84f960e6))
+- **nv-mcp:** a retyped slicePosition keeps the stored anchor ([f72af188](https://github.com/niivue/mono/commit/f72af188))
+- **nv-mcp:** a replace on the same slice keeps the stored anchor ([a2a1f934](https://github.com/niivue/mono/commit/a2a1f934))
+- **nv-mcp:** list annotations without their stored anchor ([f63f9a77](https://github.com/niivue/mono/commit/f63f9a77))
+- **nv-mcp:** match setting bounds to NiiVue's clamps ([05bc5d39](https://github.com/niivue/mono/commit/05bc5d39))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.265
+- Updated uikit to 1.0.0-rc.252
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.265 (2026-12-04)
+
+### Features
+
+- **niivue:** store custom app data in documents ([697eae0c](https://github.com/niivue/mono/commit/697eae0c))
+- **niivue:** color tracts by a voxel volume ([db6b02ae](https://github.com/niivue/mono/commit/db6b02ae))
+- **niivue:** sample a voxel volume onto a mesh layer ([ef15c668](https://github.com/niivue/mono/commit/ef15c668))
+
+### Fixes
+
+- **niivue:** address PR 938 audit ([a96a2c31](https://github.com/niivue/mono/commit/a96a2c31))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.264
+
+### Thank You
+
+- neurolabusc
+- Taylor Hanayik @hanayik
+
 ## 1.0.0-rc.264 (2026-12-03)
 
 ### Fixes

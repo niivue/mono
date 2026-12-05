@@ -5,6 +5,7 @@ import {
   settingsChangeEvents,
   snapshotSettings,
 } from './documentEvents'
+import NiiVue from './index'
 
 const empty = (): SettingsSnapshot => ({
   scene: {},
@@ -40,6 +41,27 @@ describe('changePropertyName', () => {
 
   test('layout.margin is the tileMargin setter', () => {
     expect(changePropertyName('layout', 'margin')).toBe('tileMargin')
+  })
+
+  test('every setting change is named after a NiiVue setter', () => {
+    const after = snapshotSettings(
+      new NiiVue().model as unknown as Parameters<typeof snapshotSettings>[0],
+    )
+    // Same shape with every leaf changed, so nested objects are diffed per key.
+    const perturb = (v: unknown): unknown =>
+      typeof v === 'object' && v !== null && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, perturb(x)]))
+        : 'perturbed'
+    const before = perturb(after) as SettingsSnapshot
+    const hasSetter = (name: string): boolean => {
+      for (let o = NiiVue.prototype; o; o = Object.getPrototypeOf(o)) {
+        if (Object.getOwnPropertyDescriptor(o, name)?.set) return true
+      }
+      return false
+    }
+    const names = settingsChangeEvents(before, after).map((e) => e.property)
+    expect(names.length).toBeGreaterThan(100)
+    expect(names.filter((n) => !hasSetter(n))).toEqual([])
   })
 })
 

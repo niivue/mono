@@ -27,6 +27,7 @@ import type {
   NiiVueHost,
   PlaneOutline,
   SlideAnnotation,
+  View,
 } from './view'
 import { worldUnit } from './view'
 
@@ -149,6 +150,136 @@ const MEASUREMENT_ACTIONS = [
 
 /** The annotation shapes a measurement or angle (drag mode or tool) makes. */
 export const MEASURE_TYPES = ['measureLine', 'measureAngle']
+/** Shapes NiiVue measures when given without stats (isMeasureTool, two-line). */
+const REMEASURED_TYPES = [
+  'measurePoint',
+  'measureLine',
+  'measureRect',
+  'measureEllipse',
+  'measureCircle',
+  'measureSpline',
+  'measureLivewire',
+  'measureAngle',
+  'measureCobbAngle',
+  'bidirectional',
+  'measureBidirectional',
+]
+
+/** Whether two JSON values match, their numbers within `tol`. */
+function isNear(a: unknown, b: unknown, tol: number): boolean {
+  if (typeof a === 'number' && typeof b === 'number')
+    return Math.abs(a - b) <= tol
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b
+  const [ra, rb] = [a as Record<string, unknown>, b as Record<string, unknown>]
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)])
+  return [...keys].every((k) => isNear(ra[k], rb[k], tol))
+}
+
+/** What a shape's stats are measured from: its plane, anchor and outline. */
+const geometry = (a: Annotation) => [
+  a.sliceType,
+  a.slicePosition,
+  a.anchorMM,
+  a.shape,
+  a.polygons,
+]
+
+/** Measurements whose stats come from their outline alone, not voxels. */
+const SHAPE_ONLY_TYPES = [
+  'measureLine',
+  'measureAngle',
+  'measureCobbAngle',
+  'bidirectional',
+  'measureBidirectional',
+]
+type Point = { x: number; y: number }
+const isPoint = (v: unknown): v is Point =>
+  typeof (v as Point | null)?.x === 'number' &&
+  typeof (v as Point | null)?.y === 'number'
+/** `v` with every in-plane point moved by (dx, dy). */
+const shifted = (v: unknown, dx: number, dy: number): unknown =>
+  isPoint(v)
+    ? { ...v, x: v.x + dx, y: v.y + dy }
+    : Array.isArray(v)
+      ? v.map((e) => shifted(e, dx, dy))
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v).map(([k, e]) => [k, shifted(e, dx, dy)]),
+          )
+        : v
+/** The largest magnitude among `v`'s numbers. */
+const maxAbs = (v: unknown): number =>
+  typeof v === 'number'
+    ? Math.abs(v)
+    : v && typeof v === 'object'
+      ? Math.max(0, ...Object.values(v).map(maxAbs))
+      : 0
+/**
+ * Whether `b` is `a` moved rigidly within or along one slice. Only roundoff is
+ * allowed (a few ulps of the largest coordinate): a unit-free tolerance (no
+ * volume) could hide a resize, and coordinates rewritten to fewer digits are
+ * not taken for a move.
+ */
+function isTranslated(a: Annotation, b: Annotation): boolean {
+  const [pa, pb] = [a.shape?.start, b.shape?.start]
+  const [from, to] = [
+    [a.shape, a.polygons],
+    [b.shape, b.polygons],
+  ]
+  return (
+    a.sliceType === b.sliceType &&
+    isPoint(pa) &&
+    isPoint(pb) &&
+    isNear(
+      shifted(from, pb.x - pa.x, pb.y - pa.y),
+      to,
+      4 * Number.EPSILON * Math.max(1, maxAbs(from), maxAbs(to)),
+    )
+  )
+}
+
+/**
+ * `anchor` moved along its slice's depth axis: onto the layer through the
+ * crosshair when `to` is the crosshair's depth (where_am_i's slice, as the
+ * viewer shows it), else by `to - from` (a listed depth changed).
+ */
+function movedAnchor(
+  view: View,
+  anchor: [number, number, number],
+  sliceType: number,
+  from: number,
+  to: number,
+  tol: number,
+): [number, number, number] {
+  type Vec = [number, number, number]
+  const axis = 2 - sliceType
+  const moved: Vec = [...anchor]
+  moved[axis] += to - from
+  const cross = view.getCrosshairPos()
+  const o = view.vox2mm?.([0, 0, 0])
+  if (Math.abs(cross[axis] - to) > tol || !o) return moved
+  // The layer's normal: the cross of its two in-plane voxel columns.
+  // (Its sign cancels in the ratio below.)
+  const [u, v] = [0, 1, 2]
+    .filter((d) => d !== axis)
+    .map((d): Vec => {
+      const p = view.vox2mm?.([0, 1, 2].map((i) => (i === d ? 1 : 0)))
+      return p ? [p[0] - o[0], p[1] - o[1], p[2] - o[2]] : [0, 0, 0]
+    }) as [Vec, Vec]
+  const n = [
+    u[1] * v[2] - u[2] * v[1],
+    u[2] * v[0] - u[0] * v[2],
+    u[0] * v[1] - u[1] * v[0],
+  ]
+  const nAxis = n[axis] ?? 0
+  if (Math.abs(nAxis) < 1e-12) return moved
+  const along = n.reduce(
+    (sum, ni, i) => sum + ni * ((cross[i] ?? 0) - anchor[i]),
+    0,
+  )
+  moved[axis] = anchor[axis] + along / nAxis
+  return moved
+}
 
 /** A slice type by name, when given. */
 function sliceType(params: Params, key: string): number | undefined {
@@ -436,6 +567,12 @@ export function markHandlers(host: NiiVueHost): Handlers {
           )
           if (unknown !== undefined)
             throw new Error(`There is no annotation with the id "${unknown}".`)
+          // A hundredth of a voxel, as 0.01 is on 1 mm data: a retyped float
+          // is not a move, one slice of metre-unit data is.
+          const pix = (
+            view.volumes[0] as { pixDimsRAS?: ArrayLike<number> } | undefined
+          )?.pixDimsRAS
+          const tol = pix ? 0.01 * Math.min(pix[1], pix[2], pix[3]) : 0.01
           view.replaceAnnotations(
             ids,
             given.map((g) => {
@@ -443,21 +580,56 @@ export function markHandlers(host: NiiVueHost): Handlers {
               const hasItsAnchor = (a: Annotation) =>
                 !!a.anchorMM &&
                 !!made.anchorMM &&
-                made.anchorMM.every(
-                  (v, i) => Math.abs(v - (a.anchorMM?.[i] ?? v)) <= 0.01,
-                )
-              // A renamed shape's source is the replaced one whose anchor it carries.
+                // A quarter voxel: an echoed, rounded anchor is still its own.
+                isNear(a.anchorMM, made.anchorMM, 25 * tol)
+              // A renamed shape's source is the replaced one whose anchor it
+              // carries, or the only one a one-for-one replace drops.
               const old =
                 annotations().find((a) => a.id === made.id) ??
-                annotations().find((a) => ids.includes(a.id) && hasItsAnchor(a))
+                annotations().find(
+                  (a) => ids.includes(a.id) && hasItsAnchor(a),
+                ) ??
+                (ids.length === 1 && given.length === 1
+                  ? annotations().find((a) => a.id === ids[0])
+                  : undefined)
               // A listed copy moved to another slice still carries its old
-              // anchor, which would pin it there: drop it to re-derive. 0.01 mm
-              // is core's same-slice test, so a retyped float is not a move.
+              // anchor, which would pin it there.
               const isMoved =
                 !!old &&
                 (old.sliceType !== made.sliceType ||
-                  Math.abs(old.slicePosition - made.slicePosition) > 0.01)
-              if (isMoved && hasItsAnchor(old)) delete made.anchorMM
+                  Math.abs(old.slicePosition - made.slicePosition) > tol)
+              // Stats of other (or unknown) geometry may be stale: NiiVue
+              // remeasures the shapes it can, with a volume loaded. Without
+              // one, an appended shape keeps the stats it is given (as `add`
+              // does): one replacing unmatched ids may be an edit, so drops
+              // them. Only an outline measure moved rigidly keeps its own.
+              const type = String(made.shape?.type)
+              const hasVolume = view.volumes.length > 0
+              if (
+                REMEASURED_TYPES.includes(type) &&
+                (old
+                  ? !isNear(geometry(old), geometry(made), 0) &&
+                    (hasVolume ||
+                      !SHAPE_ONLY_TYPES.includes(type) ||
+                      !isTranslated(old, made))
+                  : hasVolume || ids.length > 0)
+              )
+                delete made.stats
+              if (isMoved && hasItsAnchor(old)) {
+                // On a tilted volume a depth picks a layer only with an in-plane
+                // point, so the anchor is moved along the depth axis rather than
+                // rebuilt from the scalar. Another orientation re-derives it.
+                if (old.sliceType === made.sliceType && old.anchorMM)
+                  made.anchorMM = movedAnchor(
+                    view,
+                    old.anchorMM,
+                    made.sliceType,
+                    old.slicePosition,
+                    made.slicePosition,
+                    tol,
+                  )
+                else delete made.anchorMM
+              }
               // One left on its slice with nothing to outline keeps its
               // place; a new or moved one is placed as an add is.
               const isKept =

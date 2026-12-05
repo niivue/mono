@@ -1,5 +1,9 @@
 import { describe, expect, it, mock } from 'bun:test'
-import { measureAnnotation, NVSlideAnnotations } from '@niivue/niivue'
+import NiiVue, {
+  generateShape,
+  measureAnnotation,
+  NVSlideAnnotations,
+} from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { markHandlers } from './marks'
@@ -565,7 +569,7 @@ describe('edit_annotations', () => {
     )
   })
 
-  it('places a listed shape moved with its stale anchor, and refuses a bad anchor', () => {
+  it('moves the stale anchor of a listed shape moved in depth, and refuses a bad anchor', () => {
     // As core's placeAnnotation: a shape with an anchor is returned as is.
     const placeAnnotation = mock((a: Annotation) =>
       a.anchorMM
@@ -585,9 +589,10 @@ describe('edit_annotations', () => {
       ids: ['a1'],
       annotations: [{ ...note('a1'), anchorMM: [0, 10, 0], slicePosition: 5 }],
     })
+    // Moved along the depth axis by the slicePosition change (0.5 to 5).
     expect(replaceAnnotations).toHaveBeenLastCalledWith(
       ['a1'],
-      [expect.objectContaining({ slicePosition: 5, anchorMM: [0, 10, 5] })],
+      [expect.objectContaining({ slicePosition: 5, anchorMM: [0, 10, 4.5] })],
       false,
     )
     expect(() =>
@@ -1008,5 +1013,155 @@ describe('list_slide_annotations and edit_slide_annotations', () => {
     expect(() =>
       markHandlers(hostOf(baseView())).list_slide_annotations({}),
     ).toThrow('This page has no slide annotations.')
+  })
+})
+
+describe('anchorMM', () => {
+  it('lets an agent move a listed shape by its slicePosition', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, edit_measurements, list_annotations } =
+      markHandlers(hostOf(nv as unknown as View))
+    // A core-drawn shape stores its anchor, as edit_measurements add does.
+    edit_annotations({
+      action: 'add',
+      annotation: note('r', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    edit_measurements({ action: 'add', start_mm: [0, 0, 0], end_mm: [5, 0, 0] })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({
+      action: 'replace',
+      ids: listed.map((a) => a.id),
+      annotations: listed.map((a) => ({ ...a, slicePosition: 20 })),
+    })
+    // The anchor moves 20 along its slice's depth axis.
+    for (const a of nv.annotations)
+      expect(
+        a.anchorMM?.map((v, i) => (i === 2 - a.sliceType ? v - 20 : v)),
+      ).toEqual([0, 0, 0])
+  })
+
+  it('keeps a stored anchor when a replace leaves the slice alone', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, list_annotations } = markHandlers(
+      hostOf(nv as unknown as View),
+    )
+    // An ellipse drawn from a click at the origin on a tilted slice: its
+    // outline's first point at slicePosition lies off that plane.
+    const [start, end] = [
+      { x: 0, y: 0 },
+      { x: 15, y: 20 },
+    ]
+    edit_annotations({
+      action: 'add',
+      annotation: note('e', {
+        slicePosition: 0.1 + 0.2,
+        anchorMM: [0, 0, 0],
+        polygons: generateShape('ellipse', start, end, 1),
+        shape: { type: 'ellipse', start, end },
+      }),
+    })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({
+      action: 'replace',
+      ids: ['e'],
+      // An agent retypes 0.30000000000000004 as 0.3.
+      annotations: listed.map((a) => ({ ...a, label: 2, slicePosition: 0.3 })),
+    })
+    expect(nv.annotations[0]).toMatchObject({ label: 2, anchorMM: [0, 0, 0] })
+  })
+
+  it('keeps the anchor of a listed shape copied under a new id', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, list_annotations } = markHandlers(
+      hostOf(nv as unknown as View),
+    )
+    // On a tilted slice the outline's first point at slicePosition lies off
+    // the plane, so the copy must not re-derive its anchor from it.
+    edit_annotations({
+      action: 'add',
+      annotation: note('a', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({ action: 'add', annotation: { ...listed[0], id: 'b' } })
+    expect(nv.annotations[1]).toMatchObject({ id: 'b', anchorMM: [0, 0, 0] })
+  })
+
+  it('moves the anchor of a shape renamed and moved in one replace', () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations, list_annotations } = markHandlers(
+      hostOf(nv as unknown as View),
+    )
+    edit_annotations({
+      action: 'add',
+      annotation: note('a', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    const { annotations: listed } = list_annotations({ polygons: true }) as {
+      annotations: Annotation[]
+    }
+    edit_annotations({
+      action: 'replace',
+      ids: ['a'],
+      annotations: [{ ...listed[0], id: 'b', slicePosition: 20 }],
+    })
+    expect(nv.annotations.map((a) => [a.id, a.anchorMM])).toEqual([
+      ['b', [0, 0, 20]],
+    ])
+  })
+
+  const badAnchors = ['abc', [1, 2], { x: 0, y: 0, z: 0 }, [0, 0, Number.NaN]]
+  const badAnchorError =
+    'annotation anchorMM must be [x, y, z], three finite numbers.'
+  const anchored = () => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    const { edit_annotations } = markHandlers(hostOf(nv as unknown as View))
+    edit_annotations({
+      action: 'add',
+      annotation: note('a', { slicePosition: 0, anchorMM: [0, 0, 0] }),
+    })
+    return { nv, edit_annotations }
+  }
+
+  it('rejects a bad anchorMM on a moving replace', () => {
+    const { nv, edit_annotations } = anchored()
+    for (const anchorMM of badAnchors)
+      expect(() =>
+        edit_annotations({
+          action: 'replace',
+          ids: ['a'],
+          annotations: [
+            note('a', {
+              slicePosition: 20,
+              anchorMM: anchorMM as [number, number, number],
+            }),
+          ],
+        }),
+      ).toThrow(badAnchorError)
+    expect(nv.annotations[0]).toMatchObject({ slicePosition: 0 })
+  })
+
+  it('rejects a bad anchorMM on add', () => {
+    const { nv, edit_annotations } = anchored()
+    for (const anchorMM of badAnchors)
+      expect(() =>
+        edit_annotations({
+          action: 'add',
+          annotation: note('b', {
+            slicePosition: 0,
+            anchorMM: anchorMM as [number, number, number],
+          }),
+        }),
+      ).toThrow(badAnchorError)
+    expect(nv.annotations.map((a) => a.id)).toEqual(['a'])
   })
 })

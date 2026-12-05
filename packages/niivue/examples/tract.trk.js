@@ -64,22 +64,27 @@ nv1.setClipPlanes([
 ])
 await nv1.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
 
+// A volume as a tract layer is sampled at every vertex: dpv:t1 colors by it.
+const t1 = [{ url: '/volumes/mni152.nii.gz', name: 't1' }]
 // Load three tract meshes (TRK, TCK, VTK) + brain surface
 await nv1.loadMeshes([
   {
     url: '/meshes/tract.IFOF_R.trk',
     rgba255: [0, 255, 0, 255],
     tractOptions: { fiberRadius: 0.5 },
+    layers: t1,
   },
   {
     url: '/meshes/tract.SLF1_R.tck',
     rgba255: [0, 0, 255, 255],
     tractOptions: { fiberRadius: 0.5 },
+    layers: t1,
   },
   {
     url: '/meshes/tract.FAT_R.vtk',
     rgba255: [180, 180, 0, 255],
     tractOptions: { fiberRadius: 0.5 },
+    layers: t1,
   },
   { url: '/meshes/BrainMesh_ICBM152.lh.mz3', rgba255: [242, 174, 177, 255] },
 ])

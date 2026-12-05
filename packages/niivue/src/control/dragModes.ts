@@ -618,7 +618,12 @@ function angleArmOnScreen(ctrl: NiiVue): number[] | null {
   if (
     !plane ||
     tile.axCorSag !== arm.hit.sliceType ||
-    !isOnSlice(arm.mm[1], plane.pn, plane.pp, computeTolerance(ctrl.model))
+    !isOnSlice(
+      arm.mm[1],
+      plane.pn,
+      plane.pp,
+      computeTolerance(ctrl.model, plane.pn),
+    )
   ) {
     ctrl._cancelAngle()
     return null

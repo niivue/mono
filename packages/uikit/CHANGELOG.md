@@ -1,3 +1,25 @@
+## 1.0.0-rc.253 (2026-12-05)
+
+### Fixes
+
+- cumulative audit of #931, #932, #933, #936 ([#931](https://github.com/niivue/mono/issues/931), [#932](https://github.com/niivue/mono/issues/932), [#933](https://github.com/niivue/mono/issues/933), [#936](https://github.com/niivue/mono/issues/936))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.252 (2026-12-05)
+
+### Fixes
+
+- **uikit:** track GL texture liveness by context epoch, not isTexture ([49567213](https://github.com/niivue/mono/commit/49567213))
+- **uikit:** GL image and lens overlays draw again after a context restore ([8413fd6f](https://github.com/niivue/mono/commit/8413fd6f))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.251 (2026-12-03)
 
 ### Features

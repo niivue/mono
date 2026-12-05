@@ -30,14 +30,15 @@ describe('buildLocationMessage', () => {
         scene2vox: () => vox as unknown as vec3,
         scene: { crosshairPos: [0, 0, 0] as unknown as vec3 },
         drawingVolume: { img } as unknown as NVImage,
-        draw: { colormap: '_none_' },
+        draw: { colormap: 'Draw' },
       },
       _drawLut: null,
       lastPointerX: 0,
       lastPointerY: 0,
     })
-    expect(buildLocationMessage(at([1, 2, 0]), 0)?.string).toContain('draw:3')
-    expect(buildLocationMessage(at([5, 1, 0]), 0)?.string).not.toContain('draw')
+    // Label 3 of the bundled Draw table is 'blue'.
+    expect(buildLocationMessage(at([1, 2, 0]), 0)?.string).toContain('blue')
+    expect(buildLocationMessage(at([5, 1, 0]), 0)?.string).not.toContain('blue')
   })
 })
 

@@ -598,6 +598,19 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 !!old &&
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
+              // A shape left as it was (as a group edit from the default
+              // listing, which omits polygons) keeps its stored outline,
+              // holes and, on its slice, anchor: rebuilding it from the
+              // corners would drop the holes and change a line's width.
+              if (
+                old &&
+                ANNOTATION_SHAPES.includes(made.shape?.type as never) &&
+                isNear(old.shape, made.shape, 0)
+              ) {
+                made.polygons = structuredClone(old.polygons)
+                if (!isMoved && !made.anchorMM && old.anchorMM)
+                  made.anchorMM = old.anchorMM
+              }
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
               // one, an appended shape keeps the stats it is given (as `add`

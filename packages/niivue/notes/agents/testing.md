@@ -67,7 +67,9 @@ kept OUT of the hermetic unit `test` target and `pr_gate.yml` (they need a brows
 `niivue-e2e.yml` runs them instead.
 Write assertions in Node/`expect`; drive the instance inside `page.evaluate`
 (`await import('/src/index.ts')`, force `backend: 'webgl2'`, attach an off-screen
-canvas). Artifacts (`test-results/`, `playwright-report/`) are gitignored.
+canvas). Another package's source imported by `/@fs` path needs an entry and a URL
+mapping in `vite.config.e2e.ts` (as nv-mcp's `marks.ts` has), or the bundled suite
+serves raw TypeScript. Artifacts (`test-results/`, `playwright-report/`) are gitignored.
 
 **Browser coverage** (opt-in, `e2e/coverage.ts`): which source the e2e suite
 runs in the page, and a report merged with Bun's.

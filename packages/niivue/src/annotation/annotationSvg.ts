@@ -15,8 +15,10 @@
 
 import type { UIKitFontMetrics } from '@niivue/uikit'
 import { textOf, textScaleOf } from '@/annotation/shapes'
+import { isAnnotationOnPlane } from '@/annotation/sliceProjection'
 import { ubuntu } from '@/assets/fonts/ubuntu'
 import { log } from '@/logger'
+import { sliceTypeDim } from '@/NVConstants'
 import { svgNumber } from '@/NVSvg'
 import type { VectorAnnotation } from '@/NVTypes'
 
@@ -31,6 +33,9 @@ export interface AnnotationsToSVGParams {
   // (z for axial, y for coronal, x for sagittal), so it is meaningless applied
   // across planes. Passing it without `sliceType` warns and is ignored.
   slicePosition?: number
+  // The volume's slice plane at `slicePosition` (oblique on a tilted volume),
+  // as the viewer places shapes; the axis-aligned plane at that depth otherwise.
+  plane?: { normal: ArrayLike<number>; point: ArrayLike<number> } | null
   tolerance?: number
   // Padding (mm) added around each panel's bounding box. Negative is clamped to 0
   // (it would invert the panel and emit a negative viewBox width).
@@ -161,13 +166,20 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
     )
     depth = undefined
   }
+  // The plane at `depth`, tested as the renderer tests a tile: the given
+  // volume plane, else the axis-aligned one.
+  const axis = sliceType === undefined ? -1 : sliceTypeDim(sliceType)
+  const axisPlane = (v: number) => [0, 1, 2].map((i) => (i === axis ? v : 0))
+  const planeNormal = params.plane?.normal ?? axisPlane(1)
+  const planePoint = params.plane?.point ?? axisPlane(depth ?? 0)
 
   const selected = annotations.filter(
     (a) =>
       (sliceType === undefined || a.sliceType === sliceType) &&
       // Text is laid out from its anchor, so it needs no region polygons.
       (a.polygons.length > 0 || (a.shape?.type === 'text' && !!a.shape.end)) &&
-      (depth === undefined || Math.abs(a.slicePosition - depth) <= tolerance),
+      (depth === undefined ||
+        isAnnotationOnPlane(a, planeNormal, planePoint, tolerance)),
   )
 
   // One panel per slice plane, in ascending plane order.

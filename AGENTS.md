@@ -226,7 +226,8 @@ the dictionary, or—only if truly unavoidable—add the word to `ignore_words_l
 in `.github/workflows/codespell.yml`.
 
 **On a Mac, after opening a PR or pushing to one** that touches `packages/niivue`,
-`packages/uikit` or `packages/dev-images`, run the Metal e2e suite locally so CI
+`packages/uikit`, `packages/dev-images` or `packages/nv-mcp/src` (or another path
+in `niivue-e2e.yml`'s filter), run the Metal e2e suite locally so CI
 can skip its queued macOS job (needs write access to `niivue/mono`):
 
 ```bash

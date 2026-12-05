@@ -107,6 +107,28 @@ describe('annotationsToSVG', () => {
     expect(svg.match(/<path /g)?.length).toBe(1)
   })
 
+  test('filters by the anchor the renderer places a shape by', () => {
+    const svg = annotationsToSVG({
+      annotations: [
+        makeAnn({ slicePosition: 0, anchorMM: [0, 0, 10] }),
+        makeAnn({
+          slicePosition: 10,
+          anchorMM: [0, 0, 0],
+          style: {
+            fillColor: [0, 0, 1, 1],
+            strokeColor: [0, 0, 1, 1],
+            strokeWidth: 2,
+          },
+        }),
+      ],
+      sliceType: SLICE_TYPE.AXIAL,
+      slicePosition: 10,
+      tolerance: 1,
+    })
+    expect(svg.match(/<path /g)?.length).toBe(1)
+    expect(svg).not.toContain('rgba(0,0,255,1)')
+  })
+
   test('emits a hole subpath for a polygon with holes', () => {
     const withHole = makeAnn({
       polygons: [

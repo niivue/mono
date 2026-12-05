@@ -532,7 +532,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         if (done.polygons.length === 0 && done.shape?.type !== 'text')
           throw view.placeAnnotation
             ? new Error(
-                `The ${String(done.shape?.type)} from start to end is too small to draw. The minimum size is in world units, about 0.25 across (0.5 long for an arrow), whatever the volume's unit, so a shape of a few voxels on a metre-unit volume is refused.`,
+                `The ${String(done.shape?.type)} from start to end is too small to draw. Its minimum size is a fraction of a world unit, whatever the volume's unit, so a shape of a few voxels on a metre-unit volume is refused.`,
               )
             : missing()
         return done
@@ -598,12 +598,18 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 !!old &&
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
-              // An outlined shape's polygons follow its shape. Left as it
-              // was (as a group edit from a listing, which omits or echoes
-              // them), it keeps its stored outline, holes and, on its slice,
-              // anchor; resized, it is outlined afresh.
-              if (old && ANNOTATION_SHAPES.includes(made.shape?.type as never))
-                if (isNear(old.shape, made.shape, 0)) {
+              // An outlined shape given new polygons keeps them. Given its
+              // stored ones or none (a listing echoes or omits them), it keeps
+              // its stored outline, holes and, on its slice, anchor if its
+              // shape is unchanged (to a retyped float), and is outlined afresh
+              // if resized.
+              if (
+                old &&
+                ANNOTATION_SHAPES.includes(made.shape?.type as never) &&
+                (made.polygons.length === 0 ||
+                  isNear(made.polygons, old.polygons, tol))
+              )
+                if (isNear(old.shape, made.shape, tol)) {
                   made.polygons = structuredClone(old.polygons)
                   if (!isMoved && !made.anchorMM && old.anchorMM)
                     made.anchorMM = old.anchorMM

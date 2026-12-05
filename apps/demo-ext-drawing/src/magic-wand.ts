@@ -145,7 +145,8 @@ sliceTypeSelect.onchange = () => {
 let committedBitmap: Uint8Array | null = null
 let previewActive = false
 let previewGen = 0
-let transferPreview: Uint8Array | null = null // last transfer-worker preview
+// The preview on screen: the shared bitmap may already hold a newer one.
+let shownPreview: Uint8Array | null = null
 
 function snapshotCommitted() {
   const dr = ctx.drawing
@@ -275,15 +276,13 @@ async function runPreviewShared(
   if (!result) return // superseded
   if (gen !== previewGen) {
     // Superseded mid-flight, but the shared worker already wrote this preview
-    // in place: put back what is on screen (a newer transfer preview or none).
+    // in place: put back what is on screen.
     const dr = ctx.drawing
-    const shown = previewActive ? transferPreview : committedBitmap
+    const shown = previewActive ? shownPreview : committedBitmap
     if (dr?.bitmap && shown) dr.update(shown)
-    // An older shared preview was on screen: show this one, so a click commits what is seen.
-    else ctx.refreshDrawing()
     return
   }
-  transferPreview = null
+  shownPreview = wandShared.bitmap.slice()
   previewActive = true
   ctx.refreshDrawing()
   status.textContent = formatStatus('Preview', result, seed, elapsed, 'shared')
@@ -316,7 +315,7 @@ async function runPreviewWorker(
   const elapsed = (performance.now() - t0).toFixed(1)
   if (gen !== previewGen) return
   dr.update(bitmap)
-  transferPreview = bitmap
+  shownPreview = bitmap
   previewActive = true
   status.textContent = formatStatus('Preview', result, seed, elapsed, 'worker')
 }
@@ -351,11 +350,11 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   const bg = ctx.backgroundVolume
 
   if (previewActive) {
-    // Preview is already rendered — commit it. The preview bitmap is already
-    // in the drawing, so to make this apply undoable put the pre-preview
-    // bitmap back, push the undo snapshot, then re-apply the preview.
-    if (dr?.bitmap) {
-      const previewBitmap = dr.bitmap.slice()
+    // Commit the preview on screen, not dr.bitmap: the shared worker may have
+    // written a newer one there. Put the pre-preview bitmap back, push the
+    // undo snapshot, then apply the preview, so Undo reverts it.
+    if (dr?.bitmap && shownPreview) {
+      const previewBitmap = shownPreview
       if (committedBitmap) dr.update(committedBitmap)
       dr.pushUndo()
       dr.update(previewBitmap)
@@ -391,7 +390,7 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
     if (committedBitmap) dr.update(committedBitmap)
     dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
     dr.update(bitmap)
-    snapshotCommitted()
+    committedBitmap = bitmap // dr.bitmap may already hold a newer shared preview
     if (wandShared && committedBitmap)
       wandShared.updateCommitted(committedBitmap)
     const elapsed = (performance.now() - t0).toFixed(1)

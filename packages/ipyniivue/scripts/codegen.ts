@@ -99,8 +99,13 @@ const NON_SERIALIZABLE_METHODS = new Map<string, string>([
 // them via `_msg_outbox` floods the WebSocket and disconnects the
 // JupyterLab comm. These names are filtered out of `NIIVUE_EVENT_NAMES`
 // so `nv.on(...)` rejects subscriptions that would never fire instead
-// of accepting them silently.
-const SKIP_EVENT_FORWARDING = ['canvasResize', 'viewAttached', 'viewDestroyed']
+// of accepting them silently. `slicePointerMove` fires on every hover move.
+const SKIP_EVENT_FORWARDING = [
+  'canvasResize',
+  'slicePointerMove',
+  'viewAttached',
+  'viewDestroyed',
+]
 
 // ============================================================
 // Type classifier
@@ -1380,6 +1385,17 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('  }')
   lines.push('  if (t !== "object") return v')
+  lines.push(
+    '  // DOM events keep their fields in prototype getters, which Object.keys skips.',
+  )
+  lines.push('  if (typeof Event === "function" && v instanceof Event) {')
+  lines.push(
+    '    const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v',
+  )
+  lines.push(
+    '    return { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType }',
+  )
+  lines.push('  }')
   lines.push('  seen ??= new WeakSet()')
   lines.push('  if (seen.has(v)) return null')
   lines.push('  seen.add(v)')

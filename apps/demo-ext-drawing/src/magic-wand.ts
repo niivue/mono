@@ -2,10 +2,10 @@
  * Example: Magic Wand (click-to-segment) using @niivue/nv-ext-drawing
  * and the NiiVue extension context.
  *
- * Default backend is SharedArrayBuffer (zero-copy). It needs a cross-origin
- * isolated page (COOP/COEP headers): the dev server sends them, GitHub Pages
- * cannot, so there the demo uses the transfer-based Web Worker. Check
- * "Transfer" to use that worker anyway.
+ * Default backend is SharedArrayBuffer (no copy to or from the worker). It
+ * needs a cross-origin isolated page (COOP/COEP headers): the dev server
+ * sends them, GitHub Pages cannot, so there the demo uses the transfer-based
+ * Web Worker. Check "Transfer" to use that worker anyway.
  *
  * All coordinate picking is handled by the extension context's
  * slicePointerMove / slicePointerUp events — no manual hit-testing.
@@ -64,9 +64,14 @@ thresholdModeSelect.onchange = () => {
 modeSelect.onchange = () => {
   const isWand = modeSelect.value === 'wand'
   wandParams.style.display = isWand ? 'flex' : 'none'
+  ++drawingGen // a pending fill must not land over pen strokes
+  clearPreview()
   nv.drawIsEnabled = !isWand
   if (isWand) {
     snapshotCommitted()
+    // The shared worker still holds the drawing from before any pen strokes.
+    if (wandShared && committedBitmap)
+      wandShared.updateCommitted(committedBitmap)
     initSharedIfNeeded()
   }
   status.textContent = isWand
@@ -114,13 +119,16 @@ penColorSelect.onchange = () => {
 }
 
 undoBtn.onclick = () => {
+  ++drawingGen
   ctx.drawUndo()
   snapshotCommitted()
   if (wandShared && committedBitmap) wandShared.updateCommitted(committedBitmap)
   clearPreview()
+  status.textContent = 'Undone.'
 }
 
 clearBtn.onclick = () => {
+  ++drawingGen
   ctx.closeDrawing()
   ctx.createEmptyDrawing()
   if (modeSelect.value === 'wand') nv.drawIsEnabled = false
@@ -130,7 +138,7 @@ clearBtn.onclick = () => {
     sharedReady = false
   }
   snapshotCommitted()
-  previewActive = false
+  drawnPreview = shownPreview = null
   status.textContent = 'Drawing cleared.'
 }
 
@@ -143,8 +151,16 @@ sliceTypeSelect.onchange = () => {
 // ---------------------------------------------------------------------------
 
 let committedBitmap: Uint8Array | null = null
-let previewActive = false
 let previewGen = 0
+// The preview in the drawing, and the one a frame has rendered: a click
+// commits only what the user has seen.
+let drawnPreview: Uint8Array | null = null
+let shownPreview: Uint8Array | null = null
+// Applied fills run one at a time, each from the fill before it.
+let fillQueue = Promise.resolve()
+let pendingFills = 0
+// Raised by Clear, Undo and mode switches: a fill begun before is stale.
+let drawingGen = 0
 
 function snapshotCommitted() {
   const dr = ctx.drawing
@@ -184,12 +200,6 @@ async function initSharedIfNeeded() {
     dr.voxelSizeMM,
   )
 
-  // Point niivue's drawing volume at the wand's shared bitmap
-  // for zero-copy rendering (the wand worker writes here directly).
-  const drawVol = nv.drawingVolume
-  if (drawVol) drawVol.img = wandShared.bitmap
-  if (committedBitmap) wandShared.bitmap.set(committedBitmap)
-
   await wandShared.ready
   sharedReady = true
   status.textContent = 'Ready \u2014 hover to preview, click to apply.'
@@ -225,8 +235,9 @@ function buildWandOptions(sliceAxis: number) {
 }
 
 function clearPreview() {
-  if (!previewActive) return
-  previewActive = false
+  ++previewGen // drop a preview still being computed
+  if (!drawnPreview) return
+  drawnPreview = shownPreview = null
   const dr = ctx.drawing
   if (dr?.bitmap && committedBitmap) {
     dr.update(committedBitmap)
@@ -266,13 +277,28 @@ async function runPreviewShared(
   if (!wandShared) return
   const opts = buildWandOptions(sliceType)
   if (!opts) return
+  const gen = ++previewGen
   const t0 = performance.now()
   const result = await wandShared.preview(seed, opts)
   const elapsed = (performance.now() - t0).toFixed(1)
-  if (!result) return // superseded
-  previewActive = true
-  ctx.refreshDrawing()
-  status.textContent = formatStatus('Preview', result, seed, elapsed, 'shared')
+  // A non-null result is the latest request, so the worker is idle: copy now.
+  if (!result || gen !== previewGen) return
+  showPreview(
+    wandShared.bitmap.slice(),
+    formatStatus('Preview', result, seed, elapsed, 'shared'),
+  )
+}
+
+function showPreview(bitmap: Uint8Array, text: string) {
+  ctx.drawing?.update(bitmap)
+  drawnPreview = bitmap
+  // rAF callbacks run in order, and update() has already queued (or found)
+  // NiiVue's frame, so this runs after the frame that uploads the bitmap.
+  requestAnimationFrame(() => {
+    if (drawnPreview !== bitmap) return
+    shownPreview = bitmap
+    status.textContent = text
+  })
 }
 
 // --- Transfer-based worker (fallback) ---
@@ -301,9 +327,7 @@ async function runPreviewWorker(
   )
   const elapsed = (performance.now() - t0).toFixed(1)
   if (gen !== previewGen) return
-  dr.update(bitmap)
-  previewActive = true
-  status.textContent = formatStatus('Preview', result, seed, elapsed, 'worker')
+  showPreview(bitmap, formatStatus('Preview', result, seed, elapsed, 'worker'))
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +339,9 @@ type SlicePointerDetail = NVExtensionEventMap['slicePointerMove']
 ctx.on('slicePointerMove', (e: CustomEvent<SlicePointerDetail>) => {
   if (modeSelect.value !== 'wand') return
   if (e.detail.pointerEvent.buttons !== 0) return
+  // No preview while fills are queued: a click then queues a fill at its own
+  // seed, so a preview would show a region the click does not apply.
+  if (pendingFills) return
 
   const seed = e.detail.voxel as [number, number, number]
   const sliceType = e.detail.sliceType
@@ -335,17 +362,16 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
   const dr = ctx.drawing
   const bg = ctx.backgroundVolume
 
-  if (previewActive) {
-    // Preview is already rendered — commit it. The preview bitmap is already
-    // in the drawing, so to make this apply undoable put the pre-preview
-    // bitmap back, push the undo snapshot, then re-apply the preview.
+  if (shownPreview) {
+    // Commit the preview on screen: the drawing may hold a newer one not yet
+    // rendered. Put the pre-preview bitmap back, push the undo snapshot, then
+    // apply the preview, so Undo reverts it.
     if (dr?.bitmap) {
-      const previewBitmap = dr.bitmap.slice()
-      if (committedBitmap) dr.update(committedBitmap)
+      const previewBitmap = shownPreview
+      clearPreview()
       dr.pushUndo()
       dr.update(previewBitmap)
       committedBitmap = previewBitmap
-      previewActive = false
       if (wandShared) wandShared.updateCommitted(committedBitmap)
       status.textContent = status.textContent
         .replace('Preview:', 'Applied:')
@@ -354,36 +380,50 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
     return
   }
 
-  // Fallback: no preview active (fast click) — run via worker
+  // Fallback: no preview on screen (fast click) — run via worker
   if (!dr || !bg?.imgRAS) return
   const opts = buildWandOptions(sliceType)
   if (!opts) return
-  const bitmapToSend = committedBitmap
-    ? new Uint8Array(committedBitmap)
-    : new Uint8Array(dr.bitmap.length)
+  const image = bg.imgRAS
+  const gen = drawingGen
   const t0 = performance.now()
-  magicWandWorker(
-    seed,
-    bitmapToSend,
-    dr.dims,
-    bg.imgRAS,
-    opts,
-    dr.voxelSizeMM,
-  ).then(({ bitmap, result }) => {
-    dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
-    dr.update(bitmap)
-    snapshotCommitted()
-    if (wandShared && committedBitmap)
-      wandShared.updateCommitted(committedBitmap)
-    const elapsed = (performance.now() - t0).toFixed(1)
-    status.textContent = formatStatus(
-      'Applied',
-      result,
-      seed,
-      elapsed,
-      'worker',
-    )
-  })
+  clearPreview()
+  ++pendingFills
+  status.textContent = 'Applying\u2026'
+  const fill = async () => {
+    try {
+      if (gen !== drawingGen) return
+      const { bitmap, result } = await magicWandWorker(
+        seed,
+        // Taken once the fill before this one has committed.
+        committedBitmap
+          ? new Uint8Array(committedBitmap)
+          : new Uint8Array(dr.bitmap.length),
+        dr.dims,
+        image,
+        opts,
+        dr.voxelSizeMM,
+      )
+      if (gen !== drawingGen) return
+      dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
+      dr.update(bitmap)
+      committedBitmap = bitmap
+      if (wandShared) wandShared.updateCommitted(bitmap)
+      const elapsed = (performance.now() - t0).toFixed(1)
+      status.textContent = formatStatus(
+        'Applied',
+        result,
+        seed,
+        elapsed,
+        'worker',
+      )
+    } catch (err) {
+      if (gen === drawingGen) status.textContent = `Fill failed: ${err}`
+    } finally {
+      --pendingFills
+    }
+  }
+  fillQueue = fillQueue.then(fill, fill) // a failed fill must not stall the rest
 })
 
 ctx.on('slicePointerLeave', () => clearPreview())

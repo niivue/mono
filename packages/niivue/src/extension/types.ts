@@ -43,9 +43,9 @@ export interface SlicePointerEvent {
   mm: [number, number, number]
   /** Which slice orientation was hit (0=axial, 1=coronal, 2=sagittal). */
   sliceType: number
-  /** Canvas pixel X (device-pixel-ratio adjusted). */
+  /** Pixel X, as `nv.clientToCanvas` returns it (bounds-local, device pixels). */
   canvasX: number
-  /** Canvas pixel Y (device-pixel-ratio adjusted). */
+  /** Pixel Y, as `nv.clientToCanvas` returns it (bounds-local, device pixels). */
   canvasY: number
   /** The original DOM PointerEvent (for button / modifier key checks). */
   pointerEvent: PointerEvent
@@ -54,11 +54,7 @@ export interface SlicePointerEvent {
 /**
  * Extension-specific event map, extending NiiVue's built-in events.
  */
-export interface NVExtensionEventMap extends NVEventMap {
-  slicePointerMove: SlicePointerEvent
-  slicePointerUp: SlicePointerEvent
-  slicePointerLeave: undefined
-}
+export type NVExtensionEventMap = NVEventMap
 
 // ============================================================
 // Data access interfaces

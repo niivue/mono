@@ -86,6 +86,7 @@ function fakeModel() {
   const handlers: Record<string, Handler[]> = {}
   const responses: { req_id: number; ok: boolean; result?: unknown }[] = []
   const events: [string, unknown][] = []
+  const details: Record<string, unknown> = {}
   let seq = 0
   const model = {
     get: (k: string) => values[k],
@@ -94,11 +95,11 @@ function fakeModel() {
       const body = (v as { body?: { kind?: string } })?.body
       if (k === '_msg_outbox' && body?.kind === 'response')
         responses.push(body as (typeof responses)[number])
-      if (k === '_msg_outbox' && body?.kind === 'event')
-        events.push([
-          (body as { name: string }).name,
-          values.annotation_undo_top,
-        ])
+      if (k === '_msg_outbox' && body?.kind === 'event') {
+        const { name, detail } = body as { name: string; detail: unknown }
+        events.push([name, values.annotation_undo_top])
+        details[name] = detail
+      }
     },
     save_changes() {},
     on: (evt: string, h: Handler) => {
@@ -113,16 +114,16 @@ function fakeModel() {
       return seq
     },
   }
-  return { model, responses, events }
+  return { model, responses, events, details }
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 5))
 
 async function mounted() {
-  const { model, responses, events } = fakeModel()
-  await widget.initialize({ model })
-  await widget.render({ model, el: { appendChild() {} } })
-  return { model, responses, events }
+  const fake = fakeModel()
+  await widget.initialize({ model: fake.model })
+  await widget.render({ model: fake.model, el: { appendChild() {} } })
+  return fake
 }
 
 test('stopAnimation runs while animateTo is pending', async () => {
@@ -182,4 +183,23 @@ test('an event syncs read-only properties before it reaches Python', async () =>
   undoTop = 3
   listeners.annotationChanged?.({ detail: { action: 'add', added: ['a'] } })
   expect(events).toContainEqual(['annotationChanged', 3])
+})
+
+// Review of #934: a DOM event in a detail keeps its prototype-getter fields.
+test('a forwarded pointerEvent keeps its button and modifiers', async () => {
+  const { details } = await mounted()
+  class FakePointerEvent extends Event {
+    get button() {
+      return 2
+    }
+    get ctrlKey() {
+      return true
+    }
+  }
+  const pointerEvent = new FakePointerEvent('pointerup')
+  listeners.slicePointerUp?.({ detail: { voxel: [1, 2, 3], pointerEvent } })
+  expect(details.slicePointerUp).toMatchObject({
+    voxel: [1, 2, 3],
+    pointerEvent: { type: 'pointerup', button: 2, ctrlKey: true },
+  })
 })

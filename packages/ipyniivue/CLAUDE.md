@@ -195,7 +195,8 @@ handles three kinds:
   of vanishing behind a blank canvas.
 
 `SKIP_EVENT_FORWARDING` in the JS template silences high-frequency
-internal events (`canvasResize`, `viewAttached`, `viewDestroyed`)
+internal events (`canvasResize`, `slicePointerMove`, `viewAttached`,
+`viewDestroyed`)
 that fire tens to hundreds of times per second during mount and
 flood the WebSocket. Event payloads are also passed through
 `toJsonSafe` with size caps (`TJS_TYPED_MAX = 1024`,

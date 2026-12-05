@@ -22,7 +22,12 @@ def test_event_names_is_non_empty_frozenset() -> None:
     assert len(NIIVUE_EVENT_NAMES) > 0
     # NIIVUE_EVENT_NAMES is the curated allow-list for nv.on(...) and
     # must not include the high-frequency events the JS template silences.
-    for silenced in ("canvasResize", "viewAttached", "viewDestroyed"):
+    for silenced in (
+        "canvasResize",
+        "slicePointerMove",
+        "viewAttached",
+        "viewDestroyed",
+    ):
         assert silenced not in NIIVUE_EVENT_NAMES
 
 

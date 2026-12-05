@@ -56,6 +56,8 @@ NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({
     "signalLoaded",
     "signalLocationChange",
     "signalRemoved",
+    "slicePointerLeave",
+    "slicePointerUp",
     "sliceTypeChange",
     "volumeLoaded",
     "volumeOrderChanged",

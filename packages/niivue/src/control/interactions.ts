@@ -1935,6 +1935,14 @@ function finish3DAnnotationStroke(ctrl: NiiVue): void {
 export function initInteraction(ctrl: NiiVue): void {
   // Prevent browser default touch gestures so pointer events fire instead
   if (ctrl.canvas) ctrl.canvas.style.touchAction = 'none'
+  // A bounded instance shares its canvas: leaving its slices is not a canvas
+  // pointerleave, so slicePointerLeave tracks the last slicePointerMove.
+  let isSlicePointerInside = false
+  const emitSlicePointerLeave = () => {
+    if (!isSlicePointerInside) return
+    isSlicePointerInside = false
+    ctrl.emit('slicePointerLeave')
+  }
   // Store bound handlers for cleanup
   ctrl._eventListeners.contextmenu = (e: Event) => {
     const evt = e as PointerEvent
@@ -2770,11 +2778,9 @@ export function initInteraction(ctrl: NiiVue): void {
     // Emit high-level slice pointer event for extensions
     const sliceEvt = computeSlicePointerEvent(ctrl, evt)
     if (sliceEvt) {
-      ctrl.emit(
-        'slicePointerUp' as keyof import('@/NVEvents').NVEventMap,
-        sliceEvt as never,
-      )
-    }
+      isSlicePointerInside = true
+      ctrl.emit('slicePointerUp', sliceEvt)
+    } else emitSlicePointerLeave() // a drag released off the slice
     ctrl.emit('pointerUp', {
       x: evt.offsetX,
       y: evt.offsetY,
@@ -2822,6 +2828,7 @@ export function initInteraction(ctrl: NiiVue): void {
     setNextActionTag(ctrl.isDragging ? 'drag' : 'pointermove')
     // Annotation brush cursor preview (hover, no drag required)
     if (ctrl.model.annotation.isEnabled && !ctrl.isDragging) {
+      emitSlicePointerLeave() // annotation hover emits no slicePointerMove
       const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (hit) {
         const tileHit = ctrl.view?.hitTest(hit[0], hit[1]) ?? null
@@ -2907,11 +2914,9 @@ export function initInteraction(ctrl: NiiVue): void {
       // Emit high-level slice pointer event for extensions
       const sliceEvt = computeSlicePointerEvent(ctrl, evt)
       if (sliceEvt) {
-        ctrl.emit(
-          'slicePointerMove' as keyof import('@/NVEvents').NVEventMap,
-          sliceEvt as never,
-        )
-      }
+        isSlicePointerInside = true
+        ctrl.emit('slicePointerMove', sliceEvt)
+      } else emitSlicePointerLeave()
       return
     }
     const deltaX = evt.clientX - ctrl.lastPointerX
@@ -3578,10 +3583,7 @@ export function initInteraction(ctrl: NiiVue): void {
       setNextActionTag('pointerleave')
       ctrl.drawScene()
     }
-    ctrl.emit(
-      'slicePointerLeave' as keyof import('@/NVEvents').NVEventMap,
-      undefined as never,
-    )
+    emitSlicePointerLeave()
   }
   // Add event listeners (pointer events on canvas with capture for drag tracking)
   ctrl.canvas?.addEventListener('contextmenu', ctrl._eventListeners.contextmenu)

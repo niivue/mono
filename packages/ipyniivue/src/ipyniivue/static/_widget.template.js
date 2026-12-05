@@ -205,6 +205,7 @@ const CONSTRUCTOR_PROPS = [
 // side use cases that justify the bandwidth.
 const SKIP_EVENT_FORWARDING = new Set([
   "canvasResize",
+  "slicePointerMove",
   "viewAttached",
   "viewDestroyed",
 ])
@@ -239,6 +240,9 @@ const EVENTS = [
   "signalLoaded",
   "signalLocationChange",
   "signalRemoved",
+  "slicePointerLeave",
+  "slicePointerMove",
+  "slicePointerUp",
   "sliceTypeChange",
   "viewAttached",
   "viewDestroyed",
@@ -308,6 +312,11 @@ const toJsonSafe = (v, seen, full = false) => {
     return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null
   }
   if (t !== "object") return v
+  // DOM events keep their fields in prototype getters, which Object.keys skips.
+  if (typeof Event === "function" && v instanceof Event) {
+    const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v
+    return { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType }
+  }
   seen ??= new WeakSet()
   if (seen.has(v)) return null
   seen.add(v)

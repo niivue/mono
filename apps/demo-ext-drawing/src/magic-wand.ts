@@ -417,6 +417,8 @@ ctx.on('slicePointerUp', (e: CustomEvent<SlicePointerDetail>) => {
         elapsed,
         'worker',
       )
+    } catch (err) {
+      if (gen === drawingGen) status.textContent = `Fill failed: ${err}`
     } finally {
       --pendingFills
     }

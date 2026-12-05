@@ -264,7 +264,7 @@ export async function magicWandFromBitmap(
  * ```
  */
 export class MagicWandShared {
-  /** Uint8Array view over the SharedArrayBuffer — assign to `drawingVolume.img`. */
+  /** Uint8Array view over the SharedArrayBuffer. The worker writes each preview here before it reports back, so copy a result out (e.g. `drawing.update`) rather than drawing from it. */
   readonly bitmap: Uint8Array
   /** Resolves when the worker is initialized and ready for preview calls. */
   readonly ready: Promise<void>

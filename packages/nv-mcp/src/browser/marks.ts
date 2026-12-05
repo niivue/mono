@@ -31,6 +31,15 @@ import type {
 } from './view'
 import { worldUnit } from './view'
 
+// Shapes NiiVue outlines from two points, as the drawn ones are.
+const ANNOTATION_SHAPES = [
+  'rectangle',
+  'ellipse',
+  'circle',
+  'line',
+  'arrow',
+] as const
+
 const DRAWING_ACTIONS = [
   'create',
   'load',
@@ -514,6 +523,20 @@ export function markHandlers(host: NiiVueHost): Handlers {
           `This page's NiiVue cannot ${action.replace('_', ' ')} an annotation.`,
         )
       const id = text(params, 'id')
+      // NiiVue outlines a shape given by its corners and anchors it on the
+      // layer the slice at its slicePosition shows through the crosshair, as
+      // the agent gives slicePosition. On an oblique volume that layer is
+      // tilted, so slicePosition alone misses the slices.
+      const placed = (made: Annotation): Annotation => {
+        const done = view.placeAnnotation?.(made) ?? made
+        if (done.polygons.length === 0 && done.shape?.type !== 'text')
+          throw view.placeAnnotation
+            ? new Error(
+                `The ${String(done.shape?.type)} from start to end is too small to draw. Its minimum size is a fraction of a world unit, whatever the volume's unit, so a shape of a few voxels on a metre-unit volume is refused.`,
+              )
+            : missing()
+        return done
+      }
       const needId = () => {
         if (!id) throw new Error(`Action ${action} needs the annotation's id.`)
         if (!annotations().some((a) => a.id === id))
@@ -528,7 +551,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(
               'Adding needs annotation: a NiiVue VectorAnnotation as JSON.',
             )
-          view.addAnnotation(annotationFrom(given))
+          view.addAnnotation(placed(annotationFrom(given)))
           break
         }
         case 'replace': {
@@ -575,6 +598,22 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 !!old &&
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
+              // An outlined shape given new polygons keeps them. Given its
+              // stored ones or none (a listing echoes or omits them), it keeps
+              // its stored outline, holes and, on its slice, anchor if its
+              // shape is unchanged (to a retyped float), and is outlined afresh
+              // if resized.
+              if (
+                old &&
+                ANNOTATION_SHAPES.includes(made.shape?.type as never) &&
+                (made.polygons.length === 0 ||
+                  isNear(made.polygons, old.polygons, tol))
+              )
+                if (isNear(old.shape, made.shape, tol)) {
+                  made.polygons = structuredClone(old.polygons)
+                  if (!isMoved && !made.anchorMM && old.anchorMM)
+                    made.anchorMM = old.anchorMM
+                } else made.polygons = []
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
               // one, an appended shape keeps the stats it is given (as `add`
@@ -607,7 +646,13 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   )
                 else delete made.anchorMM
               }
-              return made
+              // One left on its slice with nothing to outline keeps its
+              // place; a new or moved one is placed as an add is.
+              const isKept =
+                !!old &&
+                !isMoved &&
+                (made.polygons.length > 0 || made.shape?.type === 'text')
+              return isKept ? made : placed(made)
             }),
             flag(params, 'is_undoable') ?? false,
           )
@@ -886,25 +931,43 @@ const RED: [number, number, number, number] = [1, 0, 0, 1]
 function annotationFrom(made: Record<string, unknown>): Annotation {
   const { id, sliceType, slicePosition } = made
   const shape = made.shape as
-    | { type?: unknown; start?: unknown; end?: { x?: unknown; y?: unknown } }
+    | {
+        type?: unknown
+        start?: { x?: unknown; y?: unknown }
+        end?: { x?: unknown; y?: unknown }
+        width?: unknown
+      }
     | undefined
-  // A text note is laid out from its shape's end, so it may come without polygons.
+  const isAt = (p?: { x?: unknown; y?: unknown }) =>
+    Number.isFinite(p?.x) && Number.isFinite(p?.y)
   const end = shape?.end
-  const isText =
-    shape?.type === 'text' && Number.isFinite(end?.x) && Number.isFinite(end?.y)
-  const polygons = made.polygons ?? (isText ? [] : undefined)
+  // A text note is laid out from its shape's end, and NiiVue outlines a
+  // shape from its corners, so either may come without polygons.
+  const isText = shape?.type === 'text' && isAt(end)
+  const isShape =
+    ANNOTATION_SHAPES.includes(shape?.type as never) &&
+    isAt(shape?.start) &&
+    isAt(end)
+  const polygons = made.polygons ?? (isText || isShape ? [] : undefined)
   if (
     typeof id !== 'string' ||
     !Array.isArray(polygons) ||
-    (polygons.length === 0 && !isText) ||
+    (polygons.length === 0 && !isText && !isShape) ||
     typeof sliceType !== 'number' ||
-    typeof slicePosition !== 'number'
+    typeof slicePosition !== 'number' ||
+    !Number.isFinite(slicePosition)
   )
     throw new Error(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,
     )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
+  const width = shape?.width
+  if (
+    width !== undefined &&
+    !(typeof width === 'number' && Number.isFinite(width) && width > 0)
+  )
+    throw new Error('shape.width must be a positive number of world units.')
   const { anchorMM } = made
   if (
     anchorMM !== undefined &&

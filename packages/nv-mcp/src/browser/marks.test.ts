@@ -477,6 +477,133 @@ describe('edit_annotations', () => {
     )
   })
 
+  it('has NiiVue place a shape given by its corners, and refuses one too small to draw', () => {
+    // Outlines a shape at least 1 wide, and anchors what has no anchor.
+    const placeAnnotation = mock((a: Annotation) => {
+      const s = a.shape as { start: { x: number }; end: { x: number } }
+      const isDrawn =
+        a.polygons.length > 0 || Math.abs(s.end.x - s.start.x) >= 1
+      return {
+        ...a,
+        polygons: isDrawn && a.polygons.length === 0 ? [[[0, 0]]] : a.polygons,
+        anchorMM: a.anchorMM ?? ([9, 9, 9] as [number, number, number]),
+      }
+    })
+    const view = markView({ placeAnnotation })
+    const { edit_annotations } = markHandlers(hostOf(view))
+    const shape = {
+      type: 'ellipse',
+      start: { x: 0, y: 0 },
+      end: { x: 4, y: 2 },
+    }
+    const add = (id: string, extra: Record<string, unknown>) =>
+      edit_annotations({
+        action: 'add',
+        annotation: { ...note(id), polygons: undefined, shape, ...extra },
+      })
+    add('e', {})
+    expect(view.annotations?.find((a) => a.id === 'e')).toMatchObject({
+      shape,
+      polygons: [[[0, 0]]],
+      anchorMM: [9, 9, 9],
+    })
+    expect(() =>
+      add('f', { shape: { ...shape, end: { x: 0.2, y: 0 } } }),
+    ).toThrow('The ellipse from start to end is too small to draw.')
+    expect(() => add('g', { shape: { ...shape, width: 'wide' } })).toThrow(
+      'shape.width must be a positive number of world units.',
+    )
+    expect(() =>
+      add('g', { shape: { ...shape, width: Number.POSITIVE_INFINITY } }),
+    ).toThrow('shape.width must be a positive number of world units.')
+    expect(() => add('g', { slicePosition: Number.POSITIVE_INFINITY })).toThrow(
+      'annotation needs at least id, sliceType, slicePosition',
+    )
+    expect(() => add('h', { shape: { ...shape, type: 'freehand' } })).toThrow(
+      'rectangle, ellipse, circle, line, arrow with start and end',
+    )
+    // A NiiVue without placeAnnotation cannot add a shape by its corners.
+    const { edit_annotations: older } = markHandlers(hostOf(markView()))
+    expect(() =>
+      older({
+        action: 'add',
+        annotation: { ...note('i'), polygons: undefined, shape },
+      }),
+    ).toThrow("This page's NiiVue cannot add an annotation.")
+  })
+
+  it('places a replaced annotation only when it moves or needs an outline', () => {
+    const placeAnnotation = mock((a: Annotation) => ({
+      ...a,
+      anchorMM: [9, 9, 9] as [number, number, number],
+    }))
+    const replaceAnnotations = mock(() => {})
+    const view = markView({ placeAnnotation, replaceAnnotations })
+    const { edit_annotations } = markHandlers(hostOf(view))
+    // Same slice, as an SR import left it (no anchor): kept where it is.
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), group: 'other' }],
+    })
+    expect(placeAnnotation).not.toHaveBeenCalled()
+    // An agent retypes 0.30000000000000004 as 0.3: not a move.
+    const stored = view.annotations?.find((a) => a.id === 'a2')
+    if (stored) stored.slicePosition = 0.1 + 0.2
+    edit_annotations({
+      action: 'replace',
+      ids: ['a2'],
+      annotations: [{ ...note('a2'), slicePosition: 0.3 }],
+    })
+    expect(placeAnnotation).not.toHaveBeenCalled()
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), slicePosition: 3 }],
+    })
+    expect(placeAnnotation).toHaveBeenCalledTimes(1)
+    expect(replaceAnnotations).toHaveBeenLastCalledWith(
+      ['a1'],
+      [expect.objectContaining({ slicePosition: 3, anchorMM: [9, 9, 9] })],
+      false,
+    )
+  })
+
+  it('moves the stale anchor of a listed shape moved in depth, and refuses a bad anchor', () => {
+    // As core's placeAnnotation: a shape with an anchor is returned as is.
+    const placeAnnotation = mock((a: Annotation) =>
+      a.anchorMM
+        ? a
+        : {
+            ...a,
+            anchorMM: [0, 10, a.slicePosition] as [number, number, number],
+          },
+    )
+    const replaceAnnotations = mock(() => {})
+    const view = markView({ placeAnnotation, replaceAnnotations })
+    const stored = view.annotations?.find((a) => a.id === 'a1')
+    if (stored) stored.anchorMM = [0, 10, 0]
+    const { edit_annotations } = markHandlers(hostOf(view))
+    edit_annotations({
+      action: 'replace',
+      ids: ['a1'],
+      annotations: [{ ...note('a1'), anchorMM: [0, 10, 0], slicePosition: 5 }],
+    })
+    // Moved along the depth axis by the slicePosition change (0.5 to 5).
+    expect(replaceAnnotations).toHaveBeenLastCalledWith(
+      ['a1'],
+      [expect.objectContaining({ slicePosition: 5, anchorMM: [0, 10, 4.5] })],
+      false,
+    )
+    expect(() =>
+      edit_annotations({
+        action: 'replace',
+        ids: ['a1'],
+        annotations: [{ ...note('a1'), anchorMM: 'abc', slicePosition: 5 }],
+      }),
+    ).toThrow('annotation anchorMM must be [x, y, z], three finite numbers.')
+  })
+
   it('refuses a polygon with too few points, a bad point, or no slice position', () => {
     const view = markView()
     const { edit_annotations } = markHandlers(hostOf(view))
@@ -511,7 +638,7 @@ describe('edit_annotations', () => {
       'Each polygon point must be [x, y] or {x, y}, in mm on the slice plane.',
     )
     expect(bad({ polygons: [] })).toThrow(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      'annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or rectangle, ellipse, circle, line, arrow with start and end).',
     )
     // A text shape without an end is still refused.
     expect(bad({ polygons: [], shape: { type: 'text' } })).toThrow(
@@ -540,7 +667,7 @@ describe('edit_annotations', () => {
     expect(() =>
       edit_annotations({ action: 'add', annotation: { id: 'x' } }),
     ).toThrow(
-      "annotation needs at least id, sliceType, slicePosition and polygons (or a text shape's end).",
+      'annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or rectangle, ellipse, circle, line, arrow with start and end).',
     )
     expect(() => edit_annotations({ action: 'set_text', id: 'a1' })).toThrow(
       'set_text needs text.',

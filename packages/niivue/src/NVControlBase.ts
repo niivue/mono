@@ -3286,6 +3286,60 @@ export default class NiiVue extends EventTarget {
     this._replaceAnnotations(ids, added, isUndoable, 'replace')
   }
 
+  /**
+   * A copy of `annotation` placed as a drawn one is, for a script or an agent to
+   * add: a rectangle, ellipse, circle, line or arrow given only by its shape
+   * is outlined (no polygons when too small to draw), and one without
+   * anchorMM is anchored on the volume layer the slice at its slicePosition
+   * shows through the crosshair. On an oblique volume that layer is tilted,
+   * so slicePosition alone falls off the slices. addAnnotation and
+   * replaceAnnotations store what they are given.
+   */
+  placeAnnotation(annotation: VectorAnnotation): VectorAnnotation {
+    const { shape } = annotation
+    let ann = { ...annotation }
+    if (annotation.polygons.length === 0 && shape && shape.type !== 'text') {
+      const width = shape.width ?? annotation.style.strokeWidth
+      const polygons = Annotation.generateShape(
+        shape.type,
+        shape.start,
+        shape.end,
+        width,
+      )
+      // Selection puts a line's width handle at shape.width (2 when unset).
+      const isLine = shape.type === 'line' || shape.type === 'arrow'
+      ann = {
+        ...annotation,
+        polygons,
+        ...(isLine ? { shape: { ...shape, width } } : {}),
+      }
+    }
+    const { tex2mm } = this.model
+    // A text or probe is placed at its end (as drawn), not its dot's rim.
+    const type = ann.shape?.type
+    const pt =
+      type === 'text' || type === 'measurePoint'
+        ? ann.shape?.end
+        : ann.polygons[0]?.outer[0]
+    if (ann.anchorMM || !tex2mm || !pt) return ann
+    const depthDim = sliceTypeDim(ann.sliceType)
+    const plane = NVTransforms.slicePlaneEquation(
+      tex2mm,
+      ann.sliceType,
+      this.model.getSliceTexFracAtMM(depthDim, ann.slicePosition),
+    )
+    if (!plane) return ann
+    return {
+      ...ann,
+      anchorMM: Annotation.slice2DToMMOnPlane(
+        pt,
+        ann.sliceType,
+        plane.normal,
+        plane.point,
+      ),
+    }
+  }
+
   // The shared mutation: drop `ids` (survivors keep their order), append
   // `added`, clear a dropped selection, emit once and redraw. A no-op emits
   // nothing and records no undo step.

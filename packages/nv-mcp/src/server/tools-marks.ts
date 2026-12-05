@@ -163,7 +163,8 @@ export const MARK_SCHEMAS = {
           'given anchorMM as is, so drop it from a listed shape copied with a new slicePosition). Each polygon is a list ' +
           'of at least three [x, y] points in world units on the slice plane (axial x and y, coronal x ' +
           'and z, sagittal y and z), or {outer, holes} with such lists. A text note needs no ' +
-          "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane.",
+          "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane. " +
+          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace given new polygons keeps them; given the stored ones or none, it keeps the stored polygons if the shape is unchanged and outlines it afresh if the shape changed.',
       ),
     json: z
       .string()

@@ -3471,6 +3471,23 @@
       "returnsDoc": null
     },
     {
+      "jsName": "placeAnnotation",
+      "pyName": "place_annotation",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "annotation",
+          "tsType": "VectorAnnotation",
+          "optional": false,
+          "doc": null
+        }
+      ],
+      "returns": "VectorAnnotation",
+      "doc": "A copy of `annotation` placed as a drawn one is, for a script or an agent to\nadd: a rectangle, ellipse, circle, line or arrow given only by its shape\nis outlined (no polygons when too small to draw), and one without\nanchorMM is anchored on the volume layer the slice at its slicePosition\nshows through the crosshair. On an oblique volume that layer is tilted,\nso slicePosition alone falls off the slices. addAnnotation and\nreplaceAnnotations store what they are given.",
+      "returnsDoc": null
+    },
+    {
       "jsName": "rebakeChunkedOverlays",
       "pyName": "rebake_chunked_overlays",
       "isAsync": false,

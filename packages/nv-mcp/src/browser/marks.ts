@@ -196,20 +196,13 @@ function movedAnchor(
   const o = view.vox2mm?.([0, 0, 0])
   if (Math.abs(cross[axis] - to) > tol || !o) return moved
   // The layer's normal: the cross of its two in-plane voxel columns.
-  const [a, b] = (
-    [
-      [0, 1],
-      [0, 2],
-      [1, 2],
-    ] as const
-  )[sliceType] ?? [0, 1]
-  const col = (d: number): Vec => {
-    const p = view.vox2mm?.(
-      d === 0 ? [1, 0, 0] : d === 1 ? [0, 1, 0] : [0, 0, 1],
-    )
-    return p ? [p[0] - o[0], p[1] - o[1], p[2] - o[2]] : [0, 0, 0]
-  }
-  const [u, v] = [col(a), col(b)]
+  // (Its sign cancels in the ratio below.)
+  const [u, v] = [0, 1, 2]
+    .filter((d) => d !== axis)
+    .map((d): Vec => {
+      const p = view.vox2mm?.([0, 1, 2].map((i) => (i === d ? 1 : 0)))
+      return p ? [p[0] - o[0], p[1] - o[1], p[2] - o[2]] : [0, 0, 0]
+    }) as [Vec, Vec]
   const n = [
     u[1] * v[2] - u[2] * v[1],
     u[2] * v[0] - u[0] * v[2],
@@ -510,7 +503,8 @@ export function markHandlers(host: NiiVueHost): Handlers {
               const hasItsAnchor = (a: Annotation) =>
                 !!a.anchorMM &&
                 !!made.anchorMM &&
-                isNear(a.anchorMM, made.anchorMM, tol)
+                // A quarter voxel: an echoed, rounded anchor is still its own.
+                isNear(a.anchorMM, made.anchorMM, 25 * tol)
               // A renamed shape's source is the replaced one whose anchor it
               // carries, or the only one a one-for-one replace drops.
               const old =
@@ -530,6 +524,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can.
               if (
+                view.volumes.length > 0 &&
                 REMEASURED_TYPES.includes(String(made.shape?.type)) &&
                 (!old || !isNear(geometry(old), geometry(made), 0))
               )

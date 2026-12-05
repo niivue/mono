@@ -87,8 +87,8 @@ import {
   clampPenSize,
   clampRulerSize,
   clampSampleRate,
-  clampUnit,
   DRAG_MODE,
+  DRAW_DEFAULTS,
   GAMMA_RANGE,
   GRAPH_LINE_WIDTH_RANGE,
   LOD_BRIGHTNESS_RANGE,
@@ -207,7 +207,7 @@ import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
 import { computeTolerance } from '@/view/NVAnnotation'
-import { buildDrawingLut, drawingBitmapToRGBA } from '@/view/NVDrawingTexture'
+import { drawingBitmapToRGBA, drawingLut } from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
   type GraphData,
@@ -490,6 +490,22 @@ function sameSlideSamples(
   )
 }
 
+// The customLayout and drawColormap setters' checks, also applied to
+// constructor options; loadDocument falls back instead.
+function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
+  if (!v) return
+  if (!Array.isArray(v)) throw new Error('customLayout: not an array')
+  const result = validateCustomLayout(v)
+  if (!result.valid) throw new Error(result.error as string)
+}
+
+function assertDrawColormap(v: string): void {
+  if (!NVCmaps.isDrawingColormap(v))
+    throw new Error(
+      `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
+    )
+}
+
 /** A caller queued behind the GPU update lock. */
 type UpdateWaiter = { resolve: () => void; reject: (err: unknown) => void }
 /** Settles a follow-up's callers once its own pass is done (see `_runFollowUp`). */
@@ -706,11 +722,17 @@ export default class NiiVue extends EventTarget {
     data: Float32Array
   } | null = null
   _drawLut: LUT | null = null
+  _drawLutKey = ''
+  // The palette (colormapKey) and opacity the drawing texture was last built
+  // with: a pen stroke's dirty box may narrow the upload only while unchanged.
+  _drawUploadedKey = ''
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
   // null means a full upload (first build, undo, clear, colormap change, …).
   _drawDirtyBox: VoxelBox | null = null
+  // Set by markDrawDirty: the next refreshDrawing is a bounded stroke.
+  _drawStrokeMarked = false
   // The same box since the last `drawingChanged`, reported with it.
   _drawChangeBox: VoxelBox | null = null
   // Bumped by every drawing install or close, so a loadDrawing still reading
@@ -875,6 +897,9 @@ export default class NiiVue extends EventTarget {
     this._viewLifecycle = viewLifecycle
     this._distributionBackend = distributionBackend
     // Instances
+    assertCustomLayout(options.customLayout)
+    if (options.drawColormap !== undefined)
+      assertDrawColormap(options.drawColormap)
     this.model = new NVModel(options)
     // An explicit volumeMatcap (a name or URL) wins over the first matcap.
     this.model.volume.matcap =
@@ -1545,8 +1570,8 @@ export default class NiiVue extends EventTarget {
   /**
    * Get or set a custom tile layout. When set to a non-empty array this
    * overrides all built-in layout modes (multiplanar, mosaic, hero).
-   * Each tile specifies a slice type and a normalized [left, top, width, height]
-   * position within the canvas (0–1).
+   * Each tile specifies a slice type (AXIAL, CORONAL, SAGITTAL or RENDER) and
+   * a normalized [left, top, width, height] position within the canvas (0–1).
    *
    * Set to `null` to revert to built-in layouts.
    *
@@ -1562,10 +1587,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.customLayout
   }
   set customLayout(v: CustomLayoutTile[] | null) {
-    if (v && v.length > 0) {
-      const result = validateCustomLayout(v)
-      if (!result.valid) throw new Error(result.error as string)
-    }
+    assertCustomLayout(v)
     this.model.layout.customLayout = v
     this.emit('change', { property: 'customLayout', value: v })
     this.drawScene()
@@ -2715,7 +2737,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = clampUnit(v)
+    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.clickToSegmentTolerance)
     this.model.draw.clickToSegmentTolerance = val
     this.emit('change', {
       property: 'drawClickToSegmentTolerance',
@@ -2735,7 +2757,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.opacity
   }
   set drawOpacity(v: number) {
-    const val = clampUnit(v)
+    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.opacity)
     this.model.draw.opacity = val
     this.emit('change', { property: 'drawOpacity', value: val })
     // Not refreshDrawing: the voxels are unchanged, so cinematic keeps its labels.
@@ -2768,15 +2790,17 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.colormap
   }
   set drawColormap(v: string) {
-    if (!NVCmaps.isDrawingColormap(v)) {
-      throw new Error(
-        `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
-      )
-    }
+    assertDrawColormap(v)
     this.model.draw.colormap = v
     this._drawLut = null
     this.emit('change', { property: 'drawColormap', value: v })
-    if (this.model.drawingVolume) this.refreshDrawing()
+    this._recolorDrawing()
+  }
+
+  // A new drawing LUT recolours every voxel (_flushDrawing uploads it all).
+  private _recolorDrawing(): void {
+    this.refreshDrawing()
+    this._refreshSlideAnnotation()
   }
 
   get drawingVolume(): NVImage | null {
@@ -7151,14 +7175,9 @@ export default class NiiVue extends EventTarget {
     // the LUT-index bound checks are all false for NaN, so `lut[NaN]` would be
     // undefined and `.toString(16)` would throw.
     if (!Number.isFinite(label) || label === 0) return null
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (cm) this._drawLut = buildDrawingLut(cm)
-    }
-    const lut = this._drawLut?.lut
-    const min = this._drawLut?.min ?? 0
+    const { lut, min = 0 } = drawingLut(this, this.model.draw.colormap)
     const i = (label - min) * 4
-    if (!lut || i < 0 || i + 3 >= lut.length) return null
+    if (i < 0 || i + 3 >= lut.length) return null
     if (lut[i + 3] === 0) return null // transparent label
     const hex = (n: number): string => n.toString(16).padStart(2, '0')
     return `#${hex(lut[i])}${hex(lut[i + 1])}${hex(lut[i + 2])}`
@@ -7251,18 +7270,11 @@ export default class NiiVue extends EventTarget {
     const sp = this._slidePlane
     const dr = this._slideDrawing
     if (!sp?.annotation || !dr) return
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (!cm) {
-        log.warn(`Drawing colormap "${this.model.draw.colormap}" not found`)
-        return
-      }
-      this._drawLut = buildDrawingLut(cm)
-    }
+    const lut = drawingLut(this, this.model.draw.colormap)
     const rgba = drawingBitmapToRGBA(
       dr.img,
-      this._drawLut.lut,
-      this._drawLut.min ?? 0,
+      lut.lut,
+      lut.min ?? 0,
       this.model.draw.opacity,
     )
     sp.annotation.rgba = this._compositeSlideVectors(rgba, dr.width, dr.height)
@@ -8136,7 +8148,12 @@ export default class NiiVue extends EventTarget {
    */
   refreshDrawing(): void {
     const drawing = this.model.drawingVolume
+    const isMarked = this._drawStrokeMarked
+    this._drawStrokeMarked = false
     if (!drawing || !this.view) return
+    // A refresh no stroke marked (undo, clear, an extension's update) may
+    // change any voxel: upload everything, whatever strokes follow.
+    if (!isMarked) this._drawDirtyBox = null
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
     this.drawScene()
@@ -8146,7 +8163,9 @@ export default class NiiVue extends EventTarget {
    * Expand the pending pen-stroke dirty box by a voxel and its pen radius, so
    * the next drawing flush re-uploads only the chunks that region touches. Call
    * this right before `refreshDrawing()` at each pen-stroke site; whole-bitmap
-   * changes (undo, clear, recolour) skip it and fall back to a full upload.
+   * changes (undo, clear) skip it and fall back to a full upload, and a new
+   * palette or opacity uploads in full whatever the box. Call it only with that
+   * refresh, or the next refresh is treated as bounded.
    */
   markDrawDirty(x: number, y: number, z: number, radius = 0): void {
     const r = Math.max(0, Math.ceil(radius))
@@ -8157,7 +8176,10 @@ export default class NiiVue extends EventTarget {
       y = clampToDimension(y, dims[2])
       z = clampToDimension(z, dims[3])
     }
-    this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
+    // A pending refresh with no box is a full upload; a stroke must not narrow it.
+    if (!this._drawingDirty || this._drawDirtyBox)
+      this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
+    this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
   }
 
@@ -8186,18 +8208,11 @@ export default class NiiVue extends EventTarget {
     const dims = this.model.drawingVolume.dimsRAS
     if (!dims) return
     // Build or reuse cached label LUT
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (!cm) {
-        log.warn(`Drawing colormap "${this.model.draw.colormap}" not found`)
-        return
-      }
-      this._drawLut = buildDrawingLut(cm)
-    }
+    const lut = drawingLut(this, this.model.draw.colormap)
     const rgba = drawingBitmapToRGBA(
       getDrawingBitmap(this.model.drawingVolume),
-      this._drawLut.lut,
-      this._drawLut.min ?? 0,
+      lut.lut,
+      lut.min ?? 0,
       this.model.draw.opacity,
     )
     // The drawing layer shares the background volume's ChunkPlan (1-voxel
@@ -8205,11 +8220,15 @@ export default class NiiVue extends EventTarget {
     // renderers to per-chunk drawing textures for oversized volumes.
     const plan = this.model.volumes[0]?.chunkPlan
     // Incremental upload: if a pen stroke recorded a dirty box, refresh only the
-    // chunks it touched (halo-inclusive). A null box (undo/clear/recolour/first
-    // build) uploads every chunk. NOTE: the rgba above is still built from the
-    // whole bitmap — a fully chunked drawing bitmap is Phase 2.
+    // chunks it touched (halo-inclusive). A null box (undo/clear/first build)
+    // or a new palette or opacity (both baked into the rgba) uploads every
+    // chunk. NOTE: the rgba above is still built from the whole bitmap — a
+    // fully chunked drawing bitmap is Phase 2.
+    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
+    const isSamePalette = uploadKey === this._drawUploadedKey
+    this._drawUploadedKey = uploadKey
     const dirtyChunks =
-      plan && this._drawDirtyBox
+      plan && this._drawDirtyBox && isSamePalette
         ? chunksOverlappingVoxelBox(
             plan,
             this._drawDirtyBox.min,
@@ -8217,6 +8236,7 @@ export default class NiiVue extends EventTarget {
           )
         : undefined
     this._drawDirtyBox = null
+    this._drawStrokeMarked = false
     this.view.refreshDrawing(
       rgba,
       [dims[1], dims[2], dims[3]],
@@ -8539,6 +8559,9 @@ export default class NiiVue extends EventTarget {
           log.error('addColormap mesh update failed', e),
         )
     }
+    // The drawing's LUT follows the registry (drawingLut); re-upload it.
+    if (NVCmaps.lookupColorMap(this.model.draw.colormap) === def)
+      this._recolorDrawing()
     this.emit('colormapAdded', { name: canonical })
     return canonical
   }
@@ -8940,14 +8963,33 @@ export default class NiiVue extends EventTarget {
 
     // Parse the document
     const doc = NVDocument.deserialize(data)
-    // Sources are checked before the scene is cleared, so a malformed one
-    // cannot fail the load half way.
+    // Lists and sources are checked before the scene is cleared, so a
+    // malformed one cannot fail the load half way.
+    for (const key of ['volumes', 'meshes'] as const) {
+      const list: unknown = doc[key] ?? []
+      if (
+        !Array.isArray(list) ||
+        !list.every((e) => e && typeof e === 'object')
+      )
+        throw new Error(`loadDocument: ${key} is not a list of objects`)
+    }
     for (const v of doc.volumes ?? [])
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')
     // Colormaps first: volumes resolve their colormap names while rebuilding.
-    for (const [name, cmap] of Object.entries(doc.colormaps ?? {}))
-      this.addColormap(name, cmap)
+    // All are checked before any is registered, so a malformed one rejects
+    // the document without recoloring the live scene.
+    const colormaps = Object.entries(doc.colormaps ?? {})
+    for (const [name, cmap] of colormaps) NVCmaps.colormapEntry(name, cmap)
+    for (const [name, cmap] of colormaps) this.addColormap(name, cmap)
+    // An invalid layout falls back to the default rather than reject the
+    // scene; drawColormap likewise, after applyDocumentToModel below.
+    try {
+      assertCustomLayout(doc.layout?.customLayout)
+    } catch (err) {
+      log.warn(`loadDocument: customLayout ignored: ${err}`)
+      if (doc.layout) doc.layout.customLayout = null
+    }
 
     // Clear existing data (releases GPU resources)
     this.closeDrawing()
@@ -8981,6 +9023,17 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
+    // Checked once resolved, so a filled default counts too; after the clear,
+    // so it must not throw. Older documents saved 'gray'. One may embed a
+    // 'Draw', which keeps that name for its volumes while the drawing shows
+    // the bundled table (NVCmaps.drawingColorMap).
+    const drawCmap: unknown = this.model.draw.colormap
+    if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
+      log.warn(
+        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs 0..255; using the default`,
+      )
+      this.model.draw.colormap = DRAW_DEFAULTS.colormap
+    }
     for (let i = 0; i < signalsBefore.length; i++) {
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
     }
@@ -8991,11 +9044,12 @@ export default class NiiVue extends EventTarget {
       removed: annotationsBefore,
     })
     // A document saves a known matcap by name; apply its URL.
-    if (doc.volume?.matcap !== undefined) {
-      this.model.volume.matcap = matcapFromName(
-        doc.volume.matcap,
-        this.opts.matcaps,
-      )
+    const matcap: unknown = doc.volume?.matcap
+    if (matcap !== undefined) {
+      this.model.volume.matcap =
+        typeof matcap === 'string'
+          ? matcapFromName(matcap, this.opts.matcaps)
+          : VOLUME_DEFAULTS.matcap
     }
     this.emitSettingsChanges(settingsBefore)
     if (this.model.customData !== customDataBefore) {

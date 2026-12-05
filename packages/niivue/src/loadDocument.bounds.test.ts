@@ -184,12 +184,9 @@ for (const kind of ['mesh', 'signal'] as const) {
     const error = await rejectionMessage(
       nv.loadDocument(documentFile(JSON.stringify(doc), 'forged.nvd')),
     )
-    if (kind === 'mesh') {
-      expect(error).toBe('')
-      expect(warned(/expected a byte array/)).toBe(true)
-    } else {
-      expect(error).toContain('expected a byte array')
-    }
+    // Skipped with a warning; the rest of the document loads.
+    expect(error).toBe('')
+    expect(warned(/expected a byte array/)).toBe(true)
   })
 }
 

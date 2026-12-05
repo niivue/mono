@@ -2,121 +2,11 @@ import { expect, test } from 'bun:test'
 import NiiVue from '@/index'
 import { UI_DEFAULTS } from '@/NVConstants'
 import * as NVDocument from '@/NVDocument'
-import type { NiiVueOptions, RulerUnits } from '@/NVTypes'
+import type { NiiVueOptions } from '@/NVTypes'
 import { documentFile } from '@/testing/headless'
 
 // loadDocument writes settings straight into the model, past the setters, so it
 // must apply their clamps itself (#387).
-
-test('a document cannot set an out-of-range sampleRate or renderMode', async () => {
-  const nv = new NiiVue({ backend: 'webgl2' })
-  const out: [number, number][] = []
-  for (const bad of [0, Number.NaN, 1e9]) {
-    // Bypass the setters to write a document holding the bad values.
-    nv.model.volume.sampleRate = bad
-    nv.model.volume.renderMode = bad
-    const doc = nv.serializeDocument()
-    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
-    out.push([nv.volumeSampleRate, nv.volumeRenderMode])
-  }
-  expect(out).toEqual([
-    [1, 0],
-    [2, 0],
-    [4, 0],
-  ])
-})
-
-test('a document cannot set the other clamped settings out of range', async () => {
-  const nv = new NiiVue({ backend: 'webgl2' })
-  const out: number[][] = []
-  for (const bad of [Number.NaN, -3, 1e9]) {
-    // Bypass the setters to write a document holding the bad values.
-    const m = nv.model
-    m.scene.gamma = bad
-    m.volume.lodBrightnessCompensation = bad
-    m.volume.lodOpacityCompensation = bad
-    m.volume.gradientOpacity = bad
-    m.volume.silhouette = bad
-    m.mesh.xRay = bad
-    const doc = nv.serializeDocument()
-    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
-    out.push([
-      nv.gamma,
-      nv.volumeLodBrightnessCompensation,
-      nv.volumeLodOpacityCompensation,
-      nv.volumeGradientOpacity,
-      nv.volumeSilhouette,
-      nv.meshXRay,
-    ])
-  }
-  // NaN gives each setter's default; -3 and 1e9 clamp to the range ends.
-  expect(out).toEqual([
-    [1, 0.08, 0, 0, 0, 0],
-    [0.1, 0, 0, 0, 0, 0],
-    [10, 1, 1, 1, 1, 1],
-  ])
-})
-
-// The constructor and loadDocument bypass the meshCrosscutWidth setter, so
-// they must apply its clamp themselves.
-test('meshCrosscutWidth is clamped by the constructor and a document', async () => {
-  const out: number[][] = []
-  for (const bad of [Number.NaN, -3, 2.5]) {
-    const nv = new NiiVue({ backend: 'webgl2', meshCrosscutWidth: bad })
-    const fromCtor = nv.meshCrosscutWidth
-    // Bypass the setter to write a document holding the bad value.
-    nv.model.mesh.crosscutWidth = bad
-    const doc = nv.serializeDocument()
-    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
-    out.push([fromCtor, nv.meshCrosscutWidth])
-  }
-  expect(out).toEqual([
-    [4, 4],
-    [0, 0],
-    [2.5, 2.5],
-  ])
-})
-
-// The constructor and loadDocument bypass the ruler size setters too.
-test('ruler sizes are clamped by the constructor and a document', async () => {
-  const out: number[][] = []
-  for (const bad of [Number.NaN, -3]) {
-    const nv = new NiiVue({
-      backend: 'webgl2',
-      rulerWidth: bad,
-      rulerTickWidth: bad,
-      rulerTickLength: bad,
-      rulerTickGap: bad,
-      rulerFontSize: bad,
-    })
-    const sizes = () => [
-      nv.rulerWidth,
-      nv.rulerTickWidth,
-      nv.rulerTickLength,
-      nv.rulerTickGap,
-      nv.rulerFontSize,
-    ]
-    const fromCtor = sizes()
-    // Bypass the setters to write a document holding the bad values.
-    Object.assign(nv.model.ui, {
-      rulerWidth: bad,
-      rulerTickWidth: bad,
-      rulerTickLength: bad,
-      rulerTickGap: bad,
-      rulerFontSize: bad,
-    })
-    const doc = nv.serializeDocument()
-    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
-    out.push(fromCtor, sizes())
-  }
-  // NaN gives the defaults; -3 clamps to 0.
-  expect(out).toEqual([
-    [2, 0, 6, 12, 0],
-    [2, 0, 6, 12, 0],
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-  ])
-})
 
 test('a bad layoutInset is stored as zero sides (#494)', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
@@ -132,18 +22,6 @@ test('a bad layoutInset is stored as zero sides (#494)', async () => {
   expect(fromNull).toEqual([0, 0, 0, 0])
   expect(fromBad).toEqual([0, 0, 10, 0])
   expect(nv.layoutInset).toEqual([0, 0, 0, 0])
-})
-
-test('a document cannot set an invalid rotation2D', async () => {
-  const out: number[] = []
-  for (const bad of [-90, 45, Number.NaN]) {
-    const nv = new NiiVue()
-    // Bypass the setter to write a document holding the bad value.
-    nv.model.layout.rotation2D = bad as 0
-    await nv.loadDocument(documentFile(nv.serializeDocument(), 'bad.nvd'))
-    out.push(nv.rotation2D)
-  }
-  expect(out).toEqual([270, 90, 0])
 })
 
 test('a document restores sliceAlignment, and a bad value means world', async () => {
@@ -183,6 +61,10 @@ test('constructor options are clamped exactly like their setters', () => {
     'meshXRay',
     'meshCrosscutWidth',
     'rulerWidth',
+    'rulerTickWidth',
+    'rulerTickLength',
+    'rulerTickGap',
+    'rulerFontSize',
     'rulerUnits',
     'drawPenSize',
     'drawOpacity',
@@ -208,36 +90,54 @@ test('constructor options are clamped exactly like their setters', () => {
   expect(mismatches).toEqual([])
 })
 
-test('a document cannot set ruler units, graph line or draw settings out of range', async () => {
-  const nv = new NiiVue({ backend: 'webgl2' })
-  const out: number[][] = []
-  for (const bad of [Number.NaN, -3, 1e9]) {
-    // Bypass the setters to write a document holding the bad values.
-    const m = nv.model
-    m.ui.rulerUnits = 'bad' as RulerUnits
-    m.ui.graph.lineWidth = bad
-    m.ui.graph.lineAlpha = bad
-    // The draw setters pass NaN through, so test them with finite values only.
-    const drawBad = Number.isNaN(bad) ? 0.5 : bad
-    m.draw.penSize = drawBad
-    m.draw.opacity = drawBad
-    m.draw.clickToSegmentTolerance = drawBad
-    const doc = nv.serializeDocument()
-    await nv.loadDocument(documentFile(doc, 'bad.nvd'))
-    expect(nv.rulerUnits).toBe('auto')
-    out.push([
-      nv.graphLineWidth,
-      nv.graphLineAlpha,
-      nv.drawPenSize,
-      nv.drawOpacity,
-      nv.drawClickToSegmentTolerance,
-    ])
+// loadDocument writes the model directly, so it must store what the setter would.
+test('document settings are clamped exactly like their setters', async () => {
+  const paths: [string, string][] = [
+    ['gamma', 'scene.gamma'],
+    ['volumeSampleRate', 'volume.sampleRate'],
+    ['volumeRenderMode', 'volume.renderMode'],
+    ['volumeLodBrightnessCompensation', 'volume.lodBrightnessCompensation'],
+    ['volumeLodOpacityCompensation', 'volume.lodOpacityCompensation'],
+    ['volumeGradientOpacity', 'volume.gradientOpacity'],
+    ['volumeSilhouette', 'volume.silhouette'],
+    ['meshXRay', 'mesh.xRay'],
+    ['meshCrosscutWidth', 'mesh.crosscutWidth'],
+    ['rotation2D', 'layout.rotation2D'],
+    ['rulerWidth', 'ui.rulerWidth'],
+    ['rulerTickWidth', 'ui.rulerTickWidth'],
+    ['rulerTickLength', 'ui.rulerTickLength'],
+    ['rulerTickGap', 'ui.rulerTickGap'],
+    ['rulerFontSize', 'ui.rulerFontSize'],
+    ['rulerUnits', 'ui.rulerUnits'],
+    ['graphLineWidth', 'ui.graph.lineWidth'],
+    ['graphLineAlpha', 'ui.graph.lineAlpha'],
+    ['drawPenSize', 'draw.penSize'],
+    ['drawOpacity', 'draw.opacity'],
+    ['drawClickToSegmentTolerance', 'draw.clickToSegmentTolerance'],
+  ]
+  const mismatches: string[] = []
+  for (const [k, path] of paths) {
+    for (const bad of [Number.NaN, -3, 45, 1e9]) {
+      const viaSetter = new NiiVue({ backend: 'webgl2' }) as unknown as Record<
+        string,
+        unknown
+      >
+      viaSetter[k] = bad
+      const nv = new NiiVue({ backend: 'webgl2' })
+      // Bypass the setter to write a document holding the bad value.
+      const keys = path.split('.')
+      const last = keys.pop() as string
+      let obj = nv.model as unknown as Record<string, unknown>
+      for (const key of keys) obj = obj[key] as Record<string, unknown>
+      obj[last] = bad
+      await nv.loadDocument(documentFile(nv.serializeDocument(), 'bad.nvd'))
+      const got = (nv as unknown as Record<string, unknown>)[k]
+      if (!Bun.deepEquals(got, viaSetter[k])) {
+        mismatches.push(`${k}(${bad}): ${got} vs ${viaSetter[k]}`)
+      }
+    }
   }
-  expect(out).toEqual([
-    [1, 1, 1, 0.5, 0.5],
-    [0, 0, 1, 0, 0],
-    [8, 1, 1e9, 1, 1],
-  ])
+  expect(mismatches).toEqual([])
 })
 
 test('setting graphLineWidth on one instance leaves new instances at the default', () => {

@@ -6,7 +6,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 
-import { SLICE_NAMES } from '../views'
 import { registerSimple } from './args'
 import { TAB_ARG, type ToolContext } from './context'
 
@@ -91,7 +90,7 @@ export const SETTING_SCHEMAS = {
       .array(
         z.object({
           slice: z
-            .enum(SLICE_NAMES)
+            .enum(['axial', 'coronal', 'sagittal', 'render'])
             .describe(
               'What the tile shows: a slice orientation or the render.',
             ),

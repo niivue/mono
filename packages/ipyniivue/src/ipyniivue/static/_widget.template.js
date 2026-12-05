@@ -186,8 +186,12 @@ const PROPS_RO = [
 
 // Constructor-only options that NiiVue exposes as getters,
 // not setters. Python can still pass them before attach.
+// Options whose setter throws on a bad value, such as a colormap
+// a queued add_colormap registers, are set after the commands
+// queued before them, and a failure only warns.
+const STRICT_PROPS = new Set(["drawColormap"])
 const CONSTRUCTOR_PROPS = [
-  ...PROPS_RW,
+  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),
   ["backend", "backend"],
 ]
 
@@ -708,11 +712,30 @@ async function initialize({ model }) {
   // mount so changes set during cold start are applied as soon
   // as `nv` is attached.
   const observers = []
-  for (const [jsName, pyName] of PROPS_RW) {
-    const handler = async () => {
-      if (state.fromViewer) return
+  // A strict prop's latest Python request not yet applied. Requests are
+  // queued in notification order: after commands already received (an
+  // add_colormap it may name), before later ones, which see it; a
+  // superseded one still reaches the viewer. While one is pending the
+  // mirror leaves the trait alone, so viewer changes cannot replace it
+  // (their change events, a superseded value's too, still reach Python).
+  state.pending = {}
+  state.requestStrict = (jsName, v) => {
+    const request = { v }
+    state.pending[jsName] = request
+    state.commandQueue = state.commandQueue.then(async () => {
       await state.mountedPromise
-      const v = model.get(pyName)
+      if (state.pending[jsName] === request) delete state.pending[jsName]
+      try {
+        if (state.nv[jsName] !== v) state.nv[jsName] = v
+      } catch (err) {
+        console.warn("ipyniivue: failed to set " + jsName + ":", err)
+      }
+    }).catch((err) => {
+      console.error('ipyniivue: command queue error:', err)
+    })
+  }
+  for (const [jsName, pyName] of PROPS_RW) {
+    const apply = (v) => {
       try {
         const nv = state.nv
         if (nv && nv[jsName] !== v) {
@@ -724,6 +747,12 @@ async function initialize({ model }) {
       } catch (err) {
         console.warn("ipyniivue: failed to set " + jsName + ":", err)
       }
+    }
+    const handler = async () => {
+      if (state.fromViewer) return
+      if (STRICT_PROPS.has(jsName)) return state.requestStrict(jsName, model.get(pyName))
+      await state.mountedPromise
+      apply(model.get(pyName))
     }
     model.on("change:" + pyName, handler)
     observers.push([pyName, handler])
@@ -744,7 +773,7 @@ async function initialize({ model }) {
       // its trait; sendToPython's save_changes flushes it. fromViewer keeps
       // the observer from writing the JSON copy back into NiiVue.
       const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
-      if (rw) {
+      if (rw && !state.pending[e.detail.property]) {
         state.fromViewer = true
         try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}
         state.fromViewer = false
@@ -827,6 +856,11 @@ async function render({ model, el }) {
       // forceDevicePixelRatio is a deprecated alias whose trait goes stale
       // when Python sets device_pixel_ratio; applied last, it would win.
       if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
+      // A strict value set before display, unless a notification queued it.
+      if (STRICT_PROPS.has(jsName)) {
+        if (!state.pending[jsName]) state.requestStrict(jsName, v)
+        continue
+      }
       try {
         if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
       } catch (err) {
@@ -834,9 +868,12 @@ async function render({ model, el }) {
       }
     }
     // Seed Python with NiiVue's actual current values (RW in full, as
-    // the change mirror does).
+    // the change mirror does). fromViewer: a seeded default is not a
+    // Python request (it would replay over a queued document load).
+    state.fromViewer = true
     for (const [props, full] of [[PROPS_RW, true], [PROPS_RO, false]]) {
       for (const [jsName, pyName] of props) {
+        if (state.pending[jsName]) continue
         try {
           const v = nv[jsName]
           if (v !== undefined) model.set(pyName, toJsonSafe(v, undefined, full))
@@ -845,6 +882,7 @@ async function render({ model, el }) {
         }
       }
     }
+    state.fromViewer = false
     if (state.mountedResolve) {
       state.mountedResolve()
       state.mountedResolve = null

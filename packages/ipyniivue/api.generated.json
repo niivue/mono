@@ -3215,7 +3215,7 @@
         }
       ],
       "returns": "void",
-      "doc": "Expand the pending pen-stroke dirty box by a voxel and its pen radius, so\nthe next drawing flush re-uploads only the chunks that region touches. Call\nthis right before `refreshDrawing()` at each pen-stroke site; whole-bitmap\nchanges (undo, clear, recolour) skip it and fall back to a full upload.",
+      "doc": "Expand the pending pen-stroke dirty box by a voxel and its pen radius, so\nthe next drawing flush re-uploads only the chunks that region touches. Call\nthis right before `refreshDrawing()` at each pen-stroke site; whole-bitmap\nchanges (undo, clear) skip it and fall back to a full upload, and a new\npalette or opacity uploads in full whatever the box. Call it only with that\nrefresh, or the next refresh is treated as bounded.",
       "returnsDoc": null
     },
     {

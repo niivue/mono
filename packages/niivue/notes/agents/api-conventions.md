@@ -62,6 +62,8 @@ nv1.addEventListener('locationChange', (e) => {
 })
 ```
 
+Options and documents pass through `normalizeSettings` (`NVConstants.ts`), which holds the setters' clamps: add a new clamp there too.
+
 ### Methods vs property setters
 
 Use **property setters** for single-value global config (`nv1.azimuth = 110`).

@@ -198,20 +198,33 @@ const shifted = (v: unknown, dx: number, dy: number): unknown =>
             Object.entries(v).map(([k, e]) => [k, shifted(e, dx, dy)]),
           )
         : v
+/** The largest magnitude among `v`'s numbers. */
+const maxAbs = (v: unknown): number =>
+  typeof v === 'number'
+    ? Math.abs(v)
+    : v && typeof v === 'object'
+      ? Math.max(0, ...Object.values(v).map(maxAbs))
+      : 0
 /**
  * Whether `b` is `a` moved rigidly within or along one slice. Only roundoff is
- * allowed: a unit-free tolerance (no volume) could hide a resize.
+ * allowed (a few ulps of the largest coordinate): a unit-free tolerance (no
+ * volume) could hide a resize, and coordinates rewritten to fewer digits are
+ * not taken for a move.
  */
 function isTranslated(a: Annotation, b: Annotation): boolean {
   const [pa, pb] = [a.shape?.start, b.shape?.start]
+  const [from, to] = [
+    [a.shape, a.polygons],
+    [b.shape, b.polygons],
+  ]
   return (
     a.sliceType === b.sliceType &&
     isPoint(pa) &&
     isPoint(pb) &&
     isNear(
-      shifted([a.shape, a.polygons], pb.x - pa.x, pb.y - pa.y),
-      [b.shape, b.polygons],
-      1e-9,
+      shifted(from, pb.x - pa.x, pb.y - pa.y),
+      to,
+      4 * Number.EPSILON * Math.max(1, maxAbs(from), maxAbs(to)),
     )
   )
 }
@@ -564,8 +577,9 @@ export function markHandlers(host: NiiVueHost): Handlers {
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
               // Stats of other (or unknown) geometry may be stale: NiiVue
               // remeasures the shapes it can, with a volume loaded. Without
-              // one, a new shape keeps the stats it is given (as `add` does)
-              // and only an outline measure moved rigidly keeps its own.
+              // one, an appended shape keeps the stats it is given (as `add`
+              // does): one replacing unmatched ids may be an edit, so drops
+              // them. Only an outline measure moved rigidly keeps its own.
               const type = String(made.shape?.type)
               const hasVolume = view.volumes.length > 0
               if (
@@ -575,7 +589,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
                     (hasVolume ||
                       !SHAPE_ONLY_TYPES.includes(type) ||
                       !isTranslated(old, made))
-                  : hasVolume)
+                  : hasVolume || ids.length > 0)
               )
                 delete made.stats
               if (isMoved && hasItsAnchor(old)) {

@@ -77,6 +77,7 @@ import { type LogLevel, log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isFsPointset } from '@/mesh/connectome/readers/fsPointset'
 import * as NVMeshLayers from '@/mesh/layers'
+import { invalidMaterialKeys } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
 import type { WriteOptions } from '@/mesh/writers'
@@ -290,7 +291,14 @@ import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
 /** MeshUpdate options read only while drawing: setMesh just redraws. */
-const MESH_REDRAW_OPTIONS = new Set(['name', 'opacity', 'visible'])
+const MESH_REDRAW_OPTIONS = new Set([
+  'name',
+  'opacity',
+  'visible',
+  'ambient',
+  'specular',
+  'shininess',
+])
 
 /**
  * MeshUpdate options that leave vertex data alone (shader choice, colorbar and
@@ -5533,6 +5541,13 @@ export default class NiiVue extends EventTarget {
         )
         return
       }
+    }
+    const badMaterial = invalidMaterialKeys(options)
+    if (badMaterial.length > 0) {
+      log.warn(
+        `Invalid mesh material: ${badMaterial.join(', ')}. ambient and specular must be 0 or more, shininess above 0.`,
+      )
+      return
     }
     // sliceShaderType '' means "inherit shaderType" (yoked); only a non-empty
     // value is validated against the available shaders.

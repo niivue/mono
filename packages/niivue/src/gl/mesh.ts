@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { meshMaterial } from '@/mesh/meshMaterial'
 import { shownIndices } from '@/mesh/shownIndices'
 import {
   CLUSTER_SIZE,
@@ -403,6 +404,18 @@ function drawCrosscut2(
   gl.enable(gl.CULL_FACE)
 }
 
+/** Set the phong/flat material uniforms (meshMaterial.ts) of a bound shader. */
+function setMaterial(
+  gl: WebGL2RenderingContext,
+  shader: Shader,
+  [ambient, specular, shininess]: [number, number, number],
+): void {
+  if (shader.uniforms.ambient) gl.uniform1f(shader.uniforms.ambient, ambient)
+  if (shader.uniforms.specular) gl.uniform1f(shader.uniforms.specular, specular)
+  if (shader.uniforms.shininess)
+    gl.uniform1f(shader.uniforms.shininess, shininess)
+}
+
 /**
  * Look up and bind a mesh shader and set the uniforms every mesh draw shares.
  * Returns null when the context has no cache or the shader type is unknown.
@@ -424,6 +437,9 @@ function bindMeshShader(
   if (shader.uniforms.normMtx)
     gl.uniformMatrix4fv(shader.uniforms.normMtx, false, normalMatrix)
   if (shader.uniforms.opacity) gl.uniform1f(shader.uniforms.opacity, opacity)
+  // Defaults, so a draw without a mesh (crosshair, orientation cube) never
+  // inherits the previous mesh's material; drawWithGpu then sets the mesh's.
+  setMaterial(gl, shader, meshMaterial({}))
   if (shader.uniforms.crosscutMM && crosscutMM)
     gl.uniform4fv(shader.uniforms.crosscutMM, crosscutMM)
   if (shader.uniforms.ccPlanes && ccPlanes)
@@ -471,6 +487,7 @@ export function drawWithGpu(
       log.warn(`Unknown mesh shader type: ${shaderType}`)
     return
   }
+  setMaterial(gl, shader, meshMaterial(mesh))
   if (shaderType === 'crosscut2') {
     if (ccPlanes) drawCrosscut2(gl, mesh, gpu, shader, ccPlanes)
     return

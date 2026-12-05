@@ -5,6 +5,7 @@ import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { deg2rad } from '@/math/NVTransforms'
+import { meshMaterial } from '@/mesh/meshMaterial'
 import { generateNormals } from '@/mesh/NVMesh'
 import * as NVShapes from '@/mesh/NVShapes'
 import { packVertices } from '@/mesh/vertexFormat'
@@ -1526,7 +1527,7 @@ export default class NVView {
           s.set(normalMatrix as ArrayLike<number>, 16)
           s.set(m.clipPlane as ArrayLike<number>, 32)
           s[36] = m.opacity ?? 1.0
-          // s[37-39] = 0 (pad, zero-initialized at allocation, never written non-zero)
+          s.set(meshMaterial(m), 37)
           s.set(ccMM as ArrayLike<number>, 40)
           s.set(ccPlanes, 44)
           device.queue.writeBuffer(mGpu.uniformBuffer, dynamicOffset, s)
@@ -1596,6 +1597,7 @@ export default class NVView {
             s.set(normalMatrix as ArrayLike<number>, 16)
             s.set(m.clipPlane as ArrayLike<number>, 32)
             s[36] = (m.opacity ?? 1.0) * xrayAlpha
+            s.set(meshMaterial(m), 37)
             s.set(ccMM as ArrayLike<number>, 40)
             s.set(ccPlanes, 44)
             device.queue.writeBuffer(mGpu.uniformBuffer, dynamicOffset, s)
@@ -1704,8 +1706,9 @@ export default class NVView {
           const s = this._uniformScratch
           s.set(cubeMVP as unknown as ArrayLike<number>, 0)
           s.set(identNorm as unknown as ArrayLike<number>, 16)
-          s.fill(0, 32) // zero clipPlane, pad, ccMM (offsets 32–43)
+          s.fill(0, 32) // zero clipPlane, material, ccMM (offsets 32–43)
           s[36] = 1.0 // opacity
+          s.set(meshMaterial({}), 37)
           device.queue.writeBuffer(
             gpu.uniformBuffer as GPUBuffer,
             dynamicOffset,

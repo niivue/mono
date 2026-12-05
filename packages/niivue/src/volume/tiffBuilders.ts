@@ -245,25 +245,31 @@ export function buildMultiIfd(
   width: number,
   height: number,
 ): ArrayBuffer {
+  return chainTiffs(
+    Array.from({ length: planes }, (_, i) =>
+      buildTiff({
+        entries: baseEntries(
+          width,
+          height,
+          8,
+          i === 0 && description !== undefined
+            ? [{ tag: TIFF_TAG.imageDescription, type: 2, values: description }]
+            : [],
+        ),
+        blocks: [new Uint8Array(width * height).fill(i)],
+      }),
+    ),
+  )
+}
+
+/** Join little-endian single-IFD TIFFs into one file, IFDs in order. */
+export function chainTiffs(singles: ArrayBuffer[]): ArrayBuffer {
   const parts: Uint8Array[] = []
   const ifdOffsets: number[] = []
   let cursor = 8 // room for the shared header
 
-  for (let i = 0; i < planes; i++) {
-    const extra: Entry[] = []
-    if (i === 0 && description !== undefined) {
-      extra.push({
-        tag: TIFF_TAG.imageDescription,
-        type: 2,
-        values: description,
-      })
-    }
-    const single = new Uint8Array(
-      buildTiff({
-        entries: baseEntries(width, height, 8, extra),
-        blocks: [new Uint8Array(width * height).fill(i)],
-      }),
-    )
+  for (const buffer of singles) {
+    const single = new Uint8Array(buffer)
     const view = new DataView(single.buffer)
     const localIfd = view.getUint32(4, true)
     // Drop the per-part header and rebase every absolute offset onto `cursor`.
@@ -310,16 +316,21 @@ function rebaseIfd(body: Uint8Array, ifdAt: number, shift: number): void {
     const n = view.getUint32(at + 4, true)
     const size = type === 3 ? 2 : type === 4 ? 4 : type === 5 ? 8 : 1
     const bytes = n * size
+    const tag = view.getUint16(at, true)
+    const isOffsets =
+      type === 4 &&
+      (tag === TIFF_TAG.stripOffsets || tag === TIFF_TAG.tileOffsets)
+    // Out-of-line values: rebase the pointer (body-relative after the shift).
+    let valuesAt = at + 8
     if (bytes > 4) {
-      view.setUint32(at + 8, view.getUint32(at + 8, true) + shift, true)
-    } else if (type === 4 || type === 16) {
-      // Inline strip offsets and byte counts: only offsets need rebasing.
-      const tag = view.getUint16(at, true)
-      if (tag === TIFF_TAG.stripOffsets || tag === TIFF_TAG.tileOffsets) {
-        for (let v = 0; v < n; v++) {
-          const vat = at + 8 + v * 4
-          view.setUint32(vat, view.getUint32(vat, true) + shift, true)
-        }
+      const pointer = view.getUint32(at + 8, true) + shift
+      view.setUint32(at + 8, pointer, true)
+      valuesAt = pointer - shift - 8
+    }
+    if (isOffsets) {
+      for (let v = 0; v < n; v++) {
+        const vat = valuesAt + v * 4
+        view.setUint32(vat, view.getUint32(vat, true) + shift, true)
       }
     }
   }

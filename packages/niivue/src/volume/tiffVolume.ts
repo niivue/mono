@@ -1,8 +1,8 @@
 /**
  * Stack TIFF planes into a NiiVue volume.
  *
- * Shared by the `.tif`/`.tiff` volume reader (which builds one `{hdr, img}`)
- * and by `omeTiffLoader.ts` (which builds one volume per channel), so the two
+ * Shared by the `.tif`/`.tiff`/`.lsm` volume reader (which builds one `{hdr, img}`)
+ * and by `tiffLoader.ts` (which builds one volume per channel), so the two
  * cannot drift on plane ordering, datatype mapping or spacing.
  *
  * Spacing is in MICROMETRES, matching `allenAtlasSpacing` and OME's own
@@ -13,16 +13,8 @@ import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { TypedVoxelArray } from '@/NVTypes'
 import {
-  type ImageJStackInfo,
-  type OmeTiffInfo,
-  omeChannelName,
-  omeEffectiveSizeC,
-  omePlaneCount,
-  omePlaneIndex,
-  parseImageJDescription,
-  parseOmeXml,
-} from './omeTiff'
-import {
+  LSM_INFO_TAG,
+  NEW_SUBFILE_TYPE,
   readTiffImage,
   SAMPLE_FORMAT,
   TIFF_TAG,
@@ -32,6 +24,18 @@ import {
   tiffImageDescription,
   tiffResolutionMm,
 } from './tiff'
+import {
+  type ImageJStackInfo,
+  type LsmInfo,
+  type OmeTiffInfo,
+  omeChannelName,
+  omeEffectiveSizeC,
+  omePlaneCount,
+  omePlaneIndex,
+  parseImageJDescription,
+  parseLsmInfo,
+  parseOmeXml,
+} from './tiffMetadata'
 
 /** A parsed TIFF plus whatever higher-level metadata rode in it. */
 export interface TiffSource {
@@ -40,6 +44,8 @@ export interface TiffSource {
   ome: OmeTiffInfo | null
   /** ImageJ stack description, or null when absent. */
   imagej: ImageJStackInfo | null
+  /** Zeiss LSM block, or null when absent. Channels are samples of each IFD. */
+  lsm?: LsmInfo | null
 }
 
 /** Which sub-volume of a multi-channel, multi-timepoint TIFF to build. */
@@ -68,6 +74,7 @@ export function describeTiff(tiff: TiffFile): TiffSource {
     tiff,
     ome: parseOmeXml(description),
     imagej: parseImageJDescription(description),
+    lsm: parseLsmInfo(tiff.ifds[0]?.tags.get(LSM_INFO_TAG)?.values),
   }
 }
 
@@ -76,7 +83,7 @@ export function tiffChannelCount(source: TiffSource): number {
   if (source.ome) {
     return omeEffectiveSizeC(source.ome)
   }
-  return source.imagej?.channels ?? 1
+  return source.lsm?.channels ?? source.imagej?.channels ?? 1
 }
 
 /** Number of timepoints the file describes. */
@@ -84,7 +91,7 @@ export function tiffTimepointCount(source: TiffSource): number {
   if (source.ome) {
     return source.ome.sizeT
   }
-  return source.imagej?.frames ?? 1
+  return source.lsm?.frames ?? source.imagej?.frames ?? 1
 }
 
 /** Human-readable name for a channel. */
@@ -144,6 +151,25 @@ export function tiffPlaneIndices(
     }
     return indices
   }
+  const lsm = source.lsm
+  if (lsm) {
+    validateSelection(channel, lsm.channels, 'channel')
+    validateSelection(timepoint, lsm.frames, 'timepoint')
+    // Each image is followed by a thumbnail (NewSubfileType 1).
+    const images = source.tiff.ifds.flatMap((ifd, i) =>
+      (tagValue(ifd, NEW_SUBFILE_TYPE) ?? 0) & 1 ? [] : [i],
+    )
+    // Line, XZ and point scans map rows to z or t; mosaics add tiles.
+    if (
+      ![0, 3, 6].includes(lsm.scanType) ||
+      images.length !== lsm.sizeZ * lsm.frames
+    ) {
+      throw new Error(
+        `LSM: scan type ${lsm.scanType} with ${images.length} images for ${lsm.sizeZ} z x ${lsm.frames} t is not supported`,
+      )
+    }
+    return images.slice(timepoint * lsm.sizeZ, (timepoint + 1) * lsm.sizeZ)
+  }
   const imagej = source.imagej
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
     validateSelection(channel, imagej.channels, 'channel')
@@ -198,9 +224,10 @@ function resolveSpacing(
   source: TiffSource,
   planeCount: number,
 ): [number, number, number] {
-  let x = source.ome?.spacingUm[0] ?? 0
-  let y = source.ome?.spacingUm[1] ?? 0
-  let z = source.ome?.spacingUm[2] ?? 0
+  const stated = source.ome?.spacingUm ?? source.lsm?.spacingUm
+  let x = stated?.[0] ?? 0
+  let y = stated?.[1] ?? 0
+  let z = stated?.[2] ?? 0
   if (x === 0 || y === 0) {
     const resolution = tiffResolutionMm(source.tiff.ifds[0])
     if (resolution) {
@@ -236,7 +263,9 @@ export async function readTiffVolume(
   const planes = tiffPlaneIndices(source, selection)
   const first = await readTiffImage(source.tiff, planes[0])
   const { width, height, samplesPerPixel } = first
-  const isRgb = samplesPerPixel >= 3 && first.bitsPerSample === 8
+  // An LSM stores its channels as samples: pick one, never composite RGB.
+  const sample = source.lsm ? (selection.channel ?? 0) : 0
+  const isRgb = !source.lsm && samplesPerPixel >= 3 && first.bitsPerSample === 8
   const voxels = width * height
   const nz = planes.length
 
@@ -281,7 +310,7 @@ export async function readTiffVolume(
       img.set(image.data as never, base)
     } else {
       for (let i = 0; i < voxels; i++) {
-        img[base + i] = image.data[i * samplesPerPixel]
+        img[base + i] = image.data[i * samplesPerPixel + sample]
       }
     }
   }

@@ -4,13 +4,13 @@ import NiiVue, {
   DRAG_MODE,
   describeTiff,
   OVERLAY_COLOR_BLEND,
-  omeTiffVolumesFrom,
   parseTiff,
   SHOW_RENDER,
   SLICE_TYPE,
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffVolumesFrom,
 } from '../src/index.ts'
 import { backendFromUrl, isAntiAlias } from './displayControls.js'
 import { omeXml, phantomChannels, writeTiff } from './ome.tiff.write.js'
@@ -308,7 +308,7 @@ async function open(label, readBuffer, credit, file = null) {
     const channels = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
     say('Decoding planes...')
     const volumes = channels.length
-      ? await omeTiffVolumesFrom(next, { channels })
+      ? await tiffVolumesFrom(next, { channels })
       : []
     if (mine !== opening) return
     const shown = await loadSelected({
@@ -334,13 +334,14 @@ async function open(label, readBuffer, credit, file = null) {
 }
 
 function describeSource(src) {
+  // An LSM's IFDs include a thumbnail per image, so count from its metadata.
   const flavour = src.ome
-    ? `OME-XML ${src.ome.pixelType}`
-    : src.imagej
-      ? 'ImageJ hyperstack'
-      : 'plain TIFF'
+    ? `OME-XML ${src.ome.pixelType}, ${src.tiff.ifds.length} planes`
+    : src.lsm
+      ? `Zeiss LSM, ${src.lsm.sizeZ} z x ${src.lsm.frames} t`
+      : `${src.imagej ? 'ImageJ hyperstack' : 'plain TIFF'}, ${src.tiff.ifds.length} planes`
   return (
-    `${flavour}, ${src.tiff.ifds.length} planes` +
+    flavour +
     `${src.tiff.isBigTiff ? ', BigTIFF' : ''}` +
     `${tiffIsTiled(src.tiff) ? ', tiled' : ''}`
   )
@@ -422,7 +423,7 @@ async function loadSelected(opened = null) {
   try {
     const volumes =
       opened?.volumes ??
-      (channels.length ? await omeTiffVolumesFrom(loading, { channels }) : [])
+      (channels.length ? await tiffVolumesFrom(loading, { channels }) : [])
     const swapped = await swapScene(mine, async () => {
       await nv1.loadVolumes(volumes)
       opened?.commit()

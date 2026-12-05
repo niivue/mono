@@ -56,7 +56,7 @@ describe('centeredAffine', () => {
   }
 
   test('agrees with tiffVolumeAffine so the loaders cannot drift', () => {
-    // omeTiffLoader.ts relies on these two staying identical: the TIFF path
+    // tiffLoader.ts relies on these two staying identical: the TIFF path
     // builds its affine with tiffVolumeAffine, every other channel loader
     // with centeredAffine.
     const volume: TiffVolume = {

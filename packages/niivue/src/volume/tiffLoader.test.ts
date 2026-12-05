@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { omeTiffVolumesFrom } from './omeTiffLoader'
 import { parseTiff } from './tiff'
 import { buildMultiIfd } from './tiffBuilders'
+import { tiffVolumesFrom } from './tiffLoader'
 import { describeTiff, type TiffSource } from './tiffVolume'
 
 // XYCZT with SizeZ=1, so plane index === channel index and each synthetic
@@ -24,9 +24,9 @@ async function fileVoxels(file: File): Promise<Uint8Array> {
   return new Uint8Array(buffer.slice(352))
 }
 
-describe('omeTiffVolumesFrom', () => {
+describe('tiffVolumesFrom', () => {
   test('defaults to every channel, in file order', async () => {
-    const volumes = await omeTiffVolumesFrom(threeChannelSource())
+    const volumes = await tiffVolumesFrom(threeChannelSource())
     expect(volumes.map((v) => v.name)).toEqual(['nuclei', 'membrane', 'mito'])
     // The stated colour wins for channel 0; unstated channels take the
     // palette entry for their position.
@@ -34,7 +34,7 @@ describe('omeTiffVolumesFrom', () => {
   })
 
   test('colormap order follows the requested list, not the file', async () => {
-    const volumes = await omeTiffVolumesFrom(threeChannelSource(), {
+    const volumes = await tiffVolumesFrom(threeChannelSource(), {
       channels: [2, 0],
     })
     expect(volumes.map((v) => v.name)).toEqual(['mito', 'nuclei'])
@@ -50,7 +50,7 @@ describe('omeTiffVolumesFrom', () => {
   for (const channels of [[5], [-1], [1.5]]) {
     test(`rejects channel list ${JSON.stringify(channels)} before any decode`, async () => {
       await expect(
-        omeTiffVolumesFrom(threeChannelSource(), { channels }),
+        tiffVolumesFrom(threeChannelSource(), { channels }),
       ).rejects.toThrow(/out of range/)
     })
   }

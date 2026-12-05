@@ -1,5 +1,6 @@
 /**
- * Load an OME-TIFF as one NiiVue volume PER CHANNEL.
+ * Load a multi-channel TIFF (OME, ImageJ or Zeiss LSM) as one NiiVue volume PER
+ * CHANNEL.
  *
  * The `.tif`/`.tiff` volume reader returns a single volume, which is the right
  * answer for a plain stack but throws away every channel but the first of a
@@ -7,11 +8,11 @@
  * callers hand the whole list to `loadVolumes`:
  *
  * ```ts
- * const channels = await loadOmeTiffVolumes(url, { channels: [0, 2] })
+ * const channels = await loadTiffVolumes(url, { channels: [0, 2] })
  * await nv.loadVolumes(channels)
  * ```
  *
- * The container parse lives in `tiff.ts`, the OME-XML parse in `omeTiff.ts`
+ * The container parse lives in `tiff.ts`, the metadata parse in `tiffMetadata.ts`
  * and the plane stacking in `tiffVolume.ts`. See `notes/ome-tiff-format.md`.
  */
 
@@ -29,8 +30,8 @@ import {
   tiffChannelName,
 } from './tiffVolume'
 
-/** Options for {@link loadOmeTiffVolumes}. */
-export interface OmeTiffLoadOptions {
+/** Options for {@link loadTiffVolumes}. */
+export interface TiffLoadOptions {
   /**
    * Channel indices to load, in the order the volumes should be returned.
    * Defaults to every channel.
@@ -47,7 +48,7 @@ export interface OmeTiffLoadOptions {
  * origin-centred like every microscopy channel loader (`tiffVolumeAffine` is
  * the same centred affine `channelVolumeFile` builds).
  */
-export function omeTiffChannelFile(volume: TiffVolume, name: string): File {
+export function tiffChannelFile(volume: TiffVolume, name: string): File {
   return channelVolumeFile(
     volume.dims,
     volume.spacingUm,
@@ -64,9 +65,9 @@ export function omeTiffChannelFile(volume: TiffVolume, name: string): File {
  * Useful on its own for building a channel picker before committing to the
  * (much larger) decode.
  */
-export async function fetchOmeTiff(
+export async function fetchTiff(
   url: string,
-  options: Pick<OmeTiffLoadOptions, 'fetchImpl'> = {},
+  options: Pick<TiffLoadOptions, 'fetchImpl'> = {},
 ): Promise<TiffSource> {
   const fetchImpl = options.fetchImpl ?? fetch
   const response = await fetchImpl(url)
@@ -85,23 +86,23 @@ export async function fetchOmeTiff(
  * The file is fetched and its directories parsed ONCE; each channel then
  * decodes only its own planes.
  */
-export async function loadOmeTiffVolumes(
+export async function loadTiffVolumes(
   url: string,
-  options: OmeTiffLoadOptions = {},
+  options: TiffLoadOptions = {},
 ): Promise<ImageFromUrlOptions[]> {
-  const source = await fetchOmeTiff(url, options)
-  return omeTiffVolumesFrom(source, options)
+  const source = await fetchTiff(url, options)
+  return tiffVolumesFrom(source, options)
 }
 
 /**
  * Build the per-channel load options from an already-parsed OME-TIFF.
  *
- * Split out from {@link loadOmeTiffVolumes} so a caller that fetched the file
+ * Split out from {@link loadTiffVolumes} so a caller that fetched the file
  * itself (to show a channel picker) does not have to download it twice.
  */
-export async function omeTiffVolumesFrom(
+export async function tiffVolumesFrom(
   source: TiffSource,
-  options: OmeTiffLoadOptions = {},
+  options: TiffLoadOptions = {},
 ): Promise<ImageFromUrlOptions[]> {
   const total = tiffChannelCount(source)
   const wanted =
@@ -126,7 +127,7 @@ export async function omeTiffVolumesFrom(
     })
     const name = tiffChannelName(source, channel)
     volumes.push({
-      url: omeTiffChannelFile(volume, name),
+      url: tiffChannelFile(volume, name),
       name,
       colormap: colormaps[order],
     })

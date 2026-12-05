@@ -1673,7 +1673,7 @@ test('an unreadable source gives no spacing from it, and only from it', async ()
 })
 
 describe('OME-TIFF channel names', () => {
-  test('names, colours, plane order and z step units (entities: core omeTiff.test)', async () => {
+  test('names, colours, plane order and z step units (entities: core tiffMetadata.test)', async () => {
     const inner =
       '<Channel ID="Channel:0:0" Name="A" Color="-1" SamplesPerPixel="1"/>' +
       '<Channel ID="Channel:0:1" Name="B" Color="65535" SamplesPerPixel="1"/>' +

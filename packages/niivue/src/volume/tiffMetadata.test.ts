@@ -8,7 +8,7 @@ import {
   parseImageJDescription,
   parseOmeColor,
   parseOmeXml,
-} from './omeTiff'
+} from './tiffMetadata'
 
 /** A two-channel, three-slice OME-XML document in the shape Bio-Formats writes. */
 function omeXml(attrs = '', channels = ''): string {

@@ -1,6 +1,6 @@
 /**
- * OME-XML metadata: the layer that turns a flat TIFF plane stack into a 5-D
- * (X, Y, Z, C, T) image.
+ * TIFF metadata (OME-XML, ImageJ, Zeiss LSM): the layer that turns a flat TIFF
+ * plane stack into a 5-D (X, Y, Z, C, T) image.
  *
  * An OME-TIFF stores its OME-XML in the `ImageDescription` tag of the first
  * IFD. Each subsequent IFD is one plane, and `DimensionOrder` says how the
@@ -12,7 +12,8 @@
  *
  * A plain ImageJ stack description is handled too - it is the other metadata
  * block that routinely rides in `ImageDescription`, and it is the only way to
- * recover z-spacing from an ImageJ-written stack.
+ * recover z-spacing from an ImageJ-written stack. So is a Zeiss LSM's binary
+ * CZ_LSMINFO block (tag 34412).
  *
  * See `notes/ome-tiff-format.md`.
  */
@@ -397,5 +398,38 @@ export function parseImageJDescription(
     spacingUm: Number.isFinite(spacing)
       ? omeLengthToMicrons(Math.abs(spacing), fields.unit)
       : 0,
+  }
+}
+
+/** Zeiss LSM counts and voxel size, from the CZ_LSMINFO block. */
+export interface LsmInfo {
+  sizeZ: number
+  channels: number
+  frames: number
+  spacingUm: [number, number, number]
+  /** Samples are float32 (LSM data type 5), which the TIFF tags do not say. */
+  isFloat: boolean
+  /** 0 xyz, 3 time series xy, 6 time series xyz; others map rows to z or t. */
+  scanType: number
+}
+
+/**
+ * Parse CZ_LSMINFO (tag 34412, given as its bytes), or null when absent. Layout
+ * follows Bio-Formats' ZeissLSMReader and tifffile; always little-endian.
+ */
+export function parseLsmInfo(bytes: number[] | undefined): LsmInfo | null {
+  if (!bytes || bytes.length < 90) return null
+  const view = new DataView(Uint8Array.from(bytes).buffer)
+  const magic = view.getUint32(0, true)
+  if (magic !== 0x0400494c && magic !== 0x0300494c) return null
+  // Voxel sizes are stored in metres.
+  const um = (at: number) => view.getFloat64(at, true) * 1e6
+  return {
+    sizeZ: Math.max(1, view.getInt32(16, true)),
+    channels: Math.max(1, view.getInt32(20, true)),
+    frames: Math.max(1, view.getInt32(24, true)),
+    spacingUm: [um(40), um(48), um(56)],
+    isFloat: view.getInt32(28, true) === 5,
+    scanType: view.getUint16(88, true),
   }
 }

@@ -175,6 +175,39 @@ const geometry = (a: Annotation) => [
   a.polygons,
 ]
 
+type Point = { x: number; y: number }
+const isPoint = (v: unknown): v is Point =>
+  typeof (v as Point | null)?.x === 'number' &&
+  typeof (v as Point | null)?.y === 'number'
+/** The in-plane points {x, y} of a shape, depth first. */
+const points = (v: unknown): Point[] =>
+  isPoint(v)
+    ? [v]
+    : v && typeof v === 'object'
+      ? Object.values(v).flatMap(points)
+      : []
+/** `v` with every in-plane point moved by (dx, dy). */
+const shifted = (v: unknown, dx: number, dy: number): unknown =>
+  isPoint(v)
+    ? { ...v, x: v.x + dx, y: v.y + dy }
+    : Array.isArray(v)
+      ? v.map((e) => shifted(e, dx, dy))
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v).map(([k, e]) => [k, shifted(e, dx, dy)]),
+          )
+        : v
+/** Whether `b`'s shape is `a`'s moved rigidly within or along one slice. */
+function isTranslated(a: Annotation, b: Annotation, tol: number): boolean {
+  const [pa, pb] = [points(a.shape)[0], points(b.shape)[0]]
+  return (
+    a.sliceType === b.sliceType &&
+    !!pa &&
+    !!pb &&
+    isNear(shifted(a.shape, pb.x - pa.x, pb.y - pa.y), b.shape, tol)
+  )
+}
+
 /**
  * `anchor` moved along its slice's depth axis: onto the layer through the
  * crosshair when `to` is the crosshair's depth (where_am_i's slice, as the
@@ -522,11 +555,14 @@ export function markHandlers(host: NiiVueHost): Handlers {
                 (old.sliceType !== made.sliceType ||
                   Math.abs(old.slicePosition - made.slicePosition) > tol)
               // Stats of other (or unknown) geometry may be stale: NiiVue
-              // remeasures the shapes it can.
+              // remeasures the shapes it can, with a volume loaded. Without
+              // one, only a rigid move keeps them valid.
               if (
-                view.volumes.length > 0 &&
                 REMEASURED_TYPES.includes(String(made.shape?.type)) &&
-                (!old || !isNear(geometry(old), geometry(made), 0))
+                (!old || !isNear(geometry(old), geometry(made), 0)) &&
+                (view.volumes.length > 0 ||
+                  !old ||
+                  !isTranslated(old, made, tol))
               )
                 delete made.stats
               if (isMoved && hasItsAnchor(old)) {

@@ -34,6 +34,9 @@ const specSources = readdirSync(resolve(root, 'e2e'))
       ),
     ].map((m) => m[1].replace(/\$\{[^}]*\}/g, '*')),
   )
+// nv-mcp's annotation handler, for the oblique-move spec: built as an entry
+// here, served from source by the dev server.
+const mcpMarks = resolve(repoRoot, 'packages/nv-mcp/src/browser/marks.ts')
 const srcEntries = Object.fromEntries(
   globSync(
     [...new Set(specSources)].map((p) => `src/${p}.ts`),
@@ -50,6 +53,10 @@ function e2ePreviewPlugin(): Plugin {
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
         const path = (req.url ?? '').split('?')[0]
+        if (path === `/@fs${mcpMarks}`) {
+          req.url = '/src/nv-mcp-marks.js'
+          return next()
+        }
         if (path.startsWith('/src/') && path.endsWith('.ts')) {
           req.url = `${path.slice(0, -3)}.js`
           return next()
@@ -83,7 +90,11 @@ export default mergeConfig(
       rolldownOptions: {
         // Vite drops entry exports in app builds; the specs import them.
         preserveEntrySignatures: 'exports-only',
-        input: { ...examples.build?.rolldownOptions?.input, ...srcEntries },
+        input: {
+          ...examples.build?.rolldownOptions?.input,
+          ...srcEntries,
+          'src/nv-mcp-marks': mcpMarks,
+        },
         output: {
           entryFileNames: (chunk) =>
             chunk.name.startsWith('src/')

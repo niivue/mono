@@ -24,7 +24,7 @@ All properties are getters — always reflect current state, no staleness.
 |-------|--------|------|
 | `slicePointerMove` | `SlicePointerEvent` | Pointer moves over a 2D slice (not dragging) |
 | `slicePointerUp` | `SlicePointerEvent` | Pointer released over a 2D slice |
-| `slicePointerLeave` | `undefined` | Pointer moves off this instance's slice volumes (another instance, a render tile, outside the volume) or leaves the canvas; once per exit |
+| `slicePointerLeave` | `undefined` | Pointer moves off this instance's slice volumes (another instance, a render tile, outside the volume), is released off them, or leaves the canvas; once per exit |
 
 **`SlicePointerEvent`** fields: `voxel` (RAS ijk, rounded), `mm` (world coords), `sliceType` (0=axial, 1=coronal, 2=sagittal), `canvasX`/`canvasY` (bounds-local device pixels, as `nv.clientToCanvas`), `pointerEvent` (original DOM event). Hit-testing is done by NiiVue — extensions don't need manual `screenSlicePick` math.
 

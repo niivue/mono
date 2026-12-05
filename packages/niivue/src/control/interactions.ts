@@ -2780,7 +2780,7 @@ export function initInteraction(ctrl: NiiVue): void {
     if (sliceEvt) {
       isSlicePointerInside = true
       ctrl.emit('slicePointerUp', sliceEvt)
-    }
+    } else emitSlicePointerLeave() // a drag released off the slice
     ctrl.emit('pointerUp', {
       x: evt.offsetX,
       y: evt.offsetY,

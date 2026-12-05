@@ -900,7 +900,7 @@ export function applySettingsToModel(
     def: readonly number[],
     cur: number[],
   ): number[] =>
-    docVal
+    Array.isArray(docVal)
       ? [...docVal]
       : fillModeFor('scene', key, fill) === 'current'
         ? cur
@@ -984,8 +984,9 @@ export function applyDocumentToModel(
     model.clipPlanes[i] = clipPlanes[i]
   }
 
-  // Restore annotations (v7+); clear if not present to avoid stale state
-  model.annotations = doc.annotations ?? []
+  // Restore annotations (v7+); clear if not present (or not a list, as the
+  // scene is already cleared and must not throw) to avoid stale state
+  model.annotations = Array.isArray(doc.annotations) ? doc.annotations : []
   model.customData = doc.customData
 
   // Restore signals (data is embedded, so no async fetch is needed). Route each
@@ -994,7 +995,8 @@ export function applyDocumentToModel(
   // the new signal set). Reset the cursor AND the zoom/pan window so a window
   // from the previous scene isn't clamped onto the restored graph.
   model.signals = []
-  for (const sig of doc.signals ?? []) model.addSignal(reconstructSignal(sig))
+  for (const sig of Array.isArray(doc.signals) ? doc.signals : [])
+    model.addSignal(reconstructSignal(sig))
   model.signalCursorX = null
   model.signalViewWindow = null
 

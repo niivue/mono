@@ -142,6 +142,8 @@ const CINEMATIC_KEYS = [
   'normalize',
 ] as const
 let _lutIndex: Map<string, LutDef> | null = null
+// draw.json as loaded, kept when a document re-registers 'Draw'.
+let _bundledDraw: LutDef
 
 function buildLutIndex(): Map<string, LutDef> {
   if (_lutIndex) return _lutIndex
@@ -193,6 +195,7 @@ function buildLutIndex(): Map<string, LutDef> {
   // over a volume's full ID range. This 0..255 entry is what lists, drawings
   // and lookups see.
   map.set('Random', randomLabels(0, 255))
+  _bundledDraw = map.get('Draw') as LutDef
   _lutIndex = map
   return _lutIndex
 }
@@ -543,6 +546,15 @@ export function colormapKey(name?: string): string {
 export function isDrawingColormap(name: string): boolean {
   const def = buildLutIndex().get(canonicalName(name))
   return !!def && isDrawingDef(def)
+}
+
+/**
+ * The table a drawing set to `name` shows: `name`'s when a drawing can use it,
+ * else the bundled Draw table (a document may shadow 'Draw' with another kind).
+ */
+export function drawingColorMap(name: string): ColorMap {
+  const def = buildLutIndex().get(canonicalName(name))
+  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
 }
 
 function isDrawingDef(def: LutDef): boolean {

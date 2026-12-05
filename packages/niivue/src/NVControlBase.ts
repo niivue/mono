@@ -9,7 +9,6 @@ import { getAnnotationSelection } from '@/annotation/selection'
 import { AnnotationUndoStack } from '@/annotation/undoRedo'
 import { ubuntu } from '@/assets/fonts'
 import { cortex } from '@/assets/matcaps'
-import bundledDrawLut from '@/cmap/luts/draw.json'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import * as NVGz from '@/codecs/NVGz'
 import { Animation, planAnimation } from '@/control/animate'
@@ -7164,14 +7163,13 @@ export default class NiiVue extends EventTarget {
     // the LUT-index bound checks are all false for NaN, so `lut[NaN]` would be
     // undefined and `.toString(16)` would throw.
     if (!Number.isFinite(label) || label === 0) return null
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (cm) this._drawLut = buildDrawingLut(cm)
-    }
-    const lut = this._drawLut?.lut
-    const min = this._drawLut?.min ?? 0
+    this._drawLut ??= buildDrawingLut(
+      NVCmaps.drawingColorMap(this.model.draw.colormap),
+    )
+    const { lut } = this._drawLut
+    const min = this._drawLut.min ?? 0
     const i = (label - min) * 4
-    if (!lut || i < 0 || i + 3 >= lut.length) return null
+    if (i < 0 || i + 3 >= lut.length) return null
     if (lut[i + 3] === 0) return null // transparent label
     const hex = (n: number): string => n.toString(16).padStart(2, '0')
     return `#${hex(lut[i])}${hex(lut[i + 1])}${hex(lut[i + 2])}`
@@ -7264,14 +7262,9 @@ export default class NiiVue extends EventTarget {
     const sp = this._slidePlane
     const dr = this._slideDrawing
     if (!sp?.annotation || !dr) return
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (!cm) {
-        log.warn(`Drawing colormap "${this.model.draw.colormap}" not found`)
-        return
-      }
-      this._drawLut = buildDrawingLut(cm)
-    }
+    this._drawLut ??= buildDrawingLut(
+      NVCmaps.drawingColorMap(this.model.draw.colormap),
+    )
     const rgba = drawingBitmapToRGBA(
       dr.img,
       this._drawLut.lut,
@@ -8199,14 +8192,9 @@ export default class NiiVue extends EventTarget {
     const dims = this.model.drawingVolume.dimsRAS
     if (!dims) return
     // Build or reuse cached label LUT
-    if (!this._drawLut) {
-      const cm = NVCmaps.lookupColorMap(this.model.draw.colormap)
-      if (!cm) {
-        log.warn(`Drawing colormap "${this.model.draw.colormap}" not found`)
-        return
-      }
-      this._drawLut = buildDrawingLut(cm)
-    }
+    this._drawLut ??= buildDrawingLut(
+      NVCmaps.drawingColorMap(this.model.draw.colormap),
+    )
     const rgba = drawingBitmapToRGBA(
       getDrawingBitmap(this.model.drawingVolume),
       this._drawLut.lut,
@@ -9005,20 +8993,16 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
-    // Checked once resolved, so a filled default counts too. Older documents
-    // saved 'gray'; one may embed a non-label 'Draw', which then keeps that
-    // name for its volumes while the drawing gets the bundled table.
-    if (!NVCmaps.isDrawingColormap(this.model.draw.colormap)) {
+    // Checked once resolved, so a filled default counts too; after the clear,
+    // so it must not throw. Older documents saved 'gray'. One may embed a
+    // non-label 'Draw', which keeps that name for its volumes while the
+    // drawing shows the bundled table (NVCmaps.drawingColorMap).
+    const drawCmap: unknown = this.model.draw.colormap
+    if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
       log.warn(
-        `loadDocument: drawColormap '${this.model.draw.colormap}' is not a label colormap with IDs 0..255; using the default`,
+        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs 0..255; using the default`,
       )
-      let fallback = DRAW_DEFAULTS.colormap
-      if (!NVCmaps.isDrawingColormap(fallback)) {
-        fallback = `${fallback} default`
-        if (!NVCmaps.isDrawingColormap(fallback))
-          fallback = this.addColormap(fallback, bundledDrawLut)
-      }
-      this.model.draw.colormap = fallback
+      this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }
     for (let i = 0; i < signalsBefore.length; i++) {
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
@@ -9030,11 +9014,12 @@ export default class NiiVue extends EventTarget {
       removed: annotationsBefore,
     })
     // A document saves a known matcap by name; apply its URL.
-    if (doc.volume?.matcap !== undefined) {
-      this.model.volume.matcap = matcapFromName(
-        doc.volume.matcap,
-        this.opts.matcaps,
-      )
+    const matcap: unknown = doc.volume?.matcap
+    if (matcap !== undefined) {
+      this.model.volume.matcap =
+        typeof matcap === 'string'
+          ? matcapFromName(matcap, this.opts.matcaps)
+          : VOLUME_DEFAULTS.matcap
     }
     this.emitSettingsChanges(settingsBefore)
     if (this.model.customData !== customDataBefore) {

@@ -30,9 +30,10 @@ describe('buildLocationMessage', () => {
         scene2vox: () => vox as unknown as vec3,
         scene: { crosshairPos: [0, 0, 0] as unknown as vec3 },
         drawingVolume: { img } as unknown as NVImage,
-        draw: { colormap: '_none_' },
+        draw: { colormap: 'Draw' },
       },
-      _drawLut: null,
+      // An unnamed table, so the readout shows the raw value.
+      _drawLut: { lut: new Uint8ClampedArray(16) },
       lastPointerX: 0,
       lastPointerY: 0,
     })

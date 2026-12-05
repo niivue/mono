@@ -132,13 +132,12 @@ export function buildLocationMessage(
             const vx = vox[0] + vox[1] * dims[1] + vox[2] * dims[1] * dims[2]
             const drawVal = inside ? bitmap[vx] : 0
             if (drawVal > 0) {
-              if (!ctx._drawLut) {
-                const cm = NVCmaps.lookupColorMap(ctx.model.draw.colormap)
-                if (cm) ctx._drawLut = buildDrawingLut(cm)
-              }
+              ctx._drawLut ??= buildDrawingLut(
+                NVCmaps.drawingColorMap(ctx.model.draw.colormap),
+              )
               const lut = ctx._drawLut
-              const localIdx = drawVal - (lut?.min ?? 0)
-              const label = lut?.labels?.[localIdx]
+              const localIdx = drawVal - (lut.min ?? 0)
+              const label = lut.labels?.[localIdx]
               str += label ? ` ${label}` : ` draw:${drawVal}`
             }
           }

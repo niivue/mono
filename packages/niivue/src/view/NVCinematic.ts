@@ -4,7 +4,7 @@
  * planes, light and uniform packing. No GPU calls, so it is unit-tested.
  */
 import { mat4 } from 'gl-matrix'
-import { colormapKey, lookupColorMap } from '@/cmap/NVCmaps'
+import { colormapKey, drawingColorMap, lookupColorMap } from '@/cmap/NVCmaps'
 import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { invGamma, isPaqd, NiiDataType } from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -889,7 +889,11 @@ export class CinematicCpuCache {
     const drawn = labelVol ? null : drawing
     const layer = labelVol ?? drawn?.vol ?? null
     const layerName = drawn ? drawn.colormap : labelVol?.colormap
-    const layerCmap = layerName ? lookupColorMap(layerName) : null
+    const layerCmap = drawn
+      ? drawingColorMap(drawn.colormap)
+      : layerName
+        ? lookupColorMap(layerName)
+        : null
     const isLabelOn = options.labelMode !== 'none' && !!layer && !!layerCmap
     // Labels off: an edit must not restart the render.
     const labelKey = !isLabelOn

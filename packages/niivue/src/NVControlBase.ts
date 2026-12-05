@@ -723,8 +723,8 @@ export default class NiiVue extends EventTarget {
   } | null = null
   _drawLut: LUT | null = null
   _drawLutKey = ''
-  // The palette (colormapKey) the drawing texture was last built with: a pen
-  // stroke's dirty box may narrow the upload only while it is unchanged.
+  // The palette (colormapKey) and opacity the drawing texture was last built
+  // with: a pen stroke's dirty box may narrow the upload only while unchanged.
   _drawUploadedKey = ''
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
@@ -2797,7 +2797,7 @@ export default class NiiVue extends EventTarget {
 
   // A new drawing LUT recolours every voxel (_flushDrawing uploads it all).
   private _recolorDrawing(): void {
-    if (this.model.drawingVolume) this.refreshDrawing()
+    this.refreshDrawing()
     this._refreshSlideAnnotation()
   }
 
@@ -8156,7 +8156,8 @@ export default class NiiVue extends EventTarget {
    * Expand the pending pen-stroke dirty box by a voxel and its pen radius, so
    * the next drawing flush re-uploads only the chunks that region touches. Call
    * this right before `refreshDrawing()` at each pen-stroke site; whole-bitmap
-   * changes (undo, clear, recolour) skip it and fall back to a full upload.
+   * changes (undo, clear) skip it and fall back to a full upload, and a new
+   * palette or opacity uploads in full whatever the box.
    */
   markDrawDirty(x: number, y: number, z: number, radius = 0): void {
     const r = Math.max(0, Math.ceil(radius))
@@ -8208,11 +8209,13 @@ export default class NiiVue extends EventTarget {
     // renderers to per-chunk drawing textures for oversized volumes.
     const plan = this.model.volumes[0]?.chunkPlan
     // Incremental upload: if a pen stroke recorded a dirty box, refresh only the
-    // chunks it touched (halo-inclusive). A null box (undo/clear/recolour/first
-    // build) uploads every chunk. NOTE: the rgba above is still built from the
-    // whole bitmap — a fully chunked drawing bitmap is Phase 2.
-    const isSamePalette = this._drawLutKey === this._drawUploadedKey
-    this._drawUploadedKey = this._drawLutKey
+    // chunks it touched (halo-inclusive). A null box (undo/clear/first build)
+    // or a new palette or opacity (both baked into the rgba) uploads every
+    // chunk. NOTE: the rgba above is still built from the whole bitmap — a
+    // fully chunked drawing bitmap is Phase 2.
+    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
+    const isSamePalette = uploadKey === this._drawUploadedKey
+    this._drawUploadedKey = uploadKey
     const dirtyChunks =
       plan && this._drawDirtyBox && isSamePalette
         ? chunksOverlappingVoxelBox(

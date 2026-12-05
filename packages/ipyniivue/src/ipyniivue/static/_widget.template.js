@@ -734,7 +734,9 @@ async function initialize({ model }) {
         const v = model.get(pyName)
         state.commandQueue = state.commandQueue.then(async () => {
           await state.mountedPromise
-          apply(v)
+          // A later notification queued its own entry; replaying this one
+          // would mirror the stale value back to Python first.
+          if (model.get(pyName) === v) apply(v)
         })
         return
       }
@@ -868,10 +870,12 @@ async function render({ model, el }) {
       state.mountedResolve = null
     }
     // After the commands queued before mount (cmdHandler chains them).
+    const strict = PROPS_RW.filter(([jsName]) => STRICT_PROPS.has(jsName))
+      .map(([jsName, pyName]) => [jsName, pyName, model.get(pyName)])
     state.commandQueue = state.commandQueue.then(() => {
-      for (const [jsName, pyName] of PROPS_RW) {
-        const v = model.get(pyName)
-        if (!STRICT_PROPS.has(jsName) || v === null || v === undefined || nv[jsName] === v) continue
+      const nv = state.nv
+      for (const [jsName, pyName, v] of strict) {
+        if (!nv || v === null || v === undefined || nv[jsName] === v || model.get(pyName) !== v) continue
         try {
           nv[jsName] = v
         } catch (err) {

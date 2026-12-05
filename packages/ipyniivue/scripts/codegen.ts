@@ -1967,7 +1967,11 @@ function emitJs(api: ApiDescriptor): string {
     '        state.commandQueue = state.commandQueue.then(async () => {',
   )
   lines.push('          await state.mountedPromise')
-  lines.push('          apply(v)')
+  lines.push(
+    '          // A later notification queued its own entry; replaying this one',
+  )
+  lines.push('          // would mirror the stale value back to Python first.')
+  lines.push('          if (model.get(pyName) === v) apply(v)')
   lines.push('        })')
   lines.push('        return')
   lines.push('      }')
@@ -2161,11 +2165,17 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '    // After the commands queued before mount (cmdHandler chains them).',
   )
-  lines.push('    state.commandQueue = state.commandQueue.then(() => {')
-  lines.push('      for (const [jsName, pyName] of PROPS_RW) {')
-  lines.push('        const v = model.get(pyName)')
   lines.push(
-    '        if (!STRICT_PROPS.has(jsName) || v === null || v === undefined || nv[jsName] === v) continue',
+    '    const strict = PROPS_RW.filter(([jsName]) => STRICT_PROPS.has(jsName))',
+  )
+  lines.push(
+    '      .map(([jsName, pyName]) => [jsName, pyName, model.get(pyName)])',
+  )
+  lines.push('    state.commandQueue = state.commandQueue.then(() => {')
+  lines.push('      const nv = state.nv')
+  lines.push('      for (const [jsName, pyName, v] of strict) {')
+  lines.push(
+    '        if (!nv || v === null || v === undefined || nv[jsName] === v || model.get(pyName) !== v) continue',
   )
   lines.push('        try {')
   lines.push('          nv[jsName] = v')

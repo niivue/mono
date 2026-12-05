@@ -1009,15 +1009,17 @@ export function validateCustomLayout(layout: CustomLayoutTile[]): {
   error?: string
 } {
   const { AXIAL, CORONAL, SAGITTAL, RENDER } = NVConstants.SLICE_TYPE
+  // Float slack: 0.1 + 0.2 is not 0.3, so abutting tiles would overlap.
+  const EPS = 1e-4
   for (let i = 0; i < layout.length; i++) {
     if (
       !([AXIAL, CORONAL, SAGITTAL, RENDER] as number[]).includes(
-        layout[i].sliceType,
+        layout[i]?.sliceType,
       )
     )
       return {
         valid: false,
-        error: `Custom layout tile ${i} has sliceType ${layout[i].sliceType}; use AXIAL, CORONAL, SAGITTAL or RENDER.`,
+        error: `Custom layout tile ${i} has sliceType ${layout[i]?.sliceType}; use AXIAL, CORONAL, SAGITTAL or RENDER.`,
       }
     const pos = layout[i].position
     if (!Array.isArray(pos) || pos.length !== 4 || !pos.every(Number.isFinite))
@@ -1032,15 +1034,24 @@ export function validateCustomLayout(layout: CustomLayoutTile[]): {
         error: `Custom layout tile ${i} has non-positive size (${w}×${h}).`,
       }
     }
-    if (l < 0 || t < 0 || l + w > 1.0001 || t + h > 1.0001) {
+    if (l < 0 || t < 0 || l + w > 1 + EPS || t + h > 1 + EPS) {
       return {
         valid: false,
         error: `Custom layout tile ${i} exceeds normalized [0,1] bounds.`,
       }
     }
+  }
+  // Every tile is valid now, so positions can be compared.
+  for (let i = 0; i < layout.length; i++) {
+    const [l, t, w, h] = layout[i].position
     for (let j = i + 1; j < layout.length; j++) {
       const [l2, t2, w2, h2] = layout[j].position
-      if (l < l2 + w2 && l + w > l2 && t < t2 + h2 && t + h > t2) {
+      if (
+        l + EPS < l2 + w2 &&
+        l + w > l2 + EPS &&
+        t + EPS < t2 + h2 &&
+        t + h > t2 + EPS
+      ) {
         return {
           valid: false,
           error: `Custom layout tile ${i} overlaps with tile ${j}.`,

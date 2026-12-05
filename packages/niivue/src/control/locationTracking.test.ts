@@ -32,13 +32,13 @@ describe('buildLocationMessage', () => {
         drawingVolume: { img } as unknown as NVImage,
         draw: { colormap: 'Draw' },
       },
-      // An unnamed table, so the readout shows the raw value.
-      _drawLut: { lut: new Uint8ClampedArray(16) },
+      _drawLut: null,
       lastPointerX: 0,
       lastPointerY: 0,
     })
-    expect(buildLocationMessage(at([1, 2, 0]), 0)?.string).toContain('draw:3')
-    expect(buildLocationMessage(at([5, 1, 0]), 0)?.string).not.toContain('draw')
+    // Label 3 of the bundled Draw table is 'blue'.
+    expect(buildLocationMessage(at([1, 2, 0]), 0)?.string).toContain('blue')
+    expect(buildLocationMessage(at([5, 1, 0]), 0)?.string).not.toContain('blue')
   })
 })
 

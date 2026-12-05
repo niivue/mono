@@ -1,5 +1,4 @@
 import type { vec3 } from 'gl-matrix'
-import * as NVCmaps from '@/cmap/NVCmaps'
 import { getDrawingBitmap } from '@/drawing/drawingManager'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isPaqd } from '@/NVConstants'
@@ -11,7 +10,7 @@ import type {
   NVImage,
   NVMesh as NVMeshType,
 } from '@/NVTypes'
-import { buildDrawingLut } from '@/view/NVDrawingTexture'
+import { drawingLut } from '@/view/NVDrawingTexture'
 import { getVoxelRGBA, getVoxelValue, shownFrame } from '@/volume/utils'
 
 export interface LocationContext {
@@ -26,6 +25,7 @@ export interface LocationContext {
     draw: { colormap: string }
   }
   _drawLut: LUT | null
+  _drawLutKey?: string
   lastPointerX: number
   lastPointerY: number
 }
@@ -132,10 +132,7 @@ export function buildLocationMessage(
             const vx = vox[0] + vox[1] * dims[1] + vox[2] * dims[1] * dims[2]
             const drawVal = inside ? bitmap[vx] : 0
             if (drawVal > 0) {
-              ctx._drawLut ??= buildDrawingLut(
-                NVCmaps.drawingColorMap(ctx.model.draw.colormap),
-              )
-              const lut = ctx._drawLut
+              const lut = drawingLut(ctx, ctx.model.draw.colormap)
               const localIdx = drawVal - (lut.min ?? 0)
               const label = lut.labels?.[localIdx]
               str += label ? ` ${label}` : ` draw:${drawVal}`

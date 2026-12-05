@@ -1,4 +1,4 @@
-import { makeLabelLut } from '@/cmap/NVCmaps'
+import { colormapKey, drawingColorMap, makeLabelLut } from '@/cmap/NVCmaps'
 import type { ColorMap, LUT } from '@/NVTypes'
 import type { ChunkPlan, Vec3i } from '@/volume/chunking'
 import { extractChunkBytes } from '@/volume/orientChunked'
@@ -35,6 +35,22 @@ export function drawingBitmapToRGBA(
  */
 export function buildDrawingLut(cm: ColorMap): LUT {
   return makeLabelLut(cm)
+}
+
+/** An owner's cached drawing LUT and the {@link colormapKey} it was built for. */
+export type DrawingLutCache = { _drawLut: LUT | null; _drawLutKey?: string }
+
+/**
+ * `owner`'s drawing LUT for colormap `name`, rebuilt when the name changes or
+ * the name is re-registered.
+ */
+export function drawingLut(owner: DrawingLutCache, name: string): LUT {
+  const key = colormapKey(name)
+  if (!owner._drawLut || owner._drawLutKey !== key) {
+    owner._drawLut = makeLabelLut(drawingColorMap(name))
+    owner._drawLutKey = key
+  }
+  return owner._drawLut
 }
 
 /**

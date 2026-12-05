@@ -207,7 +207,7 @@ import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
 import { computeTolerance } from '@/view/NVAnnotation'
-import { buildDrawingLut, drawingBitmapToRGBA } from '@/view/NVDrawingTexture'
+import { drawingBitmapToRGBA, drawingLut } from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
   type GraphData,
@@ -500,9 +500,7 @@ function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
 }
 
 function assertDrawColormap(v: string): void {
-  // The default always draws (drawingColorMap falls back to the bundled table),
-  // even when a document re-registered its name as another kind.
-  if (v !== DRAW_DEFAULTS.colormap && !NVCmaps.isDrawingColormap(v))
+  if (!NVCmaps.isDrawingColormap(v))
     throw new Error(
       `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
     )
@@ -724,6 +722,7 @@ export default class NiiVue extends EventTarget {
     data: Float32Array
   } | null = null
   _drawLut: LUT | null = null
+  _drawLutKey = ''
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
@@ -7165,11 +7164,7 @@ export default class NiiVue extends EventTarget {
     // the LUT-index bound checks are all false for NaN, so `lut[NaN]` would be
     // undefined and `.toString(16)` would throw.
     if (!Number.isFinite(label) || label === 0) return null
-    this._drawLut ??= buildDrawingLut(
-      NVCmaps.drawingColorMap(this.model.draw.colormap),
-    )
-    const { lut } = this._drawLut
-    const min = this._drawLut.min ?? 0
+    const { lut, min = 0 } = drawingLut(this, this.model.draw.colormap)
     const i = (label - min) * 4
     if (i < 0 || i + 3 >= lut.length) return null
     if (lut[i + 3] === 0) return null // transparent label
@@ -7264,13 +7259,11 @@ export default class NiiVue extends EventTarget {
     const sp = this._slidePlane
     const dr = this._slideDrawing
     if (!sp?.annotation || !dr) return
-    this._drawLut ??= buildDrawingLut(
-      NVCmaps.drawingColorMap(this.model.draw.colormap),
-    )
+    const lut = drawingLut(this, this.model.draw.colormap)
     const rgba = drawingBitmapToRGBA(
       dr.img,
-      this._drawLut.lut,
-      this._drawLut.min ?? 0,
+      lut.lut,
+      lut.min ?? 0,
       this.model.draw.opacity,
     )
     sp.annotation.rgba = this._compositeSlideVectors(rgba, dr.width, dr.height)
@@ -8194,13 +8187,11 @@ export default class NiiVue extends EventTarget {
     const dims = this.model.drawingVolume.dimsRAS
     if (!dims) return
     // Build or reuse cached label LUT
-    this._drawLut ??= buildDrawingLut(
-      NVCmaps.drawingColorMap(this.model.draw.colormap),
-    )
+    const lut = drawingLut(this, this.model.draw.colormap)
     const rgba = drawingBitmapToRGBA(
       getDrawingBitmap(this.model.drawingVolume),
-      this._drawLut.lut,
-      this._drawLut.min ?? 0,
+      lut.lut,
+      lut.min ?? 0,
       this.model.draw.opacity,
     )
     // The drawing layer shares the background volume's ChunkPlan (1-voxel
@@ -8542,6 +8533,12 @@ export default class NiiVue extends EventTarget {
           log.error('addColormap mesh update failed', e),
         )
     }
+    // The drawing's LUT follows the registry (drawingLut); re-upload it.
+    if (
+      this.model.drawingVolume &&
+      NVCmaps.lookupColorMap(this.model.draw.colormap) === def
+    )
+      this.refreshDrawing()
     this.emit('colormapAdded', { name: canonical })
     return canonical
   }
@@ -8943,8 +8940,11 @@ export default class NiiVue extends EventTarget {
 
     // Parse the document
     const doc = NVDocument.deserialize(data)
-    // Sources are checked before the scene is cleared, so a malformed one
-    // cannot fail the load half way.
+    // Lists and sources are checked before the scene is cleared, so a
+    // malformed one cannot fail the load half way.
+    for (const key of ['volumes', 'meshes'] as const)
+      if (!Array.isArray(doc[key] ?? []))
+        throw new Error(`loadDocument: ${key} is not a list`)
     for (const v of doc.volumes ?? [])
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')
@@ -8997,8 +8997,8 @@ export default class NiiVue extends EventTarget {
     )
     // Checked once resolved, so a filled default counts too; after the clear,
     // so it must not throw. Older documents saved 'gray'. One may embed a
-    // non-label 'Draw', which keeps that name for its volumes while the
-    // drawing shows the bundled table (NVCmaps.drawingColorMap).
+    // 'Draw', which keeps that name for its volumes while the drawing shows
+    // the bundled table (NVCmaps.drawingColorMap).
     const drawCmap: unknown = this.model.draw.colormap
     if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
       log.warn(

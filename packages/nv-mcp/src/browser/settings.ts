@@ -39,8 +39,8 @@ import { within } from './wait'
 /** How long `set_options` waits for the GPU rebuild a setter started, inside the server's limit on a call. */
 const UPDATE_WAIT_MS = 8_000
 
-/** The slice types a layout tile can show: every one but `none`. */
-const TILE_SLICES = Object.keys(SLICE_TYPES).filter((name) => name !== 'none')
+/** The slice types a layout tile can show (NiiVue's validateCustomLayout). */
+const TILE_SLICES = ['axial', 'coronal', 'sagittal', 'render']
 
 /** A setting as `get_options` reports it. */
 function describeSetting(setting: Setting): Record<string, unknown> {
@@ -408,9 +408,8 @@ export function settingHandlers(
         throw new Error('set_custom_layout needs tiles, or clear: true.')
       const layout: LayoutTile[] = tiles.map((tile, i) => {
         const t = record({ tile }, 'tile') ?? {}
-        // A tile draws something, so `none` is not a tile.
         const slice = text(t, 'slice')?.toLowerCase()
-        if (!slice || slice === 'none' || !Object.hasOwn(SLICE_TYPES, slice)) {
+        if (!slice || !TILE_SLICES.includes(slice)) {
           throw new Error(
             `Tile ${i} needs a slice: one of ${TILE_SLICES.join(', ')}.`,
           )

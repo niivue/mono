@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { DRAW_DEFAULTS } from '@/NVConstants'
 import type { ColorMap, LUT } from '@/NVTypes'
 import { lutModules } from './luts/_registry'
 
@@ -542,19 +543,28 @@ export function colormapKey(name?: string): string {
   return `${name}#${_revisions.get(canonical) ?? 0}`
 }
 
-/** Whether a drawing can use `name`: a label colormap with IDs 0..255. */
+// The default drawing colormap always shows the bundled table: the registry
+// is page-wide, so a document re-registering 'Draw' must not recolor the
+// drawings of other viewers left on the default.
+const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
+
+/** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
 export function isDrawingColormap(name: string): boolean {
-  const def = buildLutIndex().get(canonicalName(name))
-  return !!def && isDrawingDef(def)
+  const canonical = canonicalName(name)
+  const def = buildLutIndex().get(canonical)
+  return canonical === DEFAULT_DRAW || (!!def && isDrawingDef(def))
 }
 
 /**
- * The table a drawing set to `name` shows: `name`'s when a drawing can use it,
- * else the bundled Draw table (a document may shadow 'Draw' with another kind).
+ * The table a drawing set to `name` shows: the bundled Draw table for the
+ * default or a name a drawing cannot use, else `name`'s.
  */
 export function drawingColorMap(name: string): ColorMap {
-  const def = buildLutIndex().get(canonicalName(name))
-  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
+  const canonical = canonicalName(name)
+  const def = buildLutIndex().get(canonical)
+  return (canonical !== DEFAULT_DRAW && def && isDrawingDef(def)
+    ? def
+    : _bundledDraw) as unknown as ColorMap
 }
 
 function isDrawingDef(def: LutDef): boolean {
@@ -565,7 +575,7 @@ function isDrawingDef(def: LutDef): boolean {
 export function drawingColormapNames(): string[] {
   const map = buildLutIndex()
   return Array.from(map.entries())
-    .filter(([, def]) => isDrawingDef(def))
+    .filter(([name, def]) => name === DEFAULT_DRAW || isDrawingDef(def))
     .map(([name]) => name)
     .sort()
 }

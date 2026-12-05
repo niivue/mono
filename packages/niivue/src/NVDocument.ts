@@ -881,8 +881,11 @@ export function applySettingsToModel(
     def: readonly number[],
     target: { length: number; [i: number]: number },
   ): void => {
-    const src =
-      docVal ?? (fillModeFor('scene', key, fill) === 'current' ? null : def)
+    const src = Array.isArray(docVal)
+      ? docVal
+      : fillModeFor('scene', key, fill) === 'current'
+        ? null
+        : def
     if (!src) return
     for (let i = 0; i < target.length; i++) target[i] = src[i]
   }
@@ -984,9 +987,11 @@ export function applyDocumentToModel(
     model.clipPlanes[i] = clipPlanes[i]
   }
 
-  // Restore annotations (v7+); clear if not present (or not a list, as the
-  // scene is already cleared and must not throw) to avoid stale state
-  model.annotations = Array.isArray(doc.annotations) ? doc.annotations : []
+  // Restore annotations (v7+); clear if not present to avoid stale state. The
+  // scene is already cleared, so a malformed list or entry must not throw.
+  model.annotations = Array.isArray(doc.annotations)
+    ? doc.annotations.filter((a) => a && typeof a === 'object')
+    : []
   model.customData = doc.customData
 
   // Restore signals (data is embedded, so no async fetch is needed). Route each
@@ -995,8 +1000,13 @@ export function applyDocumentToModel(
   // the new signal set). Reset the cursor AND the zoom/pan window so a window
   // from the previous scene isn't clamped onto the restored graph.
   model.signals = []
-  for (const sig of Array.isArray(doc.signals) ? doc.signals : [])
-    model.addSignal(reconstructSignal(sig))
+  for (const sig of Array.isArray(doc.signals) ? doc.signals : []) {
+    try {
+      model.addSignal(reconstructSignal(sig))
+    } catch (err) {
+      log.warn('Failed to load signal:', err)
+    }
+  }
   model.signalCursorX = null
   model.signalViewWindow = null
 

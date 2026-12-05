@@ -186,8 +186,12 @@ const PROPS_RO = [
 
 // Constructor-only options that NiiVue exposes as getters,
 // not setters. Python can still pass them before attach.
+// Options whose setter throws on a bad value (or on a colormap
+// registered later) are left to the post-attach pass, which
+// catches the error, so they cannot stop the widget mounting.
+const STRICT_PROPS = new Set(["drawColormap", "customLayout"])
 const CONSTRUCTOR_PROPS = [
-  ...PROPS_RW,
+  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),
   ["backend", "backend"],
 ]
 

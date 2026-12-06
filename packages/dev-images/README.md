@@ -12,7 +12,7 @@ import { imagesDir, volumesDir, imagePath } from '@niivue/dev-images'
 imagePath('volumes/mni152.nii.gz') // absolute path to a test volume
 ```
 
-A Vite plugin is also provided to serve image files during development and emit them as assets during build:
+A Vite plugin is also provided to serve image files during development and preview:
 
 ```ts
 // vite.config.js
@@ -24,7 +24,7 @@ export default {
 // → /volumes/mni152.nii.gz is now served automatically
 ```
 
-Pass `devImagesPlugin({ emit: false })` to serve without emitting, when the build gets its images elsewhere.
+A build does not copy the images into its output unless `emit: true` is passed. Only the Pages site root needs them: niivue's examples build passes it when `DEV_IMAGES_EMIT=1` (set by `.github/build-pages.sh` and niivue's `deploy` script), and the other apps load images from that shared root (`VITE_IMAGES_BASE`). Dev and preview serve the images at the root and under the configured `base`.
 
 The dev server also serves procedural OME-Zarr stores under `/tiles/` (`src/syntheticZarr.ts`): `synthetic-v1.ome.zarr` (301^3) and `synthetic-oct-v1.ome.zarr` (1716 x 1470 x 561), float32 Zarr v2 with 64^3 chunks, the geometry of the DANDI 000722 OCT stores. Each chunk is generated on request, so no bytes are in the repository; a build does not emit them. Bump a store's version when the field changes, since clients may cache chunks.
 

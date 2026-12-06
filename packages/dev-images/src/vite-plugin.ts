@@ -1,7 +1,7 @@
 import fs from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Connect, Plugin } from 'vite'
+import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { SYNTHETIC_ZARR_ROOT, syntheticZarrFile } from './syntheticZarr.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -47,7 +47,7 @@ const serveImage: Connect.NextHandleFunction = (req, res, next) => {
   const filePath = resolve(imagesDir, urlPath)
 
   // Prevent path traversal
-  if (!filePath.startsWith(imagesDir)) return next()
+  if (!filePath.startsWith(imagesDir + sep)) return next()
 
   let stat: fs.Stats
   try {
@@ -61,35 +61,38 @@ const serveImage: Connect.NextHandleFunction = (req, res, next) => {
   fs.createReadStream(filePath).pipe(res)
 }
 
+// Also under a non-root base: pages request `${base}volumes/...`, and these
+// middlewares run before Vite strips the base.
+function mountImages({ config, middlewares }: ViteDevServer | PreviewServer) {
+  middlewares.use(serveImage)
+  if (config.base !== '/') middlewares.use(config.base, serveImage)
+}
+
 export interface DevImagesPluginOptions {
   /**
-   * Whether to emit image files into the build output.
-   * Set to `false` when images are served from a shared location
-   * (e.g. a parent path on GitHub Pages). Default: `true`.
+   * Whether to copy all of the images (~130 MB) into the build output.
+   * Default: `false`. Only the Pages site root (niivue examples) needs them;
+   * otherwise each app build, in every worktree and in the Nx cache, would
+   * hold its own copy. `vite preview` serves them regardless.
    */
   emit?: boolean
 }
 
 /**
- * Vite plugin that serves images from @niivue/dev-images during dev
- * and emits them as assets during build.
+ * Vite plugin that serves images from @niivue/dev-images during dev and
+ * preview, and can emit them as assets during build.
  *
  * Files in the images directory are served at their relative path.
  * For example, `images/volumes/mni152.nii.gz` is served at `/volumes/mni152.nii.gz`.
  */
 export function devImagesPlugin(options?: DevImagesPluginOptions): Plugin {
-  const shouldEmit = options?.emit ?? true
+  const shouldEmit = options?.emit ?? false
   return {
     name: 'niivue-dev-images',
 
-    // Preview too: the e2e suite runs against a build that does not emit images.
-    configurePreviewServer(server) {
-      server.middlewares.use(serveImage)
-    },
-
-    configureServer(server) {
-      server.middlewares.use(serveImage)
-    },
+    // Preview too: builds do not emit images by default.
+    configurePreviewServer: mountImages,
+    configureServer: mountImages,
 
     generateBundle() {
       if (!shouldEmit) return

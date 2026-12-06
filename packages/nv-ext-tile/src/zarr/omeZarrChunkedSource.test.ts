@@ -264,6 +264,24 @@ describe('omeZarrChunkedSource', () => {
     }
   })
 
+  test('places a store without an affine at its level 0 translation', async () => {
+    const store = makeChunkedZyxStore()
+    const attrs = JSON.parse(new TextDecoder().decode(store.get('/.zattrs')))
+    attrs.multiscales[0].datasets[0].coordinateTransformations.push({
+      type: 'translation',
+      translation: [1, 2, 3],
+    })
+    store.set('/.zattrs', jsonBytes(attrs))
+    const source = omeZarrChunkedSource(await openOmeZarr(store))
+    // biome-ignore format: 4x4 matrix
+    expect(source.affine).toEqual([
+      0.5, 0, 0, 3,
+      0, 0.5, 0, 2,
+      0, 0, 2, 1,
+      0, 0, 0, 1,
+    ])
+  })
+
   test('presents a 0.6 affine store in RAS order, flipping where needed', async () => {
     // zyx z=2 y=3 x=4 mm voxels; the affine sends stored z to -R, x to A and
     // y to S, so display x is stored z reversed, y is stored x, z stored y.
@@ -334,12 +352,13 @@ describe('omeZarrChunkedSource', () => {
     ).toEqual([4, 3, 2])
     const source = omeZarrChunkedSource(opened)
     expect(source.levels[0].shape).toEqual([2, 4, 3])
-    // R = -1000 * (1 - x) + 5000
+    // A millimetre store reaches core in mm: R = -(1 - x) + 5
+    expect(source.xyztUnits).toBe(10)
     // biome-ignore format: 4x4 matrix
     expect(source.affine).toEqual([
-      1000, 0, 0, 4000,
-      0, 1000, 0, 0,
-      0, 0, 1000, 0,
+      1, 0, 0, 4,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
       0, 0, 0, 1,
     ])
     // Runs one voxel past x, so the flipped clamp is exercised too.

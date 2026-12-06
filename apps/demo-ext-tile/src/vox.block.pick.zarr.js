@@ -35,24 +35,20 @@ import * as zarr from '@niivue/zarrita-rs/inline'
 //
 // OME-NGFF's equivalent is the per-dataset `coordinateTransformations` list: a
 // `scale` and a `translation`, one pair per pyramid level, in the units the
-// `axes` declare. NiiVue parses both (see `parseOmeZarrAttrs`), but a STREAMED
-// volume is built with `affine = diag(spacing)` -- the scale survives, the
-// translation does not, and the origin is pinned at voxel [0,0,0].
-//
-// For THIS store that loses almost nothing: every level's translation is exactly
-// half its own scale (3.5065/7.013, 7.013/14.026, ... = 0.5 at all seven
-// levels), which is the voxel-CENTRE convention, not a patient/world origin. All
-// seven levels are corner-aligned at world 0, so dropping it costs one global
-// half-voxel and no inter-level misregistration. The readout below prints the
+// `axes` declare. A STREAMED volume is placed by level 0's pair: affine =
+// diag(spacing) plus level 0's translation. For THIS store every level's
+// translation is half its own scale (the voxel-CENTRE convention), so coarser
+// levels add no inter-level misregistration. The readout below prints the
 // declared pair for the picked brick's level so you can check that yourself.
 //
-// What the translation would NOT have carried, for any store, is the CROP
-// origin: the right pane's volume starts at voxel [0,0,0] of the brick, so its
-// mm are brick-local. This demo re-adds the offset itself (offsetMM below) to
-// link the two crosshairs -- exactly the bookkeeping that `A_child = A_parent .
-// translate(voxelOrigin)` does for free on the NIfTI side. See
-// notes/streaming-todos.md, "OME-Zarr world origin never reaches the volume
-// affine".
+// The translation does NOT carry the CROP origin: the right pane's volume
+// starts at voxel [0,0,0] of the brick, so its world coordinates are
+// brick-local. This demo re-adds the offset itself (offsetMM below) to link the
+// two crosshairs -- the bookkeeping that `A_child = A_parent .
+// translate(voxelOrigin)` does for free on the NIfTI side.
+
+// NIfTI spatial code 3 is micrometres; a store in mm or larger reaches core in mm.
+const unitLabel = () => (((heart?.base.xyztUnits ?? 0) & 7) === 3 ? 'um' : 'mm')
 
 // Human Organ Atlas (HiP-CT) whole human heart at 7.013 um, in a public GCS
 // bucket: seven levels, 91x93x123 up to 5787x5943x7865 (270 Gvoxel / 541 GB).
@@ -322,6 +318,7 @@ function cropSource(base, commonOrigin, commonDims) {
   }
   return {
     datatypeCode: base.datatypeCode,
+    xyztUnits: base.xyztUnits,
     levels: kept.map((e) => ({
       level: levels[e.index].level,
       shape: e.shape,
@@ -584,9 +581,10 @@ function reportParent() {
   const common = levels[0]?.shape ?? [0, 0, 0]
   const mm = nv1.getCrosshairPos()
   const drawn = plan?.chunks[0]?.sourceLevel ?? 0
+  const unit = unitLabel()
   const lines = [
-    `<span class="k">crosshair  </span> ${fmt3(mm)} um`,
-    `<span class="k">common grid</span> ${common.join(' x ')} vox @ ${(levels[0]?.spacing ?? [0]).map((s) => s.toFixed(3)).join(' x ')} um   (level 0)`,
+    `<span class="k">crosshair  </span> ${fmt3(mm)} ${unit}`,
+    `<span class="k">common grid</span> ${common.join(' x ')} vox @ ${(levels[0]?.spacing ?? [0]).map((s) => s.toFixed(3)).join(' x ')} ${unit}   (level 0)`,
     `<span class="k">lattice    </span> ${latticeLine(plan, drawn)}   explode ${isExploded() ? `${explodeScale().toFixed(2)}x` : 'off'}`,
   ]
   lines.push(
@@ -624,8 +622,8 @@ function reportBlock() {
       ? ds.translation.map((t, i) => t / (ds.scale[i] || 1))
       : null
   blockOut.innerHTML = [
-    `<span class="k">crosshair  </span> ${fmt3(mm)} um  <span class="k">crop-local</span>`,
-    `<span class="k">  + offset </span> ${fmt3(parentMM)} um  <span class="hi">= the parent's um</span>`,
+    `<span class="k">crosshair  </span> ${fmt3(mm)} ${unitLabel()}  <span class="k">crop-local</span>`,
+    `<span class="k">  + offset </span> ${fmt3(parentMM)} ${unitLabel()}  <span class="hi">= the parent's position</span>`,
     `<span class="k">crop box   </span> origin ${fmtVox(crop.cropOrigin)}  dims ${crop.cropDims.join(' x ')} (common vox)`,
     `<span class="k">crop pyramid</span> ${crop.levels.length} levels: L${finest.level} ${finest.shape.join('x')} .. L${coarsest.level} ${coarsest.shape.join('x')}`,
     `<span class="k">drawn from </span> <span class="hi">${liveLevels.length ? liveLevels.map((l) => `L${l}`).join(' + ') : '-'}</span>  (${live?.chunks.length ?? 0} bricks)  vs L${picked.sourceLevel} on the left`,

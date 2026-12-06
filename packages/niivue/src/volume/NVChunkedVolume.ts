@@ -958,9 +958,7 @@ export class NVChunkedVolume {
    * @internal Copy the scene volume's display settings (window, colormaps) to
    * this handle (the pick sampler reads calMin) and to the coarse floor. Runs
    * at the start of each host update pass; true when the floor's settings
-   * changed, so the host re-bakes its base
-   * floor in place once no install is in flight (key-checked: a floor that
-   * is not the base, or already matches, costs nothing).
+   * changed, so the host re-bakes its base floor once no install is in flight.
    */
   _syncDisplay(): boolean {
     // By the shared source, as adoptSceneId: the scene may have renamed an id.
@@ -968,9 +966,7 @@ export class NVChunkedVolume {
       (v) => v.chunkSource === this.volume.chunkSource,
     )
     if (!scene || scene === this.volume) return false
-    // The display fields the bricks bake (chunkedDisplayKey), so the floor
-    // draws as they do: window, colormaps and their revisions, label table,
-    // hidden and selected labels.
+    // The display fields the bricks bake (chunkedDisplayKey).
     const display = {
       calMin: scene.calMin,
       calMax: scene.calMax,
@@ -1417,6 +1413,10 @@ export class NVChunkedVolume {
     const mm = this.host.getCrosshairPos()
     const frac = mmToVolumeFraction(f2m, [mm[0], mm[1], mm[2]])
     if (!frac) return
+    // A re-emitted location (e.g. a status readout refreshing as bricks land)
+    // must not swap plans: that disposes the uploader and its in-flight work.
+    const f = this.focusFrac
+    if (frac[0] === f[0] && frac[1] === f[1] && frac[2] === f[2]) return
     this.focusFrac = frac
     void this.refocus()
   }

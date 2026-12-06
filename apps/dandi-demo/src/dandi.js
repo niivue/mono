@@ -460,6 +460,7 @@ function rebuildSlide({ keepViewport = true } = {}) {
   if (!keepViewport) slideView?.controller?.clearMeasurements()
   const [u, v] = PLANE_AXES[axis]
   const spacing = chunkSource.levels[0].spacing
+  const mmPerUnit = (chunkSource.xyztUnits & 7) === 3 ? 1e-3 : 1
   const source = new VolumeSliceSource(chunkSource, {
     axis,
     index: planeIndex,
@@ -468,10 +469,9 @@ function rebuildSlide({ keepViewport = true } = {}) {
     tileSize: tileSizeForAxis(axis),
     id: els.dataset.value,
     name: `${DATASETS[els.dataset.value].label} (${axis} ${planeIndex})`,
-    // ChunkedVolumeLevel.spacing carries the OME-Zarr scale in MICROMETRES (the
-    // core adapter documents the field as mm; the OME-Zarr path fills it with
-    // um), so convert here rather than mislabel the plane's physical size.
-    pixelSpacingMM: [spacing[u] / 1000, spacing[v] / 1000],
+    // ChunkedVolumeLevel.spacing is in the source's xyztUnits: micrometres
+    // (NIfTI code 3) for microscopy stores, mm for stores in mm or larger.
+    pixelSpacingMM: [spacing[u] * mmPerUnit, spacing[v] * mmPerUnit],
   })
   sliceSource = source
   slide = NVSlide.fromSource(source, {

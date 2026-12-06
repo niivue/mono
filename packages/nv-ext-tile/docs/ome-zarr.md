@@ -185,13 +185,18 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
 ## Which stores work
 
 - Zarr format 2 and 3, detected automatically.
-- OME-NGFF 0.4 and 0.5. Older 0.1 to 0.3 stores load too.
+- OME-NGFF 0.4, 0.5 and 0.6. Older 0.1 to 0.3 stores load too.
 - Axes in any order. The x, y and z axes are found by name.
 - Two or three spatial axes. A 2D image loads as a volume one slice thick.
 - 8, 16 and 32-bit integers, signed or unsigned, and 32 and 64-bit floats.
 - The usual compressors (blosc, gzip, zstd and others) and sharded arrays.
-- Voxel spacing comes from the store, in micrometres. Every channel and level
-  of a store lines up in the same place.
+- Voxel spacing and position come from the store: millimetres when every
+  spatial axis is in mm or larger, else micrometres (the crosshair readout
+  names the unit when it is not mm). Every channel and level of a store
+  lines up in the same place.
+- A 0.6 `affine` places and orients the volume, its x, y, z read as RAS+.
+  Streaming refuses one near 45 degrees oblique; loading a whole level
+  takes any angle.
 
 It has been checked against stores from IDR (for example idr0062, idr0076
 and idr0101) and Human Organ Atlas hearts.

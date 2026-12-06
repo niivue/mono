@@ -181,7 +181,7 @@ const OMEZARR_STORES = {
     name: 'Stag Beetle OME-Zarr (uint8)',
     levels: [3, 2, 1, 0],
     mirror:
-      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/d76b0ab2ea8e364f7ac155f15bd766b4b09ac4b4/omezarr3d/',
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/64677b022dbf3bc1e7a753f78a4abead17f951a8/omezarr3d/',
     defaultWindow: { min: 25, max: 115 },
   },
   // Pawpawsaurus from the UTCT 16-bit TIFFs, windowed to uint8 and oriented
@@ -191,7 +191,7 @@ const OMEZARR_STORES = {
     name: 'Pawpawsaurus OME-Zarr (uint8)',
     levels: [3, 2, 1, 0],
     mirror:
-      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/a9b070c74c72140fc82dc321aa9c33599e955796/omezarr3d/',
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/64677b022dbf3bc1e7a753f78a4abead17f951a8/omezarr3d/',
     defaultWindow: { min: 66, max: 218 },
   },
   // Human Organ Atlas (HiP-CT), a whole human heart at 7.013 um, in a public
@@ -525,6 +525,8 @@ const els = {
   silhouetteVal: el('silhouetteVal'),
   grid: el('grid'),
   crosshair: el('crosshair'),
+  primaryDrag: el('primaryDrag'),
+  secondaryDrag: el('secondaryDrag'),
   reload: el('reload'),
   canvas: el('nv-canvas'),
   hud: el('hud'),
@@ -1112,7 +1114,7 @@ function createChunkPlan(source) {
   return plan
 }
 
-function createRangeChunkSource(source) {
+function createRangeChunkSource(source, decoded) {
   const cache = new Map()
   return (request) => {
     const cached = cache.get(request.chunkIndex)
@@ -1142,6 +1144,7 @@ function createRangeChunkSource(source) {
         stats.completed.add(request.chunkIndex)
         stats.decodedBytes += bytes.byteLength
       }
+      decoded.set(request.chunkIndex, bytes)
       return bytes
     })
     // Only dedup concurrent in-flight requests; drop the entry once settled so
@@ -1190,7 +1193,23 @@ function createStreamingVolume(source) {
     calMax: win.max,
     colormap: els.colormap.value,
   })
-  vol.chunkSource = createRangeChunkSource(source)
+  // This path hands bricks straight to the GPU, so the location readout has
+  // no voxels to read. Keep each brick (the whole fixture is 864 KB) and read
+  // it here; NaN until the brick arrives.
+  const decoded = new Map()
+  vol.chunkSource = createRangeChunkSource(source, decoded)
+  const [bx, by, bz] = source.chunkShape
+  const [gx, gy] = source.chunkGrid
+  vol.voxelValue = (x, y, z) => {
+    const brick = decoded.get(
+      Math.floor(x / bx) + gx * (Math.floor(y / by) + gy * Math.floor(z / bz)),
+    )
+    if (!brick) return { value: Number.NaN, exact: false }
+    return {
+      value: brick[(x % bx) + bx * ((y % by) + by * (z % bz))],
+      exact: true,
+    }
+  }
   vol.chunkPlan = chunkPlan ?? undefined
   // Start un-exploded; syncExplode applies the slider's explode once the stream
   // settles (exploding mid-stream janks the main thread).
@@ -1589,6 +1608,10 @@ function applyCrosshair() {
 // exploded. Called on slider input and every HUD-poll frame (so it re-applies
 // after a reload resets appliedExplodeScale); a no-op when already in the target
 // state, so per-frame calls are cheap.
+// What the footer's location readout last reflected.
+let footerVolume = null
+let footerResident = -1
+
 function syncExplode() {
   if (!nv) return
   const vol = nv.volumes?.[0]
@@ -1889,6 +1912,16 @@ function startHudPolling() {
     renderHud()
     renderLoading()
     syncExplode()
+    // Locations emit only on a crosshair move, so re-read the footer when the
+    // shown volume or its resident bricks change (a value is NaN or a coarse
+    // guess until its brick arrives).
+    const shown = nv?.volumes?.[0]
+    const resident = nv?.chunkStreamStats()?.resident ?? stats.completed.size
+    if (shown !== footerVolume || resident !== footerResident) {
+      footerVolume = shown
+      footerResident = resident
+      nv?.createOnLocationChange()
+    }
   }, 120)
 }
 
@@ -2118,6 +2151,11 @@ async function main() {
     return
   }
   document.getElementById('backendSelect').value = nv.backend
+  // A "~" before a value marks a coarse-level read: the finest brick there is
+  // not decoded yet.
+  nv.addEventListener('locationChange', (e) => {
+    document.getElementById('location').textContent = e.detail.string
+  })
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.
   applySampleRate()
@@ -2170,6 +2208,14 @@ async function main() {
   els.silhouette.addEventListener('input', applySilhouette)
   els.grid.addEventListener('change', applyBlocks)
   els.crosshair.addEventListener('change', applyCrosshair)
+  const applyDragModes = () => {
+    nv.primaryDragMode = Number(els.primaryDrag.value)
+    nv.secondaryDragMode = Number(els.secondaryDrag.value)
+  }
+  els.primaryDrag.addEventListener('change', applyDragModes)
+  els.secondaryDrag.addEventListener('change', applyDragModes)
+  // A reload restores the selects; push them into the fresh instance.
+  applyDragModes()
   els.reload.addEventListener('click', () => {
     void reloadVolume({ reloadSource: true })
   })

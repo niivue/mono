@@ -398,6 +398,11 @@ function parseCoordinateSystem(entry: unknown): CoordinateSystem | null {
     : null
 }
 
+/** Micrometres per unit of `axis` (1 when unstated or unknown). */
+export function omeAxisMicrons(axis: OmeZarrAxis): number {
+  return omeLengthToMicrons(1, axis.unit ?? undefined) || 1
+}
+
 /** A 0.6 `input`/`output` reference: `{ name }`, or a bare name. */
 function systemName(ref: unknown): unknown {
   return typeof ref === 'string' ? ref : asObject(ref)?.name
@@ -421,8 +426,6 @@ function parseWorldAffine(
   if (spatial.length !== 3) return null
   const order = omeZarrSpatialOrder(intrinsic.axes, spatial)
   const cols = [order.x, order.y, order.z].map((p) => spatial[p])
-  const um = (axis: OmeZarrAxis) =>
-    omeLengthToMicrons(1, axis.unit ?? undefined) || 1
   for (const raw of Array.isArray(list) ? list : []) {
     const t = asObject(raw)
     if (t?.type !== 'affine' || systemName(t.input) !== intrinsic.name) {
@@ -454,9 +457,9 @@ function parseWorldAffine(
     }
     return worldRows.map((r) => {
       const row = rows[r] as number[]
-      const out = um(output.axes[r])
+      const out = omeAxisMicrons(output.axes[r])
       return [
-        ...cols.map((c) => (row[c] * out) / um(intrinsic.axes[c])),
+        ...cols.map((c) => (row[c] * out) / omeAxisMicrons(intrinsic.axes[c])),
         row[n] * out,
       ]
     })

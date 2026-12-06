@@ -29,11 +29,9 @@ import type {
 import {
   ByteLru,
   getBitsPerVoxel,
-  NIFTI_UNITS_MICRON,
   recordChunkPhase,
   timeChunkNetAsync,
   timeChunkPhaseAsync,
-  withSpatialUnits,
 } from '@niivue/niivue'
 import * as zarr from '@niivue/zarrita-rs/inline'
 import { anySignal, slideFetch } from '../rangeFetch'
@@ -53,6 +51,7 @@ import {
   type OpenOmeZarrOptions,
   omeZarrFetchStore,
   omeZarrNiftiDatatype,
+  omeZarrSceneUnits,
   omeZarrVoxelToWorld,
   openOmeZarr,
 } from './omeZarrLoader'
@@ -143,7 +142,7 @@ interface Presentation {
   /** Display axis c shows stored (by-name) axis perm[c]. */
   perm: readonly number[]
   flip: readonly boolean[]
-  /** `levels[0]` voxel -> world, row-major, micrometres; absent: diag(spacing). */
+  /** `levels[0]` voxel -> world, row-major, scene units; absent in stored order. */
   affine?: number[]
 }
 
@@ -159,10 +158,14 @@ const PERMUTATIONS = [
 
 function omeZarrPresentation(
   source: OmeZarrSource,
-  storedOrder = false,
+  storedOrder: boolean | undefined,
+  perUm: number,
 ): Presentation {
   const { order, levels } = source
-  const voxelToWorld = storedOrder ? null : omeZarrVoxelToWorld(source)
+  // In scene units before the float32 order test, so it reads as core will.
+  const voxelToWorld = storedOrder
+    ? null
+    : omeZarrVoxelToWorld(source)?.map((row) => row.map((v) => v * perUm))
   if (!voxelToWorld)
     return { order, perm: [0, 1, 2], flip: [false, false, false] }
   const level0 = levels[0]
@@ -326,7 +329,7 @@ async function readLevelRegion(
  * Adapt an opened OME-Zarr pyramid to the core chunk-streaming seam.
  *
  * The returned source's `levels` are finest-first in DISPLAY terms (dims and
- * micrometre spacing in x, y, z), with each level labelled by its dataset
+ * spacing in x, y, z, in {@link omeZarrSceneUnits}), with each level labelled by its dataset
  * index so telemetry matches the store's own pyramid numbering.
  */
 export function omeZarrChunkedSource(
@@ -350,13 +353,14 @@ export function omeZarrChunkedSource(
   checkOmeZarrIndex('channel', channel, source.channelCount)
   const timepoint = options.timepoint ?? 0
   checkOmeZarrIndex('timepoint', timepoint, source.timepointCount)
-  const shown = omeZarrPresentation(source, options.storedOrder)
+  const units = omeZarrSceneUnits(source)
+  const shown = omeZarrPresentation(source, options.storedOrder, units.perUm)
   const { perm, affine } = shown
   // A scanner affine may scale as well as rotate: spacing follows its columns.
   const stretch = [0, 1, 2].map((c) =>
     affine
       ? Math.hypot(affine[c], affine[4 + c], affine[8 + c]) /
-        source.levels[0].spacingUm[perm[c]]
+        (source.levels[0].spacingUm[perm[c]] * units.perUm)
       : 1,
   )
 
@@ -367,16 +371,14 @@ export function omeZarrChunkedSource(
     frames: source.timepointCount,
     revision: structureRevision(source),
     datatypeCode,
-    xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
+    xyztUnits: units.xyztUnits,
     affine,
     levels: source.levels.map((level) => ({
       level: level.datasetIndex,
       shape: perm.map((p) => level.dims[p]) as [number, number, number],
-      spacing: perm.map((p, c) => level.spacingUm[p] * stretch[c]) as [
-        number,
-        number,
-        number,
-      ],
+      spacing: perm.map(
+        (p, c) => level.spacingUm[p] * stretch[c] * units.perUm,
+      ) as [number, number, number],
     })),
     async fetchChunk(req: ChunkedVolumeFetch): Promise<Uint8Array> {
       if (req.bytesPerVoxel !== bytesPerVoxel) {

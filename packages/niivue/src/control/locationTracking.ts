@@ -11,7 +11,12 @@ import type {
   NVMesh as NVMeshType,
 } from '@/NVTypes'
 import { drawingLut } from '@/view/NVDrawingTexture'
-import { getVoxelRGBA, getVoxelValue, shownFrame } from '@/volume/utils'
+import {
+  getVoxelRGBA,
+  getVoxelValue,
+  shownFrame,
+  spatialUnit,
+} from '@/volume/utils'
 
 export interface LocationContext {
   volumes: NVImage[]
@@ -66,6 +71,9 @@ export function buildLocationMessage(
   if (back && (back.frameSource?.count ?? back.nFrame4D ?? 1) > 1) {
     str += `\u00D7${flt2str(shownFrame(back))}`
   }
+  // Scene units follow the base volume; name any but mm (e.g. OME-Zarr's um).
+  const unit = spatialUnit(back?.hdr.xyzt_units ?? 0).label
+  if (unit !== 'mm') str += ` ${unit}`
   // Voxel-based layer intensity
   if (ctx.volumes.length > 0) {
     let valStr = ' = '

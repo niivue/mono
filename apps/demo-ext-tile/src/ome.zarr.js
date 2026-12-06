@@ -544,7 +544,9 @@ async function loadChannels(opened = null) {
         `${vol.pixDimsRAS
           .slice(1, 4)
           .map((v) => v.toFixed(3))
-          .join(' x ')} um${creditFor(shownUrl)}`,
+          .join(
+            ' x ',
+          )} ${(vol.hdr.xyzt_units & 7) === 3 ? 'um' : 'mm'}${creditFor(shownUrl)}`,
     )
     return true
   } catch (err) {

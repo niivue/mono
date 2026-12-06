@@ -1,16 +1,34 @@
-/* Shared demo page style: light header and footer around the black canvas, one
-   font, and consistent rounded controls. Colours are custom properties so a page
-   can retheme them. */
+/* Shared demo page style: light or dark header and footer around the black
+   canvas, one font, and consistent rounded controls. Colours are custom
+   properties that follow color-scheme (light, dark, or the system setting when
+   unset), so a page can retheme them or set html.style.colorScheme. */
 :root {
-  --nv-accent: #3d6a92;
-  --nv-accent-soft: #e8f0f7;
-  --nv-accent-hover: #d6e4f0;
-  --nv-text: #1f2937;
-  --nv-text-muted: #4b5563;
-  --nv-border: #d0d7de;
-  --nv-surface: #ffffff;
-  --nv-page: #f6f8fa;
+  color-scheme: light dark;
+  --nv-accent: light-dark(#3d6a92, #a9cbea);
+  --nv-accent-soft: light-dark(#e8f0f7, #253545);
+  --nv-accent-hover: light-dark(#d6e4f0, #344a60);
+  --nv-text: light-dark(#1f2937, #e5e9ed);
+  --nv-text-muted: light-dark(#4b5563, #bdc5cd);
+  --nv-border: light-dark(#d0d7de, #59636e);
+  --nv-bar-border: light-dark(var(--nv-border), #49525c);
+  --nv-surface: light-dark(#ffffff, #23282e);
+  --nv-page: light-dark(#f6f8fa, #181b1f);
   --nv-radius: 6px;
+}
+/* Browsers predating light-dark() keep the light palette and native controls. */
+@supports not (color: light-dark(white, black)) {
+  :root {
+    color-scheme: light;
+    --nv-accent: #3d6a92;
+    --nv-accent-soft: #e8f0f7;
+    --nv-accent-hover: #d6e4f0;
+    --nv-text: #1f2937;
+    --nv-text-muted: #4b5563;
+    --nv-border: #d0d7de;
+    --nv-bar-border: var(--nv-border);
+    --nv-surface: #ffffff;
+    --nv-page: #f6f8fa;
+  }
 }
 html {
   height: auto;
@@ -37,7 +55,7 @@ header {
   padding: 8px 12px;
   line-height: 2.3;
   background: var(--nv-surface);
-  border-bottom: 1px solid var(--nv-border);
+  border-bottom: 1px solid var(--nv-bar-border);
 }
 main {
   display: flex;
@@ -51,7 +69,7 @@ footer {
   padding: 8px 12px;
   color: var(--nv-text-muted);
   background: var(--nv-surface);
-  border-top: 1px solid var(--nv-border);
+  border-top: 1px solid var(--nv-bar-border);
 }
 canvas {
   position: absolute;
@@ -114,11 +132,51 @@ textarea {
 }
 select {
   appearance: none;
+  align-items: center;
+  line-height: normal;
   padding-right: 26px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234b5563' stroke-width='1.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
+  background-image: conic-gradient(
+    from 315deg at 50% 100%,
+    var(--nv-text-muted) 90deg,
+    transparent 90deg
+  );
   background-position: right 9px center;
+  background-size: 10px 5px;
+  background-repeat: no-repeat;
   cursor: pointer;
+}
+select option,
+select optgroup {
+  background-color: var(--nv-surface);
+  color: var(--nv-text);
+}
+@media (forced-colors: none) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  ::picker(select) {
+    background-color: var(--nv-surface);
+    color: var(--nv-text);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select option:enabled:is(:hover, :focus-visible) {
+    background-color: var(--nv-accent-hover);
+  }
+}
+select option:disabled {
+  color: GrayText;
+}
+/* Forced colors suppress gradient arrows. */
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+  }
 }
 input[type="checkbox"],
 input[type="radio"],
@@ -129,11 +187,15 @@ progress {
 }
 input[type="color"] {
   height: 28px;
-  padding: 2px;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius);
   background: var(--nv-surface);
   vertical-align: middle;
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
 }
 button:focus-visible,
 select:focus-visible,

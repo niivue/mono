@@ -3,13 +3,22 @@ import NiiVue, { SHOW_RENDER } from '../src/index.ts'
 const gl1 = document.getElementById('gl1')
 
 const axisColorCheck = document.getElementById('axisColorCheck')
+const backgroundColor = document.getElementById('backgroundColor')
 const colormapSelect = document.getElementById('colormapSelect')
 const darkCheck = document.getElementById('darkCheck')
 const orientCheck = document.getElementById('orientCheck')
 const sliceType = document.getElementById('sliceType')
+const themeSelect = document.getElementById('themeSelect')
 const volumeSelect = document.getElementById('volumeSelect')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
+themeSelect.onchange = () => {
+  document.documentElement.style.colorScheme = themeSelect.value
+}
+if (!CSS.supports('color', 'light-dark(white, black)')) {
+  themeSelect.value = 'light'
+  themeSelect.disabled = true
+}
 orientCheck.onclick = async function () {
   nv1.isOrientCubeVisible = this.checked
   nv1.isOrientationTextVisible = this.checked
@@ -45,10 +54,19 @@ axisColorCheck.onclick = function () {
     : []
 }
 const nv1 = new NiiVue({
-  backgroundColor: [0.2, 0.2, 0.2, 1],
   isColorbarVisible: true,
   showRender: SHOW_RENDER.ALWAYS,
 })
+backgroundColor.oninput = () => {
+  const hex = backgroundColor.value
+  nv1.backgroundColor = [
+    parseInt(hex.slice(1, 3), 16) / 255,
+    parseInt(hex.slice(3, 5), 16) / 255,
+    parseInt(hex.slice(5, 7), 16) / 255,
+    1,
+  ]
+}
+backgroundColor.oninput()
 nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
 await nv1.attachToCanvas(gl1)
 for (const cmap of nv1.colormapNames('continuous')) {

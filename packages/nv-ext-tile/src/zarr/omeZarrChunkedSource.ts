@@ -42,6 +42,7 @@ import { copyStrided } from './copyStrided'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
+  type OmeZarrSpatialOrder,
   omeroActiveChannels,
 } from './omeZarr'
 import {
@@ -52,6 +53,7 @@ import {
   type OpenOmeZarrOptions,
   omeZarrFetchStore,
   omeZarrNiftiDatatype,
+  omeZarrVoxelToWorld,
   openOmeZarr,
 } from './omeZarrLoader'
 import {
@@ -69,6 +71,11 @@ export interface OmeZarrChunkedSourceOptions {
   channel?: number
   /** Timepoint read when a fetch states no `frame`. Defaults to the first. */
   timepoint?: number
+  /**
+   * Read regions in the store's own axis order, ignoring a 0.6 affine's
+   * reordering (2D slide tiles address stored x/y). Default false.
+   */
+  storedOrder?: boolean
 }
 
 /** A chunk read that may override the source's channel (slide tiles). */
@@ -91,6 +98,11 @@ export interface OmeZarrChunkedSource extends ChunkedVolumeSource {
   readonly zarr: OmeZarrSource
   /** The channel streamed: the one asked for, else the first active. */
   readonly channel: number
+  /**
+   * The stored spatial axis behind display x, y, z: the store's own order, or
+   * with a 0.6 affine the one that brings each voxel axis onto RAS.
+   */
+  readonly order: OmeZarrSpatialOrder
   /**
    * The store-level byte cache, when one was built for this source. Present
    * on {@link fetchOmeZarrChunkedSource} results with a non-zero budget, so a
@@ -120,13 +132,94 @@ export interface OmeZarrChunkedSource extends ChunkedVolumeSource {
 }
 
 /**
+ * How the streamed volume presents the store's spatial axes: the stored axis
+ * behind each of display x, y, z, whether it runs reversed, and the residual
+ * affine handed to core. Core places bricks as delivered, so a store affine
+ * (0.6) picks the order and flips that bring every voxel axis onto its nearest
+ * RAS world axis, leaving only rotation and translation in `affine`.
+ */
+interface Presentation {
+  order: OmeZarrSpatialOrder
+  /** Display axis c shows stored (by-name) axis perm[c]. */
+  perm: readonly number[]
+  flip: readonly boolean[]
+  /** `levels[0]` voxel -> world, row-major, micrometres; absent: diag(spacing). */
+  affine?: number[]
+}
+
+/** The 6 orderings of three axes. */
+const PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const
+
+function omeZarrPresentation(
+  source: OmeZarrSource,
+  storedOrder = false,
+): Presentation {
+  const { order, levels } = source
+  const voxelToWorld = storedOrder ? null : omeZarrVoxelToWorld(source)
+  if (!voxelToWorld)
+    return { order, perm: [0, 1, 2], flip: [false, false, false] }
+  const level0 = levels[0]
+  const byName = [order.x, order.y, order.z]
+  const strength = (p: readonly number[]) =>
+    Math.abs(
+      voxelToWorld[0][p[0]] * voxelToWorld[1][p[1]] * voxelToWorld[2][p[2]],
+    )
+  // Core re-derives the axis order from the residual affine (calculateRAS:
+  // column x takes its largest row, then column y the larger remaining row) and
+  // refuses any order but x, y, z, so keep only orders it reads back as is.
+  // Compare in float32, as core does: a 45 degree tie must fail here, before
+  // a replacing load clears the scene.
+  const kept = (p: readonly number[]) => {
+    const m = (r: number, c: number) =>
+      Math.abs(Math.fround(voxelToWorld[r][p[c]]))
+    return m(1, 0) <= m(0, 0) && m(2, 0) <= m(0, 0) && m(1, 1) > m(2, 1)
+  }
+  // Strongest first; the sort is stable, so ties keep table order.
+  const perm = PERMUTATIONS.filter(kept).sort(
+    (a, b) => strength(b) - strength(a),
+  )[0]
+  if (!perm)
+    throw new Error(
+      'OME-Zarr: affine is too oblique to stream (no voxel axis order puts ' +
+        'each axis nearest its own world axis)',
+    )
+  const flip = [0, 1, 2].map((r) => voxelToWorld[r][perm[r]] < 0)
+  // world = voxelToWorld * stored; stored[perm[c]] = flip ? n - 1 - shown[c] : shown[c]
+  const affine = new Array<number>(16).fill(0)
+  affine[15] = 1
+  for (let r = 0; r < 3; r++) {
+    affine[r * 4 + 3] = voxelToWorld[r][3]
+    for (let c = 0; c < 3; c++) {
+      const v = voxelToWorld[r][perm[c]]
+      affine[r * 4 + c] = flip[c] ? 0 - v : v // 0 - v: no -0
+      if (flip[c]) affine[r * 4 + 3] += v * (level0.dims[perm[c]] - 1)
+    }
+  }
+  return {
+    order: { x: byName[perm[0]], y: byName[perm[1]], z: byName[perm[2]] },
+    perm,
+    flip,
+    affine,
+  }
+}
+
+/**
  * Read one brick's voxel region from one pyramid level: clamp the requested
  * display-space region to the level's extent, slice the store over its own
- * declared axes, and lay the block out x-fastest, zero-padded back up to the
- * full `texDims` where the region runs past the array bounds.
+ * declared axes (reversed where the presentation flips one), and lay the block
+ * out x-fastest, zero-padded back up to the full `texDims` where the region
+ * runs past the array bounds.
  */
 async function readLevelRegion(
   source: OmeZarrSource,
+  shown: Presentation,
   channel: number,
   timepoint: number,
   req: ChunkedVolumeFetch,
@@ -142,22 +235,30 @@ async function readLevelRegion(
         `(source has ${source.levels.length})`,
     )
   }
-  const level = source.levels[levelIndex]
   const array = source.arrays[levelIndex]
   const [sx, sy, sz] = texDims
   const [x0, y0, z0] = texOrigin
   const expectedBytes = sx * sy * sz * bytesPerVoxel
+  const { indices } = source
+  const { order, flip } = shown
+  const extent = (position: number) =>
+    position < 0 ? 1 : array.shape[indices.spatial[position]]
+  const nx = extent(order.x)
+  const ny = extent(order.y)
+  const nz = extent(order.z)
 
   // Clamp to the level's real extent; the remainder zero-pads (out-of-bounds
   // voxels hold the fill value 0, matching zarr's own convention).
-  const rx = Math.min(x0 + sx, level.dims[0]) - x0
-  const ry = Math.min(y0 + sy, level.dims[1]) - y0
-  const rz = Math.min(z0 + sz, level.dims[2]) - z0
+  const rx = Math.min(x0 + sx, nx) - x0
+  const ry = Math.min(y0 + sy, ny) - y0
+  const rz = Math.min(z0 + sz, nz) - z0
   if (rx <= 0 || ry <= 0 || rz <= 0) {
     return new Uint8Array(expectedBytes)
   }
 
-  const { indices, order } = source
+  // A flipped axis shows stored index n - 1 - i at display index i.
+  const span = (lo: number, count: number, n: number, reversed: boolean) =>
+    reversed ? zarr.slice(n - lo - count, n - lo) : zarr.slice(lo, lo + count)
   const selection = array.shape.map((_extent, axis) => {
     if (axis === indices.channel) {
       return channel
@@ -170,12 +271,12 @@ async function readLevelRegion(
       return 0
     }
     if (position === order.x) {
-      return zarr.slice(x0, x0 + rx)
+      return span(x0, rx, nx, flip[0])
     }
     if (position === order.y) {
-      return zarr.slice(y0, y0 + ry)
+      return span(y0, ry, ny, flip[1])
     }
-    return zarr.slice(z0, z0 + rz)
+    return span(z0, rz, nz, flip[2])
   })
 
   const block = await zarr.get(array, selection, { signal: req.signal })
@@ -187,15 +288,17 @@ async function readLevelRegion(
   const strideX = stride[order.x]
   const strideY = stride[order.y]
   const strideZ = order.z < 0 ? 0 : stride[order.z]
+  // Reversed axes step backwards; a negative stride also fails the fast path.
+  const steps = [strideX, strideY, strideZ].map((s, a) => (flip[a] ? -s : s))
 
   // Fast path: full-coverage read already in x-fastest order.
   if (
     rx === sx &&
     ry === sy &&
     rz === sz &&
-    strideX === 1 &&
-    strideY === rx &&
-    (rz === 1 || strideZ === rx * ry)
+    steps[0] === 1 &&
+    steps[1] === rx &&
+    (rz === 1 || steps[2] === rx * ry)
   ) {
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     if (bytes.byteLength !== expectedBytes) {
@@ -209,7 +312,12 @@ async function readLevelRegion(
 
   const out = allocTypedArrayLike(data, sx * sy * sz)
   const assembleStart = performance.now()
-  copyStrided(out, data, [rx, ry, rz], [strideX, strideY, strideZ], sx, sx * sy)
+  // Reversed axes start from the block's far end.
+  const base =
+    (flip[0] ? (rx - 1) * strideX : 0) +
+    (flip[1] ? (ry - 1) * strideY : 0) +
+    (flip[2] ? (rz - 1) * strideZ : 0)
+  copyStrided(out, data, [rx, ry, rz], steps, sx, sx * sy, base)
   recordChunkPhase('assemble', performance.now() - assembleStart, expectedBytes)
   return new Uint8Array(out.buffer, out.byteOffset, expectedBytes)
 }
@@ -242,18 +350,33 @@ export function omeZarrChunkedSource(
   checkOmeZarrIndex('channel', channel, source.channelCount)
   const timepoint = options.timepoint ?? 0
   checkOmeZarrIndex('timepoint', timepoint, source.timepointCount)
+  const shown = omeZarrPresentation(source, options.storedOrder)
+  const { perm, affine } = shown
+  // A scanner affine may scale as well as rotate: spacing follows its columns.
+  const stretch = [0, 1, 2].map((c) =>
+    affine
+      ? Math.hypot(affine[c], affine[4 + c], affine[8 + c]) /
+        source.levels[0].spacingUm[perm[c]]
+      : 1,
+  )
 
   return {
     zarr: source,
     channel,
+    order: shown.order,
     frames: source.timepointCount,
     revision: structureRevision(source),
     datatypeCode,
     xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
+    affine,
     levels: source.levels.map((level) => ({
       level: level.datasetIndex,
-      shape: [level.dims[0], level.dims[1], level.dims[2]],
-      spacing: [level.spacingUm[0], level.spacingUm[1], level.spacingUm[2]],
+      shape: perm.map((p) => level.dims[p]) as [number, number, number],
+      spacing: perm.map((p, c) => level.spacingUm[p] * stretch[c]) as [
+        number,
+        number,
+        number,
+      ],
     })),
     async fetchChunk(req: ChunkedVolumeFetch): Promise<Uint8Array> {
       if (req.bytesPerVoxel !== bytesPerVoxel) {
@@ -271,7 +394,7 @@ export function omeZarrChunkedSource(
       checkOmeZarrIndex('channel', c, source.channelCount)
       return timeChunkPhaseAsync(
         'read',
-        () => readLevelRegion(source, c, frame, req),
+        () => readLevelRegion(source, shown, c, frame, req),
         expected,
       )
     },

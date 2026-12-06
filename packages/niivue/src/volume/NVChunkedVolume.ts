@@ -11,6 +11,7 @@ import type {
   VolumeSourceDescriptor,
 } from '@/NVTypes'
 import { chunkRegions, regionKey } from '@/view/chunkStackFuse'
+import { chunkedDisplayKey } from '@/volume/orientChunked'
 import type {
   BudgetPlan,
   BudgetPlanContext,
@@ -543,6 +544,10 @@ export class NVChunkedVolume {
   // means "tried and cannot" (too large, or an unsupported datatype), so a
   // repeat call does not re-fetch the coarse level.
   private floorVolume: NVImage | null = null
+  /** `chunkedDisplayKey` of the floor at the last `_syncDisplay`. */
+  private floorDisplayKey: string | null = null
+  /** Every floor this handle built (one per frame), to recognise its own. */
+  private readonly builtFloors = new WeakSet<NVImage>()
   private floorBuilt = false
   /** The first floor build, while in flight: a frame switch waits for it. */
   private floorPending: Promise<NVImage | null> | null = null
@@ -615,7 +620,6 @@ export class NVChunkedVolume {
     this.focusFrac = Array.isArray(this.o.focus)
       ? [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
       : [0.5, 0.5, 0.5]
-    host._registerChunkedVolume(this)
     this.onLocationChange = () => this.handleLocationChange()
     this.onViewChange = (e) => this.handleViewChange(e)
     this.onLightingChange = (e) => this.handleLightingChange(e)
@@ -634,6 +638,7 @@ export class NVChunkedVolume {
     this.volume = createStreamingNVImage({
       shape: finest.shape,
       spacing: finest.spacing,
+      affine: source.affine,
       datatypeCode: source.datatypeCode,
       xyztUnits: source.xyztUnits,
       calMin: windowOr(options.calMin, 0),
@@ -652,6 +657,9 @@ export class NVChunkedVolume {
       throw new Error('createStreamingNVImage did not assign an id')
     }
     this.volumeId = volumeId
+    // Registered once the volume exists: createStreamingNVImage may throw (an
+    // unsupported affine), and the host walks every handle's `volume`.
+    host._registerChunkedVolume(this)
     this.volume.chunkPlan = this.plan
     this.volume.pickSampler = this.buildPickSampler()
     this.read = createSourceRegionReader(source, {
@@ -885,11 +893,14 @@ export class NVChunkedVolume {
       )
     this.floorVolume = staged.floor
     if (!old) return
-    // Only the floor this volume owns on the view (or has queued for it);
-    // another base keeps its own.
+    // Only a floor this volume built (any frame: a superseded upload can leave
+    // an older one installed) on the view, or queued for it; another base,
+    // a custom floor or a clear keeps its own.
+    const base = this.host._baseCoarseFloor
+    const queued = this.host._queuedCoarseFloor?.floor
     if (
-      this.host._baseCoarseFloor === old ||
-      this.host._queuedCoarseFloor?.floor === old
+      (base && this.builtFloors.has(base)) ||
+      (queued && this.builtFloors.has(queued))
     )
       this.host._queueBaseCoarseFloor(staged.floor, (set, replaced) => {
         this.floorSet = { set, replaced }
@@ -944,6 +955,49 @@ export class NVChunkedVolume {
   }
 
   /**
+   * @internal Copy the scene volume's display settings (window, colormaps) to
+   * this handle (the pick sampler reads calMin) and to the coarse floor. Runs
+   * at the start of each host update pass; true when the floor's settings
+   * changed, so the host re-bakes its base
+   * floor in place once no install is in flight (key-checked: a floor that
+   * is not the base, or already matches, costs nothing).
+   */
+  _syncDisplay(): boolean {
+    // By the shared source, as adoptSceneId: the scene may have renamed an id.
+    const scene = this.host.volumes?.find(
+      (v) => v.chunkSource === this.volume.chunkSource,
+    )
+    if (!scene || scene === this.volume) return false
+    // The display fields the bricks bake (chunkedDisplayKey), so the floor
+    // draws as they do: window, colormaps and their revisions, label table,
+    // hidden and selected labels.
+    const display = {
+      calMin: scene.calMin,
+      calMax: scene.calMax,
+      calMinNeg: scene.calMinNeg,
+      calMaxNeg: scene.calMaxNeg,
+      colormap: scene.colormap,
+      colormapNegative: scene.colormapNegative,
+      colormapType: scene.colormapType,
+      colormapLabel: scene.colormapLabel,
+      hiddenLabels: scene.hiddenLabels,
+      selectedLabels: scene.selectedLabels,
+      isColormapInverted: scene.isColormapInverted,
+    }
+    Object.assign(this.volume, display)
+    const floor = this.floorVolume
+    if (!floor) return false
+    Object.assign(floor, display)
+    // Against the key of the last sync, not field equality: it sees colormap
+    // revisions (a colormap replaced under its name changes no field) and
+    // stable NaN bounds.
+    const key = chunkedDisplayKey(floor)
+    const changed = key !== this.floorDisplayKey
+    this.floorDisplayKey = key
+    return changed
+  }
+
+  /**
    * Install this volume's coarse floor as the host's base floor (fetching and
    * building it on first call, then reusing it), and return whether a floor is
    * now installed. Called by {@link init}; call it again after an ADDITIVE
@@ -967,6 +1021,9 @@ export class NVChunkedVolume {
       this.floorPending = null
     }
     if (this.disposed) return false
+    // Bake it with the scene's current display (a label hidden while it was
+    // fetching), not the settings it was built with.
+    this._syncDisplay()
     // A frame switch commits only between installs (see _setSourceFrame).
     await this.host._setBaseCoarseFloor(this.floorVolume, (set, replaced) => {
       this.floorSet = { set, replaced }
@@ -997,6 +1054,10 @@ export class NVChunkedVolume {
     let dims: Vec3i = [0, 0, 0]
     let slope = 1
     let inter = 0
+    let invOf: mat4 | null = null
+    let mm2frac: mat4 | null = null
+    const mm = vec3.create()
+    const frac = vec3.create()
     return (x: number, y: number, z: number): number => {
       const floor = this.floorVolume
       if (!floor?.img) return 0
@@ -1007,22 +1068,25 @@ export class NVChunkedVolume {
         slope = floor.hdr.scl_slope || 1
         inter = floor.hdr.scl_inter || 0
       }
-      const min = vol.extentsMin
-      const max = vol.extentsMax
-      if (!img || !min || !max) return 0
-      // The floor is drawn stretched over the streamed volume's box (both
-      // renderers sample it with the volume's own texture coordinates), so
-      // normalize mm the same way rather than by the coarse level's own extents.
-      // The streaming affine is diag(spacing) in RAS, so the stored voxel order
-      // is already RAS: index straight into the fetched coarse level.
-      const mm = [x, y, z]
+      // The floor is drawn stretched over the streamed volume (both renderers
+      // sample it with the volume's own texture coordinates), so map mm to that
+      // texture fraction through the inverse frac2mm: correct for a rotated
+      // affine, where the world extents are only a bounding box. Bricks arrive
+      // in RAS order, so the fraction indexes the coarse level directly.
+      const f2m = vol.frac2mm as mat4 | undefined
+      if (!img || !f2m) return 0
+      if (f2m !== invOf) {
+        invOf = f2m
+        mm2frac = mat4.invert(mat4.create(), f2m)
+      }
+      if (!mm2frac) return 0
+      vec3.set(mm, x, y, z) // runs per ray step: no allocation
+      vec3.transformMat4(frac, mm, mm2frac)
       let idx = 0
       let stride = 1
       for (let i = 0; i < 3; i++) {
-        if (dims[i] < 1) return 0
-        const f = (mm[i] - min[i]) / (max[i] - min[i] || 1)
-        if (!(f >= 0 && f <= 1)) return 0
-        idx += Math.min(dims[i] - 1, Math.floor(f * dims[i])) * stride
+        if (dims[i] < 1 || !(frac[i] >= 0 && frac[i] <= 1)) return 0
+        idx += Math.min(dims[i] - 1, Math.floor(frac[i] * dims[i])) * stride
         stride *= dims[i]
       }
       const value = img[idx] * slope + inter
@@ -1545,6 +1609,7 @@ export class NVChunkedVolume {
         name: `${this.volume.name} floor`,
         id: `${this.volumeId}:floor`,
       })
+      this.builtFloors.add(floor)
       floor.img = toVoxelView(bytes, Ctor, bytesPerVoxel, voxels)
       // The floor IS the whole volume at its coarsest level, so it is the best
       // window sample available and it costs no extra fetch.
@@ -1784,13 +1849,14 @@ export class NVChunkedVolume {
 
   private applyRenderCentering(): void {
     if (this.o.renderCentering !== 'pivot') return
-    const min = this.volume.extentsMin
-    const max = this.volume.extentsMax
-    if (!min || !max) return
-    this.host.renderPivotMM = vec3.fromValues(
-      min[0] + this.focusFrac[0] * (max[0] - min[0]),
-      min[1] + this.focusFrac[1] * (max[1] - min[1]),
-      min[2] + this.focusFrac[2] * (max[2] - min[2]),
+    // focusFrac is a texture fraction: frac2mm places it on a rotated grid too,
+    // where the world extents are only a bounding box.
+    const f2m = this.volume.frac2mm as mat4 | undefined
+    if (!f2m) return
+    this.host.renderPivotMM = vec3.transformMat4(
+      vec3.create(),
+      this.focusFrac,
+      f2m,
     )
   }
 }

@@ -264,6 +264,101 @@ describe('omeZarrChunkedSource', () => {
     }
   })
 
+  test('presents a 0.6 affine store in RAS order, flipping where needed', async () => {
+    // zyx z=2 y=3 x=4 mm voxels; the affine sends stored z to -R, x to A and
+    // y to S, so display x is stored z reversed, y is stored x, z stored y.
+    const store = new Map<string, Uint8Array>()
+    store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
+    const axes = ZYX_AXES.map((a) => ({ ...a, unit: 'millimeter' }))
+    store.set(
+      '/.zattrs',
+      jsonBytes({
+        ome: {
+          version: '0.6',
+          multiscales: [
+            {
+              coordinateSystems: [
+                // k, j, i: intrinsic axes map to x, y, z by position.
+                {
+                  name: 'intrinsic',
+                  axes: axes.map((a, i) => ({ ...a, name: 'kji'[i] })),
+                },
+                { name: 'scanner', axes },
+              ],
+              datasets: [
+                {
+                  path: '0',
+                  coordinateTransformations: [
+                    {
+                      type: 'sequence',
+                      input: { path: '0' },
+                      output: { name: 'intrinsic' },
+                      transformations: [
+                        { type: 'scale', scale: [1, 1, 1] },
+                        { type: 'translation', translation: [0, 0, 0] },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              coordinateTransformations: [
+                {
+                  type: 'affine',
+                  input: { name: 'intrinsic' },
+                  output: { name: 'scanner' },
+                  // rows world z, y, x; columns intrinsic z, y, x, 1
+                  affine: [
+                    [0, 1, 0, 0],
+                    [0, 0, 1, 0],
+                    [-1, 0, 0, 5],
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+    const data = new Uint16Array(2 * 3 * 4)
+    for (let i = 0; i < data.length; i++) {
+      data[i] =
+        Math.floor(i / 12) * 100 + (Math.floor(i / 4) % 3) * 10 + (i % 4)
+    }
+    store.set('/0/.zarray', zarray([2, 3, 4], [2, 3, 4], '<u2'))
+    store.set('/0/0.0.0', new Uint8Array(data.buffer))
+
+    const opened = await openOmeZarr(store)
+    // Slide workers read tiles in stored order, whatever the affine says.
+    expect(
+      omeZarrChunkedSource(opened, { storedOrder: true }).levels[0].shape,
+    ).toEqual([4, 3, 2])
+    const source = omeZarrChunkedSource(opened)
+    expect(source.levels[0].shape).toEqual([2, 4, 3])
+    // R = -1000 * (1 - x) + 5000
+    // biome-ignore format: 4x4 matrix
+    expect(source.affine).toEqual([
+      1000, 0, 0, 4000,
+      0, 1000, 0, 0,
+      0, 0, 1000, 0,
+      0, 0, 0, 1,
+    ])
+    // Runs one voxel past x, so the flipped clamp is exercised too.
+    const out = voxels(
+      await source.fetchChunk({
+        levelIndex: 0,
+        texOrigin: [1, 0, 0],
+        texDims: [2, 4, 3],
+        bytesPerVoxel: 2,
+      }),
+    )
+    for (let z = 0; z < 3; z++) {
+      for (let y = 0; y < 4; y++) {
+        expect(out[y * 2 + z * 8]).toBe(z * 10 + y) // stored z = 1 - 1
+        expect(out[1 + y * 2 + z * 8]).toBe(0)
+      }
+    }
+  })
+
   test('validates its inputs before any read', async () => {
     const opened = await openOmeZarr(makeTczyxStore())
     expect(() => omeZarrChunkedSource(opened, { channel: 2 })).toThrow(

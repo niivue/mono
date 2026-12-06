@@ -448,13 +448,18 @@ describe('NVChunkedVolume id + plan-swap routing', () => {
 
   test('an explicit id the scene already uses follows the suffixed scene id', async () => {
     // The scene keeps ids unique (NVModel.addVolume) and stores a shallow copy.
-    const volumes: NVImage[] = [{ name: 'other', id: 'shared' } as NVImage]
+    const volumes: NVImage[] = [
+      { name: 'other', id: 'shared', calMin: 1, calMax: 50 } as NVImage,
+    ]
+    let mgr: NVChunkedVolume | null = null
     const host = makeHost(async () => {}, {
       volumes,
       addVolume: async (vol: NVImage) => {
         const copy = { ...vol }
         assignUniqueVolumeIds([copy], volumes)
         volumes.push(copy)
+        // addVolume's GPU update syncs windows before init adopts the new id.
+        mgr?._syncDisplay()
       },
       addEventListener: () => {},
       removeEventListener: () => {},
@@ -462,14 +467,15 @@ describe('NVChunkedVolume id + plan-swap routing', () => {
       _updateGLChanged: async () => {},
       isDestroyed: false,
     })
-    const mgr = new NVChunkedVolume(host, mgrSource, {
+    mgr = new NVChunkedVolume(host, mgrSource, {
       radius: 16,
       id: 'shared',
-      calMin: 0,
-      calMax: 1,
+      calMin: 30,
+      calMax: 150,
       coarseFloor: false,
     })
     await mgr.init()
+    expect(mgr.volume.calMin).toBe(30) // not the other volume's window
     expect(volumes[1].id).toBe('shared-2')
     expect(mgr.id).toBe('shared-2')
     expect(mgr.volume.id).toBe('shared-2')

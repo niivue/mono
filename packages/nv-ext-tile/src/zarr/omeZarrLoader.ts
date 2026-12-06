@@ -30,6 +30,7 @@ import {
   channelColormapsFor,
   channelVolumeFile,
   NiiDataType,
+  omeLengthToMicrons,
 } from '@niivue/niivue'
 import * as zarr from '@niivue/zarrita-rs/inline'
 import { rangeReplyError, refuseReply, slideFetch } from '../rangeFetch'
@@ -569,13 +570,47 @@ export function defaultOmeZarrLevel(
 }
 
 /**
+ * `levels[levelIndex]` voxel [x, y, z] (display order) -> world micrometres, as 3 rows
+ * of 4, from the store's 0.6 affine ({@link OmeZarrInfo.affine}), with the
+ * level's scale and translation folded in. Null without an affine or for a 2D
+ * image.
+ */
+export function omeZarrVoxelToWorld(
+  source: OmeZarrSource,
+  levelIndex = 0,
+): number[][] | null {
+  const { info, order, levels } = source
+  if (!info.affine || order.z < 0) return null
+  const level = levels[levelIndex]
+  const dataset = info.datasets[level.datasetIndex]
+  const axisIndex = [order.x, order.y, order.z].map(
+    (position) => source.indices.spatial[position],
+  )
+  // Intrinsic position (um) = index * spacing + the dataset's translation.
+  // Signed: the length helper rejects negatives, so convert the unit alone.
+  const shift = axisIndex.map(
+    (a) =>
+      (dataset.translation?.[a] ?? 0) *
+      (omeLengthToMicrons(1, source.axes[a].unit ?? undefined) || 1),
+  )
+  const s = level.spacingUm
+  return info.affine.map((row) => [
+    row[0] * s[0],
+    row[1] * s[1],
+    row[2] * s[2],
+    row[3] + row[0] * shift[0] + row[1] * shift[1] + row[2] * shift[2],
+  ])
+}
+
+/**
  * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`, placed
  * as `createStreamingNVImage` places the streamed volume: level 0 voxel i
- * centred at i * spacing (affine diag(spacing)). A coarser level covers the
- * same box, [-0.5, n0 - 0.5] * s0 per axis, so its voxel size is the level-0
- * extent over its shape. Pass `level0` for a coarser level; without it the
- * level is its own level 0 and `spacingUm` is its spacing (otherwise unused).
- * OME-NGFF translations are ignored, as on the streamed path.
+ * centred at i * spacing (affine diag(spacing)), or by `voxelToWorld`
+ * when the store states an affine. A coarser level covers the same box,
+ * [-0.5, n0 - 0.5] * s0 per axis, so its voxel size is the level-0 extent over
+ * its shape. Pass `level0` for a coarser level; without it the level is its
+ * own level 0 and `spacingUm` is its spacing (otherwise unused). Without an
+ * affine, OME-NGFF translations are ignored, as on the streamed path.
  */
 export function omeZarrChannelFile(
   dims: readonly [number, number, number],
@@ -587,7 +622,17 @@ export function omeZarrChannelFile(
     dims: readonly [number, number, number]
     spacingUm: readonly [number, number, number]
   } = { dims, spacingUm },
+  /** This level's voxel -> world um (a 0.6 store affine); wins over `level0`. */
+  voxelToWorld?: number[][] | null,
 ): File {
+  if (voxelToWorld) {
+    // Spacing = the affine's column lengths, so a scanner scale reaches pixDims.
+    const spacing = [0, 1, 2].map((c) =>
+      Math.hypot(voxelToWorld[0][c], voxelToWorld[1][c], voxelToWorld[2][c]),
+    ) as [number, number, number]
+    const affine = [...voxelToWorld.flat(), 0, 0, 0, 1]
+    return channelVolumeFile(dims, spacing, datatypeCode, img, name, affine)
+  }
   const s0 = level0.spacingUm
   const spacing = dims.map((n, a) => (s0[a] * level0.dims[a]) / n) as [
     number,
@@ -741,6 +786,9 @@ export async function omeZarrVolumesFrom(
         img,
         display.name,
         source.levels[0],
+        // A store affine places the level by its own scale and translation;
+        // without one, every level shares level 0's box.
+        omeZarrVoxelToWorld(source, level),
       ),
       // Only 'all' loads inactive channels; requested ones always show.
       visible: options.channels !== 'all' || display.visible,

@@ -82,10 +82,27 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
 - Dtypes: (u)int8, (u)int16, (u)int32, float32, float64.
 - Voxel spacing from each dataset's `scale` transform, converted to
   MICROMETRES via the axis `unit` (shared `omeLengthToMicrons`; an unstated
-  unit is already micrometres, OME's default). Placement matches the streamed
+  unit is already micrometres, OME's default; no `scale` is one axis unit,
+  the spec's identity). Placement matches the streamed
   volume: level 0 voxel i centred at i * spacing; a coarser level covers the
   same box (voxel size = level 0 extent / level shape), so every channel and
-  level of a dataset shares one world position. `translation` is ignored.
+  level of a dataset shares one world position. `translation` is ignored
+  unless a 0.6 affine places the volume (below).
+- NGFF 0.6 (released 2026-09): axes from the intrinsic coordinate system, `sequence`
+  transforms expanded. A multiscale `affine` from intrinsic to a system whose
+  spatial axes are named `x`, `y`, `z` places the volume: those axes are read
+  as RAS+ (NIfTI scanner space), a NiiVue convention since 0.6 states no
+  anatomical orientation. Then `translation` counts. Coefficients are
+  converted to micrometres by each axis unit; intrinsic x, y, z are matched by
+  name, else by position. The homogeneous (M+1)x(N+1) form is accepted. An
+  affine whose time or channel terms move the volume is skipped with a
+  warning (the store still opens). Voxel spacing is the composed affine's
+  column lengths. The streamed source
+  reorders and flips axes so bricks arrive in RAS order and core gets only the
+  residual rotation; the whole-level loader passes the affine as is. A coarser
+  whole level is placed by its own scale and translation; streamed coarse
+  levels still share level 0's box. Other
+  transform types (`rotation`, `mapAxis`, ...) are not read.
 
 ## What throws
 
@@ -96,6 +113,8 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
 - int64/uint64 and non-numeric dtypes (NIfTI has no lossless home for them).
 - Out-of-range channel, timepoint or level requests, validated before any
   chunk is fetched.
+- Streaming only: an affine so oblique that no voxel axis order puts each axis
+  nearest its own RAS axis.
 
 ## Channel display: the omero block
 

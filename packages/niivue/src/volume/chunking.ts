@@ -807,6 +807,30 @@ export function chunkVolumeMultiLOD(
   // Map a common-grid span [originC, originC+sizeC] into level ℓ's grid and emit
   // a brick: world placement stays common-grid (voxelOrigin/voxelDims), the
   // texture/halo/fetch fields are level-grid.
+  // Largest texture extent (data + halo faces, as `emitBrick` computes it) of
+  // the cells `stride` wide cut from common span [lo, lo + size) on axis `a`.
+  const axisNeed = (
+    a: number,
+    level: number,
+    lo: number,
+    size: number,
+    stride: number,
+  ): number => {
+    const ld = levelDims[level]
+    const scale = ld[a] / commonDims[a]
+    let need = 0
+    for (let start = 0; start < size; start += stride) {
+      const loL = Math.max(0, Math.floor((lo + start) * scale))
+      const end = lo + Math.min(size, start + stride)
+      const hiL = Math.min(ld[a], Math.ceil(end * scale))
+      const dataL = Math.max(1, hiL - loL)
+      const hLow = loL > 0 ? halo[a] : 0
+      const hHigh = loL + dataL < ld[a] ? halo[a] : 0
+      need = Math.max(need, dataL + hLow + hHigh)
+    }
+    return need
+  }
+
   const emitBrick = (
     originC: Vec3i,
     sizeC: Vec3i,
@@ -852,26 +876,6 @@ export function chunkVolumeMultiLOD(
   // refine); the brick count is small and each brick is bounded by `deviceLimit`,
   // so the plan's bytes are bounded by `count * deviceLimit^3 * 8`.
   if (options.gridDims) {
-    // Largest texture extent any brick on this axis would need, computed the
-    // same way `emitBrick` does (common box -> level box, plus the halo faces).
-    const axisNeed = (a: number, count: number): number => {
-      const ld = levelDims[minLevel]
-      const scale = ld[a] / commonDims[a]
-      const stride = Math.ceil(commonDims[a] / count)
-      let need = 0
-      for (let i = 0; i < count; i++) {
-        const originC = i * stride
-        const sizeC = Math.min(stride, commonDims[a] - originC)
-        if (sizeC <= 0) break
-        const loL = Math.max(0, Math.floor(originC * scale))
-        const hiL = Math.min(ld[a], Math.ceil((originC + sizeC) * scale))
-        const dataL = Math.max(1, hiL - loL)
-        const hLow = loL > 0 ? halo[a] : 0
-        const hHigh = loL + dataL < ld[a] ? halo[a] : 0
-        need = Math.max(need, dataL + hLow + hHigh)
-      }
-      return need
-    }
     const grid: Vec3i = [1, 1, 1]
     const stride: Vec3i = [1, 1, 1]
     for (let a = 0; a < 3; a++) {
@@ -888,7 +892,13 @@ export function chunkVolumeMultiLOD(
       // that keeps every brick correct, so grow this axis until it does.
       while (
         count < levelDims[minLevel][a] &&
-        axisNeed(a, count) > deviceLimit
+        axisNeed(
+          a,
+          minLevel,
+          0,
+          commonDims[a],
+          Math.ceil(commonDims[a] / count),
+        ) > deviceLimit
       ) {
         count++
       }
@@ -946,32 +956,60 @@ export function chunkVolumeMultiLOD(
     return adjacent === 1 && overlapping === 2
   }
 
-  // Split a brick's common-grid box into octants (same ceil-halving as the
-  // octree) and emit each one finer level into `out`.
-  const splitBrick = (d: VolumeChunkDesc, out: VolumeChunkDesc[]): void => {
-    const newLevel = Math.max(0, (d.sourceLevel ?? 0) - 1)
-    for (let oz = 0; oz < 2; oz++) {
-      for (let oy = 0; oy < 2; oy++) {
-        for (let ox = 0; ox < 2; ox++) {
+  // Split a common-grid box into its children one level finer: ceil-halve each
+  // axis except one already under half the box's longest (in child-level
+  // voxels). Bricks stay near cubic, so a remainder root (the 28-slice top of a
+  // 540-slice level under 512-slice roots) refines in x/y without being cut into
+  // 7-slice slabs; a cubic box splits into octants as before. An axis is cut into
+  // more parts only when a child's fetch (rounded level interval plus halos)
+  // would exceed `deviceLimit`: on a pyramid that shrinks unevenly per axis, an
+  // unsplit axis can outgrow the texture, and emitBrick would clamp the fetch.
+  const forEachChild = (
+    originC: Vec3i,
+    sizeC: Vec3i,
+    childLevel: number,
+    visit: (childOrigin: Vec3i, childSize: Vec3i) => void,
+  ): void => {
+    const ld = levelDims[childLevel]
+    const extent = [0, 1, 2].map((a) => (sizeC[a] * ld[a]) / commonDims[a])
+    const longest = Math.max(extent[0], extent[1], extent[2])
+    const step: Vec3i = [0, 0, 0]
+    const parts: Vec3i = [1, 1, 1]
+    for (let a = 0; a < 3; a++) {
+      let n = sizeC[a] > 1 && extent[a] * 2 >= longest ? 2 : 1
+      while (
+        n < sizeC[a] &&
+        axisNeed(a, childLevel, originC[a], sizeC[a], Math.ceil(sizeC[a] / n)) >
+          deviceLimit
+      )
+        n++
+      step[a] = Math.ceil(sizeC[a] / n)
+      // A ceil step can leave the last parts empty (9 voxels in 4 parts).
+      parts[a] = Math.ceil(sizeC[a] / step[a])
+    }
+    for (let oz = 0; oz < parts[2]; oz++) {
+      for (let oy = 0; oy < parts[1]; oy++) {
+        for (let ox = 0; ox < parts[0]; ox++) {
           const off = [ox, oy, oz]
           const childOrigin: Vec3i = [0, 0, 0]
           const childSize: Vec3i = [0, 0, 0]
-          let empty = false
           for (let a = 0; a < 3; a++) {
-            const half = Math.ceil(d.voxelDims[a] / 2)
-            const start = off[a] === 0 ? 0 : half
-            const extent = Math.min(half, d.voxelDims[a] - start)
-            if (extent <= 0) {
-              empty = true
-              break
-            }
-            childOrigin[a] = d.voxelOrigin[a] + start
-            childSize[a] = extent
+            const start = off[a] * step[a]
+            childOrigin[a] = originC[a] + start
+            childSize[a] = Math.min(step[a], sizeC[a] - start)
           }
-          if (!empty) emitBrick(childOrigin, childSize, newLevel, out)
+          visit(childOrigin, childSize)
         }
       }
     }
+  }
+
+  // Split a brick into its children (see `forEachChild`), each one level finer.
+  const splitBrick = (d: VolumeChunkDesc, out: VolumeChunkDesc[]): void => {
+    const newLevel = Math.max(0, (d.sourceLevel ?? 0) - 1)
+    forEachChild(d.voxelOrigin, d.voxelDims, newLevel, (o, sz) =>
+      emitBrick(o, sz, newLevel, out),
+    )
   }
 
   // Enforce a 2:1 BALANCED octree: repeatedly split any brick that has a
@@ -1092,8 +1130,33 @@ export function chunkVolumeMultiLOD(
     for (let a = 0; a < 3; a++) {
       const scale = commonDims[a] / levelDims[maxLevel][a] // common voxels / level voxel
       rootSpan[a] = Math.max(1, Math.round(cellEdge * rootScale * scale))
+      // Rounding can leave a root one level voxel past the texture (halos too).
+      while (
+        rootSpan[a] > 1 &&
+        axisNeed(a, maxLevel, 0, commonDims[a], rootSpan[a]) > deviceLimit
+      )
+        rootSpan[a]--
     }
     return rootSpan
+  }
+
+  // Visit the root boxes tiling the common grid at `rootScale`.
+  const forEachRoot = (
+    rootScale: number,
+    visit: (originC: Vec3i, sizeC: Vec3i) => void,
+  ): void => {
+    const rootSpan = rootSpanOf(rootScale)
+    for (let z = 0; z < commonDims[2]; z += rootSpan[2])
+      for (let y = 0; y < commonDims[1]; y += rootSpan[1])
+        for (let x = 0; x < commonDims[0]; x += rootSpan[0])
+          visit(
+            [x, y, z],
+            [
+              Math.min(rootSpan[0], commonDims[0] - x),
+              Math.min(rootSpan[1], commonDims[1] - y),
+              Math.min(rootSpan[2], commonDims[2] - z),
+            ],
+          )
   }
 
   // Recursive octree: a node at `level` covers a common-grid box. If a finer
@@ -1120,43 +1183,11 @@ export function chunkVolumeMultiLOD(
         emitBrick(originC, sizeC, level, chunks)
         return
       }
-      for (let oz = 0; oz < 2; oz++) {
-        for (let oy = 0; oy < 2; oy++) {
-          for (let ox = 0; ox < 2; ox++) {
-            const off = [ox, oy, oz]
-            const childOrigin: Vec3i = [0, 0, 0]
-            const childSize: Vec3i = [0, 0, 0]
-            let empty = false
-            for (let a = 0; a < 3; a++) {
-              const half = Math.ceil(sizeC[a] / 2)
-              const start = off[a] === 0 ? 0 : half
-              const extent = Math.min(half, sizeC[a] - start)
-              if (extent <= 0) {
-                empty = true
-                break
-              }
-              childOrigin[a] = originC[a] + start
-              childSize[a] = extent
-            }
-            if (!empty) subdivide(childOrigin, childSize, level - 1)
-          }
-        }
-      }
+      forEachChild(originC, sizeC, level - 1, (o, sz) =>
+        subdivide(o, sz, level - 1),
+      )
     }
-    const rootSpan = rootSpanOf(rootScale)
-    for (let z = 0; z < commonDims[2]; z += rootSpan[2]) {
-      for (let y = 0; y < commonDims[1]; y += rootSpan[1]) {
-        for (let x = 0; x < commonDims[0]; x += rootSpan[0]) {
-          const originC: Vec3i = [x, y, z]
-          const sizeC: Vec3i = [
-            Math.min(rootSpan[0], commonDims[0] - x),
-            Math.min(rootSpan[1], commonDims[1] - y),
-            Math.min(rootSpan[2], commonDims[2] - z),
-          ]
-          subdivide(originC, sizeC, maxLevel)
-        }
-      }
-    }
+    forEachRoot(rootScale, (o, sz) => subdivide(o, sz, maxLevel))
     return balanced ? balance(chunks, floor) : chunks
   }
 
@@ -1231,48 +1262,40 @@ export function chunkVolumeMultiLOD(
     corner[a] = c < commonDims[a] - c ? commonDims[a] : 0
   }
   const covers = minDetail > 0 && distanceToBox(corner, [0, 0, 0]) <= radius
-  // The lattice at floor `f` (the nodes overlapping `b`, all when omitted, by
-  // `intersectsBounds`' test per axis) is a product of per-axis segments, so
-  // its brick count and a lower bound on its bytes are per-axis products. A
-  // segment longer than 1 belongs to a brick at level `f`, so its texture
-  // extent is `emitBrick`'s; a 1-long segment counts 1, at most its extent at
-  // any level (a brick stops above the floor only when it is 1 on every axis).
-  const lattice = (f: number, b?: MultiLodBounds): [number, number] => {
-    const rootSpan = rootSpanOf(1)
-    let count = 1
-    let bytes = bytesPerVoxel
-    for (let a = 0; a < 3; a++) {
-      const ld = levelDims[f][a]
-      const scale = ld / commonDims[a]
-      let n = 0
-      let voxels = 0
-      const walk = (lo: number, size: number, depth: number): void => {
-        if (depth > 0 && size > 1) {
-          const half = Math.ceil(size / 2)
-          walk(lo, half, depth - 1)
-          walk(lo + half, size - half, depth - 1)
-        } else if (!b || !(lo >= b.max[a] || lo + size <= b.min[a])) {
-          n++
-          if (size > 1) {
-            const loL = Math.max(0, Math.floor(lo * scale))
-            const hiL = Math.min(ld, Math.ceil((lo + size) * scale))
-            const dataL = Math.max(1, hiL - loL)
-            const hLow = loL > 0 ? halo[a] : 0
-            const hHigh = loL + dataL < ld ? halo[a] : 0
-            voxels += Math.min(deviceLimit, dataL + hLow + hHigh)
-          } else voxels += 1
-        }
-      }
-      for (let lo = 0; lo < commonDims[a]; lo += rootSpan[a]) {
-        walk(lo, Math.min(rootSpan[a], commonDims[a] - lo), maxLevel - f)
-      }
-      count *= n
-      bytes *= voxels
-    }
-    return [count, bytes]
-  }
   const overLimit = ([count, bytes]: [number, number]): boolean =>
     count > maxBricks || (budget > 0 && bytes > budget)
+  // The lattice at floor `f`: the octree refined everywhere to `f` (the nodes
+  // overlapping `b`, all when omitted, by `intersectsBounds`' test), walked with
+  // the octree's own `forEachChild` split. Its brick count and texture bytes
+  // (`emitBrick`'s extents) are the bound. The walk stops once either is over
+  // its limit, which is all `overLimit` asks.
+  const lattice = (f: number, b?: MultiLodBounds): [number, number] => {
+    let count = 0
+    let bytes = 0
+    const walk = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
+      if (overLimit([count, bytes])) return
+      for (let a = 0; a < 3; a++) {
+        if (b && (originC[a] >= b.max[a] || originC[a] + sizeC[a] <= b.min[a]))
+          return
+      }
+      if (level > f && (sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1)) {
+        forEachChild(originC, sizeC, level - 1, (o, sz) =>
+          walk(o, sz, level - 1),
+        )
+        return
+      }
+      count++
+      let voxels = bytesPerVoxel
+      for (let a = 0; a < 3; a++)
+        voxels *= Math.min(
+          deviceLimit,
+          axisNeed(a, level, originC[a], sizeC[a], sizeC[a]),
+        )
+      bytes += voxels
+    }
+    forEachRoot(1, (o, sz) => walk(o, sz, maxLevel))
+    return [count, bytes]
+  }
   const hopeless = (f: number): boolean =>
     covers
       ? overLimit(lattice(f))

@@ -322,7 +322,8 @@ function shape() {
 // The store's own chunk edge, in DISPLAY axis order. Aligning the slide tiles to
 // it means two neighbouring tiles never decode the same chunk twice.
 function displayChunkShape() {
-  const { arrays, indices, order } = chunkSource.zarr
+  const { arrays, indices } = chunkSource.zarr
+  const { order } = chunkSource // as shown: a 0.6 affine may reorder axes
   const chunks = arrays[0].chunks
   const at = (position) =>
     position < 0 ? 1 : chunks[indices.spatial[position]]

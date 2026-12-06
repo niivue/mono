@@ -146,6 +146,8 @@ const els = {
   overlay: el('drawOverlay'),
   drawTool: el('drawTool'),
   wandTol: el('wandTol'),
+  toolHint: el('toolHint'),
+  annotateTool: el('annotateTool'),
   penValue: el('penValue'),
   drawUndo: el('drawUndo'),
   drawClear: el('drawClear'),
@@ -721,6 +723,41 @@ window.addEventListener('pointercancel', (event) => {
 // None pans; Magnify shows a lens (a press ends it, back to the previous
 // tool); the rest paint with the left button.
 const isDrawTool = () => toolMenu !== '' && toolMenu !== 'magnify'
+// The one table of which controls each tool uses (eraser paints label 0).
+// Tool and measure are exclusive: picking one resets the other.
+const TOOL_CONTROLS = {
+  pen: ['label'],
+  filled: ['label'],
+  bucket: ['label'],
+  wand: ['label', 'tol'],
+  vector: ['label'],
+}
+function showToolControls(measure) {
+  const shown = measure ? [] : (TOOL_CONTROLS[toolMenu] ?? [])
+  for (const node of document.querySelectorAll('[data-control]'))
+    node.hidden = !shown.includes(node.dataset.control)
+  els.toolHint.textContent = measure
+    ? (MEASURE_HINTS[measure] ?? SHAPE_HINT)
+    : (TOOL_HINTS[toolMenu] ?? '')
+}
+// One-line usage hints. Box, ellipse, circle and line also pick and edit.
+const SHAPE_HINT = 'Drag to draw; click a shape, drag a handle; Esc cancels'
+const MEASURE_HINTS = {
+  point: 'Click to place a point; click a point, drag it to move',
+  polygon:
+    'Click vertices; double-click or click the first vertex to close; Esc cancels',
+  freehand: 'Drag a closed outline; Esc cancels',
+  freehandLine: 'Drag an open line; Esc cancels',
+}
+const TOOL_HINTS = {
+  magnify: 'Move to inspect; click to end',
+  pen: 'Drag to paint the label',
+  eraser: 'Drag to erase paint',
+  bucket: 'Click a region to fill it with the label',
+  filled: 'Drag an outline; it fills on release',
+  wand: 'Click a region; tol sets how far it grows',
+  vector: 'Drag to draw a vector outline',
+}
 let toolBeforeMagnify = ''
 let unmagnify = null
 function setDrawTool(tool) {
@@ -746,8 +783,14 @@ function setDrawTool(tool) {
   if (view?.controller)
     view.controller.primaryDragMode = paints ? DRAG_MODE.none : DRAG_MODE.pan
   els.canvas.style.cursor = paints ? 'crosshair' : 'grab'
+  if (tool !== '' && tool !== 'magnify' && view?.controller.annotationTool) {
+    view.controller.annotationTool = null
+    els.annotateTool.value = ''
+  }
+  showToolControls(view?.controller.annotationTool)
 }
 els.drawTool.addEventListener('change', () => setDrawTool(els.drawTool.value))
+showToolControls(null)
 els.wandTol.addEventListener('change', () => {
   wandTolerance = Number(els.wandTol.value) || 40
 })
@@ -943,7 +986,12 @@ async function main() {
   els.backendSelect.value = view.backend
   const annotateTool = el('annotateTool')
   annotateTool.addEventListener('change', () => {
+    if (annotateTool.value && isDrawTool()) {
+      els.drawTool.value = ''
+      setDrawTool('')
+    }
     view.controller.annotationTool = annotateTool.value || null
+    showToolControls(view.controller.annotationTool)
   })
   for (const type of ['added', 'changed'])
     view.controller.annotations.addEventListener(type, (e) =>

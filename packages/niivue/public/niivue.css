@@ -1,3 +1,35 @@
+/* Shared demo page style: light or dark header and footer around the black
+   canvas, one font, and consistent rounded controls. Colours are custom
+   properties that follow color-scheme (light, dark, or the system setting when
+   unset), so a page can retheme them or set html.style.colorScheme. */
+:root {
+  color-scheme: light dark;
+  --nv-accent: light-dark(#3d6a92, #a9cbea);
+  --nv-accent-soft: light-dark(#e8f0f7, #253545);
+  --nv-accent-hover: light-dark(#d6e4f0, #344a60);
+  --nv-text: light-dark(#1f2937, #e5e9ed);
+  --nv-text-muted: light-dark(#4b5563, #bdc5cd);
+  --nv-border: light-dark(#d0d7de, #59636e);
+  --nv-bar-border: light-dark(var(--nv-border), #49525c);
+  --nv-surface: light-dark(#ffffff, #23282e);
+  --nv-page: light-dark(#f6f8fa, #181b1f);
+  --nv-radius: 6px;
+}
+/* Browsers predating light-dark() keep the light palette and native controls. */
+@supports not (color: light-dark(white, black)) {
+  :root {
+    color-scheme: light;
+    --nv-accent: #3d6a92;
+    --nv-accent-soft: #e8f0f7;
+    --nv-accent-hover: #d6e4f0;
+    --nv-text: #1f2937;
+    --nv-text-muted: #4b5563;
+    --nv-border: #d0d7de;
+    --nv-bar-border: var(--nv-border);
+    --nv-surface: #ffffff;
+    --nv-page: #f6f8fa;
+  }
+}
 html {
   height: auto;
   min-height: 100%;
@@ -10,13 +42,20 @@ body {
   min-height: 100%;
   width: 100%;
   position: absolute;
-  font-family: system-ui, Arial, Helvetica, sans-serif;
+  font-family:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  font-size: 13px;
   user-select: none; /* Standard syntax */
-  color: white;
-  background: #404040;
+  color: var(--nv-text);
+  background: var(--nv-page);
 }
 header {
-  margin: 10px;
+  margin: 0;
+  padding: 8px 12px;
+  line-height: 2.3;
+  background: var(--nv-surface);
+  border-bottom: 1px solid var(--nv-bar-border);
 }
 main {
   display: flex;
@@ -26,7 +65,11 @@ main {
   overflow: hidden;
 }
 footer {
-  margin: 10px;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--nv-text-muted);
+  background: var(--nv-surface);
+  border-top: 1px solid var(--nv-bar-border);
 }
 canvas {
   position: absolute;
@@ -41,35 +84,161 @@ canvas:focus {
 div {
   display: table-row;
 }
+label {
+  color: var(--nv-text-muted);
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: var(--nv-text);
+}
+button,
+input[type="button"],
+input[type="submit"],
+input[type="file"]::file-selector-button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  background: var(--nv-accent-soft);
+  color: var(--nv-accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+button:hover,
+input[type="button"]:hover,
+input[type="submit"]:hover,
+input[type="file"]::file-selector-button:hover {
+  background: var(--nv-accent-hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+select,
+input[type="number"],
+input[type="text"],
+input[type="search"],
+input[type="url"],
+textarea {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  background-color: var(--nv-surface);
+  box-sizing: border-box;
+}
+select {
+  appearance: none;
+  align-items: center;
+  line-height: normal;
+  padding-right: 26px;
+  background-image: conic-gradient(
+    from 315deg at 50% 100%,
+    var(--nv-text-muted) 90deg,
+    transparent 90deg
+  );
+  background-position: right 9px center;
+  background-size: 10px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select option,
+select optgroup {
+  background-color: var(--nv-surface);
+  color: var(--nv-text);
+}
+@media (forced-colors: none) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  ::picker(select) {
+    background-color: var(--nv-surface);
+    color: var(--nv-text);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select option:enabled:is(:hover, :focus-visible) {
+    background-color: var(--nv-accent-hover);
+  }
+}
+select option:disabled {
+  color: GrayText;
+}
+/* Forced colors suppress gradient arrows. */
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+  }
+}
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+  accent-color: var(--nv-accent);
+  vertical-align: middle;
+}
+input[type="color"] {
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  background: var(--nv-surface);
+  vertical-align: middle;
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--nv-accent);
+  outline-offset: 1px;
+}
+a {
+  color: var(--nv-accent);
+}
 .dropdown {
   float: left;
   overflow: hidden;
 }
 .dropdown .dropbtn {
-  font-size: 16px;
+  font-size: 14px;
   border: none;
   outline: none;
-  color: white;
+  color: var(--nv-text);
   padding: 12px 12px;
-  background-color: #404040;
+  background-color: transparent;
   font-family: inherit;
   margin: 0;
+  height: auto;
 }
 .dropdown:hover .dropbtn {
-  background-color: #9a9;
+  background-color: var(--nv-accent-soft);
+  color: var(--nv-accent);
 }
 .dropdown-content {
   display: none;
   position: absolute;
-  background-color: #303030;
+  background-color: var(--nv-surface);
+  border: 1px solid var(--nv-border);
   min-width: 160px;
-  border-radius: 5px;
-  box-shadow: 0px 8px 16px 0px rgba(0, 0, 0, 0.2);
+  border-radius: var(--nv-radius);
+  box-shadow: 0px 8px 16px 0px rgba(0, 0, 0, 0.12);
   z-index: 1;
 }
 .dropdown-content a {
   float: none;
-  color: white;
+  color: var(--nv-text);
   padding: 12px 16px;
   text-decoration: none;
   display: block;
@@ -77,7 +246,8 @@ div {
   line-height: 6px;
 }
 .dropdown-content a:hover {
-  background-color: #aba;
+  background-color: var(--nv-accent-soft);
+  color: var(--nv-accent);
 }
 .dropdown:hover .dropdown-content {
   display: block;
@@ -89,10 +259,10 @@ div {
   font-weight: 600;
 }
 .divider {
-  border-top: 1px solid grey;
+  border-top: 1px solid var(--nv-border);
 }
 .vertical-divider {
-  border-left: 1px solid grey;
+  border-left: 1px solid var(--nv-border);
   height: 40px;
 }
 .help-text {

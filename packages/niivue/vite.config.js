@@ -63,7 +63,14 @@ function pagesSiteDevPlugin() {
         const [, app, ...rest] = path.split('/')
         // An app fetches its public files from BASE_URL: its own folder when
         // published, '/' here (e.g. demo-ext-save-html's niivue-standalone.js).
-        if (rest.length === 0 && app && !existsSync(resolve(root, app))) {
+        // This package's own public files come first (niivue.css, which
+        // demo-ext-tile also ships, must not be shadowed for the examples).
+        if (
+          rest.length === 0 &&
+          app &&
+          !existsSync(resolve(root, app)) &&
+          !existsSync(resolve(root, 'public', app))
+        ) {
           for (const name of SITE_APPS) {
             const file = resolve(appDir(name), 'public', app)
             if (existsSync(file)) {

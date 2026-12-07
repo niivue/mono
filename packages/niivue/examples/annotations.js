@@ -142,7 +142,7 @@ function showToolOptions() {
   fromCenterCheck.disabled = !FROM_CENTER_TOOLS.includes(tool)
   showBrush()
   toolHint.value = erasing
-    ? 'Erase: drag over shapes to remove them.'
+    ? 'Erase: drag over shapes to erase what you cross.'
     : (TOOL_HINTS[tool] ?? '')
 }
 

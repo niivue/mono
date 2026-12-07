@@ -182,7 +182,8 @@
         grid-area: hint;
         display: block;
         margin: 6px;
-        min-height: 3.9em;
+        /* Five lines: the longest help fits, so hovering a control never shifts the controls. */
+        min-height: 5.8em;
         padding: 6px 12px 6px 10px;
         font-size: 13px;
         font-weight: 500;
@@ -216,6 +217,10 @@
         header {
           flex-direction: row;
           flex-wrap: wrap;
+        }
+        /* Full width: three lines hold the longest help. */
+        #toolHint {
+          min-height: 3.9em;
         }
       }
       @media (prefers-reduced-motion: no-preference) {
@@ -261,7 +266,7 @@
           <label title="Add: every press draws a new shape, even inside or beside another">
             <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Add
           </label>
-          <label title="Edit: click a shape to select it, drag its square handles to reshape, Delete removes it. Nothing new is drawn.">
+          <label title="Edit: click a shape to select it, drag its handles to reshape (shapes do not move). Delete removes it. Nothing new is drawn.">
             <input type="radio" name="mode" id="editRadio" value="edit" /> Edit
           </label>
           <label title="Erase: drag over shapes to remove the parts you cross">

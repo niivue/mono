@@ -28,6 +28,25 @@ export function getAnnotationSelection(
   }
 }
 
+/** Corners of the outer rings' bounding box: marks a selected freehand stroke, which has no handles. */
+export function boundsCorners(polygons: PolygonWithHoles[]): AnnotationPoint[] {
+  const xs = polygons.flatMap((p) => p.outer.map((q) => q.x))
+  const ys = polygons.flatMap((p) => p.outer.map((q) => q.y))
+  if (xs.length === 0) return []
+  const [x0, x1, y0, y1] = [
+    Math.min(...xs),
+    Math.max(...xs),
+    Math.min(...ys),
+    Math.max(...ys),
+  ]
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ]
+}
+
 /**
  * Returns control points placed directly on the shape.
  *

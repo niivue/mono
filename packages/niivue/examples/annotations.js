@@ -102,7 +102,7 @@ const ELLIPSE = `${BOX} With Start at center, press at the center.`
 const CIRCLE =
   'Drag corner to corner; with Start at center, drag out the radius.'
 const TOOL_HINTS = {
-  '': 'Start here: pick a tool, then drag on any 2D slice. Esc returns to navigating; Ctrl+Z undoes.',
+  '': 'Start here: pick a tool, then drag on any 2D slice. Edit selects and reshapes. Esc returns to navigating; Ctrl+Z undoes.',
   freehand: 'Drag to draw. Set Brush to 1 or less for a closed polygon.',
   ellipse: ELLIPSE,
   rectangle: BOX,
@@ -158,7 +158,8 @@ function showToolOptions() {
   // Edit works on every shape, so it needs no tool; Add and Erase do.
   const drawing = tool !== '' && drawRadio.checked
   brushRadius.disabled = !(drawing && tool === 'freehand') && !erasing
-  drawRadio.disabled = eraseRadio.disabled = tool === ''
+  // From Edit, Add and Erase bring back the last tool.
+  drawRadio.disabled = eraseRadio.disabled = tool === '' && !editRadio.checked
   textInput.disabled = !drawing || tool !== 'text'
   clickPlaceCheck.disabled = !drawing || !CLICK_PLACE_TOOLS.includes(tool)
   fromCenterCheck.disabled = !drawing || !FROM_CENTER_TOOLS.includes(tool)
@@ -169,10 +170,12 @@ function showToolOptions() {
 function showToolHint() {
   const tool = toolSelect.value
   toolHint.value = editRadio.checked
-    ? 'Edit: click a shape to select it, drag its square handles to reshape, Delete removes it.'
+    ? 'Edit: click a shape to select it, drag its square handles to reshape, Delete removes it. Esc deselects, then exits.'
     : eraseRadio.checked && tool !== ''
       ? 'Erase: drag over shapes to erase what you cross.'
-      : (TOOL_HINTS[tool] ?? '')
+      : tool
+        ? `${TOOL_HINTS[tool] ?? ''} To select a shape, switch to Edit.`
+        : TOOL_HINTS['']
 }
 
 // The hint line also explains whatever control the pointer or keyboard is on,
@@ -277,6 +280,7 @@ drawRadio.onchange =
     () => {
       // Edit picks shapes, not tools.
       if (editRadio.checked) toolSelect.value = ''
+      else if (!toolSelect.value) toolSelect.value = nv1.annotationTool
       applyMode()
     }
 
@@ -327,6 +331,15 @@ document.addEventListener('keydown', (e) => {
     if (!nv1.cancelAnnotationInProgress()) {
       toolSelect.value = ''
       toolSelect.onchange()
+    }
+    return
+  }
+  // In Edit, Esc deselects, then returns to navigating.
+  if (e.key === 'Escape' && editRadio.checked) {
+    if (nv1.selectedAnnotation) nv1.selectAnnotation(null)
+    else {
+      drawRadio.checked = true
+      applyMode()
     }
     return
   }

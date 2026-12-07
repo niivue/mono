@@ -10,7 +10,10 @@ import {
   pointToSegmentDistance,
   polygonDistance,
 } from '@/annotation/pointInRing'
-import type { ShapeBoundsUpdate } from '@/annotation/selection'
+import {
+  getAnnotationSelection,
+  type ShapeBoundsUpdate,
+} from '@/annotation/selection'
 import {
   emitOrientationChange,
   emitPan2DChange,
@@ -314,21 +317,19 @@ function selectUnderPress(
   }
   // Hit-test existing shape annotations for selection
   for (const ann of ctrl.model.annotations) {
-    if (!ann.shape) continue
+    // Freehand has no shape: only Edit (no tool) selects it, to delete.
+    if (!ann.shape && tool) continue
     if (ann.sliceType !== sliceType) continue
     // A probe or text lands inside a region; only its own kind selects.
-    if (tool && isMarkTool(tool) && ann.shape.type !== tool) continue
+    if (tool && isMarkTool(tool) && ann.shape?.type !== tool) continue
     if (!isGrabbable(ctrl, ann)) continue
     if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
     if (
-      ann.shape.type === 'text'
+      ann.shape?.type === 'text'
         ? isOnTextBox(ctrl, ann.id, tileIndex, evt)
         : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
     ) {
-      ctrl.model._annotationSelection = {
-        annotationId: ann.id,
-        controlPoints: Annotation.getControlPoints(ann.shape),
-      }
+      ctrl.model._annotationSelection = getAnnotationSelection(ann)
       ctrl.drawScene()
       return true
     }

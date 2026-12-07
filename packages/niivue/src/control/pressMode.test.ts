@@ -115,3 +115,19 @@ test("pressMode 'edit': a press selects any shape and never draws", () =>
     expect(nv.selectedAnnotation).toBeNull()
     expect(nv.annotations).toHaveLength(1)
   }))
+
+test("pressMode 'edit': a press selects a freehand stroke (no shape)", () =>
+  withViewer('edit', (nv) => {
+    const old = nv.model.annotations[0] as { shape?: unknown }
+    delete old.shape
+    click(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+  }))
+
+test("pressMode 'auto': a tool's press does not select a freehand stroke", () =>
+  withViewer('auto', (nv) => {
+    const old = nv.model.annotations[0] as { shape?: unknown }
+    delete old.shape
+    click(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBeNull()
+  }))

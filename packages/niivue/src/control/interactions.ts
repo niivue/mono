@@ -2635,7 +2635,10 @@ export function initInteraction(ctrl: NiiVue): void {
       if (grab) {
         ctrl._moveGrab = null
         const { ann } = grab
-        if (ann.polygons !== grab.original.polygons) {
+        // A move shifts every vertex alike, so the first one tells; none = a click.
+        const at = ann.polygons[0]?.outer[0]
+        const was = grab.original.polygons[0]?.outer[0]
+        if (at?.x !== was?.x || at?.y !== was?.y) {
           // Two-line lengths and angles survive a translation; areas resample.
           const vol = ctrl.model.getVolumes()[0]
           if (

@@ -156,3 +156,15 @@ test("pressMode 'edit': dragging a shape's body moves it, one undo step", () =>
     nv.annotationUndo()
     expect(nv.annotations[0].shape?.start).toEqual({ x: 5, y: 5 })
   }))
+
+test("pressMode 'edit': a click without a drag adds no undo step", () =>
+  withViewer('edit', (nv) => {
+    const events: string[] = []
+    nv.addEventListener('annotationChanged', (e) =>
+      events.push(e.detail.action),
+    )
+    const push = spyOn(nv._annotationUndoStack, 'push')
+    click(nv, [7, 7, 0])
+    expect(push).not.toHaveBeenCalled()
+    expect(events).not.toContain('move')
+  }))

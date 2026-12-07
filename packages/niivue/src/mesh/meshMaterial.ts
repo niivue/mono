@@ -3,15 +3,13 @@
 // how tight it is (shininess). Unset values keep the classic look, so meshes
 // and documents without them render as before.
 
+import type { NVMesh } from '@/NVTypes'
+
 export const MESH_MATERIAL_KEYS = ['ambient', 'specular', 'shininess'] as const
 
 const DEFAULTS = { ambient: 0.35, specular: 0.2, shininess: 10 }
 
-export type MeshMaterial = {
-  ambient?: number
-  specular?: number
-  shininess?: number
-}
+type MeshMaterial = Partial<Pick<NVMesh, (typeof MESH_MATERIAL_KEYS)[number]>>
 
 const pick = (v: number | undefined, fallback: number, min: number) =>
   v !== undefined && Number.isFinite(v) && v >= min ? v : fallback

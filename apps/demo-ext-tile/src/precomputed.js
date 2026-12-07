@@ -107,6 +107,9 @@ function fillFinest(info) {
 
 // Each load bumps the generation; one overtaken by a newer pick drops out.
 let loadGen = 0
+// Scene clears run in pick order, so an older clear cannot land after a newer
+// load has added its volume.
+let clearing = Promise.resolve()
 
 async function load({ reopen }) {
   const gen = ++loadGen
@@ -115,7 +118,9 @@ async function load({ reopen }) {
   els.hud.textContent = 'Opening...'
   chunked?.dispose()
   chunked = null
-  await nv.removeAllVolumes()
+  const cleared = clearing.then(() => nv.removeAllVolumes())
+  clearing = cleared.catch(() => {})
+  await cleared
   if (reopen || !volume) {
     const opened = await openPrecomputed(url)
     if (!current()) return

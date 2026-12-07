@@ -1,3 +1,42 @@
+## 1.0.0-rc.272 (2026-12-07)
+
+### Features
+
+- ⚠️  align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff ([#946](https://github.com/niivue/mono/pull/946))
+
+### Breaking Changes
+
+- align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff  ([#946](https://github.com/niivue/mono/pull/946))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+  * fix(examples): TIFF demo counts LSM planes from metadata and opens .lsm
+  * feat: align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff
+  - loadTiffVolumes accepts channels: 'all' and validates channel and
+    timepoint up front for every TIFF dialect, even for an empty channel list.
+  - ImageJ: an omitted slices count means one slice (two-frame 2D stacks
+    returned both frames as depth); contiguous stacks are refused instead of
+    silently returning one plane.
+  - nv-mcp: load_tiff tool (url, channel, timepoint) with loaders injected as
+    host.tiff, like host.omeZarr; VolumeToLoad.url is string | File.
+  * fix(niivue): ImageJ hyperstacks without slices, truncated stacks; test load_tiff
+  A missing slices= now comes from images / (channels x frames) rather than 1,
+  and a truncated hyperstack yields the planes it has, as before this PR. Only a
+  one-directory file is called contiguous. Adds nv-mcp load_tiff handler tests.
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: https://claude.ai/code/session_01Ds8jy92rx2SjMUZRXrzWrp
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.271
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.271 (2026-12-07)
 
 ### Updated Dependencies

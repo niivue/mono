@@ -89,6 +89,21 @@ describe('tiffPlaneIndices', () => {
     expect(tiffPlaneIndices(source, { channel: 1 })).toEqual([1, 3, 5])
   })
 
+  test('derives ImageJ slices from images when slices is omitted', () => {
+    const source = describeTiff(
+      parseTiff(stackTiff(8, 'ImageJ=1.53t\nimages=8\nchannels=2')),
+    )
+    expect(tiffPlaneIndices(source, { channel: 1 })).toEqual([1, 3, 5, 7])
+  })
+
+  test('a truncated ImageJ hyperstack yields the planes it has', () => {
+    const source = describeTiff(
+      parseTiff(stackTiff(4, 'ImageJ=1.53t\nimages=6\nchannels=2\nslices=3')),
+    )
+    expect(tiffPlaneIndices(source, { channel: 0 })).toEqual([0, 2])
+    expect(tiffPlaneIndices(source, { channel: 1 })).toEqual([1, 3])
+  })
+
   test('returns every IFD in order for a plain stack', () => {
     const source = describeTiff(parseTiff(stackTiff(4)))
     expect(tiffPlaneIndices(source)).toEqual([0, 1, 2, 3])

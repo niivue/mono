@@ -167,27 +167,33 @@ export function tiffPlaneIndices(
     return images.slice(timepoint * lsm.sizeZ, (timepoint + 1) * lsm.sizeZ)
   }
   const imagej = source.imagej
-  // A contiguous ImageJ file keeps every plane behind its first IFD.
-  if (imagej && imagej.images > nIfds) {
+  // A contiguous ImageJ file (over 4 GB) writes only its first IFD.
+  if (imagej && nIfds === 1 && imagej.images > 1) {
     throw new Error(
-      `TIFF: ImageJ stack has ${imagej.images} images in ${nIfds} directories; contiguous stacks are not supported`,
+      `TIFF: ImageJ stack has ${imagej.images} images in one directory; contiguous stacks are not supported`,
     )
   }
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
-    // ImageJ omits `slices` when there is one.
-    const slices = imagej.slices > 0 ? imagej.slices : 1
-    // ImageJ hyperstacks are XYCZT: channel varies fastest.
+    // ImageJ omits `slices` when there is one z per channel and frame, but
+    // `images` still counts every plane.
+    const images = imagej.images > 0 ? imagej.images : nIfds
+    const slices =
+      imagej.slices > 0
+        ? imagej.slices
+        : Math.max(1, Math.floor(images / (imagej.channels * imagej.frames)))
+    // ImageJ hyperstacks are XYCZT: channel varies fastest. A truncated file
+    // yields the planes it has.
     const first = channel + timepoint * imagej.channels * slices
-    const last = first + (slices - 1) * imagej.channels
-    if (last >= nIfds) {
-      throw new Error(
-        `TIFF: ImageJ plane ${last} is past the file's ${nIfds} directories`,
-      )
-    }
-    return Array.from(
+    const indices = Array.from(
       { length: slices },
       (_unused, z) => first + z * imagej.channels,
-    )
+    ).filter((i) => i < nIfds)
+    if (indices.length === 0) {
+      throw new Error(
+        `TIFF: ImageJ plane ${first} is past the file's ${nIfds} directories`,
+      )
+    }
+    return indices
   }
   return Array.from({ length: nIfds }, (_unused, i) => i)
 }

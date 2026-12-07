@@ -80,6 +80,9 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
   in 0.5) loads with a generated label colormap. Its `colors` table is not
   read yet.
 - Dtypes: (u)int8, (u)int16, (u)int32, float32, float64.
+- N5 multiscale groups through `n5Store` (`downsamplingFactors` or `scales`,
+  levels `s0..sN`; raw, gzip/zlib, blosc, zstd), read as Zarr v2 on the main
+  thread only: the URL entry points and workers do not take N5.
 - Voxel spacing from each dataset's `scale` transform, converted to
   MICROMETRES via the axis `unit` (shared `omeLengthToMicrons`; an unstated
   unit is already micrometres, OME's default; no `scale` is one axis unit,

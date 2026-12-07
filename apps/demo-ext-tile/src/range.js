@@ -19,6 +19,7 @@ import NiiVue, {
   SLICE_TYPE,
 } from '@niivue/niivue'
 import {
+  n5Store,
   omeZarrChunkedSource,
   openOmeZarr,
   parseOmeZarrAttrs,
@@ -146,6 +147,15 @@ const HOA_BASE =
   'https://storage.googleapis.com/ucl-hip-ct-35a68e99feaae8932b1d44da0358940b/'
 const RFC4_BASE =
   'https://huggingface.co/fideus-labs/ome-zarr-rfc4-data/resolve/149245eb33d875f9efe9403ee4d2002c060b7ad1/ome-zarr/'
+// A multiscale N5 store in the HOA bucket (levels s0..s4).
+const hoaN5 = (id, name) => ({
+  id,
+  name,
+  base: HOA_BASE,
+  n5: true,
+  levels: [4, 3, 2, 1, 0],
+})
+
 const OMEZARR_STORES = {
   richtmyer_meshkov: {
     id: 'richtmyer_meshkov.ome.zarr',
@@ -222,6 +232,30 @@ const OMEZARR_STORES = {
     // whole ramp on tissue.
     defaultWindow: { min: 50200, max: 51300 },
   },
+  // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
+  // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
+  // ~650 MB, as no level is small enough for a coarse floor.
+  hoa_heart_n5: hoaN5(
+    'LADAF-2021-17/heart/6.36um_ROI-01_bm18',
+    'HOA Human Heart ROI N5 (uint16)',
+  ),
+  // Whole organs, 25-42 um: brain, heart, left kidney, spleen.
+  hoa_brain_n5: hoaN5(
+    'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
+    'HOA Human Brain N5 (uint16)',
+  ),
+  hoa_heart_organ_n5: hoaN5(
+    'S-20-28/heart/41.84um_complete-organ_bm18',
+    'HOA Human Heart N5 (uint16)',
+  ),
+  hoa_kidney_n5: hoaN5(
+    'LADAF-2020-27/kidney-left/25.08um_complete-organ_bm05',
+    'HOA Human Kidney N5 (uint16)',
+  ),
+  hoa_spleen_n5: hoaN5(
+    'LADAF-2020-27/spleen/25.08um_complete-organ_bm05',
+    'HOA Human Spleen N5 (uint16)',
+  ),
   // An orientation check pair from the OME-Zarr RFC-4 conformance data (MNI
   // ICBM152, pinned commit): 0.5 stores with no affine, whose axes state their
   // anatomical direction. The second stores every axis reversed and says so,
@@ -412,6 +446,14 @@ const resolvedStores = new Map()
 // metadata is a few hundred bytes and the browser caches it for the open that
 // follows, so the extra body costs nothing.
 async function probeStoreBase(storeDef, storeUrl) {
+  if (storeDef.n5) {
+    // The adapter answers the root metadata; its levels are its s0..sN.
+    const root = zarr.root(n5Store(new zarr.FetchStore(storeUrl)))
+    const group = await zarr.open.v2(root, { kind: 'group' })
+    const info = parseOmeZarrAttrs(group.attrs)
+    const levels = storeDef.levels.filter((l) => info.datasets[l])
+    return { zarrVersion: ZARR_V2, info, levels }
+  }
   const { zarrVersion, info } = await fetchStoreRoot(storeUrl)
   const levels = []
   for (const candidate of storeDef.levels) {
@@ -914,7 +956,10 @@ function createTrackedZarrFetch(serial) {
 // so classify on the leaf name and read everything else as a chunk.
 function isZarrMetadataPath(pathname) {
   const leaf = pathname.slice(pathname.lastIndexOf('/') + 1)
-  return leaf === 'zarr.json' || leaf.startsWith('.')
+  // attributes.json: N5 metadata.
+  return (
+    leaf === 'zarr.json' || leaf === 'attributes.json' || leaf.startsWith('.')
+  )
 }
 
 // The finest level's native zarr chunk shape in display order, for the HUD's
@@ -977,9 +1022,11 @@ async function loadOmezarrSource(storeDef, serial) {
   const baseStore = new zarr.FetchStore(storeUrl, {
     fetch: createTrackedZarrFetch(serial),
   })
-  const store = zarr.withByteCaching(baseStore, {
+  const cached = zarr.withByteCaching(baseStore, {
     cache: new TrackedByteCache(ZARR_BYTE_CACHE_BYTES, serial),
   })
+  // Above the cache, so it holds compressed N5 blocks, not decoded ones.
+  const store = storeDef.n5 ? n5Store(cached) : cached
 
   // Open every present level through the library: version-pinned opens, axis
   // classification, display-order dims and spacing. ignoreMissingLevels guards

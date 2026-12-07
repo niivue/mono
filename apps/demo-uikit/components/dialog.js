@@ -4,6 +4,9 @@ import { UIKitButtonOverlay, UIKitDialogOverlay } from '@niivue/uikit/controls'
 // A modal dialog: a button opens it; Reset puts the crosshair and 2D pan back
 // (nv.crosshairPos, nv.pan2Dxyzmm). Escape or Cancel closes it unchanged.
 export function mount({ nv, font, say }) {
+  // Teardown restores both, as every component leaves the viewer as it found it.
+  const crosshair = [...nv.crosshairPos]
+  const pan = [...nv.pan2Dxyzmm]
   const units = { cssUnits: true }
   const buttons = new UIKitButtonOverlay(font, units)
   const dialogs = new UIKitDialogOverlay(font, units)
@@ -38,5 +41,7 @@ export function mount({ nv, font, say }) {
     detach()
     unregister()
     controls.destroy()
+    nv.crosshairPos = crosshair
+    nv.pan2Dxyzmm = pan
   }
 }

@@ -27,7 +27,7 @@ const MODES = {
     label: 'Spline',
     look: 'spline',
     rows: ['colors'],
-    hint: 'click points; double-click or click the first point closes; Esc cancels',
+    hint: 'click points; double-click closes; Esc cancels',
   },
 }
 const ROWS = {
@@ -35,9 +35,14 @@ const ROWS = {
     { id: '1', label: 'Red', color: [1, 0, 0, 1] },
     { id: '2', label: 'Green', color: [0, 1, 0, 1] },
   ],
+  // Freehand at radius 1 draws a closed polygon; the eraser is always a brush.
   widths: [
     { id: '1', label: 'Polygon' },
     { id: '4', label: 'Brush' },
+  ],
+  eraseWidths: [
+    { id: '1', label: 'Fine' },
+    { id: '4', label: 'Broad' },
   ],
 }
 
@@ -50,9 +55,15 @@ export function mount({ nv, font, say }) {
     isEnabled: nv.annotationIsEnabled,
     isErasing: nv.annotationIsErasing,
     isHandleGrab: nv.annotationIsHandleGrab,
-    // Copies: a resize edits the selected annotation in place.
-    annotations: structuredClone(nv.annotations),
   }
+  // Shapes drawn over existing ones stay, with their undo history, as the user's
+  // work; shapes drawn on an empty scene with no undo or redo steps are a
+  // scratch set, cleared on teardown.
+  const isScratch =
+    nv.annotations.length === 0 &&
+    nv.annotationUndoTop === undefined &&
+    nv.annotationRedoTop === undefined
+  let isDocumentLoaded = false
   const ctx = nv.createExtensionContext()
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })
   const setMode = (mode) => {
@@ -66,10 +77,19 @@ export function mount({ nv, font, say }) {
     palette.update({
       tool: mode,
       colors: rows.includes('colors') ? ROWS.colors : [],
-      widths: rows.includes('widths') ? ROWS.widths : [],
+      widths: !rows.includes('widths')
+        ? []
+        : mode === 'eraser'
+          ? ROWS.eraseWidths
+          : ROWS.widths,
     })
     say(hint ?? `${MODES[mode].label}: drag on a slice; Esc cancels`)
   }
+  // A loaded document owns the annotations and their settings: teardown must
+  // not overwrite them.
+  ctx.on('documentLoaded', () => {
+    isDocumentLoaded = true
+  })
   // Handles show on the selected shape only, and with drawing off a click does
   // not select: Edit selects the shape under the click itself.
   ctx.on('slicePointerUp', ({ detail: { canvasX, canvasY } }) => {
@@ -120,6 +140,7 @@ export function mount({ nv, font, say }) {
     unregister()
     controls.destroy()
     ctx.dispose()
+    if (isDocumentLoaded) return
     nv.annotationIsEnabled = initial.isEnabled
     nv.annotationIsErasing = initial.isErasing
     nv.annotationIsHandleGrab = initial.isHandleGrab
@@ -127,7 +148,7 @@ export function mount({ nv, font, say }) {
     nv.annotationActiveLabel = initial.label
     nv.annotationStyle = initial.style
     nv.annotationBrushRadius = initial.brushRadius
-    nv.clearAnnotations()
-    for (const annotation of initial.annotations) nv.addAnnotation(annotation)
+    // Also clears the history: an undone scratch shape must not come back.
+    if (isScratch) nv.clearAnnotations()
   }
 }

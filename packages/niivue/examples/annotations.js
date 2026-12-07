@@ -94,9 +94,9 @@ const MODE_HINTS = {
   select: 'Click a shape, drag a handle; Esc cancels',
   eraser: 'Drag over shapes to cut them',
   spline:
-    'Click points; double-click or click the first point to close; Esc cancels',
+    'Click points; double-click (or, with Click to place, the first point) closes; Esc cancels',
   livewire:
-    'Click points along an edge; double-click or click the first point to close; Esc cancels',
+    'Click points along an edge; double-click (or, with Click to place, the first point) closes; Esc cancels',
   text: 'Type text, then click a slice to place it',
   measurePoint: 'Click a voxel to probe it',
   measureAngle: 'Click 3 points: arm, vertex, arm; Esc cancels',
@@ -124,6 +124,7 @@ function setMode(mode) {
   if (isTool) nv1.annotationTool = mode
   else nv1.selectAnnotation(null)
   showModeControls(mode)
+  showBrushLabel()
 }
 
 function currentMode() {
@@ -157,7 +158,7 @@ function syncControls() {
   }
   const r = nv1.annotationBrushRadius
   fit(brushRadius, r)
-  brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
+  showBrushLabel()
   const { fillColor, strokeWidth: sw } = nv1.annotationStyle
   fillOpacity.value = Math.round(fillColor[3] * 100)
   fit(strokeWidth, sw)
@@ -186,9 +187,15 @@ labelSelect.onchange = function () {
 }
 
 brushRadius.oninput = function () {
-  const r = parseFloat(this.value)
-  nv1.annotationBrushRadius = r
-  brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
+  nv1.annotationBrushRadius = parseFloat(this.value)
+  showBrushLabel()
+}
+
+// Freehand at radius 1 or less draws a closed polygon; the eraser is a brush.
+function showBrushLabel() {
+  const r = nv1.annotationBrushRadius
+  brushLabel.textContent =
+    r <= 1 && toolSelect.value !== 'eraser' ? 'Polygon' : r.toFixed(1)
 }
 
 // Fill and Stroke change only their own field: a restored custom label keeps
@@ -245,6 +252,15 @@ const nv1 = new NiiVue({
 })
 
 nv1.addEventListener('documentLoaded', syncControls)
+// Handles show on the selected shape only; with drawing off a click does not
+// select, so select/edit picks the shape under the click itself. A viewer
+// event, so it survives the WebGPU checkbox replacing the canvas.
+nv1.addEventListener('slicePointerUp', ({ detail: { canvasX, canvasY } }) => {
+  if (currentMode() !== 'select') return
+  nv1.selectAnnotation(
+    nv1.pickAnnotation(canvasX, canvasY)?.annotation.id ?? null,
+  )
+})
 syncControls()
 
 nv1.addEventListener('locationChange', (e) => {
@@ -268,14 +284,6 @@ nv1.addEventListener('annotationChanged', (e) => {
 async function main() {
   const canvas = document.getElementById('gl1')
   await nv1.attachToCanvas(canvas)
-  // Handles show on the selected shape only; with drawing off a click does not
-  // select, so select/edit picks the shape under the click itself.
-  canvas.addEventListener('pointerup', (e) => {
-    if (currentMode() !== 'select') return
-    const at = nv1.clientToCanvas(e.clientX, e.clientY)
-    const hit = at && nv1.pickAnnotation(at[0], at[1])
-    nv1.selectAnnotation(hit?.annotation.id ?? null)
-  })
   await nv1.loadVolumes([
     {
       url: 'https://niivue.github.io/niivue-demo-images/CT_pitch.nii.gz',

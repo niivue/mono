@@ -9,7 +9,7 @@ export function mount({ nv }) {
   let hovered = null
   const outline = (tile) => {
     // getScreenTiles() returns fresh objects, so compare by position.
-    const key = tile?.leftTopWidthHeight?.join() ?? null
+    const key = tile?.leftTopWidthHeight.join() ?? null
     if (key === hovered) return
     hovered = key
     const [x, y, width, height] = tile?.leftTopWidthHeight ?? [0, 0, 0, 0]
@@ -36,7 +36,7 @@ export function mount({ nv }) {
       nv
         .getScreenTiles()
         .find(
-          ({ leftTopWidthHeight: [l, t, w, h] = [] }) =>
+          ({ leftTopWidthHeight: [l, t, w, h] }) =>
             canvasX >= l && canvasX < l + w && canvasY >= t && canvasY < t + h,
         ) ?? null,
     ),

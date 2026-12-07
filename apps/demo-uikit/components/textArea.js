@@ -24,6 +24,13 @@ export function mount({ nv, font, say }) {
         /^\s*(colormap|opacity)\s*:\s*(\S+)/gm,
       ))
         update[key] = key === 'opacity' ? Number(value) : value
+      if (
+        'opacity' in update &&
+        !(update.opacity >= 0 && update.opacity <= 1)
+      ) {
+        say('opacity must be a number from 0 to 1')
+        return
+      }
       nv.setVolume(0, update)
       say(`applied ${JSON.stringify(update)}`)
     },

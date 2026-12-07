@@ -118,7 +118,7 @@ const show = (id) => {
 }
 
 async function swap(id) {
-  const [, label, text] = COMPONENTS.find(([c]) => c === id) ?? COMPONENTS[0]
+  const [, label, text] = COMPONENTS.find(([c]) => c === id)
   const path = `./components/${id}.js`
   // Cleared first, so a failed teardown is not retried on every switch.
   const previous = teardown

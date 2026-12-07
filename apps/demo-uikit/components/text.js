@@ -7,7 +7,7 @@ export function mount({ nv, font }) {
   const ctx = nv.createExtensionContext()
   ctx.on('slicePointerMove', ({ detail: { canvasX, canvasY, voxel, mm } }) => {
     // Device pixels per CSS pixel, so the text keeps its CSS size.
-    const dpr = nv.canvas.width / nv.canvas.clientWidth
+    const dpr = nv.effectiveDevicePixelRatio
     text.setItems([
       {
         str: `voxel ${voxel.join(', ')}  mm ${mm.map((v) => v.toFixed(1)).join(', ')}`,

@@ -159,7 +159,10 @@ export class ShardedReader {
         promise: fetch(controller.signal),
       }
       created.promise
-        .then((v) => this.indices.set(id, v))
+        // A cancelled fetch that settles late must not replace a newer index.
+        .then((v) => {
+          if (!controller.signal.aborted) this.indices.set(id, v)
+        })
         .catch(() => {})
         .finally(() => {
           if (this.pending.get(id) === created) this.pending.delete(id)

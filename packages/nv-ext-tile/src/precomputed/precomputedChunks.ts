@@ -134,7 +134,12 @@ export async function decodeChunk(
           `precomputed: raw chunk of ${data.byteLength} bytes, expected ${expected} (${dims.join('x')} x ${numChannels} channel(s) x ${bpv} bytes)`,
         )
       // Channel is the slowest axis, so one channel is one contiguous run.
-      return data.subarray(channel * plane * bpv, (channel + 1) * plane * bpv)
+      const run = data.subarray(
+        channel * plane * bpv,
+        (channel + 1) * plane * bpv,
+      )
+      // Copy a part so the chunk cache does not hold the whole decoded buffer.
+      return run.byteLength === run.buffer.byteLength ? run : run.slice()
     }
     case 'jpeg':
     case 'png': {

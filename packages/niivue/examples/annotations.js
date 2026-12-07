@@ -160,10 +160,30 @@ function showToolOptions() {
   clickPlaceCheck.disabled = erasing || !CLICK_PLACE_TOOLS.includes(tool)
   fromCenterCheck.disabled = erasing || !FROM_CENTER_TOOLS.includes(tool)
   showBrush()
-  toolHint.value = erasing
-    ? 'Erase: drag over shapes to erase what you cross.'
-    : (TOOL_HINTS[tool] ?? '')
+  showToolHint()
 }
+
+function showToolHint() {
+  const tool = toolSelect.value
+  toolHint.value =
+    eraseRadio.checked && tool !== ''
+      ? 'Erase: drag over shapes to erase what you cross.'
+      : (TOOL_HINTS[tool] ?? '')
+}
+
+// The hint line also explains whatever control the pointer or keyboard is on,
+// so the help in each title is readable without waiting for a tooltip.
+// The Tool menu keeps the current tool's hint, since that is what it controls.
+function showControlHelp(e) {
+  const help = e.target !== toolSelect && e.target.closest('[title]')?.title
+  if (help) toolHint.value = help
+  else showToolHint()
+}
+const header = document.querySelector('header')
+header.addEventListener('pointerover', showControlHelp)
+header.addEventListener('focusin', showControlHelp)
+header.addEventListener('pointerleave', showToolHint)
+header.addEventListener('focusout', showToolHint)
 
 // At 1 or below freehand draws a polygon; the eraser always uses the radius.
 function showBrush() {

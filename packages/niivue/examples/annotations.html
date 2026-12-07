@@ -69,7 +69,7 @@
     <header>
       <fieldset>
         <legend id="toolLegend">Tool</legend>
-        <select id="toolSelect" aria-labelledby="toolLegend" title="Esc returns to None">
+        <select id="toolSelect" aria-labelledby="toolLegend" title="Shapes draw on the 2D slices; measurements also report size and intensity. Esc returns to None.">
           <option value="" selected>None (navigate)</option>
           <optgroup label="Shapes">
             <option value="freehand">Freehand</option>
@@ -96,11 +96,11 @@
             <option value="measureCobbAngle">Cobb angle</option>
           </optgroup>
         </select>
-        <label>Text <input id="textInput" placeholder="Label text" size="10" /></label>
+        <label title="The label a Text tool click places">Text <input id="textInput" placeholder="Label text" size="10" /></label>
         <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
           <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
         </label>
-        <label>
+        <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
           <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
         </label>
       </fieldset>
@@ -117,7 +117,7 @@
 
       <fieldset>
         <legend>Style</legend>
-        <label>Label
+        <label title="The label number new shapes get, and its color">Label
           <select id="labelSelect">
             <option value="1" selected>1 Red</option>
             <option value="2">2 Green</option>
@@ -126,11 +126,11 @@
           </select>
           <span id="labelSwatch" aria-hidden="true"></span>
         </label>
-        <label>Fill
+        <label title="Fill opacity of new closed shapes">Fill
           <input type="range" min="0" value="30" max="100" id="fillOpacity" />
           <output id="fillLabel" for="fillOpacity">30%</output>
         </label>
-        <label>Stroke
+        <label title="Outline width of new shapes, in pixels">Stroke
           <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
           <output id="strokeLabel" for="strokeWidth">2.0</output>
         </label>
@@ -162,10 +162,10 @@
 
       <fieldset>
         <legend>View</legend>
-        <label>
+        <label title="Also draw annotations in the 3D render">
           <input type="checkbox" id="show3dCheck" /> Show in 3D
         </label>
-        <label>Volume
+        <label title="Opacity of the image volume">Volume
           <input type="range" min="0" value="100" max="100" id="volOpacity" />
           <output id="volLabel" for="volOpacity">100%</output>
         </label>

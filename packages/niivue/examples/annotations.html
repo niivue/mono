@@ -8,15 +8,17 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
     <style>
-      /* Graphite chrome; --ink is the active label's stroke color (set from JS). */
+      /* Graphite chrome; --ink is the active label's color (set from JS). */
       :root {
         --chrome: #26292d;
-        --raised: #33373c;
+        --card: #2c3035;
+        --raised: #363a40;
         --hairline: #454a51;
         --text: #e4e6e9;
-        --muted: #9aa0a8;
+        --muted: #a3a9b1;
+        --off: #7f858d;
         --ink: rgb(255, 0, 0);
-        accent-color: var(--ink);
+        accent-color: #8a9098;
       }
       body {
         background: var(--chrome);
@@ -25,12 +27,11 @@
       header {
         display: flex;
         flex-wrap: wrap;
-        align-items: stretch;
+        gap: 6px;
         margin: 0;
-        padding: 6px 4px 4px;
+        padding: 6px;
         font-size: 13px;
         background: var(--chrome);
-        border-bottom: 1px solid var(--hairline);
       }
       fieldset {
         display: flex;
@@ -38,17 +39,31 @@
         align-items: center;
         gap: 4px 10px;
         margin: 0;
-        padding: 0 12px 2px;
-        border: 0;
-        border-left: 1px solid var(--hairline);
+        padding: 2px 10px 6px;
+        background: var(--card);
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
       }
+      /* Tool is where every session starts. */
       fieldset:first-child {
-        border-left: 0;
+        border-color: var(--ink);
+      }
+      fieldset.settings {
+        margin-left: auto;
+      }
+      fieldset.settings ~ fieldset {
+        margin-left: 0;
       }
       legend {
-        padding: 0;
-        font-size: 11px;
+        padding: 0 4px;
+        margin-left: -4px;
+        font-size: 12px;
         font-weight: 600;
+        color: var(--text);
+      }
+      legend small {
+        font-size: 11px;
+        font-weight: 400;
         color: var(--muted);
       }
       fieldset label {
@@ -58,7 +73,10 @@
         white-space: nowrap;
       }
       label:has(:disabled) {
-        opacity: 0.4;
+        color: var(--off);
+      }
+      :disabled {
+        opacity: 0.6;
       }
       select,
       button,
@@ -73,6 +91,13 @@
         border: 1px solid var(--hairline);
         border-radius: 5px;
       }
+      input::placeholder {
+        color: var(--off);
+      }
+      #toolSelect {
+        min-width: 13em;
+        font-weight: 600;
+      }
       button:hover:not(:disabled),
       select:hover:not(:disabled) {
         border-color: var(--muted);
@@ -86,6 +111,12 @@
       }
       input[type='range'] {
         width: 72px;
+      }
+      /* Label color only where it describes what you draw next. */
+      #fillOpacity,
+      #strokeWidth,
+      #brushRadius {
+        accent-color: var(--ink);
       }
       output {
         display: inline-block;
@@ -113,9 +144,16 @@
         opacity: 0;
         pointer-events: none;
       }
+      /* A neutral fill plus an ink underline stays legible for every label color. */
       .switch label:has(:checked) {
-        background: color-mix(in srgb, var(--ink) 28%, var(--raised));
+        background: #4a5058;
         color: white;
+        box-shadow: inset 0 -3px 0 var(--ink);
+      }
+      .switch label:has(:disabled) {
+        background: none;
+        box-shadow: none;
+        cursor: default;
       }
       .switch label:has(:focus-visible) {
         outline: 2px solid var(--ink);
@@ -132,12 +170,18 @@
       #toolHint {
         display: block;
         margin: 0;
-        padding: 5px 12px 5px 10px;
+        padding: 6px 12px 6px 10px;
         min-height: 1.3em;
         font-size: 13px;
+        font-weight: 500;
         color: var(--text);
-        background: var(--raised);
+        background: color-mix(in srgb, var(--ink) 10%, var(--raised));
         border-left: 3px solid var(--ink);
+      }
+      #toolHint::before {
+        content: 'Hint: ';
+        font-weight: 400;
+        color: var(--muted);
       }
       footer {
         margin: 0;
@@ -158,10 +202,10 @@
   <body>
     <header>
       <fieldset>
-        <legend id="toolLegend">Tool</legend>
-        <select id="toolSelect" aria-labelledby="toolLegend" title="Shapes draw on the 2D slices; measurements also report size and intensity. Esc returns to None.">
-          <option value="" selected>None (navigate)</option>
-          <optgroup label="Shapes">
+        <legend id="toolLegend">Tool <small>start here: what a drag on a 2D slice does</small></legend>
+        <select id="toolSelect" aria-labelledby="toolLegend" title="Shapes draw on the 2D slices. Measurements also show length, angle, area or intensity. Esc cancels a half-drawn shape, then returns to None.">
+          <option value="" selected>None: navigate the image</option>
+          <optgroup label="Draw">
             <option value="freehand">Freehand</option>
             <option value="ellipse">Ellipse</option>
             <option value="rectangle">Rectangle</option>
@@ -169,24 +213,24 @@
             <option value="line">Line</option>
             <option value="arrow">Arrow</option>
             <option value="spline">Spline</option>
-            <option value="livewire">Livewire</option>
-            <option value="bidirectional">Bidirectional</option>
+            <option value="livewire">Livewire (snaps to edges)</option>
+            <option value="bidirectional">Bidirectional (long and short axis)</option>
             <option value="text">Text</option>
           </optgroup>
-          <optgroup label="Measurements">
+          <optgroup label="Measure (shows size and intensity)">
             <option value="measureEllipse">Ellipse ROI</option>
             <option value="measureRect">Rectangle ROI</option>
             <option value="measureCircle">Circle ROI</option>
             <option value="measureSpline">Spline ROI</option>
-            <option value="measureLivewire">Livewire ROI</option>
+            <option value="measureLivewire">Livewire ROI (snaps to edges)</option>
             <option value="measureLine">Length</option>
-            <option value="measureBidirectional">Bidirectional</option>
-            <option value="measurePoint">Probe</option>
+            <option value="measureBidirectional">Bidirectional (long and short axis)</option>
+            <option value="measurePoint">Probe (point value)</option>
             <option value="measureAngle">Angle</option>
             <option value="measureCobbAngle">Cobb angle</option>
           </optgroup>
         </select>
-        <label title="The label a Text tool click places">Text <input id="textInput" placeholder="Label text" size="10" /></label>
+        <label title="What a Text tool click places">Text <input id="textInput" placeholder="Text to place" size="10" /></label>
         <span class="switch" role="radiogroup" aria-label="Draw or erase">
           <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
             <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
@@ -198,18 +242,18 @@
       </fieldset>
 
       <fieldset>
-        <legend>Shape</legend>
-        <label title="Click the start, then the end (dragging still works). A click on the first point closes a spline or live wire.">
-          <input type="checkbox" id="clickPlaceCheck" /> Two clicks
+        <legend>Placement <small>how a shape starts</small></legend>
+        <label title="Click the start, then the end, instead of dragging (dragging still works). A click on the first point closes a spline or livewire.">
+          <input type="checkbox" id="clickPlaceCheck" /> Click to place
         </label>
         <label title="Ellipses and circles start at the center instead of a corner">
-          <input type="checkbox" id="fromCenterCheck" /> From center
+          <input type="checkbox" id="fromCenterCheck" /> Start at center
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>Style</legend>
-        <label title="The label number new shapes get, and its color">Label
+        <legend>New shapes <small>label and look of what you draw next</small></legend>
+        <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. Measurements never merge.">Label
           <select id="labelSelect">
             <option value="1" selected>1 Red</option>
             <option value="2">2 Green</option>
@@ -222,29 +266,29 @@
           <input type="range" min="0" value="30" max="100" id="fillOpacity" />
           <output id="fillLabel" for="fillOpacity">30%</output>
         </label>
-        <label title="Outline width of new shapes, in pixels">Stroke
+        <label title="Outline width of new shapes, in screen pixels (also the arrowhead and dot size)">Line width
           <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
           <output id="strokeLabel" for="strokeWidth">2.0</output>
         </label>
-        <label title="Freehand and the eraser. At 1 or below, freehand draws a closed polygon.">Brush
+        <label title="Brush radius in mm, for Freehand and Erase. At 1 or below, Freehand draws a closed polygon.">Brush (mm)
           <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
           <output id="brushLabel" for="brushRadius">2.0</output>
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>Edit</legend>
-        <button type="button" id="undoBtn" title="Undo (Ctrl+Z / ⌘Z)">Undo</button>
-        <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">Redo</button>
-        <button type="button" id="clearBtn" title="Delete every annotation (asks first)">Clear all…</button>
-        <label title="Drag a shape's handles without selecting it first, even with Tool set to None">
-          <input type="checkbox" id="handleGrabCheck" /> Drag handles
+        <legend>Edit <small>annotations only</small></legend>
+        <button type="button" id="undoBtn" title="Undo the last annotation change (Ctrl+Z / ⌘Z). View and contrast changes are not undone.">Undo</button>
+        <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z, Ctrl+Y / ⌘⇧Z)">Redo</button>
+        <button type="button" id="clearBtn" title="Delete every annotation. Asks first; this cannot be undone.">Clear all…</button>
+        <label title="Press any shape's corner or point on a 2D slice and drag it to reshape, with any tool (even None). Off: click the shape first to select it.">
+          <input type="checkbox" id="handleGrabCheck" /> Reshape without selecting
         </label>
       </fieldset>
 
-      <fieldset>
-        <legend>Mouse</legend>
-        <label title="With a tool selected, a left drag on a 2D slice draws instead">Left drag
+      <fieldset class="settings">
+        <legend>Mouse <small>drags when not drawing</small></legend>
+        <label title="On 2D slices when Tool is None (a tool draws instead). On the 3D render a left drag rotates (Pan pans, Zoom zooms).">Left drag
           <select id="primaryDrag"></select>
         </label>
         <label title="On 2D slices. A right drag on the 3D render turns the clip plane.">Right drag
@@ -253,21 +297,21 @@
       </fieldset>
 
       <fieldset>
-        <legend>View</legend>
+        <legend>View <small>display only</small></legend>
         <label title="Also draw annotations in the 3D render">
           <input type="checkbox" id="show3dCheck" /> Show in 3D
         </label>
-        <label title="Opacity of the image volume">Volume
+        <label title="Opacity of the image volume (annotations stay visible)">Image
           <input type="range" min="0" value="100" max="100" id="volOpacity" />
           <output id="volLabel" for="volOpacity">100%</output>
         </label>
         <label title="Restarts the viewer with the WebGPU renderer">
-          <input type="checkbox" id="webgpuCheck" /> WebGPU
+          <input type="checkbox" id="webgpuCheck" /> WebGPU renderer
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>File</legend>
+        <legend>File <small>scene and annotations (.nvd)</small></legend>
         <button type="button" id="saveBtn" title="Download the scene and annotations as annotations.nvd">Save…</button>
         <button type="button" id="loadBtn" title="Open a saved .nvd document">Open…</button>
         <input type="file" id="loadFile" accept=".nvd" hidden />

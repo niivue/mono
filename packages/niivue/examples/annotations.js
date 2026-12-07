@@ -75,12 +75,12 @@ const DRAG_NAMES = {
   contrast: 'Contrast (box)',
   measurement: 'Measure distance',
   pan: 'Pan',
-  slicer3D: '3D slicer',
-  callbackOnly: 'App callback',
-  roiSelection: 'ROI box',
+  slicer3D: 'Zoom',
+  callbackOnly: 'Nothing (app event)',
+  roiSelection: 'Selection box',
   angle: 'Measure angle',
   crosshair: 'Move crosshair',
-  windowing: 'Window/level',
+  windowing: 'Window/level (brightness)',
   crosshairPan: 'Crosshair or pan',
   slice: 'Scroll slices',
 }
@@ -92,15 +92,16 @@ for (const select of [primaryDrag, secondaryDrag])
 // How to use each tool, shown under the toolbar instead of in option names.
 const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
 const CLICKS =
-  'Click to add points; double-click to close (with Two clicks, also click the first point).'
+  'Click to add points; double-click to close (with Click to place, also click the first point).'
 const SNAP = ' The edge snaps to image boundaries.'
 const LINE = 'Drag from start to end.'
 const BIDIR = 'Drag along the long axis; the short axis is added for you.'
-const ELLIPSE = `${BOX} With From center, start at the centre.`
-// Circles are square boxes unless From center makes the press the centre.
-const CIRCLE = 'Drag corner to corner; with From center, drag out the radius.'
+const ELLIPSE = `${BOX} With Start at center, press at the center.`
+// Circles are square boxes unless Start at center makes the press the center.
+const CIRCLE =
+  'Drag corner to corner; with Start at center, drag out the radius.'
 const TOOL_HINTS = {
-  '': 'Drag to navigate. Pick a tool to annotate.',
+  '': 'Start here: pick a tool, then drag on any 2D slice. Esc returns to navigating; Ctrl+Z undoes.',
   freehand: 'Drag to draw. Set Brush to 1 or less for a closed polygon.',
   ellipse: ELLIPSE,
   rectangle: BOX,
@@ -265,7 +266,7 @@ brushRadius.oninput = function () {
   showBrush()
 }
 
-// Fill and Stroke change only their own field: a restored custom label keeps
+// Fill and Line width change only their own field: a restored custom label keeps
 // its colours (the palette applies when a label is picked).
 fillOpacity.oninput = function () {
   const style = nv1.annotationStyle

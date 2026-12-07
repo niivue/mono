@@ -555,21 +555,31 @@ selStroke.onchange = function () {
   }))
 }
 // Typing previews live; committing records one undo step back to the note
-// from before typing began.
+// from before typing began. The shape is fixed at focus, as Esc can deselect it
+// while the field keeps focus.
+let noteId = null
 let noteBefore = ''
 selText.onfocus = () => {
-  noteBefore = selected()?.text ?? ''
+  const ann = selected()
+  noteId = ann?.id ?? null
+  noteBefore = ann?.text ?? ''
 }
 selText.oninput = function () {
-  if (nv1.selectedAnnotation)
-    nv1.setAnnotationText(nv1.selectedAnnotation, this.value)
+  if (noteId) nv1.setAnnotationText(noteId, this.value)
 }
 selText.onchange = function () {
-  const ann = selected()
+  const ann = nv1.annotations.find((a) => a.id === noteId)
   if (!ann) return
+  const wasSelected = nv1.selectedAnnotation === ann.id
   nv1.setAnnotationText(ann.id, noteBefore)
-  editSelected(() => ({ text: this.value || undefined }))
+  nv1.replaceAnnotations(
+    [ann.id],
+    [{ ...ann, text: this.value || undefined }],
+    true,
+  )
+  if (wasSelected) nv1.selectAnnotation(ann.id)
   noteBefore = this.value
+  showSelection()
 }
 document.getElementById('selDelete').onclick = () => {
   if (nv1.selectedAnnotation) nv1.removeAnnotation(nv1.selectedAnnotation, true)

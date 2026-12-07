@@ -30,15 +30,16 @@ export function getAnnotationSelection(
 
 /** Corners of the outer rings' bounding box: marks a selected freehand stroke, which has no handles. */
 export function boundsCorners(polygons: PolygonWithHoles[]): AnnotationPoint[] {
-  const xs = polygons.flatMap((p) => p.outer.map((q) => q.x))
-  const ys = polygons.flatMap((p) => p.outer.map((q) => q.y))
-  if (xs.length === 0) return []
-  const [x0, x1, y0, y1] = [
-    Math.min(...xs),
-    Math.max(...xs),
-    Math.min(...ys),
-    Math.max(...ys),
-  ]
+  // A loop, not Math.min(...xs): an imported stroke can exceed the spread limit.
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const p of polygons)
+    for (const { x, y } of p.outer) {
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+    }
+  if (x0 > x1) return []
   return [
     { x: x0, y: y0 },
     { x: x1, y: y0 },

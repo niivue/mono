@@ -1,3 +1,13 @@
+## 1.0.0-rc.179 (2026-12-07)
+
+### Features
+
+- **nv-ext-tile:** read N5 multiscale groups as OME-Zarr ([8e8c2821](https://github.com/niivue/mono/commit/8e8c2821))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.178 (2026-12-07)
 
 ### Features

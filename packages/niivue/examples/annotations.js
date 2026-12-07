@@ -157,8 +157,8 @@ function showToolOptions() {
   // Erasing needs an active tool (annotations off means navigation).
   drawRadio.disabled = eraseRadio.disabled = tool === ''
   textInput.disabled = tool !== 'text'
-  clickPlaceCheck.disabled = !CLICK_PLACE_TOOLS.includes(tool)
-  fromCenterCheck.disabled = !FROM_CENTER_TOOLS.includes(tool)
+  clickPlaceCheck.disabled = erasing || !CLICK_PLACE_TOOLS.includes(tool)
+  fromCenterCheck.disabled = erasing || !FROM_CENTER_TOOLS.includes(tool)
   showBrush()
   toolHint.value = erasing
     ? 'Erase: drag over shapes to erase what you cross.'

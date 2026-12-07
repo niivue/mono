@@ -627,6 +627,39 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       }
     },
 
+    async load_tiff(params) {
+      const url = text(params, 'url')
+      if (!url) throw new Error('load_tiff needs a url.')
+      const tiff = host.tiff
+      if (!tiff)
+        throw new Error(
+          'This page cannot open multi-channel TIFFs: it did not provide the NiiVue TIFF loaders.',
+        )
+      const channel = integer(params, 'channel')
+      const timepoint = integer(params, 'timepoint')
+      try {
+        const volumes = await tiff.loadTiffVolumes(url, {
+          channels: channel === undefined ? undefined : [channel],
+          timepoint,
+        })
+        await view.loadVolumes(volumes)
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error)
+        throw new Error(`The TIFF at ${url} could not be loaded: ${why}`)
+      }
+      const name = view.volumes[0]?.name ?? nameFromUrl(url)
+      host.loaded?.({ url, name, mni: false })
+      host.beforeAnswer?.()
+      view.drawScene()
+      const min = Array.from(view.model.scene2mm([0, 0, 0]))
+      const max = Array.from(view.model.scene2mm([1, 1, 1]))
+      return {
+        name,
+        volumes: view.volumes.length,
+        bounds: { mm: { min, max }, unit: worldUnit(view) },
+      }
+    },
+
     async where_am_i() {
       // The slide plane's samples at the crosshair, when it is on the slide.
       const slideHere = () => {

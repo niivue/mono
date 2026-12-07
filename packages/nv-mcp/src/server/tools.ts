@@ -142,6 +142,27 @@ export const CORE_SCHEMAS = {
         'Show the store as a segmentation (a label colormap), or with false not; detected from its image-label metadata otherwise.',
       ),
   },
+  load_tiff: {
+    ...TAB_ARG,
+    url: z
+      .string()
+      .min(1)
+      .describe(
+        'Where the TIFF is (OME-TIFF, ImageJ stack or Zeiss LSM): an address the page can fetch.',
+      ),
+    channel: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('One channel to show; every channel otherwise.'),
+    timepoint: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('The timepoint of a time series; the first otherwise.'),
+  },
   add_overlay: {
     ...TAB_ARG,
     url: z
@@ -790,6 +811,23 @@ export function registerCoreTools(
       context.answer('load_ome_zarr', params, {
         tab,
         lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the store'}.`,
+      }),
+  )
+
+  server.registerTool(
+    'load_tiff',
+    {
+      title: 'Load a multi-channel TIFF',
+      description:
+        'Loads a microscopy TIFF (OME-TIFF, ImageJ hyperstack or Zeiss LSM) into the page, replacing what is ' +
+        'shown: each channel a volume in its own colour, at one timepoint. Reports the name, how many volumes ' +
+        'are shown and the extent in world units. A page that did not provide the TIFF loaders declines.',
+      inputSchema: strict(CORE_SCHEMAS.load_tiff),
+    },
+    async ({ tab, ...params }) =>
+      context.answer('load_tiff', params, {
+        tab,
+        lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the TIFF'}.`,
       }),
   )
 

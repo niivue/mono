@@ -3,6 +3,7 @@
 // its worker pool and byte caches.
 // biome-ignore lint/performance/noBarrelFile: package entry point
 export { fetchOmeZarrChunkedSource } from './zarr/fetchOmeZarrChunkedSource'
+export { n5Store } from './zarr/n5Store'
 export {
   type OmeZarrAttribution,
   type OmeZarrAxis,

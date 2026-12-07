@@ -17,7 +17,8 @@ const MIN_SET_ROW = 64
  * Copy an nx x ny x nz block (`dims`) read with `strides` [sx, sy, sz] into
  * `out` x-fastest, rows `pitchY` and slices `pitchZ` apart; a pitch beyond
  * the block leaves the gaps untouched (zero padding). The strides are fixed
- * per block, so the copy is chosen once, before the loops.
+ * per block, so the copy is chosen once, before the loops. A negative stride
+ * walks that axis backwards from `base`, the source index of voxel [0,0,0].
  */
 export function copyStrided(
   out: Target,
@@ -26,6 +27,7 @@ export function copyStrided(
   strides: readonly number[],
   pitchY: number,
   pitchZ: number,
+  base = 0,
 ): void {
   // Indexed, not destructured in the signature: JSC ran that form 2x slower.
   const nx = dims[0]
@@ -37,14 +39,14 @@ export function copyStrided(
   if (sx === 1 && nx >= MIN_SET_ROW) {
     for (let z = 0; z < nz; z++)
       for (let y = 0; y < ny; y++) {
-        const src = z * sz + y * sy
+        const src = base + z * sz + y * sy
         out.set(data.subarray(src, src + nx), z * pitchZ + y * pitchY)
       }
     return
   }
   for (let z = 0; z < nz; z++)
     for (let y = 0; y < ny; y++) {
-      let src = z * sz + y * sy
+      let src = base + z * sz + y * sy
       let o = z * pitchZ + y * pitchY
       for (let x = 0; x < nx; x++) {
         out[o++] = data[src]

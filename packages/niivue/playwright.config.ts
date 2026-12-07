@@ -13,7 +13,10 @@ import { channel, defaultLaunchOptions } from './e2e/launchOptions'
 // not loaded here (#586).
 
 const PORT = 5273
-const BASE_URL = `http://localhost:${PORT}`
+// An IP, not `localhost`: on a CI runner that name can resolve to ::1 for the
+// server and 127.0.0.1 for the readiness poll (or the reverse), so a server
+// that is up is never seen and webServer times out.
+const BASE_URL = `http://127.0.0.1:${PORT}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -66,7 +69,8 @@ export default defineConfig({
     url: `${BASE_URL}/examples/index.html`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
-    stdout: 'ignore',
+    // Piped so a startup hang shows the server's own output in the CI log.
+    stdout: 'pipe',
     stderr: 'pipe',
   },
 })

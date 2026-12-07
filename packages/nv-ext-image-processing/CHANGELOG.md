@@ -1,3 +1,39 @@
+## 1.0.0-rc.275 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.273
+
+## 1.0.0-rc.274 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.272
+
+## 1.0.0-rc.273 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.271
+
+## 1.0.0-rc.272 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.270
+
+## 1.0.0-rc.271 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.269
+
+## 1.0.0-rc.270 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.268
+
 ## 1.0.0-rc.269 (2026-12-05)
 
 ### Updated Dependencies

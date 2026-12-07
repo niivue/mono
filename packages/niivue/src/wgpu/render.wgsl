@@ -253,6 +253,14 @@ fn clipPassSkip(sampleA: f32, clipLo: f32, clipHi: f32, clipMode: f32) -> bool {
     return inRange;                          // cutaway: drop samples inside
 }
 
+// A max projection shows the base volume's brightest sample in its colormap
+// colour, as the slices do: alpha rises to the brightest channel, so a LUT whose
+// opacity peaks below 1 (gray's 128) does not dim white bone to grey.
+fn mipPremultiplied(rgbIn: vec3f, a: f32) -> vec4f {
+    let rgb = min(rgbIn, vec3f(1.0));
+    return vec4f(rgb, max(a, max(rgb.r, max(rgb.g, rgb.b))));
+}
+
 // shadeAmount > 0 lights every accumulated sample with a matcap driven by the
 // layer's own in-shader gradient (see layerShade). Volumetric rather than
 // surface shading: a translucent stack (e.g. many microscopy channels) needs
@@ -769,8 +777,9 @@ fn fragment_main(in: VertexOutput) -> FragmentOutput {
 				if (CUBIC && params.cubicFilter > 0.5) {
 					colorSample = sampleTricubic(volume, tex_sampler, volCoord);
 				}
-				// Chunked draws only -- see the scaling note after this block.
-				if (chunkedDraw) {
+				// Chunked draws only -- see the scaling note after this block. A MIP
+				// sample's colour ignores its alpha, so MIP scales the result instead.
+				if (chunkedDraw && !mip) {
 					colorSample.a *= params.backOpacity;
 				}
 				if (colorSample.a >= 0.01) {
@@ -825,10 +834,11 @@ fn fragment_main(in: VertexOutput) -> FragmentOutput {
 						correctedA *= pow(1.0 - viewAlign, params.silhouettePower);
 						if (viewAlign > 1.0 - params.silhouettePower) { correctedA = 0.0; }
 					}
-					let premultiplied = vec4f(finalRGB * correctedA, correctedA);
 					if (mip) {
-						colAcc = max(colAcc, premultiplied);
+						// Gradient opacity and silhouette scale a MIP sample by their factor.
+						colAcc = max(colAcc, mipPremultiplied(finalRGB, colorSample.a) * (correctedA / colorSample.a));
 					} else {
+						let premultiplied = vec4f(finalRGB * correctedA, correctedA);
 						colAcc = (1.0 - colAcc.a) * premultiplied + colAcc;
 						if (colAcc.a > earlyTermination) { break; }
 					}
@@ -878,7 +888,8 @@ fn fragment_main(in: VertexOutput) -> FragmentOutput {
 	// coefficient, so scaling it barely moves a ray that saturates anyway.
 	// colAcc is premultiplied, so this scales colour and alpha together.
 	// Single full-volume draws only -- see the matching note in gl/renderShader.ts.
-	if (!chunkedDraw) {
+	// MAX blending is linear in a scale, so a chunked MIP scales exactly too.
+	if (!chunkedDraw || mip) {
 		colAcc *= params.backOpacity;
 	}
 	// --- Optional passes. By default overlays ignore the clip plane (march the

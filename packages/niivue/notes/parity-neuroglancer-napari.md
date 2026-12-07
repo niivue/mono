@@ -55,7 +55,7 @@ choice rather than oversight.
 
 | Item | Status | Evidence / notes |
 |---|---|---|
-| OME-Zarr (v2/v3, multiscales, codecs) | present | PR#42: server adapter via `zarrita` (v2/v3 detection, OME multiscales 0.4+0.5, scale transforms, UCUM units, dtype allowlist). poc: **client-side** `zarrita` decode in `apps/demo-ext-tile/src/range.js` (`zarr.open.v3`). Gaps: `translation` transforms ignored, `dimension_names` unused. |
+| OME-Zarr (v2/v3, multiscales, codecs) | present | PR#42: server adapter via `zarrita` (v2/v3 detection, OME multiscales 0.4+0.5, scale transforms, UCUM units, dtype allowlist). poc: **client-side** `zarrita` decode in `apps/demo-ext-tile/src/range.js` (`zarr.open.v3`). Level 0's `translation` places the volume; an NGFF 0.6 multiscale `affine`, read as RAS+, places it instead. Gaps: streamed coarse levels share level 0's box, `dimension_names` unused. |
 | Zarr v3 sharding + codecs (bytes/zstd/blosc/gzip/transpose) | present | Inherited from `zarrita` codec registry incl. `sharding_indexed`. Caveat: in-repo fixtures only exercise bytes+zstd. |
 | DICOM-WSI | present | poc: `NVSlide` streams a `dicom-wsi-range-v1` manifest via HTTP range (CPTAC-BRCA fixture). PR#42: server-decoded. Documented in `notes/dicom-wsi.md`. |
 | NIfTI / NRRD / mesh formats | present | Core readers (`volume/readers/`, `mesh/`). |
@@ -88,7 +88,7 @@ piece is promoting it (and meshes/volumes) into one layer abstraction.
 | Gamma | present | `gamma`. |
 | Clip planes | present | Up to 6 (`MAX_CLIP_PLANES=6`) + cutaway, both backends. |
 | Axis-aligned clip box | missing | Deferred (see `apps/iiif-volumetric-demo` TODO). |
-| Colormaps + window/contrast | present | Many colormaps + calMin/calMax; no named-preset system. |
+| Colormaps + window/contrast | present | Many colormaps + calMin/calMax; no named-preset system. Contrast drag also works on streamed volumes (samples resident bricks via `voxelValue`); any window, colormap or label-visibility change (`setVolume`, drag) reaches the streamed handle and coarse floor at the next update pass; floor writes (installs, queued frame floors) are numbered when requested, and a superseded one neither reaches the GPU nor is recorded; a floor window change marks a re-bake pending, run at the next update pass once no install is in flight (a finished install triggers it), and skipped by the renderer when the floor already has that window. |
 | WebGL2 / WebGPU parity for tile + chunk rendering | present | Both backends implement the chunk path; `NVSlide` ships `SlideRenderer` + `SlideRendererGPU`. |
 | Streaming diagnostics (requests, 206/fallback, cache hits, wire bytes, failures) | present (poc) | `NVSlide` stats surfaced in `examples/slides.html`; volume side exposes `chunkStreamStats()`. |
 

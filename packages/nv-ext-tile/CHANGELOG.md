@@ -1,3 +1,78 @@
+## 1.0.0-rc.183 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.273
+
+## 1.0.0-rc.182 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.272
+
+## 1.0.0-rc.181 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.271
+
+## 1.0.0-rc.180 (2026-12-07)
+
+### Features
+
+- ⚠️  **niivue:** read Zeiss LSM stacks; unify TIFF module names ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+
+### Breaking Changes
+
+- **niivue:** read Zeiss LSM stacks; unify TIFF module names  ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.270
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.179 (2026-12-07)
+
+### Features
+
+- **nv-ext-tile:** read N5 multiscale groups as OME-Zarr ([8e8c2821](https://github.com/niivue/mono/commit/8e8c2821))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.178 (2026-12-07)
+
+### Features
+
+- **nv-ext-tile:** turn OME-Zarr stores without an affine; read RFC-4 axis orientation ([a40e95d6](https://github.com/niivue/mono/commit/a40e95d6))
+
+### Fixes
+
+- OME-Zarr units, translation and 2D placement; MIP colour; range status bar ([61d8a658](https://github.com/niivue/mono/commit/61d8a658))
+- octree thin slabs, OME-Zarr 0.6 affine, streamed coarse-floor sync ([a9a90425](https://github.com/niivue/mono/commit/a9a90425))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.269
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.177 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.268
+
 ## 1.0.0-rc.176 (2026-12-05)
 
 ### Updated Dependencies

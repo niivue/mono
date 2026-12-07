@@ -2120,7 +2120,8 @@ and its volumes alive."""
         Accepts any subset of mesh display options (opacity, shaderType, color, etc.)
         and triggers a single GPU update. Only this mesh is re-uploaded, and only
         when an option changes its vertex data (e.g. `color`); `opacity`,
-        `visible` and `name` just redraw. Meshes must not share their data
+        `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
+        just redraw. Meshes must not share their data
         arrays (see {@link updateGLVolume}).
 
         Parameters

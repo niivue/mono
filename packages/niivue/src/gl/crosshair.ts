@@ -16,7 +16,7 @@ import {
 import { NVRenderer } from '@/view/NVRenderer'
 import * as mesh from './mesh'
 
-// drawWithGpu reads neither field: opacity and 'phong' are passed in.
+// drawWithGpu takes opacity and 'phong' as arguments; the unset material draws the defaults.
 const PHONG_MESH = { opacity: 1.0, shaderType: 'phong' } as NVMesh
 
 export type CrosshairResources = WebGLMeshGPU & {

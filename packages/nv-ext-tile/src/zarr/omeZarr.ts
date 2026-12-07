@@ -36,6 +36,11 @@ export interface OmeZarrAxis {
   type: string
   /** Unit string as written (`micrometer`, `nanometer`, ...), or null. */
   unit: string | null
+  /**
+   * RFC-4 anatomical direction of a space axis, lowest to highest index
+   * (`left-to-right`, ...), when stated.
+   */
+  orientation?: string
 }
 
 /** One resolution level of the pyramid, finest first. */
@@ -96,6 +101,13 @@ export interface OmeZarrInfo {
    * only, `url` only when http(s). Null when absent.
    */
   attribution: OmeZarrAttribution | null
+  /**
+   * 0.6 multiscale `affine` from the intrinsic coordinate system to one whose
+   * spatial axes are named x, y, z, read as RAS+ (NIfTI scanner space, a
+   * NiiVue convention). Rows world [x, y, z], columns intrinsic [x, y, z, 1],
+   * both in micrometres. Null when the store states none.
+   */
+  affine: number[][] | null
 }
 
 /** Credit for a store; the shape of `NVSlideAttribution`. */
@@ -189,11 +201,29 @@ function parseAxis(entry: unknown): OmeZarrAxis | null {
     return null
   }
   const type = typeof obj.type === 'string' ? obj.type : inferAxisType(obj.name)
-  return {
+  const axis: OmeZarrAxis = {
     name: obj.name,
     type,
     unit: typeof obj.unit === 'string' ? obj.unit : null,
   }
+  const orientation = asObject(obj.orientation)
+  if (
+    orientation?.type === 'anatomical' &&
+    typeof orientation.value === 'string'
+  )
+    axis.orientation = orientation.value
+  return axis
+}
+
+/** A transform list with 0.6 `sequence` entries expanded in place. */
+function flatTransforms(list: unknown): JsonObject[] {
+  const out: JsonObject[] = []
+  for (const raw of Array.isArray(list) ? list : []) {
+    const t = asObject(raw)
+    if (t?.type === 'sequence') out.push(...flatTransforms(t.transformations))
+    else if (t) out.push(t)
+  }
+  return out
 }
 
 function parseDataset(entry: unknown): OmeZarrDataset | null {
@@ -203,14 +233,11 @@ function parseDataset(entry: unknown): OmeZarrDataset | null {
   }
   let scale: number[] | null = null
   let translation: number[] | null = null
-  if (Array.isArray(obj.coordinateTransformations)) {
-    for (const raw of obj.coordinateTransformations) {
-      const transform = asObject(raw)
-      if (transform?.type === 'scale') {
-        scale = scale ?? asNumberArray(transform.scale)
-      } else if (transform?.type === 'translation') {
-        translation = translation ?? asNumberArray(transform.translation)
-      }
+  for (const transform of flatTransforms(obj.coordinateTransformations)) {
+    if (transform.type === 'scale') {
+      scale = scale ?? asNumberArray(transform.scale)
+    } else if (transform.type === 'translation') {
+      translation = translation ?? asNumberArray(transform.translation)
     }
   }
   return { path: obj.path, scale, translation }
@@ -294,7 +321,28 @@ export function parseOmeZarrAttrs(attrs: unknown): OmeZarrInfo {
     throw new Error('OME-Zarr: group metadata has no multiscales')
   }
 
-  let axes: OmeZarrAxis[] | null = null
+  // 0.6 moves the axes into `coordinateSystems`; the intrinsic one is what
+  // every dataset transform outputs to.
+  const systems = (
+    Array.isArray(multiscale.coordinateSystems)
+      ? multiscale.coordinateSystems
+      : []
+  )
+    .map(parseCoordinateSystem)
+    .filter((cs) => cs !== null)
+  const firstDataset = asObject(
+    Array.isArray(multiscale.datasets) ? multiscale.datasets[0] : null,
+  )
+  const firstTransform = asObject(
+    Array.isArray(firstDataset?.coordinateTransformations)
+      ? firstDataset.coordinateTransformations[0]
+      : null,
+  )
+  const intrinsicName = systemName(firstTransform?.output)
+  const intrinsic =
+    systems.find((cs) => cs.name === intrinsicName) ?? systems[0] ?? null
+
+  let axes: OmeZarrAxis[] | null = intrinsic?.axes ?? null
   if (Array.isArray(multiscale.axes)) {
     const parsed = multiscale.axes.map(parseAxis)
     if (parsed.every((axis): axis is OmeZarrAxis => axis !== null)) {
@@ -336,7 +384,99 @@ export function parseOmeZarrAttrs(attrs: unknown): OmeZarrInfo {
     isLabel: asObject(ome?.['image-label']) !== null,
     labelColors: parseLabelColors(asObject(ome?.['image-label'])),
     attribution: parseAttribution(rootAttrs?.attribution),
+    affine: intrinsic
+      ? parseWorldAffine(
+          multiscale.coordinateTransformations,
+          intrinsic,
+          systems,
+        )
+      : null,
   }
+}
+
+interface CoordinateSystem {
+  name: string
+  axes: OmeZarrAxis[]
+}
+
+function parseCoordinateSystem(entry: unknown): CoordinateSystem | null {
+  const obj = asObject(entry)
+  if (!obj || typeof obj.name !== 'string' || !Array.isArray(obj.axes)) {
+    return null
+  }
+  const axes = obj.axes.map(parseAxis)
+  return axes.every((axis): axis is OmeZarrAxis => axis !== null)
+    ? { name: obj.name, axes }
+    : null
+}
+
+/** Micrometres per unit of `axis` (1 when unstated or unknown). */
+export function omeAxisMicrons(axis: OmeZarrAxis): number {
+  return omeLengthToMicrons(1, axis.unit ?? undefined) || 1
+}
+
+/** A 0.6 `input`/`output` reference: `{ name }`, or a bare name. */
+function systemName(ref: unknown): unknown {
+  return typeof ref === 'string' ? ref : asObject(ref)?.name
+}
+
+/**
+ * The first multiscale `affine` from `intrinsic` to a system with x, y, z
+ * axes, as rows world [x, y, z] by columns intrinsic [x, y, z, 1], in
+ * micrometres; see {@link OmeZarrInfo.affine}. Intrinsic spatial axes map to
+ * x, y, z as the loader maps them (by name, else by position). An affine whose
+ * time or channel coefficient moves the world position is skipped with a
+ * warning (one 3D affine cannot hold it; the store still opens for slides and
+ * stored-order reads). Other transform types are not read.
+ */
+function parseWorldAffine(
+  list: unknown,
+  intrinsic: CoordinateSystem,
+  systems: CoordinateSystem[],
+): number[][] | null {
+  const { spatial } = omeZarrAxisIndices(intrinsic.axes)
+  if (spatial.length !== 3) return null
+  const order = omeZarrSpatialOrder(intrinsic.axes, spatial)
+  const cols = [order.x, order.y, order.z].map((p) => spatial[p])
+  for (const raw of Array.isArray(list) ? list : []) {
+    const t = asObject(raw)
+    if (t?.type !== 'affine' || systemName(t.input) !== intrinsic.name) {
+      continue
+    }
+    const output = systems.find((cs) => cs.name === systemName(t.output))
+    const rows = Array.isArray(t.affine) ? t.affine.map(asNumberArray) : []
+    const n = intrinsic.axes.length
+    // A homogeneous (M+1)x(N+1) form carries a last [0, ..., 0, 1] row.
+    if (
+      !output ||
+      (rows.length !== output.axes.length &&
+        rows.length !== output.axes.length + 1) ||
+      rows.some((row) => row?.length !== n + 1)
+    ) {
+      continue
+    }
+    const worldRows = ['x', 'y', 'z'].map((name) =>
+      output.axes.findIndex((axis) => axis.name.toLowerCase() === name),
+    )
+    if (worldRows.includes(-1)) continue
+    const moves = (row: number[]) =>
+      row.some((v, c) => c < n && v !== 0 && !cols.includes(c))
+    if (worldRows.some((r) => moves(rows[r] as number[]))) {
+      console.warn(
+        'OME-Zarr: skipping an affine that moves world position with a time or channel axis',
+      )
+      continue
+    }
+    return worldRows.map((r) => {
+      const row = rows[r] as number[]
+      const out = omeAxisMicrons(output.axes[r])
+      return [
+        ...cols.map((c) => (row[c] * out) / omeAxisMicrons(intrinsic.axes[c])),
+        row[n] * out,
+      ]
+    })
+  }
+  return null
 }
 
 /** A non-negative integer, else null. */
@@ -477,7 +617,7 @@ export function omeZarrSpatialOrder(
 /**
  * A dataset's voxel spacing in display order, in MICROMETRES, the working
  * unit for every microscopy volume in this package (see `omeLengthToMicrons`).
- * An axis with no stated scale or an unrecognised unit gets 1.
+ * No stated scale (identity) is one axis unit; an unrecognised unit gets 1.
  */
 export function omeZarrSpatialScaleUm(
   dataset: OmeZarrDataset,
@@ -490,10 +630,7 @@ export function omeZarrSpatialScaleUm(
       return 1
     }
     const axisIndex = spatial[position]
-    const value = dataset.scale?.[axisIndex]
-    if (typeof value !== 'number') {
-      return 1
-    }
+    const value = dataset.scale?.[axisIndex] ?? 1
     const um = omeLengthToMicrons(value, axes[axisIndex].unit ?? undefined)
     return um > 0 ? um : 1
   }

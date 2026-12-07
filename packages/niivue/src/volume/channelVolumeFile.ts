@@ -40,8 +40,8 @@ export function centeredAffine(
 
 /**
  * One channel's voxels as a NIfTI named `${name}.nii`, with `spacing` in
- * micrometers and `xyzt_units` saying so. Origin-centred unless `affine`
- * (flat row-major 4x4) is given.
+ * micrometers and `xyzt_units` saying so unless `xyztUnits` states others.
+ * Origin-centred unless `affine` (flat row-major 4x4) is given.
  */
 export function channelVolumeFile(
   dims: readonly [number, number, number],
@@ -50,6 +50,7 @@ export function channelVolumeFile(
   img: TypedVoxelArray,
   name: string,
   affine: number[] = centeredAffine(dims, spacing),
+  xyztUnits = withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
 ): File {
   const bytes = createNiftiArray(
     [dims[0], dims[1], dims[2]],
@@ -57,7 +58,7 @@ export function channelVolumeFile(
     affine,
     datatypeCode,
     img,
-    withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
+    xyztUnits,
   )
   return new File([bytes], `${name}.nii`, { type: 'application/octet-stream' })
 }

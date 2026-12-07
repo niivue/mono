@@ -1,3 +1,120 @@
+## 1.0.0-rc.273 (2026-12-07)
+
+### Features
+
+- **niivue:** one mode choice and per-mode controls in annotation examples ([aaf218be](https://github.com/niivue/mono/commit/aaf218be))
+
+### Fixes
+
+- **demo-uikit:** gallery widgets keep the user's work; 940 audit fixes ([c20da009](https://github.com/niivue/mono/commit/c20da009))
+- **niivue:** slides Magnify ends an active measure ([cdb0ff79](https://github.com/niivue/mono/commit/cdb0ff79))
+- **niivue:** picking a measure in slides.html ends the magnifier ([f4751613](https://github.com/niivue/mono/commit/f4751613))
+- **demo-uikit:** 940-r1 review findings ([10467257](https://github.com/niivue/mono/commit/10467257))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.272 (2026-12-07)
+
+### Fixes
+
+- **niivue:** serve e2e on 127.0.0.1 and pipe server stdout ([#953](https://github.com/niivue/mono/pull/953))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.271 (2026-12-07)
+
+### Features
+
+- ⚠️  align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff ([#946](https://github.com/niivue/mono/pull/946))
+
+### Breaking Changes
+
+- align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff  ([#946](https://github.com/niivue/mono/pull/946))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+  * fix(examples): TIFF demo counts LSM planes from metadata and opens .lsm
+  * feat: align loadTiffVolumes with loadOmeZarrVolumes; nv-mcp load_tiff
+  - loadTiffVolumes accepts channels: 'all' and validates channel and
+    timepoint up front for every TIFF dialect, even for an empty channel list.
+  - ImageJ: an omitted slices count means one slice (two-frame 2D stacks
+    returned both frames as depth); contiguous stacks are refused instead of
+    silently returning one plane.
+  - nv-mcp: load_tiff tool (url, channel, timepoint) with loaders injected as
+    host.tiff, like host.omeZarr; VolumeToLoad.url is string | File.
+  * fix(niivue): ImageJ hyperstacks without slices, truncated stacks; test load_tiff
+  A missing slices= now comes from images / (channels x frames) rather than 1,
+  and a truncated hyperstack yields the planes it has, as before this PR. Only a
+  one-directory file is called contiguous. Adds nv-mcp load_tiff handler tests.
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: https://claude.ai/code/session_01Ds8jy92rx2SjMUZRXrzWrp
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.270 (2026-12-07)
+
+### Features
+
+- ⚠️  **niivue:** read Zeiss LSM stacks; unify TIFF module names ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+
+### Fixes
+
+- **examples:** TIFF demo counts LSM planes from metadata and opens .lsm ([6d728b54](https://github.com/niivue/mono/commit/6d728b54))
+
+### Breaking Changes
+
+- **niivue:** read Zeiss LSM stacks; unify TIFF module names  ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.269 (2026-12-07)
+
+### Features
+
+- **nv-ext-tile:** turn OME-Zarr stores without an affine; read RFC-4 axis orientation ([a40e95d6](https://github.com/niivue/mono/commit/a40e95d6))
+
+### Fixes
+
+- OME-Zarr units, translation and 2D placement; MIP colour; range status bar ([61d8a658](https://github.com/niivue/mono/commit/61d8a658))
+- octree thin slabs, OME-Zarr 0.6 affine, streamed coarse-floor sync ([a9a90425](https://github.com/niivue/mono/commit/a9a90425))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.268 (2026-12-07)
+
+### Features
+
+- per-mesh material (ambient, specular, shininess) for the phong and flat shaders ([60277570](https://github.com/niivue/mono/commit/60277570))
+
+### Fixes
+
+- accept any finite positive mesh shininess; clamp only for the GPU ([500ad86b](https://github.com/niivue/mono/commit/500ad86b))
+- drop redundant mesh material uploads; share material keys ([#944](https://github.com/niivue/mono/issues/944))
+
+### Thank You
+
+- Franco Pestilli
+- neurolabusc
+
 ## 1.0.0-rc.267 (2026-12-05)
 
 ### Fixes

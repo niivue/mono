@@ -37,6 +37,7 @@ import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { encodeRLE } from '@/drawing/rle'
 import { log } from '@/logger'
 import * as NVMeshLayers from '@/mesh/layers'
+import { MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -227,6 +228,10 @@ export type NVDocumentMesh = {
   visible?: boolean
   shaderType?: string
   sliceShaderType?: string
+  /** Phong/flat material; written only when set. */
+  ambient?: number
+  specular?: number
+  shininess?: number
   color?: [number, number, number, number]
   isColorbarVisible?: boolean
   isLegendVisible?: boolean
@@ -546,6 +551,8 @@ export function serialize(
       kind: m.kind,
     }
     if (m.visible === false) mesh.visible = false
+    for (const key of MESH_MATERIAL_KEYS)
+      if (m[key] !== undefined) mesh[key] = m[key]
 
     // Tracts always embed: scalars merged into `trx` at load from separate
     // TSF/TXT layer files are not recorded, so a URL reload would drop them.
@@ -1186,6 +1193,9 @@ export async function reconstructMesh(
         visible: m.visible,
         shaderType: m.shaderType,
         sliceShaderType: m.sliceShaderType,
+        ambient: m.ambient,
+        specular: m.specular,
+        shininess: m.shininess,
         color: m.color,
         isColorbarVisible: m.isColorbarVisible,
         // Unset after upgradeLegendFlags; keep createMesh's default.
@@ -1258,6 +1268,9 @@ export async function reconstructMesh(
         visible: m.visible,
         shaderType: m.shaderType,
         sliceShaderType: m.sliceShaderType,
+        ambient: m.ambient,
+        specular: m.specular,
+        shininess: m.shininess,
         color: m.color,
         isColorbarVisible: m.isColorbarVisible,
         isLegendVisible: m.isLegendVisible ?? true,

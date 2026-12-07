@@ -51,6 +51,8 @@ export interface ChunkedVolumeSource {
   readonly datatypeCode: number
   /** NIfTI `xyzt_units` of `spacing`. Omitted: mm + sec (10). */
   readonly xyztUnits?: number
+  /** `levels[0]` voxel -> world, row-major; see `StreamingVolumeSpec.affine`. */
+  readonly affine?: number[]
   /**
    * Read a voxel region of ONE level. `texOrigin`/`texDims` are in that level's
    * OWN voxel grid (see the multi-LOD coordinate split in `chunking.ts`). MUST

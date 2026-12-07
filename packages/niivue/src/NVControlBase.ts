@@ -77,6 +77,7 @@ import { type LogLevel, log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isFsPointset } from '@/mesh/connectome/readers/fsPointset'
 import * as NVMeshLayers from '@/mesh/layers'
+import { invalidMaterialKeys, MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
 import type { WriteOptions } from '@/mesh/writers'
@@ -290,7 +291,12 @@ import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
 /** MeshUpdate options read only while drawing: setMesh just redraws. */
-const MESH_REDRAW_OPTIONS = new Set(['name', 'opacity', 'visible'])
+const MESH_REDRAW_OPTIONS = new Set<string>([
+  'name',
+  'opacity',
+  'visible',
+  ...MESH_MATERIAL_KEYS,
+])
 
 /**
  * MeshUpdate options that leave vertex data alone (shader choice, colorbar and
@@ -511,6 +517,14 @@ type UpdateWaiter = { resolve: () => void; reject: (err: unknown) => void }
 /** Settles a follow-up's callers once its own pass is done (see `_runFollowUp`). */
 type SettlePass = (failed: boolean, err?: unknown) => void
 
+/** A floor waiting for (or in) an update pass; see `_queueBaseCoarseFloor`. */
+interface NVQueuedFloor {
+  floor: NVImage | null
+  onInstall?: (set: number, replaced: NVImage | null) => void
+  /** Its `_floorWrites` number, taken when queued (kept across retries). */
+  write: number
+}
+
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
   currentClipPlaneIndex: number
@@ -638,11 +652,22 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /**
+   * Floor writes (explicit installs, queued frame floors), numbered when
+   * requested: one a newer request superseded neither reaches the GPU nor is
+   * recorded. In-place re-bakes take no number.
+   */
+  private _floorWrites = 0
+  /**
+   * The last queued floor (a frame switch's) until some floor write commits:
+   * a failed explicit install restores it, while superseded requests that
+   * committed nothing leave it owed.
+   */
+  private _floorOwed: NVQueuedFloor | null = null
+  /** A scene window change the base floor has not been re-baked for yet. */
+  private _floorRebakePending = false
   /** @internal A floor the next update pass installs (see {@link _queueBaseCoarseFloor}). */
-  _queuedCoarseFloor: {
-    floor: NVImage | null
-    onInstall?: (set: number, replaced: NVImage | null) => void
-  } | null = null
+  _queuedCoarseFloor: NVQueuedFloor | null = null
 
   /**
    * @internal Install `floor` in the next GPU update pass, before its volumes
@@ -653,7 +678,8 @@ export default class NiiVue extends EventTarget {
     floor: NVImage | null,
     onInstall?: (set: number, replaced: NVImage | null) => void,
   ): void {
-    this._queuedCoarseFloor = { floor, onInstall }
+    this._queuedCoarseFloor = { floor, onInstall, write: ++this._floorWrites }
+    this._floorOwed = this._queuedCoarseFloor
   }
 
   /** @internal Registration hook for {@link NVChunkedVolume}. */
@@ -3739,29 +3765,49 @@ export default class NiiVue extends EventTarget {
     const token = this._beginUpdate()
     let failed = false
     let error: unknown
+    // A window set on a scene volume (setVolume, contrast drag, UIKit) reaches
+    // its streamed handle and coarse floor here, whichever path set it.
     // A floor queued by a frame switch lands in this pass, with its bricks.
     const floor = this._queuedCoarseFloor
     this._queuedCoarseFloor = null
     try {
+      for (const c of this._chunkedVolumes)
+        if (c._syncDisplay()) this._floorRebakePending = true
+      // Re-baking in place is not an install: no set count, no onInstall, and
+      // a floor cleared since (null base) stays cleared. While an explicit
+      // install is in flight the re-bake stays pending (_setBaseCoarseFloor
+      // runs it after), so the outgoing floor is not baked over the new one.
+      if (!this._floorInstall && !this._baseCoarseFloor)
+        this._floorRebakePending = false // nothing installed to re-bake
+      // A queued floor a newer write superseded (a clear, an install) is dropped.
+      const queued = floor?.write === this._floorWrites ? floor : null
+      const rebake =
+        !queued &&
+        this._floorRebakePending &&
+        !this._floorInstall &&
+        this._baseCoarseFloor
+      const coarseFloor = queued ? queued.floor : rebake || undefined
       this._computeModulationData()
       if (this.view)
         await this.view.updateBindGroups({
           meshes,
           volumes: changed,
           colorbars,
-          ...(floor && { coarseFloor: floor.floor }),
+          ...(coarseFloor !== undefined && { coarseFloor }),
         })
-      if (floor) {
+      if (rebake) this._floorRebakePending = false
+      if (queued && queued.write === this._floorWrites) {
+        this._floorOwed = null
         this._baseCoarseFloorSets++
-        floor.onInstall?.(this._baseCoarseFloorSets, this._baseCoarseFloor)
-        this._baseCoarseFloor = floor.floor
+        queued.onInstall?.(this._baseCoarseFloorSets, this._baseCoarseFloor)
+        this._baseCoarseFloor = queued.floor
       }
       if (this.view) this.drawScene()
     } catch (err) {
       failed = true
       error = err
       // Not on the view: the next pass tries again, unless a newer one came.
-      if (floor) this._queuedCoarseFloor ??= floor
+      if (floor?.write === this._floorWrites) this._queuedCoarseFloor ??= floor
       throw err
     } finally {
       // This pass's callers settle now, not after the follow-ups chained below.
@@ -5505,7 +5551,8 @@ export default class NiiVue extends EventTarget {
    * Accepts any subset of mesh display options (opacity, shaderType, color, etc.)
    * and triggers a single GPU update. Only this mesh is re-uploaded, and only
    * when an option changes its vertex data (e.g. `color`); `opacity`,
-   * `visible` and `name` just redraw. Meshes must not share their data
+   * `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
+   * just redraw. Meshes must not share their data
    * arrays (see {@link updateGLVolume}).
    *
    * @example
@@ -5533,6 +5580,13 @@ export default class NiiVue extends EventTarget {
         )
         return
       }
+    }
+    const badMaterial = invalidMaterialKeys(options)
+    if (badMaterial.length > 0) {
+      log.warn(
+        `Invalid mesh material: ${badMaterial.join(', ')}. ambient and specular must be 0 or more, shininess above 0.`,
+      )
+      return
     }
     // sliceShaderType '' means "inherit shaderType" (yoked); only a non-empty
     // value is validated against the available shaders.
@@ -6607,17 +6661,45 @@ export default class NiiVue extends EventTarget {
     coarseVol: NVImage | null,
     onInstall?: (set: number, replaced: NVImage | null) => void,
   ): Promise<void> {
-    const install = this._installCoarseFloor(coarseVol, onInstall)
+    const write = ++this._floorWrites
+    // A queued floor (a frame switch, a failed pass's retry) is superseded;
+    // drop it so the queue never names a stale owner (see NVChunkedVolume's
+    // frame commit). It stays owed (`_floorOwed`) until a write commits.
+    this._queuedCoarseFloor = null
+    const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    let failed = false
     try {
       await install
+    } catch (err) {
+      failed = true
+      // This write failed and nothing newer came: a frame floor no write has
+      // committed since is still owed to the view (a committed clear or
+      // custom floor would have settled it).
+      if (this._floorOwed && write === this._floorWrites)
+        this._queuedCoarseFloor ??= { ...this._floorOwed, write }
+      throw err
     } finally {
       if (this._floorInstall === install) this._floorInstall = null
+      // Run what waited on this install once it no longer counts as in flight:
+      // the restored frame floor, or a re-bake for a window change made during
+      // it (it may have kept its cached bake; the renderer skips a matching
+      // key). Awaited on success; a failure is already being thrown.
+      if (
+        !this._floorInstall &&
+        (this._floorRebakePending || (failed && this._queuedCoarseFloor))
+      ) {
+        const follow = this._updateGLChanged().catch((e) =>
+          log.warn('coarse floor follow-up update failed', e),
+        )
+        if (!failed) await follow
+      }
     }
   }
 
   private async _installCoarseFloor(
     coarseVol: NVImage | null,
+    write: number,
     onInstall?: (set: number, replaced: NVImage | null) => void,
   ): Promise<void> {
     if (coarseVol?.isDirty) {
@@ -6629,7 +6711,12 @@ export default class NiiVue extends EventTarget {
         commitDirtyVolumes([coarseVol])
       }
     }
+    // A newer write (a clear, another floor) owns the view: before the GPU
+    // write (the dirty commit above awaited) and after it.
+    if (write !== this._floorWrites) return
     await this.view?.setCoarseFloor?.(coarseVol)
+    if (write !== this._floorWrites) return
+    this._floorOwed = null // this write committed
     // Not inside `onInstall?.(...)`: an absent callback skips its arguments.
     this._baseCoarseFloorSets++
     onInstall?.(this._baseCoarseFloorSets, this._baseCoarseFloor)

@@ -299,6 +299,13 @@ Full comparison against Neuroglancer, with the staged plan: **`notes/caching.md`
 
 - [ ] Thread the OME-NGFF `translation` through to the streamed volume's affine.
 
+  Partly done: an NGFF 0.6 multiscale `affine` now reaches the streamed
+  volume (`ChunkedVolumeSource.affine` -> `StreamingVolumeSpec.affine`),
+  translation included, and a store without one is turned diag(1, -1, -1),
+  or follows its RFC-4 orientations, and is placed by level 0's
+  `translation` on both paths (`omeZarrVoxelToWorld`). Left: streamed coarse
+  levels still share level 0's box. The analysis below predates this.
+
   OME-NGFF's equivalent of a NIfTI sform/qform is the per-dataset
   `coordinateTransformations` list, which carries a `scale` and a `translation`.
   `packages/nv-ext-tile/src/zarr/omeZarr.ts` already parses BOTH, but only the scale survives the

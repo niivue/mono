@@ -9,6 +9,7 @@ const imagesBase = process.env.VITE_IMAGES_BASE ?? ghBase
 
 const PAGES = [
   'index',
+  'components',
   'buttons',
   'volume',
   'subvolume',
@@ -34,10 +35,7 @@ function ghPagesRewritePlugin() {
 
 export default defineConfig({
   base: ghBase || '/',
-  plugins: [
-    devImagesPlugin({ emit: !process.env.VITE_IMAGES_BASE }),
-    ghPagesRewritePlugin(),
-  ],
+  plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
   server: { port: 8093 },
   build: {
     outDir: 'dist',

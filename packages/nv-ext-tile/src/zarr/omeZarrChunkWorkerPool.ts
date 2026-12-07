@@ -126,6 +126,7 @@ export class OmeZarrChunkWorkerPool {
       levels: options.levels,
       ignoreMissingLevels: options.ignoreMissingLevels,
       zarrVersion: options.zarrVersion,
+      storedOrder: options.storedOrder,
       cacheBytes: pool.cacheBytesPerWorker,
       persist: pool.persistPerWorker
         ? { ...pool.persistPerWorker, scope, scopes }

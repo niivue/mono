@@ -1,3 +1,18 @@
+## 1.0.0-rc.269 (2026-12-07)
+
+### Features
+
+- **nv-ext-tile:** turn OME-Zarr stores without an affine; read RFC-4 axis orientation ([a40e95d6](https://github.com/niivue/mono/commit/a40e95d6))
+
+### Fixes
+
+- OME-Zarr units, translation and 2D placement; MIP colour; range status bar ([61d8a658](https://github.com/niivue/mono/commit/61d8a658))
+- octree thin slabs, OME-Zarr 0.6 affine, streamed coarse-floor sync ([a9a90425](https://github.com/niivue/mono/commit/a9a90425))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.268 (2026-12-07)
 
 ### Features

@@ -6,6 +6,7 @@ import {
   openPrecomputed,
   precomputedChunkedSource,
 } from './precomputedChunkedSource'
+import type { PrecomputedIo } from './precomputedIo'
 
 // Fixtures written by TensorStore (fixtures/precomputed/generate.py): every
 // voxel is a formula of its scale and local voxel position.
@@ -278,6 +279,53 @@ describe('sharing and cancellation', () => {
     await expect(a).rejects.toThrow()
     await Bun.sleep(0)
     expect(sawAbort).toBe(true)
+  })
+  test('an abandoned read that finishes late does not replace the cache', async () => {
+    // An I/O layer that ignores aborts, answering each read when told.
+    const pending: ((v: Uint8Array) => void)[] = []
+    let reads = 0
+    const io: PrecomputedIo = {
+      get: () => {
+        reads++
+        return new Promise((resolve) => pending.push(resolve))
+      },
+      getRange: async () => undefined,
+    }
+    const source = precomputedChunkedSource(
+      {
+        url: ROOT,
+        io,
+        info: {
+          type: 'image',
+          dataType: 'uint8',
+          numChannels: 1,
+          scales: [
+            {
+              key: 's',
+              size: [1, 1, 1],
+              resolution: [1, 1, 1],
+              voxelOffset: [0, 0, 0],
+              chunkSize: [1, 1, 1],
+              encoding: 'raw',
+            },
+          ],
+        },
+      },
+      { floorLevels: false },
+    )
+    const req = (signal?: AbortSignal) =>
+      fetchReq(0, [0, 0, 0], [1, 1, 1], 1, signal)
+    const ac = new AbortController()
+    const stale = source.fetchChunk(req(ac.signal))
+    ac.abort()
+    await expect(stale).rejects.toThrow()
+    const fresh = source.fetchChunk(req())
+    pending[1](new Uint8Array([2]))
+    expect([...(await fresh)]).toEqual([2])
+    pending[0](new Uint8Array([1]))
+    await Bun.sleep(0)
+    expect([...(await source.fetchChunk(req()))]).toEqual([2])
+    expect(reads).toBe(2)
   })
 })
 

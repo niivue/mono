@@ -11,23 +11,25 @@ const DEFAULTS = { ambient: 0.35, specular: 0.2, shininess: 10 }
 
 type MeshMaterial = Partial<Pick<NVMesh, (typeof MESH_MATERIAL_KEYS)[number]>>
 
-const pick = (v: number | undefined, fallback: number, min: number) =>
-  v !== undefined && Number.isFinite(v) && v >= min ? v : fallback
+const isUsable = (v: number | undefined, positive: boolean): v is number =>
+  v !== undefined && Number.isFinite(v) && (positive ? v > 0 : v >= 0)
 
 /** [ambient, specular, shininess] for the shaders; an unusable value (not finite, negative, or a shininess of 0) uses the default. */
 export function meshMaterial(m: MeshMaterial): [number, number, number] {
   return [
-    pick(m.ambient, DEFAULTS.ambient, 0),
-    pick(m.specular, DEFAULTS.specular, 0),
-    // Not Number.MIN_VALUE: it rounds to 0 in float32 and pow(0, 0) is undefined.
-    pick(m.shininess, DEFAULTS.shininess, 1e-6),
+    isUsable(m.ambient, false) ? m.ambient : DEFAULTS.ambient,
+    isUsable(m.specular, false) ? m.specular : DEFAULTS.specular,
+    // A shininess this small can flush to 0 on the GPU, and pow(0, 0) is undefined.
+    isUsable(m.shininess, true)
+      ? Math.max(m.shininess, 1e-6)
+      : DEFAULTS.shininess,
   ]
 }
 
 /** The material keys of a mesh update whose value is unusable. */
 export function invalidMaterialKeys(update: MeshMaterial): string[] {
-  const used = meshMaterial(update)
   return MESH_MATERIAL_KEYS.filter(
-    (key, i) => update[key] !== undefined && used[i] !== update[key],
+    (key) =>
+      update[key] !== undefined && !isUsable(update[key], key === 'shininess'),
   )
 }

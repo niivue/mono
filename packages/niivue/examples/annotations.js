@@ -554,9 +554,22 @@ selStroke.onchange = function () {
     style: { ...ann.style, strokeWidth: parseFloat(this.value) },
   }))
 }
+// Typing previews live; committing records one undo step back to the note
+// from before typing began.
+let noteBefore = ''
+selText.onfocus = () => {
+  noteBefore = selected()?.text ?? ''
+}
 selText.oninput = function () {
   if (nv1.selectedAnnotation)
     nv1.setAnnotationText(nv1.selectedAnnotation, this.value)
+}
+selText.onchange = function () {
+  const ann = selected()
+  if (!ann) return
+  nv1.setAnnotationText(ann.id, noteBefore)
+  editSelected(() => ({ text: this.value || undefined }))
+  noteBefore = this.value
 }
 document.getElementById('selDelete').onclick = () => {
   if (nv1.selectedAnnotation) nv1.removeAnnotation(nv1.selectedAnnotation, true)

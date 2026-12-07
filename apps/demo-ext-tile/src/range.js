@@ -15,9 +15,11 @@ import NiiVue, {
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
+  SHOW_RENDER,
   SLICE_TYPE,
 } from '@niivue/niivue'
 import {
+  n5Store,
   omeZarrChunkedSource,
   openOmeZarr,
   parseOmeZarrAttrs,
@@ -82,7 +84,7 @@ let appliedExplodeScale = 1
 // roughly this value. For a whole-volume 3D render the view-centred working set
 // never moves off the centre as you rotate, so a too-small budget leaves you
 // stuck on one section of the volume. 8 GB lets the bundled scivis levels that
-// fit a desktop GPU resolve fully (e.g. all of pawpawsaurus L0 ~8 GB). Levels
+// fit a desktop GPU resolve fully (e.g. all of kingsnake L0, 0.8 Gvoxel). Levels
 // far larger than this still cannot render whole -- richtmyer-meshkov L0 is
 // 8.05 Gvoxel, which needs tens of GB once expanded to RGBA plus its gradient
 // texture -- so they are region-of-interest only.
@@ -101,10 +103,8 @@ const SYNTHETIC_DEFAULT_WINDOW = { min: 24, max: 210 }
 // OME-Zarr stores resolve against a local copy first and the public Open SciVis
 // bucket second -- see resolveStore, which picks whichever base offers the most
 // levels. `levels` lists the scale indices that may be present, coarsest-first;
-// only those that actually resolve reach the Level control. `stent` is bundled
-// locally (scale2 only), so it streams L1 and L0 from the bucket when online and
-// falls back to the local L2 offline; the rest stream from the bucket as-is, and
-// scripts/fetch-omezarr.ts can mirror any of them to disk.
+// only those that actually resolve reach the Level control. They stream from
+// the bucket as-is, and scripts/fetch-omezarr.ts can mirror any of them to disk.
 //
 // SCREEN EVERY STORE BEFORE ADDING IT HERE. A published pyramid can be broken in
 // ways no renderer can compensate for, and the failure looks like a viewer bug:
@@ -145,41 +145,27 @@ const SYNTHETIC_DEFAULT_WINDOW = { min: 24, max: 210 }
 // not past them.
 const HOA_BASE =
   'https://storage.googleapis.com/ucl-hip-ct-35a68e99feaae8932b1d44da0358940b/'
+const RFC4_BASE =
+  'https://huggingface.co/fideus-labs/ome-zarr-rfc4-data/resolve/149245eb33d875f9efe9403ee4d2002c060b7ad1/ome-zarr/'
+// Pinned commit: a moved branch must not change what a demo link shows.
+const HOA_HF_BASE =
+  'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/248c2aa1ba312b1af7402199d210a5d3aa0f97dc/omezarr3d/'
+// A multiscale N5 store in the HOA bucket (levels s0..s4).
+const hoaN5 = (id, name) => ({
+  id,
+  name,
+  base: HOA_BASE,
+  n5: true,
+  levels: [4, 3, 2, 1, 0],
+})
+
 const OMEZARR_STORES = {
-  stent: {
-    id: 'stent.ome.zarr',
-    name: 'Stent OME-Zarr',
-    levels: [2, 1, 0],
-  },
-  pawpawsaurus: {
-    id: 'pawpawsaurus.ome.zarr',
-    name: 'Pawpawsaurus OME-Zarr',
-    levels: [3, 2, 1, 0],
-    // A fossil skull still in its matrix, so the same shoulder problem as the
-    // biological microCT below: the derived 2%-98% window is 12075-48463, whose
-    // calMin sits inside the matrix rather than past it, and the skull washes
-    // out to flat white. calMin above the matrix spends the ramp on bone.
-    defaultWindow: { min: 30269, max: 56893 },
-  },
   richtmyer_meshkov: {
     id: 'richtmyer_meshkov.ome.zarr',
     name: 'Richtmyer-Meshkov OME-Zarr',
     levels: [4, 3, 2, 1, 0],
   },
   // Biological microCT.
-  chameleon: {
-    id: 'chameleon.ome.zarr',
-    name: 'Chameleon OME-Zarr (uint16)',
-    levels: [3, 2, 1, 0],
-    // The largest whole-animal store in the bucket (1.13 Gvoxel) and the closest
-    // thing it has to a bigger stag beetle. Strongly bimodal: air/soft resin
-    // fills 0-7246 (91% of voxels; p50=4522, p90=5788), then a near-empty gap,
-    // then skeleton concentrated at 24000-29000 with a bone tail to 57591
-    // (p99=30623, p99.9=42408, measured over the coarsest level). calMin above
-    // the air shoulder drops the background out and ramps the skeleton across
-    // the full gray scale.
-    defaultWindow: { min: 7500, max: 36000 },
-  },
   kingsnake: {
     id: 'kingsnake.ome.zarr',
     name: 'Kingsnake OME-Zarr (uint8)',
@@ -188,19 +174,40 @@ const OMEZARR_STORES = {
     // (p50=3, p90=82, p99=90, max=127 measured over the coarsest level).
     defaultWindow: { min: 30, max: 110 },
   },
-  stag_beetle: {
-    id: 'stag_beetle.ome.zarr',
-    name: 'Stag Beetle OME-Zarr (uint16)',
+  // The chameleon from DigiMorph's original 8-bit TIFF stack, as an OME-Zarr
+  // 0.6 store whose multiscale affine maps it to RAS (voxel y to
+  // superior, z to anterior). Not in the Open SciVis bucket: a local copy in
+  // public/omezarr/ wins, else the Hugging Face copy (`mirror`, pinned commit).
+  calyptratus: {
+    id: 'calyptratus.ome.zarr',
+    name: 'Chameleon OME-Zarr (uint8)',
     levels: [3, 2, 1, 0],
-    // Mostly air (p50=0); the chitin exoskeleton is the whole signal, reaching
-    // ~800 at p99 and 1906 at peak. calMin clears the air floor.
-    //
-    // The faint dashed sheet beside the beetle is the specimen mount, a real
-    // thin object in the scan -- it sits in one plane outside the animal and
-    // stays put at every level. It is NOT chunk-grid banding (check (b) above
-    // passes at every level), and no calMin separates it: raising the floor past
-    // ~600 washes out the chitin before the mount fades.
-    defaultWindow: { min: 200, max: 1500 },
+    mirror:
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bf85c82938b396e72ab104f37a4cc9ebdc6e9fbd/omezarr3d/',
+    // 0 outside the scan's field of view, 16-22 resin and air inside it,
+    // tissue peaking at 96-111 (p95=102, p99.9=170 over the coarsest level).
+    defaultWindow: { min: 40, max: 170 },
+  },
+  // The stag beetle from the TU Wien NIfTI, as an OME-Zarr 0.6 store whose
+  // affine carries the NIfTI sform (a proper rotation to RAS). Mostly air
+  // (p95=0); the mount sits at 16-20 and chitin runs to ~111 (p99.9).
+  stagbeetle: {
+    id: 'stagbeetle.ome.zarr',
+    name: 'Stag Beetle OME-Zarr (uint8)',
+    levels: [3, 2, 1, 0],
+    mirror:
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/64677b022dbf3bc1e7a753f78a4abead17f951a8/omezarr3d/',
+    defaultWindow: { min: 25, max: 115 },
+  },
+  // Pawpawsaurus from the UTCT 16-bit TIFFs, windowed to uint8 and oriented
+  // by hand in NIfTI, as an OME-Zarr 0.6 store with that sform as its affine.
+  pawpaw: {
+    id: 'pawpaw.ome.zarr',
+    name: 'Pawpawsaurus OME-Zarr (uint8)',
+    levels: [3, 2, 1, 0],
+    mirror:
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/64677b022dbf3bc1e7a753f78a4abead17f951a8/omezarr3d/',
+    defaultWindow: { min: 66, max: 218 },
   },
   // Human Organ Atlas (HiP-CT), a whole human heart at 7.013 um, in a public
   // GCS bucket. The demo's only OME-Zarr 0.4 (zarr v2) store, and the reason
@@ -227,6 +234,64 @@ const OMEZARR_STORES = {
     // valley between the two peaks drops the medium to black and spends the
     // whole ramp on tissue.
     defaultWindow: { min: 50200, max: 51300 },
+  },
+  // HOA N5 scans converted to OME-Zarr 0.6: cropped to the organ, medium
+  // beyond 0.5 mm of tissue flattened to one background value, quantized to
+  // steps of 32 (under 1/5 of the noise), blosc zstd byte shuffle, and an
+  // affine into anatomical axes. The heart (5.6 GB vs 102 GB raw) is oriented
+  // by eye; the brain (13 GB) by rigid registration to MNI152.
+  hoa_heart_s2028: {
+    id: 'hoa_heart_s2028.ome.zarr',
+    base: HOA_HF_BASE,
+    name: 'HOA Human Heart OME-Zarr 0.6 (uint16)',
+    levels: [4, 3, 2, 1, 0],
+    defaultWindow: { min: 25344, max: 28544 },
+  },
+  hoa_brain_ladaf202117: {
+    id: 'hoa_brain_ladaf202117.ome.zarr',
+    base: HOA_HF_BASE,
+    name: 'HOA Human Brain OME-Zarr 0.6 (uint16)',
+    levels: [4, 3, 2, 1, 0],
+  },
+  // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
+  // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
+  // ~650 MB, as no level is small enough for a coarse floor.
+  hoa_heart_n5: hoaN5(
+    'LADAF-2021-17/heart/6.36um_ROI-01_bm18',
+    'HOA Human Heart ROI N5 (uint16)',
+  ),
+  // Whole organs, 25-42 um: brain, heart, left kidney, spleen.
+  hoa_brain_n5: hoaN5(
+    'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
+    'HOA Human Brain N5 (uint16)',
+  ),
+  hoa_heart_organ_n5: hoaN5(
+    'S-20-28/heart/41.84um_complete-organ_bm18',
+    'HOA Human Heart N5 (uint16)',
+  ),
+  hoa_kidney_n5: hoaN5(
+    'LADAF-2020-27/kidney-left/25.08um_complete-organ_bm05',
+    'HOA Human Kidney N5 (uint16)',
+  ),
+  hoa_spleen_n5: hoaN5(
+    'LADAF-2020-27/spleen/25.08um_complete-organ_bm05',
+    'HOA Human Spleen N5 (uint16)',
+  ),
+  // An orientation check pair from the OME-Zarr RFC-4 conformance data (MNI
+  // ICBM152, pinned commit): 0.5 stores with no affine, whose axes state their
+  // anatomical direction. The second stores every axis reversed and says so,
+  // so the two should show the same brain the same way up.
+  icbm_ras: {
+    id: 'brain_icbm_ras.ome.zarr',
+    base: RFC4_BASE,
+    name: 'ICBM brain, RFC-4 RAS (uint16)',
+    levels: [0],
+  },
+  icbm_ras_flip: {
+    id: 'brain_icbm_ras_flip.ome.zarr',
+    base: RFC4_BASE,
+    name: 'ICBM brain, RFC-4 every axis reversed (uint16)',
+    levels: [0],
   },
 }
 // Per-axis brick halo (in level voxels). 3D gradient/lighting samples one voxel
@@ -331,8 +396,11 @@ function resolveAssetUrl(path, base) {
   ).toString()
 }
 
+// Beside the page rather than at BASE_URL: the two agree on the published site
+// and the app's own dev server, but core's dev server (port 8080) serves this
+// app under /demo-ext-tile/ with BASE_URL '/', where public/ files 404.
 function demoAssetUrl(path) {
-  return resolveAssetUrl(path, import.meta.env.BASE_URL || '/')
+  return resolveAssetUrl(path, new URL('.', window.location.href).href)
 }
 
 function omezarrAssetUrl(path) {
@@ -346,9 +414,8 @@ function omezarrAssetUrl(path) {
 // Public Open SciVis mirror of every store in OMEZARR_STORES. It serves CORS
 // headers and honours Range, so the browser can stream from it directly. This
 // is what makes the finest levels reachable at all: richtmyer-meshkov L0 is
-// 1.64 GB compressed (8.05 GB of voxels) across 9682 objects and pawpawsaurus
-// L0 is 1.55 GB, which is far past what scripts/fetch-omezarr.ts should put on
-// disk.
+// 1.64 GB compressed (8.05 GB of voxels) across 9682 objects, far past what
+// scripts/fetch-omezarr.ts should put on disk.
 // A local copy always wins when present (no network, lower latency); this is
 // only the fallback, so an un-fetched store is still usable rather than dead.
 const OMEZARR_UPSTREAM_BASE =
@@ -400,6 +467,14 @@ const resolvedStores = new Map()
 // metadata is a few hundred bytes and the browser caches it for the open that
 // follows, so the extra body costs nothing.
 async function probeStoreBase(storeDef, storeUrl) {
+  if (storeDef.n5) {
+    // The adapter answers the root metadata; its levels are its s0..sN.
+    const root = zarr.root(n5Store(new zarr.FetchStore(storeUrl)))
+    const group = await zarr.open.v2(root, { kind: 'group' })
+    const info = parseOmeZarrAttrs(group.attrs)
+    const levels = storeDef.levels.filter((l) => info.datasets[l])
+    return { zarrVersion: ZARR_V2, info, levels }
+  }
   const { zarrVersion, info } = await fetchStoreRoot(storeUrl)
   const levels = []
   for (const candidate of storeDef.levels) {
@@ -433,10 +508,19 @@ async function resolveStore(storeDef) {
   // and no scivis fallback that could hold it.
   const candidates = storeDef.base
     ? [`${storeDef.base}${storeDef.id}`]
-    : [omezarrAssetUrl(storeDef.id)]
+    : storeDef.mirror
+      ? [
+          demoAssetUrl(`omezarr/${storeDef.id}`),
+          `${storeDef.mirror}${storeDef.id}`,
+        ]
+      : [omezarrAssetUrl(storeDef.id)]
   // An explicit VITE_OMEZARR_ASSET_BASE is a deliberate override -- honour it
   // alone rather than silently reaching past it to the public bucket.
-  if (!storeDef.base && !import.meta.env.VITE_OMEZARR_ASSET_BASE) {
+  if (
+    !storeDef.base &&
+    !storeDef.mirror &&
+    !import.meta.env.VITE_OMEZARR_ASSET_BASE
+  ) {
     candidates.push(`${OMEZARR_UPSTREAM_BASE}${storeDef.id}`)
   }
   let best = {
@@ -497,6 +581,7 @@ const els = {
   level: el('level'),
   plan: el('plan'),
   layout: el('layout'),
+  renderMode: el('renderMode'),
   colormap: el('colormap'),
   window: el('window'),
   zoom: el('zoom'),
@@ -519,8 +604,10 @@ const els = {
   gradOpacityVal: el('gradOpacityVal'),
   silhouette: el('silhouette'),
   silhouetteVal: el('silhouetteVal'),
-  blocks: el('blocks'),
+  grid: el('grid'),
   crosshair: el('crosshair'),
+  primaryDrag: el('primaryDrag'),
+  secondaryDrag: el('secondaryDrag'),
   reload: el('reload'),
   canvas: el('nv-canvas'),
   hud: el('hud'),
@@ -562,7 +649,6 @@ function freshStats() {
     fullFileFallbacks: 0,
     failures: 0,
     cancelled: 0,
-    lastRequests: [],
   }
 }
 
@@ -761,7 +847,6 @@ async function fetchByteRange(serial, url, start, length) {
         `range ${start}-${end} returned ${bytes.byteLength}B, expected ${length}B`,
       )
     }
-    recordRequest(serial, `206 ${start}-${end}`)
     return bytes
   }
 
@@ -772,14 +857,7 @@ async function fetchByteRange(serial, url, start, length) {
       `full response had ${bytes.byteLength}B, cannot slice ${start}-${end}`,
     )
   }
-  recordRequest(serial, `200 ${start}-${end}`)
   return bytes.slice(start, end + 1)
-}
-
-function recordRequest(serial, label) {
-  if (!isLiveSerial(serial)) return
-  stats.lastRequests.unshift(label)
-  if (stats.lastRequests.length > 5) stats.lastRequests.pop()
 }
 
 // Zarr's missing-chunk convention: an absent object means "every voxel holds the
@@ -860,7 +938,6 @@ function createTrackedZarrFetch(serial) {
     const method = request.method || 'GET'
     const url = new URL(response.url || request.url)
     const pathname = url.pathname
-    const range = request.headers.get('Range')
     const contentLength = Number(response.headers.get('Content-Length') ?? 0)
 
     // Discard tracking from a superseded source's in-flight zarr fetches so they
@@ -887,10 +964,6 @@ function createTrackedZarrFetch(serial) {
       stats.failures++
     }
 
-    recordRequest(
-      serial,
-      `${response.status}${range ? ` ${range.replace(/^bytes=/, '')}` : ''} ${shortZarrPath(pathname)}`,
-    )
     // A multi-LOD load fires thousands of native zarr fetches; the throttled HUD
     // poll refreshes the panel, so don't rebuild it per fetch.
     return response
@@ -904,23 +977,19 @@ function createTrackedZarrFetch(serial) {
 // so classify on the leaf name and read everything else as a chunk.
 function isZarrMetadataPath(pathname) {
   const leaf = pathname.slice(pathname.lastIndexOf('/') + 1)
-  return leaf === 'zarr.json' || leaf.startsWith('.')
-}
-
-function shortZarrPath(pathname) {
-  const marker = '.ome.zarr/'
-  const idx = pathname.indexOf(marker)
-  if (idx >= 0) return pathname.slice(idx + marker.length)
-  return pathname.split('/').filter(Boolean).slice(-5).join('/')
+  // attributes.json: N5 metadata.
+  return (
+    leaf === 'zarr.json' || leaf === 'attributes.json' || leaf.startsWith('.')
+  )
 }
 
 // The finest level's native zarr chunk shape in display order, for the HUD's
 // grid readout. The library exposes level dims/spacing in display order but
 // the raw array's chunk list stays in declared axis order; map it the same way
 // the library maps dims (spatial axes by position, absent z = 1).
-function displayChunkShape(zsrc) {
+function displayChunkShape(zsrc, order) {
   const chunks = zsrc.arrays[0].chunks
-  const { indices, order } = zsrc
+  const { indices } = zsrc
   const at = (position) =>
     position < 0 ? 1 : chunks[indices.spatial[position]]
   return [at(order.x), at(order.y), at(order.z)]
@@ -965,16 +1034,20 @@ async function loadOmezarrSource(storeDef, serial) {
       `No OME-Zarr level found for ${storeDef.id}. ` +
         (storeDef.base
           ? `Is ${storeDef.base} reachable?`
-          : `Did you run scripts/fetch-omezarr.ts --name=${els.source.value}?`),
+          : storeDef.mirror
+            ? `Is ${storeDef.mirror} reachable?`
+            : `Did you run scripts/fetch-omezarr.ts --name=${els.source.value}?`),
     )
   }
 
   const baseStore = new zarr.FetchStore(storeUrl, {
     fetch: createTrackedZarrFetch(serial),
   })
-  const store = zarr.withByteCaching(baseStore, {
+  const cached = zarr.withByteCaching(baseStore, {
     cache: new TrackedByteCache(ZARR_BYTE_CACHE_BYTES, serial),
   })
+  // Above the cache, so it holds compressed N5 blocks, not decoded ones.
+  const store = storeDef.n5 ? n5Store(cached) : cached
 
   // Open every present level through the library: version-pinned opens, axis
   // classification, display-order dims and spacing. ignoreMissingLevels guards
@@ -989,12 +1062,13 @@ async function loadOmezarrSource(storeDef, serial) {
   // pinned to the first.
   const chunkSource = omeZarrChunkedSource(zsrc)
 
-  // Primary geometry = the finest present level (the common grid).
+  // Primary geometry = the finest present level (the common grid), in the
+  // order the bricks arrive (a 0.6 affine can reorder the stored axes).
   const finest = zsrc.levels[0]
   const dtype = assertSupportedDtype(finest.dtype)
   const dtypeInfo = niftiDatatype(dtype)
-  const shape = finest.dims
-  const chunkShape = displayChunkShape(zsrc)
+  const { shape, spacing } = chunkSource.levels[0]
+  const chunkShape = displayChunkShape(zsrc, chunkSource.order)
   const chunkGrid = [
     Math.ceil(shape[0] / chunkShape[0]),
     Math.ceil(shape[1] / chunkShape[1]),
@@ -1006,7 +1080,7 @@ async function loadOmezarrSource(storeDef, serial) {
     id: `${storeDef.id}:multilod`,
     name: `${storeDef.name} multi-LOD`,
     shape,
-    spacing: finest.spacingUm,
+    spacing,
     dtype,
     datatypeCode: dtypeInfo.code,
     numBitsPerVoxel: dtypeInfo.bits,
@@ -1050,6 +1124,8 @@ function createZarrChunkedSource(source) {
   return {
     datatypeCode: base.datatypeCode,
     levels: base.levels,
+    affine: base.affine,
+    xyztUnits: base.xyztUnits,
     async fetchChunk(req) {
       const key = `${req.levelIndex}|${req.texOrigin.join(',')}|${req.texDims.join(',')}`
       // Record every live-serial fetch. The strip keys cells by brickKey and lights a
@@ -1074,7 +1150,6 @@ function createZarrChunkedSource(source) {
         if (isAbort(err)) {
           if (isLiveSerial(source.serial)) {
             stats.cancelled++
-            recordRequest(source.serial, `CANCEL ${key}`)
           }
           throw err
         }
@@ -1084,7 +1159,6 @@ function createZarrChunkedSource(source) {
         // successfully still ticks the counter — a growing number means trouble.
         if (isLiveSerial(source.serial)) {
           stats.failures++
-          recordRequest(source.serial, `ERR ${key}`)
         }
         console.error(
           `OME-Zarr region ${key} failed:`,
@@ -1126,7 +1200,7 @@ function createChunkPlan(source) {
   return plan
 }
 
-function createRangeChunkSource(source) {
+function createRangeChunkSource(source, decoded) {
   const cache = new Map()
   return (request) => {
     const cached = cache.get(request.chunkIndex)
@@ -1156,6 +1230,7 @@ function createRangeChunkSource(source) {
         stats.completed.add(request.chunkIndex)
         stats.decodedBytes += bytes.byteLength
       }
+      decoded.set(request.chunkIndex, bytes)
       return bytes
     })
     // Only dedup concurrent in-flight requests; drop the entry once settled so
@@ -1164,11 +1239,13 @@ function createRangeChunkSource(source) {
     // so caching every resolved buffer here would leak the whole volume (OOM on
     // large levels).
     cache.set(request.chunkIndex, next)
-    next.finally(() => {
+    // then(drop, drop), not finally: finally's promise re-rejects unhandled.
+    const drop = () => {
       if (cache.get(request.chunkIndex) === next) {
         cache.delete(request.chunkIndex)
       }
-    })
+    }
+    next.then(drop, drop)
     // Stats bookkeeping only: the throttled HUD poll (~8 Hz) refreshes the panel,
     // matching the zarr path (createTrackedZarrFetch). A synchronous renderHud()
     // per request/settle would re-introduce the per-fetch DOM reflow jank.
@@ -1204,7 +1281,23 @@ function createStreamingVolume(source) {
     calMax: win.max,
     colormap: els.colormap.value,
   })
-  vol.chunkSource = createRangeChunkSource(source)
+  // This path hands bricks straight to the GPU, so the location readout has
+  // no voxels to read. Keep each brick (the whole fixture is 864 KB) and read
+  // it here; NaN until the brick arrives.
+  const decoded = new Map()
+  vol.chunkSource = createRangeChunkSource(source, decoded)
+  const [bx, by, bz] = source.chunkShape
+  const [gx, gy] = source.chunkGrid
+  vol.voxelValue = (x, y, z) => {
+    const brick = decoded.get(
+      Math.floor(x / bx) + gx * (Math.floor(y / by) + gy * Math.floor(z / bz)),
+    )
+    if (!brick) return { value: Number.NaN, exact: false }
+    return {
+      value: brick[(x % bx) + bx * ((y % by) + by * (z % bz))],
+      exact: true,
+    }
+  }
   vol.chunkPlan = chunkPlan ?? undefined
   // Start un-exploded; syncExplode applies the slider's explode once the stream
   // settles (exploding mid-stream janks the main thread).
@@ -1225,10 +1318,15 @@ const BLOCK_LEVEL_COLORS = [
   [0.35, 0.7, 1, 1],
 ]
 
-// mm extents of the active volume. Matches the createStreamingNVImage grid: voxel
-// centres sit at (i + 0.5) * spacing, so the box spans [-0.5, dim - 0.5] * spacing
-// per axis.
+// mm extents of the active volume: the streamed volume's own, which follow its
+// affine (a 0.6 store's translation, not just its spacing). Before it exists,
+// the createStreamingNVImage default grid: voxel centres at i * spacing, so the
+// box spans [-0.5, dim - 0.5] * spacing per axis.
 function volumeExtents(source) {
+  const vol = activeCv?.volume
+  if (vol?.extentsMin && vol.extentsMax) {
+    return { min: [...vol.extentsMin], max: [...vol.extentsMax] }
+  }
   const [sx, sy, sz] = source.spacing
   const [nx, ny, nz] = source.shape
   return {
@@ -1380,7 +1478,7 @@ function syncZoomControl() {
   els.zoomVal.textContent = `${rounded.toFixed(1)}x`
 }
 
-// Show or hide every block visualization together, gated on the "blocks" toggle:
+// Show or hide every block visualization together, gated on the "grid" toggle:
 // the per-chunk outline boxes, the zoom focus-region box, and the loaded-chunks
 // indicator strip (which sits over a corner tile). All are cleared when the
 // toggle is off so nothing overlays the render.
@@ -1398,6 +1496,11 @@ function applySampleRate() {
 // closes most of the coarse-vs-fine LOD brightness gap: a mean-downsampled
 // brick attenuates the peaks it averaged over, so it classifies darker than the
 // fine data at the same place, and the gamma lifts it back.
+// VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
+function applyRenderMode() {
+  if (nv) nv.volumeRenderMode = Number(els.renderMode.value)
+}
+
 function applyGamma() {
   const g = Number(els.gamma.value) || 1
   els.gammaVal.textContent = g.toFixed(2)
@@ -1418,7 +1521,7 @@ function applyGamma() {
 // The size of the deficit depends on how much intensity varies inside a fine
 // voxel, so no single coefficient is exact: sparse thin material (hoa_heart)
 // needs about 0.11 per level to null its LOD seam, dense structure
-// (pawpawsaurus) about 0.05, which is why this is a slider and not a constant.
+// (a CT skull) about 0.05, which is why this is a slider and not a constant.
 function applyLodCompensation() {
   const c = Number(els.lodComp.value)
   els.lodCompVal.textContent = c.toFixed(3)
@@ -1539,7 +1642,7 @@ function applySilhouette() {
 
 function applyBlocks() {
   if (!nv) return
-  const show = els.blocks.checked
+  const show = els.grid.checked
   const zoom = Number(els.zoom.value) || 1
   nv.lodBoxes =
     show && activeSource && chunkPlan
@@ -1593,6 +1696,10 @@ function applyCrosshair() {
 // exploded. Called on slider input and every HUD-poll frame (so it re-applies
 // after a reload resets appliedExplodeScale); a no-op when already in the target
 // state, so per-frame calls are cheap.
+// What the footer's location readout last reflected.
+let footerVolume = null
+let footerResident = -1
+
 function syncExplode() {
   if (!nv) return
   const vol = nv.volumes?.[0]
@@ -1758,7 +1865,6 @@ function renderHud() {
     <div class="row"><span class="key">resident</span><span>${stream ? `${stream.resident} resident, ${stream.pending} pending, ${stream.inFlight} in flight` : 'pending'}</span></div>
     <div class="row"><span class="key">LOD comp</span><span>${html(lodCompensationSummary())}</span></div>
     <div class="row"><span class="key">failures</span><span>${failures}${cancelled}</span></div>
-    <div class="row"><span class="key">last requests</span><span>${html(stats.lastRequests.join(' | ') || 'none')}</span></div>
   `
   renderChunkStrip()
 }
@@ -1881,6 +1987,9 @@ function startHudPolling() {
         // Stamped for the badge: what follows a swap is the fetch of whatever
         // the new plan asked for, which is the wait worth naming.
         loadingState.planEpoch = performance.now()
+        // Redraw the grid outlines, which would otherwise show the old plan's
+        // bricks (e.g. after a Level change) until the next zoom or toggle.
+        applyBlocks()
       }
     }
     // Reconcile the slider/label with the live zoom from any source (wheel moves
@@ -1891,6 +2000,16 @@ function startHudPolling() {
     renderHud()
     renderLoading()
     syncExplode()
+    // Locations emit only on a crosshair move, so re-read the footer when the
+    // shown volume or its resident bricks change (a value is NaN or a coarse
+    // guess until its brick arrives).
+    const shown = nv?.volumes?.[0]
+    const resident = nv?.chunkStreamStats()?.resident ?? stats.completed.size
+    if (shown !== footerVolume || resident !== footerResident) {
+      footerVolume = shown
+      footerResident = resident
+      nv?.createOnLocationChange()
+    }
   }, 120)
 }
 
@@ -2104,6 +2223,9 @@ async function main() {
     backgroundColor: [0.02, 0.03, 0.03, 1],
     isColorbarVisible: true,
     sliceType: SLICE_TYPE.MULTIPLANAR,
+    // Always give multiplanar its render tile; AUTO drops it whenever it would
+    // shrink the slices.
+    showRender: SHOW_RENDER.ALWAYS,
     maxTextureDimension3D: 256,
     maxChunkResidencyBytes: DEFAULT_RESIDENCY_BYTES,
   })
@@ -2117,6 +2239,11 @@ async function main() {
     return
   }
   document.getElementById('backendSelect').value = nv.backend
+  // A "~" before a value marks a coarse-level read: the finest brick there is
+  // not decoded yet.
+  nv.addEventListener('locationChange', (e) => {
+    document.getElementById('location').textContent = e.detail.string
+  })
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.
   applySampleRate()
@@ -2128,6 +2255,7 @@ async function main() {
   applyIllumination()
   applyGradientOpacity()
   applySilhouette()
+  applyRenderMode()
 
   els.source.addEventListener('change', async () => {
     setDefaultWindowForSelectedSource()
@@ -2143,6 +2271,7 @@ async function main() {
   })
   els.plan.addEventListener('change', applyBudgetPlan)
   els.layout.addEventListener('change', applyLayout)
+  els.renderMode.addEventListener('change', applyRenderMode)
   els.colormap.addEventListener('change', () => {
     void reloadVolume()
   })
@@ -2165,8 +2294,16 @@ async function main() {
   els.illum.addEventListener('input', applyIllumination)
   els.gradOpacity.addEventListener('input', applyGradientOpacity)
   els.silhouette.addEventListener('input', applySilhouette)
-  els.blocks.addEventListener('change', applyBlocks)
+  els.grid.addEventListener('change', applyBlocks)
   els.crosshair.addEventListener('change', applyCrosshair)
+  const applyDragModes = () => {
+    nv.primaryDragMode = Number(els.primaryDrag.value)
+    nv.secondaryDragMode = Number(els.secondaryDrag.value)
+  }
+  els.primaryDrag.addEventListener('change', applyDragModes)
+  els.secondaryDrag.addEventListener('change', applyDragModes)
+  // A reload restores the selects; push them into the fresh instance.
+  applyDragModes()
   els.reload.addEventListener('click', () => {
     void reloadVolume({ reloadSource: true })
   })
@@ -2183,6 +2320,17 @@ async function main() {
     if (prop !== 'scaleMultiplier' && prop !== 'pan2Dxyzmm') return
     syncZoomControl()
     if (!zoomNudgeInApplyZoom) activeCv?.refocus()
+  })
+
+  // A contrast drag (right button) re-windows the volume: show it in the field.
+  nv.addEventListener('volumeUpdated', (e) => {
+    const changes = e.detail?.changes
+    if (changes?.calMin === undefined || changes.calMax === undefined) return
+    const tidy = (value) => Number(value.toPrecision(6))
+    els.window.value = formatWindow({
+      min: tidy(changes.calMin),
+      max: tidy(changes.calMax),
+    })
   })
 
   // WHEEL zoom path: the wheel handler mutates the zoom on the model directly, so

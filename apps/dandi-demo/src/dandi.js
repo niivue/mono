@@ -322,7 +322,8 @@ function shape() {
 // The store's own chunk edge, in DISPLAY axis order. Aligning the slide tiles to
 // it means two neighbouring tiles never decode the same chunk twice.
 function displayChunkShape() {
-  const { arrays, indices, order } = chunkSource.zarr
+  const { arrays, indices } = chunkSource.zarr
+  const { order } = chunkSource // as shown: a 0.6 affine may reorder axes
   const chunks = arrays[0].chunks
   const at = (position) =>
     position < 0 ? 1 : chunks[indices.spatial[position]]
@@ -459,6 +460,7 @@ function rebuildSlide({ keepViewport = true } = {}) {
   if (!keepViewport) slideView?.controller?.clearMeasurements()
   const [u, v] = PLANE_AXES[axis]
   const spacing = chunkSource.levels[0].spacing
+  const mmPerUnit = (chunkSource.xyztUnits & 7) === 3 ? 1e-3 : 1
   const source = new VolumeSliceSource(chunkSource, {
     axis,
     index: planeIndex,
@@ -467,10 +469,9 @@ function rebuildSlide({ keepViewport = true } = {}) {
     tileSize: tileSizeForAxis(axis),
     id: els.dataset.value,
     name: `${DATASETS[els.dataset.value].label} (${axis} ${planeIndex})`,
-    // ChunkedVolumeLevel.spacing carries the OME-Zarr scale in MICROMETRES (the
-    // core adapter documents the field as mm; the OME-Zarr path fills it with
-    // um), so convert here rather than mislabel the plane's physical size.
-    pixelSpacingMM: [spacing[u] / 1000, spacing[v] / 1000],
+    // ChunkedVolumeLevel.spacing is in the source's xyztUnits: micrometres
+    // (NIfTI code 3) for microscopy stores, mm for stores in mm or larger.
+    pixelSpacingMM: [spacing[u] * mmPerUnit, spacing[v] * mmPerUnit],
   })
   sliceSource = source
   slide = NVSlide.fromSource(source, {
@@ -525,9 +526,11 @@ function syncPlaneControl() {
   els.planeVal.textContent = String(planeIndex)
 }
 
-// Crosshair -> plane. The streamed volume is built on a positive-diagonal
-// centred affine, so a RAS voxel index IS the source's finest-level voxel index
-// and no remapping is needed.
+// Crosshair -> plane. The slide reads the same display-order bricks as the
+// volume, so a RAS voxel index IS the slide's index and no remapping is needed.
+// It is not the store's own index: an axis the placement reverses (y and z of
+// a store without an affine, or what its RFC-4 orientations reverse) counts
+// from the other end.
 function onLocationChange(event) {
   if (!els.follow.checked || !chunkSource) return
   const vox = event.detail?.vox

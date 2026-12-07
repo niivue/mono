@@ -80,12 +80,43 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
   in 0.5) loads with a generated label colormap. Its `colors` table is not
   read yet.
 - Dtypes: (u)int8, (u)int16, (u)int32, float32, float64.
+- N5 multiscale groups through `n5Store` (`downsamplingFactors` or `scales`,
+  levels `s0..sN`; raw, gzip/zlib, blosc, zstd), read as Zarr v2 on the main
+  thread only: the URL entry points and workers do not take N5.
 - Voxel spacing from each dataset's `scale` transform, converted to
   MICROMETRES via the axis `unit` (shared `omeLengthToMicrons`; an unstated
-  unit is already micrometres, OME's default). Placement matches the streamed
-  volume: level 0 voxel i centred at i * spacing; a coarser level covers the
-  same box (voxel size = level 0 extent / level shape), so every channel and
-  level of a dataset shares one world position. `translation` is ignored.
+  unit is already micrometres, OME's default; no `scale` is one axis unit,
+  the spec's identity). Core receives millimetres when every spatial axis
+  is in millimetres or larger (CT specimens), else micrometres
+  (`omeZarrSceneUnits`). Without an affine, RFC-4 axis orientations
+  (`left-to-right`, `posterior-to-anterior`, `inferior-to-superior` and their
+  reverses) place each axis that states one; quadruped and tissue terms
+  (rostral, dorsal, apical, ...) have no single RAS reading and are ignored,
+  as are orientations when two axes name one RAS axis. Other axes take the
+  default: image axes (row 0 at the top, z into the screen) turned
+  diag(1, -1, -1) onto RAS, so row 0 is at the top of an axial view (a turn,
+  not a y mirror), the last of them signed so the stored axes keep their
+  handedness. Level 0 voxel i sits at i * spacing plus level 0's
+  `translation` (none is 0, as the spec's identity), then turned; a coarser
+  level covers the same box (voxel size = level 0
+  extent / level shape), so every channel and level of a dataset shares one
+  world position. A 0.6 affine, when present, places the volume instead (below).
+- NGFF 0.6 (released 2026-09): axes from the intrinsic coordinate system, `sequence`
+  transforms expanded. A multiscale `affine` from intrinsic to a system whose
+  spatial axes are named `x`, `y`, `z` places the volume: those axes are read
+  as RAS+ (NIfTI scanner space), a NiiVue convention since 0.6 states no
+  anatomical orientation; RFC-4 orientations are not read with an affine. Each level's `translation` then counts. Coefficients are
+  converted to micrometres by each axis unit; intrinsic x, y, z are matched by
+  name, else by position. The homogeneous (M+1)x(N+1) form is accepted. An
+  affine whose time or channel terms move the volume is skipped with a
+  warning (the store still opens). Voxel spacing is the composed affine's
+  column lengths. The streamed source
+  reorders and flips axes so bricks arrive in RAS order and core gets only the
+  residual rotation; the whole-level loader passes the affine as is. A coarser
+  whole level is placed by its own scale and translation; streamed coarse
+  levels still share level 0's box. Other
+  transform types (`rotation`, `mapAxis`, ...) are not read. Only the first
+  multiscale affine is read; a sheared one is accepted but untested.
 
 ## What throws
 
@@ -96,6 +127,8 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
 - int64/uint64 and non-numeric dtypes (NIfTI has no lossless home for them).
 - Out-of-range channel, timepoint or level requests, validated before any
   chunk is fetched.
+- Streaming only: an affine so oblique that no voxel axis order puts each axis
+  nearest its own RAS axis.
 
 ## Channel display: the omero block
 

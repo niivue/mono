@@ -19,6 +19,7 @@ const CORE_TOOLS = [
   'new_tab',
   'load_volume',
   'load_ome_zarr',
+  'load_tiff',
   'add_overlay',
   'where_am_i',
   'list_regions',

@@ -649,6 +649,12 @@ export type NVMesh = {
   shaderType: string
   /** Shader for 2D slice views; '' (default) inherits `shaderType` (yoked). */
   sliceShaderType: string
+  /** Phong and flat shading: brightness of the unlit side (default 0.35). */
+  ambient?: number
+  /** Phong and flat shading: highlight strength (default 0.2). */
+  specular?: number
+  /** Phong and flat shading: highlight tightness, above 0 (default 10). */
+  shininess?: number
   /** RGBA color 0-1 range (default: [1,1,1,1]) */
   color: [number, number, number, number]
   /** Whether to show colorbar (default: true) */
@@ -1873,6 +1879,15 @@ export type MeshFromUrlOptions = {
    * set it to use a different shader on slices (e.g. 'crosscut') than in the
    * 3D render view. */
   sliceShaderType?: string
+  /** Brightness of the unlit side for the phong and flat shaders, 0 or more
+   * (default 0.35). Unset keeps the default. */
+  ambient?: number
+  /** Highlight (reflectance) strength for the phong and flat shaders, 0 or
+   * more (default 0.2); 0 is a matte surface. */
+  specular?: number
+  /** Highlight tightness for the phong and flat shaders, above 0 (default 10);
+   * larger values give a smaller, sharper highlight. */
+  shininess?: number
   /** Whether mesh is visible (default: true) */
   visible?: boolean
   /** Scalar overlay layers to load onto this mesh */

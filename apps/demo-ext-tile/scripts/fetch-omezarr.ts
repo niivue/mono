@@ -16,10 +16,10 @@
 //
 // Usage:
 //   bun run scripts/fetch-omezarr.ts --list                 # show catalog
-//   bun run scripts/fetch-omezarr.ts --name=pawpawsaurus    # coarse levels
+//   bun run scripts/fetch-omezarr.ts --name=kingsnake       # coarse levels
 //   bun run scripts/fetch-omezarr.ts --name=richtmyer_meshkov --all
-//   bun run scripts/fetch-omezarr.ts --name=pawpawsaurus --levels=2,3
-//   bun run scripts/fetch-omezarr.ts --name=pawpawsaurus --force
+//   bun run scripts/fetch-omezarr.ts --name=kingsnake --levels=2,3
+//   bun run scripts/fetch-omezarr.ts --name=kingsnake --force
 //
 // Restart the dev server after fetching so vite serves the new files.
 
@@ -44,28 +44,13 @@ interface CatalogEntry {
 // (e.g. miranda) are intentionally omitted.
 const CATALOG: CatalogEntry[] = [
   {
-    name: 'pawpawsaurus',
-    label: 'fossil CT, 958x646x1088, uint16, 4 levels',
-    levelCount: 4,
-  },
-  {
     name: 'richtmyer_meshkov',
     label: 'instability sim, 2048x2048x1920, uint8, 5 levels',
     levelCount: 5,
   },
   {
-    name: 'chameleon',
-    label: 'chameleon CT, 1024x1024x1080, uint16, 4 levels',
-    levelCount: 4,
-  },
-  {
     name: 'kingsnake',
     label: 'snake microCT, 1024x1024x795, uint8, 4 levels',
-    levelCount: 4,
-  },
-  {
-    name: 'stag_beetle',
-    label: 'beetle microCT, 832x832x494, uint16, 4 levels',
     levelCount: 4,
   },
 ]

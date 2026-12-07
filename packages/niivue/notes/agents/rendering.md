@@ -17,7 +17,9 @@ Render modes: `renderMode` is one field holding a `VOLUME_RENDER_MODE`, so
 always test it for EQUALITY (`isRenderMode()` in the shader preambles,
 `=== VOLUME_RENDER_MODE.X` on the CPU). A `> 0.5` test reads `SLICES` as
 `MAXIMUM` — which picks the MIP shader variant and, on a chunked volume, the MAX
-blend equation. `CINEMATIC` never reaches the classic shaders: both views hand
+blend equation. A MIP sample keeps its colormap colour unattenuated, alpha
+raised to its brightest channel (`mipPremultiplied`), so bright voxels match
+the slices however low the LUT's opacity. `CINEMATIC` never reaches the classic shaders: both views hand
 the volume renderer COMPOSITE in that mode (used by its fallbacks), see
 "Cinematic render mode".
 

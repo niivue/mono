@@ -692,8 +692,15 @@ try {
     JSON.stringify(zarr.result.whole?.dims?.slice(1, 4)) === '[4,3,2]' &&
       zarr.result.whole.max === 23 &&
       zarr.result.streamed?.length === 24 &&
-      zarr.result.streamed.every((v, i) => v === i),
-    `zarr: whole level and streamed brick hold 0..23 ${JSON.stringify(zarr.result.whole)}`,
+      // No affine: y and z are flipped, so display (x,y,z) holds stored (x,2-y,1-z).
+      zarr.result.streamed.every(
+        (v, i) =>
+          v ===
+          (1 - Math.floor(i / 12)) * 12 +
+            (2 - (Math.floor(i / 4) % 3)) * 4 +
+            (i % 4),
+      ),
+    `zarr: whole level and streamed brick hold 0..23, y and z flipped ${JSON.stringify(zarr.result.streamed)}`,
   )
   const zarrExt = zarr.requests.filter((u) => u.startsWith('ext/'))
   check(

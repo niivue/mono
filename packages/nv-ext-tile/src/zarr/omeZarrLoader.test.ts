@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { channelColormapsFor, createStreamingNVImage } from '@niivue/niivue'
+import { channelColormapsFor } from '@niivue/niivue'
 import { omeZarrChunkedSource } from './omeZarrChunkedSource'
 import {
   countingFetch,
@@ -161,7 +161,8 @@ async function fileWorldBox(file: File): Promise<number[][]> {
     const n = view.getInt16(42 + 2 * a, true)
     const s = view.getFloat32(280 + 16 * a + 4 * a, true)
     const o = view.getFloat32(280 + 16 * a + 12, true)
-    return [o - 0.5 * s, o + (n - 0.5) * s]
+    // A reversed axis (negative s) runs high to low.
+    return [o - 0.5 * s, o + (n - 0.5) * s].sort((p, q) => p - q)
   })
 }
 
@@ -489,19 +490,12 @@ describe('omeZarrVolumesFrom', () => {
     const volumes = await omeZarrVolumesFrom(source, { level: 1 })
     const voxels = await fileVoxels(volumes[0].url as File)
     expect(voxels).toHaveLength(2 * 2)
-    // Every whole level covers the streamed volume's box (diag(s0), voxel 0
-    // centred on the origin).
-    const { shape, spacing } = omeZarrChunkedSource(source).levels[0]
-    const streamed = createStreamingNVImage({
-      shape,
-      spacing,
-      datatypeCode: 512,
-      calMin: 0,
-      calMax: 1,
-    }).hdr.affine
-    const box = shape.map((n, a) => [
-      streamed[a][3] - 0.5 * streamed[a][a],
-      streamed[a][3] + (n - 0.5) * streamed[a][a],
+    // Every whole level covers the streamed volume's box.
+    const { levels, affine } = omeZarrChunkedSource(source)
+    const m = affine ?? []
+    const box = levels[0].shape.map((n, a) => [
+      m[a * 4 + 3] - 0.5 * m[a * 5],
+      m[a * 4 + 3] + (n - 0.5) * m[a * 5],
     ])
     const level0 = await omeZarrVolumesFrom(source, { level: 0 })
     expect(await fileWorldBox(level0[0].url as File)).toEqual(box)

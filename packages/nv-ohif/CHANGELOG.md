@@ -1,3 +1,49 @@
+## 1.0.0-rc.316 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.272
+- Updated nv-ext-drawing to 1.0.0-rc.274
+- Updated nv-ext-tile to 1.0.0-rc.182
+
+## 1.0.0-rc.315 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.271
+- Updated nv-ext-drawing to 1.0.0-rc.273
+- Updated nv-ext-tile to 1.0.0-rc.181
+
+## 1.0.0-rc.314 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.270
+- Updated nv-ext-drawing to 1.0.0-rc.272
+- Updated nv-ext-tile to 1.0.0-rc.180
+
+## 1.0.0-rc.313 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.179
+
+## 1.0.0-rc.312 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.269
+- Updated nv-ext-drawing to 1.0.0-rc.271
+- Updated nv-ext-tile to 1.0.0-rc.178
+
+## 1.0.0-rc.311 (2026-12-07)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.268
+- Updated nv-ext-drawing to 1.0.0-rc.270
+- Updated nv-ext-tile to 1.0.0-rc.177
+
 ## 1.0.0-rc.310 (2026-12-05)
 
 ### Fixes

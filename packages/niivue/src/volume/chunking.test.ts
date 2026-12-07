@@ -640,6 +640,67 @@ describe('chunkVolumeMultiLOD', () => {
     expect(levelAt([8, 8, 8])).toBeGreaterThan(levelAt([256, 256, 256]))
   })
 
+  test('a thin remainder root is not cut into thinner slabs', () => {
+    // Chameleon store: 512-slice roots leave a 28-slice top at level 1, which
+    // octant splitting used to cut into four 7-slice slabs (128 bricks).
+    const chameleon: Vec3i[] = [
+      [512, 512, 540],
+      [256, 256, 270],
+      [128, 128, 135],
+    ]
+    const plan = chunkVolumeMultiLOD(
+      chameleon,
+      { center: [256, 256, 270], radius: 1e6 },
+      256,
+      { cellEdge: 128 },
+    )
+    expect(Math.min(...plan.chunks.map((c) => c.voxelDims[2]))).toBe(28)
+  })
+
+  test('every brick fetches the level voxels it covers (uneven pyramid)', () => {
+    // x/y shrink 4x per level, z 2x: a near-cubic split leaves x/y unsplit at
+    // level 1, so level-0 bricks of 192 voxels exceeded the 128 texture. The
+    // second pyramid's rounded level interval plus halo just tops 128 (129).
+    const cases: [Vec3i[], number][] = [
+      [
+        [
+          [384, 384, 504],
+          [96, 96, 252],
+          [24, 24, 126],
+        ],
+        0,
+      ],
+      [
+        [
+          [2275, 960, 64],
+          [759, 480, 32],
+          [253, 480, 16],
+          [253, 120, 8],
+        ],
+        1,
+      ],
+    ]
+    for (const [levels, minLevel] of cases) {
+      const l0 = levels[0]
+      const plan = chunkVolumeMultiLOD(
+        levels,
+        { center: [l0[0] / 2, l0[1] / 2, l0[2] / 2], radius: 1e5 },
+        128,
+        { maxBricks: 240, minLevel },
+      )
+      for (const c of plan.chunks) {
+        const ld = levels[c.sourceLevel ?? 0]
+        for (let a = 0; a < 3; a++) {
+          const s = ld[a] / l0[a]
+          const need =
+            Math.ceil((c.voxelOrigin[a] + c.voxelDims[a]) * s) -
+            Math.floor(c.voxelOrigin[a] * s)
+          expect(c.texDims[a] - c.haloLow[a] - c.haloHigh[a]).toBe(need)
+        }
+      }
+    }
+  })
+
   test('octree is 2:1 balanced (face-adjacent bricks differ by <= 1 level)', () => {
     const plan = chunkVolumeMultiLOD(
       pyramid,
@@ -814,8 +875,8 @@ describe('chunkVolumeMultiLOD', () => {
 })
 
 describe('chunkVolumeMultiLOD — floor search', () => {
-  // Slide-shaped 8-level pyramid (issue #201): the level-0 lattice is ~132k
-  // bricks, and only level 5 (128 bricks) fits maxBricks 240.
+  // Slide-shaped 8-level pyramid (issue #201): the level-0 lattice is far over
+  // maxBricks 240, and level 4 (96 near-cubic bricks) is the finest that fits.
   const slide: Vec3i[] = Array.from(
     { length: 8 },
     (_, i) => [16821, 7494, 2070].map((d) => Math.ceil(d / 2 ** i)) as Vec3i,
@@ -833,8 +894,8 @@ describe('chunkVolumeMultiLOD — floor search', () => {
       radius: 20000,
     })
     expect(builds).toBe(1)
-    expect(chunks.length).toBe(128)
-    expect(chunks.every((c) => c.sourceLevel === 5)).toBe(true)
+    expect(chunks.length).toBe(96)
+    expect(chunks.every((c) => c.sourceLevel === 4)).toBe(true)
   })
 
   test('skips floors whose reserved slab alone is over the cap', () => {
@@ -843,8 +904,8 @@ describe('chunkVolumeMultiLOD — floor search', () => {
       radius: 500,
       reserveBounds: [{ min: [0, 0, 1000], max: [16821, 7494, 1001] }],
     })
-    // Floors 0-3: the slab alone is over 240 bricks, so no build. Floor 4
-    // builds and is rejected; floor 5 fits.
+    // Floors 0-2: the slab alone is over 240 bricks, so no build. Floor 3
+    // builds and is rejected; floor 4 fits.
     expect(builds).toBe(2)
     expect(chunks.length).toBeLessThanOrEqual(240)
   })

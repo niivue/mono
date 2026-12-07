@@ -9,6 +9,13 @@ export interface StreamingVolumeSpec {
   shape: Vec3i
   /** Voxel spacing `[x, y, z]` in `xyztUnits`. */
   spacing: Vec3f
+  /**
+   * Voxel index -> world affine, 16 numbers row-major, in `xyztUnits`. Each
+   * voxel axis must map mostly onto the same world axis, positively (x to R, y
+   * to A, z to S), since bricks are never reordered; a residual rotation is
+   * fine. Defaults to `diag(spacing)`.
+   */
+  affine?: number[]
   /** NIfTI datatype code (see `NiiDataType`). */
   datatypeCode: number
   /** NIfTI `xyzt_units` (default 10: mm + sec). */
@@ -83,7 +90,7 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
   // object (volumeCacheKey), not on this url.
   const url = spec.url ?? `streamed://${id}`
   // Axis-aligned RAS affine: diag(spacing) with the origin at voxel [0,0,0].
-  const affine = [
+  const affine = spec.affine ?? [
     spacing[0],
     0,
     0,
@@ -148,6 +155,13 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
   // NIfTI loader does. `calculateRAS` reads only the header, so `img === null`
   // is fine.
   calculateRAS(volume)
+  const perm = volume.permRAS
+  if (perm && (perm[0] !== 1 || perm[1] !== 2 || perm[2] !== 3)) {
+    throw new Error(
+      `createStreamingNVImage: affine reorders or flips voxel axes ` +
+        `(permRAS [${perm}]); present the bricks in RAS order instead`,
+    )
+  }
 
   const dimsMM = [
     (volume.pixDimsRAS?.[1] ?? spacing[0]) * (volume.dimsRAS?.[1] ?? shape[0]),

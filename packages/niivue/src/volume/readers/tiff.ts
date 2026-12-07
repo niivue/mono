@@ -12,15 +12,15 @@ import {
 } from '../tiffVolume'
 import { NIFTI_UNITS_MICRON, withSpatialUnits } from '../utils'
 
-export const extensions = ['tif', 'tiff']
+export const extensions = ['tif', 'tiff', 'lsm']
 export const type = 'nii'
 
 /**
- * Read a TIFF, OME-TIFF or ImageJ stack as a single volume.
+ * Read a TIFF, OME-TIFF, ImageJ stack or Zeiss LSM as a single volume.
  *
  * Every IFD becomes one z plane. A multi-channel file yields its FIRST channel
  * only, because a volume reader returns one volume; load every channel as its
- * own volume with `loadOmeTiffVolumes` instead. Spacing is in micrometres -
+ * own volume with `loadTiffVolumes` instead. Spacing is in micrometres -
  * see `notes/ome-tiff-format.md`.
  */
 export async function read(
@@ -34,11 +34,13 @@ export async function read(
   const timepoints = tiffTimepointCount(source)
   if (channels > 1) {
     log.warn(
-      `TIFF has ${channels} channels; loading channel 0 only. Use loadOmeTiffVolumes to load them all.`,
+      `TIFF has ${channels} channels; loading channel 0 only. Use loadTiffVolumes to load them all.`,
     )
   }
   if (timepoints > 1) {
-    log.warn(`TIFF has ${timepoints} timepoints; loading timepoint 0 only.`)
+    log.warn(
+      `TIFF has ${timepoints} timepoints; loading timepoint 0 only. Use loadTiffVolumes with timepoint for others.`,
+    )
   }
   const volume = await readTiffVolume(source, { channel: 0, timepoint: 0 })
 

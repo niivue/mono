@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test'
 
 import { clipNormal, PLANE_ANGLES, PLANE_NONE, viewDirection } from '../planes'
+import { href } from '../testing/fake-page'
 import { nameFromUrl } from './params'
 import {
   coreHandlers,
@@ -26,8 +27,8 @@ const labelLut = (colormap?: string) =>
 
 /** A volume as NiiVue would keep it after loading `volume`. */
 const shown = (volume: VolumeToLoad): ShownVolume => ({
-  name: volume.name ?? volume.url,
-  url: volume.url,
+  name: volume.name ?? href(volume),
+  url: href(volume),
   ...(volume.colormap === undefined ? {} : { colormap: volume.colormap }),
   ...labelLut(volume.colormap),
   ...(volume.opacity === undefined ? {} : { opacity: volume.opacity }),
@@ -1770,6 +1771,65 @@ describe('set_volume affine', () => {
   })
 })
 
+describe('load_tiff', () => {
+  const tiff = () => ({
+    loadTiffVolumes: mock(
+      async (): Promise<{ url: string }[]> => [{ url: 'c0' }, { url: 'c1' }],
+    ),
+  })
+
+  it('loads the selected channel and timepoint through the page loader', async () => {
+    const view = fakeView()
+    const loaders = tiff()
+    const result = await coreHandlers(host(view, { tiff: loaders })).load_tiff({
+      url: 'https://x/cells.tif',
+      channel: 1,
+      timepoint: 2,
+    })
+    expect(loaders.loadTiffVolumes).toHaveBeenCalledWith(
+      'https://x/cells.tif',
+      { channels: [1], timepoint: 2 },
+    )
+    expect(view.loadVolumes).toHaveBeenCalledWith([
+      { url: 'c0' },
+      { url: 'c1' },
+    ])
+    expect(result).toMatchObject({ volumes: view.volumes.length })
+  })
+
+  it('loads every channel when none is named', async () => {
+    const loaders = tiff()
+    await coreHandlers(host(fakeView(), { tiff: loaders })).load_tiff({
+      url: 'https://x/cells.tif',
+    })
+    expect(loaders.loadTiffVolumes).toHaveBeenCalledWith(
+      'https://x/cells.tif',
+      { channels: undefined, timepoint: undefined },
+    )
+  })
+
+  it('declines on a page without the TIFF loaders', async () => {
+    await expect(
+      coreHandlers(host()).load_tiff({ url: 'https://x/cells.tif' }),
+    ).rejects.toThrow('did not provide the NiiVue TIFF loaders')
+  })
+
+  it('names the file when loading fails', async () => {
+    const loaders = tiff()
+    loaders.loadTiffVolumes.mockImplementation(async () => {
+      throw new Error('TIFF: channel 5 is out of range (file has 2)')
+    })
+    await expect(
+      coreHandlers(host(fakeView(), { tiff: loaders })).load_tiff({
+        url: 'https://x/cells.tif',
+        channel: 5,
+      }),
+    ).rejects.toThrow(
+      'The TIFF at https://x/cells.tif could not be loaded: TIFF: channel 5 is out of range',
+    )
+  })
+})
+
 describe('load_ome_zarr', () => {
   const source = { info: {} }
   const omeZarr = (
@@ -2307,7 +2367,7 @@ describe('add_overlay', () => {
     const view = fakeView()
     const add = view.addVolume
     view.addVolume = mock(async (volume: VolumeToLoad) => {
-      if (volume.url.includes('missing')) throw new Error('404')
+      if (href(volume).includes('missing')) throw new Error('404')
       await add(volume)
     })
     const handlers = coreHandlers(host(view))

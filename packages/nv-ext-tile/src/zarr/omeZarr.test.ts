@@ -319,7 +319,7 @@ describe('omeZarrSpatialScaleUm', () => {
     ])
   })
 
-  test('nanometre units scale down; a missing scale falls back to 1', () => {
+  test('nanometre units scale down; a missing scale is one axis unit', () => {
     const axes = [
       { name: 'z', type: 'space', unit: 'nanometer' },
       { name: 'y', type: 'space', unit: 'nanometer' },
@@ -336,7 +336,7 @@ describe('omeZarrSpatialScaleUm', () => {
         { path: '0', scale: null, translation: null },
         axes,
       ),
-    ).toEqual([1, 1, 1])
+    ).toEqual([0.001, 0.001, 0.001])
   })
 
   test('an unstated unit passes through as micrometres', () => {

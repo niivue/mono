@@ -347,6 +347,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // replaced with the other caches when a shared binding (the matcap) changes.
   private _retiringBindGroups = new WeakMap<VolumeChunkGPU, GPUBindGroup>()
   private _coarseFloorKey: string | null = null
+  private _floorGen = 0
   private _bindGroupSharedKey: {
     matcap: GPUTexture | null
     overlay: GPUTexture | null
@@ -2757,6 +2758,9 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     coarseVol: NVImage | null,
   ): Promise<void> {
     if (!this.isReady) return
+    // Latest write wins: a bake a newer call (another floor, a clear) started
+    // after is dropped when it resumes.
+    const gen = ++this._floorGen
     this._floorBindGroup = null
     if (!coarseVol) {
       this.coarseFloorTexture?.destroy()
@@ -2789,12 +2793,21 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     )
     // Gradient for the 3D floor cubes' matcap lighting (matches base shading).
     const grad = await wgpu.volume2TextureGradientRGBA(device, tex)
+    if (gen !== this._floorGen) {
+      tex.destroy()
+      grad.destroy()
+      return
+    }
     this.coarseFloorTexture?.destroy()
     this.coarseFloorGradientTexture?.destroy()
     this.coarseFloorTexture = tex
     this.coarseFloorGradientTexture = grad
     this.coarseFloorDims = [tex.width, tex.height, tex.depthOrArrayLayers]
     this._coarseFloorKey = key
+    this._floorBindGroup = null // a draw during the bake bound the old texture
+    // A window set while this bake ran changed the key: bake again.
+    if (coarseFloorKey(coarseVol, mtx) !== key)
+      await this.setCoarseFloor(device, coarseVol)
   }
 
   hasVolume(): boolean {

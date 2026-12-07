@@ -319,6 +319,14 @@ bool clipPassSkip(float sampleA, float clipLo, float clipHi, float clipMode) {
     return inRange;                          // cutaway: drop samples inside
 }
 
+// A max projection shows the base volume's brightest sample in its colormap
+// colour, as the slices do: alpha rises to the brightest channel, so a LUT whose
+// opacity peaks below 1 (gray's 128) does not dim white bone to grey.
+vec4 mipPremultiplied(vec3 rgb, float a) {
+    rgb = min(rgb, vec3(1.0));
+    return vec4(rgb, max(a, max(rgb.r, max(rgb.g, rgb.b))));
+}
+
 // shadeAmount > 0 lights every accumulated sample with a matcap driven by the
 // layer's own in-shader gradient (see layerShade). Volumetric rather than
 // surface shading: a translucent stack (e.g. many microscopy channels) needs
@@ -819,8 +827,9 @@ void main() {
         vec4 colorSample = (CUBIC && cubicFilter > 0.5)
           ? sampleTricubic(volume, volCoord)
           : texture(volume, volCoord);
-        // Chunked draws only -- see the scaling note after this block.
-        if (chunkedDraw) {
+        // Chunked draws only -- see the scaling note after this block. A MIP
+        // sample's colour ignores its alpha, so MIP scales the result instead.
+        if (chunkedDraw && !mip) {
           colorSample.a *= backOpacity;
         }
         if (colorSample.a >= 0.01) {
@@ -875,10 +884,11 @@ void main() {
             correctedA *= pow(1.0 - viewAlign, silhouettePower);
             if (viewAlign > 1.0 - silhouettePower) { correctedA = 0.0; }
           }
-          vec4 premultiplied = vec4(finalRGB * correctedA, correctedA);
           if (mip) {
-            colAcc = max(colAcc, premultiplied);
+            // Gradient opacity and silhouette scale a MIP sample by their factor.
+            colAcc = max(colAcc, mipPremultiplied(finalRGB, colorSample.a) * (correctedA / colorSample.a));
           } else {
+            vec4 premultiplied = vec4(finalRGB * correctedA, correctedA);
             colAcc = (1.0 - colAcc.a) * premultiplied + colAcc;
             if (colAcc.a > localEarlyTermination) { break; }
           }
@@ -935,7 +945,8 @@ void main() {
   // compounds with the number of chunks a ray crosses (4 chunks at 0.5 render
   // near-opaque). Chunked volumes therefore keep the per-sample behaviour until
   // the chunk cubes can be composited into a tile and scaled once.
-  if (!chunkedDraw) {
+  // MAX blending is linear in a scale, so a chunked MIP scales exactly too.
+  if (!chunkedDraw || mip) {
     colAcc *= backOpacity;
   }
   // --- Optional passes. By default overlays ignore the clip plane (march the

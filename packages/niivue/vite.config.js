@@ -1,5 +1,6 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
+import { pipeline } from 'node:stream'
 import { fileURLToPath, URL } from 'node:url'
 import { devImagesPlugin } from '@niivue/dev-images/vite-plugin'
 import { defineConfig } from 'vite'
@@ -62,11 +63,21 @@ function pagesSiteDevPlugin() {
         }
         const [, app, ...rest] = path.split('/')
         // An app fetches its public files from BASE_URL: its own folder when
-        // published, '/' here (e.g. demo-ext-save-html's niivue-standalone.js).
-        if (rest.length === 0 && app && !existsSync(resolve(root, app))) {
+        // published, '/' here (e.g. demo-ext-save-html's niivue-standalone.js,
+        // demo-ext-tile's range-poc/ fixture). This package's own files win.
+        if (
+          app &&
+          !SITE_APPS.includes(app) &&
+          !existsSync(resolve(root, app)) &&
+          !existsSync(resolve(root, 'public', app))
+        ) {
           for (const name of SITE_APPS) {
-            const file = resolve(appDir(name), 'public', app)
-            if (existsSync(file)) {
+            const dir = resolve(appDir(name), 'public')
+            const file = resolve(dir, path.slice(1))
+            if (
+              posixPath(file).startsWith(`${posixPath(dir)}/`) &&
+              statSync(file, { throwIfNoEntry: false })?.isFile()
+            ) {
               req.url = fsUrl(file)
               return next()
             }
@@ -105,8 +116,11 @@ function pagesSiteDevPlugin() {
         // A missing file is a 404, not the SPA fallback: zarr readers probe
         // for metadata files a store may not have. So is a folder, or a path
         // that climbs out of the app ("/<app>/../x").
-        const isFile = statSync(target, { throwIfNoEntry: false })?.isFile()
-        if (!isFile || !posixPath(target).startsWith(`${posixPath(dir)}/`)) {
+        const stat = statSync(target, { throwIfNoEntry: false })
+        if (
+          !stat?.isFile() ||
+          !posixPath(target).startsWith(`${posixPath(dir)}/`)
+        ) {
           res.statusCode = 404
           res.end()
           return
@@ -115,7 +129,41 @@ function pagesSiteDevPlugin() {
         // as a JS module; send its bytes.
         if (!extname(target)) {
           res.setHeader('Content-Type', 'application/octet-stream')
-          createReadStream(target).pipe(res)
+          res.setHeader('Accept-Ranges', 'bytes')
+          // A sharded zarr reads one inner chunk (and the index, by suffix) as
+          // a byte range; the whole shard back as a 200 decodes as garbage.
+          // Readers size a shard from Content-Length (HEAD) before ranging it.
+          const size = stat.size // one stat: a re-stat throws if the file vanished
+          const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+          // last < first is an invalid spec: ignore it, send the whole file.
+          const invalid = range?.[1] && range[2] && +range[2] < +range[1]
+          if (range && (range[1] || range[2]) && !invalid) {
+            const start = range[1]
+              ? Number(range[1])
+              : Math.max(0, size - Number(range[2]))
+            const end =
+              range[1] && range[2]
+                ? Math.min(Number(range[2]), size - 1)
+                : size - 1
+            if (start > end) {
+              res.statusCode = 416
+              res.setHeader('Content-Range', `bytes */${size}`)
+              res.end()
+              return
+            }
+            res.statusCode = 206
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
+            res.setHeader('Content-Length', end - start + 1)
+            // pipeline closes the file when a cancelled brick fetch drops the
+            // socket, and routes a vanished file to the callback.
+            if (req.method === 'HEAD') res.end()
+            else
+              pipeline(createReadStream(target, { start, end }), res, () => {})
+            return
+          }
+          res.setHeader('Content-Length', size)
+          if (req.method === 'HEAD') res.end()
+          else pipeline(createReadStream(target), res, () => {})
           return
         }
         req.url = `${fsUrl(target)}${query ? `?${query}` : ''}`

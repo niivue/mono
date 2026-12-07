@@ -225,7 +225,7 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       source.cache?.resize(mine)
       source.pool = new mod.OmeZarrChunkWorkerPool(
         url,
-        {},
+        { storedOrder: true }, // tiles address stored x/y
         {
           size: workers,
           cacheBytesPerWorker: share,
@@ -980,6 +980,7 @@ const TIME_SECONDS: Record<string, number> = {
   second: 1,
   millisecond: 1e-3,
   microsecond: 1e-6,
+  nanosecond: 1e-9,
 }
 
 const TYPED: Record<

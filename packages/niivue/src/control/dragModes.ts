@@ -127,8 +127,7 @@ function calculateNewRange(
   const model = ctrl.model
   const volumes = model.getVolumes()
   const vol = volumes[volIdx]
-  if (!vol?.img || !vol.dimsRAS || !vol.img2RASstep || !vol.img2RASstart)
-    return null
+  if (!vol?.dimsRAS || !vol.img2RASstep || !vol.img2RASstart) return null
 
   const span = dragSpanMM(ctrl)
   if (!span) return null
@@ -163,8 +162,32 @@ function calculateNewRange(
     Math.max(Math.round(startVox[2]), Math.round(endVox[2])),
   )
 
-  // Get typed array view once
+  // A streamed volume has no CPU img: read its decoded bricks (else its coarse
+  // floor) through voxelValue, already calibrated. One stride for the axes the
+  // box spans (a slice drag spans two), sized for about 2^14 samples: each
+  // read scans the resident bricks, so release stays a one-off cost.
   const imgData = vol.img
+  if (!imgData) {
+    const voxelValue = vol.voxelValue
+    if (!voxelValue) return null
+    const spans = [xMax - xMin + 1, yMax - yMin + 1, zMax - zMin + 1]
+    const count = spans[0] * spans[1] * spans[2]
+    const strideFor = (axes: number) =>
+      Math.max(1, Math.ceil((count / 16384) ** (1 / Math.max(1, axes))))
+    // An axis no wider than the stride takes one sample: size for the rest.
+    const guess = strideFor(spans.filter((n) => n > 1).length)
+    const stride = strideFor(spans.filter((n) => n > guess).length)
+    let lo = Infinity
+    let hi = -Infinity
+    for (let z = zMin; z <= zMax; z += stride)
+      for (let y = yMin; y <= yMax; y += stride)
+        for (let x = xMin; x <= xMax; x += stride) {
+          const { value } = voxelValue(x, y, z)
+          if (value < lo) lo = value
+          if (value > hi) hi = value
+        }
+    return lo < hi ? { calMin: lo, calMax: hi } : null
+  }
 
   // Hoist RAS→native index math outside inner loops
   const start = vol.img2RASstart

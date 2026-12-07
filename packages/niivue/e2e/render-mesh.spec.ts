@@ -10,6 +10,48 @@ type Stash = { __e2e: Record<string, unknown> }
 
 const SCENES: Scene[] = [
   {
+    // Material (ambient, specular, shininess) is a draw-time uniform of the
+    // phong shader on both backends: changing it keeps the buffers and changes
+    // the picture, and setting the defaults back draws the original exactly.
+    name: 'mesh-material',
+    options: { sliceType: 4 },
+    setup: async ({ nv, p }) => {
+      await nv.loadMeshes([{ url: p.sphereMesh(), color: [0.9, 0.7, 0.3, 1] }])
+      const img = nv.getCanvasImage()
+      ;(globalThis as unknown as Stash).__e2e = {
+        base: img ? Array.from(img.data) : [],
+      }
+    },
+    steps: [
+      {
+        name: 'shiny',
+        run: async ({ nv, view, check }) => {
+          const { base } = (globalThis as unknown as Stash).__e2e as {
+            base: number[]
+          }
+          const before = view()._getMeshGpu(nv.meshes[0])
+          await nv.setMesh(0, { ambient: 0.1, specular: 0.9, shininess: 60 })
+          check(
+            view()._getMeshGpu(nv.meshes[0]) === before,
+            'material keeps the buffers',
+          )
+          const now = nv.getCanvasImage()?.data ?? []
+          let changed = 0
+          for (let i = 0; i < base.length; i++)
+            if (Math.abs(base[i] - now[i]) > 8) changed++
+          check(changed > base.length / 100, 'material changes the picture')
+        },
+      },
+      {
+        name: 'restored',
+        sameAs: 'mesh-material',
+        run: async ({ nv }) => {
+          await nv.setMesh(0, { ambient: 0.35, specular: 0.2, shininess: 10 })
+        },
+      },
+    ],
+  },
+  {
     // GPU rebuilds re-upload only the meshes that changed (#scoped rebuilds):
     // each mesh's GPU entry (view._getMeshGpu) is a new object only when that
     // mesh was re-uploaded, so identity shows which meshes a call rebuilt, and

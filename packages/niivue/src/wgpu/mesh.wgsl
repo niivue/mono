@@ -6,9 +6,10 @@ struct Params {
   normMtx: mat4x4f,
   clipPlane: vec4f,
   opacity: f32,
-  _pad1: f32,
-  _pad2: f32,
-  _pad3: f32,
+  // Phong/flat material (meshMaterial.ts); other shaders keep their own.
+  ambient: f32,
+  specular: f32,
+  shininess: f32,
   crosscutMM: vec4f,
   // crosscut2 planes (see crosscutPlanes): columns 0-2 = [n, d],
   // column 3 = [tileWidthPx, tileHeightPx, lineWidthPx, planeCount].
@@ -109,9 +110,9 @@ fn fragment_flat(in: FlatFragmentInput) -> @location(0) vec4f {
   let r = vec3f(0.0, 0.0, 1.0);
   let l = normalize(vec3f(0.0, 10.0, 5.0));
   let lightNormDot = dot(n, l);
-  let ambient = in.vClr.rgb * 0.35;
+  let ambient = in.vClr.rgb * params.ambient;
   let diffuse = max(lightNormDot, 0.0) * in.vClr.rgb * 0.5;
-  let s = 0.2 * pow(max(dot(reflect(-l, n), r), 0.0), 10.0);
+  let s = params.specular * pow(max(dot(reflect(-l, n), r), 0.0), params.shininess);
   return vec4f(ambient + diffuse + s, in.vClr.a);
 }
 
@@ -121,9 +122,9 @@ fn fragment_phong(in: FragmentInput) -> @location(0) vec4f {
   let n = normalize(in.vN);
   let l = normalize(vec3f(0.0, 10.0, 5.0));
   let lightNormDot = dot(n, l);
-  let ambient = in.vClr.rgb * 0.35;
+  let ambient = in.vClr.rgb * params.ambient;
   let diffuse = max(lightNormDot, 0.0) * in.vClr.rgb * 0.5;
-  let s = 0.2 * pow(max(dot(reflect(-l, n), r), 0.0), 10.0);
+  let s = params.specular * pow(max(dot(reflect(-l, n), r), 0.0), params.shininess);
   return vec4f(ambient + diffuse + s, in.vClr.a);
 }
 

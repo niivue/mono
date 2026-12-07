@@ -1,3 +1,4 @@
+import { meshMaterial } from '@/mesh/meshMaterial'
 import { BYTES_PER_VERTEX, packColor } from '@/mesh/vertexFormat'
 import type NVModel from '@/NVModel'
 import { getAxisColor } from '@/view/crosshairColor'
@@ -194,6 +195,7 @@ export class CrosshairRenderer extends NVRenderer {
     s.set(mvpMatrix as ArrayLike<number>, 0)
     s.set(normalMatrix as ArrayLike<number>, 16)
     s[36] = xrayAlpha
+    s.set(meshMaterial({}), 37) // the phong pipeline reads the material
     pass.setPipeline(xrayPipeline)
     for (let cylIdx = 0; cylIdx < crosshairs.length; cylIdx++) {
       if (shouldCullCylinder(cylIdx, sliceType)) continue

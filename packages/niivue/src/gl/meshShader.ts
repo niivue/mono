@@ -55,16 +55,20 @@ precision highp float;
 flat in vec4 vClr;
 flat in vec3 vN;
 out vec4 fragColor;
+// Material (meshMaterial.ts), set per draw by drawWithGpu.
+uniform float ambient;
+uniform float specular;
+uniform float shininess;
 
 void main() {
     vec3 r = vec3(0.0, 0.0, 1.0);
     vec3 n = normalize(vN);
     vec3 l = normalize(vec3(0.0, 10.0, 5.0));
     float lightNormDot = dot(n, l);
-    vec3 ambient = vClr.rgb * 0.35;
-    vec3 diffuse = max(lightNormDot, 0.0) * vClr.rgb * 0.5;
-    float s = 0.2 * pow(max(dot(reflect(-l, n), r), 0.0), 10.0);
-    fragColor = vec4(ambient + diffuse + s, vClr.a);
+    vec3 a = vClr.rgb * ambient;
+    vec3 d = max(lightNormDot, 0.0) * vClr.rgb * 0.5;
+    float s = specular * pow(max(dot(reflect(-l, n), r), 0.0), shininess);
+    fragColor = vec4(a + d + s, vClr.a);
 }
 `
 
@@ -74,16 +78,20 @@ precision highp float;
 in vec4 vClr;
 in vec3 vN;
 out vec4 fragColor;
+// Material (meshMaterial.ts), set per draw by drawWithGpu.
+uniform float ambient;
+uniform float specular;
+uniform float shininess;
 
 void main() {
     vec3 r = vec3(0.0, 0.0, 1.0);
     vec3 n = normalize(vN);
     vec3 l = normalize(vec3(0.0, 10.0, 5.0));
     float lightNormDot = dot(n, l);
-    vec3 ambient = vClr.rgb * 0.35;
-    vec3 diffuse = max(lightNormDot, 0.0) * vClr.rgb * 0.5;
-    float s = 0.2 * pow(max(dot(reflect(-l, n), r), 0.0), 10.0);
-    fragColor = vec4(ambient + diffuse + s, vClr.a);
+    vec3 a = vClr.rgb * ambient;
+    vec3 d = max(lightNormDot, 0.0) * vClr.rgb * 0.5;
+    float s = specular * pow(max(dot(reflect(-l, n), r), 0.0), shininess);
+    fragColor = vec4(a + d + s, vClr.a);
 }
 `
 

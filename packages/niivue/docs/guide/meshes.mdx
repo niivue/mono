@@ -35,6 +35,8 @@ Per-mesh options:
 - `shaderType`: how the surface is lit (see below).
 - `sliceShaderType`: a different shader for the 2D slice tiles. Leave it
   empty to use `shaderType` everywhere.
+- `ambient`, `specular` and `shininess`: the surface material of the `phong`
+  and `flat` shaders (see below).
 - `isColorbarVisible` and `isLegendVisible` (default true; the legend lists
   the labels of an atlas mesh, see [Mesh atlas](/gallery/mesh-atlas/)).
 
@@ -50,6 +52,23 @@ await nv.setMesh(0, { shaderType: 'toon', opacity: 0.5 })
 `matte`, `studio`, `toon`, `outline`, `rim`, `silhouette`, `crevice` and
 `crosscut`. The `crosscut` shader suits slice tiles: it draws the ribbon where the surface
 crosses the slice. See [FreeSurfer crosscut](/gallery/freesurfer-crosscut-oblique/).
+
+The `phong` and `flat` shaders take a per-mesh material, for example to tune
+a figure for print:
+
+- `ambient` (default 0.35): how bright the side facing away from the light is.
+- `specular` (default 0.2): how strong the highlight is; 0 gives a matte surface.
+- `shininess` (default 10, above 0): how tight the highlight is; larger values
+  make it smaller and sharper.
+
+```js
+await nv.setMesh(0, { ambient: 0.15, specular: 0.8, shininess: 50 })
+```
+
+The other shaders keep their own lighting. `setMesh` warns and ignores the
+whole update when a value is negative or non-finite, or shininess is 0; such a
+value loaded another way draws with the default. Unset values keep the
+defaults, so documents saved without them look the same.
 
 Custom mesh shaders from NiiVue 0.x (`setCustomMeshShader` and friends) are
 not ported yet, and matcap textures (`loadMatcap`) shade volumes, not meshes.

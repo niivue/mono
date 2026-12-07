@@ -38,7 +38,12 @@ function ghPagesRewritePlugin(): Plugin | null {
 
 export default defineConfig({
   base: ghBase || '/',
-  plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
+  // The Pages site root holds the one shared copy of the images; the deploy
+  // builds set DEV_IMAGES_EMIT. Plain Vite, so no Nx cache key to update.
+  plugins: [
+    devImagesPlugin({ emit: process.env.DEV_IMAGES_EMIT === '1' }),
+    ghPagesRewritePlugin(),
+  ],
   resolve: {
     alias: [
       {

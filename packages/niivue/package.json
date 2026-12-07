@@ -64,7 +64,7 @@
     "deploy": "bun run codegen:assets && bun run gen-fixtures && DEV_IMAGES_EMIT=1 bunx --bun vite build --config vite.config.examples.ts --mode production",
     "demo": "bun run build:examples && bunx --bun vite preview --config vite.config.examples.ts --open /examples/index.html",
     "preview": "vite preview --config vite.config.examples.ts",
-    "e2e:serve": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite --port 5273 --strictPort",
+    "e2e:serve": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite --host 127.0.0.1 --port 5273 --strictPort",
     "e2e:serve:bundle": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite build --config vite.config.e2e.ts --logLevel warn && bunx vite preview --config vite.config.e2e.ts --configLoader runner",
     "coverage:check": "bun ../../.github/scripts/lcov-to-summary.ts coverage/lcov.info --title \"niivue test coverage\" --sources src --exclude 'src/testing/**' --exclude src/assets/fonts/index.ts --exclude src/assets/matcaps/index.ts --min-lines 43 --min-functions 57",
     "coverage:merge": "bun ../../.github/scripts/coverage-merge.ts --bun coverage/lcov.info --e2e coverage-e2e/lcov.info --out coverage-merged/lcov.info --sources src --exclude 'src/testing/**' --exclude src/assets/fonts/index.ts --exclude src/assets/matcaps/index.ts",

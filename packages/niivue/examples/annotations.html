@@ -106,15 +106,12 @@
       </fieldset>
 
       <fieldset>
-        <legend>Drawing</legend>
-        <label title="Click the start, then click the end (OHIF style). A click near a spline's first point closes it.">
-          <input type="checkbox" id="clickPlaceCheck" /> Click to place
+        <legend>Shape</legend>
+        <label title="Click the start, then click the end, instead of dragging. A click on a spline's first point closes it.">
+          <input type="checkbox" id="clickPlaceCheck" /> Two clicks
         </label>
-        <label title="Ellipses and circles grow from their center (OHIF style)">
+        <label title="Ellipses and circles start at the center instead of a corner">
           <input type="checkbox" id="fromCenterCheck" /> From center
-        </label>
-        <label title="Drag any shape's handle without selecting it first, even with Tool set to None (OHIF style)">
-          <input type="checkbox" id="handleGrabCheck" /> Grab handles
         </label>
       </fieldset>
 
@@ -148,6 +145,9 @@
         <button type="button" id="undoBtn" title="Undo (Ctrl+Z / ⌘Z)">Undo</button>
         <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">Redo</button>
         <button type="button" id="clearBtn" title="Delete every annotation (asks first)">Clear all…</button>
+        <label title="Drag a shape's handles without selecting it first, even with Tool set to None">
+          <input type="checkbox" id="handleGrabCheck" /> Drag handles
+        </label>
       </fieldset>
 
       <fieldset>

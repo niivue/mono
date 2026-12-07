@@ -92,7 +92,7 @@ for (const select of [primaryDrag, secondaryDrag])
 // How to use each tool, shown under the toolbar instead of in option names.
 const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
 const CLICKS =
-  'Click to add points; double-click to close (with Click to place, also click the first point).'
+  'Click to add points; double-click to close (with Two clicks, also click the first point).'
 const SNAP = ' The edge snaps to image boundaries.'
 const LINE = 'Drag from start to end.'
 const BIDIR = 'Drag along the long axis; the short axis is added for you.'
@@ -122,6 +122,24 @@ const TOOL_HINTS = {
   measureAngle: 'Click 3 points: arm, vertex, arm.',
   measureCobbAngle: 'Click 4 points: two lines.',
 }
+// Two-point shapes, and contours that close on a click (interactions.ts).
+const CLICK_PLACE_TOOLS = [
+  'ellipse',
+  'rectangle',
+  'circle',
+  'line',
+  'arrow',
+  'spline',
+  'livewire',
+  'bidirectional',
+  'measureEllipse',
+  'measureRect',
+  'measureCircle',
+  'measureSpline',
+  'measureLivewire',
+  'measureLine',
+  'measureBidirectional',
+]
 const FROM_CENTER_TOOLS = [
   'ellipse',
   'circle',
@@ -139,6 +157,7 @@ function showToolOptions() {
   // Erasing needs an active tool (annotations off means navigation).
   drawRadio.disabled = eraseRadio.disabled = tool === ''
   textInput.disabled = tool !== 'text'
+  clickPlaceCheck.disabled = !CLICK_PLACE_TOOLS.includes(tool)
   fromCenterCheck.disabled = !FROM_CENTER_TOOLS.includes(tool)
   showBrush()
   toolHint.value = erasing

@@ -278,6 +278,7 @@ function mergeAnnotations(
 ): VectorAnnotation[] {
   const result: VectorAnnotation[] = []
   let mergedPolygons: PolygonWithHoles[] = [...newAnnotation.polygons]
+  let isUnioned = false
 
   for (const ann of existing) {
     // Another slice or group: pass through
@@ -312,6 +313,7 @@ function mergeAnnotations(
       if (overlaps) {
         mergedPolygons.push(...ann.polygons)
         mergedPolygons = _clipperUnion(mergedPolygons)
+        isUnioned = true
       } else {
         result.push(ann)
       }
@@ -342,7 +344,13 @@ function mergeAnnotations(
   }
 
   if (mergedPolygons.length > 0) {
-    result.push({ ...newAnnotation, polygons: mergedPolygons })
+    // A union is no longer the drawn shape: its handles would resize the
+    // whole outline as if it were that shape.
+    result.push(
+      isUnioned
+        ? { ...newAnnotation, polygons: mergedPolygons, shape: undefined }
+        : { ...newAnnotation, polygons: mergedPolygons },
+    )
   }
 
   return result

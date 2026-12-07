@@ -17,7 +17,6 @@ const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
 const handleGrabCheck = document.getElementById('handleGrabCheck')
 const labelSelect = document.getElementById('labelSelect')
-const labelSwatch = document.getElementById('labelSwatch')
 const loadBtn = document.getElementById('loadBtn')
 const loadFile = document.getElementById('loadFile')
 const primaryDrag = document.getElementById('primaryDrag')
@@ -65,7 +64,8 @@ function showSwatch() {
   const [r, g, b] = nv1.annotationStyle.strokeColor.map((v) =>
     Math.round(v * 255),
   )
-  labelSwatch.style.background = `rgb(${r},${g},${b})`
+  // --ink tints the swatch, sliders, switch, focus rings and hint bar.
+  document.documentElement.style.setProperty('--ink', `rgb(${r},${g},${b})`)
 }
 
 // Plain-language names (every DRAG_MODE gets an option, so a restored mode

@@ -8,60 +8,150 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
     <style>
-      /* One rule set for every group: same spacing, same label-control order. */
+      /* Graphite chrome; --ink is the active label's stroke color (set from JS). */
+      :root {
+        --chrome: #26292d;
+        --raised: #33373c;
+        --hairline: #454a51;
+        --text: #e4e6e9;
+        --muted: #9aa0a8;
+        --ink: rgb(255, 0, 0);
+        accent-color: var(--ink);
+      }
+      body {
+        background: var(--chrome);
+        color: var(--text);
+      }
       header {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
         align-items: stretch;
-        margin: 4px 6px;
-        font-size: 14px;
+        margin: 0;
+        padding: 6px 4px 4px;
+        font-size: 13px;
+        background: var(--chrome);
+        border-bottom: 1px solid var(--hairline);
       }
       fieldset {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 4px 8px;
+        gap: 4px 10px;
         margin: 0;
-        padding: 0 6px 4px;
-        border: 1px solid #707070;
-        border-radius: 4px;
+        padding: 0 12px 2px;
+        border: 0;
+        border-left: 1px solid var(--hairline);
+      }
+      fieldset:first-child {
+        border-left: 0;
       }
       legend {
-        padding: 0 4px;
-        font-size: 0.8em;
-        color: #c0c0c0;
+        padding: 0;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
       }
-      /* Label then control; toggles: box then label. */
       fieldset label {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
         white-space: nowrap;
       }
+      label:has(:disabled) {
+        opacity: 0.4;
+      }
+      select,
+      button,
+      input[type='text'],
+      input:not([type]) {
+        height: 24px;
+        box-sizing: border-box;
+        padding: 0 8px;
+        font: inherit;
+        color: var(--text);
+        background: var(--raised);
+        border: 1px solid var(--hairline);
+        border-radius: 5px;
+      }
+      button:hover:not(:disabled),
+      select:hover:not(:disabled) {
+        border-color: var(--muted);
+      }
+      button:active {
+        background: var(--hairline);
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 1px;
+      }
       input[type='range'] {
-        width: 70px;
+        width: 72px;
       }
       output {
         display: inline-block;
         min-width: 2.6em;
+        color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
-      label:has(:disabled) {
-        opacity: 0.45;
+      /* Draw and Erase read as one two-way switch. */
+      .switch {
+        display: inline-flex;
+        border: 1px solid var(--hairline);
+        border-radius: 5px;
+        overflow: hidden;
+      }
+      .switch label {
+        padding: 0 10px;
+        height: 22px;
+        cursor: pointer;
+      }
+      .switch label + label {
+        border-left: 1px solid var(--hairline);
+      }
+      .switch input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .switch label:has(:checked) {
+        background: color-mix(in srgb, var(--ink) 28%, var(--raised));
+        color: white;
+      }
+      .switch label:has(:focus-visible) {
+        outline: 2px solid var(--ink);
+        outline-offset: -2px;
       }
       #labelSwatch {
         display: inline-block;
-        width: 1em;
-        height: 1em;
-        border: 1px solid white;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--ink);
+        box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--hairline);
       }
       #toolHint {
         display: block;
-        margin: 0 10px 4px;
-        font-size: 14px;
-        min-height: 1.2em;
-        color: #d0d0d0;
+        margin: 0;
+        padding: 5px 12px 5px 10px;
+        min-height: 1.3em;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--raised);
+        border-left: 3px solid var(--ink);
+      }
+      footer {
+        margin: 0;
+        padding: 6px 12px;
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        background: var(--chrome);
+        border-top: 1px solid var(--hairline);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .switch label {
+          transition: background-color 120ms;
+        }
       }
     </style>
   </head>
@@ -97,12 +187,14 @@
           </optgroup>
         </select>
         <label title="The label a Text tool click places">Text <input id="textInput" placeholder="Label text" size="10" /></label>
-        <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
-          <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
-        </label>
-        <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
-          <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
-        </label>
+        <span class="switch" role="radiogroup" aria-label="Draw or erase">
+          <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
+            <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
+          </label>
+          <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
+            <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
+          </label>
+        </span>
       </fieldset>
 
       <fieldset>

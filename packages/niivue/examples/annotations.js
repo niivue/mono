@@ -170,7 +170,7 @@ function showToolOptions() {
 function showToolHint() {
   const tool = toolSelect.value
   toolHint.value = editRadio.checked
-    ? 'Edit: click a shape to select it, drag its square handles to reshape, Delete removes it. Esc deselects, then exits.'
+    ? 'Edit: click a shape to select it, drag it to move, drag its square handles to reshape, Delete removes it. Esc deselects, then exits.'
     : eraseRadio.checked && tool !== ''
       ? 'Erase: drag over shapes to erase what you cross.'
       : tool
@@ -429,6 +429,18 @@ const selText = document.getElementById('selText')
 const selStats = document.getElementById('selStats')
 const selHow = document.getElementById('selHow')
 const VIEW_NAMES = ['axial', 'coronal', 'sagittal']
+// Shapes drawn as strokes or marks: no area to fill.
+const UNFILLED = new Set([
+  'line',
+  'arrow',
+  'bidirectional',
+  'text',
+  'measureLine',
+  'measureBidirectional',
+  'measurePoint',
+  'measureAngle',
+  'measureCobbAngle',
+])
 
 function shapeName(ann) {
   const type = ann.shape?.type ?? 'freehand'
@@ -489,13 +501,16 @@ function showSelection() {
   if (![...selLabel.options].some((o) => o.value === String(ann.label)))
     selLabel.add(new Option(String(ann.label), String(ann.label)))
   selLabel.value = String(ann.label)
+  document.getElementById('selFillRow').hidden = UNFILLED.has(ann.shape?.type)
+  document.getElementById('selTextName').textContent =
+    ann.shape?.type === 'text' ? 'Text' : 'Note'
   selFill.value = Math.round(ann.style.fillColor[3] * 100)
   selStroke.value = ann.style.strokeWidth
   if (document.activeElement !== selText) selText.value = ann.text ?? ''
   selStats.value = statsText(ann.stats)
   selHow.textContent = ann.shape
-    ? 'Drag its square handles on the slice to reshape it.'
-    : 'A freehand or merged region: trim it with Erase, it has no handles.'
+    ? 'Drag it on the slice to move it, or its square handles to reshape it.'
+    : 'Drag it on the slice to move it. A freehand or merged region has no handles: trim it with Erase.'
 }
 
 shapeList.onchange = function () {
@@ -539,7 +554,7 @@ selStroke.onchange = function () {
     style: { ...ann.style, strokeWidth: parseFloat(this.value) },
   }))
 }
-selText.onchange = function () {
+selText.oninput = function () {
   if (nv1.selectedAnnotation)
     nv1.setAnnotationText(nv1.selectedAnnotation, this.value)
 }

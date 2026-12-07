@@ -825,6 +825,14 @@ export default class NiiVue extends EventTarget {
     stats?: VectorAnnotation['stats']
   } | null = null
   _resizingAnnotation: VectorAnnotation | null = null
+  // An Edit-mode body drag: `ann` follows the pointer from `from` (slice 2D).
+  _moveGrab: {
+    ann: VectorAnnotation
+    from: AnnotationPoint
+    fromMM: [number, number, number]
+    original: VectorAnnotation
+    undo: VectorAnnotation[]
+  } | null = null
   /** The annotations before a resize, pushed to undo when it is released. */
   _resizeUndoSnapshot: VectorAnnotation[] | null = null
   // Sync/broadcast state
@@ -3183,6 +3191,7 @@ export default class NiiVue extends EventTarget {
     // A control-point resize drag would write into the old annotation; put
     // the shape back, since pointer-up's stats recompute will not run.
     this._revertResize()
+    this._revertMove()
     this._resizingControlPoint = -1
     this._resizingAnnotation = null
     this._resizeOriginalShape = null
@@ -3193,6 +3202,15 @@ export default class NiiVue extends EventTarget {
     this._livewireField = null
     this._livewireSeed = null
     this._livewireClicks = 0
+  }
+  /** Put back a moved shape not released, as _revertResize. */
+  _revertMove(): void {
+    const grab = this._moveGrab
+    if (!grab) return
+    Object.assign(grab.ann, grab.original)
+    if (this.model._annotationSelection)
+      this.model._annotationSelection = getAnnotationSelection(grab.ann)
+    this._moveGrab = null
   }
   /** Put back a resized shape not released (cancel, pointercancel, pinch). */
   _revertResize(): void {
@@ -3221,7 +3239,8 @@ export default class NiiVue extends EventTarget {
       this._annotationShapeStart !== null ||
       this._annotationBrushPath.length > 0 ||
       this._annotation3DActive ||
-      this._resizingControlPoint >= 0
+      this._resizingControlPoint >= 0 ||
+      this._moveGrab !== null
     )
   }
   private _abandonForNewScene(): void {

@@ -131,3 +131,28 @@ test("pressMode 'auto': a tool's press does not select a freehand stroke", () =>
     click(nv, [7, 7, 0])
     expect(nv.selectedAnnotation).toBeNull()
   }))
+
+test("pressMode 'edit': dragging a shape's body moves it, one undo step", () =>
+  withViewer('edit', (nv) => {
+    const e = {
+      button: 0,
+      pointerType: 'mouse',
+      pointerId: 1,
+      detail: 1,
+      clientX: 50,
+      clientY: 50,
+      shiftKey: false,
+      buttons: 1,
+      preventDefault() {},
+    }
+    point = [7, 7, 0]
+    nv._eventListeners.pointerdown?.(e as never)
+    point = [17, 9, 0]
+    nv._eventListeners.pointermove?.({ ...e, clientX: 60 } as never)
+    nv._eventListeners.pointerup?.(e as never)
+    const moved = nv.annotations[0]
+    expect(moved.shape?.start).toEqual({ x: 15, y: 7 })
+    expect(moved.polygons[0].outer[0]).toEqual({ x: 15, y: 7 })
+    nv.annotationUndo()
+    expect(nv.annotations[0].shape?.start).toEqual({ x: 5, y: 5 })
+  }))

@@ -192,6 +192,61 @@ function startResize(
   startAnnotationDrag(ctrl, evt)
 }
 
+// Edit mode: drag the just-selected annotation's body until pointer-up.
+function startMove(
+  ctrl: NiiVue,
+  evt: PointerEvent,
+  from: AnnotationPoint,
+  fromMM: [number, number, number],
+) {
+  const id = ctrl.model._annotationSelection?.annotationId
+  const ann = ctrl.model.annotations.find((a) => a.id === id)
+  if (!ann) return
+  ctrl._moveGrab = {
+    ann,
+    from,
+    fromMM,
+    original: structuredClone(ann),
+    // Recorded on release, so a click without a move leaves no step.
+    undo: structuredClone(ctrl.model.annotations),
+  }
+  startAnnotationDrag(ctrl, evt)
+}
+
+// Translate `grab.ann` from its original by the in-plane step `from` -> `to`.
+function moveAnnotation(
+  ctrl: NiiVue,
+  grab: NonNullable<NiiVue['_moveGrab']>,
+  to: AnnotationPoint,
+  toMM: [number, number, number],
+) {
+  const dx = to.x - grab.from.x
+  const dy = to.y - grab.from.y
+  const step = (p: AnnotationPoint) => ({ x: p.x + dx, y: p.y + dy })
+  const { ann, original } = grab
+  ann.polygons = original.polygons.map((p) => ({
+    outer: p.outer.map(step),
+    holes: p.holes.map((h) => h.map(step)),
+  }))
+  if (ann.shape && original.shape) {
+    const s = original.shape
+    ann.shape.start = step(s.start)
+    ann.shape.end = step(s.end)
+    if (s.start2) ann.shape.start2 = step(s.start2)
+    if (s.end2) ann.shape.end2 = step(s.end2)
+  }
+  // The picked 3D step stays in the (possibly oblique) slice plane.
+  const a = original.anchorMM
+  const f = grab.fromMM
+  if (a)
+    ann.anchorMM = [
+      a[0] + toMM[0] - f[0],
+      a[1] + toMM[1] - f[1],
+      a[2] + toMM[2] - f[2],
+    ]
+  ctrl.model._annotationSelection = getAnnotationSelection(ann)
+}
+
 // Is `ann` on the slice `tile` shows, as the renderer decides; a tile with no
 // plane falls back to the pressed slice's position `depth`.
 function isOnTile(
@@ -1886,6 +1941,7 @@ export function resetDragState(ctrl: NiiVue): void {
   // A resize that pointerup did not finish (pointercancel, pinch, annotation
   // mode off) is reverted, as a cancel: pointerup alone records its undo step.
   ctrl._revertResize()
+  ctrl._revertMove()
   // Vector (annotation) stroke state.
   ctrl._annotation3DActive = false
   ctrl._annotation3DMMPath = []
@@ -2324,7 +2380,8 @@ export function initInteraction(ctrl: NiiVue): void {
           ) {
             ctrl.model._annotationSelection = null
             ctrl.drawScene()
-          }
+          } else if (ctrl._resizingControlPoint < 0)
+            startMove(ctrl, evt, pt2d, mm as [number, number, number])
           return
         }
 
@@ -2573,6 +2630,35 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenAxCorSag = -1
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
+      }
+      const grab = ctrl._moveGrab
+      if (grab) {
+        ctrl._moveGrab = null
+        const { ann } = grab
+        if (ann.polygons !== grab.original.polygons) {
+          // Two-line lengths and angles survive a translation; areas resample.
+          const vol = ctrl.model.getVolumes()[0]
+          if (
+            vol &&
+            ann.shape &&
+            Annotation.isMeasureTool(ann.shape.type) &&
+            !Annotation.isTwoLineShape(ann.shape.type)
+          )
+            ann.stats =
+              Annotation.computeAnnotationStats(
+                ann,
+                vol,
+                ctrl.model.annotation.isAreaGeometric,
+              ) ?? undefined
+          ctrl._annotationUndoStack.push(grab.undo)
+          ctrl.emit('annotationChanged', {
+            action: 'move',
+            added: [],
+            updated: [ann.id],
+            removed: [],
+          })
+        }
+        ctrl.drawScene()
       }
       // Finalize resize on mouse-up
       if (ctrl._resizingControlPoint >= 0) {
@@ -3053,6 +3139,29 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl.setCrosshairPos(mm)
           }
         }
+      }
+      return
+    }
+    if (ctrl._moveGrab && ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
+      const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+      const mm =
+        moveHit &&
+        NVSliceLayout.screenSlicePick(
+          ctrl.view?.screenSlices ?? [],
+          ctrl.model,
+          moveHit[0],
+          moveHit[1],
+          ctrl.activeTileHit,
+        )
+      if (mm) {
+        const at = mm as [number, number, number]
+        moveAnnotation(
+          ctrl,
+          ctrl._moveGrab,
+          Annotation.mmToSlice2D(at, ctrl._annotationSliceType),
+          at,
+        )
+        ctrl.drawScene()
       }
       return
     }

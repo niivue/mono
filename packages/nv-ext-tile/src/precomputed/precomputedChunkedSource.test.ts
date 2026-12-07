@@ -298,3 +298,50 @@ describe('refusals', () => {
     )
   })
 })
+
+describe('synthetic floor levels', () => {
+  test('core caps: the fixtures already fit, so none are added', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch,
+    })
+    expect(source.floorFactors).toEqual([])
+    expect(source.levels).toHaveLength(2)
+  })
+
+  test('levels are added until the coarsest fits, and read as 2x means', async () => {
+    const { fetch } = server()
+    // Coarsest stated scale is 35 x 23 x 21; caps of 12 per edge need 2x and 4x.
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch,
+      floorLevels: { maxVoxels: 12 ** 3, maxEdge: 12 },
+    })
+    expect(source.floorFactors).toEqual([2, 4])
+    expect(source.levels.map((l) => l.shape)).toEqual([
+      [70, 45, 21],
+      [35, 23, 21],
+      [18, 12, 11],
+      [9, 6, 6],
+    ])
+    expect(source.levels[2].spacing).toEqual([0.032, 0.032, 0.08])
+    // The whole 4x level, as the core's floor read asks for it.
+    const d: [number, number, number] = [9, 6, 6]
+    const floor = await source.fetchChunk(fetchReq(3, [0, 0, 0], d, 1))
+    const size = [35, 23, 21]
+    let bad = 0
+    for (let z = 0; z < d[2]; z++)
+      for (let y = 0; y < d[1]; y++)
+        for (let x = 0; x < d[0]; x++) {
+          let sum = 0
+          let n = 0
+          for (let k = z * 4; k < Math.min(size[2], z * 4 + 4); k++)
+            for (let j = y * 4; j < Math.min(size[1], y * 4 + 4); j++)
+              for (let i = x * 4; i < Math.min(size[0], x * 4 + 4); i++) {
+                sum += value(1, i, j, k)
+                n++
+              }
+          if (floor[(z * d[1] + y) * d[0] + x] !== Math.round(sum / n)) bad++
+        }
+    expect(bad).toBe(0)
+  })
+})

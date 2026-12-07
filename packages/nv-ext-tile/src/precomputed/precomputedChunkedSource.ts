@@ -35,6 +35,14 @@ import {
   withSpatialUnits,
 } from '@niivue/niivue'
 import {
+  accumulateMean,
+  downsampledShape,
+  type FloorCaps,
+  floorFactors,
+  voxelView,
+  writeMeans,
+} from './floorLevels'
+import {
   BYTES_PER_VOXEL,
   browserImageDecoder,
   chunkDims,
@@ -121,12 +129,25 @@ export interface PrecomputedChunkedSourceOptions {
   cacheBytes?: number
   /** JPEG/PNG decoder (default: `createImageBitmap` + `OffscreenCanvas`). */
   decodeImage?: PrecomputedImageDecoder
+  /**
+   * Add 2x mean-downsampled levels below the coarsest scale until one fits
+   * core's coarse floor caps (256^3 voxels, 512 per edge), so a pyramid that
+   * stops above them still gets a floor (default true). Building the floor
+   * then reads the whole coarsest stated scale once. Caps other than core's
+   * may be given; `false` adds none.
+   */
+  floorLevels?: boolean | FloorCaps
 }
 
 export interface PrecomputedChunkedSource extends ChunkedVolumeSource {
   readonly precomputed: PrecomputedVolume
   /** The streamed scales, finest first (`levels[i]` is `scales[i]`). */
   readonly scales: PrecomputedScale[]
+  /**
+   * Downsample factors of the synthetic levels after `scales` (relative to the
+   * coarsest scale): `levels[scales.length + i]` is `floorFactors[i]` x coarser.
+   */
+  readonly floorFactors: number[]
   /** The finest streamed scale's `voxel_offset`: local voxel + this = dataset voxel. */
   readonly voxelOffset: Vec3
   readonly chunkCache: ByteLru<string, Uint8Array | undefined>
@@ -170,6 +191,16 @@ export function precomputedChunkedSource(
     .map((i) => info.scales[i])
     .sort((a, b) => voxelVolume(a) - voxelVolume(b))
   const bpv = BYTES_PER_VOXEL[info.dataType]
+  const coarsest = scales[scales.length - 1]
+  const synthetic =
+    options.floorLevels === false
+      ? []
+      : floorFactors(
+          coarsest.size,
+          typeof options.floorLevels === 'object'
+            ? options.floorLevels
+            : undefined,
+        )
   const decodeImage = options.decodeImage ?? browserImageDecoder
   const io = timedIo(volume.io)
   const sharded = scales.map((s) =>
@@ -313,29 +344,89 @@ export function precomputedChunkedSource(
     return out
   }
 
+  // A synthetic level: the coarsest scale read in z slabs and mean-reduced,
+  // so a whole-level floor read never holds more than one slab of source.
+  const readSynthetic = async (
+    req: ChunkedVolumeFetch,
+    factor: number,
+  ): Promise<Uint8Array> => {
+    const o = req.texOrigin
+    const d = req.texDims
+    const out = new Uint8Array(d[0] * d[1] * d[2] * bpv)
+    const sums = new Float64Array(d[0] * d[1] * d[2])
+    const counts = new Uint32Array(d[0] * d[1] * d[2])
+    const coarsestIndex = scales.length - 1
+    const srcX = o[0] * factor
+    const srcY = o[1] * factor
+    const srcDx = d[0] * factor
+    const srcDy = d[1] * factor
+    // Output slices per slab: at least one chunk deep in the source.
+    const slab = Math.max(1, Math.ceil(coarsest.chunkSize[2] / factor))
+    for (let oz = 0; oz < d[2]; oz += slab) {
+      const n = Math.min(slab, d[2] - oz)
+      const srcOrigin: Vec3 = [srcX, srcY, (o[2] + oz) * factor]
+      const srcDims: Vec3 = [srcDx, srcDy, n * factor]
+      const bytes = await readRegion({
+        levelIndex: coarsestIndex,
+        texOrigin: srcOrigin,
+        texDims: srcDims,
+        bytesPerVoxel: bpv,
+        signal: req.signal,
+      })
+      accumulateMean(
+        voxelView(bytes, info.dataType),
+        srcOrigin,
+        srcDims,
+        coarsest.size,
+        factor,
+        [o[0], o[1], o[2]],
+        [d[0], d[1], d[2]],
+        sums,
+        counts,
+      )
+    }
+    writeMeans(sums, counts, voxelView(out, info.dataType), info.dataType)
+    return out
+  }
+
   return {
     precomputed: volume,
     scales,
+    floorFactors: synthetic,
     voxelOffset: [...scales[0].voxelOffset],
     chunkCache: cache,
     datatypeCode,
     xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
     revision: revisionOf(volume.url, info, scales, channel),
-    levels: scales.map((s) => ({
-      level: info.scales.indexOf(s),
-      shape: [...s.size],
-      spacing: [
-        s.resolution[0] / 1000,
-        s.resolution[1] / 1000,
-        s.resolution[2] / 1000,
-      ],
-    })),
+    levels: [
+      ...scales.map((s) => ({
+        level: info.scales.indexOf(s),
+        shape: [...s.size] as Vec3,
+        spacing: [
+          s.resolution[0] / 1000,
+          s.resolution[1] / 1000,
+          s.resolution[2] / 1000,
+        ] as Vec3,
+      })),
+      // Numbered past the stated scales (labels and telemetry only).
+      ...synthetic.map((f, i) => ({
+        level: info.scales.length + i,
+        shape: downsampledShape(coarsest.size, f),
+        spacing: coarsest.resolution.map((r) => (r * f) / 1000) as Vec3,
+      })),
+    ],
     fetchChunk(req: ChunkedVolumeFetch): Promise<Uint8Array> {
       if (disposed)
         return Promise.reject(new Error('precomputed: source disposed'))
       const bytes =
         req.texDims[0] * req.texDims[1] * req.texDims[2] * req.bytesPerVoxel
-      return timeChunkPhaseAsync('read', () => readRegion(req), bytes)
+      const factor = synthetic[req.levelIndex - scales.length]
+      return timeChunkPhaseAsync(
+        'read',
+        () =>
+          factor === undefined ? readRegion(req) : readSynthetic(req, factor),
+        bytes,
+      )
     },
     dispose() {
       disposed = true

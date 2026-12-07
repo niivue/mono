@@ -6,19 +6,40 @@ import {
 
 // Stream a Neuroglancer Precomputed image volume into NiiVue.
 //
-// The default is the MICrONS minnie65 EM layer of the MICrONS Explorer view
-// this demo replicates (img65 there), opened at that view's position. Its
-// finest scale is raw + gzip at 8 x 8 x 40 nm; every coarser scale is JPEG;
-// all are sharded with the identity hash.
+// BigBrain (EBRAINS) is raw and unsharded, 20 um at its finest. FAFB (Google)
+// is JPEG and unsharded, 4 x 4 x 40 nm. The MICrONS minnie65 EM is the img65
+// layer of the MICrONS Explorer view this work replicates: raw + gzip at
+// 8 x 8 x 40 nm, JPEG above, every scale sharded with the identity hash. The
+// two EM pyramids stop above core's coarse floor caps, so the source adds
+// synthetic 2x levels for them (floorFactors in the HUD).
 //
 // Coordinates: a streamed level places voxel i at i * spacing (micrometres),
 // so a point in the dataset's own nanometres maps to world micrometres as
 // (nm - voxelOffset * resolution) / 1000 on the finest streamed scale.
 
-const MINNIE65_EM =
-  'precomputed://https://bossdb-open-data.s3.amazonaws.com/iarpa_microns/minnie/minnie65/em'
-// The MICrONS Explorer link's position, [x, y, z] in its 4 x 4 x 40 nm display units.
-const LINK_POSITION_NM = [174857.28125 * 4, 137594.859375 * 4, 21075.5 * 40]
+// nm: start point in dataset nanometres (null: the volume's centre).
+// window: [calMin, calMax], or null to let core place it from the data.
+const DATASETS = {
+  bigbrain: {
+    label: 'BigBrain 20 um (EBRAINS)',
+    url: 'precomputed://https://neuroglancer.humanbrainproject.eu/precomputed/BigBrainRelease.2015/8bit',
+    nm: null,
+    window: null,
+  },
+  fafb: {
+    label: 'FAFB v14 fly brain EM (Google)',
+    url: 'precomputed://gs://neuroglancer-fafb-data/fafb_v14/fafb_v14_orig',
+    nm: null,
+    window: null,
+  },
+  minnie65: {
+    label: 'MICrONS minnie65 EM (BossDB)',
+    url: 'precomputed://https://bossdb-open-data.s3.amazonaws.com/iarpa_microns/minnie/minnie65/em',
+    // The MICrONS Explorer link's position, from its 4 x 4 x 40 nm display units.
+    nm: [174857.28125 * 4, 137594.859375 * 4, 21075.5 * 40],
+    window: [86, 172],
+  },
+}
 const HALO = [3, 3, 3]
 const params = new URLSearchParams(location.search)
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
@@ -26,6 +47,7 @@ const RESIDENCY_BYTES =
   backend === 'webgpu' ? 4096 * 1024 * 1024 : 1280 * 1024 * 1024
 
 const els = {
+  dataset: document.getElementById('dataset'),
   url: document.getElementById('url'),
   load: document.getElementById('load'),
   finest: document.getElementById('finest'),
@@ -42,12 +64,25 @@ let volume
 let source
 let chunked
 
+// Dataset nanometres to start at, or null for the volume's centre.
 function startNm() {
   const given = params.get('nm')?.split(',').map(Number)
-  return given?.length === 3 && given.every(Number.isFinite)
-    ? given
-    : LINK_POSITION_NM
+  if (given?.length === 3 && given.every(Number.isFinite)) return given
+  return DATASETS[els.dataset.value]?.nm ?? null
 }
+
+function pickDataset(key) {
+  const d = DATASETS[key]
+  if (!d) return
+  els.dataset.value = key
+  els.url.value = d.url
+  els.calMin.value = d.window ? String(d.window[0]) : ''
+  els.calMax.value = d.window ? String(d.window[1]) : ''
+}
+
+// An empty window input lets core place the window from the coarse floor.
+const windowValue = (input) =>
+  input.value.trim() === '' ? undefined : Number(input.value)
 
 // Dataset nanometres to the streamed volume's world micrometres.
 function nmToWorld(nm, src) {
@@ -85,15 +120,18 @@ async function load({ reopen }) {
   source = precomputedChunkedSource(volume, {
     scales: volume.info.scales.map((_, i) => i).filter((i) => i >= finest),
   })
+  const calMin = windowValue(els.calMin)
+  const calMax = windowValue(els.calMax)
   chunked = await nv.loadChunkedVolume(source, {
     name: els.url.value.split('/').slice(-2).join('/'),
-    calMin: Number(els.calMin.value),
-    calMax: Number(els.calMax.value),
+    ...(calMin === undefined ? {} : { calMin }),
+    ...(calMax === undefined ? {} : { calMax }),
     colormap: 'gray',
     budgetBytes: RESIDENCY_BYTES,
     halo: HALO,
   })
-  nv.setCrosshairPos(nmToWorld(startNm(), source))
+  const nm = startNm()
+  if (nm) nv.setCrosshairPos(nmToWorld(nm, source))
 }
 
 function hud() {
@@ -101,7 +139,7 @@ function hud() {
   const stream = nv.chunkStreamStats?.()
   const cache = source.chunkCache.stats
   const lines = [
-    `levels   ${source.levels.length} (finest ${source.scales[0].key}, ${source.levels[0].shape.join(' x ')})`,
+    `levels   ${source.levels.length} (finest ${source.scales[0].key}, ${source.levels[0].shape.join(' x ')}; floorFactors ${source.floorFactors.join(', ') || 'none'})`,
     `chunks   ${cache.entries} decoded, ${(cache.bytes / 2 ** 20).toFixed(0)} MiB, ${cache.evicted} evicted`,
   ]
   if (stream)
@@ -113,14 +151,27 @@ function hud() {
   const nm = [x, y, z].map(
     (v, a) => v * 1000 + s.voxelOffset[a] * s.resolution[a],
   )
-  lines.push(
-    `position ${nm.map((v, a) => (v / [4, 4, 40][a]).toFixed(0)).join(', ')} (Neuroglancer 4 x 4 x 40 nm units)`,
-  )
+  lines.push(`position ${nm.map((v) => v.toFixed(0)).join(', ')} nm`)
   els.hud.textContent = lines.join('\n')
 }
 
 async function main() {
-  els.url.value = params.get('url') ?? MINNIE65_EM
+  els.dataset.replaceChildren(
+    ...Object.entries(DATASETS).map(([key, d]) => {
+      const o = document.createElement('option')
+      o.value = key
+      o.textContent = d.label
+      return o
+    }),
+  )
+  pickDataset(
+    DATASETS[params.get('dataset')] ? params.get('dataset') : 'bigbrain',
+  )
+  if (params.get('url')) els.url.value = params.get('url')
+  els.dataset.onchange = () => {
+    pickDataset(els.dataset.value)
+    load({ reopen: true }).catch(fail)
+  }
   els.backend.value = backend
   nv = new NiiVue({
     backend,
@@ -134,9 +185,11 @@ async function main() {
   els.finest.onchange = () => load({ reopen: false }).catch(fail)
   const applyWindow = () => {
     const vol = nv.volumes[0]
-    if (!vol) return
-    vol.calMin = Number(els.calMin.value)
-    vol.calMax = Number(els.calMax.value)
+    const calMin = windowValue(els.calMin)
+    const calMax = windowValue(els.calMax)
+    if (!vol || calMin === undefined || calMax === undefined) return
+    vol.calMin = calMin
+    vol.calMax = calMax
     nv.updateGLVolume()
   }
   els.calMin.onchange = applyWindow

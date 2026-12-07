@@ -3,6 +3,7 @@ import type {
   AnnotationPoint,
   AnnotationStats,
   AnnotationStyle,
+  AnnotationTool,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
@@ -344,16 +345,41 @@ function mergeAnnotations(
   }
 
   if (mergedPolygons.length > 0) {
-    // A union is no longer the drawn shape: its handles would resize the
-    // whole outline as if it were that shape.
-    result.push(
-      isUnioned
-        ? { ...newAnnotation, polygons: mergedPolygons, shape: undefined }
-        : { ...newAnnotation, polygons: mergedPolygons },
-    )
+    // A union is not the last piece drawn. A box shape's handles are refitted
+    // to the outline (a resize then scales it as an erased shape, and a
+    // measurement keeps its stats); any other shape becomes freehand.
+    const { shape } = newAnnotation
+    result.push({
+      ...newAnnotation,
+      polygons: mergedPolygons,
+      shape: !isUnioned
+        ? shape
+        : shape && BOX_SHAPES.has(shape.type)
+          ? { ...shape, ...outerBounds(mergedPolygons) }
+          : undefined,
+    })
   }
 
   return result
+}
+
+const BOX_SHAPES = new Set<AnnotationTool>([
+  'rectangle',
+  'measureRect',
+  'ellipse',
+  'measureEllipse',
+  'circle',
+  'measureCircle',
+])
+
+function outerBounds(polygons: PolygonWithHoles[]) {
+  const pts = polygons.flatMap((p) => p.outer)
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  return {
+    start: { x: Math.min(...xs), y: Math.min(...ys) },
+    end: { x: Math.max(...xs), y: Math.max(...ys) },
+  }
 }
 
 /**

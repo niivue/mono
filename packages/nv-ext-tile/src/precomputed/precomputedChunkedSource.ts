@@ -248,7 +248,8 @@ export function precomputedChunkedSource(
       const controller = new AbortController()
       const shared = AbortSignal.any([controller.signal, lifetime.signal])
       const promise = load(li, c, shared).then((data) => {
-        if (!disposed) cache.set(key, data)
+        // An abandoned read that finishes late must not replace a newer one.
+        if (!shared.aborted) cache.set(key, data)
         return data
       })
       const made: InFlight = { promise, controller, waiters: 0 }

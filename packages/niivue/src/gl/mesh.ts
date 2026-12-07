@@ -437,9 +437,6 @@ function bindMeshShader(
   if (shader.uniforms.normMtx)
     gl.uniformMatrix4fv(shader.uniforms.normMtx, false, normalMatrix)
   if (shader.uniforms.opacity) gl.uniform1f(shader.uniforms.opacity, opacity)
-  // Defaults, so a draw without a mesh (crosshair, orientation cube) never
-  // inherits the previous mesh's material; drawWithGpu then sets the mesh's.
-  setMaterial(gl, shader, meshMaterial({}))
   if (shader.uniforms.crosscutMM && crosscutMM)
     gl.uniform4fv(shader.uniforms.crosscutMM, crosscutMM)
   if (shader.uniforms.ccPlanes && ccPlanes)

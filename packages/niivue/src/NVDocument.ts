@@ -37,6 +37,7 @@ import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { encodeRLE } from '@/drawing/rle'
 import { log } from '@/logger'
 import * as NVMeshLayers from '@/mesh/layers'
+import { MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
@@ -550,7 +551,7 @@ export function serialize(
       kind: m.kind,
     }
     if (m.visible === false) mesh.visible = false
-    for (const key of ['ambient', 'specular', 'shininess'] as const)
+    for (const key of MESH_MATERIAL_KEYS)
       if (m[key] !== undefined) mesh[key] = m[key]
 
     // Tracts always embed: scalars merged into `trx` at load from separate

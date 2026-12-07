@@ -65,9 +65,10 @@ a figure for print:
 await nv.setMesh(0, { ambient: 0.15, specular: 0.8, shininess: 50 })
 ```
 
-The other shaders keep their own lighting. A negative or non-finite value is
-rejected with a warning, and unset values keep the defaults, so documents saved
-without them look the same.
+The other shaders keep their own lighting. `setMesh` warns and ignores the
+whole update when a value is negative or non-finite, or shininess is 0; such a
+value loaded another way draws with the default. Unset values keep the
+defaults, so documents saved without them look the same.
 
 Custom mesh shaders from NiiVue 0.x (`setCustomMeshShader` and friends) are
 not ported yet, and matcap textures (`loadMatcap`) shade volumes, not meshes.

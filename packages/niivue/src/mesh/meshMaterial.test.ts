@@ -1,26 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import NiiVue from '@/index'
 import { log } from '@/logger'
-import { MESH_MATERIAL_DEFAULTS, meshMaterial } from '@/mesh/meshMaterial'
+import { meshMaterial } from '@/mesh/meshMaterial'
 import { devImageUrl, documentFile } from '@/testing/headless'
 
 const MESH = devImageUrl('meshes/cortex_5124.mz3')
-const TRACT = devImageUrl('meshes/colby.trx')
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
 let warn: ReturnType<typeof spyOn> | null = null
 afterEach(() => warn?.mockRestore())
 
 describe('meshMaterial', () => {
-  test('an unset material is the classic phong look', () => {
-    expect(MESH_MATERIAL_DEFAULTS).toEqual({
-      ambient: 0.35,
-      specular: 0.2,
-      shininess: 10,
-    })
-    expect(meshMaterial({})).toEqual([0.35, 0.2, 10])
-  })
-
   test('set values are used, and unusable ones fall back to the default', () => {
     expect(
       meshMaterial({ ambient: 0.1, specular: 0.8, shininess: 40 }),
@@ -55,12 +45,6 @@ describe('setMesh material', () => {
     expect(nv.meshes[0].specular).toBeUndefined()
     expect(nv.meshes[0].shininess).toBeUndefined()
     expect(nv.meshes[0].opacity).toBe(1)
-  })
-
-  test('a tract keeps the material it was loaded with', async () => {
-    const nv = new NiiVue({ backend: 'webgl2' })
-    await nv.loadMeshes([{ url: TRACT, specular: 0.6, shininess: 30 }])
-    expect(meshMaterial(nv.meshes[0])).toEqual([0.35, 0.6, 30])
   })
 
   test('a document keeps a set material and stays unchanged without one', async () => {

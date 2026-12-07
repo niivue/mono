@@ -38,7 +38,7 @@ in step.
   `removeMesh`, `setMesh`, layers, tract/connectome options) use
   `_updateGLMeshes()`: meshes `'changed'`, `volumes: []` (no volume pass) and
   colorbars (mesh layers and connectomes carry colorbars). `setMesh` with only
-  `MESH_REDRAW_OPTIONS` (`opacity`, `visible`, `name`) just calls `drawScene()`.
+  `MESH_REDRAW_OPTIONS` (`opacity`, `visible`, `name`, `ambient`, `specular`, `shininess`) just calls `drawScene()`.
   `setVolumeAffine`'s fallback rebuild uses meshes `'changed'`; view creation
   (`_rebuildViewResources`) and context restore use the full rebuild.
 - **e2e:** the `mesh-edits` scene of `e2e/render-mesh.spec.ts` asserts, on both backends, which

@@ -77,7 +77,7 @@ import { type LogLevel, log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isFsPointset } from '@/mesh/connectome/readers/fsPointset'
 import * as NVMeshLayers from '@/mesh/layers'
-import { invalidMaterialKeys } from '@/mesh/meshMaterial'
+import { invalidMaterialKeys, MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
 import type { WriteOptions } from '@/mesh/writers'
@@ -291,13 +291,11 @@ import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
 /** MeshUpdate options read only while drawing: setMesh just redraws. */
-const MESH_REDRAW_OPTIONS = new Set([
+const MESH_REDRAW_OPTIONS = new Set<string>([
   'name',
   'opacity',
   'visible',
-  'ambient',
-  'specular',
-  'shininess',
+  ...MESH_MATERIAL_KEYS,
 ])
 
 /**
@@ -5513,7 +5511,8 @@ export default class NiiVue extends EventTarget {
    * Accepts any subset of mesh display options (opacity, shaderType, color, etc.)
    * and triggers a single GPU update. Only this mesh is re-uploaded, and only
    * when an option changes its vertex data (e.g. `color`); `opacity`,
-   * `visible` and `name` just redraw. Meshes must not share their data
+   * `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
+   * just redraw. Meshes must not share their data
    * arrays (see {@link updateGLVolume}).
    *
    * @example

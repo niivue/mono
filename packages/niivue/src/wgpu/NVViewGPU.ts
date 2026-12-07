@@ -1706,9 +1706,8 @@ export default class NVView {
           const s = this._uniformScratch
           s.set(cubeMVP as unknown as ArrayLike<number>, 0)
           s.set(identNorm as unknown as ArrayLike<number>, 16)
-          s.fill(0, 32) // zero clipPlane, material, ccMM (offsets 32–43)
+          s.fill(0, 32) // zero clipPlane, material (unused by vertexColor), ccMM (offsets 32–43)
           s[36] = 1.0 // opacity
-          s.set(meshMaterial({}), 37)
           device.queue.writeBuffer(
             gpu.uniformBuffer as GPUBuffer,
             dynamicOffset,

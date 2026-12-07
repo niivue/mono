@@ -55,7 +55,7 @@ precision highp float;
 flat in vec4 vClr;
 flat in vec3 vN;
 out vec4 fragColor;
-// Material (meshMaterial.ts): bindMeshShader sets the defaults, drawWithGpu the mesh's.
+// Material (meshMaterial.ts), set per draw by drawWithGpu.
 uniform float ambient;
 uniform float specular;
 uniform float shininess;
@@ -78,7 +78,7 @@ precision highp float;
 in vec4 vClr;
 in vec3 vN;
 out vec4 fragColor;
-// Material (meshMaterial.ts): bindMeshShader sets the defaults, drawWithGpu the mesh's.
+// Material (meshMaterial.ts), set per draw by drawWithGpu.
 uniform float ambient;
 uniform float specular;
 uniform float shininess;

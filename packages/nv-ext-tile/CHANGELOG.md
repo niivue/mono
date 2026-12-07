@@ -1,3 +1,25 @@
+## 1.0.0-rc.180 (2026-12-07)
+
+### Features
+
+- ⚠️  **niivue:** read Zeiss LSM stacks; unify TIFF module names ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+
+### Breaking Changes
+
+- **niivue:** read Zeiss LSM stacks; unify TIFF module names  ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.270
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.179 (2026-12-07)
 
 ### Features

@@ -1,3 +1,25 @@
+## 1.0.0-rc.270 (2026-12-07)
+
+### Features
+
+- ⚠️  **niivue:** read Zeiss LSM stacks; unify TIFF module names ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+
+### Fixes
+
+- **examples:** TIFF demo counts LSM planes from metadata and opens .lsm ([6d728b54](https://github.com/niivue/mono/commit/6d728b54))
+
+### Breaking Changes
+
+- **niivue:** read Zeiss LSM stacks; unify TIFF module names  ([d2dc5c1f](https://github.com/niivue/mono/commit/d2dc5c1f))
+  omeTiff.ts -> tiffMetadata.ts, omeTiffLoader.ts ->
+  tiffLoader.ts; loadOmeTiffVolumes -> loadTiffVolumes, omeTiffVolumesFrom ->
+  tiffVolumesFrom, fetchOmeTiff -> fetchTiff, omeTiffChannelFile ->
+  tiffChannelFile, OmeTiffLoadOptions -> TiffLoadOptions.
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.269 (2026-12-07)
 
 ### Features

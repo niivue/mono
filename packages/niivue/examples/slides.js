@@ -783,7 +783,8 @@ function setDrawTool(tool) {
   if (view?.controller)
     view.controller.primaryDragMode = paints ? DRAG_MODE.none : DRAG_MODE.pan
   els.canvas.style.cursor = paints ? 'crosshair' : 'grab'
-  if (tool !== '' && tool !== 'magnify' && view?.controller.annotationTool) {
+  // Exclusive with a measure, Magnify included.
+  if (tool !== '' && view?.controller.annotationTool) {
     view.controller.annotationTool = null
     els.annotateTool.value = ''
   }

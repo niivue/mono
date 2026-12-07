@@ -58,6 +58,36 @@
         border: 1px solid var(--hairline);
         border-radius: 6px;
       }
+      #selectedPanel select,
+      #selEdit {
+        width: 100%;
+      }
+      /* niivue.css gives every div display: table-row, which beats hidden. */
+      #selEdit[hidden] {
+        display: none;
+      }
+      #selEdit:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #selEdit label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      #selEdit input[type='range'],
+      #selEdit input[type='text'] {
+        flex: 1;
+        min-width: 0;
+      }
+      #selStats {
+        font-variant-numeric: tabular-nums;
+        white-space: pre-line;
+      }
+      #selStats:empty {
+        display: none;
+      }
       /* Tool is where every session starts. */
       fieldset:first-child {
         border-color: var(--ink);
@@ -273,6 +303,36 @@
             <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
           </label>
         </span>
+      </fieldset>
+
+      <fieldset id="selectedPanel">
+        <legend id="selLegend">Selected shape <small>pick one here or click it in Edit</small></legend>
+        <select id="shapeList" aria-labelledby="selLegend" title="Every annotation. Picking one selects it, switches to Edit and moves the slices to it."></select>
+        <div id="selEdit" hidden>
+          <label title="Change this shape's label and color">Label
+            <select id="selLabel">
+              <option value="1">1 Red</option>
+              <option value="2">2 Green</option>
+              <option value="3">3 Blue</option>
+              <option value="4">4 Yellow</option>
+            </select>
+          </label>
+          <label title="Fill opacity of this shape">Fill
+            <input type="range" min="0" max="100" id="selFill" />
+          </label>
+          <label title="Outline width of this shape, in screen pixels">Line width
+            <input type="range" min="0" max="6" step="0.5" id="selStroke" />
+          </label>
+          <label title="A note shown beside the shape (a Text shape's text)">Note
+            <input type="text" id="selText" placeholder="optional" />
+          </label>
+          <output id="selStats"></output>
+          <small id="selHow"></small>
+          <span class="buttons">
+            <button type="button" id="selDelete" title="Delete this shape (Delete key). Ctrl+Z brings it back.">Delete</button>
+            <button type="button" id="selDone" title="Deselect (Esc)">Done</button>
+          </span>
+        </div>
       </fieldset>
 
       <fieldset>

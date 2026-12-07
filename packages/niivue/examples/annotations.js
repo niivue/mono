@@ -419,6 +419,145 @@ nv1.addEventListener('annotationChanged', (e) => {
   }
 })
 
+// Selected shape panel: every edit is one undoable replace of that shape.
+const shapeList = document.getElementById('shapeList')
+const selEdit = document.getElementById('selEdit')
+const selLabel = document.getElementById('selLabel')
+const selFill = document.getElementById('selFill')
+const selStroke = document.getElementById('selStroke')
+const selText = document.getElementById('selText')
+const selStats = document.getElementById('selStats')
+const selHow = document.getElementById('selHow')
+const VIEW_NAMES = ['axial', 'coronal', 'sagittal']
+
+function shapeName(ann) {
+  const type = ann.shape?.type ?? 'freehand'
+  const option = toolSelect.querySelector(`option[value="${type}"]`)
+  return option ? option.textContent.replace(/ \(.*$/, '') : type
+}
+
+function selected() {
+  return nv1.annotations.find((a) => a.id === nv1.selectedAnnotation)
+}
+
+function editSelected(change) {
+  const ann = selected()
+  if (!ann) return
+  // Stats are dropped so a measurement is measured again where it lies.
+  nv1.replaceAnnotations(
+    [ann.id],
+    [{ ...ann, ...change(ann), stats: undefined }],
+    true,
+  )
+  nv1.selectAnnotation(ann.id)
+  showSelection()
+}
+
+const fmt = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3))
+function statsText(st) {
+  if (!st) return ''
+  const lines = []
+  if (st.value !== undefined) lines.push(`Value ${fmt(st.value)}`)
+  if (st.angle !== undefined) lines.push(`Angle ${st.angle.toFixed(1)}°`)
+  if (st.length !== undefined) lines.push(`Length ${fmt(st.length)} mm`)
+  if (st.shortLength !== undefined)
+    lines.push(`Short axis ${fmt(st.shortLength)} mm`)
+  if (st.area > 0) {
+    lines.push(`Area ${fmt(st.area)} mm²`)
+    lines.push(`Mean ${fmt(st.mean)} ± ${fmt(st.stdDev)}`)
+    lines.push(`Range ${fmt(st.min)} to ${fmt(st.max)}`)
+  }
+  return lines.join('\n')
+}
+
+function showSelection() {
+  const id = nv1.selectedAnnotation
+  shapeList.replaceChildren(
+    new Option(nv1.annotations.length ? 'None selected' : 'No shapes yet', ''),
+    ...nv1.annotations.map(
+      (a, i) =>
+        new Option(
+          `${i + 1}. ${shapeName(a)}, label ${a.label}, ${VIEW_NAMES[a.sliceType] ?? 'slice'}`,
+          a.id,
+        ),
+    ),
+  )
+  shapeList.value = id ?? ''
+  const ann = selected()
+  selEdit.hidden = !ann
+  if (!ann) return
+  if (![...selLabel.options].some((o) => o.value === String(ann.label)))
+    selLabel.add(new Option(String(ann.label), String(ann.label)))
+  selLabel.value = String(ann.label)
+  selFill.value = Math.round(ann.style.fillColor[3] * 100)
+  selStroke.value = ann.style.strokeWidth
+  if (document.activeElement !== selText) selText.value = ann.text ?? ''
+  selStats.value = statsText(ann.stats)
+  selHow.textContent = ann.shape
+    ? 'Drag its square handles on the slice to reshape it.'
+    : 'A freehand or merged region: trim it with Erase, it has no handles.'
+}
+
+shapeList.onchange = function () {
+  if (this.value && !editRadio.checked) {
+    editRadio.checked = true
+    editRadio.onchange()
+  }
+  nv1.selectAnnotation(this.value || null)
+  const ann = selected()
+  // Show the slice it lies on.
+  if (ann?.anchorMM) nv1.crosshairPos = nv1.model.mm2scene(ann.anchorMM)
+  showSelection()
+}
+selLabel.onchange = function () {
+  const label = parseInt(this.value, 10)
+  const colors = LABEL_COLORS[label]
+  editSelected((ann) => ({
+    label,
+    style: colors
+      ? {
+          ...ann.style,
+          fillColor: [...colors.fill.slice(0, 3), ann.style.fillColor[3]],
+          strokeColor: colors.stroke,
+        }
+      : ann.style,
+  }))
+}
+selFill.onchange = function () {
+  editSelected((ann) => ({
+    style: {
+      ...ann.style,
+      fillColor: [
+        ...ann.style.fillColor.slice(0, 3),
+        parseInt(this.value, 10) / 100,
+      ],
+    },
+  }))
+}
+selStroke.onchange = function () {
+  editSelected((ann) => ({
+    style: { ...ann.style, strokeWidth: parseFloat(this.value) },
+  }))
+}
+selText.onchange = function () {
+  if (nv1.selectedAnnotation)
+    nv1.setAnnotationText(nv1.selectedAnnotation, this.value)
+}
+document.getElementById('selDelete').onclick = () => {
+  if (nv1.selectedAnnotation) nv1.removeAnnotation(nv1.selectedAnnotation, true)
+  showSelection()
+}
+document.getElementById('selDone').onclick = () => {
+  nv1.selectAnnotation(null)
+  showSelection()
+}
+// NiiVue has no selection event: refresh after anything that can change it.
+nv1.addEventListener('annotationChanged', showSelection)
+nv1.addEventListener('documentLoaded', showSelection)
+document.getElementById('gl1').addEventListener('pointerup', showSelection)
+document.addEventListener('keyup', showSelection)
+showSelection()
+
 async function main() {
   await nv1.attachToCanvas(document.getElementById('gl1'))
   await nv1.loadVolumes([

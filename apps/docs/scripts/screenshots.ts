@@ -43,6 +43,15 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#applyBtn') // the options dialog, left at its defaults
     return undefined
   },
+  // Default is a synthetic shard under the stats panel; show a streamed
+  // OME-Zarr render with its brick grid instead.
+  'demo-ext-tile-range': async (page) => {
+    await page.selectOption('#source', 'calyptratus')
+    await page.selectOption('#layout', '4')
+    await page.check('#grid')
+    await page.click('#hudToggle')
+    return undefined
+  },
   'demo-ext-save-html': async (page) => {
     await page.selectOption('#sliceType', '2') // a single sagittal slice
     return undefined
@@ -144,6 +153,7 @@ const SLOW: Record<string, number> = {
   // The DICOM-WSI slide streams its tiles from the network.
   slides: 8000,
   'vox-block-pick': 8000,
+  'demo-ext-tile-range': 15000,
 }
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')

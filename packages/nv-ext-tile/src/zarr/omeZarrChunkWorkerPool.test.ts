@@ -187,6 +187,8 @@ const req = (x: number, y: number, frame?: number, signal?: AbortSignal) => ({
   ...(frame === undefined ? {} : { frame }),
   ...(signal ? { signal } : {}),
 })
+// Tests address stored indices, as slide tiles do.
+const STORED = { storedOrder: true }
 const poolOptions = {
   size: 2,
   cacheBytesPerWorker: 1 << 20,
@@ -195,10 +197,10 @@ const poolOptions = {
 
 async function openPool(seed: boolean) {
   const metadata = new Map<string, Uint8Array | undefined>()
-  const local = await openOmeZarrChunkedSource(url, {}, metadata)
+  const local = await openOmeZarrChunkedSource(url, STORED, metadata)
   const pool = new OmeZarrChunkWorkerPool(
     url,
-    {},
+    STORED,
     poolOptions,
     seed ? metadata : undefined,
     workerEntry,
@@ -307,7 +309,7 @@ describe('OmeZarrChunkWorkerPool', () => {
   test('reads of one shard on two workers probe it once', async () => {
     const url = `http://127.0.0.1:${server.port}/variants/v3-shard-64.ome.zarr`
     const metadata = new Map<string, Uint8Array | undefined>()
-    const local = await openOmeZarrChunkedSource(url, {}, metadata)
+    const local = await openOmeZarrChunkedSource(url, STORED, metadata)
     const shards = shardExtents(local.zarr, metadata)
     // 64 x 64 shards of 32 x 32 chunks: these four tiles share shard 0/0/0.
     const reads = [0, 32].flatMap((x) =>
@@ -325,7 +327,7 @@ describe('OmeZarrChunkWorkerPool', () => {
     ).toBe(2)
     const pool = new OmeZarrChunkWorkerPool(
       url,
-      {},
+      STORED,
       { ...poolOptions, shards },
       metadata,
       workerEntry,
@@ -347,7 +349,7 @@ describe('OmeZarrChunkWorkerPool', () => {
       })
       const pool = new OmeZarrChunkWorkerPool(
         url,
-        {},
+        STORED,
         { ...poolOptions, cacheBytesPerWorker: 0 },
         undefined,
         workerEntry,
@@ -401,7 +403,7 @@ describe('OmeZarrChunkWorkerPool', () => {
     )
     const pool = new OmeZarrChunkWorkerPool(
       url,
-      {},
+      STORED,
       poolOptions,
       undefined,
       () => new Worker(crash),
@@ -432,10 +434,10 @@ describe('OmeZarrChunkWorkerPool', () => {
   test('workers open the persist tier when the pool asks for one (counting wire bytes does not decline it)', async () => {
     const { local, pool } = await (async () => {
       const metadata = new Map<string, Uint8Array | undefined>()
-      const local = await openOmeZarrChunkedSource(url, {}, metadata)
+      const local = await openOmeZarrChunkedSource(url, STORED, metadata)
       const pool = new OmeZarrChunkWorkerPool(
         url,
-        {},
+        STORED,
         { ...poolOptions, persistPerWorker: { maxBytes: 1 << 20 } },
         metadata,
         () =>
@@ -493,7 +495,7 @@ describe('OmeZarrChunkWorkerPool', () => {
   test('cumulative wire bytes arriving out of order count once', () => {
     const pool = new OmeZarrChunkWorkerPool(
       url,
-      {},
+      STORED,
       poolOptions,
       undefined,
       workerEntry,

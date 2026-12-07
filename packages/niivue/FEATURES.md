@@ -327,7 +327,7 @@ are exported from the package.
 
 | Event | Detail type | When |
 |---|---|---|
-| `locationChange` | `NiiVueLocation` | Crosshair moved (voxel + mm + intensities) |
+| `locationChange` | `NiiVueLocation` | Crosshair moved (voxel + mm + intensities; `string` names the unit when not mm, e.g. µm) |
 | `frameChange` | `{volume, frame}` | 4D frame changed |
 | `dragRelease` | `DragReleaseInfo` | End of measurement/pan drag |
 | `pointerUp` | `{x, y, button}` | |

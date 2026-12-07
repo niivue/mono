@@ -433,11 +433,19 @@ function showDefaultPlane(level) {
     return
   }
   const z = Math.min(dims[2] - 1, Math.floor((defaultZ * dims[2]) / full[2]))
-  nv1.crosshairPos = nv1.vox2frac([
-    Math.floor(dims[0] / 2),
-    Math.floor(dims[1] / 2),
-    z,
-  ])
+  // A stored index, so through the file's own affine: the placement may turn
+  // or reorder the axes, so the RAS voxel grid (vox2frac) would mirror z.
+  const stored = [Math.floor(dims[0] / 2), Math.floor(dims[1] / 2), z]
+  const m = nv1.volumes[0].hdr.affine
+  nv1.setCrosshairPos(
+    [0, 1, 2].map(
+      (r) =>
+        m[r][0] * stored[0] +
+        m[r][1] * stored[1] +
+        m[r][2] * stored[2] +
+        m[r][3],
+    ),
+  )
 }
 
 viewSelect.onchange = () => {
@@ -531,10 +539,15 @@ async function loadChannels(opened = null) {
     if (!swapped || !isCurrent() || volumes.length === 0) return
     const vol = nv1.volumes[0]
     const voxels = vol.dimsRAS.slice(1, 4)
-    // A single-slice image (a 2D store) has nothing to show in the other two
-    // planes, so give the whole canvas to the axial; a 3D store follows the
-    // View selector (the selector reflects the override so it never lies).
-    const view = voxels[2] > 1 ? Number(viewSelect.value) : SLICE_TYPE.AXIAL
+    // A single-plane image (a 2D store) has nothing to show in the other two
+    // planes, so give the whole canvas to its own plane: RFC-4 orientations can
+    // lay it sagittal (x one voxel) or coronal (y). A 3D store follows the View
+    // selector (the selector reflects the override so it never lies).
+    const flat = voxels.indexOf(1)
+    const view =
+      flat < 0
+        ? Number(viewSelect.value)
+        : [SLICE_TYPE.SAGITTAL, SLICE_TYPE.CORONAL, SLICE_TYPE.AXIAL][flat]
     nv1.sliceType = view
     viewSelect.value = String(view)
     showDefaultPlane(level)
@@ -544,7 +557,9 @@ async function loadChannels(opened = null) {
         `${vol.pixDimsRAS
           .slice(1, 4)
           .map((v) => v.toFixed(3))
-          .join(' x ')} um${creditFor(shownUrl)}`,
+          .join(
+            ' x ',
+          )} ${(vol.hdr.xyzt_units & 7) === 3 ? 'um' : 'mm'}${creditFor(shownUrl)}`,
     )
     return true
   } catch (err) {

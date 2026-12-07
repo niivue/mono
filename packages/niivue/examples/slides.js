@@ -986,7 +986,8 @@ async function main() {
   els.backendSelect.value = view.backend
   const annotateTool = el('annotateTool')
   annotateTool.addEventListener('change', () => {
-    if (annotateTool.value && isDrawTool()) {
+    // A measure also ends the lens, or its exit would restore the paint tool.
+    if (annotateTool.value && toolMenu !== '') {
       els.drawTool.value = ''
       setDrawTool('')
     }

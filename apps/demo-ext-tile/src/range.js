@@ -147,6 +147,9 @@ const HOA_BASE =
   'https://storage.googleapis.com/ucl-hip-ct-35a68e99feaae8932b1d44da0358940b/'
 const RFC4_BASE =
   'https://huggingface.co/fideus-labs/ome-zarr-rfc4-data/resolve/149245eb33d875f9efe9403ee4d2002c060b7ad1/ome-zarr/'
+// Pinned commit: a moved branch must not change what a demo link shows.
+const HOA_HF_BASE =
+  'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/248c2aa1ba312b1af7402199d210a5d3aa0f97dc/omezarr3d/'
 // A multiscale N5 store in the HOA bucket (levels s0..s4).
 const hoaN5 = (id, name) => ({
   id,
@@ -231,6 +234,24 @@ const OMEZARR_STORES = {
     // valley between the two peaks drops the medium to black and spends the
     // whole ramp on tissue.
     defaultWindow: { min: 50200, max: 51300 },
+  },
+  // HOA N5 scans converted to OME-Zarr 0.6: cropped to the organ, medium
+  // beyond 0.5 mm of tissue flattened to one background value, quantized to
+  // steps of 32 (under 1/5 of the noise), blosc zstd byte shuffle, and an
+  // affine into anatomical axes. The heart (5.6 GB vs 102 GB raw) is oriented
+  // by eye; the brain (13 GB) by rigid registration to MNI152.
+  hoa_heart_s2028: {
+    id: 'hoa_heart_s2028.ome.zarr',
+    base: HOA_HF_BASE,
+    name: 'HOA Human Heart OME-Zarr 0.6 (uint16)',
+    levels: [4, 3, 2, 1, 0],
+    defaultWindow: { min: 25344, max: 28544 },
+  },
+  hoa_brain_ladaf202117: {
+    id: 'hoa_brain_ladaf202117.ome.zarr',
+    base: HOA_HF_BASE,
+    name: 'HOA Human Brain OME-Zarr 0.6 (uint16)',
+    levels: [4, 3, 2, 1, 0],
   },
   // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
   // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams

@@ -3205,7 +3205,9 @@ export default class NiiVue extends EventTarget {
     )
   }
   private _abandonForNewScene(): void {
-    const isAnnotationDrag = this._isAnnotationDrag
+    // A drag-mode angle arm is a drag too (secondary drag), as Esc ends it.
+    const isAnnotationDrag =
+      this._isAnnotationDrag || this._angleState !== 'none'
     this._abandonAnnotationInProgress()
     if (isAnnotationDrag && this.isDragging) resetDragState(this)
   }

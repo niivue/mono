@@ -200,6 +200,32 @@ test('cancelAnnotationInProgress ends a bidirectional drag', () =>
     expect(nv.isAnnotationInProgress).toBe(false)
   }))
 
+// Review of #949: Esc in the demo calls cancelAnnotationInProgress, which must
+// end a secondary-drag angle arm as NiiVue's own Esc does.
+test('cancelAnnotationInProgress ends a secondary-drag angle', () =>
+  withStubs(() => {
+    const nv = controller('rectangle')
+    nv.model.interaction.secondaryDragMode = DRAG_MODE.angle
+    const at = (x: number) => ({
+      button: 2,
+      buttons: 2,
+      pointerType: 'mouse',
+      pointerId: 1,
+      detail: 1,
+      clientX: x,
+      clientY: 50,
+      shiftKey: false,
+      preventDefault() {},
+    })
+    point = [0, 0, 0]
+    nv._eventListeners.pointerdown?.(at(50) as never)
+    point = [20, 0, 0]
+    nv._eventListeners.pointermove?.(at(70) as never)
+    expect(nv.isAnnotationInProgress).toBe(true)
+    expect(nv.cancelAnnotationInProgress()).toBe(true)
+    expect(nv.isDragging).toBe(false)
+  }))
+
 // Review of #834: a resize records its undo step on release, so cancelling
 // one leaves no step behind.
 test('a cancelled resize records no undo step', () => {

@@ -47,6 +47,10 @@ export function mount({ nv, font, say }) {
     label: nv.annotationActiveLabel,
     style: nv.annotationStyle,
     brushRadius: nv.annotationBrushRadius,
+    isEnabled: nv.annotationIsEnabled,
+    isErasing: nv.annotationIsErasing,
+    isHandleGrab: nv.annotationIsHandleGrab,
+    annotations: [...nv.annotations],
   }
   const ctx = nv.createExtensionContext()
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })
@@ -115,13 +119,14 @@ export function mount({ nv, font, say }) {
     unregister()
     controls.destroy()
     ctx.dispose()
-    nv.annotationIsEnabled = false
-    nv.annotationIsErasing = false
-    nv.annotationIsHandleGrab = false
+    nv.annotationIsEnabled = initial.isEnabled
+    nv.annotationIsErasing = initial.isErasing
+    nv.annotationIsHandleGrab = initial.isHandleGrab
     nv.annotationTool = initial.tool
     nv.annotationActiveLabel = initial.label
     nv.annotationStyle = initial.style
     nv.annotationBrushRadius = initial.brushRadius
     nv.clearAnnotations()
+    for (const annotation of initial.annotations) nv.addAnnotation(annotation)
   }
 }

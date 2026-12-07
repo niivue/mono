@@ -53,6 +53,9 @@ export function mount({ nv, font, say }) {
     },
     onAction: () => nv.drawUndo(),
   })
+  const initialDrawIsEnabled = nv.drawIsEnabled
+  // shortcut: replaces and then closes any open drawing, fine as the gallery
+  // has none; save it with saveDrawing first to reuse this on a page that does.
   nv.createEmptyDrawing()
   nv.drawPenSize = 1
   nv.drawIsEnabled = true
@@ -64,9 +67,9 @@ export function mount({ nv, font, say }) {
     detach()
     unregister()
     controls.destroy()
-    nv.drawIsEnabled = false
     nv.drawPenSize = initialPenSize
     nv.drawPenValue = initialPenValue
     nv.closeDrawing()
+    nv.drawIsEnabled = initialDrawIsEnabled
   }
 }

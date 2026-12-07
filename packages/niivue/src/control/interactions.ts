@@ -399,8 +399,15 @@ function selectUnderPress(
       }
     }
   }
-  // Hit-test existing shape annotations for selection
-  for (const ann of ctrl.model.annotations) {
+  // Hit-test existing shapes for selection: the selected one keeps its grab
+  // where shapes overlap, then the topmost (last drawn) wins.
+  const selectedId = ctrl.model._annotationSelection?.annotationId
+  const annotations = ctrl.model.annotations
+  const candidates = [
+    ...annotations.filter((a) => a.id === selectedId),
+    ...annotations.filter((a) => a.id !== selectedId).reverse(),
+  ]
+  for (const ann of candidates) {
     // Freehand has no shape: only Edit (no tool) selects it, to delete.
     if (!ann.shape && tool) continue
     if (ann.sliceType !== sliceType) continue

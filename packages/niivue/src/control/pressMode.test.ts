@@ -210,6 +210,47 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     expect(push).toHaveBeenCalledTimes(1)
   }))
 
+test("pressMode 'edit': overlapping shapes keep the selected one, then the topmost", () =>
+  withViewer('edit', (nv) => {
+    const old = nv.model.annotations[0]
+    old.polygons[0].outer = [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 20 },
+      { x: 0, y: 20 },
+    ]
+    old.shape = {
+      type: 'rectangle',
+      start: { x: 0, y: 0 },
+      end: { x: 20, y: 20 },
+    }
+    nv.model.annotations.push({
+      ...structuredClone(old),
+      id: 'top',
+      polygons: [
+        {
+          outer: [
+            { x: 4, y: 4 },
+            { x: 16, y: 4 },
+            { x: 16, y: 16 },
+            { x: 4, y: 16 },
+          ],
+          holes: [],
+        },
+      ],
+      shape: {
+        type: 'rectangle',
+        start: { x: 4, y: 4 },
+        end: { x: 16, y: 16 },
+      },
+    })
+    click(nv, [10, 10, 0])
+    expect(nv.selectedAnnotation).toBe('top')
+    nv.selectAnnotation('old')
+    click(nv, [10, 10, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+  }))
+
 test("pressMode 'edit': a click without a drag adds no undo step", () =>
   withViewer('edit', (nv) => {
     const events: string[] = []

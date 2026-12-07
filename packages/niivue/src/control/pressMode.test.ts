@@ -179,6 +179,37 @@ test("pressMode 'edit': a move ends where the pointer is released", () =>
     expect(nv.annotations[0].shape?.start).toEqual({ x: 25, y: 7 })
   }))
 
+test("pressMode 'edit': moving polygon-free text records one undo step", () =>
+  withViewer('edit', (nv) => {
+    const ann = nv.model.annotations[0]
+    ann.polygons = []
+    ann.shape = {
+      type: 'text',
+      start: { x: 5, y: 5 },
+      end: { x: 9, y: 9 },
+    } as typeof ann.shape
+    nv.activeTileHit = { isRender: false, sliceType: 0, tileIndex: 0 } as never
+    // Text without polygons is placed through the API, not grabbed by a press.
+    nv._moveGrab = {
+      ann,
+      from: { x: 7, y: 7 },
+      fromMM: [7, 7, 0],
+      original: structuredClone(ann),
+      undo: structuredClone(nv.model.annotations),
+    } as never
+    const push = spyOn(nv._annotationUndoStack, 'push')
+    point = [17, 9, 0]
+    nv._eventListeners.pointerup?.({
+      button: 0,
+      pointerId: 1,
+      clientX: 50,
+      clientY: 50,
+      preventDefault() {},
+    } as never)
+    expect(ann.shape?.start).toEqual({ x: 15, y: 7 })
+    expect(push).toHaveBeenCalledTimes(1)
+  }))
+
 test("pressMode 'edit': a click without a drag adds no undo step", () =>
   withViewer('edit', (nv) => {
     const events: string[] = []

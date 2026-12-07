@@ -1,3 +1,13 @@
+## 1.0.0-rc.272 (2026-12-07)
+
+### Fixes
+
+- **niivue:** serve e2e on 127.0.0.1 and pipe server stdout ([#953](https://github.com/niivue/mono/pull/953))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.271 (2026-12-07)
 
 ### Features

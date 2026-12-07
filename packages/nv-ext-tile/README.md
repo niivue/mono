@@ -283,6 +283,8 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // raw and seg both show t = 5
 
 To share one source (a volume and a slide), open it with `fetchOmeZarrChunkedSource`, pass it to `nv.loadChunkedVolume`, and call `source.dispose()` when done (a slide over it through `VolumeSliceSource` never disposes it): dropping the reference leaves its workers running. `omeZarrChannelOptions(source.zarr, c)` gives a streamed channel the loader's `name`, `colormap`, `calMin`/`calMax` and `visible`.
 
+**N5.** `n5Store(store)` reads a multiscale N5 group (`downsamplingFactors` or `scales`; levels `s0..sN`; raw, gzip or zlib, blosc or zstd blocks; (u)int8 to (u)int32, float32, float64) as OME-Zarr v2, so `openOmeZarr(n5Store(new zarr.FetchStore(url)))` then `omeZarrChunkedSource` streams it on this thread. Put it above the byte cache (`n5Store(cachedStore)`), so the cache holds compressed blocks. The URL entry points (`fetchOmeZarrChunkedSource`, `streamOmeZarr`, the pool workers) do not take N5 and fail at open on one.
+
 For a 2D image (one y/x plane per level), `ZarrSlideSource` streams chunks into `NVSlide` as tiles instead:
 
 ```ts

@@ -301,7 +301,8 @@ Full comparison against Neuroglancer, with the staged plan: **`notes/caching.md`
 
   Partly done: an NGFF 0.6 multiscale `affine` now reaches the streamed
   volume (`ChunkedVolumeSource.affine` -> `StreamingVolumeSpec.affine`),
-  translation included, and a store without one is placed by level 0's
+  translation included, and a store without one is turned diag(1, -1, -1),
+  or follows its RFC-4 orientations, and is placed by level 0's
   `translation` on both paths (`omeZarrVoxelToWorld`). Left: streamed coarse
   levels still share level 0's box. The analysis below predates this.
 

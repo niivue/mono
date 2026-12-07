@@ -194,6 +194,9 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
   spatial axis is in mm or larger, else micrometres (the crosshair readout
   names the unit when it is not mm). Every channel and level of a store
   lines up in the same place.
+- Without an affine, axes that state an RFC-4 anatomical direction
+  (left/right, anterior/posterior, inferior/superior) are placed on RAS;
+  otherwise row 0 shows at the top of an axial view and slice 0 is superior.
 - A 0.6 `affine` places and orients the volume, its x, y, z read as RAS+.
   Streaming refuses one near 45 degrees oblique; loading a whole level
   takes any angle.

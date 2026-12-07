@@ -85,16 +85,24 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
   unit is already micrometres, OME's default; no `scale` is one axis unit,
   the spec's identity). Core receives millimetres when every spatial axis
   is in millimetres or larger (CT specimens), else micrometres
-  (`omeZarrSceneUnits`). Placement matches the streamed
-  volume: level 0 voxel i centred at i * spacing plus level 0's
-  `translation`; a coarser level covers the same box (voxel size = level 0
+  (`omeZarrSceneUnits`). Without an affine, RFC-4 axis orientations
+  (`left-to-right`, `posterior-to-anterior`, `inferior-to-superior` and their
+  reverses) place each axis that states one; quadruped and tissue terms
+  (rostral, dorsal, apical, ...) have no single RAS reading and are ignored,
+  as are orientations when two axes name one RAS axis. Other axes take the
+  default: image axes (row 0 at the top, z into the screen) turned
+  diag(1, -1, -1) onto RAS, so row 0 is at the top of an axial view (a turn,
+  not a y mirror), the last of them signed so the stored axes keep their
+  handedness. Level 0 voxel i sits at i * spacing plus level 0's
+  `translation` (none is 0, as the spec's identity), then turned; a coarser
+  level covers the same box (voxel size = level 0
   extent / level shape), so every channel and level of a dataset shares one
   world position. A 0.6 affine, when present, places the volume instead (below).
 - NGFF 0.6 (released 2026-09): axes from the intrinsic coordinate system, `sequence`
   transforms expanded. A multiscale `affine` from intrinsic to a system whose
   spatial axes are named `x`, `y`, `z` places the volume: those axes are read
   as RAS+ (NIfTI scanner space), a NiiVue convention since 0.6 states no
-  anatomical orientation. Each level's `translation` then counts. Coefficients are
+  anatomical orientation; RFC-4 orientations are not read with an affine. Each level's `translation` then counts. Coefficients are
   converted to micrometres by each axis unit; intrinsic x, y, z are matched by
   name, else by position. The homogeneous (M+1)x(N+1) form is accepted. An
   affine whose time or channel terms move the volume is skipped with a

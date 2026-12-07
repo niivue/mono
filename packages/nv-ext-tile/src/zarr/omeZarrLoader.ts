@@ -571,12 +571,65 @@ export function defaultOmeZarrLevel(
   return source.levels.length - 1
 }
 
+// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
+// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
+// RAS reading, so those axes take the default turn.
+const RAS_TERMS: Record<string, readonly [number, number]> = {
+  'left-to-right': [0, 1],
+  'right-to-left': [0, -1],
+  'posterior-to-anterior': [1, 1],
+  'anterior-to-posterior': [1, -1],
+  'inferior-to-superior': [2, 1],
+  'superior-to-inferior': [2, -1],
+}
+
+// Image axes (row 0 at the top, z into the screen) turned 180 degrees about x,
+// diag(1, -1, -1), so row 0 is at the top of an axial view. A turn, not a y
+// mirror: handedness is kept.
+const DEFAULT_AXES = [
+  [0, 1],
+  [1, -1],
+  [2, -1],
+] as const
+
+/**
+ * Display axes x, y, z as [RAS world axis, sign]. An axis whose RFC-4
+ * orientation names a RAS direction keeps it; the rest take their default
+ * (see DEFAULT_AXES), or a free world axis, with the last of them signed so
+ * the stored axes keep their handedness. Two axes naming one RAS axis void
+ * the orientations.
+ */
+function anatomicalAxes(
+  orientations: (string | undefined)[],
+): (readonly [number, number])[] {
+  const stated = orientations.map((o) => (o ? RAS_TERMS[o] : undefined))
+  const taken = stated.flatMap((t) => (t ? [t[0]] : []))
+  if (new Set(taken).size < taken.length) return [...DEFAULT_AXES]
+  const free = [0, 1, 2].filter((w) => !taken.includes(w))
+  const axes = stated.map((t, c) => {
+    if (t) return t
+    const [world, sign] = DEFAULT_AXES[c]
+    const w = free.includes(world) ? world : free[0]
+    free.splice(free.indexOf(w), 1)
+    return [w, sign] as const
+  })
+  const last = stated.lastIndexOf(undefined)
+  if (last < 0) return axes
+  // Determinant of a signed permutation: the signs times the permutation's parity.
+  const [a, b, c] = axes.map(([w]) => w)
+  const parity = (b - a) * (c - a) * (c - b) > 0 ? 1 : -1
+  const det = parity * axes.reduce((p, [, s]) => p * s, 1)
+  if (det < 0) axes[last] = [axes[last][0], -axes[last][1]]
+  return axes
+}
+
 /**
  * `levels[levelIndex]` voxel [x, y, z] (display order) -> world micrometres, as 3 rows
  * of 4, from the store's 0.6 affine ({@link OmeZarrInfo.affine}), with the
  * level's scale and translation folded in. Without an affine, intrinsic axes
- * are world axes: level 0's box (see {@link omeZarrChannelFile}) moved by level
- * 0's translation (a 2D image's one slice at z 0).
+ * follow their RFC-4 orientations, else are turned diag(1, -1, -1) (see
+ * anatomicalAxes): level 0's box moved by level 0's translation (a 2D
+ * image's one slice at z 0).
  */
 export function omeZarrVoxelToWorld(
   source: OmeZarrSource,
@@ -600,13 +653,16 @@ export function omeZarrVoxelToWorld(
   if (!info.affine) {
     const level0 = levels[0]
     const shift = shiftOf(level0)
-    return [0, 1, 2].map((r) => {
-      const s0 = level0.spacingUm[r]
-      const s = (s0 * level0.dims[r]) / level.dims[r]
-      const row = [0, 0, 0, 0.5 * (s - s0) + shift[r]]
-      row[r] = s
-      return row
-    })
+    const rows = [0, 1, 2].map(() => [0, 0, 0, 0])
+    anatomicalAxes(axisIndex.map((a) => source.axes[a]?.orientation)).forEach(
+      ([world, sign], c) => {
+        const s0 = level0.spacingUm[c]
+        const s = (s0 * level0.dims[c]) / level.dims[c]
+        rows[world][c] = sign * s
+        rows[world][3] = sign * (0.5 * (s - s0) + shift[c]) + 0 // + 0: no -0
+      },
+    )
+    return rows
   }
   const shift = shiftOf(level)
   const s = level.spacingUm
@@ -637,12 +693,13 @@ export function omeZarrSceneUnits(source: OmeZarrSource): {
 
 /**
  * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`, placed
- * as `createStreamingNVImage` places the streamed volume: level 0 voxel i
- * centred at i * spacing (affine diag(spacing)). A coarser level covers the
- * same box, [-0.5, n0 - 0.5] * s0 per axis, so its voxel size is the level-0
- * extent over its shape. Pass `level0` for a coarser level; without it the
- * level is its own level 0 and `spacingUm` is its spacing (otherwise unused).
- * OME-NGFF translations are ignored, as on the streamed path.
+ * as `createStreamingNVImage` places a source without an affine: level 0 voxel
+ * i centred at i * spacing (affine diag(spacing)), in the block's own axis
+ * order, unturned and untranslated (unlike `omeZarrVolumesFrom`). A coarser
+ * level covers the same box, [-0.5, n0 - 0.5] * s0 per axis, so its voxel size
+ * is the level-0 extent over its shape. Pass `level0` for a coarser level;
+ * without it the level is its own level 0 and `spacingUm` is its spacing
+ * (otherwise unused).
  */
 export function omeZarrChannelFile(
   dims: readonly [number, number, number],

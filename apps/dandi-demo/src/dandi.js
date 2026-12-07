@@ -526,9 +526,11 @@ function syncPlaneControl() {
   els.planeVal.textContent = String(planeIndex)
 }
 
-// Crosshair -> plane. The streamed volume is built on a positive-diagonal
-// centred affine, so a RAS voxel index IS the source's finest-level voxel index
-// and no remapping is needed.
+// Crosshair -> plane. The slide reads the same display-order bricks as the
+// volume, so a RAS voxel index IS the slide's index and no remapping is needed.
+// It is not the store's own index: an axis the placement reverses (y and z of
+// a store without an affine, or what its RFC-4 orientations reverse) counts
+// from the other end.
 function onLocationChange(event) {
   if (!els.follow.checked || !chunkSource) return
   const vox = event.detail?.vox

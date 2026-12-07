@@ -144,6 +144,8 @@ const SYNTHETIC_DEFAULT_WINDOW = { min: 24, max: 210 }
 // not past them.
 const HOA_BASE =
   'https://storage.googleapis.com/ucl-hip-ct-35a68e99feaae8932b1d44da0358940b/'
+const RFC4_BASE =
+  'https://huggingface.co/fideus-labs/ome-zarr-rfc4-data/resolve/149245eb33d875f9efe9403ee4d2002c060b7ad1/ome-zarr/'
 const OMEZARR_STORES = {
   richtmyer_meshkov: {
     id: 'richtmyer_meshkov.ome.zarr',
@@ -219,6 +221,22 @@ const OMEZARR_STORES = {
     // valley between the two peaks drops the medium to black and spends the
     // whole ramp on tissue.
     defaultWindow: { min: 50200, max: 51300 },
+  },
+  // An orientation check pair from the OME-Zarr RFC-4 conformance data (MNI
+  // ICBM152, pinned commit): 0.5 stores with no affine, whose axes state their
+  // anatomical direction. The second stores every axis reversed and says so,
+  // so the two should show the same brain the same way up.
+  icbm_ras: {
+    id: 'brain_icbm_ras.ome.zarr',
+    base: RFC4_BASE,
+    name: 'ICBM brain, RFC-4 RAS (uint16)',
+    levels: [0],
+  },
+  icbm_ras_flip: {
+    id: 'brain_icbm_ras_flip.ome.zarr',
+    base: RFC4_BASE,
+    name: 'ICBM brain, RFC-4 every axis reversed (uint16)',
+    levels: [0],
   },
 }
 // Per-axis brick halo (in level voxels). 3D gradient/lighting samples one voxel

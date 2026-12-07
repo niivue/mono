@@ -36,6 +36,11 @@ export interface OmeZarrAxis {
   type: string
   /** Unit string as written (`micrometer`, `nanometer`, ...), or null. */
   unit: string | null
+  /**
+   * RFC-4 anatomical direction of a space axis, lowest to highest index
+   * (`left-to-right`, ...), when stated.
+   */
+  orientation?: string
 }
 
 /** One resolution level of the pyramid, finest first. */
@@ -196,11 +201,18 @@ function parseAxis(entry: unknown): OmeZarrAxis | null {
     return null
   }
   const type = typeof obj.type === 'string' ? obj.type : inferAxisType(obj.name)
-  return {
+  const axis: OmeZarrAxis = {
     name: obj.name,
     type,
     unit: typeof obj.unit === 'string' ? obj.unit : null,
   }
+  const orientation = asObject(obj.orientation)
+  if (
+    orientation?.type === 'anatomical' &&
+    typeof orientation.value === 'string'
+  )
+    axis.orientation = orientation.value
+  return axis
 }
 
 /** A transform list with 0.6 `sequence` entries expanded in place. */

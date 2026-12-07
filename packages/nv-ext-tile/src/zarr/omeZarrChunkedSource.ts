@@ -71,8 +71,9 @@ export interface OmeZarrChunkedSourceOptions {
   /** Timepoint read when a fetch states no `frame`. Defaults to the first. */
   timepoint?: number
   /**
-   * Read regions in the store's own axis order, ignoring a 0.6 affine's
-   * reordering (2D slide tiles address stored x/y). Default false.
+   * Read regions in the store's own axis order, ignoring the placement's
+   * reordering and flips (0.6 affine, RFC-4 orientations or the default y/z
+   * turn; 2D slide tiles address stored x/y). Default false.
    */
   storedOrder?: boolean
 }
@@ -99,9 +100,11 @@ export interface OmeZarrChunkedSource extends ChunkedVolumeSource {
   readonly channel: number
   /**
    * The stored spatial axis behind display x, y, z: the store's own order, or
-   * with a 0.6 affine the one that brings each voxel axis onto RAS.
+   * as placed by a 0.6 affine or RFC-4 orientations, each voxel axis on RAS.
    */
   readonly order: OmeZarrSpatialOrder
+  /** Display x, y, z that run reversed against their stored axis. */
+  readonly flip: readonly boolean[]
   /**
    * The store-level byte cache, when one was built for this source. Present
    * on {@link fetchOmeZarrChunkedSource} results with a non-zero budget, so a
@@ -288,9 +291,11 @@ async function readLevelRegion(
   }
   const data = block.data as TypedVoxelArray
   const stride = block.stride
-  const strideX = stride[order.x]
-  const strideY = stride[order.y]
-  const strideZ = order.z < 0 ? 0 : stride[order.z]
+  // A 2D store's missing axis (position -1) can land on any display axis.
+  const strideOf = (position: number) => (position < 0 ? 0 : stride[position])
+  const strideX = strideOf(order.x)
+  const strideY = strideOf(order.y)
+  const strideZ = strideOf(order.z)
   // Reversed axes step backwards; a negative stride also fails the fast path.
   const steps = [strideX, strideY, strideZ].map((s, a) => (flip[a] ? -s : s))
 
@@ -368,6 +373,7 @@ export function omeZarrChunkedSource(
     zarr: source,
     channel,
     order: shown.order,
+    flip: shown.flip,
     frames: source.timepointCount,
     revision: structureRevision(source),
     datatypeCode,

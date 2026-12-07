@@ -35,9 +35,9 @@ import * as zarr from '@niivue/zarrita-rs/inline'
 //
 // OME-NGFF's equivalent is the per-dataset `coordinateTransformations` list: a
 // `scale` and a `translation`, one pair per pyramid level, in the units the
-// `axes` declare. A STREAMED volume is placed by level 0's pair: affine =
-// diag(spacing) plus level 0's translation. For THIS store every level's
-// translation is half its own scale (the voxel-CENTRE convention), so coarser
+// `axes` declare. A STREAMED volume is placed by level 0's pair, with y and
+// z reversed (row 0 at the top; see omeZarrVoxelToWorld). For THIS store every
+// level's translation is half its own scale (the voxel-CENTRE convention), so coarser
 // levels add no inter-level misregistration. The readout below prints the
 // declared pair for the picked brick's level so you can check that yourself.
 //
@@ -271,9 +271,15 @@ async function openHeart() {
  * level's offset added, so a halo that reaches past the crop reads the parent's
  * real neighbouring voxels instead of zero padding.
  */
-function cropSource(base, commonOrigin, commonDims) {
+function cropSource(base, displayOrigin, commonDims) {
   const levels = base.levels
   const common = levels[0].shape
+  // A reversed axis pads its coarse levels at display 0, not at the far end, so
+  // snap in stored order and map the offsets back.
+  const mirror = (k, at, extent, n) => (base.flip[k] ? n - at - extent : at)
+  const commonOrigin = [0, 1, 2].map((k) =>
+    mirror(k, displayOrigin[k], commonDims[k], common[k]),
+  )
   const factors = []
   for (const lv of levels) {
     const f = [0, 1, 2].map((k) =>
@@ -314,7 +320,8 @@ function cropSource(base, commonOrigin, commonDims) {
     )
     // Keep the finest level unconditionally: it defines the cropped volume.
     if (i > 0 && shape.some((s) => s < MIN_CROP_EDGE)) break
-    kept.push({ index: i, off, shape })
+    const shown = off.map((o, k) => mirror(k, o, shape[k], levels[i].shape[k]))
+    kept.push({ index: i, off: shown, shape })
   }
   return {
     datatypeCode: base.datatypeCode,
@@ -337,7 +344,7 @@ function cropSource(base, commonOrigin, commonDims) {
       })
     },
     // Demo metadata (not part of the ChunkedVolumeSource contract).
-    cropOrigin: origin,
+    cropOrigin: origin.map((o, k) => mirror(k, o, dims[k], common[k])),
     cropDims: dims,
     cropLevels: kept,
   }
@@ -530,8 +537,8 @@ async function pickAt(clientX, clientY) {
     cv2 = handle
     // Both streamed volumes are axis-aligned at the same finest spacing, so the
     // parent<->crop mapping is a pure translation. Derive it from the two
-    // matRAS rather than assuming diag(spacing), so it stays right if core ever
-    // starts writing the NGFF translation into the affine.
+    // matRAS rather than assuming diag(spacing): the parent's carries the NGFF
+    // translation and the y/z turn, the crop's neither.
     const parentMat = nv1.volumes?.[0]?.matRAS
     const cropMat = handle.volume?.matRAS
     picked.offsetMM =

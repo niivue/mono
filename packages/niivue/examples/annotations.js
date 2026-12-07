@@ -46,28 +46,30 @@ const LABEL_COLORS = {
 // restored width may sit between the slider's steps). A label outside the
 // palette keeps its colours.
 function updateStyle() {
-  showSwatch()
   const colors = LABEL_COLORS[parseInt(labelSelect.value, 10)]
-  if (!colors) return
-  const style = nv1.annotationStyle
-  const [r, g, b] = colors.fill
-  nv1.annotationStyle = {
-    ...style,
-    fillColor: [r, g, b, style.fillColor[3]],
-    strokeColor: colors.stroke,
+  if (colors) {
+    const style = nv1.annotationStyle
+    const [r, g, b] = colors.fill
+    nv1.annotationStyle = {
+      ...style,
+      fillColor: [r, g, b, style.fillColor[3]],
+      strokeColor: colors.stroke,
+    }
   }
+  showSwatch()
 }
 
-// The swatch shows the stroke colour of the active label.
+// The swatch shows the current stroke colour (a document may restore one
+// that differs from the label's palette colour).
 function showSwatch() {
-  const colors = LABEL_COLORS[parseInt(labelSelect.value, 10)]
-  const c = colors ? colors.stroke : nv1.annotationStyle.strokeColor
-  const [r, g, b] = c.map((v) => Math.round(v * 255))
+  const [r, g, b] = nv1.annotationStyle.strokeColor.map((v) =>
+    Math.round(v * 255),
+  )
   labelSwatch.style.background = `rgb(${r},${g},${b})`
 }
 
-// Plain-language names; every drag mode is listed so a mode restored from a
-// document always shows.
+// Plain-language names (every DRAG_MODE gets an option, so a restored mode
+// always shows).
 const DRAG_NAMES = {
   none: 'Nothing',
   contrast: 'Contrast (box)',
@@ -90,9 +92,11 @@ for (const select of [primaryDrag, secondaryDrag])
 // How to use each tool, shown under the toolbar instead of in option names.
 const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
 const CLICKS =
-  'Click to add points; click the first point or double-click to close.'
+  'Click to add points; double-click to close (with Click to place, also click the first point).'
 const SNAP = ' The edge snaps to image boundaries.'
-const ELLIPSE = BOX + ' With From center, start at the centre.'
+const LINE = 'Drag from start to end.'
+const BIDIR = 'Drag along the long axis; the short axis is added for you.'
+const ELLIPSE = `${BOX} With From center, start at the centre.`
 // Circles are square boxes unless From center makes the press the centre.
 const CIRCLE = 'Drag corner to corner; with From center, drag out the radius.'
 const TOOL_HINTS = {
@@ -101,20 +105,19 @@ const TOOL_HINTS = {
   ellipse: ELLIPSE,
   rectangle: BOX,
   circle: CIRCLE,
-  line: 'Drag from start to end.',
-  arrow: 'Drag from the tail to the point.',
+  line: LINE,
+  arrow: 'Press where the arrow points, then drag to the tail.',
   spline: CLICKS,
   livewire: CLICKS + SNAP,
-  bidirectional: 'Drag along the long axis; the short axis is added for you.',
+  bidirectional: BIDIR,
   text: 'Type the label text, then click a slice to place it.',
   measureEllipse: ELLIPSE,
   measureRect: BOX,
   measureCircle: CIRCLE,
   measureSpline: CLICKS,
   measureLivewire: CLICKS + SNAP,
-  measureLine: 'Drag from start to end.',
-  measureBidirectional:
-    'Drag along the long axis; the short axis is added for you.',
+  measureLine: LINE,
+  measureBidirectional: BIDIR,
   measurePoint: 'Click a point to read its value.',
   measureAngle: 'Click 3 points: arm, vertex, arm.',
   measureCobbAngle: 'Click 4 points: two lines.',
@@ -130,13 +133,23 @@ const FROM_CENTER_TOOLS = [
 // the toolbar never shifts under the pointer.
 function showToolOptions() {
   const tool = toolSelect.value
-  brushRadius.disabled = tool !== 'freehand'
+  // The eraser (any active tool) uses the brush radius too.
+  const erasing = eraseRadio.checked && tool !== ''
+  brushRadius.disabled = tool !== 'freehand' && !erasing
+  // Erasing needs an active tool (annotations off means navigation).
+  drawRadio.disabled = eraseRadio.disabled = tool === ''
   textInput.disabled = tool !== 'text'
   fromCenterCheck.disabled = !FROM_CENTER_TOOLS.includes(tool)
-  const erasing = eraseRadio.checked
+  showBrush()
   toolHint.value = erasing
     ? 'Erase: drag over shapes to remove them.'
     : (TOOL_HINTS[tool] ?? '')
+}
+
+// At 1 or below freehand draws a polygon; the eraser always uses the radius.
+function showBrush() {
+  const r = nv1.annotationBrushRadius
+  brushLabel.value = r <= 1 && !eraseRadio.checked ? 'Polygon' : r.toFixed(1)
 }
 
 toolSelect.onchange = function () {
@@ -167,9 +180,7 @@ function syncControls() {
     slider.max = Math.max(Number(slider.max), v)
     slider.value = v
   }
-  const r = nv1.annotationBrushRadius
-  fit(brushRadius, r)
-  brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
+  fit(brushRadius, nv1.annotationBrushRadius)
   const { fillColor, strokeWidth: sw } = nv1.annotationStyle
   fillOpacity.value = Math.round(fillColor[3] * 100)
   fillLabel.value = `${fillOpacity.value}%`
@@ -200,7 +211,7 @@ secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
 }
 
-drawRadio.onchange = eraseRadio.onchange = function () {
+drawRadio.onchange = eraseRadio.onchange = () => {
   nv1.annotationIsErasing = eraseRadio.checked
   showToolOptions()
 }
@@ -211,9 +222,8 @@ labelSelect.onchange = function () {
 }
 
 brushRadius.oninput = function () {
-  const r = parseFloat(this.value)
-  nv1.annotationBrushRadius = r
-  brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
+  nv1.annotationBrushRadius = parseFloat(this.value)
+  showBrush()
 }
 
 // Fill and Stroke change only their own field: a restored custom label keeps
@@ -238,7 +248,7 @@ strokeWidth.oninput = function () {
 
 undoBtn.onclick = () => nv1.annotationUndo()
 redoBtn.onclick = () => nv1.annotationRedo()
-// Clear cannot be undone in one step from the user's view, so it asks first.
+// Clear also empties the undo history, so it asks first.
 clearBtn.onclick = () => {
   const n = nv1.annotations.length
   if (n === 0) return
@@ -280,8 +290,10 @@ loadFile.onchange = async function () {
 }
 
 const backend = webgpuCheck.checked ? 'webgpu' : 'webgl2'
-webgpuCheck.onchange = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
+// The switch can fail or fall back to WebGL2: show the backend in use.
+webgpuCheck.onchange = async function () {
+  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
+  this.checked = nv1.backend === 'webgpu'
 }
 
 const nv1 = new NiiVue({

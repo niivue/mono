@@ -32,7 +32,7 @@
         font-size: 0.8em;
         color: #c0c0c0;
       }
-      /* Text controls: label above the value. Toggles: box then label. */
+      /* Label then control; toggles: box then label. */
       fieldset label {
         display: inline-flex;
         align-items: center;
@@ -47,7 +47,6 @@
         min-width: 2.6em;
         font-variant-numeric: tabular-nums;
       }
-      :disabled,
       label:has(:disabled) {
         opacity: 0.45;
       }
@@ -69,8 +68,8 @@
   <body>
     <header>
       <fieldset>
-        <legend>Tool</legend>
-        <select id="toolSelect" title="Esc returns to None">
+        <legend id="toolLegend">Tool</legend>
+        <select id="toolSelect" aria-labelledby="toolLegend" title="Esc returns to None">
           <option value="" selected>None (navigate)</option>
           <optgroup label="Shapes">
             <option value="freehand">Freehand</option>
@@ -138,7 +137,7 @@
           <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
           <output id="strokeLabel" for="strokeWidth">2.0</output>
         </label>
-        <label title="Freehand only. At 1 or below, freehand draws a closed polygon.">Brush
+        <label title="Freehand and the eraser. At 1 or below, freehand draws a closed polygon.">Brush
           <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
           <output id="brushLabel" for="brushRadius">2.0</output>
         </label>

@@ -131,6 +131,7 @@ import type {
   AnimationTarget,
   AnnotationCalibration,
   AnnotationPoint,
+  AnnotationPressMode,
   AnnotationScreenShape,
   AnnotationStyle,
   AnnotationTool,
@@ -3066,6 +3067,25 @@ export default class NiiVue extends EventTarget {
   set annotationIsHandleGrab(v: boolean) {
     this.model.annotation.isHandleGrab = v
     this.emit('change', { property: 'annotationIsHandleGrab', value: v })
+  }
+
+  get annotationPressMode(): AnnotationPressMode {
+    return this.model.annotation.pressMode
+  }
+
+  /** See {@link AnnotationConfig.pressMode}. */
+  set annotationPressMode(v: AnnotationPressMode) {
+    this.model.annotation.pressMode = v
+    // Edit draws nothing, so a half-drawn shape would never finish.
+    if (
+      v === 'edit' &&
+      (this._annotationPolyPoints || this._annotationClickStart)
+    )
+      this._abandonAnnotationInProgress()
+    // Add never selects: drop the handles of the shape selected before.
+    if (v === 'add') this.model._annotationSelection = null
+    this.emit('change', { property: 'annotationPressMode', value: v })
+    this.drawScene()
   }
 
   get annotationAreaIsGeometric(): boolean {

@@ -271,6 +271,71 @@ function handleUnderPointer(
   return null
 }
 
+/**
+ * A press on the selected shape's handle starts a resize; on a shown shape it
+ * selects that shape. False when the press hits neither. `tool` limits a probe
+ * or text press to its own kind; null (pressMode 'edit') takes any shape.
+ */
+function selectUnderPress(
+  ctrl: NiiVue,
+  evt: PointerEvent,
+  pt2d: AnnotationPoint,
+  sliceType: number,
+  slicePosition: number,
+  tool: AnnotationTool | null,
+): boolean {
+  const tileIndex = ctrl.activeTileHit?.tileIndex ?? -1
+  const selTile = (ctrl.view?.screenSlices ?? [])[tileIndex]
+  const selTolerance = computeTolerance(ctrl.model, selTile?.planeNormal)
+  // Check control point hit on current selection, on this tile's plane and depth
+  if (ctrl.model._annotationSelection) {
+    const cpIdx = Annotation.hitTestControlPoint(
+      pt2d,
+      ctrl.model._annotationSelection.controlPoints,
+      2.0,
+    )
+    if (cpIdx >= 0) {
+      const ann = ctrl.model.annotations.find(
+        (a) => a.id === ctrl.model._annotationSelection?.annotationId,
+      )
+      // A probe or text lands on a region's handle, as anywhere inside it.
+      if (
+        ann?.shape &&
+        ann.sliceType === sliceType &&
+        isOnTile(ann, selTile, slicePosition, selTolerance) &&
+        isGrabbable(ctrl, ann) &&
+        (!tool || !isMarkTool(tool) || ann.shape.type === tool) &&
+        (ann.shape.type !== 'text' || isTextDrawn(ctrl, ann.id, tileIndex))
+      ) {
+        startResize(ctrl, evt, ann, cpIdx)
+        return true
+      }
+    }
+  }
+  // Hit-test existing shape annotations for selection
+  for (const ann of ctrl.model.annotations) {
+    if (!ann.shape) continue
+    if (ann.sliceType !== sliceType) continue
+    // A probe or text lands inside a region; only its own kind selects.
+    if (tool && isMarkTool(tool) && ann.shape.type !== tool) continue
+    if (!isGrabbable(ctrl, ann)) continue
+    if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
+    if (
+      ann.shape.type === 'text'
+        ? isOnTextBox(ctrl, ann.id, tileIndex, evt)
+        : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
+    ) {
+      ctrl.model._annotationSelection = {
+        annotationId: ann.id,
+        controlPoints: Annotation.getControlPoints(ann.shape),
+      }
+      ctrl.drawScene()
+      return true
+    }
+  }
+  return false
+}
+
 // --- Legend label visibility ---------------------------------------------------
 
 /**
@@ -2198,6 +2263,10 @@ export function initInteraction(ctrl: NiiVue): void {
     // tool, unless a raster pen or a multi-click shape is in progress.
     if (
       ctrl.model.annotation.isHandleGrab &&
+      !(
+        ctrl.model.annotation.isEnabled &&
+        ctrl.model.annotation.pressMode === 'add'
+      ) &&
       ctrl.activeTileHit &&
       !ctrl.activeTileHit.isRender &&
       evt.button === 0 &&
@@ -2246,6 +2315,17 @@ export function initInteraction(ctrl: NiiVue): void {
 
         const cfg = ctrl.model.annotation
         const tool = cfg.tool
+
+        // pressMode 'edit': a press selects or reshapes, whatever the tool, and never draws.
+        if (cfg.pressMode === 'edit' && !cfg.isErasing) {
+          if (
+            !selectUnderPress(ctrl, evt, pt2d, sliceType, slicePosition, null)
+          ) {
+            ctrl.model._annotationSelection = null
+            ctrl.drawScene()
+          }
+          return
+        }
 
         // Multi-click contour tools (spline / livewire): each click drops a
         // control point; the contour is closed on double-click (see the dblclick
@@ -2372,57 +2452,11 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          const selTolerance = computeTolerance(
-            ctrl.model,
-            selTile?.planeNormal,
+          if (
+            cfg.pressMode !== 'add' &&
+            selectUnderPress(ctrl, evt, pt2d, sliceType, slicePosition, tool)
           )
-          // Check control point hit on current selection, on this tile's plane and depth
-          if (ctrl.model._annotationSelection) {
-            const cpIdx = Annotation.hitTestControlPoint(
-              pt2d,
-              ctrl.model._annotationSelection.controlPoints,
-              2.0,
-            )
-            if (cpIdx >= 0) {
-              const ann = ctrl.model.annotations.find(
-                (a) => a.id === ctrl.model._annotationSelection?.annotationId,
-              )
-              // A probe or text lands on a region's handle, as anywhere inside it.
-              if (
-                ann?.shape &&
-                ann.sliceType === sliceType &&
-                isOnTile(ann, selTile, slicePosition, selTolerance) &&
-                isGrabbable(ctrl, ann) &&
-                (!isMarkTool(tool) || ann.shape.type === tool) &&
-                (ann.shape.type !== 'text' ||
-                  isTextDrawn(ctrl, ann.id, ctrl.activeTileHit.tileIndex))
-              ) {
-                startResize(ctrl, evt, ann, cpIdx)
-                return
-              }
-            }
-          }
-          // Hit-test existing shape annotations for selection
-          for (const ann of ctrl.model.annotations) {
-            if (!ann.shape) continue
-            if (ann.sliceType !== sliceType) continue
-            // A probe or text lands inside a region; only its own kind selects.
-            if (isMarkTool(tool) && ann.shape.type !== tool) continue
-            if (!isGrabbable(ctrl, ann)) continue
-            if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
-            if (
-              ann.shape.type === 'text'
-                ? isOnTextBox(ctrl, ann.id, ctrl.activeTileHit.tileIndex, evt)
-                : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
-            ) {
-              ctrl.model._annotationSelection = {
-                annotationId: ann.id,
-                controlPoints: Annotation.getControlPoints(ann.shape),
-              }
-              ctrl.drawScene()
-              return
-            }
-          }
+            return
           // No selection hit — clear selection and start a new shape.
           ctrl.model._annotationSelection = null
           if (isRefused) {

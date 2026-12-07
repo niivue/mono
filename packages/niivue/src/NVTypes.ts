@@ -1583,6 +1583,8 @@ export type NiiVueOptions = {
   annotationIsDrawnFromCenter?: boolean
   /** See AnnotationConfig.isHandleGrab. Default false. */
   annotationIsHandleGrab?: boolean
+  /** See AnnotationConfig.pressMode. Default 'auto'. */
+  annotationPressMode?: AnnotationPressMode
   /** See AnnotationConfig.mergedGroups. Default null (every group). */
   annotationMergedGroups?: string[] | null
   /** See AnnotationConfig.isAreaGeometric. Default false. */
@@ -2050,6 +2052,8 @@ export type SaveVolumeOptions = {
 // Vector Annotations
 // ============================================================
 
+export type AnnotationPressMode = 'auto' | 'add' | 'edit'
+
 export type AnnotationTool =
   | 'freehand'
   | 'ellipse'
@@ -2229,6 +2233,14 @@ export type AnnotationConfig = {
    * first, and only in annotation mode.
    */
   isHandleGrab: boolean
+  /**
+   * What a left press on a 2D slice does with a shape tool. 'auto': a press on
+   * a shape (or the selected shape's handle) selects or reshapes it, elsewhere
+   * it draws. 'add': every press draws, so a new shape can start inside or
+   * beside another. 'edit': a press selects or reshapes any shape, whatever the
+   * tool, and never draws. Erasing (isErasing) is unaffected.
+   */
+  pressMode: AnnotationPressMode
   /**
    * The groups whose overlapping shapes merge (same label) and cut (other
    * labels): null, every group; [], none, so every annotation keeps its own

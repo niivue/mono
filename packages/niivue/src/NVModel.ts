@@ -548,6 +548,9 @@ export default class NVModel {
       ...(options.annotationIsHandleGrab !== undefined && {
         isHandleGrab: options.annotationIsHandleGrab,
       }),
+      ...(options.annotationPressMode !== undefined && {
+        pressMode: options.annotationPressMode,
+      }),
       ...(options.annotationMergedGroups !== undefined && {
         mergedGroups: options.annotationMergedGroups,
       }),

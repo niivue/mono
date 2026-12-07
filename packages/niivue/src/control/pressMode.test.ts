@@ -1,0 +1,117 @@
+import { expect, spyOn, test } from 'bun:test'
+import NiiVue from '@/NVControl'
+import type { AnnotationPressMode } from '@/NVTypes'
+import * as Layout from '@/view/NVSliceLayout'
+import { initInteraction } from './interactions'
+
+let point = [0, 0, 0]
+
+// A rectangle tool (click-to-place) over one rectangle from (5, 5) to (9, 9).
+function withViewer(mode: AnnotationPressMode, run: (nv: NiiVue) => void) {
+  const savedWindow = globalThis.window
+  globalThis.window = {
+    addEventListener() {},
+    removeEventListener() {},
+    devicePixelRatio: 1,
+  } as never
+  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
+    () => point as never,
+  )
+  try {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    nv.drawScene = () => {}
+    nv.canvas = {
+      width: 200,
+      height: 200,
+      style: {},
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 200,
+      }),
+      addEventListener() {},
+      removeEventListener() {},
+      setPointerCapture() {},
+      releasePointerCapture() {},
+    } as never
+    nv.view = {
+      hitTest: () => ({ isRender: false, sliceType: 0, tileIndex: 0 }),
+      screenSlices: [],
+      legendLayout: null,
+      graphLayout: null,
+    } as never
+    nv.model.volumes = [
+      { dimsRAS: [3, 100, 100, 100], pixDimsRAS: [1, 1, 1, 1] },
+    ] as never
+    const cfg = nv.model.annotation
+    cfg.isEnabled = true
+    cfg.tool = 'rectangle'
+    cfg.mergedGroups = []
+    cfg.isClickToPlace = true
+    cfg.pressMode = mode
+    const corner = { x: 5, y: 5 }
+    nv.model.annotations.push({
+      id: 'old',
+      label: 1,
+      group: '',
+      sliceType: 0,
+      slicePosition: 0,
+      polygons: [
+        {
+          outer: [corner, { x: 9, y: 5 }, { x: 9, y: 9 }, { x: 5, y: 9 }],
+          holes: [],
+        },
+      ],
+      style: structuredClone(cfg.style),
+      shape: { type: 'rectangle', start: corner, end: { x: 9, y: 9 } },
+    } as never)
+    initInteraction(nv)
+    run(nv)
+  } finally {
+    pick.mockRestore()
+    globalThis.window = savedWindow
+  }
+}
+
+function click(nv: NiiVue, p: number[]) {
+  point = p
+  const e = {
+    button: 0,
+    pointerType: 'mouse',
+    pointerId: 1,
+    detail: 1,
+    clientX: 50,
+    clientY: 50,
+    shiftKey: false,
+    preventDefault() {},
+  }
+  nv._eventListeners.pointerdown?.(e as never)
+  nv._eventListeners.pointerup?.(e as never)
+}
+
+test("pressMode 'auto': a press inside a shape selects it", () =>
+  withViewer('auto', (nv) => {
+    click(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+    expect(nv.annotations).toHaveLength(1)
+  }))
+
+test("pressMode 'add': a new shape starts and ends inside another", () =>
+  withViewer('add', (nv) => {
+    click(nv, [6, 6, 0])
+    click(nv, [8, 8, 0])
+    expect(nv.annotations).toHaveLength(2)
+  }))
+
+test("pressMode 'edit': a press selects any shape and never draws", () =>
+  withViewer('edit', (nv) => {
+    nv.model.annotation.tool = 'measurePoint'
+    click(nv, [20, 20, 0])
+    expect(nv.annotations).toHaveLength(1)
+    click(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+    click(nv, [20, 20, 0])
+    expect(nv.selectedAnnotation).toBeNull()
+    expect(nv.annotations).toHaveLength(1)
+  }))

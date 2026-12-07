@@ -103,6 +103,6 @@ export default mergeConfig(
         },
       },
     },
-    preview: { port: 5273, strictPort: true },
+    preview: { host: '127.0.0.1', port: 5273, strictPort: true },
   }),
 )

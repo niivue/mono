@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/niivue.css" />
     <style>
       header label { white-space: nowrap; }
-      header input[type='text'] { width: 46em; }
+      header input[type='text'] { width: 36em; }
       header input[type='number'] { width: 5em; }
       #hud {
         position: absolute;
@@ -30,6 +30,8 @@
   </head>
   <body>
     <header>
+      <label for="dataset">Dataset</label>
+      <select id="dataset"></select>
       <label for="url">Source</label>
       <input type="text" id="url" spellcheck="false" />
       <button type="button" id="load">Load</button>
@@ -38,8 +40,8 @@
       <select id="finest" title="Finest scale streamed."></select>
       &nbsp;
       <label for="calMin">Window</label>
-      <input type="number" id="calMin" value="86" />
-      <input type="number" id="calMax" value="172" />
+      <input type="number" id="calMin" placeholder="auto" />
+      <input type="number" id="calMax" placeholder="auto" />
       &nbsp;
       <label for="view">View</label>
       <select id="view">
@@ -56,8 +58,9 @@
     </header>
     <div id="help">
       Streams a <b>Neuroglancer Precomputed</b> volume brick by brick through <code>nv.loadChunkedVolume</code>:
-      sharded or unsharded, raw, JPEG or PNG chunks. The default is the MICrONS minnie65 EM (about 5 x 10<sup>14</sup> voxels at 8 x 8 x 40 nm),
-      opened at the position of the MICrONS Explorer view it replicates. <code>?nm=x,y,z</code> sets the start point in nanometres.
+      sharded or unsharded, raw, JPEG or PNG chunks. BigBrain (20 um, raw, about 3 x 10<sup>11</sup> voxels) is the default; FAFB and the MICrONS
+      minnie65 EM are about 10<sup>14</sup> voxels each. MICrONS opens at the MICrONS Explorer view's position, the others at their centre.
+      <code>?dataset=</code> picks one, <code>?url=</code> any other root, <code>?nm=x,y,z</code> the start point in nanometres. An empty window is placed from the data.
     </div>
     <main>
       <canvas id="gl"></canvas>

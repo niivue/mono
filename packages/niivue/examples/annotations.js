@@ -10,11 +10,14 @@ const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
 const clickPlaceCheck = document.getElementById('clickPlaceCheck')
-const eraserCheck = document.getElementById('eraserCheck')
+const drawRadio = document.getElementById('drawRadio')
+const eraseRadio = document.getElementById('eraseRadio')
+const fillLabel = document.getElementById('fillLabel')
 const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
 const handleGrabCheck = document.getElementById('handleGrabCheck')
 const labelSelect = document.getElementById('labelSelect')
+const labelSwatch = document.getElementById('labelSwatch')
 const loadBtn = document.getElementById('loadBtn')
 const loadFile = document.getElementById('loadFile')
 const primaryDrag = document.getElementById('primaryDrag')
@@ -22,10 +25,13 @@ const redoBtn = document.getElementById('redoBtn')
 const saveBtn = document.getElementById('saveBtn')
 const secondaryDrag = document.getElementById('secondaryDrag')
 const show3dCheck = document.getElementById('show3dCheck')
+const strokeLabel = document.getElementById('strokeLabel')
 const strokeWidth = document.getElementById('strokeWidth')
 const textInput = document.getElementById('textInput')
+const toolHint = document.getElementById('toolHint')
 const toolSelect = document.getElementById('toolSelect')
 const undoBtn = document.getElementById('undoBtn')
+const volLabel = document.getElementById('volLabel')
 const volOpacity = document.getElementById('volOpacity')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
@@ -40,6 +46,7 @@ const LABEL_COLORS = {
 // restored width may sit between the slider's steps). A label outside the
 // palette keeps its colours.
 function updateStyle() {
+  showSwatch()
   const colors = LABEL_COLORS[parseInt(labelSelect.value, 10)]
   if (!colors) return
   const style = nv1.annotationStyle
@@ -51,39 +58,98 @@ function updateStyle() {
   }
 }
 
-// Every drag mode, so a mode restored from a document always shows.
+// The swatch shows the stroke colour of the active label.
+function showSwatch() {
+  const colors = LABEL_COLORS[parseInt(labelSelect.value, 10)]
+  const c = colors ? colors.stroke : nv1.annotationStyle.strokeColor
+  const [r, g, b] = c.map((v) => Math.round(v * 255))
+  labelSwatch.style.background = `rgb(${r},${g},${b})`
+}
+
+// Plain-language names; every drag mode is listed so a mode restored from a
+// document always shows.
+const DRAG_NAMES = {
+  none: 'Nothing',
+  contrast: 'Contrast (box)',
+  measurement: 'Measure distance',
+  pan: 'Pan',
+  slicer3D: '3D slicer',
+  callbackOnly: 'App callback',
+  roiSelection: 'ROI box',
+  angle: 'Measure angle',
+  crosshair: 'Move crosshair',
+  windowing: 'Window/level',
+  crosshairPan: 'Crosshair or pan',
+  slice: 'Scroll slices',
+}
 for (const select of [primaryDrag, secondaryDrag])
   for (const [name, value] of Object.entries(DRAG_MODE))
-    if (typeof value === 'number') select.add(new Option(name, String(value)))
+    if (typeof value === 'number')
+      select.add(new Option(DRAG_NAMES[name] ?? name, String(value)))
 
-function showBrush() {
-  const shown = toolSelect.value === 'freehand' ? '' : 'none'
-  brushRadius.style.display = shown
-  brushLabel.style.display = shown
-  document.querySelector('label[for="brushRadius"]').style.display = shown
+// How to use each tool, shown under the toolbar instead of in option names.
+const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
+const CLICKS = 'Click to add points; click the first point to close.'
+const TOOL_HINTS = {
+  '': 'Drag to navigate. Pick a tool to annotate.',
+  freehand: 'Drag to draw. Set Brush to 1 or less for a closed polygon.',
+  ellipse: BOX,
+  rectangle: BOX,
+  circle: 'Drag out the radius.',
+  line: 'Drag from start to end.',
+  arrow: 'Drag from the tail to the point.',
+  spline: CLICKS,
+  livewire: CLICKS + ' The edge snaps to image boundaries.',
+  bidirectional: 'Drag along the long axis.',
+  text: 'Type the label text, then place it on a slice.',
+  measureEllipse: BOX,
+  measureRect: BOX,
+  measureCircle: 'Drag out the radius.',
+  measureSpline: CLICKS,
+  measureLivewire: CLICKS,
+  measureLine: 'Drag from start to end.',
+  measureBidirectional: 'Drag along the long axis.',
+  measurePoint: 'Click a point to read its value.',
+  measureAngle: 'Click 3 points: arm, vertex, arm.',
+  measureCobbAngle: 'Click 4 points: two lines.',
+}
+const FROM_CENTER_TOOLS = ['ellipse', 'circle', 'measureEllipse', 'measureCircle']
+
+// Options that do not apply to the current tool are disabled, not hidden, so
+// the toolbar never shifts under the pointer.
+function showToolOptions() {
+  const tool = toolSelect.value
+  brushRadius.disabled = tool !== 'freehand'
+  textInput.disabled = tool !== 'text'
+  fromCenterCheck.disabled = !FROM_CENTER_TOOLS.includes(tool)
+  const erasing = eraseRadio.checked
+  toolHint.value = erasing
+    ? 'Erase: drag over shapes to remove them.'
+    : (TOOL_HINTS[tool] ?? '')
 }
 
 toolSelect.onchange = function () {
   nv1.annotationIsEnabled = this.value !== ''
   if (this.value) nv1.annotationTool = this.value
-  showBrush()
+  showToolOptions()
 }
 
 // The toolbar shows the viewer's state (also after a document loads or drops).
 function syncControls() {
   toolSelect.value = nv1.annotationIsEnabled ? nv1.annotationTool : ''
-  showBrush()
   // A restored label outside the menu gets its own entry.
   const label = String(nv1.annotationActiveLabel)
   if (![...labelSelect.options].some((o) => o.value === label))
     labelSelect.add(new Option(label, label))
   labelSelect.value = label
+  showSwatch()
   clickPlaceCheck.checked = nv1.annotationIsClickToPlace
   fromCenterCheck.checked = nv1.annotationIsDrawnFromCenter
   handleGrabCheck.checked = nv1.annotationIsHandleGrab
   primaryDrag.value = nv1.primaryDragMode
   secondaryDrag.value = nv1.secondaryDragMode
-  eraserCheck.checked = nv1.annotationIsErasing
+  eraseRadio.checked = nv1.annotationIsErasing
+  drawRadio.checked = !nv1.annotationIsErasing
   show3dCheck.checked = nv1.annotationIsVisibleIn3D
   // A restored value may exceed a slider's range (other pages allow more).
   const fit = (slider, v) => {
@@ -95,8 +161,12 @@ function syncControls() {
   brushLabel.textContent = r <= 1 ? 'Polygon' : r.toFixed(1)
   const { fillColor, strokeWidth: sw } = nv1.annotationStyle
   fillOpacity.value = Math.round(fillColor[3] * 100)
+  fillLabel.value = `${fillOpacity.value}%`
   fit(strokeWidth, sw)
+  strokeLabel.value = sw.toFixed(1)
   volOpacity.value = Math.round((nv1.volumes[0]?.opacity ?? 1) * 100)
+  volLabel.value = `${volOpacity.value}%`
+  showToolOptions()
 }
 
 clickPlaceCheck.onchange = function () {
@@ -119,8 +189,9 @@ secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
 }
 
-eraserCheck.onchange = function () {
-  nv1.annotationIsErasing = this.checked
+drawRadio.onchange = eraseRadio.onchange = function () {
+  nv1.annotationIsErasing = eraseRadio.checked
+  showToolOptions()
 }
 
 labelSelect.onchange = function () {
@@ -143,6 +214,7 @@ fillOpacity.oninput = function () {
     ...style,
     fillColor: [r, g, b, parseInt(this.value, 10) / 100],
   }
+  fillLabel.value = `${this.value}%`
 }
 
 strokeWidth.oninput = function () {
@@ -150,11 +222,34 @@ strokeWidth.oninput = function () {
     ...nv1.annotationStyle,
     strokeWidth: parseFloat(this.value),
   }
+  strokeLabel.value = parseFloat(this.value).toFixed(1)
 }
 
 undoBtn.onclick = () => nv1.annotationUndo()
 redoBtn.onclick = () => nv1.annotationRedo()
-clearBtn.onclick = () => nv1.clearAnnotations()
+// Clear cannot be undone in one step from the user's view, so it asks first.
+clearBtn.onclick = () => {
+  const n = nv1.annotations.length
+  if (n === 0) return
+  if (confirm(`Delete all ${n} annotation(s)?`)) nv1.clearAnnotations()
+}
+
+// Standard shortcuts, ignored while typing in a field.
+document.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
+  const mod = e.ctrlKey || e.metaKey
+  if (mod && e.key.toLowerCase() === 'z') {
+    e.preventDefault()
+    if (e.shiftKey) nv1.annotationRedo()
+    else nv1.annotationUndo()
+  } else if (mod && e.key.toLowerCase() === 'y') {
+    e.preventDefault()
+    nv1.annotationRedo()
+  } else if (e.key === 'Escape' && toolSelect.value) {
+    toolSelect.value = ''
+    toolSelect.onchange()
+  }
+})
 
 show3dCheck.onchange = function () {
   nv1.annotationIsVisibleIn3D = this.checked
@@ -163,6 +258,7 @@ show3dCheck.onchange = function () {
 volOpacity.oninput = function () {
   const opacity = parseInt(this.value, 10) / 100
   nv1.setVolume(0, { opacity })
+  volLabel.value = `${this.value}%`
 }
 
 saveBtn.onclick = () => nv1.saveDocument('annotations.nvd')

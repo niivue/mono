@@ -7,92 +7,182 @@
     <title>NiiVue Vector Annotations</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
+    <style>
+      /* One rule set for every group: same spacing, same label-control order. */
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: stretch;
+        margin: 4px 6px;
+        font-size: 14px;
+      }
+      fieldset {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        margin: 0;
+        padding: 0 6px 4px;
+        border: 1px solid #707070;
+        border-radius: 4px;
+      }
+      legend {
+        padding: 0 4px;
+        font-size: 0.8em;
+        color: #c0c0c0;
+      }
+      /* Text controls: label above the value. Toggles: box then label. */
+      fieldset label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      input[type='range'] {
+        width: 70px;
+      }
+      output {
+        display: inline-block;
+        min-width: 2.6em;
+        font-variant-numeric: tabular-nums;
+      }
+      :disabled,
+      label:has(:disabled) {
+        opacity: 0.45;
+      }
+      #labelSwatch {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        border: 1px solid white;
+      }
+      #toolHint {
+        display: block;
+        margin: 0 10px 4px;
+        font-size: 14px;
+        min-height: 1.2em;
+        color: #d0d0d0;
+      }
+    </style>
   </head>
   <body>
     <header>
-      <label for="toolSelect">Tool</label>
-      <select id="toolSelect">
-        <option value="" selected>None</option>
-        <optgroup label="Shapes">
-          <option value="freehand">Freehand</option>
-          <option value="ellipse">Ellipse</option>
-          <option value="rectangle">Rectangle</option>
-          <option value="circle">Circle</option>
-          <option value="line">Line</option>
-          <option value="arrow">Arrow</option>
-          <option value="spline">Spline (clicks)</option>
-          <option value="livewire">Livewire (clicks)</option>
-          <option value="bidirectional">Bidirectional</option>
-          <option value="text">Text</option>
-        </optgroup>
-        <optgroup label="Measurements">
-          <option value="measureEllipse">Ellipse ROI</option>
-          <option value="measureRect">Rect ROI</option>
-          <option value="measureCircle">Circle ROI</option>
-          <option value="measureSpline">Spline ROI (clicks)</option>
-          <option value="measureLivewire">Livewire ROI (clicks)</option>
-          <option value="measureLine">Length</option>
-          <option value="measureBidirectional">Bidirectional</option>
-          <option value="measurePoint">Probe (click)</option>
-          <option value="measureAngle">Angle (3 clicks)</option>
-          <option value="measureCobbAngle">Cobb angle (4 clicks)</option>
-        </optgroup>
-      </select>
-      <input id="textInput" placeholder="Text" size="10"/>
-      &nbsp;
-      <label for="clickPlaceCheck" title="Click start, click end, as OHIF; a click near a spline's first point closes it">Click to place</label>
-      <input type="checkbox" id="clickPlaceCheck"/>
-      &nbsp;
-      <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
-      <input type="checkbox" id="fromCenterCheck"/>
-      &nbsp;
-      <label for="handleGrabCheck" title="Drag any shape's handle without selecting it first, even with Tool set to None, as OHIF">Handle grab</label>
-      <input type="checkbox" id="handleGrabCheck"/>
-      &nbsp;
-      <label for="primaryDrag" title="With Annotate on, a left drag on a 2D slice draws instead">Left drag</label>
-      <select id="primaryDrag"></select>
-      &nbsp;
-      <label for="secondaryDrag" title="On 2D slices; a right drag on the 3D render turns the clip plane">Right drag</label>
-      <select id="secondaryDrag"></select>
-      &nbsp;
-      <label for="eraserCheck">Eraser</label>
-      <input type="checkbox" id="eraserCheck"/>
-      &nbsp;
-      <label for="labelSelect">Label</label>
-      <select id="labelSelect">
-        <option value="1" selected>1 (Red)</option>
-        <option value="2">2 (Green)</option>
-        <option value="3">3 (Blue)</option>
-        <option value="4">4 (Yellow)</option>
-      </select>
-      &nbsp;
-      <label for="brushRadius">Brush</label>
-      <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
-      <span id="brushLabel">2.0</span>
-      &nbsp;
-      <label for="fillOpacity">Fill</label>
-      <input type="range" min="0" value="30" max="100" id="fillOpacity" />
-      &nbsp;
-      <label for="strokeWidth">Stroke</label>
-      <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
-      &nbsp;
-      <button type="button" id="undoBtn">Undo</button>
-      <button type="button" id="redoBtn">Redo</button>
-      <button type="button" id="clearBtn">Clear</button>
-      &nbsp;
-      <label for="show3dCheck">Show in 3D</label>
-      <input type="checkbox" id="show3dCheck"/>
-      &nbsp;
-      <label for="volOpacity">Vol Opacity</label>
-      <input type="range" min="0" value="100" max="100" id="volOpacity" />
-      &nbsp;
-      <button type="button" id="saveBtn">Save Doc</button>
-      <button type="button" id="loadBtn">Load Doc</button>
-      <input type="file" id="loadFile" accept=".nvd" style="display:none" />
-      &nbsp;
-      <label for="webgpuCheck">WebGPU</label>
-      <input type="checkbox" id="webgpuCheck"/>
+      <fieldset>
+        <legend>Tool</legend>
+        <select id="toolSelect" title="Esc returns to None">
+          <option value="" selected>None (navigate)</option>
+          <optgroup label="Shapes">
+            <option value="freehand">Freehand</option>
+            <option value="ellipse">Ellipse</option>
+            <option value="rectangle">Rectangle</option>
+            <option value="circle">Circle</option>
+            <option value="line">Line</option>
+            <option value="arrow">Arrow</option>
+            <option value="spline">Spline</option>
+            <option value="livewire">Livewire</option>
+            <option value="bidirectional">Bidirectional</option>
+            <option value="text">Text</option>
+          </optgroup>
+          <optgroup label="Measurements">
+            <option value="measureEllipse">Ellipse ROI</option>
+            <option value="measureRect">Rectangle ROI</option>
+            <option value="measureCircle">Circle ROI</option>
+            <option value="measureSpline">Spline ROI</option>
+            <option value="measureLivewire">Livewire ROI</option>
+            <option value="measureLine">Length</option>
+            <option value="measureBidirectional">Bidirectional</option>
+            <option value="measurePoint">Probe</option>
+            <option value="measureAngle">Angle</option>
+            <option value="measureCobbAngle">Cobb angle</option>
+          </optgroup>
+        </select>
+        <label>Text <input id="textInput" placeholder="Label text" size="10" /></label>
+        <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
+          <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
+        </label>
+        <label>
+          <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Drawing</legend>
+        <label title="Click the start, then click the end (OHIF style). A click near a spline's first point closes it.">
+          <input type="checkbox" id="clickPlaceCheck" /> Click to place
+        </label>
+        <label title="Ellipses and circles grow from their center (OHIF style)">
+          <input type="checkbox" id="fromCenterCheck" /> From center
+        </label>
+        <label title="Drag any shape's handle without selecting it first, even with Tool set to None (OHIF style)">
+          <input type="checkbox" id="handleGrabCheck" /> Grab handles
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Style</legend>
+        <label>Label
+          <select id="labelSelect">
+            <option value="1" selected>1 Red</option>
+            <option value="2">2 Green</option>
+            <option value="3">3 Blue</option>
+            <option value="4">4 Yellow</option>
+          </select>
+          <span id="labelSwatch" aria-hidden="true"></span>
+        </label>
+        <label>Fill
+          <input type="range" min="0" value="30" max="100" id="fillOpacity" />
+          <output id="fillLabel" for="fillOpacity">30%</output>
+        </label>
+        <label>Stroke
+          <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
+          <output id="strokeLabel" for="strokeWidth">2.0</output>
+        </label>
+        <label title="Freehand only. At 1 or below, freehand draws a closed polygon.">Brush
+          <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
+          <output id="brushLabel" for="brushRadius">2.0</output>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Edit</legend>
+        <button type="button" id="undoBtn" title="Undo (Ctrl+Z / ⌘Z)">Undo</button>
+        <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">Redo</button>
+        <button type="button" id="clearBtn" title="Delete every annotation (asks first)">Clear all…</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Mouse</legend>
+        <label title="With a tool selected, a left drag on a 2D slice draws instead">Left drag
+          <select id="primaryDrag"></select>
+        </label>
+        <label title="On 2D slices. A right drag on the 3D render turns the clip plane.">Right drag
+          <select id="secondaryDrag"></select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>View</legend>
+        <label>
+          <input type="checkbox" id="show3dCheck" /> Show in 3D
+        </label>
+        <label>Volume
+          <input type="range" min="0" value="100" max="100" id="volOpacity" />
+          <output id="volLabel" for="volOpacity">100%</output>
+        </label>
+        <label title="Restarts the viewer with the WebGPU renderer">
+          <input type="checkbox" id="webgpuCheck" /> WebGPU
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>File</legend>
+        <button type="button" id="saveBtn" title="Download the scene and annotations as annotations.nvd">Save…</button>
+        <button type="button" id="loadBtn" title="Open a saved .nvd document">Open…</button>
+        <input type="file" id="loadFile" accept=".nvd" hidden />
+      </fieldset>
     </header>
+    <output id="toolHint" for="toolSelect"></output>
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>

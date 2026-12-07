@@ -1,3 +1,19 @@
+## 1.0.0-rc.268 (2026-12-07)
+
+### Features
+
+- per-mesh material (ambient, specular, shininess) for the phong and flat shaders ([60277570](https://github.com/niivue/mono/commit/60277570))
+
+### Fixes
+
+- accept any finite positive mesh shininess; clamp only for the GPU ([500ad86b](https://github.com/niivue/mono/commit/500ad86b))
+- drop redundant mesh material uploads; share material keys ([#944](https://github.com/niivue/mono/issues/944))
+
+### Thank You
+
+- Franco Pestilli
+- neurolabusc
+
 ## 1.0.0-rc.267 (2026-12-05)
 
 ### Fixes

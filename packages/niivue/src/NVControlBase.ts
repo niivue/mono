@@ -77,6 +77,7 @@ import { type LogLevel, log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isFsPointset } from '@/mesh/connectome/readers/fsPointset'
 import * as NVMeshLayers from '@/mesh/layers'
+import { invalidMaterialKeys, MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
 import type { WriteOptions } from '@/mesh/writers'
@@ -290,7 +291,12 @@ import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
 /** MeshUpdate options read only while drawing: setMesh just redraws. */
-const MESH_REDRAW_OPTIONS = new Set(['name', 'opacity', 'visible'])
+const MESH_REDRAW_OPTIONS = new Set<string>([
+  'name',
+  'opacity',
+  'visible',
+  ...MESH_MATERIAL_KEYS,
+])
 
 /**
  * MeshUpdate options that leave vertex data alone (shader choice, colorbar and
@@ -5545,7 +5551,8 @@ export default class NiiVue extends EventTarget {
    * Accepts any subset of mesh display options (opacity, shaderType, color, etc.)
    * and triggers a single GPU update. Only this mesh is re-uploaded, and only
    * when an option changes its vertex data (e.g. `color`); `opacity`,
-   * `visible` and `name` just redraw. Meshes must not share their data
+   * `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
+   * just redraw. Meshes must not share their data
    * arrays (see {@link updateGLVolume}).
    *
    * @example
@@ -5573,6 +5580,13 @@ export default class NiiVue extends EventTarget {
         )
         return
       }
+    }
+    const badMaterial = invalidMaterialKeys(options)
+    if (badMaterial.length > 0) {
+      log.warn(
+        `Invalid mesh material: ${badMaterial.join(', ')}. ambient and specular must be 0 or more, shininess above 0.`,
+      )
+      return
     }
     // sliceShaderType '' means "inherit shaderType" (yoked); only a non-empty
     // value is validated against the available shaders.

@@ -4,8 +4,6 @@ import { defineConfig } from 'vite'
 
 // VITE_BASE: the app's own base path (e.g. /mono/demo-ext-drawing/)
 // VITE_IMAGES_BASE: where shared dev-images live (e.g. /mono/)
-// When VITE_IMAGES_BASE is set, images are not emitted into this app's
-// build output — they are served from the shared root instead.
 const ghBase = process.env.VITE_BASE ?? ''
 const imagesBase = process.env.VITE_IMAGES_BASE ?? ghBase
 
@@ -29,10 +27,7 @@ function ghPagesRewritePlugin() {
 
 export default defineConfig({
   base: ghBase || '/',
-  plugins: [
-    devImagesPlugin({ emit: !process.env.VITE_IMAGES_BASE }),
-    ghPagesRewritePlugin(),
-  ],
+  plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
   server: {
     port: 8082,
     headers: {

@@ -25,10 +25,7 @@ function ghPagesRewritePlugin() {
 
 export default defineConfig({
   base: ghBase || '/',
-  plugins: [
-    devImagesPlugin({ emit: !process.env.VITE_IMAGES_BASE }),
-    ghPagesRewritePlugin(),
-  ],
+  plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
   server: {
     port: 8086,
     headers: {

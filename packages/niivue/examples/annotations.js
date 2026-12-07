@@ -255,8 +255,17 @@ clearBtn.onclick = () => {
   if (confirm(`Delete all ${n} annotation(s)?`)) nv1.clearAnnotations()
 }
 
-// Standard shortcuts, ignored while typing in a field.
+// Standard shortcuts; undo and redo are ignored while typing in a field.
 document.addEventListener('keydown', (e) => {
+  // Esc works from the text field too, and with the pointer off the canvas,
+  // where NiiVue ignores keys. First Esc cancels a half-drawn shape.
+  if (e.key === 'Escape' && toolSelect.value) {
+    if (!nv1.cancelAnnotationInProgress()) {
+      toolSelect.value = ''
+      toolSelect.onchange()
+    }
+    return
+  }
   if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
   const mod = e.ctrlKey || e.metaKey
   if (mod && e.key.toLowerCase() === 'z') {
@@ -266,9 +275,6 @@ document.addEventListener('keydown', (e) => {
   } else if (mod && e.key.toLowerCase() === 'y') {
     e.preventDefault()
     nv1.annotationRedo()
-  } else if (e.key === 'Escape' && toolSelect.value) {
-    toolSelect.value = ''
-    toolSelect.onchange()
   }
 })
 

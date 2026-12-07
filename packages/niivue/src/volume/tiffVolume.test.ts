@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import { NiiDataType } from '@/NVConstants'
 import { channelColormapFor, channelColormapsFor } from './channelColormaps'
 import { parseTiff, TIFF_TAG } from './tiff'
-import { buildMultiIfd, buildTiff } from './tiffBuilders'
+import {
+  baseEntries,
+  buildMultiIfd,
+  buildTiff,
+  chainTiffs,
+} from './tiffBuilders'
 import {
   describeTiff,
   readTiffVolume,
@@ -315,4 +320,51 @@ describe('channelColormapsFor', () => {
     // Then the plain cycle resumes: order 7 is the palette's second entry.
     expect(names[7]).toBe('violet')
   })
+})
+
+test('a Zeiss LSM picks a channel sample and timepoint, skipping thumbnails', async () => {
+  // 3 channels x 2 z x 2 t, each image followed by a thumbnail. Sample c of
+  // image k = z + 2t is filled with 10c + k.
+  const info = new DataView(new ArrayBuffer(90))
+  info.setUint32(0, 0x0400494c, true)
+  for (const [i, v] of [2, 3, 2].entries()) info.setInt32(16 + i * 4, v, true)
+  for (const [i, v] of [0.5e-6, 0.5e-6, 2e-6].entries())
+    info.setFloat64(40 + i * 8, v, true)
+  const singles: ArrayBuffer[] = []
+  for (let k = 0; k < 4; k++) {
+    singles.push(
+      buildTiff({
+        entries: [
+          ...baseEntries(2, 1, 8, [
+            { tag: TIFF_TAG.planarConfiguration, type: 3, values: [2] },
+          ]).map((e) =>
+            e.tag === TIFF_TAG.samplesPerPixel
+              ? { ...e, values: [3] }
+              : e.tag === TIFF_TAG.bitsPerSample
+                ? { ...e, values: [8, 8, 8] }
+                : e,
+          ),
+          ...(k === 0
+            ? [
+                {
+                  tag: 34412,
+                  type: 1,
+                  values: [...new Uint8Array(info.buffer)],
+                },
+              ]
+            : []),
+        ],
+        blocks: [0, 1, 2].map((c) => new Uint8Array(2).fill(10 * c + k)),
+      }),
+      buildTiff({
+        entries: baseEntries(2, 1, 8, [{ tag: 254, type: 4, values: [1] }]),
+        blocks: [new Uint8Array(2).fill(255)],
+      }),
+    )
+  }
+  const source = describeTiff(parseTiff(chainTiffs(singles)))
+  expect([tiffChannelCount(source), tiffTimepointCount(source)]).toEqual([3, 2])
+  const volume = await readTiffVolume(source, { channel: 1, timepoint: 1 })
+  expect([...volume.img]).toEqual([12, 12, 13, 13])
+  expect(volume.spacingUm.map((v) => +v.toFixed(6))).toEqual([0.5, 0.5, 2])
 })

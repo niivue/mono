@@ -35,8 +35,8 @@ function twoChannelTiff(): ArrayBuffer {
 }
 
 describe('the .tif volume reader', () => {
-  test('claims both TIFF extensions and produces a NIfTI', () => {
-    expect(extensions).toEqual(['tif', 'tiff'])
+  test('claims the TIFF and LSM extensions and produces a NIfTI', () => {
+    expect(extensions).toEqual(['tif', 'tiff', 'lsm'])
     expect(type).toBe('nii')
   })
 

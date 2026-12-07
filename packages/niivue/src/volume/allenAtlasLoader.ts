@@ -27,7 +27,7 @@ import {
 import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
 import { type DecodedImage, decodeImageRGBA } from './imageDecode'
-import { omeLengthToMicrons } from './omeTiff'
+import { omeLengthToMicrons } from './tiffMetadata'
 
 /**
  * Assemble one deinterleaved channel into a NIfTI `File`, origin-centred like

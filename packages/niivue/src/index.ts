@@ -494,14 +494,14 @@ export {
   parseImageJDescription,
   parseOmeColor,
   parseOmeXml,
-} from './volume/omeTiff'
+} from './volume/tiffMetadata'
 export {
-  fetchOmeTiff,
-  loadOmeTiffVolumes,
-  type OmeTiffLoadOptions,
-  omeTiffChannelFile,
-  omeTiffVolumesFrom,
-} from './volume/omeTiffLoader'
+  fetchTiff,
+  loadTiffVolumes,
+  type TiffLoadOptions,
+  tiffChannelFile,
+  tiffVolumesFrom,
+} from './volume/tiffLoader'
 export {
   createStreamingNVImage,
   type StreamingVolumeSpec,

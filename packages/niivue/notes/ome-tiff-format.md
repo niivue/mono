@@ -9,12 +9,12 @@ Three modules, in layers:
 | Module | Responsibility |
 | --- | --- |
 | `volume/tiff.ts` | The container. Header, IFD walk, tag values, strip/tile assembly, decompression, predictor. Knows nothing about volumes. |
-| `volume/omeTiff.ts` | The metadata. OME-XML and ImageJ `ImageDescription` parsing. Knows nothing about pixels. |
+| `volume/tiffMetadata.ts` | The metadata. OME-XML and ImageJ `ImageDescription` parsing, and the Zeiss LSM block. Knows nothing about pixels. |
 | `volume/tiffVolume.ts` | The bridge. Turns IFDs plus metadata into one `{dims, spacing, datatype, img}` volume. |
 
 On top of those sit the two entry points, described under "One volume or many"
-below: `volume/readers/tiff.ts` (auto-registered for `.tif`/`.tiff`) and
-`volume/omeTiffLoader.ts` (`loadOmeTiffVolumes`).
+below: `volume/readers/tiff.ts` (auto-registered for `.tif`/`.tiff`/`.lsm`) and
+`volume/tiffLoader.ts` (`loadTiffVolumes`).
 
 ## What is supported
 
@@ -70,6 +70,19 @@ ImageJ writes a different block into the same tag: `key=value` lines starting
 with `ImageJ=`. It is parsed too, because it is the only way to recover z-spacing
 from an ImageJ-written stack. ImageJ hyperstacks are always ordered XYCZT.
 
+A Zeiss LSM (`parseLsmInfo`) carries a binary CZ_LSMINFO block in tag 34412 on
+its first IFD: z, channel and time counts and voxel sizes (in metres). Each
+full-resolution IFD is one z plane with every channel as a sample (planar), in
+z-then-t order, followed by an RGB thumbnail IFD (`NewSubfileType` 1), which is
+skipped. A file whose image count is not z x t (line, XZ and mosaic scans) is
+refused, as is any scan type but xyz and xy or xyz time series. LSM quirks, after Bio-Formats and tifffile: three `BitsPerSample`
+entries for a two-channel plane (only the first `SamplesPerPixel` are read); a
+`Predictor` honoured only for LZW; an LZW strip's byte count is its uncompressed
+size (the strip is read to its end-of-information code); float32 samples (data
+type 5) carry no `SampleFormat` (thumbnails stay 8-bit RGB). `readTiffImage`
+applies these itself, so a single plane read matches the volume. Strip TIFF stacks like this are core's; nv-ext-tile
+opens only tiled pyramids.
+
 ## Spacing is in micrometres
 
 Voxel spacing is reported in micrometres, not millimetres, matching
@@ -102,18 +115,18 @@ return, so there are two entry points:
 channel 0 and timepoint 0, logging a warning when the file holds more. This is
 what drag-drop and `loadVolumes([{ url: 'stack.tif' }])` use.
 
-**`loadOmeTiffVolumes(url, options)`** (`volume/omeTiffLoader.ts`). Returns one
+**`loadTiffVolumes(url, options)`** (`volume/tiffLoader.ts`). Returns one
 `ImageFromUrlOptions` per channel, each already assigned a distinct colormap:
 
 ```ts
-const channels = await loadOmeTiffVolumes(url, { channels: [0, 2] })
+const channels = await loadTiffVolumes(url, { channels: [0, 2] })
 await nv.loadVolumes(channels)
 ```
 
 The file is fetched and its directories parsed once; each channel then decodes
-only its own planes. `fetchOmeTiff(url)` exposes that parse on its own, so a
+only its own planes. `fetchTiff(url)` exposes that parse on its own, so a
 channel picker can be built before committing to the (much larger) decode, and
-`omeTiffVolumesFrom(source)` finishes the job without a second download.
+`tiffVolumesFrom(source)` finishes the job without a second download.
 
 Channel colours come from `volume/channelColormaps.ts`, shared with the Allen
 atlas loader so the same specimen colours its channels the same way in both
@@ -130,7 +143,12 @@ palette entry when the file states none.
   logged when the metadata describes more planes than the file holds.
 - **A plane with 3 or 4 8-bit samples becomes an RGBA volume**, matching the 2-D
   image readers. Any other multi-sample plane uses sample 0, because a
-  multi-sample scientific plane is a channel stack, not a colour.
+  multi-sample scientific plane is a channel stack, not a colour. An LSM's
+  samples are its channels, never a colour.
+- **LSM:** real files tested are uncompressed; LZW, float and predictor quirks
+  are tested on synthetic files. Not handled: channel colours and names, and
+  files over 4 GB (wrapped strip offsets). Each channel decodes the whole
+  planar image, so loading every channel decodes it once per channel.
 - **Deflate uses `DecompressionStream`**, so that one path is not reachable from
   the Bun unit harness (consistent with the documented `codecs/` exclusion). The
   other three compressors are hand-rolled and fully unit-tested.
@@ -140,6 +158,6 @@ palette entry when the file states none.
 `tiff.test.ts` synthesizes TIFF containers byte by byte rather than shipping
 fixtures, so each decoder path can be targeted alone: byte orders, BigTIFF,
 multi-strip, tiled with padded edges, planar configuration 2, the predictor, LZW,
-PackBits, and every supported sample format. `omeTiff.test.ts` covers the
+PackBits, and every supported sample format. `tiffMetadata.test.ts` covers the
 metadata parse, including all six `DimensionOrder` permutations as a bijection
 check. `tiffVolume.test.ts` covers plane selection and spacing precedence.

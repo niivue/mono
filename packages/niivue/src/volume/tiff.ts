@@ -14,12 +14,18 @@
  * displayable colour.
  *
  * The OME-XML metadata that turns a plane stack into a 5-D image lives in
- * `omeTiff.ts`; volume assembly lives in `tiffVolume.ts`.
+ * `tiffMetadata.ts`; volume assembly lives in `tiffVolume.ts`.
  */
 
 import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import type { TypedVoxelArray } from '@/NVTypes'
+import { parseLsmInfo } from './tiffMetadata'
+
+/** Zeiss LSM's CZ_LSMINFO block, on the first IFD. */
+export const LSM_INFO_TAG = 34412
+/** Bit 0 set marks a reduced-resolution image (a thumbnail). */
+export const NEW_SUBFILE_TYPE = 254
 
 /** TIFF tag numbers this reader consumes. */
 export const TIFF_TAG = {
@@ -653,7 +659,14 @@ export async function readTiffImage(
     throw new Error(`TIFF: IFD ${index} has no image dimensions`)
   }
   const samplesPerPixel = tagValue(ifd, TIFF_TAG.samplesPerPixel) ?? 1
-  const bitsList = tagValues(ifd, TIFF_TAG.bitsPerSample) ?? [1]
+  // Zeiss LSM quirks: float samples, stray predictor, LZW byte counts.
+  const lsm = parseLsmInfo(tiff.ifds[0]?.tags.get(LSM_INFO_TAG)?.values)
+  const isThumbnail = ((tagValue(ifd, NEW_SUBFILE_TYPE) ?? 0) & 1) === 1
+  // Zeiss LSM writes three entries for a two-channel plane (8,8,0).
+  const bitsList = (tagValues(ifd, TIFF_TAG.bitsPerSample) ?? [1]).slice(
+    0,
+    samplesPerPixel,
+  )
   const bitsPerSample = bitsList[0]
   if (bitsList.some((b) => b !== bitsPerSample)) {
     throw new Error(
@@ -666,10 +679,18 @@ export async function readTiffImage(
     )
   }
   const sampleFormat =
-    (tagValues(ifd, TIFF_TAG.sampleFormat) ?? [SAMPLE_FORMAT.uint])[0] ||
-    SAMPLE_FORMAT.uint
+    (tagValues(ifd, TIFF_TAG.sampleFormat) ?? [
+      lsm?.isFloat && !isThumbnail ? SAMPLE_FORMAT.float : SAMPLE_FORMAT.uint,
+    ])[0] || SAMPLE_FORMAT.uint
   const compression = tagValue(ifd, TIFF_TAG.compression) ?? COMPRESSION.none
-  const predictor = tagValue(ifd, TIFF_TAG.predictor) ?? 1
+  // LSM writes a Predictor tag it only honours for LZW (as Bio-Formats reads).
+  const predictor =
+    lsm && compression !== COMPRESSION.lzw
+      ? 1
+      : (tagValue(ifd, TIFF_TAG.predictor) ?? 1)
+  // LSM stores the UNcompressed size as an LZW strip's byte count; the
+  // decoder stops at its end-of-information code, so read to the file end.
+  const isLsmLzw = !!lsm && compression === COMPRESSION.lzw
   if (predictor === 3) {
     throw new Error('TIFF: the floating-point predictor (3) is not supported')
   }
@@ -733,7 +754,12 @@ export async function readTiffImage(
         continue
       }
       const start = offsets[flat]
-      const length = byteCounts[flat]
+      if (start >= tiff.bytes.length) {
+        throw new Error(
+          `TIFF: block ${flat} of IFD ${index} starts past the file end`,
+        )
+      }
+      const length = isLsmLzw ? tiff.bytes.length - start : byteCounts[flat]
       if (start + length > tiff.bytes.length) {
         throw new Error(
           `TIFF: block ${flat} of IFD ${index} runs past the file end`,

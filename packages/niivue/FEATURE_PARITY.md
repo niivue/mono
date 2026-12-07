@@ -418,7 +418,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Zarr (OME-Zarr, extension: `@niivue/nv-ext-tile/zarr`, no longer exported from `@niivue/niivue`) | ✅ |
 | DICOM (extension) | ✅ |
 | MINC (plugin) | Not planned |
-| TIFF / OME-TIFF / ImageJ stack | ✅ |
+| TIFF / OME-TIFF / ImageJ stack / Zeiss LSM | ✅ |
 | VOX (plugin) | Not planned |
 
 ### Meshes

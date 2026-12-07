@@ -50,7 +50,8 @@ export function mount({ nv, font, say }) {
     isEnabled: nv.annotationIsEnabled,
     isErasing: nv.annotationIsErasing,
     isHandleGrab: nv.annotationIsHandleGrab,
-    annotations: [...nv.annotations],
+    // Copies: a resize edits the selected annotation in place.
+    annotations: structuredClone(nv.annotations),
   }
   const ctx = nv.createExtensionContext()
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })

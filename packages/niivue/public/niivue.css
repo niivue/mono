@@ -4,7 +4,7 @@
    unset), so a page can retheme them or set html.style.colorScheme. */
 :root {
   color-scheme: light dark;
-  --nv-accent: light-dark(#3d6a92, #a9cbea);
+  --nv-accent: light-dark(#264a68, #c3dcf2);
   --nv-accent-soft: light-dark(#e8f0f7, #253545);
   --nv-accent-hover: light-dark(#d6e4f0, #344a60);
   --nv-text: light-dark(#1f2937, #e5e9ed);
@@ -19,7 +19,7 @@
 @supports not (color: light-dark(white, black)) {
   :root {
     color-scheme: light;
-    --nv-accent: #3d6a92;
+    --nv-accent: #264a68;
     --nv-accent-soft: #e8f0f7;
     --nv-accent-hover: #d6e4f0;
     --nv-text: #1f2937;
@@ -61,13 +61,15 @@ main {
   display: flex;
   flex: 1;
   background: #000000;
+  /* Overlays on the canvas that set only a dark background stay readable. */
+  color: #e5e9ed;
   position: relative;
   overflow: hidden;
 }
 footer {
   margin: 0;
   padding: 8px 12px;
-  color: var(--nv-text-muted);
+  color: var(--nv-text);
   background: var(--nv-surface);
   border-top: 1px solid var(--nv-bar-border);
 }
@@ -84,8 +86,11 @@ canvas:focus {
 div {
   display: table-row;
 }
-label {
-  color: var(--nv-text-muted);
+/* Full contrast: demo labels name live controls, and grey reads as disabled.
+   Header and footer only: pages with their own dark styling keep their labels. */
+header label,
+footer label {
+  color: var(--nv-text);
 }
 button,
 select,

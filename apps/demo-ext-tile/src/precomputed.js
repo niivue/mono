@@ -1,4 +1,4 @@
-import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
+import NiiVue, { DRAG_MODE, SLICE_TYPE } from '@niivue/niivue'
 import {
   openPrecomputed,
   precomputedChunkedSource,
@@ -177,6 +177,7 @@ async function main() {
     backend,
     backgroundColor: [0, 0, 0, 1],
     sliceType: SLICE_TYPE.AXIAL,
+    secondaryDragMode: DRAG_MODE.pan,
     maxTextureDimension3D: 256,
     maxChunkResidencyBytes: RESIDENCY_BYTES,
   })

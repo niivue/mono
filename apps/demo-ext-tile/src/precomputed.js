@@ -105,13 +105,21 @@ function fillFinest(info) {
   els.finest.value = keep && Number(keep) < info.scales.length ? keep : '0'
 }
 
+// Each load bumps the generation; one overtaken by a newer pick drops out.
+let loadGen = 0
+
 async function load({ reopen }) {
+  const gen = ++loadGen
+  const current = () => gen === loadGen
+  const url = els.url.value
   els.hud.textContent = 'Opening...'
   chunked?.dispose()
   chunked = null
   await nv.removeAllVolumes()
   if (reopen || !volume) {
-    volume = await openPrecomputed(els.url.value)
+    const opened = await openPrecomputed(url)
+    if (!current()) return
+    volume = opened
     fillFinest(volume.info)
   }
   // One source per load: the finest scale picked and every coarser one.
@@ -122,14 +130,28 @@ async function load({ reopen }) {
   })
   const calMin = windowValue(els.calMin)
   const calMax = windowValue(els.calMax)
-  chunked = await nv.loadChunkedVolume(source, {
-    name: els.url.value.split('/').slice(-2).join('/'),
-    ...(calMin === undefined ? {} : { calMin }),
-    ...(calMax === undefined ? {} : { calMax }),
-    colormap: 'gray',
-    budgetBytes: RESIDENCY_BYTES,
-    halo: HALO,
-  })
+  let loaded
+  try {
+    loaded = await nv.loadChunkedVolume(source, {
+      name: url.split('/').slice(-2).join('/'),
+      ...(calMin === undefined ? {} : { calMin }),
+      ...(calMax === undefined ? {} : { calMax }),
+      colormap: 'gray',
+      budgetBytes: RESIDENCY_BYTES,
+      halo: HALO,
+    })
+  } catch (err) {
+    if (current()) throw err
+    return
+  }
+  if (!current()) {
+    // A newer pick cleared the scene before this volume was added.
+    loaded.dispose()
+    const index = nv.volumes.indexOf(loaded.volume)
+    if (index >= 0) await nv.removeVolume(index)
+    return
+  }
+  chunked = loaded
   const nm = startNm()
   if (nm) nv.setCrosshairPos(nmToWorld(nm, source))
 }

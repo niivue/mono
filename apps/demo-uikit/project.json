@@ -17,6 +17,7 @@
         "bundledDeps",
         "{projectRoot}/vite.config.js",
         "{projectRoot}/*.js",
+        "{projectRoot}/components/*.js",
         "{projectRoot}/*.html",
         "{projectRoot}/*.css",
         { "env": "VITE_BASE" },

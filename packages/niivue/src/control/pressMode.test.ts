@@ -157,6 +157,28 @@ test("pressMode 'edit': dragging a shape's body moves it, one undo step", () =>
     expect(nv.annotations[0].shape?.start).toEqual({ x: 5, y: 5 })
   }))
 
+test("pressMode 'edit': a move ends where the pointer is released", () =>
+  withViewer('edit', (nv) => {
+    const e = {
+      button: 0,
+      pointerType: 'mouse',
+      pointerId: 1,
+      detail: 1,
+      clientX: 50,
+      clientY: 50,
+      shiftKey: false,
+      buttons: 1,
+      preventDefault() {},
+    }
+    point = [7, 7, 0]
+    nv._eventListeners.pointerdown?.(e as never)
+    point = [17, 9, 0]
+    nv._eventListeners.pointermove?.({ ...e, clientX: 60 } as never)
+    point = [27, 9, 0]
+    nv._eventListeners.pointerup?.({ ...e, clientX: 70 } as never)
+    expect(nv.annotations[0].shape?.start).toEqual({ x: 25, y: 7 })
+  }))
+
 test("pressMode 'edit': a click without a drag adds no undo step", () =>
   withViewer('edit', (nv) => {
     const events: string[] = []

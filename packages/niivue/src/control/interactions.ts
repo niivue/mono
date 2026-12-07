@@ -213,6 +213,35 @@ function startMove(
   startAnnotationDrag(ctrl, evt)
 }
 
+// Move the grabbed annotation to the slice point under the pointer.
+function moveGrabTo(
+  ctrl: NiiVue,
+  grab: NonNullable<NiiVue['_moveGrab']>,
+  evt: PointerEvent,
+) {
+  if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
+  const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const mm =
+    moveHit &&
+    NVSliceLayout.screenSlicePick(
+      ctrl.view?.screenSlices ?? [],
+      ctrl.model,
+      moveHit[0],
+      moveHit[1],
+      ctrl.activeTileHit,
+    )
+  if (mm) {
+    const at = mm as [number, number, number]
+    moveAnnotation(
+      ctrl,
+      grab,
+      Annotation.mmToSlice2D(at, ctrl._annotationSliceType),
+      at,
+    )
+    ctrl.drawScene()
+  }
+}
+
 // Translate `grab.ann` from its original by the in-plane step `from` -> `to`.
 function moveAnnotation(
   ctrl: NiiVue,
@@ -2634,6 +2663,8 @@ export function initInteraction(ctrl: NiiVue): void {
       const grab = ctrl._moveGrab
       if (grab) {
         ctrl._moveGrab = null
+        // The release can land past the last pointermove.
+        moveGrabTo(ctrl, grab, evt)
         const { ann } = grab
         // A move shifts every vertex alike, so the first one tells; none = a click.
         const at = ann.polygons[0]?.outer[0]
@@ -3146,26 +3177,7 @@ export function initInteraction(ctrl: NiiVue): void {
       return
     }
     if (ctrl._moveGrab && ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
-      const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
-      const mm =
-        moveHit &&
-        NVSliceLayout.screenSlicePick(
-          ctrl.view?.screenSlices ?? [],
-          ctrl.model,
-          moveHit[0],
-          moveHit[1],
-          ctrl.activeTileHit,
-        )
-      if (mm) {
-        const at = mm as [number, number, number]
-        moveAnnotation(
-          ctrl,
-          ctrl._moveGrab,
-          Annotation.mmToSlice2D(at, ctrl._annotationSliceType),
-          at,
-        )
-        ctrl.drawScene()
-      }
+      moveGrabTo(ctrl, ctrl._moveGrab, evt)
       return
     }
     // Annotation resize drag (also isHandleGrab with annotation mode off)

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import type { PrecomputedSharding } from './precomputedInfo'
-import { decodeMinishardIndex, shardedLocation } from './shardedReader'
+import type { PrecomputedIo } from './precomputedIo'
+import {
+  decodeMinishardIndex,
+  ShardedReader,
+  shardedLocation,
+} from './shardedReader'
 
 const spec = (over: Partial<PrecomputedSharding>): PrecomputedSharding => ({
   '@type': 'neuroglancer_uint64_sharded_v1',
@@ -45,5 +50,57 @@ describe('decodeMinishardIndex', () => {
     expect([...index.keys]).toEqual([5n, 7n])
     expect([...index.starts]).toEqual([1034, 1040])
     expect([...index.ends]).toEqual([1038, 1043])
+  })
+})
+
+describe('ShardedReader', () => {
+  // identity hash, no minishard bits: key k lives in shard k; every shard index
+  // is one empty [0, 0) minishard, so a read stops after the shard index.
+  const tiny = spec({ minishard_bits: 0, shard_bits: 8 })
+
+  test('shard indices count against the index cache budget', async () => {
+    const reads: string[] = []
+    const io: PrecomputedIo = {
+      get: async () => undefined,
+      getRange: async (path) => {
+        reads.push(path)
+        return new Uint8Array(16)
+      },
+    }
+    // Room for two keys: a 16-byte shard index (16 + 64) and its empty
+    // minishard (64) each.
+    const reader = new ShardedReader(io, '', tiny, 2 * (80 + 64))
+    for (let k = 0n; k < 100n; k++) await reader.read(k)
+    reads.length = 0
+    await reader.read(0n)
+    // Shard 0 was evicted long ago, so it is fetched again.
+    expect(reads).toEqual(['00.shard'])
+    reads.length = 0
+    await reader.read(99n)
+    expect(reads).toEqual([])
+  })
+
+  test('an index read is aborted once every reader waiting on it is', async () => {
+    const signals: AbortSignal[] = []
+    const io: PrecomputedIo = {
+      get: async () => undefined,
+      getRange: (_path, _start, _end, signal) => {
+        if (signal) signals.push(signal)
+        return new Promise(() => {})
+      },
+    }
+    const reader = new ShardedReader(io, '', tiny)
+    const a = new AbortController()
+    const b = new AbortController()
+    const readA = reader.read(1n, a.signal)
+    const readB = reader.read(1n, b.signal)
+    await Promise.resolve()
+    expect(signals).toHaveLength(1)
+    a.abort()
+    await expect(readA).rejects.toBeDefined()
+    expect(signals[0].aborted).toBe(false)
+    b.abort()
+    await expect(readB).rejects.toBeDefined()
+    expect(signals[0].aborted).toBe(true)
   })
 })

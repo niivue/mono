@@ -94,22 +94,29 @@ function lookup(index: MinishardIndex, key: bigint): number {
   return -1
 }
 
+// One fetch shared by every reader that needs it, aborted once all of them have.
+interface SharedFetch<T> {
+  promise: Promise<T>
+  controller: AbortController
+  waiters: number
+}
+
 /**
- * Key reads from one sharded set. Shard and minishard indices are cached
- * (they are small and every chunk read needs them) and shared between
- * concurrent readers; the data reads themselves honour each caller's signal.
+ * Key reads from one sharded set. Shard and minishard indices are cached under
+ * one byte budget (they are small and every chunk read needs them); an index
+ * fetch is shared between concurrent readers and aborted when all of them are.
  */
 export class ShardedReader {
   private readonly shardIndexBytes: number
-  // Absent shards cache as null, so a sparse volume does not ask again.
-  private readonly shardIndices = new Map<
+  // Absent shards and minishards cache as null, so a sparse volume does not
+  // ask again. Keys: `<file>` for a shard index, `<file>#<n>` for a minishard.
+  private readonly indices: ByteLru<
     string,
-    Promise<Float64Array | null>
-  >()
-  private readonly minishards: ByteLru<string, MinishardIndex | null>
-  private readonly pendingMinishards = new Map<
+    Float64Array | MinishardIndex | null
+  >
+  private readonly pending = new Map<
     string,
-    Promise<MinishardIndex | null>
+    SharedFetch<Float64Array | MinishardIndex | null>
   >()
 
   constructor(
@@ -120,8 +127,12 @@ export class ShardedReader {
     indexCacheBytes = 32 * 1024 * 1024,
   ) {
     this.shardIndexBytes = 16 * 2 ** spec.minishard_bits
-    this.minishards = new ByteLru(indexCacheBytes, (v) =>
-      v ? v.keys.byteLength * 3 + 64 : 64,
+    this.indices = new ByteLru(indexCacheBytes, (v) =>
+      v instanceof Float64Array
+        ? v.byteLength + 64
+        : v
+          ? v.keys.byteLength * 3 + 64
+          : 64,
     )
   }
 
@@ -129,58 +140,98 @@ export class ShardedReader {
     return this.dir ? `${this.dir}/${file}` : file
   }
 
-  // The whole shard index, as [start, end) pairs (absolute offsets).
-  private shardIndex(file: string): Promise<Float64Array | null> {
-    let pending = this.shardIndices.get(file)
-    if (!pending) {
-      pending = this.io
-        .getRange(this.path(file), 0, this.shardIndexBytes)
-        .then((bytes) => {
-          if (!bytes) return null
-          const view = new DataView(
-            bytes.buffer,
-            bytes.byteOffset,
-            bytes.byteLength,
-          )
-          const out = new Float64Array(bytes.byteLength / 8)
-          for (let i = 0; i < out.length; i++)
-            out[i] =
-              Number(view.getBigUint64(i * 8, true)) + this.shardIndexBytes
-          return out
+  // The cached index under `id`, else one shared fetch of it. Failed or
+  // aborted fetches are not cached: the next read retries.
+  private index<T extends Float64Array | MinishardIndex>(
+    id: string,
+    fetch: (signal: AbortSignal) => Promise<T | null>,
+    signal?: AbortSignal,
+  ): Promise<T | null> {
+    if (this.indices.has(id))
+      return Promise.resolve((this.indices.get(id) as T | undefined) ?? null)
+    signal?.throwIfAborted()
+    let entry = this.pending.get(id)
+    if (!entry || entry.controller.signal.aborted) {
+      const controller = new AbortController()
+      const created: SharedFetch<Float64Array | MinishardIndex | null> = {
+        controller,
+        waiters: 0,
+        promise: fetch(controller.signal),
+      }
+      created.promise
+        .then((v) => this.indices.set(id, v))
+        .catch(() => {})
+        .finally(() => {
+          if (this.pending.get(id) === created) this.pending.delete(id)
         })
-      // A failed read is not cached: the next chunk retries it.
-      pending.catch(() => this.shardIndices.delete(file))
-      this.shardIndices.set(file, pending)
+      this.pending.set(id, created)
+      entry = created
     }
-    return pending
+    const shared = entry
+    shared.waiters++
+    if (!signal) return shared.promise as Promise<T | null>
+    return new Promise<T | null>((resolve, reject) => {
+      const onAbort = () => {
+        if (--shared.waiters === 0) shared.controller.abort(signal.reason)
+        reject(signal.reason)
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      shared.promise.then((v) => resolve(v as T | null), reject)
+      shared.promise
+        .catch(() => {})
+        .finally(() => signal.removeEventListener('abort', onAbort))
+    })
   }
 
-  private async minishard(
+  // The whole shard index, as [start, end) pairs (absolute offsets).
+  private shardIndex(
+    file: string,
+    signal?: AbortSignal,
+  ): Promise<Float64Array | null> {
+    return this.index(
+      file,
+      async (s) => {
+        const bytes = await this.io.getRange(
+          this.path(file),
+          0,
+          this.shardIndexBytes,
+          s,
+        )
+        if (!bytes) return null
+        const view = new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        )
+        const out = new Float64Array(bytes.byteLength / 8)
+        for (let i = 0; i < out.length; i++)
+          out[i] = Number(view.getBigUint64(i * 8, true)) + this.shardIndexBytes
+        return out
+      },
+      signal,
+    )
+  }
+
+  private minishard(
     loc: ShardedLocation,
+    signal?: AbortSignal,
   ): Promise<MinishardIndex | null> {
-    const id = `${loc.file}#${loc.minishard}`
-    if (this.minishards.has(id)) return this.minishards.get(id) ?? null
-    let pending = this.pendingMinishards.get(id)
-    if (!pending) {
-      pending = (async (): Promise<MinishardIndex | null> => {
-        const shardIndex = await this.shardIndex(loc.file)
+    return this.index(
+      `${loc.file}#${loc.minishard}`,
+      async (s) => {
+        const shardIndex = await this.shardIndex(loc.file, s)
         if (!shardIndex) return null
         const start = shardIndex[loc.minishard * 2]
         const end = shardIndex[loc.minishard * 2 + 1]
         if (end <= start) return null
-        let bytes = await this.io.getRange(this.path(loc.file), start, end)
+        let bytes = await this.io.getRange(this.path(loc.file), start, end, s)
         if (!bytes) return null
         if (this.spec.minishard_index_encoding === 'gzip')
           bytes = await gunzip(bytes)
         return decodeMinishardIndex(bytes, this.shardIndexBytes)
-      })()
-      this.pendingMinishards.set(id, pending)
-      pending
-        .then((index) => this.minishards.set(id, index))
-        .catch(() => {})
-        .finally(() => this.pendingMinishards.delete(id))
-    }
-    return pending
+      },
+      signal,
+    )
   }
 
   /** The bytes stored under `key` (decoded per `data_encoding`), or undefined. */
@@ -189,7 +240,7 @@ export class ShardedReader {
     signal?: AbortSignal,
   ): Promise<Uint8Array | undefined> {
     const loc = shardedLocation(key, this.spec)
-    const index = await this.minishard(loc)
+    const index = await this.minishard(loc, signal)
     signal?.throwIfAborted()
     if (!index) return undefined
     const i = lookup(index, key)

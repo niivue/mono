@@ -12,6 +12,7 @@ const clearBtn = document.getElementById('clearBtn')
 const clickPlaceCheck = document.getElementById('clickPlaceCheck')
 const drawRadio = document.getElementById('drawRadio')
 const eraseRadio = document.getElementById('eraseRadio')
+const editRadio = document.getElementById('editRadio')
 const fillLabel = document.getElementById('fillLabel')
 const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
@@ -154,20 +155,22 @@ function showToolOptions() {
   const tool = toolSelect.value
   // The eraser (any active tool) uses the brush radius too.
   const erasing = eraseRadio.checked && tool !== ''
-  brushRadius.disabled = tool !== 'freehand' && !erasing
-  // Erasing needs an active tool (annotations off means navigation).
+  // Edit works on every shape, so it needs no tool; Add and Erase do.
+  const drawing = tool !== '' && drawRadio.checked
+  brushRadius.disabled = !(drawing && tool === 'freehand') && !erasing
   drawRadio.disabled = eraseRadio.disabled = tool === ''
-  textInput.disabled = tool !== 'text'
-  clickPlaceCheck.disabled = erasing || !CLICK_PLACE_TOOLS.includes(tool)
-  fromCenterCheck.disabled = erasing || !FROM_CENTER_TOOLS.includes(tool)
+  textInput.disabled = !drawing || tool !== 'text'
+  clickPlaceCheck.disabled = !drawing || !CLICK_PLACE_TOOLS.includes(tool)
+  fromCenterCheck.disabled = !drawing || !FROM_CENTER_TOOLS.includes(tool)
   showBrush()
   showToolHint()
 }
 
 function showToolHint() {
   const tool = toolSelect.value
-  toolHint.value =
-    eraseRadio.checked && tool !== ''
+  toolHint.value = editRadio.checked
+    ? 'Edit: click a shape to select it, drag its square handles to reshape, Delete removes it.'
+    : eraseRadio.checked && tool !== ''
       ? 'Erase: drag over shapes to erase what you cross.'
       : (TOOL_HINTS[tool] ?? '')
 }
@@ -192,15 +195,28 @@ function showBrush() {
   brushLabel.value = r <= 1 && !eraseRadio.checked ? 'Polygon' : r.toFixed(1)
 }
 
-toolSelect.onchange = function () {
-  nv1.annotationIsEnabled = this.value !== ''
-  if (this.value) nv1.annotationTool = this.value
+// Add and Edit set what a press does (pressMode); Erase is its own flag.
+function applyMode() {
+  const tool = toolSelect.value
+  // Picking a tool means drawing: leave Edit for Add.
+  nv1.annotationIsEnabled = tool !== '' || editRadio.checked
+  if (tool) nv1.annotationTool = tool
+  nv1.annotationIsErasing = eraseRadio.checked
+  nv1.annotationPressMode = editRadio.checked ? 'edit' : 'add'
   showToolOptions()
+}
+
+toolSelect.onchange = function () {
+  if (this.value && editRadio.checked) drawRadio.checked = true
+  applyMode()
 }
 
 // The toolbar shows the viewer's state (also after a document loads or drops).
 function syncControls() {
-  toolSelect.value = nv1.annotationIsEnabled ? nv1.annotationTool : ''
+  toolSelect.value =
+    nv1.annotationIsEnabled && nv1.annotationPressMode !== 'edit'
+      ? nv1.annotationTool
+      : ''
   // A restored label outside the menu gets its own entry.
   const label = String(nv1.annotationActiveLabel)
   if (![...labelSelect.options].some((o) => o.value === label))
@@ -212,8 +228,12 @@ function syncControls() {
   handleGrabCheck.checked = nv1.annotationIsHandleGrab
   primaryDrag.value = nv1.primaryDragMode
   secondaryDrag.value = nv1.secondaryDragMode
+  // A document saved with 'auto' opens in Add, which this page always uses.
+  if (nv1.annotationPressMode === 'auto') nv1.annotationPressMode = 'add'
+  const editing = nv1.annotationPressMode === 'edit'
   eraseRadio.checked = nv1.annotationIsErasing
-  drawRadio.checked = !nv1.annotationIsErasing
+  editRadio.checked = editing && !nv1.annotationIsErasing
+  drawRadio.checked = !editing && !nv1.annotationIsErasing
   show3dCheck.checked = nv1.annotationIsVisibleIn3D
   // A restored value may exceed a slider's range (other pages allow more).
   const fit = (slider, v) => {
@@ -251,10 +271,14 @@ secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
 }
 
-drawRadio.onchange = eraseRadio.onchange = () => {
-  nv1.annotationIsErasing = eraseRadio.checked
-  showToolOptions()
-}
+drawRadio.onchange =
+  editRadio.onchange =
+  eraseRadio.onchange =
+    () => {
+      // Edit picks shapes, not tools.
+      if (editRadio.checked) toolSelect.value = ''
+      applyMode()
+    }
 
 labelSelect.onchange = function () {
   nv1.annotationActiveLabel = parseInt(this.value, 10)
@@ -307,6 +331,15 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
+  if (
+    editRadio.checked &&
+    (e.key === 'Delete' || e.key === 'Backspace') &&
+    nv1.selectedAnnotation
+  ) {
+    e.preventDefault()
+    nv1.removeAnnotation(nv1.selectedAnnotation, true)
+    return
+  }
   const mod = e.ctrlKey || e.metaKey
   if (mod && e.key.toLowerCase() === 'z') {
     e.preventDefault()

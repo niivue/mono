@@ -24,14 +24,28 @@
         background: var(--chrome);
         color: var(--text);
       }
+      /* Controls in a left column, so the canvas keeps the full window height. */
+      body {
+        display: grid;
+        grid-template-columns: 300px 1fr;
+        grid-template-rows: auto 1fr auto;
+        grid-template-areas: 'hint canvas' 'side canvas' 'foot canvas';
+        height: 100vh;
+        min-height: 0;
+      }
       header {
+        grid-area: side;
         display: flex;
-        flex-wrap: wrap;
+        flex-direction: column;
         gap: 6px;
         margin: 0;
-        padding: 6px;
+        padding: 0 6px 6px;
+        overflow-y: auto;
         font-size: 13px;
         background: var(--chrome);
+      }
+      main {
+        grid-area: canvas;
       }
       fieldset {
         display: flex;
@@ -47,12 +61,6 @@
       /* Tool is where every session starts. */
       fieldset:first-child {
         border-color: var(--ink);
-      }
-      fieldset.settings {
-        margin-left: auto;
-      }
-      fieldset.settings ~ fieldset {
-        margin-left: 0;
       }
       legend {
         padding: 0 4px;
@@ -95,8 +103,11 @@
         color: var(--off);
       }
       #toolSelect {
-        min-width: 13em;
+        flex: 1;
         font-weight: 600;
+      }
+      fieldset select {
+        max-width: 100%;
       }
       button:hover:not(:disabled),
       select:hover:not(:disabled) {
@@ -168,10 +179,11 @@
         box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--hairline);
       }
       #toolHint {
+        grid-area: hint;
         display: block;
-        margin: 0;
+        margin: 6px;
+        min-height: 3.9em;
         padding: 6px 12px 6px 10px;
-        min-height: 1.3em;
         font-size: 13px;
         font-weight: 500;
         color: var(--text);
@@ -184,6 +196,7 @@
         color: var(--muted);
       }
       footer {
+        grid-area: foot;
         margin: 0;
         padding: 6px 12px;
         font-size: 12px;
@@ -191,6 +204,19 @@
         font-variant-numeric: tabular-nums;
         background: var(--chrome);
         border-top: 1px solid var(--hairline);
+      }
+      /* Narrow windows stack the controls above the canvas. */
+      @media (max-width: 760px) {
+        body {
+          grid-template-columns: 1fr;
+          grid-template-rows: auto auto minmax(60vh, 1fr) auto;
+          grid-template-areas: 'hint' 'side' 'canvas' 'foot';
+          height: auto;
+        }
+        header {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
       }
       @media (prefers-reduced-motion: no-preference) {
         .switch label {
@@ -202,7 +228,7 @@
   <body>
     <header>
       <fieldset>
-        <legend id="toolLegend">Tool <small>start here: what a drag on a 2D slice does</small></legend>
+        <legend id="toolLegend">Tool <small>start here: what a press on a 2D slice does</small></legend>
         <select id="toolSelect" aria-labelledby="toolLegend" title="Shapes draw on the 2D slices. Measurements also show length, angle, area or intensity. Esc cancels a half-drawn shape, then returns to None.">
           <option value="" selected>None: navigate the image</option>
           <optgroup label="Draw">
@@ -231,11 +257,14 @@
           </optgroup>
         </select>
         <label title="What a Text tool click places">Text <input id="textInput" placeholder="Text to place" size="10" /></label>
-        <span class="switch" role="radiogroup" aria-label="Draw or erase">
-          <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
-            <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Draw
+        <span class="switch" role="radiogroup" aria-label="Add, edit or erase">
+          <label title="Add: every press draws a new shape, even inside or beside another">
+            <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Add
           </label>
-          <label title="Draw adds shapes; Erase removes the parts of shapes you drag over">
+          <label title="Edit: click a shape to select it, drag its square handles to reshape, Delete removes it. Nothing new is drawn.">
+            <input type="radio" name="mode" id="editRadio" value="edit" /> Edit
+          </label>
+          <label title="Erase: drag over shapes to remove the parts you cross">
             <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
           </label>
         </span>

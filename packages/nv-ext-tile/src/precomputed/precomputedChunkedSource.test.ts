@@ -1,0 +1,300 @@
+import { describe, expect, test } from 'bun:test'
+import { readFile } from 'node:fs/promises'
+import type { ChunkedVolumeFetch } from '@niivue/niivue'
+import {
+  fetchPrecomputedChunkedSource,
+  openPrecomputed,
+  precomputedChunkedSource,
+} from './precomputedChunkedSource'
+
+// Fixtures written by TensorStore (fixtures/precomputed/generate.py): every
+// voxel is a formula of its scale and local voxel position.
+const FIXTURES = new URL('../../fixtures/precomputed/', import.meta.url)
+const ROOT = 'https://fixtures.test'
+
+const value = (scale: number, x: number, y: number, z: number): number =>
+  ((x * 7 + y * 13 + z * 29 + scale * 101) % 251) + 1
+
+interface Served {
+  fetch: (url: string, init?: RequestInit) => Promise<Response>
+  requests: string[]
+}
+
+// A static file server over the fixtures that answers Range with 206.
+function server(): Served {
+  const requests: string[] = []
+  return {
+    requests,
+    async fetch(url, init) {
+      init?.signal?.throwIfAborted()
+      const path = url.slice(ROOT.length + 1)
+      const range = (init?.headers as Record<string, string> | undefined)?.Range
+      requests.push(range ? `${path} ${range}` : path)
+      let body: Uint8Array
+      try {
+        body = new Uint8Array(await readFile(new URL(path, FIXTURES)))
+      } catch {
+        return new Response(null, { status: 404 })
+      }
+      if (!range)
+        return new Response(body as Uint8Array<ArrayBuffer>, { status: 200 })
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range)
+      if (!m) return new Response(null, { status: 416 })
+      const start = Number(m[1])
+      const end = Math.min(Number(m[2]), body.length - 1)
+      return new Response(
+        body.slice(start, end + 1) as Uint8Array<ArrayBuffer>,
+        {
+          status: 206,
+          headers: { 'Content-Range': `bytes ${start}-${end}/${body.length}` },
+        },
+      )
+    },
+  }
+}
+
+const fetchReq = (
+  levelIndex: number,
+  texOrigin: [number, number, number],
+  texDims: [number, number, number],
+  bytesPerVoxel: number,
+  signal?: AbortSignal,
+): ChunkedVolumeFetch => ({
+  levelIndex,
+  texOrigin,
+  texDims,
+  bytesPerVoxel,
+  signal,
+})
+
+function expectRegion(
+  brick: Uint8Array,
+  bpv: number,
+  scale: number,
+  size: number[],
+  o: number[],
+  d: number[],
+): void {
+  const view =
+    bpv === 2
+      ? new Uint16Array(brick.buffer, brick.byteOffset, brick.byteLength / 2)
+      : brick
+  let bad = 0
+  for (let z = 0; z < d[2]; z++)
+    for (let y = 0; y < d[1]; y++)
+      for (let x = 0; x < d[0]; x++) {
+        const [gx, gy, gz] = [o[0] + x, o[1] + y, o[2] + z]
+        const inside =
+          gx >= 0 &&
+          gy >= 0 &&
+          gz >= 0 &&
+          gx < size[0] &&
+          gy < size[1] &&
+          gz < size[2]
+        const want = inside ? value(scale, gx, gy, gz) : 0
+        if (view[(z * d[1] + y) * d[0] + x] !== want) bad++
+      }
+  expect(bad).toBe(0)
+}
+
+describe('sharded uint8 (murmurhash3, gzip index and data)', () => {
+  test('levels are finest first in micrometres', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(
+      `precomputed://${ROOT}/sharded-u8`,
+      {
+        fetch,
+      },
+    )
+    expect(source.levels.map((l) => l.shape)).toEqual([
+      [70, 45, 21],
+      [35, 23, 21],
+    ])
+    expect(source.levels[0].spacing).toEqual([0.008, 0.008, 0.04])
+    expect(source.datatypeCode).toBe(2)
+  })
+
+  test('a region spanning chunks, shards and the volume edge', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch,
+    })
+    const o: [number, number, number] = [-3, 10, 5]
+    const d: [number, number, number] = [80, 40, 20]
+    const brick = await source.fetchChunk(fetchReq(0, o, d, 1))
+    expect(brick.byteLength).toBe(d[0] * d[1] * d[2])
+    expectRegion(brick, 1, 0, [70, 45, 21], o, d)
+  })
+
+  test('the coarser level reads its own grid', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch,
+    })
+    const o: [number, number, number] = [0, 0, 0]
+    const d: [number, number, number] = [35, 23, 21]
+    expectRegion(
+      await source.fetchChunk(fetchReq(1, o, d, 1)),
+      1,
+      1,
+      [35, 23, 21],
+      o,
+      d,
+    )
+  })
+
+  test('decoded chunks are cached; indices are read once per shard', async () => {
+    const served = server()
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch: served.fetch,
+    })
+    const req = fetchReq(0, [0, 0, 0], [32, 32, 16], 1)
+    await source.fetchChunk(req)
+    const first = served.requests.length
+    await source.fetchChunk(req)
+    expect(served.requests.length).toBe(first)
+    // One shard-index read per shard file touched.
+    const indexReads = served.requests.filter((r) => r.endsWith('bytes=0-63'))
+    expect(new Set(indexReads).size).toBe(indexReads.length)
+  })
+
+  test('scales picks levels, and the finest picked sets the grid', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(`${ROOT}/sharded-u8`, {
+      fetch,
+      scales: [1],
+    })
+    expect(source.levels).toHaveLength(1)
+    expect(source.levels[0].level).toBe(1)
+    expect(source.levels[0].shape).toEqual([35, 23, 21])
+  })
+})
+
+describe('unsharded uint16 with a voxel offset', () => {
+  test('regions read in local voxels', async () => {
+    const { fetch } = server()
+    const source = await fetchPrecomputedChunkedSource(
+      `${ROOT}/unsharded-u16`,
+      { fetch },
+    )
+    expect(source.voxelOffset).toEqual([10, 6, 0])
+    expect(source.datatypeCode).toBe(512)
+    const o: [number, number, number] = [5, -2, 3]
+    const d: [number, number, number] = [30, 25, 8]
+    expectRegion(
+      await source.fetchChunk(fetchReq(0, o, d, 2)),
+      2,
+      0,
+      [33, 20, 9],
+      o,
+      d,
+    )
+    const o1: [number, number, number] = [0, 0, 0]
+    const d1: [number, number, number] = [17, 10, 9]
+    expectRegion(
+      await source.fetchChunk(fetchReq(1, o1, d1, 2)),
+      2,
+      1,
+      [17, 10, 9],
+      o1,
+      d1,
+    )
+  })
+
+  test('an absent chunk reads as zeros', async () => {
+    const served = server()
+    const missing = async (
+      url: string,
+      init?: RequestInit,
+    ): Promise<Response> =>
+      url.endsWith('4_4_40/10-18_6-14_0-4')
+        ? new Response(null, { status: 404 })
+        : served.fetch(url, init)
+    const source = await fetchPrecomputedChunkedSource(
+      `${ROOT}/unsharded-u16`,
+      {
+        fetch: missing,
+      },
+    )
+    const brick = await source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2))
+    expect(new Uint16Array(brick.buffer).every((v) => v === 0)).toBe(true)
+  })
+})
+
+describe('sharing and cancellation', () => {
+  test('two bricks share one read; aborting one leaves the other', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const served = server()
+    let chunkReads = 0
+    const slow = async (url: string, init?: RequestInit): Promise<Response> => {
+      if (/\/\d+-\d+_/.test(url)) {
+        chunkReads++
+        await gate
+      }
+      return served.fetch(url, init)
+    }
+    const source = await fetchPrecomputedChunkedSource(
+      `${ROOT}/unsharded-u16`,
+      {
+        fetch: slow,
+      },
+    )
+    const ac = new AbortController()
+    const a = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2, ac.signal))
+    const b = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2))
+    await Bun.sleep(0)
+    ac.abort()
+    release()
+    await expect(a).rejects.toThrow()
+    expectRegion(await b, 2, 0, [33, 20, 9], [0, 0, 0], [8, 8, 4])
+    expect(chunkReads).toBe(1)
+  })
+
+  test('aborting every waiter abandons the read', async () => {
+    const served = server()
+    let sawAbort = false
+    const hang = (url: string, init?: RequestInit): Promise<Response> =>
+      /\/\d+-\d+_/.test(url)
+        ? new Promise((_, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              sawAbort = true
+              reject(init.signal?.reason)
+            })
+          })
+        : served.fetch(url, init)
+    const source = await fetchPrecomputedChunkedSource(
+      `${ROOT}/unsharded-u16`,
+      {
+        fetch: hang,
+      },
+    )
+    const ac = new AbortController()
+    const a = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2, ac.signal))
+    await Bun.sleep(0)
+    ac.abort()
+    await expect(a).rejects.toThrow()
+    await Bun.sleep(0)
+    expect(sawAbort).toBe(true)
+  })
+})
+
+describe('refusals', () => {
+  test('uint64 volumes wait for relabelling', async () => {
+    const { fetch } = server()
+    const volume = await openPrecomputed(`${ROOT}/sharded-u8`, { fetch })
+    const info = { ...volume.info, dataType: 'uint64' as const }
+    expect(() => precomputedChunkedSource({ ...volume, info })).toThrow(
+      '64-bit',
+    )
+  })
+
+  test('a missing info names the URL', async () => {
+    const { fetch } = server()
+    await expect(openPrecomputed(`${ROOT}/nothing`, { fetch })).rejects.toThrow(
+      'no info file at https://fixtures.test/nothing/info',
+    )
+  })
+})

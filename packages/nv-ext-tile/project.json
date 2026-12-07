@@ -24,7 +24,11 @@
       "options": {
         "cwd": "{projectRoot}"
       },
-      "inputs": ["typescript", "{projectRoot}/fixtures/zarr-variants/**/*"],
+      "inputs": [
+        "typescript",
+        "{projectRoot}/fixtures/zarr-variants/**/*",
+        "{projectRoot}/fixtures/precomputed/**/*"
+      ],
       "dependsOn": ["^build"]
     },
     "e2e": {

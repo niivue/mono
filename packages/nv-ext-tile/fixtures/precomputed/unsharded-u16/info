@@ -1,0 +1,1 @@
+{"@type":"neuroglancer_multiscale_volume","data_type":"uint16","num_channels":1,"scales":[{"chunk_sizes":[[8,8,4]],"encoding":"raw","key":"4_4_40","resolution":[4.0,4.0,40.0],"size":[33,20,9],"voxel_offset":[10,6,0]},{"chunk_sizes":[[8,8,4]],"encoding":"raw","key":"8_8_40","resolution":[8.0,8.0,40.0],"size":[17,10,9],"voxel_offset":[5,3,0]}],"type":"image"}

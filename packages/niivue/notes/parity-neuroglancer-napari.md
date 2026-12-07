@@ -59,7 +59,7 @@ choice rather than oversight.
 | Zarr v3 sharding + codecs (bytes/zstd/blosc/gzip/transpose) | present | Inherited from `zarrita` codec registry incl. `sharding_indexed`. Caveat: in-repo fixtures only exercise bytes+zstd. |
 | DICOM-WSI | present | poc: `NVSlide` streams a `dicom-wsi-range-v1` manifest via HTTP range (CPTAC-BRCA fixture). PR#42: server-decoded. Documented in `notes/dicom-wsi.md`. |
 | NIfTI / NRRD / mesh formats | present | Core readers (`volume/readers/`, `mesh/`). |
-| Neuroglancer Precomputed | missing | No adapter. Deferred. |
+| Neuroglancer Precomputed | partial | `@niivue/nv-ext-tile/precomputed`: image volumes (raw, JPEG, PNG; sharded and unsharded) stream through `nv.loadChunkedVolume`. Missing: `compressed_segmentation`, uint64 segment IDs, meshes and skeletons. *(updated 2026-12-07)* |
 | DeepZoom (DZI) | missing | No adapter (the "deep-zoom" UX in demos is OSD-style navigation, not the DZI tile format). |
 
 ## 3. Layer & transform model (the Napari axis)

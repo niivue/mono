@@ -29,6 +29,7 @@ export const entry = {
   dicom: 'src/dicom.ts',
   zarr: 'src/zarr.ts',
   open: 'src/open.ts',
+  precomputed: 'src/precomputed.ts',
 }
 
 export default defineConfig({

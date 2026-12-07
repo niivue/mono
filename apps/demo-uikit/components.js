@@ -120,8 +120,10 @@ const show = (id) => {
 async function swap(id) {
   const [, label, text] = COMPONENTS.find(([c]) => c === id) ?? COMPONENTS[0]
   const path = `./components/${id}.js`
-  await teardown?.()
+  // Cleared first, so a failed teardown is not retried on every switch.
+  const previous = teardown
   teardown = null
+  await previous?.()
   for (const a of list.children)
     a.toggleAttribute('aria-current', a.dataset.c === id)
   code.textContent = sources[path]

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>NiiVue - Neuroglancer Precomputed (streamed)</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/niivue.css" />
+    <style>
+      header label { white-space: nowrap; }
+      header input[type='text'] { width: 46em; }
+      header input[type='number'] { width: 5em; }
+      #hud {
+        position: absolute;
+        left: 10px;
+        bottom: 10px;
+        z-index: 2;
+        pointer-events: none;
+        border: 1px solid #2f5a74;
+        background: rgba(0, 0, 0, 0.72);
+        border-radius: 5px;
+        padding: 6px 9px;
+        font: 11px/1.55 ui-monospace, monospace;
+        white-space: pre;
+        color: #d6ecff;
+      }
+      main { position: relative; }
+      #help { font: 12px/1.5 system-ui, sans-serif; padding: 4px 8px; opacity: 0.85; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label for="url">Source</label>
+      <input type="text" id="url" spellcheck="false" />
+      <button type="button" id="load">Load</button>
+      &nbsp;
+      <label for="finest" title="Finest scale streamed. Coarser caps the detail and the request rate.">Finest</label>
+      <select id="finest" title="Finest scale streamed."></select>
+      &nbsp;
+      <label for="calMin">Window</label>
+      <input type="number" id="calMin" value="86" />
+      <input type="number" id="calMax" value="172" />
+      &nbsp;
+      <label for="view">View</label>
+      <select id="view">
+        <option value="0" selected>axial</option>
+        <option value="3">multiplanar</option>
+        <option value="4">3D render</option>
+      </select>
+      &nbsp;
+      <label for="backend">Backend</label>
+      <select id="backend">
+        <option value="webgpu" selected>WebGPU</option>
+        <option value="webgl2">WebGL2</option>
+      </select>
+    </header>
+    <div id="help">
+      Streams a <b>Neuroglancer Precomputed</b> volume brick by brick through <code>nv.loadChunkedVolume</code>:
+      sharded or unsharded, raw, JPEG or PNG chunks. The default is the MICrONS minnie65 EM (about 5 x 10<sup>14</sup> voxels at 8 x 8 x 40 nm),
+      opened at the position of the MICrONS Explorer view it replicates. <code>?nm=x,y,z</code> sets the start point in nanometres.
+    </div>
+    <main>
+      <canvas id="gl"></canvas>
+      <div id="hud">Opening...</div>
+    </main>
+    <footer id="location">NiiVue::Neuroglancer Precomputed&nbsp;</footer>
+    <script type="module" src="./src/precomputed.js"></script>
+  </body>
+</html>

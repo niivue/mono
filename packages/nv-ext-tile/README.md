@@ -4,6 +4,7 @@ Tiled and chunked image formats for NiiVue (slides and streamed volumes), one su
 - `@niivue/nv-ext-tile/tiff`: tiled TIFF (below).
 - `@niivue/nv-ext-tile/dicom`: DICOM-WSI folders, hosted manifests and DICOMweb ([Local DICOM-WSI folders](#local-dicom-wsi-folders), [DICOMweb](#dicomweb)). It is a whole-slide adapter, not a DICOM loader: convert other DICOM to NIfTI with `@niivue/dcm2niix`.
 - `@niivue/nv-ext-tile/zarr`: OME-Zarr volumes, whole levels or streamed brick by brick, and 2D OME-Zarr slides streamed tile by tile into `NVSlide` ([OME-Zarr](#ome-zarr)).
+- `@niivue/nv-ext-tile/precomputed`: Neuroglancer Precomputed image volumes streamed brick by brick ([Neuroglancer Precomputed](#neuroglancer-precomputed)).
 - `@niivue/nv-ext-tile/open`: one opener for all of the above ([Opening any slide](#opening-any-slide)); each format loads only when a slide of it opens.
 
 Documentation: https://niivue.github.io/mono/docs/packages/nv-ext-tile/
@@ -306,6 +307,27 @@ Custom fetch (every Zarr option, BREAKING in this release): `fetch: (url, init) 
 **Migration (rc), `/zarr` entry.** These exports had no consumer and are gone: `omeroWindowUsable`, `omeZarrAxisIndices`, `omeZarrResolveAxes`, `omeZarrSpatialOrder`, `omeZarrSpatialScaleUm`, `parseOmeroColor`, `omeZarrBlockToDisplay`, `omeZarrChannelCount`, `omeZarrNiftiDatatype`, `OME_ZARR_CHUNK_ERROR` and the default constants `OME_ZARR_LEVEL_BUDGET_BYTES`, `OME_ZARR_PERSIST_BYTES`, `PERSISTENT_CACHE_NAME`, `ZARR_SLIDE_CACHE_BYTES`. `parseOmeZarrAttrs` returns the parsed axes, datasets (scales) and channels (omero windows and colours); `loadOmeZarrVolumes` and `streamOmeZarr` apply them. `clearPersistentByteCaches` clears the persistent cache by its name.
 
 Volume reads run in a worker pool (inlined, no asset to deploy; the workers open from the metadata the page already read) with a main-thread fallback. A fetch's `frame` reads that timepoint: `source.frames` is the store's timepoint count, `source.revision` a hash of its structure (axes, levels, dtype, omero) for dedup and restore checks, not a cache validator. `persist` (opt-in, Cache Storage) applies only to an http(s) URL with no query or credentials and no custom `fetch` (otherwise it is ignored with a warning); its budget, like `cacheBytes`, is split across the workers, not multiplied by them. `@niivue/zarrita-rs` (zarrita.js with Rust/WebAssembly codecs, its `inline` entry) is a dependency. `OmeZarrSource.arrays` are built with `@niivue/zarrita-rs/inline`: read them with that entry's `get`. The default `@niivue/zarrita-rs` entry and zarrita.js both throw on them, since each keys its array context with its own private symbol. The worker carries its own copy of the few core helpers it calls (chunk timing, voxel utilities, `ByteLru`), built from the core this package was built against, so it can lag the core a page installs within the peer range; the main thread always uses the page's core. Details: [notes/ome-zarr-format.md](notes/ome-zarr-format.md). Demos: `ome.zarr.html`, `range.html` and `vox.block.pick.zarr.html` in `apps/demo-ext-tile`.
+
+## Neuroglancer Precomputed
+
+```ts
+import { fetchPrecomputedChunkedSource } from '@niivue/nv-ext-tile/precomputed'
+
+const source = await fetchPrecomputedChunkedSource(
+  'precomputed://https://bossdb-open-data.s3.amazonaws.com/iarpa_microns/minnie/minnie65/em',
+)
+await nv.loadChunkedVolume(source, { calMin: 86, calMax: 172 })
+// When done: source.dispose()
+```
+
+- **URLs:** `precomputed://` is dropped, `gs://bucket/path` reads through storage.googleapis.com and `s3://bucket/path` through the bucket's S3 endpoint; plain http(s) works as is. A gzipped `info` served without Content-Encoding is accepted.
+- **Storage:** unsharded chunk files and `neuroglancer_uint64_sharded_v1` shards (identity or murmurhash3_x86_128 hash, raw or gzip minishard indices and data), read over HTTP Range. Shard and minishard indices are cached; a missing shard, minishard entry or chunk file (404, or 403 from an anonymous S3 bucket) reads as zeros, as in Neuroglancer.
+- **Encodings:** `raw` (gzipped or not) for every scalar type but uint64, and `jpeg` / `png` for uint8 (1 or 3 channels, `channel` picks one). Images decode with `createImageBitmap` and an `OffscreenCanvas`; pass `decodeImage` where neither exists. Not yet: `compressed_segmentation`, `compresso`, `jxl`, and uint64 volumes (segmentations need their IDs relabelled first), each refused with a message.
+- **Levels:** every scale, finest first by voxel size; `scales: [i, ...]` streams a subset (dropping the finest caps the detail, and the finest picked sets the world grid). Spacing is the scale's `resolution` in micrometres (nm / 1000).
+- **Coordinates:** as a streamed OME-Zarr level, voxel `i` of each level sits at `i * spacing`. `source.voxelOffset` is the finest streamed scale's `voxel_offset`: a dataset voxel (as Neuroglancer shows it, in that scale's units) is local voxel + `voxelOffset`. Each scale's own `voxel_offset` is not applied, so scales register only when `voxel_offset * resolution` is the same for all of them (true of the MICrONS volumes).
+- **Reads:** decoded chunks are kept in a `cacheBytes` LRU (256 MiB, `source.chunkCache`); bricks that need the same chunk at once share one read, which is abandoned only once every brick waiting on it is aborted. Reads run on the calling thread (gzip and image decoding are the platform's, off the JS thread); there is no worker pool yet.
+
+Fixtures in `fixtures/precomputed/` are written by TensorStore (`generate.py`), so the reader is checked against Google's implementation of the format. Demo: `precomputed.html` in `apps/demo-ext-tile`.
 
 ## Without a bundler
 

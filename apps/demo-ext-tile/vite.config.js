@@ -15,6 +15,7 @@ export default defineConfig({
       input: [
         'index.html',
         'ome.zarr.html',
+        'precomputed.html',
         'range.html',
         'vox.block.pick.zarr.html',
       ],

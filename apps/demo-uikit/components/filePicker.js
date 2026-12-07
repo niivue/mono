@@ -12,6 +12,7 @@ export function mount({ nv, font, say }) {
   // Every load of a picked file; the teardown restore waits for them all, or a
   // slow one would land after it.
   const loads = []
+  let closed = false
   const pickers = new UIKitFilePickerOverlay(font, { cssUnits: true })
   pickers.addFilePicker({
     id: 'volume',
@@ -21,6 +22,8 @@ export function mount({ nv, font, say }) {
     width: 300,
     accept: acceptExtensions(['nii', 'nii.gz', 'mgz', 'nrrd', 'mha', 'mhd']),
     onPick: async ([file]) => {
+      // A chooser still open at teardown must not load over the restore.
+      if (closed) return
       const load = nv.loadVolumes([{ url: file, colormap: 'gray' }])
       loads.push(load)
       await load
@@ -32,6 +35,7 @@ export function mount({ nv, font, say }) {
   const unregister = nv.registerOverlayRenderer(controls)
   const detach = controls.attach(nv)
   return () => {
+    closed = true
     detach()
     unregister()
     controls.destroy()

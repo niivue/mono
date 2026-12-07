@@ -1153,11 +1153,13 @@ function createRangeChunkSource(source, decoded) {
     // so caching every resolved buffer here would leak the whole volume (OOM on
     // large levels).
     cache.set(request.chunkIndex, next)
-    next.finally(() => {
+    // then(drop, drop), not finally: finally's promise re-rejects unhandled.
+    const drop = () => {
       if (cache.get(request.chunkIndex) === next) {
         cache.delete(request.chunkIndex)
       }
-    })
+    }
+    next.then(drop, drop)
     // Stats bookkeeping only: the throttled HUD poll (~8 Hz) refreshes the panel,
     // matching the zarr path (createTrackedZarrFetch). A synchronous renderHud()
     // per request/settle would re-introduce the per-fetch DOM reflow jank.

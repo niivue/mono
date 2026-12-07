@@ -89,31 +89,42 @@ for (const select of [primaryDrag, secondaryDrag])
 
 // How to use each tool, shown under the toolbar instead of in option names.
 const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
-const CLICKS = 'Click to add points; click the first point to close.'
+const CLICKS =
+  'Click to add points; click the first point or double-click to close.'
+const SNAP = ' The edge snaps to image boundaries.'
+const ELLIPSE = BOX + ' With From center, start at the centre.'
+// Circles are square boxes unless From center makes the press the centre.
+const CIRCLE = 'Drag corner to corner; with From center, drag out the radius.'
 const TOOL_HINTS = {
   '': 'Drag to navigate. Pick a tool to annotate.',
   freehand: 'Drag to draw. Set Brush to 1 or less for a closed polygon.',
-  ellipse: BOX,
+  ellipse: ELLIPSE,
   rectangle: BOX,
-  circle: 'Drag out the radius.',
+  circle: CIRCLE,
   line: 'Drag from start to end.',
   arrow: 'Drag from the tail to the point.',
   spline: CLICKS,
-  livewire: CLICKS + ' The edge snaps to image boundaries.',
-  bidirectional: 'Drag along the long axis.',
-  text: 'Type the label text, then place it on a slice.',
-  measureEllipse: BOX,
+  livewire: CLICKS + SNAP,
+  bidirectional: 'Drag along the long axis; the short axis is added for you.',
+  text: 'Type the label text, then click a slice to place it.',
+  measureEllipse: ELLIPSE,
   measureRect: BOX,
-  measureCircle: 'Drag out the radius.',
+  measureCircle: CIRCLE,
   measureSpline: CLICKS,
-  measureLivewire: CLICKS,
+  measureLivewire: CLICKS + SNAP,
   measureLine: 'Drag from start to end.',
-  measureBidirectional: 'Drag along the long axis.',
+  measureBidirectional:
+    'Drag along the long axis; the short axis is added for you.',
   measurePoint: 'Click a point to read its value.',
   measureAngle: 'Click 3 points: arm, vertex, arm.',
   measureCobbAngle: 'Click 4 points: two lines.',
 }
-const FROM_CENTER_TOOLS = ['ellipse', 'circle', 'measureEllipse', 'measureCircle']
+const FROM_CENTER_TOOLS = [
+  'ellipse',
+  'circle',
+  'measureEllipse',
+  'measureCircle',
+]
 
 // Options that do not apply to the current tool are disabled, not hidden, so
 // the toolbar never shifts under the pointer.

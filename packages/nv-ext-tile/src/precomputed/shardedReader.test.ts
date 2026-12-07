@@ -103,4 +103,35 @@ describe('ShardedReader', () => {
     await expect(readB).rejects.toBeDefined()
     expect(signals[0].aborted).toBe(true)
   })
+  test('a cancelled index read that settles late is not cached', async () => {
+    // Two minishards per shard: keys 0 and 1 share shard 0.
+    const two = spec({ minishard_bits: 1, shard_bits: 8 })
+    const pending: ((v: Uint8Array) => void)[] = []
+    const reads: string[] = []
+    const io: PrecomputedIo = {
+      get: async () => undefined,
+      getRange: (path) => {
+        reads.push(path)
+        if (pending.length === 2) return Promise.resolve(new Uint8Array(0))
+        return new Promise((resolve) => pending.push(resolve))
+      },
+    }
+    const reader = new ShardedReader(io, '', two)
+    const a = new AbortController()
+    const stale = reader.read(0n, a.signal)
+    a.abort()
+    await expect(stale).rejects.toBeDefined()
+    const fresh = reader.read(0n)
+    await Promise.resolve()
+    pending[1](new Uint8Array(32))
+    await fresh
+    // The cancelled read now resolves with an index giving minishard 1 data.
+    const staleIndex = new Uint8Array(32)
+    new DataView(staleIndex.buffer).setBigUint64(24, 24n, true)
+    pending[0](staleIndex)
+    await new Promise((r) => setTimeout(r, 0))
+    reads.length = 0
+    await reader.read(1n).catch(() => {})
+    expect(reads).toEqual([])
+  })
 })

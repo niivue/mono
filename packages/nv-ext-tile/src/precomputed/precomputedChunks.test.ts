@@ -69,6 +69,18 @@ describe('decodeChunk', () => {
     ]).toEqual([5, 6, 7, 8])
   })
 
+  test('raw copies one channel rather than holding the whole chunk', async () => {
+    const s = scale({ chunkSize: [2, 2, 1], size: [2, 2, 1] })
+    const bytes = new Uint8Array(12)
+    const got = await decodeChunk(s, bytes, [2, 2, 1], {
+      dataType: 'uint8',
+      numChannels: 3,
+      channel: 1,
+      decodeImage: async () => new Uint8Array(),
+    })
+    expect(got.buffer.byteLength).toBe(4)
+  })
+
   test('raw refuses a chunk of the wrong size', async () => {
     const s = scale()
     await expect(

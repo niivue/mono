@@ -26,7 +26,13 @@ export function httpPrecomputedIo(
   fetch?: SlideFetch,
 ): PrecomputedIo {
   const f = slideFetch(fetch)
-  const url = (path: string): string => `${root}/${path}`
+  // GCS's XML endpoint sends CORS headers only when the bucket configures them
+  // (h01-release does not); the JSON API always does, as Neuroglancer uses.
+  const gcs = /^https:\/\/storage\.googleapis\.com\/([^/]+)\/?(.*)$/.exec(root)
+  const url = gcs
+    ? (path: string): string =>
+        `https://www.googleapis.com/storage/v1/b/${gcs[1]}/o/${encodeURIComponent(gcs[2] ? `${gcs[2]}/${path}` : path)}?alt=media`
+    : (path: string): string => `${root}/${path}`
   return {
     async get(path, signal) {
       const response = await f(url(path), { signal })

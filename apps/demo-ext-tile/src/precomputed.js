@@ -39,6 +39,12 @@ const DATASETS = {
     nm: [174857.28125 * 4, 137594.859375 * 4, 21075.5 * 40],
     window: [86, 172],
   },
+  h01: {
+    label: 'H01 human cortex EM (Google, 4 x 10^15 voxels)',
+    url: 'precomputed://gs://h01-release/data/20210601/4nm_raw',
+    nm: null,
+    window: null,
+  },
   carina: {
     label: 'Carina Nebula, Roman (45680 x 28406 RGB)',
     // Built by iiif-volumetric-server's to-precomputed; that server also serves a local copy at /precomputed/carina.

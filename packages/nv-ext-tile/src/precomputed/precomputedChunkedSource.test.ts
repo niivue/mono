@@ -460,3 +460,29 @@ describe('rgb', () => {
     ).toThrow('rgb needs 3 uint8 channels')
   })
 })
+
+test('gs:// reads through the GCS JSON API, which always sends CORS', async () => {
+  const served = server()
+  const urls: string[] = []
+  const gcs = async (url: string, init?: RequestInit): Promise<Response> => {
+    urls.push(url)
+    const m =
+      /^https:\/\/www\.googleapis\.com\/storage\/v1\/b\/b\/o\/(.+)\?alt=media$/.exec(
+        url,
+      )
+    return m
+      ? served.fetch(
+          `${ROOT}/${decodeURIComponent(m[1]).slice('p/'.length)}`,
+          init,
+        )
+      : new Response(null, { status: 404 })
+  }
+  const volume = await openPrecomputed('gs://b/p/sharded-u8', { fetch: gcs })
+  expect(urls[0]).toBe(
+    'https://www.googleapis.com/storage/v1/b/b/o/p%2Fsharded-u8%2Finfo?alt=media',
+  )
+  const brick = await precomputedChunkedSource(volume).fetchChunk(
+    fetchReq(0, [0, 0, 0], [2, 2, 2], 1),
+  )
+  expect(brick.length).toBe(8)
+})

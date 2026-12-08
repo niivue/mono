@@ -764,6 +764,7 @@ export const ANNOTATION_DEFAULTS: AnnotationConfig = {
   isClickToPlace: false,
   isDrawnFromCenter: false,
   isHandleGrab: false,
+  pressMode: 'auto',
   mergedGroups: null,
   isAreaGeometric: false,
   isErasing: false,

@@ -1,4 +1,4 @@
-import { type mat4, vec4 } from 'gl-matrix'
+import { type mat4, vec3, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationDelta } from '@/annotation/delta'
 import type { LivewireSlice } from '@/annotation/livewireSlice'
@@ -10,7 +10,10 @@ import {
   pointToSegmentDistance,
   polygonDistance,
 } from '@/annotation/pointInRing'
-import type { ShapeBoundsUpdate } from '@/annotation/selection'
+import {
+  getAnnotationSelection,
+  type ShapeBoundsUpdate,
+} from '@/annotation/selection'
 import {
   emitOrientationChange,
   emitPan2DChange,
@@ -189,6 +192,113 @@ function startResize(
   startAnnotationDrag(ctrl, evt)
 }
 
+// Edit mode: drag the just-selected annotation's body until pointer-up.
+function startMove(
+  ctrl: NiiVue,
+  evt: PointerEvent,
+  fromMM: [number, number, number],
+) {
+  const id = ctrl.model._annotationSelection?.annotationId
+  const ann = ctrl.model.annotations.find((a) => a.id === id)
+  if (!ann) return
+  const tile = ctrl.view?.screenSlices[ctrl.activeTileHit?.tileIndex ?? -1]
+  ctrl._moveGrab = {
+    ann,
+    fromMM,
+    plane:
+      tile?.planeNormal && tile.planePoint
+        ? [vec3.clone(tile.planeNormal), vec3.clone(tile.planePoint)]
+        : null,
+    original: structuredClone(ann),
+    pressXY: [evt.clientX, evt.clientY],
+    isIntact: ann.shape?.type !== 'text' && !Annotation.isAnnotationErased(ann),
+  }
+  startAnnotationDrag(ctrl, evt)
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+
+// Translate the grabbed annotation from its original by the in-plane step
+// from the press to the slice point under the pointer.
+function moveGrabTo(
+  ctrl: NiiVue,
+  grab: NonNullable<NiiVue['_moveGrab']>,
+  evt: PointerEvent,
+) {
+  if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
+  const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const tile = ctrl.view?.screenSlices[ctrl.activeTileHit.tileIndex]
+  const ltwh = tile?.leftTopWidthHeight
+  // The pointer ray meets the pressed slice's plane, not the current slice:
+  // a slice scrolled mid-drag (any alignment) must not move the shape.
+  const toMM =
+    moveHit &&
+    (grab.plane && tile?.mvpMatrix && ltwh
+      ? NVTransforms.intersectPlane(
+          // Clamped to the tile, as screenSlicePick.
+          clamp01((moveHit[0] - ltwh[0]) / ltwh[2]),
+          clamp01((moveHit[1] - ltwh[1]) / ltwh[3]),
+          tile.mvpMatrix,
+          ...grab.plane,
+        )
+      : (NVSliceLayout.screenSlicePick(
+          ctrl.view?.screenSlices ?? [],
+          ctrl.model,
+          moveHit[0],
+          moveHit[1],
+          ctrl.activeTileHit,
+        ) as [number, number, number] | null))
+  if (!toMM) return
+  // One step moves outline and anchor alike.
+  const d = [0, 1, 2].map((i) => toMM[i] - grab.fromMM[i])
+  const { x: dx, y: dy } = Annotation.mmToSlice2D(
+    d as [number, number, number],
+    ctrl._annotationSliceType,
+  )
+  const step = (p: AnnotationPoint) => ({ x: p.x + dx, y: p.y + dy })
+  const { ann, original } = grab
+  const s = original.shape
+  if (ann.shape && s) {
+    ann.shape.start = step(s.start)
+    ann.shape.end = step(s.end)
+    if (s.start2) ann.shape.start2 = step(s.start2)
+    if (s.end2) ann.shape.end2 = step(s.end2)
+  }
+  // Shifted curve vertices differ in the last bit from a redrawn outline,
+  // which would read as erased (losing exact ellipse stats and resize). A
+  // spline, livewire or angle has no outline to redraw.
+  const redrawn =
+    grab.isIntact && ann.shape && s
+      ? Annotation.generateShape(
+          s.type,
+          ann.shape.start,
+          ann.shape.end,
+          s.width ?? ann.style.strokeWidth,
+        )
+      : []
+  ann.polygons = redrawn.length
+    ? redrawn
+    : Annotation.mapPolygons(original.polygons, step)
+  // An imported shape without anchorMM gets one, or its inferred depth stays behind.
+  const a = Annotation.annotationAnchorMM(original)
+  if (a) ann.anchorMM = [a[0] + d[0], a[1] + d[1], a[2] + d[2]]
+  ctrl.model._annotationSelection = getAnnotationSelection(ann)
+  ctrl.drawScene()
+}
+
+// Re-measure an area measurement after its outline changed. Two-line lengths
+// and angles are set as the shape moves (they need its drawing plane).
+function remeasureArea(ctrl: NiiVue, ann: VectorAnnotation): void {
+  const vol = ctrl.model.getVolumes()[0]
+  if (!vol || !ann.shape || !Annotation.isMeasureTool(ann.shape.type)) return
+  ann.stats =
+    Annotation.computeAnnotationStats(
+      ann,
+      vol,
+      ctrl.model.annotation.isAreaGeometric,
+    ) ?? undefined
+}
+
 // Is `ann` on the slice `tile` shows, as the renderer decides; a tile with no
 // plane falls back to the pressed slice's position `depth`.
 function isOnTile(
@@ -269,6 +379,76 @@ function handleUnderPointer(
     }
   }
   return null
+}
+
+/**
+ * A press on the selected shape's handle starts a resize; on a shown shape it
+ * selects that shape. False when the press hits neither. `tool` limits a probe
+ * or text press to its own kind; null (pressMode 'edit') takes any shape.
+ */
+function selectUnderPress(
+  ctrl: NiiVue,
+  evt: PointerEvent,
+  pt2d: AnnotationPoint,
+  sliceType: number,
+  slicePosition: number,
+  tool: AnnotationTool | null,
+): boolean {
+  const tileIndex = ctrl.activeTileHit?.tileIndex ?? -1
+  const selTile = (ctrl.view?.screenSlices ?? [])[tileIndex]
+  const selTolerance = computeTolerance(ctrl.model, selTile?.planeNormal)
+  // Check control point hit on current selection, on this tile's plane and depth
+  if (ctrl.model._annotationSelection) {
+    const cpIdx = Annotation.hitTestControlPoint(
+      pt2d,
+      ctrl.model._annotationSelection.controlPoints,
+      2.0,
+    )
+    if (cpIdx >= 0) {
+      const ann = ctrl.model.annotations.find(
+        (a) => a.id === ctrl.model._annotationSelection?.annotationId,
+      )
+      // A probe or text lands on a region's handle, as anywhere inside it.
+      if (
+        ann?.shape &&
+        ann.sliceType === sliceType &&
+        isOnTile(ann, selTile, slicePosition, selTolerance) &&
+        isGrabbable(ctrl, ann) &&
+        (!tool || !isMarkTool(tool) || ann.shape.type === tool) &&
+        (ann.shape.type !== 'text' || isTextDrawn(ctrl, ann.id, tileIndex))
+      ) {
+        startResize(ctrl, evt, ann, cpIdx)
+        return true
+      }
+    }
+  }
+  // Hit-test existing shapes for selection: the selected one keeps its grab
+  // where shapes overlap, then the topmost (last drawn) wins.
+  const selectedId = ctrl.model._annotationSelection?.annotationId
+  const annotations = ctrl.model.annotations
+  const candidates = [
+    ...annotations.filter((a) => a.id === selectedId),
+    ...annotations.filter((a) => a.id !== selectedId).reverse(),
+  ]
+  for (const ann of candidates) {
+    // Freehand has no shape: only Edit (no tool) selects it, to delete.
+    if (!ann.shape && tool) continue
+    if (ann.sliceType !== sliceType) continue
+    // A probe or text lands inside a region; only its own kind selects.
+    if (tool && isMarkTool(tool) && ann.shape?.type !== tool) continue
+    if (!isGrabbable(ctrl, ann)) continue
+    if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
+    if (
+      ann.shape?.type === 'text'
+        ? isOnTextBox(ctrl, ann.id, tileIndex, evt)
+        : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
+    ) {
+      ctrl.model._annotationSelection = getAnnotationSelection(ann)
+      ctrl.drawScene()
+      return true
+    }
+  }
+  return false
 }
 
 // --- Legend label visibility ---------------------------------------------------
@@ -685,24 +865,6 @@ function updateShapePreview(
   ctrl.model._annotationPreview = preview
 }
 
-// The bounding box of the control points (for the stats-label anchor).
-function pointsBounds(pts: readonly AnnotationPoint[]): {
-  start: AnnotationPoint
-  end: AnnotationPoint
-} {
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (const p of pts) {
-    if (p.x < minX) minX = p.x
-    if (p.y < minY) minY = p.y
-    if (p.x > maxX) maxX = p.x
-    if (p.y > maxY) maxY = p.y
-  }
-  return { start: { x: minX, y: minY }, end: { x: maxX, y: maxY } }
-}
-
 // Close the in-progress contour into a committed annotation (>= 3 points).
 // Returns true when an annotation was created.
 function commitMultiClickContour(ctrl: NiiVue): boolean {
@@ -730,7 +892,7 @@ function commitMultiClickContour(ctrl: NiiVue): boolean {
       ctrl._annotationPolyAnchorMM,
       slice.depthVox,
     )
-  const bounds = pointsBounds(pts)
+  const bounds = Annotation.pointsBounds(pts)
   newAnn.shape = { type: cfg.tool, start: bounds.start, end: bounds.end }
   commitAnnotation(ctrl, newAnn)
   return true
@@ -1820,6 +1982,7 @@ export function resetDragState(ctrl: NiiVue): void {
   // A resize that pointerup did not finish (pointercancel, pinch, annotation
   // mode off) is reverted, as a cancel: pointerup alone records its undo step.
   ctrl._revertResize()
+  ctrl._revertMove()
   // Vector (annotation) stroke state.
   ctrl._annotation3DActive = false
   ctrl._annotation3DMMPath = []
@@ -2198,6 +2361,10 @@ export function initInteraction(ctrl: NiiVue): void {
     // tool, unless a raster pen or a multi-click shape is in progress.
     if (
       ctrl.model.annotation.isHandleGrab &&
+      !(
+        ctrl.model.annotation.isEnabled &&
+        ctrl.model.annotation.pressMode === 'add'
+      ) &&
       ctrl.activeTileHit &&
       !ctrl.activeTileHit.isRender &&
       evt.button === 0 &&
@@ -2246,6 +2413,18 @@ export function initInteraction(ctrl: NiiVue): void {
 
         const cfg = ctrl.model.annotation
         const tool = cfg.tool
+
+        // pressMode 'edit': a press selects or reshapes, whatever the tool, and never draws.
+        if (cfg.pressMode === 'edit' && !cfg.isErasing) {
+          if (
+            !selectUnderPress(ctrl, evt, pt2d, sliceType, slicePosition, null)
+          ) {
+            ctrl.model._annotationSelection = null
+            ctrl.drawScene()
+          } else if (ctrl._resizingControlPoint < 0)
+            startMove(ctrl, evt, mm as [number, number, number])
+          return
+        }
 
         // Multi-click contour tools (spline / livewire): each click drops a
         // control point; the contour is closed on double-click (see the dblclick
@@ -2372,57 +2551,11 @@ export function initInteraction(ctrl: NiiVue): void {
             startAnnotationDrag(ctrl, evt)
             return
           }
-          const selTolerance = computeTolerance(
-            ctrl.model,
-            selTile?.planeNormal,
+          if (
+            cfg.pressMode !== 'add' &&
+            selectUnderPress(ctrl, evt, pt2d, sliceType, slicePosition, tool)
           )
-          // Check control point hit on current selection, on this tile's plane and depth
-          if (ctrl.model._annotationSelection) {
-            const cpIdx = Annotation.hitTestControlPoint(
-              pt2d,
-              ctrl.model._annotationSelection.controlPoints,
-              2.0,
-            )
-            if (cpIdx >= 0) {
-              const ann = ctrl.model.annotations.find(
-                (a) => a.id === ctrl.model._annotationSelection?.annotationId,
-              )
-              // A probe or text lands on a region's handle, as anywhere inside it.
-              if (
-                ann?.shape &&
-                ann.sliceType === sliceType &&
-                isOnTile(ann, selTile, slicePosition, selTolerance) &&
-                isGrabbable(ctrl, ann) &&
-                (!isMarkTool(tool) || ann.shape.type === tool) &&
-                (ann.shape.type !== 'text' ||
-                  isTextDrawn(ctrl, ann.id, ctrl.activeTileHit.tileIndex))
-              ) {
-                startResize(ctrl, evt, ann, cpIdx)
-                return
-              }
-            }
-          }
-          // Hit-test existing shape annotations for selection
-          for (const ann of ctrl.model.annotations) {
-            if (!ann.shape) continue
-            if (ann.sliceType !== sliceType) continue
-            // A probe or text lands inside a region; only its own kind selects.
-            if (isMarkTool(tool) && ann.shape.type !== tool) continue
-            if (!isGrabbable(ctrl, ann)) continue
-            if (!isOnTile(ann, selTile, slicePosition, selTolerance)) continue
-            if (
-              ann.shape.type === 'text'
-                ? isOnTextBox(ctrl, ann.id, ctrl.activeTileHit.tileIndex, evt)
-                : Annotation.hitTestAnnotationPolygon(pt2d, ann) !== -1
-            ) {
-              ctrl.model._annotationSelection = {
-                annotationId: ann.id,
-                controlPoints: Annotation.getControlPoints(ann.shape),
-              }
-              ctrl.drawScene()
-              return
-            }
-          }
+            return
           // No selection hit — clear selection and start a new shape.
           ctrl.model._annotationSelection = null
           if (isRefused) {
@@ -2539,6 +2672,39 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
+      // A tap that selected a shape jitters by a pixel or so: not a move.
+      const press = ctrl._moveGrab?.pressXY
+      if (
+        press &&
+        Math.hypot(evt.clientX - press[0], evt.clientY - press[1]) <= CLICK_PX
+      )
+        ctrl._revertMove()
+      const grab = ctrl._moveGrab
+      ctrl._moveGrab = null
+      // A delete, undo or replace during the drag drops the grabbed shape.
+      if (grab && ctrl.model.annotations.includes(grab.ann)) {
+        // The release can land past the last pointermove.
+        moveGrabTo(ctrl, grab, evt)
+        const { ann, original } = grab
+        // A move shifts every vertex alike, so the first one tells; none = a click.
+        // Text placed without polygons moves only its shape.
+        const at = ann.polygons[0]?.outer[0] ?? ann.shape?.start
+        const was = original.polygons[0]?.outer[0] ?? original.shape?.start
+        if (at?.x !== was?.x || at?.y !== was?.y) {
+          remeasureArea(ctrl, ann)
+          // The undo stack clones each step on push.
+          ctrl._annotationUndoStack.push(
+            ctrl.model.annotations.map((a) => (a === ann ? original : a)),
+          )
+          ctrl.emit('annotationChanged', {
+            action: 'move',
+            added: [],
+            updated: [ann.id],
+            removed: [],
+          })
+        }
+        ctrl.drawScene()
+      }
       // Finalize resize on mouse-up
       if (ctrl._resizingControlPoint >= 0) {
         const sel = ctrl.model._annotationSelection
@@ -2547,21 +2713,8 @@ export function initInteraction(ctrl: NiiVue): void {
         // and records no step.
         if (sel && ann?.polygons !== ctrl._resizeOriginalShape?.polygons) {
           if (ann?.shape) {
-            // The last move already set the polygons and control points (and
-            // a two-line shape's stats, which need its drawing plane).
-            if (
-              Annotation.isMeasureTool(ann.shape.type) &&
-              !Annotation.isTwoLineShape(ann.shape.type)
-            ) {
-              const vol = ctrl.model.getVolumes()[0]
-              if (vol)
-                ann.stats =
-                  Annotation.computeAnnotationStats(
-                    ann,
-                    vol,
-                    ctrl.model.annotation.isAreaGeometric,
-                  ) ?? undefined
-            }
+            // The last move already set the polygons and control points.
+            remeasureArea(ctrl, ann)
             if (ctrl._resizeUndoSnapshot)
               ctrl._annotationUndoStack.push(ctrl._resizeUndoSnapshot)
             ctrl.emit('annotationChanged', {
@@ -3021,6 +3174,11 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
+    const grab = ctrl._moveGrab
+    if (grab && ctrl.model.annotations.includes(grab.ann)) {
+      moveGrabTo(ctrl, grab, evt)
+      return
+    }
     // Annotation resize drag (also isHandleGrab with annotation mode off)
     if (
       ctrl._resizingControlPoint >= 0 &&
@@ -3170,10 +3328,10 @@ export function initInteraction(ctrl: NiiVue): void {
                 // polygon beyond that is not clipped, and an annotation with
                 // none clipped keeps its identity, so the commit does not
                 // re-measure it (#486).
-                const reach = pointsBounds(ctrl._annotationBrushPath)
+                const reach = Annotation.pointsBounds(ctrl._annotationBrushPath)
                 const r = cfg.brushRadius
                 const isOutOfReach = (ring: readonly AnnotationPoint[]) => {
-                  const b = pointsBounds(ring)
+                  const b = Annotation.pointsBounds(ring)
                   return (
                     b.start.x > reach.end.x + r ||
                     b.end.x < reach.start.x - r ||

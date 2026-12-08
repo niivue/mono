@@ -388,6 +388,7 @@ annotations.
 | `add` | `addAnnotation` |
 | `replace` | `replaceAnnotations` |
 | `resize` | a handle drag |
+| `move` | a body drag (`annotationPressMode` `'edit'`) |
 | `erase` | an eraser stroke |
 | `text` | `setAnnotationText` |
 | `delete` | `removeAnnotation`, `removeAnnotations` |

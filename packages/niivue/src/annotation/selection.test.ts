@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { PolygonWithHoles, VectorAnnotation } from '@/NVTypes'
 import {
+  boundsCorners,
   getAnnotationSelection,
   getControlPoints,
   hitTestControlPoint,
@@ -381,5 +382,20 @@ describe('resizePolygons', () => {
     expect(
       resizePolygons('rectangle', box(0, 0, 10, 10), box(0, 0, 0, 10), []),
     ).toBeNull()
+  })
+})
+
+describe('boundsCorners', () => {
+  test('bounds a stroke too long to spread into Math.min', () => {
+    const outer = Array.from({ length: 1_000_000 }, (_unused, i) => ({
+      x: i % 1000,
+      y: Math.floor(i / 1000),
+    }))
+    expect(boundsCorners([{ outer, holes: [] }])).toEqual([
+      { x: 0, y: 0 },
+      { x: 999, y: 0 },
+      { x: 999, y: 999 },
+      { x: 0, y: 999 },
+    ])
   })
 })

@@ -55,6 +55,7 @@ export function mount({ nv, font, say }) {
     isEnabled: nv.annotationIsEnabled,
     isErasing: nv.annotationIsErasing,
     isHandleGrab: nv.annotationIsHandleGrab,
+    pressMode: nv.annotationPressMode,
   }
   // Shapes drawn over existing ones stay, with their undo history, as the user's
   // work; shapes drawn on an empty scene with no undo or redo steps are a
@@ -72,8 +73,15 @@ export function mount({ nv, font, say }) {
     nv.annotationIsEnabled = mode !== 'edit'
     nv.annotationIsErasing = mode === 'eraser'
     nv.annotationIsHandleGrab = mode === 'edit'
+    // A loaded document can carry 'edit' or 'add'; these modes need the default.
+    nv.annotationPressMode = 'auto'
     if (isTool) nv.annotationTool = mode
-    const { rows, hint } = MODES[mode]
+    showMode(mode)
+  }
+  // A document's mode the palette lacks shows unpicked, its behaviour kept.
+  const showMode = (mode) => {
+    const known = MODES[mode]
+    const rows = known?.rows ?? []
     palette.update({
       tool: mode,
       colors: rows.includes('colors') ? ROWS.colors : [],
@@ -83,12 +91,35 @@ export function mount({ nv, font, say }) {
           ? ROWS.eraseWidths
           : ROWS.widths,
     })
-    say(hint ?? `${MODES[mode].label}: drag on a slice; Esc cancels`)
+    say(
+      !known
+        ? mode === 'off'
+          ? 'annotations off: pick a mode'
+          : `${mode} (from the document): pick a mode to change it`
+        : (known.hint ?? `${known.label}: drag on a slice; Esc cancels`),
+    )
   }
   // A loaded document owns the annotations and their settings: teardown must
-  // not overwrite them.
+  // not overwrite them, and the palette shows them until the user picks a mode.
   ctx.on('documentLoaded', () => {
     isDocumentLoaded = true
+    // NiiVue erases and draws only with annotation mode on; with it off,
+    // Edit is the handle grab this palette's Edit sets.
+    showMode(
+      nv.annotationIsEnabled
+        ? nv.annotationIsErasing
+          ? 'eraser'
+          : nv.annotationPressMode === 'edit'
+            ? 'edit'
+            : nv.annotationTool
+        : nv.annotationIsHandleGrab
+          ? 'edit'
+          : 'off',
+    )
+    palette.update({
+      color: String(nv.annotationActiveLabel),
+      width: String(nv.annotationBrushRadius),
+    })
   })
   // Handles show on the selected shape only, and with drawing off a click does
   // not select: Edit selects the shape under the click itself.
@@ -144,6 +175,7 @@ export function mount({ nv, font, say }) {
     nv.annotationIsEnabled = initial.isEnabled
     nv.annotationIsErasing = initial.isErasing
     nv.annotationIsHandleGrab = initial.isHandleGrab
+    nv.annotationPressMode = initial.pressMode
     nv.annotationTool = initial.tool
     nv.annotationActiveLabel = initial.label
     nv.annotationStyle = initial.style

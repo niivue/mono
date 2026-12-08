@@ -7,99 +7,250 @@
     <title>NiiVue Vector Annotations</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
+    <style>
+      /* --ink is the active label's colour (set from JS). */
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+      }
+      /* Its own row, so switching tools does not resize the canvas. */
+      #toolOptions {
+        order: 1;
+        flex-basis: 100%;
+        min-height: 30px;
+      }
+      #toolOptions,
+      .group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+      }
+      /* Beats the display .group gives these elements. */
+      [hidden] {
+        display: none !important;
+      }
+      header label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+      #toolSelect {
+        width: 220px;
+        font-weight: 600;
+        border-color: var(--ink);
+      }
+      input[type='range'] {
+        width: 72px;
+      }
+      #fillOpacity,
+      #strokeWidth,
+      #brushRadius {
+        accent-color: var(--ink);
+      }
+      output {
+        min-width: 2.6em;
+        color: var(--nv-text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      #selStats:empty {
+        display: none;
+      }
+      #labelSwatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--ink);
+      }
+      #viewMenu {
+        position: relative;
+        margin-left: auto;
+      }
+      #viewMenu summary {
+        cursor: pointer;
+      }
+      #viewMenu .menu {
+        position: absolute;
+        right: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 4px 10px;
+        background: var(--nv-surface);
+        border: 1px solid var(--nv-border);
+        border-radius: var(--nv-radius);
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 2em;
+      }
+      /* One line each, so hovering a control never shifts the canvas. */
+      footer > * {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    </style>
   </head>
   <body>
     <header>
-      <label for="toolSelect">Mode</label>
-      <select id="toolSelect" title="One mode at a time: navigate, edit handles, erase, or draw with one tool">
-        <option value="" selected>None (navigate)</option>
-        <option value="select">Select / edit</option>
-        <option value="eraser">Eraser</option>
-        <optgroup label="Shapes">
+      <select id="toolSelect" aria-label="Tool" title="What a left drag on a 2D slice does. Esc cancels a half-drawn shape, then deselects, then returns to navigating.">
+        <optgroup id="navGroup" label="Navigate">
+          <option value="nav:8" selected>Move crosshair</option>
+          <option value="nav:3">Pan</option>
+          <option value="nav:4">Zoom</option>
+          <option value="nav:9">Window/level</option>
+          <option value="nav:1">Contrast (box)</option>
+          <option value="nav:11">Scroll slices</option>
+        </optgroup>
+        <optgroup label="Edit">
+          <option value="select">Select and move shapes</option>
+          <option value="erase">Erase</option>
+        </optgroup>
+        <optgroup label="Draw">
           <option value="freehand">Freehand</option>
           <option value="ellipse">Ellipse</option>
           <option value="rectangle">Rectangle</option>
           <option value="circle">Circle</option>
           <option value="line">Line</option>
           <option value="arrow">Arrow</option>
-          <option value="spline">Spline (clicks)</option>
-          <option value="livewire">Livewire (clicks)</option>
-          <option value="bidirectional">Bidirectional</option>
+          <option value="spline">Spline</option>
+          <option value="livewire">Livewire (snaps to edges)</option>
+          <option value="bidirectional">Bidirectional (long and short axis)</option>
           <option value="text">Text</option>
         </optgroup>
-        <optgroup label="Measurements">
+        <optgroup label="Measure (shows size and intensity)">
           <option value="measureEllipse">Ellipse ROI</option>
-          <option value="measureRect">Rect ROI</option>
+          <option value="measureRect">Rectangle ROI</option>
           <option value="measureCircle">Circle ROI</option>
-          <option value="measureSpline">Spline ROI (clicks)</option>
-          <option value="measureLivewire">Livewire ROI (clicks)</option>
+          <option value="measureSpline">Spline ROI</option>
+          <option value="measureLivewire">Livewire ROI (snaps to edges)</option>
           <option value="measureLine">Length</option>
-          <option value="measureBidirectional">Bidirectional</option>
-          <option value="measurePoint">Probe (click)</option>
-          <option value="measureAngle">Angle (3 clicks)</option>
-          <option value="measureCobbAngle">Cobb angle (4 clicks)</option>
+          <option value="measureBidirectional">Bidirectional (long and short axis)</option>
+          <option value="measurePoint">Probe (point value)</option>
+          <option value="measureAngle">Angle</option>
+          <option value="measureCobbAngle">Cobb angle</option>
         </optgroup>
       </select>
-      <span id="modeHint"></span>
-      <span data-control="text" title="Type the text first, then click a slice to place it"><input id="textInput" placeholder="Text" size="10" aria-label="Text"/></span>
-      <span data-control="place">
-        <label for="clickPlaceCheck" title="Click start, click end, as OHIF; a click near a spline's first point closes it">Click to place</label>
-        <input type="checkbox" id="clickPlaceCheck"/>
+
+      <!-- Only the current tool's options show; the strip keeps its height. -->
+      <span id="toolOptions">
+        <span id="shapeOptions" class="group">
+          <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. A merged measurement is measured again.">Label
+            <select id="labelSelect">
+              <option value="1" selected>1 Red</option>
+              <option value="2">2 Green</option>
+              <option value="3">3 Blue</option>
+              <option value="4">4 Yellow</option>
+            </select>
+            <span id="labelSwatch" aria-hidden="true"></span>
+          </label>
+          <label title="Fill opacity of new closed shapes">Fill
+            <input type="range" min="0" value="30" max="100" id="fillOpacity" />
+            <output id="fillLabel" for="fillOpacity">30%</output>
+          </label>
+          <label title="Outline width of new shapes, in screen pixels (also the arrowhead and dot size)">Line width
+            <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
+            <output id="strokeLabel" for="strokeWidth">2.0</output>
+          </label>
+          <label title="What a Text tool click places">Text <input type="text" id="textInput" placeholder="Text to place" size="12" /></label>
+          <label title="Click the start, then the end, instead of dragging (dragging still works). A click on the first point closes a spline or livewire.">
+            <input type="checkbox" id="clickPlaceCheck" /> Click to place
+          </label>
+          <label title="Ellipses and circles start at the center instead of a corner">
+            <input type="checkbox" id="fromCenterCheck" /> Start at center
+          </label>
+        </span>
+          <label title="Press an existing shape's corner or point and drag it to reshape it while navigating, without switching to Select.">
+            <input type="checkbox" id="handleGrabCheck" /> Reshape handles
+          </label>
+        <label title="Brush radius in mm, for Freehand and Erase. At 1 or below, Freehand draws a closed polygon.">Brush (mm)
+          <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
+          <output id="brushLabel" for="brushRadius">2.0</output>
+        </label>
+        <span id="selectedPanel" class="group">
+          <select id="shapeList" aria-label="Selected shape" title="Every annotation. Picking one selects it and moves the slices to it."></select>
+          <span id="selEdit" class="group" hidden>
+            <label title="Change this shape's label and color">Label
+              <select id="selLabel"></select>
+            </label>
+            <label id="selFillRow" title="Fill opacity of this shape">Fill
+              <input type="range" min="0" max="100" id="selFill" />
+            </label>
+            <label title="Outline width of this shape, in screen pixels">Line width
+              <input type="range" min="0" max="6" step="0.5" id="selStroke" />
+            </label>
+            <label title="A note shown beside the shape (a Text shape's text)"><span id="selTextName">Note</span>
+              <input type="text" id="selText" placeholder="optional" size="12" />
+            </label>
+            <button type="button" id="selDelete" title="Delete this shape (Delete key). Ctrl+Z brings it back.">Delete</button>
+            <output id="selStats"></output>
+          </span>
+        </span>
       </span>
-      <span data-control="center">
-        <label for="fromCenterCheck" title="Ellipse and circle grow from their centre, as OHIF">From center</label>
-        <input type="checkbox" id="fromCenterCheck"/>
+
+      <span class="group">
+        <button type="button" id="undoBtn" title="Undo the last annotation change (Ctrl+Z / ⌘Z). View and contrast changes are not undone.">Undo</button>
+        <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z, Ctrl+Y / ⌘⇧Z)">Redo</button>
+        <button type="button" id="clearBtn" title="Delete every annotation. Asks first; this cannot be undone.">Clear all…</button>
       </span>
-      <span data-control="label" title="Label (color) for the next shape">
-        <label for="labelSelect">Label</label>
-        <select id="labelSelect">
-          <option value="1" selected>1 (Red)</option>
-          <option value="2">2 (Green)</option>
-          <option value="3">3 (Blue)</option>
-          <option value="4">4 (Yellow)</option>
-        </select>
+      <span class="group">
+        <button type="button" id="loadBtn" title="Open a saved scene and annotations (.nvd)">Open…</button>
+        <button type="button" id="saveBtn" title="Download the scene and annotations as annotations.nvd">Save…</button>
+        <input type="file" id="loadFile" accept=".nvd" hidden />
       </span>
-      <span data-control="brush" title="Drag to set the freehand and eraser brush radius in mm; other tools ignore it">
-        <label for="brushRadius">Brush</label>
-        <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
-        <span id="brushLabel">2.0</span>
-      </span>
-      <span data-control="fill" title="Drag to set the fill opacity of closed shapes; open shapes have no fill">
-        <label for="fillOpacity">Fill</label>
-        <input type="range" min="0" value="30" max="100" id="fillOpacity" />
-      </span>
-      <span data-control="stroke" title="Drag to set the outline width in pixels">
-        <label for="strokeWidth">Stroke</label>
-        <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
-      </span>
-      &nbsp;
-      <label for="primaryDrag" title="Pointer drags outside a drawing mode; in a drawing mode a left drag on a 2D slice draws instead">Left drag</label>
-      <select id="primaryDrag"></select>
-      &nbsp;
-      <label for="secondaryDrag" title="On 2D slices; a right drag on the 3D render turns the clip plane">Right drag</label>
-      <select id="secondaryDrag"></select>
-      &nbsp;
-      <button type="button" id="undoBtn" title="Click to undo the last shape change">Undo</button>
-      <button type="button" id="redoBtn" title="Click to redo the last undone change">Redo</button>
-      <button type="button" id="clearBtn" title="Remove every shape; this also empties the undo history">Clear</button>
-      &nbsp;
-      <label for="show3dCheck" title="Check to draw shapes on the 3D render too">Show in 3D</label>
-      <input type="checkbox" id="show3dCheck"/>
-      &nbsp;
-      <label for="volOpacity" title="Drag to fade the volume so shapes stand out">Vol Opacity</label>
-      <input type="range" min="0" value="100" max="100" id="volOpacity" />
-      &nbsp;
-      <button type="button" id="saveBtn" title="Download the volume and shapes as one .nvd document">Save Doc</button>
-      <button type="button" id="loadBtn" title="Open a saved .nvd document, shapes included">Load Doc</button>
-      <input type="file" id="loadFile" accept=".nvd" style="display:none" />
-      &nbsp;
-      <label for="webgpuCheck" title="Check to render with WebGPU, uncheck for WebGL2">WebGPU</label>
-      <input type="checkbox" id="webgpuCheck"/>
+      <details id="viewMenu">
+        <summary title="Display and mouse settings">View</summary>
+        <span class="menu">
+          <label title="Which views the canvas shows">Layout
+            <select id="sliceType">
+              <option value="0">Axial</option>
+              <option value="1">Coronal</option>
+              <option value="2">Sagittal</option>
+              <option value="4">Render</option>
+              <option value="3" selected>A+C+S+R</option>
+              <option value="5">Graph only</option>
+            </select>
+          </label>
+          <label title="Show the crosshair lines">
+            <input type="checkbox" id="crosshairCheck" /> Crosshair
+          </label>
+          <label title="Also draw annotations in the 3D render">
+            <input type="checkbox" id="show3dCheck" /> Show in 3D
+          </label>
+          <label title="Opacity of the image volume (annotations stay visible)">Image
+            <input type="range" min="0" value="100" max="100" id="volOpacity" />
+            <output id="volLabel" for="volOpacity">100%</output>
+          </label>
+          <label title="On 2D slices, whatever the tool. A right drag on the 3D render turns the clip plane.">Right drag
+            <select id="secondaryDrag"></select>
+          </label>
+          <label title="Page colours: follow the system, or force light or dark">Theme
+            <select id="themeSelect">
+              <option value="">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label title="Restarts the viewer with the WebGPU renderer">
+            <input type="checkbox" id="webgpuCheck" /> WebGPU renderer
+          </label>
+        </span>
+      </details>
     </header>
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">Annotations&nbsp;</footer>
+    <footer>
+      <output id="toolHint" for="toolSelect"></output>
+      <span id="location">Annotations&nbsp;</span>
+    </footer>
     <script type="module" src="annotations.js"></script>
   </body>
 </html>

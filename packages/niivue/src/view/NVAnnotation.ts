@@ -5,6 +5,7 @@ import {
   type TextLabelStyle,
 } from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
+import { boundsCorners } from '@/annotation/selection'
 import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
   annotationAnchorMM,
@@ -101,7 +102,9 @@ function buildBrushCursor(
   if (!cursor) return
   const cfg = model.annotation
   if (!cfg.isEnabled) return
-  if (cfg.tool !== 'freehand') return
+  // Erasing is a brush stroke whatever the tool; Edit draws nothing.
+  if (!cfg.isErasing && (cfg.tool !== 'freehand' || cfg.pressMode === 'edit'))
+    return
   const radius = cfg.brushRadius
   if (radius <= 0) return
 
@@ -167,7 +170,7 @@ function buildSelectionHandles(
   const sel = model._annotationSelection
   if (!sel) return startOffset
   const ann = model.annotations.find((a) => a.id === sel.annotationId)
-  if (!ann?.shape || model.annotationIsHidden?.(ann)) return startOffset
+  if (!ann || model.annotationIsHidden?.(ann)) return startOffset
   const handleSize = 4 * dpr // canvas pixels
   let offset = startOffset
   const anchor = annotationAnchorMM(ann)
@@ -181,7 +184,7 @@ function buildSelectionHandles(
     if (!isOnSlice(anchor, pn, pp, computeTolerance(model, pn))) continue
     // A text box panned out of its tile is hidden (see projection): so are its handles.
     if (
-      ann.shape.type === 'text' &&
+      ann.shape?.type === 'text' &&
       !model._persistedAnnotationScreenShapes.some(
         (s) => s.id === ann.id && s.tileIndex === tileIndex,
       )
@@ -189,7 +192,8 @@ function buildSelectionHandles(
       continue
 
     // Project control points to canvas using plane-aware depth
-    const cpCanvas: [number, number][] = sel.controlPoints.map((cp) => {
+    const marks = ann.shape ? sel.controlPoints : boundsCorners(ann.polygons)
+    const cpCanvas: [number, number][] = marks.map((cp) => {
       const mm = slice2DToMMOnPlane(cp, ann.sliceType, pn, pp)
       return projectMMToCanvas(mm, mvp, ltwh)
     })

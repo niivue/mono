@@ -439,6 +439,12 @@ export const SETTINGS: readonly Setting[] = [
     'annotationIsHandleGrab',
     'Whether a press on any shape handle drags it, whatever the tool.',
   ),
+  setting(
+    'annotationPressMode',
+    'choice',
+    'What a press with a shape tool does: auto (select a shape under it, else draw), add (always draw), or edit (select or reshape, never draw).',
+    { values: ['auto', 'add', 'edit'] },
+  ),
   bool(
     'annotationIsVisibleIn3D',
     'Whether annotations are drawn in the render.',

@@ -24,6 +24,8 @@ import {
   getControlPoints,
   hitTestControlPoint,
   isTwoLineShape,
+  mapPolygons,
+  pointsBounds,
   resizePolygons,
   updateShapeBounds,
 } from './selection'
@@ -35,6 +37,7 @@ import {
   generateSplineFromPoints,
   isAnnotationErased,
   isBoxTool,
+  isCircleTool,
 } from './shapes'
 import {
   annotationAnchorMM,
@@ -75,7 +78,9 @@ export {
   isTwoLineShape,
   livewireBacktrack,
   livewireFieldScissors,
+  mapPolygons,
   mmToSlice2D,
+  pointsBounds,
   resizePolygons,
   shapeAngle,
   slice2DToGrid,
@@ -278,6 +283,7 @@ function mergeAnnotations(
 ): VectorAnnotation[] {
   const result: VectorAnnotation[] = []
   let mergedPolygons: PolygonWithHoles[] = [...newAnnotation.polygons]
+  let isUnioned = false
 
   for (const ann of existing) {
     // Another slice or group: pass through
@@ -312,6 +318,7 @@ function mergeAnnotations(
       if (overlaps) {
         mergedPolygons.push(...ann.polygons)
         mergedPolygons = _clipperUnion(mergedPolygons)
+        isUnioned = true
       } else {
         result.push(ann)
       }
@@ -342,7 +349,29 @@ function mergeAnnotations(
   }
 
   if (mergedPolygons.length > 0) {
-    result.push({ ...newAnnotation, polygons: mergedPolygons })
+    // A union is not the last piece drawn. A box shape's handles are refitted
+    // to the outline (a resize then scales it as an erased shape), and an
+    // area measurement stays one so its stats are recomputed (circles become
+    // ellipses); any other shape becomes freehand.
+    let { shape } = newAnnotation
+    if (isUnioned)
+      shape =
+        shape &&
+        (isBoxTool(shape.type) ||
+          shape.type === 'measureSpline' ||
+          shape.type === 'measureLivewire')
+          ? {
+              ...shape,
+              // A union of circles is not square: resize it as an ellipse.
+              type: isCircleTool(shape.type)
+                ? shape.type === 'circle'
+                  ? 'ellipse'
+                  : 'measureEllipse'
+                : shape.type,
+              ...pointsBounds(mergedPolygons.flatMap((p) => p.outer)),
+            }
+          : undefined
+    result.push({ ...newAnnotation, polygons: mergedPolygons, shape })
   }
 
   return result

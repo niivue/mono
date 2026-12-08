@@ -145,6 +145,7 @@ export type {
   AnnotationScreenShape,
   AnnotationStats,
   AnnotationStyle,
+  AnnotationPressMode,
   AnnotationTool,
   BackendType,
   CanvasViewport,

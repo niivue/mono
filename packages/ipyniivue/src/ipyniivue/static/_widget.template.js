@@ -33,6 +33,7 @@ const PROPS_RW = [
   ["annotationIsHandleGrab", "annotation_is_handle_grab"],
   ["annotationIsVisibleIn3D", "annotation_is_visible_in_3d"],
   ["annotationMergedGroups", "annotation_merged_groups"],
+  ["annotationPressMode", "annotation_press_mode"],
   ["annotationTool", "annotation_tool"],
   ["azimuth", "azimuth"],
   ["backgroundColor", "background_color"],

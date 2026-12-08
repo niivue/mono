@@ -50,6 +50,36 @@ describe('storeAnnotation', () => {
     expect(stored[0]?.id).toBe('second')
   })
 
+  test("a union's shape bounds fit the union, not the last piece", () => {
+    const rect = (id: string, min: number, max: number) => ({
+      ...square(id, min, max),
+      shape: {
+        type: 'rectangle' as const,
+        start: { x: min, y: min },
+        end: { x: max, y: max },
+      },
+    })
+    const merged = storeAnnotation([rect('outer', 0, 10)], rect('inner', 4, 6))
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.shape).toMatchObject({
+      type: 'rectangle',
+      start: { x: 0, y: 0 },
+      end: { x: 10, y: 10 },
+    })
+    const line = (id: string, y: number) => ({
+      ...square(id, 0, 10),
+      shape: {
+        type: 'line' as const,
+        start: { x: 0, y },
+        end: { x: 10, y },
+      },
+    })
+    const lines = storeAnnotation([line('a', 2)], line('b', 8))
+    expect(lines[0]?.shape).toBeUndefined()
+    const apart = storeAnnotation([rect('a', 0, 2)], rect('b', 5, 6))
+    expect(apart.map((a) => a.shape?.type)).toEqual(['rectangle', 'rectangle'])
+  })
+
   test('never merges a probe, placed or existing', () => {
     const probe = {
       ...square('probe', 4, 6),

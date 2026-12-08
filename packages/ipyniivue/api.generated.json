@@ -128,6 +128,22 @@
       "doc": "See {@link AnnotationConfig.mergedGroups}."
     },
     {
+      "jsName": "annotationPressMode",
+      "pyName": "annotation_press_mode",
+      "tsType": "AnnotationPressMode",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "auto",
+          "add",
+          "edit"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "See {@link AnnotationConfig.pressMode}."
+    },
+    {
       "jsName": "annotationTool",
       "pyName": "annotation_tool",
       "tsType": "AnnotationTool",

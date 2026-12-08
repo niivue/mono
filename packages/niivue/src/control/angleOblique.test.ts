@@ -5,6 +5,7 @@ import { generateShape } from '@/annotation/index'
 import { buildScissorsCost } from '@/annotation/livewire'
 import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
+import type { AnnotationPressMode } from '@/NVTypes'
 import * as Layout from '@/view/NVSliceLayout'
 import { initInteraction } from './interactions'
 
@@ -198,6 +199,32 @@ test('cancelAnnotationInProgress ends a bidirectional drag', () =>
     nv._eventListeners.pointerup?.(at(70) as never)
     expect(nv.annotations).toHaveLength(0)
     expect(nv.isAnnotationInProgress).toBe(false)
+  }))
+
+// Review of #949: Esc in the demo calls cancelAnnotationInProgress, which must
+// end a secondary-drag angle arm as NiiVue's own Esc does.
+test('cancelAnnotationInProgress ends a secondary-drag angle', () =>
+  withStubs(() => {
+    const nv = controller('rectangle')
+    nv.model.interaction.secondaryDragMode = DRAG_MODE.angle
+    const at = (x: number) => ({
+      button: 2,
+      buttons: 2,
+      pointerType: 'mouse',
+      pointerId: 1,
+      detail: 1,
+      clientX: x,
+      clientY: 50,
+      shiftKey: false,
+      preventDefault() {},
+    })
+    point = [0, 0, 0]
+    nv._eventListeners.pointerdown?.(at(50) as never)
+    point = [20, 0, 0]
+    nv._eventListeners.pointermove?.(at(70) as never)
+    expect(nv.isAnnotationInProgress).toBe(true)
+    expect(nv.cancelAnnotationInProgress()).toBe(true)
+    expect(nv.isDragging).toBe(false)
   }))
 
 // Review of #834: a resize records its undo step on release, so cancelling
@@ -885,4 +912,149 @@ test('the eraser removes a text note that has no polygons', () =>
     nv.model.annotation.brushRadius = 2
     drag(nv, [1, 3, 0], [3, 3, 0])
     expect(nv.annotations).toHaveLength(0)
+  }))
+
+// Press modes, over rectangle 'old' (5..9); the rectangle tool places by clicks.
+function rect(id: string, min: number, max: number) {
+  const [a, b] = [
+    { x: min, y: min },
+    { x: max, y: max },
+  ]
+  return {
+    id,
+    label: 1,
+    group: '',
+    sliceType: 0,
+    slicePosition: 0,
+    polygons: [
+      { outer: [a, { x: max, y: min }, b, { x: min, y: max }], holes: [] },
+    ],
+    style: {
+      fillColor: [1, 0, 0, 0.5],
+      strokeColor: [1, 0, 0, 1],
+      strokeWidth: 1,
+    },
+    shape: { type: 'rectangle', start: a, end: b },
+  } as never
+}
+function withPressMode(
+  mode: AnnotationPressMode,
+  run: (nv: NiiVue) => void,
+  isFreehand = false,
+) {
+  withStubs(() => {
+    const nv = controller('rectangle')
+    nv.model.annotation.pressMode = mode
+    const old = rect('old', 5, 9) as { shape?: unknown }
+    if (isFreehand) delete old.shape
+    nv.model.annotations.push(old as never)
+    run(nv)
+  })
+}
+
+test("pressMode 'auto' selects a shape under a press, not a freehand stroke", () => {
+  withPressMode('auto', (nv) => {
+    press(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+    expect(nv.annotations).toHaveLength(1)
+  })
+  withPressMode(
+    'auto',
+    (nv) => {
+      press(nv, [7, 7, 0])
+      expect(nv.selectedAnnotation).toBeNull()
+    },
+    true,
+  )
+})
+
+test("pressMode 'add': a new shape starts and ends inside another", () =>
+  withPressMode('add', (nv) => {
+    press(nv, [6, 6, 0])
+    press(nv, [8, 8, 0])
+    expect(nv.annotations).toHaveLength(2)
+  }))
+
+test("pressMode 'edit': a press selects any shape, never draws, and a click records nothing", () => {
+  withPressMode('edit', (nv) => {
+    nv.model.annotation.tool = 'measurePoint'
+    const push = spyOn(nv._annotationUndoStack, 'push')
+    press(nv, [20, 20, 0])
+    expect(nv.annotations).toHaveLength(1)
+    press(nv, [7, 7, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+    press(nv, [20, 20, 0])
+    expect(nv.selectedAnnotation).toBeNull()
+    expect(nv.annotations).toHaveLength(1)
+    expect(push).not.toHaveBeenCalled()
+  })
+  withPressMode(
+    'edit',
+    (nv) => {
+      press(nv, [7, 7, 0])
+      expect(nv.selectedAnnotation).toBe('old')
+    },
+    true,
+  )
+})
+
+test("pressMode 'edit': a body drag moves to the release point, one undo step", () =>
+  withPressMode('edit', (nv) => {
+    const e = {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      detail: 1,
+      clientX: 50,
+      clientY: 50,
+      preventDefault() {},
+    }
+    point = [7, 7, 0]
+    nv._eventListeners.pointerdown?.(e as never)
+    point = [17, 9, 0]
+    nv._eventListeners.pointermove?.({ ...e, clientX: 60 } as never)
+    point = [27, 9, 0]
+    nv._eventListeners.pointerup?.({ ...e, clientX: 70 } as never)
+    expect(nv.annotations[0]?.shape?.start).toEqual({ x: 25, y: 7 })
+    expect(nv.annotations[0]?.polygons[0]?.outer[0]).toEqual({ x: 25, y: 7 })
+    nv.annotationUndo()
+    expect(nv.annotations[0]?.shape?.start).toEqual({ x: 5, y: 5 })
+  }))
+
+test("pressMode 'edit': overlapping shapes keep the selected one, then the topmost", () =>
+  withPressMode('edit', (nv) => {
+    nv.model.annotations = [rect('old', 0, 20), rect('top', 4, 16)]
+    press(nv, [10, 10, 0])
+    expect(nv.selectedAnnotation).toBe('top')
+    nv.selectAnnotation('old')
+    press(nv, [10, 10, 0])
+    expect(nv.selectedAnnotation).toBe('old')
+  }))
+
+test("pressMode 'edit': moving polygon-free text records one undo step", () =>
+  withPressMode('edit', (nv) => {
+    const ann = nv.model.annotations[0]
+    ann.polygons = []
+    ann.shape = { type: 'text', start: { x: 5, y: 5 }, end: { x: 9, y: 9 } }
+    nv.activeTileHit = { isRender: false, sliceType: 0, tileIndex: 0 } as never
+    // Text without polygons is placed through the API, not grabbed by a press.
+    nv._moveGrab = {
+      ann,
+      fromMM: [7, 7, 0],
+      original: structuredClone(ann),
+      pressXY: [0, 0],
+      plane: null,
+      isIntact: false,
+    }
+    const push = spyOn(nv._annotationUndoStack, 'push')
+    point = [17, 9, 0]
+    nv._eventListeners.pointerup?.({
+      button: 0,
+      pointerId: 1,
+      clientX: 50,
+      clientY: 50,
+      preventDefault() {},
+    } as never)
+    expect(ann.shape?.start).toEqual({ x: 15, y: 7 })
+    expect(push).toHaveBeenCalledTimes(1)
   }))

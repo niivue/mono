@@ -160,6 +160,7 @@ async function load({ reopen }) {
       colormap: 'gray',
       budgetBytes: RESIDENCY_BYTES,
       halo: HALO,
+      ...(source.levels[0].shape[2] === 1 ? flatBricks() : {}),
       ...(params.get('radius') ? { radius: Number(params.get('radius')) } : {}),
     })
   } catch (err) {
@@ -176,6 +177,19 @@ async function load({ reopen }) {
   chunked = loaded
   const nm = startNm()
   if (nm) nv.setCrosshairPos(nmToWorld(nm, source))
+}
+
+// A one-slice-deep image streams 512-pixel tiles, not the 128-voxel cubes a
+// volume uses: a 512 x 512 x 1 brick is 1 MiB at 4 B/voxel. Its texture limit
+// is the device's, not the 256 the NiiVue option above forces for volumes.
+function flatBricks() {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const max3D =
+    backend === 'webgpu'
+      ? 2048
+      : (gl?.getParameter(gl.MAX_3D_TEXTURE_SIZE) ?? 256)
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return { cellEdge: 512, deviceLimit: max3D }
 }
 
 function hud() {

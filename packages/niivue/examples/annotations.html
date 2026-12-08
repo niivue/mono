@@ -22,93 +22,83 @@
         /* niivue.css follows color-scheme: keep its controls and labels dark. */
         color-scheme: dark;
       }
-      /* Controls in a left column, so the canvas keeps the full window height. */
+      /* A toolbar above the canvas: the Tool menu, then only its options. */
       body {
         background: var(--chrome);
         color: var(--text);
         display: grid;
-        grid-template-columns: 300px 1fr;
-        grid-template-rows: auto 1fr auto;
-        grid-template-areas: 'hint canvas' 'side canvas' 'foot canvas';
+        grid-template-rows: auto auto 1fr auto;
         height: 100vh;
         min-height: 0;
       }
       header {
-        grid-area: side;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        margin: 0;
-        padding: 0 6px 6px;
-        overflow-y: auto;
-        font-size: 13px;
-        /* niivue.css spaces a one-row header bar; this is a column. */
-        line-height: normal;
-        background: var(--chrome);
-      }
-      main {
-        grid-area: canvas;
-      }
-      /* A fieldset defaults to min-width: min-content, so a scrollbar overflows it. */
-      fieldset {
-        min-width: 0;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 4px 10px;
+        gap: 6px 14px;
         margin: 0;
-        padding: 2px 10px 6px;
+        padding: 6px 10px;
+        font-size: 13px;
+        /* niivue.css sizes a header for one line of text. */
+        line-height: normal;
         background: var(--card);
-        border: 1px solid var(--hairline);
-        border-radius: 6px;
+        border-bottom: 1px solid var(--hairline);
       }
-      #selectedPanel select,
-      #selEdit {
-        width: 100%;
+      /* Its own row, at least one control high, so switching tools does not resize the canvas. */
+      #toolOptions {
+        order: 1;
+        flex-basis: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        min-height: 26px;
+      }
+      .group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
       }
       /* niivue.css gives every div display: table-row, which beats hidden. */
       [hidden] {
         display: none !important;
       }
-      #selEdit {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      #selEdit label {
-        display: flex;
-        gap: 6px;
-        align-items: center;
-      }
-      #selEdit input[type='range'],
       #selEdit input[type='text'] {
-        flex: 1;
         min-width: 0;
       }
       #selStats {
         font-variant-numeric: tabular-nums;
-        white-space: pre-line;
       }
       #selStats:empty {
         display: none;
       }
-      /* Tool is where every session starts. */
-      fieldset:first-child {
-        border-color: var(--ink);
+      #viewMenu {
+        position: relative;
+        margin-left: auto;
       }
-      legend {
-        padding: 0 4px;
-        margin-left: -4px;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--text);
+      #viewMenu summary {
+        cursor: pointer;
+        padding: 2px 8px;
+        border: 1px solid var(--hairline);
+        border-radius: 5px;
+        background: var(--raised);
       }
-      legend small {
-        font-size: 11px;
-        font-weight: 400;
-        color: var(--muted);
+      #viewMenu .menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px;
+        background: var(--card);
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
       }
-      fieldset label {
+      header label {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -145,11 +135,11 @@
         color: var(--off);
       }
       #toolSelect {
-        flex: 1;
-        min-width: 0;
+        width: 220px;
         font-weight: 600;
+        border-color: var(--ink);
       }
-      fieldset select {
+      header select {
         max-width: 100%;
         min-width: 0;
       }
@@ -179,41 +169,6 @@
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
-      /* Draw and Erase read as one two-way switch. */
-      .switch {
-        display: inline-flex;
-        border: 1px solid var(--hairline);
-        border-radius: 5px;
-        overflow: hidden;
-      }
-      .switch label {
-        padding: 0 10px;
-        height: 22px;
-        cursor: pointer;
-      }
-      .switch label + label {
-        border-left: 1px solid var(--hairline);
-      }
-      .switch input {
-        position: absolute;
-        opacity: 0;
-        pointer-events: none;
-      }
-      /* A neutral fill plus an ink underline stays legible for every label color. */
-      .switch label:has(:checked) {
-        background: #4a5058;
-        color: white;
-        box-shadow: inset 0 -3px 0 var(--ink);
-      }
-      .switch label:has(:disabled) {
-        background: none;
-        box-shadow: none;
-        cursor: default;
-      }
-      .switch label:has(:focus-visible) {
-        outline: 2px solid var(--ink);
-        outline-offset: -2px;
-      }
       #labelSwatch {
         display: inline-block;
         width: 12px;
@@ -223,25 +178,19 @@
         box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--hairline);
       }
       #toolHint {
-        grid-area: hint;
         display: block;
-        margin: 6px;
-        /* Five lines: the longest help fits, so hovering a control never shifts the controls. */
-        min-height: 5.8em;
-        padding: 6px 12px 6px 10px;
+        padding: 4px 12px;
+        /* One line of help, so hovering a control never shifts the canvas. */
+        min-height: 1.4em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: 13px;
-        font-weight: 500;
         color: var(--text);
         background: color-mix(in srgb, var(--ink) 10%, var(--raised));
         border-left: 3px solid var(--ink);
       }
-      #toolHint::before {
-        content: 'Hint: ';
-        font-weight: 400;
-        color: var(--muted);
-      }
       footer {
-        grid-area: foot;
         margin: 0;
         padding: 6px 12px;
         font-size: 12px;
@@ -250,175 +199,133 @@
         border-top: 1px solid var(--hairline);
         background: var(--chrome);
       }
-      /* Narrow windows stack the controls above the canvas. */
-      @media (max-width: 760px) {
-        body {
-          grid-template-columns: 1fr;
-          grid-template-rows: auto auto minmax(60vh, 1fr) auto;
-          grid-template-areas: 'hint' 'side' 'canvas' 'foot';
-          height: auto;
-        }
-        header {
-          flex-direction: row;
-          flex-wrap: wrap;
-        }
-        /* Full width: three lines hold the longest help. */
-        #toolHint {
-          min-height: 3.9em;
-        }
-      }
-      @media (prefers-reduced-motion: no-preference) {
-        .switch label {
-          transition: background-color 120ms;
-        }
-      }
     </style>
   </head>
   <body>
     <header>
-      <fieldset>
-        <legend id="toolLegend">Tool <small>start here: what a press on a 2D slice does</small></legend>
-        <select id="toolSelect" aria-labelledby="toolLegend" title="Shapes draw on the 2D slices. Measurements also show length, angle, area or intensity. Esc cancels a half-drawn shape, then returns to None.">
-          <option value="" selected>None: navigate the image</option>
-          <optgroup label="Draw">
-            <option value="freehand">Freehand</option>
-            <option value="ellipse">Ellipse</option>
-            <option value="rectangle">Rectangle</option>
-            <option value="circle">Circle</option>
-            <option value="line">Line</option>
-            <option value="arrow">Arrow</option>
-            <option value="spline">Spline</option>
-            <option value="livewire">Livewire (snaps to edges)</option>
-            <option value="bidirectional">Bidirectional (long and short axis)</option>
-            <option value="text">Text</option>
-          </optgroup>
-          <optgroup label="Measure (shows size and intensity)">
-            <option value="measureEllipse">Ellipse ROI</option>
-            <option value="measureRect">Rectangle ROI</option>
-            <option value="measureCircle">Circle ROI</option>
-            <option value="measureSpline">Spline ROI</option>
-            <option value="measureLivewire">Livewire ROI (snaps to edges)</option>
-            <option value="measureLine">Length</option>
-            <option value="measureBidirectional">Bidirectional (long and short axis)</option>
-            <option value="measurePoint">Probe (point value)</option>
-            <option value="measureAngle">Angle</option>
-            <option value="measureCobbAngle">Cobb angle</option>
-          </optgroup>
-        </select>
-        <label title="What a Text tool click places">Text <input id="textInput" placeholder="Text to place" size="10" /></label>
-        <span class="switch" role="radiogroup" aria-label="Add, edit or erase">
-          <label title="Add: every press draws a new shape, even inside or beside another">
-            <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Add
+      <select id="toolSelect" aria-label="Tool" title="What a left drag on a 2D slice does. Esc cancels a half-drawn shape, then deselects, then returns to navigating.">
+        <optgroup id="navGroup" label="Navigate">
+          <option value="nav:8" selected>Move crosshair</option>
+          <option value="nav:3">Pan</option>
+          <option value="nav:4">Zoom</option>
+          <option value="nav:9">Window/level</option>
+          <option value="nav:1">Contrast (box)</option>
+          <option value="nav:11">Scroll slices</option>
+        </optgroup>
+        <optgroup label="Edit">
+          <option value="select">Select and move shapes</option>
+          <option value="erase">Erase</option>
+        </optgroup>
+        <optgroup label="Draw">
+          <option value="freehand">Freehand</option>
+          <option value="ellipse">Ellipse</option>
+          <option value="rectangle">Rectangle</option>
+          <option value="circle">Circle</option>
+          <option value="line">Line</option>
+          <option value="arrow">Arrow</option>
+          <option value="spline">Spline</option>
+          <option value="livewire">Livewire (snaps to edges)</option>
+          <option value="bidirectional">Bidirectional (long and short axis)</option>
+          <option value="text">Text</option>
+        </optgroup>
+        <optgroup label="Measure (shows size and intensity)">
+          <option value="measureEllipse">Ellipse ROI</option>
+          <option value="measureRect">Rectangle ROI</option>
+          <option value="measureCircle">Circle ROI</option>
+          <option value="measureSpline">Spline ROI</option>
+          <option value="measureLivewire">Livewire ROI (snaps to edges)</option>
+          <option value="measureLine">Length</option>
+          <option value="measureBidirectional">Bidirectional (long and short axis)</option>
+          <option value="measurePoint">Probe (point value)</option>
+          <option value="measureAngle">Angle</option>
+          <option value="measureCobbAngle">Cobb angle</option>
+        </optgroup>
+      </select>
+
+      <!-- Only the current tool's options show; the strip keeps its height. -->
+      <span id="toolOptions">
+        <span id="shapeOptions" class="group">
+          <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. A merged measurement is measured again.">Label
+            <select id="labelSelect">
+              <option value="1" selected>1 Red</option>
+              <option value="2">2 Green</option>
+              <option value="3">3 Blue</option>
+              <option value="4">4 Yellow</option>
+            </select>
+            <span id="labelSwatch" aria-hidden="true"></span>
           </label>
-          <label title="Edit: click a shape to select it, drag its body to move it or its handles to reshape. Delete removes it. Nothing new is drawn.">
-            <input type="radio" name="mode" id="editRadio" value="edit" /> Edit
+          <label title="Fill opacity of new closed shapes">Fill
+            <input type="range" min="0" value="30" max="100" id="fillOpacity" />
+            <output id="fillLabel" for="fillOpacity">30%</output>
           </label>
-          <label title="Erase: drag over shapes to remove the parts you cross">
-            <input type="radio" name="mode" id="eraseRadio" value="erase" /> Erase
+          <label title="Outline width of new shapes, in screen pixels (also the arrowhead and dot size)">Line width
+            <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
+            <output id="strokeLabel" for="strokeWidth">2.0</output>
+          </label>
+          <label title="What a Text tool click places">Text <input id="textInput" placeholder="Text to place" size="12" /></label>
+          <label title="Click the start, then the end, instead of dragging (dragging still works). A click on the first point closes a spline or livewire.">
+            <input type="checkbox" id="clickPlaceCheck" /> Click to place
+          </label>
+          <label title="Ellipses and circles start at the center instead of a corner">
+            <input type="checkbox" id="fromCenterCheck" /> Start at center
+          </label>
+          <label title="Press an existing shape's corner or point and drag it to reshape it without switching to Select.">
+            <input type="checkbox" id="handleGrabCheck" /> Reshape handles
           </label>
         </span>
-      </fieldset>
-
-      <fieldset id="selectedPanel">
-        <legend id="selLegend">Selected shape <small>pick one here or click it in Edit</small></legend>
-        <select id="shapeList" aria-labelledby="selLegend" title="Every annotation. Picking one selects it, switches to Edit and moves the slices to it."></select>
-        <div id="selEdit" hidden>
-          <label title="Change this shape's label and color">Label
-            <select id="selLabel"></select>
-          </label>
-          <label id="selFillRow" title="Fill opacity of this shape">Fill
-            <input type="range" min="0" max="100" id="selFill" />
-          </label>
-          <label title="Outline width of this shape, in screen pixels">Line width
-            <input type="range" min="0" max="6" step="0.5" id="selStroke" />
-          </label>
-          <label title="A note shown beside the shape (a Text shape's text)"><span id="selTextName">Note</span>
-            <input type="text" id="selText" placeholder="optional" />
-          </label>
-          <output id="selStats"></output>
-          <small id="selHow"></small>
-          <span>
-            <button type="button" id="selDelete" title="Delete this shape (Delete key). Ctrl+Z brings it back.">Delete</button>
-            <button type="button" id="selDone" title="Deselect (Esc)">Done</button>
-          </span>
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>Placement <small>how a shape starts</small></legend>
-        <label title="Click the start, then the end, instead of dragging (dragging still works). A click on the first point closes a spline or livewire.">
-          <input type="checkbox" id="clickPlaceCheck" /> Click to place
-        </label>
-        <label title="Ellipses and circles start at the center instead of a corner">
-          <input type="checkbox" id="fromCenterCheck" /> Start at center
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>New shapes <small>label and look of what you draw next</small></legend>
-        <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. A merged measurement is measured again.">Label
-          <select id="labelSelect">
-            <option value="1" selected>1 Red</option>
-            <option value="2">2 Green</option>
-            <option value="3">3 Blue</option>
-            <option value="4">4 Yellow</option>
-          </select>
-          <span id="labelSwatch" aria-hidden="true"></span>
-        </label>
-        <label title="Fill opacity of new closed shapes">Fill
-          <input type="range" min="0" value="30" max="100" id="fillOpacity" />
-          <output id="fillLabel" for="fillOpacity">30%</output>
-        </label>
-        <label title="Outline width of new shapes, in screen pixels (also the arrowhead and dot size)">Line width
-          <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
-          <output id="strokeLabel" for="strokeWidth">2.0</output>
-        </label>
         <label title="Brush radius in mm, for Freehand and Erase. At 1 or below, Freehand draws a closed polygon.">Brush (mm)
           <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
           <output id="brushLabel" for="brushRadius">2.0</output>
         </label>
-      </fieldset>
+        <span id="selectedPanel" class="group">
+          <select id="shapeList" aria-label="Selected shape" title="Every annotation. Picking one selects it and moves the slices to it."></select>
+          <span id="selEdit" class="group" hidden>
+            <label title="Change this shape's label and color">Label
+              <select id="selLabel"></select>
+            </label>
+            <label id="selFillRow" title="Fill opacity of this shape">Fill
+              <input type="range" min="0" max="100" id="selFill" />
+            </label>
+            <label title="Outline width of this shape, in screen pixels">Line width
+              <input type="range" min="0" max="6" step="0.5" id="selStroke" />
+            </label>
+            <label title="A note shown beside the shape (a Text shape's text)"><span id="selTextName">Note</span>
+              <input type="text" id="selText" placeholder="optional" size="12" />
+            </label>
+            <button type="button" id="selDelete" title="Delete this shape (Delete key). Ctrl+Z brings it back.">Delete</button>
+            <output id="selStats"></output>
+          </span>
+        </span>
+      </span>
 
-      <fieldset>
-        <legend>Edit <small>annotations only</small></legend>
+      <span class="group">
         <button type="button" id="undoBtn" title="Undo the last annotation change (Ctrl+Z / ⌘Z). View and contrast changes are not undone.">Undo</button>
         <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z, Ctrl+Y / ⌘⇧Z)">Redo</button>
         <button type="button" id="clearBtn" title="Delete every annotation. Asks first; this cannot be undone.">Clear all…</button>
-        <label title="Press any shape's corner or point on a 2D slice and drag it to reshape, with any tool (even None). Off: click the shape first to select it.">
-          <input type="checkbox" id="handleGrabCheck" /> Reshape without selecting
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>Mouse <small>drags when not drawing</small></legend>
-        <label title="On 2D slices when Tool is None (a tool draws instead). On the 3D render a left drag rotates (Pan pans, Zoom zooms).">Left drag
-          <select id="primaryDrag"></select>
-        </label>
-        <label title="On 2D slices. A right drag on the 3D render turns the clip plane.">Right drag
-          <select id="secondaryDrag"></select>
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>View <small>display only</small></legend>
-        <label title="Also draw annotations in the 3D render">
-          <input type="checkbox" id="show3dCheck" /> Show in 3D
-        </label>
-        <label title="Opacity of the image volume (annotations stay visible)">Image
-          <input type="range" min="0" value="100" max="100" id="volOpacity" />
-          <output id="volLabel" for="volOpacity">100%</output>
-        </label>
-        <label title="Restarts the viewer with the WebGPU renderer">
-          <input type="checkbox" id="webgpuCheck" /> WebGPU renderer
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>File <small>scene and annotations (.nvd)</small></legend>
+      </span>
+      <span class="group">
+        <button type="button" id="loadBtn" title="Open a saved scene and annotations (.nvd)">Open…</button>
         <button type="button" id="saveBtn" title="Download the scene and annotations as annotations.nvd">Save…</button>
-        <button type="button" id="loadBtn" title="Open a saved .nvd document">Open…</button>
         <input type="file" id="loadFile" accept=".nvd" hidden />
-      </fieldset>
+      </span>
+      <details id="viewMenu">
+        <summary title="Display and mouse settings">View</summary>
+        <span class="menu">
+          <label title="Also draw annotations in the 3D render">
+            <input type="checkbox" id="show3dCheck" /> Show in 3D
+          </label>
+          <label title="Opacity of the image volume (annotations stay visible)">Image
+            <input type="range" min="0" value="100" max="100" id="volOpacity" />
+            <output id="volLabel" for="volOpacity">100%</output>
+          </label>
+          <label title="On 2D slices, whatever the tool. A right drag on the 3D render turns the clip plane.">Right drag
+            <select id="secondaryDrag"></select>
+          </label>
+          <label title="Restarts the viewer with the WebGPU renderer">
+            <input type="checkbox" id="webgpuCheck" /> WebGPU renderer
+          </label>
+        </span>
+      </details>
     </header>
     <output id="toolHint" for="toolSelect"></output>
     <main id="canvas-container">

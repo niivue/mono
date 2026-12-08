@@ -10,9 +10,6 @@ const brushLabel = document.getElementById('brushLabel')
 const brushRadius = document.getElementById('brushRadius')
 const clearBtn = document.getElementById('clearBtn')
 const clickPlaceCheck = document.getElementById('clickPlaceCheck')
-const drawRadio = document.getElementById('drawRadio')
-const eraseRadio = document.getElementById('eraseRadio')
-const editRadio = document.getElementById('editRadio')
 const fillLabel = document.getElementById('fillLabel')
 const fillOpacity = document.getElementById('fillOpacity')
 const fromCenterCheck = document.getElementById('fromCenterCheck')
@@ -20,11 +17,13 @@ const handleGrabCheck = document.getElementById('handleGrabCheck')
 const labelSelect = document.getElementById('labelSelect')
 const loadBtn = document.getElementById('loadBtn')
 const loadFile = document.getElementById('loadFile')
-const primaryDrag = document.getElementById('primaryDrag')
+const navGroup = document.getElementById('navGroup')
 const redoBtn = document.getElementById('redoBtn')
 const saveBtn = document.getElementById('saveBtn')
 const secondaryDrag = document.getElementById('secondaryDrag')
+const selectedPanel = document.getElementById('selectedPanel')
 const selLabel = document.getElementById('selLabel')
+const shapeOptions = document.getElementById('shapeOptions')
 const show3dCheck = document.getElementById('show3dCheck')
 const strokeLabel = document.getElementById('strokeLabel')
 const strokeWidth = document.getElementById('strokeWidth')
@@ -75,8 +74,8 @@ function showSwatch() {
   document.documentElement.style.setProperty('--ink', `rgb(${r},${g},${b})`)
 }
 
-// Plain-language names (every DRAG_MODE gets an option, so a restored mode
-// always shows).
+// Plain-language names (every DRAG_MODE gets a Right drag option, so a
+// restored mode always shows).
 const DRAG_NAMES = {
   none: 'Nothing',
   contrast: 'Contrast (box)',
@@ -91,10 +90,9 @@ const DRAG_NAMES = {
   crosshairPan: 'Crosshair or pan',
   slice: 'Scroll slices',
 }
-for (const select of [primaryDrag, secondaryDrag])
-  for (const [name, value] of Object.entries(DRAG_MODE))
-    if (typeof value === 'number')
-      select.add(new Option(DRAG_NAMES[name] ?? name, String(value)))
+for (const [name, value] of Object.entries(DRAG_MODE))
+  if (typeof value === 'number')
+    secondaryDrag.add(new Option(DRAG_NAMES[name] ?? name, String(value)))
 
 // How to use each tool, shown under the toolbar instead of in option names.
 const BOX = 'Drag corner to corner; hold Shift for a square or circle.'
@@ -108,7 +106,9 @@ const ELLIPSE = `${BOX} With Start at center, press at the center.`
 const CIRCLE =
   'Drag corner to corner; with Start at center, drag out the radius.'
 const TOOL_HINTS = {
-  '': 'Start here: pick a tool, then drag on any 2D slice. Edit selects and reshapes. Esc returns to navigating; Ctrl+Z undoes.',
+  select:
+    'Click a shape to select it, drag it to move, drag its square handles to reshape. Delete removes it; Esc deselects.',
+  erase: 'Drag over shapes to erase what you cross.',
   freehand: 'Drag to draw. Set Brush to 1 or less for a closed polygon.',
   ellipse: ELLIPSE,
   rectangle: BOX,
@@ -140,33 +140,62 @@ const NO_CLICK_PLACE = [
   'measureCobbAngle',
 ]
 
-// Options that do not apply to the current tool are disabled, not hidden, so
-// the toolbar never shifts under the pointer.
+// Shapes drawn as strokes or marks: no area to fill.
+const UNFILLED = new Set([
+  'line',
+  'arrow',
+  'bidirectional',
+  'text',
+  'measureLine',
+  'measureBidirectional',
+  'measurePoint',
+  'measureAngle',
+  'measureCobbAngle',
+])
+
+// The Tool menu is the one thing that decides what a left drag does:
+// navigating (a DRAG_MODE), selecting, erasing or drawing a shape.
+const navMode = (tool) =>
+  tool.startsWith('nav:') ? parseInt(tool.slice(4), 10) : null
+const isShapeTool = (tool) =>
+  navMode(tool) === null && tool !== 'select' && tool !== 'erase'
+
+function applyTool() {
+  const tool = toolSelect.value
+  const nav = navMode(tool)
+  if (nav !== null) nv1.primaryDragMode = nav
+  nv1.annotationIsEnabled = nav === null
+  nv1.annotationIsErasing = tool === 'erase'
+  nv1.annotationPressMode = tool === 'select' ? 'edit' : 'add'
+  if (isShapeTool(tool)) nv1.annotationTool = tool
+  showToolOptions()
+}
+toolSelect.onchange = applyTool
+
+// Only the current tool's options show, like a ribbon's contextual tab.
 function showToolOptions() {
   const tool = toolSelect.value
-  // The eraser (any active tool) uses the brush radius too.
-  const erasing = eraseRadio.checked && tool !== ''
-  // Edit works on every shape, so it needs no tool; Add and Erase do.
-  const drawing = tool !== '' && drawRadio.checked
-  brushRadius.disabled = !(drawing && tool === 'freehand') && !erasing
-  // From Edit, Add and Erase bring back the last tool.
-  drawRadio.disabled = eraseRadio.disabled = tool === '' && !editRadio.checked
-  textInput.disabled = !drawing || tool !== 'text'
-  clickPlaceCheck.disabled = !drawing || NO_CLICK_PLACE.includes(tool)
-  fromCenterCheck.disabled = !drawing || !/ellipse|circle/i.test(tool)
+  const shape = isShapeTool(tool)
+  const show = (el, on) => {
+    el.closest('label').hidden = !on
+  }
+  shapeOptions.hidden = !shape
+  show(fillOpacity, !UNFILLED.has(tool))
+  show(textInput, tool === 'text')
+  show(clickPlaceCheck, !NO_CLICK_PLACE.includes(tool))
+  show(fromCenterCheck, /ellipse|circle/i.test(tool))
+  show(brushRadius, tool === 'freehand' || tool === 'erase')
+  selectedPanel.hidden = tool !== 'select'
   showBrush()
   showToolHint()
 }
 
 function showToolHint() {
   const tool = toolSelect.value
-  toolHint.value = editRadio.checked
-    ? 'Edit: click a shape to select it, drag it to move, drag its square handles to reshape, Delete removes it. Esc deselects, then exits.'
-    : eraseRadio.checked && tool !== ''
-      ? 'Erase: drag over shapes to erase what you cross.'
-      : tool
-        ? `${TOOL_HINTS[tool] ?? ''} To select a shape, switch to Edit.`
-        : TOOL_HINTS['']
+  toolHint.value =
+    navMode(tool) !== null
+      ? 'Drag on a slice to navigate. Pick Select, Erase or a shape from the Tool menu to annotate; Ctrl+Z undoes.'
+      : (TOOL_HINTS[tool] ?? '')
 }
 
 // The hint line also explains whatever control the pointer or keyboard is on,
@@ -186,31 +215,33 @@ header.addEventListener('focusout', showToolHint)
 // At 1 or below freehand draws a polygon; the eraser always uses the radius.
 function showBrush() {
   const r = nv1.annotationBrushRadius
-  brushLabel.value = r <= 1 && !eraseRadio.checked ? 'Polygon' : r.toFixed(1)
+  brushLabel.value =
+    r <= 1 && toolSelect.value !== 'erase' ? 'Polygon' : r.toFixed(1)
 }
 
-// Add and Edit set what a press does (pressMode); Erase is its own flag.
-function applyMode() {
-  const tool = toolSelect.value
-  nv1.annotationIsEnabled = tool !== '' || editRadio.checked
-  if (tool) nv1.annotationTool = tool
-  nv1.annotationIsErasing = eraseRadio.checked
-  nv1.annotationPressMode = editRadio.checked ? 'edit' : 'add'
-  showToolOptions()
-}
-
-// Picking a tool means drawing: leave Edit for Add.
-toolSelect.onchange = function () {
-  if (this.value && editRadio.checked) drawRadio.checked = true
-  applyMode()
+// The viewer's state as a Tool menu entry (also after a document loads).
+function toolFromViewer() {
+  if (!nv1.annotationIsEnabled) {
+    const value = `nav:${nv1.primaryDragMode}`
+    // A restored drag mode outside the menu gets its own entry.
+    if (!toolSelect.querySelector(`option[value="${value}"]`)) {
+      const name = Object.keys(DRAG_MODE).find(
+        (k) => DRAG_MODE[k] === nv1.primaryDragMode,
+      )
+      navGroup.append(new Option(DRAG_NAMES[name] ?? name, value))
+    }
+    return value
+  }
+  if (nv1.annotationIsErasing) return 'erase'
+  if (nv1.annotationPressMode === 'edit') return 'select'
+  return nv1.annotationTool
 }
 
 // The toolbar shows the viewer's state (also after a document loads or drops).
 function syncControls() {
-  toolSelect.value =
-    nv1.annotationIsEnabled && nv1.annotationPressMode !== 'edit'
-      ? nv1.annotationTool
-      : ''
+  // A document saved with 'auto' opens in Add, which this page always uses.
+  if (nv1.annotationPressMode === 'auto') nv1.annotationPressMode = 'add'
+  toolSelect.value = toolFromViewer()
   // A restored label outside the menu gets its own entry.
   const label = String(nv1.annotationActiveLabel)
   if (![...labelSelect.options].some((o) => o.value === label))
@@ -220,14 +251,7 @@ function syncControls() {
   clickPlaceCheck.checked = nv1.annotationIsClickToPlace
   fromCenterCheck.checked = nv1.annotationIsDrawnFromCenter
   handleGrabCheck.checked = nv1.annotationIsHandleGrab
-  primaryDrag.value = nv1.primaryDragMode
   secondaryDrag.value = nv1.secondaryDragMode
-  // A document saved with 'auto' opens in Add, which this page always uses.
-  if (nv1.annotationPressMode === 'auto') nv1.annotationPressMode = 'add'
-  const editing = nv1.annotationPressMode === 'edit'
-  eraseRadio.checked = nv1.annotationIsErasing
-  editRadio.checked = editing && !nv1.annotationIsErasing
-  drawRadio.checked = !editing && !nv1.annotationIsErasing
   show3dCheck.checked = nv1.annotationIsVisibleIn3D
   // A restored value may exceed a slider's range (other pages allow more).
   const fit = (slider, v) => {
@@ -257,23 +281,9 @@ handleGrabCheck.onchange = function () {
   nv1.annotationIsHandleGrab = this.checked
 }
 
-primaryDrag.onchange = function () {
-  nv1.primaryDragMode = parseInt(this.value, 10)
-}
-
 secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
 }
-
-drawRadio.onchange =
-  editRadio.onchange =
-  eraseRadio.onchange =
-    () => {
-      // Edit picks shapes, not tools.
-      if (editRadio.checked) toolSelect.value = ''
-      else if (!toolSelect.value) toolSelect.value = nv1.annotationTool
-      applyMode()
-    }
 
 labelSelect.onchange = function () {
   nv1.annotationActiveLabel = parseInt(this.value, 10)
@@ -317,29 +327,19 @@ clearBtn.onclick = () => {
 // Standard shortcuts; undo and redo are ignored while typing in a field.
 document.addEventListener('keydown', (e) => {
   // Esc works from the text field too, and with the pointer off the canvas,
-  // where NiiVue ignores keys. First Esc cancels a half-drawn shape.
-  if (e.key === 'Escape' && toolSelect.value) {
-    if (!nv1.cancelAnnotationInProgress()) {
-      toolSelect.value = ''
-      toolSelect.onchange()
-    }
-    return
-  }
-  // In Edit, Esc deselects, then returns to navigating.
-  if (e.key === 'Escape' && editRadio.checked) {
+  // where NiiVue ignores keys. It cancels a half-drawn shape, else deselects,
+  // else returns to the last navigate tool.
+  if (e.key === 'Escape') {
+    if (nv1.cancelAnnotationInProgress()) return
     if (nv1.selectedAnnotation) nv1.selectAnnotation(null)
-    else {
-      drawRadio.checked = true
-      applyMode()
+    else if (navMode(toolSelect.value) === null) {
+      toolSelect.value = `nav:${nv1.primaryDragMode}`
+      applyTool()
     }
     return
   }
   if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
-  if (
-    editRadio.checked &&
-    (e.key === 'Delete' || e.key === 'Backspace') &&
-    nv1.selectedAnnotation
-  ) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && nv1.selectedAnnotation) {
     e.preventDefault()
     nv1.removeAnnotation(nv1.selectedAnnotation, true)
     return
@@ -402,21 +402,7 @@ const selFill = document.getElementById('selFill')
 const selStroke = document.getElementById('selStroke')
 const selText = document.getElementById('selText')
 const selStats = document.getElementById('selStats')
-const selHow = document.getElementById('selHow')
 const VIEW_NAMES = ['axial', 'coronal', 'sagittal']
-// Shapes drawn as strokes or marks: no area to fill.
-const UNFILLED = new Set([
-  'line',
-  'arrow',
-  'bidirectional',
-  'text',
-  'measureLine',
-  'measureBidirectional',
-  'measurePoint',
-  'measureAngle',
-  'measureCobbAngle',
-])
-
 function shapeName(ann) {
   const type = ann.shape?.type ?? 'freehand'
   const option = toolSelect.querySelector(`option[value="${type}"]`)
@@ -454,7 +440,7 @@ function statsText(st) {
     lines.push(`Mean ${fmt(st.mean)} ± ${fmt(st.stdDev)}`)
     lines.push(`Range ${fmt(st.min)} to ${fmt(st.max)}`)
   }
-  return lines.join('\n')
+  return lines.join(', ')
 }
 
 function showSelection() {
@@ -483,16 +469,9 @@ function showSelection() {
   selStroke.value = ann.style.strokeWidth
   if (document.activeElement !== selText) selText.value = ann.text ?? ''
   selStats.value = statsText(ann.stats)
-  selHow.textContent = ann.shape
-    ? 'Drag it on the slice to move it, or its square handles to reshape it.'
-    : 'Drag it on the slice to move it. A freehand or merged region has no handles: trim it with Erase.'
 }
 
 shapeList.onchange = function () {
-  if (this.value && !editRadio.checked) {
-    editRadio.checked = true
-    editRadio.onchange()
-  }
   nv1.selectAnnotation(this.value || null)
   const ann = selected()
   if (ann?.anchorMM) nv1.crosshairPos = nv1.model.mm2scene(ann.anchorMM)
@@ -548,10 +527,6 @@ selText.onchange = function () {
 }
 document.getElementById('selDelete').onclick = () => {
   if (nv1.selectedAnnotation) nv1.removeAnnotation(nv1.selectedAnnotation, true)
-  showSelection()
-}
-document.getElementById('selDone').onclick = () => {
-  nv1.selectAnnotation(null)
   showSelection()
 }
 // NiiVue has no selection event: refresh after anything that can change it.

@@ -40,8 +40,9 @@ const DATASETS = {
     window: [86, 172],
   },
   carina: {
-    label: 'Carina Nebula, Roman (local: to_precomputed.py on :8090)',
-    url: 'http://localhost:8090',
+    label:
+      'Carina Nebula, Roman (local: iiif-volumetric-server to-precomputed)',
+    url: 'http://127.0.0.1:8080/precomputed/carina',
     nm: null,
     window: null,
   },

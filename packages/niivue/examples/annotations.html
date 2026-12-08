@@ -19,6 +19,8 @@
         --off: #7f858d;
         --ink: rgb(255, 0, 0);
         accent-color: #8a9098;
+        /* niivue.css follows color-scheme: keep its controls and labels dark. */
+        color-scheme: dark;
       }
       /* Controls in a left column, so the canvas keeps the full window height. */
       body {
@@ -40,6 +42,9 @@
         padding: 0 6px 6px;
         overflow-y: auto;
         font-size: 13px;
+        /* niivue.css spaces a one-row header bar; this is a column. */
+        line-height: normal;
+        background: var(--chrome);
       }
       main {
         grid-area: canvas;
@@ -96,6 +101,7 @@
         margin-left: -4px;
         font-size: 12px;
         font-weight: 600;
+        color: var(--text);
       }
       legend small {
         font-size: 11px;
@@ -124,9 +130,16 @@
         padding: 0 8px;
         font: inherit;
         color: var(--text);
-        background: var(--raised);
+        background-color: var(--raised);
         border: 1px solid var(--hairline);
         border-radius: 5px;
+      }
+      /* Room for niivue.css's arrow; one line, as a native select. */
+      select {
+        padding-right: 26px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       input::placeholder {
         color: var(--off);
@@ -211,12 +224,14 @@
       }
       #toolHint {
         grid-area: hint;
+        display: block;
         margin: 6px;
         /* Five lines: the longest help fits, so hovering a control never shifts the controls. */
         min-height: 5.8em;
         padding: 6px 12px 6px 10px;
         font-size: 13px;
         font-weight: 500;
+        color: var(--text);
         background: color-mix(in srgb, var(--ink) 10%, var(--raised));
         border-left: 3px solid var(--ink);
       }
@@ -233,6 +248,7 @@
         color: var(--muted);
         font-variant-numeric: tabular-nums;
         border-top: 1px solid var(--hairline);
+        background: var(--chrome);
       }
       /* Narrow windows stack the controls above the canvas. */
       @media (max-width: 760px) {

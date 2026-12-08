@@ -1,3 +1,17 @@
+## 1.0.0-rc.275 (2026-12-08)
+
+### Features
+
+- **nv-ext-tile:** read Neuroglancer Precomputed through a Zarr store adapter ([#951](https://github.com/niivue/mono/issues/951))
+
+### Fixes
+
+- **niivue:** stop building a rejected octree candidate at the budget ([57067c36](https://github.com/niivue/mono/commit/57067c36))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.274 (2026-12-08)
 
 ### Features

@@ -1,3 +1,17 @@
+## 1.0.0-rc.185 (2026-12-08)
+
+### Features
+
+- **nv-ext-tile:** read Neuroglancer Precomputed through a Zarr store adapter ([#951](https://github.com/niivue/mono/issues/951))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.275
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.184 (2026-12-08)
 
 ### Updated Dependencies

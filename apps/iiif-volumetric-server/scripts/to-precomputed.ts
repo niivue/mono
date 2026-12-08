@@ -3,13 +3,14 @@
  * Precomputed pyramid: uint8, 3 channels, one slice deep, JPEG chunks. Each
  * scale halves x and y until the image fits one chunk.
  *
- *   bun scripts/to-precomputed.ts <image> [out] [--chunk=512] [--quality=90] [--nm=1000]
+ *   bun scripts/to-precomputed.ts <image> [out] [--replace] [--chunk=512] [--quality=90] [--nm=1000]
  *
  * `out` defaults to fixtures/precomputed/<image name>, which the server
  * serves at /precomputed/<image name>. libvips (through sharp) writes a Deep
  * Zoom pyramid in one streaming pass, so a gigapixel image never sits in
  * memory whole; its tiles are then hardlinked into the Precomputed layout.
  * The Deep Zoom copy stays as <out>.dzi + <out>_files, for NVSlide.
+ * An existing output is replaced only with --replace.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,7 +25,7 @@ const flag = (name: string, fallback: number): number => {
 const [image, outArg] = args.filter((a) => !a.startsWith('--'))
 if (!image) {
   console.error(
-    'usage: bun scripts/to-precomputed.ts <image> [out] [--chunk=512] [--quality=90] [--nm=1000]',
+    'usage: bun scripts/to-precomputed.ts <image> [out] [--replace] [--chunk=512] [--quality=90] [--nm=1000]',
   )
   process.exit(1)
 }
@@ -38,19 +39,15 @@ const fixtures = path.resolve(
   'precomputed',
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
-// Replace an earlier output only: never remove what this did not write.
+// Removing anything that exists needs --replace: a guess at which files an
+// earlier run wrote can delete the user's.
 const outputs = (root: string) => [root, `${root}.dzi`, `${root}_files`]
-const earlier = fs.existsSync(path.join(out, 'info'))
-const inTheWay = outputs(out).find(
-  (p, i) =>
-    !earlier && fs.existsSync(p) && (i > 0 || fs.readdirSync(p).length > 0),
-)
-if (inTheWay) {
-  console.error(
-    `${inTheWay} exists and is not this converter's output; pick another [out]`,
-  )
+const inTheWay = outputs(out).find((p) => fs.existsSync(p))
+if (inTheWay && !args.includes('--replace')) {
+  console.error(`${inTheWay} exists; pass --replace to overwrite it`)
   process.exit(1)
 }
+fs.mkdirSync(path.dirname(out), { recursive: true })
 // Build in a fresh directory beside the earlier output and swap at the end,
 // so a failed run keeps it.
 const work = fs.mkdtempSync(`${out}.partial-`)

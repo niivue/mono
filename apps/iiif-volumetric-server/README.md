@@ -107,7 +107,8 @@ bunx nx run iiif-volumetric-server:to-precomputed --args="path/to/carina.jpg"
 ```
 
 libvips (through `sharp`) streams the pyramid, so a 1.3 gigapixel JPEG
-converts in about 12 s. Open it with `fetchPrecomputedChunkedSource`
+converts in about 12 s. Rerunning over an existing output needs
+`--replace`. Open it with `fetchPrecomputedChunkedSource`
 (`@niivue/nv-ext-tile/precomputed`) and `rgb: true`. The `carina` dataset of
 `precomputed.html` in `apps/demo-ext-tile` reads a copy hosted in
 [niivue-demo-images](https://github.com/niivue/niivue-demo-images)

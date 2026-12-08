@@ -163,57 +163,86 @@ function startAnnotationDrag(ctrl: NiiVue, evt: PointerEvent): void {
   ctrl.canvas?.setPointerCapture(evt.pointerId)
 }
 
-// Drag control point `cpIdx` of `ann` (selected) until pointer-up.
-function startResize(
+// Edit `ann` (selected) until pointer-up: drag control point `cpIdx`, or
+// (-1, Edit mode) move its body from the press at `fromMM`.
+function startEditDrag(
   ctrl: NiiVue,
   evt: PointerEvent,
   ann: VectorAnnotation,
   cpIdx: number,
+  fromMM?: [number, number, number],
 ): void {
-  const shape = ann.shape as NonNullable<VectorAnnotation['shape']>
-  // Recorded on release, so a cancelled resize leaves no step.
-  ctrl._resizeUndoSnapshot = structuredClone(ctrl.model.annotations)
-  ctrl._resizingControlPoint = cpIdx
-  ctrl._resizeOriginalShape = {
-    start: { ...shape.start },
-    end: { ...shape.end },
-    width: shape.width,
-    polygons: ann.polygons,
-    anchorMM: ann.anchorMM,
-    isErased: Annotation.isAnnotationErased(
-      ann,
-      ctrl.model.annotation.style.strokeWidth,
-    ),
-    start2: shape.start2 && { ...shape.start2 },
-    end2: shape.end2 && { ...shape.end2 },
-    stats: ann.stats,
-  }
-  ctrl._resizingAnnotation = ann
-  startAnnotationDrag(ctrl, evt)
-}
-
-// Edit mode: drag the just-selected annotation's body until pointer-up.
-function startMove(
-  ctrl: NiiVue,
-  evt: PointerEvent,
-  fromMM: [number, number, number],
-) {
-  const id = ctrl.model._annotationSelection?.annotationId
-  const ann = ctrl.model.annotations.find((a) => a.id === id)
-  if (!ann) return
   const tile = ctrl.view?.screenSlices[ctrl.activeTileHit?.tileIndex ?? -1]
-  ctrl._moveGrab = {
+  ctrl._editDrag = {
     ann,
+    // Polygons, stats and anchorMM are replaced by a drag, never mutated.
+    original: { ...ann, shape: ann.shape && structuredClone(ann.shape) },
+    cpIdx,
+    isErased: Annotation.isAnnotationErased(ann),
+    pressXY: [evt.clientX, evt.clientY],
     fromMM,
     plane:
       tile?.planeNormal && tile.planePoint
         ? [vec3.clone(tile.planeNormal), vec3.clone(tile.planePoint)]
         : null,
-    original: structuredClone(ann),
-    pressXY: [evt.clientX, evt.clientY],
-    isIntact: ann.shape?.type !== 'text' && !Annotation.isAnnotationErased(ann),
   }
   startAnnotationDrag(ctrl, evt)
+}
+
+// Pointer-up: an edit records one undo step and one event. A delete, undo or
+// replace during the drag dropped the shape, and leaves nothing to record.
+function endEditDrag(ctrl: NiiVue, evt: PointerEvent): void {
+  const drag = ctrl._editDrag
+  if (!drag) return
+  const { ann, original, cpIdx, pressXY } = drag
+  const isKept = ctrl.model.annotations.includes(ann)
+  if (cpIdx < 0 && isKept) {
+    // A tap that selected a shape jitters by a pixel or so: not a move. (A
+    // handle dragged a pixel is a deliberate nudge on a small shape.)
+    const [x, y] = pressXY
+    if (Math.hypot(evt.clientX - x, evt.clientY - y) <= CLICK_PX)
+      ctrl._revertEditDrag()
+    // The release can land past the last pointermove.
+    else moveGrabTo(ctrl, drag, evt)
+  }
+  ctrl._editDrag = null
+  // A drag replaces the polygons (text without any gets a new empty list).
+  if (isKept && ann.polygons !== original.polygons) {
+    remeasureArea(ctrl, ann)
+    // The undo stack clones each step on push.
+    ctrl._annotationUndoStack.push(
+      ctrl.model.annotations.map((a) => (a === ann ? original : a)),
+    )
+    ctrl.emit('annotationChanged', {
+      action: cpIdx < 0 ? 'move' : 'resize',
+      added: [],
+      updated: [ann.id],
+      removed: [],
+    })
+  }
+  // A grab outside annotation mode leaves nothing selected (no handles to
+  // linger, nothing for Delete to remove).
+  if (cpIdx >= 0 && !ctrl.model.annotation.isEnabled)
+    ctrl.model._annotationSelection = null
+  ctrl.model._annotationPreview = null
+  ctrl.drawScene()
+}
+
+// The slice point under canvas pixel (px, py) on the pressed tile.
+function pickOnActiveSlice(
+  ctrl: NiiVue,
+  px: number,
+  py: number,
+): [number, number, number] | null {
+  return ctrl.activeTileHit
+    ? NVSliceLayout.screenSlicePick(
+        ctrl.view?.screenSlices ?? [],
+        ctrl.model,
+        px,
+        py,
+        ctrl.activeTileHit,
+      )
+    : null
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -222,7 +251,7 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 // from the press to the slice point under the pointer.
 function moveGrabTo(
   ctrl: NiiVue,
-  grab: NonNullable<NiiVue['_moveGrab']>,
+  grab: NonNullable<NiiVue['_editDrag']>,
   evt: PointerEvent,
 ) {
   if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
@@ -233,7 +262,7 @@ function moveGrabTo(
   // a slice scrolled mid-drag (any alignment) must not move the shape.
   const toMM =
     moveHit &&
-    (grab.plane && tile?.mvpMatrix && ltwh
+    (grab.plane && grab.fromMM && tile?.mvpMatrix && ltwh
       ? NVTransforms.intersectPlane(
           // Clamped to the tile, as screenSlicePick.
           clamp01((moveHit[0] - ltwh[0]) / ltwh[2]),
@@ -241,16 +270,11 @@ function moveGrabTo(
           tile.mvpMatrix,
           ...grab.plane,
         )
-      : (NVSliceLayout.screenSlicePick(
-          ctrl.view?.screenSlices ?? [],
-          ctrl.model,
-          moveHit[0],
-          moveHit[1],
-          ctrl.activeTileHit,
-        ) as [number, number, number] | null))
-  if (!toMM) return
+      : pickOnActiveSlice(ctrl, moveHit[0], moveHit[1]))
+  const fromMM = grab.fromMM
+  if (!toMM || !fromMM) return
   // One step moves outline and anchor alike.
-  const d = [0, 1, 2].map((i) => toMM[i] - grab.fromMM[i])
+  const d = [0, 1, 2].map((i) => toMM[i] - fromMM[i])
   const { x: dx, y: dy } = Annotation.mmToSlice2D(
     d as [number, number, number],
     ctrl._annotationSliceType,
@@ -268,7 +292,7 @@ function moveGrabTo(
   // which would read as erased (losing exact ellipse stats and resize). A
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
-    grab.isIntact && ann.shape && s
+    !grab.isErased && ann.shape && s && s.type !== 'text'
       ? Annotation.generateShape(
           s.type,
           ann.shape.start,
@@ -417,7 +441,7 @@ function selectUnderPress(
         (!tool || !isMarkTool(tool) || ann.shape.type === tool) &&
         (ann.shape.type !== 'text' || isTextDrawn(ctrl, ann.id, tileIndex))
       ) {
-        startResize(ctrl, evt, ann, cpIdx)
+        startEditDrag(ctrl, evt, ann, cpIdx)
         return true
       }
     }
@@ -1864,20 +1888,21 @@ function pinchPointer(
  * of it there; an intact one is drawn afresh. Empty when `box` is degenerate.
  */
 function resizedPolygons(
-  ctrl: NiiVue,
+  drag: NonNullable<NiiVue['_editDrag']>,
   type: AnnotationTool,
   box: ShapeBoundsUpdate,
 ): PolygonWithHoles[] {
-  const original = ctrl._resizeOriginalShape
-  if (original?.isErased)
+  const { original } = drag
+  if (drag.isErased && original.shape)
     return (
-      Annotation.resizePolygons(type, original, box, original.polygons) ?? []
+      Annotation.resizePolygons(type, original.shape, box, original.polygons) ??
+      []
     )
   return Annotation.generateShape(
     type,
     box.start,
     box.end,
-    box.width ?? ctrl.model.annotation.style.strokeWidth,
+    box.width ?? original.style.strokeWidth,
   )
 }
 
@@ -1887,12 +1912,11 @@ function resizedPolygons(
 // gap stays erased; lengths or angle are measured again.
 function resizeTwoLineShape(
   ctrl: NiiVue,
-  ann: VectorAnnotation,
-  original: NonNullable<NiiVue['_resizeOriginalShape']>,
-  cpIdx: number,
+  { ann, original: was, cpIdx }: NonNullable<NiiVue['_editDrag']>,
   pt: AnnotationPoint,
 ): void {
   const shape = ann.shape as NonNullable<VectorAnnotation['shape']>
+  const original = was.shape as NonNullable<VectorAnnotation['shape']>
   let box: ShapeBoundsUpdate
   if (isBidirectionalTool(shape.type)) {
     const f = planeFrame(ctrl, ann)
@@ -1946,7 +1970,7 @@ function resizeTwoLineShape(
     )
   const longPolys: PolygonWithHoles[] = []
   const shortPolys: PolygonWithHoles[] = []
-  for (const poly of original.polygons)
+  for (const poly of was.polygons)
     (spread(poly, arms[0][0]) <= spread(poly, arms[1][0])
       ? longPolys
       : shortPolys
@@ -1979,10 +2003,10 @@ function resizeTwoLineShape(
 }
 
 export function resetDragState(ctrl: NiiVue): void {
-  // A resize that pointerup did not finish (pointercancel, pinch, annotation
-  // mode off) is reverted, as a cancel: pointerup alone records its undo step.
-  ctrl._revertResize()
-  ctrl._revertMove()
+  // An edit drag that pointerup did not finish (pointercancel, pinch,
+  // annotation mode off) is reverted, as a cancel: pointerup alone records
+  // its undo step.
+  ctrl._revertEditDrag()
   // Vector (annotation) stroke state.
   ctrl._annotation3DActive = false
   ctrl._annotation3DMMPath = []
@@ -1991,13 +2015,6 @@ export function resetDragState(ctrl: NiiVue): void {
   ctrl._annotationBrushPath = []
   ctrl._frozenLoopPoints = null
   ctrl._annotationShapeStart = null
-  // As at pointerup: a grab outside annotation mode leaves nothing selected.
-  if (ctrl._resizingControlPoint >= 0 && !ctrl.model.annotation.isEnabled)
-    ctrl.model._annotationSelection = null
-  ctrl._resizingControlPoint = -1
-  ctrl._resizingAnnotation = null
-  ctrl._resizeOriginalShape = null
-  ctrl._resizeUndoSnapshot = null
   // A half-placed drag-mode angle keeps showing its first arm.
   if (
     ctrl._angleState !== 'drawing_second_line' ||
@@ -2288,13 +2305,7 @@ export function initInteraction(ctrl: NiiVue): void {
       !ctrl.activeTileHit.isRender &&
       evt.button === 0
     ) {
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        px,
-        py,
-        ctrl.activeTileHit,
-      )
+      const mm = pickOnActiveSlice(ctrl, px, py)
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol) {
@@ -2380,7 +2391,7 @@ export function initInteraction(ctrl: NiiVue): void {
           annotationId: grab.ann.id,
           controlPoints: Annotation.getControlPoints(grab.ann.shape),
         }
-        startResize(ctrl, evt, grab.ann, grab.cpIdx)
+        startEditDrag(ctrl, evt, grab.ann, grab.cpIdx)
         ctrl.drawScene()
         return
       }
@@ -2392,13 +2403,7 @@ export function initInteraction(ctrl: NiiVue): void {
       !ctrl.activeTileHit.isRender &&
       evt.button === 0
     ) {
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        px,
-        py,
-        ctrl.activeTileHit,
-      )
+      const mm = pickOnActiveSlice(ctrl, px, py)
       if (mm) {
         const sliceType = ctrl.activeTileHit.sliceType
         const depthDim = sliceTypeDim(sliceType)
@@ -2421,8 +2426,13 @@ export function initInteraction(ctrl: NiiVue): void {
           ) {
             ctrl.model._annotationSelection = null
             ctrl.drawScene()
-          } else if (ctrl._resizingControlPoint < 0)
-            startMove(ctrl, evt, mm as [number, number, number])
+          } else if (!ctrl._editDrag) {
+            const ann = ctrl.model.annotations.find(
+              (a) => a.id === ctrl.model._annotationSelection?.annotationId,
+            )
+            if (ann)
+              startEditDrag(ctrl, evt, ann, -1, mm as [number, number, number])
+          }
           return
         }
 
@@ -2599,13 +2609,7 @@ export function initInteraction(ctrl: NiiVue): void {
         DragModes.setDragPreview(ctrl, null)
       }
       if (mode === DRAG_MODE.crosshair) {
-        const mm = NVSliceLayout.screenSlicePick(
-          ctrl.view?.screenSlices ?? [],
-          ctrl.model,
-          px,
-          py,
-          ctrl.activeTileHit,
-        )
+        const mm = pickOnActiveSlice(ctrl, px, py)
         if (mm) ctrl.setCrosshairPos(mm)
       } else if (
         mode === DRAG_MODE.pan ||
@@ -2672,81 +2676,12 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
-      // A tap that selected a shape jitters by a pixel or so: not a move.
-      const press = ctrl._moveGrab?.pressXY
-      if (
-        press &&
-        Math.hypot(evt.clientX - press[0], evt.clientY - press[1]) <= CLICK_PX
-      )
-        ctrl._revertMove()
-      const grab = ctrl._moveGrab
-      ctrl._moveGrab = null
-      // A delete, undo or replace during the drag drops the grabbed shape.
-      if (grab && ctrl.model.annotations.includes(grab.ann)) {
-        // The release can land past the last pointermove.
-        moveGrabTo(ctrl, grab, evt)
-        const { ann, original } = grab
-        // A move shifts every vertex alike, so the first one tells; none = a click.
-        // Text placed without polygons moves only its shape.
-        const at = ann.polygons[0]?.outer[0] ?? ann.shape?.start
-        const was = original.polygons[0]?.outer[0] ?? original.shape?.start
-        if (at?.x !== was?.x || at?.y !== was?.y) {
-          remeasureArea(ctrl, ann)
-          // The undo stack clones each step on push.
-          ctrl._annotationUndoStack.push(
-            ctrl.model.annotations.map((a) => (a === ann ? original : a)),
-          )
-          ctrl.emit('annotationChanged', {
-            action: 'move',
-            added: [],
-            updated: [ann.id],
-            removed: [],
-          })
-        }
-        ctrl.drawScene()
-      }
-      // Finalize resize on mouse-up
-      if (ctrl._resizingControlPoint >= 0) {
-        const sel = ctrl.model._annotationSelection
-        const ann = ctrl._resizingAnnotation
-        // A move replaces the polygons: a click on a handle changed nothing
-        // and records no step.
-        if (sel && ann?.polygons !== ctrl._resizeOriginalShape?.polygons) {
-          if (ann?.shape) {
-            // The last move already set the polygons and control points.
-            remeasureArea(ctrl, ann)
-            if (ctrl._resizeUndoSnapshot)
-              ctrl._annotationUndoStack.push(ctrl._resizeUndoSnapshot)
-            ctrl.emit('annotationChanged', {
-              action: 'resize',
-              added: [],
-              updated: [ann.id],
-              removed: [],
-            })
-          }
-        }
-        // A grab outside annotation mode leaves nothing selected (no handles
-        // to linger, nothing for Delete to remove).
-        if (!ctrl.model.annotation.isEnabled)
-          ctrl.model._annotationSelection = null
-        ctrl._resizingControlPoint = -1
-        ctrl._resizeOriginalShape = null
-        ctrl._resizeUndoSnapshot = null
-        ctrl._resizingAnnotation = null
-        ctrl.model._annotationPreview = null
-        ctrl.drawScene()
-      }
+      endEditDrag(ctrl, evt)
       // Finalize shape creation on mouse-up
       if (ctrl.model.annotation.isEnabled && ctrl._annotationShapeStart) {
         const shapeHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
         if (shapeHit && ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
-          const mm = NVSliceLayout.screenSlicePick(
-            ctrl.view?.screenSlices ?? [],
-            ctrl.model,
-            shapeHit[0],
-            shapeHit[1],
-            ctrl.activeTileHit,
-          )
+          const mm = pickOnActiveSlice(ctrl, shapeHit[0], shapeHit[1])
           if (mm) {
             let pt2d = Annotation.mmToSlice2D(
               mm as [number, number, number],
@@ -3139,13 +3074,7 @@ export function initInteraction(ctrl: NiiVue): void {
       const drawHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!drawHit) return
       const [px, py] = drawHit
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        px,
-        py,
-        ctrl.activeTileHit,
-      )
+      const mm = pickOnActiveSlice(ctrl, px, py)
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol?.dimsRAS) {
@@ -3174,64 +3103,56 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
-    const grab = ctrl._moveGrab
-    if (grab && ctrl.model.annotations.includes(grab.ann)) {
-      moveGrabTo(ctrl, grab, evt)
+    const drag = ctrl._editDrag
+    if (drag && drag.cpIdx < 0 && ctrl.model.annotations.includes(drag.ann)) {
+      moveGrabTo(ctrl, drag, evt)
       return
     }
     // Annotation resize drag (also isHandleGrab with annotation mode off)
     if (
-      ctrl._resizingControlPoint >= 0 &&
+      drag &&
+      drag.cpIdx >= 0 &&
       ctrl.activeTileHit &&
       !ctrl.activeTileHit.isRender
     ) {
       const resHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!resHit) return
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        resHit[0],
-        resHit[1],
-        ctrl.activeTileHit,
-      )
-      if (mm && ctrl._resizeOriginalShape && ctrl.model._annotationSelection) {
+      const mm = pickOnActiveSlice(ctrl, resHit[0], resHit[1])
+      const { ann, original, cpIdx } = drag
+      if (
+        mm &&
+        original.shape &&
+        ann.shape &&
+        ctrl.model._annotationSelection
+      ) {
         const pt2d = Annotation.mmToSlice2D(
           mm as [number, number, number],
           ctrl._annotationSliceType,
         )
-        const ann = ctrl._resizingAnnotation
-        if (ann?.shape) {
-          if (Annotation.isTwoLineShape(ann.shape.type)) {
-            resizeTwoLineShape(
-              ctrl,
-              ann,
-              ctrl._resizeOriginalShape,
-              ctrl._resizingControlPoint,
-              pt2d,
-            )
-            ctrl.drawScene()
-            return
-          }
-          const newBox = Annotation.updateShapeBounds(
-            ann.shape.type,
-            ctrl._resizeOriginalShape,
-            ctrl._resizingControlPoint,
-            pt2d,
-          )
-          const polygons = resizedPolygons(ctrl, ann.shape.type, newBox)
-          // A degenerate box keeps the last valid bounds and polygons.
-          if (polygons.length > 0) {
-            ann.shape.start = newBox.start
-            ann.shape.end = newBox.end
-            // A moved point samples its picked 3D position (oblique slices).
-            if (isMarkTool(ann.shape.type)) ann.anchorMM = [mm[0], mm[1], mm[2]]
-            if (newBox.width !== undefined) ann.shape.width = newBox.width
-            ann.polygons = polygons
-            ctrl.model._annotationSelection.controlPoints =
-              Annotation.getControlPoints(ann.shape)
-          }
+        if (Annotation.isTwoLineShape(ann.shape.type)) {
+          resizeTwoLineShape(ctrl, drag, pt2d)
           ctrl.drawScene()
+          return
         }
+        const newBox = Annotation.updateShapeBounds(
+          ann.shape.type,
+          original.shape,
+          cpIdx,
+          pt2d,
+        )
+        const polygons = resizedPolygons(drag, ann.shape.type, newBox)
+        // A degenerate box keeps the last valid bounds and polygons.
+        if (polygons.length > 0) {
+          ann.shape.start = newBox.start
+          ann.shape.end = newBox.end
+          // A moved point samples its picked 3D position (oblique slices).
+          if (isMarkTool(ann.shape.type)) ann.anchorMM = [mm[0], mm[1], mm[2]]
+          if (newBox.width !== undefined) ann.shape.width = newBox.width
+          ann.polygons = polygons
+          ctrl.model._annotationSelection.controlPoints =
+            Annotation.getControlPoints(ann.shape)
+        }
+        ctrl.drawScene()
       }
       return
     }
@@ -3244,13 +3165,7 @@ export function initInteraction(ctrl: NiiVue): void {
     ) {
       const shpHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!shpHit) return
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        shpHit[0],
-        shpHit[1],
-        ctrl.activeTileHit,
-      )
+      const mm = pickOnActiveSlice(ctrl, shpHit[0], shpHit[1])
       if (mm) {
         const pt2d = Annotation.mmToSlice2D(
           mm as [number, number, number],
@@ -3284,13 +3199,7 @@ export function initInteraction(ctrl: NiiVue): void {
       const annHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
       if (!annHit) return
       const [px, py] = annHit
-      const mm = NVSliceLayout.screenSlicePick(
-        ctrl.view?.screenSlices ?? [],
-        ctrl.model,
-        px,
-        py,
-        ctrl.activeTileHit,
-      )
+      const mm = pickOnActiveSlice(ctrl, px, py)
       if (mm) {
         const sliceType = ctrl.activeTileHit.sliceType
         const depthDim = sliceTypeDim(sliceType)
@@ -3460,13 +3369,7 @@ export function initInteraction(ctrl: NiiVue): void {
 
       switch (ctrl._activeDragMode) {
         case DRAG_MODE.crosshair: {
-          const mm = NVSliceLayout.screenSlicePick(
-            ctrl.view?.screenSlices ?? [],
-            ctrl.model,
-            px,
-            py,
-            ctrl.activeTileHit,
-          )
+          const mm = pickOnActiveSlice(ctrl, px, py)
           if (mm) ctrl.setCrosshairPos(mm)
           break
         }

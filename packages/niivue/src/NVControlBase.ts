@@ -3234,12 +3234,10 @@ export default class NiiVue extends EventTarget {
     const drag = this._editDrag
     if (!drag) return
     this._editDrag = null
+    // Only what a drag writes: an API edit made mid-drag (text, style) stays.
     // A shape imported without stats or anchorMM gains them mid-drag: drop them.
-    Object.assign(
-      drag.ann,
-      { anchorMM: undefined, stats: undefined },
-      drag.original,
-    )
+    const { shape, polygons, stats, anchorMM } = drag.original
+    Object.assign(drag.ann, { shape, polygons, stats, anchorMM })
     if (this.model._annotationSelection)
       this.model._annotationSelection = getAnnotationSelection(drag.ann)
     // A handle grab outside annotation mode deselects as it ends (#868).

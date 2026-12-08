@@ -305,6 +305,18 @@ test('a cancelled resize records no undo step', () => {
     at('pointercancel')
     expect(nv.annotations[0]?.shape).toEqual(shape)
     expect(nv.annotationUndoTop).toBe(top)
+    // A cancel puts back the geometry only: text set mid-drag stays.
+    nv.setAnnotationText('roi', 'old')
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    nv.setAnnotationText('roi', 'new')
+    nv.cancelAnnotationInProgress()
+    expect(nv.annotations[0]?.text).toBe('new')
+    expect(nv.annotations[0]?.shape).toEqual(shape)
   } finally {
     pick.mockRestore()
     globalThis.window = savedWindow
@@ -1040,7 +1052,7 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     // Text without polygons is placed through the API, not grabbed by a press.
     nv._editDrag = {
       ann,
-      original: structuredClone(ann),
+      original: { ...ann, shape: structuredClone(ann.shape) },
       cpIdx: -1,
       isErased: false,
       pressXY: [0, 0],

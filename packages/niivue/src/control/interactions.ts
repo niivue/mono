@@ -209,9 +209,12 @@ function endEditDrag(ctrl: NiiVue, evt: PointerEvent): void {
   // A drag replaces the polygons (text without any gets a new empty list).
   if (isKept && ann.polygons !== original.polygons) {
     remeasureArea(ctrl, ann)
-    // The undo stack clones each step on push.
+    // Undo puts back only what the drag wrote, as _revertEditDrag: an API
+    // edit made mid-drag (text, style) stays. The stack clones on push.
+    const { shape, polygons, stats, anchorMM } = original
+    const before = { ...ann, shape, polygons, stats, anchorMM }
     ctrl._annotationUndoStack.push(
-      ctrl.model.annotations.map((a) => (a === ann ? original : a)),
+      ctrl.model.annotations.map((a) => (a === ann ? before : a)),
     )
     ctrl.emit('annotationChanged', {
       action: cpIdx < 0 ? 'move' : 'resize',

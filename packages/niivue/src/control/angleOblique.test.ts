@@ -317,6 +317,19 @@ test('a cancelled resize records no undo step', () => {
     nv.cancelAnnotationInProgress()
     expect(nv.annotations[0]?.text).toBe('new')
     expect(nv.annotations[0]?.shape).toEqual(shape)
+    // So does undoing a released resize.
+    nv.setAnnotationText('roi', 'old')
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    nv.setAnnotationText('roi', 'new')
+    at('pointerup', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    nv.annotationUndo()
+    expect(nv.annotations[0]?.text).toBe('new')
+    expect(nv.annotations[0]?.shape).toEqual(shape)
   } finally {
     pick.mockRestore()
     globalThis.window = savedWindow

@@ -47,9 +47,12 @@ if (inTheWay && !args.includes('--replace')) {
   console.error(`${inTheWay} exists; pass --replace to overwrite it`)
   process.exit(1)
 }
-const source = path.resolve(image)
+// Real paths, so a symlinked input or output cannot hide the overlap.
+const source = fs.realpathSync(image)
 const holdsSource = outputs(out).find(
-  (p) => !path.relative(p, source).startsWith('..'),
+  (p) =>
+    fs.existsSync(p) &&
+    !path.relative(fs.realpathSync(p), source).startsWith('..'),
 )
 if (holdsSource) {
   console.error(`${holdsSource} holds the input image; pick another [out]`)

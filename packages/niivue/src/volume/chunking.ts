@@ -1167,20 +1167,34 @@ export function chunkVolumeMultiLOD(
     floor: number,
     rootScale = 1,
     balanced = true,
+    capped = false,
   ): VolumeChunkDesc[] => {
     multiLodBuilds++
     const chunks: VolumeChunkDesc[] = []
+    // A capped build stops once it is over budget: the octree is a lower bound
+    // on the finished plan, so the rest cannot bring it back under. Without
+    // this a 10^15-voxel pyramid builds millions of bricks only to reject them.
+    let bytes = 0
+    let over = false
+    const emit = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
+      emitBrick(originC, sizeC, level, chunks)
+      if (!capped) return
+      const t = chunks[chunks.length - 1].texDims
+      bytes += t[0] * t[1] * t[2] * bytesPerVoxel
+      over = chunks.length > maxBricks || (budget > 0 && bytes > budget)
+    }
     const subdivide = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
+      if (over) return
       const divisible = sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1
       if (level <= minLevel || level <= floor || !divisible) {
-        emitBrick(originC, sizeC, level, chunks)
+        emit(originC, sizeC, level)
         return
       }
       // Refine while the cell is close to the focus relative to its own size, or
       // within the absolute finest-core radius. Scale-relative => 2:1 balanced.
       const beyond = Math.max(0, distanceToBox(originC, sizeC) - radius)
       if (beyond >= detail * cellExtent(sizeC)) {
-        emitBrick(originC, sizeC, level, chunks)
+        emit(originC, sizeC, level)
         return
       }
       forEachChild(originC, sizeC, level - 1, (o, sz) =>
@@ -1243,7 +1257,7 @@ export function chunkVolumeMultiLOD(
   // what `build` would balance itself), so a fitting candidate pays one
   // traversal, not two.
   const candidate = (): VolumeChunkDesc[] | null => {
-    const octree = build(detail, floor, 1, false)
+    const octree = build(detail, floor, 1, false, true)
     return overBudget(octree) ? null : reserve(balance(octree, floor), floor)
   }
   // Skip candidates the loops below would only build to reject, so the plan is

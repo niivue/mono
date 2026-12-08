@@ -185,6 +185,8 @@ function showToolOptions() {
   show(clickPlaceCheck, !NO_CLICK_PLACE.includes(tool))
   show(fromCenterCheck, /ellipse|circle/i.test(tool))
   show(brushRadius, tool === 'freehand' || tool === 'erase')
+  // Handles grab only outside a shape tool; Select always reshapes.
+  show(handleGrabCheck, navMode(tool) !== null)
   selectedPanel.hidden = tool !== 'select'
   showBrush()
   showToolHint()
@@ -220,18 +222,21 @@ function showBrush() {
 }
 
 // The viewer's state as a Tool menu entry (also after a document loads).
-function toolFromViewer() {
-  if (!nv1.annotationIsEnabled) {
-    const value = `nav:${nv1.primaryDragMode}`
-    // A restored drag mode outside the menu gets its own entry.
-    if (!toolSelect.querySelector(`option[value="${value}"]`)) {
-      const name = Object.keys(DRAG_MODE).find(
-        (k) => DRAG_MODE[k] === nv1.primaryDragMode,
-      )
-      navGroup.append(new Option(DRAG_NAMES[name] ?? name, value))
-    }
-    return value
+// The viewer's left-drag mode as a Tool value; a restored mode outside the
+// menu gets its own entry.
+function navTool() {
+  const value = `nav:${nv1.primaryDragMode}`
+  if (!toolSelect.querySelector(`option[value="${value}"]`)) {
+    const name = Object.keys(DRAG_MODE).find(
+      (k) => DRAG_MODE[k] === nv1.primaryDragMode,
+    )
+    navGroup.append(new Option(DRAG_NAMES[name] ?? name, value))
   }
+  return value
+}
+
+function toolFromViewer() {
+  if (!nv1.annotationIsEnabled) return navTool()
   if (nv1.annotationIsErasing) return 'erase'
   if (nv1.annotationPressMode === 'edit') return 'select'
   return nv1.annotationTool
@@ -333,7 +338,7 @@ document.addEventListener('keydown', (e) => {
     if (nv1.cancelAnnotationInProgress()) return
     if (nv1.selectedAnnotation) nv1.selectAnnotation(null)
     else if (navMode(toolSelect.value) === null) {
-      toolSelect.value = `nav:${nv1.primaryDragMode}`
+      toolSelect.value = navTool()
       applyTool()
     }
     return

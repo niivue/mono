@@ -60,7 +60,7 @@
         align-items: center;
         gap: 6px 14px;
       }
-      /* niivue.css gives every div display: table-row, which beats hidden. */
+      /* Beats the display that .group and niivue.css give these elements. */
       [hidden] {
         display: none !important;
       }
@@ -269,10 +269,10 @@
           <label title="Ellipses and circles start at the center instead of a corner">
             <input type="checkbox" id="fromCenterCheck" /> Start at center
           </label>
-          <label title="Press an existing shape's corner or point and drag it to reshape it without switching to Select.">
+        </span>
+          <label title="Press an existing shape's corner or point and drag it to reshape it while navigating, without switching to Select.">
             <input type="checkbox" id="handleGrabCheck" /> Reshape handles
           </label>
-        </span>
         <label title="Brush radius in mm, for Freehand and Erase. At 1 or below, Freehand draws a closed polygon.">Brush (mm)
           <input type="range" min="0.5" value="2" max="10" step="0.5" id="brushRadius" />
           <output id="brushLabel" for="brushRadius">2.0</output>

@@ -38,9 +38,6 @@ const fixtures = path.resolve(
   'precomputed',
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
-// Build beside the earlier output and swap at the end, so a failed run keeps it.
-const build = `${out}.partial`
-const dziFiles = `${build}_files`
 // Replace an earlier output only: never empty a directory this did not write.
 if (
   fs.existsSync(out) &&
@@ -52,8 +49,13 @@ if (
   )
   process.exit(1)
 }
+// Build in a fresh directory beside the earlier output and swap at the end,
+// so a failed run keeps it.
+const work = fs.mkdtempSync(`${out}.partial-`)
+process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
+const build = path.join(work, path.basename(out))
+const dziFiles = `${build}_files`
 const outputs = (root: string) => [root, `${root}.dzi`, `${root}_files`]
-for (const p of outputs(build)) fs.rmSync(p, { recursive: true, force: true })
 const started = performance.now()
 const { width, height } = await sharp(image, {
   limitInputPixels: false,
@@ -114,8 +116,24 @@ fs.writeFileSync(
     scales,
   }),
 )
-outputs(out).forEach((p, i) => {
-  fs.rmSync(p, { recursive: true, force: true })
-  fs.renameSync(outputs(build)[i], p)
-})
+// Move the earlier output aside before placing the new one; on any failure,
+// remove what was placed and put the earlier output back.
+const movedAside: [string, string][] = []
+const placed: string[] = []
+try {
+  outputs(out).forEach((p, i) => {
+    if (!fs.existsSync(p)) return
+    const aside = path.join(work, `earlier-${i}`)
+    fs.renameSync(p, aside)
+    movedAside.push([aside, p])
+  })
+  outputs(build).forEach((p, i) => {
+    fs.renameSync(p, outputs(out)[i])
+    placed.push(outputs(out)[i])
+  })
+} catch (e) {
+  for (const p of placed) fs.rmSync(p, { recursive: true, force: true })
+  for (const [aside, p] of movedAside) fs.renameSync(aside, p)
+  throw e
+}
 console.log(`${out} in ${((performance.now() - started) / 1000).toFixed(0)} s`)

@@ -158,6 +158,11 @@ export interface PrecomputedChunkedSource extends ChunkedVolumeSource {
   /** The finest streamed scale's `voxel_offset`: local voxel + this = dataset voxel. */
   readonly voxelOffset: Vec3
   readonly chunkCache: ByteLru<string, Uint8Array | undefined>
+  /**
+   * A region of stated scale `levelIndex` in the dataset's own orientation
+   * (y down, nothing reversed), as a 2D slide reads it.
+   */
+  readRegion(req: ChunkedVolumeFetch): Promise<Uint8Array>
 }
 
 interface InFlight {
@@ -435,6 +440,11 @@ export function precomputedChunkedSource(
     floorFactors: synthetic,
     voxelOffset: [...scales[0].voxelOffset],
     chunkCache: cache,
+    readRegion(req: ChunkedVolumeFetch): Promise<Uint8Array> {
+      if (disposed)
+        return Promise.reject(new Error('precomputed: source disposed'))
+      return readRegion(req)
+    },
     datatypeCode,
     xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
     revision: revisionOf(volume.url, info, scales, rgb ? 'rgb' : channel),

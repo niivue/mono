@@ -718,6 +718,25 @@ sourceSelect.replaceChildren(
       },
     ),
   ]),
+  // Neuroglancer Precomputed: each scale a level, each z slice a plane.
+  group('Precomputed', [
+    new Option(
+      'H01 human cortex EM (5293 planes, 10^6 px wide)',
+      'precomputed://gs://h01-release/data/20210601/4nm_raw',
+    ),
+    new Option(
+      'MICrONS minnie65 EM',
+      'precomputed://https://bossdb-open-data.s3.amazonaws.com/iarpa_microns/minnie/minnie65/em',
+    ),
+    new Option(
+      'BigBrain 20 um',
+      'precomputed://https://neuroglancer.humanbrainproject.eu/precomputed/BigBrainRelease.2015/8bit',
+    ),
+    new Option(
+      'Carina Nebula, Roman (RGB)',
+      'precomputed://https://niivue.github.io/niivue-demo-images/precomputed/carina',
+    ),
+  ]),
   group('Custom', [
     customUrlOption,
     new Option('Custom files...', 'custom-files'),

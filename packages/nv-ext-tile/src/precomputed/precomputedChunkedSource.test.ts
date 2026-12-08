@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
-import type { ChunkedVolumeFetch } from '@niivue/niivue'
+import type { ChunkedVolumeFetch, NVSlideTileManifest } from '@niivue/niivue'
 import {
   fetchPrecomputedChunkedSource,
   openPrecomputed,
   precomputedChunkedSource,
 } from './precomputedChunkedSource'
 import type { PrecomputedIo } from './precomputedIo'
+import { precomputedSlideSource } from './precomputedSlideSource'
 
 // Fixtures written by TensorStore (fixtures/precomputed/generate.py): every
 // voxel is a formula of its scale and local voxel position.
@@ -485,4 +486,27 @@ test('gs:// reads through the GCS JSON API, which always sends CORS', async () =
     fetchReq(0, [0, 0, 0], [2, 2, 2], 1),
   )
   expect(brick.length).toBe(8)
+})
+
+describe('precomputedSlideSource', () => {
+  test('a tile is one z slice of its level, y down', async () => {
+    const { fetch } = server()
+    const volume = await openPrecomputed(`${ROOT}/sharded-u8`, { fetch })
+    const src = precomputedSlideSource(volume)
+    expect(src.planes.z).toBe(21)
+    const manifest = await src.preparePlane({ z: 5, t: 0 })
+    const level = manifest.levels[1]
+    const tile = level.tiles[0] as NVSlideTileManifest
+    expect([level.columns, level.rows, tile.width, tile.height]).toEqual([
+      1, 1, 35, 23,
+    ])
+    const bytes = await src.fetchTileBytes(level, tile, '')
+    for (const [x, y] of [
+      [0, 0],
+      [34, 0],
+      [3, 22],
+    ])
+      expect(bytes[y * 35 + x]).toBe(value(1, x, y, 5))
+    src.dispose?.()
+  })
 })

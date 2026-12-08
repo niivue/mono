@@ -108,8 +108,11 @@ bunx nx run iiif-volumetric-server:to-precomputed --args="path/to/carina.jpg"
 
 libvips (through `sharp`) streams the pyramid, so a 1.3 gigapixel JPEG
 converts in about 12 s. Open it with `fetchPrecomputedChunkedSource`
-(`@niivue/nv-ext-tile/precomputed`) and `rgb: true`; the `carina` dataset of
-`precomputed.html` in `apps/demo-ext-tile` reads `/precomputed/carina`.
+(`@niivue/nv-ext-tile/precomputed`) and `rgb: true`. The `carina` dataset of
+`precomputed.html` in `apps/demo-ext-tile` reads a copy hosted in
+[niivue-demo-images](https://github.com/niivue/niivue-demo-images)
+(`precomputed/carina`, quality 80); paste `http://127.0.0.1:8080/precomputed/carina`
+into its Source field to read the local one.
 
 The Deep Zoom pyramid libvips writes stays beside it as `<name>.dzi` +
 `<name>_files` (the Precomputed chunks are hardlinks to its tiles, so it costs

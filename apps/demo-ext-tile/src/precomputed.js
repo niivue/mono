@@ -40,9 +40,9 @@ const DATASETS = {
     window: [86, 172],
   },
   carina: {
-    label:
-      'Carina Nebula, Roman (local: iiif-volumetric-server to-precomputed)',
-    url: 'http://127.0.0.1:8080/precomputed/carina',
+    label: 'Carina Nebula, Roman (45680 x 28406 RGB)',
+    // Built by iiif-volumetric-server's to-precomputed; that server also serves a local copy at /precomputed/carina.
+    url: 'https://niivue.github.io/niivue-demo-images/precomputed/carina',
     nm: null,
     window: null,
   },

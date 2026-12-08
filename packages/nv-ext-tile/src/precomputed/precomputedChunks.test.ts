@@ -117,6 +117,17 @@ describe('decodeChunk', () => {
     expect([...out]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   })
 
+  test('jpeg rgb interleaves R, G and B', async () => {
+    const decodeImage = async () => new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255])
+    const out = await decodeChunk(
+      scale({ encoding: 'jpeg' }),
+      new Uint8Array([0xff, 0xd8]),
+      [2, 1, 1],
+      { dataType: 'uint8', numChannels: 3, channel: 0, decodeImage, rgb: true },
+    )
+    expect([...out]).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
   test('compressed_segmentation is refused for now', async () => {
     await expect(
       decodeChunk(

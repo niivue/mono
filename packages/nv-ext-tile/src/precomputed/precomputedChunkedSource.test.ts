@@ -393,3 +393,59 @@ describe('synthetic floor levels', () => {
     expect(bad).toBe(0)
   })
 })
+
+describe('rgb', () => {
+  // One 4 x 2 x 1 raw chunk, 3 channels (channel the slowest axis): R = i,
+  // G = 10 + i, B = 20 + i for voxel i.
+  const volume = {
+    url: ROOT,
+    info: {
+      type: 'image' as const,
+      dataType: 'uint8' as const,
+      numChannels: 3,
+      scales: [
+        {
+          key: 's0',
+          size: [4, 2, 1] as [number, number, number],
+          resolution: [1000, 1000, 1000] as [number, number, number],
+          voxelOffset: [0, 0, 0] as [number, number, number],
+          chunkSize: [4, 2, 1] as [number, number, number],
+          encoding: 'raw' as const,
+        },
+      ],
+    },
+    io: {
+      get: async () =>
+        new Uint8Array(
+          [0, 10, 20].flatMap((c) => [...Array(8)].map((_, i) => c + i)),
+        ),
+      getRange: async () => undefined,
+    } as PrecomputedIo,
+  }
+
+  test('interleaves channels 0-2 as RGB24', async () => {
+    const source = precomputedChunkedSource(volume, { rgb: true })
+    expect(source.datatypeCode).toBe(128)
+    const brick = await source.fetchChunk(fetchReq(0, [1, 0, 0], [2, 2, 1], 3))
+    expect([...brick]).toEqual([1, 11, 21, 2, 12, 22, 5, 15, 25, 6, 16, 26])
+    expect(source.revision).not.toBe(precomputedChunkedSource(volume).revision)
+  })
+
+  test('synthetic levels average each component', async () => {
+    const source = precomputedChunkedSource(volume, {
+      rgb: true,
+      floorLevels: { maxVoxels: 2, maxEdge: 2 },
+    })
+    expect(source.floorFactors).toEqual([2])
+    const floor = await source.fetchChunk(fetchReq(1, [0, 0, 0], [2, 1, 1], 3))
+    // Means of voxels {0, 1, 4, 5} and {2, 3, 6, 7}.
+    expect([...floor]).toEqual([3, 13, 23, 5, 15, 25])
+  })
+
+  test('needs 3 uint8 channels', () => {
+    const info = { ...volume.info, numChannels: 1 }
+    expect(() =>
+      precomputedChunkedSource({ ...volume, info }, { rgb: true }),
+    ).toThrow('rgb needs 3 uint8 channels')
+  })
+})

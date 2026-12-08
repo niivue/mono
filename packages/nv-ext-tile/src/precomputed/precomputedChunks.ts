@@ -108,6 +108,8 @@ export interface DecodeChunkOptions {
   numChannels: number
   channel: number
   decodeImage: PrecomputedImageDecoder
+  /** Return channels 0-2 of a 3-channel uint8 chunk interleaved as RGB, not `channel`. */
+  rgb?: boolean
 }
 
 /**
@@ -118,7 +120,7 @@ export async function decodeChunk(
   scale: PrecomputedScale,
   bytes: Uint8Array,
   dims: Vec3,
-  { dataType, numChannels, channel, decodeImage }: DecodeChunkOptions,
+  { dataType, numChannels, channel, decodeImage, rgb }: DecodeChunkOptions,
 ): Promise<Uint8Array> {
   const bpv = BYTES_PER_VOXEL[dataType]
   const plane = dims[0] * dims[1] * dims[2]
@@ -133,6 +135,16 @@ export async function decodeChunk(
         throw new Error(
           `precomputed: raw chunk of ${data.byteLength} bytes, expected ${expected} (${dims.join('x')} x ${numChannels} channel(s) x ${bpv} bytes)`,
         )
+      if (rgb) {
+        // Channel is the slowest axis: interleave the three planes.
+        const out = new Uint8Array(plane * 3)
+        for (let i = 0; i < plane; i++) {
+          out[i * 3] = data[i]
+          out[i * 3 + 1] = data[plane + i]
+          out[i * 3 + 2] = data[2 * plane + i]
+        }
+        return out
+      }
       // Channel is the slowest axis, so one channel is one contiguous run.
       const run = data.subarray(
         channel * plane * bpv,
@@ -163,6 +175,15 @@ export async function decodeChunk(
         throw new Error(
           `precomputed: image decoder returned ${rgba.length} bytes, expected ${plane * 4}`,
         )
+      if (rgb) {
+        const out = new Uint8Array(plane * 3)
+        for (let i = 0; i < plane; i++) {
+          out[i * 3] = rgba[i * 4]
+          out[i * 3 + 1] = rgba[i * 4 + 1]
+          out[i * 3 + 2] = rgba[i * 4 + 2]
+        }
+        return out
+      }
       const out = new Uint8Array(plane)
       // A grey JPEG decodes to R = G = B; channel 0 is R either way.
       const offset = numChannels === 1 ? 0 : channel

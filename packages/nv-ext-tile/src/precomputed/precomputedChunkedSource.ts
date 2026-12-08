@@ -120,6 +120,11 @@ export interface PrecomputedChunkedSourceOptions {
   /** Channel streamed (default 0). */
   channel?: number
   /**
+   * Stream a 3-channel uint8 volume as colour: channels 0-2 interleaved as
+   * RGB24 (NIfTI datatype 128) in place of one `channel`.
+   */
+  rgb?: boolean
+  /**
    * Indices into `info.scales` to stream, finest first after sorting (default:
    * all). Dropping the finest scales caps the detail (and the world grid,
    * which is the finest level's) at a coarser resolution.
@@ -168,7 +173,12 @@ export function precomputedChunkedSource(
   options: PrecomputedChunkedSourceOptions = {},
 ): PrecomputedChunkedSource {
   const { info } = volume
-  const datatypeCode = NIFTI_TYPES[info.dataType]
+  const rgb = options.rgb === true
+  if (rgb && (info.dataType !== 'uint8' || info.numChannels !== 3))
+    throw new Error(
+      `precomputed: rgb needs 3 uint8 channels, the volume has ${info.numChannels} ${info.dataType}`,
+    )
+  const datatypeCode = rgb ? NiiDataType.DT_RGB24 : NIFTI_TYPES[info.dataType]
   if (datatypeCode === undefined)
     throw new Error(
       `precomputed: ${info.dataType} volumes cannot stream yet (64-bit segment IDs need relabelling)`,
@@ -190,7 +200,8 @@ export function precomputedChunkedSource(
   const scales = [...new Set(picked)]
     .map((i) => info.scales[i])
     .sort((a, b) => voxelVolume(a) - voxelVolume(b))
-  const bpv = BYTES_PER_VOXEL[info.dataType]
+  const components = rgb ? 3 : 1
+  const bpv = BYTES_PER_VOXEL[info.dataType] * components
   const coarsest = scales[scales.length - 1]
   const synthetic =
     options.floorLevels === false
@@ -231,6 +242,7 @@ export function precomputedChunkedSource(
       numChannels: info.numChannels,
       channel,
       decodeImage,
+      rgb,
     })
   }
 
@@ -354,7 +366,7 @@ export function precomputedChunkedSource(
     const o = req.texOrigin
     const d = req.texDims
     const out = new Uint8Array(d[0] * d[1] * d[2] * bpv)
-    const sums = new Float64Array(d[0] * d[1] * d[2])
+    const sums = new Float64Array(d[0] * d[1] * d[2] * components)
     const counts = new Uint32Array(d[0] * d[1] * d[2])
     const coarsestIndex = scales.length - 1
     const srcX = o[0] * factor
@@ -384,9 +396,16 @@ export function precomputedChunkedSource(
         [d[0], d[1], d[2]],
         sums,
         counts,
+        components,
       )
     }
-    writeMeans(sums, counts, voxelView(out, info.dataType), info.dataType)
+    writeMeans(
+      sums,
+      counts,
+      voxelView(out, info.dataType),
+      info.dataType,
+      components,
+    )
     return out
   }
 
@@ -398,7 +417,7 @@ export function precomputedChunkedSource(
     chunkCache: cache,
     datatypeCode,
     xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
-    revision: revisionOf(volume.url, info, scales, channel),
+    revision: revisionOf(volume.url, info, scales, rgb ? 'rgb' : channel),
     levels: [
       ...scales.map((s) => ({
         level: info.scales.indexOf(s),
@@ -462,7 +481,7 @@ function revisionOf(
   url: string,
   info: PrecomputedInfo,
   scales: PrecomputedScale[],
-  channel: number,
+  channel: number | 'rgb',
 ): string {
   const text = JSON.stringify([
     url,

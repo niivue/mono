@@ -82,6 +82,8 @@ export function voxelView(
  * `srcOrigin` in that level) into `sums` / `counts` for an output region of
  * `outDims` whose first voxel is `outOrigin` at `factor` x coarser. Only source
  * voxels inside `[0, levelSize)` count, so edge voxels average what exists.
+ * `components` interleaved values per voxel (3 for RGB) each get a sum;
+ * `counts` stays one per voxel.
  */
 export function accumulateMean(
   src: Voxels,
@@ -93,6 +95,7 @@ export function accumulateMean(
   outDims: Vec3,
   sums: Float64Array,
   counts: Uint32Array,
+  components = 1,
 ): void {
   const z0 = Math.max(0, srcOrigin[2])
   const z1 = Math.min(levelSize[2], srcOrigin[2] + srcDims[2])
@@ -112,8 +115,11 @@ export function accumulateMean(
       for (let x = x0; x < x1; x++) {
         const ox = Math.floor(x / factor) - outOrigin[0]
         if (ox < 0 || ox >= outDims[0]) continue
-        sums[outRow + ox] += src[srcRow + x - srcOrigin[0]]
-        counts[outRow + ox]++
+        const o = outRow + ox
+        const i = (srcRow + x - srcOrigin[0]) * components
+        for (let k = 0; k < components; k++)
+          sums[o * components + k] += src[i + k]
+        counts[o]++
       }
     }
   }
@@ -125,11 +131,13 @@ export function writeMeans(
   counts: Uint32Array,
   out: Voxels,
   dataType: PrecomputedDataType,
+  components = 1,
 ): void {
   const round = dataType !== 'float32'
   for (let i = 0; i < out.length; i++) {
-    if (counts[i] === 0) continue
-    const mean = sums[i] / counts[i]
+    const n = counts[Math.floor(i / components)]
+    if (n === 0) continue
+    const mean = sums[i] / n
     out[i] = round ? Math.round(mean) : mean
   }
 }

@@ -4,6 +4,7 @@ import NiiVue, {
   type ChunkedVolumeFetch,
   NVSlide,
   type NVSlideTileManifest,
+  type SlideFetch,
   type SlideTileSource,
 } from '@niivue/niivue'
 import { openSlide, resolveSlideSource } from '../open'
@@ -13,7 +14,7 @@ import {
   precomputedChunkedSource,
 } from './precomputedChunkedSource'
 import { parsePrecomputedInfo } from './precomputedInfo'
-import type { PrecomputedIo } from './precomputedIo'
+import { httpPrecomputedIo, type PrecomputedIo } from './precomputedIo'
 import { precomputedSlideSource } from './precomputedSlideSource'
 
 // Fixtures written by TensorStore (fixtures/precomputed/generate.py): every
@@ -590,4 +591,15 @@ test('a large region reads at most 32 chunks at once', async () => {
   )
   await src.readRegion(fetchReq(0, [0, 0, 0], [32, 32, 1], 1))
   expect([reads, peak]).toEqual([1024, 32])
+})
+
+test('a 403 means absent only from S3', async () => {
+  const denied: SlideFetch = async () => new Response('denied', { status: 403 })
+  const s3 = httpPrecomputedIo('https://b.s3.amazonaws.com/p', denied)
+  expect(await s3.get('0-1_0-1_0-1')).toBeUndefined()
+  for (const root of [
+    'https://private.example/p',
+    'https://storage.googleapis.com/b/p',
+  ])
+    await expect(httpPrecomputedIo(root, denied).get('info')).rejects.toThrow()
 })

@@ -1,5 +1,5 @@
 // Byte reads for a Precomputed root: whole files, byte ranges and gzip. A file
-// that is absent (404/403 on a public bucket) reads as undefined, as an absent
+// that is absent (404, or 403 from S3) reads as undefined, as an absent
 // chunk is all zeros in Neuroglancer.
 
 import type { SlideFetch } from '@niivue/niivue'
@@ -27,9 +27,10 @@ export function httpPrecomputedIo(
   // (h01-release does not); the JSON API always does, as Neuroglancer uses.
   const gcs = /^https:\/\/storage\.googleapis\.com\/([^/]+)\/?(.*)$/.exec(root)
   // S3 answers a missing key with 403 to anonymous readers when listing is off;
-  // GCS answers 404, so a GCS 403 (denied, requester pays) stays an error.
+  // anywhere else (GCS included) a 403 is a denial and stays an error.
+  const s3 = /^https?:\/\/([^/]+\.)?s3[.-][^/]*amazonaws\.com(\/|$)/.test(root)
   const isAbsent = (status: number): boolean =>
-    status === 404 || (!gcs && status === 403)
+    status === 404 || (s3 && status === 403)
   // The object name is the decoded path: a root already %-encoded is not encoded twice.
   const prefix = gcs?.[2] ? `${decodeURIComponent(gcs[2])}/` : ''
   const url = gcs

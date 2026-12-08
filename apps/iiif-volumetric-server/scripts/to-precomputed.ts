@@ -1,0 +1,102 @@
+/**
+ * Write a 2D image (JPEG, PNG, TIFF...) as an unsharded Neuroglancer
+ * Precomputed pyramid: uint8, 3 channels, one slice deep, JPEG chunks. Each
+ * scale halves x and y until the image fits one chunk.
+ *
+ *   bun scripts/to-precomputed.ts <image> [out] [--chunk=512] [--quality=90] [--nm=1000]
+ *
+ * `out` defaults to fixtures/precomputed/<image name>, which the server
+ * serves at /precomputed/<image name>. libvips (through sharp) writes a Deep
+ * Zoom pyramid in one streaming pass, so a gigapixel image never sits in
+ * memory whole; its tiles are then renamed into the Precomputed layout.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import url from 'node:url'
+import sharp from 'sharp'
+
+const args = process.argv.slice(2)
+const flag = (name: string, fallback: number): number => {
+  const hit = args.find((a) => a.startsWith(`--${name}=`))
+  return hit ? Number(hit.split('=')[1]) : fallback
+}
+const [image, outArg] = args.filter((a) => !a.startsWith('--'))
+if (!image) {
+  console.error(
+    'usage: bun scripts/to-precomputed.ts <image> [out] [--chunk=512] [--quality=90] [--nm=1000]',
+  )
+  process.exit(1)
+}
+const chunk = flag('chunk', 512)
+const quality = flag('quality', 90)
+const nm = flag('nm', 1000)
+const fixtures = path.resolve(
+  path.dirname(url.fileURLToPath(import.meta.url)),
+  '..',
+  'fixtures',
+  'precomputed',
+)
+const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
+const work = `${out}.dz-tmp`
+fs.rmSync(work, { recursive: true, force: true })
+
+const started = performance.now()
+const { width, height } = await sharp(image, {
+  limitInputPixels: false,
+}).metadata()
+await sharp(image, { limitInputPixels: false })
+  .flatten({ background: '#000' })
+  .toColourspace('srgb')
+  .jpeg({ quality })
+  .tile({ size: chunk, overlap: 0, depth: 'onetile', layout: 'dz' })
+  .toFile(path.join(work, 'pyramid.dz'))
+
+// Deep Zoom numbers levels coarse to fine (the finest is the highest) and
+// names tiles <col>_<row>; each level is the next finer one halved, rounded up.
+const levelsDir = path.join(work, 'pyramid_files')
+const deepZoomLevels = fs
+  .readdirSync(levelsDir)
+  .filter((name) => /^\d+$/.test(name)) // skip vips-properties.xml
+  .map(Number)
+  .sort((a, b) => b - a)
+fs.rmSync(out, { recursive: true, force: true })
+const scales = deepZoomLevels.map((level, k) => {
+  const f = 2 ** k
+  const size = [Math.ceil(width / f), Math.ceil(height / f)]
+  const key = `${f}_${f}_1`
+  fs.mkdirSync(path.join(out, key), { recursive: true })
+  let tiles = 0
+  for (const name of fs.readdirSync(path.join(levelsDir, String(level)))) {
+    const [col, row] = path.parse(name).name.split('_').map(Number)
+    const x0 = col * chunk
+    const y0 = row * chunk
+    const x1 = Math.min(x0 + chunk, size[0])
+    const y1 = Math.min(y0 + chunk, size[1])
+    fs.renameSync(
+      path.join(levelsDir, String(level), name),
+      path.join(out, key, `${x0}-${x1}_${y0}-${y1}_0-1`),
+    )
+    tiles++
+  }
+  console.log(`${key}: ${size[0]} x ${size[1]}, ${tiles} chunks`)
+  return {
+    key,
+    size: [size[0], size[1], 1],
+    resolution: [nm * f, nm * f, nm],
+    voxel_offset: [0, 0, 0],
+    chunk_sizes: [[chunk, chunk, 1]],
+    encoding: 'jpeg',
+  }
+})
+fs.writeFileSync(
+  path.join(out, 'info'),
+  JSON.stringify({
+    '@type': 'neuroglancer_multiscale_volume',
+    type: 'image',
+    data_type: 'uint8',
+    num_channels: 3,
+    scales,
+  }),
+)
+fs.rmSync(work, { recursive: true, force: true })
+console.log(`${out} in ${((performance.now() - started) / 1000).toFixed(0)} s`)

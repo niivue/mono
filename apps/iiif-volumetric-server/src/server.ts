@@ -36,6 +36,8 @@ const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || `http://${HOST}:${PORT}`
 const FIXTURES_DIR =
   process.env.FIXTURES_DIR || path.resolve(__dirname, '..', 'fixtures')
 const OMEZARR_FIXTURES_DIR = path.join(FIXTURES_DIR, 'omezarr')
+// Neuroglancer Precomputed pyramids, written by scripts/to-precomputed.ts.
+const PRECOMPUTED_FIXTURES_DIR = path.join(FIXTURES_DIR, 'precomputed')
 
 interface NiivuePackage {
   name: string
@@ -142,6 +144,13 @@ async function main(): Promise<void> {
         },
       }),
     )
+  }
+
+  if (fs.existsSync(PRECOMPUTED_FIXTURES_DIR)) {
+    console.log(
+      `Mounting Precomputed pyramids from ${PRECOMPUTED_FIXTURES_DIR}`,
+    )
+    app.use('/precomputed', express.static(PRECOMPUTED_FIXTURES_DIR))
   }
 
   if (NIIVUE_DIST) {

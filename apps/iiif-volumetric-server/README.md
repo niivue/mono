@@ -96,6 +96,21 @@ bun scripts/fetch-allen.ts --url=https://host/path/foo_atlas.json
 Restart the server after adding fixtures; the volume registry is built
 when the server starts.
 
+## Neuroglancer Precomputed
+
+`to-precomputed` turns a 2D image (JPEG, PNG, TIFF) into an unsharded
+Precomputed pyramid (uint8, 3 channels, 512 px JPEG chunks) under
+`fixtures/precomputed/<name>`, served with CORS at `/precomputed/<name>`:
+
+```bash
+bunx nx run iiif-volumetric-server:to-precomputed --args="path/to/carina.jpg"
+```
+
+libvips (through `sharp`) streams the pyramid, so a 1.3 gigapixel JPEG
+converts in about 12 s. Open it with `fetchPrecomputedChunkedSource`
+(`@niivue/nv-ext-tile/precomputed`) and `rgb: true`; the `carina` dataset of
+`precomputed.html` in `apps/demo-ext-tile` reads `/precomputed/carina`.
+
 ## Multi-channel sources
 
 An Allen atlas or an OME-Zarr with a `c` axis holds several independent

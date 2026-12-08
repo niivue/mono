@@ -44,6 +44,10 @@
     "fetch-dicom-wsi": {
       "command": "bun scripts/fetch-dicom-wsi.ts",
       "options": { "cwd": "{projectRoot}" }
+    },
+    "to-precomputed": {
+      "command": "bun scripts/to-precomputed.ts",
+      "options": { "cwd": "{projectRoot}" }
     }
   }
 }

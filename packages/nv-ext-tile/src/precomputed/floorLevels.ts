@@ -112,6 +112,16 @@ export function accumulateMean(
       const srcRow =
         ((z - srcOrigin[2]) * srcDims[1] + (y - srcOrigin[1])) * srcDims[0]
       const outRow = (oz * outDims[1] + oy) * outDims[0]
+      // Grayscale keeps its own loop: the per-component loop costs it ~50%.
+      if (components === 1) {
+        for (let x = x0; x < x1; x++) {
+          const ox = Math.floor(x / factor) - outOrigin[0]
+          if (ox < 0 || ox >= outDims[0]) continue
+          sums[outRow + ox] += src[srcRow + x - srcOrigin[0]]
+          counts[outRow + ox]++
+        }
+        continue
+      }
       for (let x = x0; x < x1; x++) {
         const ox = Math.floor(x / factor) - outOrigin[0]
         if (ox < 0 || ox >= outDims[0]) continue
@@ -134,10 +144,12 @@ export function writeMeans(
   components = 1,
 ): void {
   const round = dataType !== 'float32'
-  for (let i = 0; i < out.length; i++) {
-    const n = counts[Math.floor(i / components)]
+  for (let v = 0; v < counts.length; v++) {
+    const n = counts[v]
     if (n === 0) continue
-    const mean = sums[i] / n
-    out[i] = round ? Math.round(mean) : mean
+    for (let i = v * components; i < (v + 1) * components; i++) {
+      const mean = sums[i] / n
+      out[i] = round ? Math.round(mean) : mean
+    }
   }
 }

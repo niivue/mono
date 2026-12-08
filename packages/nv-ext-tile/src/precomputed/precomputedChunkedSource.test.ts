@@ -595,10 +595,15 @@ test('a large region reads at most 32 chunks at once', async () => {
 
 test('a 403 means absent only from S3', async () => {
   const denied: SlideFetch = async () => new Response('denied', { status: 403 })
-  const s3 = httpPrecomputedIo('https://b.s3.amazonaws.com/p', denied)
-  expect(await s3.get('0-1_0-1_0-1')).toBeUndefined()
+  for (const root of [
+    'https://b.s3.amazonaws.com/p',
+    'https://b.s3.us-east-1.amazonaws.com/p',
+    'https://s3-us-west-2.amazonaws.com/b/p',
+  ])
+    expect(await httpPrecomputedIo(root, denied).get('x')).toBeUndefined()
   for (const root of [
     'https://private.example/p',
+    'https://s3.notamazonaws.com/p',
     'https://storage.googleapis.com/b/p',
   ])
     await expect(httpPrecomputedIo(root, denied).get('info')).rejects.toThrow()

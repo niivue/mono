@@ -28,7 +28,9 @@ export function httpPrecomputedIo(
   const gcs = /^https:\/\/storage\.googleapis\.com\/([^/]+)\/?(.*)$/.exec(root)
   // S3 answers a missing key with 403 to anonymous readers when listing is off;
   // anywhere else (GCS included) a 403 is a denial and stays an error.
-  const s3 = /^https?:\/\/([^/]+\.)?s3[.-][^/]*amazonaws\.com(\/|$)/.test(root)
+  const s3 = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/.test(
+    root,
+  )
   const isAbsent = (status: number): boolean =>
     status === 404 || (s3 && status === 403)
   // The object name is the decoded path: a root already %-encoded is not encoded twice.

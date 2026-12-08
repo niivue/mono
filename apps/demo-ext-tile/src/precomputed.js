@@ -39,6 +39,12 @@ const DATASETS = {
     nm: [174857.28125 * 4, 137594.859375 * 4, 21075.5 * 40],
     window: [86, 172],
   },
+  carina: {
+    label: 'Carina Nebula, Roman (local: to_precomputed.py on :8090)',
+    url: 'http://localhost:8090',
+    nm: null,
+    window: null,
+  },
 }
 const HALO = [3, 3, 3]
 const params = new URLSearchParams(location.search)
@@ -84,11 +90,17 @@ function pickDataset(key) {
 const windowValue = (input) =>
   input.value.trim() === '' ? undefined : Number(input.value)
 
+// Local voxel (fractional) to NiiVue voxel: the source reverses y and z.
+const turn = (v, a, s) => (a === 0 ? v : s.size[a] - 1 - v)
+
 // Dataset nanometres to the streamed volume's world micrometres.
 function nmToWorld(nm, src) {
   const s = src.scales[0]
   return [0, 1, 2].map(
-    (a) => (nm[a] - s.voxelOffset[a] * s.resolution[a]) / 1000,
+    (a) =>
+      (turn(nm[a] / s.resolution[a] - s.voxelOffset[a], a, s) *
+        s.resolution[a]) /
+      1000,
   )
 }
 
@@ -130,7 +142,10 @@ async function load({ reopen }) {
   // One source per load: the finest scale picked and every coarser one.
   source?.dispose()
   const finest = Number(els.finest.value)
+  const { dataType, numChannels } = volume.info
   source = precomputedChunkedSource(volume, {
+    // Three uint8 channels (a colour JPEG pyramid) stream as RGB.
+    rgb: dataType === 'uint8' && numChannels === 3,
     scales: volume.info.scales.map((_, i) => i).filter((i) => i >= finest),
   })
   const calMin = windowValue(els.calMin)
@@ -144,6 +159,7 @@ async function load({ reopen }) {
       colormap: 'gray',
       budgetBytes: RESIDENCY_BYTES,
       halo: HALO,
+      ...(params.get('radius') ? { radius: Number(params.get('radius')) } : {}),
     })
   } catch (err) {
     if (current()) throw err
@@ -176,7 +192,9 @@ function hud() {
   const [x, y, z] = nv.getCrosshairPos()
   const s = source.scales[0]
   const nm = [x, y, z].map(
-    (v, a) => v * 1000 + s.voxelOffset[a] * s.resolution[a],
+    (v, a) =>
+      (turn((v * 1000) / s.resolution[a], a, s) + s.voxelOffset[a]) *
+      s.resolution[a],
   )
   lines.push(`position ${nm.map((v) => v.toFixed(0)).join(', ')} nm`)
   els.hud.textContent = lines.join('\n')

@@ -592,7 +592,7 @@ document.getElementById('selDone').onclick = () => {
 // NiiVue has no selection event: refresh after anything that can change it.
 nv1.addEventListener('annotationChanged', showSelection)
 nv1.addEventListener('documentLoaded', showSelection)
-document.getElementById('gl1').addEventListener('pointerup', showSelection)
+nv1.addEventListener('slicePointerUp', showSelection)
 document.addEventListener('keyup', showSelection)
 showSelection()
 

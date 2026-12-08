@@ -1,3 +1,22 @@
+## 1.0.0-rc.273 (2026-12-07)
+
+### Features
+
+- **niivue:** one mode choice and per-mode controls in annotation examples ([aaf218be](https://github.com/niivue/mono/commit/aaf218be))
+
+### Fixes
+
+- **demo-uikit:** gallery widgets keep the user's work; 940 audit fixes ([c20da009](https://github.com/niivue/mono/commit/c20da009))
+- **niivue:** slides Magnify ends an active measure ([cdb0ff79](https://github.com/niivue/mono/commit/cdb0ff79))
+- **niivue:** picking a measure in slides.html ends the magnifier ([f4751613](https://github.com/niivue/mono/commit/f4751613))
+- **demo-uikit:** 940-r1 review findings ([10467257](https://github.com/niivue/mono/commit/10467257))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.272 (2026-12-07)
 
 ### Fixes

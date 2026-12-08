@@ -122,7 +122,7 @@ describe('DziSource.fromUrl', () => {
 
     expect(source.manifest.name).toBe('image (DZI)')
     expect(urls[1]).toBe(
-      `https://example.org/a/image_files/10/0_0.jpg?v=1&t=x?y`,
+      `https://example.org/a/image_files/10/0_0.jpeg?v=1&t=x?y`,
     )
   })
 

@@ -166,7 +166,7 @@ export class DziSource implements SlideTileSource {
     const { manifest, dziLevelForIndex } = buildDziManifest(desc, name)
     // "<base>.dzi" -> tiles live under "<base>_files/".
     const tilesBase = path.replace(/\.dzi$/i, '_files')
-    const ext = desc.format === 'jpeg' ? 'jpg' : desc.format
+    const ext = desc.format // DZI tiles take the Format verbatim (OpenSeadragon, libvips)
     return new DziSource(
       manifest,
       tilesBase,

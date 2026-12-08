@@ -1,3 +1,44 @@
+## 1.0.0-rc.274 (2026-12-08)
+
+### Features
+
+- **niivue:** tool-centric annotations demo toolbar ([f16c71e2](https://github.com/niivue/mono/commit/f16c71e2))
+- **niivue:** drag a shape's body to move it in Edit mode ([7d034f11](https://github.com/niivue/mono/commit/7d034f11))
+- **niivue:** annotations demo Selected shape panel ([2d0621a5](https://github.com/niivue/mono/commit/2d0621a5))
+- **niivue:** annotations demo Add/Edit/Erase modes and a sidebar layout ([7851cdba](https://github.com/niivue/mono/commit/7851cdba))
+- **niivue:** annotationPressMode separates adding shapes from editing them ([cf752d8c](https://github.com/niivue/mono/commit/cf752d8c))
+
+### Fixes
+
+- **niivue:** PR #949 audit rounds 4-6 for annotation press modes ([#949](https://github.com/niivue/mono/issues/949))
+- **niivue:** annotations demo shows Reshape handles while navigating ([02fd2897](https://github.com/niivue/mono/commit/02fd2897))
+- **niivue:** annotations demo sidebar under the new niivue.css ([#945](https://github.com/niivue/mono/pull/945))
+- **niivue:** PR #949 audit fixes for annotation press modes ([#949](https://github.com/niivue/mono/issues/949))
+- **niivue:** Edit mode grabs the selected or topmost overlapping shape ([ca92df1f](https://github.com/niivue/mono/commit/ca92df1f))
+- **niivue:** moving polygon-free text records an undo step ([749287b0](https://github.com/niivue/mono/commit/749287b0))
+- **niivue:** an Edit-mode move ends at the release point ([bc9fb185](https://github.com/niivue/mono/commit/bc9fb185))
+- **niivue:** note commit survives Esc deselect; bound huge strokes with a loop ([562d8f14](https://github.com/niivue/mono/commit/562d8f14))
+- **niivue:** undoable note edits in the annotations demo; export AnnotationPressMode ([9d430200](https://github.com/niivue/mono/commit/9d430200))
+- **niivue:** an edit-mode click without a drag records no move ([68e63dc0](https://github.com/niivue/mono/commit/68e63dc0))
+- **niivue:** a union keeps its measurement, with bounds fitted to the outline ([6dba29b3](https://github.com/niivue/mono/commit/6dba29b3))
+- **niivue:** a same-label union drops the drawn shape descriptor ([51b4951c](https://github.com/niivue/mono/commit/51b4951c))
+- **niivue:** Edit selects freehand strokes; annotations demo mode switch fixes ([5bdcae92](https://github.com/niivue/mono/commit/5bdcae92))
+- **niivue:** annotations demo explains each control in the hint line ([7a4600ba](https://github.com/niivue/mono/commit/7a4600ba))
+- **niivue:** annotations demo disables shape options while erasing ([5aa189aa](https://github.com/niivue/mono/commit/5aa189aa))
+- **niivue:** Two clicks tooltip: dragging still works ([6e202dee](https://github.com/niivue/mono/commit/6e202dee))
+- **niivue:** annotations demo shape options say what they do ([b032faf4](https://github.com/niivue/mono/commit/b032faf4))
+- **niivue:** only an angle drag ends with cancelAnnotationInProgress ([82088d09](https://github.com/niivue/mono/commit/82088d09))
+- **niivue:** cancelAnnotationInProgress ends a secondary-drag angle arm ([99b3b082](https://github.com/niivue/mono/commit/99b3b082))
+- **niivue:** Esc in the annotations demo works off the canvas and in the text field ([e15480f2](https://github.com/niivue/mono/commit/e15480f2))
+- **niivue:** annotation demo eraser, hints, swatch and tool label ([#949](https://github.com/niivue/mono/issues/949))
+- **niivue:** annotation tool hints match the tools ([765b5f5c](https://github.com/niivue/mono/commit/765b5f5c))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.273 (2026-12-07)
 
 ### Features

@@ -1,3 +1,18 @@
+## 1.0.0-rc.275 (2026-12-08)
+
+### Features
+
+- **niivue:** annotationPressMode separates adding shapes from editing them ([cf752d8c](https://github.com/niivue/mono/commit/cf752d8c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.274
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.274 (2026-12-07)
 
 ### Updated Dependencies

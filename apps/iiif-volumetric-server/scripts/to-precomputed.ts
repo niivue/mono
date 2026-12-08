@@ -38,7 +38,9 @@ const fixtures = path.resolve(
   'precomputed',
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
-const dziFiles = `${out}_files`
+// Build beside the earlier output and swap at the end, so a failed run keeps it.
+const build = `${out}.partial`
+const dziFiles = `${build}_files`
 // Replace an earlier output only: never empty a directory this did not write.
 if (
   fs.existsSync(out) &&
@@ -50,13 +52,12 @@ if (
   )
   process.exit(1)
 }
-// Read the input first: a bad path must not cost the earlier output.
+const outputs = (root: string) => [root, `${root}.dzi`, `${root}_files`]
+for (const p of outputs(build)) fs.rmSync(p, { recursive: true, force: true })
 const started = performance.now()
 const { width, height } = await sharp(image, {
   limitInputPixels: false,
 }).metadata()
-for (const p of [out, `${out}.dzi`, dziFiles])
-  fs.rmSync(p, { recursive: true, force: true })
 await sharp(image, { limitInputPixels: false })
   .flatten({ background: '#000' })
   .toColourspace('srgb')
@@ -64,7 +65,7 @@ await sharp(image, { limitInputPixels: false })
   // Full depth (down to 1x1): DZI readers number levels from maxLevel, and
   // 'onetile' renumbers them from 0.
   .tile({ size: chunk, overlap: 0, layout: 'dz' })
-  .toFile(`${out}.dz`)
+  .toFile(`${build}.dz`)
 
 // Deep Zoom numbers levels coarse to fine (the finest is the highest) and
 // names tiles <col>_<row>; each level is the next finer one halved, rounded up.
@@ -79,7 +80,7 @@ const scales = deepZoomLevels.map((level, k) => {
   const f = 2 ** k
   const size = [Math.ceil(width / f), Math.ceil(height / f)]
   const key = `${f}_${f}_1`
-  fs.mkdirSync(path.join(out, key), { recursive: true })
+  fs.mkdirSync(path.join(build, key), { recursive: true })
   let tiles = 0
   for (const name of fs.readdirSync(path.join(dziFiles, String(level)))) {
     const [col, row] = path.parse(name).name.split('_').map(Number)
@@ -89,7 +90,7 @@ const scales = deepZoomLevels.map((level, k) => {
     const y1 = Math.min(y0 + chunk, size[1])
     fs.linkSync(
       path.join(dziFiles, String(level), name),
-      path.join(out, key, `${x0}-${x1}_${y0}-${y1}_0-1`),
+      path.join(build, key, `${x0}-${x1}_${y0}-${y1}_0-1`),
     )
     tiles++
   }
@@ -104,7 +105,7 @@ const scales = deepZoomLevels.map((level, k) => {
   }
 })
 fs.writeFileSync(
-  path.join(out, 'info'),
+  path.join(build, 'info'),
   JSON.stringify({
     '@type': 'neuroglancer_multiscale_volume',
     type: 'image',
@@ -113,4 +114,8 @@ fs.writeFileSync(
     scales,
   }),
 )
+outputs(out).forEach((p, i) => {
+  fs.rmSync(p, { recursive: true, force: true })
+  fs.renameSync(outputs(build)[i], p)
+})
 console.log(`${out} in ${((performance.now() - started) / 1000).toFixed(0)} s`)

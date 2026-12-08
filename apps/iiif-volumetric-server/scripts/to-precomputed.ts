@@ -47,6 +47,14 @@ if (inTheWay && !args.includes('--replace')) {
   console.error(`${inTheWay} exists; pass --replace to overwrite it`)
   process.exit(1)
 }
+const source = path.resolve(image)
+const holdsSource = outputs(out).find(
+  (p) => !path.relative(p, source).startsWith('..'),
+)
+if (holdsSource) {
+  console.error(`${holdsSource} holds the input image; pick another [out]`)
+  process.exit(1)
+}
 fs.mkdirSync(path.dirname(out), { recursive: true })
 // Build in a fresh directory beside the earlier output and swap at the end,
 // so a failed run keeps it.

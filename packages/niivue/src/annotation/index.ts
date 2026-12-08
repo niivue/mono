@@ -22,9 +22,11 @@ import {
 } from './livewireSlice'
 import { pointInRing } from './pointInRing'
 import {
+  boundsCorners,
   getControlPoints,
   hitTestControlPoint,
   isTwoLineShape,
+  mapPolygons,
   resizePolygons,
   updateShapeBounds,
 } from './selection'
@@ -76,6 +78,7 @@ export {
   isTwoLineShape,
   livewireBacktrack,
   livewireFieldScissors,
+  mapPolygons,
   mmToSlice2D,
   resizePolygons,
   shapeAngle,
@@ -346,41 +349,35 @@ function mergeAnnotations(
 
   if (mergedPolygons.length > 0) {
     // A union is not the last piece drawn. A box shape's handles are refitted
-    // to the outline (a resize then scales it as an erased shape, and a
-    // measurement keeps its stats); any other shape becomes freehand.
+    // to the outline (a resize then scales it as an erased shape), and an
+    // area measurement keeps its type so its stats are recomputed; any other
+    // shape becomes freehand.
     const { shape } = newAnnotation
+    let unionShape: VectorAnnotation['shape']
+    if (isUnioned && shape && REFIT_SHAPES.has(shape.type)) {
+      const [start, , end] = boundsCorners(mergedPolygons)
+      unionShape = { ...shape, start, end }
+    }
     result.push({
       ...newAnnotation,
       polygons: mergedPolygons,
-      shape: !isUnioned
-        ? shape
-        : shape && BOX_SHAPES.has(shape.type)
-          ? { ...shape, ...outerBounds(mergedPolygons) }
-          : undefined,
+      shape: isUnioned ? unionShape : shape,
     })
   }
 
   return result
 }
 
-const BOX_SHAPES = new Set<AnnotationTool>([
+const REFIT_SHAPES = new Set<AnnotationTool>([
   'rectangle',
   'measureRect',
   'ellipse',
   'measureEllipse',
   'circle',
   'measureCircle',
+  'measureSpline',
+  'measureLivewire',
 ])
-
-function outerBounds(polygons: PolygonWithHoles[]) {
-  const pts = polygons.flatMap((p) => p.outer)
-  const xs = pts.map((p) => p.x)
-  const ys = pts.map((p) => p.y)
-  return {
-    start: { x: Math.min(...xs), y: Math.min(...ys) },
-    end: { x: Math.max(...xs), y: Math.max(...ys) },
-  }
-}
 
 /**
  * Store a completed vector annotation using the configured overlap policy.

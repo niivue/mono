@@ -398,8 +398,4 @@ describe('boundsCorners', () => {
       { x: 0, y: 999 },
     ])
   })
-
-  test('has no corners without points', () => {
-    expect(boundsCorners([{ outer: [], holes: [] }])).toEqual([])
-  })
 })

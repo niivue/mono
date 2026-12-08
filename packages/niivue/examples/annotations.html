@@ -20,12 +20,10 @@
         --ink: rgb(255, 0, 0);
         accent-color: #8a9098;
       }
+      /* Controls in a left column, so the canvas keeps the full window height. */
       body {
         background: var(--chrome);
         color: var(--text);
-      }
-      /* Controls in a left column, so the canvas keeps the full window height. */
-      body {
         display: grid;
         grid-template-columns: 300px 1fr;
         grid-template-rows: auto 1fr auto;
@@ -42,12 +40,13 @@
         padding: 0 6px 6px;
         overflow-y: auto;
         font-size: 13px;
-        background: var(--chrome);
       }
       main {
         grid-area: canvas;
       }
+      /* A fieldset defaults to min-width: min-content, so a scrollbar overflows it. */
       fieldset {
+        min-width: 0;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -63,11 +62,10 @@
         width: 100%;
       }
       /* niivue.css gives every div display: table-row, which beats hidden. */
-      #selEdit[hidden],
-      #selFillRow[hidden] {
-        display: none;
+      [hidden] {
+        display: none !important;
       }
-      #selEdit:not([hidden]) {
+      #selEdit {
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -98,7 +96,6 @@
         margin-left: -4px;
         font-size: 12px;
         font-weight: 600;
-        color: var(--text);
       }
       legend small {
         font-size: 11px;
@@ -110,6 +107,7 @@
         align-items: center;
         gap: 5px;
         white-space: nowrap;
+        max-width: 100%;
       }
       label:has(:disabled) {
         color: var(--off);
@@ -135,10 +133,12 @@
       }
       #toolSelect {
         flex: 1;
+        min-width: 0;
         font-weight: 600;
       }
       fieldset select {
         max-width: 100%;
+        min-width: 0;
       }
       button:hover:not(:disabled),
       select:hover:not(:disabled) {
@@ -211,14 +211,12 @@
       }
       #toolHint {
         grid-area: hint;
-        display: block;
         margin: 6px;
         /* Five lines: the longest help fits, so hovering a control never shifts the controls. */
         min-height: 5.8em;
         padding: 6px 12px 6px 10px;
         font-size: 13px;
         font-weight: 500;
-        color: var(--text);
         background: color-mix(in srgb, var(--ink) 10%, var(--raised));
         border-left: 3px solid var(--ink);
       }
@@ -234,7 +232,6 @@
         font-size: 12px;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
-        background: var(--chrome);
         border-top: 1px solid var(--hairline);
       }
       /* Narrow windows stack the controls above the canvas. */
@@ -297,7 +294,7 @@
           <label title="Add: every press draws a new shape, even inside or beside another">
             <input type="radio" name="mode" id="drawRadio" value="draw" checked /> Add
           </label>
-          <label title="Edit: click a shape to select it, drag its handles to reshape (shapes do not move). Delete removes it. Nothing new is drawn.">
+          <label title="Edit: click a shape to select it, drag its body to move it or its handles to reshape. Delete removes it. Nothing new is drawn.">
             <input type="radio" name="mode" id="editRadio" value="edit" /> Edit
           </label>
           <label title="Erase: drag over shapes to remove the parts you cross">
@@ -311,12 +308,7 @@
         <select id="shapeList" aria-labelledby="selLegend" title="Every annotation. Picking one selects it, switches to Edit and moves the slices to it."></select>
         <div id="selEdit" hidden>
           <label title="Change this shape's label and color">Label
-            <select id="selLabel">
-              <option value="1">1 Red</option>
-              <option value="2">2 Green</option>
-              <option value="3">3 Blue</option>
-              <option value="4">4 Yellow</option>
-            </select>
+            <select id="selLabel"></select>
           </label>
           <label id="selFillRow" title="Fill opacity of this shape">Fill
             <input type="range" min="0" max="100" id="selFill" />
@@ -329,7 +321,7 @@
           </label>
           <output id="selStats"></output>
           <small id="selHow"></small>
-          <span class="buttons">
+          <span>
             <button type="button" id="selDelete" title="Delete this shape (Delete key). Ctrl+Z brings it back.">Delete</button>
             <button type="button" id="selDone" title="Deselect (Esc)">Done</button>
           </span>
@@ -348,7 +340,7 @@
 
       <fieldset>
         <legend>New shapes <small>label and look of what you draw next</small></legend>
-        <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. Measurements never merge.">Label
+        <label title="The label new shapes get, shown by its color. Overlapping regions with the same label merge; a different label cuts the older one. A merged measurement is measured again.">Label
           <select id="labelSelect">
             <option value="1" selected>1 Red</option>
             <option value="2">2 Green</option>
@@ -381,7 +373,7 @@
         </label>
       </fieldset>
 
-      <fieldset class="settings">
+      <fieldset>
         <legend>Mouse <small>drags when not drawing</small></legend>
         <label title="On 2D slices when Tool is None (a tool draws instead). On the 3D render a left drag rotates (Pan pans, Zoom zooms).">Left drag
           <select id="primaryDrag"></select>

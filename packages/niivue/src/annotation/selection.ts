@@ -397,7 +397,14 @@ export function resizePolygons(
   const map = isLineShape(shapeType)
     ? lineMap(original, next)
     : boxMap(original, next)
-  if (!map) return null
+  return map && mapPolygons(polygons, map)
+}
+
+/** `polygons` with every vertex, outer and holes, passed through `map`. */
+export function mapPolygons(
+  polygons: PolygonWithHoles[],
+  map: (p: AnnotationPoint) => AnnotationPoint,
+): PolygonWithHoles[] {
   return polygons.map((p) => ({
     outer: p.outer.map(map),
     holes: p.holes.map((h) => h.map(map)),

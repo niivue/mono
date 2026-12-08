@@ -202,18 +202,32 @@ function startMove(
   const id = ctrl.model._annotationSelection?.annotationId
   const ann = ctrl.model.annotations.find((a) => a.id === id)
   if (!ann) return
+  // Intact: the polygons are exactly the outline generateShape draws (a
+  // spline, angle or text has none to redraw).
+  const s = ann.shape
+  const outline =
+    s && s.type !== 'text'
+      ? Annotation.generateShape(
+          s.type,
+          s.start,
+          s.end,
+          s.width ?? ann.style.strokeWidth,
+        )
+      : []
   ctrl._moveGrab = {
     ann,
     from,
     fromMM,
     original: structuredClone(ann),
-    // Recorded on release, so a click without a move leaves no step.
-    undo: structuredClone(ctrl.model.annotations),
+    isIntact:
+      outline.length > 0 &&
+      JSON.stringify(outline) === JSON.stringify(ann.polygons),
   }
   startAnnotationDrag(ctrl, evt)
 }
 
-// Move the grabbed annotation to the slice point under the pointer.
+// Translate the grabbed annotation from its original by the in-plane step
+// from the press to the slice point under the pointer.
 function moveGrabTo(
   ctrl: NiiVue,
   grab: NonNullable<NiiVue['_moveGrab']>,
@@ -221,49 +235,39 @@ function moveGrabTo(
 ) {
   if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
   const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
-  const mm =
+  const toMM =
     moveHit &&
-    NVSliceLayout.screenSlicePick(
+    (NVSliceLayout.screenSlicePick(
       ctrl.view?.screenSlices ?? [],
       ctrl.model,
       moveHit[0],
       moveHit[1],
       ctrl.activeTileHit,
-    )
-  if (mm) {
-    const at = mm as [number, number, number]
-    moveAnnotation(
-      ctrl,
-      grab,
-      Annotation.mmToSlice2D(at, ctrl._annotationSliceType),
-      at,
-    )
-    ctrl.drawScene()
-  }
-}
-
-// Translate `grab.ann` from its original by the in-plane step `from` -> `to`.
-function moveAnnotation(
-  ctrl: NiiVue,
-  grab: NonNullable<NiiVue['_moveGrab']>,
-  to: AnnotationPoint,
-  toMM: [number, number, number],
-) {
+    ) as [number, number, number] | null)
+  if (!toMM) return
+  const to = Annotation.mmToSlice2D(toMM, ctrl._annotationSliceType)
   const dx = to.x - grab.from.x
   const dy = to.y - grab.from.y
   const step = (p: AnnotationPoint) => ({ x: p.x + dx, y: p.y + dy })
   const { ann, original } = grab
-  ann.polygons = original.polygons.map((p) => ({
-    outer: p.outer.map(step),
-    holes: p.holes.map((h) => h.map(step)),
-  }))
-  if (ann.shape && original.shape) {
-    const s = original.shape
+  const s = original.shape
+  if (ann.shape && s) {
     ann.shape.start = step(s.start)
     ann.shape.end = step(s.end)
     if (s.start2) ann.shape.start2 = step(s.start2)
     if (s.end2) ann.shape.end2 = step(s.end2)
   }
+  // Shifted curve vertices differ in the last bit from a redrawn outline,
+  // which would read as erased (losing exact ellipse stats and resize).
+  ann.polygons =
+    grab.isIntact && ann.shape && s
+      ? Annotation.generateShape(
+          s.type,
+          ann.shape.start,
+          ann.shape.end,
+          s.width ?? ann.style.strokeWidth,
+        )
+      : Annotation.mapPolygons(original.polygons, step)
   // The picked 3D step stays in the (possibly oblique) slice plane.
   const a = original.anchorMM
   const f = grab.fromMM
@@ -274,6 +278,26 @@ function moveAnnotation(
       a[2] + toMM[2] - f[2],
     ]
   ctrl.model._annotationSelection = getAnnotationSelection(ann)
+  ctrl.drawScene()
+}
+
+// Re-measure an area measurement after its outline changed. Two-line lengths
+// and angles are set as the shape moves (they need its drawing plane).
+function remeasureArea(ctrl: NiiVue, ann: VectorAnnotation): void {
+  const vol = ctrl.model.getVolumes()[0]
+  if (
+    !vol ||
+    !ann.shape ||
+    !Annotation.isMeasureTool(ann.shape.type) ||
+    Annotation.isTwoLineShape(ann.shape.type)
+  )
+    return
+  ann.stats =
+    Annotation.computeAnnotationStats(
+      ann,
+      vol,
+      ctrl.model.annotation.isAreaGeometric,
+    ) ?? undefined
 }
 
 // Is `ann` on the slice `tile` shows, as the renderer decides; a tile with no
@@ -2668,32 +2692,22 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._emitDrawingChanged('stroke', true)
       }
       const grab = ctrl._moveGrab
-      if (grab) {
-        ctrl._moveGrab = null
+      ctrl._moveGrab = null
+      // A delete, undo or replace during the drag drops the grabbed shape.
+      if (grab && ctrl.model.annotations.includes(grab.ann)) {
         // The release can land past the last pointermove.
         moveGrabTo(ctrl, grab, evt)
-        const { ann } = grab
+        const { ann, original } = grab
         // A move shifts every vertex alike, so the first one tells; none = a click.
         // Text placed without polygons moves only its shape.
         const at = ann.polygons[0]?.outer[0] ?? ann.shape?.start
-        const was =
-          grab.original.polygons[0]?.outer[0] ?? grab.original.shape?.start
+        const was = original.polygons[0]?.outer[0] ?? original.shape?.start
         if (at?.x !== was?.x || at?.y !== was?.y) {
-          // Two-line lengths and angles survive a translation; areas resample.
-          const vol = ctrl.model.getVolumes()[0]
-          if (
-            vol &&
-            ann.shape &&
-            Annotation.isMeasureTool(ann.shape.type) &&
-            !Annotation.isTwoLineShape(ann.shape.type)
+          remeasureArea(ctrl, ann)
+          // The undo stack clones each step on push.
+          ctrl._annotationUndoStack.push(
+            ctrl.model.annotations.map((a) => (a === ann ? original : a)),
           )
-            ann.stats =
-              Annotation.computeAnnotationStats(
-                ann,
-                vol,
-                ctrl.model.annotation.isAreaGeometric,
-              ) ?? undefined
-          ctrl._annotationUndoStack.push(grab.undo)
           ctrl.emit('annotationChanged', {
             action: 'move',
             added: [],
@@ -2711,21 +2725,8 @@ export function initInteraction(ctrl: NiiVue): void {
         // and records no step.
         if (sel && ann?.polygons !== ctrl._resizeOriginalShape?.polygons) {
           if (ann?.shape) {
-            // The last move already set the polygons and control points (and
-            // a two-line shape's stats, which need its drawing plane).
-            if (
-              Annotation.isMeasureTool(ann.shape.type) &&
-              !Annotation.isTwoLineShape(ann.shape.type)
-            ) {
-              const vol = ctrl.model.getVolumes()[0]
-              if (vol)
-                ann.stats =
-                  Annotation.computeAnnotationStats(
-                    ann,
-                    vol,
-                    ctrl.model.annotation.isAreaGeometric,
-                  ) ?? undefined
-            }
+            // The last move already set the polygons and control points.
+            remeasureArea(ctrl, ann)
             if (ctrl._resizeUndoSnapshot)
               ctrl._annotationUndoStack.push(ctrl._resizeUndoSnapshot)
             ctrl.emit('annotationChanged', {
@@ -3185,8 +3186,9 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
-    if (ctrl._moveGrab && ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
-      moveGrabTo(ctrl, ctrl._moveGrab, evt)
+    const grab = ctrl._moveGrab
+    if (grab && ctrl.model.annotations.includes(grab.ann)) {
+      moveGrabTo(ctrl, grab, evt)
       return
     }
     // Annotation resize drag (also isHandleGrab with annotation mode off)

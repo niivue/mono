@@ -857,7 +857,8 @@ export default class NiiVue extends EventTarget {
     from: AnnotationPoint
     fromMM: [number, number, number]
     original: VectorAnnotation
-    undo: VectorAnnotation[]
+    /** Polygons are the shape's own outline: redrawn, not shifted, on a move. */
+    isIntact: boolean
   } | null = null
   /** The annotations before a resize, pushed to undo when it is released. */
   _resizeUndoSnapshot: VectorAnnotation[] | null = null

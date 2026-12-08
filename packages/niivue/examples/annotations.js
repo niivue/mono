@@ -24,6 +24,7 @@ const primaryDrag = document.getElementById('primaryDrag')
 const redoBtn = document.getElementById('redoBtn')
 const saveBtn = document.getElementById('saveBtn')
 const secondaryDrag = document.getElementById('secondaryDrag')
+const selLabel = document.getElementById('selLabel')
 const show3dCheck = document.getElementById('show3dCheck')
 const strokeLabel = document.getElementById('strokeLabel')
 const strokeWidth = document.getElementById('strokeWidth')
@@ -42,20 +43,25 @@ const LABEL_COLORS = {
   4: { fill: [1, 1, 0, 0.3], stroke: [1, 1, 0, 1] },
 }
 
+selLabel.innerHTML = labelSelect.innerHTML
+
 // Picking a palette label recolours only: width and fill alpha stay (a
 // restored width may sit between the slider's steps). A label outside the
-// palette keeps its colours.
-function updateStyle() {
-  const colors = LABEL_COLORS[parseInt(labelSelect.value, 10)]
-  if (colors) {
-    const style = nv1.annotationStyle
-    const [r, g, b] = colors.fill
-    nv1.annotationStyle = {
-      ...style,
-      fillColor: [r, g, b, style.fillColor[3]],
-      strokeColor: colors.stroke,
-    }
+// palette keeps its colours (undefined).
+function recolor(style, label) {
+  const colors = LABEL_COLORS[label]
+  if (!colors) return
+  const [r, g, b] = colors.fill
+  return {
+    ...style,
+    fillColor: [r, g, b, style.fillColor[3]],
+    strokeColor: colors.stroke,
   }
+}
+
+function updateStyle() {
+  const style = recolor(nv1.annotationStyle, parseInt(labelSelect.value, 10))
+  if (style) nv1.annotationStyle = style
   showSwatch()
 }
 
@@ -124,29 +130,14 @@ const TOOL_HINTS = {
   measureAngle: 'Click 3 points: arm, vertex, arm.',
   measureCobbAngle: 'Click 4 points: two lines.',
 }
-// Two-point shapes, and contours that close on a click (interactions.ts).
-const CLICK_PLACE_TOOLS = [
-  'ellipse',
-  'rectangle',
-  'circle',
-  'line',
-  'arrow',
-  'spline',
-  'livewire',
-  'bidirectional',
-  'measureEllipse',
-  'measureRect',
-  'measureCircle',
-  'measureSpline',
-  'measureLivewire',
-  'measureLine',
-  'measureBidirectional',
-]
-const FROM_CENTER_TOOLS = [
-  'ellipse',
-  'circle',
-  'measureEllipse',
-  'measureCircle',
+// Click to place suits two-point shapes and contours that close on a click
+// (interactions.ts): every tool but these.
+const NO_CLICK_PLACE = [
+  'freehand',
+  'text',
+  'measurePoint',
+  'measureAngle',
+  'measureCobbAngle',
 ]
 
 // Options that do not apply to the current tool are disabled, not hidden, so
@@ -161,8 +152,8 @@ function showToolOptions() {
   // From Edit, Add and Erase bring back the last tool.
   drawRadio.disabled = eraseRadio.disabled = tool === '' && !editRadio.checked
   textInput.disabled = !drawing || tool !== 'text'
-  clickPlaceCheck.disabled = !drawing || !CLICK_PLACE_TOOLS.includes(tool)
-  fromCenterCheck.disabled = !drawing || !FROM_CENTER_TOOLS.includes(tool)
+  clickPlaceCheck.disabled = !drawing || NO_CLICK_PLACE.includes(tool)
+  fromCenterCheck.disabled = !drawing || !/ellipse|circle/i.test(tool)
   showBrush()
   showToolHint()
 }
@@ -201,7 +192,6 @@ function showBrush() {
 // Add and Edit set what a press does (pressMode); Erase is its own flag.
 function applyMode() {
   const tool = toolSelect.value
-  // Picking a tool means drawing: leave Edit for Add.
   nv1.annotationIsEnabled = tool !== '' || editRadio.checked
   if (tool) nv1.annotationTool = tool
   nv1.annotationIsErasing = eraseRadio.checked
@@ -209,6 +199,7 @@ function applyMode() {
   showToolOptions()
 }
 
+// Picking a tool means drawing: leave Edit for Add.
 toolSelect.onchange = function () {
   if (this.value && editRadio.checked) drawRadio.checked = true
   applyMode()
@@ -398,31 +389,15 @@ const nv1 = new NiiVue({
   showRender: SHOW_RENDER.ALWAYS,
 })
 
-nv1.addEventListener('documentLoaded', syncControls)
 syncControls()
 
 nv1.addEventListener('locationChange', (e) => {
   document.getElementById('location').textContent = e.detail.string
 })
 
-nv1.addEventListener('annotationChanged', (e) => {
-  document.getElementById('location').textContent =
-    `Annotation: ${e.detail.action} | ${nv1.annotations.length} annotation(s)`
-})
-
-// A text box placed with the Text tool takes the field's text.
-nv1.addEventListener('annotationChanged', (e) => {
-  if (e.detail.action !== 'draw' || !textInput.value) return
-  for (const id of e.detail.added) {
-    const ann = nv1.annotations.find((a) => a.id === id)
-    if (ann?.shape?.type === 'text') nv1.setAnnotationText(id, textInput.value)
-  }
-})
-
 // Selected shape panel: every edit is one undoable replace of that shape.
 const shapeList = document.getElementById('shapeList')
 const selEdit = document.getElementById('selEdit')
-const selLabel = document.getElementById('selLabel')
 const selFill = document.getElementById('selFill')
 const selStroke = document.getElementById('selStroke')
 const selText = document.getElementById('selText')
@@ -520,22 +495,14 @@ shapeList.onchange = function () {
   }
   nv1.selectAnnotation(this.value || null)
   const ann = selected()
-  // Show the slice it lies on.
   if (ann?.anchorMM) nv1.crosshairPos = nv1.model.mm2scene(ann.anchorMM)
   showSelection()
 }
 selLabel.onchange = function () {
   const label = parseInt(this.value, 10)
-  const colors = LABEL_COLORS[label]
   editSelected((ann) => ({
     label,
-    style: colors
-      ? {
-          ...ann.style,
-          fillColor: [...colors.fill.slice(0, 3), ann.style.fillColor[3]],
-          strokeColor: colors.stroke,
-        }
-      : ann.style,
+    style: recolor(ann.style, label) ?? ann.style,
   }))
 }
 selFill.onchange = function () {
@@ -571,14 +538,12 @@ selText.onchange = function () {
   const ann = nv1.annotations.find((a) => a.id === noteId)
   if (!ann) return
   const wasSelected = nv1.selectedAnnotation === ann.id
+  // Restoring the old note refreshes this field: read the edit first.
+  const note = this.value
   nv1.setAnnotationText(ann.id, noteBefore)
-  nv1.replaceAnnotations(
-    [ann.id],
-    [{ ...ann, text: this.value || undefined }],
-    true,
-  )
+  nv1.replaceAnnotations([ann.id], [{ ...ann, text: note || undefined }], true)
   if (wasSelected) nv1.selectAnnotation(ann.id)
-  noteBefore = this.value
+  noteBefore = note
   showSelection()
 }
 document.getElementById('selDelete').onclick = () => {
@@ -590,8 +555,22 @@ document.getElementById('selDone').onclick = () => {
   showSelection()
 }
 // NiiVue has no selection event: refresh after anything that can change it.
-nv1.addEventListener('annotationChanged', showSelection)
-nv1.addEventListener('documentLoaded', showSelection)
+nv1.addEventListener('annotationChanged', (e) => {
+  document.getElementById('location').textContent =
+    `Annotation: ${e.detail.action} | ${nv1.annotations.length} annotation(s)`
+  // A text box placed with the Text tool takes the field's text.
+  if (e.detail.action === 'draw' && textInput.value)
+    for (const id of e.detail.added) {
+      const ann = nv1.annotations.find((a) => a.id === id)
+      if (ann?.shape?.type === 'text')
+        nv1.setAnnotationText(id, textInput.value)
+    }
+  showSelection()
+})
+nv1.addEventListener('documentLoaded', () => {
+  syncControls()
+  showSelection()
+})
 nv1.addEventListener('slicePointerUp', showSelection)
 document.addEventListener('keyup', showSelection)
 showSelection()

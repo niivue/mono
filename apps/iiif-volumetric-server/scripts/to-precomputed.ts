@@ -8,7 +8,8 @@
  * `out` defaults to fixtures/precomputed/<image name>, which the server
  * serves at /precomputed/<image name>. libvips (through sharp) writes a Deep
  * Zoom pyramid in one streaming pass, so a gigapixel image never sits in
- * memory whole; its tiles are then renamed into the Precomputed layout.
+ * memory whole; its tiles are then hardlinked into the Precomputed layout.
+ * The Deep Zoom copy stays as <out>.dzi + <out>_files, for NVSlide.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -37,8 +38,9 @@ const fixtures = path.resolve(
   'precomputed',
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
-const work = `${out}.dz-tmp`
-fs.rmSync(work, { recursive: true, force: true })
+const dziFiles = `${out}_files`
+for (const p of [out, `${out}.dzi`, dziFiles])
+  fs.rmSync(p, { recursive: true, force: true })
 
 const started = performance.now()
 const { width, height } = await sharp(image, {
@@ -48,32 +50,34 @@ await sharp(image, { limitInputPixels: false })
   .flatten({ background: '#000' })
   .toColourspace('srgb')
   .jpeg({ quality })
-  .tile({ size: chunk, overlap: 0, depth: 'onetile', layout: 'dz' })
-  .toFile(path.join(work, 'pyramid.dz'))
+  // Full depth (down to 1x1): DZI readers number levels from maxLevel, and
+  // 'onetile' renumbers them from 0.
+  .tile({ size: chunk, overlap: 0, layout: 'dz' })
+  .toFile(`${out}.dz`)
 
 // Deep Zoom numbers levels coarse to fine (the finest is the highest) and
 // names tiles <col>_<row>; each level is the next finer one halved, rounded up.
-const levelsDir = path.join(work, 'pyramid_files')
 const deepZoomLevels = fs
-  .readdirSync(levelsDir)
+  .readdirSync(dziFiles)
   .filter((name) => /^\d+$/.test(name)) // skip vips-properties.xml
   .map(Number)
   .sort((a, b) => b - a)
-fs.rmSync(out, { recursive: true, force: true })
+  // Precomputed stops at the first level that fits one chunk.
+  .filter((_, k) => k === 0 || Math.max(width, height) / 2 ** (k - 1) > chunk)
 const scales = deepZoomLevels.map((level, k) => {
   const f = 2 ** k
   const size = [Math.ceil(width / f), Math.ceil(height / f)]
   const key = `${f}_${f}_1`
   fs.mkdirSync(path.join(out, key), { recursive: true })
   let tiles = 0
-  for (const name of fs.readdirSync(path.join(levelsDir, String(level)))) {
+  for (const name of fs.readdirSync(path.join(dziFiles, String(level)))) {
     const [col, row] = path.parse(name).name.split('_').map(Number)
     const x0 = col * chunk
     const y0 = row * chunk
     const x1 = Math.min(x0 + chunk, size[0])
     const y1 = Math.min(y0 + chunk, size[1])
-    fs.renameSync(
-      path.join(levelsDir, String(level), name),
+    fs.linkSync(
+      path.join(dziFiles, String(level), name),
       path.join(out, key, `${x0}-${x1}_${y0}-${y1}_0-1`),
     )
     tiles++
@@ -98,5 +102,4 @@ fs.writeFileSync(
     scales,
   }),
 )
-fs.rmSync(work, { recursive: true, force: true })
 console.log(`${out} in ${((performance.now() - started) / 1000).toFixed(0)} s`)

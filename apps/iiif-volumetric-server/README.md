@@ -111,6 +111,12 @@ converts in about 12 s. Open it with `fetchPrecomputedChunkedSource`
 (`@niivue/nv-ext-tile/precomputed`) and `rgb: true`; the `carina` dataset of
 `precomputed.html` in `apps/demo-ext-tile` reads `/precomputed/carina`.
 
+The Deep Zoom pyramid libvips writes stays beside it as `<name>.dzi` +
+`<name>_files` (the Precomputed chunks are hardlinks to its tiles, so it costs
+no extra disk). NVSlide opens it directly, with the UIKit minimap, in the
+`apps/demo-ext-tile` index page:
+`?url=http://127.0.0.1:8080/precomputed/carina.dzi`.
+
 ## Multi-channel sources
 
 An Allen atlas or an OME-Zarr with a `c` axis holds several independent

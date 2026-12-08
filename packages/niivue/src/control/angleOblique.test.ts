@@ -330,6 +330,16 @@ test('a cancelled resize records no undo step', () => {
     nv.annotationUndo()
     expect(nv.annotations[0]?.text).toBe('new')
     expect(nv.annotations[0]?.shape).toEqual(shape)
+    // History cleared mid-drag (after a load): the release records no step.
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    nv.clearAnnotationHistory()
+    at('pointerup', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    expect(nv.annotationUndoTop).toBeUndefined()
   } finally {
     pick.mockRestore()
     globalThis.window = savedWindow

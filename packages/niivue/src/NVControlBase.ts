@@ -851,6 +851,8 @@ export default class NiiVue extends EventTarget {
     /** A move's pressed point, and the slice plane (normal, point) it is picked on. */
     fromMM?: [number, number, number]
     plane?: [vec3, vec3] | null
+    /** clearAnnotationHistory ran mid-drag: the release records no step. */
+    isHistoryCleared?: boolean
   } | null = null
   // Sync/broadcast state
   private _syncTargets: NiiVue[] = []
@@ -3546,6 +3548,7 @@ export default class NiiVue extends EventTarget {
    */
   clearAnnotationHistory(): void {
     this._annotationUndoStack.clear()
+    if (this._editDrag) this._editDrag.isHistoryCleared = true
   }
 
   annotationUndo(): void {

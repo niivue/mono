@@ -213,9 +213,10 @@ function endEditDrag(ctrl: NiiVue, evt: PointerEvent): void {
     // edit made mid-drag (text, style) stays. The stack clones on push.
     const { shape, polygons, stats, anchorMM } = original
     const before = { ...ann, shape, polygons, stats, anchorMM }
-    ctrl._annotationUndoStack.push(
-      ctrl.model.annotations.map((a) => (a === ann ? before : a)),
-    )
+    if (!drag.isHistoryCleared)
+      ctrl._annotationUndoStack.push(
+        ctrl.model.annotations.map((a) => (a === ann ? before : a)),
+      )
     ctrl.emit('annotationChanged', {
       action: cpIdx < 0 ? 'move' : 'resize',
       added: [],

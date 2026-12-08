@@ -38,14 +38,16 @@ const fixtures = path.resolve(
   'precomputed',
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
-// Replace an earlier output only: never empty a directory this did not write.
-if (
-  fs.existsSync(out) &&
-  fs.readdirSync(out).length > 0 &&
-  !fs.existsSync(path.join(out, 'info'))
-) {
+// Replace an earlier output only: never remove what this did not write.
+const outputs = (root: string) => [root, `${root}.dzi`, `${root}_files`]
+const earlier = fs.existsSync(path.join(out, 'info'))
+const inTheWay = outputs(out).find(
+  (p, i) =>
+    !earlier && fs.existsSync(p) && (i > 0 || fs.readdirSync(p).length > 0),
+)
+if (inTheWay) {
   console.error(
-    `${out} exists and is not a Precomputed root; pick another [out]`,
+    `${inTheWay} exists and is not this converter's output; pick another [out]`,
   )
   process.exit(1)
 }
@@ -55,7 +57,6 @@ const work = fs.mkdtempSync(`${out}.partial-`)
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
 const build = path.join(work, path.basename(out))
 const dziFiles = `${build}_files`
-const outputs = (root: string) => [root, `${root}.dzi`, `${root}_files`]
 const started = performance.now()
 const { width, height } = await sharp(image, {
   limitInputPixels: false,

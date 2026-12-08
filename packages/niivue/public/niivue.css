@@ -4,7 +4,7 @@
    unset), so a page can retheme them or set html.style.colorScheme. */
 :root {
   color-scheme: light dark;
-  --nv-accent: light-dark(#264a68, #c3dcf2);
+  --nv-accent: light-dark(#264a68, #d4e6f7);
   --nv-accent-soft: light-dark(#e8f0f7, #253545);
   --nv-accent-hover: light-dark(#d6e4f0, #344a60);
   --nv-text: light-dark(#1f2937, #e5e9ed);
@@ -105,6 +105,8 @@ input[type="submit"],
 input[type="file"]::file-selector-button {
   height: 28px;
   padding: 0 12px;
+  /* font: inherit brings the header's 2.3 line height, which sits text low. */
+  line-height: normal;
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius);
   background: var(--nv-accent-soft);

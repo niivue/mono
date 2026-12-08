@@ -1,4 +1,4 @@
-import { type mat4, vec4 } from 'gl-matrix'
+import { type mat4, vec3, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationDelta } from '@/annotation/delta'
 import type { LivewireSlice } from '@/annotation/livewireSlice'
@@ -196,35 +196,27 @@ function startResize(
 function startMove(
   ctrl: NiiVue,
   evt: PointerEvent,
-  from: AnnotationPoint,
   fromMM: [number, number, number],
 ) {
   const id = ctrl.model._annotationSelection?.annotationId
   const ann = ctrl.model.annotations.find((a) => a.id === id)
   if (!ann) return
-  // Intact: the polygons are exactly the outline generateShape draws (a
-  // spline, angle or text has none to redraw).
-  const s = ann.shape
-  const outline =
-    s && s.type !== 'text'
-      ? Annotation.generateShape(
-          s.type,
-          s.start,
-          s.end,
-          s.width ?? ann.style.strokeWidth,
-        )
-      : []
+  const tile = ctrl.view?.screenSlices[ctrl.activeTileHit?.tileIndex ?? -1]
   ctrl._moveGrab = {
     ann,
-    from,
     fromMM,
+    plane:
+      tile?.planeNormal && tile.planePoint
+        ? [vec3.clone(tile.planeNormal), vec3.clone(tile.planePoint)]
+        : null,
     original: structuredClone(ann),
-    isIntact:
-      outline.length > 0 &&
-      JSON.stringify(outline) === JSON.stringify(ann.polygons),
+    pressXY: [evt.clientX, evt.clientY],
+    isIntact: ann.shape?.type !== 'text' && !Annotation.isAnnotationErased(ann),
   }
   startAnnotationDrag(ctrl, evt)
 }
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 
 // Translate the grabbed annotation from its original by the in-plane step
 // from the press to the slice point under the pointer.
@@ -235,19 +227,34 @@ function moveGrabTo(
 ) {
   if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
   const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const tile = ctrl.view?.screenSlices[ctrl.activeTileHit.tileIndex]
+  const ltwh = tile?.leftTopWidthHeight
+  // The pointer ray meets the pressed slice's plane, not the current slice:
+  // a slice scrolled mid-drag (any alignment) must not move the shape.
   const toMM =
     moveHit &&
-    (NVSliceLayout.screenSlicePick(
-      ctrl.view?.screenSlices ?? [],
-      ctrl.model,
-      moveHit[0],
-      moveHit[1],
-      ctrl.activeTileHit,
-    ) as [number, number, number] | null)
+    (grab.plane && tile?.mvpMatrix && ltwh
+      ? NVTransforms.intersectPlane(
+          // Clamped to the tile, as screenSlicePick.
+          clamp01((moveHit[0] - ltwh[0]) / ltwh[2]),
+          clamp01((moveHit[1] - ltwh[1]) / ltwh[3]),
+          tile.mvpMatrix,
+          ...grab.plane,
+        )
+      : (NVSliceLayout.screenSlicePick(
+          ctrl.view?.screenSlices ?? [],
+          ctrl.model,
+          moveHit[0],
+          moveHit[1],
+          ctrl.activeTileHit,
+        ) as [number, number, number] | null))
   if (!toMM) return
-  const to = Annotation.mmToSlice2D(toMM, ctrl._annotationSliceType)
-  const dx = to.x - grab.from.x
-  const dy = to.y - grab.from.y
+  // One step moves outline and anchor alike.
+  const d = [0, 1, 2].map((i) => toMM[i] - grab.fromMM[i])
+  const { x: dx, y: dy } = Annotation.mmToSlice2D(
+    d as [number, number, number],
+    ctrl._annotationSliceType,
+  )
   const step = (p: AnnotationPoint) => ({ x: p.x + dx, y: p.y + dy })
   const { ann, original } = grab
   const s = original.shape
@@ -258,8 +265,9 @@ function moveGrabTo(
     if (s.end2) ann.shape.end2 = step(s.end2)
   }
   // Shifted curve vertices differ in the last bit from a redrawn outline,
-  // which would read as erased (losing exact ellipse stats and resize).
-  ann.polygons =
+  // which would read as erased (losing exact ellipse stats and resize). A
+  // spline, livewire or angle has no outline to redraw.
+  const redrawn =
     grab.isIntact && ann.shape && s
       ? Annotation.generateShape(
           s.type,
@@ -267,16 +275,13 @@ function moveGrabTo(
           ann.shape.end,
           s.width ?? ann.style.strokeWidth,
         )
-      : Annotation.mapPolygons(original.polygons, step)
-  // The picked 3D step stays in the (possibly oblique) slice plane.
-  const a = original.anchorMM
-  const f = grab.fromMM
-  if (a)
-    ann.anchorMM = [
-      a[0] + toMM[0] - f[0],
-      a[1] + toMM[1] - f[1],
-      a[2] + toMM[2] - f[2],
-    ]
+      : []
+  ann.polygons = redrawn.length
+    ? redrawn
+    : Annotation.mapPolygons(original.polygons, step)
+  // An imported shape without anchorMM gets one, or its inferred depth stays behind.
+  const a = Annotation.annotationAnchorMM(original)
+  if (a) ann.anchorMM = [a[0] + d[0], a[1] + d[1], a[2] + d[2]]
   ctrl.model._annotationSelection = getAnnotationSelection(ann)
   ctrl.drawScene()
 }
@@ -285,13 +290,7 @@ function moveGrabTo(
 // and angles are set as the shape moves (they need its drawing plane).
 function remeasureArea(ctrl: NiiVue, ann: VectorAnnotation): void {
   const vol = ctrl.model.getVolumes()[0]
-  if (
-    !vol ||
-    !ann.shape ||
-    !Annotation.isMeasureTool(ann.shape.type) ||
-    Annotation.isTwoLineShape(ann.shape.type)
-  )
-    return
+  if (!vol || !ann.shape || !Annotation.isMeasureTool(ann.shape.type)) return
   ann.stats =
     Annotation.computeAnnotationStats(
       ann,
@@ -866,24 +865,6 @@ function updateShapePreview(
   ctrl.model._annotationPreview = preview
 }
 
-// The bounding box of the control points (for the stats-label anchor).
-function pointsBounds(pts: readonly AnnotationPoint[]): {
-  start: AnnotationPoint
-  end: AnnotationPoint
-} {
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (const p of pts) {
-    if (p.x < minX) minX = p.x
-    if (p.y < minY) minY = p.y
-    if (p.x > maxX) maxX = p.x
-    if (p.y > maxY) maxY = p.y
-  }
-  return { start: { x: minX, y: minY }, end: { x: maxX, y: maxY } }
-}
-
 // Close the in-progress contour into a committed annotation (>= 3 points).
 // Returns true when an annotation was created.
 function commitMultiClickContour(ctrl: NiiVue): boolean {
@@ -911,7 +892,7 @@ function commitMultiClickContour(ctrl: NiiVue): boolean {
       ctrl._annotationPolyAnchorMM,
       slice.depthVox,
     )
-  const bounds = pointsBounds(pts)
+  const bounds = Annotation.pointsBounds(pts)
   newAnn.shape = { type: cfg.tool, start: bounds.start, end: bounds.end }
   commitAnnotation(ctrl, newAnn)
   return true
@@ -2441,7 +2422,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl.model._annotationSelection = null
             ctrl.drawScene()
           } else if (ctrl._resizingControlPoint < 0)
-            startMove(ctrl, evt, pt2d, mm as [number, number, number])
+            startMove(ctrl, evt, mm as [number, number, number])
           return
         }
 
@@ -2691,6 +2672,13 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
+      // A tap that selected a shape jitters by a pixel or so: not a move.
+      const press = ctrl._moveGrab?.pressXY
+      if (
+        press &&
+        Math.hypot(evt.clientX - press[0], evt.clientY - press[1]) <= CLICK_PX
+      )
+        ctrl._revertMove()
       const grab = ctrl._moveGrab
       ctrl._moveGrab = null
       // A delete, undo or replace during the drag drops the grabbed shape.
@@ -3340,10 +3328,10 @@ export function initInteraction(ctrl: NiiVue): void {
                 // polygon beyond that is not clipped, and an annotation with
                 // none clipped keeps its identity, so the commit does not
                 // re-measure it (#486).
-                const reach = pointsBounds(ctrl._annotationBrushPath)
+                const reach = Annotation.pointsBounds(ctrl._annotationBrushPath)
                 const r = cfg.brushRadius
                 const isOutOfReach = (ring: readonly AnnotationPoint[]) => {
-                  const b = pointsBounds(ring)
+                  const b = Annotation.pointsBounds(ring)
                   return (
                     b.start.x > reach.end.x + r ||
                     b.end.x < reach.start.x - r ||

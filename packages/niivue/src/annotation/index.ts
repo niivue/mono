@@ -3,7 +3,6 @@ import type {
   AnnotationPoint,
   AnnotationStats,
   AnnotationStyle,
-  AnnotationTool,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
@@ -22,11 +21,11 @@ import {
 } from './livewireSlice'
 import { pointInRing } from './pointInRing'
 import {
-  boundsCorners,
   getControlPoints,
   hitTestControlPoint,
   isTwoLineShape,
   mapPolygons,
+  pointsBounds,
   resizePolygons,
   updateShapeBounds,
 } from './selection'
@@ -38,6 +37,7 @@ import {
   generateSplineFromPoints,
   isAnnotationErased,
   isBoxTool,
+  isCircleTool,
 } from './shapes'
 import {
   annotationAnchorMM,
@@ -80,6 +80,7 @@ export {
   livewireFieldScissors,
   mapPolygons,
   mmToSlice2D,
+  pointsBounds,
   resizePolygons,
   shapeAngle,
   slice2DToGrid,
@@ -350,34 +351,31 @@ function mergeAnnotations(
   if (mergedPolygons.length > 0) {
     // A union is not the last piece drawn. A box shape's handles are refitted
     // to the outline (a resize then scales it as an erased shape), and an
-    // area measurement keeps its type so its stats are recomputed; any other
-    // shape becomes freehand.
-    const { shape } = newAnnotation
-    let unionShape: VectorAnnotation['shape']
-    if (isUnioned && shape && REFIT_SHAPES.has(shape.type)) {
-      const [start, , end] = boundsCorners(mergedPolygons)
-      unionShape = { ...shape, start, end }
-    }
-    result.push({
-      ...newAnnotation,
-      polygons: mergedPolygons,
-      shape: isUnioned ? unionShape : shape,
-    })
+    // area measurement stays one so its stats are recomputed (circles become
+    // ellipses); any other shape becomes freehand.
+    let { shape } = newAnnotation
+    if (isUnioned)
+      shape =
+        shape &&
+        (isBoxTool(shape.type) ||
+          shape.type === 'measureSpline' ||
+          shape.type === 'measureLivewire')
+          ? {
+              ...shape,
+              // A union of circles is not square: resize it as an ellipse.
+              type: isCircleTool(shape.type)
+                ? shape.type === 'circle'
+                  ? 'ellipse'
+                  : 'measureEllipse'
+                : shape.type,
+              ...pointsBounds(mergedPolygons.flatMap((p) => p.outer)),
+            }
+          : undefined
+    result.push({ ...newAnnotation, polygons: mergedPolygons, shape })
   }
 
   return result
 }
-
-const REFIT_SHAPES = new Set<AnnotationTool>([
-  'rectangle',
-  'measureRect',
-  'ellipse',
-  'measureEllipse',
-  'circle',
-  'measureCircle',
-  'measureSpline',
-  'measureLivewire',
-])
 
 /**
  * Store a completed vector annotation using the configured overlap policy.

@@ -102,7 +102,9 @@ function buildBrushCursor(
   if (!cursor) return
   const cfg = model.annotation
   if (!cfg.isEnabled) return
-  if (cfg.tool !== 'freehand') return
+  // Erasing is a brush stroke whatever the tool; Edit draws nothing.
+  if (!cfg.isErasing && (cfg.tool !== 'freehand' || cfg.pressMode === 'edit'))
+    return
   const radius = cfg.brushRadius
   if (radius <= 0) return
 

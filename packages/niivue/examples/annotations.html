@@ -8,70 +8,62 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
     <style>
-      /* Graphite chrome; --ink is the active label's color (set from JS). */
-      :root {
-        --chrome: #26292d;
-        --card: #2c3035;
-        --raised: #363a40;
-        --hairline: #454a51;
-        --text: #e4e6e9;
-        --muted: #a3a9b1;
-        --off: #7f858d;
-        --ink: rgb(255, 0, 0);
-        accent-color: #8a9098;
-        /* niivue.css follows color-scheme: keep its controls and labels dark. */
-        color-scheme: dark;
-      }
-      /* A toolbar above the canvas: the Tool menu, then only its options. */
-      body {
-        background: var(--chrome);
-        color: var(--text);
-        display: grid;
-        grid-template-rows: auto auto 1fr auto;
-        height: 100vh;
-        min-height: 0;
-      }
+      /* --ink is the active label's colour (set from JS). */
       header {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px 14px;
-        margin: 0;
-        padding: 6px 10px;
-        font-size: 13px;
-        /* niivue.css sizes a header for one line of text. */
-        line-height: normal;
-        background: var(--card);
-        border-bottom: 1px solid var(--hairline);
       }
-      /* Its own row, at least one control high, so switching tools does not resize the canvas. */
+      /* Its own row, so switching tools does not resize the canvas. */
       #toolOptions {
         order: 1;
         flex-basis: 100%;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px 14px;
-        min-height: 26px;
+        min-height: 30px;
       }
+      #toolOptions,
       .group {
         display: inline-flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px 14px;
       }
-      /* Beats the display that .group and niivue.css give these elements. */
+      /* Beats the display .group gives these elements. */
       [hidden] {
         display: none !important;
       }
-      #selEdit input[type='text'] {
-        min-width: 0;
+      header label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
       }
-      #selStats {
+      #toolSelect {
+        width: 220px;
+        font-weight: 600;
+        border-color: var(--ink);
+      }
+      input[type='range'] {
+        width: 72px;
+      }
+      #fillOpacity,
+      #strokeWidth,
+      #brushRadius {
+        accent-color: var(--ink);
+      }
+      output {
+        min-width: 2.6em;
+        color: var(--nv-text-muted);
         font-variant-numeric: tabular-nums;
       }
       #selStats:empty {
         display: none;
+      }
+      #labelSwatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--ink);
       }
       #viewMenu {
         position: relative;
@@ -79,125 +71,30 @@
       }
       #viewMenu summary {
         cursor: pointer;
-        padding: 2px 8px;
-        border: 1px solid var(--hairline);
-        border-radius: 5px;
-        background: var(--raised);
       }
       #viewMenu .menu {
         position: absolute;
         right: 0;
-        top: calc(100% + 4px);
         z-index: 10;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 8px;
-        padding: 10px;
-        background: var(--card);
-        border: 1px solid var(--hairline);
-        border-radius: 6px;
-      }
-      header label {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        white-space: nowrap;
-        max-width: 100%;
-      }
-      label:has(:disabled) {
-        color: var(--off);
-      }
-      :disabled {
-        opacity: 0.6;
-      }
-      select,
-      button,
-      input[type='text'],
-      input:not([type]) {
-        height: 24px;
-        box-sizing: border-box;
-        padding: 0 8px;
-        font: inherit;
-        color: var(--text);
-        background-color: var(--raised);
-        border: 1px solid var(--hairline);
-        border-radius: 5px;
-      }
-      /* Room for niivue.css's arrow; one line, as a native select. */
-      select {
-        padding-right: 26px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      input::placeholder {
-        color: var(--off);
-      }
-      #toolSelect {
-        width: 220px;
-        font-weight: 600;
-        border-color: var(--ink);
-      }
-      header select {
-        max-width: 100%;
-        min-width: 0;
-      }
-      button:hover:not(:disabled),
-      select:hover:not(:disabled) {
-        border-color: var(--muted);
-      }
-      button:active {
-        background: var(--hairline);
-      }
-      :focus-visible {
-        outline: 2px solid var(--ink);
-        outline-offset: 1px;
-      }
-      input[type='range'] {
-        width: 72px;
-      }
-      /* Label color only where it describes what you draw next. */
-      #fillOpacity,
-      #strokeWidth,
-      #brushRadius {
-        accent-color: var(--ink);
-      }
-      output {
-        display: inline-block;
-        min-width: 2.6em;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-      #labelSwatch {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        background: var(--ink);
-        box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--hairline);
-      }
-      #toolHint {
-        display: block;
-        padding: 4px 12px;
-        /* One line of help, so hovering a control never shifts the canvas. */
-        min-height: 1.4em;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        font-size: 13px;
-        color: var(--text);
-        background: color-mix(in srgb, var(--ink) 10%, var(--raised));
-        border-left: 3px solid var(--ink);
+        padding: 4px 10px;
+        background: var(--nv-surface);
+        border: 1px solid var(--nv-border);
+        border-radius: var(--nv-radius);
       }
       footer {
-        margin: 0;
-        padding: 6px 12px;
-        font-size: 12px;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-        border-top: 1px solid var(--hairline);
-        background: var(--chrome);
+        display: flex;
+        justify-content: space-between;
+        gap: 2em;
+      }
+      /* One line each, so hovering a control never shifts the canvas. */
+      footer > * {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
     </style>
   </head>
@@ -262,7 +159,7 @@
             <input type="range" min="0" value="2" max="6" step="0.5" id="strokeWidth" />
             <output id="strokeLabel" for="strokeWidth">2.0</output>
           </label>
-          <label title="What a Text tool click places">Text <input id="textInput" placeholder="Text to place" size="12" /></label>
+          <label title="What a Text tool click places">Text <input type="text" id="textInput" placeholder="Text to place" size="12" /></label>
           <label title="Click the start, then the end, instead of dragging (dragging still works). A click on the first point closes a spline or livewire.">
             <input type="checkbox" id="clickPlaceCheck" /> Click to place
           </label>
@@ -311,6 +208,19 @@
       <details id="viewMenu">
         <summary title="Display and mouse settings">View</summary>
         <span class="menu">
+          <label title="Which views the canvas shows">Layout
+            <select id="sliceType">
+              <option value="0">Axial</option>
+              <option value="1">Coronal</option>
+              <option value="2">Sagittal</option>
+              <option value="4">Render</option>
+              <option value="3" selected>A+C+S+R</option>
+              <option value="5">Graph only</option>
+            </select>
+          </label>
+          <label title="Show the crosshair lines">
+            <input type="checkbox" id="crosshairCheck" /> Crosshair
+          </label>
           <label title="Also draw annotations in the 3D render">
             <input type="checkbox" id="show3dCheck" /> Show in 3D
           </label>
@@ -321,17 +231,26 @@
           <label title="On 2D slices, whatever the tool. A right drag on the 3D render turns the clip plane.">Right drag
             <select id="secondaryDrag"></select>
           </label>
+          <label title="Page colours: follow the system, or force light or dark">Theme
+            <select id="themeSelect">
+              <option value="">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
           <label title="Restarts the viewer with the WebGPU renderer">
             <input type="checkbox" id="webgpuCheck" /> WebGPU renderer
           </label>
         </span>
       </details>
     </header>
-    <output id="toolHint" for="toolSelect"></output>
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">Annotations&nbsp;</footer>
+    <footer>
+      <output id="toolHint" for="toolSelect"></output>
+      <span id="location">Annotations&nbsp;</span>
+    </footer>
     <script type="module" src="annotations.js"></script>
   </body>
 </html>

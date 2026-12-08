@@ -1,3 +1,4 @@
+import { annotationAnchorMM } from '../src/annotation/sliceProjection.ts'
 import NiiVue from '../src/index.ts'
 import {
   DRAG_MODE,
@@ -70,7 +71,7 @@ function showSwatch() {
   const [r, g, b] = nv1.annotationStyle.strokeColor.map((v) =>
     Math.round(v * 255),
   )
-  // --ink tints the swatch, sliders, switch, focus rings and hint bar.
+  // --ink tints the swatch, the Tool menu border and the new-shape sliders.
   document.documentElement.style.setProperty('--ink', `rgb(${r},${g},${b})`)
 }
 
@@ -169,8 +170,27 @@ function applyTool() {
   nv1.annotationPressMode = tool === 'select' ? 'edit' : 'add'
   if (isShapeTool(tool)) nv1.annotationTool = tool
   showToolOptions()
+  // Navigating may have dropped the selection the panel still names.
+  if (tool === 'select') showSelection()
 }
 toolSelect.onchange = applyTool
+
+const sliceTypeSelect = document.getElementById('sliceType')
+sliceTypeSelect.onchange = () => {
+  nv1.sliceType = parseInt(sliceTypeSelect.value, 10)
+}
+const crosshairCheck = document.getElementById('crosshairCheck')
+crosshairCheck.onchange = () => {
+  nv1.crosshairWidth = crosshairCheck.checked ? 1 : 0
+}
+const themeSelect = document.getElementById('themeSelect')
+themeSelect.onchange = () => {
+  document.documentElement.style.colorScheme = themeSelect.value
+}
+if (!CSS.supports('color', 'light-dark(white, black)')) {
+  themeSelect.value = 'light'
+  themeSelect.disabled = true
+}
 
 // Only the current tool's options show, like a ribbon's contextual tab.
 function showToolOptions() {
@@ -221,7 +241,6 @@ function showBrush() {
     r <= 1 && toolSelect.value !== 'erase' ? 'Polygon' : r.toFixed(1)
 }
 
-// The viewer's state as a Tool menu entry (also after a document loads).
 // The viewer's left-drag mode as a Tool value; a restored mode outside the
 // menu gets its own entry.
 function navTool() {
@@ -257,6 +276,7 @@ function syncControls() {
   fromCenterCheck.checked = nv1.annotationIsDrawnFromCenter
   handleGrabCheck.checked = nv1.annotationIsHandleGrab
   secondaryDrag.value = nv1.secondaryDragMode
+  crosshairCheck.checked = nv1.crosshairWidth > 0
   show3dCheck.checked = nv1.annotationIsVisibleIn3D
   // A restored value may exceed a slider's range (other pages allow more).
   const fit = (slider, v) => {
@@ -410,7 +430,8 @@ const selStats = document.getElementById('selStats')
 const VIEW_NAMES = ['axial', 'coronal', 'sagittal']
 function shapeName(ann) {
   const type = ann.shape?.type ?? 'freehand'
-  const option = toolSelect.querySelector(`option[value="${type}"]`)
+  // Not a selector: a document's type may hold a quote.
+  const option = [...toolSelect.options].find((o) => o.value === type)
   return option ? option.textContent.replace(/ \(.*$/, '') : type
 }
 
@@ -421,12 +442,8 @@ function selected() {
 function editSelected(change) {
   const ann = selected()
   if (!ann) return
-  // Stats are dropped so a measurement is measured again where it lies.
-  nv1.replaceAnnotations(
-    [ann.id],
-    [{ ...ann, ...change(ann), stats: undefined }],
-    true,
-  )
+  // Appearance only: keep the stats, which another frame would read differently.
+  nv1.replaceAnnotations([ann.id], [{ ...ann, ...change(ann) }], true)
   nv1.selectAnnotation(ann.id)
   showSelection()
 }
@@ -479,7 +496,9 @@ function showSelection() {
 shapeList.onchange = function () {
   nv1.selectAnnotation(this.value || null)
   const ann = selected()
-  if (ann?.anchorMM) nv1.crosshairPos = nv1.model.mm2scene(ann.anchorMM)
+  // The renderer's placement: an imported shape may lack anchorMM.
+  const mm = ann && annotationAnchorMM(ann)
+  if (mm) nv1.crosshairPos = nv1.model.mm2scene(mm)
   showSelection()
 }
 selLabel.onchange = function () {
@@ -546,6 +565,10 @@ nv1.addEventListener('annotationChanged', (e) => {
         nv1.setAnnotationText(id, textInput.value)
     }
   showSelection()
+})
+// The Layout menu follows a document load or the view-mode key (V) too.
+nv1.addEventListener('sliceTypeChange', (e) => {
+  sliceTypeSelect.value = e.detail.sliceType
 })
 nv1.addEventListener('documentLoaded', () => {
   syncControls()

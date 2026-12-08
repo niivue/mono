@@ -28,24 +28,26 @@ export function getAnnotationSelection(
   }
 }
 
+/** The bounding box of `pts` (a loop, not Math.min(...): an imported stroke can exceed the spread limit). */
+export function pointsBounds(pts: readonly AnnotationPoint[]): {
+  start: AnnotationPoint
+  end: AnnotationPoint
+} {
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const { x, y } of pts) {
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  return { start: { x: x0, y: y0 }, end: { x: x1, y: y1 } }
+}
+
 /** Corners of the outer rings' bounding box: marks a selected freehand stroke, which has no handles. */
 export function boundsCorners(polygons: PolygonWithHoles[]): AnnotationPoint[] {
-  // A loop, not Math.min(...xs): an imported stroke can exceed the spread limit.
-  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
-  for (const p of polygons)
-    for (const { x, y } of p.outer) {
-      if (x < x0) x0 = x
-      if (x > x1) x1 = x
-      if (y < y0) y0 = y
-      if (y > y1) y1 = y
-    }
-  if (x0 > x1) return []
-  return [
-    { x: x0, y: y0 },
-    { x: x1, y: y0 },
-    { x: x1, y: y1 },
-    { x: x0, y: y1 },
-  ]
+  const { start, end } = pointsBounds(polygons.flatMap((p) => p.outer))
+  if (start.x > end.x) return []
+  return [start, { x: end.x, y: start.y }, end, { x: start.x, y: end.y }]
 }
 
 /**

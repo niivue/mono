@@ -851,12 +851,15 @@ export default class NiiVue extends EventTarget {
     stats?: VectorAnnotation['stats']
   } | null = null
   _resizingAnnotation: VectorAnnotation | null = null
-  // An Edit-mode body drag: `ann` follows the pointer from `from` (slice 2D).
+  // An Edit-mode body drag: `ann` follows the pointer from the press at `fromMM`.
   _moveGrab: {
     ann: VectorAnnotation
-    from: AnnotationPoint
     fromMM: [number, number, number]
+    /** The pressed slice's plane (normal, point): the pointer is picked on it. */
+    plane: [vec3, vec3] | null
     original: VectorAnnotation
+    /** Client px of the press: a release this close is a click, not a move. */
+    pressXY: [number, number]
     /** Polygons are the shape's own outline: redrawn, not shifted, on a move. */
     isIntact: boolean
   } | null = null
@@ -3110,6 +3113,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.pressMode}. */
   set annotationPressMode(v: AnnotationPressMode) {
+    const prev = this.model.annotation.pressMode
     this.model.annotation.pressMode = v
     // Edit draws nothing, so a half-drawn shape would never finish.
     if (
@@ -3117,8 +3121,13 @@ export default class NiiVue extends EventTarget {
       (this._annotationPolyPoints || this._annotationClickStart)
     )
       this._abandonAnnotationInProgress()
-    // Add never selects: drop the handles of the shape selected before.
-    if (v === 'add') this.model._annotationSelection = null
+    // Add never selects: drop the handles of the shape selected before, and
+    // revert a resize or move under way, which pointer-up would no longer commit.
+    // Re-setting 'add' (a settings echo) must not end a handle grab.
+    if (v === 'add' && prev !== 'add') {
+      this._revertEditDrag()
+      this.model._annotationSelection = null
+    }
     this.emit('change', { property: 'annotationPressMode', value: v })
     this.drawScene()
   }
@@ -3138,8 +3147,9 @@ export default class NiiVue extends EventTarget {
   }
   set annotationIsErasing(v: boolean) {
     this.model.annotation.isErasing = v
-    // A parked click-to-place start would otherwise resume on the next shape press.
-    if (v && this._annotationClickStart) {
+    // A parked click-to-place start would otherwise resume on the next shape
+    // press, and a pending contour would close on a double-click.
+    if (v && (this._annotationClickStart || this._annotationPolyPoints)) {
       this._abandonAnnotationInProgress()
       this.drawScene()
     }
@@ -3219,6 +3229,9 @@ export default class NiiVue extends EventTarget {
     // the shape back, since pointer-up's stats recompute will not run.
     this._revertResize()
     this._revertMove()
+    // A handle grab outside annotation mode deselects as it ends (#868).
+    if (this._resizingControlPoint >= 0 && !this.model.annotation.isEnabled)
+      this.model._annotationSelection = null
     this._resizingControlPoint = -1
     this._resizingAnnotation = null
     this._resizeOriginalShape = null
@@ -3230,11 +3243,21 @@ export default class NiiVue extends EventTarget {
     this._livewireSeed = null
     this._livewireClicks = 0
   }
+  /**
+   * Revert a resize or body move under way, before a history step or an
+   * undoable edit: a snapshot now would hold its uncommitted shape, and its
+   * pointer-up would push a step that clears redo.
+   */
+  _revertEditDrag(): void {
+    if (this._resizingControlPoint >= 0 || this._moveGrab)
+      this.cancelAnnotationInProgress()
+  }
   /** Put back a moved shape not released, as _revertResize. */
   _revertMove(): void {
     const grab = this._moveGrab
     if (!grab) return
-    Object.assign(grab.ann, grab.original)
+    // anchorMM first: a move gives one to a shape imported without it.
+    Object.assign(grab.ann, { anchorMM: undefined }, grab.original)
     if (this.model._annotationSelection)
       this.model._annotationSelection = getAnnotationSelection(grab.ann)
     this._moveGrab = null
@@ -3249,9 +3272,10 @@ export default class NiiVue extends EventTarget {
     shape.width = original.width
     if (original.start2) shape.start2 = original.start2
     if (original.end2) shape.end2 = original.end2
-    if (original.stats) this._resizingAnnotation.stats = original.stats
     this._resizingAnnotation.polygons = original.polygons
-    if (original.anchorMM) this._resizingAnnotation.anchorMM = original.anchorMM
+    // A shape imported without stats or anchorMM gains them mid-drag: drop them.
+    this._resizingAnnotation.stats = original.stats
+    this._resizingAnnotation.anchorMM = original.anchorMM
     const sel = this.model._annotationSelection
     if (sel) sel.controlPoints = Annotation.getControlPoints(shape)
   }
@@ -3284,6 +3308,9 @@ export default class NiiVue extends EventTarget {
   }
 
   selectAnnotation(id: string | null): void {
+    // Selecting away from a shape mid-drag would leave its edit uncommitted.
+    if (id !== (this._resizingAnnotation ?? this._moveGrab?.ann)?.id)
+      this._revertEditDrag()
     if (id === null) {
       this.model._annotationSelection = null
     } else {
@@ -3301,7 +3328,10 @@ export default class NiiVue extends EventTarget {
 
   /** Add an annotation; `isUndoable` records an annotationUndo step first. */
   addAnnotation(annotation: VectorAnnotation, isUndoable = false): void {
-    if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
+    if (isUndoable) {
+      this._revertEditDrag()
+      this._annotationUndoStack.push(this.model.annotations)
+    }
     this.model.annotations.push(annotation)
     this.emit('annotationChanged', {
       action: 'add',
@@ -3423,7 +3453,10 @@ export default class NiiVue extends EventTarget {
       .filter((a) => drop.has(a.id))
       .map((a) => a.id)
     if (removed.length === 0 && added.length === 0) return
-    if (isUndoable) this._annotationUndoStack.push(this.model.annotations)
+    if (isUndoable) {
+      this._revertEditDrag()
+      this._annotationUndoStack.push(this.model.annotations)
+    }
     // A measure shape given without stats (an MCP edit drops stale ones) is
     // measured where it now lies, as a drawn one is. Without its anchor it lies
     // at slicePosition under its own mark, as the viewer draws one.
@@ -3555,6 +3588,7 @@ export default class NiiVue extends EventTarget {
   }
 
   annotationUndo(): void {
+    this._revertEditDrag()
     const restored = this._annotationUndoStack.undo(this.model.annotations)
     if (restored) {
       const delta = annotationDelta(this.model.annotations, restored)
@@ -3566,6 +3600,7 @@ export default class NiiVue extends EventTarget {
   }
 
   annotationRedo(): void {
+    this._revertEditDrag()
     const restored = this._annotationUndoStack.redo(this.model.annotations)
     if (restored) {
       const delta = annotationDelta(this.model.annotations, restored)

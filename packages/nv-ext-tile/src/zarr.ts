@@ -52,6 +52,7 @@ export {
   type PersistentCacheStats,
   withPersistentBytes,
 } from './zarr/persistentByteCache'
+export { precomputedStore } from './zarr/precomputedStore'
 export { type StreamOmeZarrOptions, streamOmeZarr } from './zarr/streamOmeZarr'
 export {
   type ZarrSlideOptions,

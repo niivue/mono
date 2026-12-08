@@ -23,6 +23,7 @@ import {
   omeZarrChunkedSource,
   openOmeZarr,
   parseOmeZarrAttrs,
+  precomputedStore,
 } from '@niivue/nv-ext-tile/zarr'
 import * as zarr from '@niivue/zarrita-rs/inline'
 
@@ -155,7 +156,7 @@ const hoaN5 = (id, name) => ({
   id,
   name,
   base: HOA_BASE,
-  n5: true,
+  adapter: n5Store,
   levels: [4, 3, 2, 1, 0],
 })
 
@@ -277,6 +278,35 @@ const OMEZARR_STORES = {
     'LADAF-2020-27/spleen/25.08um_complete-organ_bm05',
     'HOA Human Spleen N5 (uint16)',
   ),
+  // Neuroglancer Precomputed (raw, unsharded), read through precomputedStore:
+  // BigBrain 8-bit, 20 um down to 1280 um. Its voxels are RAS (the layer's
+  // transform.json is a positive-diagonal shift into BigBrain space), which
+  // info cannot say.
+  bigbrain_precomputed: {
+    id: '8bit',
+    base: 'https://neuroglancer.humanbrainproject.eu/precomputed/BigBrainRelease.2015/',
+    name: 'BigBrain Precomputed (uint8)',
+    adapter: (store) =>
+      precomputedStore(store, [
+        'left-to-right',
+        'posterior-to-anterior',
+        'inferior-to-superior',
+      ]),
+    levels: [6, 5, 4, 3, 2, 1, 0],
+  },
+  // Sharded Precomputed: MICrONS minnie65 EM (BossDB), raw+gzip at 8 nm
+  // (212992 x 180224 x 13088), jpeg above.
+  microns_precomputed: {
+    id: 'em',
+    base: 'https://bossdb-open-data.s3.amazonaws.com/iarpa_microns/minnie/minnie65/',
+    name: 'MICrONS minnie65 EM Precomputed (uint8)',
+    adapter: precomputedStore,
+    levels: [8, 7, 6, 5, 4, 3, 2, 1, 0],
+    // Full uint8 range, as Neuroglancer shows it: the 2-98% window of the
+    // coarse floor spans ~13 levels and turns +-3 section-to-section
+    // differences into stripes.
+    defaultWindow: { min: 0, max: 255 },
+  },
   // An orientation check pair from the OME-Zarr RFC-4 conformance data (MNI
   // ICBM152, pinned commit): 0.5 stores with no affine, whose axes state their
   // anatomical direction. The second stores every axis reversed and says so,
@@ -467,9 +497,9 @@ const resolvedStores = new Map()
 // metadata is a few hundred bytes and the browser caches it for the open that
 // follows, so the extra body costs nothing.
 async function probeStoreBase(storeDef, storeUrl) {
-  if (storeDef.n5) {
-    // The adapter answers the root metadata; its levels are its s0..sN.
-    const root = zarr.root(n5Store(new zarr.FetchStore(storeUrl)))
+  if (storeDef.adapter) {
+    // The adapter (N5, Precomputed) answers the root metadata.
+    const root = zarr.root(storeDef.adapter(new zarr.FetchStore(storeUrl)))
     const group = await zarr.open.v2(root, { kind: 'group' })
     const info = parseOmeZarrAttrs(group.attrs)
     const levels = storeDef.levels.filter((l) => info.datasets[l])
@@ -977,9 +1007,12 @@ function createTrackedZarrFetch(serial) {
 // so classify on the leaf name and read everything else as a chunk.
 function isZarrMetadataPath(pathname) {
   const leaf = pathname.slice(pathname.lastIndexOf('/') + 1)
-  // attributes.json: N5 metadata.
+  // attributes.json: N5 metadata; info: Precomputed.
   return (
-    leaf === 'zarr.json' || leaf === 'attributes.json' || leaf.startsWith('.')
+    leaf === 'zarr.json' ||
+    leaf === 'attributes.json' ||
+    leaf === 'info' ||
+    leaf.startsWith('.')
   )
 }
 
@@ -1047,7 +1080,7 @@ async function loadOmezarrSource(storeDef, serial) {
     cache: new TrackedByteCache(ZARR_BYTE_CACHE_BYTES, serial),
   })
   // Above the cache, so it holds compressed N5 blocks, not decoded ones.
-  const store = storeDef.n5 ? n5Store(cached) : cached
+  const store = storeDef.adapter ? storeDef.adapter(cached) : cached
 
   // Open every present level through the library: version-pinned opens, axis
   // classification, display-order dims and spacing. ignoreMissingLevels guards

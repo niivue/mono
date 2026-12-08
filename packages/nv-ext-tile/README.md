@@ -285,6 +285,8 @@ To share one source (a volume and a slide), open it with `fetchOmeZarrChunkedSou
 
 **N5.** `n5Store(store)` reads a multiscale N5 group (`downsamplingFactors` or `scales`; levels `s0..sN`; raw, gzip or zlib, blosc or zstd blocks; (u)int8 to (u)int32, float32, float64) as OME-Zarr v2, so `openOmeZarr(n5Store(new zarr.FetchStore(url)))` then `omeZarrChunkedSource` streams it on this thread. Put it above the byte cache (`n5Store(cachedStore)`), so the cache holds compressed blocks. The URL entry points (`fetchOmeZarrChunkedSource`, `streamOmeZarr`, the pool workers) do not take N5 and fail at open on one.
 
+**Neuroglancer Precomputed.** `precomputedStore(store)` reads a Precomputed image volume (`info` at the root; one channel; raw (u)int8 to (u)int32 and float32, or uint8 `jpeg`; unsharded or `neuroglancer_uint64_sharded_v1` with identity or murmurhash3 hashing) as OME-Zarr v2 in the same way, one dataset per scale `key`. Sharded scales read byte ranges, so the store needs `getRange` (`FetchStore` and the byte cache have it). Unsharded gzip comes as HTTP `Content-Encoding`, which `fetch` inflates. `png`, `compressed_segmentation` and uint64 fail at open. `info` states no anatomy, so the axes take the default turn unless the second argument gives x, y and z an RFC-4 direction (`precomputedStore(store, ['left-to-right', 'posterior-to-anterior', 'inferior-to-superior'])` for RAS voxels such as BigBrain). As with N5, the URL entry points do not take it. Every scale must cover the finest scale's extent (ordinary 2x downsampling): a cropped level is placed by its shape, not its `voxel_offset`.
+
 For a 2D image (one y/x plane per level), `ZarrSlideSource` streams chunks into `NVSlide` as tiles instead:
 
 ```ts

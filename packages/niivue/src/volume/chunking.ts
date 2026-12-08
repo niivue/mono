@@ -964,12 +964,13 @@ export function chunkVolumeMultiLOD(
   // more parts only when a child's fetch (rounded level interval plus halos)
   // would exceed `deviceLimit`: on a pyramid that shrinks unevenly per axis, an
   // unsplit axis can outgrow the texture, and emitBrick would clamp the fetch.
+  // A visitor returning true stops the walk; so does forEachChild's result.
   const forEachChild = (
     originC: Vec3i,
     sizeC: Vec3i,
     childLevel: number,
-    visit: (childOrigin: Vec3i, childSize: Vec3i) => void,
-  ): void => {
+    visit: (childOrigin: Vec3i, childSize: Vec3i) => boolean | undefined,
+  ): boolean => {
     const ld = levelDims[childLevel]
     const extent = [0, 1, 2].map((a) => (sizeC[a] * ld[a]) / commonDims[a])
     const longest = Math.max(extent[0], extent[1], extent[2])
@@ -998,17 +999,21 @@ export function chunkVolumeMultiLOD(
             childOrigin[a] = originC[a] + start
             childSize[a] = Math.min(step[a], sizeC[a] - start)
           }
-          visit(childOrigin, childSize)
+          if (visit(childOrigin, childSize)) return true
         }
       }
     }
+    return false
   }
 
   // Split a brick into its children (see `forEachChild`), each one level finer.
   const splitBrick = (d: VolumeChunkDesc, out: VolumeChunkDesc[]): void => {
     const newLevel = Math.max(0, (d.sourceLevel ?? 0) - 1)
-    forEachChild(d.voxelOrigin, d.voxelDims, newLevel, (o, sz) =>
-      emitBrick(o, sz, newLevel, out),
+    forEachChild(
+      d.voxelOrigin,
+      d.voxelDims,
+      newLevel,
+      (o, sz) => void emitBrick(o, sz, newLevel, out),
     )
   }
 
@@ -1143,52 +1148,67 @@ export function chunkVolumeMultiLOD(
   // Visit the root boxes tiling the common grid at `rootScale`.
   const forEachRoot = (
     rootScale: number,
-    visit: (originC: Vec3i, sizeC: Vec3i) => void,
+    visit: (originC: Vec3i, sizeC: Vec3i) => boolean | undefined,
   ): void => {
     const rootSpan = rootSpanOf(rootScale)
     for (let z = 0; z < commonDims[2]; z += rootSpan[2])
       for (let y = 0; y < commonDims[1]; y += rootSpan[1])
         for (let x = 0; x < commonDims[0]; x += rootSpan[0])
-          visit(
-            [x, y, z],
-            [
-              Math.min(rootSpan[0], commonDims[0] - x),
-              Math.min(rootSpan[1], commonDims[1] - y),
-              Math.min(rootSpan[2], commonDims[2] - z),
-            ],
+          if (
+            visit(
+              [x, y, z],
+              [
+                Math.min(rootSpan[0], commonDims[0] - x),
+                Math.min(rootSpan[1], commonDims[1] - y),
+                Math.min(rootSpan[2], commonDims[2] - z),
+              ],
+            )
           )
+            return
   }
 
   // Recursive octree: a node at `level` covers a common-grid box. If a finer
   // level is desired for its region (and it is divisible), split into octants
   // and recurse one level finer; otherwise emit it as a brick.
+  // `bounded` stops the walk as soon as the bricks so far are over the budget
+  // or brick cap (`overBudget` of the partial list), for a caller that rejects
+  // such a candidate whole, and skips `balance` (the caller balances a fit): on a 212992 x 180224 x 13088 grid the full octree
+  // of a rejected candidate is millions of bricks.
   const build = (
     detail: number,
     floor: number,
     rootScale = 1,
-    balanced = true,
+    bounded = false,
   ): VolumeChunkDesc[] => {
     multiLodBuilds++
     const chunks: VolumeChunkDesc[] = []
-    const subdivide = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
+    let bytes = 0
+    const emit = (originC: Vec3i, sizeC: Vec3i, level: number): boolean => {
+      emitBrick(originC, sizeC, level, chunks)
+      if (!bounded) return false
+      const t = chunks[chunks.length - 1].texDims
+      bytes += t[0] * t[1] * t[2] * bytesPerVoxel
+      return overLimit([chunks.length, bytes])
+    }
+    const subdivide = (
+      originC: Vec3i,
+      sizeC: Vec3i,
+      level: number,
+    ): boolean => {
       const divisible = sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1
-      if (level <= minLevel || level <= floor || !divisible) {
-        emitBrick(originC, sizeC, level, chunks)
-        return
-      }
+      if (level <= minLevel || level <= floor || !divisible)
+        return emit(originC, sizeC, level)
       // Refine while the cell is close to the focus relative to its own size, or
       // within the absolute finest-core radius. Scale-relative => 2:1 balanced.
       const beyond = Math.max(0, distanceToBox(originC, sizeC) - radius)
-      if (beyond >= detail * cellExtent(sizeC)) {
-        emitBrick(originC, sizeC, level, chunks)
-        return
-      }
-      forEachChild(originC, sizeC, level - 1, (o, sz) =>
+      if (beyond >= detail * cellExtent(sizeC))
+        return emit(originC, sizeC, level)
+      return forEachChild(originC, sizeC, level - 1, (o, sz) =>
         subdivide(o, sz, level - 1),
       )
     }
     forEachRoot(rootScale, (o, sz) => subdivide(o, sz, maxLevel))
-    return balanced ? balance(chunks, floor) : chunks
+    return bounded ? chunks : balance(chunks, floor)
   }
 
   // Budget pass — fit BOTH the GPU byte budget (`bytesPerVoxel` per padded
@@ -1213,6 +1233,8 @@ export function chunkVolumeMultiLOD(
         sum + c.texDims[0] * c.texDims[1] * c.texDims[2] * bytesPerVoxel,
       0,
     )
+  const overLimit = ([count, bytes]: [number, number]): boolean =>
+    count > maxBricks || (budget > 0 && bytes > budget)
   const overBudget = (cs: VolumeChunkDesc[]): boolean =>
     (budget > 0 && bytesOf(cs) > budget) || cs.length > maxBricks
   const finish = (cs: VolumeChunkDesc[]): ChunkPlan => ({
@@ -1243,7 +1265,7 @@ export function chunkVolumeMultiLOD(
   // what `build` would balance itself), so a fitting candidate pays one
   // traversal, not two.
   const candidate = (): VolumeChunkDesc[] | null => {
-    const octree = build(detail, floor, 1, false)
+    const octree = build(detail, floor, 1, true)
     return overBudget(octree) ? null : reserve(balance(octree, floor), floor)
   }
   // Skip candidates the loops below would only build to reject, so the plan is
@@ -1262,8 +1284,6 @@ export function chunkVolumeMultiLOD(
     corner[a] = c < commonDims[a] - c ? commonDims[a] : 0
   }
   const covers = minDetail > 0 && distanceToBox(corner, [0, 0, 0]) <= radius
-  const overLimit = ([count, bytes]: [number, number]): boolean =>
-    count > maxBricks || (budget > 0 && bytes > budget)
   // The lattice at floor `f`: the octree refined everywhere to `f` (the nodes
   // overlapping `b`, all when omitted, by `intersectsBounds`' test), walked with
   // the octree's own `forEachChild` split. Its brick count and texture bytes
@@ -1272,18 +1292,16 @@ export function chunkVolumeMultiLOD(
   const lattice = (f: number, b?: MultiLodBounds): [number, number] => {
     let count = 0
     let bytes = 0
-    const walk = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
-      if (overLimit([count, bytes])) return
+    const walk = (originC: Vec3i, sizeC: Vec3i, level: number): boolean => {
+      if (overLimit([count, bytes])) return true
       for (let a = 0; a < 3; a++) {
         if (b && (originC[a] >= b.max[a] || originC[a] + sizeC[a] <= b.min[a]))
-          return
+          return false
       }
-      if (level > f && (sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1)) {
-        forEachChild(originC, sizeC, level - 1, (o, sz) =>
+      if (level > f && (sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1))
+        return forEachChild(originC, sizeC, level - 1, (o, sz) =>
           walk(o, sz, level - 1),
         )
-        return
-      }
       count++
       let voxels = bytesPerVoxel
       for (let a = 0; a < 3; a++)
@@ -1292,6 +1310,7 @@ export function chunkVolumeMultiLOD(
           axisNeed(a, level, originC[a], sizeC[a], sizeC[a]),
         )
       bytes += voxels
+      return false
     }
     forEachRoot(1, (o, sz) => walk(o, sz, maxLevel))
     return [count, bytes]

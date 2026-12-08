@@ -22,7 +22,7 @@ interface N5Dataset {
   decode: Decode
 }
 
-const DTYPES: Record<string, string> = {
+export const DTYPES: Record<string, string> = {
   uint8: '|u1',
   int8: '|i1',
   uint16: '>u2',
@@ -47,8 +47,8 @@ const TIME_UNITS: Record<string, string> = {
 }
 
 const encoder = new TextEncoder()
-const json = (value: unknown) => encoder.encode(JSON.stringify(value))
-const reversed = <T>(list: T[]) => [...list].reverse()
+export const json = (value: unknown) => encoder.encode(JSON.stringify(value))
+export const reversed = <T>(list: T[]) => [...list].reverse()
 const product = (list: number[], start = 1) =>
   list.reduce((p, s) => p * s, start)
 
@@ -67,6 +67,32 @@ async function codec(compression: Json | undefined): Promise<Decode> {
     throw new Error(`N5: unsupported compression '${type}'`)
   const decoder = (await entry()).fromConfig(compression as never, {} as never)
   return async (bytes) => (await decoder.decode(bytes)) as Uint8Array
+}
+
+/**
+ * A truncated edge block (x fastest, `size` within `blockSize`) copied into
+ * the full, zero-filled block; a full block is returned as is.
+ */
+export function padBlock(
+  data: Uint8Array,
+  size: number[],
+  blockSize: number[],
+  bytesPerVoxel: number,
+): Uint8Array {
+  if (size.every((s, i) => s === blockSize[i])) return data
+  const out = new Uint8Array(product(blockSize, bytesPerVoxel))
+  const row = size[0] * bytesPerVoxel
+  const rows = product(size.slice(1))
+  for (let r = 0; r < rows; r++) {
+    let dst = 0
+    for (let i = 1, rest = r, stride = blockSize[0]; i < size.length; i++) {
+      dst += (rest % size[i]) * stride
+      rest = Math.floor(rest / size[i])
+      stride *= blockSize[i]
+    }
+    out.set(data.subarray(r * row, (r + 1) * row), dst * bytesPerVoxel)
+  }
+  return out
 }
 
 /** A multiscale N5 group over `store` (e.g. a `zarr.FetchStore`), as Zarr v2. */
@@ -191,21 +217,7 @@ export function n5Store(store: zarr.Readable): zarr.Readable {
     const data = await decode(bytes.subarray(4 + 4 * n))
     if (data.byteLength !== product(size, bytesPerVoxel))
       throw new Error(`N5: block ${path}/${key} is ${data.byteLength} bytes`)
-    if (size.every((s, i) => s === blockSize[i])) return data
-    // A truncated edge block: copy its x rows into the full, zero-filled block.
-    const out = new Uint8Array(product(blockSize, bytesPerVoxel))
-    const row = size[0] * bytesPerVoxel
-    const rows = product(size.slice(1))
-    for (let r = 0; r < rows; r++) {
-      let dst = 0
-      for (let i = 1, rest = r, stride = blockSize[0]; i < n; i++) {
-        dst += (rest % size[i]) * stride
-        rest = Math.floor(rest / size[i])
-        stride *= blockSize[i]
-      }
-      out.set(data.subarray(r * row, (r + 1) * row), dst * bytesPerVoxel)
-    }
-    return out
+    return padBlock(data, size, blockSize, bytesPerVoxel)
   }
 
   return {

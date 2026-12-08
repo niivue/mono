@@ -16,6 +16,7 @@ Performance harness and bundle-size budget for `@niivue/niivue`.
 | `../examples/benchmark.html` | In-browser harness page |
 | `../examples/benchmark.js` | Renderer / compute / sweep / tract scenarios |
 | `diff-runs.mjs` | CLI A/B comparator for two benchmark JSON outputs |
+| `planner-bench.ts` | CPU benchmark of the multi-LOD planner (`chunkVolumeMultiLOD`); usage in its header |
 | `runs/*.json` | Captured runs (gitignored by convention; commit only when documenting a regression or fix) |
 | `baselines/bundle-sizes-baseline.json` | Bundle-size budget reference for `size:check` |
 | `notes/*.md` | Per-investigation writeups |

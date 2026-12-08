@@ -1,11 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
-import type { ChunkedVolumeFetch, NVSlideTileManifest } from '@niivue/niivue'
+import NiiVue, {
+  type ChunkedVolumeFetch,
+  NVSlide,
+  type NVSlideTileManifest,
+  type SlideTileSource,
+} from '@niivue/niivue'
+import { openSlide, resolveSlideSource } from '../open'
 import {
   fetchPrecomputedChunkedSource,
   openPrecomputed,
   precomputedChunkedSource,
 } from './precomputedChunkedSource'
+import { parsePrecomputedInfo } from './precomputedInfo'
 import type { PrecomputedIo } from './precomputedIo'
 import { precomputedSlideSource } from './precomputedSlideSource'
 
@@ -509,4 +516,78 @@ describe('precomputedSlideSource', () => {
       expect(bytes[y * 35 + x]).toBe(value(1, x, y, 5))
     src.dispose?.()
   })
+
+  test('a saved document reopens a precomputed:// slide', async () => {
+    const { fetch } = server()
+    // NiiVue schedules renders with requestAnimationFrame, absent under bun.
+    const g = globalThis as Record<string, unknown>
+    const had = { raf: g.requestAnimationFrame, cancel: g.cancelAnimationFrame }
+    g.requestAnimationFrame = (cb: FrameRequestCallback) =>
+      setTimeout(() => cb(0), 0)
+    g.cancelAnimationFrame = clearTimeout
+    try {
+      const nv = new NiiVue({ backend: 'webgl2' })
+      const src = await (
+        await openSlide(`precomputed://${ROOT}/sharded-u8`, { fetch })
+      ).candidates[0]?.open()
+      if (!src) throw new Error('no source')
+      nv.setSlidePlane(NVSlide.fromSource(src), {
+        pixelToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      })
+      const bytes = nv.serializeDocument({ format: 'json' })
+      nv.destroy()
+      const again = new NiiVue({ backend: 'webgl2' })
+      const resolve = resolveSlideSource({ fetch })
+      const reopened: Promise<SlideTileSource | null>[] = []
+      await again.loadDocument(new File([new Uint8Array(bytes)], 'doc.nvd'), {
+        resolveSource: (d, ctx) => {
+          const r = resolve(d, ctx) as Promise<SlideTileSource | null>
+          reopened.push(r)
+          return r
+        },
+      })
+      expect((await reopened[0])?.manifest.width).toBe(src.manifest.width)
+      again.destroy()
+    } finally {
+      g.requestAnimationFrame = had.raf
+      g.cancelAnimationFrame = had.cancel
+    }
+  })
+})
+
+test('a large region reads at most 32 chunks at once', async () => {
+  let active = 0
+  let peak = 0
+  let reads = 0
+  const io: PrecomputedIo = {
+    async get() {
+      reads++
+      peak = Math.max(peak, ++active)
+      await new Promise((r) => setTimeout(r, 0))
+      active--
+      return undefined
+    },
+    getRange: async () => undefined,
+  }
+  const info = parsePrecomputedInfo({
+    '@type': 'neuroglancer_multiscale_volume',
+    type: 'image',
+    data_type: 'uint8',
+    num_channels: 1,
+    scales: [
+      {
+        key: 's0',
+        size: [32, 32, 1],
+        resolution: [1, 1, 1],
+        chunk_sizes: [[1, 1, 1]],
+        encoding: 'raw',
+      },
+    ],
+  })
+  const src = precomputedChunkedSource(
+    { url: ROOT, info, io },
+    { floorLevels: false },
+  )
+  await src.readRegion(fetchReq(0, [0, 0, 0], [32, 32, 1], 1))
+  expect([reads, peak]).toEqual([1024, 32])
 })

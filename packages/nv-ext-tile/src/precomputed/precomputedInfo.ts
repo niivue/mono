@@ -239,6 +239,8 @@ export function precomputedHttpUrl(url: string): string {
   // A Neuroglancer layer URL can carry a '|neuroglancer-precomputed:' pipeline
   // suffix (2024+ URL syntax); the root is what comes before it.
   u = u.split('|')[0]
+  // A saved document's bareUrl turns precomputed://gs://b into precomputed://gs//b.
+  u = u.replace(/^(gs|s3|https?)\/\/(?!\/)/, '$1://')
   const gs = /^gs:\/\/([^/]+)\/?(.*)$/.exec(u)
   if (gs) u = `https://storage.googleapis.com/${gs[1]}/${gs[2]}`
   const s3 = /^s3:\/\/([^/]+)\/?(.*)$/.exec(u)

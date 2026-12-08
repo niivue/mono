@@ -72,6 +72,10 @@ import { ShardedReader } from './shardedReader'
 /** Decoded chunk budget (default 256 MiB). */
 export const PRECOMPUTED_CHUNK_CACHE_BYTES = 256 * 1024 * 1024
 
+// Chunk reads under way at once per source; a floor read of a large region
+// otherwise opens one request per chunk before any answers.
+const MAX_CHUNK_READS = 32
+
 const NIFTI_TYPES: Partial<Record<PrecomputedDataType, number>> = {
   uint8: NiiDataType.DT_UINT8,
   int8: NiiDataType.DT_INT8,
@@ -225,12 +229,22 @@ export function precomputedChunkedSource(
     s.sharding ? new ShardedReader(io, s.key, s.sharding) : null,
   )
   const grids = scales.map(chunkGrid)
+  // An absent chunk is charged a nominal size, so a sparse volume's entries stay bounded.
   const cache = new ByteLru<string, Uint8Array | undefined>(
     options.cacheBytes ?? PRECOMPUTED_CHUNK_CACHE_BYTES,
+    (v) => (v?.byteLength ?? 0) + 64,
   )
   const inFlight = new Map<string, InFlight>()
   let disposed = false
   const lifetime = new AbortController()
+  let reading = 0
+  const queued: (() => void)[] = []
+  // A freed slot passes straight to the next queued read.
+  const release = (): void => {
+    const next = queued.shift()
+    if (next) next()
+    else reading--
+  }
 
   // Encoded bytes of chunk `c` of level `li`, decoded to one channel.
   const load = async (
@@ -266,7 +280,22 @@ export function precomputedChunkedSource(
     if (!entry) {
       const controller = new AbortController()
       const shared = AbortSignal.any([controller.signal, lifetime.signal])
-      const promise = load(li, c, shared).then((data) => {
+      const run = async (): Promise<Uint8Array | undefined> => {
+        try {
+          shared.throwIfAborted()
+          return await load(li, c, shared)
+        } finally {
+          release()
+        }
+      }
+      // A free slot starts the read now; otherwise it waits for one.
+      let started: Promise<Uint8Array | undefined>
+      if (reading < MAX_CHUNK_READS) {
+        reading++
+        started = run()
+      } else
+        started = new Promise<void>((resolve) => queued.push(resolve)).then(run)
+      const promise = started.then((data) => {
         // An abandoned read that finishes late must not replace a newer one.
         if (!shared.aborted) cache.set(key, data)
         return data
@@ -313,7 +342,11 @@ export function precomputedChunkedSource(
     })
   }
 
-  const readRegion = async (req: ChunkedVolumeFetch): Promise<Uint8Array> => {
+  // `flip`: rows and slices land in reverse order (NiiVue's y and z up).
+  const readRegion = async (
+    req: ChunkedVolumeFetch,
+    flip = false,
+  ): Promise<Uint8Array> => {
     const li = req.levelIndex
     const scale = scales[li]
     if (!scale) throw new Error(`precomputed: no level ${li}`)
@@ -335,9 +368,11 @@ export function precomputedChunkedSource(
     for (let z = c0[2]; z <= c1[2]; z++)
       for (let y = c0[1]; y <= c1[1]; y++)
         for (let x = c0[0]; x <= c1[0]; x++) wanted.push([x, y, z])
-    const datas = await Promise.all(wanted.map((c) => chunk(li, c, req.signal)))
+    const chunks = await Promise.all(
+      wanted.map((c) => chunk(li, c, req.signal)),
+    )
     wanted.forEach((c, i) => {
-      const data = datas[i]
+      const data = chunks[i]
       if (!data) return // absent chunk: zeros
       const cd = chunkDims(scale, c)
       const start = c.map((v, a) => v * cs[a])
@@ -350,13 +385,14 @@ export function precomputedChunkedSource(
       const z1 = Math.min(hi[2], start[2] + cd[2])
       const run = (x1 - x0) * bpv
       for (let z = z0; z < z1; z++) {
+        const rz = flip ? d[2] - 1 - (z - o[2]) : z - o[2]
         for (let y = y0; y < y1; y++) {
+          const ry = flip ? d[1] - 1 - (y - o[1]) : y - o[1]
           const src =
             (((z - start[2]) * cd[1] + (y - start[1])) * cd[0] +
               (x0 - start[0])) *
             bpv
-          const dst =
-            (((z - o[2]) * d[1] + (y - o[1])) * d[0] + (x0 - o[0])) * bpv
+          const dst = ((rz * d[1] + ry) * d[0] + (x0 - o[0])) * bpv
           out.set(data.subarray(src, src + run), dst)
         }
       }
@@ -373,8 +409,6 @@ export function precomputedChunkedSource(
     const o = req.texOrigin
     const d = req.texDims
     const out = new Uint8Array(d[0] * d[1] * d[2] * bpv)
-    const sums = new Float64Array(d[0] * d[1] * d[2] * components)
-    const counts = new Uint32Array(d[0] * d[1] * d[2])
     const coarsestIndex = scales.length - 1
     const srcX = o[0] * factor
     const srcY = o[1] * factor
@@ -382,8 +416,14 @@ export function precomputedChunkedSource(
     const srcDy = d[1] * factor
     // Output slices per slab: at least one chunk deep in the source.
     const slab = Math.max(1, Math.ceil(coarsest.chunkSize[2] / factor))
+    // Sums for one output slab at a time, not the whole region.
+    const slabVoxels = d[0] * d[1] * Math.min(slab, d[2])
+    const sums = new Float64Array(slabVoxels * components)
+    const counts = new Uint32Array(slabVoxels)
     for (let oz = 0; oz < d[2]; oz += slab) {
       const n = Math.min(slab, d[2] - oz)
+      sums.fill(0)
+      counts.fill(0)
       const srcOrigin: Vec3 = [srcX, srcY, (o[2] + oz) * factor]
       const srcDims: Vec3 = [srcDx, srcDy, n * factor]
       const bytes = await readRegion({
@@ -399,20 +439,21 @@ export function precomputedChunkedSource(
         srcDims,
         coarsest.size,
         factor,
-        [o[0], o[1], o[2]],
-        [d[0], d[1], d[2]],
+        [o[0], o[1], o[2] + oz],
+        [d[0], d[1], n],
         sums,
         counts,
         components,
       )
+      const at = d[0] * d[1] * oz * bpv
+      writeMeans(
+        sums,
+        counts.subarray(0, d[0] * d[1] * n),
+        voxelView(out.subarray(at, at + d[0] * d[1] * n * bpv), info.dataType),
+        info.dataType,
+        components,
+      )
     }
-    writeMeans(
-      sums,
-      counts,
-      voxelView(out, info.dataType),
-      info.dataType,
-      components,
-    )
     return out
   }
 
@@ -471,13 +512,13 @@ export function precomputedChunkedSource(
       return timeChunkPhaseAsync(
         'read',
         async () =>
-          reverseRowsAndSlices(
-            factor === undefined
-              ? await readRegion(flipped)
-              : await readSynthetic(flipped, factor),
-            d,
-            req.bytesPerVoxel,
-          ),
+          factor === undefined
+            ? readRegion(flipped, true)
+            : reverseRowsAndSlices(
+                await readSynthetic(flipped, factor),
+                d,
+                req.bytesPerVoxel,
+              ),
         bytes,
       )
     },

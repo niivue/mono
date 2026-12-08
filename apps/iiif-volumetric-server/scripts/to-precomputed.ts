@@ -39,6 +39,17 @@ const fixtures = path.resolve(
 )
 const out = path.resolve(outArg ?? path.join(fixtures, path.parse(image).name))
 const dziFiles = `${out}_files`
+// Replace an earlier output only: never empty a directory this did not write.
+if (
+  fs.existsSync(out) &&
+  fs.readdirSync(out).length > 0 &&
+  !fs.existsSync(path.join(out, 'info'))
+) {
+  console.error(
+    `${out} exists and is not a Precomputed root; pick another [out]`,
+  )
+  process.exit(1)
+}
 for (const p of [out, `${out}.dzi`, dziFiles])
   fs.rmSync(p, { recursive: true, force: true })
 

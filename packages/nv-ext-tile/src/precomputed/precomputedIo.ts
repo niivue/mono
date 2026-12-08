@@ -17,9 +17,6 @@ export interface PrecomputedIo {
   ): Promise<Uint8Array | undefined>
 }
 
-// S3 answers a missing key with 403 to anonymous readers when listing is off.
-const isAbsent = (status: number): boolean => status === 404 || status === 403
-
 /** Reads relative to `root` (an http(s) URL with no trailing slash). */
 export function httpPrecomputedIo(
   root: string,
@@ -29,9 +26,15 @@ export function httpPrecomputedIo(
   // GCS's XML endpoint sends CORS headers only when the bucket configures them
   // (h01-release does not); the JSON API always does, as Neuroglancer uses.
   const gcs = /^https:\/\/storage\.googleapis\.com\/([^/]+)\/?(.*)$/.exec(root)
+  // S3 answers a missing key with 403 to anonymous readers when listing is off;
+  // GCS answers 404, so a GCS 403 (denied, requester pays) stays an error.
+  const isAbsent = (status: number): boolean =>
+    status === 404 || (!gcs && status === 403)
+  // The object name is the decoded path: a root already %-encoded is not encoded twice.
+  const prefix = gcs?.[2] ? `${decodeURIComponent(gcs[2])}/` : ''
   const url = gcs
     ? (path: string): string =>
-        `https://www.googleapis.com/storage/v1/b/${gcs[1]}/o/${encodeURIComponent(gcs[2] ? `${gcs[2]}/${path}` : path)}?alt=media`
+        `https://www.googleapis.com/storage/v1/b/${gcs[1]}/o/${encodeURIComponent(prefix + path)}?alt=media`
     : (path: string): string => `${root}/${path}`
   return {
     async get(path, signal) {

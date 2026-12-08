@@ -34,8 +34,9 @@ export function parseDziDescriptor(xml: string): DziDescriptor {
     }
     return value
   }
-  const format = (attr('Format') ?? 'jpeg').toLowerCase()
-  if (!DZI_FORMATS.includes(format)) {
+  // OpenSeadragon's default; the tile extension keeps the descriptor's case.
+  const format = attr('Format') ?? 'jpg'
+  if (!DZI_FORMATS.includes(format.toLowerCase())) {
     throw new Error(`Unsupported .dzi tile format "${format}"`)
   }
   return {
@@ -166,7 +167,7 @@ export class DziSource implements SlideTileSource {
     const { manifest, dziLevelForIndex } = buildDziManifest(desc, name)
     // "<base>.dzi" -> tiles live under "<base>_files/".
     const tilesBase = path.replace(/\.dzi$/i, '_files')
-    const ext = desc.format // DZI tiles take the Format verbatim (OpenSeadragon, libvips)
+    const ext = desc.format // verbatim, as OpenSeadragon and libvips name the tiles
     return new DziSource(
       manifest,
       tilesBase,

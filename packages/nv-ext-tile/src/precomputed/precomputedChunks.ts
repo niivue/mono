@@ -129,8 +129,16 @@ export async function decodeChunk(
       let data = bytes
       const expected = plane * numChannels * bpv
       // Some writers store raw chunks gzipped without a Content-Encoding header.
-      if (data.byteLength !== expected && data[0] === 0x1f && data[1] === 0x8b)
-        data = await gunzip(data)
+      // Raw voxels can start with the gzip magic too: keep them when they do
+      // not inflate, or inflate to the wrong size while already the right one.
+      if (data[0] === 0x1f && data[1] === 0x8b) {
+        const inflated = await gunzip(data).catch(() => null)
+        if (
+          inflated &&
+          (inflated.byteLength === expected || data.byteLength !== expected)
+        )
+          data = inflated
+      }
       if (data.byteLength !== expected)
         throw new Error(
           `precomputed: raw chunk of ${data.byteLength} bytes, expected ${expected} (${dims.join('x')} x ${numChannels} channel(s) x ${bpv} bytes)`,

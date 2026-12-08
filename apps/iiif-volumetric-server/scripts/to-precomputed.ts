@@ -50,13 +50,13 @@ if (
   )
   process.exit(1)
 }
-for (const p of [out, `${out}.dzi`, dziFiles])
-  fs.rmSync(p, { recursive: true, force: true })
-
+// Read the input first: a bad path must not cost the earlier output.
 const started = performance.now()
 const { width, height } = await sharp(image, {
   limitInputPixels: false,
 }).metadata()
+for (const p of [out, `${out}.dzi`, dziFiles])
+  fs.rmSync(p, { recursive: true, force: true })
 await sharp(image, { limitInputPixels: false })
   .flatten({ background: '#000' })
   .toColourspace('srgb')

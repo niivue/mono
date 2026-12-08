@@ -81,6 +81,23 @@ describe('decodeChunk', () => {
     expect(got.buffer.byteLength).toBe(4)
   })
 
+  test('raw inflates a gzipped chunk the same size as its voxels', async () => {
+    // Grow an incompressible prefix until the gzip stream is exactly 64 bytes.
+    const voxels = new Uint8Array(64)
+    let gz = Bun.gzipSync(voxels)
+    for (let k = 1; gz.byteLength !== 64; k++) {
+      for (let i = 0; i < k; i++) voxels[i] = (i * 151 + 17) & 255
+      gz = Bun.gzipSync(voxels)
+    }
+    const got = await decodeChunk(scale(), gz, [4, 4, 4], {
+      dataType: 'uint8',
+      numChannels: 1,
+      channel: 0,
+      decodeImage: async () => new Uint8Array(),
+    })
+    expect([...got]).toEqual([...voxels])
+  })
+
   test('raw refuses a chunk of the wrong size', async () => {
     const s = scale()
     await expect(

@@ -15,10 +15,12 @@
  * share its read; that read is abandoned only when every brick waiting on it
  * has been aborted.
  *
- * Coordinates: each level is placed as a streamed OME-Zarr level is, voxel 0
- * at world 0 with `diag(spacing)`, spacing in micrometres (the scale's
- * `resolution` / 1000). `voxelOffset` (the finest level's) maps back to the
- * dataset's own voxel coordinates, as Neuroglancer shows them.
+ * Coordinates: y and z are reversed (Precomputed y runs down, NiiVue's up), so
+ * level voxel (x, y, z) is NiiVue voxel (x, n_y - 1 - y, n_z - 1 - z), placed as
+ * a streamed OME-Zarr level is: voxel 0 at world 0 with `diag(spacing)`,
+ * spacing in micrometres (the scale's `resolution` / 1000). `voxelOffset`
+ * (the finest level's) maps the unreversed local voxel back to the dataset's
+ * own voxel coordinates, as Neuroglancer shows them.
  */
 
 import type {
@@ -409,6 +411,24 @@ export function precomputedChunkedSource(
     return out
   }
 
+  const levels: ChunkedVolumeSource['levels'] = [
+    ...scales.map((s) => ({
+      level: info.scales.indexOf(s),
+      shape: [...s.size] as Vec3,
+      spacing: [
+        s.resolution[0] / 1000,
+        s.resolution[1] / 1000,
+        s.resolution[2] / 1000,
+      ] as Vec3,
+    })),
+    // Numbered past the stated scales (labels and telemetry only).
+    ...synthetic.map((f, i) => ({
+      level: info.scales.length + i,
+      shape: downsampledShape(coarsest.size, f),
+      spacing: coarsest.resolution.map((r) => (r * f) / 1000) as Vec3,
+    })),
+  ]
+
   return {
     precomputed: volume,
     scales,
@@ -418,33 +438,36 @@ export function precomputedChunkedSource(
     datatypeCode,
     xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), // um + sec
     revision: revisionOf(volume.url, info, scales, rgb ? 'rgb' : channel),
-    levels: [
-      ...scales.map((s) => ({
-        level: info.scales.indexOf(s),
-        shape: [...s.size] as Vec3,
-        spacing: [
-          s.resolution[0] / 1000,
-          s.resolution[1] / 1000,
-          s.resolution[2] / 1000,
-        ] as Vec3,
-      })),
-      // Numbered past the stated scales (labels and telemetry only).
-      ...synthetic.map((f, i) => ({
-        level: info.scales.length + i,
-        shape: downsampledShape(coarsest.size, f),
-        spacing: coarsest.resolution.map((r) => (r * f) / 1000) as Vec3,
-      })),
-    ],
+    levels,
     fetchChunk(req: ChunkedVolumeFetch): Promise<Uint8Array> {
       if (disposed)
         return Promise.reject(new Error('precomputed: source disposed'))
       const bytes =
         req.texDims[0] * req.texDims[1] * req.texDims[2] * req.bytesPerVoxel
       const factor = synthetic[req.levelIndex - scales.length]
+      const shape = levels[req.levelIndex]?.shape
+      if (!shape)
+        return Promise.reject(
+          new Error(`precomputed: no level ${req.levelIndex}`),
+        )
+      // Precomputed y runs down the image and NiiVue's up: read y and z
+      // reversed (a turn about x, so 3D data keeps its handedness).
+      const o = req.texOrigin
+      const d = req.texDims
+      const flipped: ChunkedVolumeFetch = {
+        ...req,
+        texOrigin: [o[0], shape[1] - o[1] - d[1], shape[2] - o[2] - d[2]],
+      }
       return timeChunkPhaseAsync(
         'read',
-        () =>
-          factor === undefined ? readRegion(req) : readSynthetic(req, factor),
+        async () =>
+          reverseRowsAndSlices(
+            factor === undefined
+              ? await readRegion(flipped)
+              : await readSynthetic(flipped, factor),
+            d,
+            req.bytesPerVoxel,
+          ),
         bytes,
       )
     },
@@ -476,6 +499,25 @@ function timedIo(io: PrecomputedIo): PrecomputedIo {
   }
 }
 
+/** `src` (a `d` brick) with its rows and slices in reverse order. */
+function reverseRowsAndSlices(
+  src: Uint8Array,
+  d: readonly number[],
+  bytesPerVoxel: number,
+): Uint8Array {
+  const row = d[0] * bytesPerVoxel
+  const out = new Uint8Array(src.length)
+  for (let z = 0; z < d[2]; z++)
+    for (let y = 0; y < d[1]; y++) {
+      const from = (z * d[1] + y) * row
+      out.set(
+        src.subarray(from, from + row),
+        ((d[2] - 1 - z) * d[1] + d[1] - 1 - y) * row,
+      )
+    }
+  return out
+}
+
 // FNV-1a over what decides the bricks: root, dtype, channel and each scale.
 function revisionOf(
   url: string,
@@ -489,6 +531,7 @@ function revisionOf(
     info.numChannels,
     channel,
     scales,
+    'y-up',
   ])
   let h = 0x811c9dc5
   for (let i = 0; i < text.length; i++) {

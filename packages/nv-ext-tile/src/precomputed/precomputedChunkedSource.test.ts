@@ -84,7 +84,12 @@ function expectRegion(
   for (let z = 0; z < d[2]; z++)
     for (let y = 0; y < d[1]; y++)
       for (let x = 0; x < d[0]; x++) {
-        const [gx, gy, gz] = [o[0] + x, o[1] + y, o[2] + z]
+        // The source reverses y and z.
+        const [gx, gy, gz] = [
+          o[0] + x,
+          size[1] - 1 - (o[1] + y),
+          size[2] - 1 - (o[2] + z),
+        ]
         const inside =
           gx >= 0 &&
           gy >= 0 &&
@@ -217,7 +222,7 @@ describe('unsharded uint16 with a voxel offset', () => {
         fetch: missing,
       },
     )
-    const brick = await source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2))
+    const brick = await source.fetchChunk(fetchReq(0, [0, 12, 5], [8, 8, 4], 2))
     expect(new Uint16Array(brick.buffer).every((v) => v === 0)).toBe(true)
   })
 })
@@ -244,13 +249,15 @@ describe('sharing and cancellation', () => {
       },
     )
     const ac = new AbortController()
-    const a = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2, ac.signal))
-    const b = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2))
+    const a = source.fetchChunk(
+      fetchReq(0, [0, 12, 5], [8, 8, 4], 2, ac.signal),
+    )
+    const b = source.fetchChunk(fetchReq(0, [0, 12, 5], [8, 8, 4], 2))
     await Bun.sleep(0)
     ac.abort()
     release()
     await expect(a).rejects.toThrow()
-    expectRegion(await b, 2, 0, [33, 20, 9], [0, 0, 0], [8, 8, 4])
+    expectRegion(await b, 2, 0, [33, 20, 9], [0, 12, 5], [8, 8, 4])
     expect(chunkReads).toBe(1)
   })
 
@@ -273,7 +280,9 @@ describe('sharing and cancellation', () => {
       },
     )
     const ac = new AbortController()
-    const a = source.fetchChunk(fetchReq(0, [0, 0, 0], [8, 8, 4], 2, ac.signal))
+    const a = source.fetchChunk(
+      fetchReq(0, [0, 12, 5], [8, 8, 4], 2, ac.signal),
+    )
     await Bun.sleep(0)
     ac.abort()
     await expect(a).rejects.toThrow()
@@ -388,7 +397,8 @@ describe('synthetic floor levels', () => {
                 sum += value(1, i, j, k)
                 n++
               }
-          if (floor[(z * d[1] + y) * d[0] + x] !== Math.round(sum / n)) bad++
+          const at = ((d[2] - 1 - z) * d[1] + d[1] - 1 - y) * d[0] + x
+          if (floor[at] !== Math.round(sum / n)) bad++
         }
     expect(bad).toBe(0)
   })
@@ -427,7 +437,8 @@ describe('rgb', () => {
     const source = precomputedChunkedSource(volume, { rgb: true })
     expect(source.datatypeCode).toBe(128)
     const brick = await source.fetchChunk(fetchReq(0, [1, 0, 0], [2, 2, 1], 3))
-    expect([...brick]).toEqual([1, 11, 21, 2, 12, 22, 5, 15, 25, 6, 16, 26])
+    // Rows reversed: source row 1 first.
+    expect([...brick]).toEqual([5, 15, 25, 6, 16, 26, 1, 11, 21, 2, 12, 22])
     expect(source.revision).not.toBe(precomputedChunkedSource(volume).revision)
   })
 

@@ -1,3 +1,24 @@
+## 1.0.0-rc.188 (2026-12-09)
+
+### Fixes
+
+- **nv-ext-tile:** an anonymous S3 GET 403 reads as missing only for AccessDenied ([1082eff1](https://github.com/niivue/mono/commit/1082eff1))
+- **nv-ext-tile:** S3 403 as missing only for anonymous reads; keep equal-size gzip sniff ([fa02408f](https://github.com/niivue/mono/commit/fa02408f))
+- audit follow-ups for #960 ([#960](https://github.com/niivue/mono/issues/960))
+- **niivue:** retry a DZI tile with the spelling another tile settled ([dd352e01](https://github.com/niivue/mono/commit/dd352e01))
+- **nv-ext-tile:** read an S3 403 as a missing key ([5e885b77](https://github.com/niivue/mono/commit/5e885b77))
+- **nv-ext-tile:** inflate a Precomputed raw chunk gzipped without Content-Encoding ([f08a646a](https://github.com/niivue/mono/commit/f08a646a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.278
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.187 (2026-12-09)
 
 ### Features

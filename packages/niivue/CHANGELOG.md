@@ -1,3 +1,19 @@
+## 1.0.0-rc.278 (2026-12-09)
+
+### Fixes
+
+- audit follow-ups for #960 ([#960](https://github.com/niivue/mono/issues/960))
+- **niivue:** retry a DZI tile with the spelling another tile settled ([dd352e01](https://github.com/niivue/mono/commit/dd352e01))
+- **niivue:** keep the DZI tile fallback until a spelling succeeds ([3c310048](https://github.com/niivue/mono/commit/3c310048))
+- **niivue:** release DZI tile bodies when the fetch fails ([d86b9a39](https://github.com/niivue/mono/commit/d86b9a39))
+- **niivue:** try the other JPEG spelling once on a DZI tile 404 ([45dfd1eb](https://github.com/niivue/mono/commit/45dfd1eb))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.277 (2026-12-09)
 
 ### Features

@@ -305,6 +305,41 @@ test('a cancelled resize records no undo step', () => {
     at('pointercancel')
     expect(nv.annotations[0]?.shape).toEqual(shape)
     expect(nv.annotationUndoTop).toBe(top)
+    // A cancel puts back the geometry only: text set mid-drag stays.
+    nv.setAnnotationText('roi', 'old')
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    nv.setAnnotationText('roi', 'new')
+    nv.cancelAnnotationInProgress()
+    expect(nv.annotations[0]?.text).toBe('new')
+    expect(nv.annotations[0]?.shape).toEqual(shape)
+    // So does undoing a released resize.
+    nv.setAnnotationText('roi', 'old')
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    nv.setAnnotationText('roi', 'new')
+    at('pointerup', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    nv.annotationUndo()
+    expect(nv.annotations[0]?.text).toBe('new')
+    expect(nv.annotations[0]?.shape).toEqual(shape)
+    // History cleared mid-drag (after a load): the release records no step.
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    nv.clearAnnotationHistory()
+    at('pointerup', 60)
+    expect(nv.annotations[0]?.shape).not.toEqual(shape)
+    expect(nv.annotationUndoTop).toBeUndefined()
   } finally {
     pick.mockRestore()
     globalThis.window = savedWindow
@@ -1038,13 +1073,19 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     ann.shape = { type: 'text', start: { x: 5, y: 5 }, end: { x: 9, y: 9 } }
     nv.activeTileHit = { isRender: false, sliceType: 0, tileIndex: 0 } as never
     // Text without polygons is placed through the API, not grabbed by a press.
-    nv._moveGrab = {
+    nv._editDrag = {
       ann,
-      fromMM: [7, 7, 0],
-      original: structuredClone(ann),
+      original: {
+        shape: structuredClone(ann.shape),
+        polygons: ann.polygons,
+        anchorMM: ann.anchorMM,
+        stats: ann.stats,
+      },
+      cpIdx: -1,
+      lastXY: [0, 0],
+      isErased: false,
       pressXY: [0, 0],
-      plane: null,
-      isIntact: false,
+      from: { mm: [7, 7, 0], plane: null },
     }
     const push = spyOn(nv._annotationUndoStack, 'push')
     point = [17, 9, 0]

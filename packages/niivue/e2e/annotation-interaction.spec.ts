@@ -2,10 +2,10 @@ import { expect } from '@playwright/test'
 import { test } from './sharedPage'
 import { syntheticVolume } from './syntheticVolume'
 
-// The pointerup `finally` now clears `_annotationShapeStart`, `_resizingControlPoint`,
-// `_resizingAnnotation` and `_resizeOriginalShape` unconditionally. Those fields are
-// set in pointerdown and consumed in pointerup, so clearing them afterwards must not
-// break the normal draw / select / resize flow. These tests pin that down; they also
+// The pointerup `finally` now clears `_annotationShapeStart` and `_editDrag`
+// unconditionally. Those fields are set in pointerdown and consumed in
+// pointerup, so clearing them afterwards must not break the normal draw /
+// select / resize flow. These tests pin that down; they also
 // pin that clearing them does NOT clear the annotation SELECTION, which must survive
 // a pointerup so the control points stay grabbable.
 
@@ -135,8 +135,7 @@ test('selection survives pointerup and a control-point drag resizes the shape', 
       before,
       after,
       count: nv.annotations.length,
-      resizeCleared: nv._resizingControlPoint,
-      resizingAnnotation: nv._resizingAnnotation,
+      editDrag: nv._editDrag,
     }
   })()`)
 
@@ -145,8 +144,7 @@ test('selection survives pointerup and a control-point drag resizes the shape', 
   // The corner actually moved: a resize happened.
   expect(r.after).not.toEqual(r.before)
   // And the resize drag state was cleaned up.
-  expect(r.resizeCleared).toBe(-1)
-  expect(r.resizingAnnotation).toBeNull()
+  expect(r.editDrag).toBeNull()
 })
 
 test('a selected shape handle does not grab from another slice', async ({

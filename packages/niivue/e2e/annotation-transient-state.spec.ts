@@ -570,7 +570,7 @@ test('an abandoned resize keeps the erased part of a shape erased (#470)', async
     const split = ann.polygons.length === 2
     click([140, 160]) // select the left half
     ev('pointerdown', 200, 200, 0) // the shape's bottom-right corner
-    const resizing = nv._resizingControlPoint >= 0
+    const resizing = nv._editDrag?.cpIdx >= 0
     await nv.loadVolumes([{ url: synth() }])
     ev('pointerup', 200, 200, 0)
     return { split, resizing, kept: JSON.stringify(nv.annotations[0].polygons) === erased }
@@ -653,9 +653,9 @@ test('loadVolumes ends a control-point resize drag (#470)', async ({
     const original = geometry()
     ev('pointerdown', 200, 200, 0)
     ev('pointermove', 220, 220, -1)
-    const resizing = nv._resizingControlPoint >= 0 && geometry() !== original
+    const resizing = nv._editDrag?.cpIdx >= 0 && geometry() !== original
     await nv.loadVolumes([{ url: synth() }])
-    const ended = nv._resizingControlPoint === -1 && !nv.isDragging
+    const ended = nv._editDrag === null && !nv.isDragging
     // The half-done resize is undone, so the shape matches its stats.
     const reverted = geometry() === original
     // A move after the load must not keep resizing the shape.

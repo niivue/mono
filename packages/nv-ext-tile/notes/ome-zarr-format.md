@@ -82,9 +82,10 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
 - Dtypes: (u)int8, (u)int16, (u)int32, float32, float64.
 - N5 multiscale groups through `n5Store` (`downsamplingFactors` or `scales`,
   levels `s0..sN`; raw, gzip/zlib, blosc, zstd), read as Zarr v2 on the main
-  thread only: the URL entry points and workers do not take N5.
-- Neuroglancer Precomputed through `precomputedStore` (one channel; raw, or
-  uint8 jpeg; unsharded or sharded v1), read the same way as N5.
+  thread only: the URL entry points take N5 as `adapter`, workers do not.
+- Neuroglancer Precomputed through `precomputedStore` (raw, or uint8 jpeg with
+  1 or 3 channels; unsharded or sharded v1; channels as a leading `c` axis),
+  read the same way as N5.
 - Voxel spacing from each dataset's `scale` transform, converted to
   MICROMETRES via the axis `unit` (shared `omeLengthToMicrons`; an unstated
   unit is already micrometres, OME's default; no `scale` is one axis unit,

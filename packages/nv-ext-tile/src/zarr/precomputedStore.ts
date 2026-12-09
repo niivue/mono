@@ -4,8 +4,9 @@
  *
  * The root `info` lists scales finest first; each one not `hidden` becomes
  * dataset `s<i>`, read from its `key` (which may be a relative path). Chunks
- * are x fastest (C order z/y/x): raw little-endian, or a grey jpeg of x*y*z
- * pixels in any frame shape. Unsharded chunks are files
+ * are x fastest (C order c/z/y/x): raw little-endian, or a grey or RGB jpeg of
+ * x*y*z pixels in any frame shape. More than one channel adds a leading `c`
+ * axis, so 3 uint8 channels open as an RGB slide. Unsharded chunks are files
  * `<key>/<x0>-<x1>_<y0>-<y1>_<z0>-<z1>` from `voxel_offset`; sharded ones are
  * found through each shard's minishard index. Edge chunks are truncated, so
  * each is served padded to the full chunk.
@@ -66,13 +67,14 @@ export function murmur64(key: bigint): bigint {
   return (BigInt(h2 >>> 0) << 32n) | BigInt(h1 >>> 0)
 }
 
-// A grey jpeg chunk as one byte per voxel. The frame may be any shape with
+// A grey or RGB jpeg chunk as one byte per voxel per channel, channels planar. The frame may be any shape with
 // x*y*z pixels (Neuroglancer suggests x by y*z or x*y by z), so its size comes
 // from the SOF header. Not a canvas: WebKit's shifts about a third of the grey
 // values by 1-3 levels.
 async function decodeJpeg(
   bytes: Uint8Array,
   voxels: number,
+  channels: number,
 ): Promise<Uint8Array> {
   // Skip marker segments to the frame header (SOF0-15; C4, C8, CC are not).
   let at = 2
@@ -91,12 +93,20 @@ async function decodeJpeg(
   const decoder = await getDecoder(7, {
     tileWidth: width,
     tileHeight: height,
-    bitsPerSample: 8,
-    samplesPerPixel: 1,
+    bitsPerSample: channels === 1 ? 8 : Array(channels).fill(8),
+    samplesPerPixel: channels,
     planarConfiguration: 1,
     predictor: 1,
   })
-  return new Uint8Array(await decoder.decode(new Uint8Array(bytes).buffer))
+  const pixels = new Uint8Array(
+    await decoder.decode(new Uint8Array(bytes).buffer),
+  )
+  if (channels === 1) return pixels
+  const planar = new Uint8Array(pixels.length)
+  for (let c = 0; c < channels; c++)
+    for (let i = 0; i < voxels; i++)
+      planar[c * voxels + i] = pixels[i * channels + c]
+  return planar
 }
 
 /**
@@ -109,9 +119,11 @@ async function decodeJpeg(
 export function precomputedStore(
   store: zarr.Readable,
   orientation?: [string, string, string],
-): zarr.Readable {
+): zarr.AsyncReadable {
   // A failed read is dropped, so a later open retries it.
-  let info: Promise<{ dtype: string; scales: Scale[] }> | undefined
+  let info:
+    | Promise<{ dtype: string; channels: number; scales: Scale[] }>
+    | undefined
   const readInfo = () => {
     info ??= (async () => {
       const bytes = await store.get('/info')
@@ -120,11 +132,12 @@ export function precomputedStore(
       // Enum strings are case-insensitive.
       const type = String(attrs.data_type).toLowerCase()
       const dtype = DTYPES[type]?.replace('>', '<')
-      // ponytail: single-channel images; compressed_segmentation and uint64
-      // need their own decoders when a dataset asks.
+      const channels = attrs.num_channels
+      // ponytail: compressed_segmentation and uint64 need their own decoders
+      // when a dataset asks.
       if (
         String(attrs.type).toLowerCase() !== 'image' ||
-        attrs.num_channels !== 1 ||
+        !(Number.isInteger(channels) && channels >= 1) ||
         !dtype
       )
         throw new Error(
@@ -136,7 +149,12 @@ export function precomputedStore(
         s.voxel_offset ??= [0, 0, 0]
         // ponytail: no png; it needs its own decoder when a dataset asks.
         if (
-          !(s.encoding === 'raw' || (s.encoding === 'jpeg' && dtype === '|u1'))
+          !(
+            s.encoding === 'raw' ||
+            (s.encoding === 'jpeg' &&
+              dtype === '|u1' &&
+              (channels === 1 || channels === 3))
+          )
         )
           throw new Error(`Precomputed: scale ${s.key} is ${s.encoding}`)
         const sh = s.sharding
@@ -159,7 +177,7 @@ export function precomputedStore(
         )
           throw new Error(`Precomputed: scale key ${s.key} leaves the store`)
       }
-      return { dtype, scales }
+      return { dtype, channels, scales }
     })()
     info.catch(() => {
       info = undefined
@@ -167,34 +185,49 @@ export function precomputedStore(
     return info
   }
 
-  const zattrs = async () => ({
-    multiscales: [
-      {
-        version: '0.4',
-        axes: ['z', 'y', 'x'].map((name, i) => ({
-          name,
-          type: 'space',
-          unit: 'nanometer',
-          ...(orientation && {
-            orientation: { type: 'anatomical', value: orientation[2 - i] },
-          }),
-        })),
-        datasets: (await readInfo()).scales.map((s, level) => ({
-          path: `s${level}`,
-          coordinateTransformations: [
-            { type: 'scale', scale: reversed(s.resolution) },
-            // Neuroglancer puts voxel corners on the grid, OME voxel centres.
-            {
-              type: 'translation',
-              translation: reversed(
-                s.resolution.map((r, i) => r * (s.voxel_offset[i] + 0.5)),
-              ),
-            },
+  // The leading `c` axis (index and transform entry) when there is one.
+  const lead = <T>(channels: number, c: T): T[] => (channels > 1 ? [c] : [])
+
+  const zattrs = async () => {
+    const { channels, scales } = await readInfo()
+    return {
+      multiscales: [
+        {
+          version: '0.4',
+          axes: [
+            ...lead(channels, { name: 'c', type: 'channel' }),
+            ...['z', 'y', 'x'].map((name, i) => ({
+              name,
+              type: 'space',
+              unit: 'nanometer',
+              ...(orientation && {
+                orientation: { type: 'anatomical', value: orientation[2 - i] },
+              }),
+            })),
           ],
-        })),
-      },
-    ],
-  })
+          datasets: scales.map((s, level) => ({
+            path: `s${level}`,
+            coordinateTransformations: [
+              {
+                type: 'scale',
+                scale: [...lead(channels, 1), ...reversed(s.resolution)],
+              },
+              // Neuroglancer puts voxel corners on the grid, OME voxel centres.
+              {
+                type: 'translation',
+                translation: [
+                  ...lead(channels, 0),
+                  ...reversed(
+                    s.resolution.map((r, i) => r * (s.voxel_offset[i] + 0.5)),
+                  ),
+                ],
+              },
+            ],
+          })),
+        },
+      ],
+    }
+  }
 
   // Exactly `length` bytes or undefined (absent shard). A server that ignores
   // Range, or a corrupt index (length <= 0), would otherwise hand back the
@@ -306,11 +339,13 @@ export function precomputedStore(
   const chunk = async (
     s: Scale,
     dtype: string,
+    channels: number,
     leaf: string,
     opts: unknown,
   ) => {
     const chunkSize = s.chunk_sizes[0]
-    const index = reversed(leaf.split('.').map(Number))
+    // x, y, z; a `c` index (always 0: one chunk holds every channel) is last.
+    const index = reversed(leaf.split('.').map(Number)).slice(0, 3)
     const lo = index.map((k, i) => k * chunkSize[i])
     const hi = lo.map((v, i) => Math.min(v + chunkSize[i], s.size[i]))
     const name = lo
@@ -325,13 +360,22 @@ export function precomputedStore(
     const bytes =
       s.encoding === 'raw'
         ? stored
-        : await decodeJpeg(stored, size[0] * size[1] * size[2])
+        : await decodeJpeg(stored, size[0] * size[1] * size[2], channels)
     const bytesPerVoxel = Number(dtype.slice(2))
-    if (bytes.byteLength !== size[0] * size[1] * size[2] * bytesPerVoxel)
+    if (
+      bytes.byteLength !==
+      size[0] * size[1] * size[2] * channels * bytesPerVoxel
+    )
       throw new Error(
         `Precomputed: ${s.key} chunk ${name} is ${bytes.byteLength} bytes`,
       )
-    return padBlock(bytes, size, chunkSize, bytesPerVoxel)
+    // Channels are the slowest axis, padded like a fourth spatial one.
+    return padBlock(
+      bytes,
+      [...size, channels],
+      [...chunkSize, channels],
+      bytesPerVoxel,
+    )
   }
 
   return {
@@ -339,21 +383,22 @@ export function precomputedStore(
       if (key === '/.zgroup') return json({ zarr_format: 2 })
       if (key === '/.zattrs') return json(await zattrs())
       const [, path, leaf] = key.split('/')
-      const { dtype, scales } = await readInfo()
+      const { dtype, channels, scales } = await readInfo()
       const s = /^s\d+$/.test(path) ? scales[Number(path.slice(1))] : undefined
       if (!s) return undefined
       if (leaf === '.zarray')
         return json({
           zarr_format: 2,
-          shape: reversed(s.size),
-          chunks: reversed(s.chunk_sizes[0]),
+          shape: [...lead(channels, channels), ...reversed(s.size)],
+          chunks: [...lead(channels, channels), ...reversed(s.chunk_sizes[0])],
           dtype,
           compressor: null,
           fill_value: 0,
           order: 'C',
           filters: null,
         })
-      if (/^\d+\.\d+\.\d+$/.test(leaf)) return chunk(s, dtype, leaf, options)
+      if ((channels > 1 ? /^0(\.\d+){3}$/ : /^\d+(\.\d+){2}$/).test(leaf))
+        return chunk(s, dtype, channels, leaf, options)
       return undefined
     },
   }

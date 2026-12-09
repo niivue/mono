@@ -649,6 +649,9 @@ const ZARR =
   'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f7cb7ad92d8ceacb1f922ecb17b0a60fd9710c71/omezarr2d/'
 const zarrOption = (name: string, note: string) =>
   new Option(`${name} (${note})`, `${ZARR}${name}.ome.zarr`)
+// Precomputed states every resolution in nm, so this sky image claims 1 um
+// pixels; it opens uncalibrated (no ruler, measurements in pixels).
+const CARINA = 'precomputed://https://data.niivue.com/precomputed/carina'
 // Shows what is open when it is not a listed slide: a custom URL or local files.
 const customOption = new Option()
 const customUrlOption = new Option('Custom URL...', 'custom-url')
@@ -718,6 +721,17 @@ sourceSelect.replaceChildren(
       },
     ),
   ]),
+  // Neuroglancer Precomputed: each scale a level, each z slice a plane.
+  group('Precomputed', [
+    credited(
+      new Option('Carina Nebula, Roman (45680 x 28406 RGB jpeg)', CARINA),
+      {
+        title: 'Carina Nebula complex',
+        url: 'https://science.nasa.gov/asset/roman/carina-nebula-complex/',
+        credit: 'NASA, STScI, Nancy Grace Roman Space Telescope',
+      },
+    ),
+  ]),
   group('Custom', [
     customUrlOption,
     new Option('Custom files...', 'custom-files'),
@@ -774,7 +788,9 @@ const openUrl = (url: string) => {
   return open(async (signal) => {
     const [candidate] = (await openSlide(url, { pool, signal })).candidates
     // A URL is one slide.
-    return (candidate as SlideCandidate).open(signal)
+    const source = await (candidate as SlideCandidate).open(signal)
+    if (url === CARINA) delete source.manifest.pixelSpacingMM
+    return source
   })
 }
 sourceSelect.addEventListener('change', () => {

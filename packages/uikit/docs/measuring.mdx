@@ -170,8 +170,9 @@ attachSlidePlaneControl(view, document.getElementById('planes'))
   after every frame, one row per line, so give it a `pre` element. It
   skips the work while the element is hidden.
 - **The channel panel** gives each channel of a multichannel slide a
-  visibility box, a color, a display range and a blend setting. It hides
-  itself for an RGB slide.
+  visibility box, a color, a display range and a blend setting. On an RGB
+  slide it sets the range of red, green and blue, together or one at a
+  time.
 - **The plane control** adds sliders for focal planes and time points
   when the slide has more than one of them.
 

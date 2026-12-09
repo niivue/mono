@@ -28,6 +28,8 @@ const view = await createSlideView(canvas, { slide })
   scanner files are read as tiled TIFF.
 - A path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
+- A URL starting `precomputed://` is a Neuroglancer Precomputed image,
+  each z slice a focal plane.
 - `.json` is a slide manifest, such as a
   [hosted DICOM slide](/packages/nv-ext-tile/dicom/#hosting-a-slide-on-your-own-web-server).
 

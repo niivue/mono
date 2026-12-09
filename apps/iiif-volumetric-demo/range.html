@@ -209,20 +209,39 @@
       }
 
       @media (max-width: 900px) {
+        /* Narrow: a grid of label-over-control tiles, so a label sits on its
+           control instead of at the far end of a full-width row. */
         header {
-          align-items: flex-start;
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+          align-items: end;
+          gap: 8px 12px;
           max-height: 38vh;
           overflow-y: auto;
         }
 
+        header h1,
+        header .links {
+          grid-column: 1 / -1;
+        }
+
         header .control {
-          width: 100%;
-          justify-content: space-between;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 2px;
+          min-width: 0;
+        }
+
+        header .control:has(input[type='checkbox']) {
+          flex-direction: row;
+          align-items: center;
         }
 
         header select,
         header input[type='text'] {
-          max-width: 170px;
+          box-sizing: border-box;
+          width: 100%;
+          min-width: 0;
         }
 
         header .links {

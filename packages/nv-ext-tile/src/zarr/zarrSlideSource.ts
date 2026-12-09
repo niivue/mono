@@ -33,7 +33,11 @@ import {
   omeroActiveChannels,
   omeroWindowUsable,
 } from './omeZarr'
-import { OME_ZARR_CHUNK_ERROR, withMetadata } from './omeZarrChunkedSource'
+import {
+  OME_ZARR_CHUNK_ERROR,
+  type StoreAdapter,
+  withMetadata,
+} from './omeZarrChunkedSource'
 import type { OmeZarrChunkWorkerPool } from './omeZarrChunkWorkerPool'
 import {
   countingFetch,
@@ -77,6 +81,11 @@ export interface ZarrSlideUrlOptions extends ZarrSlideOptions {
    * without Workers or a worker that fails. `cacheBytes` is split across them.
    */
   workers?: number
+  /**
+   * Wraps the fetch store, e.g. `precomputedStore` to read another format as
+   * OME-Zarr. A wrapper cannot cross to a worker, so tiles decode on this thread.
+   */
+  adapter?: StoreAdapter
   /** Aborts opening. */
   signal?: AbortSignal
 }
@@ -184,13 +193,16 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
         signal: anySignal(init?.signal, source ? null : options.signal),
       }),
     )
-    const store = withMetadata(fetched, metadata)
+    // Metadata is kept only for the chunk workers an adapter does without.
+    const store = options.adapter
+      ? options.adapter(fetched)
+      : withMetadata(fetched, metadata)
     const name = url
       .replace(/[?#].*$/, '')
       .replace(/\/+$/, '')
       .replace(/^.*\//, '')
     options.signal?.throwIfAborted()
-    const workers = resolveChunkWorkerCount(options)
+    const workers = options.adapter ? 0 : resolveChunkWorkerCount(options)
     // On demand, and alongside the metadata reads: the pool bundles an inline
     // worker with zarrita's wasm.
     const poolModule = workers > 0 ? import('./omeZarrChunkWorkerPool') : null

@@ -174,6 +174,7 @@ const OMEZARR_STORES = {
     // Air sits at ~3; soft tissue fills 80-90 and bone runs to ~127
     // (p50=3, p90=82, p99=90, max=127 measured over the coarsest level).
     defaultWindow: { min: 30, max: 110 },
+    renderMode: 'mip',
   },
   // The chameleon from DigiMorph's original 8-bit TIFF stack, as an OME-Zarr
   // 0.6 store whose multiscale affine maps it to RAS (voxel y to
@@ -293,6 +294,8 @@ const OMEZARR_STORES = {
         'inferior-to-superior',
       ]),
     levels: [6, 5, 4, 3, 2, 1, 0],
+    // Air is the brightest value (255), so a volume render is a white box.
+    renderMode: 'slices',
   },
   // Sharded Precomputed: MICrONS minnie65 EM (BossDB), raw+gzip at 8 nm
   // (212992 x 180224 x 13088), jpeg above.
@@ -831,6 +834,15 @@ function selectedLevel() {
 
 function formatWindow(win) {
   return `${win.min},${win.max}`
+}
+
+// Render control values by name, for a source's renderMode and ?render=.
+const RENDER_MODES = { volume: '0', mip: '1', slices: '2' }
+const RENDER_PARAM =
+  RENDER_MODES[new URLSearchParams(location.search).get('render')]
+
+function setRenderModeForSelectedSource() {
+  els.renderMode.value = RENDER_MODES[currentStore()?.renderMode ?? 'volume']
 }
 
 function setDefaultWindowForSelectedSource() {
@@ -2248,6 +2260,8 @@ async function main() {
   els.plan.value = INITIAL_BUDGET_PLAN
   if (!els.plan.value) els.plan.value = 'uniform'
   setDefaultWindowForSelectedSource()
+  setRenderModeForSelectedSource()
+  if (RENDER_PARAM) els.renderMode.value = RENDER_PARAM
   await refreshLevelControl()
 
   nv = new NiiVue({
@@ -2292,6 +2306,8 @@ async function main() {
 
   els.source.addEventListener('change', async () => {
     setDefaultWindowForSelectedSource()
+    setRenderModeForSelectedSource()
+    applyRenderMode()
     await refreshLevelControl()
     void reloadVolume({ reloadSource: true })
   })

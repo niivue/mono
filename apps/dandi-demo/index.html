@@ -309,7 +309,7 @@
     <header>
       <h1>NiiVue + DANDI</h1>
       <span class="control">
-        <label for="dataset">Dandiset</label>
+        <label for="dataset">Dataset</label>
         <select id="dataset" autocomplete="off">
           <option value="synthetic">Synthetic (dev server), 106 MB (float32)</option>
           <option value="synthetic-oct">Synthetic (dev server), 4.5 GB (float32)</option>
@@ -325,6 +325,9 @@
           </option>
           <option value="hipct">
             000026 HiP-CT, 1.0 TB (uint16), 9413 x 9413 planes
+          </option>
+          <option value="bigbrain">
+            BigBrain 20 um, Neuroglancer Precomputed, 278 GB (uint8)
           </option>
         </select>
       </span>
@@ -441,6 +444,7 @@
           <option value="viridis">viridis</option>
           <option value="hot">hot</option>
           <option value="plasma">plasma</option>
+          <option value="brightfield">brightfield</option>
         </select>
       </span>
       <span class="control">

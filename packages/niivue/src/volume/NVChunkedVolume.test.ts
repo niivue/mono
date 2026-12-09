@@ -667,6 +667,7 @@ describe("NVChunkedVolume 'auto' radius", () => {
       radius: 64,
       focus: 'none',
       budgetBytes: budget,
+      cellEdge: 64,
       debounceMs: 0,
       coarseFloor: false,
       calMin: 0,
@@ -1281,14 +1282,14 @@ describe('budget plans', () => {
     expect(listeners()).toBe(0)
   })
 
-  test('a plan switch keeps a max-detail cap set in between', () => {
+  test('a plan switch keeps a max-detail cap set in between', async () => {
     const mgr = new NVChunkedVolume(makePlanHost().host, pyramid, {
       budgetPlan: 'focus',
       coarseFloor: false,
       cellEdge: 64,
     })
     mgr.setMaxDetail(2)
-    mgr.setBudgetPlan('uniform')
+    await mgr.setBudgetPlan('uniform')
     expect(Math.min(...levelsOf(mgr))).toBeGreaterThanOrEqual(2)
   })
 })

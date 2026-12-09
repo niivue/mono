@@ -139,7 +139,9 @@ export function attachSlideHud(
 }
 
 const FOCUS_STYLE = `.nv-slide-channels :focus-visible{outline:2px solid #74d4cf;outline-offset:1px}
-.nv-slide-channels .row{display:flex;gap:.4rem;align-items:center}
+.nv-slide-channels{display:grid;gap:.25rem .4rem;align-items:center;justify-content:start}
+.nv-slide-channels .row{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center}
+.nv-slide-channels .head{font-size:.85em;opacity:.7}
 .nv-slide-channels input[type=number]{width:5.5rem}`
 
 const hexOf = (colormap: string): string => {
@@ -179,6 +181,8 @@ export function attachSlideChannelPanel(
     const legend = document.createElement('legend')
     legend.textContent = 'Channels'
     fieldset.append(legend)
+    // Columns: name, colour (not RGB), min, max, drag target; rows share them.
+    fieldset.style.gridTemplateColumns = `repeat(${rgb ? 4 : 5}, auto)`
     const group = `nv-wl-${Math.random().toString(36).slice(2)}`
     // A windowing target left from a slide with more channels.
     if (
@@ -198,15 +202,42 @@ export function attachSlideChannelPanel(
         checked: targetOf() === c,
       })
       target.setAttribute('aria-label', `${label}: windowing drag sets`)
+      target.title =
+        c < 0
+          ? 'A contrast (window/level) drag changes red, green and blue together'
+          : `A contrast (window/level) drag changes only ${label}`
       target.addEventListener('change', () => {
         if (view.controller) view.controller.windowChannel = c
       })
       return target
     }
+    // Label IDs are never windowed.
+    const isLabelAt = (c: number) =>
+      slide.manifest.channelInfo?.[c]?.kind === 'label'
+    const span = (text: string, title = '') =>
+      Object.assign(document.createElement('span'), {
+        textContent: text,
+        title,
+      })
+    if (slide.channels.some((_, c) => !isLabelAt(c))) {
+      const head = document.createElement('div')
+      head.className = 'row head'
+      head.setAttribute('aria-hidden', 'true')
+      head.append(span(''))
+      if (!rgb) head.append(span(''))
+      head.append(
+        span('min', 'Window minimum: values at or below it show black'),
+        span('max', 'Window maximum: values at or above it show full colour'),
+        span('drag', 'Which channel a contrast (window/level) drag changes'),
+      )
+      fieldset.append(head)
+    }
     if (rgb) {
       const all = document.createElement('label')
       all.className = 'row'
-      all.append(radio('red, green and blue', -1), ' all')
+      const target = radio('red, green and blue', -1)
+      target.style.gridColumn = '-2 / -1'
+      all.append(span('all'), target)
       fieldset.append(all)
     }
     const syncs: Array<() => void> = []
@@ -222,6 +253,7 @@ export function attachSlideChannelPanel(
       const visible = Object.assign(document.createElement('input'), {
         type: 'checkbox',
         checked: channel.visible,
+        title: 'Show or hide this channel',
       })
       visible.addEventListener('change', () =>
         slide.setChannel(c, { visible: visible.checked }),
@@ -231,6 +263,7 @@ export function attachSlideChannelPanel(
       const colour = Object.assign(document.createElement('input'), {
         type: 'color',
         value: hexOf(channel.colormap),
+        title: 'Channel colour',
       })
       colour.setAttribute('aria-label', `${channel.name} colour`)
       // On change, not input: each colour registers a colormap.
@@ -240,16 +273,25 @@ export function attachSlideChannelPanel(
         ) as [number, number, number]
         slide.setChannel(c, { colormap: addChannelColormap(rgb) })
       })
-      const bound = (label: string): HTMLInputElement => {
+      // Blank is the default window: an RGB bitmap's full 0..255.
+      const bound = (
+        label: string,
+        title: string,
+        rgbDefault: string,
+      ): HTMLInputElement => {
         const input = Object.assign(document.createElement('input'), {
           type: 'number',
           step: 'any',
+          placeholder: rgb ? rgbDefault : 'auto',
+          title: `${title}. Blank: the default`,
         })
         input.setAttribute('aria-label', `${channel.name} ${label}`)
         input.addEventListener('change', () => {
-          const lo = Number(min.value)
-          const hi = Number(max.value)
-          if (Number.isFinite(lo) && Number.isFinite(hi) && lo < hi)
+          // A blank bound is NaN, the default; Number('') would be 0.
+          const read = (s: string) => (s.trim() ? Number(s) : Number.NaN)
+          const lo = read(min.value)
+          const hi = read(max.value)
+          if (!(lo >= hi))
             slide.setChannel(c, {
               calMin: toStored(lo, map),
               calMax: toStored(hi, map),
@@ -257,13 +299,20 @@ export function attachSlideChannelPanel(
         })
         return input
       }
-      const min = bound('window minimum')
-      const max = bound('window maximum')
+      const min = bound(
+        'window minimum',
+        'Window minimum: values at or below it show black',
+        '0',
+      )
+      const max = bound(
+        'window maximum',
+        'Window maximum: values at or above it show full colour',
+        '255',
+      )
       const target = radio(channel.name, c)
-      // Label IDs are never windowed.
-      const isLabel = info?.kind === 'label'
+      const isLabel = isLabelAt(c)
       if (isLabel) row.append(name, colour)
-      else if (rgb) row.append(channel.name, min, max, target)
+      else if (rgb) row.append(span(channel.name), min, max, target)
       else row.append(name, colour, min, max, target)
       fieldset.append(row)
       // Values follow the slide (a drag, a source window) unless being edited.
@@ -290,6 +339,8 @@ export function attachSlideChannelPanel(
       blend.setAttribute('aria-label', 'Channel blend')
       blend.append(new Option('max', 'max'), new Option('additive', 'additive'))
       blend.value = slide.channelBlend
+      blend.title =
+        'How channels combine: the brightest per pixel (max) or their sum (additive)'
       blend.addEventListener('change', () =>
         slide.setChannelBlend(blend.value as 'max' | 'additive'),
       )
@@ -298,6 +349,7 @@ export function attachSlideChannelPanel(
         blend.value = slide.channelBlend
       })
       const label = document.createElement('label')
+      label.style.gridColumn = '1 / -1'
       label.append('Blend ', blend)
       fieldset.append(label)
     }

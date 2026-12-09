@@ -24,7 +24,9 @@ function el(tag: string): El {
     },
     remove: () => {},
     setAttribute: () => {},
-    addEventListener: () => {},
+    addEventListener: (_: string, f: () => void) => {
+      e.onchange = f
+    },
   }
   return e
 }
@@ -91,11 +93,13 @@ test('an RGB slide shows its three windows and an "all" target', () => {
     calMin: 0,
     calMax: 255,
   })
+  const set: Array<[number, object]> = []
   const view = {
     slide: {
       manifest: { levels: [{ codec: 'raw-rgba' }] },
       channels: ['red', 'green', 'blue', 'alpha'].map(channel),
       channelBlend: 'additive',
+      setChannel: (c: number, u: object) => set.push([c, u]),
     },
     controller: { windowChannel: -1 },
     addRenderListener: () => () => {},
@@ -111,4 +115,10 @@ test('an RGB slide shows its three windows and an "all" target', () => {
   expect(radios).toHaveLength(4) // all, red, green, blue
   expect(radios.map((r) => r.checked)).toEqual([true, false, false, false])
   expect(find(container, 'select')).toBeUndefined()
+  // A blank bound is the default (NaN), not 0: a red minimum alone applies.
+  const [redMin, redMax] = all(container).filter((e) => e.type === 'number')
+  redMin.value = '30'
+  redMax.value = ''
+  ;(redMin.onchange as () => void)()
+  expect(set).toEqual([[0, { calMin: 30, calMax: Number.NaN }]])
 })

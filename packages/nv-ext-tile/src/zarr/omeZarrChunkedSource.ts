@@ -438,6 +438,9 @@ export function withChunkTiming(store: zarr.AsyncReadable): zarr.AsyncReadable {
 }
 
 /** Options for {@link fetchOmeZarrChunkedSource}. */
+/** Reads another format as OME-Zarr, e.g. `precomputedStore`. */
+export type StoreAdapter = (store: zarr.AsyncReadable) => zarr.AsyncReadable
+
 export interface FetchOmeZarrChunkedSourceOptions
   extends OpenOmeZarrOptions,
     OmeZarrChunkedSourceOptions,
@@ -469,6 +472,12 @@ export interface FetchOmeZarrChunkedSourceOptions
    * context with Cache Storage; where there is none, this is a no-op.
    */
   persist?: boolean | PersistentCacheOptions
+  /**
+   * Wraps the store above its caches, so they hold raw bytes: e.g.
+   * `precomputedStore` reads another format as OME-Zarr. A wrapper cannot
+   * cross to a worker, so reads stay on this thread.
+   */
+  adapter?: StoreAdapter
 }
 
 /** Default byte budget for {@link fetchOmeZarrChunkedSource}'s store cache. */
@@ -527,9 +536,11 @@ export async function openOmeZarrChunkedSource(
   const cached = byteCache
     ? zarr.withByteCaching(persisted, { cache: byteCache })
     : persisted
-  // Outermost, so a byte-cache hit is measured as the fast read it is and the
-  // `net` phase answers "how long did it take to get these bytes in hand".
-  const store = withChunkTiming(cached)
+  // Above the caches, so a byte-cache hit is measured as the fast read it is
+  // and the `net` phase answers "how long did it take to get these bytes in
+  // hand". Below an adapter, whose decode is CPU work, not `net`.
+  const timed = withChunkTiming(cached)
+  const store = options.adapter ? options.adapter(timed) : timed
   const source = omeZarrChunkedSource(
     await openOmeZarr(store, options),
     options,

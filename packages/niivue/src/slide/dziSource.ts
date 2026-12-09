@@ -205,13 +205,16 @@ export class DziSource implements SlideTileSource {
       const alt = this.altSuffix
       if (response.status === 404 && alt) {
         const altResponse = await fetch(tileUrl(alt), { signal })
+        if (altResponse.status !== 404) this.altSuffix = null
         if (altResponse.ok) {
           await response.body?.cancel()
           ;[this.tileSuffix, url, response] = [alt, tileUrl(alt), altResponse]
-        }
-        if (altResponse.status !== 404) this.altSuffix = null
+        } else await altResponse.body?.cancel()
       }
-      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error(`HTTP ${response.status} for ${url}`)
+      }
       bytes = new Uint8Array(await response.arrayBuffer())
     } catch (error) {
       this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')

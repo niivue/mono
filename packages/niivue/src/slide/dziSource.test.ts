@@ -179,4 +179,22 @@ describe('DziSource.fromUrl', () => {
       'https://example.org/i_files/10/0_0.jpeg?v=1',
     ])
   })
+
+  test('when both spellings fail, both bodies are released', async () => {
+    let canceled = 0
+    let calls = 0
+    globalThis.fetch = mock(async () => {
+      if (calls++ === 0) return new Response(DZI_XML)
+      const body = new ReadableStream({ cancel: () => void canceled++ })
+      return new Response(body, { status: 404 })
+    }) as unknown as typeof fetch
+    const source = await DziSource.fromUrl('https://example.org/i.dzi')
+    const level = source.manifest.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no tile')
+    await expect(source.fetchTileBytes(level, tile, 'L0')).rejects.toThrow(
+      'HTTP 404',
+    )
+    expect(canceled).toBe(2)
+  })
 })

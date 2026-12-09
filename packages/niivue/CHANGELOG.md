@@ -1,3 +1,19 @@
+## 1.0.0-rc.280 (2026-12-09)
+
+### Fixes
+
+- **niivue:** a tile inside an ROI's hole does not show its label ([11261285](https://github.com/niivue/mono/commit/11261285))
+- **niivue:** cull a closed-shape label by its outline, not its box ([923f1c42](https://github.com/niivue/mono/commit/923f1c42))
+- **niivue:** shrink an oversized annotation label into its tile; cull by piece ([ecd91fa8](https://github.com/niivue/mono/commit/ecd91fa8))
+- **niivue:** one closed-shape label anchor, fitted into its tile ([ce9da52c](https://github.com/niivue/mono/commit/ce9da52c))
+- **niivue:** label freehand annotations below their outline ([bdc36135](https://github.com/niivue/mono/commit/bdc36135))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.279 (2026-12-09)
 
 ### Fixes

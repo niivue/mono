@@ -195,14 +195,16 @@ export class DziSource implements SlideTileSource {
     const dziLevel = this.dziLevelForIndex[level.index] ?? 0
     const tileUrl = (suffix: string) =>
       `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${suffix}`
-    let url = tileUrl(this.tileSuffix)
+    const tried = this.tileSuffix
+    let url = tileUrl(tried)
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let bytes: Uint8Array
     try {
       let response = await fetch(url, { signal })
       // Format "jpeg" means .jpeg tiles to OpenSeadragon and libvips but .jpg
       // to other writers: on a 404 try the other spelling, and keep the one that works.
-      const alt = this.altSuffix
+      // Another tile may have settled the spelling while this one was in flight.
+      const alt = this.tileSuffix !== tried ? this.tileSuffix : this.altSuffix
       if (response.status === 404 && alt) {
         await response.body?.cancel()
         const altResponse = await fetch(tileUrl(alt), { signal })

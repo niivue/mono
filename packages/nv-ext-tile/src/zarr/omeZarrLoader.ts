@@ -417,6 +417,7 @@ export function omeZarrFetchStore(
         })
         // S3 answers a missing key 403 to anonymous readers when listing is
         // off; elsewhere (GCS included) a 403 is a denial and still throws.
+        // Metadata too: opening an unknown version probes zarr.json before .zgroup.
         if (response.status === 403 && S3_HOST.test(request.url)) {
           await response.body?.cancel()
           return new Response(null, { status: 404 })

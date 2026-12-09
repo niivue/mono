@@ -234,4 +234,27 @@ describe('DziSource.fromUrl', () => {
       new Uint8Array([1]),
     )
   })
+
+  test('a .jpg 404 that lands after another tile switched to .jpeg retries .jpeg', async () => {
+    let releaseSlow: (r: Response) => void = () => {}
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      const u = String(url)
+      if (u.endsWith('.dzi')) return new Response(DZI_XML)
+      if (u.endsWith('1_0.jpg'))
+        return new Promise<Response>((r) => {
+          releaseSlow = r
+        })
+      return u.endsWith('.jpeg')
+        ? new Response(new Uint8Array([1]))
+        : new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+    const source = await DziSource.fromUrl('https://example.org/i.dzi')
+    const level = source.manifest.levels[0]
+    const [a, b] = level?.tiles ?? []
+    if (!level || !a || !b) throw new Error('need two tiles')
+    const slow = source.fetchTileBytes(level, { ...b, x: 1, y: 0 }, 'B')
+    await source.fetchTileBytes(level, { ...a, x: 0, y: 0 }, 'A')
+    releaseSlow(new Response(null, { status: 404 }))
+    expect(await slow).toEqual(new Uint8Array([1]))
+  })
 })

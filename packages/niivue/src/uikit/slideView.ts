@@ -287,15 +287,14 @@ export function attachSlideChannelPanel(
         })
         input.setAttribute('aria-label', `${channel.name} ${label}`)
         input.addEventListener('change', () => {
-          // A blank bound is NaN, the default; Number('') would be 0.
-          const read = (s: string) => (s.trim() ? Number(s) : Number.NaN)
-          const lo = read(min.value)
-          const hi = read(max.value)
-          if (!(lo >= hi))
-            slide.setChannel(c, {
-              calMin: toStored(lo, map),
-              calMax: toStored(hi, map),
-            })
+          // A blank bound is the source window's (read now: it can arrive
+          // late), else NaN, the stored range; Number('') would be 0.
+          const source = slide.manifest.channelInfo?.[c]?.window
+          const read = (s: string, d?: number): number =>
+            s.trim() ? toStored(Number(s), map) : (d ?? Number.NaN)
+          const calMin = read(min.value, source?.calMin)
+          const calMax = read(max.value, source?.calMax)
+          if (!(calMin >= calMax)) slide.setChannel(c, { calMin, calMax })
         })
         return input
       }

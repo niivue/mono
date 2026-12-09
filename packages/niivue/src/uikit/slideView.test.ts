@@ -122,3 +122,44 @@ test('an RGB slide shows its three windows and an "all" target', () => {
   ;(redMin.onchange as () => void)()
   expect(set).toEqual([[0, { calMin: 30, calMax: Number.NaN }]])
 })
+
+// A cleared box restores the source (OMERO) window, not the stored range.
+test('a blank bound on a channel with a source window restores it', () => {
+  Object.assign(globalThis, {
+    document: { createElement: el, activeElement: null },
+    Option: class {},
+  })
+  const set: Array<[number, object]> = []
+  const view = {
+    slide: {
+      manifest: {
+        levels: [],
+        channelInfo: [{ window: { calMin: 1000, calMax: 2000 } }],
+      },
+      channels: [
+        {
+          name: 'c',
+          visible: true,
+          colormap: 'gray',
+          calMin: 1200,
+          calMax: 1500,
+        },
+      ],
+      channelBlend: 'max',
+      setChannel: (c: number, u: object) => set.push([c, u]),
+    },
+    controller: null,
+    addRenderListener: () => () => {},
+  }
+  const container = el('div')
+  attachSlideChannelPanel(
+    view as unknown as SlideView,
+    container as unknown as HTMLElement,
+  )
+  const all = (e: El): El[] => [e, ...e.children.flatMap(all)]
+  const [lo, hi] = all(container).filter((e) => e.type === 'number')
+  lo.value = ''
+  hi.value = '1800'
+  ;(lo.onchange as () => void)()
+  expect(set).toEqual([[0, { calMin: 1000, calMax: 1800 }]])
+})

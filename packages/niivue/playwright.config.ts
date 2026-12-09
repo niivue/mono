@@ -66,7 +66,13 @@ export default defineConfig({
     command: process.env.E2E_BUNDLE
       ? 'bun run e2e:serve:bundle'
       : 'bun run e2e:serve',
-    url: `${BASE_URL}/examples/index.html`,
+    // On CI, wait for Vite's own Local: line instead of polling the URL: a
+    // request that lands while Vite is still starting under Bun can hang it
+    // for good (about 1 cold start in 5 on the Ubuntu runners). Locally the
+    // URL also finds a server to reuse.
+    ...(process.env.CI
+      ? { wait: { stdout: /Local:\s+http/ } }
+      : { url: `${BASE_URL}/examples/index.html` }),
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     // Piped so a startup hang shows the server's own output in the CI log.

@@ -1,3 +1,14 @@
+## 1.0.0-rc.276 (2026-12-09)
+
+### Fixes
+
+- **niivue:** wait for Vite's Local line before e2e on CI ([b5671c79](https://github.com/niivue/mono/commit/b5671c79))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.275 (2026-12-08)
 
 ### Features

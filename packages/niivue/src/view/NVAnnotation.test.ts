@@ -126,6 +126,7 @@ describe('annotation label anchors', () => {
       ann('m', 'measureLine', { text: 'hi', stats: { ...stats, length: 5 } }),
       ann('a', 'arrow', { text: 'tail' }),
       ann('r', 'rectangle', { stats }),
+      ann('f', 'rectangle', { shape: undefined, text: 'free' }),
     ],
     _persistedAnnotationScreenShapes: [],
     annotationIsHidden: null,
@@ -175,6 +176,8 @@ describe('annotation label anchors', () => {
     const bottom = Math.max(...(rect?.outer.map((p) => p.y) ?? []))
     const label = draw().find((t) => t.str.startsWith('Area:'))
     expect(label?.y).toBeGreaterThan(bottom)
+    // Freehand has no shape box but labels below its outline too.
+    expect(draw().find((t) => t.str === 'free')?.y).toBeGreaterThan(bottom)
   })
 
   const drawAlong = (rulerFontSize = 0) => {
@@ -345,6 +348,7 @@ describe('annotation label anchors', () => {
     expect(model._persistedAnnotationScreenShapes.map((s) => s.id)).toEqual([
       'm',
       'a',
+      'f',
     ])
     expect(texts.some((t) => t.startsWith('Area:'))).toBe(false)
   })

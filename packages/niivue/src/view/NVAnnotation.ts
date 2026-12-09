@@ -880,6 +880,9 @@ function projectAnnotations(
           )
           shape.label = { lines, x: right.x + 6, y: right.y, align: 'left' }
         }
+      } else if (!ann.shape && lines.length > 0) {
+        // Freehand has no box; as a closed shape its label hangs below its outline.
+        shape.label = { lines, x: 0, y: 0, align: 'center' }
       }
       shapes.push(shape)
     }

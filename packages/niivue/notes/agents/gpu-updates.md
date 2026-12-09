@@ -104,10 +104,11 @@ a rebuild.
   `VolumeRenderer.maskOverlayByBackground` on both backends: WebGL2 masks the
   overlay texture in place and clears the RGBA cache's key so the next pass
   rewrites it; WebGPU writes a new texture and destroys its input only when no
-  cache owns it. Each resliced scalar overlay keeps an orient cache
-  (`overlayOrientCaches`, in a channel stack only a lone drawn channel: its
-  input texture plus a base-grid RGBA8 output, both resident), so an affine move costs one orient pass per overlay and a GPU
-  re-blend. Still allocating per update, by design: the blend output for two or
+  cache owns it. A lone resliced scalar overlay keeps an orient cache
+  (`overlayOrientCaches`: its input texture plus a base-grid RGBA8 output,
+  both resident); 2+ keep theirs only once one has moved (the first move
+  uploads them), so a later affine move costs one orient pass per overlay and
+  a GPU re-blend. Channel stacks keep one only for a lone drawn channel. Still allocating per update, by design: the blend output for two or
   more overlays, RGBA overlays among several and the channels of a stack
   drawing several (a temporary texture each),
   multi-instance `_texCache` entries (rebuilt whole), the WebGPU masked

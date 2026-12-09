@@ -313,8 +313,8 @@ arrays are derived (never serialized).
   modulator's `isDirty` bumps the version and invalidates it; an unreported
   in-place mutation of `mod.img` is invisible.
 - **Affine fast path** (`updateAffineOverlays`, any overlay count) re-runs each
-  overlay's kept orient cache (`overlayOrientCaches`, one per resliced overlay)
-  and re-blends, leaving the background alone. It bails to a full update when
+  overlay's kept orient cache (`overlayOrientCaches`, one per resliced overlay;
+  with 2+ built by the first move, which re-uploads them) and re-blends, leaving the background alone. It bails to a full update when
   `vols[0].modulationImage` is set (a modulated background's baked modulator
   matrix would go stale), and for RGBA, PAQD, streamed or chunked overlays,
   channel stacks, background masking and a moved background.

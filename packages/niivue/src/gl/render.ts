@@ -1352,7 +1352,8 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     overlayVols: NVImage[],
   ): boolean {
     const caches = this.overlayOrientCaches
-    // Chunked, streamed, RGBA and multi-channel stack overlays keep no cache.
+    // Chunked, streamed, RGBA and multi-channel stack overlays keep no cache;
+    // 2+ scalar overlays have none until the first move builds them below.
     if (!this.isReady || !baseVol.dimsRAS) return false
     if (caches.length !== vols.length) return false
     if (vols.some((v) => isPaqd(v.hdr))) return false

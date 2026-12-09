@@ -85,16 +85,19 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
 // Per device: shared layouts and shader modules, plus the accum pipelines
 // keyed by colorBlend (the only override the accum shader reads) and the norm
-// pipelines by alphaBlend * 4 + colorBlend. The norm pass reuses the accum
-// layout.
+// and fused pipelines by alphaBlend * 4 + colorBlend. The norm pass reuses the
+// accum layout.
 type BlendDeviceCache = {
   layoutAccum: GPUBindGroupLayout
   layoutOverlay: GPUBindGroupLayout
   layoutOutput: GPUBindGroupLayout
+  layoutFused: GPUBindGroupLayout
   accumModule: GPUShaderModule
   normModule: GPUShaderModule
+  fusedModule: GPUShaderModule
   accumPipelines: Map<number, GPUComputePipeline>
   normPipelines: Map<number, GPUComputePipeline>
+  fusedPipelines: Map<number, GPUComputePipeline>
 }
 const _blendCache = new WeakMap<GPUDevice, BlendDeviceCache>()
 
@@ -118,15 +121,7 @@ function blendModes(alphaBlend: number, colorBlend: number): [number, number] {
   return [alphaBlend, colorBlend]
 }
 
-/** Accumulate and normalise pipelines for modes already passed through blendModes. */
-function ensureBlendPipelines(
-  device: GPUDevice,
-  alphaBlend: number,
-  colorBlend: number,
-): BlendDeviceCache & {
-  accumPipeline: GPUComputePipeline
-  normPipeline: GPUComputePipeline
-} {
+function deviceCache(device: GPUDevice): BlendDeviceCache {
   let dev = _blendCache.get(device)
   if (!dev) {
     const visibility = GPUShaderStage.COMPUTE
@@ -156,13 +151,46 @@ function ensureBlendPipelines(
           },
         ],
       }),
+      layoutFused: device.createBindGroupLayout({
+        entries: [
+          {
+            binding: 0,
+            visibility,
+            storageTexture: { format: 'rgba8unorm', viewDimension: '3d' },
+          },
+          { binding: 1, visibility, buffer: { type: 'uniform' } },
+          ...Array.from({ length: FUSED_MAX }, (_, k) => ({
+            binding: k + 2,
+            visibility,
+            texture: {
+              sampleType: 'float' as const,
+              viewDimension: '3d' as const,
+            },
+          })),
+        ],
+      }),
       accumModule: device.createShaderModule({ code: blendAccumShaderCode }),
       normModule: device.createShaderModule({ code: blendNormShaderCode }),
+      fusedModule: device.createShaderModule({ code: blendFusedShaderCode }),
       accumPipelines: new Map(),
       normPipelines: new Map(),
+      fusedPipelines: new Map(),
     }
     _blendCache.set(device, dev)
   }
+  return dev
+}
+
+/** Accumulate and normalise pipelines for modes already passed through blendModes. */
+function ensureBlendPipelines(
+  device: GPUDevice,
+  alphaBlend: number,
+  colorBlend: number,
+): BlendDeviceCache & {
+  accumPipeline: GPUComputePipeline
+  normPipeline: GPUComputePipeline
+} {
+  const dev = deviceCache(device)
   let accumPipeline = dev.accumPipelines.get(colorBlend)
   if (!accumPipeline) {
     accumPipeline = device.createComputePipeline({
@@ -240,13 +268,6 @@ ${Array.from({ length: FUSED_MAX }, (_, k) => `    if (p.count > ${k}u) { add(te
 }
 `
 
-type FusedDeviceCache = {
-  layout: GPUBindGroupLayout
-  module: GPUShaderModule
-  pipelines: Map<number, GPUComputePipeline>
-}
-const _fusedCache = new WeakMap<GPUDevice, FusedDeviceCache>()
-
 function blendFused(
   device: GPUDevice,
   overlayTextures: GPUTexture[],
@@ -255,46 +276,21 @@ function blendFused(
   colorBlend: number,
   weights: readonly number[],
 ): GPUTexture {
-  let dev = _fusedCache.get(device)
-  if (!dev) {
-    const visibility = GPUShaderStage.COMPUTE
-    const layout = device.createBindGroupLayout({
-      entries: [
-        {
-          binding: 0,
-          visibility,
-          storageTexture: { format: 'rgba8unorm', viewDimension: '3d' },
-        },
-        { binding: 1, visibility, buffer: { type: 'uniform' } },
-        ...Array.from({ length: FUSED_MAX }, (_, k) => ({
-          binding: k + 2,
-          visibility,
-          texture: {
-            sampleType: 'float' as const,
-            viewDimension: '3d' as const,
-          },
-        })),
-      ],
-    })
-    dev = {
-      layout,
-      module: device.createShaderModule({ code: blendFusedShaderCode }),
-      pipelines: new Map(),
-    }
-    _fusedCache.set(device, dev)
-  }
+  const dev = deviceCache(device)
   const key = alphaBlend * 4 + colorBlend
-  let pipeline = dev.pipelines.get(key)
+  let pipeline = dev.fusedPipelines.get(key)
   if (!pipeline) {
     pipeline = device.createComputePipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [dev.layout] }),
+      layout: device.createPipelineLayout({
+        bindGroupLayouts: [dev.layoutFused],
+      }),
       compute: {
-        module: dev.module,
+        module: dev.fusedModule,
         entryPoint: 'main',
         constants: { ALPHA_BLEND: alphaBlend, COLOR_BLEND: colorBlend },
       },
     })
-    dev.pipelines.set(key, pipeline)
+    dev.fusedPipelines.set(key, pipeline)
   }
   const outputTex = device.createTexture({
     size: dimsOut,
@@ -316,7 +312,7 @@ function blendFused(
   })
   device.queue.writeBuffer(paramBuffer, 0, params)
   const bindGroup = device.createBindGroup({
-    layout: dev.layout,
+    layout: dev.layoutFused,
     entries: [
       { binding: 0, resource: outputTex.createView() },
       { binding: 1, resource: { buffer: paramBuffer } },
@@ -465,5 +461,4 @@ export async function blendOverlaysGPU(
 /** Forget this device's blend pipelines (orient.ts destroy calls it). */
 export function destroyBlend(device: GPUDevice): void {
   _blendCache.delete(device)
-  _fusedCache.delete(device)
 }

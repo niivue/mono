@@ -173,7 +173,7 @@ const ZOOM_2D_SNAP = 0.1
 
 /**
  * One wheel notch of 2D zoom: 10% of the current zoom, snapped to a tenth and
- * clamped to `[ZOOM_2D_MIN, ZOOM_2D_MAX]`.
+ * clamped by {@link clampZoom2D}.
  *
  * The snap is what makes the zoom land on readable values, but on its own it
  * also swallows the whole low end: 10% of 0.5 is 0.05, which rounds straight
@@ -195,7 +195,19 @@ export function stepZoom2D(zoom: number, direction: number): number {
   if (Math.abs(next - zoom) < ZOOM_2D_SNAP / 2) {
     next = Math.round((zoom + ZOOM_2D_SNAP * dir) * 10) / 10
   }
-  return Math.max(ZOOM_2D_MIN, Math.min(ZOOM_2D_MAX, next))
+  return clampZoom2D(next, zoom)
+}
+
+/**
+ * A 2D zoom within `[ZOOM_2D_MIN, ZOOM_2D_MAX]`. A zoom already outside (a
+ * zoom box can go past the max, to native resolution) may move back but not
+ * further out, so a wheel notch or pinch never snaps it into range.
+ */
+export function clampZoom2D(zoom: number, zoomBefore: number): number {
+  return Math.max(
+    Math.min(ZOOM_2D_MIN, zoomBefore),
+    Math.min(Math.max(ZOOM_2D_MAX, zoomBefore), zoom),
+  )
 }
 
 /** How far one wheel notch moves a clip plane, in plane-depth units. */

@@ -84,7 +84,7 @@ const DRAG_NAMES = {
   pan: 'Pan',
   slicer3D: 'Zoom',
   callbackOnly: 'Nothing (app event)',
-  roiSelection: 'Selection box',
+  roiSelection: 'Zoom box',
   angle: 'Measure angle',
   crosshair: 'Move crosshair',
   windowing: 'Window/level (brightness)',

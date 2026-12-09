@@ -26,6 +26,7 @@ import {
   setCanvasViewport,
 } from '@/control/canvasRegistry'
 import { ChunkStreamEmitter } from '@/control/chunkStreamEvents'
+import { nativeZoom2D } from '@/control/dragModes'
 import { applyInstances } from '@/control/instances'
 import {
   clientToBoundsPixel,
@@ -1251,6 +1252,14 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one
+   * native voxel per device pixel, where a zoom box stops; null if none.
+   */
+  nativeZoom2D(tileIndex: number): number | null {
+    return nativeZoom2D(this, tileIndex)
+  }
+
+  /**
    * Project a world-mm point to canvas pixels on the best-matching 2D slice
    * tile, using the MVP each tile cached on its last draw (so the result
    * reflects the current pan/zoom exactly). Intended for positioning external
@@ -1842,10 +1851,12 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Rectangles outlined in world mm, e.g. an NVSlide pane's field of view:
-   * a frame in the 3D render; on a 2D slice, the whole rectangle where it lies
-   * in the slice, the crossing segment where the slice cuts it, nothing where
-   * it misses. An outline needs four finite corners; one without is dropped.
+   * Flat convex polygons (often rectangles) outlined in world mm, e.g. an
+   * NVSlide pane's field of view: a frame in the 3D render; on a 2D slice, the
+   * whole polygon where it lies in the slice, the crossing segment where the
+   * slice cuts it, nothing where it misses (`isSliceVisible: false` keeps it to
+   * the 3D render). An outline needs three or more finite corners; one without
+   * is dropped.
    */
   get planeOutlines(): PlaneOutline[] {
     return this.model.planeOutlines
@@ -1853,7 +1864,7 @@ export default class NiiVue extends EventTarget {
   set planeOutlines(v: PlaneOutline[]) {
     this.model.planeOutlines = v.filter(
       (o) =>
-        o.cornersMM.length === 4 &&
+        o.cornersMM.length >= 3 &&
         o.cornersMM.every((c) => c.length === 3 && c.every(Number.isFinite)),
     )
     this.emit('change', {

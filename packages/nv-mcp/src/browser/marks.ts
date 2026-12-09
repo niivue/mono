@@ -126,10 +126,12 @@ function boxFrom(given: unknown, what: string): FocusBox {
 
 function outlineFrom(given: unknown, what: string): PlaneOutline {
   if (!given || typeof given !== 'object' || Array.isArray(given))
-    throw new Error(`${what} must be {corners, color?, width?}.`)
+    throw new Error(
+      `${what} must be {corners, color?, width?, is_slice_visible?}.`,
+    )
   const o = given as Params
-  if (!Array.isArray(o.corners) || o.corners.length !== 4)
-    throw new Error(`${what}: corners must be four [x, y, z] points.`)
+  if (!Array.isArray(o.corners) || o.corners.length < 3)
+    throw new Error(`${what}: corners must be three or more [x, y, z] points.`)
   const cornersMM = o.corners.map((c, j) => {
     const key = `${what}.corners[${j}]`
     return point({ [key]: c }, key)
@@ -137,7 +139,12 @@ function outlineFrom(given: unknown, what: string): PlaneOutline {
   const width = number(o, 'width')
   if (width !== undefined && !(width > 0))
     throw new Error(`${what}: width must be above 0 pixels.`)
-  return { cornersMM, color: color(o, 'color'), width }
+  return {
+    cornersMM,
+    color: color(o, 'color'),
+    width,
+    isSliceVisible: flag(o, 'is_slice_visible'),
+  }
 }
 
 const MEASUREMENT_ACTIONS = [

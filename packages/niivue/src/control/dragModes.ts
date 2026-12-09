@@ -7,9 +7,9 @@ import {
 } from '@/control/cameraEvents'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
+import { DRAG_MODE, SLICE_TYPE, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
-import type { DragReleaseInfo, VectorAnnotation } from '@/NVTypes'
+import type { DragReleaseInfo, VectorAnnotation, ViewHitTest } from '@/NVTypes'
 import { computeTolerance } from '@/view/NVAnnotation'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
@@ -268,11 +268,12 @@ export function updateDragOverlay(ctrl: NiiVue): void {
   const [ex, ey] = ctrl.dragEndXY
   const ui = ctrl.model.ui
 
-  if (
-    mode === DRAG_MODE.contrast ||
-    mode === DRAG_MODE.callbackOnly ||
-    mode === DRAG_MODE.roiSelection
-  ) {
+  if (mode === DRAG_MODE.roiSelection) {
+    const box = zoomBoxPx(ctrl)
+    ctrl.model._dragOverlay = box
+      ? { rect: { ltwh: box, color: ui.selectionBoxColor } }
+      : null
+  } else if (mode === DRAG_MODE.contrast || mode === DRAG_MODE.callbackOnly) {
     const x = Math.min(sx, ex)
     const y = Math.min(sy, ey)
     const w = Math.abs(ex - sx)
@@ -327,8 +328,11 @@ export function updateDragOverlay(ctrl: NiiVue): void {
   }
 }
 
-/** Handle drag release: perform mode-specific action and fire callback. */
-export function handleDragRelease(ctrl: NiiVue): void {
+/**
+ * Handle drag release: perform mode-specific action and fire callback.
+ * `isCancelled` (pointercancel) still reports the drag but skips the zoom box.
+ */
+export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
   const mode = ctrl._activeDragMode
 
   // Crosshair-pan: a release that never crossed the drag threshold is a click
@@ -444,17 +448,127 @@ export function handleDragRelease(ctrl: NiiVue): void {
 
   fireDragRelease(ctrl)
 
-  // ROI selection: keep the overlay visible after release
-  if (mode === DRAG_MODE.roiSelection) {
-    ctrl._activeDragMode = DRAG_MODE.none
-    ctrl.isDragging = false
-    ctrl.activeTileHit = null
-    // Don't clear _dragOverlay — leave selection box visible
-    ctrl.drawScene()
-    return
-  }
+  if (mode === DRAG_MODE.roiSelection && !isCancelled) zoomToBox(ctrl)
 
   clearDragState(ctrl)
+}
+
+/**
+ * The zoom box in canvas px `[left, top, width, height]`, clipped to the tile
+ * the drag started on, or null when that tile is gone.
+ */
+function zoomBoxPx(ctrl: NiiVue): [number, number, number, number] | null {
+  const hit = ctrl.activeTileHit
+  const ltwh = hit && ctrl.view?.screenSlices[hit.tileIndex]?.leftTopWidthHeight
+  if (!ltwh) return null
+  const [l, t, w, h] = ltwh
+  const [sx, sy] = ctrl.dragStartXY
+  const [ex, ey] = ctrl.dragEndXY
+  const clampX = (x: number) => Math.min(l + w, Math.max(l, x))
+  const clampY = (y: number) => Math.min(t + h, Math.max(t, y))
+  const x0 = clampX(Math.min(sx, ex))
+  const y0 = clampY(Math.min(sy, ey))
+  return [x0, y0, clampX(Math.max(sx, ex)) - x0, clampY(Math.max(sy, ey)) - y0]
+}
+
+/**
+ * The 2D zoom at which slice tile `tileIndex` shows one native voxel per
+ * canvas (effective device) pixel on its finer screen axis: where a zoom box
+ * stops. Native is each volume's own grid, which for a streamed volume is its
+ * finest level, whatever coarser floor or bricks are resident. Null for a
+ * render tile, before the tile's first draw, or without a volume.
+ */
+export function nativeZoom2D(ctrl: NiiVue, tileIndex: number): number | null {
+  const tile = ctrl.view?.screenSlices[tileIndex]
+  const ltwh = tile?.leftTopWidthHeight
+  if (!tile || !ltwh || tile.axCorSag === SLICE_TYPE.RENDER) return null
+  const hit: ViewHitTest = {
+    tileIndex,
+    isRender: false,
+    sliceType: tile.axCorSag,
+    normalizedX: 0,
+    normalizedY: 0,
+  }
+  const pick = (x: number, y: number) =>
+    NVSliceLayout.screenSlicePick(
+      ctrl.view?.screenSlices ?? [],
+      ctrl.model,
+      x,
+      y,
+      hit,
+    )
+  const [l, t, w, h] = ltwh
+  const corner = pick(l, t)
+  const right = pick(l + w, t)
+  const down = pick(l, t + h)
+  if (!corner || !right || !down) return null
+  // mm one pixel spans along each screen axis
+  const steps = [
+    vec3.scale(
+      vec3.create(),
+      vec3.subtract(vec3.create(), right, corner),
+      1 / w,
+    ),
+    vec3.scale(
+      vec3.create(),
+      vec3.subtract(vec3.create(), down, corner),
+      1 / h,
+    ),
+  ]
+  let voxels = 0
+  for (const vol of ctrl.model.getVolumes()) {
+    if (!vol.matRAS) continue
+    const origin = NVTransforms.mm2vox(vol, [0, 0, 0], true)
+    for (const step of steps) {
+      const v = NVTransforms.mm2vox(vol, step, true)
+      voxels = Math.max(
+        voxels,
+        Math.hypot(v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]),
+      )
+    }
+  }
+  return voxels > 0 ? ctrl.model.scene.pan2Dxyzmm[3] * voxels : null
+}
+
+/**
+ * Zoom the 2D views to a released `roiSelection` box, as NVSlide's: centre it
+ * in its tile, fit it, never zoom out and stop at {@link nativeZoom2D}.
+ */
+function zoomToBox(ctrl: NiiVue): void {
+  const box = zoomBoxPx(ctrl)
+  const hit = ctrl.activeTileHit
+  const ltwh = hit && ctrl.view?.screenSlices[hit.tileIndex]?.leftTopWidthHeight
+  if (!box || !ltwh) return
+  const [bx, by, bw, bh] = box
+  if (Math.min(bw, bh) < crosshairPanThresholdPx(ctrl)) return
+  const [l, t, w, h] = ltwh
+  const centre = screenSlicePickAt(ctrl, bx + bw / 2, by + bh / 2)
+  const tileCentre = screenSlicePickAt(ctrl, l + w / 2, t + h / 2)
+  if (!centre || !tileCentre) return
+  const scene = ctrl.model.scene
+  const zoom = scene.pan2Dxyzmm[3]
+  const fit = zoom * Math.min(w / bw, h / bh)
+  const cap = nativeZoom2D(ctrl, hit.tileIndex) ?? fit
+  const next = Math.max(zoom, Math.min(fit, cap))
+  // From the pan the picks were made under: moving the crosshair can pan
+  // (isPanFollowingCrosshair).
+  const pan = NVTransforms.zoomPan2DAbout(
+    scene.pan2Dxyzmm,
+    next,
+    centre,
+    ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
+  )
+  ctrl.setCrosshairPos(centre)
+  // Then drag the box centre to the tile centre, in mm at the new zoom.
+  const k = zoom / next
+  for (let i = 0; i < 3; i++)
+    scene.pan2Dxyzmm[i] = pan[i] + (tileCentre[i] - centre[i]) * k
+  scene.pan2Dxyzmm[3] = next
+  if (ctrl.model.interaction.isYoked3DTo2DZoom) {
+    scene.scaleMultiplier = next
+    emitScaleMultiplierChange(ctrl)
+  }
+  emitPan2DChange(ctrl)
 }
 
 /** Fire the dragRelease event. */
@@ -494,8 +608,7 @@ export function dragForSlicer3D(ctrl: NiiVue): void {
   if (!saved) return
 
   const dy = ctrl.dragEndXY[1] - ctrl.dragStartXY[1]
-  let zoom = saved[3] + dy * 0.01
-  zoom = Math.max(0.1, Math.min(10.0, zoom))
+  const zoom = NVTransforms.clampZoom2D(saved[3] + dy * 0.01, saved[3])
   const zoomChange = ctrl.model.scene.pan2Dxyzmm[3] - zoom
   ctrl.model.scene.pan2Dxyzmm[3] = zoom
   if (ctrl.model.interaction.isYoked3DTo2DZoom) {

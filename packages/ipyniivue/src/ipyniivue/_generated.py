@@ -1616,6 +1616,19 @@ and its volumes alive."""
         """
         self.send({"cmd": "moveVolumeUp", "args": _make_args(volume_index)})
 
+    async def native_zoom_2d(self, tile_index: Any) -> Any:
+        """The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one native voxel per device pixel, where a zoom box stops; null if none.
+
+        Parameters
+        ----------
+        tile_index : number
+
+        Returns
+        -------
+        number | null
+        """
+        return await self._request("nativeZoom2D", _make_args(tile_index))
+
     async def pick_annotation(self, x: Any, y: Any, opts: Any = _UNSET) -> Any:
         """The annotation drawn under canvas point `x, y` (device px, as clientToCanvas returns): inside its outline, or within `tolerancePx` CSS px of an edge.
 

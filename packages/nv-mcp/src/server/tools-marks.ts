@@ -32,14 +32,20 @@ const BOX_ARG = z.strictObject({
 const OUTLINE_ARG = z.strictObject({
   corners: z
     .array(triple('A corner, in world units.'))
-    .length(4)
-    .describe('The four corners in order around the rectangle.'),
+    .min(3)
+    .describe('Three or more corners in order around the flat convex polygon.'),
   color: rgba('The edge colour. The crosshair colour otherwise.').optional(),
   width: z
     .number()
     .positive()
     .optional()
     .describe('The edge width in pixels on 2D slices. 2 otherwise.'),
+  is_slice_visible: z
+    .boolean()
+    .optional()
+    .describe(
+      'false draws it on the 3D render only, not on 2D slices. true otherwise.',
+    ),
 })
 
 export const MARK_SCHEMAS = {
@@ -356,10 +362,10 @@ export function registerMarkTools(
   })
 
   registerSimple(server, context, 'set_plane_outlines', {
-    title: 'Outline rectangles in the scene',
+    title: 'Outline flat polygons in the scene',
     description:
-      'Outlines rectangles given by four corners in world units: on a 2D slice a rectangle ' +
-      'lies in as the whole rectangle, on one that cuts it as the crossing segment, on one ' +
+      'Outlines flat convex polygons (often rectangles) given by three or more corners in ' +
+      'world units: on a 2D slice a polygon lies in as the whole polygon, on one that cuts it as the crossing segment, on one ' +
       'it misses not at all; on the 3D render as a thin frame. They are not saved with the ' +
       'document. Reports how many are shown.',
     inputSchema: MARK_SCHEMAS.set_plane_outlines,

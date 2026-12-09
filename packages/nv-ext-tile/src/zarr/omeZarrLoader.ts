@@ -417,13 +417,16 @@ export function omeZarrFetchStore(
           signal: request.signal,
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
-        // S3 answers a missing key 403 to anonymous readers when listing is off
-        // (HEAD included, with no body). A credentialed 403 may be a policy
-        // denial, and other hosts' (GCS included) are: those throw, so they are
-        // not cached as absent. Metadata too: an unknown version probes zarr.json.
+        // S3 answers a missing key 403 AccessDenied to anonymous readers when
+        // listing is off (a HEAD, sent before a suffix read, has no body). Other
+        // codes (an archived object's InvalidObjectState), credentialed 403s and
+        // other hosts' (GCS included) throw, so they are not cached as absent.
+        // Metadata too: an unknown version probes zarr.json.
         if (anonymous && response.status === 403 && S3_HOST.test(request.url)) {
-          await response.body?.cancel()
-          return new Response(null, { status: 404 })
+          const body = request.method === 'HEAD' ? null : await response.text()
+          if (body === null || body.includes('<Code>AccessDenied</Code>'))
+            return new Response(null, { status: 404 })
+          return new Response(body, response)
         }
         // Only a success: an HTML error page (502, 429, 403) must still throw.
         const type = response.headers.get('content-type')?.toLowerCase()

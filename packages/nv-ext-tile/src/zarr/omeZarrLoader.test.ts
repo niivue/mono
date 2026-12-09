@@ -275,12 +275,23 @@ describe('openOmeZarr level selection', () => {
         }),
     )
     await expect(outage.get('/zarr.json')).rejects.toThrow()
-    // S3 answers an anonymous missing key 403 (HEAD has no body); a
-    // credentialed 403, or another host's, is a denial.
-    const denied = async () => new Response(null, { status: 403 })
+    // S3 answers an anonymous missing key 403 AccessDenied (HEAD has no body);
+    // another code, a credentialed 403, or another host's, is a denial.
+    const s3Error =
+      (code: string) => async (_url: string, init?: RequestInit) =>
+        new Response(
+          init?.method === 'HEAD'
+            ? null
+            : `<Error><Code>${code}</Code></Error>`,
+          { status: 403 },
+        )
+    const denied = s3Error('AccessDenied')
     const s3 = 'https://b.s3.us-east-1.amazonaws.com/v'
     const anon = omeZarrFetchStore(s3, denied, true)
     expect(await anon.get('/0/0.0.0')).toBeUndefined()
+    expect(await anon.getRange('/0/c', { suffixLength: 8 })).toBeUndefined()
+    const archived = omeZarrFetchStore(s3, s3Error('InvalidObjectState'), true)
+    await expect(archived.get('/0/0.0.0')).rejects.toThrow()
     await expect(
       omeZarrFetchStore(s3, denied).get('/0/0.0.0'),
     ).rejects.toThrow()

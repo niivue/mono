@@ -420,23 +420,28 @@ function polygonBounds(
 }
 
 /**
- * Whether a ring meets `tile` [x0, y0, x1, y1]: an edge touches it, or the ring
- * encloses it. Not bounding boxes, which can meet at a corner the ring misses.
+ * Whether a region (outer ring, then holes) meets `tile` [x0, y0, x1, y1]: an
+ * edge touches it, or the region covers it (even-odd, so a hole does not). Not
+ * bounding boxes, which can meet at a corner the region misses.
  */
-function ringMeetsTile(
-  ring: readonly AnnotationPoint[],
+function regionMeetsTile(
+  rings: readonly AnnotationPoint[][],
   tile: [number, number, number, number],
 ): boolean {
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
-    if (
-      segmentInBounds(
-        ring[j] as AnnotationPoint,
-        ring[i] as AnnotationPoint,
-        tile,
+  let covers = false
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      if (
+        segmentInBounds(
+          ring[j] as AnnotationPoint,
+          ring[i] as AnnotationPoint,
+          tile,
+        )
       )
-    )
-      return true
-  return pointInRing({ x: tile[0], y: tile[1] }, ring as AnnotationPoint[])
+        return true
+    if (pointInRing({ x: tile[0], y: tile[1] }, ring)) covers = !covers
+  }
+  return covers
 }
 
 export function buildAnnotationRenderData(
@@ -570,7 +575,9 @@ export function buildAnnotationRenderData(
           start && end && start2 && end2
             ? segmentInBounds(start, end, tile) ||
               segmentInBounds(start2, end2, tile)
-            : polygons.some(({ outer }) => ringMeetsTile(outer, tile))
+            : polygons.some(({ outer, holes }) =>
+                regionMeetsTile([outer, ...holes], tile),
+              )
         if (!shown) continue
         const w = font.measureText(text, 1, sizePx)
         const h = text.split('\n').length * sizePx * (along ? 1.3 : 1.2)

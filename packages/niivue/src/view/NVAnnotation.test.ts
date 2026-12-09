@@ -143,9 +143,15 @@ describe('annotation label anchors', () => {
   } as unknown as SliceTile
 
   const draw = () => {
-    const texts: { str: string; x: number; y: number; outline?: number }[] = []
-    const buildText = (str: string, x: number, y: number) => {
-      texts.push({ str, x, y })
+    const texts: {
+      str: string
+      x: number
+      y: number
+      outline?: number
+      scale?: number
+    }[] = []
+    const buildText = (str: string, x: number, y: number, scale: number) => {
+      texts.push({ str, x, y, scale })
       return { count: 1 } as GlyphBatch
     }
     const buildTextItems = (items: readonly UIKitTextItem[]) => {
@@ -158,7 +164,14 @@ describe('annotation label anchors', () => {
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems, measureText: () => 0 },
+      {
+        fontPx: 24,
+        buildText,
+        buildTextItems,
+        // Half an em per character of the longest line.
+        measureText: (str: string, _scale: number, px = 24) =>
+          Math.max(...str.split('\n').map((l) => l.length)) * px * 0.5,
+      },
       1,
     )
     return texts
@@ -384,6 +397,21 @@ describe('annotation label anchors', () => {
         text: 'gone',
         polygons: [{ outer: square(60, 0, 2), holes: [] }],
       }),
+      // An erased ROI's pieces flank the tile, none in it.
+      ann('split', 'rectangle', {
+        shape: undefined,
+        text: 'split',
+        polygons: [
+          { outer: square(-60, 0, 2), holes: [] },
+          { outer: square(60, 0, 2), holes: [] },
+        ],
+      }),
+      // 40 characters at 16.8 px are 336 px: shrunk into the 200 px tile.
+      ann('wide', 'rectangle', {
+        shape: undefined,
+        text: 'w'.repeat(40),
+        polygons: [{ outer: square(0, 0, 2), holes: [] }],
+      }),
     ]
     try {
       const texts = draw()
@@ -393,6 +421,9 @@ describe('annotation label anchors', () => {
       expect(texts.some((t) => t.str.startsWith('L: 11.0'))).toBe(false)
       // A closed shape's label is culled with its outline too.
       expect(texts.some((t) => t.str === 'gone')).toBe(false)
+      expect(texts.some((t) => t.str === 'split')).toBe(false)
+      const wide = texts.find((t) => t.str === 'w'.repeat(40))
+      expect(wide?.scale).toBeCloseTo((0.7 * 200) / (336 + 2 * 0.3 * 16.8))
     } finally {
       model.annotations = saved
     }

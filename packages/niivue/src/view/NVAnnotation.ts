@@ -538,27 +538,47 @@ export function buildAnnotationRenderData(
       const { start2, end2 } = shape
       const along = model.ui.rulerLabelStyle === 'along'
       // The 'along' size is the ruler's own, so it survives a hidden UI font.
-      const sizePx = along
+      let sizePx = along
         ? alongSizePx(model, font, dpr)
         : font.fontPx * BOXED_SCALE
+      let scale = BOXED_SCALE
+      const text = label.lines.join('\n')
       if (label.anchor && tile) {
-        const [x0, y0, x1, y1] = polygonBounds(polygons)
+        // Per piece: an erased ROI's pieces can flank the tile with none in it.
         const shown =
           start && end && start2 && end2
             ? segmentInBounds(start, end, tile) ||
               segmentInBounds(start2, end2, tile)
-            : x0 <= tile[2] && x1 >= tile[0] && y0 <= tile[3] && y1 >= tile[1]
+            : polygons.some((p) => {
+                const [x0, y0, x1, y1] = polygonBounds([p])
+                return (
+                  x0 <= tile[2] &&
+                  x1 >= tile[0] &&
+                  y0 <= tile[3] &&
+                  y1 >= tile[1]
+                )
+              })
         if (!shown) continue
-        const text = label.lines.join('\n')
+        const w = font.measureText(text, 1, sizePx)
+        const h = text.split('\n').length * sizePx * (along ? 1.3 : 1.2)
+        // Room for the backing's padding (or 'along's outline and descenders).
+        const pad = BACK_PADDING * sizePx
+        // Larger than its tile: shrunk to fit, since a shift alone cannot.
+        const fit = Math.min(
+          1,
+          (tile[2] - tile[0]) / (w + 2 * pad),
+          (tile[3] - tile[1]) / (h + 2 * pad),
+        )
+        sizePx *= fit
+        scale *= fit
         at = fitLabel(
           at.x,
           at.y,
-          font.measureText(text, 1, sizePx),
-          text.split('\n').length * sizePx * (along ? 1.3 : 1.2),
+          w * fit,
+          h * fit,
           label.anchor,
           tile,
-          // Room for the backing's padding (or 'along's outline and descenders).
-          BACK_PADDING * sizePx,
+          pad * fit,
         )
       }
       if (along) {
@@ -568,7 +588,7 @@ export function buildAnnotationRenderData(
         // (0.5), or ending at it (1).
         const lead = 1.3 * sizePx
         // Free text may hold its own breaks; layout draws one line per item.
-        const rows = label.lines.flatMap((l) => l.split('\n'))
+        const rows = text.split('\n')
         const n = rows.length
         // Baselines for anchors 0, 0.5 and 1; a bidirectional label's
         // continuous anchor interpolates between them.
@@ -595,10 +615,10 @@ export function buildAnnotationRenderData(
       }
       labels.push(
         font.buildText(
-          label.lines.join('\n'),
+          text,
           at.x,
           at.y,
-          BOXED_SCALE,
+          scale,
           [sr, sg, sb, 1],
           ax,
           ay,

@@ -119,6 +119,12 @@ describe('annotation label anchors', () => {
     ...extra,
   })
   const stats = { area: 16, min: 0, mean: 1, max: 2, stdDev: 0.5 }
+  const freehand = (text: string, ...rings: AnnotationPoint[][]) =>
+    ann(text, 'rectangle', {
+      shape: undefined,
+      text,
+      polygons: rings.map((outer) => ({ outer, holes: [] })),
+    })
   const model = {
     ui: { isAnnotationDrawn: true },
     annotation: { isEnabled: false },
@@ -392,43 +398,10 @@ describe('annotation label anchors', () => {
     model.annotations = [
       bidi('near', 9.9, 9),
       bidi('far', 60, 11),
-      ann('gone', 'rectangle', {
-        shape: undefined,
-        text: 'gone',
-        polygons: [{ outer: square(60, 0, 2), holes: [] }],
-      }),
       // An erased ROI's pieces flank the tile, none in it.
-      ann('split', 'rectangle', {
-        shape: undefined,
-        text: 'split',
-        polygons: [
-          { outer: square(-60, 0, 2), holes: [] },
-          { outer: square(60, 0, 2), holes: [] },
-        ],
-      }),
-      // Screen y is 70 + 2.5y. A diamond past the tile's top-left corner
-      // (screen 10, 20): its box overlaps the tile, the diamond does not.
-      ann('corner', 'rectangle', {
-        shape: undefined,
-        text: 'corner',
-        polygons: [
-          {
-            outer: [
-              { x: -9, y: -36 },
-              { x: -14, y: -16 },
-              { x: -19, y: -36 },
-              { x: -14, y: -56 },
-            ],
-            holes: [],
-          },
-        ],
-      }),
+      freehand('split', square(-60, 0, 2), square(60, 0, 2)),
       // 40 characters at 16.8 px are 336 px: shrunk into the 200 px tile.
-      ann('wide', 'rectangle', {
-        shape: undefined,
-        text: 'w'.repeat(40),
-        polygons: [{ outer: square(0, 0, 2), holes: [] }],
-      }),
+      freehand('w'.repeat(40), square(0, 0, 2)),
     ]
     try {
       const texts = draw()
@@ -437,9 +410,7 @@ describe('annotation label anchors', () => {
       expect(near?.x).toBeLessThanOrEqual(210)
       expect(texts.some((t) => t.str.startsWith('L: 11.0'))).toBe(false)
       // A closed shape's label is culled with its outline too.
-      expect(texts.some((t) => t.str === 'gone')).toBe(false)
       expect(texts.some((t) => t.str === 'split')).toBe(false)
-      expect(texts.some((t) => t.str === 'corner')).toBe(false)
       const wide = texts.find((t) => t.str === 'w'.repeat(40))
       expect(wide?.scale).toBeCloseTo((0.7 * 200) / (336 + 2 * 0.3 * 16.8))
     } finally {

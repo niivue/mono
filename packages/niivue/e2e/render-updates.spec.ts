@@ -337,18 +337,23 @@ const SCENES: Scene[] = [
             binds++
             return bind.apply(v, a)
           }
-          const first = v.volumeRenderer.overlayOrientCaches[0]
-          await nv.applyVolumeTransform(2, {
-            translation: [4, 0, 0],
-            rotation: [0, 0, 0],
-            scale: [1, 1, 1],
-          })
+          const caches = () => v.volumeRenderer.overlayOrientCaches
+          check(
+            !caches().some(Boolean),
+            'no orient caches kept before an overlay moves',
+          )
+          const move = (x: number) =>
+            nv.applyVolumeTransform(2, {
+              translation: [x, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+            })
+          await move(2)
+          const first = caches()[0]
+          await move(2)
           v.updateBindGroups = bind
           check(binds === 0, `fast path ran ${binds} full binds`)
-          check(
-            !!first && v.volumeRenderer.overlayOrientCaches[0] === first,
-            'first overlay cache kept',
-          )
+          check(!!first && caches()[0] === first, 'first overlay cache kept')
         },
       },
       {

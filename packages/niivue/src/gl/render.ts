@@ -289,8 +289,12 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // texture's size, so the renderer tracks it for the volumeTexDimsFull
   // uniform on non-chunked draws and depth picks.
   private _activeDims: Vec3f = [0, 0, 0]
-  // One per resliced overlay, in draw order; null for an RGBA one.
+  // One per resliced overlay, in draw order; null for an RGBA one, and for
+  // every overlay of 2+ until one moves (keepOverlayOrientCaches).
   private overlayOrientCaches: (orientOverlay.OverlayTextureCache | null)[] = []
+  // With 2+ overlays each cache costs a base-grid RGBA8 texture that only the
+  // blend reads, so they are kept only once an overlay has moved.
+  private keepOverlayOrientCaches = false
   private volumeOrientCache: orientOverlay.OverlayTextureCache | null = null
   // RGB/RGBA volumes skip the orient pass, so their textures are kept here
   // instead, and new voxels are written into them in place.
@@ -1268,7 +1272,8 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       // without re-uploading.
       if (
         isRgbaDatatype(vol.hdr.datatypeCode) ||
-        (this.overlayKeepsColormapAlpha && vols.length > 1)
+        (vols.length > 1 &&
+          (this.overlayKeepsColormapAlpha || !this.keepOverlayOrientCaches))
       ) {
         orientOverlay.destroyOverlayTextureCache(gl, caches[i] ?? null)
         caches[i] = null
@@ -1336,8 +1341,9 @@ export class VolumeRenderer extends ChunkStreamRenderer<
 
   /**
    * Re-orient and re-blend the overlays after an affine change, reusing their
-   * uploaded voxels. False unless the last full update left one orient cache
-   * per overlay: rebuild then.
+   * uploaded voxels. False unless the last full update resliced every overlay
+   * through the orient pass (2+ get their caches here, on the first move):
+   * rebuild then.
    */
   updateAffineOverlays(
     gl: WebGL2RenderingContext,
@@ -1348,8 +1354,18 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     const caches = this.overlayOrientCaches
     // Chunked, streamed, RGBA and multi-channel stack overlays keep no cache.
     if (!this.isReady || !baseVol.dimsRAS) return false
-    if (caches.length !== vols.length || caches.includes(null)) return false
+    if (caches.length !== vols.length) return false
     if (vols.some((v) => isPaqd(v.hdr))) return false
+    if (caches.includes(null)) {
+      // First move of 2+ scalar overlays: build their caches now.
+      if (
+        this.keepOverlayOrientCaches ||
+        this.overlayKeepsColormapAlpha ||
+        vols.some((v) => isRgbaDatatype(v.hdr.datatypeCode))
+      )
+        return false
+      this.keepOverlayOrientCaches = true
+    }
     this.deleteNonCachedOverlayTexture(gl)
     this._orientOverlays(gl, baseVol, vols, overlayVols)
     return true
@@ -1415,6 +1431,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   clearOverlay(gl: WebGL2RenderingContext): void {
     this.deleteNonCachedOverlayTexture(gl)
     this._destroyOverlayOrientCaches(gl)
+    this.keepOverlayOrientCaches = false
     orientOverlay.destroyRGBATextureCache(gl, this.overlayRgbaCache)
     this.overlayRgbaCache = null
     this._destroyOverlayChunks(gl)

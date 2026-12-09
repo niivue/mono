@@ -1,3 +1,20 @@
+## 1.0.0-rc.279 (2026-12-09)
+
+### Fixes
+
+- **niivue:** keep a lone stack channel's orient cache ([e2f6bc13](https://github.com/niivue/mono/commit/e2f6bc13))
+
+### Performance
+
+- **niivue:** keep 2+ overlay orient caches only once an overlay moves ([00401577](https://github.com/niivue/mono/commit/00401577))
+- **niivue:** affine fast path and GPU blend for any overlay count ([f814e434](https://github.com/niivue/mono/commit/f814e434))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.278 (2026-12-09)
 
 ### Fixes

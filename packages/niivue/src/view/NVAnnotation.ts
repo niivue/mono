@@ -5,6 +5,7 @@ import {
   type TextLabelStyle,
 } from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
+import { pointInRing } from '@/annotation/pointInRing'
 import { boundsCorners } from '@/annotation/selection'
 import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
@@ -418,6 +419,26 @@ function polygonBounds(
   return b
 }
 
+/**
+ * Whether a ring meets `tile` [x0, y0, x1, y1]: an edge touches it, or the ring
+ * encloses it. Not bounding boxes, which can meet at a corner the ring misses.
+ */
+function ringMeetsTile(
+  ring: readonly AnnotationPoint[],
+  tile: [number, number, number, number],
+): boolean {
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+    if (
+      segmentInBounds(
+        ring[j] as AnnotationPoint,
+        ring[i] as AnnotationPoint,
+        tile,
+      )
+    )
+      return true
+  return pointInRing({ x: tile[0], y: tile[1] }, ring as AnnotationPoint[])
+}
+
 export function buildAnnotationRenderData(
   model: NVModel,
   screenSlices: SliceTile[],
@@ -549,15 +570,7 @@ export function buildAnnotationRenderData(
           start && end && start2 && end2
             ? segmentInBounds(start, end, tile) ||
               segmentInBounds(start2, end2, tile)
-            : polygons.some((p) => {
-                const [x0, y0, x1, y1] = polygonBounds([p])
-                return (
-                  x0 <= tile[2] &&
-                  x1 >= tile[0] &&
-                  y0 <= tile[3] &&
-                  y1 >= tile[1]
-                )
-              })
+            : polygons.some(({ outer }) => ringMeetsTile(outer, tile))
         if (!shown) continue
         const w = font.measureText(text, 1, sizePx)
         const h = text.split('\n').length * sizePx * (along ? 1.3 : 1.2)

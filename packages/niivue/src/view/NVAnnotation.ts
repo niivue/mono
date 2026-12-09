@@ -5,6 +5,7 @@ import {
   type TextLabelStyle,
 } from '@niivue/uikit'
 import { type vec3, vec4 } from 'gl-matrix'
+import { pointInRing } from '@/annotation/pointInRing'
 import { boundsCorners } from '@/annotation/selection'
 import { textOf, textScaleOf } from '@/annotation/shapes'
 import {
@@ -398,21 +399,49 @@ function arrowHead(
     })
 }
 
-/** Centre of the bottom edge of the polygons' bounding box, `gap` px below. */
-function belowBox(
+/** The polygons' bounding box [x0, y0, x1, y1]. */
+function polygonBounds(
   polygons: readonly { outer: readonly AnnotationPoint[] }[],
-  gap: number,
-): AnnotationPoint {
-  let minX = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
+): [number, number, number, number] {
+  const b: [number, number, number, number] = [
+    Infinity,
+    Infinity,
+    -Infinity,
+    -Infinity,
+  ]
   for (const { outer } of polygons)
     for (const p of outer) {
-      minX = Math.min(minX, p.x)
-      maxX = Math.max(maxX, p.x)
-      maxY = Math.max(maxY, p.y)
+      b[0] = Math.min(b[0], p.x)
+      b[1] = Math.min(b[1], p.y)
+      b[2] = Math.max(b[2], p.x)
+      b[3] = Math.max(b[3], p.y)
     }
-  return { x: (minX + maxX) / 2, y: maxY + gap }
+  return b
+}
+
+/**
+ * Whether a region (outer ring, then holes) meets `tile` [x0, y0, x1, y1]: an
+ * edge touches it, or the region covers it (even-odd, so a hole does not). Not
+ * bounding boxes, which can meet at a corner the region misses.
+ */
+function regionMeetsTile(
+  rings: readonly AnnotationPoint[][],
+  tile: [number, number, number, number],
+): boolean {
+  let covers = false
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      if (
+        segmentInBounds(
+          ring[j] as AnnotationPoint,
+          ring[i] as AnnotationPoint,
+          tile,
+        )
+      )
+        return true
+    if (pointInRing({ x: tile[0], y: tile[1] }, ring)) covers = !covers
+  }
+  return covers
 }
 
 export function buildAnnotationRenderData(
@@ -522,17 +551,12 @@ export function buildAnnotationRenderData(
     }
     if (font && label) {
       const [sr, sg, sb] = stroke
-      let at: AnnotationPoint = shape.isClosed
-        ? belowBox(polygons, 4 * dpr)
-        : label
-      const left = !shape.isClosed && label.align === 'left'
-      // buildText anchors: a closed shape's label hangs below its box.
-      const [ax, ay] = label.anchor ?? [
-        left ? 0 : 0.5,
-        shape.isClosed ? 0 : left ? 0.5 : 1,
-      ]
-      // An anchored (bidirectional) label stays inside its tile while either
-      // axis shows there; panned out with its axes, it is not drawn.
+      let at: AnnotationPoint = label
+      const left = label.align === 'left'
+      const [ax, ay] = label.anchor ?? [left ? 0 : 0.5, left ? 0.5 : 1]
+      // An anchored (closed or bidirectional) label stays inside its tile while
+      // its shape shows there (a bidirectional's either axis); panned out, it is
+      // not drawn. Labels are not clipped per tile, so one could land on another.
       const t = screenSlices[shape.tileIndex ?? -1]?.leftTopWidthHeight
       const tile: [number, number, number, number] | null = t
         ? [t[0], t[1], t[0] + t[2], t[1] + t[3]]
@@ -540,25 +564,41 @@ export function buildAnnotationRenderData(
       const { start2, end2 } = shape
       const along = model.ui.rulerLabelStyle === 'along'
       // The 'along' size is the ruler's own, so it survives a hidden UI font.
-      const sizePx = along
+      let sizePx = along
         ? alongSizePx(model, font, dpr)
         : font.fontPx * BOXED_SCALE
-      if (label.anchor && tile && start && end && start2 && end2) {
-        if (
-          !segmentInBounds(start, end, tile) &&
-          !segmentInBounds(start2, end2, tile)
+      let scale = BOXED_SCALE
+      const text = label.lines.join('\n')
+      if (label.anchor && tile) {
+        // Per piece: an erased ROI's pieces can flank the tile with none in it.
+        const shown =
+          start && end && start2 && end2
+            ? segmentInBounds(start, end, tile) ||
+              segmentInBounds(start2, end2, tile)
+            : polygons.some(({ outer, holes }) =>
+                regionMeetsTile([outer, ...holes], tile),
+              )
+        if (!shown) continue
+        const w = font.measureText(text, 1, sizePx)
+        const h = text.split('\n').length * sizePx * (along ? 1.3 : 1.2)
+        // Room for the backing's padding (or 'along's outline and descenders).
+        const pad = BACK_PADDING * sizePx
+        // Larger than its tile: shrunk to fit, since a shift alone cannot.
+        const fit = Math.min(
+          1,
+          (tile[2] - tile[0]) / (w + 2 * pad),
+          (tile[3] - tile[1]) / (h + 2 * pad),
         )
-          continue
-        const text = label.lines.join('\n')
+        sizePx *= fit
+        scale *= fit
         at = fitLabel(
           at.x,
           at.y,
-          font.measureText(text, 1, sizePx),
-          text.split('\n').length * sizePx * (along ? 1.3 : 1.2),
+          w * fit,
+          h * fit,
           label.anchor,
           tile,
-          // Room for the backing's padding (or 'along's outline and descenders).
-          BACK_PADDING * sizePx,
+          pad * fit,
         )
       }
       if (along) {
@@ -568,7 +608,7 @@ export function buildAnnotationRenderData(
         // (0.5), or ending at it (1).
         const lead = 1.3 * sizePx
         // Free text may hold its own breaks; layout draws one line per item.
-        const rows = label.lines.flatMap((l) => l.split('\n'))
+        const rows = text.split('\n')
         const n = rows.length
         // Baselines for anchors 0, 0.5 and 1; a bidirectional label's
         // continuous anchor interpolates between them.
@@ -595,10 +635,10 @@ export function buildAnnotationRenderData(
       }
       labels.push(
         font.buildText(
-          label.lines.join('\n'),
+          text,
           at.x,
           at.y,
-          BOXED_SCALE,
+          scale,
           [sr, sg, sb, 1],
           ax,
           ay,
@@ -765,7 +805,17 @@ function projectAnnotations(
         shape.unit = cal?.lengthUnit ?? unit
       }
       const lines = annotationLabelLines(ann, unit, cal)
-      if (ann.shape && shape.start && shape.end && lines.length > 0) {
+      if (shape.isClosed && lines.length > 0) {
+        // Hangs below the outline's box (freehand included).
+        const [x0, , x1, y1] = polygonBounds(polygons)
+        shape.label = {
+          lines,
+          x: (x0 + x1) / 2,
+          y: y1 + 4 * dpr,
+          align: 'center',
+          anchor: [0.5, 0],
+        }
+      } else if (ann.shape && shape.start && shape.end && lines.length > 0) {
         if (isMeasureLine) {
           const mid = project(
             {

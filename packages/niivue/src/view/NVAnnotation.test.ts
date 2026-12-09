@@ -119,6 +119,12 @@ describe('annotation label anchors', () => {
     ...extra,
   })
   const stats = { area: 16, min: 0, mean: 1, max: 2, stdDev: 0.5 }
+  const freehand = (text: string, ...rings: AnnotationPoint[][]) =>
+    ann(text, 'rectangle', {
+      shape: undefined,
+      text,
+      polygons: rings.map((outer) => ({ outer, holes: [] })),
+    })
   const model = {
     ui: { isAnnotationDrawn: true },
     annotation: { isEnabled: false },
@@ -126,6 +132,7 @@ describe('annotation label anchors', () => {
       ann('m', 'measureLine', { text: 'hi', stats: { ...stats, length: 5 } }),
       ann('a', 'arrow', { text: 'tail' }),
       ann('r', 'rectangle', { stats }),
+      ann('f', 'rectangle', { shape: undefined, text: 'free' }),
     ],
     _persistedAnnotationScreenShapes: [],
     annotationIsHidden: null,
@@ -142,9 +149,15 @@ describe('annotation label anchors', () => {
   } as unknown as SliceTile
 
   const draw = () => {
-    const texts: { str: string; x: number; y: number; outline?: number }[] = []
-    const buildText = (str: string, x: number, y: number) => {
-      texts.push({ str, x, y })
+    const texts: {
+      str: string
+      x: number
+      y: number
+      outline?: number
+      scale?: number
+    }[] = []
+    const buildText = (str: string, x: number, y: number, scale: number) => {
+      texts.push({ str, x, y, scale })
       return { count: 1 } as GlyphBatch
     }
     const buildTextItems = (items: readonly UIKitTextItem[]) => {
@@ -157,7 +170,14 @@ describe('annotation label anchors', () => {
       model,
       [tile],
       () => ({}) as LineData,
-      { fontPx: 24, buildText, buildTextItems, measureText: () => 0 },
+      {
+        fontPx: 24,
+        buildText,
+        buildTextItems,
+        // Half an em per character of the longest line.
+        measureText: (str: string, _scale: number, px = 24) =>
+          Math.max(...str.split('\n').map((l) => l.length)) * px * 0.5,
+      },
       1,
     )
     return texts
@@ -173,8 +193,18 @@ describe('annotation label anchors', () => {
       (s) => s.id === 'r',
     )
     const bottom = Math.max(...(rect?.outer.map((p) => p.y) ?? []))
+    // Freehand has no shape box but labels below its outline too, where
+    // annotationScreenShapes reports it.
+    const free = draw().find((t) => t.str === 'free')
+    expect(free?.y).toBeGreaterThan(bottom)
+    const exposed = model._persistedAnnotationScreenShapes.find(
+      (s) => s.id === 'f',
+    )?.label
+    expect(free?.y).toBe(exposed?.y)
+    // Three boxed lines (16.8 px each, 0.3 padding) overflow the tile (y 120):
+    // lifted to end at its bottom, not spilt onto the tile below.
     const label = draw().find((t) => t.str.startsWith('Area:'))
-    expect(label?.y).toBeGreaterThan(bottom)
+    expect(label?.y).toBeCloseTo(120 - (3 * 1.2 + 0.3) * 16.8)
   })
 
   const drawAlong = (rulerFontSize = 0) => {
@@ -345,13 +375,14 @@ describe('annotation label anchors', () => {
     expect(model._persistedAnnotationScreenShapes.map((s) => s.id)).toEqual([
       'm',
       'a',
+      'f',
     ])
     expect(texts.some((t) => t.startsWith('Area:'))).toBe(false)
   })
 
   // Review of #919: an anchored (bidirectional) label is fitted inside its
   // tile while an axis shows there, and not drawn once both are panned out.
-  test('a bidirectional label stays in its tile, or is culled with its axes', () => {
+  test('an anchored label stays in its tile, or is culled with its shape', () => {
     const bidi = (id: string, x: number, length: number): VectorAnnotation => ({
       ...ann(id, 'rectangle', { stats: { ...stats, length, shortLength: 2 } }),
       shape: {
@@ -364,13 +395,24 @@ describe('annotation label anchors', () => {
     })
     const saved = model.annotations
     // mm x is screen 110 + 10x: x = 9.9 is the tile's right edge, 60 is far past it.
-    model.annotations = [bidi('near', 9.9, 9), bidi('far', 60, 11)]
+    model.annotations = [
+      bidi('near', 9.9, 9),
+      bidi('far', 60, 11),
+      // An erased ROI's pieces flank the tile, none in it.
+      freehand('split', square(-60, 0, 2), square(60, 0, 2)),
+      // 40 characters at 16.8 px are 336 px: shrunk into the 200 px tile.
+      freehand('w'.repeat(40), square(0, 0, 2)),
+    ]
     try {
       const texts = draw()
       const near = texts.find((t) => t.str.startsWith('L: 9.0'))
       expect(near).toBeDefined()
       expect(near?.x).toBeLessThanOrEqual(210)
       expect(texts.some((t) => t.str.startsWith('L: 11.0'))).toBe(false)
+      // A closed shape's label is culled with its outline too.
+      expect(texts.some((t) => t.str === 'split')).toBe(false)
+      const wide = texts.find((t) => t.str === 'w'.repeat(40))
+      expect(wide?.scale).toBeCloseTo((0.7 * 200) / (336 + 2 * 0.3 * 16.8))
     } finally {
       model.annotations = saved
     }

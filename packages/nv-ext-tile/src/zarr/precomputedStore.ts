@@ -367,15 +367,23 @@ export function precomputedStore(
         ? stored
         : await decodeJpeg(stored, size[0] * size[1] * size[2], channels)
     // Some writers store raw chunks gzipped without Content-Encoding (Neuroglancer
-    // sniffs the magic). Raw voxels of the right size may start with it too.
+    // sniffs the magic). Raw voxels may start with it too, and a small gzip can
+    // match the voxel size: keep the inflated bytes at the right size, or when
+    // the stored ones are not. Sharded chunks are already decoded.
     if (
       s.encoding === 'raw' &&
       !s.sharding &&
-      bytes.byteLength !== expected &&
       bytes[0] === 0x1f &&
-      bytes[1] === 0x8b
-    )
-      bytes = await gunzip(bytes)
+      bytes[1] === 0x8b &&
+      bytes[2] === 0x08
+    ) {
+      const inflated = await gunzip(bytes).catch(() => null)
+      if (
+        inflated &&
+        (inflated.byteLength === expected || bytes.byteLength !== expected)
+      )
+        bytes = inflated
+    }
     if (bytes.byteLength !== expected)
       throw new Error(
         `Precomputed: ${s.key} chunk ${name} is ${bytes.byteLength} bytes`,

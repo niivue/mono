@@ -275,15 +275,20 @@ describe('openOmeZarr level selection', () => {
         }),
     )
     await expect(outage.get('/zarr.json')).rejects.toThrow()
-    // S3 answers a missing key 403; elsewhere a 403 is a denial.
-    const s3Error = (code: string) => async () =>
-      new Response(`<Error><Code>${code}</Code></Error>`, { status: 403 })
-    const denied = s3Error('AccessDenied')
+    // S3 answers an anonymous missing key 403 (HEAD has no body); a
+    // credentialed 403, or another host's, is a denial.
+    const denied = async () => new Response(null, { status: 403 })
     const s3 = 'https://b.s3.us-east-1.amazonaws.com/v'
-    expect(await omeZarrFetchStore(s3, denied).get('/0/0.0.0')).toBeUndefined()
-    const expired = omeZarrFetchStore(s3, s3Error('ExpiredToken'))
-    await expect(expired.get('/0/0.0.0')).rejects.toThrow()
-    const gcs = omeZarrFetchStore('https://storage.googleapis.com/b/v', denied)
+    const anon = omeZarrFetchStore(s3, denied, true)
+    expect(await anon.get('/0/0.0.0')).toBeUndefined()
+    await expect(
+      omeZarrFetchStore(s3, denied).get('/0/0.0.0'),
+    ).rejects.toThrow()
+    const gcs = omeZarrFetchStore(
+      'https://storage.googleapis.com/b/v',
+      denied,
+      true,
+    )
     await expect(gcs.get('/0/0.0.0')).rejects.toThrow()
   })
 

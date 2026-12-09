@@ -394,10 +394,12 @@ const S3_HOST = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/
  * chunk reads are sent `cache: 'no-store'`: Chromium's HTTP cache served
  * truncated 206 bodies to concurrent identical Range reads of a v3 shard;
  * whole-chunk reads (an unsharded store) and metadata keep the HTTP cache.
+ * `anonymous` (no caller credentials) reads an S3 403 as a missing key.
  */
 export function omeZarrFetchStore(
   url: string,
   fetchImpl?: ZarrFetch,
+  anonymous = !fetchImpl,
 ): zarr.AsyncReadable & {
   getRange: NonNullable<zarr.AsyncReadable['getRange']>
 } {
@@ -415,15 +417,13 @@ export function omeZarrFetchStore(
           signal: request.signal,
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
-        // S3 answers a missing key 403 AccessDenied to anonymous readers when
-        // listing is off; other S3 codes (expired token, bad signature) and
-        // other hosts (GCS included) still throw, so they are not cached as absent.
-        // Metadata too: opening an unknown version probes zarr.json before .zgroup.
-        if (response.status === 403 && S3_HOST.test(request.url)) {
-          const body = await response.text()
-          if (body.includes('<Code>AccessDenied</Code>'))
-            return new Response(null, { status: 404 })
-          return new Response(body, response)
+        // S3 answers a missing key 403 to anonymous readers when listing is off
+        // (HEAD included, with no body). A credentialed 403 may be a policy
+        // denial, and other hosts' (GCS included) are: those throw, so they are
+        // not cached as absent. Metadata too: an unknown version probes zarr.json.
+        if (anonymous && response.status === 403 && S3_HOST.test(request.url)) {
+          await response.body?.cancel()
+          return new Response(null, { status: 404 })
         }
         // Only a success: an HTML error page (502, 429, 403) must still throw.
         const type = response.headers.get('content-type')?.toLowerCase()

@@ -204,10 +204,11 @@ export class DziSource implements SlideTileSource {
       // to other writers: on a 404 try the other spelling, and keep the one that works.
       const alt = this.altSuffix
       if (response.status === 404 && alt) {
+        await response.body?.cancel()
         const altResponse = await fetch(tileUrl(alt), { signal })
-        if (altResponse.status !== 404) this.altSuffix = null
+        // Only a success settles the spelling: a 404 or transient error proves nothing.
         if (altResponse.ok) {
-          await response.body?.cancel()
+          this.altSuffix = null
           ;[this.tileSuffix, url, response] = [alt, tileUrl(alt), altResponse]
         } else await altResponse.body?.cancel()
       }

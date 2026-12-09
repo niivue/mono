@@ -197,4 +197,41 @@ describe('DziSource.fromUrl', () => {
     )
     expect(canceled).toBe(2)
   })
+
+  test('a failed .jpeg fetch keeps the fallback and releases the .jpg body', async () => {
+    let canceled = 0
+    const replies: (() => Response)[] = [
+      () => new Response(DZI_XML),
+      () =>
+        new Response(new ReadableStream({ cancel: () => void canceled++ }), {
+          status: 404,
+        }),
+      () => {
+        throw new TypeError('network failed')
+      },
+      () => new Response(null, { status: 404 }),
+      () => new Response(null, { status: 500 }),
+      () => new Response(null, { status: 404 }),
+      () => new Response(new Uint8Array([1])),
+    ]
+    globalThis.fetch = mock(async () => {
+      const reply = replies.shift()
+      if (!reply) throw new Error('unexpected fetch')
+      return reply()
+    }) as unknown as typeof fetch
+    const source = await DziSource.fromUrl('https://example.org/i.dzi')
+    const level = source.manifest.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no tile')
+    await expect(source.fetchTileBytes(level, tile, 'L0')).rejects.toThrow(
+      'network failed',
+    )
+    expect(canceled).toBe(1)
+    await expect(source.fetchTileBytes(level, tile, 'L0')).rejects.toThrow(
+      'HTTP 404',
+    )
+    expect(await source.fetchTileBytes(level, tile, 'L0')).toEqual(
+      new Uint8Array([1]),
+    )
+  })
 })

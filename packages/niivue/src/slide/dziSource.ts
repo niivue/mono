@@ -129,7 +129,7 @@ export class DziSource implements SlideTileSource {
   private host: SlideSourceHost | null = null
   private readonly tilesBase: string
   private tileSuffix: string // ".jpg" plus the descriptor's query
-  // The other JPEG spelling, tried once on a 404, then null.
+  // The other JPEG spelling, tried on each 404 until one succeeds, then null.
   private altSuffix: string | null
   private readonly overlap: number
   private readonly dziLevelForIndex: number[]

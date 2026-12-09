@@ -340,6 +340,29 @@ test('a cancelled resize records no undo step', () => {
     at('pointerup', 60)
     expect(nv.annotations[0]?.shape).not.toEqual(shape)
     expect(nv.annotationUndoTop).toBeUndefined()
+    // A release past the last pointermove is applied.
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [3, 3, 0]
+    at('pointermove', 55)
+    const moved = structuredClone(nv.annotations[0]?.shape)
+    point = [1, 1, 0]
+    at('pointerup', 58)
+    const released = structuredClone(nv.annotations[0]?.shape)
+    expect(released).not.toEqual(moved)
+    // A drag back to where it began records nothing, so redo survives.
+    nv.annotationUndo()
+    point = [4, 4, 0]
+    select()
+    at('pointerdown')
+    point = [2, 2, 0]
+    at('pointermove', 60)
+    point = [4, 4, 0]
+    at('pointermove', 50)
+    at('pointerup', 50)
+    nv.annotationRedo()
+    expect(nv.annotations[0]?.shape).toEqual(released)
   } finally {
     pick.mockRestore()
     globalThis.window = savedWindow

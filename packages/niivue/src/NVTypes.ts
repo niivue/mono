@@ -2207,7 +2207,10 @@ export type AnnotationScreenShape = {
   /** Unit label of `length` (e.g. 'mm', 'um', 'm'); absent means mm. */
   unit?: string
   style: AnnotationStyle
-  /** Stats label text lines + canvas-px anchor + alignment, for measure tools. */
+  /**
+   * Label text lines + canvas-px anchor + alignment. A closed shape's hangs
+   * below its outline (anchor [0.5, 0]), fitted into its tile when drawn.
+   */
   label?: {
     lines: string[]
     x: number

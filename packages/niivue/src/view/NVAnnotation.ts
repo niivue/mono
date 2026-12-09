@@ -398,21 +398,24 @@ function arrowHead(
     })
 }
 
-/** Centre of the bottom edge of the polygons' bounding box, `gap` px below. */
-function belowBox(
+/** The polygons' bounding box [x0, y0, x1, y1]. */
+function polygonBounds(
   polygons: readonly { outer: readonly AnnotationPoint[] }[],
-  gap: number,
-): AnnotationPoint {
-  let minX = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
+): [number, number, number, number] {
+  const b: [number, number, number, number] = [
+    Infinity,
+    Infinity,
+    -Infinity,
+    -Infinity,
+  ]
   for (const { outer } of polygons)
     for (const p of outer) {
-      minX = Math.min(minX, p.x)
-      maxX = Math.max(maxX, p.x)
-      maxY = Math.max(maxY, p.y)
+      b[0] = Math.min(b[0], p.x)
+      b[1] = Math.min(b[1], p.y)
+      b[2] = Math.max(b[2], p.x)
+      b[3] = Math.max(b[3], p.y)
     }
-  return { x: (minX + maxX) / 2, y: maxY + gap }
+  return b
 }
 
 export function buildAnnotationRenderData(
@@ -522,17 +525,12 @@ export function buildAnnotationRenderData(
     }
     if (font && label) {
       const [sr, sg, sb] = stroke
-      let at: AnnotationPoint = shape.isClosed
-        ? belowBox(polygons, 4 * dpr)
-        : label
-      const left = !shape.isClosed && label.align === 'left'
-      // buildText anchors: a closed shape's label hangs below its box.
-      const [ax, ay] = label.anchor ?? [
-        left ? 0 : 0.5,
-        shape.isClosed ? 0 : left ? 0.5 : 1,
-      ]
-      // An anchored (bidirectional) label stays inside its tile while either
-      // axis shows there; panned out with its axes, it is not drawn.
+      let at: AnnotationPoint = label
+      const left = label.align === 'left'
+      const [ax, ay] = label.anchor ?? [left ? 0 : 0.5, left ? 0.5 : 1]
+      // An anchored (closed or bidirectional) label stays inside its tile while
+      // its shape shows there (a bidirectional's either axis); panned out, it is
+      // not drawn. Labels are not clipped per tile, so one could land on another.
       const t = screenSlices[shape.tileIndex ?? -1]?.leftTopWidthHeight
       const tile: [number, number, number, number] | null = t
         ? [t[0], t[1], t[0] + t[2], t[1] + t[3]]
@@ -543,12 +541,14 @@ export function buildAnnotationRenderData(
       const sizePx = along
         ? alongSizePx(model, font, dpr)
         : font.fontPx * BOXED_SCALE
-      if (label.anchor && tile && start && end && start2 && end2) {
-        if (
-          !segmentInBounds(start, end, tile) &&
-          !segmentInBounds(start2, end2, tile)
-        )
-          continue
+      if (label.anchor && tile) {
+        const [x0, y0, x1, y1] = polygonBounds(polygons)
+        const shown =
+          start && end && start2 && end2
+            ? segmentInBounds(start, end, tile) ||
+              segmentInBounds(start2, end2, tile)
+            : x0 <= tile[2] && x1 >= tile[0] && y0 <= tile[3] && y1 >= tile[1]
+        if (!shown) continue
         const text = label.lines.join('\n')
         at = fitLabel(
           at.x,
@@ -765,7 +765,17 @@ function projectAnnotations(
         shape.unit = cal?.lengthUnit ?? unit
       }
       const lines = annotationLabelLines(ann, unit, cal)
-      if (ann.shape && shape.start && shape.end && lines.length > 0) {
+      if (shape.isClosed && lines.length > 0) {
+        // Hangs below the outline's box (freehand included).
+        const [x0, , x1, y1] = polygonBounds(polygons)
+        shape.label = {
+          lines,
+          x: (x0 + x1) / 2,
+          y: y1 + 4 * dpr,
+          align: 'center',
+          anchor: [0.5, 0],
+        }
+      } else if (ann.shape && shape.start && shape.end && lines.length > 0) {
         if (isMeasureLine) {
           const mid = project(
             {
@@ -880,9 +890,6 @@ function projectAnnotations(
           )
           shape.label = { lines, x: right.x + 6, y: right.y, align: 'left' }
         }
-      } else if (!ann.shape && lines.length > 0) {
-        // Freehand has no box; as a closed shape its label hangs below its outline.
-        shape.label = { lines, x: 0, y: 0, align: 'center' }
       }
       shapes.push(shape)
     }

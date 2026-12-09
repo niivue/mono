@@ -174,10 +174,18 @@ describe('annotation label anchors', () => {
       (s) => s.id === 'r',
     )
     const bottom = Math.max(...(rect?.outer.map((p) => p.y) ?? []))
+    // Freehand has no shape box but labels below its outline too, where
+    // annotationScreenShapes reports it.
+    const free = draw().find((t) => t.str === 'free')
+    expect(free?.y).toBeGreaterThan(bottom)
+    const exposed = model._persistedAnnotationScreenShapes.find(
+      (s) => s.id === 'f',
+    )?.label
+    expect(free?.y).toBe(exposed?.y)
+    // Three boxed lines (16.8 px each, 0.3 padding) overflow the tile (y 120):
+    // lifted to end at its bottom, not spilt onto the tile below.
     const label = draw().find((t) => t.str.startsWith('Area:'))
-    expect(label?.y).toBeGreaterThan(bottom)
-    // Freehand has no shape box but labels below its outline too.
-    expect(draw().find((t) => t.str === 'free')?.y).toBeGreaterThan(bottom)
+    expect(label?.y).toBeCloseTo(120 - (3 * 1.2 + 0.3) * 16.8)
   })
 
   const drawAlong = (rulerFontSize = 0) => {
@@ -355,7 +363,7 @@ describe('annotation label anchors', () => {
 
   // Review of #919: an anchored (bidirectional) label is fitted inside its
   // tile while an axis shows there, and not drawn once both are panned out.
-  test('a bidirectional label stays in its tile, or is culled with its axes', () => {
+  test('an anchored label stays in its tile, or is culled with its shape', () => {
     const bidi = (id: string, x: number, length: number): VectorAnnotation => ({
       ...ann(id, 'rectangle', { stats: { ...stats, length, shortLength: 2 } }),
       shape: {
@@ -368,13 +376,23 @@ describe('annotation label anchors', () => {
     })
     const saved = model.annotations
     // mm x is screen 110 + 10x: x = 9.9 is the tile's right edge, 60 is far past it.
-    model.annotations = [bidi('near', 9.9, 9), bidi('far', 60, 11)]
+    model.annotations = [
+      bidi('near', 9.9, 9),
+      bidi('far', 60, 11),
+      ann('gone', 'rectangle', {
+        shape: undefined,
+        text: 'gone',
+        polygons: [{ outer: square(60, 0, 2), holes: [] }],
+      }),
+    ]
     try {
       const texts = draw()
       const near = texts.find((t) => t.str.startsWith('L: 9.0'))
       expect(near).toBeDefined()
       expect(near?.x).toBeLessThanOrEqual(210)
       expect(texts.some((t) => t.str.startsWith('L: 11.0'))).toBe(false)
+      // A closed shape's label is culled with its outline too.
+      expect(texts.some((t) => t.str === 'gone')).toBe(false)
     } finally {
       model.annotations = saved
     }

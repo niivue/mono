@@ -168,7 +168,7 @@ const DATASETS = {
   bigbrain: {
     label: 'BigBrain 20 um',
     zarrId: 'bigbrain-2015-8bit',
-    url: 'https://neuroglancer.humanbrainproject.eu/precomputed/BigBrainRelease.2015/8bit/',
+    url: 'https://data.niivue.com/precomputed/bigbrain-2015-8bit/',
     // Its voxels are RAS, which info cannot say.
     adapter: (store) =>
       precomputedStore(store, [

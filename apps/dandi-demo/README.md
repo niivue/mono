@@ -32,7 +32,7 @@ Options:
   per page in `localStorage`.
 - `?dataset=<key>` opens that Dandiset: `oct-small` (default, the 106 MB human
   brain OCT), `oct`, `neun`, `hipct` or `spim`; or `bigbrain`, not DANDI:
-  BigBrain 20 um as Neuroglancer Precomputed from EBRAINS (`adapter:
+  BigBrain 20 um as Neuroglancer Precomputed, an R2 copy of EBRAINS' (`adapter:
   precomputedStore`, reads on the main thread). It opens on the coronal
   sections with a `brightfield` colormap, clear on the white background so
   the 3D render shows tissue.

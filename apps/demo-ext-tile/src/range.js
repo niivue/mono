@@ -280,12 +280,13 @@ const OMEZARR_STORES = {
     'HOA Human Spleen N5 (uint16)',
   ),
   // Neuroglancer Precomputed (raw, unsharded), read through precomputedStore:
-  // BigBrain 8-bit, 20 um down to 1280 um. Its voxels are RAS (the layer's
+  // BigBrain 8-bit, 20 um down to 1280 um (an R2 copy of EBRAINS'
+  // BigBrainRelease.2015/8bit, same chunks). Its voxels are RAS (the layer's
   // transform.json is a positive-diagonal shift into BigBrain space), which
   // info cannot say.
   bigbrain_precomputed: {
-    id: '8bit',
-    base: 'https://neuroglancer.humanbrainproject.eu/precomputed/BigBrainRelease.2015/',
+    id: 'bigbrain-2015-8bit',
+    base: 'https://data.niivue.com/precomputed/',
     name: 'BigBrain Precomputed (uint8)',
     adapter: (store) =>
       precomputedStore(store, [

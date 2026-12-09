@@ -1,6 +1,6 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { log } from '@/logger'
-import type { NVImage } from '@/NVTypes'
+import type { NVImage, TypedVoxelArray } from '@/NVTypes'
 import {
   buildOrientUniforms,
   dimensionsMatch,
@@ -177,7 +177,8 @@ export type OrientTextureCache = {
   datatypeCode: number
   frame4D: number
   colormapKey: string
-  imageBuffer: ArrayBufferLike
+  /** The source view, not its buffer: two volumes can share one buffer. */
+  image: TypedVoxelArray
   /** `nvimage._dataVersion` the source texture was last uploaded from. */
   dataVersion: number
   pipelineType: string
@@ -421,7 +422,7 @@ export async function prepareOrientTextureCache(
     existingCache.datatypeCode === nvimage.hdr.datatypeCode &&
     existingCache.pipelineType === pipelineType &&
     existingCache.frame4D === frame4D &&
-    existingCache.imageBuffer === nvimage.img.buffer &&
+    existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
     dimensionsMatch(existingCache.dimsOut, dimsOut) &&
     existingCache.colormapKey === colormapKey &&
@@ -470,7 +471,7 @@ export async function prepareOrientTextureCache(
   // Record what was just uploaded NOW: the colormap uploads below await, and an
   // updateVolumeData landing in that gap bumps the version. Reading it after the
   // awaits would mark those newer voxels as uploaded when they are not.
-  const uploadedBuffer = nvimage.img.buffer
+  const uploadedImage = nvimage.img
   const uploadedVersion = nvimage._dataVersion ?? 0
   const uniformBuffer = device.createBuffer({
     size: ORIENT_UNIFORM_SIZE,
@@ -560,7 +561,7 @@ export async function prepareOrientTextureCache(
     datatypeCode: nvimage.hdr.datatypeCode,
     frame4D,
     colormapKey,
-    imageBuffer: uploadedBuffer,
+    image: uploadedImage,
     dataVersion: uploadedVersion,
     pipelineType,
     hasNegativeColormap,

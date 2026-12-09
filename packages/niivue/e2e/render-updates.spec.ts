@@ -83,7 +83,7 @@ const SCENES: Scene[] = [
         name: 'half',
         run: async ({ nv, view, check }) => {
           const renderer = view().volumeRenderer
-          const cache = renderer.overlayOrientCache
+          const cache = renderer.overlayOrientCaches[0]
           const update = renderer.updateVolume
           let backgroundPasses = 0
           renderer.updateVolume = (...a: unknown[]) => {
@@ -96,7 +96,10 @@ const SCENES: Scene[] = [
           await nv.updateVolumeData(1, half)
           renderer.updateVolume = update
           check(backgroundPasses === 0, `background passes ${backgroundPasses}`)
-          check(cache && renderer.overlayOrientCache === cache, 'cache kept')
+          check(
+            cache && renderer.overlayOrientCaches[0] === cache,
+            'cache kept',
+          )
         },
       },
     ],
@@ -215,13 +218,13 @@ const SCENES: Scene[] = [
           const bgCache = r.volumeOrientCache as Cache
           const bgVersion = bgCache?.dataVersion
           const bgData = (bg as { _dataVersion?: number })._dataVersion
-          const ovCache = r.overlayOrientCache as Cache
+          const ovCache = r.overlayOrientCaches[0] as Cache
           const ovSource = ovCache?.inputTexture ?? ovCache?.sourceTexture
           const img = ov.img as Img
           for (let i = 0; i < img.length; i++) if (i % 32 >= 16) img[i] = 0
           ov.isDirty = true
           await nv.setVolume(1, { opacity: 1 })
-          const ovAfter = r.overlayOrientCache as Cache
+          const ovAfter = r.overlayOrientCaches[0] as Cache
           check(ov.isDirty === false, 'flag cleared')
           check(
             ovCache &&
@@ -290,8 +293,68 @@ const SCENES: Scene[] = [
           )
           bg.isDirty = true
           await nv.applyVolumeTransform(1, still)
-          v.updateBindGroups = bind
           check(binds > 0, 'a dirty background takes the full path')
+          binds = 0
+          await nv.applyVolumeTransform(0, still)
+          v.updateBindGroups = bind
+          check(binds > 0, 'a moved background takes the full path')
+        },
+      },
+    ],
+  },
+  {
+    // Two overlays share one buffer through different views, with the same
+    // colormap and data version: the orient caches must key on the view, or
+    // hiding the first hands its voxels to the second. Moving one overlay
+    // re-orients both and re-blends without a full rebuild.
+    name: 'affine-overlays',
+    options: { sliceType: 0 },
+    setup: async ({ nv, p }) => {
+      const mask = { url: p.mask(), colormap: 'red', calMin: 0, calMax: 1 }
+      await nv.loadVolumes([{ url: p.anatomy() }, mask, { ...mask }])
+      const [, a, b] = nv.volumes
+      const n = (a.img as Img).length
+      const shared = new ArrayBuffer(2 * n)
+      const va = new Uint8Array(shared, 0, n)
+      const vb = new Uint8Array(shared, n, n)
+      va.set(a.img as Img)
+      vb.set(p.grid((x, y) => ((x >> 2) + (y >> 2)) % 2))
+      a.img = va
+      b.img = vb
+      a.isDirty = true
+      b.isDirty = true
+      await nv.updateGLVolume()
+    },
+    steps: [
+      {
+        name: 'moved',
+        run: async ({ nv, view, check }) => {
+          const v = view()
+          const bind = v.updateBindGroups
+          if (!bind) throw new Error('no updateBindGroups')
+          let binds = 0
+          v.updateBindGroups = (...a: unknown[]) => {
+            binds++
+            return bind.apply(v, a)
+          }
+          const first = v.volumeRenderer.overlayOrientCaches[0]
+          await nv.applyVolumeTransform(2, {
+            translation: [4, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          })
+          v.updateBindGroups = bind
+          check(binds === 0, `fast path ran ${binds} full binds`)
+          check(
+            !!first && v.volumeRenderer.overlayOrientCaches[0] === first,
+            'first overlay cache kept',
+          )
+        },
+      },
+      {
+        name: 'hidden',
+        run: async ({ nv }) => {
+          await nv.setVolume(1, { visible: false })
         },
       },
     ],
@@ -570,13 +633,13 @@ const SCENES: Scene[] = [
         run: async ({ nv, view, p, check }) => {
           const [bg, ov] = nv.volumes
           await nv.setModulationImage(ov.id, bg.id)
-          const cache = view().volumeRenderer.overlayOrientCache
+          const cache = view().volumeRenderer.overlayOrientCaches[0]
           await nv.updateVolumeData(
             0,
             p.grid((x, y) => (((x >> 2) + (y >> 2)) % 2 ? 200 : 60)),
           )
           check(
-            view().volumeRenderer.overlayOrientCache === cache,
+            view().volumeRenderer.overlayOrientCaches[0] === cache,
             'target cache kept',
           )
           const errors = (globalThis as unknown as Stash).__e2e.errors

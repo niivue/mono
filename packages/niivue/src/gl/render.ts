@@ -289,7 +289,8 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // texture's size, so the renderer tracks it for the volumeTexDimsFull
   // uniform on non-chunked draws and depth picks.
   private _activeDims: Vec3f = [0, 0, 0]
-  private overlayOrientCache: orientOverlay.OverlayTextureCache | null = null
+  // One per resliced overlay, in draw order; null for an RGBA one.
+  private overlayOrientCaches: (orientOverlay.OverlayTextureCache | null)[] = []
   private volumeOrientCache: orientOverlay.OverlayTextureCache | null = null
   // RGB/RGBA volumes skip the orient pass, so their textures are kept here
   // instead, and new voxels are written into them in place.
@@ -952,10 +953,10 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   /**
    * Re-fuse stack chunks whose bricks or blend modes changed until `deadline`
    * (at least one per pump), on the GPU (blendOverlaysGL, as WebGPU's
-   * blendOverlaysGPU), with the overlay modes the whole-volume stack uses; a
-   * context without float render targets (WebGL2 does not require them; the
-   * cinematic pass is the other optional user) reads back and blends on the
-   * CPU. A fused chunk costs one RGBA8 brick (texDims x 4 bytes), outside the
+   * blendOverlaysGPU), with the overlay modes the whole-volume stack uses;
+   * past eight channels a context without float render targets (WebGL2 does
+   * not require them; the cinematic pass is the other optional user) reads
+   * back and blends on the CPU. A fused chunk costs one RGBA8 brick (texDims x 4 bytes), outside the
    * residency budget. Returns whether any chunk changed.
    */
   protected async _fuseStackChunks(deadline: number): Promise<boolean> {
@@ -1217,15 +1218,13 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     // Upload standard overlays
     if (inMem.length === 0) {
       this.clearOverlay(gl)
-    } else if (inMem.length === 1) {
+    } else {
       const vol = inMem[0]
-      const mtx = NVTransforms.calculateOverlayTransformMatrix(baseVol, vol)
       this.deleteNonCachedOverlayTexture(gl)
-      if (isRgbaDatatype(vol.hdr.datatypeCode)) {
+      if (inMem.length === 1 && isRgbaDatatype(vol.hdr.datatypeCode)) {
         // Like the background: rewritten only when its voxels changed, or
         // after background masking edited it (maskOverlayByBackground).
-        orientOverlay.destroyOverlayTextureCache(gl, this.overlayOrientCache)
-        this.overlayOrientCache = null
+        this._destroyOverlayOrientCaches(gl)
         this.overlayRgbaCache = orientOverlay.prepareRGBATextureCache(
           gl,
           vol,
@@ -1236,99 +1235,121 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       }
       orientOverlay.destroyRGBATextureCache(gl, this.overlayRgbaCache)
       this.overlayRgbaCache = null
-      this.overlayOrientCache = orientOverlay.prepareOverlayTextureCache(
-        gl,
-        vol,
-        baseVol,
-        mtx as Float32Array,
-        vol.opacity ?? 1,
-        this.overlayOrientCache,
-        buildModulationParams(vol, baseVol, [baseVol, ...overlayVols]),
-        this.overlayKeepsColormapAlpha,
-      )
-      this.overlayTexture = this.overlayOrientCache.outputTexture
-      gl.bindTexture(gl.TEXTURE_3D, null)
-    } else if (inMem.length > 1) {
-      this.deleteNonCachedOverlayTexture(gl)
-      orientOverlay.destroyOverlayTextureCache(gl, this.overlayOrientCache)
-      this.overlayOrientCache = null
-      orientOverlay.destroyRGBATextureCache(gl, this.overlayRgbaCache)
-      this.overlayRgbaCache = null
-      const overlayData: Uint8Array[] = []
-      for (const vol of inMem) {
-        const mtx = NVTransforms.calculateOverlayTransformMatrix(baseVol, vol)
-        const tex = orientOverlay.overlay2Texture(
-          gl,
-          vol,
-          baseVol,
-          mtx as Float32Array,
-          vol.opacity ?? 1,
-          undefined,
-          buildModulationParams(vol, baseVol, [baseVol, ...overlayVols]),
-          null,
-          this.overlayKeepsColormapAlpha,
-        )
-        const data = orientOverlay.readTexture3D(gl, tex, dimsOut)
-        gl.deleteTexture(tex)
-        overlayData.push(data)
-      }
-      const blended = blendOverlayData(
-        overlayData,
-        dimsOut,
-        this.overlayAlphaBlend,
-        this.overlayColorBlend,
-      )
-      this.deleteNonCachedOverlayTexture(gl)
-      this.overlayTexture = gl.createTexture()
-      if (!this.overlayTexture) return
-      gl.bindTexture(gl.TEXTURE_3D, this.overlayTexture)
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-      gl.texImage3D(
-        gl.TEXTURE_3D,
-        0,
-        gl.RGBA8,
-        dimsOut[0],
-        dimsOut[1],
-        dimsOut[2],
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        blended,
-      )
-      gl.bindTexture(gl.TEXTURE_3D, null)
+      this._orientOverlays(gl, baseVol, inMem, overlayVols)
     }
   }
 
-  updateAffineOverlay(
+  /**
+   * Reslice `vols` onto the base grid through their kept orient caches (the
+   * voxels stay uploaded, so each is one pass) and, for 2+, blend them on the
+   * GPU into overlayTexture. RGBA overlays (no orient pass) and channel-stack
+   * channels get a one-shot texture each instead.
+   */
+  private _orientOverlays(
     gl: WebGL2RenderingContext,
     baseVol: NVImage,
-    overlayVol: NVImage,
-  ): boolean {
-    if (!this.isReady || !this.overlayOrientCache) return false
-    if (!baseVol.dimsRAS || isPaqd(overlayVol.hdr)) return false
-    if (isRgbaDatatype(overlayVol.hdr.datatypeCode)) {
-      return false
+    vols: NVImage[],
+    overlayVols: NVImage[],
+  ): void {
+    const caches = this.overlayOrientCaches
+    for (const c of caches.splice(vols.length))
+      orientOverlay.destroyOverlayTextureCache(gl, c)
+    const temps: WebGLTexture[] = []
+    const textures: WebGLTexture[] = []
+    for (const [i, vol] of vols.entries()) {
+      const mtx = NVTransforms.calculateOverlayTransformMatrix(
+        baseVol,
+        vol,
+      ) as Float32Array
+      const mod = buildModulationParams(vol, baseVol, [baseVol, ...overlayVols])
+      // A channel stack never takes the affine fast path: a one-shot texture
+      // frees each channel's source once its colours are written.
+      if (
+        isRgbaDatatype(vol.hdr.datatypeCode) ||
+        this.overlayKeepsColormapAlpha
+      ) {
+        orientOverlay.destroyOverlayTextureCache(gl, caches[i] ?? null)
+        caches[i] = null
+        const t = orientOverlay.overlay2Texture(
+          gl,
+          vol,
+          baseVol,
+          mtx,
+          vol.opacity ?? 1,
+          undefined,
+          mod,
+          null,
+          this.overlayKeepsColormapAlpha,
+        )
+        temps.push(t)
+        textures.push(t)
+        continue
+      }
+      const cache = orientOverlay.prepareOverlayTextureCache(
+        gl,
+        vol,
+        baseVol,
+        mtx,
+        vol.opacity ?? 1,
+        caches[i] ?? null,
+        mod,
+        this.overlayKeepsColormapAlpha,
+      )
+      caches[i] = cache
+      textures.push(cache.outputTexture)
     }
-    const mtx = NVTransforms.calculateOverlayTransformMatrix(
-      baseVol,
-      overlayVol,
-    )
-    this.overlayOrientCache = orientOverlay.prepareOverlayTextureCache(
-      gl,
-      overlayVol,
-      baseVol,
-      mtx as Float32Array,
-      overlayVol.opacity ?? 1,
-      this.overlayOrientCache,
-      buildModulationParams(overlayVol, baseVol, [baseVol, overlayVol]),
-      this.overlayKeepsColormapAlpha,
-    )
-    this.overlayTexture = this.overlayOrientCache.outputTexture
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    if (vols.length === 1) {
+      this.overlayTexture = textures[0]
+      return
+    }
+    const [, w, h, d] = baseVol.dimsRAS as number[]
+    const dims = [w, h, d]
+    this.overlayTexture =
+      blendOverlaysGL(
+        gl,
+        textures,
+        dims,
+        this.overlayAlphaBlend,
+        this.overlayColorBlend,
+      ) ??
+      this._createOverlayChunkTexture(
+        gl,
+        blendOverlayData(
+          textures.map((t) => orientOverlay.readTexture3D(gl, t, dims)),
+          dims,
+          this.overlayAlphaBlend,
+          this.overlayColorBlend,
+        ),
+        dims,
+      )
+    for (const t of temps) gl.deleteTexture(t)
+  }
+
+  private _destroyOverlayOrientCaches(gl: WebGL2RenderingContext): void {
+    for (const c of this.overlayOrientCaches)
+      orientOverlay.destroyOverlayTextureCache(gl, c)
+    this.overlayOrientCaches = []
+  }
+
+  /**
+   * Re-orient and re-blend the overlays after an affine change, reusing their
+   * uploaded voxels. False unless the last full update left one orient cache
+   * per overlay: rebuild then.
+   */
+  updateAffineOverlays(
+    gl: WebGL2RenderingContext,
+    baseVol: NVImage,
+    vols: NVImage[],
+    overlayVols: NVImage[],
+  ): boolean {
+    const caches = this.overlayOrientCaches
+    // Chunked, streamed and RGBA overlays leave no cache in their slot.
+    if (!this.isReady || !baseVol.dimsRAS) return false
+    if (caches.length !== vols.length || caches.includes(null)) return false
+    if (vols.some((v) => isPaqd(v.hdr))) return false
+    this.deleteNonCachedOverlayTexture(gl)
+    this._orientOverlays(gl, baseVol, vols, overlayVols)
     return true
   }
 
@@ -1379,7 +1400,9 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   private deleteNonCachedOverlayTexture(gl: WebGL2RenderingContext): void {
     if (
       this.overlayTexture &&
-      this.overlayTexture !== this.overlayOrientCache?.outputTexture &&
+      !this.overlayOrientCaches.some(
+        (c) => c?.outputTexture === this.overlayTexture,
+      ) &&
       this.overlayTexture !== this.overlayRgbaCache?.texture
     ) {
       gl.deleteTexture(this.overlayTexture)
@@ -1389,8 +1412,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
 
   clearOverlay(gl: WebGL2RenderingContext): void {
     this.deleteNonCachedOverlayTexture(gl)
-    orientOverlay.destroyOverlayTextureCache(gl, this.overlayOrientCache)
-    this.overlayOrientCache = null
+    this._destroyOverlayOrientCaches(gl)
     orientOverlay.destroyRGBATextureCache(gl, this.overlayRgbaCache)
     this.overlayRgbaCache = null
     this._destroyOverlayChunks(gl)
@@ -1475,8 +1497,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   ): void {
     // Chunked overlay path: drop the single-texture representation.
     this.deleteNonCachedOverlayTexture(gl)
-    orientOverlay.destroyOverlayTextureCache(gl, this.overlayOrientCache)
-    this.overlayOrientCache = null
+    this._destroyOverlayOrientCaches(gl)
     orientOverlay.destroyRGBATextureCache(gl, this.overlayRgbaCache)
     this.overlayRgbaCache = null
     this._destroyOverlayChunks(gl)

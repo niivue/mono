@@ -134,7 +134,7 @@ type SceneView = {
   volumeRenderer: {
     volumeGradientTexture: unknown
     volumeOrientCache: unknown
-    overlayOrientCache: unknown
+    overlayOrientCaches: unknown[]
     volumeRgbaCache: { texture: unknown } | null
     overlayRgbaCache: { texture: unknown } | null
     volumeTexture: unknown

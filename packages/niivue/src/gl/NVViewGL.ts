@@ -597,17 +597,19 @@ export default class NVGlview {
     const gl = this.gl
     if (!gl) return false
     const vols = this.model.getVolumes()
-    if (vols.length !== 2) return false
+    if (vols.length < 2 || this._isChannelStack(vols)) return false
     if (this.model.volume.isBackgroundMasking) return false
     // A modulated background's prepass bakes the modulator matrix; the fast path
     // only rebuilds the overlay prepass, so it would leave that matrix stale.
     if (vols[0].modulationImage) return false
-    const overlay = vols[1]
-    if (!isVolumeDrawn(overlay)) return false
-    const handled = this.volumeRenderer.updateAffineOverlay(
+    const overlayVols = vols.slice(1)
+    const drawn = overlayVols.filter(isVolumeDrawn)
+    if (drawn.length === 0) return false
+    const handled = this.volumeRenderer.updateAffineOverlays(
       gl,
       vols[0],
-      overlay,
+      drawn,
+      overlayVols,
     )
     if (handled) this._cinematicOverlayVersion++
     return handled

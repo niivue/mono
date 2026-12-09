@@ -312,9 +312,12 @@ arrays are derived (never serialized).
   exponent. An in-place edit reported through `updateVolumeData` or the
   modulator's `isDirty` bumps the version and invalidates it; an unreported
   in-place mutation of `mod.img` is invisible.
-- **Affine fast path** (`updateAffineOverlays`, 2-volume case) bails to a full
-  update when `vols[0].modulationImage` is set — otherwise a modulated
-  background's baked modulator matrix would go stale on an overlay affine change.
+- **Affine fast path** (`updateAffineOverlays`, any overlay count) re-runs each
+  overlay's kept orient cache (`overlayOrientCaches`, one per resliced overlay)
+  and re-blends, leaving the background alone. It bails to a full update when
+  `vols[0].modulationImage` is set (a modulated background's baked modulator
+  matrix would go stale), and for RGBA, PAQD, streamed or chunked overlays,
+  channel stacks, background masking and a moved background.
 - **NVD volume order** is preserved by reconstructing volumes sequentially
   (`addVolume` pushes on async-prepare completion; a parallel restore would
   reorder background vs overlays).
@@ -323,9 +326,10 @@ arrays are derived (never serialized).
 
 With 2+ overlays, `volumeOverlayAlphaBlend` (`OVERLAY_ALPHA_BLEND`) and
 `volumeOverlayColorBlend` (`OVERLAY_COLOR_BLEND`) set how they combine before
-compositing over the background. GL blends on the CPU (`volume/overlayBlend.ts`
-`blendOverlayData`); WebGPU in a compute pass (`wgpu/orient.ts`
-`blendOverlaysGPU`, mode via override constants). Colour `OVER` composites
+compositing over the background. GL blends in fragment passes (`gl/blendOverlays.ts`
+`blendOverlaysGL`; the CPU `volume/overlayBlend.ts` `blendOverlayData` only
+for more than eight overlays without float render targets); WebGPU in a compute pass
+(`wgpu/blendOverlays.ts` `blendOverlaysGPU`, mode via override constants). Colour `OVER` composites
 in volume order (later overlays on top); colour `MAX` keeps the per-component
 max of the premultiplied colours; every mode but `OVER` is commutative.
 `volumeIsChannelStack` blends volumes[0] in as one more overlay (both views'
@@ -337,7 +341,7 @@ streamed (`chunkSource`): then both renderers fuse each base chunk's drawn
 bricks in the upload pump (`view/chunkStackFuse.ts` `pump`; GL
 `blendOverlaysGL` in `gl/blendOverlays.ts`, WebGPU `blendOverlaysGPU` in
 `wgpu/blendOverlays.ts`, the same accumulate-then-normalise passes; GL reads
-back and `blendOverlayData`s only without float render targets) into the
+back and `blendOverlayData`s only for more than eight channels without float render targets) into the
 overlay slot (`e2e/render-streamed.spec.ts`). A chunk fuses once all its drawn
 channels' bricks are resident, keeps its old fused texture until the new one
 lands, follows its brick region across plan swaps, re-fuses when a blend mode
@@ -375,3 +379,8 @@ pipelines (alpha x colour).
   `vox.stats-multi.html` in all six then-existing mode pairs), with colour
   `OVER` 2026-10-23, and with colour `MAX` on overlapping channels (z1)
   2026-10-23.
+- Up to eight overlays blend in one fused pass on both backends (`blendFused`:
+  accumulators in registers, one dispatch, or one draw per z slice); more use
+  the accumulate passes above. `check-blend-wgsl.mjs` runs only the accumulate
+  shaders; the fused ones matched rc.276 pixel for pixel in all 12 mode pairs
+  on Metal (2026-12-09).

@@ -1,3 +1,14 @@
+## 1.0.0-rc.254 (2026-12-09)
+
+### Features
+
+- close out Neuroglancer Precomputed support ([1f33076f](https://github.com/niivue/mono/commit/1f33076f))
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.253 (2026-12-05)
 
 ### Fixes

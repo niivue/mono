@@ -1,3 +1,28 @@
+## 1.0.0-rc.277 (2026-12-09)
+
+### Features
+
+- close out Neuroglancer Precomputed support ([1f33076f](https://github.com/niivue/mono/commit/1f33076f))
+
+### Fixes
+
+- **niivue:** slide channel panel reads a late map and window ([df1c609e](https://github.com/niivue/mono/commit/df1c609e))
+- **niivue:** a blank slide window box restores the source window ([89f2a9fd](https://github.com/niivue/mono/commit/89f2a9fd))
+- **niivue:** PR #957 audit rounds for annotation edit drags ([#957](https://github.com/niivue/mono/issues/957))
+- **niivue:** a drag ended after clearAnnotationHistory records no step ([b1bca44f](https://github.com/niivue/mono/commit/b1bca44f))
+- **niivue:** undoing a resize keeps API edits made mid-drag ([ae3eb46f](https://github.com/niivue/mono/commit/ae3eb46f))
+- **niivue:** a cancelled edit drag keeps API edits made mid-drag ([#957](https://github.com/niivue/mono/issues/957))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.254
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.276 (2026-12-09)
 
 ### Fixes

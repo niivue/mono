@@ -49,6 +49,7 @@ viewers inside large analysis suites and data platforms.
 - [MPAT](https://github.com/rokemlab/MPAT) Markov probabilistic absorbing tractography
 - [MRForge](https://github.com/behramsalar/MRForge) guides researchers through MRI and fMRI analysis with locally installed tools such as FSL
 - [MRI Brain Atlas](https://mribrainatlas.com/) interactive neuroanatomy teaching atlas on a T1-weighted MRI with FastSurfer and FreeSurfer labels
+- [MRLatte](https://github.com/cogneuro-rgb/MRLatte) desktop neuroimaging viewer and clinical analysis dashboard (lesion quantification, tract dissection, reports), built on NiiVue and Electron
 - [MuscleMap](https://musclemap.neurodesk.org/) whole-body muscle MRI segmentation in your browser
 - [neurodesk](https://www.neurodesk.org/) browser-based [QSMxT quantitative susceptibility mapping](https://github.com/QSMxT/QSMxT-UI)
 - [Neurodesk WebApps](https://webapps.neurodesk.org/) browser-based neuroimaging applications

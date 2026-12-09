@@ -357,7 +357,6 @@ export async function blendOverlaysGPU(
   colorBlend: number,
   weights: readonly number[] = [],
 ): Promise<GPUTexture> {
-  const [w, h, d] = dimsOut
   ;[alphaBlend, colorBlend] = blendModes(alphaBlend, colorBlend)
   if (overlayTextures.length <= FUSED_MAX)
     return blendFused(
@@ -368,6 +367,7 @@ export async function blendOverlaysGPU(
       colorBlend,
       weights,
     )
+  const [w, h, d] = dimsOut
   const cache = ensureBlendPipelines(device, alphaBlend, colorBlend)
   const outputTex = device.createTexture({
     size: dimsOut,

@@ -326,10 +326,11 @@ arrays are derived (never serialized).
 
 With 2+ overlays, `volumeOverlayAlphaBlend` (`OVERLAY_ALPHA_BLEND`) and
 `volumeOverlayColorBlend` (`OVERLAY_COLOR_BLEND`) set how they combine before
-compositing over the background. GL blends in fragment passes (`gl/blendOverlays.ts`
-`blendOverlaysGL`; the CPU `volume/overlayBlend.ts` `blendOverlayData` only
-for more than eight overlays without float render targets); WebGPU in a compute pass
-(`wgpu/blendOverlays.ts` `blendOverlaysGPU`, mode via override constants). Colour `OVER` composites
+compositing over the background. GL blends in fragment passes
+(`gl/blendOverlays.ts` `blendOverlaysGL`; the CPU `volume/overlayBlend.ts`
+`blendOverlayData` only for more than eight overlays without float render
+targets); WebGPU in a compute pass (`wgpu/blendOverlays.ts`
+`blendOverlaysGPU`, mode via override constants). Colour `OVER` composites
 in volume order (later overlays on top); colour `MAX` keeps the per-component
 max of the premultiplied colours; every mode but `OVER` is commutative.
 `volumeIsChannelStack` blends volumes[0] in as one more overlay (both views'
@@ -340,9 +341,9 @@ multi-instance mode, and while volumes[0] is chunked unless every volume is
 streamed (`chunkSource`): then both renderers fuse each base chunk's drawn
 bricks in the upload pump (`view/chunkStackFuse.ts` `pump`; GL
 `blendOverlaysGL` in `gl/blendOverlays.ts`, WebGPU `blendOverlaysGPU` in
-`wgpu/blendOverlays.ts`, the same accumulate-then-normalise passes; GL reads
-back and `blendOverlayData`s only for more than eight channels without float render targets) into the
-overlay slot (`e2e/render-streamed.spec.ts`). A chunk fuses once all its drawn
+`wgpu/blendOverlays.ts`, the same blend paths; GL reads back and
+`blendOverlayData`s only for more than eight channels without float render
+targets) into the overlay slot (`e2e/render-streamed.spec.ts`). A chunk fuses once all its drawn
 channels' bricks are resident, keeps its old fused texture until the new one
 lands, follows its brick region across plan swaps, re-fuses when a blend mode
 changes, and never draws under another source generation (a frame switch), so
@@ -365,13 +366,13 @@ Setters rebuild via `updateGLVolume`. For self-modulated fraction maps (`vox.tis
 `calMin` 0: the alpha weight is `(f-calMin)/(calMax-calMin)`, so a nonzero
 `calMin` breaks alpha == fraction and ADDITIVE no longer sums to 1.
 Unknown mode values fall back to MAX / ADDITIVE on both backends. The WebGPU
-pass runs in z-slabs sized so the 24 B/voxel f32 accumulator fits
+accumulate pass runs in z-slabs sized so the 24 B/voxel f32 accumulator fits
 min(`maxStorageBufferBindingSize`, `maxBufferSize`); typical volumes and chunks
 are one slab. The chunking threshold is capped at floor(sqrt(that min / 24)) so
 one z-slice always fits (2364 at 128 MiB, above the usual 2048 3D limit). Its
 per-device pipeline cache holds at most four accumulate pipelines (keyed by
-colour mode, the only override that shader reads) and twelve normalise
-pipelines (alpha x colour).
+colour mode, the only override that shader reads) and twelve normalise and
+twelve fused pipelines (alpha x colour).
 - `bun packages/niivue/scripts/check-blend-wgsl.mjs` compiles and runs the blend
   WGSL in system Chrome across all 12 modes, two slabs and four overlay orders,
   compares each result with the CPU `blendOverlayData` (tolerance 1) and exits 1

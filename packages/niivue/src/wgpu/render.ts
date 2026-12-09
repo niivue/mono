@@ -1390,8 +1390,8 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   /**
    * Reslice `vols` onto the base grid through their kept orient caches (the
    * voxels stay uploaded, so each is one dispatch) and, for 2+, blend them
-   * into overlayTexture. RGBA overlays (no orient pass) and channel-stack
-   * channels get a one-shot texture each instead.
+   * into overlayTexture. RGBA overlays (no orient pass) and the channels of
+   * a stack drawing several get a one-shot texture each instead.
    */
   private async _orientOverlays(
     device: GPUDevice,
@@ -1410,11 +1410,13 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         vol,
       ) as Float32Array
       const mod = buildModulationParams(vol, baseVol, [baseVol, ...overlayVols])
-      // A channel stack never takes the affine fast path: a one-shot texture
-      // frees each channel's source once its colours are written.
+      // A channel stack never takes the affine fast path: with several drawn
+      // channels a one-shot texture frees each source once its colours are
+      // written; a lone channel keeps its cache so a window change re-orients
+      // without re-uploading.
       if (
         isRgbaDatatype(vol.hdr.datatypeCode) ||
-        this.overlayKeepsColormapAlpha
+        (this.overlayKeepsColormapAlpha && vols.length > 1)
       ) {
         orient.destroyOrientTextureCache(caches[i] ?? null)
         caches[i] = null
@@ -1498,7 +1500,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     overlayVols: NVImage[],
   ): Promise<boolean> {
     const caches = this.overlayOrientCaches
-    // Chunked, streamed and RGBA overlays leave no cache in their slot.
+    // Chunked, streamed, RGBA and multi-channel stack overlays keep no cache.
     if (!this.isReady || !baseVol.dimsRAS) return false
     if (caches.length !== vols.length || caches.includes(null)) return false
     if (vols.some((v) => isPaqd(v.hdr))) return false

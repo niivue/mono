@@ -269,7 +269,7 @@ const SCENES: Scene[] = [
       {
         // An affine-only update takes the overlay-only fast path when
         // nothing is dirty, and rebuilds (so the edit shows) when the
-        // background is.
+        // background is dirty or moved.
         name: 'affine',
         run: async ({ nv, view, p, check }) => {
           const v = view()

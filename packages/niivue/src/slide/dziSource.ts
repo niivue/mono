@@ -128,7 +128,9 @@ export class DziSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
   private host: SlideSourceHost | null = null
   private readonly tilesBase: string
-  private readonly tileSuffix: string // ".jpg" plus the descriptor's query
+  private tileSuffix: string // ".jpg" plus the descriptor's query
+  // The other JPEG spelling, tried once on a 404, then null.
+  private altSuffix: string | null
   private readonly overlap: number
   private readonly dziLevelForIndex: number[]
 
@@ -142,6 +144,10 @@ export class DziSource implements SlideTileSource {
     this.manifest = manifest
     this.tilesBase = tilesBase
     this.tileSuffix = tileSuffix
+    const jpeg = /^\.jpe?g/.exec(tileSuffix)?.[0]
+    this.altSuffix = jpeg
+      ? (jpeg === '.jpg' ? '.jpeg' : '.jpg') + tileSuffix.slice(jpeg.length)
+      : null
     this.overlap = overlap
     this.dziLevelForIndex = dziLevelForIndex
   }
@@ -187,11 +193,24 @@ export class DziSource implements SlideTileSource {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const dziLevel = this.dziLevelForIndex[level.index] ?? 0
-    const url = `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${this.tileSuffix}`
+    const tileUrl = (suffix: string) =>
+      `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${suffix}`
+    let url = tileUrl(this.tileSuffix)
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let bytes: Uint8Array
     try {
-      const response = await fetch(url, { signal })
+      let response = await fetch(url, { signal })
+      // Format "jpeg" means .jpeg tiles to OpenSeadragon and libvips but .jpg
+      // to other writers: on a 404 try the other spelling, and keep the one that works.
+      const alt = this.altSuffix
+      if (response.status === 404 && alt) {
+        const altResponse = await fetch(tileUrl(alt), { signal })
+        if (altResponse.ok) {
+          await response.body?.cancel()
+          ;[this.tileSuffix, url, response] = [alt, tileUrl(alt), altResponse]
+        }
+        if (altResponse.status !== 404) this.altSuffix = null
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
       bytes = new Uint8Array(await response.arrayBuffer())
     } catch (error) {

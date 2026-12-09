@@ -154,4 +154,29 @@ describe('DziSource.fromUrl', () => {
     expect(signals[0]).toBe(controller.signal)
     expect(urls[1]).toBe('https://example.org/image_files/10/0_0.webp')
   })
+
+  // libvips writes Format="jpeg" with .jpeg tiles; most writers use .jpg.
+  test('a 404 on .jpg tries .jpeg once and keeps the spelling that works', async () => {
+    const urls: string[] = []
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      urls.push(String(url))
+      if (urls.length === 1) return new Response(DZI_XML)
+      return String(url).includes('.jpeg?')
+        ? new Response(new Uint8Array([1]))
+        : new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+    const source = await DziSource.fromUrl('https://example.org/i.dzi?v=1')
+    const level = source.manifest.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no tile')
+    expect(await source.fetchTileBytes(level, tile, 'L0')).toEqual(
+      new Uint8Array([1]),
+    )
+    await source.fetchTileBytes(level, tile, 'L0')
+    expect(urls.slice(1)).toEqual([
+      'https://example.org/i_files/10/0_0.jpg?v=1',
+      'https://example.org/i_files/10/0_0.jpeg?v=1',
+      'https://example.org/i_files/10/0_0.jpeg?v=1',
+    ])
+  })
 })

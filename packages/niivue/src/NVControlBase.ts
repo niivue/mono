@@ -623,6 +623,8 @@ export default class NiiVue extends EventTarget {
   private _servingWaiters = new Map<UpdateWaiter, object>()
   /** A full (not affine-only) update is queued behind `_updating`. */
   private _pendingFull = false
+  /** volumes[0]'s affine changed: the next affine update must reslice it too. */
+  private _baseAffineMoved = false
   /** The mesh rebuild covering every update queued behind `_updating`. */
   private _pendingMeshes: MeshRebuild = 'none'
   /** Whether any update queued behind `_updating` needs every volume rebuilt. */
@@ -4032,7 +4034,11 @@ export default class NiiVue extends EventTarget {
     let error: unknown
     try {
       if (!this.view) return
-      const handled = !hasDirty && (await this.view.updateAffineOverlays?.())
+      // The overlay-only fast path leaves the background texture as it is.
+      const baseMoved = this._baseAffineMoved
+      this._baseAffineMoved = false
+      const handled =
+        !hasDirty && !baseMoved && (await this.view.updateAffineOverlays?.())
       if (handled) {
         this.drawScene()
         return
@@ -5510,6 +5516,7 @@ export default class NiiVue extends EventTarget {
   }
 
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
+    if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
     volume.hdr.affine = NVTransforms.copyAffine(affine)
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {

@@ -1,5 +1,6 @@
 // Multi-overlay GPU blend (WebGPU): blendOverlaysGPU, used by the whole-volume
-// overlay pass and the streamed channel-stack fuse. Mirrored by
+// overlay pass and the streamed channel-stack fuse. Up to eight overlays take
+// one fused pass (blendFused); more accumulate per overlay. Mirrored by
 // gl/blendOverlays.ts; same math as the CPU blendOverlayData.
 import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
 
@@ -84,30 +85,28 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
 // Per device: shared layouts and shader modules, plus the accum pipelines
 // keyed by colorBlend (the only override the accum shader reads) and the norm
-// pipelines by alphaBlend * 4 + colorBlend. The norm pass reuses the accum
-// layout.
+// and fused pipelines by alphaBlend * 4 + colorBlend. The norm pass reuses the
+// accum layout.
 type BlendDeviceCache = {
   layoutAccum: GPUBindGroupLayout
   layoutOverlay: GPUBindGroupLayout
   layoutOutput: GPUBindGroupLayout
+  layoutFused: GPUBindGroupLayout
   accumModule: GPUShaderModule
   normModule: GPUShaderModule
+  fusedModule: GPUShaderModule
   accumPipelines: Map<number, GPUComputePipeline>
   normPipelines: Map<number, GPUComputePipeline>
+  fusedPipelines: Map<number, GPUComputePipeline>
 }
 const _blendCache = new WeakMap<GPUDevice, BlendDeviceCache>()
 
-function ensureBlendPipelines(
-  device: GPUDevice,
-  alphaBlend: number,
-  colorBlend: number,
-): BlendDeviceCache & {
-  accumPipeline: GPUComputePipeline
-  normPipeline: GPUComputePipeline
-} {
-  // Unknown values fall back to MAX / ADDITIVE as in the CPU path; this also
-  // keeps override constants valid u32s and the cache bounded to four accum and
-  // twelve norm pipelines.
+/**
+ * Unknown values fall back to MAX / ADDITIVE as in the CPU path; this also
+ * keeps override constants valid u32s and the pipeline caches bounded (four
+ * accum, twelve norm and twelve fused pipelines).
+ */
+function blendModes(alphaBlend: number, colorBlend: number): [number, number] {
   if (
     alphaBlend !== OVERLAY_ALPHA_BLEND.ADDITIVE &&
     alphaBlend !== OVERLAY_ALPHA_BLEND.UNION
@@ -119,6 +118,10 @@ function ensureBlendPipelines(
     colorBlend !== OVERLAY_COLOR_BLEND.MAX
   )
     colorBlend = OVERLAY_COLOR_BLEND.ADDITIVE
+  return [alphaBlend, colorBlend]
+}
+
+function deviceCache(device: GPUDevice): BlendDeviceCache {
   let dev = _blendCache.get(device)
   if (!dev) {
     const visibility = GPUShaderStage.COMPUTE
@@ -148,13 +151,46 @@ function ensureBlendPipelines(
           },
         ],
       }),
+      layoutFused: device.createBindGroupLayout({
+        entries: [
+          {
+            binding: 0,
+            visibility,
+            storageTexture: { format: 'rgba8unorm', viewDimension: '3d' },
+          },
+          { binding: 1, visibility, buffer: { type: 'uniform' } },
+          ...Array.from({ length: FUSED_MAX }, (_, k) => ({
+            binding: k + 2,
+            visibility,
+            texture: {
+              sampleType: 'float' as const,
+              viewDimension: '3d' as const,
+            },
+          })),
+        ],
+      }),
       accumModule: device.createShaderModule({ code: blendAccumShaderCode }),
       normModule: device.createShaderModule({ code: blendNormShaderCode }),
+      fusedModule: device.createShaderModule({ code: blendFusedShaderCode }),
       accumPipelines: new Map(),
       normPipelines: new Map(),
+      fusedPipelines: new Map(),
     }
     _blendCache.set(device, dev)
   }
+  return dev
+}
+
+/** Accumulate and normalise pipelines for modes already passed through blendModes. */
+function ensureBlendPipelines(
+  device: GPUDevice,
+  alphaBlend: number,
+  colorBlend: number,
+): BlendDeviceCache & {
+  accumPipeline: GPUComputePipeline
+  normPipeline: GPUComputePipeline
+} {
+  const dev = deviceCache(device)
   let accumPipeline = dev.accumPipelines.get(colorBlend)
   if (!accumPipeline) {
     accumPipeline = device.createComputePipeline({
@@ -187,6 +223,121 @@ function ensureBlendPipelines(
   return { ...dev, accumPipeline, normPipeline }
 }
 
+/** Overlays a single fused pass reads (half the 16-texture default limit). */
+const FUSED_MAX = 8
+
+// Up to FUSED_MAX overlays in one pass: the accumulator lives in registers,
+// so there is no per-voxel storage buffer to allocate, clear and stream
+// through once per overlay. Same math as the accum + norm passes. WGSL cannot
+// index a texture list at runtime, hence the unrolled loads.
+const blendFusedShaderCode = `
+override ALPHA_BLEND: u32 = 0u;
+override COLOR_BLEND: u32 = 0u;
+struct Params { w: array<vec4f, 2>, count: u32 }
+@group(0) @binding(0) var output: texture_storage_3d<rgba8unorm, write>;
+@group(0) @binding(1) var<uniform> p: Params;
+${Array.from({ length: FUSED_MAX }, (_, k) => `@group(0) @binding(${k + 2}) var o${k}: texture_3d<f32>;`).join('\n')}
+var<private> P: vec3f;
+var<private> S: vec3f; // alpha sum, max, union
+fn add(c: vec4f, w: f32) {
+    let a = c.a * w;
+    if (a <= 0.0) { return; }
+    if (COLOR_BLEND == 3u) {
+        P = max(P, c.rgb * a);
+    } else {
+        P = P * select(1.0, 1.0 - a, COLOR_BLEND == 2u) + c.rgb * a;
+    }
+    S = vec3f(S.x + a, max(S.y, a), S.z + a - S.z * a);
+}
+@compute @workgroup_size(8, 8, 4)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+    let dims = textureDimensions(output);
+    if (any(gid >= dims)) { return; }
+    let v = vec3i(gid);
+    P = vec3f(0.0);
+    S = vec3f(0.0);
+${Array.from({ length: FUSED_MAX }, (_, k) => `    if (p.count > ${k}u) { add(textureLoad(o${k}, v, 0), p.w[${k >> 2}][${k & 3}]); }`).join('\n')}
+    let sum = S.x;
+    if (sum <= 0.0) {
+        textureStore(output, v, vec4f(0.0));
+        return;
+    }
+    let a = select(select(S.y, min(sum, 1.0), ALPHA_BLEND == 1u), S.z, ALPHA_BLEND == 2u);
+    let norm = select(select(a, sum, COLOR_BLEND == 1u), S.z, COLOR_BLEND == 2u);
+    textureStore(output, v, vec4f(clamp(P / norm, vec3f(0.0), vec3f(1.0)), a));
+}
+`
+
+function blendFused(
+  device: GPUDevice,
+  overlayTextures: GPUTexture[],
+  dimsOut: number[],
+  alphaBlend: number,
+  colorBlend: number,
+  weights: readonly number[],
+): GPUTexture {
+  const dev = deviceCache(device)
+  const key = alphaBlend * 4 + colorBlend
+  let pipeline = dev.fusedPipelines.get(key)
+  if (!pipeline) {
+    pipeline = device.createComputePipeline({
+      layout: device.createPipelineLayout({
+        bindGroupLayouts: [dev.layoutFused],
+      }),
+      compute: {
+        module: dev.fusedModule,
+        entryPoint: 'main',
+        constants: { ALPHA_BLEND: alphaBlend, COLOR_BLEND: colorBlend },
+      },
+    })
+    dev.fusedPipelines.set(key, pipeline)
+  }
+  const outputTex = device.createTexture({
+    size: dimsOut,
+    format: 'rgba8unorm',
+    dimension: '3d',
+    usage:
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.STORAGE_BINDING |
+      GPUTextureUsage.COPY_SRC,
+  })
+  const params = new ArrayBuffer(48)
+  new Float32Array(params, 0, FUSED_MAX)
+    .fill(1)
+    .set(weights.slice(0, FUSED_MAX))
+  new Uint32Array(params, 32, 1)[0] = overlayTextures.length
+  const paramBuffer = device.createBuffer({
+    size: params.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  })
+  device.queue.writeBuffer(paramBuffer, 0, params)
+  const bindGroup = device.createBindGroup({
+    layout: dev.layoutFused,
+    entries: [
+      { binding: 0, resource: outputTex.createView() },
+      { binding: 1, resource: { buffer: paramBuffer } },
+      // Unused slots repeat the first overlay; `count` skips them.
+      ...Array.from({ length: FUSED_MAX }, (_, k) => ({
+        binding: k + 2,
+        resource: (overlayTextures[k] ?? overlayTextures[0]).createView(),
+      })),
+    ],
+  })
+  const encoder = device.createCommandEncoder()
+  const pass = encoder.beginComputePass()
+  pass.setPipeline(pipeline)
+  pass.setBindGroup(0, bindGroup)
+  pass.dispatchWorkgroups(
+    Math.ceil(dimsOut[0] / 8),
+    Math.ceil(dimsOut[1] / 8),
+    Math.ceil(dimsOut[2] / 4),
+  )
+  pass.end()
+  device.queue.submit([encoder.finish()])
+  paramBuffer.destroy()
+  return outputTex
+}
+
 /**
  * Blend multiple pre-colormapped RGBA8 overlay textures into one on the GPU.
  * Same formulas as CPU blendOverlayData (see there); only colour OVER depends
@@ -202,6 +353,16 @@ export async function blendOverlaysGPU(
   colorBlend: number,
   weights: readonly number[] = [],
 ): Promise<GPUTexture> {
+  ;[alphaBlend, colorBlend] = blendModes(alphaBlend, colorBlend)
+  if (overlayTextures.length <= FUSED_MAX)
+    return blendFused(
+      device,
+      overlayTextures,
+      dimsOut,
+      alphaBlend,
+      colorBlend,
+      weights,
+    )
   const [w, h, d] = dimsOut
   const cache = ensureBlendPipelines(device, alphaBlend, colorBlend)
   const outputTex = device.createTexture({

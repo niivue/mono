@@ -737,17 +737,19 @@ export default class NVView {
     const device = this.device
     if (!device) return false
     const vols = this.model.getVolumes()
-    if (vols.length !== 2) return false
+    if (vols.length < 2 || this._isChannelStack(vols)) return false
     if (this.model.volume.isBackgroundMasking) return false
     // A modulated background's prepass bakes the modulator matrix; the fast path
     // only rebuilds the overlay prepass, so it would leave that matrix stale.
     if (vols[0].modulationImage) return false
-    const overlay = vols[1]
-    if (!isVolumeDrawn(overlay)) return false
-    const handled = await this.volumeRenderer.updateAffineOverlay(
+    const overlayVols = vols.slice(1)
+    const drawn = overlayVols.filter(isVolumeDrawn)
+    if (drawn.length === 0) return false
+    const handled = await this.volumeRenderer.updateAffineOverlays(
       device,
       vols[0],
-      overlay,
+      drawn,
+      overlayVols,
     )
     if (!handled) return false
     this._cinematicOverlayVersion++

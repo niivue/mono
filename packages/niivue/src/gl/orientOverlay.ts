@@ -738,7 +738,8 @@ export type OverlayTextureCache = {
   datatypeCode: number
   frame4D: number
   colormapKey: string
-  imageBuffer: ArrayBufferLike
+  /** The source view, not its buffer: two volumes can share one buffer. */
+  image: TypedVoxelArray
   /** `nvimage._dataVersion` the input texture was last uploaded from. */
   dataVersion: number
   shaderType: keyof ShaderPrograms
@@ -862,7 +863,7 @@ export function prepareOverlayTextureCache(
     existingCache.datatypeCode === nvimage.hdr.datatypeCode &&
     existingCache.shaderType === texConfig.shaderType &&
     existingCache.frame4D === frame4D &&
-    existingCache.imageBuffer === nvimage.img.buffer &&
+    existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
     dimensionsMatch(existingCache.dimsOut, dimsOut) &&
     existingCache.colormapKey === colormapKey
@@ -1028,7 +1029,7 @@ export function prepareOverlayTextureCache(
     datatypeCode: nvimage.hdr.datatypeCode,
     frame4D,
     colormapKey,
-    imageBuffer: nvimage.img.buffer,
+    image: nvimage.img,
     dataVersion: nvimage._dataVersion ?? 0,
     shaderType: texConfig.shaderType,
     modTexture: mod ? createModTexture(gl, mod) : null,

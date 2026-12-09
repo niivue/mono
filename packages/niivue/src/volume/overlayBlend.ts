@@ -11,7 +11,7 @@ import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
  * vole-core fuses channels. Every mode but OVER is commutative. The
  * result is un-premultiplied so render/slice shaders work unchanged. Each
  * overlay's opacity is already baked into its alpha by the orient shader.
- * Mirrors blendOverlaysGPU in wgpu/orient.ts.
+ * Mirrors blendOverlaysGPU in wgpu/blendOverlays.ts.
  */
 export function blendOverlayData(
   overlays: Uint8Array[],

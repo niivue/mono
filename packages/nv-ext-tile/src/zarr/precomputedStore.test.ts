@@ -54,7 +54,6 @@ test('a raw Precomputed volume reads as Zarr v2', async () => {
   // A chunk gzipped without Content-Encoding is inflated (Neuroglancer sniffs it).
   backing.set('/../shared/10-14_20-22_30-32', gzipSync(u16(full)))
   expect(await store.get('/s0/0.0.0')).toEqual(u16(full))
-  backing.set('/../shared/10-14_20-22_30-32', u16(full))
   const edge = new Array(16).fill(0)
   edge[0] = 7
   edge[8] = 8

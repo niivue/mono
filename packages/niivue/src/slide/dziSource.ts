@@ -195,29 +195,29 @@ export class DziSource implements SlideTileSource {
     const dziLevel = this.dziLevelForIndex[level.index] ?? 0
     const tileUrl = (suffix: string) =>
       `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${suffix}`
-    const tried = this.tileSuffix
-    let url = tileUrl(tried)
+    let suffix = this.tileSuffix
+    let url = tileUrl(suffix)
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let bytes: Uint8Array
     try {
       let response = await fetch(url, { signal })
       // Format "jpeg" means .jpeg tiles to OpenSeadragon and libvips but .jpg
-      // to other writers: on a 404 try the other spelling, and keep the one that works.
-      // Another tile may have settled the spelling while this one was in flight.
-      const alt = this.tileSuffix !== tried ? this.tileSuffix : this.altSuffix
+      // to other writers: on a 404 try the other spelling, or the one another
+      // tile settled while this one was in flight.
+      const alt = this.tileSuffix !== suffix ? this.tileSuffix : this.altSuffix
       if (response.status === 404 && alt) {
         await response.body?.cancel()
         const altResponse = await fetch(tileUrl(alt), { signal })
-        // Only a success settles the spelling: a 404 or transient error proves nothing.
-        if (altResponse.ok) {
-          this.altSuffix = null
-          ;[this.tileSuffix, url, response] = [alt, tileUrl(alt), altResponse]
-        } else await altResponse.body?.cancel()
+        if (altResponse.status === 404) await altResponse.body?.cancel()
+        else [suffix, url, response] = [alt, tileUrl(alt), altResponse]
       }
       if (!response.ok) {
         await response.body?.cancel()
         throw new Error(`HTTP ${response.status} for ${url}`)
       }
+      // Only a success settles the spelling.
+      this.tileSuffix = suffix
+      this.altSuffix = null
       bytes = new Uint8Array(await response.arrayBuffer())
     } catch (error) {
       this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')

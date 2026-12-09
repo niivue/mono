@@ -35,12 +35,15 @@ interface Scale {
   hidden?: boolean
 }
 
-const gunzip = (bytes: Uint8Array) =>
-  new Response(
-    new Blob([bytes as BlobPart])
-      .stream()
-      .pipeThrough(new DecompressionStream('gzip')),
-  ).bytes()
+// arrayBuffer, not bytes(): Response.bytes needs Chrome 132 / Safari 18.
+const gunzip = async (bytes: Uint8Array) =>
+  new Uint8Array(
+    await new Response(
+      new Blob([bytes as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip')),
+    ).arrayBuffer(),
+  )
 
 const fmix = (h: number) => {
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
@@ -364,16 +367,15 @@ export function precomputedStore(
         ? stored
         : await decodeJpeg(stored, size[0] * size[1] * size[2], channels)
     // Some writers store raw chunks gzipped without Content-Encoding (Neuroglancer
-    // sniffs the magic). Raw voxels may start with it too: keep them unless
-    // they inflate to the right size, or are the wrong size themselves.
-    if (s.encoding === 'raw' && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      const inflated = await gunzip(bytes).catch(() => null)
-      if (
-        inflated &&
-        (inflated.byteLength === expected || bytes.byteLength !== expected)
-      )
-        bytes = inflated
-    }
+    // sniffs the magic). Raw voxels of the right size may start with it too.
+    if (
+      s.encoding === 'raw' &&
+      !s.sharding &&
+      bytes.byteLength !== expected &&
+      bytes[0] === 0x1f &&
+      bytes[1] === 0x8b
+    )
+      bytes = await gunzip(bytes)
     if (bytes.byteLength !== expected)
       throw new Error(
         `Precomputed: ${s.key} chunk ${name} is ${bytes.byteLength} bytes`,

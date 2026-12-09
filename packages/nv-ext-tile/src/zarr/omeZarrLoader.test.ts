@@ -252,7 +252,7 @@ describe('openOmeZarr level selection', () => {
     // The root pays one v3 probe; the level arrays must not.
     expect(reads.filter((k) => k.endsWith('zarr.json'))).toEqual(['/zarr.json'])
   })
-  test('an HTML fallback page reads as a missing key', async () => {
+  test('an HTML fallback page or an S3 403 reads as a missing key', async () => {
     const store = makeTczyxStore()
     // A dev server answers every missing path with its index page.
     const fetchImpl = async (url: string) => {
@@ -275,15 +275,14 @@ describe('openOmeZarr level selection', () => {
         }),
     )
     await expect(outage.get('/zarr.json')).rejects.toThrow()
-  })
-
-  test('an S3 403 reads as a missing key; elsewhere it throws', async () => {
-    const denied = async () => new Response('AccessDenied', { status: 403 })
-    const s3 = omeZarrFetchStore(
-      'https://b.s3.us-east-1.amazonaws.com/v',
-      denied,
-    )
-    expect(await s3.get('/0/0.0.0')).toBeUndefined()
+    // S3 answers a missing key 403; elsewhere a 403 is a denial.
+    const s3Error = (code: string) => async () =>
+      new Response(`<Error><Code>${code}</Code></Error>`, { status: 403 })
+    const denied = s3Error('AccessDenied')
+    const s3 = 'https://b.s3.us-east-1.amazonaws.com/v'
+    expect(await omeZarrFetchStore(s3, denied).get('/0/0.0.0')).toBeUndefined()
+    const expired = omeZarrFetchStore(s3, s3Error('ExpiredToken'))
+    await expect(expired.get('/0/0.0.0')).rejects.toThrow()
     const gcs = omeZarrFetchStore('https://storage.googleapis.com/b/v', denied)
     await expect(gcs.get('/0/0.0.0')).rejects.toThrow()
   })

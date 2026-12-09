@@ -162,4 +162,19 @@ test('a blank bound on a channel with a source window restores it', () => {
   hi.value = '1800'
   ;(lo.onchange as () => void)()
   expect(set).toEqual([[0, { calMin: 1000, calMax: 1800 }]])
+  // A map patched in after the panel opened (zarrSlideSource) is used.
+  view.slide.manifest.channelInfo[0] = {
+    window: { calMin: 1000, calMax: 2000 },
+    storedToValue: { scale: 2, offset: 0 },
+  } as never
+  lo.value = '30'
+  ;(lo.onchange as () => void)()
+  expect(set[1]).toEqual([0, { calMin: 15, calMax: 900 }])
+  // An unusable source window is no default: the stored range (NaN) is.
+  view.slide.manifest.channelInfo[0] = {
+    window: { calMin: 2000, calMax: 1000 },
+  } as never
+  lo.value = ''
+  ;(lo.onchange as () => void)()
+  expect(set[2]).toEqual([0, { calMin: Number.NaN, calMax: 1800 }])
 })

@@ -24,6 +24,7 @@ import {
   toStored,
   toValue,
 } from '@/index'
+import { usableWindow } from '@/slide/slideChannels'
 import {
   type UIKitSlideMinimapOptions,
   UIKitSlideMinimapOverlay,
@@ -244,8 +245,8 @@ export function attachSlideChannelPanel(
     // An RGB slide windows its red, green and blue (no alpha, colour or hiding).
     const channels = rgb ? slide.channels.slice(0, 3) : slide.channels
     channels.forEach((channel, c) => {
-      const info = slide.manifest.channelInfo?.[c]
-      const map = info?.storedToValue
+      // Read per use: a source patches a channel's map and window in late.
+      const info = () => slide.manifest.channelInfo?.[c]
       const row = document.createElement('div')
       row.className = 'row'
       row.setAttribute('role', 'group')
@@ -287,11 +288,12 @@ export function attachSlideChannelPanel(
         })
         input.setAttribute('aria-label', `${channel.name} ${label}`)
         input.addEventListener('change', () => {
-          // A blank bound is the source window's (read now: it can arrive
-          // late), else NaN, the stored range; Number('') would be 0.
-          const source = slide.manifest.channelInfo?.[c]?.window
+          // A blank bound is the source window's, else NaN, the stored
+          // range; Number('') would be 0.
+          const { window, storedToValue } = info() ?? {}
+          const source = usableWindow(window) ? window : undefined
           const read = (s: string, d?: number): number =>
-            s.trim() ? toStored(Number(s), map) : (d ?? Number.NaN)
+            s.trim() ? toStored(Number(s), storedToValue) : (d ?? Number.NaN)
           const calMin = read(min.value, source?.calMin)
           const calMax = read(max.value, source?.calMax)
           if (!(calMin >= calMax)) slide.setChannel(c, { calMin, calMax })
@@ -326,7 +328,7 @@ export function attachSlideChannelPanel(
         set(colour, hexOf(ch.colormap))
         const fmt = (s: number): string =>
           Number.isFinite(s)
-            ? String(Number(toValue(s, map).toPrecision(6)))
+            ? String(Number(toValue(s, info()?.storedToValue).toPrecision(6)))
             : ''
         if (isLabel) return
         set(min, fmt(ch.calMin))

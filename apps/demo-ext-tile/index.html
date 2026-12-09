@@ -34,6 +34,8 @@
       #channels { position: absolute; top: 12rem; right: 0.75rem; max-height: calc(100% - 15rem); overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); border-radius: 6px; font-size: 0.8rem; }
       #channels fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
       #channels summary { cursor: pointer; }
+      /* The summary names the panel; the legend stays for screen readers. */
+      #channels legend, #channels2 legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       #channels :focus-visible, #channels2 :focus-visible, header :focus-visible { outline: 2px solid #74d4cf; outline-offset: 1px; }
       /* Fixed height and one truncated line, so hover text never resizes the view (as vox.basic.html). */
       footer { flex: none; height: 1.75rem; display: flex; align-items: center; gap: 0.5rem; padding: 0 1rem; font-size: 0.75rem; }

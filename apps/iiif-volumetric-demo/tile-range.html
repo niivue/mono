@@ -60,6 +60,10 @@
         font-size: 0.78rem;
       }
 
+      header .control[hidden] {
+        display: none;
+      }
+
       header select {
         background: #171d1b;
         border: 1px solid #2f3d38;
@@ -217,19 +221,39 @@
       }
 
       @media (max-width: 900px) {
+        /* Narrow: a grid of label-over-control tiles, so a label sits on its
+           control instead of at the far end of a full-width row. */
         header {
-          align-items: flex-start;
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+          align-items: end;
+          gap: 8px 12px;
           max-height: 38vh;
           overflow-y: auto;
         }
 
-        header .control {
-          width: 100%;
-          justify-content: space-between;
+        header h1,
+        header .links {
+          grid-column: 1 / -1;
         }
 
-        header select {
-          max-width: 170px;
+        header .control {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 2px;
+          min-width: 0;
+        }
+
+        header .control:has(input[type='checkbox']) {
+          flex-direction: row;
+          align-items: center;
+        }
+
+        header select,
+        header input[type='text'] {
+          box-sizing: border-box;
+          width: 100%;
+          min-width: 0;
         }
 
         header .links {
@@ -284,13 +308,15 @@
           <option value="off">off</option>
           <option value="on">on</option>
         </select>
+      </span>
+      <span class="control">
         <label for="filter">Interp</label>
         <select id="filter" autocomplete="off" title="Tile sampling: linear blends neighbouring pixels; nearest shows each source pixel as a square">
           <option value="linear" selected>linear</option>
           <option value="nearest">nearest</option>
         </select>
-        <label id="retinaLabel" hidden title="Native device pixels (off: one canvas pixel per CSS pixel)"><input id="retina" type="checkbox" checked autocomplete="off" /> Retina</label>
       </span>
+      <label id="retinaLabel" class="control" hidden title="Native device pixels (off: one canvas pixel per CSS pixel)"><input id="retina" type="checkbox" checked autocomplete="off" /> Retina</label>
       <div class="links" data-nav-links></div>
     </header>
     <main>

@@ -42,7 +42,7 @@ export async function fetchOmeZarrChunkedSource(
   options: FetchOmeZarrChunkedSourceOptions = {},
 ): Promise<OmeZarrChunkedSource> {
   const cacheBytes = options.cacheBytes ?? OME_ZARR_CHUNK_CACHE_BYTES
-  const poolSize = resolveChunkWorkerCount(options)
+  const poolSize = options.adapter ? 0 : resolveChunkWorkerCount(options)
   // With a pool, the workers hold the byte and persist caches (this thread
   // only falls back) and get the metadata this open reads.
   const metadata = new Map<string, Uint8Array | undefined>()

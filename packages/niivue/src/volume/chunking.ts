@@ -744,6 +744,17 @@ export function chunkVolumeMultiLOD(
     Math.max(8, Math.floor(options.cellEdge ?? 128)),
     Math.max(1, deviceLimit - 2 * maxHalo),
   )
+  // Root the octree at the finest level whose volume still fits one cell:
+  // splits only halve, so a smaller root caps every brick at its size (a
+  // 5 x 8 x 6 top level planned tens of thousands of bricks), and a larger one
+  // tiles unequal roots that balancing inflates. Coarser levels remain budget
+  // floors.
+  let rootLevel = maxLevel
+  while (
+    rootLevel > minLevel &&
+    Math.max(...levelDims[rootLevel - 1]) <= cellEdge
+  )
+    rootLevel--
   // Per-axis focus radius; a scalar stays isotropic (`[r, r, r]`). Vector
   // components that are zero/negative fall back to the largest positive
   // component (or 1), so a degenerate axis widens to the dominant one rather
@@ -1128,17 +1139,17 @@ export function chunkVolumeMultiLOD(
     return list
   }
 
-  // Root: tile the volume into level-maxLevel bricks, each bounded to a
+  // Root: tile the volume into level-rootLevel bricks, each bounded to a
   // `cellEdge`-level-voxel texture, then refine each toward the focus.
   const rootSpanOf = (rootScale: number): Vec3i => {
     const rootSpan: Vec3i = [0, 0, 0]
     for (let a = 0; a < 3; a++) {
-      const scale = commonDims[a] / levelDims[maxLevel][a] // common voxels / level voxel
+      const scale = commonDims[a] / levelDims[rootLevel][a] // common voxels / level voxel
       rootSpan[a] = Math.max(1, Math.round(cellEdge * rootScale * scale))
       // Rounding can leave a root one level voxel past the texture (halos too).
       while (
         rootSpan[a] > 1 &&
-        axisNeed(a, maxLevel, 0, commonDims[a], rootSpan[a]) > deviceLimit
+        axisNeed(a, rootLevel, 0, commonDims[a], rootSpan[a]) > deviceLimit
       )
         rootSpan[a]--
     }
@@ -1196,8 +1207,9 @@ export function chunkVolumeMultiLOD(
       level: number,
     ): boolean => {
       const divisible = sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1
+      // A floor above the root level samples the root box from the floor.
       if (level <= minLevel || level <= floor || !divisible)
-        return emit(originC, sizeC, level)
+        return emit(originC, sizeC, Math.max(level, floor))
       // Refine while the cell is close to the focus relative to its own size, or
       // within the absolute finest-core radius. Scale-relative => 2:1 balanced.
       const beyond = Math.max(0, distanceToBox(originC, sizeC) - radius)
@@ -1207,7 +1219,7 @@ export function chunkVolumeMultiLOD(
         subdivide(o, sz, level - 1),
       )
     }
-    forEachRoot(rootScale, (o, sz) => subdivide(o, sz, maxLevel))
+    forEachRoot(rootScale, (o, sz) => subdivide(o, sz, rootLevel))
     return bounded ? chunks : balance(chunks, floor)
   }
 
@@ -1270,7 +1282,7 @@ export function chunkVolumeMultiLOD(
   }
   // Skip candidates the loops below would only build to reject, so the plan is
   // unchanged (issue #201). Every brick of a candidate at floor f is a node of one octree
-  // hierarchy (root grid, ceil-halved maxLevel - f times), a product set over
+  // hierarchy (root grid, ceil-halved rootLevel - f times), a product set over
   // the axes. If even the far corner is within `radius`, every box has
   // `beyond` 0 (rounding is monotone), so for any detail > 0 the octree is that
   // whole lattice: every detail builds the same candidate and its brick count
@@ -1307,12 +1319,12 @@ export function chunkVolumeMultiLOD(
       for (let a = 0; a < 3; a++)
         voxels *= Math.min(
           deviceLimit,
-          axisNeed(a, level, originC[a], sizeC[a], sizeC[a]),
+          axisNeed(a, Math.max(level, f), originC[a], sizeC[a], sizeC[a]),
         )
       bytes += voxels
       return false
     }
-    forEachRoot(1, (o, sz) => walk(o, sz, maxLevel))
+    forEachRoot(1, (o, sz) => walk(o, sz, rootLevel))
     return [count, bytes]
   }
   const hopeless = (f: number): boolean =>

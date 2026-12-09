@@ -24,6 +24,8 @@ export type SlideKind =
   | 'dzi'
   /** A hosted `dicom-wsi-range-v1` (or any byte-range) manifest. */
   | 'manifest'
+  /** `precomputed://<url>`: a Neuroglancer Precomputed image, z slices as planes. */
+  | 'precomputed'
 
 export interface OpenSlideOptions {
   /** Every read, including the sniff probe (auth headers, signed URLs). */
@@ -66,6 +68,7 @@ const URL_KINDS: readonly string[] = [
   'zarr',
   'dzi',
   'manifest',
+  'precomputed',
 ]
 
 // `extra` holds what the reopen cannot recover from the saved manifest: `local`
@@ -132,12 +135,13 @@ function kindOfBytes(b: Uint8Array): SlideKind | null {
 }
 
 const PROBE = 'bytes=0-131'
+const PRECOMPUTED = 'precomputed://'
 
 const kindOfFile = async (file: File) =>
   kindOfBytes(new Uint8Array(await file.slice(0, 132).arrayBuffer()))
 
 /**
- * What `input` is. A URL is named by its path when it can be (`.zarr` or a
+ * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be (`.zarr` or a
  * trailing `/`, `.dzi`, `.json`, TIFF suffixes), else by one 132-byte Range
  * probe through `options.fetch` (its Content-Type for XML/JSON, else magic
  * bytes). A file is read by its magic bytes; several files are a DICOM folder
@@ -154,6 +158,7 @@ export async function sniffSlide(
     if (files.length > 1) return 'dicom'
     return (await kindOfFile(first)) ?? 'dicom' // the index names what it skipped
   }
+  if (input.startsWith(PRECOMPUTED)) return 'precomputed'
   const path = new URL(input, globalThis.location?.href).pathname
   if (/\.zarr(\/|$)|\/$/i.test(path)) return 'zarr'
   if (/\.dzi$/i.test(path)) return 'dzi'
@@ -207,7 +212,11 @@ export async function openSlide(
 ): Promise<OpenedSlides> {
   if (typeof input === 'string') {
     const kind = await sniffSlide(input, options)
-    const url = new URL(input, globalThis.location?.href).href
+    // The descriptor keeps the plain URL; its format says Precomputed.
+    const url = new URL(
+      kind === 'precomputed' ? input.slice(PRECOMPUTED.length) : input,
+      globalThis.location?.href,
+    ).href
     return {
       kind,
       candidates: [
@@ -384,6 +393,17 @@ async function openSource(
         signal,
         // The loader passes a plain init, so a spreading wrapper keeps Range and signal.
         fetch: fetchImpl,
+      })
+    }
+    case 'precomputed': {
+      const [{ ZarrSlideSource }, { precomputedStore }] = await Promise.all([
+        import('./zarr/zarrSlideSource'),
+        import('./zarr/precomputedStore'),
+      ])
+      return ZarrSlideSource.fromUrl(url, {
+        signal,
+        fetch: fetchImpl,
+        adapter: precomputedStore,
       })
     }
     case 'dzi':

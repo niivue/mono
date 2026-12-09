@@ -24,7 +24,9 @@ function el(tag: string): El {
     },
     remove: () => {},
     setAttribute: () => {},
-    addEventListener: () => {},
+    addEventListener: (_: string, f: () => void) => {
+      e.onchange = f
+    },
   }
   return e
 }
@@ -91,11 +93,13 @@ test('an RGB slide shows its three windows and an "all" target', () => {
     calMin: 0,
     calMax: 255,
   })
+  const set: Array<[number, object]> = []
   const view = {
     slide: {
       manifest: { levels: [{ codec: 'raw-rgba' }] },
       channels: ['red', 'green', 'blue', 'alpha'].map(channel),
       channelBlend: 'additive',
+      setChannel: (c: number, u: object) => set.push([c, u]),
     },
     controller: { windowChannel: -1 },
     addRenderListener: () => () => {},
@@ -111,4 +115,66 @@ test('an RGB slide shows its three windows and an "all" target', () => {
   expect(radios).toHaveLength(4) // all, red, green, blue
   expect(radios.map((r) => r.checked)).toEqual([true, false, false, false])
   expect(find(container, 'select')).toBeUndefined()
+  // A blank bound is the default (NaN), not 0: a red minimum alone applies.
+  const [redMin, redMax] = all(container).filter((e) => e.type === 'number')
+  redMin.value = '30'
+  redMax.value = ''
+  ;(redMin.onchange as () => void)()
+  expect(set).toEqual([[0, { calMin: 30, calMax: Number.NaN }]])
+})
+
+// A cleared box restores the source (OMERO) window, not the stored range.
+test('a blank bound on a channel with a source window restores it', () => {
+  Object.assign(globalThis, {
+    document: { createElement: el, activeElement: null },
+    Option: class {},
+  })
+  const set: Array<[number, object]> = []
+  const view = {
+    slide: {
+      manifest: {
+        levels: [],
+        channelInfo: [{ window: { calMin: 1000, calMax: 2000 } }],
+      },
+      channels: [
+        {
+          name: 'c',
+          visible: true,
+          colormap: 'gray',
+          calMin: 1200,
+          calMax: 1500,
+        },
+      ],
+      channelBlend: 'max',
+      setChannel: (c: number, u: object) => set.push([c, u]),
+    },
+    controller: null,
+    addRenderListener: () => () => {},
+  }
+  const container = el('div')
+  attachSlideChannelPanel(
+    view as unknown as SlideView,
+    container as unknown as HTMLElement,
+  )
+  const all = (e: El): El[] => [e, ...e.children.flatMap(all)]
+  const [lo, hi] = all(container).filter((e) => e.type === 'number')
+  lo.value = ''
+  hi.value = '1800'
+  ;(lo.onchange as () => void)()
+  expect(set).toEqual([[0, { calMin: 1000, calMax: 1800 }]])
+  // A map patched in after the panel opened (zarrSlideSource) is used.
+  view.slide.manifest.channelInfo[0] = {
+    window: { calMin: 1000, calMax: 2000 },
+    storedToValue: { scale: 2, offset: 0 },
+  } as never
+  lo.value = '30'
+  ;(lo.onchange as () => void)()
+  expect(set[1]).toEqual([0, { calMin: 15, calMax: 900 }])
+  // An unusable source window is no default: the stored range (NaN) is.
+  view.slide.manifest.channelInfo[0] = {
+    window: { calMin: 2000, calMax: 1000 },
+  } as never
+  lo.value = ''
+  ;(lo.onchange as () => void)()
+  expect(set[2]).toEqual([0, { calMin: Number.NaN, calMax: 1800 }])
 })

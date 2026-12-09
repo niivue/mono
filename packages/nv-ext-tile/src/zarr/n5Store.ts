@@ -96,7 +96,7 @@ export function padBlock(
 }
 
 /** A multiscale N5 group over `store` (e.g. a `zarr.FetchStore`), as Zarr v2. */
-export function n5Store(store: zarr.Readable): zarr.Readable {
+export function n5Store(store: zarr.Readable): zarr.AsyncReadable {
   const readJson = async (path: string): Promise<Json | undefined> => {
     const bytes = await store.get(`${path}/attributes.json` as `/${string}`)
     return bytes && JSON.parse(new TextDecoder().decode(bytes))

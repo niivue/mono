@@ -926,16 +926,45 @@ describe('chunkVolumeMultiLOD — floor search', () => {
     expect(bytes).toBeLessThanOrEqual(64 * 1024 ** 2)
   })
 
+  test('a pyramid down to a few voxels roots at a full cell', () => {
+    // 11 levels down to 6 x 9 x 4: rooted there, every brick stayed that
+    // small. Rooted at 44 x 67 x 27, the finest level within a cell.
+    const em = Array.from(
+      { length: 11 },
+      (_, i) => [5573, 8508, 3413].map((d) => Math.ceil(d / 2 ** i)) as Vec3i,
+    )
+    const p = chunkVolumeMultiLOD(
+      em,
+      { center: [2786, 4254, 1706], radius: 20000 },
+      2048,
+      opts,
+    )
+    expect(p.chunks.length).toBe(32)
+    expect(p.chunks.every((c) => c.sourceLevel === 5)).toBe(true)
+    // A top level under a cell is still the budget's last floor.
+    const small = chunkVolumeMultiLOD(
+      [256, 128, 64].map((d) => [d, d, d] as Vec3i),
+      { center: [128, 128, 128], radius: 1000 },
+      2048,
+      { cellEdge: 128, budgetBytes: 8 * 1024 ** 2 },
+    )
+    expect(small.chunks.map((c) => c.sourceLevel)).toEqual([2])
+  })
+
   test('a non-covering focus keeps its mixed-level plan', () => {
-    const cube: Vec3i[] = [301, 151, 76, 38].map((d) => [d, d, d] as Vec3i)
+    // Rooted at 76^3, the finest level within a cell; a 301^3 finest level
+    // would now plan every brick at level 0.
+    const cube: Vec3i[] = [1201, 601, 301, 151, 76, 38].map(
+      (d) => [d, d, d] as Vec3i,
+    )
     const p = chunkVolumeMultiLOD(
       cube,
       { center: [40, 40, 40], radius: 128 },
       2048,
       opts,
     )
-    expect(p.chunks.length).toBe(218)
-    expect(p.chunks.filter((c) => c.sourceLevel === 0).length).toBe(184)
+    expect(p.chunks.length).toBe(162)
+    expect(p.chunks.filter((c) => c.sourceLevel === 0).length).toBe(88)
   })
 })
 

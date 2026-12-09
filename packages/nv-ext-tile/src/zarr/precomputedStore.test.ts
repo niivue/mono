@@ -149,3 +149,46 @@ test('sharded and jpeg Precomputed scales read their chunks', async () => {
   // MurmurHash3_x86_128 low 64 bits, from Python mmh3 (seed 0).
   expect(murmur64(864691134064155671n)).toBe(0x1607ce564acc135dn)
 })
+
+// An RGB jpeg, x = 3 in 2-wide chunks: the 1-pixel edge chunk deinterleaves
+// to planar channels and pads each channel's row, not the channels as one row.
+test('channels read as a leading c axis', async () => {
+  const info = {
+    type: 'image',
+    data_type: 'uint8',
+    num_channels: 3,
+    scales: [
+      {
+        key: 's',
+        size: [3, 1, 1],
+        resolution: [1, 1, 1],
+        chunk_sizes: [[2, 1, 1]],
+        encoding: 'jpeg',
+      },
+    ],
+  }
+  // rgb(200, 100, 50), quality 100, no chroma subsampling.
+  const pixel = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAABAAEDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAABv/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8APivNg//Z',
+    'base64',
+  )
+  const backing = new Map<string, Uint8Array>([
+    ['/info', new TextEncoder().encode(JSON.stringify(info))],
+    ['/s/2-3_0-1_0-1', pixel],
+  ])
+  const store = precomputedStore({ get: async (key) => backing.get(key) })
+  const text = async (key: `/${string}`) =>
+    JSON.parse(new TextDecoder().decode(await store.get(key)))
+  const ms = (await text('/.zattrs')).multiscales[0]
+  expect(ms.axes[0]).toEqual({ name: 'c', type: 'channel' })
+  expect(ms.datasets[0].coordinateTransformations[0].scale).toEqual([
+    1, 1, 1, 1,
+  ])
+  expect(await text('/s0/.zarray')).toMatchObject({
+    shape: [3, 1, 1, 3],
+    chunks: [3, 1, 1, 2],
+  })
+  expect(await store.get('/s0/0.0.0.1')).toEqual(
+    new Uint8Array([200, 0, 100, 0, 50, 0]),
+  )
+})

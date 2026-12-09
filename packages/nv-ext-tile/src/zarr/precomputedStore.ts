@@ -35,12 +35,15 @@ interface Scale {
   hidden?: boolean
 }
 
-const gunzip = (bytes: Uint8Array) =>
-  new Response(
-    new Blob([bytes as BlobPart])
-      .stream()
-      .pipeThrough(new DecompressionStream('gzip')),
-  ).bytes()
+// arrayBuffer, not bytes(): Response.bytes needs Chrome 132 / Safari 18.
+const gunzip = async (bytes: Uint8Array) =>
+  new Uint8Array(
+    await new Response(
+      new Blob([bytes as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip')),
+    ).arrayBuffer(),
+  )
 
 const fmix = (h: number) => {
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
@@ -351,21 +354,37 @@ export function precomputedStore(
     const name = lo
       .map((v, i) => `${v + s.voxel_offset[i]}-${hi[i] + s.voxel_offset[i]}`)
       .join('_')
-    // Unsharded gzip arrives as Content-Encoding, which fetch inflates.
+    // Unsharded gzip usually arrives as Content-Encoding, which fetch inflates.
     const stored = s.sharding
       ? await shardedChunk(s, index, opts)
       : await store.get(`/${s.key}/${name}`, opts as never)
     if (!stored) return undefined
     const size = hi.map((v, i) => v - lo[i])
-    const bytes =
+    const bytesPerVoxel = Number(dtype.slice(2))
+    const expected = size[0] * size[1] * size[2] * channels * bytesPerVoxel
+    let bytes =
       s.encoding === 'raw'
         ? stored
         : await decodeJpeg(stored, size[0] * size[1] * size[2], channels)
-    const bytesPerVoxel = Number(dtype.slice(2))
+    // Some writers store raw chunks gzipped without Content-Encoding (Neuroglancer
+    // sniffs the magic). Raw voxels may start with it too, and a small gzip can
+    // match the voxel size: keep the inflated bytes at the right size, or when
+    // the stored ones are not. Sharded chunks are already decoded.
     if (
-      bytes.byteLength !==
-      size[0] * size[1] * size[2] * channels * bytesPerVoxel
-    )
+      s.encoding === 'raw' &&
+      !s.sharding &&
+      bytes[0] === 0x1f &&
+      bytes[1] === 0x8b &&
+      bytes[2] === 0x08
+    ) {
+      const inflated = await gunzip(bytes).catch(() => null)
+      if (
+        inflated &&
+        (inflated.byteLength === expected || bytes.byteLength !== expected)
+      )
+        bytes = inflated
+    }
+    if (bytes.byteLength !== expected)
       throw new Error(
         `Precomputed: ${s.key} chunk ${name} is ${bytes.byteLength} bytes`,
       )

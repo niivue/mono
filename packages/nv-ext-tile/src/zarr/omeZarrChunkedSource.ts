@@ -518,6 +518,7 @@ export async function openOmeZarrChunkedSource(
     countWire
       ? countingFetch(options.fetch, countWire)
       : options.fetch && slideFetch(options.fetch),
+    !options.fetch,
   )
   const base = metadata ? withMetadata(fetched, metadata) : fetched
   // Innermost of the three tiers: below memory, above the network. A read

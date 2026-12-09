@@ -154,4 +154,74 @@ describe('DziSource.fromUrl', () => {
     expect(signals[0]).toBe(controller.signal)
     expect(urls[1]).toBe('https://example.org/image_files/10/0_0.webp')
   })
+
+  type Reply = () => Response | Promise<Response>
+  // A jpeg DZI whose tile fetches take `replies` in order; get(x) reads tile x_0.
+  const jpegTiles = async (dzi: string, replies: Reply[]) => {
+    const urls: string[] = []
+    replies.unshift(() => new Response(DZI_XML))
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      urls.push(String(url))
+      const reply = replies.shift()
+      if (!reply) throw new Error('unexpected fetch')
+      return reply()
+    }) as unknown as typeof fetch
+    const source = await DziSource.fromUrl(dzi)
+    const level = source.manifest.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no tile')
+    const get = (x = 0) => source.fetchTileBytes(level, { ...tile, x }, `T${x}`)
+    return { urls, get }
+  }
+  const ok = () => new Response(new Uint8Array([1]))
+  const status = (code: number) => () => new Response(null, { status: code })
+
+  // libvips writes Format="jpeg" with .jpeg tiles; most writers use .jpg.
+  test('a .jpg 404 tries .jpeg until one succeeds, then keeps it', async () => {
+    const jpg = 'https://example.org/i_files/10/0_0.jpg?v=1'
+    const jpeg = 'https://example.org/i_files/10/0_0.jpeg?v=1'
+    let canceled = 0
+    const tracked = () =>
+      new Response(new ReadableStream({ cancel: () => void canceled++ }), {
+        status: 404,
+      })
+    const { urls, get } = await jpegTiles('https://example.org/i.dzi?v=1', [
+      tracked,
+      tracked,
+      tracked,
+      () => {
+        throw new TypeError('network failed')
+      },
+      status(404),
+      status(500),
+      status(404),
+      ok,
+      ok,
+    ])
+    await expect(get()).rejects.toThrow(`HTTP 404 for ${jpg}`)
+    await expect(get()).rejects.toThrow('network failed')
+    expect(canceled).toBe(3)
+    await expect(get()).rejects.toThrow(`HTTP 500 for ${jpeg}`)
+    expect(await get()).toEqual(new Uint8Array([1]))
+    expect(await get()).toEqual(new Uint8Array([1]))
+    expect(urls.slice(1)).toEqual([...Array(4).fill([jpg, jpeg]).flat(), jpeg])
+  })
+
+  test('a .jpg 404 that lands after another tile settled .jpeg retries .jpeg', async () => {
+    let releaseSlow: (r: Response) => void = () => {}
+    const slowJpg = () =>
+      new Promise<Response>((r) => {
+        releaseSlow = r
+      })
+    const { get } = await jpegTiles('https://example.org/i.dzi', [
+      slowJpg,
+      status(404),
+      ok,
+      ok,
+    ])
+    const slow = get(1)
+    await get(0)
+    releaseSlow(new Response(null, { status: 404 }))
+    expect(await slow).toEqual(new Uint8Array([1]))
+  })
 })

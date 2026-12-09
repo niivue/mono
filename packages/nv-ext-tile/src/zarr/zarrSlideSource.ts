@@ -187,11 +187,14 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       source?.host?.addWireBytes(bytes),
     )
     // While opening, the open signal cancels metadata and data-range reads.
-    const fetched = omeZarrFetchStore(url, (u, init) =>
-      counted(u, {
-        ...init,
-        signal: anySignal(init?.signal, source ? null : options.signal),
-      }),
+    const fetched = omeZarrFetchStore(
+      url,
+      (u, init) =>
+        counted(u, {
+          ...init,
+          signal: anySignal(init?.signal, source ? null : options.signal),
+        }),
+      !options.fetch,
     )
     // Metadata is kept only for the chunk workers an adapter does without.
     const store = options.adapter

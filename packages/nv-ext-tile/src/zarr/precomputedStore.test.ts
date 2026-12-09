@@ -51,6 +51,15 @@ test('a raw Precomputed volume reads as Zarr v2', async () => {
   })
   // Chunk keys are z.y.x; the edge chunk is padded to 4x2x2 (x fastest).
   expect(await store.get('/s0/0.0.0')).toEqual(u16(full))
+  // A chunk gzipped without Content-Encoding is inflated (Neuroglancer sniffs it).
+  backing.set('/../shared/10-14_20-22_30-32', gzipSync(u16(full)))
+  expect(await store.get('/s0/0.0.0')).toEqual(u16(full))
+  // Even when the gzip is exactly the voxel size.
+  const sparse = [243, 244, 245, 246, 247, ...new Array(11).fill(0)]
+  const sameSize = gzipSync(u16(sparse))
+  expect(sameSize.byteLength).toBe(32)
+  backing.set('/../shared/10-14_20-22_30-32', sameSize)
+  expect(await store.get('/s0/0.0.0')).toEqual(u16(sparse))
   const edge = new Array(16).fill(0)
   edge[0] = 7
   edge[8] = 8

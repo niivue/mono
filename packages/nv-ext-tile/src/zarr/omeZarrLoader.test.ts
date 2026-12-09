@@ -252,7 +252,7 @@ describe('openOmeZarr level selection', () => {
     // The root pays one v3 probe; the level arrays must not.
     expect(reads.filter((k) => k.endsWith('zarr.json'))).toEqual(['/zarr.json'])
   })
-  test('an HTML fallback page reads as a missing key', async () => {
+  test('an HTML fallback page or an S3 403 reads as a missing key', async () => {
     const store = makeTczyxStore()
     // A dev server answers every missing path with its index page.
     const fetchImpl = async (url: string) => {
@@ -275,6 +275,32 @@ describe('openOmeZarr level selection', () => {
         }),
     )
     await expect(outage.get('/zarr.json')).rejects.toThrow()
+    // S3 answers an anonymous missing key 403 AccessDenied (HEAD has no body);
+    // another code, a credentialed 403, or another host's, is a denial.
+    const s3Error =
+      (code: string) => async (_url: string, init?: RequestInit) =>
+        new Response(
+          init?.method === 'HEAD'
+            ? null
+            : `<Error><Code>${code}</Code></Error>`,
+          { status: 403 },
+        )
+    const denied = s3Error('AccessDenied')
+    const s3 = 'https://b.s3.us-east-1.amazonaws.com/v'
+    const anon = omeZarrFetchStore(s3, denied, true)
+    expect(await anon.get('/0/0.0.0')).toBeUndefined()
+    expect(await anon.getRange('/0/c', { suffixLength: 8 })).toBeUndefined()
+    const archived = omeZarrFetchStore(s3, s3Error('InvalidObjectState'), true)
+    await expect(archived.get('/0/0.0.0')).rejects.toThrow()
+    await expect(
+      omeZarrFetchStore(s3, denied).get('/0/0.0.0'),
+    ).rejects.toThrow()
+    const gcs = omeZarrFetchStore(
+      'https://storage.googleapis.com/b/v',
+      denied,
+      true,
+    )
+    await expect(gcs.get('/0/0.0.0')).rejects.toThrow()
   })
 
   test('a ranged read answered 200 is rejected; plain GET and HEAD pass', async () => {

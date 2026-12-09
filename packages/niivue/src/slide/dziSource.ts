@@ -128,7 +128,9 @@ export class DziSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
   private host: SlideSourceHost | null = null
   private readonly tilesBase: string
-  private readonly tileSuffix: string // ".jpg" plus the descriptor's query
+  private tileSuffix: string // ".jpg" plus the descriptor's query
+  // The other JPEG spelling, tried on each 404 until one succeeds, then null.
+  private altSuffix: string | null
   private readonly overlap: number
   private readonly dziLevelForIndex: number[]
 
@@ -142,6 +144,10 @@ export class DziSource implements SlideTileSource {
     this.manifest = manifest
     this.tilesBase = tilesBase
     this.tileSuffix = tileSuffix
+    const jpeg = /^\.jpe?g/.exec(tileSuffix)?.[0]
+    this.altSuffix = jpeg
+      ? (jpeg === '.jpg' ? '.jpeg' : '.jpg') + tileSuffix.slice(jpeg.length)
+      : null
     this.overlap = overlap
     this.dziLevelForIndex = dziLevelForIndex
   }
@@ -187,12 +193,31 @@ export class DziSource implements SlideTileSource {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const dziLevel = this.dziLevelForIndex[level.index] ?? 0
-    const url = `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${this.tileSuffix}`
+    const tileUrl = (suffix: string) =>
+      `${this.tilesBase}/${dziLevel}/${tile.x}_${tile.y}${suffix}`
+    let suffix = this.tileSuffix
+    let url = tileUrl(suffix)
     this.host?.pushRangeEvent({ label, status: 'pending' })
     let bytes: Uint8Array
     try {
-      const response = await fetch(url, { signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+      let response = await fetch(url, { signal })
+      // Format "jpeg" means .jpeg tiles to OpenSeadragon and libvips but .jpg
+      // to other writers: on a 404 try the other spelling, or the one another
+      // tile settled while this one was in flight.
+      const alt = this.tileSuffix !== suffix ? this.tileSuffix : this.altSuffix
+      if (response.status === 404 && alt) {
+        await response.body?.cancel()
+        const altResponse = await fetch(tileUrl(alt), { signal })
+        if (altResponse.status === 404) await altResponse.body?.cancel()
+        else [suffix, url, response] = [alt, tileUrl(alt), altResponse]
+      }
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error(`HTTP ${response.status} for ${url}`)
+      }
+      // Only a success settles the spelling.
+      this.tileSuffix = suffix
+      this.altSuffix = null
       bytes = new Uint8Array(await response.arrayBuffer())
     } catch (error) {
       this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')

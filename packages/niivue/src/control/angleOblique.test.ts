@@ -1075,12 +1075,17 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     // Text without polygons is placed through the API, not grabbed by a press.
     nv._editDrag = {
       ann,
-      original: { ...ann, shape: structuredClone(ann.shape) },
+      original: {
+        shape: structuredClone(ann.shape),
+        polygons: ann.polygons,
+        anchorMM: ann.anchorMM,
+        stats: ann.stats,
+      },
       cpIdx: -1,
+      lastXY: [0, 0],
       isErased: false,
       pressXY: [0, 0],
-      fromMM: [7, 7, 0],
-      plane: null,
+      from: { mm: [7, 7, 0], plane: null },
     }
     const push = spyOn(nv._annotationUndoStack, 'push')
     point = [17, 9, 0]

@@ -164,7 +164,8 @@ function startAnnotationDrag(ctrl: NiiVue, evt: PointerEvent): void {
 }
 
 // Edit `ann` (selected) until pointer-up: drag control point `cpIdx`, or
-// (-1, Edit mode) move its body from the press at `fromMM`.
+// (-1, Edit mode) move its body from the press at `fromMM`. A resize picks
+// its press point here.
 function startEditDrag(
   ctrl: NiiVue,
   evt: PointerEvent,
@@ -173,18 +174,28 @@ function startEditDrag(
   fromMM?: [number, number, number],
 ): void {
   const tile = ctrl.view?.screenSlices[ctrl.activeTileHit?.tileIndex ?? -1]
+  const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  fromMM ??= (hit && pickOnActiveSlice(ctrl, hit[0], hit[1])) ?? undefined
   ctrl._editDrag = {
     ann,
     // Polygons, stats and anchorMM are replaced by a drag, never mutated.
-    original: { ...ann, shape: ann.shape && structuredClone(ann.shape) },
+    original: {
+      shape: ann.shape && structuredClone(ann.shape),
+      polygons: ann.polygons,
+      anchorMM: ann.anchorMM,
+      stats: ann.stats,
+    },
     cpIdx,
+    lastXY: [evt.clientX, evt.clientY],
     isErased: Annotation.isAnnotationErased(ann),
     pressXY: [evt.clientX, evt.clientY],
-    fromMM,
-    plane:
-      tile?.planeNormal && tile.planePoint
-        ? [vec3.clone(tile.planeNormal), vec3.clone(tile.planePoint)]
-        : null,
+    from: fromMM && {
+      mm: fromMM,
+      plane:
+        tile?.planeNormal && tile.planePoint
+          ? [vec3.clone(tile.planeNormal), vec3.clone(tile.planePoint)]
+          : null,
+    },
   }
   startAnnotationDrag(ctrl, evt)
 }
@@ -194,28 +205,38 @@ function startEditDrag(
 function endEditDrag(ctrl: NiiVue, evt: PointerEvent): void {
   const drag = ctrl._editDrag
   if (!drag) return
-  const { ann, original, cpIdx, pressXY } = drag
+  const { ann, original, cpIdx, pressXY, lastXY } = drag
   const isKept = ctrl.model.annotations.includes(ann)
-  if (cpIdx < 0 && isKept) {
-    // A tap that selected a shape jitters by a pixel or so: not a move. (A
-    // handle dragged a pixel is a deliberate nudge on a small shape.)
-    const [x, y] = pressXY
-    if (Math.hypot(evt.clientX - x, evt.clientY - y) <= CLICK_PX)
-      ctrl._revertEditDrag()
-    // The release can land past the last pointermove.
-    else moveGrabTo(ctrl, drag, evt)
-  }
+  // The release can land past the last pointermove; a handle clicked in
+  // place changes nothing.
+  if (isKept && (evt.clientX !== lastXY[0] || evt.clientY !== lastXY[1]))
+    (cpIdx < 0 ? moveGrabTo : resizeTo)(ctrl, drag, evt)
+  // Not an edit: a tap that selected a shape (it jitters by a pixel or so),
+  // a move held at a tile edge, a handle dropped back where it was pressed
+  // (anywhere within its hit radius) or slid along its own edge. No step, so redo survives. (A handle
+  // dragged a pixel is a deliberate nudge on a small shape.)
+  const [x, y] = pressXY
+  // A move shifts the shape (or the first vertex of a shapeless outline).
+  const at = (a: typeof original) =>
+    JSON.stringify([a.shape, a.polygons[0]?.outer[0]])
+  const isEdit =
+    isKept &&
+    ann.polygons !== original.polygons &&
+    (cpIdx < 0
+      ? Math.hypot(evt.clientX - x, evt.clientY - y) > CLICK_PX &&
+        at(ann) !== at(original)
+      : String(drag.toMM) !== String(drag.from?.mm) && isResized(ann, original))
+  if (isKept && !isEdit) ctrl._revertEditDrag()
   ctrl._editDrag = null
-  // A drag replaces the polygons (text without any gets a new empty list).
-  if (isKept && ann.polygons !== original.polygons) {
+  if (isEdit) {
     remeasureArea(ctrl, ann)
     // Undo puts back only what the drag wrote, as _revertEditDrag: an API
     // edit made mid-drag (text, style) stays. The stack clones on push.
-    const { shape, polygons, stats, anchorMM } = original
-    const before = { ...ann, shape, polygons, stats, anchorMM }
     if (!drag.isHistoryCleared)
       ctrl._annotationUndoStack.push(
-        ctrl.model.annotations.map((a) => (a === ann ? before : a)),
+        ctrl.model.annotations.map((a) =>
+          a === ann ? { ...ann, ...original } : a,
+        ),
       )
     ctrl.emit('annotationChanged', {
       action: cpIdx < 0 ? 'move' : 'resize',
@@ -226,10 +247,32 @@ function endEditDrag(ctrl: NiiVue, evt: PointerEvent): void {
   }
   // A grab outside annotation mode leaves nothing selected (no handles to
   // linger, nothing for Delete to remove).
-  if (cpIdx >= 0 && !ctrl.model.annotation.isEnabled)
-    ctrl.model._annotationSelection = null
-  ctrl.model._annotationPreview = null
+  if (cpIdx >= 0) {
+    if (!ctrl.model.annotation.isEnabled) ctrl.model._annotationSelection = null
+    ctrl.model._annotationPreview = null
+  }
   ctrl.drawScene()
+}
+
+// A resize changed the handles or anchor. They come from the bounds (a box's
+// corners can swap) and are rebuilt with rounding (a bidirectional's short
+// axis), so compare them, within far less than a voxel.
+function isResized(
+  a: NonNullable<NiiVue['_editDrag']>['original'],
+  b: typeof a,
+): boolean {
+  const values = (o: typeof a) => [
+    ...(o.anchorMM ?? []),
+    ...(o.shape
+      ? Annotation.getControlPoints(o.shape).flatMap((p) => [p.x, p.y])
+      : []),
+  ]
+  const va = values(a)
+  const vb = values(b)
+  return (
+    va.length !== vb.length ||
+    va.some((v, i) => Math.abs(v - (vb[i] as number)) > 1e-6)
+  )
 }
 
 // The slice point under canvas pixel (px, py) on the pressed tile.
@@ -258,7 +301,9 @@ function moveGrabTo(
   grab: NonNullable<NiiVue['_editDrag']>,
   evt: PointerEvent,
 ) {
-  if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
+  grab.lastXY = [evt.clientX, evt.clientY]
+  const { from } = grab
+  if (!from || !ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
   const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
   const tile = ctrl.view?.screenSlices[ctrl.activeTileHit.tileIndex]
   const ltwh = tile?.leftTopWidthHeight
@@ -266,19 +311,18 @@ function moveGrabTo(
   // a slice scrolled mid-drag (any alignment) must not move the shape.
   const toMM =
     moveHit &&
-    (grab.plane && grab.fromMM && tile?.mvpMatrix && ltwh
+    (from.plane && tile?.mvpMatrix && ltwh
       ? NVTransforms.intersectPlane(
           // Clamped to the tile, as screenSlicePick.
           clamp01((moveHit[0] - ltwh[0]) / ltwh[2]),
           clamp01((moveHit[1] - ltwh[1]) / ltwh[3]),
           tile.mvpMatrix,
-          ...grab.plane,
+          ...from.plane,
         )
       : pickOnActiveSlice(ctrl, moveHit[0], moveHit[1]))
-  const fromMM = grab.fromMM
-  if (!toMM || !fromMM) return
+  if (!toMM) return
   // One step moves outline and anchor alike.
-  const d = [0, 1, 2].map((i) => toMM[i] - fromMM[i])
+  const d = [0, 1, 2].map((i) => toMM[i] - from.mm[i])
   const { x: dx, y: dy } = Annotation.mmToSlice2D(
     d as [number, number, number],
     ctrl._annotationSliceType,
@@ -308,9 +352,48 @@ function moveGrabTo(
     ? redrawn
     : Annotation.mapPolygons(original.polygons, step)
   // An imported shape without anchorMM gets one, or its inferred depth stays behind.
-  const a = Annotation.annotationAnchorMM(original)
+  const a = Annotation.annotationAnchorMM({ ...ann, ...original })
   if (a) ann.anchorMM = [a[0] + d[0], a[1] + d[1], a[2] + d[2]]
   ctrl.model._annotationSelection = getAnnotationSelection(ann)
+  ctrl.drawScene()
+}
+
+// Drag the grabbed control point to the slice point under the pointer.
+function resizeTo(
+  ctrl: NiiVue,
+  drag: NonNullable<NiiVue['_editDrag']>,
+  evt: PointerEvent,
+) {
+  drag.lastXY = [evt.clientX, evt.clientY]
+  if (!ctrl.activeTileHit || ctrl.activeTileHit.isRender) return
+  const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const mm = hit && pickOnActiveSlice(ctrl, hit[0], hit[1])
+  const { ann, original, cpIdx } = drag
+  const sel = ctrl.model._annotationSelection
+  if (!mm || !original.shape || !ann.shape || !sel) return
+  drag.toMM = mm
+  const pt2d = Annotation.mmToSlice2D(mm, ctrl._annotationSliceType)
+  if (Annotation.isTwoLineShape(ann.shape.type))
+    resizeTwoLineShape(ctrl, drag, pt2d)
+  else {
+    const box = Annotation.updateShapeBounds(
+      ann.shape.type,
+      original.shape,
+      cpIdx,
+      pt2d,
+    )
+    const polygons = resizedPolygons(drag, ann.shape.type, box)
+    // A degenerate box keeps the last valid bounds and polygons.
+    if (polygons.length > 0) {
+      ann.shape.start = box.start
+      ann.shape.end = box.end
+      // A moved point samples its picked 3D position (oblique slices).
+      if (isMarkTool(ann.shape.type)) ann.anchorMM = mm
+      if (box.width !== undefined) ann.shape.width = box.width
+      ann.polygons = polygons
+      sel.controlPoints = Annotation.getControlPoints(ann.shape)
+    }
+  }
   ctrl.drawScene()
 }
 
@@ -1906,7 +1989,7 @@ function resizedPolygons(
     type,
     box.start,
     box.end,
-    box.width ?? original.style.strokeWidth,
+    box.width ?? drag.ann.style.strokeWidth,
   )
 }
 
@@ -3108,56 +3191,11 @@ export function initInteraction(ctrl: NiiVue): void {
       return
     }
     const drag = ctrl._editDrag
-    if (drag && drag.cpIdx < 0 && ctrl.model.annotations.includes(drag.ann)) {
-      moveGrabTo(ctrl, drag, evt)
-      return
-    }
-    // Annotation resize drag (also isHandleGrab with annotation mode off)
-    if (
-      drag &&
-      drag.cpIdx >= 0 &&
-      ctrl.activeTileHit &&
-      !ctrl.activeTileHit.isRender
-    ) {
-      const resHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
-      if (!resHit) return
-      const mm = pickOnActiveSlice(ctrl, resHit[0], resHit[1])
-      const { ann, original, cpIdx } = drag
-      if (
-        mm &&
-        original.shape &&
-        ann.shape &&
-        ctrl.model._annotationSelection
-      ) {
-        const pt2d = Annotation.mmToSlice2D(
-          mm as [number, number, number],
-          ctrl._annotationSliceType,
-        )
-        if (Annotation.isTwoLineShape(ann.shape.type)) {
-          resizeTwoLineShape(ctrl, drag, pt2d)
-          ctrl.drawScene()
-          return
-        }
-        const newBox = Annotation.updateShapeBounds(
-          ann.shape.type,
-          original.shape,
-          cpIdx,
-          pt2d,
-        )
-        const polygons = resizedPolygons(drag, ann.shape.type, newBox)
-        // A degenerate box keeps the last valid bounds and polygons.
-        if (polygons.length > 0) {
-          ann.shape.start = newBox.start
-          ann.shape.end = newBox.end
-          // A moved point samples its picked 3D position (oblique slices).
-          if (isMarkTool(ann.shape.type)) ann.anchorMM = [mm[0], mm[1], mm[2]]
-          if (newBox.width !== undefined) ann.shape.width = newBox.width
-          ann.polygons = polygons
-          ctrl.model._annotationSelection.controlPoints =
-            Annotation.getControlPoints(ann.shape)
-        }
-        ctrl.drawScene()
-      }
+    // An edit drag (a handle grab works with annotation mode off too). A
+    // delete, undo or replace mid-drag dropped its shape: nothing to drag.
+    if (drag) {
+      if (ctrl.model.annotations.includes(drag.ann))
+        (drag.cpIdx < 0 ? moveGrabTo : resizeTo)(ctrl, drag, evt)
       return
     }
     // Annotation shape drag: preview shape from start to current

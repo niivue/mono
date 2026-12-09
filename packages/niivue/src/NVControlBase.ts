@@ -837,20 +837,27 @@ export default class NiiVue extends EventTarget {
   _pointerClient: [number, number] | null = null
   /**
    * An annotation edit under way: a control-point resize, or (`cpIdx` -1) an
-   * Edit-mode body move. `original` is put back on cancel and recorded as the
-   * undo step on release.
+   * Edit-mode body move. `original` holds what a drag edits: it is put back
+   * on cancel and is the undo step on release, so a label or text set
+   * mid-drag (setAnnotationText) stays.
    */
   _editDrag: {
     ann: VectorAnnotation
-    original: VectorAnnotation
+    original: Pick<
+      VectorAnnotation,
+      'shape' | 'polygons' | 'anchorMM' | 'stats'
+    >
     cpIdx: number
+    /** Client px of the last pointer position applied: a release elsewhere is applied too. */
+    lastXY: [number, number]
     /** Polygons differ from the outline the bounds draw: mapped, not redrawn. */
     isErased: boolean
     /** Client px of the press: a move released this close is a click. */
     pressXY: [number, number]
-    /** A move's pressed point, and the slice plane (normal, point) it is picked on. */
-    fromMM?: [number, number, number]
-    plane?: [vec3, vec3] | null
+    /** The pressed point, and the slice plane (normal, point) a move is picked on. */
+    from?: { mm: [number, number, number]; plane: [vec3, vec3] | null }
+    /** A resize's last picked point: back on the pressed one, nothing changed. */
+    toMM?: [number, number, number]
     /** clearAnnotationHistory ran mid-drag: the release records no step. */
     isHistoryCleared?: boolean
   } | null = null
@@ -3237,9 +3244,8 @@ export default class NiiVue extends EventTarget {
     if (!drag) return
     this._editDrag = null
     // Only what a drag writes: an API edit made mid-drag (text, style) stays.
-    // A shape imported without stats or anchorMM gains them mid-drag: drop them.
-    const { shape, polygons, stats, anchorMM } = drag.original
-    Object.assign(drag.ann, { shape, polygons, stats, anchorMM })
+    // Every key is set, so stats or anchorMM a drag gave a shape go too.
+    Object.assign(drag.ann, drag.original)
     if (this.model._annotationSelection)
       this.model._annotationSelection = getAnnotationSelection(drag.ann)
     // A handle grab outside annotation mode deselects as it ends (#868).

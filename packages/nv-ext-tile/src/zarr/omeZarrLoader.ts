@@ -384,6 +384,8 @@ export function countingFetch(
   }
 }
 
+const S3_HOST = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/
+
 /**
  * A FetchStore that reads a successful HTML answer as a missing key: a dev server's or
  * SPA host's fallback page (200, for any path) is never store data, and zarrita
@@ -413,6 +415,12 @@ export function omeZarrFetchStore(
           signal: request.signal,
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
+        // S3 answers a missing key 403 to anonymous readers when listing is
+        // off; elsewhere (GCS included) a 403 is a denial and still throws.
+        if (response.status === 403 && S3_HOST.test(request.url)) {
+          await response.body?.cancel()
+          return new Response(null, { status: 404 })
+        }
         // Only a success: an HTML error page (502, 429, 403) must still throw.
         const type = response.headers.get('content-type')?.toLowerCase()
         if (response.ok && type?.startsWith('text/html')) {

@@ -277,6 +277,17 @@ describe('openOmeZarr level selection', () => {
     await expect(outage.get('/zarr.json')).rejects.toThrow()
   })
 
+  test('an S3 403 reads as a missing key; elsewhere it throws', async () => {
+    const denied = async () => new Response('AccessDenied', { status: 403 })
+    const s3 = omeZarrFetchStore(
+      'https://b.s3.us-east-1.amazonaws.com/v',
+      denied,
+    )
+    expect(await s3.get('/0/0.0.0')).toBeUndefined()
+    const gcs = omeZarrFetchStore('https://storage.googleapis.com/b/v', denied)
+    await expect(gcs.get('/0/0.0.0')).rejects.toThrow()
+  })
+
   test('a ranged read answered 200 is rejected; plain GET and HEAD pass', async () => {
     const methods: string[] = []
     // A server that ignores Range: every answer is the whole file, 200.

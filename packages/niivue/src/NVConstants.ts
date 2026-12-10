@@ -749,6 +749,7 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   isSnapToVoxelCenters: false,
   isYoked3DTo2DZoom: false,
   wheelZoomAnchor: 'crosshair',
+  renderDragMode: 'match',
   isViewModeHotKeyEnabled: false,
   isPanFollowingCrosshair: false,
   isLegendToggleEnabled: false,

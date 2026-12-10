@@ -511,6 +511,9 @@ export default class NVModel {
       ...(options.isLegendToggleEnabled !== undefined && {
         isLegendToggleEnabled: options.isLegendToggleEnabled,
       }),
+      ...(options.renderDragMode !== undefined && {
+        renderDragMode: options.renderDragMode,
+      }),
       ...(options.wheelZoomAnchor !== undefined && {
         wheelZoomAnchor: options.wheelZoomAnchor,
       }),

@@ -218,6 +218,7 @@ export type {
   Rotation2D,
   SliceAlignment,
   WheelZoomAnchor,
+  RenderDragMode,
 } from './NVTypes'
 // Signal load options
 export type { SignalFromUrlOptions } from './signal/NVSignal'

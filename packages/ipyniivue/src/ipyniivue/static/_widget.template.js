@@ -111,6 +111,7 @@ const PROPS_RW = [
   ["pan2Dxyzmm", "pan_2_dxyzmm"],
   ["placeholderText", "placeholder_text"],
   ["primaryDragMode", "primary_drag_mode"],
+  ["renderDragMode", "render_drag_mode"],
   ["renderPan", "render_pan"],
   ["renderPivotMM", "render_pivot_mm"],
   ["rotation2D", "rotation_2d"],

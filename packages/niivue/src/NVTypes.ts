@@ -1228,6 +1228,14 @@ export type DrawConfig = {
  */
 export type WheelZoomAnchor = 'crosshair' | 'pointer'
 
+/**
+ * What a primary (left) drag does on a 3D render tile: 'match' (default)
+ * follows `primaryDragMode` (pan pans the render, slicer3D zooms it, any other
+ * mode rotates); 'rotate', 'pan' and 'zoom' fix it, so 2D slices can pan
+ * while the render still rotates.
+ */
+export type RenderDragMode = 'match' | 'rotate' | 'pan' | 'zoom'
+
 /** Interaction config: drag modes, mouse behavior */
 export type InteractionConfig = {
   primaryDragMode: number
@@ -1235,6 +1243,7 @@ export type InteractionConfig = {
   isSnapToVoxelCenters: boolean
   isYoked3DTo2DZoom: boolean
   wheelZoomAnchor: WheelZoomAnchor
+  renderDragMode: RenderDragMode
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).
   isViewModeHotKeyEnabled: boolean
   // See NiiVue.isLegendToggleEnabled.
@@ -1570,6 +1579,8 @@ export type NiiVueOptions = {
   isYoked3DTo2DZoom?: boolean
   /** Anchor for the 2D wheel zoom. Default 'crosshair'. See InteractionConfig.wheelZoomAnchor. */
   wheelZoomAnchor?: WheelZoomAnchor
+  /** Primary drag on a 3D render tile. Default 'match'. See RenderDragMode. */
+  renderDragMode?: RenderDragMode
   isViewModeHotKeyEnabled?: boolean
   isPanFollowingCrosshair?: boolean
   /** Windowing drag gain. See InteractionConfig.windowingStep. */

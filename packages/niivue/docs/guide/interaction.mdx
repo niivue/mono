@@ -61,8 +61,13 @@ shape labels then draw outlined and unboxed too, at `rulerFontSize`).
 the default, follows the UI font).
 
 Drag modes apply to 2D slices. In the 3D render, a left drag rotates the
-view, a right drag turns the active clip plane, and a double-click moves the
-crosshair to the surface under the pointer.
+view (or pans it when the primary mode is `pan`, and zooms it when it is
+`slicer3D`), a right drag turns the active clip plane, and a double-click
+moves the crosshair to the surface under the pointer. Set `renderDragMode` to
+`'rotate'`, `'pan'` or `'zoom'` to fix the render's left drag apart from the
+2D mode, for example to pan slices while the render still rotates; the
+default `'match'` follows `primaryDragMode`. With `isYoked3DTo2DZoom`, a render
+zoom drag zooms the slices too.
 
 ## Wheel and touch
 

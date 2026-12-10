@@ -1087,6 +1087,13 @@ function bidirectionalPreview(ctrl: NiiVue, cursor: AnnotationPoint): void {
     : null
 }
 
+/** `renderDragMode` values other than 'match', as the drag mode they act as. */
+const RENDER_DRAG = {
+  rotate: DRAG_MODE.none,
+  pan: DRAG_MODE.pan,
+  zoom: DRAG_MODE.slicer3D,
+}
+
 // Store a finished annotation and announce it.
 export function commitAnnotation(ctrl: NiiVue, ann: VectorAnnotation): void {
   const before = ctrl.model.annotations
@@ -3459,11 +3466,15 @@ export function initInteraction(ctrl: NiiVue): void {
       ctrl.drawScene()
       return
     }
-    // Pan / zoom as the primary drag move the 3D view rather than rotate it.
+    // Pan / zoom as the primary drag move the 3D view rather than rotate it;
+    // renderDragMode can fix it apart from the 2D drag mode.
+    const fixed = ctrl.model.interaction.renderDragMode
     const renderMode =
-      ctrl.activeButton === 0
-        ? ctrl.model.interaction.primaryDragMode
-        : DRAG_MODE.none
+      ctrl.activeButton !== 0
+        ? DRAG_MODE.none
+        : fixed === 'match'
+          ? ctrl.model.interaction.primaryDragMode
+          : RENDER_DRAG[fixed]
     if (renderMode === DRAG_MODE.pan || renderMode === DRAG_MODE.slicer3D) {
       if (renderMode === DRAG_MODE.pan) {
         const tile =
@@ -3476,13 +3487,22 @@ export function initInteraction(ctrl: NiiVue): void {
           p[0] + (2 * deltaX * dpr) / w,
           p[1] - (2 * deltaY * dpr) / h,
         ]
-      }
-      // ponytail: 2D zoom not yoked here (pinch yokes it); add if asked.
-      else
+      } else {
+        const scaleBefore = ctrl.model.scene.scaleMultiplier
         ctrl.scaleMultiplier = clampScale3D(
-          ctrl.model.scene.scaleMultiplier * Math.exp(-deltaY * 0.01),
-          ctrl.model.scene.scaleMultiplier,
+          scaleBefore * Math.exp(-deltaY * 0.01),
+          scaleBefore,
         )
+        // Yoked, the slices zoom by the same ratio (as the render wheel).
+        if (ctrl.model.interaction.isYoked3DTo2DZoom) {
+          ctrl.model.scene.pan2Dxyzmm[3] = yokedZoom2D(
+            ctrl.model.scene.pan2Dxyzmm[3],
+            scaleBefore,
+            ctrl.model.scene.scaleMultiplier,
+          )
+          emitPan2DChange(ctrl)
+        }
+      }
       ctrl.drawScene()
       return
     }

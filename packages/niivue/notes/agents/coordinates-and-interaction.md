@@ -52,7 +52,7 @@ directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`
 
 ## Drag modes
 
-Configurable drag interactions on 2D slices. `interaction.primaryDragMode` (default: `crosshair`) for left-button, `interaction.secondaryDragMode` (default: `contrast`) for right-button. 3D tile: left=rotate, right=clip plane. Module: `control/dragModes.ts`.
+Configurable drag interactions on 2D slices. `interaction.primaryDragMode` (default: `crosshair`) for left-button, `interaction.secondaryDragMode` (default: `contrast`) for right-button. 3D tile: left follows `interaction.renderDragMode` (default `'match'`: `pan` pans, `slicer3D` zooms, else rotate; `'rotate'`/`'pan'`/`'zoom'` fix it), right=clip plane. Module: `control/dragModes.ts`.
 
 `DRAG_MODE` enum: `none`(0), `contrast`(1), `measurement`(2), `pan`(3), `slicer3D`(4), `callbackOnly`(5), `roiSelection`(6), `angle`(7), `crosshair`(8), `windowing`(9), `crosshairPan`(10), `slice`(11) (vertical drag steps slices through `dragModes.stepSlice`, the wheel's path; one step per `sliceDragCssPx`, the drag start advancing by what was consumed so slow drags add up).
 

@@ -295,6 +295,9 @@ draws only where `isOrientationTextVisible` (or a mosaic `L` tag) allows."""
     pan_2_dxyzmm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     placeholder_text = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     primary_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
+    render_drag_mode = traitlets.Enum(["match", "rotate", "pan", "zoom"], None, allow_none=True).tag(sync=True)
+    """Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;
+'rotate', 'pan' or 'zoom' fix it."""
     render_pan = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=2, maxlen=2, allow_none=True).tag(sync=True)
     render_pivot_mm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
     """World-mm pivot the 3D render orbits/zooms about. Null = volume centre. Set

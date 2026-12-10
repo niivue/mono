@@ -349,6 +349,12 @@ export const SETTINGS: readonly Setting[] = [
     { values: ['crosshair', 'pointer'] },
   ),
   setting(
+    'renderDragMode',
+    'choice',
+    'What a primary drag does on the 3D render: match (follow primaryDragMode), rotate, pan or zoom.',
+    { values: ['match', 'rotate', 'pan', 'zoom'] },
+  ),
+  setting(
     'primaryDragMode',
     'enum',
     'What a primary-button drag does: pan, contrast (window), measurement, angle, crosshair, and so on.',

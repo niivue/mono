@@ -1066,6 +1066,23 @@
       "doc": null
     },
     {
+      "jsName": "renderDragMode",
+      "pyName": "render_drag_mode",
+      "tsType": "RenderDragMode",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "match",
+          "rotate",
+          "pan",
+          "zoom"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;\n'rotate', 'pan' or 'zoom' fix it."
+    },
+    {
       "jsName": "renderPan",
       "pyName": "render_pan",
       "tsType": "vec2",

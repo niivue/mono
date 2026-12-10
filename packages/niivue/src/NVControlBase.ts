@@ -165,6 +165,7 @@ import type {
   NVTractOptions,
   OrientationTextPosition,
   PlaneOutline,
+  RenderDragMode,
   Rotation2D,
   RulerLabelStyle,
   RulerUnits,
@@ -2948,6 +2949,18 @@ export default class NiiVue extends EventTarget {
   set wheelZoomAnchor(v: WheelZoomAnchor) {
     this.model.interaction.wheelZoomAnchor = v
     this.emit('change', { property: 'wheelZoomAnchor', value: v })
+  }
+
+  /**
+   * Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;
+   * 'rotate', 'pan' or 'zoom' fix it.
+   */
+  get renderDragMode(): RenderDragMode {
+    return this.model.interaction.renderDragMode
+  }
+  set renderDragMode(v: RenderDragMode) {
+    this.model.interaction.renderDragMode = v
+    this.emit('change', { property: 'renderDragMode', value: v })
   }
 
   get isViewModeHotKeyEnabled(): boolean {

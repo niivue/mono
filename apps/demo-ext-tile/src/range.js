@@ -2626,11 +2626,12 @@ async function main() {
     const prop = e.detail?.property
     if (prop !== 'scaleMultiplier' && prop !== 'pan2Dxyzmm') return
     // The render wheel and zoom drag bypass the yoke: hold the synthetic
-    // render at 1 too (see applyYoke). The setter re-emits with 1.
+    // render at 1 too (see applyYoke). The setter re-emits with 1. Keyed on the
+    // displayed source: mid-switch, activeSource already names the next one.
     if (
       prop === 'scaleMultiplier' &&
       e.detail.value !== 1 &&
-      activeSource?.kind === 'synthetic'
+      viewSource?.kind === 'synthetic'
     ) {
       nv.scaleMultiplier = 1
       return

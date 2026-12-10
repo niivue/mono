@@ -1,3 +1,17 @@
+## 1.0.0-rc.193 (2026-12-10)
+
+### Fixes
+
+- **niivue:** slices plan review fixes ([91b0a4e6](https://github.com/niivue/mono/commit/91b0a4e6))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.282
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.192 (2026-12-10)
 
 ### Features

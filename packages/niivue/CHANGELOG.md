@@ -1,3 +1,16 @@
+## 1.0.0-rc.282 (2026-12-10)
+
+### Fixes
+
+- **niivue:** treat a non-positive 'slices' budget as unbounded ([cd19524d](https://github.com/niivue/mono/commit/cd19524d))
+- **niivue:** slices plan review fixes ([91b0a4e6](https://github.com/niivue/mono/commit/91b0a4e6))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.281 (2026-12-10)
 
 ### Features

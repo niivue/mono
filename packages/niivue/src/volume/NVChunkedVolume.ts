@@ -1570,12 +1570,14 @@ export class NVChunkedVolume {
 
   /**
    * Add or drop the `locationChange` listener so it is subscribed exactly when
-   * the focus follows the crosshair. Idempotent: `subscribedToCrosshair` tracks
+   * the plan follows the crosshair: a crosshair focus, or 'slices' placement
+   * (the slice planes sit at the crosshair whatever the focus). Idempotent: `subscribedToCrosshair` tracks
    * the real state, so repeated calls (init, a plan switch, dispose) can never
    * double-subscribe or leak a listener.
    */
   private syncCrosshairSubscription(): void {
-    const want = this.followCrosshair && !this.disposed
+    const want =
+      (this.followCrosshair || this.o.placement === 'slices') && !this.disposed
     if (want === this.subscribedToCrosshair) return
     this.subscribedToCrosshair = want
     if (want) {
@@ -1623,7 +1625,19 @@ export class NVChunkedVolume {
     void this.refocus()
   }
 
+  private lastSlicesCrosshair: Vec3f | null = null
+
   private handleLocationChange(): void {
+    // A fixed focus under 'slices': the planes moved, the focus did not. A
+    // re-emitted location must not re-plan (that disposes in-flight uploads).
+    if (!this.followCrosshair) {
+      const [x, y, z] = this.host.getCrosshairPos()
+      const p = this.lastSlicesCrosshair
+      if (p && p[0] === x && p[1] === y && p[2] === z) return
+      this.lastSlicesCrosshair = [x, y, z]
+      void this.refocus()
+      return
+    }
     // Map the crosshair (world mm) to THIS volume's texture fraction via the
     // inverse frac2mm. Correct even when the volume doesn't span the scene AABB
     // or sits on a non-identity grid. This mm -> texture-fraction conversion is

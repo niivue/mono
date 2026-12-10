@@ -563,6 +563,59 @@ describe("NVChunkedVolume 'auto' radius", () => {
     for (const axis of r as Vec3f) expect(axis).toBeCloseTo(halfDiagonal, 6)
   })
 
+  test("a fixed-focus 'slices' plan follows the crosshair's planes", async () => {
+    const listeners = new Map<string, Set<(e: Event) => void>>()
+    const noop = () => {}
+    let crosshair = [0, 0, 0]
+    const host = makeHost(async () => {}, {
+      sliceType: SLICE_TYPE.MULTIPLANAR,
+      getCrosshairPos: () => crosshair,
+      pan2Dxyzmm: [0, 0, 0, 1],
+      addVolume: async () => {},
+      drawScene: noop,
+      _setBaseCoarseFloor: async () => {},
+      addEventListener: (t: string, l: (e: Event) => void) => {
+        const set = listeners.get(t) ?? new Set<(e: Event) => void>()
+        set.add(l)
+        listeners.set(t, set)
+      },
+      removeEventListener: (t: string, l: (e: Event) => void) => {
+        listeners.get(t)?.delete(l)
+      },
+    })
+    const mgr = new NVChunkedVolume(
+      host,
+      floorSource(mgrSource.levels).source,
+      {
+        budgetPlan: { placement: 'slices', focus: [0.5, 0.5, 0.5] },
+        calMin: 0,
+        calMax: 1,
+      },
+    )
+    await mgr.init()
+    await mgr.whenRefocusIdle()
+    // The planes sit at the crosshair even when the focus is pinned.
+    expect(listeners.get('locationChange')?.size ?? 0).toBe(1)
+    let refocused = 0
+    const refocus = mgr.refocus.bind(mgr)
+    mgr.refocus = () => {
+      refocused++
+      return refocus()
+    }
+    const emitLocation = () => {
+      for (const l of listeners.get('locationChange') ?? [])
+        l(new CustomEvent('locationChange'))
+    }
+    crosshair = [1, 2, 3]
+    emitLocation()
+    expect(refocused).toBe(1)
+    // A re-emitted location does not re-plan.
+    emitLocation()
+    expect(refocused).toBe(1)
+    mgr.dispose()
+    expect(listeners.get('locationChange')?.size ?? 0).toBe(0)
+  })
+
   test("2D 'auto' re-plans on a zoom change, even with a pinned focus", async () => {
     // A pinned/'none' focus never subscribes locationChange, so nothing else
     // would ever pick up a zoom. The wheel and drag zooms write the model and

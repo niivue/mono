@@ -122,23 +122,36 @@ export function buildPlaneOutline3DRenderData(
     const [r, g, b, a = 1] = o.color ?? defaultColor
     const n = c.length
     const sides = c.map((p, i) => dist(p, c[(i + 1) % n]))
-    // Capped so a long thin rectangle keeps an open middle.
-    const inset = Math.min(
-      Math.max(...sides) * FRAME_FRACTION,
-      Math.min(...sides) / 4,
-    )
-    // Each corner moved inward along both its edges' directions, scaled by
-    // 1/sin(angle) so every edge's band is `inset` wide.
-    const inner = c.map((p, i) => {
+    const corners = c.map((p, i) => {
       const e1 = unit(p, c[(i + 1) % n])
       const e2 = unit(p, c[(i + n - 1) % n])
+      const sum = [0, 1, 2].map((k) => e1[k] + e2[k])
       const sin = Math.hypot(
         e1[1] * e2[2] - e1[2] * e2[1],
         e1[2] * e2[0] - e1[0] * e2[2],
         e1[0] * e2[1] - e1[1] * e2[0],
       )
+      // cot(angle / 2): an inset d shortens both of the corner's edges by d * cot.
+      const cot =
+        Math.hypot(sum[0], sum[1], sum[2]) /
+        Math.hypot(e1[0] - e2[0], e1[1] - e2[1], e1[2] - e2[2])
+      return { sum, sin, cot: cot || 0 }
+    })
+    // Half the inset that collapses an edge: the inner polygon stays inside,
+    // keeps its winding, and a thin outline keeps an open middle.
+    const inset = Math.min(
+      Math.max(...sides) * FRAME_FRACTION,
+      ...sides.map(
+        (len, i) =>
+          len / (2 * (corners[i].cot + corners[(i + 1) % n].cot) || 1),
+      ),
+    )
+    // Each corner moved inward along both its edges' directions, scaled by
+    // 1/sin(angle) so every edge's band is `inset` wide.
+    const inner = c.map((p, i) => {
+      const { sum, sin } = corners[i]
       const s = sin > 1e-6 ? inset / sin : 0
-      return [0, 1, 2].map((k) => p[k] + (e1[k] + e2[k]) * s) as Vec3
+      return [0, 1, 2].map((k) => p[k] + sum[k] * s) as Vec3
     })
     const base = verts.length / 7
     for (const p of [...c, ...inner]) verts.push(p[0], p[1], p[2], r, g, b, a)

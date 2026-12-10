@@ -55,7 +55,8 @@ export interface BudgetPlan {
    * `precacheFraction` of the budget for the slabs beside each plane, over a
    * whole-volume floor (the finest level within `floorMaxEdge` and the budget)
    * that the 3D render draws alone, so streaming never changes it. Needs
-   * `coarseFloor`; load and {@link NVChunkedVolume.setBudgetPlan} reject a
+   * `coarseFloor`; load, {@link NVChunkedVolume.setBudgetPlan} and
+   * {@link NVChunkedVolume.setBudget} reject a
    * source with no such level (see {@link slicesFloorLevel}).
    */
   placement?: Placement
@@ -361,7 +362,9 @@ export function slicesFloorLevel(
   const i = levelDims.findIndex(
     (d) =>
       Math.max(d[0], d[1], d[2]) <= floorMaxEdge &&
-      d[0] * d[1] * d[2] * FLOOR_BYTES_PER_VOXEL <= maxBytes,
+      // A non-positive budget is unbounded, as in the brick planner.
+      (!(maxBytes > 0) ||
+        d[0] * d[1] * d[2] * FLOOR_BYTES_PER_VOXEL <= maxBytes),
   )
   return i < 0 ? null : i
 }

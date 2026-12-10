@@ -239,7 +239,11 @@ import {
 } from '@/view/NVSliceLayout'
 import type { UpdateBindGroupsOptions } from '@/view/volumeUpdateScope'
 import type { ExplodedBlockFace } from '@/volume/ChunkExplode'
-import { chunkIndexAtFrac, explodedChunkCornersMM } from '@/volume/ChunkExplode'
+import {
+  chunkIndexAtFrac,
+  explodedChunkCornersMM,
+  renderedExplode,
+} from '@/volume/ChunkExplode'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { chunksOverlappingVoxelBox } from '@/volume/ChunkVisibility'
 import {
@@ -5447,7 +5451,7 @@ export default class NiiVue extends EventTarget {
     return explodedChunkCornersMM(
       volume.chunkPlan,
       volume.matRAS,
-      volume.chunkExplode,
+      renderedExplode(volume),
       index,
     )
   }
@@ -5506,7 +5510,7 @@ export default class NiiVue extends EventTarget {
    */
   explodedMM(mm: [number, number, number]): [number, number, number] {
     const volume = this.model.volumes[0]
-    if (!volume?.chunkPlan || !volume.chunkExplode) return mm
+    if (!volume?.chunkPlan || !renderedExplode(volume)) return mm
     const off = crosshairExplodeOffset(volume, mm, this.model.mm2tex)
     return [mm[0] + off[0], mm[1] + off[1], mm[2] + off[2]]
   }
@@ -8093,6 +8097,8 @@ export default class NiiVue extends EventTarget {
       )
       const dst = target.model.scene
       let changed = false
+      let panSynced = false
+      let sliceTypeSynced = false
       if (opts['3d'] && moved('view3d')) {
         if (
           dst.azimuth !== src.azimuth ||
@@ -8129,6 +8135,7 @@ export default class NiiVue extends EventTarget {
             dp[3] !== sp[3]
           ) {
             dst.pan2Dxyzmm = vec4.clone(sp)
+            panSynced = true
             changed = true
           }
         }
@@ -8157,6 +8164,7 @@ export default class NiiVue extends EventTarget {
         target.model.layout.sliceType !== this.model.layout.sliceType
       ) {
         target.model.layout.sliceType = this.model.layout.sliceType
+        sliceTypeSynced = true
         changed = true
       }
       if (opts.calMin && this.volumes.length > 0 && target.volumes.length > 0) {
@@ -8199,6 +8207,17 @@ export default class NiiVue extends EventTarget {
         ] as const
         for (const k of keys) if (k && moved(k)) back[k] = got[k]
         target._syncSent.set(this, back)
+        // Listeners (a 'slices' plan) re-plan on these, as the setters emit.
+        if (panSynced)
+          target.emit('change', {
+            property: 'pan2Dxyzmm',
+            value: dst.pan2Dxyzmm,
+          })
+        if (sliceTypeSynced) {
+          const sliceType = target.model.layout.sliceType
+          target.emit('sliceTypeChange', { sliceType })
+          target.emit('change', { property: 'sliceType', value: sliceType })
+        }
         target.drawScene(false)
         target.createOnLocationChange()
       }

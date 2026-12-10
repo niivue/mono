@@ -51,6 +51,9 @@ describe('crosshairExplodeOffset', () => {
     expect(left[0]).toBeLessThan(0)
     expect(right[0]).toBeGreaterThan(0)
     expect(left[0]).toBeCloseTo(-right[0], 6)
+    // A floor-only ('slices') render draws the volume whole.
+    vol.chunkIsRenderFloorOnly = true
+    expect(crosshairExplodeOffset(vol, [2, 0, 0], mm2tex)).toEqual([0, 0, 0])
   })
 
   test('uses volume texture fraction, not scene fraction', () => {

@@ -1436,5 +1436,25 @@ describe('chunkVolumeMultiLOD — slices placement', () => {
     expect(none.length).toBe(1)
     expect(none[0].sourceLevel).toBe(2)
     expect(none[0].voxelOrigin[2]).toBeLessThanOrEqual(40)
+    // A detail cap coarser than the floor plans nothing: the one brick still
+    // matches the floor, not the cap.
+    const capped = chunkVolumeMultiLOD(
+      pyr,
+      { center: [0, 0, 0], radius: 1 },
+      256,
+      {
+        cellEdge: 16,
+        haloSize: [0, 0, 0],
+        maxBricks: 24,
+        minLevel: 2,
+        slices: {
+          views: [axial],
+          floorLevel: 1,
+          precacheFraction: 0.25,
+          focus: [8, 8, 40],
+        },
+      },
+    ).chunks
+    expect(capped.map((c) => c.sourceLevel)).toEqual([1])
   })
 })

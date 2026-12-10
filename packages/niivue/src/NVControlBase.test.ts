@@ -207,9 +207,13 @@ describe('broadcastTo', () => {
     // A's own pan changes too, but crosshair-only sync does not send it.
     a.model.scene.pan2Dxyzmm = new Float32Array([0, 20, 0, 1])
     a.model.scene.crosshairPos = [0.5, 0.5, 0.6]
+    // A synced pan is announced, as the setter does ('slices' plans re-plan).
+    const seen: string[] = []
+    c.addEventListener('change', (e) => seen.push(e.detail.property))
     sync(a)
     sync(b)
     expect(c.model.scene.pan2Dxyzmm[1]).toBe(10)
+    expect(seen).toContain('pan2Dxyzmm')
   })
 
   // An affine change moves the crosshair in mm without changing its fraction.

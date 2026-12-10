@@ -1302,10 +1302,18 @@ export class NVChunkedVolume {
   /**
    * Change the plan's GPU byte budget. Resolves when the swap has applied; see
    * {@link refocus}. On a disposed manager it resolves immediately and changes
-   * nothing.
+   * nothing. Under `'slices'` the floor is priced against the budget, so it
+   * re-picks (and if need be rebuilds) the floor first, and rejects, changing
+   * nothing, when no floor fits.
    */
-  setBudget(bytes: number): Promise<void> {
-    if (this.disposed) return Promise.resolve()
+  async setBudget(bytes: number): Promise<void> {
+    if (this.disposed) return
+    if (this.o.placement === 'slices')
+      return this.switchPlan(
+        () => ({ ...this.o, budgetBytes: bytes }),
+        this.planSwitches,
+        true,
+      )
     this.o.budgetBytes = bytes
     return this.refocus()
   }
@@ -1349,19 +1357,10 @@ export class NVChunkedVolume {
    */
   async setBudgetPlan(plan: BudgetPlanSpec): Promise<void> {
     if (this.disposed) return
-    return this.switchPlan(plan, ++this.planSwitches)
+    return this.switchPlan(() => this.resolvePlan(plan), ++this.planSwitches)
   }
 
-  private async switchPlan(plan: BudgetPlanSpec, token: number): Promise<void> {
-    // One floor build + install at a time, and none while a frame stages
-    // (see floorSwitch). A switch superseded while it waits does nothing.
-    for (;;) {
-      const busy = this.floorSwitch ?? this.frameLoad?.settled
-      if (!busy) break
-      await busy
-      if (token !== this.planSwitches) return
-    }
-    if (this.disposed) return
+  private resolvePlan(plan: BudgetPlanSpec): ResolvedOptions {
     const next = resolveBudgetPlan(
       {
         ...this.loadOptions,
@@ -1374,6 +1373,25 @@ export class NVChunkedVolume {
     // The halo is raise-only (see raiseHaloTo): a plan switch must not undercut
     // a wider reconstruction kernel that was already streamed for.
     next.halo = raiseHalo(next.halo, Math.max(...this.o.halo))
+    return next
+  }
+
+  /** Install the floor `resolve`'s options need, then commit them (see {@link setBudgetPlan}). */
+  private async switchPlan(
+    resolve: () => ResolvedOptions,
+    token: number,
+    budgetOnly = false,
+  ): Promise<void> {
+    // One floor build + install at a time, and none while a frame stages
+    // (see floorSwitch). A switch superseded while it waits does nothing.
+    for (;;) {
+      const busy = this.floorSwitch ?? this.frameLoad?.settled
+      if (!busy) break
+      await busy
+      if (token !== this.planSwitches) return
+    }
+    if (this.disposed) return
+    const next = resolve()
     const floorLevel = this.pickFloorLevel(next)
     // Same level: reuse the floor, unless 'slices' needs one the old plan's
     // size cap declined to build.
@@ -1409,12 +1427,18 @@ export class NVChunkedVolume {
         // policy stay a pair should the newer switch fail.
         if (this.disposed) return
       }
-      Object.assign(this.o, next)
-      this.followCrosshair = this.o.focus === 'crosshair'
-      if (Array.isArray(this.o.focus)) {
-        this.focusFrac = [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
-      } else if (!this.followCrosshair) {
-        this.focusFrac = [0.5, 0.5, 0.5]
+      // budgetOnly (setBudget): commit just the budget, so options set during
+      // the build stand, and so does a setFocus.
+      if (budgetOnly) {
+        this.o.budgetBytes = next.budgetBytes
+      } else {
+        Object.assign(this.o, next)
+        this.followCrosshair = this.o.focus === 'crosshair'
+        if (Array.isArray(this.o.focus)) {
+          this.focusFrac = [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
+        } else if (!this.followCrosshair) {
+          this.focusFrac = [0.5, 0.5, 0.5]
+        }
       }
       this.syncCrosshairSubscription()
       this.syncViewSubscription()
@@ -1702,7 +1726,7 @@ export class NVChunkedVolume {
     const budget = Math.max(
       1,
       Math.min(
-        this.o.budgetBytes - floorBytes,
+        (this.o.budgetBytes > 0 ? this.o.budgetBytes : Infinity) - floorBytes,
         residency / Math.max(1, this.host._chunkedVolumeCount),
       ),
     )
@@ -1909,7 +1933,11 @@ export class NVChunkedVolume {
       this.o.placement === 'slices'
         ? [...chunkRegions(plan)].sort().join('|')
         : ''
-    if (key && key === this.swappedKey) return
+    // The matching swap may still be in flight: settle with it, not before.
+    if (key && key === this.swappedKey) {
+      await Promise.race([this.swapChain, this.disposedDeferred.promise])
+      return
+    }
     this.swappedKey = key
     this.inFlightSwaps++
     const applied = this.swapChain.then(async () => {

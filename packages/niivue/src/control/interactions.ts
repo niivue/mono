@@ -68,7 +68,6 @@ import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas } from '@/view/sliceUtils'
 import {
   type ClipDrawPlane,
-  chunkExplodeEnabled,
   clipPlaneToMMAxisPlane,
   type ExplodedBlockFace,
   explodedChunkAABB,
@@ -77,6 +76,7 @@ import {
   pickExplodedBlockFace,
   pickExplodedVoxel,
   rayBlockFacePointMM,
+  renderedExplode,
 } from '@/volume/ChunkExplode'
 import { chunksNotClippedOut } from '@/volume/ChunkVisibility'
 import {
@@ -2319,7 +2319,7 @@ export function initInteraction(ctrl: NiiVue): void {
         !evt.altKey &&
         annVol?.matRAS &&
         annVol.chunkPlan &&
-        chunkExplodeEnabled(annVol.chunkExplode) &&
+        renderedExplode(annVol) &&
         // The block-face math builds axis-aligned mm planes from a block's mm AABB,
         // which only matches the visible face for an axis-aligned volume. On an
         // oblique/sheared volume the face would be wrong, so don't intercept —
@@ -2361,7 +2361,7 @@ export function initInteraction(ctrl: NiiVue): void {
         !evt.altKey &&
         drawVol?.matRAS &&
         drawVol.chunkPlan &&
-        chunkExplodeEnabled(drawVol.chunkExplode)
+        renderedExplode(drawVol)
       ) {
         // Magic wand: a single right-click grows the intensity-similar region
         // from the picked voxel (no drag stroke). Checked before fill mode.
@@ -3913,7 +3913,7 @@ export function pickExplodedBlock(
   for (let volumeIndex = 0; volumeIndex < volumes.length; volumeIndex++) {
     const vol = volumes[volumeIndex]
     const plan = vol?.chunkPlan
-    if (!plan || !chunkExplodeEnabled(vol.chunkExplode)) continue
+    if (!plan || !renderedExplode(vol)) continue
     const picked = pickExplodedDraw(ctrl, vol, hit)
     if (!picked) continue
     const desc = plan.chunks[picked.chunkIndex]

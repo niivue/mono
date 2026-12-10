@@ -2343,14 +2343,16 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     const brickOpacity = entry.volume.chunkBrickOpacity
     const offsets = chunkOffsetFor(entry.plan, explode)
     const covered = (i: number): boolean => entry.manager.isCoveredByRetiring(i)
-    let order = chunkDrawOrder(
-      entry.plan,
-      entry.manager.retiringChunks,
-      covered,
-      rayDir,
-      offsets,
-      volScale,
-    )
+    let order = floorOnly
+      ? []
+      : chunkDrawOrder(
+          entry.plan,
+          entry.manager.retiringChunks,
+          covered,
+          rayDir,
+          offsets,
+          volScale,
+        )
     // Retiring cubes take uniform slots after the plan's; past the per-tile
     // cap, draw the plan alone (its uncovered regions fall back to the floor).
     if (order.length > MAX_CHUNKS_PER_TILE) {

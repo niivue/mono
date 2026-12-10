@@ -449,5 +449,10 @@ function dominantAxis(n: ArrayLike<number>): number {
 }
 
 function isExploded(vol: NVImage): boolean {
-  return !!vol.chunkPlan && chunkExplodeEnabled(vol.chunkExplode)
+  // A floor-only render draws the volume whole.
+  return (
+    !!vol.chunkPlan &&
+    !vol.chunkIsRenderFloorOnly &&
+    chunkExplodeEnabled(vol.chunkExplode)
+  )
 }

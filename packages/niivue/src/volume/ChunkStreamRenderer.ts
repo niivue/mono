@@ -16,7 +16,7 @@ import {
   stackModes,
 } from '@/view/chunkStackFuse'
 import { NVRenderer } from '@/view/NVRenderer'
-import { chunkExplodeEnabled } from './ChunkExplode'
+import { chunkExplodeEnabled, renderedExplode } from './ChunkExplode'
 import type { ChunkResidencyManager } from './ChunkResidency'
 import {
   chunksInFrustum,
@@ -699,7 +699,7 @@ export abstract class ChunkStreamRenderer<
     mirrors: ChunkResidencyManager<TChunk>[] = [],
   ): void {
     if (!entry) return
-    if (chunkExplodeEnabled(entry.volume.chunkExplode)) {
+    if (renderedExplode(entry.volume)) {
       for (const ci of crossing) {
         entry.manager.requestUpload(ci)
         for (const m of mirrors) m.requestUpload(ci)

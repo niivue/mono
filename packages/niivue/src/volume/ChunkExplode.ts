@@ -18,6 +18,19 @@ export function chunkExplodeEnabled(
   return scale.some((axisScale) => axisScale > 1)
 }
 
+/**
+ * The explode the 3D render applies to a volume, or undefined when it draws
+ * the volume whole: unexploded, or a floor-only ('slices') render.
+ */
+export function renderedExplode(vol: {
+  chunkExplode?: ChunkExplodeOptions
+  chunkIsRenderFloorOnly?: boolean
+}): ChunkExplodeOptions | undefined {
+  return !vol.chunkIsRenderFloorOnly && chunkExplodeEnabled(vol.chunkExplode)
+    ? vol.chunkExplode
+    : undefined
+}
+
 function chunkExplodeScale(
   explode: ChunkExplodeOptions | null | undefined,
 ): Vec3f {

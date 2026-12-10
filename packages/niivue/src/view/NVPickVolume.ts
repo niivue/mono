@@ -7,12 +7,10 @@ import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { isVolumeDrawn, stackPickSampler } from '@/view/NVVolumeVisibility'
 import { composePlaneVisibility, type RgbaGrid } from '@/view/planeVisibility'
-import { chunkExplodeEnabled, pickExplodedVoxel } from '@/volume/ChunkExplode'
+import { pickExplodedVoxel, renderedExplode } from '@/volume/ChunkExplode'
 import { residentPickSampler } from '@/volume/utils'
 
-// A floor-only render draws the volume whole, whatever its explode.
-const isExploded = (vol: NVImage): boolean =>
-  chunkExplodeEnabled(vol.chunkExplode) && !vol.chunkIsRenderFloorOnly
+const isExploded = (vol: NVImage): boolean => !!renderedExplode(vol)
 
 /**
  * A tile's [mvp, model, normal, rayDir], as the render loop builds them.

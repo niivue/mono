@@ -2072,14 +2072,20 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     const explode = entry.volume.chunkExplode
     const brickOpacity = entry.volume.chunkBrickOpacity
     const offsets = chunkOffsetFor(entry.plan, explode)
-    const order = chunkDrawOrder(
-      entry.plan,
-      entry.manager.retiringChunks,
-      (i) => entry.manager.isCoveredByRetiring(i),
-      rayDir,
-      offsets,
-      volScale,
-    )
+    // 'slices' placement: the floor alone, with the shared whole-volume layers.
+    // Per-brick layers have no floor counterpart, so the 3D render omits them
+    // (the 2D slices draw them).
+    const floorOnly = !overlayMode && this._usesRenderFloor(entry)
+    const order = floorOnly
+      ? []
+      : chunkDrawOrder(
+          entry.plan,
+          entry.manager.retiringChunks,
+          (i) => entry.manager.isCoveredByRetiring(i),
+          rayDir,
+          offsets,
+          volScale,
+        )
     // Per-chunk drawing/overlay/PAQD textures align 1:1 with the volume chunks
     // (shared ChunkPlan); when present, swap the matching texture unit so each
     // layer reads its own sub-texture. The overlay layer draws only its own
@@ -2124,10 +2130,6 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       entry === this._activeChunked &&
       this.coarseFloorTexture !== null &&
       this.coarseFloorGradientTexture !== null
-    // 'slices' placement: the floor alone, with the shared whole-volume layers.
-    // Per-brick layers have no floor counterpart, so the 3D render omits them
-    // (the 2D slices draw them).
-    const floorOnly = !overlayMode && this._usesRenderFloor(entry)
     // Draw the coarse-floor cube for one chunk region: bind the coarse texture +
     // its gradient (transparent placeholders for overlay/paqd/drawing, guarded
     // off in the shader), sample at the chunk's full-volume fraction
@@ -2262,7 +2264,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         gl.uniform1f(shader.uniforms.backOpacity, backOpacity)
       drawFloorCube(-1)
     }
-    for (const item of floorOnly ? [] : order) {
+    for (const item of order) {
       if (item.retiring) {
         drawRetiringCube(item.retiring)
         continue

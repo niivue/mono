@@ -986,6 +986,23 @@ describe('NVChunkedVolume refocus promise', () => {
     expect(swaps[1]).toBe(mgr.currentPlan)
   })
 
+  test("a 'slices' re-plan onto the bricks in flight waits for their swap", async () => {
+    const { host, swaps, release } = makeGatedHost()
+    const mgr = new NVChunkedVolume(host, mgrSource, {
+      budgetPlan: { placement: 'slices', focus: [0.5, 0.5, 0.5] },
+      radius: 16,
+      debounceMs: DEBOUNCE,
+    })
+    void mgr.refocus()
+    await waitFor(() => swaps.length === 1)
+    const repeat = settled(mgr.refocus())
+    await tick(DEBOUNCE * 4)
+    expect(swaps).toHaveLength(1)
+    expect(repeat()).toBe(false)
+    release()
+    await waitFor(() => repeat())
+  })
+
   test('a failed host swap still resolves the request (logged, not rejected)', async () => {
     const host = makeHost(async () => {
       throw new Error('swap exploded')
@@ -1210,6 +1227,54 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(await fourth).toBe('read failed')
     expect(mgr.budgetPlan.floorMaxEdge).toBe(64)
     expect(mgr.floor?.dims).toEqual([64, 64, 64])
+  })
+
+  test('setBudget re-picks the floor, and refuses one no floor fits', async () => {
+    let installGate: Promise<void> = Promise.resolve()
+    const { source } = floorSource([
+      ...mgrSource.levels,
+      { level: 3, shape: [32, 32, 32], spacing: [8, 8, 8] },
+    ])
+    const noop = () => {}
+    const mgr = new NVChunkedVolume(
+      makeHost(async () => {}, {
+        addEventListener: noop,
+        removeEventListener: noop,
+        drawScene: noop,
+        _setBaseCoarseFloor: async (
+          _f: NVImage | null,
+          onInstall?: () => void,
+        ) => {
+          await installGate
+          onInstall?.()
+        },
+      }),
+      source,
+      { budgetPlan: 'focus', radius: 16, debounceMs: 0 },
+    )
+    await mgr.setBudgetPlan({
+      placement: 'slices',
+      floorMaxEdge: 64,
+      focus: [0.5, 0.5, 0.5],
+    })
+    expect(mgr.floor?.dims).toEqual([64, 64, 64])
+    // 64^3 floor: 2 MB; 32^3: 256 KB. An option set while the new floor
+    // installs survives the budget's commit.
+    let open = () => {}
+    installGate = new Promise((r) => {
+      open = r
+    })
+    const shrink = mgr.setBudget(800_000)
+    await tick()
+    const policy = mgr.swapPolicy === 'replace' ? 'keepUntilCovered' : 'replace'
+    mgr.setSwapPolicy(policy)
+    open()
+    await shrink
+    expect(mgr.floor?.dims).toEqual([32, 32, 32])
+    expect(mgr.swapPolicy).toBe(policy)
+    await expect(mgr.setBudget(100_000)).rejects.toThrow('fits the budget')
+    expect(mgr.budgetPlan.budgetBytes).toBe(800_000)
+    expect(mgr.floor?.dims).toEqual([32, 32, 32])
   })
 })
 

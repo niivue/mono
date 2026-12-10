@@ -1400,8 +1400,9 @@ export function chunkVolumeMultiLOD(
     // The streaming path needs at least one brick (no drawn slice yet, or a
     // render-only layout): the cell holding the focus, at the floor's own level
     // (the floor read just fetched it, and it is no coarser than the floor).
+    // Not minLevel: a cap past the floor would draw a coarser patch over it.
     if (chunks.length === 0) {
-      const level = Math.max(minLevel, Math.min(floorLevel, maxLevel))
+      const level = Math.min(floorLevel, maxLevel)
       const contains = (originC: Vec3i, sizeC: Vec3i): boolean =>
         [0, 1, 2].every(
           (a) => centre[a] >= originC[a] && centre[a] < originC[a] + sizeC[a],

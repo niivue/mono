@@ -55,7 +55,8 @@ export interface BudgetPlan {
    * `precacheFraction` of the budget for the slabs beside each plane, over a
    * whole-volume floor (the finest level within `floorMaxEdge` and the budget)
    * that the 3D render draws alone, so streaming never changes it. Needs
-   * `coarseFloor`; load and {@link NVChunkedVolume.setBudgetPlan} reject a
+   * `coarseFloor`; load, {@link NVChunkedVolume.setBudgetPlan} and
+   * {@link NVChunkedVolume.setBudget} reject a
    * source with no such level (see {@link slicesFloorLevel}).
    */
   placement?: Placement

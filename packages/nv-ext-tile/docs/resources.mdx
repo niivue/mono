@@ -109,13 +109,13 @@ streaming never changes it. Bricks go only where the 2D slices sample, at
 about one voxel per device pixel, and `precacheFraction` (default 0.25) of the
 budget fetches the slabs beside each plane for scrolling. A store whose
 no level within `floorMaxEdge` whose floor fits `budgetBytes`, or `coarseFloor: false`, cannot
-use it: the load and `setBudgetPlan` reject, and `slicesFloorLevel` tells you
+use it: the load, `setBudgetPlan` and `setBudget` reject, and `slicesFloorLevel` tells you
 beforehand. Keep `floorMaxEdge` within the GPU's 3D texture limit (256 is the
 WebGL2 minimum).
 
 - **`budgetBytes`** is the GPU memory one plan may use. Set it once for the
   device, since every preset shares it; a value you pass wins over the plan. For a budget per plan, put it in the plan object and pass no `budgetBytes` option.
-  `setBudget` changes it later.
+  `setBudget` changes it later (under `slices` it may re-pick the floor).
 - **`maxChunkResidencyBytes`** (a `NiiVue` option) caps the bricks that stay
   on the GPU, from this plan and earlier ones. The least recently seen go
   first, and come back when needed.

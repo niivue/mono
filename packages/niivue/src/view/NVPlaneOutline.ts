@@ -31,6 +31,7 @@ export function buildPlaneOutlineLines(
     const ltwh = tile.leftTopWidthHeight
     if (tile.axCorSag === SLICE_TYPE.RENDER || !mvp || !ltwh) continue
     for (const o of outlines) {
+      if (o.isSliceVisible === false) continue
       const width = o.width ?? 2
       const color = o.color ?? defaultColor
       for (const [a, b] of outlineOnSlice(o.cornersMM, tile, toleranceMM)) {
@@ -119,7 +120,8 @@ export function buildPlaneOutline3DRenderData(
   for (const o of outlines) {
     const c = o.cornersMM
     const [r, g, b, a = 1] = o.color ?? defaultColor
-    const sides = [0, 1, 2, 3].map((i) => dist(c[i], c[(i + 1) % 4]))
+    const n = c.length
+    const sides = c.map((p, i) => dist(p, c[(i + 1) % n]))
     // Capped so a long thin rectangle keeps an open middle.
     const inset = Math.min(
       Math.max(...sides) * FRAME_FRACTION,
@@ -128,8 +130,8 @@ export function buildPlaneOutline3DRenderData(
     // Each corner moved inward along both its edges' directions, scaled by
     // 1/sin(angle) so every edge's band is `inset` wide.
     const inner = c.map((p, i) => {
-      const e1 = unit(p, c[(i + 1) % 4])
-      const e2 = unit(p, c[(i + 3) % 4])
+      const e1 = unit(p, c[(i + 1) % n])
+      const e2 = unit(p, c[(i + n - 1) % n])
       const sin = Math.hypot(
         e1[1] * e2[2] - e1[2] * e2[1],
         e1[2] * e2[0] - e1[0] * e2[2],
@@ -141,10 +143,10 @@ export function buildPlaneOutline3DRenderData(
     const base = verts.length / 7
     for (const p of [...c, ...inner]) verts.push(p[0], p[1], p[2], r, g, b, a)
     // Outer corner i, outer i+1, inner i+1, inner i: one quad per edge.
-    for (let i = 0; i < 4; i++) {
-      const j = (i + 1) % 4
-      indices.push(base + i, base + j, base + 4 + j)
-      indices.push(base + i, base + 4 + j, base + 4 + i)
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n
+      indices.push(base + i, base + j, base + n + j)
+      indices.push(base + i, base + n + j, base + n + i)
     }
   }
   if (indices.length === 0) return null

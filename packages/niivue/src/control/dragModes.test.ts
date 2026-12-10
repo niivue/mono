@@ -261,6 +261,38 @@ describe('handleDragRelease for measurement', () => {
   })
 })
 
+test('zoom box: centres the crosshair, fits up to native voxels, never zooms out', () => {
+  // 100 px tile spanning [-1, 1] mm: 0.02 mm per canvas px. The box centre
+  // (70, 30) px is (0.4, 0.4) mm; the box fits at 5x.
+  const release = (voxelMM: number, isCancelled = false) => {
+    const { ctrl, raw, setCrosshairPos } = fakeCtrl({ withView: true })
+    Object.assign(raw.model, {
+      extentsMin: [-1, -1, -1],
+      extentsMax: [1, 1, 1],
+      interaction: { isYoked3DTo2DZoom: false },
+      getVolumes: () => [
+        { matRAS: mat4.fromScaling(mat4.create(), [voxelMM, voxelMM, 1]) },
+      ],
+    })
+    raw._activeDragMode = DRAG_MODE.roiSelection
+    raw.dragStartXY = [60, 20]
+    raw.dragEndXY = [80, 40]
+    handleDragRelease(ctrl, isCancelled)
+    return { pan: Array.from(raw.model.scene.pan2Dxyzmm), setCrosshairPos }
+  }
+  const expectPan = (pan: number[], want: number[]) => {
+    for (const [i, v] of want.entries()) expect(pan[i]).toBeCloseTo(v)
+  }
+  // 4 native voxels per px caps the 5x fit at 4x; the centre lands mid-tile.
+  const capped = release(0.005)
+  expect(capped.setCrosshairPos.mock.calls[0]?.[0]?.[0]).toBeCloseTo(0.4)
+  expectPan(capped.pan, [-0.4, -0.4, 0, 4])
+  // Already past native resolution: recentre only.
+  expectPan(release(0.04).pan, [-0.4, -0.4, 0, 1])
+  // A cancelled drag (pointercancel) changes nothing.
+  expectPan(release(0.005, true).pan, [0, 0, 0, 1])
+})
+
 describe('handleDragRelease for angle', () => {
   const setup = () => {
     const { ctrl, raw, committed } = fakeCtrl({ withView: true })

@@ -318,11 +318,12 @@ export interface FocusBox {
   thickness: number
 }
 
-/** A rectangle NiiVue outlines: four corners in mm, colour 0 to 1, edges in pixels. */
+/** A flat convex polygon NiiVue outlines: three or more corners in mm, colour 0 to 1, edges in pixels. */
 export interface PlaneOutline {
   cornersMM: [number, number, number][]
   color?: number[]
   width?: number
+  isSliceVisible?: boolean
 }
 
 /** A vector annotation as NiiVue keeps it: `VectorAnnotation`. Passed through as JSON. */

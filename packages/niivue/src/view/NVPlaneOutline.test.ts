@@ -152,6 +152,14 @@ describe('plane outlines', () => {
     expect(data?.vertices[4 * 7]).toBeGreaterThan(0)
     expect(data?.vertices[4 * 7 + 2]).toBe(5)
     expect(buildPlaneOutline3DRenderData([], red)).toBeNull()
+    // A triangle: three edge bands, inner corners inside (a nonzero band).
+    const tri = buildPlaneOutline3DRenderData(
+      [{ cornersMM: square.cornersMM.slice(0, 3) }],
+      red,
+    )
+    expect(tri?.indices).toHaveLength(6 * 3)
+    expect(tri?.vertices[3 * 7]).toBeGreaterThan(0)
+    expect(tri?.vertices[3 * 7]).toBeLessThan(10)
   })
 
   test('merging offsets the second set of indices', () => {

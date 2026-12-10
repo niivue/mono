@@ -27,7 +27,7 @@ sets the right button. Both take a `DRAG_MODE` value:
 | `slice` | a vertical drag steps through slices like the wheel (one slice per 4 CSS px) |
 | `measurement` | drag to draw a distance measurement (a click draws none) |
 | `angle` | drag the first arm to the vertex, then click to place the second arm, which follows the pointer with a live reading; Escape cancels |
-| `roiSelection` | draws a selection box that stays on screen |
+| `roiSelection` | zoom box (2D volume tiles): on release the crosshair moves to the box centre and the slices zoom to fit the box, never past one native voxel per device pixel and never out |
 | `slicer3D` | pans and zooms the slice; as the primary mode a vertical drag on a 3D render tile zooms it |
 | `callbackOnly` | draws a box and only fires `dragRelease`, for your own handling |
 | `none` | nothing |
@@ -67,7 +67,7 @@ crosshair to the surface under the pointer.
 ## Wheel and touch
 
 On a 2D slice, the scroll wheel steps through slices. If either drag mode is
-`pan`, the wheel zooms instead, anchored at the crosshair (set
+`pan` or `roiSelection`, the wheel zooms instead, anchored at the crosshair (set
 `wheelZoomAnchor = 'pointer'` to zoom about the pointer). Over the render, the
 wheel moves the active clip plane (see [Clip planes](/guide/clip-planes/)). On a
 touch screen, a two-finger pinch zooms.

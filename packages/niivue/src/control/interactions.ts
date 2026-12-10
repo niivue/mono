@@ -2977,7 +2977,7 @@ export function initInteraction(ctrl: NiiVue): void {
       if (ctrl._activeDragMode === DRAG_MODE.crosshairPan) {
         ctrl._crosshairPanDidDrag = true
       }
-      DragModes.handleDragRelease(ctrl)
+      DragModes.handleDragRelease(ctrl, true)
     }
     try {
       // Commit the stroke, as pointerup does. A raster stroke paints incrementally
@@ -3544,12 +3544,15 @@ export function initInteraction(ctrl: NiiVue): void {
     }
     const hit = ctrl.view?.hitTest(px, py)
     if (!hit) return
-    // 2D slice: zoom in pan mode, otherwise step the crosshair through slices.
+    // 2D slice: zoom in pan or zoom-box mode, otherwise step through slices.
     // slicer3D also pans/zooms on drag, but its wheel scrolls slices, as in 0.6.
     if (!hit.isRender) {
+      // A zoom box only zooms in, so the wheel zooms in both directions.
+      const isZoomDrag = (mode: number) =>
+        mode === DRAG_MODE.pan || mode === DRAG_MODE.roiSelection
       const isPanZoomMode =
-        ctrl.model.interaction.primaryDragMode === DRAG_MODE.pan ||
-        ctrl.model.interaction.secondaryDragMode === DRAG_MODE.pan
+        isZoomDrag(ctrl.model.interaction.primaryDragMode) ||
+        isZoomDrag(ctrl.model.interaction.secondaryDragMode)
       if (isPanZoomMode) {
         const zoomDirection = evt.deltaY < 0 ? 1 : -1
         const zoom = NVTransforms.stepZoom2D(

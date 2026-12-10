@@ -3383,6 +3383,23 @@
       "returnsDoc": null
     },
     {
+      "jsName": "nativeZoom2D",
+      "pyName": "native_zoom_2d",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "tileIndex",
+          "tsType": "number",
+          "optional": false,
+          "doc": null
+        }
+      ],
+      "returns": "number | null",
+      "doc": "The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one\nnative voxel per device pixel, where a zoom box stops; null if none.",
+      "returnsDoc": null
+    },
+    {
       "jsName": "pickAnnotation",
       "pyName": "pick_annotation",
       "isAsync": false,

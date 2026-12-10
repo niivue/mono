@@ -887,11 +887,23 @@ describe('set_plane_outlines', () => {
     const { set_plane_outlines } = markHandlers(hostOf(view))
     expect(
       set_plane_outlines({
-        outlines: [{ corners: square, color: [0, 1, 1], width: 3 }],
+        outlines: [
+          {
+            corners: square,
+            color: [0, 1, 1],
+            width: 3,
+            is_slice_visible: false,
+          },
+        ],
       }),
     ).toEqual({ outlines: 1 })
     expect(view.planeOutlines).toEqual([
-      { cornersMM: square, color: [0, 1, 1, 1], width: 3 },
+      {
+        cornersMM: square,
+        color: [0, 1, 1, 1],
+        width: 3,
+        isSliceVisible: false,
+      },
     ])
     expect(set_plane_outlines({ outlines: null })).toEqual({ outlines: 0 })
   })
@@ -900,8 +912,8 @@ describe('set_plane_outlines', () => {
     const view = baseView({ planeOutlines: [] })
     const { set_plane_outlines } = markHandlers(hostOf(view))
     expect(() =>
-      set_plane_outlines({ outlines: [{ corners: square.slice(0, 3) }] }),
-    ).toThrow('four [x, y, z] points')
+      set_plane_outlines({ outlines: [{ corners: square.slice(0, 2) }] }),
+    ).toThrow('three or more [x, y, z] points')
     expect(() =>
       set_plane_outlines({
         outlines: [{ corners: [...square.slice(0, 3), [0, 'a', 0]] }],

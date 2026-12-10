@@ -81,6 +81,7 @@ import {
 } from '@/volume/chunking'
 import { sliceInterpolation } from '@/volume/interpolation'
 import { volumeCacheKey } from '@/volume/orientChunked'
+import { version } from '../../package.json'
 import { GLBench } from './bench'
 import { BoxLineRenderer } from './boxLine'
 import { CinematicRenderer } from './cinematic'
@@ -342,7 +343,7 @@ export default class NVGlview {
       renderer = gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)
     }
     log.info(
-      `WebGL2 ${renderer} :: ${vendor} - maxTexture 2D:${this.max2D} 3D:${this.max3D} antiAlias:${this.isAntiAlias}`,
+      `WebGL2 ${renderer} :: ${vendor} - maxTexture 2D:${this.max2D} 3D:${this.max3D} antiAlias:${this.isAntiAlias} ${version}`,
     )
     this.boxLineRenderer.init(gl)
     this.compassRenderer.init(gl)

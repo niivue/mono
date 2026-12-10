@@ -1526,11 +1526,17 @@ function resetView() {
 }
 
 // Core keeps the yoke (wheel, pinch, zoom box): turning it on matches the
-// render to the slices once; turning it off leaves both where they are.
+// render to the slices once; turning it off leaves both where they are. The
+// synthetic shard's legacy stream requests bricks by frustum, so a magnified
+// render would leave most unrequested: no yoke there, and the box keeps its
+// state for the next source.
 function applyYoke() {
   if (!nv) return
-  nv.isYoked3DTo2DZoom = els.yokeZoom.checked
-  if (els.yokeZoom.checked) nv.scaleMultiplier = nv.pan2Dxyzmm[3]
+  const synthetic = activeSource?.kind === 'synthetic'
+  els.yokeZoom.disabled = synthetic
+  nv.isYoked3DTo2DZoom = els.yokeZoom.checked && !synthetic
+  if (synthetic) nv.scaleMultiplier = 1
+  else if (els.yokeZoom.checked) nv.scaleMultiplier = nv.pan2Dxyzmm[3]
 }
 
 const FOV_COLOR = [0.2, 0.9, 1, 1]
@@ -2468,6 +2474,7 @@ async function runReload(token, options) {
       resetView()
       viewSource = activeSource
       renderCredit(els.credit, activeSource.attribution)
+      applyYoke()
     }
     // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
@@ -2519,6 +2526,9 @@ async function main() {
     maxChunkResidencyBytes: DEFAULT_RESIDENCY_BYTES,
   })
   await nv.attachToCanvas(els.canvas)
+  // Zoomed slices pan to keep the crosshair in view when it moves from
+  // outside them (a render double-click, the keyboard).
+  nv.isPanFollowingCrosshair = true
   // A WebGPU adapter whose device request fails inside attach leaves WebGL2
   // with WebGPU's residency budget; reload once so the budget matches.
   if (nv.backend !== backend) {
@@ -2615,6 +2625,17 @@ async function main() {
   nv.addEventListener('change', (e) => {
     const prop = e.detail?.property
     if (prop !== 'scaleMultiplier' && prop !== 'pan2Dxyzmm') return
+    // The render wheel and zoom drag bypass the yoke: hold the synthetic
+    // render at 1 too (see applyYoke). The setter re-emits with 1. Keyed on the
+    // displayed source: mid-switch, activeSource already names the next one.
+    if (
+      prop === 'scaleMultiplier' &&
+      e.detail.value !== 1 &&
+      viewSource?.kind === 'synthetic'
+    ) {
+      nv.scaleMultiplier = 1
+      return
+    }
     if (slicesEdge(els.plan.value) === null) activeCv?.refocus()
     scheduleFieldsOfView()
   })

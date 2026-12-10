@@ -2318,8 +2318,11 @@ async function runReload(token, options) {
   // The fresh volume starts un-exploded; syncExplode re-applies the slider's
   // explode once this load settles.
   appliedExplodeScale = 1
+  // A reload that superseded a source switch (activeSource still null) loads
+  // the new source too, so it needs the view reset as well.
+  const newSource = options.reloadSource || !activeSource
   try {
-    if (options.reloadSource || !activeSource) {
+    if (newSource) {
       activeCv?.dispose()
       activeCv = null
       activeSource = null
@@ -2419,7 +2422,7 @@ async function runReload(token, options) {
     }
 
     // A new source has its own extents: drop the old one's pan and zoom.
-    if (options.reloadSource) resetView()
+    if (newSource) resetView()
     // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
     // The scene extents are only known now, and each source has its own scale, so

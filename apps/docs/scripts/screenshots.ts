@@ -43,7 +43,7 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#applyBtn') // the options dialog, left at its defaults
     return undefined
   },
-  // Default is a synthetic shard under the stats panel; show a streamed
+  // Default is the T1 brain under the stats panel; show a streamed
   // OME-Zarr render with its brick grid instead.
   'demo-ext-tile-range': async (page) => {
     await page.selectOption('#source', 'calyptratus')

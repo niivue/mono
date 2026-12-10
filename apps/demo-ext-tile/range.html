@@ -430,20 +430,23 @@
       <span class="control">
         <label for="plan">Plan</label>
         <select id="plan"
-          title="Budget plan: the policy that shapes the octree. focus = finest at the crosshair; uniform = finest level that fits the whole volume, ignores the crosshair; interactive = a smaller brick budget for smooth rotate/zoom.">
+          title="Budget plan: where the bricks go. slices = the 3D render draws one whole-volume floor (largest edge at most 256, 384 or 512) and never flickers, the 2D slices stream at their zoom; each reserves a GPU budget for its floor (up to 8 bytes per voxel: 128 MB at 256 cubed, 432 MB at 384, 1 GB at 512) plus bricks; focus = finest at the crosshair; uniform = finest level that fits the whole volume, ignores the crosshair; interactive = a smaller brick budget for smooth rotate/zoom.">
+          <option value="slices-256">slices, 256 render, 192 MB GPU</option>
+          <option value="slices-384" selected>slices, 384 render, 640 MB GPU</option>
+          <option value="slices-512">slices, 512 render, 1.5 GB GPU</option>
           <option value="focus">focus (crosshair)</option>
-          <option value="uniform" selected>uniform (whole volume)</option>
+          <option value="uniform">uniform (whole volume)</option>
           <option value="interactive">interactive (fewer bricks)</option>
         </select>
       </span>
       <span class="control">
-        <label for="layout">Layout</label>
+        <label for="layout">View</label>
         <select id="layout">
-          <option value="3" selected>multiplanar</option>
-          <option value="4">render</option>
-          <option value="0">axial</option>
-          <option value="1">coronal</option>
-          <option value="2">sagittal</option>
+          <option value="0">Axial</option>
+          <option value="1">Coronal</option>
+          <option value="2">Sagittal</option>
+          <option value="4">Render</option>
+          <option value="3" selected>A+C+S+R</option>
         </select>
       </span>
       <span
@@ -471,10 +474,14 @@
         <label for="window">Window</label>
         <input id="window" type="text" value="24,210" />
       </span>
+      <button id="resetView" type="button"
+        title="Return the slices to zoom 1 and no pan (and the render too, when yoked)">reset view</button>
       <span class="control">
-        <label for="zoom">Zoom <span id="zoomVal">1.0x</span></label>
-        <input id="zoom" type="range" min="1" max="8" step="0.1" value="1"
-          title="Zoom the 2D views and restrict the 3D block outlines to the focused region" />
+        <label for="yokeZoom"
+          title="Zoom the 3D render with the slices; otherwise each keeps its own zoom">
+          <input id="yokeZoom" type="checkbox" />
+          yoke render zoom
+        </label>
       </span>
       <span class="control">
         <label for="explode">explode <span id="explodeVal">1.00x</span></label>
@@ -540,13 +547,23 @@
       <span class="control">
         <label for="primaryDrag" title="What a left drag does on the 2D slices (NiiVue's primary drag mode)">left drag</label>
         <select id="primaryDrag">
-          <option value="10">crosshairPan</option>
-          <option value="8" selected>crosshair</option>
+          <option value="10" selected>crosshairPan</option>
+          <option value="8">crosshair</option>
           <option value="3">pan</option>
+          <option value="6">zoom box</option>
           <option value="9">windowing</option>
           <option value="1">contrast</option>
           <option value="2">measurement</option>
           <option value="0">none</option>
+        </select>
+      </span>
+      <span class="control">
+        <label for="renderDrag" title="What a left drag does on the 3D render: rotate it, or follow the left drag of the 2D slices (pan pans the render), or pan / zoom it">render drag</label>
+        <select id="renderDrag">
+          <option value="rotate" selected>rotate</option>
+          <option value="match">as left drag</option>
+          <option value="pan">pan</option>
+          <option value="zoom">zoom</option>
         </select>
       </span>
       <span class="control">
@@ -555,8 +572,9 @@
           <option value="10">crosshairPan</option>
           <option value="8">crosshair</option>
           <option value="3">pan</option>
+          <option value="6" selected>zoom box</option>
           <option value="9">windowing</option>
-          <option value="1" selected>contrast</option>
+          <option value="1">contrast</option>
           <option value="2">measurement</option>
           <option value="0">none</option>
         </select>

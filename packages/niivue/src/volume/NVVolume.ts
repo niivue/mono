@@ -611,6 +611,8 @@ export function nii2volume(
     img: typedImg,
     hdr: hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
+    originalQformCode: hdr.qform_code,
+    originalSformCode: hdr.sform_code,
     dims: hdr.dims.slice(0, 4),
     nVox3D: nVox3D,
     extentsMin: extentsMin,

@@ -251,7 +251,7 @@ describe('broadcastTo', () => {
 // volume must not be saved with both codes claiming scanner space.
 describe('setVolumeAffine and the qform', () => {
   // qform_code 1: the zero quaternion and offsets agree with the identity sform
-  const qformFile = (sformCode: number) => {
+  const qformFile = (sformCode: number, qformCode = 1) => {
     const bytes = createNiftiArray(
       [2, 2, 2],
       [1, 1, 1],
@@ -260,7 +260,7 @@ describe('setVolumeAffine and the qform', () => {
       new Uint8Array(8),
     )
     const hdr = new DataView(bytes.buffer)
-    hdr.setInt16(252, 1, true)
+    hdr.setInt16(252, qformCode, true)
     hdr.setInt16(254, sformCode, true)
     return new File([bytes], 'qform.nii')
   }
@@ -288,6 +288,34 @@ describe('setVolumeAffine and the qform', () => {
     await nv.setVolumeAffine(0, shiftX)
     const { qform_code, sform_code } = nv.volumes[0].hdr
     expect([qform_code, sform_code]).toEqual([0, 1])
+  })
+
+  const savedCodes = async (nv: NiiVue) => {
+    const saved = (await nv.saveVolume()) as Uint8Array
+    const hdr = new DataView(saved.buffer, saved.byteOffset)
+    return [hdr.getInt16(252, true), hdr.getInt16(254, true)]
+  }
+
+  test('resetting a moved volume restores its loaded codes', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(2) }])
+    await nv.setVolumeAffine(0, shiftX)
+    await nv.resetVolumeAffine(0)
+    expect(await savedCodes(nv)).toEqual([1, 2])
+  })
+
+  test('setting the affine a volume already has keeps its codes', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, nv.getVolumeAffine(0))
+    expect(await savedCodes(nv)).toEqual([1, 1])
+  })
+
+  test('a moved qform-only volume keeps its space code', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(0, 4) }]) // qform_code 4: MNI
+    await nv.setVolumeAffine(0, shiftX)
+    expect(await savedCodes(nv)).toEqual([0, 4])
   })
 })
 

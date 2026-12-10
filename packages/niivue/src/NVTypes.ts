@@ -138,6 +138,8 @@ export type NVImage = {
   url?: string
   hdr: NIFTI1 | NIFTI2
   originalAffine?: number[][]
+  originalQformCode?: number
+  originalSformCode?: number
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number

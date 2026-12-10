@@ -5308,6 +5308,11 @@ export default class NiiVue extends EventTarget {
       throw new Error('Original affine not stored')
     }
     this._setVolumeAffine(volume, originalAffine)
+    // Back where it loaded, so the loaded transform codes apply again
+    if (volume.originalQformCode !== undefined)
+      volume.hdr.qform_code = volume.originalQformCode
+    if (volume.originalSformCode !== undefined)
+      volume.hdr.sform_code = volume.originalSformCode
     this._emitVolumeAffineUpdate(volumeIndex, volume)
     await this.updateVolumeAffineOnly()
   }
@@ -5517,11 +5522,18 @@ export default class NiiVue extends EventTarget {
 
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
+    const moved = volume.hdr.affine.some((row, i) =>
+      row.some((value, j) => value !== affine[i][j]),
+    )
     volume.hdr.affine = NVTransforms.copyAffine(affine)
-    // The qform still holds the loaded position; mark it unknown so a saved
-    // copy is read through the new sform (as the conform transform does).
-    volume.hdr.qform_code = 0
-    if (volume.hdr.sform_code < 1) volume.hdr.sform_code = 1
+    if (moved) {
+      // The qform still holds the loaded position; mark it unknown so a saved
+      // copy is read through the new sform (as the conform transform does).
+      // A qform-only volume keeps its space code (e.g. MNI) in the sform.
+      if (volume.hdr.sform_code < 1)
+        volume.hdr.sform_code = volume.hdr.qform_code || 1
+      volume.hdr.qform_code = 0
+    }
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
       throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')

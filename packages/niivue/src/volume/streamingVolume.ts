@@ -130,6 +130,8 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
     url,
     hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
+    originalQformCode: hdr.qform_code,
+    originalSformCode: hdr.sform_code,
     img: null,
     dims: hdr.dims.slice(0, 4),
     nVox3D: shape[0] * shape[1] * shape[2],

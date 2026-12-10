@@ -28,6 +28,7 @@ import {
   precomputedStore,
 } from '@niivue/nv-ext-tile/zarr'
 import * as zarr from '@niivue/zarrita-rs/inline'
+import { renderCredit } from './credit'
 
 // Resolved up front: without a WebGPU adapter NiiVue falls back to WebGL2,
 // which needs WebGL2's smaller streaming budget (DEFAULT_RESIDENCY_BYTES).
@@ -178,6 +179,41 @@ const OMEZARR_STORES = {
     defaultWindow: { min: 30, max: 110 },
     renderMode: 'mip',
   },
+  // Default source. A 250 um MPRAGE (sub-01, average of 4; Luesebrink et al.
+  // 2017, PMID 28291265; Dryad doi:10.5061/dryad.38s74, CC0) brain-extracted
+  // (brainchop-mindgrab), meninges and outer CSF removed, cropped, windowed to
+  // uint8, levels x1, x1/2, x1/3 (91 MB on data.niivue.com).
+  t1_250um: {
+    id: 'T1_250um_brain_PMID28291265_20261210.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'T1w brain 250 um OME-Zarr 0.6 (uint8)',
+    levels: [2, 1, 0],
+  },
+  // Maylandia zebra (cichlid) whole-body micro-CT, Callum Bucklow, Laboratory
+  // of Berta Verd; Nikon XT H 225 ST, University of Bristol XTM Facility.
+  // MorphoSource 000872934 (doi:10.17602/M2/M872934), CC BY 4.0. Converted at
+  // 15.24 um, air noise zeroed, Mitchell levels x1, x1/2, x1/5, x1/8, x1/13 (x1/13
+  // fits slices-384), affine by eye (dorsal superior, snout anterior). 3.3 GB on
+  // data.niivue.com.
+  maylandia_zebra: {
+    id: 'Maylandia_zebra_872934.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Maylandia zebra OME-Zarr 0.6 (uint8)',
+    levels: [4, 3, 2, 1, 0],
+    renderMode: 'mip',
+  },
+  // Ex vivo human brain, 7 T FLASH FA20 at 100 um (Edlow et al. 2019, OpenNeuro
+  // ds002179 sub-EXC004, doi:10.18112/openneuro.ds002179.v1.1.0, CC0): uint8,
+  // medium and container masked, cropped; levels x1, x1/2, x1/4.33 (fits
+  // slices-384). Voxels are not resampled: an oblique rigid affine (flirt to
+  // MNI152 plus manual tuning, ~15 deg from plumb) places it. 1.0 GB on
+  // data.niivue.com.
+  exc004_fa20: {
+    id: 'sub-EXC004_acq-FA20_FLASH_100um.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Ex vivo brain 100 um OME-Zarr 0.6 (uint8)',
+    levels: [2, 1, 0],
+  },
   // The chameleon from DigiMorph's original 8-bit TIFF stack, as an OME-Zarr
   // 0.6 store whose multiscale affine maps it to RAS (voxel y to
   // superior, z to anterior). Not in the Open SciVis bucket: a local copy in
@@ -187,7 +223,7 @@ const OMEZARR_STORES = {
     name: 'Chameleon OME-Zarr (uint8)',
     levels: [3, 2, 1, 0],
     mirror:
-      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bf85c82938b396e72ab104f37a4cc9ebdc6e9fbd/omezarr3d/',
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3cca67418db4ce264ba4ac58710f976fdb178d30/omezarr3d/',
     // 0 outside the scan's field of view, 16-22 resin and air inside it,
     // tissue peaking at 96-111 (p95=102, p99.9=170 over the coarsest level).
     defaultWindow: { min: 40, max: 170 },
@@ -620,6 +656,7 @@ function el(id) {
 
 const els = {
   source: el('source'),
+  credit: el('credit'),
   level: el('level'),
   plan: el('plan'),
   layout: el('layout'),
@@ -828,6 +865,9 @@ async function refreshLevelControl() {
   } catch {
     levels = []
   }
+  // The source changed during the probe (at startup, before its listener is
+  // installed): set the controls for the one now selected instead.
+  if (currentStore() !== store) return refreshLevelControl()
   if (levels.length === 0) {
     els.level.replaceChildren(new Option('none', ''))
     els.level.disabled = true
@@ -1158,6 +1198,7 @@ async function loadOmezarrSource(storeDef, serial) {
     chunkCount: chunkGrid[0] * chunkGrid[1] * chunkGrid[2],
     sourceUrl: `${storeDef.id}/${finest.path}`,
     transportLabel: 'OME-Zarr multi-LOD octree',
+    attribution: zsrc.info.attribution,
     // All present levels, finest-first, as the library described them
     // ({datasetIndex, dims, spacingUm, path, ...}). The chunkSource dispatches
     // each brick to its own level; the coarse floor reads the last entry.
@@ -2422,9 +2463,11 @@ async function runReload(token, options) {
 
     // A new source has its own extents: drop the old one's pan and zoom. Keyed
     // on the source, not the reload, since a settings reload can finish a switch.
+    // The credit follows the displayed volume, so a failed switch keeps the old one.
     if (activeSource !== viewSource) {
       resetView()
       viewSource = activeSource
+      renderCredit(els.credit, activeSource.attribution)
     }
     // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
@@ -2455,11 +2498,13 @@ async function main() {
   els.plan.value = INITIAL_BUDGET_PLAN
   if (!els.plan.value) els.plan.value = 'slices-384'
   wantedPlan = els.plan.value
+  showPreparing()
+  await refreshLevelControl()
+  // After the probe: a source picked during it (no listener yet) gets its own
+  // defaults; ?render= still wins.
   setDefaultWindowForSelectedSource()
   setRenderModeForSelectedSource()
   if (RENDER_PARAM) els.renderMode.value = RENDER_PARAM
-  showPreparing()
-  await refreshLevelControl()
 
   nv = new NiiVue({
     backend,

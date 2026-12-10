@@ -35,13 +35,30 @@
       }
 
       footer {
+        display: flex;
+        gap: 24px;
         padding: 6px 16px;
         border-top: 1px solid var(--line);
         color: var(--muted);
         font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
         white-space: nowrap;
+        /* A grid item: without this a long credit widens the page past the viewport. */
+        min-width: 0;
+      }
+
+      footer > span {
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      /* The location keeps its width; the source's credit takes what is left. */
+      #credit {
+        flex: 1;
+        text-align: right;
+      }
+
+      #credit a {
+        color: inherit;
       }
 
       header {
@@ -401,12 +418,15 @@
       <span class="control">
         <label for="source">Source</label>
         <select id="source">
-          <option value="synthetic" selected>synthetic range shard</option>
+          <option value="t1_250um" selected>T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
+          <option value="synthetic">synthetic range shard</option>
           <option value="richtmyer_meshkov">richtmyer-meshkov OME-Zarr</option>
           <option value="calyptratus">chameleon OME-Zarr (uint8)</option>
           <option value="stagbeetle">stag beetle OME-Zarr (uint8)</option>
           <option value="pawpaw">pawpawsaurus OME-Zarr (uint8)</option>
           <option value="kingsnake">kingsnake OME-Zarr (uint8)</option>
+          <option value="maylandia_zebra">Maylandia zebra OME-Zarr 0.6 (uint8)</option>
+          <option value="exc004_fa20">Ex vivo brain 100 um OME-Zarr 0.6 (uint8)</option>
           <option value="hoa_heart">HOA human heart OME-Zarr 0.4 (uint16)</option>
           <option value="hoa_heart_s2028">HOA human heart OME-Zarr 0.6 (uint16)</option>
           <option value="hoa_brain_ladaf202117">HOA human brain OME-Zarr 0.6 (uint16)</option>
@@ -619,7 +639,10 @@
       </div>
       <div class="fallback" id="fallback" aria-hidden="true"></div>
     </main>
-    <footer id="location">&nbsp;</footer>
+    <footer>
+      <span id="location">&nbsp;</span>
+      <span id="credit"></span>
+    </footer>
     <script>
       {
         const toggle = document.getElementById('hudToggle')

@@ -26,6 +26,7 @@ import {
 import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
 import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
+import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
@@ -400,7 +401,7 @@ async function open(load: Load): Promise<void> {
     // Always: it also supersedes a compare still opening for the last slide
     // (a dropped lens resets the menu without a change event).
     void syncCompare()
-    showCredit(nextSlide.manifest.attribution ?? credits.get(current))
+    renderCredit(credit, nextSlide.manifest.attribution ?? credits.get(current))
     opening = null
     spin(false)
     shown = snapshot()
@@ -751,35 +752,6 @@ function showCurrent(value: string, label: string): void {
   seriesLabel.hidden = true
   indexNote = ''
   status.title = ''
-}
-
-function showCredit(a: NVSlideAttribution | undefined): void {
-  credit.replaceChildren()
-  credit.title = ''
-  if (typeof a?.title !== 'string') return
-  // Remote metadata: a link only for http(s), so a javascript: URL stays text.
-  const url = typeof a.url === 'string' ? URL.parse(a.url) : null
-  const title =
-    url && /^https?:$/.test(url.protocol)
-      ? Object.assign(document.createElement('a'), {
-          href: url.href,
-          target: '_blank',
-          rel: 'noopener',
-          textContent: a.title,
-        })
-      : a.title
-  const str = (t: unknown): t is string => typeof t === 'string' && t !== ''
-  const rest = [[a.credit, a.citation].find(str), a.license]
-    .filter(str)
-    .map((t) => `. ${t.replace(/\.$/, '')}`)
-  credit.append(title, ...rest)
-  // The bar truncates it: the tooltip has it all.
-  credit.title = [
-    credit.textContent,
-    str(a.modified) && `Modified: ${a.modified}`,
-  ]
-    .filter(Boolean)
-    .join('\n')
 }
 
 const openUrl = (url: string) => {

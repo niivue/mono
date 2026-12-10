@@ -1,3 +1,21 @@
+## 1.0.0-rc.281 (2026-12-10)
+
+### Features
+
+- **niivue:** 'slices' budget plan, a steady 3D render over streamed 2D slices ([58e4a097](https://github.com/niivue/mono/commit/58e4a097))
+- **niivue:** renderDragMode sets the render tile's left drag apart from the 2D mode ([d1886357](https://github.com/niivue/mono/commit/d1886357))
+- **niivue:** roiSelection zooms 2D volume slices; render-only plane outlines ([e42ddbf3](https://github.com/niivue/mono/commit/e42ddbf3))
+
+### Fixes
+
+- **niivue:** a fixed-focus 'slices' plan follows the crosshair's planes ([fa7f9be1](https://github.com/niivue/mono/commit/fa7f9be1))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.280 (2026-12-09)
 
 ### Fixes

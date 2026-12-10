@@ -1,3 +1,18 @@
+## 1.0.0-rc.282 (2026-12-10)
+
+### Features
+
+- **niivue:** renderDragMode sets the render tile's left drag apart from the 2D mode ([d1886357](https://github.com/niivue/mono/commit/d1886357))
+- **niivue:** roiSelection zooms 2D volume slices; render-only plane outlines ([e42ddbf3](https://github.com/niivue/mono/commit/e42ddbf3))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.281
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.281 (2026-12-09)
 
 ### Updated Dependencies

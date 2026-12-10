@@ -1,3 +1,17 @@
+## 1.0.0-rc.191 (2026-12-10)
+
+### Features
+
+- **niivue:** 'slices' budget plan, a steady 3D render over streamed 2D slices ([58e4a097](https://github.com/niivue/mono/commit/58e4a097))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.281
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.190 (2026-12-09)
 
 ### Updated Dependencies

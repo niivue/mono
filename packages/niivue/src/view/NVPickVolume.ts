@@ -2,12 +2,17 @@ import type { mat4, vec3 } from 'gl-matrix'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
+import type { NVImage } from '@/NVTypes'
 import type { SliceTile } from '@/view/NVSliceLayout'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { isVolumeDrawn, stackPickSampler } from '@/view/NVVolumeVisibility'
 import { composePlaneVisibility, type RgbaGrid } from '@/view/planeVisibility'
 import { chunkExplodeEnabled, pickExplodedVoxel } from '@/volume/ChunkExplode'
 import { residentPickSampler } from '@/volume/utils'
+
+// A floor-only render draws the volume whole, whatever its explode.
+const isExploded = (vol: NVImage): boolean =>
+  chunkExplodeEnabled(vol.chunkExplode) && !vol.chunkIsRenderFloorOnly
 
 /**
  * A tile's [mvp, model, normal, rayDir], as the render loop builds them.
@@ -114,7 +119,7 @@ export function pickChunkedVolumeMM(
   // someone picks in one of those views.
   if (
     md.volume.renderMode === NVConstants.VOLUME_RENDER_MODE.SLICES &&
-    !chunkExplodeEnabled(vol.chunkExplode)
+    !isExploded(vol)
   ) {
     const planeMM = NVTransforms.rayPlaneFirstVisibleMM(
       near,
@@ -131,10 +136,13 @@ export function pickChunkedVolumeMM(
             lo: vol.extentsMin,
             hi: vol.extentsMax,
             base: pickSampler,
-            drawing: drawingPickGrid,
-            paqd: paqdPickGrid
-              ? { grid: paqdPickGrid, uniforms: md.volume.paqdUniforms }
-              : null,
+            // A floor-only render omits a chunked base's per-brick drawing
+            // and PAQD layers, so a pick must not land on them either.
+            drawing: vol.chunkIsRenderFloorOnly ? null : drawingPickGrid,
+            paqd:
+              paqdPickGrid && !vol.chunkIsRenderFloorOnly
+                ? { grid: paqdPickGrid, uniforms: md.volume.paqdUniforms }
+                : null,
           })
         : undefined,
     )
@@ -147,7 +155,7 @@ export function pickChunkedVolumeMM(
     // the recovered un-exploded voxel back to mm for the crosshair.
     vol.chunkPlan &&
     vol.matRAS &&
-    chunkExplodeEnabled(vol.chunkExplode)
+    isExploded(vol)
   ) {
     const matRAS = vol.matRAS
     const base = pickSampler

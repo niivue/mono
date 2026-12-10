@@ -3,6 +3,7 @@ import {
   BUDGET_PLANS,
   DEFAULT_BUDGET_BYTES,
   resolveBudgetPlan,
+  slicesFloorLevel,
 } from './budgetPlans'
 
 const ctx = { levelCount: 5, minHalo: 0, deviceLimit: 256 }
@@ -24,6 +25,9 @@ describe('resolveBudgetPlan', () => {
       debounceMs: 150,
       coarseFloor: true,
       swapPolicy: 'replace',
+      placement: 'octree',
+      floorMaxEdge: 256,
+      precacheFraction: 0.25,
     })
   })
 
@@ -92,4 +96,18 @@ describe('resolveBudgetPlan', () => {
     resolveBudgetPlan({ budgetPlan: 'uniform', maxBricks: 7 }, ctx)
     expect(BUDGET_PLANS.uniform.maxBricks).toBe(240)
   })
+})
+
+test('slicesFloorLevel: finest level within the edge and the budget, else none', () => {
+  const levels = [
+    [512, 512, 300],
+    [256, 256, 150],
+    [128, 128, 75],
+  ]
+  expect(slicesFloorLevel(levels, 256)).toBe(1)
+  expect(slicesFloorLevel(levels, 255)).toBe(2)
+  // L1's colour + gradient floor (8 B/voxel) is over this budget.
+  expect(slicesFloorLevel(levels, 256, 256 * 256 * 150 * 8 - 1)).toBe(2)
+  // Even the coarsest level is too large: the plan is refused.
+  expect(slicesFloorLevel(levels, 127)).toBeNull()
 })

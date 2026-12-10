@@ -67,6 +67,7 @@ import {
   type ChunkUniforms,
   chunkOffsetFor,
   chunkUniformsFor,
+  wholeVolumeUniforms,
 } from '@/volume/chunkRender'
 import { decodedTierBudgetBytes } from '@/volume/decodedChunkCache'
 import {
@@ -277,7 +278,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // (expensive, per-slice) gradient pass when the volume is unlit (== 0).
   gradientAmount = 0
   // Dims for the non-cached single-texture volume's deferred gradient build.
-  // The single-texture analogue of _uploadedUnlit: non-null and paired with a
+  // The single-texture analogue of uploadedUnlit: non-null and paired with a
   // null volumeGradientTexture means "gradient skipped, build it if asked".
   private _singleGradDims: Vec3f | null = null
   // False when the active volume is categorical (colormapLabel): the ray march
@@ -733,7 +734,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         // bake the old state, so rebuild the uploader (recaptures the 4D frame
         // window) and re-stream: evict everything, then admit chunk 0 with the
         // new state so the volume stays present while the working set refills —
-        // the same drop-and-refill mechanism as _refreshUnlitChunksForLighting.
+        // the same drop-and-refill mechanism as beginChunkFrame.
         existing.displayKey = displayKey
         existing.modulation = modulation
         // The decoded tier is deliberately kept: it holds SOURCE bytes, and a
@@ -743,7 +744,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
           gl,
           vol,
           existing.plan,
-          () => this._needsGradient(),
+          () => this._needsGradient(vol),
           existing.decoded,
           modulation,
         )
@@ -752,7 +753,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         existing.speculative.clear()
         existing.manager.remap(new Map(), existing.plan.chunks.length)
         const chunk0 = await existing.uploader.uploadChunk(0)
-        if (!chunk0.hasGradient) this._uploadedUnlit = true
+        if (!chunk0.hasGradient) existing.uploadedUnlit = true
         existing.manager.admit(0, chunk0)
       }
       return existing
@@ -772,7 +773,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         gl,
         vol,
         plan,
-        () => this._needsGradient(),
+        () => this._needsGradient(vol),
         decoded,
         modulation,
       ),
@@ -800,7 +801,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       },
     )
     const chunk0 = await entry.uploader.uploadChunk(0)
-    if (!chunk0.hasGradient) this._uploadedUnlit = true
+    if (!chunk0.hasGradient) entry.uploadedUnlit = true
     entry.manager.admit(0, chunk0)
     if (cacheKey) this._texCache.set(cacheKey, entry)
     return entry
@@ -834,7 +835,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       gl,
       vol,
       plan,
-      () => this._needsGradient(),
+      () => this._needsGradient(vol),
       decoded,
       modulation,
     )
@@ -915,7 +916,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   /**
    * Build any non-chunked gradient texture that the upload path deferred.
    *
-   * The single-texture analogue of `_refreshUnlitChunksForLighting`: an unlit
+   * The single-texture analogue of `beginChunkFrame`: an unlit
    * volume skips the gradient pass at upload, so switching illumination,
    * gradient opacity or silhouette on has to fill it in. Called once per frame
    * before the tile loop; a no-op pointer test once the texture exists, and
@@ -2123,6 +2124,10 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       entry === this._activeChunked &&
       this.coarseFloorTexture !== null &&
       this.coarseFloorGradientTexture !== null
+    // 'slices' placement: the floor alone, with the shared whole-volume layers.
+    // Per-brick layers have no floor counterpart, so the 3D render omits them
+    // (the 2D slices draw them).
+    const floorOnly = !overlayMode && this._usesRenderFloor(entry)
     // Draw the coarse-floor cube for one chunk region: bind the coarse texture +
     // its gradient (transparent placeholders for overlay/paqd/drawing, guarded
     // off in the shader), sample at the chunk's full-volume fraction
@@ -2153,15 +2158,33 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       gl.activeTexture(gl.TEXTURE7)
       gl.bindTexture(gl.TEXTURE_3D, drawTex)
     }
+    // chunkIndex -1 draws the floor over the whole volume (floor-only render).
     const drawFloorCube = (chunkIndex: number): void => {
       const floorTex = this.coarseFloorTexture
       if (!floorTex) return
+      const whole = chunkIndex < 0
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_3D, floorTex)
       gl.activeTexture(gl.TEXTURE2)
       gl.bindTexture(gl.TEXTURE_3D, this.coarseFloorGradientTexture ?? floorTex)
-      bindLayerPlaceholders()
-      const cu = chunkUniformsFor(entry.plan, chunkIndex)
+      if (!whole) bindLayerPlaceholders()
+      else {
+        const omit = [
+          overlayChunks || stackFuse || combinedOverlay,
+          paqdChunks,
+          drawingChunks,
+          drawingChunks,
+        ]
+        const units = [gl.TEXTURE3, gl.TEXTURE4, gl.TEXTURE5, gl.TEXTURE7]
+        units.forEach((unit, i) => {
+          if (!omit[i]) return
+          gl.activeTexture(unit)
+          gl.bindTexture(gl.TEXTURE_3D, this.placeholderOverlay)
+        })
+      }
+      const cu = whole
+        ? wholeVolumeUniforms(entry.plan)
+        : chunkUniformsFor(entry.plan, chunkIndex)
       this._setChunkUniforms(gl, shader, {
         volumeTexDimsFull: cu.volumeTexDimsFull,
         chunkSubOrigin: cu.chunkSubOrigin,
@@ -2178,9 +2201,11 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         // comes from its own dims. It is usually the coarsest data on
         // screen: uncompensated, it puts the scene's largest brightness
         // step right at the edge of the resident fine region.
-        lodDownsample: this.coarseFloorDims
-          ? dimsDownsample(entry.plan.volumeDims, this.coarseFloorDims)
-          : 1,
+        // Floor-only: no finer data to match, so independent of compensation.
+        lodDownsample:
+          this.coarseFloorDims && !whole
+            ? dimsDownsample(entry.plan.volumeDims, this.coarseFloorDims)
+            : 1,
         // The floor is one whole-volume texture, so the cubic kernel is always
         // safely fed here. It still follows the fine bricks' verdict: when their
         // halo is too thin and cubic is refused, a cubic floor under trilinear
@@ -2197,7 +2222,9 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         gl.uniformMatrix4fv(
           shader.uniforms.matRAS,
           false,
-          chunkExplodedMatRAS(entry.plan, chunkIndex, matRAS, explode),
+          whole
+            ? matRAS
+            : chunkExplodedMatRAS(entry.plan, chunkIndex, matRAS, explode),
         )
       }
       gl.drawElements(gl.TRIANGLE_STRIP, indexCount, gl.UNSIGNED_SHORT, 0)
@@ -2230,7 +2257,12 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       gl.drawElements(gl.TRIANGLE_STRIP, indexCount, gl.UNSIGNED_SHORT, 0)
       restoreSharedLayers()
     }
-    for (const item of order) {
+    if (floorOnly) {
+      if (shader.uniforms.backOpacity)
+        gl.uniform1f(shader.uniforms.backOpacity, backOpacity)
+      drawFloorCube(-1)
+    }
+    for (const item of floorOnly ? [] : order) {
       if (item.retiring) {
         drawRetiringCube(item.retiring)
         continue

@@ -65,6 +65,7 @@ import {
   type ChunkUniforms,
   chunkOffsetFor,
   chunkUniformsFor,
+  wholeVolumeUniforms,
 } from '@/volume/chunkRender'
 import { decodedTierBudgetBytes } from '@/volume/decodedChunkCache'
 import {
@@ -348,6 +349,11 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // placeholders). Reused for every missing chunk; reset when the floor or
   // matcap changes. Per-cube geometry differs only via the uniform offset.
   private _floorBindGroup: GPUBindGroup | null = null
+  // Floor-only render's group, rebuilt when a texture in `key` changes.
+  private _floorWholeBindGroup: {
+    key: (GPUTexture | null)[]
+    group: GPUBindGroup
+  } | null = null
   // Bind groups for retiring bricks, keyed by brick so they die with it;
   // replaced with the other caches when a shared binding (the matcap) changes.
   private _retiringBindGroups = new WeakMap<VolumeChunkGPU, GPUBindGroup>()
@@ -893,7 +899,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         // creation), so rebuild the uploader and re-stream: evict everything,
         // then admit chunk 0 with the new state so the volume stays present
         // while the working set refills — the same drop-and-refill mechanism as
-        // _refreshUnlitChunksForLighting.
+        // beginChunkFrame.
         existing.displayKey = displayKey
         existing.modulation = modulation
         // The decoded tier is deliberately kept: it holds SOURCE bytes, and a
@@ -903,7 +909,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
           device,
           vol,
           existing.plan,
-          () => this._needsGradient(),
+          () => this._needsGradient(vol),
           existing.decoded,
           modulation,
         )
@@ -913,7 +919,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         existing.manager.remap(new Map(), existing.plan.chunks.length)
         existing.bindGroups = existing.plan.chunks.map(() => null)
         const chunk0 = await existing.uploader.uploadChunk(0)
-        if (!chunk0.hasGradient) this._uploadedUnlit = true
+        if (!chunk0.hasGradient) existing.uploadedUnlit = true
         existing.manager.admit(0, chunk0)
       }
       return existing
@@ -926,7 +932,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       device,
       vol,
       plan,
-      () => this._needsGradient(),
+      () => this._needsGradient(vol),
       decoded,
       modulation,
     )
@@ -970,7 +976,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       },
     )
     const chunk0 = await entry.uploader.uploadChunk(0)
-    if (!chunk0.hasGradient) this._uploadedUnlit = true
+    if (!chunk0.hasGradient) entry.uploadedUnlit = true
     entry.manager.admit(0, chunk0)
     if (cacheKey) this._texCache.set(cacheKey, entry)
     return entry
@@ -989,7 +995,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       device,
       vol,
       plan,
-      () => this._needsGradient(),
+      () => this._needsGradient(vol),
       decoded,
       modulation,
     )
@@ -1085,7 +1091,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   /**
    * Build any non-chunked gradient texture that the upload path deferred.
    *
-   * The single-texture analogue of `_refreshUnlitChunksForLighting`: an unlit
+   * The single-texture analogue of `beginChunkFrame`: an unlit
    * volume skips the gradient pass at upload, so switching illumination,
    * gradient opacity or silhouette on has to fill it in. Called once per frame
    * before the tile loop; a no-op pointer test once the texture exists, and
@@ -1187,7 +1193,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
    *
    * Destroying without deleting is the dangerous half: the entry stays in
    * `_texCache`, so every method that iterates the map -- `beginChunkFrame`,
-   * `_ensureSingleGradients`, `_refreshUnlitChunksForLighting`,
+   * `_ensureSingleGradients`,
    * `chunkStreamStats` -- can still reach a destroyed manager and a disposed
    * uploader. The replace-in-place call sites only re-`set` the key after an
    * await, so a frame landing in that window sees the dead entry. Always evict
@@ -1212,6 +1218,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   protected _invalidateBindGroupCache(): void {
     this._bindGroupCache.clear()
     this._floorBindGroup = null
+    this._floorWholeBindGroup = null
     this._retiringBindGroups = new WeakMap()
     for (const entry of this._texCache.values()) {
       if (entry.kind === 'chunked') {
@@ -2327,6 +2334,10 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       this._combinedOverlayEntries.length === 1
         ? this._combinedOverlayEntries[0]
         : null
+    // 'slices' placement: the floor alone, with the shared whole-volume layers.
+    // Per-brick layers have no floor counterpart, so the 3D render omits them
+    // (the 2D slices draw them).
+    const floorOnly = !overlayMode && this._usesRenderFloor(entry)
 
     const explode = entry.volume.chunkExplode
     const brickOpacity = entry.volume.chunkBrickOpacity
@@ -2387,35 +2398,67 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     // = chunkSub{Origin,Size} makes chunkTexCoord the identity into the
     // (halo-less) coarse texture. The bind group (coarse texture + its gradient
     // + transparent placeholders) is identical for every cube, so it is cached.
+    // chunkIndex -1 draws the floor over the whole volume (floor-only render).
+    const floorEntries = (
+      floorTex: GPUTexture,
+      layers: GPUTexture[],
+    ): GPUBindGroupEntry[] => [
+      {
+        binding: 0,
+        resource: { buffer: paramsBuffer, size: renderParamsSize },
+      },
+      { binding: 1, resource: floorTex.createView() },
+      { binding: 2, resource: matcapTexture.createView() },
+      { binding: 3, resource: sampler },
+      {
+        binding: 4,
+        resource: (this.coarseFloorGradientTexture ?? floorTex).createView(),
+      },
+      ...layers.map((t, i) => ({ binding: 5 + i, resource: t.createView() })),
+      { binding: 8, resource: samplerNearest },
+      { binding: 9, resource: paqdLutTex.createView() },
+    ]
     const drawFloorCube = (chunkIndex: number, slot: number): void => {
       const floorTex = this.coarseFloorTexture
       if (!floorTex) return
-      if (!this._floorBindGroup) {
-        this._floorBindGroup = device.createBindGroup({
-          layout: bindLayout,
-          entries: [
-            {
-              binding: 0,
-              resource: { buffer: paramsBuffer, size: renderParamsSize },
-            },
-            { binding: 1, resource: floorTex.createView() },
-            { binding: 2, resource: matcapTexture.createView() },
-            { binding: 3, resource: sampler },
-            {
-              binding: 4,
-              resource: (
-                this.coarseFloorGradientTexture ?? floorTex
-              ).createView(),
-            },
-            { binding: 5, resource: placeholderOverlay.createView() },
-            { binding: 6, resource: placeholderOverlay.createView() },
-            { binding: 7, resource: placeholderOverlay.createView() },
-            { binding: 8, resource: samplerNearest },
-            { binding: 9, resource: paqdLutTex.createView() },
-          ],
-        })
+      this._floorBindGroup ??= device.createBindGroup({
+        layout: bindLayout,
+        entries: floorEntries(floorTex, [
+          placeholderOverlay,
+          placeholderOverlay,
+          placeholderOverlay,
+        ]),
+      })
+      // The whole-volume floor lines up with the shared layers, so it reads
+      // them; per-brick layers have no floor counterpart and are omitted.
+      const whole = chunkIndex < 0
+      let bindGroup = this._floorBindGroup
+      if (whole) {
+        const key = [
+          floorTex,
+          this.coarseFloorGradientTexture,
+          overlayChunks || stackFuse || combinedOverlay
+            ? placeholderOverlay
+            : overlayTex,
+          paqdChunks ? placeholderOverlay : paqdTex,
+          drawingChunks ? placeholderOverlay : drawTex,
+        ]
+        let cached = this._floorWholeBindGroup
+        if (!cached || cached.key.some((t, i) => t !== key[i])) {
+          cached = {
+            key,
+            group: device.createBindGroup({
+              layout: bindLayout,
+              entries: floorEntries(floorTex, key.slice(2) as GPUTexture[]),
+            }),
+          }
+          this._floorWholeBindGroup = cached
+        }
+        bindGroup = cached.group
       }
-      const cu = chunkUniformsFor(entry.plan, chunkIndex)
+      const cu = whole
+        ? wholeVolumeUniforms(entry.plan)
+        : chunkUniformsFor(entry.plan, chunkIndex)
       const floorRenderOffset =
         FLOOR_CHUNK_PARAMS_BASE +
         (tileIndex * MAX_CHUNKS_PER_TILE + slot) * alignedRenderSize
@@ -2425,7 +2468,9 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         floorRenderOffset,
         mvpMatrix,
         normalMatrix,
-        chunkExplodedMatRAS(entry.plan, chunkIndex, matRAS, explode),
+        whole
+          ? matRAS
+          : chunkExplodedMatRAS(entry.plan, chunkIndex, matRAS, explode),
         volScale,
         rayDir,
         gradientAmount,
@@ -2452,9 +2497,11 @@ export class VolumeRenderer extends ChunkStreamRenderer<
           // comes from its own dims. It is usually the coarsest data on
           // screen: uncompensated, it puts the scene's largest brightness
           // step right at the edge of the resident fine region.
-          lodDownsample: this.coarseFloorDims
-            ? dimsDownsample(entry.plan.volumeDims, this.coarseFloorDims)
-            : 1,
+          // Floor-only: no finer data to match, so independent of compensation.
+          lodDownsample:
+            this.coarseFloorDims && !whole
+              ? dimsDownsample(entry.plan.volumeDims, this.coarseFloorDims)
+              : 1,
           // The floor is one whole-volume texture, so the cubic kernel is always
           // safely fed here. It still follows the fine bricks' verdict: when
           // their halo is too thin and cubic is refused, a cubic floor under
@@ -2470,7 +2517,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         brickOpacity?.[chunkIndex] ?? 1,
         backOpacity,
       )
-      pass.setBindGroup(0, this._floorBindGroup, [floorRenderOffset])
+      pass.setBindGroup(0, bindGroup, [floorRenderOffset])
       pass.drawIndexed(this.cube.indices.length)
     }
 
@@ -2536,6 +2583,10 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       pass.drawIndexed(this.cube.indices.length)
     }
 
+    if (floorOnly) {
+      drawFloorCube(-1, 0)
+      return
+    }
     for (let slot = 0; slot < order.length; slot++) {
       const item = order[slot]
       if (item.retiring) {

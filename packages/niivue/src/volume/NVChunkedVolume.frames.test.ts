@@ -228,6 +228,58 @@ test('the view floor follows every switch, back and forth', async () => {
   expect(floorValue()).toBe(204)
 })
 
+test('plan switches and frame loads take turns', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  let held: Promise<void> | null = null
+  let release = () => {}
+  const holdReads = (
+    match: (r: { frame?: number; levelIndex: number }) => boolean,
+  ) => {
+    held = new Promise<void>((r) => {
+      release = r
+    })
+    gate = match
+  }
+  let gate: (r: { frame?: number; levelIndex: number }) => boolean = () => false
+  const base = source(4)
+  const src: ChunkedVolumeSource = {
+    ...base,
+    async fetchChunk(r) {
+      if (gate(r)) await held
+      return base.fetchChunk(r)
+    },
+  }
+  const slices = (floorMaxEdge: number) => ({
+    placement: 'slices' as const,
+    floorMaxEdge,
+  })
+  const chunked = await nv.loadChunkedVolume(src, { budgetPlan: slices(4) })
+  const floor = () => [
+    nv._baseCoarseFloor?.img?.[0],
+    nv._baseCoarseFloor?.img?.length,
+  ]
+  // A switch started while frame 1 stages waits, then builds frame 1's floor.
+  holdReads((r) => r.frame === 1)
+  const frame1 = chunked.setFrame(1)
+  const toFine = chunked.setBudgetPlan(slices(8))
+  release()
+  await frame1
+  expect([chunked.frame, ...floor()]).toEqual([1, 104, 4 ** 3])
+  await toFine
+  expect(floor()).toEqual([104, 8 ** 3])
+  // A seek waits for a switch in flight; a newer seek ends that wait.
+  holdReads((r) => r.levelIndex === 1)
+  const toCoarse = chunked.setBudgetPlan(slices(4))
+  const superseded = chunked.setFrame(2)
+  const latest = chunked.setFrame(0)
+  await superseded
+  expect(chunked.frame).toBe(1)
+  release()
+  await toCoarse
+  await latest
+  expect([chunked.frame, ...floor()]).toEqual([0, 4, 4 ** 3])
+})
+
 test('P1: the readout holds the whole plan (over 32 MiB), exact at the focus', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   const src: ChunkedVolumeSource = {

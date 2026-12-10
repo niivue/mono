@@ -563,6 +563,59 @@ describe("NVChunkedVolume 'auto' radius", () => {
     for (const axis of r as Vec3f) expect(axis).toBeCloseTo(halfDiagonal, 6)
   })
 
+  test("a fixed-focus 'slices' plan follows the crosshair's planes", async () => {
+    const listeners = new Map<string, Set<(e: Event) => void>>()
+    const noop = () => {}
+    let crosshair = [0, 0, 0]
+    const host = makeHost(async () => {}, {
+      sliceType: SLICE_TYPE.MULTIPLANAR,
+      getCrosshairPos: () => crosshair,
+      pan2Dxyzmm: [0, 0, 0, 1],
+      addVolume: async () => {},
+      drawScene: noop,
+      _setBaseCoarseFloor: async () => {},
+      addEventListener: (t: string, l: (e: Event) => void) => {
+        const set = listeners.get(t) ?? new Set<(e: Event) => void>()
+        set.add(l)
+        listeners.set(t, set)
+      },
+      removeEventListener: (t: string, l: (e: Event) => void) => {
+        listeners.get(t)?.delete(l)
+      },
+    })
+    const mgr = new NVChunkedVolume(
+      host,
+      floorSource(mgrSource.levels).source,
+      {
+        budgetPlan: { placement: 'slices', focus: [0.5, 0.5, 0.5] },
+        calMin: 0,
+        calMax: 1,
+      },
+    )
+    await mgr.init()
+    await mgr.whenRefocusIdle()
+    // The planes sit at the crosshair even when the focus is pinned.
+    expect(listeners.get('locationChange')?.size ?? 0).toBe(1)
+    let refocused = 0
+    const refocus = mgr.refocus.bind(mgr)
+    mgr.refocus = () => {
+      refocused++
+      return refocus()
+    }
+    const emitLocation = () => {
+      for (const l of listeners.get('locationChange') ?? [])
+        l(new CustomEvent('locationChange'))
+    }
+    crosshair = [1, 2, 3]
+    emitLocation()
+    expect(refocused).toBe(1)
+    // A re-emitted location does not re-plan.
+    emitLocation()
+    expect(refocused).toBe(1)
+    mgr.dispose()
+    expect(listeners.get('locationChange')?.size ?? 0).toBe(0)
+  })
+
   test("2D 'auto' re-plans on a zoom change, even with a pinned focus", async () => {
     // A pinned/'none' focus never subscribes locationChange, so nothing else
     // would ever pick up a zoom. The wheel and drag zooms write the model and
@@ -1063,6 +1116,100 @@ describe('NVChunkedVolume refocus promise', () => {
     expect(mgr.budgetPlan.budgetBytes).toBe(budgetBytes)
     expect(mgr.halo).toEqual(halo)
     expect(swaps).toHaveLength(0)
+  })
+})
+
+describe("NVChunkedVolume 'slices' refusal", () => {
+  test('a pyramid with no level within floorMaxEdge is refused before any read, and a switch to it changes nothing', async () => {
+    let reads = 0
+    const source: ChunkedVolumeSource = {
+      ...mgrSource,
+      fetchChunk: async () => {
+        reads++
+        return new Uint8Array()
+      },
+    }
+    const tooSmall = { placement: 'slices' as const, floorMaxEdge: 32 }
+    const refuse = (options: object) => () =>
+      new NVChunkedVolume(
+        makeHost(async () => {}),
+        source,
+        options,
+      )
+    expect(refuse({ budgetPlan: tooSmall })).toThrow(
+      "'slices' placement needs a pyramid level no larger than 32",
+    )
+    const swaps: ChunkPlan[] = []
+    const mgr = new NVChunkedVolume(
+      makeHost(async (_id, plan) => void swaps.push(plan)),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const before = mgr.budgetPlan
+    await expect(mgr.setBudgetPlan(tooSmall)).rejects.toThrow('64 x 64 x 64')
+    expect(mgr.budgetPlan).toEqual(before)
+    expect(swaps).toHaveLength(0)
+    expect(reads).toBe(0)
+  })
+
+  test('overlapping floor switches keep the floor and its plan a pair', async () => {
+    const { source } = floorSource(mgrSource.levels)
+    let failRead = -1
+    const fetchChunk = source.fetchChunk
+    source.fetchChunk = async (r) => {
+      if (r.levelIndex === failRead) throw new Error('read failed')
+      return fetchChunk(r)
+    }
+    const installs: Array<() => void> = []
+    let failNext = false
+    const noop = () => {}
+    const mgr = new NVChunkedVolume(
+      makeHost(async () => {}, {
+        addEventListener: noop,
+        removeEventListener: noop,
+        drawScene: noop,
+        _setBaseCoarseFloor: (_f: NVImage | null, onInstall?: () => void) =>
+          new Promise<void>((resolve, reject) => {
+            const fail = failNext
+            failNext = false
+            installs.push(() => {
+              if (fail) return reject(new Error('install failed'))
+              onInstall?.()
+              resolve()
+            })
+          }),
+      }),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const slices = (floorMaxEdge: number) => ({
+      placement: 'slices' as const,
+      floorMaxEdge,
+      focus: [0.5, 0.5, 0.5] as Vec3f,
+    })
+    // Both pick the 128 level; the first install is held, then fails.
+    failNext = true
+    const first = mgr.setBudgetPlan(slices(128))
+    while (installs.length === 0) await Bun.sleep(1)
+    const second = mgr.setBudgetPlan(slices(200))
+    installs[0]()
+    await expect(first).rejects.toThrow('install failed')
+    while (installs.length === 1) await Bun.sleep(1)
+    installs[1]()
+    await second
+    expect(mgr.budgetPlan.floorMaxEdge).toBe(200)
+    expect(mgr.floor?.dims).toEqual([128, 128, 128])
+    // A superseded install that succeeds, then a newer switch whose floor read
+    // fails: the installed 64 floor keeps its own plan.
+    const third = mgr.setBudgetPlan(slices(64))
+    while (installs.length === 2) await Bun.sleep(1)
+    failRead = 1
+    const fourth = mgr.setBudgetPlan(slices(128)).catch((e: Error) => e.message)
+    installs[2]()
+    await third
+    expect(await fourth).toBe('read failed')
+    expect(mgr.budgetPlan.floorMaxEdge).toBe(64)
+    expect(mgr.floor?.dims).toEqual([64, 64, 64])
   })
 })
 

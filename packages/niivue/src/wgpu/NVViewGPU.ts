@@ -1912,6 +1912,7 @@ export default class NVView {
     // drawing (requestChunksInFrustum still stamps them, so the LRU won't evict
     // them), and the pump resumes on release (pointerup -> drawScene), draining
     // the queued working set then. Mirrors the WebGL2 backend.
+    this.volumeRenderer.endChunkFrame()
     if (!this.model._isDragging) this._pumpChunkStream()
     return true
   }

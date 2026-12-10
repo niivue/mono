@@ -424,6 +424,8 @@ export type {
   MultiLodBounds,
   MultiLodFocus,
   MultiLodOptions,
+  SlicesPlan,
+  SliceView,
   Vec3f,
   Vec3i,
   VolumeChunkDesc,
@@ -468,9 +470,11 @@ export {
   type BudgetPlanName,
   type BudgetPlanOptions,
   type BudgetPlanSpec,
+  type Placement,
   type SwapPolicy,
   BUDGET_PLANS,
   resolveBudgetPlan,
+  slicesFloorLevel,
   type ResolvedOptions as ResolvedBudgetOptions,
 } from './volume/budgetPlans'
 // Decoded image, for a caller supplying its own `decodeImage`

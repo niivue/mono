@@ -7,12 +7,13 @@ import {
 } from '@/control/cameraEvents'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { DRAG_MODE, SLICE_TYPE, sliceTypeDim } from '@/NVConstants'
+import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
-import type { DragReleaseInfo, VectorAnnotation, ViewHitTest } from '@/NVTypes'
+import type { DragReleaseInfo, VectorAnnotation } from '@/NVTypes'
 import { computeTolerance } from '@/view/NVAnnotation'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
+import { tileFootprint } from './tileFootprint'
 
 /**
  * Movement (in CSS pixels) a `crosshairPan` gesture must reach (>=) before it
@@ -479,42 +480,9 @@ function zoomBoxPx(ctrl: NiiVue): [number, number, number, number] | null {
  * render tile, before the tile's first draw, or without a volume.
  */
 export function nativeZoom2D(ctrl: NiiVue, tileIndex: number): number | null {
-  const tile = ctrl.view?.screenSlices[tileIndex]
-  const ltwh = tile?.leftTopWidthHeight
-  if (!tile || !ltwh || tile.axCorSag === SLICE_TYPE.RENDER) return null
-  const hit: ViewHitTest = {
-    tileIndex,
-    isRender: false,
-    sliceType: tile.axCorSag,
-    normalizedX: 0,
-    normalizedY: 0,
-  }
-  const pick = (x: number, y: number) =>
-    NVSliceLayout.screenSlicePick(
-      ctrl.view?.screenSlices ?? [],
-      ctrl.model,
-      x,
-      y,
-      hit,
-    )
-  const [l, t, w, h] = ltwh
-  const corner = pick(l, t)
-  const right = pick(l + w, t)
-  const down = pick(l, t + h)
-  if (!corner || !right || !down) return null
-  // mm one pixel spans along each screen axis
-  const steps = [
-    vec3.scale(
-      vec3.create(),
-      vec3.subtract(vec3.create(), right, corner),
-      1 / w,
-    ),
-    vec3.scale(
-      vec3.create(),
-      vec3.subtract(vec3.create(), down, corner),
-      1 / h,
-    ),
-  ]
+  const footprint = tileFootprint(ctrl, tileIndex)
+  if (!footprint) return null
+  const steps = [footprint.right, footprint.down]
   let voxels = 0
   for (const vol of ctrl.model.getVolumes()) {
     if (!vol.matRAS) continue

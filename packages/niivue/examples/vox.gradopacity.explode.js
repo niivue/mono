@@ -30,9 +30,7 @@
 //
 // Deferral note: the chunked path skips the gradient build for any brick whose
 // scene has illumination, gradient opacity and silhouette all at 0, and fills it
-// in on the frame after one of them moves off 0 (_uploadedUnlit /
-// _refreshUnlitChunksForLighting in gl/render.ts and wgpu/render.ts; the
-// non-chunked path does the same through _ensureSingleGradients). Drag all three
+// in on the frame after one of them moves off 0. Drag all three
 // sliders to 0 and back to exercise it -- the image must return unchanged.
 //
 // Backend parity: the two backends run the SAME gradient estimator, verified

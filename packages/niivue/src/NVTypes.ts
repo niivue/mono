@@ -285,6 +285,11 @@ export type NVImage = {
    */
   chunkBrickOpacity?: ArrayLike<number>
   /**
+   * Draw the 3D render from the coarse floor alone, never the bricks (2D slices
+   * still draw them). Set by the `'slices'` placement. Read every frame.
+   */
+  chunkIsRenderFloorOnly?: boolean
+  /**
    * Optional CPU value lookup in world mm, used by the 3D depth-pick to find the
    * first visible voxel along the view ray for a chunked/streamed volume (which
    * has no single GPU texture to sample). Return the window-visible value at the

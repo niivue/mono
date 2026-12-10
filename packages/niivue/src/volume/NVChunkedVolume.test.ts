@@ -1275,6 +1275,9 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     await expect(mgr.setBudget(100_000)).rejects.toThrow('fits the budget')
     expect(mgr.budgetPlan.budgetBytes).toBe(800_000)
     expect(mgr.floor?.dims).toEqual([32, 32, 32])
+    // 0 is unbounded, as in the brick planner: the finest floor in the edge.
+    await mgr.setBudget(0)
+    expect(mgr.floor?.dims).toEqual([64, 64, 64])
   })
 })
 

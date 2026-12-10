@@ -108,6 +108,8 @@ test('slicesFloorLevel: finest level within the edge and the budget, else none',
   expect(slicesFloorLevel(levels, 255)).toBe(2)
   // L1's colour + gradient floor (8 B/voxel) is over this budget.
   expect(slicesFloorLevel(levels, 256, 256 * 256 * 150 * 8 - 1)).toBe(2)
+  // A non-positive budget is unbounded.
+  expect(slicesFloorLevel(levels, 256, 0)).toBe(1)
   // Even the coarsest level is too large: the plan is refused.
   expect(slicesFloorLevel(levels, 127)).toBeNull()
 })

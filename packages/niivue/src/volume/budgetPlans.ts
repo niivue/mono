@@ -362,7 +362,9 @@ export function slicesFloorLevel(
   const i = levelDims.findIndex(
     (d) =>
       Math.max(d[0], d[1], d[2]) <= floorMaxEdge &&
-      d[0] * d[1] * d[2] * FLOOR_BYTES_PER_VOXEL <= maxBytes,
+      // A non-positive budget is unbounded, as in the brick planner.
+      (!(maxBytes > 0) ||
+        d[0] * d[1] * d[2] * FLOOR_BYTES_PER_VOXEL <= maxBytes),
   )
   return i < 0 ? null : i
 }

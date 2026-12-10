@@ -1726,7 +1726,7 @@ export class NVChunkedVolume {
     const budget = Math.max(
       1,
       Math.min(
-        this.o.budgetBytes - floorBytes,
+        (this.o.budgetBytes > 0 ? this.o.budgetBytes : Infinity) - floorBytes,
         residency / Math.max(1, this.host._chunkedVolumeCount),
       ),
     )

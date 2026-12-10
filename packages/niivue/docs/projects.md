@@ -89,6 +89,7 @@ viewers inside large analysis suites and data platforms.
 - [system-onco](https://github.com/krishxchowta/system-onco) brain MRI research dashboard with MONAI segmentation and Grad-CAM
 - [T2Lesion](https://niivue.github.io/T2lesion/) input data and segmented lesion masks
 - [tair-viewer](https://vivekg.dev/tair-viewer/) browser viewer for the TAIR dataset ([source](https://github.com/eigenvivek/tair-viewer))
+- [TemplateFlow](https://www.templateflow.org/) archive of neuroimaging templates and atlases, with [in-browser template previews](https://www.templateflow.org/templates/)
 - [VesselBoost](https://vesselboost.neurodesk.org/) blood vessel segmentation
 - [VoxLogicA-UI](https://voxlogica-project.github.io/VoxLogicA-UI/) makes advanced medical imaging analysis intuitive
 - [Web-based CT viewer](https://web-based-applications-ct-viewer.vercel.app/) CT and organ-segmentation viewer for BodyMaps ([source](https://github.com/jayshreek2511-cloud/Web-based-applications-CT-viewer))

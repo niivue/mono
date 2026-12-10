@@ -82,6 +82,7 @@ import {
 } from '@/volume/chunking'
 import { sliceInterpolation } from '@/volume/interpolation'
 import { volumeCacheKey } from '@/volume/orientChunked'
+import { version } from '../../package.json'
 import { WGPUBench } from './bench'
 import { maxBlendSliceDim } from './blendOverlays'
 import { BoxLineRenderer } from './boxLine'
@@ -2055,7 +2056,7 @@ export default class NVView {
     // }
     // this.device = await adapter.requestDevice({requiredFeatures: ["clip-distances"],})
     log.info(
-      `WebGPU via ${arch} maxTexture 2D:${this.maxTextureDimension2D} 3D:${this.maxTextureDimension3D} maxBuffer:${maxBufferSize} antiAlias:${this.isAntiAlias}`,
+      `WebGPU via ${arch} maxTexture 2D:${this.maxTextureDimension2D} 3D:${this.maxTextureDimension3D} maxBuffer:${maxBufferSize} antiAlias:${this.isAntiAlias} ${version}`,
     )
     this.device = await adapter.requestDevice({
       // Cinematic frame timing (cinematicFrameMs); optional.

@@ -668,6 +668,8 @@ urlParamSelect(el('aaSelect'), 'aa', isAntiAlias ? 'on' : 'off')
 
 let nv = null
 let activeSource = null
+// The source the current 2D pan and zoom belong to.
+let viewSource = null
 let chunkPlan = null
 let stats = freshStats()
 let pollHandle = 0
@@ -2318,11 +2320,8 @@ async function runReload(token, options) {
   // The fresh volume starts un-exploded; syncExplode re-applies the slider's
   // explode once this load settles.
   appliedExplodeScale = 1
-  // A reload that superseded a source switch (activeSource still null) loads
-  // the new source too, so it needs the view reset as well.
-  const newSource = options.reloadSource || !activeSource
   try {
-    if (newSource) {
+    if (options.reloadSource || !activeSource) {
       activeCv?.dispose()
       activeCv = null
       activeSource = null
@@ -2421,8 +2420,12 @@ async function runReload(token, options) {
       if (token !== reloadToken) return
     }
 
-    // A new source has its own extents: drop the old one's pan and zoom.
-    if (newSource) resetView()
+    // A new source has its own extents: drop the old one's pan and zoom. Keyed
+    // on the source, not the reload, since a settings reload can finish a switch.
+    if (activeSource !== viewSource) {
+      resetView()
+      viewSource = activeSource
+    }
     // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
     // The scene extents are only known now, and each source has its own scale, so

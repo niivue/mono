@@ -247,6 +247,50 @@ describe('broadcastTo', () => {
   })
 })
 
+// The qform from the loaded file still holds the old position, so a moved
+// volume must not be saved with both codes claiming scanner space.
+describe('setVolumeAffine and the qform', () => {
+  // qform_code 1: the zero quaternion and offsets agree with the identity sform
+  const qformFile = (sformCode: number) => {
+    const bytes = createNiftiArray(
+      [2, 2, 2],
+      [1, 1, 1],
+      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      2,
+      new Uint8Array(8),
+    )
+    const hdr = new DataView(bytes.buffer)
+    hdr.setInt16(252, 1, true)
+    hdr.setInt16(254, sformCode, true)
+    return new File([bytes], 'qform.nii')
+  }
+  const shiftX = [
+    [1, 0, 0, 10],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
+
+  test('a moved volume is saved without its old qform', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, shiftX)
+    const saved = (await nv.saveVolume()) as Uint8Array
+    const hdr = new DataView(saved.buffer, saved.byteOffset)
+    expect(hdr.getInt16(252, true)).toBe(0) // qform_code
+    expect(hdr.getInt16(254, true)).toBe(1) // sform_code
+    expect(hdr.getFloat32(292, true)).toBe(10) // srow_x[3]
+  })
+
+  test('a moved qform-only volume keeps a valid transform code', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(0) }])
+    await nv.setVolumeAffine(0, shiftX)
+    const { qform_code, sform_code } = nv.volumes[0].hdr
+    expect([qform_code, sform_code]).toEqual([0, 1])
+  })
+})
+
 test('an old document carrying interaction.isDragDropEnabled leaves the controller value', async () => {
   const nv = new NiiVue()
   const doc = NVDocument.deserialize(nv.serializeDocument())

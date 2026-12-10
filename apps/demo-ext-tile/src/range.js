@@ -2625,6 +2625,16 @@ async function main() {
   nv.addEventListener('change', (e) => {
     const prop = e.detail?.property
     if (prop !== 'scaleMultiplier' && prop !== 'pan2Dxyzmm') return
+    // The render wheel and zoom drag bypass the yoke: hold the synthetic
+    // render at 1 too (see applyYoke). The setter re-emits with 1.
+    if (
+      prop === 'scaleMultiplier' &&
+      e.detail.value !== 1 &&
+      activeSource?.kind === 'synthetic'
+    ) {
+      nv.scaleMultiplier = 1
+      return
+    }
     if (slicesEdge(els.plan.value) === null) activeCv?.refocus()
     scheduleFieldsOfView()
   })

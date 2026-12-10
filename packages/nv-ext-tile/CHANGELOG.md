@@ -1,3 +1,13 @@
+## 1.0.0-rc.192 (2026-12-10)
+
+### Features
+
+- **demo-ext-tile:** range.html T1 default, zebra and ex vivo sources, store credits ([1810427e](https://github.com/niivue/mono/commit/1810427e))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.191 (2026-12-10)
 
 ### Features

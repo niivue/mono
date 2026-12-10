@@ -1,5 +1,6 @@
 import { mat4, vec3 } from 'gl-matrix'
 import * as NVCmaps from '@/cmap/NVCmaps'
+import { tileFootprint } from '@/control/tileFootprint'
 import { log } from '@/logger'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
@@ -21,13 +22,19 @@ import type {
   ResolvedOptions,
   SwapPolicy,
 } from './budgetPlans'
-import { resolveBudgetPlan } from './budgetPlans'
+import {
+  FLOOR_BYTES_PER_VOXEL,
+  resolveBudgetPlan,
+  slicesFloorLevel,
+} from './budgetPlans'
 import type { ChunkedVolumeSource } from './ChunkedVolumeSource'
+import { DEFAULT_CHUNK_RESIDENCY_BYTES } from './ChunkStreamRenderer'
 import {
   type ChunkPlan,
   CUBIC_MIN_HALO,
   chunkVolumeMultiLOD,
   type MultiLodBounds,
+  type SliceView,
   type Vec3f,
   type Vec3i,
 } from './chunking'
@@ -109,6 +116,19 @@ interface StagedFrame {
   probe: NVImage | null
 }
 
+/** Wait for `p`; an abort ends the wait with the abort reason. */
+function untilAborted(p: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    void p.then(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    })
+  })
+}
+
 /**
  * Size guards for the auto-built coarse floor. It is oriented into ONE RGBA
  * texture, so 256^3 voxels costs ~67 MB — negligible beside the default brick
@@ -126,6 +146,33 @@ const COARSE_FLOOR_MAX_EDGE = 512
  * 2%-98% window and costs one bounded fetch.
  */
 const WINDOW_PROBE_MAX_EDGE = 64
+
+// View settings that can move or resize a 2D slice tile ('slices' re-plans on
+// these; canvasResize is subscribed apart).
+const SLICE_LAYOUT_PROPERTIES = new Set([
+  'pan2Dxyzmm',
+  'sliceType',
+  'mosaicString',
+  'showRender',
+  'multiplanarType',
+  'heroFraction',
+  'heroSliceType',
+  'isEqualSize',
+  'isMosaicCentered',
+  'tileMargin',
+  'layoutInset',
+  'isRadiological',
+  'isSagittalNoseLeft',
+  'sliceAlignment',
+  'rotation2D',
+  'isFlipped2DHorizontal',
+  'isFlipped2DVertical',
+  'isSingleViewFillCanvas',
+  'customLayout',
+  'isColorbarVisible',
+  'isGraphVisible',
+  'isLegendVisible',
+])
 
 /** Host settings that decide whether chunks carry a gradient texture. */
 const LIGHTING_PROPERTIES = new Set([
@@ -507,6 +554,11 @@ export class NVChunkedVolume {
   private followCrosshair: boolean
   private subscribedToCrosshair = false
   private subscribedToView = false
+  /** {@link isBase} at the last `_syncDisplay`. */
+  private wasBase = false
+  /** Tiles laid out for the old base: a slices plan waits for the next set. */
+  private staleTiles: unknown = null
+  private staleRetries = 0
   private readonly onLocationChange: () => void
   private readonly onViewChange: (e: Event) => void
   /** The radius the current plan was built with; see {@link handleViewChange}. */
@@ -549,6 +601,21 @@ export class NVChunkedVolume {
   /** Every floor this handle built (one per frame), to recognise its own. */
   private readonly builtFloors = new WeakSet<NVImage>()
   private floorBuilt = false
+  /** Pyramid level the floor is built from; see {@link pickFloorLevel}. */
+  private floorLevel: number
+  /** Bumped by each {@link setBudgetPlan}, so a superseded switch drops out. */
+  private planSwitches = 0
+  /**
+   * A floor rebuild and a frame load exclude each other: a frame staged across
+   * a level change would read its floor at the old level. Each settles (never
+   * rejects) when its plan commits or its frame commits or aborts.
+   */
+  private floorSwitch: Promise<void> | null = null
+  private frameLoad: { settled: Promise<void>; finish: () => void } | null =
+    null
+  /** Regions and pricing of the plan last handed to the host. */
+  private swappedKey = ''
+  private readonly onResize: () => void
   /** The first floor build, while in flight: a frame switch waits for it. */
   private floorPending: Promise<NVImage | null> | null = null
   // The last floor this manager got onto the view, and the floor it replaced.
@@ -616,12 +683,17 @@ export class NVChunkedVolume {
     // precedence rule (knobs win). Passing no plan reproduces the pre-plan
     // defaults exactly.
     this.o = resolveBudgetPlan(options, this.planContext())
+    this.floorLevel = this.pickFloorLevel(this.o)
     this.followCrosshair = this.o.focus === 'crosshair'
     this.focusFrac = Array.isArray(this.o.focus)
       ? [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
       : [0.5, 0.5, 0.5]
     this.onLocationChange = () => this.handleLocationChange()
     this.onViewChange = (e) => this.handleViewChange(e)
+    // A resize moves every tile's footprint, which only 'slices' plans from.
+    this.onResize = () => {
+      if (this.o.placement === 'slices') void this.refocus()
+    }
     this.onLightingChange = (e) => this.handleLightingChange(e)
     // Only self-dispose on a REAL controller teardown. `viewDestroyed` also fires
     // on a transient view recreation (backend switch / init fallback), where the
@@ -633,7 +705,8 @@ export class NVChunkedVolume {
     }
 
     const finest = source.levels[0]
-    this.plan = this.buildPlan()
+    // No volume yet, so no tile has drawn it: a 'slices' plan starts empty.
+    this.plan = this.buildPlan(false)
     this.readout.keep(this.plan)
     this.volume = createStreamingNVImage({
       shape: finest.shape,
@@ -686,20 +759,36 @@ export class NVChunkedVolume {
       group: options.frameGroup ?? this,
       load: async (t, signal) => {
         this.staged = null
+        // A group re-load supersedes this member's previous one.
+        this.frameLoad?.finish()
+        const done = createRefocusDeferred()
+        const load = {
+          settled: done.promise,
+          finish: () => {
+            if (this.frameLoad === load) this.frameLoad = null
+            done.resolve()
+          },
+        }
+        this.frameLoad = load
         // A sibling failing aborts the group after this member staged.
         signal.addEventListener(
           'abort',
           () => {
             if (this.staged?.t === t) this.staged = null
+            load.finish()
           },
           { once: true },
         )
+        // Stage after any floor rebuild, so t's floor is read at its level.
+        while (this.floorSwitch) await untilAborted(this.floorSwitch, signal)
         const staged = await this.stageFrame(t, this.stagingShare(), signal)
         // An abort can land after the reads resolve: never keep its bytes.
         if (!signal.aborted) this.staged = { ...staged, t }
         return []
       },
       commit: (t, scene) => this.commitFrame(t, scene),
+      // Removed mid-load: the group never commits or aborts this member.
+      cancel: () => this.frameLoad?.finish(),
       descriptor: options.descriptor && {
         ...options.descriptor,
         revision: options.descriptor.revision ?? source.revision,
@@ -710,7 +799,7 @@ export class NVChunkedVolume {
 
   /**
    * The in-memory sample a histogram or auto window of this volume reads: the
-   * coarse floor (the whole coarsest level, shown frame), else the window
+   * coarse floor (its whole level, shown frame), else the window
    * probe (a centred crop of it, `level` and `frame` as fetched). Null when
    * neither was fetched.
    */
@@ -725,7 +814,7 @@ export class NVChunkedVolume {
       return {
         image: this.floorVolume,
         coverage: 'level',
-        level,
+        level: this.floorLevel,
         frame: this.shownFrame,
       }
     return this.probe && { ...this.probe, coverage: 'sample', level }
@@ -824,7 +913,7 @@ export class NVChunkedVolume {
       : (await this.floorPending) != null
     signal.throwIfAborted()
     // The floor (or else the probe) is required, so it counts first.
-    const coarse = this.source.levels[this.source.levels.length - 1].shape
+    const coarse = this.source.levels[this.floorLevel].shape
     let bytes = hasFloor
       ? coarse[0] * coarse[1] * coarse[2] * bpv
       : (this.probe?.image.img?.byteLength ?? 0)
@@ -869,6 +958,7 @@ export class NVChunkedVolume {
   private commitFrame(t: number, scene: NVImage): void {
     const staged = this.staged
     this.staged = null
+    this.frameLoad?.finish()
     if (!staged || staged.t !== t || this.disposed) return
     // A new loader identity is what makes the renderer drop the old frame's
     // resident and decoded bricks (volumeSourceKey).
@@ -923,6 +1013,7 @@ export class NVChunkedVolume {
       // (and can't fire against a torn-down view).
       this.host.addEventListener('viewDestroyed', this.onViewDestroyed)
       this.host.addEventListener('change', this.onLightingChange)
+      this.host.addEventListener('canvasResize', this.onResize)
       this.applyRenderCentering()
       await this.applyCoarseFloor()
       // The floor path resolves the window for free when a floor was built. When
@@ -931,6 +1022,8 @@ export class NVChunkedVolume {
       if (this.wantsAutoWindow && !this.windowResolved) await this.probeWindow()
       if (this.windowResolved && !this.disposed)
         await this.host._updateGLChanged()
+      // The slices plan reads the drawn tiles, which the load just redrew.
+      if (this.o.placement === 'slices') void this.refocus()
     } catch (err) {
       // A failed init hands the caller no handle, so nothing else could release
       // this manager or the volume it added (addVolume adds before it can throw).
@@ -961,6 +1054,14 @@ export class NVChunkedVolume {
    * changed, so the host re-bakes its base floor once no install is in flight.
    */
   _syncDisplay(): boolean {
+    // Slices are planned only while this volume is the base (sliceViews), so
+    // becoming it (an additive reload dropping the old base) re-plans.
+    if (this.o.placement === 'slices' && this.isBase() !== this.wasBase) {
+      this.wasBase = !this.wasBase
+      this.staleTiles = this.host.view?.screenSlices ?? null
+      this.staleRetries = 0
+      void this.refocus()
+    }
     // By the shared source, as adoptSceneId: the scene may have renamed an id.
     const scene = this.host.volumes?.find(
       (v) => v.chunkSource === this.volume.chunkSource,
@@ -1021,10 +1122,57 @@ export class NVChunkedVolume {
     // fetching), not the settings it was built with.
     this._syncDisplay()
     // A frame switch commits only between installs (see _setSourceFrame).
-    await this.host._setBaseCoarseFloor(this.floorVolume, (set, replaced) => {
+    const floor = this.floorVolume
+    await this.host._setBaseCoarseFloor(floor, (set, replaced) => {
       this.floorSet = { set, replaced }
+      // Set only: a switch away clears it with its plan (doRefocus).
+      if (this.o.placement === 'slices' && floor !== null)
+        this.setRenderFloorOnly(true)
     })
     return this.floorVolume !== null
+  }
+
+  /** In a floor install its redraw shows it; after a swap, ask for one. */
+  private setRenderFloorOnly(isFloorOnly: boolean): void {
+    const scene = this.host.volumes?.find(
+      (v) => v.chunkSource === this.volume.chunkSource,
+    )
+    this.volume.chunkIsRenderFloorOnly = isFloorOnly
+    if (scene) scene.chunkIsRenderFloorOnly = isFloorOnly
+    if (!isFloorOnly) this.host.drawScene?.()
+  }
+
+  /** The floor's pyramid level; throws when `'slices'` cannot be honoured. */
+  private pickFloorLevel(o: ResolvedOptions): number {
+    const levels = this.source.levels
+    if (o.placement !== 'slices') return levels.length - 1
+    if (!o.coarseFloor)
+      throw new Error(
+        "NVChunkedVolume: the 'slices' placement draws its 3D render from the coarse floor, which coarseFloor: false turns off",
+      )
+    if (!getTypedArrayConstructor(this.source.datatypeCode))
+      throw new Error(
+        `NVChunkedVolume: the 'slices' placement cannot build a floor of datatype ${this.source.datatypeCode}`,
+      )
+    const level = slicesFloorLevel(
+      levels.map((l) => l.shape),
+      o.floorMaxEdge,
+      o.budgetBytes,
+    )
+    if (level === null) {
+      const coarsest = levels[levels.length - 1].shape
+      throw new Error(
+        `NVChunkedVolume: the 'slices' placement needs a pyramid level no larger than ${o.floorMaxEdge} voxels on any axis whose floor fits the budget; the coarsest here is ${coarsest.join(' x ')}`,
+      )
+    }
+    return level
+  }
+
+  /** The level and voxel dims of the floor, or null when there is none. */
+  get floor(): { level: number; dims: Vec3i } | null {
+    if (!this.floorVolume) return null
+    const d = this.source.levels[this.floorLevel].shape
+    return { level: this.floorLevel, dims: [d[0], d[1], d[2]] }
   }
 
   /**
@@ -1176,6 +1324,9 @@ export class NVChunkedVolume {
       maxBricks: this.o.maxBricks,
       targetFrameMs: this.o.targetFrameMs,
       debounceMs: this.o.debounceMs,
+      placement: this.o.placement,
+      floorMaxEdge: this.o.floorMaxEdge,
+      precacheFraction: this.o.precacheFraction,
     }
   }
 
@@ -1190,10 +1341,27 @@ export class NVChunkedVolume {
    * re-read from the load options, so a plan switch does not silently undo a
    * {@link setMaxDetail} the app made in between.
    *
+   * A plan whose floor sits on another level builds it while the current plan
+   * draws, then installs both. Rejects, changing nothing, when `'slices'`
+   * cannot be used; a newer call supersedes one still building.
+   *
    * Resolves when the swap has applied; see {@link refocus}.
    */
-  setBudgetPlan(plan: BudgetPlanSpec): Promise<void> {
-    if (this.disposed) return Promise.resolve()
+  async setBudgetPlan(plan: BudgetPlanSpec): Promise<void> {
+    if (this.disposed) return
+    return this.switchPlan(plan, ++this.planSwitches)
+  }
+
+  private async switchPlan(plan: BudgetPlanSpec, token: number): Promise<void> {
+    // One floor build + install at a time, and none while a frame stages
+    // (see floorSwitch). A switch superseded while it waits does nothing.
+    for (;;) {
+      const busy = this.floorSwitch ?? this.frameLoad?.settled
+      if (!busy) break
+      await busy
+      if (token !== this.planSwitches) return
+    }
+    if (this.disposed) return
     const next = resolveBudgetPlan(
       {
         ...this.loadOptions,
@@ -1206,15 +1374,61 @@ export class NVChunkedVolume {
     // The halo is raise-only (see raiseHaloTo): a plan switch must not undercut
     // a wider reconstruction kernel that was already streamed for.
     next.halo = raiseHalo(next.halo, Math.max(...this.o.halo))
-    Object.assign(this.o, next)
-    this.followCrosshair = this.o.focus === 'crosshair'
-    if (Array.isArray(this.o.focus)) {
-      this.focusFrac = [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
-    } else if (!this.followCrosshair) {
-      this.focusFrac = [0.5, 0.5, 0.5]
+    const floorLevel = this.pickFloorLevel(next)
+    // Same level: reuse the floor, unless 'slices' needs one the old plan's
+    // size cap declined to build.
+    const rebuild =
+      next.coarseFloor &&
+      (floorLevel !== this.floorLevel ||
+        (next.placement === 'slices' && this.floorBuilt && !this.floorVolume))
+    const release = rebuild ? createRefocusDeferred() : null
+    if (release) this.floorSwitch = release.promise
+    try {
+      if (rebuild) {
+        // Build, then install before committing the plan, so no re-plan swaps
+        // in bricks the 3D render would draw without it, and a failed install
+        // leaves the previous plan in place.
+        const floor = await this.buildCoarseFloor(
+          this.shownFrame,
+          undefined,
+          floorLevel,
+          next.placement,
+        )
+        if (token !== this.planSwitches || this.disposed) return
+        const previous = [this.floorLevel, this.floorVolume] as const
+        this.floorLevel = floorLevel
+        this.floorVolume = floor
+        this.floorBuilt = true
+        try {
+          await this.applyCoarseFloor()
+        } catch (err) {
+          ;[this.floorLevel, this.floorVolume] = previous
+          throw err
+        }
+        // Installed: commit its plan even if superseded, so the floor and the
+        // policy stay a pair should the newer switch fail.
+        if (this.disposed) return
+      }
+      Object.assign(this.o, next)
+      this.followCrosshair = this.o.focus === 'crosshair'
+      if (Array.isArray(this.o.focus)) {
+        this.focusFrac = [this.o.focus[0], this.o.focus[1], this.o.focus[2]]
+      } else if (!this.followCrosshair) {
+        this.focusFrac = [0.5, 0.5, 0.5]
+      }
+      this.syncCrosshairSubscription()
+      this.syncViewSubscription()
+      // The install above ran under the old placement.
+      if (this.o.placement === 'slices' && this.floorVolume) {
+        this.setRenderFloorOnly(true)
+        this.host.drawScene()
+      }
+    } finally {
+      if (release) {
+        this.floorSwitch = null
+        release.resolve()
+      }
     }
-    this.syncCrosshairSubscription()
-    this.syncViewSubscription()
     // Adopt the crosshair NOW rather than waiting for the next locationChange,
     // so switching back to a crosshair plan does not plan around a stale focus.
     if (this.followCrosshair) this.handleLocationChange()
@@ -1345,11 +1559,13 @@ export class NVChunkedVolume {
     // queued behind an in-flight swap): a swap the host is still holding may
     // never settle now, and nothing further will be applied regardless.
     this.disposedDeferred.resolve()
+    this.frameLoad?.finish()
     this.followCrosshair = false
     this.syncCrosshairSubscription()
     this.syncViewSubscription()
     this.host.removeEventListener('viewDestroyed', this.onViewDestroyed)
     this.host.removeEventListener('change', this.onLightingChange)
+    this.host.removeEventListener('canvasResize', this.onResize)
   }
 
   /**
@@ -1379,7 +1595,9 @@ export class NVChunkedVolume {
    * unrelated refocus. Idempotent, like {@link syncCrosshairSubscription}.
    */
   private syncViewSubscription(): void {
-    const want = this.o.radius === 'auto' && !this.disposed
+    const want =
+      (this.o.radius === 'auto' || this.o.placement === 'slices') &&
+      !this.disposed
     if (want === this.subscribedToView) return
     this.subscribedToView = want
     if (want) {
@@ -1391,6 +1609,12 @@ export class NVChunkedVolume {
 
   private handleViewChange(e: Event): void {
     const property = (e as CustomEvent<PropertyChangeDetail>).detail?.property
+    // A re-plan that lands on the same bricks swaps nothing (doRefocus).
+    if (this.o.placement === 'slices') {
+      if (property !== undefined && SLICE_LAYOUT_PROPERTIES.has(property))
+        void this.refocus()
+      return
+    }
     if (property !== 'pan2Dxyzmm' && property !== 'sliceType') return
     // The host emits pan2Dxyzmm for a pure pan as well (and a deep-zoom viewer
     // writes it every frame), so only a radius the current plan was NOT built
@@ -1435,10 +1659,12 @@ export class NVChunkedVolume {
     }
   }
 
-  private buildPlan(): ChunkPlan {
+  private buildPlan(isDrawn = true): ChunkPlan {
     const radius = this.currentRadius()
     this.planRadius = radius
     this.planLit = this.hostNeedsGradient()
+    if (this.o.placement === 'slices')
+      return this.buildSlicesPlan(isDrawn ? this.sliceViews() : [])
     return planForFocus(
       this.source,
       this.focusFrac,
@@ -1449,8 +1675,146 @@ export class NVChunkedVolume {
     )
   }
 
+  /** Empty before the tiles are drawn and in a render-only layout. */
+  private buildSlicesPlan(views: SliceView[]): ChunkPlan {
+    const levelDims = this.source.levels.map((l) => l.shape)
+    const common = levelDims[0]
+    const floor = levelDims[this.floorLevel]
+    const floorBytes = floor[0] * floor[1] * floor[2] * FLOOR_BYTES_PER_VOXEL
+    // The floor counts against the plan's VRAM ceiling; the bricks also have to
+    // stay inside the renderer's residency, or it evicts visible ones.
+    const residency =
+      this.host.opts?.maxChunkResidencyBytes || DEFAULT_CHUNK_RESIDENCY_BYTES
+    const budget = Math.max(
+      1,
+      Math.min(
+        this.o.budgetBytes - floorBytes,
+        residency / Math.max(1, this.host._chunkedVolumeCount),
+      ),
+    )
+    return chunkVolumeMultiLOD(
+      levelDims,
+      { center: [0, 0, 0], radius: 1 },
+      this.o.deviceLimit,
+      {
+        cellEdge: this.o.cellEdge,
+        haloSize: this.o.halo,
+        minLevel: this.o.minLevel,
+        budgetBytes: budget,
+        bytesPerVoxel: this.planLit ? 8 : 4,
+        maxBricks: this.o.maxBricks,
+        slices: {
+          views,
+          floorLevel: this.floorLevel,
+          precacheFraction: this.o.precacheFraction,
+          focus: [
+            this.focusFrac[0] * common[0],
+            this.focusFrac[1] * common[1],
+            this.focusFrac[2] * common[2],
+          ],
+        },
+      },
+    )
+  }
+
+  /**
+   * Each drawn 2D tile, at the coarsest level whose voxel spans at most one
+   * device pixel on every in-plane axis (per axis, for anisotropic pyramids).
+   */
+  private sliceViews(): SliceView[] {
+    const f2m = this.volume.frac2mm
+    const tiles = this.host.view?.screenSlices
+    // Only the base volume draws bricks on the 2D tiles (others are skipped
+    // as chunked overlays), and the tiles are laid out for the base.
+    if (!f2m || !tiles || !this.isBase()) return []
+    const m2f = mat4.invert(mat4.create(), f2m)
+    if (!m2f) return []
+    const levels = this.source.levels
+    const common = levels[0].shape
+    const toVoxel = (mm: vec3): Vec3f => {
+      const f = vec3.transformMat4(vec3.create(), mm, m2f)
+      return [f[0] * common[0], f[1] * common[1], f[2] * common[2]]
+    }
+    const views: SliceView[] = []
+    tiles.forEach((_, i) => {
+      const fp = tileFootprint(this.host, i)
+      if (!fp) return
+      const at = (x: number, y: number): Vec3f =>
+        toVoxel(
+          vec3.fromValues(
+            fp.corner[0] + x * fp.right[0] + y * fp.down[0],
+            fp.corner[1] + x * fp.right[1] + y * fp.down[1],
+            fp.corner[2] + x * fp.right[2] + y * fp.down[2],
+          ),
+        )
+      const o = at(0, 0)
+      const u = at(1, 0).map((v, a) => v - o[a])
+      const v = at(0, 1).map((w, a) => w - o[a])
+      const corners = [
+        o,
+        at(fp.width, 0),
+        at(0, fp.height),
+        at(fp.width, fp.height),
+      ]
+      const min: Vec3f = [0, 0, 0]
+      const max: Vec3f = [0, 0, 0]
+      for (let a = 0; a < 3; a++) {
+        const lo = Math.min(...corners.map((c) => c[a]))
+        const hi = Math.max(...corners.map((c) => c[a]))
+        // A plane on a face can round just outside it; clamp it back in.
+        if (hi < -1e-3 || lo > common[a] + 1e-3) return
+        min[a] = Math.min(common[a], Math.max(0, lo))
+        max[a] = Math.max(0, Math.min(common[a], hi))
+      }
+      const n = vec3.cross(vec3.create(), u as vec3, v as vec3)
+      if (vec3.length(n) === 0) return
+      vec3.normalize(n, n)
+      const major = [0, 1, 2].reduce((m, a) =>
+        Math.abs(n[a]) > Math.abs(n[m]) ? a : m,
+      )
+      if (n[major] < 0) vec3.negate(n, n)
+      // Slide the plane along its normal into the volume, so one on (or just
+      // past) a face takes the bricks beside it under the half-open test.
+      let nearest = 0
+      let farthest = 0
+      for (let a = 0; a < 3; a++) {
+        nearest += Math.min(0, n[a]) * common[a]
+        farthest += Math.max(0, n[a]) * common[a]
+      }
+      const offset = o[0] * n[0] + o[1] * n[1] + o[2] * n[2]
+      const shift =
+        Math.min(Math.max(offset, nearest), farthest - 1e-3) - offset
+      const point = o.map((c, a) => c + shift * n[a]) as Vec3f
+      // Common voxels one device pixel spans along each axis (0: depth).
+      const perPixel = [0, 1, 2].map((a) =>
+        Math.max(Math.abs(u[a]), Math.abs(v[a])),
+      )
+      let level = this.o.minLevel
+      for (let l = levels.length - 1; l > this.o.minLevel; l--) {
+        const shape = levels[l].shape
+        const fits = [0, 1, 2].every(
+          (a) =>
+            perPixel[a] < 1e-3 ||
+            common[a] / shape[a] <= Math.max(1, perPixel[a]) * 1.001,
+        )
+        if (fits) {
+          level = l
+          break
+        }
+      }
+      views.push({ point, normal: [n[0], n[1], n[2]], min, max, level })
+    })
+    return views
+  }
+
+  private isBase(): boolean {
+    return this.host.volumes?.[0]?.chunkSource === this.volume.chunkSource
+  }
+
   /** The renderers' `_needsGradient` test, read from the host's settings. */
   private hostNeedsGradient(): boolean {
+    // The floor carries the 3D gradient; slice bricks only colour the slices.
+    if (this.o.placement === 'slices') return false
     const h = this.host
     return (
       h.volumeIllumination > 0 ||
@@ -1510,12 +1874,29 @@ export class NVChunkedVolume {
 
   private async doRefocus(): Promise<void> {
     if (this.disposed) return
+    if (this.staleTiles) {
+      // Bounded: a hidden tab draws nothing, so plan from what there is.
+      if (
+        this.staleTiles === this.host.view?.screenSlices &&
+        ++this.staleRetries < 20
+      )
+        return this.refocus()
+      this.staleTiles = null
+    }
     // Build the plan for the CURRENT focus now, but commit it (this.plan /
     // volume.chunkPlan) and apply the host swap inside a single serialized queue.
     // Two concurrent refocuses could otherwise complete out of order and leave
     // the GPU brick set on an older focus while the handle/HUD report the newer
     // one; chaining guarantees swaps apply in call order, newest last.
     const plan = this.buildPlan()
+    // A 'slices' re-plan that lands on the same bricks must not restart their
+    // reads. Copy before sorting: chunkRegions is memoized and chunk-indexed.
+    const key =
+      this.o.placement === 'slices'
+        ? [...chunkRegions(plan)].sort().join('|')
+        : ''
+    if (key && key === this.swappedKey) return
+    this.swappedKey = key
     this.inFlightSwaps++
     const applied = this.swapChain.then(async () => {
       if (this.disposed) return
@@ -1531,11 +1912,17 @@ export class NVChunkedVolume {
           keepUntilCovered: this.o.swapPolicy === 'keepUntilCovered',
         })
       } catch (err) {
+        // Not on the GPU, so the same plan must not be skipped as a repeat.
+        if (this.swappedKey === key) this.swappedKey = ''
         log.warn('NVChunkedVolume: refocus swap failed', err)
       }
       // dispose() may have run while the host held the swap; the pivot write
       // would redraw a torn-down host.
       if (this.disposed) return
+      // Leaving 'slices': the 3D render keeps drawing the floor alone until
+      // this plan, not the plane bricks it replaces, is the one on the GPU.
+      if (this.o.placement !== 'slices' && this.volume.chunkIsRenderFloorOnly)
+        this.setRenderFloorOnly(false)
       this.applyRenderCentering()
     })
     // Keep the shared chain resolved so a later throw cannot break the queue,
@@ -1566,14 +1953,18 @@ export class NVChunkedVolume {
   private async buildCoarseFloor(
     frame = this.shownFrame,
     signal?: AbortSignal,
+    levelIndex = this.floorLevel,
+    placement = this.o.placement,
   ): Promise<NVImage | null> {
-    const levelIndex = this.source.levels.length - 1
     const coarse = this.source.levels[levelIndex]
     const dims: Vec3i = [coarse.shape[0], coarse.shape[1], coarse.shape[2]]
     const voxels = dims[0] * dims[1] * dims[2]
+    // 'slices' sized its floor itself (pickFloorLevel) and cannot do without it.
+    const isRequired = placement === 'slices'
     if (
-      voxels > COARSE_FLOOR_MAX_VOXELS ||
-      Math.max(dims[0], dims[1], dims[2]) > COARSE_FLOOR_MAX_EDGE
+      !isRequired &&
+      (voxels > COARSE_FLOOR_MAX_VOXELS ||
+        Math.max(dims[0], dims[1], dims[2]) > COARSE_FLOOR_MAX_EDGE)
     ) {
       log.warn(
         `NVChunkedVolume: no coarse floor, coarsest level ${dims.join('x')} exceeds the floor size cap`,
@@ -1622,8 +2013,9 @@ export class NVChunkedVolume {
       ])
       return floor
     } catch (err) {
-      // A frame switch's floor must fail the switch, not degrade silently.
-      if (signal) throw err
+      // A frame switch's floor must fail the switch, not degrade silently;
+      // nor may 'slices' lose the floor its 3D render is drawn from.
+      if (signal || isRequired) throw err
       log.warn('NVChunkedVolume: coarse floor unavailable', err)
       return null
     }

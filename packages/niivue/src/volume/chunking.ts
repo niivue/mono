@@ -52,6 +52,8 @@ export interface VolumeChunkDesc {
 }
 
 export interface ChunkPlan {
+  /** True for a `slices` plan (see {@link BudgetPlan.placement}). */
+  isSlicesPlan?: boolean
   /** Number of chunks per axis. Their product equals chunks.length. */
   gridDims: Vec3i
   /** Distance in voxels between successive chunk data origins, per axis. */
@@ -698,6 +700,34 @@ export interface MultiLodOptions {
    * the plan's own `gridDims` back for what was actually built.
    */
   gridDims?: Vec3i
+  /** Plan only what displayed 2D slices sample; replaces the octree options. */
+  slices?: SlicesPlan
+}
+
+/** One displayed 2D slice, as a brick request, in common-grid voxels. */
+export interface SliceView {
+  /** A point on the plane inside the volume. */
+  point: Vec3f
+  /** Unit, largest component positive: a face plane takes the brick above. */
+  normal: Vec3f
+  /** Box around the visible footprint. */
+  min: Vec3f
+  max: Vec3f
+  /** Coarsest level that still gives one level voxel per device pixel. */
+  level: number
+}
+
+/**
+ * The `slices` placement (see {@link BudgetPlan.placement}). No brick is
+ * planned at or above `floorLevel`; visible bricks get `1 - precacheFraction`
+ * of each budget, coarsening every view a level at a time until they fit.
+ */
+export interface SlicesPlan {
+  views: SliceView[]
+  floorLevel: number
+  precacheFraction: number
+  /** The crosshair, common-grid voxels: prefetch nearest it goes first. */
+  focus: Vec3f
 }
 
 /**
@@ -1258,6 +1288,138 @@ export function chunkVolumeMultiLOD(
     haloSize: [halo[0], halo[1], halo[2]],
     levelDims: levelDims.map((d) => [d[0], d[1], d[2]] as Vec3i),
   })
+  if (options.slices) {
+    const { views, floorLevel, precacheFraction } = options.slices
+    // Half-open boxes: a focus on the far face belongs to the last cell.
+    const centre = options.slices.focus.map((c, a) =>
+      Math.min(c, commonDims[a] - 1e-3),
+    )
+    // Does the box (common voxels) reach view `v`'s footprint, its plane
+    // widened by `slab` voxels each side?
+    const reaches = (
+      v: SliceView,
+      originC: Vec3i,
+      sizeC: Vec3i,
+      slab: number,
+    ): boolean => {
+      for (let a = 0; a < 3; a++)
+        if (
+          originC[a] > v.max[a] + slab ||
+          originC[a] + sizeC[a] < v.min[a] - slab
+        )
+          return false
+      // Half-open like chunksCrossingSlice (lo <= plane < hi), so a plane on a
+      // brick face takes only the brick above it (normals point up the axis).
+      let d = 0
+      let r = 0
+      for (let a = 0; a < 3; a++) {
+        d += (originC[a] + sizeC[a] / 2 - v.point[a]) * v.normal[a]
+        r += (Math.abs(v.normal[a]) * sizeC[a]) / 2
+      }
+      return d - r <= slab && d + r > -slab
+    }
+    // A neighbouring slab: one brick at `level` along the view's normal.
+    const prefetchSlab = (v: SliceView, level: number): number => {
+      const ld = levelDims[level]
+      let edge = 0
+      for (let a = 0; a < 3; a++)
+        edge += Math.abs(v.normal[a]) * cellEdge * (commonDims[a] / ld[a])
+      return edge
+    }
+    const plan = (coarsen: number) => {
+      const levelOf = (v: SliceView) =>
+        Math.max(minLevel, Math.min(maxLevel, v.level + coarsen))
+      const slabs = views.map((v) => prefetchSlab(v, levelOf(v)))
+      const visible: VolumeChunkDesc[] = []
+      const nearby: VolumeChunkDesc[] = []
+      const walk = (originC: Vec3i, sizeC: Vec3i, level: number): void => {
+        // The finest level any view wants here, seen or prefetched.
+        let want = Number.POSITIVE_INFINITY
+        let seen = false
+        views.forEach((v, i) => {
+          if (!reaches(v, originC, sizeC, slabs[i])) return
+          const l = levelOf(v)
+          want = Math.min(want, l)
+          if (reaches(v, originC, sizeC, 0)) seen = true
+        })
+        // The floor serves anything no finer than itself.
+        if (want >= floorLevel) return
+        const divisible = sizeC[0] > 1 || sizeC[1] > 1 || sizeC[2] > 1
+        if (level > want && level > minLevel && divisible) {
+          forEachChild(originC, sizeC, level - 1, (o, sz) => {
+            walk(o, sz, level - 1)
+            return false
+          })
+          return
+        }
+        if (level >= floorLevel) return
+        emitBrick(originC, sizeC, level, seen ? visible : nearby)
+      }
+      forEachRoot(1, (o, sz) => {
+        walk(o, sz, rootLevel)
+        return false
+      })
+      return { visible, nearby }
+    }
+    const share = 1 - precacheFraction
+    const fits = (cs: VolumeChunkDesc[], f: number): boolean =>
+      cs.length <= maxBricks * f && (budget <= 0 || bytesOf(cs) <= budget * f)
+    // Coarsen until the visible bricks fit their share, but never into the
+    // floor level (which plans nothing): the nearest-first take below fills a
+    // budget too small for the coarsest sub-floor level.
+    let coarsen = 0
+    let picked = plan(0)
+    while (!fits(picked.visible, share) && coarsen < maxLevel) {
+      const next = plan(coarsen + 1)
+      if (next.visible.length === 0) break
+      coarsen++
+      picked = next
+    }
+    // Still over (a budget below one level's slices): nearest the focus first.
+    const dist = (c: VolumeChunkDesc): number => {
+      let d = 0
+      for (let a = 0; a < 3; a++) {
+        const mid = c.voxelOrigin[a] + c.voxelDims[a] / 2 - centre[a]
+        d += mid * mid
+      }
+      return d
+    }
+    const chunks: VolumeChunkDesc[] = []
+    let bytes = 0
+    const take = (cs: VolumeChunkDesc[]): void => {
+      for (const c of [...cs].sort((a, b) => dist(a) - dist(b))) {
+        const t = c.texDims
+        const n = t[0] * t[1] * t[2] * bytesPerVoxel
+        if (overLimit([chunks.length + 1, bytes + n])) continue
+        chunks.push(c)
+        bytes += n
+      }
+    }
+    take(picked.visible)
+    take(picked.nearby)
+    // The streaming path needs at least one brick (no drawn slice yet, or a
+    // render-only layout): the cell holding the focus, at the floor's own level
+    // (the floor read just fetched it, and it is no coarser than the floor).
+    if (chunks.length === 0) {
+      const level = Math.max(minLevel, Math.min(floorLevel, maxLevel))
+      const contains = (originC: Vec3i, sizeC: Vec3i): boolean =>
+        [0, 1, 2].every(
+          (a) => centre[a] >= originC[a] && centre[a] < originC[a] + sizeC[a],
+        )
+      const descend = (originC: Vec3i, sizeC: Vec3i, l: number): boolean => {
+        if (!contains(originC, sizeC)) return false
+        if (l <= level) {
+          emitBrick(originC, sizeC, Math.max(l, 0), chunks)
+          return true
+        }
+        return forEachChild(originC, sizeC, l - 1, (o, sz) =>
+          descend(o, sz, l - 1),
+        )
+      }
+      forEachRoot(1, (o, sz) => descend(o, sz, rootLevel))
+    }
+    return { ...finish(chunks), isSlicesPlan: true }
+  }
   let detail = BASE_DETAIL
   let floor = minLevel
   const budgeted = budget > 0 || maxBricks !== Number.POSITIVE_INFINITY

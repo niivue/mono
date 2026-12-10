@@ -1066,6 +1066,100 @@ describe('NVChunkedVolume refocus promise', () => {
   })
 })
 
+describe("NVChunkedVolume 'slices' refusal", () => {
+  test('a pyramid with no level within floorMaxEdge is refused before any read, and a switch to it changes nothing', async () => {
+    let reads = 0
+    const source: ChunkedVolumeSource = {
+      ...mgrSource,
+      fetchChunk: async () => {
+        reads++
+        return new Uint8Array()
+      },
+    }
+    const tooSmall = { placement: 'slices' as const, floorMaxEdge: 32 }
+    const refuse = (options: object) => () =>
+      new NVChunkedVolume(
+        makeHost(async () => {}),
+        source,
+        options,
+      )
+    expect(refuse({ budgetPlan: tooSmall })).toThrow(
+      "'slices' placement needs a pyramid level no larger than 32",
+    )
+    const swaps: ChunkPlan[] = []
+    const mgr = new NVChunkedVolume(
+      makeHost(async (_id, plan) => void swaps.push(plan)),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const before = mgr.budgetPlan
+    await expect(mgr.setBudgetPlan(tooSmall)).rejects.toThrow('64 x 64 x 64')
+    expect(mgr.budgetPlan).toEqual(before)
+    expect(swaps).toHaveLength(0)
+    expect(reads).toBe(0)
+  })
+
+  test('overlapping floor switches keep the floor and its plan a pair', async () => {
+    const { source } = floorSource(mgrSource.levels)
+    let failRead = -1
+    const fetchChunk = source.fetchChunk
+    source.fetchChunk = async (r) => {
+      if (r.levelIndex === failRead) throw new Error('read failed')
+      return fetchChunk(r)
+    }
+    const installs: Array<() => void> = []
+    let failNext = false
+    const noop = () => {}
+    const mgr = new NVChunkedVolume(
+      makeHost(async () => {}, {
+        addEventListener: noop,
+        removeEventListener: noop,
+        drawScene: noop,
+        _setBaseCoarseFloor: (_f: NVImage | null, onInstall?: () => void) =>
+          new Promise<void>((resolve, reject) => {
+            const fail = failNext
+            failNext = false
+            installs.push(() => {
+              if (fail) return reject(new Error('install failed'))
+              onInstall?.()
+              resolve()
+            })
+          }),
+      }),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const slices = (floorMaxEdge: number) => ({
+      placement: 'slices' as const,
+      floorMaxEdge,
+      focus: [0.5, 0.5, 0.5] as Vec3f,
+    })
+    // Both pick the 128 level; the first install is held, then fails.
+    failNext = true
+    const first = mgr.setBudgetPlan(slices(128))
+    while (installs.length === 0) await Bun.sleep(1)
+    const second = mgr.setBudgetPlan(slices(200))
+    installs[0]()
+    await expect(first).rejects.toThrow('install failed')
+    while (installs.length === 1) await Bun.sleep(1)
+    installs[1]()
+    await second
+    expect(mgr.budgetPlan.floorMaxEdge).toBe(200)
+    expect(mgr.floor?.dims).toEqual([128, 128, 128])
+    // A superseded install that succeeds, then a newer switch whose floor read
+    // fails: the installed 64 floor keeps its own plan.
+    const third = mgr.setBudgetPlan(slices(64))
+    while (installs.length === 2) await Bun.sleep(1)
+    failRead = 1
+    const fourth = mgr.setBudgetPlan(slices(128)).catch((e: Error) => e.message)
+    installs[2]()
+    await third
+    expect(await fourth).toBe('read failed')
+    expect(mgr.budgetPlan.floorMaxEdge).toBe(64)
+    expect(mgr.floor?.dims).toEqual([64, 64, 64])
+  })
+})
+
 // --- manager: automatic coarse floor ---------------------------------------
 
 /**

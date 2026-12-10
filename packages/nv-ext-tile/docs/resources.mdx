@@ -100,9 +100,21 @@ coarser ones further away. The plan decides which bricks to load:
 | `'focus'` (default) | around the crosshair, sized to the view | 240 bricks | reading around the crosshair |
 | `'uniform'` | everywhere | 240 bricks | one picture of the whole volume |
 | `'interactive'` | around the crosshair | 128 bricks | smooth rotation and zoom |
+| `'slices'` | where the 2D slices cross the volume, at their zoom | 240 bricks | reading slices over a 3D view that never flickers |
+
+`'slices'` draws the 3D render from the coarse floor alone (with whole-volume
+layers; per-brick layers show only on the 2D slices), built from the
+finest level whose largest edge is at most `floorMaxEdge` (default 256), so
+streaming never changes it. Bricks go only where the 2D slices sample, at
+about one voxel per device pixel, and `precacheFraction` (default 0.25) of the
+budget fetches the slabs beside each plane for scrolling. A store whose
+no level within `floorMaxEdge` whose floor fits `budgetBytes`, or `coarseFloor: false`, cannot
+use it: the load and `setBudgetPlan` reject, and `slicesFloorLevel` tells you
+beforehand. Keep `floorMaxEdge` within the GPU's 3D texture limit (256 is the
+WebGL2 minimum).
 
 - **`budgetBytes`** is the GPU memory one plan may use. Set it once for the
-  device, since every preset shares it; a value you pass wins over the plan.
+  device, since every preset shares it; a value you pass wins over the plan. For a budget per plan, put it in the plan object and pass no `budgetBytes` option.
   `setBudget` changes it later.
 - **`maxChunkResidencyBytes`** (a `NiiVue` option) caps the bricks that stay
   on the GPU, from this plan and earlier ones. The least recently seen go

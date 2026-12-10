@@ -44,7 +44,10 @@ export function chunkPlanMessage(o: {
   const isOctree = gx * gy * gz !== n
   const bricks = `${n} brick${n === 1 ? '' : 's'}`
   let layout: string
-  if (n === 1) {
+  if (plan.isSlicesPlan) {
+    // The first plan is a placeholder until the 2D tiles are drawn.
+    layout = `bricks along the 2D slices at their zoom, over a whole-volume floor the 3D render draws alone; bricks follow the slices as the view moves`
+  } else if (n === 1) {
     const level = plan.chunks[0]?.sourceLevel ?? 0
     layout = `1 brick${level > 0 ? ` at L${level}` : ''}, ${gpu}`
   } else if (isOctree) {

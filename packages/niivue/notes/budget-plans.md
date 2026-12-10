@@ -2,7 +2,7 @@
 
 A plan for giving the chunked-volume planner more than one policy.
 
-Status: **Stages 1-3 implemented** (`src/volume/budgetPlans.ts`, exposed by the
+Status: **Stages 1-3 and `'slices'` placement implemented** (`src/volume/budgetPlans.ts`, exposed by the
 Plan control in `apps/demo-ext-tile/range.html`). Stage 4, the closed-loop frame-time
 controller behind `targetFrameMs`, is still design. Tracked from
 `notes/streaming-todos.md`; background on the machinery this builds on:
@@ -63,7 +63,7 @@ export interface BudgetPlan {
   debounceMs: number
 }
 
-export type BudgetPlanName = 'focus' | 'uniform' | 'interactive'
+export type BudgetPlanName = 'focus' | 'uniform' | 'interactive' | 'slices'
 ```
 
 Presets:
@@ -73,13 +73,14 @@ Presets:
 | `focus` | `'crosshair'` | `'auto'` | 240 | - | Exactly today's defaults |
 | `uniform` | `'none'` | `'volume'` | 240 | - | Finest uniform level that fits |
 | `interactive` | `'crosshair'` | `'auto'` | 128 | 16.7 | Budgeted by draw cost |
+| `slices` | `'crosshair'` | `'auto'` | 240 | - | `placement: 'slices'`, see below |
 
 **Every preset carries the same `budgetBytes`.** How much VRAM a machine can
 spare is a property of the DEVICE; how to spend it is the use case. So an app
 pins the ceiling once as an individual option (which wins over the plan) and
-still switches plans freely. `apps/demo-ext-tile/src/range.js` does exactly that: 8 GB on
-WebGPU, 1.25 GB on WebGL2, picked after an adapter probe so a WebGPU fallback
-gets the WebGL2 ceiling.
+still switches plans freely. `apps/demo-ext-tile/src/range.js` instead puts it in
+the plan object: 2 GB for the named plans, 192 MB / 640 MB / 1.5 GB for its
+slices-256/384/512 entries.
 
 **Why 128 and not 96.** Measured on the HOA heart pyramid at `cellEdge` 128:
 the octree coarsens a whole shell at a time, so plans come in steps -- a 4x4x4
@@ -209,6 +210,35 @@ still image. The honest version of `'interactive'` is: run the loop while the
 user is dragging or zooming, and settle back to the byte-budgeted plan when
 idle. That is the classic LOD-on-interaction pattern and it is what "highest
 detail that lets me rotate smoothly" actually asks for.
+
+### `'slices'` placement - DONE (feat/range-slices-plan)
+
+`placement: 'slices'` swaps the octree for a planner fed by the drawn 2D tiles
+(`chunkVolumeMultiLOD`'s `slices` option, built in `NVChunkedVolume.sliceViews`):
+
+- The floor is the finest level with no edge over `floorMaxEdge` whose 8 B/voxel
+  texture fits `budgetBytes` (`slicesFloorLevel`); none: the load and
+  `setBudgetPlan` throw before any fetch. The 3D render draws that floor as one
+  whole-volume cube (`chunkIsRenderFloorOnly`, both renderers) with the
+  whole-volume overlay, drawing and PAQD layers (per-brick layers show only on
+  the 2D slices, and 3D picks skip them), so bricks never change it. Picking
+  ignores explode. A switch that rebuilds the floor and a 4D frame load take
+  turns (`floorSwitch`, `frameLoad`), so a frame never stages across a level
+  change; an aborted seek stops waiting at once. Slice bricks stay 4 B/voxel
+  with lighting on: the floor supplies the 3D gradient. Slices draw bricks over
+  it; prefetch slabs stream in every layout (`endChunkFrame`).
+- Each 2D tile becomes a `SliceView`: plane, visible box, and the coarsest level
+  with at most one level voxel per device pixel on each in-plane axis (capped by
+  `minLevel`). The walk emits octree cells crossing a plane (half-open, as
+  `chunksCrossingSlice` samples) at the finest level any view wants there, never
+  at or above the floor. Visible bricks get `1 - precacheFraction` of the budget
+  and brick cap, coarsening every view a level at a time; the rest fetches
+  one-brick slabs beside each plane, nearest the crosshair first. The brick
+  budget is `budgetBytes` minus the floor, capped by the residency share.
+- Re-plans on 2D layout properties (`SLICE_LAYOUT_PROPERTIES`), resize and base change (after the next drawn
+  tile set); a plan with the same regions swaps nothing. The streaming path
+  needs one brick, so an empty plan keeps the floor-level cell at the crosshair.
+- Leaving `'slices'` keeps the render floor-only until the new plan swaps in.
 
 ## Open questions
 

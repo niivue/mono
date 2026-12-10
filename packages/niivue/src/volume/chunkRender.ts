@@ -50,6 +50,22 @@ export interface ChunkUniforms {
   lodDownsample?: number
 }
 
+/**
+ * Uniforms for one cube over the whole volume: the floor-only render
+ * (`chunkIsRenderFloorOnly`), which the caller fills in like a floor cube.
+ */
+export function wholeVolumeUniforms(plan: ChunkPlan): ChunkUniforms {
+  const [vx, vy, vz] = plan.volumeDims
+  return {
+    volumeTexDimsFull: [vx, vy, vz],
+    chunkSubOrigin: [0, 0, 0],
+    chunkSubSize: [1, 1, 1],
+    dataOriginTexFrac: [0, 0, 0],
+    dataSizeTexFrac: [1, 1, 1],
+    rayStepTexVox: [vx, vy, vz],
+  }
+}
+
 /** Per-chunk uniform values derived from a chunk descriptor and its plan. */
 export function chunkUniformsFor(
   plan: ChunkPlan,

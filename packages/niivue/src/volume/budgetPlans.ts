@@ -48,13 +48,35 @@ export interface BudgetPlan {
   targetFrameMs?: number
   /** Re-plan debounce, ms. */
   debounceMs: number
+  /**
+   * Where the bricks go. `'octree'` (default) refines the whole volume toward
+   * `focus`. `'slices'` puts bricks only where the displayed 2D slices cross
+   * the volume, each at about one voxel per device pixel, with
+   * `precacheFraction` of the budget for the slabs beside each plane, over a
+   * whole-volume floor (the finest level within `floorMaxEdge` and the budget)
+   * that the 3D render draws alone, so streaming never changes it. Needs
+   * `coarseFloor`; load and {@link NVChunkedVolume.setBudgetPlan} reject a
+   * source with no such level (see {@link slicesFloorLevel}).
+   */
+  placement?: Placement
+  /**
+   * Largest floor edge for `'slices'`, in voxels (default 256). The floor is
+   * one 3D texture, so keep it within the GPU's limit (256 is the WebGL2
+   * minimum; WebGPU guarantees 2048).
+   */
+  floorMaxEdge?: number
+  /** Share of the `'slices'` brick budget kept for neighbouring slabs (default 0.25). */
+  precacheFraction?: number
 }
+
+/** See {@link BudgetPlan.placement}. */
+export type Placement = 'octree' | 'slices'
 
 /** Default GPU byte budget for a planned brick set. */
 export const DEFAULT_BUDGET_BYTES = 1_500_000_000
 
 /** A key of {@link BUDGET_PLANS}. */
-export type BudgetPlanName = 'focus' | 'uniform' | 'interactive'
+export type BudgetPlanName = 'focus' | 'uniform' | 'interactive' | 'slices'
 
 /**
  * Named budget plans. `'focus'` is the default and reproduces the behavior that
@@ -65,6 +87,7 @@ export type BudgetPlanName = 'focus' | 'uniform' | 'interactive'
  * | `focus` | crosshair | auto | 240 | reading around the crosshair |
  * | `uniform` | none | volume | 240 | one static picture of the whole volume |
  * | `interactive` | crosshair | auto | 128 | smooth rotate/zoom |
+ * | `slices` | crosshair | auto | 240 | 2D reading over a steady 3D render |
  *
  * The presets differ ONLY in where the detail goes and how many bricks it may
  * cost; they all carry {@link DEFAULT_BUDGET_BYTES} (see
@@ -102,6 +125,17 @@ export const BUDGET_PLANS: Readonly<Record<BudgetPlanName, BudgetPlan>> = {
     maxBricks: 128,
     targetFrameMs: 16.7,
     debounceMs: 150,
+  },
+  slices: {
+    focus: 'crosshair',
+    radius: 'auto',
+    detail: 1,
+    budgetBytes: DEFAULT_BUDGET_BYTES,
+    maxBricks: 240,
+    debounceMs: 150,
+    placement: 'slices',
+    floorMaxEdge: 256,
+    precacheFraction: 0.25,
   },
 }
 
@@ -175,6 +209,12 @@ export interface BudgetPlanOptions {
   renderCentering?: 'pivot' | 'none'
   /** Debounce for focus-follow rebuilds, ms (default 150). */
   debounceMs?: number
+  /** See {@link BudgetPlan.placement}. */
+  placement?: Placement
+  /** See {@link BudgetPlan.floorMaxEdge}. */
+  floorMaxEdge?: number
+  /** See {@link BudgetPlan.precacheFraction}. */
+  precacheFraction?: number
   /**
    * Back the streamed bricks with a whole-volume coarse "floor", built from the
    * coarsest pyramid level and installed via `NiiVue.setBaseCoarseFloor`
@@ -220,6 +260,9 @@ export interface ResolvedOptions {
   debounceMs: number
   coarseFloor: boolean
   swapPolicy: SwapPolicy
+  placement: Placement
+  floorMaxEdge: number
+  precacheFraction: number
 }
 
 /** The subset of {@link ResolvedOptions} that shapes the octree itself. */
@@ -300,5 +343,28 @@ export function resolveBudgetPlan(
     debounceMs: options.debounceMs ?? plan.debounceMs,
     coarseFloor: options.coarseFloor ?? true,
     swapPolicy: options.swapPolicy ?? 'replace',
+    placement: options.placement ?? plan.placement ?? 'octree',
+    floorMaxEdge: options.floorMaxEdge ?? plan.floorMaxEdge ?? 256,
+    precacheFraction: options.precacheFraction ?? plan.precacheFraction ?? 0.25,
   }
 }
+
+/**
+ * The `'slices'` floor level: the finest within `floorMaxEdge` whose texture
+ * fits `maxBytes`, or null when none does (the source cannot use `'slices'`).
+ */
+export function slicesFloorLevel(
+  levelDims: readonly (readonly number[])[],
+  floorMaxEdge: number,
+  maxBytes = Number.POSITIVE_INFINITY,
+): number | null {
+  const i = levelDims.findIndex(
+    (d) =>
+      Math.max(d[0], d[1], d[2]) <= floorMaxEdge &&
+      d[0] * d[1] * d[2] * FLOOR_BYTES_PER_VOXEL <= maxBytes,
+  )
+  return i < 0 ? null : i
+}
+
+/** GPU bytes per floor voxel: the oriented RGBA texture and its RGBA gradient. */
+export const FLOOR_BYTES_PER_VOXEL = 8

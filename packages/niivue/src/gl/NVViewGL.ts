@@ -1540,6 +1540,7 @@ export default class NVGlview {
     // drawing (requestChunksInFrustum still stamps them, so the LRU won't evict
     // them), and the pump resumes on release (pointerup -> drawScene), draining
     // the queued working set then. Standard "stream on interaction-end".
+    this.volumeRenderer.endChunkFrame()
     if (!md._isDragging) this._pumpChunkStream()
     return true
   }

@@ -2419,7 +2419,7 @@ async function runReload(token, options) {
     }
 
     // A new source has its own extents: drop the old one's pan and zoom.
-    resetView()
+    if (options.reloadSource) resetView()
     // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
     // The scene extents are only known now, and each source has its own scale, so

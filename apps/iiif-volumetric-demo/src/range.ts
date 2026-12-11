@@ -85,7 +85,6 @@ interface LoadedSourceBase {
   spacing: Shape3
   dtype: SupportedDtype
   datatypeCode: number
-  numBitsPerVoxel: number
   defaultWindow: DisplayWindow
   chunkGrid: Shape3
   chunkShape: Shape3
@@ -417,7 +416,6 @@ async function loadSyntheticSource(): Promise<RangeSource> {
     spacing: manifest.spacing,
     dtype: manifest.dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: { min: 24, max: 210 },
     chunkGrid: manifest.chunkGrid,
     chunkShape: manifest.chunkShape,
@@ -471,7 +469,6 @@ async function loadOmezarrSource(): Promise<OmezarrSource> {
     spacing: scaleFromDataset(dataset),
     dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: OMEZARR_DEFAULT_WINDOW,
     chunkGrid,
     chunkShape,
@@ -641,7 +638,6 @@ function createStreamingVolume(source: LoadedSource): NVImage {
     shape: source.shape,
     spacing: source.spacing,
     datatypeCode: source.datatypeCode,
-    numBitsPerVoxel: source.numBitsPerVoxel,
     calMin: win.min,
     calMax: win.max,
     colormap: els.colormap.value,

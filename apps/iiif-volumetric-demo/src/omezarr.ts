@@ -1157,8 +1157,6 @@ function createStreamingVolume(
   const win = parseWindow(els.window.value)
   const calMin = win?.min ?? dtype.displayMin
   const calMax = win?.max ?? dtype.displayMax
-  const dims = [3, shape[0], shape[1], shape[2], 1, 1, 1, 1]
-  const pixDims = [1, spacing[0], spacing[1], spacing[2], 1, 1, 1, 1]
   const chunkPlan =
     planOverride ??
     (shouldUseExplodedGrid(shape, null)
@@ -1169,57 +1167,6 @@ function createStreamingVolume(
     : chunkPlan
       ? `grid-${chunkPlan.gridDims.join('x')}`
       : `edge-${STREAMING_CHUNK_EDGE}`
-  const affine = [
-    [spacing[0], 0, 0, 0],
-    [0, spacing[1], 0, 0],
-    [0, 0, spacing[2], 0],
-    [0, 0, 0, 1],
-  ]
-  const dimsMM: Shape3 = [
-    shape[0] * spacing[0],
-    shape[1] * spacing[1],
-    shape[2] * spacing[2],
-  ]
-  const longestAxis = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-  const matRAS = new Float32Array([
-    spacing[0],
-    0,
-    0,
-    0,
-    0,
-    spacing[1],
-    0,
-    0,
-    0,
-    0,
-    spacing[2],
-    0,
-    0,
-    0,
-    0,
-    1,
-  ])
-  const frac2mm = new Float32Array([
-    dimsMM[0],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[1],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[2],
-    0,
-    -0.5 * spacing[0],
-    -0.5 * spacing[1],
-    -0.5 * spacing[2],
-    1,
-  ])
-  const identity = new Float32Array([
-    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
-  ])
   // Cache fetches by CONTENT (level + bbox), not chunkIndex, so they survive an
   // in-place plan swap (multi-LOD refocus) where indices change but the brick's
   // fetched region does not.
@@ -1242,117 +1189,29 @@ function createStreamingVolume(
   }
   const name = `${v.id} L${level} streamed`
   const url = `omezarr-stream://${encodeURIComponent(v.id)}/L${level}?plan=${planKey}&cm=${encodeURIComponent(els.colormap.value)}&w=${encodeURIComponent(els.window.value)}`
-  return {
-    name,
-    id: name,
-    url,
-    img: null,
-    hdr: {
-      littleEndian: true,
-      dim_info: 0,
-      dims,
-      pixDims,
-      intent_p1: 0,
-      intent_p2: 0,
-      intent_p3: 0,
-      intent_code: 0,
+  return Object.assign(
+    createStreamingNVImage({
+      id: name,
+      url,
+      shape,
+      spacing,
       datatypeCode: dtype.code,
-      numBitsPerVoxel: dtype.bits,
-      slice_start: 0,
-      vox_offset: 352,
-      scl_slope: 1,
-      scl_inter: 0,
-      slice_end: 0,
-      slice_code: 0,
-      xyzt_units: 10,
-      cal_max: calMax,
-      cal_min: calMin,
-      slice_duration: 0,
-      toffset: 0,
-      description: 'OME-Zarr streamed logical volume',
-      aux_file: '',
-      qform_code: 0,
-      sform_code: 1,
-      quatern_b: 0,
-      quatern_c: 0,
-      quatern_d: 0,
-      qoffset_x: 0,
-      qoffset_y: 0,
-      qoffset_z: 0,
-      affine,
-      intent_name: '',
-      magic: 'n+1',
+      calMin,
+      calMax,
+      colormap: els.colormap.value || 'gray',
+    }),
+    {
+      globalMin: dtype.displayMin,
+      globalMax: dtype.displayMax,
+      modulateAlpha: 0,
+      isColorbarVisible: true,
+      isLegendVisible: false,
+      colormapLabel: null,
+      chunkPlan,
+      chunkSource,
+      chunkExplode: currentChunkExplode(),
     },
-    originalAffine: affine.map((row) => [...row]),
-    dims: dims.slice(0, 4),
-    nVox3D: voxelCount(shape),
-    extentsMin: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    extentsMax: [
-      (shape[0] - 0.5) * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    calMin,
-    calMax,
-    robustMin: calMin,
-    robustMax: calMax,
-    globalMin: dtype.displayMin,
-    globalMax: dtype.displayMax,
-    pixDimsRAS: pixDims.slice(0, 4),
-    dimsRAS: dims.slice(0, 4),
-    permRAS: [1, 2, 3],
-    matRAS,
-    obliqueRAS: identity,
-    frac2mm,
-    frac2mmOrtho: frac2mm,
-    extentsMinOrtho: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    extentsMaxOrtho: [
-      (shape[0] - 0.5) * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    mm2ortho: identity,
-    img2RASstep: [1, shape[0], shape[0] * shape[1]],
-    img2RASstart: [0, 0, 0],
-    toRAS: identity,
-    toRASvox: identity,
-    mm000: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    mm100: [
-      (shape[0] - 0.5) * spacing[0],
-      -0.5 * spacing[1],
-      -0.5 * spacing[2],
-    ],
-    mm010: [
-      -0.5 * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      -0.5 * spacing[2],
-    ],
-    mm001: [
-      -0.5 * spacing[0],
-      -0.5 * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    oblique_angle: 0,
-    maxShearDeg: 0,
-    volScale: [
-      dimsMM[0] / longestAxis,
-      dimsMM[1] / longestAxis,
-      dimsMM[2] / longestAxis,
-    ],
-    frame4D: 0,
-    nFrame4D: 1,
-    nTotalFrame4D: 1,
-    colormap: els.colormap.value || 'gray',
-    isTransparentBelowCalMin: true,
-    opacity: 1,
-    modulateAlpha: 0,
-    isColorbarVisible: true,
-    isLegendVisible: false,
-    colormapLabel: null,
-    chunkPlan,
-    chunkSource,
-    chunkExplode: currentChunkExplode(),
-  } as NVImage
+  )
 }
 
 // GPU byte budget for the resident multi-LOD brick set; ?budgetGB overrides.

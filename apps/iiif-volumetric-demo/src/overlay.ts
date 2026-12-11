@@ -328,7 +328,6 @@ function createBackground(
     shape: lvl.shape,
     spacing: lvl.spacing,
     datatypeCode: dt.code,
-    numBitsPerVoxel: dt.bits,
     calMin: win.min,
     calMax: win.max,
     colormap: 'gray',
@@ -442,7 +441,6 @@ function createStatOverlays(
       shape: lvl.shape,
       spacing: lvl.spacing,
       datatypeCode: 16, // DT_FLOAT32
-      numBitsPerVoxel: 32,
       calMin: 1.5,
       calMax: 4.0,
       colormap: els.cmap.value || 'warm',
@@ -456,7 +454,6 @@ function createStatOverlays(
       shape: lvl.shape,
       spacing: lvl.spacing,
       datatypeCode: 16, // DT_FLOAT32
-      numBitsPerVoxel: 32,
       calMin: 0.3,
       calMax: 1.5,
       colormap: 'cool',
@@ -510,7 +507,6 @@ function createStreamedStatOverlay(
     shape: lvl.shape,
     spacing: lvl.spacing,
     datatypeCode: 16, // DT_FLOAT32 (z-score baked client-side per chunk)
-    numBitsPerVoxel: 32,
     calMin: 1.0,
     calMax: 4.0,
     colormap: els.cmap.value || 'warm',
@@ -600,7 +596,6 @@ function createRgbaCombinedOverlay(
     shape: lvl.shape,
     spacing: lvl.spacing,
     datatypeCode: 2304, // DT_RGBA32 — uploaded straight (no colormap)
-    numBitsPerVoxel: 32,
     calMin: 0,
     calMax: 1,
     colormap: 'gray',
@@ -755,7 +750,6 @@ async function loadAllImpl(v: VolumeApiEntry): Promise<void> {
       shape: coarseLvl.shape,
       spacing: coarseLvl.spacing,
       datatypeCode: 16, // DT_FLOAT32 (fetchLevelScalars returns Float32)
-      numBitsPerVoxel: 32,
       calMin: bgWin.min,
       calMax: bgWin.max,
       colormap: 'gray',

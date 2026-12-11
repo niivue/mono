@@ -189,7 +189,6 @@ async function loadBase(id: string): Promise<void> {
     shape: [PATCH_EDGE, PATCH_EDGE, PATCH_EDGE],
     spacing: [patchVoxMM, patchVoxMM, patchVoxMM],
     datatypeCode: 2, // DT_UINT8
-    numBitsPerVoxel: 8,
     calMin: 30,
     calMax: 255,
     colormap: 'plasma',

@@ -164,7 +164,6 @@ function createStreamingVolume(v: VolumeApiEntry, lvl: VolumeLevel): NVImage {
     shape: lvl.shape,
     spacing: lvl.spacing,
     datatypeCode: dt.code,
-    numBitsPerVoxel: dt.bits,
     calMin: dt.displayMin,
     calMax: dt.displayMax,
     colormap: 'gray',

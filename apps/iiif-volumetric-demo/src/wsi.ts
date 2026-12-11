@@ -25,6 +25,7 @@ import NiiVue, {
   type VolumeChunkSource,
 } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
+import { buildLogicalVolume } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
 
 installNav()
@@ -281,61 +282,6 @@ function createStreamingRGBVolume(
   winW: number,
   winH: number,
 ): NVImage {
-  const shape: [number, number, number] = [winW, winH, 1]
-  const spacing = lvl.spacing
-  const dims = [3, shape[0], shape[1], shape[2], 1, 1, 1, 1]
-  const pixDims = [1, spacing[0], spacing[1], spacing[2], 1, 1, 1, 1]
-  const affine = [
-    [spacing[0], 0, 0, 0],
-    [0, spacing[1], 0, 0],
-    [0, 0, spacing[2], 0],
-    [0, 0, 0, 1],
-  ]
-  const dimsMM = [
-    shape[0] * spacing[0],
-    shape[1] * spacing[1],
-    shape[2] * spacing[2],
-  ] as [number, number, number]
-  const longest = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-  const matRAS = new Float32Array([
-    spacing[0],
-    0,
-    0,
-    0,
-    0,
-    spacing[1],
-    0,
-    0,
-    0,
-    0,
-    spacing[2],
-    0,
-    0,
-    0,
-    0,
-    1,
-  ])
-  const frac2mm = new Float32Array([
-    dimsMM[0],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[1],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[2],
-    0,
-    -0.5 * spacing[0],
-    -0.5 * spacing[1],
-    -0.5 * spacing[2],
-    1,
-  ])
-  const identity = new Float32Array([
-    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
-  ])
   const cache = new Map<number, Promise<Uint8Array>>()
   const chunkSource: VolumeChunkSource = (request) => {
     const hit = cache.get(request.chunkIndex)
@@ -351,106 +297,23 @@ function createStreamingRGBVolume(
     cache.set(request.chunkIndex, next)
     return next
   }
-  const minMM: [number, number, number] = [
-    -0.5 * spacing[0],
-    -0.5 * spacing[1],
-    -0.5 * spacing[2],
-  ]
-  const maxMM: [number, number, number] = [
-    (shape[0] - 0.5) * spacing[0],
-    (shape[1] - 0.5) * spacing[1],
-    (shape[2] - 0.5) * spacing[2],
-  ]
   // The url/name is niivue's per-volume chunk-cache key, so it must encode the
   // window — otherwise panning to a new window of the same level collides with
   // the old entry and niivue reuses the old window's chunks (the view "snaps
   // back" to where the pan started).
   const key = `${v.id} L${lvl.level} ${x0},${y0},${winW},${winH}`
-  return {
-    name: key,
+  return buildLogicalVolume({
     id: key,
     url: `wsi-stream://${encodeURIComponent(v.id)}/L${lvl.level}/${x0},${y0},${winW},${winH}`,
-    img: null,
-    hdr: {
-      littleEndian: true,
-      dim_info: 0,
-      dims,
-      pixDims,
-      intent_p1: 0,
-      intent_p2: 0,
-      intent_p3: 0,
-      intent_code: 0,
-      datatypeCode: 128, // DT_RGB24
-      numBitsPerVoxel: 24,
-      slice_start: 0,
-      vox_offset: 352,
-      scl_slope: 1,
-      scl_inter: 0,
-      slice_end: 0,
-      slice_code: 0,
-      xyzt_units: 10,
-      cal_max: 255,
-      cal_min: 0,
-      slice_duration: 0,
-      toffset: 0,
-      description: 'DICOM-WSI streamed level',
-      aux_file: '',
-      qform_code: 0,
-      sform_code: 1,
-      quatern_b: 0,
-      quatern_c: 0,
-      quatern_d: 0,
-      qoffset_x: 0,
-      qoffset_y: 0,
-      qoffset_z: 0,
-      affine,
-      intent_name: '',
-      magic: 'n+1',
-    },
-    originalAffine: affine.map((row) => [...row]),
-    dims: dims.slice(0, 4),
-    nVox3D: shape[0] * shape[1] * shape[2],
-    extentsMin: minMM,
-    extentsMax: maxMM,
+    shape: [winW, winH, 1],
+    spacing: lvl.spacing,
+    datatypeCode: 128, // DT_RGB24
     calMin: 0,
     calMax: 255,
-    robustMin: 0,
-    robustMax: 255,
-    globalMin: 0,
-    globalMax: 255,
-    pixDimsRAS: pixDims.slice(0, 4),
-    dimsRAS: dims.slice(0, 4),
-    permRAS: [1, 2, 3],
-    matRAS,
-    obliqueRAS: identity,
-    frac2mm,
-    frac2mmOrtho: frac2mm,
-    extentsMinOrtho: minMM,
-    extentsMaxOrtho: maxMM,
-    mm2ortho: identity,
-    img2RASstep: [1, shape[0], shape[0] * shape[1]],
-    img2RASstart: [0, 0, 0],
-    toRAS: identity,
-    toRASvox: identity,
-    mm000: minMM,
-    mm100: [maxMM[0], minMM[1], minMM[2]],
-    mm010: [minMM[0], maxMM[1], minMM[2]],
-    mm001: [minMM[0], minMM[1], maxMM[2]],
-    oblique_angle: 0,
-    maxShearDeg: 0,
-    volScale: [dimsMM[0] / longest, dimsMM[1] / longest, dimsMM[2] / longest],
-    frame4D: 0,
-    nFrame4D: 1,
-    nTotalFrame4D: 1,
     colormap: 'gray',
     isTransparentBelowCalMin: false,
-    opacity: 1,
-    modulateAlpha: 0,
-    isColorbarVisible: false,
-    isLegendVisible: false,
-    colormapLabel: null,
     chunkSource,
-  } as unknown as NVImage
+  })
 }
 
 // Build a coarse floor for the *same* window region the fine window covers, a

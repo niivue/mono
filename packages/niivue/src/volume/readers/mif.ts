@@ -2,18 +2,19 @@ import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
+import {
+  getTypedArrayConstructor,
+  nifti1Header,
+  swapToNativeEndian,
+} from '@/volume/utils'
 
 export const extensions = ['mif', 'mih']
 export const type = 'nii'
 
-const range = (start: number, end: number, step: number): number[] => {
-  const out: number[] = []
-  if (step === 0) return out
-  if (step > 0) {
-    for (let v = start; v <= end; v += step) out.push(v)
-  } else {
-    for (let v = start; v >= end; v += step) out.push(v)
+function makeStrideLut(len: number, stride: number, flip: boolean): number[] {
+  const out = new Array<number>(len)
+  for (let i = 0; i < len; i++) {
+    out[i] = (flip ? len - 1 - i : i) * stride
   }
   return out
 }
@@ -193,77 +194,18 @@ export async function read(
     }
   }
 
-  let xlut = range(0, hdr.dims[1] - 1, 1)
-  if (inflip[0]) xlut = range(hdr.dims[1] - 1, 0, -1)
-  for (let i = 0; i < hdr.dims[1]; i++) xlut[i] *= instride[0]
-  let ylut = range(0, hdr.dims[2] - 1, 1)
-  if (inflip[1]) ylut = range(hdr.dims[2] - 1, 0, -1)
-  for (let i = 0; i < hdr.dims[2]; i++) ylut[i] *= instride[1]
-  let zlut = range(0, hdr.dims[3] - 1, 1)
-  if (inflip[2]) zlut = range(hdr.dims[3] - 1, 0, -1)
-  for (let i = 0; i < hdr.dims[3]; i++) zlut[i] *= instride[2]
-  let tlut = range(0, hdr.dims[4] - 1, 1)
-  if (inflip[3]) tlut = range(hdr.dims[4] - 1, 0, -1)
-  for (let i = 0; i < hdr.dims[4]; i++) tlut[i] *= instride[3]
-  let dlut = range(0, hdr.dims[5] - 1, 1)
-  if (inflip[4]) dlut = range(hdr.dims[5] - 1, 0, -1)
-  for (let i = 0; i < hdr.dims[5]; i++) dlut[i] *= instride[4]
+  const xlut = makeStrideLut(hdr.dims[1], instride[0], inflip[0])
+  const ylut = makeStrideLut(hdr.dims[2], instride[1], inflip[1])
+  const zlut = makeStrideLut(hdr.dims[3], instride[2], inflip[2])
+  const tlut = makeStrideLut(hdr.dims[4], instride[3], inflip[3])
+  const dlut = makeStrideLut(hdr.dims[5], instride[4], inflip[4])
+
+  const Ctor = getTypedArrayConstructor(hdr.datatypeCode)
+  if (!Ctor) throw new Error('unknown datatypeCode')
+  const inVs = new Ctor(rawImg)
+  const outVs = new Ctor(nvox)
 
   let j = 0
-  let inVs:
-    | Int8Array
-    | Uint8Array
-    | Int16Array
-    | Uint16Array
-    | Int32Array
-    | Uint32Array
-    | Float32Array
-    | Float64Array
-  let outVs:
-    | Int8Array
-    | Uint8Array
-    | Int16Array
-    | Uint16Array
-    | Int32Array
-    | Uint32Array
-    | Float32Array
-    | Float64Array
-  switch (hdr.datatypeCode) {
-    case NiiDataType.DT_INT8:
-      inVs = new Int8Array(rawImg)
-      outVs = new Int8Array(nvox)
-      break
-    case NiiDataType.DT_UINT8:
-      inVs = new Uint8Array(rawImg)
-      outVs = new Uint8Array(nvox)
-      break
-    case NiiDataType.DT_INT16:
-      inVs = new Int16Array(rawImg)
-      outVs = new Int16Array(nvox)
-      break
-    case NiiDataType.DT_UINT16:
-      inVs = new Uint16Array(rawImg)
-      outVs = new Uint16Array(nvox)
-      break
-    case NiiDataType.DT_INT32:
-      inVs = new Int32Array(rawImg)
-      outVs = new Int32Array(nvox)
-      break
-    case NiiDataType.DT_UINT32:
-      inVs = new Uint32Array(rawImg)
-      outVs = new Uint32Array(nvox)
-      break
-    case NiiDataType.DT_FLOAT32:
-      inVs = new Float32Array(rawImg)
-      outVs = new Float32Array(nvox)
-      break
-    case NiiDataType.DT_FLOAT64:
-      inVs = new Float64Array(rawImg)
-      outVs = new Float64Array(nvox)
-      break
-    default:
-      throw new Error('unknown datatypeCode')
-  }
 
   for (let d = 0; d < hdr.dims[5]; d++) {
     for (let t = 0; t < hdr.dims[4]; t++) {

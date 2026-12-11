@@ -97,6 +97,7 @@ function createStreamingVolume(v: VolumeApiEntry, lvl: VolumeLevel): NVImage {
       lvl.level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     ).then((buf) => {
       fetchedBytes += buf.byteLength
       renderHud()

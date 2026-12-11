@@ -34,6 +34,7 @@ export function fetchRawChunk(
   level: number,
   desc: { texOrigin: readonly number[]; texDims: readonly number[] },
   bpv: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const bbox: Bbox6 = [
     desc.texOrigin[0],
@@ -44,7 +45,7 @@ export function fetchRawChunk(
     desc.texOrigin[2] + desc.texDims[2],
   ]
   const url = `${window.location.origin}/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
-  return fetch(url).then(async (res) => {
+  return fetch(url, { signal }).then(async (res) => {
     if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
     const buf = new Uint8Array(await res.arrayBuffer())
     const expected = desc.texDims[0] * desc.texDims[1] * desc.texDims[2] * bpv

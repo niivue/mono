@@ -187,7 +187,12 @@ export function createChunkFetcher(
   }
 
   async function takeChunkBytes(index: number): Promise<Uint8Array> {
-    const chunkBytes = await fetchBytes(index)
+    const pending = fetchBytes(index)
+    const read = fetchCache.get(index)
+    const chunkBytes = await pending
+    // Cancelled while on the wire (e.g. a rebake changed what the source
+    // returns): the bytes may be stale, so they must not enter the tier.
+    if (fetchCache.get(index) !== read) return chunkBytes
     // Consumed — free the CPU buffer reference so prefetch headroom recovers.
     fetchCache.delete(index)
     // Hand the decoded bytes to the tier instead of dropping them: this is the

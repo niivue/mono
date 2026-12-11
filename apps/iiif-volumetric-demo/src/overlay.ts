@@ -262,6 +262,7 @@ function createBackground(
       lvl.level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     ).then((buf) => {
       renderHud()
       return buf
@@ -426,9 +427,10 @@ function createStreamedStatOverlay(
   streamedOverlayKind = 'scalar'
   const chunkSource: VolumeChunkSource = (request) => {
     overlayFetched.add(request.chunkIndex)
-    const td = request.desc.texDims
+    const { desc, signal } = request
+    const td = desc.texDims
     const n = td[0] * td[1] * td[2]
-    const next = fetchRawChunk(v.id, lvl.level, request.desc, srcBpv).then(
+    const next = fetchRawChunk(v.id, lvl.level, desc, srcBpv, signal).then(
       (raw) => {
         const s = decodeScalarChunk(raw, v.dtype, n)
         const z = new Float32Array(n)
@@ -482,9 +484,10 @@ function createRgbaCombinedOverlay(
   streamedOverlayKind = 'rgba'
   const chunkSource: VolumeChunkSource = (request) => {
     overlayFetched.add(request.chunkIndex)
-    const td = request.desc.texDims
+    const { desc, signal } = request
+    const td = desc.texDims
     const n = td[0] * td[1] * td[2]
-    const next = fetchRawChunk(v.id, lvl.level, request.desc, srcBpv).then(
+    const next = fetchRawChunk(v.id, lvl.level, desc, srcBpv, signal).then(
       (raw) => {
         const opWarm = warmOpacity()
         const opCool = coolOpacity()

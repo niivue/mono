@@ -244,6 +244,7 @@ function fetchRGBChunk(
   originY: number,
   desc: { texOrigin: readonly number[]; texDims: readonly number[] },
   bytesPerVoxel: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const bbox = [
     originX + desc.texOrigin[0],
@@ -254,7 +255,7 @@ function fetchRGBChunk(
     desc.texOrigin[2] + desc.texDims[2],
   ]
   const url = `/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
-  return fetch(url).then(async (res) => {
+  return fetch(url, { signal }).then(async (res) => {
     if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
     const buf = new Uint8Array(await res.arrayBuffer())
     const expected =
@@ -283,7 +284,15 @@ function createStreamingRGBVolume(
   winH: number,
 ): NVImage {
   const chunkSource: VolumeChunkSource = (request) =>
-    fetchRGBChunk(v.id, lvl.level, x0, y0, request.desc, request.bytesPerVoxel)
+    fetchRGBChunk(
+      v.id,
+      lvl.level,
+      x0,
+      y0,
+      request.desc,
+      request.bytesPerVoxel,
+      request.signal,
+    )
   // The url/name is niivue's per-volume chunk-cache key, so it must encode the
   // window — otherwise panning to a new window of the same level collides with
   // the old entry and niivue reuses the old window's chunks (the view "snaps

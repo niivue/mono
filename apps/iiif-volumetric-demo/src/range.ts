@@ -264,10 +264,12 @@ async function fetchByteRange(
   url: string,
   start: number,
   length: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const end = start + length - 1
   const res = await fetch(url, {
     headers: { Range: `bytes=${start}-${end}` },
+    signal,
   })
   if (!res.ok) {
     stats.failures++
@@ -521,14 +523,17 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
 
     stats.requested.add(request.chunkIndex)
     const start = request.chunkIndex * source.chunkBytes
-    const next = fetchByteRange(source.dataUrl, start, source.chunkBytes).then(
-      (bytes) => {
-        stats.completed.add(request.chunkIndex)
-        stats.decodedBytes += bytes.byteLength
-        renderHud()
-        return bytes
-      },
-    )
+    const next = fetchByteRange(
+      source.dataUrl,
+      start,
+      source.chunkBytes,
+      request.signal,
+    ).then((bytes) => {
+      stats.completed.add(request.chunkIndex)
+      stats.decodedBytes += bytes.byteLength
+      renderHud()
+      return bytes
+    })
     renderHud()
     return next
   }
@@ -545,7 +550,8 @@ function createOmezarrChunkSource(source: OmezarrSource): VolumeChunkSource {
         return bytes
       })
       .catch((err: unknown) => {
-        stats.failures++
+        // A cancelled speculative read is the renderer's choice, not a failure.
+        if (!request.signal?.aborted) stats.failures++
         renderHud()
         throw err
       })
@@ -566,7 +572,9 @@ async function fetchOmezarrChunk(
   selection.push(zarr.slice(y0, y0 + sy))
   selection.push(zarr.slice(x0, x0 + sx))
 
-  const view = await zarr.get(source.array, selection)
+  const view = await zarr.get(source.array, selection, {
+    signal: request.signal,
+  })
   const bytes = bytesFromZarrView(view)
   const expectedBytes = sx * sy * sz * request.bytesPerVoxel
   if (bytes.byteLength !== expectedBytes) {

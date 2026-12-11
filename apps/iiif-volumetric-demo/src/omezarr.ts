@@ -1157,6 +1157,7 @@ function createStreamingVolume(
       request.desc.sourceLevel ?? level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     )
   const name = `${v.id} L${level} streamed`
   const url = `omezarr-stream://${encodeURIComponent(v.id)}/L${level}?plan=${planKey}&cm=${encodeURIComponent(els.colormap.value)}&w=${encodeURIComponent(els.window.value)}`
@@ -1700,6 +1701,7 @@ async function fetchRawChunk(
   level: number,
   desc: { texOrigin: Shape3; texDims: Shape3 },
   bytesPerVoxel: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const bbox: Bbox6 = [
     desc.texOrigin[0],
@@ -1711,7 +1713,7 @@ async function fetchRawChunk(
   ]
   const url = `${baseUrl}/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
   const t0 = performance.now()
-  const res = await fetch(url)
+  const res = await fetch(url, { signal })
   if (!res.ok) {
     throw new Error(`GET ${url} -> ${res.status} ${res.statusText}`)
   }

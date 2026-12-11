@@ -288,6 +288,7 @@ export interface NVSlideTileManifest {
   y: number
   width: number
   height: number
+  /** 1-based DICOM frame number within the tile's instance; informational (tiles are read by offset/length). */
   frame?: number
   offset?: number
   length?: number

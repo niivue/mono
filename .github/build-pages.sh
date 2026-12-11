@@ -17,16 +17,10 @@ BASE_PATH="${BASE_PATH:-/}"
 
 echo "==> Building with BASE_PATH=$BASE_PATH"
 
-# Demo apps to include (folder names under apps/)
-APPS=(
-  demo-ext-drawing
-  demo-ext-image-processing
-  demo-ext-save-html
-  demo-ext-tile
-  demo-uikit
-  demo-nv-web-component
-  dandi-demo
-)
+# Demo apps to include (folder names under apps/; the niivue dev server reads
+# the same list). bash 3.2 (macOS) has no mapfile.
+APPS=()
+while IFS= read -r app || [[ -n "$app" ]]; do APPS+=("$app"); done < .github/pages/apps.txt
 
 STREAMING_ASSET_BASE="https://data.niivue.com/streaming/"
 

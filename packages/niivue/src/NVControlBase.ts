@@ -7381,6 +7381,12 @@ export default class NiiVue extends EventTarget {
     view.onChunkStream = this._onChunkStream
   }
 
+  /** Drop the chunk-stream wiring of a view being torn down. */
+  _unwireViewHooks(): void {
+    this._chunkStreamEmitter.reset()
+    this._chunkStreamWiredView = null
+  }
+
   drawScene(needsSync = true): void {
     if (needsSync) this._syncDirty = true
     if (!this.framePending) {
@@ -8460,8 +8466,7 @@ export default class NiiVue extends EventTarget {
       this._dprMediaQuery = null
     }
     if (this.view) this.view.destroy()
-    this._chunkStreamEmitter.reset()
-    this._chunkStreamWiredView = null
+    this._unwireViewHooks()
     // Release any settle waiter now: no frame will follow.
     for (const waiter of this._chunkFrameWaiters) waiter(true)
     // Nor will a queued GPU update run.

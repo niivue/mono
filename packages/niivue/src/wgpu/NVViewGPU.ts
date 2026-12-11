@@ -1707,17 +1707,21 @@ export default class NVView extends NVViewBase<
     this.sliceRenderer.destroy()
     this.slidePlaneRenderer.destroy()
     this.volumeRenderer.destroy()
-    if (this.device) {
-      depthPick.destroy(this.device)
-      wgpu.destroy(this.device)
-    }
     const shared = sharedGPUContexts.get(this.canvas)
-    if (shared) {
-      shared.views.delete(this)
+    // A view that failed before joining must not release a sibling's share.
+    if (shared?.views.delete(this)) {
       shared.refCount--
       if (shared.refCount <= 0) {
         sharedGPUContexts.delete(this.canvas)
       }
+    }
+    // Device-wide caches serve every view on the canvas: the last one frees them.
+    if (
+      this.device &&
+      sharedGPUContexts.get(this.canvas)?.device !== this.device
+    ) {
+      depthPick.destroy(this.device)
+      wgpu.destroy(this.device)
     }
     this.device = null
     this.context = null

@@ -176,6 +176,12 @@ test('a failed attach leaves the canvas unregistered', async () => {
       destroyed = true
     }
   }
+  // An interactive sibling already on the canvas keeps its touch policy.
+  const survivor = fakeViewCtrl(canvas, {
+    opts: { isInteractionEnabled: true },
+  })
+  registerCanvasInstance(survivor, canvas)
+  canvas.style.touchAction = 'none'
   const late = fakeCtrl(canvas)
   await expect(
     singleBackendLifecycle(
@@ -186,5 +192,6 @@ test('a failed attach leaves the canvas unregistered', async () => {
   expect(destroyed).toBe(true)
   expect(late.view).toBeNull()
   expect(late.resizeObserver).toBeNull()
-  expect(getCanvasInstances(canvas)?.size ?? 0).toBe(0)
+  expect(getCanvasInstances(canvas)).toEqual(new Set([survivor]))
+  expect(canvas.style.touchAction).toBe('none')
 })

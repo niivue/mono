@@ -268,6 +268,7 @@ export function createViewLifecycle(
         // keep the original error
       }
       ctrl.view = null
+      ctrl._unwireViewHooks()
       unregister(ctrl)
       if (!onlyBackend) ctrl.opts.backend = requestedBackend
       throw error

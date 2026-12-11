@@ -19,7 +19,10 @@ import {
   emitPan2DChange,
   emitScaleMultiplierChange,
 } from '@/control/cameraEvents'
-import { computeBoundsPixelRect } from '@/control/canvasRegistry'
+import {
+  computeBoundsPixelRect,
+  getCanvasInstances,
+} from '@/control/canvasRegistry'
 import * as DragModes from '@/control/dragModes'
 import {
   clampScale3D,
@@ -3741,7 +3744,11 @@ export function removeInteractionListeners(ctrl: NiiVue): void {
   if (listeners.keydown) {
     window.removeEventListener('keydown', listeners.keydown)
   }
-  if (ctrl.canvas) {
+  // Siblings on a shared canvas keep its touch policy while one is interactive.
+  const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
+    (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,
+  )
+  if (ctrl.canvas && !keepTouchPolicy) {
     ctrl.canvas.style.touchAction = ''
   }
 }

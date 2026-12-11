@@ -93,6 +93,7 @@ export function fakeViewCtrl(
     },
     _eventListeners: {},
     _wireViewHooks() {},
+    _unwireViewHooks() {},
     async _rebuildViewResources() {},
     restoreSlidePlaneView() {},
     drawScene() {},

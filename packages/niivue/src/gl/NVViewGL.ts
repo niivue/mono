@@ -58,6 +58,10 @@ import { ThumbnailRenderer } from './thumbnail'
 
 type MeshGpuWithShader = WebGLMeshGPU & MeshGpuBase
 
+// Views sharing a context (controllers on one canvas) share its mesh shaders;
+// the last view to go deletes them.
+const contextViews = new WeakMap<WebGL2RenderingContext, Set<NVGlview>>()
+
 export default class NVGlview extends NVViewBase<
   WebGL2RenderingContext,
   WebGLTexture,
@@ -185,6 +189,8 @@ export default class NVGlview extends NVViewBase<
     this.thumbnailRenderer.init(gl)
     await this.fontRenderer.init(gl, this.options.font)
     mesh.init(gl)
+    const views = contextViews.get(gl) ?? new Set()
+    contextViews.set(gl, views.add(this))
     this.sliceRenderer.init(gl)
     this.slidePlaneRenderer.init(gl)
     gl.enable(gl.DEPTH_TEST)
@@ -945,6 +951,11 @@ export default class NVGlview extends NVViewBase<
   private _handleContextLost = (event: Event): void => {
     event.preventDefault()
     this._contextLost = true
+    // Its programs die with the context: the restored views must compile anew.
+    if (this.gl) {
+      mesh.destroy(this.gl)
+      contextViews.delete(this.gl)
+    }
     log.error(
       'WebGL2 context lost — likely GPU out of memory. Reduce ' +
         'maxChunkResidencyBytes or use a coarser level.',
@@ -987,7 +998,9 @@ export default class NVGlview extends NVViewBase<
     this.cinematicRenderer.destroy()
     this.sliceRenderer.destroy()
     this.slidePlaneRenderer.destroy()
-    mesh.destroy(gl)
+    const views = contextViews.get(gl)
+    views?.delete(this)
+    if (!views?.size) mesh.destroy(gl)
     this.gl = null
   }
 }

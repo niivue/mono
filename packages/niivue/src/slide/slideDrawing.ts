@@ -1,12 +1,7 @@
-import {
-  drawLine,
-  drawPenFilled,
-  drawPoint,
-  PEN_SLICE_TYPE,
-} from '@/drawing/penTool'
+import { drawLine, drawPenFilled, drawPoint } from '@/drawing/penTool'
 import { encodeRLE } from '@/drawing/rle'
 import { drawUndo } from '@/drawing/undo'
-import { PEN_SHAPE } from '@/NVConstants'
+import { PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 
 // A drawing surface in *slide* space: a 2D label raster covering the whole slide
 // extent. It is intentionally a thin holder over the existing voxel-drawing
@@ -116,7 +111,7 @@ export class SlideDrawing {
       drawBitmap: this.img,
       dims: this.dims(),
       penSize,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: overwrite,
     })
     this.version++
@@ -141,7 +136,7 @@ export class SlideDrawing {
       drawBitmap: this.img,
       dims: this.dims(),
       penSize,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: overwrite,
     })
     this.version++
@@ -206,7 +201,7 @@ export class SlideDrawing {
     if (points.length < 2) return false
     const r = drawPenFilled({
       penFillPts: points.map(([x, y]) => [x, y, 0]),
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       drawBitmap: this.img,
       dims: this.dims(),
       penValue,

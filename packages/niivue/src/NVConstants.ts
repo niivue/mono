@@ -378,6 +378,13 @@ export function sliceTypeDim(sliceType: number): number {
   return 2
 }
 
+/** In-plane RAS axis pairs [h, v] indexed by AXIAL=0, CORONAL=1, SAGITTAL=2. */
+export const IN_PLANE_AXES: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [0, 2],
+  [1, 2],
+]
+
 /** Next view for the V hotkey: axial, coronal, sagittal, multiplanar, render, then wrap (as NiiVue 0.6). NONE restarts at axial. */
 export function nextSliceType(sliceType: number): number {
   return sliceType >= SLICE_TYPE.RENDER ? SLICE_TYPE.AXIAL : sliceType + 1

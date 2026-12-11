@@ -1,5 +1,5 @@
 import { mat4, vec4 } from 'gl-matrix'
-import { sliceTypeDim } from '@/NVConstants'
+import { IN_PLANE_AXES, sliceTypeDim } from '@/NVConstants'
 import type {
   AnnotationPoint,
   AnnotationStats,
@@ -10,11 +10,7 @@ import type {
 import { voxelIntensity } from '@/volume/utils'
 import { clipperRegionArea } from './clipper'
 import { constrainCircleEnd, isAnnotationErased, isCircleTool } from './shapes'
-import {
-  annotationAnchorMM,
-  IN_PLANE_AXES,
-  mmToSlice2D,
-} from './sliceProjection'
+import { annotationAnchorMM, mmToSlice2D } from './sliceProjection'
 
 export function isMeasureTool(tool: AnnotationTool): boolean {
   return (

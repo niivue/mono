@@ -9,6 +9,8 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@niivue/niivue": "workspace:*",
+    "@niivue/nv-ext-tile": "workspace:*",
     "@niivue/zarrita-rs": "0.7.5-rc.1",
     "@zarrita/storage": "^0.2.0",
     "cors": "^2.8.5",

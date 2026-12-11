@@ -5,14 +5,17 @@
   "targets": {
     "dev": {
       "command": "bun --watch src/server.ts",
+      "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" }
     },
     "start": {
       "command": "bun src/server.ts",
+      "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" }
     },
     "typecheck": {
       "command": "bunx tsc --noEmit",
+      "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" },
       "inputs": ["typescript"]
     },

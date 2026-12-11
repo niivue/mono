@@ -51,9 +51,9 @@ Optional: tag runs by setting `env.label` in the JSON before diffing. The diff u
 
 ```bash
 bun run build
-node scripts/check-entry-sizes.js                  # check vs baseline
-node scripts/check-entry-sizes.js --update         # refresh baseline
-node scripts/check-entry-sizes.js --budget-kb 10   # custom growth budget
+node scripts/report-entry-sizes.js --check                 # check vs baseline
+node scripts/report-entry-sizes.js --update                # refresh baseline
+node scripts/report-entry-sizes.js --check --budget-kb 10  # custom growth budget
 ```
 
 First run on a fresh checkout: `--update` to seed `baselines/bundle-sizes-baseline.json`.

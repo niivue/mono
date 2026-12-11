@@ -77,7 +77,7 @@
     "typecheck": "tsc --noEmit && tsc -p examples/tsconfig.json",
     "examples:standalone": "bun run scripts/serve-standalone-example.ts",
     "size:entries": "node scripts/report-entry-sizes.js",
-    "size:check": "node scripts/check-entry-sizes.js",
+    "size:check": "node scripts/report-entry-sizes.js --check",
     "bench": "bun run bench/run-bench.ts",
     "bench:compare": "bash bench/compare-to-main.sh",
     "bench:report": "bash bench/report.sh"

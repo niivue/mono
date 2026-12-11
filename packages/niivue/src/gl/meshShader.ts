@@ -166,13 +166,22 @@ void main() {
 }
 `)
 
-const meshFragStudio = meshFrag(`
-void main() {
+// Studio light (mirrors studioShadeWgsl), shared by meshes and slice
+// compasses. l: the light in n's space; for meshes, eye space.
+export const studioShadeGlsl = `
+vec3 studioShade(vec3 rgb, vec3 n, vec3 l) {
     float ambient = 0.6;
     float diffuse = 0.4;
+    float wrapped = 0.5 + 0.5 * dot(normalize(n), l);
+    return rgb * (ambient + diffuse * wrapped);
+}
+`
+
+const meshFragStudio = meshFrag(`${studioShadeGlsl}
+void main() {
+    // 25 degrees above the viewer
     vec3 l = vec3(0.0, 0.422618, 0.906308);
-    float wrapped = 0.5 + 0.5 * dot(normalize(vN), l);
-    fragColor = vec4(vClr.rgb * (ambient + diffuse * wrapped), vClr.a);
+    fragColor = vec4(studioShade(vClr.rgb, vN, l), vClr.a);
 }
 `)
 

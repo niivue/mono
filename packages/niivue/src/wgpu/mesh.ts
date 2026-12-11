@@ -15,7 +15,19 @@ import {
   VERTEX_BUFFER_LAYOUT,
 } from '@/mesh/vertexFormat'
 import type { NVMesh, WebGPUMeshGPU } from '@/NVTypes'
-import meshShaderWGSL from './mesh.wgsl?raw'
+import meshWGSL from './mesh.wgsl?raw'
+
+// Studio light (mirrors studioShadeGlsl in gl/meshShader.ts), shared by meshes
+// and slice compasses. l: the light in n's space; for meshes, eye space.
+export const studioShadeWgsl = /* wgsl */ `
+fn studio_shade(rgb: vec3f, n: vec3f, l: vec3f) -> vec3f {
+  let ambient = 0.6;
+  let diffuse = 0.4;
+  let wrapped = 0.5 + 0.5 * dot(normalize(n), l);
+  return rgb * (ambient + diffuse * wrapped);
+}
+`
+const meshShaderWGSL = `${studioShadeWgsl}${meshWGSL}`
 
 export const UNIFORM_ALIGNMENT = 256 // WebGPU minimum uniform buffer offset alignment
 export const MESH_UNIFORM_SIZE = 240

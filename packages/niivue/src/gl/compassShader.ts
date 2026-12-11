@@ -1,3 +1,5 @@
+import { studioShadeGlsl } from './meshShader'
+
 // Slice compasses (mirrors wgpu/compass.wgsl).
 export const compassVertShader = `#version 300 es
 precision highp float;
@@ -24,17 +26,17 @@ void main() {
 export const compassFragShader = `#version 300 es
 precision highp float;
 uniform highp vec4 slice;
-uniform highp vec4 toCamera;
+// The studio light in model space
+uniform highp vec4 light;
 uniform highp int stage;
 in vec3 vColor;
 in vec3 vNormal;
 in float vHeight;
 out vec4 fragColor;
-
+${studioShadeGlsl}
 void main() {
   if (stage == 1 && vHeight < 0.0) discard;
   if (stage == 2 && vHeight >= 0.0) discard;
-  float light = 0.6 + 0.4 * max(dot(normalize(vNormal), toCamera.xyz), 0.0);
-  fragColor = vec4(vColor * light, stage == 2 ? slice.w : 1.0);
+  fragColor = vec4(studioShade(vColor, vNormal, light.xyz), stage == 2 ? slice.w : 1.0);
 }
 `

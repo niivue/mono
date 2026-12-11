@@ -3,6 +3,7 @@ import { BYTES_PER_VERTEX, VERTEX_BUFFER_LAYOUT } from '@/mesh/vertexFormat'
 import { NVRenderer } from '@/view/NVRenderer'
 import { COMPASS_FLOATS, type SliceCompass } from '@/view/NVSliceCompass'
 import shaderCode from './compass.wgsl?raw'
+import { studioShadeWgsl } from './mesh'
 import { alphaPipelineDesc, GrowableBuffer } from './pipeline'
 
 // One compass's uniforms per slot; 256 is WebGPU's default
@@ -32,7 +33,9 @@ export class CompassRenderer extends NVRenderer {
         },
       ],
     })
-    const module = device.createShaderModule({ code: shaderCode })
+    const module = device.createShaderModule({
+      code: `${studioShadeWgsl}${shaderCode}`,
+    })
     const desc = alphaPipelineDesc(device, {
       module,
       bindGroupLayouts: [this.bindLayout],

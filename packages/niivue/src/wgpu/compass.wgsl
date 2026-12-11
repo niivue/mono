@@ -3,7 +3,8 @@ struct Uniforms {
     mvp: mat4x4f,
     // xyz: slice normal toward the camera, w: opacity of the hidden part
     slice: vec4f,
-    toCamera: vec4f,
+    // The studio light in model space
+    light: vec4f,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -42,8 +43,7 @@ fn vertex_reset(@location(0) position: vec3f) -> @builtin(position) vec4f {
 fn fragment_reset() {}
 
 fn shade(in: VertexOutput, alpha: f32) -> vec4f {
-    let light = 0.6 + 0.4 * max(dot(normalize(in.normal), u.toCamera.xyz), 0.0);
-    return vec4f(in.color * light, alpha);
+    return vec4f(studio_shade(in.color, in.normal, u.light.xyz), alpha);
 }
 
 @fragment

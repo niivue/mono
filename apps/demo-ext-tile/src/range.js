@@ -16,6 +16,7 @@ import NiiVue, {
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
+  NiiDataType,
   SHOW_RENDER,
   SLICE_TYPE,
   slicesFloorLevel,
@@ -426,7 +427,7 @@ const INITIAL_BUDGET_PLAN =
 // Why the current source cannot use the slices plan ('' when it can).
 let slicesRefusal = ''
 // The plan last picked by the user (or ?plan=): a source that cannot use it
-// falls back to focus, and the next one that can gets it back.
+// opens on focus, and the next one that can gets it back.
 let wantedPlan = INITIAL_BUDGET_PLAN
 // The core NVChunkedVolume handle for the active OME-Zarr source (null for
 // synthetic). Owns the focus-follow plan swaps; the demo drives its max-detail
@@ -578,9 +579,18 @@ async function probeStoreBase(storeDef, storeUrl) {
 // to L2 and make L0 unreachable for exactly the stores where it matters most.
 // Ties go to the first candidate, so a fully-fetched local store still wins and
 // an offline session (upstream probes fail) falls back to whatever is on disk.
-async function resolveStore(storeDef) {
-  const cached = resolvedStores.get(storeDef.id)
-  if (cached) return cached
+// The promise is cached, so callers racing on one store (a quick source switch
+// at startup) share its probe.
+function resolveStore(storeDef) {
+  let resolved = resolvedStores.get(storeDef.id)
+  if (!resolved) {
+    resolved = probeStore(storeDef)
+    resolvedStores.set(storeDef.id, resolved)
+  }
+  return resolved
+}
+
+async function probeStore(storeDef) {
   // A store with its own `base` lives in exactly one place: fetch-omezarr.ts
   // only mirrors the Open SciVis bucket, so there is no local copy to prefer
   // and no scivis fallback that could hold it.
@@ -616,7 +626,6 @@ async function resolveStore(storeDef) {
     }
     if (probe.levels.length > best.levels.length) best = { url, ...probe }
   }
-  resolvedStores.set(storeDef.id, best)
   return best
 }
 
@@ -1553,24 +1562,8 @@ function fieldOfView(tile, vol) {
   const right = nv.canvasToMM(l + w - 0.5, t + 0.5)
   const down = nv.canvasToMM(l + 0.5, t + h - 0.5)
   if (!origin || !right || !down) return null
-  const m = vol.matRAS
   const toMM = (v) => nv.vox2mm(v)
-  // Inverse of the 3x3 part by cofactors, then undo the translation.
-  const a = (r, c) => m[4 * r + c]
-  const cof = (r, c) => {
-    const [r0, r1] = [0, 1, 2].filter((k) => k !== r)
-    const [c0, c1] = [0, 1, 2].filter((k) => k !== c)
-    return (
-      (a(r0, c0) * a(r1, c1) - a(r0, c1) * a(r1, c0)) * ((r + c) % 2 ? -1 : 1)
-    )
-  }
-  const det = a(0, 0) * cof(0, 0) + a(0, 1) * cof(0, 1) + a(0, 2) * cof(0, 2)
-  const toVox = (mm) => {
-    const d = [0, 1, 2].map((r) => mm[r] - m[4 * r + 3])
-    return [0, 1, 2].map(
-      (r) => (cof(0, r) * d[0] + cof(1, r) * d[1] + cof(2, r) * d[2]) / det,
-    )
-  }
+  const toVox = (mm) => nv.mm2vox(mm)
   const o = toVox(origin)
   const u = toVox(right).map((x, k) => (x - o[k]) / (w - 1))
   const v = toVox(down).map((x, k) => (x - o[k]) / (h - 1))
@@ -2236,7 +2229,8 @@ function applyBudgetPlan() {
 // The Plan menu's slices entries ('slices-384' -> floorMaxEdge 384; other values
 // are core presets), each with a GPU budget: the floor (up to 8 B/voxel: 128 MiB
 // at 256^3, 432 at 384^3, 1 GiB at 512^3) plus bricks for the 2D slices. An entry
-// no level fits (or ?nofloor) is disabled; a refused pick falls back to focus.
+// no level fits (or ?nofloor) is disabled, so the source opens on focus; a
+// switch core refuses keeps the plan it had.
 const MiB = 1024 * 1024
 const SLICES = {
   'slices-256': { floorMaxEdge: 256, budgetBytes: 192 * MiB },
@@ -2272,16 +2266,22 @@ function syncPlanControls() {
 function syncSlicesOption(source) {
   const shapes = source.chunkSource.levels.map((l) => l.shape)
   const coarsest = shapes[shapes.length - 1].join(' x ')
+  // Core builds a floor of scalar data only.
+  const dtype = source.chunkSource.datatypeCode
+  const isRGB =
+    dtype === NiiDataType.DT_RGB24 || dtype === NiiDataType.DT_RGBA32
   const refusals = new Map()
   for (const option of els.plan.options) {
     const edge = slicesEdge(option.value)
     if (edge === null) continue
     const refusal = NO_FLOOR
       ? 'slices needs the coarse floor (?nofloor turns it off)'
-      : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
-          null
-        ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
-        : ''
+      : isRGB
+        ? 'slices cannot build a floor of RGB data'
+        : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
+            null
+          ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
+          : ''
     option.disabled = refusal !== ''
     option.title = refusal
     refusals.set(option.value, refusal)

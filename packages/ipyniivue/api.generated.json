@@ -3269,6 +3269,23 @@
       "returnsDoc": null
     },
     {
+      "jsName": "mm2vox",
+      "pyName": "mm2vox",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "mm",
+          "tsType": "[number, number, number]",
+          "optional": false,
+          "doc": null
+        }
+      ],
+      "returns": "[number, number, number] | null",
+      "doc": "World mm as a fractional RAS voxel of the base volume (null without one).",
+      "returnsDoc": null
+    },
+    {
       "jsName": "mmToCanvas",
       "pyName": "mm_to_canvas",
       "isAsync": false,

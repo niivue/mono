@@ -1154,15 +1154,17 @@ export class NVChunkedVolume {
       throw new Error(
         `NVChunkedVolume: the 'slices' placement cannot build a floor of datatype ${this.source.datatypeCode}`,
       )
+    // The floor is one 3D texture: refuse here, not at texture creation.
+    const maxEdge = Math.min(o.floorMaxEdge, o.deviceLimit)
     const level = slicesFloorLevel(
       levels.map((l) => l.shape),
-      o.floorMaxEdge,
+      maxEdge,
       o.budgetBytes,
     )
     if (level === null) {
       const coarsest = levels[levels.length - 1].shape
       throw new Error(
-        `NVChunkedVolume: the 'slices' placement needs a pyramid level no larger than ${o.floorMaxEdge} voxels on any axis whose floor fits the budget; the coarsest here is ${coarsest.join(' x ')}`,
+        `NVChunkedVolume: the 'slices' placement needs a pyramid level no larger than ${maxEdge} voxels on any axis whose floor fits the budget; the coarsest here is ${coarsest.join(' x ')}`,
       )
     }
     return level
@@ -1432,7 +1434,13 @@ export class NVChunkedVolume {
       if (budgetOnly) {
         this.o.budgetBytes = next.budgetBytes
       } else {
-        Object.assign(this.o, next)
+        // A setMaxDetail, setSwapPolicy or halo raise made during the build stands.
+        const { minLevel, swapPolicy, halo } = this.o
+        Object.assign(this.o, next, {
+          minLevel,
+          swapPolicy,
+          halo: raiseHalo(next.halo, Math.max(...halo)),
+        })
         this.followCrosshair = this.o.focus === 'crosshair'
         if (Array.isArray(this.o.focus)) {
           this.focusFrac = [this.o.focus[0], this.o.focus[1], this.o.focus[2]]

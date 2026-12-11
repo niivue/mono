@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
+import { SLICE_TYPE } from './NVConstants'
 import NVControlBase from './NVControlBase'
 import * as NVDocument from './NVDocument'
 import type { NVMesh as NVMeshType } from './NVTypes'
@@ -214,6 +215,18 @@ describe('broadcastTo', () => {
     sync(b)
     expect(c.model.scene.pan2Dxyzmm[1]).toBe(10)
     expect(seen).toContain('pan2Dxyzmm')
+  })
+
+  test('a synced sliceType is announced, as the setter does', () => {
+    const a = peer()
+    const b = peer()
+    a.broadcastTo(b, { sliceType: true })
+    const seen: unknown[] = []
+    b.addEventListener('sliceTypeChange', (e) => seen.push(e.detail.sliceType))
+    a.model.layout.sliceType = SLICE_TYPE.CORONAL
+    sync(a)
+    expect(b.model.layout.sliceType).toBe(SLICE_TYPE.CORONAL)
+    expect(seen).toEqual([SLICE_TYPE.CORONAL])
   })
 
   // An affine change moves the crosshair in mm without changing its fraction.

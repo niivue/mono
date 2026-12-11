@@ -375,7 +375,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
+| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
 | `getValue()` / `getValues()` / `getVolumeData()` / `setVolumeData()` | ⚠️ | Read `volume.img` (plain data); write with `updateVolumeData`. No `getValue`/`getValues` helpers |
 | `getImageMetadata()` / `hdr` / `dims` | ✅ | Plain fields: `hdr`, `dimsRAS`, `pixDimsRAS` |
 | `calMinMax()` / `calculateRAS()` | ✅ | Internal utilities in `volume/utils.ts` |

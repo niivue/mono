@@ -6345,6 +6345,14 @@ export default class NiiVue extends EventTarget {
     return [mm[0], mm[1], mm[2]]
   }
 
+  /** World mm as a fractional RAS voxel of the base volume (null without one). */
+  mm2vox(mm: [number, number, number]): [number, number, number] | null {
+    const vol = this.volumes[0]
+    if (!vol?.matRAS) return null
+    const vox = NVTransforms.mm2vox(vol, mm, true)
+    return [vox[0], vox[1], vox[2]]
+  }
+
   /**
    * Convert RAS voxel coordinates to scene fraction [0,1].
    * Uses the background volume's matRAS for the vox→mm conversion.

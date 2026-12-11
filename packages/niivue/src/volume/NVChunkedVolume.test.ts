@@ -1156,6 +1156,10 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(refuse({ budgetPlan: tooSmall })).toThrow(
       "'slices' placement needs a pyramid level no larger than 32",
     )
+    // The device's 3D texture limit caps the floor as floorMaxEdge does.
+    expect(
+      refuse({ budgetPlan: { placement: 'slices' }, deviceLimit: 32 }),
+    ).toThrow("'slices' placement needs a pyramid level no larger than 32")
     const swaps: ChunkPlan[] = []
     const mgr = new NVChunkedVolume(
       makeHost(async (_id, plan) => void swaps.push(plan)),
@@ -1227,6 +1231,40 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(await fourth).toBe('read failed')
     expect(mgr.budgetPlan.floorMaxEdge).toBe(64)
     expect(mgr.floor?.dims).toEqual([64, 64, 64])
+  })
+
+  test('a swap policy set during a floor switch outlives the switch', async () => {
+    const { source } = floorSource(mgrSource.levels)
+    let install: (() => void) | null = null
+    const noop = () => {}
+    const mgr = new NVChunkedVolume(
+      makeHost(async () => {}, {
+        addEventListener: noop,
+        removeEventListener: noop,
+        drawScene: noop,
+        _setBaseCoarseFloor: (_f: NVImage | null, onInstall?: () => void) =>
+          new Promise<void>((resolve) => {
+            install = () => {
+              onInstall?.()
+              resolve()
+            }
+          }),
+      }),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const before = mgr.swapPolicy
+    const after = before === 'replace' ? 'keepUntilCovered' : 'replace'
+    const switched = mgr.setBudgetPlan({
+      placement: 'slices',
+      focus: [0.5, 0.5, 0.5],
+    })
+    while (!install) await Bun.sleep(1)
+    mgr.setSwapPolicy(after)
+    ;(install as () => void)()
+    await switched
+    expect(mgr.budgetPlan.placement).toBe('slices')
+    expect(mgr.swapPolicy).toBe(after)
   })
 
   test('setBudget re-picks the floor, and refuses one no floor fits', async () => {

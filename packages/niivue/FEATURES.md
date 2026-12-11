@@ -274,6 +274,7 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 | `getCrosshairPos()` / `setCrosshairPos([x,y,z])` | Method | |
 | `vox2frac([i,j,k])` | Method | |
 | `vox2mm([i,j,k])` | Method | Base-volume RAS voxel to world mm; `null` without a volume |
+| `mm2vox([x,y,z])` | Method | World mm to a fractional base-volume RAS voxel; `null` without a volume |
 | `createOnLocationChange(axCorSag?)` | Method | Emit location event |
 
 **Note for touch devices:** There is currently no public

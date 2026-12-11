@@ -1,6 +1,12 @@
 import type { NiiVue, PropertyChangeDetail } from '@niivue/niivue'
 import { SLICE_TYPE, VOLUME_RENDER_MODE } from '@niivue/niivue'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   applyCinematicLook,
   cinematicLooks,
@@ -31,7 +37,50 @@ const isActive = (key: string, sliceType: number | undefined, mode: number) =>
     ? sliceType === SLICE_TYPE.RENDER && mode === CINEMATIC
     : NIIVUE_SLICE_TYPES[key] === sliceType &&
       !(key === 'render' && mode === CINEMATIC)
-const PRIMARY = '#5acce6'
+export const PRIMARY = '#5acce6'
+// The pane menus' dropdown and their toggle button.
+export const MENU_PANEL: CSSProperties = {
+  padding: '4px 0',
+  background: '#090c29',
+  border: '1px solid #3a3f99',
+  borderRadius: 6,
+}
+export const MENU_TOGGLE: CSSProperties = {
+  background: 'transparent',
+  border: 0,
+  padding: 2,
+  cursor: 'pointer',
+}
+
+/**
+ * Hover state of the menu's pane (`ref`'s parent, once `ready`); leaving the
+ * pane also closes the menu.
+ */
+export function usePaneHover(
+  ref: RefObject<HTMLDivElement | null>,
+  ready: unknown,
+) {
+  const [hover, setHover] = useState(false)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const pane = ready ? ref.current?.parentElement : undefined
+    if (!pane) return
+    const enter = () => setHover(true)
+    const leave = () => {
+      setHover(false)
+      setOpen(false)
+    }
+    // Mounted under a pointer already over the pane: no pointerenter will come.
+    if (pane.matches(':hover')) enter()
+    pane.addEventListener('pointerenter', enter)
+    pane.addEventListener('pointerleave', leave)
+    return () => {
+      pane.removeEventListener('pointerenter', enter)
+      pane.removeEventListener('pointerleave', leave)
+    }
+  }, [ready, ref])
+  return [hover || open, open, setOpen] as const
+}
 
 const item = (active: boolean): CSSProperties => ({
   display: 'block',
@@ -79,8 +128,8 @@ export function OrientationMenu({
   protocol?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState(false)
-  const [open, setOpen] = useState(false)
+  // The menu (and so the ref) mounts only once nv is set.
+  const [visible, open, setOpen] = usePaneHover(ref, nv)
   const [sliceType, setSliceType] = useState<number | undefined>(nv?.sliceType)
   const [renderMode, setRenderMode] = useState(0)
   const [preset, setPreset] = useState<string>()
@@ -124,24 +173,6 @@ export function OrientationMenu({
       shownOnUnload.current = shownPreset(nv.volumes[0]?.colormap, undefined)
     }
   }, [nv, protocol])
-  useEffect(() => {
-    // The menu (and so the ref) mounts only once nv is set.
-    const pane = nv && ref.current?.parentElement
-    if (!pane) return
-    const enter = () => setHover(true)
-    const leave = () => {
-      setHover(false)
-      setOpen(false)
-    }
-    // Mounted under a pointer already over the pane: no pointerenter will come.
-    if (pane.matches(':hover')) enter()
-    pane.addEventListener('pointerenter', enter)
-    pane.addEventListener('pointerleave', leave)
-    return () => {
-      pane.removeEventListener('pointerenter', enter)
-      pane.removeEventListener('pointerleave', leave)
-    }
-  }, [nv])
   if (!nv) return null
   const isRender = sliceType === SLICE_TYPE.RENDER
   const isCinematic = isRender && renderMode === CINEMATIC
@@ -168,7 +199,7 @@ export function OrientationMenu({
       ref={ref}
       style={{ position: 'absolute', left: 8, top: 6, zIndex: 2, fontSize: 14 }}
     >
-      {hover || open ? (
+      {visible ? (
         <button
           type="button"
           title="Change viewport orientation"
@@ -178,28 +209,13 @@ export function OrientationMenu({
             setRenderMode(nv.volumeRenderMode)
             setOpen((o) => !o)
           }}
-          style={{
-            background: 'transparent',
-            border: 0,
-            padding: 2,
-            cursor: 'pointer',
-            display: 'flex',
-          }}
+          style={{ ...MENU_TOGGLE, display: 'flex' }}
         >
           <Glyph />
         </button>
       ) : null}
       {open ? (
-        <div
-          style={{
-            marginTop: 4,
-            minWidth: 140,
-            padding: '4px 0',
-            background: '#090c29',
-            border: '1px solid #3a3f99',
-            borderRadius: 6,
-          }}
-        >
+        <div style={{ ...MENU_PANEL, marginTop: 4, minWidth: 140 }}>
           {VIEWS.map(([label, key]) => (
             <button
               key={key}

@@ -11,6 +11,12 @@ import {
 } from './commands'
 import { getNiivueEntry, ohifServices } from './niivueRegistry'
 import type { OhifServicesManager } from './ohif-types'
+import {
+  MENU_PANEL,
+  MENU_TOGGLE,
+  PRIMARY,
+  usePaneHover,
+} from './orientationMenu'
 import { CINEMATIC_LIGHTING } from './vrPresets'
 
 // cornerstone's viewport action corners (bottom-left windowLevelMenu,
@@ -18,7 +24,6 @@ import { CINEMATIC_LIGHTING } from './vrPresets'
 // LUT, colorbar, overlay opacity and threshold) read a cornerstone viewport,
 // so OHIF draws none on a NiiVue pane: this menu sets the same on NiiVue.
 
-const PRIMARY = '#5acce6'
 const row: CSSProperties = {
   display: 'flex',
   gap: 6,
@@ -49,25 +54,8 @@ export function DisplayMenu({
   servicesManager: OhifServicesManager | undefined
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState(false)
-  const [open, setOpen] = useState(false)
+  const [visible, open, setOpen] = usePaneHover(ref, isLoaded)
   const [, redraw] = useState(0)
-  useEffect(() => {
-    const pane = isLoaded && ref.current?.parentElement
-    if (!pane) return
-    const enter = () => setHover(true)
-    const leave = () => {
-      setHover(false)
-      setOpen(false)
-    }
-    if (pane.matches(':hover')) enter()
-    pane.addEventListener('pointerenter', enter)
-    pane.addEventListener('pointerleave', leave)
-    return () => {
-      pane.removeEventListener('pointerenter', enter)
-      pane.removeEventListener('pointerleave', leave)
-    }
-  }, [isLoaded])
   const entry = isLoaded ? getNiivueEntry(viewportId) : undefined
   if (!entry) return <div ref={ref} hidden />
   const nv: NiiVue = entry.nv
@@ -108,14 +96,11 @@ export function DisplayMenu({
         <div
           data-cy="niivue-display-menu"
           style={{
+            ...MENU_PANEL,
             marginBottom: 4,
             minWidth: 200,
             maxHeight: 360,
             overflowY: 'auto',
-            padding: '4px 0',
-            background: '#090c29',
-            border: '1px solid #3a3f99',
-            borderRadius: 6,
           }}
         >
           {nv.sliceType === SLICE_TYPE.RENDER ? (
@@ -221,20 +206,13 @@ export function DisplayMenu({
           )}
         </div>
       ) : null}
-      {hover || open ? (
+      {visible ? (
         <button
           type="button"
           title="Display options"
           data-cy="niivue-display-menu-btn"
           onClick={() => setOpen((o) => !o)}
-          style={{
-            background: 'transparent',
-            border: 0,
-            padding: 2,
-            cursor: 'pointer',
-            color: PRIMARY,
-            font: 'inherit',
-          }}
+          style={{ ...MENU_TOGGLE, color: PRIMARY, font: 'inherit' }}
         >
           {nv.sliceType === SLICE_TYPE.RENDER ? '3D' : 'W/L'}
         </button>

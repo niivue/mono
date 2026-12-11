@@ -17,6 +17,7 @@ viewers inside large analysis suites and data platforms.
 - [brain-tumor-segmentation](https://github.com/Kushall-07/brain-tumor-segmentation) SwinUNETR brain tumor segmentation with 2D/3D visualization
 - [brain-tumour-neuropsychology-atlas](https://atlas-of-neuropsychology-on-brain-t.vercel.app/) maps postoperative outcomes of brain tumour surgery to MNI152 regions ([source](https://github.com/muhanailyas/brain-tumour-neuropsychology-atlas))
 - [brain2print](https://brain2print.org/) browser-based conversion of voxels to printable meshes
+- [Brainana Viewer](https://github.com/brainana/brainana-viewer) cross-platform desktop viewer for macaque brain MRI: surfaces, atlases and functional maps from the [Brainana](https://brainana.readthedocs.io/) pipeline
 - [brainchop](https://github.com/neuroneural/brainchop) [drag-and-drop segmentation, brain extraction and parcellation](https://neuroneural.github.io/brainchop/)
 - [BrainLife.io](https://brainlife.io/about/) cloud platform that embeds NiiVue in [ezbids](https://brainlife.io/ezbids/)
 - [BrowserQC](https://browserqc.org/) quality metrics for NIfTI and DICOM images

@@ -412,6 +412,12 @@ export {
   channelColormapsFor,
 } from './volume/channelColormaps'
 export { channelVolumeFile } from './volume/channelVolumeFile'
+export {
+  buildCinematicDefaultPreset,
+  buildCinematicExtractedT1Preset,
+  CINEMATIC_CT_PRESETS,
+  type CinematicPresetScan,
+} from './volume/cinematicPresets'
 export type {
   ChunkPlan,
   MultiLodBounds,

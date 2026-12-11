@@ -1,9 +1,12 @@
-import NiiVue, { SLICE_TYPE, VOLUME_RENDER_MODE } from '../../src/index.ts'
+import NiiVue, {
+  buildCinematicDefaultPreset,
+  buildCinematicExtractedT1Preset,
+  CINEMATIC_CT_PRESETS,
+  SLICE_TYPE,
+  VOLUME_RENDER_MODE,
+} from '../../src/index.ts'
 import angio from './cr_angio.json'
 import angio1d from './cr_angio_1d.json'
-import bone from './cr_bone.json'
-import ctMod from './cr_ct_mod.json'
-import skinBone from './cr_skin_bone.json'
 import t1 from './cr_t1.json'
 import t1Mod from './cr_t1_mod.json'
 import siamT1 from './siam_t1.json'
@@ -30,19 +33,17 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 // Transfer functions: NiiVue colormaps with the optional cinematic keys
 // (E, S, gradient, gMax, shininess, labelBlend; see ColorMap).
 const PRESETS = {
-  cr_skin_bone: skinBone,
-  cr_bone: bone,
+  ...CINEMATIC_CT_PRESETS,
   cr_angio: angio,
   cr_angio_1d: angio1d,
-  cr_ct_mod: ctMod,
   cr_t1: t1,
   cr_t1_mod: t1Mod,
 }
 
 // Presets fitted to each volume's own intensities, rebuilt on every apply.
 const VOLUME_PRESETS = {
-  cr_default: defaultPreset,
-  cr_t1_extracted: extractedT1Preset,
+  cr_default: buildCinematicDefaultPreset,
+  cr_t1_extracted: buildCinematicExtractedT1Preset,
 }
 const isPreset = (name) => name in PRESETS || name in VOLUME_PRESETS
 
@@ -253,135 +254,6 @@ function applySuggestedSettings(settings = {}) {
 // and the like get a greyscale preset fitted to their own robust range, built
 // per volume because their intensity scale is arbitrary.
 const isNotCT = (vol) => vol.globalMin >= 0
-function defaultPreset(vol) {
-  const lo = vol.robustMin
-  const hi = Math.max(vol.robustMax, lo + 1e-6)
-  const range = hi - lo
-  // Window fractions: background and noise (< 10%) stay clear, then tissue
-  // ramps to near-white and fairly opaque, edges more so than interiors.
-  const stops = [
-    [0, 0, 0, 0, 0],
-    [0.1, 90, 0, 0, 0],
-    [0.3, 150, 25, 140, 40],
-    [0.65, 205, 70, 210, 80],
-    [1, 245, 150, 255, 100],
-  ]
-  return {
-    min: lo,
-    max: hi,
-    I: stops.map(([f]) => Math.round(f * 255)),
-    R: stops.map((s) => s[1]),
-    G: stops.map((s) => s[1]),
-    B: stops.map((s) => s[1]),
-    A: stops.map((s) => s[2]),
-    E: stops.map((s) => s[3]),
-    S: stops.map((s) => s[4]),
-    // Gradients are in intensity/mm, so scale the ramp with the window.
-    gradient: { lo: 0.05 * range, hi: 0.3 * range },
-    gMax: range,
-    shininess: 30,
-  }
-}
-
-// Three-class Otsu on a histogram: the two bin indices that split it into
-// classes with the largest between-class variance.
-function otsu3(hist) {
-  const n = hist.length
-  const w = new Float64Array(n + 1)
-  const m = new Float64Array(n + 1)
-  for (let i = 0; i < n; i++) {
-    w[i + 1] = w[i] + hist[i]
-    m[i + 1] = m[i] + i * hist[i]
-  }
-  const score = (a, b) => {
-    const wc = w[b] - w[a]
-    if (wc <= 0) return 0
-    const mc = m[b] - m[a]
-    return (mc * mc) / wc
-  }
-  let best = -1
-  let split = [1, 2]
-  for (let t1 = 1; t1 < n - 1; t1++) {
-    for (let t2 = t1 + 1; t2 < n; t2++) {
-      const s = score(0, t1) + score(t1, t2) + score(t2, n)
-      if (s > best) {
-        best = s
-        split = [t1, t2]
-      }
-    }
-  }
-  return split
-}
-
-// A brain-extracted T1 has no calibrated scale, but white matter is brighter
-// than grey and the rest of the head is gone. The voxels above the background
-// fall into three classes (CSF, grey, white matter): a three-class Otsu split
-// of their histogram places flesh-toned grey and white matter on the scan's
-// own intensities. Without brain extraction, scalp and skull join the classes.
-function extractedT1Preset(vol) {
-  const slope = vol.hdr.scl_slope || 1
-  const inter = vol.hdr.scl_inter
-  const lo = vol.globalMin
-  const BINS = 256
-  // Bin to the robust top, so a few bright voxels do not squeeze the classes.
-  const top = Math.max(vol.robustMax, lo + 1e-6)
-  const scale = (BINS - 1) / (top - lo)
-  const hist = new Float64Array(BINS)
-  const n = vol.nVox3D
-  for (let i = 0; i < n; i++) {
-    const v = vol.img[i] * slope + inter
-    if (!(v > lo)) continue // background (and NaN)
-    hist[Math.min(BINS - 1, Math.floor((v - lo) * scale))]++
-  }
-  const [b1, b2] = otsu3(hist)
-  const value = (bin) => lo + bin / scale
-  const mean = (a, b) => {
-    let wsum = 0
-    let msum = 0
-    for (let i = a; i < b; i++) {
-      wsum += hist[i]
-      msum += i * hist[i]
-    }
-    return value(wsum > 0 ? msum / wsum : (a + b) / 2)
-  }
-  const csfGm = value(b1)
-  const gmWm = value(b2)
-  const gm = mean(b1, b2)
-  const wm = mean(b2, BINS)
-  // Intensity, RGB, interior alpha A, edge alpha E, specular S.
-  // Partial-volume voxels lining a sulcus (part CSF, part grey) stay clear or
-  // dark, so the folds read as deep grooves rather than filled in.
-  const GM = [135, 80, 56]
-  const WM = [185, 156, 128]
-  const stops = [
-    [csfGm, [0, 0, 0], 0, 0, 0],
-    // Edges (E) stay below opaque so a surface builds up over a few march
-    // steps; one opaque step shows the step pattern as wood grain.
-    [0.5 * (csfGm + gm), [70, 40, 28], 80, 50, 5],
-    // Grey matter keeps its colour up to the grey/white split, so a surface
-    // reached a little deep still reads as cortex.
-    [gm, GM, 255, 190, 10],
-    [gmWm, GM, 255, 220, 10],
-    [wm, WM, 255, 255, 15],
-  ]
-  const min = stops[0][0]
-  const max = stops.at(-1)[0]
-  const range = max - min
-  return {
-    min,
-    max,
-    I: stops.map(([v]) => Math.round(((v - min) / range) * 255)),
-    R: stops.map((s) => s[1][0]),
-    G: stops.map((s) => s[1][1]),
-    B: stops.map((s) => s[1][2]),
-    A: stops.map((s) => s[2]),
-    E: stops.map((s) => s[3]),
-    S: stops.map((s) => s[4]),
-    gradient: { lo: 0.05 * range, hi: 0.3 * range },
-    gMax: range,
-    shininess: 30,
-  }
-}
 
 // Cinematic mode bakes volume 0's colormap across its calMin..calMax. A
 // label-calibrated sample (MRI) is calibrated to the table's units, where the

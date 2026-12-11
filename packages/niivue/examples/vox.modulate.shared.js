@@ -4,7 +4,7 @@ import { bindCommonControls } from './displayControls.js'
 export async function initModulateDemo({
   volumes,
   crosshairVox,
-  afterLoad,
+  afterLoad = undefined,
   els,
 }) {
   const { check, mode, slide, slideX, webgpuCheck, location } = els

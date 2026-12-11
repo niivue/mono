@@ -114,6 +114,11 @@ export function bindLocation(nv, statusEl, prefix = '') {
   })
 }
 
+/**
+ * @param {any} nv
+ * @param {HTMLSelectElement} selectEl
+ * @param {{ target?: 'last' | 'all' | number | ((shader: string) => void) | null, initial?: string }} [opts]
+ */
 export function bindMeshShaders(
   nv,
   selectEl,

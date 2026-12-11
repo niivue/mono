@@ -3,6 +3,11 @@ import { expect, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
 import NiiVue from '@/NVControl'
 import type { AnnotationPoint } from '@/NVTypes'
+import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
 import { projectAnnotationScreenShapes } from '@/view/NVAnnotation'
 import { initInteraction } from './interactions'
 
@@ -31,30 +36,10 @@ function pressNote(
   planeNormal = [0, 0, 1],
   planePoint = [0, 0, 0],
 ) {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  try {
+  return withMockWindow(() => {
     const nv = new NiiVue({ backend: 'webgl2' })
     nv.drawScene = () => {}
-    nv.canvas = {
-      width: 100,
-      height: 100,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
+    nv.canvas = makePointerCanvas(100, 100)
     const tile = {
       axCorSag: 0,
       mvpMatrix: mat4.create(),
@@ -86,21 +71,9 @@ function pressNote(
     projectAnnotationScreenShapes(nv.model, [tile] as never, font, 1)
     const isDrawn = nv.annotationScreenShapes.length > 0
     initInteraction(nv)
-    nv._eventListeners.pointerdown?.({
-      button: 0,
-      buttons: 1,
-      pointerType: 'mouse',
-      pointerId: 1,
-      detail: 1,
-      clientX,
-      clientY: 50,
-      shiftKey: false,
-      preventDefault() {},
-    } as never)
+    nv._eventListeners.pointerdown?.(makePointerEvent({ clientX }))
     return { isDrawn, selected: nv.selectedAnnotation }
-  } finally {
-    globalThis.window = savedWindow
-  }
+  })
 }
 
 test('a text note drawn in its tile is grabbed by its handle', () => {

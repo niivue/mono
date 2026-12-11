@@ -7,7 +7,7 @@ import {
   registerCanvasInstance,
   setCanvasViewport,
 } from './canvasRegistry'
-import { singleBackendLifecycle } from './viewSingle'
+import { singleBackendLifecycle } from './viewLifecycle'
 
 globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
 

@@ -1,4 +1,9 @@
 import NiiVue from '../src/index.ts'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  isWebKit,
+} from './displayControls.js'
 
 const antiAliasCheck = document.getElementById('antiAliasCheck')
 const budgetSelect = document.getElementById('budgetSelect')
@@ -27,7 +32,7 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 const params = new URLSearchParams(window.location.search)
 const max3d = parseInt(params.get('max3d') ?? '128', 10)
 const budgetMiB = parseInt(params.get('budget') ?? '0', 10)
-const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
+const backend = backendFromUrl()
 
 // Reflect URL params in the controls.
 limitSelect.value = String(Number.isFinite(max3d) ? max3d : 128)
@@ -81,10 +86,6 @@ async function loadLayers(kind) {
   describeChunking()
 }
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
 limitSelect.onchange = function () {
   // The override is applied when the view initializes, so reload the page
   // with the new value. `0` removes the override (uses the real GPU limit).
@@ -120,10 +121,6 @@ drawCheck.onchange = function () {
   }
 }
 
-webgpuCheck.onchange = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
 antiAliasCheck.onchange = function () {
   nv1.reinitializeView({ isAntiAlias: this.checked })
 }
@@ -133,11 +130,6 @@ function handleLocationChange(data) {
   renderFooter()
 }
 
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it defaults off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
 antiAliasCheck.checked = !isWebKit
 const nv1 = new NiiVue({
   backend,
@@ -148,6 +140,7 @@ const nv1 = new NiiVue({
   // Chunk residency budget: 0 disables it (use the renderer default).
   maxChunkResidencyBytes: budgetMiB > 0 ? budgetMiB * 1024 * 1024 : undefined,
 })
+bindCommonControls(nv1, { backend: webgpuCheck, sliceType })
 nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
 await nv1.attachToCanvas(gl1)
 sliceType.onchange()

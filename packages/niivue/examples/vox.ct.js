@@ -1,4 +1,5 @@
 import NiiVue, { SHOW_RENDER } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -79,16 +80,7 @@ volumeSelect.onchange = async function () {
   loadedRange = [nv1.volumes[0].calMin, nv1.volumes[0].calMax]
   applyColormap()
 }
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 colormapSelect.onchange = applyColormap
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
 }
@@ -98,7 +90,12 @@ const nv1 = new NiiVue({
   showRender: SHOW_RENDER.ALWAYS,
 })
 window.nv1 = nv1
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 await nv1.attachToCanvas(gl1)
 // CT windows are tuned for Hounsfield units, so only they and gray apply.
 const ctMaps = nv1.colormaps.filter((c) => /^ct_/i.test(c))

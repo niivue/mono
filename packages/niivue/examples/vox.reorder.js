@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const downBtn = document.getElementById('downBtn')
 const gl1 = document.getElementById('gl1')
@@ -44,21 +45,17 @@ toBottomBtn.onclick = async () => {
   const idx = parseInt(volumeSelect.value, 10)
   await nv1.moveVolumeToBottom(idx)
 }
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
-// --- Location bar ---
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 
 // --- Init ---
 const nv1 = new NiiVue({
   isColorbarVisible: true,
   backgroundColor: [0.1, 0.1, 0.1, 1],
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  sliceType,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 nv1.addEventListener('volumeOrderChanged', () => refreshVolumeList())
 await nv1.attachToCanvas(gl1)
 nv1.showRender = 1

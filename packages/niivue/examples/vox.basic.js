@@ -1,4 +1,5 @@
 import NiiVue, { SHOW_RENDER } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -26,17 +27,8 @@ orientCheck.onclick = async function () {
 volumeSelect.onchange = async function () {
   await nv1.loadVolumes({ url: `/volumes/${this.value}.nii.gz` })
 }
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 colormapSelect.onchange = async function () {
   nv1.setVolume(0, { colormap: this.value })
-}
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
 }
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
@@ -57,17 +49,14 @@ const nv1 = new NiiVue({
   isColorbarVisible: true,
   showRender: SHOW_RENDER.ALWAYS,
 })
-backgroundColor.oninput = () => {
-  const hex = backgroundColor.value
-  nv1.backgroundColor = [
-    parseInt(hex.slice(1, 3), 16) / 255,
-    parseInt(hex.slice(3, 5), 16) / 255,
-    parseInt(hex.slice(5, 7), 16) / 255,
-    1,
-  ]
-}
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 backgroundColor.oninput()
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
 await nv1.attachToCanvas(gl1)
 for (const cmap of nv1.colormapNames('continuous')) {
   const option = document.createElement('option')

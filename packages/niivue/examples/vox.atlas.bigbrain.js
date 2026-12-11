@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const colorBtn = document.getElementById('colorBtn')
@@ -29,31 +30,22 @@ legendCheck.onclick = async function () {
 colorbarCheck.onclick = function () {
   nv1.isColorbarVisible = this.checked
 }
-colorBtn.addEventListener('input', (event) => {
-  const input = event.target
-  const hex = input.value
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  nv1.backgroundColor = [r, g, b, 1.0]
-})
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
 aboutBtn.onclick = () => {
   window.alert('The Automated Anatomical Labeling atlas PMID: 11771995.')
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 // Click a legend colour box to hide/show that region, double-click to show only
 // it; the name moves the crosshair.
 const nv1 = new NiiVue({
   backgroundColor: [0.3, 0.3, 0.5, 1],
   isLegendToggleEnabled: true,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 await nv1.attachToCanvas(gl1)
 
 nv1.showRender = 1

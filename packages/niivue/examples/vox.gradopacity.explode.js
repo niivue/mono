@@ -41,6 +41,7 @@
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue, { chunkVolumeGrid } from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import { backendFromUrl, bindLocation, isWebKit } from './displayControls.js'
 
 const backend = document.getElementById('backend')
 const clipCheck = document.getElementById('clipCheck')
@@ -100,17 +101,7 @@ function applyExplode() {
   nv1.drawScene()
 }
 
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-// Repo convention: ?backend=webgl2 preselects the fallback so the same page can
-// be verified on either backend from the URL.
-const initialBackend =
-  new URLSearchParams(location.search).get('backend') === 'webgl2'
-    ? 'webgl2'
-    : 'webgpu'
+const initialBackend = backendFromUrl()
 backend.value = initialBackend
 
 const nv1 = new NiiVue({
@@ -120,10 +111,7 @@ const nv1 = new NiiVue({
   matcaps: { Cortex: cortex, Shiny: shiny },
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
-})
+bindLocation(nv1, document.getElementById('location'), '&nbsp;&nbsp;')
 await nv1.attachToCanvas(gl1)
 
 opacitySlider.oninput = function () {

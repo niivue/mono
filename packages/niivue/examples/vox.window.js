@@ -1,4 +1,5 @@
 import NiiVue, { SHOW_RENDER } from '../src/index.ts'
+import { bindLocation } from './displayControls.js'
 
 const autoBtn = document.getElementById('autoBtn')
 const calMaxOut = document.getElementById('calMaxOut')
@@ -129,16 +130,12 @@ resetBtn.onclick = () => {
 // re-scale the sliders when a new image lands via drag & drop
 document.addEventListener('drop', () => setTimeout(syncSliders, 1500))
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
 const nv1 = new NiiVue({
   isColorbarVisible: true,
   backgroundColor: [0.2, 0.2, 0.2, 1],
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindLocation(nv1, document.getElementById('location'), '&nbsp;&nbsp;')
 await nv1.attachToCanvas(gl1)
 nv1.volumeIsAlphaClipDark = clipDarkCheck.checked
 await nv1.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])

@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const colorBtn = document.getElementById('colorBtn')
 const darkCheck = document.getElementById('darkCheck')
@@ -21,15 +22,6 @@ const sizeCheck = document.getElementById('sizeCheck')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
-colorBtn.addEventListener('input', (event) => {
-  const input = event.target
-  const hex = input.value
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  nv1.backgroundColor = [r, g, b, 1.0]
-})
-
 marginSlide.oninput = function () {
   nv1.tileMargin = this.value * 2
 }
@@ -44,10 +36,6 @@ sizeCheck.onclick = function () {
 
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
-}
-
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 
 function updateMultiplanarEnabled() {
@@ -127,15 +115,16 @@ forceRenderCheck.onclick = function () {
   nv1.showRender = Number(this.checked)
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
 const nv1 = new NiiVue({
   isColorbarVisible: true,
   backgroundColor: [0.2, 0.2, 0.2, 1],
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 await nv1.attachToCanvas(gl1)
 const volumeList = [{ url: '/volumes/mni152.nii.gz' }]
 await nv1.loadVolumes(volumeList)

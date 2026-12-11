@@ -1,4 +1,9 @@
 import NiiVue from '../src/index.ts'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  isWebKit,
+} from './displayControls.js'
 
 const clearBtn = document.getElementById('clearBtn')
 const dragMode = document.getElementById('dragMode')
@@ -148,10 +153,6 @@ clearBtn.onclick = () => {
   entryCount = 0
 }
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
 dragMode.onchange = () => {
   nv1.primaryDragMode = parseInt(dragMode.value, 10)
 }
@@ -167,25 +168,7 @@ drawCheck.onclick = function () {
   }
 }
 
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-// Optional `?backend=webgl2` (or webgpu) picks the initial backend; the
-// WebGPU checkbox mirrors it and can still switch at runtime.
-const initialBackend =
-  new URLSearchParams(window.location.search).get('backend') === 'webgl2'
-    ? 'webgl2'
-    : 'webgpu'
+const initialBackend = backendFromUrl()
 webgpuCheck.checked = initialBackend === 'webgpu'
 
 const nv1 = new NiiVue({
@@ -193,6 +176,12 @@ const nv1 = new NiiVue({
   isColorbarVisible: true,
   backend: initialBackend,
   isAntiAlias: !isWebKit,
+})
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
 })
 
 // Debounce canvasResize to avoid feedback loops
@@ -206,7 +195,6 @@ function debouncedResizeLog(detail) {
 for (const name of EVENT_NAMES) {
   nv1.addEventListener(name, (e) => {
     const detail = e instanceof CustomEvent ? e.detail : undefined
-    if (name === 'locationChange') handleLocationChange(detail)
     if (name === 'canvasResize') {
       debouncedResizeLog(detail)
       return

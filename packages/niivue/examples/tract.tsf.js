@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const calMinSlide = document.getElementById('calMinSlide')
 const fiberColor = document.getElementById('fiberColor')
@@ -12,16 +13,8 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 const dpvName = 'mni152.SLF1_R' // from mni152.SLF1_R.tsf
 const dpsName = 'mni152.SLF1_R' // from mni152.SLF1_R.txt
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
 radiusSlide.oninput = async function () {
   await nv1.setTractOptions(0, { fiberRadius: this.value * 0.1 })
-}
-
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 
 /** Update the Min slider range to match the active scalar overlay. */
@@ -66,6 +59,7 @@ calMinSlide.oninput = async function () {
 }
 
 const nv1 = new NiiVue({ backgroundColor: [0, 0, 0, 1] })
+bindCommonControls(nv1, { backend: webgpuCheck, sliceType })
 await nv1.attachToCanvas(gl1)
 nv1.sliceType = 4
 nv1.setClipPlanes([

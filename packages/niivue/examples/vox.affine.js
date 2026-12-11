@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -15,10 +16,6 @@ const nv1 = new NiiVue({
   backgroundColor: [0.2, 0.2, 0.2, 1],
   isColorbarVisible: true,
 })
-
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 
 let originalOverlayAffine = null
 
@@ -74,11 +71,12 @@ underlayColormap.onchange = async function () {
 overlayColormap.onchange = async function () {
   await nv1.setVolume(1, { colormap: this.value })
 }
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
 
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
+})
 await nv1.attachToCanvas(gl1)
 nv1.sliceType = 3
 await nv1.loadVolumes([

@@ -1,9 +1,9 @@
-// Display settings shared by the slide example pages.
+// Display settings and common UI bindings shared by the example pages.
 
 // WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
 // anti-aliasing on (#381), so it defaults off there and on elsewhere;
 // ?aa=on|off overrides.
-const isWebKit =
+export const isWebKit =
   /AppleWebKit/.test(navigator.userAgent) &&
   !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
 const aaParam = new URLSearchParams(location.search).get('aa')
@@ -28,4 +28,129 @@ export function watchRetina(control, onChange = () => {}) {
     },
     { once: true },
   )
+}
+
+export const CLIP_PLANE_PRESETS = [
+  [[2.0, 180, 20]],
+  [[0.1, 180, 20]],
+  [
+    [0.1, 180, 20],
+    [0.1, 0, -20],
+  ],
+  [
+    [0.0, 90, 0],
+    [0.0, 0, -20],
+    [0.1, 0, -90],
+  ],
+  [
+    [0.3, 270, 0],
+    [0.3, 90, 0],
+    [0.0, 180, 0],
+    [0.1, 0, 0],
+  ],
+  [
+    [0.4, 270, 0],
+    [0.4, 90, 0],
+    [0.4, 180, 0],
+    [0.2, 0, 0],
+    [0.1, 0, -90],
+  ],
+  [
+    [0.4, 270, 0],
+    [-0.1, 90, 0],
+    [0.4, 180, 0],
+    [0.2, 0, 0],
+    [0.1, 0, -90],
+    [0.3, 0, 90],
+  ],
+]
+
+export function bindClipPresets(nv, selectEl, presets = CLIP_PLANE_PRESETS) {
+  selectEl.onchange = () => {
+    const index = parseInt(selectEl.value, 10)
+    nv.setClipPlanes(presets[index] ?? presets[0])
+  }
+}
+
+const CLIP_ALPHAS = [0.0, 0.3, -0.2]
+
+export function bindClipPlaneColor(nv, selectEl, alphas = CLIP_ALPHAS) {
+  selectEl.onchange = () => {
+    const clr = nv.clipPlaneColor
+    const alpha = alphas[selectEl.selectedIndex]
+    if (alpha !== undefined) clr[3] = alpha
+    nv.clipPlaneColor = clr
+  }
+}
+
+export function bindBackgroundColor(nv, inputEl) {
+  inputEl.oninput = () => {
+    const hex = inputEl.value
+    const r = parseInt(hex.slice(1, 3), 16) / 255
+    const g = parseInt(hex.slice(3, 5), 16) / 255
+    const b = parseInt(hex.slice(5, 7), 16) / 255
+    nv.backgroundColor = [r, g, b, 1.0]
+  }
+}
+
+export function bindBackendToggle(nv, checkEl) {
+  checkEl.onchange = async () => {
+    await nv.reinitializeView({
+      backend: checkEl.checked ? 'webgpu' : 'webgl2',
+    })
+    checkEl.checked = nv.backend === 'webgpu'
+  }
+}
+
+export function bindSliceType(nv, selectEl) {
+  selectEl.onchange = () => {
+    nv.sliceType = parseInt(selectEl.value, 10)
+  }
+}
+
+export function bindLocation(nv, statusEl, prefix = '') {
+  nv.addEventListener('locationChange', (e) => {
+    statusEl.innerHTML = prefix + e.detail.string
+  })
+}
+
+export function bindMeshShaders(
+  nv,
+  selectEl,
+  { target = 'last', initial } = {},
+) {
+  for (const shader of nv.meshShaders) {
+    const option = document.createElement('option')
+    option.value = shader
+    option.textContent = shader.charAt(0).toUpperCase() + shader.slice(1)
+    selectEl.appendChild(option)
+  }
+  if (initial !== undefined) selectEl.value = initial
+  if (target === null) return
+  selectEl.onchange = () => {
+    if (typeof target === 'function') {
+      target(selectEl.value)
+      return
+    }
+    const meshes = nv.meshes
+    if (meshes.length === 0) return
+    if (target === 'all') {
+      for (let i = 0; i < meshes.length; i++) {
+        nv.setMesh(i, { shaderType: selectEl.value })
+      }
+    } else if (typeof target === 'number') {
+      nv.setMesh(target, { shaderType: selectEl.value })
+    } else {
+      nv.setMesh(meshes.length - 1, { shaderType: selectEl.value })
+    }
+  }
+}
+
+export function bindCommonControls(nv, els) {
+  if (els.backend) bindBackendToggle(nv, els.backend)
+  if (els.location) bindLocation(nv, els.location, els.locationPrefix ?? '')
+  if (els.sliceType) bindSliceType(nv, els.sliceType)
+  if (els.backgroundColor) bindBackgroundColor(nv, els.backgroundColor)
+  if (els.clipPresets) bindClipPresets(nv, els.clipPresets, els.clipPresetList)
+  if (els.clipColor) bindClipPlaneColor(nv, els.clipColor, els.clipAlphas)
 }

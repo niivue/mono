@@ -62,6 +62,7 @@
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import { backendFromUrl, bindCommonControls } from './displayControls.js'
 
 const clipCheck = document.getElementById('clipCheck')
 const colorBtn = document.getElementById('colorBtn')
@@ -83,9 +84,7 @@ const VOLUMES = {
   torso: { url: '/volumes/torso.nii.gz' },
 }
 
-// Repo convention: ?backend=webgl2 preselects the fallback so the same page can
-// be verified on either backend from the URL.
-if (new URLSearchParams(location.search).get('backend') === 'webgl2') {
+if (backendFromUrl() === 'webgl2') {
   webgpuCheck.checked = false
 }
 
@@ -94,9 +93,11 @@ const nv1 = new NiiVue({
   matcaps: { Cortex: cortex, Shiny: shiny },
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '&nbsp;&nbsp;',
 })
 await nv1.attachToCanvas(gl1)
 
@@ -121,14 +122,6 @@ clipCheck.onclick = function () {
 }
 volumeSelect.onchange = async function () {
   await nv1.loadVolumes([VOLUMES[this.value]])
-}
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-colorBtn.oninput = function () {
-  const hex = this.value
-  const chan = (i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255
-  nv1.backgroundColor = [chan(0), chan(1), chan(2), 1]
 }
 
 nv1.sliceType = 4

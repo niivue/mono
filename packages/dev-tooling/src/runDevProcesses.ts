@@ -17,6 +17,9 @@ export function runDevProcesses(
   function shutdown(code = 0): void {
     if (shuttingDown) return
     shuttingDown = true
+    // The timer below is unref'd: if every child is already gone the loop
+    // empties first, so carry the code on exitCode too.
+    process.exitCode = code
     for (const [name, c] of children) {
       if (!c.killed) {
         try {

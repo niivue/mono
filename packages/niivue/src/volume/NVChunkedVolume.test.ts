@@ -1156,10 +1156,6 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(refuse({ budgetPlan: tooSmall })).toThrow(
       "'slices' placement needs a pyramid level no larger than 32",
     )
-    // The device's 3D texture limit caps the floor as floorMaxEdge does.
-    expect(
-      refuse({ budgetPlan: { placement: 'slices' }, deviceLimit: 32 }),
-    ).toThrow("'slices' placement needs a pyramid level no larger than 32")
     const swaps: ChunkPlan[] = []
     const mgr = new NVChunkedVolume(
       makeHost(async (_id, plan) => void swaps.push(plan)),

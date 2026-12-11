@@ -1154,17 +1154,15 @@ export class NVChunkedVolume {
       throw new Error(
         `NVChunkedVolume: the 'slices' placement cannot build a floor of datatype ${this.source.datatypeCode}`,
       )
-    // The floor is one 3D texture: refuse here, not at texture creation.
-    const maxEdge = Math.min(o.floorMaxEdge, o.deviceLimit)
     const level = slicesFloorLevel(
       levels.map((l) => l.shape),
-      maxEdge,
+      o.floorMaxEdge,
       o.budgetBytes,
     )
     if (level === null) {
       const coarsest = levels[levels.length - 1].shape
       throw new Error(
-        `NVChunkedVolume: the 'slices' placement needs a pyramid level no larger than ${maxEdge} voxels on any axis whose floor fits the budget; the coarsest here is ${coarsest.join(' x ')}`,
+        `NVChunkedVolume: the 'slices' placement needs a pyramid level no larger than ${o.floorMaxEdge} voxels on any axis whose floor fits the budget; the coarsest here is ${coarsest.join(' x ')}`,
       )
     }
     return level

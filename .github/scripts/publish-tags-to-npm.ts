@@ -20,24 +20,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolveNpmReleaseProjects } from './npm-release-projects'
-
-const run = (command: string[]) => {
-  const result = Bun.spawnSync(command, {
-    stdout: 'inherit',
-    stderr: 'inherit',
-  })
-  if (result.exitCode !== 0) {
-    throw new Error(`Command failed: ${command.join(' ')}`)
-  }
-}
-
-const output = (command: string[]): string => {
-  const result = Bun.spawnSync(command, { stdout: 'pipe', stderr: 'inherit' })
-  if (result.exitCode !== 0) {
-    throw new Error(`Command failed: ${command.join(' ')}`)
-  }
-  return result.stdout.toString().trim()
-}
+import { output, parseReleaseTag, publishProject, run } from './release-utils'
 
 const tryOutput = (command: string[]): string | null => {
   const result = Bun.spawnSync(command, { stdout: 'pipe', stderr: 'pipe' })
@@ -58,12 +41,6 @@ const npmReleaseProjects = resolveNpmReleaseProjects()
 const isNpmReleaseProject = (project: string): boolean =>
   npmReleaseProjects.has(project)
 
-const parseTag = (tag: string): { project: string; version: string } | null => {
-  const atIndex = tag.lastIndexOf('@')
-  if (atIndex < 1) return null
-  return { project: tag.slice(0, atIndex), version: tag.slice(atIndex + 1) }
-}
-
 // Parse explicit tags from argv. Accept whitespace-, comma-, or
 // newline-separated input so the workflow_dispatch text box can be lenient.
 const explicit = Bun.argv
@@ -83,7 +60,7 @@ const discoverReleaseTags = (): string[] => {
       .split('\n')
       .filter(Boolean)
     const releaseTags = tagsAtCommit.filter((tag) => {
-      const parsed = parseTag(tag)
+      const parsed = parseReleaseTag(tag)
       return parsed !== null && isNpmReleaseProject(parsed.project)
     })
     if (releaseTags.length > 0) {
@@ -173,7 +150,7 @@ const taggedReleaseProjects = resolveNpmReleaseProjects()
 const summary: string[] = []
 
 for (const tag of tags) {
-  const parsed = parseTag(tag)
+  const parsed = parseReleaseTag(tag)
   if (!parsed) {
     console.log(`Skipping ${tag} (not a project@version tag)`)
     continue
@@ -222,26 +199,7 @@ for (const tag of tags) {
     continue
   }
 
-  const npmTag = version.includes('-') ? 'next' : 'latest'
-
-  console.log(`Building ${project}`)
-  run(['bunx', 'nx', 'run', `${project}:build`])
-
-  console.log(`Verifying built package files for ${project}`)
-  run(['bun', '.github/scripts/verify-built-package.ts', project])
-
-  console.log(`Publishing ${pkgName}@${version} with dist-tag '${npmTag}'`)
-  run([
-    'bunx',
-    'nx',
-    'release',
-    'publish',
-    '--projects',
-    project,
-    '--tag',
-    npmTag,
-    '--verbose',
-  ])
+  const npmTag = publishProject(project, `${pkgName}@${version}`, version)
   summary.push(`published ${pkgName}@${version} (tag: ${npmTag})`)
 }
 

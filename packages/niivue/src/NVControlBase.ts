@@ -83,6 +83,7 @@ import * as NVMeshLayers from '@/mesh/layers'
 import { invalidMaterialKeys, MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
+import { packColor } from '@/mesh/vertexFormat'
 import type { WriteOptions } from '@/mesh/writers'
 import {
   clampCinematicOptions,
@@ -3392,28 +3393,23 @@ export default class NiiVue extends EventTarget {
     if (this._editDrag) this._editDrag.isHistoryCleared = true
   }
 
-  annotationUndo(): void {
+  private _stepAnnotationHistory(dir: 'undo' | 'redo'): void {
     this._cancelEditDrag()
-    const restored = this._annotationUndoStack.undo(this.model.annotations)
-    if (restored) {
-      const delta = annotationDelta(this.model.annotations, restored)
-      this.model.annotations = restored
-      this._reselectAfterRestore(restored)
-      this.emit('annotationChanged', { action: 'undo', ...delta })
-      this.drawScene()
-    }
+    const restored = this._annotationUndoStack[dir](this.model.annotations)
+    if (!restored) return
+    const delta = annotationDelta(this.model.annotations, restored)
+    this.model.annotations = restored
+    this._reselectAfterRestore(restored)
+    this.emit('annotationChanged', { action: dir, ...delta })
+    this.drawScene()
+  }
+
+  annotationUndo(): void {
+    this._stepAnnotationHistory('undo')
   }
 
   annotationRedo(): void {
-    this._cancelEditDrag()
-    const restored = this._annotationUndoStack.redo(this.model.annotations)
-    if (restored) {
-      const delta = annotationDelta(this.model.annotations, restored)
-      this.model.annotations = restored
-      this._reselectAfterRestore(restored)
-      this.emit('annotationChanged', { action: 'redo', ...delta })
-      this.drawScene()
-    }
+    this._stepAnnotationHistory('redo')
   }
 
   getAnnotationsJSON(): string {
@@ -5110,39 +5106,38 @@ export default class NiiVue extends EventTarget {
     )
   }
 
+  private async _applyVolumeAffine(
+    volumeIndex: number,
+    nextAffine: (volume: NVImage) => number[][],
+  ): Promise<void> {
+    const volume = this._getVolumeOrThrow(volumeIndex)
+    this._setVolumeAffine(volume, nextAffine(volume))
+    this._emitVolumeAffineUpdate(volumeIndex, volume)
+    await this.updateVolumeAffineOnly()
+  }
+
   async setVolumeAffine(
     volumeIndex: number,
     affine: number[][],
   ): Promise<void> {
-    const volume = this._getVolumeOrThrow(volumeIndex)
-    this._setVolumeAffine(volume, affine)
-    this._emitVolumeAffineUpdate(volumeIndex, volume)
-    await this.updateVolumeAffineOnly()
+    await this._applyVolumeAffine(volumeIndex, () => affine)
   }
 
   async applyVolumeTransform(
     volumeIndex: number,
     transform: AffineTransform,
   ): Promise<void> {
-    const volume = this._getVolumeOrThrow(volumeIndex)
     const transformMatrix = NVTransforms.createAffineTransformMatrix(transform)
-    this._setVolumeAffine(
-      volume,
+    await this._applyVolumeAffine(volumeIndex, (volume) =>
       NVTransforms.multiplyAffine(volume.hdr.affine, transformMatrix),
     )
-    this._emitVolumeAffineUpdate(volumeIndex, volume)
-    await this.updateVolumeAffineOnly()
   }
 
   async resetVolumeAffine(volumeIndex: number): Promise<void> {
-    const volume = this._getVolumeOrThrow(volumeIndex)
-    const originalAffine = volume.originalAffine
-    if (!originalAffine) {
-      throw new Error('Original affine not stored')
-    }
-    this._setVolumeAffine(volume, originalAffine)
-    this._emitVolumeAffineUpdate(volumeIndex, volume)
-    await this.updateVolumeAffineOnly()
+    await this._applyVolumeAffine(volumeIndex, (volume) => {
+      if (!volume.originalAffine) throw new Error('Original affine not stored')
+      return volume.originalAffine
+    })
   }
 
   /**
@@ -5434,6 +5429,37 @@ export default class NiiVue extends EventTarget {
     )
   }
 
+  private _validateMeshShader(name: string, label: string): string | null {
+    const normalized = name.toLowerCase()
+    const validShaders = this.view?.getAvailableShaders() ?? []
+    if (!validShaders.includes(normalized)) {
+      log.warn(
+        `Invalid ${label} type: ${normalized}. Expected one of: ${validShaders.join(', ')}`,
+      )
+      return null
+    }
+    return normalized
+  }
+
+  private async _commitMeshLayerChange(
+    meshIndex: number,
+    m: NVMeshType,
+  ): Promise<void> {
+    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
+    markMeshDataChanged(m)
+    // Layer state is structural (not a MeshUpdate option diff); the mesh
+    // reference lets listeners re-read mesh.layers.
+    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
+    await this._updateGLMeshes()
+  }
+
+  private async _commitMeshGeometry(m: NVMeshType): Promise<void> {
+    // new geometry changes the mesh bounds, so refit the scene to them
+    this.model._setupPivot3D()
+    markMeshDataChanged(m)
+    await this._updateGLMeshes()
+  }
+
   /**
    * Update display properties of a loaded mesh.
    * Accepts any subset of mesh display options (opacity, shaderType, color, etc.)
@@ -5460,14 +5486,9 @@ export default class NiiVue extends EventTarget {
       delete options.rgba255
     }
     if (options.shaderType) {
-      options.shaderType = options.shaderType.toLowerCase()
-      const validShaders = this.view?.getAvailableShaders() ?? []
-      if (!validShaders.includes(options.shaderType)) {
-        log.warn(
-          `Invalid shader type: ${options.shaderType}. Expected one of: ${validShaders.join(', ')}`,
-        )
-        return
-      }
+      const valid = this._validateMeshShader(options.shaderType, 'shader')
+      if (!valid) return
+      options.shaderType = valid
     }
     const badMaterial = invalidMaterialKeys(options)
     if (badMaterial.length > 0) {
@@ -5479,14 +5500,12 @@ export default class NiiVue extends EventTarget {
     // sliceShaderType '' means "inherit shaderType" (yoked); only a non-empty
     // value is validated against the available shaders.
     if (options.sliceShaderType) {
-      options.sliceShaderType = options.sliceShaderType.toLowerCase()
-      const validShaders = this.view?.getAvailableShaders() ?? []
-      if (!validShaders.includes(options.sliceShaderType)) {
-        log.warn(
-          `Invalid slice shader type: ${options.sliceShaderType}. Expected one of: ${validShaders.join(', ')}`,
-        )
-        return
-      }
+      const valid = this._validateMeshShader(
+        options.sliceShaderType,
+        'slice shader',
+      )
+      if (!valid) return
+      options.sliceShaderType = valid
     }
     // If color changed on a mesh without per-vertex file colors, recomposite
     if (options.color && !meshes[meshIndex].perVertexColors) {
@@ -5494,13 +5513,7 @@ export default class NiiVue extends EventTarget {
       if (m.layers.length > 0) {
         NVMeshLayers.compositeLayers(null, options.color, m.layers, m.colors)
       } else {
-        const [r, g, b, a] = options.color
-        const packed =
-          (Math.round(a * 255) << 24) |
-          (Math.round(b * 255) << 16) |
-          (Math.round(g * 255) << 8) |
-          Math.round(r * 255)
-        m.colors.fill(packed)
+        m.colors.fill(packColor(options.color))
       }
     }
     Object.assign(meshes[meshIndex], options)
@@ -5545,12 +5558,7 @@ export default class NiiVue extends EventTarget {
       m.positions,
     )
     m.layers.push(newLayer)
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(meshIndex, m)
     return this
   }
 
@@ -5563,12 +5571,7 @@ export default class NiiVue extends EventTarget {
     const m = meshes[meshIndex]
     if (!this._checkBounds(m.layers, layerIndex, 'Layer')) return this
     m.layers.splice(layerIndex, 1)
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(meshIndex, m)
     return this
   }
 
@@ -5599,12 +5602,7 @@ export default class NiiVue extends EventTarget {
       options.colormapLabel === undefined
     )
       NVMeshLayers.applyLayerColormap(m.layers[layerIndex])
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(meshIndex, m)
   }
 
   /**
@@ -5662,10 +5660,7 @@ export default class NiiVue extends EventTarget {
       m.isColorbarVisible = cb.startsWith('dpv:') || cb.startsWith('dps:')
     }
     NVMesh.retessellateTract(m)
-    // new geometry changes the mesh bounds, so refit the scene to them
-    this.model._setupPivot3D()
-    markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    await this._commitMeshGeometry(m)
   }
 
   /**
@@ -5699,10 +5694,7 @@ export default class NiiVue extends EventTarget {
     }
     Object.assign(m.connectomeOptions, options)
     NVMesh.reextrudeConnectome(m)
-    // new geometry changes the mesh bounds, so refit the scene to them
-    this.model._setupPivot3D()
-    markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    await this._commitMeshGeometry(m)
   }
 
   /**
@@ -8043,6 +8035,31 @@ export default class NiiVue extends EventTarget {
     return NVCmaps.drawingColormapNames()
   }
 
+  private _installDrawing(
+    dv: ReturnType<typeof createDrawingVolume>,
+    action: 'create' | 'load',
+    opts?: { clearUndo?: boolean; emitFirst?: boolean },
+  ): void {
+    this.model.drawingVolume = dv
+    if (opts?.clearUndo) {
+      const cleared = clearAllUndoBitmaps(
+        this.drawUndoBitmaps,
+        this.maxDrawUndoBitmaps,
+      )
+      this.drawUndoBitmaps = cleared.drawUndoBitmaps
+      this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
+    }
+    this.model.draw.isEnabled = true
+    this._drawLut = null
+    if (opts?.emitFirst) {
+      this._emitDrawingChanged(action)
+      this.refreshDrawing()
+    } else {
+      this.refreshDrawing()
+      this._emitDrawingChanged(action)
+    }
+  }
+
   createEmptyDrawing(): void {
     this._drawingGeneration++
     const volumes = this.model.getVolumes()
@@ -8054,17 +8071,10 @@ export default class NiiVue extends EventTarget {
       log.warn('createEmptyDrawing: background volume has no dimsRAS')
       return
     }
-    this.model.drawingVolume = createDrawingVolume(volumes[0])
-    const cleared = clearAllUndoBitmaps(
-      this.drawUndoBitmaps,
-      this.maxDrawUndoBitmaps,
-    )
-    this.drawUndoBitmaps = cleared.drawUndoBitmaps
-    this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
-    this.model.draw.isEnabled = true
-    this._drawLut = null
-    this._emitDrawingChanged('create')
-    this.refreshDrawing()
+    this._installDrawing(createDrawingVolume(volumes[0]), 'create', {
+      clearUndo: true,
+      emitFirst: true,
+    })
   }
 
   /**
@@ -8390,18 +8400,7 @@ export default class NiiVue extends EventTarget {
       }
       const dv = createDrawingVolume(back)
       dv.img = drawImg
-      this.model.drawingVolume = dv
-      // Initialize undo
-      const cleared = clearAllUndoBitmaps(
-        this.drawUndoBitmaps,
-        this.maxDrawUndoBitmaps,
-      )
-      this.drawUndoBitmaps = cleared.drawUndoBitmaps
-      this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
-      this.model.draw.isEnabled = true
-      this._drawLut = null
-      this.refreshDrawing()
-      this._emitDrawingChanged('load')
+      this._installDrawing(dv, 'load', { clearUndo: true })
       return true
     } catch (err) {
       log.warn('loadDrawing failed:', err)
@@ -9226,11 +9225,7 @@ export default class NiiVue extends EventTarget {
           dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
         }
         this._drawingGeneration++ // a loadDrawing still reading loses to this
-        this.model.drawingVolume = dv
-        this.model.draw.isEnabled = true
-        this._drawLut = null
-        this.refreshDrawing()
-        this._emitDrawingChanged('load')
+        this._installDrawing(dv, 'load')
       }
     }
 

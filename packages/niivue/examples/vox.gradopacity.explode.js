@@ -39,9 +39,11 @@
 // compare.
 
 import { cortex, shiny } from '../src/assets/matcaps'
-import NiiVue, { chunkVolumeGrid } from '../src/index.ts'
+import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import { applyChunkExplode, tileVolumeGrid } from './chunkExplodeControls.js'
 import { backendFromUrl, bindLocation, isWebKit } from './displayControls.js'
+import { bindGradOpacityControls } from './gradOpacityControls.js'
 
 const backend = document.getElementById('backend')
 const clipCheck = document.getElementById('clipCheck')
@@ -65,39 +67,13 @@ const VOLUMES = {
   torso: { url: '/volumes/torso.nii.gz' },
 }
 
-// These volumes all fit in one texture, so the tiling is FORCED rather than
-// required: chunkVolumeGrid splits the volume into the selected grid regardless
-// of whether any device limit demanded it. The limit passed here just has to
-// exceed the largest brick edge.
-const DEVICE_LIMIT = 4096
-// Match the renderer's per-chunk gradient halo so brick faces stay seam-free.
-// See the header: without this every cut face becomes a false edge.
-/** @type {[number, number, number]} */
-const HALO = [3, 3, 3]
-
 async function ensureTiled() {
-  const vol = nv1.volumes?.[0]
-  if (!vol?.dimsRAS) return
   const n = parseInt(gridSelect.value, 10)
-  const d = vol.dimsRAS
-  vol.chunkPlan = chunkVolumeGrid(
-    [d[1], d[2], d[3]],
-    [n, n, n],
-    DEVICE_LIMIT,
-    HALO,
-  )
-  await nv1.updateGLVolume()
+  await tileVolumeGrid(nv1, [n, n, n])
 }
 
 function applyExplode() {
-  const vol = nv1.volumes?.[0]
-  if (!vol) return
-  const scale = parseInt(explode.value, 10) / 100
-  const on = scale > 1.001
-  vol.chunkExplode = on
-    ? { enabled: true, scale: [scale, scale, scale] }
-    : { enabled: false }
-  explodeVal.textContent = on ? `${scale.toFixed(2)}x` : 'off'
+  applyChunkExplode(nv1, explode, explodeVal)
   nv1.drawScene()
 }
 
@@ -114,25 +90,13 @@ const nv1 = new NiiVue({
 bindLocation(nv1, document.getElementById('location'), '&nbsp;&nbsp;')
 await nv1.attachToCanvas(gl1)
 
-opacitySlider.oninput = function () {
-  nv1.volumeGradientOpacity = Number(this.value) / 100
-}
-silhouetteSlider.oninput = function () {
-  nv1.volumeSilhouette = Number(this.value) / 100
-}
-gradSlider.oninput = function () {
-  nv1.volumeIllumination = Number(this.value) / 100
-  matcapSelect.disabled = Number(this.value) < 1
-}
-matcapSelect.onchange = async function () {
-  await nv1.loadMatcap(this.value)
-}
-// A depth of 2 is the "no clip" sentinel (the shaders read clipPlane.a > 1 as
-// off). Off by default here: exploding is this page's way of getting inside, and
-// the two cutting mechanisms are easier to read one at a time.
-clipCheck.onclick = function () {
-  nv1.setClipPlane([this.checked ? 0.35 : 2, 290, 0])
-}
+const applyGradControls = bindGradOpacityControls(nv1, {
+  opacitySlider,
+  silhouetteSlider,
+  gradSlider,
+  matcapSelect,
+  clipCheck,
+})
 explode.oninput = applyExplode
 gridSelect.onchange = async () => {
   await ensureTiled()
@@ -157,10 +121,7 @@ nv1.sliceType = 4
 await nv1.loadVolumes([VOLUMES[volumeSelect.value]])
 await ensureTiled()
 await nv1.loadMatcap(matcapSelect.value)
-opacitySlider.oninput()
-silhouetteSlider.oninput()
-gradSlider.oninput()
-clipCheck.onclick()
+applyGradControls()
 applyExplode()
 // Explicit: assigning a property the value it already holds is a no-op, so the
 // first frame can otherwise land before the volume is uploaded.

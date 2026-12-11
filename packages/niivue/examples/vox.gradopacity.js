@@ -63,6 +63,7 @@ import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
 import { backendFromUrl, bindCommonControls } from './displayControls.js'
+import { bindGradOpacityControls } from './gradOpacityControls.js'
 
 const clipCheck = document.getElementById('clipCheck')
 const colorBtn = document.getElementById('colorBtn')
@@ -101,25 +102,13 @@ bindCommonControls(nv1, {
 })
 await nv1.attachToCanvas(gl1)
 
-opacitySlider.oninput = function () {
-  nv1.volumeGradientOpacity = Number(this.value) / 100
-}
-silhouetteSlider.oninput = function () {
-  nv1.volumeSilhouette = Number(this.value) / 100
-}
-gradSlider.oninput = function () {
-  nv1.volumeIllumination = Number(this.value) / 100
-  matcapSelect.disabled = Number(this.value) < 1
-}
-matcapSelect.onchange = async function () {
-  await nv1.loadMatcap(this.value)
-}
-// A depth of 2 is the "no clip" sentinel (the shaders read clipPlane.a > 1 as
-// off). 0.35/290/0 is upstream's plane: it opens the left hemisphere, which is
-// where the interior suppression is easiest to read.
-clipCheck.onclick = function () {
-  nv1.setClipPlane([this.checked ? 0.35 : 2, 290, 0])
-}
+const applyGradControls = bindGradOpacityControls(nv1, {
+  opacitySlider,
+  silhouetteSlider,
+  gradSlider,
+  matcapSelect,
+  clipCheck,
+})
 volumeSelect.onchange = async function () {
   await nv1.loadVolumes([VOLUMES[this.value]])
 }
@@ -127,10 +116,7 @@ volumeSelect.onchange = async function () {
 nv1.sliceType = 4
 await nv1.loadVolumes([VOLUMES[volumeSelect.value]])
 await nv1.loadMatcap(matcapSelect.value)
-opacitySlider.oninput()
-silhouetteSlider.oninput()
-gradSlider.oninput()
-clipCheck.onclick()
+applyGradControls()
 // Explicit: assigning a property the value it already holds is a no-op, so the
 // first frame can otherwise land before the volume is uploaded.
 nv1.drawScene()

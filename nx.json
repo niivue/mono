@@ -5,6 +5,7 @@
       "{projectRoot}/**/*.ts",
       "{projectRoot}/**/*.tsx",
       "{projectRoot}/tsconfig.json",
+      "{workspaceRoot}/tsconfig.base.json",
       "{projectRoot}/package.json"
     ],
     "lintable": [

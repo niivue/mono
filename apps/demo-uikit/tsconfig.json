@@ -1,14 +1,7 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "strict": true,
-    "noEmit": true,
-    "allowJs": true,
-    "isolatedModules": true,
-    "skipLibCheck": true
+    "allowJs": true
   },
   "include": ["statusBar.js", "triangle.js"],
   "exclude": ["dist", "node_modules"]

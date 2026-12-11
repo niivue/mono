@@ -40,18 +40,14 @@
     },
     "typecheck": {
       "command": "bunx astro check",
-      "options": {
-        "cwd": "{projectRoot}"
-      },
-      "dependsOn": ["^build"],
       "inputs": ["typescript", "{projectRoot}/**/*.astro"]
     },
     "lint": {
-      "command": "bunx biome check {projectRoot}",
+      "executor": "nx:run-commands",
       "inputs": ["lintable", "{projectRoot}/**/*.astro"]
     },
     "format": {
-      "command": "bunx biome format {projectRoot} --write",
+      "executor": "nx:run-commands",
       "inputs": ["lintable", "{projectRoot}/**/*.astro"]
     },
     "test": {

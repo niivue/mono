@@ -14,19 +14,11 @@
       "options": { "cwd": "{projectRoot}" }
     },
     "typecheck": {
-      "command": "bunx tsc --noEmit",
-      "dependsOn": ["^build"],
-      "options": { "cwd": "{projectRoot}" },
+      "executor": "nx:run-commands",
       "inputs": ["typescript"]
     },
-    "lint": {
-      "command": "bunx biome check {projectRoot}",
-      "inputs": ["lintable"]
-    },
-    "format": {
-      "command": "bunx biome format {projectRoot} --write",
-      "inputs": ["lintable"]
-    },
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" },
     "test": {
       "command": "bun test --max-concurrency=1",
       "options": { "cwd": "{projectRoot}" },

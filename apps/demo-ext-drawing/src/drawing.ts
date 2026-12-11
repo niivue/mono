@@ -15,6 +15,7 @@ import {
   interpolateMaskSlices,
   type SliceType,
 } from '@niivue/nv-ext-drawing'
+import { demoVolumeUrl, reportStrokeFrames } from './timing'
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
@@ -24,6 +25,7 @@ function $<T extends HTMLElement>(id: string): T {
 
 // --- UI refs ---
 const status = $('status')
+const timing = $('timing')
 const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
 const useWebGPUCb = $<HTMLInputElement>('useWebGPU')
 const enableDrawBtn = $<HTMLButtonElement>('enableDrawBtn')
@@ -70,8 +72,16 @@ ctx.on('locationChange', (e) => {
   $('location').innerHTML = `&nbsp;&nbsp;${e.detail.string}`
 })
 
-await nv.attachToCanvas($<HTMLCanvasElement>('gl1'))
-await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
+const canvas = $<HTMLCanvasElement>('gl1')
+await nv.attachToCanvas(canvas)
+await nv.loadVolumes([{ url: demoVolumeUrl() }])
+reportStrokeFrames(
+  canvas,
+  () => nv.drawIsEnabled,
+  (text) => {
+    timing.textContent = text
+  },
+)
 
 // Detect actual backend and sync checkbox
 useWebGPUCb.checked = nv.backend === 'webgpu'

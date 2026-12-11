@@ -19,6 +19,7 @@ import {
   magicWand as magicWandWorker,
   type ThresholdMode,
 } from '@niivue/nv-ext-drawing'
+import { demoVolumeUrl, reportStrokeFrames } from './timing'
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
@@ -28,6 +29,7 @@ function $<T extends HTMLElement>(id: string): T {
 
 // --- UI refs ---
 const status = $('status')
+const timing = $('timing')
 const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
 const useWebGPUCb = $<HTMLInputElement>('useWebGPU')
 const modeSelect = $<HTMLSelectElement>('modeSelect')
@@ -93,8 +95,16 @@ ctx.on('locationChange', (e) => {
   $('location').innerHTML = `&nbsp;&nbsp;${e.detail.string}`
 })
 
-await nv.attachToCanvas($<HTMLCanvasElement>('gl1'))
-await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
+const canvas = $<HTMLCanvasElement>('gl1')
+await nv.attachToCanvas(canvas)
+await nv.loadVolumes([{ url: demoVolumeUrl() }])
+reportStrokeFrames(
+  canvas,
+  () => nv.drawIsEnabled,
+  (text) => {
+    timing.textContent = text
+  },
+)
 
 // Detect actual backend and sync checkbox
 useWebGPUCb.checked = nv.backend === 'webgpu'
@@ -286,10 +296,12 @@ async function runPreviewShared(
   showPreview(
     wandShared.bitmap.slice(),
     formatStatus('Preview', result, seed, elapsed, 'shared'),
+    t0,
   )
 }
 
-function showPreview(bitmap: Uint8Array, text: string) {
+/** `requestedAt`: when the pointer move that asked for this preview arrived. */
+function showPreview(bitmap: Uint8Array, text: string, requestedAt: number) {
   ctx.drawing?.update(bitmap)
   drawnPreview = bitmap
   // rAF callbacks run in order, and update() has already queued (or found)
@@ -298,6 +310,7 @@ function showPreview(bitmap: Uint8Array, text: string) {
     if (drawnPreview !== bitmap) return
     shownPreview = bitmap
     status.textContent = text
+    timing.textContent = `Preview drawn ${(performance.now() - requestedAt).toFixed(0)} ms after the pointer moved`
   })
 }
 
@@ -327,7 +340,11 @@ async function runPreviewWorker(
   )
   const elapsed = (performance.now() - t0).toFixed(1)
   if (gen !== previewGen) return
-  showPreview(bitmap, formatStatus('Preview', result, seed, elapsed, 'worker'))
+  showPreview(
+    bitmap,
+    formatStatus('Preview', result, seed, elapsed, 'worker'),
+    t0,
+  )
 }
 
 // ---------------------------------------------------------------------------

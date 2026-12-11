@@ -15,6 +15,7 @@
         "{projectRoot}/public/**/*",
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
+        "{workspaceRoot}/packages/dev-tooling/src/checkStandalone.ts",
         "bundledDeps"
       ],
       "outputs": ["{projectRoot}/dist"]

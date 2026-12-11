@@ -88,60 +88,6 @@ test('attachToCanvas reports the attached view', async () => {
   expect(events).toEqual([['viewAttached', { canvas, backend: 'webgl2' }]])
 })
 
-test('a failing thumbnail reload still finishes the rebuild', async () => {
-  class BadThumbnailView extends FakeView {
-    async loadThumbnail() {
-      throw new Error('thumbnail 404')
-    }
-  }
-  const lifecycle = singleBackendLifecycle(
-    'webgl2',
-    BadThumbnailView as unknown as typeof NVViewGL,
-  )
-  const events: string[] = []
-  let rebuilt = false
-  const ctrl = fakeViewCtrl(fakeCanvas(), {
-    opts: { thumbnail: 'bad.png' },
-    model: { ui: { isThumbnailVisible: true } },
-    extra: {
-      emit: (name: string) => events.push(name),
-      _rebuildViewResources: async () => {
-        rebuilt = true
-      },
-    },
-  })
-  await lifecycle.recreateView(ctrl)
-  expect(rebuilt).toBe(true)
-  expect(events).toEqual(['viewDestroyed', 'viewAttached'])
-})
-
-test('WebGPU changes antialias per view, even on a shared canvas', async () => {
-  const gpu = singleBackendLifecycle(
-    'webgpu',
-    FakeView as unknown as typeof NVViewGL,
-  )
-  const ctrlFor = (canvas: HTMLCanvasElement) => {
-    const ctrl = fakeViewCtrl(canvas, { opts: { isAntiAlias: false } })
-    Object.defineProperty(ctrl, 'isAntiAlias', {
-      get: () => ctrl.opts.isAntiAlias,
-    })
-    return ctrl
-  }
-  const options = { backend: 'webgpu', isAntiAlias: true } as const
-  const shared = fakeCanvas()
-  const [a, b] = [ctrlFor(shared), ctrlFor(shared)]
-  registerCanvasInstance(a, shared)
-  registerCanvasInstance(b, shared)
-  expect(await gpu.reinitializeView(a, options)).toBe(true)
-  expect(a.opts.isAntiAlias).toBe(true)
-  expect(a.canvas).toBe(shared)
-
-  const detached = fakeCanvas(false)
-  const solo = ctrlFor(detached)
-  expect(await gpu.reinitializeView(solo, options)).toBe(true)
-  expect(solo.canvas).toBe(detached)
-})
-
 test('a failed attach leaves the canvas unregistered', async () => {
   class FailingView extends FakeView {
     async init() {

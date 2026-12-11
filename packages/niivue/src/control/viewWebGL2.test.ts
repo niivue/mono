@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
-import type NiiVue from '@/NVControlBase'
 import {
   fakeCanvas,
   fakeViewCtrl,
@@ -86,36 +85,4 @@ test('a failing thumbnail neither aborts attach nor a rebuild', async () => {
   expect(ctrl.model.ui.isThumbnailVisible).toBe(true)
   await recreateView(ctrl)
   expect(rebuilt).toBe(true)
-})
-
-test('an antialias change clones a detached canvas', async () => {
-  const detached = fakeCanvas(false)
-  const attached: unknown[] = []
-  const ctrl = fakeViewCtrl(detached, { opts: { isAntiAlias: false } })
-  ctrl.emit = ((name: string, detail?: { canvas?: unknown }) => {
-    if (name === 'viewAttached') attached.push(detail?.canvas)
-  }) as NiiVue['emit']
-  expect(
-    await reinitializeView(ctrl, {
-      backend: 'webgl2',
-      isAntiAlias: true,
-      forceRestart: false,
-    }),
-  ).toBe(true)
-  expect(ctrl.canvas).not.toBe(detached)
-  expect(viewCanvases.at(-1)).toBe(ctrl.canvas)
-  expect(attached).toEqual([ctrl.canvas])
-})
-
-test('an antialias change on a shared canvas is refused', async () => {
-  const shared = fakeCanvas()
-  const [a, b] = [fakeCtrl(shared), fakeCtrl(shared)]
-  registerCanvasInstance(a, shared)
-  registerCanvasInstance(b, shared)
-  a.opts.isAntiAlias = false
-  expect(
-    await reinitializeView(a, { backend: 'webgl2', isAntiAlias: true }),
-  ).toBe(false)
-  expect(a.opts.isAntiAlias).toBe(false)
-  expect(a.canvas).toBe(shared)
 })

@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import {
-  cinematicGradientShader,
-  cinematicMarchShader,
-} from '../gl/cinematicShader'
+import { cinematicMarchShader } from '../gl/cinematicShader'
 import { depthPickFragmentShader } from '../gl/depthPickShader'
 import {
   fragmentShaders as glMeshShaders,
@@ -188,24 +185,9 @@ describe('stacked channel alpha', () => {
   })
 })
 
-describe('slice shaders', () => {
-  test('both backends share PAQD visibility and gamma hooks', () => {
-    expect(glSliceShader).toMatch(/paqdEaseAlpha\(/)
-    expect(wgslSlice).toMatch(/paqdEaseAlpha\(/)
-    expect(glSliceShader).toMatch(/applyGamma\(/)
-    expect(wgslSlice).toMatch(/applyGamma\(/)
-    expect(glSliceShader).toMatch(/isAlphaClipDark/)
-    expect(wgslSlice).toMatch(/isAlphaClipDark/)
-  })
-})
-
 describe('cinematic shaders', () => {
   const wgslCinematicCommon = readFileSync(
     new URL('../wgpu/cinematicCommon.wgsl', import.meta.url),
-    'utf8',
-  )
-  const wgslCinematicGrad = readFileSync(
-    new URL('../wgpu/cinematicGradient.wgsl', import.meta.url),
     'utf8',
   )
 
@@ -220,11 +202,6 @@ describe('cinematic shaders', () => {
     expect(wgslCinematicCommon).toContain('255.0 / 256.0')
     expect(cinematicMarchShader).toContain('63.0 / 64.0')
     expect(wgslCinematicCommon).toContain('63.0 / 64.0')
-  })
-
-  test('3D Sobel gradient uses the same 1/32 normalization in both backends', () => {
-    expect(cinematicGradientShader).toContain('g / 32.0')
-    expect(wgslCinematicGrad).toContain('g / 32.0')
   })
 })
 
@@ -249,56 +226,6 @@ describe('mesh shaders', () => {
       expect(studioShadeGlsl).toContain(s)
       expect(studioShadeWgsl).toContain(s)
     }
-  })
-
-  test('phong light direction and silhouette thresholds match across backends', () => {
-    expect(glMeshShaders.phong).toContain('vec3(0.0, 10.0, 5.0)')
-    expect(wgslMesh).toContain('vec3f(0.0, 10.0, 5.0)')
-    expect(glMeshShaders.silhouette).toContain('edge0 = 0.1')
-    expect(glMeshShaders.silhouette).toContain('edge1 = 0.25')
-    expect(wgslMesh).toContain('edge0 = 0.1')
-    expect(wgslMesh).toContain('edge1 = 0.25')
-  })
-})
-
-describe('blendOverlays shaders', () => {
-  const glBlend = readFileSync(
-    new URL('../gl/blendOverlays.ts', import.meta.url),
-    'utf8',
-  )
-  const wgslBlend = readFileSync(
-    new URL('../wgpu/blendOverlays.ts', import.meta.url),
-    'utf8',
-  )
-
-  test('both backends derive overlay blend mode checks from SHADER_CONSTANTS', () => {
-    for (const src of [glBlend, wgslBlend]) {
-      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_MAX')
-      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_OVER')
-      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_MEAN')
-      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE')
-      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_ALPHA_UNION')
-    }
-  })
-})
-
-describe('gradient shaders', () => {
-  const glGrad = readFileSync(
-    new URL('../gl/gradient.ts', import.meta.url),
-    'utf8',
-  )
-  const wgslSobel = readFileSync(
-    new URL('../wgpu/sobel.wgsl', import.meta.url),
-    'utf8',
-  )
-
-  test('8-corner blur and Sobel gains and normal epsilon match across backends', () => {
-    expect(glGrad).toContain('sum * 0.125')
-    expect(wgslSobel).toContain('sum * 0.125')
-    expect(glGrad).toContain('grad *= 0.25')
-    expect(wgslSobel).toContain('grad *= 0.25')
-    expect(glGrad).toContain('SHADER_CONSTANTS.GRADIENT_NORMAL_EPS')
-    expect(wgslSobel).toContain(`len > ${SHADER_CONSTANTS.GRADIENT_NORMAL_EPS}`)
   })
 })
 

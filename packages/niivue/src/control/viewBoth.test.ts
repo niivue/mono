@@ -200,59 +200,6 @@ test('siblings still move when the switching controller fails after init', async
   })
 })
 
-test('a failing thumbnail reload still finishes the rebuild', async () => {
-  spyOn(NVViewGL.prototype, 'loadThumbnail').mockRejectedValue(
-    new Error('thumbnail 404'),
-  )
-  const canvas = fakeCanvas()
-  const events: string[] = []
-  let rebuilt = false
-  const ctrl = liveCtrl(canvas, 'webgl2', {
-    opts: { thumbnail: 'bad.png', isInteractionEnabled: undefined },
-    model: { ui: { isThumbnailVisible: true } },
-    extra: {
-      async _rebuildViewResources() {
-        rebuilt = true
-      },
-      emit(name: string) {
-        events.push(name)
-      },
-    },
-  })
-  registerCanvasInstance(ctrl, canvas)
-  await withStubWindow(async () => {
-    await recreateView(ctrl)
-    expect(rebuilt).toBe(true)
-    expect(events).toContain('viewAttached')
-    expect(ctrl.view).toBeInstanceOf(NVViewGL)
-  })
-})
-
-test('a failing thumbnail does not abort attach', async () => {
-  spyOn(NVViewGL.prototype, 'loadThumbnail').mockRejectedValue(
-    new Error('thumbnail 404'),
-  )
-  const canvas = fakeCanvas(false)
-  const events: string[] = []
-  const ctrl = fakeViewCtrl(null, {
-    opts: {
-      backend: 'webgl2',
-      thumbnail: 'bad.png',
-      isInteractionEnabled: undefined,
-    },
-    extra: {
-      emit(name: string) {
-        events.push(name)
-      },
-    },
-  })
-  await withStubWindow(async () => {
-    await attachToCanvas(ctrl, canvas)
-    expect(ctrl.view).toBeInstanceOf(NVViewGL)
-    expect(events).toEqual(['viewAttached'])
-  })
-})
-
 test('an antialias change clones a detached canvas and publishes the clone', async () => {
   const detached = fakeCanvas(false)
   const attached: unknown[] = []

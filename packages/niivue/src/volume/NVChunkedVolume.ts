@@ -1,4 +1,5 @@
 import { mat4, vec3 } from 'gl-matrix'
+import { ByteLru } from '@/byteLru'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { tileFootprint } from '@/control/tileFootprint'
 import { log } from '@/logger'
@@ -2321,8 +2322,13 @@ type ReadoutBrick = {
  * ponytail: linear scan per read; a few hundred bricks at hover rate.
  */
 class BrickReadout {
-  private bricks = new Map<string, ReadoutBrick>()
-  private bytes = 0
+  private bricks = new ByteLru<string, ReadoutBrick>(
+    0,
+    (b) => b.view.byteLength,
+  )
+  get bytes(): number {
+    return this.bricks.totalBytes
+  }
   constructor(
     private readonly source: ChunkedVolumeSource,
     private readonly frame: () => number,
@@ -2341,7 +2347,6 @@ class BrickReadout {
   /** Start over on frame `t` with the bricks its switch staged. */
   reset(staged: ReadonlyMap<string, Uint8Array>, _t: number): void {
     this.bricks.clear()
-    this.bytes = 0
     for (const [key, bytes] of staged) this.put(key, bytes)
   }
 
@@ -2349,11 +2354,7 @@ class BrickReadout {
   keep(plan: ChunkPlan): void {
     const kept = new Set(chunkRegions(plan))
     this.planKeys = kept
-    for (const [key, b] of this.bricks)
-      if (!kept.has(key)) {
-        this.bricks.delete(key)
-        this.bytes -= b.view.byteLength
-      }
+    this.bricks.remap(new Map([...kept].map((k) => [k, k])))
   }
 
   private put(key: string, bytes: Uint8Array): void {
@@ -2370,24 +2371,17 @@ class BrickReadout {
     const voxels = dims[0] * dims[1] * dims[2]
     // A short reply fails its upload; it never reaches the readout either.
     if (bytes.byteLength < voxels * bpv) return
-    const old = this.bricks.get(key)
-    if (old) this.bytes -= old.view.byteLength
-    this.bricks.delete(key)
+    const cap = Math.max(0, this.cap())
+    this.bricks.resize(cap)
     // The cap holds even for one brick: a bigger one reads as approximate.
-    if (voxels * bpv > this.cap()) return
+    if (voxels * bpv > cap) return
     const view = toAlignedVoxelView(bytes, Ctor, voxels)
     this.bricks.set(key, { level, origin, dims, view })
-    this.bytes += view.byteLength
-    this.trim()
   }
 
   /** Evict the oldest bricks down to the current share of the cap. */
   trim(): void {
-    for (const [k, b] of this.bricks) {
-      if (this.bytes <= this.cap()) break
-      this.bricks.delete(k)
-      this.bytes -= b.view.byteLength
-    }
+    this.bricks.resize(Math.max(0, this.cap()))
   }
 
   /** Raw value at common-grid voxel [x, y, z], undefined when no brick holds it. */

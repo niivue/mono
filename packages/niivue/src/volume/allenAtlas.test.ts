@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-
+import { ALLEN_ATLAS_SIDECAR } from '@/testing/volumeFixtures'
 import {
   allenAtlasSpacing,
   allenAtlasVolumeDims,
@@ -9,26 +9,7 @@ import {
 } from './allenAtlas'
 
 /** Shaped like the live IMSC sidecar, shrunk to a 2x2 grid of 2x2 tiles. */
-const SIDECAR = {
-  width: 4,
-  height: 3,
-  channels: 4,
-  channel_names: ['DNA', 'ACTB', 'FBL', 'LMNB1'],
-  rows: 2,
-  cols: 2,
-  tiles: 3,
-  tile_width: 2,
-  tile_height: 2,
-  atlas_width: 4,
-  atlas_height: 4,
-  pixel_size_x: 1,
-  pixel_size_y: 1,
-  pixel_size_z: 2.9,
-  images: [
-    { name: 'a_0.png', channels: [0, 1, 2] },
-    { name: 'a_1.png', channels: [3] },
-  ],
-}
+const SIDECAR = { ...ALLEN_ATLAS_SIDECAR, height: 3 }
 
 describe('parseAllenAtlasInfo', () => {
   test('reads the live sidecar shape', () => {

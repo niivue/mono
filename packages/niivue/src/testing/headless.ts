@@ -1,10 +1,28 @@
 // Helpers for bun tests that drive a real NiiVue controller with no canvas
 // attached (see scripts/bunTestPreload.ts for the browser stand-ins).
 import { spyOn } from 'bun:test'
+import { readFileSync } from 'node:fs'
 
 /** A `file://` URL for a file under packages/dev-images/images. */
 export function devImageUrl(path: string): string {
   return new URL(`../../../dev-images/images/${path}`, import.meta.url).href
+}
+
+/** Filesystem path for a file (or root when omitted) under packages/dev-images/images. */
+export function devImagePath(path = ''): string {
+  return new URL(
+    path ? `../../../dev-images/images/${path}` : '../../../dev-images/images',
+    import.meta.url,
+  ).pathname
+}
+
+/** Read a dev-images file into a standalone ArrayBuffer. */
+export function readDevImageBuffer(path: string): ArrayBuffer {
+  const buf = readFileSync(devImagePath(path))
+  return buf.buffer.slice(
+    buf.byteOffset,
+    buf.byteOffset + buf.byteLength,
+  ) as ArrayBuffer
 }
 
 /** A document file for `loadDocument`, from serialized bytes or JSON text. */

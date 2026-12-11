@@ -5,7 +5,7 @@ import NiiVue, {
   NiiDataType,
   type VolumeFrameSource,
 } from '@/index'
-import { captureWarnings, documentFile } from '@/testing/headless'
+import { captureWarnings, devImagePath, documentFile } from '@/testing/headless'
 import { channelVolumeFile } from '@/volume/channelVolumeFile'
 
 // VOL-02: lazy-time document restore through the host's resolveSource.
@@ -351,7 +351,7 @@ test('loadVolumes supersedes a document still restoring', async () => {
 })
 
 test('a superseded document drops the meshes it added late', async () => {
-  const root = new URL('../../dev-images/images', import.meta.url).pathname
+  const root = devImagePath()
   let open: () => void = () => {}
   const gate = new Promise<void>((r) => {
     open = r

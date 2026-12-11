@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { concatBytes } from '@/codecs/NVGz'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
 import {
@@ -21,15 +22,8 @@ import * as nrrd from './nrrd'
 const enc = new TextEncoder()
 const VALUES = Array.from({ length: 24 }, (_, i) => i * 300 - 2000)
 
-function concat(...parts: Uint8Array[]): ArrayBuffer {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let pos = 0
-  for (const p of parts) {
-    out.set(p, pos)
-    pos += p.length
-  }
-  return out.buffer
-}
+const concat = (...parts: Uint8Array[]): ArrayBuffer =>
+  concatBytes(parts).buffer as ArrayBuffer
 
 function int16Bytes(littleEndian: boolean): Uint8Array {
   const bytes = new Uint8Array(VALUES.length * 2)

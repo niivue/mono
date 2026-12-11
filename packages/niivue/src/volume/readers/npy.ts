@@ -1,7 +1,11 @@
 import { Zip } from '@/codecs/NVZip'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import {
+  isPlatformLittleEndian,
+  nifti1Header,
+  swapBytesInPlace,
+} from '@/volume/utils'
 
 export const extensions = ['npy', 'npz']
 export const type = 'nii'
@@ -50,18 +54,6 @@ function parseDtype(dtype: string): {
     throw new Error(`Unsupported NPY dtype: ${dtype}`)
   }
   return { endian, suffix, bytesPerElement, datatypeCode }
-}
-
-function byteSwapInPlace(buffer: ArrayBuffer, bytesPerElement: number): void {
-  if (bytesPerElement <= 1) return
-  const bytes = new Uint8Array(buffer)
-  for (let i = 0; i < bytes.length; i += bytesPerElement) {
-    for (let j = 0, k = bytesPerElement - 1; j < k; j++, k--) {
-      const tmp = bytes[i + j]
-      bytes[i + j] = bytes[i + k]
-      bytes[i + k] = tmp
-    }
-  }
 }
 
 function readNPYBuffer(buffer: ArrayBuffer): {
@@ -130,7 +122,7 @@ function readNPYBuffer(buffer: ArrayBuffer): {
   const dtype = dtypeMatch[1]
   const { endian, bytesPerElement, datatypeCode } = parseDtype(dtype)
 
-  const hostLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+  const hostLittleEndian = isPlatformLittleEndian()
   const sourceLittleEndian =
     endian === '<' || endian === '|' || (endian === '=' && hostLittleEndian)
 
@@ -143,8 +135,8 @@ function readNPYBuffer(buffer: ArrayBuffer): {
   }
 
   const dataBuffer = buffer.slice(dataStart, dataStart + expectedBytes)
-  if (sourceLittleEndian !== hostLittleEndian) {
-    byteSwapInPlace(dataBuffer, bytesPerElement)
+  if (sourceLittleEndian !== hostLittleEndian && bytesPerElement > 1) {
+    swapBytesInPlace(new Uint8Array(dataBuffer), bytesPerElement)
   }
 
   const width = shape[shape.length - 1]

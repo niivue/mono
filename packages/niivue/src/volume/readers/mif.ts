@@ -1,4 +1,4 @@
-import { decompress } from '@/codecs/NVGz'
+import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
@@ -25,21 +25,12 @@ export async function read(
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   const hdr = nifti1Header([1, 1, 1, 1, 1, 1, 1, 1])
 
-  let len = buffer.byteLength
-  if (len < 20) {
-    throw new Error(`File too small to be MIF: bytes = ${len}`)
+  if (buffer.byteLength < 20) {
+    throw new Error(`File too small to be MIF: bytes = ${buffer.byteLength}`)
   }
-  let bytes = new Uint8Array(buffer)
-  if (bytes[0] === 31 && bytes[1] === 139) {
-    log.debug('MIF with GZ decompression')
-    const raw = await decompress(new Uint8Array(buffer))
-    buffer = raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
-    ) as ArrayBuffer
-    len = buffer.byteLength
-    bytes = new Uint8Array(buffer)
-  }
+  buffer = await maybeDecompress(buffer)
+  const len = buffer.byteLength
+  const bytes = new Uint8Array(buffer)
 
   let pos = 0
   const readStr = (): string => {

@@ -24,6 +24,26 @@ export function nifti1Header(dims: number[]): NIFTI1 {
   return hdr
 }
 
+/** Per-axis voxel spacing = norm of each column of a 4x4 row-major affine (flat 16 or 4x4). */
+export function affineColumnSpacing(
+  m: ArrayLike<number> | readonly (readonly number[])[],
+): [number, number, number] {
+  if (Array.isArray(m[0])) {
+    const a = m as readonly (readonly number[])[]
+    return [
+      Math.hypot(a[0][0], a[1][0], a[2][0]),
+      Math.hypot(a[0][1], a[1][1], a[2][1]),
+      Math.hypot(a[0][2], a[1][2], a[2][2]),
+    ]
+  }
+  const f = m as ArrayLike<number>
+  return [
+    Math.hypot(f[0], f[4], f[8]),
+    Math.hypot(f[1], f[5], f[9]),
+    Math.hypot(f[2], f[6], f[10]),
+  ]
+}
+
 /**
  * Scale factor converting the NIfTI temporal pixdim to seconds, decoded from the
  * temporal bits of `xyzt_units` (NIFTI_UNITS_SEC=8, MSEC=16, USEC=24). Unknown

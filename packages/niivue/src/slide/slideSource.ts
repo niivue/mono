@@ -1,3 +1,4 @@
+import { concatBytes } from '@/codecs/NVGz'
 import type { VolumeSourceDescriptor } from '@/NVTypes'
 import type {
   NVSlideChannelInfo,
@@ -53,17 +54,6 @@ function signExtend(
   const shift = 32 - bits
   for (let i = 0; i < samples.length; i++)
     out[i] = ((samples[i] as number) << shift) >> shift
-  return out
-}
-
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const length = parts.reduce((sum, part) => sum + part.byteLength, 0)
-  const out = new Uint8Array(length)
-  let ptr = 0
-  for (const part of parts) {
-    out.set(part, ptr)
-    ptr += part.byteLength
-  }
   return out
 }
 

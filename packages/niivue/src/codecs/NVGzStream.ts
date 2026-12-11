@@ -19,6 +19,8 @@
  *   `readFirstBytes(compressed.pipeThrough(new DecompressionStream('gzip')), n)`.
  */
 
+import { concatBytes } from './NVGz'
+
 /**
  * Pull from `stream` until at least `minBytes` have been read, then cancel it
  * (which also aborts the upstream source — e.g. a fetch body piped through a
@@ -48,18 +50,7 @@ export async function readFirstBytes(
   } finally {
     await reader.cancel().catch(() => {})
   }
-  // Allocate exactly what was asked for (the last chunk usually overshoots
-  // minBytes); trimming avoids holding an oversized buffer on the near-cap path.
-  const outLen = Math.min(total, minBytes)
-  const out = new Uint8Array(outLen)
-  let offset = 0
-  for (const chunk of chunks) {
-    if (offset >= outLen) break
-    const take = Math.min(chunk.length, outLen - offset)
-    out.set(chunk.subarray(0, take), offset)
-    offset += take
-  }
-  return out
+  return concatBytes(chunks, minBytes)
 }
 
 /**

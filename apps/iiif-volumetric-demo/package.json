@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gen-fixtures": "bun scripts/generate-range-poc-fixture.ts && bun scripts/generate-tile-range-poc-fixture.ts",
+    "gen-fixtures": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc",
     "dev": "bun run gen-fixtures && bunx --bun vite --open /index.html",
     "build": "bun run gen-fixtures && bunx --bun vite build",
     "capture-screenshots": "bun scripts/capture-screenshots.ts"

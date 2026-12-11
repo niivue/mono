@@ -14,7 +14,7 @@
         "{projectRoot}/src/**/*",
         "{projectRoot}/public/**/*",
         "{projectRoot}/scripts/**/*",
-        "{workspaceRoot}/packages/dev-images/scripts/generate-tile-range-poc-fixture.ts",
+        "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
         "bundledDeps"
       ],
       "outputs": ["{projectRoot}/dist"]
@@ -81,7 +81,7 @@
         "{workspaceRoot}/packages/demo-kit/styles/**/*",
         "{workspaceRoot}/packages/demo-kit/src/**/*",
         "{projectRoot}/scripts/**/*",
-        "{workspaceRoot}/packages/dev-images/scripts/generate-tile-range-poc-fixture.ts",
+        "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
         "typescript",
         "bundledDeps"
       ]

@@ -1,11 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import url from 'node:url'
 
 type Shape3 = readonly [number, number, number]
 
-const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
-const OUT_DIR = path.resolve(__dirname, '../public/range-poc')
+// Usage: bun generate-range-poc-fixture.ts <out-dir>
+const [outArg] = process.argv.slice(2)
+if (!outArg) {
+  console.error('usage: bun generate-range-poc-fixture.ts <out-dir>')
+  process.exit(2)
+}
+const OUT_DIR = path.resolve(outArg)
 
 const SHAPE: Shape3 = [96, 96, 96]
 const SPACING: Shape3 = [1, 1, 1]

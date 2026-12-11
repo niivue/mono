@@ -11,6 +11,7 @@ import {
   GRAD_SHIFT,
   SOBEL_RADIUS,
 } from '@/view/NVGradient'
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
 import {
   createUnitQuad,
   restoreOffscreenState,
@@ -91,7 +92,7 @@ void main() {
     // Guarded normalize; a flat voxel stores vec3(0.0) (encoded 0.5), which
     // the render shaders' own guarded normalize turns back into "no normal".
     float len = length(grad);
-    vec3 dir = len > 0.0001 ? grad / len : vec3(0.0);
+    vec3 dir = len > ${SHADER_CONSTANTS.GRADIENT_NORMAL_EPS} ? grad / len : vec3(0.0);
 
     // Alpha carries the gradient MAGNITUDE, LOGARITHMIC in the squared
     // gradient; see view/NVGradient.ts for why a linear one is useless.

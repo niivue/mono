@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import {
+  cinematicGradientShader,
+  cinematicMarchShader,
+} from '../gl/cinematicShader'
 import { depthPickFragmentShader } from '../gl/depthPickShader'
+import { fragmentShaders as glMeshShaders } from '../gl/meshShader'
 import { fragmentShader as glRenderShader } from '../gl/renderShader'
 import { sliceFragShader as glSliceShader } from '../gl/sliceShader'
 import { fragmentPreamble as glPreamble } from '../gl/volumeShaderLib'
 import { volumeDepthPickFragment } from '../wgpu/depthPick'
 import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
+import { SHADER_CONSTANTS, VOLUME_PARAMS_LAYOUT } from './shaderConstants'
 
 /**
  * The volume shaders are written twice, in GLSL and WGSL, and several of the
@@ -175,5 +181,129 @@ describe('stacked channel alpha', () => {
       /if \(overlayOpacity > 0\.0 && keepColormapAlpha == 0\)\s*FragColor\.a = step\(0\.00001, FragColor\.a\);/,
     )
     expect(count(glOrient, /step\(0\.00001, FragColor\.a\)/g)).toBe(1)
+  })
+})
+
+describe('slice shaders', () => {
+  test('both backends share PAQD visibility and gamma hooks', () => {
+    expect(glSliceShader).toMatch(/paqdEaseAlpha\(/)
+    expect(wgslSlice).toMatch(/paqdEaseAlpha\(/)
+    expect(glSliceShader).toMatch(/applyGamma\(/)
+    expect(wgslSlice).toMatch(/applyGamma\(/)
+    expect(glSliceShader).toMatch(/isAlphaClipDark/)
+    expect(wgslSlice).toMatch(/isAlphaClipDark/)
+  })
+})
+
+describe('cinematic shaders', () => {
+  const wgslCinematicCommon = readFileSync(
+    new URL('../wgpu/cinematicCommon.wgsl', import.meta.url),
+    'utf8',
+  )
+  const wgslCinematicGrad = readFileSync(
+    new URL('../wgpu/cinematicGradient.wgsl', import.meta.url),
+    'utf8',
+  )
+
+  test('transfer function UV, hidden label, and extinction match across GLSL and WGSL', () => {
+    const hidden = `${SHADER_CONSTANTS.CINEMATIC_HIDDEN_LABEL}u`
+    const clamp = `${SHADER_CONSTANTS.CINEMATIC_EXTINCTION_CLAMP}`
+    expect(cinematicMarchShader).toContain(`HIDDEN_LABEL = ${hidden}`)
+    expect(wgslCinematicCommon).toContain(`HIDDEN_LABEL: u32 = ${hidden}`)
+    expect(cinematicMarchShader).toContain(`min(a, ${clamp})`)
+    expect(wgslCinematicCommon).toContain(`min(a, ${clamp})`)
+    expect(cinematicMarchShader).toContain('255.0 / 256.0')
+    expect(wgslCinematicCommon).toContain('255.0 / 256.0')
+    expect(cinematicMarchShader).toContain('63.0 / 64.0')
+    expect(wgslCinematicCommon).toContain('63.0 / 64.0')
+  })
+
+  test('3D Sobel gradient uses the same 1/32 normalization in both backends', () => {
+    expect(cinematicGradientShader).toContain('g / 32.0')
+    expect(wgslCinematicGrad).toContain('g / 32.0')
+  })
+})
+
+describe('mesh shaders', () => {
+  const wgslMesh = readFileSync(
+    new URL('../wgpu/mesh.wgsl', import.meta.url),
+    'utf8',
+  )
+
+  test('every GLSL mesh shader has a matching WGSL fragment entry point', () => {
+    for (const name of Object.keys(glMeshShaders)) {
+      if (name === 'crosscut2') {
+        expect(wgslMesh).toContain('fn fragment_crosscut2(')
+      } else {
+        expect(wgslMesh).toContain(`fn fragment_${name}(`)
+      }
+    }
+  })
+
+  test('phong light direction and silhouette thresholds match across backends', () => {
+    expect(glMeshShaders.phong).toContain('vec3(0.0, 10.0, 5.0)')
+    expect(wgslMesh).toContain('vec3f(0.0, 10.0, 5.0)')
+    expect(glMeshShaders.silhouette).toContain('edge0 = 0.1')
+    expect(glMeshShaders.silhouette).toContain('edge1 = 0.25')
+    expect(wgslMesh).toContain('edge0 = 0.1')
+    expect(wgslMesh).toContain('edge1 = 0.25')
+  })
+})
+
+describe('blendOverlays shaders', () => {
+  const glBlend = readFileSync(
+    new URL('../gl/blendOverlays.ts', import.meta.url),
+    'utf8',
+  )
+  const wgslBlend = readFileSync(
+    new URL('../wgpu/blendOverlays.ts', import.meta.url),
+    'utf8',
+  )
+
+  test('both backends derive overlay blend mode checks from SHADER_CONSTANTS', () => {
+    for (const src of [glBlend, wgslBlend]) {
+      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_MAX')
+      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_OVER')
+      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_COLOR_MEAN')
+      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE')
+      expect(src).toContain('SHADER_CONSTANTS.OVERLAY_ALPHA_UNION')
+    }
+  })
+})
+
+describe('gradient shaders', () => {
+  const glGrad = readFileSync(
+    new URL('../gl/gradient.ts', import.meta.url),
+    'utf8',
+  )
+  const wgslSobel = readFileSync(
+    new URL('../wgpu/sobel.wgsl', import.meta.url),
+    'utf8',
+  )
+
+  test('8-corner blur and Sobel gains and normal epsilon match across backends', () => {
+    expect(glGrad).toContain('sum * 0.125')
+    expect(wgslSobel).toContain('sum * 0.125')
+    expect(glGrad).toContain('grad *= 0.25')
+    expect(wgslSobel).toContain('grad *= 0.25')
+    expect(glGrad).toContain('SHADER_CONSTANTS.GRADIENT_NORMAL_EPS')
+    expect(wgslSobel).toContain(`len > ${SHADER_CONSTANTS.GRADIENT_NORMAL_EPS}`)
+  })
+})
+
+describe('volume params UBO layout', () => {
+  test('WGSL Params struct matches the 512-byte layout table', () => {
+    expect(VOLUME_PARAMS_LAYOUT.FLOAT_COUNT * 4).toBe(
+      VOLUME_PARAMS_LAYOUT.BYTE_SIZE,
+    )
+    expect(VOLUME_PARAMS_LAYOUT.FLOAT_COUNT - 1).toBe(
+      VOLUME_PARAMS_LAYOUT.OVERLAY_OPACITY_CORRECTION,
+    )
+    expect(wgslPreamble).toContain(
+      `const MAX_CLIP_PLANES: i32 = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};`,
+    )
+    expect(glPreamble).toContain(
+      `const int MAX_CLIP_PLANES = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};`,
+    )
   })
 })

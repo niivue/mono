@@ -11,6 +11,7 @@
 // EXT_color_buffer_float.
 
 import { log } from '@/logger'
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
 import {
   FULLSCREEN_TRI_VERT,
   restoreOffscreenState,
@@ -40,10 +41,10 @@ const foldOverlays = Array.from(
 const addFn = `void add(vec4 c, inout vec4 A, inout vec4 B) {
   float a = c.a;
   if (a <= 0.0) return;
-  if (colorBlend == 3) {
+  if (colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}) {
     A.rgb = max(A.rgb, c.rgb * a);
   } else {
-    float keep = colorBlend == 2 ? 1.0 - a : 1.0;
+    float keep = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? 1.0 - a : 1.0;
     A.rgb = A.rgb * keep + c.rgb * a;
   }
   A.a += a;
@@ -56,8 +57,8 @@ const normalize = `  float sum = A.a;
     color = vec4(0.0);
     return;
   }
-  float a = alphaBlend == 1 ? min(sum, 1.0) : alphaBlend == 2 ? B.y : B.x;
-  float norm = colorBlend == 1 ? sum : colorBlend == 2 ? B.y : a;
+  float a = alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE} ? min(sum, 1.0) : alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_UNION} ? B.y : B.x;
+  float norm = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN} ? sum : colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? B.y : a;
   color = vec4(clamp(A.rgb / norm, 0.0, 1.0), a);`
 
 const accumFrag = `#version 300 es

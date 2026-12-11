@@ -1,3 +1,5 @@
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
+
 // Shared WGSL snippets for volume ray-casting shaders (render + depth pick).
 // Single source of truth for structs, bindings, vertex shader, and fragment helpers.
 
@@ -29,7 +31,7 @@ fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
 `
 
 export const volumeShaderPreamble = /* wgsl */ `
-const MAX_CLIP_PLANES: i32 = 6;
+const MAX_CLIP_PLANES: i32 = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};
 
 struct Params {
     mvpMtx: mat4x4<f32>,
@@ -45,7 +47,7 @@ struct Params {
     // 0.0 for normal base/non-chunked draws. (Formerly the unused numPaqd.)
     overlayLayerMode: f32,
     clipPlaneColor: vec4f,
-    clipPlanes: array<vec4f, 6>,
+    clipPlanes: array<vec4f, ${SHADER_CONSTANTS.MAX_CLIP_PLANES}>,
     paqdUniforms: vec4f,
     earlyTermination: f32,
     // 1.0 to clip the overlay/PAQD/drawing passes with the base (else they ignore
@@ -155,8 +157,8 @@ struct Params {
 // Volume render modes, mirroring VOLUME_RENDER_MODE in NVConstants.ts.
 // renderMode is an f32, so always compare by proximity: a \`> 0.5\` test reads
 // SLICES as MAXIMUM.
-const RENDER_MODE_MAXIMUM: f32 = 1.0;
-const RENDER_MODE_SLICES: f32 = 2.0;
+const RENDER_MODE_MAXIMUM: f32 = ${SHADER_CONSTANTS.RENDER_MODE_MAXIMUM}.0;
+const RENDER_MODE_SLICES: f32 = ${SHADER_CONSTANTS.RENDER_MODE_SLICES}.0;
 
 fn isRenderMode(mode: f32) -> bool {
     return abs(params.renderMode - mode) < 0.5;

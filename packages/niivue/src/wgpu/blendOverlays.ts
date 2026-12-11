@@ -3,6 +3,7 @@
 // one fused pass (blendFused); more accumulate per overlay. Mirrored by
 // gl/blendOverlays.ts; same math as the CPU blendOverlayData.
 import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
 
 // Six f32 per voxel of blend accumulator (see blendAccumShaderCode)
 const BLEND_BYTES_PER_VOXEL = 24
@@ -38,12 +39,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let a = rgba.a * weight;
     if (a <= 0.0) { return; }
     let k = (gid.x + gid.y * dims.x + gid.z * dims.x * dims.y) * 6u;
-    if (COLOR_BLEND == 3u) {
+    if (COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}u) {
         accum[k] = max(accum[k], rgba.r * a);
         accum[k + 1u] = max(accum[k + 1u], rgba.g * a);
         accum[k + 2u] = max(accum[k + 2u], rgba.b * a);
     } else {
-        let keep = select(1.0, 1.0 - a, COLOR_BLEND == 2u);
+        let keep = select(1.0, 1.0 - a, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u);
         accum[k] = accum[k] * keep + rgba.r * a;
         accum[k + 1u] = accum[k + 1u] * keep + rgba.g * a;
         accum[k + 2u] = accum[k + 2u] * keep + rgba.b * a;
@@ -58,8 +59,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 const blendResolveWgsl = `
 fn resolveBlend(p: vec3f, sum: f32, m: f32, u: f32) -> vec4f {
     if (sum <= 0.0) { return vec4f(0.0); }
-    let a = select(select(m, min(sum, 1.0), ALPHA_BLEND == 1u), u, ALPHA_BLEND == 2u);
-    let norm = select(select(a, sum, COLOR_BLEND == 1u), u, COLOR_BLEND == 2u);
+    let a = select(select(m, min(sum, 1.0), ALPHA_BLEND == ${SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE}u), u, ALPHA_BLEND == ${SHADER_CONSTANTS.OVERLAY_ALPHA_UNION}u);
+    let norm = select(select(a, sum, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN}u), u, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u);
     return vec4f(clamp(p / norm, vec3f(0.0), vec3f(1.0)), a);
 }
 `
@@ -246,10 +247,10 @@ ${blendResolveWgsl}
 fn add(c: vec4f, w: f32) {
     let a = c.a * w;
     if (a <= 0.0) { return; }
-    if (COLOR_BLEND == 3u) {
+    if (COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}u) {
         P = max(P, c.rgb * a);
     } else {
-        P = P * select(1.0, 1.0 - a, COLOR_BLEND == 2u) + c.rgb * a;
+        P = P * select(1.0, 1.0 - a, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u) + c.rgb * a;
     }
     S = vec3f(S.x + a, max(S.y, a), S.z + a - S.z * a);
 }

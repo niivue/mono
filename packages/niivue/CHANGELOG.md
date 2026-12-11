@@ -1,3 +1,17 @@
+## 1.0.0-rc.283 (2026-12-11)
+
+### Fixes
+
+- review follow-ups to #972 ([#972](https://github.com/niivue/mono/issues/972))
+- drop the floor cap; deviceLimit is the chunking option, not the GPU limit ([73fb084a](https://github.com/niivue/mono/commit/73fb084a))
+- review follow-ups from #963-#970 ([#963](https://github.com/niivue/mono/issues/963), [#970](https://github.com/niivue/mono/issues/970), [#964](https://github.com/niivue/mono/issues/964), [#965](https://github.com/niivue/mono/issues/965), [#966](https://github.com/niivue/mono/issues/966), [#969](https://github.com/niivue/mono/issues/969), [#968](https://github.com/niivue/mono/issues/968))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.282 (2026-12-10)
 
 ### Fixes

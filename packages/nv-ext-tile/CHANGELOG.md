@@ -1,3 +1,17 @@
+## 1.0.0-rc.194 (2026-12-11)
+
+### Fixes
+
+- review follow-ups to #972 ([#972](https://github.com/niivue/mono/issues/972))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.283
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.193 (2026-12-10)
 
 ### Fixes

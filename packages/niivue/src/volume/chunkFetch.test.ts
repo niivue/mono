@@ -143,7 +143,7 @@ describe('createChunkFetcher', () => {
     expect(src.requests.length).toBe(MAX_PREFETCHED_CHUNKS)
   })
 
-  test('a read cancelled mid-take does not refill the decoded tier', async () => {
+  test('a stale take does not refill the decoded tier', async () => {
     const src = pendingSource()
     const decoded = new ByteLru<number, Uint8Array>(1 << 20)
     const image = makeImage({ img: null, chunkSource: src.chunkSource })
@@ -154,6 +154,12 @@ describe('createChunkFetcher', () => {
     src.resolve(5)
     await taken
     expect(decoded.has(5)).toBe(false)
+    // Warm hit, then a rebake clears the tier before the take resumes.
+    decoded.set(6, new Uint8Array(4))
+    const warm = fetcher.takeChunkBytes(6)
+    decoded.clear()
+    await warm
+    expect(decoded.has(6)).toBe(false)
   })
 
   test('cancel aborts the read and frees its slot', () => {

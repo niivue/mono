@@ -190,9 +190,10 @@ export function createChunkFetcher(
     const pending = fetchBytes(index)
     const read = fetchCache.get(index)
     const chunkBytes = await pending
-    // Cancelled while on the wire (e.g. a rebake changed what the source
-    // returns): the bytes may be stale, so they must not enter the tier.
-    if (fetchCache.get(index) !== read) return chunkBytes
+    // Only a take that owns a live read stores its bytes: a read cancelled on
+    // the wire (e.g. a rebake changed what the source returns) may be stale,
+    // and a decoded-tier hit may come from a tier cleared during the await.
+    if (!read || fetchCache.get(index) !== read) return chunkBytes
     // Consumed — free the CPU buffer reference so prefetch headroom recovers.
     fetchCache.delete(index)
     // Hand the decoded bytes to the tier instead of dropping them: this is the

@@ -259,6 +259,21 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       )
     }
   }
+  /** The fields load_mesh and set_mesh both take, as NiiVue names them. */
+  const meshFields = (params: Params): MeshUpdate => {
+    const fields: MeshUpdate = {}
+    const opacity = number(params, 'opacity')
+    if (opacity !== undefined) fields.opacity = clamp(opacity, 0, 1)
+    put(fields, 'color', color(params, 'color'))
+    const shader = text(params, 'shader')
+    checkShader(shader)
+    put(fields, 'shaderType', shader)
+    put(fields, 'sliceShaderType', clearable(params, 'slice_shader'))
+    put(fields, 'visible', flag(params, 'visible'))
+    put(fields, 'isColorbarVisible', flag(params, 'colorbar'))
+    put(fields, 'isLegendVisible', flag(params, 'legend'))
+    return fields
+  }
 
   return {
     async load_mesh(params: Params) {
@@ -273,17 +288,8 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       const mesh: MeshToLoad = {
         url,
         name: text(params, 'name') ?? nameFromUrl(url),
+        ...meshFields(params),
       }
-      const opacity = number(params, 'opacity')
-      if (opacity !== undefined) mesh.opacity = clamp(opacity, 0, 1)
-      put(mesh, 'color', color(params, 'color'))
-      const shader = text(params, 'shader')
-      checkShader(shader)
-      put(mesh, 'shaderType', shader)
-      put(mesh, 'sliceShaderType', clearable(params, 'slice_shader'))
-      put(mesh, 'visible', flag(params, 'visible'))
-      put(mesh, 'isColorbarVisible', flag(params, 'colorbar'))
-      put(mesh, 'isLegendVisible', flag(params, 'legend'))
       const layers = params?.layers
       if (layers !== undefined && layers !== null) {
         if (!Array.isArray(layers)) throw new Error('layers must be a list.')
@@ -331,17 +337,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       host.beforeAnswer?.()
       const index = meshIndex(params)
       const mesh = meshes()[index]
-      const update: MeshUpdate = {}
-      const opacity = number(params, 'opacity')
-      if (opacity !== undefined) update.opacity = clamp(opacity, 0, 1)
-      put(update, 'color', color(params, 'color'))
-      const shader = text(params, 'shader')
-      checkShader(shader)
-      put(update, 'shaderType', shader)
-      put(update, 'sliceShaderType', clearable(params, 'slice_shader'))
-      put(update, 'visible', flag(params, 'visible'))
-      put(update, 'isColorbarVisible', flag(params, 'colorbar'))
-      put(update, 'isLegendVisible', flag(params, 'legend'))
+      const update = meshFields(params)
       put(update, 'name', text(params, 'name'))
       const tract = options(record(params, 'tract'), 'tract', TRACT_OPTIONS)
       const connectome = options(

@@ -512,6 +512,43 @@ export function coreHandlers(host: NiiVueHost): Handlers {
     return depth
   }
 
+  /** Tells the host what loaded, draws it, and gives the scene's extent in world units. */
+  const loadedBounds = (url: string, name: string, mni: boolean) => {
+    host.loaded?.({ url, name, mni })
+    host.beforeAnswer?.()
+    view.drawScene()
+    const min = Array.from(view.model.scene2mm([0, 0, 0]))
+    const max = Array.from(view.model.scene2mm([1, 1, 1]))
+    return { mm: { min, max }, unit: worldUnit(view) }
+  }
+
+  /** The atlas, refusing when the loaded volume is not in MNI space. */
+  const mniAtlas = async () => {
+    const loaded = await requireAtlas()
+    if (
+      (host.atlasApplies && !host.atlasApplies()) ||
+      worldUnit(view) !== 'mm'
+    ) {
+      throw new Error(
+        'The loaded volume is not in MNI space, so the atlas does not apply to it. Load one that is.',
+      )
+    }
+    return loaded
+  }
+
+  /** The one region of `loaded` that `query` names, refusing none or several. */
+  const regionNamed = (loaded: AtlasLike, query: string) => {
+    const { region, candidates } = findRegion(loaded.regions(), query)
+    if (!region) {
+      if (candidates.length)
+        throw new Error(ambiguityMessage(query, candidates))
+      throw new Error(
+        `No region matches "${query}". Call list_regions to see the names.`,
+      )
+    }
+    return region
+  }
+
   const describe = async (): Promise<string> => {
     if (host.describe) return await host.describe()
     const mm = Array.from(view.getCrosshairPos()).map((v) => Math.round(v))
@@ -541,15 +578,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The volume at ${url} could not be loaded: ${why}`)
       }
-      host.loaded?.({ url, name, mni })
-      host.beforeAnswer?.()
-      view.drawScene()
-      const min = Array.from(view.model.scene2mm([0, 0, 0]))
-      const max = Array.from(view.model.scene2mm([1, 1, 1]))
+      const bounds = loadedBounds(url, name, mni)
       return {
         name: view.volumes[0]?.name ?? name,
         mni,
-        bounds: { mm: { min, max }, unit: worldUnit(view) },
+        bounds,
         crosshair: {
           mm: Array.from(view.getCrosshairPos()),
           unit: worldUnit(view),
@@ -614,16 +647,12 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         )
       }
       const name = view.volumes[0]?.name ?? nameFromUrl(url)
-      host.loaded?.({ url, name, mni: false })
-      host.beforeAnswer?.()
-      view.drawScene()
-      const min = Array.from(view.model.scene2mm([0, 0, 0]))
-      const max = Array.from(view.model.scene2mm([1, 1, 1]))
+      const bounds = loadedBounds(url, name, false)
       return {
         name,
         streamed: stream,
         volumes: view.volumes.length,
-        bounds: { mm: { min, max }, unit: worldUnit(view) },
+        bounds,
       }
     },
 
@@ -648,15 +677,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         throw new Error(`The TIFF at ${url} could not be loaded: ${why}`)
       }
       const name = view.volumes[0]?.name ?? nameFromUrl(url)
-      host.loaded?.({ url, name, mni: false })
-      host.beforeAnswer?.()
-      view.drawScene()
-      const min = Array.from(view.model.scene2mm([0, 0, 0]))
-      const max = Array.from(view.model.scene2mm([1, 1, 1]))
+      const bounds = loadedBounds(url, name, false)
       return {
         name,
         volumes: view.volumes.length,
-        bounds: { mm: { min, max }, unit: worldUnit(view) },
+        bounds,
       }
     },
 
@@ -709,26 +734,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       if (!query) throw new Error('go_to_region needs a region name.')
       requireVolume()
       host.beforeAnswer?.()
-      const loaded = await requireAtlas()
-      if (
-        (host.atlasApplies && !host.atlasApplies()) ||
-        worldUnit(view) !== 'mm'
-      ) {
-        throw new Error(
-          'The loaded volume is not in MNI space, so the atlas does not apply to it. Load one that is.',
-        )
-      }
+      const loaded = await mniAtlas()
       const planeName = text(params, 'plane')
       const plane = resolvePlane(planeName, view.getClipPlaneDepthAziElev(0))
       if (!plane) throw new Error(`Unknown plane "${planeName}".`)
-      const { region, candidates } = findRegion(loaded.regions(), query)
-      if (!region) {
-        if (candidates.length)
-          throw new Error(ambiguityMessage(query, candidates))
-        throw new Error(
-          `No region matches "${query}". Call list_regions to see the names.`,
-        )
-      }
+      const region = regionNamed(loaded, query)
 
       // A curved region's mean can lie outside it; land inside rather than
       // on the neighbour that happens to be there.
@@ -1377,27 +1387,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         const mm = pointIfGiven(label, 'mm')
         const given = text(label, 'text')
         if (region) {
-          const loaded = await requireAtlas()
-          if (
-            (host.atlasApplies && !host.atlasApplies()) ||
-            worldUnit(view) !== 'mm'
-          ) {
-            throw new Error(
-              'The loaded volume is not in MNI space, so the atlas does not apply to it. Load one that is.',
-            )
-          }
-          const found = findRegion(loaded.regions(), region)
-          if (!found.region) {
-            if (found.candidates.length)
-              throw new Error(ambiguityMessage(region, found.candidates))
-            throw new Error(
-              `No region matches "${region}". Call list_regions to see the names.`,
-            )
-          }
+          const found = regionNamed(await mniAtlas(), region)
           placed.push({
-            text: given ?? found.region.name,
-            mm: [...found.region.centroid],
-            region: found.region.label,
+            text: given ?? found.name,
+            mm: [...found.centroid],
+            region: found.label,
           })
         } else if (mm) {
           if (!given) throw new Error('A label at mm needs its text.')

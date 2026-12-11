@@ -17,7 +17,9 @@
  * proceed or fail fast with a clear error.
  */
 
+import { NiiDataType } from '@/NVConstants'
 import type { ChunkPlan, VolumeChunkDesc } from './chunking'
+import { getBitsPerVoxel } from './utils'
 
 export interface ChunkBudget {
   /** Bytes for the scalar (source-format) textures, across all chunks. */
@@ -32,33 +34,26 @@ export interface ChunkBudget {
   chunkCount: number
 }
 
+const CHUNK_SUPPORTED_DATATYPES = new Set<number>([
+  NiiDataType.DT_UINT8,
+  NiiDataType.DT_INT16,
+  NiiDataType.DT_INT32,
+  NiiDataType.DT_FLOAT32,
+  NiiDataType.DT_COMPLEX64,
+  NiiDataType.DT_RGB24,
+  NiiDataType.DT_UINT16,
+  NiiDataType.DT_UINT32,
+  NiiDataType.DT_RGBA32,
+])
+
 /**
  * Bytes per voxel for the source scalar texture, by NIfTI datatype code.
  * Returns 0 for unsupported types; the caller should treat that as "skip".
  */
 export function bytesPerSourceVoxel(datatypeCode: number): number {
-  switch (datatypeCode) {
-    case 2:
-      return 1 // UINT8
-    case 4:
-      return 2 // INT16
-    case 8:
-      return 4 // INT32
-    case 16:
-      return 4 // FLOAT32
-    case 32:
-      return 8 // COMPLEX64 (2 × float32)
-    case 128:
-      return 3 // RGB24 (uploaded as rgba8 → 4 bytes; caller adjusts)
-    case 512:
-      return 2 // UINT16
-    case 768:
-      return 4 // UINT32
-    case 2304:
-      return 4 // RGBA32
-    default:
-      return 0
-  }
+  return CHUNK_SUPPORTED_DATATYPES.has(datatypeCode)
+    ? getBitsPerVoxel(datatypeCode) / 8
+    : 0
 }
 
 export function estimateChunkedBytes(

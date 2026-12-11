@@ -43,6 +43,7 @@ import {
   getBitsPerVoxel,
   getTypedArrayConstructor,
   robustDisplayWindow,
+  toAlignedVoxelView,
 } from './utils'
 
 /**
@@ -2049,7 +2050,7 @@ export class NVChunkedVolume {
         id: `${this.volumeId}:floor`,
       })
       this.builtFloors.add(floor)
-      floor.img = toVoxelView(bytes, Ctor, bytesPerVoxel, voxels)
+      floor.img = toAlignedVoxelView(bytes, Ctor, voxels)
       // The floor IS the whole volume at its coarsest level, so it is the best
       // window sample available and it costs no extra fetch.
       this.applyAutoWindow(floor)
@@ -2167,7 +2168,7 @@ export class NVChunkedVolume {
     if (!Ctor || bytesPerVoxel <= 0) return
     const voxels = Math.floor(bytes.byteLength / bytesPerVoxel)
     const range = NVCmaps.finiteLabelRange(
-      toVoxelView(bytes, Ctor, bytesPerVoxel, voxels),
+      toAlignedVoxelView(bytes, Ctor, voxels),
       this.volume.hdr.scl_slope,
       this.volume.hdr.scl_inter,
     )
@@ -2278,10 +2279,9 @@ export class NVChunkedVolume {
       name: `${this.volume.name} window probe`,
       id: `${this.volumeId}:window-probe`,
     })
-    probe.img = toVoxelView(
+    probe.img = toAlignedVoxelView(
       bytes,
       Ctor,
-      bytesPerVoxel,
       texDims[0] * texDims[1] * texDims[2],
     )
     return probe
@@ -2299,25 +2299,6 @@ export class NVChunkedVolume {
       f2m,
     )
   }
-}
-
-/**
- * Reinterpret the coarse level's raw bytes as the source's voxel type. The
- * fetched `Uint8Array` may be a view into a larger buffer at a byte offset the
- * wider element type cannot address, which a typed-array view would reject, so
- * copy in that (rare) case rather than throw.
- */
-function toVoxelView(
-  bytes: Uint8Array,
-  Ctor: NonNullable<ReturnType<typeof getTypedArrayConstructor>>,
-  bytesPerVoxel: number,
-  voxels: number,
-): TypedVoxelArray {
-  const aligned =
-    bytes.byteOffset % bytesPerVoxel === 0 ? bytes : new Uint8Array(bytes)
-  // `buffer` is typed ArrayBufferLike (it may be a SharedArrayBuffer); every
-  // typed-array constructor accepts either, so narrow for the signature.
-  return new Ctor(aligned.buffer as ArrayBuffer, aligned.byteOffset, voxels)
 }
 
 /** NIfTI types whose IDs reach the GPU as floats: FLOAT64, INT64, UINT64. */
@@ -2393,7 +2374,7 @@ class BrickReadout {
     this.bricks.delete(key)
     // The cap holds even for one brick: a bigger one reads as approximate.
     if (voxels * bpv > this.cap()) return
-    const view = toVoxelView(bytes, Ctor, bpv, voxels)
+    const view = toAlignedVoxelView(bytes, Ctor, voxels)
     this.bricks.set(key, { level, origin, dims, view })
     this.bytes += view.byteLength
     this.trim()

@@ -34,7 +34,11 @@
 
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import type { Vec3i } from '@/volume/chunking'
-import { getBitsPerVoxel, getTypedArrayConstructor } from '@/volume/utils'
+import {
+  getBitsPerVoxel,
+  getTypedArrayConstructor,
+  toAlignedVoxelView,
+} from '@/volume/utils'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -384,15 +388,6 @@ export class VolumeSliceSource implements SlideTileSource {
         `VolumeSliceSource: datatype ${this.volume.datatypeCode} has no scalar voxels`,
       )
     }
-    // A view needs its element alignment; copy when the region is a slice of a
-    // larger buffer that does not start on one.
-    const aligned =
-      voxels.byteOffset % this.bytesPerVoxel === 0 ? voxels : voxels.slice()
-    const values = new Ctor(
-      aligned.buffer as ArrayBuffer,
-      aligned.byteOffset,
-      count,
-    )
-    return values
+    return toAlignedVoxelView(voxels, Ctor, count)
   }
 }

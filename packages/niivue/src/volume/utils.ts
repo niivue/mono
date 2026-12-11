@@ -279,7 +279,10 @@ export function getBitsPerVoxel(datatypeCode: number): number {
     case NiiDataType.DT_FLOAT32:
       return 32
     case NiiDataType.DT_FLOAT64:
+    case NiiDataType.DT_COMPLEX64:
       return 64
+    case NiiDataType.DT_COMPLEX128:
+      return 128
     case NiiDataType.DT_RGB24:
       return 24
     case NiiDataType.DT_RGBA32:
@@ -287,6 +290,22 @@ export function getBitsPerVoxel(datatypeCode: number): number {
     default:
       return 0
   }
+}
+
+/**
+ * Reinterpret raw voxel bytes as `Ctor`, copying first if `bytes.byteOffset`
+ * is misaligned for `Ctor.BYTES_PER_ELEMENT`.
+ */
+export function toAlignedVoxelView(
+  bytes: Uint8Array,
+  Ctor: NonNullable<ReturnType<typeof getTypedArrayConstructor>>,
+  count: number,
+): TypedVoxelArray {
+  const aligned =
+    bytes.byteOffset % Ctor.BYTES_PER_ELEMENT === 0
+      ? bytes
+      : new Uint8Array(bytes)
+  return new Ctor(aligned.buffer as ArrayBuffer, aligned.byteOffset, count)
 }
 
 /** True on little-endian hosts (every browser). */

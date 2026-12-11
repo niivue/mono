@@ -116,7 +116,6 @@ function dedent(code: string): string {
   return lines.map((l) => l.slice(indent)).join('\n')
 }
 
-// Page titles mostly read "NiiVue - Basic"; keep only what adds to the link text.
 // Local files the entries load, transitively: entries first, then each file's
 // imports under `root` in sorted order, depth-first, each once. Vite
 // `import.meta.glob('./literal/*.js')` matches count as imports.
@@ -151,6 +150,7 @@ function localSources(
   return out
 }
 
+// Page titles mostly read "NiiVue - Basic"; keep only what adds to the link text.
 function cleanSummary(summary: string | undefined, title: string): string {
   const s = (summary ?? '').replace(/^NiiVue\s*[-:\u2014]?\s*/i, '').trim()
   return s && s.toLowerCase() !== title.toLowerCase() ? s : ''

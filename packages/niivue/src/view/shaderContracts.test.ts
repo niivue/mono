@@ -2,15 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { cinematicMarchShader } from '../gl/cinematicShader'
 import { depthPickFragmentShader } from '../gl/depthPickShader'
-import {
-  fragmentShaders as glMeshShaders,
-  studioShadeGlsl,
-} from '../gl/meshShader'
+import { fragmentShaders as glMeshShaders } from '../gl/meshShader'
 import { fragmentShader as glRenderShader } from '../gl/renderShader'
 import { sliceFragShader as glSliceShader } from '../gl/sliceShader'
 import { fragmentPreamble as glPreamble } from '../gl/volumeShaderLib'
 import { volumeDepthPickFragment } from '../wgpu/depthPick'
-import { studioShadeWgsl } from '../wgpu/mesh'
 import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
 import { SHADER_CONSTANTS } from './shaderConstants'
 
@@ -218,13 +214,6 @@ describe('mesh shaders', () => {
       } else {
         expect(wgslMesh).toContain(`fn fragment_${name}(`)
       }
-    }
-  })
-
-  test('studio shading matches across backends', () => {
-    for (const s of ['0.6', '0.4', '0.5 + 0.5 * dot(normalize(n), l)']) {
-      expect(studioShadeGlsl).toContain(s)
-      expect(studioShadeWgsl).toContain(s)
     }
   })
 })

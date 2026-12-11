@@ -13,6 +13,7 @@
 // the "bricks fetched" counter climbs more slowly. The counter is measured
 // demo-side by counting the unique chunk indices the `chunkSource` is asked for.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, { type NVImage, type VolumeChunkSource } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { buildLogicalVolume, niftiDatatype } from './logical-volume'
@@ -38,12 +39,6 @@ const DEFAULT_ID = 'pawpawsaurus.ome.zarr'
 // level whose whole footprint fits the budget — otherwise the LRU thrashes and
 // the view crawls.
 const RESIDENT_BYTES_PER_VOXEL = 12
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   volume: el<HTMLSelectElement>('volume'),

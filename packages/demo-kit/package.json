@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ui": "./src/ui.ts",
     "./styles/streaming-shell.css": "./styles/streaming-shell.css"
   }
 }

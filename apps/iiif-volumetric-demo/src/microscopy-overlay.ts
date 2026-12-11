@@ -11,6 +11,7 @@
 // practice it would be a registered high-resolution microscopy acquisition whose
 // NIfTI/OME-Zarr affine places it within the macro volume.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { buildLogicalVolume, type Shape3 } from './logical-volume'
@@ -22,12 +23,6 @@ installNav()
 const BACKEND = getBackendFromUrl()
 const PATCH_EDGE = 128
 const DEFAULT_BASE = 'ds000228_sub-pixar001_T1w'
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   base: el<HTMLSelectElement>('base'),

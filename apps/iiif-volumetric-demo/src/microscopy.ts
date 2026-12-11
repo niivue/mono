@@ -11,6 +11,7 @@
 // listed with a link to the page that streams them, so this page is still the
 // index of the microscopy demos rather than a subset of them.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, { VOLUME_RENDER_MODE } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import {
@@ -174,12 +175,6 @@ function registerAllenColormaps(v: NiiVue): void {
       I: [0, 128, 255],
     })
   }
-}
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
 }
 
 const els = {

@@ -12,6 +12,7 @@
 // so the demo has a stable canonical T1 even when the server's
 // fixtures dir is empty.
 
+import { el } from '@niivue/demo-kit/ui'
 import type {
   CanvasViewport,
   MeshFromUrlOptions,
@@ -74,12 +75,6 @@ const MESH_COLOR_BY_INDEX: Array<[number, number, number, number]> = [
   [0.6, 0.85, 0.4, 1],
   [0.45, 0.65, 0.85, 1],
 ]
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   canvas: el<HTMLCanvasElement>('nv-canvas'),

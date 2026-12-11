@@ -2,7 +2,7 @@
 
 import type { Shape3 } from './logical-volume'
 
-export type Bbox6 = [number, number, number, number, number, number]
+type Bbox6 = [number, number, number, number, number, number]
 
 export interface VolumeLevel {
   level: number

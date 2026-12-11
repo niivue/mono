@@ -9,6 +9,7 @@
 // arrives. Works on both backends: WebGPU by default, `?backend=webgl2` for
 // WebGL2, `?aa=on|off` to override the anti-aliasing default.
 
+import { urlParamSelect } from '@niivue/demo-kit/ui'
 import NiiVue, {
   axialPlaneTransform,
   NVSlide,
@@ -16,7 +17,6 @@ import NiiVue, {
   SLICE_TYPE,
 } from '../src/index.ts'
 import { backendFromUrl, isAntiAlias, watchRetina } from './displayControls.js'
-import { urlParamSelect } from './urlParamSelect.js'
 
 // Approximate MNI152 world extents (mm) for placing the slide plane.
 const MNI = { xmin: -90, xmax: 90, ymin: -126, ymax: 90, zmin: -72, zmax: 108 }

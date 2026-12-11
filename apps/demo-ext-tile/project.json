@@ -25,6 +25,7 @@
         "{projectRoot}/public/**/*",
         "{projectRoot}/*.html",
         "{workspaceRoot}/packages/demo-kit/styles/**/*",
+        "{workspaceRoot}/packages/demo-kit/src/**/*",
         {
           "env": "VITE_BASE"
         },
@@ -72,7 +73,11 @@
         "cwd": "{projectRoot}"
       },
       "dependsOn": ["^build"],
-      "inputs": ["typescript", "bundledDeps"]
+      "inputs": [
+        "typescript",
+        "bundledDeps",
+        "{workspaceRoot}/packages/demo-kit/src/**/*"
+      ]
     },
     "lint": {
       "command": "bunx biome check {projectRoot}",

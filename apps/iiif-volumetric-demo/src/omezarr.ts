@@ -39,6 +39,7 @@
 // Rendering is the off-the-shelf niivue 3D viewer — the point here is the
 // server-side pyramid + subvolume plumbing, not viewer features.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, {
   type ChunkPlan,
   chunkVolumeGrid,
@@ -71,12 +72,6 @@ interface LoadStats {
 
 type Shape3 = [number, number, number]
 type Bbox6 = [number, number, number, number, number, number]
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   volume: el<HTMLSelectElement>('volume'),

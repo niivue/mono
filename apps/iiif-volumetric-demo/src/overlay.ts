@@ -13,6 +13,7 @@
 // also drives the background's "punchy" display window (the omezarr-style upper-
 // half-of-robust-range), so the underlying anatomy reads bright under the overlay.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, { type NVImage, type VolumeChunkSource } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { buildLogicalVolume, niftiDatatype } from './logical-volume'
@@ -59,12 +60,6 @@ const RESIDENT_BYTES_PER_VOXEL = 16
 // Longest-edge cap for the level the statistical overlay is computed from: small
 // enough to fetch whole in one request, detailed enough to read as a stat map.
 const OVERLAY_MAX = 384
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   volume: el<HTMLSelectElement>('volume'),

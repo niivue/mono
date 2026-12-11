@@ -2,6 +2,7 @@
 // from an IIIF VolumeDesktop manifest, plus an embedded NiiVue volume pane
 // that loads the selected item at the appropriate LOD.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue from '@niivue/niivue'
 
 import { getBackendFromUrl } from './backend'
@@ -205,12 +206,6 @@ interface AppState {
   focusTimer: ReturnType<typeof setTimeout> | null
   volume: VolumeRendererState
   volumeDrag: VolumeDragState | null
-}
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
 }
 
 const els = {

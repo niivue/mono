@@ -10,6 +10,7 @@
 // (Phase 2 — never materialising the full drawing bitmap — is future work; here
 // the bitmap is whole but the GPU upload per stroke is incremental.)
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, { type PEN_SHAPE, SLICE_TYPE } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { installNav, markBackendInUse } from './nav'
@@ -22,12 +23,6 @@ const BACKEND = getBackendFromUrl()
 // the chunked drawing path is exercised on a bounded (demo-friendly) volume.
 const CHUNK_EDGE = 96
 const DEFAULT_ID = 'ds000228_sub-pixar001_T1w'
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   volume: el<HTMLSelectElement>('volume'),

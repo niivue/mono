@@ -32,6 +32,7 @@
         "typescript",
         "{projectRoot}/examples/**/*.js",
         "{projectRoot}/examples/tsconfig.json",
+        "{workspaceRoot}/packages/demo-kit/src/**/*",
         "bundledDeps"
       ]
     },
@@ -78,6 +79,7 @@
         "{projectRoot}/src/**/*",
         "{projectRoot}/examples/**/*",
         "{workspaceRoot}/packages/demo-kit/styles/**/*",
+        "{workspaceRoot}/packages/demo-kit/src/**/*",
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/packages/dev-images/scripts/generate-tile-range-poc-fixture.ts",
         "typescript",

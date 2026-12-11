@@ -133,15 +133,16 @@ interface RangeStats {
 
 // The core ByteLru with the HUD's hit and byte counters on top.
 class TrackedByteCache extends ByteLru<string, Uint8Array | undefined> {
+  private readonly s = stats
   override has(key: string): boolean {
     const hit = super.has(key)
-    if (hit) stats.cacheHits++
+    if (hit) this.s.cacheHits++
     return hit
   }
 
   override set(key: string, value: Uint8Array | undefined): void {
     super.set(key, value)
-    stats.cacheBytes = this.totalBytes
+    this.s.cacheBytes = this.totalBytes
   }
 }
 
@@ -267,49 +268,52 @@ async function fetchByteRange(
   length: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  const s = stats
   const end = start + length - 1
   const res = await fetch(url, {
     headers: { Range: `bytes=${start}-${end}` },
     signal,
   })
   if (!res.ok) {
-    stats.failures++
+    s.failures++
     throw new Error(`GET ${url} range ${start}-${end} -> ${res.status}`)
   }
 
   const bytes = new Uint8Array(await res.arrayBuffer())
-  stats.wireBytes += bytes.byteLength
+  s.wireBytes += bytes.byteLength
 
   if (res.status === 206) {
-    stats.rangeHits++
+    s.rangeHits++
     if (bytes.byteLength !== length) {
-      stats.failures++
+      s.failures++
       throw new Error(
         `range ${start}-${end} returned ${bytes.byteLength}B, expected ${length}B`,
       )
     }
-    recordRequest(`206 ${start}-${end}`)
+    recordRequest(s, `206 ${start}-${end}`)
     return bytes
   }
 
-  stats.fullFileFallbacks++
+  s.fullFileFallbacks++
   if (bytes.byteLength < end + 1) {
-    stats.failures++
+    s.failures++
     throw new Error(
       `full response had ${bytes.byteLength}B, cannot slice ${start}-${end}`,
     )
   }
-  recordRequest(`200 ${start}-${end}`)
+  recordRequest(s, `200 ${start}-${end}`)
   return bytes.slice(start, end + 1)
 }
 
-function recordRequest(label: string): void {
-  stats.lastRequests.unshift(label)
-  if (stats.lastRequests.length > 5) stats.lastRequests.pop()
+function recordRequest(s: RangeStats, label: string): void {
+  s.lastRequests.unshift(label)
+  if (s.lastRequests.length > 5) s.lastRequests.pop()
 }
 
 function createTrackedZarrFetch(): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
+    // Attribute the request to the selection that made it.
+    const s = stats
     const response = await fetch(request)
     const method = request.method || 'GET'
     const url = new URL(response.url || request.url)
@@ -322,22 +326,23 @@ function createTrackedZarrFetch(): (request: Request) => Promise<Response> {
       Number.isFinite(contentLength) &&
       contentLength > 0
     ) {
-      stats.wireBytes += contentLength
+      s.wireBytes += contentLength
     }
     if (response.status === 206) {
-      stats.rangeHits++
+      s.rangeHits++
     } else if (response.status === 200 && method !== 'HEAD') {
       if (pathname.includes('/c/')) {
-        stats.chunkObjectHits++
+        s.chunkObjectHits++
       } else {
-        stats.metadataHits++
+        s.metadataHits++
       }
     }
     if (!response.ok && response.status !== 404) {
-      stats.failures++
+      s.failures++
     }
 
     recordRequest(
+      s,
       `${response.status}${range ? ` ${range.replace(/^bytes=/, '')}` : ''} ${shortZarrPath(pathname)}`,
     )
     renderHud()
@@ -497,6 +502,7 @@ function createChunkPlan(source: LoadedSource): ChunkPlan {
 
 function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
   return (request) => {
+    const s = stats
     const desc = request.desc
     const requestedBytes =
       desc.texDims[0] *
@@ -509,7 +515,7 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
       )
     }
 
-    stats.requested.add(request.chunkIndex)
+    s.requested.add(request.chunkIndex)
     const start = request.chunkIndex * source.chunkBytes
     const next = fetchByteRange(
       source.dataUrl,
@@ -517,8 +523,8 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
       source.chunkBytes,
       request.signal,
     ).then((bytes) => {
-      stats.completed.add(request.chunkIndex)
-      stats.decodedBytes += bytes.byteLength
+      s.completed.add(request.chunkIndex)
+      s.decodedBytes += bytes.byteLength
       renderHud()
       return bytes
     })
@@ -529,17 +535,18 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
 
 function createOmezarrChunkSource(source: OmezarrSource): VolumeChunkSource {
   return (request) => {
-    stats.requested.add(request.chunkIndex)
+    const s = stats
+    s.requested.add(request.chunkIndex)
     const next = fetchOmezarrChunk(source, request)
       .then((bytes) => {
-        stats.completed.add(request.chunkIndex)
-        stats.decodedBytes += bytes.byteLength
+        s.completed.add(request.chunkIndex)
+        s.decodedBytes += bytes.byteLength
         renderHud()
         return bytes
       })
       .catch((err: unknown) => {
         // A cancelled speculative read is the renderer's choice, not a failure.
-        if (!request.signal?.aborted) stats.failures++
+        if (!request.signal?.aborted) s.failures++
         renderHud()
         throw err
       })

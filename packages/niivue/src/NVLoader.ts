@@ -65,12 +65,8 @@ export function getFileExt(
   // meshes, tracts, and layers. Only for URL STRINGS — a local File's `.name` can
   // legally contain `#`/`?` on some platforms, so leave it intact.
   const raw = getName(pathOrFile)
-  const fullname = typeof pathOrFile === 'string' ? raw.split(/[?#]/)[0] : raw
-  if (!fullname) return ''
-  const cleanName =
-    typeof pathOrFile === 'string'
-      ? (fullname.split('?')[0]?.split('#')[0] ?? '')
-      : fullname
+  const cleanName = typeof pathOrFile === 'string' ? raw.split(/[?#]/)[0] : raw
+  if (!cleanName) return ''
   const re = /(?:\.([^.]+))?$/
   let ext = re.exec(cleanName)?.[1] ?? ''
   ext = ext.toUpperCase()

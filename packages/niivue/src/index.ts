@@ -53,6 +53,7 @@ export type {
   NVExtensionEventMap,
   SharedBufferHandle,
   SlicePointerEvent,
+  VoxelBox,
 } from './extension/types'
 // Whole-slide-image tile viewer (standalone 2D deep-zoom over HTTP byte ranges).
 // NVSlide is the backend-agnostic model; SlideRenderer (WebGL2) /

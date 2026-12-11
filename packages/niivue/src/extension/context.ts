@@ -11,6 +11,11 @@
  * a local copy in sync.
  */
 
+import {
+  assertVoxelBoxInGrid,
+  type VoxelBox,
+  voxelBoxSize,
+} from '@/drawing/voxelBox'
 import * as NVTransforms from '@/math/NVTransforms'
 import type NiiVue from '@/NVControlBase'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
@@ -18,7 +23,11 @@ import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { buildDerivedScalarVolume } from '@/volume/mrsi'
 import { nii2volume } from '@/volume/NVVolume'
 import type { TransformOptions, VolumeTransform } from '@/volume/transforms'
-import { getImageDataRAS, voxelSizeMM } from '@/volume/utils'
+import {
+  getImageDataRAS,
+  getImageDataRASRegion,
+  voxelSizeMM,
+} from '@/volume/utils'
 import type {
   BackgroundVolumeAccess,
   DrawingAccess,
@@ -118,6 +127,9 @@ export class NVExtensionContext {
         self._cachedImgRASVersion = version
         return data
       },
+      imgRASRegion(box: VoxelBox): Float32Array | null {
+        return getImageDataRASRegion(vol, box)
+      },
     }
   }
 
@@ -143,6 +155,31 @@ export class NVExtensionContext {
         ;(drawVol.img as Uint8Array).set(bitmap)
         nv.refreshDrawing()
         nv._emitDrawingChanged('update')
+      },
+
+      updateRegion(box: VoxelBox, voxels: Uint8Array): void {
+        const { dimX, dimY, dimZ } = bg.dims
+        assertVoxelBoxInGrid(box, [dimX, dimY, dimZ])
+        const [sx, sy, sz] = voxelBoxSize(box)
+        if (voxels.length !== sx * sy * sz) {
+          throw new RangeError(
+            `updateRegion: ${voxels.length} voxels for a ${sx}x${sy}x${sz} box`,
+          )
+        }
+        const img = drawVol.img as Uint8Array
+        for (let z = 0; z < sz; z++) {
+          for (let y = 0; y < sy; y++) {
+            const src = (z * sy + y) * sx
+            const dst =
+              box.min[0] + dimX * (box.min[1] + y + dimY * (box.min[2] + z))
+            img.set(voxels.subarray(src, src + sx), dst)
+          }
+        }
+        // As a pen stroke: only the box is converted, uploaded and reported.
+        nv.markDrawDirty(box.min[0], box.min[1], box.min[2])
+        nv.markDrawDirty(box.max[0], box.max[1], box.max[2])
+        nv.refreshDrawing()
+        nv._emitDrawingChanged('update', true)
       },
 
       pushUndo(): void {

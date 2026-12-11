@@ -5,6 +5,11 @@
 
 import { mat4, vec3 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
+import {
+  assertVoxelBoxInGrid,
+  type VoxelBox,
+  voxelBoxSize,
+} from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import { isPaqd, NiiDataType } from '@/NVConstants'
 import type {
@@ -1558,6 +1563,49 @@ export function getImageDataRAS(volume: NVImage): Float32Array | null {
       for (let rx = 0; rx < vx; rx++) {
         const nativeIdx = start[0] + rx * step[0] + yi + zi
         out[rasIdx++] = Number(src[nativeIdx])
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * The part of {@link getImageDataRAS} inside `box` (inclusive RAS voxel
+ * indices, within the volume): a Float32Array of the box's size, x fastest,
+ * read straight from the volume's storage. A caller that works on a small
+ * region of a large non-float volume avoids the whole-volume Float32 copy.
+ *
+ * Values are **raw** (not scaled by scl_slope/scl_inter).
+ */
+export function getImageDataRASRegion(
+  volume: NVImage,
+  box: VoxelBox,
+): Float32Array | null {
+  if (
+    !volume.img ||
+    !volume.dimsRAS ||
+    !volume.img2RASstep ||
+    !volume.img2RASstart
+  ) {
+    return null
+  }
+  assertVoxelBoxInGrid(box, [
+    volume.dimsRAS[1],
+    volume.dimsRAS[2],
+    volume.dimsRAS[3],
+  ])
+  const step = volume.img2RASstep
+  const start = volume.img2RASstart
+  const src = volume.img
+  const [sx, sy, sz] = voxelBoxSize(box)
+  const out = new Float32Array(sx * sy * sz)
+  let o = 0
+  for (let rz = box.min[2]; rz <= box.max[2]; rz++) {
+    const zi = start[2] + rz * step[2]
+    for (let ry = box.min[1]; ry <= box.max[1]; ry++) {
+      const yi = start[1] + ry * step[1]
+      for (let rx = box.min[0]; rx <= box.max[0]; rx++) {
+        out[o++] = Number(src[start[0] + rx * step[0] + yi + zi])
       }
     }
   }

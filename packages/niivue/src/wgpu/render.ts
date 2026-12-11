@@ -20,8 +20,13 @@ import {
   MAX_CHUNKS_PER_TILE,
   type StreamEntry,
 } from '@/volume/ChunkStreamRenderer'
-import { type ChunkPlan, planSupportsCubic } from '@/volume/chunking'
-import { type ChunkUniforms, chunkUniformsFor } from '@/volume/chunkRender'
+import {
+  type ChunkPlan,
+  type ChunkSampleTransform,
+  chunkSampleTransform,
+  identityChunkSampleTransform,
+  planSupportsCubic,
+} from '@/volume/chunking'
 import type { ModulationTextureParams } from '@/volume/modulation'
 import {
   type SingleTexEntryBase,
@@ -881,22 +886,11 @@ export class VolumeRenderer extends VolumeRendererBase<
       earlyTermination,
       clipPlaneColor,
       clipPlanes,
-      {
-        volumeTexDimsFull: [
-          this.volumeTexture.width,
-          this.volumeTexture.height,
-          this.volumeTexture.depthOrArrayLayers,
-        ],
-        chunkSubOrigin: [0, 0, 0],
-        chunkSubSize: [1, 1, 1],
-        dataOriginTexFrac: [0, 0, 0],
-        dataSizeTexFrac: [1, 1, 1],
-        rayStepTexVox: [
-          this.volumeTexture.width,
-          this.volumeTexture.height,
-          this.volumeTexture.depthOrArrayLayers,
-        ],
-      },
+      identityChunkSampleTransform([
+        this.volumeTexture.width,
+        this.volumeTexture.height,
+        this.volumeTexture.depthOrArrayLayers,
+      ]),
       // Not an overlay layer, never cross-faded, and carrying the base
       // volume's own opacity.
       0,
@@ -1302,7 +1296,7 @@ export class VolumeRenderer extends VolumeRendererBase<
         clipPlaneColor,
         clipPlanes,
         {
-          ...chunkUniformsFor(ref.plan, ref.index),
+          ...chunkSampleTransform(ref.plan, ref.index),
           // Its own plan's halo decides whether cubic sampling is safe.
           cubicSafe: entry.cubicSafe && planSupportsCubic(ref.plan),
         },
@@ -1418,7 +1412,7 @@ export class VolumeRenderer extends VolumeRendererBase<
         clipPlaneColor,
         clipPlanes,
         {
-          ...chunkUniformsFor(entry.plan, chunkIndex),
+          ...chunkSampleTransform(entry.plan, chunkIndex),
           cubicSafe: entry.cubicSafe,
         },
         overlayMode ? 1 : 0,
@@ -1453,7 +1447,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     earlyTermination: number,
     clipPlaneColor: number[],
     clipPlanes: number[],
-    chunkUniforms: ChunkUniforms,
+    chunkUniforms: ChunkSampleTransform,
     overlayLayerMode = 0,
     fadeAlpha = 1,
     backOpacity = 1,
@@ -1528,18 +1522,18 @@ export class VolumeRenderer extends VolumeRendererBase<
         // Overlays bake theirs into the overlay texture during the orient
         // pass, so this is the only volume it applies to.
         backOpacity,
-        ...chunkUniforms.volumeTexDimsFull,
+        ...chunkUniforms.volumeDims,
         1,
         // The next three .w lanes are NOT padding: they carry the crosshair
         // planes for SLICES mode (see sliceFrac() in volumeShaderLib.ts), which
         // is why the 512-byte Params struct does not have to grow for them.
-        ...chunkUniforms.chunkSubOrigin,
+        ...chunkUniforms.subOrigin,
         this.sliceFrac[0],
-        ...chunkUniforms.chunkSubSize,
+        ...chunkUniforms.subSize,
         this.sliceFrac[1],
-        ...chunkUniforms.dataOriginTexFrac,
+        ...chunkUniforms.dataOrigin,
         this.sliceFrac[2],
-        ...chunkUniforms.dataSizeTexFrac,
+        ...chunkUniforms.dataSize,
         // .w: isAlphaClipDark, read by SLICES only (see alphaClipDark()).
         this.isAlphaClipDark ? 1 : 0,
         ...chunkUniforms.rayStepTexVox,

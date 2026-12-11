@@ -46,8 +46,11 @@ import { type ChunkDrawItem, chunkDrawOrder } from './ChunkVisibility'
 import { bytesPerSourceVoxel, residentBytesForChunkDesc } from './chunkBudget'
 import {
   type ChunkPlan,
+  type ChunkSampleTransform,
+  chunkSampleTransform,
   chunkVolume,
   dimsDownsample,
+  identityChunkSampleTransform,
   needsChunking,
   planSupportsCubic,
   type Vec3i,
@@ -55,12 +58,7 @@ import {
 } from './chunking'
 import { chunkPlanMessage } from './chunkPlanMessage'
 import { ChunkTravelPredictor } from './chunkPrediction'
-import {
-  type ChunkUniforms,
-  chunkOffsetFor,
-  chunkUniformsFor,
-  wholeVolumeUniforms,
-} from './chunkRender'
+import { chunkOffsetFor } from './chunkRender'
 import { decodedTierBudgetBytes } from './decodedChunkCache'
 import {
   buildModulationParams,
@@ -1307,18 +1305,18 @@ export abstract class VolumeRendererBase<
   protected _floorCubeUniforms(
     entry: TEntry,
     chunkIndex: number,
-  ): ChunkUniforms & { cubicSafe: boolean } {
+  ): ChunkSampleTransform & { cubicSafe: boolean } {
     const whole = chunkIndex < 0
     const cu = whole
-      ? wholeVolumeUniforms(entry.plan)
-      : chunkUniformsFor(entry.plan, chunkIndex)
+      ? identityChunkSampleTransform(entry.plan.volumeDims)
+      : chunkSampleTransform(entry.plan, chunkIndex)
     return {
-      volumeTexDimsFull: cu.volumeTexDimsFull,
-      chunkSubOrigin: cu.chunkSubOrigin,
-      chunkSubSize: cu.chunkSubSize,
-      dataOriginTexFrac: cu.chunkSubOrigin,
-      dataSizeTexFrac: cu.chunkSubSize,
-      rayStepTexVox: this.coarseFloorDims ?? cu.volumeTexDimsFull,
+      volumeDims: cu.volumeDims,
+      subOrigin: cu.subOrigin,
+      subSize: cu.subSize,
+      dataOrigin: cu.subOrigin,
+      dataSize: cu.subSize,
+      rayStepTexVox: this.coarseFloorDims ?? cu.volumeDims,
       lodDownsample:
         this.coarseFloorDims && !whole
           ? dimsDownsample(entry.plan.volumeDims, this.coarseFloorDims)

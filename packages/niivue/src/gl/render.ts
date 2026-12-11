@@ -20,8 +20,13 @@ import {
   DEFAULT_CHUNK_RESIDENCY_BYTES,
   type StreamEntry,
 } from '@/volume/ChunkStreamRenderer'
-import { type ChunkPlan, planSupportsCubic } from '@/volume/chunking'
-import { type ChunkUniforms, chunkUniformsFor } from '@/volume/chunkRender'
+import {
+  type ChunkPlan,
+  type ChunkSampleTransform,
+  chunkSampleTransform,
+  identityChunkSampleTransform,
+  planSupportsCubic,
+} from '@/volume/chunking'
 import type { ModulationTextureParams } from '@/volume/modulation'
 import { blendOverlayData, weightAlpha } from '@/volume/overlayBlend'
 import {
@@ -787,14 +792,11 @@ export class VolumeRenderer extends VolumeRendererBase<
       )
       // Non-chunked: pass-through (identity) tiled-volume uniforms so the
       // cube renders as its own [0,1] tex space exactly as before.
-      this._setChunkUniforms(gl, shader, {
-        volumeTexDimsFull: this._activeDims,
-        chunkSubOrigin: [0, 0, 0],
-        chunkSubSize: [1, 1, 1],
-        dataOriginTexFrac: [0, 0, 0],
-        dataSizeTexFrac: [1, 1, 1],
-        rayStepTexVox: this._activeDims,
-      })
+      this._setChunkUniforms(
+        gl,
+        shader,
+        identityChunkSampleTransform(this._activeDims),
+      )
       gl.drawElements(gl.TRIANGLE_STRIP, indexCount, gl.UNSIGNED_SHORT, 0)
     }
     blendOver(gl)
@@ -831,18 +833,18 @@ export class VolumeRenderer extends VolumeRendererBase<
   private _setChunkUniforms(
     gl: WebGL2RenderingContext,
     shader: Shader,
-    u: ChunkUniforms,
+    u: ChunkSampleTransform,
   ): void {
     if (shader.uniforms.volumeTexDimsFull)
-      gl.uniform3fv(shader.uniforms.volumeTexDimsFull, u.volumeTexDimsFull)
+      gl.uniform3fv(shader.uniforms.volumeTexDimsFull, u.volumeDims)
     if (shader.uniforms.chunkSubOrigin)
-      gl.uniform3fv(shader.uniforms.chunkSubOrigin, u.chunkSubOrigin)
+      gl.uniform3fv(shader.uniforms.chunkSubOrigin, u.subOrigin)
     if (shader.uniforms.chunkSubSize)
-      gl.uniform3fv(shader.uniforms.chunkSubSize, u.chunkSubSize)
+      gl.uniform3fv(shader.uniforms.chunkSubSize, u.subSize)
     if (shader.uniforms.dataOriginTexFrac)
-      gl.uniform3fv(shader.uniforms.dataOriginTexFrac, u.dataOriginTexFrac)
+      gl.uniform3fv(shader.uniforms.dataOriginTexFrac, u.dataOrigin)
     if (shader.uniforms.dataSizeTexFrac)
-      gl.uniform3fv(shader.uniforms.dataSizeTexFrac, u.dataSizeTexFrac)
+      gl.uniform3fv(shader.uniforms.dataSizeTexFrac, u.dataSize)
     if (shader.uniforms.rayStepTexVox)
       gl.uniform3fv(shader.uniforms.rayStepTexVox, u.rayStepTexVox)
     if (shader.uniforms.rayVoxSampleRate)
@@ -1017,7 +1019,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       gl.bindTexture(gl.TEXTURE_3D, ref.chunk.volumeGradientTexture)
       bindLayerPlaceholders()
       this._setChunkUniforms(gl, shader, {
-        ...chunkUniformsFor(ref.plan, ref.index),
+        ...chunkSampleTransform(ref.plan, ref.index),
         // Its own plan's halo decides whether cubic sampling is safe.
         cubicSafe: entry.cubicSafe && planSupportsCubic(ref.plan),
       })
@@ -1097,7 +1099,7 @@ export class VolumeRenderer extends VolumeRendererBase<
         gl.bindTexture(gl.TEXTURE_3D, drawingChunks[chunkIndex])
       }
       this._setChunkUniforms(gl, shader, {
-        ...chunkUniformsFor(entry.plan, chunkIndex),
+        ...chunkSampleTransform(entry.plan, chunkIndex),
         cubicSafe: entry.cubicSafe,
       })
       // The brick's own opacity (chunkBrickOpacity) rides the fade lane, not
@@ -1350,14 +1352,11 @@ export class VolumeRenderer extends VolumeRendererBase<
       )
     // Depth pick uses a single volume texture; pass identity chunk uniforms
     // so the shared vertex shader / preamble run in non-chunked mode.
-    this._setChunkUniforms(gl, shader, {
-      volumeTexDimsFull: this._activeDims,
-      chunkSubOrigin: [0, 0, 0],
-      chunkSubSize: [1, 1, 1],
-      dataOriginTexFrac: [0, 0, 0],
-      dataSizeTexFrac: [1, 1, 1],
-      rayStepTexVox: this._activeDims,
-    })
+    this._setChunkUniforms(
+      gl,
+      shader,
+      identityChunkSampleTransform(this._activeDims),
+    )
 
     // Draw
     gl.bindVertexArray(this.cubeVAO)

@@ -15,6 +15,7 @@
       "inputs": [
         "typescript",
         "bundledDeps",
+        "devImagesPlugin",
         "{projectRoot}/vite.config.js",
         "{projectRoot}/src/**/*",
         "{projectRoot}/*.html",

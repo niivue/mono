@@ -22,6 +22,9 @@
       "{workspaceRoot}/biome.json"
     ],
     "python": ["{projectRoot}/**/*.py", "{projectRoot}/pyproject.toml"],
+    "devImagesPlugin": [
+      "{workspaceRoot}/packages/dev-images/src/vite-plugin.ts"
+    ],
     "bundledDeps": [{ "dependentTasksOutputFiles": "**/*", "transitive": true }]
   },
   "targetDefaults": {

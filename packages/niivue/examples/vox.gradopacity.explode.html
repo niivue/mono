@@ -7,15 +7,6 @@
     <title>NiiVue - gradient opacity and silhouette on exploded blocks</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
-    <style>
-      #help {
-        font: 12px/1.5 system-ui, sans-serif;
-        padding: 4px 8px;
-        opacity: 0.85;
-      }
-      #help b { font-weight: 600; }
-      header label { white-space: nowrap; }
-    </style>
   </head>
   <body>
     <header>
@@ -74,7 +65,7 @@
         <option value="webgl2">WebGL2</option>
       </select>
     </header>
-    <div id="help">
+    <div id="help" class="nv-help">
       <b>Explode</b> pulls the volume apart into bricks, so the interior these three features act on
       is visible without a clip plane. Drag <b>Gradient opacity</b> to fade homogeneous interior and
       keep edges; add <b>Silhouette</b> to fade whatever faces the camera, leaving rims.

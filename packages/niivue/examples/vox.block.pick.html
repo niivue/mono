@@ -8,7 +8,6 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
     <style>
-      main { display: flex; }
       .pane {
         position: relative;
         flex: 1 1 0;
@@ -16,7 +15,6 @@
         border-right: 1px solid #555;
       }
       .pane:last-child { border-right: none; }
-      .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
       .tag {
         position: absolute;
         top: 8px;
@@ -46,20 +44,6 @@
       }
       .readout .k { color: #93a7b3; }
       .readout .hi { color: #ffd479; }
-      #hint {
-        font: 13px/1.4 system-ui, sans-serif;
-        padding: 5px 8px;
-        background: #16324a;
-        color: #d6ecff;
-      }
-      #hint b { color: #fff; }
-      #hint .warn { color: #ffd479; }
-      #help {
-        font: 12px/1.5 system-ui, sans-serif;
-        padding: 4px 8px;
-        opacity: 0.85;
-      }
-      header label { white-space: nowrap; }
     </style>
   </head>
   <body>
@@ -95,8 +79,8 @@
         <option value="webgl2">WebGL2</option>
       </select>
     </header>
-    <div id="hint"></div>
-    <div id="help">
+    <div id="hint" class="nv-hint"></div>
+    <div id="help" class="nv-help">
       <b>Click a block</b> in the exploded render on the left. The right pane loads an <b>ephemeral copy</b> of just that block, framed on its own centroid.
       &nbsp;|&nbsp;
       The copy's affine is the parent's with the origin walked forward to the block's first voxel, so <b>both crosshairs report the same MNI mm</b> even though the block is a separate volume with its own voxel indices.

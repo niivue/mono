@@ -91,6 +91,7 @@ div {
 header label,
 footer label {
   color: var(--nv-text);
+  white-space: nowrap;
 }
 button,
 select,
@@ -284,4 +285,55 @@ a {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
+}
+.nv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.nv-footer-split {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nv-hint {
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  padding: 5px 8px;
+  background: #16324a;
+  color: #d6ecff;
+}
+.nv-hint b {
+  font-weight: 700;
+  color: #ffffff;
+}
+.nv-hint .warn {
+  color: #ffd479;
+}
+.nv-help {
+  font:
+    12px / 1.5 system-ui,
+    sans-serif;
+  padding: 4px 8px;
+  opacity: 0.85;
+}
+.nv-help b {
+  font-weight: 600;
+}
+.nv-hud {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  padding: 6px 10px;
+  pointer-events: none;
+}
+.nv-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #999;
+  border-radius: 2px;
+  vertical-align: middle;
 }

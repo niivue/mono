@@ -59,10 +59,11 @@
       "inputs": [
         "typescript",
         "{projectRoot}/public/img/gallery/*",
-        "{workspaceRoot}/packages/niivue/examples/*.html",
+        "{workspaceRoot}/packages/niivue/examples/**/*",
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
-        "{workspaceRoot}/apps/*/src/**/*"
+        "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/apps/*/**/*.{js,ts}"
       ]
     },
     "screenshots": {

@@ -32,7 +32,14 @@ import {
   sparsifyGroup,
 } from '@/documentSettings'
 import { documentSource, type NVDocumentSource } from '@/documentSources'
-import { urlVolumeOptions } from '@/documentVolumeOptions'
+import {
+  copyDefined,
+  MESH_DISPLAY_KEYS,
+  MESH_LAYER_DISPLAY_KEYS,
+  pickKeys,
+  urlVolumeOptions,
+  VOLUME_DISPLAY_KEYS,
+} from '@/documentVolumeOptions'
 import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { encodeRLE } from '@/drawing/rle'
 import { log } from '@/logger'
@@ -459,26 +466,14 @@ export function serialize(
     .map((v, _, kept) => {
       const vol: NVDocumentVolume = {
         url: isTransientStreamedVolume(v) ? undefined : v.url,
-        name: v.name,
-        id: v.id,
-        colormap: v.colormap,
-        colormapNegative: v.colormapNegative,
-        isColormapInverted: v.isColormapInverted,
-        isNearestInterpolation: v.isNearestInterpolation,
-        atlasOutline: v.atlasOutline,
-        isColormapAlphaKept: v.isColormapAlphaKept,
-        opacity: v.opacity,
-        calMin: v.calMin,
-        calMax: v.calMax,
-        calMinNeg: v.calMinNeg,
-        calMaxNeg: v.calMaxNeg,
-        colormapType: v.colormapType,
-        isTransparentBelowCalMin: v.isTransparentBelowCalMin,
-        modulateAlpha: v.modulateAlpha,
-        modulationImage: v.modulationImage,
-        isColorbarVisible: v.isColorbarVisible,
-        isLegendVisible: v.isLegendVisible,
-        frame4D: v.frame4D,
+        ...pickKeys(v, [
+          'name',
+          'id',
+          ...VOLUME_DISPLAY_KEYS,
+          'modulationImage',
+          'isLegendVisible',
+          'frame4D',
+        ]),
       }
       if (v.visible === false) vol.visible = false
       const source = documentSource(v, kept)
@@ -540,19 +535,10 @@ export function serialize(
   // Extract meshes with embedded data
   const meshes: NVDocumentMesh[] = model.meshes.map((m) => {
     const mesh: NVDocumentMesh = {
-      url: m.url,
-      name: m.name,
-      opacity: m.opacity,
-      shaderType: m.shaderType,
-      sliceShaderType: m.sliceShaderType,
-      color: m.color,
-      isColorbarVisible: m.isColorbarVisible,
-      isLegendVisible: m.isLegendVisible,
-      kind: m.kind,
+      ...pickKeys(m, [...MESH_DISPLAY_KEYS, 'isLegendVisible', 'kind']),
     }
     if (m.visible === false) mesh.visible = false
-    for (const key of MESH_MATERIAL_KEYS)
-      if (m[key] !== undefined) mesh[key] = m[key]
+    copyDefined(mesh, m, MESH_MATERIAL_KEYS)
 
     // Tracts always embed: scalars merged into `trx` at load from separate
     // TSF/TXT layer files are not recorded, so a URL reload would drop them.
@@ -632,22 +618,7 @@ export function serialize(
           // A linked mesh's layers omit url: older readers refetch every layer
           // url on the URL path, and an unreachable one would fail the mesh.
           url: isLinked ? undefined : layer.url,
-          name: layer.name,
-          colormap: layer.colormap,
-          colormapNegative: layer.colormapNegative,
-          calMin: layer.calMin,
-          calMax: layer.calMax,
-          calMinNeg: layer.calMinNeg,
-          calMaxNeg: layer.calMaxNeg,
-          opacity: layer.opacity,
-          isColorbarVisible: layer.isColorbarVisible,
-          isColormapInverted: layer.isColormapInverted,
-          colormapType: layer.colormapType,
-          isTransparentBelowCalMin: layer.isTransparentBelowCalMin,
-          isAdditiveBlend: layer.isAdditiveBlend,
-          nFrame4D: layer.nFrame4D,
-          frame4D: layer.frame4D,
-          outlineWidth: layer.outlineWidth,
+          ...pickKeys(layer, MESH_LAYER_DISPLAY_KEYS),
           data: typedArrayToBytes(layer.values),
         }
         // Serialize layer label colormap if present
@@ -849,38 +820,20 @@ export function applySettingsToModel(
   // The containers are optional (a document may omit `scene` entirely and
   // mean "every scene setting per the fill policy"), so default them here.
   const s = doc.scene ?? {}
-  // scalars
-  const scalar = <V>(key: string, docVal: V | undefined, def: V, cur: V): V =>
-    docVal !== undefined
-      ? docVal
-      : fillModeFor('scene', key, fill) === 'current'
-        ? cur
-        : def
-  model.scene.azimuth = scalar(
+  for (const key of [
     'azimuth',
-    s.azimuth,
-    sd.azimuth,
-    model.scene.azimuth,
-  )
-  model.scene.elevation = scalar(
     'elevation',
-    s.elevation,
-    sd.elevation,
-    model.scene.elevation,
-  )
-  model.scene.scaleMultiplier = scalar(
     'scaleMultiplier',
-    s.scaleMultiplier,
-    sd.scaleMultiplier,
-    model.scene.scaleMultiplier,
-  )
-  model.scene.gamma = scalar('gamma', s.gamma, sd.gamma, model.scene.gamma)
-  model.scene.isClipPlaneCutaway = scalar(
+    'gamma',
     'isClipPlaneCutaway',
-    s.isClipPlaneCutaway,
-    sd.isClipPlaneCutaway,
-    model.scene.isClipPlaneCutaway,
-  )
+  ] as const) {
+    const docVal = s[key]
+    if (docVal !== undefined) {
+      ;(model.scene as Record<string, unknown>)[key] = docVal
+    } else if (fillModeFor('scene', key, fill) !== 'current') {
+      ;(model.scene as Record<string, unknown>)[key] = sd[key]
+    }
+  }
   // vecs (mutate in place): omit + 'current' => leave; else write doc/default
   const fillVec = (
     key: string,
@@ -928,30 +881,27 @@ export function applySettingsToModel(
     model.scene.clipPlaneColor,
   )
 
-  // Config groups: fillGroup resolves every key (doc wins; omitted -> default or
-  // current per `fill`), so a document is a complete scene by default.
   const C = NVConstants
-  Object.assign(
-    model.layout,
-    fillGroup('layout', model.layout, C.LAYOUT_DEFAULTS, doc.layout, fill),
-  )
-  Object.assign(
-    model.ui,
-    fillGroup('ui', model.ui, C.UI_DEFAULTS, doc.ui, fill),
-  )
-  Object.assign(
-    model.volume,
-    fillGroup('volume', model.volume, C.VOLUME_DEFAULTS, doc.volume, fill),
-  )
-  Object.assign(
-    model.mesh,
-    fillGroup('mesh', model.mesh, C.MESH_DEFAULTS, doc.mesh, fill),
-  )
-  Object.assign(
-    model.draw,
-    fillGroup('draw', model.draw, C.DRAW_DEFAULTS, doc.draw, fill),
-  )
-  // A document bypasses the setters, so apply their clamps here.
+  const configGroups = [
+    ['layout', C.LAYOUT_DEFAULTS],
+    ['ui', C.UI_DEFAULTS],
+    ['volume', C.VOLUME_DEFAULTS],
+    ['mesh', C.MESH_DEFAULTS],
+    ['draw', C.DRAW_DEFAULTS],
+  ] as const
+  for (const [group, defaults] of configGroups) {
+    const target = model[group] as unknown as Record<string, unknown>
+    Object.assign(
+      target,
+      fillGroup(
+        group,
+        target,
+        defaults as unknown as Record<string, unknown>,
+        doc[group] as unknown as Record<string, unknown> | undefined,
+        fill,
+      ),
+    )
+  }
   C.normalizeSettings(model)
   Object.assign(
     model.interaction,
@@ -1047,35 +997,15 @@ export async function reconstructVolume(
         imgBuffer,
         v.name ?? 'volume',
       )
-      // Only override properties that are defined in the document
-      if (v.url !== undefined) base.url = v.url
-      if (v.colormap !== undefined) base.colormap = v.colormap
-      if (v.colormapNegative !== undefined)
-        base.colormapNegative = v.colormapNegative
-      if (v.isColormapInverted !== undefined)
-        base.isColormapInverted = v.isColormapInverted
-      if (v.isNearestInterpolation !== undefined)
-        base.isNearestInterpolation = v.isNearestInterpolation
-      if (v.atlasOutline !== undefined) base.atlasOutline = v.atlasOutline
-      if (v.isColormapAlphaKept !== undefined)
-        base.isColormapAlphaKept = v.isColormapAlphaKept
-      if (v.hiddenLabels !== undefined) base.hiddenLabels = v.hiddenLabels
-      if (v.selectedLabels !== undefined) base.selectedLabels = v.selectedLabels
-      if (v.opacity !== undefined) base.opacity = v.opacity
-      if (v.visible !== undefined) base.visible = v.visible
-      if (v.calMin !== undefined) base.calMin = v.calMin
-      if (v.calMax !== undefined) base.calMax = v.calMax
-      if (v.calMinNeg !== undefined) base.calMinNeg = v.calMinNeg
-      if (v.calMaxNeg !== undefined) base.calMaxNeg = v.calMaxNeg
-      if (v.colormapType !== undefined) base.colormapType = v.colormapType
-      if (v.isTransparentBelowCalMin !== undefined)
-        base.isTransparentBelowCalMin = v.isTransparentBelowCalMin
-      if (v.modulateAlpha !== undefined) base.modulateAlpha = v.modulateAlpha
-      if (v.isColorbarVisible !== undefined)
-        base.isColorbarVisible = v.isColorbarVisible
-      if (v.isLegendVisible !== undefined)
-        base.isLegendVisible = v.isLegendVisible
-      if (v.frame4D !== undefined) base.frame4D = v.frame4D
+      copyDefined(base, v, [
+        'url',
+        ...VOLUME_DISPLAY_KEYS,
+        'hiddenLabels',
+        'selectedLabels',
+        'visible',
+        'isLegendVisible',
+        'frame4D',
+      ])
       vol = await model.addVolume(base)
     } else if (v.url) {
       // Load from URL. Forward only the fields the document actually specifies
@@ -1120,25 +1050,11 @@ function embeddedMeshLayers(
   for (const docLayer of docLayers ?? []) {
     if (!docLayer.data) continue
     const values = new Float32Array(copyDocumentBytes(docLayer.data))
-    const layer = NVMeshLayers.createLayer(values, nVert, {
-      url: docLayer.url,
-      name: docLayer.name,
-      colormap: docLayer.colormap,
-      colormapNegative: docLayer.colormapNegative,
-      calMin: docLayer.calMin,
-      calMax: docLayer.calMax,
-      calMinNeg: docLayer.calMinNeg,
-      calMaxNeg: docLayer.calMaxNeg,
-      opacity: docLayer.opacity,
-      isColorbarVisible: docLayer.isColorbarVisible,
-      isColormapInverted: docLayer.isColormapInverted,
-      colormapType: docLayer.colormapType,
-      isTransparentBelowCalMin: docLayer.isTransparentBelowCalMin,
-      isAdditiveBlend: docLayer.isAdditiveBlend,
-      nFrame4D: docLayer.nFrame4D,
-      frame4D: docLayer.frame4D,
-      outlineWidth: docLayer.outlineWidth,
-    })
+    const layer = NVMeshLayers.createLayer(
+      values,
+      nVert,
+      pickKeys(docLayer, ['url', ...MESH_LAYER_DISPLAY_KEYS]),
+    )
     if (docLayer.colormapLabel) {
       layer.colormapLabel = {
         lut: new Uint8ClampedArray(
@@ -1187,17 +1103,11 @@ export async function reconstructMesh(
       const kind = m.kind ?? 'mesh'
       const meshOpts: Record<string, unknown> = {
         kind,
-        url: m.url,
-        name: m.name,
-        opacity: m.opacity,
-        visible: m.visible,
-        shaderType: m.shaderType,
-        sliceShaderType: m.sliceShaderType,
-        ambient: m.ambient,
-        specular: m.specular,
-        shininess: m.shininess,
-        color: m.color,
-        isColorbarVisible: m.isColorbarVisible,
+        ...pickKeys(m, [
+          ...MESH_DISPLAY_KEYS,
+          'visible',
+          ...MESH_MATERIAL_KEYS,
+        ]),
         // Unset after upgradeLegendFlags; keep createMesh's default.
         isLegendVisible: m.isLegendVisible ?? true,
         perVertexColors,
@@ -1262,17 +1172,12 @@ export async function reconstructMesh(
       // URL-referenced layers; see selectUrlMeshLayers.
       const isSavedLayers = m.layers?.every((l) => l.data) ?? false
       const mesh = await model.addMesh({
+        ...pickKeys(m, [
+          ...MESH_DISPLAY_KEYS,
+          'visible',
+          ...MESH_MATERIAL_KEYS,
+        ]),
         url: m.url,
-        name: m.name,
-        opacity: m.opacity,
-        visible: m.visible,
-        shaderType: m.shaderType,
-        sliceShaderType: m.sliceShaderType,
-        ambient: m.ambient,
-        specular: m.specular,
-        shininess: m.shininess,
-        color: m.color,
-        isColorbarVisible: m.isColorbarVisible,
         isLegendVisible: m.isLegendVisible ?? true,
         layers: isSavedLayers ? undefined : selectUrlMeshLayers(m.layers),
         tractOptions: m.tractOptions,

@@ -30,12 +30,15 @@ export function cloneNiftiHeader(
   hdr: NIFTI1 | NIFTI2,
   overrides?: Partial<NIFTI1 | NIFTI2>,
 ): NIFTI1 | NIFTI2 {
+  const dims = overrides?.dims ?? hdr.dims
+  const pixDims = overrides?.pixDims ?? hdr.pixDims
+  const affine = overrides?.affine ?? hdr.affine
   return {
     ...hdr,
     ...overrides,
-    dims: [...(overrides?.dims ?? hdr.dims)],
-    pixDims: [...(overrides?.pixDims ?? hdr.pixDims)],
-    affine: (overrides?.affine ?? hdr.affine).map((row) => [...row]),
+    ...(dims ? { dims: [...dims] } : {}),
+    ...(pixDims ? { pixDims: [...pixDims] } : {}),
+    ...(affine ? { affine: affine.map((row) => [...row]) } : {}),
   } as NIFTI1 | NIFTI2
 }
 

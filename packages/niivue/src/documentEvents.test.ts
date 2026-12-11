@@ -6,6 +6,7 @@ import {
   snapshotSettings,
 } from './documentEvents'
 import NiiVue from './index'
+import NVModel from './NVModel'
 
 const empty = (): SettingsSnapshot => ({
   scene: {},
@@ -149,5 +150,53 @@ describe('snapshotSettings', () => {
     model.ui.graph.lineWidth = 5
     expect(snap.scene.crosshairPos).toEqual([0.25, 0.5, 0.75])
     expect(snap.ui.graph).toEqual({ lineWidth: 1 })
+  })
+})
+
+describe('NVModel flat options', () => {
+  test('maps renamed, prefixed, unprefixed, nested, and normalized flat options', () => {
+    const model = new NVModel({
+      tileMargin: 8,
+      layoutInset: [10, 20, 30, 40],
+      isRadiological: true,
+      sliceAlignment: 'image',
+      rotation2D: 90,
+      crosshairWidth: 4,
+      graphLineWidth: 3,
+      graphAutoResetView: false,
+      volumeMatcap: 'cortex',
+      volumeIllumination: 0.7,
+      volumeCinematic: { exposure: 1.5, shadow: 0.4 },
+      meshXRay: 0.3,
+      meshCrosscutWidth: 5,
+      drawPenValue: 4,
+      drawIsEnabled: true,
+      primaryDragMode: 2,
+      isSnapToVoxelCenters: true,
+      annotationIsEnabled: true,
+      annotationAreaIsGeometric: true,
+      annotationTool: 'ellipse',
+    })
+    expect(model.layout.margin).toBe(8)
+    expect(model.layout.inset).toEqual([10, 20, 30, 40])
+    expect(model.layout.isRadiological).toBe(true)
+    expect(model.layout.sliceAlignment).toBe('image')
+    expect(model.layout.rotation2D).toBe(90)
+    expect(model.ui.crosshairWidth).toBe(4)
+    expect(model.ui.graph.lineWidth).toBe(3)
+    expect(model.ui.graph.autoResetView).toBe(false)
+    expect(model.volume.matcap).toBe('cortex')
+    expect(model.volume.illumination).toBe(0.7)
+    expect(model.volume.cinematic.exposure).toBe(1.5)
+    expect(model.volume.cinematic.shadow).toBe(0.4)
+    expect(model.mesh.xRay).toBe(0.3)
+    expect(model.mesh.crosscutWidth).toBe(5)
+    expect(model.draw.penValue).toBe(4)
+    expect(model.draw.isEnabled).toBe(true)
+    expect(model.interaction.primaryDragMode).toBe(2)
+    expect(model.interaction.isSnapToVoxelCenters).toBe(true)
+    expect(model.annotation.isEnabled).toBe(true)
+    expect(model.annotation.isAreaGeometric).toBe(true)
+    expect(model.annotation.tool).toBe('ellipse')
   })
 })

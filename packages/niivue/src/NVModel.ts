@@ -1,5 +1,6 @@
 import { mat4, vec2, vec3, vec4 } from 'gl-matrix'
 import * as NVCmaps from '@/cmap/NVCmaps'
+import { changePropertyName } from '@/documentEvents'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVMesh from '@/mesh/NVMesh'
@@ -199,380 +200,58 @@ export default class NVModel {
       isClipPlaneCutaway: options.isClipPlaneCutaway ?? sd.isClipPlaneCutaway,
       clipPlaneOverlay: options.clipPlaneOverlay ?? sd.clipPlaneOverlay,
     }
-    // Layout — flat options mapped to layout group
-    this.layout = {
-      ...NVConstants.LAYOUT_DEFAULTS,
-      // Its own array: the defaults are shared by every instance.
-      inset: [...NVConstants.LAYOUT_DEFAULTS.inset],
-      ...(options.sliceType !== undefined && { sliceType: options.sliceType }),
-      ...(options.mosaicString !== undefined && {
-        mosaicString: options.mosaicString,
-      }),
-      ...(options.showRender !== undefined && {
-        showRender: options.showRender,
-      }),
-      ...(options.multiplanarType !== undefined && {
-        multiplanarType: options.multiplanarType,
-      }),
-      ...(options.heroFraction !== undefined && {
-        heroFraction: options.heroFraction,
-      }),
-      ...(options.heroSliceType !== undefined && {
-        heroSliceType: options.heroSliceType,
-      }),
-      ...(options.isEqualSize !== undefined && {
-        isEqualSize: options.isEqualSize,
-      }),
-      ...(options.isMosaicCentered !== undefined && {
-        isMosaicCentered: options.isMosaicCentered,
-      }),
-      ...(options.tileMargin !== undefined && { margin: options.tileMargin }),
-      ...(options.layoutInset !== undefined && {
-        inset: NVConstants.normalizeInset(options.layoutInset),
-      }),
-      ...(options.isRadiological !== undefined && {
-        isRadiological: options.isRadiological,
-      }),
-      ...(options.isSagittalNoseLeft !== undefined && {
-        isSagittalNoseLeft: options.isSagittalNoseLeft,
-      }),
-      ...(options.sliceAlignment !== undefined && {
-        sliceAlignment: NVConstants.normalizeSliceAlignment(
-          options.sliceAlignment,
+    const flatOpts = options as Record<string, unknown>
+    const applyGroup = <T extends object>(
+      group: string,
+      defaults: T,
+      transforms?: Partial<Record<keyof T, (v: unknown) => unknown>>,
+    ): T => {
+      const out = { ...defaults } as Record<string, unknown>
+      for (const key of Object.keys(defaults)) {
+        const defVal = out[key]
+        if (Array.isArray(defVal)) out[key] = [...defVal]
+        const raw = flatOpts[changePropertyName(group, key)]
+        if (raw !== undefined) {
+          const fn = transforms?.[key as keyof T]
+          out[key] = fn ? fn(raw) : raw
+        }
+      }
+      return out as T
+    }
+    this.layout = applyGroup('layout', NVConstants.LAYOUT_DEFAULTS, {
+      inset: (v) =>
+        NVConstants.normalizeInset(
+          v as Parameters<typeof NVConstants.normalizeInset>[0],
         ),
-      }),
-      ...(options.rotation2D !== undefined && {
-        rotation2D: NVConstants.normalizeRotation2D(options.rotation2D),
-      }),
-      ...(options.isFlipped2DHorizontal !== undefined && {
-        isFlipped2DHorizontal: options.isFlipped2DHorizontal,
-      }),
-      ...(options.isFlipped2DVertical !== undefined && {
-        isFlipped2DVertical: options.isFlipped2DVertical,
-      }),
-      ...(options.isSingleViewFillCanvas !== undefined && {
-        isSingleViewFillCanvas: options.isSingleViewFillCanvas,
-      }),
-      ...(options.customLayout !== undefined && {
-        customLayout: options.customLayout ?? null,
-      }),
-    }
-    // UI — flat options mapped to ui group
+      sliceAlignment: (v) =>
+        NVConstants.normalizeSliceAlignment(
+          v as Parameters<typeof NVConstants.normalizeSliceAlignment>[0],
+        ),
+      rotation2D: (v) =>
+        NVConstants.normalizeRotation2D(
+          v as Parameters<typeof NVConstants.normalizeRotation2D>[0],
+        ),
+      customLayout: (v) => v ?? null,
+    })
     this.ui = {
-      ...NVConstants.UI_DEFAULTS,
-      ...(options.isColorbarVisible !== undefined && {
-        isColorbarVisible: options.isColorbarVisible,
-      }),
-      ...(options.isOrientCubeVisible !== undefined && {
-        isOrientCubeVisible: options.isOrientCubeVisible,
-      }),
-      ...(options.isOrientationTextVisible !== undefined && {
-        isOrientationTextVisible: options.isOrientationTextVisible,
-      }),
-      ...(options.orientationTextPosition !== undefined && {
-        orientationTextPosition: options.orientationTextPosition,
-      }),
-      ...(options.is3DCrosshairVisible !== undefined && {
-        is3DCrosshairVisible: options.is3DCrosshairVisible,
-      }),
-      ...(options.isGraphVisible !== undefined && {
-        isGraphVisible: options.isGraphVisible,
-      }),
-      ...(options.isRulerVisible !== undefined && {
-        isRulerVisible: options.isRulerVisible,
-      }),
-      ...(options.isCrossLinesVisible !== undefined && {
-        isCrossLinesVisible: options.isCrossLinesVisible,
-      }),
-      ...(options.isLegendVisible !== undefined && {
-        isLegendVisible: options.isLegendVisible,
-      }),
-      ...(options.isMeasureUnitsVisible !== undefined && {
-        isMeasureUnitsVisible: options.isMeasureUnitsVisible,
-      }),
-      ...(options.isThumbnailVisible !== undefined && {
-        isThumbnailVisible: options.isThumbnailVisible,
-      }),
-      ...(options.thumbnailUrl !== undefined && {
-        thumbnailUrl: options.thumbnailUrl,
-      }),
-      ...(options.placeholderText !== undefined && {
-        placeholderText: options.placeholderText,
-      }),
-      ...(options.crosshairColor !== undefined && {
-        crosshairColor: options.crosshairColor,
-      }),
-      ...(options.crosshairColorPerAxis !== undefined && {
-        crosshairColorPerAxis: options.crosshairColorPerAxis,
-      }),
-      ...(options.crosshairGap !== undefined && {
-        crosshairGap: options.crosshairGap,
-      }),
-      ...(options.crosshairWidth !== undefined && {
-        crosshairWidth: options.crosshairWidth,
-      }),
-      ...(options.sliceCompassSize !== undefined && {
-        sliceCompassSize: options.sliceCompassSize,
-      }),
-      ...(options.fontColor !== undefined && { fontColor: options.fontColor }),
-      ...(options.fontScale !== undefined && { fontScale: options.fontScale }),
-      ...(options.fontMinSize !== undefined && {
-        fontMinSize: options.fontMinSize,
-      }),
-      ...(options.selectionBoxColor !== undefined && {
-        selectionBoxColor: options.selectionBoxColor,
-      }),
-      ...(options.measureLineColor !== undefined && {
-        measureLineColor: options.measureLineColor,
-      }),
-      ...(options.measureTextColor !== undefined && {
-        measureTextColor: options.measureTextColor,
-      }),
-      ...(options.rulerWidth !== undefined && {
-        rulerWidth: options.rulerWidth,
-      }),
-      ...(options.rulerTickWidth !== undefined && {
-        rulerTickWidth: options.rulerTickWidth,
-      }),
-      ...(options.rulerTickLength !== undefined && {
-        rulerTickLength: options.rulerTickLength,
-      }),
-      ...(options.rulerTickGap !== undefined && {
-        rulerTickGap: options.rulerTickGap,
-      }),
-      ...(options.rulerLabelStyle !== undefined && {
-        rulerLabelStyle: options.rulerLabelStyle,
-      }),
-      ...(options.rulerFontSize !== undefined && {
-        rulerFontSize: options.rulerFontSize,
-      }),
-      ...(options.rulerUnits !== undefined && {
-        rulerUnits: options.rulerUnits,
-      }),
-      // Always a copy: the setters write into it, and UI_DEFAULTS.graph is shared.
-      graph: {
-        ...NVConstants.UI_DEFAULTS.graph,
-        ...(options.graphNormalizeValues !== undefined && {
-          normalizeValues: options.graphNormalizeValues,
-        }),
-        ...(options.graphIsRangeCalMinMax !== undefined && {
-          isRangeCalMinMax: options.graphIsRangeCalMinMax,
-        }),
-        ...(options.graphShowVolumeTimecourse !== undefined && {
-          showVolumeTimecourse: options.graphShowVolumeTimecourse,
-        }),
-        ...(options.graphLineWidth !== undefined && {
-          lineWidth: options.graphLineWidth,
-        }),
-        ...(options.graphLineAlpha !== undefined && {
-          lineAlpha: options.graphLineAlpha,
-        }),
-        ...(options.graphAutoResetView !== undefined && {
-          autoResetView: options.graphAutoResetView,
-        }),
-      },
+      ...applyGroup('ui', NVConstants.UI_DEFAULTS),
+      graph: applyGroup('graph', NVConstants.UI_DEFAULTS.graph),
     }
-    // Volume — flat options mapped to volume group
     this.volume = {
-      ...NVConstants.VOLUME_DEFAULTS,
-      ...(options.volumeIllumination !== undefined && {
-        illumination: options.volumeIllumination,
-      }),
-      ...(options.volumeOutlineWidth !== undefined && {
-        outlineWidth: options.volumeOutlineWidth,
-      }),
-      ...(options.volumeAlphaShader !== undefined && {
-        alphaShader: options.volumeAlphaShader,
-      }),
-      ...(options.volumeIsBackgroundMasking !== undefined && {
-        isBackgroundMasking: options.volumeIsBackgroundMasking,
-      }),
-      ...(options.volumeIsAlphaClipDark !== undefined && {
-        isAlphaClipDark: options.volumeIsAlphaClipDark,
-      }),
-      ...(options.volumeIsColormapAlphaOn2D !== undefined && {
-        isColormapAlphaOn2D: options.volumeIsColormapAlphaOn2D,
-      }),
-      ...(options.volumeIsChannelStack !== undefined && {
-        isChannelStack: options.volumeIsChannelStack,
-      }),
-      ...(options.volumeIsNearestInterpolation !== undefined && {
-        isNearestInterpolation: options.volumeIsNearestInterpolation,
-      }),
-      ...(options.volumeIsV1SliceShader !== undefined && {
-        isV1SliceShader: options.volumeIsV1SliceShader,
-      }),
-      ...(options.volumeOverlayAlphaBlend !== undefined && {
-        overlayAlphaBlend: options.volumeOverlayAlphaBlend,
-      }),
-      ...(options.volumeOverlayColorBlend !== undefined && {
-        overlayColorBlend: options.volumeOverlayColorBlend,
-      }),
-      ...(options.volumeMatcap !== undefined && {
-        matcap: options.volumeMatcap,
-      }),
-      ...(options.volumePaqdUniforms !== undefined && {
-        paqdUniforms: options.volumePaqdUniforms,
-      }),
-      ...(options.volumeTransmittanceCutoff !== undefined && {
-        transmittanceCutoff: options.volumeTransmittanceCutoff,
-      }),
-      ...(options.volumeRenderMode !== undefined && {
-        renderMode: options.volumeRenderMode,
-      }),
-      ...(options.volumeLayerGradientMode !== undefined && {
-        layerGradientMode: options.volumeLayerGradientMode,
-      }),
-      ...(options.volumeSampleRate !== undefined && {
-        sampleRate: options.volumeSampleRate,
-      }),
-      ...(options.volumeIsOverlayOpacityCorrected !== undefined && {
-        isOverlayOpacityCorrected: options.volumeIsOverlayOpacityCorrected,
-      }),
-      ...(options.volumeIsCubicInterpolation !== undefined && {
-        isCubicInterpolation: options.volumeIsCubicInterpolation,
-      }),
-      ...(options.volumeLodBrightnessCompensation !== undefined && {
-        lodBrightnessCompensation: options.volumeLodBrightnessCompensation,
-      }),
-      ...(options.volumeLodOpacityCompensation !== undefined && {
-        lodOpacityCompensation: options.volumeLodOpacityCompensation,
-      }),
-      ...(options.volumeGradientOpacity !== undefined && {
-        gradientOpacity: options.volumeGradientOpacity,
-      }),
-      ...(options.volumeSilhouette !== undefined && {
-        silhouette: options.volumeSilhouette,
-      }),
-      // A copy: setters replace it, but never alias the defaults constant.
+      ...applyGroup('volume', NVConstants.VOLUME_DEFAULTS),
       cinematic: NVConstants.clampCinematicOptions(
         options.volumeCinematic ?? {},
       ),
     }
-    // Mesh — flat options mapped to mesh group
-    this.mesh = {
-      ...NVConstants.MESH_DEFAULTS,
-      ...(options.meshXRay !== undefined && { xRay: options.meshXRay }),
-      ...(options.meshThicknessOn2D !== undefined && {
-        thicknessOn2D: options.meshThicknessOn2D,
-      }),
-      ...(options.meshCrosscutWidth !== undefined && {
-        crosscutWidth: NVConstants.clampCrosscutWidth(
-          options.meshCrosscutWidth,
-        ),
-      }),
-    }
-    // Draw — flat options mapped to draw group
-    this.draw = {
-      ...NVConstants.DRAW_DEFAULTS,
-      ...(options.drawIsEnabled !== undefined && {
-        isEnabled: options.drawIsEnabled,
-      }),
-      ...(options.drawPenValue !== undefined && {
-        penValue: options.drawPenValue,
-      }),
-      ...(options.drawPenSize !== undefined && {
-        penSize: options.drawPenSize,
-      }),
-      ...(options.drawIsFillOverwriting !== undefined && {
-        isFillOverwriting: options.drawIsFillOverwriting,
-      }),
-      ...(options.drawOpacity !== undefined && {
-        opacity: options.drawOpacity,
-      }),
-      ...(options.drawRimOpacity !== undefined && {
-        rimOpacity: options.drawRimOpacity,
-      }),
-      ...(options.drawRimWidth !== undefined && {
-        rimWidth: options.drawRimWidth,
-      }),
-      ...(options.drawColormap !== undefined && {
-        colormap: options.drawColormap,
-      }),
-    }
-    // Interaction — flat options mapped to interaction group
-    this.interaction = {
-      ...NVConstants.INTERACTION_DEFAULTS,
-      ...(options.primaryDragMode !== undefined && {
-        primaryDragMode: options.primaryDragMode,
-      }),
-      ...(options.secondaryDragMode !== undefined && {
-        secondaryDragMode: options.secondaryDragMode,
-      }),
-      ...(options.isSnapToVoxelCenters !== undefined && {
-        isSnapToVoxelCenters: options.isSnapToVoxelCenters,
-      }),
-      ...(options.isYoked3DTo2DZoom !== undefined && {
-        isYoked3DTo2DZoom: options.isYoked3DTo2DZoom,
-      }),
-      ...(options.isViewModeHotKeyEnabled !== undefined && {
-        isViewModeHotKeyEnabled: options.isViewModeHotKeyEnabled,
-      }),
-      ...(options.isLegendToggleEnabled !== undefined && {
-        isLegendToggleEnabled: options.isLegendToggleEnabled,
-      }),
-      ...(options.renderDragMode !== undefined && {
-        renderDragMode: options.renderDragMode,
-      }),
-      ...(options.wheelZoomAnchor !== undefined && {
-        wheelZoomAnchor: options.wheelZoomAnchor,
-      }),
-      ...(options.isPanFollowingCrosshair !== undefined && {
-        isPanFollowingCrosshair: options.isPanFollowingCrosshair,
-      }),
-      ...(options.windowingStep !== undefined && {
-        windowingStep: options.windowingStep,
-      }),
-      ...(options.isWindowingUpperBoundOnly !== undefined && {
-        isWindowingUpperBoundOnly: options.isWindowingUpperBoundOnly,
-      }),
-    }
-    // Annotation — flat options mapped to annotation group
-    this.annotation = {
-      ...NVConstants.ANNOTATION_DEFAULTS,
-      ...(options.annotationIsEnabled !== undefined && {
-        isEnabled: options.annotationIsEnabled,
-      }),
-      ...(options.annotationActiveLabel !== undefined && {
-        activeLabel: options.annotationActiveLabel,
-      }),
-      ...(options.annotationActiveGroup !== undefined && {
-        activeGroup: options.annotationActiveGroup,
-      }),
-      ...(options.annotationBrushRadius !== undefined && {
-        brushRadius: options.annotationBrushRadius,
-      }),
-      ...(options.annotationIsClickToPlace !== undefined && {
-        isClickToPlace: options.annotationIsClickToPlace,
-      }),
-      ...(options.annotationIsDrawnFromCenter !== undefined && {
-        isDrawnFromCenter: options.annotationIsDrawnFromCenter,
-      }),
-      ...(options.annotationIsHandleGrab !== undefined && {
-        isHandleGrab: options.annotationIsHandleGrab,
-      }),
-      ...(options.annotationPressMode !== undefined && {
-        pressMode: options.annotationPressMode,
-      }),
-      ...(options.annotationMergedGroups !== undefined && {
-        mergedGroups: options.annotationMergedGroups,
-      }),
-      ...(options.annotationAreaIsGeometric !== undefined && {
-        isAreaGeometric: options.annotationAreaIsGeometric,
-      }),
-      ...(options.annotationIsErasing !== undefined && {
-        isErasing: options.annotationIsErasing,
-      }),
-      ...(options.annotationTool !== undefined && {
-        tool: options.annotationTool,
-      }),
-      ...(options.annotationStyle !== undefined && {
-        style: options.annotationStyle,
-      }),
-      ...(options.annotationIsVisibleIn3D !== undefined && {
-        isVisibleIn3D: options.annotationIsVisibleIn3D,
-      }),
-    }
+    this.mesh = applyGroup('mesh', NVConstants.MESH_DEFAULTS, {
+      crosscutWidth: (v) => NVConstants.clampCrosscutWidth(v as number),
+    })
+    this.draw = applyGroup('draw', NVConstants.DRAW_DEFAULTS)
+    this.interaction = applyGroup(
+      'interaction',
+      NVConstants.INTERACTION_DEFAULTS,
+    )
+    this.annotation = applyGroup('annotation', NVConstants.ANNOTATION_DEFAULTS)
     NVConstants.normalizeSettings(this)
     this.drawingVolume = null
     this.annotations = []

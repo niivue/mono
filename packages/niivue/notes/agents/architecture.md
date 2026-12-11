@@ -39,7 +39,7 @@ unit-tested under the Bun harness.)
 | `NVTypes.ts` | TypeScript interfaces (`NVImage`, `NVMesh`, config group types, `NiiVueOptions`) |
 | `NVConstants.ts` | Runtime constants/enums + group defaults (`LAYOUT_DEFAULTS`, `UI_DEFAULTS`, etc.) |
 | `NVDocument.ts` | Document save/load (NVD format, `NVD_DOCUMENT_VERSION`, CBOR-encoded) |
-| `control/viewBoth.ts`, `viewSingle.ts`, `viewLifecycle.ts` | View lifecycle (attach, recreate, reinitialize) |
+| `control/viewBoth.ts`, `viewWebGL2.ts`, `viewWebGPU.ts`, `viewLifecycle.ts` | View lifecycle (attach, recreate, reinitialize) |
 | `control/interactions.ts` | Event handling (mouse, keyboard, drag-drop, resize) |
 | `control/dragModes.ts` | Drag mode handlers — contrast, measurement, angle, pan, windowing |
 | `view/NVSliceLayout.ts` | Slice layout engine — mosaic, hero, multiplanar tile computation |

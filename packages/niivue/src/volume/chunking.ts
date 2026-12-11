@@ -413,8 +413,8 @@ export function chunksCrossingSlice(
  * is geometric. Mapping the TRUE owned box makes two neighbours evaluate the
  * same level coordinate at their shared face, so the content lines up.
  *
- * Shared by every consumer of the remap (both backends' `chunkUniformsFor` and
- * `chunkSampleTransform`) so the two backends cannot drift apart.
+ * Both backends reach it through `chunkSampleTransform`, so they cannot drift
+ * apart.
  */
 export function chunkOwnedTexBox(
   plan: ChunkPlan,

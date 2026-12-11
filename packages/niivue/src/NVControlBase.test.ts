@@ -319,23 +319,23 @@ describe('setVolumeAffine and the qform', () => {
     const nv = new NiiVue()
     await nv.loadVolumes([{ url: qformFile(1) }])
     await nv.setVolumeAffine(0, [
-      [1, 0.3, 0, 0],
-      [0, 1, 0, 0],
+      [1, 0.6, 0, 0],
+      [0, 0.8, 0, 0],
       [0, 0, 1, 0],
       [0, 0, 0, 1],
     ])
     expect(await savedCodes(nv)).toEqual([1, 1])
     const qform = await savedQform(nv)
     // nearest rotation of the column-normalized matrix (numpy SVD: U @ Vt)
-    expect(qform?.[0][1]).toBeCloseTo(0.145213, 5)
-    expect(qform?.[1][0]).toBeCloseTo(-0.145213, 5)
+    expect(qform?.[0][1]).toBeCloseTo(0.316228, 5)
+    expect(qform?.[1][0]).toBeCloseTo(-0.316228, 5)
   })
 
   test('a rescaled volume is saved without a qform', async () => {
     const nv = new NiiVue()
     await nv.loadVolumes([{ url: qformFile(1) }])
     await nv.setVolumeAffine(0, [
-      [2, 0, 0, 0],
+      [2, 0.3, 0, 0],
       [0, 1, 0, 0],
       [0, 0, 1, 0],
       [0, 0, 0, 1],

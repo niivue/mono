@@ -98,8 +98,8 @@ export function deg2rad(deg: number): number {
  * The NIfTI qform (quaternion, offset, qfac) for `affine`, a port of nifti_clib
  * nifti_mat44_to_quatern. A qform holds only a rotation of voxels of size
  * `pixDims[1..3]`: a sheared affine gets its nearest rotation (as nifti_clib,
- * nibabel and dcm2niix store it), and null means the axes are orthogonal but
- * the voxel size no longer matches pixDims.
+ * nibabel and dcm2niix store it), and null means a column norm (voxel size, as
+ * nibabel and nifti_clib measure it) no longer matches pixDims.
  */
 export function affineToQform(
   affine: number[][],
@@ -117,7 +117,10 @@ export function affineToQform(
   const tol = 1e-4
   const col = [0, 1, 2].map((j) => [0, 1, 2].map((i) => affine[i][j]))
   const norm = col.map((c) => Math.hypot(c[0], c[1], c[2]))
-  if (norm.some((n) => !(n > 0))) return null
+  if (
+    norm.some((n, j) => !(Math.abs(n - pixDims[j + 1]) <= tol * pixDims[j + 1]))
+  )
+    return null
   for (let j = 0; j < 3; j++) col[j] = col[j].map((v) => v / norm[j])
   const dot = (a: number[], b: number[]) =>
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -141,10 +144,7 @@ export function affineToQform(
       if (change < 1e-10) break
     }
     for (let j = 0; j < 3; j++) col[j] = [m[3 * j], m[3 * j + 1], m[3 * j + 2]]
-  } else if (
-    norm.some((n, j) => Math.abs(n - pixDims[j + 1]) > tol * pixDims[j + 1])
-  )
-    return null
+  }
   const [x, y, z] = col
   const det =
     x[0] * (y[1] * z[2] - y[2] * z[1]) -

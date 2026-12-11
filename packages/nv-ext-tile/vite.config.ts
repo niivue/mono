@@ -35,7 +35,7 @@ export default defineConfig({
   plugins: [
     dts({
       tsconfigPath: './tsconfig.json',
-      exclude: ['src/**/*.test.ts', 'src/testing/**'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.testWorker.ts', 'src/testing/**'],
     }),
   ],
   worker,

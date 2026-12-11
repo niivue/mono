@@ -1,0 +1,10 @@
+name: Setup Bun
+description: Bun at the .bun-version pin, then bun install --frozen-lockfile. Run after actions/checkout.
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: .bun-version
+    - run: bun install --frozen-lockfile
+      shell: bash

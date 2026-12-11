@@ -5,16 +5,14 @@
 import type { UIKitBackendHandle } from '../hook'
 import type { MagnifierLayout } from '../magnifier'
 import { WGSL_LENS } from './shaders'
-import { overlayPipeline } from './wgpuUtil'
+import { type TexturedQuadPipeline, texturedQuadPipeline } from './wgpuUtil'
 
 type WebGPUHandle = Extract<UIKitBackendHandle, { backend: 'webgpu' }>
 
 export class WgpuLensRenderer {
   private device: GPUDevice | null = null
-  private pipeline: GPURenderPipeline | null = null
-  private bindLayout: GPUBindGroupLayout | null = null
+  private quad: TexturedQuadPipeline | null = null
   private uniformBuffer: GPUBuffer | null = null
-  private sampler: GPUSampler | null = null
   private bindGroup: GPUBindGroup | null = null
   private boundTexture: GPUTexture | null = null
   private key = ''
@@ -23,30 +21,18 @@ export class WgpuLensRenderer {
   private ensurePipeline(handle: WebGPUHandle): void {
     const { device, colorFormat, sampleCount, depthFormat } = handle
     const key = `${colorFormat}|${sampleCount}|${depthFormat ?? 'none'}`
-    if (this.device === device && this.pipeline && this.key === key) return
+    if (this.device === device && this.quad && this.key === key) return
     if (this.device && this.device !== device) this.destroy()
     this.device = device
     this.key = key
-    this.sampler ??= device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-    })
     this.uniformBuffer ??= device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT
-    this.bindLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: both, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-      ],
-    })
-    this.pipeline = overlayPipeline(
+    this.quad = texturedQuadPipeline(
       device,
-      device.createShaderModule({ code: WGSL_LENS }),
-      this.bindLayout,
+      WGSL_LENS,
+      GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
       colorFormat,
       sampleCount,
       depthFormat,
@@ -68,20 +54,15 @@ export class WgpuLensRenderer {
     // After the capture: the handle now describes the continuation pass.
     this.ensurePipeline(handle)
     const { device } = handle
-    if (
-      !this.pipeline ||
-      !this.bindLayout ||
-      !this.uniformBuffer ||
-      !this.sampler
-    )
-      return
+    const quad = this.quad
+    if (!quad || !this.uniformBuffer) return
     if (!this.bindGroup || this.boundTexture !== scene) {
       this.bindGroup = device.createBindGroup({
-        layout: this.bindLayout,
+        layout: quad.bindLayout,
         entries: [
           { binding: 0, resource: { buffer: this.uniformBuffer } },
           { binding: 1, resource: scene.createView() },
-          { binding: 2, resource: this.sampler },
+          { binding: 2, resource: quad.sampler },
         ],
       })
       this.boundTexture = scene
@@ -93,7 +74,7 @@ export class WgpuLensRenderer {
     u.set([layout.centerX, layout.centerY, layout.radius, layout.zoom], 8)
     u.set(fill.slice(0, 4), 12)
     device.queue.writeBuffer(this.uniformBuffer, 0, u)
-    handle.pass.setPipeline(this.pipeline)
+    handle.pass.setPipeline(quad.pipeline)
     handle.pass.setBindGroup(0, this.bindGroup)
     handle.pass.draw(4)
   }
@@ -101,10 +82,8 @@ export class WgpuLensRenderer {
   destroy(): void {
     this.uniformBuffer?.destroy()
     this.device = null
-    this.pipeline = null
-    this.bindLayout = null
+    this.quad = null
     this.uniformBuffer = null
-    this.sampler = null
     this.bindGroup = null
     this.boundTexture = null
   }

@@ -462,17 +462,16 @@ for (const file of ['flat.nii', 'truncated.nii']) {
   await result.page.close()
 }
 
-// A datatype NiiVue refuses outright never becomes a volume, so it cannot reach
-// the metadata path — but it must not be reported as a damaged file either.
+// Complex NIfTI loads as its real part (niivue c1bfa36cd), like any volume.
 result = await preview(documentURL(base, 'complex.nii'), 'complex.nii')
 check(
-  'complex data is unsupported, not unreadable',
-  result.message?.code === 'unsupported',
-  result.message?.code,
+  'complex data loads as its real part',
+  result.message?.stage === 'loaded',
+  result.message?.code ?? result.message?.stage,
 )
 check(
-  'complex data still shows a panel',
-  await result.page.locator('#fallback').isVisible(),
+  'complex data hides the fallback',
+  await result.page.locator('#fallback').isHidden(),
 )
 await result.page.close()
 

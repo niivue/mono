@@ -226,6 +226,7 @@
       "devDependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
         "@niivue/dev-images": "workspace:*",
+        "@niivue/dev-tooling": "workspace:*",
         "@playwright/test": "1.64.1",
         "@types/bun": "^1.4.0",
         "@types/earcut": "^3.0.0",
@@ -305,6 +306,7 @@
       },
       "devDependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+        "@niivue/dev-tooling": "workspace:*",
         "@niivue/niivue": "workspace:*",
         "@playwright/test": "1.64.1",
         "@types/bun": "^1.4.0",

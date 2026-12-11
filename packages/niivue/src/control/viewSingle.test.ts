@@ -165,4 +165,26 @@ test('a failed attach leaves the canvas unregistered', async () => {
   ).rejects.toThrow('no context')
   if (!hadDocument) Reflect.deleteProperty(globalThis, 'document')
   expect(getCanvasInstances(canvas)?.size ?? 0).toBe(0)
+
+  // A failure after init (an overlay throwing on the first resize) too.
+  let destroyed = false
+  class ThrowingResizeView extends FakeView {
+    resize() {
+      throw new Error('resize')
+    }
+    destroy() {
+      destroyed = true
+    }
+  }
+  const late = fakeCtrl(canvas)
+  await expect(
+    singleBackendLifecycle(
+      'webgl2',
+      ThrowingResizeView as unknown as typeof NVViewGL,
+    ).attachToCanvas(late, canvas),
+  ).rejects.toThrow('resize')
+  expect(destroyed).toBe(true)
+  expect(late.view).toBeNull()
+  expect(late.resizeObserver).toBeNull()
+  expect(getCanvasInstances(canvas)?.size ?? 0).toBe(0)
 })

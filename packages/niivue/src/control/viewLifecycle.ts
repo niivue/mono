@@ -240,16 +240,38 @@ export function createViewLifecycle(
     }
 
     ctrl.view = view
-    ctrl._wireViewHooks()
-    if (ctrl.opts.thumbnail) {
-      ctrl.model.ui.isThumbnailVisible = true
-      ctrl.model.ui.thumbnailUrl = ctrl.opts.thumbnail as string
-      await loadThumbnailSafely(view, ctrl.model.ui.thumbnailUrl)
+    try {
+      ctrl._wireViewHooks()
+      if (ctrl.opts.thumbnail) {
+        ctrl.model.ui.isThumbnailVisible = true
+        ctrl.model.ui.thumbnailUrl = ctrl.opts.thumbnail as string
+        await loadThumbnailSafely(view, ctrl.model.ui.thumbnailUrl)
+      }
+      if (ctrl.opts.isInteractionEnabled !== false) initInteraction(ctrl)
+      if (ctrl.opts.isInteractionEnabled !== false) setupDragAndDrop(ctrl)
+      setupResizeHandler(ctrl)
+      view.resize()
+    } catch (error) {
+      // E.g. an overlay throwing on the first resize: tear down so a retry
+      // starts clean and later controllers do not see a shared canvas.
+      removeInteractionListeners(ctrl)
+      ctrl.resizeObserver?.disconnect()
+      ctrl.resizeObserver = null
+      ctrl._dprMediaQuery?.mql.removeEventListener(
+        'change',
+        ctrl._dprMediaQuery.handler,
+      )
+      ctrl._dprMediaQuery = null
+      try {
+        view.destroy()
+      } catch {
+        // keep the original error
+      }
+      ctrl.view = null
+      unregister(ctrl)
+      if (!onlyBackend) ctrl.opts.backend = requestedBackend
+      throw error
     }
-    if (ctrl.opts.isInteractionEnabled !== false) initInteraction(ctrl)
-    if (ctrl.opts.isInteractionEnabled !== false) setupDragAndDrop(ctrl)
-    setupResizeHandler(ctrl)
-    view.resize()
     ctrl.emit('viewAttached', {
       canvas: ctrl.canvas as HTMLCanvasElement,
       backend: attachedBackend,

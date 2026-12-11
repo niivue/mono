@@ -130,10 +130,6 @@ export class UIKitTextInputOverlay extends UIKitLineFieldOverlay<
     this.update(id, patch)
   }
 
-  setEnabled(id: string, enabled: boolean): void {
-    this.updateTextInput(id, { enabled })
-  }
-
   /** The input with keyboard focus (being edited), if any. */
   get focusedInput(): string | null {
     return this.focusedId

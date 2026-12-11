@@ -235,6 +235,10 @@ export abstract class UIKitFieldOverlay<
     })
   }
 
+  setEnabled(id: string, enabled: boolean): void {
+    this.update(id, { enabled } as Partial<Omit<S, 'id'>>)
+  }
+
   /** Patch one field's spec. The committed value is kept unless the patch sets `value`. */
   protected update(id: string, patch: Partial<Omit<S, 'id'>>): void {
     const entry = this.entries.get(id)

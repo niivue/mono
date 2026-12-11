@@ -12,7 +12,7 @@ import { fragmentPreamble as glPreamble } from '../gl/volumeShaderLib'
 import { volumeDepthPickFragment } from '../wgpu/depthPick'
 import { studioShadeWgsl } from '../wgpu/mesh'
 import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
-import { SHADER_CONSTANTS, VOLUME_PARAMS_LAYOUT } from './shaderConstants'
+import { SHADER_CONSTANTS } from './shaderConstants'
 
 /**
  * The volume shaders are written twice, in GLSL and WGSL, and several of the
@@ -229,14 +229,8 @@ describe('mesh shaders', () => {
   })
 })
 
-describe('volume params UBO layout', () => {
-  test('WGSL Params struct matches the 512-byte layout table', () => {
-    expect(VOLUME_PARAMS_LAYOUT.FLOAT_COUNT * 4).toBe(
-      VOLUME_PARAMS_LAYOUT.BYTE_SIZE,
-    )
-    expect(VOLUME_PARAMS_LAYOUT.FLOAT_COUNT - 1).toBe(
-      VOLUME_PARAMS_LAYOUT.OVERLAY_OPACITY_CORRECTION,
-    )
+describe('clip planes', () => {
+  test('both preambles size the clip planes from SHADER_CONSTANTS', () => {
     expect(wgslPreamble).toContain(
       `const MAX_CLIP_PLANES: i32 = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};`,
     )

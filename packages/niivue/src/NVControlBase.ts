@@ -44,6 +44,8 @@ import type {
 } from '@/control/viewLifecycle'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import {
+  changePropertyName,
+  type SettingsGroupName,
   type SettingsSnapshot,
   settingsChangeEvents,
   snapshotSettings,
@@ -1308,6 +1310,44 @@ export default class NiiVue extends EventTarget {
     return tiles.map(cloneSliceTile)
   }
 
+  private _set<G extends SettingsGroupName, K extends keyof NVModel[G]>(
+    group: G,
+    key: K,
+    value: NVModel[G][K],
+    redraw: 'draw' | 'resize' | 'gl' | 'none' = 'draw',
+  ): void {
+    this.model[group][key] = value
+    const property = changePropertyName(group, key as string)
+    this.emit('change', { property, value })
+    if (redraw === 'draw') this.drawScene()
+    else if (redraw === 'resize') this.resize()
+    else if (redraw === 'gl') {
+      this._updateGLChanged().catch((e) => log.error(`${property} failed`, e))
+    }
+  }
+
+  private _setGraph<K extends keyof NVModel['ui']['graph']>(
+    key: K,
+    value: NVModel['ui']['graph'][K],
+  ): void {
+    this.model.ui.graph[key] = value
+    this.emit('change', { property: changePropertyName('graph', key), value })
+    this.drawScene()
+  }
+
+  private _setClamped<G extends SettingsGroupName, K extends keyof NVModel[G]>(
+    group: G,
+    key: K,
+    value: number,
+    range: readonly [number, number],
+    fallback: number,
+    redraw: 'draw' | 'none' = 'draw',
+  ): number {
+    const val = clampFinite(value, range, fallback)
+    this._set(group, key, val as NVModel[G][K], redraw)
+    return val
+  }
+
   /**
    * Display gamma for the 3D volume render. Applied to each sample's classified
    * RGB, never to its alpha, so brightening the image does not change how much
@@ -1318,45 +1358,35 @@ export default class NiiVue extends EventTarget {
     return this.model.scene.gamma
   }
   set gamma(v: number) {
-    this.model.scene.gamma = clampFinite(v, GAMMA_RANGE, 1)
-    this.emit('change', { property: 'gamma', value: this.model.scene.gamma })
-    this.drawScene()
+    this._setClamped('scene', 'gamma', v, GAMMA_RANGE, 1)
   }
 
   get backgroundColor(): [number, number, number, number] {
     return this.model.scene.backgroundColor
   }
   set backgroundColor(v: [number, number, number, number]) {
-    this.model.scene.backgroundColor = v
-    this.emit('change', { property: 'backgroundColor', value: v })
-    this.drawScene()
+    this._set('scene', 'backgroundColor', v)
   }
 
   get clipPlaneColor(): number[] {
     return this.model.scene.clipPlaneColor
   }
   set clipPlaneColor(v: number[]) {
-    this.model.scene.clipPlaneColor = v
-    this.emit('change', { property: 'clipPlaneColor', value: v })
-    this.drawScene()
+    this._set('scene', 'clipPlaneColor', v)
   }
 
   get isClipPlaneCutaway(): boolean {
     return this.model.scene.isClipPlaneCutaway
   }
   set isClipPlaneCutaway(v: boolean) {
-    this.model.scene.isClipPlaneCutaway = v
-    this.emit('change', { property: 'isClipPlaneCutaway', value: v })
-    this.drawScene()
+    this._set('scene', 'isClipPlaneCutaway', v)
   }
 
   get clipPlaneOverlay(): boolean {
     return this.model.scene.clipPlaneOverlay
   }
   set clipPlaneOverlay(v: boolean) {
-    this.model.scene.clipPlaneOverlay = v
-    this.emit('change', { property: 'clipPlaneOverlay', value: v })
-    this.drawScene()
+    this._set('scene', 'clipPlaneOverlay', v)
   }
 
   // --- Layout Properties ---
@@ -1375,72 +1405,56 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.mosaicString
   }
   set mosaicString(v: string) {
-    this.model.layout.mosaicString = v
-    this.emit('change', { property: 'mosaicString', value: v })
-    this.drawScene()
+    this._set('layout', 'mosaicString', v)
   }
 
   get showRender(): number {
     return this.model.layout.showRender
   }
   set showRender(v: number) {
-    this.model.layout.showRender = v
-    this.emit('change', { property: 'showRender', value: v })
-    this.drawScene()
+    this._set('layout', 'showRender', v)
   }
 
   get multiplanarType(): number {
     return this.model.layout.multiplanarType
   }
   set multiplanarType(v: number) {
-    this.model.layout.multiplanarType = v
-    this.emit('change', { property: 'multiplanarType', value: v })
-    this.drawScene()
+    this._set('layout', 'multiplanarType', v)
   }
 
   get heroFraction(): number {
     return this.model.layout.heroFraction
   }
   set heroFraction(v: number) {
-    this.model.layout.heroFraction = v
-    this.emit('change', { property: 'heroFraction', value: v })
-    this.drawScene()
+    this._set('layout', 'heroFraction', v)
   }
 
   get heroSliceType(): number {
     return this.model.layout.heroSliceType
   }
   set heroSliceType(v: number) {
-    this.model.layout.heroSliceType = v
-    this.emit('change', { property: 'heroSliceType', value: v })
-    this.drawScene()
+    this._set('layout', 'heroSliceType', v)
   }
 
   get isEqualSize(): boolean {
     return this.model.layout.isEqualSize
   }
   set isEqualSize(v: boolean) {
-    this.model.layout.isEqualSize = v
-    this.emit('change', { property: 'isEqualSize', value: v })
-    this.drawScene()
+    this._set('layout', 'isEqualSize', v)
   }
 
   get isMosaicCentered(): boolean {
     return this.model.layout.isMosaicCentered
   }
   set isMosaicCentered(v: boolean) {
-    this.model.layout.isMosaicCentered = v
-    this.emit('change', { property: 'isMosaicCentered', value: v })
-    this.drawScene()
+    this._set('layout', 'isMosaicCentered', v)
   }
 
   get tileMargin(): number {
     return this.model.layout.margin
   }
   set tileMargin(v: number) {
-    this.model.layout.margin = v
-    this.emit('change', { property: 'tileMargin', value: v })
-    this.drawScene()
+    this._set('layout', 'margin', v)
   }
 
   /**
@@ -1473,9 +1487,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isRadiological
   }
   set isRadiological(v: boolean) {
-    this.model.layout.isRadiological = v
-    this.emit('change', { property: 'isRadiological', value: v })
-    this.drawScene()
+    this._set('layout', 'isRadiological', v)
   }
 
   /**
@@ -1492,10 +1504,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isSagittalNoseLeft
   }
   set isSagittalNoseLeft(v: boolean | null) {
-    const value = v ?? null
-    this.model.layout.isSagittalNoseLeft = value
-    this.emit('change', { property: 'isSagittalNoseLeft', value })
-    this.drawScene()
+    this._set('layout', 'isSagittalNoseLeft', v ?? null)
   }
 
   /**
@@ -1540,10 +1549,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.rotation2D
   }
   set rotation2D(v: number) {
-    const value = normalizeRotation2D(v)
-    this.model.layout.rotation2D = value
-    this.emit('change', { property: 'rotation2D', value })
-    this.drawScene()
+    this._set('layout', 'rotation2D', normalizeRotation2D(v))
   }
 
   /**
@@ -1557,9 +1563,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isFlipped2DHorizontal
   }
   set isFlipped2DHorizontal(v: boolean) {
-    this.model.layout.isFlipped2DHorizontal = v
-    this.emit('change', { property: 'isFlipped2DHorizontal', value: v })
-    this.drawScene()
+    this._set('layout', 'isFlipped2DHorizontal', v)
   }
 
   /**
@@ -1572,9 +1576,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isFlipped2DVertical
   }
   set isFlipped2DVertical(v: boolean) {
-    this.model.layout.isFlipped2DVertical = v
-    this.emit('change', { property: 'isFlipped2DVertical', value: v })
-    this.drawScene()
+    this._set('layout', 'isFlipped2DVertical', v)
   }
 
   /**
@@ -1613,9 +1615,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isSingleViewFillCanvas
   }
   set isSingleViewFillCanvas(v: boolean) {
-    this.model.layout.isSingleViewFillCanvas = v
-    this.emit('change', { property: 'isSingleViewFillCanvas', value: v })
-    this.drawScene()
+    this._set('layout', 'isSingleViewFillCanvas', v)
   }
 
   /**
@@ -1639,9 +1639,7 @@ export default class NiiVue extends EventTarget {
   }
   set customLayout(v: CustomLayoutTile[] | null) {
     assertCustomLayout(v)
-    this.model.layout.customLayout = v
-    this.emit('change', { property: 'customLayout', value: v })
-    this.drawScene()
+    this._set('layout', 'customLayout', v)
   }
 
   /** Clear any custom layout and revert to built-in layout modes. */
@@ -1655,9 +1653,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isColorbarVisible
   }
   set isColorbarVisible(v: boolean) {
-    this.model.ui.isColorbarVisible = v
-    this.emit('change', { property: 'isColorbarVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isColorbarVisible', v)
   }
 
   /**
@@ -1671,9 +1667,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isOrientCubeVisible
   }
   set isOrientCubeVisible(v: boolean) {
-    this.model.ui.isOrientCubeVisible = v
-    this.emit('change', { property: 'isOrientCubeVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isOrientCubeVisible', v)
   }
 
   /**
@@ -1698,18 +1692,14 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.sliceCompassSize
   }
   set sliceCompassSize(v: number) {
-    this.model.ui.sliceCompassSize = v
-    this.emit('change', { property: 'sliceCompassSize', value: v })
-    this.drawScene()
+    this._set('ui', 'sliceCompassSize', v)
   }
 
   get isOrientationTextVisible(): boolean {
     return this.model.ui.isOrientationTextVisible
   }
   set isOrientationTextVisible(v: boolean) {
-    this.model.ui.isOrientationTextVisible = v
-    this.emit('change', { property: 'isOrientationTextVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isOrientationTextVisible', v)
   }
 
   /**
@@ -1728,63 +1718,49 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.orientationTextPosition
   }
   set orientationTextPosition(v: OrientationTextPosition) {
-    this.model.ui.orientationTextPosition = v
-    this.emit('change', { property: 'orientationTextPosition', value: v })
-    this.drawScene()
+    this._set('ui', 'orientationTextPosition', v)
   }
 
   get is3DCrosshairVisible(): boolean {
     return this.model.ui.is3DCrosshairVisible
   }
   set is3DCrosshairVisible(v: boolean) {
-    this.model.ui.is3DCrosshairVisible = v
-    this.emit('change', { property: 'is3DCrosshairVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'is3DCrosshairVisible', v)
   }
 
   get isGraphVisible(): boolean {
     return this.model.ui.isGraphVisible
   }
   set isGraphVisible(v: boolean) {
-    this.model.ui.isGraphVisible = v
-    this.emit('change', { property: 'isGraphVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isGraphVisible', v)
   }
 
   get isRulerVisible(): boolean {
     return this.model.ui.isRulerVisible
   }
   set isRulerVisible(v: boolean) {
-    this.model.ui.isRulerVisible = v
-    this.emit('change', { property: 'isRulerVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isRulerVisible', v)
   }
 
   get isCrossLinesVisible(): boolean {
     return this.model.ui.isCrossLinesVisible
   }
   set isCrossLinesVisible(v: boolean) {
-    this.model.ui.isCrossLinesVisible = v
-    this.emit('change', { property: 'isCrossLinesVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isCrossLinesVisible', v)
   }
 
   get isLegendVisible(): boolean {
     return this.model.ui.isLegendVisible
   }
   set isLegendVisible(v: boolean) {
-    this.model.ui.isLegendVisible = v
-    this.emit('change', { property: 'isLegendVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isLegendVisible', v)
   }
 
   get isMeasureUnitsVisible(): boolean {
     return this.model.ui.isMeasureUnitsVisible
   }
   set isMeasureUnitsVisible(v: boolean) {
-    this.model.ui.isMeasureUnitsVisible = v
-    this.emit('change', { property: 'isMeasureUnitsVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isMeasureUnitsVisible', v)
   }
 
   /**
@@ -1796,9 +1772,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isAnnotationDrawn
   }
   set isAnnotationDrawn(v: boolean) {
-    this.model.ui.isAnnotationDrawn = v
-    this.emit('change', { property: 'isAnnotationDrawn', value: v })
-    this.drawScene()
+    this._set('ui', 'isAnnotationDrawn', v)
   }
 
   get isThumbnailVisible(): boolean {
@@ -1819,9 +1793,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.thumbnailUrl
   }
   set thumbnailUrl(v: string) {
-    this.model.ui.thumbnailUrl = v
-    this.emit('change', { property: 'thumbnailUrl', value: v })
-    this.drawScene()
+    this._set('ui', 'thumbnailUrl', v)
   }
 
   /**
@@ -1841,18 +1813,14 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.placeholderText
   }
   set placeholderText(v: string) {
-    this.model.ui.placeholderText = v
-    this.emit('change', { property: 'placeholderText', value: v })
-    this.drawScene()
+    this._set('ui', 'placeholderText', v)
   }
 
   get crosshairColor(): number[] {
     return this.model.ui.crosshairColor
   }
   set crosshairColor(v: number[]) {
-    this.model.ui.crosshairColor = v
-    this.emit('change', { property: 'crosshairColor', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairColor', v)
   }
 
   /**
@@ -1889,82 +1857,64 @@ export default class NiiVue extends EventTarget {
    * Set to `[]` to fall back to the single {@link crosshairColor} for all axes.
    */
   set crosshairColorPerAxis(v: number[][]) {
-    this.model.ui.crosshairColorPerAxis = v
-    this.emit('change', { property: 'crosshairColorPerAxis', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairColorPerAxis', v)
   }
 
   get crosshairGap(): number {
     return this.model.ui.crosshairGap
   }
   set crosshairGap(v: number) {
-    this.model.ui.crosshairGap = v
-    this.emit('change', { property: 'crosshairGap', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairGap', v)
   }
 
   get crosshairWidth(): number {
     return this.model.ui.crosshairWidth
   }
   set crosshairWidth(v: number) {
-    this.model.ui.crosshairWidth = v
-    this.emit('change', { property: 'crosshairWidth', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairWidth', v)
   }
 
   get fontColor(): number[] {
     return this.model.ui.fontColor
   }
   set fontColor(v: number[]) {
-    this.model.ui.fontColor = v
-    this.emit('change', { property: 'fontColor', value: v })
-    this.drawScene()
+    this._set('ui', 'fontColor', v)
   }
 
   get fontScale(): number {
     return this.model.ui.fontScale
   }
   set fontScale(v: number) {
-    this.model.ui.fontScale = v
-    this.emit('change', { property: 'fontScale', value: v })
     // The views size their font in resize(); a redraw alone keeps the old size (#377).
-    this.resize()
+    this._set('ui', 'fontScale', v, 'resize')
   }
 
   get fontMinSize(): number {
     return this.model.ui.fontMinSize
   }
   set fontMinSize(v: number) {
-    this.model.ui.fontMinSize = v
-    this.emit('change', { property: 'fontMinSize', value: v })
-    this.resize()
+    this._set('ui', 'fontMinSize', v, 'resize')
   }
 
   get selectionBoxColor(): number[] {
     return this.model.ui.selectionBoxColor
   }
   set selectionBoxColor(v: number[]) {
-    this.model.ui.selectionBoxColor = v
-    this.emit('change', { property: 'selectionBoxColor', value: v })
-    this.drawScene()
+    this._set('ui', 'selectionBoxColor', v)
   }
 
   get measureLineColor(): number[] {
     return this.model.ui.measureLineColor
   }
   set measureLineColor(v: number[]) {
-    this.model.ui.measureLineColor = v
-    this.emit('change', { property: 'measureLineColor', value: v })
-    this.drawScene()
+    this._set('ui', 'measureLineColor', v)
   }
 
   get measureTextColor(): number[] {
     return this.model.ui.measureTextColor
   }
   set measureTextColor(v: number[]) {
-    this.model.ui.measureTextColor = v
-    this.emit('change', { property: 'measureTextColor', value: v })
-    this.drawScene()
+    this._set('ui', 'measureTextColor', v)
   }
 
   /**
@@ -2038,40 +1988,28 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerWidth
   }
   set rulerWidth(v: number) {
-    const val = clampRulerSize('rulerWidth', v)
-    this.model.ui.rulerWidth = val
-    this.emit('change', { property: 'rulerWidth', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerWidth', clampRulerSize('rulerWidth', v))
   }
 
   get rulerTickWidth(): number {
     return this.model.ui.rulerTickWidth
   }
   set rulerTickWidth(v: number) {
-    const val = clampRulerSize('rulerTickWidth', v)
-    this.model.ui.rulerTickWidth = val
-    this.emit('change', { property: 'rulerTickWidth', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickWidth', clampRulerSize('rulerTickWidth', v))
   }
 
   get rulerTickLength(): number {
     return this.model.ui.rulerTickLength
   }
   set rulerTickLength(v: number) {
-    const val = clampRulerSize('rulerTickLength', v)
-    this.model.ui.rulerTickLength = val
-    this.emit('change', { property: 'rulerTickLength', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickLength', clampRulerSize('rulerTickLength', v))
   }
 
   get rulerTickGap(): number {
     return this.model.ui.rulerTickGap
   }
   set rulerTickGap(v: number) {
-    const val = clampRulerSize('rulerTickGap', v)
-    this.model.ui.rulerTickGap = val
-    this.emit('change', { property: 'rulerTickGap', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickGap', clampRulerSize('rulerTickGap', v))
   }
 
   /**
@@ -2084,9 +2022,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerLabelStyle
   }
   set rulerLabelStyle(v: RulerLabelStyle) {
-    this.model.ui.rulerLabelStyle = v
-    this.emit('change', { property: 'rulerLabelStyle', value: v })
-    this.drawScene()
+    this._set('ui', 'rulerLabelStyle', v)
   }
 
   /** Ruler length-label size in CSS pixels (tick numbers half); 0 follows the UI font. */
@@ -2094,10 +2030,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerFontSize
   }
   set rulerFontSize(v: number) {
-    const val = clampRulerSize('rulerFontSize', v)
-    this.model.ui.rulerFontSize = val
-    this.emit('change', { property: 'rulerFontSize', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerFontSize', clampRulerSize('rulerFontSize', v))
   }
 
   /**
@@ -2113,18 +2046,14 @@ export default class NiiVue extends EventTarget {
       log.warn(`rulerUnits: unknown unit '${v}'`)
       return
     }
-    this.model.ui.rulerUnits = v
-    this.emit('change', { property: 'rulerUnits', value: v })
-    this.drawScene()
+    this._set('ui', 'rulerUnits', v)
   }
 
   get graphNormalizeValues(): boolean {
     return this.model.ui.graph.normalizeValues
   }
   set graphNormalizeValues(v: boolean) {
-    this.model.ui.graph.normalizeValues = v
-    this.emit('change', { property: 'graphNormalizeValues', value: v })
-    this.drawScene()
+    this._setGraph('normalizeValues', v)
   }
 
   /**
@@ -2152,12 +2081,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineWidth ?? 1
   }
   set graphLineWidth(v: number) {
-    // Clamp to a finite, sane range so NaN/Infinity/negatives can't reach the
-    // line buffer as an infinite/NaN thickness.
-    const clamped = clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1)
-    this.model.ui.graph.lineWidth = clamped
-    this.emit('change', { property: 'graphLineWidth', value: clamped })
-    this.drawScene()
+    this._setGraph('lineWidth', clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1))
   }
 
   /**
@@ -2168,19 +2092,14 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineAlpha ?? 1
   }
   set graphLineAlpha(v: number) {
-    const clamped = clampFinite(v, [0, 1], 1)
-    this.model.ui.graph.lineAlpha = clamped
-    this.emit('change', { property: 'graphLineAlpha', value: clamped })
-    this.drawScene()
+    this._setGraph('lineAlpha', clampFinite(v, [0, 1], 1))
   }
 
   get graphIsRangeCalMinMax(): boolean {
     return this.model.ui.graph.isRangeCalMinMax
   }
   set graphIsRangeCalMinMax(v: boolean) {
-    this.model.ui.graph.isRangeCalMinMax = v
-    this.emit('change', { property: 'graphIsRangeCalMinMax', value: v })
-    this.drawScene()
+    this._setGraph('isRangeCalMinMax', v)
   }
 
   // --- Volume Properties ---
@@ -2189,18 +2108,14 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.illumination
   }
   set volumeIllumination(v: number) {
-    this.model.volume.illumination = v
-    this.emit('change', { property: 'volumeIllumination', value: v })
-    this.drawScene()
+    this._set('volume', 'illumination', v)
   }
 
   get volumeTransmittanceCutoff(): number {
     return this.model.volume.transmittanceCutoff
   }
   set volumeTransmittanceCutoff(v: number) {
-    this.model.volume.transmittanceCutoff = v
-    this.emit('change', { property: 'volumeTransmittanceCutoff', value: v })
-    this.drawScene()
+    this._set('volume', 'transmittanceCutoff', v)
   }
 
   /**
@@ -2223,10 +2138,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.renderMode
   }
   set volumeRenderMode(v: number) {
-    const mode = normalizeVolumeRenderMode(v)
-    this.model.volume.renderMode = mode
-    this.emit('change', { property: 'volumeRenderMode', value: mode })
-    this.drawScene()
+    this._set('volume', 'renderMode', normalizeVolumeRenderMode(v))
   }
 
   /**
@@ -2242,9 +2154,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.layerGradientMode
   }
   set volumeLayerGradientMode(v: number) {
-    this.model.volume.layerGradientMode = v
-    this.emit('change', { property: 'volumeLayerGradientMode', value: v })
-    this.drawScene()
+    this._set('volume', 'layerGradientMode', v)
   }
 
   /** See VolumeRenderConfig.isOverlayOpacityCorrected. */
@@ -2252,12 +2162,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isOverlayOpacityCorrected
   }
   set volumeIsOverlayOpacityCorrected(v: boolean) {
-    this.model.volume.isOverlayOpacityCorrected = v
-    this.emit('change', {
-      property: 'volumeIsOverlayOpacityCorrected',
-      value: v,
-    })
-    this.drawScene()
+    this._set('volume', 'isOverlayOpacityCorrected', v)
   }
 
   /**
@@ -2270,12 +2175,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.sampleRate
   }
   set volumeSampleRate(v: number) {
-    this.model.volume.sampleRate = clampSampleRate(v)
-    this.emit('change', {
-      property: 'volumeSampleRate',
-      value: this.model.volume.sampleRate,
-    })
-    this.drawScene()
+    this._set('volume', 'sampleRate', clampSampleRate(v))
   }
 
   /**
@@ -2347,20 +2247,14 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.lodBrightnessCompensation
   }
   set volumeLodBrightnessCompensation(v: number) {
-    this.model.volume.lodBrightnessCompensation = clampFinite(
+    const val = this._setClamped(
+      'volume',
+      'lodBrightnessCompensation',
       v,
       LOD_BRIGHTNESS_RANGE,
       VOLUME_DEFAULTS.lodBrightnessCompensation,
     )
-    this._warnIfLodCompensationInert(
-      'volumeLodBrightnessCompensation',
-      this.model.volume.lodBrightnessCompensation,
-    )
-    this.emit('change', {
-      property: 'volumeLodBrightnessCompensation',
-      value: this.model.volume.lodBrightnessCompensation,
-    })
-    this.drawScene()
+    this._warnIfLodCompensationInert('volumeLodBrightnessCompensation', val)
   }
 
   /**
@@ -2388,20 +2282,14 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.lodOpacityCompensation
   }
   set volumeLodOpacityCompensation(v: number) {
-    this.model.volume.lodOpacityCompensation = clampFinite(
+    const val = this._setClamped(
+      'volume',
+      'lodOpacityCompensation',
       v,
       LOD_OPACITY_RANGE,
       VOLUME_DEFAULTS.lodOpacityCompensation,
     )
-    this._warnIfLodCompensationInert(
-      'volumeLodOpacityCompensation',
-      this.model.volume.lodOpacityCompensation,
-    )
-    this.emit('change', {
-      property: 'volumeLodOpacityCompensation',
-      value: this.model.volume.lodOpacityCompensation,
-    })
-    this.drawScene()
+    this._warnIfLodCompensationInert('volumeLodOpacityCompensation', val)
   }
 
   /**
@@ -2422,16 +2310,13 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.gradientOpacity
   }
   set volumeGradientOpacity(v: number) {
-    this.model.volume.gradientOpacity = clampFinite(
+    this._setClamped(
+      'volume',
+      'gradientOpacity',
       v,
       [0, 1],
       VOLUME_DEFAULTS.gradientOpacity,
     )
-    this.emit('change', {
-      property: 'volumeGradientOpacity',
-      value: this.model.volume.gradientOpacity,
-    })
-    this.drawScene()
   }
 
   /**
@@ -2448,16 +2333,13 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.silhouette
   }
   set volumeSilhouette(v: number) {
-    this.model.volume.silhouette = clampFinite(
+    this._setClamped(
+      'volume',
+      'silhouette',
       v,
       [0, 1],
       VOLUME_DEFAULTS.silhouette,
     )
-    this.emit('change', {
-      property: 'volumeSilhouette',
-      value: this.model.volume.silhouette,
-    })
-    this.drawScene()
   }
 
   /**
@@ -2470,15 +2352,11 @@ export default class NiiVue extends EventTarget {
   }
   set volumeCinematic(v: Partial<CinematicOptions>) {
     // Replace, never mutate: the initial object may be shared with a document.
-    this.model.volume.cinematic = clampCinematicOptions({
-      ...this.model.volume.cinematic,
-      ...v,
-    })
-    this.emit('change', {
-      property: 'volumeCinematic',
-      value: this.model.volume.cinematic,
-    })
-    this.drawScene()
+    this._set(
+      'volume',
+      'cinematic',
+      clampCinematicOptions({ ...this.model.volume.cinematic, ...v }),
+    )
   }
 
   /**
@@ -2499,39 +2377,28 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.outlineWidth
   }
   set volumeOutlineWidth(v: number) {
-    this.model.volume.outlineWidth = v
-    this.emit('change', { property: 'volumeOutlineWidth', value: v })
-    this.drawScene()
+    this._set('volume', 'outlineWidth', v)
   }
 
   get volumeAlphaShader(): number {
     return this.model.volume.alphaShader
   }
   set volumeAlphaShader(v: number) {
-    this.model.volume.alphaShader = v
-    this.emit('change', { property: 'volumeAlphaShader', value: v })
-    this.drawScene()
+    this._set('volume', 'alphaShader', v)
   }
 
   get volumeIsBackgroundMasking(): boolean {
     return this.model.volume.isBackgroundMasking
   }
   set volumeIsBackgroundMasking(v: boolean) {
-    this.model.volume.isBackgroundMasking = v
-    this.emit('change', { property: 'volumeIsBackgroundMasking', value: v })
-    // The mask is applied while the overlays are baked, so rebuild them.
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeIsBackgroundMasking failed', e),
-    )
+    this._set('volume', 'isBackgroundMasking', v, 'gl')
   }
 
   get volumeIsAlphaClipDark(): boolean {
     return this.model.volume.isAlphaClipDark
   }
   set volumeIsAlphaClipDark(v: boolean) {
-    this.model.volume.isAlphaClipDark = v
-    this.emit('change', { property: 'volumeIsAlphaClipDark', value: v })
-    this.drawScene()
+    this._set('volume', 'isAlphaClipDark', v)
   }
 
   /**
@@ -2546,9 +2413,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isColormapAlphaOn2D
   }
   set volumeIsColormapAlphaOn2D(v: boolean) {
-    this.model.volume.isColormapAlphaOn2D = v
-    this.emit('change', { property: 'volumeIsColormapAlphaOn2D', value: v })
-    this.drawScene()
+    this._set('volume', 'isColormapAlphaOn2D', v)
   }
 
   /**
@@ -2592,9 +2457,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isNearestInterpolation
   }
   set volumeIsNearestInterpolation(v: boolean) {
-    this.model.volume.isNearestInterpolation = v
-    this.emit('change', { property: 'volumeIsNearestInterpolation', value: v })
-    this.drawScene()
+    this._set('volume', 'isNearestInterpolation', v)
   }
 
   /**
@@ -2607,11 +2470,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.overlayAlphaBlend
   }
   set volumeOverlayAlphaBlend(v: OVERLAY_ALPHA_BLEND) {
-    this.model.volume.overlayAlphaBlend = v
-    this.emit('change', { property: 'volumeOverlayAlphaBlend', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeOverlayAlphaBlend failed', e),
-    )
+    this._set('volume', 'overlayAlphaBlend', v, 'gl')
   }
 
   /**
@@ -2629,11 +2488,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isChannelStack
   }
   set volumeIsChannelStack(v: boolean) {
-    this.model.volume.isChannelStack = v
-    this.emit('change', { property: 'volumeIsChannelStack', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeIsChannelStack failed', e),
-    )
+    this._set('volume', 'isChannelStack', v, 'gl')
   }
   /**
    * How overlapping overlays combine colour: `OVERLAY_COLOR_BLEND.ADDITIVE`
@@ -2646,41 +2501,28 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.overlayColorBlend
   }
   set volumeOverlayColorBlend(v: OVERLAY_COLOR_BLEND) {
-    this.model.volume.overlayColorBlend = v
-    this.emit('change', { property: 'volumeOverlayColorBlend', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeOverlayColorBlend failed', e),
-    )
+    this._set('volume', 'overlayColorBlend', v, 'gl')
   }
 
   get volumeIsV1SliceShader(): boolean {
     return this.model.volume.isV1SliceShader
   }
   set volumeIsV1SliceShader(v: boolean) {
-    this.model.volume.isV1SliceShader = v
-    this.emit('change', { property: 'volumeIsV1SliceShader', value: v })
-    this.drawScene()
+    this._set('volume', 'isV1SliceShader', v)
   }
 
   get volumeMatcap(): string {
     return this.model.volume.matcap
   }
   set volumeMatcap(v: string) {
-    // A matcap name resolves to its URL, as in the constructor and documents.
-    const url = matcapFromName(v, this.opts.matcaps)
-    this.model.volume.matcap = url
-    this.emit('change', { property: 'volumeMatcap', value: url })
-    // The renderer loads the matcap texture in a GPU update, not on draw.
-    this._updateGLChanged().catch((e) => log.error('volumeMatcap failed', e))
+    this._set('volume', 'matcap', matcapFromName(v, this.opts.matcaps), 'gl')
   }
 
   get volumePaqdUniforms(): [number, number, number, number] {
     return this.model.volume.paqdUniforms
   }
   set volumePaqdUniforms(v: [number, number, number, number]) {
-    this.model.volume.paqdUniforms = v
-    this.emit('change', { property: 'volumePaqdUniforms', value: v })
-    this.drawScene()
+    this._set('volume', 'paqdUniforms', v)
   }
 
   // --- Mesh Properties ---
@@ -2689,10 +2531,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.xRay
   }
   set meshXRay(v: number) {
-    const clamped = clampFinite(v, [0, 1], MESH_DEFAULTS.xRay)
-    this.model.mesh.xRay = clamped
-    this.emit('change', { property: 'meshXRay', value: clamped })
-    this.drawScene()
+    this._setClamped('mesh', 'xRay', v, [0, 1], MESH_DEFAULTS.xRay)
   }
 
   /**
@@ -2704,10 +2543,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.thicknessOn2D
   }
   set meshThicknessOn2D(v: number) {
-    const val = normalizeThicknessOn2D(v)
-    this.model.mesh.thicknessOn2D = val
-    this.emit('change', { property: 'meshThicknessOn2D', value: val })
-    this.drawScene()
+    this._set('mesh', 'thicknessOn2D', normalizeThicknessOn2D(v))
   }
 
   /** Line width, in device pixels, of the `crosscut` and `crosscut2` mesh shaders. */
@@ -2715,10 +2551,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.crosscutWidth
   }
   set meshCrosscutWidth(v: number) {
-    const val = clampCrosscutWidth(v)
-    this.model.mesh.crosscutWidth = val
-    this.emit('change', { property: 'meshCrosscutWidth', value: val })
-    this.drawScene()
+    this._set('mesh', 'crosscutWidth', clampCrosscutWidth(v))
   }
 
   // --- Draw Properties ---
@@ -2752,9 +2585,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.penSize
   }
   set drawPenSize(v: number) {
-    const val = clampPenSize(v)
-    this.model.draw.penSize = val
-    this.emit('change', { property: 'drawPenSize', value: val })
+    this._set('draw', 'penSize', clampPenSize(v), 'none')
   }
 
   get drawPenShape(): PEN_SHAPE {
@@ -2766,44 +2597,42 @@ export default class NiiVue extends EventTarget {
    * a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm).
    */
   set drawPenShape(v: PEN_SHAPE) {
-    this.model.draw.penShape = v
-    this.emit('change', { property: 'drawPenShape', value: v })
+    this._set('draw', 'penShape', v, 'none')
   }
 
   get drawIsFillOverwriting(): boolean {
     return this.model.draw.isFillOverwriting
   }
   set drawIsFillOverwriting(v: boolean) {
-    this.model.draw.isFillOverwriting = v
-    this.emit('change', { property: 'drawIsFillOverwriting', value: v })
+    this._set('draw', 'isFillOverwriting', v, 'none')
   }
 
   get drawIsClickToSegment(): boolean {
     return this.model.draw.isClickToSegment
   }
   set drawIsClickToSegment(v: boolean) {
-    this.model.draw.isClickToSegment = v
-    this.emit('change', { property: 'drawIsClickToSegment', value: v })
+    this._set('draw', 'isClickToSegment', v, 'none')
   }
 
   get drawClickToSegmentTolerance(): number {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.clickToSegmentTolerance)
-    this.model.draw.clickToSegmentTolerance = val
-    this.emit('change', {
-      property: 'drawClickToSegmentTolerance',
-      value: val,
-    })
+    this._setClamped(
+      'draw',
+      'clickToSegmentTolerance',
+      v,
+      [0, 1],
+      DRAW_DEFAULTS.clickToSegmentTolerance,
+      'none',
+    )
   }
 
   get drawClickToSegmentIs2D(): boolean {
     return this.model.draw.clickToSegmentIs2D
   }
   set drawClickToSegmentIs2D(v: boolean) {
-    this.model.draw.clickToSegmentIs2D = v
-    this.emit('change', { property: 'drawClickToSegmentIs2D', value: v })
+    this._set('draw', 'clickToSegmentIs2D', v, 'none')
   }
 
   get drawOpacity(): number {
@@ -2824,9 +2653,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.rimOpacity
   }
   set drawRimOpacity(v: number) {
-    this.model.draw.rimOpacity = v
-    this.emit('change', { property: 'drawRimOpacity', value: v })
-    this.drawScene()
+    this._set('draw', 'rimOpacity', v)
   }
 
   /** Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0. */
@@ -2834,9 +2661,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.rimWidth
   }
   set drawRimWidth(v: number) {
-    this.model.draw.rimWidth = v
-    this.emit('change', { property: 'drawRimWidth', value: v })
-    this.drawScene()
+    this._set('draw', 'rimWidth', v)
   }
 
   get drawColormap(): string {
@@ -2910,24 +2735,21 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.primaryDragMode
   }
   set primaryDragMode(v: number) {
-    this.model.interaction.primaryDragMode = v
-    this.emit('change', { property: 'primaryDragMode', value: v })
+    this._set('interaction', 'primaryDragMode', v, 'none')
   }
 
   get secondaryDragMode(): number {
     return this.model.interaction.secondaryDragMode
   }
   set secondaryDragMode(v: number) {
-    this.model.interaction.secondaryDragMode = v
-    this.emit('change', { property: 'secondaryDragMode', value: v })
+    this._set('interaction', 'secondaryDragMode', v, 'none')
   }
 
   get isSnapToVoxelCenters(): boolean {
     return this.model.interaction.isSnapToVoxelCenters
   }
   set isSnapToVoxelCenters(v: boolean) {
-    this.model.interaction.isSnapToVoxelCenters = v
-    this.emit('change', { property: 'isSnapToVoxelCenters', value: v })
+    this._set('interaction', 'isSnapToVoxelCenters', v, 'none')
   }
 
   /**
@@ -2938,8 +2760,7 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.isYoked3DTo2DZoom
   }
   set isYoked3DTo2DZoom(v: boolean) {
-    this.model.interaction.isYoked3DTo2DZoom = v
-    this.emit('change', { property: 'isYoked3DTo2DZoom', value: v })
+    this._set('interaction', 'isYoked3DTo2DZoom', v, 'none')
   }
 
   /**
@@ -2951,8 +2772,7 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.wheelZoomAnchor
   }
   set wheelZoomAnchor(v: WheelZoomAnchor) {
-    this.model.interaction.wheelZoomAnchor = v
-    this.emit('change', { property: 'wheelZoomAnchor', value: v })
+    this._set('interaction', 'wheelZoomAnchor', v, 'none')
   }
 
   /**
@@ -2963,16 +2783,14 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.renderDragMode
   }
   set renderDragMode(v: RenderDragMode) {
-    this.model.interaction.renderDragMode = v
-    this.emit('change', { property: 'renderDragMode', value: v })
+    this._set('interaction', 'renderDragMode', v, 'none')
   }
 
   get isViewModeHotKeyEnabled(): boolean {
     return this.model.interaction.isViewModeHotKeyEnabled
   }
   set isViewModeHotKeyEnabled(v: boolean) {
-    this.model.interaction.isViewModeHotKeyEnabled = v
-    this.emit('change', { property: 'isViewModeHotKeyEnabled', value: v })
+    this._set('interaction', 'isViewModeHotKeyEnabled', v, 'none')
   }
 
   /**
@@ -2987,8 +2805,7 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.isLegendToggleEnabled
   }
   set isLegendToggleEnabled(v: boolean) {
-    this.model.interaction.isLegendToggleEnabled = v
-    this.emit('change', { property: 'isLegendToggleEnabled', value: v })
+    this._set('interaction', 'isLegendToggleEnabled', v, 'none')
   }
 
   get isPanFollowingCrosshair(): boolean {
@@ -3014,8 +2831,7 @@ export default class NiiVue extends EventTarget {
   }
   /** Windowing drag gain; see {@link InteractionConfig.windowingStep}. */
   set windowingStep(v: [number, number]) {
-    this.model.interaction.windowingStep = v
-    this.emit('change', { property: 'windowingStep', value: v })
+    this._set('interaction', 'windowingStep', v, 'none')
   }
 
   get isWindowingUpperBoundOnly(): boolean {
@@ -3023,8 +2839,7 @@ export default class NiiVue extends EventTarget {
   }
   /** See {@link InteractionConfig.isWindowingUpperBoundOnly}. */
   set isWindowingUpperBoundOnly(v: boolean) {
-    this.model.interaction.isWindowingUpperBoundOnly = v
-    this.emit('change', { property: 'isWindowingUpperBoundOnly', value: v })
+    this._set('interaction', 'isWindowingUpperBoundOnly', v, 'none')
   }
 
   // --- Annotation Properties ---
@@ -3052,24 +2867,21 @@ export default class NiiVue extends EventTarget {
     return this.model.annotation.activeLabel
   }
   set annotationActiveLabel(v: number) {
-    this.model.annotation.activeLabel = v
-    this.emit('change', { property: 'annotationActiveLabel', value: v })
+    this._set('annotation', 'activeLabel', v, 'none')
   }
 
   get annotationActiveGroup(): string {
     return this.model.annotation.activeGroup
   }
   set annotationActiveGroup(v: string) {
-    this.model.annotation.activeGroup = v
-    this.emit('change', { property: 'annotationActiveGroup', value: v })
+    this._set('annotation', 'activeGroup', v, 'none')
   }
 
   get annotationBrushRadius(): number {
     return this.model.annotation.brushRadius
   }
   set annotationBrushRadius(v: number) {
-    this.model.annotation.brushRadius = v
-    this.emit('change', { property: 'annotationBrushRadius', value: v })
+    this._set('annotation', 'brushRadius', v, 'none')
   }
 
   get annotationIsClickToPlace(): boolean {
@@ -3119,8 +2931,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.mergedGroups}. */
   set annotationMergedGroups(v: string[] | null) {
-    this.model.annotation.mergedGroups = v
-    this.emit('change', { property: 'annotationMergedGroups', value: v })
+    this._set('annotation', 'mergedGroups', v, 'none')
   }
 
   get annotationIsHandleGrab(): boolean {
@@ -3129,8 +2940,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.isHandleGrab}. */
   set annotationIsHandleGrab(v: boolean) {
-    this.model.annotation.isHandleGrab = v
-    this.emit('change', { property: 'annotationIsHandleGrab', value: v })
+    this._set('annotation', 'isHandleGrab', v, 'none')
   }
 
   get annotationPressMode(): AnnotationPressMode {
@@ -3164,8 +2974,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.isAreaGeometric}. Applies to ROIs measured from now on. */
   set annotationAreaIsGeometric(v: boolean) {
-    this.model.annotation.isAreaGeometric = v
-    this.emit('change', { property: 'annotationAreaIsGeometric', value: v })
+    this._set('annotation', 'isAreaGeometric', v, 'none')
   }
 
   get annotationIsErasing(): boolean {
@@ -3186,18 +2995,14 @@ export default class NiiVue extends EventTarget {
     return this.model.annotation.isVisibleIn3D
   }
   set annotationIsVisibleIn3D(v: boolean) {
-    this.model.annotation.isVisibleIn3D = v
-    this.emit('change', { property: 'annotationIsVisibleIn3D', value: v })
-    this.drawScene()
+    this._set('annotation', 'isVisibleIn3D', v)
   }
 
   get annotationStyle(): AnnotationStyle {
     return this.model.annotation.style
   }
   set annotationStyle(v: AnnotationStyle) {
-    this.model.annotation.style = v
-    this.emit('change', { property: 'annotationStyle', value: v })
-    this.drawScene()
+    this._set('annotation', 'style', v)
   }
 
   get annotationTool(): AnnotationTool {

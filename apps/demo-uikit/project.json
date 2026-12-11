@@ -20,6 +20,7 @@
         "{projectRoot}/components/*.js",
         "{projectRoot}/*.html",
         "{projectRoot}/*.css",
+        "{workspaceRoot}/packages/demo-kit/src/**/*",
         { "env": "VITE_BASE" },
         { "env": "VITE_IMAGES_BASE" }
       ],

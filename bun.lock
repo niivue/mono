@@ -115,6 +115,7 @@
     "apps/demo-uikit": {
       "name": "demo-uikit",
       "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@niivue/niivue": "workspace:*",
         "@niivue/uikit": "workspace:*",

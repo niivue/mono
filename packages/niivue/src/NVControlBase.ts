@@ -5336,6 +5336,12 @@ export default class NiiVue extends EventTarget {
       throw new Error('Original affine not stored')
     }
     this._setVolumeAffine(volume, originalAffine)
+    // Back where it loaded, so the loaded codes and qform apply again
+    if (volume.originalForms) {
+      const { qfac, ...forms } = volume.originalForms
+      Object.assign(volume.hdr, forms)
+      volume.hdr.pixDims[0] = qfac
+    }
     this._emitVolumeAffineUpdate(volumeIndex, volume)
     await this.updateVolumeAffineOnly()
   }
@@ -5545,7 +5551,27 @@ export default class NiiVue extends EventTarget {
 
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
+    const moved = volume.hdr.affine.some((row, i) =>
+      row.some((value, j) => value !== affine[i][j]),
+    )
     volume.hdr.affine = NVTransforms.copyAffine(affine)
+    if (moved) {
+      // The qform still holds the loaded position. Rebuild it from the new
+      // affine with the sform's code, as MRIcroGL and dcm2niix write it, so
+      // qform-first readers (ITK with sform_code > 1) see the move too. Shear
+      // that keeps the voxel size (a gantry tilt) gets the nearest rotation,
+      // so ITK still opens the file; a new voxel size marks the qform unknown.
+      // A qform-only volume keeps its space code (e.g. MNI) in the sform.
+      if (volume.hdr.sform_code < 1)
+        volume.hdr.sform_code = volume.hdr.qform_code || 1
+      const qform = NVTransforms.affineToQform(affine, volume.hdr.pixDims)
+      if (qform) {
+        const { qfac, ...fields } = qform
+        Object.assign(volume.hdr, fields)
+        volume.hdr.pixDims[0] = qfac
+        volume.hdr.qform_code = volume.hdr.sform_code
+      } else volume.hdr.qform_code = 0
+    }
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
       throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')

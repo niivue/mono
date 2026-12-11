@@ -94,6 +94,111 @@ export function deg2rad(deg: number): number {
   return deg * (Math.PI / 180.0)
 }
 
+/**
+ * The NIfTI qform (quaternion, offset, qfac) for `affine`, a port of nifti_clib
+ * nifti_mat44_to_quatern. A qform holds only a rotation of voxels of size
+ * `pixDims[1..3]`: a sheared affine gets its nearest rotation (as nifti_clib,
+ * nibabel and dcm2niix store it), and null means a column norm (voxel size, as
+ * nibabel and nifti_clib measure it) no longer matches pixDims.
+ */
+export function affineToQform(
+  affine: number[][],
+  pixDims: number[],
+): {
+  quatern_b: number
+  quatern_c: number
+  quatern_d: number
+  qoffset_x: number
+  qoffset_y: number
+  qoffset_z: number
+  qfac: number
+} | null {
+  // float32 header fields: matrices that agree to 1e-4 are the same pose
+  const tol = 1e-4
+  const col = [0, 1, 2].map((j) => [0, 1, 2].map((i) => affine[i][j]))
+  const norm = col.map((c) => Math.hypot(c[0], c[1], c[2]))
+  if (
+    norm.some((n, j) => !(Math.abs(n - pixDims[j + 1]) <= tol * pixDims[j + 1]))
+  )
+    return null
+  for (let j = 0; j < 3; j++) col[j] = col[j].map((v) => v / norm[j])
+  const dot = (a: number[], b: number[]) =>
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const sheared =
+    Math.abs(dot(col[0], col[1])) > tol ||
+    Math.abs(dot(col[0], col[2])) > tol ||
+    Math.abs(dot(col[1], col[2])) > tol
+  if (sheared) {
+    // Polar decomposition: X <- (X + X^-T) / 2 converges to the nearest rotation
+    const m = mat3.clone(col.flat())
+    const invT = mat3.create()
+    for (let k = 0; k < 50; k++) {
+      if (!mat3.invert(invT, m)) return null
+      mat3.transpose(invT, invT)
+      let change = 0
+      for (let e = 0; e < 9; e++) {
+        const next = 0.5 * (m[e] + invT[e])
+        change = Math.max(change, Math.abs(next - m[e]))
+        m[e] = next
+      }
+      if (change < 1e-10) break
+    }
+    for (let j = 0; j < 3; j++) col[j] = [m[3 * j], m[3 * j + 1], m[3 * j + 2]]
+  }
+  const [x, y, z] = col
+  const det =
+    x[0] * (y[1] * z[2] - y[2] * z[1]) -
+    y[0] * (x[1] * z[2] - x[2] * z[1]) +
+    z[0] * (x[1] * y[2] - x[2] * y[1])
+  const qfac = det < 0 ? -1 : 1
+  // r[i][j]: row i, column j of the proper rotation
+  const r = [0, 1, 2].map((i) => [x[i], y[i], z[i] * qfac])
+  let a = r[0][0] + r[1][1] + r[2][2] + 1
+  let b: number
+  let c: number
+  let d: number
+  if (a > 0.5) {
+    a = 0.5 * Math.sqrt(a)
+    b = (0.25 * (r[2][1] - r[1][2])) / a
+    c = (0.25 * (r[0][2] - r[2][0])) / a
+    d = (0.25 * (r[1][0] - r[0][1])) / a
+  } else {
+    const xd = 1 + r[0][0] - (r[1][1] + r[2][2])
+    const yd = 1 + r[1][1] - (r[0][0] + r[2][2])
+    const zd = 1 + r[2][2] - (r[0][0] + r[1][1])
+    if (xd > 1) {
+      b = 0.5 * Math.sqrt(xd)
+      c = (0.25 * (r[0][1] + r[1][0])) / b
+      d = (0.25 * (r[0][2] + r[2][0])) / b
+      a = (0.25 * (r[2][1] - r[1][2])) / b
+    } else if (yd > 1) {
+      c = 0.5 * Math.sqrt(yd)
+      b = (0.25 * (r[0][1] + r[1][0])) / c
+      d = (0.25 * (r[1][2] + r[2][1])) / c
+      a = (0.25 * (r[0][2] - r[2][0])) / c
+    } else {
+      d = 0.5 * Math.sqrt(zd)
+      b = (0.25 * (r[0][2] + r[2][0])) / d
+      c = (0.25 * (r[1][2] + r[2][1])) / d
+      a = (0.25 * (r[1][0] - r[0][1])) / d
+    }
+    if (a < 0) {
+      b = -b
+      c = -c
+      d = -d
+    }
+  }
+  return {
+    quatern_b: b,
+    quatern_c: c,
+    quatern_d: d,
+    qoffset_x: affine[0][3],
+    qoffset_y: affine[1][3],
+    qoffset_z: affine[2][3],
+    qfac,
+  }
+}
+
 export function copyAffine(affine: number[][]): AffineMatrix {
   validateAffine(affine)
   return affine.map((row) => [...row]) as AffineMatrix

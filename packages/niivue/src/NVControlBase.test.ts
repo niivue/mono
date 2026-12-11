@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import * as nifti from 'nifti-reader-js'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
 import { SLICE_TYPE } from './NVConstants'
@@ -261,6 +262,126 @@ describe('broadcastTo', () => {
     expect(Array.from(b.getCrosshairPos())).toEqual(
       Array.from(a.getCrosshairPos()),
     )
+  })
+})
+
+// The qform from the loaded file still holds the old position, so a moved
+// volume is saved with a qform rebuilt at the new one (or none, for shear).
+describe('setVolumeAffine and the qform', () => {
+  // qform_code 1: the zero quaternion and offsets agree with the identity sform
+  const qformFile = (sformCode: number, qformCode = 1, qoffsetX = 0) => {
+    const bytes = createNiftiArray(
+      [2, 2, 2],
+      [1, 1, 1],
+      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      2,
+      new Uint8Array(8),
+    )
+    const hdr = new DataView(bytes.buffer)
+    hdr.setInt16(252, qformCode, true)
+    hdr.setInt16(254, sformCode, true)
+    hdr.setFloat32(268, qoffsetX, true)
+    return new File([bytes], 'qform.nii')
+  }
+  const shiftX = [
+    [1, 0, 0, 10],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
+
+  const savedCodes = async (nv: NiiVue) => {
+    const saved = (await nv.saveVolume()) as Uint8Array
+    const hdr = new DataView(saved.buffer, saved.byteOffset)
+    return [hdr.getInt16(252, true), hdr.getInt16(254, true)]
+  }
+
+  const savedQform = async (nv: NiiVue) => {
+    const saved = (await nv.saveVolume()) as Uint8Array
+    const hdr = nifti.readHeader(saved.slice().buffer) as nifti.NIFTI1
+    return hdr.qform_code > 0 ? hdr.getQformMat() : null
+  }
+
+  test('a moved volume is saved with its qform at the new position', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    // 30 degrees about z with x flipped (qfac -1), then 150 degrees about x
+    const c = Math.cos(Math.PI / 6)
+    const s = Math.sin(Math.PI / 6)
+    const moves = [
+      [
+        [-c, -s, 0, 10],
+        [-s, c, 0, -5],
+        [0, 0, 1, 3],
+        [0, 0, 0, 1],
+      ],
+      [
+        [1, 0, 0, 0],
+        [0, -c, -s, 0],
+        [0, s, -c, 7],
+        [0, 0, 0, 1],
+      ],
+    ]
+    for (const affine of moves) {
+      await nv.setVolumeAffine(0, affine)
+      expect((await savedCodes(nv))[0]).toBe(1)
+      const qform = await savedQform(nv)
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 4; j++)
+          expect(qform?.[i][j]).toBeCloseTo(affine[i][j], 5)
+    }
+  })
+
+  test('a sheared volume is saved with a rotation-only qform', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, [
+      [1, 0.6, 0, 0],
+      [0, 0.8, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ])
+    expect(await savedCodes(nv)).toEqual([1, 1])
+    const qform = await savedQform(nv)
+    // nearest rotation of the column-normalized matrix (numpy SVD: U @ Vt)
+    expect(qform?.[0][1]).toBeCloseTo(0.316228, 5)
+    expect(qform?.[1][0]).toBeCloseTo(-0.316228, 5)
+  })
+
+  test('a rescaled volume is saved without a qform', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, [
+      [2, 0.3, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ])
+    expect(await savedCodes(nv)).toEqual([0, 1])
+  })
+
+  test('resetting a moved volume restores its loaded qform', async () => {
+    const nv = new NiiVue()
+    // SPM style: scanner qform 5 mm from the aligned sform
+    await nv.loadVolumes([{ url: qformFile(2, 1, 5) }])
+    await nv.setVolumeAffine(0, shiftX)
+    await nv.resetVolumeAffine(0)
+    expect(await savedCodes(nv)).toEqual([1, 2])
+    expect(nv.volumes[0].hdr.qoffset_x).toBe(5)
+  })
+
+  test('setting the affine a volume already has keeps its codes', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, nv.getVolumeAffine(0))
+    expect(await savedCodes(nv)).toEqual([1, 1])
+  })
+
+  test('a moved qform-only volume keeps its space code', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(0, 4) }]) // qform_code 4: MNI
+    await nv.setVolumeAffine(0, shiftX)
+    expect(await savedCodes(nv)).toEqual([4, 4])
   })
 })
 

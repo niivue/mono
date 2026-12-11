@@ -1,7 +1,11 @@
 import { calculateRAS } from '@/math/NVTransforms'
 import type { NVImage } from '@/NVTypes'
 import type { Vec3f, Vec3i } from './chunking'
-import { calculateWorldExtents, createNiftiHeader } from './utils'
+import {
+  calculateWorldExtents,
+  createNiftiHeader,
+  transformFields,
+} from './utils'
 
 /** Inputs for {@link createStreamingNVImage}. */
 export interface StreamingVolumeSpec {
@@ -130,6 +134,7 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
     url,
     hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
+    originalForms: transformFields(hdr),
     img: null,
     dims: hdr.dims.slice(0, 4),
     nVox3D: shape[0] * shape[1] * shape[2],

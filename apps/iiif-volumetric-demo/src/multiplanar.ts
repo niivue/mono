@@ -90,10 +90,7 @@ function streamLevel(v: VolumeApiEntry): VolumeLevel {
 // for the HUD.
 function createStreamingVolume(v: VolumeApiEntry, lvl: VolumeLevel): NVImage {
   const dt = niftiDatatype(v.dtype)
-  const cache = new Map<number, Promise<Uint8Array>>()
   const chunkSource: VolumeChunkSource = (request) => {
-    const hit = cache.get(request.chunkIndex)
-    if (hit) return hit
     fetched.add(request.chunkIndex)
     const next = fetchRawChunk(
       v.id,
@@ -105,7 +102,6 @@ function createStreamingVolume(v: VolumeApiEntry, lvl: VolumeLevel): NVImage {
       renderHud()
       return buf
     })
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }

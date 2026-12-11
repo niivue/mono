@@ -505,11 +505,7 @@ function estimateStreamingGrid(shape: Shape3): Shape3 {
 }
 
 function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
-  const cache = new Map<number, Promise<Uint8Array>>()
   return (request) => {
-    const cached = cache.get(request.chunkIndex)
-    if (cached) return cached
-
     const desc = request.desc
     const requestedBytes =
       desc.texDims[0] *
@@ -532,18 +528,13 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
         return bytes
       },
     )
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }
 }
 
 function createOmezarrChunkSource(source: OmezarrSource): VolumeChunkSource {
-  const cache = new Map<number, Promise<Uint8Array>>()
   return (request) => {
-    const cached = cache.get(request.chunkIndex)
-    if (cached) return cached
-
     stats.requested.add(request.chunkIndex)
     const next = fetchOmezarrChunk(source, request)
       .then((bytes) => {
@@ -557,7 +548,6 @@ function createOmezarrChunkSource(source: OmezarrSource): VolumeChunkSource {
         renderHud()
         throw err
       })
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }

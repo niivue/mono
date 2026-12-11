@@ -282,21 +282,8 @@ function createStreamingRGBVolume(
   winW: number,
   winH: number,
 ): NVImage {
-  const cache = new Map<number, Promise<Uint8Array>>()
-  const chunkSource: VolumeChunkSource = (request) => {
-    const hit = cache.get(request.chunkIndex)
-    if (hit) return hit
-    const next = fetchRGBChunk(
-      v.id,
-      lvl.level,
-      x0,
-      y0,
-      request.desc,
-      request.bytesPerVoxel,
-    )
-    cache.set(request.chunkIndex, next)
-    return next
-  }
+  const chunkSource: VolumeChunkSource = (request) =>
+    fetchRGBChunk(v.id, lvl.level, x0, y0, request.desc, request.bytesPerVoxel)
   // The url/name is niivue's per-volume chunk-cache key, so it must encode the
   // window — otherwise panning to a new window of the same level collides with
   // the old entry and niivue reuses the old window's chunks (the view "snaps

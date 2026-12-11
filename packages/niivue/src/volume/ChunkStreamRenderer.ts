@@ -1201,8 +1201,15 @@ export abstract class ChunkStreamRenderer<
    * volume reload.
    */
   rebakeChunkedOverlays(): void {
-    for (const entry of this._combinedOverlayEntries) entry.manager.destroy()
-    this._activeOverlayChunked?.manager.destroy()
+    // The decoded tier goes too: it is consulted before the chunkSource, so a
+    // source whose output changed would otherwise get its old bytes back.
+    for (const entry of [
+      ...this._combinedOverlayEntries,
+      this._activeOverlayChunked,
+    ]) {
+      entry?.manager.destroy()
+      entry?.decoded.clear()
+    }
     this._invalidateBindGroupCache()
   }
 

@@ -1147,26 +1147,17 @@ function createStreamingVolume(
     : chunkPlan
       ? `grid-${chunkPlan.gridDims.join('x')}`
       : `edge-${STREAMING_CHUNK_EDGE}`
-  // Cache fetches by CONTENT (level + bbox), not chunkIndex, so they survive an
-  // in-place plan swap (multi-LOD refocus) where indices change but the brick's
-  // fetched region does not.
-  const chunkCache = new Map<string, Promise<Uint8Array>>()
-  const chunkSource: VolumeChunkSource = (request) => {
-    // Multi-LOD bricks each carry their own pyramid level; single-level plans
-    // leave sourceLevel undefined and fall back to this volume's level.
-    const brickLevel = request.desc.sourceLevel ?? level
-    const key = `${brickLevel}|${request.desc.texOrigin.join(',')}|${request.desc.texDims.join(',')}`
-    const cached = chunkCache.get(key)
-    if (cached) return cached
-    const next = fetchRawChunk(
+  // No page cache: niivue dedupes in-flight reads, retries rejected ones and
+  // keeps decoded bricks (re-keyed across a multi-LOD refocus) within a budget.
+  // Multi-LOD bricks each carry their own pyramid level; single-level plans
+  // leave sourceLevel undefined and fall back to this volume's level.
+  const chunkSource: VolumeChunkSource = (request) =>
+    fetchRawChunk(
       v.id,
-      brickLevel,
+      request.desc.sourceLevel ?? level,
       request.desc,
       request.bytesPerVoxel,
     )
-    chunkCache.set(key, next)
-    return next
-  }
   const name = `${v.id} L${level} streamed`
   const url = `omezarr-stream://${encodeURIComponent(v.id)}/L${level}?plan=${planKey}&cm=${encodeURIComponent(els.colormap.value)}&w=${encodeURIComponent(els.window.value)}`
   return Object.assign(

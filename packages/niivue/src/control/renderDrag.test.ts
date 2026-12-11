@@ -60,10 +60,12 @@ function renderDrag(mode: RenderDragMode, setup: (nv: NiiVue) => void) {
 }
 
 test('renderDragMode rotate keeps the render rotating under a 2D pan drag', () => {
+  let start = 0
   const nv = renderDrag('rotate', (v) => {
     v.primaryDragMode = DRAG_MODE.pan
+    start = v.model.scene.elevation
   })
-  expect(nv.model.scene.elevation).not.toBe(0)
+  expect(nv.model.scene.elevation).not.toBe(start)
   expect(Array.from(nv.model.scene.renderPan)).toEqual([0, 0])
 })
 

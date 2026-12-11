@@ -1229,7 +1229,7 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(mgr.floor?.dims).toEqual([64, 64, 64])
   })
 
-  test('a swap policy set during a floor switch outlives the switch', async () => {
+  test('a swap policy and budget set during a floor switch outlive the switch', async () => {
     const { source } = floorSource(mgrSource.levels)
     let install: (() => void) | null = null
     const noop = () => {}
@@ -1257,10 +1257,14 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     })
     while (!install) await Bun.sleep(1)
     mgr.setSwapPolicy(after)
+    const budget = 2 * mgr.budgetPlan.budgetBytes
+    const budgeted = mgr.setBudget(budget)
     ;(install as () => void)()
     await switched
+    await budgeted
     expect(mgr.budgetPlan.placement).toBe('slices')
     expect(mgr.swapPolicy).toBe(after)
+    expect(mgr.budgetPlan.budgetBytes).toBe(budget)
   })
 
   test('setBudget re-picks the floor, and refuses one no floor fits', async () => {

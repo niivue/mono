@@ -1304,18 +1304,17 @@ export class NVChunkedVolume {
    * {@link refocus}. On a disposed manager it resolves immediately and changes
    * nothing. Under `'slices'` the floor is priced against the budget, so it
    * re-picks (and if need be rebuilds) the floor first, and rejects, changing
-   * nothing, when no floor fits.
+   * nothing, when no floor fits. A budget set during a plan switch applies
+   * after it, so the switch's budget does not overwrite it; one superseded by a
+   * later setBudgetPlan resolves without applying.
    */
   async setBudget(bytes: number): Promise<void> {
     if (this.disposed) return
-    if (this.o.placement === 'slices')
-      return this.switchPlan(
-        () => ({ ...this.o, budgetBytes: bytes }),
-        this.planSwitches,
-        true,
-      )
-    this.o.budgetBytes = bytes
-    return this.refocus()
+    return this.switchPlan(
+      () => ({ ...this.o, budgetBytes: bytes }),
+      this.planSwitches,
+      true,
+    )
   }
 
   /** The budget plan currently in force, as resolved values. */
@@ -1345,9 +1344,10 @@ export class NVChunkedVolume {
    * same precedence `loadChunkedVolume` applied. Switching to or away from a
    * crosshair focus subscribes/unsubscribes `locationChange` accordingly.
    *
-   * `minLevel` is deliberately carried over from the CURRENT state rather than
-   * re-read from the load options, so a plan switch does not silently undo a
-   * {@link setMaxDetail} the app made in between.
+   * `minLevel` and `swapPolicy` are deliberately carried over from the CURRENT
+   * state rather than re-read from the load options, so a plan switch does not
+   * silently undo a {@link setMaxDetail} or {@link setSwapPolicy} the app made
+   * in between.
    *
    * A plan whose floor sits on another level builds it while the current plan
    * draws, then installs both. Rejects, changing nothing, when `'slices'`
@@ -1372,7 +1372,7 @@ export class NVChunkedVolume {
     )
     // The halo is raise-only (see raiseHaloTo): a plan switch must not undercut
     // a wider reconstruction kernel that was already streamed for.
-    next.halo = raiseHalo(next.halo, Math.max(...this.o.halo))
+    next.halo = raiseHalo(next.halo, this.o.halo)
     return next
   }
 
@@ -1437,7 +1437,7 @@ export class NVChunkedVolume {
         Object.assign(this.o, next, {
           minLevel,
           swapPolicy,
-          halo: raiseHalo(next.halo, Math.max(...halo)),
+          halo: raiseHalo(next.halo, halo),
         })
         this.followCrosshair = this.o.focus === 'crosshair'
         if (Array.isArray(this.o.focus)) {
@@ -1445,9 +1445,9 @@ export class NVChunkedVolume {
         } else if (!this.followCrosshair) {
           this.focusFrac = [0.5, 0.5, 0.5]
         }
+        this.syncCrosshairSubscription()
+        this.syncViewSubscription()
       }
-      this.syncCrosshairSubscription()
-      this.syncViewSubscription()
       // The install above ran under the old placement.
       if (this.o.placement === 'slices' && this.floorVolume) {
         this.setRenderFloorOnly(true)
@@ -1461,7 +1461,7 @@ export class NVChunkedVolume {
     }
     // Adopt the crosshair NOW rather than waiting for the next locationChange,
     // so switching back to a crosshair plan does not plan around a stale focus.
-    if (this.followCrosshair) this.handleLocationChange()
+    if (this.followCrosshair && !budgetOnly) this.handleLocationChange()
     return this.refocus()
   }
 
@@ -1500,7 +1500,7 @@ export class NVChunkedVolume {
    */
   raiseHaloTo(minHalo: number): Promise<void> {
     if (this.disposed) return Promise.resolve()
-    const next = raiseHalo(this.o.halo, minHalo)
+    const next = raiseHalo(this.o.halo, [minHalo, minHalo, minHalo])
     if (
       next[0] === this.o.halo[0] &&
       next[1] === this.o.halo[1] &&
@@ -2430,11 +2430,11 @@ class BrickReadout {
 }
 
 /** Per-axis max of `halo` and `minHalo`; never shrinks an axis. */
-function raiseHalo(halo: Vec3i, minHalo: number): Vec3i {
+function raiseHalo(halo: Vec3i, minHalo: Vec3i): Vec3i {
   return [
-    Math.max(halo[0], minHalo),
-    Math.max(halo[1], minHalo),
-    Math.max(halo[2], minHalo),
+    Math.max(halo[0], minHalo[0]),
+    Math.max(halo[1], minHalo[1]),
+    Math.max(halo[2], minHalo[2]),
   ]
 }
 

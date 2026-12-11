@@ -517,9 +517,7 @@ function zoomToBox(ctrl: NiiVue): void {
   const zoom = scene.pan2Dxyzmm[3]
   const fit = zoom * Math.min(w / bw, h / bh)
   // No volume grid (a mesh-only scene): stop at the wheel's ceiling instead.
-  const cap =
-    nativeZoom2D(ctrl, hit.tileIndex) ??
-    Math.max(zoom, NVTransforms.ZOOM_2D_MAX)
+  const cap = nativeZoom2D(ctrl, hit.tileIndex) ?? NVTransforms.ZOOM_2D_MAX
   const next = Math.max(zoom, Math.min(fit, cap))
   // From the pan the picks were made under: moving the crosshair can pan
   // (isPanFollowingCrosshair).

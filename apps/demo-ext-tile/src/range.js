@@ -16,7 +16,6 @@ import NiiVue, {
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
-  NiiDataType,
   SHOW_RENDER,
   SLICE_TYPE,
   slicesFloorLevel,
@@ -1563,10 +1562,9 @@ function fieldOfView(tile, vol) {
   const down = nv.canvasToMM(l + 0.5, t + h - 0.5)
   if (!origin || !right || !down) return null
   const toMM = (v) => nv.vox2mm(v)
-  const toVox = (mm) => nv.mm2vox(mm)
-  const o = toVox(origin)
-  const u = toVox(right).map((x, k) => (x - o[k]) / (w - 1))
-  const v = toVox(down).map((x, k) => (x - o[k]) / (h - 1))
+  const o = nv.mm2vox(origin)
+  const u = nv.mm2vox(right).map((x, k) => (x - o[k]) / (w - 1))
+  const v = nv.mm2vox(down).map((x, k) => (x - o[k]) / (h - 1))
   const at = (x, y) =>
     o.map((ok, k) => ok + (x - 0.5) * u[k] + (y - 0.5) * v[k])
   // Clip the tile's quad (ordered corners) to the voxel box, one face at a
@@ -2266,22 +2264,16 @@ function syncPlanControls() {
 function syncSlicesOption(source) {
   const shapes = source.chunkSource.levels.map((l) => l.shape)
   const coarsest = shapes[shapes.length - 1].join(' x ')
-  // Core builds a floor of scalar data only.
-  const dtype = source.chunkSource.datatypeCode
-  const isRGB =
-    dtype === NiiDataType.DT_RGB24 || dtype === NiiDataType.DT_RGBA32
   const refusals = new Map()
   for (const option of els.plan.options) {
     const edge = slicesEdge(option.value)
     if (edge === null) continue
     const refusal = NO_FLOOR
       ? 'slices needs the coarse floor (?nofloor turns it off)'
-      : isRGB
-        ? 'slices cannot build a floor of RGB data'
-        : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
-            null
-          ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
-          : ''
+      : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
+          null
+        ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
+        : ''
     option.disabled = refusal !== ''
     option.title = refusal
     refusals.set(option.value, refusal)

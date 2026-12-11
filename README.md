@@ -26,6 +26,8 @@ Monorepo for the [NiiVue](https://github.com/niivue) ecosystem — browser-based
     <tr><td><a href="packages/niivue-web-bridge"><code>@niivue/web-bridge</code></a></td><td>Typed two-way JSON-envelope bridge between a NiiVue web view and a native (WKWebView) host</td><td>—</td></tr>
     <tr><td><a href="packages/niivue-swift"><code>NiiVueKit</code></a></td><td>Swift package (<code>BridgeCore</code> + <code>NiiVueKit</code>) pairing with <code>@niivue/web-bridge</code> to embed NiiVue in SwiftUI apps via <code>WKWebView</code></td><td>—</td></tr>
     <tr><td><a href="packages/dev-images"><code>@niivue/dev-images</code></a></td><td>Shared test volumes, meshes, and tractography files (Git LFS)</td><td>—</td></tr>
+    <tr><td><a href="packages/dev-tooling"><code>@niivue/dev-tooling</code></a></td><td>Private: standalone-build check and dev process runner for workspace scripts</td><td>—</td></tr>
+    <tr><td><a href="packages/demo-kit"><code>@niivue/demo-kit</code></a></td><td>Private: shared demo UI helpers and stylesheets</td><td>—</td></tr>
     <tr><td><a href="packages/ipyniivue"><code>ipyniivue</code></a></td><td>Jupyter widget wrapping NiiVue (anywidget) — Python wheel</td><td><a href="https://pypi.org/project/ipyniivue/"><img src="https://img.shields.io/pypi/v/ipyniivue" alt="PyPI"></a></td></tr>
   </tbody>
 </table>

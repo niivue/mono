@@ -83,7 +83,7 @@ These rules are enforced using the `tags` on each project (`type:app`/`type:lib`
 
 NX caches task results based on file inputs. If no source files changed since the last run, NX replays the cached output instead of re-executing the command. Each target declares its `inputs` (which files to watch) and `outputs` (which directories to cache):
 
-- TypeScript targets use the `typescript` named input (*.ts, tsconfig.json, package.json)
+- TypeScript targets use the `typescript` named input (*.ts, tsconfig.json, the root tsconfig.base.json, package.json)
 - Python targets use the `python` named input (*.py, pyproject.toml)
 
 ### Releases
@@ -283,7 +283,7 @@ bunx nx reset
 Defines workspace-wide defaults:
 
 - **namedInputs** — reusable file patterns (`typescript`, `python`) that targets reference for cache invalidation
-- **targetDefaults** — default settings for each target name: whether to cache, and which upstream targets must run first (`dependsOn: ["^build"]` means "build my dependencies before building me")
+- **targetDefaults** — default settings for each target name: whether to cache, and which upstream targets must run first (`dependsOn: ["^build"]` means "build my dependencies before building me"), and the shared `lint`, `format` and `typecheck` commands
 - **release** — configuration for `nx release`: which packages to include, versioning strategy (conventional commits), and changelog generation
 
 ### project.json (per project)
@@ -294,7 +294,7 @@ Each project's `project.json` declares:
 - **projectType** — `"application"` or `"library"`
 - **tags** — labels for boundary enforcement and filtering (e.g. `lang:typescript`, `type:app`)
 - **implicitDependencies** — manual dependency declarations for the graph (e.g. for Python-to-Python edges)
-- **targets** — the commands NX can run, each with a `command`, optional `inputs`/`outputs` for caching, and optional `options.cwd` for working directory
+- **targets** — the commands NX can run, each with a `command` (or one from `targetDefaults`), optional `inputs`/`outputs` for caching, and optional `options.cwd` for working directory
 
 ### pyproject.toml (Python projects)
 
@@ -317,7 +317,7 @@ Nx targets wrap Python tools in `pixi run -e dev <tool>` so the same versions ru
 ### TypeScript (Bun)
 
 1. Create the directory under `apps/` or `packages/`
-2. Add a `package.json` (with `version` field if it's a releasable package), `tsconfig.json`, and `index.ts`
+2. Add a `package.json` (with `version` field if it's a releasable package), `tsconfig.json` (extending the root `tsconfig.base.json`), and `index.ts`
 3. Add a `project.json` following the pattern in any existing TS project
 4. Run `bun install` from the root
 

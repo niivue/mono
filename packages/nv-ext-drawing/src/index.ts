@@ -222,7 +222,9 @@ export interface MagicWandRegion {
  * cost follows the reach of the wand rather than the size of the volume
  * (with no maximum distance and `is2D` off the box is the whole volume).
  * Nothing is written to `drawBitmap`: put `voxels` into the drawing with
- * `ctx.drawing.updateRegion(box, voxels)`.
+ * `ctx.drawing.updateRegion(box, voxels)`. The drawing and the image are read
+ * before the call returns its promise, so changing them afterwards does not
+ * change the result.
  *
  * @param seed        - `[x, y, z]` RAS-voxel coordinate of the seed.
  * @param drawBitmap  - Drawing bitmap in RAS voxel order (read only).

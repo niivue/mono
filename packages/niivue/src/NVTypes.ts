@@ -97,6 +97,18 @@ export type NIFTIHeader = {
   magic: string
 }
 
+export type TransformFields = Pick<
+  NIFTIHeader,
+  | 'qform_code'
+  | 'sform_code'
+  | 'quatern_b'
+  | 'quatern_c'
+  | 'quatern_d'
+  | 'qoffset_x'
+  | 'qoffset_y'
+  | 'qoffset_z'
+> & { qfac: number }
+
 export type NIFTI1 = NIFTIHeader
 export type NIFTI2 = NIFTIHeader
 
@@ -138,8 +150,8 @@ export type NVImage = {
   url?: string
   hdr: NIFTI1 | NIFTI2
   originalAffine?: number[][]
-  originalQformCode?: number
-  originalSformCode?: number
+  /** The loaded transform codes, qform fields and qfac, for resetVolumeAffine */
+  originalForms?: TransformFields
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number

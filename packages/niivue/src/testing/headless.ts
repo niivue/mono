@@ -24,6 +24,18 @@ export function parseJsonDocument(bytes: Uint8Array): Record<string, unknown> {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
+/** Poll `check` every 2 ms until true or `timeoutMs` elapses. */
+export async function waitFor(
+  check: () => boolean,
+  timeoutMs = 2000,
+): Promise<void> {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out')
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
+}
+
 /** The message a promise rejects with, or '' when it resolves. */
 export function rejectionMessage(promise: Promise<unknown>): Promise<string> {
   return promise.then(

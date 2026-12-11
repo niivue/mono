@@ -1,33 +1,23 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
 import NiiVue, { NVSlide } from '@/index'
+import { makeSlideLevel, makeSlideManifest } from '@/testing/slideFixtures'
 
 function slide(): NVSlide {
-  return new NVSlide({
-    id: 's',
-    name: 's',
-    width: 8,
-    height: 8,
-    dtype: 'uint8',
-    channels: 'planar',
-    channelInfo: [
-      { name: 'a', rgb: [255, 0, 0], active: true },
-      { name: 'b', active: true },
-    ],
-    levels: [
-      {
-        index: 0,
-        width: 8,
-        height: 8,
-        downsample: 1,
-        tileWidth: 8,
-        tileHeight: 8,
-        columns: 1,
-        rows: 1,
-        tiles: [],
-      },
-    ],
-  })
+  return new NVSlide(
+    makeSlideManifest({
+      id: 's',
+      name: 's',
+      channels: 'planar',
+      channelInfo: [
+        { name: 'a', rgb: [255, 0, 0], active: true },
+        { name: 'b', active: true },
+      ],
+      levels: [
+        makeSlideLevel({ columns: 1, rows: 1, tileWidth: 8, tiles: [] }),
+      ],
+    }),
+  )
 }
 
 describe('slide plane channels', () => {

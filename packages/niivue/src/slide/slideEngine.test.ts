@@ -1,45 +1,35 @@
 import { expect, it } from 'bun:test'
+import { waitFor } from '@/testing/headless'
+import { makeSlideLevel, makeSlideManifest } from '@/testing/slideFixtures'
 import type {
-  NVSlideLevelManifest,
   NVSlideManifest,
   NVSlidePlaneAxes,
   NVSlidePlaneIndex,
-  NVSlideTileManifest,
 } from './NVSlide'
 import { NVSlide } from './NVSlide'
 import type { SlidePlaneCapable, SlideTileSource } from './slideSource'
 
 const T = 8
 
-function level(index: number, n: number, ds: number): NVSlideLevelManifest {
-  const tiles: NVSlideTileManifest[] = []
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) tiles.push({ x, y, width: T, height: T })
-  const size = T * n
-  return {
+const level = (index: number, n: number, downsample: number) =>
+  makeSlideLevel({
     index,
-    width: size,
-    height: size,
-    downsample: ds,
+    downsample,
     columns: n,
     rows: n,
+    tileWidth: T,
     codec: 'raw-gray',
     bitsStored: 16,
-    tiles,
-  }
-}
+  })
 
 // L0: 4 x 4 tiles, L1: 2 x 2 at downsample 2.
-const MANIFEST: NVSlideManifest = {
+const MANIFEST: NVSlideManifest = makeSlideManifest({
   id: 'g',
   name: 'g',
-  width: 4 * T,
-  height: 4 * T,
-  tileSize: T,
   dtype: 'uint16',
   channels: 'gray',
   levels: [level(0, 4, 1), level(1, 2, 2)],
-}
+})
 
 class PlaneSource implements SlideTileSource, SlidePlaneCapable {
   readonly manifest = MANIFEST
@@ -64,9 +54,7 @@ class PlaneSource implements SlideTileSource, SlidePlaneCapable {
 
 const VIEW = { widthCss: 3 * T, heightCss: 3 * T, devicePixelRatio: 1 }
 
-async function idle(slide: NVSlide): Promise<void> {
-  while (slide.pendingCount > 0) await new Promise((r) => setTimeout(r, 2))
-}
+const idle = (slide: NVSlide) => waitFor(() => slide.pendingCount === 0)
 
 function drawnSlide(scale: number): NVSlide {
   const slide = NVSlide.fromSource(new PlaneSource())

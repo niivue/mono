@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { makeSlideLevel, makeSlideManifest } from '@/testing/slideFixtures'
 import type {
   NVSlideCachedTile,
   NVSlideScreen,
@@ -203,35 +204,22 @@ describe('planTextures (ENG-11)', () => {
     // 32 x 32 RGB tiles of 256 px in an 8192 px view: the texture budget caps each.
     const big = () => {
       const n = 32
-      const tiles = []
-      for (let y = 0; y < n; y++)
-        for (let x = 0; x < n; x++)
-          tiles.push({ x, y, width: 256, height: 256 })
       const size = 256 * n
       const slide = NVSlide.fromSource(
         {
-          manifest: {
+          manifest: makeSlideManifest({
             id: 'big',
             name: 'big',
-            width: size,
-            height: size,
-            dtype: 'uint8',
             channels: 'rgba',
             levels: [
-              {
-                index: 0,
-                width: size,
-                height: size,
-                downsample: 1,
-                tileWidth: 256,
-                tileHeight: 256,
+              makeSlideLevel({
                 columns: n,
                 rows: n,
+                tileWidth: 256,
                 codec: 'raw-rgba',
-                tiles,
-              },
+              }),
             ],
-          },
+          }),
           bind() {},
           fetchTileBytes: async () => new Uint8Array(0),
         },

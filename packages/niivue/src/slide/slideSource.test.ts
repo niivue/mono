@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'bun:test'
+import {
+  makeSlideLevel,
+  makeSlideManifest,
+  NO_SLIDE_HOST,
+} from '@/testing/slideFixtures'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -9,43 +14,26 @@ import {
   decodeTileBitmap,
   ManifestRangeSource,
   type SlideFetch,
-  type SlideSourceHost,
   tileDecoders,
 } from './slideSource'
 
 const LEN = 16
+const NO_HOST = NO_SLIDE_HOST
 
-const NO_HOST: SlideSourceHost = {
-  resolveUrl: (u) => u,
-  addWireBytes() {},
-  rangeHit() {},
-  rangeFallback() {},
-  pushRangeEvent() {},
-  updateRangeEvent() {},
-  channelInfoChanged() {},
-}
-
-function manifest(): NVSlideManifest {
-  return {
+const manifest = (): NVSlideManifest =>
+  makeSlideManifest({
     id: 'm',
-    width: 4,
-    height: 4,
     levels: [
-      {
-        index: 0,
-        width: 4,
-        height: 4,
-        tileWidth: 4,
-        tileHeight: 4,
+      makeSlideLevel({
         columns: 1,
         rows: 1,
+        tileWidth: 4,
         codec: 'raw-rgba',
         fileUrl: 'tiles.bin',
-        tiles: [{ x: 0, y: 0, width: 4, height: 4, offset: 100, length: LEN }],
-      },
+        tileExtra: () => ({ offset: 100, length: LEN }),
+      }),
     ],
-  } as NVSlideManifest
-}
+  })
 
 interface Call {
   url: string

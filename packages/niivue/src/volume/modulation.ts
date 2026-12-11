@@ -161,6 +161,37 @@ function magnitudeDataRAS(
 }
 
 /**
+ * Fill RAS-order `result` for a one-sided modulator. Kept out of the volume
+ * loop: inline there, a modulator with a second orientation ran 2.5-7x slower.
+ */
+function linearDataRAS(
+  result: Float32Array,
+  mod: NVImage,
+  frameOffset: number,
+  range: number,
+): void {
+  const imgData = mod.img as unknown as ArrayLike<number>
+  const dims = mod.dimsRAS as number[]
+  const start = mod.img2RASstart as number[]
+  const step = mod.img2RASstep as number[]
+  const slope = mod.hdr.scl_slope
+  const inter = mod.hdr.scl_inter
+  const calMin = mod.calMin
+  let rasIdx = 0
+  for (let rz = 0; rz < dims[3]; rz++) {
+    const bz = frameOffset + start[0] + start[1] + start[2] + rz * step[2]
+    for (let ry = 0; ry < dims[2]; ry++) {
+      let s = bz + ry * step[1]
+      for (let rx = 0; rx < dims[1]; rx++, s += step[0]) {
+        const w = (imgData[s] * slope + inter - calMin) / range
+        // NaN voxel (common in processed float overlays) -> 0, not NaN.
+        result[rasIdx++] = w > 0 ? (w > 1 ? 1 : w) : 0
+      }
+    }
+  }
+}
+
+/**
  * Compute RAS-order modulation data for RGB/RGBA (V1 tensor) targets. Consumed
  * CPU-side in `prepareRGBAData`. Scalar overlays use {@link computeModulationWeights}
  * instead, so non-RGB/RGBA targets are skipped here (the array would be unused).
@@ -189,8 +220,6 @@ export function computeModulationData(volumes: NVImage[]): void {
     const imgData = mod.img as unknown as ArrayLike<number>
     const nVoxRAS = dims[1] * dims[2] * dims[3]
     const result = new Float32Array(nVoxRAS)
-    const slope = mod.hdr.scl_slope
-    const inter = mod.hdr.scl_inter
     const range = mod.calMax - mod.calMin
     // `!(range > 0)` also catches NaN windows (range<=0 alone would let NaN through).
     if (!(range > 0)) {
@@ -208,19 +237,7 @@ export function computeModulationData(volumes: NVImage[]): void {
       vol._modulationData = result
       continue
     }
-    const calMin = mod.calMin
-    let rasIdx = 0
-    for (let rz = 0; rz < dims[3]; rz++) {
-      const bz = frameOffset + start[0] + start[1] + start[2] + rz * step[2]
-      for (let ry = 0; ry < dims[2]; ry++) {
-        let s = bz + ry * step[1]
-        for (let rx = 0; rx < dims[1]; rx++, s += step[0]) {
-          const w = (imgData[s] * slope + inter - calMin) / range
-          // NaN voxel (common in processed float overlays) -> 0, not NaN.
-          result[rasIdx++] = w > 0 ? (w > 1 ? 1 : w) : 0
-        }
-      }
-    }
+    linearDataRAS(result, mod, frameOffset, range)
     vol._modulationData = result
   }
 }

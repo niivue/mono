@@ -204,14 +204,29 @@ export async function read(
   if (!Ctor) throw new Error('unknown datatypeCode')
   const inVs = new Ctor(rawImg)
   const outVs = new Ctor(nvox)
+  permute(inVs, outVs, hdr.dims, xlut, ylut, zlut, tlut, dlut)
+  return { hdr, img: outVs.buffer as ArrayBuffer }
+}
 
+// A separate function lets JSC specialize the loop per array type; inline in
+// read() it ran 3-6x slower.
+function permute(
+  inVs: ArrayLike<number>,
+  outVs: { [i: number]: number },
+  dims: number[],
+  xlut: number[],
+  ylut: number[],
+  zlut: number[],
+  tlut: number[],
+  dlut: number[],
+): void {
   let j = 0
 
-  for (let d = 0; d < hdr.dims[5]; d++) {
-    for (let t = 0; t < hdr.dims[4]; t++) {
-      for (let z = 0; z < hdr.dims[3]; z++) {
-        for (let y = 0; y < hdr.dims[2]; y++) {
-          for (let x = 0; x < hdr.dims[1]; x++) {
+  for (let d = 0; d < dims[5]; d++) {
+    for (let t = 0; t < dims[4]; t++) {
+      for (let z = 0; z < dims[3]; z++) {
+        for (let y = 0; y < dims[2]; y++) {
+          for (let x = 0; x < dims[1]; x++) {
             outVs[j] = inVs[xlut[x] + ylut[y] + zlut[z] + tlut[t] + dlut[d]]
             j++
           }
@@ -219,6 +234,4 @@ export async function read(
       }
     }
   }
-
-  return { hdr, img: outVs.buffer as ArrayBuffer }
 }

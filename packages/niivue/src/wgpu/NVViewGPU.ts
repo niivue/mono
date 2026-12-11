@@ -1,16 +1,10 @@
-import { buildLine, type LineData, WgpuLineRenderer } from '@niivue/uikit'
-import { mat4 } from 'gl-matrix'
+import { type LineData, WgpuLineRenderer } from '@niivue/uikit'
+import { mat4, type vec3 } from 'gl-matrix'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { deg2rad } from '@/math/NVTransforms'
 import { meshMaterial } from '@/mesh/meshMaterial'
-import { generateNormals } from '@/mesh/NVMesh'
-import * as NVShapes from '@/mesh/NVShapes'
-import { packVertices } from '@/mesh/vertexFormat'
-import * as NVConstants from '@/NVConstants'
-import type { ChunkStreamCounts, ChunkStreamDetail } from '@/NVEvents'
 import type NVModel from '@/NVModel'
 import type {
   NVImage,
@@ -19,69 +13,32 @@ import type {
   ViewHitTest,
   WebGPUMeshGPU,
 } from '@/NVTypes'
-import type { SlidePlaneState } from '@/slide/slidePlane'
-import {
-  beginSlidePlaneFrame,
-  resolveSlidePlaneTiles,
-} from '@/slide/slidePlane'
-import {
-  type MeshRebuild,
-  type MeshUploadStamp,
-  meshUploadStamp,
-  planMeshSync,
-  stampAfterVertexWrite,
-} from '@/view/meshGpuSync'
-import * as NVAnnotation from '@/view/NVAnnotation'
-import { type BoxTile, packBoxEdges } from '@/view/NVBoxEdges'
-import {
-  type CinematicDrawing,
-  canUseCinematicOverlays,
-  cinematicDrawing,
+import type { SlidePlaneState, SlidePlaneTile } from '@/slide/slidePlane'
+import type { MeshUploadStamp } from '@/view/meshGpuSync'
+import type * as NVAnnotation from '@/view/NVAnnotation'
+import type { BoxTile } from '@/view/NVBoxEdges'
+import type {
+  CinematicDrawing,
+  CinematicTileInput,
   cinematicOptionsForFrame,
-  findLabelVolume,
-  hasScalarIntensity,
 } from '@/view/NVCinematic'
-import { crosscutMM, crosscutPlanes } from '@/view/NVCrosscut'
-import { crosshairMvp, hiddenArmAlpha } from '@/view/NVCrosshair'
-import {
-  appendFrameLines,
-  buildOverlayText,
-  layoutFrame,
-} from '@/view/NVFrameOverlay'
-import type * as NVGraph from '@/view/NVGraph'
-import { isMeshDrawn } from '@/view/NVMeshVisibility'
-import type { OverlayFrame } from '@/view/NVOverlayHook'
-import { markCpuStart, markEnd, markSubmitStart } from '@/view/NVPerfMarks'
-import { pickChunkedVolumeMM, tilePickMatrices } from '@/view/NVPickVolume'
-import {
-  buildPlaneOutline3DRenderData,
-  mergeRenderData,
-} from '@/view/NVPlaneOutline'
-import { sliceCompasses } from '@/view/NVSliceCompass'
+import type { GlyphBatch } from '@/view/NVFont'
+import { markEnd, markSubmitStart } from '@/view/NVPerfMarks'
+import type { SliceCompass } from '@/view/NVSliceCompass'
 import type { SliceTile } from '@/view/NVSliceLayout'
-import * as NVSliceLayout from '@/view/NVSliceLayout'
-import * as NVUILayout from '@/view/NVUILayout'
-import { computeBoundsPixels, hitTestTiles } from '@/view/NVViewBounds'
 import {
-  drawnOpacity,
-  isChannelStackActive,
-  isVolumeDrawn,
-} from '@/view/NVVolumeVisibility'
-import { orientationTextPlacements } from '@/view/orientationLabels'
-import type { RgbaGrid } from '@/view/planeVisibility'
-import { syncVolumeFrameState } from '@/view/volumeFrameState'
+  type ActiveChunkedSlice,
+  type DepthPickResult,
+  type MeshGpuBase,
+  NVViewBase,
+  type SliceRenderModel,
+  type ViewRenderReady,
+} from '@/view/NVViewBase'
 import {
-  type UpdateBindGroupsOptions,
-  volumeUpdateScope,
-} from '@/view/volumeUpdateScope'
-import {
-  type ChunkPlan,
+  type ChunkSampleTransform,
   chunkSampleTransform,
-  chunksCrossingSlice,
-  identityChunkSampleTransform,
 } from '@/volume/chunking'
-import { sliceInterpolation } from '@/volume/interpolation'
-import { volumeCacheKey } from '@/volume/orientChunked'
+import type { SliceInterpolation } from '@/volume/interpolation'
 import { version } from '../../package.json'
 import { WGPUBench } from './bench'
 import { maxBlendSliceDim } from './blendOverlays'
@@ -102,11 +59,25 @@ import { SlidePlaneRendererGPU } from './slidePlaneRender'
 import { ThumbnailRenderer } from './thumbnail'
 import * as wgpu from './wgpu'
 
-type MeshGpuWithShader = WebGPUMeshGPU & {
-  shaderType?: string
-  sliceShaderType?: string
-  /** The vertex data these buffers were built from (see meshGpuSync). */
-  uploadStamp?: MeshUploadStamp
+type MeshGpuWithShader = WebGPUMeshGPU & MeshGpuBase
+
+type WgpuFrameTarget = {
+  device: GPUDevice
+  canvasTexture: GPUTexture
+  renderView: GPUTextureView
+  resolveTarget: GPUTextureView | undefined
+  depthView: GPUTextureView
+  isSub: boolean
+}
+
+type WgpuFramePass = {
+  device: GPUDevice
+  commandEncoder: GPUCommandEncoder
+  pass: GPURenderPassEncoder
+  canvasTexture: GPUTexture
+  isSub: boolean
+  cinematicEncoder: GPUCommandEncoder | null
+  crosshairSlot: number
 }
 
 /** Shared GPU context per canvas for multi-instance bounds support */
@@ -121,16 +92,6 @@ type SharedGPUContext = {
 }
 const sharedGPUContexts = new WeakMap<HTMLCanvasElement, SharedGPUContext>()
 
-/**
- * Copy the visible portion of a bounds-rect intermediate texture to the canvas
- * texture. Handles partial clipping on any edge by computing source-side and
- * destination-side origins independently — `copyTextureToTexture` rejects
- * negative `origin` values, so clipping must happen before the GPU call.
- *
- * Pre-condition: `source` is sized for `[bw × bh]` and represents the
- * full bounds rect. After viewport pan/zoom the rect may extend off-canvas on
- * any side; this routine clips to the on-canvas portion.
- */
 function copyBoundsRect(
   commandEncoder: GPUCommandEncoder,
   source: GPUTexture,
@@ -142,7 +103,7 @@ function copyBoundsRect(
   bw: number,
   bh: number,
 ): void {
-  if (source.width < bw || source.height < bh) return // stale during rapid resize
+  if (source.width < bw || source.height < bh) return
   const srcX = Math.max(0, -bx)
   const srcY = Math.max(0, -by)
   const dstX = Math.max(0, bx)
@@ -157,142 +118,77 @@ function copyBoundsRect(
   )
 }
 
-/** Depth format of every depth attachment and depth-tested pipeline this view owns. */
 const DEPTH_FORMAT: GPUTextureFormat = 'depth24plus'
 
-export default class NVView {
-  canvas: HTMLCanvasElement
-  model: NVModel
-  options: NVViewOptions
-  isAntiAlias: boolean
-  /** MSAA sample count of the color and depth attachments (4 when anti-aliased). */
+const MESH_SHADERS: ReadonlyArray<{
+  name: string
+  frag: string
+  vert?: string
+  xray?: boolean
+}> = [
+  { name: 'phong', frag: 'fragment_phong', xray: true },
+  { name: 'crevice', frag: 'fragment_crevice', xray: true },
+  { name: 'flat', frag: 'fragment_flat', vert: 'vertex_flat', xray: true },
+  { name: 'harmonics', frag: 'fragment_harmonics', xray: true },
+  { name: 'matte', frag: 'fragment_matte', xray: true },
+  { name: 'studio', frag: 'fragment_studio', xray: true },
+  { name: 'outline', frag: 'fragment_outline', xray: true },
+  { name: 'rim', frag: 'fragment_rim', xray: true },
+  { name: 'silhouette', frag: 'fragment_silhouette', xray: true },
+  { name: 'toon', frag: 'fragment_toon', xray: true },
+  { name: 'vertexColor', frag: 'fragment_vertexColor', xray: true },
+]
+
+export default class NVView extends NVViewBase<
+  GPUDevice,
+  GPUTexture,
+  WgpuFrameTarget,
+  WgpuFramePass,
+  MeshGpuWithShader
+> {
+  protected readonly _backendName = 'WebGPU' as const
+  protected readonly _isWebGPU = true
+  protected readonly _cinematicUnavailableMsg =
+    'cinematic unavailable; drawing COMPOSITE'
+
   private get sampleCount(): 1 | 4 {
     return this.isAntiAlias ? 4 : 1
   }
-  forceDevicePixelRatio: number
-  device: GPUDevice | null
-  /** Set when the GPU device is lost (e.g. GPU OOM); halts the render loop. */
+
+  device: GPUDevice | null = null
   private _deviceLost = false
-  // The drawing RGBA the drawing texture(s) were uploaded from, for the chunked
-  // volume's CPU plane pick (view/planeVisibility.ts). Null without a drawing.
-  private _drawingPickGrid: RgbaGrid | null = null
   private _destroyed = false
-  private _renderScheduled = false
-  context: GPUCanvasContext | null
-  preferredCanvasFormat: GPUTextureFormat
-  msaaTexture: GPUTexture | null
-  depthTexture: GPUTexture | null
-  crosshairRenderer: CrosshairRenderer
-  screenSlices: SliceTile[]
-  legendLayout: import('@/view/NVLegend').LegendLayout | null
-  graphLayout: NVGraph.GraphLayout | null
-  isBusy: boolean
-  maxTextureDimension2D: number
-  maxTextureDimension3D: number
-  lineRenderer: WgpuLineRenderer
-  boxLineRenderer: BoxLineRenderer
-  compassRenderer: CompassRenderer
-  polygonRenderer: PolygonRenderer
-  polygon3DRenderer: Polygon3DRenderer
-  fontRenderer: FontRenderer
-  colorbarRenderer: ColorbarRenderer
-  sliceRenderer: SliceRenderer
+  context: GPUCanvasContext | null = null
+  preferredCanvasFormat: GPUTextureFormat = 'bgra8unorm'
+  msaaTexture: GPUTexture | null = null
+  depthTexture: GPUTexture | null = null
+  crosshairRenderer = new CrosshairRenderer()
+  maxTextureDimension2D = 0
+  maxTextureDimension3D = 0
+  lineRenderer = new WgpuLineRenderer()
+  boxLineRenderer = new BoxLineRenderer()
+  compassRenderer = new CompassRenderer()
+  polygonRenderer = new PolygonRenderer()
+  polygon3DRenderer = new Polygon3DRenderer()
+  fontRenderer = new FontRenderer()
+  colorbarRenderer = new ColorbarRenderer()
+  sliceRenderer = new SliceRenderer()
   volumeRenderer: VolumeRenderer
-  meshBindGroupLayout: GPUBindGroupLayout | null
+  meshBindGroupLayout: GPUBindGroupLayout | null = null
   crosscut2BindGroupLayout: GPUBindGroupLayout | null = null
-  meshPipelines: Record<string, GPURenderPipeline> | null
-  meshXRayPipelines: Record<string, GPURenderPipeline> | null
-  meshResources: Map<NVMesh, MeshGpuWithShader>
-  orientCubeGpu: WebGPUMeshGPU | null
-  thumbnailRenderer: ThumbnailRenderer
-  slidePlaneRenderer: SlidePlaneRendererGPU
+  meshPipelines: Record<string, GPURenderPipeline> | null = null
+  meshXRayPipelines: Record<string, GPURenderPipeline> | null = null
+  orientCubeGpu: WebGPUMeshGPU | null = null
+  thumbnailRenderer = new ThumbnailRenderer()
+  slidePlaneRenderer = new SlidePlaneRendererGPU()
   cinematicRenderer = new CinematicRenderer()
-  // VOLUME_RENDER_MODE.CINEMATIC: one warning per cause, and at most one
-  // self-scheduled refinement frame in flight.
-  private _cinematicWarned = new Set<string>()
-  private _cinematicScheduled = false
-  private _cinematicOverlayVersion = 0
-  /** Optional WSI slide registered into volume mm space, drawn in the 3D render tile. */
-  private _slidePlane: SlidePlaneState | null = null
-  get slidePlane(): SlidePlaneState | null {
-    return this._slidePlane
-  }
-  set slidePlane(state: SlidePlaneState | null) {
-    // The renderer registers its budget only in draw: a removed slide must not keep it.
-    if (state?.slide !== this._slidePlane?.slide)
-      this.slidePlaneRenderer.clearBudget()
-    this._slidePlane = state
-  }
-  // Bounds: pixel rect for sub-canvas rendering
-  private _boundsWidth = 0
-  private _boundsHeight = 0
-  private _boundsOffsetX = 0
-  private _boundsOffsetY = 0
-  private _isSubCanvasBounds = false
-  /** True when the bounds rect (after viewport pan/zoom) is entirely off-canvas */
-  _isBoundsOffscreen = false
   private _boundsColorTexture: GPUTexture | null = null
   private readonly _sceneCapture = new SceneCapture()
   private _depthTextureView: GPUTextureView | null = null
   private _msaaTextureView: GPUTextureView | null = null
-  /** Effective device pixel ratio from the last resize(); reported to overlays. */
-  private _dpr = 1
-  /**
-   * UIKit overlay hook, wired by the controller. Invoked at the end of every frame
-   * (after core's own line/text overlays, before pass.end()) so a privileged
-   * renderer can append draws to the same render pass. See view/NVOverlayHook.ts.
-   */
-  overlayDraw: ((frame: OverlayFrame) => void) | null = null
-
-  /**
-   * GPU-context-recovery hook, wired by the controller. Fires when this view has
-   * become unusable because the GPU dropped its device (typically VRAM
-   * exhaustion) AND a replacement is available. Every GPU object this view
-   * created died with the old device, so the only valid response is a full view
-   * rebuild — which the view cannot do itself. WebGPU has no "restored" event:
-   * a new device is obtained by re-running init, so this fires straight from
-   * `device.lost`. Mirrors the same field on NVViewGL, which defers it to
-   * 'webglcontextrestored'. See NVControlBase._onGpuContextLost.
-   */
-  onContextLost: (() => void) | null = null
-  /**
-   * Chunk-streaming observer, wired by the controller (see
-   * `ChunkStreamEmitter`). Called once per drawn frame, after the draw (which
-   * requested this frame's working set and painted every resident brick) has
-   * been submitted and before the upload pump. Passes the cheap manager
-   * counters, whether the frame on screen is settled (nothing queued or in
-   * flight for the working set it requested, no cross-fade still animating,
-   * no drag), and a lazy provider for the full stats snapshot, invoked only if
-   * an event actually fires. Mirrors the same field on NVViewGL.
-   */
-  onChunkStream:
-    | ((
-        counts: ChunkStreamCounts,
-        settled: boolean,
-        snapshot: () => ChunkStreamDetail,
-      ) => void)
-    | null = null
-  // Reusable scratch buffer for mesh uniform writes — avoids per-call Float32Array allocation
   private _uniformScratch = new Float32Array(mesh.MESH_UNIFORM_SIZE / 4)
-  // Narrow public getters for bench.ts and canvas capture to read the current
-  // render area without making the backing fields public or mutable.
-  get boundsWidth(): number {
-    return this._boundsWidth
-  }
-  get boundsHeight(): number {
-    return this._boundsHeight
-  }
-  get boundsOffsetX(): number {
-    return this._boundsOffsetX
-  }
-  get boundsOffsetY(): number {
-    return this._boundsOffsetY
-  }
-  /**
-   * Benchmark-only helper: force _isSubCanvasBounds to false (so render()
-   * writes directly to the bench override target rather than copying
-   * through _boundsColorTexture) and return a restore function.
-   */
+  private _bench: WGPUBench | null = null
+
   suppressSubCanvasBounds(): () => void {
     const saved = this._isSubCanvasBounds
     this._isSubCanvasBounds = false
@@ -300,54 +196,15 @@ export default class NVView {
       this._isSubCanvasBounds = saved
     }
   }
-  // Lazily created on first `view.bench` access; see ./bench.ts.
-  private _bench: WGPUBench | null = null
 
   constructor(
     canvas: HTMLCanvasElement,
     model: NVModel,
     options: NVViewOptions = {},
   ) {
-    if (!canvas || !(canvas instanceof HTMLCanvasElement)) {
-      throw new Error('NVView requires a valid HTMLCanvasElement')
-    }
-    this.canvas = canvas
-    this.model = model
-    this.options = options
-    this.isAntiAlias = options.isAntiAlias ?? true
-    this.forceDevicePixelRatio = options.forceDevicePixelRatio ?? -1
-    // State & resources (model owns them)
-    this.device = null
-    this.context = null
-    this.preferredCanvasFormat = 'bgra8unorm'
-    this.msaaTexture = null
-    this.depthTexture = null
-    this.crosshairRenderer = new CrosshairRenderer()
-    // Screen layout state (for hit testing)
-    this.screenSlices = []
-    this.legendLayout = null
-    this.graphLayout = null
-    this.isBusy = false
-    this.maxTextureDimension2D = 0
-    this.maxTextureDimension3D = 0
-    // Render layer instances
-    this.lineRenderer = new WgpuLineRenderer()
-    this.boxLineRenderer = new BoxLineRenderer()
-    this.compassRenderer = new CompassRenderer()
-    this.polygonRenderer = new PolygonRenderer()
-    this.polygon3DRenderer = new Polygon3DRenderer()
-    this.fontRenderer = new FontRenderer()
-    this.colorbarRenderer = new ColorbarRenderer()
-    this.sliceRenderer = new SliceRenderer()
+    super(canvas, model, options, 'NVView')
     this.volumeRenderer = new VolumeRenderer(defaultMatcap(options.matcaps))
     this.sliceRenderer.setDrawingStore(this.volumeRenderer.drawingStore)
-    this.meshBindGroupLayout = null
-    this.meshPipelines = null
-    this.meshXRayPipelines = null
-    this.meshResources = new Map()
-    this.orientCubeGpu = null
-    this.thumbnailRenderer = new ThumbnailRenderer()
-    this.slidePlaneRenderer = new SlidePlaneRendererGPU()
   }
 
   async init(): Promise<void> {
@@ -357,16 +214,9 @@ export default class NVView {
     await this.updateBindGroups()
   }
 
-  private _warnCinematic(message: string): void {
-    if (this._cinematicWarned.has(message)) return
-    this._cinematicWarned.add(message)
-    log.warn(`cinematic: ${message}`)
-  }
-
   async _createPipelines(): Promise<void> {
     const device = this.device
     if (!device) return
-    // Mesh Pipeline
     this.meshBindGroupLayout = device.createBindGroupLayout({
       entries: [
         {
@@ -408,257 +258,67 @@ export default class NVView {
     const crosscut2PipelineLayout = device.createPipelineLayout({
       bindGroupLayouts: [layoutBGL, this.crosscut2BindGroupLayout],
     })
-    this.meshPipelines = {
-      phong: mesh.createMeshPipeline(
+    const pipelines: Record<string, GPURenderPipeline> = {}
+    const xrayPipelines: Record<string, GPURenderPipeline> = {}
+    for (const s of MESH_SHADERS) {
+      pipelines[s.name] = mesh.createMeshPipeline(
         device,
         format,
         msaa,
         meshPipelineLayout,
-        'fragment_phong',
-      ),
-      crevice: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_crevice',
-      ),
-      crosscut: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_crosscut',
+        s.frag,
         DEPTH_FORMAT,
-        'vertex_main',
-        'always',
-        false,
-        'none',
-      ),
-      crosscut2: mesh.createCrosscut2Pipeline(
-        device,
-        format,
-        msaa,
-        crosscut2PipelineLayout,
-      ),
-      flat: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_flat',
-        DEPTH_FORMAT,
-        'vertex_flat',
-      ),
-      harmonics: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_harmonics',
-      ),
-      matte: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_matte',
-      ),
-      studio: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_studio',
-      ),
-      outline: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_outline',
-      ),
-      rim: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_rim',
-      ),
-      silhouette: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_silhouette',
-      ),
-      toon: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_toon',
-      ),
-      vertexColor: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_vertexColor',
-      ),
-      vertexColorNoDepth: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_vertexColor',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'always',
-        false,
-      ),
+        s.vert ?? 'vertex_main',
+      )
+      if (s.xray) {
+        xrayPipelines[s.name] = mesh.createMeshPipeline(
+          device,
+          format,
+          msaa,
+          meshPipelineLayout,
+          s.frag,
+          DEPTH_FORMAT,
+          s.vert ?? 'vertex_main',
+          'greater',
+          false,
+        )
+      }
     }
-    // X-ray pipelines: depth test = greater (only occluded fragments drawn), no depth write
-    this.meshXRayPipelines = {
-      phong: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_phong',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      crevice: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_crevice',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      crosscut: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_crosscut',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'always',
-        false,
-        'none',
-      ),
-      flat: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_flat',
-        DEPTH_FORMAT,
-        'vertex_flat',
-        'greater',
-        false,
-      ),
-      harmonics: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_harmonics',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      matte: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_matte',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      studio: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_studio',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      outline: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_outline',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      rim: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_rim',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      silhouette: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_silhouette',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      toon: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_toon',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-      vertexColor: mesh.createMeshPipeline(
-        device,
-        format,
-        msaa,
-        meshPipelineLayout,
-        'fragment_vertexColor',
-        DEPTH_FORMAT,
-        'vertex_main',
-        'greater',
-        false,
-      ),
-    }
-    // Initialize crosshair renderer with pre-allocated buffers
+    const crosscutPipe = mesh.createMeshPipeline(
+      device,
+      format,
+      msaa,
+      meshPipelineLayout,
+      'fragment_crosscut',
+      DEPTH_FORMAT,
+      'vertex_main',
+      'always',
+      false,
+      'none',
+    )
+    pipelines.crosscut = crosscutPipe
+    xrayPipelines.crosscut = crosscutPipe
+    pipelines.crosscut2 = mesh.createCrosscut2Pipeline(
+      device,
+      format,
+      msaa,
+      crosscut2PipelineLayout,
+    )
+    pipelines.vertexColorNoDepth = mesh.createMeshPipeline(
+      device,
+      format,
+      msaa,
+      meshPipelineLayout,
+      'fragment_vertexColor',
+      DEPTH_FORMAT,
+      'vertex_main',
+      'always',
+      false,
+    )
+    this.meshPipelines = pipelines
+    this.meshXRayPipelines = xrayPipelines
     this.crosshairRenderer.init(device, layoutBGL)
-    // Create orientation cube mesh
     this._createOrientCube(device, layoutBGL)
-    // Initialize depth-pick pipelines (reuse existing bind group layouts)
     depthPick.init(
       device,
       this.volumeRenderer.bindLayout,
@@ -670,11 +330,7 @@ export default class NVView {
     device: GPUDevice,
     bindGroupLayout: GPUBindGroupLayout,
   ): void {
-    const cubeData = NVShapes.createOrientCube()
-    const positions = new Float32Array(cubeData.positions)
-    const indices = new Uint32Array(cubeData.indices)
-    const normals = generateNormals(positions, indices)
-    const vertexData = packVertices(positions, normals, cubeData.colors)
+    const { vertexData, indices } = this._createOrientCubeGeometry()
     const vertexBuffer = device.createBuffer({
       size: vertexData.byteLength,
       usage: GPUBufferUsage.VERTEX,
@@ -714,203 +370,43 @@ export default class NVView {
     }
   }
 
-  async setCoarseFloor(coarseVol: NVImage | null): Promise<void> {
-    const device = this.device
-    if (!device) return
-    await this.volumeRenderer.setCoarseFloor(device, coarseVol)
+  get bench(): WGPUBench {
+    if (!this._bench) this._bench = new WGPUBench(this)
+    return this._bench
   }
 
-  async swapChunkedVolumePlan(
-    vol: NVImage,
-    plan: ChunkPlan,
-    keepUntilCovered = false,
-  ): Promise<void> {
-    const device = this.device
-    if (!device) return
-    await this.volumeRenderer.swapChunkedVolumePlan(
-      device,
-      vol,
-      plan,
-      keepUntilCovered,
-    )
+  protected _getDevice(): GPUDevice | null {
+    return this.device
   }
 
-  async updateAffineOverlays(): Promise<boolean> {
-    const device = this.device
-    if (!device) return false
-    const vols = this.model.getVolumes()
-    if (vols.length < 2 || this._isChannelStack(vols)) return false
-    if (this.model.volume.isBackgroundMasking) return false
-    // A modulated background's prepass bakes the modulator matrix; the fast path
-    // only rebuilds the overlay prepass, so it would leave that matrix stale.
-    if (vols[0].modulationImage) return false
-    const overlayVols = vols.slice(1)
-    const drawn = overlayVols.filter(isVolumeDrawn)
-    if (drawn.length === 0) return false
-    const handled = await this.volumeRenderer.updateAffineOverlays(
-      device,
-      vols[0],
-      drawn,
-      overlayVols,
-    )
-    if (!handled) return false
-    this._cinematicOverlayVersion++
-    this.volumeRenderer.updateBindGroup(device)
-    if (this.volumeRenderer.volumeTexture) {
-      this.sliceRenderer.updateBindGroup(
-        device,
-        this.volumeRenderer.volumeTexture,
-        this.volumeRenderer.overlayTexture,
-        this.volumeRenderer.paqdTexture,
-        this.volumeRenderer.paqdLutTexture,
-      )
+  protected _isDeviceLost(): boolean {
+    return this._deviceLost
+  }
+
+  protected _checkRenderReady(): ViewRenderReady {
+    if (
+      !this.device ||
+      !this.context ||
+      !this.depthTexture ||
+      this._deviceLost ||
+      !this.canvas.parentNode
+    ) {
+      return 'skip'
     }
-    return true
+    if (this.isBusy || !this.fontRenderer.isReady) return 'retry'
+    return 'ok'
   }
 
-  /**
-   * Rebuild GPU resources from the model. See UpdateBindGroupsOptions for the
-   * scoped form updateVolumeData uses.
-   */
-  async updateBindGroups(opts: UpdateBindGroupsOptions = {}): Promise<void> {
-    // try/finally so an early return (no device / no mesh layout) or a thrown
-    // await never leaves isBusy stuck true — the render loop skips while busy, so a
-    // stuck flag would permanently freeze drawing (e.g. after a failed deferred
-    // reload or backend recreate).
-    this.isBusy = true
-    try {
-      const device = this.device
-      if (!device) return
-      if (opts.coarseFloor !== undefined)
-        await this.setCoarseFloor(opts.coarseFloor)
-      const vols = this.model.getVolumes()
-      const scope = volumeUpdateScope(
-        vols,
-        opts.volumes,
-        // A channel stack bakes volumes[0] into the overlay too.
-        this.model.volume.isBackgroundMasking || this._isChannelStack(vols),
-      )
-      // A data-only update (opts.volumes) leaves the colorbars as they are:
-      // their range comes from calMin/calMax, which it does not change.
-      if (opts.colorbars ?? !opts.volumes) {
-        await this.colorbarRenderer.buildColorbars(
-          device,
-          this.model.collectColorbars(),
-          this.model.scene.backgroundColor,
-        )
-      }
-      if (vols.length > 0) {
-        if (this.options.instances) {
-          // Multi-instance mode (global3d): upload every volume's GPU texture
-          // so the render loop can switch the active texture per tile via
-          // bindCachedVolume. Without this, all tiles would share volumes[0]'s
-          // texture and visibly "jump" as the model's first volume changes.
-          for (const vol of vols) {
-            try {
-              await this.volumeRenderer.updateVolume(
-                device,
-                vol,
-                this.model.volume.matcap,
-                vols,
-                true,
-              )
-            } catch (e) {
-              log.warn(
-                `updateVolume failed for ${vol.name}: ${(e as Error).message}`,
-              )
-            }
-          }
-        } else if (scope.background) {
-          try {
-            await this.volumeRenderer.updateVolume(
-              device,
-              vols[0],
-              this.model.volume.matcap,
-              vols,
-            )
-          } catch (e) {
-            log.warn(
-              `updateVolume failed for ${vols[0].name}: ${(e as Error).message}`,
-            )
-          }
-        }
-      }
-      // Each volume has its own cache entry (volumeCacheKey), so the entries
-      // of volumes no longer loaded are dropped here, in every layout and after
-      // the last volume is removed.
-      this.volumeRenderer.pruneVolumeCache(new Set(vols.map(volumeCacheKey)))
-      if (vols.length > 1 && !this.options.instances) {
-        if (scope.overlays) await this._updateOverlayStack(device, vols)
-      } else {
-        this.volumeRenderer.clearOverlay()
-      }
-      this.volumeRenderer.updateBindGroup(device)
-      if (this.volumeRenderer.volumeTexture) {
-        this.sliceRenderer.updateBindGroup(
-          device,
-          this.volumeRenderer.volumeTexture,
-          this.volumeRenderer.overlayTexture,
-          this.volumeRenderer.paqdTexture,
-          this.volumeRenderer.paqdLutTexture,
-        )
-      }
-      this._rebuildMeshResources(device, opts.meshes ?? 'all')
-    } finally {
-      this.isBusy = false
-    }
-  }
-
-  /** Queue one follow-up render; repeat calls before it fires share it. */
-  private _scheduleRender(): void {
-    // Every render() can request a follow-up (busy retry, chunk pump); without
-    // the latch each call starts its own self-perpetuating RAF chain.
-    if (this._renderScheduled) return
-    this._renderScheduled = true
-    requestAnimationFrame(() => {
-      this._renderScheduled = false
-      this.render()
-    })
-  }
-
-  render(): boolean {
-    const md = this.model
-    if (!this.device || !this.context || !this.depthTexture) return false
-    // A lost device (GPU OOM) cannot be drawn to; bail so we don't spin the
-    // streaming loop against a dead device.
-    if (this._deviceLost) return false
-    // Skip render if canvas is detached (e.g., replaced during backend switch)
-    if (!this.canvas.parentNode) return false
+  protected _prepareFrameTarget(): WgpuFrameTarget | null {
     const device = this.device
-    if (this.isBusy || !this.fontRenderer.isReady) {
-      this._scheduleRender()
-      return false
-    }
-    // Off-screen after viewport transform: skip render pass entirely. Sibling instances
-    // still copy their own textures to the canvas in their own render() calls.
-    if (this._isSubCanvasBounds && this._isBoundsOffscreen) return false
-    const isCinematicMode = syncVolumeFrameState(
-      this.volumeRenderer,
-      this.sliceRenderer,
-      md,
-    )
-    markCpuStart()
-    // Phase 3d: advance the chunk-residency LRU clock before the tile loop
-    // requests this frame's working set, so eviction protects visible chunks.
-    this.volumeRenderer.beginChunkFrame()
-    // Determine render targets based on bounds mode
+    if (!device || !this.context || !this.depthTexture) return null
     const canvasTexture =
       this._bench?.targetOverride ?? this.context.getCurrentTexture()
-    const bw = this._boundsWidth
-    const bh = this._boundsHeight
-    const isSub = this._isSubCanvasBounds && this._boundsColorTexture
-    // For sub-canvas: render to intermediate texture, then copy to canvas
-    // For full canvas: render directly to canvas texture (current behavior)
+    const isSub = !!(this._isSubCanvasBounds && this._boundsColorTexture)
     const colorTarget = isSub
       ? this._boundsColorTexture?.createView()
       : canvasTexture.createView()
-    if (!colorTarget) {
-      return false
-    }
+    if (!colorTarget) return null
     const resolveTarget =
       this.isAntiAlias && this.msaaTexture ? colorTarget : undefined
     if (this.isAntiAlias && this.msaaTexture && !this._msaaTextureView) {
@@ -923,891 +419,599 @@ export default class NVView {
     if (!this._depthTextureView) {
       this._depthTextureView = this.depthTexture.createView()
     }
-    // Thumbnail mode: draw only the thumbnail image and return
-    if (md.ui.isThumbnailVisible && this.thumbnailRenderer.hasTexture()) {
-      const commandEncoder = device.createCommandEncoder()
-      const pass = commandEncoder.beginRenderPass({
-        colorAttachments: [
-          {
-            view: renderView,
-            resolveTarget,
-            loadOp: 'clear',
-            clearValue: md.scene.backgroundColor,
-            storeOp: 'store',
-          },
-        ],
-        depthStencilAttachment: {
-          view: this._depthTextureView as GPUTextureView,
-          depthClearValue: 1.0,
-          depthLoadOp: 'clear',
-          depthStoreOp: 'store',
-        },
-      })
-      pass.setViewport(0, 0, bw, bh, 0.0, 1.0)
-      this.thumbnailRenderer.draw(device, pass)
-      pass.end()
-      if (isSub) {
-        this._copyBoundsToCanvas(commandEncoder, canvasTexture)
-      }
-      markSubmitStart()
-      device.queue.submit([commandEncoder.finish()])
-      markEnd()
-      return true
-    }
-    // Clear labels at start of each render
-    const labels: ReturnType<typeof this.fontRenderer.buildText>[] = []
-    const labelColor = md.ui.fontColor
-    // Use bounds dimensions as effective canvas size
-    const canvasWidth = bw
-    const canvasHeight = bh
-    // Tiles, colorbar, legend and graph lay out inside layout.inset; the
-    // overlay hook still gets the whole view.
-    const [ix, iy, iw, ih] = NVSliceLayout.insetRect(
-      canvasWidth,
-      canvasHeight,
-      md.layout.inset,
-      this._dpr,
-    )
-    this.colorbarRenderer.setContentRect(
+    return {
       device,
-      iw === canvasWidth && ih === canvasHeight ? null : [ix, iy, iw, ih],
-    )
-    const commandEncoder = device.createCommandEncoder()
-    const renderPassDesc: GPURenderPassDescriptor = {
+      canvasTexture,
+      renderView,
+      resolveTarget,
+      depthView: this._depthTextureView,
+      isSub,
+    }
+  }
+
+  protected _renderThumbnail(target: WgpuFrameTarget, md: NVModel): void {
+    const commandEncoder = target.device.createCommandEncoder()
+    const pass = commandEncoder.beginRenderPass({
       colorAttachments: [
         {
-          view: renderView,
-          resolveTarget,
+          view: target.renderView,
+          resolveTarget: target.resolveTarget,
           loadOp: 'clear',
           clearValue: md.scene.backgroundColor,
           storeOp: 'store',
         },
       ],
       depthStencilAttachment: {
-        view: this.depthTexture.createView(),
+        view: target.depthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
         depthStoreOp: 'store',
       },
+    })
+    pass.setViewport(0, 0, this._boundsWidth, this._boundsHeight, 0.0, 1.0)
+    this.thumbnailRenderer.draw(target.device, pass)
+    pass.end()
+    if (target.isSub) {
+      this._copyBoundsToCanvas(commandEncoder, target.canvasTexture)
     }
-    const pass = commandEncoder.beginRenderPass(renderPassDesc)
-    const volumes = md.getVolumes()
-    // Cinematic compute (prep passes, one march per tile) is recorded into its
-    // own encoder during the tile loop and submitted before the main pass.
-    let cinematicEncoder: GPUCommandEncoder | null = null
-    let cinematicLabels: NVImage | null = null
-    let drawnLabels: CinematicDrawing | null = null
-    let isCinematic = false
-    // Statistics stay visible when the anatomy is hidden, as in COMPOSITE.
-    let hasCinematicOverlay = false
-    // False when the background is hidden and no label volume keeps it marched.
-    let isCinematicBackgroundVisible = false
-    this.cinematicRenderer.beginFrame()
-    const base = volumes[0]
-    if (isCinematicMode && base) {
-      if (base.chunkPlan || base.chunkSource) {
-        this._warnCinematic(
-          'chunked (streamed) volumes are not supported; drawing COMPOSITE',
-        )
-      } else if (!hasScalarIntensity(base)) {
-        this._warnCinematic(
-          'RGB/RGBA volumes have no scalar intensity; drawing COMPOSITE',
-        )
-      } else if (
-        !this.cinematicRenderer.ensure(
-          device,
-          this.sampleCount,
-          this.preferredCanvasFormat,
-        )
-      ) {
-        this._warnCinematic('cinematic unavailable; drawing COMPOSITE')
-      } else {
-        cinematicLabels = findLabelVolume(volumes)
-        drawnLabels = cinematicDrawing(md, volumes)
-        const useOverlays =
-          !this._isChannelStack(volumes) && canUseCinematicOverlays(volumes)
-        const overlay = useOverlays ? this.volumeRenderer.overlayTexture : null
-        hasCinematicOverlay =
-          !!overlay && volumes.slice(1).some((v) => drawnOpacity(v) > 0)
-        cinematicEncoder = device.createCommandEncoder()
-        isCinematic = this.cinematicRenderer.prepare(
-          cinematicEncoder,
-          base,
-          cinematicLabels,
-          drawnLabels,
-          cinematicOptionsForFrame(
-            base,
-            cinematicLabels ?? drawnLabels?.vol ?? null,
-            md.volume.cinematic,
-          ),
-          overlay,
-          this._cinematicOverlayVersion,
-        )
-        isCinematicBackgroundVisible =
-          drawnOpacity(base) > 0 || this.cinematicRenderer.hasLabels
-        if (this.cinematicRenderer.labelProblem) {
-          this._warnCinematic(this.cinematicRenderer.labelProblem)
-        }
-        if (
-          !useOverlays &&
-          volumes.slice(1).filter(isVolumeDrawn).length >
-            (cinematicLabels ? 1 : 0)
-        ) {
-          this._warnCinematic(
-            'overlays not drawn: cinematic draws standard overlays or one same-grid label volume, not a mix, PAQD, streamed overlays or a channel stack',
-          )
-        }
-      }
+    markSubmitStart()
+    target.device.queue.submit([commandEncoder.finish()])
+  }
+
+  protected _setColorbarContentRect(
+    device: GPUDevice,
+    rect: [number, number, number, number] | null,
+  ): void {
+    this.colorbarRenderer.setContentRect(device, rect)
+  }
+
+  protected _beginMainPass(
+    target: WgpuFrameTarget,
+    md: NVModel,
+  ): WgpuFramePass {
+    const commandEncoder = target.device.createCommandEncoder()
+    const pass = commandEncoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: target.renderView,
+          resolveTarget: target.resolveTarget,
+          loadOp: 'clear',
+          clearValue: md.scene.backgroundColor,
+          storeOp: 'store',
+        },
+      ],
+      depthStencilAttachment: {
+        view: target.depthView,
+        depthClearValue: 1.0,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'store',
+      },
+    })
+    return {
+      device: target.device,
+      commandEncoder,
+      pass,
+      canvasTexture: target.canvasTexture,
+      isSub: target.isSub,
+      cinematicEncoder: null,
+      crosshairSlot: 0,
     }
-    const channelStack = this._isChannelStack(volumes)
-    const interpolation = sliceInterpolation(
-      volumes,
-      md.volume.isNearestInterpolation,
+  }
+
+  protected _ensureCinematic(device: GPUDevice): boolean {
+    return this.cinematicRenderer.ensure(
+      device,
+      this.sampleCount,
+      this.preferredCanvasFormat,
     )
-    const frame = layoutFrame(
-      md,
-      this.fontRenderer,
-      this.colorbarRenderer,
-      ix,
-      iy,
-      iw,
-      ih,
-      this.options.instances ? this.screenSlices : null,
+  }
+
+  protected _prepareCinematic(
+    ctx: WgpuFramePass,
+    base: NVImage,
+    labels: NVImage | null,
+    drawn: CinematicDrawing | null,
+    opts: ReturnType<typeof cinematicOptionsForFrame>,
+    overlay: GPUTexture | null,
+    overlayVersion: number,
+  ): boolean {
+    ctx.cinematicEncoder = ctx.device.createCommandEncoder()
+    return this.cinematicRenderer.prepare(
+      ctx.cinematicEncoder,
+      base,
+      labels,
+      drawn,
+      opts,
+      overlay,
+      overlayVersion,
     )
-    const screenSlices = frame.screenSlices
-    this.screenSlices = screenSlices
-    // Crosshair geometry is written per tile rather than once per frame: its
-    // radius is a screen weight, so it depends on the tile's mm-per-pixel. Each
-    // tile that draws one claims the next vertex slot.
-    let crosshairSlot = 0
-    const ann3DData = mergeRenderData(
-      md.annotation.isVisibleIn3D
-        ? NVAnnotation.buildAnnotation3DRenderData(md)
-        : null,
-      buildPlaneOutline3DRenderData(md.planeOutlines, md.ui.crosshairColor),
+  }
+
+  protected _tileRect(ltwh: number[]): number[] {
+    return ltwh
+  }
+
+  protected _setTileViewport(ctx: WgpuFramePass, ltwh: number[]): void {
+    ctx.pass.setViewport(ltwh[0], ltwh[1], ltwh[2], ltwh[3], 0.0, 1.0)
+  }
+
+  protected _afterBindTileVolume(ctx: WgpuFramePass): void {
+    this.volumeRenderer.updateBindGroup(ctx.device)
+  }
+
+  protected _drawChunkedSliceFloor(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    vol: NVImage,
+    floorTex: GPUTexture,
+    sliceMd: SliceRenderModel,
+    mvpMatrix: Float32Array,
+    axCorSag: number,
+    sliceFrac: number,
+    numVolumes: number,
+    interpolation: SliceInterpolation,
+    floorTransform: ChunkSampleTransform,
+  ): void {
+    this.sliceRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      vol,
+      sliceMd,
+      mvpMatrix,
+      axCorSag,
+      sliceFrac,
+      tileIndex,
+      numVolumes,
+      interpolation,
+      1,
+      0,
+      this.model.volume.paqdUniforms,
+      this.model.volume.isV1SliceShader,
+      {
+        volumeTexture: floorTex,
+        transform: floorTransform,
+        slot: 0,
+        chunkIndex: -1,
+        useBaseSlot: true,
+      },
     )
-    const crossLinesList: ReturnType<typeof buildLine>[] = []
-    const boxEdges = packBoxEdges(md)
-    const boxTiles: BoxTile[] = []
-    // Render tiles that draw the slide plane push their camera for picking.
-    if (this.slidePlane) beginSlidePlaneFrame(this.slidePlane)
-    for (let i = 0; i < screenSlices.length; i++) {
-      const tile = screenSlices[i]
-      const ltwh = tile.leftTopWidthHeight as number[]
-      const tileVol =
-        volumes.find(
-          (v) => v.name === tile.volumeId || v.url === tile.volumeId,
-        ) ?? volumes[0]
-      let [mvpMatrix, modelMatrix, normalMatrix, rayDir] =
-        NVTransforms.calculateMvpMatrix(
-          ltwh,
-          md.scene.azimuth,
-          md.scene.elevation,
-          md._renderPivotMM ?? md.pivot3D,
-          md.furthestFromPivot,
-          md.scene.scaleMultiplier,
-          md.volumes[0]?.obliqueRAS,
-          md.scene.renderPan,
-        )
-      if (tile.space === 'global3d' && tileVol) {
-        const mvp3d = NVTransforms.calculateGlobalVolumeMvp(
-          ltwh,
-          tile.globalCamera,
-          tile.position ?? [0, 0, 0],
-          tile.scale ?? 1,
-          tile.orientation,
-          tileVol.extentsMin,
-          tileVol.extentsMax,
-          tileVol.obliqueRAS,
-          true, // WebGPU: [0,1] NDC depth (perspectiveZO)
-        )
-        mvpMatrix = mvp3d[0]
-        normalMatrix = mvp3d[2]
-        rayDir = mvp3d[3]
-        tile.mvpMatrix = mat4.clone(mvpMatrix as mat4)
-      }
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
-      ) {
-        const mvp2d = NVSliceLayout.sliceTileMatrices(md, tile, true)
-        mvpMatrix = mvp2d[0]
-        normalMatrix = mvp2d[2]
-        rayDir = mvp2d[3]
-        // Cache MVP and plane equation for fast interactive picking
-        tile.mvpMatrix = mat4.clone(mvpMatrix as mat4)
-        if (md.tex2mm) {
-          const sliceDim = NVConstants.sliceTypeDim(tile.axCorSag)
-          const sf =
-            tile.sliceMM !== undefined
-              ? md.getSliceTexFracAtMM(sliceDim, tile.sliceMM)
-              : md.getSliceTexFrac(sliceDim)
-          const plane = NVTransforms.slicePlaneEquation(
-            md.tex2mm,
-            tile.axCorSag,
-            sf,
-          )
-          if (plane) {
-            tile.planeNormal = plane.normal
-            tile.planePoint = plane.point
-          }
-        }
-      } else if (tile.screen) {
-        // Mosaic render tile: use screen bounds with origin centering for rotation stability
-        const screen = tile.screen as { mnMM: number[]; mxMM: number[] }
-        const mvp2d = NVTransforms.calculateMvpMatrix2D(
-          ltwh,
-          screen.mnMM,
-          screen.mxMM,
-          tile.azimuth as number,
-          tile.elevation as number,
-          NVSliceLayout.isSliceMirrored(tile.axCorSag, md.layout),
-          md.volumes[0]?.obliqueRAS,
-          md.pivot3D,
-        )
-        mvpMatrix = mvp2d[0]
-        modelMatrix = mvp2d[1]
-        normalMatrix = mvp2d[2]
-        rayDir = mvp2d[3]
-        // Cross-lines on mosaic render tiles
-        if (tile.crossLines) {
-          crossLinesList.push(
-            ...NVSliceLayout.buildCrossLines(
-              tile,
-              mvpMatrix,
-              md.extentsMin,
-              md.extentsMax,
-              Math.max(1, md.ui.crosshairWidth),
-              md.ui.crosshairColor,
-              buildLine,
-              md.ui.crosshairColorPerAxis,
-            ),
-          )
-        }
-      }
-      // Cache the 3D render tile's MVP so the controller can project mm points to
-      // render NDC (e.g. centerRenderOnMM). The 2D/global3d branches above cache
-      // their own; the plain render tile keeps the line-896 (3D) matrix.
-      if (
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        tile.space !== 'global3d'
-      ) {
-        tile.mvpMatrix = mat4.clone(mvpMatrix as mat4)
-      }
-      if (boxEdges && tile.axCorSag === NVConstants.SLICE_TYPE.RENDER)
-        boxTiles.push({ mvp: mvpMatrix as mat4, rect: ltwh })
-      // each tile is drawn to a unique screen region
-      pass.setViewport(ltwh[0], ltwh[1], ltwh[2], ltwh[3], 0.0, 1.0)
-      if (this.volumeRenderer.hasVolume() && volumes.length > 0) {
-        // For global3d tiles, render the per-tile resolved volume (tileVol)
-        // rather than always volumes[0]. This requires rebinding the active
-        // GPU texture from the per-volume cache populated in updateBindGroups.
-        const vol = tile.space === 'global3d' && tileVol ? tileVol : volumes[0]
-        if (!vol) continue
-        if (tile.space === 'global3d') {
-          this.volumeRenderer.bindCachedVolume(volumeCacheKey(vol))
-        } else if (volumes[0]) {
-          this.volumeRenderer.bindCachedVolume(volumeCacheKey(volumes[0]))
-        }
-        this.volumeRenderer.updateBindGroup(device)
-        const matRAS = vol.matRAS
-        const volScale = vol.volScale
-        if (!matRAS || !volScale) {
+  }
+
+  protected _drawChunkedSliceTile(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    vol: NVImage,
+    chunked: ActiveChunkedSlice<GPUTexture>,
+    ci: number,
+    chunkTex: GPUTexture,
+    sliceMd: SliceRenderModel,
+    mvpMatrix: Float32Array,
+    axCorSag: number,
+    sliceFrac: number,
+    numVolumes: number,
+    interpolation: SliceInterpolation,
+    numPaqd: number,
+  ): void {
+    this.sliceRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      vol,
+      sliceMd,
+      mvpMatrix,
+      axCorSag,
+      sliceFrac,
+      tileIndex,
+      numVolumes,
+      interpolation,
+      1,
+      numPaqd,
+      this.model.volume.paqdUniforms,
+      this.model.volume.isV1SliceShader,
+      {
+        volumeTexture: chunkTex,
+        transform: chunkSampleTransform(chunked.plan, ci),
+        slot: ci,
+        chunkIndex: ci,
+        overlayTexture: chunked.overlayChunks
+          ? chunked.overlayChunks[ci]
+          : undefined,
+        paqdTexture: chunked.paqdChunks ? chunked.paqdChunks[ci] : undefined,
+        fadeAlpha: this.volumeRenderer.activeChunkedSliceFade(ci),
+      },
+    )
+  }
+
+  protected _drawSingleSlice(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    vol: NVImage,
+    sliceMd: SliceRenderModel,
+    mvpMatrix: Float32Array,
+    axCorSag: number,
+    sliceFrac: number,
+    numVolumes: number,
+    interpolation: SliceInterpolation,
+    numPaqd: number,
+  ): void {
+    this.sliceRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      vol,
+      sliceMd,
+      mvpMatrix,
+      axCorSag,
+      sliceFrac,
+      tileIndex,
+      numVolumes,
+      interpolation,
+      1,
+      numPaqd,
+      this.model.volume.paqdUniforms,
+      this.model.volume.isV1SliceShader,
+    )
+  }
+
+  protected _drawCinematicTile(
+    ctx: WgpuFramePass,
+    input: CinematicTileInput,
+  ): void {
+    if (!ctx.cinematicEncoder) return
+    this.cinematicRenderer.draw(ctx.cinematicEncoder, ctx.pass, input)
+  }
+
+  protected _drawVolume3D(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    mvpMatrix: Float32Array,
+    normalMatrix: Float32Array,
+    matRAS: Float32Array,
+    volScale: number[],
+    rayDir: Float32Array,
+    numVolumes: number,
+    backOpacity: number,
+  ): void {
+    const md = this.model
+    this.volumeRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      tileIndex,
+      mvpMatrix,
+      normalMatrix,
+      matRAS,
+      volScale as unknown as Float32Array,
+      rayDir,
+      md.volume.illumination,
+      numVolumes,
+      md.scene.clipPlaneColor,
+      md.clipPlanes,
+      md.scene.isClipPlaneCutaway,
+      md.volume.paqdUniforms,
+      md.volume.transmittanceCutoff,
+      backOpacity,
+    )
+  }
+
+  protected _drawOverlayChunked3D(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    mvpMatrix: Float32Array,
+    normalMatrix: Float32Array,
+    matRAS: Float32Array,
+    volScale: number[],
+    rayDir: Float32Array,
+    numVolumes: number,
+  ): void {
+    const md = this.model
+    this.volumeRenderer.drawOverlayChunked(
+      ctx.device,
+      ctx.pass,
+      tileIndex,
+      mvpMatrix,
+      normalMatrix,
+      matRAS,
+      volScale as unknown as Float32Array,
+      rayDir,
+      md.volume.illumination,
+      numVolumes,
+      md.scene.clipPlaneColor,
+      md.clipPlanes,
+      md.scene.isClipPlaneCutaway,
+      md.volume.paqdUniforms,
+      md.volume.transmittanceCutoff,
+    )
+  }
+
+  protected _drawTileCrosshair(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    tileCount: number,
+    axCorSag: number,
+    chRadiusMM: number,
+    chMvp: Float32Array,
+    normalMatrix: Float32Array,
+    hiddenAlpha: number,
+  ): number {
+    const pipeline = this.meshPipelines?.phong
+    if (!pipeline) return -1
+    const chSlot = ctx.crosshairSlot++
+    this.crosshairRenderer.update(this.model, chRadiusMM, chSlot)
+    this.crosshairRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      pipeline,
+      chMvp,
+      normalMatrix,
+      tileIndex,
+      axCorSag,
+      chSlot,
+    )
+    const hiddenTile = tileIndex + tileCount
+    const hiddenPipeline = this.meshXRayPipelines?.phong
+    if (hiddenAlpha > 0 && hiddenPipeline && hiddenTile < mesh.MAX_TILES) {
+      this.crosshairRenderer.drawXRay(
+        ctx.device,
+        ctx.pass,
+        hiddenPipeline,
+        chMvp,
+        normalMatrix,
+        hiddenTile,
+        axCorSag,
+        hiddenAlpha,
+        chSlot,
+      )
+    }
+    return chSlot
+  }
+
+  private _writeMeshUniform(
+    device: GPUDevice,
+    mGpu: MeshGpuWithShader,
+    m: NVMesh,
+    slotIndex: number,
+    mvp: Float32Array,
+    normalMatrix: Float32Array,
+    opacity: number,
+    ccMM: number[],
+    ccPlanes: Float32Array,
+  ): number | null {
+    if (!mGpu.uniformBuffer) return null
+    const meshStride = mGpu.alignedMeshSize ?? mesh.alignedMeshSize
+    const dynamicOffset = Math.trunc(slotIndex * meshStride)
+    if (!Number.isFinite(dynamicOffset)) return null
+    const s = this._uniformScratch
+    s.set(mvp, 0)
+    s.set(normalMatrix, 16)
+    s.set(m.clipPlane as ArrayLike<number>, 32)
+    s[36] = opacity
+    s.set(meshMaterial(m), 37)
+    s.set(ccMM, 40)
+    s.set(ccPlanes, 44)
+    device.queue.writeBuffer(mGpu.uniformBuffer, dynamicOffset, s)
+    return dynamicOffset
+  }
+
+  protected _drawTileMeshes(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    tileCount: number,
+    axCorSag: number,
+    ltwh: number[],
+    meshes: NVMesh[],
+    mvpMatrix: Float32Array,
+    meshMvp: Float32Array,
+    normalMatrix: Float32Array,
+    hasSlab: boolean,
+    isSlice: boolean,
+    ccMM: number[],
+    ccPlanes: Float32Array,
+    xrayAlpha: number,
+    chMvp: Float32Array,
+    chSlot: number,
+  ): void {
+    const { device, pass } = ctx
+    const setDepthMax = (z: number) =>
+      pass.setViewport(ltwh[0], ltwh[1], ltwh[2], ltwh[3], 0, z)
+    if (hasSlab) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
+    if (meshes.length > 0 && this.meshPipelines) {
+      for (const m of meshes) {
+        const mGpu = this._getMeshGpu(m)
+        if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
           continue
-        }
-        if (tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER) {
-          const sliceDim = NVConstants.sliceTypeDim(tile.axCorSag)
-          const sliceFrac =
-            tile.sliceMM !== undefined
-              ? md.getSliceTexFracAtMM(sliceDim, tile.sliceMM)
-              : md.getSliceTexFrac(sliceDim)
-          const sliceMd = {
-            overlayAlphaShader: md.volume.alphaShader,
-            overlayOutlineWidth: md.overlayOutlineWidth(),
-            isAlphaClipDark: md.volume.isAlphaClipDark,
-            isColormapAlphaOn2D: md.volume.isColormapAlphaOn2D,
-            drawRimOpacity: md.draw.rimOpacity,
-            drawRimWidth: md.draw.rimWidth,
-            isV1SliceShader: md.volume.isV1SliceShader,
-            isChannelStack: channelStack,
-          }
-          const numSliceVolumes = Math.min(volumes.length, 2)
-          const numSlicePaqd =
-            this.volumeRenderer.paqdTexture || this.volumeRenderer.paqdChunks
-              ? 1
-              : 0
-          const chunked = this.volumeRenderer.getActiveChunkedSlice()
-          if (chunked) {
-            // Coarse LOD floor: draw the whole-volume coarse texture as one
-            // full-coverage quad first, so regions whose fine chunk has not yet
-            // streamed show coarse detail instead of blank. Fine chunk quads
-            // below draw over it (2D alpha-over, disjoint), sharpening as they
-            // arrive. Uses the per-tile base uniform slot (free for chunked).
-            const floorTex = this.volumeRenderer.coarseFloorTexture
-            if (floorTex) {
-              const baseDims: [number, number, number] = vol.dimsRAS
-                ? [vol.dimsRAS[1], vol.dimsRAS[2], vol.dimsRAS[3]]
-                : [1, 1, 1]
-              // The floor spans the whole base (a coarse level of it), so it is
-              // sampled with the identity transform at the slice's texture frac.
-              const floorTransform = identityChunkSampleTransform(baseDims)
-              this.sliceRenderer.draw(
-                device,
-                pass,
-                vol,
-                sliceMd,
-                mvpMatrix as Float32Array,
-                tile.axCorSag,
-                sliceFrac,
-                i,
-                numSliceVolumes,
-                interpolation,
-                1,
-                0,
-                md.volume.paqdUniforms,
-                md.volume.isV1SliceShader,
-                {
-                  volumeTexture: floorTex,
-                  transform: floorTransform,
-                  slot: 0,
-                  chunkIndex: -1,
-                  useBaseSlot: true,
-                },
-              )
-            }
-            // Oversized volume: draw one in-plane-restricted quad per chunk
-            // the slice crosses. Quads are spatially disjoint, so draw order
-            // does not matter.
-            const crossing = chunksCrossingSlice(
-              chunked.plan,
-              sliceDim,
-              sliceFrac,
-            )
-            // This slice's working set drives streamed upload — but cull the
-            // crossing chunks to the tile's viewport so a depth-1 (whole-slide)
-            // volume streams only on-screen tiles, not every chunk on the plane.
-            this.volumeRenderer.requestVisibleChunksInView(
-              crossing,
-              mvpMatrix as Float32Array,
-              matRAS as Float32Array,
-            )
-            for (const ci of crossing) {
-              const chunkTex = chunked.chunkTextures[ci]
-              // Not yet streamed in — skip; the pump fills it in shortly.
-              if (!chunkTex) continue
-              this.sliceRenderer.draw(
-                device,
-                pass,
-                vol,
-                sliceMd,
-                mvpMatrix as Float32Array,
-                tile.axCorSag,
-                sliceFrac,
-                i,
-                numSliceVolumes,
-                interpolation,
-                1,
-                numSlicePaqd,
-                md.volume.paqdUniforms,
-                md.volume.isV1SliceShader,
-                {
-                  volumeTexture: chunkTex,
-                  transform: chunkSampleTransform(chunked.plan, ci),
-                  slot: ci,
-                  chunkIndex: ci,
-                  overlayTexture: chunked.overlayChunks
-                    ? chunked.overlayChunks[ci]
-                    : undefined,
-                  paqdTexture: chunked.paqdChunks
-                    ? chunked.paqdChunks[ci]
-                    : undefined,
-                  // Dissolve a freshly-resident fine chunk in over the floor.
-                  fadeAlpha: this.volumeRenderer.activeChunkedSliceFade(ci),
-                },
-              )
-            }
-          } else {
-            this.sliceRenderer.draw(
-              device,
-              pass,
-              vol,
-              sliceMd,
-              mvpMatrix as Float32Array,
-              tile.axCorSag,
-              sliceFrac,
-              i,
-              numSliceVolumes,
-              interpolation,
-              1,
-              numSlicePaqd,
-              md.volume.paqdUniforms,
-              md.volume.isV1SliceShader,
-            )
-          }
-        } else if (
-          cinematicEncoder &&
-          isCinematic &&
-          tile.space !== 'global3d'
-        ) {
-          if (md.drawingVolume && md.draw.opacity > 0 && !drawnLabels) {
-            this._warnCinematic(
-              'the drawing layer is not drawn in cinematic render tiles with a visible overlay or label volume, or on another grid (2D tiles still show it)',
-            )
-          }
-          // Cinematic draws its own label or standard-overlay pass.
-          if (isCinematicBackgroundVisible || hasCinematicOverlay)
-            this.cinematicRenderer.draw(cinematicEncoder, pass, {
-              index: i,
-              rect: ltwh,
-              mvp: mvpMatrix as Float32Array,
-              model: modelMatrix as Float32Array,
-              clipPlanes: md.clipPlanes,
-              clipPlaneColor: md.scene.clipPlaneColor,
-              isClipCutaway: md.scene.isClipPlaneCutaway,
-              clipPlaneOverlay: md.scene.clipPlaneOverlay,
-              isBackgroundVisible: isCinematicBackgroundVisible,
-              gamma: md.scene.gamma,
-              isOverlayOpacityCorrected: md.volume.isOverlayOpacityCorrected,
-              background: md.scene.backgroundColor,
-            })
-        } else {
-          // Phase 3c: frustum-cull this 3D render tile to drive streamed
-          // upload — no-op unless the active volume is chunked.
-          this.volumeRenderer.requestChunksInFrustum(
-            mvpMatrix as Float32Array,
-            matRAS as Float32Array,
-            md.clipPlanes,
-            md.scene.isClipPlaneCutaway,
-          )
-          this.volumeRenderer.clipPlaneOverlay = md.scene.clipPlaneOverlay
-          this.volumeRenderer.draw(
+        const shaderType =
+          (isSlice && mGpu.sliceShaderType) || mGpu.shaderType || 'phong'
+        const isCrosscut2 = shaderType === 'crosscut2'
+        const dynamicOffset = this._writeMeshUniform(
+          device,
+          mGpu,
+          m,
+          tileIndex,
+          isCrosscut2 ? mvpMatrix : meshMvp,
+          normalMatrix,
+          m.opacity ?? 1.0,
+          ccMM,
+          ccPlanes,
+        )
+        if (dynamicOffset === null) continue
+        const pipeline = this.meshPipelines[shaderType]
+        if (!pipeline) continue
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
+        if (!isCrosscut2) {
+          pass.setVertexBuffer(0, mGpu.vertexBuffer)
+          pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
+          pass.drawIndexed(mGpu.indexCount)
+        } else if (this.crosscut2BindGroupLayout) {
+          mesh.drawCrosscut2(
             device,
             pass,
-            i,
-            mvpMatrix as unknown as Float32Array,
-            normalMatrix as unknown as Float32Array,
-            matRAS as unknown as Float32Array,
-            volScale as unknown as Float32Array,
-            rayDir as unknown as Float32Array,
-            md.volume.illumination,
-            Math.min(volumes.length, 2),
-            md.scene.clipPlaneColor,
-            md.clipPlanes,
-            md.scene.isClipPlaneCutaway,
-            md.volume.paqdUniforms,
-            md.volume.transmittanceCutoff,
-            // This tile's background volume, which is not always volumes[0]
-            // (a global3d tile binds its own). 0 when hidden, and 0 for a
-            // channel stack, whose volumes[0] is drawn by the overlay pass.
-            channelStack ? 0 : drawnOpacity(vol),
+            this.crosscut2BindGroupLayout,
+            m,
+            mGpu,
+            ccPlanes,
+            tileIndex,
+            tileCount,
           )
-          // Independent hi-res chunked overlay: stream its own working set and
-          // draw it as translucent cubes over the base, in the same pass. Uses
-          // the overlay volume's own matRAS/volScale (co-registered grid) with
-          // the shared camera. No-op when no chunked overlay is active.
-          const ovVol = this.volumeRenderer.getOverlayChunkedVolume()
-          if (ovVol?.matRAS && ovVol.volScale) {
-            this.volumeRenderer.requestOverlayChunksInFrustum(
-              mvpMatrix as Float32Array,
-              ovVol.matRAS as Float32Array,
-              md.clipPlanes,
-              md.scene.isClipPlaneCutaway,
-            )
-            this.volumeRenderer.drawOverlayChunked(
-              device,
-              pass,
-              i,
-              mvpMatrix as unknown as Float32Array,
-              normalMatrix as unknown as Float32Array,
-              ovVol.matRAS as unknown as Float32Array,
-              ovVol.volScale as unknown as Float32Array,
-              rayDir as unknown as Float32Array,
-              md.volume.illumination,
-              Math.min(volumes.length, 2),
-              md.scene.clipPlaneColor,
-              md.clipPlanes,
-              md.scene.isClipPlaneCutaway,
-              md.volume.paqdUniforms,
-              md.volume.transmittanceCutoff,
-            )
-          }
         }
       }
-      // Layer 2a: Crosshairs (skip on all mosaic tiles and global3d tiles)
-      const isMosaicTile =
-        tile.renderOrientation !== undefined || tile.sliceMM !== undefined
-      const chRadiusMM =
-        tile.space !== 'global3d' &&
-        md.ui.is3DCrosshairVisible &&
-        !isMosaicTile &&
-        this.crosshairRenderer.isReady
-          ? NVSliceLayout.crosshairRadiusMM(md, tile)
-          : 0
-      const chMvp = crosshairMvp(mvpMatrix as mat4, tile.axCorSag, chRadiusMM)
-      // A zero radius is either crosshairWidth: 0 or a degenerate tile; both
-      // mean there is nothing to draw.
-      const chSlot = crosshairSlot
-      let chDrawn = false
-      if (chRadiusMM > 0 && this.meshPipelines) {
-        const pipeline = this.meshPipelines.phong
-        if (pipeline) {
-          crosshairSlot++
-          chDrawn = true
-          this.crosshairRenderer.update(md, chRadiusMM, chSlot)
-          this.crosshairRenderer.draw(
+    }
+    if (hasSlab) setDepthMax(1)
+    const xrayTile = tileIndex + tileCount
+    if (xrayAlpha > 0 && this.meshXRayPipelines) {
+      if (chSlot >= 0) {
+        const xPipeline = this.meshXRayPipelines.phong
+        if (xPipeline) {
+          this.crosshairRenderer.drawXRay(
             device,
             pass,
-            pipeline,
-            chMvp as Float32Array,
-            normalMatrix as Float32Array,
-            i,
-            tile.axCorSag,
+            xPipeline,
+            chMvp,
+            normalMatrix,
+            xrayTile,
+            axCorSag,
+            xrayAlpha,
             chSlot,
           )
-          // Before the meshes, so only the slice or volume can hide what this reveals.
-          // Takes the mesh x-ray pass's uniform slot, which is idle while
-          // mesh x-ray is off.
-          const hiddenAlpha = hiddenArmAlpha(
-            md.mesh.xRay,
-            tile.axCorSag,
-            md.volumes[0]?.oblique_angle ?? 0,
-          )
-          const hiddenTile = i + screenSlices.length
-          const hiddenPipeline = this.meshXRayPipelines?.phong
-          if (
-            hiddenAlpha > 0 &&
-            hiddenPipeline &&
-            hiddenTile < mesh.MAX_TILES
-          ) {
-            this.crosshairRenderer.drawXRay(
-              device,
-              pass,
-              hiddenPipeline,
-              chMvp as Float32Array,
-              normalMatrix as Float32Array,
-              hiddenTile,
-              tile.axCorSag,
-              hiddenAlpha,
-              chSlot,
-            )
-          }
         }
       }
-      // Layer 2b: Meshes (also limited to same tile; skipped on global3d)
-      const meshes =
-        tile.space === 'global3d'
-          ? []
-          : (md.getMeshes() as NVMesh[]).filter(isMeshDrawn)
-      // Compute crosscut uniform for this tile (crosshair mm with axis masking for 2D)
-      const ccMM = crosscutMM(md, tile.axCorSag)
-      const ccPlanes = crosscutPlanes(md, tile, md.mesh.crosscutWidth)
-      // A finite meshThicknessOn2D slab follows the displayed voxel plane and
-      // is drawn over the slice (SLAB_DEPTH_MAX), not depth-tested against it.
-      const slabMvp = NVSliceLayout.meshSlabMvp(md, tile, mvpMatrix, true)
-      const meshMvp = slabMvp ?? mvpMatrix
-      const setDepthMax = (z: number) =>
-        pass.setViewport(ltwh[0], ltwh[1], ltwh[2], ltwh[3], 0, z)
-      if (slabMvp) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
-      if (meshes.length > 0 && this.meshPipelines) {
-        for (let meshIdx = 0; meshIdx < meshes.length; meshIdx++) {
-          const m = meshes[meshIdx]
+      if (meshes.length > 0) {
+        if (hasSlab) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
+        for (const m of meshes) {
           const mGpu = this._getMeshGpu(m)
-          if (!mGpu) continue
-          if (!mGpu.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
+          if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
             continue
-          // Each mesh has its own uniform buffer; use slice index for dynamic offset
-          const meshStride = mGpu.alignedMeshSize ?? mesh.alignedMeshSize
-          const dynamicOffset = Math.trunc(i * meshStride)
-          if (!Number.isFinite(dynamicOffset)) {
-            continue
-          }
-          const isSlice = tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
+          const dynamicOffset = this._writeMeshUniform(
+            device,
+            mGpu,
+            m,
+            xrayTile,
+            meshMvp,
+            normalMatrix,
+            (m.opacity ?? 1.0) * xrayAlpha,
+            ccMM,
+            ccPlanes,
+          )
+          if (dynamicOffset === null) continue
           const shaderType =
             (isSlice && mGpu.sliceShaderType) || mGpu.shaderType || 'phong'
-          const isCrosscut2 = shaderType === 'crosscut2'
-          const s = this._uniformScratch
-          // crosscut2 outlines the voxel plane itself: a slab would only clip it.
-          s.set((isCrosscut2 ? mvpMatrix : meshMvp) as ArrayLike<number>, 0)
-          s.set(normalMatrix as ArrayLike<number>, 16)
-          s.set(m.clipPlane as ArrayLike<number>, 32)
-          s[36] = m.opacity ?? 1.0
-          s.set(meshMaterial(m), 37)
-          s.set(ccMM as ArrayLike<number>, 40)
-          s.set(ccPlanes, 44)
-          device.queue.writeBuffer(mGpu.uniformBuffer, dynamicOffset, s)
-          const pipeline = this.meshPipelines[shaderType]
-          if (pipeline) {
-            pass.setPipeline(pipeline)
-            pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
-            if (!isCrosscut2) {
-              pass.setVertexBuffer(0, mGpu.vertexBuffer)
-              pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
-              pass.drawIndexed(mGpu.indexCount)
-            } else if (this.crosscut2BindGroupLayout) {
-              mesh.drawCrosscut2(
-                device,
-                pass,
-                this.crosscut2BindGroupLayout,
-                m,
-                mGpu,
-                ccPlanes,
-                i,
-                screenSlices.length,
-              )
-            }
-          }
-        }
-      }
-      if (slabMvp) setDepthMax(1)
-      // Layer 2b-xray: Mesh X-ray pass (depth greater, reduced opacity)
-      // Use offset tile slots (i + screenSlices.length) so writeBuffer doesn't
-      // overwrite the normal-pass uniforms before the GPU executes them.
-      const xrayAlpha = md.mesh.xRay
-      const xrayTile = i + screenSlices.length
-      if (xrayAlpha > 0 && this.meshXRayPipelines) {
-        // Re-draw crosshairs with xray (skip on all mosaic tiles and global3d)
-        // Same vertex slot as Layer 2a: only the uniforms differ. Gated on that
-        // pass having run, since the slot holds this tile's radius only if it did.
-        if (chDrawn) {
-          const xPipeline = this.meshXRayPipelines.phong
+          const xPipeline = this.meshXRayPipelines[shaderType]
           if (xPipeline) {
-            this.crosshairRenderer.drawXRay(
-              device,
-              pass,
-              xPipeline,
-              chMvp as Float32Array,
-              normalMatrix as Float32Array,
-              xrayTile,
-              tile.axCorSag,
-              xrayAlpha,
-              chSlot,
-            )
+            pass.setPipeline(xPipeline)
+            pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
+            pass.setVertexBuffer(0, mGpu.vertexBuffer)
+            pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
+            pass.drawIndexed(mGpu.indexCount)
           }
         }
-        // Re-draw meshes with xray (in the slab's depth range, if any)
-        if (meshes.length > 0) {
-          if (slabMvp) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
-          for (let meshIdx = 0; meshIdx < meshes.length; meshIdx++) {
-            const m = meshes[meshIdx]
-            const mGpu = this._getMeshGpu(m)
-            if (!mGpu) continue
-            if (!mGpu.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
-              continue
-            const meshStride = mGpu.alignedMeshSize ?? mesh.alignedMeshSize
-            const dynamicOffset = Math.trunc(xrayTile * meshStride)
-            if (!Number.isFinite(dynamicOffset)) continue
-            const s = this._uniformScratch
-            s.set(meshMvp as ArrayLike<number>, 0)
-            s.set(normalMatrix as ArrayLike<number>, 16)
-            s.set(m.clipPlane as ArrayLike<number>, 32)
-            s[36] = (m.opacity ?? 1.0) * xrayAlpha
-            s.set(meshMaterial(m), 37)
-            s.set(ccMM as ArrayLike<number>, 40)
-            s.set(ccPlanes, 44)
-            device.queue.writeBuffer(mGpu.uniformBuffer, dynamicOffset, s)
-            const isSlice = tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER
-            const shaderType =
-              (isSlice && mGpu.sliceShaderType) || mGpu.shaderType || 'phong'
-            const xPipeline = this.meshXRayPipelines[shaderType]
-            if (xPipeline) {
-              pass.setPipeline(xPipeline)
-              pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
-              pass.setVertexBuffer(0, mGpu.vertexBuffer)
-              pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
-              pass.drawIndexed(mGpu.indexCount)
-            }
-          }
-          if (slabMvp) setDepthMax(1)
-        }
+        if (hasSlab) setDepthMax(1)
       }
-      // Layer 2b-ann: 3D annotations (RENDER tiles only, skipped on global3d)
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        ann3DData &&
-        this.polygon3DRenderer.isReady
-      ) {
-        this.polygon3DRenderer.draw(
-          device,
-          pass,
-          ann3DData,
-          mvpMatrix as Float32Array,
-        )
-        // X-ray pass: show annotations behind volume at reduced opacity
-        this.polygon3DRenderer.drawXRay(
-          device,
-          pass,
-          ann3DData,
-          mvpMatrix as Float32Array,
-          0.5,
-        )
-      }
-      // Layer 2b-slide: WSI slide plane registered into volume mm space
-      // (RENDER tiles only). Uses the tile MVP (world mm -> clip); tiles stream
-      // via NVSlide and composite with the volume in its own space.
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        this.slidePlane &&
-        this.slidePlaneRenderer.isReady
-      ) {
-        const { drawn } = resolveSlidePlaneTiles(
-          this.slidePlane,
-          mvpMatrix as Float32Array,
-          ltwh[2],
-          ltwh[3],
-        )
-        this.slidePlaneRenderer.isNearestInterpolation =
-          this.slidePlane.isNearestInterpolation ?? false
-        this.slidePlaneRenderer.draw(
-          device,
-          pass,
-          mvpMatrix as Float32Array,
-          drawn,
-          this.slidePlane.slide,
-          this.slidePlane.pixelToWorld,
-        )
-        if (this.slidePlane.annotation) {
-          this.slidePlaneRenderer.drawAnnotation(
-            device,
-            pass,
-            mvpMatrix as Float32Array,
-            this.slidePlane.annotation,
-          )
-        }
-        // Capture this frame's camera for screen->slide picking (drawing).
-        this.slidePlane.pickFrames?.push({
-          mvp: new Float32Array(mvpMatrix as Float32Array),
-          ltwh: [ltwh[0], ltwh[1], ltwh[2], ltwh[3]],
-          bx: this._boundsOffsetX,
-          by: this._boundsOffsetY,
-        })
-      }
-      // Layer 2c: Orientation cube (RENDER tiles only, skip mosaic renders and global3d)
-      if (
-        tile.space !== 'global3d' &&
-        tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
-        tile.renderOrientation === undefined &&
-        md.ui.isOrientCubeVisible &&
-        this.orientCubeGpu &&
-        this.meshPipelines
-      ) {
-        const cubePos = NVUILayout.orientCubePosition(ltwh)
-        if (cubePos) {
-          const { x, y, sz } = cubePos
-          const proj = mat4.create()
-          mat4.orthoZO(proj, 0, ltwh[2], 0, ltwh[3], -10 * sz, 10 * sz)
-          const model = mat4.create()
-          mat4.translate(model, model, [x, y, 0])
-          mat4.scale(model, model, [sz, sz, sz])
-          mat4.rotateX(model, model, deg2rad(270 - md.scene.elevation))
-          mat4.rotateZ(model, model, deg2rad(-md.scene.azimuth))
-          const cubeMVP = mat4.create()
-          mat4.multiply(cubeMVP, proj, model)
-          const identNorm = mat4.create()
-          const gpu = this.orientCubeGpu
-          const dynamicOffset = Math.trunc(i * (gpu.alignedMeshSize ?? 0))
-          const s = this._uniformScratch
-          s.set(cubeMVP as unknown as ArrayLike<number>, 0)
-          s.set(identNorm as unknown as ArrayLike<number>, 16)
-          s.fill(0, 32) // zero clipPlane, material (unused by vertexColor), ccMM (offsets 32–43)
-          s[36] = 1.0 // opacity
-          device.queue.writeBuffer(
-            gpu.uniformBuffer as GPUBuffer,
-            dynamicOffset,
-            s,
-          )
-          const pipeline = this.meshPipelines.vertexColorNoDepth
-          if (pipeline) {
-            pass.setPipeline(pipeline)
-            pass.setBindGroup(0, gpu.bindGroup, [dynamicOffset])
-            pass.setVertexBuffer(0, gpu.vertexBuffer as GPUBuffer)
-            pass.setIndexBuffer(gpu.indexBuffer as GPUBuffer, 'uint32')
-            pass.drawIndexed(gpu.indexCount)
-          }
-        }
-      }
-      // Orientation labels for this tile (positions relative to canvas, not tile)
-      // In mosaic mode, labels are off by default; L tag enables, L- disables
-      if (
-        tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER &&
-        (tile.showLabels ?? md.ui.isOrientationTextVisible)
-      ) {
-        // 'edges': left letter mid-left, top letter mid-top. 'corner': one
-        // combined label (e.g. 'RS') at the tile's top-left corner.
-        for (const t of orientationTextPlacements(
-          tile.axCorSag,
-          md.layout,
-          md.ui.orientationTextPosition,
-          ltwh,
-          undefined,
-          tile.frame,
-        )) {
-          labels.push(
-            this.fontRenderer.buildText(
-              t.text,
-              t.x,
-              t.y,
-              1.0,
-              labelColor,
-              t.anchorX,
-              t.anchorY,
-            ),
-          )
-        }
-      }
-    } //for each screen slice (tile)
-    this.compassRenderer.draw(
-      device,
-      pass,
-      sliceCompasses(md, screenSlices, this._dpr, true),
-    )
-    // Use full canvas for colormaps / lines / fonts ---
-    pass.setViewport(0, 0, canvasWidth, canvasHeight, 0.0, 1.0)
-    // Layer 3: Colormap bars (full-canvas; pipeline uses depthCompare: 'always')
-    if (this.model.ui.isColorbarVisible) {
-      this.colorbarRenderer.draw(device, pass)
     }
-    // Layer 4: Lines (full-canvas) — graph, ruler, annotation strokes, cross-lines, outlines
-    const lines: LineData[] = []
-    // Project this frame's annotations: drawn below, hit-tested by pickAnnotation.
-    NVAnnotation.projectAnnotationScreenShapes(
-      this.model,
-      screenSlices,
-      this.fontRenderer,
-      this._dpr,
+  }
+
+  protected _drawAnnotations3D(
+    ctx: WgpuFramePass,
+    ann3DData: NVAnnotation.Annotation3DRenderData,
+    mvpMatrix: Float32Array,
+  ): void {
+    this.polygon3DRenderer.draw(ctx.device, ctx.pass, ann3DData, mvpMatrix)
+    this.polygon3DRenderer.drawXRay(
+      ctx.device,
+      ctx.pass,
+      ann3DData,
+      mvpMatrix,
+      0.5,
     )
-    // Layer 5: Font (full-canvas)
-    if (this.fontRenderer.isReady) {
-      const annotation = buildOverlayText(
-        this,
-        md,
-        this.fontRenderer,
-        this.colorbarRenderer,
-        frame,
-        labels,
-        lines,
-        'WebGPU',
-        this._dpr,
-        this.forceDevicePixelRatio,
-        !!this.slidePlane,
+  }
+
+  protected _drawSlidePlane(
+    ctx: WgpuFramePass,
+    mvpMatrix: Float32Array,
+    drawn: SlidePlaneTile[],
+    slidePlane: SlidePlaneState,
+  ): void {
+    this.slidePlaneRenderer.draw(
+      ctx.device,
+      ctx.pass,
+      mvpMatrix,
+      drawn,
+      slidePlane.slide,
+      slidePlane.pixelToWorld,
+    )
+    if (slidePlane.annotation) {
+      this.slidePlaneRenderer.drawAnnotation(
+        ctx.device,
+        ctx.pass,
+        mvpMatrix,
+        slidePlane.annotation,
       )
-      if (annotation) this.polygonRenderer.draw(device, pass, annotation)
-      this.fontRenderer.draw(device, pass, labels)
     }
-    appendFrameLines(
-      lines,
-      crossLinesList,
-      md,
-      screenSlices,
-      this.options,
-      this._isSubCanvasBounds,
-      canvasWidth,
-      canvasHeight,
+  }
+
+  protected _canDrawOrientCube(): boolean {
+    return this.orientCubeGpu !== null && this.meshPipelines !== null
+  }
+
+  protected _drawOrientCube(
+    ctx: WgpuFramePass,
+    tileIndex: number,
+    cubeMVP: Float32Array,
+  ): void {
+    const gpu = this.orientCubeGpu
+    const pipeline = this.meshPipelines?.vertexColorNoDepth
+    if (!gpu || !pipeline) return
+    const identNorm = mat4.create()
+    const dynamicOffset = Math.trunc(tileIndex * (gpu.alignedMeshSize ?? 0))
+    const s = this._uniformScratch
+    s.set(cubeMVP, 0)
+    s.set(identNorm as unknown as ArrayLike<number>, 16)
+    s.fill(0, 32)
+    s[36] = 1.0
+    ctx.device.queue.writeBuffer(
+      gpu.uniformBuffer as GPUBuffer,
+      dynamicOffset,
+      s,
     )
+    ctx.pass.setPipeline(pipeline)
+    ctx.pass.setBindGroup(0, gpu.bindGroup, [dynamicOffset])
+    ctx.pass.setVertexBuffer(0, gpu.vertexBuffer as GPUBuffer)
+    ctx.pass.setIndexBuffer(gpu.indexBuffer as GPUBuffer, 'uint32')
+    ctx.pass.drawIndexed(gpu.indexCount)
+  }
+
+  protected _drawCompasses(
+    ctx: WgpuFramePass,
+    compasses: SliceCompass[],
+  ): void {
+    this.compassRenderer.draw(ctx.device, ctx.pass, compasses)
+  }
+
+  protected _setFullViewport(ctx: WgpuFramePass): void {
+    ctx.pass.setViewport(0, 0, this._boundsWidth, this._boundsHeight, 0.0, 1.0)
+  }
+
+  protected _drawColorbars(ctx: WgpuFramePass): void {
+    this.colorbarRenderer.draw(ctx.device, ctx.pass)
+  }
+
+  protected _drawPolygonsAndText(
+    ctx: WgpuFramePass,
+    annotation: NVAnnotation.AnnotationRenderData | null,
+    labels: GlyphBatch[],
+  ): void {
+    if (annotation) this.polygonRenderer.draw(ctx.device, ctx.pass, annotation)
+    this.fontRenderer.draw(ctx.device, ctx.pass, labels)
+  }
+
+  protected _drawLinesAndBoxes(
+    ctx: WgpuFramePass,
+    lines: LineData[],
+    boxEdges: Float32Array<ArrayBuffer> | null,
+    boxTiles: BoxTile[],
+  ): void {
+    const bw = this._boundsWidth
+    const bh = this._boundsHeight
     this.lineRenderer.draw(
-      device,
-      pass,
+      ctx.device,
+      ctx.pass,
       this.preferredCanvasFormat,
       this.sampleCount,
       DEPTH_FORMAT,
@@ -1816,32 +1020,27 @@ export default class NVView {
       bh,
     )
     if (boxEdges) {
-      // The scissor must stay inside the attachment.
-      const tw = isSub ? bw : canvasTexture.width
-      const th = isSub ? bh : canvasTexture.height
-      this.boxLineRenderer.draw(device, pass, boxEdges, boxTiles, tw, th)
-      pass.setViewport(0, 0, bw, bh, 0, 1)
-      pass.setScissorRect(0, 0, tw, th)
+      const tw = ctx.isSub ? bw : ctx.canvasTexture.width
+      const th = ctx.isSub ? bh : ctx.canvasTexture.height
+      this.boxLineRenderer.draw(
+        ctx.device,
+        ctx.pass,
+        boxEdges,
+        boxTiles,
+        tw,
+        th,
+      )
+      ctx.pass.setViewport(0, 0, bw, bh, 0, 1)
+      ctx.pass.setScissorRect(0, 0, tw, th)
     }
-    // Is the frame just drawn complete? Nothing queued or mid-upload for the
-    // working set this draw requested, no cross-fade still animating, no drag
-    // in progress. Shared by the overlay hook and the chunk-streaming observer
-    // below. The cheap counts, not the full stats aggregation: this runs on
-    // every frame, streaming or not.
-    const stream = this.volumeRenderer.chunkStreamCounts()
-    const settled =
-      !this.isBusy &&
-      !this.model._isDragging &&
-      !this.volumeRenderer.fadeActive &&
-      stream.pending === 0 &&
-      stream.inFlight === 0
-    // UIKit overlay hook: last screen-space draw of the frame, appended to the
-    // still-open render pass before it ends.
+  }
+
+  protected _finishFrame(ctx: WgpuFramePass, settled: boolean): void {
     const handle = this._sceneCapture.handle(
-      device,
-      commandEncoder,
-      pass,
-      isSub ? (this._boundsColorTexture as GPUTexture) : canvasTexture,
+      ctx.device,
+      ctx.commandEncoder,
+      ctx.pass,
+      ctx.isSub ? (this._boundsColorTexture as GPUTexture) : ctx.canvasTexture,
       this.preferredCanvasFormat,
       this.sampleCount,
       DEPTH_FORMAT,
@@ -1852,113 +1051,283 @@ export default class NVView {
         bounds: {
           x: this._boundsOffsetX,
           y: this._boundsOffsetY,
-          width: canvasWidth,
-          height: canvasHeight,
+          width: this._boundsWidth,
+          height: this._boundsHeight,
         },
         dpr: this._dpr,
         settled,
       })
     }
     handle.pass.end()
-    // Copy intermediate texture to canvas at bounds offset
-    if (isSub) {
-      this._copyBoundsToCanvas(commandEncoder, canvasTexture)
+    if (ctx.isSub) {
+      this._copyBoundsToCanvas(ctx.commandEncoder, ctx.canvasTexture)
     }
     markSubmitStart()
-    device.queue.submit(
-      cinematicEncoder
-        ? [cinematicEncoder.finish(), commandEncoder.finish()]
-        : [commandEncoder.finish()],
+    ctx.device.queue.submit(
+      ctx.cinematicEncoder
+        ? [ctx.cinematicEncoder.finish(), ctx.commandEncoder.finish()]
+        : [ctx.commandEncoder.finish()],
     )
     markEnd()
-    // Progressive cinematic refinement drives itself, one frame in flight.
-    // While dragging, each camera change draws one (restarted) frame instead.
-    if (
-      this.cinematicRenderer.endFrame() &&
-      !this.model._isDragging &&
-      !this._cinematicScheduled
-    ) {
-      this._cinematicScheduled = true
-      device.queue
-        .onSubmittedWorkDone()
-        .then(() => {
-          requestAnimationFrame(() => {
-            this._cinematicScheduled = false
-            if (!this._destroyed) this.render()
-          })
-        })
-        .catch(() => {
+  }
+
+  protected _scheduleCinematicRefine(ctx: WgpuFramePass): void {
+    ctx.device.queue
+      .onSubmittedWorkDone()
+      .then(() => {
+        requestAnimationFrame(() => {
           this._cinematicScheduled = false
+          if (!this._destroyed) this.render()
         })
-    }
-    // Chunk-streaming observer: one observation per drawn frame, after this
-    // frame's draw has been submitted, carrying the verdict on whether the
-    // frame is complete. Idle can then only fire for a frame that shows every
-    // brick it asked for (see ChunkStreamEmitter). Deliberately BEFORE the
-    // pump, and not again after it: the pump's counts describe the NEXT frame,
-    // which the pump schedules whenever it admits anything, and that frame
-    // will be observed in turn.
-    this.onChunkStream?.(stream, settled, () =>
-      this.volumeRenderer.chunkStreamStats(),
+      })
+      .catch(() => {
+        this._cinematicScheduled = false
+      })
+  }
+
+  protected async _buildColorbars(device: GPUDevice): Promise<void> {
+    await this.colorbarRenderer.buildColorbars(
+      device,
+      this.model.collectColorbars(),
+      this.model.scene.backgroundColor,
     )
-    // Stream in any not-yet-resident chunks of oversized volumes, then
-    // schedule a follow-up frame so the freshly-uploaded data appears.
-    // Re-render if new chunks were admitted (present them), a cross-fade is
-    // still animating (drive it to completion), or streaming work is still
-    // outstanding (chunks queued or mid-fetch). The last clause keeps the
-    // self-driven loop alive across frames where a pump uploads nothing because
-    // its chunks are still being fetched — otherwise streaming stalls until an
-    // unrelated redraw (e.g. a drag) re-kicks it.
-    // Pause the chunk upload pump during an active drag: its per-chunk decode +
-    // orient + gradient work would jank the rotation/pan. Resident chunks keep
-    // drawing (requestChunksInFrustum still stamps them, so the LRU won't evict
-    // them), and the pump resumes on release (pointerup -> drawScene), draining
-    // the queued working set then. Mirrors the WebGL2 backend.
-    this.volumeRenderer.endChunkFrame()
-    if (!this.model._isDragging) this._pumpChunkStream()
-    return true
   }
 
-  /** Upload pending chunks, then queue a follow-up frame while streaming continues. */
-  private _pumpChunkStream(): void {
-    const fading = this.volumeRenderer.fadeActive
-    this.volumeRenderer
-      .pumpChunkUploads()
-      .then((changed) => {
-        const counts = this.volumeRenderer.chunkStreamCounts()
-        const busy = counts.pending > 0 || counts.inFlight > 0
-        if (changed || fading || busy) {
-          this._scheduleRender()
-        }
+  protected _clearOverlay(): void {
+    this.volumeRenderer.clearOverlay()
+  }
+
+  protected async _maskOverlayByBackground(device: GPUDevice): Promise<void> {
+    await this.volumeRenderer.maskOverlayByBackground(device)
+  }
+
+  protected override _afterVolumeBindings(device: GPUDevice): void {
+    this.volumeRenderer.updateBindGroup(device)
+    if (this.volumeRenderer.volumeTexture) {
+      this.sliceRenderer.updateBindGroup(
+        device,
+        this.volumeRenderer.volumeTexture,
+        this.volumeRenderer.overlayTexture,
+        this.volumeRenderer.paqdTexture,
+        this.volumeRenderer.paqdLutTexture,
+      )
+    }
+  }
+
+  protected override _afterDrawingChange(
+    device: GPUDevice,
+    needsRebind: boolean,
+  ): void {
+    if (!needsRebind) return
+    this.sliceRenderer.invalidateDrawingBindGroups()
+    if (this.volumeRenderer.volumeTexture) {
+      this.sliceRenderer.updateBindGroup(
+        device,
+        this.volumeRenderer.volumeTexture,
+        this.volumeRenderer.overlayTexture,
+        this.volumeRenderer.paqdTexture,
+        this.volumeRenderer.paqdLutTexture,
+      )
+    }
+    this.volumeRenderer.updateBindGroup(device)
+  }
+
+  protected _destroyDrawing(): void {
+    this.volumeRenderer.destroyDrawing()
+    this.sliceRenderer.invalidateDrawingBindGroups()
+  }
+
+  protected override _canRebuildMeshes(
+    device: GPUDevice | null,
+  ): device is GPUDevice {
+    return device !== null && this.meshBindGroupLayout !== null
+  }
+
+  protected _writeMeshVertices(
+    device: GPUDevice,
+    m: NVMesh,
+    gpu: MeshGpuWithShader,
+  ): boolean {
+    return mesh.writeMeshVertices(device, m, gpu)
+  }
+
+  protected _uploadMeshGpu(
+    device: GPUDevice,
+    m: NVMesh,
+    shaderType: string,
+    sliceShaderType: string,
+    uploadStamp: MeshUploadStamp,
+  ): MeshGpuWithShader {
+    const layout = this.meshBindGroupLayout as GPUBindGroupLayout
+    const gpuData = mesh.uploadMeshGPU(device, m, { shaderType })
+    const uniformBuffer = gpuData.uniformBuffer
+    return {
+      vertexBuffer: gpuData.vertexBuffer,
+      indexBuffer: gpuData.indexBuffer,
+      uniformBuffer,
+      indexCount: gpuData.indexCount,
+      bindGroup: uniformBuffer
+        ? device.createBindGroup({
+            layout,
+            entries: [
+              {
+                binding: 0,
+                resource: {
+                  buffer: uniformBuffer,
+                  size: mesh.MESH_UNIFORM_SIZE,
+                },
+              },
+            ],
+          })
+        : null,
+      alignedMeshSize: mesh.alignedMeshSize,
+      shaderType,
+      sliceShaderType,
+      uploadStamp,
+    }
+  }
+
+  protected _destroyMeshGpu(
+    _device: GPUDevice | null,
+    gpu: MeshGpuWithShader,
+  ): void {
+    mesh.destroyMesh(gpu)
+  }
+
+  protected override _canDepthPickTile(
+    tile: SliceTile,
+    hit: ViewHitTest,
+  ): boolean {
+    return hit.isRender || !!tile.screen
+  }
+
+  protected async _runDepthPick(
+    device: GPUDevice,
+    tile: SliceTile,
+    hit: ViewHitTest,
+    _x: number,
+    _y: number,
+    mvpMatrix: mat4,
+    normalMatrix: mat4,
+    rayDir: vec3,
+    volumes: NVImage[],
+    stack: boolean,
+    includeVolume: boolean,
+    meshes: NVMesh[],
+  ): Promise<DepthPickResult | null> {
+    const ltwh = tile.leftTopWidthHeight as number[]
+    const md = this.model
+    const pickMVP = depthPick.buildPickMVP(
+      hit.normalizedX,
+      hit.normalizedY,
+      ltwh[2],
+      ltwh[3],
+      mvpMatrix as Float32Array,
+    )
+    const vr = this.volumeRenderer
+    let volumeUniformData: Float32Array | null = null
+    if (includeVolume) {
+      const matRAS = volumes[0].matRAS
+      const volScale = volumes[0].volScale
+      const volumeTexture = vr.volumeTexture
+      if (matRAS && volScale && volumeTexture) {
+        const volumeTexDimsFull = [
+          volumeTexture.width,
+          volumeTexture.height,
+          volumeTexture.depthOrArrayLayers,
+        ]
+        const renderParamPadding = [
+          md.scene.clipPlaneOverlay ? 1.0 : 0.0,
+          1.0,
+          md.volume.renderMode,
+          0,
+          1.0,
+          0,
+          stack ? 0 : 1.0,
+        ]
+        const sliceFrac = vr.sliceFrac
+        const identityChunkUniforms = [
+          ...volumeTexDimsFull,
+          1,
+          0,
+          0,
+          0,
+          sliceFrac[0],
+          1,
+          1,
+          1,
+          sliceFrac[1],
+          0,
+          0,
+          0,
+          sliceFrac[2],
+          1,
+          1,
+          1,
+          md.volume.isAlphaClipDark ? 1 : 0,
+          ...volumeTexDimsFull,
+          1,
+        ]
+        volumeUniformData = new Float32Array([
+          ...pickMVP,
+          ...(normalMatrix as Float32Array),
+          ...(matRAS as Float32Array),
+          ...volScale,
+          1.0,
+          ...(rayDir as Float32Array),
+          1.0,
+          md.volume.illumination,
+          Math.min(volumes.length, 2),
+          md.scene.isClipPlaneCutaway ? 1.0 : 0.0,
+          0.0,
+          ...md.scene.clipPlaneColor,
+          ...md.clipPlanes,
+          ...md.volume.paqdUniforms,
+          0.95,
+          ...renderParamPadding,
+          ...identityChunkUniforms,
+        ])
+      }
+    }
+    const meshDrawParams: depthPick.DepthPickDrawParams['meshes'] = []
+    for (const m of meshes) {
+      const mGpu = this._getMeshGpu(m)
+      if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
+        continue
+      meshDrawParams.push({
+        bindGroup: mGpu.bindGroup,
+        vertexBuffer: mGpu.vertexBuffer,
+        indexBuffer: mGpu.indexBuffer,
+        indexCount: mGpu.indexCount,
+        uniformBuffer: mGpu.uniformBuffer,
+        uniformData: new Float32Array([
+          ...pickMVP,
+          ...(normalMatrix as Float32Array),
+          ...m.clipPlane,
+          m.opacity ?? 1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+        ]),
+        alignedSize: mGpu.alignedMeshSize ?? mesh.alignedMeshSize,
       })
-      .catch((err) => {
-        log.error('chunk upload pump failed', err)
-        // Keep the self-driven loop alive: an unexpected pump rejection must
-        // not permanently freeze streaming while chunks are still outstanding.
-        const counts = this.volumeRenderer.chunkStreamCounts()
-        if (counts.pending > 0 || counts.inFlight > 0) {
-          this._scheduleRender()
-        }
-      })
+    }
+    return depthPick.pick({
+      device,
+      volumeBindGroup: vr.bindGroup,
+      volumeVertexBuffer: vr.vertexBuffer,
+      volumeIndexBuffer: vr.indexBuffer,
+      volumeIndexCount: vr.cube.indices.length,
+      volumeParamsBuffer: vr.paramsBuffer,
+      volumeUniformData,
+      meshes: meshDrawParams,
+    })
   }
 
-  /** Lazy bench harness. Not for production use. See ./bench.ts. */
-  get bench(): WGPUBench {
-    if (!this._bench) this._bench = new WGPUBench(this)
-    return this._bench
-  }
-
-  /** Benchmark-only: render to canvas and await GPU completion. */
-  renderAndFlush(): Promise<void> {
-    return this.bench.renderAndFlush()
-  }
-
-  /** Benchmark-only: render to an offscreen texture and await GPU completion. */
-  renderAndFlushOffscreen(): Promise<void> {
-    return this.bench.renderAndFlushOffscreen()
-  }
-
-  /** Copy this view's intermediate texture and all siblings' to the canvas */
   private _copyBoundsToCanvas(
     commandEncoder: GPUCommandEncoder,
     canvasTexture: GPUTexture,
@@ -1979,14 +1348,10 @@ export default class NVView {
         this._boundsHeight,
       )
     }
-    // Also copy sibling views' cached textures so their regions persist
-    // (WebGPU getCurrentTexture() returns a new blank texture each frame).
-    // Off-screen siblings are culled here — their texture may be null entirely.
     const shared = sharedGPUContexts.get(this.canvas)
     if (shared) {
       for (const sibling of shared.views) {
-        if (sibling === this) continue
-        if (sibling._isBoundsOffscreen) continue
+        if (sibling === this || sibling._isBoundsOffscreen) continue
         const st = sibling._boundsColorTexture
         if (st && sibling._isSubCanvasBounds) {
           copyBoundsRect(
@@ -2007,7 +1372,6 @@ export default class NVView {
 
   async _initWebGPU(): Promise<void> {
     if (!navigator.gpu) throw new Error('WebGPU not supported in this browser')
-    // Check for shared context on same canvas (multi-instance bounds support)
     const shared = sharedGPUContexts.get(this.canvas)
     if (shared) {
       this.device = shared.device
@@ -2028,7 +1392,7 @@ export default class NVView {
       adapter as unknown as { info?: { architecture?: string } }
     ).info
     const arch = adapterInfo?.architecture ?? 'unknown'
-    const preferredBufferSize = 4294967292 // 4 GB (4294967296) byte aligned
+    const preferredBufferSize = 4294967292
     const maxBufferSize = Math.min(
       adapter.limits.maxBufferSize,
       preferredBufferSize,
@@ -2042,25 +1406,10 @@ export default class NVView {
         `GPU maxBufferSize is ${adapter.limits.maxBufferSize} (< 4 GB): large volumes may fail`,
       )
     }
-    // Future opportunity: hardware mesh clipping via WebGPU `clip-distances`.
-    // Adapter support is still patchy (notably Safari) so the block below is
-    // kept parked for a future feature. When activating:
-    //  1) uncomment the feature-presence check and log via `log.warn(...)`,
-    //     not `console.error` (severity: degraded path, not defect);
-    //  2) add `requiredFeatures: ["clip-distances"]` to the existing
-    //     `adapter.requestDevice({ requiredLimits: ... })` call a few lines
-    //     below — do NOT add a second `requestDevice` call, or you will
-    //     silently drop the `requiredLimits` (and with it large-volume
-    //     support) on every machine.
-    // if (!adapter.features.has("clip-distances")) {
-    //   console.error("Hardware clip distances not supported on this device")
-    // }
-    // this.device = await adapter.requestDevice({requiredFeatures: ["clip-distances"],})
     log.info(
       `WebGPU via ${arch} maxTexture 2D:${this.maxTextureDimension2D} 3D:${this.maxTextureDimension3D} maxBuffer:${maxBufferSize} antiAlias:${this.isAntiAlias} ${version}`,
     )
     this.device = await adapter.requestDevice({
-      // Cinematic frame timing (cinematicFrameMs); optional.
       requiredFeatures: adapter.features.has('timestamp-query')
         ? ['timestamp-query']
         : [],
@@ -2068,20 +1417,11 @@ export default class NVView {
         maxBufferSize,
         maxStorageBufferBindingSize,
         maxTextureDimension2D: this.maxTextureDimension2D,
-        // WebGPU's spec default is 2048; many adapters offer 4096–16384 but
-        // only if explicitly requested. Without this, large volumes that
-        // exceed 2048 in any dim silently upload as a black 3D texture.
         maxTextureDimension3D: this.maxTextureDimension3D,
       },
     })
-    // Surface a lost device (commonly GPU VRAM exhaustion — e.g. too many large
-    // streamed chunks resident at once) instead of a silently blank canvas, and
-    // stop driving the render loop once lost.
     void this.device.lost.then((info) => {
       this._deviceLost = true
-      // 'destroyed' means someone called device.destroy() (deliberate
-      // teardown), and _destroyed covers this view being torn down while the
-      // device died on its own — neither is a failure to rebuild from.
       if (info.reason === 'destroyed' || this._destroyed) return
       log.error(
         `WebGPU device lost (${info.reason}): ${info.message}. Likely GPU ` +
@@ -2097,14 +1437,12 @@ export default class NVView {
     this.context.configure({
       device: this.device,
       format: this.preferredCanvasFormat,
-      // COPY_SRC: an overlay's captureScene copies the frame.
       usage:
         GPUTextureUsage.RENDER_ATTACHMENT |
         GPUTextureUsage.COPY_DST |
         GPUTextureUsage.COPY_SRC,
       alphaMode: 'premultiplied',
     })
-    // Cache for sharing with other instances on same canvas
     sharedGPUContexts.set(this.canvas, {
       device: this.device,
       context: this.context,
@@ -2119,7 +1457,6 @@ export default class NVView {
   async _createResources(): Promise<void> {
     if (!this.device) return
     const msaaCount = this.sampleCount
-    // Initialize render layer modules
     const dpr = effectiveDevicePixelRatio(this.forceDevicePixelRatio)
     await this.boxLineRenderer.init(
       this.device,
@@ -2186,28 +1523,12 @@ export default class NVView {
       this.preferredCanvasFormat,
       msaaCount,
     )
-    // A `maxTextureDimension3D` option, when set, caps the chunking threshold
-    // below the GPU limit so the tiled-volume path can be exercised on
-    // normally-sized volumes.
-    const override = this.options.maxTextureDimension3D
-    // Also cap it so one z-slice of the overlay blend accumulator fits the
-    // storage-buffer budget; larger volumes take the chunked path instead.
     const deviceLimit = Math.min(
       this.maxTextureDimension3D,
       maxBlendSliceDim(this.device.limits),
     )
-    const chunkLimit =
-      typeof override === 'number' && override > 0
-        ? Math.min(deviceLimit, override)
-        : deviceLimit
-    // `maxChunkResidencyBytes`, when set, overrides the GPU memory budget for a
-    // chunked volume's resident chunk set; the manager evicts least-recently-
-    // visible chunks to stay within it. Unset leaves the renderer default.
-    const residencyOverride = this.options.maxChunkResidencyBytes
-    const chunkResidencyBytes =
-      typeof residencyOverride === 'number' && residencyOverride > 0
-        ? residencyOverride
-        : undefined
+    const { chunkLimit, chunkResidencyBytes } =
+      this._resolveChunkOptions(deviceLimit)
     await this.volumeRenderer.init(
       this.device,
       this.preferredCanvasFormat,
@@ -2215,14 +1536,7 @@ export default class NVView {
       chunkLimit,
       chunkResidencyBytes,
     )
-    // `chunkFadeMs`, when set, overrides how long a freshly-streamed chunk
-    // dissolves in over the coarse floor; 0 disables the fade, so 0 is a
-    // meaningful value and only a negative/NaN setting falls back to the default.
-    const fadeMs = this.options.chunkFadeMs
-    if (typeof fadeMs === 'number' && fadeMs >= 0) {
-      this.volumeRenderer.chunkFadeMs = fadeMs
-    }
-    // Crosshair renderer is initialized in _createPipelines after meshBindGroupLayout is created
+    this._applyChunkFadeMs()
   }
 
   resize(): void {
@@ -2240,7 +1554,6 @@ export default class NVView {
       this.context.configure({
         device: this.device,
         format: this.preferredCanvasFormat,
-        // COPY_SRC: an overlay's captureScene copies the frame.
         usage:
           GPUTextureUsage.RENDER_ATTACHMENT |
           GPUTextureUsage.COPY_DST |
@@ -2249,8 +1562,6 @@ export default class NVView {
       })
     }
     this._resizeSelf(dpr)
-    // When canvas changed, resize + render all siblings first so their
-    // bounds textures are valid before we copy them in our own render
     if (canvasChanged) {
       const shared = sharedGPUContexts.get(this.canvas)
       if (shared) {
@@ -2264,7 +1575,6 @@ export default class NVView {
     this.render()
   }
 
-  /** Recompute bounds pixels, update textures, and resize renderers */
   private _resizeSelf(dpr: number): void {
     this._dpr = dpr
     this._computeBoundsPixels()
@@ -2289,23 +1599,11 @@ export default class NVView {
     this.thumbnailRenderer.resize(this.device as GPUDevice, bw, bh)
   }
 
-  private _computeBoundsPixels(): void {
-    const b = computeBoundsPixels(this.canvas, this.options.bounds)
-    this._boundsOffsetX = b.x
-    this._boundsOffsetY = b.y
-    this._boundsWidth = b.width
-    this._boundsHeight = b.height
-    this._isSubCanvasBounds = b.isSub
-    this._isBoundsOffscreen = b.isOffscreen
-  }
-
   _updateMultisampleTarget(): void {
     if (!this.device) return
-    // Use bounds dimensions for texture sizing
     const tw = this._boundsWidth || this.canvas.width
     const th = this._boundsHeight || this.canvas.height
     if (this.isAntiAlias) {
-      // Skip recreation if already the right size (avoids destroying content during sibling resize)
       if (
         !this.msaaTexture ||
         this.msaaTexture.width !== tw ||
@@ -2320,16 +1618,11 @@ export default class NVView {
           usage: GPUTextureUsage.RENDER_ATTACHMENT,
         })
       }
-    } else {
-      if (this.msaaTexture) {
-        this.msaaTexture.destroy()
-        this.msaaTexture = null
-        this._msaaTextureView = null
-      }
+    } else if (this.msaaTexture) {
+      this.msaaTexture.destroy()
+      this.msaaTexture = null
+      this._msaaTextureView = null
     }
-    // Create intermediate color texture for sub-canvas bounds (copy to canvas after render).
-    // Skip allocation when this instance is fully off-canvas after viewport transform —
-    // the texture is unused this frame and can be very large at high zoom.
     if (this._isSubCanvasBounds && !this._isBoundsOffscreen) {
       if (
         !this._boundsColorTexture ||
@@ -2343,11 +1636,9 @@ export default class NVView {
           usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
         })
       }
-    } else {
-      if (this._boundsColorTexture) {
-        this._boundsColorTexture.destroy()
-        this._boundsColorTexture = null
-      }
+    } else if (this._boundsColorTexture) {
+      this._boundsColorTexture.destroy()
+      this._boundsColorTexture = null
     }
     this._updateDepthTexture()
   }
@@ -2375,461 +1666,21 @@ export default class NVView {
     })
   }
 
-  getAvailableShaders(): string[] {
-    if (!this.meshPipelines) return []
-    return Object.keys(this.meshPipelines).filter(
-      (s) => !s.startsWith('vertexColor'),
-    )
-  }
-
-  chunkStreamStats(): ChunkStreamDetail {
-    return this.volumeRenderer.chunkStreamStats()
-  }
-
-  rebakeChunkedOverlays(): void {
-    this.volumeRenderer.rebakeChunkedOverlays()
-  }
-
-  coarseFloorDims(): [number, number, number] | null {
-    return this.volumeRenderer.coarseFloorDims
-  }
-
-  /**
-   * Whether volumes[0] is blended as a channel (VolumeRenderConfig.isChannelStack).
-   * Never in multi-instance mode, which draws no overlay.
-   */
-  private _isChannelStack(vols: readonly NVImage[]): boolean {
-    return (
-      !this.options.instances &&
-      isChannelStackActive(this.model.volume.isChannelStack, vols)
-    )
-  }
-
-  /**
-   * Re-run the overlay pass (volumes[1..], or every volume for a channel
-   * stack) and the optional background mask.
-   */
-  private async _updateOverlayStack(
-    device: GPUDevice,
-    vols: NVImage[],
-  ): Promise<void> {
-    this.volumeRenderer.overlayAlphaBlend = this.model.volume.overlayAlphaBlend
-    this.volumeRenderer.overlayColorBlend = this.model.volume.overlayColorBlend
-    const channelStack = this._isChannelStack(vols)
-    this.volumeRenderer.overlayKeepsColormapAlpha = channelStack
-    await this.volumeRenderer.updateOverlays(
-      device,
-      vols[0],
-      channelStack ? vols : vols.slice(1),
-      this.model.volume.paqdUniforms,
-    )
-    if (this.model.volume.isBackgroundMasking) {
-      await this.volumeRenderer.maskOverlayByBackground(device)
-    }
-    this._cinematicOverlayVersion++
-  }
-
-  _getMeshGpu(m: NVMesh): MeshGpuWithShader | null {
-    return this.meshResources.get(m) ?? null
-  }
-
-  /**
-   * Re-upload one mesh's vertices into its existing GPU buffer. Returns false
-   * when the mesh has no GPU resources yet (or its vertex count changed); the
-   * caller then falls back to a full rebuild via updateBindGroups().
-   */
-  updateMeshVertices(m: NVMesh): boolean {
-    const device = this.device
-    if (!device) return false
-    // A lost context/device cannot be written to, and a full rebuild would fail
-    // the same way every frame. Report success; recovery re-uploads every mesh.
-    if (this._deviceLost) return true
-    const gpu = this.meshResources.get(m)
-    if (!gpu || !mesh.writeMeshVertices(device, m, gpu)) return false
-    gpu.uploadStamp = stampAfterVertexWrite(gpu.uploadStamp, m)
-    return true
-  }
-
-  /**
-   * Bring mesh GPU resources in line with the model. `'changed'` uploads only
-   * new or edited meshes and frees removed ones; every kept mesh still picks
-   * up its current shader choice, which is draw-time state.
-   */
-  private _rebuildMeshResources(device: GPUDevice, mode: MeshRebuild): void {
-    const layout = this.meshBindGroupLayout
-    if (!layout || mode === 'none') return
-    const meshes = this.model.getMeshes() as NVMesh[]
-    const plan = planMeshSync(this.meshResources, meshes, mode)
-    for (const m of plan.free) {
-      const gpu = this.meshResources.get(m)
-      if (gpu) mesh.destroyMesh(gpu)
-      this.meshResources.delete(m)
-    }
-    const upload = new Set(plan.upload)
-    const availableShaders = this.getAvailableShaders()
-    for (const m of meshes) {
-      let shaderType = m.shaderType || 'phong'
-      if (!availableShaders.includes(shaderType)) {
-        log.warn(
-          `Shader '${shaderType}' not available in WebGPU, falling back to 'phong'`,
-        )
-        shaderType = 'phong'
-      }
-      // '' = inherit shaderType on slices; an invalid name also falls back to ''.
-      let sliceShaderType = m.sliceShaderType || ''
-      if (sliceShaderType && !availableShaders.includes(sliceShaderType)) {
-        log.warn(
-          `Slice shader '${sliceShaderType}' not available in WebGPU, falling back to '${shaderType}'`,
-        )
-        sliceShaderType = ''
-      }
-      const kept = this.meshResources.get(m)
-      if (kept && !upload.has(m)) {
-        kept.shaderType = shaderType
-        kept.sliceShaderType = sliceShaderType
-        continue
-      }
-      // A mesh listed twice in the model is uploaded once.
-      upload.delete(m)
-      const uploadStamp = meshUploadStamp(m)
-      const gpuData = mesh.uploadMeshGPU(device, m, { shaderType })
-      const uniformBuffer = gpuData.uniformBuffer
-      this.meshResources.set(m, {
-        vertexBuffer: gpuData.vertexBuffer,
-        indexBuffer: gpuData.indexBuffer,
-        uniformBuffer,
-        indexCount: gpuData.indexCount,
-        bindGroup: uniformBuffer
-          ? device.createBindGroup({
-              layout,
-              entries: [
-                {
-                  binding: 0,
-                  resource: {
-                    buffer: uniformBuffer,
-                    size: mesh.MESH_UNIFORM_SIZE,
-                  },
-                },
-              ],
-            })
-          : null,
-        alignedMeshSize: mesh.alignedMeshSize,
-        shaderType,
-        sliceShaderType,
-        uploadStamp,
-      })
-    }
-  }
-
-  _destroyMeshResources(): void {
-    for (const gpu of this.meshResources.values()) {
-      mesh.destroyMesh(gpu)
-    }
-    this.meshResources.clear()
-  }
-
-  hitTest(x: number, y: number): ViewHitTest | null {
-    return hitTestTiles(this.screenSlices, x, y)
-  }
-
-  refreshDrawing(
-    rgba: Uint8Array,
-    dims: number[],
-    plan?: ChunkPlan,
-    dirtyChunks?: readonly number[],
-  ): void {
-    if (!this.device) return
-    this._drawingPickGrid = { data: rgba, dims }
-    const needsRebind = this.volumeRenderer.updateDrawingTexture(
-      this.device,
-      rgba,
-      dims,
-      plan,
-      dirtyChunks,
-    )
-    if (needsRebind) {
-      this.sliceRenderer.invalidateDrawingBindGroups()
-      if (this.volumeRenderer.volumeTexture) {
-        this.sliceRenderer.updateBindGroup(
-          this.device,
-          this.volumeRenderer.volumeTexture,
-          this.volumeRenderer.overlayTexture,
-          this.volumeRenderer.paqdTexture,
-          this.volumeRenderer.paqdLutTexture,
-        )
-      }
-      this.volumeRenderer.updateBindGroup(this.device)
-    }
-  }
-
-  clearDrawing(): void {
-    this._drawingPickGrid = null
-    this.volumeRenderer.destroyDrawing()
-    this.sliceRenderer.invalidateDrawingBindGroups()
-    // Rebuild bind groups so shaders see the placeholder
-    if (this.device && this.volumeRenderer.volumeTexture) {
-      this.sliceRenderer.updateBindGroup(
-        this.device,
-        this.volumeRenderer.volumeTexture,
-        this.volumeRenderer.overlayTexture,
-        this.volumeRenderer.paqdTexture,
-        this.volumeRenderer.paqdLutTexture,
-      )
-      this.volumeRenderer.updateBindGroup(this.device)
-    }
-  }
-
-  async loadThumbnail(url: string): Promise<void> {
-    if (!this.device) return
-    await this.thumbnailRenderer.loadThumbnail(this.device, url)
-    this.thumbnailRenderer.resize(
-      this.device,
-      this._boundsWidth || this.canvas.width,
-      this._boundsHeight || this.canvas.height,
-    )
-  }
-
-  async depthPick(
-    x: number,
-    y: number,
-  ): Promise<[number, number, number] | null> {
-    const hit = this.hitTest(x, y)
-    if (!hit) return null
-    const tile = this.screenSlices[hit.tileIndex]
-    if (!tile) return null
-    const ltwh = tile.leftTopWidthHeight as number[]
-    const md = this.model
-    const device = this.device
-    if (!device) return null
-    if (!hit.isRender && !tile.screen) return null
-    // Same MVP as the render loop
-    const [mvpMatrix, , normalMatrix, rayDir] = tilePickMatrices(
-      tile,
-      hit.isRender,
-      md,
-      true,
-    )
-    if (hit.isRender && this.volumeRenderer.hasChunkedVolume) {
-      const mm = pickChunkedVolumeMM(
-        md,
-        hit.normalizedX,
-        hit.normalizedY,
-        mvpMatrix,
-        this._isChannelStack(md.volumes),
-        this._drawingPickGrid,
-        this.volumeRenderer.paqdPickGrid,
-      )
-      if (mm !== undefined) return mm
-    }
-    // Build pick-matrix-modified MVP that zooms to 1 pixel
-    const tileW = ltwh[2]
-    const tileH = ltwh[3]
-    const pickMVP = depthPick.buildPickMVP(
-      hit.normalizedX,
-      hit.normalizedY,
-      tileW,
-      tileH,
-      mvpMatrix as Float32Array,
-    )
-    // Prepare volume draw params
-    const volumes = md.getVolumes()
-    const vr = this.volumeRenderer
-    let volumeUniformData: Float32Array | null = null
-    // A channel stack answers from any drawn channel, through the overlay (#370).
-    const stack = this._isChannelStack(volumes)
-    if (
-      vr.hasVolume() &&
-      volumes.length > 0 &&
-      (stack ? volumes.some(isVolumeDrawn) : isVolumeDrawn(volumes[0]))
-    ) {
-      const matRAS = volumes[0].matRAS
-      const volScale = volumes[0].volScale
-      const volumeTexture = vr.volumeTexture
-      if (matRAS && volScale && volumeTexture) {
-        const volumeTexDimsFull = [
-          volumeTexture.width,
-          volumeTexture.height,
-          volumeTexture.depthOrArrayLayers,
-        ]
-        // The 7 floats after earlyTermination: clipPlaneOverlay, fadeAlpha,
-        // renderMode, cubicFilter, invGamma, then implicit struct padding.
-        // clipPlaneOverlay must carry the LIVE flag — the pick shader clips its
-        // overlay pass with it, and a zero here made picks land on cut-away
-        // overlay voxels (WebGL2 sets the same uniform by name in
-        // drawDepthPick). A pick reads geometry, not colour, so gamma and
-        // backOpacity are left neutral rather than mirrored from the scene
-        // (and the pick shader never reads backOpacity anyway; a fully
-        // transparent base is already excluded by the opacity gate above).
-        const renderParamPadding = [
-          md.scene.clipPlaneOverlay ? 1.0 : 0.0,
-          1.0, // fadeAlpha: no cross-fade in a pick draw
-          // renderMode: live, because SLICES picks a plane rather than the
-          // first opaque voxel (WebGL2 sets the same uniform in drawDepthPick).
-          md.volume.renderMode,
-          0,
-          1.0, // invGamma: neutral
-          0, // lodOpacityScale: unused by the pick shader
-          // backOpacity: 0 makes a channel stack skip the background march.
-          stack ? 0 : 1.0,
-        ]
-        // The chunkSubOrigin / chunkSubSize / dataOriginTexFrac .w lanes carry
-        // the crosshair planes for SLICES mode, not padding. See sliceFrac() in
-        // wgpu/volumeShaderLib.ts.
-        const sliceFrac = vr.sliceFrac
-        const identityChunkUniforms = [
-          ...volumeTexDimsFull,
-          1,
-          0,
-          0,
-          0,
-          sliceFrac[0],
-          1,
-          1,
-          1,
-          sliceFrac[1],
-          0,
-          0,
-          0,
-          sliceFrac[2],
-          1,
-          1,
-          1,
-          // dataSizeTexFrac.w: isAlphaClipDark, which SLICES picks against.
-          md.volume.isAlphaClipDark ? 1 : 0,
-          // rayStepTexVox: identical to volumeTexDimsFull for a non-chunked pick.
-          ...volumeTexDimsFull,
-          1,
-        ]
-        volumeUniformData = new Float32Array([
-          ...pickMVP,
-          ...(normalMatrix as Float32Array),
-          ...(matRAS as Float32Array),
-          ...volScale,
-          1.0,
-          ...(rayDir as Float32Array),
-          1.0,
-          md.volume.illumination,
-          Math.min(volumes.length, 2),
-          md.scene.isClipPlaneCutaway ? 1.0 : 0.0,
-          0.0,
-          ...md.scene.clipPlaneColor,
-          ...md.clipPlanes,
-          // Live, because the SLICES plane test eases the PAQD layer's alpha
-          // with them (see planeLayerVisible in depthPick.ts).
-          ...md.volume.paqdUniforms,
-          0.95,
-          ...renderParamPadding,
-          ...identityChunkUniforms,
-        ])
-      }
-    }
-    // Prepare mesh draw params
-    const meshList = (md.getMeshes() as NVMesh[]).filter(isMeshDrawn)
-    const meshDrawParams: depthPick.DepthPickDrawParams['meshes'] = []
-    for (const m of meshList) {
-      const mGpu = this._getMeshGpu(m)
-      if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
-        continue
-      meshDrawParams.push({
-        bindGroup: mGpu.bindGroup,
-        vertexBuffer: mGpu.vertexBuffer,
-        indexBuffer: mGpu.indexBuffer,
-        indexCount: mGpu.indexCount,
-        uniformBuffer: mGpu.uniformBuffer,
-        uniformData: new Float32Array([
-          ...pickMVP,
-          ...(normalMatrix as Float32Array),
-          ...m.clipPlane,
-          m.opacity ?? 1.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-        ]),
-        alignedSize: mGpu.alignedMeshSize ?? mesh.alignedMeshSize,
-      })
-    }
-    // Run the depth-pick render + readback
-    const result = await depthPick.pick({
-      device,
-      volumeBindGroup: vr.bindGroup,
-      volumeVertexBuffer: vr.vertexBuffer,
-      volumeIndexBuffer: vr.indexBuffer,
-      volumeIndexCount: vr.cube.indices.length,
-      volumeParamsBuffer: vr.paramsBuffer,
-      volumeUniformData,
-      meshes: meshDrawParams,
-    })
-    if (result !== null) {
-      const mmPos = NVTransforms.unprojectScreen(
-        hit.normalizedX,
-        hit.normalizedY,
-        result.depth,
-        mvpMatrix as mat4,
-      )
-      if (!hit.isRender && !result.isMesh && md.tex2mm) {
-        // For 2D slices with volume hits, use ray-plane intersection to
-        // find the correct mm position on the (possibly oblique) slice plane.
-        const planeHit = NVTransforms.intersectSlicePlane(
-          hit.normalizedX,
-          hit.normalizedY,
-          mvpMatrix as mat4,
-          md.tex2mm,
-          hit.sliceType,
-          md.getSliceTexFrac(NVConstants.sliceTypeDim(hit.sliceType)),
-        )
-        if (planeHit) return planeHit
-      }
-      return [mmPos[0], mmPos[1], mmPos[2]]
-    }
-    // Miss: for 2D slices, fall back to ray-plane intersection
-    if (!hit.isRender && volumes.length > 0 && md.tex2mm) {
-      return NVTransforms.intersectSlicePlane(
-        hit.normalizedX,
-        hit.normalizedY,
-        mvpMatrix as mat4,
-        md.tex2mm,
-        hit.sliceType,
-        md.getSliceTexFrac(NVConstants.sliceTypeDim(hit.sliceType)),
-      )
-    }
-    return null
-  }
-
   destroy(): void {
-    // Latch teardown so a device-lost promise settling afterwards does not ask
-    // the controller to rebuild a view that is deliberately going away.
     this._destroyed = true
     this._sceneCapture.destroy()
-    // Detach the controller's streaming observer so nothing this view does
-    // after teardown can reach the emitter that now tracks its replacement.
     this.onChunkStream = null
-    // Destroy GPU resources for volumes and remove .gpu structure
-    const vols = this.model.getVolumes()
-    for (const vol of vols) {
-      if (vol.gpu) {
-        // Volume .gpu contains lut/lutNegative (CPU arrays, no destroy needed)
-        // but we delete the structure to force recreation
-        delete vol.gpu
-      }
+    for (const vol of this.model.getVolumes()) {
+      if (vol.gpu) delete vol.gpu
     }
-
-    // Destroy GPU resources for all meshes (view-owned map)
     this._destroyMeshResources()
     this.crosshairRenderer.destroy()
     if (this.orientCubeGpu) {
       mesh.destroyMesh(this.orientCubeGpu)
       this.orientCubeGpu = null
     }
-
-    // Release benchmark resources (owned by bench module)
     this._bench?.destroy()
     this._bench = null
-
-    // Destroy MSAA, bounds color, and depth textures
     if (this.msaaTexture) {
       this.msaaTexture.destroy()
       this.msaaTexture = null
@@ -2844,8 +1695,6 @@ export default class NVView {
       this.depthTexture = null
     }
     this._depthTextureView = null
-
-    // Destroy render layer modules
     this.lineRenderer.destroy()
     this.boxLineRenderer.destroy()
     this.compassRenderer.destroy()
@@ -2862,8 +1711,6 @@ export default class NVView {
       depthPick.destroy(this.device)
       wgpu.destroy(this.device)
     }
-
-    // Decrement shared context ref count
     const shared = sharedGPUContexts.get(this.canvas)
     if (shared) {
       shared.views.delete(this)
@@ -2872,8 +1719,6 @@ export default class NVView {
         sharedGPUContexts.delete(this.canvas)
       }
     }
-
-    // Clear references
     this.device = null
     this.context = null
     this.meshBindGroupLayout = null

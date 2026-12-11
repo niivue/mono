@@ -10,24 +10,28 @@ import * as NVCmaps from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
 import {
+  type RGBATextureCache as BaseRGBATextureCache,
   buildOrientUniforms,
   dimensionsMatch,
+  filterSupportedModulation,
   labelLutTexels,
+  orientColormapKey,
   prepareRGBAData,
-  rgbaTextureKey,
+  prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
 import type { ChunkPlan } from '@/volume/chunking'
-import { objectId } from '@/volume/dataVersion'
-import {
-  IDENTITY_MTX,
-  type ModulationTextureParams,
-  modulationFitsTextureLimit,
-} from '@/volume/modulation'
+import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
   chunkModulationParams,
   chunkOverlayMatrix,
 } from '@/volume/orientChunked'
-import { createUnitQuad } from './glUtil'
+import {
+  createUnitQuad,
+  restoreOffscreenState,
+  saveOffscreenState,
+  setOffscreenPassState,
+  setTexParams,
+} from './glUtil'
 import { linkProgram } from './shader'
 
 type ShaderPrograms = {
@@ -36,13 +40,7 @@ type ShaderPrograms = {
   float: WebGLProgram
 }
 
-// top of file
-const _programCache = new WeakMap<WebGL2RenderingContext, ShaderPrograms>() // gl -> { uint, sint, float }
-
-/** Identity 4x4 — orient shader applies `vec4(TexCoord, coordZ, 1) * mtx`. */
-const IDENTITY_MAT4 = new Float32Array([
-  1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
-])
+const _programCache = new WeakMap<WebGL2RenderingContext, ShaderPrograms>()
 
 function getOrCreatePrograms(gl: WebGL2RenderingContext): ShaderPrograms {
   let cache = _programCache.get(gl)
@@ -62,11 +60,7 @@ function createRGBATexture(
     throw new Error('createRGBATexture: failed to create texture')
   }
   gl.bindTexture(gl.TEXTURE_3D, tex)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+  setTexParams(gl, gl.TEXTURE_3D, gl.LINEAR)
   gl.texStorage3D(
     gl.TEXTURE_3D,
     1,
@@ -104,15 +98,6 @@ function writeRGBATexture(
   gl.bindTexture(gl.TEXTURE_3D, null)
 }
 
-/**
- * Create a 3D RGBA8 WebGL texture directly from an RGB/RGBA NIfTI image.
- * Mirrors the WebGPU rgba2Texture() behavior.
- *
- * @param {WebGL2RenderingContext} gl
- * @param {Object} nvimage - must contain hdr.datatypeCode, img (ArrayBuffer/TypedArray),
- *                           dims (NIfTI dims array), dimsRAS, img2RASstep
- * @returns {WebGLTexture}
- */
 function rgba2Texture(
   gl: WebGL2RenderingContext,
   nvimage: NVImage,
@@ -123,40 +108,20 @@ function rgba2Texture(
   return tex
 }
 
-/**
- * An RGB/RGBA volume's RGBA8 texture, kept across updates so new voxels are
- * written into it instead of a new allocation (see prepareRGBATextureCache).
- */
-export type RGBATextureCache = {
-  texture: WebGLTexture
-  texDims: number[]
-  /** rgbaTextureKey of the voxels last written. */
-  key: string
-}
+export type RGBATextureCache = BaseRGBATextureCache<WebGLTexture>
 
-/**
- * Upload an RGB/RGBA volume into `existing`'s texture when its dims still
- * match (texSubImage3D, no allocation), else into a new texture (freeing the
- * old one). Returns `existing` untouched while its rgbaTextureKey still
- * matches; whoever else writes into the texture (background masking) clears
- * `key` so the next call rewrites it.
- */
 export function prepareRGBATextureCache(
   gl: WebGL2RenderingContext,
   nvimage: NVImage,
   existing: RGBATextureCache | null,
 ): RGBATextureCache {
-  const key = rgbaTextureKey(nvimage)
-  if (existing && existing.key === key) return existing
-  const { rgbaData, texDims } = prepareRGBAData(nvimage)
-  let cache = existing
-  if (!cache || !dimensionsMatch(cache.texDims, texDims)) {
-    destroyRGBATextureCache(gl, existing)
-    cache = { texture: createRGBATexture(gl, texDims), texDims, key }
-  }
-  writeRGBATexture(gl, cache.texture, rgbaData, texDims)
-  cache.key = key
-  return cache
+  return prepareRGBATextureCacheBase(
+    nvimage,
+    existing,
+    (dims) => createRGBATexture(gl, dims),
+    (tex, data, dims) => writeRGBATexture(gl, tex, data, dims),
+    (tex) => gl.deleteTexture(tex),
+  )
 }
 
 export function destroyRGBATextureCache(
@@ -166,41 +131,14 @@ export function destroyRGBATextureCache(
   if (cache) gl.deleteTexture(cache.texture)
 }
 
-/**
- * Per-chunk analogue of `rgba2Texture`: upload an already-RGBA8 chunk buffer
- * (see `chunkRGBA`) straight into an `RGBA8` 3D texture sized to the chunk.
- * Color sources skip the orient/colormap shader entirely, so this is the
- * chunked replacement for `orientChunkToTexture` on RGB/RGBA volumes.
- */
+/** Per-chunk analogue of `rgba2Texture`: upload an already-RGBA8 chunk buffer. */
 export function rgba2TextureChunk(
   gl: WebGL2RenderingContext,
   rgbaData: Uint8Array,
   texDims: readonly [number, number, number],
 ): WebGLTexture {
-  const tex = gl.createTexture()
-  if (!tex) {
-    throw new Error('rgba2TextureChunk: failed to create texture')
-  }
-  gl.bindTexture(gl.TEXTURE_3D, tex)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texImage3D(
-    gl.TEXTURE_3D,
-    0,
-    gl.RGBA8,
-    texDims[0],
-    texDims[1],
-    texDims[2],
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    rgbaData,
-  )
-  gl.bindTexture(gl.TEXTURE_3D, null)
+  const tex = createRGBATexture(gl, texDims)
+  writeRGBATexture(gl, tex, rgbaData, texDims)
   return tex
 }
 
@@ -420,44 +358,47 @@ function supportedModulation(
   gl: WebGL2RenderingContext,
   mod: ModulationTextureParams | null,
 ): ModulationTextureParams | null {
-  const limit = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number
-  if (modulationFitsTextureLimit(mod, limit)) return mod
-  log.warn(
-    `modulation disabled: grid ${mod?.dims.join('x')} exceeds WebGL max 3D texture size (${limit})`,
+  return filterSupportedModulation(
+    mod,
+    gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number,
+    'WebGL',
   )
-  return null
 }
 
-// Per-context 1x1x1 R32F placeholder bound when modulation is inactive, so the
-// modVol sampler always has a valid texture (the shader never samples it).
 const _dummyModTexture = new WeakMap<WebGL2RenderingContext, WebGLTexture>()
 
-function getDummyModTexture(gl: WebGL2RenderingContext): WebGLTexture {
-  let tex = _dummyModTexture.get(gl)
-  if (tex) return tex
-  tex = gl.createTexture()
-  if (!tex) throw new Error('orientOverlay: failed to create dummy mod texture')
+function createR32FTexture3D(
+  gl: WebGL2RenderingContext,
+  dims: readonly number[],
+  data: Float32Array,
+): WebGLTexture {
+  const tex = gl.createTexture()
+  if (!tex) throw new Error('orientOverlay: failed to create mod texture')
   gl.bindTexture(gl.TEXTURE_3D, tex)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R32F, 1, 1, 1)
+  setTexParams(gl, gl.TEXTURE_3D, gl.NEAREST)
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R32F, dims[0], dims[1], dims[2])
   gl.texSubImage3D(
     gl.TEXTURE_3D,
     0,
     0,
     0,
     0,
-    1,
-    1,
-    1,
+    dims[0],
+    dims[1],
+    dims[2],
     gl.RED,
     gl.FLOAT,
-    new Float32Array([1]),
+    data,
   )
   gl.bindTexture(gl.TEXTURE_3D, null)
+  return tex
+}
+
+function getDummyModTexture(gl: WebGL2RenderingContext): WebGLTexture {
+  let tex = _dummyModTexture.get(gl)
+  if (tex) return tex
+  tex = createR32FTexture3D(gl, [1, 1, 1], new Float32Array([1]))
   _dummyModTexture.set(gl, tex)
   return tex
 }
@@ -467,26 +408,7 @@ export function createModTexture(
   gl: WebGL2RenderingContext,
   mod: ModulationTextureParams,
 ): WebGLTexture {
-  const tex = gl.createTexture()
-  if (!tex) throw new Error('orientOverlay: failed to create mod texture')
-  gl.bindTexture(gl.TEXTURE_3D, tex)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    gl.R32F,
-    mod.dims[0],
-    mod.dims[1],
-    mod.dims[2],
-  )
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  writeModTexture(gl, tex, mod)
-  return tex
+  return createR32FTexture3D(gl, mod.dims, mod.weight)
 }
 
 /** Overwrite a mod texture of `mod.dims` with `mod.weight`, in place. */
@@ -683,14 +605,6 @@ export type OverlayTextureCache = {
   modKey: string
 }
 
-function overlayColormapKey(nvimage: NVImage): string {
-  const label = NVCmaps.shownLabelLut(nvimage)
-  if (label) {
-    return `label:${objectId(label)}:${objectId(label.lut)}`
-  }
-  return `${NVCmaps.colormapKey(nvimage.colormap)}:${NVCmaps.colormapKey(nvimage.colormapNegative)}:${nvimage.isColormapInverted ? 1 : 0}`
-}
-
 export function destroyOverlayTextureCache(
   gl: WebGL2RenderingContext,
   cache: OverlayTextureCache | null,
@@ -739,12 +653,12 @@ function prepareFrameData(
   ) as ArrayBufferView
 }
 
-/** Upload the current frame into the bound TEXTURE_3D (storage already allocated). */
-function uploadInputTexture(
+/** Upload voxel data into the bound TEXTURE_3D (storage already allocated). */
+function writeInputTexture(
   gl: WebGL2RenderingContext,
-  nvimage: NVImage,
   texConfig: TextureConfig,
-  dimsIn: number[],
+  dimsIn: readonly number[],
+  data: ArrayBufferView,
 ): void {
   const glAny = gl as WebGL2RenderingContext & Record<string, number>
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
@@ -759,98 +673,21 @@ function uploadInputTexture(
     dimsIn[2],
     glAny[texConfig.format],
     glAny[texConfig.type],
-    prepareFrameData(nvimage, texConfig),
+    data,
   )
 }
 
-export function prepareOverlayTextureCache(
+function initInputTexture(
   gl: WebGL2RenderingContext,
-  nvimage: NVImage,
-  nvimageTarget: NVImage,
-  mtx: Float32Array,
-  overlayOpacity = 1,
-  existingCache: OverlayTextureCache | null = null,
-  mod: ModulationTextureParams | null = null,
-  keepColormapAlpha = false,
-): OverlayTextureCache {
-  mod = supportedModulation(gl, mod)
-  if (!nvimageTarget.dimsRAS) {
-    throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
-  }
-  if (!nvimage.img) throw new Error('overlay2Texture: image data missing')
-  const dimsIn = [
-    nvimage.hdr.dims[1] ?? 0,
-    nvimage.hdr.dims[2] ?? 0,
-    nvimage.hdr.dims[3] ?? 0,
-  ]
-  const dimsOut = [
-    nvimageTarget.dimsRAS[1] ?? 0,
-    nvimageTarget.dimsRAS[2] ?? 0,
-    nvimageTarget.dimsRAS[3] ?? 0,
-  ]
-  const texConfig = getTextureConfig(nvimage.hdr.datatypeCode)
-  const frame4D = nvimage.frame4D ?? 0
-  const colormapKey = overlayColormapKey(nvimage)
-  const modKey = mod ? mod.key : ''
-  const canReuse =
-    existingCache &&
-    existingCache.datatypeCode === nvimage.hdr.datatypeCode &&
-    existingCache.shaderType === texConfig.shaderType &&
-    existingCache.frame4D === frame4D &&
-    existingCache.image === nvimage.img &&
-    dimensionsMatch(existingCache.dimsIn, dimsIn) &&
-    dimensionsMatch(existingCache.dimsOut, dimsOut) &&
-    existingCache.colormapKey === colormapKey
-  if (canReuse) {
-    // Same buffer, but the voxels may have been edited in place
-    // (updateVolumeData): rewrite the input texture without reallocating it.
-    const dataVersion = nvimage._dataVersion ?? 0
-    if (existingCache.dataVersion !== dataVersion) {
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_3D, existingCache.inputTexture)
-      uploadInputTexture(gl, nvimage, texConfig, dimsIn)
-      existingCache.dataVersion = dataVersion
-    }
-    // Likewise a modulator edited in place only rewrites the weights.
-    syncModTexture(gl, existingCache, mod)
-    renderOverlayCache(
-      gl,
-      existingCache,
-      nvimage,
-      mtx,
-      overlayOpacity,
-      mod,
-      keepColormapAlpha,
-    )
-    return existingCache
-  }
-  destroyOverlayTextureCache(gl, existingCache)
-  const programs = getOrCreatePrograms(gl)
-  const program = programs[texConfig.shaderType]
-  const uniforms = getUniformLocations(gl, program)
-  const { vao, vbo } = createUnitQuad(gl)
+  tex: WebGLTexture,
+  texConfig: TextureConfig,
+  dimsIn: readonly number[],
+  data: ArrayBufferView,
+): void {
   const glAny = gl as WebGL2RenderingContext & Record<string, number>
-  const inputTexture = gl.createTexture()
-  const colormapTexture = gl.createTexture()
-  const negColormapTexture = gl.createTexture()
-  const outputTexture = gl.createTexture()
-  const framebuffer = gl.createFramebuffer()
-  if (
-    !inputTexture ||
-    !colormapTexture ||
-    !negColormapTexture ||
-    !outputTexture ||
-    !framebuffer
-  ) {
-    throw new Error('overlay2Texture: failed to create cache resources')
-  }
   gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, inputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.bindTexture(gl.TEXTURE_3D, tex)
+  setTexParams(gl, gl.TEXTURE_3D, gl.NEAREST)
   gl.texStorage3D(
     gl.TEXTURE_3D,
     1,
@@ -859,16 +696,21 @@ export function prepareOverlayTextureCache(
     dimsIn[1],
     dimsIn[2],
   )
-  uploadInputTexture(gl, nvimage, texConfig, dimsIn)
+  writeInputTexture(gl, texConfig, dimsIn, data)
+}
+
+function uploadColormapTextures(
+  gl: WebGL2RenderingContext,
+  nvimage: NVImage,
+  colormapTexture: WebGLTexture,
+  negColormapTexture: WebGLTexture,
+): void {
   const isLabelVol =
     nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D, colormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   if (isLabelVol) {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    setTexParams(gl, gl.TEXTURE_2D, gl.NEAREST)
     const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
     if (!labelLut) throw new Error('Label colormap LUT is undefined')
     const texels = labelLutTexels(labelLut)
@@ -884,8 +726,7 @@ export function prepareOverlayTextureCache(
       texels.data,
     )
   } else {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    setTexParams(gl, gl.TEXTURE_2D, gl.LINEAR)
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
@@ -900,10 +741,7 @@ export function prepareOverlayTextureCache(
   }
   gl.activeTexture(gl.TEXTURE2)
   gl.bindTexture(gl.TEXTURE_2D, negColormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  setTexParams(gl, gl.TEXTURE_2D, gl.LINEAR)
   if (
     !isLabelVol &&
     nvimage.colormapNegative &&
@@ -933,86 +771,43 @@ export function prepareOverlayTextureCache(
       new Uint8Array([0, 0, 0, 0]),
     )
   }
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_3D, outputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    gl.RGBA8,
-    dimsOut[0],
-    dimsOut[1],
-    dimsOut[2],
-  )
-  const cache: OverlayTextureCache = {
-    inputTexture,
-    colormapTexture,
-    negColormapTexture,
-    outputTexture,
-    framebuffer,
-    vao,
-    vbo,
-    program,
-    uniforms,
-    dimsIn,
-    dimsOut,
-    datatypeCode: nvimage.hdr.datatypeCode,
-    frame4D,
-    colormapKey,
-    image: nvimage.img,
-    dataVersion: nvimage._dataVersion ?? 0,
-    shaderType: texConfig.shaderType,
-    modTexture: mod ? createModTexture(gl, mod) : null,
-    modDims: mod ? [...mod.dims] : null,
-    modKey,
-  }
-  renderOverlayCache(
-    gl,
-    cache,
-    nvimage,
-    mtx,
-    overlayOpacity,
-    mod,
-    keepColormapAlpha,
-  )
-  return cache
 }
 
-function renderOverlayCache(
+type OrientPassResources = {
+  program: WebGLProgram
+  uniforms: ReturnType<typeof getUniformLocations>
+  vao: WebGLVertexArrayObject
+  framebuffer: WebGLFramebuffer
+  inputTexture: WebGLTexture
+  colormapTexture: WebGLTexture
+  negColormapTexture: WebGLTexture
+  outputTexture: WebGLTexture
+  dimsOut: readonly number[]
+  modTexture: WebGLTexture | null
+}
+
+function runOrientPass(
   gl: WebGL2RenderingContext,
-  cache: OverlayTextureCache,
+  res: OrientPassResources,
   nvimage: NVImage,
   mtx: Float32Array,
-  overlayOpacity = 1,
-  mod: ModulationTextureParams | null = null,
-  keepColormapAlpha = false,
+  overlayOpacity: number,
+  mod: ModulationTextureParams | null,
+  keepColormapAlpha: boolean,
+  outline: boolean,
 ): void {
-  const savedViewport = gl.getParameter(gl.VIEWPORT) as Int32Array
-  const savedCullFace = gl.isEnabled(gl.CULL_FACE)
-  const savedBlend = gl.isEnabled(gl.BLEND)
-  const savedDepthTest = gl.isEnabled(gl.DEPTH_TEST)
-  const savedActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number
-  const savedVAO = gl.getParameter(
-    gl.VERTEX_ARRAY_BINDING,
-  ) as WebGLVertexArrayObject | null
-  gl.useProgram(cache.program)
+  const saved = saveOffscreenState(gl)
+  gl.useProgram(res.program)
   gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, cache.inputTexture)
+  gl.bindTexture(gl.TEXTURE_3D, res.inputTexture)
   gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, cache.colormapTexture)
+  gl.bindTexture(gl.TEXTURE_2D, res.colormapTexture)
   gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, cache.negColormapTexture)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, cache.framebuffer)
-  gl.viewport(0, 0, cache.dimsOut[0], cache.dimsOut[1])
-  gl.disable(gl.CULL_FACE)
-  gl.disable(gl.BLEND)
-  gl.disable(gl.DEPTH_TEST)
-  gl.bindVertexArray(cache.vao)
-  const uniforms = cache.uniforms
+  gl.bindTexture(gl.TEXTURE_2D, res.negColormapTexture)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, res.framebuffer)
+  gl.viewport(0, 0, res.dimsOut[0], res.dimsOut[1])
+  setOffscreenPassState(gl, res.vao)
+  const uniforms = res.uniforms
   if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
   if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
   if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
@@ -1038,34 +833,21 @@ function renderOverlayCache(
   if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
   if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
   if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
-  if (uniforms.atlasOutline) gl.uniform1f(uniforms.atlasOutline, u.atlasOutline)
-  bindModulation(gl, uniforms, cache.modTexture, mod)
-  for (let z = 0; z < cache.dimsOut[2]; z++) {
+  if (uniforms.atlasOutline)
+    gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
+  bindModulation(gl, uniforms, res.modTexture, mod)
+  for (let z = 0; z < res.dimsOut[2]; z++) {
     if (uniforms.coordZ)
-      gl.uniform1f(uniforms.coordZ, (z + 0.5) / cache.dimsOut[2])
+      gl.uniform1f(uniforms.coordZ, (z + 0.5) / res.dimsOut[2])
     gl.framebufferTextureLayer(
       gl.FRAMEBUFFER,
       gl.COLOR_ATTACHMENT0,
-      cache.outputTexture,
+      res.outputTexture,
       0,
       z,
     )
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
-  gl.bindVertexArray(null)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  gl.viewport(
-    savedViewport[0],
-    savedViewport[1],
-    savedViewport[2],
-    savedViewport[3],
-  )
-  if (savedCullFace) gl.enable(gl.CULL_FACE)
-  else gl.disable(gl.CULL_FACE)
-  if (savedBlend) gl.enable(gl.BLEND)
-  else gl.disable(gl.BLEND)
-  if (savedDepthTest) gl.enable(gl.DEPTH_TEST)
-  else gl.disable(gl.DEPTH_TEST)
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_3D, null)
   gl.activeTexture(gl.TEXTURE1)
@@ -1074,20 +856,201 @@ function renderOverlayCache(
   gl.bindTexture(gl.TEXTURE_2D, null)
   gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
   gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(savedActiveTexture)
-  gl.bindVertexArray(savedVAO)
+  restoreOffscreenState(gl, saved)
+}
+
+function createPassResources(
+  gl: WebGL2RenderingContext,
+  texConfig: TextureConfig,
+  dimsIn: readonly number[],
+  dimsOut: readonly number[],
+  inputData: ArrayBufferView,
+  nvimage: NVImage,
+) {
+  const program = getOrCreatePrograms(gl)[texConfig.shaderType]
+  const uniforms = getUniformLocations(gl, program)
+  const { vao, vbo } = createUnitQuad(gl)
+  const inputTexture = gl.createTexture()
+  const colormapTexture = gl.createTexture()
+  const negColormapTexture = gl.createTexture()
+  const framebuffer = gl.createFramebuffer()
+  if (
+    !inputTexture ||
+    !colormapTexture ||
+    !negColormapTexture ||
+    !framebuffer
+  ) {
+    gl.deleteTexture(inputTexture)
+    gl.deleteTexture(colormapTexture)
+    gl.deleteTexture(negColormapTexture)
+    gl.deleteFramebuffer(framebuffer)
+    gl.deleteBuffer(vbo)
+    gl.deleteVertexArray(vao)
+    throw new Error('orientOverlay: failed to create GL resources')
+  }
+  const outputTexture = createRGBATexture(gl, dimsOut)
+  initInputTexture(gl, inputTexture, texConfig, dimsIn, inputData)
+  uploadColormapTextures(gl, nvimage, colormapTexture, negColormapTexture)
+  return {
+    program,
+    uniforms,
+    vao,
+    vbo,
+    inputTexture,
+    colormapTexture,
+    negColormapTexture,
+    outputTexture,
+    framebuffer,
+  }
+}
+
+export function prepareOverlayTextureCache(
+  gl: WebGL2RenderingContext,
+  nvimage: NVImage,
+  nvimageTarget: NVImage,
+  mtx: Float32Array,
+  overlayOpacity = 1,
+  existingCache: OverlayTextureCache | null = null,
+  mod: ModulationTextureParams | null = null,
+  keepColormapAlpha = false,
+): OverlayTextureCache {
+  mod = supportedModulation(gl, mod)
+  if (!nvimageTarget.dimsRAS) {
+    throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
+  }
+  if (!nvimage.img) throw new Error('overlay2Texture: image data missing')
+  const dimsIn = [
+    nvimage.hdr.dims[1] ?? 0,
+    nvimage.hdr.dims[2] ?? 0,
+    nvimage.hdr.dims[3] ?? 0,
+  ]
+  const dimsOut = [
+    nvimageTarget.dimsRAS[1] ?? 0,
+    nvimageTarget.dimsRAS[2] ?? 0,
+    nvimageTarget.dimsRAS[3] ?? 0,
+  ]
+  const texConfig = getTextureConfig(nvimage.hdr.datatypeCode)
+  const frame4D = nvimage.frame4D ?? 0
+  const colormapKey = orientColormapKey(nvimage)
+  const modKey = mod ? mod.key : ''
+  const canReuse =
+    existingCache &&
+    existingCache.datatypeCode === nvimage.hdr.datatypeCode &&
+    existingCache.shaderType === texConfig.shaderType &&
+    existingCache.frame4D === frame4D &&
+    existingCache.image === nvimage.img &&
+    dimensionsMatch(existingCache.dimsIn, dimsIn) &&
+    dimensionsMatch(existingCache.dimsOut, dimsOut) &&
+    existingCache.colormapKey === colormapKey
+  if (canReuse) {
+    const dataVersion = nvimage._dataVersion ?? 0
+    if (existingCache.dataVersion !== dataVersion) {
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_3D, existingCache.inputTexture)
+      writeInputTexture(
+        gl,
+        texConfig,
+        dimsIn,
+        prepareFrameData(nvimage, texConfig),
+      )
+      existingCache.dataVersion = dataVersion
+    }
+    syncModTexture(gl, existingCache, mod)
+    runOrientPass(
+      gl,
+      existingCache,
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      keepColormapAlpha,
+      true,
+    )
+    return existingCache
+  }
+  destroyOverlayTextureCache(gl, existingCache)
+  const res = createPassResources(
+    gl,
+    texConfig,
+    dimsIn,
+    dimsOut,
+    prepareFrameData(nvimage, texConfig),
+    nvimage,
+  )
+  const cache: OverlayTextureCache = {
+    ...res,
+    dimsIn,
+    dimsOut,
+    datatypeCode: nvimage.hdr.datatypeCode,
+    frame4D,
+    colormapKey,
+    image: nvimage.img,
+    dataVersion: nvimage._dataVersion ?? 0,
+    shaderType: texConfig.shaderType,
+    modTexture: mod ? createModTexture(gl, mod) : null,
+    modDims: mod ? [...mod.dims] : null,
+    modKey,
+  }
+  runOrientPass(
+    gl,
+    cache,
+    nvimage,
+    mtx,
+    overlayOpacity,
+    mod,
+    keepColormapAlpha,
+    true,
+  )
+  return cache
+}
+
+function runOneShotOrient(
+  gl: WebGL2RenderingContext,
+  texConfig: TextureConfig,
+  dimsIn: readonly number[],
+  dimsOut: readonly number[],
+  inputData: ArrayBufferView,
+  nvimage: NVImage,
+  mtx: Float32Array,
+  overlayOpacity: number,
+  mod: ModulationTextureParams | null,
+  modTexture: WebGLTexture | null,
+  keepColormapAlpha: boolean,
+  outline: boolean,
+): WebGLTexture {
+  const res = createPassResources(
+    gl,
+    texConfig,
+    dimsIn,
+    dimsOut,
+    inputData,
+    nvimage,
+  )
+  try {
+    runOrientPass(
+      gl,
+      { ...res, dimsOut, modTexture },
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      keepColormapAlpha,
+      outline,
+    )
+    return res.outputTexture
+  } finally {
+    gl.deleteTexture(res.inputTexture)
+    gl.deleteTexture(res.colormapTexture)
+    gl.deleteTexture(res.negColormapTexture)
+    gl.deleteBuffer(res.vbo)
+    gl.deleteVertexArray(res.vao)
+    gl.deleteFramebuffer(res.framebuffer)
+  }
 }
 
 /**
  * Transform a scalar volume to an RGBA8 3D texture by applying calibration
  * and colormap lookup.
- *
- * @param {WebGL2RenderingContext} gl - WebGL2 context
- * @param {Object} nvimage - Source volume with hdr, img, cal_min, cal_max properties
- * @param {Object} nvimageTarget - Target volume (determines output dimensions via dimsRAS)
- * @param {Float32Array} mtx - 4x4 transformation matrix (output coords -> input coords)
- * @param {boolean} isOverlay - Whether this is an overlay (applies alpha step)
- * @returns {WebGLTexture} 3D RGBA8 texture with colormap-applied data
  */
 export function overlay2Texture(
   gl: WebGL2RenderingContext,
@@ -1107,15 +1070,11 @@ export function overlay2Texture(
   if (!nvimageTarget.dimsRAS) {
     throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
   }
-  // Get dimensions
   const dimsIn = [
     nvimage.hdr.dims[1] ?? 0,
     nvimage.hdr.dims[2] ?? 0,
     nvimage.hdr.dims[3] ?? 0,
   ]
-  // Output dims default to the target's RAS grid. A chunked caller passes a
-  // chunk's texDims here and a pre-composed mtx (S * overlayMtx) so this same
-  // pass renders one chunk-sized sub-texture.
   const dimsOut = outDimsOverride
     ? [outDimsOverride[0], outDimsOverride[1], outDimsOverride[2]]
     : [
@@ -1123,356 +1082,32 @@ export function overlay2Texture(
         nvimageTarget.dimsRAS[2] ?? 0,
         nvimageTarget.dimsRAS[3] ?? 0,
       ]
-  // Determine texture configuration based on datatype
   const texConfig = getTextureConfig(nvimage.hdr.datatypeCode)
-  // Create shader programs (could be cached for efficiency)
-  const programs = getOrCreatePrograms(gl)
-  const program = programs[texConfig.shaderType]
-  gl.useProgram(program)
-  // Get uniform locations
-  const uniforms = getUniformLocations(gl, program)
-  // Create quad geometry
-  const { vao, vbo } = createUnitQuad(gl)
-  // --- Create input 3D texture ---
-  const inputTexture = gl.createTexture()
-  if (!inputTexture) {
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error('overlay2Texture: failed to create input texture')
-  }
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, inputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-  // Prepare image data (offset by frame4D for 4D volumes)
-  let imgData = nvimage.img
-  if (!imgData) {
-    gl.deleteTexture(inputTexture)
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error('overlay2Texture: image data missing')
-  }
-  const frame = nvimage.frame4D ?? 0
-  const frameElementOffset = frame * nvimage.nVox3D
-  const frameElementLength = nvimage.nVox3D
-  if (texConfig.convertTo) {
-    // Convert Float64 to Float32
-    const sourceArray =
-      imgData instanceof ArrayBuffer
-        ? new texConfig.TypedArray(imgData)
-        : imgData
-    const fullConverted = texConfig.convertTo.from(sourceArray)
-    imgData = fullConverted.subarray(
-      frameElementOffset,
-      frameElementOffset + frameElementLength,
-    ) as TypedVoxelArray
-  } else if (imgData instanceof ArrayBuffer) {
-    // Create typed array view directly from ArrayBuffer at frame offset
-    const full = new texConfig.TypedArray(imgData) as TypedVoxelArray
-    imgData = full.subarray(
-      frameElementOffset,
-      frameElementOffset + frameElementLength,
-    ) as TypedVoxelArray
-  } else {
-    // Create typed array view from existing typed array's buffer at frame offset
-    const typed =
-      imgData instanceof
-      (texConfig.TypedArray as unknown as {
-        new (buffer: ArrayBufferLike): TypedVoxelArray
-      })
-        ? imgData
-        : (new texConfig.TypedArray(imgData.buffer) as TypedVoxelArray)
-    imgData = typed.subarray(
-      frameElementOffset,
-      frameElementOffset + frameElementLength,
-    ) as TypedVoxelArray
-  }
-  // Upload input texture
-  const glAny = gl as WebGL2RenderingContext & Record<string, number>
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    glAny[texConfig.internalFormat],
-    dimsIn[0],
-    dimsIn[1],
-    dimsIn[2],
-  )
-  gl.texSubImage3D(
-    gl.TEXTURE_3D,
-    0,
-    0,
-    0,
-    0,
-    dimsIn[0],
-    dimsIn[1],
-    dimsIn[2],
-    glAny[texConfig.format],
-    glAny[texConfig.type],
-    imgData as ArrayBufferView,
-  )
-  // --- Create colormap texture(s) ---
-  const isLabelVol =
-    nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined
-  const colormapTexture = gl.createTexture()
-  if (!colormapTexture) {
-    gl.deleteTexture(inputTexture)
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error('overlay2Texture: failed to create colormap texture')
-  }
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, colormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  if (isLabelVol) {
-    // Label colormap: variable-width LUT with nearest filtering
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
-    if (!labelLut) {
-      throw new Error('Label colormap LUT is undefined')
-    }
-    const texels = labelLutTexels(labelLut)
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      texels.width,
-      texels.height,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      texels.data,
-    )
-  } else {
-    // Continuous colormap: 256-wide LUT with linear filtering
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    const lutData = NVCmaps.lutrgba8(
-      nvimage.colormap,
-      nvimage.isColormapInverted,
-    )
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      256,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      lutData,
-    )
-  }
-  // --- Create negative colormap texture ---
-  const hasNegColormap =
-    !isLabelVol &&
-    nvimage.colormapNegative &&
-    nvimage.colormapNegative.length > 0
-  const negColormapTexture = gl.createTexture()
-  if (!negColormapTexture) {
-    gl.deleteTexture(inputTexture)
-    gl.deleteTexture(colormapTexture)
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error(
-      'overlay2Texture: failed to create negative colormap texture',
-    )
-  }
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, negColormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  if (hasNegColormap) {
-    const negLutData = NVCmaps.lutrgba8(
-      nvimage.colormapNegative,
-      nvimage.isColormapInverted,
-    )
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      256,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      negLutData,
-    )
-  } else {
-    // Dummy 1-pixel transparent texture
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array([0, 0, 0, 0]),
-    )
-  }
-  // --- Create output 3D RGBA8 texture ---
-  const outputTexture = gl.createTexture()
-  if (!outputTexture) {
-    gl.deleteTexture(inputTexture)
-    gl.deleteTexture(colormapTexture)
-    gl.deleteTexture(negColormapTexture)
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error('overlay2Texture: failed to create output texture')
-  }
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_3D, outputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    gl.RGBA8,
-    dimsOut[0],
-    dimsOut[1],
-    dimsOut[2],
-  )
-  // --- Set up framebuffer for render-to-texture ---
-  const framebuffer = gl.createFramebuffer()
-  if (!framebuffer) {
-    gl.deleteTexture(inputTexture)
-    gl.deleteTexture(colormapTexture)
-    gl.deleteTexture(negColormapTexture)
-    gl.deleteTexture(outputTexture)
-    gl.deleteBuffer(vbo)
-    gl.deleteVertexArray(vao)
-    throw new Error('overlay2Texture: failed to create framebuffer')
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
-  // Save current GL state
-  const savedViewport = gl.getParameter(gl.VIEWPORT) as Int32Array
-  const savedCullFace = gl.isEnabled(gl.CULL_FACE)
-  const savedBlend = gl.isEnabled(gl.BLEND)
-  const savedDepthTest = gl.isEnabled(gl.DEPTH_TEST)
-  const savedActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number
-  const savedVAO = gl.getParameter(
-    gl.VERTEX_ARRAY_BINDING,
-  ) as WebGLVertexArrayObject | null
-  // Set viewport to output slice dimensions
-  gl.viewport(0, 0, dimsOut[0], dimsOut[1])
-  gl.disable(gl.CULL_FACE)
-  gl.disable(gl.BLEND)
-  gl.disable(gl.DEPTH_TEST)
-  // Bind VAO
-  gl.bindVertexArray(vao)
-  // Set uniforms
-  if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0) // Input texture unit
-  if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1) // Positive colormap unit
-  if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2) // Negative colormap unit
-  const u = buildOrientUniforms(nvimage, overlayOpacity)
-  if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
-  if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
-  if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
-  if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
-  if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
-  if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
-  if (uniforms.isAlphaThreshold)
-    gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
-  if (uniforms.isColorbarFromZero)
-    gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
-  if (uniforms.overlayOpacity)
-    gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
-  if (uniforms.keepColormapAlpha)
-    gl.uniform1i(
-      uniforms.keepColormapAlpha,
-      keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
-    )
-  if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
-  if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
-  if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
-  if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
-  if (uniforms.atlasOutline) gl.uniform1f(uniforms.atlasOutline, u.atlasOutline)
+  const inputData = prepareFrameData(nvimage, texConfig)
   const modTexture =
     sharedModTexture ?? (mod ? createModTexture(gl, mod) : null)
-  bindModulation(gl, uniforms, modTexture, mod)
-  // Render each output slice
-  for (let z = 0; z < dimsOut[2]; z++) {
-    // Compute normalized z coordinate (center of voxel)
-    const coordZ = (z + 0.5) / dimsOut[2]
-    if (uniforms.coordZ) gl.uniform1f(uniforms.coordZ, coordZ)
-    // Attach output texture slice to framebuffer
-    gl.framebufferTextureLayer(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      outputTexture,
-      0,
-      z,
+  try {
+    return runOneShotOrient(
+      gl,
+      texConfig,
+      dimsIn,
+      dimsOut,
+      inputData,
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      modTexture,
+      keepColormapAlpha,
+      true,
     )
-    // Draw quad
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  } finally {
+    if (!sharedModTexture && modTexture) gl.deleteTexture(modTexture)
   }
-  // --- Cleanup ---
-  gl.bindVertexArray(null)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  // Restore viewport
-  gl.viewport(
-    savedViewport[0],
-    savedViewport[1],
-    savedViewport[2],
-    savedViewport[3],
-  )
-  // Restore GL state
-  if (savedCullFace) gl.enable(gl.CULL_FACE)
-  else gl.disable(gl.CULL_FACE)
-  if (savedBlend) gl.enable(gl.BLEND)
-  else gl.disable(gl.BLEND)
-  if (savedDepthTest) gl.enable(gl.DEPTH_TEST)
-  else gl.disable(gl.DEPTH_TEST)
-  gl.activeTexture(savedActiveTexture)
-  gl.bindVertexArray(savedVAO)
-  // Unbind textures from the units we used
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(savedActiveTexture)
-  // Delete temporary resources
-  gl.deleteTexture(inputTexture)
-  gl.deleteTexture(colormapTexture)
-  gl.deleteTexture(negColormapTexture)
-  if (!sharedModTexture && modTexture) gl.deleteTexture(modTexture)
-  gl.deleteBuffer(vbo)
-  gl.deleteVertexArray(vao)
-  gl.deleteFramebuffer(framebuffer)
-  return outputTexture
 }
 
 /**
  * Build one RGBA8 overlay texture per chunk for a chunked oversized volume.
- *
- * Each chunk is oriented independently: the output texture is sized to the
- * chunk's `texDims` (halo included) and `overlay2Texture` runs with the matrix
- * `mtx * S`, where S maps the chunk's local [0,1] output coordinates to the
- * full volume's [0,1] coordinates. The per-chunk textures align 1:1 with the
- * volume chunks (shared ChunkPlan), so the renderer's per-chunk uniforms and
- * `chunkTexCoord` sample them seam-free. Returns one texture per `plan.chunks`.
- *
- * `mod` is the overlay's full-volume modulation (see `buildModulationParams`);
- * its matrix is re-targeted per chunk with `chunkModulationParams` so the
- * modulator is sampled at the same voxels the whole-volume path would use.
  */
 export function overlay2TextureChunked(
   gl: WebGL2RenderingContext,
@@ -1514,18 +1149,7 @@ export function overlay2TextureChunked(
 
 /**
  * Orient one pre-extracted chunk of scalar voxels to an RGBA8 3D texture.
- *
- * Unlike overlay2Texture, the source bytes are already in RAS row-major order
- * (extracted by volume/orientChunked.ts) and sized exactly to `texDims`, so the
- * orient pass runs with an identity matrix and output dims equal to input dims.
- * Calibration and colormap come from `nvimage`; only the voxel data is per-chunk.
- *
- * @param gl            WebGL2 context
- * @param chunkBytes    Raw scalar bytes for this chunk, row-major, RAS order
- * @param datatypeCode  NIfTI datatype code of the source volume
- * @param texDims       Chunk extent in voxels [dx, dy, dz] (includes halo)
- * @param nvimage       Source volume (supplies calibration + colormap)
- * @returns RGBA8 3D texture sized `texDims`
+ * Outlining is off for chunks so border probes do not draw spurious seams.
  */
 export function orientChunkToTexture(
   gl: WebGL2RenderingContext,
@@ -1533,9 +1157,6 @@ export function orientChunkToTexture(
   datatypeCode: number,
   texDims: readonly [number, number, number],
   nvimage: NVImage,
-  // This chunk's modulation (matrix already lifted to the chunk's grid, see
-  // chunkModulationForDesc) and the shared weight texture it samples. Both
-  // null when the volume has no modulator.
   mod: ModulationTextureParams | null = null,
   modTexture: WebGLTexture | null = null,
 ): WebGLTexture {
@@ -1546,234 +1167,23 @@ export function orientChunkToTexture(
         'and is not supported for chunked volumes',
     )
   }
-  const programs = getOrCreatePrograms(gl)
-  const program = programs[texConfig.shaderType]
-  gl.useProgram(program)
-  const uniforms = getUniformLocations(gl, program)
-  const { vao, vbo } = createUnitQuad(gl)
-  const glAny = gl as WebGL2RenderingContext & Record<string, number>
-  const inputTexture = gl.createTexture()
-  const colormapTexture = gl.createTexture()
-  const negColormapTexture = gl.createTexture()
-  const outputTexture = gl.createTexture()
-  const framebuffer = gl.createFramebuffer()
-  if (
-    !inputTexture ||
-    !colormapTexture ||
-    !negColormapTexture ||
-    !outputTexture ||
-    !framebuffer
-  ) {
-    throw new Error('orientChunkToTexture: failed to create GL resources')
-  }
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, inputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    glAny[texConfig.internalFormat],
-    texDims[0],
-    texDims[1],
-    texDims[2],
-  )
   const typedChunk = new texConfig.TypedArray(
     chunkBytes.buffer,
   ) as unknown as ArrayBufferView
-  gl.texSubImage3D(
-    gl.TEXTURE_3D,
-    0,
-    0,
-    0,
-    0,
-    texDims[0],
-    texDims[1],
-    texDims[2],
-    glAny[texConfig.format],
-    glAny[texConfig.type],
+  return runOneShotOrient(
+    gl,
+    texConfig,
+    texDims,
+    texDims,
     typedChunk,
+    nvimage,
+    IDENTITY_MTX,
+    0,
+    mod,
+    modTexture,
+    false,
+    false,
   )
-  const isLabelVol =
-    nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, colormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  if (isLabelVol) {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
-    if (!labelLut) throw new Error('Label colormap LUT is undefined')
-    const texels = labelLutTexels(labelLut)
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      texels.width,
-      texels.height,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      texels.data,
-    )
-  } else {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      256,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      NVCmaps.lutrgba8(nvimage.colormap, nvimage.isColormapInverted),
-    )
-  }
-  const hasNegColormap =
-    !isLabelVol &&
-    nvimage.colormapNegative &&
-    nvimage.colormapNegative.length > 0
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, negColormapTexture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  if (hasNegColormap) {
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      256,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      NVCmaps.lutrgba8(nvimage.colormapNegative, nvimage.isColormapInverted),
-    )
-  } else {
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array([0, 0, 0, 0]),
-    )
-  }
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_3D, outputTexture)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texStorage3D(
-    gl.TEXTURE_3D,
-    1,
-    gl.RGBA8,
-    texDims[0],
-    texDims[1],
-    texDims[2],
-  )
-  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
-  const savedViewport = gl.getParameter(gl.VIEWPORT) as Int32Array
-  const savedCullFace = gl.isEnabled(gl.CULL_FACE)
-  const savedBlend = gl.isEnabled(gl.BLEND)
-  const savedDepthTest = gl.isEnabled(gl.DEPTH_TEST)
-  const savedActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number
-  const savedVAO = gl.getParameter(
-    gl.VERTEX_ARRAY_BINDING,
-  ) as WebGLVertexArrayObject | null
-  gl.viewport(0, 0, texDims[0], texDims[1])
-  gl.disable(gl.CULL_FACE)
-  gl.disable(gl.BLEND)
-  gl.disable(gl.DEPTH_TEST)
-  gl.bindVertexArray(vao)
-  if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
-  if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
-  if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
-  const u = buildOrientUniforms(nvimage, 0)
-  if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
-  if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
-  if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
-  if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
-  if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
-  if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
-  if (uniforms.isAlphaThreshold)
-    gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
-  if (uniforms.isColorbarFromZero)
-    gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
-  if (uniforms.overlayOpacity)
-    gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
-  if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, IDENTITY_MAT4)
-  if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
-  if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
-  if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
-  // atlasOutline probes neighbours in the SOURCE texture; a chunk's texture is
-  // a tile of the volume, so probes at a chunk seam would read the neighbouring
-  // chunk's edge and draw a spurious border. Outlining is therefore off for the
-  // chunked path (matching wgpu/orientChunked.ts).
-  if (uniforms.atlasOutline) gl.uniform1f(uniforms.atlasOutline, 0)
-  // The modVol sampler must always point at a valid texture unit (else it
-  // collides with the intensity sampler at unit 0 -> "two textures of
-  // different types use the same sampler location"): the shared modulator
-  // texture when modulated, else the placeholder with modulation=0.
-  bindModulation(gl, uniforms, modTexture, mod)
-  for (let z = 0; z < texDims[2]; z++) {
-    if (uniforms.coordZ) gl.uniform1f(uniforms.coordZ, (z + 0.5) / texDims[2])
-    gl.framebufferTextureLayer(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      outputTexture,
-      0,
-      z,
-    )
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-  }
-  gl.bindVertexArray(null)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  gl.viewport(
-    savedViewport[0],
-    savedViewport[1],
-    savedViewport[2],
-    savedViewport[3],
-  )
-  if (savedCullFace) gl.enable(gl.CULL_FACE)
-  else gl.disable(gl.CULL_FACE)
-  if (savedBlend) gl.enable(gl.BLEND)
-  else gl.disable(gl.BLEND)
-  if (savedDepthTest) gl.enable(gl.DEPTH_TEST)
-  else gl.disable(gl.DEPTH_TEST)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(savedActiveTexture)
-  gl.bindVertexArray(savedVAO)
-  gl.deleteTexture(inputTexture)
-  gl.deleteTexture(colormapTexture)
-  gl.deleteTexture(negColormapTexture)
-  gl.deleteBuffer(vbo)
-  gl.deleteVertexArray(vao)
-  gl.deleteFramebuffer(framebuffer)
-  return outputTexture
 }
 
 /**
@@ -1823,21 +1233,7 @@ export function maskOverlayByBackground(
       ovData[i * 4 + 3] = 0
     }
   }
-  gl.bindTexture(gl.TEXTURE_3D, overlayTexture)
-  gl.texSubImage3D(
-    gl.TEXTURE_3D,
-    0,
-    0,
-    0,
-    0,
-    dims[0],
-    dims[1],
-    dims[2],
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    ovData,
-  )
-  gl.bindTexture(gl.TEXTURE_3D, null)
+  writeRGBATexture(gl, overlayTexture, ovData, dims)
 }
 
 export function destroy(gl: WebGL2RenderingContext): void {

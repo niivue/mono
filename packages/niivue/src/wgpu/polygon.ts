@@ -2,6 +2,7 @@ import type { AnnotationRenderData } from '@/view/NVAnnotation'
 import { NVRenderer } from '@/view/NVRenderer'
 import {
   alphaPipelineDesc,
+  GrowableBuffer,
   overlayDepth,
   uniformBindGroup,
   uniformBuffer,
@@ -14,10 +15,8 @@ export class PolygonRenderer extends NVRenderer {
   private _uniformBuffer: GPUBuffer | null = null
   private _bindGroupLayout: GPUBindGroupLayout | null = null
   private _bindGroup: GPUBindGroup | null = null
-  private _vertexBuffer: GPUBuffer | null = null
-  private _indexBuffer: GPUBuffer | null = null
-  private _maxVertices = 0
-  private _maxIndices = 0
+  private _vertexBuf = new GrowableBuffer('vertex', 256 * 24)
+  private _indexBuf = new GrowableBuffer('index', 512 * 4)
 
   async init(
     device: GPUDevice,
@@ -75,52 +74,26 @@ export class PolygonRenderer extends NVRenderer {
     if (!this.isReady || !this._pipeline || !this._bindGroup) return
     if (data.fillVertices.length === 0 || data.fillIndices.length === 0) return
 
-    const vertexBytes = data.fillVertices.byteLength
-    const indexBytes = data.fillIndices.byteLength
-
-    // Grow buffers on demand
-    if (!this._vertexBuffer || vertexBytes > this._maxVertices * 24) {
-      if (this._vertexBuffer) this._vertexBuffer.destroy()
-      this._maxVertices = Math.max(data.fillVertices.length / 6, 256)
-      this._vertexBuffer = device.createBuffer({
-        size: this._maxVertices * 24,
-        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-      })
-    }
-
-    if (!this._indexBuffer || indexBytes > this._maxIndices * 4) {
-      if (this._indexBuffer) this._indexBuffer.destroy()
-      this._maxIndices = Math.max(data.fillIndices.length, 512)
-      this._indexBuffer = device.createBuffer({
-        size: this._maxIndices * 4,
-        usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-      })
-    }
-
-    device.queue.writeBuffer(
-      this._vertexBuffer,
-      0,
+    const vbo = this._vertexBuf.write(
+      device,
       data.fillVertices as Float32Array<ArrayBuffer>,
     )
-    device.queue.writeBuffer(
-      this._indexBuffer,
-      0,
+    const ibo = this._indexBuf.write(
+      device,
       data.fillIndices as Uint32Array<ArrayBuffer>,
     )
 
     pass.setPipeline(this._pipeline)
     pass.setBindGroup(0, this._bindGroup)
-    pass.setVertexBuffer(0, this._vertexBuffer)
-    pass.setIndexBuffer(this._indexBuffer, 'uint32')
+    pass.setVertexBuffer(0, vbo)
+    pass.setIndexBuffer(ibo, 'uint32')
     pass.drawIndexed(data.fillIndices.length)
   }
 
   destroy(): void {
-    this._vertexBuffer?.destroy()
-    this._indexBuffer?.destroy()
+    this._vertexBuf.destroy()
+    this._indexBuf.destroy()
     this._uniformBuffer?.destroy()
-    this._vertexBuffer = null
-    this._indexBuffer = null
     this._uniformBuffer = null
     this._pipeline = null
     this._bindGroupLayout = null

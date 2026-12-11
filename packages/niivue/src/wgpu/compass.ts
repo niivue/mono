@@ -3,7 +3,7 @@ import { BYTES_PER_VERTEX, VERTEX_BUFFER_LAYOUT } from '@/mesh/vertexFormat'
 import { NVRenderer } from '@/view/NVRenderer'
 import { COMPASS_FLOATS, type SliceCompass } from '@/view/NVSliceCompass'
 import shaderCode from './compass.wgsl?raw'
-import { alphaPipelineDesc, uniformBuffer } from './pipeline'
+import { alphaPipelineDesc, GrowableBuffer } from './pipeline'
 
 // One compass's uniforms per slot; 256 is WebGPU's default
 // minUniformBufferOffsetAlignment.
@@ -15,7 +15,7 @@ export class CompassRenderer extends NVRenderer {
   private bindLayout: GPUBindGroupLayout | null = null
   private bindGroup: GPUBindGroup | null = null
   private vertexBuffer: GPUBuffer | null = null
-  private slotBuffer: GPUBuffer | null = null
+  private slotBuf = new GrowableBuffer('uniform')
 
   async init(
     device: GPUDevice,
@@ -86,25 +86,24 @@ export class CompassRenderer extends NVRenderer {
     if (!this.isReady || !this.bindLayout || !this.vertexBuffer) return
     if (compasses.length === 0) return
     const bytes = compasses.length * SLOT_BYTES
-    if (!this.slotBuffer || this.slotBuffer.size < bytes) {
-      this.slotBuffer?.destroy()
-      this.slotBuffer = uniformBuffer(device, bytes)
+    if (this.slotBuf.ensure(device, bytes) || !this.bindGroup) {
       this.bindGroup = device.createBindGroup({
         layout: this.bindLayout,
         entries: [
           {
             binding: 0,
             resource: {
-              buffer: this.slotBuffer,
+              buffer: this.slotBuf.buffer as GPUBuffer,
               size: COMPASS_FLOATS * 4,
             },
           },
         ],
       })
     }
+    const slotBuffer = this.slotBuf.buffer as GPUBuffer
     pass.setVertexBuffer(0, this.vertexBuffer)
     for (const [i, { rect, uniforms }] of compasses.entries()) {
-      device.queue.writeBuffer(this.slotBuffer, i * SLOT_BYTES, uniforms)
+      device.queue.writeBuffer(slotBuffer, i * SLOT_BYTES, uniforms)
       pass.setViewport(rect[0], rect[1], rect[2], rect[3], 0, 1)
       pass.setBindGroup(0, this.bindGroup, [i * SLOT_BYTES])
       for (const pipeline of this.pipelines) {
@@ -116,9 +115,8 @@ export class CompassRenderer extends NVRenderer {
 
   destroy(): void {
     this.vertexBuffer?.destroy()
-    this.slotBuffer?.destroy()
+    this.slotBuf.destroy()
     this.vertexBuffer = null
-    this.slotBuffer = null
     this.bindGroup = null
     this.bindLayout = null
     this.pipelines = []

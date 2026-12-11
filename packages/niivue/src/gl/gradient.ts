@@ -11,7 +11,14 @@ import {
   GRAD_SHIFT,
   SOBEL_RADIUS,
 } from '@/view/NVGradient'
-import { createUnitQuad, setTexParams } from './glUtil'
+import {
+  createUnitQuad,
+  restoreOffscreenState,
+  saveOffscreenState,
+  setOffscreenPassState,
+  setTexParams,
+} from './glUtil'
+import { linkProgram } from './shader'
 
 interface Programs {
   blur: WebGLProgram
@@ -23,8 +30,8 @@ function getOrCreatePrograms(gl: WebGL2RenderingContext): Programs {
   let programs = _programCache.get(gl)
   if (programs) return programs
   programs = {
-    blur: createProgram(gl, vertShader, blurFragShader),
-    sobel: createProgram(gl, vertShader, sobelFragShader),
+    blur: linkProgram(gl, vertShader, blurFragShader),
+    sobel: linkProgram(gl, vertShader, sobelFragShader),
   }
   _programCache.set(gl, programs)
   return programs
@@ -93,59 +100,6 @@ void main() {
 
     FragColor = vec4(dir * 0.5 + 0.5, magnitude);
 }`
-
-/**
- * Compile a WebGL shader
- */
-function compileShader(
-  gl: WebGL2RenderingContext,
-  source: string,
-  type: number,
-): WebGLShader {
-  const shader = gl.createShader(type)
-  if (!shader) {
-    throw new Error('Gradient shader creation failed')
-  }
-  gl.shaderSource(shader, source)
-  gl.compileShader(shader)
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const info = gl.getShaderInfoLog(shader)
-    gl.deleteShader(shader)
-    throw new Error(`Gradient shader compile error: ${info}`)
-  }
-  return shader
-}
-
-/**
- * Create a shader program from vertex and fragment shaders
- */
-function createProgram(
-  gl: WebGL2RenderingContext,
-  vertSrc: string,
-  fragSrc: string,
-): WebGLProgram {
-  const vertShader = compileShader(gl, vertSrc, gl.VERTEX_SHADER)
-  const fragShader = compileShader(gl, fragSrc, gl.FRAGMENT_SHADER)
-  const program = gl.createProgram()
-  if (!program) {
-    gl.deleteShader(vertShader)
-    gl.deleteShader(fragShader)
-    throw new Error('Gradient program creation failed')
-  }
-  gl.attachShader(program, vertShader)
-  gl.attachShader(program, fragShader)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const info = gl.getProgramInfoLog(program)
-    gl.deleteProgram(program)
-    gl.deleteShader(vertShader)
-    gl.deleteShader(fragShader)
-    throw new Error(`Gradient program link error: ${info}`)
-  }
-  gl.deleteShader(vertShader)
-  gl.deleteShader(fragShader)
-  return program
-}
 
 function createTexture3D(
   gl: WebGL2RenderingContext,
@@ -220,44 +174,17 @@ export function volume2TextureGradientRGBA(
 
   const framebuffer = gl.createFramebuffer()
   if (!framebuffer) throw new Error('Gradient framebuffer creation failed')
+  const saved = saveOffscreenState(gl)
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
-
-  const savedViewport = gl.getParameter(gl.VIEWPORT) as Int32Array
-  const savedCullFace = gl.isEnabled(gl.CULL_FACE)
-  const savedBlend = gl.isEnabled(gl.BLEND)
-  const savedDepthTest = gl.isEnabled(gl.DEPTH_TEST)
-  const savedActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number
-  const savedVAO = gl.getParameter(
-    gl.VERTEX_ARRAY_BINDING,
-  ) as WebGLVertexArrayObject | null
-
   gl.viewport(0, 0, vx, vy)
-  gl.disable(gl.CULL_FACE)
-  gl.disable(gl.BLEND)
-  gl.disable(gl.DEPTH_TEST)
-  gl.bindVertexArray(vao)
+  setOffscreenPassState(gl, vao)
 
   renderSlices(gl, programs.blur, textureRGBA, blurred, dims)
   renderSlices(gl, programs.sobel, blurred, outputTexture, dims)
 
-  gl.bindVertexArray(null)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  gl.viewport(
-    savedViewport[0] ?? 0,
-    savedViewport[1] ?? 0,
-    savedViewport[2] ?? 0,
-    savedViewport[3] ?? 0,
-  )
-  if (savedCullFace) gl.enable(gl.CULL_FACE)
-  else gl.disable(gl.CULL_FACE)
-  if (savedBlend) gl.enable(gl.BLEND)
-  else gl.disable(gl.BLEND)
-  if (savedDepthTest) gl.enable(gl.DEPTH_TEST)
-  else gl.disable(gl.DEPTH_TEST)
-  gl.bindVertexArray(savedVAO)
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(savedActiveTexture)
+  restoreOffscreenState(gl, saved)
 
   gl.deleteTexture(blurred)
   gl.deleteBuffer(vbo)

@@ -28,6 +28,7 @@ import {
   chunkOverlayMatrix,
 } from '@/volume/orientChunked'
 import { createUnitQuad } from './glUtil'
+import { linkProgram } from './shader'
 
 type ShaderPrograms = {
   uint: WebGLProgram
@@ -369,78 +370,11 @@ void main(void) {
         FragColor.a *= overlayOpacity;
 }`
 
-/**
- * Compile a WebGL shader
- * @param {WebGL2RenderingContext} gl - WebGL2 context
- * @param {string} source - Shader source code
- * @param {number} type - Shader type (gl.VERTEX_SHADER or gl.FRAGMENT_SHADER)
- * @returns {WebGLShader} Compiled shader
- */
-function compileShader(
-  gl: WebGL2RenderingContext,
-  source: string,
-  type: number,
-): WebGLShader {
-  const shader = gl.createShader(type)
-  if (!shader) {
-    throw new Error('orientOverlay: failed to create shader')
-  }
-  gl.shaderSource(shader, source)
-  gl.compileShader(shader)
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const info = gl.getShaderInfoLog(shader)
-    gl.deleteShader(shader)
-    throw new Error(`Shader compile error: ${info}`)
-  }
-  return shader
-}
-
-/**
- * Create a shader program from vertex and fragment shaders
- * @param {WebGL2RenderingContext} gl - WebGL2 context
- * @param {string} vertSrc - Vertex shader source
- * @param {string} fragSrc - Fragment shader source
- * @returns {WebGLProgram} Linked shader program
- */
-function createProgram(
-  gl: WebGL2RenderingContext,
-  vertSrc: string,
-  fragSrc: string,
-): WebGLProgram {
-  const vertShader = compileShader(gl, vertSrc, gl.VERTEX_SHADER)
-  const fragShader = compileShader(gl, fragSrc, gl.FRAGMENT_SHADER)
-  const program = gl.createProgram()
-  if (!program) {
-    gl.deleteShader(vertShader)
-    gl.deleteShader(fragShader)
-    throw new Error('orientOverlay: failed to create program')
-  }
-  gl.attachShader(program, vertShader)
-  gl.attachShader(program, fragShader)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const info = gl.getProgramInfoLog(program)
-    gl.deleteProgram(program)
-    gl.deleteShader(vertShader)
-    gl.deleteShader(fragShader)
-    throw new Error(`Program link error: ${info}`)
-  }
-  // Clean up individual shaders after linking
-  gl.deleteShader(vertShader)
-  gl.deleteShader(fragShader)
-  return program
-}
-
-/**
- * Create and cache shader programs for different data types
- * @param {WebGL2RenderingContext} gl - WebGL2 context
- * @returns {Object} Object containing shader programs for uint, sint, and float types
- */
 function createShaderPrograms(gl: WebGL2RenderingContext): ShaderPrograms {
   return {
-    uint: createProgram(gl, vertShader, fragShaderPrefixU + fragShaderBody),
-    sint: createProgram(gl, vertShader, fragShaderPrefixI + fragShaderBody),
-    float: createProgram(gl, vertShader, fragShaderPrefixF + fragShaderBody),
+    uint: linkProgram(gl, vertShader, fragShaderPrefixU + fragShaderBody),
+    sint: linkProgram(gl, vertShader, fragShaderPrefixI + fragShaderBody),
+    float: linkProgram(gl, vertShader, fragShaderPrefixF + fragShaderBody),
   }
 }
 

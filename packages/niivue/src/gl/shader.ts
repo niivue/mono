@@ -60,6 +60,15 @@ const finishProgram = (
   return program
 }
 
+/** Compile and link a WebGL2 vertex+fragment shader program. */
+export function linkProgram(
+  gl: WebGL2RenderingContext,
+  vertexSrc: string,
+  fragmentSrc: string,
+): WebGLProgram {
+  return finishProgram(gl, startProgram(gl, vertexSrc, fragmentSrc))
+}
+
 /**
  * Start compiling a program without blocking. `poll` returns undefined while
  * the driver is still compiling (KHR_parallel_shader_compile), then the

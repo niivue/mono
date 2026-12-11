@@ -27,7 +27,13 @@ import {
   cinematicMarchShader,
   cinematicVertexShader,
 } from './cinematicShader'
-import { blendOver, setTexParams } from './glUtil'
+import {
+  type OffscreenGLState,
+  restoreOffscreenState,
+  saveOffscreenState,
+  setOffscreenPassState,
+  setTexParams,
+} from './glUtil'
 import { Shader } from './shader'
 
 /** Per-tile accumulation, keyed by tile index. */
@@ -54,20 +60,6 @@ type TileState = {
 const MARCH_BLOCK = 0
 const EXT_BLOCK = 1
 const DISPLAY_BLOCK = 2
-
-type GLState = {
-  fbo: WebGLFramebuffer | null
-  viewport: Int32Array
-  program: WebGLProgram | null
-  vao: WebGLVertexArrayObject | null
-  activeTexture: number
-  blend: boolean
-  depthTest: boolean
-  scissor: boolean
-  cull: boolean
-  depthMask: boolean
-  depthFunc: number
-}
 
 type TimerQueryExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
 // Frames whose timings may await readback; later frames go untimed.
@@ -320,49 +312,17 @@ export class CinematicRenderer extends NVRenderer {
     this.tf = tf
   }
 
-  private _saveState(): GLState {
-    const gl = this.gl as WebGL2RenderingContext
-    return {
-      fbo: gl.getParameter(gl.FRAMEBUFFER_BINDING),
-      viewport: gl.getParameter(gl.VIEWPORT),
-      program: gl.getParameter(gl.CURRENT_PROGRAM),
-      vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
-      activeTexture: gl.getParameter(gl.ACTIVE_TEXTURE),
-      blend: gl.isEnabled(gl.BLEND),
-      depthTest: gl.isEnabled(gl.DEPTH_TEST),
-      scissor: gl.isEnabled(gl.SCISSOR_TEST),
-      cull: gl.isEnabled(gl.CULL_FACE),
-      depthMask: gl.getParameter(gl.DEPTH_WRITEMASK),
-      depthFunc: gl.getParameter(gl.DEPTH_FUNC),
-    }
+  private _saveState(): OffscreenGLState {
+    return saveOffscreenState(this.gl as WebGL2RenderingContext, true)
   }
 
-  private _restoreState(s: GLState): void {
-    const gl = this.gl as WebGL2RenderingContext
-    const toggle = (cap: number, on: boolean): void =>
-      on ? gl.enable(cap) : gl.disable(cap)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo)
-    gl.viewport(s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3])
-    gl.useProgram(s.program)
-    gl.bindVertexArray(s.vao)
-    toggle(gl.BLEND, s.blend)
-    toggle(gl.DEPTH_TEST, s.depthTest)
-    toggle(gl.SCISSOR_TEST, s.scissor)
-    toggle(gl.CULL_FACE, s.cull)
-    gl.depthMask(s.depthMask)
-    gl.depthFunc(s.depthFunc)
-    blendOver(gl)
-    gl.activeTexture(s.activeTexture)
+  private _restoreState(s: OffscreenGLState): void {
+    restoreOffscreenState(this.gl as WebGL2RenderingContext, s, true)
   }
 
   /** Offscreen pass state: no blend, depth, scissor or culling. */
   private _offscreen(): void {
-    const gl = this.gl as WebGL2RenderingContext
-    gl.disable(gl.BLEND)
-    gl.disable(gl.DEPTH_TEST)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.disable(gl.CULL_FACE)
-    gl.bindVertexArray(this.vao)
+    setOffscreenPassState(this.gl as WebGL2RenderingContext, this.vao)
   }
 
   /** Bind `textures` to units 0.. as the program's samplers of those names. */

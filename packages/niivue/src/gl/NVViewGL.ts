@@ -577,7 +577,7 @@ export default class NVGlview {
   async setCoarseFloor(coarseVol: NVImage | null): Promise<void> {
     const gl = this.gl
     if (!gl) return
-    this.volumeRenderer.setCoarseFloor(gl, coarseVol)
+    await this.volumeRenderer.setCoarseFloor(gl, coarseVol)
   }
 
   async swapChunkedVolumePlan(
@@ -607,7 +607,7 @@ export default class NVGlview {
     const overlayVols = vols.slice(1)
     const drawn = overlayVols.filter(isVolumeDrawn)
     if (drawn.length === 0) return false
-    const handled = this.volumeRenderer.updateAffineOverlays(
+    const handled = await this.volumeRenderer.updateAffineOverlays(
       gl,
       vols[0],
       drawn,

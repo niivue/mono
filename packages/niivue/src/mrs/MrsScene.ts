@@ -36,6 +36,7 @@ import type { MrsVolumeAccess } from '@/extension/types'
 import type NiiVue from '@/NVControlBase'
 import type { NVImage, NVSignalDisplay, SignalAnnotation } from '@/NVTypes'
 import { integratePpmBandMap, PPM_RANGE } from '@/signal/processing'
+import { dimensionsMatch } from '@/view/NVOrient'
 import { getImageDataRAS } from '@/volume/utils'
 
 /**
@@ -209,8 +210,7 @@ export class MrsScene {
   private sameGrid(a: NVImage, b: NVImage | undefined): boolean {
     const da = a.dimsRAS
     const db = b?.dimsRAS
-    if (!da || !db) return false
-    return da[1] === db[1] && da[2] === db[2] && da[3] === db[3]
+    return !!da && !!db && dimensionsMatch(da.slice(1, 4), db.slice(1, 4))
   }
 
   /**

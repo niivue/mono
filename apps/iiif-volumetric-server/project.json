@@ -13,10 +13,7 @@
       "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" }
     },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "inputs": ["typescript"]
-    },
+    "typecheck": { "executor": "nx:run-commands" },
     "lint": { "executor": "nx:run-commands" },
     "format": { "executor": "nx:run-commands" },
     "test": {

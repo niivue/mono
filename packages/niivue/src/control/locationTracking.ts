@@ -60,7 +60,7 @@ export function buildLocationMessage(
   function dynamicDecimals(flt: number): number {
     return Math.max(0.0, -Math.ceil(Math.log10(Math.abs(flt))))
   }
-  let deci = dynamicDecimals(fov * 0.001)
+  const deci = dynamicDecimals(fov * 0.001)
   const mm = ctx.model.scene2mm(ctx.model.scene.crosshairPos)
   function flt2str(flt: number, decimals = 0): string {
     return parseFloat(Number(flt).toFixed(decimals)).toString()
@@ -74,87 +74,96 @@ export function buildLocationMessage(
   // Scene units follow the base volume; name any but mm (e.g. OME-Zarr's um).
   const unit = spatialUnit(back?.hdr.xyzt_units ?? 0).label
   if (unit !== 'mm') str += ` ${unit}`
-  // Voxel-based layer intensity
+  // Voxel-based layer intensity + location values in a single pass
+  const values: NiiVueLocationValue[] = []
   if (ctx.volumes.length > 0) {
     let valStr = ' = '
-    for (let i = 0; i < ctx.volumes.length; i++) {
-      const vol = ctx.volumes[i]
-      const vox = NVTransforms.mm2vox(vol, mm)
-      const frame = vol.frame4D ?? 0
-      let flt = getVoxelValue(vol, vox[0], vox[1], vox[2], frame)
-      deci = 3
-      if (isApproximate(vol, vox)) valStr += '~'
+    for (const vol of ctx.volumes) {
+      const vvox = NVTransforms.mm2vox(vol, mm)
+      const val = getVoxelValue(
+        vol,
+        vvox[0],
+        vvox[1],
+        vvox[2],
+        vol.frame4D ?? 0,
+      )
+      const entry: NiiVueLocationValue = {
+        name: vol.name,
+        value: val,
+        id: vol.id ?? vol.name,
+        mm: [mm[0], mm[1], mm[2]],
+        vox: [vvox[0], vvox[1], vvox[2]],
+      }
+      if (isApproximate(vol, vvox)) {
+        entry.approximate = true
+        valStr += '~'
+      }
       if (isPaqd(vol.hdr) && vol.colormapLabel) {
         const lut = vol.colormapLabel
-        const raw = getVoxelRGBA(vol, vox[0], vox[1], vox[2])
+        const raw = getVoxelRGBA(vol, vvox[0], vvox[1], vvox[2])
         if (raw[2] > 2 && lut.labels) {
-          const pct1 = Math.round((100 * raw[2]) / 255)
           // R and G hold label values; labels is indexed from lut.min.
           const min = lut.min ?? 0
-          valStr += `${lut.labels[raw[0] - min] ?? `label(${raw[0]})`} (${pct1}%)`
+          const label1 = lut.labels[raw[0] - min] ?? `label(${raw[0]})`
+          entry.label = label1
+          valStr += `${label1} (${Math.round((100 * raw[2]) / 255)}%)`
           if (raw[3] > 2) {
-            const pct2 = Math.round((100 * raw[3]) / 255)
-            valStr += ` ${lut.labels[raw[1] - min] ?? `label(${raw[1]})`} (${pct2}%)`
+            const label2 = lut.labels[raw[1] - min] ?? `label(${raw[1]})`
+            valStr += ` ${label2} (${Math.round((100 * raw[3]) / 255)}%)`
           }
         }
       } else if (vol.colormapLabel) {
         const lut = vol.colormapLabel
-        const labelIdx = Math.round(flt)
+        const labelIdx = Math.round(val)
         const labelMin = lut.min ?? 0
         const labelMax = lut.max ?? 0
         if (labelIdx >= labelMin && labelIdx <= labelMax && lut.labels) {
-          const localIdx = labelIdx - labelMin
-          valStr += lut.labels[localIdx] ?? `label(${labelIdx})`
+          const label = lut.labels[labelIdx - labelMin]
+          entry.label = label
+          valStr += label ?? `label(${labelIdx})`
         } else {
-          valStr += flt2str(flt, deci)
+          valStr += flt2str(val, 3)
         }
       } else {
-        valStr += flt2str(flt, deci)
+        valStr += flt2str(val, 3)
       }
-      if (ctx.volumes[i].isImaginary) {
-        flt = getVoxelValue(ctx.volumes[i], vox[0], vox[1], vox[2], frame)
+      if (vol.isImaginary) {
         // TODO: read imaginary component when complex data support is added
-        if (flt >= 0) {
-          valStr += '+'
-        }
-        valStr += flt2str(flt, deci)
+        if (val >= 0) valStr += '+'
+        valStr += flt2str(val, 3)
       }
       valStr += '   '
+      values.push(entry)
     }
     str += valStr
     // Drawing bitmap label
-    if (ctx.volumes.length > 0) {
-      const back = ctx.volumes[0]
-      const dims = back.dimsRAS
-      if (dims) {
-        const nv = dims[1] * dims[2] * dims[3]
-        if (ctx.model.drawingVolume) {
-          const bitmap = getDrawingBitmap(ctx.model.drawingVolume)
-          if (bitmap.length === nv) {
-            const vox = ctx.model.scene2vox(ctx.model.scene.crosshairPos)
-            // Off the volume (a crosshair out on a slide plane): no label,
-            // rather than a wrapped index into another row.
-            const inside = [0, 1, 2].every(
-              (i) => vox[i] >= 0 && vox[i] < dims[i + 1],
-            )
-            const vx = vox[0] + vox[1] * dims[1] + vox[2] * dims[1] * dims[2]
-            const drawVal = inside ? bitmap[vx] : 0
-            if (drawVal > 0) {
-              const lut = drawingLut(ctx, ctx.model.draw.colormap)
-              const localIdx = drawVal - (lut.min ?? 0)
-              const label = lut.labels?.[localIdx]
-              str += label ? ` ${label}` : ` draw:${drawVal}`
-            }
-          }
+    const dims = back.dimsRAS
+    if (dims && ctx.model.drawingVolume) {
+      const nv = dims[1] * dims[2] * dims[3]
+      const bitmap = getDrawingBitmap(ctx.model.drawingVolume)
+      if (bitmap.length === nv) {
+        const vox = ctx.model.scene2vox(ctx.model.scene.crosshairPos)
+        // Off the volume (a crosshair out on a slide plane): no label,
+        // rather than a wrapped index into another row.
+        const inside = [0, 1, 2].every(
+          (i) => vox[i] >= 0 && vox[i] < dims[i + 1],
+        )
+        const vx = vox[0] + vox[1] * dims[1] + vox[2] * dims[1] * dims[2]
+        const drawVal = inside ? bitmap[vx] : 0
+        if (drawVal > 0) {
+          const lut = drawingLut(ctx, ctx.model.draw.colormap)
+          const localIdx = drawVal - (lut.min ?? 0)
+          const label = lut.labels?.[localIdx]
+          str += label ? ` ${label}` : ` draw:${drawVal}`
         }
       }
     }
   }
   if (slide) {
-    const values = slide.samples.map((s) =>
+    const slideValues = slide.samples.map((s) =>
       s.value === null ? '-' : flt2str(s.value, 3),
     )
-    str += ` ${slide.name}: ${values.join(' ')}`
+    str += ` ${slide.name}: ${slideValues.join(' ')}`
   }
   const frac = ctx.model.scene.crosshairPos
   const vox = ctx.model.scene2vox(frac)
@@ -164,35 +173,7 @@ export function buildLocationMessage(
     vox: [vox[0], vox[1], vox[2]],
     frac: [frac[0], frac[1], frac[2]],
     xy: [ctx.lastPointerX, ctx.lastPointerY],
-    values: ctx.volumes.map((v) => {
-      const vvox = NVTransforms.mm2vox(v, mm)
-      const val = getVoxelValue(v, vvox[0], vvox[1], vvox[2], v.frame4D ?? 0)
-      const entry: NiiVueLocationValue = {
-        name: v.name,
-        value: val,
-        id: v.id ?? v.name,
-        mm: [mm[0], mm[1], mm[2]],
-        vox: [vvox[0], vvox[1], vvox[2]],
-      }
-      if (isApproximate(v, vvox)) entry.approximate = true
-      if (isPaqd(v.hdr) && v.colormapLabel) {
-        const lut = v.colormapLabel
-        const raw = getVoxelRGBA(v, vvox[0], vvox[1], vvox[2])
-        if (raw[2] > 2 && lut.labels) {
-          entry.label =
-            lut.labels[raw[0] - (lut.min ?? 0)] ?? `label(${raw[0]})`
-        }
-      } else if (v.colormapLabel) {
-        const lut = v.colormapLabel
-        const labelIdx = Math.round(val)
-        const labelMin = lut.min ?? 0
-        const labelMax = lut.max ?? 0
-        if (labelIdx >= labelMin && labelIdx <= labelMax && lut.labels) {
-          entry.label = lut.labels[labelIdx - labelMin]
-        }
-      }
-      return entry
-    }),
+    values,
     string: str,
   }
   if (slide) msg.slide = slide

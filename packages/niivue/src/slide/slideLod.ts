@@ -1,4 +1,3 @@
-import type { ByteLru } from '@/byteLru'
 import type {
   NVSlide,
   NVSlideLevelManifest,
@@ -162,16 +161,18 @@ export function tileCapacity(
  * coarsest level. Bounded: levels coarser than the first one fully resident
  * in view are skipped (it hides them), as are levels that cannot be resident.
  */
-export function fallbackTiles(
+export function fallbackTiles<T extends { key: string }>(
   slide: NVSlide,
   target: NVSlideLevelManifest,
-  tiles: readonly NVSlideVisibleTile[],
-  cache: Pick<ByteLru<string, unknown>, 'has'>,
-  walk: (level: NVSlideLevelManifest) => NVSlideVisibleTile[] | null,
-): NVSlideVisibleTile[] {
+  tiles: readonly T[],
+  isResident: (key: string) => boolean,
+  walk: (
+    level: NVSlideLevelManifest,
+  ) => T[] | { tiles: T[]; complete: boolean } | null,
+): T[] {
   let missing = false
   for (const item of tiles) {
-    if (!cache.has(item.key)) {
+    if (!isResident(item.key)) {
       missing = true
       break
     }
@@ -182,15 +183,17 @@ export function fallbackTiles(
   // finest-to-coarsest and a manifest may number its levels however it likes.
   const targetPos = levels.indexOf(target)
   if (targetPos < 0) return []
-  const layers: NVSlideVisibleTile[][] = []
+  const layers: T[][] = []
   for (let pos = targetPos + 1; pos < levels.length; pos++) {
     // null: the level cannot be resident in view (too many tiles).
-    const all = walk(levels[pos] as NVSlideLevelManifest)
-    if (!all) continue
+    const found = walk(levels[pos] as NVSlideLevelManifest)
+    if (!found) continue
+    const all = Array.isArray(found) ? found : found.tiles
+    const complete = Array.isArray(found) ? true : found.complete
     // Only what is ALREADY decoded: the fallback layer never issues a fetch.
-    const resident = all.filter((item) => cache.has(item.key))
+    const resident = all.filter((item) => isResident(item.key))
     if (resident.length) layers.push(resident)
-    if (resident.length === all.length) break
+    if (complete && resident.length === all.length) break
   }
   return layers.reverse().flat()
 }
@@ -267,6 +270,39 @@ export function centredBlock(
   return { firstX, lastX: firstX + w - 1, firstY, lastY: firstY + h - 1 }
 }
 
+/** Build one visible tile entry in screen pixels from a base-pixel box. */
+export function makeVisibleTile(
+  slide: NVSlide,
+  level: NVSlideLevelManifest,
+  tile: NVSlideTileManifest,
+  baseX: number,
+  baseY: number,
+  baseWidth: number,
+  baseHeight: number,
+  viewLeft: number,
+  viewTop: number,
+  viewBottom: number,
+  screenScale: number,
+  flipY: boolean,
+  src?: NVSlideVisibleTile['src'],
+): NVSlideVisibleTile {
+  const entry: NVSlideVisibleTile = {
+    slide,
+    level,
+    tile,
+    key: slide.tileKey(level, tile),
+    screenX: (baseX - viewLeft) * screenScale,
+    screenY: flipY
+      ? (viewBottom - (baseY + baseHeight)) * screenScale
+      : (baseY - viewTop) * screenScale,
+    screenWidth: baseWidth * screenScale,
+    screenHeight: baseHeight * screenScale,
+    flipY,
+  }
+  if (src) entry.src = src
+  return entry
+}
+
 /**
  * The tiles of one pyramid level covering the current viewport, or when more
  * than `limit` do, the centred block of at most `limit` shaped like the view.
@@ -290,24 +326,22 @@ export function tilesForLevel(
     for (let x = firstX; x <= lastX; x++) {
       const tile = tileAt(level, x, y)
       if (!tile) continue
-      const baseX = tile.x * tileWidth * dsX
-      const baseY = tile.y * tileHeight * dsY
-      const baseWidth = tile.width * dsX
-      const baseHeight = tile.height * dsY
-      const screenY = flipY
-        ? (viewBottom - (baseY + baseHeight)) * screenScale
-        : (baseY - viewTop) * screenScale
-      tiles.push({
-        slide,
-        level,
-        tile,
-        key: slide.tileKey(level, tile),
-        screenX: (baseX - viewLeft) * screenScale,
-        screenY,
-        screenWidth: baseWidth * screenScale,
-        screenHeight: baseHeight * screenScale,
-        flipY,
-      })
+      tiles.push(
+        makeVisibleTile(
+          slide,
+          level,
+          tile,
+          tile.x * tileWidth * dsX,
+          tile.y * tileHeight * dsY,
+          tile.width * dsX,
+          tile.height * dsY,
+          viewLeft,
+          viewTop,
+          viewBottom,
+          screenScale,
+          flipY,
+        ),
+      )
     }
   }
   return tiles

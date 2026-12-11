@@ -1541,15 +1541,22 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
+  private _viewBounds(screen: NVSlideScreen) {
+    const halfW = screen.widthCss / (2 * this.viewport.scale)
+    const halfH = screen.heightCss / (2 * this.viewport.scale)
+    return {
+      left: this.viewport.centerX - halfW,
+      top: this.viewport.centerY - halfH,
+      bottom: this.viewport.centerY + halfH,
+    }
+  }
+
   screenToSlide(
     xCss: number,
     yCss: number,
     screen: NVSlideScreen,
   ): { x: number; y: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const y = this.isYAxisUp()
       ? this.viewport.centerY -
         (yCss - screen.heightCss / 2) / this.viewport.scale
@@ -1571,10 +1578,7 @@ export class NVSlide extends EventTarget {
     sy: number,
     screen: NVSlideScreen,
   ): { xCss: number; yCss: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const xCss = (sx - left) * this.viewport.scale
     const yCss = this.isYAxisUp()
       ? screen.heightCss / 2 -
@@ -1613,17 +1617,12 @@ export class NVSlide extends EventTarget {
   screenRectForSlide(screen: NVSlideScreen): NVSlideScreenRect {
     const dpr = screen.devicePixelRatio ?? 1
     const screenScale = this.viewport.scale * dpr
-    const viewLeft =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const viewTop =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
-    const viewBottom =
-      this.viewport.centerY + screen.heightCss / (2 * this.viewport.scale)
+    const { left, top, bottom } = this._viewBounds(screen)
     return {
-      x: -viewLeft * screenScale,
+      x: -left * screenScale,
       y: this.isYAxisUp()
-        ? (viewBottom - this.manifest.height) * screenScale
-        : -viewTop * screenScale,
+        ? (bottom - this.manifest.height) * screenScale
+        : -top * screenScale,
       width: this.manifest.width * screenScale,
       height: this.manifest.height * screenScale,
     }
@@ -1784,12 +1783,18 @@ export class NVSlide extends EventTarget {
     tiles: readonly NVSlideVisibleTile[],
     screen: NVSlideScreen,
   ): NVSlideVisibleTile[] {
-    return fallbackTiles(this, target, tiles, this._cache, (l) => {
-      const span = this.tileSpan(l, screen)
-      return span.count > MAX_VISIBLE_TILES
-        ? null
-        : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
-    })
+    return fallbackTiles(
+      this,
+      target,
+      tiles,
+      (k) => this._cache.has(k),
+      (l) => {
+        const span = this.tileSpan(l, screen)
+        return span.count > MAX_VISIBLE_TILES
+          ? null
+          : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
+      },
+    )
   }
 
   // One span per level per view (ENG-04): visibleTiles, its capacity checks,

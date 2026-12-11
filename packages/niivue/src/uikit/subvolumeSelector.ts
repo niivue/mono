@@ -17,7 +17,6 @@
 import type { UIKitHost, UIKitOverlayFrame } from '@niivue/uikit'
 import { buildRect, type UIKitBox, UIKitRectOverlay } from '@niivue/uikit'
 import {
-  chunkExplodeEnabled,
   type ExplodedBlockPick,
   type ExtractedSubVolume,
   extractSubVolume,
@@ -29,6 +28,7 @@ import {
   type SubVolumeBox,
   subVolumeBox,
 } from '@/index'
+import { renderedExplode } from '@/volume/ChunkExplode'
 
 type Vec3 = [number, number, number]
 
@@ -449,10 +449,5 @@ function dominantAxis(n: ArrayLike<number>): number {
 }
 
 function isExploded(vol: NVImage): boolean {
-  // A floor-only render draws the volume whole.
-  return (
-    !!vol.chunkPlan &&
-    !vol.chunkIsRenderFloorOnly &&
-    chunkExplodeEnabled(vol.chunkExplode)
-  )
+  return !!vol.chunkPlan && renderedExplode(vol) !== undefined
 }

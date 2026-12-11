@@ -1529,6 +1529,19 @@ and its volumes alive."""
         """
         return await self._request("mm2renderNDC", _make_args(mm))
 
+    async def mm2vox(self, mm: Any) -> Any:
+        """World mm as a fractional RAS voxel of the base volume (null without one).
+
+        Parameters
+        ----------
+        mm : [number, number, number]
+
+        Returns
+        -------
+        [number, number, number] | null
+        """
+        return await self._request("mm2vox", _make_args(mm))
+
     async def mm_to_canvas(self, mm: Any) -> Any:
         """Project a world-mm point to canvas pixels on the best-matching 2D slice tile, using the MVP each tile cached on its last draw (so the result reflects the current pan/zoom exactly).
 

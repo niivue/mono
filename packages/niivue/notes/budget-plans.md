@@ -172,9 +172,10 @@ bricks resident, so the plumbing exists.
 
 As implemented, the switch re-folds the new plan over the options the volume was
 LOADED with, so a knob the app pinned then (the demo's VRAM ceiling, a pinned
-`radius`) still wins -- the same precedence `loadChunkedVolume` applied. Two
-things are deliberately carried over from the CURRENT state instead: `minLevel`,
-so a plan switch cannot silently undo a `setMaxDetail` made in between, and the
+`radius`) still wins -- the same precedence `loadChunkedVolume` applied. Three
+things are deliberately carried over from the CURRENT state instead: `minLevel`
+and `swapPolicy`, so a plan switch cannot silently undo a `setMaxDetail` or
+`setSwapPolicy` made in between (even while its floor builds), and the
 halo, which stays raise-only so a switch cannot undercut a wider reconstruction
 kernel that was already streamed for. Subscription state is tracked by a
 `subscribedToCrosshair` flag, so init / switch / dispose are all idempotent.

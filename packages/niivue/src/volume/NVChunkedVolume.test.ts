@@ -1229,6 +1229,44 @@ describe("NVChunkedVolume 'slices' refusal", () => {
     expect(mgr.floor?.dims).toEqual([64, 64, 64])
   })
 
+  test('a swap policy and budget set during a floor switch outlive the switch', async () => {
+    const { source } = floorSource(mgrSource.levels)
+    let install: (() => void) | null = null
+    const noop = () => {}
+    const mgr = new NVChunkedVolume(
+      makeHost(async () => {}, {
+        addEventListener: noop,
+        removeEventListener: noop,
+        drawScene: noop,
+        _setBaseCoarseFloor: (_f: NVImage | null, onInstall?: () => void) =>
+          new Promise<void>((resolve) => {
+            install = () => {
+              onInstall?.()
+              resolve()
+            }
+          }),
+      }),
+      source,
+      { budgetPlan: 'focus', radius: 16 },
+    )
+    const before = mgr.swapPolicy
+    const after = before === 'replace' ? 'keepUntilCovered' : 'replace'
+    const switched = mgr.setBudgetPlan({
+      placement: 'slices',
+      focus: [0.5, 0.5, 0.5],
+    })
+    while (!install) await Bun.sleep(1)
+    mgr.setSwapPolicy(after)
+    const budget = 2 * mgr.budgetPlan.budgetBytes
+    const budgeted = mgr.setBudget(budget)
+    ;(install as () => void)()
+    await switched
+    await budgeted
+    expect(mgr.budgetPlan.placement).toBe('slices')
+    expect(mgr.swapPolicy).toBe(after)
+    expect(mgr.budgetPlan.budgetBytes).toBe(budget)
+  })
+
   test('setBudget re-picks the floor, and refuses one no floor fits', async () => {
     let installGate: Promise<void> = Promise.resolve()
     const { source } = floorSource([

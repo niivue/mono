@@ -107,10 +107,10 @@ layers; per-brick layers show only on the 2D slices), built from the
 finest level whose largest edge is at most `floorMaxEdge` (default 256), so
 streaming never changes it. Bricks go only where the 2D slices sample, at
 about one voxel per device pixel, and `precacheFraction` (default 0.25) of the
-budget fetches the slabs beside each plane for scrolling. A store whose
-no level within `floorMaxEdge` whose floor fits `budgetBytes`, or `coarseFloor: false`, cannot
-use it: the load, `setBudgetPlan` and `setBudget` reject, and `slicesFloorLevel` tells you
-beforehand. Keep `floorMaxEdge` within the GPU's 3D texture limit (256 is the
+budget fetches the slabs beside each plane for scrolling. A store with
+no level within `floorMaxEdge` whose floor fits `budgetBytes`, RGB data, or `coarseFloor: false`, cannot
+use it: the load, `setBudgetPlan` and `setBudget` reject. `slicesFloorLevel` checks
+the floor size and budget beforehand. Keep `floorMaxEdge` within the GPU's 3D texture limit (256 is the
 WebGL2 minimum).
 
 - **`budgetBytes`** is the GPU memory one plan may use. Set it once for the

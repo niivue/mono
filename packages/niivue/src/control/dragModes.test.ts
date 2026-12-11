@@ -1,5 +1,6 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
+import { ZOOM_2D_MAX } from '@/math/NVTransforms'
 import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type NiiVueGPU from '@/NVControlBase'
@@ -264,15 +265,21 @@ describe('handleDragRelease for measurement', () => {
 test('zoom box: centres the crosshair, fits up to native voxels, never zooms out', () => {
   // 100 px tile spanning [-1, 1] mm: 0.02 mm per canvas px. The box centre
   // (70, 30) px is (0.4, 0.4) mm; the box fits at 5x.
-  const release = (voxelMM: number, isCancelled = false) => {
+  const release = (voxelMM: number | null, isCancelled = false, zoom = 1) => {
     const { ctrl, raw, setCrosshairPos } = fakeCtrl({ withView: true })
+    raw.model.scene.pan2Dxyzmm = [0, 0, 0, zoom]
     Object.assign(raw.model, {
       extentsMin: [-1, -1, -1],
       extentsMax: [1, 1, 1],
       interaction: { isYoked3DTo2DZoom: false },
-      getVolumes: () => [
-        { matRAS: mat4.fromScaling(mat4.create(), [voxelMM, voxelMM, 1]) },
-      ],
+      getVolumes: () =>
+        voxelMM === null
+          ? []
+          : [
+              {
+                matRAS: mat4.fromScaling(mat4.create(), [voxelMM, voxelMM, 1]),
+              },
+            ],
     })
     raw._activeDragMode = DRAG_MODE.roiSelection
     raw.dragStartXY = [60, 20]
@@ -291,6 +298,8 @@ test('zoom box: centres the crosshair, fits up to native voxels, never zooms out
   expectPan(release(0.04).pan, [-0.4, -0.4, 0, 1])
   // A cancelled drag (pointercancel) changes nothing.
   expectPan(release(0.005, true).pan, [0, 0, 0, 1])
+  // No volume grid (mesh only): the 45x fit stops at ZOOM_2D_MAX.
+  expect(release(null, false, 9).pan[3]).toBe(ZOOM_2D_MAX)
 })
 
 describe('handleDragRelease for angle', () => {

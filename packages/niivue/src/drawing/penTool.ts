@@ -448,19 +448,18 @@ export function drawLine(params: DrawLineParams): void {
   const dx = Math.abs(ptA[0] - ptB[0])
   const dy = Math.abs(ptA[1] - ptB[1])
   const dz = Math.abs(ptA[2] - ptB[2])
-  const d = [dx, dy, dz]
-  const step = [
-    ptB[0] > ptA[0] ? 1 : -1,
-    ptB[1] > ptA[1] ? 1 : -1,
-    ptB[2] > ptA[2] ? 1 : -1,
-  ]
-  const cur = [ptA[0], ptA[1], ptA[2]]
-  const [major, minor1, minor2] =
-    dx >= dy && dx >= dz
-      ? [0, 1, 2]
-      : dy >= dx && dy >= dz
-        ? [1, 0, 2]
-        : [2, 1, 0]
+
+  const xs = ptB[0] > ptA[0] ? 1 : -1
+  const ys = ptB[1] > ptA[1] ? 1 : -1
+  const zs = ptB[2] > ptA[2] ? 1 : -1
+
+  let x1 = ptA[0]
+  let y1 = ptA[1]
+  let z1 = ptA[2]
+
+  const x2 = ptB[0]
+  const y2 = ptB[1]
+  const z2 = ptB[2]
 
   const pointParams: DrawPointParams = {
     x: 0,
@@ -476,28 +475,68 @@ export function drawLine(params: DrawLineParams): void {
     pixDims,
   }
 
-  const dm = d[major]
-  const d1 = d[minor1]
-  const d2 = d[minor2]
-  let p1 = 2 * d1 - dm
-  let p2 = 2 * d2 - dm
-  const endMajor = ptB[major]
-  while (cur[major] !== endMajor) {
-    cur[major] += step[major]
-    if (p1 >= 0) {
-      cur[minor1] += step[minor1]
-      p1 -= 2 * dm
+  // One loop per major axis: a shared loop that steps coordinates by axis
+  // index ran 20-50% slower (short strokes are dominated by per-stroke setup).
+  if (dx >= dy && dx >= dz) {
+    let p1 = 2 * dy - dx
+    let p2 = 2 * dz - dx
+    while (x1 !== x2) {
+      x1 += xs
+      if (p1 >= 0) {
+        y1 += ys
+        p1 -= 2 * dx
+      }
+      if (p2 >= 0) {
+        z1 += zs
+        p2 -= 2 * dx
+      }
+      p1 += 2 * dy
+      p2 += 2 * dz
+      pointParams.x = x1
+      pointParams.y = y1
+      pointParams.z = z1
+      drawPoint(pointParams)
     }
-    if (p2 >= 0) {
-      cur[minor2] += step[minor2]
-      p2 -= 2 * dm
+  } else if (dy >= dx && dy >= dz) {
+    let p1 = 2 * dx - dy
+    let p2 = 2 * dz - dy
+    while (y1 !== y2) {
+      y1 += ys
+      if (p1 >= 0) {
+        x1 += xs
+        p1 -= 2 * dy
+      }
+      if (p2 >= 0) {
+        z1 += zs
+        p2 -= 2 * dy
+      }
+      p1 += 2 * dx
+      p2 += 2 * dz
+      pointParams.x = x1
+      pointParams.y = y1
+      pointParams.z = z1
+      drawPoint(pointParams)
     }
-    p1 += 2 * d1
-    p2 += 2 * d2
-    pointParams.x = cur[0]
-    pointParams.y = cur[1]
-    pointParams.z = cur[2]
-    drawPoint(pointParams)
+  } else {
+    let p1 = 2 * dy - dz
+    let p2 = 2 * dx - dz
+    while (z1 !== z2) {
+      z1 += zs
+      if (p1 >= 0) {
+        y1 += ys
+        p1 -= 2 * dz
+      }
+      if (p2 >= 0) {
+        x1 += xs
+        p2 -= 2 * dz
+      }
+      p1 += 2 * dy
+      p2 += 2 * dx
+      pointParams.x = x1
+      pointParams.y = y1
+      pointParams.z = z1
+      drawPoint(pointParams)
+    }
   }
 }
 

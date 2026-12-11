@@ -6,10 +6,11 @@
  * addEventListener('change'), and dispatching a CustomEvent-shaped object.
  */
 
-import { beforeEach, describe, expect, test } from 'bun:test'
-import { Bridge, type Envelope } from './bridge'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { Bridge } from './bridge'
 import { DEFAULT_PROP_ALLOWLIST } from './prop-allowlist'
 import { wirePropBridge } from './prop-bridge'
+import { installMockHost, type MockHost, uninstallMockHost } from './test-setup'
 
 type ChangeListener = (e: {
   detail: { property: string; value: unknown }
@@ -57,29 +58,6 @@ class FakeNiiVue {
   }
 }
 
-type MockHost = {
-  messages: Envelope[]
-  deliver: (env: Envelope) => void
-}
-
-function installMockHost(): MockHost {
-  const messages: Envelope[] = []
-  // biome-ignore lint/suspicious/noExplicitAny: global shim for tests
-  const w = globalThis as any
-  w.webkit = {
-    messageHandlers: {
-      niivue: { postMessage: (msg: Envelope) => messages.push(msg) },
-    },
-  }
-  return {
-    messages,
-    deliver: (env) => {
-      // biome-ignore lint/suspicious/noExplicitAny: global shim for tests
-      ;(w.__niivueBridge as any).__receive(env)
-    },
-  }
-}
-
 describe('wirePropBridge', () => {
   let nv: FakeNiiVue
   let bridge: Bridge
@@ -93,8 +71,10 @@ describe('wirePropBridge', () => {
     wirePropBridge(nv as any, bridge)
   })
 
+  afterEach(() => uninstallMockHost())
+
   test('setProp coerces and writes to the instance', async () => {
-    host.deliver({
+    host.reply({
       kind: 'call',
       id: 'c-1',
       method: 'setProp',
@@ -111,7 +91,7 @@ describe('wirePropBridge', () => {
   })
 
   test('setProp rejects paths not in the allow-list', async () => {
-    host.deliver({
+    host.reply({
       kind: 'call',
       id: 'c-2',
       method: 'setProp',
@@ -126,7 +106,7 @@ describe('wirePropBridge', () => {
   })
 
   test('inbound setProp does NOT echo as propChange', async () => {
-    host.deliver({
+    host.reply({
       kind: 'call',
       id: 'c-3',
       method: 'setProp',
@@ -152,7 +132,7 @@ describe('wirePropBridge', () => {
   })
 
   test('getProps returns a snapshot of every allow-listed path', async () => {
-    host.deliver({ kind: 'call', id: 'c-4', method: 'getProps', payload: {} })
+    host.reply({ kind: 'call', id: 'c-4', method: 'getProps', payload: {} })
     await Promise.resolve()
     await Promise.resolve()
     const reply = host.messages[0]

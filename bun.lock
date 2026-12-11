@@ -186,12 +186,20 @@
         "vite": "^8.3.8",
       },
     },
+    "packages/demo-kit": {
+      "name": "@niivue/demo-kit",
+      "version": "0.1.0",
+    },
     "packages/dev-images": {
       "name": "@niivue/dev-images",
       "version": "0.1.0",
       "devDependencies": {
         "vite": "^8.3.8",
       },
+    },
+    "packages/dev-tooling": {
+      "name": "@niivue/dev-tooling",
+      "version": "0.1.0",
     },
     "packages/ipyniivue": {
       "name": "ipyniivue",
@@ -849,7 +857,11 @@
 
     "@niivue/dcm2niix": ["@niivue/dcm2niix@1.4.20261105-rc.3", "", {}, "sha512-gHzLHNSBJJ0tTw0s1DXaQbv8B0hGm4xGerNDv8T4tW3iI6JtdHeZ+/qayxZCf1PqOMXxopu7LplFNLEerabkgg=="],
 
+    "@niivue/demo-kit": ["@niivue/demo-kit@workspace:packages/demo-kit"],
+
     "@niivue/dev-images": ["@niivue/dev-images@workspace:packages/dev-images"],
+
+    "@niivue/dev-tooling": ["@niivue/dev-tooling@workspace:packages/dev-tooling"],
 
     "@niivue/docs-site": ["@niivue/docs-site@workspace:apps/docs"],
 

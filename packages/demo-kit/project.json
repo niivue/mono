@@ -1,0 +1,15 @@
+{
+  "name": "demo-kit",
+  "projectType": "library",
+  "tags": ["type:lib", "lang:typescript"],
+  "targets": {
+    "lint": {
+      "command": "bunx biome check {projectRoot}",
+      "inputs": ["lintable"]
+    },
+    "format": {
+      "command": "bunx biome format {projectRoot} --write",
+      "inputs": ["lintable"]
+    }
+  }
+}

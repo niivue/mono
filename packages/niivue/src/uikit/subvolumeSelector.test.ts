@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { FocusBox, NVImage, SliceTile } from '@/index'
+import { makeMockVolume } from '@/testing/volumeFixtures'
 import {
   nearestOnRay,
   type SubvolumeSelection,
@@ -17,20 +18,16 @@ function makeVolume(extra: Record<string, unknown> = {}): NVImage {
   for (let i = 0; i < 512; i++)
     img[i] =
       (i % 8) + 100 * (Math.floor(i / 8) % 8) + 10000 * Math.floor(i / 64)
-  return {
-    img,
-    dimsRAS: [3, 8, 8, 8],
-    nVox3D: 512,
-    img2RASstep: [1, 8, 64],
-    img2RASstart: [0, 0, 0],
-    matRAS: Float32Array.from([
-      2, 0, 0, -10, 0, 2, 0, -20, 0, 0, 2, -30, 0, 0, 0, 1,
-    ]),
-    calMin: 0,
-    calMax: 1,
-    hdr: { scl_slope: 1, scl_inter: 0, xyzt_units: 10 },
-    ...extra,
-  } as unknown as NVImage
+  return makeMockVolume(
+    {
+      img,
+      matRAS: Float32Array.from([
+        2, 0, 0, -10, 0, 2, 0, -20, 0, 0, 2, -30, 0, 0, 0, 1,
+      ]),
+      ...extra,
+    } as Partial<NVImage>,
+    [8, 8, 8],
+  )
 }
 
 const vox = (x: number, y: number, z: number): Vec3 => [

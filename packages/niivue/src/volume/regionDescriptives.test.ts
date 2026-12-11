@@ -1,21 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import type { NVImage } from '@/NVTypes'
+import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
 import {
   type DescriptivesOptions,
   regionDescriptives,
 } from './regionDescriptives'
 
 // A 4x1x1 volume already in RAS order, so getImageDataRAS reads img as is.
-function volume(img: number[], slope = 1, inter = 0): NVImage {
-  return {
-    img: new Float32Array(img),
-    dimsRAS: [3, img.length, 1, 1],
-    pixDimsRAS: [3, 1, 1, 1],
-    img2RASstep: [1, img.length, img.length],
-    img2RASstart: [0, 0, 0],
-    hdr: { scl_slope: slope, scl_inter: inter },
-  } as unknown as NVImage
-}
+const volume = (img: number[], slope = 1, inter = 0): NVImage =>
+  makeMockVolume(
+    {
+      img: new Float32Array(img),
+      hdr: makeNiftiHeader({ scl_slope: slope, scl_inter: inter }),
+    },
+    [img.length, 1, 1],
+  )
 
 function descriptives(volumes: NVImage[], options: DescriptivesOptions) {
   return regionDescriptives(volumes, () => null, options)

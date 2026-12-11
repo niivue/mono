@@ -1,23 +1,17 @@
-import type { NVSlide, NVSlideTileSamples } from '@/slide/NVSlide'
+import type { NVSlideTileSamples } from '@/slide/NVSlide'
 import {
-  DEFAULT_RAW_POOL_BYTES,
   type FuseJob,
-  FuseLutRows,
-  type FuseTile,
-  fuseTarget,
   fuseTiles,
   fuseUniforms,
   type LabelTable,
   labelUniforms,
-  pruneLabelTables,
   type RawFormat,
   rawFormat,
 } from '@/slide/slideFuse'
-import type { GutterAt } from '@/slide/tileGutter'
-import { TileTextureCache } from '@/slide/tileTextureCache'
+import { TileFuserBase } from '@/slide/tileFuseBase'
 import { setTexParams } from './glUtil'
 import { Shader } from './shader'
-import type { TileGutterGL, TileTextureGL } from './tileGutter'
+import type { TileTextureGL } from './tileGutter'
 
 // The fuse pass (slide/slideFuse.ts) on WebGL2: renders each scalar tile's
 // visible channels into its RGBA8 tile texture, one triangle per channel,
@@ -93,70 +87,34 @@ const SAMPLERS: Record<RawFormat, string> = {
   f32: 'sampler2D',
 }
 
-export class TileFuserGL {
+export class TileFuserGL extends TileFuserBase<
+  WebGLTexture,
+  RawGL,
+  WebGLTexture | null
+> {
   /** The context tiles are fused in; the renderer sets it in `init`. */
   gl: WebGL2RenderingContext | null = null
-  private readonly _pool: TileTextureCache<RawGL>
-  private readonly _luts = new FuseLutRows()
-  private _lutTexture: WebGLTexture | null = null
-  private _lutVersion = -1
   private readonly _shaders = new Map<string, Shader>()
-  // One per labelColors array, freed by clear.
-  private readonly _tables = new Map<LabelTable, WebGLTexture | null>()
   private _fb: WebGLFramebuffer | null = null
   private _vao: WebGLVertexArrayObject | null = null
-  private _jobs: FuseJob<TileTextureGL>[] = []
-  private _maxTexture = 0
+  private _maxTextureVal = 0
 
-  constructor(maxRawPoolBytes = DEFAULT_RAW_POOL_BYTES) {
-    this._pool = new TileTextureCache<RawGL>(maxRawPoolBytes, (raw) =>
-      this.gl?.deleteTexture(raw.texture),
-    )
+  protected _destroyRaw(raw: RawGL): void {
+    this.gl?.deleteTexture(raw.texture)
   }
 
-  /** GPU bytes of pooled raw layers. */
-  get poolBytes(): number {
-    return this._pool.bytes
+  protected _destroyTable(table: WebGLTexture | null): void {
+    this.gl?.deleteTexture(table)
   }
 
-  /** The tile texture of scalar `tile`, queued for `flush` (see `fuseTarget`). */
-  textureFor(
-    gutter: TileGutterGL,
-    cache: TileTextureCache<TileTextureGL>,
-    at: GutterAt,
-    slide: NVSlide,
-    tile: FuseTile,
-  ): TileTextureGL | null {
+  protected _maxTexture(): number {
     const gl = this.gl as WebGL2RenderingContext
-    this._maxTexture ||= gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
-    return fuseTarget(
-      this._jobs,
-      cache,
-      at,
-      slide,
-      tile,
-      this._maxTexture,
-      (width, height, labels) => {
-        const t = gutter.create(width, height, at)
-        // Read with texelFetch (nearest), so it needs no gutter of its own.
-        if (labels) t.labels = gutter.create(width, height, at).texture
-        return t
-      },
-    )
+    this._maxTextureVal ||= gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    return this._maxTextureVal
   }
 
-  /** Fuse the queued tiles, then refresh their gutters (`sync` false: defer). */
-  flush(
-    gutter: TileGutterGL,
-    cache: TileTextureCache<TileTextureGL>,
-    sync: boolean,
-  ): void {
-    const jobs = this._jobs
-    if (jobs.length === 0) return
-    this._jobs = []
+  protected _flushJobs(jobs: FuseJob<TileTextureGL>[]): void {
     const gl = this.gl as WebGL2RenderingContext
-    for (const job of jobs)
-      for (const l of job.plan.layers) this._luts.row(l.colormap)
     // The callers draw mid-frame (NVViewGL's slide plane): keep their state.
     const saved = {
       fb: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
@@ -280,12 +238,6 @@ export class TileFuserGL {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, unit1)
     gl.activeTexture(saved.active)
-
-    gutter.sync(
-      jobs.map((j) => j.target),
-      cache,
-      sync,
-    )
   }
 
   // The LUT texture on unit 1 (active), re-uploaded when a colormap was added.
@@ -395,23 +347,6 @@ export class TileFuserGL {
     return { texture, format }
   }
 
-  /**
-   * Free the label tables (CPU and GPU) no slide in `slides` uses: a replaced
-   * label slide's tables go on the next frame. No-op without tables.
-   */
-  retainLabelTables(slides: readonly NVSlide[]): void {
-    if (this._tables.size === 0) return
-    pruneLabelTables(this._tables, slides, (t) => this.gl?.deleteTexture(t))
-  }
-
-  /** Drop the pooled raw layers and label tables (tile textures belong to the caller's cache). */
-  clear(): void {
-    this._pool.clear()
-    this._jobs = []
-    for (const texture of this._tables.values()) this.gl?.deleteTexture(texture)
-    this._tables.clear()
-  }
-
   destroy(): void {
     const gl = this.gl
     this.clear()
@@ -423,7 +358,7 @@ export class TileFuserGL {
     gl?.deleteVertexArray(this._vao)
     this._lutTexture = null
     this._lutVersion = -1
-    this._maxTexture = 0
+    this._maxTextureVal = 0
     this._fb = null
     this._vao = null
   }

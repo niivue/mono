@@ -12,32 +12,17 @@ import type {
 } from '@/slide/NVSlide'
 import {
   RGB_WINDOW_IDENTITY,
-  rawPoolBytes,
-  SlideBudgetRegistration,
   type SlideRendererOptions,
 } from '@/slide/slideFuse'
-import {
-  buildSlideOverlay,
-  type SlideOverlayContent,
-} from '@/slide/slideOverlay'
-import {
-  beginSlideFrame,
-  SlideFramePlan,
-  screenPixels,
-  writeRectNdc,
-  writeTileUv,
-} from '@/slide/slideTiles'
-import {
-  DEFAULT_TILE_TEXTURE_BYTES,
-  TileTextureCache,
-} from '@/slide/tileTextureCache'
-import type { OverlayFrame } from '@/view/NVOverlayHook'
+import { buildSlideOverlay } from '@/slide/slideOverlay'
+import { SlideRendererBase } from '@/slide/slideRendererBase'
+import { writeRectNdc, writeTileUv } from '@/slide/slideTiles'
 import { ColorLutTexturesGPU, colorLutLayout } from './colorLut'
 import { FontRenderer } from './font'
 import { alphaPipelineDesc, linearSampler } from './pipeline'
 import { SceneCapture } from './sceneCapture'
 import { TileFuserGPU } from './tileFuse'
-import { TileGutterGPU, type TileTextureGPU } from './tileGutter'
+import { TileGutterGPU } from './tileGutter'
 
 /** The slide shader, with or without the colour table (bind group 2) and RGB window. */
 const shaderCode = (lut: boolean, rgbWindow = false): string => /* wgsl */ `
@@ -140,12 +125,11 @@ function writeQuadParams(
   data[o + 11] = isNearest ? 1 : 0
 }
 
-export class SlideRendererGPU {
-  /**
-   * Sample tiles with nearest-neighbour filtering instead of linear, so each
-   * source pixel shows as a crisp square when zoomed in.
-   */
-  isNearestInterpolation = false
+export class SlideRendererGPU extends SlideRendererBase<
+  GPUTexture,
+  TileGutterGPU,
+  TileFuserGPU
+> {
   private readonly _canvas: HTMLCanvasElement
   private readonly _device: GPUDevice
   private readonly _context: GPUCanvasContext
@@ -166,17 +150,6 @@ export class SlideRendererGPU {
   // canvas each frame; recreated when the canvas size changes.
   private _msaaTexture: GPUTexture | null = null
   private readonly _sceneCapture = new SceneCapture()
-  // Byte-budgeted: tile textures for scrolled-away regions are evicted each
-  // frame instead of accumulating for the life of the renderer. Eviction runs
-  // before beginFrame (see render), so a texture referenced by the frame just
-  // submitted is never destroyed while its commands are in flight.
-  private readonly _textures: TileTextureCache<TileTextureGPU>
-  private readonly _gutter = new TileGutterGPU()
-  private readonly _fuser: TileFuserGPU
-  private readonly _budget: SlideBudgetRegistration
-  private readonly _maxPoolBytes: number
-  private readonly _plan = new SlideFramePlan()
-  private readonly _planTextures: (TileTextureGPU | null)[] = []
   // Every quad's uniforms, one aligned slot each (dynamic offset), written
   // with one writeBuffer per frame; grown (with its bind group) on demand.
   private readonly _uniformStride: number
@@ -185,18 +158,6 @@ export class SlideRendererGPU {
   private _uniformGroup: GPUBindGroup | null = null
   // One bind group per texture, made the first time it is drawn.
   private readonly _textureGroups = new WeakMap<GPUTexture, GPUBindGroup>()
-  /**
-   * UIKit overlay hook: invoked at the end of every frame (appended to the open
-   * pass, before pass.end()) so a widget can draw over the slide. The slide pass
-   * has no depth attachment, so the frame's handle omits depthFormat; it reports
-   * the pass's sampleCount (4 with `antialias`, else 1). See view/NVOverlayHook.ts.
-   */
-  overlayDraw: ((frame: OverlayFrame) => void) | null = null
-  /**
-   * Rulers and selection drawn over the tiles with NiiVue's own line and font
-   * renderers, before `overlayDraw` (see `slideOverlayContent`).
-   */
-  overlay: SlideOverlayContent | null = null
   private readonly _lines = new WgpuLineRenderer()
   private readonly _font = new FontRenderer()
 
@@ -213,25 +174,19 @@ export class SlideRendererGPU {
     placeholderTexture: GPUTexture,
     format: GPUTextureFormat,
     sampleCount: number,
-    maxRawPoolBytes: number,
-    maxTileTextureBytes: number,
+    options: SlideRendererOptions,
   ) {
-    this._maxPoolBytes = maxRawPoolBytes
-    this._fuser = new TileFuserGPU(maxRawPoolBytes)
-    this._gutter.device = device
-    this._fuser.device = device
-    this._budget = new SlideBudgetRegistration(
-      this,
-      maxRawPoolBytes,
-      maxTileTextureBytes,
-    )
-    this._textures = new TileTextureCache<TileTextureGPU>(
-      maxTileTextureBytes,
+    super(
+      new TileGutterGPU(),
+      (poolBytes) => new TileFuserGPU(poolBytes),
       (entry) => {
         entry.texture.destroy()
         entry.labels?.destroy()
       },
+      options,
     )
+    this._gutter.device = device
+    this._fuser.device = device
     this._luts = new ColorLutTexturesGPU(device, lutLayout, sampler)
     this._lutLayout = lutLayout
     this._canvas = canvas
@@ -266,7 +221,6 @@ export class SlideRendererGPU {
     options: { antialias?: boolean } & SlideRendererOptions = {},
   ): Promise<SlideRendererGPU | null> {
     if (!navigator.gpu) return null
-    const tileBytes = options.maxTileTextureBytes ?? DEFAULT_TILE_TEXTURE_BYTES
     const adapter = await navigator.gpu.requestAdapter()
     if (!adapter) return null
     const device = await adapter.requestDevice()
@@ -356,8 +310,7 @@ export class SlideRendererGPU {
         placeholderTexture,
         format,
         msaaCount,
-        rawPoolBytes(options.maxRawPoolBytes, tileBytes),
-        tileBytes,
+        options,
       )
       await renderer._initOverlay()
       created = true
@@ -413,24 +366,12 @@ export class SlideRendererGPU {
     this._budget.sync(slides)
     const placeholder = this._placeholderTexture
     if (!placeholder) return
-    const [dpr, width, height] = screenPixels(screen)
+    const [dpr, width, height] = this._prepareFrame(slides, screen)
     if (this._canvas.width !== width) this._canvas.width = width
     if (this._canvas.height !== height) this._canvas.height = height
     const nearest = this.isNearestInterpolation
     const plan = this._plan
     const textures = this._planTextures
-    // Fuses are submitted now, ahead of the frame.
-    beginSlideFrame(
-      plan,
-      slides,
-      screen,
-      this._textures,
-      this._fuser,
-      this._gutter,
-      this._maxPoolBytes,
-      nearest,
-      textures,
-    )
 
     // A background per slide plus at most every quad.
     this._ensureQuads(plan.slides.length + plan.quads.length)
@@ -566,12 +507,7 @@ export class SlideRendererGPU {
     this._device.queue.submit([encoder.finish()])
   }
 
-  // Drop every cached tile texture without tearing down the renderer. Mirrors
-  // SlideRenderer.clearTextures (GL): frees a swapped-out slide's tiles now
-  // rather than when the byte budget evicts them.
-  clearTextures(): void {
-    this._textures.clear()
-    this._fuser.clear()
+  protected _clearLuts(): void {
     this._luts.clear()
   }
 

@@ -4,19 +4,14 @@ import {
   rgbWindowGlsl,
 } from '@/slide/colorLutShader'
 import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
-import {
-  DEFAULT_RAW_POOL_BYTES,
-  RGB_WINDOW_IDENTITY,
-  SlideBudgetRegistration,
-} from '@/slide/slideFuse'
+import { RGB_WINDOW_IDENTITY } from '@/slide/slideFuse'
 import {
   cornerQuad,
   type SlidePlaneAnnotation,
   type SlidePlaneTile,
 } from '@/slide/slidePlane'
+import { SlidePlaneBase, syncAbsentColor } from '@/slide/slidePlaneBase'
 import {
-  frameTextureBudget,
-  gatherPlaneTiles,
   PLANE_QUAD_FLOATS,
   planeQuad,
   planeVertices,
@@ -25,11 +20,6 @@ import {
   tileTexture,
 } from '@/slide/slideTiles'
 import type { GutterAt } from '@/slide/tileGutter'
-import {
-  DEFAULT_TILE_TEXTURE_BYTES,
-  TileTextureCache,
-} from '@/slide/tileTextureCache'
-import { NVRenderer } from '@/view/NVRenderer'
 import { ColorLutTexturesGL } from './colorLut'
 import { blendOver, setTexParams } from './glUtil'
 import { Shader } from './shader'
@@ -106,9 +96,12 @@ function quadVao(
   return [vao, vbo]
 }
 
-export class SlidePlaneRenderer extends NVRenderer {
-  /** Sample tiles nearest-neighbour instead of linear (the views set it). */
-  isNearestInterpolation = false
+export class SlidePlaneRenderer extends SlidePlaneBase<
+  WebGLTexture,
+  TileTextureGL,
+  TileGutterGL,
+  TileFuserGL
+> {
   private _gl: WebGL2RenderingContext | null = null
   private _shader: Shader | null = null // plain: identity tables and annotations
   private _lutShader: Shader | null = null
@@ -119,23 +112,7 @@ export class SlidePlaneRenderer extends NVRenderer {
   private _vbo: WebGLBuffer | null = null
   private _annVao: WebGLVertexArrayObject | null = null
   private _annVbo: WebGLBuffer | null = null
-  private _annCorners: SlidePlaneAnnotation['corners'] | null = null
   private _nearestSampler: WebGLSampler | null = null
-  // One texture per resident tile, keyed by NVSlide tile key. Byte-budgeted:
-  // textures for tiles that leave the working set are evicted each frame.
-  private readonly _textures = new TileTextureCache<TileTextureGL>(
-    DEFAULT_TILE_TEXTURE_BYTES,
-    (tile) => {
-      this._gl?.deleteTexture(tile.texture)
-      if (tile.labels) this._gl?.deleteTexture(tile.labels)
-    },
-  )
-  private readonly _gutter = new TileGutterGL()
-  private readonly _fuser = new TileFuserGL()
-  private readonly _budget = new SlideBudgetRegistration(
-    this,
-    DEFAULT_RAW_POOL_BYTES,
-  )
   // The tile set the vertex buffer holds, with the texture size each quad's
   // UVs were inset for (a decoded or fitted tile can differ from its manifest).
   private _built: readonly SlidePlaneTile[] = []
@@ -144,18 +121,20 @@ export class SlidePlaneRenderer extends NVRenderer {
     pixelToWorld?: readonly number[]
   } | null = null
   private readonly _insets: { width: number; height: number }[] = []
-  private readonly _cached: (NVSlideCachedTile | null)[] = []
-  private readonly _ats: GutterAt[] = []
   private readonly _drawn: (TileTextureGL | null)[] = []
-  private readonly _at = new WeakMap<SlidePlaneTile, GutterAt>()
   // The slide's absent colour as a 1x1 texture, and the colour it holds.
   private _bgTex: WebGLTexture | null = null
   private readonly _bgSource = new Float64Array(4)
-  private readonly _bgColor = new Uint8ClampedArray(4)
-  // Annotation overlay (slide-space drawing) texture + uploaded version.
+  // Annotation overlay (slide-space drawing) texture.
   private _annTex: WebGLTexture | null = null
-  private _annVersion = -1
   private readonly _luts = new ColorLutTexturesGL()
+
+  constructor() {
+    super(new TileGutterGL(), new TileFuserGL(), (tile) => {
+      this._gl?.deleteTexture(tile.texture)
+      if (tile.labels) this._gl?.deleteTexture(tile.labels)
+    })
+  }
 
   init(gl: WebGL2RenderingContext): void {
     if (this.isReady) return
@@ -228,16 +207,11 @@ export class SlidePlaneRenderer extends NVRenderer {
     pixelToWorld?: readonly number[],
   ): void {
     if (!this.isReady || !this._shader || !this._vao || !this._vbo) return
-    this._budget.sync([slide])
-    this._fuser.retainLabelTables([slide])
+    const fuses = this._gatherTiles(slide, tiles)
+    // Evict BEFORE beginFrame so the previous frame's working set is exempt.
+    this._beginTextureFrame(fuses)
     const cached = this._cached
     const ats = this._ats
-    const fuses = gatherPlaneTiles(slide, tiles, this._at, cached, ats)
-    // Evict BEFORE beginFrame so the previous frame's working set is exempt.
-    this._textures.evictToBudget(
-      frameTextureBudget(fuses, this._fuser.poolBytes, DEFAULT_RAW_POOL_BYTES),
-    )
-    this._textures.beginFrame()
     gl.activeTexture(gl.TEXTURE0)
     // Upload and fuse every tile before drawing any: an upload refreshes
     // resident neighbours' gutters, which must land before those are drawn.
@@ -350,12 +324,16 @@ export class SlidePlaneRenderer extends NVRenderer {
     gl: WebGL2RenderingContext,
     slide: NVSlide,
   ): WebGLTexture | null {
-    const color = slide.backgroundColor
-    if (this._bgTex && color.every((c, i) => c === this._bgSource[i]))
+    if (
+      !syncAbsentColor(
+        slide.backgroundColor,
+        this._bgSource,
+        this._bgColor,
+        this._bgTex !== null,
+      )
+    )
       return this._bgTex
     this._bgTex ??= gl.createTexture()
-    this._bgSource.set(color)
-    this._bgColor.set(color.map((c) => c * 255))
     gl.bindTexture(gl.TEXTURE_2D, this._bgTex)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.texImage2D(
@@ -412,20 +390,11 @@ export class SlidePlaneRenderer extends NVRenderer {
     gl.depthMask(true)
   }
 
-  /** Unregister from the slide last drawn; the next draw registers again. */
-  clearBudget(): void {
-    this._budget.clear()
-    // The replaced slide's label tables go too; a new slide re-makes its own.
-    this._fuser.retainLabelTables([])
-  }
-
   destroy(): void {
     this._budget.clear()
     const gl = this._gl
     if (!gl) return
-    this._textures.clear()
-    this._fuser.destroy()
-    this._gutter.destroy()
+    this._destroyBase()
     this._luts.clear(gl)
     for (const t of [this._annTex, this._bgTex]) if (t) gl.deleteTexture(t)
     for (const v of [this._vao, this._annVao]) if (v) gl.deleteVertexArray(v)
@@ -436,13 +405,11 @@ export class SlidePlaneRenderer extends NVRenderer {
       if (shader) gl.deleteProgram(shader.program)
     this._lutShader = null
     this._windowShaders.fill(null)
-    this.isReady = false
     this._shader = null
     this._vao = this._annVao = null
     this._vbo = this._annVbo = null
     this._annTex = this._bgTex = null
     this._nearestSampler = null
-    this._annCorners = null
     this._built = []
     this._builtFor = null
     this._gl = null

@@ -4,7 +4,7 @@
 // summary and the scripts it loads. The demo apps listed on the Pages site's
 // own index (.github/pages/index.html) follow, under that page's headings.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export const EXAMPLES_DIR = 'packages/niivue/examples'
@@ -13,7 +13,8 @@ export const PAGES_INDEX = '.github/pages/index.html'
 // Pages left out of the gallery.
 const HIDDEN = new Set<string>()
 
-type GalleryFile = { name: string; code: string }
+// `path`: the repository file the code comes from.
+type GalleryFile = { name: string; path: string; code: string }
 
 export type GalleryExample = {
   slug: string
@@ -75,16 +76,27 @@ function slugify(page: string): string {
   return page.replace(/(\/index)?\.html/, '').replace(/[^a-zA-Z0-9-]+/g, '-')
 }
 
-// The example pages import the library source through Vite; show the
-// published package name a reader would use instead.
+// Library sources the examples import through Vite, and the published
+// entry (package.json exports) a reader would use instead.
+const PUBLIC_ENTRIES: [RegExp, string][] = [
+  [/src\/index\.ts$/, '@niivue/niivue'],
+  [/src\/index\.(webgpu|webgl2)\.ts$/, '@niivue/niivue/$1'],
+  [/src\/NVConstants\.ts$/, '@niivue/niivue'],
+  [/src\/uikit\/entry\.ts$/, '@niivue/niivue/uikit'],
+  [/src\/assets\/(fonts|matcaps)(\/index\.ts)?$/, '@niivue/niivue/assets/$1'],
+]
+
 function asPackageImports(code: string): string {
-  return code.replace(
-    /(['"])(?:\.\.\/)+src\/index(?:\.webgpu|\.webgl2)?\.ts\1/g,
-    (m) => {
-      const entry = m.match(/index(\.webgpu|\.webgl2)?\.ts/)?.[1]
-      return `'@niivue/niivue${entry ? `/${entry.slice(1)}` : ''}'`
+  const out = code.replace(
+    /(['"])((?:\.\.\/)+src\/[^'"]+)\1/g,
+    (m, _q, spec: string) => {
+      const hit = PUBLIC_ENTRIES.find(([re]) => re.test(spec))
+      return hit ? `'${spec.replace(/^.*?(?=src\/)/, '').replace(...hit)}'` : m
     },
   )
+  return /(['"])(?:\.\.\/)+src\//.test(out)
+    ? `// Imports NiiVue internals (../src/): runs only from a checkout of the\n// niivue/mono repository.\n${out}`
+    : out
 }
 
 function inlineModuleScripts(html: string): string {
@@ -106,8 +118,10 @@ function dedent(code: string): string {
 
 // Page titles mostly read "NiiVue - Basic"; keep only what adds to the link text.
 // Local files the entries load, transitively: entries first, then each file's
-// imports under `root` in sorted order, depth-first, each once.
+// imports under `root` in sorted order, depth-first, each once. Vite
+// `import.meta.glob('./literal/*.js')` matches count as imports.
 function localSources(
+  repoRoot: string,
   entries: string[],
   imports: Map<string, string[]>,
   nodes: Map<string, GraphNode>,
@@ -119,8 +133,17 @@ function localSources(
     if (seen.has(p)) return
     seen.add(p)
     out.push(p)
-    for (const t of [...(imports.get(`file:${p}`) ?? [])].sort()) {
-      const q = nodes.get(t)?.path
+    const globbed = [
+      ...readFileSync(path.join(repoRoot, p), 'utf8').matchAll(
+        /import\.meta\.glob\(\s*(['"])(\.{1,2}\/[^'"]+)\1/g,
+      ),
+    ].flatMap((m) =>
+      globSync(path.join(path.dirname(p), m[2]), { cwd: repoRoot }),
+    )
+    const imported = (imports.get(`file:${p}`) ?? []).map(
+      (t) => nodes.get(t)?.path,
+    )
+    for (const q of [...new Set([...imported, ...globbed])].sort()) {
       if (q?.startsWith(root)) visit(q)
     }
   }
@@ -158,14 +181,26 @@ export function collectGallery(
     const html = readFileSync(path.join(dir, file), 'utf8')
     const files: GalleryFile[] = []
     const inline = inlineModuleScripts(html)
-    if (inline) files.push({ name: file, code: asPackageImports(inline) })
+    if (inline)
+      files.push({
+        name: file,
+        path: `${EXAMPLES_DIR}/${file}`,
+        code: asPackageImports(inline),
+      })
     // Scripts the page loads, and their helpers, that live beside it (not
     // the library itself).
     const source = `${EXAMPLES_DIR}/${file}`
-    const local = localSources([source], imports, nodes, `${EXAMPLES_DIR}/`)
+    const local = localSources(
+      repoRoot,
+      [source],
+      imports,
+      nodes,
+      `${EXAMPLES_DIR}/`,
+    )
     for (const p of local.slice(1)) {
       files.push({
         name: path.relative(EXAMPLES_DIR, p),
+        path: p,
         code: asPackageImports(readFileSync(path.join(repoRoot, p), 'utf8')),
       })
     }
@@ -249,6 +284,7 @@ function collectApps(
       const inline = scriptPath ? '' : inlineModuleScripts(pageHtml)
       // The app's own sources the page loads, transitively.
       const local = localSources(
+        repoRoot,
         [scriptPath || source],
         imports,
         nodes,
@@ -265,9 +301,12 @@ function collectApps(
         page,
         source,
         files: [
-          ...(inline ? [{ name: path.basename(page), code: inline }] : []),
+          ...(inline
+            ? [{ name: path.basename(page), path: source, code: inline }]
+            : []),
           ...local.map((p) => ({
             name: path.relative(appDir, p),
+            path: p,
             code: readFileSync(path.join(repoRoot, p), 'utf8'),
           })),
         ],

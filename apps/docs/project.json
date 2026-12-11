@@ -27,6 +27,7 @@
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
         "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/apps/*/**/*.{js,ts}",
         "{workspaceRoot}/packages/uikit/*.html",
         "{workspaceRoot}/nx-tools/repo-graph.ts",
         {

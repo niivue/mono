@@ -48,7 +48,7 @@ const nv1 = new NiiVue({
 bindCommonControls(nv1, {
   backend: webgpuCheck,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
 nv1.showRender = 1

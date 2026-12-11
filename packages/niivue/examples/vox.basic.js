@@ -54,7 +54,7 @@ bindCommonControls(nv1, {
   sliceType,
   backgroundColor,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 backgroundColor.oninput()
 await nv1.attachToCanvas(gl1)

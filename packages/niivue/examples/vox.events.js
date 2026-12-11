@@ -118,10 +118,19 @@ function logEvent(name, detail) {
   const ts = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${String(now.getMilliseconds()).padStart(3, '0')}`
 
   const detailStr = formatDetail(name, detail)
-  el.innerHTML =
-    `<span class="log-badge">${name}</span>` +
-    `<span class="log-detail">${detailStr}</span>` +
-    `<span class="log-time">${ts}</span>`
+  // DOM nodes, not innerHTML: details carry atlas labels and file names.
+  el.append(
+    ...[
+      ['log-badge', name],
+      ['log-detail', detailStr],
+      ['log-time', ts],
+    ].map(([cls, text]) => {
+      const span = document.createElement('span')
+      span.className = cls
+      span.textContent = text
+      return span
+    }),
+  )
 
   log.prepend(el)
   entryCount++
@@ -181,7 +190,7 @@ bindCommonControls(nv1, {
   backend: webgpuCheck,
   sliceType,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 
 // Debounce canvasResize to avoid feedback loops

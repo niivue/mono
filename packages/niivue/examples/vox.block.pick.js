@@ -292,12 +292,12 @@ const nv2 = new NiiVue({
 nv1.addEventListener('locationChange', (e) => {
   linkFromParent(e.detail.mm)
   reportParent()
-  footer.innerHTML = `&nbsp;&nbsp;parent: ${e.detail.string}`
+  footer.textContent = `\u00a0\u00a0parent: ${e.detail.string}`
 })
 nv2.addEventListener('locationChange', (e) => {
   linkFromBlock(e.detail.mm)
   reportBlock()
-  footer.innerHTML = `&nbsp;&nbsp;block: ${e.detail.string}`
+  footer.textContent = `\u00a0\u00a0block: ${e.detail.string}`
 })
 
 // A left-drag on the render tile rotates the scene, so only a click that did not

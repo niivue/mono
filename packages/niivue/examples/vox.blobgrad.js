@@ -150,7 +150,7 @@ const nvL = makeNiivue()
 const nvR = makeNiivue()
 const both = [nvL, nvR]
 
-bindLocation(nvL, document.getElementById('location'), '&nbsp;&nbsp;')
+bindLocation(nvL, document.getElementById('location'), '\u00a0\u00a0')
 await nvL.attachToCanvas(gl1)
 await nvR.attachToCanvas(gl2)
 

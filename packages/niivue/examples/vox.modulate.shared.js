@@ -17,7 +17,7 @@ export async function initModulateDemo({
   bindCommonControls(nv1, {
     backend: webgpuCheck,
     location,
-    locationPrefix: '&nbsp;&nbsp;',
+    locationPrefix: '\u00a0\u00a0',
   })
   await nv1.attachTo('gl1')
   nv1.volumeIsNearestInterpolation = true

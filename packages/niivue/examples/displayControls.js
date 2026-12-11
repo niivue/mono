@@ -110,7 +110,7 @@ function bindSliceType(nv, selectEl) {
 
 export function bindLocation(nv, statusEl, prefix = '') {
   nv.addEventListener('locationChange', (e) => {
-    statusEl.innerHTML = prefix + e.detail.string
+    statusEl.textContent = prefix + e.detail.string
   })
 }
 

@@ -26,7 +26,7 @@ bindCommonControls(nv1, {
   clipPresets: clipSelect,
   clipPresetList: CLIP_PLANE_PRESETS.with(1, [[-0.1, 180, 20]]),
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
 sliceType.onchange()

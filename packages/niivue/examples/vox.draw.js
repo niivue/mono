@@ -213,7 +213,7 @@ bindCommonControls(nv1, {
   backend: webgpuCheck,
   sliceType,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 nv1.addEventListener('clickToSegment', (e) => {
   const d = e.detail

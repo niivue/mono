@@ -54,7 +54,7 @@ const nv1 = new NiiVue({
 bindCommonControls(nv1, {
   sliceType,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 nv1.addEventListener('volumeOrderChanged', () => refreshVolumeList())
 await nv1.attachToCanvas(gl1)

@@ -28,7 +28,7 @@ export async function initAtlasDemo({
     backend: webgpuCheck,
     backgroundColor: colorBtn,
     location,
-    locationPrefix: '&nbsp;&nbsp;',
+    locationPrefix: '\u00a0\u00a0',
   })
   nearestCheck.onclick = function () {
     nv1.setVolume(1, { isNearestInterpolation: this.checked })

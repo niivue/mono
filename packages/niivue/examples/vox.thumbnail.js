@@ -9,7 +9,7 @@ const nv1 = new NiiVue({
 bindCommonControls(nv1, {
   backend: webgpuCheck,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(document.getElementById('gl1'))
 await nv1.loadVolumes([{ url: '/volumes/mpld_asl.nii.gz' }])

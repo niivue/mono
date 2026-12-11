@@ -101,7 +101,7 @@ const nv1 = new NiiVue({
 bindCommonControls(nv1, {
   backend: webgpuCheck,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 nv1.addEventListener('dragRelease', (e) => handleDragRelease(e.detail))
 // A backend switch or context recovery replaces the canvas the lens listens

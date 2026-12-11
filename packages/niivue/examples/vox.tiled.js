@@ -47,8 +47,8 @@ let locationInfo = ''
 
 function renderFooter() {
   const sep = chunkInfo && locationInfo ? ' | ' : ''
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${chunkInfo}${sep}${locationInfo}`
+  document.getElementById('location').textContent =
+    `\u00a0\u00a0${chunkInfo}${sep}${locationInfo}`
 }
 
 function describeChunking() {

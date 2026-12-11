@@ -123,7 +123,7 @@ bindCommonControls(nv1, {
   backend: webgpuCheck,
   backgroundColor: colorBtn,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
 const volumeList = [{ url: '/volumes/mni152.nii.gz' }]

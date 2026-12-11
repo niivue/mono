@@ -87,7 +87,7 @@ const nv1 = new NiiVue({
   matcaps: { Cortex: cortex, Shiny: shiny },
   showRender: SHOW_RENDER.ALWAYS,
 })
-bindLocation(nv1, document.getElementById('location'), '&nbsp;&nbsp;')
+bindLocation(nv1, document.getElementById('location'), '\u00a0\u00a0')
 await nv1.attachToCanvas(gl1)
 
 const applyGradControls = bindGradOpacityControls(nv1, {

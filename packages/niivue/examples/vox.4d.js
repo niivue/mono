@@ -73,7 +73,7 @@ bindCommonControls(nv1, {
   sliceType,
   backgroundColor: colorBtn,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 nv1.addEventListener('frameChange', (e) =>
   handleFrameChange(e.detail.volume, e.detail.frame),

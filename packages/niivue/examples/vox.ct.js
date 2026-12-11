@@ -94,7 +94,7 @@ bindCommonControls(nv1, {
   backend: webgpuCheck,
   sliceType,
   location: document.getElementById('location'),
-  locationPrefix: '&nbsp;&nbsp;',
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
 // CT windows are tuned for Hounsfield units, so only they and gray apply.

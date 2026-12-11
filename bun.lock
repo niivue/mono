@@ -73,6 +73,7 @@
       "name": "demo-ext-tile",
       "dependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/geotiff-rs": "3.1.0-rc.0",
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-tile": "workspace:*",
@@ -146,6 +147,7 @@
         "@niivue/zarrita-rs": "0.7.5-rc.1",
       },
       "devDependencies": {
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@types/bun": "^1.4.0",
         "playwright": "1.64.1",
@@ -225,6 +227,7 @@
       },
       "devDependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@niivue/dev-tooling": "workspace:*",
         "@playwright/test": "1.64.1",

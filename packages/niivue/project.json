@@ -77,6 +77,7 @@
         "{projectRoot}/playwright.config.ts",
         "{projectRoot}/src/**/*",
         "{projectRoot}/examples/**/*",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/packages/dev-images/scripts/generate-tile-range-poc-fixture.ts",
         "typescript",

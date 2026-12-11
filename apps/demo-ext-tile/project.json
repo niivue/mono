@@ -24,6 +24,7 @@
         "{projectRoot}/scripts/**/*",
         "{projectRoot}/public/**/*",
         "{projectRoot}/*.html",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
         {
           "env": "VITE_BASE"
         },

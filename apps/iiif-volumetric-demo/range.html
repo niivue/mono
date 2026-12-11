@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Client Chunk Streaming Demo</title>
     <style>
+      @import '@niivue/demo-kit/styles/streaming-shell.css';
+
       :root {
         color-scheme: dark;
         font-family: ui-sans-serif, system-ui, sans-serif;
@@ -17,15 +19,6 @@
         --green: #9cdc85;
         --amber: #e2b85f;
         --red: #ef8f7b;
-      }
-
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        background: var(--bg);
-        color: var(--text);
-        overflow: hidden;
       }
 
       body {
@@ -42,13 +35,6 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 10px 14px;
-      }
-
-      header h1 {
-        margin: 0;
-        font-size: 0.95rem;
-        font-weight: 560;
-        white-space: nowrap;
       }
 
       header .control {
@@ -76,10 +62,6 @@
         width: 92px;
         padding: 3px 7px;
         font-family: ui-monospace, monospace;
-      }
-
-      header input[type='checkbox'] {
-        margin: 0 3px 0 0;
       }
 
       header button {
@@ -137,12 +119,6 @@
         box-shadow: 0 20px 60px rgba(0, 0, 0, 0.34);
       }
 
-      .hud .title {
-        color: var(--text);
-        font-weight: 700;
-        margin-bottom: 4px;
-      }
-
       .hud .row {
         display: flex;
         justify-content: space-between;
@@ -150,22 +126,6 @@
         border-top: 1px solid rgba(145, 160, 153, 0.14);
         padding-top: 3px;
         margin-top: 3px;
-      }
-
-      .hud .key {
-        color: var(--muted);
-      }
-
-      .hud .ok {
-        color: var(--green);
-      }
-
-      .hud .warn {
-        color: var(--amber);
-      }
-
-      .hud .bad {
-        color: var(--red);
       }
 
       .strip {
@@ -189,23 +149,6 @@
       .strip span.hit {
         background: var(--green);
         border-color: var(--green);
-      }
-
-      .fallback {
-        position: absolute;
-        inset: 0;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: #101412;
-        color: var(--muted);
-        text-align: center;
-        font-size: 0.9rem;
-      }
-
-      .fallback[aria-hidden='false'] {
-        display: flex;
       }
 
       @media (max-width: 900px) {

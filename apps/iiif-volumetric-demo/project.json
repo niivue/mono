@@ -21,6 +21,7 @@
         "{projectRoot}/vite.config.ts",
         "{projectRoot}/src/**/*",
         "{projectRoot}/*.html",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
         "{projectRoot}/*.css",
         {
           "env": "VITE_BASE"

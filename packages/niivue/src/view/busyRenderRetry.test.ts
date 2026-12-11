@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
+import { installCanvasGlobals } from '@/testing/viewMocks'
 
-globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
+installCanvasGlobals()
 const { default: NVViewGL } = await import('@/gl/NVViewGL')
 const { default: NVViewGPU } = await import('@/wgpu/NVViewGPU')
 

@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
 import type NVViewGL from '@/gl/NVViewGL'
-import type NiiVue from '@/NVControlBase'
+import {
+  fakeCanvas,
+  fakeViewCtrl,
+  installCanvasGlobals,
+} from '@/testing/viewMocks'
 import {
   getCanvasInstances,
   getCanvasViewport,
@@ -9,7 +13,7 @@ import {
 } from './canvasRegistry'
 import { singleBackendLifecycle } from './viewLifecycle'
 
-globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
+installCanvasGlobals()
 
 class FakeView {
   async init() {}
@@ -21,37 +25,8 @@ const { attachToCanvas, recreateView } = singleBackendLifecycle(
   FakeView as unknown as typeof NVViewGL,
 )
 
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-function fakeCanvas(attached = true): HTMLCanvasElement {
-  const parent = { replaceChild() {} }
-  const canvas = {
-    parentNode: attached ? parent : null,
-    style: {},
-    cloneNode: () => fakeCanvas(),
-    addEventListener() {},
-    removeEventListener() {},
-  }
-  return canvas as unknown as HTMLCanvasElement
-}
-
-function fakeCtrl(canvas: HTMLCanvasElement, bounds?: number[][]): NiiVue {
-  return {
-    canvas,
-    view: null,
-    opts: { isInteractionEnabled: false, bounds },
-    model: { clearAllGPUResources() {}, ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {},
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit() {},
-  } as unknown as NiiVue
-}
+const fakeCtrl = (canvas: HTMLCanvasElement, bounds?: number[][]) =>
+  fakeViewCtrl(canvas, { bounds })
 
 test('recreateView keeps the canvas viewport and registry', async () => {
   const viewport = { pan: [0.25, 0.1] as [number, number], zoom: 2 }
@@ -89,28 +64,25 @@ test('recreateView keeps the canvas viewport and registry', async () => {
 })
 
 test('recreateView restores the drawing and reports the view swap', async () => {
-  const ctrl = fakeCtrl(fakeCanvas())
   const events: string[] = []
   let refreshes = 0
-  Object.assign(ctrl, {
-    emit: (name: string) => events.push(name),
-    refreshDrawing: () => refreshes++,
+  const ctrl = fakeViewCtrl(fakeCanvas(), {
+    model: { drawingVolume: {} },
+    extra: {
+      emit: (name: string) => events.push(name),
+      refreshDrawing: () => refreshes++,
+    },
   })
-  Object.assign(ctrl.model, { drawingVolume: {} })
   await recreateView(ctrl)
   expect(refreshes).toBe(1)
   expect(events).toEqual(['viewDestroyed', 'viewAttached'])
 })
 
 test('attachToCanvas reports the attached view', async () => {
-  const canvas = Object.assign(
-    Object.create(HTMLCanvasElement.prototype),
-    fakeCanvas(),
-  ) as HTMLCanvasElement
-  const ctrl = fakeCtrl(canvas)
+  const canvas = fakeCanvas()
   const events: unknown[] = []
-  Object.assign(ctrl, {
-    emit: (...args: unknown[]) => events.push(args),
+  const ctrl = fakeViewCtrl(canvas, {
+    extra: { emit: (...args: unknown[]) => events.push(args) },
   })
   await attachToCanvas(ctrl, canvas)
   expect(events).toEqual([['viewAttached', { canvas, backend: 'webgl2' }]])
@@ -126,17 +98,18 @@ test('a failing thumbnail reload still finishes the rebuild', async () => {
     'webgl2',
     BadThumbnailView as unknown as typeof NVViewGL,
   )
-  const ctrl = fakeCtrl(fakeCanvas())
   const events: string[] = []
   let rebuilt = false
-  Object.assign(ctrl, {
-    emit: (name: string) => events.push(name),
-    _rebuildViewResources: async () => {
-      rebuilt = true
+  const ctrl = fakeViewCtrl(fakeCanvas(), {
+    opts: { thumbnail: 'bad.png' },
+    model: { ui: { isThumbnailVisible: true } },
+    extra: {
+      emit: (name: string) => events.push(name),
+      _rebuildViewResources: async () => {
+        rebuilt = true
+      },
     },
   })
-  Object.assign(ctrl.opts, { thumbnail: 'bad.png' })
-  Object.assign(ctrl.model.ui, { isThumbnailVisible: true })
   await lifecycle.recreateView(ctrl)
   expect(rebuilt).toBe(true)
   expect(events).toEqual(['viewDestroyed', 'viewAttached'])
@@ -148,8 +121,7 @@ test('WebGPU changes antialias per view, even on a shared canvas', async () => {
     FakeView as unknown as typeof NVViewGL,
   )
   const ctrlFor = (canvas: HTMLCanvasElement) => {
-    const ctrl = fakeCtrl(canvas)
-    ctrl.opts.isAntiAlias = false
+    const ctrl = fakeViewCtrl(canvas, { opts: { isAntiAlias: false } })
     Object.defineProperty(ctrl, 'isAntiAlias', {
       get: () => ctrl.opts.isAntiAlias,
     })
@@ -181,11 +153,9 @@ test('a failed attach leaves the canvas unregistered', async () => {
     FailingView as unknown as typeof NVViewGL,
   )
   // Not laid out, so the failure message has nothing to cover.
-  const canvas = Object.assign(
-    Object.create(HTMLCanvasElement.prototype),
-    fakeCanvas(),
-    { getBoundingClientRect: () => ({ width: 0, height: 0 }) },
-  ) as HTMLCanvasElement
+  const canvas = fakeCanvas({
+    extra: { getBoundingClientRect: () => ({ width: 0, height: 0 }) },
+  })
   const hadDocument = 'document' in globalThis
   globalThis.document ??= {
     createElement: () => ({ setAttribute() {}, style: {} }),

@@ -1,97 +1,26 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import type NiiVue from '@/NVControlBase'
 import {
-  getCanvasInstances,
-  getCanvasViewport,
-  registerCanvasInstance,
-  setCanvasViewport,
-} from './canvasRegistry'
+  fakeCanvas,
+  fakeViewCtrl,
+  installCanvasGlobals,
+  spyViewPrototypes,
+} from '@/testing/viewMocks'
+import { registerCanvasInstance } from './canvasRegistry'
 
-globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
+installCanvasGlobals()
 // Spy on the real view rather than mock.module, which would leak a stub into
 // every later test file in the same bun run.
 const { default: NVViewGL } = await import('@/gl/NVViewGL')
 const viewCanvases: unknown[] = []
-beforeEach(() => {
-  spyOn(NVViewGL.prototype, 'init').mockImplementation(async function (
-    this: InstanceType<typeof NVViewGL>,
-  ) {
-    viewCanvases.push(this.canvas)
-  })
-  spyOn(NVViewGL.prototype, 'resize').mockImplementation(() => {})
-  spyOn(NVViewGL.prototype, 'destroy').mockImplementation(() => {})
-})
+beforeEach(() => spyViewPrototypes(NVViewGL, undefined, viewCanvases))
 afterEach(() => mock.restore())
 const { attachToCanvas, recreateView, reinitializeView } = await import(
   './viewWebGL2'
 )
 
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-function fakeCanvas(attached = true): HTMLCanvasElement {
-  const parent = { replaceChild() {} }
-  // NVViewGL checks instanceof, so build on the real prototype.
-  return Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: attached ? parent : null,
-    style: {},
-    cloneNode: () => fakeCanvas(),
-    addEventListener() {},
-    removeEventListener() {},
-  }) as HTMLCanvasElement
-}
-
-function fakeCtrl(canvas: HTMLCanvasElement, bounds?: number[][]): NiiVue {
-  return {
-    canvas,
-    view: null,
-    opts: { isInteractionEnabled: false, bounds },
-    model: { clearAllGPUResources() {}, ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {},
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit() {},
-  } as unknown as NiiVue
-}
-
-test('recreateView keeps the canvas viewport and registry', async () => {
-  const viewport = { pan: [0.25, 0.1] as [number, number], zoom: 2 }
-  const shared = fakeCanvas()
-  const left = fakeCtrl(shared, [
-    [0, 0],
-    [0.5, 1],
-  ])
-  const right = fakeCtrl(shared, [
-    [0.5, 0],
-    [1, 1],
-  ])
-  registerCanvasInstance(left, shared)
-  registerCanvasInstance(right, shared)
-  setCanvasViewport(shared, viewport)
-  await recreateView(left)
-  expect(left.canvas).toBe(shared)
-  expect(getCanvasInstances(shared)).toEqual(new Set([left, right]))
-
-  const old = fakeCanvas()
-  const ctrl = fakeCtrl(old)
-  registerCanvasInstance(ctrl, old)
-  setCanvasViewport(old, viewport)
-  await recreateView(ctrl)
-  expect(ctrl.canvas).not.toBe(old)
-  expect(getCanvasViewport(ctrl.canvas)).toEqual(viewport)
-  expect(getCanvasInstances(ctrl.canvas)).toEqual(new Set([ctrl]))
-  expect(getCanvasInstances(old)).toBeNull()
-
-  // A detached canvas stays the caller's: they may attach it later.
-  const detached = fakeCanvas(false)
-  const lone = fakeCtrl(detached)
-  await recreateView(lone)
-  expect(lone.canvas).toBe(detached)
-})
+const fakeCtrl = (canvas: HTMLCanvasElement, bounds?: number[][]) =>
+  fakeViewCtrl(canvas, { bounds })
 
 test('recreateView keeps a full-frame canvas shared with a bounded sibling', async () => {
   const shared = fakeCanvas()
@@ -143,15 +72,15 @@ test('a failing thumbnail neither aborts attach nor a rebuild', async () => {
     new Error('thumbnail 404'),
   )
   const canvas = fakeCanvas()
-  const ctrl = fakeCtrl(canvas)
   let rebuilt = false
-  Object.assign(ctrl, {
-    emit() {},
-    _rebuildViewResources: async () => {
-      rebuilt = true
+  const ctrl = fakeViewCtrl(canvas, {
+    opts: { thumbnail: 'bad.png' },
+    extra: {
+      _rebuildViewResources: async () => {
+        rebuilt = true
+      },
     },
   })
-  ctrl.opts.thumbnail = 'bad.png'
   await attachToCanvas(ctrl, canvas)
   expect(ctrl.view).toBeInstanceOf(NVViewGL)
   expect(ctrl.model.ui.isThumbnailVisible).toBe(true)
@@ -161,9 +90,8 @@ test('a failing thumbnail neither aborts attach nor a rebuild', async () => {
 
 test('an antialias change clones a detached canvas', async () => {
   const detached = fakeCanvas(false)
-  const ctrl = fakeCtrl(detached)
-  ctrl.opts.isAntiAlias = false
   const attached: unknown[] = []
+  const ctrl = fakeViewCtrl(detached, { opts: { isAntiAlias: false } })
   ctrl.emit = ((name: string, detail?: { canvas?: unknown }) => {
     if (name === 'viewAttached') attached.push(detail?.canvas)
   }) as NiiVue['emit']

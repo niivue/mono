@@ -91,6 +91,43 @@ export function buildModulationParams(
   }
 }
 
+/** Resolve and validate a volume's modulator image, or null if unusable. */
+function resolveModulator(
+  volumes: NVImage[],
+  id: string,
+  requireRAS: boolean,
+): NVImage | null {
+  const mod = volumes.find((v) => v.id === id)
+  if (!mod?.img) return null
+  if (requireRAS && (!mod.dimsRAS || !mod.img2RASstep || !mod.img2RASstart))
+    return null
+  if (!getTypedArrayConstructor(mod.hdr.datatypeCode)) return null
+  return mod
+}
+
+/** Cache-key prefix covering every modulator field shared by RAS and native weight paths. */
+function modulationBaseKey(
+  mod: NVImage,
+  neg: { min: number; range: number } | null,
+): string {
+  const img = mod.img as NonNullable<NVImage['img']>
+  return [
+    mod.id,
+    objectId(img.buffer),
+    img.byteOffset,
+    img.byteLength,
+    mod._dataVersion ?? 0,
+    mod.hdr.datatypeCode,
+    mod.hdr.scl_slope,
+    mod.hdr.scl_inter,
+    mod.calMin,
+    mod.calMax,
+    neg?.min,
+    neg?.range,
+    mod.frame4D ?? 0,
+  ].join(':')
+}
+
 /** Fill RAS-order `result` for a two-sided modulator: negatives use the |value| window. */
 function magnitudeDataRAS(
   result: Float32Array,
@@ -110,20 +147,14 @@ function magnitudeDataRAS(
   const negRange = neg.range
   let rasIdx = 0
   for (let rz = 0; rz < dims[3]; rz++) {
+    const bz = frameOffset + start[0] + start[1] + start[2] + rz * step[2]
     for (let ry = 0; ry < dims[2]; ry++) {
-      for (let rx = 0; rx < dims[1]; rx++) {
-        const nativeIndex =
-          start[0] +
-          rx * step[0] +
-          start[1] +
-          ry * step[1] +
-          start[2] +
-          rz * step[2]
-        const scaled = (imgData[nativeIndex + frameOffset] ?? 0) * slope + inter
+      let s = bz + ry * step[1]
+      for (let rx = 0; rx < dims[1]; rx++, s += step[0]) {
+        const scaled = imgData[s] * slope + inter
         const w =
           scaled < 0 ? (-scaled - negMin) / negRange : (scaled - calMin) / range
-        result[rasIdx] = w > 0 ? (w > 1 ? 1 : w) : 0
-        rasIdx++
+        result[rasIdx++] = w > 0 ? (w > 1 ? 1 : w) : 0
       }
     }
   }
@@ -136,55 +167,30 @@ function magnitudeDataRAS(
  */
 export function computeModulationData(volumes: NVImage[]): void {
   for (const vol of volumes) {
-    if (!vol.modulationImage || !isRgbaTarget(vol)) {
+    const mod =
+      vol.modulationImage && isRgbaTarget(vol)
+        ? resolveModulator(volumes, vol.modulationImage, true)
+        : null
+    if (!mod) {
       vol._modulationData = null
       vol._modulationDataKey = undefined
       continue
     }
-    const mod = volumes.find((v) => v.id === vol.modulationImage)
-    if (!mod?.img || !mod.dimsRAS || !mod.img2RASstep || !mod.img2RASstart) {
-      vol._modulationData = null
-      vol._modulationDataKey = undefined
-      continue
-    }
-    const hdr = mod.hdr
-    const Ctor = getTypedArrayConstructor(hdr.datatypeCode)
-    if (!Ctor) {
-      vol._modulationData = null
-      vol._modulationDataKey = undefined
-      continue
-    }
+    const dims = mod.dimsRAS as number[]
+    const start = mod.img2RASstart as number[]
+    const step = mod.img2RASstep as number[]
     const neg = negativeWindow(mod)
     // Everything the loop below reads. An unchanged key keeps the array, so
     // caches keyed on its identity (rgbaTextureKey) are not invalidated on
     // every GPU update.
-    const key = [
-      mod.id,
-      objectId(mod.img.buffer),
-      mod.img.byteOffset,
-      mod.img.byteLength,
-      mod._dataVersion ?? 0,
-      hdr.datatypeCode,
-      mod.dimsRAS.join(','),
-      mod.img2RASstart.join(','),
-      mod.img2RASstep.join(','),
-      mod.nVox3D,
-      hdr.scl_slope,
-      hdr.scl_inter,
-      mod.calMin,
-      mod.calMax,
-      neg?.min,
-      neg?.range,
-      mod.frame4D ?? 0,
-    ].join(':')
+    const key = `${modulationBaseKey(mod, neg)}:${dims.join(',')}:${start.join(',')}:${step.join(',')}:${mod.nVox3D}`
     if (vol._modulationData && vol._modulationDataKey === key) continue
     vol._modulationDataKey = key
-    const imgData = mod.img
-    const dims = mod.dimsRAS
+    const imgData = mod.img as unknown as ArrayLike<number>
     const nVoxRAS = dims[1] * dims[2] * dims[3]
     const result = new Float32Array(nVoxRAS)
-    const slope = hdr.scl_slope
-    const inter = hdr.scl_inter
+    const slope = mod.hdr.scl_slope
+    const inter = mod.hdr.scl_inter
     const range = mod.calMax - mod.calMin
     // `!(range > 0)` also catches NaN windows (range<=0 alone would let NaN through).
     if (!(range > 0)) {
@@ -193,33 +199,25 @@ export function computeModulationData(volumes: NVImage[]): void {
       continue
     }
     const frameOffset = (mod.frame4D ?? 0) * mod.nVox3D
+    if (frameOffset < 0 || frameOffset + nVoxRAS > imgData.length) {
+      vol._modulationData = result
+      continue
+    }
     if (neg !== null) {
       magnitudeDataRAS(result, mod, frameOffset, range, neg)
       vol._modulationData = result
       continue
     }
-    const start = mod.img2RASstart
-    const step = mod.img2RASstep
+    const calMin = mod.calMin
     let rasIdx = 0
     for (let rz = 0; rz < dims[3]; rz++) {
+      const bz = frameOffset + start[0] + start[1] + start[2] + rz * step[2]
       for (let ry = 0; ry < dims[2]; ry++) {
-        for (let rx = 0; rx < dims[1]; rx++) {
-          const nativeIndex =
-            start[0] +
-            rx * step[0] +
-            start[1] +
-            ry * step[1] +
-            start[2] +
-            rz * step[2]
-          const raw =
-            (imgData as unknown as ArrayLike<number>)[
-              nativeIndex + frameOffset
-            ] ?? 0
-          const scaled = raw * slope + inter
-          const w = (scaled - mod.calMin) / range
+        let s = bz + ry * step[1]
+        for (let rx = 0; rx < dims[1]; rx++, s += step[0]) {
+          const w = (imgData[s] * slope + inter - calMin) / range
           // NaN voxel (common in processed float overlays) -> 0, not NaN.
-          result[rasIdx] = w > 0 ? (w > 1 ? 1 : w) : 0
-          rasIdx++
+          result[rasIdx++] = w > 0 ? (w > 1 ? 1 : w) : 0
         }
       }
     }
@@ -241,12 +239,22 @@ function magnitudeWeights(
 ): void {
   const negMin = neg.min
   const negRange = neg.range
-  for (let i = 0; i < weight.length; i++) {
-    const scaled = (imgData[i + frameOffset] ?? 0) * slope + inter
+  const validLen = Math.min(
+    weight.length,
+    Math.max(0, imgData.length - frameOffset),
+  )
+  for (let i = 0; i < validLen; i++) {
+    const scaled = imgData[i + frameOffset] * slope + inter
     const w =
       scaled < 0 ? (-scaled - negMin) / negRange : (scaled - calMin) / range
     const clamped = w > 0 ? (w > 1 ? 1 : w) : 0
     weight[i] = pow === 1 ? clamped : clamped ** pow
+  }
+  if (validLen < weight.length) {
+    const w =
+      inter < 0 ? (-inter - negMin) / negRange : (inter - calMin) / range
+    const clamped = w > 0 ? (w > 1 ? 1 : w) : 0
+    weight.fill(pow === 1 ? clamped : clamped ** pow, validLen)
   }
 }
 
@@ -270,69 +278,46 @@ export function computeModulationWeights(volumes: NVImage[]): void {
   for (const vol of volumes) {
     // RGB/RGBA (V1) targets use the CPU `_modulationData` path; label volumes'
     // colormap prepass returns before the modulation block — skip both here.
-    if (!vol.modulationImage || isRgbaTarget(vol) || isLabelTarget(vol)) {
+    const mod =
+      vol.modulationImage && !isRgbaTarget(vol) && !isLabelTarget(vol)
+        ? resolveModulator(volumes, vol.modulationImage, false)
+        : null
+    if (!mod) {
       vol._modulationWeight = null
       vol._modulationWeightKey = undefined
       continue
     }
-    const mod = volumes.find((v) => v.id === vol.modulationImage)
-    if (!mod?.img) {
-      vol._modulationWeight = null
-      vol._modulationWeightKey = undefined
-      continue
-    }
-    const hdr = mod.hdr
     const pow = Math.max(1, Math.abs(vol.modulateAlpha ?? 0))
     const neg = negativeWindow(mod)
-    // Key on the modulator's data identity (buffer + offset, not just length,
-    // plus the in-place edit counter), datatype, native dims, scaling, frame, window, and exponent — so a
-    // swapped/rescaled/re-windowed modulator invalidates the cached weight and
-    // the GPU texture (whose modKey derives from this key). See audit P2.
-    const key = [
-      mod.id,
-      objectId(mod.img.buffer),
-      mod.img.byteOffset,
-      mod.img.byteLength,
-      mod._dataVersion ?? 0,
-      hdr.datatypeCode,
-      mod.dims[1],
-      mod.dims[2],
-      mod.dims[3],
-      hdr.scl_slope,
-      hdr.scl_inter,
-      mod.calMin,
-      mod.calMax,
-      neg?.min,
-      neg?.range,
-      mod.frame4D ?? 0,
-      pow,
-    ].join(':')
-    if (vol._modulationWeight && vol._modulationWeightKey === key) {
-      continue
-    }
-    const Ctor = getTypedArrayConstructor(hdr.datatypeCode)
-    if (!Ctor) {
-      vol._modulationWeight = null
-      vol._modulationWeightKey = undefined
-      continue
-    }
+    // Key on the modulator's data identity, dims, scaling, frame, window, and exponent.
+    const key = `${modulationBaseKey(mod, neg)}:${mod.dims[1]}:${mod.dims[2]}:${mod.dims[3]}:${pow}`
+    if (vol._modulationWeight && vol._modulationWeightKey === key) continue
     const imgData = mod.img as unknown as ArrayLike<number>
     const nVox3D = mod.nVox3D
     const frameOffset = (mod.frame4D ?? 0) * nVox3D
-    const slope = hdr.scl_slope
-    const inter = hdr.scl_inter
+    const slope = mod.hdr.scl_slope
+    const inter = mod.hdr.scl_inter
     const range = mod.calMax - mod.calMin
     const weight = new Float32Array(nVox3D)
     // `!(range > 0)` also catches NaN windows (range<=0 alone would let NaN through).
     if (!(range > 0)) {
       weight.fill(1)
     } else if (neg === null) {
-      for (let i = 0; i < nVox3D; i++) {
-        const scaled = (imgData[i + frameOffset] ?? 0) * slope + inter
+      const calMin = mod.calMin
+      const validLen = Math.min(
+        nVox3D,
+        Math.max(0, imgData.length - frameOffset),
+      )
+      for (let i = 0; i < validLen; i++) {
         // NaN voxel (common in processed float overlays) -> 0, not NaN.
-        const w = (scaled - mod.calMin) / range
+        const w = (imgData[i + frameOffset] * slope + inter - calMin) / range
         const clamped = w > 0 ? (w > 1 ? 1 : w) : 0
         weight[i] = pow === 1 ? clamped : clamped ** pow
+      }
+      if (validLen < nVox3D) {
+        const w = (inter - calMin) / range
+        const clamped = w > 0 ? (w > 1 ? 1 : w) : 0
+        weight.fill(pow === 1 ? clamped : clamped ** pow, validLen)
       }
     } else {
       magnitudeWeights(

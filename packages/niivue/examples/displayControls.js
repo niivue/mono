@@ -65,7 +65,7 @@ export const CLIP_PLANE_PRESETS = [
   ],
 ]
 
-export function bindClipPresets(nv, selectEl, presets = CLIP_PLANE_PRESETS) {
+function bindClipPresets(nv, selectEl, presets = CLIP_PLANE_PRESETS) {
   selectEl.onchange = () => {
     const index = parseInt(selectEl.value, 10)
     nv.setClipPlanes(presets[index] ?? presets[0])
@@ -74,7 +74,7 @@ export function bindClipPresets(nv, selectEl, presets = CLIP_PLANE_PRESETS) {
 
 const CLIP_ALPHAS = [0.0, 0.3, -0.2]
 
-export function bindClipPlaneColor(nv, selectEl, alphas = CLIP_ALPHAS) {
+function bindClipPlaneColor(nv, selectEl, alphas = CLIP_ALPHAS) {
   selectEl.onchange = () => {
     const clr = nv.clipPlaneColor
     const alpha = alphas[selectEl.selectedIndex]
@@ -83,7 +83,7 @@ export function bindClipPlaneColor(nv, selectEl, alphas = CLIP_ALPHAS) {
   }
 }
 
-export function bindBackgroundColor(nv, inputEl) {
+function bindBackgroundColor(nv, inputEl) {
   inputEl.oninput = () => {
     const hex = inputEl.value
     const r = parseInt(hex.slice(1, 3), 16) / 255
@@ -93,7 +93,7 @@ export function bindBackgroundColor(nv, inputEl) {
   }
 }
 
-export function bindBackendToggle(nv, checkEl) {
+function bindBackendToggle(nv, checkEl) {
   checkEl.onchange = async () => {
     await nv.reinitializeView({
       backend: checkEl.checked ? 'webgpu' : 'webgl2',
@@ -102,7 +102,7 @@ export function bindBackendToggle(nv, checkEl) {
   }
 }
 
-export function bindSliceType(nv, selectEl) {
+function bindSliceType(nv, selectEl) {
   selectEl.onchange = () => {
     nv.sliceType = parseInt(selectEl.value, 10)
   }

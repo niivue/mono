@@ -15,7 +15,7 @@ export function getName(
  * ignore it, and cross-origin servers must send `Access-Control-Allow-Origin`
  * (standard for CDNs and `raw.githubusercontent.com`).
  */
-export function applyCORS(img: HTMLImageElement): void {
+function applyCORS(img: HTMLImageElement): void {
   img.crossOrigin = 'anonymous'
 }
 

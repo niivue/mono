@@ -5,7 +5,7 @@ import type {
   VectorAnnotation,
 } from '@/NVTypes'
 
-export const DEFAULT_ANNOTATION_STYLE: AnnotationStyle = {
+const DEFAULT_ANNOTATION_STYLE: AnnotationStyle = {
   fillColor: [1, 0, 0, 0.3],
   strokeColor: [1, 0, 0, 1],
   strokeWidth: 2,

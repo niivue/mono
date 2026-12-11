@@ -45,7 +45,7 @@ export function getCylinderIndices(): Uint32Array {
  */
 export const MAX_CROSSHAIR_TILES = 16
 
-export function buildVertexData(
+function buildVertexData(
   start: vec3,
   end: vec3,
   radius: number,

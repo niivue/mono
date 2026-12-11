@@ -69,7 +69,7 @@ const LABEL: Record<SingleBackend, string> = {
  * Load the optional thumbnail without letting a bad image abort attach or
  * rebuild: a rejection there would skip handlers and leave a dead view.
  */
-export async function loadThumbnailSafely(
+async function loadThumbnailSafely(
   view: { loadThumbnail: (url: string) => Promise<void> },
   url: string,
 ): Promise<void> {

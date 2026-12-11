@@ -71,13 +71,3 @@ export const BROWSER_HELPERS_INSTALL = `
     },
   }
 `
-
-/** Skip the current Playwright test when a browser evaluation reports `{ skip }`. */
-export function skipIfUnavailable(
-  result: { skip?: string } | null | undefined,
-  testObj: { skip: (condition: boolean, description?: string) => void },
-): boolean {
-  if (!result?.skip) return false
-  testObj.skip(true, result.skip)
-  return true
-}

@@ -76,7 +76,6 @@
         "scripts/fetch-openslide-dicom.ts",
         "bench/build-report.ts",
         "bench/compare-bench.ts",
-        "benchmarks/diff-runs.mjs",
         "benchmarks/pen-bench.ts"
       ],
       // The trailing ! marks production patterns; test exclusions apply only there.

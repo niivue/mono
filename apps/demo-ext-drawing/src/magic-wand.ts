@@ -2,15 +2,16 @@
  * Example: Magic Wand (click-to-segment) using @niivue/nv-ext-drawing
  * and the NiiVue extension context.
  *
- * Default backend is SharedArrayBuffer (no copy to or from the worker). It
- * needs a cross-origin isolated page (COOP/COEP headers): the dev server
- * sends them, GitHub Pages cannot, so there the demo uses the transfer-based
- * Web Worker. Check "Transfer" to use that worker anyway.
+ * A wand that "2D only" or "Max dist" bounds runs `magicWandRegion` on the
+ * transfer-based Web Worker: only the box the wand can reach is copied to the
+ * worker and written back with `ctx.drawing.updateRegion`, so a preview costs
+ * the same on a volume of any size.
  *
- * The transfer worker runs `magicWandRegion`: only the box the wand can reach
- * (set by "2D only" and "Max dist") is copied to the worker and written back
- * with `ctx.drawing.updateRegion`, so a preview costs the same on a volume of
- * any size.
+ * An unbounded 3D wand can reach the whole volume, so it uses SharedArrayBuffer
+ * (no copy to or from the worker). That needs a cross-origin isolated page
+ * (COOP/COEP headers): the dev server sends them, GitHub Pages cannot, so
+ * there the demo uses the transfer worker. Check "Transfer only" to use that
+ * worker anyway.
  *
  * All coordinate picking is handled by the extension context's
  * slicePointerMove / slicePointerUp events — no manual hit-testing.
@@ -78,9 +79,7 @@ modeSelect.onchange = () => {
   if (isWand) {
     snapshotCommitted()
     // The shared worker still holds the drawing from before any pen strokes.
-    if (wandShared && committedBitmap)
-      wandShared.updateCommitted(committedBitmap)
-    initSharedIfNeeded()
+    sharedStale = true
   }
   status.textContent = isWand
     ? 'Magic Wand mode \u2014 hover to preview, click to apply.'
@@ -141,8 +140,7 @@ undoBtn.onclick = () => {
   drawnPreview = shownPreview = null
   ctx.drawUndo()
   snapshotCommitted()
-  if (wandShared && committedBitmap) wandShared.updateCommitted(committedBitmap)
-  sharedStale = false
+  sharedStale = true
   status.textContent = 'Undone.'
 }
 
@@ -180,8 +178,8 @@ type Preview = Uint8Array | MagicWandRegion
 // commits only what the user has seen.
 let drawnPreview: Preview | null = null
 let shownPreview: Preview | null = null
-// Region fills patch committedBitmap in place; the shared worker's copy of it
-// is brought up to date when that worker is next used.
+// Raised when committedBitmap changes without the shared worker: its copy is
+// brought up to date when that worker is next used.
 let sharedStale = false
 // Applied fills run one at a time, each from the fill before it.
 let fillQueue = Promise.resolve()
@@ -213,7 +211,7 @@ function commitRegion({ box, voxels }: MagicWandRegion) {
 }
 
 // ---------------------------------------------------------------------------
-// SharedArrayBuffer — default backend (initialized eagerly on wand mode)
+// SharedArrayBuffer — for an unbounded 3D wand (initialized on first use)
 // ---------------------------------------------------------------------------
 
 let wandShared: MagicWandShared | null = null
@@ -221,13 +219,6 @@ let sharedReady = false
 
 async function initSharedIfNeeded() {
   if (wandShared) return
-  if (typeof SharedArrayBuffer === 'undefined') {
-    status.textContent =
-      'Zero-copy needs a cross-origin isolated page (COOP/COEP headers); using the transfer worker.'
-    useTransferCb.checked = true
-    useTransferCb.disabled = true
-    return
-  }
   const dr = ctx.drawing
   const bg = ctx.backgroundVolume
   if (!dr || !bg?.imgRAS) return
@@ -244,13 +235,25 @@ async function initSharedIfNeeded() {
     dr.voxelSizeMM,
   )
 
-  await wandShared.ready
+  sharedStale = false // a fill committed while it starts raises this again
+  const created = wandShared
+  await created.ready
+  if (wandShared !== created) return // cleared while starting
   sharedReady = true
   status.textContent = 'Ready \u2014 hover to preview, click to apply.'
 }
 
-// Initialize shared worker immediately (wand mode is the default)
-initSharedIfNeeded()
+if (typeof SharedArrayBuffer === 'undefined') {
+  // Not a cross-origin isolated page: the transfer worker does every fill.
+  useTransferCb.checked = true
+  useTransferCb.disabled = true
+}
+status.textContent = 'Ready \u2014 hover to preview, click to apply.'
+
+/** Whether "2D only" or "Max dist" keeps the wand within a box around its seed. */
+function wandIsBounded(): boolean {
+  return is2DCb.checked || maxDistInput.value.trim() !== ''
+}
 
 // --- Helpers ---
 
@@ -316,7 +319,7 @@ function formatStatus(
 // Preview on slicePointerMove
 // ---------------------------------------------------------------------------
 
-// --- SharedArrayBuffer (zero-copy, default) ---
+// --- SharedArrayBuffer (zero-copy): the whole volume ---
 
 async function runPreviewShared(
   seed: [number, number, number],
@@ -349,9 +352,11 @@ function showPreview(preview: Preview, text: string, requestedAt: number) {
   if (preview instanceof Uint8Array) {
     dr.update(preview)
   } else {
-    // Take the preview before this one out of its box, then put this one in:
-    // both land in the same frame.
-    if (drawnPreview && !(drawnPreview instanceof Uint8Array)) {
+    // Take the preview before this one out, then put this one in: both land
+    // in the same frame.
+    if (drawnPreview instanceof Uint8Array) {
+      if (committedBitmap) dr.update(committedBitmap)
+    } else if (drawnPreview) {
       dr.updateRegion(drawnPreview.box, drawnPreview.before)
     }
     dr.updateRegion(preview.box, preview.voxels)
@@ -367,7 +372,7 @@ function showPreview(preview: Preview, text: string, requestedAt: number) {
   })
 }
 
-// --- Transfer-based worker (fallback): the wand's box only ---
+// --- Transfer-based worker: the wand's box only ---
 
 async function runPreviewWorker(
   seed: [number, number, number],
@@ -413,7 +418,11 @@ ctx.on('slicePointerMove', (e: CustomEvent<SlicePointerDetail>) => {
   const seed = e.detail.voxel as [number, number, number]
   const sliceType = e.detail.sliceType
 
-  if (!useTransferCb.checked && sharedReady) {
+  // A bounded wand fills its box on the transfer worker. An unbounded one can
+  // reach the whole volume, where the shared worker saves the copies.
+  const wantsShared = !useTransferCb.checked && !wandIsBounded()
+  if (wantsShared) initSharedIfNeeded()
+  if (wantsShared && sharedReady) {
     runPreviewShared(seed, sliceType)
   } else {
     runPreviewWorker(seed, sliceType)

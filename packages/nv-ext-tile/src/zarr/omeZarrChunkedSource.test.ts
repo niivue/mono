@@ -1,46 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import { ByteLru } from '@niivue/niivue'
 import * as zarr from '@niivue/zarrita-rs/inline'
+import {
+  jsonBytes,
+  makeXyzStore,
+  tczyxVoxels,
+  ZYX_AXES,
+  zarray,
+  zattrs,
+} from '../testing/zarr'
 import { omeZarrChunkedSource } from './omeZarrChunkedSource'
 import { openOmeZarr } from './omeZarrLoader'
-
-function jsonBytes(value: unknown): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(value))
-}
-
-function zarray(shape: number[], chunks: number[], dtype: string): Uint8Array {
-  return jsonBytes({
-    zarr_format: 2,
-    shape,
-    chunks,
-    dtype,
-    compressor: null,
-    fill_value: 0,
-    order: 'C',
-    filters: null,
-  })
-}
-
-function zattrs(axes: unknown[], scales: number[][]): Uint8Array {
-  return jsonBytes({
-    multiscales: [
-      {
-        version: '0.4',
-        axes,
-        datasets: scales.map((scale, index) => ({
-          path: String(index),
-          coordinateTransformations: [{ type: 'scale', scale }],
-        })),
-      },
-    ],
-  })
-}
-
-const ZYX_AXES = [
-  { name: 'z', type: 'space', unit: 'micrometer' },
-  { name: 'y', type: 'space', unit: 'micrometer' },
-  { name: 'x', type: 'space', unit: 'micrometer' },
-]
 
 /**
  * A 3D zyx store, z=4 y=3 x=4 uint16 in 2x2x2 chunks (edge chunks padded, as
@@ -52,7 +22,7 @@ function makeChunkedZyxStore(): Map<string, Uint8Array> {
   const store = new Map<string, Uint8Array>()
   store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
   store.set('/.zattrs', zattrs(ZYX_AXES, [[2, 0.5, 0.5]]))
-  store.set('/0/.zarray', zarray([4, 3, 4], [2, 2, 2], '<u2'))
+  store.set('/0/.zarray', zarray([4, 3, 4], '<u2', [2, 2, 2]))
   for (let cz = 0; cz < 2; cz++) {
     for (let cy = 0; cy < 2; cy++) {
       for (let cx = 0; cx < 2; cx++) {
@@ -91,58 +61,14 @@ function makeTczyxStore(): Map<string, Uint8Array> {
       ],
     ),
   )
-  const fine = new Uint16Array(2 * 2 * 2 * 3 * 4)
-  let i = 0
-  for (let t = 0; t < 2; t++) {
-    for (let c = 0; c < 2; c++) {
-      for (let z = 0; z < 2; z++) {
-        for (let y = 0; y < 3; y++) {
-          for (let x = 0; x < 4; x++) {
-            fine[i] = t * 10000 + c * 1000 + z * 100 + y * 10 + x
-            i += 1
-          }
-        }
-      }
-    }
-  }
-  store.set('/0/.zarray', zarray([2, 2, 2, 3, 4], [2, 2, 2, 3, 4], '<u2'))
+  const fine = tczyxVoxels()
+  store.set('/0/.zarray', zarray([2, 2, 2, 3, 4], '<u2'))
   store.set('/0/0.0.0.0.0', new Uint8Array(fine.buffer))
-  store.set('/1/.zarray', zarray([2, 2, 2, 2, 2], [2, 2, 2, 2, 2], '<u2'))
+  store.set('/1/.zarray', zarray([2, 2, 2, 2, 2], '<u2'))
   store.set(
     '/1/0.0.0.0.0',
     new Uint8Array(new Uint16Array(2 * 2 * 2 * 2 * 2).buffer),
   )
-  return store
-}
-
-/** A 3D store whose axes are declared x, y, z, the Human Organ Atlas way. */
-function makeXyzStore(): Map<string, Uint8Array> {
-  const store = new Map<string, Uint8Array>()
-  store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
-  store.set(
-    '/.zattrs',
-    zattrs(
-      [
-        { name: 'x', type: 'space', unit: 'micrometer' },
-        { name: 'y', type: 'space', unit: 'micrometer' },
-        { name: 'z', type: 'space', unit: 'micrometer' },
-      ],
-      [[1, 1, 1]],
-    ),
-  )
-  // C order over declared (x, y, z): z varies fastest in storage.
-  const data = new Uint16Array(2 * 3 * 4)
-  let i = 0
-  for (let x = 0; x < 2; x++) {
-    for (let y = 0; y < 3; y++) {
-      for (let z = 0; z < 4; z++) {
-        data[i] = x * 100 + y * 10 + z
-        i += 1
-      }
-    }
-  }
-  store.set('/0/.zarray', zarray([2, 3, 4], [2, 3, 4], '<u2'))
-  store.set('/0/0.0.0', new Uint8Array(data.buffer))
   return store
 }
 
@@ -340,7 +266,7 @@ describe('omeZarrChunkedSource', () => {
         [[1, 1]],
       ),
     )
-    coronal.set('/0/.zarray', zarray([2, 2], [2, 2], '<u2'))
+    coronal.set('/0/.zarray', zarray([2, 2], '<u2'))
     coronal.set('/0/0.0', new Uint8Array(new Uint16Array([1, 2, 3, 4]).buffer))
     const slab = omeZarrChunkedSource(await openOmeZarr(coronal))
     expect(slab.levels[0].shape).toEqual([2, 1, 2])
@@ -427,7 +353,7 @@ describe('omeZarrChunkedSource', () => {
       data[i] =
         Math.floor(i / 12) * 100 + (Math.floor(i / 4) % 3) * 10 + (i % 4)
     }
-    store.set('/0/.zarray', zarray([2, 3, 4], [2, 3, 4], '<u2'))
+    store.set('/0/.zarray', zarray([2, 3, 4], '<u2'))
     store.set('/0/0.0.0', new Uint8Array(data.buffer))
 
     const opened = await openOmeZarr(store)
@@ -492,7 +418,7 @@ describe('omeZarrChunkedSource', () => {
 
   test('rejects a pyramid whose levels disagree on dtype', async () => {
     const store = makeTczyxStore()
-    store.set('/1/.zarray', zarray([2, 2, 2, 2, 2], [2, 2, 2, 2, 2], '<u1'))
+    store.set('/1/.zarray', zarray([2, 2, 2, 2, 2], '<u1'))
     const opened = await openOmeZarr(store)
     expect(() => omeZarrChunkedSource(opened)).toThrow('mixed level dtypes')
   })

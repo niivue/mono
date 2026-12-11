@@ -3,6 +3,7 @@ import type { NVSlideTileManifest } from '@niivue/niivue'
 import { type DicomJsonSlide, indexDicomWsiMetadata } from './dicomJson'
 import { DicomWebWsiSource } from './dicomWebWsiSource'
 import { parseMultipartRelated } from './multipart'
+import { firstTile } from './testing/dicom'
 
 const DIR = `${import.meta.dir}/../fixtures/dicom-wsi`
 const SERIES = 'https://pacs.test/dicomweb/studies/1.2.3.1/series/1.2.3.2'
@@ -77,13 +78,6 @@ const part = (bytes: Uint8Array) =>
     headers: { 'content-type': 'multipart/related; boundary=B0UND' },
   })
 
-const firstTile = (s: DicomWebWsiSource) => {
-  const level = s.manifest.levels[0]
-  const tile = level?.tiles.find((t): t is NVSlideTileManifest => !!t)
-  if (!level || !tile) throw new Error('no tile')
-  return { level, tile }
-}
-
 describe('DicomWebWsiSource', () => {
   test('fetches each tile by WADO-RS frame URL with auth read per request', async () => {
     serve(() => part(JPEG))
@@ -94,7 +88,7 @@ describe('DicomWebWsiSource', () => {
     })
     expect(calls).toEqual([]) // the syntax is indexed: no probe
     expect(s.manifest.levels[0]?.codec).toBe('image/jpeg')
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     token = 'b'
     await s.fetchTileBytes(level, tile, '')
@@ -134,7 +128,7 @@ describe('DicomWebWsiSource', () => {
     const s = await DicomWebWsiSource.open(slide, {
       seriesUrl: `${SERIES}//?t=1`,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     await s.fetchTileBytes(level, tile, '')
     await s.fetchIccProfile()
     expect(calls.map((c) => c.url)).toEqual([
@@ -173,7 +167,7 @@ describe('DicomWebWsiSource', () => {
       o['00280011'] = { vr: 'US', Value: [15] }
     })
     const s = await DicomWebWsiSource.open(slide, { seriesUrl: SERIES })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(level.codec).toBe('raw-gray')
     const pixels = new Uint8Array(15 * 15).fill(7)
     const padded = new Uint8Array(pixels.length + 1)
@@ -236,7 +230,7 @@ describe('DicomWebWsiSource', () => {
     ])
     expect(s.manifest.levels[0]?.codec).toBe('image/jpeg')
     serve(() => part(JPEG))
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     expect(calls[2]?.headers.Accept).toBe(
       'multipart/related; type="image/jpeg"; transfer-syntax=1.2.840.10008.1.2.4.50',
@@ -253,7 +247,7 @@ describe('DicomWebWsiSource', () => {
         ? new Response('no', { status: 406 })
         : part(JPEG),
     )
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     expect(calls.slice(2).map((c) => c.headers.Accept)).toEqual([
@@ -287,7 +281,7 @@ describe('DicomWebWsiSource', () => {
       })
       return new Response('no', { status: 406 })
     }) as typeof fetch
-    const { level } = firstTile(s)
+    const { level } = firstTile(s.manifest)
     const [a, b] = level.tiles.filter((t): t is NVSlideTileManifest => !!t)
     if (!a || !b) throw new Error('need two tiles')
     const before = calls.length
@@ -312,7 +306,7 @@ describe('DicomWebWsiSource', () => {
         ? new Response('no', { status: 406 })
         : part(JPEG),
     )
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(await s.fetchTileBytes(level, tile, '')).toEqual(JPEG)
     // Another level stored as .51: it still names its own syntax.
     level.transferSyntaxUid = '1.2.840.10008.1.2.4.51'
@@ -363,7 +357,7 @@ describe('DicomWebWsiSource', () => {
     const s = await DicomWebWsiSource.open(await slideOf('mono12'), {
       seriesUrl: SERIES,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     expect(level.codec).toBe('image/jls')
     await expect(s.fetchTileBytes(level, tile, '')).rejects.toThrow(
       'transcoded',
@@ -374,7 +368,7 @@ describe('DicomWebWsiSource', () => {
     const s = await DicomWebWsiSource.open(await slideOf('bot'), {
       seriesUrl: SERIES,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     const mb = new Uint8Array(1 << 20)
     let sent = 0
     serve(
@@ -397,7 +391,7 @@ describe('DicomWebWsiSource', () => {
     const s = await DicomWebWsiSource.open(await slideOf('bot'), {
       seriesUrl: SERIES,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     let cancelled = 0
     const body = () =>
       new ReadableStream({
@@ -416,7 +410,7 @@ describe('DicomWebWsiSource', () => {
     const s = await DicomWebWsiSource.open(await slideOf('bot'), {
       seriesUrl: SERIES,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     const ac = new AbortController()
     ac.abort()
     await expect(s.fetchTileBytes(level, tile, '', ac.signal)).rejects.toThrow()
@@ -473,7 +467,7 @@ describe('DicomWebWsiSource', () => {
         seriesUrl: '/dicomweb/s?t=1',
         fetch: authed(() => 'a'),
       })
-      const { level, tile } = firstTile(s)
+      const { level, tile } = firstTile(s.manifest)
       await s.fetchTileBytes(level, tile, '')
       await s.fetchIccProfile()
     } finally {
@@ -560,7 +554,7 @@ describe('DicomWebWsiSource options and lifetime', () => {
       await slideOf('bot', crossOriginIcc),
       { seriesUrl: SERIES, fetch: custom },
     )
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     await s.fetchTileBytes(level, tile, '')
     await s.fetchIccProfile()
     expect(mine).toEqual([`${SERIES}/instances/1.2.3.10/frames/${tile.frame}`])
@@ -602,7 +596,7 @@ describe('DicomWebWsiSource options and lifetime', () => {
     const s = await DicomWebWsiSource.open(await slideOf('bot'), {
       seriesUrl: SERIES,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     const read = s.fetchTileBytes(level, tile, '')
     await begun
     s.dispose()
@@ -626,7 +620,7 @@ describe('DicomWebWsiSource options and lifetime', () => {
       seriesUrl: SERIES,
       fetch: custom,
     })
-    const { level, tile } = firstTile(s)
+    const { level, tile } = firstTile(s.manifest)
     calls = 0
     s.dispose()
     await expect(s.fetchTileBytes(level, tile, '')).rejects.toMatchObject({

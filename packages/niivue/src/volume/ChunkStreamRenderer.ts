@@ -1201,8 +1201,19 @@ export abstract class ChunkStreamRenderer<
    * volume reload.
    */
   rebakeChunkedOverlays(): void {
-    for (const entry of this._combinedOverlayEntries) entry.manager.destroy()
-    this._activeOverlayChunked?.manager.destroy()
+    // Every cache of the old output goes: remap (unlike destroy) bumps the
+    // generation so an upload in flight is discarded, outstanding reads are
+    // cancelled, and the decoded tier is consulted before the chunkSource.
+    for (const entry of [
+      ...this._combinedOverlayEntries,
+      this._activeOverlayChunked,
+    ]) {
+      if (!entry) continue
+      const n = entry.plan.chunks.length
+      entry.manager.remap(new Map(), n)
+      for (let i = 0; i < n; i++) entry.uploader.cancelChunk(i)
+      entry.decoded.clear()
+    }
     this._invalidateBindGroupCache()
   }
 

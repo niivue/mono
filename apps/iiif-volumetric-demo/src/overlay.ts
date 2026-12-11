@@ -83,13 +83,12 @@ const els = {
 const warmOpacity = (): number => Number(els.opacityWarm.value)
 const coolOpacity = (): number => Number(els.opacityCool.value)
 
-// The currently-loaded streamed overlay's per-brick cache and how its opacity is
-// applied, so an opacity change can re-bake in place (nv.rebakeChunkedOverlays())
-// instead of reloading the whole volume. 'scalar': opacity is baked by niivue from
-// vol.opacity at orient time. 'rgba': opacity is baked into alpha by the chunkSource
-// below, so its cache must be cleared to force a re-bake. null in the resliced mode
+// How the currently-loaded streamed overlay applies opacity, so an opacity change
+// can re-bake in place (nv.rebakeChunkedOverlays()) instead of reloading the whole
+// volume. 'scalar': opacity is baked by niivue from vol.opacity at orient time.
+// 'rgba': opacity is baked into alpha by the chunkSource below, which the re-bake
+// calls again (it drops niivue's decoded bricks too). null in the resliced mode
 // (two real stacked overlays, opacity is live-settable via setVolume).
-let streamedOverlayCache: Map<number, Promise<Uint8Array>> | null = null
 let streamedOverlayKind: 'scalar' | 'rgba' | null = null
 
 let nv: NiiVue | null = null
@@ -256,21 +255,18 @@ function createBackground(
   win: { min: number; max: number },
 ): NVImage {
   const dt = niftiDatatype(v.dtype)
-  const cache = new Map<number, Promise<Uint8Array>>()
   const chunkSource: VolumeChunkSource = (request) => {
-    const hit = cache.get(request.chunkIndex)
-    if (hit) return hit
     fetched.add(request.chunkIndex)
     const next = fetchRawChunk(
       v.id,
       lvl.level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     ).then((buf) => {
       renderHud()
       return buf
     })
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }
@@ -427,17 +423,14 @@ function createStreamedStatOverlay(
   baseUrlKey?: string,
 ): NVImage {
   const srcBpv = bytesPerVoxelForDtype(v.dtype)
-  const cache = new Map<number, Promise<Uint8Array>>()
   // Re-bake driven by niivue from vol.opacity (the z-score bricks are opacity-free).
-  streamedOverlayCache = cache
   streamedOverlayKind = 'scalar'
   const chunkSource: VolumeChunkSource = (request) => {
-    const hit = cache.get(request.chunkIndex)
-    if (hit) return hit
     overlayFetched.add(request.chunkIndex)
-    const td = request.desc.texDims
+    const { desc, signal } = request
+    const td = desc.texDims
     const n = td[0] * td[1] * td[2]
-    const next = fetchRawChunk(v.id, lvl.level, request.desc, srcBpv).then(
+    const next = fetchRawChunk(v.id, lvl.level, desc, srcBpv, signal).then(
       (raw) => {
         const s = decodeScalarChunk(raw, v.dtype, n)
         const z = new Float32Array(n)
@@ -449,7 +442,6 @@ function createStreamedStatOverlay(
         return new Uint8Array(z.buffer)
       },
     )
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }
@@ -486,19 +478,16 @@ function createRgbaCombinedOverlay(
   stats: { mean: number; std: number },
 ): NVImage {
   const srcBpv = bytesPerVoxelForDtype(v.dtype)
-  const cache = new Map<number, Promise<Uint8Array>>()
   // The two tones are baked into one streamed RGBA layer, so the two sliders set
   // each tone's alpha directly. Opacity is read live per (re-)bake; an opacity
-  // change clears this cache and re-streams the affected frustum bricks.
-  streamedOverlayCache = cache
+  // change re-streams the affected frustum bricks.
   streamedOverlayKind = 'rgba'
   const chunkSource: VolumeChunkSource = (request) => {
-    const hit = cache.get(request.chunkIndex)
-    if (hit) return hit
     overlayFetched.add(request.chunkIndex)
-    const td = request.desc.texDims
+    const { desc, signal } = request
+    const td = desc.texDims
     const n = td[0] * td[1] * td[2]
-    const next = fetchRawChunk(v.id, lvl.level, request.desc, srcBpv).then(
+    const next = fetchRawChunk(v.id, lvl.level, desc, srcBpv, signal).then(
       (raw) => {
         const opWarm = warmOpacity()
         const opCool = coolOpacity()
@@ -538,7 +527,6 @@ function createRgbaCombinedOverlay(
         return rgba
       },
     )
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }
@@ -634,7 +622,6 @@ async function loadAllImpl(v: VolumeApiEntry): Promise<void> {
   fetched = new Set()
   overlayFetched = new Set()
   // Reset streamed-overlay re-bake state; the create* helpers set it when streamed.
-  streamedOverlayCache = null
   streamedOverlayKind = null
   const streamed = els.streamHiRes.checked && els.overlayOn.checked
   // Strategy A (streamed combined overlay): the overlay streams at the SAME
@@ -810,7 +797,6 @@ async function main(): Promise<void> {
     if (streamedOverlayKind === 'scalar') {
       if (nv.volumes[1]) nv.volumes[1].opacity = warmOpacity()
     } else if (streamedOverlayKind === 'rgba') {
-      streamedOverlayCache?.clear()
       overlayFetched = new Set()
     }
     nv.rebakeChunkedOverlays()

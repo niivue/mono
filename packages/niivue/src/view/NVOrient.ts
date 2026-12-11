@@ -7,6 +7,7 @@ import {
   type ModulationTextureParams,
   modulationFitsTextureLimit,
 } from '@/volume/modulation'
+import { isIdentityPermutation } from '@/volume/reorient'
 import { reorientRGBA } from '@/volume/utils'
 
 export function computeNegRange(nvimage: NVImage): {
@@ -110,10 +111,7 @@ export function prepareRGBAData(nvimage: NVImage): {
   ]
   const dimsOut = [nvimage.dimsRAS[1], nvimage.dimsRAS[2], nvimage.dimsRAS[3]]
   const nVox3D = dimsIn[0] * dimsIn[1] * dimsIn[2]
-  const isRAS =
-    nvimage.img2RASstep[0] === 1 &&
-    nvimage.img2RASstep[1] === nvimage.dimsRAS[1] &&
-    nvimage.img2RASstep[2] === nvimage.dimsRAS[1] * nvimage.dimsRAS[2]
+  const isRAS = isIdentityPermutation(nvimage)
 
   const dt = nvimage.hdr.datatypeCode
   if (!nvimage.img) {

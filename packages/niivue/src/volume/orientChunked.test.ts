@@ -11,11 +11,11 @@ import {
   chunkRGBA,
   coarseFloorKey,
   extractChunkBytes,
-  extractChunkBytesReoriented,
   isRGBAChunkDatatype,
   volumeSourceKey,
   wholeVolumeTextureKey,
 } from './orientChunked'
+import { extractChunkBytesReoriented } from './reorient'
 
 // Build a row-major source buffer where each voxel's value is a deterministic
 // function of (x, y, z): byteValue = (z * 100 + y * 10 + x) & 0xff.

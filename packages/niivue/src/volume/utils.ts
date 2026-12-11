@@ -14,6 +14,7 @@ import type {
   NVImage,
   TypedVoxelArray,
 } from '@/NVTypes'
+import { extractChunkBytesReoriented, isIdentityPermutation } from './reorient'
 
 /** Blank NIfTI-1 header with unit spacing, the starting point of non-NIfTI readers. */
 export function nifti1Header(dims: number[]): NIFTI1 {
@@ -900,100 +901,6 @@ export function reorientDrawingToNative(
   return nativeData
 }
 
-interface LoadDrawingTransformParams {
-  permRAS: number[]
-  dims: number[]
-}
-
-interface LoadDrawingTransformResult {
-  instride: number[]
-  inflip: boolean[]
-  xlut: number[]
-  ylut: number[]
-  zlut: number[]
-}
-
-interface TransformBitmapParams {
-  inputData: ArrayLike<number>
-  dims: number[]
-  xlut: number[]
-  ylut: number[]
-  zlut: number[]
-}
-
-function createLookupTable(
-  size: number,
-  stride: number,
-  flip: boolean,
-): number[] {
-  const lut = new Array<number>(size)
-  if (flip) {
-    for (let i = 0; i < size; i++) {
-      lut[i] = (size - 1 - i) * stride
-    }
-  } else {
-    for (let i = 0; i < size; i++) {
-      lut[i] = i * stride
-    }
-  }
-  return lut
-}
-
-function calculateLoadDrawingTransform(
-  params: LoadDrawingTransformParams,
-): LoadDrawingTransformResult {
-  const { permRAS, dims } = params
-
-  const layout = [0, 0, 0]
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 3; j++) {
-      if (Math.abs(permRAS[i]) - 1 !== j) continue
-      layout[j] = i * Math.sign(permRAS[i])
-    }
-  }
-
-  let stride = 1
-  const instride = [1, 1, 1]
-  const inflip = [false, false, false]
-
-  for (let i = 0; i < layout.length; i++) {
-    for (let j = 0; j < layout.length; j++) {
-      const a = Math.abs(layout[j])
-      if (a !== i) continue
-      instride[j] = stride
-      if (layout[j] < 0 || Object.is(layout[j], -0)) {
-        inflip[j] = true
-      }
-      stride *= dims[j + 1]
-    }
-  }
-
-  const xlut = createLookupTable(dims[1], instride[0], inflip[0])
-  const ylut = createLookupTable(dims[2], instride[1], inflip[1])
-  const zlut = createLookupTable(dims[3], instride[2], inflip[2])
-
-  return { instride, inflip, xlut, ylut, zlut }
-}
-
-function transformBitmap(params: TransformBitmapParams): Uint8Array {
-  const { inputData, dims, xlut, ylut, zlut } = params
-
-  const vx = dims[1] * dims[2] * dims[3]
-  const outputBitmap = new Uint8Array(vx)
-
-  let j = 0
-  for (let z = 0; z < dims[3]; z++) {
-    for (let y = 0; y < dims[2]; y++) {
-      for (let x = 0; x < dims[1]; x++) {
-        outputBitmap[xlut[x] + ylut[y] + zlut[z]] = inputData[j]
-        j++
-      }
-    }
-  }
-
-  return outputBitmap
-}
-
 /**
  * Reorients a drawing bitmap from the volume's native voxel order to RAS order,
  * the inverse of `reorientDrawingToNative`. Used when loading a drawing file.
@@ -1002,10 +909,29 @@ export function reorientDrawingToRAS(
   backgroundVolume: NVImage,
   nativeBytes: ArrayLike<number>,
 ): Uint8Array {
-  const permRAS = backgroundVolume.permRAS ?? [1, 2, 3]
-  const dims = backgroundVolume.hdr.dims
-  const { xlut, ylut, zlut } = calculateLoadDrawingTransform({ permRAS, dims })
-  return transformBitmap({ inputData: nativeBytes, dims, xlut, ylut, zlut })
+  const step = backgroundVolume.img2RASstep
+  const start = backgroundVolume.img2RASstart
+  const dimsRAS = backgroundVolume.dimsRAS
+  const vx = dimsRAS ? dimsRAS[1] : backgroundVolume.hdr.dims[1]
+  const vy = dimsRAS ? dimsRAS[2] : backgroundVolume.hdr.dims[2]
+  const vz = dimsRAS ? dimsRAS[3] : backgroundVolume.hdr.dims[3]
+  const nVox = vx * vy * vz
+  const out = new Uint8Array(nVox)
+  if (!step || !start || !dimsRAS || isIdentityPermutation(backgroundVolume)) {
+    for (let i = 0; i < nVox; i++) out[i] = nativeBytes[i]
+    return out
+  }
+  let rasIndex = 0
+  for (let rz = 0; rz < vz; rz++) {
+    const zi = start[2] + rz * step[2]
+    for (let ry = 0; ry < vy; ry++) {
+      const yi = start[1] + ry * step[1]
+      for (let rx = 0; rx < vx; rx++) {
+        out[rasIndex++] = nativeBytes[start[0] + rx * step[0] + yi + zi]
+      }
+    }
+  }
+  return out
 }
 
 /**
@@ -1396,28 +1322,14 @@ export function reorientRGBA(
   img2RASstart: number[],
   img2RASstep: number[],
 ): Uint8Array {
-  const vx = dimsRAS[1]
-  const vy = dimsRAS[2]
-  const vz = dimsRAS[3]
-  const nVox = vx * vy * vz
-  const out = new Uint8Array(nVox * bpp)
-  for (let z = 0; z < vz; z++) {
-    for (let y = 0; y < vy; y++) {
-      for (let x = 0; x < vx; x++) {
-        const nativeIdx =
-          img2RASstart[0] +
-          x * img2RASstep[0] +
-          img2RASstart[1] +
-          y * img2RASstep[1] +
-          img2RASstart[2] +
-          z * img2RASstep[2]
-        const outOff = (x + y * vx + z * vx * vy) * bpp
-        const inOff = nativeIdx * bpp
-        for (let b = 0; b < bpp; b++) out[outOff + b] = raw[inOff + b]
-      }
-    }
-  }
-  return out
+  return extractChunkBytesReoriented(
+    raw,
+    bpp,
+    [0, 0, 0],
+    [dimsRAS[1], dimsRAS[2], dimsRAS[3]],
+    img2RASstart,
+    img2RASstep,
+  )
 }
 
 // ============================================================================
@@ -1529,16 +1441,8 @@ export function getImageDataRAS(volume: NVImage): Float32Array | null {
   const vy = volume.dimsRAS[2]
   const vz = volume.dimsRAS[3]
   const nVox = vx * vy * vz
-  // Identity check: step = [1, dimX, dimX*dimY], start = [0,0,0]
-  const isIdentity =
-    start[0] === 0 &&
-    start[1] === 0 &&
-    start[2] === 0 &&
-    step[0] === 1 &&
-    step[1] === vx &&
-    step[2] === vx * vy
   if (
-    isIdentity &&
+    isIdentityPermutation(volume) &&
     volume.img instanceof Float32Array &&
     volume.img.length >= nVox
   ) {

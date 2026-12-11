@@ -14,10 +14,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, NVSlide, SLICE_TYPE, axialPlaneTransform } =
         await import('/src/index.ts')
@@ -43,9 +43,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
             width: T, height: T, bitsStored: 8, planes: 1 }
         },
       })
-      const c = document.createElement('canvas')
-      c.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:200px'
-      document.body.appendChild(c)
+      const c = h.makeCanvas(200, 200, 'position:fixed;left:0;top:0;width:200px;height:200px')
       const nv = new NiiVue({ backend: '${backend}', devicePixelRatio: 1,
         sliceType: SLICE_TYPE.RENDER, isAntiAlias: false, backgroundColor: [0, 0, 0, 1],
         isOrientCubeVisible: false, isOrientationTextVisible: false })
@@ -69,26 +67,19 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         }
         return { old, next }
       }
-      const tick = () => new Promise((res) => setTimeout(res, 20))
       const z0 = [0, 1, 2, 3].map((i) => slide.tileKey(slide.manifest.levels[0], { x: i % 2, y: i >> 1 }))
-      for (let i = 0; i < 100 && !z0.every((k) => slide.cachedTile(k)); i++) {
-        frame()
-        await tick()
-      }
+      await h.waitUntil(() => z0.every((k) => slide.cachedTile(k)), frame)
       const before = frame()
       let committed = null
       const switching = nv.setSlidePlaneIndex({ z: 1, t: 0 }).then((r) => { committed = r })
       const during = []
       for (let i = 0; i < 5; i++) {
-        await tick()
+        await h.tick()
         during.push({ ...frame(), committed })
       }
       open()
       const after = []
-      for (let i = 0; i < 100 && committed === null; i++) {
-        await tick()
-        after.push(frame())
-      }
+      await h.waitUntil(() => committed !== null, () => after.push(frame()))
       await switching
       after.push(frame())
       const plane = nv.slidePlaneIndex

@@ -22,10 +22,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const lib = await import('/src/index.ts')
       const n = 8, t = 4
@@ -69,11 +69,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
           return { samples, width: t, height: t, bitsStored: 16, planes: channels.length }
         },
       })
-      const size = 128
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = size
-      canvas.style.cssText = 'width:' + size + 'px;height:' + size + 'px'
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(128, 128)
       const nv = new lib.default({
         backend: '${backend}', devicePixelRatio: 1, isAntiAlias: false,
         backgroundColor: [0, 0, 0, 1], azimuth: 0, elevation: 90,
@@ -114,10 +110,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         const slide = name === 'label' || name === 'mixed' ? labelSlide(name === 'mixed') : slideWith(color)
         const keys = [[0, 0], [1, 0], [0, 1]].map(([x, y]) => slide.tileKey(slide.manifest.levels[0], { x, y }))
         nv.setSlidePlane(slide, { pixelToWorld, levelIndex: 0 })
-        for (let i = 0; i < 100 && !keys.every((k) => slide.cachedTile(k)); i++) {
-          nv.getCanvasImage()
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => keys.every((k) => slide.cachedTile(k)), () => nv.getCanvasImage())
         out[name] = { nearest: census(true), linear: census(false) }
       }
       // Annotation over the last slide's left half (the hole stays transparent).
@@ -202,10 +195,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+        const h = window.__e2e
         if ('${backend}' === 'webgpu') {
-          if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-          const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-          if (!adapter) return { skip: 'no WebGPU adapter' }
+          const skip = await h.requireWebGPU()
+          if (skip) return { skip }
         }
         const lib = await import('/src/index.ts')
         const o = ${o}, half = o / 2, PW = 48 - o
@@ -245,32 +238,17 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         // 2D: K device px per placed px.
         const K = 6, W2 = PW * K
         const flat = placed()
-        const c2 = document.createElement('canvas')
-        c2.width = W2
-        c2.height = 16 * K
-        document.body.appendChild(c2)
+        const c2 = h.makeCanvas(W2, 16 * K)
         const screen = { widthCss: W2, heightCss: 16 * K, devicePixelRatio: 1 }
         flat.setViewport({ centerX: PW / 2, centerY: 8, scale: K })
-        let r2
-        if ('${backend}' === 'webgpu') {
-          r2 = await lib.SlideRendererGPU.create(c2)
-          if (!r2) return { skip: 'SlideRendererGPU unavailable' }
-        } else {
-          r2 = new lib.SlideRenderer()
-          r2.init(c2.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false }))
-        }
+        const created = await h.createSlideRenderer('${backend}', c2, { antialias: false })
+        if (!created) return { skip: 'SlideRendererGPU unavailable' }
+        const r2 = created.renderer
         r2.isNearestInterpolation = true
-        for (let i = 0; i < 100 && keysOf(flat).some((k) => !flat.cachedTile(k)); i++) {
-          flat.requestVisibleTiles(screen)
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => keysOf(flat).every((k) => flat.cachedTile(k)), () => flat.requestVisibleTiles(screen))
         r2.render([flat], screen)
-        const c = document.createElement('canvas')
-        c.width = W2
-        c.height = 16 * K
-        const ctx = c.getContext('2d')
-        ctx.drawImage(c2, 0, 0)
-        const flatRuns = runs(ctx.getImageData(0, 8 * K, W2, 1).data, W2)
+        const px2 = h.readPixels(c2, W2, 16 * K)
+        const flatRuns = runs(px2.subarray(8 * K * W2 * 4, (8 * K + 1) * W2 * 4), W2)
         r2.destroy()
         c2.remove()
         flat.dispose()

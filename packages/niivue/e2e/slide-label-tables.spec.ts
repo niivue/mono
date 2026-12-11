@@ -14,10 +14,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const lib = await import('/src/index.ts')
       const n = 8
@@ -31,7 +31,6 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         fetchTileSamples: async () => ({ samples: new Uint16Array(n * n).fill(2), width: n, height: n, bitsStored: 16, planes: 1 }),
       })
       const key = (s) => s.tileKey(s.manifest.levels[0], { x: 0, y: 0 })
-      const tick = () => new Promise((res) => setTimeout(res, 20))
       // The fuser's one table entry: [texture, a check that it was freed].
       const watch = (fuser, gl) => {
         const [entry] = fuser._tables.values()
@@ -44,23 +43,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const out = {}
       // 2D renderer: the next render after the swap prunes.
       {
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = n
-        document.body.appendChild(canvas)
+        const canvas = h.makeCanvas(n, n)
         const screen = { widthCss: n, heightCss: n, devicePixelRatio: 1 }
-        let renderer, gl = null
-        if ('${backend}' === 'webgpu') renderer = await lib.SlideRendererGPU.create(canvas)
-        else {
-          gl = canvas.getContext('webgl2')
-          renderer = new lib.SlideRenderer()
-          renderer.init(gl)
-        }
+        const { renderer, gl } = await h.createSlideRenderer('${backend}', canvas)
         const show = async (s) => {
           s.setViewport({ centerX: n / 2, centerY: n / 2, scale: 1 })
-          for (let i = 0; i < 100 && !s.cachedTile(key(s)); i++) {
-            renderer.render([s], screen)
-            await tick()
-          }
+          await h.waitUntil(() => Boolean(s.cachedTile(key(s))), () => renderer.render([s], screen))
           renderer.render([s], screen)
         }
         const a = labelSlide([255, 0, 0, 255])
@@ -77,9 +65,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       }
       // 3D slide plane through NiiVue: setSlidePlane replaces the slide.
       {
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = 64
-        document.body.appendChild(canvas)
+        const canvas = h.makeCanvas(64, 64)
         const nv = new lib.default({ backend: '${backend}', devicePixelRatio: 1, isAntiAlias: false })
         await nv.attachToCanvas(canvas)
         if (nv.backend !== '${backend}') return { skip: 'fell back to ' + nv.backend }
@@ -89,10 +75,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         const fuser = nv.view.slidePlaneRenderer._fuser
         const show = async (s) => {
           nv.setSlidePlane(s, { pixelToWorld, levelIndex: 0 })
-          for (let i = 0; i < 100 && !(s.cachedTile(key(s)) && fuser._tables.size); i++) {
-            nv.getCanvasImage()
-            await tick()
-          }
+          await h.waitUntil(() => Boolean(s.cachedTile(key(s)) && fuser._tables.size), () => nv.getCanvasImage())
           nv.getCanvasImage()
         }
         const a = labelSlide([255, 0, 0, 255])

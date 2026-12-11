@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { BROWSER_HELPERS_INSTALL } from './browserHelpers'
 import { test as base } from './coverage'
 
 // One page per worker: NiiVue's module graph loads once, not per test. After each test the reset destroys every attached NiiVue,
@@ -18,7 +19,8 @@ const PAGE_EVENTS = [
 // Wraps attachToCanvas to track live instances; snapshots the DOM and window
 // keys so the reset can restore them.
 const INSTALL = `(async () => {
-  const { default: NiiVue } = await import('/src/index.ts')
+  const lib = await import('/src/index.ts')
+  const { default: NiiVue } = lib
   const live = new Set()
   for (const name of ['attachTo', 'attachToCanvas']) {
     const attach = NiiVue.prototype[name]
@@ -28,6 +30,7 @@ const INSTALL = `(async () => {
     }
   }
   const html = document.body.innerHTML
+  ${BROWSER_HELPERS_INSTALL}
   window.__e2eReset = () => {
     // destroy() frees resources but drops the context/device to GC; release
     // them now so they do not pile up within one page.

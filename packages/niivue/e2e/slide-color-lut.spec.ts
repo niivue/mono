@@ -20,12 +20,12 @@ for (const backend of ['webgl2', 'webgpu', 'webgpu-aa'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}'.startsWith('webgpu')) {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
-      const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+      const { NVSlide } = await import('/src/index.ts')
       const n = 4
       const manifest = {
         id: 'lut', name: 'lut', width: n, height: n, dtype: 'uint8', channels: 'rgba',
@@ -46,31 +46,18 @@ for (const backend of ['webgl2', 'webgpu', 'webgpu-aa'] as const) {
         fetchIccProfile: async () => new Uint8Array(4),
       })
       NVSlide.registerIccTransform(null)
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 64
-      canvas.style.width = canvas.style.height = '64px'
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(64, 64)
       const screen = { widthCss: 64, heightCss: 64, devicePixelRatio: 1 }
       slide.fitToScreen(screen, 1)
-      let draw
-      if ('${backend}'.startsWith('webgpu')) {
-        const r = await SlideRendererGPU.create(canvas, { antialias: '${backend}' === 'webgpu-aa' })
-        if (!r) return { skip: 'SlideRendererGPU unavailable' }
-        draw = () => r.render([slide], screen)
-      } else {
-        const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
-        const r = new SlideRenderer()
-        r.init(gl)
-        draw = () => r.render([slide], screen)
-      }
+      const created = await h.createSlideRenderer('${backend}', canvas, {
+        antialias: '${backend}' === 'webgpu-aa',
+      })
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const draw = () => created.renderer.render([slide], screen)
       // Read in the same task as the draw: a WebGPU canvas drops its texture once presented.
       const centre = async () => {
         draw()
-        const c = document.createElement('canvas')
-        c.width = c.height = 64
-        const ctx = c.getContext('2d')
-        ctx.drawImage(canvas, 0, 0)
-        return [...ctx.getImageData(32, 32, 1, 1).data.slice(0, 3)]
+        return h.readPixel(canvas, 32, 32, 64, 64).slice(0, 3)
       }
       const thumb = () => {
         const bmp = slide.thumbnailBitmap()
@@ -80,10 +67,10 @@ for (const backend of ['webgl2', 'webgpu', 'webgpu-aa'] as const) {
       }
       const readout = () => slide.sampleAt(1, 1).map((s) => s.stored).slice(0, 3)
       // Wait for the tile and the table.
-      for (let i = 0; i < 100 && (!slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })) || !slide.colorLut); i++) {
-        slide.requestVisibleTiles(screen)
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      await h.waitUntil(
+        () => Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })) && slide.colorLut),
+        () => slide.requestVisibleTiles(screen),
+      )
       const managed = await centre()
       const managedThumb = thumb()
       const managedReadout = readout()
@@ -118,10 +105,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const lib = await import('/src/index.ts')
       const n = 4
@@ -143,11 +130,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         fetchIccProfile: async () => new Uint8Array(4),
       })
       lib.NVSlide.registerIccTransform(null)
-      const size = 64
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = size
-      canvas.style.cssText = 'width:' + size + 'px;height:' + size + 'px'
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(64, 64)
       const nv = new lib.default({
         backend: '${backend}', devicePixelRatio: 1, isAntiAlias: false,
         backgroundColor: [0, 0, 0, 1], azimuth: 0, elevation: 90,
@@ -162,10 +145,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         xmin: -20, xmax: 20, ymin: -20, ymax: 20, z: 0, flipY: false,
       })
       nv.setSlidePlane(slide, { pixelToWorld: transform, levelIndex: 0 })
-      for (let i = 0; i < 100 && (!slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })) || !slide.colorLut); i++) {
-        nv.getCanvasImage()
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      await h.waitUntil(
+        () => Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })) && slide.colorLut),
+        () => nv.getCanvasImage(),
+      )
       const centre = () => {
         const img = nv.getCanvasImage()
         const i = 4 * ((img.height >> 1) * img.width + (img.width >> 1))
@@ -199,12 +182,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
-      const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+      const { NVSlide } = await import('/src/index.ts')
       const n = 4, count = ${TABLES}, cell = 16, width = cell * count
       // Every slide has tile (0, 0) of level 0: tile textures are keyed per slide.
       const manifest = (k) => ({
@@ -239,38 +222,21 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         slides.push(slide)
       }
       NVSlide.registerIccTransform(null)
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = cell
-      canvas.style.width = width + 'px'
-      canvas.style.height = cell + 'px'
-      document.body.appendChild(canvas)
-      let renderer, draw, glError = () => 0
-      if ('${backend}' === 'webgpu') {
-        renderer = await SlideRendererGPU.create(canvas)
-        if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-        draw = () => renderer.render(slides, screen)
-      } else {
-        const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
-        renderer = new SlideRenderer()
-        renderer.init(gl)
-        draw = () => renderer.render(slides, screen)
-        glError = () => gl.getError()
-      }
-      for (let i = 0; i < 100 && slides.some((s) => !s.cachedTile(s.tileKey(s.manifest.levels[0], { x: 0, y: 0 })) || !s.colorLut); i++) {
-        for (const s of slides) s.requestVisibleTiles(screen)
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      const canvas = h.makeCanvas(width, cell)
+      const created = await h.createSlideRenderer('${backend}', canvas)
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const { renderer, gl } = created
+      const draw = () => renderer.render(slides, screen)
+      const glError = gl ? () => gl.getError() : () => 0
+      await h.waitUntil(
+        () => slides.every((s) => s.cachedTile(s.tileKey(s.manifest.levels[0], { x: 0, y: 0 })) && s.colorLut),
+        () => { for (const s of slides) s.requestVisibleTiles(screen) },
+      )
       const tables = new Set(slides.map((s) => s.colorLut)).size
       // Read in the same task as the draw: a WebGPU canvas drops its texture once presented.
       const centres = () => {
         draw()
-        const c = document.createElement('canvas')
-        c.width = width
-        c.height = cell
-        const ctx = c.getContext('2d')
-        ctx.drawImage(canvas, 0, 0)
-        const px = ctx.getImageData(0, 0, width, cell).data
+        const px = h.readPixels(canvas, width, cell)
         return slides.map((_, k) => {
           const i = 4 * ((cell >> 1) * width + cell * k + (cell >> 1))
           return [...px.slice(i, i + 3)]

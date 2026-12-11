@@ -16,12 +16,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
-      const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+      const { NVSlide } = await import('/src/index.ts')
       const { UIKitSlideMinimapOverlay } = await import('/src/uikit/entry.ts')
       const tiles = (n) => Array.from({ length: n }, (_, x) => ({ x, y: 0, width: 16, height: 16 }))
       const manifest = {
@@ -49,50 +49,30 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         },
       })
       const W = 200, H = 120
-      const canvas = document.createElement('canvas')
-      canvas.width = W
-      canvas.height = H
-      canvas.style.width = W + 'px'
-      canvas.style.height = H + 'px'
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(W, H)
       const screen = { widthCss: W, heightCss: H, devicePixelRatio: 1 }
       // Far from the slide: the main view draws only its background.
       slide.setViewport({ centerX: -1000, centerY: -1000, scale: 1 })
       const minimap = new UIKitSlideMinimapOverlay(slide, { corner: 'top-left', sizeCss: 64, marginCss: 4 })
-      let renderer, draw
-      if ('${backend}' === 'webgpu') {
-        renderer = await SlideRendererGPU.create(canvas)
-        if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-        draw = () => renderer.render([slide], screen)
-      } else {
-        const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
-        renderer = new SlideRenderer()
-        renderer.init(gl)
-        draw = () => renderer.render([slide], screen)
-      }
+      const created = await h.createSlideRenderer('${backend}', canvas)
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const { renderer } = created
+      const draw = () => renderer.render([slide], screen)
       renderer.overlayDraw = (frame) => minimap.drawOverlay(frame)
       const { image } = minimap.layoutFor(W, H, 1)
       // Read in the same task as the draw: a WebGPU canvas drops its texture once presented.
       const centre = () => {
         draw()
-        const c = document.createElement('canvas')
-        c.width = W
-        c.height = H
-        const ctx = c.getContext('2d')
-        ctx.drawImage(canvas, 0, 0)
         const x = Math.round(image.x + image.width / 2), y = Math.round(image.y + image.height / 2)
-        return [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)]
+        return h.readPixel(canvas, x, y, W, H).slice(0, 3)
       }
       // The minimap requests the coarsest tile itself.
-      for (let i = 0; i < 100 && !slide.cachedTile(slide.tileKey(slide.manifest.levels[1], { x: 0, y: 0 })); i++) {
-        draw()
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      await h.waitUntil(() => Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[1], { x: 0, y: 0 }))), draw)
       const both = centre()
       slide.setChannel(1, { visible: false })
       // A channel change recomposes at most every 100 ms (window/level drags):
       // the next frame after that interval shows it.
-      await new Promise((res) => setTimeout(res, 150))
+      await h.tick(150)
       const red = centre()
       minimap.destroy()
       renderer.destroy()

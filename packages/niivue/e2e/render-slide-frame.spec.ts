@@ -142,10 +142,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
       const n = 32, t = 16
@@ -176,13 +176,11 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const slides = [rgb, scalar]
       for (const s of [rgb, scalar]) s.setViewport({ centerX: n / 2, centerY: n / 2, scale: 1.5 })
       const all = (s) => tiles.every((p) => s.cachedTile(s.tileKey(s.manifest.levels[0], p)))
-      for (let i = 0; i < 100 && !(all(rgb) && all(scalar)); i++) {
-        for (const s of [rgb, scalar]) s.requestVisibleTiles(screen)
-        await new Promise((res) => setTimeout(res, 20))
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = W
-      document.body.appendChild(canvas)
+      await h.waitUntil(
+        () => all(rgb) && all(scalar),
+        () => { for (const s of [rgb, scalar]) s.requestVisibleTiles(screen) },
+      )
+      const canvas = h.makeCanvas(W, W)
       const events = []
       const wrap = (o, name, kind) => {
         const f = o[name].bind(o)
@@ -259,9 +257,10 @@ test('slide frame: 144 tiles draw the same on WebGL2 and WebGPU', async ({
   page,
 }) => {
   const result = await page.evaluate(`(async () => {
-    if (!navigator.gpu || !(await navigator.gpu.requestAdapter().catch(() => null)))
-      return { skip: 'no WebGPU adapter' }
-    const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+    const h = window.__e2e
+    const skip = await h.requireWebGPU()
+    if (skip) return { skip }
+    const { NVSlide } = await import('/src/index.ts')
     const n = 48, t = 4, cols = n / t, size = 96
     const tiles = []
     for (let y = 0; y < cols; y++) for (let x = 0; x < cols; x++) tiles.push({ x, y, width: t, height: t })
@@ -281,29 +280,16 @@ test('slide frame: 144 tiles draw the same on WebGL2 and WebGPU', async ({
     slide.showTileGrid = true
     const screen = { widthCss: size, heightCss: size, devicePixelRatio: 1 }
     slide.setViewport({ centerX: n / 2, centerY: n / 2, scale: 2 })
-    const canvases = [0, 1].map(() => {
-      const c = document.createElement('canvas')
-      c.width = c.height = size
-      document.body.appendChild(c)
-      return c
-    })
-    const gl = new SlideRenderer()
-    gl.init(canvases[0].getContext('webgl2', { preserveDrawingBuffer: true, antialias: false }))
-    const gpu = await SlideRendererGPU.create(canvases[1])
-    if (!gpu) return { skip: 'SlideRendererGPU unavailable' }
-    const renderers = [gl, gpu]
+    const canvases = [0, 1].map(() => h.makeCanvas(size, size))
+    const { renderer: gl } = await h.createSlideRenderer('webgl2', canvases[0], { antialias: false })
+    const gpuCreated = await h.createSlideRenderer('webgpu', canvases[1])
+    if (!gpuCreated) return { skip: 'SlideRendererGPU unavailable' }
+    const renderers = [gl, gpuCreated.renderer]
     const all = () => tiles.every((p) => slide.cachedTile(slide.tileKey(slide.manifest.levels[0], p)))
-    for (let i = 0; i < 200 && !all(); i++) {
-      for (const r of renderers) r.render([slide], screen)
-      await new Promise((res) => setTimeout(res, 20))
-    }
+    await h.waitUntil(all, () => { for (const r of renderers) r.render([slide], screen) }, 200)
     const px = renderers.map((r, i) => {
       r.render([slide], screen)
-      const c = document.createElement('canvas')
-      c.width = c.height = size
-      const ctx = c.getContext('2d')
-      ctx.drawImage(canvases[i], 0, 0)
-      return [...ctx.getImageData(0, 0, size, size).data]
+      return [...h.readPixels(canvases[i], size, size)]
     })
     const quads = slide.lastVisibleTiles.tiles.length
     for (const r of renderers) r.destroy()
@@ -325,10 +311,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
       const n = 8, size = 64
@@ -348,32 +334,18 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const label = slideAs({ name: 'l', active: true, kind: 'label', window: { calMin: 0, calMax: 1 },
         labelColors: [{ id: 2, rgba: [255, 0, 0, 255] }, { id: 3, rgba: [0, 255, 0, 255] }] })
       const intensity = slideAs({ name: 'i', active: true, colormap: 'gray', window: { calMin: 2, calMax: 3 } })
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = size
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(size, size)
       const screen = { widthCss: size, heightCss: size, devicePixelRatio: 1 }
-      let renderer
-      if ('${backend}' === 'webgpu') {
-        renderer = await SlideRendererGPU.create(canvas)
-        if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-      } else {
-        renderer = new SlideRenderer()
-        renderer.init(canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false }))
-      }
+      const created = await h.createSlideRenderer('${backend}', canvas, { antialias: false })
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const { renderer } = created
       const out = {}
       for (const [name, slide] of [['label', label], ['intensity', intensity]]) {
         slide.setViewport({ centerX: n / 2, centerY: n / 2, scale: size / n })
         const key = slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })
-        for (let i = 0; i < 100 && !slide.cachedTile(key); i++) {
-          renderer.render([slide], screen)
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => Boolean(slide.cachedTile(key)), () => renderer.render([slide], screen))
         renderer.render([slide], screen)
-        const c = document.createElement('canvas')
-        c.width = c.height = size
-        const ctx = c.getContext('2d')
-        ctx.drawImage(canvas, 0, 0)
-        const px = ctx.getImageData(0, 0, size, size).data
+        const px = h.readPixels(canvas, size, size)
         const colours = new Set()
         for (let i = 0; i < px.length; i += 4) colours.add(px[i] + ',' + px[i + 1] + ',' + px[i + 2])
         out[name] = colours.size
@@ -399,10 +371,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
+      const h = window.__e2e
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
       const never = new Promise(() => {})
@@ -424,29 +396,16 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         },
       }, { placeholderColor: [1, 0, 1, 1] })
       const W = 32
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = W
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(W, W)
       const screen = { widthCss: W, heightCss: W, devicePixelRatio: 1 }
-      let renderer
-      if ('${backend}' === 'webgpu') {
-        renderer = await SlideRendererGPU.create(canvas)
-        if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-      } else {
-        renderer = new SlideRenderer()
-        renderer.init(canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false }))
-      }
+      const created = await h.createSlideRenderer('${backend}', canvas, { antialias: false })
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const { renderer } = created
       const cached = (l, x, y) => slide.cachedTile(slide.tileKey(slide.manifest.levels[l], { x, y }))
       slide.setViewport({ centerX: 16, centerY: 16, scale: 0.5 })
-      for (let i = 0; i < 100 && !cached(1, 0, 0); i++) {
-        slide.requestVisibleTiles(screen)
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      await h.waitUntil(() => Boolean(cached(1, 0, 0)), () => slide.requestVisibleTiles(screen))
       slide.setViewport({ centerX: 16, centerY: 16, scale: 1 })
-      for (let i = 0; i < 100 && !(cached(0, 0, 0) && cached(0, 1, 0) && cached(0, 0, 1)); i++) {
-        slide.requestVisibleTiles(screen)
-        await new Promise((res) => setTimeout(res, 20))
-      }
+      await h.waitUntil(() => Boolean(cached(0, 0, 0) && cached(0, 1, 0) && cached(0, 0, 1)), () => slide.requestVisibleTiles(screen))
       const cache = renderer._textures
       const reserve = cache.reserve.bind(cache)
       let admitted = 0, refused = 0
@@ -458,11 +417,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         return false
       }
       renderer.render([slide], screen)
-      const c = document.createElement('canvas')
-      c.width = c.height = W
-      const ctx = c.getContext('2d')
-      ctx.drawImage(canvas, 0, 0)
-      const px = ctx.getImageData(0, 0, W, W).data
+      const px = h.readPixels(canvas, W, W)
       const count = { magenta: 0, green: 0, red: 0 }
       for (let i = 0; i < px.length; i += 4) {
         if (px[i] > 250 && px[i + 2] > 250) count.magenta++

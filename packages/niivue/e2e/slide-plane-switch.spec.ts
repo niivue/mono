@@ -17,12 +17,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
+        const h = window.__e2e
         if ('${backend}' === 'webgpu') {
-          if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-          const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-          if (!adapter) return { skip: 'no WebGPU adapter' }
+          const skip = await h.requireWebGPU()
+          if (skip) return { skip }
         }
-        const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+        const { NVSlide } = await import('/src/index.ts')
         const W = 32, T = 16
         const manifestOf = (z) => ({
           id: 'planes', name: 'planes', width: W, height: W, dtype: 'uint8', channels: 'gray',
@@ -44,53 +44,37 @@ for (const backend of ['webgl2', 'webgpu'] as const)
             return { samples: new Uint8Array(T * T).fill(level.plane.z ? 20 : 10), width: T, height: T, bitsStored: 8, planes: 1 }
           },
         }, ${pressure ? '{ maxCacheBytes: 6 * 256 }' : '{}'})
-        const canvas = document.createElement('canvas')
-        canvas.width = W
-        canvas.height = W
-        document.body.appendChild(canvas)
+        const canvas = h.makeCanvas(W, W)
         const screen = { widthCss: W, heightCss: W, devicePixelRatio: 1 }
         slide.setViewport({ centerX: W / 2, centerY: W / 2, scale: 1 })
-        let renderer
-        if ('${backend}' === 'webgpu') {
-          renderer = await SlideRendererGPU.create(canvas)
-          if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-        } else {
-          renderer = new SlideRenderer()
-          renderer.init(canvas.getContext('webgl2', { preserveDrawingBuffer: true }))
-        }
+        const created = await h.createSlideRenderer('${backend}', canvas)
+        if (!created) return { skip: 'SlideRendererGPU unavailable' }
+        const { renderer } = created
         renderer.isNearestInterpolation = true
         // Grey of the four tile centres, read in the drawing task.
         const frame = () => {
           renderer.render([slide], screen)
-          const c = document.createElement('canvas')
-          c.width = W
-          c.height = W
-          const ctx = c.getContext('2d')
-          ctx.drawImage(canvas, 0, 0)
-          return [[8, 8], [24, 8], [8, 24], [24, 24]].map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[0])
+          const px = h.readPixels(canvas, W, W)
+          return [[8, 8], [24, 8], [8, 24], [24, 24]].map(([x, y]) => px[4 * (y * W + x)])
         }
-        const tick = () => new Promise((res) => setTimeout(res, 20))
-        for (let i = 0; i < 100 && slide.pendingCount + (slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 1, y: 1 })) ? 0 : 1); i++) {
-          frame()
-          await tick()
-        }
+        await h.waitUntil(
+          () => slide.pendingCount === 0 && Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[0], { x: 1, y: 1 }))),
+          frame,
+        )
         const before = frame()
         let committed = null
         const switching = slide.setPlaneIndex({ z: 1, t: 0 }).then((r) => { committed = r })
         const during = []
         for (let i = 0; i < 5; i++) {
           during.push(frame())
-          await tick()
+          await h.tick()
         }
         open()
-        for (let i = 0; i < 100 && committed === null; i++) {
-          frame()
-          await tick()
-        }
+        await h.waitUntil(() => committed !== null, frame)
         await switching
         const after = [frame()]
         for (let i = 0; i < 100 && after.at(-1).some((v) => v !== 20); i++) {
-          await tick()
+          await h.tick()
           after.push(frame())
         }
         const keys = [...renderer._textures._entries.keys()]

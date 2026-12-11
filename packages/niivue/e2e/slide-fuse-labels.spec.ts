@@ -23,12 +23,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
+        const h = window.__e2e
         if ('${backend}' === 'webgpu') {
-          if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-          const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-          if (!adapter) return { skip: 'no WebGPU adapter' }
+          const skip = await h.requireWebGPU()
+          if (skip) return { skip }
         }
-        const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+        const { NVSlide } = await import('/src/index.ts')
         const { fusePlan, fuseSamples } = await import('/src/slide/slideFuse.ts')
         const type = '${type}', W = 21, H = 11, TW = 16, TH = 8
         const Samples = { u16: Uint16Array, f32: Float32Array, i16: Int16Array, mixed: Uint16Array, mixmax: Uint16Array }[type]
@@ -79,31 +79,18 @@ for (const backend of ['webgl2', 'webgpu'] as const)
           },
         })
         if (type === 'mixed') slide.setChannelBlend('additive')
-        const canvas = document.createElement('canvas')
-        canvas.width = W
-        canvas.height = H
-        canvas.style.width = W + 'px'
-        canvas.style.height = H + 'px'
-        document.body.appendChild(canvas)
+        const canvas = h.makeCanvas(W, H)
         const screen = { widthCss: W, heightCss: H, devicePixelRatio: 1 }
         slide.setViewport({ centerX: W / 2, centerY: H / 2, scale: 1 })
-        let renderer
-        if ('${backend}' === 'webgpu') {
-          renderer = await SlideRendererGPU.create(canvas)
-          if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-        } else {
-          renderer = new SlideRenderer()
-          renderer.init(canvas.getContext('webgl2', { preserveDrawingBuffer: true }))
-        }
+        const created = await h.createSlideRenderer('${backend}', canvas)
+        if (!created) return { skip: 'SlideRendererGPU unavailable' }
+        const { renderer } = created
         const draw = () => renderer.render([slide], screen)
         // One screen pixel per texel centre.
         renderer.isNearestInterpolation = true
         const level = slide.manifest.levels[0]
         const keys = tiles.map((t) => slide.tileKey(level, t))
-        for (let i = 0; i < 100 && keys.some((k) => !slide.cachedTile(k)); i++) {
-          slide.requestVisibleTiles(screen)
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => keys.every((k) => slide.cachedTile(k)), () => slide.requestVisibleTiles(screen))
         const device = renderer._device
         const expected = () => {
           const out = new Uint8ClampedArray(W * H * 4)
@@ -121,12 +108,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         const compare = async (name) => {
           device?.pushErrorScope('validation')
           draw()
-          const c = document.createElement('canvas')
-          c.width = W
-          c.height = H
-          const ctx = c.getContext('2d')
-          ctx.drawImage(canvas, 0, 0)
-          const got = ctx.getImageData(0, 0, W, H).data
+          const got = h.readPixels(canvas, W, H)
           const error = await device?.popErrorScope()
           const want = expected()
           let bad = 0, first = null, colours = new Set()
@@ -182,12 +164,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
+        const h = window.__e2e
         if ('${backend}' === 'webgpu') {
-          if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-          const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-          if (!adapter) return { skip: 'no WebGPU adapter' }
+          const skip = await h.requireWebGPU()
+          if (skip) return { skip }
         }
-        const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+        const { NVSlide } = await import('/src/index.ts')
         const T = 8, K = 8, W = T * K
         const ids = [0, 2, 3]
         const colours = { 0: [0, 0], 2: [255, 0], 3: [0, 255] }
@@ -213,31 +195,16 @@ for (const backend of ['webgl2', 'webgpu'] as const)
           },
         })
         slide.setChannelBlend('${blend}')
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = W
-        canvas.style.width = canvas.style.height = W + 'px'
-        document.body.appendChild(canvas)
+        const canvas = h.makeCanvas(W, W)
         const screen = { widthCss: W, heightCss: W, devicePixelRatio: 1 }
         slide.setViewport({ centerX: T / 2, centerY: T / 2, scale: K })
-        let renderer
-        if ('${backend}' === 'webgpu') {
-          renderer = await SlideRendererGPU.create(canvas)
-          if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-        } else {
-          renderer = new SlideRenderer()
-          renderer.init(canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false }))
-        }
+        const created = await h.createSlideRenderer('${backend}', canvas, { antialias: false })
+        if (!created) return { skip: 'SlideRendererGPU unavailable' }
+        const { renderer } = created
         const key = slide.tileKey(slide.manifest.levels[0], { x: 0, y: 0 })
-        for (let i = 0; i < 100 && !slide.cachedTile(key); i++) {
-          slide.requestVisibleTiles(screen)
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => Boolean(slide.cachedTile(key)), () => slide.requestVisibleTiles(screen))
         renderer.render([slide], screen)
-        const c = document.createElement('canvas')
-        c.width = c.height = W
-        const ctx = c.getContext('2d')
-        ctx.drawImage(canvas, 0, 0)
-        const px = ctx.getImageData(0, 0, W, W).data
+        const px = h.readPixels(canvas, W, W)
         let bad = 0, first = null
         const reds = new Set()
         for (let y = 0; y < W; y++)

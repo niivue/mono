@@ -12,6 +12,7 @@
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { TypedVoxelArray } from '@/NVTypes'
+import { centeredAffine } from './channelVolumeFile'
 import {
   LSM_INFO_TAG,
   NEW_SUBFILE_TYPE,
@@ -339,14 +340,8 @@ export async function readTiffVolume(
  * position regardless of which subset was loaded, matching the Allen loader.
  */
 export function tiffVolumeAffine(volume: TiffVolume): number[][] {
-  const [sx, sy, sz] = volume.spacingUm
-  const [nx, ny, nz] = volume.dims
-  return [
-    [sx, 0, 0, -(nx - 1) * 0.5 * sx],
-    [0, sy, 0, -(ny - 1) * 0.5 * sy],
-    [0, 0, sz, -(nz - 1) * 0.5 * sz],
-    [0, 0, 0, 1],
-  ]
+  const a = centeredAffine(volume.dims, volume.spacingUm)
+  return [a.slice(0, 4), a.slice(4, 8), a.slice(8, 12), a.slice(12, 16)]
 }
 
 /** True when the container advertises tiles, which pyramidal slides use. */

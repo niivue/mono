@@ -14,7 +14,7 @@ import {
 } from '@/signal/mrs'
 import { integratePpmBandMap, PPM_RANGE } from '@/signal/processing'
 import { hasMrsFields } from '@/signal/sidecar'
-import { temporalUnitScale } from './utils'
+import { cloneNiftiHeader, temporalUnitScale } from './utils'
 
 /** Read MRS metadata from a NIfTI header's ecode-44 extension (cast-safe). */
 function headerMrsMeta(
@@ -141,18 +141,14 @@ export function prepareMrsiVolume(
  * range-integration metabolite maps built by MrsScene / makeMetaboliteMap.
  */
 function scalarHeaderLike(hdr: NIFTI1 | NIFTI2): NIFTI1 | NIFTI2 {
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    pixDims: [...hdr.pixDims],
-    affine: hdr.affine.map((row) => [...row]),
-  } as NIFTI1 | NIFTI2
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+    scl_slope: 1,
+    scl_inter: 0,
+  })
   newHdr.dims[0] = 3
   for (let i = 4; i <= 7; i++) newHdr.dims[i] = 1
-  newHdr.scl_slope = 1
-  newHdr.scl_inter = 0
   return newHdr
 }
 

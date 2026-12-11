@@ -6,6 +6,7 @@
 import { mat4, vec3 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
 import { log } from '@/logger'
+import { calculateRAS } from '@/math/NVTransforms'
 import { isPaqd, NiiDataType } from '@/NVConstants'
 import type {
   NIFTI1,
@@ -22,6 +23,39 @@ export function nifti1Header(dims: number[]): NIFTI1 {
   hdr.dims = dims
   hdr.pixDims = [1, 1, 1, 1, 1, 0, 0, 0]
   return hdr
+}
+
+/** Shallow-clone a NIfTI header with deep copies of dims, pixDims, and affine. */
+export function cloneNiftiHeader(
+  hdr: NIFTI1 | NIFTI2,
+  overrides?: Partial<NIFTI1 | NIFTI2>,
+): NIFTI1 | NIFTI2 {
+  return {
+    ...hdr,
+    ...overrides,
+    dims: [...(overrides?.dims ?? hdr.dims)],
+    pixDims: [...(overrides?.pixDims ?? hdr.pixDims)],
+    affine: (overrides?.affine ?? hdr.affine).map((row) => [...row]),
+  } as NIFTI1 | NIFTI2
+}
+
+/** Derive RAS geometry (`calculateRAS`) and normalized `volScale` for a volume. */
+export function initVolumeGeometry(volume: NVImage): void {
+  calculateRAS(volume)
+  if (!volume.pixDimsRAS || !volume.dimsRAS) {
+    throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
+  }
+  const dimsMM = [
+    volume.pixDimsRAS[1] * volume.dimsRAS[1],
+    volume.pixDimsRAS[2] * volume.dimsRAS[2],
+    volume.pixDimsRAS[3] * volume.dimsRAS[3],
+  ]
+  const longest = Math.max(dimsMM[0], dimsMM[1], dimsMM[2]) || 1
+  volume.volScale = [
+    dimsMM[0] / longest,
+    dimsMM[1] / longest,
+    dimsMM[2] / longest,
+  ]
 }
 
 /** Per-axis voxel spacing = norm of each column of a 4x4 row-major affine (flat 16 or 4x4). */

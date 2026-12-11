@@ -260,10 +260,13 @@ export function briefNote(
   setStatus: Dispatch<SetStateAction<Status>>,
   message: string,
   ms = 6000,
-): void {
+): ReturnType<typeof setTimeout> {
   const status: Status = { kind: 'note', message }
   setStatus(status)
-  setTimeout(() => setStatus((s) => (s === status ? { kind: 'idle' } : s)), ms)
+  return setTimeout(
+    () => setStatus((s) => (s === status ? { kind: 'idle' } : s)),
+    ms,
+  )
 }
 
 // OHIF's toolbar tools operate on cornerstone viewports; our NiiVue viewport isn't in
@@ -588,16 +591,10 @@ export function NiivueViewport(props: OhifViewportProps) {
     if (!container) return
 
     let disposed = false
-    let noteTimeout: number | undefined
+    let noteTimeout: ReturnType<typeof setTimeout> | undefined
     const flashNote = (message: string, ms = 2000) => {
-      window.clearTimeout(noteTimeout)
-      const note: Status = { kind: 'note', message }
-      setStatus(note)
-      noteTimeout = window.setTimeout(() => {
-        noteTimeout = undefined
-        // Only clear this occurrence, never a newer status with the same text.
-        setStatus((current) => (current === note ? { kind: 'idle' } : current))
-      }, ms)
+      clearTimeout(noteTimeout)
+      noteTimeout = briefNote(setStatus, message, ms)
     }
     // UIKit annotation overlay for volume measurements + ROIs (registered after
     // the font loads); torn down on unmount.
@@ -803,7 +800,7 @@ export function NiivueViewport(props: OhifViewportProps) {
 
     return () => {
       disposed = true
-      window.clearTimeout(noteTimeout)
+      clearTimeout(noteTimeout)
       setReady(false)
       // Drop this viewport's reflected measurement rows and their bookkeeping:
       // nv.destroy() fires no 'clear' event, so without this the panel rows and

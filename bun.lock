@@ -44,6 +44,7 @@
         "@niivue/niivue": "workspace:*",
       },
       "devDependencies": {
+        "@niivue/dev-tooling": "workspace:*",
         "@types/bun": "^1.4.0",
         "vite": "^8.3.8",
       },
@@ -99,6 +100,7 @@
         "nifti-reader-js": "^0.8.0",
       },
       "devDependencies": {
+        "@niivue/dev-tooling": "workspace:*",
         "@types/bun": "^1.4.0",
         "vite": "^8.3.8",
       },

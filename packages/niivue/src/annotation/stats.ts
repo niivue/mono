@@ -436,12 +436,58 @@ export function forEachAnnotationVoxel(
   if (!plane) return false
   const scan = prepareAnnotationScan(annotation, plane)
   if (!scan) return false
-  const { ax0, ax1, depthDim, depthVox } = plane
-  const { inRow, r0min, r1min, r1max } = scan
+  const { ax0, ax1, depthDim, depthVox, o, e0, e1 } = plane
+  const { inRow, pieceRow, xs, r0min, r0max, r1min, r1max, ell, polygonsVox } =
+    scan
   const ras: [number, number, number] = [0, 0, 0]
   ras[depthDim] = depthVox
+  // fillScanRow's body, inlined: sharing it with computeAnnotationStats slowed
+  // this walk ~8% (Bun/JSC, steady state) once stats had run.
   for (let i1 = r1min; i1 <= r1max; i1++) {
-    fillScanRow(scan, plane, i1)
+    inRow.fill(0)
+    if (ell) {
+      const u = (o.x + i1 * e1.x - ell.cx) / ell.a
+      const w = (o.y + i1 * e1.y - ell.cy) / ell.b
+      const du = e0.x / ell.a
+      const dw = e0.y / ell.b
+      const A = du * du + dw * dw
+      const B = 2 * (u * du + w * dw)
+      const disc = B * B - 4 * A * (u * u + w * w - 1 - ELLIPSE_TOL)
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc)
+        const lo = Math.max(r0min, Math.ceil((-B - sq) / (2 * A)))
+        const hi = Math.min(r0max, Math.floor((-B + sq) / (2 * A)))
+        for (let i0 = lo; i0 <= hi; i0++) inRow[i0 - r0min] = 1
+      }
+    } else
+      for (const [outer, ...holes] of polygonsVox) {
+        if (holes.length === 0) {
+          fillRingRow(
+            outer as AnnotationPoint[],
+            i1,
+            inRow,
+            r0min,
+            r0max,
+            1,
+            xs,
+          )
+          continue
+        }
+        pieceRow.fill(0)
+        fillRingRow(
+          outer as AnnotationPoint[],
+          i1,
+          pieceRow,
+          r0min,
+          r0max,
+          1,
+          xs,
+        )
+        for (const hole of holes)
+          fillRingRow(hole, i1, pieceRow, r0min, r0max, 0, xs)
+        for (let k = 0; k < pieceRow.length; k++)
+          inRow[k] |= pieceRow[k] as number
+      }
     ras[ax1] = i1
     for (let k = 0; k < inRow.length; k++) {
       if (!inRow[k]) continue

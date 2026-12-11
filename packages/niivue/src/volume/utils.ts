@@ -15,7 +15,11 @@ import type {
   NVImage,
   TypedVoxelArray,
 } from '@/NVTypes'
-import { extractChunkBytesReoriented, isIdentityPermutation } from './reorient'
+import {
+  copyWordsReorientedWhole,
+  extractChunkBytesReoriented,
+  isIdentityPermutation,
+} from './reorient'
 
 /** Blank NIfTI-1 header with unit spacing, the starting point of non-NIfTI readers. */
 export function nifti1Header(dims: number[]): NIFTI1 {
@@ -1012,7 +1016,7 @@ export function reorientDrawingToNative(
  */
 export function reorientDrawingToRAS(
   backgroundVolume: NVImage,
-  nativeBytes: ArrayLike<number>,
+  nativeBytes: Uint8Array,
 ): Uint8Array {
   const step = backgroundVolume.img2RASstep
   const start = backgroundVolume.img2RASstart
@@ -1023,17 +1027,30 @@ export function reorientDrawingToRAS(
   const nVox = vx * vy * vz
   const out = new Uint8Array(nVox)
   if (!step || !start || !dimsRAS || isIdentityPermutation(backgroundVolume)) {
-    for (let i = 0; i < nVox; i++) out[i] = nativeBytes[i]
+    out.set(nativeBytes.subarray(0, nVox))
     return out
   }
-  let rasIndex = 0
-  for (let rz = 0; rz < vz; rz++) {
-    const zi = start[2] + rz * step[2]
-    for (let ry = 0; ry < vy; ry++) {
-      const yi = start[1] + ry * step[1]
-      for (let rx = 0; rx < vx; rx++) {
-        out[rasIndex++] = nativeBytes[start[0] + rx * step[0] + yi + zi]
+  const s0 = start[0] + start[1] + start[2]
+  const stepX = step[0]
+  const stepY = step[1]
+  const stepZ = step[2]
+  let d = 0
+  if (stepX === 1 || stepX === -1) {
+    // Native x stays RAS x: copy whole rows (native set/reverse beat a loop).
+    const lo = stepX === 1 ? 0 : 1 - vx
+    for (let rz = 0; rz < vz; rz++)
+      for (let ry = 0; ry < vy; ry++, d += vx) {
+        const row = s0 + rz * stepZ + ry * stepY + lo
+        out.set(nativeBytes.subarray(row, row + vx), d)
+        if (stepX === -1) out.subarray(d, d + vx).reverse()
       }
+    return out
+  }
+  for (let rz = 0; rz < vz; rz++) {
+    const zi = s0 + rz * stepZ
+    for (let ry = 0; ry < vy; ry++) {
+      let s = zi + ry * stepY
+      for (let rx = 0; rx < vx; rx++, s += stepX) out[d++] = nativeBytes[s]
     }
   }
   return out
@@ -1427,6 +1444,19 @@ export function reorientRGBA(
   img2RASstart: number[],
   img2RASstep: number[],
 ): Uint8Array {
+  if (bpp === 3) return reorientRGB24(raw, dimsRAS, img2RASstart, img2RASstep)
+  if (bpp === 4 && raw.byteOffset % 4 === 0)
+    return copyWordsReorientedWhole(
+      raw,
+      new Uint8Array(dimsRAS[1] * dimsRAS[2] * dimsRAS[3] * 4),
+      img2RASstart[0] + img2RASstart[1] + img2RASstart[2],
+      dimsRAS[1],
+      dimsRAS[2],
+      dimsRAS[3],
+      img2RASstep[0],
+      img2RASstep[1],
+      img2RASstep[2],
+    )
   return extractChunkBytesReoriented(
     raw,
     bpp,
@@ -1435,6 +1465,37 @@ export function reorientRGBA(
     img2RASstart,
     img2RASstep,
   )
+}
+
+// Own loop: the generic byte loop in extractChunkBytesReoriented is 8-23%
+// slower for 3-byte voxels.
+function reorientRGB24(
+  raw: Uint8Array,
+  dimsRAS: number[],
+  img2RASstart: number[],
+  img2RASstep: number[],
+): Uint8Array {
+  const vx = dimsRAS[1]
+  const vy = dimsRAS[2]
+  const vz = dimsRAS[3]
+  const out = new Uint8Array(vx * vy * vz * 3)
+  const startSum = img2RASstart[0] + img2RASstart[1] + img2RASstart[2]
+  const stepX3 = img2RASstep[0] * 3
+  const stepY = img2RASstep[1]
+  const stepZ = img2RASstep[2]
+  let d = 0
+  for (let z = 0; z < vz; z++) {
+    const baseZ = startSum + z * stepZ
+    for (let y = 0; y < vy; y++) {
+      let s = (baseZ + y * stepY) * 3
+      for (let x = 0; x < vx; x++, s += stepX3) {
+        out[d++] = raw[s]
+        out[d++] = raw[s + 1]
+        out[d++] = raw[s + 2]
+      }
+    }
+  }
+  return out
 }
 
 // ============================================================================

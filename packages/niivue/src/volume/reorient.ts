@@ -123,3 +123,54 @@ function copyWordsReoriented(
   }
   return out
 }
+
+// copyWordsReoriented's twin for whole volumes (reorientRGBA): sharing one
+// function with the chunk path left chunk extraction 10-60% slower (Bun/JSC)
+// once a whole volume had gone through it.
+export function copyWordsReorientedWhole(
+  srcBytes: Uint8Array,
+  out: Uint8Array,
+  base: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  stepX: number,
+  stepY: number,
+  stepZ: number,
+): Uint8Array {
+  const src = new Uint32Array(
+    srcBytes.buffer,
+    srcBytes.byteOffset,
+    Math.floor(srcBytes.byteLength / 4),
+  )
+  const dst = new Uint32Array(out.buffer)
+  if (Math.abs(stepZ) !== 1) {
+    let d = 0
+    for (let z = 0; z < sz; z++) {
+      const baseZ = base + z * stepZ
+      for (let y = 0; y < sy; y++) {
+        let s = baseZ + y * stepY
+        for (let x = 0; x < sx; x++, s += stepX) dst[d++] = src[s]
+      }
+    }
+    return out
+  }
+  // RAS z is the source's unit-stride axis (an x/z transpose): tile x against z
+  // to reuse each cache line across a tile's rows.
+  const sliceOut = sx * sy
+  for (let y = 0; y < sy; y++) {
+    const baseY = base + y * stepY
+    for (let z0 = 0; z0 < sz; z0 += REORIENT_TILE) {
+      const z1 = Math.min(sz, z0 + REORIENT_TILE)
+      for (let x0 = 0; x0 < sx; x0 += REORIENT_TILE) {
+        const x1 = Math.min(sx, x0 + REORIENT_TILE)
+        for (let z = z0; z < z1; z++) {
+          let s = baseY + z * stepZ + x0 * stepX
+          let d = z * sliceOut + y * sx + x0
+          for (let x = x0; x < x1; x++, s += stepX) dst[d++] = src[s]
+        }
+      }
+    }
+  }
+  return out
+}

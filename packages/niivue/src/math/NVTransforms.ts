@@ -95,10 +95,11 @@ export function deg2rad(deg: number): number {
 }
 
 /**
- * The NIfTI qform (quaternion, offset, qfac) that encodes `affine`, or null
- * when the affine is not a rotation of voxels of size `pixDims[1..3]`: a qform
- * cannot hold shear or a scale other than the header's (port of nifti_clib
- * nifti_mat44_to_quatern for an orthonormal rotation).
+ * The NIfTI qform (quaternion, offset, qfac) for `affine`, a port of nifti_clib
+ * nifti_mat44_to_quatern. A qform holds only a rotation of voxels of size
+ * `pixDims[1..3]`: a sheared affine gets its nearest rotation (as nifti_clib,
+ * nibabel and dcm2niix store it), and null means the axes are orthogonal but
+ * the voxel size no longer matches pixDims.
  */
 export function affineToQform(
   affine: number[][],
@@ -116,16 +117,32 @@ export function affineToQform(
   const tol = 1e-4
   const col = [0, 1, 2].map((j) => [0, 1, 2].map((i) => affine[i][j]))
   const norm = col.map((c) => Math.hypot(c[0], c[1], c[2]))
-  for (let j = 0; j < 3; j++) {
-    if (Math.abs(norm[j] - pixDims[j + 1]) > tol * pixDims[j + 1]) return null
-    col[j] = col[j].map((v) => v / norm[j])
-  }
+  if (norm.some((n) => !(n > 0))) return null
+  for (let j = 0; j < 3; j++) col[j] = col[j].map((v) => v / norm[j])
   const dot = (a: number[], b: number[]) =>
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-  if (
+  const sheared =
     Math.abs(dot(col[0], col[1])) > tol ||
     Math.abs(dot(col[0], col[2])) > tol ||
     Math.abs(dot(col[1], col[2])) > tol
+  if (sheared) {
+    // Polar decomposition: X <- (X + X^-T) / 2 converges to the nearest rotation
+    const m = mat3.clone(col.flat())
+    const invT = mat3.create()
+    for (let k = 0; k < 50; k++) {
+      if (!mat3.invert(invT, m)) return null
+      mat3.transpose(invT, invT)
+      let change = 0
+      for (let e = 0; e < 9; e++) {
+        const next = 0.5 * (m[e] + invT[e])
+        change = Math.max(change, Math.abs(next - m[e]))
+        m[e] = next
+      }
+      if (change < 1e-10) break
+    }
+    for (let j = 0; j < 3; j++) col[j] = [m[3 * j], m[3 * j + 1], m[3 * j + 2]]
+  } else if (
+    norm.some((n, j) => Math.abs(n - pixDims[j + 1]) > tol * pixDims[j + 1])
   )
     return null
   const [x, y, z] = col

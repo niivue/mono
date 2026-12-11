@@ -315,7 +315,7 @@ describe('setVolumeAffine and the qform', () => {
     }
   })
 
-  test('a sheared volume is saved without a qform', async () => {
+  test('a sheared volume is saved with a rotation-only qform', async () => {
     const nv = new NiiVue()
     await nv.loadVolumes([{ url: qformFile(1) }])
     await nv.setVolumeAffine(0, [
@@ -324,15 +324,23 @@ describe('setVolumeAffine and the qform', () => {
       [0, 0, 1, 0],
       [0, 0, 0, 1],
     ])
-    expect(await savedCodes(nv)).toEqual([0, 1])
+    expect(await savedCodes(nv)).toEqual([1, 1])
+    const qform = await savedQform(nv)
+    // nearest rotation of the column-normalized matrix (numpy SVD: U @ Vt)
+    expect(qform?.[0][1]).toBeCloseTo(0.145213, 5)
+    expect(qform?.[1][0]).toBeCloseTo(-0.145213, 5)
   })
 
-  test('a moved qform-only volume keeps a valid transform code', async () => {
+  test('a rescaled volume is saved without a qform', async () => {
     const nv = new NiiVue()
-    await nv.loadVolumes([{ url: qformFile(0) }])
-    await nv.setVolumeAffine(0, shiftX)
-    const { qform_code, sform_code } = nv.volumes[0].hdr
-    expect([qform_code, sform_code]).toEqual([1, 1])
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    await nv.setVolumeAffine(0, [
+      [2, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ])
+    expect(await savedCodes(nv)).toEqual([0, 1])
   })
 
   test('resetting a moved volume restores its loaded qform', async () => {

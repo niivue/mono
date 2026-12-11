@@ -5530,8 +5530,9 @@ export default class NiiVue extends EventTarget {
     if (moved) {
       // The qform still holds the loaded position. Rebuild it from the new
       // affine with the sform's code, as MRIcroGL and dcm2niix write it, so
-      // qform-first readers (ITK with sform_code > 1) see the move too. A
-      // qform cannot hold shear or a new voxel size: mark it unknown instead.
+      // qform-first readers (ITK with sform_code > 1) see the move too. Shear
+      // keeps the nearest rotation, so ITK can still open the file; a new
+      // voxel size cannot live in a qform, so it is marked unknown instead.
       // A qform-only volume keeps its space code (e.g. MNI) in the sform.
       if (volume.hdr.sform_code < 1)
         volume.hdr.sform_code = volume.hdr.qform_code || 1

@@ -1,7 +1,63 @@
 import { colormapKey, drawingColorMap, makeLabelLut } from '@/cmap/NVCmaps'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import type { ColorMap, LUT } from '@/NVTypes'
 import type { ChunkPlan, Vec3i } from '@/volume/chunking'
 import { extractChunkBytes } from '@/volume/orientChunked'
+
+/**
+ * Each label's RGBA as one native-endian u32, indexed by label. Label 0 and
+ * labels outside the LUT are transparent.
+ */
+function labelColors(
+  lut: Uint8ClampedArray,
+  lutMin: number,
+  opacity: number,
+): Uint32Array {
+  const bytes = new Uint8Array(256 * 4)
+  const alphaScale = Math.min(Math.max(opacity, 0), 1)
+  for (let label = 1; label < 256; label++) {
+    const lutIdx = (label - lutMin) * 4
+    if (lutIdx < 0 || lutIdx + 3 >= lut.length) continue
+    const o = label * 4
+    bytes[o] = lut[lutIdx]
+    bytes[o + 1] = lut[lutIdx + 1]
+    bytes[o + 2] = lut[lutIdx + 2]
+    bytes[o + 3] = Math.round(lut[lutIdx + 3] * alphaScale)
+  }
+  return new Uint32Array(bytes.buffer)
+}
+
+/**
+ * Convert a drawing bitmap (label indices) to RGBA in `rgba`, an array of
+ * `4 * drawBitmap.length` bytes that the caller keeps. With `box` (inclusive,
+ * inside the `dims` grid) only those voxels are written, erased ones included,
+ * so `rgba` stays current after an edit that touched nothing else.
+ */
+export function drawingBitmapToRGBAInto(
+  drawBitmap: Uint8Array,
+  rgba: Uint8Array,
+  lut: Uint8ClampedArray,
+  lutMin: number,
+  opacity: number,
+  dims?: readonly [number, number, number],
+  box?: VoxelBox | null,
+): void {
+  const colors = labelColors(lut, lutMin, opacity)
+  const out = new Uint32Array(rgba.buffer, rgba.byteOffset, drawBitmap.length)
+  if (!dims || !box) {
+    for (let i = 0; i < drawBitmap.length; i++) out[i] = colors[drawBitmap[i]]
+    return
+  }
+  const [dx, dy] = dims
+  for (let z = box.min[2]; z <= box.max[2]; z++) {
+    for (let y = box.min[1]; y <= box.max[1]; y++) {
+      const row = (z * dy + y) * dx
+      for (let i = row + box.min[0]; i <= row + box.max[0]; i++) {
+        out[i] = colors[drawBitmap[i]]
+      }
+    }
+  }
+}
 
 /**
  * Convert a drawing bitmap (label indices) to an RGBA Uint8Array using a label colormap LUT.
@@ -13,20 +69,8 @@ export function drawingBitmapToRGBA(
   lutMin: number,
   opacity: number,
 ): Uint8Array {
-  const len = drawBitmap.length
-  const rgba = new Uint8Array(len * 4)
-  const alphaScale = Math.min(Math.max(opacity, 0), 1)
-  for (let i = 0; i < len; i++) {
-    const label = drawBitmap[i]
-    if (label === 0) continue // transparent — rgba already zeroed
-    const lutIdx = (label - lutMin) * 4
-    if (lutIdx < 0 || lutIdx + 3 >= lut.length) continue
-    const o = i * 4
-    rgba[o] = lut[lutIdx]
-    rgba[o + 1] = lut[lutIdx + 1]
-    rgba[o + 2] = lut[lutIdx + 2]
-    rgba[o + 3] = Math.round(lut[lutIdx + 3] * alphaScale)
-  }
+  const rgba = new Uint8Array(drawBitmap.length * 4)
+  drawingBitmapToRGBAInto(drawBitmap, rgba, lut, lutMin, opacity)
   return rgba
 }
 

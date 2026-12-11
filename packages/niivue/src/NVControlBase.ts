@@ -211,7 +211,11 @@ import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
 import { computeTolerance } from '@/view/NVAnnotation'
-import { drawingBitmapToRGBA, drawingLut } from '@/view/NVDrawingTexture'
+import {
+  drawingBitmapToRGBA,
+  drawingBitmapToRGBAInto,
+  drawingLut,
+} from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
   type GraphData,
@@ -761,6 +765,9 @@ export default class NiiVue extends EventTarget {
   // The palette (colormapKey) and opacity the drawing texture was last built
   // with: a pen stroke's dirty box may narrow the upload only while unchanged.
   _drawUploadedKey = ''
+  // The drawing as RGBA, kept between flushes so a pen stroke converts only its
+  // dirty box. Reallocated when the drawing's size changes, dropped on close.
+  _drawRgba: Uint8Array | null = null
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
@@ -8286,6 +8293,7 @@ export default class NiiVue extends EventTarget {
     this._drawPenAxCorSag = -1
     this._drawPenFillPts = []
     this._drawLut = null
+    this._drawRgba = null
     this.view?.clearDrawing()
     this._emitDrawingChanged('close')
     this.drawScene()
@@ -8456,40 +8464,52 @@ export default class NiiVue extends EventTarget {
     if (!dims) return
     // Build or reuse cached label LUT
     const lut = drawingLut(this, this.model.draw.colormap)
-    const rgba = drawingBitmapToRGBA(
-      getDrawingBitmap(this.model.drawingVolume),
-      lut.lut,
-      lut.min ?? 0,
-      this.model.draw.opacity,
-    )
+    const bitmap = getDrawingBitmap(this.model.drawingVolume)
+    const volDims: [number, number, number] = [dims[1], dims[2], dims[3]]
+    // A pen stroke recorded a dirty box: only those voxels changed, so only
+    // they are converted and (see dirtyChunks) uploaded. A null box
+    // (undo/clear/first build), a new palette or opacity (both baked into the
+    // rgba) or a drawing of another size converts and uploads everything.
+    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
+    const isSamePalette = uploadKey === this._drawUploadedKey
+    this._drawUploadedKey = uploadKey
+    const isReused = this._drawRgba?.length === bitmap.length * 4
+    const rgba =
+      isReused && this._drawRgba
+        ? this._drawRgba
+        : new Uint8Array(bitmap.length * 4)
+    this._drawRgba = rgba
+    const dirtyBox =
+      isReused && isSamePalette && this._drawDirtyBox
+        ? this._drawDirtyBox
+        : null
+    // The box may reach past the volume by the pen radius; off it entirely,
+    // there is nothing to convert.
+    const convertBox = dirtyBox ? clampVoxelBox(dirtyBox, volDims) : null
+    if (!dirtyBox || convertBox) {
+      drawingBitmapToRGBAInto(
+        bitmap,
+        rgba,
+        lut.lut,
+        lut.min ?? 0,
+        this.model.draw.opacity,
+        volDims,
+        convertBox,
+      )
+    }
     // The drawing layer shares the background volume's ChunkPlan (1-voxel
     // halo) so chunk indices and texDims line up. Passing it switches both
     // renderers to per-chunk drawing textures for oversized volumes.
     const plan = this.model.volumes[0]?.chunkPlan
-    // Incremental upload: if a pen stroke recorded a dirty box, refresh only the
-    // chunks it touched (halo-inclusive). A null box (undo/clear/first build)
-    // or a new palette or opacity (both baked into the rgba) uploads every
-    // chunk. NOTE: the rgba above is still built from the whole bitmap — a
-    // fully chunked drawing bitmap is Phase 2.
-    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
-    const isSamePalette = uploadKey === this._drawUploadedKey
-    this._drawUploadedKey = uploadKey
+    // Incremental upload: refresh only the chunks the dirty box touched
+    // (halo-inclusive).
     const dirtyChunks =
-      plan && this._drawDirtyBox && isSamePalette
-        ? chunksOverlappingVoxelBox(
-            plan,
-            this._drawDirtyBox.min,
-            this._drawDirtyBox.max,
-          )
+      plan && dirtyBox
+        ? chunksOverlappingVoxelBox(plan, dirtyBox.min, dirtyBox.max)
         : undefined
     this._drawDirtyBox = null
     this._drawStrokeMarked = false
-    this.view.refreshDrawing(
-      rgba,
-      [dims[1], dims[2], dims[3]],
-      plan,
-      dirtyChunks,
-    )
+    this.view.refreshDrawing(rgba, volDims, plan, dirtyChunks)
   }
 
   async saveDrawing(filename = 'drawing.nii'): Promise<boolean | Uint8Array> {

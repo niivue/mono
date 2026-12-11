@@ -5,7 +5,10 @@ import {
   VOLUME_DEFAULTS,
 } from '@/NVConstants'
 import type { NVImage } from '@/NVTypes'
-import { drawingChunkUploads } from '@/view/NVDrawingTexture'
+import {
+  type DrawingBoxUpload,
+  drawingChunkUploads,
+} from '@/view/NVDrawingTexture'
 import { NVRenderer } from '@/view/NVRenderer'
 import { drawnOpacity } from '@/view/NVVolumeVisibility'
 import { MAX_CHUNKS_PER_TILE } from '@/volume/ChunkStreamRenderer'
@@ -402,6 +405,7 @@ export class SliceRenderer extends NVRenderer {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    boxUpload?: DrawingBoxUpload,
   ): void {
     if (!this.isReady) return
     if (plan) {
@@ -411,6 +415,17 @@ export class SliceRenderer extends NVRenderer {
     // Non-chunked path: switching back from a chunked volume frees the
     // per-chunk drawing textures so only one representation is live.
     this._destroyDrawingChunks()
+    if (this.drawingTexture && boxUpload) {
+      // A pen stroke: only its box changed.
+      const [sx, sy] = boxUpload.size
+      device.queue.writeTexture(
+        { texture: this.drawingTexture, origin: boxUpload.origin },
+        boxUpload.bytes as Uint8Array<ArrayBuffer>,
+        { bytesPerRow: sx * 4, rowsPerImage: sy },
+        boxUpload.size,
+      )
+      return
+    }
     if (!this.drawingTexture) {
       this.drawingTexture = device.createTexture({
         size: dims,

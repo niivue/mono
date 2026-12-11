@@ -3,6 +3,7 @@ import { chunkVolume } from '@/volume/chunking'
 import {
   drawingBitmapToRGBA,
   drawingBitmapToRGBAInto,
+  drawingBoxUpload,
   drawingChunkUploads,
 } from './NVDrawingTexture'
 
@@ -81,5 +82,22 @@ describe('drawingBitmapToRGBAInto', () => {
             voxel(inBox ? full : before, x, y, z),
           )
         }
+  })
+})
+
+describe('drawingBoxUpload', () => {
+  test('cuts the box out of the whole-volume rgba, x fastest', () => {
+    // 4x2x2 RGBA whose first byte per voxel is the voxel's flat index.
+    const whole = Uint8Array.from({ length: 4 * 2 * 2 * 4 }, (_, i) =>
+      i % 4 === 0 ? i / 4 : 255,
+    )
+    const { origin, size, bytes } = drawingBoxUpload(whole, [4, 2, 2], {
+      min: [1, 0, 1],
+      max: [2, 1, 1],
+    })
+    expect(origin).toEqual([1, 0, 1])
+    expect(size).toEqual([2, 2, 1])
+    expect(bytes.length).toBe(2 * 2 * 1 * 4)
+    expect([bytes[0], bytes[4], bytes[8], bytes[12]]).toEqual([9, 10, 13, 14])
   })
 })

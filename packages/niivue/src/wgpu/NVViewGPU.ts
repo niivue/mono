@@ -2,6 +2,7 @@ import { buildLine, type LineData, WgpuLineRenderer } from '@niivue/uikit'
 import { mat4 } from 'gl-matrix'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { deg2rad } from '@/math/NVTransforms'
@@ -43,6 +44,7 @@ import {
 } from '@/view/NVCinematic'
 import { crosscutMM, crosscutPlanes } from '@/view/NVCrosscut'
 import { crosshairMvp, hiddenArmAlpha } from '@/view/NVCrosshair'
+import { drawingBoxUpload } from '@/view/NVDrawingTexture'
 import {
   appendFrameLines,
   buildOverlayText,
@@ -2536,9 +2538,14 @@ export default class NVView {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): void {
     if (!this.device) return
     this._drawingPickGrid = { data: rgba, dims }
+    // A pen stroke on a single (unchunked) drawing texture re-uploads only its
+    // box, cut out once for both renderers.
+    const boxUpload =
+      !plan && dirtyBox ? drawingBoxUpload(rgba, dims, dirtyBox) : undefined
     const needsRebind =
       !this.sliceRenderer.drawingTexture || !this.volumeRenderer.drawingTexture
     this.sliceRenderer.updateDrawingTexture(
@@ -2547,6 +2554,7 @@ export default class NVView {
       dims,
       plan,
       dirtyChunks,
+      boxUpload,
     )
     this.volumeRenderer.updateDrawingTexture(
       this.device,
@@ -2554,6 +2562,7 @@ export default class NVView {
       dims,
       plan,
       dirtyChunks,
+      boxUpload,
     )
     if (needsRebind) {
       // Rebuild bind groups to reference the newly created drawing textures

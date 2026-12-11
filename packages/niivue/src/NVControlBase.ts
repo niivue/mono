@@ -374,6 +374,7 @@ type ViewBackend = {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ) => void
   clearDrawing: () => void
   destroy: () => void
@@ -8467,7 +8468,8 @@ export default class NiiVue extends EventTarget {
     const bitmap = getDrawingBitmap(this.model.drawingVolume)
     const volDims: [number, number, number] = [dims[1], dims[2], dims[3]]
     // A pen stroke recorded a dirty box: only those voxels changed, so only
-    // they are converted and (see dirtyChunks) uploaded. A null box
+    // they are converted and uploaded (the box into a single drawing texture,
+    // the chunks it touches into per-chunk ones). A null box
     // (undo/clear/first build), a new palette or opacity (both baked into the
     // rgba) or a drawing of another size converts and uploads everything.
     const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
@@ -8509,7 +8511,13 @@ export default class NiiVue extends EventTarget {
         : undefined
     this._drawDirtyBox = null
     this._drawStrokeMarked = false
-    this.view.refreshDrawing(rgba, volDims, plan, dirtyChunks)
+    this.view.refreshDrawing(
+      rgba,
+      volDims,
+      plan,
+      dirtyChunks,
+      convertBox ?? undefined,
+    )
   }
 
   async saveDrawing(filename = 'drawing.nii'): Promise<boolean | Uint8Array> {

@@ -24,6 +24,7 @@ import {
   stackWeights,
 } from '@/view/chunkStackFuse'
 import { loadMatcapOrDefault } from '@/view/matcapFallback'
+import type { DrawingBoxUpload } from '@/view/NVDrawingTexture'
 import {
   GENERIC_RENDER_VARIANT,
   renderVariantDefines,
@@ -2630,6 +2631,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    boxUpload?: DrawingBoxUpload,
   ): void {
     if (!this.isReady) return
     if (plan) {
@@ -2639,6 +2641,27 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     // Non-chunked path: switching back from a chunked volume frees the
     // per-chunk drawing textures so only one representation is live.
     this._destroyDrawingChunks(gl)
+    if (this.drawingTexture && boxUpload) {
+      // A pen stroke: only its box changed.
+      const [ox, oy, oz] = boxUpload.origin
+      const [sx, sy, sz] = boxUpload.size
+      gl.bindTexture(gl.TEXTURE_3D, this.drawingTexture)
+      gl.texSubImage3D(
+        gl.TEXTURE_3D,
+        0,
+        ox,
+        oy,
+        oz,
+        sx,
+        sy,
+        sz,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        boxUpload.bytes,
+      )
+      gl.bindTexture(gl.TEXTURE_3D, null)
+      return
+    }
     if (this.drawingTexture) {
       gl.bindTexture(gl.TEXTURE_3D, this.drawingTexture)
       gl.texSubImage3D(

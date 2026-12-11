@@ -23,6 +23,7 @@ import {
   stackWeights,
 } from '@/view/chunkStackFuse'
 import { loadMatcapOrDefault } from '@/view/matcapFallback'
+import type { DrawingBoxUpload } from '@/view/NVDrawingTexture'
 import {
   renderVariantConstants,
   renderVariantKey,
@@ -1878,6 +1879,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    boxUpload?: DrawingBoxUpload,
   ): void {
     if (!this.isReady) return
     if (plan) {
@@ -1887,6 +1889,17 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     // Non-chunked path: switching back from a chunked volume frees the
     // per-chunk drawing textures so only one representation is live.
     this._destroyDrawingChunks()
+    if (this.drawingTexture && boxUpload) {
+      // A pen stroke: only its box changed.
+      const [sx, sy] = boxUpload.size
+      device.queue.writeTexture(
+        { texture: this.drawingTexture, origin: boxUpload.origin },
+        boxUpload.bytes as Uint8Array<ArrayBuffer>,
+        { bytesPerRow: sx * 4, rowsPerImage: sy },
+        boxUpload.size,
+      )
+      return
+    }
     if (!this.drawingTexture) {
       this.drawingTexture = device.createTexture({
         size: dims,

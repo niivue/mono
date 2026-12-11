@@ -97,6 +97,34 @@ export function drawingLut(owner: DrawingLutCache, name: string): LUT {
   return owner._drawLut
 }
 
+/** A box of the drawing's RGBA, cut out for a sub-texture upload. */
+export type DrawingBoxUpload = { origin: Vec3i; size: Vec3i; bytes: Uint8Array }
+
+/**
+ * The part of the whole-volume `rgba` inside `box` (inclusive, within `dims`):
+ * what a pen stroke re-uploads into a single drawing texture.
+ */
+export function drawingBoxUpload(
+  rgba: Uint8Array,
+  dims: number[],
+  box: VoxelBox,
+): DrawingBoxUpload {
+  const origin: Vec3i = [box.min[0], box.min[1], box.min[2]]
+  const size: Vec3i = [
+    box.max[0] - box.min[0] + 1,
+    box.max[1] - box.min[1] + 1,
+    box.max[2] - box.min[2] + 1,
+  ]
+  const bytes = extractChunkBytes(
+    rgba,
+    [dims[0], dims[1], dims[2]],
+    4,
+    origin,
+    size,
+  )
+  return { origin, size, bytes }
+}
+
 /**
  * The drawing chunks to upload, each with its RGBA bytes cut out of the
  * whole-volume `rgba`: every chunk, or only `dirtyChunks` when the existing

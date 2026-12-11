@@ -30,9 +30,10 @@ export function runDevProcesses(
       }
     }
     // Give children a beat to flush, then exit. If they refuse to die in
-    // 2s, force-kill them and leave.
+    // 2s, force-kill them and leave. Every child still here is alive (exit
+    // removes it); c.killed only says SIGTERM was sent, not that it worked.
     setTimeout(() => {
-      for (const [, c] of children) if (!c.killed) c.kill('SIGKILL')
+      for (const c of children.values()) c.kill('SIGKILL')
       process.exit(code)
     }, 2000).unref()
   }

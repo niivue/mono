@@ -8,9 +8,14 @@ import {
   defaultLayouts,
   defaultSliceLayouts,
   defaultViewerOptions,
+  extractVisualProps,
   NvSceneController,
   type NvSceneControllerSnapshot,
   type SliceLayoutTile,
+  type VolumeVisualProps,
+  volumeIndexByKey,
+  volumeKey,
+  volumeVisualUpdates,
 } from '@niivue/niivue/scene'
 import {
   css,
@@ -28,53 +33,8 @@ export type NiivueWebComponentOptions = {
   sceneElementName?: string
 }
 
-type VolumeVisualProps = {
-  colormap?: string
-  calMin?: number
-  calMax?: number
-  opacity?: number
-}
-
-export const volumeKey = (opts: ImageFromUrlOptions): string =>
-  typeof opts.url === 'string' ? opts.url : opts.url.name
-
 export const volumeIdentity = (volume: Pick<NVImage, 'url' | 'name'>): string =>
   volume.url || volume.name
-
-export const extractVisualProps = (
-  opts: ImageFromUrlOptions,
-): VolumeVisualProps => ({
-  colormap: opts.colormap,
-  calMin: opts.calMin,
-  calMax: opts.calMax,
-  opacity: opts.opacity,
-})
-
-export const volumeVisualUpdates = (
-  next: VolumeVisualProps,
-  prev: VolumeVisualProps,
-): Partial<VolumeVisualProps> => {
-  const updates: Partial<VolumeVisualProps> = {}
-  if (next.colormap !== undefined && next.colormap !== prev.colormap) {
-    updates.colormap = next.colormap
-  }
-  if (next.calMin !== undefined && next.calMin !== prev.calMin) {
-    updates.calMin = next.calMin
-  }
-  if (next.calMax !== undefined && next.calMax !== prev.calMax) {
-    updates.calMax = next.calMax
-  }
-  if (next.opacity !== undefined && next.opacity !== prev.opacity) {
-    updates.opacity = next.opacity
-  }
-  return updates
-}
-
-export const volumeIndexByKey = (
-  volumes: Pick<NVImage, 'url' | 'name'>[],
-  key: string,
-): number =>
-  volumes.findIndex((volume) => volume.url === key || volume.name === key)
 
 const dispatchNiivueEvent = (
   element: HTMLElement,
@@ -534,8 +494,12 @@ export {
   defaultLayouts,
   defaultSliceLayouts,
   defaultViewerOptions,
+  extractVisualProps,
   NvSceneController,
   SLICE_TYPE,
+  volumeIndexByKey,
+  volumeKey,
+  volumeVisualUpdates,
 }
 
 defineNiivueWebComponents()

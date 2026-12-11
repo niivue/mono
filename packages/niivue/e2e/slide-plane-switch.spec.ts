@@ -17,20 +17,14 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
-        const h = window.__e2e
+        const h = window.__e2eHelpers
         if ('${backend}' === 'webgpu') {
           const skip = await h.requireWebGPU()
           if (skip) return { skip }
         }
         const { NVSlide } = await import('/src/index.ts')
         const W = 32, T = 16
-        const manifestOf = (z) => ({
-          id: 'planes', name: 'planes', width: W, height: W, dtype: 'uint8', channels: 'gray',
-          channelInfo: [{ name: 'g', active: true }],
-          levels: [{ index: 0, width: W, height: W, downsample: 1, columns: 2, rows: 2,
-            tileWidth: T, tileHeight: T, bitsStored: 8, plane: { z, t: 0 },
-            tiles: [0, 1, 2, 3].map((i) => ({ x: i % 2, y: i >> 1, width: T, height: T })) }],
-        })
+        const manifestOf = (z) => h.planeManifest2x2(W, T, z)
         let open
         const gate = new Promise((res) => { open = res })
         const slide = NVSlide.fromSource({

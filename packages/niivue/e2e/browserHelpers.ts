@@ -1,10 +1,10 @@
 /**
- * Browser-side helpers attached to `window.__e2e` inside `sharedPage.ts`
+ * Browser-side helpers attached to `window.__e2eHelpers` inside `sharedPage.ts`
  * BEFORE the globals snapshot so `__e2eReset()` preserves them across tests.
  * Expects `lib` (`await import('/src/index.ts')`) in enclosing scope.
  */
 export const BROWSER_HELPERS_INSTALL = `
-  window.__e2e = {
+  window.__e2eHelpers = {
     async requireWebGPU() {
       if (!navigator.gpu) return 'no navigator.gpu'
       let adapter = null

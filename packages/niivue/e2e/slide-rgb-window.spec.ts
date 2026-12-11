@@ -13,13 +13,8 @@ test.use(webgpuUse)
 
 const SETUP = `
   const n = 4
-  const manifest = {
-    id: 'win', name: 'win', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-    levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-      columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-  }
-  const rgba = new Uint8Array(n * n * 4)
-  for (let i = 0; i < n * n; i++) rgba.set([200, 128, 40, 255], 4 * i)
+  const manifest = h.rgbaManifest('win', n)
+  const rgba = h.solidRgba(n, [200, 128, 40, 255])
   const windowed = (on) => {
     const d = { calMin: NaN, calMax: NaN }
     slide.setChannel(0, on ? { calMin: 100, calMax: 200 } : d)
@@ -40,14 +35,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       ${backend === 'webgpu' ? GPU_CHECK : ''}
       const { NVSlide } = await import('/src/index.ts')
       ${SETUP}
       // 2^3 table, red fastest: entry (r, g, b) holds (b, g, r).
-      const swap = new Uint8Array(32)
-      for (let e = 0; e < 8; e++)
-        swap.set([e & 4 ? 255 : 0, e & 2 ? 255 : 0, e & 1 ? 255 : 0, 255], 4 * e)
+      const swap = h.swapIccLut()
       NVSlide.registerIccTransform(async () => ({ size: 2, data: swap }))
       const slide = NVSlide.fromSource({
         manifest,
@@ -106,7 +99,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       ${backend === 'webgpu' ? GPU_CHECK : ''}
       const lib = await import('/src/index.ts')
       ${SETUP}

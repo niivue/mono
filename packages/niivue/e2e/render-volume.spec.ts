@@ -578,14 +578,7 @@ const SCENES: Scene[] = [
     name: 'hidden-labels',
     options: { sliceType: 1 },
     setup: async ({ nv, p }) => {
-      nv.addColormap('e2eOctants', {
-        R: [0, 230, 0, 0, 230, 230, 0, 255, 128],
-        G: [0, 25, 200, 0, 230, 0, 230, 128, 128],
-        B: [0, 75, 0, 230, 0, 230, 230, 0, 255],
-        A: [0, 255, 255, 255, 255, 255, 255, 255, 255],
-        I: [0, 1, 2, 3, 4, 5, 6, 7, 8],
-        labels: ['', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
-      })
+      nv.addColormap('e2eOctants', p.octantsColormap())
       await nv.loadVolumes([
         { url: p.anatomy() },
         { url: p.labels(), colormap: 'e2eOctants', opacity: 0.6 },
@@ -621,14 +614,7 @@ const SCENES: Scene[] = [
     name: 'labels-coronal',
     options: { sliceType: 1 },
     setup: async ({ nv, p }) => {
-      nv.addColormap('e2eOctants', {
-        R: [0, 230, 0, 0, 230, 230, 0, 255, 128],
-        G: [0, 25, 200, 0, 230, 0, 230, 128, 128],
-        B: [0, 75, 0, 230, 0, 230, 230, 0, 255],
-        A: [0, 255, 255, 255, 255, 255, 255, 255, 255],
-        I: [0, 1, 2, 3, 4, 5, 6, 7, 8],
-        labels: ['', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
-      })
+      nv.addColormap('e2eOctants', p.octantsColormap())
       await nv.loadVolumes([
         { url: p.anatomy() },
         { url: p.labels(), colormap: 'e2eOctants', opacity: 0.6 },

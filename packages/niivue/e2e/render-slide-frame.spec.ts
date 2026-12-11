@@ -142,7 +142,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -257,7 +257,7 @@ test('slide frame: 144 tiles draw the same on WebGL2 and WebGPU', async ({
   page,
 }) => {
   const result = await page.evaluate(`(async () => {
-    const h = window.__e2e
+    const h = window.__e2eHelpers
     const skip = await h.requireWebGPU()
     if (skip) return { skip }
     const { NVSlide } = await import('/src/index.ts')
@@ -311,7 +311,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -371,7 +371,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }

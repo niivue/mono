@@ -15,7 +15,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const r = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -24,11 +24,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         await import('/src/index.ts')
       const n = 16
       const slide = NVSlide.fromSource({
-        manifest: {
-          id: 'p', name: 'p', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-          levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-            columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-        },
+        manifest: h.rgbaManifest('p', n),
         bind() {},
         fetchTileBytes: async () => new Uint8Array(n * n * 4).fill(255),
       })
@@ -103,7 +99,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const r = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -112,11 +108,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         await import('/src/index.ts')
       const n = 16
       const slide = NVSlide.fromSource({
-        manifest: {
-          id: 'p', name: 'p', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-          levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-            columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-        },
+        manifest: h.rgbaManifest('p', n),
         bind() {},
         fetchTileBytes: async () => new Uint8Array(n * n * 4).fill(255),
       })

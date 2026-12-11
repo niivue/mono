@@ -20,24 +20,17 @@ for (const backend of ['webgl2', 'webgpu', 'webgpu-aa'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}'.startsWith('webgpu')) {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
       }
       const { NVSlide } = await import('/src/index.ts')
       const n = 4
-      const manifest = {
-        id: 'lut', name: 'lut', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-        levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-          columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-      }
-      const red = new Uint8Array(n * n * 4)
-      for (let i = 0; i < n * n; i++) red.set([255, 128, 0, 255], 4 * i)
+      const manifest = h.rgbaManifest('lut', n)
+      const red = h.solidRgba(n, [255, 128, 0, 255])
       // 2^3 table, red fastest: entry (r, g, b) holds (b, g, r).
-      const swap = new Uint8Array(32)
-      for (let e = 0; e < 8; e++)
-        swap.set([e & 4 ? 255 : 0, e & 2 ? 255 : 0, e & 1 ? 255 : 0, 255], 4 * e)
+      const swap = h.swapIccLut()
       NVSlide.registerIccTransform(async () => ({ size: 2, data: swap }))
       const slide = NVSlide.fromSource({
         manifest,
@@ -105,23 +98,16 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
       }
       const lib = await import('/src/index.ts')
       const n = 4
-      const manifest = {
-        id: 'lut', name: 'lut', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-        levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-          columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-      }
-      const red = new Uint8Array(n * n * 4)
-      for (let i = 0; i < n * n; i++) red.set([255, 0, 0, 255], 4 * i)
-      const swap = new Uint8Array(32)
-      for (let e = 0; e < 8; e++)
-        swap.set([e & 4 ? 255 : 0, e & 2 ? 255 : 0, e & 1 ? 255 : 0, 255], 4 * e)
+      const manifest = h.rgbaManifest('lut', n)
+      const red = h.solidRgba(n, [255, 0, 0, 255])
+      const swap = h.swapIccLut()
       lib.NVSlide.registerIccTransform(async () => ({ size: 2, data: swap }))
       const slide = lib.NVSlide.fromSource({
         manifest,
@@ -182,7 +168,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -190,13 +176,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const { NVSlide } = await import('/src/index.ts')
       const n = 4, count = ${TABLES}, cell = 16, width = cell * count
       // Every slide has tile (0, 0) of level 0: tile textures are keyed per slide.
-      const manifest = (k) => ({
-        id: 'lut' + k, name: 'lut', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-        levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-          columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-      })
-      const red = new Uint8Array(n * n * 4)
-      for (let i = 0; i < n * n; i++) red.set([255, 0, 0, 255], 4 * i)
+      const manifest = (k) => h.rgbaManifest('lut' + k, n)
+      const red = h.solidRgba(n, [255, 0, 0, 255])
       const colour = (k) => [25 * k, 255 - 25 * k, (80 * k) % 256]
       // Profile k bakes to a 2^3 table holding colour k everywhere.
       NVSlide.registerIccTransform(async (profile) => {

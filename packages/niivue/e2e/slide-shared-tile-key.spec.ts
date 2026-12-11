@@ -15,23 +15,18 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
       }
       const { NVSlide } = await import('/src/index.ts')
       const n = 4, cell = 16, width = 2 * cell
-      const manifest = {
-        id: 'same', name: 'same', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-        levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-          columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-      }
+      const manifest = h.rgbaManifest('same', n)
       const colours = [[255, 0, 0], [0, 0, 255]]
       const screen = { widthCss: width, heightCss: cell, devicePixelRatio: 1 }
       const slides = colours.map((rgb, k) => {
-        const bytes = new Uint8Array(n * n * 4)
-        for (let i = 0; i < n * n; i++) bytes.set([...rgb, 255], 4 * i)
+        const bytes = h.solidRgba(n, [...rgb, 255])
         const slide = NVSlide.fromSource({ manifest, bind() {}, fetchTileBytes: async () => bytes })
         // Slide k fills cell k.
         slide.setViewport({

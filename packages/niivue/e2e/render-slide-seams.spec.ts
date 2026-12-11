@@ -108,7 +108,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
-        const h = window.__e2e
+        const h = window.__e2eHelpers
         if ('${backend}' === 'webgpu') {
           const skip = await h.requireWebGPU()
           if (skip) return { skip }
@@ -176,7 +176,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }
@@ -228,7 +228,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const result = await page.evaluate(`(async () => {
-      const h = window.__e2e
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
         const skip = await h.requireWebGPU()
         if (skip) return { skip }

@@ -11,21 +11,11 @@ import {
   selectedSwatch,
   withChannel,
 } from './colorControl'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 
 // A stub font where every glyph is half an em wide and the cap height 0.7 em:
 // 7 px per glyph and a 9.8 px cap height at the default 14 px.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([...'RGBAWColr '].map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics('RGBAWColr ')
 const STYLE = DEFAULT_COLOR_CONTROL_STYLE
 const PALETTE = [
   { name: 'red', color: [1, 0, 0, 1] as const },

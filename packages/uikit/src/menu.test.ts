@@ -17,18 +17,8 @@ import {
   popupContains,
   scaleMenu,
 } from './menu'
-import type { UIKitFontMetrics } from './text/font'
+import { HI_METRICS as METRICS } from './testHelpers'
 
-// Stub font: 'H' and 'i' advance half an em; cap height is 0.7 em.
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const BSTYLE = DEFAULT_MENU_BUTTON_STYLE
 const STYLE = DEFAULT_MENU_STYLE
 const ITEMS: MenuItemSpec[] = [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 import {
   buildToolPalette,
   glyphOn,
@@ -12,12 +12,7 @@ import {
   toolPaletteReach,
 } from './toolPalette'
 
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(),
-}
+const METRICS = testMetrics('')
 
 const SPEC: ToolPaletteSpec = {
   x: 0,

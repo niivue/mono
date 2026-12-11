@@ -9,41 +9,18 @@ import { DEFAULT_DIALOG_STYLE, type DialogBoxes } from './dialog'
 import { UIKitDialogOverlay } from './dialogOverlay'
 import type { UIKitOverlayFrame } from './hook'
 import { UIKitSelectOverlay } from './selectOverlay'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { key, testMetrics } from './testHelpers'
+import type { UIKitFont } from './text/font'
 import { UIKitTextAreaOverlay } from './textAreaOverlay'
 import { UIKitTextInputOverlay } from './textInputOverlay'
 
 // Opening, routing and closing never touch the GPU, so the overlay is driven
 // headlessly: `setBounds` stands in for the frame the draw hook would bring.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(
-    [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,'].map((ch) => [
-      ch,
-      GLYPH,
-    ]),
-  ),
-}
+const METRICS = testMetrics(
+  'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,',
+)
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 const STYLE = DEFAULT_DIALOG_STYLE
-
-function key(k: string, mods: Partial<UIKitKeyEvent> = {}): UIKitKeyEvent {
-  return {
-    key: k,
-    shiftKey: false,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    ...mods,
-  }
-}
 
 /** A hosted widget stub: a box that takes presses, focus and keys. */
 class Child implements UIKitInteractive {

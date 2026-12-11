@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 import { UIKitSliderOverlay } from './sliderOverlay'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { key, HI_METRICS as METRICS } from './testHelpers'
+import type { UIKitFont } from './text/font'
 
 // Value tracking and input handling never touch the GPU, so the overlay is
 // exercised headlessly with a stub font (the atlas image is never read).
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 
 function make() {
@@ -37,10 +29,6 @@ function make() {
     onChange: (v) => changes.push(v),
   })
   return { overlay, inputs, changes, redraws: () => redraws }
-}
-
-function key(k: string, shiftKey = false) {
-  return { key: k, shiftKey, ctrlKey: false, altKey: false, metaKey: false }
 }
 
 describe('UIKitSliderOverlay', () => {
@@ -118,7 +106,7 @@ describe('UIKitSliderOverlay', () => {
     expect(overlay.focusedSlider).toBe('s')
     expect(overlay.keyDown(key('ArrowRight'))).toBe(true)
     expect(overlay.getValue('s')).toBe(3)
-    expect(overlay.keyDown(key('ArrowUp', true))).toBe(true)
+    expect(overlay.keyDown(key('ArrowUp', { shiftKey: true }))).toBe(true)
     expect(overlay.getValue('s')).toBe(10)
     expect(overlay.keyDown(key('ArrowLeft'))).toBe(true)
     expect(overlay.getValue('s')).toBe(9)

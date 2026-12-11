@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     dts({
       entryRoot: 'src',
-      exclude: ['src/**/*.test.ts'],
+      exclude: ['src/**/*.test.ts', 'src/testHelpers.ts'],
       tsconfigPath: './tsconfig.json',
       // The plugin drops triple-slash directives; the hook types need the
       // WebGPU globals (a peer) in a consumer's typecheck.

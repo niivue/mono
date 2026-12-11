@@ -16,18 +16,8 @@ import {
   valueToFraction,
 } from './slider'
 import { resolveStyle } from './style'
-import type { UIKitFontMetrics } from './text/font'
+import { expectColor, HI_METRICS as METRICS } from './testHelpers'
 
-// Stub font: 'H' and 'i' advance half an em; cap height is 0.7 em.
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const STYLE = DEFAULT_SLIDER_STYLE
 const SPEC: SliderSpec = {
   id: 's',
@@ -46,11 +36,6 @@ const IDLE: SliderVisual = {
   active: false,
   focused: false,
   enabled: true,
-}
-
-function expectColor(got: ArrayLike<number>, want: readonly number[]): void {
-  expect(got.length).toBe(4)
-  for (let i = 0; i < 4; i++) expect(got[i]).toBeCloseTo(want[i], 5)
 }
 
 describe('snapValue', () => {

@@ -10,20 +10,8 @@ import {
   scaleButton,
 } from './button'
 import { resolveStyle } from './style'
-import type { UIKitFontMetrics } from './text/font'
+import { expectColor, HI_METRICS as FONT } from './testHelpers'
 import { capHeight } from './text/layout'
-
-// Synthetic font: every glyph advances 0.5 em; 'H' is 0.7 em tall from the
-// baseline so the cap height is 0.7.
-const FONT: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 
 const STYLE = resolveStyle(DEFAULT_BUTTON_STYLE, {
   textSizePx: 20,
@@ -34,12 +22,6 @@ const STYLE = resolveStyle(DEFAULT_BUTTON_STYLE, {
 })
 
 const SPEC: ButtonSpec = { id: 'a', label: 'Hi', x: 100, y: 50 }
-
-// Rect records are Float32, so colors come back with round-off.
-function expectColor(got: Float32Array, want: readonly number[]): void {
-  expect(got).toHaveLength(4)
-  for (let i = 0; i < 4; i++) expect(got[i]).toBeCloseTo(want[i], 5)
-}
 
 describe('layoutButton', () => {
   it('fits the box to the label plus padding when no size is given', () => {

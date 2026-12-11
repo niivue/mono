@@ -1,16 +1,8 @@
 import { log } from '@/logger'
 import { COLORMAP_TYPE } from '@/NVConstants'
-import type { LUT } from '@/NVTypes'
+import type { LayerReadResult } from '../types'
 
 export const extensions = ['CURV', 'CRV', 'THICKNESS', 'AREA', 'SULC']
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-  colormapType?: number
-  isTransparentBelowCalMin?: boolean
-}
 
 /**
  * Detect FreeSurfer curv format by magic bytes (0xFF 0xFF 0xFF).

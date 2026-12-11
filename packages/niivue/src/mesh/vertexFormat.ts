@@ -8,13 +8,22 @@ import type { NVMesh } from '@/NVTypes'
 /** position(12) + normal(12) + color(4) */
 export const BYTES_PER_VERTEX = 28
 
+/** Pack 0..255 RGBA bytes as little-endian unorm8x4 Uint32 (R in lowest byte). */
+export function packRGBA8(r: number, g: number, b: number, a: number): number {
+  return (a << 24) | (b << 16) | (g << 8) | r
+}
+
 /**
  * Encode an RGBA color in 0..1 as the vertex color field: unorm8x4, R in the
  * lowest byte (little-endian Uint32 read as bytes R, G, B, A).
  */
 export function packColor(rgba: number[]): number {
-  const [r, g, b, a] = rgba.map((v) => Math.round(v * 255))
-  return (a << 24) | (b << 16) | (g << 8) | r
+  return packRGBA8(
+    Math.round(rgba[0] * 255),
+    Math.round(rgba[1] * 255),
+    Math.round(rgba[2] * 255),
+    Math.round(rgba[3] * 255),
+  )
 }
 
 /** Byte offset of each field within a vertex. */

@@ -102,6 +102,24 @@ export function buildExtensionMap<T extends { extensions?: string[] }>(
   return map
 }
 
+/** Thin extension registry facade over `buildExtensionMap`. */
+export function createExtensionRegistry<T extends { extensions?: string[] }>(
+  modules: Record<string, T>,
+): {
+  map: Map<string, T>
+  extensions: () => string[]
+  has: (ext: string) => boolean
+  get: (ext: string) => T | undefined
+} {
+  const map = buildExtensionMap<T>(modules)
+  return {
+    map,
+    extensions: () => Array.from(map.keys()).sort(),
+    has: (ext: string) => map.has(ext.toUpperCase()),
+    get: (ext: string) => map.get(ext.toUpperCase()),
+  }
+}
+
 type ReaderModule<A extends unknown[], R> = {
   extensions?: string[]
   read: (buffer: ArrayBuffer, ...args: A) => R | Promise<R>

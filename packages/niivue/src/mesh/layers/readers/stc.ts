@@ -1,12 +1,6 @@
-import type { LUT } from '@/NVTypes'
+import type { LayerReadResult } from '../types'
 
 export const extensions = ['STC']
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-}
 
 /**
  * Read MNE-Python source estimation (STC) format.

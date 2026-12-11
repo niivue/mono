@@ -19,13 +19,13 @@ type MeshWriter = {
   ) => Promise<ArrayBuffer>
 }
 
-import { buildExtensionMap } from '@/NVLoader'
+import { createExtensionRegistry } from '@/NVLoader'
 import { meshWriterModules } from './_registry'
 
-const writerByExt = buildExtensionMap<MeshWriter>(meshWriterModules)
+const registry = createExtensionRegistry<MeshWriter>(meshWriterModules)
 
 export function writeExtensions(): string[] {
-  return Array.from(writerByExt.keys()).sort()
+  return registry.extensions()
 }
 
 export async function writeMesh(
@@ -34,7 +34,7 @@ export async function writeMesh(
   indices: Uint32Array,
   options?: WriteOptions,
 ): Promise<ArrayBuffer> {
-  const writer = writerByExt.get(ext.toUpperCase())
+  const writer = registry.get(ext)
   if (!writer) {
     throw new Error(`No mesh writer available for extension: ${ext}`)
   }

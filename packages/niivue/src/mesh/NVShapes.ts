@@ -1,5 +1,5 @@
 import { vec3 } from 'gl-matrix'
-import { packColor } from '@/mesh/vertexFormat'
+import { packColor, packRGBA8 } from '@/mesh/vertexFormat'
 
 export function getCubeMesh(): { vertices: number[]; indices: number[] } {
   const cubeVertices = [
@@ -245,10 +245,14 @@ export function createOrientCube(): {
     idx = positions.length / 3
     vertMap.set(key, idx)
     positions.push(x, y, z)
-    const ri = Math.round(r * 255)
-    const gi = Math.round(g * 255)
-    const bi = Math.round(b * 255)
-    colorList.push((255 << 24) | (bi << 16) | (gi << 8) | ri)
+    colorList.push(
+      packRGBA8(
+        Math.round(r * 255),
+        Math.round(g * 255),
+        Math.round(b * 255),
+        255,
+      ),
+    )
     return idx
   }
 

@@ -520,34 +520,52 @@ export default class NVModel {
 
   collectColorbars(): ColorbarInfo[] {
     const bars: ColorbarInfo[] = []
-    for (const v of this.volumes) {
-      if (v.isColorbarVisible === false || !isVolumeDrawn(v)) continue
-      if (v.colormapLabel) continue // Label volumes don't show colorbars
-      const ct = v.colormapType ?? COLORMAP_TYPE.MIN_TO_MAX
-      const isZeroBased = ct !== COLORMAP_TYPE.MIN_TO_MAX
+    const pushColorbar = (
+      src: {
+        colormap?: string
+        colormapNegative?: string
+        colormapType?: number
+        calMin: number
+        calMax: number
+        calMinNeg?: number
+        calMaxNeg?: number
+        isColormapInverted?: boolean
+      },
+      defaultColormap: string,
+      defaultType: number,
+      includeInverted: boolean,
+    ) => {
+      const isZeroBased =
+        (src.colormapType ?? defaultType) !== COLORMAP_TYPE.MIN_TO_MAX
+      const inv = includeInverted ? { isInverted: src.isColormapInverted } : {}
       bars.push({
-        colormapName: v.colormap ?? 'Gray',
-        min: isZeroBased ? 0 : v.calMin,
-        max: v.calMax,
-        thresholdMin: isZeroBased ? v.calMin : undefined,
-        isInverted: v.isColormapInverted,
+        colormapName: src.colormap ?? defaultColormap,
+        min: isZeroBased ? 0 : src.calMin,
+        max: src.calMax,
+        thresholdMin: isZeroBased ? src.calMin : undefined,
+        ...inv,
       })
-      if (v.colormapNegative) {
+      if (src.colormapNegative) {
         const [negThresh, negMaxColor] = resolveNegativeRange(
-          v.calMin,
-          v.calMax,
-          v.calMinNeg as number,
-          v.calMaxNeg as number,
+          src.calMin,
+          src.calMax,
+          src.calMinNeg as number,
+          src.calMaxNeg as number,
         )
         bars.push({
-          colormapName: v.colormapNegative,
+          colormapName: src.colormapNegative,
           min: isZeroBased ? 0 : negThresh,
           max: negMaxColor,
           thresholdMin: isZeroBased ? negThresh : undefined,
           isNegative: true,
-          isInverted: v.isColormapInverted,
+          ...inv,
         })
       }
+    }
+    for (const v of this.volumes) {
+      if (v.isColorbarVisible === false || !isVolumeDrawn(v)) continue
+      if (v.colormapLabel) continue // Label volumes don't show colorbars
+      pushColorbar(v, 'Gray', COLORMAP_TYPE.MIN_TO_MAX, true)
     }
     for (const m of this.meshes) {
       if (!isMeshDrawn(m)) continue
@@ -591,30 +609,12 @@ export default class NVModel {
       for (const layer of m.layers) {
         if (!layer.isColorbarVisible || layer.opacity <= 0) continue
         if (layer.colormapLabel) continue
-        const ct =
-          layer.colormapType ?? COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN
-        const isZeroBased = ct !== COLORMAP_TYPE.MIN_TO_MAX
-        bars.push({
-          colormapName: layer.colormap,
-          min: isZeroBased ? 0 : layer.calMin,
-          max: layer.calMax,
-          thresholdMin: isZeroBased ? layer.calMin : undefined,
-        })
-        if (layer.colormapNegative) {
-          const [negThresh, negMaxColor] = resolveNegativeRange(
-            layer.calMin,
-            layer.calMax,
-            layer.calMinNeg,
-            layer.calMaxNeg,
-          )
-          bars.push({
-            colormapName: layer.colormapNegative,
-            min: isZeroBased ? 0 : negThresh,
-            max: negMaxColor,
-            thresholdMin: isZeroBased ? negThresh : undefined,
-            isNegative: true,
-          })
-        }
+        pushColorbar(
+          layer,
+          layer.colormap,
+          COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN,
+          false,
+        )
       }
     }
     return bars

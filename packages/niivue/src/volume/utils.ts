@@ -515,6 +515,41 @@ function histogramPercentiles(
   return [lo, hi]
 }
 
+function scaledHistogramRange(
+  imgRaw: TypedVoxelArray,
+  start: number,
+  end: number,
+  stats: { mn: number; mx: number; nZero: number; nSkip: number },
+  slope: number,
+  inter: number,
+  percentiles?: readonly [number, number],
+): [number, number, number, number] {
+  const { mn, mx, nZero, nSkip } = stats
+  const mnScale = mn * slope + inter
+  const mxScale = mx * slope + inter
+  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
+  const [lo, hi] = histogramPercentiles(
+    imgRaw,
+    start,
+    end,
+    mn,
+    mx,
+    nZero,
+    nSkip,
+    ...(percentiles
+      ? ([percentiles[0] / 100, (100 - percentiles[1]) / 100] as const)
+      : []),
+  )
+  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
+  const scl = (1001 - 1) / (mx - mn)
+  return [
+    (lo / scl + mn) * slope + inter,
+    (hi / scl + mn) * slope + inter,
+    mnScale,
+    mxScale,
+  ]
+}
+
 /**
  * The volume auto-window rule ({@link calMinMax}) for any sample set, e.g. a
  * slide source's coarse-level sample: `[p2, p98, min, max]` of the finite
@@ -524,20 +559,9 @@ export function robustMinMax(
   values: TypedVoxelArray,
 ): [number, number, number, number] | null {
   const stats = robustRange(values, 0, values.length)
-  if (!stats) return null
-  const { mn, mx, nZero, nSkip } = stats
-  if (mx === mn) return [mn, mx, mn, mx]
-  const [lo, hi] = histogramPercentiles(
-    values,
-    0,
-    values.length,
-    mn,
-    mx,
-    nZero,
-    nSkip,
-  )
-  const scl = (1001 - 1) / (mx - mn)
-  return [lo / scl + mn, hi / scl + mn, mn, mx]
+  return stats
+    ? scaledHistogramRange(values, 0, values.length, stats, 1, 0)
+    : null
 }
 
 /**
@@ -549,29 +573,30 @@ export function calMinMax(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
 ): [number, number, number, number] {
-  const r2c = (v: number) => v * hdr.scl_slope + hdr.scl_inter
   const imgRaw = toTypedView(img, hdr.datatypeCode)
   if (!imgRaw) return [0, 255, 0, 255] // RGB data
   const nVox3D = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
   const stats = robustRange(imgRaw, 0, nVox3D)
   if (!stats) throw new Error('infinite image')
-  const { mn, mx, nZero, nSkip } = stats
-  const mnScale = r2c(mn)
-  const mxScale = r2c(mx)
-  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
+  const mnScale = stats.mn * hdr.scl_slope + hdr.scl_inter
+  const mxScale = stats.mx * hdr.scl_slope + hdr.scl_inter
   if (
+    stats.mx !== stats.mn &&
     hdr.cal_min < hdr.cal_max &&
     Number.isFinite(hdr.cal_min) &&
-    Number.isFinite(hdr.cal_max)
+    Number.isFinite(hdr.cal_max) &&
+    (hdr.cal_max > mnScale || hdr.cal_min < mxScale)
   ) {
-    if (hdr.cal_max > mnScale || hdr.cal_min < mxScale) {
-      return [hdr.cal_min, hdr.cal_max, mnScale, mxScale]
-    }
+    return [hdr.cal_min, hdr.cal_max, mnScale, mxScale]
   }
-  const [lo, hi] = histogramPercentiles(imgRaw, 0, nVox3D, mn, mx, nZero, nSkip)
-  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
-  const scl = (1001 - 1) / (mx - mn)
-  return [r2c(lo / scl + mn), r2c(hi / scl + mn), mnScale, mxScale]
+  return scaledHistogramRange(
+    imgRaw,
+    0,
+    nVox3D,
+    stats,
+    hdr.scl_slope,
+    hdr.scl_inter,
+  )
 }
 
 /**
@@ -617,32 +642,21 @@ export function calMinMaxFrame(
   percentiles?: readonly [number, number],
 ): [number, number, number, number] {
   const hdr = vol.hdr
-  const r2c = (v: number) => v * hdr.scl_slope + hdr.scl_inter
   const imgRaw = toTypedView(vol.img as TypedVoxelArray, hdr.datatypeCode)
   if (!imgRaw) return [0, 255, 0, 255] // RGB data
   const offset = frame * vol.nVox3D
   const end = Math.min(offset + vol.nVox3D, imgRaw.length)
   const stats = robustRange(imgRaw, offset, end)
   if (!stats) return [0, 0, 0, 0]
-  const { mn, mx, nZero, nSkip } = stats
-  const mnScale = r2c(mn)
-  const mxScale = r2c(mx)
-  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
-  const [lo, hi] = histogramPercentiles(
+  return scaledHistogramRange(
     imgRaw,
     offset,
     end,
-    mn,
-    mx,
-    nZero,
-    nSkip,
-    ...(percentiles
-      ? ([percentiles[0] / 100, (100 - percentiles[1]) / 100] as const)
-      : []),
+    stats,
+    hdr.scl_slope,
+    hdr.scl_inter,
+    percentiles,
   )
-  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
-  const scl = (1001 - 1) / (mx - mn)
-  return [r2c(lo / scl + mn), r2c(hi / scl + mn), mnScale, mxScale]
 }
 
 /**

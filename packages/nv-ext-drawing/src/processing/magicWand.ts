@@ -353,8 +353,10 @@ export function magicWand(
   visited[seedFlat] = 1
   let filledCount = 0
 
-  while (queue.length > 0) {
-    const idx = queue.shift() as number
+  // A read index rather than shift(): removing the head of an array moves
+  // every element after it, so a large fill would take quadratic time.
+  for (let head = 0; head < queue.length; head++) {
+    const idx = queue[head]
     // Decode flat → xyz
     const iz = Math.floor(idx / (dimX * dimY))
     const iy = Math.floor((idx - iz * dimX * dimY) / dimX)
@@ -442,8 +444,8 @@ export function magicWandFromBitmap(
   visited[seedFlat] = 1
   let count = 0
 
-  while (queue.length > 0) {
-    const idx = queue.shift() as number
+  for (let head = 0; head < queue.length; head++) {
+    const idx = queue[head]
     drawBitmap[idx] = newColor
     count++
 

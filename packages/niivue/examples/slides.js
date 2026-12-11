@@ -13,12 +13,6 @@
 
 import { createFrameDecoder } from '@niivue/dcm2niix'
 import {
-  html,
-  makeDraggable,
-  showFallback,
-  urlParamSelect,
-} from '@niivue/demo-kit/ui'
-import {
   buildDrawingLut,
   createSlideView,
   DRAG_MODE,
@@ -35,6 +29,7 @@ import {
 } from '../src/index.ts'
 import { attachSlideMagnifier } from '../src/uikit/entry.ts'
 import { backendFromUrl, isAntiAlias } from './displayControls.js'
+import { html, makeDraggable, showFallback, urlParamSelect } from './ui.js'
 
 // DZI sources construct via NVSlide.fromSource(DziSource.fromUrl(...)) rather
 // than a manifest URL. This OpenSeadragon example (overlap 2) is CORS-enabled.

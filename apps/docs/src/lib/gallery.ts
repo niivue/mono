@@ -105,6 +105,29 @@ function dedent(code: string): string {
 }
 
 // Page titles mostly read "NiiVue - Basic"; keep only what adds to the link text.
+// Local files the entries load, transitively: entries first, then each file's
+// imports under `root` in sorted order, depth-first, each once.
+function localSources(
+  entries: string[],
+  imports: Map<string, string[]>,
+  nodes: Map<string, GraphNode>,
+  root: string,
+): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const visit = (p: string) => {
+    if (seen.has(p)) return
+    seen.add(p)
+    out.push(p)
+    for (const t of [...(imports.get(`file:${p}`) ?? [])].sort()) {
+      const q = nodes.get(t)?.path
+      if (q?.startsWith(root)) visit(q)
+    }
+  }
+  for (const p of entries) visit(p)
+  return out
+}
+
 function cleanSummary(summary: string | undefined, title: string): string {
   const s = (summary ?? '').replace(/^NiiVue\s*[-:\u2014]?\s*/i, '').trim()
   return s && s.toLowerCase() !== title.toLowerCase() ? s : ''
@@ -136,13 +159,13 @@ export function collectGallery(
     const files: GalleryFile[] = []
     const inline = inlineModuleScripts(html)
     if (inline) files.push({ name: file, code: asPackageImports(inline) })
-    // Scripts the page loads that live beside it (not the library itself).
-    const local = (imports.get(id) ?? [])
-      .map((t) => nodes.get(t)?.path)
-      .filter((p): p is string => !!p?.startsWith(`${EXAMPLES_DIR}/`))
-    for (const p of local) {
+    // Scripts the page loads, and their helpers, that live beside it (not
+    // the library itself).
+    const source = `${EXAMPLES_DIR}/${file}`
+    const local = localSources([source], imports, nodes, `${EXAMPLES_DIR}/`)
+    for (const p of local.slice(1)) {
       files.push({
-        name: path.basename(p),
+        name: path.relative(EXAMPLES_DIR, p),
         code: asPackageImports(readFileSync(path.join(repoRoot, p), 'utf8')),
       })
     }
@@ -154,11 +177,14 @@ export function collectGallery(
       section,
       summary: cleanSummary(node?.summary, title),
       page: `examples/${page}`,
-      source: `${EXAMPLES_DIR}/${file}`,
+      source,
       files,
     })
   }
-  return groupSingletons([...examples, ...collectApps(repoRoot, nodes)])
+  return groupSingletons([
+    ...examples,
+    ...collectApps(repoRoot, nodes, imports),
+  ])
 }
 
 // A section with one example becomes part of a final 'Other' section.
@@ -199,6 +225,7 @@ const APP_SECTIONS: Record<string, string> = {
 function collectApps(
   repoRoot: string,
   nodes: Map<string, GraphNode>,
+  imports: Map<string, string[]>,
 ): GalleryExample[] {
   const html = readFileSync(path.join(repoRoot, PAGES_INDEX), 'utf8')
   const apps: GalleryExample[] = []
@@ -217,8 +244,16 @@ function collectApps(
       const script = pageHtml.match(
         /<script\b[^>]*\bsrc="\/?([^"]+\.[jt]s)"/,
       )?.[1]
-      const scriptPath = script && path.join(path.dirname(source), script)
+      const appDir = path.dirname(source)
+      const scriptPath = script && path.join(appDir, script)
       const inline = scriptPath ? '' : inlineModuleScripts(pageHtml)
+      // The app's own sources the page loads, transitively.
+      const local = localSources(
+        [scriptPath || source],
+        imports,
+        nodes,
+        `${source.split('/').slice(0, 2).join('/')}/`,
+      ).slice(scriptPath ? 0 : 1)
       const title = plainText(li[2])
       apps.push({
         slug: slugify(page),
@@ -229,16 +264,13 @@ function collectApps(
           cleanSummary(nodes.get(`file:${source}`)?.summary, title),
         page,
         source,
-        files: scriptPath
-          ? [
-              {
-                name: path.basename(scriptPath),
-                code: readFileSync(path.join(repoRoot, scriptPath), 'utf8'),
-              },
-            ]
-          : inline
-            ? [{ name: path.basename(page), code: inline }]
-            : [],
+        files: [
+          ...(inline ? [{ name: path.basename(page), code: inline }] : []),
+          ...local.map((p) => ({
+            name: path.relative(appDir, p),
+            code: readFileSync(path.join(repoRoot, p), 'utf8'),
+          })),
+        ],
       })
     }
   }

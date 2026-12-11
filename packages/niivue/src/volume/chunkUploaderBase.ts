@@ -1,16 +1,13 @@
 import type { ByteLru } from '@/byteLru'
 import type { NVImage } from '@/NVTypes'
 import { filterSupportedModulation } from '@/view/NVOrient'
+import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { StreamChunk, StreamChunkUploader } from './ChunkStreamRenderer'
 import { createChunkFetcher } from './chunkFetch'
 import type { ChunkPlan, VolumeChunkDesc } from './chunking'
 import { recordChunkPhase } from './chunkTiming'
 import type { ModulationTextureParams } from './modulation'
-import {
-  chunkModulationForDesc,
-  chunkRGBA,
-  isRGBAChunkDatatype,
-} from './orientChunked'
+import { chunkModulationForDesc, chunkRGBA } from './orientChunked'
 
 export interface ChunkUploadContext {
   dt: number
@@ -52,7 +49,7 @@ export function prepareChunkUploadContext(
     throw new Error(`${backendName}: missing image data`)
   }
   const dt = nvimage.hdr.datatypeCode
-  const isRGBA = isRGBAChunkDatatype(dt)
+  const isRGBA = isRgbaDatatype(dt)
   const fetcher = createChunkFetcher(nvimage, plan, bytesPerVoxel, decoded)
   return { dt, isRGBA, modulation: mod, fetcher }
 }

@@ -16,21 +16,6 @@ import type { ModulationTextureParams } from '@/volume/modulation'
 const DT_RGB24 = 128
 const DT_RGBA32 = 2304
 
-// Identity tokens for label-colormap objects: a rebuilt LUT (new object) must
-// change the display key even if its contents happen to match, and comparing
-// contents byte-by-byte per updateVolume would be wasteful.
-const _displayObjectIds = new WeakMap<object, number>()
-let _nextDisplayObjectId = 1
-
-function displayObjectId(o: object): number {
-  let id = _displayObjectIds.get(o)
-  if (id === undefined) {
-    id = _nextDisplayObjectId++
-    _displayObjectIds.set(o, id)
-  }
-  return id
-}
-
 /**
  * Key over every display-affecting input the chunked uploaders bake into their
  * per-chunk orient pass: the colormap LUTs (colormap and negative colormap,
@@ -51,7 +36,7 @@ export function chunkedDisplayKey(
 ): string {
   const label = shownLabelLut(nvimage)
   const labelKey = label
-    ? `${displayObjectId(label)}:${label.lut ? displayObjectId(label.lut) : ''}`
+    ? `${objectId(label)}:${label.lut ? objectId(label.lut) : ''}`
     : ''
   return [
     colormapKey(nvimage.colormap),
@@ -148,16 +133,8 @@ export function coarseFloorKey(
 ): string {
   return [
     coarseVol.url || coarseVol.name,
-    coarseVol.img
-      ? `${objectId(coarseVol.img.buffer)}:${coarseVol.img.byteOffset}:${coarseVol.img.byteLength}`
-      : '',
     wholeVolumeTextureKey(coarseVol, mtx),
   ].join('|')
-}
-
-/** Whether a datatype is a color (RGB/RGBA) source uploaded straight to RGBA8. */
-export function isRGBAChunkDatatype(datatypeCode: number): boolean {
-  return datatypeCode === DT_RGB24 || datatypeCode === DT_RGBA32
 }
 
 /**

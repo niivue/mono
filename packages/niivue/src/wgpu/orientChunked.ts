@@ -2,6 +2,7 @@
 
 import type { ByteLru } from '@/byteLru'
 import type { NVImage } from '@/NVTypes'
+import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type {
   StreamChunk,
   StreamChunkUploader,
@@ -13,7 +14,6 @@ import {
   prepareChunkUploadContext,
 } from '@/volume/chunkUploaderBase'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
-import { isRGBAChunkDatatype } from '@/volume/orientChunked'
 import {
   type ColormapResources,
   createColormapResources,
@@ -96,7 +96,7 @@ export async function createChunkUploaderGPU(
   modulation: ModulationTextureParams | null = null,
 ): Promise<ChunkUploaderGPU> {
   const dt = nvimage.hdr.datatypeCode
-  const isRGBA = isRGBAChunkDatatype(dt)
+  const isRGBA = isRgbaDatatype(dt)
   const bytesPerVoxel = isRGBA
     ? dt === 128
       ? 3

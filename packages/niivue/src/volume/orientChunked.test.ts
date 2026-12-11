@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { addColormap } from '@/cmap/NVCmaps'
 import type { NVImage } from '@/NVTypes'
+import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { Vec3i } from '@/volume/chunking'
 import { chunkVolumeGrid } from '@/volume/chunking'
 import {
@@ -11,7 +12,6 @@ import {
   chunkRGBA,
   coarseFloorKey,
   extractChunkBytes,
-  isRGBAChunkDatatype,
   volumeSourceKey,
   wholeVolumeTextureKey,
 } from './orientChunked'
@@ -382,11 +382,11 @@ describe('extractChunkBytesReoriented matches a byte-wise reference', () => {
 })
 
 describe('chunkRGBA (color chunk → RGBA8)', () => {
-  test('isRGBAChunkDatatype flags 128 and 2304 only', () => {
-    expect(isRGBAChunkDatatype(128)).toBe(true)
-    expect(isRGBAChunkDatatype(2304)).toBe(true)
-    expect(isRGBAChunkDatatype(2)).toBe(false)
-    expect(isRGBAChunkDatatype(16)).toBe(false)
+  test('isRgbaDatatype flags 128 and 2304 only', () => {
+    expect(isRgbaDatatype(128)).toBe(true)
+    expect(isRgbaDatatype(2304)).toBe(true)
+    expect(isRgbaDatatype(2)).toBe(false)
+    expect(isRgbaDatatype(16)).toBe(false)
   })
 
   test('RGB24 expands 3→4 bytes with opaque alpha', () => {

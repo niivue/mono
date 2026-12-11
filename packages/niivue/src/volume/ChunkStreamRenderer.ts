@@ -8,6 +8,7 @@ import { log } from '@/logger'
 import { VOLUME_DEFAULTS } from '@/NVConstants'
 import type { ChunkStreamCounts, ChunkStreamDetail } from '@/NVEvents'
 import type { NVImage } from '@/NVTypes'
+import { isAbortError } from '@/slide/slideSource'
 import {
   type ChunkStackFuse,
   chunkRegions,
@@ -934,8 +935,7 @@ export abstract class ChunkStreamRenderer<
             // An abort is this renderer's own doing (the view stopped wanting
             // the chunk, or the uploader was disposed), so it is not a failure
             // to report.
-            if (!(err instanceof Error && err.name === 'AbortError'))
-              log.error('chunk upload failed', err)
+            if (!isAbortError(err)) log.error('chunk upload failed', err)
             continue
           }
           admitted = true

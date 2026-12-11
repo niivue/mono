@@ -292,6 +292,21 @@ export function getBitsPerVoxel(datatypeCode: number): number {
   }
 }
 
+/** Expand packed RGB24 bytes into RGBA8 (opaque alpha = 255) at `dstOffset`. */
+export function expandRgbToRgba(
+  src: ArrayLike<number>,
+  dst: Uint8Array,
+  dstOffset = 0,
+  voxels = Math.floor(src.length / 3),
+): void {
+  for (let v = 0, s = 0, d = dstOffset; v < voxels; v++, s += 3, d += 4) {
+    dst[d] = src[s]
+    dst[d + 1] = src[s + 1]
+    dst[d + 2] = src[s + 2]
+    dst[d + 3] = 255
+  }
+}
+
 /**
  * Reinterpret raw voxel bytes as `Ctor`, copying first if `bytes.byteOffset`
  * is misaligned for `Ctor.BYTES_PER_ELEMENT`.

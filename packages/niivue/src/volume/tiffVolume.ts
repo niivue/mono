@@ -37,6 +37,7 @@ import {
   parseLsmInfo,
   parseOmeXml,
 } from './tiffMetadata'
+import { expandRgbToRgba } from './utils'
 
 /** A parsed TIFF plus whatever higher-level metadata rode in it. */
 export interface TiffSource {
@@ -305,14 +306,21 @@ export async function readTiffVolume(
     if (isRgb) {
       const out = img as Uint8Array
       const src = image.data
-      const hasAlpha = samplesPerPixel >= 4
-      for (let i = 0; i < voxels; i++) {
-        const from = i * samplesPerPixel
-        const to = base + i * 4
-        out[to] = src[from]
-        out[to + 1] = src[from + 1]
-        out[to + 2] = src[from + 2]
-        out[to + 3] = hasAlpha ? src[from + 3] : 255
+      if (samplesPerPixel === 3) {
+        expandRgbToRgba(src, out, base, voxels)
+      } else if (samplesPerPixel === 4 && src.length === voxels * 4) {
+        out.set(src as Uint8Array, base)
+      } else {
+        for (
+          let i = 0, from = 0, to = base;
+          i < voxels;
+          i++, from += samplesPerPixel, to += 4
+        ) {
+          out[to] = src[from]
+          out[to + 1] = src[from + 1]
+          out[to + 2] = src[from + 2]
+          out[to + 3] = src[from + 3]
+        }
       }
     } else if (samplesPerPixel === 1) {
       img.set(image.data as never, base)

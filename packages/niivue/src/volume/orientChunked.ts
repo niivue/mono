@@ -11,6 +11,7 @@ import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan, Vec3i, VolumeChunkDesc } from '@/volume/chunking'
 import { objectId } from '@/volume/dataVersion'
 import type { ModulationTextureParams } from '@/volume/modulation'
+import { expandRgbToRgba } from '@/volume/utils'
 
 /** NIfTI datatype codes for color volumes. */
 const DT_RGB24 = 128
@@ -156,12 +157,7 @@ export function chunkRGBA(
   }
   const voxels = (chunkBytes.length / 3) | 0
   const out = new Uint8Array(voxels * 4)
-  for (let v = 0, s = 0, d = 0; v < voxels; v++, s += 3, d += 4) {
-    out[d] = chunkBytes[s]
-    out[d + 1] = chunkBytes[s + 1]
-    out[d + 2] = chunkBytes[s + 2]
-    out[d + 3] = 255
-  }
+  expandRgbToRgba(chunkBytes, out, 0, voxels)
   return out
 }
 

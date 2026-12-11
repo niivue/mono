@@ -1,3 +1,4 @@
+import { bitmapToImageData } from '@/volume/imageDecode'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -227,19 +228,12 @@ export class DziSource implements SlideTileSource {
     bytes: Uint8Array,
     tile: NVSlideTileManifest,
   ): Promise<Uint8Array> {
-    const offsetX = tile.x > 0 ? this.overlap : 0
-    const offsetY = tile.y > 0 ? this.overlap : 0
-    const blob = new Blob([bytes.slice()])
-    const bitmap = await createImageBitmap(blob)
-    try {
-      const canvas = new OffscreenCanvas(tile.width, tile.height)
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable')
-      ctx.drawImage(bitmap, -offsetX, -offsetY)
-      const image = ctx.getImageData(0, 0, tile.width, tile.height)
-      return new Uint8Array(image.data.buffer)
-    } finally {
-      bitmap.close()
-    }
+    const image = await bitmapToImageData(new Blob([bytes.slice()]), {
+      width: tile.width,
+      height: tile.height,
+      offsetX: tile.x > 0 ? this.overlap : 0,
+      offsetY: tile.y > 0 ? this.overlap : 0,
+    })
+    return new Uint8Array(image.data.buffer)
   }
 }

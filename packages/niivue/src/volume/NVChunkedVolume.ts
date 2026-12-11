@@ -11,6 +11,7 @@ import type {
   VolumeChunkSource,
   VolumeSourceDescriptor,
 } from '@/NVTypes'
+import { isAbortError } from '@/slide/slideSource'
 import { chunkRegions, regionKey } from '@/view/chunkStackFuse'
 import { chunkedDisplayKey } from '@/volume/orientChunked'
 import type {
@@ -310,7 +311,7 @@ async function withRetry<T>(
       lastErr = err
       // An abort is the caller saying it no longer wants the bytes. Retrying
       // it would re-issue a read nobody is waiting for.
-      if (err instanceof Error && err.name === 'AbortError') throw err
+      if (isAbortError(err)) throw err
       // A refused/dropped connection under load ("Failed to fetch" / TypeError)
       // is transient; a real error (bad range, decode, 404-as-throw) is not.
       const transient =

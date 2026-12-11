@@ -53,26 +53,11 @@ import NiiVue, {
 
 import { getBackendFromUrl } from './backend'
 import { installNav, markBackendInUse } from './nav'
+import type { VolumeApiEntry, VolumeLevel } from './server-client'
 
 installNav()
 
 const BACKEND = getBackendFromUrl()
-
-interface VolumeLevel {
-  level: number
-  shape: [number, number, number]
-  spacing: [number, number, number]
-  bytes: number | null
-}
-
-interface VolumeApiEntry {
-  id: string
-  format: string
-  shape: [number, number, number]
-  spacing: [number, number, number]
-  dtype: string
-  levels?: VolumeLevel[]
-}
 
 interface ApiResponse {
   volumes?: VolumeApiEntry[]

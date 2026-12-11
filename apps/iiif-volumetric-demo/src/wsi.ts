@@ -27,6 +27,7 @@ import NiiVue, {
 import { getBackendFromUrl } from './backend'
 import { buildLogicalVolume } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
+import { fetchApiVolumes } from './server-client'
 
 installNav()
 
@@ -170,10 +171,9 @@ function setHud(text: string): void {
 }
 
 async function loadApi(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: WsiVolume[] }
-  volumes = (json.volumes ?? []).filter((v) => v.format === 'dicom-wsi')
+  volumes = (await fetchApiVolumes<WsiVolume>()).filter(
+    (v) => v.format === 'dicom-wsi',
+  )
   if (volumes.length === 0) {
     showFallback(
       'No DICOM-WSI volumes in /api. Run `nx run iiif-volumetric-server:fetch-dicom-wsi` and restart the server.',

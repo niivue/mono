@@ -13,6 +13,7 @@
 import NiiVue, { type PEN_SHAPE, SLICE_TYPE } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { installNav, markBackendInUse } from './nav'
+import { fetchApiVolumes, type VolumeApiEntry } from './server-client'
 
 installNav()
 
@@ -21,12 +22,6 @@ const BACKEND = getBackendFromUrl()
 // the chunked drawing path is exercised on a bounded (demo-friendly) volume.
 const CHUNK_EDGE = 96
 const DEFAULT_ID = 'ds000228_sub-pixar001_T1w'
-
-interface VolumeApiEntry {
-  id: string
-  format: string
-  shape: [number, number, number]
-}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -117,10 +112,7 @@ async function loadVolume(id: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: VolumeApiEntry[] }
-  volumes = (json.volumes ?? []).filter((v) => v.format === 'nifti')
+  volumes = (await fetchApiVolumes()).filter((v) => v.format === 'nifti')
   if (volumes.length === 0) {
     showFallback('No NIfTI volumes in /api.')
     return

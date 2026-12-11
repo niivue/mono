@@ -15,17 +15,18 @@
 
 import NiiVue, { type NVImage, type VolumeChunkSource } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
-import {
-  buildLogicalVolume,
-  niftiDatatype,
-  type Shape3,
-} from './logical-volume'
+import { buildLogicalVolume, niftiDatatype } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
+import {
+  fetchApiVolumes,
+  fetchRawChunk,
+  type VolumeApiEntry,
+  type VolumeLevel,
+} from './server-client'
 
 installNav()
 
 const BACKEND = getBackendFromUrl()
-const baseUrl = window.location.origin
 
 // niivue tiles a streaming volume into chunks of this edge and streams only the
 // visible ones; cap how much brick data stays resident.
@@ -37,23 +38,6 @@ const DEFAULT_ID = 'pawpawsaurus.ome.zarr'
 // level whose whole footprint fits the budget — otherwise the LRU thrashes and
 // the view crawls.
 const RESIDENT_BYTES_PER_VOXEL = 12
-
-type Bbox6 = [number, number, number, number, number, number]
-
-interface VolumeLevel {
-  level: number
-  shape: Shape3
-  spacing: Shape3
-  bytes: number | null
-}
-interface VolumeApiEntry {
-  id: string
-  format: string
-  shape: Shape3
-  spacing: Shape3
-  dtype: string
-  levels?: VolumeLevel[]
-}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -102,34 +86,6 @@ function streamLevel(v: VolumeApiEntry): VolumeLevel {
     if (voxels * RESIDENT_BYTES_PER_VOXEL <= RESIDENCY_BYTES) return l
   }
   return sorted[sorted.length - 1] // coarsest as a last resort
-}
-
-function fetchRawChunk(
-  id: string,
-  level: number,
-  desc: { texOrigin: readonly number[]; texDims: readonly number[] },
-  bpv: number,
-): Promise<Uint8Array> {
-  const bbox: Bbox6 = [
-    desc.texOrigin[0],
-    desc.texOrigin[1],
-    desc.texOrigin[2],
-    desc.texOrigin[0] + desc.texDims[0],
-    desc.texOrigin[1] + desc.texDims[1],
-    desc.texOrigin[2] + desc.texDims[2],
-  ]
-  const url = `${baseUrl}/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
-  return fetch(url).then(async (res) => {
-    if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
-    const buf = new Uint8Array(await res.arrayBuffer())
-    const expected = desc.texDims[0] * desc.texDims[1] * desc.texDims[2] * bpv
-    if (buf.byteLength !== expected) {
-      throw new Error(
-        `chunk ${bbox} got ${buf.byteLength}B, expected ${expected}`,
-      )
-    }
-    return buf
-  })
 }
 
 // Build a fully-streamed logical volume for one pyramid level: `img` is null and
@@ -223,11 +179,8 @@ async function loadVolume(v: VolumeApiEntry): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: VolumeApiEntry[] }
   // 3D OME-Zarr only (depth-1 WSI slabs make no sense in multiplanar).
-  volumes = (json.volumes ?? []).filter(
+  volumes = (await fetchApiVolumes()).filter(
     (v) => v.format === 'ome-zarr' && Math.min(...v.shape) > 1,
   )
   if (volumes.length === 0) {

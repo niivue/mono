@@ -15,18 +15,13 @@ import NiiVue from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import { buildLogicalVolume, type Shape3 } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
+import { fetchApiVolumes, type VolumeApiEntry } from './server-client'
 
 installNav()
 
 const BACKEND = getBackendFromUrl()
 const PATCH_EDGE = 128
 const DEFAULT_BASE = 'ds000228_sub-pixar001_T1w'
-
-interface VolumeApiEntry {
-  id: string
-  format: string
-  shape: Shape3
-}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -209,12 +204,9 @@ async function loadBase(id: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: VolumeApiEntry[] }
   // Anatomical NIfTI bases load whole and carry a real affine — ideal for an
   // overlay-orientation demo (no streaming/chunked-overlay complexity).
-  bases = (json.volumes ?? []).filter((v) => v.format === 'nifti')
+  bases = (await fetchApiVolumes()).filter((v) => v.format === 'nifti')
   if (bases.length === 0) {
     showFallback('No NIfTI base volumes in /api.')
     return

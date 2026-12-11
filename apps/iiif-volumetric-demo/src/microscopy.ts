@@ -28,6 +28,7 @@ import {
   visibleChannels,
 } from './microscopy-core'
 import { installNav, markBackendInUse } from './nav'
+import { fetchApiVolumes } from './server-client'
 
 installNav()
 
@@ -614,10 +615,7 @@ function buildStreamingList(all: Dataset[]): void {
 }
 
 async function main(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: ApiVolume[] }
-  const all = groupDatasets(json.volumes ?? [])
+  const all = groupDatasets(await fetchApiVolumes<ApiVolume>())
   buildStreamingList(all)
   datasets = all.filter(isLoadableHere)
   if (datasets.length === 0) {

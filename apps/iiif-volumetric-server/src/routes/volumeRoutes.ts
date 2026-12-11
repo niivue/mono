@@ -301,32 +301,7 @@ export function mountVolumeRoutes(app: Express, registry: Registry): void {
         sclSlope: baseVolume.sclSlope,
         sclInter: baseVolume.sclInter,
       })
-      const legacyGzip = legacyGzipWire(req)
-      const encoding: ContentEncoding = legacyGzip
-        ? 'gzip'
-        : negotiateEncoding(
-            req.headers['accept-encoding'] as string | undefined,
-          )
-      const body = compressBuffer(rawBuffer, encoding)
-      if (legacyGzip) {
-        res.set('Content-Type', NIFTI_GZIP_MEDIA_TYPE)
-        res.set(
-          'Content-Disposition',
-          `inline; filename="${entry.id}_exploded.nii.gz"`,
-        )
-      } else {
-        res.set('Content-Type', NIFTI_MEDIA_TYPE)
-        if (encoding !== 'identity') {
-          res.set('Content-Encoding', encoding)
-        }
-        res.set('Vary', 'Accept-Encoding')
-        res.set(
-          'Content-Disposition',
-          `inline; filename="${entry.id}_exploded.nii"`,
-        )
-      }
-      res.set('Cache-Control', 'public, max-age=3600')
-      res.send(body)
+      sendNifti(req, res, rawBuffer, `${entry.id}_exploded`)
     }),
   )
 
@@ -524,46 +499,11 @@ async function serveSubvolumeAsNifti(
   bbox: Bbox,
 ): Promise<void> {
   const { volume } = await registry.loadSubvolume(entry.id, levelIdx, bbox)
-  const legacyGzip = legacyGzipWire(req)
-  const encoding: ContentEncoding = legacyGzip
-    ? 'gzip'
-    : negotiateEncoding(req.headers['accept-encoding'] as string | undefined)
-  const raw = encodeNiftiRaw({
-    data: volume.data,
-    shape: volume.shape,
-    spacing: volume.spacing,
-    dtype: volume.dtype,
-    affine: volume.affine,
-    sclSlope: volume.sclSlope,
-    sclInter: volume.sclInter,
-  })
-  const body = compressBuffer(raw, encoding)
-  if (legacyGzip) {
-    res.set('Content-Type', NIFTI_GZIP_MEDIA_TYPE)
-    res.set(
-      'Content-Disposition',
-      `inline; filename="${entry.id}_L${levelIdx}_crop.nii.gz"`,
-    )
-  } else {
-    res.set('Content-Type', NIFTI_MEDIA_TYPE)
-    if (encoding !== 'identity') {
-      res.set('Content-Encoding', encoding)
-    }
-    res.set('Vary', 'Accept-Encoding')
-    res.set(
-      'Content-Disposition',
-      `inline; filename="${entry.id}_L${levelIdx}_crop.nii"`,
-    )
-  }
-  res.set('Content-Length', String(body.length))
-  res.set('Cache-Control', 'public, max-age=3600')
-  res.send(body)
+  sendNifti(req, res, encodeNiftiRaw(volume), `${entry.id}_L${levelIdx}_crop`)
 }
 
 // Encode the requested level's VolumeHandle into NIfTI-1 bytes and serve.
-// Used for sources without a single backing file (OME-Zarr today). Honours
-// the legacy `.nii.gz` URL contract and Accept-Encoding negotiation so the
-// response looks identical to the streamed-file path used for NIfTI.
+// Used for sources without a single backing file (OME-Zarr today).
 async function serveLevelAsNifti(
   req: Request,
   res: Response,
@@ -572,36 +512,32 @@ async function serveLevelAsNifti(
   levelIdx: number,
 ): Promise<void> {
   const { volume } = await registry.loadLevel(entry.id, levelIdx)
+  sendNifti(req, res, encodeNiftiRaw(volume), `${entry.id}_L${levelIdx}`)
+}
+
+// Honours the legacy `.nii.gz` URL contract and Accept-Encoding negotiation
+// so the response looks identical to the streamed-file path used for NIfTI.
+function sendNifti(
+  req: Request,
+  res: Response,
+  raw: Buffer,
+  stem: string,
+): void {
   const legacyGzip = legacyGzipWire(req)
   const encoding: ContentEncoding = legacyGzip
     ? 'gzip'
     : negotiateEncoding(req.headers['accept-encoding'] as string | undefined)
-  const raw = encodeNiftiRaw({
-    data: volume.data,
-    shape: volume.shape,
-    spacing: volume.spacing,
-    dtype: volume.dtype,
-    affine: volume.affine,
-    sclSlope: volume.sclSlope,
-    sclInter: volume.sclInter,
-  })
   const body = compressBuffer(raw, encoding)
   if (legacyGzip) {
     res.set('Content-Type', NIFTI_GZIP_MEDIA_TYPE)
-    res.set(
-      'Content-Disposition',
-      `inline; filename="${entry.id}_L${levelIdx}.nii.gz"`,
-    )
+    res.set('Content-Disposition', `inline; filename="${stem}.nii.gz"`)
   } else {
     res.set('Content-Type', NIFTI_MEDIA_TYPE)
     if (encoding !== 'identity') {
       res.set('Content-Encoding', encoding)
     }
     res.set('Vary', 'Accept-Encoding')
-    res.set(
-      'Content-Disposition',
-      `inline; filename="${entry.id}_L${levelIdx}.nii"`,
-    )
+    res.set('Content-Disposition', `inline; filename="${stem}.nii"`)
   }
   res.set('Content-Length', String(body.length))
   res.set('Cache-Control', 'public, max-age=3600')

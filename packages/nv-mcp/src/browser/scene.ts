@@ -26,14 +26,12 @@ import {
   LAYOUTS,
   nameFor,
   ORIENTATION_TEXT_NAMES,
-  type OrientationTextName,
   ROTATIONS,
   type Rotation,
   SAGITTAL_NOSES,
   SHOW_RENDER,
   SLICE_ALIGNMENT_NAMES,
   SLICE_TYPES,
-  type SliceAlignmentName,
   sagittalNoseName,
   type ViewState,
 } from '../views'
@@ -50,10 +48,12 @@ import { checkFits, fetchValues, oneSource } from './liveData'
 import { MEASURE_TYPES, markHandlers } from './marks'
 import { meshHandlers } from './meshes'
 import {
+  choice,
   clamp,
   clearable,
   flag,
   integer,
+  mapped,
   nameFromUrl,
   nothingIn,
   number,
@@ -1152,16 +1152,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       }
       put(update, 'calMinNeg', windowBound(params, 'cal_min_neg'))
       put(update, 'calMaxNeg', windowBound(params, 'cal_max_neg'))
-      const type = text(params, 'colormap_type')?.toLowerCase()
-      if (type !== undefined) {
-        if (!Object.hasOwn(COLORMAP_TYPES, type)) {
-          throw new Error(
-            `Unknown colormap_type "${type}". One of: ${Object.keys(COLORMAP_TYPES).join(', ')}.`,
-          )
-        }
-        update.colormapType =
-          COLORMAP_TYPES[type as keyof typeof COLORMAP_TYPES]
-      }
+      put(
+        update,
+        'colormapType',
+        mapped(params, 'colormap_type', COLORMAP_TYPES),
+      )
       put(
         update,
         'isTransparentBelowCalMin',
@@ -1726,87 +1721,34 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         throw new Error("This page's NiiVue has no view layout to set.")
       // Everything is read and checked before the first write, so a refused
       // call leaves the view as it was.
-      const slice = text(params, 'slice')?.toLowerCase()
-      const sliceType =
-        slice === undefined
-          ? undefined
-          : Object.hasOwn(SLICE_TYPES, slice)
-            ? SLICE_TYPES[slice as keyof typeof SLICE_TYPES]
-            : undefined
-      if (slice !== undefined && sliceType === undefined) {
-        throw new Error(
-          `Unknown slice "${slice}". One of: ${Object.keys(SLICE_TYPES).join(', ')}.`,
-        )
-      }
-      const layout = text(params, 'layout')?.toLowerCase()
-      const layoutType =
-        layout === undefined
-          ? undefined
-          : Object.hasOwn(LAYOUTS, layout)
-            ? LAYOUTS[layout as keyof typeof LAYOUTS]
-            : undefined
-      if (layout !== undefined && layoutType === undefined) {
-        throw new Error(
-          `Unknown layout "${layout}". One of: ${Object.keys(LAYOUTS).join(', ')}.`,
-        )
-      }
-      const showRender = text(params, 'show_render')?.toLowerCase()
-      const when =
-        showRender === undefined
-          ? undefined
-          : Object.hasOwn(SHOW_RENDER, showRender)
-            ? SHOW_RENDER[showRender as keyof typeof SHOW_RENDER]
-            : undefined
-      if (showRender !== undefined && when === undefined) {
-        throw new Error(
-          `Unknown show_render "${showRender}". One of: ${Object.keys(SHOW_RENDER).join(', ')}.`,
-        )
-      }
+      const sliceType = mapped(params, 'slice', SLICE_TYPES)
+      const layoutType = mapped(params, 'layout', LAYOUTS)
+      const when = mapped(params, 'show_render', SHOW_RENDER)
       // An empty mosaic clears the one drawn, so this one is read raw.
       const mosaic = params?.mosaic
       const radiological = flag(params, 'radiological')
-      const nose = text(params, 'sagittal_nose')?.toLowerCase()
-      if (nose !== undefined) {
-        if (!Object.hasOwn(SAGITTAL_NOSES, nose)) {
-          throw new Error(
-            `Unknown sagittal_nose "${nose}". One of: ${Object.keys(SAGITTAL_NOSES).join(', ')}.`,
-          )
-        }
-        if (view.isSagittalNoseLeft === undefined) {
-          throw new Error(
-            "This page's NiiVue cannot set which way the sagittal nose points.",
-          )
-        }
+      const nose = mapped(params, 'sagittal_nose', SAGITTAL_NOSES)
+      if (nose !== undefined && view.isSagittalNoseLeft === undefined) {
+        throw new Error(
+          "This page's NiiVue cannot set which way the sagittal nose points.",
+        )
       }
-      const orientationText = text(params, 'orientation_text')?.toLowerCase()
-      if (orientationText !== undefined) {
-        if (
-          !(ORIENTATION_TEXT_NAMES as readonly string[]).includes(
-            orientationText,
-          )
-        ) {
-          throw new Error(
-            `Unknown orientation_text "${orientationText}". One of: ${ORIENTATION_TEXT_NAMES.join(', ')}.`,
-          )
-        }
-        if (view.orientationTextPosition === undefined) {
-          throw new Error(
-            "This page's NiiVue cannot move the orientation text.",
-          )
-        }
+      const orientationText = choice(
+        params,
+        'orientation_text',
+        ORIENTATION_TEXT_NAMES,
+      )
+      if (
+        orientationText !== undefined &&
+        view.orientationTextPosition === undefined
+      ) {
+        throw new Error("This page's NiiVue cannot move the orientation text.")
       }
-      const alignment = text(params, 'slice_alignment')?.toLowerCase()
-      if (alignment !== undefined) {
-        if (!(SLICE_ALIGNMENT_NAMES as readonly string[]).includes(alignment)) {
-          throw new Error(
-            `Unknown slice_alignment "${alignment}". One of: ${SLICE_ALIGNMENT_NAMES.join(', ')}.`,
-          )
-        }
-        if (view.sliceAlignment === undefined) {
-          throw new Error(
-            "This page's NiiVue cannot line slices up with the image.",
-          )
-        }
+      const alignment = choice(params, 'slice_alignment', SLICE_ALIGNMENT_NAMES)
+      if (alignment !== undefined && view.sliceAlignment === undefined) {
+        throw new Error(
+          "This page's NiiVue cannot line slices up with the image.",
+        )
       }
       const rotation = number(params, 'rotation')
       const flipH = flag(params, 'flip_horizontal')
@@ -1847,16 +1789,15 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         changed = true
       }
       if (nose !== undefined) {
-        view.isSagittalNoseLeft =
-          SAGITTAL_NOSES[nose as keyof typeof SAGITTAL_NOSES]
+        view.isSagittalNoseLeft = nose
         changed = true
       }
       if (orientationText !== undefined) {
-        view.orientationTextPosition = orientationText as OrientationTextName
+        view.orientationTextPosition = orientationText
         changed = true
       }
       if (alignment !== undefined) {
-        view.sliceAlignment = alignment as SliceAlignmentName
+        view.sliceAlignment = alignment
         changed = true
       }
       if (turns) {

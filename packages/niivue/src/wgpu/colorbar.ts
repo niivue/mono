@@ -1,7 +1,8 @@
 import type { ColorbarInfo } from '@/NVTypes'
-import { colorbarGridLayout, deriveBorderColor } from '@/view/NVColorbar'
+import { colorbarGridLayout } from '@/view/NVColorbar'
 import {
   type ColorbarOptions,
+  colorbarBarMetrics,
   NVColorbarRenderer,
 } from '@/view/NVColorbarRenderer'
 import colorbarShaderCode from './colorbar.wgsl?raw'
@@ -24,7 +25,6 @@ export class ColorbarRenderer extends NVColorbarRenderer {
   bindLayout: GPUBindGroupLayout | null
   sampler: GPUSampler | null
   colorbars: ColorbarGPU[]
-  private _colorbarInfos: ColorbarInfo[]
 
   constructor() {
     super()
@@ -32,7 +32,6 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     this.bindLayout = null
     this.sampler = null
     this.colorbars = []
-    this._colorbarInfos = []
   }
 
   async init(
@@ -60,22 +59,12 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     this.isReady = true
   }
 
-  /**
-   * The part of the canvas the colorbars lay out in ([x, y, width, height]
-   * device px, from `layout.inset`); the whole canvas when null.
-   */
   setContentRect(device: GPUDevice, rect: number[] | null): void {
-    const old = this._content
-    if (old === rect || (old && rect && old.every((v, i) => v === rect[i])))
-      return
-    this._content = rect
-    this._writeAllParams(device)
+    if (this.updateContentRect(rect)) this._writeAllParams(device)
   }
 
   resize(device: GPUDevice, width: number, height: number, fontPx = 0): void {
-    this._canvasWidth = width
-    this._canvasHeight = height
-    this._fontPx = fontPx
+    this.setCanvasSize(width, height, fontPx)
     this._writeAllParams(device)
   }
 
@@ -85,11 +74,12 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     w: number
     h: number
   }): Float32Array {
+    const { radiusPx, borderPx } = colorbarBarMetrics(rect.h)
     return new Float32Array([
       this._canvasWidth,
       this._canvasHeight,
       this._opacity,
-      rect.h * 0.5,
+      radiusPx,
       rect.x, // rect.x
       rect.y, // rect.y
       rect.w, // rect.width
@@ -98,7 +88,7 @@ export class ColorbarRenderer extends NVColorbarRenderer {
       this._borderColor[1],
       this._borderColor[2],
       this._borderColor[3],
-      Math.ceil(rect.h / 15),
+      borderPx,
       0,
       0,
       0, // padding
@@ -126,10 +116,7 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     backColor?: [number, number, number, number],
   ): Promise<void> {
     if (!this.isReady || !this.bindLayout || !this.sampler) return
-
-    if (backColor) {
-      this._borderColor = deriveBorderColor(backColor)
-    }
+    this.applyBackColor(backColor)
 
     // Destroy old entries
     for (const bar of this.colorbars) {
@@ -167,10 +154,6 @@ export class ColorbarRenderer extends NVColorbarRenderer {
       })
       this.colorbars.push({ texture, paramsBuffer, bindGroup })
     }
-  }
-
-  getColorbarInfos(): ColorbarInfo[] {
-    return this._colorbarInfos
   }
 
   configure(device: GPUDevice, options: ColorbarOptions = {}): void {

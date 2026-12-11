@@ -1,14 +1,8 @@
-import { BYTES_PER_VERTEX, packColor } from '@/mesh/vertexFormat'
+import { BYTES_PER_VERTEX } from '@/mesh/vertexFormat'
 import type NVModel from '@/NVModel'
 import type { NVMesh, WebGLMeshGPU } from '@/NVTypes'
-import { getAxisColor } from '@/view/crosshairColor'
 import {
-  applyCrosshairOffset,
-  crosshairExplodeOffsetForModel,
-} from '@/view/crosshairExplode'
-import {
-  buildVertexData,
-  calculateCrosshairSegments,
+  CrosshairGeometryCache,
   getCylinderIndices,
   shouldCullCylinder,
   VERTS_PER_CYLINDER,
@@ -26,40 +20,7 @@ export type CrosshairResources = WebGLMeshGPU & {
 export class CrosshairRenderer extends NVRenderer {
   private gl: WebGL2RenderingContext | null = null
   private cylinders: CrosshairResources[] = []
-  // radius, one packed colour per axis, 6 segments x 2 endpoints x 3 axes,
-  // explode offset
-  private _geometryKey = new Float64Array(1 + 3 + 36 + 3).fill(Number.NaN)
-
-  /** True when the buffers do not already hold this geometry. */
-  private _geometryChanged(
-    radius: number,
-    axisColors: ArrayLike<number>,
-    segments: ReturnType<typeof calculateCrosshairSegments>,
-    off: ArrayLike<number>,
-  ): boolean {
-    const key = this._geometryKey
-    let k = 0
-    let changed = false
-    const put = (v: number): void => {
-      if (key[k] !== v) changed = true
-      key[k++] = v
-    }
-    put(radius)
-    put(axisColors[0])
-    put(axisColors[1])
-    put(axisColors[2])
-    for (const seg of segments) {
-      for (const pt of seg) {
-        put(pt[0])
-        put(pt[1])
-        put(pt[2])
-      }
-    }
-    put(off[0])
-    put(off[1])
-    put(off[2])
-    return changed
-  }
+  private readonly _cache = new CrosshairGeometryCache(1)
 
   init(
     gl: WebGL2RenderingContext,
@@ -131,43 +92,11 @@ export class CrosshairRenderer extends NVRenderer {
   update(model: NVModel, radiusMM: number): void {
     if (!this.gl || !this.isReady) return
     const gl = this.gl
-
-    const { extentsMin, extentsMax, scene, ui } = model
-    const radius = radiusMM
-    const segments = calculateCrosshairSegments(
-      extentsMin,
-      extentsMax,
-      scene.crosshairPos,
-      ui.crosshairGap,
-    )
-
-    // When the active volume is a chunked/exploded plan, shift the crosshair onto
-    // the displaced block it sits in so the marker tracks the explosion. The
-    // block lookup is in volume texture fraction, so convert via mm.
-    const off = crosshairExplodeOffsetForModel(model)
-
-    // Cylinders are ordered X-, X+, Y-, Y+, Z-, Z+, so axis = floor(i / 2).
-    const axisColors = [0, 1, 2].map((axis) =>
-      packColor(
-        getAxisColor(axis, ui.crosshairColor, ui.crosshairColorPerAxis),
-      ),
-    )
-
-    // Tiles that share a radius -- the usual case -- share the geometry, so only
-    // the first of them pays for the rebuild.
-    if (!this._geometryChanged(radius, axisColors, segments, off)) return
-
-    // Update each cylinder's vertex buffer
-    for (let i = 0; i < 6; i++) {
-      const colorPacked = axisColors[Math.floor(i / 2)]
-      const seg = segments[i]
-      const start = applyCrosshairOffset(seg[0], off)
-      const end = applyCrosshairOffset(seg[1], off)
-      const vertexData = buildVertexData(start, end, radius, colorPacked)
+    const uploaded = this._cache.update(model, radiusMM, 0, (i, vertexData) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.cylinders[i].vertexBuffer)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData)
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, null)
+    })
+    if (uploaded) gl.bindBuffer(gl.ARRAY_BUFFER, null)
   }
 
   getCylinders(): CrosshairResources[] {
@@ -231,6 +160,7 @@ export class CrosshairRenderer extends NVRenderer {
       if (cyl.indexBuffer) gl.deleteBuffer(cyl.indexBuffer)
     }
     this.cylinders = []
+    this._cache.reset()
     this.isReady = false
   }
 }

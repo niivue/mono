@@ -76,3 +76,15 @@ export function packMeshVertices(
     target,
   )
 }
+
+const _meshStaging = new WeakMap<object, ArrayBuffer>()
+
+/**
+ * Reused per-mesh interleaved staging buffer for live vertex updates, avoiding
+ * an allocation on every animated frame. Callers copy out synchronously.
+ */
+export function stagingForMesh(gpu: object, meshData: NVMesh): ArrayBuffer {
+  const packed = packMeshVertices(meshData, _meshStaging.get(gpu))
+  _meshStaging.set(gpu, packed)
+  return packed
+}

@@ -19,6 +19,7 @@ import {
   buildLogicalVolume,
   niftiDatatype,
   type Shape3,
+  streamingGridDims,
 } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
 
@@ -468,7 +469,11 @@ async function loadActiveSource(): Promise<LoadedSource> {
 
 function createChunkPlan(source: LoadedSource): ChunkPlan {
   if (source.kind === 'omezarr' && source.chunkCount > MAX_CHUNKS_PER_TILE) {
-    const grid = estimateStreamingGrid(source.shape)
+    const grid = streamingGridDims(
+      source.shape,
+      STREAMING_CHUNK_EDGE,
+      STREAMING_CHUNK_HALO,
+    )
     return chunkVolumeGrid(
       source.shape,
       grid,
@@ -488,23 +493,6 @@ function createChunkPlan(source: LoadedSource): ChunkPlan {
     )
   }
   return plan
-}
-
-function estimateStreamingGrid(shape: Shape3): Shape3 {
-  return [
-    Math.ceil(
-      shape[0] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[0]),
-    ),
-    Math.ceil(
-      shape[1] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[1]),
-    ),
-    Math.ceil(
-      shape[2] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[2]),
-    ),
-  ]
 }
 
 function createRangeChunkSource(source: RangeSource): VolumeChunkSource {

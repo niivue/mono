@@ -53,6 +53,7 @@ import NiiVue, {
 } from '@niivue/niivue'
 
 import { getBackendFromUrl } from './backend'
+import { streamingGridDims } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
 import type { VolumeApiEntry, VolumeLevel } from './server-client'
 
@@ -370,7 +371,11 @@ function canStreamWholeLevel(shape: [number, number, number]): boolean {
 }
 
 function estimateStreamingChunkCount(shape: [number, number, number]): number {
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   return grid[0] * grid[1] * grid[2]
 }
 
@@ -673,28 +678,15 @@ function renderExplodePlan(v: VolumeApiEntry | null): void {
       : 'streamed bricks only'
     return
   }
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   const total = grid[0] * grid[1] * grid[2]
   els.explodePlan.textContent = els.explodedToggle.checked
     ? `${grid.join('×')} = ${total} bricks`
     : `${grid.join('×')} streamed bricks`
-}
-
-function estimateStreamingGrid(shape: Shape3): Shape3 {
-  return [
-    Math.ceil(
-      shape[0] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[0]),
-    ),
-    Math.ceil(
-      shape[1] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[1]),
-    ),
-    Math.ceil(
-      shape[2] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[2]),
-    ),
-  ]
 }
 
 async function ensureNiivue(): Promise<void> {

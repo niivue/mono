@@ -6,6 +6,7 @@ import type {
   NVSlide,
   NVSlideCachedTile,
   NVSlideScreen,
+  NVSlideTileManifest,
   NVSlideVisibleTile,
 } from './NVSlide'
 import { type FuseTile, isFuseTile, tileTextureBudget } from './slideFuse'
@@ -20,6 +21,28 @@ import {
   slideTileKey,
   type TileTextureCache,
 } from './tileTextureCache'
+
+/** Uniform tile grid covering `width x height` with clipped right/bottom edge tiles. */
+export function buildTileGrid(
+  width: number,
+  height: number,
+  tileSize: number,
+): { columns: number; rows: number; tiles: NVSlideTileManifest[] } {
+  const columns = Math.ceil(width / tileSize)
+  const rows = Math.ceil(height / tileSize)
+  const tiles: NVSlideTileManifest[] = []
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      tiles.push({
+        x: col,
+        y: row,
+        width: Math.min(tileSize, width - col * tileSize),
+        height: Math.min(tileSize, height - row * tileSize),
+      })
+    }
+  }
+  return { columns, rows, tiles }
+}
 
 /**
  * Tile texture bytes to evict to before a frame. While the frame fuses scalar

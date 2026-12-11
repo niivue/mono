@@ -8,6 +8,7 @@ import {
   type SlideSourceHost,
   type SlideTileSource,
 } from './slideSource'
+import { buildTileGrid } from './slideTiles'
 
 // DeepZoom (DZI) descriptor: <Image TileSize Overlap Format><Size Width Height/>.
 export interface DziDescriptor {
@@ -72,19 +73,7 @@ export function buildDziManifest(
     const scale = 2 ** (maxLevel - d)
     const levelW = Math.max(1, Math.ceil(width / scale))
     const levelH = Math.max(1, Math.ceil(height / scale))
-    const columns = Math.ceil(levelW / tileSize)
-    const rows = Math.ceil(levelH / tileSize)
-    const tiles: NVSlideTileManifest[] = []
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        tiles.push({
-          x: col,
-          y: row,
-          width: Math.min(tileSize, levelW - col * tileSize),
-          height: Math.min(tileSize, levelH - row * tileSize),
-        })
-      }
-    }
+    const { columns, rows, tiles } = buildTileGrid(levelW, levelH, tileSize)
     levels.push({
       index,
       width: levelW,

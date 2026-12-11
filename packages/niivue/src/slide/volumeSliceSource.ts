@@ -44,6 +44,7 @@ import type {
   NVSlideYAxis,
 } from './NVSlide'
 import type { SlideSourceHost, SlideTileSource } from './slideSource'
+import { buildTileGrid } from './slideTiles'
 
 /** The display axis held FIXED by the plane (its normal). */
 export type VolumeSliceAxis = 'x' | 'y' | 'z'
@@ -186,19 +187,7 @@ export class VolumeSliceSource implements SlideTileSource {
             `(${level.shape.join(' x ')})`,
         )
       }
-      const columns = Math.ceil(width / tileSize)
-      const rows = Math.ceil(height / tileSize)
-      const tiles: NVSlideTileManifest[] = []
-      for (let row = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++) {
-          tiles.push({
-            x: column,
-            y: row,
-            width: Math.min(tileSize, width - column * tileSize),
-            height: Math.min(tileSize, height - row * tileSize),
-          })
-        }
-      }
+      const { columns, rows, tiles } = buildTileGrid(width, height, tileSize)
       manifestLevels.push({
         index: levelIndex,
         width,

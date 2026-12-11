@@ -1394,26 +1394,33 @@ export class NVSlide extends EventTarget {
     const hold = this.createRequestOwner('view')
     this._holdOwner = hold
     hold.want(tiles, focus)
-    await new Promise<void>((resolve) => {
+    await this._waitUntilSettled(signal, () => {
+      // get, not peek: the shown plane's tiles are touched every frame, so
+      // held tiles stay most recent or they would be evicted first.
+      for (const t of tiles) this._cache.get(t.key)
+      return (
+        hold === this._holdOwner &&
+        tiles.some((t) => {
+          const entry = this._cache.peek(t.key)
+          return this._loads.has(t.key) && (!entry || this._stale(entry))
+        })
+      )
+    })
+  }
+
+  private _waitUntilSettled(
+    signal: AbortSignal | undefined,
+    isPending: () => boolean,
+  ): Promise<void> {
+    return new Promise<void>((resolve) => {
       const settle = () => {
-        // get, not peek: the shown plane's tiles are touched every frame, so
-        // held tiles stay most recent or they would be evicted first.
-        for (const t of tiles) this._cache.get(t.key)
-        if (
-          !signal.aborted &&
-          hold === this._holdOwner &&
-          tiles.some((t) => {
-            const entry = this._cache.peek(t.key)
-            return this._loads.has(t.key) && (!entry || this._stale(entry))
-          })
-        )
-          return
+        if (!signal?.aborted && isPending()) return
         this.removeEventListener('change', settle)
-        signal.removeEventListener('abort', settle)
+        signal?.removeEventListener('abort', settle)
         resolve()
       }
       this.addEventListener('change', settle)
-      signal.addEventListener('abort', settle)
+      signal?.addEventListener('abort', settle)
       settle()
     })
   }
@@ -2240,23 +2247,10 @@ export class NVSlide extends EventTarget {
     // A one-shot readout owner: rank 0, no retry; released when settled.
     const owner = this.createRequestOwner('readout')
     if (!signal?.aborted) owner.want([{ level, tile: hit.tile }])
-    await new Promise<void>((resolve) => {
-      const settle = () => {
-        const entry = this._cache.peek(key)
-        // A stale resident tile is being refetched: wait for it too.
-        if (
-          !signal?.aborted &&
-          this._loads.has(key) &&
-          (!entry || this._stale(entry))
-        )
-          return
-        resolve()
-        this.removeEventListener('change', settle)
-        signal?.removeEventListener('abort', settle)
-      }
-      this.addEventListener('change', settle)
-      signal?.addEventListener('abort', settle)
-      settle()
+    await this._waitUntilSettled(signal, () => {
+      const entry = this._cache.peek(key)
+      // A stale resident tile is being refetched: wait for it too.
+      return this._loads.has(key) && (!entry || this._stale(entry))
     })
     owner.release()
     return this.sampleAt(x, y, { level: index })

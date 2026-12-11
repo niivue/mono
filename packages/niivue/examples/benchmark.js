@@ -24,7 +24,7 @@
  * Exports results as JSON (schema `niivue-benchmark-v1`, top-level keys
  * `env`/`renderer`/`compute`/`sweeps`/`tract`/`bundleSizes`) and a
  * copy-pasteable markdown table. Two runs can be diffed with
- * `node benchmarks/diff-runs.mjs a.json b.json`.
+ * `bun run bench/compare-bench.ts a.json b.json --metric=mean`.
  */
 
 import { mat4 } from 'gl-matrix'

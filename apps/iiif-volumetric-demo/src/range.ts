@@ -163,6 +163,7 @@ let activeSource: LoadedSource | null = null
 let chunkPlan: ChunkPlan | null = null
 let stats: RangeStats = freshStats()
 let pollHandle = 0
+let reloadEpoch = 0
 
 function assetUrl(path: string): string {
   const base = import.meta.env.BASE_URL || '/'
@@ -716,6 +717,9 @@ async function reloadVolume(
   options: { reloadSource?: boolean } = {},
 ): Promise<void> {
   if (!nv) return
+  // Latest selection wins: a reload superseded while awaiting must not
+  // install its source, start a viewer load or report its error.
+  const epoch = ++reloadEpoch
   hideFallback(els.fallback)
   stats = freshStats()
   try {
@@ -723,6 +727,7 @@ async function reloadVolume(
       activeSource = null
       chunkPlan = null
       const source = await loadActiveSource()
+      if (epoch !== reloadEpoch) return
       activeSource = source
       chunkPlan = createChunkPlan(source)
     }
@@ -730,8 +735,10 @@ async function reloadVolume(
       throw new Error('No active source selected')
     }
     await nv.loadVolumes([createStreamingVolume(activeSource)])
+    if (epoch !== reloadEpoch) return
     applyLayout()
   } catch (err) {
+    if (epoch !== reloadEpoch) return
     showFallback(els.fallback, err instanceof Error ? err.message : String(err))
   }
 }

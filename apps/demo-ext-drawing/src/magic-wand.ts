@@ -11,7 +11,6 @@
  * slicePointerMove / slicePointerUp events — no manual hit-testing.
  */
 import type { NVExtensionEventMap } from '@niivue/niivue'
-import NiiVue from '@niivue/niivue'
 import {
   type Connectivity,
   type MagicWandResult,
@@ -19,17 +18,9 @@ import {
   magicWand as magicWandWorker,
   type ThresholdMode,
 } from '@niivue/nv-ext-drawing'
-
-function $<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id)
-  if (!el) throw new Error(`Element #${id} not found`)
-  return el as T
-}
+import { $, setupDemo } from './shared'
 
 // --- UI refs ---
-const status = $('status')
-const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
-const useWebGPUCb = $<HTMLInputElement>('useWebGPU')
 const modeSelect = $<HTMLSelectElement>('modeSelect')
 const penColorSelect = $<HTMLSelectElement>('penColor')
 const undoBtn = $<HTMLButtonElement>('undoBtn')
@@ -80,35 +71,7 @@ modeSelect.onchange = () => {
 }
 
 // --- Initialize NiiVue + extension context ---
-// ?backend=webgpu|webgl2 as the other demos; else NiiVue's default.
-const backendParam = new URLSearchParams(location.search).get('backend')
-const nv = new NiiVue(
-  backendParam === 'webgpu' || backendParam === 'webgl2'
-    ? { backend: backendParam }
-    : {},
-)
-const ctx = nv.createExtensionContext()
-
-ctx.on('locationChange', (e) => {
-  $('location').innerHTML = `&nbsp;&nbsp;${e.detail.string}`
-})
-
-await nv.attachToCanvas($<HTMLCanvasElement>('gl1'))
-await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
-
-// Detect actual backend and sync checkbox
-useWebGPUCb.checked = nv.backend === 'webgpu'
-
-// --- WebGPU / WebGL2 toggle ---
-useWebGPUCb.onchange = async () => {
-  const backend = useWebGPUCb.checked ? 'webgpu' : 'webgl2'
-  status.textContent = `Switching to ${backend}\u2026`
-  const ok = await nv.reinitializeView({ backend })
-  useWebGPUCb.checked = nv.backend === 'webgpu'
-  status.textContent = ok
-    ? `Backend: ${nv.backend}`
-    : `Failed to switch to ${backend}`
-}
+const { nv, ctx, status } = await setupDemo()
 
 ctx.createEmptyDrawing()
 nv.drawIsEnabled = false
@@ -140,10 +103,6 @@ clearBtn.onclick = () => {
   snapshotCommitted()
   drawnPreview = shownPreview = null
   status.textContent = 'Drawing cleared.'
-}
-
-sliceTypeSelect.onchange = () => {
-  nv.sliceType = parseInt(sliceTypeSelect.value, 10)
 }
 
 // ---------------------------------------------------------------------------

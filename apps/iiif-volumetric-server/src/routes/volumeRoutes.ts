@@ -36,6 +36,7 @@ import {
   negotiateEncoding,
 } from '../util/niftiEncoder.ts'
 import { encodeNiftiRle, NIFTI_RLE_MEDIA_TYPE } from '../util/rleEncoder.ts'
+import { clampBbox, cropVoxels, shiftedAffine } from '../util/subvolume.ts'
 
 const NIFTI_MEDIA_TYPE = 'application/x.nifti'
 const NIFTI_GZIP_MEDIA_TYPE = 'application/x.nifti+gzip'
@@ -689,7 +690,7 @@ async function cropRawNiftiData(
 ): Promise<CropMeta> {
   const originalShape: Shape3 = layout.originalShape ?? layout.shape
   const cropOffset = layout.cropOffset ?? [0, 0, 0]
-  const { x0, y0, z0, x1, y1, z1 } = normalizeBbox(bbox, originalShape)
+  const { x0, y0, z0, x1, y1, z1 } = clampBbox(bbox, originalShape)
   const cw = x1 - x0
   const ch = y1 - y0
   const cd = z1 - z0
@@ -853,79 +854,17 @@ function cropNiftiMeta(
   sclInter: number
 } {
   const v = volume
-  const [sx, sy] = v.shape
-  const { x0, y0, z0, x1, y1, z1 } = normalizeBbox(bbox, v.shape)
-  const cw = x1 - x0
-  const ch = y1 - y0
-  const cd = z1 - z0
-  const dataView = v.data
-  const colorBytes = v.dtype === 'rgb24' ? 3 : v.dtype === 'rgba32' ? 4 : 0
-  const TypedArrayCtor = dataView.constructor as {
-    new (length: number): import('../adapters/volumeHandle.ts').VoxelArray
-  }
-  const elemsPerSliceRow = cw * (colorBytes || 1)
-  const elemsPerSlice = elemsPerSliceRow * ch
-  const out = new TypedArrayCtor(elemsPerSlice * cd)
-  const srcRowStride = colorBytes || 1
-  for (let z = 0; z < cd; z++) {
-    for (let y = 0; y < ch; y++) {
-      const srcVoxStart = x0 + (y0 + y) * sx + (z0 + z) * sx * sy
-      const srcStart = srcVoxStart * srcRowStride
-      const srcLen = cw * srcRowStride
-      const dstStart = y * elemsPerSliceRow + z * elemsPerSlice
-      ;(out as { set: (src: typeof dataView, off: number) => void }).set(
-        dataView.subarray(srcStart, srcStart + srcLen) as typeof dataView,
-        dstStart,
-      )
-    }
-  }
-
+  const box = clampBbox(bbox, v.shape)
+  const { x0, y0, z0, x1, y1, z1 } = box
   return {
-    data: out,
-    shape: [cw, ch, cd],
+    data: cropVoxels(v, box),
+    shape: [x1 - x0, y1 - y0, z1 - z0],
     spacing: v.spacing,
     dtype: v.dtype,
     affine: shiftedAffine(v.affine, x0, y0, z0),
     sclSlope: v.sclSlope,
     sclInter: v.sclInter,
   }
-}
-
-function normalizeBbox(bbox: Bbox, shape: Shape3): Bbox {
-  const [sx, sy, sz] = shape
-  const x0 = clamp(bbox.x0, 0, sx)
-  const y0 = clamp(bbox.y0, 0, sy)
-  const z0 = clamp(bbox.z0, 0, sz)
-  const x1 = clamp(bbox.x1, x0, sx)
-  const y1 = clamp(bbox.y1, y0, sy)
-  const z1 = clamp(bbox.z1, z0, sz)
-  if (x1 <= x0 || y1 <= y0 || z1 <= z0) {
-    throw new HttpError(400, 'bbox produced an empty subvolume')
-  }
-  return { x0, y0, z0, x1, y1, z1 }
-}
-
-function shiftedAffine(
-  affine: Affine4x4 | null,
-  x0: number,
-  y0: number,
-  z0: number,
-): Affine4x4 | null {
-  if (!affine) return null
-  const shifted = affine.map((row) => [...row]) as [
-    [number, number, number, number],
-    [number, number, number, number],
-    [number, number, number, number],
-    [number, number, number, number],
-  ]
-  shifted[0][3] += affine[0][0] * x0 + affine[0][1] * y0 + affine[0][2] * z0
-  shifted[1][3] += affine[1][0] * x0 + affine[1][1] * y0 + affine[1][2] * z0
-  shifted[2][3] += affine[2][0] * x0 + affine[2][1] * y0 + affine[2][2] * z0
-  return shifted
-}
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n))
 }
 
 function cropCacheKey(

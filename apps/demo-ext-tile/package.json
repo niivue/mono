@@ -16,6 +16,7 @@
     "@niivue/zarrita-rs": "0.7.5-rc.1"
   },
   "devDependencies": {
+    "@niivue/dev-images": "workspace:*",
     "@playwright/test": "1.64.1",
     "vite": "^8.3.8"
   }

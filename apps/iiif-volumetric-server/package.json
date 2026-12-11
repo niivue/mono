@@ -23,6 +23,7 @@
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
+    "@niivue/dev-images": "workspace:*",
     "@types/bun": "^1.4.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",

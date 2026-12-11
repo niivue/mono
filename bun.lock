@@ -82,6 +82,7 @@
         "@niivue/zarrita-rs": "0.7.5-rc.1",
       },
       "devDependencies": {
+        "@niivue/dev-images": "workspace:*",
         "@playwright/test": "1.64.1",
         "vite": "^8.3.8",
       },
@@ -174,6 +175,7 @@
         "pngjs": "^7.0.0",
       },
       "devDependencies": {
+        "@niivue/dev-images": "workspace:*",
         "@types/bun": "^1.4.0",
         "@types/cors": "^2.8.17",
         "@types/express": "^4.17.21",

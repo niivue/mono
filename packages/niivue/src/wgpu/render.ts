@@ -24,6 +24,10 @@ import {
 } from '@/view/chunkStackFuse'
 import { loadMatcapOrDefault } from '@/view/matcapFallback'
 import {
+  type DrawingTextureBackend,
+  DrawingTextureStore,
+} from '@/view/NVDrawingStore'
+import {
   renderVariantConstants,
   renderVariantKey,
 } from '@/view/NVRenderVariant'
@@ -107,6 +111,35 @@ import * as wgpu from './wgpu'
  * tileIndex >= MAX_TILES skip for non-chunked draws.
  */
 const MAX_CHUNK_TILES = 32
+
+const wgpuDrawingBackend: DrawingTextureBackend<GPUDevice, GPUTexture> = {
+  create(device, rgba, width, height, depth) {
+    const tex = device.createTexture({
+      size: [width, height, depth],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      dimension: '3d',
+    })
+    device.queue.writeTexture(
+      { texture: tex },
+      rgba as Uint8Array<ArrayBuffer>,
+      { bytesPerRow: width * 4, rowsPerImage: height },
+      [width, height, depth],
+    )
+    return tex
+  },
+  write(device, tex, rgba, width, height, depth) {
+    device.queue.writeTexture(
+      { texture: tex },
+      rgba as Uint8Array<ArrayBuffer>,
+      { bytesPerRow: width * 4, rowsPerImage: height },
+      [width, height, depth],
+    )
+  },
+  destroy(_device, tex) {
+    tex.destroy()
+  },
+}
 
 /** Single-texture volume: fits within maxTextureDimension3D on all axes. */
 interface SingleTexEntry {
@@ -227,11 +260,13 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // the chunked volume's CPU plane pick (view/planeVisibility.ts), which has no
   // single texture to sample. Null when no PAQD layer is bound.
   paqdPickGrid: RgbaGrid | null
-  drawingTexture: GPUTexture | null
-  // Per-chunk drawing textures, parallel to the active chunked volume's
-  // plan.chunks. Non-null only when the drawing layer is chunked; the
-  // single-texture drawingTexture stays null in that case (and vice versa).
-  drawingChunks: GPUTexture[] | null
+  readonly drawingStore: DrawingTextureStore<GPUDevice, GPUTexture>
+  get drawingTexture(): GPUTexture | null {
+    return this.drawingStore.texture
+  }
+  get drawingChunks(): GPUTexture[] | null {
+    return this.drawingStore.chunks
+  }
   placeholderOverlay: GPUTexture | null
   placeholderLut2D: GPUTexture | null
   sampler: GPUSampler | null
@@ -389,8 +424,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     this.paqdChunks = null
     this.paqdLutTexture = null
     this.paqdPickGrid = null
-    this.drawingTexture = null
-    this.drawingChunks = null
+    this.drawingStore = new DrawingTextureStore(wgpuDrawingBackend)
     this.placeholderOverlay = null
     this.placeholderLut2D = null
     this.sampler = null
@@ -1878,110 +1912,21 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
-  ): void {
-    if (!this.isReady) return
-    if (plan) {
-      this._updateDrawingChunks(device, rgba, dims, plan, dirtyChunks)
-      return
-    }
-    // Non-chunked path: switching back from a chunked volume frees the
-    // per-chunk drawing textures so only one representation is live.
-    this._destroyDrawingChunks()
-    if (!this.drawingTexture) {
-      this.drawingTexture = device.createTexture({
-        size: dims,
-        format: 'rgba8unorm',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-        dimension: '3d',
-      })
-      this._invalidateBindGroupCache()
-    }
-    device.queue.writeTexture(
-      { texture: this.drawingTexture },
-      rgba as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: dims[0] * 4, rowsPerImage: dims[1] },
+  ): boolean {
+    if (!this.isReady) return false
+    const changed = this.drawingStore.update(
+      device,
+      rgba,
       dims,
+      plan,
+      dirtyChunks,
     )
-  }
-
-  /**
-   * Build (or refresh) one rgba8unorm drawing texture per chunk. The drawing
-   * layer shares the background volume's ChunkPlan, so chunk indices and
-   * texDims line up with the volume chunks. Each chunk's halo+data region is
-   * sliced out of the full-volume RGBA buffer with extractChunkBytes.
-   */
-  private _updateDrawingChunks(
-    device: GPUDevice,
-    rgba: Uint8Array,
-    dims: number[],
-    plan: ChunkPlan,
-    dirtyChunks?: readonly number[],
-  ): void {
-    // Switching to chunked frees the single-texture representation.
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    const volumeDims: Vec3i = [dims[0], dims[1], dims[2]]
-    const reuse =
-      this.drawingChunks !== null &&
-      this.drawingChunks.length === plan.chunks.length
-    if (!reuse) {
-      this._destroyDrawingChunks()
-      this.drawingChunks = []
-    }
-    const chunks = this.drawingChunks ?? []
-    // When reusing existing textures, a pen stroke only dirties a few chunks;
-    // re-upload just those. A fresh build (or no dirty set) uploads everything.
-    const indices =
-      reuse && dirtyChunks
-        ? dirtyChunks
-        : Array.from({ length: plan.chunks.length }, (_, i) => i)
-    for (const i of indices) {
-      const desc = plan.chunks[i]
-      const bytes = extractChunkBytes(
-        rgba,
-        volumeDims,
-        4,
-        desc.texOrigin,
-        desc.texDims,
-      )
-      const [tx, ty, tz] = desc.texDims
-      let tex = reuse ? chunks[i] : null
-      if (!tex) {
-        tex = device.createTexture({
-          size: [tx, ty, tz],
-          format: 'rgba8unorm',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-          dimension: '3d',
-        })
-        chunks[i] = tex
-      }
-      device.queue.writeTexture(
-        { texture: tex },
-        bytes as Uint8Array<ArrayBuffer>,
-        { bytesPerRow: tx * 4, rowsPerImage: ty },
-        [tx, ty, tz],
-      )
-    }
-    this.drawingChunks = chunks
-    // New textures invalidate cached per-chunk bind groups (binding 7).
-    if (!reuse) this._invalidateBindGroupCache()
-  }
-
-  /** Release all per-chunk drawing textures from a previous build. */
-  private _destroyDrawingChunks(): void {
-    if (!this.drawingChunks) return
-    for (const tex of this.drawingChunks) tex.destroy()
-    this.drawingChunks = null
+    if (changed) this._invalidateBindGroupCache()
+    return changed
   }
 
   destroyDrawing(): void {
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    this._destroyDrawingChunks()
+    this.drawingStore.destroy(this._device)
     this._invalidateBindGroupCache()
   }
 
@@ -2970,11 +2915,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
       this.paqdTexture = null
     }
     this._destroyPaqdChunks()
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    this._destroyDrawingChunks()
+    this.drawingStore.destroy(this._device)
     if (this.placeholderOverlay) {
       this.placeholderOverlay.destroy()
       this.placeholderOverlay = null

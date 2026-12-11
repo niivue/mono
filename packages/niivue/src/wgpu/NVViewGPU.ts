@@ -340,6 +340,7 @@ export default class NVView {
     this.colorbarRenderer = new ColorbarRenderer()
     this.sliceRenderer = new SliceRenderer()
     this.volumeRenderer = new VolumeRenderer(defaultMatcap(options.matcaps))
+    this.sliceRenderer.setDrawingStore(this.volumeRenderer.drawingStore)
     this.meshBindGroupLayout = null
     this.meshPipelines = null
     this.meshXRayPipelines = null
@@ -2539,16 +2540,7 @@ export default class NVView {
   ): void {
     if (!this.device) return
     this._drawingPickGrid = { data: rgba, dims }
-    const needsRebind =
-      !this.sliceRenderer.drawingTexture || !this.volumeRenderer.drawingTexture
-    this.sliceRenderer.updateDrawingTexture(
-      this.device,
-      rgba,
-      dims,
-      plan,
-      dirtyChunks,
-    )
-    this.volumeRenderer.updateDrawingTexture(
+    const needsRebind = this.volumeRenderer.updateDrawingTexture(
       this.device,
       rgba,
       dims,
@@ -2556,7 +2548,7 @@ export default class NVView {
       dirtyChunks,
     )
     if (needsRebind) {
-      // Rebuild bind groups to reference the newly created drawing textures
+      this.sliceRenderer.invalidateDrawingBindGroups()
       if (this.volumeRenderer.volumeTexture) {
         this.sliceRenderer.updateBindGroup(
           this.device,
@@ -2572,8 +2564,8 @@ export default class NVView {
 
   clearDrawing(): void {
     this._drawingPickGrid = null
-    this.sliceRenderer.destroyDrawing()
     this.volumeRenderer.destroyDrawing()
+    this.sliceRenderer.invalidateDrawingBindGroups()
     // Rebuild bind groups so shaders see the placeholder
     if (this.device && this.volumeRenderer.volumeTexture) {
       this.sliceRenderer.updateBindGroup(

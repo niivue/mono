@@ -269,6 +269,7 @@ export default class NVGlview {
     this.colorbarRenderer = new ColorbarRenderer()
     this.thumbnailRenderer = new ThumbnailRenderer()
     this.sliceRenderer = new SliceRenderer()
+    this.sliceRenderer.setDrawingStore(this.volumeRenderer.drawingStore)
     this.slidePlaneRenderer = new SlidePlaneRenderer()
     this.meshResources = new Map()
     this.orientCubeGpu = null
@@ -1731,13 +1732,6 @@ export default class NVGlview {
   ): void {
     if (!this.gl) return
     this._drawingPickGrid = { data: rgba, dims }
-    this.sliceRenderer.updateDrawingTexture(
-      this.gl,
-      rgba,
-      dims,
-      plan,
-      dirtyChunks,
-    )
     this.volumeRenderer.updateDrawingTexture(
       this.gl,
       rgba,
@@ -1750,7 +1744,6 @@ export default class NVGlview {
   clearDrawing(): void {
     this._drawingPickGrid = null
     if (!this.gl) return
-    this.sliceRenderer.destroyDrawing()
     this.volumeRenderer.destroyDrawing(this.gl)
   }
 

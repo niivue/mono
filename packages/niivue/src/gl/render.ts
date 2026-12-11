@@ -25,6 +25,10 @@ import {
 } from '@/view/chunkStackFuse'
 import { loadMatcapOrDefault } from '@/view/matcapFallback'
 import {
+  type DrawingTextureBackend,
+  DrawingTextureStore,
+} from '@/view/NVDrawingStore'
+import {
   GENERIC_RENDER_VARIANT,
   renderVariantDefines,
   renderVariantKey,
@@ -88,7 +92,7 @@ import {
 import { blendOverlayData, weightAlpha } from '@/volume/overlayBlend'
 import { blendOverlaysGL, destroyBlendOverlaysGL } from './blendOverlays'
 import * as depthPickShader from './depthPickShader'
-import { blendOver } from './glUtil'
+import { blendOver, setTexParams } from './glUtil'
 import * as gradient from './gradient'
 import {
   type ChunkUploaderGL,
@@ -101,6 +105,52 @@ import * as renderShader from './renderShader'
 import { compileShaderAsync, Shader } from './shader'
 
 type Vec3f = [number, number, number]
+
+const glDrawingBackend: DrawingTextureBackend<
+  WebGL2RenderingContext,
+  WebGLTexture
+> = {
+  create(gl, rgba, width, height, depth) {
+    const tex = gl.createTexture()
+    if (!tex) return null
+    gl.bindTexture(gl.TEXTURE_3D, tex)
+    setTexParams(gl, gl.TEXTURE_3D, gl.NEAREST)
+    gl.texImage3D(
+      gl.TEXTURE_3D,
+      0,
+      gl.RGBA8,
+      width,
+      height,
+      depth,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      rgba,
+    )
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    return tex
+  },
+  write(gl, tex, rgba, width, height, depth) {
+    gl.bindTexture(gl.TEXTURE_3D, tex)
+    gl.texSubImage3D(
+      gl.TEXTURE_3D,
+      0,
+      0,
+      0,
+      0,
+      width,
+      height,
+      depth,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      rgba,
+    )
+    gl.bindTexture(gl.TEXTURE_3D, null)
+  },
+  destroy(gl, tex) {
+    gl?.deleteTexture(tex)
+  },
+}
 
 /** Single-texture volume: fits within max3D on all axes. */
 interface SingleTexEntry {
@@ -197,11 +247,16 @@ export class VolumeRenderer extends ChunkStreamRenderer<
   // the chunked volume's CPU plane pick (view/planeVisibility.ts), which has no
   // single texture to sample. Null when no PAQD layer is bound.
   paqdPickGrid: RgbaGrid | null
-  drawingTexture: WebGLTexture | null
-  // Per-chunk drawing textures, parallel to the active chunked volume's
-  // plan.chunks. Non-null only when the drawing layer is chunked; the
-  // single-texture drawingTexture stays null in that case (and vice versa).
-  drawingChunks: WebGLTexture[] | null
+  readonly drawingStore: DrawingTextureStore<
+    WebGL2RenderingContext,
+    WebGLTexture
+  >
+  get drawingTexture(): WebGLTexture | null {
+    return this.drawingStore.texture
+  }
+  get drawingChunks(): WebGLTexture[] | null {
+    return this.drawingStore.chunks
+  }
   drawingLinearSampler: WebGLSampler | null
   placeholderOverlay: WebGLTexture | null
   cubeVAO: WebGLVertexArrayObject | null
@@ -318,8 +373,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     this.paqdChunks = null
     this.paqdLutTexture = null
     this.paqdPickGrid = null
-    this.drawingTexture = null
-    this.drawingChunks = null
+    this.drawingStore = new DrawingTextureStore(glDrawingBackend)
     this.drawingLinearSampler = null
     this.placeholderOverlay = null
     this.cubeVAO = null
@@ -1696,7 +1750,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
         desc.texDims,
       )
       const [tx, ty, tz] = desc.texDims
-      const tex = this._createDrawingTexture(gl, bytes, tx, ty, tz)
+      const tex = glDrawingBackend.create(gl, bytes, tx, ty, tz)
       if (tex) chunks.push(tex)
     }
     this.paqdChunks = chunks
@@ -2632,149 +2686,11 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     dirtyChunks?: readonly number[],
   ): void {
     if (!this.isReady) return
-    if (plan) {
-      this._updateDrawingChunks(gl, rgba, dims, plan, dirtyChunks)
-      return
-    }
-    // Non-chunked path: switching back from a chunked volume frees the
-    // per-chunk drawing textures so only one representation is live.
-    this._destroyDrawingChunks(gl)
-    if (this.drawingTexture) {
-      gl.bindTexture(gl.TEXTURE_3D, this.drawingTexture)
-      gl.texSubImage3D(
-        gl.TEXTURE_3D,
-        0,
-        0,
-        0,
-        0,
-        dims[0],
-        dims[1],
-        dims[2],
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        rgba,
-      )
-      gl.bindTexture(gl.TEXTURE_3D, null)
-    } else {
-      this.drawingTexture = this._createDrawingTexture(
-        gl,
-        rgba,
-        dims[0],
-        dims[1],
-        dims[2],
-      )
-    }
-  }
-
-  /**
-   * Build (or refresh) one RGBA8 drawing texture per chunk. The drawing layer
-   * shares the background volume's ChunkPlan, so chunk indices and texDims
-   * line up with the volume chunks. Each chunk's halo+data region is sliced
-   * out of the full-volume RGBA buffer with extractChunkBytes (4 bytes/voxel).
-   */
-  private _updateDrawingChunks(
-    gl: WebGL2RenderingContext,
-    rgba: Uint8Array,
-    dims: number[],
-    plan: ChunkPlan,
-    dirtyChunks?: readonly number[],
-  ): void {
-    // Switching to chunked frees the single-texture representation.
-    if (this.drawingTexture) {
-      gl.deleteTexture(this.drawingTexture)
-      this.drawingTexture = null
-    }
-    const volumeDims: Vec3i = [dims[0], dims[1], dims[2]]
-    const reuse =
-      this.drawingChunks !== null &&
-      this.drawingChunks.length === plan.chunks.length
-    if (!reuse) this._destroyDrawingChunks(gl)
-    const chunks: WebGLTexture[] = reuse ? (this.drawingChunks ?? []) : []
-    // Reusing textures: a pen stroke only dirties a few chunks; re-upload just
-    // those. A fresh build (!reuse) creates every chunk in ascending order.
-    const indices =
-      reuse && dirtyChunks
-        ? dirtyChunks
-        : Array.from({ length: plan.chunks.length }, (_, i) => i)
-    for (const i of indices) {
-      const desc = plan.chunks[i]
-      const bytes = extractChunkBytes(
-        rgba,
-        volumeDims,
-        4,
-        desc.texOrigin,
-        desc.texDims,
-      )
-      const [tx, ty, tz] = desc.texDims
-      if (reuse) {
-        gl.bindTexture(gl.TEXTURE_3D, chunks[i])
-        gl.texSubImage3D(
-          gl.TEXTURE_3D,
-          0,
-          0,
-          0,
-          0,
-          tx,
-          ty,
-          tz,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          bytes,
-        )
-        gl.bindTexture(gl.TEXTURE_3D, null)
-      } else {
-        const tex = this._createDrawingTexture(gl, bytes, tx, ty, tz)
-        if (tex) chunks.push(tex)
-      }
-    }
-    this.drawingChunks = chunks
-  }
-
-  /** Create an RGBA8 3D drawing texture (NEAREST filter, clamp-to-edge). */
-  private _createDrawingTexture(
-    gl: WebGL2RenderingContext,
-    rgba: Uint8Array,
-    width: number,
-    height: number,
-    depth: number,
-  ): WebGLTexture | null {
-    const tex = gl.createTexture()
-    if (!tex) return null
-    gl.bindTexture(gl.TEXTURE_3D, tex)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-    gl.texImage3D(
-      gl.TEXTURE_3D,
-      0,
-      gl.RGBA8,
-      width,
-      height,
-      depth,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      rgba,
-    )
-    gl.bindTexture(gl.TEXTURE_3D, null)
-    return tex
+    this.drawingStore.update(gl, rgba, dims, plan, dirtyChunks)
   }
 
   destroyDrawing(gl: WebGL2RenderingContext): void {
-    if (this.drawingTexture) {
-      gl.deleteTexture(this.drawingTexture)
-      this.drawingTexture = null
-    }
-    this._destroyDrawingChunks(gl)
-  }
-
-  /** Release all per-chunk drawing textures from a previous build. */
-  private _destroyDrawingChunks(gl: WebGL2RenderingContext): void {
-    if (!this.drawingChunks) return
-    for (const tex of this.drawingChunks) gl.deleteTexture(tex)
-    this.drawingChunks = null
+    this.drawingStore.destroy(gl)
   }
 
   destroy(): void {
@@ -2819,8 +2735,7 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     this.clearOverlay(gl)
     if (this.paqdTexture) gl.deleteTexture(this.paqdTexture)
     this._destroyPaqdChunks(gl)
-    if (this.drawingTexture) gl.deleteTexture(this.drawingTexture)
-    this._destroyDrawingChunks(gl)
+    this.drawingStore.destroy(gl)
     if (this.drawingLinearSampler) gl.deleteSampler(this.drawingLinearSampler)
     if (this.placeholderOverlay) gl.deleteTexture(this.placeholderOverlay)
     this.matcapTexture = null
@@ -2828,7 +2743,6 @@ export class VolumeRenderer extends ChunkStreamRenderer<
     this.volumeGradientTexture = null
     this.overlayTexture = null
     this.paqdTexture = null
-    this.drawingTexture = null
     this.drawingLinearSampler = null
     this.placeholderOverlay = null
 

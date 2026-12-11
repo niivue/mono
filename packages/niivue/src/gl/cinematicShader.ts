@@ -6,6 +6,8 @@
  * view/NVCinematic.ts (the same layouts as the WGSL structs).
  */
 
+import { FULLSCREEN_TRI_VERT } from './glUtil'
+
 const header = `#version 300 es
 precision highp float;
 precision highp int;
@@ -15,11 +17,7 @@ precision highp usampler3D;
 `
 
 /** Fullscreen triangle; prep passes and the march cover their viewport. */
-export const cinematicVertexShader = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`
+export const cinematicVertexShader = FULLSCREEN_TRI_VERT
 
 // wgpu/cinematicCommon.wgsl. Prepended to the march and extinction passes so
 // primary rays and shadows classify identically. tf = (huMin, huMax, gMax

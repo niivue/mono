@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { depthPickFragmentShader } from '../gl/depthPickShader'
 import { fragmentShader as glRenderShader } from '../gl/renderShader'
+import { sliceFragShader as glSliceShader } from '../gl/sliceShader'
 import { fragmentPreamble as glPreamble } from '../gl/volumeShaderLib'
 import { volumeDepthPickFragment } from '../wgpu/depthPick'
 import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
@@ -14,6 +15,10 @@ import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
 
 const wgslRender = readFileSync(
   new URL('../wgpu/render.wgsl', import.meta.url),
+  'utf8',
+)
+const wgslSlice = readFileSync(
+  new URL('../wgpu/slice.wgsl', import.meta.url),
   'utf8',
 )
 const count = (src: string, needle: string | RegExp): number =>
@@ -54,6 +59,10 @@ describe('PAQD easing', () => {
     expect(glRenderShader).toMatch(/paqdEaseAlpha\(raw\.b, paqdUniforms\)/)
     expect(wgslRender).not.toMatch(/fn paqdEaseAlpha\(/)
     expect(wgslRender).toMatch(/paqdEaseAlpha\(raw\.b, params\.paqdUniforms\)/)
+    expect(wgslSlice).not.toMatch(/fn paqdEaseAlpha\(/)
+    expect(wgslSlice).not.toMatch(/fn applyGamma\(/)
+    expect(count(glSliceShader, /float paqdEaseAlpha\(/g)).toBe(1)
+    expect(count(glSliceShader, /vec3 applyGamma\(/g)).toBe(1)
   })
 
   test('the ramp is the same in both languages', () => {

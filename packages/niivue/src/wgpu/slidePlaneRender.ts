@@ -1,4 +1,8 @@
-import { colorLutWgsl, rgbWindowWgsl } from '@/slide/colorLutShader'
+import {
+  colorLutWgsl,
+  labelBlendWgsl,
+  rgbWindowWgsl,
+} from '@/slide/colorLutShader'
 import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
 import {
   DEFAULT_RAW_POOL_BYTES,
@@ -59,6 +63,7 @@ struct U {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
+${labelBlendWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -82,12 +87,9 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
   } else {
     c = textureSample(tileTex, samp, in.uv);
   }
-  if (labelBlend != 0u) {
-    let size = vec2i(textureDimensions(tileTex));
-    let l = textureLoad(labelTex, clamp(vec2i(in.uv * vec2f(size)), vec2i(1), size - 2), 0).rgb;
-    c = vec4f(select(max(c.rgb, l), min(c.rgb + l, vec3f(1.0)), labelBlend == 2u), c.a);
-  }
-  return vec4f(applyColorLut(applyRgbWindow(c.rgb)), c.a);
+  let iSize = vec2i(textureDimensions(tileTex));
+  let rgb = blendLabel(c.rgb, in.uv * vec2f(iSize), iSize, labelBlend);
+  return vec4f(applyColorLut(applyRgbWindow(rgb)), c.a);
 }
 `
 

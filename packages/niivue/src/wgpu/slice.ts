@@ -16,6 +16,7 @@ import {
 import type { SliceInterpolation } from '@/volume/interpolation'
 import { alphaPipelineDesc } from './pipeline'
 import sliceShaderCode from './slice.wgsl?raw'
+import { applyGammaWgsl, paqdEaseAlphaWgsl } from './volumeShaderLib'
 
 const UNIFORM_ALIGNMENT = 256 // WebGPU minimum uniform buffer offset alignment
 // 2x mat4x4f (128) + scalars (44) + paqdUniforms vec4f (16, 16-aligned at 176)
@@ -208,7 +209,9 @@ export class SliceRenderer extends NVRenderer {
 
     // Create pipeline
     const pipelineDesc = alphaPipelineDesc(device, {
-      module: device.createShaderModule({ code: sliceShaderCode }),
+      module: device.createShaderModule({
+        code: `${applyGammaWgsl}\n${paqdEaseAlphaWgsl}\n${sliceShaderCode}`,
+      }),
       bindGroupLayouts: [this.bindLayout],
       format,
       msaaCount,

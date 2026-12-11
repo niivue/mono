@@ -1,6 +1,33 @@
 // Shared WGSL snippets for volume ray-casting shaders (render + depth pick).
 // Single source of truth for structs, bindings, vertex shader, and fragment helpers.
 
+export const paqdEaseAlphaWgsl = /* wgsl */ `
+// PAQD easing: piecewise-linear alpha from the primary label's probability,
+// with volumePaqdUniforms as [t0, t1, y1, y2]. Shared across render, depth
+// pick, and 2D slice shaders. Mirrors paqdEaseAlpha in gl/volumeShaderLib.ts.
+fn paqdEaseAlpha(alpha: f32, u: vec4f) -> f32 {
+    let t0 = u[0];
+    let t1 = 0.5 * (u[0] + u[1]);
+    let t2 = u[1];
+    let y0 = 0.0;
+    let y1 = abs(u[2]);
+    let y2 = abs(u[3]);
+    if (alpha <= t0) { return y0; }
+    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
+    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
+    return y2;
+}
+`
+
+export const applyGammaWgsl = /* wgsl */ `
+// Display gamma on a classified colour. Alpha is untouched so occlusion and
+// thresholding stay invariant; e = 1 is an exact no-op.
+fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
+    if (e == 1.0) { return rgb; }
+    return pow(max(rgb, vec3f(0.0)), vec3f(e));
+}
+`
+
 export const volumeShaderPreamble = /* wgsl */ `
 const MAX_CLIP_PLANES: i32 = 6;
 
@@ -153,23 +180,7 @@ fn alphaClipDark() -> bool {
     return params.dataSizeTexFrac.w > 0.5;
 }
 
-// PAQD easing: piecewise-linear alpha from the primary label's probability,
-// with volumePaqdUniforms as [t0, t1, y1, y2]. In the preamble because the
-// render and the depth pick both read it: what one draws, the other must pick.
-// Mirrors paqdEaseAlpha in gl/volumeShaderLib.ts and view/planeVisibility.ts.
-fn paqdEaseAlpha(alpha: f32, u: vec4f) -> f32 {
-    let t0 = u[0];
-    let t1 = 0.5 * (u[0] + u[1]);
-    let t2 = u[1];
-    let y0 = 0.0;
-    let y1 = abs(u[2]);
-    let y2 = abs(u[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
+${paqdEaseAlphaWgsl}
 // Remap a sample position from full-volume [0,1] cube space to the local chunk
 // texture's [dataOrigin, dataOrigin+dataSize] region (preserves trilinear halo
 // access at chunk seams). Identity for non-chunked volumes.
@@ -177,16 +188,7 @@ fn chunkTexCoord(samplePos: vec3f) -> vec3f {
     let chunkLocal = (samplePos - params.chunkSubOrigin.xyz) / params.chunkSubSize.xyz;
     return params.dataOriginTexFrac.xyz + chunkLocal * params.dataSizeTexFrac.xyz;
 }
-
-// Display gamma on a classified colour. ALPHA IS DELIBERATELY UNTOUCHED: gamma
-// is a brightness control, and raising alpha with it would change how much each
-// sample occludes what is behind it (the ray would saturate sooner and the image
-// would get flatter, not brighter). e is params.invGamma, already reciprocated
-// on the CPU. Mirrors applyGamma in gl/renderShader.ts -- keep the two in step.
-fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3f(0.0)), vec3f(e));
-}
+${applyGammaWgsl}
 
 // Tricubic B-spline reconstruction in 8 hardware-trilinear fetches
 // (Sigg & Hadwiger, GPU Gems 2 ch. 20; Ruijters & Thevenaz formulation). The

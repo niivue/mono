@@ -1,5 +1,12 @@
 import type { Shader } from './shader'
 
+/** Fullscreen triangle covering clip space with 3 attribute-less vertices. */
+export const FULLSCREEN_TRI_VERT = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`
+
 /** Set filtering and clamp-to-edge wrapping on the texture bound to `target`. */
 export function setTexParams(
   gl: WebGL2RenderingContext,

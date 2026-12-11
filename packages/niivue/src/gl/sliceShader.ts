@@ -1,3 +1,5 @@
+import { applyGammaGlsl, paqdEaseAlphaGlsl } from './volumeShaderLib'
+
 export const sliceVertShader = `#version 300 es
 layout(location=0) in vec3 pos;
 uniform int axCorSag;
@@ -80,14 +82,7 @@ uniform float invGamma;
 
 in vec3 texPos;
 out vec4 color;
-
-// Display gamma for intensity-derived colour. Alpha is never touched, so
-// occlusion and thresholding are unchanged; e = 1 is an exact no-op.
-vec3 applyGamma(vec3 rgb, float e) {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3(0.0)), vec3(e));
-}
-
+${applyGammaGlsl}
 // Overlay alpha of the voxel holding pos. The outline classifies whole voxels:
 // interpolated alpha reaches 1.0 only between supra-threshold voxel centres,
 // which is a zero-width line for a cluster one voxel wide.
@@ -95,21 +90,7 @@ float overlayVoxelAlpha(vec3 pos) {
   ivec3 dims = textureSize(overlay, 0);
   return texelFetch(overlay, clamp(ivec3(pos * vec3(dims)), ivec3(0), dims - 1), 0).a;
 }
-
-// PAQD easing function — piecewise linear alpha from primary probability.
-float paqdEaseAlpha(float alpha, vec4 pu) {
-    float t0 = pu[0];
-    float t1 = 0.5 * (pu[0] + pu[1]);
-    float t2 = pu[1];
-    float y0 = 0.0;
-    float y1 = abs(pu[2]);
-    float y2 = abs(pu[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
+${paqdEaseAlphaGlsl}
 void main() {
   // Map the full-volume texPos into this chunk's local texture (skips the
   // halo). Identity for non-chunked volumes.

@@ -2,33 +2,11 @@ import { CLUSTER_SIZE, PLANE_SHIFT } from '@/mesh/triangleClusters'
 
 const CLUSTER_MASK = (1 << PLANE_SHIFT) - 1
 
-export const meshVertShader = `#version 300 es
-precision highp float;
-uniform mat4 mvpMtx;
-uniform mat4 normMtx;
-uniform float opacity;
-// Pin attribute locations so every mesh program shares the same layout. A mesh
-// VAO is built once (createMeshGpu) and may be drawn with a different program
-// (sliceShaderType on 2D tiles, the x-ray pass, depth picking), so the locations
-// must match across all mesh shaders by construction, not by linker coincidence.
-layout(location = 0) in vec3 position;
-layout(location = 1) in vec3 normal;
-layout(location = 2) in vec4 color;
-out vec4 vClr;
-out vec3 vN;
-out vec3 vPos;
-
-void main() {
-    gl_Position = mvpMtx * vec4(position, 1.0);
-    vec3 worldNormal = normalize((normMtx * vec4(normal, 0.0)).xyz);
-    vN = worldNormal;
-    vClr = vec4(color.rgb, opacity);
-    vPos = position;
-}
-`
-
-// Vertex shader for flat shading - uses flat interpolation
-export const meshVertShaderFlat = `#version 300 es
+// Helper builders share the vertex/fragment preamble across all mesh shaders
+// so attribute locations and material uniforms stay identical across programs.
+const meshVert = (flat: boolean): string => {
+  const q = flat ? 'flat ' : ''
+  return `#version 300 es
 precision highp float;
 uniform mat4 mvpMtx;
 uniform mat4 normMtx;
@@ -36,30 +14,33 @@ uniform float opacity;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 color;
-flat out vec4 vClr;
-flat out vec3 vN;
+${q}out vec4 vClr;
+${q}out vec3 vN;
 out vec3 vPos;
 
 void main() {
     gl_Position = mvpMtx * vec4(position, 1.0);
-    vec3 worldNormal = normalize((normMtx * vec4(normal, 0.0)).xyz);
-    vN = worldNormal;
+    vN = normalize((normMtx * vec4(normal, 0.0)).xyz);
     vClr = vec4(color.rgb, opacity);
     vPos = position;
 }
 `
+}
 
-// Fragment shader: Flat shading
-const meshFragFlat = `#version 300 es
+export const meshVertShader = meshVert(false)
+export const meshVertShaderFlat = meshVert(true)
+
+const meshFrag = (body: string, extra = '', flat = false): string => {
+  const q = flat ? 'flat ' : ''
+  return `#version 300 es
 precision highp float;
-flat in vec4 vClr;
-flat in vec3 vN;
-out vec4 fragColor;
-// Material (meshMaterial.ts), set per draw by drawWithGpu.
-uniform float ambient;
-uniform float specular;
-uniform float shininess;
+${q}in vec4 vClr;
+${q}in vec3 vN;
+${extra}out vec4 fragColor;
+${body}`
+}
 
+const phongBody = `
 void main() {
     vec3 r = vec3(0.0, 0.0, 1.0);
     vec3 n = normalize(vN);
@@ -71,37 +52,13 @@ void main() {
     fragColor = vec4(a + d + s, vClr.a);
 }
 `
+const materialUniforms =
+  'uniform float ambient;\nuniform float specular;\nuniform float shininess;\n'
 
-// Fragment shader: Phong shading
-const meshFragPhong = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-// Material (meshMaterial.ts), set per draw by drawWithGpu.
-uniform float ambient;
-uniform float specular;
-uniform float shininess;
+const meshFragFlat = meshFrag(phongBody, materialUniforms, true)
+const meshFragPhong = meshFrag(phongBody, materialUniforms, false)
 
-void main() {
-    vec3 r = vec3(0.0, 0.0, 1.0);
-    vec3 n = normalize(vN);
-    vec3 l = normalize(vec3(0.0, 10.0, 5.0));
-    float lightNormDot = dot(n, l);
-    vec3 a = vClr.rgb * ambient;
-    vec3 d = max(lightNormDot, 0.0) * vClr.rgb * 0.5;
-    float s = specular * pow(max(dot(reflect(-l, n), r), 0.0), shininess);
-    fragColor = vec4(a + d + s, vClr.a);
-}
-`
-
-// Fragment shader: Silhouette
-const meshFragSilhouette = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragSilhouette = meshFrag(`
 void main() {
     float edge0 = 0.1;
     float edge1 = 0.25;
@@ -114,15 +71,9 @@ void main() {
     }
     fragColor = vec4(0.0, 0.0, 0.0, vClr.a * alpha);
 }
-`
+`)
 
-// Fragment shader: Rim lighting
-const meshFragRim = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragRim = meshFrag(`
 void main() {
     float thresh = 0.4;
     vec3 viewDir = vec3(0.0, 0.0, 1.0);
@@ -132,16 +83,10 @@ void main() {
     vec3 d = smoothstep(thresh - edgeWidth, thresh + edgeWidth, cosTheta) * vClr.rgb;
     fragColor = vec4(d, vClr.a);
 }
-`
+`)
 
-// Fragment shader: Crevice shading
-const meshFragCrevice = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-in vec3 vPos;
-out vec4 fragColor;
-
+const meshFragCrevice = meshFrag(
+  `
 void main() {
     vec3 n = normalize(vN);
     vec3 dx = dFdx(n);
@@ -155,53 +100,38 @@ void main() {
     curv = 1.0 - (curv + 0.5);
     curv = clamp(curv, 0.0, 1.0);
     curv = pow(curv, 0.5);
-    
     vec3 r = vec3(0.0, 0.0, 1.0);
     float ambient = 0.6;
     float diffuse = 0.6;
     float specular = 0.2;
     float shininess = 10.0;
-    vec3 lightPosition = vec3(0.0, 10.0, 2.0);
-    vec3 l = normalize(lightPosition);
+    vec3 l = normalize(vec3(0.0, 10.0, 2.0));
     float lightNormDot = dot(n, l);
     vec3 a = vClr.rgb * ambient * curv;
     vec3 d = max(lightNormDot, 0.0) * vClr.rgb * diffuse;
     float s = specular * pow(max(dot(reflect(-l, n), r), 0.0), shininess);
     fragColor = vec4(a + d + s, vClr.a);
 }
-`
+`,
+  'in vec3 vPos;\n',
+)
 
-// Fragment shader: Matte
-const meshFragMatte = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragMatte = meshFrag(`
 void main() {
     float ambient = 0.35;
     float diffuse = 0.6;
     vec3 n = normalize(vN);
-    vec3 lightPosition = vec3(0.0, 7.0, 5.0);
-    vec3 l = normalize(lightPosition);
+    vec3 l = normalize(vec3(0.0, 7.0, 5.0));
     float lightNormDot = dot(n, l);
     vec3 a = vClr.rgb * ambient;
     vec3 d = max(lightNormDot, 0.0) * vClr.rgb * diffuse;
     fragColor = vec4(a + d, vClr.a);
 }
-`
+`)
 
-// Fragment shader: Harmonics
-// Surf Ice's default mesh shader, (c) 2010 Martins Upitis, BSD-2-Clause, with its
-// default settings. Diffuse light is a spherical harmonic fit to the Old Town
-// Square environment map: Ramamoorthi & Hanrahan, "An Efficient Representation
-// for Irradiance Environment Maps", SIGGRAPH 2001.
-const meshFragHarmonics = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+// Surf Ice's default mesh shader, (c) 2010 Martins Upitis, BSD-2-Clause, with
+// Ramamoorthi & Hanrahan (SIGGRAPH 2001) Old Town Square spherical harmonics.
+const meshFragHarmonics = meshFrag(`
 const float C1 = 0.429043;
 const float C2 = 0.511664;
 const float C3 = 0.743125;
@@ -218,7 +148,7 @@ const vec3 L21 = vec3(-0.077539, -0.086325, -0.091591);
 const vec3 L22 = vec3(-0.161784, -0.191783, -0.219152);
 
 vec3 irradiance(vec3 dir) {
-    vec3 n = vec3(dir.x, dir.z, -dir.y); // the light map's axes
+    vec3 n = vec3(dir.x, dir.z, -dir.y);
     return C1 * L22 * (n.x * n.x - n.y * n.y) + C3 * L20 * n.z * n.z
         + C4 * L00 - C5 * L20
         + 2.0 * C1 * (L2m2 * n.x * n.y + L21 * n.x * n.z + L2m1 * n.y * n.z)
@@ -227,40 +157,26 @@ vec3 irradiance(vec3 dir) {
 
 void main() {
     vec3 v = vec3(0.0, 0.0, 1.0);
-    vec3 l = vec3(0.0, 0.422618, 0.906308); // 25 degrees above the viewer
+    vec3 l = vec3(0.0, 0.422618, 0.906308);
     vec3 n = normalize(vN);
     vec3 d = vClr.rgb * irradiance(-reflect(n, l));
     float s = 0.25 * pow(max(dot(n, normalize(l + v)), 0.0), 400.0);
     float edge = min(1.0, 1.0 + 0.05 * (max(dot(n, v), 0.0) - 0.5));
     fragColor = vec4((d + s) * edge, vClr.a);
 }
-`
+`)
 
-// Fragment shader: Studio
-// Wrapped diffuse light keeps shading past the terminator, and the light never
-// exceeds 1, so vertex colors neither clip nor shift hue.
-const meshFragStudio = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragStudio = meshFrag(`
 void main() {
     float ambient = 0.6;
     float diffuse = 0.4;
-    vec3 l = vec3(0.0, 0.422618, 0.906308); // 25 degrees above the viewer
+    vec3 l = vec3(0.0, 0.422618, 0.906308);
     float wrapped = 0.5 + 0.5 * dot(normalize(vN), l);
     fragColor = vec4(vClr.rgb * (ambient + diffuse * wrapped), vClr.a);
 }
-`
+`)
 
-// Fragment shader: Toon
-const meshFragToon = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragToon = meshFrag(`
 float stepmix(float a, float b, float E, float x) {
     return mix(a, b, smoothstep(a - E, a + E, x));
 }
@@ -272,8 +188,7 @@ void main() {
     float specular = 0.5;
     float shininess = 50.0;
     vec3 n = normalize(vN);
-    vec3 lightPosition = vec3(0.0, 10.0, 5.0);
-    vec3 l = normalize(lightPosition);
+    vec3 l = normalize(vec3(0.0, 10.0, 5.0));
     float df = max(0.0, dot(n, l));
     float sf = pow(max(dot(reflect(-l, n), r), 0.0), shininess);
     const float A = 0.1;
@@ -306,15 +221,9 @@ void main() {
     vec3 d = df * vClr.rgb * diffuse;
     fragColor = vec4(a + d + (specular * sf), vClr.a);
 }
-`
+`)
 
-// Fragment shader: Outline
-const meshFragOutline = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragOutline = meshFrag(`
 void main() {
     vec3 r = vec3(0.0, 0.0, 1.0);
     float ambient = 0.3;
@@ -323,11 +232,9 @@ void main() {
     float shininess = 10.0;
     float penWidth = 0.6;
     vec3 n = normalize(vN);
-    vec3 lightPosition = vec3(0.0, 10.0, 5.0);
-    vec3 l = normalize(lightPosition);
+    vec3 l = normalize(vec3(0.0, 10.0, 5.0));
     float lightNormDot = dot(n, l);
     float view = abs(dot(n, r));
-    
     if (penWidth < view) {
         discard;
     }
@@ -336,32 +243,19 @@ void main() {
     float s = specular * pow(max(dot(reflect(l, n), r), 0.0), shininess);
     fragColor = vec4(a + d + s, vClr.a);
 }
-`
+`)
 
-const meshFragVertexColor = `#version 300 es
-precision highp float;
-in vec4 vClr;
-in vec3 vN;
-out vec4 fragColor;
-
+const meshFragVertexColor = meshFrag(`
 void main() {
     fragColor = vClr;
 }
-`
+`)
 
-// Fragment shader: Crosscut (crosshair ribbons on mesh surface)
-const meshFragCrosscut = `#version 300 es
-precision highp float;
-uniform vec4 crosscutMM;
-uniform mat4 ccPlanes;
-in vec4 vClr;
-in vec3 vN;
-in vec3 vPos;
-out vec4 fragColor;
-
+const meshFragCrosscut = meshFrag(
+  `
 void main() {
     float LINE_WIDTH_PX = ccPlanes[3].z;
-    if (LINE_WIDTH_PX <= 0.0) discard; // smoothstep(0, 0, x) is undefined
+    if (LINE_WIDTH_PX <= 0.0) discard;
     const float TILT_STRENGTH = 1.0;
     vec3 d = vPos - crosscutMM.xyz;
     vec3 ad = abs(d);
@@ -383,7 +277,9 @@ void main() {
     if (edgeAlpha <= 1e-4) discard;
     fragColor = vec4(vClr.rgb, vClr.a * edgeAlpha);
 }
-`
+`,
+  'uniform vec4 crosscutMM;\nuniform mat4 ccPlanes;\nin vec3 vPos;\n',
+)
 
 // Crosscut2: the mesh outline where it meets the displayed voxel plane(s).
 // Fragments cannot draw this: a surface seen edge-on (the medial wall on an

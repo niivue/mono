@@ -11,12 +11,9 @@
 // EXT_color_buffer_float.
 
 import { log } from '@/logger'
+import { FULLSCREEN_TRI_VERT } from './glUtil'
 
-const vert = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`
+const vert = FULLSCREEN_TRI_VERT
 
 /** Overlays folded into the accumulator per pass (texture units 2..9). */
 const PER_PASS = 8

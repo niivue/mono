@@ -1,6 +1,10 @@
 import { buildLine, WgpuLineRenderer } from '@niivue/uikit'
 import { ubuntu } from '@/assets/fonts'
-import { colorLutWgsl, rgbWindowWgsl } from '@/slide/colorLutShader'
+import {
+  colorLutWgsl,
+  labelBlendWgsl,
+  rgbWindowWgsl,
+} from '@/slide/colorLutShader'
 import type {
   NVSlide,
   NVSlideScreen,
@@ -60,6 +64,7 @@ struct SlideUniforms {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
+${labelBlendWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -92,11 +97,10 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
     } else {
       base = textureSample(slideTex, linearSampler, texel / size);
     }
-    if (u.labelBlend.x != 0.0) {
-      let l = textureLoad(labelTex, clamp(vec2i(texel), vec2i(1), vec2i(size) - 2), 0).rgb;
-      base = vec4f(select(max(base.rgb, l), min(base.rgb + l, vec3f(1.0)), u.labelBlend.x == 2.0), base.a);
-    }
-    base = vec4f(applyColorLut(applyRgbWindow(base.rgb)), base.a);
+    base = vec4f(
+      applyColorLut(applyRgbWindow(blendLabel(base.rgb, texel, vec2i(size), u32(u.labelBlend.x)))),
+      base.a,
+    );
   }
   base.a = base.a * u.opacity;
   if (u.showGrid == 1.0) {

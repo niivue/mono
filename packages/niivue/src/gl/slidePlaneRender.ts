@@ -1,4 +1,8 @@
-import { colorLutGlsl, rgbWindowGlsl } from '@/slide/colorLutShader'
+import {
+  colorLutGlsl,
+  labelBlendGlsl,
+  rgbWindowGlsl,
+} from '@/slide/colorLutShader'
 import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
 import {
   DEFAULT_RAW_POOL_BYTES,
@@ -54,27 +58,21 @@ precision highp float;
 in vec2 vUV;
 uniform sampler2D tileTex;
 uniform int isNearest;
-// A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-// nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-uniform sampler2D labelTexture;
-uniform int labelBlend;
+${labelBlendGlsl}
 ${colorLutGlsl(lut)}
 ${rgbWindowGlsl(rgbWindow)}
 out vec4 outColor;
 void main(){
   vec2 uv = vUV;
+  ivec2 iSize = textureSize(tileTex, 0);
   // Nearest: clamp to the interior's edge texels so the gutter never shows
   // (as the 2D slide shader does).
   if (isNearest == 1) {
-    vec2 size = vec2(textureSize(tileTex, 0));
+    vec2 size = vec2(iSize);
     uv = clamp(uv * size, vec2(1.5), size - 1.5) / size;
   }
   vec4 c = texture(tileTex, uv);
-  if (labelBlend != 0) {
-    ivec2 size = textureSize(tileTex, 0);
-    vec3 l = texelFetch(labelTexture, clamp(ivec2(vUV * vec2(size)), ivec2(1), size - 2), 0).rgb;
-    c.rgb = labelBlend == 2 ? min(c.rgb + l, 1.0) : max(c.rgb, l);
-  }
+  c.rgb = blendLabel(c.rgb, vUV * vec2(iSize), iSize);
   outColor = vec4(applyColorLut(applyRgbWindow(c.rgb)), c.a);
 }`
 

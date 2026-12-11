@@ -1,4 +1,8 @@
-import { colorLutGlsl, rgbWindowGlsl } from '@/slide/colorLutShader'
+import {
+  colorLutGlsl,
+  labelBlendGlsl,
+  rgbWindowGlsl,
+} from '@/slide/colorLutShader'
 
 // One static unit quad (corner 0 or 1 per axis); the rect and UVs are
 // uniforms. A bvec mix selects exactly, so corners land where the CPU put them.
@@ -26,10 +30,7 @@ export const slideFragShader = (
 precision highp float;
 
 uniform sampler2D slideTexture;
-// A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-// nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-uniform sampler2D labelTexture;
-uniform int labelBlend;
+${labelBlendGlsl}
 ${colorLutGlsl(lut)}
 ${rgbWindowGlsl(rgbWindow)}
 uniform float opacity;
@@ -53,10 +54,7 @@ void main(void) {
     // past it under MSAA) would read the gutter: clamp to the edge texels.
     if (isNearest == 1) texel = clamp(texel, vec2(1.5), size - 1.5);
     base = texture(slideTexture, texel / size);
-    if (labelBlend != 0) {
-      vec3 l = texelFetch(labelTexture, clamp(ivec2(texel), ivec2(1), ivec2(size) - 2), 0).rgb;
-      base.rgb = labelBlend == 2 ? min(base.rgb + l, 1.0) : max(base.rgb, l);
-    }
+    base.rgb = blendLabel(base.rgb, texel, ivec2(size));
     base.rgb = applyColorLut(applyRgbWindow(base.rgb));
   }
   base.a *= opacity;

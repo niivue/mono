@@ -99,18 +99,29 @@ const ELLIPSE_TOL = 1e-9
  * whose true areas are larger by 1 / |its unit normal's depth component|, as
  * the renderer's slice2DToMMOnPlane places the points.
  */
+function planeNormalMM(
+  matRAS: ArrayLike<number>,
+  ax0: number,
+  ax1: number,
+): [number, number, number] {
+  // matRAS is row-major: column k is voxel axis k in mm.
+  const a0 = matRAS[ax0]
+  const a1 = matRAS[4 + ax0]
+  const a2 = matRAS[8 + ax0]
+  const b0 = matRAS[ax1]
+  const b1 = matRAS[4 + ax1]
+  const b2 = matRAS[8 + ax1]
+  return [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0]
+}
+
 function tiltAreaScale(
   matRAS: ArrayLike<number>,
   ax0: number,
   ax1: number,
   depthDim: number,
 ): number {
-  // matRAS is row-major: column k is voxel axis k in mm.
-  const col = (k: number) => [matRAS[k], matRAS[4 + k], matRAS[8 + k]] as const
-  const [a0, a1, a2] = col(ax0)
-  const [b0, b1, b2] = col(ax1)
-  const n = [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0]
-  return Math.hypot(n[0], n[1], n[2]) / Math.abs(n[depthDim] as number)
+  const n = planeNormalMM(matRAS, ax0, ax1)
+  return Math.hypot(n[0], n[1], n[2]) / Math.abs(n[depthDim])
 }
 
 /**
@@ -123,17 +134,13 @@ function voxelPlaneToMM(
 ): (p: AnnotationPoint) => [number, number, number] {
   const [ax0, ax1] = IN_PLANE_AXES[sliceType] as [number, number]
   const depthDim = sliceTypeDim(sliceType)
-  const col = (k: number) => [matRAS[k], matRAS[4 + k], matRAS[8 + k]] as const
-  const [a0, a1, a2] = col(ax0)
-  const [b0, b1, b2] = col(ax1)
-  const n = [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0]
-  const nd = n[depthDim] as number
+  const n = planeNormalMM(matRAS, ax0, ax1)
+  const nd = n[depthDim]
   return (p) => {
     const mm: [number, number, number] = [0, 0, 0]
     mm[ax0] = p.x
     mm[ax1] = p.y
-    if (Math.abs(nd) > 1e-12)
-      mm[depthDim] = -((n[ax0] as number) * p.x + (n[ax1] as number) * p.y) / nd
+    if (Math.abs(nd) > 1e-12) mm[depthDim] = -(n[ax0] * p.x + n[ax1] * p.y) / nd
     return mm
   }
 }
@@ -316,36 +323,35 @@ export function voxelPlane(
   }
 }
 
-/**
- * Visit the RAS voxel indices (reused array) whose centres lie inside an area
- * annotation, on its voxel plane, as computeAnnotationStats measures them
- * (holes excluded, an intact ellipse by its true curve, oblique planes by the
- * anchor's voxel depth). False when the outline covers no part of the image.
- * The scanline repeats computeAnnotationStats': sharing it slowed stats ~20%.
- */
-export function forEachAnnotationVoxel(
+type VoxelPlane = NonNullable<ReturnType<typeof voxelPlane>>
+
+type AnnotationScan = {
+  polygonsVox: AnnotationPoint[][][]
+  ell: { cx: number; cy: number; a: number; b: number } | null
+  r0min: number
+  r0max: number
+  r1min: number
+  r1max: number
+  inRow: Uint8Array
+  pieceRow: Uint8Array
+  xs: number[]
+}
+
+function prepareAnnotationScan(
   annotation: VectorAnnotation,
-  volume: NVImage,
-  visit: (ras: readonly [number, number, number]) => void,
-): boolean {
-  const plane = annotationPlane(annotation, volume)
-  if (!plane) return false
-  const { dims, ax0, ax1, depthDim, depthVox, toVox, o, e0, e1, det } = plane
-  // Every piece of an eraser-split ROI counts (#115); a voxel inside any of a
-  // piece's holes does not.
+  plane: VoxelPlane,
+): AnnotationScan | null {
+  const { dims, ax0, ax1, toVox, e0, e1, det } = plane
   const polygonsVox = annotation.polygons
     .filter((poly) => poly.outer.length >= 3)
     .map((poly) => [poly.outer, ...poly.holes].map((ring) => ring.map(toVox)))
-  if (polygonsVox.length === 0) return false
+  if (polygonsVox.length === 0) return null
   let minV0 = Infinity,
     minV1 = Infinity,
     maxV0 = -Infinity,
     maxV1 = -Infinity
   const ell = intactEllipse(annotation)
   if (ell) {
-    // Bound the true curve, not its 64-gon: the gon falls short by
-    // r(1 - cos(pi/64)), several voxels on a large shape. toVox is linear, so
-    // the curve's voxel half-extents are the norms of its axes' rows.
     const c = toVox({ x: ell.cx, y: ell.cy })
     const h0 = Math.hypot(ell.a * e1.y, ell.b * e1.x) / Math.abs(det)
     const h1 = Math.hypot(ell.a * e0.y, ell.b * e0.x) / Math.abs(det)
@@ -366,64 +372,80 @@ export function forEachAnnotationVoxel(
   const r0max = Math.min(dims[ax0 + 1] - 1, Math.ceil(maxV0))
   const r1min = Math.max(0, Math.floor(minV1))
   const r1max = Math.min(dims[ax1 + 1] - 1, Math.ceil(maxV1))
-  // Off the image (e.g. drawn in a zoomed-out canvas margin): nothing to measure.
-  if (r0max < r0min || r1max < r1min) return false
+  if (r0max < r0min || r1max < r1min) return null
+  const width = r0max - r0min + 1
+  return {
+    polygonsVox,
+    ell,
+    r0min,
+    r0max,
+    r1min,
+    r1max,
+    inRow: new Uint8Array(width),
+    pieceRow: new Uint8Array(width),
+    xs: [],
+  }
+}
 
-  // Scanline fill: per voxel row, where the outline crosses it, then the spans
-  // between crossings; rows cost O(edges), not O(voxels x edges).
-  const inRow = new Uint8Array(r0max - r0min + 1)
-  const pieceRow = new Uint8Array(inRow.length)
-  const xs: number[] = []
+function fillScanRow(
+  scan: AnnotationScan,
+  plane: VoxelPlane,
+  i1: number,
+): void {
+  const { inRow, pieceRow, xs, r0min, r0max, ell, polygonsVox } = scan
+  const { o, e0, e1 } = plane
+  inRow.fill(0)
+  if (ell) {
+    const u = (o.x + i1 * e1.x - ell.cx) / ell.a
+    const w = (o.y + i1 * e1.y - ell.cy) / ell.b
+    const du = e0.x / ell.a
+    const dw = e0.y / ell.b
+    const A = du * du + dw * dw
+    const B = 2 * (u * du + w * dw)
+    const disc = B * B - 4 * A * (u * u + w * w - 1 - ELLIPSE_TOL)
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc)
+      const lo = Math.max(r0min, Math.ceil((-B - sq) / (2 * A)))
+      const hi = Math.min(r0max, Math.floor((-B + sq) / (2 * A)))
+      for (let i0 = lo; i0 <= hi; i0++) inRow[i0 - r0min] = 1
+    }
+  } else {
+    for (const [outer, ...holes] of polygonsVox) {
+      if (holes.length === 0) {
+        fillRingRow(outer as AnnotationPoint[], i1, inRow, r0min, r0max, 1, xs)
+        continue
+      }
+      pieceRow.fill(0)
+      fillRingRow(outer as AnnotationPoint[], i1, pieceRow, r0min, r0max, 1, xs)
+      for (const hole of holes)
+        fillRingRow(hole, i1, pieceRow, r0min, r0max, 0, xs)
+      for (let k = 0; k < pieceRow.length; k++)
+        inRow[k] |= pieceRow[k] as number
+    }
+  }
+}
+
+/**
+ * Visit the RAS voxel indices (reused array) whose centres lie inside an area
+ * annotation, on its voxel plane, as computeAnnotationStats measures them
+ * (holes excluded, an intact ellipse by its true curve, oblique planes by the
+ * anchor's voxel depth). False when the outline covers no part of the image.
+ */
+export function forEachAnnotationVoxel(
+  annotation: VectorAnnotation,
+  volume: NVImage,
+  visit: (ras: readonly [number, number, number]) => void,
+): boolean {
+  const plane = annotationPlane(annotation, volume)
+  if (!plane) return false
+  const scan = prepareAnnotationScan(annotation, plane)
+  if (!scan) return false
+  const { ax0, ax1, depthDim, depthVox } = plane
+  const { inRow, r0min, r1min, r1max } = scan
   const ras: [number, number, number] = [0, 0, 0]
   ras[depthDim] = depthVox
   for (let i1 = r1min; i1 <= r1max; i1++) {
-    inRow.fill(0)
-    if (ell) {
-      // Along a row the slice point is o + i1*e1 + i0*e0: the row meets the
-      // curve where a quadratic in i0 is zero. A closed curve, as cornerstone's
-      // createEllipseShape: centres on it (and tangent rows) count.
-      const u = (o.x + i1 * e1.x - ell.cx) / ell.a
-      const w = (o.y + i1 * e1.y - ell.cy) / ell.b
-      const du = e0.x / ell.a
-      const dw = e0.y / ell.b
-      const A = du * du + dw * dw
-      const B = 2 * (u * du + w * dw)
-      const disc = B * B - 4 * A * (u * u + w * w - 1 - ELLIPSE_TOL)
-      if (disc >= 0) {
-        const sq = Math.sqrt(disc)
-        const lo = Math.max(r0min, Math.ceil((-B - sq) / (2 * A)))
-        const hi = Math.min(r0max, Math.floor((-B + sq) / (2 * A)))
-        for (let i0 = lo; i0 <= hi; i0++) inRow[i0 - r0min] = 1
-      }
-    } else
-      for (const [outer, ...holes] of polygonsVox) {
-        if (holes.length === 0) {
-          fillRingRow(
-            outer as AnnotationPoint[],
-            i1,
-            inRow,
-            r0min,
-            r0max,
-            1,
-            xs,
-          )
-          continue
-        }
-        pieceRow.fill(0)
-        fillRingRow(
-          outer as AnnotationPoint[],
-          i1,
-          pieceRow,
-          r0min,
-          r0max,
-          1,
-          xs,
-        )
-        for (const hole of holes)
-          fillRingRow(hole, i1, pieceRow, r0min, r0max, 0, xs)
-        for (let k = 0; k < pieceRow.length; k++)
-          inRow[k] |= pieceRow[k] as number
-      }
+    fillScanRow(scan, plane, i1)
     ras[ax1] = i1
     for (let k = 0; k < inRow.length; k++) {
       if (!inRow[k]) continue
@@ -475,66 +497,11 @@ export function computeAnnotationStats(
       angle: annotation.stats?.angle ?? shapeAngle(shape, toMM),
     }
 
-  if (!annotation.polygons[0]?.outer[0]) return null
-
-  const sliceType = annotation.sliceType
-  const depthDim = sliceTypeDim(sliceType)
-  const dims = volume.dimsRAS
-  const pixDims = volume.pixDimsRAS
-  const [ax0, ax1] = IN_PLANE_AXES[sliceType] as [number, number]
-  const pixDim0 = pixDims[ax0 + 1]
-  const pixDim1 = pixDims[ax1 + 1]
-
-  if (!volume.matRAS) return null
-
-  // The slice's voxel plane: the one holding the anchor the renderer places
-  // the ROI by (a tilted plane's depth varies across the outline).
-  const vox2mm = mat4.transpose(mat4.create(), volume.matRAS)
-  const mm2vox = mat4.invert(mat4.create(), vox2mm)
-  if (!mm2vox) return null
-  const tmpVec = vec4.create()
-  const isPoint = shape.type === 'measurePoint'
-  const mm0 = annotationAnchorMM(annotation)
-  if (!mm0) return null
-  vec4.transformMat4(
-    tmpVec,
-    vec4.set(tmpVec, mm0[0], mm0[1], mm0[2], 1),
-    mm2vox,
-  )
-  const depthVox = Math.round(tmpVec[depthDim] as number)
-  if (depthVox < 0 || depthVox >= dims[depthDim + 1]) return null
-
-  // Voxel (i0, i1) on that plane -> slice-2D mm is affine (projecting along the
-  // mm depth axis, as slice2DToMMOnPlane places annotations). The rings, their
-  // bounds and the ellipse rows all use it, so tilted volumes agree.
-  const toSlice2D = (i0: number, i1: number): AnnotationPoint => {
-    const v = [0, 0, 0]
-    v[ax0] = i0
-    v[ax1] = i1
-    v[depthDim] = depthVox
-    vec4.transformMat4(tmpVec, vec4.set(tmpVec, v[0], v[1], v[2], 1), vox2mm)
-    return mmToSlice2D([tmpVec[0], tmpVec[1], tmpVec[2]], sliceType)
-  }
-  const o = toSlice2D(0, 0)
-  const p0 = toSlice2D(1, 0)
-  const p1 = toSlice2D(0, 1)
-  const e0 = { x: p0.x - o.x, y: p0.y - o.y } // one voxel along i0
-  const e1 = { x: p1.x - o.x, y: p1.y - o.y } // one voxel along i1
-  const det = e0.x * e1.y - e1.x * e0.y
-  // Continuous voxel coordinates: centres are tested against the exact
-  // outline (as cornerstone does), not one rounded to whole voxels.
-  const toVox = (pt: AnnotationPoint): AnnotationPoint => {
-    const dx = pt.x - o.x
-    const dy = pt.y - o.y
-    return {
-      x: (dx * e1.y - e1.x * dy) / det,
-      y: (e0.x * dy - dx * e0.y) / det,
-    }
-  }
-  // The displayed 4D frame, as the crosshair readout samples it; packed
-  // colour by luminance, as the live-wire grid reads it.
+  const plane = annotationPlane(annotation, volume)
+  if (!plane) return null
+  const { dims, ax0, ax1, depthDim, depthVox, pixDim0, pixDim1, toVox } = plane
   const read = voxelIntensity(volume, volume.frame4D ?? 0)
-  if (isPoint) {
+  if (shape.type === 'measurePoint') {
     const v = toVox(shape.end)
     const ras = [0, 0, 0]
     ras[ax0] = Math.round(v.x)
@@ -545,111 +512,25 @@ export function computeAnnotationStats(
     if (!Number.isFinite(value)) return null
     return { area: 0, min: value, mean: value, max: value, stdDev: 0, value }
   }
-  // Every piece of an eraser-split ROI counts (#115); a voxel inside any of a
-  // piece's holes does not.
-  const polygonsVox = annotation.polygons
-    .filter((poly) => poly.outer.length >= 3)
-    .map((poly) => [poly.outer, ...poly.holes].map((ring) => ring.map(toVox)))
-  if (polygonsVox.length === 0) return null
-  let minV0 = Infinity,
-    minV1 = Infinity,
-    maxV0 = -Infinity,
-    maxV1 = -Infinity
-  const ell = intactEllipse(annotation)
-  if (ell) {
-    // Bound the true curve, not its 64-gon: the gon falls short by
-    // r(1 - cos(pi/64)), several voxels on a large shape. toVox is linear, so
-    // the curve's voxel half-extents are the norms of its axes' rows.
-    const c = toVox({ x: ell.cx, y: ell.cy })
-    const h0 = Math.hypot(ell.a * e1.y, ell.b * e1.x) / Math.abs(det)
-    const h1 = Math.hypot(ell.a * e0.y, ell.b * e0.x) / Math.abs(det)
-    minV0 = c.x - h0
-    maxV0 = c.x + h0
-    minV1 = c.y - h1
-    maxV1 = c.y + h1
-  } else
-    for (const [outer] of polygonsVox) {
-      for (const pt of outer as AnnotationPoint[]) {
-        if (pt.x < minV0) minV0 = pt.x
-        if (pt.y < minV1) minV1 = pt.y
-        if (pt.x > maxV0) maxV0 = pt.x
-        if (pt.y > maxV1) maxV1 = pt.y
-      }
-    }
-  const r0min = Math.max(0, Math.floor(minV0))
-  const r0max = Math.min(dims[ax0 + 1] - 1, Math.ceil(maxV0))
-  const r1min = Math.max(0, Math.floor(minV1))
-  const r1max = Math.min(dims[ax1 + 1] - 1, Math.ceil(maxV1))
-  // Off the image (e.g. drawn in a zoomed-out canvas margin): nothing to measure.
-  if (r0max < r0min || r1max < r1min) return null
 
+  const scan = prepareAnnotationScan(annotation, plane)
+  if (!scan) return null
+  const { inRow, r0min, r1min, r1max } = scan
+  const rowLen = inRow.length
   let count = 0
   let sum = 0
   let sumSq = 0
   let min = Infinity
   let max = -Infinity
-
-  // Scanline fill: per voxel row, where the outline crosses it, then the spans
-  // between crossings; rows cost O(edges), not O(voxels x edges).
-  const inRow = new Uint8Array(r0max - r0min + 1)
-  const pieceRow = new Uint8Array(inRow.length)
-  const xs: number[] = []
   const ras: [number, number, number] = [0, 0, 0]
   ras[depthDim] = depthVox
   for (let i1 = r1min; i1 <= r1max; i1++) {
-    inRow.fill(0)
-    if (ell) {
-      // Along a row the slice point is o + i1*e1 + i0*e0: the row meets the
-      // curve where a quadratic in i0 is zero. A closed curve, as cornerstone's
-      // createEllipseShape: centres on it (and tangent rows) count.
-      const u = (o.x + i1 * e1.x - ell.cx) / ell.a
-      const w = (o.y + i1 * e1.y - ell.cy) / ell.b
-      const du = e0.x / ell.a
-      const dw = e0.y / ell.b
-      const A = du * du + dw * dw
-      const B = 2 * (u * du + w * dw)
-      const disc = B * B - 4 * A * (u * u + w * w - 1 - ELLIPSE_TOL)
-      if (disc >= 0) {
-        const sq = Math.sqrt(disc)
-        const lo = Math.max(r0min, Math.ceil((-B - sq) / (2 * A)))
-        const hi = Math.min(r0max, Math.floor((-B + sq) / (2 * A)))
-        for (let i0 = lo; i0 <= hi; i0++) inRow[i0 - r0min] = 1
-      }
-    } else
-      for (const [outer, ...holes] of polygonsVox) {
-        if (holes.length === 0) {
-          fillRingRow(
-            outer as AnnotationPoint[],
-            i1,
-            inRow,
-            r0min,
-            r0max,
-            1,
-            xs,
-          )
-          continue
-        }
-        pieceRow.fill(0)
-        fillRingRow(
-          outer as AnnotationPoint[],
-          i1,
-          pieceRow,
-          r0min,
-          r0max,
-          1,
-          xs,
-        )
-        for (const hole of holes)
-          fillRingRow(hole, i1, pieceRow, r0min, r0max, 0, xs)
-        for (let k = 0; k < pieceRow.length; k++)
-          inRow[k] |= pieceRow[k] as number
-      }
+    fillScanRow(scan, plane, i1)
     ras[ax1] = i1
-    for (let i0 = r0min; i0 <= r0max; i0++) {
-      if (!inRow[i0 - r0min]) continue
-      ras[ax0] = i0
+    for (let k = 0; k < rowLen; k++) {
+      if (!inRow[k]) continue
+      ras[ax0] = r0min + k
       const val = read(ras[0], ras[1], ras[2])
-      // NaN: no data there (float padding, a streamed brick not yet decoded).
       if (!Number.isFinite(val)) continue
       count++
       sum += val
@@ -661,7 +542,7 @@ export function computeAnnotationStats(
 
   const area = isAreaGeometric
     ? projectedArea(annotation) *
-      tiltAreaScale(volume.matRAS, ax0, ax1, depthDim)
+      tiltAreaScale(plane.matRAS, ax0, ax1, depthDim)
     : count * pixDim0 * pixDim1
   if (count === 0)
     // A sub-voxel outline still has a geometric area; no voxels, no intensities.

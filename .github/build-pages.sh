@@ -79,16 +79,19 @@ redirect() {
   echo "<!doctype html><script>location.replace(\"$2\"+location.search+location.hash)</script>" > "_site/$1"
 }
 redirect demo-ext-wsi/index.html ../demo-ext-tile/
-for page in ome.zarr range slides vox.block.pick.zarr; do
+# slides.html became index.html.
+redirect demo-ext-tile/slides.html index.html
+redirect examples/slides.html ../demo-ext-tile/index.html
+for page in ome.zarr range vox.block.pick.zarr; do
   redirect "examples/$page.html" "../demo-ext-tile/$page.html"
 done
 for page in index buttons volume subvolume standalone; do
   redirect "uikit/$page.html" "../demo-uikit/$page.html"
 done
-# The uikit slide pages were retired: demo-ext-tile and slide3d.html cover them.
+# The uikit slide pages were retired: demo-ext-tile covers them.
 for dir in uikit demo-uikit; do
-  redirect "$dir/slide-wsi.html" ../demo-ext-tile/
-  redirect "$dir/slide.html" ../examples/slide3d.html
+  redirect "$dir/slide-wsi.html" ../demo-ext-tile/index.html
+  redirect "$dir/slide.html" ../demo-ext-tile/index.html
 done
 # The calipers page was retired: volume.html shows the same ruler.
 redirect uikit/calipers.html ../demo-uikit/volume.html

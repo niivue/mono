@@ -46,13 +46,13 @@ test('a listing shows globbed modules and public import paths', () => {
     'components/button.js',
   )
   // An inline script beside the entry, and the private demo-kit as a local file.
-  const slides = files('demo-ext-tile-slides')
-  expect(slides.map((f) => f.name)).toEqual([
-    'src/slides.js',
-    'slides.html',
+  const range = files('demo-ext-tile-range')
+  expect(range.map((f) => f.name)).toEqual([
+    'src/range.js',
+    'range.html',
     'demo-kit-ui.ts',
   ])
-  expect(slides[0].code).toContain("from '../demo-kit-ui.ts'")
+  expect(range[0].code).toContain("from '../demo-kit-ui.ts'")
   // slide3d.js and the ui.js helper it imports, with ../src/ as the package.
   const slide3d = files('slide3d')
   expect(slide3d.map((f) => f.name)).toContain('ui.js')

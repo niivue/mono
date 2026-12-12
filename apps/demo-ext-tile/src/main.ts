@@ -18,6 +18,7 @@ import {
   attachSlidePlaneControl,
 } from '@niivue/niivue/uikit'
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
+import { attachTools } from './annotate'
 import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
 import { credits, group, listUrl, sourceGroups, tiffPool } from './sources'
@@ -36,14 +37,20 @@ const customCancel = document.getElementById(
 ) as HTMLButtonElement
 const levelSelect = document.getElementById('level') as HTMLSelectElement
 const status = document.getElementById('status') as HTMLSpanElement
+const footer = document.querySelector('footer') as HTMLElement
 const spinner = document.getElementById('spinner') as HTMLSpanElement
-// The ring replaces the status text on screen; screen readers still read it.
-function spin(on: boolean): void {
-  spinner.hidden = !on
-  status.classList.toggle('spinning', on)
+// The status line shares the bar with the credit or readout; an error takes
+// the whole bar (CSS) until the next open. `detail` joins the text in the tooltip.
+function say(text: string, detail = '', isError = false): void {
+  if (status.textContent !== text) status.textContent = text
+  status.title = [text, detail].filter(Boolean).join('\n')
+  footer.classList.toggle('error', isError)
 }
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : String(err)
 const iccToggle = document.getElementById('icc') as HTMLInputElement
 const hud = document.getElementById('hud') as HTMLDivElement
+const hudBox = document.getElementById('hudBox') as HTMLDivElement
 const hudToggle = document.getElementById('hudToggle') as HTMLInputElement
 const gridToggle = document.getElementById('grid') as HTMLInputElement
 const scaleBarToggle = document.getElementById('scaleBar') as HTMLInputElement
@@ -53,7 +60,6 @@ const hidpiToggle = document.getElementById('hidpi') as HTMLInputElement
 const filterSelect = document.getElementById('filter') as HTMLSelectElement
 const credit = document.getElementById('credit') as HTMLDivElement
 const readout = document.getElementById('readout') as HTMLOutputElement
-const dragSelect = document.getElementById('drag') as HTMLSelectElement
 const drag2Select = document.getElementById('drag2') as HTMLSelectElement
 const channelsPanel = document.getElementById('channels') as HTMLElement
 const minimapToggle = document.getElementById('minimap') as HTMLInputElement
@@ -78,6 +84,7 @@ let currentLabel = ''
 let indexed: SlideCandidate[] = []
 let above: SlideCandidate[][] = []
 let indexNote = '' // kept in the status line while an indexed slide is open
+let skippedNote = '' // and the skipped files, in its tooltip
 let lastFiles: File[] = []
 function reloadWith(name: string, value: string): void {
   const url = new URL(location.href)
@@ -98,9 +105,9 @@ const view = await createSlideView(
     antialias,
     hidpi: hidpiToggle.checked,
     overlayStyle: { isRulerVisible: scaleBarToggle.checked },
-    // Left and middle drag pan, right drag zooms to a box, the wheel zooms.
+    // Middle drag pans, right drag zooms to a box, the wheel zooms; the gesture
+    // menu sets the left drag.
     controller: {
-      primaryDragMode: DRAG_MODE.pan,
       secondaryDragMode: DRAG_MODE.roiSelection,
       onHover: (point) => {
         hover = point
@@ -135,18 +142,13 @@ filterSelect.addEventListener('change', () => {
     v.requestRender()
   }
 })
-// Windowing and contrast set the channel the panel's radio picks.
-// Every pane with a controller (the comparison pane too) takes both.
-dragSelect.addEventListener('change', () => {
-  for (const v of views())
-    if (v.controller)
-      v.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
-})
-drag2Select.addEventListener('change', () => {
+const applyRightDrag = () => {
   for (const v of views())
     if (v.controller)
       v.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
-})
+}
+drag2Select.addEventListener('change', applyRightDrag)
+document.getElementById('fit')?.addEventListener('click', () => view.fit())
 let detachMinimap: (() => void) | null = null
 const syncMinimap = () => {
   detachMinimap?.()
@@ -156,6 +158,22 @@ const syncMinimap = () => {
 }
 minimapToggle.addEventListener('change', syncMinimap)
 syncMinimap()
+// A press outside the View menu closes it: it covers the view's corner.
+const viewMenu = document.getElementById('viewMenu') as HTMLDetailsElement
+addEventListener('pointerdown', (e) => {
+  if (!viewMenu.contains(e.target as Node)) viewMenu.open = false
+})
+// The last requests under the HUD text, newest right, coloured by outcome.
+const requestLog = Array.from({ length: 24 }, () =>
+  document.createElement('span'),
+)
+document.getElementById('rangeLog')?.append(...requestLog)
+view.addRenderListener(() => {
+  if (hud.hidden) return
+  const events = view.slide?.stats.lastRequests ?? []
+  for (const [i, span] of requestLog.entries())
+    span.className = events[events.length - requestLog.length + i]?.status ?? ''
+})
 attachSlideHud(view, hud, (slide, s) => [
   [
     'backend',
@@ -194,7 +212,7 @@ function afterRender(): void {
   // Failures stay visible with the HUD off; an open in progress owns the status.
   const failures = view.slide?.stats.failures
   if (!opening && failures)
-    status.textContent = `${indexNote}${failures} tiles failed`
+    say(`${indexNote}${failures} tiles failed`, skippedNote)
 }
 
 const slideOptions = () => ({
@@ -203,10 +221,15 @@ const slideOptions = () => ({
 })
 
 hudToggle.addEventListener('change', () => {
-  hud.hidden = !hudToggle.checked
+  hudBox.hidden = hud.hidden = !hudToggle.checked
   requestRender()
 })
-// I (info) toggles the HUD, as in slides.html.
+// On a phone the panels would cover the slide: they start closed.
+if (innerWidth < 600) {
+  hudToggle.click()
+  channelsPanel.removeAttribute('open')
+}
+// I (info) toggles the HUD.
 addEventListener('keydown', (e) => {
   if (
     e.repeat ||
@@ -235,7 +258,7 @@ function snapshot() {
   return {
     value: current,
     label: currentLabel,
-    title: status.title,
+    skipped: skippedNote,
     note: indexNote,
     files: lastFiles,
     indexed,
@@ -248,12 +271,17 @@ function snapshot() {
 let shown = snapshot()
 
 function restoreMenu(): void {
-  spin(false) // every failed open ends here
+  spinner.hidden = true // every failed open ends here
+  // A new source's list that did load stays, nothing picked: a collection's
+  // other members may open where its first did not.
+  const isNewList = (above[0] ?? indexed) !== (shown.above[0] ?? shown.indexed)
+  if (isNewList && (above.length || indexed.length > 1))
+    shown = { ...snapshot(), seriesValue: '' }
   const s = shown
   if (s.value) showCurrent(s.value, s.label)
   else sourceSelect.value = current = ''
   if (customOption.value !== s.value) customOption.remove()
-  status.title = s.title
+  skippedNote = s.skipped
   indexNote = s.note
   lastFiles = s.files
   indexed = s.indexed
@@ -305,10 +333,12 @@ function slideFor(next: SlideTileSource): NVSlide {
 let compare: { view: SlideView; detach: () => void } | null = null
 let compareCount = 0
 let compareAbort: AbortController | null = null
+const tools = attachTools(view, views)
 // Runs one at a time: two starts on one canvas would share its context.
 let compareChain = Promise.resolve()
 function syncCompare(): Promise<void> {
   const id = ++compareCount
+  tools.setComparing(compareSelect.value !== 'single')
   compareAbort?.abort()
   const abort = new AbortController()
   compareAbort = abort
@@ -340,13 +370,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     hidpi: hidpiToggle.checked,
     // The lens shows through the main view's scale bar, not its own.
     overlayStyle: { isRulerVisible: mode !== 'lens' && scaleBarToggle.checked },
-    controller:
-      mode === 'lens'
-        ? false
-        : {
-            primaryDragMode: Number(dragSelect.value) as DRAG_MODE,
-            secondaryDragMode: Number(drag2Select.value) as DRAG_MODE,
-          },
+    controller: mode === 'lens' ? false : {},
   }).catch((err) => {
     console.error(err)
     return null
@@ -369,14 +393,9 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     second.destroy()
     if (id === compareCount) {
       console.error(err)
-      status.textContent = `Compare view: ${err instanceof Error ? err.message : String(err)}`
+      say(`Compare view: ${message(err)}`)
     }
     return hide()
-  }
-  // The drag selects may have changed while the slide loaded.
-  if (second.controller) {
-    second.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
-    second.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
   }
   const unlink =
     mode === 'lens'
@@ -393,6 +412,8 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
       removePanel()
     },
   }
+  tools.apply()
+  applyRightDrag()
 }
 compareSelect.addEventListener('change', () => void syncCompare())
 
@@ -403,8 +424,8 @@ async function open(
   opening?.abort()
   opening = new AbortController()
   const { signal } = opening
-  status.textContent = 'Opening...'
-  spin(true)
+  say('Opening...')
+  spinner.hidden = false
   try {
     const picked = await pick(signal)
     const next = await picked.open(signal)
@@ -417,6 +438,7 @@ async function open(
     // disposes) its source; the view owns the slide.
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
+    tools.clear()
     syncCompareModes(nextSlide)
     shownSlide = picked
     // Always: it also supersedes a compare still opening for the last slide
@@ -424,9 +446,9 @@ async function open(
     void syncCompare()
     renderCredit(credit, credits.get(current) ?? nextSlide.manifest.attribution)
     opening = null
-    spin(false)
+    spinner.hidden = true
     shown = snapshot()
-    status.textContent = indexNote // slide stats are in the HUD
+    say(indexNote, skippedNote) // slide stats are in the HUD
     levelSelect.replaceChildren(
       new Option('auto LOD', 'auto'),
       ...nextSlide.manifest.levels.map(
@@ -437,8 +459,8 @@ async function open(
   } catch (err) {
     if (id !== openCount) return
     console.error(err)
-    status.textContent = err instanceof Error ? err.message : String(err)
     restoreMenu()
+    say(message(err), '', true)
   }
 }
 
@@ -491,16 +513,15 @@ async function openFiles(files: File[]): Promise<void> {
   const id = ++openCount
   opening?.abort()
   opening = new AbortController()
-  status.textContent = 'Opening...'
-  spin(true)
+  say('Opening...')
+  spinner.hidden = false
   try {
     const t0 = performance.now()
     const { candidates, index } = await openSlide(files, {
       pool: tiffPool(),
       signal: opening.signal,
       onProgress: (done, total) => {
-        if (id === openCount)
-          status.textContent = `Indexing ${done}/${total} files...`
+        if (id === openCount) say(`Indexing ${done}/${total} files...`)
       },
     })
     if (id !== openCount) return
@@ -508,13 +529,16 @@ async function openFiles(files: File[]): Promise<void> {
     const skipped = (index?.skipped ?? []).map((k) => `${k.file}: ${k.reason}`)
     if (!candidates.length) {
       restoreMenu()
-      status.title = skipped.join('\n')
-      status.textContent = `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`
+      say(
+        `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`,
+        skipped.join('\n'),
+        true,
+      )
       return
     }
     listSeries(candidates)
     if (index) seriesLabel.hidden = false
-    status.title = skipped.join('\n')
+    skippedNote = skipped.join('\n')
     if (index)
       indexNote = `Indexed in ${ms.toFixed(0)} ms (${skipped.length} files skipped). `
     // Every candidate keeps the listing signal, so it is never aborted from here.
@@ -523,8 +547,8 @@ async function openFiles(files: File[]): Promise<void> {
   } catch (err) {
     if (id !== openCount) return
     console.error(err)
-    status.textContent = err instanceof Error ? err.message : String(err)
     restoreMenu()
+    say(message(err), '', true)
   }
 }
 filesInput.addEventListener('change', () => {
@@ -555,7 +579,7 @@ document.addEventListener('drop', async (e) => {
   const id = ++openCount
   let failure = 'Drop had no files'
   const files = await droppedFiles(e.dataTransfer).catch((err) => {
-    failure = `Drop failed: ${err instanceof Error ? err.message : err}`
+    failure = `Drop failed: ${message(err)}`
     return []
   })
   if (id !== openCount) return
@@ -563,7 +587,7 @@ document.addEventListener('drop', async (e) => {
     // This drop claimed the generation, so it ends the open it superseded.
     opening?.abort()
     restoreMenu()
-    status.textContent = failure
+    say(failure, '', true)
     return
   }
   lastFiles = files
@@ -617,19 +641,28 @@ function showCurrent(value: string, label: string): void {
     sourceSelect.value = value
   }
   seriesLabel.hidden = true
+  indexed = []
   above = []
   indexNote = ''
-  status.title = ''
+  skippedNote = ''
 }
 
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
   // Inside the pick, so a malformed URL is reported in the status line.
   return open(async (signal) => {
-    const { candidates, skipped = [] } = await listUrl(url, { signal })
+    // The listed slides keep the signal they were listed with, and stay in the
+    // menu after this open ends: it aborts the listing only.
+    const listing = new AbortController()
+    const stop = () => listing.abort()
+    signal.addEventListener('abort', stop)
+    const { candidates, skipped = [] } = await listUrl(url, {
+      signal: listing.signal,
+    })
+    signal.removeEventListener('abort', stop)
     signal.throwIfAborted()
     listSeries(candidates)
-    status.title = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
+    skippedNote = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
     if (skipped.length) indexNote = `${skipped.length} entries skipped. `
     return enter(candidates[0] as SlideCandidate, signal)
   })

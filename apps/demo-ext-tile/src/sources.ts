@@ -1,13 +1,9 @@
-// The slide menu shared by index.html and slides.html: each listed source
+// The slide menu: each listed source
 // with its credit, keyed by menu value.
 import { Pool } from '@niivue/geotiff-rs'
 import type { NVSlideAttribution } from '@niivue/niivue'
 import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
-import {
-  type OpenSlideOptions,
-  openSlide,
-  type SlideCandidate,
-} from '@niivue/nv-ext-tile/open'
+import { type OpenSlideOptions, openSlide } from '@niivue/nv-ext-tile/open'
 import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
 
 // JPEG 2000 and JPEG-LS tiles (and ICC profiles) decode in dcm2niix's WASM
@@ -74,7 +70,7 @@ const tiffOption = (path: string, note: string) => {
   )
 }
 // Hosted DICOM-WSI manifests (dicom-wsi-range-v1), each naming its .dcm files.
-export const DICOM = 'https://data.niivue.com/streaming/dicom-wsi/'
+const DICOM = 'https://data.niivue.com/streaming/dicom-wsi/'
 // Each hosted slide's source: an OpenSlide DICOM archive, or its own credit.
 const LUMINANCE = openslideCredit(
   'DICOM/3DHISTECH-1.zip',
@@ -246,6 +242,16 @@ export const sourceGroups = [
       },
     ),
   ]),
+  // Generated into public/ by dev and build; each tile is one Range request.
+  group('Synthetic', [
+    new Option(
+      'Synthetic pyramid',
+      new URL(
+        `${import.meta.env.BASE_URL}tile-range-poc/tiles.json`,
+        location.href,
+      ).href,
+    ),
+  ]),
 ]
 
 /** The slides at a URL: one, but for a IIIF manifest or collection. */
@@ -263,10 +269,4 @@ export async function listUrl(url: string, options: OpenSlideOptions) {
     }
   }
   return opened
-}
-
-/** The source of the first slide at a URL. */
-export async function openUrlSource(url: string, options: OpenSlideOptions) {
-  const { candidates } = await listUrl(url, options)
-  return (candidates[0] as SlideCandidate).open(options.signal)
 }

@@ -101,12 +101,6 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.evaluate(() => window.scrollTo(0, 0))
     return undefined
   },
-  // Just the slide: no stats panels, range log or tile grid.
-  'demo-ext-tile-slides': async (page) => {
-    await page.click('#hudToggle')
-    await page.uncheck('#showGrid')
-    return undefined
-  },
   // Fetches and decodes ~70 MB of NRRD before its first frame.
   'allen-ccf': async (page) => {
     await page.waitForFunction(
@@ -150,8 +144,6 @@ const SLOW: Record<string, number> = {
   // Path-traced: give the progressive render time to converge.
   'cinematic-mr-siam': 10000,
   'cinematic-mr-mni152-tract': 10000,
-  // The DICOM-WSI slide streams its tiles from the network.
-  'demo-ext-tile-slides': 8000,
   'vox-block-pick': 8000,
   'demo-ext-tile-range': 15000,
 }

@@ -82,7 +82,7 @@ Nothing remaining is blocking.
 ## Drawing tools
 
 - [ ] Bound magic-wand reference construction. The current controller and
-  `demo-ext-tile/slides.html` implementations request every tile in the selected pyramid
+  `demo-ext-tile/index.html` implementations request every tile in the selected pyramid
   level for a single wand click. Limit this to a local window around the seed, or
   build the reference from already-resident tiles and schedule visible-nearby
   fetches incrementally.

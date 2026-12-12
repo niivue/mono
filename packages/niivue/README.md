@@ -354,7 +354,7 @@ const nv = new NiiVue({
 
 `DecodedChunkStats` (`ChunkStreamDetail.decoded`) is now `ByteLruStats`, which adds `evictedBytes`. `ByteLru<K, V>`, the byte-bounded LRU behind the decoded-chunk tier and the slide tile cache, is exported, and replaces nv-ext-tile's `ByteLruCache`.
 
-`DziSource`, `buildDziManifest`, `parseDziDescriptor` and the `DziDescriptor` type moved to `@niivue/nv-ext-tile/url`.
+`DziSource` moved to `@niivue/nv-ext-tile/url`; `buildDziManifest`, `parseDziDescriptor` and `DziDescriptor` are no longer exported.
 
 Unused slide and streaming options were removed:
 

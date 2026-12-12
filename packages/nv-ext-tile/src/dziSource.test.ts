@@ -198,10 +198,10 @@ describe('DziSource.fromUrl', () => {
       ok,
       ok,
     ])
-    await expect(get()).rejects.toThrow(`HTTP 404 for ${jpg}`)
+    await expect(get()).rejects.toThrow(`${jpg}: HTTP 404`)
     await expect(get()).rejects.toThrow('network failed')
     expect(canceled).toBe(3)
-    await expect(get()).rejects.toThrow(`HTTP 500 for ${jpeg}`)
+    await expect(get()).rejects.toThrow(`${jpeg}: HTTP 500`)
     expect(await get()).toEqual(new Uint8Array([1]))
     expect(await get()).toEqual(new Uint8Array([1]))
     expect(urls.slice(1)).toEqual([...Array(4).fill([jpg, jpeg]).flat(), jpeg])

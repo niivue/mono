@@ -152,16 +152,6 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     const y = Math.round((p[1] / height) * on.height)
     return x >= 0 && y >= 0 && x < on.width && y < on.height ? [x, y] : null
   }
-  const makeDrawing = ({
-    width,
-    height,
-  }: {
-    width: number
-    height: number
-  }) => {
-    const scale = Math.min(1, MAX_RASTER / Math.max(width, height))
-    return new SlideDrawing(width * scale, height * scale)
-  }
   const undoPaint = (): boolean => drawing?.undo() ?? false
   function beginPaint(on: SlideDrawing): void {
     on.beginStroke()
@@ -243,7 +233,11 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     // A second finger: the controller pinches.
     if (stroke) endStroke(false)
     if (!e.isPrimary) return
-    if (name !== 'outline') drawing ??= makeDrawing(slide.manifest)
+    if (name !== 'outline' && !drawing) {
+      const { width, height } = slide.manifest
+      const scale = Math.min(1, MAX_RASTER / Math.max(width, height))
+      drawing = new SlideDrawing(width * scale, height * scale)
+    }
     const tap = name === 'bucket' || name === 'wand' ? e : null
     stroke = { pointerId: e.pointerId, tool: name, points: [], tap }
     extendStroke(stroke, e)

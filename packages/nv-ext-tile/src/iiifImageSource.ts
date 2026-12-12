@@ -6,7 +6,7 @@ import type {
   SlideFetch,
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
-import { originFetch, readOk } from './rangeFetch'
+import { originFetch, readJson } from './rangeFetch'
 import { gridLevels, UrlTileSource } from './urlTiles'
 
 /** A JSON object of unknown shape: IIIF documents are untrusted. */
@@ -112,14 +112,8 @@ export class IiifImageSource extends UrlTileSource {
     options: IiifImageOptions = {},
   ): Promise<IiifImageSource> {
     const infoUrl = new URL(url, globalThis.location?.href).href
-    const body = await readOk(
-      await originFetch(options.fetch, infoUrl)(infoUrl, {
-        signal: options.signal,
-      }),
-      'IIIF info.json',
-      1 << 20,
-    )
-    const json = JSON.parse(new TextDecoder().decode(body))
+    const fetch = originFetch(options.fetch, infoUrl)
+    const json = await readJson(infoUrl, fetch, options.signal)
     return IiifImageSource.fromInfo(json, infoUrl, options)
   }
 

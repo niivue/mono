@@ -122,3 +122,12 @@ export async function readOk(
     await refuseReply(response, `${what} HTTP ${response.status}`)
   return readCapped(response, max)
 }
+
+export async function readJson(
+  url: string,
+  fetch: SlideFetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const body = await readOk(await fetch(url, { signal }), `${url}:`)
+  return JSON.parse(new TextDecoder().decode(body))
+}

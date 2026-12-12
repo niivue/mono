@@ -5,12 +5,11 @@ import {
   type NVSlideLevelManifest,
   type NVSlideManifest,
   type NVSlideTileManifest,
-  readCapped,
   type SlideFetch,
   type SlideSourceHost,
   type SlideTileSource,
 } from '@niivue/niivue'
-import { MAX_BODY, refuseReply } from './rangeFetch'
+import { readOk } from './rangeFetch'
 
 /**
  * Levels, finest first, of a `width x height` image at each of `downsamples`
@@ -63,16 +62,6 @@ export function gridLevels(
   return levels
 }
 
-/** A tile's bytes, refused unless the status is OK. */
-export async function tileBody(
-  response: Response,
-  url: string,
-): Promise<Uint8Array> {
-  if (!response.ok)
-    await refuseReply(response, `HTTP ${response.status} for ${url}`)
-  return readCapped(response, MAX_BODY)
-}
-
 /** Reads each tile whole, by a plain GET of its own URL. */
 export abstract class UrlTileSource implements SlideTileSource {
   private host: SlideSourceHost | null = null
@@ -96,7 +85,7 @@ export abstract class UrlTileSource implements SlideTileSource {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const url = this.tileUrl(level, tile)
-    return tileBody(await this.fetch(url, { signal }), url)
+    return readOk(await this.fetch(url, { signal }), `${url}:`)
   }
 
   bind(host: SlideSourceHost): void {

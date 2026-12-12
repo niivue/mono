@@ -79,8 +79,6 @@ redirect() {
   echo "<!doctype html><script>location.replace(\"$2\"+location.search+location.hash)</script>" > "_site/$1"
 }
 redirect demo-ext-wsi/index.html ../demo-ext-tile/
-# slides.html became index.html.
-redirect demo-ext-tile/slides.html index.html
 redirect examples/slides.html ../demo-ext-tile/index.html
 for page in ome.zarr range vox.block.pick.zarr; do
   redirect "examples/$page.html" "../demo-ext-tile/$page.html"

@@ -23,7 +23,6 @@ export default defineConfig({
     '/guide/extensions': `${base}packages/`,
     // The slides demo became demo-ext-tile's main page.
     '/gallery/slides': `${base}gallery/demo-ext-tile/`,
-    '/gallery/demo-ext-tile-slides': `${base}gallery/demo-ext-tile/`,
   },
   markdown: {
     processor: satteri({

@@ -5,7 +5,7 @@ import type {
   SlideFetch,
 } from '@niivue/niivue'
 import { readOk, slideFetch } from './rangeFetch'
-import { gridLevels, tileBody, UrlTileSource } from './urlTiles'
+import { gridLevels, UrlTileSource } from './urlTiles'
 
 // DeepZoom (DZI) descriptor: <Image TileSize Overlap Format><Size Width Height/>.
 export interface DziDescriptor {
@@ -165,7 +165,7 @@ export class DziSource extends UrlTileSource {
       if (altResponse.status === 404) await altResponse.body?.cancel()
       else [suffix, url, response] = [alt, altUrl, altResponse]
     }
-    const bytes = await tileBody(response, url)
+    const bytes = await readOk(response, `${url}:`)
     // Only a success settles the spelling.
     this.tileSuffix = suffix
     this.altSuffix = null

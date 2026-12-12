@@ -16,7 +16,7 @@ import {
   anySignal,
   originFetch,
   plainFetch,
-  readOk,
+  readJson,
   slideFetch,
 } from './rangeFetch'
 import type { TiffSlideOptions } from './tiff'
@@ -226,15 +226,6 @@ async function sniffJson(
   if (Array.isArray((doc as { levels?: unknown } | null)?.levels))
     return { kind: 'manifest', doc }
   throw new Error(`${input}: JSON, but neither IIIF nor a slide manifest`)
-}
-
-async function readJson(
-  url: string,
-  fetch: SlideFetch,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const body = await readOk(await fetch(url, { signal }), `${url}:`)
-  return JSON.parse(new TextDecoder().decode(body))
 }
 
 /** The first `length` bytes of a URL (zeros past its end) and its Content-Type. */

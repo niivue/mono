@@ -85,9 +85,9 @@ done
 for page in index buttons volume subvolume standalone; do
   redirect "uikit/$page.html" "../demo-uikit/$page.html"
 done
-# The uikit slide pages were retired: slides.html and slide3d.html cover them.
+# The uikit slide pages were retired: demo-ext-tile and slide3d.html cover them.
 for dir in uikit demo-uikit; do
-  redirect "$dir/slide-wsi.html" ../demo-ext-tile/slides.html
+  redirect "$dir/slide-wsi.html" ../demo-ext-tile/
   redirect "$dir/slide.html" ../examples/slide3d.html
 done
 # The calipers page was retired: volume.html shows the same ruler.

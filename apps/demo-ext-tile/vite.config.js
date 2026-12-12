@@ -16,6 +16,7 @@ export default defineConfig({
         'index.html',
         'ome.zarr.html',
         'range.html',
+        'slides.html',
         'vox.block.pick.zarr.html',
       ],
     },

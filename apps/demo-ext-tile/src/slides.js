@@ -13,6 +13,12 @@
 
 import { createFrameDecoder } from '@niivue/dcm2niix'
 import {
+  html,
+  makeDraggable,
+  showFallback,
+  urlParamSelect,
+} from '@niivue/demo-kit/ui'
+import {
   buildDrawingLut,
   createSlideView,
   DRAG_MODE,
@@ -26,10 +32,18 @@ import {
   SlideVectorLayer,
   slideAnnotationOutline,
   slideStatsSummary,
-} from '../src/index.ts'
-import { attachSlideMagnifier } from '../src/uikit/entry.ts'
-import { backendFromUrl, isAntiAlias } from './displayControls.js'
-import { html, makeDraggable, showFallback, urlParamSelect } from './ui.js'
+} from '@niivue/niivue'
+import { attachSlideMagnifier } from '@niivue/niivue/uikit'
+
+// WebKit (Safari, every iOS browser) runs WebGPU about 4x slower with
+// anti-aliasing on (#381), so it is off there and on elsewhere.
+const params = new URLSearchParams(location.search)
+const isWebKit =
+  /AppleWebKit/.test(navigator.userAgent) &&
+  !/Chrome|Chromium|Edg\//.test(navigator.userAgent)
+const isAntiAlias = params.get('aa') ? params.get('aa') === 'on' : !isWebKit
+const backendFromUrl = () =>
+  params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
 
 // DZI sources construct via NVSlide.fromSource(DziSource.fromUrl(...)) rather
 // than a manifest URL. This OpenSeadragon example (overlap 2) is CORS-enabled.
@@ -69,7 +83,7 @@ async function withFrameDecoder(signal, run, isRetry = false) {
     if (--p.active === 0 && p.retired) p.decoder.terminate()
   }
 }
-/** @type {import('../src/index.ts').SlideTileDecoder} */
+/** @type {import('@niivue/niivue').SlideTileDecoder} */
 async function decodeDicomTile(bytes, { level, signal }) {
   const options = {
     photometric: level.photometric,

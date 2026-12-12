@@ -24,7 +24,7 @@
       }
       body {
         display: grid;
-        grid-template-rows: auto 1fr;
+        grid-template: auto auto 1fr / minmax(0, 1fr);
       }
       header {
         min-height: 44px;
@@ -38,6 +38,7 @@
       }
       header .control {
         display: inline-flex;
+        max-width: 100%;
         align-items: center;
         gap: 6px;
         color: var(--muted);
@@ -45,6 +46,9 @@
       }
       .control[hidden] {
         display: none;
+      }
+      header .control select {
+        min-width: 0;
       }
       header select {
         background: #171d1b;
@@ -149,15 +153,12 @@
         border-color: var(--amber);
       }
       .credit {
-        position: absolute;
-        top: 8px;
-        right: 12px;
-        max-width: calc(100% - 470px);
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+        padding: 4px 16px;
         color: var(--muted);
         font-size: 0.72rem;
+      }
+      .credit:empty {
+        padding: 0;
       }
       .credit a {
         color: var(--cyan);
@@ -264,6 +265,7 @@
         Retina
       </label>
     </header>
+    <div id="credit" class="credit"></div>
     <main>
       <canvas id="tileCanvas" tabindex="0"></canvas>
       <canvas
@@ -272,7 +274,6 @@
       ></canvas>
       <div id="hud" class="hud" aria-live="polite"></div>
       <div id="rangeLog" class="range-log" aria-hidden="true"></div>
-      <div id="credit" class="credit"></div>
       <div id="fallback" class="fallback" aria-hidden="true"></div>
     </main>
     <script>

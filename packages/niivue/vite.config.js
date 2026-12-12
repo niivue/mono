@@ -216,6 +216,11 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@niivue/dcm2niix'],
   },
+  // The e2e server (port 5273) gets its own dependency cache: sharing one
+  // breaks a running 8080 server with 504 "Outdated Optimize Dep".
+  cacheDir: process.argv.includes('5273')
+    ? 'node_modules/.vite-5273'
+    : 'node_modules/.vite',
   server: {
     port: 8080,
   },

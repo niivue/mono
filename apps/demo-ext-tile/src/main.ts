@@ -93,11 +93,14 @@ let above: SlideCandidate[][] = []
 let indexNote = '' // kept in the status line while an indexed slide is open
 let skippedNote = '' // and the skipped files, in its tooltip
 let lastFiles: File[] = []
+// The source of the slide on screen; the menu can be on a list none is open from.
+let onScreen: string | undefined
 function reloadWith(name: string, value: string): void {
   const url = new URL(location.href)
   url.searchParams.set(name, value)
   // Keep the slide on screen (not a pending pick); local files cannot survive a reload.
-  url.searchParams.set('url', shown.value === 'local' ? '' : shown.value)
+  const source = onScreen ?? shown.value
+  url.searchParams.set('url', source === 'local' ? '' : source)
   location.href = url.href
 }
 backendSelect.onchange = () => reloadWith('backend', backendSelect.value)
@@ -464,6 +467,7 @@ async function open(
     renderCredit(credit, credits.get(current) ?? nextSlide.manifest.attribution)
     opening = null
     spinner.hidden = true
+    onScreen = current
     shown = snapshot()
     say(indexNote, skippedNote) // slide stats are in the HUD
     levelSelect.replaceChildren(

@@ -119,11 +119,13 @@ async function* readAhead(
 ): AsyncGenerator<ArrayBuffer> {
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, options.signal ?? stop.signal])
+  // Files gain nothing from it, and their reads cannot be stopped.
+  const ahead = slices.some((s) => typeof s === 'string') ? READS_AT_ONCE : 1
   const reads: Promise<ArrayBuffer>[] = []
   try {
     for (let z = 0; z < slices.length; z++) {
       signal.throwIfAborted()
-      for (const slice of slices.slice(z + reads.length, z + READS_AT_ONCE)) {
+      for (const slice of slices.slice(z + reads.length, z + ahead)) {
         const reading =
           typeof slice === 'string'
             ? read(slice, { ...options, signal })
@@ -194,12 +196,13 @@ export async function stackSlices(
       !samePixel(image.spacingUm, first.spacingUm)
     )
       throw new Error(
-        `Slice ${names[z]} differs from ${names[0]} in size, pixel size, data type or intensity scale`,
+        `Slice ${names[z]} differs from those before it in size, pixel size, data type or intensity scale`,
       )
     sections.push(image.voxels as BlobPart)
     first.spacingUm = first.spacingUm.map((v, i) => v || image.spacingUm[i])
     z++
     onSlice?.(z, slices.length)
   }
+  options.signal?.throwIfAborted() // cancelled during the last decode
   return new File(sections, `${name}.nii`)
 }

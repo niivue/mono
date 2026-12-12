@@ -498,7 +498,10 @@ function openIndexed(i: number): void {
   const candidate = indexed[i]
   if (candidate) void open((signal) => enter(candidate, signal))
 }
-// A member of a collection lists its own slides, and shows the first.
+// The index of a list's `page`, 0 for a list of lists or past its end.
+const startAt = (list: SlideCandidate[], page: number) =>
+  list[0]?.list || !list[page - 1] ? 0 : page - 1
+// A member of a collection lists its own slides, and shows `page` of them.
 async function enter(
   candidate: SlideCandidate,
   signal: AbortSignal,
@@ -509,7 +512,7 @@ async function enter(
     const inner = await c.list(signal)
     signal.throwIfAborted()
     above = [...above, indexed]
-    const at = inner[0]?.list || !inner[page - 1] ? 0 : page - 1
+    const at = startAt(inner, page)
     listSeries(inner, at)
     c = inner[at] as SlideCandidate
   }
@@ -680,7 +683,7 @@ function showCurrent(value: string, label: string): void {
 
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
-  const page = startPages.get(url)
+  const page = startPages.get(url) ?? 1
   // Inside the pick, so a malformed URL is reported in the status line.
   return open(async (signal) => {
     // The listed slides keep the signal they were listed with, and stay in the
@@ -693,10 +696,11 @@ const openUrl = (url: string) => {
     })
     signal.removeEventListener('abort', stop)
     signal.throwIfAborted()
-    listSeries(candidates)
+    const at = startAt(candidates, page)
+    listSeries(candidates, at)
     skippedNote = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
     if (skipped.length) indexNote = `${skipped.length} entries skipped. `
-    return enter(candidates[0] as SlideCandidate, signal, page)
+    return enter(candidates[at] as SlideCandidate, signal, page)
   })
 }
 sourceSelect.addEventListener('change', () => {

@@ -27,8 +27,13 @@ const HF =
 export const credits = new Map<string, NVSlideAttribution>()
 const BRAIN_ATLAS =
   'https://iiif.wellcomecollection.org/presentation/v3/b33546368'
-/** The page a listed book opens on, when not its cover: a coloured plate. */
-export const startPages = new Map([[BRAIN_ATLAS, 241]])
+const CODEX_FORSTER =
+  'https://iiif.vam.ac.uk/collections/MSL:1876:Forster:141:III/manifest.json'
+/** The page a listed book opens on, when not its cover: one with a drawing. */
+export const startPages = new Map([
+  [BRAIN_ATLAS, 241],
+  [CODEX_FORSTER, 47],
+])
 const OPENSLIDE = 'https://openslide.cs.cmu.edu/download/openslide-testdata/'
 const FREE = 'Free to use and distribute, with or without modification'
 const RADBOUD = {
@@ -183,8 +188,8 @@ export const sourceGroups = [
     ),
   ]),
   // Read from the institutions' own servers. Titles and licences are from
-  // NGA's open data (github.com/NationalGalleryOfArt/opendata, `openaccess` 1)
-  // and Wellcome's catalogue and manifests.
+  // NGA's open data (github.com/NationalGalleryOfArt/opendata, `openaccess` 1),
+  // Wellcome's catalogue and manifests, and the V&A's catalogue and website terms.
   group('IIIF', [
     credited(
       new Option(
@@ -234,6 +239,12 @@ export const sourceGroups = [
         credit: 'Wellcome Collection',
       },
     ),
+    credited(new Option('V&A, Da Vinci notebook 1490-1493', CODEX_FORSTER), {
+      title: 'Leonardo da Vinci, Codex Forster III',
+      url: 'https://collections.vam.ac.uk/item/O1380777/',
+      license: 'Non-commercial use only',
+      credit: '© Victoria and Albert Museum, London',
+    }),
   ]),
   // Neuroglancer Precomputed: each scale a level, each z slice a plane.
   group('Precomputed', [

@@ -3,6 +3,7 @@ import {
   NiiDataType,
   parseTiff,
   readTiffVolume,
+  settleBy,
   tiffVolumeAffine,
 } from '@niivue/niivue'
 import { readDm } from './dm'
@@ -16,7 +17,7 @@ const READS_AT_ONCE = 6
 export interface StackOptions {
   /**
    * Voxel size in micrometres: column, row and section spacing. Required,
-   * because slice files seldom state it and never state the last.
+   * because slice files seldom state it, the last least of all.
    */
   spacingUm: Vec3
   /** Name of the volume. */
@@ -55,7 +56,6 @@ function checkNumbering(names: string[]): void {
     parts.every((p) => p.length === parts[0].length) &&
     differing.length === 1 &&
     differing[0] % 2 === 1
-  if (names.length < 2) return
   if (!isNumbered) return
   const numbers = parts.map((p) => Number(p[differing[0]]))
   const step = numbers[1] - numbers[0]
@@ -75,9 +75,8 @@ async function decodeSlice(buffer: ArrayBuffer, name: string) {
   const magic = new DataView(buffer).getUint32(0)
   if (magic === 3 || magic === 4) {
     const image = readDm(buffer)
-    const { dims, datatypeCode, voxels, slope, intercept } = image
     const spacingUm: number[] = image.isCalibrated ? image.spacingUm : [0, 0, 0]
-    return { dims, datatypeCode, voxels, slope, intercept, spacingUm }
+    return { ...image, spacingUm }
   }
   const source = describeTiff(parseTiff(buffer))
   const tiff = await readTiffVolume(source)
@@ -118,26 +117,24 @@ async function* readAhead(
   slices: readonly (File | string)[],
   options: StackOptions,
 ): AsyncGenerator<ArrayBuffer> {
-  const { signal } = options
   const stop = new AbortController()
-  const onAbort = () => stop.abort(signal?.reason)
-  signal?.addEventListener('abort', onAbort)
+  const signal = AbortSignal.any([stop.signal, options.signal ?? stop.signal])
   const reads: Promise<ArrayBuffer>[] = []
   try {
     for (let z = 0; z < slices.length; z++) {
-      signal?.throwIfAborted()
+      signal.throwIfAborted()
       for (const slice of slices.slice(z + reads.length, z + READS_AT_ONCE)) {
         const reading =
           typeof slice === 'string'
-            ? read(slice, { ...options, signal: stop.signal })
+            ? read(slice, { ...options, signal })
             : slice.arrayBuffer()
         reading.catch(() => {}) // thrown when its turn comes
         reads.push(reading)
       }
-      yield (await reads.shift()) as ArrayBuffer
+      // A custom fetch may ignore its signal.
+      yield await settleBy(signal, reads.shift() as Promise<ArrayBuffer>)
     }
   } finally {
-    signal?.removeEventListener('abort', onAbort)
     stop.abort()
   }
 }
@@ -201,7 +198,8 @@ export async function stackSlices(
       )
     sections.push(image.voxels as BlobPart)
     first.spacingUm = first.spacingUm.map((v, i) => v || image.spacingUm[i])
-    onSlice?.(++z, slices.length)
+    z++
+    onSlice?.(z, slices.length)
   }
   return new File(sections, `${name}.nii`)
 }

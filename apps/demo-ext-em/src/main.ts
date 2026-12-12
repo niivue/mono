@@ -87,7 +87,7 @@ async function download(
   signal: AbortSignal,
   onBytes?: (done: number) => void,
 ): Promise<File> {
-  const name = url.split('/').pop() ?? url
+  const name = url.split('?')[0].split('/').pop() ?? url
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { signal })
@@ -133,10 +133,12 @@ function shown(value: string, credit?: NVSlideAttribution) {
   dataMenu.value = value
   params.set('data', value) // for a reload with the other backend
   history.replaceState(null, '', `?${params}`)
-  const { dims, pixDims, xyzt_units } = nv.volumes[0].hdr
+  const { name, hdr } = nv.volumes[0]
+  const { dims, pixDims, xyzt_units } = hdr
   // NiiVue gives a TIFF that states no pixel size 1 µm pixels.
   isCalibrated =
-    (xyzt_units & 7) !== 0 && !(pixDims[1] === 1 && pixDims[2] === 1)
+    (xyzt_units & 7) !== 0 &&
+    !(/\.tiff?$/i.test(name) && pixDims[1] === 1 && pixDims[2] === 1)
   // Automatic units stop at 1 µm, wider than a protein.
   const isTiny = isCalibrated && dims[1] * pixDims[1] < 1
   nv.isRulerVisible = isCalibrated

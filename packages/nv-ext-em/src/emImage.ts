@@ -2,7 +2,6 @@ import {
   createNiftiHeader,
   getTypedArrayConstructor,
   hdrToArrayBuffer,
-  isPlatformLittleEndian,
   swapBytesInPlace,
   type TypedVoxelArray,
 } from '@niivue/niivue'
@@ -32,7 +31,7 @@ export interface EmImage {
 }
 
 /**
- * `count` voxels at `offset`, in the host's byte order. Shares `buffer` when
+ * `count` voxels at `offset`, in little-endian order. Shares `buffer` when
  * its alignment and byte order allow.
  */
 export function readVoxels(
@@ -45,7 +44,7 @@ export function readVoxels(
   const Type = getTypedArrayConstructor(datatypeCode)
   if (!Type) throw new Error(`Datatype ${datatypeCode} is not supported`)
   const size = Type.BYTES_PER_ELEMENT
-  const isSwapped = size > 1 && isLittleEndian !== isPlatformLittleEndian()
+  const isSwapped = size > 1 && !isLittleEndian
   if (offset % size === 0 && !isSwapped) return new Type(buffer, offset, count)
   const copy = buffer.slice(offset, offset + count * size)
   if (isSwapped) swapBytesInPlace(new Uint8Array(copy), size)

@@ -71,16 +71,13 @@ export async function streamOmeZarr(
       nv,
       Promise.allSettled([turn, showing]).then(() => {}), // holds no volumes
     )
-  let chunked: NVChunkedVolume
-  try {
-    chunked = await showing
-  } catch (err) {
+  const chunked = await showing.catch((err) => {
     opening.then(
       (source) => source.dispose?.(),
       () => {},
     )
     throw err
-  }
+  })
   const opened = await opening // already resolved
   // The scene holds a shallow copy of chunked.volume; its chunkSource is shared.
   const shown = (volume: { chunkSource?: unknown }): boolean =>

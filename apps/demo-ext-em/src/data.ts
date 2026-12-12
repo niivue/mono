@@ -30,26 +30,11 @@ const emdb = (
   },
 })
 
-// Copies of files from archives that serve them slowly or not at all.
+// EMPIAR serves these slices slowly; the Gatan image is cropped from a forum post.
 const HOSTED =
   import.meta.env.VITE_EM_ASSET_BASE ?? 'https://data.niivue.com/em/'
 
 const HELA = 'Hennies et al., Sci Rep 2020. EMPIAR-10311, CC0.'
-const helaSlices = (count: number, size: string): Dataset => ({
-  id: `hela-${count}`,
-  label: `HeLa cell, ${count} slices (TIFF, ${size})`,
-  kind: 'slices',
-  urls: Array.from(
-    { length: count },
-    (_, i) => `${HOSTED}empiar-10311/slice_${String(i).padStart(4, '0')}.tif`,
-  ),
-  spacingUm: [0.005, 0.005, 0.008],
-  credit: {
-    title: 'FIB-SEM of a HeLa cell',
-    url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
-    credit: HELA,
-  },
-})
 
 /** Contour levels are the depositors' own, from each EMDB entry. */
 export const DATASETS: Dataset[] = [
@@ -78,15 +63,29 @@ export const DATASETS: Dataset[] = [
     id: 'sbem',
     label: 'Block-face tissue (Gatan DM4, 9 MB)',
     kind: 'file',
-    url: `${HOSTED}3view-crop.dm4`,
+    // The query skips a 404 that the CDN cached before the upload.
+    url: `${HOSTED}3view-crop.dm4?v=1`,
     credit: {
       title: 'Serial block-face SEM slice',
       url: 'https://forum.image.sc/t/problem-reading-some-dm4-files-in-bioformats-6-4-0/36590',
       credit: 'Chris Wood, CC BY 4.0. Cropped to 2048 x 2048 pixels.',
     },
   },
-  helaSlices(4, '75 MB'),
-  helaSlices(16, '300 MB'),
+  {
+    id: 'hela-16',
+    label: 'HeLa cell, 16 slices (TIFF, 300 MB)',
+    kind: 'slices',
+    urls: Array.from(
+      { length: 16 },
+      (_, i) => `${HOSTED}empiar-10311/slice_${String(i).padStart(4, '0')}.tif`,
+    ),
+    spacingUm: [0.005, 0.005, 0.008],
+    credit: {
+      title: 'FIB-SEM of a HeLa cell',
+      url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
+      credit: HELA,
+    },
+  },
   {
     id: 'hela',
     label: 'HeLa cell, whole (OME-Zarr, streamed)',

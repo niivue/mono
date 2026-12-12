@@ -547,7 +547,6 @@ export {
   getTypedArrayConstructor,
   getVoxelValue,
   hdrToArrayBuffer,
-  isPlatformLittleEndian,
   NIFTI_UNITS_MICRON,
   robustMinMax,
   swapBytesInPlace,

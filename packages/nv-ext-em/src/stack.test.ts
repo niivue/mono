@@ -52,7 +52,7 @@ describe('stackSlices', () => {
     expect(sform).toEqual([0.5, 0, 0, -0.25, 0, -0.5, 0, 0, 0, 0, -2, 2])
   })
 
-  test('refuses a gap in the numbering and a slice of another kind', () => {
+  test('refuses a gap in the numbering and a slice listed twice', () => {
     const a = tiff('s_01_x3.tif', [1, 2])
     expect(
       stackSlices(

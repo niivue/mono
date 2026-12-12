@@ -16,7 +16,7 @@
     "dist"
   ],
   "peerDependencies": {
-    "@niivue/niivue": "workspace:*"
+    "@niivue/niivue": "workspace:^"
   },
   "devDependencies": {
     "@niivue/niivue": "workspace:*",

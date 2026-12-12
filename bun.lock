@@ -308,7 +308,7 @@
         "vite-plugin-dts": "^4.5.4",
       },
       "peerDependencies": {
-        "@niivue/niivue": "workspace:*",
+        "@niivue/niivue": "workspace:^",
       },
     },
     "packages/nv-ext-image-processing": {

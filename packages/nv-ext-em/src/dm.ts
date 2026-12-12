@@ -294,8 +294,7 @@ export function readDm(buffer: ArrayBuffer, index = 0): EmImage {
     const row = [0, 0, 0, 0]
     const step = i === 0 ? scale : -scale
     row[i] = step
-    row[3] =
-      isCalibrated && axes[i]?.scaleUm ? 0 - (axes[i].origin ?? 0) * step : 0
+    row[3] = isCalibrated && axes[i]?.scaleUm ? 0 - axes[i].origin * step : 0
     return row
   })
   const brightness = groupAt(image.imageData, 'Calibrations', 'Brightness')

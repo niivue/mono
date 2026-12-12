@@ -121,7 +121,7 @@ async function* readAhead(
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, options.signal ?? stop.signal])
   // Files gain nothing from it, and their reads cannot be stopped.
-  const ahead = slices.some((s) => typeof s === 'string') ? READS_AT_ONCE : 1
+  const ahead = slices.every((s) => typeof s === 'string') ? READS_AT_ONCE : 1
   const reads: Promise<ArrayBuffer>[] = []
   try {
     for (let z = 0; z < slices.length; z++) {

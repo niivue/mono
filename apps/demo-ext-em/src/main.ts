@@ -163,7 +163,16 @@ async function showFile(
   el('surfaceBox').hidden = !map
   surface.checked = false
   if (map) {
-    const { mean, stdev: rms } = nv.getDescriptives() ?? { mean: 0, stdev: 1 }
+    // Not getDescriptives: it would copy a 1.5 GB tomogram as float32.
+    let sum = 0
+    let squares = 0
+    const voxels = volume.img
+    for (let i = 0; i < voxels.length; i++) {
+      sum += voxels[i]
+      squares += voxels[i] * voxels[i]
+    }
+    const mean = sum / voxels.length
+    const rms = Math.sqrt(squares / voxels.length - mean * mean)
     const start = depositorLevel ?? mean + 4 * rms
     level.min = String(mean + rms)
     level.max = String(Math.max(start * 1.5, mean + 12 * rms))

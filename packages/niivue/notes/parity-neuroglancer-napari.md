@@ -60,7 +60,7 @@ choice rather than oversight.
 | DICOM-WSI | present | poc: `NVSlide` streams a `dicom-wsi-range-v1` manifest via HTTP range (CPTAC-BRCA fixture). PR#42: server-decoded. Documented in `notes/dicom-wsi.md`. |
 | NIfTI / NRRD / mesh formats | present | Core readers (`volume/readers/`, `mesh/`). |
 | Neuroglancer Precomputed | present | `precomputedStore` (`@niivue/nv-ext-tile/zarr`): raw images (any channel count) and uint8 jpeg (1 or 3 channels), unsharded or sharded, as OME-Zarr v2; volumes and slides (`precomputed://` in `openSlide`). Gaps: png, compressed_segmentation, uint64. |
-| DeepZoom (DZI) | missing | No adapter (the "deep-zoom" UX in demos is OSD-style navigation, not the DZI tile format). |
+| DeepZoom (DZI) | present | `DziSource` (`@niivue/nv-ext-tile/url`). |
 
 ## 3. Layer & transform model (the Napari axis)
 

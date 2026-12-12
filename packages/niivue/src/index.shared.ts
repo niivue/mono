@@ -231,12 +231,6 @@ export {
   ppmRefForNucleus,
   type SignalPlot,
 } from './signal/processing'
-export type { DziDescriptor } from './slide/dziSource'
-export {
-  buildDziManifest,
-  DziSource,
-  parseDziDescriptor,
-} from './slide/dziSource'
 export type {
   NVSlideCachedTile,
   NVSlideColor,
@@ -478,6 +472,7 @@ export {
 } from './volume/budgetPlans'
 // Decoded image, for a caller supplying its own `decodeImage`
 export type { DecodedImage } from './volume/imageDecode'
+export { bitmapToImageData } from './volume/imageDecode'
 export {
   type ChunkedVolumeOptions,
   NVChunkedVolume,

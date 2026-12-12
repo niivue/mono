@@ -168,7 +168,6 @@ export const sourceGroups = [
     zarrOption('empiar10404-sars-cov-2-organoid', '186 MB, TEM'),
     zarrOption('empiar12850-mouse-brain-tem', '164 MB, TEM, 27000 px'),
   ]),
-  // Deep Zoom: core reads DZI itself (DziSource), no extension needed.
   group('Deep Zoom (DZI)', [
     credited(
       new Option(

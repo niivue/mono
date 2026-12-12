@@ -561,14 +561,17 @@ describe('openSlide', () => {
     }
   })
 
-  test('the resolver reopens a DZI with the global fetch and a TIFF with its saved placement', async () => {
+  test('the resolver reopens a DZI through its fetch and a TIFF with its saved placement', async () => {
     const signal = new AbortController().signal
     const ctx = { signal, streamed: false, slide: true }
-    const resolve = resolveSlideSource({ fetch: () => Promise.reject() })
+    const urls: string[] = []
+    const resolve = resolveSlideSource({
+      fetch: async (url) => {
+        urls.push(url)
+        return new Response('', { status: 404 })
+      },
+    })
     const dziUrl = 'https://h.test/a.dzi'
-    const globalFetch = spyOn(globalThis, 'fetch').mockImplementation(((
-      _u: string,
-    ) => Promise.resolve(new Response('', { status: 404 }))) as typeof fetch)
     const fromUrl = spyOn(TiffSlideSource, 'fromUrl').mockImplementation(() =>
       Promise.reject(new Error('stub')),
     )
@@ -578,8 +581,8 @@ describe('openSlide', () => {
         url: dziUrl,
         params: { format: 'dzi' },
       }
-      await expect(resolve(dzi, ctx)).rejects.not.toThrow('no custom fetch')
-      expect(globalFetch.mock.calls[0]?.[0]).toBe(dziUrl)
+      await expect(resolve(dzi, ctx)).rejects.toThrow('HTTP 404')
+      expect(urls).toEqual([dziUrl])
       const local = await (
         await openSlide(new File([tinyTiff()], 'one.tif'), {
           tiff: { placement: false },
@@ -599,12 +602,11 @@ describe('openSlide', () => {
       await expect(resolve(tif, ctx)).rejects.toThrow('stub')
       expect(fromUrl.mock.calls[0]?.[1]?.placement).toBe(false)
     } finally {
-      globalFetch.mockRestore()
       fromUrl.mockRestore()
     }
   })
 
-  test('a custom fetch reaches a Zarr store; DZI refuses one', async () => {
+  test('a custom fetch reaches a Zarr store', async () => {
     const urls: string[] = []
     const fetch: SlideFetch = async (url) => {
       urls.push(url)
@@ -614,8 +616,6 @@ describe('openSlide', () => {
     await expect(zarr.candidates[0]?.open()).rejects.toThrow()
     expect(urls.length).toBeGreaterThan(0)
     expect(urls.every((u) => u.startsWith('https://h.test/a.zarr/'))).toBe(true)
-    const dzi = await openSlide('https://h.test/a.dzi', { fetch })
-    await expect(dzi.candidates[0]?.open()).rejects.toThrow('no custom fetch')
   })
 
   test('the Zarr adapter hands a plain init, so a spreading auth wrapper keeps signal and headers', async () => {

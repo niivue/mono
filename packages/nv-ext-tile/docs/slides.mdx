@@ -136,9 +136,6 @@ const { candidates } = await openSlide(url, {
 })
 ```
 
-Deep Zoom images are the exception: they always use the browser's `fetch`,
-and opening one with a custom `fetch` throws an error.
-
 ## What the server must support
 
 Slides are read in small pieces with HTTP Range requests, so the server

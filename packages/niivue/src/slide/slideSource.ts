@@ -209,8 +209,8 @@ export interface SlideSourceHost {
  * (`raw-rgba` or `raw-gray`, as TIFF and Zarr return). NVSlide owns decoding, caching, stats
  * and the viewport; a source varies by FORMAT. {@link ManifestRangeSource} (the
  * default) addresses tiles as byte ranges in a per-level file (dicom-wsi-range-v1
- * and the synthetic pyramid); `DziSource` (per-tile URLs) and
- * `TiffSlideSource` in `@niivue/nv-ext-tile/tiff` (geotiff) implement the same contract.
+ * and the synthetic pyramid); every file format's
+ * source (`@niivue/nv-ext-tile`) implements the same contract.
  */
 export interface SlideTileSource {
   readonly manifest: NVSlideManifest
@@ -634,7 +634,7 @@ export function assertSingleSlidePlane(manifest: NVSlideManifest): void {
 // grid is 379k tiles, so a hosted manifest past this is broken or hostile.
 export const MAX_SLIDE_GRID = 1 << 22
 
-export function assertSlideGrid(tiles: number, levelIndex: number): void {
+function assertSlideGrid(tiles: number, levelIndex: number): void {
   if (tiles > MAX_SLIDE_GRID)
     throw new Error(
       `Slide level ${levelIndex} has ${tiles} tiles, over the ${MAX_SLIDE_GRID} a level may hold`,

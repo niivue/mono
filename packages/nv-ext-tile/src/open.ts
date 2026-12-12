@@ -4,7 +4,6 @@
 import type { Pool } from '@niivue/geotiff-rs'
 import {
   type DocumentSourceResolver,
-  DziSource,
   ManifestRangeSource,
   type NVSlideAttribution,
   type SlideFetch,
@@ -108,8 +107,6 @@ export function resolveSlideSource(
     )
       return null
     const reopen: OpenSlideOptions = { ...options }
-    // DZI reads tiles with the global fetch and refuses a custom one.
-    if (format === 'dzi') reopen.fetch = undefined
     if (d.params?.placement === false)
       reopen.tiff = { ...options.tiff, placement: false }
     const base = d.params?.baseUrl
@@ -406,10 +403,10 @@ async function openSource(
         adapter: precomputedStore,
       })
     }
-    case 'dzi':
-      // DziSource reads its tiles with the global fetch.
-      if (fetchImpl) throw new Error(`${url}: DZI takes no custom fetch`)
-      return DziSource.fromUrl(url, undefined, signal)
+    case 'dzi': {
+      const { DziSource } = await import('./dziSource')
+      return DziSource.fromUrl(url, undefined, signal, fetchImpl)
+    }
     case 'manifest': {
       const response = await slideFetch(fetchImpl)(url, { signal })
       const manifest = JSON.parse(

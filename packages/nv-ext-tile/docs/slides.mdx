@@ -28,13 +28,16 @@ const view = await createSlideView(canvas, { slide })
   scanner files are read as tiled TIFF.
 - A path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
+- A path ending in `/info.json` is a IIIF image, as many museums and
+  libraries serve.
 - A URL starting `precomputed://` is a Neuroglancer Precomputed image,
   each z slice a focal plane.
-- `.json` is a slide manifest, such as a
+- Any other `.json` is a slide manifest, such as a
   [hosted DICOM slide](/packages/nv-ext-tile/dicom/#hosting-a-slide-on-your-own-web-server).
 
-When the URL does not say, it reads the first few bytes of the file to find
-out. A single DICOM file cannot be opened by URL, because a DICOM slide is
+When the URL does not say, or ends in `/manifest.json`, it reads the start of
+the file to find out. This is how a IIIF manifest or collection is
+recognised. A single DICOM file cannot be opened by URL, because a DICOM slide is
 spread over several files.
 
 ## Opening files from the user's computer
@@ -66,6 +69,18 @@ const slide = NVSlide.fromSource(await candidates[picked].open())
 
 To show a different slide in the same view, call `view.setSlide(slide)`.
 The view releases the slide it was showing.
+
+## Books and collections (IIIF)
+
+A IIIF manifest, such as a digitised book, lists each page as a slide. A
+IIIF collection lists books, or more collections. Those entries have a
+`list` function that gives you what is inside:
+
+```ts
+let { candidates } = await openSlide(collectionUrl)
+const volume = candidates[0]
+if (volume.list) candidates = await volume.list()
+```
 
 ## JPEG 2000 tiles
 

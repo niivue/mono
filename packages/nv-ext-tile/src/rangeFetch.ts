@@ -37,6 +37,23 @@ async function heldTo(
   })
 }
 
+/**
+ * `slideFetch(f)` for `url`'s origin. `f` may add credentials, so what an
+ * untrusted document there names on another origin gets a plain fetch.
+ */
+export function originFetch(
+  f: SlideFetch | undefined,
+  url: string,
+): SlideFetch {
+  const own = slideFetch(f)
+  if (!f) return own
+  const { origin } = new URL(url)
+  return (u, init) =>
+    new URL(u).origin === origin
+      ? own(u, init)
+      : globalThis.fetch(u, { ...init, credentials: 'omit' })
+}
+
 /** Aborts when any given signal does; undefined when none is given. */
 export function anySignal(
   ...signals: [...(AbortSignal | null | undefined)[], AbortSignal]

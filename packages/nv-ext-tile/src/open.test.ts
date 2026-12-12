@@ -109,6 +109,7 @@ describe('sniffSlide', () => {
       ['https://h.test/store/', 'zarr'],
       ['https://h.test/a.dzi', 'dzi'],
       ['https://h.test/m.json?x=1', 'manifest'],
+      ['https://h.test/iiif/x/info.json', 'iiif'],
       ['https://h.test/CMU-1.svs', 'tiff'],
       ['https://h.test/Ventana-1.bif', 'tiff'],
     ]
@@ -142,10 +143,24 @@ describe('sniffSlide', () => {
     ).toBe('manifest')
     expect(
       await sniffSlide('https://h.test/blob', {
+        fetch: reply(
+          '{"@context":["x","http:\\/\\/iiif.io\\/api\\/presentation\\/3\\/context.json"],"items":[{"protocol":"http://iiif.io/api/image"',
+          'application/ld+json',
+        ),
+      }),
+    ).toBe('iiif-manifest')
+    expect(
+      await sniffSlide('https://h.test/s/manifest.json', {
+        fetch: reply('{"protocol" : "http://iiif.io/api/image"'),
+      }),
+    ).toBe('iiif')
+    expect(
+      await sniffSlide('https://h.test/blob', {
         fetch: reply('<Image TileSize="256"/>', 'application/xml'),
       }),
     ).toBe('dzi')
-    expect(seen).toEqual(['bytes=0-131', 'bytes=0-131', 'bytes=0-131'])
+    const [probe, json] = ['bytes=0-131', 'bytes=0-4095']
+    expect(seen).toEqual([probe, probe, json, probe, json, json, probe])
     await expect(
       sniffSlide('https://h.test/blob', { fetch: reply('GIF89a') }),
     ).rejects.toThrow('not a TIFF')

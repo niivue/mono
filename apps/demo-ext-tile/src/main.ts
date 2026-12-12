@@ -21,7 +21,14 @@ import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
 import { attachTools } from './annotate'
 import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
-import { credits, group, listUrl, sourceGroups, tiffPool } from './sources'
+import {
+  credits,
+  group,
+  listUrl,
+  sourceGroups,
+  startPages,
+  tiffPool,
+} from './sources'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
@@ -492,14 +499,16 @@ function openIndexed(i: number): void {
 async function enter(
   candidate: SlideCandidate,
   signal: AbortSignal,
+  page = 1,
 ): Promise<SlideCandidate> {
   let c = candidate
   while (c.list) {
     const inner = await c.list(signal)
     signal.throwIfAborted()
     above = [...above, indexed]
-    listSeries(inner)
-    c = inner[0] as SlideCandidate
+    const at = inner[0]?.list || !inner[page - 1] ? 0 : page - 1
+    listSeries(inner, at)
+    c = inner[at] as SlideCandidate
   }
   return c
 }
@@ -660,6 +669,7 @@ function showCurrent(value: string, label: string): void {
 
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
+  const page = startPages.get(url)
   // Inside the pick, so a malformed URL is reported in the status line.
   return open(async (signal) => {
     // The listed slides keep the signal they were listed with, and stay in the
@@ -675,7 +685,7 @@ const openUrl = (url: string) => {
     listSeries(candidates)
     skippedNote = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
     if (skipped.length) indexNote = `${skipped.length} entries skipped. `
-    return enter(candidates[0] as SlideCandidate, signal)
+    return enter(candidates[0] as SlideCandidate, signal, page)
   })
 }
 sourceSelect.addEventListener('change', () => {

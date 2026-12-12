@@ -25,6 +25,10 @@ const HF =
 // Zarr store's `attribution`. OpenSlide licences and credits are from
 // openslide-testdata/index.json (CC0-1.0 unless noted).
 export const credits = new Map<string, NVSlideAttribution>()
+const BRAIN_ATLAS =
+  'https://iiif.wellcomecollection.org/presentation/v3/b33546368'
+/** The page a listed book opens on, when not its cover: a coloured plate. */
+export const startPages = new Map([[BRAIN_ATLAS, 241]])
 const OPENSLIDE = 'https://openslide.cs.cmu.edu/download/openslide-testdata/'
 const FREE = 'Free to use and distribute, with or without modification'
 const RADBOUD = {
@@ -220,12 +224,12 @@ export const sourceGroups = [
     ),
     credited(
       new Option(
-        'Wellcome, Vesalius whole book (2 volumes, 1552)',
-        'https://iiif.wellcomecollection.org/presentation/v3/b12821548',
+        "Wellcome, Vicq d'Azyr brain atlas 1786 (2 volumes)",
+        BRAIN_ATLAS,
       ),
       {
-        title: 'Vesalius, De humani corporis fabrica (1552)',
-        url: 'https://wellcomecollection.org/works/r6xdjbhr',
+        title: "Vicq d'Azyr, Traité d'anatomie et de physiologie (1786)",
+        url: 'https://wellcomecollection.org/works/hgetpjk5',
         license: 'PDM 1.0',
         credit: 'Wellcome Collection',
       },

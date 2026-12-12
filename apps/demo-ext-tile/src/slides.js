@@ -725,9 +725,9 @@ els.retina.addEventListener('change', () => {
   if (view) view.hidpi = els.retina.checked
 })
 
-// Bumped on each load so a slower source that started earlier cannot
-// resolve after a newer selection and desync the visible slide from the dropdown.
-let loadSeq = 0
+// Aborted by the next load, so a superseded open stops reading and cannot
+// replace a newer selection.
+let loading = null
 
 // Monochrome slides get a calMin,calMax window, shared by every tile and level.
 function showWindowControl(s) {
@@ -764,7 +764,9 @@ els.window.addEventListener('change', () => {
 async function loadSlide() {
   // A source picked before main() has a view: main() loads the current pick.
   if (!view) return
-  const seq = ++loadSeq
+  loading?.abort()
+  loading = new AbortController()
+  const { signal } = loading
   els.fallback.setAttribute('aria-hidden', 'true')
   els.fallback.textContent = ''
   // Release the outgoing slide before loading the next: the view disposes it
@@ -780,8 +782,8 @@ async function loadSlide() {
       showTileGrid: els.showGrid.checked,
     }
     const url = els.source.value
-    const next = NVSlide.fromSource(await openUrlSource(url, {}), opts)
-    if (seq !== loadSeq) {
+    const next = NVSlide.fromSource(await openUrlSource(url, { signal }), opts)
+    if (signal.aborted) {
       // A newer selection superseded this load; discard it.
       next.dispose?.()
       return
@@ -793,7 +795,7 @@ async function loadSlide() {
     populateLevels(slide.manifest)
     showWindowControl(slide)
   } catch (err) {
-    if (seq !== loadSeq) return
+    if (signal.aborted) return
     console.error(err)
     showFallback(els.fallback, err instanceof Error ? err.message : String(err))
   }

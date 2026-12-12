@@ -21,7 +21,7 @@ export const tiffPool = () => (pool ??= new Pool())
 // the JPEG 2000 SVS files (compression 33003/33005) decode through dcm2niix.
 const HF =
   'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cfff0272e4e7cdbc324863f15f55edd8a848acfb/openslide/'
-// Credits for the listed non-Zarr slides, keyed by menu value; shown like a
+// Credits for listed slides whose file states none, keyed by menu value; shown like a
 // Zarr store's `attribution`. OpenSlide licences and credits are from
 // openslide-testdata/index.json (CC0-1.0 unless noted).
 export const credits = new Map<string, NVSlideAttribution>()
@@ -301,7 +301,7 @@ export const sourceGroups = [
   ]),
 ]
 
-/** The slides at a URL: one, but for a IIIF manifest or collection. */
+/** The slides at a URL: one, but for a DICOMweb series or a IIIF manifest or collection. */
 export async function listUrl(url: string, options: OpenSlideOptions) {
   const opened = await openSlide(url, options)
   const [first] = opened.candidates

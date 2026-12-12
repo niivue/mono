@@ -26,7 +26,7 @@ const view = await createSlideView(canvas, { slide })
 
 - `.svs`, `.tif`, `.tiff`, `.ndpi`, `.scn`, `.bif` and other TIFF-based
   scanner files are read as tiled TIFF.
-- `/studies/<uid>/series/<uid>` is a slide on a
+- `/studies/<uid>/series/<uid>` is a series of slides on a
   [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
 - Any other path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
@@ -59,7 +59,7 @@ open it by URL.
 ## When there is more than one slide
 
 `openSlide` never chooses for you. It lists every slide it found, in the
-order of the files you gave it, each with a label you can show in a menu:
+order of the files you gave it (or as the server lists them), each with a label you can show in a menu:
 
 ```ts
 const { candidates } = await openSlide(files)
@@ -140,8 +140,8 @@ first. Ordinary JPEG tiles decode without any of this.
 ## Servers that need a login
 
 Pass your own `fetch`. It is called the same way as the browser's `fetch`
-for every read, except files that a IIIF document or hosted DICOM manifest
-names on another domain, so you can add headers or sign URLs:
+for every read, except files that a IIIF document, hosted DICOM manifest or
+DICOMweb series names on another domain, so you can add headers or sign URLs:
 
 ```ts
 const { candidates } = await openSlide(url, {
@@ -164,6 +164,8 @@ If the slide is on another domain, the server must also allow it with CORS:
 send `Access-Control-Allow-Origin` and allow the `Range` request header.
 
 Deep Zoom and IIIF tiles are separate images, so those servers need only CORS.
+A DICOMweb server needs no Range either, but must allow the `Accept` request
+header.
 
 For a server you cannot change, download the file and open it from disk as
 shown above.
@@ -196,8 +198,9 @@ console.log(slide.planes) // for example { z: 5, t: 1 }
 await slide.setPlaneIndex({ z: 3, t: 0 })
 ```
 
-The current plane stays on screen until the new one is ready. To open a
-TIFF at a given plane, pass `tiff: { z: 3 }` to `openSlide`.
+The current plane stays on screen until the new one is ready. An OME-Zarr or
+Precomputed stack opens on the plane its file names, else the middle one. To
+open a TIFF at a given plane, pass `tiff: { z: 3 }` to `openSlide`.
 
 ## Files from particular scanners
 

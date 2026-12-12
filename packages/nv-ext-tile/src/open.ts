@@ -41,7 +41,7 @@ export type SlideKind =
   | 'precomputed'
 
 export interface OpenSlideOptions {
-  /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document or manifest names on another origin. */
+  /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document, manifest or DICOMweb series names on another origin. */
   fetch?: SlideFetch
   signal?: AbortSignal
   /** geotiff decoder pool for TIFF; borrowed, never terminated here. */
@@ -59,7 +59,7 @@ export interface OpenSlideOptions {
 export interface SlideCandidate {
   kind: SlideKind
   label: string
-  /** DICOM: the indexed slide it opens (levels, frames, transfer syntax). */
+  /** Local DICOM: the indexed slide it opens (levels, frames, transfer syntax). */
   slide?: SlideIndexSlide
   /** A member of a IIIF collection: what it holds. Set, `open` rejects. */
   list?(signal?: AbortSignal): Promise<SlideCandidate[]>
@@ -70,7 +70,7 @@ export interface OpenedSlides {
   kind: SlideKind
   /** Every slide found, in input order; never chosen among here. */
   candidates: SlideCandidate[]
-  /** DICOM: the index, with skipped files and associated images (read them against the input files). */
+  /** Local DICOM: the index, with skipped files and associated images (read them against the input files). */
   index?: SlideIndex
   /** IIIF and DICOMweb: what the document or series names that cannot be opened. */
   skipped?: { label: string; reason: string }[]
@@ -277,8 +277,8 @@ const fileName = (url: string) =>
  * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, a DICOMweb series or a hosted manifest),
  * or local files: TIFFs and DICOM-WSI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
- * `NVSlide.fromSource`. A DICOM folder lists each optical path and focal plane;
- * its label, overview and thumbnail images are in `index`, never candidates.
+ * `NVSlide.fromSource`. A DICOM folder or DICOMweb series lists each optical path and
+ * focal plane; a folder's label, overview and thumbnail images are in `index`, never candidates.
  * A dual-personality DICOM-TIFF file is listed both ways.
  */
 export async function openSlide(

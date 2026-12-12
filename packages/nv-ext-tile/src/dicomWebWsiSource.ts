@@ -157,9 +157,9 @@ export class DicomWebWsiSource implements SlideTileSource {
       this.maps,
       {
         format: 'dicom-wsi-web',
-        // NVSlide reads only the profile's colorSpace; fetchIccProfile fetches it.
-        fileUrl: () =>
-          icc?.bulkDataURI ? this.bulkUrl(icc.bulkDataURI) : this.series.href,
+        // NVSlide reads only the profile's colorSpace; fetchIccProfile fetches
+        // it. Saved with the scene, so without the series' query (a token).
+        fileUrl: () => `${this.series.origin}${this.series.pathname}`,
       },
     )
     const attribution = cleanAttribution(options.attribution)
@@ -294,7 +294,10 @@ export class DicomWebWsiSource implements SlideTileSource {
     // Auth goes only to the server it is for, not to a bulk host elsewhere:
     // the host's retrieval and fetch carry its auth, so they get same-origin URLs only.
     const sameOrigin = new URL(url).origin === this.series.origin
-    const data = sameOrigin ? await retrieveBulkData?.(url, abort) : undefined
+    // A failed retrieval is read below, which also tries the study.
+    const data = sameOrigin
+      ? await retrieveBulkData?.(url, abort).catch(() => undefined)
+      : undefined
     abort?.throwIfAborted()
     if (data?.byteLength) {
       if (data.byteLength > MAX_BODY)

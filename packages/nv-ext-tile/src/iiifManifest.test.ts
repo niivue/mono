@@ -1,6 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { SlideFetch } from '@niivue/niivue'
-import { openSlide, SLIDE_SOURCE_KIND } from './open'
+import NiiVue, {
+  type DocumentSourceResolver,
+  NVSlide,
+  type SlideFetch,
+} from '@niivue/niivue'
+import { openSlide, resolveSlideSource, SLIDE_SOURCE_KIND } from './open'
 
 const V2 = 'http://iiif.io/api/presentation/2/context.json'
 const V3 = 'http://iiif.io/api/presentation/3/context.json'
@@ -41,7 +45,10 @@ const v3 = {
       service: [{ id: 'https://img.test/login', type: 'AuthProbeService2' }],
     }),
     { type: 'Canvas' },
-    v3Canvas('fol. 2r', { id: 'https://img.test/3/', type: 'ImageService3' }),
+    v3Canvas('fol. 2r', {
+      '@context': 'http://iiif.io/api/image/2/context.json',
+      '@id': 'https://img.test/3/',
+    }),
   ],
 }
 const v2 = {
@@ -112,10 +119,58 @@ describe('a IIIF manifest', () => {
       expect(source?.descriptor).toEqual({
         kind: SLIDE_SOURCE_KIND,
         url: 'https://img.test/1/info.json',
-        params: { format: 'iiif' },
+        params: { format: 'iiif', foreign: true },
       })
     } finally {
       plain.mockRestore()
+    }
+  })
+
+  test('a saved canvas reopens with its credit, and without a fetch it was not entitled to', async () => {
+    const g = globalThis as Record<string, unknown>
+    const had = { raf: g.requestAnimationFrame, cancel: g.cancelAnimationFrame }
+    g.requestAnimationFrame = () => 0 // both absent under bun
+    g.cancelAnimationFrame = () => {}
+    const plain = spyOn(globalThis, 'fetch').mockImplementation((async () =>
+      Response.json(info)) as unknown as typeof globalThis.fetch)
+    const authed: string[] = []
+    const docs = serve({ 'https://h.test/v3': v3 })
+    const fetch: SlideFetch = (url) => {
+      authed.push(url)
+      return docs(url)
+    }
+    try {
+      const { candidates } = await openSlide('https://h.test/v3', { fetch })
+      const first = await candidates[0]?.open()
+      if (!first) throw new Error('no source')
+      authed.length = 0
+      let source = first
+      // Twice: a reopened slide is saved again.
+      for (let i = 0; i < 2; i++) {
+        const nv = new NiiVue({ backend: 'webgl2' })
+        nv.setSlidePlane(NVSlide.fromSource(source), {
+          pixelToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        })
+        const bytes = nv.serializeDocument({ format: 'json' })
+        nv.destroy()
+        let reopened: ReturnType<DocumentSourceResolver>
+        const again = new NiiVue({ backend: 'webgl2' })
+        await again.loadDocument(new File([new Uint8Array(bytes)], 'doc.nvd'), {
+          resolveSource: (d, context) => {
+            reopened = resolveSlideSource({ fetch })(d, context)
+            return reopened
+          },
+        })
+        source = (await reopened) as typeof first
+        again.destroy()
+        expect(source.manifest.attribution).toEqual(first.manifest.attribution)
+        expect(source.descriptor).toEqual(first.descriptor)
+      }
+      expect(authed).toEqual([])
+    } finally {
+      plain.mockRestore()
+      g.requestAnimationFrame = had.raf
+      g.cancelAnimationFrame = had.cancel
     }
   })
 

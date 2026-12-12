@@ -6,6 +6,7 @@ import type {
   VolumeFrameSource,
   VolumeSourceDescriptor,
 } from '@/NVTypes'
+import type { NVSlideAttribution } from '@/slide/NVSlide'
 import type { SlideTileSource } from '@/slide/slideSource'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { markVolumeDataChanged } from '@/volume/dataVersion'
@@ -15,13 +16,19 @@ import { markVolumeDataChanged } from '@/volume/dataVersion'
  * asks for a `ChunkedVolumeSource` (the document holds no voxels), otherwise a
  * `VolumeFrameSource` for a volume whose shown frame is embedded; `slide` asks
  * for the slide plane's `SlideTileSource` (`resolveSlideSource` in
- * `@niivue/nv-ext-tile/open` opens its own). The host adds its credentials here.
+ * `@niivue/nv-ext-tile/open` opens its own), with the `attribution` it was saved
+ * with (untrusted, as the document holds it). The host adds its credentials here.
  * Return null when the source is unavailable; a superseded restore (`signal`
  * aborted) disposes what it was handed.
  */
 export type DocumentSourceResolver = (
   descriptor: VolumeSourceDescriptor,
-  context: { signal: AbortSignal; streamed: boolean; slide?: boolean },
+  context: {
+    signal: AbortSignal
+    streamed: boolean
+    slide?: boolean
+    attribution?: NVSlideAttribution
+  },
 ) =>
   | Promise<DocumentSource | null | undefined>
   | DocumentSource
@@ -178,13 +185,15 @@ async function open(
   descriptor: VolumeSourceDescriptor,
   streamed: boolean,
   name: string,
-  slide = false,
+  plane: { slide: boolean; attribution?: NVSlideAttribution } = {
+    slide: false,
+  },
 ): Promise<DocumentSource | null> {
   if (!restore.resolve) return null
   const { signal } = restore
   try {
     const opening = Promise.resolve(
-      restore.resolve(descriptor, { signal, streamed, slide }),
+      restore.resolve(descriptor, { signal, streamed, ...plane }),
     )
     // A resolver that ignores the signal cannot hold a superseded load, even
     // one that aborted it synchronously.
@@ -360,6 +369,7 @@ export async function restoreStreamedVolume(
 export async function openSlideSource(
   restore: SourceRestore,
   descriptor: VolumeSourceDescriptor,
+  attribution?: NVSlideAttribution,
 ): Promise<SlideTileSource | null> {
   // Untrusted document data, handed to host code.
   if (
@@ -369,7 +379,10 @@ export async function openSlideSource(
     log.warn('loadDocument: slide plane has a malformed source; ignored')
     return null
   }
-  const src = await open(restore, descriptor, false, descriptor.url, true)
+  const src = await open(restore, descriptor, false, descriptor.url, {
+    slide: true,
+    attribution,
+  })
   if (src && 'fetchTileBytes' in src) return src
   dispose(src)
   if (!restore.signal.aborted)

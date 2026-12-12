@@ -6,12 +6,19 @@ import {
   type DocumentSourceResolver,
   ManifestRangeSource,
   type NVSlideAttribution,
+  type NVSlideManifest,
   type SlideFetch,
   type SlideTileSource,
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
 import type { SlideIndex, SlideIndexSlide } from './dicomIndex'
-import { anySignal, originFetch, readOk, slideFetch } from './rangeFetch'
+import {
+  anySignal,
+  originFetch,
+  plainFetch,
+  readOk,
+  slideFetch,
+} from './rangeFetch'
 import type { TiffSlideOptions } from './tiff'
 
 export type SlideKind =
@@ -66,6 +73,13 @@ export interface OpenedSlides {
   skipped?: { label: string; reason: string }[]
 }
 
+/** What `openUrl` takes besides the caller's options. */
+interface UrlOptions extends OpenSlideOptions {
+  /** The JSON document at the URL, when already read. */
+  doc?: unknown
+  foreign?: boolean
+}
+
 /** `VolumeSourceDescriptor.kind` of the slides `openSlide` opens. */
 export const SLIDE_SOURCE_KIND = 'nv-ext-tile/slide'
 
@@ -82,12 +96,18 @@ const URL_KINDS: readonly string[] = [
 // `extra` holds what the reopen cannot recover from the saved manifest: `local`
 // (a file the default resolver cannot reopen; the name lets a host offer it
 // again), a non-default TIFF `placement`, a manifest's custom `baseUrl` (as
-// its path; see `basePath`).
+// its path; see `basePath`), and `foreign` (an image that an IIIF manifest on
+// another origin named, so the host's fetch is not for it).
 function described<T extends SlideTileSource>(
   src: T,
   url: string,
   format: SlideKind,
-  extra: { local?: true; placement?: false; baseUrl?: string } = {},
+  extra: {
+    local?: true
+    placement?: false
+    baseUrl?: string
+    foreign?: true
+  } = {},
 ): T {
   src.descriptor = {
     kind: SLIDE_SOURCE_KIND,
@@ -105,7 +125,7 @@ function described<T extends SlideTileSource>(
 export function resolveSlideSource(
   options: OpenSlideOptions = {},
 ): DocumentSourceResolver {
-  return (d, { signal, slide }) => {
+  return (d, { signal, slide, attribution }) => {
     const format = d.params?.format
     if (
       !slide ||
@@ -115,7 +135,14 @@ export function resolveSlideSource(
       !URL_KINDS.includes(format)
     )
       return null
-    const reopen: OpenSlideOptions = { ...options }
+    const reopen: UrlOptions = { ...options }
+    // Any value: a damaged flag must not grant the fetch.
+    if (d.params?.foreign !== undefined) {
+      reopen.foreign = true
+      if (options.fetch) reopen.fetch = plainFetch
+    }
+    // The manifest that credited the image is not read again.
+    if (format === 'iiif') reopen.attribution ??= cleanAttribution(attribution)
     if (d.params?.placement === false)
       reopen.tiff = { ...options.tiff, placement: false }
     const base = d.params?.baseUrl
@@ -140,8 +167,6 @@ function kindOfBytes(b: Uint8Array): SlideKind | null {
   return hasDicm(b) ? 'dicom' : null
 }
 
-// JSON is told apart by what it states first; its context comes near the top.
-const JSON_PROBE = 4096
 const PRECOMPUTED = 'precomputed://'
 
 const kindOfFile = async (file: File) =>
@@ -149,50 +174,67 @@ const kindOfFile = async (file: File) =>
 
 /**
  * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be (`.zarr` or a
- * trailing `/`, `.dzi`, `info.json`, other `.json` but `manifest.json`, TIFF
- * suffixes), else by a 132-byte Range probe through `options.fetch` (its
- * Content-Type for XML/JSON, else magic bytes); JSON, and a `manifest.json`, by
- * its first 4 KB. A file is read by its magic bytes; several files are a DICOM folder
- * (`openSlide` still lists TIFFs among them).
+ * trailing `/`, `.dzi`, TIFF suffixes), else by a 132-byte Range probe through
+ * `options.fetch` (its Content-Type for XML/JSON, else magic bytes); JSON, and
+ * any `.json`, is read whole and named by its content. A file is read by its
+ * magic bytes; several files are a DICOM folder (`openSlide` still lists TIFFs
+ * among them).
  */
 export async function sniffSlide(
   input: string | File | readonly File[],
   options: Pick<OpenSlideOptions, 'fetch' | 'signal'> = {},
 ): Promise<SlideKind> {
+  return (await sniff(input, options)).kind
+}
+
+/** `sniffSlide`, with the document of a URL that held JSON. */
+async function sniff(
+  input: string | File | readonly File[],
+  options: Pick<OpenSlideOptions, 'fetch' | 'signal'>,
+): Promise<{ kind: SlideKind; doc?: unknown }> {
   if (typeof input !== 'string') {
     const files: readonly File[] = input instanceof File ? [input] : input
     const first = files[0]
     if (!first) throw new Error('No files')
-    if (files.length > 1) return 'dicom'
-    return (await kindOfFile(first)) ?? 'dicom' // the index names what it skipped
+    if (files.length > 1) return { kind: 'dicom' }
+    return { kind: (await kindOfFile(first)) ?? 'dicom' } // the index names what it skipped
   }
-  if (input.startsWith(PRECOMPUTED)) return 'precomputed'
+  if (input.startsWith(PRECOMPUTED)) return { kind: 'precomputed' }
   const path = new URL(input, globalThis.location?.href).pathname
-  if (/\.zarr(\/|$)|\/$/i.test(path)) return 'zarr'
-  if (/\.dzi$/i.test(path)) return 'dzi'
-  if (/\/info\.json$/i.test(path)) return 'iiif'
-  // The name both IIIF and hosted slides use.
-  if (/\/manifest\.json$/i.test(path))
-    return kindOfJson((await readHead(input, JSON_PROBE, options)).head)
-  if (/\.json$/i.test(path)) return 'manifest'
+  if (/\.zarr(\/|$)|\/$/i.test(path)) return { kind: 'zarr' }
+  if (/\.dzi$/i.test(path)) return { kind: 'dzi' }
+  if (/\.json$/i.test(path)) return sniffJson(input, options)
   if (/\.(svs|tiff?|btf|bif|scn|avs|ndpi|qptiff|ome\.tiff?)$/i.test(path))
-    return 'tiff'
+    return { kind: 'tiff' }
   const { type, head } = await readHead(input, 132, options)
   const kind = kindOfBytes(head)
-  if (kind) return kind
-  if (/json/i.test(type) || head[0] === 0x7b)
-    return kindOfJson((await readHead(input, JSON_PROBE, options)).head)
-  if (/xml/i.test(type) || head[0] === 0x3c) return 'dzi'
+  if (kind) return { kind }
+  if (/json/i.test(type) || head[0] === 0x7b) return sniffJson(input, options)
+  if (/xml/i.test(type) || head[0] === 0x3c) return { kind: 'dzi' }
   throw new Error(`${input}: not a TIFF, DICOM, DZI, Zarr, IIIF or manifest`)
 }
 
-// A truncated document, so matched as text. A manifest may embed whole image
-// services, so it is tried first. PHP writers escape the slashes.
-function kindOfJson(head: Uint8Array): SlideKind {
-  const text = new TextDecoder().decode(head).replaceAll('\\/', '/')
-  if (/\/\/iiif\.io\/api\/presentation\/[23]\//.test(text))
-    return 'iiif-manifest'
-  return /"https?:\/\/iiif\.io\/api\/image"/.test(text) ? 'iiif' : 'manifest'
+// Read whole: what tells JSON apart may come at its end.
+async function sniffJson(
+  input: string,
+  { fetch, signal }: Pick<OpenSlideOptions, 'fetch' | 'signal'>,
+): Promise<{ kind: SlideKind; doc: unknown }> {
+  const doc = await readJson(input, slideFetch(fetch), signal)
+  const { iiifKind } = await import('./iiifManifest')
+  const kind = iiifKind(doc)
+  if (kind) return { kind, doc }
+  if (Array.isArray((doc as { levels?: unknown } | null)?.levels))
+    return { kind: 'manifest', doc }
+  throw new Error(`${input}: JSON, but neither IIIF nor a slide manifest`)
+}
+
+async function readJson(
+  url: string,
+  fetch: SlideFetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const body = await readOk(await fetch(url, { signal }), `${url}:`)
+  return JSON.parse(new TextDecoder().decode(body))
 }
 
 /** The first `length` bytes of a URL (zeros past its end) and its Content-Type. */
@@ -242,21 +284,21 @@ export async function openSlide(
   options: OpenSlideOptions = {},
 ): Promise<OpenedSlides> {
   if (typeof input === 'string') {
-    const kind = await sniffSlide(input, options)
+    const { kind, doc } = await sniff(input, options)
     // The descriptor keeps the plain URL; its format says Precomputed.
     const url = new URL(
       kind === 'precomputed' ? input.slice(PRECOMPUTED.length) : input,
       globalThis.location?.href,
     ).href
     if (kind === 'iiif-manifest')
-      return { kind, ...(await listIiif(url, options)) }
+      return { kind, ...(await listIiif(url, { ...options, doc })) }
     return {
       kind,
       candidates: [
         {
           kind,
           label: fileName(url),
-          open: (s) => openUrl(kind, url, options, s),
+          open: (s) => openUrl(kind, url, { ...options, doc }, s),
         },
       ],
     }
@@ -329,7 +371,7 @@ const MAX_NESTING = 8
 /** A IIIF manifest's canvases or a collection's members; `above` holds the enclosing collections. */
 async function listIiif(
   url: string,
-  options: OpenSlideOptions,
+  { doc: read, ...options }: UrlOptions,
   s?: AbortSignal,
   above: readonly { url: string; id: unknown }[] = [],
 ): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
@@ -337,13 +379,9 @@ async function listIiif(
     throw new Error(`${url}: over ${MAX_NESTING} nested IIIF collections`)
   const { parseIiifManifest } = await import('./iiifManifest')
   const own = { ...options, fetch: originFetch(options.fetch, url) }
-  const response = await own.fetch(url, {
-    signal: anySignal(options.signal, s),
-  })
   const doc = parseIiifManifest(
-    JSON.parse(
-      new TextDecoder().decode(await readOk(response, 'IIIF manifest')),
-    ),
+    read ?? (await readJson(url, own.fetch, anySignal(options.signal, s))),
+    url,
   )
   const chain = [...above, { url, id: doc.id }]
   const { skipped } = doc
@@ -364,11 +402,20 @@ async function listIiif(
     ...own,
     attribution: options.attribution ?? doc.attribution,
   }
+  // `own.fetch` already refuses these; a reopen has only the image's URL.
+  const foreign = (image: string) =>
+    chain.some((c) => new URL(c.url).origin !== new URL(image).origin)
   for (const image of doc.images)
     candidates.push({
       kind: 'iiif',
       label: image.label,
-      open: (s) => openUrl('iiif', image.url, credited, s),
+      open: (s) =>
+        openUrl(
+          'iiif',
+          image.url,
+          { ...credited, foreign: foreign(image.url) },
+          s,
+        ),
     })
   if (!candidates.length)
     throw new Error(
@@ -443,10 +490,11 @@ function basePath(baseUrl: string, manifestUrl: string): string | undefined {
 async function openUrl(
   kind: SlideKind,
   url: string,
-  options: OpenSlideOptions,
+  options: UrlOptions,
   s?: AbortSignal,
 ): Promise<SlideTileSource> {
   const extra: Parameters<typeof described>[3] = {}
+  if (options.foreign) extra.foreign = true
   if (
     (kind === 'tiff' || kind === 'dicom-tiff') &&
     options.tiff?.placement === false
@@ -469,10 +517,12 @@ async function openSource(
     attribution,
     tiff,
     signal: s0,
-  }: OpenSlideOptions,
+    doc,
+  }: UrlOptions,
   s?: AbortSignal,
 ): Promise<SlideTileSource> {
   const signal = anySignal(s0, s)
+  signal?.throwIfAborted()
   switch (kind) {
     case 'zarr': {
       const { ZarrSlideSource } = await import('./zarr/zarrSlideSource')
@@ -499,17 +549,14 @@ async function openSource(
     }
     case 'iiif': {
       const { IiifImageSource } = await import('./iiifImageSource')
-      return IiifImageSource.fromUrl(url, {
-        fetch: fetchImpl,
-        signal,
-        attribution,
-      })
+      const opts = { fetch: fetchImpl, signal, attribution }
+      return doc
+        ? IiifImageSource.fromInfo(doc, url, opts)
+        : IiifImageSource.fromUrl(url, opts)
     }
     case 'manifest': {
-      const response = await slideFetch(fetchImpl)(url, { signal })
-      const manifest = JSON.parse(
-        new TextDecoder().decode(await readOk(response, 'Slide manifest')),
-      )
+      const manifest = (doc ??
+        (await readJson(url, slideFetch(fetchImpl), signal))) as NVSlideManifest
       // A manifest is untrusted: its own attribution is cleaned too.
       const credit = cleanAttribution(attribution ?? manifest.attribution)
       return new ManifestRangeSource(

@@ -7,6 +7,7 @@ import {
   iiifDocs,
   iiifText,
   isHttp,
+  upgraded,
 } from './iiifImageSource'
 
 interface Entry {
@@ -29,26 +30,57 @@ const typeOf = (d: IiifDoc) => String(d.type ?? d['@type']).replace(/^sc:/, '')
 
 const isImageService = (s: IiifDoc) =>
   /^ImageService[23]$/.test(typeOf(s)) ||
-  /iiif\.io\/api\/image\/[23]\//.test(JSON.stringify(s.profile ?? ''))
+  /iiif\.io\/api\/image\/[23]\//.test(
+    JSON.stringify([s.profile, s['@context']]),
+  )
+
+/** Which IIIF document `json` is, if any; only its own properties count. */
+export function iiifKind(json: unknown): 'iiif' | 'iiif-manifest' | null {
+  const doc = iiifDocs(json)[0] ?? {}
+  if (
+    /^(Manifest|Collection)$/.test(typeOf(doc)) ||
+    /iiif\.io\/api\/presentation\/[23]\//.test(
+      JSON.stringify(doc['@context'] ?? ''),
+    )
+  )
+    return 'iiif-manifest'
+  return doc.protocol === 'http://iiif.io/api/image' || isImageService(doc)
+    ? 'iiif'
+    : null
+}
 
 const needsLogin = (s: IiifDoc) =>
   /\/api\/auth\/|"Auth\w+Service/.test(JSON.stringify(s.service ?? ''))
 
-/** A canvas's images, v3 or v2, less those painted over part of it. */
-const imagesOf = (canvas: IiifDoc): IiifDoc[] =>
-  [
+/** The service of the image that fills a canvas (v3 or v2), else why it has none. */
+function serviceOf(canvas: IiifDoc): IiifDoc | string {
+  const painted = [
     ...iiifDocs(canvas.items).flatMap((page) => iiifDocs(page.items)),
     ...iiifDocs(canvas.images),
   ]
-    .filter(
-      (a) => !/xywh=(?!0,0,)/.test(JSON.stringify(a.target ?? a.on ?? '')),
-    )
-    .flatMap((a) => iiifDocs(a.body ?? a.resource))
+  const whole = painted.filter(
+    (a) => !/xywh=(?!0,0,)/.test(JSON.stringify(a.target ?? a.on ?? '')),
+  )
+  const images = whole.flatMap((a) => iiifDocs(a.body ?? a.resource))
+  const service = images
+    .flatMap((image) => iiifDocs(image.service))
+    .find(isImageService)
+  if (service) return needsLogin(service) ? 'needs a login' : service
+  if (painted.length && !whole.length) return 'its images fill only part of it'
+  return images.some((image) => /Choice$/.test(typeOf(image)))
+    ? 'a choice of images'
+    : 'no IIIF image service'
+}
 
-export function parseIiifManifest(json: unknown): IiifListing {
+/** Lists `json`, read from `docUrl`. */
+export function parseIiifManifest(json: unknown, docUrl: string): IiifListing {
   const doc = iiifDocs(json)[0] ?? {}
+  const urlOf = (d: IiifDoc) => {
+    const id = idOf(d)
+    return isHttp(id) ? upgraded(id, docUrl) : undefined
+  }
   const listing: IiifListing = {
-    id: idOf(doc),
+    id: urlOf(doc),
     attribution: iiifAttribution(doc),
     images: [],
     members: [],
@@ -58,9 +90,9 @@ export function parseIiifManifest(json: unknown): IiifListing {
   if (type === 'Collection') {
     const members = [doc.items, doc.collections, doc.manifests, doc.members]
     for (const m of members.flatMap(iiifDocs)) {
-      const url = idOf(m)
-      const label = iiifText(m.label).join(', ') || String(url)
-      if (/^(Manifest|Collection)$/.test(typeOf(m)) && isHttp(url))
+      const url = urlOf(m)
+      const label = iiifText(m.label).join(', ') || String(idOf(m))
+      if (/^(Manifest|Collection)$/.test(typeOf(m)) && url)
         listing.members.push({ label, url })
       else listing.skipped.push({ label, reason: 'not a manifest' })
     }
@@ -73,18 +105,17 @@ export function parseIiifManifest(json: unknown): IiifListing {
     // Numbered: a book's canvases are often all labelled "-".
     const text = iiifText(canvas.label).join(', ')
     const label = `canvas ${i + 1}${/[\p{L}\p{N}]/u.test(text) ? `: ${text}` : ''}`
-    const service = imagesOf(canvas)
-      .flatMap((image) => iiifDocs(image.service))
-      .find(isImageService)
-    const id = service && idOf(service)
-    if (!isHttp(id))
-      listing.skipped.push({ label, reason: 'no IIIF image service' })
-    else if (needsLogin(service as IiifDoc))
-      listing.skipped.push({ label, reason: 'needs a login' })
-    else
+    const service = serviceOf(canvas)
+    const id = typeof service === 'string' ? undefined : urlOf(service)
+    if (id)
       listing.images.push({
         label,
         url: `${id.replace(/\/+$/, '')}/info.json`,
+      })
+    else
+      listing.skipped.push({
+        label,
+        reason: typeof service === 'string' ? service : 'no IIIF image service',
       })
   }
   return listing

@@ -28,16 +28,15 @@ const view = await createSlideView(canvas, { slide })
   scanner files are read as tiled TIFF.
 - A path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
-- A path ending in `/info.json` is a IIIF image, as many museums and
-  libraries serve.
 - A URL starting `precomputed://` is a Neuroglancer Precomputed image,
   each z slice a focal plane.
-- Any other `.json` is a slide manifest, such as a
+- `.json` is read, and its content says whether it is a IIIF image, a IIIF
+  manifest or collection (as many museums and libraries serve), or a slide
+  manifest, such as a
   [hosted DICOM slide](/packages/nv-ext-tile/dicom/#hosting-a-slide-on-your-own-web-server).
 
-When the URL does not say, or ends in `/manifest.json`, it reads the start of
-the file to find out. This is how a IIIF manifest or collection is
-recognised. A single DICOM file cannot be opened by URL, because a DICOM slide is
+When the URL does not say, it reads the start of the file to find out, and
+all of it when it is JSON. A single DICOM file cannot be opened by URL, because a DICOM slide is
 spread over several files.
 
 ## Opening files from the user's computer

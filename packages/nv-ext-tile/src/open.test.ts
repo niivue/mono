@@ -108,8 +108,6 @@ describe('sniffSlide', () => {
       ['https://h.test/a.ome.zarr/', 'zarr'],
       ['https://h.test/store/', 'zarr'],
       ['https://h.test/a.dzi', 'dzi'],
-      ['https://h.test/m.json?x=1', 'manifest'],
-      ['https://h.test/iiif/x/info.json', 'iiif'],
       ['https://h.test/CMU-1.svs', 'tiff'],
       ['https://h.test/Ventana-1.bif', 'tiff'],
     ]
@@ -117,7 +115,7 @@ describe('sniffSlide', () => {
       expect(await sniffSlide(url, { fetch: noFetch })).toBe(kind as never)
   })
 
-  test('probes an unnamed URL with one bounded Range read through the custom fetch', async () => {
+  test('probes an unnamed URL with one bounded Range read, and reads JSON whole', async () => {
     const seen: (string | null)[] = []
     const reply =
       (
@@ -141,26 +139,33 @@ describe('sniffSlide', () => {
         fetch: reply('{"levels":[]}', 'application/json'),
       }),
     ).toBe('manifest')
-    expect(
-      await sniffSlide('https://h.test/blob', {
-        fetch: reply(
-          '{"@context":["x","http:\\/\\/iiif.io\\/api\\/presentation\\/3\\/context.json"],"items":[{"protocol":"http://iiif.io/api/image"',
-          'application/ld+json',
-        ),
-      }),
-    ).toBe('iiif-manifest')
+    // A whole image service comes before the context that names the document.
+    const late = `{"items":[{"protocol":"http://iiif.io/api/image"}],"pad":"${'x'.repeat(5000)}","@context":["x","http://iiif.io/api/presentation/3/context.json"]}`
+    for (const url of ['https://h.test/blob', 'https://h.test/uuid.json'])
+      expect(
+        await sniffSlide(url, { fetch: reply(late, 'application/ld+json') }),
+      ).toBe('iiif-manifest')
     expect(
       await sniffSlide('https://h.test/s/manifest.json', {
-        fetch: reply('{"protocol" : "http://iiif.io/api/image"'),
+        fetch: reply('{"protocol" : "http://iiif.io/api/image"}'),
       }),
     ).toBe('iiif')
+    await expect(
+      sniffSlide('https://h.test/a.json', { fetch: reply('{"a":1}') }),
+    ).rejects.toThrow('neither IIIF nor a slide manifest')
     expect(
       await sniffSlide('https://h.test/blob', {
         fetch: reply('<Image TileSize="256"/>', 'application/xml'),
       }),
     ).toBe('dzi')
-    const [probe, json] = ['bytes=0-131', 'bytes=0-4095']
-    expect(seen).toEqual([probe, probe, json, probe, json, json, probe])
+    const [probe, json] = ['bytes=0-131', null]
+    expect(seen).toEqual([
+      probe,
+      ...[probe, json],
+      ...[probe, json],
+      ...[json, json, json],
+      probe,
+    ])
     await expect(
       sniffSlide('https://h.test/blob', { fetch: reply('GIF89a') }),
     ).rejects.toThrow('not a TIFF')
@@ -255,10 +260,9 @@ describe('openSlide', () => {
           },
         }),
       )
-    const opened = await openSlide('https://h.test/s/m.json', { fetch })
-    await expect(opened.candidates[0]?.open()).rejects.toThrow(
-      `Reply over ${64 * 1024 * 1024} bytes`,
-    )
+    await expect(
+      openSlide('https://h.test/s/m.json', { fetch }),
+    ).rejects.toThrow(`Reply over ${64 * 1024 * 1024} bytes`)
     expect(pulled).toBeLessThanOrEqual(66)
   })
 
@@ -304,7 +308,7 @@ describe('openSlide', () => {
       ])
     const tick = () => new Promise((r) => setTimeout(r, 0))
 
-    test('an aborted open rejects though the manifest arrives', async () => {
+    test('an aborted open rejects though the manifest is read', async () => {
       const fetch: SlideFetch = async () => Response.json(manifest)
       const opened = await openSlide('https://h.test/s/m.json', { fetch })
       expect(
@@ -318,9 +322,9 @@ describe('openSlide', () => {
         url.endsWith('.json')
           ? reply.response
           : new Response(null, { status: 404 })
-      const opened = await openSlide('https://h.test/s/m.json', { fetch })
       const ac = new AbortController()
-      const pending = opened.candidates[0]?.open(ac.signal)
+      const { signal } = ac
+      const pending = openSlide('https://h.test/s/m.json', { fetch, signal })
       await tick()
       ac.abort()
       expect(await settled(pending)).toBe('AbortError')
@@ -330,9 +334,9 @@ describe('openSlide', () => {
     test('a reply after the abort is refused and its body cancelled', async () => {
       let release = (_: Response) => {}
       const fetch: SlideFetch = () => new Promise((r) => (release = r))
-      const opened = await openSlide('https://h.test/s/m.json', { fetch })
       const ac = new AbortController()
-      const pending = opened.candidates[0]?.open(ac.signal)
+      const { signal } = ac
+      const pending = openSlide('https://h.test/s/m.json', { fetch, signal })
       await tick()
       ac.abort()
       const late = endless()

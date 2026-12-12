@@ -37,6 +37,10 @@ async function heldTo(
   })
 }
 
+/** A read without the caller's fetch or any credentials. */
+export const plainFetch: SlideFetch = (url, init) =>
+  globalThis.fetch(url, { ...init, credentials: 'omit' })
+
 /**
  * `slideFetch(f)` for `url`'s origin. `f` may add credentials, so what an
  * untrusted document there names on another origin gets a plain fetch.
@@ -49,9 +53,7 @@ export function originFetch(
   if (!f) return own
   const { origin } = new URL(url)
   return (u, init) =>
-    new URL(u).origin === origin
-      ? own(u, init)
-      : globalThis.fetch(u, { ...init, credentials: 'omit' })
+    new URL(u).origin === origin ? own(u, init) : plainFetch(u, init)
 }
 
 /** Aborts when any given signal does; undefined when none is given. */

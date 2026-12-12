@@ -21,8 +21,9 @@ export default defineConfig({
   redirects: {
     '/guide/react': `${base}packages/nv-react/`,
     '/guide/extensions': `${base}packages/`,
-    // The slides demo moved from niivue's examples to demo-ext-tile.
-    '/gallery/slides': `${base}gallery/demo-ext-tile-slides/`,
+    // The slides demo became demo-ext-tile's main page.
+    '/gallery/slides': `${base}gallery/demo-ext-tile/`,
+    '/gallery/demo-ext-tile-slides': `${base}gallery/demo-ext-tile/`,
   },
   markdown: {
     processor: satteri({

@@ -415,6 +415,32 @@ async function check(backend) {
     const got = await drag(tool)
     if (got !== want) fail(`${tool} drag: ${got}, not ${want}`)
   }
+  // A second finger on a fill's first: a pinch, not a fill.
+  await page.selectOption('#toolSelect', 'paint:bucket')
+  const pinched = await page.evaluate(
+    async ([x, y]) => {
+      const canvas = document.getElementById('canvas')
+      canvas.setPointerCapture = () => {} // refuses these synthetic pointers
+      const send = (type, pointerId) =>
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId,
+            isPrimary: pointerId === 11,
+            pointerType: 'touch',
+            clientX: x + pointerId,
+            clientY: y,
+            bubbles: true,
+          }),
+        )
+      for (const type of ['pointerdown', 'pointerup'])
+        for (const id of [11, 12]) send(type, id)
+      delete canvas.setPointerCapture
+      await new Promise((r) => setTimeout(r, 150))
+      return !document.getElementById('undo').disabled
+    },
+    [cx, cy],
+  )
+  if (pinched) fail('a pinch filled the slide')
   await page.keyboard.press('Escape')
   if ((await page.inputValue('#toolSelect')) !== 'nav:3')
     fail('Escape did not return to panning')
@@ -448,7 +474,12 @@ async function check(backend) {
       (s) => nvBench.slide().viewport.scale !== s,
       before,
     )
-    await compareAs('single')
+    // Compare is off again, and painting back.
+    if (
+      (await page.inputValue('#compare')) !== 'single' ||
+      (await page.locator('#toolSelect [label=Paint]').isDisabled())
+    )
+      fail(`${mode}: a failed compare stays on`)
     await page.evaluate(() => fetch('/fail-store?off'))
   }
 

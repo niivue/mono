@@ -379,7 +379,15 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     console.error(err)
     return null
   })
-  if (!second) return hide()
+  // This attempt failed, not a newer one: Compare goes back to off.
+  const giveUp = (err?: unknown): void => {
+    hide()
+    if (id !== compareCount) return
+    compareSelect.value = 'single'
+    tools.setComparing(false)
+    say(`Compare view: ${err ? message(err) : 'it could not start'}`)
+  }
+  if (!second) return giveUp()
   // A failed WebGPU start can hand back a fresh canvas.
   compareCanvas = second.canvas
   if (id !== compareCount) {
@@ -395,11 +403,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     if (id !== compareCount) throw new Error('superseded')
   } catch (err) {
     second.destroy()
-    if (id === compareCount) {
-      console.error(err)
-      say(`Compare view: ${message(err)}`)
-    }
-    return hide()
+    return giveUp(err)
   }
   const unlink =
     mode === 'lens'
@@ -408,6 +412,9 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
   main.dataset.compare = mode
   compareCanvas.hidden = false
   second.requestRender()
+  // An earlier attempt's error, now out of date.
+  if (status.textContent?.startsWith('Compare view:'))
+    say(indexNote, skippedNote)
   const removePanel = attachSlideChannelPanel(second, compareChannels)
   compare = {
     view: second,

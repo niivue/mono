@@ -20,7 +20,8 @@ import {
 import { attachSlideMagnifier } from '@niivue/niivue/uikit'
 
 const MAX_RASTER = 1536 // the paint raster's long side
-const MAX_PAINT_UNDO = 10 // SlideDrawing's undo wraps round past this many
+const MAX_PAINT_UNDO = 10 // the snapshots SlideDrawing keeps
+const TAP_SLOP = 5 // CSS px a click or tap may wander
 const PAINT_OPACITY = 0.85
 const MEASURE_COLOR = '#ff0000' // as the view draws them
 
@@ -44,8 +45,12 @@ const HINTS: Record<string, string> = {
 }
 
 type Point = [number, number]
-// `points` are raster pixels, or slide pixels for an outline.
-type Stroke = { pointerId: number; tool: string; points: Point[] }
+type Stroke = {
+  pointerId: number
+  tool: string
+  points: Point[] // raster pixels, or slide pixels for an outline
+  tap: PointerEvent | null // bucket and wand: the press, applied on release
+}
 
 /** Wires the gesture menu and its buttons to `view`; `panes` adds a compare view's. */
 export function attachTools(view: SlideView, panes: () => SlideView[]) {
@@ -67,8 +72,6 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
   const history: (() => boolean)[] = []
   const vector = new SlideVectorLayer()
   let drawing: SlideDrawing | null = null // made on the first stroke
-  let strokes = 0
-  let mostStrokes = 0
   let stroke: Stroke | null = null
   // The raster as drawn, rebuilt when the drawing's version moves on.
   const raster = document.createElement('canvas')
@@ -159,15 +162,13 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     const scale = Math.min(1, MAX_RASTER / Math.max(width, height))
     return new SlideDrawing(width * scale, height * scale)
   }
+  const undoPaint = (): boolean => drawing?.undo() ?? false
   function beginPaint(on: SlideDrawing): void {
     on.beginStroke()
-    const n = ++strokes
-    mostStrokes = Math.max(mostStrokes, n)
-    history.push(() => {
-      if (mostStrokes - n >= MAX_PAINT_UNDO) return false
-      strokes = n - 1
-      return on.undo()
-    })
+    history.push(undoPaint)
+    // The new snapshot overwrote the oldest one.
+    if (history.filter((step) => step === undoPaint).length > MAX_PAINT_UNDO)
+      history.splice(history.indexOf(undoPaint), 1)
   }
   // The wand's colours: the most detailed level that fits the raster, from the
   // tiles loaded so far (missing ones are requested, so a later click is sharper).
@@ -184,7 +185,23 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     cx.drawImage(bitmap, 0, 0, c.width, c.height)
     return cx.getImageData(0, 0, c.width, c.height).data
   }
+  function fillAt(e: PointerEvent, isWand: boolean): void {
+    const p = drawing && rasterPoint(e, drawing)
+    if (!drawing || !p) return
+    const ref = isWand ? wandReference(drawing) : null
+    if (isWand && !ref) return
+    beginPaint(drawing)
+    const value = Number(label.value)
+    if (ref) drawing.magicWand(ref, ...p, Number(tolerance.value), value, true)
+    else drawing.bucketFill(...p, value, true)
+  }
   function extendStroke(s: Stroke, e: PointerEvent): void {
+    if (s.tap) {
+      const { clientX, clientY } = s.tap
+      if (Math.hypot(e.clientX - clientX, e.clientY - clientY) > TAP_SLOP)
+        endStroke(false)
+      return
+    }
     if (s.tool === 'outline') {
       const p = slidePoint(e)
       if (p) s.points.push(p)
@@ -207,7 +224,9 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     const s = stroke
     stroke = null
     if (!s) return
-    if (s.tool === 'outline') {
+    if (s.tap) {
+      if (isCommitted) fillAt(s.tap, s.tool === 'wand')
+    } else if (s.tool === 'outline') {
       if (isCommitted && vector.addPolygon(s.points, labelColor()))
         history.push(() => vector.removeLast())
     } else if (!isCommitted) {
@@ -222,21 +241,11 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     const { slide } = view
     if (kind !== 'paint' || !name || !slide || e.button !== 0) return
     // A second finger: the controller pinches.
-    if (stroke) return endStroke(false)
+    if (stroke) endStroke(false)
+    if (!e.isPrimary) return
     if (name !== 'outline') drawing ??= makeDrawing(slide.manifest)
-    if (drawing && (name === 'bucket' || name === 'wand')) {
-      const p = rasterPoint(e, drawing)
-      const ref = p && name === 'wand' ? wandReference(drawing) : null
-      if (!p || (name === 'wand' && !ref)) return
-      beginPaint(drawing)
-      const value = Number(label.value)
-      if (ref)
-        drawing.magicWand(ref, ...p, Number(tolerance.value), value, true)
-      else drawing.bucketFill(...p, value, true)
-      view.requestRender()
-      return
-    }
-    stroke = { pointerId: e.pointerId, tool: name, points: [] }
+    const tap = name === 'bucket' || name === 'wand' ? e : null
+    stroke = { pointerId: e.pointerId, tool: name, points: [], tap }
     extendStroke(stroke, e)
   })
   canvas.addEventListener('pointermove', (e) => {
@@ -327,7 +336,7 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     vector.clear()
     drawing = null
     rasterVersion = -1
-    history.length = strokes = mostStrokes = 0
+    history.length = 0
     view.requestRender()
   }
   el('clear').addEventListener('click', clear)

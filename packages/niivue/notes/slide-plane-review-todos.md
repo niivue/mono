@@ -129,9 +129,9 @@ Nothing remaining is blocking.
 
 - [x] Hamamatsu-2 does not load. **Handled (won't-fix now, documented).** Its instances are JPEG **TILED_FULL** (not a
   tiling issue), but `dicom-parser` throws `buffer overrun` parsing them — before
-  the pixel data element — so `scripts/fetch-openslide-dicom.ts` (since removed) could not build a
-  byte-range manifest. Fixed: the script now builds manifests with nv-ext-tile's
-  DICOM-WSI indexer, which reads Hamamatsu-2 (and TILED_SPARSE archives).
+  the pixel data element — so a byte-range manifest could not be built with it. Fixed:
+  manifests are built with nv-ext-tile's DICOM-WSI indexer
+  (`scripts/build-manifest.ts`), which reads Hamamatsu-2 (and TILED_SPARSE archives).
 
 ## SVG export
 

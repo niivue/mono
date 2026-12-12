@@ -149,5 +149,5 @@ This is not hypothetical. Issue #176 proposed removing five exports on the
 finding that they had no consumers. Every one of the five had a consumer:
 `NVWorker` in `nv-ext-drawing` and `nv-ext-image-processing`, `slice2DToMM` in
 `nv-ohif`, `nii2volume` in an e2e spec and a demo bundle, and the two drawing
-helpers in `examples/slides.js`. The search that missed them used a
+helpers in `examples/slides.js` (now `apps/demo-ext-tile/src/slides.js`). The search that missed them used a
 hand-remembered package list and a niivue-scoped gate.

@@ -108,12 +108,6 @@ export const group = (label: string, options: HTMLOptionElement[]) => {
   g.append(...options)
   return g
 }
-const wellcome = (title: string, work: string): NVSlideAttribution => ({
-  title,
-  url: `https://wellcomecollection.org/works/${work}`,
-  license: 'PDM 1.0',
-  credit: 'Wellcome Collection',
-})
 // 2D OME-Zarr stores mirrored on Hugging Face (pinned commit); credits are
 // read from each store's `attribution` attribute.
 const ZARR =
@@ -206,24 +200,39 @@ export const sourceGroups = [
     ),
     credited(
       new Option(
-        'Wellcome, Vesalius, Fabrica 1555, book cover (5169 x 7488)',
-        'https://iiif.wellcomecollection.org/image/L0083833/info.json',
+        'Wellcome, anatomy engraving 1679 (7456 x 5628)',
+        'https://iiif.wellcomecollection.org/image/b16478009_647800i.JP2/info.json',
       ),
-      wellcome('Vesalius, De humani corporis fabrica (1555)', 'z3mehd8w'),
+      {
+        title: 'Blanchin after Dumoulin, Anatomy of the human body (1679)',
+        url: 'https://wellcomecollection.org/works/s5m9uefq',
+        license: 'CC BY 4.0',
+        credit: 'Wellcome Collection',
+      },
     ),
     credited(
       new Option(
-        'Wellcome, Vesalius, Epitome 1543 (manifest, 55 canvases)',
-        'https://iiif.wellcomecollection.org/presentation/v3/b33544189',
+        'Wellcome, Vesalius brain plate (4314 x 6584)',
+        'https://iiif.wellcomecollection.org/image/L0061046/info.json',
       ),
-      wellcome('Vesalius, Epitome (1543)', 'g6b6smge'),
+      {
+        title: 'Vesalius, De humani corporis fabrica (1555), brain',
+        url: 'https://wellcomecollection.org/works/mv74d54w',
+        license: 'PDM 1.0',
+        credit: 'Wellcome Collection',
+      },
     ),
     credited(
       new Option(
-        'Wellcome, Vesalius, Fabrica 1552 (collection, 2 volumes)',
+        'Wellcome, Vesalius whole book (2 volumes, 1552)',
         'https://iiif.wellcomecollection.org/presentation/v3/b12821548',
       ),
-      wellcome('Vesalius, De humani corporis fabrica (1552)', 'r6xdjbhr'),
+      {
+        title: 'Vesalius, De humani corporis fabrica (1552)',
+        url: 'https://wellcomecollection.org/works/r6xdjbhr',
+        license: 'PDM 1.0',
+        credit: 'Wellcome Collection',
+      },
     ),
   ]),
   // Neuroglancer Precomputed: each scale a level, each z slice a plane.

@@ -70,34 +70,29 @@ export function typedVoxels<T extends EmVoxels>(
   return new Type(copy, 0, count)
 }
 
-/**
- * An origin-centred affine with row 0 at the top, for images stored like
- * text. Sections turn with the rows, so the structure is rotated and not
- * mirrored; core places TIFF and PNG the same way.
- */
-export function uprightAffine(dims: Vec3, spacing: Vec3): number[][] {
-  return [1, -1, -1].map((sign, axis) => {
-    const row = [0, 0, 0, (-sign * (dims[axis] - 1) * spacing[axis]) / 2]
-    row[axis] = sign * spacing[axis]
-    return row
-  })
-}
+const HEADER_BYTES = 352
 
-/** The image as NIfTI-1 bytes, which every NiiVue volume path reads. */
-export function emImageToNifti(image: EmImage): ArrayBuffer {
-  const { dims, frames, spacingUm, affine, voxels } = image
-  const headerBytes = 352
-  const out = new ArrayBuffer(headerBytes + voxels.byteLength)
-  const h = new DataView(out)
+/**
+ * A NIfTI-1 file for `image`, its voxels still zero, and those voxels as bytes
+ * to fill in.
+ */
+export function emptyNifti(
+  image: Omit<EmImage, 'voxels' | 'isCalibrated'>,
+  bytesPerVoxel: number,
+): { file: ArrayBuffer; voxelBytes: Uint8Array } {
+  const { dims, frames, spacingUm, affine } = image
+  const voxelBytes = dims[0] * dims[1] * dims[2] * bytesPerVoxel
+  const file = new ArrayBuffer(HEADER_BYTES + voxelBytes)
+  const h = new DataView(file)
   const le = true
   const shape = frames ? [4, dims[0], dims[1], 1, frames] : [3, ...dims, 1]
   h.setInt32(0, 348, le)
   for (let i = 0; i < 8; i++) h.setInt16(40 + i * 2, shape[i] ?? 1, le)
   h.setInt16(70, image.datatypeCode, le)
-  h.setInt16(72, voxels.BYTES_PER_ELEMENT * 8, le)
+  h.setInt16(72, bytesPerVoxel * 8, le)
   const pixDims = [1, ...spacingUm, 1]
   for (let i = 0; i < 5; i++) h.setFloat32(76 + i * 4, pixDims[i], le)
-  h.setFloat32(108, headerBytes, le)
+  h.setFloat32(108, HEADER_BYTES, le)
   h.setFloat32(112, image.slope ?? 1, le)
   h.setFloat32(116, image.intercept ?? 0, le)
   h.setUint8(123, 3) // micrometres
@@ -106,12 +101,23 @@ export function emImageToNifti(image: EmImage): ArrayBuffer {
     h.setFloat32(128, image.calMin, le)
   }
   h.setInt16(254, 1, le) // sform: scanner
-  affine.flat().forEach((v, i) => {
-    h.setFloat32(280 + i * 4, v, le)
-  })
-  new Uint8Array(out, 344, 4).set([110, 43, 49, 0]) // "n+1"
-  new Uint8Array(out, headerBytes).set(
-    new Uint8Array(voxels.buffer, voxels.byteOffset, voxels.byteLength),
-  )
-  return out
+  affine
+    .slice(0, 3)
+    .flat()
+    .forEach((v, i) => {
+      h.setFloat32(280 + i * 4, v, le)
+    })
+  new Uint8Array(file, 344, 4).set([110, 43, 49, 0]) // "n+1"
+  return { file, voxelBytes: new Uint8Array(file, HEADER_BYTES) }
+}
+
+/** A voxel array as bytes, uncopied. */
+export const asBytes = (v: ArrayBufferView): Uint8Array =>
+  new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+
+/** The image as NIfTI-1 bytes, which every NiiVue volume path reads. */
+export function emImageToNifti(image: EmImage): ArrayBuffer {
+  const { file, voxelBytes } = emptyNifti(image, image.voxels.BYTES_PER_ELEMENT)
+  voxelBytes.set(asBytes(image.voxels))
+  return file
 }

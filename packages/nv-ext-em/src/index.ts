@@ -12,6 +12,7 @@ import { inflateMrc, isMrcImageStack, type MrcKind, readMrc } from './mrc'
 export { dmImageCount, readDm } from './dm'
 export { type EmImage, type EmVoxels, emImageToNifti } from './emImage'
 export { inflateMrc, type MrcKind, readMrc } from './mrc'
+export { naturalOrder, type StackOptions, stackSlices } from './stack'
 
 type Converter = (buffer: ArrayBuffer) => Promise<ArrayBuffer>
 

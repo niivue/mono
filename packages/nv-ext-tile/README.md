@@ -9,7 +9,7 @@ Tiled and chunked image formats for NiiVue (slides and streamed volumes), one su
 
 Documentation: https://niivue.github.io/mono/docs/packages/nv-ext-tile/
 
-Replaces `@niivue/nv-ext-wsi` and `@niivue/nv-ext-tiff`, and core's OME-Zarr and Deep Zoom exports; the APIs are unchanged, only the import paths differ.
+Replaces `@niivue/nv-ext-wsi` and `@niivue/nv-ext-tiff`, and core's OME-Zarr and Deep Zoom exports; the import paths differ, and the migration notes below list the API changes.
 
 ## Installation
 

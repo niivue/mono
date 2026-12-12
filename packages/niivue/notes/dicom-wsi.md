@@ -113,7 +113,7 @@ by the same dcm2niix pool. Samples are 8-16-bit unsigned; manifests carry DICOM 
   the controller's `setSlideChannel` (read back with `slideChannels`); `color_management`
   toggles the ICC table through `setSlideColorManagement` (read back with
   `slideColorManagement`).
-- The slides demo shows a `calMin,calMax` field for monochrome slides; in OHIF,
+- demo-ext-tile's channel panel sets the window of monochrome slides; in OHIF,
   `niivueSetWindowLevel` sets it.
 
 **Uncompressed (native) tiles.** Explicit VR Little Endian levels of unsigned 8-bit or

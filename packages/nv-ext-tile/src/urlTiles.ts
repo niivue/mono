@@ -13,6 +13,7 @@ import { readOk } from './rangeFetch'
 
 /** The largest tile side a descriptor may state: it sizes a decoded buffer. */
 export const MAX_TILE = 8192
+export const MAX_SIDE = 2 ** 31 - 1
 
 /**
  * Levels, finest first, of a `width x height` image at each of `downsamples`

@@ -7,7 +7,7 @@ import type {
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
 import { originFetch, readJson } from './rangeFetch'
-import { gridLevels, MAX_TILE, UrlTileSource } from './urlTiles'
+import { gridLevels, MAX_SIDE, MAX_TILE, UrlTileSource } from './urlTiles'
 
 /** A JSON object of unknown shape: IIIF documents are untrusted. */
 export type IiifDoc = { readonly [key: string]: unknown }
@@ -79,7 +79,6 @@ export interface IiifImageOptions {
   attribution?: NVSlideAttribution
 }
 
-const MAX_SIDE = 2 ** 31 - 1
 const MAX_LEVELS = 32
 
 // Levels 1 and 2 serve any region at any size, so they need declare no tiles.

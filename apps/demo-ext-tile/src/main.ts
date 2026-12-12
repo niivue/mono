@@ -502,10 +502,9 @@ async function enter(
 ): Promise<SlideCandidate> {
   let c = candidate
   while (c.list) {
-    const path = [...above, indexed] // before the wait: Back changes them
     const inner = await c.list(signal)
     signal.throwIfAborted()
-    above = path
+    above = [...above, indexed]
     const at = inner[0]?.list || !inner[page - 1] ? 0 : page - 1
     listSeries(inner, at)
     c = inner[at] as SlideCandidate
@@ -625,6 +624,14 @@ levelSelect.addEventListener('change', () => {
 })
 slideSelect.addEventListener('change', () => {
   if (slideSelect.value === 'back') {
+    if (opening) {
+      // Back gives up on what is still loading.
+      openCount++
+      opening.abort()
+      opening = null
+      restoreMenu()
+      say(indexNote, skippedNote)
+    }
     const list = above.at(-1) ?? []
     above = above.slice(0, -1)
     return listSeries(list, -1) // the slide stays until one is picked

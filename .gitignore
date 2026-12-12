@@ -50,6 +50,7 @@ apps/demo-ext-save-html/public/niivue-standalone.js
 # downloaded by apps/demo-ext-tile/scripts/fetch-omezarr.ts.
 apps/demo-ext-tile/public/omezarr/*.ome.zarr/
 apps/demo-ext-tile/public/range-poc/
+apps/demo-ext-tile/public/tile-range-poc/
 
 # DICOM-WSI fixtures for the slides.html tile viewer. Hundreds of MB per series,
 # downloaded + manifest-generated on demand by scripts/fetch-dicom-wsi.ts.

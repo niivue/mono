@@ -148,6 +148,20 @@
         background: var(--amber);
         border-color: var(--amber);
       }
+      .credit {
+        position: absolute;
+        top: 8px;
+        right: 12px;
+        max-width: calc(100% - 470px);
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--muted);
+        font-size: 0.72rem;
+      }
+      .credit a {
+        color: var(--cyan);
+      }
       body.hud-off .hud,
       body.hud-off .range-log {
         /* opacity, not visibility, so scripts can still read the HUD innerText */
@@ -161,20 +175,8 @@
       <h1>Tile Viewer</h1>
       <span class="control">
         <label for="source">Source</label>
-        <select id="source">
-          <option value="synthetic">synthetic pyramid</option>
-          <option value="dicom-wsi" selected>DICOM-WSI (range)</option>
-          <option value="openslide-3dhistech-1">OpenSlide 3DHISTECH-1 (DICOM)</option>
-          <option value="openslide-jp2k-33003-1">OpenSlide JP2K-33003-1 (DICOM, JPEG 2000)</option>
-          <option value="mono12-jls">Monochrome 12-bit (DICOM, JPEG-LS)</option>
-          <option value="mono8-jls-m1">Monochrome 8-bit MONOCHROME1 (DICOM, JPEG-LS near-lossless)</option>
-          <option value="openslide-3dhistech-2">OpenSlide 3DHISTECH-2 (DICOM, sparse, split level 0)</option>
-          <option value="openslide-leica-4">OpenSlide Leica-4 (DICOM, TILED_SPARSE)</option>
-          <option value="openslide-hamamatsu-2">OpenSlide Hamamatsu-2 (DICOM, extended offset table)</option>
-          <option value="openslide-jp2k-rct">OpenSlide CMU-1 JP2K RCT (DICOM, JPEG 2000 reversible colour)</option>
-          <option value="dzi-highsmith">OpenSeadragon highsmith (DZI, web)</option>
-        </select>
-        <a href="./index.html" title="TIFF/SVS slides: the tile extension demo">TIFF/SVS</a>
+        <select id="source"></select>
+        <a href="./index.html" title="The format browser: compare, channels, local files">Viewer</a>
       </span>
       <span class="control">
         <label for="levelMode">Level</label>
@@ -270,6 +272,7 @@
       ></canvas>
       <div id="hud" class="hud" aria-live="polite"></div>
       <div id="rangeLog" class="range-log" aria-hidden="true"></div>
+      <div id="credit" class="credit"></div>
       <div id="fallback" class="fallback" aria-hidden="true"></div>
     </main>
     <script>

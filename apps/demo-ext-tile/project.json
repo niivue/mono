@@ -4,14 +4,14 @@
   "tags": ["type:app", "lang:typescript"],
   "targets": {
     "dev": {
-      "command": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bunx --bun vite --open /index.html",
+      "command": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bunx --bun vite --open /index.html",
       "options": {
         "cwd": "{projectRoot}"
       },
       "dependsOn": ["^build"]
     },
     "build": {
-      "command": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bunx --bun vite build",
+      "command": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bunx --bun vite build",
       "options": {
         "cwd": "{projectRoot}"
       },
@@ -23,6 +23,7 @@
         "{projectRoot}/src/**/*",
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/packages/dev-images/scripts/generate-range-poc-fixture.ts",
+        "{workspaceRoot}/packages/dev-images/scripts/generate-tile-range-poc-fixture.ts",
         "{projectRoot}/public/**/*",
         "{projectRoot}/*.html",
         "{workspaceRoot}/packages/demo-kit/styles/**/*",

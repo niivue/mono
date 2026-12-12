@@ -746,9 +746,13 @@ function showWindowControl(s) {
     s.channels.length === 1 &&
     (level?.photometric?.startsWith('MONOCHROME') ?? false)
   els.windowControl.hidden = !mono
-  if (mono)
-    els.window.value =
-      els.window.defaultValue = `0,${2 ** (level.bitsStored ?? 8) - 1}`
+  if (!mono) return
+  // The window the slide renders with (e.g. OMERO's), else the full bit depth.
+  const { calMin, calMax } = s.channels[0]
+  els.window.value = els.window.defaultValue =
+    Number.isFinite(calMin) && Number.isFinite(calMax)
+      ? `${calMin},${calMax}`
+      : `0,${2 ** (level.bitsStored ?? 8) - 1}`
 }
 
 els.window.addEventListener('change', () => {

@@ -42,6 +42,45 @@ describe('IiifImageSource', () => {
     }
   })
 
+  test('a tile of the whole image asks for the full region', async () => {
+    const tiles = [{ width: 1024, scaleFactors: [1, 2] }]
+    for (const [info, sizes] of [
+      [v2, ['900,', '750,']],
+      [v3, ['900,1000', '750,1000']],
+    ] as const)
+      for (const [width, height, level, size] of [
+        [900, 1000, 0, sizes[0]],
+        [1500, 2000, 1, sizes[1]],
+      ] as const) {
+        const { source, reads } = await open({ ...info, width, height, tiles })
+        const l = source.manifest.levels[level]
+        if (!l?.tiles[0]) throw new Error('no tile')
+        await source.fetchTileBytes(l, l.tiles[0], 'T')
+        expect(reads[1]).toBe(`https://h.test/img/full/${size}/0/default.jpg`)
+      }
+  })
+
+  test('takes the tiles that reach full size, or 512 px ones from a level 1 or 2 server', async () => {
+    const level = 'http://iiif.io/api/image/2/level'
+    const grid = async (change: object) => {
+      const { levels } = (await open({ ...v2, ...change })).source.manifest
+      return [levels.length, levels[0]?.tileWidth]
+    }
+    const several = [{ width: 2048, scaleFactors: [4] }, ...tiles]
+    expect(await grid({ tiles: several })).toEqual([5, 1024])
+    for (const profile of [
+      `${level}1.json`,
+      [`${level}2.json`, {}],
+      { '@id': `${level}2.json` },
+      'level2',
+    ])
+      expect(await grid({ tiles: undefined, profile })).toEqual([6, 512])
+    for (const profile of [`${level}0.json`, 'level0', undefined])
+      await expect(grid({ tiles: undefined, profile })).rejects.toThrow(
+        'the server offers no tiles',
+      )
+  })
+
   test('refuses sizes and scale factors that are missing or unbounded', async () => {
     const bad: [object, string][] = [
       [{ tiles: undefined }, 'no tiles'],

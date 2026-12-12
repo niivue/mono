@@ -19,6 +19,15 @@ export const iiifDocs = (v: unknown): IiifDoc[] =>
 export const isHttp = (v: unknown): v is string =>
   typeof v === 'string' && /^https?:\/\//i.test(v)
 
+/** `url`, over https when `doc`, which names it, is on the same host: browsers block the mix. */
+export function upgraded(url: string, doc: string): string {
+  const { protocol, host } = new URL(doc)
+  return protocol === 'https:' &&
+    url.toLowerCase().startsWith(`http://${host}/`)
+    ? `https${url.slice(4)}`
+    : url
+}
+
 const ENTITIES: Record<string, string> = {
   '&amp;': '&',
   '&lt;': '<',
@@ -73,9 +82,17 @@ const MAX_SIDE = 2 ** 31 - 1
 const MAX_TILE = 8192
 const MAX_LEVELS = 32
 
+// Levels 1 and 2 serve any region at any size, so they need declare no tiles.
+const ANY_REGION =
+  /^(https?:\/\/iiif\.io\/api\/image\/[23]\/(.*\/)?)?level[12](\.json)?$/
+const ANY_TILES: IiifDoc = {
+  width: 512,
+  scaleFactors: Array.from({ length: 23 }, (_, i) => 2 ** i), // to MAX_SIDE
+}
+
 /**
- * A IIIF Image API service (v2 or v3), from its info.json. Its declared tiles
- * are read as JPEG; a service that declares none is refused.
+ * A IIIF Image API service (v2 or v3), from its info.json. Its tiles are read
+ * as JPEG; one that declares none gets 512 px tiles, or is refused at level 0.
  */
 export class IiifImageSource extends UrlTileSource {
   private constructor(
@@ -90,16 +107,28 @@ export class IiifImageSource extends UrlTileSource {
   }
 
   static async fromUrl(
-    infoUrl: string,
-    { fetch, signal, attribution }: IiifImageOptions = {},
+    url: string,
+    options: IiifImageOptions = {},
   ): Promise<IiifImageSource> {
-    const read = originFetch(fetch, infoUrl)
+    const infoUrl = new URL(url, globalThis.location?.href).href
     const body = await readOk(
-      await read(infoUrl, { signal }),
+      await originFetch(options.fetch, infoUrl)(infoUrl, {
+        signal: options.signal,
+      }),
       'IIIF info.json',
       1 << 20,
     )
-    const info = iiifDocs(JSON.parse(new TextDecoder().decode(body)))[0] ?? {}
+    const json = JSON.parse(new TextDecoder().decode(body))
+    return IiifImageSource.fromInfo(json, infoUrl, options)
+  }
+
+  /** `fromUrl` for an info.json already read from `infoUrl` (absolute) and parsed. */
+  static fromInfo(
+    json: unknown,
+    infoUrl: string,
+    { fetch, attribution }: Omit<IiifImageOptions, 'signal'> = {},
+  ): IiifImageSource {
+    const info = iiifDocs(json)[0] ?? {}
     const invalid = (what: string) =>
       new Error(`${infoUrl}: invalid info.json: ${what}`)
     const int = (v: unknown, name: string, max: number): number => {
@@ -113,9 +142,19 @@ export class IiifImageSource extends UrlTileSource {
     if (!isHttp(id)) throw invalid('no http(s) id')
     const width = int(info.width, 'width', MAX_SIDE)
     const height = int(info.height, 'height', MAX_SIDE)
-    const [tile] = iiifDocs(info.tiles)
-    const factors = tile?.scaleFactors
-    if (!tile || !Array.isArray(factors)) throw invalid('it declares no tiles')
+    const tiles = iiifDocs(info.tiles)
+    const profiles = [info.profile].flat()
+    const anyRegion = [
+      ...profiles,
+      ...iiifDocs(profiles).map((p) => p.id ?? p['@id']),
+    ].some((p) => typeof p === 'string' && ANY_REGION.test(p))
+    const tile =
+      tiles.find((t) => [t.scaleFactors].flat().includes(1)) ??
+      tiles[0] ??
+      (anyRegion ? ANY_TILES : undefined)
+    if (!tile) throw new Error(`${infoUrl}: the server offers no tiles`)
+    const factors = tile.scaleFactors
+    if (!Array.isArray(factors)) throw invalid('tiles without scaleFactors')
     if (factors.length > MAX_LEVELS)
       throw invalid(`over ${MAX_LEVELS} scaleFactors`)
     const tileWidth = int(tile.width, 'tile width', MAX_TILE)
@@ -124,7 +163,7 @@ export class IiifImageSource extends UrlTileSource {
       ...new Set(factors.map((s) => int(s, 'scaleFactor', MAX_SIDE))),
     ].sort((a, b) => a - b)
     if (scales[0] !== 1) throw invalid('no full-size tiles')
-    const base = id.replace(/\/+$/, '')
+    const base = upgraded(id, infoUrl).replace(/\/+$/, '')
     return new IiifImageSource(
       {
         id: base,
@@ -145,7 +184,7 @@ export class IiifImageSource extends UrlTileSource {
         ),
         attribution: cleanAttribution(attribution) ?? iiifAttribution(info),
       },
-      read,
+      originFetch(fetch, infoUrl),
       base,
       isV3,
       scales,
@@ -162,8 +201,10 @@ export class IiifImageSource extends UrlTileSource {
     const y = tile.y * tileHeight * s
     const w = Math.min(tileWidth * s, this.manifest.width - x)
     const h = Math.min(tileHeight * s, this.manifest.height - y)
-    // Each version's canonical size, the only one a static (level 0) server has.
+    // Each version's canonical region and size, all a static (level 0) server has.
+    const whole = w === this.manifest.width && h === this.manifest.height
+    const region = whole ? 'full' : `${x},${y},${w},${h}`
     const size = `${tile.width},${this.isV3 ? tile.height : ''}`
-    return `${this.base}/${x},${y},${w},${h}/${size}/0/default.jpg`
+    return `${this.base}/${region}/${size}/0/default.jpg`
   }
 }

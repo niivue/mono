@@ -94,8 +94,8 @@ Hosted v1 manifests carry 1-based tile `frame` numbers (informational) and no lo
 produced RGB, so a `YBR_ICT`/`YBR_RCT` label must not trigger a second conversion
 (OpenSlide 4.0.0 does, and renders those slides magenta). Without MCT, `YBR_FULL[_422]`
 is converted after decoding, with subsampled chroma repeated. NVSlide passes each
-level (and so its `photometric`) to the registered `image/jp2` decoder; `examples/slides.js`
-and nv-ohif use `@niivue/dcm2niix`'s `createFrameDecoder`.
+level (and so its `photometric`) to the registered `image/jp2` decoder; nv-ext-tile's
+`registerDcm2niixDecoders` and nv-ohif use `@niivue/dcm2niix`'s `createFrameDecoder`.
 
 **JPEG-LS and monochrome.** JPEG-LS (`.4.80`/`.4.81`) levels use the `image/jls` codec, decoded
 by the same dcm2niix pool. Samples are 8-16-bit unsigned; manifests carry DICOM `bitsStored`.

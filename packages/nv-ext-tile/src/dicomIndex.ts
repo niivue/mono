@@ -1095,7 +1095,7 @@ const positive = (v: number | undefined): v is number =>
  * Level pixel spacing in mm, [column, row]: the first valid PixelSpacing
  * (row, column) candidate, else ImagedVolumeWidth/Height (mm) over the total
  * pixel matrix. WSI files often carry a [1,1] PixelSpacing placeholder, so it
- * yields to the volume size (as in niivue's scripts/fetch-dicom-wsi.ts), and
+ * yields to the volume size, and
  * without one it is no spacing: 1 mm/px would draw a wrong (metres) scale bar.
  */
 function spacingOf<C>(

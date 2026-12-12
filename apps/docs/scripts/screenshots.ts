@@ -102,7 +102,7 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     return undefined
   },
   // Just the slide: no stats panels, range log or tile grid.
-  slides: async (page) => {
+  'demo-ext-tile-slides': async (page) => {
     await page.click('#hudToggle')
     await page.uncheck('#showGrid')
     return undefined
@@ -151,7 +151,7 @@ const SLOW: Record<string, number> = {
   'cinematic-mr-siam': 10000,
   'cinematic-mr-mni152-tract': 10000,
   // The DICOM-WSI slide streams its tiles from the network.
-  slides: 8000,
+  'demo-ext-tile-slides': 8000,
   'vox-block-pick': 8000,
   'demo-ext-tile-range': 15000,
 }

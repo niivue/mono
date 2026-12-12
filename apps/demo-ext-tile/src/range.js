@@ -179,7 +179,7 @@ const OMEZARR_STORES = {
     defaultWindow: { min: 30, max: 110 },
     renderMode: 'mip',
   },
-  // Default source. A 250 um MPRAGE (sub-01, average of 4; Luesebrink et al.
+  // A 250 um MPRAGE (sub-01, average of 4; Luesebrink et al.
   // 2017, PMID 28291265; Dryad doi:10.5061/dryad.38s74, CC0) brain-extracted
   // (brainchop-mindgrab), meninges and outer CSF removed, cropped, windowed to
   // uint8, levels x1, x1/2, x1/3 (91 MB on data.niivue.com).
@@ -286,6 +286,28 @@ const OMEZARR_STORES = {
     name: 'HOA Human Heart OME-Zarr 0.6 (uint16)',
     levels: [4, 3, 2, 1, 0],
     defaultWindow: { min: 25344, max: 28544 },
+  },
+  // Human Organ Atlas brain LADAF-2021-17 (Walsh et al. 2021,
+  // doi:10.1038/s41592-021-01317-x, CC BY 4.0), the 50.5 um JP2 scan as uint8:
+  // brainchop mindmap mask (outside -> 0), p0.5..p99.99 of brain voxels -> 1..255,
+  // rigid affine from flirt to the 42.4 um store. zstd, levels x1, x2, x4, x9
+  // (x9 fits slices-384). 7.7 GB on data.niivue.com.
+  hoa_brain_50um: {
+    id: 'HOA_brain_LADAF-2021-17_50um_20261211.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'HOA brain 50.5 um OME-Zarr 0.6 (uint8)',
+    levels: [3, 2, 1, 0],
+    defaultWindow: { min: 50, max: 210 },
+  },
+  // Default source. The same store's x4 and x9 levels only (109 MB): its finest
+  // level caps the first view, even on a very large HiDPI window (HiDPI 134 MB,
+  // 1x 11 MB, vs 188 and 11 MB for t1_250um).
+  hoa_brain_202um: {
+    id: 'HOA_brain_LADAF-2021-17_202um_20261211.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'HOA brain 202 um OME-Zarr 0.6 (uint8)',
+    levels: [1, 0],
+    defaultWindow: { min: 50, max: 210 },
   },
   hoa_brain_ladaf202117: {
     id: 'hoa_brain_ladaf202117.ome.zarr',
@@ -662,6 +684,13 @@ function el(id) {
   return node
 }
 
+const hexToRgba = (hex) => [
+  Number.parseInt(hex.slice(1, 3), 16) / 255,
+  Number.parseInt(hex.slice(3, 5), 16) / 255,
+  Number.parseInt(hex.slice(5, 7), 16) / 255,
+  1,
+]
+
 const els = {
   source: el('source'),
   credit: el('credit'),
@@ -670,6 +699,7 @@ const els = {
   layout: el('layout'),
   renderMode: el('renderMode'),
   colormap: el('colormap'),
+  backgroundColor: el('backgroundColor'),
   window: el('window'),
   resetView: el('resetView'),
   yokeZoom: el('yokeZoom'),
@@ -2508,7 +2538,7 @@ async function main() {
   nv = new NiiVue({
     backend,
     isAntiAlias,
-    backgroundColor: [0.02, 0.03, 0.03, 1],
+    backgroundColor: hexToRgba(els.backgroundColor.value),
     isColorbarVisible: true,
     sliceType: SLICE_TYPE.MULTIPLANAR,
     // Always give multiplanar its render tile; AUTO drops it whenever it would
@@ -2566,6 +2596,9 @@ async function main() {
   els.plan.addEventListener('change', applyBudgetPlan)
   els.layout.addEventListener('change', applyLayout)
   els.renderMode.addEventListener('change', applyRenderMode)
+  els.backgroundColor.addEventListener('input', () => {
+    nv.backgroundColor = hexToRgba(els.backgroundColor.value)
+  })
   els.colormap.addEventListener('change', () => {
     void reloadVolume()
   })

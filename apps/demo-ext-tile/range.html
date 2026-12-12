@@ -418,7 +418,9 @@
       <span class="control">
         <label for="source">Source</label>
         <select id="source">
-          <option value="t1_250um" selected>T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
+          <option value="hoa_brain_202um" selected>HOA brain 202 um OME-Zarr 0.6 (uint8)</option>
+          <option value="hoa_brain_50um">HOA brain 50.5 um OME-Zarr 0.6 (uint8)</option>
+          <option value="t1_250um">T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
           <option value="synthetic">synthetic range shard</option>
           <option value="richtmyer_meshkov">richtmyer-meshkov OME-Zarr</option>
           <option value="calyptratus">chameleon OME-Zarr (uint8)</option>
@@ -489,6 +491,10 @@
           <option value="plasma">plasma</option>
           <option value="turbo">turbo</option>
         </select>
+      </span>
+      <span class="control">
+        <label for="backgroundColor">Background</label>
+        <input type="color" id="backgroundColor" value="#050808" />
       </span>
       <span class="control">
         <label for="window">Window</label>

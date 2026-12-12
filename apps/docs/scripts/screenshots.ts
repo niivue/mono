@@ -43,6 +43,26 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#applyBtn') // the options dialog, left at its defaults
     return undefined
   },
+  // The finer of the protein surfaces, which fills the middle of the 3D view.
+  'demo-ext-em': async (page) => {
+    await page.selectOption('#data', 'emd-3061')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('emd_3061.map.gz: surface'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.selectOption('#view', '4')
+    const r = await canvasBox(page)
+    return {
+      x: r.x + r.width / 2 - 200,
+      y: r.y + r.height / 2 - 150,
+      width: 400,
+      height: 300,
+    }
+  },
   // Default is the T1 brain under the stats panel; show a streamed
   // OME-Zarr render with its brick grid instead.
   'demo-ext-tile-range': async (page) => {

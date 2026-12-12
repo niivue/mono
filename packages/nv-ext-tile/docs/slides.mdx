@@ -26,7 +26,9 @@ const view = await createSlideView(canvas, { slide })
 
 - `.svs`, `.tif`, `.tiff`, `.ndpi`, `.scn`, `.bif` and other TIFF-based
   scanner files are read as tiled TIFF.
-- A path ending in `.zarr` or `/` is an OME-Zarr image.
+- `/studies/<uid>/series/<uid>` is a slide on a
+  [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
+- Any other path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
 - A URL starting `precomputed://` is a Neuroglancer Precomputed image,
   each z slice a focal plane.

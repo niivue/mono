@@ -5,6 +5,7 @@ import NiiVue, {
   type SlideFetch,
 } from '@niivue/niivue'
 import { readAssociatedImage } from './dicomAssociated'
+import type { DicomWebWsiSource } from './dicomWebWsiSource'
 import { DicomWsiSource } from './dicomWsiSource'
 import {
   openSlide,
@@ -107,6 +108,7 @@ describe('sniffSlide', () => {
       ['https://h.test/a.zarr', 'zarr'],
       ['https://h.test/a.ome.zarr/', 'zarr'],
       ['https://h.test/store/', 'zarr'],
+      ['https://h.test/rs/studies/1.2/series/3.4/', 'dicomweb'],
       ['https://h.test/a.dzi', 'dzi'],
       ['https://h.test/CMU-1.svs', 'tiff'],
       ['https://h.test/Ventana-1.bif', 'tiff'],
@@ -427,6 +429,33 @@ describe('openSlide', () => {
       resolve(local.descriptor, { signal, streamed: false, slide: true }),
     ).toBeNull()
     local.dispose?.()
+  })
+
+  test('a DICOMweb series lists its planes; a document reopens the one it saved', async () => {
+    const meta = await Bun.file(`${DIR}/planes.json`).json()
+    const url = 'https://h.test/rs/studies/1.2/series/3.4'
+    const urls: string[] = []
+    const fetch: SlideFetch = async (u) => {
+      urls.push(u)
+      return Response.json([{ '00080018': { vr: 'UI', Value: ['9'] } }, meta])
+    }
+    const { kind, candidates, skipped } = await openSlide(url, { fetch })
+    expect(kind).toBe('dicomweb')
+    expect(candidates.length).toBeGreaterThan(1)
+    expect(skipped?.map((k) => k.label)).toEqual(['9'])
+    const plane = async (s: unknown) =>
+      ((await s) as DicomWebWsiSource).slide.focalPlane
+    const opened = await candidates[1]?.open()
+    expect(await plane(opened)).toBe(0) // the file states plane 1 first
+    if (!opened?.descriptor) throw new Error('no descriptor')
+    const resolve = resolveSlideSource({ fetch })
+    const context = {
+      signal: new AbortController().signal,
+      streamed: false,
+      slide: true,
+    }
+    expect(await plane(resolve(opened.descriptor, context))).toBe(0)
+    expect(urls).toEqual([`${url}/metadata`, `${url}/metadata`])
   })
 
   test("a hosted manifest's same-origin baseUrl survives a saved document", async () => {

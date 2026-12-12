@@ -438,6 +438,20 @@ describe('DicomWebWsiSource', () => {
     expect(calls[0]?.headers.Authorization).toBe('Bearer a')
   })
 
+  test('finds bulk ICC data stated relative to the study', async () => {
+    const icc = new Uint8Array([1, 2, 3])
+    serve((url) =>
+      url.includes('/series/') ? new Response('', { status: 403 }) : part(icc),
+    )
+    const s = await DicomWebWsiSource.open(await slideOf('bot'), {
+      seriesUrl: SERIES,
+    })
+    expect(await s.fetchIccProfile()).toEqual(icc)
+    expect(calls[1]?.url).toBe(
+      'https://pacs.test/dicomweb/studies/1.2.3.1/bulk/1.2.3.10/00282000',
+    )
+  })
+
   test('carries a series query to same-origin bulk ICC data only', async () => {
     serve(() => part(new Uint8Array([1])))
     const withBulk = (uri: string) =>

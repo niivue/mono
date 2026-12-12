@@ -301,10 +301,23 @@ export class DicomWebWsiSource implements SlideTileSource {
         throw new Error(`ICC profile of ${data.byteLength} bytes`)
       return data instanceof Uint8Array ? data : new Uint8Array(data)
     }
-    const response = await (sameOrigin ? this.seriesFetch : slideFetch())(url, {
-      headers: { Accept: 'multipart/related; type="application/octet-stream"' },
-      signal: abort,
-    })
+    const read = (u: string) =>
+      (sameOrigin ? this.seriesFetch : slideFetch())(u, {
+        headers: {
+          Accept: 'multipart/related; type="application/octet-stream"',
+        },
+        signal: abort,
+      })
+    let response = await read(url)
+    // Static DICOMweb (OHIF's static-wado) states it relative to the study; a
+    // missing file there is a 403 (S3) or a 404.
+    if (
+      (response.status === 403 || response.status === 404) &&
+      !/^([a-z][a-z\d+.-]*:|\/)/i.test(icc.bulkDataURI)
+    ) {
+      await response.body?.cancel()
+      response = await read(this.bulkUrl(`../../${icc.bulkDataURI}`))
+    }
     return readFirstPart(response, 'ICC profile')
   }
 

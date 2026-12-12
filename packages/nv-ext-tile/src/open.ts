@@ -12,6 +12,7 @@ import {
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
 import type { SlideIndex, SlideIndexSlide } from './dicomIndex'
+import type { DicomJsonSlide } from './dicomJson'
 import {
   anySignal,
   originFetch,
@@ -34,6 +35,8 @@ export type SlideKind =
   | 'iiif-manifest'
   /** A hosted `dicom-wsi-range-v1` (or any byte-range) manifest. */
   | 'manifest'
+  /** A DICOMweb series (`.../studies/{uid}/series/{uid}`), read by WADO-RS. */
+  | 'dicomweb'
   /** `precomputed://<url>`: a Neuroglancer Precomputed image, z slices as planes. */
   | 'precomputed'
 
@@ -69,7 +72,7 @@ export interface OpenedSlides {
   candidates: SlideCandidate[]
   /** DICOM: the index, with skipped files and associated images (read them against the input files). */
   index?: SlideIndex
-  /** IIIF: what the manifest or collection names that cannot be opened. */
+  /** IIIF and DICOMweb: what the document or series names that cannot be opened. */
   skipped?: { label: string; reason: string }[]
 }
 
@@ -78,6 +81,8 @@ interface UrlOptions extends OpenSlideOptions {
   /** The JSON document at the URL, when already read. */
   doc?: unknown
   foreign?: boolean
+  /** DICOMweb: the `slideKey` of the one to open. */
+  slide?: string
 }
 
 /** `VolumeSourceDescriptor.kind` of the slides `openSlide` opens. */
@@ -90,13 +95,15 @@ const URL_KINDS: readonly string[] = [
   'dzi',
   'iiif',
   'manifest',
+  'dicomweb',
   'precomputed',
 ]
 
 // `extra` holds what the reopen cannot recover from the saved manifest: `local`
 // (a file the default resolver cannot reopen; the name lets a host offer it
 // again), a non-default TIFF `placement`, a manifest's custom `baseUrl` (as
-// its path; see `basePath`), and `foreign` (an image that an IIIF manifest on
+// its path; see `basePath`), `slide` (which of a DICOMweb series' slides), and
+// `foreign` (an image that an IIIF manifest on
 // another origin named, so the host's fetch is not for it).
 function described<T extends SlideTileSource>(
   src: T,
@@ -107,6 +114,7 @@ function described<T extends SlideTileSource>(
     placement?: false
     baseUrl?: string
     foreign?: true
+    slide?: string
   } = {},
 ): T {
   src.descriptor = {
@@ -145,6 +153,7 @@ export function resolveSlideSource(
     if (format === 'iiif') reopen.attribution ??= cleanAttribution(attribution)
     if (d.params?.placement === false)
       reopen.tiff = { ...options.tiff, placement: false }
+    if (typeof d.params?.slide === 'string') reopen.slide = d.params.slide
     const base = d.params?.baseUrl
     if (typeof base === 'string') {
       // Untrusted: only a path on the manifest's origin, as saved.
@@ -173,8 +182,8 @@ const kindOfFile = async (file: File) =>
   kindOfBytes(new Uint8Array(await file.slice(0, 132).arrayBuffer()))
 
 /**
- * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be (`.zarr` or a
- * trailing `/`, `.dzi`, TIFF suffixes), else by a 132-byte Range probe through
+ * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be
+ * (`/studies/{uid}/series/{uid}`, `.zarr` or a trailing `/`, `.dzi`, TIFF suffixes), else by a 132-byte Range probe through
  * `options.fetch` (magic bytes, else JSON or XML); JSON, and
  * any `.json`, is read whole and named by its content. A file is read by its
  * magic bytes; several files are a DICOM folder (`openSlide` still lists TIFFs
@@ -201,6 +210,8 @@ async function sniff(
   }
   if (input.startsWith(PRECOMPUTED)) return { kind: 'precomputed' }
   const path = new URL(input, globalThis.location?.href).pathname
+  if (/\/studies\/[\d.]+\/series\/[\d.]+\/?$/.test(path))
+    return { kind: 'dicomweb' }
   if (/\.zarr(\/|$)|\/$/i.test(path)) return { kind: 'zarr' }
   if (/\.dzi$/i.test(path)) return { kind: 'dzi' }
   if (/\.json$/i.test(path)) return sniffJson(input, options)
@@ -263,7 +274,7 @@ const fileName = (url: string) =>
     .pop() || url
 
 /**
- * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF or a hosted manifest),
+ * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, a DICOMweb series or a hosted manifest),
  * or local files: TIFFs and DICOM-WSI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
  * `NVSlide.fromSource`. A DICOM folder lists each optical path and focal plane;
@@ -283,6 +294,8 @@ export async function openSlide(
     ).href
     if (kind === 'iiif-manifest')
       return { kind, ...(await listIiif(url, { ...options, doc })) }
+    if (kind === 'dicomweb')
+      return { kind, ...(await listSeries(url, options)) }
     return {
       kind,
       candidates: [
@@ -415,6 +428,61 @@ async function listIiif(
   return { candidates, skipped }
 }
 
+/** A DICOMweb series' slides, as an index of its files lists them. */
+async function listSeries(
+  url: string,
+  options: OpenSlideOptions,
+): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
+  const doc = await readSeries(url, options.fetch, options.signal)
+  const index = await indexSeries(doc)
+  const skipped = index.skipped.map((k) => ({
+    label: k.file,
+    reason: k.message,
+  }))
+  if (!index.slides.length)
+    throw new Error(
+      `${url}: no tiled DICOM-WSI slide${skipped[0] ? `: ${skipped[0].reason}` : ''}`,
+    )
+  return {
+    candidates: index.slides.map((s) => ({
+      kind: 'dicomweb',
+      label: `${s.container ?? s.series} path ${s.opticalPath} z ${s.focalPlane}`,
+      open: (signal) =>
+        openUrl(
+          'dicomweb',
+          url,
+          { ...options, doc, slide: slideKey(s) },
+          signal,
+        ),
+    })),
+    skipped,
+  }
+}
+
+function readSeries(
+  url: string,
+  fetch?: SlideFetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const metadata = new URL(url)
+  metadata.pathname = `${metadata.pathname.replace(/\/+$/, '')}/metadata`
+  return readJson(metadata.href, slideFetch(fetch), signal)
+}
+
+async function indexSeries(doc: unknown) {
+  if (!Array.isArray(doc)) throw new Error('DICOMweb metadata is not a list')
+  const { indexDicomWsiMetadata } = await import('./dicomJson')
+  return indexDicomWsiMetadata(doc)
+}
+
+/** Names a slide of a series whatever order the server lists its instances in. */
+const slideKey = (s: DicomJsonSlide) =>
+  [
+    s.opticalPath,
+    s.focalPlane,
+    ...(s.levels[0]?.instances ?? []).map((i) => s.instances[i]?.id).sort(),
+  ].join(' ')
+
 function tiffCandidate(file: File, options: OpenSlideOptions): SlideCandidate {
   return {
     kind: 'tiff',
@@ -486,6 +554,7 @@ async function openUrl(
 ): Promise<SlideTileSource> {
   const extra: Parameters<typeof described>[3] = {}
   if (options.foreign) extra.foreign = true
+  if (options.slide !== undefined) extra.slide = options.slide
   if (
     (kind === 'tiff' || kind === 'dicom-tiff') &&
     options.tiff?.placement === false
@@ -509,6 +578,7 @@ async function openSource(
     tiff,
     signal: s0,
     doc,
+    slide: key,
   }: UrlOptions,
   s?: AbortSignal,
 ): Promise<SlideTileSource> {
@@ -544,6 +614,19 @@ async function openSource(
       return doc
         ? IiifImageSource.fromInfo(doc, url, opts)
         : IiifImageSource.fromUrl(url, opts)
+    }
+    case 'dicomweb': {
+      const { slides } = await indexSeries(
+        doc ?? (await readSeries(url, fetchImpl, signal)),
+      )
+      const slide = slides.find((x) => slideKey(x) === key)
+      if (!slide) throw new Error(`${url}: the series has no such slide`)
+      const { DicomWebWsiSource } = await import('./dicomWebWsiSource')
+      return DicomWebWsiSource.open(
+        slide,
+        { seriesUrl: url, fetch: fetchImpl, attribution },
+        signal,
+      )
     }
     case 'manifest': {
       const manifest = (doc ??

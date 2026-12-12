@@ -159,7 +159,39 @@ export const sourceGroups = [
       'Monochrome 8-bit MONOCHROME1 (JPEG-LS near-lossless)',
     ),
   ]),
+  // Read by WADO-RS from OHIF's public demo server. Its credit is TCIA's page
+  // for the collection the slide's metadata names.
+  group('DICOMweb', [
+    credited(
+      new Option(
+        'TCGA-GBM, OHIF server (40001 x 31019)',
+        'https://d14fa38qiwhyfd.cloudfront.net/dicomweb/studies/2.25.103659964951665749659160840573802789777/series/1.3.6.1.4.1.5962.99.1.1131469279.179373488.1637514041823.2.0',
+      ),
+      {
+        title: 'TCGA-GBM, The Cancer Imaging Archive',
+        url: 'https://www.cancerimagingarchive.net/collection/tcga-gbm/',
+        citation:
+          'Scarpace, L., et al. (2016). The Cancer Genome Atlas Glioblastoma Multiforme Collection (TCGA-GBM) (Version 5). The Cancer Imaging Archive. https://doi.org/10.7937/K9/TCIA.2016.RNYFUYE9',
+        license: 'TCIA data usage policy',
+      },
+    ),
+  ]),
   group('OME-Zarr', [
+    // Read from the BioImage Archive itself. Its chunks are 96 planes deep, so
+    // a plane's first view reads 8 MB.
+    credited(
+      new Option(
+        'Kidney biopsy, BioImage Archive (457 planes, EM)',
+        'https://livingobjects.ebi.ac.uk/bioimaging-integrator-data/S-BIAD2606/1d0f88b9-24fa-4339-884e-7117371c7696/2a29112e-1042-49d8-92aa-1fcc015d4a23.ome.zarr',
+      ),
+      {
+        title: 'Human kidney biopsy, volume EM',
+        url: 'https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD2606',
+        citation:
+          'Burrell, A., et al. (2026). A nanopathology pipeline for clinical research across scales using human tissue. BioImage Archive. https://doi.org/10.6019/S-BIAD2606',
+        license: 'CC0',
+      },
+    ),
     zarrOption('webb-cosmic-cliffs', '238 MB, RGB'),
     zarrOption('nasa-moon-lroc-color', '187 MB, RGB'),
     zarrOption('nasa-black-marble-europe', '161 MB, RGB'),

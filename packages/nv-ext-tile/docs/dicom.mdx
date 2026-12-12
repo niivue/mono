@@ -116,7 +116,17 @@ give it.
 
 ## Slides on a DICOMweb server
 
-On a PACS or other DICOMweb server, index the series from its metadata and
+On a PACS or other DICOMweb server, give `openSlide` the series' URL:
+
+```ts
+import { openSlide } from '@niivue/nv-ext-tile/open'
+
+const seriesUrl = 'https://pacs.example.org/dicomweb/studies/1.2.3/series/4.5.6'
+const { candidates } = await openSlide(seriesUrl)
+const slide = NVSlide.fromSource(await candidates[0].open())
+```
+
+To work with the slides yourself, index the series from its metadata and
 read tiles frame by frame:
 
 ```ts

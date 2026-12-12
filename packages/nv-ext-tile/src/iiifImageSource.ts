@@ -65,7 +65,8 @@ export function iiifAttribution(doc: IiifDoc): NVSlideAttribution | undefined {
     license: iiifText(doc.rights ?? doc.license)[0],
     // A provider's label goes on to its postal address.
     credit:
-      iiifText(required?.value ?? doc.attribution).join(', ') ||
+      // Some servers repeat one text per language.
+      [...new Set(iiifText(required?.value ?? doc.attribution))].join(', ') ||
       iiifText(iiifDocs(doc.provider)[0]?.label)[0],
   })
 }

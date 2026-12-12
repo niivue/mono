@@ -125,6 +125,9 @@ export class VolumeRenderer extends VolumeRendererBase<
   // near plane.
   protected readonly clipSpaceZeroToOne = false
   protected override readonly _limitName = 'MAX_3D_TEXTURE_SIZE'
+  // WebGL2 cannot report its allocation limit. Chrome refused a 3D texture
+  // above 1280 MiB on Metal and 1024 MiB on SwiftShader, and drew black.
+  protected override readonly _maxTextureBytes = 2 ** 30
   protected override readonly _backendLabel = 'WebGL'
   private _gl: WebGL2RenderingContext | null = null
   // Generic volume program; chunked draws always use it.

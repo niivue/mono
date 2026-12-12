@@ -164,6 +164,8 @@ export interface StreamEntry<TChunk, TUploader> {
   cubicSafe: boolean
   /** Tracks how this volume's working set travels across its chunk grid. */
   predictor: ChunkTravelPredictor
+  /** Residency budget never set below this: a volume split only by its size. */
+  minBudgetBytes?: number
   /** Chunk indices this frame's working set asked for, across every tile. */
   requestedThisFrame: number[]
   /** Chunks currently on speculative fetch, so a stale guess can be released. */

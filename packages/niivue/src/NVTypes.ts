@@ -868,6 +868,7 @@ export type UIConfig = {
    * every segment falls back to `crosshairColor`.
    */
   crosshairColorPerAxis: number[][]
+  /** Gap at the crosshair's centre in world units, at most a tenth of the scene's longest side. */
   crosshairGap: number
   /**
    * Crosshair thickness in canvas pixels, on 2D slice tiles, on the 3D render

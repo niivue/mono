@@ -24,9 +24,10 @@ export function setChunkBudget(
     manager: { setBudgetBytes(bytes: number): void }
     decoded: { resize(maxBytes: number): void }
     sourceBytesPerVoxel: number
+    minBudgetBytes?: number
   },
   bytes: number,
 ): void {
-  entry.manager.setBudgetBytes(bytes)
+  entry.manager.setBudgetBytes(Math.max(bytes, entry.minBudgetBytes ?? 0))
   entry.decoded.resize(decodedTierBudgetBytes(bytes, entry.sourceBytesPerVoxel))
 }

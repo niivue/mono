@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { NiiDataType } from '@/NVConstants'
 import { centeredAffine, channelVolumeFile } from './channelVolumeFile'
-import { type TiffVolume, tiffVolumeAffine } from './tiffVolume'
 import { spatialUnit, withSpatialUnits } from './utils'
 
 describe('centeredAffine', () => {
@@ -54,23 +53,6 @@ describe('centeredAffine', () => {
       ])
     })
   }
-
-  test('agrees with tiffVolumeAffine so the loaders cannot drift', () => {
-    // tiffLoader.ts relies on these two staying identical: the TIFF path
-    // builds its affine with tiffVolumeAffine, every other channel loader
-    // with centeredAffine.
-    const volume: TiffVolume = {
-      name: 'parity',
-      dims: [5, 3, 2],
-      spacingUm: [0.25, 0.25, 3],
-      datatypeCode: NiiDataType.DT_UINT8,
-      bitsPerVoxel: 8,
-      img: new Uint8Array(5 * 3 * 2),
-    }
-    expect(tiffVolumeAffine(volume).flat()).toEqual(
-      centeredAffine(volume.dims, volume.spacingUm),
-    )
-  })
 })
 
 describe('micrometer units', () => {

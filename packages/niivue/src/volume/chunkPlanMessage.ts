@@ -18,6 +18,8 @@ export function chunkPlanMessage(o: {
   rasDims: Vec3i
   limit: number
   limitName: string
+  /** One texture could not hold it, whatever its sides. */
+  isTooLarge?: boolean
   plan: ChunkPlan
 }): { level: 'warn' | 'info'; text: string } {
   const { plan, limit, rasDims } = o
@@ -74,6 +76,12 @@ export function chunkPlanMessage(o: {
   // RAS dims are the source dims reordered, so they decide and name the axes.
   const axes = ['x', 'y', 'z'].filter((_, a) => rasDims[a] > limit)
   if (axes.length === 0) {
+    if (o.isTooLarge) {
+      return {
+        level: 'warn',
+        text: `${volume} is too large for one 3D texture: tiling it into ${layout}.`,
+      }
+    }
     return {
       level: 'info',
       text: `${volume} fits ${o.limitName} (${limit}), but was given ${layout}.`,

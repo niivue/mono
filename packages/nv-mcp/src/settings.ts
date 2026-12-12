@@ -177,9 +177,11 @@ export const SETTINGS: readonly Setting[] = [
     'The relative size of the compass on each 2D slice, such as 2; 0 hides it.',
     { min: 0 },
   ),
-  num('crosshairGap', 'The gap at the centre of the crosshair, in pixels.', {
-    min: 0,
-  }),
+  num(
+    'crosshairGap',
+    'The gap at the centre of the crosshair, in world units (usually mm); at most a tenth of the scene is used.',
+    { min: 0 },
+  ),
   color('fontColor', 'The colour of the text NiiVue draws.'),
   num('fontMinSize', 'The smallest size text is drawn at, in pixels.', {
     min: 0,

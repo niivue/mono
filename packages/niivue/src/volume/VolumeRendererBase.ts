@@ -36,6 +36,7 @@ import type { RgbaGrid } from '@/view/planeVisibility'
 import { ChunkResidencyManager, type RetiringChunk } from './ChunkResidency'
 import {
   ChunkStreamRenderer,
+  DEFAULT_CHUNK_RESIDENCY_BYTES,
   MAX_CHUNK_UPLOADS_PER_FRAME,
   MAX_CHUNKS_PER_TILE,
   type StreamChunk,
@@ -43,10 +44,15 @@ import {
   type StreamEntry,
 } from './ChunkStreamRenderer'
 import { type ChunkDrawItem, chunkDrawOrder } from './ChunkVisibility'
-import { bytesPerSourceVoxel, residentBytesForChunkDesc } from './chunkBudget'
+import {
+  bytesPerSourceVoxel,
+  estimateChunkedBytes,
+  residentBytesForChunkDesc,
+} from './chunkBudget'
 import {
   type ChunkPlan,
   type ChunkSampleTransform,
+  chunkLimitForBytes,
   chunkSampleTransform,
   chunkVolume,
   dimsDownsample,
@@ -146,6 +152,8 @@ export abstract class VolumeRendererBase<
     | 'MAX_3D_TEXTURE_SIZE'
     | 'maxTextureDimension3D' = 'maxTextureDimension3D'
   protected readonly _backendLabel: string = 'GPU'
+  /** Most bytes one 3D texture may hold, where the backend has such a limit. */
+  protected readonly _maxTextureBytes: number = Infinity
 
   clipPlaneOverlay = false
   renderMode = 0
@@ -316,7 +324,11 @@ export abstract class VolumeRendererBase<
     const rasDims: Vec3i = vol.dimsRAS
       ? [vol.dimsRAS[1], vol.dimsRAS[2], vol.dimsRAS[3]]
       : srcDims
-    const limit = this.maxTextureDimension3D || this.max3D
+    const limit = chunkLimitForBytes(
+      rasDims,
+      this.maxTextureDimension3D || this.max3D,
+      this._maxTextureBytes,
+    )
     const forcedPlan = vol.chunkPlan
     const oversized =
       needsChunking(srcDims, limit) || needsChunking(rasDims, limit)
@@ -454,7 +466,14 @@ export abstract class VolumeRendererBase<
     const rasDims: Vec3i = vol.dimsRAS
       ? [vol.dimsRAS[1], vol.dimsRAS[2], vol.dimsRAS[3]]
       : srcDims
-    const limit = this.maxTextureDimension3D || this.max3D
+    const deviceLimit = this.maxTextureDimension3D || this.max3D
+    const limit = chunkLimitForBytes(
+      rasDims,
+      deviceLimit,
+      this._maxTextureBytes,
+    )
+    const isTooLarge =
+      limit < deviceLimit && !needsChunking(rasDims, deviceLimit)
     let plan =
       basePlan ?? vol.chunkPlan ?? chunkVolume(rasDims, limit, [3, 3, 3])
     if (!basePlan) vol.chunkPlan = plan
@@ -465,7 +484,8 @@ export abstract class VolumeRendererBase<
         name: vol.name,
         datatypeCode: vol.hdr.datatypeCode,
         rasDims,
-        limit,
+        limit: deviceLimit,
+        isTooLarge,
         limitName: this._limitName ?? 'maxTextureDimension3D',
         plan,
       })
@@ -523,6 +543,16 @@ export abstract class VolumeRendererBase<
       return existing
     }
     if (existing) this._evictTexEntry(ctx, cacheKey, existing)
+    // Split only to allocate it: hold every brick, as one texture would,
+    // unless the caller set a budget.
+    let minBudgetBytes = 0
+    if (
+      isTooLarge &&
+      this._chunkResidencyBytes === DEFAULT_CHUNK_RESIDENCY_BYTES
+    ) {
+      const { rgbaBytes, gradientBytes } = estimateChunkedBytes(plan, bpv)
+      minBudgetBytes = rgbaBytes + gradientBytes
+    }
     const decoded = new ByteLru<number, Uint8Array>(
       decodedTierBudgetBytes(budgetBytes, bpv),
     )
@@ -550,13 +580,14 @@ export abstract class VolumeRendererBase<
         predictedCount: 0,
         decoded,
         sourceBytesPerVoxel: bpv,
+        minBudgetBytes,
       },
       plan,
     )
     warnIfCubicUnsafe(vol.name, entry.cubicSafe, this.isCubicInterpolation)
     entry.manager = new ChunkResidencyManager<TChunk>(
       plan.chunks.length,
-      budgetBytes,
+      Math.max(budgetBytes, minBudgetBytes),
       {
         bytesOf: (c) => residentBytesForChunkDesc(c.desc, c.hasGradient),
         destroy: (c) => this._destroyChunk(ctx, c),

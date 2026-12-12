@@ -342,14 +342,25 @@ export async function readTiffVolume(
 }
 
 /**
- * A centred affine for a TIFF volume.
+ * A centred affine for a TIFF volume: the origin-centred grid turned 180
+ * degrees about x, so row 0 is at the top as in an image viewer.
  *
- * Centring on the origin means every channel of one dataset shares a world
- * position regardless of which subset was loaded, matching the Allen loader.
+ * The slice axis turns with the rows; turning rows alone would mirror the
+ * structure. OME-Zarr stores without an orientation are placed the same way.
+ * Centring means every channel of one dataset shares a world position
+ * regardless of which subset was loaded.
  */
-export function tiffVolumeAffine(volume: TiffVolume): number[][] {
+export function tiffVolumeAffine(
+  volume: Pick<TiffVolume, 'dims' | 'spacingUm'>,
+): number[][] {
   const a = centeredAffine(volume.dims, volume.spacingUm)
-  return [a.slice(0, 4), a.slice(4, 8), a.slice(8, 12), a.slice(12, 16)]
+  const turned = (row: number[]) => row.map((v) => 0 - v)
+  return [
+    a.slice(0, 4),
+    turned(a.slice(4, 8)),
+    turned(a.slice(8, 12)),
+    a.slice(12, 16),
+  ]
 }
 
 /** True when the container advertises tiles, which pyramidal slides use. */

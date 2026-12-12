@@ -2,11 +2,8 @@ import { renderCredit } from '@niivue/demo-kit/credit'
 import { el, formatBytes, urlParamSelect } from '@niivue/demo-kit/ui'
 import NiiVue, { type NVSlideAttribution, SHOW_RENDER } from '@niivue/niivue'
 import {
-  emImageToNifti,
-  inflateMrc,
   naturalOrder,
   readDm,
-  readMrc,
   registerEmLoaders,
   stackSlices,
 } from '@niivue/nv-ext-em'
@@ -166,15 +163,7 @@ async function showFile(
   el('surfaceBox').hidden = !map
   surface.checked = false
   if (map) {
-    let sum = 0
-    let squares = 0
-    const voxels = volume.img
-    for (let i = 0; i < voxels.length; i++) {
-      sum += voxels[i]
-      squares += voxels[i] * voxels[i]
-    }
-    const mean = sum / voxels.length
-    const rms = Math.sqrt(squares / voxels.length - mean * mean)
+    const { mean, stdev: rms } = nv.getDescriptives() ?? { mean: 0, stdev: 1 }
     const start = depositorLevel ?? mean + 4 * rms
     level.min = String(mean + rms)
     level.max = String(Math.max(start * 1.5, mean + 12 * rms))
@@ -214,9 +203,7 @@ async function makeSurface(signal: AbortSignal): Promise<string> {
   const source = map
   const at = Number(level.value)
   const tool = await loadNiimath()
-  const nifti = emImageToNifti(
-    readMrc(await inflateMrc(await source.arrayBuffer())),
-  )
+  const nifti = (await nv.saveVolume()) as Uint8Array<ArrayBuffer>
   signal.throwIfAborted()
   // l: 0 keeps every piece, not only the largest; r: 0.25 keeps a quarter of
   // the triangles.

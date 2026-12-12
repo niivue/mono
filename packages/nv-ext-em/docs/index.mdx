@@ -140,7 +140,7 @@ slices, so you can see that it fits.
 
 ## What does not open
 
-- Complex and color images, 4-bit MRC files, and spectra.
+- Complex and color images, 4-bit MRC files, spectra, MRC stacks of volumes, and maps with a skewed unit cell.
 - Images over 32,767 pixels along any axis.
 - A Gatan file with several images opens the first. Read another with
   `readDm(buffer, 1)`, then pass it through `emImageToNifti`.

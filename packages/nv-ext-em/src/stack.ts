@@ -71,7 +71,7 @@ function checkNumbering(names: string[]): void {
 const samePixel = (a: readonly number[], b: readonly number[]): boolean =>
   [0, 1].every((i) => !a[i] || !b[i] || Math.abs(a[i] - b[i]) <= 1e-5 * b[i])
 
-async function decodeSlice(buffer: ArrayBuffer, name: string) {
+async function decodeSlice(buffer: ArrayBuffer) {
   const magic = new DataView(buffer).getUint32(0)
   if (magic === 3 || magic === 4) {
     const image = readDm(buffer)
@@ -81,7 +81,7 @@ async function decodeSlice(buffer: ArrayBuffer, name: string) {
   const source = describeTiff(parseTiff(buffer))
   const tiff = await readTiffVolume(source)
   if (tiff.datatypeCode === NiiDataType.DT_RGBA32)
-    throw new Error(`Slice ${name} is a colour image`)
+    throw new Error('colour images are not supported')
   return {
     dims: tiff.dims,
     datatypeCode: tiff.datatypeCode,
@@ -93,6 +93,9 @@ async function decodeSlice(buffer: ArrayBuffer, name: string) {
   }
 }
 
+const sliceError = (name: string, e: unknown): Error =>
+  new Error(`Slice ${name}: ${e instanceof Error ? e.message : e}`)
+
 async function read(
   url: string,
   { fetch: fetchUrl = fetch, signal }: StackOptions,
@@ -103,9 +106,7 @@ async function read(
     return await response.arrayBuffer()
   } catch (e) {
     signal?.throwIfAborted()
-    throw new Error(
-      `Slice ${nameOf(url)}: ${e instanceof Error ? e.message : e}`,
-    )
+    throw sliceError(nameOf(url), e)
   }
 }
 
@@ -166,7 +167,9 @@ export async function stackSlices(
   const sections: BlobPart[] = []
   let z = 0
   for await (const buffer of readAhead(slices, options)) {
-    const image = await decodeSlice(buffer, names[z])
+    const image = await decodeSlice(buffer).catch((e) => {
+      throw sliceError(names[z], e)
+    })
     if (!first) {
       first = image
       if (image.dims[2] !== 1)

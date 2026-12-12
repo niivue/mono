@@ -27,6 +27,7 @@
         "{projectRoot}/public/**/*",
         "{projectRoot}/*.html",
         "{workspaceRoot}/packages/demo-kit/styles/**/*",
+        "{workspaceRoot}/packages/niivue/public/niivue.css",
         "{workspaceRoot}/packages/demo-kit/src/**/*",
         {
           "env": "VITE_BASE"

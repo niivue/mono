@@ -158,6 +158,10 @@ const syncMinimap = () => {
 }
 minimapToggle.addEventListener('change', syncMinimap)
 syncMinimap()
+const themeSelect = document.getElementById('theme') as HTMLSelectElement
+themeSelect.addEventListener('change', () => {
+  document.documentElement.style.colorScheme = themeSelect.value
+})
 // A press outside the View menu closes it: it covers the view's corner.
 const viewMenu = document.getElementById('viewMenu') as HTMLDetailsElement
 addEventListener('pointerdown', (e) => {

@@ -6,66 +6,70 @@
     <title>NiiVue - whole-slide demo</title>
     <link rel="icon" href="data:," />
     <style>
-      :root { color-scheme: dark; }
-      body { margin: 0; height: 100vh; display: flex; flex-direction: column; font-family: system-ui, sans-serif; background: #1c1c1f; color: #e8e8ea; }
-      header { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 1rem; flex-wrap: wrap; font-size: 0.85rem; }
-      header select { max-width: min(22rem, calc(100vw - 2rem)); }
-      .buttons { display: inline-flex; gap: 0.25rem; }
-      #seriesAt, #wandTol { width: 3.5rem; }
+      @import '@niivue/demo-kit/styles/niivue.css';
+
+      /* A fixed height: the view takes what the bars leave. */
+      body { height: 100%; }
+      header { line-height: 32px; } /* whole pixels, so the canvas below is not resampled */
+      header label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+      header select { min-width: 0; max-width: 19rem; white-space: nowrap; overflow: clip; overflow-clip-margin: content-box; } /* a long name stops before the arrow */
+      #toolSelect { width: 175px; font-weight: 600; } /* fixed: a tool's name must not rewrap the bar */
+      .buttons { display: inline-flex; gap: 4px; }
+      #seriesAt, #wandTol { width: 4rem; }
       /* Keeps its place, so switching tools never rewraps the toolbar. */
       .unused { visibility: hidden; }
       #viewMenu { position: relative; margin-left: auto; }
       #viewMenu summary { cursor: pointer; }
-      #viewMenu .menu { position: absolute; right: 0; z-index: 10; display: grid; gap: 0.4rem; padding: 0.5rem 0.75rem; white-space: nowrap; background: #2a2a2e; border: 1px solid #555; border-radius: 6px; }
-      main { flex: 1; min-height: 0; position: relative; }
+      #viewMenu .menu { position: absolute; right: 0; z-index: 10; display: grid; width: max-content; padding: 4px 10px; background: var(--nv-surface); border: 1px solid var(--nv-border); border-radius: var(--nv-radius); }
+      /* Overlays on the canvas stay dark in either theme. */
+      main { display: block; min-height: 0; color-scheme: dark; }
       main[data-compare='side'] { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+      main.drop { outline: 3px dashed #74d4cf; outline-offset: -3px; }
+      canvas { position: static; touch-action: none; }
+      canvas[hidden] { display: none; }
       main[data-compare='lens'] #canvas2, #paint { position: absolute; inset: 0; }
       #paint { pointer-events: none; }
       main[data-compare='side'] #paint { width: calc(50% - 1px); }
-      #channels2 { position: absolute; bottom: 2.5rem; left: 0.75rem; max-height: 40%; overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); border-radius: 6px; font-size: 0.8rem; }
-      /* Side by side: each channel panel sits over the view it controls. */
-      main[data-compare='side'] #channels, main[data-compare='side'] #channels2 { top: auto; bottom: 2.5rem; left: auto; max-height: calc(100% - 15rem); }
-      main[data-compare='side'] #channels { right: calc(50% + 0.75rem); }
-      main[data-compare='side'] #channels2 { right: 0.75rem; }
-      #channels2 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
-      main.drop { outline: 3px dashed #74d4cf; outline-offset: -3px; }
-      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-      canvas[hidden] { display: none; }
-      #spinner { flex: none; display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: middle; }
-      #spinner[hidden] { display: none; }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { #spinner { animation-duration: 4s; } }
-      #hudBox { position: absolute; top: 0.75rem; left: 0.75rem; box-sizing: border-box; max-width: calc(100% - 1.5rem); overflow: hidden; padding: 0.5rem 0.75rem; background: rgba(5, 8, 8, 0.79); border: 1px solid rgba(116, 212, 207, 0.28); border-radius: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.34); font: 0.72rem/1.5 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+      #hudBox { position: absolute; top: 0.75rem; left: 0.75rem; box-sizing: border-box; max-width: calc(100% - 1.5rem); overflow: hidden; padding: 0.5rem 0.75rem; background: rgba(5, 8, 8, 0.79); border: 1px solid rgba(116, 212, 207, 0.28); border-radius: 6px; font: 0.72rem/1.5 ui-monospace, monospace; white-space: pre; pointer-events: none; }
       #hudBox[hidden], #hudBox:has(#hud:empty) { display: none; }
+      #hud { display: block; }
       #rangeLog { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; margin-top: 0.4rem; }
       #rangeLog span { height: 7px; border-radius: 1px; background: #293831; }
       #rangeLog .hit { background: #a2d97b; }
-      #rangeLog .pending { background: #e4b45f; }
       #rangeLog .fallback { background: #74d4cf; }
+      #rangeLog .pending { background: #e4b45f; }
       #rangeLog .failed { background: #ef8d78; }
-      #channels { position: absolute; top: 12rem; right: 0.75rem; max-height: calc(100% - 15rem); overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); border-radius: 6px; font-size: 0.8rem; }
-      #channels fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
-      #channels summary { cursor: pointer; }
+      .channels { position: absolute; top: 12rem; right: 0.75rem; max-height: calc(100% - 15rem); overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); border-radius: 6px; }
+      .channels fieldset { border: 0; margin: 0; padding: 0; }
+      .channels summary { cursor: pointer; }
       /* The summary names the panel; the legend stays for screen readers. */
-      #channels legend, #channels2 legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-      #channels :focus-visible, #channels2 :focus-visible, header :focus-visible { outline: 2px solid #74d4cf; outline-offset: 1px; }
-      /* Fixed height and one truncated line, so hover text never resizes the view (as vox.basic.html). */
-      footer { flex: none; height: 1.75rem; display: flex; align-items: center; gap: 0.5rem; padding: 0 1rem; font-size: 0.75rem; }
+      .channels legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      #channels2 { top: auto; bottom: 2.5rem; right: auto; left: 0.75rem; max-height: 40%; }
+      /* Side by side: each channel panel sits over the view it controls. */
+      main[data-compare='side'] #channels { top: auto; bottom: 2.5rem; right: calc(50% + 0.75rem); }
+      main[data-compare='side'] #channels2 { left: auto; right: 0.75rem; max-height: calc(100% - 15rem); }
+      /* Fixed height and truncated lines, so hover text never resizes the view (as vox.basic.html). */
+      footer { flex: none; box-sizing: border-box; height: 30px; display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 12px; }
       footer > :not(#spinner) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       footer > #status, footer > #toolHint { flex: 0 1 auto; max-width: 60%; }
       footer > :empty:not(#status, #spinner) { display: none; }
+      #status:empty { margin-right: -12px; } /* no gap */
       footer.error > :not(#status, #spinner) { display: none; }
-      footer.error > #status { flex: 1; max-width: none; color: #ef8d78; }
-      #toolHint { opacity: 0.8; }
+      footer.error > #status { flex: 1; max-width: none; color: light-dark(#b3261e, #ef8d78); }
+      #toolHint { color: var(--nv-text-muted); }
       #readout { font-family: ui-monospace, monospace; }
       #credit a { color: inherit; }
-      dialog { background: #2a2a2e; color: inherit; border: 1px solid #555; border-radius: 6px; width: min(48rem, 90vw); }
-      dialog input { width: 100%; box-sizing: border-box; margin: 0.5rem 0; }
+      #spinner { flex: none; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid var(--nv-border); border-top-color: var(--nv-accent); border-radius: 50%; animation: spin 1s linear infinite; }
+      #spinner[hidden] { display: none; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #spinner { animation-duration: 4s; } }
+      dialog { background: var(--nv-surface); color: inherit; border: 1px solid var(--nv-border); border-radius: var(--nv-radius); width: min(48rem, 90vw); }
+      dialog input { width: 100%; margin: 8px 0; }
       dialog p { margin: 0; text-align: end; }
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <strong>nv-ext-tile</strong>
       <label>Slide <select id="source"></select></label>
       <input id="files" type="file" multiple hidden />
@@ -115,6 +119,7 @@
           <label title="What a right drag does">Right drag <select id="drag2" autocomplete="off"><option value="6">zoom box</option><option value="3">pan</option><option value="9">window/level</option><option value="1">contrast box</option><option value="0">none</option></select></label>
           <label title="Compare two channel sets of this slide, linked in pan and zoom; each view has its own channel panel">Compare <select id="compare" autocomplete="off"><option value="single">off</option><option value="side" title="A second view beside this one">side by side</option><option value="lens" id="lensOption" title="The second channel set inside a lens that follows the pointer (multichannel slides only)">lens</option></select></label>
           <label title="Linear blends neighbouring pixels; nearest shows each source pixel as a square">Filter <select id="filter" autocomplete="off"><option value="linear">linear</option><option value="nearest">nearest</option></select></label>
+          <label title="Page colours: follow the system, or force light or dark">Theme <select id="theme" autocomplete="off"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label title="Reloads the page">Backend <select id="backend"><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select></label>
           <label title="Scale bar from the slide's pixel spacing (none when unknown)"><input id="scaleBar" type="checkbox" checked autocomplete="off" /> Scale bar</label>
           <label title="Apply the slide's ICC profile (sRGB display)"><input id="icc" type="checkbox" checked autocomplete="off" /> Colour management</label>
@@ -131,8 +136,8 @@
       <canvas id="paint" hidden></canvas>
       <canvas id="canvas2" hidden></canvas>
       <div id="hudBox"><div id="hud"></div><div id="rangeLog" aria-hidden="true"></div></div>
-      <details id="channels" open hidden><summary>Channels</summary></details>
-      <details id="channels2" open hidden><summary>Compare channels</summary></details>
+      <details id="channels" class="channels" open hidden><summary>Channels</summary></details>
+      <details id="channels2" class="channels" open hidden><summary>Compare channels</summary></details>
     </main>
     <footer>
       <span id="status" role="status">Pick a slide.</span>

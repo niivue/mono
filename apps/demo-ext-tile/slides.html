@@ -24,7 +24,7 @@
       }
       body {
         display: grid;
-        grid-template: auto auto 1fr / minmax(0, 1fr);
+        grid-template: auto 1fr auto / minmax(0, 1fr);
       }
       header {
         min-height: 44px;
@@ -152,16 +152,20 @@
         background: var(--amber);
         border-color: var(--amber);
       }
-      .credit {
-        padding: 4px 16px;
+      /* One truncated line at any width, as index.html */
+      footer {
+        padding: 6px 16px;
+        border-top: 1px solid var(--line);
         color: var(--muted);
-        font-size: 0.72rem;
+        font-size: 0.75rem;
+        line-height: 1rem;
+        min-height: 1rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
-      .credit:empty {
-        padding: 0;
-      }
-      .credit a {
-        color: var(--cyan);
+      footer a {
+        color: inherit;
       }
       body.hud-off .hud,
       body.hud-off .range-log {
@@ -265,7 +269,6 @@
         Retina
       </label>
     </header>
-    <div id="credit" class="credit"></div>
     <main>
       <canvas id="tileCanvas" tabindex="0"></canvas>
       <canvas
@@ -276,6 +279,7 @@
       <div id="rangeLog" class="range-log" aria-hidden="true"></div>
       <div id="fallback" class="fallback" aria-hidden="true"></div>
     </main>
+    <footer id="credit"></footer>
     <script>
       {
         const toggle = document.getElementById('hudToggle')

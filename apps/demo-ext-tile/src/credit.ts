@@ -13,8 +13,8 @@ function httpUrl(url: unknown): URL | null {
 
 /**
  * Show a source's credit in `el`: the title (a link when its url is http(s)),
- * then credit or citation, then licence. The bar truncates it, so the tooltip
- * holds it all. Clears `el` when there is nothing to show.
+ * then licence, then credit or citation (often long, so last). The bar
+ * truncates it, so the tooltip holds it all. Clears `el` when there is nothing to show.
  */
 export function renderCredit(
   el: HTMLElement,
@@ -36,7 +36,7 @@ export function renderCredit(
           textContent: a.title,
         })
       : a.title
-  const rest = [[a.credit, a.citation].find(str), a.license]
+  const rest = [a.license, [a.credit, a.citation].find(str)]
     .filter(str)
     .map((t) => t.replace(/\.$/, ''))
     .join('. ')

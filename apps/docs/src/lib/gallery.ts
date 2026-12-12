@@ -254,6 +254,20 @@ const APP_SECTIONS: Record<string, string> = {
   'Extension Demos': 'Extensions',
 }
 
+// demo-kit is private to the workspace: list its UI helpers as a local file.
+function withDemoKit(repoRoot: string, files: GalleryFile[]): GalleryFile[] {
+  const spec = /(['"])@niivue\/demo-kit\/ui\1/g
+  const name = 'demo-kit-ui.ts'
+  const out = files.map((f) => {
+    const up = path.relative(path.dirname(f.name), '.')
+    return { ...f, code: f.code.replace(spec, `'${up || '.'}/${name}'`) }
+  })
+  if (out.every((f, i) => f.code === files[i].code)) return files
+  const source = 'packages/demo-kit/src/ui.ts'
+  const code = readFileSync(path.join(repoRoot, source), 'utf8')
+  return [...out, { name, path: source, code }]
+}
+
 // Demo apps from the Pages index: each <h1> heads a list of links to built
 // app pages (`<app>/<page>.html`, built from apps/<app>/<page>.html). Links
 // into examples/ are already in the gallery.
@@ -281,15 +295,24 @@ function collectApps(
       )?.[1]
       const appDir = path.dirname(source)
       const scriptPath = script && path.join(appDir, script)
-      const inline = scriptPath ? '' : inlineModuleScripts(pageHtml)
+      const inline = inlineModuleScripts(pageHtml)
+      const pageFile = inline
+        ? [{ name: path.basename(page), path: source, code: inline }]
+        : []
       // The app's own sources the page loads, transitively.
-      const local = localSources(
+      const files = localSources(
         repoRoot,
         [scriptPath || source],
         imports,
         nodes,
         `${source.split('/').slice(0, 2).join('/')}/`,
-      ).slice(scriptPath ? 0 : 1)
+      )
+        .slice(scriptPath ? 0 : 1)
+        .map((p) => ({
+          name: path.relative(appDir, p),
+          path: p,
+          code: readFileSync(path.join(repoRoot, p), 'utf8'),
+        }))
       const title = plainText(li[2])
       apps.push({
         slug: slugify(page),
@@ -300,16 +323,11 @@ function collectApps(
           cleanSummary(nodes.get(`file:${source}`)?.summary, title),
         page,
         source,
-        files: [
-          ...(inline
-            ? [{ name: path.basename(page), path: source, code: inline }]
-            : []),
-          ...local.map((p) => ({
-            name: path.relative(appDir, p),
-            path: p,
-            code: readFileSync(path.join(repoRoot, p), 'utf8'),
-          })),
-        ],
+        // The entry script first, whether external or inline.
+        files: withDemoKit(
+          repoRoot,
+          scriptPath ? [...files, ...pageFile] : [...pageFile, ...files],
+        ),
       })
     }
   }

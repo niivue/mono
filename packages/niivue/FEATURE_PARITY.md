@@ -569,7 +569,7 @@ No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`,
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI, IIIF (Image API, manifests) | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
+| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI, IIIF (Image API, manifests), FITS | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
 | One opener (`@niivue/nv-ext-tile/open`) in the demo | ✅ | #759. Also fixes associated images from repeated file names |
 | Vendor tile placement on by default (Ventana, Trestle, Leica; iScan padded levels) | ✅ | #762 |
 | DICOM `ImageOrientationSlide` | ✅ | #760 |

@@ -1,14 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { ByteLru } from '@niivue/niivue'
 import * as zarr from '@niivue/zarrita-rs/inline'
-import {
-  jsonBytes,
-  makeXyzStore,
-  tczyxVoxels,
-  ZYX_AXES,
-  zarray,
-  zattrs,
-} from '../testing/zarr'
+import { makeXyzStore, tczyxVoxels, ZYX_AXES } from '../testing/zarr'
+import { json as jsonBytes, zarray, zattrs } from './n5Store'
 import { omeZarrChunkedSource } from './omeZarrChunkedSource'
 import { openOmeZarr } from './omeZarrLoader'
 

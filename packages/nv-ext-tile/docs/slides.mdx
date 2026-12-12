@@ -30,6 +30,8 @@ const view = await createSlideView(canvas, { slide })
   [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
 - Any other path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
+- `.fits`, `.fit` and `.fts`, also with `.gz` or `.fz`, are [astronomy images](#astronomy-images-fits).
+  So is a URL with `format=fits` in its query, or `fits-cutout` in its path.
 - A URL starting `precomputed://` is a Neuroglancer Precomputed image,
   each z slice a focal plane.
 - `.json` is read, and its content says whether it is a IIIF image, a IIIF
@@ -51,7 +53,7 @@ const input = document.getElementById('files') as HTMLInputElement
 const { candidates } = await openSlide(Array.from(input.files ?? []))
 ```
 
-TIFF files and DICOM whole-slide files can be mixed. A folder of DICOM
+TIFF, FITS and DICOM whole-slide files can be mixed. A folder of DICOM
 files can hold several slides, so the next section matters here. A local
 OME-Zarr folder or Deep Zoom image cannot be opened this way; serve it and
 open it by URL.
@@ -82,6 +84,37 @@ let { candidates } = await openSlide(collectionUrl)
 const volume = candidates[0]
 if (volume.list) candidates = await volume.list()
 ```
+
+## Astronomy images (FITS)
+
+A FITS file can hold several images, such as a picture and its error map.
+Each is listed as a slide. An image cube, such as one picture per
+wavelength or colour band, opens on its middle plane; use
+[`setPlaneIndex`](#focal-planes-and-time-points) to show another.
+
+When the file says where on the sky it points, you can show the position
+under the pointer:
+
+```ts
+import type { FitsSlideSource } from '@niivue/nv-ext-tile/open'
+
+const source = await candidates[0].open()
+if ('skyAt' in source) {
+  const sky = (source as FitsSlideSource).skyAt(x, y) // slide pixels
+  if (sky) console.log(`RA ${sky[0]}, Dec ${sky[1]} degrees`)
+}
+```
+
+`skyAt` returns `null` when it cannot be exact: it reads RA and Dec in the
+TAN and SIN projections, without distortion terms.
+
+A gzipped file is downloaded whole, up to 512 MiB (also once unzipped).
+
+`fpack` files (`.fits.fz`) open when compressed with Rice or GZIP. Run `funpack`
+first on one that uses another codec, or that has more than 65,536 tiles in a plane.
+
+A saved scene does not keep the part of a URL after the `?`. An image from a
+cutout service needs your own resolver to open again.
 
 ## JPEG 2000 tiles
 
@@ -159,6 +192,7 @@ Slides are read in small pieces with HTTP Range requests, so the server
 must answer them with `206 Partial Content`. A server that sends the whole
 file instead is refused with "server ignored the HTTP Range request"; the
 package does not fall back to downloading a slide that might be gigabytes.
+FITS files up to 512 MiB are the exception.
 
 If the slide is on another domain, the server must also allow it with CORS:
 send `Access-Control-Allow-Origin` and allow the `Range` request header.
@@ -188,7 +222,7 @@ a minimap, see [UIKit](/packages/uikit/).
 ## Focal planes and time points
 
 Some slides hold a stack of focal planes or a series of time points: OME-TIFF
-stacks, Argos z-stacks, OME-Zarr images with z or t, and
+stacks, Argos z-stacks, OME-Zarr images with z or t, FITS cubes, and
 [DICOM focal stacks](/packages/nv-ext-tile/dicom/#several-channels-or-focal-planes).
 `slide.planes` tells you how many there are, and `setPlaneIndex` moves
 between them:

@@ -19,6 +19,7 @@ export interface SlideRenderBackend {
   clearTextures(): void
   destroy(): void
   isNearestInterpolation: boolean
+  clearColor: readonly [number, number, number]
   overlay: SlideOverlayContent | null
   overlayDraw: ((frame: OverlayFrame) => void) | null
 }

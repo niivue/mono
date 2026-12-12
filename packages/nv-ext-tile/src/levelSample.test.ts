@@ -63,3 +63,14 @@ test('an all-NaN sample has no finite range', async () => {
     Number.NEGATIVE_INFINITY,
   ])
 })
+
+test('one very bright pixel does not stretch the window over the rest', async () => {
+  // 1..1000 and a star: all but the star share one histogram bin, and
+  // the binned maximum rounds to just below the star's value.
+  const range = await sampleLevel(1001, 1, 1001, 1, async () =>
+    Float32Array.from({ length: 1001 }, (_, i) =>
+      i < 1000 ? i + 1 : 7856836.5,
+    ),
+  )
+  expect(range).toEqual([21, 981, 1, 7856836.5])
+})

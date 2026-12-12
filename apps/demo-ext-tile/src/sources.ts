@@ -121,6 +121,12 @@ const zarrOption = (name: string, note: string) =>
 // Precomputed states every resolution in nm, so this sky image claims 1 um
 // pixels; it opens uncalibrated (no ruler, measurements in pixels).
 const CARINA = 'precomputed://https://data.niivue.com/precomputed/carina'
+const JWST = 'https://stpubdata.s3.amazonaws.com/jwst/public/'
+const jwstCredit = (title: string, program: string): NVSlideAttribution => ({
+  title: `${title}, JWST program ${program}`,
+  url: 'https://archive.stsci.edu/publishing/data-use',
+  credit: 'NASA, ESA, CSA, STScI; MAST archive',
+})
 export const sourceGroups = [
   group('TIFF / SVS', [
     tiffOption(
@@ -158,8 +164,10 @@ export const sourceGroups = [
       'Monochrome 8-bit MONOCHROME1 (JPEG-LS near-lossless)',
     ),
   ]),
-  // Read by WADO-RS from OHIF's public demo server. Its credit is TCIA's page
-  // for the collection the slide's metadata names.
+  // Read by WADO-RS. OHIF's public demo server: the credit is TCIA's page for
+  // the collection the slide's metadata names. IDC's proxy caps each visitor's
+  // daily use, so it must never be the slide opened on load
+  // (https://learn.canceridc.dev/portal/proxy-policy).
   group('DICOMweb', [
     credited(
       new Option(
@@ -172,6 +180,19 @@ export const sourceGroups = [
         citation:
           'Scarpace, L., et al. (2016). The Cancer Genome Atlas Glioblastoma Multiforme Collection (TCGA-GBM) (Version 5). The Cancer Imaging Archive. https://doi.org/10.7937/K9/TCIA.2016.RNYFUYE9',
         license: 'TCIA data usage policy',
+      },
+    ),
+    credited(
+      new Option(
+        'GTEx cerebellum, Imaging Data Commons (77687 x 51045)',
+        'https://proxy.imaging.datacommons.cancer.gov/current/viewer-only-no-downloads-see-tinyurl-dot-com-slash-3j3d9jyp/dicomWeb/studies/2.25.63032908563459345473612343729252133985/series/1.3.6.1.4.1.5962.99.1.2222271691.211065414.1720209222859.4.0',
+      ),
+      {
+        title: 'GTEx, NCI Imaging Data Commons',
+        url: 'https://doi.org/10.5281/zenodo.11099099',
+        citation:
+          'Clunie, D., GTEx Consortium, Clifford, W., Pot, D., Wagner, U., Kim, E., Sutton, G., & Fedorov, A. (2024). GTEx: DICOM converted whole slide hematoxylin and eosin stained images from the Genotype-Tissue Expression (GTEx) Project [Data set]. Zenodo. https://doi.org/10.5281/zenodo.11099099',
+        license: 'CC BY 4.0',
       },
     ),
   ]),
@@ -285,6 +306,74 @@ export const sourceGroups = [
         title: 'Carina Nebula complex',
         url: 'https://science.nasa.gov/asset/roman/carina-nebula-complex/',
         credit: 'NASA, STScI, Nancy Grace Roman Space Telescope',
+      },
+    ),
+  ]),
+  group('FITS (astronomy)', [
+    credited(
+      new Option(
+        'Pillars of Creation, JWST NIRCam (7065 x 4178, fpack)',
+        'https://data.niivue.com/fits/jwst-pillars-of-creation-f335m.fits.fz',
+      ),
+      {
+        title: 'Pillars of Creation (M16), NIRCam F335M, JWST program 2739',
+        url: 'https://science.nasa.gov/asset/webb/pillars-of-creation-nircam-image/',
+        credit: 'NASA, ESA, CSA, STScI; MAST archive',
+      },
+    ),
+    credited(
+      new Option(
+        'Cassiopeia A, Chandra X-ray (1024 x 1024)',
+        'https://nasa-heasarc.s3.amazonaws.com/chandra/data/byobsid/4/114/primary/acisf00114N006_cntr_img2.fits.gz',
+      ),
+      {
+        title: 'Cassiopeia A, Chandra ACIS, ObsID 114',
+        url: 'https://cxc.harvard.edu/cda/acknowledgment.html',
+        credit: 'NASA, CXC, SAO; served by HEASARC',
+      },
+    ),
+    credited(
+      new Option(
+        'Carina Nebula, JWST NIRCam (14339 x 8582, 5.4 GB)',
+        `${JWST}jw02731/L3/t/o001/jw02731-o001_t017_nircam_clear-f090w_i2d.fits`,
+      ),
+      jwstCredit('NGC 3324 in the Carina Nebula, NIRCam F090W', '2731'),
+    ),
+    credited(
+      new Option(
+        'Arp 220, JWST MIRI (7 images: data, error, weight)',
+        `${JWST}jw02739/L3/t/o008/jw02739-o008_t005_miri_f770w_i2d.fits`,
+      ),
+      jwstCredit('IC 4553 (Arp 220), MIRI F770W', '2739'),
+    ),
+    credited(
+      new Option(
+        'NGC 7319, JWST MIRI spectrometer (542 wavelengths)',
+        `${JWST}jw02732/L3/t/c1001/jw02732-c1001_t004_miri_ch4-short_s3d.fits`,
+      ),
+      jwstCredit('NGC 7319, MIRI MRS channel 4 short cube', '2732'),
+    ),
+    credited(
+      new Option(
+        'M51, Legacy Surveys cutout (g, r, z)',
+        'https://www.legacysurvey.org/viewer/fits-cutout?ra=202.4696&dec=47.1952&layer=ls-dr9&pixscale=0.524&bands=grz&size=1024',
+      ),
+      {
+        title: 'M51, DESI Legacy Imaging Surveys DR9',
+        url: 'https://www.legacysurvey.org/acknowledgment/',
+        credit: 'Legacy Surveys / D. Lang (Perimeter Institute)',
+        license: 'CC BY 4.0',
+      },
+    ),
+    credited(
+      new Option(
+        'M51, GALEX far UV, cut out on request (about 10 s)',
+        'https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FGALEXGR6%2FAIS%2FFUV&width=1000&height=1000&fov=0.5&projection=TAN&coordsys=icrs&ra=202.4696&dec=47.1952&format=fits',
+      ),
+      {
+        title: 'M51, GALEX GR6 All-sky Imaging Survey, far UV',
+        url: 'https://alasky.cds.unistra.fr/hips-image-services/hips2fits',
+        credit: 'NASA, GALEX, STScI; cut out by hips2fits, a service of CDS',
       },
     ),
   ]),

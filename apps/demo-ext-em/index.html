@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NiiVue - electron microscopy demo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
+
+      #surfaceBox:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
+      #levelText { font-family: ui-monospace, monospace; }
+      footer { display: flex; gap: 12px; min-height: 18px; }
+      footer > #credit { margin-left: auto; text-align: end; }
+      #status.error { color: light-dark(#b3261e, #ef8d78); }
+      main.drop { outline: 3px dashed #74d4cf; outline-offset: -3px; }
+      dialog { background: var(--nv-surface); color: inherit; border: 1px solid var(--nv-border); border-radius: var(--nv-radius); width: min(32rem, 90vw); }
+      dialog input[type='number'] { width: 6rem; }
+      dialog ol { max-height: 14rem; overflow: auto; }
+      dialog p:last-child { text-align: end; }
+    </style>
+  </head>
+  <body>
+    <header class="nv-bar">
+      <strong>nv-ext-em</strong>
+      <label>Data <select id="data" autocomplete="off"></select></label>
+      <button id="open" type="button" title="MRC, CCP4, DM3, DM4 or TIFF; pick several slices to stack them">Open files</button>
+      <input id="files" type="file" multiple hidden />
+      <label>View
+        <select id="view" autocomplete="off">
+          <option value="3">Slices and 3D</option>
+          <option value="0">Slice</option>
+          <option value="4">3D</option>
+        </select>
+      </label>
+      <span id="surfaceBox" hidden>
+        <label><input id="surface" type="checkbox" autocomplete="off" /> Surface</label>
+        <input id="level" type="range" step="any" aria-label="Density level of the surface" autocomplete="off" />
+        <output id="levelText" for="level"></output>
+      </span>
+      <label title="Reloads the page">Backend <select id="backend" autocomplete="off"><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select></label>
+      <button id="cancel" type="button" hidden>Cancel</button>
+    </header>
+    <main><canvas id="gl"></canvas></main>
+    <footer>
+      <span id="status" role="status"></span>
+      <span id="location"></span>
+      <span id="credit"></span>
+    </footer>
+    <dialog id="stack" aria-labelledby="stackTitle">
+      <form method="dialog">
+        <strong id="stackTitle"></strong>
+        <ol id="stackList"></ol>
+        <p>
+          <label>Pixel (nm) <input id="pixelNm" type="number" min="0.001" step="any" required /></label>
+          <label>Slice spacing (nm) <input id="sliceNm" type="number" min="0.001" step="any" required /></label>
+          <label title="Stacking in the wrong direction mirrors the structure"><input id="reverse" type="checkbox" /> Reverse order</label>
+        </p>
+        <p>
+          <button type="submit" value="cancel" formnovalidate>Cancel</button>
+          <button type="submit" value="stack">Stack</button>
+        </p>
+      </form>
+    </dialog>
+    <script type="module" src="src/main.ts"></script>
+  </body>
+</html>

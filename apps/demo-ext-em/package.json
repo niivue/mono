@@ -1,0 +1,19 @@
+{
+  "name": "demo-ext-em",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx --bun vite --open /index.html",
+    "build": "bunx --bun vite build"
+  },
+  "dependencies": {
+    "@niivue/demo-kit": "workspace:*",
+    "@niivue/niimath": "^1.4.20261114",
+    "@niivue/niivue": "workspace:*",
+    "@niivue/nv-ext-em": "workspace:*",
+    "@niivue/nv-ext-tile": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.3.8"
+  }
+}

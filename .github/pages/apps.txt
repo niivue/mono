@@ -1,6 +1,7 @@
 demo-ext-drawing
 demo-ext-image-processing
 demo-ext-save-html
+demo-ext-em
 demo-ext-tile
 demo-uikit
 demo-nv-web-component

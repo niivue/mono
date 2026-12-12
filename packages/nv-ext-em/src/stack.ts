@@ -22,6 +22,8 @@ export interface StackOptions {
   /** Called after each slice is decoded. */
   onSlice?: (done: number, total: number) => void
   signal?: AbortSignal
+  /** Reads the URLs, e.g. to add credentials or retry. Default `fetch`. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
 const nameOf = (slice: File | string): string =>
@@ -31,7 +33,7 @@ const nameOf = (slice: File | string): string =>
 
 /** Slices sorted by name, numbers by value: `z2` before `z10`. */
 export function naturalOrder<T extends File | string>(
-  slices: readonly T[],
+  slices: Iterable<T>,
 ): T[] {
   const { compare } = new Intl.Collator('en', { numeric: true })
   return [...slices].sort((a, b) => compare(nameOf(a), nameOf(b)))
@@ -80,6 +82,22 @@ async function decodeSlice(buffer: ArrayBuffer, name: string) {
   }
 }
 
+async function read(
+  url: string,
+  { fetch: fetchUrl = fetch, signal }: StackOptions,
+): Promise<ArrayBuffer> {
+  try {
+    const response = await fetchUrl(url, { signal })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.arrayBuffer()
+  } catch (e) {
+    signal?.throwIfAborted()
+    throw new Error(
+      `Slice ${nameOf(url)}: ${e instanceof Error ? e.message : e}`,
+    )
+  }
+}
+
 /**
  * Stack single-slice TIFF, DM3 or DM4 files, given as files or URLs, into one
  * volume. Pass the result to `nv.loadVolumes([{ url: file }])`.
@@ -104,15 +122,10 @@ export async function stackSlices(
   for (let z = 0; z < slices.length; z++) {
     signal?.throwIfAborted()
     const slice = slices[z]
-    let buffer: ArrayBuffer
-    if (typeof slice === 'string') {
-      const response = await fetch(slice, { signal })
-      if (!response.ok)
-        throw new Error(`Slice ${names[z]}: HTTP ${response.status}`)
-      buffer = await response.arrayBuffer()
-    } else {
-      buffer = await slice.arrayBuffer()
-    }
+    const buffer =
+      typeof slice === 'string'
+        ? await read(slice, options)
+        : await slice.arrayBuffer()
     const image = await decodeSlice(buffer, names[z])
     const bytes = asBytes(image.voxels)
     if (!first || !out) {

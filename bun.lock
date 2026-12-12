@@ -38,6 +38,19 @@
         "vite": "^8.3.8",
       },
     },
+    "apps/demo-ext-em": {
+      "name": "demo-ext-em",
+      "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
+        "@niivue/niimath": "^1.4.20261114",
+        "@niivue/niivue": "workspace:*",
+        "@niivue/nv-ext-em": "workspace:*",
+        "@niivue/nv-ext-tile": "workspace:*",
+      },
+      "devDependencies": {
+        "vite": "^8.3.8",
+      },
+    },
     "apps/demo-ext-fullstack": {
       "name": "demo-ext-fullstack",
       "dependencies": {
@@ -1453,6 +1466,8 @@
     "delayed-stream": ["delayed-stream@1.0.0", "", {}, "sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ=="],
 
     "demo-ext-drawing": ["demo-ext-drawing@workspace:apps/demo-ext-drawing"],
+
+    "demo-ext-em": ["demo-ext-em@workspace:apps/demo-ext-em"],
 
     "demo-ext-fullstack": ["demo-ext-fullstack@workspace:apps/demo-ext-fullstack"],
 

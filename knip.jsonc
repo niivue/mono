@@ -48,6 +48,7 @@
       "ignoreDependencies": ["@ohif/.*"]
     },
     "packages/nv-ext-drawing": { "entry": ["src/**/*.test.ts"] },
+    "packages/nv-ext-em": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-image-processing": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-save-html": { "entry": ["src/**/*.test.ts"] },
     "packages/ipyniivue": {

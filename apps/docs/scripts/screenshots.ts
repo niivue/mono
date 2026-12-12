@@ -54,7 +54,7 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
       null,
       { timeout: 120000 },
     )
-    await page.selectOption('#view', '4')
+    await page.selectOption('#sliceType', '4')
     const r = await canvasBox(page)
     return {
       x: r.x + r.width / 2 - 200,

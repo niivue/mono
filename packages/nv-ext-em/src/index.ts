@@ -14,6 +14,9 @@ export { type EmImage, type EmVoxels, emImageToNifti } from './emImage'
 export { inflateMrc, type MrcKind, readMrc } from './mrc'
 export { naturalOrder, type StackOptions, stackSlices } from './stack'
 
+const UNCALIBRATED =
+  'The file states no pixel size: coordinates and lengths count pixels.'
+
 type Converter = (buffer: ArrayBuffer) => Promise<ArrayBuffer>
 
 /** The part of a NiiVue controller {@link registerEmLoaders} needs. */
@@ -50,7 +53,9 @@ export function registerEmLoaders(nv: LoaderHost): void {
           console.warn(
             'MRC header marks an image stack; shown as a volume. Name the file .mrcs to see its images one by one.',
           )
-        return emImageToNifti(readMrc(bytes, kind))
+        const image = readMrc(bytes, kind)
+        if (!image.isCalibrated) console.warn(UNCALIBRATED)
+        return emImageToNifti(image)
       },
       ext,
       'nii',
@@ -64,7 +69,9 @@ export function registerEmLoaders(nv: LoaderHost): void {
           console.warn(
             `DM file holds ${count} images; showing the first. Use readDm for the others.`,
           )
-        return emImageToNifti(readDm(buffer))
+        const image = readDm(buffer)
+        if (!image.isCalibrated) console.warn(UNCALIBRATED)
+        return emImageToNifti(image)
       },
       ext,
       'nii',

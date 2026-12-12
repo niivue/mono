@@ -1424,7 +1424,7 @@ export type NiiVueOptions = {
    * volume's chunks exceed this budget, the least-recently-visible chunks are
    * evicted and stream back in on demand as the view changes. Unset leaves a
    * conservative default that fits comfortably below typical discrete-GPU
-   * memory.
+   * memory; a volume WebGL2 splits only for its size then keeps every chunk.
    */
   maxChunkResidencyBytes?: number
   /**

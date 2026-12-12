@@ -11,7 +11,8 @@
     "@niivue/niimath": "^1.4.20261114",
     "@niivue/niivue": "workspace:*",
     "@niivue/nv-ext-em": "workspace:*",
-    "@niivue/nv-ext-tile": "workspace:*"
+    "@niivue/nv-ext-tile": "workspace:*",
+    "@niivue/uikit": "workspace:*"
   },
   "devDependencies": {
     "vite": "^8.3.8"

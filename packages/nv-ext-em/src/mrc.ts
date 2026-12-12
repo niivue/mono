@@ -205,18 +205,21 @@ export function readMrc(
   const isStated = step.map((v) => v > 0 && Number.isFinite(v))
   // Stacks of images often state no section spacing: assume cubic voxels.
   const isCalibrated = isStated[axes[0]] && isStated[axes[1]]
-  const fallback = step.find((_, a) => isStated[a]) ?? 1
-  const spacing = step.map((v, a) => (isStated[a] ? v : fallback)) as Vec3
+  const unit = isCalibrated ? ANGSTROM_UM : 1
+  const fallback = isCalibrated ? step[axes[0]] : 1
+  const spacing = step.map((v, a) =>
+    isCalibrated && isStated[a] ? v : fallback,
+  ) as Vec3
   const first = firstVoxel(h, axes, spacing)
-  const affine = first.map((v) => [0, 0, 0, v * ANGSTROM_UM])
+  const affine = first.map((v) => [0, 0, 0, v * unit])
   axes.forEach((axis, i) => {
-    affine[axis][i] = spacing[axis] * ANGSTROM_UM
+    affine[axis][i] = spacing[axis] * unit
   })
   const isSeries = kind === 'frames' && h.dims[2] > 1
   return {
     dims: h.dims,
     frames: isSeries ? h.dims[2] : undefined,
-    spacingUm: axes.map((axis) => spacing[axis] * ANGSTROM_UM) as Vec3,
+    spacingUm: axes.map((axis) => spacing[axis] * unit) as Vec3,
     isCalibrated,
     affine,
     ...readVoxels(h, buffer),

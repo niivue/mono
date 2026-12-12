@@ -36,7 +36,6 @@ import type { RgbaGrid } from '@/view/planeVisibility'
 import { ChunkResidencyManager, type RetiringChunk } from './ChunkResidency'
 import {
   ChunkStreamRenderer,
-  DEFAULT_CHUNK_RESIDENCY_BYTES,
   MAX_CHUNK_UPLOADS_PER_FRAME,
   MAX_CHUNKS_PER_TILE,
   type StreamChunk,
@@ -119,6 +118,9 @@ export interface ChunkDrawSetup<
 // Chunk plans already explained in the log (see chunkPlanMessage).
 const loggedChunkPlans = new WeakSet<ChunkPlan>()
 
+// Plans made only because one texture would hold too many bytes.
+const sizeOnlyPlans = new WeakSet<ChunkPlan>()
+
 /**
  * Shared volume/overlay/PAQD/floor/matcap cache and chunked-draw planning for
  * both VolumeRenderer backends (gl/render.ts and wgpu/render.ts).
@@ -154,6 +156,7 @@ export abstract class VolumeRendererBase<
   protected readonly _backendLabel: string = 'GPU'
   /** Most bytes one 3D texture may hold, where the backend has such a limit. */
   protected readonly _maxTextureBytes: number = Infinity
+  protected _hasUserBudget = false
 
   clipPlaneOverlay = false
   renderMode = 0
@@ -329,9 +332,12 @@ export abstract class VolumeRendererBase<
       this.maxTextureDimension3D || this.max3D,
       this._maxTextureBytes,
     )
-    const forcedPlan = vol.chunkPlan
     const oversized =
       needsChunking(srcDims, limit) || needsChunking(rasDims, limit)
+    // Made by a backend with a texture size limit; this one needs no bricks.
+    if (!oversized && vol.chunkPlan && sizeOnlyPlans.has(vol.chunkPlan))
+      vol.chunkPlan = undefined
+    const forcedPlan = vol.chunkPlan
 
     const cacheKey = volumeCacheKey(vol)
 
@@ -472,10 +478,12 @@ export abstract class VolumeRendererBase<
       deviceLimit,
       this._maxTextureBytes,
     )
-    const isTooLarge =
-      limit < deviceLimit && !needsChunking(rasDims, deviceLimit)
-    let plan =
-      basePlan ?? vol.chunkPlan ?? chunkVolume(rasDims, limit, [3, 3, 3])
+    let plan = basePlan ?? vol.chunkPlan
+    if (!plan) {
+      plan = chunkVolume(rasDims, limit, [3, 3, 3])
+      if (!needsChunking(rasDims, deviceLimit)) sizeOnlyPlans.add(plan)
+    }
+    const isTooLarge = sizeOnlyPlans.has(plan)
     if (!basePlan) vol.chunkPlan = plan
     const bpv = bytesPerSourceVoxel(vol.hdr.datatypeCode) || 4
     if (!loggedChunkPlans.has(plan)) {
@@ -546,10 +554,7 @@ export abstract class VolumeRendererBase<
     // Split only to allocate it: hold every brick, as one texture would,
     // unless the caller set a budget.
     let minBudgetBytes = 0
-    if (
-      isTooLarge &&
-      this._chunkResidencyBytes === DEFAULT_CHUNK_RESIDENCY_BYTES
-    ) {
+    if (isTooLarge && !this._hasUserBudget) {
       const { rgbaBytes, gradientBytes } = estimateChunkedBytes(plan, bpv)
       minBudgetBytes = rgbaBytes + gradientBytes
     }

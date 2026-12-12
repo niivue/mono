@@ -15,6 +15,11 @@ For multi-gigabyte microscopy / WSI / CT data sets the limit is reached
 routinely. We need to render volumes larger than the texture cap by
 splitting them into chunks and compositing across multiple draw calls.
 
+WebGL2 also fails on one texture over about 1 GiB, whatever its sides, so
+`chunkLimitForBytes` splits those too. All their bricks stay resident unless
+`maxChunkResidencyBytes` is set, and a backend without that limit drops the
+split. Streamed volumes keep the normal budget.
+
 ## Approach
 
 Chunk a large `NVImage` into N axis-aligned sub-volumes, each ≤

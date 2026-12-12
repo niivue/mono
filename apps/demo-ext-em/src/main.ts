@@ -1,21 +1,24 @@
 import { el, formatBytes } from '@niivue/demo-kit/ui'
-import NiiVue, { SHOW_RENDER, SLICE_TYPE } from '@niivue/niivue'
+import NiiVue, { SHOW_RENDER } from '@niivue/niivue'
 import {
   emImageToNifti,
   inflateMrc,
   naturalOrder,
+  readDm,
   readMrc,
   registerEmLoaders,
   stackSlices,
 } from '@niivue/nv-ext-em'
 import { streamOmeZarr } from '@niivue/nv-ext-tile/zarr'
+import { UIKitMagnifierOverlay } from '@niivue/uikit'
 import { type Credit, DATASETS } from './data'
 
 const params = new URLSearchParams(location.search)
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
 let shownData = ''
 const dataMenu = el<HTMLSelectElement>('data')
-const viewMenu = el<HTMLSelectElement>('view')
+const sliceType = el<HTMLSelectElement>('sliceType')
+const primaryDrag = el<HTMLSelectElement>('primaryDrag')
 const surface = el<HTMLInputElement>('surface')
 const level = el<HTMLInputElement>('level')
 const status = el('status')
@@ -27,7 +30,8 @@ const nv = new NiiVue({
   isDragDropEnabled: false,
   isOrientationTextVisible: false,
   isOrientCubeVisible: false,
-  isRulerVisible: true,
+  sliceType: Number(sliceType.value),
+  primaryDragMode: Number(primaryDrag.value),
   crosshairWidth: 0.5,
   showRender: SHOW_RENDER.ALWAYS,
 })
@@ -38,7 +42,8 @@ nv.addEventListener('locationChange', (e) => {
 })
 
 const say = (text: string, isError = false) => {
-  status.textContent = text
+  status.textContent = status.title = text
+  if (isError) console.error(text)
   status.classList.toggle('error', isError)
 }
 
@@ -53,18 +58,20 @@ function run(label: string, work: (signal: AbortSignal) => Promise<string>) {
   const before = running
   running = (async () => {
     await before
-    if (mine.signal.aborted) return
-    cancel.hidden = false
-    say(`${label}...`)
+    if (job !== mine) return
     try {
+      mine.signal.throwIfAborted()
+      cancel.hidden = false
+      say(`${label}...`)
       say(await work(mine.signal))
     } catch (e) {
       if (mine.signal.aborted) say(`${label}: cancelled`)
       else say(`${label}: ${e instanceof Error ? e.message : e}`, true)
     }
     cancel.hidden = true
-    // A failed or cancelled load leaves the last dataset up.
+    // A failed or cancelled job leaves the last dataset, or no surface, up.
     if (job === mine) dataMenu.value = shownData
+    surface.checked = nv.meshes.length > 0
   })()
   return running
 }
@@ -107,6 +114,7 @@ let map: File | null = null
 function showCredit(credit?: Credit) {
   const box = el('credit')
   box.replaceChildren()
+  box.title = credit ? `${credit.title}. ${credit.text}` : ''
   if (!credit) return
   box.append(
     Object.assign(document.createElement('a'), {
@@ -120,12 +128,25 @@ function showCredit(credit?: Credit) {
 }
 
 /** What every newly shown dataset needs; `value` is its place in the menu. */
-function shown(value: string, view: number, credit?: Credit) {
+function shown(value: string, credit?: Credit) {
   hideDensityIn3D(false)
+  clearMeasures()
+  el('location').textContent = ''
+  // A pan across a cell would put a protein out of sight.
+  nv.pan2Dxyzmm = [0, 0, 0, 1]
   shownData = value
   dataMenu.value = value
-  nv.sliceType = view
-  viewMenu.value = String(view)
+  const { dims, pixDims, xyzt_units } = nv.volumes[0].hdr
+  const isCalibrated = (xyzt_units & 7) !== 0
+  // Automatic units stop at 1 µm, wider than a protein.
+  const isTiny = isCalibrated && dims[1] * pixDims[1] < 1
+  nv.isRulerVisible = isCalibrated
+  nv.rulerUnits = isTiny ? 'nm' : 'auto'
+  nv.annotationCalibration = isTiny
+    ? { scale: 1000, lengthUnit: 'nm', areaUnit: 'nm²' }
+    : isCalibrated
+      ? null
+      : { scale: 1, lengthUnit: 'px', areaUnit: 'px²' }
   showCredit(credit)
 }
 
@@ -140,8 +161,6 @@ async function showFile(
   const volume = nv.volumes[0]
   if (!volume?.img) throw new Error(`${file.name} holds nothing to show`)
   const [, nx, ny, nz] = volume.hdr.dims
-  const [, dx, , dz] = volume.hdr.pixDims
-  const isThin = nz * dz < 0.1 * nx * dx
   map = /\.(mrc|map|ccp4|rec)(\.gz)?$/i.test(file.name) && nz > 1 ? file : null
   el('surfaceBox').hidden = !map
   surface.checked = false
@@ -161,7 +180,7 @@ async function showFile(
     level.value = String(start)
     showLevel()
   }
-  shown(value, isThin ? SLICE_TYPE.AXIAL : SLICE_TYPE.MULTIPLANAR, credit)
+  shown(value, credit)
   return `${file.name}: ${[nx, ny, nz].filter((n) => n > 1).join(' x ')}`
 }
 
@@ -204,6 +223,11 @@ async function makeSurface(signal: AbortSignal): Promise<string> {
     .image(new File([nifti], 'map.nii'))
     .mesh({ i: at, l: 0, r: 0.25 })
     .run('surface.mz3')
+    .catch((e: unknown) => {
+      tool.dispose() // its worker may have died: start afresh next time
+      niimath = undefined
+      throw e
+    })
   signal.throwIfAborted()
   // crosscut2 outlines the surface on a slice instead of covering it.
   await nv.loadMeshes([
@@ -218,11 +242,11 @@ function showDataset(id: string) {
   if (!data) return
   return run(data.label, async (signal) => {
     if (data.kind === 'zarr') {
-      await streamOmeZarr(nv, data.url, { replace: true })
+      await streamOmeZarr(nv, data.url, { replace: true, signal })
       await nv.removeAllMeshes()
       map = null
       el('surfaceBox').hidden = true
-      shown(id, SLICE_TYPE.AXIAL, data.credit)
+      shown(id, data.credit)
       return 'Zoom in for finer detail'
     }
     if (data.kind === 'slices') {
@@ -244,7 +268,7 @@ function showDataset(id: string) {
 
 const isSlice = (file: File) => /\.(tiff?|dm[34])$/i.test(file.name)
 
-function openFiles(files: File[]) {
+async function openFiles(files: File[]) {
   if (files.length === 0) return
   if (files.length === 1) {
     run(files[0].name, () => showFile(files[0], ''))
@@ -265,18 +289,31 @@ function openFiles(files: File[]) {
       ),
     )
   reverse.onchange = showOrder
-  reverse.checked = false
-  showOrder()
   el('stackTitle').textContent = `Stack ${files.length} slices, in this order`
+  dialog.querySelector('form')?.reset()
+  showOrder()
+  // A DM slice states its pixel size.
+  if (/\.dm[34]$/i.test(ordered[0].name)) {
+    try {
+      const nm = (um: number) => String(Number((um * 1000).toPrecision(6)))
+      const { isCalibrated, spacingUm } = readDm(await ordered[0].arrayBuffer())
+      if (isCalibrated) {
+        el<HTMLInputElement>('xNm').value = nm(spacingUm[0])
+        el<HTMLInputElement>('yNm').value = nm(spacingUm[1])
+      }
+    } catch (e) {
+      say(`${ordered[0].name}: ${e instanceof Error ? e.message : e}`, true)
+      return
+    }
+  }
   dialog.returnValue = ''
   dialog.onclose = () => {
     if (dialog.returnValue !== 'stack') return
-    const pixel = el<HTMLInputElement>('pixelNm').valueAsNumber / 1000
-    const spacing = el<HTMLInputElement>('sliceNm').valueAsNumber / 1000
+    const um = (id: string) => el<HTMLInputElement>(id).valueAsNumber / 1000
     run('Stacking', async (signal) =>
       showFile(
         await stackSlices(list(), {
-          spacingUm: [pixel, pixel, spacing],
+          spacingUm: [um('xNm'), um('yNm'), um('zNm')],
           signal,
           onSlice: (done, total) => say(`Slice ${done} of ${total}`),
         }),
@@ -284,6 +321,7 @@ function openFiles(files: File[]) {
       ),
     )
   }
+  el('stackCancel').onclick = () => dialog.close()
   dialog.showModal()
 }
 
@@ -299,9 +337,42 @@ dataMenu.onchange = () => {
   }
   showDataset(dataMenu.value)
 }
-viewMenu.onchange = () => {
-  nv.sliceType = Number(viewMenu.value)
+sliceType.onchange = () => {
+  nv.sliceType = Number(sliceType.value)
 }
+// Magnify is a lens, not a drag mode: the last mode returns when it ends.
+let dragMode = primaryDrag.value
+let endLens: (() => void) | null = null
+primaryDrag.onchange = () => {
+  endLens?.()
+  endLens = null
+  if (primaryDrag.value !== 'magnify') {
+    dragMode = primaryDrag.value
+    nv.primaryDragMode = Number(dragMode)
+    return
+  }
+  const lens = new UIKitMagnifierOverlay({
+    radiusCss: 100,
+    zoom: 3,
+    onExit: () => {
+      primaryDrag.value = dragMode
+      primaryDrag.dispatchEvent(new Event('change'))
+    },
+  })
+  const unregister = nv.registerOverlayRenderer(lens)
+  const detach = lens.attach(nv)
+  endLens = () => {
+    detach()
+    unregister()
+    lens.destroy()
+    nv.drawScene()
+  }
+}
+function clearMeasures() {
+  nv.cancelAnnotationInProgress()
+  nv.removeAnnotations(nv.annotations.map((a) => a.id))
+}
+el('clearMeasures').onclick = clearMeasures
 surface.onchange = () =>
   run('Surface', async (signal) => {
     if (surface.checked) return makeSurface(signal)

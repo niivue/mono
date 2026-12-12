@@ -150,13 +150,15 @@ export class VolumeRenderer extends VolumeRendererBase<
   async init(
     gl: WebGL2RenderingContext,
     max3D: number,
-    chunkResidencyBytes: number = DEFAULT_CHUNK_RESIDENCY_BYTES,
+    chunkResidencyBytes?: number,
   ): Promise<void> {
     if (this.isReady) return
     this._gl = gl
 
     this.max3D = max3D
-    this._chunkResidencyBytes = chunkResidencyBytes
+    this._hasUserBudget = chunkResidencyBytes !== undefined
+    this._chunkResidencyBytes =
+      chunkResidencyBytes ?? DEFAULT_CHUNK_RESIDENCY_BYTES
 
     // Create cube VAO
     this.cubeVAO = gl.createVertexArray()

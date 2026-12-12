@@ -28,11 +28,11 @@ export interface EmImage {
   dims: Vec3
   /** 2D images of a series. A series has one section per frame. */
   frames?: number
-  /** Voxel size in micrometres, along columns, rows and sections. */
+  /** Voxel size along columns, rows and sections: micrometres, or 1 per pixel if uncalibrated. */
   spacingUm: Vec3
-  /** False when the file states no size and `spacingUm` is a placeholder. */
+  /** False when the file states no pixel size: `spacingUm` and `affine` then count pixels. */
   isCalibrated: boolean
-  /** Voxel index to world micrometres: 3 rows of 4. */
+  /** Voxel index to world: 3 rows of 4. */
   affine: number[][]
   datatypeCode: number
   voxels: EmVoxels
@@ -65,22 +65,33 @@ export function typedVoxels<T extends EmVoxels>(
   const copy = buffer.slice(offset, offset + count * size)
   if (isSwapped) {
     const b = new Uint8Array(copy)
-    for (let i = 0; i < b.length; i += size) b.subarray(i, i + size).reverse()
+    for (let i = 0; i < b.length; i += size) {
+      for (let lo = i, hi = i + size - 1; lo < hi; lo++, hi--) {
+        const byte = b[lo]
+        b[lo] = b[hi]
+        b[hi] = byte
+      }
+    }
   }
   return new Type(copy, 0, count)
 }
 
 const HEADER_BYTES = 352
+const MAX_DIM = 32767 // NIfTI-1 counts in int16
 
 /**
  * A NIfTI-1 file for `image`, its voxels still zero, and those voxels as bytes
  * to fill in.
  */
 export function emptyNifti(
-  image: Omit<EmImage, 'voxels' | 'isCalibrated'>,
+  image: Omit<EmImage, 'voxels'>,
   bytesPerVoxel: number,
 ): { file: ArrayBuffer; voxelBytes: Uint8Array } {
   const { dims, frames, spacingUm, affine } = image
+  if (Math.max(...dims) > MAX_DIM)
+    throw new Error(
+      `Image of ${dims.join(' x ')} is too large: at most ${MAX_DIM} along each axis`,
+    )
   const voxelBytes = dims[0] * dims[1] * dims[2] * bytesPerVoxel
   const file = new ArrayBuffer(HEADER_BYTES + voxelBytes)
   const h = new DataView(file)
@@ -95,7 +106,7 @@ export function emptyNifti(
   h.setFloat32(108, HEADER_BYTES, le)
   h.setFloat32(112, image.slope ?? 1, le)
   h.setFloat32(116, image.intercept ?? 0, le)
-  h.setUint8(123, 3) // micrometres
+  h.setUint8(123, image.isCalibrated ? 3 : 0) // micrometres or unknown
   if (image.calMin !== undefined && image.calMax !== undefined) {
     h.setFloat32(124, image.calMax, le)
     h.setFloat32(128, image.calMin, le)

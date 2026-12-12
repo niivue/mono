@@ -356,6 +356,8 @@ const nv = new NiiVue({
 
 `DziSource` moved to `@niivue/nv-ext-tile/url`; `buildDziManifest`, `parseDziDescriptor` and `DziDescriptor` are no longer exported.
 
+TIFF, PNG, JPEG, BMP and GIF images open with row 0 at the top (a half turn about x, not a mirror). Drawings and scenes saved on them with an earlier rc no longer line up.
+
 Unused slide and streaming options were removed:
 
 - `NVSlideSpatialTransform`, `NVSlideOptions.spatialTransform`, `NVSlide.spatialTransform` and `setSpatialTransform` are gone. Nothing read them; place a slide in world space with `setSlidePlane`'s `pixelToWorld`.

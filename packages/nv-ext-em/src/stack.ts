@@ -54,8 +54,6 @@ function checkNumbering(names: string[]): void {
     differing.length === 1 &&
     differing[0] % 2 === 1
   if (names.length < 2) return
-  if (differing.length === 0)
-    throw new Error(`Slice ${names[0]} is listed more than once`)
   if (!isNumbered) return
   const numbers = parts.map((p) => Number(p[differing[0]]))
   const step = numbers[1] - numbers[0]
@@ -79,6 +77,7 @@ async function decodeSlice(buffer: ArrayBuffer, name: string) {
     voxels: tiff.img as EmImage['voxels'],
     slope: 1,
     intercept: 0,
+    spacingUm: [0, 0, 0], // unread: TIFF resolution tags are seldom real
   }
 }
 
@@ -114,6 +113,8 @@ export async function stackSlices(
   if (slices.length === 0) throw new Error('No slices to stack')
   if (!spacingUm.every((v) => v > 0 && Number.isFinite(v)))
     throw new Error('Slice spacing must be three sizes above zero')
+  const twice = slices.find((s, i) => slices.indexOf(s) !== i)
+  if (twice) throw new Error(`Slice ${nameOf(twice)} is listed more than once`)
   const names = slices.map(nameOf)
   checkNumbering(names)
 
@@ -142,6 +143,7 @@ export async function stackSlices(
         {
           dims,
           spacingUm,
+          isCalibrated: true,
           affine: tiffVolumeAffine({ dims, spacingUm }),
           datatypeCode: image.datatypeCode,
           slope: image.slope,
@@ -154,10 +156,11 @@ export async function stackSlices(
       image.dims.some((n, i) => n !== first?.dims[i]) ||
       image.datatypeCode !== first.datatypeCode ||
       image.slope !== first.slope ||
-      image.intercept !== first.intercept
+      image.intercept !== first.intercept ||
+      image.spacingUm.some((v, i) => v !== first?.spacingUm[i])
     )
       throw new Error(
-        `Slice ${names[z]} differs from ${names[0]} in size, data type or intensity scale`,
+        `Slice ${names[z]} differs from ${names[0]} in size, pixel size, data type or intensity scale`,
       )
     out.voxelBytes.set(bytes, z * bytes.length)
     onSlice?.(z + 1, slices.length)

@@ -353,14 +353,9 @@ export async function readTiffVolume(
 export function tiffVolumeAffine(
   volume: Pick<TiffVolume, 'dims' | 'spacingUm'>,
 ): number[][] {
-  const a = centeredAffine(volume.dims, volume.spacingUm)
-  const turned = (row: number[]) => row.map((v) => 0 - v)
-  return [
-    a.slice(0, 4),
-    turned(a.slice(4, 8)),
-    turned(a.slice(8, 12)),
-    a.slice(12, 16),
-  ]
+  const [sx, sy, sz] = volume.spacingUm
+  const a = centeredAffine(volume.dims, [sx, -sy, -sz])
+  return [a.slice(0, 4), a.slice(4, 8), a.slice(8, 12), a.slice(12, 16)]
 }
 
 /** True when the container advertises tiles, which pyramidal slides use. */

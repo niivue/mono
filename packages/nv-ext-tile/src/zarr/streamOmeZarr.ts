@@ -22,6 +22,8 @@ type Viewer = Pick<
 export interface StreamOmeZarrOptions extends FetchOmeZarrChunkedSourceOptions {
   /** Remove the volumes shown once the store has opened, so a store that fails to open leaves the scene as it was. */
   replace?: boolean
+  /** Aborting before the store has opened rejects and leaves the scene as it was. */
+  signal?: AbortSignal
   /** Show it as a segmentation (true) or not (false); detected from `image-label` otherwise. */
   labels?: boolean
 }
@@ -44,17 +46,24 @@ const replacing = new WeakMap<Viewer, Promise<unknown>>()
 export async function streamOmeZarr(
   nv: Viewer,
   url: string,
-  { replace, labels, ...options }: StreamOmeZarrOptions = {},
+  { replace, labels, signal, ...options }: StreamOmeZarrOptions = {},
   volumeOptions?: ChunkedVolumeOptions,
 ): Promise<NVChunkedVolume> {
   // Opening starts now, but a replacement joins the queue at call time, so an
   // earlier call whose store opens later cannot overwrite a newer one.
+  signal?.throwIfAborted()
   const opening = fetchOmeZarrChunkedSource(url, options)
+  const aborted = new Promise<never>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), {
+      once: true,
+    })
+  })
+  aborted.catch(() => {}) // an abort after the store opened has no listener
   opening.catch(() => {}) // awaited in show; this marks it handled while queued
-  let source: Awaited<typeof opening> | undefined
   let chunked: NVChunkedVolume
   const show = async (): Promise<NVChunkedVolume> => {
-    source = await opening
+    const source = await Promise.race([opening, aborted])
+    signal?.throwIfAborted()
     if (nv.isDestroyed) throw new Error('the viewer was destroyed')
     if (replace) await nv.removeAllVolumes()
     return nv.loadChunkedVolume(source, {
@@ -74,7 +83,10 @@ export async function streamOmeZarr(
       chunked = await show()
     }
   } catch (err) {
-    source?.dispose?.()
+    opening.then(
+      (source) => source.dispose?.(),
+      () => {},
+    )
     throw err
   }
   const opened = await opening // resolved by now; typed without the undefined

@@ -21,7 +21,8 @@ const emdb = (
   id: `emd-${id}`,
   label,
   kind: 'file',
-  url: `https://ftp.ebi.ac.uk/pub/databases/emdb/structures/EMD-${id}/map/emd_${id}.map.gz`,
+  // wwPDB's copy of the archive: EBI's server drops about one request in ten.
+  url: `https://files.wwpdb.org/pub/emdb/structures/EMD-${id}/map/emd_${id}.map.gz`,
   level,
   credit: {
     title: `EMD-${id}: ${title}`,

@@ -13,8 +13,10 @@ import { TabItem, Tabs } from '@astrojs/starlight/components'
 - **Gatan images** (`.dm3`, `.dm4`).
 - **Folders of slices**, one TIFF or DM file each, stacked into a volume.
 
-Sizes come from the file, so rulers and measurements read in micrometers
-or nanometers. [Try the demo](https://niivue.com/demo-ext-em/index.html).
+Sizes come from the file, in micrometers. For a scale bar on something as
+small as a protein, set `nv.rulerUnits = 'nm'`. A file that states no pixel
+size opens with a warning in the console, and its lengths count pixels.
+[Try the demo](https://niivue.com/demo-ext-em/index.html).
 
 ## Install
 
@@ -137,5 +139,5 @@ slices, so you can see that it fits.
 - Complex and color images, 4-bit MRC files, and spectra.
 - A Gatan file with several images opens the first. Read another with
   `readDm(buffer, 1)`, then pass it through `emImageToNifti`.
-- An `.mrc` file that holds separate images opens as a volume, with a
+- An `.mrc` file whose header marks separate images opens as a volume, with a
   warning in the console. `readMrc(buffer, 'frames')` reads it as a series.

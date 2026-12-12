@@ -221,13 +221,15 @@ interface Candidate {
 
 function candidates(file: DmFile, view: DataView): Candidate[] {
   const { root } = file
-  const thumbnails = Object.values(groupAt(root, 'Thumbnails')).map((t) =>
-    typeof t === 'object' && !isArray(t) ? numberAt(t, 'ImageIndex') : -1,
+  const thumbnails = new Set(
+    Object.values(groupAt(root, 'Thumbnails')).map((t) =>
+      typeof t === 'object' && !isArray(t) ? numberAt(t, 'ImageIndex') : -1,
+    ),
   )
   const list = groupAt(root, 'ImageList')
   const found: Candidate[] = []
   Object.keys(list).forEach((key, index) => {
-    if (thumbnails.includes(index)) return
+    if (thumbnails.has(index)) return
     const image = groupAt(list, key)
     const imageData = groupAt(image, 'ImageData')
     const data = imageData.Data

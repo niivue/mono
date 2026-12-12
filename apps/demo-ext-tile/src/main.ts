@@ -1,4 +1,3 @@
-import { Pool } from '@niivue/geotiff-rs'
 import type { NVSlidePoint, SlideTileSource, SlideView } from '@niivue/niivue'
 import {
   attachSlideLens,
@@ -18,12 +17,16 @@ import {
   attachSlideMinimap,
   attachSlidePlaneControl,
 } from '@niivue/niivue/uikit'
-import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
-import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
 import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
-import { credits, group, openUrlSource, sourceGroups } from './sources'
+import {
+  credits,
+  group,
+  openUrlSource,
+  sourceGroups,
+  tiffPool,
+} from './sources'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
@@ -196,9 +199,6 @@ function afterRender(): void {
   if (!opening && failures)
     status.textContent = `${indexNote}${failures} tiles failed`
 }
-
-// Decode tiles in web workers rather than on the main thread.
-const pool = new Pool()
 
 const slideOptions = () => ({
   colorManagement: iccToggle.checked,
@@ -418,10 +418,6 @@ async function open(load: Load): Promise<void> {
 }
 
 // DICOM-WSI files: index the headers (no pixel data), list the slides, open one.
-// JPEG 2000 and JPEG-LS tiles decode in dcm2niix's WASM workers, for DICOM-WSI
-// and for JPEG 2000 TIFF (Aperio 33003/33005) alike.
-registerDcm2niixDecoders()
-registerDcm2niixTiffDecoders()
 const SYNTAX: Record<string, string> = {
   '1.2.840.10008.1.2.4.50': 'JPEG',
   '1.2.840.10008.1.2.4.51': 'JPEG',
@@ -460,7 +456,7 @@ async function openFiles(files: File[]): Promise<void> {
   try {
     const t0 = performance.now()
     const { candidates, index } = await openSlide(files, {
-      pool,
+      pool: tiffPool(),
       signal: opening.signal,
       onProgress: (done, total) => {
         if (id === openCount)
@@ -581,7 +577,7 @@ function showCurrent(value: string, label: string): void {
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
   // Inside the loader, so a malformed URL is reported in the status line.
-  return open((signal) => openUrlSource(url, { pool, signal }))
+  return open((signal) => openUrlSource(url, { signal }))
 }
 sourceSelect.addEventListener('change', () => {
   const value = sourceSelect.value

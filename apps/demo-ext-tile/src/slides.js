@@ -15,7 +15,6 @@ import {
   showFallback,
   urlParamSelect,
 } from '@niivue/demo-kit/ui'
-import { Pool } from '@niivue/geotiff-rs'
 import {
   buildDrawingLut,
   createSlideView,
@@ -31,8 +30,6 @@ import {
   slideStatsSummary,
 } from '@niivue/niivue'
 import { attachSlideMagnifier } from '@niivue/niivue/uikit'
-import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
-import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
 import { renderCredit } from './credit'
 import { credits, DICOM, group, openUrlSource, sourceGroups } from './sources'
 
@@ -45,12 +42,6 @@ const isWebKit =
 const isAntiAlias = params.get('aa') ? params.get('aa') === 'on' : !isWebKit
 const backendFromUrl = () =>
   params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
-
-// JPEG 2000 and JPEG-LS tiles (and ICC profiles) go to dcm2niix's workers,
-// other TIFF tiles to geotiff's.
-registerDcm2niixDecoders()
-registerDcm2niixTiffDecoders()
-const pool = new Pool()
 
 const MAX_CACHE_BYTES = 96 * 1024 * 1024
 const TARGET_SCREEN_PIXELS_PER_TILE_PIXEL = 0.75
@@ -789,7 +780,7 @@ async function loadSlide() {
       showTileGrid: els.showGrid.checked,
     }
     const url = els.source.value
-    const next = NVSlide.fromSource(await openUrlSource(url, { pool }), opts)
+    const next = NVSlide.fromSource(await openUrlSource(url, {}), opts)
     if (seq !== loadSeq) {
       // A newer selection superseded this load; discard it.
       next.dispose?.()

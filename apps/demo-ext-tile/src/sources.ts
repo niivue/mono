@@ -1,11 +1,24 @@
 // The slide menu shared by index.html and slides.html: each listed source
 // with its credit, keyed by menu value.
+import { Pool } from '@niivue/geotiff-rs'
 import type { NVSlideAttribution } from '@niivue/niivue'
+import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
 import {
   type OpenSlideOptions,
   openSlide,
   type SlideCandidate,
 } from '@niivue/nv-ext-tile/open'
+import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
+
+// JPEG 2000 and JPEG-LS tiles (and ICC profiles) decode in dcm2niix's WASM
+// workers, for DICOM-WSI and JPEG 2000 TIFF (Aperio 33003/33005) alike; other
+// TIFF tiles in geotiff's.
+registerDcm2niixDecoders()
+registerDcm2niixTiffDecoders()
+// A Pool starts its workers at once, so it is made on first use (a TIFF URL
+// or dropped files).
+let pool: Pool | undefined
+export const tiffPool = () => (pool ??= new Pool())
 
 // OpenSlide test slides mirrored on Hugging Face (pinned commit; Range + CORS
 // after a redirect to its CDN). Only single-file TIFF-based formats stream;
@@ -186,6 +199,8 @@ export const sourceGroups = [
 /** The source of a slide URL (a URL is one slide). */
 export async function openUrlSource(url: string, options: OpenSlideOptions) {
   const [candidate] = (await openSlide(url, options)).candidates
+  // The candidate reads `options` when it opens.
+  if (candidate.kind.endsWith('tiff')) options.pool = tiffPool()
   const source = await (candidate as SlideCandidate).open(options.signal)
   if (url === CARINA) delete source.manifest.pixelSpacingMM
   return source

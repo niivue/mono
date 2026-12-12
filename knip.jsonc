@@ -14,6 +14,10 @@
     "apps/demo-ext-tile": {
       "entry": ["scripts/*.ts", "bench/fetch.mjs"]
     },
+    // demo-kit: only by a CSS @import in the page.
+    "apps/demo-ext-drawing": { "ignoreDependencies": ["@niivue/demo-kit"] },
+    "apps/demo-ext-image-processing": { "ignoreDependencies": ["@niivue/demo-kit"] },
+    "apps/demo-ext-save-html": { "ignoreDependencies": ["@niivue/demo-kit"] },
     "apps/docs": {
       // Demo.astro loads the demos by name through import.meta.glob; Starlight
       // loads routeData.ts from its `routeMiddleware` path; the guides in

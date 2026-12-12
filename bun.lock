@@ -29,6 +29,7 @@
     "apps/demo-ext-drawing": {
       "name": "demo-ext-drawing",
       "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-drawing": "workspace:*",
@@ -52,6 +53,7 @@
     "apps/demo-ext-image-processing": {
       "name": "demo-ext-image-processing",
       "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-image-processing": "workspace:*",
@@ -63,6 +65,7 @@
     "apps/demo-ext-save-html": {
       "name": "demo-ext-save-html",
       "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
         "@niivue/dev-images": "workspace:*",
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-save-html": "workspace:*",

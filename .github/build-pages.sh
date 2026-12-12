@@ -51,7 +51,6 @@ rm -rf packages/niivue/dist-examples
   && bun run codegen:assets \
   && bun run gen-fixtures \
   && DEV_IMAGES_EMIT=1 VITE_BASE="$BASE_PATH" \
-    VITE_STREAMING_ASSET_BASE="$STREAMING_ASSET_BASE" \
     bunx --bun vite build --config vite.config.examples.ts --mode production)
 
 # 5. Assemble site

@@ -52,12 +52,7 @@ apps/demo-ext-tile/public/omezarr/*.ome.zarr/
 apps/demo-ext-tile/public/range-poc/
 apps/demo-ext-tile/public/tile-range-poc/
 
-# DICOM-WSI fixtures for the slides.html tile viewer. Hundreds of MB per series,
-# downloaded + manifest-generated on demand by scripts/fetch-dicom-wsi.ts.
-packages/niivue/public/dicom-wsi/
-packages/niivue/public/svs/
-
-# Synthetic POC fixtures for the range.html / slides.html streaming demos.
+# Synthetic POC fixtures for the range.html / slide3d.html streaming demos.
 # Deterministically generated on demand by
 # packages/dev-images/scripts/generate-range-poc-fixture.ts and
 # generate-tile-range-poc-fixture.ts (run by `gen-fixtures`, which

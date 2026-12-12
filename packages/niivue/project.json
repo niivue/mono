@@ -70,7 +70,6 @@
         "{projectRoot}/playwright.config.ts",
         "{projectRoot}/src/**/*",
         "{projectRoot}/examples/**/*",
-        "{workspaceRoot}/packages/demo-kit/styles/**/*",
         "{projectRoot}/scripts/**/*",
         "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
         "typescript",

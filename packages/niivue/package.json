@@ -54,7 +54,6 @@
   "scripts": {
     "codegen:assets": "node scripts/generate-assets.js",
     "gen-fixtures": "bun ../dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bun ../dev-images/scripts/generate-range-poc-fixture.ts ../../apps/demo-ext-tile/public/range-poc",
-    "ensure-samples": "bun scripts/ensure-samples.ts",
     "dev": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite --port 5273 --strictPort --open /examples/index.html",
     "dev:perf": "bun run codegen:assets && bunx --bun vite --port 5273 --strictPort --open /examples/benchmark.html",
     "build": "bun run codegen:assets && bunx --bun vite build --config vite.config.lib.ts && bun run build:standalone",
@@ -114,8 +113,6 @@
     "@webgpu/types": ">=0.1.69"
   },
   "devDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
-    "@niivue/demo-kit": "workspace:*",
     "@niivue/dev-images": "workspace:*",
     "@niivue/dev-tooling": "workspace:*",
     "@playwright/test": "1.64.1",

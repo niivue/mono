@@ -211,8 +211,8 @@ export default defineConfig({
       },
     ],
   },
-  // dcm2niix's WASM worker breaks when prebundled (the slides example reads
-  // DICOM through it).
+  // dcm2niix's WASM worker breaks when prebundled (the demo-ext-tile pages
+  // served here read DICOM through it).
   optimizeDeps: {
     exclude: ['@niivue/dcm2niix'],
   },

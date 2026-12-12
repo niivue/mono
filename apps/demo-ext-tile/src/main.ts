@@ -291,9 +291,10 @@ function restoreMenu(): void {
   if (indexed !== shown.indexed && (above.length || indexed.length > 1))
     shown = { ...snapshot(), seriesValue: '' }
   const s = shown
+  // First: removing the picked option would pick the first one.
+  if (customOption.value !== s.value) customOption.remove()
   if (s.value) showCurrent(s.value, s.label)
   else sourceSelect.value = current = ''
-  if (customOption.value !== s.value) customOption.remove()
   skippedNote = s.skipped
   indexNote = s.note
   lastFiles = s.files

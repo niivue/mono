@@ -158,8 +158,8 @@ export class DicomWebWsiSource implements SlideTileSource {
       {
         format: 'dicom-wsi-web',
         // NVSlide reads only the profile's colorSpace; fetchIccProfile fetches
-        // it. Saved with the scene, so without the series' query (a token).
-        fileUrl: () => `${this.series.origin}${this.series.pathname}`,
+        // it. No URL: a scene saves the manifest, and the URL may hold a token.
+        fileUrl: () => '',
       },
     )
     const attribution = cleanAttribution(options.attribution)

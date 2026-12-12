@@ -569,6 +569,7 @@ async function openSource(
     fetch: fetchImpl,
     pool,
     baseUrl,
+    attribution,
     tiff,
     signal: s0,
     doc,
@@ -644,6 +645,7 @@ async function openSource(
         fetch: fetchImpl,
         pool,
         signal,
+        attribution, // each plane's manifest is built from it
       })
     }
   }

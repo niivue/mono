@@ -283,6 +283,10 @@ export class VolumeRenderer extends VolumeRendererBase<
     return this._gl
   }
 
+  protected _deviceMax3D(gl: WebGL2RenderingContext): number {
+    return gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number
+  }
+
   protected _deleteTexture(
     gl: WebGL2RenderingContext,
     tex: WebGLTexture | null,

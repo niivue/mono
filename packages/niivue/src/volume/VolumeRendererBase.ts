@@ -198,6 +198,8 @@ export abstract class VolumeRendererBase<
 
   // --- Abstract backend hooks ---
   protected abstract _ctx(): TCtx | null
+  /** Raw device 3D texture limit; one-shot modulator textures are not chunked. */
+  protected abstract _deviceMax3D(ctx: TCtx): number
   protected abstract _deleteTexture(ctx: TCtx, tex: TTex | null): void
   protected abstract _orientOneShot(
     ctx: TCtx,
@@ -1092,7 +1094,7 @@ export abstract class VolumeRendererBase<
       return
     }
 
-    const limit = this.maxTextureDimension3D || this.max3D
+    const limit = this._deviceMax3D(ctx)
     const safeMods = mods.map((mod) =>
       filterSupportedModulation(mod, limit, this._backendLabel),
     )

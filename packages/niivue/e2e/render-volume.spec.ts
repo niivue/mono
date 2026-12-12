@@ -339,6 +339,25 @@ const SCENES: Scene[] = [
     ],
   },
   {
+    // Two overlays take the combined-overlay path. Its modulator is one
+    // unchunked texture, so the chunk limit must not drop it (the 32^3 ramp is
+    // over CHUNK_LIMIT). The second overlay is windowed above its data.
+    name: 'modulation-chunked-combined',
+    sameAs: 'modulation',
+    options: { sliceType: RENDER, maxTextureDimension3D: CHUNK_LIMIT },
+    setup: async ({ nv, view, lib, p, check }) => {
+      await nv.loadVolumes([
+        { url: p.anatomy(), colormap: 'gray' },
+        { url: p.mask(), colormap: 'red', calMin: 0, calMax: 1, opacity: 1 },
+        { url: p.ramp(), calMin: 0, calMax: 1, opacity: 0 },
+        { url: p.mask(), colormap: 'green', calMin: 2, calMax: 3, opacity: 1 },
+      ])
+      nv.volumeRenderMode = lib.VOLUME_RENDER_MODE.SLICES
+      await nv.setModulationImage(nv.volumes[1].id, nv.volumes[2].id, 1)
+      check(view().volumeRenderer.hasChunkedVolume, 'volume is chunked')
+    },
+  },
+  {
     // A visible SLICES pick lies on one of the three crosshair planes.
     name: 'slices-pick',
     sameAs: 'render-modes--slices',

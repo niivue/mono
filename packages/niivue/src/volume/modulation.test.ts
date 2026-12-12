@@ -56,6 +56,27 @@ describe('computeModulationData', () => {
     expect(data[3]).toBeCloseTo(3 / 7, 4)
   })
 
+  // A saved document can restore frame4D past the data; the voxels that do
+  // exist keep their weights, the missing ones read as 0.
+  test('modulatorShorterThanFrame_keepsInRangeVoxels', () => {
+    const modVol = makeVolume({
+      id: 'mod1',
+      img: new Float32Array([1, 2, 3, 4, 5, 6]),
+      calMin: -7,
+      calMax: 7,
+    })
+    const targetVol = makeVolume({
+      id: 'target',
+      modulationImage: 'mod1',
+      hdr: makeHeader({ datatypeCode: 2304 }),
+    })
+    computeModulationData([targetVol, modVol])
+    const data = Array.from(targetVol._modulationData ?? [])
+    expect(data[0]).toBeCloseTo(8 / 14, 5)
+    expect(data[5]).toBeCloseTo(13 / 14, 5)
+    expect(data.slice(6)).toEqual([0.5, 0.5])
+  })
+
   test('negativeColormapModulator_weightsNegativesByMagnitude', () => {
     const modVol = makeVolume({
       id: 'mod1',

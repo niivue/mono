@@ -26,7 +26,7 @@ const emdb = (
   credit: {
     title: `EMD-${id}: ${title}`,
     url: `https://www.ebi.ac.uk/emdb/EMD-${id}`,
-    text: `${citation} EMDB, CC0.`,
+    text: `${citation} EMDB, free of copyright restrictions.`,
   },
 })
 

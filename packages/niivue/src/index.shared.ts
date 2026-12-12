@@ -472,7 +472,6 @@ export {
 } from './volume/budgetPlans'
 // Decoded image, for a caller supplying its own `decodeImage`
 export type { DecodedImage } from './volume/imageDecode'
-export { bitmapToImageData } from './volume/imageDecode'
 export {
   type ChunkedVolumeOptions,
   NVChunkedVolume,

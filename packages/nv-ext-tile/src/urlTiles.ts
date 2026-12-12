@@ -1,7 +1,6 @@
 // What the formats whose tiles are separate images, each at its own URL, share.
 
 import {
-  bitmapToImageData,
   MAX_SLIDE_GRID,
   type NVSlideLevelManifest,
   type NVSlideManifest,
@@ -122,12 +121,21 @@ export abstract class UrlTileSource implements SlideTileSource {
     this.host?.updateRangeEvent(label, 'hit')
     if (!this.overlap) return bytes
     signal?.throwIfAborted()
-    const image = await bitmapToImageData(new Blob([bytes.slice()]), {
-      width: tile.width,
-      height: tile.height,
-      offsetX: tile.x > 0 ? this.overlap : 0,
-      offsetY: tile.y > 0 ? this.overlap : 0,
-    })
-    return new Uint8Array(image.data.buffer)
+    const { width, height } = tile
+    const image = await createImageBitmap(
+      new Blob([bytes.slice()]),
+      tile.x > 0 ? this.overlap : 0,
+      tile.y > 0 ? this.overlap : 0,
+      width,
+      height,
+    )
+    try {
+      const ctx = new OffscreenCanvas(width, height).getContext('2d')
+      if (!ctx) throw new Error('Unable to create 2D context for image decode')
+      ctx.drawImage(image, 0, 0)
+      return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer)
+    } finally {
+      image.close()
+    }
   }
 }

@@ -27,31 +27,21 @@ function hasBitmapPath(): boolean {
   )
 }
 
-/** Decode `blob` via `createImageBitmap` + `OffscreenCanvas`, optionally cropping to `crop`. */
-export async function bitmapToImageData(
-  blob: Blob,
-  crop?: { width: number; height: number; offsetX?: number; offsetY?: number },
-): Promise<ImageData> {
+async function decodeViaBitmap(blob: Blob): Promise<DecodedImage> {
   const bitmap = await createImageBitmap(blob)
   // finally: the bitmap holds decoder-owned memory and must be closed on
   // every path out of here, including a throwing drawImage/getImageData.
   try {
-    const w = crop ? crop.width : bitmap.width
-    const h = crop ? crop.height : bitmap.height
-    const canvas = new OffscreenCanvas(w, h)
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
     const ctx = canvas.getContext('2d')
     if (!ctx) {
       throw new Error('Unable to create 2D context for image decode')
     }
-    ctx.drawImage(bitmap, -(crop?.offsetX ?? 0), -(crop?.offsetY ?? 0))
-    return ctx.getImageData(0, 0, w, h)
+    ctx.drawImage(bitmap, 0, 0)
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height)
   } finally {
     bitmap.close()
   }
-}
-
-async function decodeViaBitmap(blob: Blob): Promise<DecodedImage> {
-  return bitmapToImageData(blob)
 }
 
 async function decodeViaImageElement(blob: Blob): Promise<DecodedImage> {

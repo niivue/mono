@@ -7,6 +7,7 @@
     "build": "bunx --bun vite build"
   },
   "dependencies": {
+    "@niivue/demo-kit": "workspace:*",
     "@niivue/niivue": "workspace:*",
     "@niivue/nv-ext-drawing": "workspace:*",
     "@niivue/dev-images": "workspace:*"

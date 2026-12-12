@@ -58,6 +58,12 @@ try {
   })
   // No ?url= default slide: the page starts empty.
   await page.goto(`http://127.0.0.1:${port}/index.html?url=`)
+  // A checkbox of the View menu, which covers the canvas while open.
+  const setView = async (id, on) => {
+    await page.click('#viewMenu summary')
+    await page.setChecked(id, on)
+    await page.click('#viewMenu summary')
+  }
   await page.setInputFiles(
     '#files',
     readdirSync(FIXTURES).map((f) => join(FIXTURES, f)),
@@ -95,7 +101,7 @@ try {
       document.getElementById('hud').textContent,
     ),
   )
-  await page.uncheck('#hudToggle') // the HUD covers the top-left cell
+  await setView('#hudToggle', false) // the HUD covers the top-left cell
   const canvasShot = async () => {
     await page.waitForTimeout(300)
     return (await page.locator('#canvas').screenshot()).toString('base64')
@@ -134,7 +140,6 @@ try {
       },
       [a, b],
     )
-  const minimap = page.getByLabel('Minimap')
   // The channel panel (shown for an RGB slide too) sits over the canvas:
   // hidden for these screenshots, which look at the slide and the minimap.
   await page.evaluate(() => {
@@ -142,7 +147,7 @@ try {
   })
   const withMinimap = await canvasShot()
   // The minimap would widen the non-black box below.
-  await minimap.uncheck()
+  await setView('#minimap', false)
   // Sample each cell centre of the fitted 40 x 30 slide from a screenshot.
   const shot = await canvasShot()
   const map = await boxOf(withMinimap, shot)
@@ -201,7 +206,7 @@ try {
   // fitted 40 x 30 slide is past native resolution, so it cannot zoom in and
   // the pan clamp leaves it a small move: assert only that it moved.
   const fitted = await boxOf(shot)
-  await minimap.check()
+  await setView('#minimap', true)
   await page.waitForTimeout(300)
   await page.locator('#canvas').click({
     position: {
@@ -209,7 +214,7 @@ try {
       y: map.top + (map.bottom - map.top) * 0.15,
     },
   })
-  await minimap.uncheck()
+  await setView('#minimap', false)
   const moved = await boxOf(await canvasShot())
   if (moved.left === fitted.left && moved.top === fitted.top)
     fail(
@@ -243,7 +248,7 @@ try {
       (await readFile(join(FIXTURES, name))).toString('base64'),
     ]),
   )
-  await page.check('#hudToggle')
+  await setView('#hudToggle', true)
   const highlighted = await page.evaluate((dropped) => {
     const dt = new DataTransfer()
     for (const [name, b64] of dropped)

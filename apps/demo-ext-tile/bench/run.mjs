@@ -384,7 +384,8 @@ for (let rep = 0; rep < REPEATS; rep++)
               pan: pans.slice(1),
               zoomOut: out,
             }
-            if (run('wl') && store.endsWith('zarr'))
+            if (run('wl') && store.endsWith('zarr')) {
+              await page.click('#viewMenu summary') // holds the Minimap box
               for (const channels of [1, 6]) {
                 metrics[`channels${channels}`] = await step(
                   page,
@@ -398,6 +399,7 @@ for (let rep = 0; rep < REPEATS; rep++)
                 }
                 await page.getByLabel('Minimap').setChecked(true)
               }
+            }
             await save({
               scenario: 'slide',
               store,

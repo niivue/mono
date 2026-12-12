@@ -26,15 +26,19 @@ const view = await createSlideView(canvas, { slide })
 
 - `.svs`, `.tif`, `.tiff`, `.ndpi`, `.scn`, `.bif` and other TIFF-based
   scanner files are read as tiled TIFF.
-- A path ending in `.zarr` or `/` is an OME-Zarr image.
+- `/studies/<uid>/series/<uid>` is a series of slides on a
+  [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
+- Any other path ending in `.zarr` or `/` is an OME-Zarr image.
 - `.dzi` is a Deep Zoom image.
 - A URL starting `precomputed://` is a Neuroglancer Precomputed image,
   each z slice a focal plane.
-- `.json` is a slide manifest, such as a
+- `.json` is read, and its content says whether it is a IIIF image, a IIIF
+  manifest or collection (as many museums and libraries serve), or a slide
+  manifest, such as a
   [hosted DICOM slide](/packages/nv-ext-tile/dicom/#hosting-a-slide-on-your-own-web-server).
 
-When the URL does not say, it reads the first few bytes of the file to find
-out. A single DICOM file cannot be opened by URL, because a DICOM slide is
+When the URL does not say, it reads the start of the file to find out, and
+all of it when it is JSON. A single DICOM file cannot be opened by URL, because a DICOM slide is
 spread over several files.
 
 ## Opening files from the user's computer
@@ -55,7 +59,7 @@ open it by URL.
 ## When there is more than one slide
 
 `openSlide` never chooses for you. It lists every slide it found, in the
-order of the files you gave it, each with a label you can show in a menu:
+order of the files you gave it (or as the server lists them), each with a label you can show in a menu:
 
 ```ts
 const { candidates } = await openSlide(files)
@@ -66,6 +70,18 @@ const slide = NVSlide.fromSource(await candidates[picked].open())
 
 To show a different slide in the same view, call `view.setSlide(slide)`.
 The view releases the slide it was showing.
+
+## Books and collections (IIIF)
+
+A IIIF manifest, such as a digitised book, lists each page as a slide. A
+IIIF collection lists books, or more collections. Those entries have a
+`list` function that gives you what is inside:
+
+```ts
+let { candidates } = await openSlide(collectionUrl)
+const volume = candidates[0]
+if (volume.list) candidates = await volume.list()
+```
 
 ## JPEG 2000 tiles
 
@@ -124,7 +140,8 @@ first. Ordinary JPEG tiles decode without any of this.
 ## Servers that need a login
 
 Pass your own `fetch`. It is called the same way as the browser's `fetch`
-for every read, so you can add headers or sign URLs:
+for every read, except files that a IIIF document, hosted DICOM manifest or
+DICOMweb series names on another domain, so you can add headers or sign URLs:
 
 ```ts
 const { candidates } = await openSlide(url, {
@@ -136,9 +153,6 @@ const { candidates } = await openSlide(url, {
 })
 ```
 
-Deep Zoom images are the exception: they always use the browser's `fetch`,
-and opening one with a custom `fetch` throws an error.
-
 ## What the server must support
 
 Slides are read in small pieces with HTTP Range requests, so the server
@@ -148,6 +162,10 @@ package does not fall back to downloading a slide that might be gigabytes.
 
 If the slide is on another domain, the server must also allow it with CORS:
 send `Access-Control-Allow-Origin` and allow the `Range` request header.
+
+Deep Zoom and IIIF tiles are separate images, so those servers need only CORS.
+A DICOMweb server needs no Range either, but must allow the `Accept` request
+header.
 
 For a server you cannot change, download the file and open it from disk as
 shown above.
@@ -180,8 +198,9 @@ console.log(slide.planes) // for example { z: 5, t: 1 }
 await slide.setPlaneIndex({ z: 3, t: 0 })
 ```
 
-The current plane stays on screen until the new one is ready. To open a
-TIFF at a given plane, pass `tiff: { z: 3 }` to `openSlide`.
+The current plane stays on screen until the new one is ready. An OME-Zarr or
+Precomputed stack opens on the plane its file names, else the middle one. To
+open a TIFF at a given plane, pass `tiff: { z: 3 }` to `openSlide`.
 
 ## Files from particular scanners
 

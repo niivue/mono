@@ -231,12 +231,6 @@ export {
   ppmRefForNucleus,
   type SignalPlot,
 } from './signal/processing'
-export type { DziDescriptor } from './slide/dziSource'
-export {
-  buildDziManifest,
-  DziSource,
-  parseDziDescriptor,
-} from './slide/dziSource'
 export type {
   NVSlideCachedTile,
   NVSlideColor,

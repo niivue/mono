@@ -6,34 +6,13 @@
     <title>NiiVue — Save as HTML</title>
     <link rel="icon" href="data:," />
     <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      body { background: #222; color: #eee; font-family: system-ui, sans-serif; }
-      header {
-        background: #333; padding: 0.5rem 1rem; display: flex;
-        align-items: center; gap: 0.75rem; flex-wrap: wrap;
-      }
-      header label { font-size: 0.85rem; }
-      header select, header button, header input { font-size: 0.85rem; }
-      button {
-        cursor: pointer; padding: 0.25rem 0.75rem;
-        background: #555; color: #eee; border: 1px solid #777;
-        border-radius: 3px;
-      }
-      button:hover { background: #666; }
-      button:disabled { opacity: 0.5; cursor: not-allowed; }
-      #canvas-container { width: 100%; height: calc(100vh - 80px); }
-      canvas { width: 100%; height: 100%; }
-      footer { background: #333; padding: 0.25rem 0.5rem; font-size: 0.8rem; }
-      #status { color: #8f8; font-size: 0.85rem; }
-      .toolbar-group {
-        display: flex; align-items: center; gap: 0.5rem;
-        border-left: 1px solid #555; padding-left: 0.75rem;
-      }
-      .toolbar-group:first-child { border-left: none; padding-left: 0; }
+      @import '@niivue/demo-kit/styles/niivue.css';
+
+      .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <div class="toolbar-group">
         <label for="sliceType">View:</label>
         <select id="sliceType">
@@ -49,7 +28,7 @@
         <span id="status">Loading…</span>
       </div>
     </header>
-    <main id="canvas-container">
+    <main>
       <canvas id="gl1"></canvas>
     </main>
     <footer>

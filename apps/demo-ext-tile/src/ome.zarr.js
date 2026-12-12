@@ -120,7 +120,7 @@ const SAMPLES = [
 ]
 
 // WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
+// anti-aliasing on (#381), so it is off there and on elsewhere (as main.ts).
 const isWebKit =
   /AppleWebKit/.test(navigator.userAgent) &&
   !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit

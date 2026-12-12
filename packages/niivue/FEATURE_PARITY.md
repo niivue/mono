@@ -564,11 +564,11 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 
 ## 37. Whole-slide images (`NVSlide`, new in the rewrite)
 
-No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
+No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/url`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
+| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI, IIIF (Image API, manifests) | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
 | One opener (`@niivue/nv-ext-tile/open`) in the demo | ✅ | #759. Also fixes associated images from repeated file names |
 | Vendor tile placement on by default (Ventana, Trestle, Leica; iScan padded levels) | ✅ | #762 |
 | DICOM `ImageOrientationSlide` | ✅ | #760 |

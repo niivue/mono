@@ -1,10 +1,4 @@
-import { Pool } from '@niivue/geotiff-rs'
-import type {
-  NVSlideAttribution,
-  NVSlidePoint,
-  SlideTileSource,
-  SlideView,
-} from '@niivue/niivue'
+import type { NVSlidePoint, SlideTileSource, SlideView } from '@niivue/niivue'
 import {
   attachSlideLens,
   createSlideView,
@@ -23,15 +17,23 @@ import {
   attachSlideMinimap,
   attachSlidePlaneControl,
 } from '@niivue/niivue/uikit'
-import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
-import { registerDcm2niixTiffDecoders } from '@niivue/nv-ext-tile/tiff'
+import { attachTools } from './annotate'
 import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
+import {
+  credits,
+  group,
+  listUrl,
+  sourceGroups,
+  startPages,
+  tiffPool,
+} from './sources'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
-const seriesLabel = document.getElementById('series') as HTMLLabelElement
+const seriesLabel = document.getElementById('series') as HTMLSpanElement
+const seriesAt = document.getElementById('seriesAt') as HTMLInputElement
 const sourceSelect = document.getElementById('source') as HTMLSelectElement
 const customDialog = document.getElementById(
   'customDialog',
@@ -42,14 +44,20 @@ const customCancel = document.getElementById(
 ) as HTMLButtonElement
 const levelSelect = document.getElementById('level') as HTMLSelectElement
 const status = document.getElementById('status') as HTMLSpanElement
+const footer = document.querySelector('footer') as HTMLElement
 const spinner = document.getElementById('spinner') as HTMLSpanElement
-// The ring replaces the status text on screen; screen readers still read it.
-function spin(on: boolean): void {
-  spinner.hidden = !on
-  status.classList.toggle('spinning', on)
+// The status line shares the bar with the credit or readout; an error takes
+// the whole bar (CSS) until the next open. `detail` joins the text in the tooltip.
+function say(text: string, detail = '', isError = false): void {
+  if (status.textContent !== text) status.textContent = text
+  status.title = [text, detail].filter(Boolean).join('\n')
+  footer.classList.toggle('error', isError)
 }
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : String(err)
 const iccToggle = document.getElementById('icc') as HTMLInputElement
 const hud = document.getElementById('hud') as HTMLDivElement
+const hudBox = document.getElementById('hudBox') as HTMLDivElement
 const hudToggle = document.getElementById('hudToggle') as HTMLInputElement
 const gridToggle = document.getElementById('grid') as HTMLInputElement
 const scaleBarToggle = document.getElementById('scaleBar') as HTMLInputElement
@@ -59,7 +67,6 @@ const hidpiToggle = document.getElementById('hidpi') as HTMLInputElement
 const filterSelect = document.getElementById('filter') as HTMLSelectElement
 const credit = document.getElementById('credit') as HTMLDivElement
 const readout = document.getElementById('readout') as HTMLOutputElement
-const dragSelect = document.getElementById('drag') as HTMLSelectElement
 const drag2Select = document.getElementById('drag2') as HTMLSelectElement
 const channelsPanel = document.getElementById('channels') as HTMLElement
 const minimapToggle = document.getElementById('minimap') as HTMLInputElement
@@ -79,15 +86,21 @@ const antialias = params.get('aa') ? params.get('aa') === 'on' : !isWebKit
 // Menu state: set on a pick, restored from `shown` if the pick fails.
 let current = '' // the menu value of what is open or opening
 let currentLabel = ''
-// The slides of the local files, as listed in the Series menu.
-let indexed: SlideCandidate[] | null = null
+// What the Series menu lists: the slides of the local files, or of a IIIF
+// manifest or collection, and the lists of the collections around it.
+let indexed: SlideCandidate[] = []
+let above: SlideCandidate[][] = []
 let indexNote = '' // kept in the status line while an indexed slide is open
+let skippedNote = '' // and the skipped files, in its tooltip
 let lastFiles: File[] = []
+// The source of the slide on screen; the menu can be on a list none is open from.
+let onScreen: string | undefined
 function reloadWith(name: string, value: string): void {
   const url = new URL(location.href)
   url.searchParams.set(name, value)
   // Keep the slide on screen (not a pending pick); local files cannot survive a reload.
-  url.searchParams.set('url', shown.value === 'local' ? '' : shown.value)
+  const source = onScreen ?? shown.value
+  url.searchParams.set('url', source === 'local' ? '' : source)
   location.href = url.href
 }
 backendSelect.onchange = () => reloadWith('backend', backendSelect.value)
@@ -102,9 +115,9 @@ const view = await createSlideView(
     antialias,
     hidpi: hidpiToggle.checked,
     overlayStyle: { isRulerVisible: scaleBarToggle.checked },
-    // Left and middle drag pan, right drag zooms to a box, the wheel zooms.
+    // Middle drag pans, right drag zooms to a box, the wheel zooms; the gesture
+    // menu sets the left drag.
     controller: {
-      primaryDragMode: DRAG_MODE.pan,
       secondaryDragMode: DRAG_MODE.roiSelection,
       onHover: (point) => {
         hover = point
@@ -139,18 +152,13 @@ filterSelect.addEventListener('change', () => {
     v.requestRender()
   }
 })
-// Windowing and contrast set the channel the panel's radio picks.
-// Every pane with a controller (the comparison pane too) takes both.
-dragSelect.addEventListener('change', () => {
-  for (const v of views())
-    if (v.controller)
-      v.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
-})
-drag2Select.addEventListener('change', () => {
+const applyRightDrag = () => {
   for (const v of views())
     if (v.controller)
       v.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
-})
+}
+drag2Select.addEventListener('change', applyRightDrag)
+document.getElementById('fit')?.addEventListener('click', () => view.fit())
 let detachMinimap: (() => void) | null = null
 const syncMinimap = () => {
   detachMinimap?.()
@@ -160,6 +168,26 @@ const syncMinimap = () => {
 }
 minimapToggle.addEventListener('change', syncMinimap)
 syncMinimap()
+const themeSelect = document.getElementById('theme') as HTMLSelectElement
+themeSelect.addEventListener('change', () => {
+  document.documentElement.style.colorScheme = themeSelect.value
+})
+// A press outside the View menu closes it: it covers the view's corner.
+const viewMenu = document.getElementById('viewMenu') as HTMLDetailsElement
+addEventListener('pointerdown', (e) => {
+  if (!viewMenu.contains(e.target as Node)) viewMenu.open = false
+})
+// The last requests under the HUD text, newest right, coloured by outcome.
+const requestLog = Array.from({ length: 24 }, () =>
+  document.createElement('span'),
+)
+document.getElementById('rangeLog')?.append(...requestLog)
+view.addRenderListener(() => {
+  if (hud.hidden) return
+  const events = view.slide?.stats.lastRequests ?? []
+  for (const [i, span] of requestLog.entries())
+    span.className = events[events.length - requestLog.length + i]?.status ?? ''
+})
 attachSlideHud(view, hud, (slide, s) => [
   [
     'backend',
@@ -198,11 +226,8 @@ function afterRender(): void {
   // Failures stay visible with the HUD off; an open in progress owns the status.
   const failures = view.slide?.stats.failures
   if (!opening && failures)
-    status.textContent = `${indexNote}${failures} tiles failed`
+    say(`${indexNote}${failures} tiles failed`, skippedNote)
 }
-
-// Decode tiles in web workers rather than on the main thread.
-const pool = new Pool()
 
 const slideOptions = () => ({
   colorManagement: iccToggle.checked,
@@ -210,10 +235,15 @@ const slideOptions = () => ({
 })
 
 hudToggle.addEventListener('change', () => {
-  hud.hidden = !hudToggle.checked
+  hudBox.hidden = hud.hidden = !hudToggle.checked
   requestRender()
 })
-// I (info) toggles the HUD, as in examples/slides.html.
+// On a phone the panels would cover the slide: they start closed.
+if (innerWidth < 600) {
+  hudToggle.click()
+  channelsPanel.removeAttribute('open')
+}
+// I (info) toggles the HUD.
 addEventListener('keydown', (e) => {
   if (
     e.repeat ||
@@ -242,10 +272,11 @@ function snapshot() {
   return {
     value: current,
     label: currentLabel,
-    title: status.title,
+    skipped: skippedNote,
     note: indexNote,
     files: lastFiles,
     indexed,
+    above,
     series: seriesLabel.hidden,
     seriesOptions: [...slideSelect.options],
     seriesValue: slideSelect.value,
@@ -254,24 +285,52 @@ function snapshot() {
 let shown = snapshot()
 
 function restoreMenu(): void {
-  spin(false) // every failed open ends here
+  spinner.hidden = true // every failed open ends here
+  // A new list that did load stays, nothing picked: its other entries may open
+  // where this one did not.
+  if (indexed !== shown.indexed && (above.length || indexed.length > 1))
+    shown = { ...snapshot(), seriesValue: '' }
   const s = shown
+  // First: removing the picked option would pick the first one.
+  if (customOption.value !== s.value) customOption.remove()
   if (s.value) showCurrent(s.value, s.label)
   else sourceSelect.value = current = ''
-  if (customOption.value !== s.value) customOption.remove()
-  status.title = s.title
+  skippedNote = s.skipped
   indexNote = s.note
   lastFiles = s.files
   indexed = s.indexed
+  above = s.above
   seriesLabel.hidden = s.series
   slideSelect.replaceChildren(...s.seriesOptions)
   slideSelect.value = s.seriesValue
+  syncSeriesAt()
 }
 
-type Load = (signal: AbortSignal) => Promise<SlideTileSource>
-// The loader of the slide on show: the compare view opens its own copy (a
-// source serves one slide).
-let shownLoad: Load | null = null
+// A long menu (a book has hundreds of canvases) takes a typed position too.
+function syncSeriesAt(): void {
+  seriesAt.hidden = indexed.length <= 50
+  seriesAt.max = String(indexed.length)
+  const at = slideSelect.selectedIndex - (above.length ? 1 : 0)
+  seriesAt.value = at < 0 ? '' : String(at + 1)
+}
+
+// Lists slides in the Series menu, the first picked; `pick` -1 for none.
+function listSeries(candidates: SlideCandidate[], pick = 0): void {
+  indexed = candidates
+  slideSelect.replaceChildren(
+    ...(above.length ? [new Option('Back to the collection', 'back')] : []),
+    ...candidates.map(
+      (c, i) => new Option(c.slide ? describe(c.slide) : c.label, String(i)),
+    ),
+  )
+  slideSelect.value = String(pick)
+  seriesLabel.hidden = pick >= 0 && slideSelect.length < 2
+  syncSeriesAt()
+}
+
+// The slide on show: the compare view opens its own copy (a source serves one
+// slide).
+let shownSlide: SlideCandidate | null = null
 
 // A slide for a loaded source; a source NVSlide rejects is disposed.
 function slideFor(next: SlideTileSource): NVSlide {
@@ -288,10 +347,12 @@ function slideFor(next: SlideTileSource): NVSlide {
 let compare: { view: SlideView; detach: () => void } | null = null
 let compareCount = 0
 let compareAbort: AbortController | null = null
+const tools = attachTools(view, views)
 // Runs one at a time: two starts on one canvas would share its context.
 let compareChain = Promise.resolve()
 function syncCompare(): Promise<void> {
   const id = ++compareCount
+  tools.setComparing(compareSelect.value !== 'single')
   compareAbort?.abort()
   const abort = new AbortController()
   compareAbort = abort
@@ -315,26 +376,28 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     compareChannels.hidden = true
   }
   hide()
-  if (mode === 'single' || !shownLoad) return
-  const load = shownLoad
+  if (mode === 'single' || !shownSlide) return
+  const shownNow = shownSlide
   const second = await createSlideView(compareCanvas, {
     backend: view.backend,
     antialias,
     hidpi: hidpiToggle.checked,
     // The lens shows through the main view's scale bar, not its own.
     overlayStyle: { isRulerVisible: mode !== 'lens' && scaleBarToggle.checked },
-    controller:
-      mode === 'lens'
-        ? false
-        : {
-            primaryDragMode: Number(dragSelect.value) as DRAG_MODE,
-            secondaryDragMode: Number(drag2Select.value) as DRAG_MODE,
-          },
+    controller: mode === 'lens' ? false : {},
   }).catch((err) => {
     console.error(err)
     return null
   })
-  if (!second) return hide()
+  // This attempt failed, not a newer one: Compare goes back to off.
+  const giveUp = (err?: unknown): void => {
+    hide()
+    if (id !== compareCount) return
+    compareSelect.value = 'single'
+    tools.setComparing(false)
+    say(`Compare view: ${err ? message(err) : 'it could not start'}`)
+  }
+  if (!second) return giveUp()
   // A failed WebGPU start can hand back a fresh canvas.
   compareCanvas = second.canvas
   if (id !== compareCount) {
@@ -342,7 +405,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     return hide()
   }
   try {
-    const slide = slideFor(await load(signal))
+    const slide = slideFor(await shownNow.open(signal))
     slide.setLevelChoice(levelChoice())
     second.renderer.isNearestInterpolation = filterSelect.value === 'nearest'
     // No fit: the link puts it where the main view is.
@@ -350,16 +413,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     if (id !== compareCount) throw new Error('superseded')
   } catch (err) {
     second.destroy()
-    if (id === compareCount) {
-      console.error(err)
-      status.textContent = `Compare view: ${err instanceof Error ? err.message : String(err)}`
-    }
-    return hide()
-  }
-  // The drag selects may have changed while the slide loaded.
-  if (second.controller) {
-    second.controller.primaryDragMode = Number(dragSelect.value) as DRAG_MODE
-    second.controller.secondaryDragMode = Number(drag2Select.value) as DRAG_MODE
+    return giveUp(err)
   }
   const unlink =
     mode === 'lens'
@@ -368,6 +422,9 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
   main.dataset.compare = mode
   compareCanvas.hidden = false
   second.requestRender()
+  // An earlier attempt's error, now out of date.
+  if (status.textContent?.startsWith('Compare view:'))
+    say(indexNote, skippedNote)
   const removePanel = attachSlideChannelPanel(second, compareChannels)
   compare = {
     view: second,
@@ -376,17 +433,23 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
       removePanel()
     },
   }
+  tools.apply()
+  applyRightDrag()
 }
 compareSelect.addEventListener('change', () => void syncCompare())
 
-async function open(load: Load): Promise<void> {
+async function open(
+  pick: (signal: AbortSignal) => Promise<SlideCandidate>,
+): Promise<void> {
   const id = ++openCount
   opening?.abort()
   opening = new AbortController()
-  status.textContent = 'Opening...'
-  spin(true)
+  const { signal } = opening
+  say('Opening...')
+  spinner.hidden = false
   try {
-    const next = await load(opening.signal)
+    const picked = await pick(signal)
+    const next = await picked.open(signal)
     if (id !== openCount) {
       next.dispose?.()
       return
@@ -396,16 +459,18 @@ async function open(load: Load): Promise<void> {
     // disposes) its source; the view owns the slide.
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
+    tools.clear()
     syncCompareModes(nextSlide)
-    shownLoad = load
+    shownSlide = picked
     // Always: it also supersedes a compare still opening for the last slide
     // (a dropped lens resets the menu without a change event).
     void syncCompare()
-    renderCredit(credit, nextSlide.manifest.attribution ?? credits.get(current))
+    renderCredit(credit, credits.get(current) ?? nextSlide.manifest.attribution)
     opening = null
-    spin(false)
+    spinner.hidden = true
+    onScreen = current
     shown = snapshot()
-    status.textContent = indexNote // slide stats are in the HUD
+    say(indexNote, skippedNote) // slide stats are in the HUD
     levelSelect.replaceChildren(
       new Option('auto LOD', 'auto'),
       ...nextSlide.manifest.levels.map(
@@ -416,16 +481,12 @@ async function open(load: Load): Promise<void> {
   } catch (err) {
     if (id !== openCount) return
     console.error(err)
-    status.textContent = err instanceof Error ? err.message : String(err)
     restoreMenu()
+    say(message(err), '', true)
   }
 }
 
 // DICOM-WSI files: index the headers (no pixel data), list the slides, open one.
-// JPEG 2000 and JPEG-LS tiles decode in dcm2niix's WASM workers, for DICOM-WSI
-// and for JPEG 2000 TIFF (Aperio 33003/33005) alike.
-registerDcm2niixDecoders()
-registerDcm2niixTiffDecoders()
 const SYNTAX: Record<string, string> = {
   '1.2.840.10008.1.2.4.50': 'JPEG',
   '1.2.840.10008.1.2.4.51': 'JPEG',
@@ -435,8 +496,28 @@ const SYNTAX: Record<string, string> = {
   '1.2.840.10008.1.2.4.91': 'JPEG 2000',
 }
 function openIndexed(i: number): void {
-  const candidate = indexed?.[i]
-  if (candidate) void open((signal) => candidate.open(signal))
+  const candidate = indexed[i]
+  if (candidate) void open((signal) => enter(candidate, signal))
+}
+// The index of a list's `page`, 0 for a list of lists or past its end.
+const startAt = (list: SlideCandidate[], page: number) =>
+  list[0]?.list || !list[page - 1] ? 0 : page - 1
+// A member of a collection lists its own slides, and shows `page` of them.
+async function enter(
+  candidate: SlideCandidate,
+  signal: AbortSignal,
+  page = 1,
+): Promise<SlideCandidate> {
+  let c = candidate
+  while (c.list) {
+    const inner = await c.list(signal)
+    signal.throwIfAborted()
+    above = [...above, indexed]
+    const at = startAt(inner, page)
+    listSeries(inner, at)
+    c = inner[at] as SlideCandidate
+  }
+  return c
 }
 const describe = (s: NonNullable<SlideCandidate['slide']>) => {
   const l0 = s.levels[0]
@@ -459,16 +540,15 @@ async function openFiles(files: File[]): Promise<void> {
   const id = ++openCount
   opening?.abort()
   opening = new AbortController()
-  status.textContent = 'Opening...'
-  spin(true)
+  say('Opening...')
+  spinner.hidden = false
   try {
     const t0 = performance.now()
     const { candidates, index } = await openSlide(files, {
-      pool,
+      pool: tiffPool(),
       signal: opening.signal,
       onProgress: (done, total) => {
-        if (id === openCount)
-          status.textContent = `Indexing ${done}/${total} files...`
+        if (id === openCount) say(`Indexing ${done}/${total} files...`)
       },
     })
     if (id !== openCount) return
@@ -476,18 +556,16 @@ async function openFiles(files: File[]): Promise<void> {
     const skipped = (index?.skipped ?? []).map((k) => `${k.file}: ${k.reason}`)
     if (!candidates.length) {
       restoreMenu()
-      status.title = skipped.join('\n')
-      status.textContent = `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`
+      say(
+        `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`,
+        skipped.join('\n'),
+        true,
+      )
       return
     }
-    indexed = candidates
-    slideSelect.replaceChildren(
-      ...candidates.map(
-        (c, i) => new Option(c.slide ? describe(c.slide) : c.label, String(i)),
-      ),
-    )
-    seriesLabel.hidden = !index && candidates.length === 1
-    status.title = skipped.join('\n')
+    listSeries(candidates)
+    if (index) seriesLabel.hidden = false
+    skippedNote = skipped.join('\n')
     if (index)
       indexNote = `Indexed in ${ms.toFixed(0)} ms (${skipped.length} files skipped). `
     // Every candidate keeps the listing signal, so it is never aborted from here.
@@ -496,8 +574,8 @@ async function openFiles(files: File[]): Promise<void> {
   } catch (err) {
     if (id !== openCount) return
     console.error(err)
-    status.textContent = err instanceof Error ? err.message : String(err)
     restoreMenu()
+    say(message(err), '', true)
   }
 }
 filesInput.addEventListener('change', () => {
@@ -528,7 +606,7 @@ document.addEventListener('drop', async (e) => {
   const id = ++openCount
   let failure = 'Drop had no files'
   const files = await droppedFiles(e.dataTransfer).catch((err) => {
-    failure = `Drop failed: ${err instanceof Error ? err.message : err}`
+    failure = `Drop failed: ${message(err)}`
     return []
   })
   if (id !== openCount) return
@@ -536,7 +614,7 @@ document.addEventListener('drop', async (e) => {
     // This drop claimed the generation, so it ends the open it superseded.
     opening?.abort()
     restoreMenu()
-    status.textContent = failure
+    say(failure, '', true)
     return
   }
   lastFiles = files
@@ -552,187 +630,35 @@ const levelChoice = () =>
 levelSelect.addEventListener('change', () => {
   for (const v of views()) v.slide?.setLevelChoice(levelChoice())
 })
-slideSelect.addEventListener('change', () =>
-  openIndexed(Number(slideSelect.value)),
-)
-
-// OpenSlide test slides mirrored on Hugging Face (pinned commit; Range + CORS
-// after a redirect to its CDN). Only single-file TIFF-based formats stream;
-// the JPEG 2000 SVS files (compression 33003/33005) decode through dcm2niix.
-const HF =
-  'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cfff0272e4e7cdbc324863f15f55edd8a848acfb/openslide/'
-// Credits for the listed non-Zarr slides, keyed by menu value; shown like a
-// Zarr store's `attribution`. OpenSlide licences and credits are from
-// openslide-testdata/index.json (CC0-1.0 unless noted).
-const credits = new Map<string, NVSlideAttribution>()
-const OPENSLIDE = 'https://openslide.cs.cmu.edu/download/openslide-testdata/'
-const FREE = 'Free to use and distribute, with or without modification'
-const RADBOUD = {
-  credit: 'Computational Pathology Group, Radboud University Medical Center',
-}
-const HURON = { credit: 'Huron Digital Pathology' }
-const OPENSLIDE_CREDITS: Record<string, NVSlideAttribution> = {
-  'Aperio/JP2K-33003-1.svs': { license: FREE },
-  'Aperio/JP2K-33003-2.svs': { license: FREE },
-  'Huron/Huron-1.tif': HURON,
-  'Huron/Huron-1-40x.tif': HURON,
-  'Huron/Huron-1-Uncompressed.tif': HURON,
-  'Philips-TIFF/Philips-1.tiff': RADBOUD,
-  'Philips-TIFF/Philips-2.tiff': RADBOUD,
-  'Philips-TIFF/Philips-4.tiff': RADBOUD,
-  'Leica/Leica-1.scn': { credit: 'Yves Sucaet', license: FREE },
-  'Ventana/Ventana-1.bif': { credit: 'PathAI' },
-  'DICOM/3DHISTECH-1.zip': { credit: '3DHISTECH' },
-  'DICOM/3DHISTECH-2.zip': { credit: 'Dr. Mario Kreutzfeldt' },
-  'DICOM/Hamamatsu-2.zip': { credit: 'Hamamatsu' },
-  'DICOM/Leica-4.zip': { credit: 'Leica' },
-  'DICOM/JP2K-33003-1-v2.zip': { license: FREE },
-}
-const openslideCredit = (
-  file: string,
-  title = `OpenSlide test data ${file}`,
-) => ({
-  title,
-  url: `${OPENSLIDE}${file.split('/')[0]}/`,
-  license: 'CC0-1.0',
-  ...OPENSLIDE_CREDITS[file],
+slideSelect.addEventListener('change', () => {
+  if (slideSelect.value === 'back') {
+    if (opening) {
+      // Back gives up on what is still loading.
+      openCount++
+      opening.abort()
+      opening = null
+      restoreMenu()
+      say(indexNote, skippedNote)
+    }
+    const list = above.at(-1) ?? []
+    above = above.slice(0, -1)
+    return listSeries(list, -1) // the slide stays until one is picked
+  }
+  syncSeriesAt()
+  openIndexed(Number(slideSelect.value))
 })
-const credited = (option: HTMLOptionElement, a: NVSlideAttribution) => {
-  credits.set(option.value, a)
-  return option
-}
-const tiffOption = (path: string, note: string) => {
-  const name = path.split('/').pop()
-  const remote = path.startsWith('https:') // the data.niivue.com copy of an Aperio slide
-  return credited(
-    new Option(`${name} (${note})`, remote ? path : HF + path),
-    openslideCredit(remote ? `Aperio/${name}` : path),
-  )
-}
-// Hosted DICOM-WSI manifests (dicom-wsi-range-v1), each naming its .dcm files.
-const DICOM = 'https://data.niivue.com/streaming/dicom-wsi/'
-// Each hosted slide's source: an OpenSlide DICOM archive, or its own credit.
-const LUMINANCE = openslideCredit(
-  'DICOM/3DHISTECH-1.zip',
-  'Luminance of OpenSlide test data DICOM/3DHISTECH-1.zip',
-)
-const DICOM_CREDITS: Record<string, NVSlideAttribution> = {
-  '3dhistech-1': openslideCredit('DICOM/3DHISTECH-1.zip'),
-  '3dhistech-2': openslideCredit('DICOM/3DHISTECH-2.zip'),
-  // TCIA's collection page: CC BY 4.0, citation (with DOI) required.
-  'cptac-brca': {
-    title: 'CPTAC-BRCA, The Cancer Imaging Archive',
-    url: 'https://www.cancerimagingarchive.net/collection/cptac-brca/',
-    citation:
-      'National Cancer Institute Clinical Proteomic Tumor Analysis Consortium (CPTAC) (2020). The Clinical Proteomic Tumor Analysis Consortium Breast Invasive Carcinoma Collection (CPTAC-BRCA) (Version 1). The Cancer Imaging Archive. https://doi.org/10.7937/TCIA.CAEM-YS80',
-    license: 'CC BY 4.0',
-  },
-  'hamamatsu-2': openslideCredit('DICOM/Hamamatsu-2.zip'),
-  'leica-4': openslideCredit('DICOM/Leica-4.zip'),
-  'cmu-1-jp2k-rct': openslideCredit('DICOM/CMU-1-JP2K-RCT-v2.zip'),
-  'jp2k-33003-1': openslideCredit('DICOM/JP2K-33003-1-v2.zip'),
-  'mono12-jls': LUMINANCE,
-  'mono8-jls-m1': LUMINANCE,
-}
-const dicomOption = (dir: string, label: string) =>
-  credited(
-    new Option(label, `${DICOM}${dir}/manifest.json`),
-    DICOM_CREDITS[dir] ?? {},
-  )
-const group = (label: string, options: HTMLOptionElement[]) => {
-  const g = Object.assign(document.createElement('optgroup'), { label })
-  g.append(...options)
-  return g
-}
-// 2D OME-Zarr stores mirrored on Hugging Face (pinned commit); credits are
-// read from each store's `attribution` attribute.
-const ZARR =
-  'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/f7cb7ad92d8ceacb1f922ecb17b0a60fd9710c71/omezarr2d/'
-const zarrOption = (name: string, note: string) =>
-  new Option(`${name} (${note})`, `${ZARR}${name}.ome.zarr`)
-// Precomputed states every resolution in nm, so this sky image claims 1 um
-// pixels; it opens uncalibrated (no ruler, measurements in pixels).
-const CARINA = 'precomputed://https://data.niivue.com/precomputed/carina'
+seriesAt.addEventListener('change', () => {
+  const i = Number(seriesAt.value) - 1
+  if (!indexed[i]) return syncSeriesAt()
+  slideSelect.value = String(i)
+  openIndexed(i)
+})
+
 // Shows what is open when it is not a listed slide: a custom URL or local files.
 const customOption = new Option()
 const customUrlOption = new Option('Custom URL...', 'custom-url')
 sourceSelect.replaceChildren(
-  group('TIFF / SVS', [
-    tiffOption(
-      'https://data.niivue.com/streaming/svs/CMU-1-Small-Region.svs',
-      '2 MB',
-    ),
-    tiffOption('Aperio/CMU-1.svs', '178 MB, ICC'),
-    tiffOption('Aperio/CMU-2.svs', '391 MB'),
-    tiffOption('Aperio/CMU-3.svs', '254 MB'),
-    tiffOption('Aperio/CMU-1-JP2K-33005.svs', '133 MB, JPEG 2000 RGB'),
-    tiffOption('Aperio/JP2K-33003-1.svs', '64 MB, JPEG 2000 YCbCr'),
-    tiffOption('Aperio/JP2K-33003-2.svs', '289 MB, JPEG 2000 YCbCr'),
-    tiffOption('Generic-TIFF/CMU-1.tiff', '204 MB, 9 levels'),
-    tiffOption('Huron/Huron-1.tif', '36 MB'),
-    tiffOption('Huron/Huron-1-40x.tif', '116 MB'),
-    tiffOption('Huron/Huron-1-Uncompressed.tif', '214 MB, uncompressed'),
-    tiffOption('Argos/Argos-1.avs', '93 MB, very wide'),
-    tiffOption('Philips-TIFF/Philips-1.tiff', '327 MB'),
-    tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB, largest'),
-    tiffOption('Philips-TIFF/Philips-4.tiff', '291 MB, sparse'),
-    tiffOption('Leica/Leica-1.scn', '292 MB'),
-    tiffOption('Ventana/Ventana-1.bif', '227 MB, tile joints placed'),
-  ]),
-  group('DICOM-WSI', [
-    dicomOption('3dhistech-1', '3DHISTECH-1'),
-    dicomOption('3dhistech-2', '3DHISTECH-2 (sparse, split level 0)'),
-    dicomOption('cptac-brca', 'CPTAC-BRCA (IDC)'),
-    dicomOption('hamamatsu-2', 'Hamamatsu-2 (extended offset table)'),
-    dicomOption('leica-4', 'Leica-4 (sparse)'),
-    dicomOption('cmu-1-jp2k-rct', 'CMU-1 (JPEG 2000 reversible colour)'),
-    dicomOption('jp2k-33003-1', 'JP2K-33003-1 (JPEG 2000)'),
-    dicomOption('mono12-jls', 'Monochrome 12-bit (JPEG-LS)'),
-    dicomOption(
-      'mono8-jls-m1',
-      'Monochrome 8-bit MONOCHROME1 (JPEG-LS near-lossless)',
-    ),
-  ]),
-  group('OME-Zarr', [
-    zarrOption('webb-cosmic-cliffs', '238 MB, RGB'),
-    zarrOption('nasa-moon-lroc-color', '187 MB, RGB'),
-    zarrOption('nasa-black-marble-europe', '161 MB, RGB'),
-    zarrOption('idr0157-asterella-thallus', '174 MB, brightfield RGB'),
-    zarrOption('idr0073-lung-tlo', '178 MB, IHC RGB'),
-    zarrOption('sentinel2-richat-structure', '231 MB, uint16, 6 bands'),
-    zarrOption('idr0033-cell-painting', '28 MB, uint16, 5 channels'),
-    zarrOption('idr0158-lymphoma-mxif', '189 MB, 5 channels'),
-    zarrOption('idr0054-tonsil-imc', '93 MB, 27 channels'),
-    zarrOption('idr0066-chick-embryo-mip', '25 MB, light-sheet'),
-    zarrOption('empiar10404-sars-cov-2-organoid', '186 MB, TEM'),
-    zarrOption('empiar12850-mouse-brain-tem', '164 MB, TEM, 27000 px'),
-  ]),
-  // Deep Zoom: core reads DZI itself (DziSource), no extension needed.
-  group('Deep Zoom (DZI)', [
-    credited(
-      new Option(
-        'OpenSeadragon highsmith (web)',
-        'https://openseadragon.github.io/example-images/highsmith/highsmith.dzi',
-      ),
-      // OpenSeadragon states no credit or licence for this image (owner, 2026-11-12).
-      {
-        title: "OpenSeadragon's home-page demo image",
-        url: 'https://openseadragon.github.io/',
-        license: 'No licence stated',
-      },
-    ),
-  ]),
-  // Neuroglancer Precomputed: each scale a level, each z slice a plane.
-  group('Precomputed', [
-    credited(
-      new Option('Carina Nebula, Roman (45680 x 28406 RGB jpeg)', CARINA),
-      {
-        title: 'Carina Nebula complex',
-        url: 'https://science.nasa.gov/asset/roman/carina-nebula-complex/',
-        credit: 'NASA, STScI, Nancy Grace Roman Space Telescope',
-      },
-    ),
-  ]),
+  ...sourceGroups,
   group('Custom', [
     customUrlOption,
     new Option('Custom files...', 'custom-files'),
@@ -750,19 +676,32 @@ function showCurrent(value: string, label: string): void {
     sourceSelect.value = value
   }
   seriesLabel.hidden = true
+  indexed = []
+  above = []
   indexNote = ''
-  status.title = ''
+  skippedNote = ''
 }
 
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
-  // Inside the loader, so a malformed URL is reported in the status line.
+  const page = startPages.get(url) ?? 1
+  // Inside the pick, so a malformed URL is reported in the status line.
   return open(async (signal) => {
-    const [candidate] = (await openSlide(url, { pool, signal })).candidates
-    // A URL is one slide.
-    const source = await (candidate as SlideCandidate).open(signal)
-    if (url === CARINA) delete source.manifest.pixelSpacingMM
-    return source
+    // The listed slides keep the signal they were listed with, and stay in the
+    // menu after this open ends: it aborts the listing only.
+    const listing = new AbortController()
+    const stop = () => listing.abort()
+    signal.addEventListener('abort', stop)
+    const { candidates, skipped = [] } = await listUrl(url, {
+      signal: listing.signal,
+    })
+    signal.removeEventListener('abort', stop)
+    signal.throwIfAborted()
+    const at = startAt(candidates, page)
+    listSeries(candidates, at)
+    skippedNote = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
+    if (skipped.length) indexNote = `${skipped.length} entries skipped. `
+    return enter(candidates[at] as SlideCandidate, signal, page)
   })
 }
 sourceSelect.addEventListener('change', () => {

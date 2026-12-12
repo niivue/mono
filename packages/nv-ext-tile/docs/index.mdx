@@ -18,7 +18,7 @@ Use it to:
 
 - show a whole-slide scan and let people pan and zoom around it. It reads
   tiled TIFF, BigTIFF, OME-TIFF, Aperio SVS and other scanner files, DICOM
-  whole-slide images and flat OME-Zarr images.
+  whole-slide images, flat OME-Zarr images, and Deep Zoom and IIIF images.
 - load an OME-Zarr volume into a NiiVue scene, either one resolution level
   at a time or streamed piece by piece.
 
@@ -93,8 +93,8 @@ the file reads behind it.
 - **Load an OME-Zarr volume** into a NiiVue scene: see
   [OME-Zarr volumes](/packages/nv-ext-tile/ome-zarr/).
 
-Each format has its own import path (`/open`, `/tiff`, `/dicom` and
-`/zarr`), so a page downloads only the code for the formats it uses.
+Each format has its own import path (`/open`, `/tiff`, `/dicom`,
+`/zarr` and `/url`), so a page downloads only the code for the formats it uses.
 `/open` loads a format's code the first time it meets a file of that kind.
 
 The [live demo](https://niivue.github.io/mono/demo-ext-tile/) opens sample
@@ -104,13 +104,13 @@ slides of each kind. Its source is in
 ## Moving from older packages
 
 This package replaces `@niivue/nv-ext-wsi`, `@niivue/nv-ext-tiff` and the
-OME-Zarr functions that used to be part of `@niivue/niivue`. Import them
+OME-Zarr and Deep Zoom functions that used to be part of `@niivue/niivue`. Import them
 from here instead.
 
 ## Using it without a bundler
 
 The published package includes ready-to-load files in `dist/standalone/`:
-`open.js`, `tiff.js`, `dicom.js` and `zarr.js`. Everything they need is
+`open.js`, `tiff.js`, `dicom.js`, `zarr.js` and `url.js`. Everything they need is
 bundled in except NiiVue itself (and dcm2niix, below), so point an import
 map at NiiVue's own standalone build and both share one copy:
 

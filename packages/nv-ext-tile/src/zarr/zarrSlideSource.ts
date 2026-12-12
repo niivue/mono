@@ -57,7 +57,7 @@ export interface ZarrSlideOptions {
    * in colour, a multi-channel one serves every channel to NVSlide.
    */
   channel?: number
-  /** Focal plane shown first (default omero `defaultZ`, else 0); `preparePlane` switches it. */
+  /** Focal plane shown first (default omero `defaultZ`, else the middle one); `preparePlane` switches it. */
   z?: number
   /** Timepoint shown first (default omero `defaultT`, else 0); `preparePlane` switches it. */
   t?: number
@@ -448,11 +448,13 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
         }
       })
     }
-    // The writer's chosen plane (omero rdefs) unless the caller picks one.
+    // The caller's plane, else the writer's (omero rdefs), else the middle one:
+    // a stack's ends are often empty, and the default window is sampled from it.
     const within = (v: number | null, n: number) =>
       Math.min(n - 1, Math.max(0, v ?? 0))
     const opened = {
-      z: options.z ?? within(info.defaults.z, count(zs)),
+      z:
+        options.z ?? within(info.defaults.z ?? (count(zs) - 1) >> 1, count(zs)),
       t: options.t ?? within(info.defaults.t, count(indices.time)),
     }
     // Out of range at open is the caller's error, not a plane switch's.

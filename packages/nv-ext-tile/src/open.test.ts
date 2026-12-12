@@ -5,6 +5,7 @@ import NiiVue, {
   type SlideFetch,
 } from '@niivue/niivue'
 import { readAssociatedImage } from './dicomAssociated'
+import type { DicomWebWsiSource } from './dicomWebWsiSource'
 import { DicomWsiSource } from './dicomWsiSource'
 import {
   openSlide,
@@ -107,8 +108,8 @@ describe('sniffSlide', () => {
       ['https://h.test/a.zarr', 'zarr'],
       ['https://h.test/a.ome.zarr/', 'zarr'],
       ['https://h.test/store/', 'zarr'],
+      ['https://h.test/rs/studies/1.2/series/3.4/', 'dicomweb'],
       ['https://h.test/a.dzi', 'dzi'],
-      ['https://h.test/m.json?x=1', 'manifest'],
       ['https://h.test/CMU-1.svs', 'tiff'],
       ['https://h.test/Ventana-1.bif', 'tiff'],
     ]
@@ -116,7 +117,7 @@ describe('sniffSlide', () => {
       expect(await sniffSlide(url, { fetch: noFetch })).toBe(kind as never)
   })
 
-  test('probes an unnamed URL with one bounded Range read through the custom fetch', async () => {
+  test('probes an unnamed URL with one bounded Range read, and reads JSON whole', async () => {
     const seen: (string | null)[] = []
     const reply =
       (
@@ -140,12 +141,33 @@ describe('sniffSlide', () => {
         fetch: reply('{"levels":[]}', 'application/json'),
       }),
     ).toBe('manifest')
+    // A whole image service comes before the context that names the document.
+    const late = `{"items":[{"protocol":"http://iiif.io/api/image"}],"pad":"${'x'.repeat(5000)}","@context":["x","http://iiif.io/api/presentation/3/context.json"]}`
+    for (const url of ['https://h.test/blob', 'https://h.test/uuid.json'])
+      expect(
+        await sniffSlide(url, { fetch: reply(late, 'application/ld+json') }),
+      ).toBe('iiif-manifest')
+    expect(
+      await sniffSlide('https://h.test/s/manifest.json', {
+        fetch: reply('{"protocol" : "http://iiif.io/api/image"}'),
+      }),
+    ).toBe('iiif')
+    await expect(
+      sniffSlide('https://h.test/a.json', { fetch: reply('{"a":1}') }),
+    ).rejects.toThrow('neither IIIF nor a slide manifest')
     expect(
       await sniffSlide('https://h.test/blob', {
         fetch: reply('<Image TileSize="256"/>', 'application/xml'),
       }),
     ).toBe('dzi')
-    expect(seen).toEqual(['bytes=0-131', 'bytes=0-131', 'bytes=0-131'])
+    const [probe, json] = ['bytes=0-131', null]
+    expect(seen).toEqual([
+      probe,
+      ...[probe, json],
+      ...[probe, json],
+      ...[json, json, json],
+      probe,
+    ])
     await expect(
       sniffSlide('https://h.test/blob', { fetch: reply('GIF89a') }),
     ).rejects.toThrow('not a TIFF')
@@ -240,10 +262,9 @@ describe('openSlide', () => {
           },
         }),
       )
-    const opened = await openSlide('https://h.test/s/m.json', { fetch })
-    await expect(opened.candidates[0]?.open()).rejects.toThrow(
-      `Reply over ${64 * 1024 * 1024} bytes`,
-    )
+    await expect(
+      openSlide('https://h.test/s/m.json', { fetch }),
+    ).rejects.toThrow(`Reply over ${64 * 1024 * 1024} bytes`)
     expect(pulled).toBeLessThanOrEqual(66)
   })
 
@@ -289,7 +310,7 @@ describe('openSlide', () => {
       ])
     const tick = () => new Promise((r) => setTimeout(r, 0))
 
-    test('an aborted open rejects though the manifest arrives', async () => {
+    test('an aborted open rejects though the manifest is read', async () => {
       const fetch: SlideFetch = async () => Response.json(manifest)
       const opened = await openSlide('https://h.test/s/m.json', { fetch })
       expect(
@@ -303,9 +324,9 @@ describe('openSlide', () => {
         url.endsWith('.json')
           ? reply.response
           : new Response(null, { status: 404 })
-      const opened = await openSlide('https://h.test/s/m.json', { fetch })
       const ac = new AbortController()
-      const pending = opened.candidates[0]?.open(ac.signal)
+      const { signal } = ac
+      const pending = openSlide('https://h.test/s/m.json', { fetch, signal })
       await tick()
       ac.abort()
       expect(await settled(pending)).toBe('AbortError')
@@ -315,9 +336,9 @@ describe('openSlide', () => {
     test('a reply after the abort is refused and its body cancelled', async () => {
       let release = (_: Response) => {}
       const fetch: SlideFetch = () => new Promise((r) => (release = r))
-      const opened = await openSlide('https://h.test/s/m.json', { fetch })
       const ac = new AbortController()
-      const pending = opened.candidates[0]?.open(ac.signal)
+      const { signal } = ac
+      const pending = openSlide('https://h.test/s/m.json', { fetch, signal })
       await tick()
       ac.abort()
       const late = endless()
@@ -408,6 +429,39 @@ describe('openSlide', () => {
       resolve(local.descriptor, { signal, streamed: false, slide: true }),
     ).toBeNull()
     local.dispose?.()
+  })
+
+  test('a DICOMweb series lists its planes; a document reopens the one it saved, with its credit', async () => {
+    const meta = await Bun.file(`${DIR}/planes.json`).json()
+    const url = 'https://h.test/rs/studies/1.2/series/3.4'
+    const urls: string[] = []
+    const fetch: SlideFetch = async (u) => {
+      urls.push(u)
+      return Response.json([{ '00080018': { vr: 'UI', Value: ['9'] } }, meta])
+    }
+    const { kind, candidates, skipped } = await openSlide(url, {
+      fetch,
+      attribution: { credit: 'c' },
+    })
+    expect(kind).toBe('dicomweb')
+    expect(candidates.length).toBeGreaterThan(1)
+    expect(skipped?.map((k) => k.label)).toEqual(['9'])
+    const plane = async (s: unknown) =>
+      ((await s) as DicomWebWsiSource).slide.focalPlane
+    const opened = await candidates[1]?.open()
+    expect(await plane(opened)).toBe(0) // the file states plane 1 first
+    if (!opened?.descriptor) throw new Error('no descriptor')
+    const resolve = resolveSlideSource({ fetch })
+    const context = {
+      signal: new AbortController().signal,
+      streamed: false,
+      slide: true,
+      attribution: opened.manifest.attribution,
+    }
+    const again = (await resolve(opened.descriptor, context)) as typeof opened
+    expect(await plane(again)).toBe(0)
+    expect(again.manifest.attribution).toEqual({ credit: 'c' })
+    expect(urls).toEqual([`${url}/metadata`, `${url}/metadata`])
   })
 
   test("a hosted manifest's same-origin baseUrl survives a saved document", async () => {
@@ -561,14 +615,17 @@ describe('openSlide', () => {
     }
   })
 
-  test('the resolver reopens a DZI with the global fetch and a TIFF with its saved placement', async () => {
+  test('the resolver reopens a DZI through its fetch and a TIFF with its saved placement', async () => {
     const signal = new AbortController().signal
     const ctx = { signal, streamed: false, slide: true }
-    const resolve = resolveSlideSource({ fetch: () => Promise.reject() })
+    const urls: string[] = []
+    const resolve = resolveSlideSource({
+      fetch: async (url) => {
+        urls.push(url)
+        return new Response('', { status: 404 })
+      },
+    })
     const dziUrl = 'https://h.test/a.dzi'
-    const globalFetch = spyOn(globalThis, 'fetch').mockImplementation(((
-      _u: string,
-    ) => Promise.resolve(new Response('', { status: 404 }))) as typeof fetch)
     const fromUrl = spyOn(TiffSlideSource, 'fromUrl').mockImplementation(() =>
       Promise.reject(new Error('stub')),
     )
@@ -578,8 +635,8 @@ describe('openSlide', () => {
         url: dziUrl,
         params: { format: 'dzi' },
       }
-      await expect(resolve(dzi, ctx)).rejects.not.toThrow('no custom fetch')
-      expect(globalFetch.mock.calls[0]?.[0]).toBe(dziUrl)
+      await expect(resolve(dzi, ctx)).rejects.toThrow('HTTP 404')
+      expect(urls).toEqual([dziUrl])
       const local = await (
         await openSlide(new File([tinyTiff()], 'one.tif'), {
           tiff: { placement: false },
@@ -599,12 +656,11 @@ describe('openSlide', () => {
       await expect(resolve(tif, ctx)).rejects.toThrow('stub')
       expect(fromUrl.mock.calls[0]?.[1]?.placement).toBe(false)
     } finally {
-      globalFetch.mockRestore()
       fromUrl.mockRestore()
     }
   })
 
-  test('a custom fetch reaches a Zarr store; DZI refuses one', async () => {
+  test('a custom fetch reaches a Zarr store', async () => {
     const urls: string[] = []
     const fetch: SlideFetch = async (url) => {
       urls.push(url)
@@ -614,8 +670,6 @@ describe('openSlide', () => {
     await expect(zarr.candidates[0]?.open()).rejects.toThrow()
     expect(urls.length).toBeGreaterThan(0)
     expect(urls.every((u) => u.startsWith('https://h.test/a.zarr/'))).toBe(true)
-    const dzi = await openSlide('https://h.test/a.dzi', { fetch })
-    await expect(dzi.candidates[0]?.open()).rejects.toThrow('no custom fetch')
   })
 
   test('the Zarr adapter hands a plain init, so a spreading auth wrapper keeps signal and headers', async () => {

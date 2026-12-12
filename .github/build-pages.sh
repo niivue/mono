@@ -51,7 +51,6 @@ rm -rf packages/niivue/dist-examples
   && bun run codegen:assets \
   && bun run gen-fixtures \
   && DEV_IMAGES_EMIT=1 VITE_BASE="$BASE_PATH" \
-    VITE_STREAMING_ASSET_BASE="$STREAMING_ASSET_BASE" \
     bunx --bun vite build --config vite.config.examples.ts --mode production)
 
 # 5. Assemble site
@@ -80,11 +79,17 @@ redirect() {
   echo "<!doctype html><script>location.replace(\"$2\"+location.search+location.hash)</script>" > "_site/$1"
 }
 redirect demo-ext-wsi/index.html ../demo-ext-tile/
+redirect examples/slides.html ../demo-ext-tile/index.html
 for page in ome.zarr range vox.block.pick.zarr; do
   redirect "examples/$page.html" "../demo-ext-tile/$page.html"
 done
-for page in index buttons volume subvolume slide slide-wsi standalone; do
+for page in index buttons volume subvolume standalone; do
   redirect "uikit/$page.html" "../demo-uikit/$page.html"
+done
+# The uikit slide pages were retired: demo-ext-tile and slide3d.html cover them.
+for dir in uikit demo-uikit; do
+  redirect "$dir/slide-wsi.html" ../demo-ext-tile/index.html
+  redirect "$dir/slide.html" ../examples/slide3d.html
 done
 # The calipers page was retired: volume.html shows the same ruler.
 redirect uikit/calipers.html ../demo-uikit/volume.html

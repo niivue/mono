@@ -8,6 +8,7 @@
     "build": "bun run prebuild:standalone && bunx --bun vite build"
   },
   "dependencies": {
+    "@niivue/demo-kit": "workspace:*",
     "@niivue/niivue": "workspace:*",
     "@niivue/nv-ext-save-html": "workspace:*",
     "@niivue/dev-images": "workspace:*"

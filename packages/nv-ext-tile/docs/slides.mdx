@@ -138,7 +138,8 @@ first. Ordinary JPEG tiles decode without any of this.
 ## Servers that need a login
 
 Pass your own `fetch`. It is called the same way as the browser's `fetch`
-for every read, so you can add headers or sign URLs:
+for every read, except files that a IIIF document or hosted DICOM manifest
+names on another domain, so you can add headers or sign URLs:
 
 ```ts
 const { candidates } = await openSlide(url, {
@@ -159,6 +160,8 @@ package does not fall back to downloading a slide that might be gigabytes.
 
 If the slide is on another domain, the server must also allow it with CORS:
 send `Access-Control-Allow-Origin` and allow the `Range` request header.
+
+Deep Zoom and IIIF tiles are separate images, so those servers need only CORS.
 
 For a server you cannot change, download the file and open it from disk as
 shown above.

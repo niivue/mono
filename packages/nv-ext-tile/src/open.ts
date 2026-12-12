@@ -38,7 +38,7 @@ export type SlideKind =
   | 'precomputed'
 
 export interface OpenSlideOptions {
-  /** Every read, including the sniff probe (auth headers, signed URLs). */
+  /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document or manifest names on another origin. */
   fetch?: SlideFetch
   signal?: AbortSignal
   /** geotiff decoder pool for TIFF; borrowed, never terminated here. */
@@ -175,7 +175,7 @@ const kindOfFile = async (file: File) =>
 /**
  * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be (`.zarr` or a
  * trailing `/`, `.dzi`, TIFF suffixes), else by a 132-byte Range probe through
- * `options.fetch` (its Content-Type for XML/JSON, else magic bytes); JSON, and
+ * `options.fetch` (magic bytes, else JSON or XML); JSON, and
  * any `.json`, is read whole and named by its content. A file is read by its
  * magic bytes; several files are a DICOM folder (`openSlide` still lists TIFFs
  * among them).

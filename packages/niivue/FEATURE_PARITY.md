@@ -564,7 +564,7 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 
 ## 37. Whole-slide images (`NVSlide`, new in the rewrite)
 
-No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
+No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/url`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
 
 | Feature | Status | Notes |
 |---------|--------|-------|

@@ -179,12 +179,18 @@ async function showFile(
       squares += value * value
     }
     const mean = sum / count
-    const rms =
-      Math.sqrt(squares / count - mean * mean) ||
-      (volume.globalMax - volume.globalMin) / 12 // the sample missed it all
-    const start = depositorLevel ?? mean + 4 * rms
-    level.min = String(mean + rms)
-    level.max = String(Math.max(start * 1.5, mean + 12 * rms))
+    const rms = Math.sqrt(squares / count - mean * mean)
+    // Masks, and structures the sample missed, put these outside the map's
+    // range or at NaN, which fails every comparison.
+    const { globalMin, globalMax } = volume
+    let low = mean + rms
+    if (!(low < globalMax)) low = globalMin
+    let start = depositorLevel ?? mean + 4 * rms
+    if (!(start > low && start < globalMax)) start = (low + globalMax) / 2
+    let high = Math.max(start * 1.5, mean + 12 * rms)
+    if (!(high > start && high < globalMax)) high = globalMax
+    level.min = String(low)
+    level.max = String(high)
     level.value = String(start)
     showLevel()
   }

@@ -84,8 +84,9 @@ export function niftiHeader(
 /** The image as NIfTI-1 bytes, which every NiiVue volume path reads. */
 export function emImageToNifti(image: EmImage): ArrayBuffer {
   const { buffer, byteOffset, byteLength } = image.voxels
+  const header = niftiHeader(image) // refuses an oversized image first
   const file = new Uint8Array(HEADER_BYTES + byteLength)
-  file.set(niftiHeader(image))
+  file.set(header)
   file.set(new Uint8Array(buffer, byteOffset, byteLength), HEADER_BYTES)
   return file.buffer
 }

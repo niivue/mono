@@ -119,7 +119,12 @@ function mrcVoxels(
 }
 
 /** World position of the first voxel, in angstroms, or pixels if uncalibrated. */
-function firstVoxel(h: MrcHeader, axes: Vec3, spacing: Vec3): Vec3 {
+function firstVoxel(
+  h: MrcHeader,
+  axes: Vec3,
+  spacing: Vec3,
+  isCalibrated: boolean,
+): Vec3 {
   let origin: Vec3 = [h.float(196), h.float(200), h.float(204)]
   // IMOD's own definition has the opposite sign, unless flagged or the file
   // claims the 2014 standard.
@@ -129,7 +134,11 @@ function firstVoxel(h: MrcHeader, axes: Vec3, spacing: Vec3): Vec3 {
     !(h.int(108) >= 20140 && h.int(108) < 30000)
   )
     origin = origin.map((v) => 0 - v) as Vec3
-  if (origin.some((v) => v !== 0) && origin.every(Number.isFinite))
+  if (
+    isCalibrated &&
+    origin.some((v) => v !== 0) &&
+    origin.every(Number.isFinite)
+  )
     return origin
   const first: Vec3 = [0, 0, 0]
   axes.forEach((axis, i) => {
@@ -179,7 +188,7 @@ export function readMrc(
   const spacing = step.map((v, a) =>
     isCalibrated && isStated[a] ? v : fallback,
   ) as Vec3
-  const first = firstVoxel(h, axes, spacing)
+  const first = firstVoxel(h, axes, spacing, isCalibrated)
   const affine = first.map((v) => [0, 0, 0, v * unit])
   axes.forEach((axis, i) => {
     affine[axis][i] = spacing[axis] * unit

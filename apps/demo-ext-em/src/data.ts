@@ -30,17 +30,18 @@ const emdb = (
   },
 })
 
-const HELA = 'Hennies et al., Sci Rep 2020. EMPIAR-10311, CC0.'
-const HELA_SLICES =
-  'https://ftp.ebi.ac.uk/empiar/world_availability/10311/data/20140801_hela-wt_xy5z8nm_as/amst_aligned/'
+// Copies of files from archives that serve them slowly or not at all.
+const HOSTED =
+  import.meta.env.VITE_EM_ASSET_BASE ?? 'https://data.niivue.com/em/'
 
+const HELA = 'Hennies et al., Sci Rep 2020. EMPIAR-10311, CC0.'
 const helaSlices = (count: number, size: string): Dataset => ({
   id: `hela-${count}`,
   label: `HeLa cell, ${count} slices (TIFF, ${size})`,
   kind: 'slices',
   urls: Array.from(
     { length: count },
-    (_, i) => `${HELA_SLICES}slice_${String(i).padStart(4, '0')}.tif`,
+    (_, i) => `${HOSTED}empiar-10311/slice_${String(i).padStart(4, '0')}.tif`,
   ),
   spacingUm: [0.005, 0.005, 0.008],
   credit: {
@@ -77,7 +78,7 @@ export const DATASETS: Dataset[] = [
     id: 'sbem',
     label: 'Block-face tissue (Gatan DM4, 9 MB)',
     kind: 'file',
-    url: `${import.meta.env.VITE_EM_ASSET_BASE ?? 'https://data.niivue.com/em/'}3view-crop.dm4`,
+    url: `${HOSTED}3view-crop.dm4`,
     credit: {
       title: 'Serial block-face SEM slice',
       url: 'https://forum.image.sc/t/problem-reading-some-dm4-files-in-bioformats-6-4-0/36590',

@@ -6,4 +6,4 @@ Electron microscopy in NiiVue: protein maps, a Gatan image and a stack of slices
 bunx nx dev demo-ext-em
 ```
 
-The data loads from EMDB, EMPIAR and the BioImage Archive, credited below the image. `VITE_EM_ASSET_BASE` sets where the Gatan image comes from (default `https://data.niivue.com/em/`). `?backend=webgl2` picks the backend and `?data=<id>` the dataset (ids in `src/data.ts`).
+The data comes from EMDB, EMPIAR and the BioImage Archive, credited below the image. `VITE_EM_ASSET_BASE` sets where the Gatan image and EMPIAR slices load from (default `https://data.niivue.com/em/`). `?backend=webgl2` picks the backend and `?data=<id>` the dataset (ids in `src/data.ts`).

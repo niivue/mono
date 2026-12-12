@@ -82,7 +82,11 @@ function run(label: string, work: (signal: AbortSignal) => Promise<string>) {
 }
 
 /** A whole file. Public archives drop connections now and then, so try thrice. */
-async function download(url: string, signal: AbortSignal): Promise<File> {
+async function download(
+  url: string,
+  signal: AbortSignal,
+  onBytes?: (done: number) => void,
+): Promise<File> {
   const name = url.split('/').pop() ?? url
   for (let attempt = 1; ; attempt++) {
     try {
@@ -98,9 +102,11 @@ async function download(url: string, signal: AbortSignal): Promise<File> {
         if (!value) return new File(parts, name)
         parts.push(value)
         done += value.length
-        say(
-          `${name}: ${formatBytes(done)}${total ? ` of ${formatBytes(total)}` : ''}`,
-        )
+        if (onBytes) onBytes(done)
+        else
+          say(
+            `${name}: ${formatBytes(done)}${total ? ` of ${formatBytes(total)}` : ''}`,
+          )
       }
     } catch (e) {
       signal.throwIfAborted()
@@ -243,11 +249,19 @@ function showDataset(id: string) {
       return 'Zoom in for finer detail'
     }
     if (data.kind === 'slices') {
+      const bytes = new Map<string, number>()
       const file = await stackSlices(data.urls, {
         spacingUm: data.spacingUm,
         name: data.id,
         signal,
-        fetch: async (url) => new Response(await download(url, signal)),
+        fetch: async (url, init) =>
+          new Response(
+            await download(url, init.signal ?? signal, (done) => {
+              bytes.set(url, done)
+              const sum = [...bytes.values()].reduce((a, b) => a + b, 0)
+              say(`${data.label}: ${formatBytes(sum)}`)
+            }),
+          ),
       })
       return showFile(file, id, undefined, data.credit)
     }

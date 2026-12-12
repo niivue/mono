@@ -10,6 +10,8 @@ import { type EmImage, niftiHeader, type Vec3 } from './emImage'
 
 /** Browsers refuse one buffer of 2 GiB; the header and margin fit under it. */
 const MAX_STACK_BYTES = 1.9e9
+/** Browsers open this many HTTP/1.1 connections to one host. */
+const READS_AT_ONCE = 6
 
 export interface StackOptions {
   /**
@@ -22,7 +24,7 @@ export interface StackOptions {
   /** Called after each slice is decoded. */
   onSlice?: (done: number, total: number) => void
   signal?: AbortSignal
-  /** Reads the URLs, e.g. to add credentials or retry. Default `fetch`. */
+  /** Reads the URLs, up to 6 at once, e.g. to add credentials or retry. Default `fetch`. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -65,13 +67,18 @@ function checkNumbering(names: string[]): void {
   }
 }
 
-/** Equal in plane, but for the rounding of other units. */
+/** Equal in plane where both are stated, but for the rounding of other units. */
 const samePixel = (a: readonly number[], b: readonly number[]): boolean =>
-  [0, 1].every((i) => Math.abs(a[i] - b[i]) <= 1e-5 * b[i])
+  [0, 1].every((i) => !a[i] || !b[i] || Math.abs(a[i] - b[i]) <= 1e-5 * b[i])
 
 async function decodeSlice(buffer: ArrayBuffer, name: string) {
   const magic = new DataView(buffer).getUint32(0)
-  if (magic === 3 || magic === 4) return readDm(buffer)
+  if (magic === 3 || magic === 4) {
+    const image = readDm(buffer)
+    const { dims, datatypeCode, voxels, slope, intercept } = image
+    const spacingUm: number[] = image.isCalibrated ? image.spacingUm : [0, 0, 0]
+    return { dims, datatypeCode, voxels, slope, intercept, spacingUm }
+  }
   const source = describeTiff(parseTiff(buffer))
   const tiff = await readTiffVolume(source)
   if (tiff.datatypeCode === NiiDataType.DT_RGBA32)
@@ -104,6 +111,38 @@ async function read(
 }
 
 /**
+ * Each slice's bytes, in order. Reads run ahead of the caller: archives are
+ * often slow per request. Leaving the loop stops them.
+ */
+async function* readAhead(
+  slices: readonly (File | string)[],
+  options: StackOptions,
+): AsyncGenerator<ArrayBuffer> {
+  const { signal } = options
+  const stop = new AbortController()
+  const onAbort = () => stop.abort(signal?.reason)
+  signal?.addEventListener('abort', onAbort)
+  const reads: Promise<ArrayBuffer>[] = []
+  try {
+    for (let z = 0; z < slices.length; z++) {
+      signal?.throwIfAborted()
+      for (const slice of slices.slice(z + reads.length, z + READS_AT_ONCE)) {
+        const reading =
+          typeof slice === 'string'
+            ? read(slice, { ...options, signal: stop.signal })
+            : slice.arrayBuffer()
+        reading.catch(() => {}) // thrown when its turn comes
+        reads.push(reading)
+      }
+      yield (await reads.shift()) as ArrayBuffer
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+    stop.abort()
+  }
+}
+
+/**
  * Stack single-slice TIFF, DM3 or DM4 files, given as files or URLs, into one
  * volume. Pass the result to `nv.loadVolumes([{ url: file }])`.
  *
@@ -115,7 +154,7 @@ export async function stackSlices(
   slices: readonly (File | string)[],
   options: StackOptions,
 ): Promise<File> {
-  const { spacingUm, name = 'stack', onSlice, signal } = options
+  const { spacingUm, name = 'stack', onSlice } = options
   if (slices.length === 0) throw new Error('No slices to stack')
   if (!spacingUm.every((v) => v > 0 && Number.isFinite(v)))
     throw new Error('Slice spacing must be three sizes above zero')
@@ -126,13 +165,8 @@ export async function stackSlices(
 
   let first: Awaited<ReturnType<typeof decodeSlice>> | undefined
   const sections: BlobPart[] = []
-  for (let z = 0; z < slices.length; z++) {
-    signal?.throwIfAborted()
-    const slice = slices[z]
-    const buffer =
-      typeof slice === 'string'
-        ? await read(slice, options)
-        : await slice.arrayBuffer()
+  let z = 0
+  for await (const buffer of readAhead(slices, options)) {
     const image = await decodeSlice(buffer, names[z])
     if (!first) {
       first = image
@@ -166,7 +200,8 @@ export async function stackSlices(
         `Slice ${names[z]} differs from ${names[0]} in size, pixel size, data type or intensity scale`,
       )
     sections.push(image.voxels as BlobPart)
-    onSlice?.(z + 1, slices.length)
+    first.spacingUm = first.spacingUm.map((v, i) => v || image.spacingUm[i])
+    onSlice?.(++z, slices.length)
   }
   return new File(sections, `${name}.nii`)
 }

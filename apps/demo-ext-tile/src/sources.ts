@@ -1,5 +1,4 @@
-// The slide menu: each listed source
-// with its credit, keyed by menu value.
+// The slide menu: each listed source with its credit, keyed by menu value.
 import { Pool } from '@niivue/geotiff-rs'
 import type { NVSlideAttribution } from '@niivue/niivue'
 import { registerDcm2niixDecoders } from '@niivue/nv-ext-tile/dicom'

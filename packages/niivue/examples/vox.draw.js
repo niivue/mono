@@ -49,8 +49,8 @@ function ensureDrawing() {
 penValue.onchange = function () {
   const val = parseInt(this.value, 10)
   // Vector (SVG) mode: draw freehand vector polygons (annotation layer) instead
-  // of painting the raster, and enable the SVG export. Mirrors the slide demos'
-  // "Vector (SVG)" tool.
+  // of painting the raster, and enable the SVG export. Mirrors
+  // demo-ext-tile's "Vector outline (SVG)" tool.
   const vector = val === 10
   nv1.annotationIsEnabled = vector
   svgBtn.disabled = !vector

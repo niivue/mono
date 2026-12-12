@@ -51,11 +51,7 @@ and `frame(col, row) = row * tilesAcross + col`.
 That invariant holds only for **one optical path and one focal plane**. TILED_FULL
 frames run through every column × row for each plane and path in turn, so a
 multi-channel or multi-depth level has `paths × planes` times as many frames, and
-laying them out as one grid puts tiles in the wrong places. Manifest producers (nv-ext-tile's
-`scripts/build-manifest.ts`, the IIIF server route, nv-ohif) copy each level's
-`NumberOfFrames`, `NumberOfOpticalPaths` (0048,0302) and `TotalPixelMatrixFocalPlanes`
-(0048,0303) as `frames`, `opticalPaths` and `focalPlanes`, leaving absent tags unset.
-NVSlide (`assertSingleSlidePlane`) then refuses any `dicom-wsi*` level unless:
+laying them out as one grid puts tiles in the wrong places. nv-ext-tile's index (used by `scripts/build-manifest.ts`, the IIIF server route and nv-ohif) therefore makes one slide per path and plane, and its manifests state `opticalPaths: 1`, `focalPlanes: 1` and the slide's own `frames`. Other producers should copy `NumberOfFrames`, `NumberOfOpticalPaths` (0048,0302) and `TotalPixelMatrixFocalPlanes` (0048,0303), leaving absent tags unset. NVSlide (`assertSingleSlidePlane`) then refuses any `dicom-wsi*` level unless:
 - an absent tag is inferred as 1 only when `frames` equals the grid
 - `frames == grid × paths × planes`
 - both are 1

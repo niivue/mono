@@ -197,7 +197,12 @@ export class IiifImageSource extends UrlTileSource {
     // Each version's canonical region and size, all a static (level 0) server has.
     const whole = w === this.manifest.width && h === this.manifest.height
     const region = whole ? 'full' : `${x},${y},${w},${h}`
-    const size = `${tile.width},${this.isV3 ? tile.height : ''}`
+    const size =
+      whole && s === 1
+        ? this.isV3
+          ? 'max'
+          : 'full'
+        : `${tile.width},${this.isV3 ? tile.height : ''}`
     return `${this.base}/${region}/${size}/0/default.jpg`
   }
 }

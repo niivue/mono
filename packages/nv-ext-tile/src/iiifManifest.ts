@@ -58,9 +58,16 @@ function serviceOf(canvas: IiifDoc): IiifDoc | string {
     ...iiifDocs(canvas.items).flatMap((page) => iiifDocs(page.items)),
     ...iiifDocs(canvas.images),
   ]
-  const whole = painted.filter(
-    (a) => !/xywh=(?!0,0,)/.test(JSON.stringify(a.target ?? a.on ?? '')),
-  )
+  const whole = painted.filter((a) => {
+    const target = JSON.stringify(a.target ?? a.on ?? '')
+    if (!target.includes('xywh=')) return true
+    const [, w, h] = /xywh=0,0,([\d.]+),([\d.]+)/.exec(target) ?? []
+    // Sizes may be rounded.
+    return (
+      Number(w) >= 0.98 * Number(canvas.width) &&
+      Number(h) >= 0.98 * Number(canvas.height)
+    )
+  })
   const images = whole.flatMap((a) => iiifDocs(a.body ?? a.resource))
   const service = images
     .flatMap((image) => iiifDocs(image.service))

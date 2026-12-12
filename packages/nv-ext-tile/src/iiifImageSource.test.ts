@@ -7,7 +7,7 @@ const tiles = [{ width: 1024, scaleFactors: [16, 1, 2, 4, 8] }]
 const v2 = { '@id': 'https://h.test/img', ...size, tiles }
 const v3 = { id: 'https://h.test/img', type: 'ImageService3', ...size, tiles }
 
-/** The source of `info`, and the [url, init] of each read. */
+/** The source of `info`, and the URL of each read. */
 async function open(info: object, url = 'https://h.test/x/info.json') {
   const reads: string[] = []
   const fetch: SlideFetch = async (u) => {
@@ -45,8 +45,8 @@ describe('IiifImageSource', () => {
   test('a tile of the whole image asks for the full region', async () => {
     const tiles = [{ width: 1024, scaleFactors: [1, 2] }]
     for (const [info, sizes] of [
-      [v2, ['900,', '750,']],
-      [v3, ['900,1000', '750,1000']],
+      [v2, ['full', '750,']],
+      [v3, ['max', '750,1000']],
     ] as const)
       for (const [width, height, level, size] of [
         [900, 1000, 0, sizes[0]],

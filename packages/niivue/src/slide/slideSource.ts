@@ -564,7 +564,7 @@ export class ManifestRangeSource implements SlideTileSource {
 
   async fetchIccProfile(signal?: AbortSignal): Promise<Uint8Array | null> {
     const icc = this.manifest.iccProfile
-    if (!icc) return null
+    if (!icc?.url) return null
     const url = this.resolve(icc.url)
     const { offset, length } = icc
     if ((offset === undefined) !== (length === undefined))

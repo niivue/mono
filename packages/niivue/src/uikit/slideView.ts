@@ -431,7 +431,7 @@ export function attachSlidePlaneControl(
         const i = Number(input.value)
         const at = axis === 'z' ? axes.zPositionsUm?.[i] : axes.tSeconds?.[i]
         const unit = axis === 'z' ? 'µm' : 's'
-        out.value = `${i + 1}/${n}${at === undefined ? '' : ` (${Number(axis === 'z' ? at.toFixed(3) : at.toPrecision(9))} ${unit})`}`
+        out.value = `${i + 1}/${n}${at === undefined ? '' : ` (${Number(at.toPrecision(9))} ${unit})`}`
         input.setAttribute('aria-valuetext', out.value)
       }
       input.addEventListener('input', () => {

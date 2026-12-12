@@ -32,7 +32,7 @@ const CODEX_FORSTER =
 /** The page a listed book opens on, when not its cover: one with a drawing. */
 export const startPages = new Map([
   [BRAIN_ATLAS, 241],
-  [CODEX_FORSTER, 47],
+  [CODEX_FORSTER, 122],
 ])
 const OPENSLIDE = 'https://openslide.cs.cmu.edu/download/openslide-testdata/'
 const FREE = 'Free to use and distribute, with or without modification'

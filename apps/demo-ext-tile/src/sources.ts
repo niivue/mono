@@ -108,6 +108,12 @@ export const group = (label: string, options: HTMLOptionElement[]) => {
   g.append(...options)
   return g
 }
+const wellcome = (title: string, work: string): NVSlideAttribution => ({
+  title,
+  url: `https://wellcomecollection.org/works/${work}`,
+  license: 'PDM 1.0',
+  credit: 'Wellcome Collection',
+})
 // 2D OME-Zarr stores mirrored on Hugging Face (pinned commit); credits are
 // read from each store's `attribution` attribute.
 const ZARR =
@@ -182,6 +188,44 @@ export const sourceGroups = [
       },
     ),
   ]),
+  // Read from the institutions' own servers. Titles and licences are from
+  // NGA's open data (github.com/NationalGalleryOfArt/opendata, `openaccess` 1)
+  // and Wellcome's catalogue and manifests.
+  group('IIIF', [
+    credited(
+      new Option(
+        'NGA, The Feast of the Gods (26900 x 24642)',
+        'https://api.nga.gov/iiif/3a640014-a2f0-4cd4-b440-979f62316da2/info.json',
+      ),
+      {
+        title: 'Bellini and Titian, The Feast of the Gods',
+        url: 'https://www.nga.gov/artworks/1138-feast-gods',
+        license: 'NGA open access, no usage restrictions',
+        credit: 'National Gallery of Art, Washington, Widener Collection',
+      },
+    ),
+    credited(
+      new Option(
+        'Wellcome, Vesalius, Fabrica 1555, book cover (5169 x 7488)',
+        'https://iiif.wellcomecollection.org/image/L0083833/info.json',
+      ),
+      wellcome('Vesalius, De humani corporis fabrica (1555)', 'z3mehd8w'),
+    ),
+    credited(
+      new Option(
+        'Wellcome, Vesalius, Epitome 1543 (manifest, 55 canvases)',
+        'https://iiif.wellcomecollection.org/presentation/v3/b33544189',
+      ),
+      wellcome('Vesalius, Epitome (1543)', 'g6b6smge'),
+    ),
+    credited(
+      new Option(
+        'Wellcome, Vesalius, Fabrica 1552 (collection, 2 volumes)',
+        'https://iiif.wellcomecollection.org/presentation/v3/b12821548',
+      ),
+      wellcome('Vesalius, De humani corporis fabrica (1552)', 'r6xdjbhr'),
+    ),
+  ]),
   // Neuroglancer Precomputed: each scale a level, each z slice a plane.
   group('Precomputed', [
     credited(
@@ -195,12 +239,25 @@ export const sourceGroups = [
   ]),
 ]
 
-/** The source of a slide URL (a URL is one slide). */
-export async function openUrlSource(url: string, options: OpenSlideOptions) {
-  const [candidate] = (await openSlide(url, options)).candidates
+/** The slides at a URL: one, but for a IIIF manifest or collection. */
+export async function listUrl(url: string, options: OpenSlideOptions) {
+  const opened = await openSlide(url, options)
+  const [first] = opened.candidates
   // The candidate reads `options` when it opens.
-  if (candidate.kind.endsWith('tiff')) options.pool = tiffPool()
-  const source = await (candidate as SlideCandidate).open(options.signal)
-  if (url === CARINA) delete source.manifest.pixelSpacingMM
-  return source
+  if (first?.kind.endsWith('tiff')) options.pool = tiffPool()
+  if (first && url === CARINA) {
+    const open = first.open
+    first.open = async (signal) => {
+      const source = await open(signal)
+      delete source.manifest.pixelSpacingMM
+      return source
+    }
+  }
+  return opened
+}
+
+/** The source of the first slide at a URL. */
+export async function openUrlSource(url: string, options: OpenSlideOptions) {
+  const { candidates } = await listUrl(url, options)
+  return (candidates[0] as SlideCandidate).open(options.signal)
 }

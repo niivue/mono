@@ -11,6 +11,7 @@
       header { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 1rem; flex-wrap: wrap; font-size: 0.85rem; }
       header select { max-width: min(22rem, calc(100vw - 2rem)); }
       header .backend { margin-left: auto; }
+      #seriesAt { width: 4rem; }
       main { flex: 1; min-height: 0; position: relative; }
       main[data-compare='side'] { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
       main[data-compare='lens'] #canvas2 { position: absolute; inset: 0; }
@@ -52,7 +53,7 @@
       <strong>nv-ext-tile</strong>
       <label>Slide <select id="source"></select></label>
       <input id="files" type="file" multiple hidden />
-      <label id="series" hidden>Series <select id="slides"></select></label>
+      <span id="series" hidden><label>Series <select id="slides"></select></label> <input id="seriesAt" type="number" min="1" aria-label="Position in the Series menu" title="Go to this place in the Series menu" hidden /></span>
       <label>Level <select id="level"><option value="auto">auto LOD</option></select></label>
       <label title="Scale bar from the slide's pixel spacing (none when unknown)"><input id="scaleBar" type="checkbox" checked autocomplete="off" /> Scale bar</label>
       <label title="Apply the slide's ICC profile (sRGB display)"><input id="icc" type="checkbox" checked autocomplete="off" /> Colour management</label>
@@ -85,7 +86,7 @@
     </footer>
     <dialog id="customDialog">
       <form method="dialog">
-        <label>Tiled TIFF / SVS, DICOM-WSI manifest (.json), OME-Zarr store (.zarr or a path ending in /) or Deep Zoom (.dzi) URL. The server must support CORS (and Range, except for DZI).
+        <label>Tiled TIFF / SVS, DICOM-WSI manifest (.json), OME-Zarr store (.zarr or a path ending in /), Deep Zoom (.dzi) or IIIF (info.json, manifest or collection) URL. The server must support CORS (and Range, except for DZI and IIIF).
           <input id="customUrl" type="text" inputmode="url" required />
         </label>
         <p>

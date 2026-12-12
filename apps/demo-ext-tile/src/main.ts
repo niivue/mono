@@ -20,17 +20,12 @@ import {
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
 import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
-import {
-  credits,
-  group,
-  openUrlSource,
-  sourceGroups,
-  tiffPool,
-} from './sources'
+import { credits, group, listUrl, sourceGroups, tiffPool } from './sources'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
-const seriesLabel = document.getElementById('series') as HTMLLabelElement
+const seriesLabel = document.getElementById('series') as HTMLSpanElement
+const seriesAt = document.getElementById('seriesAt') as HTMLInputElement
 const sourceSelect = document.getElementById('source') as HTMLSelectElement
 const customDialog = document.getElementById(
   'customDialog',
@@ -78,8 +73,10 @@ const antialias = params.get('aa') ? params.get('aa') === 'on' : !isWebKit
 // Menu state: set on a pick, restored from `shown` if the pick fails.
 let current = '' // the menu value of what is open or opening
 let currentLabel = ''
-// The slides of the local files, as listed in the Series menu.
-let indexed: SlideCandidate[] | null = null
+// What the Series menu lists: the slides of the local files, or of a IIIF
+// manifest or collection, and the lists of the collections around it.
+let indexed: SlideCandidate[] = []
+let above: SlideCandidate[][] = []
 let indexNote = '' // kept in the status line while an indexed slide is open
 let lastFiles: File[] = []
 function reloadWith(name: string, value: string): void {
@@ -242,6 +239,7 @@ function snapshot() {
     note: indexNote,
     files: lastFiles,
     indexed,
+    above,
     series: seriesLabel.hidden,
     seriesOptions: [...slideSelect.options],
     seriesValue: slideSelect.value,
@@ -259,15 +257,38 @@ function restoreMenu(): void {
   indexNote = s.note
   lastFiles = s.files
   indexed = s.indexed
+  above = s.above
   seriesLabel.hidden = s.series
   slideSelect.replaceChildren(...s.seriesOptions)
   slideSelect.value = s.seriesValue
+  syncSeriesAt()
 }
 
-type Load = (signal: AbortSignal) => Promise<SlideTileSource>
-// The loader of the slide on show: the compare view opens its own copy (a
-// source serves one slide).
-let shownLoad: Load | null = null
+// A long menu (a book has hundreds of canvases) takes a typed position too.
+function syncSeriesAt(): void {
+  seriesAt.hidden = indexed.length <= 50
+  seriesAt.max = String(indexed.length)
+  const at = slideSelect.selectedIndex - (above.length ? 1 : 0)
+  seriesAt.value = at < 0 ? '' : String(at + 1)
+}
+
+// Lists slides in the Series menu, the first picked; `pick` -1 for none.
+function listSeries(candidates: SlideCandidate[], pick = 0): void {
+  indexed = candidates
+  slideSelect.replaceChildren(
+    ...(above.length ? [new Option('Back to the collection', 'back')] : []),
+    ...candidates.map(
+      (c, i) => new Option(c.slide ? describe(c.slide) : c.label, String(i)),
+    ),
+  )
+  slideSelect.value = String(pick)
+  seriesLabel.hidden = slideSelect.length < 2
+  syncSeriesAt()
+}
+
+// The slide on show: the compare view opens its own copy (a source serves one
+// slide).
+let shownSlide: SlideCandidate | null = null
 
 // A slide for a loaded source; a source NVSlide rejects is disposed.
 function slideFor(next: SlideTileSource): NVSlide {
@@ -311,8 +332,8 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     compareChannels.hidden = true
   }
   hide()
-  if (mode === 'single' || !shownLoad) return
-  const load = shownLoad
+  if (mode === 'single' || !shownSlide) return
+  const shownNow = shownSlide
   const second = await createSlideView(compareCanvas, {
     backend: view.backend,
     antialias,
@@ -338,7 +359,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
     return hide()
   }
   try {
-    const slide = slideFor(await load(signal))
+    const slide = slideFor(await shownNow.open(signal))
     slide.setLevelChoice(levelChoice())
     second.renderer.isNearestInterpolation = filterSelect.value === 'nearest'
     // No fit: the link puts it where the main view is.
@@ -375,14 +396,18 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
 }
 compareSelect.addEventListener('change', () => void syncCompare())
 
-async function open(load: Load): Promise<void> {
+async function open(
+  pick: (signal: AbortSignal) => Promise<SlideCandidate>,
+): Promise<void> {
   const id = ++openCount
   opening?.abort()
   opening = new AbortController()
+  const { signal } = opening
   status.textContent = 'Opening...'
   spin(true)
   try {
-    const next = await load(opening.signal)
+    const picked = await pick(signal)
+    const next = await picked.open(signal)
     if (id !== openCount) {
       next.dispose?.()
       return
@@ -393,11 +418,11 @@ async function open(load: Load): Promise<void> {
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
     syncCompareModes(nextSlide)
-    shownLoad = load
+    shownSlide = picked
     // Always: it also supersedes a compare still opening for the last slide
     // (a dropped lens resets the menu without a change event).
     void syncCompare()
-    renderCredit(credit, nextSlide.manifest.attribution ?? credits.get(current))
+    renderCredit(credit, credits.get(current) ?? nextSlide.manifest.attribution)
     opening = null
     spin(false)
     shown = snapshot()
@@ -427,8 +452,23 @@ const SYNTAX: Record<string, string> = {
   '1.2.840.10008.1.2.4.91': 'JPEG 2000',
 }
 function openIndexed(i: number): void {
-  const candidate = indexed?.[i]
-  if (candidate) void open((signal) => candidate.open(signal))
+  const candidate = indexed[i]
+  if (candidate) void open((signal) => enter(candidate, signal))
+}
+// A member of a collection lists its own slides, and shows the first.
+async function enter(
+  candidate: SlideCandidate,
+  signal: AbortSignal,
+): Promise<SlideCandidate> {
+  let c = candidate
+  while (c.list) {
+    const inner = await c.list(signal)
+    signal.throwIfAborted()
+    above = [...above, indexed]
+    listSeries(inner)
+    c = inner[0] as SlideCandidate
+  }
+  return c
 }
 const describe = (s: NonNullable<SlideCandidate['slide']>) => {
   const l0 = s.levels[0]
@@ -472,13 +512,8 @@ async function openFiles(files: File[]): Promise<void> {
       status.textContent = `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`
       return
     }
-    indexed = candidates
-    slideSelect.replaceChildren(
-      ...candidates.map(
-        (c, i) => new Option(c.slide ? describe(c.slide) : c.label, String(i)),
-      ),
-    )
-    seriesLabel.hidden = !index && candidates.length === 1
+    listSeries(candidates)
+    if (index) seriesLabel.hidden = false
     status.title = skipped.join('\n')
     if (index)
       indexNote = `Indexed in ${ms.toFixed(0)} ms (${skipped.length} files skipped). `
@@ -544,9 +579,21 @@ const levelChoice = () =>
 levelSelect.addEventListener('change', () => {
   for (const v of views()) v.slide?.setLevelChoice(levelChoice())
 })
-slideSelect.addEventListener('change', () =>
-  openIndexed(Number(slideSelect.value)),
-)
+slideSelect.addEventListener('change', () => {
+  if (slideSelect.value === 'back') {
+    const list = above.at(-1) ?? []
+    above = above.slice(0, -1)
+    return listSeries(list, -1) // the slide stays until one is picked
+  }
+  syncSeriesAt()
+  openIndexed(Number(slideSelect.value))
+})
+seriesAt.addEventListener('change', () => {
+  const i = Number(seriesAt.value) - 1
+  if (!indexed[i]) return syncSeriesAt()
+  slideSelect.value = String(i)
+  openIndexed(i)
+})
 
 // Shows what is open when it is not a listed slide: a custom URL or local files.
 const customOption = new Option()
@@ -570,14 +617,22 @@ function showCurrent(value: string, label: string): void {
     sourceSelect.value = value
   }
   seriesLabel.hidden = true
+  above = []
   indexNote = ''
   status.title = ''
 }
 
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
-  // Inside the loader, so a malformed URL is reported in the status line.
-  return open((signal) => openUrlSource(url, { signal }))
+  // Inside the pick, so a malformed URL is reported in the status line.
+  return open(async (signal) => {
+    const { candidates, skipped = [] } = await listUrl(url, { signal })
+    signal.throwIfAborted()
+    listSeries(candidates)
+    status.title = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
+    if (skipped.length) indexNote = `${skipped.length} entries skipped. `
+    return enter(candidates[0] as SlideCandidate, signal)
+  })
 }
 sourceSelect.addEventListener('change', () => {
   const value = sourceSelect.value

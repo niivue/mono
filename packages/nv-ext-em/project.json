@@ -1,0 +1,27 @@
+{
+  "name": "nv-ext-em",
+  "projectType": "library",
+  "tags": ["type:lib", "lang:typescript"],
+  "targets": {
+    "build": {
+      "command": "bunx --bun vite build",
+      "options": { "cwd": "{projectRoot}" },
+      "dependsOn": ["^build"],
+      "inputs": [
+        "typescript",
+        "{projectRoot}/vite.config.ts",
+        "{projectRoot}/src/**/*"
+      ],
+      "outputs": ["{projectRoot}/dist"]
+    },
+    "test": {
+      "command": "bun test",
+      "options": { "cwd": "{projectRoot}" },
+      "dependsOn": ["^build"],
+      "inputs": ["typescript", "bundledDeps"]
+    },
+    "typecheck": { "executor": "nx:run-commands" },
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" }
+  }
+}

@@ -193,13 +193,13 @@ describe('readTiffVolume', () => {
     expect(volume.spacingUm).toEqual([1, 1, 1])
   })
 
-  test('builds a centred affine', async () => {
+  test('builds a centred affine with row 0 at the top, not mirrored', async () => {
     const source = describeTiff(parseTiff(stackTiff(3, undefined, 4, 2)))
     const volume = await readTiffVolume(source)
     expect(tiffVolumeAffine(volume)).toEqual([
       [1, 0, 0, -1.5],
-      [0, 1, 0, -0.5],
-      [0, 0, 1, -1],
+      [0, -1, 0, 0.5],
+      [0, 0, -1, 1],
       [0, 0, 0, 1],
     ])
   })

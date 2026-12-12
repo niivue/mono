@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "useDefineForClassFields": false
+  },
+  "include": ["src"],
+  "exclude": ["dist", "node_modules"]
+}

@@ -1,0 +1,100 @@
+import type { NVSlideAttribution } from '@niivue/niivue'
+
+export type Dataset = {
+  id: string
+  label: string
+  credit: NVSlideAttribution
+} & (
+  | { kind: 'file'; url: string; level?: number }
+  | { kind: 'slices'; urls: string[]; spacingUm: [number, number, number] }
+  | { kind: 'zarr'; url: string }
+)
+
+const emdb = (
+  id: number,
+  label: string,
+  level: number,
+  title: string,
+  citation: string,
+): Dataset => ({
+  id: `emd-${id}`,
+  label,
+  kind: 'file',
+  // wwPDB's copy of the archive: EBI's server drops about one request in ten.
+  url: `https://files.wwpdb.org/pub/emdb/structures/EMD-${id}/map/emd_${id}.map.gz`,
+  level,
+  credit: {
+    title: `EMD-${id}: ${title}`,
+    url: `https://www.ebi.ac.uk/emdb/EMD-${id}`,
+    credit: `${citation} EMDB, free of copyright restrictions.`,
+  },
+})
+
+// EMPIAR serves these slices slowly; the Gatan image is cropped from a forum post.
+const HOSTED =
+  import.meta.env.VITE_EM_ASSET_BASE ?? 'https://data.niivue.com/em/'
+
+const HELA = 'Hennies et al., Sci Rep 2020. EMPIAR-10311, CC0.'
+
+/** Contour levels are the depositors' own, from each EMDB entry. */
+export const DATASETS: Dataset[] = [
+  emdb(
+    2225,
+    'Arp8 on a nucleosome (MRC, 0.6 MB)',
+    0.0005,
+    'two Arp8 molecules bound to a mono-nucleosome',
+    'Saravanan et al., PNAS 2012.',
+  ),
+  emdb(
+    3061,
+    'Gamma-secretase, 3.4 Å (MRC, 22 MB)',
+    0.08,
+    'human gamma-secretase complex',
+    'Bai et al., Nature 2015.',
+  ),
+  emdb(
+    11638,
+    'Apoferritin, 1.22 Å (MRC, 62 MB)',
+    0.116,
+    'mouse heavy-chain apoferritin',
+    'Nakane et al., Nature 2020.',
+  ),
+  {
+    id: 'sbem',
+    label: 'Block-face tissue (Gatan DM4, 9 MB)',
+    kind: 'file',
+    // The query skips a 404 that the CDN cached before the upload.
+    url: `${HOSTED}3view-crop.dm4?v=1`,
+    credit: {
+      title: 'Serial block-face SEM slice',
+      url: 'https://forum.image.sc/t/problem-reading-some-dm4-files-in-bioformats-6-4-0/36590',
+      credit: 'Chris Wood, CC BY 4.0. Cropped to 2048 x 2048 pixels.',
+    },
+  },
+  {
+    id: 'hela-16',
+    label: 'HeLa cell, 16 slices (TIFF, 300 MB)',
+    kind: 'slices',
+    urls: Array.from(
+      { length: 16 },
+      (_, i) => `${HOSTED}empiar-10311/slice_${String(i).padStart(4, '0')}.tif`,
+    ),
+    spacingUm: [0.005, 0.005, 0.008],
+    credit: {
+      title: 'FIB-SEM of a HeLa cell',
+      url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
+      credit: HELA,
+    },
+  },
+  {
+    id: 'hela',
+    label: 'HeLa cell, whole (OME-Zarr, streamed)',
+    kind: 'zarr',
+    url: 'https://bioimaging-01-pub.livingobjects.ebi.ac.uk/phase1test/EMPIAR-10311-IM1.zarr',
+    credit: {
+      title: 'FIB-SEM of a HeLa cell',
+      url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
+      credit: `${HELA} Converted to OME-Zarr by the BioImage Archive.`,
+    },
+  },
+]

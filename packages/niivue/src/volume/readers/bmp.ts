@@ -18,8 +18,9 @@ export async function read(
   hdr.pixDims = [1, 1, 1, 1, 1, 0, 0, 0]
   hdr.affine = [
     [hdr.pixDims[1], 0, 0, -(hdr.dims[1] - 2) * 0.5 * hdr.pixDims[1]],
-    [0, hdr.pixDims[2], 0, -(hdr.dims[2] - 2) * 0.5 * hdr.pixDims[2]],
-    [0, 0, hdr.pixDims[3], -(hdr.dims[3] - 2) * 0.5 * hdr.pixDims[3]],
+    // Row 0 at the top; z turns with y so the image is rotated, not mirrored.
+    [0, -hdr.pixDims[2], 0, (hdr.dims[2] - 2) * 0.5 * hdr.pixDims[2]],
+    [0, 0, -hdr.pixDims[3], (hdr.dims[3] - 2) * 0.5 * hdr.pixDims[3]],
     [0, 0, 0, 1],
   ]
   hdr.numBitsPerVoxel = 8

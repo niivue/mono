@@ -254,6 +254,8 @@ export function getTextureFormat(dt: number): {
 } {
   if (dt === 2)
     return { format: 'r8uint', pipelineType: 'uint', bytesPerVoxel: 1 }
+  if (dt === 256)
+    return { format: 'r8sint', pipelineType: 'sint', bytesPerVoxel: 1 }
   if (dt === 4)
     return { format: 'r16sint', pipelineType: 'sint', bytesPerVoxel: 2 }
   if (dt === 8)

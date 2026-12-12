@@ -868,6 +868,7 @@ export type UIConfig = {
    * every segment falls back to `crosshairColor`.
    */
   crosshairColorPerAxis: number[][]
+  /** Gap at the crosshair's centre in world units, at most a tenth of the scene's longest side. */
   crosshairGap: number
   /**
    * Crosshair thickness in canvas pixels, on 2D slice tiles, on the 3D render
@@ -1423,7 +1424,7 @@ export type NiiVueOptions = {
    * volume's chunks exceed this budget, the least-recently-visible chunks are
    * evicted and stream back in on demand as the view changes. Unset leaves a
    * conservative default that fits comfortably below typical discrete-GPU
-   * memory.
+   * memory; a volume WebGL2 splits only for its size then keeps every chunk.
    */
   maxChunkResidencyBytes?: number
   /**

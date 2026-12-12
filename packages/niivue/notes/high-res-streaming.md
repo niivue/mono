@@ -177,6 +177,7 @@ Datatype handling (both backends produce the same `rgba8unorm` output regardless
 | NIfTI dtype | Code | GPU scalar format |
 | --- | ---:| --- |
 | UINT8 | 2 | `r8uint` |
+| INT8 | 256 | `r8sint` |
 | INT16 | 4 | `r16sint` |
 | INT32 | 8 | `r32sint` |
 | FLOAT32 | 16 | `r32float` |

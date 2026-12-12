@@ -38,6 +38,20 @@
         "vite": "^8.3.8",
       },
     },
+    "apps/demo-ext-em": {
+      "name": "demo-ext-em",
+      "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
+        "@niivue/niimath": "^1.4.20261114",
+        "@niivue/niivue": "workspace:*",
+        "@niivue/nv-ext-em": "workspace:*",
+        "@niivue/nv-ext-tile": "workspace:*",
+        "@niivue/uikit": "workspace:*",
+      },
+      "devDependencies": {
+        "vite": "^8.3.8",
+      },
+    },
     "apps/demo-ext-fullstack": {
       "name": "demo-ext-fullstack",
       "dependencies": {
@@ -203,6 +217,9 @@
     "packages/demo-kit": {
       "name": "@niivue/demo-kit",
       "version": "0.1.0",
+      "devDependencies": {
+        "@niivue/niivue": "workspace:*",
+      },
     },
     "packages/dev-images": {
       "name": "@niivue/dev-images",
@@ -279,6 +296,19 @@
       },
       "peerDependencies": {
         "@niivue/niivue": "workspace:*",
+      },
+    },
+    "packages/nv-ext-em": {
+      "name": "@niivue/nv-ext-em",
+      "version": "1.0.0-rc.285",
+      "devDependencies": {
+        "@niivue/niivue": "workspace:*",
+        "typescript": "^5.9.3",
+        "vite": "^8.3.8",
+        "vite-plugin-dts": "^4.5.4",
+      },
+      "peerDependencies": {
+        "@niivue/niivue": "workspace:^",
       },
     },
     "packages/nv-ext-image-processing": {
@@ -887,6 +917,8 @@
 
     "@niivue/nv-ext-drawing": ["@niivue/nv-ext-drawing@workspace:packages/nv-ext-drawing"],
 
+    "@niivue/nv-ext-em": ["@niivue/nv-ext-em@workspace:packages/nv-ext-em"],
+
     "@niivue/nv-ext-image-processing": ["@niivue/nv-ext-image-processing@workspace:packages/nv-ext-image-processing"],
 
     "@niivue/nv-ext-save-html": ["@niivue/nv-ext-save-html@workspace:packages/nv-ext-save-html"],
@@ -1438,6 +1470,8 @@
     "delayed-stream": ["delayed-stream@1.0.0", "", {}, "sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ=="],
 
     "demo-ext-drawing": ["demo-ext-drawing@workspace:apps/demo-ext-drawing"],
+
+    "demo-ext-em": ["demo-ext-em@workspace:apps/demo-ext-em"],
 
     "demo-ext-fullstack": ["demo-ext-fullstack@workspace:apps/demo-ext-fullstack"],
 

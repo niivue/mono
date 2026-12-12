@@ -11,6 +11,7 @@
 //   - omezarr:   full upstream OME-Zarr stores read with zarrita, in either
 //                0.5 (zarr v3) or 0.4 (zarr v2) form -- see fetchStoreRoot
 
+import { renderCredit } from '@niivue/demo-kit/credit'
 import {
   el,
   formatBytes,
@@ -37,7 +38,6 @@ import {
   precomputedStore,
 } from '@niivue/nv-ext-tile/zarr'
 import * as zarr from '@niivue/zarrita-rs/inline'
-import { renderCredit } from './credit'
 
 // Resolved up front: without a WebGPU adapter NiiVue falls back to WebGL2,
 // which needs WebGL2's smaller streaming budget (DEFAULT_RESIDENCY_BYTES).

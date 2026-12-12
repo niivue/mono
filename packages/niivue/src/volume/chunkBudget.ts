@@ -36,6 +36,7 @@ export interface ChunkBudget {
 
 const CHUNK_SUPPORTED_DATATYPES = new Set<number>([
   NiiDataType.DT_UINT8,
+  NiiDataType.DT_INT8,
   NiiDataType.DT_INT16,
   NiiDataType.DT_INT32,
   NiiDataType.DT_FLOAT32,

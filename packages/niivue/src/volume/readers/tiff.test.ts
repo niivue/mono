@@ -70,8 +70,8 @@ describe('the .tif volume reader', () => {
     const { hdr } = await read(twoChannelTiff())
     expect(hdr.affine).toEqual([
       [0.25, 0, 0, -0.25],
-      [0, 0.25, 0, -0.125],
-      [0, 0, 1.5, -0],
+      [0, -0.25, 0, 0.125],
+      [0, 0, -1.5, 0],
       [0, 0, 0, 1],
     ])
   })

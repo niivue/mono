@@ -27,12 +27,14 @@ A polyglot monorepo using [NX](https://nx.dev) to orchestrate TypeScript/Bun and
 niivue/mono/
 ├── apps/
 │   ├── demo-ext-drawing/        Drawing extension demo
+│   ├── demo-ext-em/             Electron microscopy demo
 │   ├── demo-ext-image-processing/ Image processing extension demo
 │   ├── demo-ext-save-html/      Save-to-HTML extension demo
 ├── packages/
 │   ├── niivue/          @niivue/niivue — Core WebGPU/WebGL2 viewer
 │   ├── nv-react/        @niivue/nvreact — React bindings
 │   ├── nv-ext-drawing/      @niivue/nv-ext-drawing — Drawing & segmentation tools
+│   ├── nv-ext-em/           @niivue/nv-ext-em — Electron microscopy formats
 │   ├── nv-ext-image-processing/ @niivue/nv-ext-image-processing — Image processing
 │   ├── nv-ext-save-html/    @niivue/nv-ext-save-html — Export scene as HTML
 │   └── dev-images/      @niivue/dev-images — Shared test images (Git LFS)
@@ -62,6 +64,7 @@ NX tracks project dependencies to run tasks in the correct order:
 
 ```
 demo-ext-drawing ──→ nv-ext-drawing ──→ niivue
+demo-ext-em ──→ nv-ext-em, nv-ext-tile, uikit ──→ niivue
 demo-ext-image-processing ──→ nv-ext-image-processing ──→ niivue
 demo-ext-save-html ──→ nv-ext-save-html ──→ niivue
 nv-react ──→ niivue

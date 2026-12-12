@@ -36,6 +36,9 @@ export interface EmImage {
   affine: number[][]
   datatypeCode: number
   voxels: EmVoxels
+  /** Intensity = voxel * slope + intercept. Default 1 and 0. */
+  slope?: number
+  intercept?: number
   /** Display window, when the file's statistics suggest one. */
   calMin?: number
   calMax?: number
@@ -95,7 +98,8 @@ export function emImageToNifti(image: EmImage): ArrayBuffer {
   const pixDims = [1, ...spacingUm, 1]
   for (let i = 0; i < 5; i++) h.setFloat32(76 + i * 4, pixDims[i], le)
   h.setFloat32(108, headerBytes, le)
-  h.setFloat32(112, 1, le)
+  h.setFloat32(112, image.slope ?? 1, le)
+  h.setFloat32(116, image.intercept ?? 0, le)
   h.setUint8(123, 3) // micrometres
   if (image.calMin !== undefined && image.calMax !== undefined) {
     h.setFloat32(124, image.calMax, le)

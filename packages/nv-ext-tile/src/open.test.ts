@@ -431,7 +431,7 @@ describe('openSlide', () => {
     local.dispose?.()
   })
 
-  test('a DICOMweb series lists its planes; a document reopens the one it saved', async () => {
+  test('a DICOMweb series lists its planes; a document reopens the one it saved, with its credit', async () => {
     const meta = await Bun.file(`${DIR}/planes.json`).json()
     const url = 'https://h.test/rs/studies/1.2/series/3.4'
     const urls: string[] = []
@@ -439,7 +439,10 @@ describe('openSlide', () => {
       urls.push(u)
       return Response.json([{ '00080018': { vr: 'UI', Value: ['9'] } }, meta])
     }
-    const { kind, candidates, skipped } = await openSlide(url, { fetch })
+    const { kind, candidates, skipped } = await openSlide(url, {
+      fetch,
+      attribution: { credit: 'c' },
+    })
     expect(kind).toBe('dicomweb')
     expect(candidates.length).toBeGreaterThan(1)
     expect(skipped?.map((k) => k.label)).toEqual(['9'])
@@ -453,8 +456,11 @@ describe('openSlide', () => {
       signal: new AbortController().signal,
       streamed: false,
       slide: true,
+      attribution: opened.manifest.attribution,
     }
-    expect(await plane(resolve(opened.descriptor, context))).toBe(0)
+    const again = (await resolve(opened.descriptor, context)) as typeof opened
+    expect(await plane(again)).toBe(0)
+    expect(again.manifest.attribution).toEqual({ credit: 'c' })
     expect(urls).toEqual([`${url}/metadata`, `${url}/metadata`])
   })
 

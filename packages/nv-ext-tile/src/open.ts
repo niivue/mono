@@ -81,8 +81,8 @@ interface UrlOptions extends OpenSlideOptions {
   /** The JSON document at the URL, when already read. */
   doc?: unknown
   foreign?: boolean
-  /** DICOMweb: the `slideKey` of the one to open. */
-  slide?: string
+  /** DICOMweb: the slide to open, or its `slideKey` from a saved document. */
+  slide?: DicomJsonSlide | string
 }
 
 /** `VolumeSourceDescriptor.kind` of the slides `openSlide` opens. */
@@ -103,8 +103,8 @@ const URL_KINDS: readonly string[] = [
 // (a file the default resolver cannot reopen; the name lets a host offer it
 // again), a non-default TIFF `placement`, a manifest's custom `baseUrl` (as
 // its path; see `basePath`), `slide` (which of a DICOMweb series' slides), and
-// `foreign` (an image that an IIIF manifest on
-// another origin named, so the host's fetch is not for it).
+// `foreign` (an image that an IIIF manifest on another origin named, so the
+// host's fetch is not for it).
 function described<T extends SlideTileSource>(
   src: T,
   url: string,
@@ -149,8 +149,8 @@ export function resolveSlideSource(
       reopen.foreign = true
       if (options.fetch) reopen.fetch = plainFetch
     }
-    // The manifest that credited the image is not read again.
-    if (format === 'iiif') reopen.attribution ??= cleanAttribution(attribution)
+    // The caller, or the IIIF manifest, that gave the credit is not asked again.
+    reopen.attribution ??= cleanAttribution(attribution)
     if (d.params?.placement === false)
       reopen.tiff = { ...options.tiff, placement: false }
     if (typeof d.params?.slide === 'string') reopen.slide = d.params.slide
@@ -433,8 +433,7 @@ async function listSeries(
   url: string,
   options: OpenSlideOptions,
 ): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
-  const doc = await readSeries(url, options.fetch, options.signal)
-  const index = await indexSeries(doc)
+  const index = await indexSeries(url, options.fetch, options.signal)
   const skipped = index.skipped.map((k) => ({
     label: k.file,
     reason: k.message,
@@ -448,28 +447,20 @@ async function listSeries(
       kind: 'dicomweb',
       label: `${s.container ?? s.series} path ${s.opticalPath} z ${s.focalPlane}`,
       open: (signal) =>
-        openUrl(
-          'dicomweb',
-          url,
-          { ...options, doc, slide: slideKey(s) },
-          signal,
-        ),
+        openUrl('dicomweb', url, { ...options, slide: s }, signal),
     })),
     skipped,
   }
 }
 
-function readSeries(
+async function indexSeries(
   url: string,
   fetch?: SlideFetch,
   signal?: AbortSignal,
-): Promise<unknown> {
+) {
   const metadata = new URL(url)
   metadata.pathname = `${metadata.pathname.replace(/\/+$/, '')}/metadata`
-  return readJson(metadata.href, slideFetch(fetch), signal)
-}
-
-async function indexSeries(doc: unknown) {
+  const doc = await readJson(metadata.href, slideFetch(fetch), signal)
   if (!Array.isArray(doc)) throw new Error('DICOMweb metadata is not a list')
   const { indexDicomWsiMetadata } = await import('./dicomJson')
   return indexDicomWsiMetadata(doc)
@@ -554,7 +545,8 @@ async function openUrl(
 ): Promise<SlideTileSource> {
   const extra: Parameters<typeof described>[3] = {}
   if (options.foreign) extra.foreign = true
-  if (options.slide !== undefined) extra.slide = options.slide
+  const { slide } = options
+  if (slide) extra.slide = typeof slide === 'string' ? slide : slideKey(slide)
   if (
     (kind === 'tiff' || kind === 'dicom-tiff') &&
     options.tiff?.placement === false
@@ -564,7 +556,10 @@ async function openUrl(
     const path = basePath(options.baseUrl, url)
     if (path) extra.baseUrl = path
   }
-  return described(await openSource(kind, url, options, s), url, kind, extra)
+  const source = await openSource(kind, url, options, s)
+  const credit = cleanAttribution(options.attribution)
+  if (credit) source.manifest.attribution = credit
+  return described(source, url, kind, extra)
 }
 
 async function openSource(
@@ -574,11 +569,10 @@ async function openSource(
     fetch: fetchImpl,
     pool,
     baseUrl,
-    attribution,
     tiff,
     signal: s0,
     doc,
-    slide: key,
+    slide: wanted,
   }: UrlOptions,
   s?: AbortSignal,
 ): Promise<SlideTileSource> {
@@ -610,21 +604,23 @@ async function openSource(
     }
     case 'iiif': {
       const { IiifImageSource } = await import('./iiifImageSource')
-      const opts = { fetch: fetchImpl, signal, attribution }
+      const opts = { fetch: fetchImpl, signal }
       return doc
         ? IiifImageSource.fromInfo(doc, url, opts)
         : IiifImageSource.fromUrl(url, opts)
     }
     case 'dicomweb': {
-      const { slides } = await indexSeries(
-        doc ?? (await readSeries(url, fetchImpl, signal)),
-      )
-      const slide = slides.find((x) => slideKey(x) === key)
+      const slide =
+        typeof wanted === 'object'
+          ? wanted
+          : (await indexSeries(url, fetchImpl, signal)).slides.find(
+              (x) => slideKey(x) === wanted,
+            )
       if (!slide) throw new Error(`${url}: the series has no such slide`)
       const { DicomWebWsiSource } = await import('./dicomWebWsiSource')
       return DicomWebWsiSource.open(
         slide,
-        { seriesUrl: url, fetch: fetchImpl, attribution },
+        { seriesUrl: url, fetch: fetchImpl },
         signal,
       )
     }
@@ -632,7 +628,7 @@ async function openSource(
       const manifest = (doc ??
         (await readJson(url, slideFetch(fetchImpl), signal))) as NVSlideManifest
       // A manifest is untrusted: its own attribution is cleaned too.
-      const credit = cleanAttribution(attribution ?? manifest.attribution)
+      const credit = cleanAttribution(manifest.attribution)
       return new ManifestRangeSource(
         { ...manifest, attribution: credit },
         { fetch: fetchImpl, manifestUrl: url, baseUrl: baseUrl ?? url },
@@ -648,7 +644,6 @@ async function openSource(
         fetch: fetchImpl,
         pool,
         signal,
-        attribution,
       })
     }
   }

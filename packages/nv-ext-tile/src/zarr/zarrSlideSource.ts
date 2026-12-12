@@ -448,9 +448,8 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
         }
       })
     }
-    // The writer's chosen plane (omero rdefs) unless the caller picks one, else
-    // the middle one: the ends of a stack are often empty, and the default
-    // window is sampled from the opened plane.
+    // The caller's plane, else the writer's (omero rdefs), else the middle one:
+    // a stack's ends are often empty, and the default window is sampled from it.
     const within = (v: number | null, n: number) =>
       Math.min(n - 1, Math.max(0, v ?? 0))
     const opened = {

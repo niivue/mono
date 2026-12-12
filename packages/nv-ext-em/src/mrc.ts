@@ -4,12 +4,13 @@
  * https://bio3d.colorado.edu/imod/doc/mrc_format.txt
  */
 import {
-  DT,
-  type EmImage,
-  type EmVoxels,
-  typedVoxels,
-  type Vec3,
-} from './emImage'
+  decodeFloat16,
+  getBitsPerVoxel,
+  NiiDataType,
+  readFirstBytes,
+  readWindow,
+} from '@niivue/niivue'
+import { type EmImage, readVoxels, type Vec3 } from './emImage'
 
 /** What the third dimension of an MRC file means. The format cannot say. */
 export type MrcKind = 'volume' | 'frames'
@@ -18,12 +19,13 @@ const HEADER_BYTES = 1024
 const ANGSTROM_UM = 1e-4
 const IMOD_STAMP = 1146047817
 
-const BYTES_PER_VOXEL: Record<number, number> = {
-  0: 1,
-  1: 2,
-  2: 4,
-  6: 2,
-  12: 2,
+/** How each mode is stored. Mode 0 may be signed; 12 is 16-bit floats. */
+const DATATYPES: Record<number, number> = {
+  0: NiiDataType.DT_UINT8,
+  1: NiiDataType.DT_INT16,
+  2: NiiDataType.DT_FLOAT32,
+  6: NiiDataType.DT_UINT16,
+  12: NiiDataType.DT_UINT16,
 }
 const REFUSED_MODES: Record<number, string> = {
   3: 'complex transforms',
@@ -48,7 +50,7 @@ function isPlausible(h: DataView, le: boolean): boolean {
   const mode = h.getInt32(12, le)
   return (
     dims.every((n) => n > 0 && n < 1 << 20) &&
-    (mode in BYTES_PER_VOXEL || mode in REFUSED_MODES)
+    (mode in DATATYPES || mode in REFUSED_MODES)
   )
 }
 
@@ -81,35 +83,11 @@ function parseHeader(bytes: Uint8Array): MrcHeader {
     mode,
     dataOffset,
     byteLength:
-      dataOffset + dims[0] * dims[1] * dims[2] * BYTES_PER_VOXEL[mode],
+      dataOffset +
+      dims[0] * dims[1] * dims[2] * (getBitsPerVoxel(DATATYPES[mode]) / 8),
     int,
     float,
   }
-}
-
-let halfToFloat: Float32Array | undefined
-
-function decodeFloat16(half: Uint16Array): Float32Array {
-  if (!halfToFloat) {
-    halfToFloat = new Float32Array(65536)
-    for (let i = 0; i < 65536; i++) {
-      const exponent = (i >> 10) & 31
-      const fraction = i & 1023
-      const size =
-        exponent === 0
-          ? fraction * 2 ** -24
-          : exponent === 31
-            ? fraction
-              ? Number.NaN
-              : Number.POSITIVE_INFINITY
-            : (1024 + fraction) * 2 ** (exponent - 25)
-      halfToFloat[i] = i & 0x8000 ? -size : size
-    }
-  }
-  const table = halfToFloat
-  const out = new Float32Array(half.length)
-  for (let i = 0; i < half.length; i++) out[i] = table[half[i]]
-  return out
 }
 
 /** MRC2014 bytes are signed; IMOD's are unsigned unless its flag says so. */
@@ -118,38 +96,29 @@ function isSignedByte(h: MrcHeader): boolean {
   return !(h.float(76) >= 0 && h.float(80) > 127)
 }
 
-function readVoxels(
+function mrcVoxels(
   h: MrcHeader,
   buffer: ArrayBuffer,
-): { voxels: EmVoxels; datatypeCode: number } {
+): Pick<EmImage, 'voxels' | 'datatypeCode'> {
   const count = h.dims[0] * h.dims[1] * h.dims[2]
-  const at = [buffer, h.dataOffset, count, h.isLittleEndian] as const
-  switch (h.mode) {
-    case 0:
-      return isSignedByte(h)
-        ? { voxels: typedVoxels(Int8Array, ...at), datatypeCode: DT.int8 }
-        : { voxels: typedVoxels(Uint8Array, ...at), datatypeCode: DT.uint8 }
-    case 1:
-      return { voxels: typedVoxels(Int16Array, ...at), datatypeCode: DT.int16 }
-    case 6:
-      return {
-        voxels: typedVoxels(Uint16Array, ...at),
-        datatypeCode: DT.uint16,
+  const datatypeCode =
+    h.mode === 0 && isSignedByte(h) ? NiiDataType.DT_INT8 : DATATYPES[h.mode]
+  const voxels = readVoxels(
+    buffer,
+    h.dataOffset,
+    count,
+    datatypeCode,
+    h.isLittleEndian,
+  )
+  return h.mode === 12
+    ? {
+        voxels: decodeFloat16(voxels as Uint16Array),
+        datatypeCode: NiiDataType.DT_FLOAT32,
       }
-    case 12:
-      return {
-        voxels: decodeFloat16(typedVoxels(Uint16Array, ...at)),
-        datatypeCode: DT.float32,
-      }
-    default:
-      return {
-        voxels: typedVoxels(Float32Array, ...at),
-        datatypeCode: DT.float32,
-      }
-  }
+    : { voxels, datatypeCode }
 }
 
-/** World position, in angstroms, of the first voxel. */
+/** World position of the first voxel, in angstroms, or pixels if uncalibrated. */
 function firstVoxel(h: MrcHeader, axes: Vec3, spacing: Vec3): Vec3 {
   let origin: Vec3 = [h.float(196), h.float(200), h.float(204)]
   // IMOD's own definition has the opposite sign, unless flagged or the file
@@ -222,7 +191,7 @@ export function readMrc(
     spacingUm: axes.map((axis) => spacing[axis] * unit) as Vec3,
     isCalibrated,
     affine,
-    ...readVoxels(h, buffer),
+    ...mrcVoxels(h, buffer),
     ...densityWindow(h),
   }
 }
@@ -240,35 +209,13 @@ export function isMrcImageStack(buffer: ArrayBuffer): boolean {
 export async function inflateMrc(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   const bytes = new Uint8Array(buffer)
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return buffer
-  const reader = new Blob([buffer])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip'))
-    .getReader()
-  let out = new Uint8Array(HEADER_BYTES)
-  let filled = 0
-  let isSized = false
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    let chunk: Uint8Array = value
-    if (!isSized) {
-      const take = chunk.subarray(0, HEADER_BYTES - filled)
-      out.set(take, filled)
-      filled += take.length
-      if (filled < HEADER_BYTES) continue
-      const sized = new Uint8Array(parseHeader(out).byteLength)
-      sized.set(out)
-      out = sized
-      isSized = true
-      chunk = chunk.subarray(take.length)
-    }
-    const take = chunk.subarray(0, out.length - filled)
-    out.set(take, filled)
-    filled += take.length
-    if (filled === out.length) {
-      await reader.cancel()
-      return out.buffer
-    }
-  }
-  throw new Error(`MRC file is truncated: ${filled} of ${out.length} bytes`)
+  const file = new Blob([buffer])
+  const inflated = () =>
+    file.stream().pipeThrough(new DecompressionStream('gzip'))
+  const { byteLength } = parseHeader(
+    await readFirstBytes(inflated(), HEADER_BYTES),
+  )
+  const out = await readWindow(inflated(), 0, byteLength)
+  if (!out) throw new Error(`MRC file is truncated: under ${byteLength} bytes`)
+  return out.buffer as ArrayBuffer
 }

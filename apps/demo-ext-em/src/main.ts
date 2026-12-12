@@ -1,5 +1,6 @@
-import { el, formatBytes } from '@niivue/demo-kit/ui'
-import NiiVue, { SHOW_RENDER } from '@niivue/niivue'
+import { renderCredit } from '@niivue/demo-kit/credit'
+import { el, formatBytes, urlParamSelect } from '@niivue/demo-kit/ui'
+import NiiVue, { type NVSlideAttribution, SHOW_RENDER } from '@niivue/niivue'
 import {
   emImageToNifti,
   inflateMrc,
@@ -11,7 +12,7 @@ import {
 } from '@niivue/nv-ext-em'
 import { streamOmeZarr } from '@niivue/nv-ext-tile/zarr'
 import { UIKitMagnifierOverlay } from '@niivue/uikit'
-import { type Credit, DATASETS } from './data'
+import { DATASETS } from './data'
 
 const params = new URLSearchParams(location.search)
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu'
@@ -37,8 +38,12 @@ const nv = new NiiVue({
 })
 registerEmLoaders(nv)
 await nv.attachTo('gl')
+let isCalibrated = true
 nv.addEventListener('locationChange', (e) => {
-  el('location').textContent = e.detail.string
+  const text = e.detail.string
+  el('location').textContent = isCalibrated
+    ? text
+    : text.replace(/ [mµ]m/, ' px')
 })
 
 const say = (text: string, isError = false) => {
@@ -111,24 +116,8 @@ async function download(url: string, signal: AbortSignal): Promise<File> {
 // The map on screen, when a surface can be made from it.
 let map: File | null = null
 
-function showCredit(credit?: Credit) {
-  const box = el('credit')
-  box.replaceChildren()
-  box.title = credit ? `${credit.title}. ${credit.text}` : ''
-  if (!credit) return
-  box.append(
-    Object.assign(document.createElement('a'), {
-      href: credit.url,
-      target: '_blank',
-      rel: 'noopener',
-      textContent: credit.title,
-    }),
-    `. ${credit.text}`,
-  )
-}
-
 /** What every newly shown dataset needs; `value` is its place in the menu. */
-function shown(value: string, credit?: Credit) {
+function shown(value: string, credit?: NVSlideAttribution) {
   hideDensityIn3D(false)
   clearMeasures()
   el('location').textContent = ''
@@ -136,8 +125,12 @@ function shown(value: string, credit?: Credit) {
   nv.pan2Dxyzmm = [0, 0, 0, 1]
   shownData = value
   dataMenu.value = value
+  params.set('data', value) // for a reload with the other backend
+  history.replaceState(null, '', `?${params}`)
   const { dims, pixDims, xyzt_units } = nv.volumes[0].hdr
-  const isCalibrated = (xyzt_units & 7) !== 0
+  // NiiVue gives a TIFF that states no pixel size 1 µm pixels.
+  isCalibrated =
+    (xyzt_units & 7) !== 0 && !(pixDims[1] === 1 && pixDims[2] === 1)
   // Automatic units stop at 1 µm, wider than a protein.
   const isTiny = isCalibrated && dims[1] * pixDims[1] < 1
   nv.isRulerVisible = isCalibrated
@@ -147,14 +140,14 @@ function shown(value: string, credit?: Credit) {
     : isCalibrated
       ? null
       : { scale: 1, lengthUnit: 'px', areaUnit: 'px²' }
-  showCredit(credit)
+  renderCredit(el('credit'), credit)
 }
 
 async function showFile(
   file: File,
   value: string,
   depositorLevel?: number,
-  credit?: Credit,
+  credit?: NVSlideAttribution,
 ) {
   await nv.loadVolumes([{ url: file }])
   await nv.removeAllMeshes()
@@ -368,31 +361,37 @@ primaryDrag.onchange = () => {
     nv.drawScene()
   }
 }
+// Context recovery replaces the canvas the lens listens on.
+nv.addEventListener('viewDestroyed', () => {
+  if (!endLens) return
+  primaryDrag.value = dragMode
+  primaryDrag.dispatchEvent(new Event('change'))
+})
 function clearMeasures() {
   nv.cancelAnnotationInProgress()
   nv.removeAnnotations(nv.annotations.map((a) => a.id))
 }
 el('clearMeasures').onclick = clearMeasures
-surface.onchange = () =>
-  run('Surface', async (signal) => {
-    if (surface.checked) return makeSurface(signal)
+surface.onchange = () => {
+  const isWanted = surface.checked // a cancelled job resets the box
+  return run('Surface', async (signal) => {
+    if (isWanted) return makeSurface(signal)
     await nv.removeAllMeshes()
     hideDensityIn3D(false)
     return 'Surface removed'
   })
+}
 level.oninput = showLevel
 level.onchange = () => {
   surface.checked = true
   run('Surface', makeSurface)
 }
 cancel.onclick = () => job.abort()
-const backendMenu = el<HTMLSelectElement>('backend')
-backendMenu.value = backend
-backendMenu.onchange = () => {
-  params.set('backend', backendMenu.value)
-  params.set('data', shownData || DATASETS[0].id)
-  location.search = params.toString()
-}
+urlParamSelect(
+  el<HTMLSelectElement>('backend'),
+  'backend',
+  nv.backend ?? backend,
+)
 
 const picker = el<HTMLInputElement>('files')
 el('open').onclick = () => picker.click()

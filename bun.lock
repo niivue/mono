@@ -217,6 +217,9 @@
     "packages/demo-kit": {
       "name": "@niivue/demo-kit",
       "version": "0.1.0",
+      "devDependencies": {
+        "@niivue/niivue": "workspace:*",
+      },
     },
     "packages/dev-images": {
       "name": "@niivue/dev-images",

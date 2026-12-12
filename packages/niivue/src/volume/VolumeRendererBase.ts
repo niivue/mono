@@ -334,8 +334,15 @@ export abstract class VolumeRendererBase<
     )
     const oversized =
       needsChunking(srcDims, limit) || needsChunking(rasDims, limit)
-    // Made by a backend with a texture size limit; this one needs no bricks.
-    if (!oversized && vol.chunkPlan && sizeOnlyPlans.has(vol.chunkPlan))
+    // Made by a backend with a texture size limit; this one needs no bricks,
+    // unless they are exploded or faded one by one.
+    if (
+      !oversized &&
+      vol.chunkPlan &&
+      sizeOnlyPlans.has(vol.chunkPlan) &&
+      !vol.chunkExplode &&
+      !vol.chunkBrickOpacity
+    )
       vol.chunkPlan = undefined
     const forcedPlan = vol.chunkPlan
 

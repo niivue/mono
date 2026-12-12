@@ -64,7 +64,7 @@ NX tracks project dependencies to run tasks in the correct order:
 
 ```
 demo-ext-drawing ──→ nv-ext-drawing ──→ niivue
-demo-ext-em ──→ nv-ext-em, nv-ext-tile ──→ niivue
+demo-ext-em ──→ nv-ext-em, nv-ext-tile, uikit ──→ niivue
 demo-ext-image-processing ──→ nv-ext-image-processing ──→ niivue
 demo-ext-save-html ──→ nv-ext-save-html ──→ niivue
 nv-react ──→ niivue

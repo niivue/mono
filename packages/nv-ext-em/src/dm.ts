@@ -2,13 +2,8 @@
  * Gatan DigitalMicrograph images, DM3 and DM4: a tree of tags, big-endian in
  * structure, with values in the byte order the header states.
  */
-import {
-  DT,
-  type EmImage,
-  type EmVoxels,
-  typedVoxels,
-  type Vec3,
-} from './emImage'
+import { getBitsPerVoxel, NiiDataType } from '@niivue/niivue'
+import { type EmImage, readVoxels, type Vec3 } from './emImage'
 
 interface TagArray {
   type: number
@@ -25,19 +20,20 @@ const GROUP = 20
 const STRUCT = 15
 const STRING = 18
 const ARRAY = 20
-const SCALAR_BYTES: Record<number, number> = {
-  2: 2, // int16
-  3: 4, // int32
-  4: 2, // uint16, also UTF-16 text
-  5: 4, // uint32
-  6: 4, // float32
-  7: 8, // float64
-  8: 1, // boolean
-  9: 1, // character
-  10: 1, // byte
-  11: 8, // int64
-  12: 8, // uint64
-}
+const SCALARS = {
+  2: [2, 'getInt16'],
+  3: [4, 'getInt32'],
+  4: [2, 'getUint16'], // also UTF-16 text
+  5: [4, 'getUint32'],
+  6: [4, 'getFloat32'],
+  7: [8, 'getFloat64'],
+  8: [1, 'getUint8'], // boolean
+  9: [1, 'getUint8'], // character
+  10: [1, 'getUint8'],
+  11: [8, 'getBigInt64'],
+  12: [8, 'getBigUint64'],
+} as const
+const scalarOf = (type: number) => SCALARS[type as keyof typeof SCALARS]
 
 interface DmFile {
   root: TagGroup
@@ -65,30 +61,10 @@ function readTags(view: DataView): DmFile {
   }
   const scalar = (type: number): number => {
     const start = at
-    const bytes = SCALAR_BYTES[type]
-    if (!bytes) throw new Error(`DM file has an unknown value type ${type}`)
-    skip(bytes)
-    const le = isLittleEndian
-    switch (type) {
-      case 2:
-        return view.getInt16(start, le)
-      case 3:
-        return view.getInt32(start, le)
-      case 4:
-        return view.getUint16(start, le)
-      case 5:
-        return view.getUint32(start, le)
-      case 6:
-        return view.getFloat32(start, le)
-      case 7:
-        return view.getFloat64(start, le)
-      case 11:
-        return Number(view.getBigInt64(start, le))
-      case 12:
-        return Number(view.getBigUint64(start, le))
-      default:
-        return view.getUint8(start)
-    }
+    const known = scalarOf(type)
+    if (!known) throw new Error(`DM file has an unknown value type ${type}`)
+    skip(known[0])
+    return Number(view[known[1]](start, isLittleEndian))
   }
   const structBytes = (): number => {
     size() // name length, always 0
@@ -96,7 +72,7 @@ function readTags(view: DataView): DmFile {
     let bytes = 0
     for (let i = 0; i < fields; i++) {
       size()
-      bytes += SCALAR_BYTES[size()] ?? Number.NaN
+      bytes += scalarOf(size())?.[0] ?? Number.NaN
     }
     return bytes
   }
@@ -112,7 +88,7 @@ function readTags(view: DataView): DmFile {
     }
     if (type !== ARRAY) return scalar(type)
     const element = size()
-    const bytes = element === STRUCT ? structBytes() : SCALAR_BYTES[element]
+    const bytes = element === STRUCT ? structBytes() : scalarOf(element)?.[0]
     const count = size()
     const offset = at
     skip(bytes * count)
@@ -187,19 +163,16 @@ const MICROMETRES: Record<string, number> = {
 }
 
 /** DigitalMicrograph's own image type codes. */
-const IMAGE_TYPES: Record<
-  number,
-  [Parameters<typeof typedVoxels<EmVoxels>>[0], number]
-> = {
-  1: [Int16Array, DT.int16],
-  2: [Float32Array, DT.float32],
-  6: [Uint8Array, DT.uint8],
-  7: [Int32Array, DT.int32],
-  9: [Int8Array, DT.int8],
-  10: [Uint16Array, DT.uint16],
-  11: [Uint32Array, DT.uint32],
-  12: [Float64Array, DT.float64],
-  14: [Uint8Array, DT.uint8],
+const IMAGE_TYPES: Record<number, number> = {
+  1: NiiDataType.DT_INT16,
+  2: NiiDataType.DT_FLOAT32,
+  6: NiiDataType.DT_UINT8,
+  7: NiiDataType.DT_INT32,
+  9: NiiDataType.DT_INT8,
+  10: NiiDataType.DT_UINT16,
+  11: NiiDataType.DT_UINT32,
+  12: NiiDataType.DT_FLOAT64,
+  14: NiiDataType.DT_UINT8,
 }
 
 interface Axis {
@@ -296,8 +269,8 @@ export function readDm(buffer: ArrayBuffer, index = 0): EmImage {
   const [file, images] = decode(buffer)
   const image = images[index]
   if (!image) throw new Error(`DM file has no image ${index}`)
-  const reader = IMAGE_TYPES[image.type]
-  if (!reader)
+  const datatypeCode = IMAGE_TYPES[image.type]
+  if (!datatypeCode)
     throw new Error(
       `DM image type ${image.type} (complex or RGB) is not supported`,
     )
@@ -306,21 +279,23 @@ export function readDm(buffer: ArrayBuffer, index = 0): EmImage {
     throw new Error(`DM images of ${axes.length} dimensions are not supported`)
   const dims = [0, 1, 2].map((i) => axes[i]?.length ?? 1) as Vec3
   const count = dims[0] * dims[1] * dims[2]
-  const [Type, datatypeCode] = reader
-  const stored = image.data.count * (SCALAR_BYTES[image.data.type] ?? 0)
-  if (!(count > 0) || count * Type.BYTES_PER_ELEMENT > stored)
+  const stored = image.data.count * (scalarOf(image.data.type)?.[0] ?? 0)
+  if (!(count > 0) || (count * getBitsPerVoxel(datatypeCode)) / 8 > stored)
     throw new Error('DM file has less data than its dimensions need')
   const isSeries = axes.length === 3 && axes[2].scaleUm === undefined
   const isCalibrated =
     axes[0].scaleUm !== undefined && axes[1].scaleUm !== undefined
-  const inPlane = axes[0].scaleUm ?? axes[1].scaleUm ?? 1
-  const signed = [0, 1, 2].map((i) => axes[i]?.scaleUm ?? inPlane)
+  const inPlane = axes[0].scaleUm ?? 1
+  const signed = [0, 1, 2].map((i) =>
+    isCalibrated ? (axes[i]?.scaleUm ?? inPlane) : 1,
+  )
   // Row 0 is at the top, as in DigitalMicrograph: y and z turn together.
   const affine = signed.map((scale, i) => {
     const row = [0, 0, 0, 0]
     const step = i === 0 ? scale : -scale
     row[i] = step
-    row[3] = axes[i]?.scaleUm ? 0 - (axes[i].origin ?? 0) * step : 0
+    row[3] =
+      isCalibrated && axes[i]?.scaleUm ? 0 - (axes[i].origin ?? 0) * step : 0
     return row
   })
   const brightness = groupAt(image.imageData, 'Calibrations', 'Brightness')
@@ -332,11 +307,11 @@ export function readDm(buffer: ArrayBuffer, index = 0): EmImage {
     isCalibrated,
     affine,
     datatypeCode,
-    voxels: typedVoxels(
-      Type,
+    voxels: readVoxels(
       buffer,
       image.data.offset,
       count,
+      datatypeCode,
       file.isLittleEndian,
     ),
     slope,

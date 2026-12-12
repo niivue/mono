@@ -1,7 +1,8 @@
-import type {
-  ChunkedVolumeOptions,
-  NiiVue,
-  NVChunkedVolume,
+import {
+  type ChunkedVolumeOptions,
+  type NiiVue,
+  type NVChunkedVolume,
+  settleBy,
 } from '@niivue/niivue'
 import { fetchOmeZarrChunkedSource } from './fetchOmeZarrChunkedSource'
 import { omeroActiveChannels } from './omeZarr'
@@ -22,7 +23,7 @@ type Viewer = Pick<
 export interface StreamOmeZarrOptions extends FetchOmeZarrChunkedSourceOptions {
   /** Remove the volumes shown once the store has opened, so a store that fails to open leaves the scene as it was. */
   replace?: boolean
-  /** Aborting before the store has opened rejects and leaves the scene as it was. */
+  /** Aborting before the store has opened, or while earlier replacements finish, rejects and leaves the scene as it was. */
   signal?: AbortSignal
   /** Show it as a segmentation (true) or not (false); detected from `image-label` otherwise. */
   labels?: boolean
@@ -53,17 +54,9 @@ export async function streamOmeZarr(
   // earlier call whose store opens later cannot overwrite a newer one.
   signal?.throwIfAborted()
   const opening = fetchOmeZarrChunkedSource(url, options)
-  const aborted = new Promise<never>((_, reject) => {
-    signal?.addEventListener('abort', () => reject(signal.reason), {
-      once: true,
-    })
-  })
-  aborted.catch(() => {}) // an abort after the store opened has no listener
-  opening.catch(() => {}) // awaited in show; this marks it handled while queued
-  let chunked: NVChunkedVolume
+  const turn = replace ? replacing.get(nv) : undefined
   const show = async (): Promise<NVChunkedVolume> => {
-    const source = await Promise.race([opening, aborted])
-    signal?.throwIfAborted()
+    const [source] = await settleBy(signal, Promise.all([opening, turn]))
     if (nv.isDestroyed) throw new Error('the viewer was destroyed')
     if (replace) await nv.removeAllVolumes()
     return nv.loadChunkedVolume(source, {
@@ -71,17 +64,16 @@ export async function streamOmeZarr(
       ...volumeOptions,
     })
   }
+  const showing = show()
+  // Still behind the earlier ones when this one fails or is aborted early.
+  if (replace)
+    replacing.set(
+      nv,
+      Promise.allSettled([turn, showing]).then(() => {}), // holds no volumes
+    )
+  let chunked: NVChunkedVolume
   try {
-    if (replace) {
-      const run = (replacing.get(nv) ?? Promise.resolve()).then(show)
-      replacing.set(
-        nv,
-        run.catch(() => {}),
-      )
-      chunked = await run
-    } else {
-      chunked = await show()
-    }
+    chunked = await showing
   } catch (err) {
     opening.then(
       (source) => source.dispose?.(),
@@ -89,7 +81,7 @@ export async function streamOmeZarr(
     )
     throw err
   }
-  const opened = await opening // resolved by now; typed without the undefined
+  const opened = await opening // already resolved
   // The scene holds a shallow copy of chunked.volume; its chunkSource is shared.
   const shown = (volume: { chunkSource?: unknown }): boolean =>
     volume.chunkSource === chunked.volume.chunkSource

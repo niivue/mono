@@ -1,11 +1,10 @@
-export interface Credit {
-  title: string
-  url: string
-  /** Who made it, under which licence, and what was changed. */
-  text: string
-}
+import type { NVSlideAttribution } from '@niivue/niivue'
 
-export type Dataset = { id: string; label: string; credit: Credit } & (
+export type Dataset = {
+  id: string
+  label: string
+  credit: NVSlideAttribution
+} & (
   | { kind: 'file'; url: string; level?: number }
   | { kind: 'slices'; urls: string[]; spacingUm: [number, number, number] }
   | { kind: 'zarr'; url: string }
@@ -27,7 +26,7 @@ const emdb = (
   credit: {
     title: `EMD-${id}: ${title}`,
     url: `https://www.ebi.ac.uk/emdb/EMD-${id}`,
-    text: `${citation} EMDB, free of copyright restrictions.`,
+    credit: `${citation} EMDB, free of copyright restrictions.`,
   },
 })
 
@@ -47,7 +46,7 @@ const helaSlices = (count: number, size: string): Dataset => ({
   credit: {
     title: 'FIB-SEM of a HeLa cell',
     url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
-    text: HELA,
+    credit: HELA,
   },
 })
 
@@ -82,7 +81,7 @@ export const DATASETS: Dataset[] = [
     credit: {
       title: 'Serial block-face SEM slice',
       url: 'https://forum.image.sc/t/problem-reading-some-dm4-files-in-bioformats-6-4-0/36590',
-      text: 'Chris Wood, CC BY 4.0. Cropped to 2048 x 2048 pixels.',
+      credit: 'Chris Wood, CC BY 4.0. Cropped to 2048 x 2048 pixels.',
     },
   },
   helaSlices(4, '75 MB'),
@@ -95,7 +94,7 @@ export const DATASETS: Dataset[] = [
     credit: {
       title: 'FIB-SEM of a HeLa cell',
       url: 'https://www.ebi.ac.uk/empiar/EMPIAR-10311/',
-      text: `${HELA} Converted to OME-Zarr by the BioImage Archive.`,
+      credit: `${HELA} Converted to OME-Zarr by the BioImage Archive.`,
     },
   },
 ]

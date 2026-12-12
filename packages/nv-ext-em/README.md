@@ -28,11 +28,11 @@ await nv.loadVolumes([{ url: stack }])
 | `.dm3` `.dm4` | Image or volume; a series when the third axis is not a length |
 | list of `.tif` `.dm3` `.dm4` | Volume, through `stackSlices` |
 
-- World units are micrometres. MRC keeps the file's origin. TIFF and DM images open with row 0 at the top.
+- World units are micrometres, or pixels (with a console warning) when the file states no pixel size. MRC keeps the file's origin. TIFF and DM images open with row 0 at the top.
 - `.mrc` is also used for image stacks. One that says so (space group 0) still opens as a volume, with a console warning; `readMrc(buffer, 'frames')` reads it as a series.
-- A DM file with several images opens the first and warns; `readDm(buffer, index)` reads the others. The thumbnail is skipped.
-- Refused: complex, RGB and 4-bit images, spectra, MRC volume stacks and skewed cells.
-- `stackSlices` needs aligned, evenly spaced slices and the spacing, as the files do not state it. It refuses a gap in numbered names, and output above 1.9 GB (convert to OME-Zarr and stream it with [`@niivue/nv-ext-tile`](../nv-ext-tile)).
+- A DM file with several images opens the first and warns; `readDm(buffer, index)` reads the others.
+- Refused: complex, RGB and 4-bit images, spectra, MRC volume stacks, skewed cells and any axis over 32,767.
+- `stackSlices` needs aligned, evenly spaced slices of one size, pixel size and data type, and the spacing, which files seldom state in full. It refuses a gap in numbered names, and output above 1.9 GB (convert to OME-Zarr and stream it with [`@niivue/nv-ext-tile`](../nv-ext-tile)).
 - A file is decoded on the page's main thread, whole and in memory.
 
 Demo: [`apps/demo-ext-em`](../../apps/demo-ext-em).

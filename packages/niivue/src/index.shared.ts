@@ -123,6 +123,8 @@ export type {
 } from './NVEvents'
 // Gzip, as saveDocument writes documents (loadDocument reads either).
 export { compress as gzip } from './codecs/NVGz'
+export { readFirstBytes, readWindow } from './codecs/NVGzStream'
+export { decodeFloat16 } from './mesh/tracts/readers/trx'
 // The decoded-chunk tier counters carried as `ChunkStreamDetail.decoded`
 export { ByteLru, type ByteLruStats } from './byteLru'
 // Core types used in the public API
@@ -538,12 +540,17 @@ export type {
 } from './volume/transforms'
 // Volume utilities for extensions
 export {
+  createNiftiHeader,
   extractVoxelFid,
   getBitsPerVoxel,
   getImageDataRAS,
+  getTypedArrayConstructor,
   getVoxelValue,
+  hdrToArrayBuffer,
+  isPlatformLittleEndian,
   NIFTI_UNITS_MICRON,
   robustMinMax,
+  swapBytesInPlace,
   withSpatialUnits,
 } from './volume/utils'
 // Volume writer options: the third argument to writeVolume

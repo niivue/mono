@@ -15,7 +15,10 @@ import { TabItem, Tabs } from '@astrojs/starlight/components'
 
 Sizes come from the file, in micrometers. For a scale bar on something as
 small as a protein, set `nv.rulerUnits = 'nm'`. A file that states no pixel
-size opens with a warning in the console, and its lengths count pixels.
+size opens with a warning in the console, and its lengths count pixels, though
+NiiVue labels them mm. For pixel labels, hide the ruler and set
+`nv.annotationCalibration = { scale: 1, lengthUnit: 'px', areaUnit: 'px²' }`;
+set it to `null` for the next calibrated file.
 [Try the demo](https://niivue.com/demo-ext-em/index.html).
 
 ## Install
@@ -68,7 +71,7 @@ registerEmLoaders(nv)
 await nv.attachTo('gl1')
 await nv.loadVolumes([
   {
-    url: 'https://ftp.ebi.ac.uk/pub/databases/emdb/structures/EMD-2225/map/emd_2225.map.gz',
+    url: 'https://files.wwpdb.org/pub/emdb/structures/EMD-2225/map/emd_2225.map.gz',
   },
 ])
 ```
@@ -100,7 +103,7 @@ last. If yours run the other way, reverse the list: the wrong direction
 shows a mirror image of the structure. `naturalOrder` sorts by name with
 `z2` before `z10`.
 
-The slices must already be aligned, and all the same size. If a number is
+The slices must already be aligned, and all the same size and pixel size. If a number is
 missing from the names, `stackSlices` stops and names the gap, since
 everything after it would sit at the wrong depth.
 
@@ -137,6 +140,7 @@ slices, so you can see that it fits.
 ## What does not open
 
 - Complex and color images, 4-bit MRC files, and spectra.
+- Images over 32,767 pixels along any axis.
 - A Gatan file with several images opens the first. Read another with
   `readDm(buffer, 1)`, then pass it through `emImageToNifti`.
 - An `.mrc` file whose header marks separate images opens as a volume, with a

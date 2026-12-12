@@ -281,6 +281,19 @@
         "@niivue/niivue": "workspace:*",
       },
     },
+    "packages/nv-ext-em": {
+      "name": "@niivue/nv-ext-em",
+      "version": "1.0.0-rc.285",
+      "devDependencies": {
+        "@niivue/niivue": "workspace:*",
+        "typescript": "^5.9.3",
+        "vite": "^8.3.8",
+        "vite-plugin-dts": "^4.5.4",
+      },
+      "peerDependencies": {
+        "@niivue/niivue": "workspace:*",
+      },
+    },
     "packages/nv-ext-image-processing": {
       "name": "@niivue/nv-ext-image-processing",
       "version": "1.0.0-rc.285",
@@ -886,6 +899,8 @@
     "@niivue/niivue": ["@niivue/niivue@workspace:packages/niivue"],
 
     "@niivue/nv-ext-drawing": ["@niivue/nv-ext-drawing@workspace:packages/nv-ext-drawing"],
+
+    "@niivue/nv-ext-em": ["@niivue/nv-ext-em@workspace:packages/nv-ext-em"],
 
     "@niivue/nv-ext-image-processing": ["@niivue/nv-ext-image-processing@workspace:packages/nv-ext-image-processing"],
 

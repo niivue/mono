@@ -1,0 +1,34 @@
+{
+  "name": "@niivue/nv-ext-em",
+  "version": "1.0.0-rc.285",
+  "type": "module",
+  "description": "Electron microscopy formats for NiiVue: MRC/CCP4 maps, Gatan DM3/DM4 images and stacks of slices",
+  "main": "./dist/nv-ext-em.js",
+  "module": "./dist/nv-ext-em.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/nv-ext-em.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@niivue/niivue": "workspace:*"
+  },
+  "devDependencies": {
+    "@niivue/niivue": "workspace:*",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8",
+    "vite-plugin-dts": "^4.5.4"
+  },
+  "scripts": {
+    "build": "npx vite build",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

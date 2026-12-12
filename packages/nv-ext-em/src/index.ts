@@ -1,0 +1,55 @@
+/**
+ * @niivue/nv-ext-em
+ *
+ * Electron microscopy formats for NiiVue. Call `registerEmLoaders(nv)` once,
+ * then open files as usual.
+ */
+import { emImageToNifti } from './emImage'
+import { inflateMrc, isMrcImageStack, type MrcKind, readMrc } from './mrc'
+
+// biome-ignore lint/performance/noBarrelFile: package entry point
+export { type EmImage, type EmVoxels, emImageToNifti } from './emImage'
+export { inflateMrc, type MrcKind, readMrc } from './mrc'
+
+type Converter = (buffer: ArrayBuffer) => Promise<ArrayBuffer>
+
+/** The part of a NiiVue controller {@link registerEmLoaders} needs. */
+export interface LoaderHost {
+  useLoader(converter: Converter, fromExt: string, toExt: string): void
+}
+
+/**
+ * The header cannot be trusted to tell a volume from a series of images, so
+ * the extension decides.
+ */
+const MRC_EXTENSIONS: Record<string, MrcKind> = {
+  mrc: 'volume',
+  map: 'volume',
+  ccp4: 'volume',
+  rec: 'volume',
+  mrcs: 'frames',
+  st: 'frames',
+  ali: 'frames',
+}
+
+/**
+ * Teach NiiVue to open MRC (`.mrc`, `.map`, `.ccp4`, `.rec`, `.mrcs`, `.st`,
+ * `.ali`) files, gzipped or not. Applies to every viewer on the page and
+ * replaces any other loader for these extensions.
+ */
+export function registerEmLoaders(nv: LoaderHost): void {
+  for (const [ext, kind] of Object.entries(MRC_EXTENSIONS)) {
+    nv.useLoader(
+      async (buffer) => {
+        const bytes = await inflateMrc(buffer)
+        if (ext === 'mrc' && isMrcImageStack(bytes))
+          console.warn(
+            'MRC header marks an image stack; shown as a volume. Name the file .mrcs to see its images one by one.',
+          )
+        return emImageToNifti(readMrc(bytes, kind))
+      },
+      ext,
+      'nii',
+    )
+  }
+}

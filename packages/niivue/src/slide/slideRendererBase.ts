@@ -21,6 +21,8 @@ export abstract class SlideRendererBase<
   TFuser extends TileFuserLike<TTex>,
 > {
   isNearestInterpolation = false
+  /** RGB (0..1) around the slides; `NVSlide.backgroundColor` is behind their tiles. */
+  clearColor: readonly [number, number, number] = [0, 0, 0]
   overlayDraw: ((frame: OverlayFrame) => void) | null = null
   overlay: SlideOverlayContent | null = null
 

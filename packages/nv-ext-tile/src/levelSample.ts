@@ -13,6 +13,8 @@ const READS = 4
 // one at a seeded random offset in each stride, so a periodic image cannot
 // phase-lock it); min and max from every sample.
 const MAX_KEPT = 1 << 20
+// A window of fewer histogram bins is measured exactly.
+const FEW_BINS = 10
 
 /** [start, end) ranges along one axis of `n` samples in tiles of `tile`. */
 function spread(n: number, tile: number): [number, number][] {
@@ -90,5 +92,36 @@ export async function sampleLevel(
   await Promise.all(Array.from({ length: READS }, worker))
   // Kept non-finite samples are left out of the percentiles too.
   const robust = robustMinMax(kept.subarray(0, n))
-  return robust ? [robust[0], robust[1], lo, hi] : [lo, hi, lo, hi]
+  if (!robust) return [lo, hi, lo, hi]
+  const [low, high] = exactRange(kept.subarray(0, n), robust) ?? robust
+  return [low, high, lo, hi]
+}
+
+/**
+ * The 2-98% range by sorting a subset, when `robustMinMax`'s 1000 bins are too
+ * coarse for it: a few very bright stars put all else in one bin (it then
+ * returns the full range, and the image would open black) or in a handful.
+ * Null otherwise.
+ */
+function exactRange(
+  values: Float64Array,
+  [low, high, min, max]: readonly number[],
+): [number, number] | null {
+  if (min === max) return null
+  const bin = (max - min) / 1000
+  // Not equality: the bin arithmetic can land just short of the maximum.
+  const isFull = low <= min + bin / 2 && high >= max - bin / 2
+  if (!isFull && high - low > FEW_BINS * bin) return null
+  // Up to 64K samples, one per stride; the golden ratio varies the place in it,
+  // so a pattern in the image cannot keep step.
+  const stride = (values.length >> 15) | 1
+  const picked: number[] = []
+  for (let k = 0; k * stride < values.length; k++) {
+    const v = values[k * stride + Math.floor(((k * 0.618034) % 1) * stride)]
+    if (v !== 0 && Number.isFinite(v)) picked.push(v)
+  }
+  const sorted = Float64Array.from(picked).sort()
+  const at = (f: number) => sorted[Math.round((sorted.length - 1) * f)]
+  const [p2, p98] = [at(0.02), at(0.98)]
+  return p98 > p2 && p98 - p2 <= FEW_BINS * bin ? [p2, p98] : null
 }

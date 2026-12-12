@@ -67,6 +67,7 @@ function fakeRenderer() {
     destroys: 0,
     clears: 0,
     isNearestInterpolation: false,
+    clearColor: [0, 0, 0] as const,
     overlay: null,
     overlayDraw: null as SlideRenderBackend['overlayDraw'],
     render() {

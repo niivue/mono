@@ -12,7 +12,8 @@
  * each is served padded to the full chunk.
  */
 import type * as zarr from '@niivue/zarrita-rs/inline'
-import { DTYPES, json, padBlock, reversed } from './n5Store'
+import { gunzip } from '../rangeFetch'
+import { DTYPES, json, padBlock, reversed, zarray } from './n5Store'
 
 interface Sharding {
   '@type': string
@@ -34,16 +35,6 @@ interface Scale {
   sharding?: Sharding
   hidden?: boolean
 }
-
-// arrayBuffer, not bytes(): Response.bytes needs Chrome 132 / Safari 18.
-const gunzip = async (bytes: Uint8Array) =>
-  new Uint8Array(
-    await new Response(
-      new Blob([bytes as BlobPart])
-        .stream()
-        .pipeThrough(new DecompressionStream('gzip')),
-    ).arrayBuffer(),
-  )
 
 const fmix = (h: number) => {
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
@@ -289,7 +280,8 @@ export function precomputedStore(
           Number(end - start),
         )
         if (!bytes) throw new Error(`Precomputed: ${file} is truncated`)
-        if (sh.minishard_index_encoding === 'gzip') bytes = await gunzip(bytes)
+        if (sh.minishard_index_encoding === 'gzip')
+          bytes = await gunzip(bytes, Infinity)
         // Three uint64 columns: chunk ids (delta), offsets (delta from the
         // previous chunk's end), sizes.
         const column = new BigUint64Array(new Uint8Array(bytes).buffer)
@@ -336,7 +328,7 @@ export function precomputedStore(
     ).get(id)
     if (!hit) return undefined
     const data = await range(file, hit[0], hit[1], opts)
-    return data && sh.data_encoding === 'gzip' ? gunzip(data) : data
+    return data && sh.data_encoding === 'gzip' ? gunzip(data, Infinity) : data
   }
 
   const chunk = async (
@@ -377,7 +369,7 @@ export function precomputedStore(
       bytes[1] === 0x8b &&
       bytes[2] === 0x08
     ) {
-      const inflated = await gunzip(bytes).catch(() => null)
+      const inflated = await gunzip(bytes, Infinity).catch(() => null)
       if (
         inflated &&
         (inflated.byteLength === expected || bytes.byteLength !== expected)
@@ -406,16 +398,11 @@ export function precomputedStore(
       const s = /^s\d+$/.test(path) ? scales[Number(path.slice(1))] : undefined
       if (!s) return undefined
       if (leaf === '.zarray')
-        return json({
-          zarr_format: 2,
-          shape: [...lead(channels, channels), ...reversed(s.size)],
-          chunks: [...lead(channels, channels), ...reversed(s.chunk_sizes[0])],
+        return zarray(
+          [...lead(channels, channels), ...reversed(s.size)],
           dtype,
-          compressor: null,
-          fill_value: 0,
-          order: 'C',
-          filters: null,
-        })
+          [...lead(channels, channels), ...reversed(s.chunk_sizes[0])],
+        )
       if ((channels > 1 ? /^0(\.\d+){3}$/ : /^\d+(\.\d+){2}$/).test(leaf))
         return chunk(s, dtype, channels, leaf, options)
       return undefined

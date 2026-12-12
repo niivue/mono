@@ -63,12 +63,17 @@ export class SlideVectorLayer {
   /**
    * Serialize to a standalone SVG document sized to the slide's pixel extent
    * (`width` x `height`), so the paths register with the slide in any viewer.
+   * `isYAxisUp` (`NVSlide.isYAxisUp`) turns a slide drawn from the bottom up
+   * over: SVG's y grows downward.
    */
-  toSVG(width: number, height: number): string {
+  toSVG(width: number, height: number, isYAxisUp = false): string {
     const body = this.shapes
       .map((s) => {
         const pts = s.points
-          .map(([x, y]) => `${svgNumber(x)},${svgNumber(y)}`)
+          .map(
+            ([x, y]) =>
+              `${svgNumber(x)},${svgNumber(isYAxisUp ? height - y : y)}`,
+          )
           .join(' ')
         const tag = s.kind === 'polygon' ? 'polygon' : 'polyline'
         // `color` is caller-supplied (public API / loaded document), so it is

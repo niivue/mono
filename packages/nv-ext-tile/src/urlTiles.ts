@@ -11,6 +11,9 @@ import {
 } from '@niivue/niivue'
 import { readOk } from './rangeFetch'
 
+/** The largest tile side a descriptor may state: it sizes a decoded buffer. */
+export const MAX_TILE = 8192
+
 /**
  * Levels, finest first, of a `width x height` image at each of `downsamples`
  * (ascending), down to the first that fits one tile. Refused over 2^22 tiles

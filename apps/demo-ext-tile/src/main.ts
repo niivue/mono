@@ -283,10 +283,9 @@ let shown = snapshot()
 
 function restoreMenu(): void {
   spinner.hidden = true // every failed open ends here
-  // A new source's list that did load stays, nothing picked: a collection's
-  // other members may open where its first did not.
-  const isNewList = (above[0] ?? indexed) !== (shown.above[0] ?? shown.indexed)
-  if (isNewList && (above.length || indexed.length > 1))
+  // A new list that did load stays, nothing picked: its other entries may open
+  // where this one did not.
+  if (indexed !== shown.indexed && (above.length || indexed.length > 1))
     shown = { ...snapshot(), seriesValue: '' }
   const s = shown
   if (s.value) showCurrent(s.value, s.label)
@@ -321,7 +320,7 @@ function listSeries(candidates: SlideCandidate[], pick = 0): void {
     ),
   )
   slideSelect.value = String(pick)
-  seriesLabel.hidden = slideSelect.length < 2
+  seriesLabel.hidden = pick >= 0 && slideSelect.length < 2
   syncSeriesAt()
 }
 
@@ -503,9 +502,10 @@ async function enter(
 ): Promise<SlideCandidate> {
   let c = candidate
   while (c.list) {
+    const path = [...above, indexed] // before the wait: Back changes them
     const inner = await c.list(signal)
     signal.throwIfAborted()
-    above = [...above, indexed]
+    above = path
     const at = inner[0]?.list || !inner[page - 1] ? 0 : page - 1
     listSeries(inner, at)
     c = inner[at] as SlideCandidate

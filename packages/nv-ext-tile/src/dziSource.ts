@@ -5,7 +5,7 @@ import type {
   SlideFetch,
 } from '@niivue/niivue'
 import { readOk, slideFetch } from './rangeFetch'
-import { gridLevels, UrlTileSource } from './urlTiles'
+import { gridLevels, MAX_TILE, UrlTileSource } from './urlTiles'
 
 // DeepZoom (DZI) descriptor: <Image TileSize Overlap Format><Size Width Height/>.
 export interface DziDescriptor {
@@ -23,11 +23,16 @@ export function parseDziDescriptor(xml: string): DziDescriptor {
     const m = new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(xml)
     return m ? (m[1] ?? m[2] ?? null) : null
   }
-  const int = (name: string, min: number, fallback?: string): number => {
+  const int = (
+    name: string,
+    min: number,
+    fallback?: string,
+    max = Number.POSITIVE_INFINITY,
+  ): number => {
     const value = Number(attr(name) ?? fallback)
-    if (!Number.isInteger(value) || value < min) {
+    if (!Number.isInteger(value) || value < min || value > max) {
       throw new Error(
-        `Invalid .dzi descriptor: ${name} must be an integer >= ${min}`,
+        `Invalid .dzi descriptor: ${name} must be an integer from ${min} to ${max}`,
       )
     }
     return value
@@ -37,7 +42,7 @@ export function parseDziDescriptor(xml: string): DziDescriptor {
     throw new Error(`Unsupported .dzi tile format "${format}"`)
   }
   return {
-    tileSize: int('TileSize', 1),
+    tileSize: int('TileSize', 1, undefined, MAX_TILE),
     overlap: int('Overlap', 0, '0'),
     format,
     width: int('Width', 1),

@@ -1,5 +1,5 @@
 import { mat3, vec3 } from 'gl-matrix'
-import { decompress } from '@/codecs/NVGz'
+import { decompressToArrayBuffer } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
@@ -142,11 +142,7 @@ export async function read(
     dataSection = buffer.slice(hdr.vox_offset)
   }
   if (isGz) {
-    const raw = await decompress(new Uint8Array(dataSection))
-    dataSection = raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
-    ) as ArrayBuffer
+    dataSection = await decompressToArrayBuffer(new Uint8Array(dataSection))
   }
   swapToNativeEndian(hdr, dataSection)
 

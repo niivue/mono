@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { decompress } from './NVGz'
 
 interface Entry {
   signature: string
@@ -62,18 +63,7 @@ export class Zip {
     if (entry.compressionMethod === 0x00) {
       return buffer
     } else if (entry.compressionMethod === 0x08) {
-      const stream = new DecompressionStream('deflate-raw')
-      const writer = stream.writable.getWriter()
-      writer
-        .write(new Uint8Array(buffer))
-        .catch((e) => log.error('NVZip write error', e))
-      const closePromise = writer
-        .close()
-        .catch((e) => log.error('NVZip close error', e))
-      const response = new Response(stream.readable)
-      const result = new Uint8Array(await response.arrayBuffer())
-      await closePromise
-      return result
+      return decompress(buffer, Infinity, 'deflate-raw')
     }
     throw new Error(
       `Unsupported compression method: ${entry.compressionMethod}`,

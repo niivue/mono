@@ -1,4 +1,5 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
+import { packRGBA8 } from '@/mesh/vertexFormat'
 import * as NVLoader from '@/NVLoader'
 import type { NVTractData, NVTractOptions, TractScalarMeta } from '@/NVTypes'
 import { tractReaderModules } from './readers/_registry'
@@ -8,19 +9,12 @@ type TractReader = {
   read: (buffer: ArrayBufferLike) => Promise<NVTractData>
 }
 
-const readerByExt = NVLoader.buildExtensionMap<TractReader>(tractReaderModules)
+const registry =
+  NVLoader.createExtensionRegistry<TractReader>(tractReaderModules)
 
-export function tractExtensions(): string[] {
-  return Array.from(readerByExt.keys()).sort()
-}
-
-export function isTractExtension(ext: string): boolean {
-  return readerByExt.has(ext.toUpperCase())
-}
-
-export function getTractReader(ext: string): TractReader | undefined {
-  return readerByExt.get(ext.toUpperCase())
-}
+export const tractExtensions = registry.extensions
+export const isTractExtension = registry.has
+export const getTractReader = registry.get
 
 /** Compute global_min/global_max for a scalar array. */
 function computeScalarMeta(arr: Float32Array | Int32Array): TractScalarMeta {
@@ -135,8 +129,7 @@ export function tessellate(
     for (const [groupName, rgba] of Object.entries(groupColors)) {
       if (!Object.hasOwn(data.groups, groupName)) continue
       const members = data.groups[groupName]
-      const packed =
-        (rgba[3] << 24) | (rgba[2] << 16) | (rgba[1] << 8) | rgba[0]
+      const packed = packRGBA8(rgba[0], rgba[1], rgba[2], rgba[3])
       for (let i = 0; i < members.length; i++) {
         groupColorMap.set(members[i], packed)
       }
@@ -422,10 +415,12 @@ function computeVertexColor(
 ): number {
   // Local direction-based coloring: RGB = |tangent|
   if (options.colorBy === '' || options.colorBy === 'local') {
-    const r = Math.round(Math.abs(tangent[0]) * 255)
-    const g = Math.round(Math.abs(tangent[1]) * 255)
-    const b = Math.round(Math.abs(tangent[2]) * 255)
-    return (255 << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(
+      Math.round(Math.abs(tangent[0]) * 255),
+      Math.round(Math.abs(tangent[1]) * 255),
+      Math.round(Math.abs(tangent[2]) * 255),
+      255,
+    )
   }
 
   // Global direction: color from start-to-end direction, uniform per streamline
@@ -443,16 +438,18 @@ function computeVertexColor(
       dy /= len
       dz /= len
     }
-    const r = Math.round(Math.abs(dx) * 255)
-    const g = Math.round(Math.abs(dy) * 255)
-    const b = Math.round(Math.abs(dz) * 255)
-    return (255 << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(
+      Math.round(Math.abs(dx) * 255),
+      Math.round(Math.abs(dy) * 255),
+      Math.round(Math.abs(dz) * 255),
+      255,
+    )
   }
 
   // Fixed color: use options.fixedColor for all vertices
   if (options.colorBy === 'fixed') {
     const [r, g, b, a] = options.fixedColor
-    return (a << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(r, g, b, a)
   }
 
   // Scalar coloring
@@ -480,9 +477,10 @@ function computeVertexColor(
   const nColors = activeLut.length / 4
   const idx = Math.min(nColors - 1, Math.floor(f * (nColors - 1))) * 4
 
-  const r = activeLut[idx]
-  const g = activeLut[idx + 1]
-  const b = activeLut[idx + 2]
-  const a = activeLut[idx + 3]
-  return (a << 24) | (b << 16) | (g << 8) | r
+  return packRGBA8(
+    activeLut[idx],
+    activeLut[idx + 1],
+    activeLut[idx + 2],
+    activeLut[idx + 3],
+  )
 }

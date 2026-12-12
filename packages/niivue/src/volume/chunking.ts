@@ -413,8 +413,8 @@ export function chunksCrossingSlice(
  * is geometric. Mapping the TRUE owned box makes two neighbours evaluate the
  * same level coordinate at their shared face, so the content lines up.
  *
- * Shared by every consumer of the remap (both backends' `chunkUniformsFor` and
- * `chunkSampleTransform`) so the two backends cannot drift apart.
+ * Both backends reach it through `chunkSampleTransform`, so they cannot drift
+ * apart.
  */
 export function chunkOwnedTexBox(
   plan: ChunkPlan,
@@ -471,6 +471,8 @@ export interface ChunkSampleTransform {
   dataSize: Vec3f
   /** Full volume voxel dims (texture-size-independent sub-voxel math). */
   volumeDims: Vec3f
+  /** Full-volume voxel dims at this brick's source pyramid level (for ray-march step density). */
+  rayStepTexVox: Vec3f
   /**
    * Linear downsample factor of this chunk's source pyramid level relative to
    * the finest grid (see `chunkLodDownsample`). 1 for the identity transform
@@ -478,6 +480,8 @@ export interface ChunkSampleTransform {
    * brightness a coarse brick loses.
    */
   lodDownsample: number
+  /** False when this brick's halo is too thin for tricubic reconstruction. */
+  cubicSafe?: boolean
 }
 
 /** Build the sampling transform for a single chunk of a plan. */
@@ -487,6 +491,7 @@ export function chunkSampleTransform(
 ): ChunkSampleTransform {
   const desc = plan.chunks[chunkIndex]
   const [vx, vy, vz] = plan.volumeDims
+  const rayStep = plan.levelDims?.[desc.sourceLevel ?? 0] ?? plan.volumeDims
   // The chunk's OWNED box inside its own texture — not the fetched box, which
   // a multi-LOD brick snaps out to whole level voxels. See `chunkOwnedTexBox`.
   const owned = chunkOwnedTexBox(plan, desc)
@@ -504,6 +509,7 @@ export function chunkSampleTransform(
     dataOrigin: owned.origin,
     dataSize: owned.size,
     volumeDims: [vx, vy, vz],
+    rayStepTexVox: [rayStep[0], rayStep[1], rayStep[2]],
     lodDownsample: chunkLodDownsample(plan, desc),
   }
 }
@@ -518,6 +524,7 @@ export function identityChunkSampleTransform(
     dataOrigin: [0, 0, 0],
     dataSize: [1, 1, 1],
     volumeDims,
+    rayStepTexVox: [volumeDims[0], volumeDims[1], volumeDims[2]],
     lodDownsample: 1,
   }
 }

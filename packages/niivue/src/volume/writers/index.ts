@@ -25,14 +25,12 @@ type VolumeWriter = {
   ) => Promise<ArrayBuffer>
 }
 
-import { buildExtensionMap } from '@/NVLoader'
 import { volumeWriterModules } from './_registry'
 
-const writerByExt = buildExtensionMap<VolumeWriter>(volumeWriterModules)
+const writers =
+  NVLoader.createExtensionRegistry<VolumeWriter>(volumeWriterModules)
 
-export function writeExtensions(): string[] {
-  return Array.from(writerByExt.keys()).sort()
-}
+export const writeExtensions = writers.extensions
 
 export async function writeVolume(
   filename: string,
@@ -41,7 +39,7 @@ export async function writeVolume(
   options?: VolumeWriteOptions,
 ): Promise<ArrayBuffer> {
   const ext = NVLoader.getFileExt(filename)
-  const writer = writerByExt.get(ext.toUpperCase())
+  const writer = writers.get(ext)
   if (!writer) {
     throw new Error(`No volume writer available for extension: ${ext}`)
   }

@@ -8,49 +8,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { Bridge, createBridge, type Envelope } from './bridge'
-
-type CapturedSink = {
-  messages: Envelope[]
-  reply: (env: Envelope) => void
-}
-
-function installMockHost(
-  handlerName: string,
-  jsGlobalName: string,
-): CapturedSink {
-  const messages: Envelope[] = []
-  // biome-ignore lint/suspicious/noExplicitAny: global shim for tests
-  const w = globalThis as any
-  w.webkit = {
-    messageHandlers: {
-      [handlerName]: {
-        postMessage: (msg: Envelope) => {
-          messages.push(msg)
-        },
-      },
-    },
-  }
-  return {
-    messages,
-    reply: (env) => {
-      // The Bridge constructor installed the live receiver at this global.
-      // biome-ignore lint/suspicious/noExplicitAny: global shim for tests
-      const g = w[jsGlobalName] as any
-      g.__receive(env)
-    },
-  }
-}
-
-function uninstallMockHost(jsGlobalName: string) {
-  // biome-ignore lint/suspicious/noExplicitAny: global shim for tests
-  const w = globalThis as any
-  delete w.webkit
-  delete w[jsGlobalName]
-}
+import { Bridge, createBridge } from './bridge'
+import { installMockHost, type MockHost, uninstallMockHost } from './test-setup'
 
 describe('Bridge', () => {
-  let sink: CapturedSink
+  let sink: MockHost
   let bridge: Bridge
 
   beforeEach(() => {

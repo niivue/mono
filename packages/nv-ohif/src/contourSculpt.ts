@@ -10,6 +10,7 @@ import {
   type VectorAnnotation,
 } from '@niivue/niivue'
 import { sliceOf } from './contourOps'
+import { IN_PLANE } from './quantify'
 
 // cornerstone's CircleSculptCursor: at most 1/24 of the pane's smaller side.
 const MAX_RADIUS_FRACTION = 1 / 24
@@ -19,12 +20,6 @@ let dynamicCursor = true
 export const setDynamicCursor = (on: boolean): void => {
   dynamicCursor = on
 }
-
-const IN_PLANE = [
-  [0, 1],
-  [0, 2],
-  [1, 2],
-] as const
 
 /**
  * `ring` pushed out of the circle (c, r), with points added where it stretched

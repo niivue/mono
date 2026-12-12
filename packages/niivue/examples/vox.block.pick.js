@@ -1,4 +1,6 @@
-import NiiVue, { chunkVolumeGrid, extractChunkBlock } from '../src/index.ts'
+import NiiVue, { extractChunkBlock } from '../src/index.ts'
+import { applyChunkExplode, tileVolumeGrid } from './chunkExplodeControls.js'
+import { backendFromUrl, isWebKit } from './displayControls.js'
 
 const backend = document.getElementById('backend')
 const blockOut = document.getElementById('blockOut')
@@ -34,17 +36,6 @@ const parentOut = document.getElementById('parentOut')
 // NIfTI carries that frame in sform/qform. OME-Zarr carries the same thing in
 // its multiscale `coordinateTransformations` (a per-level `scale` plus
 // `translation`), so the identity above is what a streamed store would use too.
-
-// mni152 fits in a single texture, so we FORCE a tiling to get pickable bricks
-// (the same trick vox.draw.explode.js uses). A streamed volume arrives chunked
-// already, but its voxels live in GPU brick textures rather than CPU memory, so
-// extraction is a CPU-side-data feature for now.
-const DEVICE_LIMIT = 4096
-// Match the renderer's per-chunk gradient halo so brick faces stay seam-free.
-// Extraction uses each brick's DATA region, not its halo, so adjacent blocks
-// tile the parent exactly.
-/** @type {[number, number, number]} */
-const HALO = [3, 3, 3]
 
 const PICK_SLOP_PX = 4 // a click that travelled further than this was a rotate
 
@@ -100,31 +91,13 @@ const footer = document.getElementById('location')
 const explodeScale = () => parseInt(explode.value, 10) / 100
 const isExploded = () => explodeScale() > 1.001
 
-// Force a stable grid on the loaded volume so its blocks can be exploded and
-// picked. Re-run after a backend switch: the view is rebuilt, but the model
-// (chunkPlan / chunkExplode) persists.
 async function ensureTiled() {
-  const vol = nv1.volumes?.[0]
-  if (!vol?.dimsRAS) return
   const n = parseInt(grid.value, 10)
-  const d = vol.dimsRAS
-  vol.chunkPlan = chunkVolumeGrid(
-    [d[1], d[2], d[3]],
-    [n, n, n],
-    DEVICE_LIMIT,
-    HALO,
-  )
-  await nv1.updateGLVolume()
+  await tileVolumeGrid(nv1, [n, n, n])
 }
 
 function applyExplode() {
-  const vol = nv1.volumes?.[0]
-  if (!vol) return
-  const scale = explodeScale()
-  vol.chunkExplode = isExploded()
-    ? { enabled: true, scale: [scale, scale, scale] }
-    : { enabled: false }
-  explodeVal.textContent = isExploded() ? `${scale.toFixed(2)}x` : 'off'
+  const { scale } = applyChunkExplode(nv1, explode, explodeVal)
   // Exploding grows the drawn extent past the volume's own bounds, so pull the
   // camera back by the same factor: the separated blocks stay framed instead of
   // spilling out of the pane.
@@ -297,17 +270,7 @@ backend.onchange = async () => {
   reportParent()
 }
 
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-// Optional `?backend=webgl2` (or webgpu) to pick the initial backend; the select
-// mirrors it and can still switch at runtime.
-const initialBackend =
-  new URLSearchParams(window.location.search).get('backend') === 'webgl2'
-    ? 'webgl2'
-    : 'webgpu'
+const initialBackend = backendFromUrl()
 backend.value = initialBackend
 
 const nv1 = new NiiVue({
@@ -329,12 +292,12 @@ const nv2 = new NiiVue({
 nv1.addEventListener('locationChange', (e) => {
   linkFromParent(e.detail.mm)
   reportParent()
-  footer.innerHTML = `&nbsp;&nbsp;parent: ${e.detail.string}`
+  footer.textContent = `\u00a0\u00a0parent: ${e.detail.string}`
 })
 nv2.addEventListener('locationChange', (e) => {
   linkFromBlock(e.detail.mm)
   reportBlock()
-  footer.innerHTML = `&nbsp;&nbsp;block: ${e.detail.string}`
+  footer.textContent = `\u00a0\u00a0block: ${e.detail.string}`
 })
 
 // A left-drag on the render tile rotates the scene, so only a click that did not

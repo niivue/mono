@@ -424,14 +424,7 @@ export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
         if (vol) {
           vol.calMin = range.calMin
           vol.calMax = range.calMax
-          ctrl.emit('volumeUpdated', {
-            volumeIndex: 0,
-            volume: vol,
-            changes: { calMin: range.calMin, calMax: range.calMax },
-          })
-          ctrl
-            ._updateGLChanged()
-            .catch((e) => log.error('contrast drag failed', e))
+          emitContrastUpdate(ctrl, vol)
         }
       }
     }
@@ -533,10 +526,7 @@ function zoomToBox(ctrl: NiiVue): void {
   for (let i = 0; i < 3; i++)
     scene.pan2Dxyzmm[i] = pan[i] + (tileCentre[i] - centre[i]) * k
   scene.pan2Dxyzmm[3] = next
-  if (ctrl.model.interaction.isYoked3DTo2DZoom) {
-    scene.scaleMultiplier = next
-    emitScaleMultiplierChange(ctrl)
-  }
+  syncYokedZoom3D(ctrl, next)
   emitPan2DChange(ctrl)
 }
 
@@ -580,10 +570,7 @@ export function dragForSlicer3D(ctrl: NiiVue): void {
   const zoom = NVTransforms.clampZoom2D(saved[3] + dy * 0.01, saved[3])
   const zoomChange = ctrl.model.scene.pan2Dxyzmm[3] - zoom
   ctrl.model.scene.pan2Dxyzmm[3] = zoom
-  if (ctrl.model.interaction.isYoked3DTo2DZoom) {
-    ctrl.model.scene.scaleMultiplier = zoom
-    emitScaleMultiplierChange(ctrl)
-  }
+  syncYokedZoom3D(ctrl, zoom)
 
   const mm = ctrl.model.scene2mm(ctrl.model.scene.crosshairPos)
   ctrl.model.scene.pan2Dxyzmm[0] += zoomChange * mm[0]
@@ -619,6 +606,19 @@ export function dragForWindowing(
     vol.calMin = newCenter - newWidth * 0.5
     vol.calMax = newCenter + newWidth * 0.5
   }
+  emitContrastUpdate(ctrl, vol)
+}
+
+function syncYokedZoom3D(ctrl: NiiVue, zoom: number): void {
+  if (!ctrl.model.interaction.isYoked3DTo2DZoom) return
+  ctrl.model.scene.scaleMultiplier = zoom
+  emitScaleMultiplierChange(ctrl)
+}
+
+function emitContrastUpdate(
+  ctrl: NiiVue,
+  vol: NonNullable<ReturnType<NiiVue['model']['getVolumes']>[number]>,
+): void {
   ctrl.emit('volumeUpdated', {
     volumeIndex: 0,
     volume: vol,
@@ -666,14 +666,7 @@ function commitMeasure(
   mm: [number, number, number][],
   sliceType: number,
 ): void {
-  const cfg = ctrl.model.annotation
-  const ann = Annotation.measureAnnotation(
-    mm,
-    sliceType,
-    cfg.style,
-    cfg.activeLabel,
-    cfg.activeGroup,
-  )
+  const ann = measurePreview(ctrl, mm, sliceType)
   if (ann) ctrl._commitAnnotation(ann)
 }
 

@@ -1,54 +1,102 @@
 import type { NVDocumentVolume } from '@/NVDocument'
 import type { ImageFromUrlOptions } from '@/NVTypes'
 
+/** Shared volume display fields serialized and restored across NVD documents. */
+export const VOLUME_DISPLAY_KEYS = [
+  'colormap',
+  'colormapNegative',
+  'isColormapInverted',
+  'isNearestInterpolation',
+  'atlasOutline',
+  'isColormapAlphaKept',
+  'opacity',
+  'calMin',
+  'calMax',
+  'calMinNeg',
+  'calMaxNeg',
+  'colormapType',
+  'isTransparentBelowCalMin',
+  'modulateAlpha',
+  'isColorbarVisible',
+] as const
+
+/** Shared mesh display fields serialized and restored across NVD documents. */
+export const MESH_DISPLAY_KEYS = [
+  'url',
+  'name',
+  'opacity',
+  'shaderType',
+  'sliceShaderType',
+  'color',
+  'isColorbarVisible',
+] as const
+
+/** Shared mesh-layer display fields serialized and restored across NVD documents. */
+export const MESH_LAYER_DISPLAY_KEYS = [
+  'name',
+  'colormap',
+  'colormapNegative',
+  'calMin',
+  'calMax',
+  'calMinNeg',
+  'calMaxNeg',
+  'opacity',
+  'isColorbarVisible',
+  'isColormapInverted',
+  'colormapType',
+  'isTransparentBelowCalMin',
+  'isAdditiveBlend',
+  'nFrame4D',
+  'frame4D',
+  'outlineWidth',
+] as const
+
+/** Copy each key from `src` to `dst` when `src[key] !== undefined`. */
+export function copyDefined<T extends object, S extends object>(
+  dst: T,
+  src: S,
+  keys: readonly (keyof T & keyof S)[],
+): T {
+  const out = dst as Record<string, unknown>
+  const input = src as Record<string, unknown>
+  for (const key of keys) {
+    const val = input[key as string]
+    if (val !== undefined) out[key as string] = val
+  }
+  return dst
+}
+
+/** Pick all listed keys (preserving explicit `undefined` values for CBOR/JSON parity). */
+export function pickKeys<S extends object, K extends keyof S>(
+  src: S,
+  keys: readonly K[],
+): Pick<S, K> {
+  const out: Record<string, unknown> = {}
+  const input = src as Record<string, unknown>
+  for (const key of keys) out[key as string] = input[key as string]
+  return out as Pick<S, K>
+}
+
+const URL_VOLUME_OPTION_KEYS = [
+  'name',
+  ...VOLUME_DISPLAY_KEYS,
+  'hiddenLabels',
+  'selectedLabels',
+  'visible',
+] as const
+
 /**
  * Build the `addVolume` options for a URL-referenced document volume, forwarding
- * only the fields the document actually specifies.
- *
- * `reconstructVolume`'s URL branch passes these straight into `addVolume` ->
- * `prepareVolume`, whose `{ ...base, ...volumeDefaults, ...overrides }` merge
- * treats an explicit `undefined` as a value and overwrites what it spreads. So a
- * document that omits `calMin`/`calMax` (e.g. one authored before any viewer
- * computed them) would wipe the robust window `nii2volume` derived at load,
- * leaving the volume unrendered until a manual contrast reset. Dropping undefined
- * fields here lets those computed defaults survive — matching how the
- * embedded-data branch guards each field with `!== undefined`.
- *
- * A standalone leaf so the rule is unit-tested on its own, apart from
- * `reconstructVolume`'s fetch and decode. Uses `!== undefined` (not a truthy
- * check) so legitimate falsy values (`calMin: 0`, `opacity: 0`,
- * `isColorbarVisible: false`) are kept.
+ * only the fields the document actually specifies so omitted calMin/calMax do not
+ * clobber the window nii2volume computes at load.
  */
 export function urlVolumeOptions(v: NVDocumentVolume): ImageFromUrlOptions {
   if (v.url === undefined) {
     throw new Error('urlVolumeOptions requires a document volume with a url')
   }
-  const opts: ImageFromUrlOptions = { url: v.url }
-  if (v.name !== undefined) opts.name = v.name
-  if (v.colormap !== undefined) opts.colormap = v.colormap
-  if (v.colormapNegative !== undefined)
-    opts.colormapNegative = v.colormapNegative
-  if (v.isColormapInverted !== undefined)
-    opts.isColormapInverted = v.isColormapInverted
-  if (v.isNearestInterpolation !== undefined)
-    opts.isNearestInterpolation = v.isNearestInterpolation
-  if (v.atlasOutline !== undefined) opts.atlasOutline = v.atlasOutline
-  if (v.isColormapAlphaKept !== undefined)
-    opts.isColormapAlphaKept = v.isColormapAlphaKept
-  if (v.hiddenLabels !== undefined) opts.hiddenLabels = v.hiddenLabels
-  if (v.selectedLabels !== undefined) opts.selectedLabels = v.selectedLabels
-  if (v.opacity !== undefined) opts.opacity = v.opacity
-  if (v.visible !== undefined) opts.visible = v.visible
-  if (v.calMin !== undefined) opts.calMin = v.calMin
-  if (v.calMax !== undefined) opts.calMax = v.calMax
-  if (v.calMinNeg !== undefined) opts.calMinNeg = v.calMinNeg
-  if (v.calMaxNeg !== undefined) opts.calMaxNeg = v.calMaxNeg
-  if (v.colormapType !== undefined) opts.colormapType = v.colormapType
-  if (v.isTransparentBelowCalMin !== undefined) {
-    opts.isTransparentBelowCalMin = v.isTransparentBelowCalMin
-  }
-  if (v.modulateAlpha !== undefined) opts.modulateAlpha = v.modulateAlpha
-  if (v.isColorbarVisible !== undefined)
-    opts.isColorbarVisible = v.isColorbarVisible
-  return opts
+  return copyDefined(
+    { url: v.url } as ImageFromUrlOptions,
+    v,
+    URL_VOLUME_OPTION_KEYS,
+  )
 }

@@ -8,6 +8,7 @@ import { log } from '@/logger'
 import { VOLUME_DEFAULTS } from '@/NVConstants'
 import type { ChunkStreamCounts, ChunkStreamDetail } from '@/NVEvents'
 import type { NVImage } from '@/NVTypes'
+import { isAbortError } from '@/slide/slideSource'
 import {
   type ChunkStackFuse,
   chunkRegions,
@@ -15,6 +16,7 @@ import {
   stackInputs,
   stackModes,
 } from '@/view/chunkStackFuse'
+import { dimensionsMatch } from '@/view/NVOrient'
 import { NVRenderer } from '@/view/NVRenderer'
 import { chunkExplodeEnabled, renderedExplode } from './ChunkExplode'
 import type { ChunkResidencyManager } from './ChunkResidency'
@@ -933,8 +935,7 @@ export abstract class ChunkStreamRenderer<
             // An abort is this renderer's own doing (the view stopped wanting
             // the chunk, or the uploader was disposed), so it is not a failure
             // to report.
-            if (!(err instanceof Error && err.name === 'AbortError'))
-              log.error('chunk upload failed', err)
+            if (!isAbortError(err)) log.error('chunk upload failed', err)
             continue
           }
           admitted = true
@@ -1015,7 +1016,7 @@ export abstract class ChunkStreamRenderer<
   protected _dimsMatchBase(vol: NVImage, baseVol: NVImage): boolean {
     const a = vol.dimsRAS
     const b = baseVol.dimsRAS
-    return !!a && !!b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+    return !!a && !!b && dimensionsMatch(a.slice(1, 4), b.slice(1, 4))
   }
 
   /**

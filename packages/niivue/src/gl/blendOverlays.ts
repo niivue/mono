@@ -11,12 +11,17 @@
 // EXT_color_buffer_float.
 
 import { log } from '@/logger'
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
+import {
+  FULLSCREEN_TRI_VERT,
+  restoreOffscreenState,
+  saveOffscreenState,
+  setOffscreenPassState,
+  setTexParams,
+} from './glUtil'
+import { linkProgram } from './shader'
 
-const vert = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`
+const vert = FULLSCREEN_TRI_VERT
 
 /** Overlays folded into the accumulator per pass (texture units 2..9). */
 const PER_PASS = 8
@@ -36,10 +41,10 @@ const foldOverlays = Array.from(
 const addFn = `void add(vec4 c, inout vec4 A, inout vec4 B) {
   float a = c.a;
   if (a <= 0.0) return;
-  if (colorBlend == 3) {
+  if (colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}) {
     A.rgb = max(A.rgb, c.rgb * a);
   } else {
-    float keep = colorBlend == 2 ? 1.0 - a : 1.0;
+    float keep = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? 1.0 - a : 1.0;
     A.rgb = A.rgb * keep + c.rgb * a;
   }
   A.a += a;
@@ -52,8 +57,8 @@ const normalize = `  float sum = A.a;
     color = vec4(0.0);
     return;
   }
-  float a = alphaBlend == 1 ? min(sum, 1.0) : alphaBlend == 2 ? B.y : B.x;
-  float norm = colorBlend == 1 ? sum : colorBlend == 2 ? B.y : a;
+  float a = alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE} ? min(sum, 1.0) : alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_UNION} ? B.y : B.x;
+  float norm = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN} ? sum : colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? B.y : a;
   color = vec4(clamp(A.rgb / norm, 0.0, 1.0), a);`
 
 const accumFrag = `#version 300 es
@@ -126,23 +131,7 @@ function program(
   frag: string,
   names: string[],
 ): Program {
-  const p = gl.createProgram()
-  for (const [type, src] of [
-    [gl.VERTEX_SHADER, vert],
-    [gl.FRAGMENT_SHADER, frag],
-  ] as const) {
-    const s = gl.createShader(type)
-    if (!s) throw new Error('blendOverlaysGL: createShader failed')
-    gl.shaderSource(s, src)
-    gl.compileShader(s)
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
-      throw new Error(`blendOverlaysGL: ${gl.getShaderInfoLog(s)}`)
-    gl.attachShader(p, s)
-    gl.deleteShader(s)
-  }
-  gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
-    throw new Error(`blendOverlaysGL: ${gl.getProgramInfoLog(p)}`)
+  const p = linkProgram(gl, vert, frag)
   return {
     program: p,
     u: Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)])),
@@ -256,32 +245,14 @@ export function blendOverlaysGL(
   const passes = isFused ? null : passesFor(gl, c)
   if (!isFused && !passes) return null
   const [w, h, d] = dims
-  const saved = {
-    fbo: gl.getParameter(gl.FRAMEBUFFER_BINDING),
-    viewport: gl.getParameter(gl.VIEWPORT) as Int32Array,
-    program: gl.getParameter(gl.CURRENT_PROGRAM),
-    vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
-    active: gl.getParameter(gl.ACTIVE_TEXTURE) as number,
-    blend: gl.isEnabled(gl.BLEND),
-    depth: gl.isEnabled(gl.DEPTH_TEST),
-    cull: gl.isEnabled(gl.CULL_FACE),
-    scissor: gl.isEnabled(gl.SCISSOR_TEST),
-  }
+  const saved = saveOffscreenState(gl)
   const out = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_3D, out)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
+  setTexParams(gl, gl.TEXTURE_3D, gl.LINEAR)
   gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, w, h, d)
   gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo)
-  gl.bindVertexArray(c.vao)
   gl.viewport(0, 0, w, h)
-  gl.disable(gl.BLEND)
-  gl.disable(gl.DEPTH_TEST)
-  gl.disable(gl.CULL_FACE)
-  gl.disable(gl.SCISSOR_TEST)
+  setOffscreenPassState(gl, c.vao)
   let complete = true
   if (passes)
     complete = blendPasses(
@@ -321,20 +292,7 @@ export function blendOverlaysGL(
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_2D, null)
   gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, saved.fbo)
-  gl.viewport(
-    saved.viewport[0],
-    saved.viewport[1],
-    saved.viewport[2],
-    saved.viewport[3],
-  )
-  gl.useProgram(saved.program)
-  gl.bindVertexArray(saved.vao)
-  gl.activeTexture(saved.active)
-  if (saved.blend) gl.enable(gl.BLEND)
-  if (saved.depth) gl.enable(gl.DEPTH_TEST)
-  if (saved.cull) gl.enable(gl.CULL_FACE)
-  if (saved.scissor) gl.enable(gl.SCISSOR_TEST)
+  restoreOffscreenState(gl, saved)
   return complete ? out : null
 }
 

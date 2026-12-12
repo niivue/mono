@@ -13,10 +13,7 @@
         height: 100%;
       }
       header {
-        display: flex;
         gap: 0.4rem 1rem;
-        align-items: center;
-        flex-wrap: wrap;
       }
       header select {
         max-width: min(24rem, calc(100vw - 2rem));
@@ -65,7 +62,7 @@
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <label>Image <select id="image"></select></label>
       <input id="file" type="file" accept=".tif,.tiff,.lsm" hidden />
       <label title="What a right drag does; with pan/zoom the wheel zooms the slices">Right drag

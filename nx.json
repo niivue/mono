@@ -5,6 +5,7 @@
       "{projectRoot}/**/*.ts",
       "{projectRoot}/**/*.tsx",
       "{projectRoot}/tsconfig.json",
+      "{workspaceRoot}/tsconfig.base.json",
       "{projectRoot}/package.json"
     ],
     "lintable": [
@@ -21,6 +22,9 @@
       "{workspaceRoot}/biome.json"
     ],
     "python": ["{projectRoot}/**/*.py", "{projectRoot}/pyproject.toml"],
+    "devImagesPlugin": [
+      "{workspaceRoot}/packages/dev-images/src/vite-plugin.ts"
+    ],
     "bundledDeps": [{ "dependentTasksOutputFiles": "**/*", "transitive": true }]
   },
   "targetDefaults": {
@@ -32,13 +36,20 @@
       "cache": true
     },
     "lint": {
+      "command": "bunx biome check {projectRoot}",
+      "inputs": ["lintable"],
       "cache": true
     },
     "format": {
+      "command": "bunx biome format {projectRoot} --write",
+      "inputs": ["lintable"],
       "cache": true
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"],
+      "command": "bunx tsc --noEmit",
+      "options": { "cwd": "{projectRoot}" },
+      "dependsOn": ["^build"],
+      "inputs": ["typescript", "bundledDeps"],
       "cache": true
     },
     "test": {

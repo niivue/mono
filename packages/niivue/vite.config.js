@@ -10,15 +10,12 @@ const repoRoot = resolve(root, '../..')
 const src = (path) => resolve(root, 'src', path)
 
 // The demo apps .github/build-pages.sh publishes beside the examples.
-const SITE_APPS = [
-  'dandi-demo',
-  'demo-nv-web-component',
-  'demo-ext-drawing',
-  'demo-ext-image-processing',
-  'demo-ext-save-html',
-  'demo-ext-tile',
-  'demo-uikit',
-]
+const SITE_APPS = readFileSync(
+  resolve(repoRoot, '.github/pages/apps.txt'),
+  'utf8',
+)
+  .split(/\s+/)
+  .filter(Boolean)
 const appDir = (name) => resolve(repoRoot, 'apps', name)
 // Vite's /@fs URLs need forward slashes and a leading slash. On Windows
 // resolve() returns "H:\..." (backslashes, no leading slash), which 404s.

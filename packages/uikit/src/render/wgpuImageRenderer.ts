@@ -6,14 +6,12 @@
 import type { UIKitBox } from '../rect'
 import type { UIKitImageSource } from './glImageRenderer'
 import { WGSL_IMAGE } from './shaders'
-import { overlayPipeline } from './wgpuUtil'
+import { type TexturedQuadPipeline, texturedQuadPipeline } from './wgpuUtil'
 
 export class WgpuImageRenderer {
   private device: GPUDevice | null = null
-  private pipeline: GPURenderPipeline | null = null
-  private bindLayout: GPUBindGroupLayout | null = null
+  private quad: TexturedQuadPipeline | null = null
   private uniformBuffer: GPUBuffer | null = null
-  private sampler: GPUSampler | null = null
   private texture: GPUTexture | null = null
   private bindGroup: GPUBindGroup | null = null
   private source: UIKitImageSource | null = null
@@ -28,33 +26,18 @@ export class WgpuImageRenderer {
     depthFormat: GPUTextureFormat | undefined,
   ): void {
     const key = `${colorFormat}|${sampleCount}|${depthFormat ?? 'none'}`
-    if (this.device === device && this.pipeline && this.key === key) return
+    if (this.device === device && this.quad && this.key === key) return
     if (this.device && this.device !== device) this.destroy()
     this.device = device
     this.key = key
-    this.sampler ??= device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-    })
     this.uniformBuffer ??= device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    this.bindLayout = device.createBindGroupLayout({
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.VERTEX,
-          buffer: { type: 'uniform' },
-        },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-      ],
-    })
-    this.pipeline = overlayPipeline(
+    this.quad = texturedQuadPipeline(
       device,
-      device.createShaderModule({ code: WGSL_IMAGE }),
-      this.bindLayout,
+      WGSL_IMAGE,
+      GPUShaderStage.VERTEX,
       colorFormat,
       sampleCount,
       depthFormat,
@@ -110,20 +93,14 @@ export class WgpuImageRenderer {
   ): void {
     this.ensurePipeline(device, colorFormat, sampleCount, depthFormat)
     this.ensureTexture(device, source, version)
-    if (
-      !this.pipeline ||
-      !this.bindLayout ||
-      !this.uniformBuffer ||
-      !this.texture ||
-      !this.sampler
-    )
-      return
+    const quad = this.quad
+    if (!quad || !this.uniformBuffer || !this.texture) return
     this.bindGroup ??= device.createBindGroup({
-      layout: this.bindLayout,
+      layout: quad.bindLayout,
       entries: [
         { binding: 0, resource: { buffer: this.uniformBuffer } },
         { binding: 1, resource: this.texture.createView() },
-        { binding: 2, resource: this.sampler },
+        { binding: 2, resource: quad.sampler },
       ],
     })
     const u = this.uniforms
@@ -134,7 +111,7 @@ export class WgpuImageRenderer {
     u[6] = box.width
     u[7] = box.height
     device.queue.writeBuffer(this.uniformBuffer, 0, u)
-    pass.setPipeline(this.pipeline)
+    pass.setPipeline(quad.pipeline)
     pass.setBindGroup(0, this.bindGroup)
     pass.draw(4)
   }
@@ -143,10 +120,8 @@ export class WgpuImageRenderer {
     this.uniformBuffer?.destroy()
     this.texture?.destroy()
     this.device = null
-    this.pipeline = null
-    this.bindLayout = null
+    this.quad = null
     this.uniformBuffer = null
-    this.sampler = null
     this.texture = null
     this.bindGroup = null
     this.source = null

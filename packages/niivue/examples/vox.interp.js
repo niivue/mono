@@ -20,7 +20,7 @@
 // Add `?backend=webgpu` to the URL for the WebGPU renderer.
 
 import NiiVue, { SHOW_RENDER, SLICE_TYPE } from '../src/index.ts'
-import { urlParamSelect } from './urlParamSelect.js'
+import { urlParamSelect } from './ui.js'
 
 const backend =
   new URLSearchParams(location.search).get('backend') === 'webgpu'

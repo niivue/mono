@@ -1,14 +1,8 @@
 import { makeLabelLut } from '@/cmap/NVCmaps'
 import { log } from '@/logger'
-import type { LUT } from '@/NVTypes'
+import type { LayerReadResult } from '../types'
 
 export const extensions = ['ANNOT']
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-}
 
 const TAG_OLD_COLORTABLE = 1
 

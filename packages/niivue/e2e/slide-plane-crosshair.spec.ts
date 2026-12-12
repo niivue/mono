@@ -15,26 +15,20 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const r = await page.evaluate(`(async () => {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, NVSlide, SLICE_TYPE, axialPlaneTransform } =
         await import('/src/index.ts')
       const n = 16
       const slide = NVSlide.fromSource({
-        manifest: {
-          id: 'p', name: 'p', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-          levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-            columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-        },
+        manifest: h.rgbaManifest('p', n),
         bind() {},
         fetchTileBytes: async () => new Uint8Array(n * n * 4).fill(255),
       })
-      const c = document.createElement('canvas')
-      c.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px'
-      document.body.appendChild(c)
+      const c = h.makeCanvas(300, 300, 'position:fixed;left:0;top:0;width:300px;height:300px')
       const nv = new NiiVue({
         backend: '${backend}',
         devicePixelRatio: 1,
@@ -50,7 +44,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       nv.setSlidePlane(slide, { pixelToWorld })
       // The pick frame is captured when the plane is drawn.
       for (let i = 0; i < 100 && !nv.slidePlanePick(150, 150); i++)
-        await new Promise((res) => requestAnimationFrame(res))
+        await h.nextFrame()
       const depthPick = nv.view.depthPick.bind(nv.view)
       let lastPick = null
       nv.view.depthPick = (...a) => (lastPick = depthPick(...a))
@@ -105,26 +99,20 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     page,
   }) => {
     const r = await page.evaluate(`(async () => {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, NVSlide, SLICE_TYPE, axialPlaneTransform } =
         await import('/src/index.ts')
       const n = 16
       const slide = NVSlide.fromSource({
-        manifest: {
-          id: 'p', name: 'p', width: n, height: n, dtype: 'uint8', channels: 'rgba',
-          levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
-            columns: 1, rows: 1, codec: 'raw-rgba', tiles: [{ x: 0, y: 0, width: n, height: n }] }],
-        },
+        manifest: h.rgbaManifest('p', n),
         bind() {},
         fetchTileBytes: async () => new Uint8Array(n * n * 4).fill(255),
       })
-      const c = document.createElement('canvas')
-      c.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:300px'
-      document.body.appendChild(c)
+      const c = h.makeCanvas(600, 300, 'position:fixed;left:0;top:0;width:600px;height:300px')
       const nv = new NiiVue({
         backend: '${backend}',
         devicePixelRatio: 1,
@@ -142,7 +130,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       })
       let frames = []
       for (let i = 0; i < 100 && frames.length < 2; i++) {
-        await new Promise((res) => requestAnimationFrame(res))
+        await h.nextFrame()
         frames = nv.view.slidePlane?.pickFrames ?? []
       }
       if (frames.length !== 2) return { frames: frames.length }

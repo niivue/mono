@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { cinematicMarchShader } from '../gl/cinematicShader'
 import { depthPickFragmentShader } from '../gl/depthPickShader'
+import { fragmentShaders as glMeshShaders } from '../gl/meshShader'
 import { fragmentShader as glRenderShader } from '../gl/renderShader'
+import { sliceFragShader as glSliceShader } from '../gl/sliceShader'
 import { fragmentPreamble as glPreamble } from '../gl/volumeShaderLib'
 import { volumeDepthPickFragment } from '../wgpu/depthPick'
 import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
+import { SHADER_CONSTANTS } from './shaderConstants'
 
 /**
  * The volume shaders are written twice, in GLSL and WGSL, and several of the
@@ -14,6 +18,10 @@ import { volumeShaderPreamble as wgslPreamble } from '../wgpu/volumeShaderLib'
 
 const wgslRender = readFileSync(
   new URL('../wgpu/render.wgsl', import.meta.url),
+  'utf8',
+)
+const wgslSlice = readFileSync(
+  new URL('../wgpu/slice.wgsl', import.meta.url),
   'utf8',
 )
 const count = (src: string, needle: string | RegExp): number =>
@@ -54,6 +62,10 @@ describe('PAQD easing', () => {
     expect(glRenderShader).toMatch(/paqdEaseAlpha\(raw\.b, paqdUniforms\)/)
     expect(wgslRender).not.toMatch(/fn paqdEaseAlpha\(/)
     expect(wgslRender).toMatch(/paqdEaseAlpha\(raw\.b, params\.paqdUniforms\)/)
+    expect(wgslSlice).not.toMatch(/fn paqdEaseAlpha\(/)
+    expect(wgslSlice).not.toMatch(/fn applyGamma\(/)
+    expect(count(glSliceShader, /float paqdEaseAlpha\(/g)).toBe(1)
+    expect(count(glSliceShader, /vec3 applyGamma\(/g)).toBe(1)
   })
 
   test('the ramp is the same in both languages', () => {
@@ -166,5 +178,53 @@ describe('stacked channel alpha', () => {
       /if \(overlayOpacity > 0\.0 && keepColormapAlpha == 0\)\s*FragColor\.a = step\(0\.00001, FragColor\.a\);/,
     )
     expect(count(glOrient, /step\(0\.00001, FragColor\.a\)/g)).toBe(1)
+  })
+})
+
+describe('cinematic shaders', () => {
+  const wgslCinematicCommon = readFileSync(
+    new URL('../wgpu/cinematicCommon.wgsl', import.meta.url),
+    'utf8',
+  )
+
+  test('transfer function UV, hidden label, and extinction match across GLSL and WGSL', () => {
+    const hidden = `${SHADER_CONSTANTS.CINEMATIC_HIDDEN_LABEL}u`
+    const clamp = `${SHADER_CONSTANTS.CINEMATIC_EXTINCTION_CLAMP}`
+    expect(cinematicMarchShader).toContain(`HIDDEN_LABEL = ${hidden}`)
+    expect(wgslCinematicCommon).toContain(`HIDDEN_LABEL: u32 = ${hidden}`)
+    expect(cinematicMarchShader).toContain(`min(a, ${clamp})`)
+    expect(wgslCinematicCommon).toContain(`min(a, ${clamp})`)
+    expect(cinematicMarchShader).toContain('255.0 / 256.0')
+    expect(wgslCinematicCommon).toContain('255.0 / 256.0')
+    expect(cinematicMarchShader).toContain('63.0 / 64.0')
+    expect(wgslCinematicCommon).toContain('63.0 / 64.0')
+  })
+})
+
+describe('mesh shaders', () => {
+  const wgslMesh = readFileSync(
+    new URL('../wgpu/mesh.wgsl', import.meta.url),
+    'utf8',
+  )
+
+  test('every GLSL mesh shader has a matching WGSL fragment entry point', () => {
+    for (const name of Object.keys(glMeshShaders)) {
+      if (name === 'crosscut2') {
+        expect(wgslMesh).toContain('fn fragment_crosscut2(')
+      } else {
+        expect(wgslMesh).toContain(`fn fragment_${name}(`)
+      }
+    }
+  })
+})
+
+describe('clip planes', () => {
+  test('both preambles size the clip planes from SHADER_CONSTANTS', () => {
+    expect(wgslPreamble).toContain(
+      `const MAX_CLIP_PLANES: i32 = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};`,
+    )
+    expect(glPreamble).toContain(
+      `const int MAX_CLIP_PLANES = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};`,
+    )
   })
 })

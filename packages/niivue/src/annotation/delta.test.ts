@@ -1,35 +1,13 @@
 import { expect, test } from 'bun:test'
-import NiiVue, { SLICE_TYPE } from '@/index'
+import NiiVue from '@/index'
 import type { AnnotationChangedDetail } from '@/NVEvents'
 import type { VectorAnnotation } from '@/NVTypes'
+import { makeSquareAnnotation } from '@/testing/annotationFixtures'
 import { annotationDelta } from './delta'
 import { storeAnnotation } from './index'
 
-function square(id: string, min = 0, max = 10, label = 1): VectorAnnotation {
-  return {
-    id,
-    label,
-    group: 'g',
-    sliceType: SLICE_TYPE.AXIAL,
-    slicePosition: 0,
-    polygons: [
-      {
-        outer: [
-          { x: min, y: min },
-          { x: max, y: min },
-          { x: max, y: max },
-          { x: min, y: max },
-        ],
-        holes: [],
-      },
-    ],
-    style: {
-      fillColor: [1, 0, 0, 0.3],
-      strokeColor: [1, 0, 0, 1],
-      strokeWidth: 2,
-    },
-  }
-}
+const square = (id: string, min = 0, max = 10, label = 1): VectorAnnotation =>
+  makeSquareAnnotation(id, min, max, { label })
 
 test('reports added, changed and removed ids; unchanged clones are not updates', () => {
   const a = square('a')

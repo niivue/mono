@@ -1,5 +1,5 @@
 import NVViewGL from '@/gl/NVViewGL'
-import { singleBackendLifecycle } from './viewSingle'
+import { singleBackendLifecycle } from './viewLifecycle'
 
 export const {
   attachTo,

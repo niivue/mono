@@ -169,10 +169,10 @@ export function slideOverlayContent(
     if (spacing) {
       const mm = Math.hypot(dx * spacing[0], dy * spacing[1])
       // Sub-millimetre spans read in micrometres, the scale most slides live at.
-      const label = mm < 1 ? `${(mm * 1000).toFixed(1)} µm` : undefined
+      const label = mm < 1 ? formatLength(mm, 'mm') : undefined
       return { sx, sy, ex, ey, distance: mm, label }
     }
-    const label = `${Math.round(Math.hypot(dx, dy))} px`
+    const label = formatLength(Math.hypot(dx, dy), 'px')
     return { sx, sy, ex, ey, distance: 0, label }
   }
   const rulers: ScreenRuler[] = all.map(ruler)

@@ -40,16 +40,8 @@
       "outputs": ["{projectRoot}/dist"]
     },
     "lint": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": [
-          "bunx biome check scripts tests",
-          "bun scripts/pixi-or-skip.ts ruff check src scripts examples",
-          "bun scripts/pixi-or-skip.ts ruff format --check src"
-        ],
-        "parallel": false
-      },
+      "command": "bunx biome check scripts tests && bun scripts/pixi-or-skip.ts ruff check src scripts examples && bun scripts/pixi-or-skip.ts ruff format --check src",
+      "options": { "cwd": "{projectRoot}" },
       "inputs": [
         "python",
         "{projectRoot}/scripts/**/*",
@@ -59,16 +51,8 @@
       ]
     },
     "format": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": [
-          "bunx biome format --write scripts tests",
-          "bun scripts/pixi-or-skip.ts ruff format src scripts examples",
-          "bun scripts/pixi-or-skip.ts ruff check --fix src scripts examples"
-        ],
-        "parallel": false
-      },
+      "command": "bunx biome format --write scripts tests && bun scripts/pixi-or-skip.ts ruff format src scripts examples && bun scripts/pixi-or-skip.ts ruff check --fix src scripts examples",
+      "options": { "cwd": "{projectRoot}" },
       "inputs": [
         "python",
         "{projectRoot}/scripts/**/*",
@@ -78,12 +62,8 @@
       ]
     },
     "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["bunx tsc --noEmit", "bun scripts/pixi-or-skip.ts mypy"],
-        "parallel": false
-      },
+      "command": "bunx tsc --noEmit && bun scripts/pixi-or-skip.ts mypy",
+      "dependsOn": ["^typecheck"],
       "inputs": [
         "python",
         "{projectRoot}/scripts/**/*",

@@ -52,6 +52,10 @@ describe('single-backend controllers', () => {
   test('NVControlWebGPU reaches no WebGL2 module', () => {
     expect(reached('NVControlWebGPU.ts', 'gl')).toEqual([])
   })
+  test('index.webgl2 reaches no WebGPU module and index.webgpu reaches no WebGL2 module', () => {
+    expect(reached('index.webgl2.ts', 'wgpu')).toEqual([])
+    expect(reached('index.webgpu.ts', 'gl')).toEqual([])
+  })
   test('the walk follows imports (it reaches its own backend)', () => {
     expect(reached('NVControlWebGL2.ts', 'gl').length).toBeGreaterThan(0)
     expect(reached('NVControlWebGPU.ts', 'wgpu').length).toBeGreaterThan(0)

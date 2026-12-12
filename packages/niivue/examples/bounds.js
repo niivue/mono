@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { isWebKit } from './displayControls.js'
 
 const bounds1 = document.getElementById('bounds1')
 const bounds2 = document.getElementById('bounds2')
@@ -8,12 +9,6 @@ const saveNv1 = document.getElementById('saveNv1')
 const saveNv2 = document.getElementById('saveNv2')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
-
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
 
 const nv1 = new NiiVue({
   backgroundColor: [0.3, 0, 0.1, 1],

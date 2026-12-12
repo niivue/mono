@@ -1,0 +1,10 @@
+{
+  "name": "@niivue/demo-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ui": "./src/ui.ts",
+    "./styles/streaming-shell.css": "./styles/streaming-shell.css"
+  }
+}

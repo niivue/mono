@@ -11,6 +11,8 @@ import {
   dimProduct,
   isComplexDatatype,
   mrsFromHeaderExtensions,
+  mrsGeometry,
+  resolveMrsTiming,
 } from '../mrs'
 
 export const extensions = ['nii', 'nii.gz']
@@ -61,8 +63,7 @@ export async function read(
     // Clamp the declared geometry to what the data actually holds so the
     // transform never indexes past the end (truncated/corrupt files).
     const available = Math.floor(fid.length / 2)
-    let nPoints = dims[4] > 1 ? dims[4] : 1
-    let nTransients = dimProduct(dims, 5, 7)
+    let { nPoints, nTransients } = mrsGeometry(dims)
     if (nPoints * nTransients > available) {
       log.warn(
         `nii signal: declared ${nPoints}x${nTransients} complex samples exceed ${available} available; clamping`,
@@ -70,24 +71,12 @@ export async function read(
       nPoints = Math.min(nPoints, available)
       nTransients = nPoints > 0 ? Math.floor(available / nPoints) : 0
     }
-    // Dwell time in SECONDS. The sidecar DwellTime wins (sidecar-first, matching
-    // spectrometerFreq/nucleus resolution): a rounded, generic, or unit-
-    // misdeclared header pixdim would otherwise silently skew the ppm/Hz axis.
-    // The header pixDims[4] fallback is in the header's temporal units, so scale
-    // it to seconds via xyzt_units (mirrors volumeTR / the physio path).
-    const headerDwell =
-      pixDims[4] > 0 ? pixDims[4] * temporalUnitScale(hdr.xyzt_units) : 0
-    const dwell =
-      meta.dwellTime && meta.dwellTime > 0 ? meta.dwellTime : headerDwell
     return {
       kind: 'spectroscopy',
       fid,
       nPoints,
       nTransients,
-      dwell,
-      spectrometerFreq:
-        meta.spectrometerFrequency ?? meta.imagingFrequency ?? null,
-      nucleus: meta.resonantNucleus ?? '1H',
+      ...resolveMrsTiming(hdr, meta),
     }
   }
 

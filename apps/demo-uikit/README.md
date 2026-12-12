@@ -12,9 +12,9 @@ from `/volumes/...`. Each page's nav links to the others and marks the current
 one; a backend menu reloads it on WebGL2 or WebGPU (`slide-wsi.html` defaults
 to WebGPU, the others to WebGL2), and a status bar at the
 bottom shows help on the left and the page's state on the right (yellow while
-it waits, green for a result, red for an error). `demo.css`, `statusBar.js`
-and `urlParamSelect.js` are shared by the pages; `demoSetup.js` is the
-gallery's page setup.
+it waits, green for a result, red for an error). `demo.css`, `statusBar.js`,
+`magnifierToggle.js` and `demoSetup.js` (the NiiVue, volume and font setup)
+are shared by the pages.
 
 | Page | Shows |
 | --- | --- |

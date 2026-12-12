@@ -62,6 +62,8 @@
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import { backendFromUrl, bindCommonControls } from './displayControls.js'
+import { bindGradOpacityControls } from './gradOpacityControls.js'
 
 const clipCheck = document.getElementById('clipCheck')
 const colorBtn = document.getElementById('colorBtn')
@@ -83,9 +85,7 @@ const VOLUMES = {
   torso: { url: '/volumes/torso.nii.gz' },
 }
 
-// Repo convention: ?backend=webgl2 preselects the fallback so the same page can
-// be verified on either backend from the URL.
-if (new URLSearchParams(location.search).get('backend') === 'webgl2') {
+if (backendFromUrl() === 'webgl2') {
   webgpuCheck.checked = false
 }
 
@@ -94,50 +94,29 @@ const nv1 = new NiiVue({
   matcaps: { Cortex: cortex, Shiny: shiny },
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
 
-opacitySlider.oninput = function () {
-  nv1.volumeGradientOpacity = Number(this.value) / 100
-}
-silhouetteSlider.oninput = function () {
-  nv1.volumeSilhouette = Number(this.value) / 100
-}
-gradSlider.oninput = function () {
-  nv1.volumeIllumination = Number(this.value) / 100
-  matcapSelect.disabled = Number(this.value) < 1
-}
-matcapSelect.onchange = async function () {
-  await nv1.loadMatcap(this.value)
-}
-// A depth of 2 is the "no clip" sentinel (the shaders read clipPlane.a > 1 as
-// off). 0.35/290/0 is upstream's plane: it opens the left hemisphere, which is
-// where the interior suppression is easiest to read.
-clipCheck.onclick = function () {
-  nv1.setClipPlane([this.checked ? 0.35 : 2, 290, 0])
-}
+const applyGradControls = bindGradOpacityControls(nv1, {
+  opacitySlider,
+  silhouetteSlider,
+  gradSlider,
+  matcapSelect,
+  clipCheck,
+})
 volumeSelect.onchange = async function () {
   await nv1.loadVolumes([VOLUMES[this.value]])
-}
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-colorBtn.oninput = function () {
-  const hex = this.value
-  const chan = (i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255
-  nv1.backgroundColor = [chan(0), chan(1), chan(2), 1]
 }
 
 nv1.sliceType = 4
 await nv1.loadVolumes([VOLUMES[volumeSelect.value]])
 await nv1.loadMatcap(matcapSelect.value)
-opacitySlider.oninput()
-silhouetteSlider.oninput()
-gradSlider.oninput()
-clipCheck.onclick()
+applyGradControls()
 // Explicit: assigning a property the value it already holds is a no-op, so the
 // first frame can otherwise land before the volume is uploaded.
 nv1.drawScene()

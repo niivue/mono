@@ -13,6 +13,7 @@
 // — this is intentional, the IIIF Image API endpoint serves slices of
 // the original volume, not the exploded composite.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue from '@niivue/niivue'
 
 import { getBackendFromUrl } from './backend'
@@ -134,12 +135,6 @@ const state: ViewerState = {
 }
 
 ;(window as unknown as { __viewerState: ViewerState }).__viewerState = state
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   vols: el<HTMLDivElement>('vols'),

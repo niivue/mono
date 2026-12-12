@@ -51,8 +51,8 @@ const nv = new NiiVue({
 })
 
 nv.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
+  document.getElementById('location').textContent =
+    `\u00a0\u00a0${e.detail.string}`
 })
 
 await nv.attachToCanvas(gl1)

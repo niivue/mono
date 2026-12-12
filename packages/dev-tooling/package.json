@@ -1,0 +1,10 @@
+{
+  "name": "@niivue/dev-tooling",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./check-standalone": "./src/checkStandalone.ts",
+    "./run-dev-processes": "./src/runDevProcesses.ts"
+  }
+}

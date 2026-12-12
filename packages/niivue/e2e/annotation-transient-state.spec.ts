@@ -17,9 +17,7 @@ const setup = (
 ) => `
   const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
   const synth = ${syntheticVolume}
-  const c = document.createElement('canvas')
-  c.style.cssText = 'position:fixed;left:0;top:0;width:${width}px;height:400px'
-  document.body.appendChild(c)
+  const { c, r, ev: rawEv } = window.__e2eHelpers.pointerRig(${width}, 400)
   const nv = new NiiVue({
     backend: 'webgl2',
     devicePixelRatio: 1,
@@ -33,7 +31,7 @@ const setup = (
     await nv.whenUpdatesSettle()
     await nv.whenChunkStreamSettles()
     do {
-      await new Promise((r) => requestAnimationFrame(r))
+      await window.__e2eHelpers.nextFrame()
     } while (nv.framePending)
   }
   // A double-click that reaches the depth pick moves the crosshair once the
@@ -48,15 +46,8 @@ const setup = (
   }
   nv.annotationIsEnabled = true
   nv.annotationTool = '${tool}'
-
-  c.setPointerCapture = () => {}
-  c.releasePointerCapture = () => {}
-  const r = c.getBoundingClientRect()
-  const ev = (type, x, y, button, Ctor = PointerEvent, buttons = 1) => c.dispatchEvent(new Ctor(type, {
-    pointerId: 1, bubbles: true, cancelable: true,
-    clientX: r.left + x, clientY: r.top + y,
-    button, buttons, pointerType: 'mouse',
-  }))
+  const ev = (type, x, y, button, Ctor = PointerEvent, buttons = 1) =>
+    rawEv(type, x, y, { button, Ctor, buttons })
   // Centre of the bounding box of the canvas points whose tile matches.
   const tileCentre = (match) => {
     const pts = []

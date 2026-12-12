@@ -33,24 +33,15 @@ test('a dragged probe on an oblique volume moves layers through nv-mcp', async (
     srow.forEach((r, i) => r.forEach((v, j) => dv.setFloat32(280 + i * 16 + j * 4, v, true)))
     ;[0x6e, 0x2b, 0x31, 0].forEach((b, i) => dv.setUint8(344 + i, b))
     for (let i = 0; i < n * n * n; i++) dv.setUint16(352 + i * 2, Math.floor(i / (n * n)), true)
-    const cv = document.createElement('canvas')
-    cv.width = 400; cv.height = 400
-    cv.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:400px'
-    document.body.appendChild(cv)
+    const { c: cv, drag } = window.__e2eHelpers.pointerRig(400, 400)
     const nv = new NiiVue({ backend: 'webgl2', sliceType: SLICE_TYPE.AXIAL })
     await nv.attachToCanvas(cv)
     await nv.loadVolumes([{ url: new File([buf], 'tilt.nii') }])
     nv.annotationIsEnabled = true
     nv.annotationTool = 'measurePoint'
-    cv.setPointerCapture = () => {}
-    cv.releasePointerCapture = () => {}
-    const r = cv.getBoundingClientRect()
-    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, {
-      pointerId: 1, bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y,
-      button: type === 'pointermove' ? -1 : 0, buttons: 1, pointerType: 'mouse' }))
     // Off the crosshair's half-voxel tie, mid-volume; press and release apart.
     nv.setCrosshairPos(nv.vox2mm([o - 1, o - 1, o - 1]))
-    ev('pointerdown', 196, 197); ev('pointermove', 199, 199); ev('pointermove', 202, 200); ev('pointerup', 202, 200)
+    drag([[196, 197], [199, 199], [202, 200]])
     const h = markHandlers({ view: nv, beforeAnswer() {} })
     const listed = () => h.list_annotations({ polygons: true }).annotations[0]
     const replace = (a) => h.edit_annotations({ action: 'replace', ids: [a.id], annotations: [a] })

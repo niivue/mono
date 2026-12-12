@@ -1,10 +1,8 @@
 import { describe, expect, it, jest } from 'bun:test'
-import type { TabState } from '../protocol'
+import { type Fake, sort, state, tab } from '../testing/fake-mcp'
 import { type AppSocket, Bridge, NO_APP, RETURN_GRACE_MS } from './bridge'
 
-/** Requests written to the socket go to `sent`; the welcome, to `welcomes`. */
-type Fake = AppSocket & { sent: string[]; welcomes: string[] }
-
+/** A socket that files what it is sent. */
 const socket = (): Fake => {
   const s: Fake = {
     sent: [],
@@ -12,17 +10,6 @@ const socket = (): Fake => {
     send: (text: string) => sort(s, text),
   }
   return s
-}
-
-/** Files the text where it belongs, and says whether it is a request to answer. */
-function sort(s: Fake, text: string): boolean {
-  const message = JSON.parse(text) as { welcome?: { id: string } }
-  if (message.welcome) {
-    s.welcomes.push(message.welcome.id)
-    return false
-  }
-  s.sent.push(text)
-  return true
 }
 
 /** A page whose answers wait for the test; `servers` has the token each welcome named. */
@@ -62,64 +49,6 @@ function hello(
 
 /** Lets the bridge's own awaits run, so a call has been written before the test answers it. */
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-const state = (extra: Partial<TabState> = {}): TabState => ({
-  volume: 'mni152.nii.gz',
-  crosshair: { mm: [0, 0, 0] },
-  plane: { name: 'off', depth: 2, azimuth: 0, elevation: 0 },
-  ...extra,
-})
-
-/** Connects a tab that says hello, and answers as `answer` says. */
-function tab(
-  bridge: Bridge,
-  id: string,
-  title: string,
-  answer: (
-    method: string,
-    params: Record<string, unknown>,
-  ) => unknown = () => ({ ok: true }),
-  tabState: TabState = state(),
-  reconnect = false,
-): Fake {
-  const s: Fake = {
-    sent: [],
-    welcomes: [],
-    send(text: string) {
-      if (!sort(s, text)) return
-      const request = JSON.parse(text) as {
-        id: number
-        method: string
-        params: Record<string, unknown>
-      }
-      queueMicrotask(() =>
-        bridge.receive(
-          s,
-          JSON.stringify({
-            id: request.id,
-            result: answer(request.method, request.params),
-            state: tabState,
-            tab: { title, url: 'http://x' },
-          }),
-        ),
-      )
-    },
-  }
-  bridge.attach(s)
-  bridge.receive(
-    s,
-    JSON.stringify({
-      hello: {
-        id,
-        title,
-        url: 'http://x',
-        state: tabState,
-        ...(reconnect ? { reconnect } : {}),
-      },
-    }),
-  )
-  return s
-}
 
 describe('Bridge', () => {
   it('refuses a call when no tab has said hello', async () => {

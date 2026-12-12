@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import NiiVue, { DRAG_MODE, type VectorAnnotation } from '@niivue/niivue'
+import { nifti1 } from './testNifti'
 import {
   measureFreehand,
   ohifToolToAnnotationTool,
@@ -51,19 +52,10 @@ describe('ohifToolToAnnotationTool', () => {
 
 // PlanarFreehandROI rows need area and stats (cornerstone reports both).
 it('measureFreehand gives a NiiVue freehand ROI area and mean', async () => {
-  const hdr = new DataView(new ArrayBuffer(352))
-  hdr.setInt32(0, 348, true)
-  for (const [i, d] of [3, 8, 8, 1].entries()) hdr.setInt16(40 + 2 * i, d, true)
-  hdr.setInt16(70, 2, true)
-  hdr.setInt16(72, 8, true)
-  hdr.setFloat32(108, 352, true)
-  for (const i of [1, 2, 3]) hdr.setFloat32(76 + 4 * i, 1, true)
-  hdr.setUint32(344, 0x00312b6e, true)
+  const nii = nifti1([8, 8, 1], new Uint8Array(64).fill(5))
   const nv = new NiiVue({ backend: 'webgl2' })
   nv.drawScene = () => {}
-  await nv.loadVolumes([
-    { url: new File([hdr.buffer, new Uint8Array(64).fill(5)], 'f.nii') },
-  ])
+  await nv.loadVolumes([{ url: new File([nii], 'f.nii') }])
   const square = [
     { x: 1, y: 1 },
     { x: 5, y: 1 },

@@ -1,11 +1,8 @@
 import { decompress } from '@/codecs/NVGz'
+import { base64ToBytes } from '@/documentJson'
 import { log } from '@/logger'
 import type { ColorMap, MZ3 } from '@/NVTypes'
 import { makeLabelLut } from '../../cmap/NVCmaps.js'
-
-declare const Buffer:
-  | { from: (value: string, encoding: string) => Uint8Array }
-  | undefined
 
 type XmlTag = {
   name: string
@@ -18,13 +15,6 @@ type XmlTag = {
 export const extensions = ['GII']
 export const type = 'mz3'
 
-function toArrayBuffer(raw: Uint8Array): ArrayBuffer {
-  return raw.buffer.slice(
-    raw.byteOffset,
-    raw.byteOffset + raw.byteLength,
-  ) as ArrayBuffer
-}
-
 function viewToArrayBuffer(view: ArrayBufferView): ArrayBuffer {
   return view.buffer.slice(
     view.byteOffset,
@@ -32,17 +22,15 @@ function viewToArrayBuffer(view: ArrayBufferView): ArrayBuffer {
   ) as ArrayBuffer
 }
 
-function base64ToUint8(base64: string): Uint8Array {
-  if (typeof Buffer !== 'undefined') {
-    return new Uint8Array(Buffer.from(base64, 'base64'))
+function transposeTriples(arr: Float32Array | Uint32Array): void {
+  const tmp = arr.slice()
+  const np = tmp.length / 3
+  let j = 0
+  for (let p = 0; p < np; p++) {
+    for (let i = 0; i < 3; i++) {
+      arr[j++] = tmp[i * np + p]
+    }
   }
-  const binaryString = atob(base64)
-  const len = binaryString.length
-  const bytes = new Uint8Array(len)
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i)
-  }
-  return bytes
 }
 
 export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
@@ -54,7 +42,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
   if (chars[0].charCodeAt(0) === 31) {
     // raw GIFTI saved as .gii.gz is smaller than gz GIFTI due to base64 overhead
     const raw = await decompress(new Uint8Array(buffer))
-    buffer = toArrayBuffer(raw)
+    buffer = viewToArrayBuffer(raw)
     chars = new TextDecoder('ascii').decode(buffer)
   }
   let pos = 0
@@ -199,10 +187,9 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
         }
       } else {
         if (isGzip) {
-          const datZ = base64ToUint8(line.slice())
-          datBin = await decompress(new Uint8Array(datZ))
+          datBin = await decompress(base64ToBytes(line))
         } else {
-          datBin = base64ToUint8(line.slice())
+          datBin = base64ToBytes(line)
         }
       }
       if (isPts) {
@@ -212,33 +199,13 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
         positions = new Float32Array(
           viewToArrayBuffer(datBin as ArrayBufferView),
         )
-        if (isColMajor) {
-          const tmp = positions.slice()
-          const np = tmp.length / 3
-          let j = 0
-          for (let p = 0; p < np; p++) {
-            for (let i = 0; i < 3; i++) {
-              positions[j] = tmp[i * np + p]
-              j++
-            }
-          }
-        }
+        if (isColMajor) transposeTriples(positions)
       } else if (isIdx) {
         if (dataType !== 8) {
           log.warn('expect indices as INT32')
         }
         indices = new Uint32Array(viewToArrayBuffer(datBin as ArrayBufferView))
-        if (isColMajor) {
-          const tmp = indices.slice()
-          const np = tmp.length / 3
-          let j = 0
-          for (let p = 0; p < np; p++) {
-            for (let i = 0; i < 3; i++) {
-              indices[j] = tmp[i * np + p]
-              j++
-            }
-          }
-        }
+        if (isColMajor) transposeTriples(indices)
       } else {
         nvert = Dims[0] * Dims[1] * Dims[2]
         if (n_vert !== 0) {

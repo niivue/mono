@@ -29,6 +29,15 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import url from 'node:url'
+import {
+  downloadObject,
+  fileExists,
+  formatBytes,
+  listObjects,
+  objectUrl,
+  runWithConcurrency,
+  type S3Object,
+} from '@niivue/dev-images/s3-fetch'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -40,11 +49,6 @@ interface Options {
   concurrency: number
   force: boolean
   maxBytes: number
-}
-
-interface S3Object {
-  key: string
-  size: number
 }
 
 function parseArgs(): Options {
@@ -92,40 +96,6 @@ function parseArgs(): Options {
   return { bucket, rootPrefix, level, outDir, concurrency, force, maxBytes }
 }
 
-// Anonymous S3 ListObjectsV2 via virtual-host HTTPS. Works for any public
-// AWS Open Data Registry bucket. The XML response is small enough to
-// parse with regex (proper SAX would pull in a dep for no real gain).
-async function* listObjects(
-  bucket: string,
-  prefix: string,
-): AsyncGenerator<S3Object> {
-  let token: string | undefined
-  do {
-    const u = new URL(`https://${bucket}.s3.amazonaws.com/`)
-    u.searchParams.set('list-type', '2')
-    u.searchParams.set('prefix', prefix)
-    if (token) u.searchParams.set('continuation-token', token)
-    const res = await fetch(u)
-    if (!res.ok) {
-      throw new Error(
-        `S3 list failed for ${bucket} ${prefix}: ${res.status} ${res.statusText}`,
-      )
-    }
-    const body = await res.text()
-    for (const m of body.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-      const inner = m[1] ?? ''
-      const keyMatch = /<Key>([^<]+)<\/Key>/.exec(inner)
-      const sizeMatch = /<Size>(\d+)<\/Size>/.exec(inner)
-      if (keyMatch && sizeMatch) {
-        yield { key: keyMatch[1] ?? '', size: Number(sizeMatch[1]) }
-      }
-    }
-    const nextMatch =
-      /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(body)
-    token = nextMatch ? nextMatch[1] : undefined
-  } while (token)
-}
-
 function isMetadataBasename(basename: string): boolean {
   return (
     basename === '.zattrs' ||
@@ -142,74 +112,11 @@ async function tryHeadObject(
   bucket: string,
   key: string,
 ): Promise<S3Object | null> {
-  const u = `https://${bucket}.s3.amazonaws.com/${key
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')}`
+  const u = objectUrl(bucket, key)
   const res = await fetch(u, { method: 'HEAD' })
   if (!res.ok) return null
   const size = Number(res.headers.get('content-length') ?? '0')
   return { key, size }
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function downloadObject(
-  bucket: string,
-  key: string,
-  dest: string,
-): Promise<void> {
-  const tmp = `${dest}.part`
-  const srcUrl = `https://${bucket}.s3.amazonaws.com/${key
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')}`
-  const res = await fetch(srcUrl)
-  if (!res.ok || !res.body) {
-    throw new Error(`${srcUrl}: ${res.status} ${res.statusText}`)
-  }
-  await fs.mkdir(path.dirname(tmp), { recursive: true })
-  // Buffer to RAM before write. Bun.write(path, Response) hangs in the
-  // current bun build on darwin (silent stall after status-200), so we
-  // pay the buffer cost. Fine for fixture-scale chunks (sub-MB at s4+);
-  // if anyone ever fetches s0 single chunks (hundreds of MB) this would
-  // need a stream-to-disk fallback.
-  await Bun.write(tmp, await res.arrayBuffer())
-  await fs.rename(tmp, dest)
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let index = 0
-  async function next(): Promise<void> {
-    while (true) {
-      const i = index
-      index += 1
-      if (i >= items.length) return
-      const item = items[i] as T
-      await worker(item)
-    }
-  }
-  const runners: Array<Promise<void>> = []
-  for (let i = 0; i < Math.min(limit, items.length); i++) runners.push(next())
-  await Promise.all(runners)
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
 async function main(): Promise<void> {

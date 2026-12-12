@@ -52,9 +52,7 @@ function NiivueCaptureForm({
           data-cy="download-btn"
           onClick={() => {
             const file = `${name.trim() || 'image'}.${type}`
-            void (entry.slideView
-              ? entry.slideView.saveBitmap()
-              : entry.nv.saveBitmap(file))
+            void (entry.slideView?.saveBitmap() ?? entry.nv.saveBitmap(file))
             hide?.()
           }}
         >
@@ -72,9 +70,7 @@ export function showCaptureForm(
 ): void {
   const modal = services?.uiModalService
   if (!modal?.show) {
-    void (entry.slideView
-      ? entry.slideView.saveBitmap()
-      : entry.nv.saveBitmap('image.png'))
+    void (entry.slideView?.saveBitmap() ?? entry.nv.saveBitmap('image.png'))
     return
   }
   modal.show({

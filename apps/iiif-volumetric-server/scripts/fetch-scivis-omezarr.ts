@@ -23,9 +23,16 @@
 // After fetching, restart the server (bun run dev) so the registry
 // re-scans the fixtures directory and picks up the new volumes.
 
-import fs from 'node:fs/promises'
 import path from 'node:path'
 import url from 'node:url'
+import {
+  downloadObject,
+  fileExists,
+  formatBytes,
+  listObjects,
+  runWithConcurrency,
+  type S3Object,
+} from '@niivue/dev-images/s3-fetch'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -255,11 +262,6 @@ interface Options {
   fixturesDir: string
 }
 
-interface S3Object {
-  key: string
-  size: number
-}
-
 function parseArgs(): Options {
   const flags = new Map<string, string>()
   for (const raw of process.argv.slice(2)) {
@@ -299,88 +301,6 @@ function parseArgs(): Options {
   }
 }
 
-// Anonymous S3 ListObjectsV2 over virtual-host HTTPS. The XML response is
-// small enough that a regex parse beats pulling in an XML dependency.
-async function* listObjects(prefix: string): AsyncGenerator<S3Object> {
-  let token: string | undefined
-  do {
-    const u = new URL(`https://${BUCKET}.s3.amazonaws.com/`)
-    u.searchParams.set('list-type', '2')
-    u.searchParams.set('prefix', prefix)
-    if (token) u.searchParams.set('continuation-token', token)
-    const res = await fetch(u)
-    if (!res.ok) {
-      throw new Error(
-        `S3 list failed for ${prefix}: ${res.status} ${res.statusText}`,
-      )
-    }
-    const body = await res.text()
-    for (const m of body.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-      const inner = m[1] ?? ''
-      const keyMatch = /<Key>([^<]+)<\/Key>/.exec(inner)
-      const sizeMatch = /<Size>(\d+)<\/Size>/.exec(inner)
-      if (keyMatch && sizeMatch) {
-        yield { key: keyMatch[1] ?? '', size: Number(sizeMatch[1]) }
-      }
-    }
-    const nextMatch =
-      /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(body)
-    token = nextMatch ? nextMatch[1] : undefined
-  } while (token)
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function downloadObject(key: string, dest: string): Promise<void> {
-  const tmp = `${dest}.part`
-  const srcUrl = `https://${BUCKET}.s3.amazonaws.com/${key
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')}`
-  const res = await fetch(srcUrl)
-  if (!res.ok || !res.body) {
-    throw new Error(`${srcUrl}: ${res.status} ${res.statusText}`)
-  }
-  await fs.mkdir(path.dirname(tmp), { recursive: true })
-  // Buffer to RAM before writing: Bun.write(path, Response) can stall on
-  // darwin. Fine for pyramid chunks, which are sub-MB each.
-  await Bun.write(tmp, await res.arrayBuffer())
-  await fs.rename(tmp, dest)
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let index = 0
-  async function next(): Promise<void> {
-    while (true) {
-      const i = index
-      index += 1
-      if (i >= items.length) return
-      await worker(items[i] as T)
-    }
-  }
-  const runners: Array<Promise<void>> = []
-  for (let i = 0; i < Math.min(limit, items.length); i++) runners.push(next())
-  await Promise.all(runners)
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
-}
-
 function printCatalog(): void {
   let category = ''
   for (const d of CATALOG) {
@@ -416,7 +336,7 @@ async function fetchDataset(d: Dataset, opts: Options): Promise<boolean> {
   console.log(`  listing s3://${BUCKET}/${storePrefix} ...`)
 
   let objects: S3Object[] = []
-  for await (const obj of listObjects(storePrefix)) objects.push(obj)
+  for await (const obj of listObjects(BUCKET, storePrefix)) objects.push(obj)
   if (objects.length === 0) {
     console.warn(`  [skip] no objects found — store may have moved`)
     return false
@@ -451,7 +371,7 @@ async function fetchDataset(d: Dataset, opts: Options): Promise<boolean> {
       return
     }
     try {
-      await downloadObject(obj.key, dest)
+      await downloadObject(BUCKET, obj.key, dest)
       downloaded += 1
     } catch (err) {
       failed += 1

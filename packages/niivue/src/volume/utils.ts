@@ -6,6 +6,7 @@
 import { mat4, vec3 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
 import { log } from '@/logger'
+import { calculateRAS } from '@/math/NVTransforms'
 import { isPaqd, NiiDataType } from '@/NVConstants'
 import type {
   NIFTI1,
@@ -14,6 +15,11 @@ import type {
   NVImage,
   TypedVoxelArray,
 } from '@/NVTypes'
+import {
+  copyWordsReorientedWhole,
+  extractChunkBytesReoriented,
+  isIdentityPermutation,
+} from './reorient'
 
 /** Blank NIfTI-1 header with unit spacing, the starting point of non-NIfTI readers. */
 export function nifti1Header(dims: number[]): NIFTI1 {
@@ -21,6 +27,62 @@ export function nifti1Header(dims: number[]): NIFTI1 {
   hdr.dims = dims
   hdr.pixDims = [1, 1, 1, 1, 1, 0, 0, 0]
   return hdr
+}
+
+/** Shallow-clone a NIfTI header with deep copies of dims, pixDims, and affine. */
+export function cloneNiftiHeader(
+  hdr: NIFTI1 | NIFTI2,
+  overrides?: Partial<NIFTI1 | NIFTI2>,
+): NIFTI1 | NIFTI2 {
+  const dims = overrides?.dims ?? hdr.dims
+  const pixDims = overrides?.pixDims ?? hdr.pixDims
+  const affine = overrides?.affine ?? hdr.affine
+  return {
+    ...hdr,
+    ...overrides,
+    ...(dims ? { dims: [...dims] } : {}),
+    ...(pixDims ? { pixDims: [...pixDims] } : {}),
+    ...(affine ? { affine: affine.map((row) => [...row]) } : {}),
+  } as NIFTI1 | NIFTI2
+}
+
+/** Derive RAS geometry (`calculateRAS`) and normalized `volScale` for a volume. */
+export function initVolumeGeometry(volume: NVImage): void {
+  calculateRAS(volume)
+  if (!volume.pixDimsRAS || !volume.dimsRAS) {
+    throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
+  }
+  const dimsMM = [
+    volume.pixDimsRAS[1] * volume.dimsRAS[1],
+    volume.pixDimsRAS[2] * volume.dimsRAS[2],
+    volume.pixDimsRAS[3] * volume.dimsRAS[3],
+  ]
+  const longest = Math.max(dimsMM[0], dimsMM[1], dimsMM[2]) || 1
+  volume.volScale = [
+    dimsMM[0] / longest,
+    dimsMM[1] / longest,
+    dimsMM[2] / longest,
+  ]
+}
+
+/** Per-axis voxel spacing = norm of each column of a 4x4 row-major affine (flat 16 or 4x4). */
+export function affineColumnSpacing(
+  m: ArrayLike<number> | readonly (readonly number[])[],
+): [number, number, number] {
+  if (Array.isArray(m[0])) {
+    const a = m as readonly (readonly number[])[]
+    return [
+      Math.hypot(a[0][0], a[1][0], a[2][0]),
+      Math.hypot(a[0][1], a[1][1], a[2][1]),
+      Math.hypot(a[0][2], a[1][2], a[2][2]),
+    ]
+  }
+  const f = m as ArrayLike<number>
+  return [
+    Math.hypot(f[0], f[4], f[8]),
+    Math.hypot(f[1], f[5], f[9]),
+    Math.hypot(f[2], f[6], f[10]),
+  ]
 }
 
 /**
@@ -224,7 +286,10 @@ export function getBitsPerVoxel(datatypeCode: number): number {
     case NiiDataType.DT_FLOAT32:
       return 32
     case NiiDataType.DT_FLOAT64:
+    case NiiDataType.DT_COMPLEX64:
       return 64
+    case NiiDataType.DT_COMPLEX128:
+      return 128
     case NiiDataType.DT_RGB24:
       return 24
     case NiiDataType.DT_RGBA32:
@@ -232,6 +297,37 @@ export function getBitsPerVoxel(datatypeCode: number): number {
     default:
       return 0
   }
+}
+
+/** Expand packed RGB24 bytes into RGBA8 (opaque alpha = 255) at `dstOffset`. */
+export function expandRgbToRgba(
+  src: ArrayLike<number>,
+  dst: Uint8Array,
+  dstOffset = 0,
+  voxels = Math.floor(src.length / 3),
+): void {
+  for (let v = 0, s = 0, d = dstOffset; v < voxels; v++, s += 3, d += 4) {
+    dst[d] = src[s]
+    dst[d + 1] = src[s + 1]
+    dst[d + 2] = src[s + 2]
+    dst[d + 3] = 255
+  }
+}
+
+/**
+ * Reinterpret raw voxel bytes as `Ctor`, copying first if `bytes.byteOffset`
+ * is misaligned for `Ctor.BYTES_PER_ELEMENT`.
+ */
+export function toAlignedVoxelView(
+  bytes: Uint8Array,
+  Ctor: NonNullable<ReturnType<typeof getTypedArrayConstructor>>,
+  count: number,
+): TypedVoxelArray {
+  const aligned =
+    bytes.byteOffset % Ctor.BYTES_PER_ELEMENT === 0
+      ? bytes
+      : new Uint8Array(bytes)
+  return new Ctor(aligned.buffer as ArrayBuffer, aligned.byteOffset, count)
 }
 
 /** True on little-endian hosts (every browser). */
@@ -426,6 +522,41 @@ function histogramPercentiles(
   return [lo, hi]
 }
 
+function scaledHistogramRange(
+  imgRaw: TypedVoxelArray,
+  start: number,
+  end: number,
+  stats: { mn: number; mx: number; nZero: number; nSkip: number },
+  slope: number,
+  inter: number,
+  percentiles?: readonly [number, number],
+): [number, number, number, number] {
+  const { mn, mx, nZero, nSkip } = stats
+  const mnScale = mn * slope + inter
+  const mxScale = mx * slope + inter
+  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
+  const [lo, hi] = histogramPercentiles(
+    imgRaw,
+    start,
+    end,
+    mn,
+    mx,
+    nZero,
+    nSkip,
+    ...(percentiles
+      ? ([percentiles[0] / 100, (100 - percentiles[1]) / 100] as const)
+      : []),
+  )
+  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
+  const scl = (1001 - 1) / (mx - mn)
+  return [
+    (lo / scl + mn) * slope + inter,
+    (hi / scl + mn) * slope + inter,
+    mnScale,
+    mxScale,
+  ]
+}
+
 /**
  * The volume auto-window rule ({@link calMinMax}) for any sample set, e.g. a
  * slide source's coarse-level sample: `[p2, p98, min, max]` of the finite
@@ -435,20 +566,9 @@ export function robustMinMax(
   values: TypedVoxelArray,
 ): [number, number, number, number] | null {
   const stats = robustRange(values, 0, values.length)
-  if (!stats) return null
-  const { mn, mx, nZero, nSkip } = stats
-  if (mx === mn) return [mn, mx, mn, mx]
-  const [lo, hi] = histogramPercentiles(
-    values,
-    0,
-    values.length,
-    mn,
-    mx,
-    nZero,
-    nSkip,
-  )
-  const scl = (1001 - 1) / (mx - mn)
-  return [lo / scl + mn, hi / scl + mn, mn, mx]
+  return stats
+    ? scaledHistogramRange(values, 0, values.length, stats, 1, 0)
+    : null
 }
 
 /**
@@ -460,29 +580,30 @@ export function calMinMax(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
 ): [number, number, number, number] {
-  const r2c = (v: number) => v * hdr.scl_slope + hdr.scl_inter
   const imgRaw = toTypedView(img, hdr.datatypeCode)
   if (!imgRaw) return [0, 255, 0, 255] // RGB data
   const nVox3D = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
   const stats = robustRange(imgRaw, 0, nVox3D)
   if (!stats) throw new Error('infinite image')
-  const { mn, mx, nZero, nSkip } = stats
-  const mnScale = r2c(mn)
-  const mxScale = r2c(mx)
-  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
+  const mnScale = stats.mn * hdr.scl_slope + hdr.scl_inter
+  const mxScale = stats.mx * hdr.scl_slope + hdr.scl_inter
   if (
+    stats.mx !== stats.mn &&
     hdr.cal_min < hdr.cal_max &&
     Number.isFinite(hdr.cal_min) &&
-    Number.isFinite(hdr.cal_max)
+    Number.isFinite(hdr.cal_max) &&
+    (hdr.cal_max > mnScale || hdr.cal_min < mxScale)
   ) {
-    if (hdr.cal_max > mnScale || hdr.cal_min < mxScale) {
-      return [hdr.cal_min, hdr.cal_max, mnScale, mxScale]
-    }
+    return [hdr.cal_min, hdr.cal_max, mnScale, mxScale]
   }
-  const [lo, hi] = histogramPercentiles(imgRaw, 0, nVox3D, mn, mx, nZero, nSkip)
-  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
-  const scl = (1001 - 1) / (mx - mn)
-  return [r2c(lo / scl + mn), r2c(hi / scl + mn), mnScale, mxScale]
+  return scaledHistogramRange(
+    imgRaw,
+    0,
+    nVox3D,
+    stats,
+    hdr.scl_slope,
+    hdr.scl_inter,
+  )
 }
 
 /**
@@ -528,32 +649,21 @@ export function calMinMaxFrame(
   percentiles?: readonly [number, number],
 ): [number, number, number, number] {
   const hdr = vol.hdr
-  const r2c = (v: number) => v * hdr.scl_slope + hdr.scl_inter
   const imgRaw = toTypedView(vol.img as TypedVoxelArray, hdr.datatypeCode)
   if (!imgRaw) return [0, 255, 0, 255] // RGB data
   const offset = frame * vol.nVox3D
   const end = Math.min(offset + vol.nVox3D, imgRaw.length)
   const stats = robustRange(imgRaw, offset, end)
   if (!stats) return [0, 0, 0, 0]
-  const { mn, mx, nZero, nSkip } = stats
-  const mnScale = r2c(mn)
-  const mxScale = r2c(mx)
-  if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
-  const [lo, hi] = histogramPercentiles(
+  return scaledHistogramRange(
     imgRaw,
     offset,
     end,
-    mn,
-    mx,
-    nZero,
-    nSkip,
-    ...(percentiles
-      ? ([percentiles[0] / 100, (100 - percentiles[1]) / 100] as const)
-      : []),
+    stats,
+    hdr.scl_slope,
+    hdr.scl_inter,
+    percentiles,
   )
-  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
-  const scl = (1001 - 1) / (mx - mn)
-  return [r2c(lo / scl + mn), r2c(hi / scl + mn), mnScale, mxScale]
 }
 
 /**
@@ -900,112 +1010,50 @@ export function reorientDrawingToNative(
   return nativeData
 }
 
-interface LoadDrawingTransformParams {
-  permRAS: number[]
-  dims: number[]
-}
-
-interface LoadDrawingTransformResult {
-  instride: number[]
-  inflip: boolean[]
-  xlut: number[]
-  ylut: number[]
-  zlut: number[]
-}
-
-interface TransformBitmapParams {
-  inputData: ArrayLike<number>
-  dims: number[]
-  xlut: number[]
-  ylut: number[]
-  zlut: number[]
-}
-
-function createLookupTable(
-  size: number,
-  stride: number,
-  flip: boolean,
-): number[] {
-  const lut = new Array<number>(size)
-  if (flip) {
-    for (let i = 0; i < size; i++) {
-      lut[i] = (size - 1 - i) * stride
-    }
-  } else {
-    for (let i = 0; i < size; i++) {
-      lut[i] = i * stride
-    }
-  }
-  return lut
-}
-
-function calculateLoadDrawingTransform(
-  params: LoadDrawingTransformParams,
-): LoadDrawingTransformResult {
-  const { permRAS, dims } = params
-
-  const layout = [0, 0, 0]
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 3; j++) {
-      if (Math.abs(permRAS[i]) - 1 !== j) continue
-      layout[j] = i * Math.sign(permRAS[i])
-    }
-  }
-
-  let stride = 1
-  const instride = [1, 1, 1]
-  const inflip = [false, false, false]
-
-  for (let i = 0; i < layout.length; i++) {
-    for (let j = 0; j < layout.length; j++) {
-      const a = Math.abs(layout[j])
-      if (a !== i) continue
-      instride[j] = stride
-      if (layout[j] < 0 || Object.is(layout[j], -0)) {
-        inflip[j] = true
-      }
-      stride *= dims[j + 1]
-    }
-  }
-
-  const xlut = createLookupTable(dims[1], instride[0], inflip[0])
-  const ylut = createLookupTable(dims[2], instride[1], inflip[1])
-  const zlut = createLookupTable(dims[3], instride[2], inflip[2])
-
-  return { instride, inflip, xlut, ylut, zlut }
-}
-
-function transformBitmap(params: TransformBitmapParams): Uint8Array {
-  const { inputData, dims, xlut, ylut, zlut } = params
-
-  const vx = dims[1] * dims[2] * dims[3]
-  const outputBitmap = new Uint8Array(vx)
-
-  let j = 0
-  for (let z = 0; z < dims[3]; z++) {
-    for (let y = 0; y < dims[2]; y++) {
-      for (let x = 0; x < dims[1]; x++) {
-        outputBitmap[xlut[x] + ylut[y] + zlut[z]] = inputData[j]
-        j++
-      }
-    }
-  }
-
-  return outputBitmap
-}
-
 /**
  * Reorients a drawing bitmap from the volume's native voxel order to RAS order,
  * the inverse of `reorientDrawingToNative`. Used when loading a drawing file.
  */
 export function reorientDrawingToRAS(
   backgroundVolume: NVImage,
-  nativeBytes: ArrayLike<number>,
+  nativeBytes: Uint8Array,
 ): Uint8Array {
-  const permRAS = backgroundVolume.permRAS ?? [1, 2, 3]
-  const dims = backgroundVolume.hdr.dims
-  const { xlut, ylut, zlut } = calculateLoadDrawingTransform({ permRAS, dims })
-  return transformBitmap({ inputData: nativeBytes, dims, xlut, ylut, zlut })
+  const step = backgroundVolume.img2RASstep
+  const start = backgroundVolume.img2RASstart
+  const dimsRAS = backgroundVolume.dimsRAS
+  const vx = dimsRAS ? dimsRAS[1] : backgroundVolume.hdr.dims[1]
+  const vy = dimsRAS ? dimsRAS[2] : backgroundVolume.hdr.dims[2]
+  const vz = dimsRAS ? dimsRAS[3] : backgroundVolume.hdr.dims[3]
+  const nVox = vx * vy * vz
+  const out = new Uint8Array(nVox)
+  if (!step || !start || !dimsRAS || isIdentityPermutation(backgroundVolume)) {
+    out.set(nativeBytes.subarray(0, nVox))
+    return out
+  }
+  const s0 = start[0] + start[1] + start[2]
+  const stepX = step[0]
+  const stepY = step[1]
+  const stepZ = step[2]
+  let d = 0
+  if (stepX === 1 || stepX === -1) {
+    // Native x stays RAS x: copy whole rows (native set/reverse beat a loop).
+    const lo = stepX === 1 ? 0 : 1 - vx
+    for (let rz = 0; rz < vz; rz++)
+      for (let ry = 0; ry < vy; ry++, d += vx) {
+        const row = s0 + rz * stepZ + ry * stepY + lo
+        out.set(nativeBytes.subarray(row, row + vx), d)
+        if (stepX === -1) out.subarray(d, d + vx).reverse()
+      }
+    return out
+  }
+  for (let rz = 0; rz < vz; rz++) {
+    const zi = s0 + rz * stepZ
+    for (let ry = 0; ry < vy; ry++) {
+      let s = zi + ry * stepY
+      for (let rx = 0; rx < vx; rx++, s += stepX) out[d++] = nativeBytes[s]
+    }
+  }
+  return out
 }
 
 /**
@@ -1396,24 +1444,54 @@ export function reorientRGBA(
   img2RASstart: number[],
   img2RASstep: number[],
 ): Uint8Array {
+  if (bpp === 3) return reorientRGB24(raw, dimsRAS, img2RASstart, img2RASstep)
+  if (bpp === 4 && raw.byteOffset % 4 === 0)
+    return copyWordsReorientedWhole(
+      raw,
+      new Uint8Array(dimsRAS[1] * dimsRAS[2] * dimsRAS[3] * 4),
+      img2RASstart[0] + img2RASstart[1] + img2RASstart[2],
+      dimsRAS[1],
+      dimsRAS[2],
+      dimsRAS[3],
+      img2RASstep[0],
+      img2RASstep[1],
+      img2RASstep[2],
+    )
+  return extractChunkBytesReoriented(
+    raw,
+    bpp,
+    [0, 0, 0],
+    [dimsRAS[1], dimsRAS[2], dimsRAS[3]],
+    img2RASstart,
+    img2RASstep,
+  )
+}
+
+// Own loop: the generic byte loop in extractChunkBytesReoriented is 8-23%
+// slower for 3-byte voxels.
+function reorientRGB24(
+  raw: Uint8Array,
+  dimsRAS: number[],
+  img2RASstart: number[],
+  img2RASstep: number[],
+): Uint8Array {
   const vx = dimsRAS[1]
   const vy = dimsRAS[2]
   const vz = dimsRAS[3]
-  const nVox = vx * vy * vz
-  const out = new Uint8Array(nVox * bpp)
+  const out = new Uint8Array(vx * vy * vz * 3)
+  const startSum = img2RASstart[0] + img2RASstart[1] + img2RASstart[2]
+  const stepX3 = img2RASstep[0] * 3
+  const stepY = img2RASstep[1]
+  const stepZ = img2RASstep[2]
+  let d = 0
   for (let z = 0; z < vz; z++) {
+    const baseZ = startSum + z * stepZ
     for (let y = 0; y < vy; y++) {
-      for (let x = 0; x < vx; x++) {
-        const nativeIdx =
-          img2RASstart[0] +
-          x * img2RASstep[0] +
-          img2RASstart[1] +
-          y * img2RASstep[1] +
-          img2RASstart[2] +
-          z * img2RASstep[2]
-        const outOff = (x + y * vx + z * vx * vy) * bpp
-        const inOff = nativeIdx * bpp
-        for (let b = 0; b < bpp; b++) out[outOff + b] = raw[inOff + b]
+      let s = (baseZ + y * stepY) * 3
+      for (let x = 0; x < vx; x++, s += stepX3) {
+        out[d++] = raw[s]
+        out[d++] = raw[s + 1]
+        out[d++] = raw[s + 2]
       }
     }
   }
@@ -1529,16 +1607,8 @@ export function getImageDataRAS(volume: NVImage): Float32Array | null {
   const vy = volume.dimsRAS[2]
   const vz = volume.dimsRAS[3]
   const nVox = vx * vy * vz
-  // Identity check: step = [1, dimX, dimX*dimY], start = [0,0,0]
-  const isIdentity =
-    start[0] === 0 &&
-    start[1] === 0 &&
-    start[2] === 0 &&
-    step[0] === 1 &&
-    step[1] === vx &&
-    step[2] === vx * vy
   if (
-    isIdentity &&
+    isIdentityPermutation(volume) &&
     volume.img instanceof Float32Array &&
     volume.img.length >= nVox
   ) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-
+import { ALLEN_ATLAS_SIDECAR as SIDECAR } from '@/testing/volumeFixtures'
 import { parseAllenAtlasInfo } from './allenAtlas'
 import {
   allenAtlasChannelFile,
@@ -7,28 +7,6 @@ import {
 } from './allenAtlasLoader'
 import { channelColormapsFor } from './channelColormaps'
 import type { DecodedImage } from './imageDecode'
-
-/** Two atlases of 2x2 tiles in a 2x2 grid, 4 channels, 3 Z slices. */
-const SIDECAR = {
-  width: 4,
-  height: 4,
-  channels: 4,
-  channel_names: ['DNA', 'ACTB', 'FBL', 'LMNB1'],
-  rows: 2,
-  cols: 2,
-  tiles: 3,
-  tile_width: 2,
-  tile_height: 2,
-  atlas_width: 4,
-  atlas_height: 4,
-  pixel_size_x: 1,
-  pixel_size_y: 1,
-  pixel_size_z: 2.9,
-  images: [
-    { name: 'a_0.png', channels: [0, 1, 2] },
-    { name: 'a_1.png', channels: [3] },
-  ],
-}
 
 const BASE = 'https://example.org/data/atlas.json'
 

@@ -3,7 +3,9 @@ import path from 'node:path'
 import url from 'node:url'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
-const OUT_DIR = path.resolve(__dirname, '../public/tile-range-poc')
+const OUT_DIR = process.argv[2]
+  ? path.resolve(process.cwd(), process.argv[2])
+  : path.resolve(__dirname, '../../niivue/public/tile-range-poc')
 
 const BASE_WIDTH = 1536
 const BASE_HEIGHT = 1024

@@ -1,5 +1,34 @@
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
+
 // Shared GLSL snippets for volume ray-casting shaders (render + depth pick).
 // Single source of truth for vertex shader and fragment helper functions.
+
+export const paqdEaseAlphaGlsl = `
+// PAQD easing: piecewise-linear alpha from the primary label's probability,
+// with volumePaqdUniforms as [t0, t1, y1, y2]. Shared across render, depth
+// pick, and 2D slice shaders. Mirrors paqdEaseAlpha in wgpu/volumeShaderLib.ts.
+float paqdEaseAlpha(float alpha, vec4 u) {
+    float t0 = u[0];
+    float t1 = 0.5 * (u[0] + u[1]);
+    float t2 = u[1];
+    float y0 = 0.0;
+    float y1 = abs(u[2]);
+    float y2 = abs(u[3]);
+    if (alpha <= t0) { return y0; }
+    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
+    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
+    return y2;
+}
+`
+
+export const applyGammaGlsl = `
+// Display gamma on a classified colour. Alpha is untouched so occlusion and
+// thresholding stay invariant; e = 1 is an exact no-op.
+vec3 applyGamma(vec3 rgb, float e) {
+  if (e == 1.0) { return rgb; }
+  return pow(max(rgb, vec3(0.0)), vec3(e));
+}
+`
 
 export const volumeVertexShader = `#version 300 es
 precision highp float;
@@ -44,7 +73,7 @@ precision highp int;
 precision highp sampler3D;
 precision highp sampler2D;
 
-const int MAX_CLIP_PLANES = 6;
+const int MAX_CLIP_PLANES = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};
 
 uniform mat4 mvpMtx;
 uniform mat4 matRAS;
@@ -79,8 +108,8 @@ out vec4 FragColor;
 // Volume render mode, mirroring VOLUME_RENDER_MODE in NVConstants.ts. It is a
 // float, so always compare by proximity: a \`> 0.5\` test reads SLICES as MAXIMUM.
 uniform float renderMode;
-const float RENDER_MODE_MAXIMUM = 1.0;
-const float RENDER_MODE_SLICES = 2.0;
+const float RENDER_MODE_MAXIMUM = ${SHADER_CONSTANTS.RENDER_MODE_MAXIMUM}.0;
+const float RENDER_MODE_SLICES = ${SHADER_CONSTANTS.RENDER_MODE_SLICES}.0;
 // The three crosshair planes in full-volume texture fraction, for
 // RENDER_MODE_SLICES. 1.0 when unused, which is off-cube and hits nothing.
 uniform vec3 sliceFrac;
@@ -93,24 +122,7 @@ uniform float isAlphaClipDark;
 bool isRenderMode(float mode) {
   return abs(renderMode - mode) < 0.5;
 }
-
-// PAQD easing: piecewise-linear alpha from the primary label's probability,
-// with volumePaqdUniforms as [t0, t1, y1, y2]. In the preamble because the
-// render and the depth pick both read it: what one draws, the other must pick.
-// Mirrors paqdEaseAlpha in wgpu/volumeShaderLib.ts and view/planeVisibility.ts.
-float paqdEaseAlpha(float alpha, vec4 u) {
-    float t0 = u[0];
-    float t1 = 0.5 * (u[0] + u[1]);
-    float t2 = u[1];
-    float y0 = 0.0;
-    float y1 = abs(u[2]);
-    float y2 = abs(u[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
+${paqdEaseAlphaGlsl}${applyGammaGlsl}
 vec3 chunkTexCoord(vec3 samplePos) {
   vec3 chunkLocal = (samplePos - chunkSubOrigin) / chunkSubSize;
   return dataOriginTexFrac + chunkLocal * dataSizeTexFrac;

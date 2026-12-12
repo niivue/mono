@@ -7,13 +7,13 @@ import {
 import {
   addContourSegmentation,
   contourGroup,
-  IN_PLANE,
   reshowContourSegmentation,
 } from './contourSeg'
 import { getNiivueEntry } from './niivueRegistry'
 import type { OhifDisplaySet, OhifExtensionParams } from './ohif-types'
 import {
   apply,
+  IN_PLANE,
   invertAffine,
   type RasGrid,
   rasGrid,

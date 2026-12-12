@@ -75,7 +75,7 @@ export function sagittalNoseName(value: boolean | null): SagittalNoseName {
  */
 export const ORIENTATION_TEXT_NAMES = ['edges', 'corner'] as const
 
-export type OrientationTextName = (typeof ORIENTATION_TEXT_NAMES)[number]
+type OrientationTextName = (typeof ORIENTATION_TEXT_NAMES)[number]
 
 /**
  * What 2D slices line up with, by NiiVue's `sliceAlignment`: the `world` axes,
@@ -83,7 +83,7 @@ export type OrientationTextName = (typeof ORIENTATION_TEXT_NAMES)[number]
  */
 export const SLICE_ALIGNMENT_NAMES = ['world', 'image'] as const
 
-export type SliceAlignmentName = (typeof SLICE_ALIGNMENT_NAMES)[number]
+type SliceAlignmentName = (typeof SLICE_ALIGNMENT_NAMES)[number]
 
 /** NiiVue's `rotation2D`: clockwise screen turns of 2D slice tiles, in degrees. */
 export const ROTATIONS = [0, 90, 180, 270] as const

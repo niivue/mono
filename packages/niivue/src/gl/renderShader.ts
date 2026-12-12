@@ -246,16 +246,6 @@ vec3 layerShade(sampler3D tex, vec3 p, float amount) {
   return mix(vec3(1.0), mc_rgb, amount);
 }
 
-// Display gamma on a classified colour. ALPHA IS DELIBERATELY UNTOUCHED: gamma
-// is a brightness control, and raising alpha with it would change how much each
-// sample occludes what is behind it (the ray would saturate sooner and the image
-// would get flatter, not brighter). Mirrors applyGamma in wgpu/volumeShaderLib.ts
-// -- keep the two in step.
-vec3 applyGamma(vec3 rgb, float e) {
-  if (e == 1.0) { return rgb; }
-  return pow(max(rgb, vec3(0.0)), vec3(e));
-}
-
 // Tricubic B-spline reconstruction in 8 hardware-trilinear fetches
 // (Sigg & Hadwiger, GPU Gems 2 ch. 20; Ruijters & Thevenaz formulation). The
 // 4x4x4 kernel has non-negative weights only, so each opposed pair of taps

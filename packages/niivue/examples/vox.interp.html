@@ -9,9 +9,6 @@
     <link rel="stylesheet" href="/niivue.css" />
     <style>
       header {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
         gap: 8px 14px;
       }
 
@@ -44,16 +41,12 @@
       }
 
       #ab-badge {
-        position: absolute;
         top: 12px;
         right: 12px;
         display: none;
         border: 1px solid rgba(160, 200, 255, 0.4);
         background: rgba(5, 8, 8, 0.82);
-        border-radius: 6px;
-        padding: 6px 10px;
         font-family: ui-monospace, monospace;
-        pointer-events: none;
       }
 
       #ab-badge.on {
@@ -67,7 +60,7 @@
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <span class="control">
         <label for="volume">Volume</label>
         <select id="volume">
@@ -124,7 +117,7 @@
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
       <canvas id="ab-overlay" aria-hidden="true"></canvas>
-      <div id="ab-badge" aria-hidden="true"></div>
+      <div id="ab-badge" class="nv-hud" aria-hidden="true"></div>
     </main>
     <footer id="status">Loading...</footer>
     <script type="module" src="vox.interp.js"></script>

@@ -6,7 +6,12 @@ import type {
   NVSlideTileManifest,
   NVSlideVisibleTile,
 } from './NVSlide'
-import { levelTileHeight, levelTileWidth, pickLevel } from './slideLod'
+import {
+  fallbackTiles,
+  levelTileHeight,
+  levelTileWidth,
+  pickLevel,
+} from './slideLod'
 import {
   countPieces,
   placedPlaneTiles,
@@ -40,7 +45,11 @@ export interface SlidePlaneTile {
 }
 
 // Apply a column-major 4x4 transform to a slide-pixel point (z = 0 plane).
-function apply(m: readonly number[], px: number, py: number): Vec3 {
+export function applyPixelToWorld(
+  m: readonly number[],
+  px: number,
+  py: number,
+): Vec3 {
   return [
     m[0] * px + m[4] * py + m[12],
     m[1] * px + m[5] * py + m[13],
@@ -173,32 +182,70 @@ export function slideExtentCorners(
   height: number,
 ): [Vec3, Vec3, Vec3, Vec3] {
   return [
-    apply(pixelToWorld, 0, 0),
-    apply(pixelToWorld, width, 0),
-    apply(pixelToWorld, 0, height),
-    apply(pixelToWorld, width, height),
+    applyPixelToWorld(pixelToWorld, 0, 0),
+    applyPixelToWorld(pixelToWorld, width, 0),
+    applyPixelToWorld(pixelToWorld, 0, height),
+    applyPixelToWorld(pixelToWorld, width, height),
   ]
 }
 
-// Project a world-mm point to canvas device pixels (top-left origin) using the
-// render-tile MVP + viewport rect. Mirrors the gl.viewport mapping both backends
-// use: NDC (y up) -> tile-local px -> canvas px.
-function projectToCanvas(
-  frame: SlidePlanePickFrame,
-  p: Vec3,
-): [number, number] {
-  const m = frame.mvp
+// Project a world-mm point through a column-major mvp to NDC xy + clip w.
+function projectNdc(m: ArrayLike<number>, p: Vec3): [number, number, number] {
   const cx = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]
   const cy = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]
   const cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]
   const iw = cw !== 0 ? 1 / cw : 0
-  const ndcX = cx * iw
-  const ndcY = cy * iw
+  return [cx * iw, cy * iw, cw]
+}
+
+// Project a world-mm point to canvas device pixels (top-left origin, Y flipped).
+function projectToCanvas(
+  frame: SlidePlanePickFrame,
+  p: Vec3,
+): [number, number] {
+  const [ndcX, ndcY] = projectNdc(frame.mvp, p)
   const [lx, ty, w, h] = frame.ltwh
-  const px = frame.bx + lx + (ndcX * 0.5 + 0.5) * w
-  // NDC y is up; canvas y is down, so flip within the tile.
-  const py = frame.by + ty + (0.5 - ndcY * 0.5) * h
-  return [px, py]
+  return [
+    frame.bx + lx + (ndcX * 0.5 + 0.5) * w,
+    // NDC y is up; canvas y is down, so flip within the tile.
+    frame.by + ty + (0.5 - ndcY * 0.5) * h,
+  ]
+}
+
+// Project a world-mm point to viewport pixels (Y up); w-component sign tells front/back.
+function projectToScreen(
+  mvp: ArrayLike<number>,
+  p: Vec3,
+  w: number,
+  h: number,
+): [number, number, number] {
+  const [ndcX, ndcY, cw] = projectNdc(mvp, p)
+  return [(ndcX * 0.5 + 0.5) * w, (ndcY * 0.5 + 0.5) * h, cw]
+}
+
+// 2D affine mapping unit slide coords [0,1]^2 -> projected 2D coords.
+function slideScreenAffine(
+  state: SlidePlaneState,
+  project: (p: Vec3) => readonly [number, number, ...number[]],
+  requireFront = false,
+) {
+  const { width, height } = state.slide.manifest
+  const m = state.pixelToWorld
+  const o = project(applyPixelToWorld(m, 0, 0))
+  const u = project(applyPixelToWorld(m, width, 0))
+  const v = project(applyPixelToWorld(m, 0, height))
+  if (
+    requireFront &&
+    ((o[2] ?? 0) <= 0 || (u[2] ?? 0) <= 0 || (v[2] ?? 0) <= 0)
+  )
+    return null
+  const e1x = u[0] - o[0]
+  const e1y = u[1] - o[1]
+  const e2x = v[0] - o[0]
+  const e2y = v[1] - o[1]
+  const det = e1x * e2y - e2x * e1y
+  if (Math.abs(det) < 1e-9) return null
+  return { ox: o[0], oy: o[1], e1x, e1y, e2x, e2y, det, width, height }
 }
 
 /**
@@ -219,23 +266,14 @@ export function pickSlidePixel(
     return x >= 0 && y >= 0 && x < ltwh[2] && y < ltwh[3]
   })
   if (!frame) return null
-  const w = state.slide.manifest.width
-  const h = state.slide.manifest.height
-  const o = projectToCanvas(frame, apply(state.pixelToWorld, 0, 0))
-  const pu = projectToCanvas(frame, apply(state.pixelToWorld, w, 0))
-  const pv = projectToCanvas(frame, apply(state.pixelToWorld, 0, h))
-  const e1x = pu[0] - o[0]
-  const e1y = pu[1] - o[1]
-  const e2x = pv[0] - o[0]
-  const e2y = pv[1] - o[1]
-  const det = e1x * e2y - e2x * e1y
-  if (Math.abs(det) < 1e-9) return null
-  const rx = canvasX - o[0]
-  const ry = canvasY - o[1]
-  const a = (rx * e2y - e2x * ry) / det
-  const b = (e1x * ry - rx * e1y) / det
+  const aff = slideScreenAffine(state, (p) => projectToCanvas(frame, p))
+  if (!aff) return null
+  const rx = canvasX - aff.ox
+  const ry = canvasY - aff.oy
+  const a = (rx * aff.e2y - aff.e2x * ry) / aff.det
+  const b = (aff.e1x * ry - rx * aff.e1y) / aff.det
   if (a < 0 || a > 1 || b < 0 || b > 1) return null
-  return { x: a * w, y: b * h }
+  return { x: a * aff.width, y: b * aff.height }
 }
 
 /** As {@link pickSlidePixel}, returning the hit in world mm. */
@@ -245,7 +283,7 @@ export function pickSlideWorld(
   canvasY: number,
 ): Vec3 | null {
   const hit = pickSlidePixel(state, canvasX, canvasY)
-  return hit ? apply(state.pixelToWorld, hit.x, hit.y) : null
+  return hit ? applyPixelToWorld(state.pixelToWorld, hit.x, hit.y) : null
 }
 
 /**
@@ -273,21 +311,6 @@ export function worldToSlidePixel(
   return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null
 }
 
-// Project a world-mm point through a column-major mvp (world mm -> clip) to
-// viewport pixels. Returns x,y in [0,w]x[0,h]; w-component sign tells front/back.
-function projectToScreen(
-  mvp: ArrayLike<number>,
-  p: Vec3,
-  w: number,
-  h: number,
-): [number, number, number] {
-  const cx = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12]
-  const cy = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13]
-  const cw = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15]
-  const iw = cw !== 0 ? 1 / cw : 0
-  return [(cx * iw * 0.5 + 0.5) * w, (cy * iw * 0.5 + 0.5) * h, cw]
-}
-
 // The slide base-px rect under the viewport (plus `margin` px), clamped to
 // the slide, from the affine slide->screen map of an orthographic camera.
 // Null when the plane is edge-on or behind the camera.
@@ -298,18 +321,12 @@ function viewRectInSlide(
   h: number,
   margin: number,
 ): [number, number, number, number] | null {
-  const { width, height } = state.slide.manifest
-  const m = state.pixelToWorld
-  const o = projectToScreen(mvp, apply(m, 0, 0), w, h)
-  const u = projectToScreen(mvp, apply(m, width, 0), w, h)
-  const v = projectToScreen(mvp, apply(m, 0, height), w, h)
-  if (o[2] <= 0 || u[2] <= 0 || v[2] <= 0) return null
-  const e1x = u[0] - o[0]
-  const e1y = u[1] - o[1]
-  const e2x = v[0] - o[0]
-  const e2y = v[1] - o[1]
-  const det = e1x * e2y - e2x * e1y
-  if (Math.abs(det) < 1e-9) return null
+  const aff = slideScreenAffine(
+    state,
+    (p) => projectToScreen(mvp, p, w, h),
+    true,
+  )
+  if (!aff) return null
   let a0 = 1
   let a1 = 0
   let b0 = 1
@@ -320,10 +337,10 @@ function viewRectInSlide(
     [-margin, h + margin],
     [w + margin, h + margin],
   ] as const) {
-    const rx = sx - o[0]
-    const ry = sy - o[1]
-    const a = (rx * e2y - e2x * ry) / det
-    const b = (e1x * ry - rx * e1y) / det
+    const rx = sx - aff.ox
+    const ry = sy - aff.oy
+    const a = (rx * aff.e2y - aff.e2x * ry) / aff.det
+    const b = (aff.e1x * ry - rx * aff.e1y) / aff.det
     a0 = Math.min(a0, a)
     a1 = Math.max(a1, a)
     b0 = Math.min(b0, b)
@@ -334,7 +351,7 @@ function viewRectInSlide(
   a1 = Math.min(1, a1)
   b1 = Math.min(1, b1)
   if (a0 >= a1 || b0 >= b1) return null
-  return [a0 * width, b0 * height, a1 * width, b1 * height]
+  return [a0 * aff.width, b0 * aff.height, a1 * aff.width, b1 * aff.height]
 }
 
 // Tiles (grid cells, or placed pieces) of `level` in base-px `rect`.
@@ -453,10 +470,10 @@ function planeTile(
     width: tile.width,
     height: tile.height,
     corners: [
-      apply(pixelToWorld, baseX, baseY),
-      apply(pixelToWorld, baseX + baseW, baseY),
-      apply(pixelToWorld, baseX, baseY + baseH),
-      apply(pixelToWorld, baseX + baseW, baseY + baseH),
+      applyPixelToWorld(pixelToWorld, baseX, baseY),
+      applyPixelToWorld(pixelToWorld, baseX + baseW, baseY),
+      applyPixelToWorld(pixelToWorld, baseX, baseY + baseH),
+      applyPixelToWorld(pixelToWorld, baseX + baseW, baseY + baseH),
     ],
   }
 }
@@ -475,9 +492,24 @@ function devicePxPerBasePx(
 ): number {
   const cx = state.slide.manifest.width / 2
   const cy = state.slide.manifest.height / 2
-  const o = projectToScreen(mvp, apply(state.pixelToWorld, cx, cy), w, h)
-  const px = projectToScreen(mvp, apply(state.pixelToWorld, cx + 1, cy), w, h)
-  const py = projectToScreen(mvp, apply(state.pixelToWorld, cx, cy + 1), w, h)
+  const o = projectToScreen(
+    mvp,
+    applyPixelToWorld(state.pixelToWorld, cx, cy),
+    w,
+    h,
+  )
+  const px = projectToScreen(
+    mvp,
+    applyPixelToWorld(state.pixelToWorld, cx + 1, cy),
+    w,
+    h,
+  )
+  const py = projectToScreen(
+    mvp,
+    applyPixelToWorld(state.pixelToWorld, cx, cy + 1),
+    w,
+    h,
+  )
   return Math.max(
     Math.hypot(px[0] - o[0], px[1] - o[1]),
     Math.hypot(py[0] - o[0], py[1] - o[1]),
@@ -580,20 +612,22 @@ export function resolveSlidePlaneTiles(
   }
   coverOwner.want(cover, focus)
   // cachedTile refreshes LRU order: drawn tiles stay resident.
-  const missing = tiles.some((t) => !slide.cachedTile(t.key))
-  const layers: SlidePlaneTile[][] = []
-  for (let p = pos + 1; missing && p < levels.length; p++) {
-    const coarse = levels[p] as NVSlideLevelManifest
-    const limit = COVER_TILES * 4
-    // One past the limit tells a cut level, which covers the view only within
-    // its cut: then look coarser.
-    const found = planeTilesIn(state, coarse, rect, limit + 1, focus)
-    const all = found.length > limit ? found.slice(0, limit) : found
-    const resident = all.filter((t) => slide.cachedTile(t.key))
-    if (resident.length) layers.push(resident)
-    if (resident.length === found.length) break
-  }
-  const drawn = layers.length ? [...layers.reverse().flat(), ...tiles] : tiles
+  const limit = COVER_TILES * 4
+  const under = fallbackTiles(
+    slide,
+    level,
+    tiles,
+    (k) => Boolean(slide.cachedTile(k)),
+    (coarse) => {
+      // One past the limit tells a cut level, which covers the view only within
+      // its cut: then look coarser.
+      const found = planeTilesIn(state, coarse, rect, limit + 1, focus)
+      return found.length > limit
+        ? { tiles: found.slice(0, limit), complete: false }
+        : found
+    },
+  )
+  const drawn = under.length ? [...under, ...tiles] : tiles
   const last = state.drawn
   const requestedLevel = level === requested ? undefined : requested
   if (

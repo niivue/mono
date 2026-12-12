@@ -186,6 +186,11 @@ export class ByteLru<K, V> {
     this.version++
   }
 
+  /** Non-touching iterator over resident values (oldest to most recent). */
+  values(): IterableIterator<V> {
+    return this.map.values()
+  }
+
   /** Drop every entry, keeping the counters. */
   clear(): void {
     if (this.dispose) for (const value of this.map.values()) this.dispose(value)

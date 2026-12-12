@@ -5,6 +5,7 @@
 
 import type { UIKitOverlayFrame } from '@niivue/uikit'
 import {
+  clientToCanvas,
   UIKitControls,
   type UIKitHost,
   UIKitMagnifierOverlay,
@@ -84,14 +85,7 @@ function slideHost(view: SlideView): UIKitHost {
   const canvas = view.canvas
   return {
     canvas,
-    clientToCanvas: (clientX, clientY) => {
-      const r = canvas.getBoundingClientRect()
-      const x = ((clientX - r.left) * canvas.width) / r.width
-      const y = ((clientY - r.top) * canvas.height) / r.height
-      return x >= 0 && y >= 0 && x < canvas.width && y < canvas.height
-        ? [x, y]
-        : null
-    },
+    clientToCanvas: (x, y) => clientToCanvas(canvas, x, y),
     drawScene: view.requestRender,
   }
 }

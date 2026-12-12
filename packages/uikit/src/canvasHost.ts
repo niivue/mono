@@ -20,6 +20,19 @@ export interface UIKitCanvasHostOptions {
   draw?: (frame: UIKitOverlayFrame) => void
 }
 
+/** Map a viewport client point to canvas backing pixels, or null if outside. */
+export function clientToCanvas(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number,
+): [number, number] | null {
+  const r = canvas.getBoundingClientRect()
+  const x = clientX - r.left
+  const y = clientY - r.top
+  if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null
+  return [(x * canvas.width) / r.width, (y * canvas.height) / r.height]
+}
+
 export class UIKitCanvasHost implements UIKitHost {
   private readonly renderers: UIKitOverlayRenderer[] = []
   private readonly observer: ResizeObserver
@@ -121,14 +134,7 @@ export class UIKitCanvasHost implements UIKitHost {
   }
 
   clientToCanvas(clientX: number, clientY: number): [number, number] | null {
-    const r = this.canvas.getBoundingClientRect()
-    const x = clientX - r.left
-    const y = clientY - r.top
-    if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null
-    return [
-      (x * this.canvas.width) / r.width,
-      (y * this.canvas.height) / r.height,
-    ]
+    return clientToCanvas(this.canvas, clientX, clientY)
   }
 
   destroy(): void {

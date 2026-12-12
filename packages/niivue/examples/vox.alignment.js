@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const alignSelect = document.getElementById('alignSelect')
@@ -22,15 +23,10 @@ const nv1 = new NiiVue({ backgroundColor: [1, 1, 1, 1] })
 window.nv1 = nv1
 // As OHIF: drag any shape's handles without selecting it first.
 nv1.annotationIsHandleGrab = true
-nv1.addEventListener('locationChange', (e) => {
-  location.textContent = e.detail.string
-})
+bindCommonControls(nv1, { backend: webgpuCheck, sliceType, location })
 
 alignSelect.onchange = () => {
   nv1.sliceAlignment = alignSelect.value
-}
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
 }
 dragMode.onchange = () => {
   nv1.primaryDragMode = parseInt(dragMode.value, 10)
@@ -57,11 +53,6 @@ rotBtn.onclick = () => nv1.rotate2D(1)
 flipBtn.onclick = () => nv1.flip2D('horizontal')
 darkCheck.onchange = () => {
   nv1.backgroundColor = darkCheck.checked ? [0, 0, 0, 1] : [1, 1, 1, 1]
-}
-webgpuCheck.onchange = async () => {
-  const backend = webgpuCheck.checked ? 'webgpu' : 'webgl2'
-  await nv1.reinitializeView({ backend })
-  webgpuCheck.checked = nv1.backend === 'webgpu'
 }
 aboutBtn.onclick = () => {
   window.alert(

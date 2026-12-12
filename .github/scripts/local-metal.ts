@@ -16,7 +16,7 @@
 //
 // Usage: bun .github/scripts/local-metal.ts <pr-number> [--no-label] [--reviewed=<sha>]
 
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -112,22 +112,6 @@ for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN'])
   delete env[k]
 const results = join(niivue, 'test-results/results.json')
 
-// The PR's own test:e2e:metal, so a PR that changes the exclusions is run with them.
-// shortcut: a head older than that script gets the exclusions as of its
-// introduction (issue #453); drop the fallback once open PRs have merged main.
-function e2eCommand(): string[] {
-  const pkg = JSON.parse(readFileSync(join(niivue, 'package.json'), 'utf8'))
-  return pkg.scripts?.['test:e2e:metal']
-    ? ['bun', 'run', 'test:e2e:metal']
-    : [
-        'bunx',
-        'playwright',
-        'test',
-        '--grep-invert',
-        'keeps its modulation|no plane seams',
-      ]
-}
-
 type Final = 'success' | 'failure' | 'error'
 let final: Final | undefined // unset: no public status yet
 const started = Date.now()
@@ -153,7 +137,8 @@ try {
     run(['bunx', 'nx', 'build', 'uikit'], dir, env)
   )
     final =
-      run(e2eCommand(), niivue, env) &&
+      // The PR's own test:e2e:metal, so a PR that changes the exclusions is run with them.
+      run(['bun', 'run', 'test:e2e:metal'], niivue, env) &&
       // From this checkout, not the PR's, so the PR cannot weaken the check.
       run(['bun', join(import.meta.dir, 'check-no-skipped-tests.ts'), results])
         ? 'success'

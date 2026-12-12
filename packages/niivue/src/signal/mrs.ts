@@ -1,5 +1,6 @@
 import { NiiDataType } from '@/NVConstants'
 import type { SignalSidecar } from '@/NVTypes'
+import { temporalUnitScale } from '@/volume/utils'
 import { parseMrsExtension } from './sidecar'
 
 /** Minimal structural view of a NIfTI header's extension list (both lib + NVTypes headers satisfy it). */
@@ -39,6 +40,24 @@ export function mrsGeometry(dims: number[]): {
   return {
     nPoints: dims[4] > 1 ? dims[4] : 1,
     nTransients: dimProduct(dims, 5, 7),
+  }
+}
+
+/**
+ * Resolve MRS dwell time (seconds, sidecar-first with header temporal-unit fallback),
+ * spectrometer frequency (MHz), and resonant nucleus.
+ */
+export function resolveMrsTiming(
+  hdr: { pixDims: number[]; xyzt_units: number },
+  meta: SignalSidecar,
+): { dwell: number; spectrometerFreq: number | null; nucleus: string } {
+  const headerDwell =
+    hdr.pixDims[4] > 0 ? hdr.pixDims[4] * temporalUnitScale(hdr.xyzt_units) : 0
+  return {
+    dwell: meta.dwellTime && meta.dwellTime > 0 ? meta.dwellTime : headerDwell,
+    spectrometerFreq:
+      meta.spectrometerFrequency ?? meta.imagingFrequency ?? null,
+    nucleus: meta.resonantNucleus ?? '1H',
   }
 }
 

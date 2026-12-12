@@ -6,6 +6,15 @@ import { fragmentPreamble, volumeVertexShader } from './volumeShaderLib'
 
 export const depthPickVertexShader = volumeVertexShader
 
+const packDepthGlsl = `
+vec4 packDepth(float d) {
+  d = clamp(d, 0.0, 1.0);
+  vec3 enc = fract(vec3(1.0, 255.0, 65025.0) * d);
+  enc -= enc.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+  return vec4(enc, 1.0);
+}
+`
+
 export const depthPickFragmentShader = `${fragmentPreamble}
 uniform float numVolumes;
 uniform float backOpacity;
@@ -35,13 +44,7 @@ bool planeLayerVisible(vec3 volCoord) {
   return false;
 }
 
-vec4 packDepth(float d) {
-  d = clamp(d, 0.0, 1.0);
-  vec3 enc = fract(vec3(1.0, 255.0, 65025.0) * d);
-  enc -= enc.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
-  return vec4(enc, 1.0);
-}
-
+${packDepthGlsl}
 void main() {
   vec3 rayStart = vColor;
   vec3 start = GetFrontPosition(rayStart);
@@ -253,14 +256,7 @@ void main() {
 export const meshDepthPickFragmentShader = `#version 300 es
 precision highp float;
 out vec4 fragColor;
-
-vec4 packDepth(float d) {
-  d = clamp(d, 0.0, 1.0);
-  vec3 enc = fract(vec3(1.0, 255.0, 65025.0) * d);
-  enc -= enc.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
-  return vec4(enc, 1.0);
-}
-
+${packDepthGlsl}
 void main() {
   vec4 packed = packDepth(gl_FragCoord.z);
   // alpha=0.5 signals "mesh" hit (volume uses alpha=1.0)

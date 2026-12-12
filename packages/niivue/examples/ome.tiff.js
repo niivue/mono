@@ -12,7 +12,11 @@ import NiiVue, {
   tiffIsTiled,
   tiffVolumesFrom,
 } from '../src/index.ts'
-import { backendFromUrl, isAntiAlias } from './displayControls.js'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  isAntiAlias,
+} from './displayControls.js'
 import { omeXml, phantomChannels, writeTiff } from './ome.tiff.write.js'
 
 // OME-TIFF is the third of the microscopy containers this package reads (see
@@ -92,9 +96,10 @@ const nv1 = new NiiVue({
 })
 window.nv1 = nv1
 webgpuCheck.checked = nv1.backend === 'webgpu'
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: document.getElementById('colorBtn'),
+})
 secondaryDrag.onchange = () => {
   nv1.secondaryDragMode = Number(secondaryDrag.value)
 }
@@ -103,12 +108,6 @@ clipCheck.onchange = () => {
 }
 nearestCheck.onchange = () => {
   nv1.volumeIsNearestInterpolation = nearestCheck.checked
-}
-document.getElementById('colorBtn').oninput = function () {
-  const [r, g, b] = [1, 3, 5].map(
-    (i) => parseInt(this.value.slice(i, i + 2), 16) / 255,
-  )
-  nv1.backgroundColor = [r, g, b, 1]
 }
 // max keeps each pixel's brightest channel; additive sums them.
 function applyBlend() {

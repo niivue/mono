@@ -3,6 +3,7 @@
 // one fused pass (blendFused); more accumulate per overlay. Mirrored by
 // gl/blendOverlays.ts; same math as the CPU blendOverlayData.
 import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
 
 // Six f32 per voxel of blend accumulator (see blendAccumShaderCode)
 const BLEND_BYTES_PER_VOXEL = 24
@@ -38,12 +39,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let a = rgba.a * weight;
     if (a <= 0.0) { return; }
     let k = (gid.x + gid.y * dims.x + gid.z * dims.x * dims.y) * 6u;
-    if (COLOR_BLEND == 3u) {
+    if (COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}u) {
         accum[k] = max(accum[k], rgba.r * a);
         accum[k + 1u] = max(accum[k + 1u], rgba.g * a);
         accum[k + 2u] = max(accum[k + 2u], rgba.b * a);
     } else {
-        let keep = select(1.0, 1.0 - a, COLOR_BLEND == 2u);
+        let keep = select(1.0, 1.0 - a, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u);
         accum[k] = accum[k] * keep + rgba.r * a;
         accum[k + 1u] = accum[k + 1u] * keep + rgba.g * a;
         accum[k + 2u] = accum[k + 2u] * keep + rgba.b * a;
@@ -55,6 +56,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }
 `
 
+const blendResolveWgsl = `
+fn resolveBlend(p: vec3f, sum: f32, m: f32, u: f32) -> vec4f {
+    if (sum <= 0.0) { return vec4f(0.0); }
+    let a = select(select(m, min(sum, 1.0), ALPHA_BLEND == ${SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE}u), u, ALPHA_BLEND == ${SHADER_CONSTANTS.OVERLAY_ALPHA_UNION}u);
+    let norm = select(select(a, sum, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN}u), u, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u);
+    return vec4f(clamp(p / norm, vec3f(0.0), vec3f(1.0)), a);
+}
+`
+
 const blendNormShaderCode = `
 override ALPHA_BLEND: u32 = 0u;
 override COLOR_BLEND: u32 = 0u;
@@ -62,24 +72,18 @@ struct Slab { z0: u32, zCount: u32 }
 @group(0) @binding(0) var<storage, read_write> accum: array<f32>;
 @group(0) @binding(1) var<uniform> slab: Slab;
 @group(1) @binding(0) var output: texture_storage_3d<rgba8unorm, write>;
-
+${blendResolveWgsl}
 @compute @workgroup_size(8, 8, 4)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
     let dims = textureDimensions(output);
     if (gid.x >= dims.x || gid.y >= dims.y || gid.z >= slab.zCount) { return; }
     let pos = vec3i(vec3u(gid.xy, gid.z + slab.z0));
     let k = (gid.x + gid.y * dims.x + gid.z * dims.x * dims.y) * 6u;
-    let sum = accum[k + 3u];
-    if (sum <= 0.0) {
-        textureStore(output, pos, vec4f(0.0));
-        return;
-    }
-    let m = accum[k + 4u];
-    let u = accum[k + 5u];
-    let a = select(select(m, min(sum, 1.0), ALPHA_BLEND == 1u), u, ALPHA_BLEND == 2u);
-    let norm = select(select(a, sum, COLOR_BLEND == 1u), u, COLOR_BLEND == 2u);
-    let rgb = clamp(vec3f(accum[k], accum[k + 1u], accum[k + 2u]) / norm, vec3f(0.0), vec3f(1.0));
-    textureStore(output, pos, vec4f(rgb, a));
+    textureStore(
+      output,
+      pos,
+      resolveBlend(vec3f(accum[k], accum[k + 1u], accum[k + 2u]), accum[k + 3u], accum[k + 4u], accum[k + 5u]),
+    );
 }
 `
 
@@ -239,13 +243,14 @@ struct Params { w: array<vec4f, 2>, count: u32 }
 ${Array.from({ length: FUSED_MAX }, (_, k) => `@group(0) @binding(${k + 2}) var o${k}: texture_3d<f32>;`).join('\n')}
 var<private> P: vec3f;
 var<private> S: vec3f; // alpha sum, max, union
+${blendResolveWgsl}
 fn add(c: vec4f, w: f32) {
     let a = c.a * w;
     if (a <= 0.0) { return; }
-    if (COLOR_BLEND == 3u) {
+    if (COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}u) {
         P = max(P, c.rgb * a);
     } else {
-        P = P * select(1.0, 1.0 - a, COLOR_BLEND == 2u) + c.rgb * a;
+        P = P * select(1.0, 1.0 - a, COLOR_BLEND == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER}u) + c.rgb * a;
     }
     S = vec3f(S.x + a, max(S.y, a), S.z + a - S.z * a);
 }
@@ -257,14 +262,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     P = vec3f(0.0);
     S = vec3f(0.0);
 ${Array.from({ length: FUSED_MAX }, (_, k) => `    if (p.count > ${k}u) { add(textureLoad(o${k}, v, 0), p.w[${k >> 2}][${k & 3}]); }`).join('\n')}
-    let sum = S.x;
-    if (sum <= 0.0) {
-        textureStore(output, v, vec4f(0.0));
-        return;
-    }
-    let a = select(select(S.y, min(sum, 1.0), ALPHA_BLEND == 1u), S.z, ALPHA_BLEND == 2u);
-    let norm = select(select(a, sum, COLOR_BLEND == 1u), S.z, COLOR_BLEND == 2u);
-    textureStore(output, v, vec4f(clamp(P / norm, vec3f(0.0), vec3f(1.0)), a));
+    textureStore(output, v, resolveBlend(P, S.x, S.y, S.z));
 }
 `
 

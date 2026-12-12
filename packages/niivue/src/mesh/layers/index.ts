@@ -1,6 +1,7 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import { meshReaderModules } from '@/mesh/readers/_registry'
+import { packColor, packRGBA8 } from '@/mesh/vertexFormat'
 import { COLORMAP_TYPE, NiiDataType } from '@/NVConstants'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -16,16 +17,9 @@ import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
 import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
+import type { LayerReadResult } from './types'
 
 // --- Layer readers ---
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-  colormapType?: number
-  isTransparentBelowCalMin?: boolean
-}
 
 type LayerReader = {
   extensions?: string[]
@@ -319,12 +313,7 @@ export function compositeLayers(
   if (perVertexColors) {
     target.set(perVertexColors)
   } else {
-    const packed =
-      (Math.round(color[3] * 255) << 24) |
-      (Math.round(color[2] * 255) << 16) |
-      (Math.round(color[1] * 255) << 8) |
-      Math.round(color[0] * 255)
-    target.fill(packed)
+    target.fill(packColor(color))
   }
 
   for (const layer of layers) {
@@ -461,7 +450,7 @@ export function compositeLayers(
       }
       da = Math.max(da, Math.round(la * 255))
 
-      target[i] = (da << 24) | (db << 16) | (dg << 8) | dr
+      target[i] = packRGBA8(dr, dg, db, da)
     }
   }
 }

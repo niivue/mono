@@ -24,7 +24,7 @@ http://127.0.0.1:8087/range.html?source=omezarr&level=0
 - `range.html`: the demo UI and HUD.
 - `src/range.ts`: client chunk orchestration, fetch accounting, OME-Zarr
   metadata parsing, and `chunkSource` implementations.
-- `scripts/generate-range-poc-fixture.ts`: generates the synthetic single-file
+- `packages/dev-images/scripts/generate-range-poc-fixture.ts`: generates the synthetic single-file
   shard fixture.
 - `public/range-poc/synthetic-volume.{json,bin}`: generated fixture assets.
 - `apps/iiif-volumetric-server/src/server.ts`: exposes OME-Zarr fixtures at

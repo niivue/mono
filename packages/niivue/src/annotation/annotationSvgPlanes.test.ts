@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import NiiVue, { SLICE_TYPE } from '@/index'
+import { makeSquareAnnotation } from '@/testing/annotationFixtures'
 
 // The controller wiring of `nv.annotationsToSVG()`, which picks the plane(s)
 // to export; the serializer itself is tested in annotationSvg.test.ts. In a
@@ -11,32 +12,15 @@ import NiiVue, { SLICE_TYPE } from '@/index'
 /** An instance holding one square annotation on each of the three planes. */
 function threePlanes(): NiiVue {
   const nv = new NiiVue({ backend: 'webgl2' })
-  const square = (id: string, sliceType: number) => ({
-    id,
-    label: 1,
-    group: 'g',
-    sliceType,
-    slicePosition: 0,
-    polygons: [
-      {
-        outer: [
-          { x: 0, y: 0 },
-          { x: 10, y: 0 },
-          { x: 10, y: 10 },
-          { x: 0, y: 10 },
-        ],
-        holes: [],
-      },
-    ],
-    style: {
-      fillColor: [1, 0, 0, 0.3] as [number, number, number, number],
-      strokeColor: [1, 0, 0, 1] as [number, number, number, number],
-      strokeWidth: 2,
-    },
-  })
-  nv.addAnnotation(square('ax', SLICE_TYPE.AXIAL))
-  nv.addAnnotation(square('co', SLICE_TYPE.CORONAL))
-  nv.addAnnotation(square('sa', SLICE_TYPE.SAGITTAL))
+  nv.addAnnotation(
+    makeSquareAnnotation('ax', 0, 10, { sliceType: SLICE_TYPE.AXIAL }),
+  )
+  nv.addAnnotation(
+    makeSquareAnnotation('co', 0, 10, { sliceType: SLICE_TYPE.CORONAL }),
+  )
+  nv.addAnnotation(
+    makeSquareAnnotation('sa', 0, 10, { sliceType: SLICE_TYPE.SAGITTAL }),
+  )
   return nv
 }
 

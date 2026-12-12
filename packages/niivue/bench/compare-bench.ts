@@ -3,32 +3,67 @@
  *
  * Usage: bun run bench/compare-bench.ts <base.json> <head.json> [flags]
  *
- *   --warn-pct=<n>   Mark scenarios as WARN when head is >n% slower (default 10).
- *   --fail-pct=<n>   Exit non-zero when head is >n% slower (default 25).
- *   --noise-ms=<n>   Sub-clock-resolution floor in ms (default 0.5). Scenarios
- *                    where both base and head are below this are forced to OK
- *                    so 0.1->0.2ms doesn't read as +100%.
- *   --out=<path>     Also write the markdown report to <path>.
+ *   --metric=median|mean  Statistic to compare (default median).
+ *   --warn-pct=<n>        Mark scenarios WARN when head is >n% slower (default 10).
+ *   --fail-pct=<n>        Exit non-zero when head is >n% slower (default 25).
+ *   --noise-ms=<n>        Sub-clock-resolution floor in ms (default 0.5).
+ *   --out=<path>          Also write the markdown report to <path>.
  *
- * Compares wall-time median (`stats.median`) for each renderer and compute
- * scenario matched by name. Scenarios that exist in only one side are
- * reported as MISSING and ignored for the pass/fail gate.
+ * Compares renderer and compute scenarios for the pass/fail gate, and appends
+ * tile-sweep, mesh-sweep, tract, and bundle-size tables when present.
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
 
+type Metric = 'median' | 'mean'
+type Status = 'OK' | 'WARN' | 'FAIL' | 'FASTER' | 'MISSING'
+
 interface Stats {
-  median: number
+  median?: number
+  mean?: number
 }
 interface Scenario {
   name: string
+  dataSize?: string | number
   stats?: Stats
+}
+interface TileSweepRow {
+  tiles: number
+  stats?: Stats
+}
+interface MeshSweepRow {
+  size: number
+  count: number
+  stats?: Stats
+}
+interface TractRow {
+  nStreamlines: number
+  stats?: Stats
+}
+interface BundleEntry {
+  name: string
+  minKB?: number
+  gzipKB?: number
 }
 interface BenchJson {
   schema?: string
-  env?: { gpu?: { vendor?: string; architecture?: string } }
+  reason?: string
+  env?: { label?: string; gpu?: { vendor?: string; architecture?: string } }
   renderer?: Scenario[]
   compute?: Scenario[]
+  sweeps?: {
+    tile?: { slope?: number; intercept?: number; rows?: TileSweepRow[] }
+    mesh?: MeshSweepRow[]
+  }
+  tract?: TractRow[]
+  bundleSizes?: { entries?: BundleEntry[] }
+}
+interface Row {
+  name: string
+  base: number | null
+  head: number | null
+  pct: number | null
+  status: Status
 }
 
 function parseFlag(name: string, fallback: number): number {
@@ -51,11 +86,17 @@ const positional = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const [basePath, headPath] = positional
 if (!basePath || !headPath) {
   console.error(
-    'usage: bun run compare-bench <base.json> <head.json> [--warn-pct=N] [--fail-pct=N] [--out=PATH]',
+    'usage: bun run compare-bench <base.json> <head.json> [--metric=median|mean] [--warn-pct=N] [--fail-pct=N] [--out=PATH]',
   )
   process.exit(2)
 }
 
+const metricRaw = parseStrFlag('metric') ?? 'median'
+if (metricRaw !== 'median' && metricRaw !== 'mean') {
+  console.error('bad value for --metric (expected median or mean)')
+  process.exit(2)
+}
+const metric: Metric = metricRaw
 const warnPct = parseFlag('warn-pct', 10)
 const failPct = parseFlag('fail-pct', 25)
 const noiseMs = parseFlag('noise-ms', 0.5)
@@ -64,11 +105,14 @@ const outPath = parseStrFlag('out')
 const base: BenchJson = JSON.parse(await readFile(basePath, 'utf8'))
 const head: BenchJson = JSON.parse(await readFile(headPath, 'utf8'))
 
-// Either side may be a sentinel:
-//   * base: main predates the perf gate (bootstrap case).
-//   * head: bench failed in the CI environment (SwiftShader bug etc.).
-// In both cases, post an advisory comment and exit cleanly so the PR
-// isn't blocked by infrastructure issues unrelated to the change itself.
+const fmtMs = (v: number | null | undefined): string =>
+  v == null ? '—' : v.toFixed(3)
+const fmtPct = (v: number | null): string =>
+  v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+const relPct = (b: number | undefined, h: number | undefined): number | null =>
+  b == null || h == null || b === 0 ? null : ((h - b) / b) * 100
+
+// Either side may be a CI sentinel (bootstrap base or SwiftShader head failure).
 const SCHEMA = 'niivue-benchmark-v1'
 const baseMissing = base.schema !== SCHEMA
 const headMissing = head.schema !== SCHEMA
@@ -89,9 +133,7 @@ if (baseMissing || headMissing) {
         'SwiftShader/WebGPU environment issue rather than a PR-specific ' +
         'regression. Reporting base (`main`) numbers only.',
     )
-    reasonLines.push(
-      `Reason recorded: \`${(head as { reason?: string }).reason ?? 'unknown'}\``,
-    )
+    reasonLines.push(`Reason recorded: \`${head.reason ?? 'unknown'}\``)
   } else {
     reasonLines.push(
       'No baseline available on `main` yet — looks like this is the first ' +
@@ -104,8 +146,7 @@ if (baseMissing || headMissing) {
   const rows: string[] = [`| Scenario | ${usableLabel} (ms) |`, '|---|---:|']
   if (!(headMissing && baseMissing)) {
     for (const s of [...(usable.renderer ?? []), ...(usable.compute ?? [])]) {
-      const m = s.stats?.median
-      rows.push(`| ${s.name} | ${m == null ? '—' : m.toFixed(3)} |`)
+      rows.push(`| ${s.name} | ${fmtMs(s.stats?.[metric])} |`)
     }
   }
 
@@ -129,77 +170,57 @@ if (baseMissing || headMissing) {
   process.exit(0)
 }
 
-type Status = 'OK' | 'WARN' | 'FAIL' | 'FASTER' | 'MISSING'
-interface Row {
-  name: string
-  base: number | null
-  head: number | null
-  pct: number | null
-  status: Status
-}
-
-function compareGroup(
-  baseList: Scenario[] | undefined,
-  headList: Scenario[] | undefined,
-): Row[] {
-  const baseMap = new Map((baseList ?? []).map((s) => [s.name, s]))
-  const headMap = new Map((headList ?? []).map((s) => [s.name, s]))
-  const names = new Set([...baseMap.keys(), ...headMap.keys()])
-  const rows: Row[] = []
-  for (const name of names) {
-    const b = baseMap.get(name)?.stats?.median ?? null
-    const h = headMap.get(name)?.stats?.median ?? null
-    if (b == null || h == null) {
-      rows.push({ name, base: b, head: h, pct: null, status: 'MISSING' })
-      continue
-    }
-    if (b === 0) {
-      rows.push({
-        name,
-        base: b,
-        head: h,
-        pct: null,
-        status: h === 0 ? 'OK' : 'WARN',
-      })
-      continue
-    }
-    const pct = ((h - b) / b) * 100
-    let status: Status = 'OK'
-    // Below the noise floor a 0.1->0.2ms swing reads as +100% but means
-    // nothing — clock resolution dominates. Classify as OK in that case
-    // but still display the percent so it's auditable.
-    const belowNoise = b < noiseMs && h < noiseMs
-    if (!belowNoise) {
-      if (pct >= failPct) status = 'FAIL'
-      else if (pct >= warnPct) status = 'WARN'
-      else if (pct <= -warnPct) status = 'FASTER'
-    }
-    rows.push({ name, base: b, head: h, pct, status })
+function classify(
+  b: number | null,
+  h: number | null,
+): Pick<Row, 'pct' | 'status'> {
+  if (b == null || h == null) return { pct: null, status: 'MISSING' }
+  if (b === 0) return { pct: null, status: h === 0 ? 'OK' : 'WARN' }
+  const pct = ((h - b) / b) * 100
+  let status: Status = 'OK'
+  // Below the noise floor clock resolution dominates; keep pct auditable.
+  if (!(b < noiseMs && h < noiseMs)) {
+    if (pct >= failPct) status = 'FAIL'
+    else if (pct >= warnPct) status = 'WARN'
+    else if (pct <= -warnPct) status = 'FASTER'
   }
-  rows.sort((a, b) => a.name.localeCompare(b.name))
-  return rows
+  return { pct, status }
 }
 
-const rendererRows = compareGroup(base.renderer, head.renderer)
-const computeRows = compareGroup(base.compute, head.compute)
-
-function fmtMs(v: number | null): string {
-  return v == null ? '—' : v.toFixed(3)
+function compareEntries<T extends { stats?: Stats }>(
+  baseList: T[] | undefined,
+  headList: T[] | undefined,
+  keyOf: (item: T) => string,
+  sortKeys?: (a: string, b: string) => number,
+): Row[] {
+  const baseMap = new Map((baseList ?? []).map((s) => [keyOf(s), s]))
+  const headMap = new Map((headList ?? []).map((s) => [keyOf(s), s]))
+  const names = [...new Set([...baseMap.keys(), ...headMap.keys()])].sort(
+    sortKeys ?? ((a, b) => a.localeCompare(b)),
+  )
+  return names.map((name) => {
+    const b = baseMap.get(name)?.stats?.[metric] ?? null
+    const h = headMap.get(name)?.stats?.[metric] ?? null
+    return { name, base: b, head: h, ...classify(b, h) }
+  })
 }
-function fmtPct(v: number | null): string {
-  if (v == null) return '—'
-  const sign = v > 0 ? '+' : ''
-  return `${sign}${v.toFixed(1)}%`
-}
 
-function renderTable(title: string, rows: Row[]): string {
+const baseLabel = base.env?.label || 'Base'
+const headLabel = head.env?.label || 'Head'
+
+function renderTable(
+  title: string,
+  rows: Row[],
+  colLabel = 'Scenario',
+  preamble = '',
+): string {
   if (rows.length === 0) return ''
-  const lines: string[] = [
-    `### ${title}`,
-    '',
-    '| Scenario | Base (ms) | Head (ms) | Δ | Status |',
+  const lines: string[] = [`### ${title}`, '']
+  if (preamble) lines.push(preamble, '')
+  lines.push(
+    `| ${colLabel} | ${baseLabel} (ms) | ${headLabel} (ms) | Δ | Status |`,
     '|---|---:|---:|---:|---|',
-  ]
+  )
   for (const r of rows) {
     lines.push(
       `| ${r.name} | ${fmtMs(r.base)} | ${fmtMs(r.head)} | ${fmtPct(r.pct)} | ${r.status} |`,
@@ -209,24 +230,74 @@ function renderTable(title: string, rows: Row[]): string {
   return lines.join('\n')
 }
 
-const allRows = [...rendererRows, ...computeRows]
-const counts = {
+function renderBundles(): string {
+  const bb = base.bundleSizes?.entries
+  const hb = head.bundleSizes?.entries
+  if (!bb?.length && !hb?.length) return ''
+  const bMap = new Map((bb ?? []).map((e) => [e.name, e]))
+  const hMap = new Map((hb ?? []).map((e) => [e.name, e]))
+  const names = [...new Set([...bMap.keys(), ...hMap.keys()])]
+  const lines = [
+    '### Bundle sizes',
+    '',
+    `| Entry | ${baseLabel} min KB | ${headLabel} min KB | Δ | ${baseLabel} gzip KB | ${headLabel} gzip KB | Δ |`,
+    '|---|---:|---:|---:|---:|---:|---:|',
+  ]
+  for (const name of names) {
+    const b = bMap.get(name)
+    const h = hMap.get(name)
+    lines.push(
+      `| \`${name}\` | ${fmtMs(b?.minKB)} | ${fmtMs(h?.minKB)} | ${fmtPct(relPct(b?.minKB, h?.minKB))} | ` +
+        `${fmtMs(b?.gzipKB)} | ${fmtMs(h?.gzipKB)} | ${fmtPct(relPct(b?.gzipKB, h?.gzipKB))} |`,
+    )
+  }
+  lines.push('')
+  return lines.join('\n')
+}
+
+const rendererRows = compareEntries(base.renderer, head.renderer, (s) => s.name)
+const computeRows = compareEntries(base.compute, head.compute, (s) =>
+  s.dataSize !== undefined ? `${s.name} (${s.dataSize})` : s.name,
+)
+const tileRows = compareEntries(
+  base.sweeps?.tile?.rows,
+  head.sweeps?.tile?.rows,
+  (r) => String(r.tiles),
+  (a, b) => Number(a) - Number(b),
+)
+const meshRows = compareEntries(
+  base.sweeps?.mesh,
+  head.sweeps?.mesh,
+  (r) => `${r.size} verts x ${r.count}`,
+)
+const tractRows = compareEntries(
+  base.tract,
+  head.tract,
+  (r) => r.nStreamlines.toLocaleString(),
+  (a, b) => Number(a.replaceAll(',', '')) - Number(b.replaceAll(',', '')),
+)
+
+const counts: Record<Status, number> = {
   OK: 0,
   WARN: 0,
   FAIL: 0,
   FASTER: 0,
   MISSING: 0,
-} as Record<Status, number>
-for (const r of allRows) counts[r.status]++
+}
+for (const r of [...rendererRows, ...computeRows]) counts[r.status]++
 
 const baseGpu = base.env?.gpu
 const headGpu = head.env?.gpu
+const tilePreamble =
+  tileRows.length > 0
+    ? `Linear fit (slope ms/tile, intercept ms): ${baseLabel}=${fmtMs(base.sweeps?.tile?.slope)}/${fmtMs(base.sweeps?.tile?.intercept)}, ${headLabel}=${fmtMs(head.sweeps?.tile?.slope)}/${fmtMs(head.sweeps?.tile?.intercept)}`
+    : ''
 
 const md = [
   '## NiiVue Benchmark Comparison',
   '',
   `Threshold: warn ≥${warnPct}% slower, fail ≥${failPct}% slower, ` +
-    `noise floor ${noiseMs}ms. Comparing wall-time median (\`stats.median\`).`,
+    `noise floor ${noiseMs}ms. Comparing wall-time ${metric} (\`stats.${metric}\`).`,
   '',
   `Base GPU: \`${baseGpu?.vendor ?? '?'} / ${baseGpu?.architecture ?? '?'}\``,
   `Head GPU: \`${headGpu?.vendor ?? '?'} / ${headGpu?.architecture ?? '?'}\``,
@@ -235,7 +306,13 @@ const md = [
   '',
   renderTable('Renderer scenarios', rendererRows),
   renderTable('Compute scenarios', computeRows),
-].join('\n')
+  renderTable('Tile-count sweep', tileRows, 'Tiles', tilePreamble),
+  renderTable('Mesh-size sweep', meshRows, 'Mesh'),
+  renderTable('Tract regeneration', tractRows, 'Streamlines'),
+  renderBundles(),
+]
+  .filter((s, i, arr) => !(s === '' && arr[i - 1] === ''))
+  .join('\n')
 
 console.log(md)
 if (outPath) await writeFile(outPath, md, 'utf8')

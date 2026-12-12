@@ -89,33 +89,12 @@ fn vertex_main(@builtin(vertex_index) vIdx: u32) -> VertexOutput {
     return out;
 }
 
-// Display gamma for intensity-derived colour. Alpha is never touched, so
-// occlusion and thresholding are unchanged; e = 1 is an exact no-op.
-fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3f(0.0)), vec3f(e));
-}
-
 // Overlay alpha of the voxel holding pos. The outline classifies whole voxels:
 // interpolated alpha reaches 1.0 only between supra-threshold voxel centres,
 // which is a zero-width line for a cluster one voxel wide.
 fn overlayVoxelAlpha(pos: vec3f) -> f32 {
     let dims = vec3i(textureDimensions(overlay, 0));
     return textureLoad(overlay, clamp(vec3i(pos * vec3f(dims)), vec3i(0), dims - 1), 0).a;
-}
-
-// PAQD easing function — piecewise linear alpha from primary probability.
-fn paqdEaseAlpha(alpha: f32, pu: vec4f) -> f32 {
-    let t0 = pu[0];
-    let t1 = 0.5 * (pu[0] + pu[1]);
-    let t2 = pu[1];
-    let y0 = 0.0;
-    let y1 = abs(pu[2]);
-    let y2 = abs(pu[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
 }
 
 @fragment

@@ -1,8 +1,37 @@
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
+
 // Shared WGSL snippets for volume ray-casting shaders (render + depth pick).
 // Single source of truth for structs, bindings, vertex shader, and fragment helpers.
 
+export const paqdEaseAlphaWgsl = /* wgsl */ `
+// PAQD easing: piecewise-linear alpha from the primary label's probability,
+// with volumePaqdUniforms as [t0, t1, y1, y2]. Shared across render, depth
+// pick, and 2D slice shaders. Mirrors paqdEaseAlpha in gl/volumeShaderLib.ts.
+fn paqdEaseAlpha(alpha: f32, u: vec4f) -> f32 {
+    let t0 = u[0];
+    let t1 = 0.5 * (u[0] + u[1]);
+    let t2 = u[1];
+    let y0 = 0.0;
+    let y1 = abs(u[2]);
+    let y2 = abs(u[3]);
+    if (alpha <= t0) { return y0; }
+    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
+    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
+    return y2;
+}
+`
+
+export const applyGammaWgsl = /* wgsl */ `
+// Display gamma on a classified colour. Alpha is untouched so occlusion and
+// thresholding stay invariant; e = 1 is an exact no-op.
+fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
+    if (e == 1.0) { return rgb; }
+    return pow(max(rgb, vec3f(0.0)), vec3f(e));
+}
+`
+
 export const volumeShaderPreamble = /* wgsl */ `
-const MAX_CLIP_PLANES: i32 = 6;
+const MAX_CLIP_PLANES: i32 = ${SHADER_CONSTANTS.MAX_CLIP_PLANES};
 
 struct Params {
     mvpMtx: mat4x4<f32>,
@@ -18,7 +47,7 @@ struct Params {
     // 0.0 for normal base/non-chunked draws. (Formerly the unused numPaqd.)
     overlayLayerMode: f32,
     clipPlaneColor: vec4f,
-    clipPlanes: array<vec4f, 6>,
+    clipPlanes: array<vec4f, ${SHADER_CONSTANTS.MAX_CLIP_PLANES}>,
     paqdUniforms: vec4f,
     earlyTermination: f32,
     // 1.0 to clip the overlay/PAQD/drawing passes with the base (else they ignore
@@ -128,8 +157,8 @@ struct Params {
 // Volume render modes, mirroring VOLUME_RENDER_MODE in NVConstants.ts.
 // renderMode is an f32, so always compare by proximity: a \`> 0.5\` test reads
 // SLICES as MAXIMUM.
-const RENDER_MODE_MAXIMUM: f32 = 1.0;
-const RENDER_MODE_SLICES: f32 = 2.0;
+const RENDER_MODE_MAXIMUM: f32 = ${SHADER_CONSTANTS.RENDER_MODE_MAXIMUM}.0;
+const RENDER_MODE_SLICES: f32 = ${SHADER_CONSTANTS.RENDER_MODE_SLICES}.0;
 
 fn isRenderMode(mode: f32) -> bool {
     return abs(params.renderMode - mode) < 0.5;
@@ -153,23 +182,7 @@ fn alphaClipDark() -> bool {
     return params.dataSizeTexFrac.w > 0.5;
 }
 
-// PAQD easing: piecewise-linear alpha from the primary label's probability,
-// with volumePaqdUniforms as [t0, t1, y1, y2]. In the preamble because the
-// render and the depth pick both read it: what one draws, the other must pick.
-// Mirrors paqdEaseAlpha in gl/volumeShaderLib.ts and view/planeVisibility.ts.
-fn paqdEaseAlpha(alpha: f32, u: vec4f) -> f32 {
-    let t0 = u[0];
-    let t1 = 0.5 * (u[0] + u[1]);
-    let t2 = u[1];
-    let y0 = 0.0;
-    let y1 = abs(u[2]);
-    let y2 = abs(u[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
+${paqdEaseAlphaWgsl}
 // Remap a sample position from full-volume [0,1] cube space to the local chunk
 // texture's [dataOrigin, dataOrigin+dataSize] region (preserves trilinear halo
 // access at chunk seams). Identity for non-chunked volumes.
@@ -177,16 +190,7 @@ fn chunkTexCoord(samplePos: vec3f) -> vec3f {
     let chunkLocal = (samplePos - params.chunkSubOrigin.xyz) / params.chunkSubSize.xyz;
     return params.dataOriginTexFrac.xyz + chunkLocal * params.dataSizeTexFrac.xyz;
 }
-
-// Display gamma on a classified colour. ALPHA IS DELIBERATELY UNTOUCHED: gamma
-// is a brightness control, and raising alpha with it would change how much each
-// sample occludes what is behind it (the ray would saturate sooner and the image
-// would get flatter, not brighter). e is params.invGamma, already reciprocated
-// on the CPU. Mirrors applyGamma in gl/renderShader.ts -- keep the two in step.
-fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3f(0.0)), vec3f(e));
-}
+${applyGammaWgsl}
 
 // Tricubic B-spline reconstruction in 8 hardware-trilinear fetches
 // (Sigg & Hadwiger, GPU Gems 2 ch. 20; Ruijters & Thevenaz formulation). The

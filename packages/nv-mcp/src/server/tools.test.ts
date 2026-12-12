@@ -1,79 +1,28 @@
 import { describe, expect, it } from 'bun:test'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 
-import type { TabState } from '../protocol'
+import { connect, state, tab } from '../testing/fake-mcp'
 import { type AppSocket, Bridge, NO_APP } from './bridge'
 import { type Extension, reloadNotice } from './context'
-import { buildServer, CORE_SCHEMAS } from './tools'
-
-const state = (extra: Partial<TabState> = {}): TabState => ({
-  volume: 'mni152.nii.gz',
-  crosshair: { mm: [0, 0, 0] },
-  plane: { name: 'off', depth: 2, azimuth: 0, elevation: 0 },
-  ...extra,
-})
+import { CORE_SCHEMAS } from './tools'
 
 /** A tab on the bridge that answers every call by echoing the method and params. */
-function echoTab(
+const echoTab = (
   bridge: Bridge,
   id: string,
   title: string,
   tabState = state(),
-): AppSocket {
-  const socket: AppSocket = {
-    send(text: string) {
-      const request = JSON.parse(text) as {
-        id: number
-        method: string
-        params: Record<string, unknown>
-      }
-      const result =
-        request.method === 'screenshot'
-          ? {
-              data: 'iVBORw0KGgo=',
-              mimeType: 'image/png',
-              width: 12,
-              height: 8,
-            }
-          : {
-              method: request.method,
-              params: request.params,
-              description: 'somewhere',
-            }
-      queueMicrotask(() =>
-        bridge.receive(
-          socket,
-          JSON.stringify({
-            id: request.id,
-            result,
-            state: tabState,
-            tab: { title, url: 'http://x' },
-          }),
-        ),
-      )
-    },
-  }
-  bridge.attach(socket)
-  bridge.receive(
-    socket,
-    JSON.stringify({ hello: { id, title, url: 'http://x', state: tabState } }),
+): AppSocket =>
+  tab(
+    bridge,
+    id,
+    title,
+    (method, params) =>
+      method === 'screenshot'
+        ? { data: 'iVBORw0KGgo=', mimeType: 'image/png', width: 12, height: 8 }
+        : { method, params, description: 'somewhere' },
+    tabState,
   )
-  return socket
-}
-
-async function connect(
-  bridge: Bridge,
-  extensions: Extension[] = [],
-  pageUrl?: string,
-) {
-  const server = buildServer({ bridge, extensions, pageUrl })
-  const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()
-  await server.connect(serverEnd)
-  const client = new Client({ name: 'test', version: '0' })
-  await client.connect(clientEnd)
-  return client
-}
 
 const text = (reply: Awaited<ReturnType<Client['callTool']>>): string =>
   (reply.content as Array<{ type: string; text?: string }>)

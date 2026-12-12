@@ -5,6 +5,8 @@
 // and compact for typical segmentations. The SVG is sized in voxels (viewBox =
 // slice width x height) so it registers with the slice grid in any viewer.
 
+import { IN_PLANE_AXES } from '@/NVConstants'
+
 export interface DrawingSliceToSVGParams {
   bitmap: Uint8Array
   /** NIfTI-style [ndim, dimX, dimY, dimZ] (RAS-resampled drawing dims). */
@@ -20,15 +22,6 @@ export interface DrawingSliceToSVGParams {
   colorForLabel: (label: number) => string | null
 }
 
-// In-plane axes (column, row) for each slice/depth axis, matching the drawing
-// tools' convention (sliceTypeDim): axial fixes z -> plane (x,y); coronal fixes
-// y -> plane (x,z); sagittal fixes x -> plane (y,z).
-function planeAxes(sliceAxis: number): [number, number] {
-  if (sliceAxis === 2) return [0, 1] // axial: x, y
-  if (sliceAxis === 1) return [0, 2] // coronal: x, z
-  return [1, 2] // sagittal: y, z
-}
-
 /**
  * Serialize one slice of a drawing bitmap to an SVG string. Returns an empty-body
  * SVG (still valid) when the slice has no painted voxels or the index is out of
@@ -40,7 +33,7 @@ export function drawingSliceToSVG(params: DrawingSliceToSVGParams): string {
   const dimY = dims[2]
   const dimZ = dims[3]
   const dimOf = [dimX, dimY, dimZ]
-  const [aCol, aRow] = planeAxes(sliceAxis)
+  const [aCol, aRow] = IN_PLANE_AXES[2 - sliceAxis] ?? IN_PLANE_AXES[2]
   const width = dimOf[aCol]
   const height = dimOf[aRow]
   const depthDim = dimOf[sliceAxis]

@@ -7,33 +7,6 @@
     <title>NiiVue - Drawing on exploded blocks (2D + 3D)</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
-    <style>
-      #help {
-        font: 12px/1.5 system-ui, sans-serif;
-        padding: 4px 8px;
-        opacity: 0.85;
-      }
-      #help b { font-weight: 600; }
-      /* Contextual "what to do now" line: reflects the active tool + view. */
-      #hint {
-        font: 13px/1.4 system-ui, sans-serif;
-        padding: 5px 8px;
-        background: #16324a;
-        color: #d6ecff;
-      }
-      #hint b { font-weight: 700; color: #ffffff; }
-      #hint .warn { color: #ffd479; }
-      header label { white-space: nowrap; }
-      /* Swatch of the active pen/fill/wand/vector color. */
-      #colorSwatch {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        border: 1px solid #999;
-        border-radius: 2px;
-        vertical-align: middle;
-      }
-    </style>
   </head>
   <body>
     <header>
@@ -63,7 +36,7 @@
         <option value="2">Green</option>
         <option value="3">Blue</option>
       </select>
-      <span id="colorSwatch" title="Active color"></span>
+      <span id="colorSwatch" class="nv-swatch" title="Active color"></span>
       &nbsp;
       <label for="wand2dCheck" title="Confine the wand to the clicked 2D slice (default). Off = grow the whole connected 3D structure. A 3D block right-click is always 3D.">2D</label>
       <input type="checkbox" id="wand2dCheck" checked title="Confine the wand to the clicked 2D slice (default). Off = grow the whole connected 3D structure. A 3D block right-click is always 3D." />
@@ -96,8 +69,8 @@
         <option value="webgl2">WebGL2</option>
       </select>
     </header>
-    <div id="hint"></div>
-    <div id="help">
+    <div id="hint" class="nv-hint"></div>
+    <div id="help" class="nv-help">
       Pick a <b>Tool</b>. <b>2D slices:</b> left-drag (Pen/Eraser paint, Fill floods a closed loop, Vector draws a polygon) or click (Magic wand grows an intensity-similar region; <b>2D</b> confines it to the slice).
       &nbsp;|&nbsp;
       <b>3D exploded blocks:</b> right-drag (Pen/Eraser/Vector) or right-click (Fill floods the blob, Wand grows the region) directly on a block. <b>Explode</b> must be on.

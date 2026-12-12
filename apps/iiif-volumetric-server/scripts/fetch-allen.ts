@@ -20,6 +20,11 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import url from 'node:url'
+import {
+  fileExists,
+  formatBytes,
+  runWithConcurrency,
+} from '@niivue/dev-images/s3-fetch'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -75,15 +80,6 @@ function parseArgs(): Options {
   }
 }
 
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
 async function download(src: string, dest: string): Promise<number> {
   const res = await fetch(src)
   if (!res.ok) {
@@ -107,30 +103,6 @@ async function download(src: string, dest: string): Promise<number> {
     throw err
   }
   return bytes.byteLength
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let cursor = 0
-  async function next(): Promise<void> {
-    while (cursor < items.length) {
-      const item = items[cursor++]
-      if (item === undefined) return
-      await worker(item)
-    }
-  }
-  const runners: Array<Promise<void>> = []
-  for (let i = 0; i < Math.min(limit, items.length); i++) runners.push(next())
-  await Promise.all(runners)
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
 // Image names come from a remote sidecar, so treat them as untrusted: a name

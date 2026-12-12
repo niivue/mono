@@ -24,23 +24,15 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
   }) => {
     test.setTimeout(60_000)
     const result: Result = await page.evaluate(`(async () => {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        let adapter = null
-        try {
-          adapter = await navigator.gpu.requestAdapter()
-        } catch (e) {
-          return { skip: 'requestAdapter threw: ' + e }
-        }
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
       const synth = ${syntheticVolume}
       const W = 128
-      const canvas = document.createElement('canvas')
-      canvas.width = W
-      canvas.height = W
-      document.body.appendChild(canvas)
+      const canvas = h.makeCanvas(W, W)
       const nv = new NiiVue({
         backend: '${backend}',
         sliceType: SLICE_TYPE.AXIAL,

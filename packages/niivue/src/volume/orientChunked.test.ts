@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { addColormap } from '@/cmap/NVCmaps'
 import type { NVImage } from '@/NVTypes'
+import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
+import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { Vec3i } from '@/volume/chunking'
 import { chunkVolumeGrid } from '@/volume/chunking'
 import {
@@ -11,11 +13,10 @@ import {
   chunkRGBA,
   coarseFloorKey,
   extractChunkBytes,
-  extractChunkBytesReoriented,
-  isRGBAChunkDatatype,
   volumeSourceKey,
   wholeVolumeTextureKey,
 } from './orientChunked'
+import { extractChunkBytesReoriented } from './reorient'
 
 // Build a row-major source buffer where each voxel's value is a deterministic
 // function of (x, y, z): byteValue = (z * 100 + y * 10 + x) & 0xff.
@@ -382,11 +383,11 @@ describe('extractChunkBytesReoriented matches a byte-wise reference', () => {
 })
 
 describe('chunkRGBA (color chunk → RGBA8)', () => {
-  test('isRGBAChunkDatatype flags 128 and 2304 only', () => {
-    expect(isRGBAChunkDatatype(128)).toBe(true)
-    expect(isRGBAChunkDatatype(2304)).toBe(true)
-    expect(isRGBAChunkDatatype(2)).toBe(false)
-    expect(isRGBAChunkDatatype(16)).toBe(false)
+  test('isRgbaDatatype flags 128 and 2304 only', () => {
+    expect(isRgbaDatatype(128)).toBe(true)
+    expect(isRgbaDatatype(2304)).toBe(true)
+    expect(isRgbaDatatype(2)).toBe(false)
+    expect(isRgbaDatatype(16)).toBe(false)
   })
 
   test('RGB24 expands 3→4 bytes with opaque alpha', () => {
@@ -423,24 +424,8 @@ describe('chunkRGBA (color chunk → RGBA8)', () => {
 })
 
 describe('chunkedDisplayKey', () => {
-  // Only the fields the key reads matter; a structural cast keeps the fixture
-  // small instead of building a full NVImage.
-  function makeVol(overrides: Record<string, unknown> = {}): NVImage {
-    return {
-      colormap: 'gray',
-      colormapNegative: '',
-      isColormapInverted: false,
-      colormapLabel: null,
-      calMin: 0,
-      calMax: 100,
-      calMinNeg: Number.NaN,
-      calMaxNeg: Number.NaN,
-      colormapType: 0,
-      frame4D: 0,
-      hdr: { scl_slope: 1, scl_inter: 0 },
-      ...overrides,
-    } as unknown as NVImage
-  }
+  const makeVol = (overrides: Record<string, unknown> = {}): NVImage =>
+    makeMockVolume({ calMax: 100, ...overrides } as Partial<NVImage>)
 
   test('identical display state produces an identical key', () => {
     expect(chunkedDisplayKey(makeVol())).toBe(chunkedDisplayKey(makeVol()))
@@ -622,24 +607,18 @@ describe('chunkModulationForDesc', () => {
 describe('coarseFloorKey', () => {
   const IMG = new Uint8Array(8)
   const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-  function makeVol(overrides: Record<string, unknown> = {}): NVImage {
-    return {
-      url: '/coarse.nii.gz',
-      name: 'coarse',
-      img: IMG,
-      colormap: 'gray',
-      colormapNegative: '',
-      isColormapInverted: false,
-      colormapLabel: null,
-      calMin: 0,
-      calMax: 100,
-      calMinNeg: Number.NaN,
-      calMaxNeg: Number.NaN,
-      dimsRAS: [3, 2, 2, 2],
-      hdr: { datatypeCode: 2, scl_slope: 1, scl_inter: 0 },
-      ...overrides,
-    } as unknown as NVImage
-  }
+  const makeVol = (overrides: Record<string, unknown> = {}): NVImage =>
+    makeMockVolume(
+      {
+        url: '/coarse.nii.gz',
+        name: 'coarse',
+        img: IMG,
+        calMax: 100,
+        hdr: makeNiftiHeader({ datatypeCode: 2 }),
+        ...overrides,
+      } as Partial<NVImage>,
+      [2, 2, 2],
+    )
   const key = (vol: NVImage, mtx: number[] = IDENTITY) =>
     coarseFloorKey(vol, mtx)
 
@@ -696,22 +675,13 @@ describe('coarseFloorKey', () => {
 describe('wholeVolumeTextureKey', () => {
   // A multi-instance _texCache entry is reused by url/name, so this key is all
   // that tells it a baked texture went stale.
-  function makeVol(overrides: Record<string, unknown> = {}): NVImage {
-    return {
-      colormap: 'gray',
-      colormapNegative: '',
-      isColormapInverted: false,
-      colormapLabel: null,
-      calMin: 0,
+  const makeVol = (overrides: Record<string, unknown> = {}): NVImage =>
+    makeMockVolume({
+      img: undefined,
       calMax: 100,
-      calMinNeg: Number.NaN,
-      calMaxNeg: Number.NaN,
-      colormapType: 0,
-      frame4D: 0,
-      hdr: { datatypeCode: 16, scl_slope: 1, scl_inter: 0 },
+      hdr: makeNiftiHeader({ datatypeCode: 16 }),
       ...overrides,
-    } as unknown as NVImage
-  }
+    } as Partial<NVImage>)
   const mod = {
     weight: new Float32Array(1),
     dims: [1, 1, 1] as [number, number, number],

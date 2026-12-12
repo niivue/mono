@@ -1,10 +1,10 @@
 import { mat4 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
-import { decompress } from '@/codecs/NVGz'
+import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { isPlatformLittleEndian, swapBytesInPlace } from '@/volume/utils'
+import { swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['mgh', 'mgz']
 export const type = 'nii'
@@ -14,17 +14,12 @@ export async function read(
   filename = '',
   _pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
-  // Ensure we have a Uint8Array view for easy byte checks and slicing
-  let raw = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-  // Detect gzip by magic bytes (31, 139)
-  if (raw.length >= 2 && raw[0] === 31 && raw[1] === 139) {
-    try {
-      // decompress already expects a Uint8Array and returns a Uint8Array
-      raw = await decompress(raw)
-    } catch (err) {
-      log.error('Failed to decompress MGZ file.', err)
-      throw err
-    }
+  let raw: Uint8Array
+  try {
+    raw = new Uint8Array(await maybeDecompress(buffer))
+  } catch (err) {
+    log.error('Failed to decompress MGZ file.', err)
+    throw err
   }
   const reader = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   const hdr = new nifti.NIFTI1() as NIFTI1
@@ -149,15 +144,9 @@ export async function read(
   const imgRaw = new Uint8Array(
     raw.subarray(hdr.vox_offset, hdr.vox_offset + expectedBytes),
   )
-  // MGH/MGZ image data is big-endian. Downstream typed-array views read in
-  // platform-native byte order, so on little-endian hosts swap multi-byte
-  // samples (INT16/INT32/FLOAT32) to native order; single-byte UCHAR needs none.
-  // Without this, e.g. an INT32 aseg decodes to garbage (old niivue byte-swapped
-  // in optimizeFreeSurferLabels).
-  if (nBytesPerVoxel > 1 && isPlatformLittleEndian()) {
-    swapBytesInPlace(imgRaw, nBytesPerVoxel)
-  }
-  hdr.littleEndian = isPlatformLittleEndian()
+  // MGH/MGZ image data is big-endian; swap multi-byte samples to host order.
+  hdr.littleEndian = false
+  swapToNativeEndian(hdr, imgRaw.buffer)
   // label detection based on:
   // https://github.com/pwighton/mgz-optimize/blob/main/mgz_optimize.py
   // option 1: detect label by version number

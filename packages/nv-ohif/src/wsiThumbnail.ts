@@ -152,15 +152,25 @@ function rawFrameToDataUrl(raw: Uint8Array, info: RawImageInfo): string | null {
   }
   fctx.putImageData(image, 0, 0)
 
+  if (Math.max(width, height) <= MAX_THUMBNAIL_EDGE)
+    return full.toDataURL('image/png')
+  return thumbnailJpeg(full, width, height) ?? full.toDataURL('image/png')
+}
+
+/** `src` as a JPEG data: URL at most MAX_THUMBNAIL_EDGE on a side. */
+function thumbnailJpeg(
+  src: CanvasImageSource,
+  width: number,
+  height: number,
+): string | null {
   const scale = Math.min(1, MAX_THUMBNAIL_EDGE / Math.max(width, height))
-  if (scale === 1) return full.toDataURL('image/png')
-  const small = document.createElement('canvas')
-  small.width = Math.max(1, Math.round(width * scale))
-  small.height = Math.max(1, Math.round(height * scale))
-  const sctx = small.getContext('2d')
-  if (!sctx) return full.toDataURL('image/png')
-  sctx.drawImage(full, 0, 0, small.width, small.height)
-  return small.toDataURL('image/jpeg', 0.85)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(width * scale))
+  canvas.height = Math.max(1, Math.round(height * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(src, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.85)
 }
 
 // Encode frame bytes as a self-contained `data:` URL (base64) so the caller can
@@ -192,17 +202,7 @@ async function encodedFrameToThumbnailUrl(
     bitmap = await createImageBitmap(
       new Blob([new Uint8Array(frame)], { type: mime }),
     )
-    const scale = Math.min(
-      1,
-      MAX_THUMBNAIL_EDGE / Math.max(bitmap.width, bitmap.height),
-    )
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.85)
+    return thumbnailJpeg(bitmap, bitmap.width, bitmap.height)
   } catch {
     return null
   } finally {

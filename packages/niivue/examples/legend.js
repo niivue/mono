@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 const legendSelect = document.getElementById('legendSelect')
@@ -11,13 +12,10 @@ legendSelect.onchange = async () => {
   await nv1.setVolume(1, { isLegendVisible: v === 'both' || v === 'voxel' })
   await nv1.setMesh(0, { isLegendVisible: v === 'both' || v === 'mesh' })
 }
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
 const nv1 = new NiiVue({ backgroundColor: [0.3, 0.3, 0.5, 1] })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  sliceType,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 nv1.showRender = 1 // SHOW_RENDER.ALWAYS: keep the 3D tile when no legend takes the space

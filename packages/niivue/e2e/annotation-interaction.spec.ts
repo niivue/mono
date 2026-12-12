@@ -12,30 +12,14 @@ import { syntheticVolume } from './syntheticVolume'
 const setup = `
   const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
   const synth = ${syntheticVolume}
-  const c = document.createElement('canvas')
-  c.width = 400; c.height = 400
-  c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:400px'
-  document.body.appendChild(c)
+  const { c, r, ev: rawEv, drag } = window.__e2eHelpers.pointerRig(400, 400)
   const nv = new NiiVue({ backend: 'webgl2', sliceType: SLICE_TYPE.AXIAL })
   await nv.attachToCanvas(c)
   await nv.loadVolumes([{ url: synth() }])
   nv.annotationIsEnabled = true
   nv.annotationTool = 'rectangle'
-
-  c.setPointerCapture = () => {}
-  c.releasePointerCapture = () => {}
-  const r = c.getBoundingClientRect()
-  const ev = (type, x, y, button, shiftKey = false) => c.dispatchEvent(new PointerEvent(type, {
-    pointerId: 1, bubbles: true, cancelable: true,
-    clientX: r.left + x, clientY: r.top + y,
-    button, buttons: 1, pointerType: 'mouse', shiftKey,
-  }))
-  const drag = (pts, shift = false) => {
-    ev('pointerdown', pts[0][0], pts[0][1], 0, shift)
-    for (const p of pts.slice(1)) ev('pointermove', p[0], p[1], -1, shift)
-    const last = pts[pts.length - 1]
-    ev('pointerup', last[0], last[1], 0, shift)
-  }
+  const ev = (type, x, y, button, shiftKey = false) =>
+    rawEv(type, x, y, { button, shiftKey })
 `
 
 test('a rectangle drag creates exactly one annotation', async ({ page }) => {

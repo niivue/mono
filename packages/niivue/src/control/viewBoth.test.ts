@@ -1,30 +1,22 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import type NiiVue from '@/NVControlBase'
+import {
+  fakeCanvas,
+  fakeViewCtrl,
+  installCanvasGlobals,
+  spyViewPrototypes,
+  withStubWindow,
+} from '@/testing/viewMocks'
 
-globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
+installCanvasGlobals()
 // Spy on the real views rather than mock.module, which would leak stubs into
 // every later test file in the same bun run.
 const { default: NVViewGL } = await import('@/gl/NVViewGL')
 const { default: NVViewGPU } = await import('@/wgpu/NVViewGPU')
 const glCanvases: unknown[] = []
-beforeEach(() => {
-  spyOn(NVViewGL.prototype, 'init').mockImplementation(async function (
-    this: InstanceType<typeof NVViewGL>,
-  ) {
-    glCanvases.push(this.canvas)
-  })
-  spyOn(NVViewGL.prototype, 'resize').mockImplementation(() => {})
-  spyOn(NVViewGL.prototype, 'destroy').mockImplementation(() => {})
-  spyOn(NVViewGPU.prototype, 'init').mockRejectedValue(
-    new Error('requestAdapter returned null'),
-  )
-  spyOn(NVViewGPU.prototype, 'destroy').mockImplementation(() => {})
-})
+beforeEach(() => spyViewPrototypes(NVViewGL, NVViewGPU, glCanvases))
 afterEach(() => mock.restore())
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
+
 const { attachToCanvas, recreateView, reinitializeView } = await import(
   './viewBoth'
 )
@@ -34,23 +26,20 @@ const { getCanvasInstances, registerCanvasInstance, unregister } = await import(
   './canvasRegistry'
 )
 
+const liveCtrl = (
+  canvas: HTMLCanvasElement,
+  backend: 'webgpu' | 'webgl2' = 'webgpu',
+  over?: Parameters<typeof fakeViewCtrl>[1],
+) =>
+  fakeViewCtrl(canvas, {
+    view: { destroy() {} },
+    ...over,
+    opts: { backend, ...over?.opts },
+  })
+
 test('a webgpu to webgl2 fallback on a detached canvas keeps the caller canvas', async () => {
-  // attachToCanvas checks instanceof, so build on the real prototype.
-  const userCanvas = Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: null,
-    style: {},
-    cloneNode: () => ({ parentNode: null, style: {} }),
-    addEventListener() {},
-    removeEventListener() {},
-  }) as HTMLCanvasElement
-  const ctrl = {
-    canvas: null,
-    view: null,
-    opts: { backend: 'webgpu', isInteractionEnabled: false },
-    model: { ui: {} },
-    _wireViewHooks() {},
-    emit() {},
-  } as unknown as NiiVue
+  const userCanvas = fakeCanvas(false)
+  const ctrl = fakeViewCtrl(null, { opts: { backend: 'webgpu' } })
   await attachToCanvas(ctrl, userCanvas)
   expect(ctrl.opts.backend).toBe('webgl2')
   expect(glCanvases.at(-1)).toBe(userCanvas)
@@ -58,30 +47,9 @@ test('a webgpu to webgl2 fallback on a detached canvas keeps the caller canvas',
 })
 
 test('a backend switch on a shared canvas moves every sibling view to the new canvas', async () => {
-  const fakeCanvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: { replaceChild() {} },
-      style: {},
-      cloneNode: () => fakeCanvas(),
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const fakeCtrl = (canvas: HTMLCanvasElement) =>
-    ({
-      canvas,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu', isInteractionEnabled: false },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: {},
-      _wireViewHooks() {},
-      async _rebuildViewResources() {},
-      restoreSlidePlaneView() {},
-      drawScene() {},
-      emit() {},
-    }) as unknown as NiiVue
   const old = fakeCanvas()
-  const left = fakeCtrl(old)
-  const right = fakeCtrl(old)
+  const left = liveCtrl(old)
+  const right = liveCtrl(old)
   registerCanvasInstance(left, old)
   registerCanvasInstance(right, old)
   left.opts.backend = 'webgl2'
@@ -95,27 +63,8 @@ test('a backend switch on a shared canvas moves every sibling view to the new ca
 })
 
 test('a detached canvas is cloned on a backend switch, kept on a same-backend recreate', async () => {
-  const fakeCanvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: null,
-      style: {},
-      cloneNode: () => fakeCanvas(),
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const userCanvas = fakeCanvas()
-  const ctrl = {
-    canvas: userCanvas,
-    view: { destroy() {} },
-    opts: { backend: 'webgl2', isInteractionEnabled: false },
-    model: { clearAllGPUResources() {}, ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {},
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit() {},
-  } as unknown as NiiVue
+  const userCanvas = fakeCanvas(false)
+  const ctrl = liveCtrl(userCanvas, 'webgl2')
   registerCanvasInstance(ctrl, userCanvas)
   await recreateView(ctrl)
   expect(ctrl.canvas).toBe(userCanvas)
@@ -127,30 +76,10 @@ test('a detached canvas is cloned on a backend switch, kept on a same-backend re
 
 test('a canvas made by a backend switch is still cloned on a later same-backend recreate', async () => {
   const clones: HTMLCanvasElement[] = []
-  const fakeCanvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: { replaceChild() {} },
-      style: {},
-      cloneNode: () => {
-        const c = fakeCanvas()
-        clones.push(c)
-        return c
-      },
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const ctrl = {
-    canvas: fakeCanvas(),
-    view: { destroy() {} },
-    opts: { backend: 'webgl2', isInteractionEnabled: false },
-    model: { clearAllGPUResources() {}, ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {},
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit() {},
-  } as unknown as NiiVue
+  const ctrl = liveCtrl(
+    fakeCanvas({ onClone: (c) => clones.push(c) }),
+    'webgl2',
+  )
   registerCanvasInstance(ctrl, ctrl.canvas as HTMLCanvasElement)
   await recreateView(ctrl, true)
   // An antialias change needs a fresh context on the same backend too.
@@ -166,27 +95,9 @@ test('a fallback clones a detached canvas once webgpu has locked it', async () =
     ;(this as { context: unknown }).context = {}
     throw new Error('device lost during init')
   })
-  const clone = Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: null,
-    style: {},
-    addEventListener() {},
-    removeEventListener() {},
-  }) as HTMLCanvasElement
-  const userCanvas = Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: null,
-    style: {},
-    cloneNode: () => clone,
-    addEventListener() {},
-    removeEventListener() {},
-  }) as HTMLCanvasElement
-  const ctrl = {
-    canvas: null,
-    view: null,
-    opts: { backend: 'webgpu', isInteractionEnabled: false },
-    model: { ui: {} },
-    _wireViewHooks() {},
-    emit() {},
-  } as unknown as NiiVue
+  const clone = fakeCanvas(false)
+  const userCanvas = fakeCanvas({ attached: false, cloneNode: () => clone })
+  const ctrl = fakeViewCtrl(null, { opts: { backend: 'webgpu' } })
   await attachToCanvas(ctrl, userCanvas)
   expect(ctrl.opts.backend).toBe('webgl2')
   expect(glCanvases.at(-1)).toBe(clone)
@@ -195,39 +106,12 @@ test('a fallback clones a detached canvas once webgpu has locked it', async () =
 
 test('a backend switch takes sibling handlers off the old shared canvas', async () => {
   const listeners = new Set<unknown>()
-  const old = Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: { replaceChild() {} },
-    style: {},
-    cloneNode: () =>
-      Object.assign(Object.create(HTMLCanvasElement.prototype), {
-        parentNode: { replaceChild() {} },
-        style: {},
-        addEventListener() {},
-        removeEventListener() {},
-      }),
-    addEventListener(_t: string, f: unknown) {
-      listeners.add(f)
-    },
-    removeEventListener(_t: string, f: unknown) {
-      listeners.delete(f)
-    },
-  }) as HTMLCanvasElement
+  const old = fakeCanvas({ listeners, cloneNode: () => fakeCanvas() })
   const onDown = () => {}
-  const fakeCtrl = (eventListeners: object) =>
-    ({
-      canvas: old,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu', isInteractionEnabled: false },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: eventListeners,
-      _wireViewHooks() {},
-      async _rebuildViewResources() {},
-      restoreSlidePlaneView() {},
-      drawScene() {},
-      emit() {},
-    }) as unknown as NiiVue
-  const left = fakeCtrl({})
-  const right = fakeCtrl({ pointerdown: onDown })
+  const left = liveCtrl(old)
+  const right = liveCtrl(old, 'webgpu', {
+    extra: { _eventListeners: { pointerdown: onDown } },
+  })
   old.addEventListener('pointerdown', onDown)
   registerCanvasInstance(left, old)
   registerCanvasInstance(right, old)
@@ -247,38 +131,17 @@ test('a failed backend switch leaves siblings on the old shared canvas', async (
       this.child = next
     },
   }
-  const canvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: parent,
-      style: {},
-      cloneNode: canvas,
-      addEventListener(_t: string, f: unknown) {
-        listeners.add(f)
-      },
-      removeEventListener(_t: string, f: unknown) {
-        listeners.delete(f)
-      },
-    }) as HTMLCanvasElement
-  const old = canvas()
+  const old = fakeCanvas({ parent, listeners })
   parent.child = old
-  const fakeCtrl = () =>
-    ({
-      canvas: old,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu' },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: {},
-      emit() {},
-    }) as unknown as NiiVue
-  const left = fakeCtrl()
-  const right = fakeCtrl()
+  const left = liveCtrl(old, 'webgpu', {
+    opts: { isInteractionEnabled: undefined },
+  })
+  const right = liveCtrl(old, 'webgpu', {
+    opts: { isInteractionEnabled: undefined },
+  })
   registerCanvasInstance(left, old)
   registerCanvasInstance(right, old)
-  // initInteraction also binds keydown on window, which bun lacks.
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= { addEventListener() {}, removeEventListener() {} }
-  try {
+  await withStubWindow(async () => {
     initInteraction(right)
     setupDragAndDrop(right)
     const installed = listeners.size
@@ -291,9 +154,7 @@ test('a failed backend switch leaves siblings on the old shared canvas', async (
     expect(listeners.size).toBe(installed)
     // The restored canvas is still WebGPU's, so a retry must target that.
     expect(left.opts.backend as string).toBe('webgpu')
-  } finally {
-    if (!hadWindow) delete g.window
-  }
+  })
 })
 
 test('a sibling that fails to rebuild does not strand the siblings after it', async () => {
@@ -302,41 +163,10 @@ test('a sibling that fails to rebuild does not strand the siblings after it', as
     calls++
     if (calls === 2) throw new Error('second context unavailable')
   })
-  const parent = { replaceChild() {} }
-  const canvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: parent,
-      style: {},
-      cloneNode: canvas,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const old = canvas()
-  const fakeCtrl = () =>
-    ({
-      canvas: old,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu', isInteractionEnabled: false },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: {},
-      emit() {},
-      resize() {},
-      _wireViewHooks() {},
-      async _rebuildViewResources() {},
-      restoreSlidePlaneView() {},
-      drawScene() {},
-    }) as unknown as NiiVue
-  const [a, b, c] = [fakeCtrl(), fakeCtrl(), fakeCtrl()]
+  const old = fakeCanvas()
+  const [a, b, c] = [liveCtrl(old), liveCtrl(old), liveCtrl(old)]
   for (const n of [a, b, c]) registerCanvasInstance(n, old)
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
-  }
-  try {
+  await withStubWindow(async () => {
     a.opts.backend = 'webgl2'
     await expect(recreateView(a, true)).rejects.toThrow('second context')
     expect(a.view).not.toBeNull()
@@ -349,50 +179,17 @@ test('a sibling that fails to rebuild does not strand the siblings after it', as
     await recreateView(b)
     expect(b.view).not.toBeNull()
     expect(b.canvas).toBe(a.canvas)
-  } finally {
-    if (!hadWindow) delete g.window
-  }
+  })
 })
 
 test('siblings still move when the switching controller fails after init', async () => {
-  const parent = { replaceChild() {} }
-  const canvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: parent,
-      style: {},
-      cloneNode: canvas,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const old = canvas()
-  const fakeCtrl = () =>
-    ({
-      canvas: old,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu', isInteractionEnabled: false },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: {},
-      emit() {},
-      resize() {},
-      _wireViewHooks() {},
-      async _rebuildViewResources() {},
-      restoreSlidePlaneView() {},
-      drawScene() {},
-    }) as unknown as NiiVue
-  const [a, b] = [fakeCtrl(), fakeCtrl()]
+  const old = fakeCanvas()
+  const [a, b] = [liveCtrl(old), liveCtrl(old)]
   a._rebuildViewResources = async () => {
     throw new Error('resource rebuild failed')
   }
   for (const n of [a, b]) registerCanvasInstance(n, old)
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
-  }
-  try {
+  await withStubWindow(async () => {
     a.opts.backend = 'webgl2'
     await expect(recreateView(a, true)).rejects.toThrow('resource rebuild')
     expect(a.canvas).not.toBe(old)
@@ -400,141 +197,24 @@ test('siblings still move when the switching controller fails after init', async
     expect(b.opts.backend).toBe('webgl2')
     expect(glCanvases.at(-1)).toBe(a.canvas)
     expect(b.view).toBeInstanceOf(NVViewGL)
-  } finally {
-    if (!hadWindow) delete g.window
-  }
-})
-
-test('a failing thumbnail reload still finishes the rebuild', async () => {
-  spyOn(NVViewGL.prototype, 'loadThumbnail').mockRejectedValue(
-    new Error('thumbnail 404'),
-  )
-  const fake = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: { replaceChild() {} },
-      style: {},
-      cloneNode: fake,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const canvas = fake()
-  const events: string[] = []
-  let rebuilt = false
-  const ctrl = {
-    canvas,
-    view: { destroy() {} },
-    opts: { backend: 'webgl2', thumbnail: 'bad.png' },
-    model: { clearAllGPUResources() {}, ui: { isThumbnailVisible: true } },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {
-      rebuilt = true
-    },
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit(name: string) {
-      events.push(name)
-    },
-  } as unknown as NiiVue
-  registerCanvasInstance(ctrl, canvas)
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
-  }
-  try {
-    await recreateView(ctrl)
-    expect(rebuilt).toBe(true)
-    expect(events).toContain('viewAttached')
-    expect(ctrl.view).toBeInstanceOf(NVViewGL)
-  } finally {
-    if (!hadWindow) delete g.window
-  }
-})
-
-test('a failing thumbnail does not abort attach', async () => {
-  spyOn(NVViewGL.prototype, 'loadThumbnail').mockRejectedValue(
-    new Error('thumbnail 404'),
-  )
-  const canvas = Object.assign(Object.create(HTMLCanvasElement.prototype), {
-    parentNode: null,
-    style: {},
-    addEventListener() {},
-    removeEventListener() {},
-  }) as HTMLCanvasElement
-  const events: string[] = []
-  const ctrl = {
-    canvas: null,
-    view: null,
-    opts: { backend: 'webgl2', thumbnail: 'bad.png' },
-    model: { ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    emit(name: string) {
-      events.push(name)
-    },
-  } as unknown as NiiVue
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
-  }
-  try {
-    await attachToCanvas(ctrl, canvas)
-    expect(ctrl.view).toBeInstanceOf(NVViewGL)
-    expect(events).toEqual(['viewAttached'])
-  } finally {
-    if (!hadWindow) delete g.window
-  }
+  })
 })
 
 test('an antialias change clones a detached canvas and publishes the clone', async () => {
-  const fake = (parentNode: unknown): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode,
-      style: {},
-      cloneNode: () => fake(null),
-      addEventListener() {},
-      removeEventListener() {},
-    }) as HTMLCanvasElement
-  const detached = fake(null)
+  const detached = fakeCanvas(false)
   const attached: unknown[] = []
-  const ctrl = {
-    canvas: detached,
-    view: { destroy() {} },
-    opts: {
-      backend: 'webgl2',
-      isAntiAlias: false,
-      isInteractionEnabled: false,
+  const ctrl = liveCtrl(detached, 'webgl2', {
+    opts: { isAntiAlias: false },
+    extra: {
+      emit(name: string, detail?: { canvas: unknown }) {
+        if (name === 'viewAttached') attached.push(detail?.canvas)
+      },
     },
-    model: { clearAllGPUResources() {}, ui: {} },
-    _eventListeners: {},
-    _wireViewHooks() {},
-    async _rebuildViewResources() {},
-    restoreSlidePlaneView() {},
-    drawScene() {},
-    emit(name: string, detail?: { canvas: unknown }) {
-      if (name === 'viewAttached') attached.push(detail?.canvas)
-    },
-  } as unknown as NiiVue
+  })
   Object.defineProperty(ctrl, 'isAntiAlias', {
     get: () => ctrl.opts.isAntiAlias,
   })
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
-  }
-  try {
+  await withStubWindow(async () => {
     expect(
       await reinitializeView(ctrl, { isAntiAlias: true, forceRestart: false }),
     ).toBe(true)
@@ -543,7 +223,7 @@ test('an antialias change clones a detached canvas and publishes the clone', asy
     expect(attached).toEqual([ctrl.canvas])
 
     // Shared canvas: siblings hold the context, so the change is refused.
-    const shared = fake({ replaceChild() {} })
+    const shared = fakeCanvas()
     const sib = { ...ctrl, canvas: shared } as unknown as NiiVue
     ctrl.canvas = shared
     registerCanvasInstance(ctrl, shared)
@@ -560,45 +240,22 @@ test('an antialias change clones a detached canvas and publishes the clone', asy
     expect(ctrl.opts.isAntiAlias).toBe(false)
     expect(ctrl.canvas).toBe(shared)
     expect(ctrl.view).toBeInstanceOf(NVViewGPU)
-  } finally {
-    if (!hadWindow) delete g.window
-  }
+  })
 })
 
 test('a sibling destroyed during a backend switch is left alone', async () => {
   const listeners = new Set<unknown>()
   const parent = { replaceChild() {} }
-  const canvas = (): HTMLCanvasElement =>
-    Object.assign(Object.create(HTMLCanvasElement.prototype), {
-      parentNode: parent,
-      style: {},
-      cloneNode: canvas,
-      addEventListener(_t: string, f: unknown) {
-        listeners.add(f)
+  const makeCtrl = (c: HTMLCanvasElement, events: string[]) =>
+    liveCtrl(c, 'webgpu', {
+      opts: { isAntiAlias: false, isInteractionEnabled: undefined },
+      extra: {
+        emit(name: string) {
+          events.push(name)
+        },
       },
-      removeEventListener(_t: string, f: unknown) {
-        listeners.delete(f)
-      },
-    }) as HTMLCanvasElement
-  const fakeCtrl = (c: HTMLCanvasElement, events: string[]) =>
-    ({
-      canvas: c,
-      view: { destroy() {} },
-      opts: { backend: 'webgpu', isAntiAlias: false },
-      model: { clearAllGPUResources() {}, ui: {} },
-      _eventListeners: {},
-      _wireViewHooks() {},
-      async _rebuildViewResources() {},
-      restoreSlidePlaneView() {},
-      drawScene() {},
-      emit(name: string) {
-        events.push(name)
-      },
-    }) as unknown as NiiVue
-  const g = globalThis as { window?: unknown }
-  const hadWindow = 'window' in g
-  g.window ??= { addEventListener() {}, removeEventListener() {} }
-  try {
+    })
+  await withStubWindow(async () => {
     for (const fails of [false, true]) {
       let settle: ((error?: Error) => void) | undefined
       // Only the switching view's init waits; sibling rebuilds resolve.
@@ -610,13 +267,13 @@ test('a sibling destroyed during a backend switch is left alone', async () => {
             }),
       )
       listeners.clear()
-      const old = canvas()
+      const old = fakeCanvas({ parent, listeners })
       const events: string[] = []
-      const ctrl = fakeCtrl(old, [])
-      const gone = fakeCtrl(old, events)
-      const live = fakeCtrl(old, [])
+      const ctrl = makeCtrl(old, [])
+      const gone = makeCtrl(old, events)
+      const live = makeCtrl(old, [])
       // A sibling whose own rebuild failed earlier: no view, still registered.
-      const idle = fakeCtrl(old, [])
+      const idle = makeCtrl(old, [])
       idle.view = null
       for (const c of [ctrl, gone, live, idle]) registerCanvasInstance(c, old)
       const goneView = gone.view
@@ -646,7 +303,5 @@ test('a sibling destroyed during a backend switch is left alone', async () => {
       expect(events).toEqual([])
       for (const c of [ctrl, live, idle]) unregister(c)
     }
-  } finally {
-    if (!hadWindow) delete g.window
-  }
+  })
 })

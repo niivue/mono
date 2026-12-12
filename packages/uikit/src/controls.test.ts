@@ -6,6 +6,7 @@ import {
   type UIKitRedrawSource,
 } from './controls'
 import type { UIKitOverlayFrame } from './hook'
+import { key } from './testHelpers'
 
 // A scripted widget: it claims the pointer inside its box, records every
 // call, and can be made modal. Enough to pin down the layer's routing rules
@@ -74,16 +75,6 @@ class FakeWidget implements UIKitInteractive {
   }
   destroy(): void {
     this.log.push('destroy')
-  }
-}
-
-function key(k: string): UIKitKeyEvent {
-  return {
-    key: k,
-    shiftKey: false,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
   }
 }
 

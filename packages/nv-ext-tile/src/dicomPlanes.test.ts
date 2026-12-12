@@ -1,28 +1,12 @@
 import { expect, test } from 'bun:test'
-import type {
-  NVSlideManifest,
-  NVSlideTileManifest,
-  SlideTileSource,
-} from '@niivue/niivue'
+import type { SlideTileSource } from '@niivue/niivue'
 import { indexDicomWsiOnThread } from './dicomIndex'
 import { DicomPlaneStack, focalStacks } from './dicomPlanes'
 import { DicomWsiSource } from './dicomWsiSource'
-
-const DIR = `${import.meta.dir}/../fixtures/dicom-wsi`
-const files = (...names: string[]) =>
-  Promise.all(
-    names.map(
-      async (n) =>
-        new File([await Bun.file(`${DIR}/${n}`).arrayBuffer()], n, {
-          lastModified: 1,
-        }),
-    ),
-  )
-const label = (b: Uint8Array) =>
-  new TextDecoder().decode(b.subarray(6, -2)).trim()
+import { dicomFiles, firstTile, frameLabel } from './testing/dicom'
 
 async function stackOf(...names: string[]) {
-  const fs = await files(...names)
+  const fs = await dicomFiles(...names)
   const idx = await indexDicomWsiOnThread(fs)
   const [stack] = focalStacks(idx.slides)
   if (!stack) throw new Error('no stack')
@@ -33,13 +17,6 @@ async function stackOf(...names: string[]) {
       { zPositionsUm: stack.map((s) => s.zOffsetUm ?? Number.NaN) },
     ),
   }
-}
-
-const firstTile = (m: NVSlideManifest) => {
-  const level = m.levels[0]
-  const tile = level?.tiles.find((t): t is NVSlideTileManifest => !!t)
-  if (!level || !tile) throw new Error('no tile')
-  return { level, tile }
 }
 
 test('focal planes of one path form a stack, ranked, with their ZOffsets', async () => {
@@ -58,11 +35,11 @@ test('preparePlane returns a plane whose levels the source reads from', async ()
   expect(m1.levels.every((l) => l.plane?.z === 1 && l.plane.t === 0)).toBe(true)
   // Frames 1-6 state ZOffset 2.5 (rank 1), frames 7-12 state 0 (rank 0).
   const p1 = firstTile(m1)
-  expect(label(await source.fetchTileBytes(p1.level, p1.tile, ''))).toBe(
+  expect(frameLabel(await source.fetchTileBytes(p1.level, p1.tile, ''))).toBe(
     'planes f1',
   )
   const p0 = firstTile(source.manifest)
-  expect(label(await source.fetchTileBytes(p0.level, p0.tile, ''))).toBe(
+  expect(frameLabel(await source.fetchTileBytes(p0.level, p0.tile, ''))).toBe(
     'planes f7',
   )
 })
@@ -80,7 +57,7 @@ test('preparePlane rejects out of bounds (RangeError) and on abort', async () =>
 })
 
 test('a plane with other spacing or sample semantics is refused (F14), the others still serve', async () => {
-  const fs = await files('bot.dcm', 'mono12.dcm')
+  const fs = await dicomFiles('bot.dcm', 'mono12.dcm')
   const idx = await indexDicomWsiOnThread(fs)
   const bot = idx.slides.find((s) => s.container === 'bot')
   const mono = idx.slides.find((s) => s.container === 'mono12')

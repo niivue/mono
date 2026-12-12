@@ -104,6 +104,7 @@
 
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
+import { backendFromUrl, bindLocation } from './displayControls.js'
 
 const backCheck = document.getElementById('backCheck')
 const clipCheck = document.getElementById('clipCheck')
@@ -131,9 +132,7 @@ const OVERLAYS = {
   hippo: { url: '/volumes/hippo.nii.gz', opts: { colormap: 'red' } },
 }
 
-// ?backend=webgl2 preselects the fallback, so the pair can be compared on
-// either backend from the URL (repo convention) rather than only by clicking.
-if (new URLSearchParams(location.search).get('backend') === 'webgl2') {
+if (backendFromUrl() === 'webgl2') {
   webgpuCheck.checked = false
 }
 
@@ -151,10 +150,7 @@ const nvL = makeNiivue()
 const nvR = makeNiivue()
 const both = [nvL, nvR]
 
-nvL.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
-})
+bindLocation(nvL, document.getElementById('location'), '\u00a0\u00a0')
 await nvL.attachToCanvas(gl1)
 await nvR.attachToCanvas(gl2)
 

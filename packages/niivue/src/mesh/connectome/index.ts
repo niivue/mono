@@ -10,21 +10,13 @@ type ConnectomeReader = {
   read: (buffer: ArrayBufferLike) => Promise<ConnectomeFileData>
 }
 
-const readerByExt = NVLoader.buildExtensionMap<ConnectomeReader>(
+const registry = NVLoader.createExtensionRegistry<ConnectomeReader>(
   connectomeReaderModules,
 )
 
-export function connectomeExtensions(): string[] {
-  return Array.from(readerByExt.keys()).sort()
-}
-
-export function isConnectomeExtension(ext: string): boolean {
-  return readerByExt.has(ext.toUpperCase())
-}
-
-export function getConnectomeReader(ext: string): ConnectomeReader | undefined {
-  return readerByExt.get(ext.toUpperCase())
-}
+export const connectomeExtensions = registry.extensions
+export const isConnectomeExtension = registry.has
+export const getConnectomeReader = registry.get
 
 export type ExtrusionResult = {
   positions: Float32Array

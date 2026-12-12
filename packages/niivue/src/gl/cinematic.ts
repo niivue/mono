@@ -2,10 +2,7 @@ import { log } from '@/logger'
 import type { CinematicOptions, NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
-  CinematicCpuCache,
   type CinematicDrawing,
-  CinematicFrameTimer,
-  type CinematicGeometry,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -15,10 +12,12 @@ import {
   packExtinctionParams,
   TF_H,
   TF_W,
-  tileKey,
   tileMarchParams,
 } from '@/view/NVCinematic'
-import { NVRenderer } from '@/view/NVRenderer'
+import {
+  type CinematicTileStateBase,
+  NVCinematicRendererBase,
+} from '@/view/NVCinematicRendererBase'
 import {
   cinematicDisplayShader,
   cinematicDownsampleShader,
@@ -27,13 +26,17 @@ import {
   cinematicMarchShader,
   cinematicVertexShader,
 } from './cinematicShader'
-import { blendOver, setTexParams } from './glUtil'
+import {
+  type OffscreenGLState,
+  restoreOffscreenState,
+  saveOffscreenState,
+  setOffscreenPassState,
+  setTexParams,
+} from './glUtil'
 import { Shader } from './shader'
 
 /** Per-tile accumulation, keyed by tile index. */
-type TileState = {
-  width: number
-  height: number
+interface TileState extends CinematicTileStateBase {
   /** RGBA16F running mean. */
   accum: WebGLTexture
   /** R32F first-hit window depth, written on frame 0 only. */
@@ -42,12 +45,6 @@ type TileState = {
   firstFbo: WebGLFramebuffer
   /** accum only, for blended frames (R32F cannot blend). */
   accumFbo: WebGLFramebuffer
-  /** Frames accumulated since the last reset. */
-  frame: number
-  /** Everything that resets the accumulation (camera, size, scene, options). */
-  key: string
-  maxFrames: number
-  usedThisFrame: boolean
 }
 
 // Uniform block binding points.
@@ -55,27 +52,15 @@ const MARCH_BLOCK = 0
 const EXT_BLOCK = 1
 const DISPLAY_BLOCK = 2
 
-type GLState = {
-  fbo: WebGLFramebuffer | null
-  viewport: Int32Array
-  program: WebGLProgram | null
-  vao: WebGLVertexArrayObject | null
-  activeTexture: number
-  blend: boolean
-  depthTest: boolean
-  scissor: boolean
-  cull: boolean
-  depthMask: boolean
-  depthFunc: number
-}
-
 type TimerQueryExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
 // Frames whose timings may await readback; later frames go untimed.
 const MAX_PENDING_TIMINGS = 4
 
-export class CinematicRenderer extends NVRenderer {
+export class CinematicRenderer extends NVCinematicRendererBase<
+  WebGLTexture,
+  TileState
+> {
   private gl: WebGL2RenderingContext | null = null
-  private cpu = new CinematicCpuCache()
   private marchShader: Shader | null = null
   private extinctionShader: Shader | null = null
   private downsampleShader: Shader | null = null
@@ -86,54 +71,11 @@ export class CinematicRenderer extends NVRenderer {
   private marchParams: WebGLBuffer | null = null
   private extParams: WebGLBuffer | null = null
   private displayParams: WebGLBuffer | null = null
-  private huTex: WebGLTexture | null = null
-  private gradTex: WebGLTexture | null = null
-  private extTex: WebGLTexture | null = null
-  private matIdTex: WebGLTexture | null = null
-  private matTable: WebGLTexture | null = null
-  private tfColor: WebGLTexture | null = null
-  private tfMat: WebGLTexture | null = null
-  private tfMaxA: WebGLTexture | null = null
-  private geometry: CinematicGeometry | null = null
-  private tf: BakedTransferFunction | null = null
-  private labelInfo: [number, number, number, number] = [0, 1, 0, 0]
-  private needsGradient = false
-  private needsExtinction = false
-  private tiles = new Map<number, TileState>()
-  private preparedThisFrame = false
-  private options: CinematicOptions | null = null
-  private optionsKey = ''
-  // Borrowed from the standard renderer; it owns the texture and its updates.
-  private overlayTex: WebGLTexture | null = null
-  private overlayVersion = -1
-  private timer = new CinematicFrameTimer()
-  private isRefining = false
   // EXT_disjoint_timer_query_webgl2 (often absent): one TIME_ELAPSED query per
   // marched tile, read back a few frames later.
   private timerExt: TimerQueryExt | null = null
   private frameQueries: WebGLQuery[] = []
   private pendingTimings: { queries: WebGLQuery[]; generation: number }[] = []
-
-  /** Label problem reported by the CPU cache (e.g. values above 254). */
-  get labelProblem(): string {
-    return this.cpu.labelProblem
-  }
-
-  /** Whether the last prepare left labels on. */
-  get hasLabels(): boolean {
-    return this.labelInfo[0] > 0.5
-  }
-
-  /** Mean GPU ms per refinement frame, or null (see CinematicFrameTimer). */
-  get frameMs(): number | null {
-    return this.timer.meanMs(this.isRefining)
-  }
-
-  /**
-   * Stays not ready without EXT_color_buffer_float (float render targets) or
-   * when its shaders fail to compile.
-   */
-  private initTried = false
 
   /** Builds the renderer on first use, once (as on WebGPU). */
   ensure(gl: WebGL2RenderingContext): boolean {
@@ -284,7 +226,21 @@ export class CinematicRenderer extends NVRenderer {
     gl.bindTexture(gl.TEXTURE_3D, null)
   }
 
-  private _uploadMaterialIds(
+  protected _deleteTexture(tex: WebGLTexture | null): void {
+    this.gl?.deleteTexture(tex)
+  }
+
+  protected _uploadIntensity(
+    values: Uint16Array,
+    dims: readonly number[],
+  ): void {
+    const gl = this.gl as WebGL2RenderingContext
+    this.huTex = this._texture3D(dims, gl.R16F, gl.LINEAR)
+    this._upload3D(this.huTex, dims, gl.RED, gl.HALF_FLOAT, values)
+    this.gradTex = this._texture3D(dims, gl.RGBA16F, gl.LINEAR)
+  }
+
+  protected _uploadMaterialIds(
     ids: Uint8Array,
     dims: readonly number[],
   ): WebGLTexture {
@@ -295,7 +251,24 @@ export class CinematicRenderer extends NVRenderer {
     return tex
   }
 
-  private _uploadTF(tf: BakedTransferFunction): void {
+  protected _uploadMaterialTable(materials: Float32Array): void {
+    const gl = this.gl as WebGL2RenderingContext
+    gl.bindTexture(gl.TEXTURE_2D, this.matTable)
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      MATERIAL_TEXELS,
+      1,
+      gl.RGBA,
+      gl.FLOAT,
+      materials,
+    )
+    gl.bindTexture(gl.TEXTURE_2D, null)
+  }
+
+  protected _uploadTF(tf: BakedTransferFunction): void {
     const gl = this.gl
     if (!gl) return
     for (const t of [this.tfColor, this.tfMat, this.tfMaxA]) gl.deleteTexture(t)
@@ -320,49 +293,17 @@ export class CinematicRenderer extends NVRenderer {
     this.tf = tf
   }
 
-  private _saveState(): GLState {
-    const gl = this.gl as WebGL2RenderingContext
-    return {
-      fbo: gl.getParameter(gl.FRAMEBUFFER_BINDING),
-      viewport: gl.getParameter(gl.VIEWPORT),
-      program: gl.getParameter(gl.CURRENT_PROGRAM),
-      vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
-      activeTexture: gl.getParameter(gl.ACTIVE_TEXTURE),
-      blend: gl.isEnabled(gl.BLEND),
-      depthTest: gl.isEnabled(gl.DEPTH_TEST),
-      scissor: gl.isEnabled(gl.SCISSOR_TEST),
-      cull: gl.isEnabled(gl.CULL_FACE),
-      depthMask: gl.getParameter(gl.DEPTH_WRITEMASK),
-      depthFunc: gl.getParameter(gl.DEPTH_FUNC),
-    }
+  private _saveState(): OffscreenGLState {
+    return saveOffscreenState(this.gl as WebGL2RenderingContext, true)
   }
 
-  private _restoreState(s: GLState): void {
-    const gl = this.gl as WebGL2RenderingContext
-    const toggle = (cap: number, on: boolean): void =>
-      on ? gl.enable(cap) : gl.disable(cap)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo)
-    gl.viewport(s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3])
-    gl.useProgram(s.program)
-    gl.bindVertexArray(s.vao)
-    toggle(gl.BLEND, s.blend)
-    toggle(gl.DEPTH_TEST, s.depthTest)
-    toggle(gl.SCISSOR_TEST, s.scissor)
-    toggle(gl.CULL_FACE, s.cull)
-    gl.depthMask(s.depthMask)
-    gl.depthFunc(s.depthFunc)
-    blendOver(gl)
-    gl.activeTexture(s.activeTexture)
+  private _restoreState(s: OffscreenGLState): void {
+    restoreOffscreenState(this.gl as WebGL2RenderingContext, s, true)
   }
 
   /** Offscreen pass state: no blend, depth, scissor or culling. */
   private _offscreen(): void {
-    const gl = this.gl as WebGL2RenderingContext
-    gl.disable(gl.BLEND)
-    gl.disable(gl.DEPTH_TEST)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.disable(gl.CULL_FACE)
-    gl.bindVertexArray(this.vao)
+    setOffscreenPassState(this.gl as WebGL2RenderingContext, this.vao)
   }
 
   /** Bind `textures` to units 0.. as the program's samplers of those names. */
@@ -418,68 +359,22 @@ export class CinematicRenderer extends NVRenderer {
     overlayTex: WebGLTexture | null,
     overlayVersion: number,
   ): boolean {
-    this.preparedThisFrame = true
     const gl = this.gl
-    if (!gl || !this.isReady) return false
+    if (!gl) {
+      this.preparedThisFrame = true
+      return false
+    }
     if (
-      overlayTex !== this.overlayTex ||
-      (overlayTex && overlayVersion !== this.overlayVersion)
-    ) {
-      this.overlayTex = overlayTex
-      this.overlayVersion = overlayVersion
-      for (const tile of this.tiles.values()) {
-        tile.key = ''
-      }
-    }
-    const update = this.cpu.update(vol, labelVol, options, drawing)
-    if (!update) return false
-    if (update.intensity) {
-      const { values, geometry } = update.intensity
-      const dims = geometry.dims
-      gl.deleteTexture(this.huTex)
-      gl.deleteTexture(this.gradTex)
-      this.huTex = this._texture3D(dims, gl.R16F, gl.LINEAR)
-      this._upload3D(this.huTex, dims, gl.RED, gl.HALF_FLOAT, values)
-      this.gradTex = this._texture3D(dims, gl.RGBA16F, gl.LINEAR)
-      this.geometry = geometry
-      this.needsGradient = true
-      this.needsExtinction = true
-    }
-    if (update.geometry) {
-      // Extinction is per mm; the gradient texture is per voxel, so it stays.
-      this.geometry = update.geometry
-      this.needsExtinction = true
-    }
-    if (update.tf) {
-      this._uploadTF(update.tf)
-      this.needsExtinction = true
-    }
-    if (update.labels) {
-      const { ids, materials, info } = update.labels
-      gl.deleteTexture(this.matIdTex)
-      this.matIdTex =
-        ids && this.geometry
-          ? this._uploadMaterialIds(ids, this.geometry.dims)
-          : this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
-      gl.bindTexture(gl.TEXTURE_2D, this.matTable)
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        MATERIAL_TEXELS,
-        1,
-        gl.RGBA,
-        gl.FLOAT,
-        materials,
+      !this._prepareScene(
+        vol,
+        labelVol,
+        drawing,
+        options,
+        overlayTex,
+        overlayVersion,
       )
-      gl.bindTexture(gl.TEXTURE_2D, null)
-      this.labelInfo = info
-      this.needsExtinction = true
-    }
-    if (!this.huTex || !this.gradTex || !this.tf || !this.geometry) return false
-    this.options = options
-    this.optionsKey = `${update.version}|${JSON.stringify(options)}`
+    )
+      return false
     if (this.needsGradient || this.needsExtinction) {
       const state = this._saveState()
       this._offscreen()
@@ -564,13 +459,9 @@ export class CinematicRenderer extends NVRenderer {
     this.needsExtinction = false
   }
 
-  // Accumulation and first-hit depth of one tile, sized to it.
-  private _tile(index: number, width: number, height: number): TileState {
+  protected _createTile(width: number, height: number): TileState {
     const gl = this.gl
     if (!gl) throw new Error('cinematic: not ready')
-    const old = this.tiles.get(index)
-    if (old && old.width === width && old.height === height) return old
-    if (old) this._freeTile(old)
     const accum = this._texture2D(
       gl.RGBA16F,
       width,
@@ -618,11 +509,10 @@ export class CinematicRenderer extends NVRenderer {
       usedThisFrame: false,
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo)
-    this.tiles.set(index, tile)
     return tile
   }
 
-  private _freeTile(tile: TileState): void {
+  protected _freeTile(tile: TileState): void {
     const gl = this.gl
     if (!gl) return
     gl.deleteTexture(tile.accum)
@@ -641,16 +531,7 @@ export class CinematicRenderer extends NVRenderer {
     const options = this.options
     if (!gl || !options || !this.geometry || !this.tf) return
     if (!this.marchShader || !this.displayShader || !this.extTex) return
-    const width = Math.max(1, Math.round(t.rect[2]))
-    const height = Math.max(1, Math.round(t.rect[3]))
-    const tile = this._tile(t.index, width, height)
-    tile.usedThisFrame = true
-    const key = tileKey(this.optionsKey, t)
-    if (key !== tile.key) {
-      tile.key = key
-      tile.frame = 0
-    }
-    tile.maxFrames = Math.max(1, Math.round(options.maxFrames))
+    const { tile, width, height } = this._acquireTile(t, options)
     const state = this._saveState()
     if (tile.frame < tile.maxFrames) {
       const params = tileMarchParams(
@@ -730,34 +611,11 @@ export class CinematicRenderer extends NVRenderer {
     this._restoreState(state)
   }
 
-  /** Before the tile loop. */
-  beginFrame(): void {
+  protected _onBeginFrame(): void {
     this._readTimings()
-    this.preparedThisFrame = false
-    for (const tile of this.tiles.values()) tile.usedThisFrame = false
   }
 
-  /**
-   * After the tile loop: frees tiles not drawn this frame (and every volume
-   * resource when none was, e.g. after leaving CINEMATIC) and reports whether
-   * a drawn tile still refines, so the view schedules another frame.
-   */
-  endFrame(): boolean {
-    let refining = false
-    for (const [index, tile] of this.tiles) {
-      if (!tile.usedThisFrame) {
-        this._freeTile(tile)
-        this.tiles.delete(index)
-      } else if (tile.frame < tile.maxFrames) {
-        refining = true
-      }
-    }
-    // Keep the scene's textures while cinematic stays active even with no 3D
-    // tile on screen (2D-only layout, hidden background); free them when the
-    // view stops calling prepare.
-    if (this.tiles.size === 0 && !this.preparedThisFrame && this.huTex)
-      this._freeVolume()
-    this.isRefining = refining
+  protected _onEndFrame(): void {
     if (this.frameQueries.length > 0) {
       this.pendingTimings.push({
         queries: this.frameQueries,
@@ -765,7 +623,6 @@ export class CinematicRenderer extends NVRenderer {
       })
       this.frameQueries = []
     }
-    return refining
   }
 
   // Oldest first; a disjoint (timer reset) frame is dropped.
@@ -786,32 +643,6 @@ export class CinematicRenderer extends NVRenderer {
       }
       if (!isDisjoint) this.timer.add(ns / 1e6, generation)
     }
-  }
-
-  // The scene's GPU copies (intensity, gradient, extinction, labels, TF).
-  private _freeVolume(): void {
-    const gl = this.gl
-    if (!gl) return
-    for (const t of [
-      this.huTex,
-      this.gradTex,
-      this.extTex,
-      this.tfColor,
-      this.tfMat,
-      this.tfMaxA,
-    ])
-      gl.deleteTexture(t)
-    this.huTex = this.gradTex = this.extTex = null
-    this.tfColor = this.tfMat = this.tfMaxA = null
-    this.geometry = null
-    this.overlayTex = null
-    this.overlayVersion = -1
-    this.tf = null
-    this.cpu = new CinematicCpuCache()
-    // Full-volume size; the fresh cache re-emits labels on re-entry.
-    gl.deleteTexture(this.matIdTex)
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
-    this.labelInfo = [0, 1, 0, 0]
   }
 
   destroy(): void {

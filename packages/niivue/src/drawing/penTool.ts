@@ -1,40 +1,28 @@
 import { log } from '@/logger'
-import { PEN_SHAPE } from '@/NVConstants'
+import { IN_PLANE_AXES, PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 import { decodeRLE } from './rle'
 
-export enum PEN_SLICE_TYPE {
-  AXIAL = 0,
-  CORONAL = 1,
-  SAGITTAL = 2,
+interface DrawPenBaseParams {
+  penValue: number
+  drawBitmap: Uint8Array
+  dims: number[]
+  penSize: number
+  penShape?: PEN_SHAPE
+  penAxCorSag: number
+  penOverwrites?: boolean
+  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
+  pixDims?: readonly number[]
 }
 
-export interface DrawPointParams {
+export interface DrawPointParams extends DrawPenBaseParams {
   x: number
   y: number
   z: number
-  penValue: number
-  drawBitmap: Uint8Array
-  dims: number[]
-  penSize: number
-  penShape?: PEN_SHAPE
-  penAxCorSag: number
-  penOverwrites?: boolean
-  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
-  pixDims?: readonly number[]
 }
 
-export interface DrawLineParams {
+export interface DrawLineParams extends DrawPenBaseParams {
   ptA: number[]
   ptB: number[]
-  penValue: number
-  drawBitmap: Uint8Array
-  dims: number[]
-  penSize: number
-  penShape?: PEN_SHAPE
-  penAxCorSag: number
-  penOverwrites?: boolean
-  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
-  pixDims?: readonly number[]
 }
 
 interface FloodFillSectionParams {
@@ -403,9 +391,9 @@ export function drawPoint(params: DrawPointParams): void {
 
   const idx = voxelIndex(x, y, z, dx, dy)
   const isPlanar =
-    penAxCorSag === PEN_SLICE_TYPE.AXIAL ||
-    penAxCorSag === PEN_SLICE_TYPE.CORONAL ||
-    penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
+    penAxCorSag === SLICE_TYPE.AXIAL ||
+    penAxCorSag === SLICE_TYPE.CORONAL ||
+    penAxCorSag === SLICE_TYPE.SAGITTAL
   if (!skip || drawBitmap[idx] === 0) {
     drawBitmap[idx] = penValue
   }
@@ -419,8 +407,8 @@ export function drawPoint(params: DrawPointParams): void {
     // In-plane axes (centre, extent, stride) of the slice. Offsets past the
     // slice would only land on edge voxels already painted, so the loops are
     // bounded to it: a huge pen stays O(slice), and no per-voxel clamp is needed.
-    const isAx = penAxCorSag === PEN_SLICE_TYPE.AXIAL
-    const isSag = penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
+    const isAx = penAxCorSag === SLICE_TYPE.AXIAL
+    const isSag = penAxCorSag === SLICE_TYPE.SAGITTAL
     const ci = isSag ? z : x
     const ni = isSag ? dz : dx
     const si = isSag ? dx * dy : 1
@@ -487,6 +475,8 @@ export function drawLine(params: DrawLineParams): void {
     pixDims,
   }
 
+  // One loop per major axis: a shared loop that steps coordinates by axis
+  // index ran 20-50% slower (short strokes are dominated by per-stroke setup).
   if (dx >= dy && dx >= dz) {
     let p1 = 2 * dy - dx
     let p2 = 2 * dz - dx
@@ -653,14 +643,7 @@ function constrainXY(xy: number[], dims2D: number[]): number[] {
 }
 
 export function getSliceIndices(axCorSag: number): [number, number] {
-  let h = 0
-  let v = 1
-  if (axCorSag === 1) {
-    v = 2
-  } else if (axCorSag === 2) {
-    h = 1
-    v = 2
-  }
+  const [h, v] = IN_PLANE_AXES[axCorSag] ?? IN_PLANE_AXES[0]
   return [h, v]
 }
 

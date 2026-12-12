@@ -1,3 +1,10 @@
+import {
+  el,
+  formatBytes,
+  hideFallback,
+  html,
+  showFallback,
+} from '@niivue/demo-kit/ui'
 import NiiVue, {
   ByteLru,
   type ChunkPlan,
@@ -85,7 +92,6 @@ interface LoadedSourceBase {
   spacing: Shape3
   dtype: SupportedDtype
   datatypeCode: number
-  numBitsPerVoxel: number
   defaultWindow: DisplayWindow
   chunkGrid: Shape3
   chunkShape: Shape3
@@ -138,12 +144,6 @@ class TrackedByteCache extends ByteLru<string, Uint8Array | undefined> {
   }
 }
 
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
-
 const els = {
   source: el<HTMLSelectElement>('source'),
   level: el<HTMLSelectElement>('level'),
@@ -191,21 +191,6 @@ function relativeUrl(baseUrl: string, relative: string): string {
   return new URL(relative, new URL(baseUrl, window.location.href)).toString()
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function html(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function parseWindow(fallback: DisplayWindow): DisplayWindow {
   const parts = els.window.value.split(',').map((part) => Number(part.trim()))
   const min = parts[0]
@@ -223,16 +208,6 @@ function parseWindow(fallback: DisplayWindow): DisplayWindow {
 
 function currentSourceKind(): SourceKind {
   return els.source.value === 'omezarr' ? 'omezarr' : 'synthetic'
-}
-
-function showFallback(message: string): void {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
-}
-
-function hideFallback(): void {
-  els.fallback.textContent = ''
-  els.fallback.setAttribute('aria-hidden', 'true')
 }
 
 function syncSourceControls(): void {
@@ -417,7 +392,6 @@ async function loadSyntheticSource(): Promise<RangeSource> {
     spacing: manifest.spacing,
     dtype: manifest.dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: { min: 24, max: 210 },
     chunkGrid: manifest.chunkGrid,
     chunkShape: manifest.chunkShape,
@@ -471,7 +445,6 @@ async function loadOmezarrSource(): Promise<OmezarrSource> {
     spacing: scaleFromDataset(dataset),
     dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: OMEZARR_DEFAULT_WINDOW,
     chunkGrid,
     chunkShape,
@@ -641,7 +614,6 @@ function createStreamingVolume(source: LoadedSource): NVImage {
     shape: source.shape,
     spacing: source.spacing,
     datatypeCode: source.datatypeCode,
-    numBitsPerVoxel: source.numBitsPerVoxel,
     calMin: win.min,
     calMax: win.max,
     colormap: els.colormap.value,
@@ -754,7 +726,7 @@ async function reloadVolume(
   options: { reloadSource?: boolean } = {},
 ): Promise<void> {
   if (!nv) return
-  hideFallback()
+  hideFallback(els.fallback)
   stats = freshStats()
   try {
     if (options.reloadSource || !activeSource) {
@@ -770,7 +742,7 @@ async function reloadVolume(
     await nv.loadVolumes([createStreamingVolume(activeSource)])
     applyLayout()
   } catch (err) {
-    showFallback(err instanceof Error ? err.message : String(err))
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
   }
 }
 
@@ -819,5 +791,5 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

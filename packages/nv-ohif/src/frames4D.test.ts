@@ -10,20 +10,15 @@ import {
   showFrames,
   split4D,
 } from './frames4D'
+import { nifti1 } from './testNifti'
 
 // 2x1x1 voxels x `frames` frames, int16, vox_offset 352.
 function nifti4D(frames = 3, nx = 2, ny = 1): File {
-  const hdr = new DataView(new ArrayBuffer(352))
-  hdr.setInt32(0, 348, true)
-  for (const [i, d] of [4, nx, ny, 1, frames].entries())
-    hdr.setInt16(40 + 2 * i, d, true)
-  hdr.setInt16(70, 4, true)
-  hdr.setInt16(72, 16, true)
-  hdr.setFloat32(108, 352, true)
-  for (const i of [1, 2, 3]) hdr.setFloat32(76 + 4 * i, 1, true)
-  hdr.setUint32(344, 0x00312b6e, true) // magic 'n+1'
   const data = Int16Array.from({ length: nx * ny * frames }, (_, i) => i + 1)
-  return new File([hdr.buffer, data], 'pt.nii')
+  return new File(
+    [nifti1([nx, ny, 1, frames], data, { datatype: 4 })],
+    'pt.nii',
+  )
 }
 
 describe('split4D', () => {

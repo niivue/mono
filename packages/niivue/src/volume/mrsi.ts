@@ -11,10 +11,11 @@ import {
   isComplexDatatype,
   mrsFromHeaderExtensions,
   mrsGeometry,
+  resolveMrsTiming,
 } from '@/signal/mrs'
 import { integratePpmBandMap, PPM_RANGE } from '@/signal/processing'
 import { hasMrsFields } from '@/signal/sidecar'
-import { temporalUnitScale } from './utils'
+import { cloneNiftiHeader } from './utils'
 
 /** Read MRS metadata from a NIfTI header's ecode-44 extension (cast-safe). */
 function headerMrsMeta(
@@ -101,16 +102,7 @@ export function prepareMrsiVolume(
     nTransients =
       perFrame > 0 ? Math.max(1, Math.floor(available / perFrame)) : 1
   }
-  // Dwell time in SECONDS. The sidecar DwellTime wins (sidecar-first, matching
-  // spectrometerFreq/nucleus); the header pixDims[4] fallback is scaled to
-  // seconds via xyzt_units so a ms/us header gives the right frequency axis.
-  const headerDwell =
-    hdr.pixDims[4] > 0 ? hdr.pixDims[4] * temporalUnitScale(hdr.xyzt_units) : 0
-  const dwell =
-    meta.dwellTime && meta.dwellTime > 0 ? meta.dwellTime : headerDwell
-  const spectrometerFreq =
-    meta.spectrometerFrequency ?? meta.imagingFrequency ?? null
-  const nucleus = meta.resonantNucleus ?? '1H'
+  const { dwell, spectrometerFreq, nucleus } = resolveMrsTiming(hdr, meta)
   const band = PPM_RANGE[nucleus] ?? PPM_RANGE['1H']
   // Derived display map: total signal over the nucleus' default ppm range.
   // halveFirstPoint matches FSL-MRS calcSpectrum; the band integral is a
@@ -141,18 +133,14 @@ export function prepareMrsiVolume(
  * range-integration metabolite maps built by MrsScene / makeMetaboliteMap.
  */
 function scalarHeaderLike(hdr: NIFTI1 | NIFTI2): NIFTI1 | NIFTI2 {
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    pixDims: [...hdr.pixDims],
-    affine: hdr.affine.map((row) => [...row]),
-  } as NIFTI1 | NIFTI2
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+    scl_slope: 1,
+    scl_inter: 0,
+  })
   newHdr.dims[0] = 3
   for (let i = 4; i <= 7; i++) newHdr.dims[i] = 1
-  newHdr.scl_slope = 1
-  newHdr.scl_inter = 0
   return newHdr
 }
 

@@ -42,18 +42,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
 
     const result = await page.evaluate(`(async () => {
      try {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        let adapter = null
-        try {
-          adapter = await navigator.gpu.requestAdapter()
-        } catch (e) {
-          // Dawn on a headless runner throws "A valid external Instance
-          // reference no longer exists" rather than resolving null. That is a
-          // missing adapter, not a failed assertion.
-          return { skip: 'requestAdapter threw: ' + e }
-        }
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, SLICE_TYPE, chunkVolumeGrid } =
         await import('/src/index.ts')
@@ -148,15 +140,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
 
     const result = await page.evaluate(`(async () => {
      try {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        let adapter = null
-        try {
-          adapter = await navigator.gpu.requestAdapter()
-        } catch (e) {
-          return { skip: 'requestAdapter threw: ' + e }
-        }
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const { default: NiiVue, SLICE_TYPE, chunkVolumeGrid } =
         await import('/src/index.ts')
@@ -224,15 +211,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
 
     const result = await page.evaluate(`(async () => {
      try {
+      const h = window.__e2eHelpers
       if ('${backend}' === 'webgpu') {
-        if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-        let adapter = null
-        try {
-          adapter = await navigator.gpu.requestAdapter()
-        } catch (e) {
-          return { skip: 'requestAdapter threw: ' + e }
-        }
-        if (!adapter) return { skip: 'no WebGPU adapter' }
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
       }
       const destroyed = new WeakSet()
       if ('${backend}' === 'webgpu') {

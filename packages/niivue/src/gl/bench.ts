@@ -21,8 +21,8 @@ export class GLBench {
   constructor(private view: NVGlview) {
     this._guard = new BenchGuard(
       view,
-      () => !view.isBusy,
-      'renderAndFlush: view still busy after waiting',
+      () => !view.isBusy && view.fontRenderer.isReady,
+      'renderAndFlush: view not ready (isBusy or font atlas not loaded)',
     )
   }
 

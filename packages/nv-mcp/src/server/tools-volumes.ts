@@ -7,7 +7,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 
-import { named, registerSimple, VOLUME_ARG } from './args'
+import { moved, named, registerSimple, VOLUME_ARG } from './args'
 import { TAB_ARG, type ToolContext } from './context'
 
 export const VOLUME_SCHEMAS = {
@@ -157,10 +157,7 @@ export function registerVolumeTools(
       "Moves the crosshair a whole number of voxels along each of the base volume's axes, from " +
       'where it is now, and reports where it lands as where_am_i does.',
     inputSchema: VOLUME_SCHEMAS.nudge_crosshair,
-    lead: (r) => {
-      const said = (r as { description?: string })?.description
-      return said ? `Moved to ${said}` : undefined
-    },
+    lead: moved,
   })
 
   registerSimple(server, context, 'transform_volume', {

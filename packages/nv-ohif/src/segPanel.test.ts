@@ -17,6 +17,7 @@ import {
   panelColormap,
   startSegPanel,
 } from './segPanel'
+import { nifti1 } from './testNifti'
 
 describe('segPanel', () => {
   test('labelStats_countsAndCentroidsPerLabel', () => {
@@ -92,20 +93,12 @@ describe('segPanel', () => {
 // A uint8 NIfTI-1 base: 1 mm voxels, `srow` the sform (3x4, RAS).
 function nifti(dims: number[], srow: number[]): File {
   const n = dims.reduce((a, b) => a * b, 1)
-  const view = new DataView(new ArrayBuffer(352 + n))
-  view.setInt32(0, 348, true)
-  for (const [i, d] of [3, ...dims].entries())
-    view.setInt16(40 + 2 * i, d, true)
-  view.setInt16(70, 2, true) // uint8
-  view.setInt16(72, 8, true)
-  for (let i = 0; i < 4; i++) view.setFloat32(76 + 4 * i, 1, true)
-  view.setFloat32(108, 352, true)
-  view.setFloat32(112, 1, true) // scl_slope
-  view.setInt16(254, 1, true) // sform_code
-  for (const [i, v] of srow.entries()) view.setFloat32(280 + 4 * i, v, true)
-  for (const [i, b] of [0x6e, 0x2b, 0x31, 0].entries())
-    view.setUint8(344 + i, b)
-  return new File([view.buffer], 'base.nii')
+  const nii = nifti1(dims, new Uint8Array(n), {
+    pixdim: [1, 1, 1, 1],
+    slope: 1,
+    srow,
+  })
+  return new File([nii], 'base.nii')
 }
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
 

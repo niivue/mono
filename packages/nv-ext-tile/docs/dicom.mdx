@@ -182,6 +182,12 @@ bun scripts/build-manifest.ts <slide-dir> <id>
 
 It writes `<slide-dir>/manifest.json` for the first slide it finds.
 
+Each tile's `frame` is its 1-based DICOM frame number within its file, for
+reference only: tiles are read by byte offset and length. Pixel spacing is
+the top-level `pixelSpacingMM`. Older hosted manifests also had
+`description`, `fileName`, `fileSize` and per-level `spacingMM`; these
+manifests omit them.
+
 ## JPEG 2000 and JPEG-LS tiles
 
 Some DICOM slides compress their tiles with JPEG 2000 or JPEG-LS. Call

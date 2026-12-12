@@ -47,6 +47,7 @@ on:
       - 'apps/demo-ext-tile/**'
       - 'apps/demo-uikit/**'
       - '.github/workflows/niivue-e2e.yml'
+      - '.github/actions/setup-bun/**'
       - '!**/*.md'
   pull_request:
     # labeled/unlabeled let the skip-metal label cancel or restore the Metal job.
@@ -61,6 +62,7 @@ on:
       - 'apps/demo-ext-tile/**'
       - 'apps/demo-uikit/**'
       - '.github/workflows/niivue-e2e.yml'
+      - '.github/actions/setup-bun/**'
       - '!**/*.md'
 
 permissions:
@@ -83,11 +85,7 @@ jobs:
       # No LFS: these specs build their volumes in the page.
       - uses: actions/checkout@v4
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
 
       # Only the headless shell: these specs never launch full Chromium. No
       # --with-deps: the runner image already has Chromium's libraries, and the
@@ -123,11 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
 
       - name: Install Playwright chromium
         working-directory: apps/demo-ext-tile
@@ -152,11 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
 
       - name: Install Playwright chromium
         working-directory: packages/niivue
@@ -240,11 +230,7 @@ jobs:
         with:
           lfs: true
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
 
       # Keyed on the lockfile, which pins the Playwright (and so Chromium) version.
       - uses: actions/cache@v4

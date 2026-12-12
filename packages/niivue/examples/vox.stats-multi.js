@@ -1,4 +1,5 @@
 import NiiVue, { lookupColorMap } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const alphaMode = document.getElementById('alphaMode')
@@ -42,8 +43,13 @@ const nv1 = new NiiVue({
   isColorbarVisible: true,
   backgroundColor: [0.1, 0.1, 0.1, 1],
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor: colorBtn,
+  clipPresets: clipSelect,
+  clipColor: colorSelect,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 nv1.showRender = 1
@@ -114,61 +120,8 @@ slideOpacity.oninput = applyOpacity
 outlineSlide.oninput = function () {
   nv1.volumeOutlineWidth = 0.25 * this.value
 }
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 checkCutaway.onclick = function () {
   nv1.isClipPlaneCutaway = this.checked
-}
-colorSelect.onchange = function () {
-  const clr = nv1.clipPlaneColor
-  clr[3] = [0.0, 0.3, -0.2][this.selectedIndex]
-  nv1.clipPlaneColor = clr
-}
-clipSelect.onchange = function () {
-  const planes = [
-    [[2.0, 180, 20]],
-    [[0.1, 180, 20]],
-    [
-      [0.1, 180, 20],
-      [0.1, 0, -20],
-    ],
-    [
-      [0.0, 90, 0], // right center
-      [0.0, 0, -20], // posterior oblique
-      [0.1, 0, -90], // inferior
-    ],
-    [
-      [0.3, 270, 0], // left
-      [0.3, 90, 0], // right
-      [0.0, 180, 0], // anterior
-      [0.1, 0, 0], // posterior
-    ],
-    [
-      [0.4, 270, 0],
-      [0.4, 90, 0],
-      [0.4, 180, 0],
-      [0.2, 0, 0],
-      [0.1, 0, -90],
-    ],
-    [
-      [0.4, 270, 0],
-      [-0.1, 90, 0],
-      [0.4, 180, 0],
-      [0.2, 0, 0],
-      [0.1, 0, -90],
-      [0.3, 0, 90],
-    ],
-  ][parseInt(this.value, 10)]
-  nv1.setClipPlanes(planes)
-}
-colorBtn.addEventListener('input', (event) => {
-  const hex = event.target.value
-  const chan = (i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255
-  nv1.backgroundColor = [chan(0), chan(1), chan(2), 1.0]
-})
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 aboutBtn.onclick = () => {
   window.alert(

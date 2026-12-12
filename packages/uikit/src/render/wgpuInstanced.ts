@@ -17,7 +17,7 @@ const pipelines = new WeakMap<
   Map<string, { bindLayout: GPUBindGroupLayout; pipeline: GPURenderPipeline }>
 >()
 
-class WgpuInstancedRenderer<T extends { data: Float32Array }> {
+export class WgpuInstancedRenderer<T extends { data: Float32Array }> {
   private device: GPUDevice | null = null
   private pipeline: GPURenderPipeline | null = null
   private bindLayout: GPUBindGroupLayout | null = null

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { NiiDataType } from '@/NVConstants'
 import type { NIFTIHeader, NVImage } from '@/NVTypes'
+import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
 import { markVolumeDataChanged } from './dataVersion'
 import {
   computeModulationData,
@@ -8,74 +8,11 @@ import {
   modulationFitsTextureLimit,
 } from './modulation'
 
-function makeHeader(overrides: Partial<NIFTIHeader> = {}): NIFTIHeader {
-  return {
-    littleEndian: true,
-    dim_info: 0,
-    dims: [3, 2, 2, 2, 1, 1, 1, 1],
-    pixDims: [1, 1, 1, 1, 1, 0, 0, 0],
-    intent_p1: 0,
-    intent_p2: 0,
-    intent_p3: 0,
-    intent_code: 0,
-    datatypeCode: NiiDataType.DT_FLOAT32,
-    numBitsPerVoxel: 32,
-    slice_start: 0,
-    vox_offset: 352,
-    scl_slope: 1,
-    scl_inter: 0,
-    slice_end: 0,
-    slice_code: 0,
-    xyzt_units: 10,
-    cal_max: 0,
-    cal_min: 0,
-    slice_duration: 0,
-    toffset: 0,
-    description: '',
-    aux_file: '',
-    qform_code: 0,
-    sform_code: 1,
-    quatern_b: 0,
-    quatern_c: 0,
-    quatern_d: 0,
-    qoffset_x: 0,
-    qoffset_y: 0,
-    qoffset_z: 0,
-    affine: [
-      [1, 0, 0, 0],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1],
-    ],
-    intent_name: '',
-    magic: 'n+1',
-    ...overrides,
-  }
-}
+const makeHeader = (overrides: Partial<NIFTIHeader> = {}) =>
+  makeNiftiHeader({ dims: [3, 2, 2, 2, 1, 1, 1, 1], ...overrides })
 
-function makeVolume(overrides: Partial<NVImage> = {}): NVImage {
-  return {
-    name: 'test',
-    id: 'vol1',
-    hdr: makeHeader(),
-    img: new Float32Array(8),
-    dims: [3, 2, 2, 2],
-    nVox3D: 8,
-    extentsMin: [0, 0, 0],
-    extentsMax: [2, 2, 2],
-    calMin: 0,
-    calMax: 1,
-    robustMin: 0,
-    robustMax: 1,
-    globalMin: 0,
-    globalMax: 1,
-    dimsRAS: [3, 2, 2, 2],
-    img2RASstep: [1, 2, 4],
-    img2RASstart: [0, 0, 0],
-    permRAS: [1, 2, 3],
-    ...overrides,
-  } as NVImage
-}
+const makeVolume = (overrides: Partial<NVImage> = {}) =>
+  makeMockVolume(overrides, [2, 2, 2])
 
 describe('computeModulationData', () => {
   test('noModulationImage_setsNull', () => {
@@ -117,6 +54,27 @@ describe('computeModulationData', () => {
     expect(data[7]).toBeCloseTo(1, 5)
     // Mid voxel: (3 - 0) / 7 ≈ 0.4286
     expect(data[3]).toBeCloseTo(3 / 7, 4)
+  })
+
+  // A saved document can restore frame4D past the data; the voxels that do
+  // exist keep their weights, the missing ones read as 0.
+  test('modulatorShorterThanFrame_keepsInRangeVoxels', () => {
+    const modVol = makeVolume({
+      id: 'mod1',
+      img: new Float32Array([1, 2, 3, 4, 5, 6]),
+      calMin: -7,
+      calMax: 7,
+    })
+    const targetVol = makeVolume({
+      id: 'target',
+      modulationImage: 'mod1',
+      hdr: makeHeader({ datatypeCode: 2304 }),
+    })
+    computeModulationData([targetVol, modVol])
+    const data = Array.from(targetVol._modulationData ?? [])
+    expect(data[0]).toBeCloseTo(8 / 14, 5)
+    expect(data[5]).toBeCloseTo(13 / 14, 5)
+    expect(data.slice(6)).toEqual([0.5, 0.5])
   })
 
   test('negativeColormapModulator_weightsNegativesByMagnitude', () => {

@@ -8,12 +8,12 @@
 // unpublished examples. Give the server root
 // (DOCS_EXAMPLES_BASE=http://localhost:5273/), not /examples/: page paths
 // already start with examples/, and a doubled one captures a blank 404.
-// Each thumbnail is the page's largest canvas, scaled down in the browser
-// and saved as WebP.
+// Each thumbnail is the page's largest canvas, scaled down and saved as WebP.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
+import sharp from 'sharp'
 import { buildGraph, collectGallery } from '../src/lib/gallery'
 
 const WIDTH = 480
@@ -196,24 +196,6 @@ async function capture(
   return el ? el.screenshot() : page.screenshot()
 }
 
-// Scale the PNG down and encode it as WebP with the browser's own encoder.
-async function toWebp(page: Page, png: Buffer): Promise<Buffer> {
-  const dataUrl = await page.evaluate(
-    async ({ b64, width }) => {
-      const img = new Image()
-      img.src = `data:image/png;base64,${b64}`
-      await img.decode()
-      const c = document.createElement('canvas')
-      c.width = Math.min(width, img.width)
-      c.height = Math.round((img.height * c.width) / img.width)
-      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
-      return c.toDataURL('image/webp', 0.8)
-    },
-    { b64: png.toString('base64'), width: WIDTH },
-  )
-  return Buffer.from(dataUrl.split(',')[1], 'base64')
-}
-
 mkdirSync(outDir, { recursive: true })
 const browser = await chromium.launch({
   args: [
@@ -227,7 +209,6 @@ const context = await browser.newContext({
   viewport: { width: 1000, height: 750 },
   deviceScaleFactor: 1,
 })
-const encoder = await context.newPage()
 const failed: string[] = []
 for (const example of examples) {
   const page = await context.newPage()
@@ -238,7 +219,10 @@ for (const example of examples) {
       SLOW[example.slug] ?? SETTLE_MS,
       PREPARE[example.slug],
     )
-    const webp = await toWebp(encoder, png)
+    const webp = await sharp(png)
+      .resize({ width: WIDTH, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer()
     writeFileSync(path.join(outDir, `${example.slug}.webp`), webp)
     console.log(`${example.slug} ${(webp.length / 1024).toFixed(0)} KB`)
   } catch (err) {

@@ -333,6 +333,8 @@ Copy `@niivue/niivue`'s `dist/standalone/` to `niivue/`, this package's to `nv-e
 - Each tile has its offset and length, or `fragments` for a frame split across fragments.
 - Sparse levels list only their present tiles; NVSlide places them by `x`, `y`.
 - A level split across files (a concatenation) names each tile's `fileUrl`.
+- A tile's `frame` is its 1-based DICOM frame number within its instance (informational).
+- Pixel spacing is the top-level `pixelSpacingMM`; manifests carry no `description`, `fileName`, `fileSize` or per-level `spacingMM`.
 
 `bun scripts/build-manifest.ts <slide-dir> <id>` indexes `<slide-dir>/files` and writes `<slide-dir>/manifest.json` for the first slide found, with tiles read from `files/<name>` (URL-encoded). Serve the directory with Range and CORS (see below).
 

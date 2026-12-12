@@ -11,6 +11,7 @@ import {
   ccfColormap,
   readCcfNrrd,
 } from '../src/volume/ccf.ts'
+import { bindCommonControls } from './displayControls.js'
 
 // Pinned commit of the re-hosted files (unmodified; see ccf/README.md there).
 const CCF_BASE =
@@ -37,9 +38,7 @@ const nv1 = new NiiVue({
   isLegendVisible: false,
   isLegendToggleEnabled: true,
 })
-nv1.addEventListener('locationChange', (e) => {
-  location.textContent = e.detail.string
-})
+bindCommonControls(nv1, { backend: webgpuCheck, sliceType, location })
 await nv1.attachToCanvas(gl1)
 
 const fetchBytes = async (url) => {
@@ -75,17 +74,11 @@ try {
   throw err
 }
 
-sliceType.onchange = function () {
-  nv1.sliceType = parseInt(this.value, 10)
-}
 opacitySlider.oninput = function () {
   nv1.setVolume(1, { opacity: this.value / 100 })
 }
 legendCheck.onchange = function () {
   nv1.isLegendVisible = this.checked
-}
-webgpuCheck.onchange = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 // The document embeds the compact annotation, its scale and the `allen-ccf`
 // colormap, whose labels carry the Allen IDs.

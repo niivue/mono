@@ -1,8 +1,14 @@
 import { mat4, vec3 } from 'gl-matrix'
 import * as NVShapes from '@/mesh/NVShapes'
 import { generateNormals } from '@/mesh/normals'
-import { packVertices } from '@/mesh/vertexFormat'
+import { packColor, packVertices } from '@/mesh/vertexFormat'
 import * as NVConstants from '@/NVConstants'
+import type NVModel from '@/NVModel'
+import { getAxisColor } from './crosshairColor'
+import {
+  applyCrosshairOffset,
+  crosshairExplodeOffsetForModel,
+} from './crosshairExplode'
 
 const CYLINDER_SIDES = 20
 const CYLINDER_ENDCAPS = true
@@ -39,7 +45,7 @@ export function getCylinderIndices(): Uint32Array {
  */
 export const MAX_CROSSHAIR_TILES = 16
 
-export function buildVertexData(
+function buildVertexData(
   start: vec3,
   end: vec3,
   radius: number,
@@ -171,4 +177,79 @@ export function hiddenArmAlpha(
   if (sliceType === NVConstants.SLICE_TYPE.RENDER || obliqueAngle > 0)
     return HIDDEN_ARM_ALPHA
   return 0
+}
+
+// radius(1) + axisColors(3) + 6 segments * 2 endpoints * 3 coords(36) + offset(3)
+const GEOMETRY_KEY_LEN = 43
+
+/**
+ * Per-slot cache of the last uploaded crosshair cylinder geometry. Skips
+ * redundant vertex builds and GPU uploads when nothing changed.
+ */
+export class CrosshairGeometryCache {
+  private readonly _keys: Float64Array[]
+
+  constructor(slots = 1) {
+    this._keys = Array.from({ length: slots }, () =>
+      new Float64Array(GEOMETRY_KEY_LEN).fill(Number.NaN),
+    )
+  }
+
+  reset(): void {
+    for (const key of this._keys) key.fill(Number.NaN)
+  }
+
+  /**
+   * If `slot`'s geometry differs from `model`/`radiusMM`, builds all 6 cylinder
+   * vertex buffers and hands each to `upload(index, vertexData)`.
+   */
+  update(
+    model: NVModel,
+    radiusMM: number,
+    slot: number,
+    upload: (index: number, vertexData: ArrayBuffer) => void,
+  ): boolean {
+    const { extentsMin, extentsMax, scene, ui } = model
+    const segments = calculateCrosshairSegments(
+      extentsMin,
+      extentsMax,
+      scene.crosshairPos,
+      ui.crosshairGap,
+    )
+    const off = crosshairExplodeOffsetForModel(model)
+    const axisColors = [0, 1, 2].map((axis) =>
+      packColor(
+        getAxisColor(axis, ui.crosshairColor, ui.crosshairColorPerAxis),
+      ),
+    )
+    const key = this._keys[Math.min(Math.max(0, slot), this._keys.length - 1)]
+    let k = 0
+    let changed = false
+    const put = (v: number): void => {
+      if (key[k] !== v) changed = true
+      key[k++] = v
+    }
+    put(radiusMM)
+    put(axisColors[0])
+    put(axisColors[1])
+    put(axisColors[2])
+    for (const seg of segments) {
+      for (const pt of seg) {
+        put(pt[0])
+        put(pt[1])
+        put(pt[2])
+      }
+    }
+    put(off[0])
+    put(off[1])
+    put(off[2])
+    if (!changed) return false
+    for (let i = 0; i < 6; i++) {
+      const seg = segments[i]
+      const start = applyCrosshairOffset(seg[0], off)
+      const end = applyCrosshairOffset(seg[1], off)
+      upload(i, buildVertexData(start, end, radiusMM, axisColors[i >> 1]))
+    }
+    return true
+  }
 }

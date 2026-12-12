@@ -8,25 +8,12 @@ import {
   scaleDialog,
   wrapText,
 } from './dialog'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 
 // A stub font where every glyph is half an em wide and the cap height 0.7 em.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(
-    [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,'].map((ch) => [
-      ch,
-      GLYPH,
-    ]),
-  ),
-}
+const METRICS = testMetrics(
+  'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,',
+)
 const STYLE = DEFAULT_DIALOG_STYLE
 const BOUNDS = { width: 800, height: 600 }
 const BUTTONS = [

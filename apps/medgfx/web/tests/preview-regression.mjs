@@ -462,17 +462,16 @@ for (const file of ['flat.nii', 'truncated.nii']) {
   await result.page.close()
 }
 
-// A datatype NiiVue refuses outright never becomes a volume, so it cannot reach
-// the metadata path — but it must not be reported as a damaged file either.
+// Complex NIfTI loads as its real part (niivue c1bfa36cd), like any volume.
 result = await preview(documentURL(base, 'complex.nii'), 'complex.nii')
 check(
-  'complex data is unsupported, not unreadable',
-  result.message?.code === 'unsupported',
-  result.message?.code,
+  'complex data loads as its real part',
+  result.message?.stage === 'loaded',
+  result.message?.code ?? result.message?.stage,
 )
 check(
-  'complex data still shows a panel',
-  await result.page.locator('#fallback').isVisible(),
+  'complex data hides the fallback',
+  await result.page.locator('#fallback').isHidden(),
 )
 await result.page.close()
 
@@ -649,52 +648,31 @@ check(
 )
 await result.page.close()
 
-const siblingStart = requested.length
-result = await preview(documentURL(base, 'sibling.nvd'), 'sibling.nvd', {
-  family: 'scene',
-})
-meta = result.message?.metadata ?? {}
-check(
-  'an NVD linked to a file beside it says to open it',
-  meta.displayable === 'false' && meta.linked === '1',
-  `${meta.displayable} / ${meta.linked}`,
-)
-check(
-  'and never reads that file',
-  !requested.slice(siblingStart).some((p) => p.endsWith('/basic.nii')),
-  requested.slice(siblingStart).join(', '),
-)
-await result.page.close()
-
-result = await preview(documentURL(base, 'mixed.nvd'), 'mixed.nvd', {
-  family: 'scene',
-})
-meta = result.message?.metadata ?? {}
-check(
-  'an NVD with embedded and linked data says to open it',
-  meta.displayable === 'false' && meta.volumes === '1' && meta.linked === '1',
-  `${meta.displayable} / ${meta.volumes} / ${meta.linked}`,
-)
-await result.page.close()
-
-const meshLinkedStart = requested.length
-result = await preview(
-  documentURL(base, 'mesh-linked.nvd'),
-  'mesh-linked.nvd',
-  { family: 'scene' },
-)
-meta = result.message?.metadata ?? {}
-check(
-  'an NVD with a linked mesh says to open it',
-  meta.displayable === 'false' && meta.volumes === '1' && meta.linked === '1',
-  `${meta.displayable} / ${meta.volumes} / ${meta.linked}`,
-)
-check(
-  'and never reads the mesh',
-  !requested.slice(meshLinkedStart).some((p) => p.endsWith('/surface.gii')),
-  requested.slice(meshLinkedStart).join(', '),
-)
-await result.page.close()
+// [file, label, embedded volumes (none: unreported), linked file never read]
+for (const [file, label, volumes, unread] of [
+  ['sibling.nvd', 'an NVD linked to a file beside it', undefined, 'basic.nii'],
+  ['mixed.nvd', 'an NVD with embedded and linked data', '1'],
+  ['mesh-linked.nvd', 'an NVD with a linked mesh', '1', 'surface.gii'],
+]) {
+  const start = requested.length
+  result = await preview(documentURL(base, file), file, { family: 'scene' })
+  meta = result.message?.metadata ?? {}
+  check(
+    `${label} says to open it`,
+    meta.displayable === 'false' &&
+      meta.volumes === volumes &&
+      meta.linked === '1',
+    `${meta.displayable} / ${meta.volumes} / ${meta.linked}`,
+  )
+  if (unread) {
+    check(
+      `and never reads ${unread}`,
+      !requested.slice(start).some((p) => p.endsWith(`/${unread}`)),
+      requested.slice(start).join(', '),
+    )
+  }
+  await result.page.close()
+}
 
 result = await preview(documentURL(base, 'short.nvd'), 'short.nvd', {
   family: 'scene',
@@ -786,38 +764,13 @@ if (!existsSync(LFS_MESHES)) {
 // latched before the drawing work, so a throw in between posted nothing at all,
 // permanently disarmed fail(), and left the host completing a blank panel as a
 // success. Injected here by removing the canvas the draw path writes to.
-page = await openPreview()
-await page.evaluate(() => document.getElementById('gl').remove())
-await page.evaluate(
-  (u) =>
-    window.niivuePreview.render({
-      url: u,
-      displayName: 'basic.nii',
-      family: 'volume',
-    }),
-  documentURL(base, 'basic.nii'),
-)
-const afterThrow = (await page.evaluate(() => window.__posted)).filter(
-  (m) => m.stage === 'loaded' || m.stage === 'failed',
-)
-check(
-  'a throw mid-draw still posts exactly one terminal message',
-  afterThrow.length === 1,
-  `${afterThrow.length}`,
-)
-check(
-  'and it is not reported as a success',
-  afterThrow[0]?.stage === 'failed',
-  afterThrow[0]?.stage,
-)
-await page.close()
-
-// The same injection against a NON-displayable fixture. This is the case the
-// check above cannot see: `present` used to post from a `finally`, and a
-// `return` from the catch still runs one, so the metadata-only branch posted
-// `failed` and then `loaded` on top of it — two terminal messages, the second
-// of which reached the native "preview loaded in N ms" timing log.
-for (const file of ['truncated.nii', 'layer.gii']) {
+//
+// The same injection against the NON-displayable fixtures catches a second
+// bug: `present` used to post from a `finally`, and a `return` from the catch
+// still runs one, so the metadata-only branch posted `failed` and then
+// `loaded` on top of it — two terminal messages, the second of which reached
+// the native "preview loaded in N ms" timing log.
+for (const file of ['basic.nii', 'truncated.nii', 'layer.gii']) {
   page = await openPreview()
   await page.evaluate(() => document.getElementById('gl').remove())
   await page.evaluate(
@@ -833,6 +786,13 @@ for (const file of ['truncated.nii', 'layer.gii']) {
     terminals.length === 1,
     terminals.map((m) => m.stage).join(', '),
   )
+  if (file === 'basic.nii') {
+    check(
+      'and it is not reported as a success',
+      terminals[0]?.stage === 'failed',
+      terminals[0]?.stage,
+    )
+  }
   await page.close()
 }
 

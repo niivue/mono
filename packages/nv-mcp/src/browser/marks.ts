@@ -13,6 +13,7 @@ import {
   color,
   flag,
   integer,
+  mapped,
   number,
   type Params,
   point,
@@ -288,18 +289,6 @@ function movedAnchor(
   return moved
 }
 
-/** A slice type by name, when given. */
-function sliceType(params: Params, key: string): number | undefined {
-  const name = text(params, key)?.toLowerCase()
-  if (name === undefined) return undefined
-  if (!Object.hasOwn(SLICE_TYPES, name)) {
-    throw new Error(
-      `Unknown ${key} "${name}". One of: ${Object.keys(SLICE_TYPES).join(', ')}.`,
-    )
-  }
-  return SLICE_TYPES[name as keyof typeof SLICE_TYPES]
-}
-
 /**
  * A measureLine annotation from `start` to `end` (mm) on a slice plane: the
  * one with the smallest extent unless given, through `start`. Built as NiiVue's
@@ -452,7 +441,8 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(
               `Filling needs a shape: one of ${Object.keys(PEN_SHAPES).join(', ')}.`,
             )
-          const plane = sliceType(params, 'slice') ?? SLICE_TYPES.axial
+          const plane =
+            mapped(params, 'slice', SLICE_TYPES) ?? SLICE_TYPES.axial
           if (plane > SLICE_TYPES.sagittal)
             throw new Error(
               'A fill lies in an axial, coronal or sagittal slice.',
@@ -473,7 +463,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
           if (!view.drawingToSVG)
             throw new Error("This page's NiiVue cannot trace a drawing as SVG.")
           const svg = view.drawingToSVG(
-            sliceType(params, 'slice'),
+            mapped(params, 'slice', SLICE_TYPES),
             integer(params, 'slice_index'),
           )
           if (svg === null) throw new Error('There is no drawing to trace.')
@@ -511,7 +501,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
             "This page's NiiVue cannot trace its annotations as SVG.",
           )
         out.svg = view.annotationsToSVG(
-          sliceType(params, 'slice'),
+          mapped(params, 'slice', SLICE_TYPES),
           number(params, 'slice_position'),
         )
       }
@@ -870,7 +860,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         const added = measureLine(
           point(params, 'start_mm'),
           point(params, 'end_mm'),
-          sliceType(params, 'slice'),
+          mapped(params, 'slice', SLICE_TYPES),
           styleFrom(view.annotationStyle),
         )
         view.addAnnotation(added, true)

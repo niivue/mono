@@ -136,8 +136,8 @@ function shown(value: string, credit?: NVSlideAttribution) {
   isCalibrated =
     (xyzt_units & 7) !== 0 &&
     !(/\.tiff?(\.gz)?$/i.test(name) && pixDims[1] === 1 && pixDims[2] === 1)
-  // Automatic units stop at 1 µm, wider than a protein.
-  const isTiny = isCalibrated && dims[1] * pixDims[1] < 1
+  // The automatic ruler starts at 1 µm, too long for a view under 2 µm.
+  const isTiny = isCalibrated && dims[1] * pixDims[1] < 2
   nv.isRulerVisible = isCalibrated
   nv.rulerUnits = isTiny ? 'nm' : 'auto'
   nv.annotationCalibration = isTiny
@@ -166,7 +166,8 @@ async function showFile(
     // A sample is enough for a slider, and getDescriptives would copy a
     // 1.5 GB tomogram as float32.
     const voxels = volume.img
-    const step = Math.ceil(voxels.length / 2 ** 24)
+    // A prime, so that rows are not all sampled at the same columns.
+    const step = voxels.length > 2 ** 24 ? 37 : 1
     let count = 0
     let sum = 0
     let squares = 0
@@ -178,7 +179,9 @@ async function showFile(
       squares += value * value
     }
     const mean = sum / count
-    const rms = Math.sqrt(squares / count - mean * mean)
+    const rms =
+      Math.sqrt(squares / count - mean * mean) ||
+      (volume.globalMax - volume.globalMin) / 12 // the sample missed it all
     const start = depositorLevel ?? mean + 4 * rms
     level.min = String(mean + rms)
     level.max = String(Math.max(start * 1.5, mean + 12 * rms))
@@ -229,7 +232,7 @@ async function makeSurface(signal: AbortSignal): Promise<string> {
     .catch((e: unknown) => {
       tool.dispose() // its worker may have died: start afresh next time
       niimath = undefined
-      throw e
+      throw /memory/.test(String(e)) ? new Error('this map is too large') : e
     })
   signal.throwIfAborted()
   // crosscut2 outlines the surface on a slice instead of covering it.

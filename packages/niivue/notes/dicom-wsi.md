@@ -81,7 +81,7 @@ Hosted v1 manifests carry 1-based tile `frame` numbers (informational) and no lo
 `description`, `fileName`, `fileSize` or per-level `spacingMM`; `pixelSpacingMM` is top-level.
 
 **Orientation: DICOM row 0 is the top.** DICOM-WSI manifests use `displayYAxis: 'down'`, as TIFF/SVS and DZI do, so a slide displays as OpenSlide and other viewers show it. Manifests made before 2026-11-05 said `'up'` and displayed vertically flipped.
-**ICC colour management.** Manifests record the optical path's ICC profile (`OpticalPathSequence` > `ICCProfile`) as `iccProfile`: a byte range in the level-0 file (nv-ext-tile/dicom and its `build-manifest.ts`, the IIIF server route), or a DICOMweb bulk-data URL (nv-ohif, nv-ext-tile `DicomWebWsiSource`), plus `colorSpace` when stated.
+**ICC colour management.** Manifests record the optical path's ICC profile (`OpticalPathSequence` > `ICCProfile`) as `iccProfile`: a byte range in the level-0 file (nv-ext-tile/dicom and its `build-manifest.ts`, the IIIF server route), plus `colorSpace` when stated. A DICOMweb slide (nv-ohif, nv-ext-tile `DicomWebWsiSource`) has an empty URL: a saved scene holds the manifest, and the URL may carry a token.
 - NVSlide asks its source for the profile bytes (`SlideTileSource.fetchIccProfile`). The default source reads the manifest's byte range or URL; nv-ohif's (`DicomWebWsiSource`) reads it inline or from bulk data.
 - The registered transform (`NVSlide.registerIccTransform`, before slides are opened) bakes the profile into an n^3 RGBA8 sRGB table of any size. nv-ext-tile/dicom registers @niivue/dcm2niix's LittleCMS (perceptual intent, 33^3); the core ships no colour engine.
 - The slide and slide-plane shaders apply the table once per pixel, after decoding and windowing, for every codec.

@@ -150,7 +150,7 @@ export function resolveSlideSource(
       if (options.fetch) reopen.fetch = plainFetch
     }
     // The caller, or the IIIF manifest, that gave the credit is not asked again.
-    reopen.attribution ??= cleanAttribution(attribution)
+    reopen.attribution ??= attribution // cleaned by openUrl
     if (d.params?.placement === false)
       reopen.tiff = { ...options.tiff, placement: false }
     if (typeof d.params?.slide === 'string') reopen.slide = d.params.slide
@@ -629,9 +629,8 @@ async function openSource(
       const manifest = (doc ??
         (await readJson(url, slideFetch(fetchImpl), signal))) as NVSlideManifest
       // A manifest is untrusted: its own attribution is cleaned too.
-      const credit = cleanAttribution(manifest.attribution)
       return new ManifestRangeSource(
-        { ...manifest, attribution: credit },
+        { ...manifest, attribution: cleanAttribution(manifest.attribution) },
         { fetch: fetchImpl, manifestUrl: url, baseUrl: baseUrl ?? url },
       )
     }

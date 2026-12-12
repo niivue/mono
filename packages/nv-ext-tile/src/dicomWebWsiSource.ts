@@ -32,7 +32,7 @@ export interface DicomWebWsiOptions {
   /**
    * Fetches ICC bulk data by its resolved URL (e.g. OHIF's
    * dataSource.retrieve.bulkDataURI), for URLs on the series' origin only;
-   * otherwise, without it, or when it resolves undefined or empty, fetch.
+   * otherwise, without it, or when it fails or resolves undefined or empty, fetch.
    */
   retrieveBulkData?: (
     url: string,

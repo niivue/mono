@@ -667,6 +667,8 @@ const els = {
   explodeVal: el('explodeVal'),
   samples: el('samples'),
   samplesVal: el('samplesVal'),
+  opacity: el('opacity'),
+  opacityVal: el('opacityVal'),
   gamma: el('gamma'),
   gammaVal: el('gammaVal'),
   lodComp: el('lodComp'),
@@ -834,7 +836,7 @@ function formatWindow(win) {
 }
 
 // Render control values by name, for a source's renderMode and ?render=.
-const RENDER_MODES = { volume: '0', mip: '1', slices: '2' }
+const RENDER_MODES = { volume: '0', mip: '1', slices: '2', cinematic: '3' }
 const RENDER_PARAM =
   RENDER_MODES[new URLSearchParams(location.search).get('render')]
 
@@ -1592,7 +1594,45 @@ function applySampleRate() {
 // fine data at the same place, and the gamma lifts it back.
 // VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
 function applyRenderMode() {
-  if (nv) nv.volumeRenderMode = Number(els.renderMode.value)
+  const mode = els.renderMode.value
+  if (nv) nv.volumeRenderMode = Number(mode)
+  for (const slider of [
+    els.samples,
+    els.illum,
+    els.gradOpacity,
+    els.silhouette,
+    els.lodComp,
+    els.lodOpacity,
+    els.interp,
+  ])
+    disableWhy(
+      slider,
+      mode === RENDER_MODES.cinematic
+        ? 'Not used by the cinematic mode, which has its own lighting and sampling'
+        : '',
+    )
+  disableWhy(
+    els.opacity,
+    mode === RENDER_MODES.volume || mode === RENDER_MODES.cinematic
+      ? ''
+      : 'Only the volume and cinematic modes accumulate opacity along a ray',
+  )
+}
+
+// Disable a control while there is a reason, which is then the tooltip of its
+// label and itself; '' enables it and restores its own tooltip.
+function disableWhy(control, reason) {
+  const box = control.closest('.control')
+  box.dataset.help ??= box.title || control.title
+  control.removeAttribute('title') // it would hide the box's
+  control.disabled = reason !== ''
+  box.title = reason || box.dataset.help
+}
+
+function applyOpacity() {
+  const v = Number(els.opacity.value)
+  els.opacityVal.textContent = v.toFixed(2)
+  if (nv) nv.volumeOpacityCorrection = v
 }
 
 function applyGamma() {
@@ -1769,6 +1809,8 @@ function applyCrosshair() {
     lo && hi ? (hi[0] - lo[0] + (hi[1] - lo[1]) + (hi[2] - lo[2])) / 3 : 0
   if (Number.isFinite(span) && span > 0) {
     nv.crosshairGap = span * CROSSHAIR_GAP_FRACTION
+    // Likewise a distance in mm; about the default's share of a human head.
+    nv.volumeCinematic = { aoRadiusMM: span * 0.02 }
   }
   nv.drawScene()
 }
@@ -2152,14 +2194,26 @@ function applyBudgetPlan() {
   })
 }
 
-// Explode spreads the 3D render's bricks; under slices it draws the floor alone.
+// Explode spreads the 3D render's bricks; under slices it draws the floor alone,
+// the one whole volume cinematic can trace.
 function syncPlanControls() {
   const isFloorOnly = isSlicesPlan(els.plan.value) && !els.plan.disabled
-  els.explode.disabled = isFloorOnly
+  disableWhy(
+    els.explode,
+    isFloorOnly
+      ? 'Explode requires a tiled render plan (focus, uniform or interactive): a slices plan draws the 3D render as one whole volume, with no bricks to spread'
+      : '',
+  )
   syncExplode()
-  els.explode.title = isFloorOnly
-    ? 'The slices plan draws the 3D render from one whole-volume floor, so there are no bricks to explode'
-    : ''
+  const cinematic = els.renderMode.querySelector('[value="3"]')
+  cinematic.disabled = !isFloorOnly
+  cinematic.title = isFloorOnly
+    ? ''
+    : 'Cinematic needs a slices plan, whose 3D render is one whole volume'
+  if (cinematic.disabled && cinematic.selected) {
+    els.renderMode.value = RENDER_MODES.volume
+    applyRenderMode()
+  }
 }
 
 // Called before each OME-Zarr load, so an ineligible pick opens on focus.
@@ -2428,6 +2482,7 @@ async function main() {
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.
   applySampleRate()
+  applyOpacity()
   applyGamma()
   applyLodCompensation()
   applyLodOpacity()
@@ -2470,6 +2525,7 @@ async function main() {
   // A reload restores the checkbox; push it into the fresh instance.
   applyYoke()
   els.samples.addEventListener('input', applySampleRate)
+  els.opacity.addEventListener('input', applyOpacity)
   els.gamma.addEventListener('input', applyGamma)
   els.lodComp.addEventListener('input', applyLodCompensation)
   els.lodOpacity.addEventListener('input', applyLodOpacity)

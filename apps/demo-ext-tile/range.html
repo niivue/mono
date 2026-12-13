@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NiiVue Chunk Streaming (HTTP range + OME-Zarr)</title>
+    <title>NiiVue - tiled volume demo</title>
     <link rel="icon" href="data:," />
     <style>
       @import '@niivue/demo-kit/styles/niivue.css';
@@ -265,10 +265,6 @@
           overflow-y: auto;
         }
 
-        header h1 {
-          grid-column: 1 / -1;
-        }
-
         header .control {
           flex-direction: column;
           align-items: stretch;
@@ -344,7 +340,6 @@
   </head>
   <body>
     <header class="nv-bar">
-      <h1>NiiVue Chunk Streaming</h1>
       <span class="control">
         <label for="source">Source</label>
         <select id="source">

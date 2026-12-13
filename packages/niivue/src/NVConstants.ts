@@ -512,6 +512,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   isOverlayOpacityCorrected: true,
   lodBrightnessCompensation: 0.08,
   lodOpacityCompensation: 0,
+  opacityCorrection: 1,
   gradientOpacity: 0,
   silhouette: 0,
   cinematic: {
@@ -733,6 +734,11 @@ export function normalizeSettings(m: {
     v.lodOpacityCompensation,
     LOD_OPACITY_RANGE,
     vd.lodOpacityCompensation,
+  )
+  v.opacityCorrection = clampFinite(
+    v.opacityCorrection,
+    [0, 1],
+    vd.opacityCorrection,
   )
   v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
   v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)

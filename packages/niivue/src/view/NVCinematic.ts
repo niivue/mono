@@ -415,7 +415,7 @@ export function packMarchParams(p: {
   width: number
   height: number
   frame: number
-  options: CinematicOptions
+  options: CinematicFrameOptions
   tf: BakedTransferFunction
   clip: Float32Array
   labelInfo: readonly number[]
@@ -453,7 +453,7 @@ export function packMarchParams(p: {
   out.set(p.clip, 72)
   out.set(p.labelInfo, 124)
   out.set(p.overlayInfo, 128)
-  out.set([s.isStochasticLighting ? 1 : 0, 0, 0, 0], 132)
+  out.set([s.isStochasticLighting ? 1 : 0, s.opacityCorrection ?? 1, 0, 0], 132)
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)
   return out
 }
@@ -463,10 +463,14 @@ export function packExtinctionParams(
   geometry: CinematicGeometry,
   tf: BakedTransferFunction,
   labelInfo: readonly number[],
+  opacityCorrection = 1,
 ): Float32Array {
   const out = new Float32Array(EXT_PARAM_FLOATS)
   out.set(geometry.gradToMM, 0)
-  out.set([tf.huMin, tf.huMax, tf.gMax, geometry.voxelMM], 16)
+  // Here tf.w is only the extinction's reference step: a longer one thins it.
+  // The floor keeps it finite at 0.
+  const refStep = geometry.voxelMM / Math.max(opacityCorrection, 1e-6)
+  out.set([tf.huMin, tf.huMax, tf.gMax, refStep], 16)
   out.set(labelInfo, 20)
   return out
 }
@@ -583,7 +587,7 @@ export function tileMarchParams(
   frame: number,
   geometry: CinematicGeometry,
   tf: BakedTransferFunction,
-  options: CinematicOptions,
+  options: CinematicFrameOptions,
   labelInfo: readonly number[],
   hasOverlay: boolean,
 ): Float32Array {
@@ -674,6 +678,14 @@ export function cinematicDrawing(
 export function hasScalarIntensity(vol: NVImage): boolean {
   const dt = vol.hdr?.datatypeCode
   return dt !== NiiDataType.DT_RGB24 && dt !== NiiDataType.DT_RGBA32
+}
+
+/** The settings plus what a frame takes from the scene. */
+export type CinematicFrameOptions = CinematicOptions & {
+  /** `volumeOpacityCorrection`, scaling the extinction. */
+  opacityCorrection?: number
+  /** Placement of the volume, when not its own: a streamed volume's floor. */
+  frac2mm?: mat4
 }
 
 /**
@@ -801,10 +813,11 @@ export class CinematicCpuCache {
   update(
     vol: NVImage,
     labelVol: NVImage | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     drawing: CinematicDrawing | null = null,
   ): CinematicUpdate | null {
-    if (!vol.dimsRAS || !vol.frac2mm) return null
+    const frac2mm = options.frac2mm ?? vol.frac2mm
+    if (!vol.dimsRAS || !frac2mm) return null
     const labelCmap = labelVol?.colormap
       ? lookupColorMap(labelVol.colormap)
       : null
@@ -852,8 +865,8 @@ export class CinematicCpuCache {
       if (this._scale !== 1) {
         for (let i = 0; i < img.length; i++) img[i] *= this._scale
       }
-      this._geometry = cinematicGeometry(vol.frac2mm, dims)
-      this._geometryFrac2mm = vol.frac2mm
+      this._geometry = cinematicGeometry(frac2mm, dims)
+      this._geometryFrac2mm = frac2mm
       out.intensity = {
         values: halfFloatBits(img),
         geometry: this._geometry,
@@ -861,9 +874,9 @@ export class CinematicCpuCache {
       // Window (calibration) and label ids (grid) follow the intensities.
       this._tfKey = []
       this._labelKey = []
-    } else if (this._geometry && vol.frac2mm !== this._geometryFrac2mm) {
-      this._geometry = cinematicGeometry(vol.frac2mm, this._geometry.dims)
-      this._geometryFrac2mm = vol.frac2mm
+    } else if (this._geometry && frac2mm !== this._geometryFrac2mm) {
+      this._geometry = cinematicGeometry(frac2mm, this._geometry.dims)
+      this._geometryFrac2mm = frac2mm
       out.geometry = this._geometry
     }
     const own = options.colormap ? lookupColorMap(options.colormap) : null

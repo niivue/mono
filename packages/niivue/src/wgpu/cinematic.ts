@@ -1,7 +1,8 @@
-import type { CinematicOptions, NVImage } from '@/NVTypes'
+import type { NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
   type CinematicDrawing,
+  type CinematicFrameOptions,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -258,7 +259,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     vol: NVImage,
     labelVol: NVImage | null,
     drawing: CinematicDrawing | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     overlayTex: GPUTexture | null,
     overlayVersion: number,
   ): boolean {
@@ -354,6 +355,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         geo,
         tf,
         this.labelInfo,
+        this.options?.opacityCorrection,
       ) as Float32Array<ArrayBuffer>,
     )
     const passes: [GPUComputePipeline, GPUBindGroupEntry[], number[]][] = [

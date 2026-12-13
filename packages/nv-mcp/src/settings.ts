@@ -632,6 +632,11 @@ export const SETTINGS: readonly Setting[] = [
     'How much coarse levels of a chunked volume are made more opaque, 0 to 1; 0 is off.',
     { min: 0, max: 1 },
   ),
+  num(
+    'volumeOpacityCorrection',
+    "Scale of the render's step-size opacity correction, 0 to 1; 1 is full, lower brightens high-resolution volumes that render dark.",
+    { min: 0, max: 1 },
+  ),
   setting(
     'volumePaqdUniforms',
     'vec4',

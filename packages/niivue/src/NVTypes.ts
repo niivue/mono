@@ -1042,6 +1042,18 @@ export type VolumeRenderConfig = {
    */
   lodOpacityCompensation: number
   /**
+   * Scales the 3D render's step-size opacity correction for the background
+   * volume, [0, 1]; 1 (the default) is the full correction. A sample's alpha
+   * becomes `1 - (1 - alpha)^(step in voxels * opacityCorrection)`.
+   *
+   * Lower it when a high-resolution volume renders DARK. Opacity builds up per
+   * voxel, so with small voxels a ray saturates inside the dim partial-volume
+   * rim of a surface; a lower value lets it reach the brighter voxels behind.
+   * Near 0 the volume is transparent. COMPOSITE and CINEMATIC only: MAXIMUM
+   * and SLICES accumulate no opacity along the ray, nor do 2D slices.
+   */
+  opacityCorrection: number
+  /**
    * Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
    * ray-march. 0 (the default) is a no-op; raising it toward 1 progressively
    * suppresses homogeneous interior while leaving edges intact, because each
@@ -1556,6 +1568,8 @@ export type NiiVueOptions = {
   volumeLodBrightnessCompensation?: number
   /** Per-level opacity compensation for coarse multi-LOD bricks in the 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.lodOpacityCompensation. */
   volumeLodOpacityCompensation?: number
+  /** Scale of the background's step-size opacity correction in the 3D render, [0, 1]; below 1 brightens dark high-resolution surfaces. See VolumeRenderConfig.opacityCorrection. */
+  volumeOpacityCorrection?: number
   /** Gradient-magnitude opacity modulation for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.gradientOpacity. */
   volumeGradientOpacity?: number
   /** Silhouette (Fresnel rim) enhancement for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.silhouette. */

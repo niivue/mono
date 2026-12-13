@@ -194,7 +194,7 @@ vec3 gradMM(vec3 pf) {
 }
 
 float stepAlpha(float a, float stepMM) {
-  return 1.0 - exp(-extinction(a, P.tf.w) * stepMM);
+  return 1.0 - exp(-extinction(a, P.tf.w) * P.lighting.y * stepMM);
 }
 
 bool inBox(vec3 p) {

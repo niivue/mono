@@ -22,7 +22,7 @@ struct Params {
   clipInfo: vec4f, // active plane count, cutaway (0/1), -, -
   labelInfo: vec4f, // labels on (0/1), unlabeled tissue scale, label colour blend (0 = label materials), background visible (0/1)
   overlayInfo: vec4f, // standard overlays on, clip with anatomy, inverse gamma, correct step opacity
-  lighting: vec4f, // stochastic lighting: one shadow/AO sample per ray (0/1), -, -, -
+  lighting: vec4f, // stochastic lighting: one shadow/AO sample per ray (0/1), opacity correction, -, -
   clipColor: vec4f, // cut-face tint: rgb (sRGB), strength (0 = none)
 }
 
@@ -64,7 +64,7 @@ fn gradMM(pf: vec3f) -> vec3f {
 
 // Opacity of one step of `stepMM`, from the per-refStep table alpha.
 fn stepAlpha(a: f32, stepMM: f32) -> f32 {
-  return 1.0 - exp(-extinction(a, P.tf.w) * stepMM);
+  return 1.0 - exp(-extinction(a, P.tf.w) * P.lighting.y * stepMM);
 }
 
 fn inBox(p: vec3f) -> bool {

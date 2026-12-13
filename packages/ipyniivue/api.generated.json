@@ -1514,6 +1514,17 @@
       "doc": null
     },
     {
+      "jsName": "volumeOpacityCorrection",
+      "pyName": "volume_opacity_correction",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Scale of the background volume's step-size opacity correction in the 3D\nrender, [0, 1]; 1 (the default) is the full correction. Lower it when a\nhigh-resolution volume renders dark: rays then pass the dim rim of a surface\ninstead of saturating in it. COMPOSITE and CINEMATIC only. See\nVolumeRenderConfig.opacityCorrection."
+    },
+    {
       "jsName": "volumeOutlineWidth",
       "pyName": "volume_outline_width",
       "tsType": "number",

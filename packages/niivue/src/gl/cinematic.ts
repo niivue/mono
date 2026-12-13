@@ -1,8 +1,9 @@
 import { log } from '@/logger'
-import type { CinematicOptions, NVImage } from '@/NVTypes'
+import type { NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
   type CinematicDrawing,
+  type CinematicFrameOptions,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -355,7 +356,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     vol: NVImage,
     labelVol: NVImage | null,
     drawing: CinematicDrawing | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     overlayTex: WebGLTexture | null,
     overlayVersion: number,
   ): boolean {
@@ -430,7 +431,12 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     gl.bufferSubData(
       gl.UNIFORM_BUFFER,
       0,
-      packExtinctionParams(geo, tf, this.labelInfo),
+      packExtinctionParams(
+        geo,
+        tf,
+        this.labelInfo,
+        this.options?.opacityCorrection,
+      ),
     )
     gl.bindBufferBase(gl.UNIFORM_BUFFER, EXT_BLOCK, this.extParams)
     this._bind(this.extinctionShader, [

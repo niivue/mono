@@ -120,6 +120,11 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 **Volume** (prefix `volume` -- delegate to `model.volume`):
 `volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumePaqdUniforms`
 
+`volumeOpacityCorrection` (0 to 1, default 1) scales the step-size opacity
+correction of the background in the `COMPOSITE` and `CINEMATIC` modes. Lower it
+when a high-resolution volume renders dark: opacity builds up per voxel, so with
+small voxels rays saturate in the dim partial-volume rim of a surface.
+
 `volumeRenderMode` takes a `VOLUME_RENDER_MODE` and applies to the 3D render only:
 
 | Value | Mode | What it draws |

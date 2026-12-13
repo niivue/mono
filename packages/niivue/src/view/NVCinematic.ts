@@ -44,6 +44,8 @@ export type BakedTransferFunction = {
   gMax: number
   shininess: number
   labelBlend: number
+  /** 1 / peak alpha of a map without `E`, whose cut faces need solidifying; else 0. */
+  cutSolid: number
 }
 
 function interpNodes(
@@ -114,6 +116,7 @@ export function bakeTransferFunction(
     gMax: gMax * scale,
     shininess: cmap.shininess ?? 40,
     labelBlend: cmap.labelBlend ?? 0,
+    cutSolid: cmap.E ? 0 : 255 / Math.max(...A, 1),
   }
 }
 
@@ -453,7 +456,10 @@ export function packMarchParams(p: {
   out.set(p.clip, 72)
   out.set(p.labelInfo, 124)
   out.set(p.overlayInfo, 128)
-  out.set([s.isStochasticLighting ? 1 : 0, s.opacityCorrection ?? 1, 0, 0], 132)
+  out.set(
+    [s.isStochasticLighting ? 1 : 0, s.opacityCorrection ?? 1, tf.cutSolid, 0],
+    132,
+  )
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)
   return out
 }

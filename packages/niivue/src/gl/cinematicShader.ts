@@ -197,6 +197,14 @@ float stepAlpha(float a, float stepMM) {
   return 1.0 - exp(-extinction(a, P.tf.w) * P.lighting.y * stepMM);
 }
 
+// Extra extinction per mm that makes a cut face solid. A colormap without an
+// edge alpha E is translucent, so the face would show the noisy normals of
+// the tissue behind it. The ramp leaves near-empty voxels (partial volume, air
+// noise) alone: solid, they would draw a dark film and halo on the cut plane.
+float cutExtinction(float a) {
+  return smoothstep(0.1, 0.5, a * P.lighting.z) * 4.0 / P.tf.w;
+}
+
 bool inBox(vec3 p) {
   return all(greaterThanEqual(p, vec3(0.0))) && all(lessThanEqual(p, vec3(1.0)));
 }
@@ -386,6 +394,8 @@ void main() {
     }
     if (depth >= 1.0 && c.a >= 0.01) { depth = tSample * depthPerMM; }
     float a = stepAlpha(c.a, stepMM);
+    // Labelled tissue keeps its label's own opacity.
+    if (onCut && id == 0u) { a = 1.0 - (1.0 - a) * exp(-cutExtinction(c.a) * stepMM); }
     if (a < 0.0005) {
       prevMag = 0.0;
       continue;

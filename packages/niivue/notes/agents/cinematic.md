@@ -175,7 +175,11 @@ are rescaled to mm and clip each ray to an interval (solid: march inside,
 cutaway: jump over); cone traces skip clipped material. Samples within 1.5
 voxels past a cut face use the TF's maximum-gradient row for opacity (edge
 alpha), so a cut through translucent, low-gradient tissue (white matter, CSF)
-reads as a solid face instead of wrinkled interior noise, and are unlit like
+reads as a solid face instead of wrinkled interior noise. A map without `E`
+(`gray`, `cortex`) is translucent there too, so the face adds extinction
+(`cutExtinction`, uniform `lighting.z` = 1 / peak alpha) ramped from 0.1 to 0.5
+of that peak: solid at any lower alpha, partial-volume voxels and air noise drew
+a black halo around the cut. Cut samples are unlit like
 the classic clip surface: albedo x AO x 0.6, no direct light, shadow or
 specular (lit, the plane normal often faced the light and tone-mapped grey and
 white matter to near white; 0.6 keeps albedos off the ACES shoulder). A

@@ -235,10 +235,11 @@
         background: var(--panel);
         color: var(--muted);
         font-size: 0.72rem;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px 16px;
-        align-items: center;
+        /* One line whatever the credit's length, so the panes never resize. */
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       footer a {
@@ -287,6 +288,10 @@
         header .control {
           width: 100%;
           justify-content: space-between;
+        }
+
+        header select {
+          min-width: 0;
         }
 
         header .links {
@@ -418,10 +423,13 @@
       <span class="control">
         <label for="plan">Plan</label>
         <select id="plan" autocomplete="off"
-          title="Budget plan: where the volume's finest bricks go. focus = around the crosshair (refines what you inspect, re-plans when it moves); uniform = the finest level that fits the whole volume, ignores the crosshair (stable, may be coarser); interactive = focus with fewer bricks (smoother rotation, coarser)">
-          <option value="focus" selected>focus</option>
-          <option value="uniform">uniform</option>
-          <option value="interactive">interactive</option>
+          title="Budget plan: where the bricks go. slices = the 3D render draws one whole-volume floor (largest edge at most 256, 384 or 512) and never flickers, the 2D slices stream at their zoom; each reserves a GPU budget for its floor (up to 8 bytes per voxel: 128 MB at 256 cubed, 432 MB at 384, 1 GB at 512) plus bricks; focus = finest at the crosshair; uniform = finest level that fits the whole volume, ignores the crosshair; interactive = a smaller brick budget for smooth rotate/zoom.">
+          <option value="slices-256">slices, 256 render, 192 MB GPU</option>
+          <option value="slices-384" selected>slices, 384 render, 640 MB GPU</option>
+          <option value="slices-512">slices, 512 render, 1.5 GB GPU</option>
+          <option value="focus">focus (crosshair)</option>
+          <option value="uniform">uniform (whole volume)</option>
+          <option value="interactive">interactive (fewer bricks)</option>
         </select>
       </span>
       <span class="control">

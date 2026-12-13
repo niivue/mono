@@ -12,6 +12,7 @@
 //                0.5 (zarr v3) or 0.4 (zarr v2) form -- see fetchStoreRoot
 
 import { renderCredit } from '@niivue/demo-kit/credit'
+import { isSlicesPlan, planSpec, syncPlanMenu } from '@niivue/demo-kit/plans'
 import {
   el,
   formatBytes,
@@ -22,13 +23,11 @@ import {
   urlParamSelect,
 } from '@niivue/demo-kit/ui'
 import NiiVue, {
-  BUDGET_PLANS,
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
   SHOW_RENDER,
   SLICE_TYPE,
-  slicesFloorLevel,
 } from '@niivue/niivue'
 import {
   n5Store,
@@ -411,7 +410,7 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 // with the chunk plan, which is the brick list the octree pass produces FROM it:
 //
 //   slices      this demo's default: a steady whole-volume render floor;
-//               bricks follow the 2D slices at their zoom (see SLICES)
+//               bricks follow the 2D slices at their zoom (see demo-kit plans.ts)
 //   focus       finest bricks at the crosshair, coarsening outward
 //   uniform     ignores the crosshair; the finest level that fits the WHOLE
 //               volume, for a static whole-volume picture
@@ -420,7 +419,7 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 //
 // The plan supplies the brick cap (< core MAX_CHUNKS_PER_TILE=1024); the budget
 // pass coarsens until the plan fits. This demo sets only the VRAM budget, in
-// the plan object (slices entries carry their own, see SLICES), which is a property of the machine rather than of the use case: it keeps
+// the plan object (slices entries carry their own, see demo-kit plans.ts), which is a property of the machine rather than of the use case: it keeps
 // resident VRAM ~this regardless of the level the user picks. On WebGPU it stays
 // below DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU
 // budget is deliberately lower than this, so the LRU keeps the visible bricks
@@ -2137,7 +2136,7 @@ function applyBudgetPlan() {
     // Superseded before it started: the newer pick runs instead.
     if (request !== planRequest || cv !== activeCv) return
     try {
-      await cv.setBudgetPlan(planSpec(value))
+      await cv.setBudgetPlan(planSpec(value, MULTILOD_BUDGET_BYTES))
       if (cv !== activeCv) return
       appliedPlan = value
       if (request === planRequest) slicesRefusal = ''
@@ -2153,33 +2152,9 @@ function applyBudgetPlan() {
   })
 }
 
-// The Plan menu's slices entries ('slices-384' -> floorMaxEdge 384; other values
-// are core presets), each with a GPU budget: the floor (up to 8 B/voxel: 128 MiB
-// at 256^3, 432 at 384^3, 1 GiB at 512^3) plus bricks for the 2D slices. An entry
-// no level fits (or ?nofloor) is disabled, so the source opens on focus; a
-// switch core refuses keeps the plan it had.
-const MiB = 1024 * 1024
-const SLICES = {
-  'slices-256': { floorMaxEdge: 256, budgetBytes: 192 * MiB },
-  'slices-384': { floorMaxEdge: 384, budgetBytes: 640 * MiB },
-  'slices-512': { floorMaxEdge: 512, budgetBytes: 1536 * MiB },
-}
-
-function slicesEdge(value) {
-  return SLICES[value]?.floorMaxEdge ?? null
-}
-
-// The plan object core resolves; the GPU budget travels with it (an
-// individual budgetBytes option would override every plan's).
-function planSpec(value) {
-  return SLICES[value]
-    ? { ...BUDGET_PLANS.slices, ...SLICES[value] }
-    : { ...BUDGET_PLANS[value], budgetBytes: MULTILOD_BUDGET_BYTES }
-}
-
 // Explode spreads the 3D render's bricks; under slices it draws the floor alone.
 function syncPlanControls() {
-  const isFloorOnly = slicesEdge(els.plan.value) !== null && !els.plan.disabled
+  const isFloorOnly = isSlicesPlan(els.plan.value) && !els.plan.disabled
   els.explode.disabled = isFloorOnly
   syncExplode()
   els.explode.title = isFloorOnly
@@ -2187,28 +2162,14 @@ function syncPlanControls() {
     : ''
 }
 
-// Offer each slices entry only when core can build its floor: a pyramid level
-// with no edge over its floorMaxEdge (and fitting the budget), floor on.
 // Called before each OME-Zarr load, so an ineligible pick opens on focus.
 function syncSlicesOption(source) {
-  const shapes = source.chunkSource.levels.map((l) => l.shape)
-  const coarsest = shapes[shapes.length - 1].join(' x ')
-  const refusals = new Map()
-  for (const option of els.plan.options) {
-    const edge = slicesEdge(option.value)
-    if (edge === null) continue
-    const refusal = NO_FLOOR
-      ? 'slices needs the coarse floor (?nofloor turns it off)'
-      : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
-          null
-        ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
-        : ''
-    option.disabled = refusal !== ''
-    option.title = refusal
-    refusals.set(option.value, refusal)
-  }
-  slicesRefusal = refusals.get(wantedPlan) ?? ''
-  els.plan.value = slicesRefusal ? 'focus' : wantedPlan
+  slicesRefusal = syncPlanMenu(
+    els.plan,
+    source.chunkSource.levels,
+    wantedPlan,
+    !NO_FLOOR,
+  )
   syncPlanControls()
 }
 
@@ -2217,7 +2178,7 @@ function syncSlicesOption(source) {
 function planSummary() {
   if (!activeCv) return 'n/a (single-level legacy path)'
   const floor = activeCv.floor
-  if (slicesEdge(els.plan.value) !== null && floor)
+  if (isSlicesPlan(els.plan.value) && floor)
     return `${els.plan.value}: render from floor L${floor.level} (${floor.dims.join(' x ')})`
   return slicesRefusal ? `${els.plan.value} (${slicesRefusal})` : els.plan.value
 }
@@ -2334,7 +2295,7 @@ async function runReload(token, options) {
           colormap: els.colormap.value,
           // Policy and VRAM ceiling both come from planSpec: 2 GB for the named
           // plans, a per-entry budget for each slices floor size.
-          budgetPlan: planSpec(els.plan.value),
+          budgetPlan: planSpec(els.plan.value, MULTILOD_BUDGET_BYTES),
           // deviceLimit is omitted: core now defaults it from the host's
           // maxTextureDimension3D, which this demo sets to 256 (see the NiiVue
           // construction) -- the same value the explicit option used to pass.
@@ -2557,7 +2518,7 @@ async function main() {
       nv.scaleMultiplier = 1
       return
     }
-    if (slicesEdge(els.plan.value) === null) activeCv?.refocus()
+    if (!isSlicesPlan(els.plan.value)) activeCv?.refocus()
     scheduleFieldsOfView()
   })
   for (const event of ['locationChange', 'sliceTypeChange', 'canvasResize'])

@@ -456,8 +456,12 @@ export function packMarchParams(p: {
   out.set(p.clip, 72)
   out.set(p.labelInfo, 124)
   out.set(p.overlayInfo, 128)
+  const opacity = s.opacityCorrection ?? 1
+  // A cut face stays solid while the volume thins (scaled with it, the noise
+  // behind would show again), then fades below 0.05 so that 0 is transparent.
+  const cutExtinction = 4 * Math.min(1, 20 * opacity)
   out.set(
-    [s.isStochasticLighting ? 1 : 0, s.opacityCorrection ?? 1, tf.cutSolid, 0],
+    [s.isStochasticLighting ? 1 : 0, opacity, tf.cutSolid, cutExtinction],
     132,
   )
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)

@@ -202,7 +202,7 @@ float stepAlpha(float a, float stepMM) {
 // the tissue behind it. The ramp leaves near-empty voxels (partial volume, air
 // noise) alone: solid, they would draw a dark film and halo on the cut plane.
 float cutExtinction(float a) {
-  return smoothstep(0.1, 0.5, a * P.lighting.z) * 4.0 / P.tf.w;
+  return smoothstep(0.1, 0.5, a * P.lighting.z) * P.lighting.w / P.tf.w;
 }
 
 bool inBox(vec3 p) {

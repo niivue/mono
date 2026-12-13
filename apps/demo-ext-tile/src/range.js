@@ -300,6 +300,7 @@ const OMEZARR_STORES = {
     base: HOA_HF_BASE,
     name: 'HOA Human Brain OME-Zarr 0.6 (uint16)',
     levels: [4, 3, 2, 1, 0],
+    colormap: 'cortex',
   },
   // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
   // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
@@ -309,10 +310,13 @@ const OMEZARR_STORES = {
     'HOA Human Heart ROI N5 (uint16)',
   ),
   // Whole organs, 25-42 um: brain, heart, left kidney, spleen.
-  hoa_brain_n5: hoaN5(
-    'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
-    'HOA Human Brain N5 (uint16)',
-  ),
+  hoa_brain_n5: {
+    ...hoaN5(
+      'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
+      'HOA Human Brain N5 (uint16)',
+    ),
+    colormap: 'cortex',
+  },
   hoa_heart_organ_n5: hoaN5(
     'S-20-28/heart/41.84um_complete-organ_bm18',
     'HOA Human Heart N5 (uint16)',
@@ -842,6 +846,10 @@ const RENDER_PARAM =
 
 function setRenderModeForSelectedSource() {
   els.renderMode.value = RENDER_MODES[currentStore()?.renderMode ?? 'volume']
+}
+
+function setColormapForSelectedSource() {
+  els.colormap.value = currentStore()?.colormap ?? 'gray'
 }
 
 function setDefaultWindowForSelectedSource() {
@@ -2240,6 +2248,10 @@ function planSummary() {
 function applyLayout() {
   if (!nv) return
   nv.sliceType = Number(els.layout.value)
+  el('renderPanel').hidden = ![
+    SLICE_TYPE.MULTIPLANAR,
+    SLICE_TYPE.RENDER,
+  ].includes(nv.sliceType)
   applyBlocks()
   renderHud()
 }
@@ -2443,9 +2455,12 @@ async function main() {
   wantedPlan = els.plan.value
   showPreparing()
   await refreshLevelControl()
+  // A small screen starts with the panel shrunk: open, it covers the image.
+  if (matchMedia('(max-width: 900px)').matches) el('renderPanel').open = false
   // After the probe: a source picked during it (no listener yet) gets its own
   // defaults; ?render= still wins.
   setDefaultWindowForSelectedSource()
+  setColormapForSelectedSource()
   setRenderModeForSelectedSource()
   if (RENDER_PARAM) els.renderMode.value = RENDER_PARAM
 
@@ -2495,6 +2510,7 @@ async function main() {
 
   els.source.addEventListener('change', async () => {
     setDefaultWindowForSelectedSource()
+    setColormapForSelectedSource()
     setRenderModeForSelectedSource()
     applyRenderMode()
     showPreparing()

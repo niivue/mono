@@ -32,6 +32,15 @@ const J2K_TILE = Uint8Array.from(
   (c) => c.charCodeAt(0),
 )
 
+// 16x16 lossless 16-bit grey codestream (opj_compress -n 2) of 4096x + 16y + 1,
+// as 10x Genomics Xenium stores its tiles.
+const J2K_GREY16_TILE = Uint8Array.from(
+  atob(
+    '/0//UQApAAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAABDwEB/1IADAAAAAEAAQQEAAH/XAAHQICIiJD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAACSAAH/k8/8MbQRT4cPbbMjMWwfrbCLt16bdWPNawFSryorh/Zv+wUScgOgISABjxKSJYaUPKg0ohGiiymlI9pUAchbtWhMGpmesGgziZBxAWYBx68plNZ/sR/Yjmw9q0/Yj+xHNh7MJ6ySnLlNKNq0/YjnH2hLwf9AAWAA+cKANqGZ0589pjRgf//Z',
+  ),
+  (c) => c.charCodeAt(0),
+)
+
 interface Level {
   width: number
   height: number
@@ -2133,6 +2142,51 @@ describe('JPEG 2000 tiles', () => {
     expect(pixel(rgba, 16, 5, 9)).toEqual([80, 144, 128, 255])
     expect(pixel(rgba, 16, 15, 15)).toEqual([240, 240, 128, 255])
   })
+
+  // writeTiff's one-IFD, one-tile file with its header and tags byte-swapped.
+  const toBigEndian = (file: ArrayBuffer) => {
+    const v = new DataView(file)
+    const ifd = v.getUint32(4, true)
+    const entries = v.getUint16(ifd, true)
+    v.setUint16(0, 0x4d4d)
+    v.setUint16(2, 42)
+    v.setUint32(4, ifd)
+    v.setUint16(ifd, entries)
+    for (let i = 0, p = ifd + 2; i < entries; i++, p += 12) {
+      const type = v.getUint16(p + 2, true)
+      v.setUint16(p, v.getUint16(p, true))
+      v.setUint16(p + 2, type)
+      v.setUint32(p + 4, v.getUint32(p + 4, true))
+      if (type === 3) v.setUint16(p + 8, v.getUint16(p + 8, true))
+      else v.setUint32(p + 8, v.getUint32(p + 8, true))
+    }
+    return file
+  }
+
+  for (const order of ['little', 'big'])
+    test(`16-bit grey keeps its values in a ${order}-endian file`, async () => {
+      registerDcm2niixTiffDecoders() // also when run alone (-t)
+      const file = writeTiff([
+        {
+          width: 16,
+          height: 16,
+          tile: 16,
+          compression: 34712,
+          photometric: 1,
+          samples: 1,
+          bits: 16,
+          tiles: [J2K_GREY16_TILE],
+        },
+      ])
+      const { source } = await open(order === 'big' ? toBigEndian(file) : file)
+      const grey = new Uint16Array((await tileOf(source, 0, 0)).slice().buffer)
+      expect(grey).toEqual(
+        Uint16Array.from(
+          { length: 256 },
+          (_, i) => (i % 16) * 4096 + (i >> 4) * 16 + 1,
+        ),
+      )
+    })
 
   // OpenSlide samples (openslide.cs.cmu.edu/download/openslide-testdata/Aperio),
   // read from disk when present. Expected pixels: OpenSlide 4 slidetool;

@@ -1064,17 +1064,27 @@ function toRgba(
 }
 
 // geotiff-rs ships no JPEG 2000 codec. dcm2niix's OpenJPEG returns the whole
-// tile as final 8-bit RGB (or gray): it upsamples 33003's half-width chroma
-// and converts YCbCr itself, and geotiff-rs converts nothing after it.
+// tile as final 8-bit RGB, or grey of 8 or 16 bits: it upsamples 33003's
+// half-width chroma and converts YCbCr itself, and geotiff-rs converts nothing
+// after it.
 // ponytail: dcm2niix refuses tiles over 2048 px ('too-large'); MAX_TILE_SIZE allows 4096.
 class Dcm2niixJpeg2000Decoder extends BaseDecoder {
   async decodeBlock(buffer: ArrayBufferLike): Promise<ArrayBufferLike> {
-    const { tileWidth, tileHeight, bitsPerSample, planarConfiguration } =
-      this.parameters
+    const {
+      tileWidth,
+      tileHeight,
+      bitsPerSample,
+      planarConfiguration,
+      littleEndian,
+    } = this.parameters
+    const bits =
+      typeof bitsPerSample === 'number'
+        ? bitsPerSample
+        : (bitsPerSample?.[0] ?? 8)
     const frame = await sharedDcm2niixDecoders().decodeSamples(
       new Uint8Array(buffer),
     )
-    // geotiff-rs places 8-bit samples by the TIFF's tile size and sample count;
+    // geotiff-rs places samples by the TIFF's tile size, depth and sample count;
     // a grey codestream in an RGB TIFF would leave it a short buffer.
     const perPixel =
       planarConfiguration === 2 || typeof bitsPerSample === 'number'
@@ -1083,11 +1093,20 @@ class Dcm2niixJpeg2000Decoder extends BaseDecoder {
     if (
       frame.width !== tileWidth ||
       frame.height !== tileHeight ||
-      frame.samples.byteLength !== tileWidth * tileHeight * perPixel
+      frame.samples.BYTES_PER_ELEMENT * 8 !== bits ||
+      frame.samples.length !== tileWidth * tileHeight * perPixel
     ) {
       throw new Error(
-        `JPEG 2000 tile is ${frame.width}x${frame.height} (${frame.samples.byteLength} bytes), TIFF declares ${tileWidth}x${tileHeight} x ${perPixel} samples`,
+        `JPEG 2000 tile is ${frame.width}x${frame.height} x ${frame.components} (${frame.bitsStored}-bit), TIFF declares ${tileWidth}x${tileHeight} x ${perPixel} (${bits}-bit)`,
       )
+    }
+    // A codestream has no byte order, but geotiff-rs reads these in the TIFF's.
+    if (bits === 16 && !littleEndian) {
+      const { samples } = frame
+      for (let i = 0; i < samples.length; i++) {
+        const v = samples[i] as number
+        samples[i] = (v << 8) | (v >> 8)
+      }
     }
     return frame.samples.buffer // transferred from the worker, exactly the samples
   }

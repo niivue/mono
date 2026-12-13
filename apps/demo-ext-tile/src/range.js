@@ -422,15 +422,15 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 //               rotate/zoom
 //
 // The plan supplies the brick cap (< core MAX_CHUNKS_PER_TILE=1024); the budget
-// pass coarsens until the plan fits. This demo sets only the VRAM budget, in
-// the plan object (slices entries carry their own, see demo-kit plans.ts), which is a property of the machine rather than of the use case: it keeps
-// resident VRAM ~this regardless of the level the user picks. On WebGPU it stays
-// below DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU
-// budget is deliberately lower than this, so the LRU keeps the visible bricks
-// and evicts the rest. That includes the unlit uniform plan: priced at
-// 4 B/voxel it can plan more than WebGL2 holds, and the bricks past residency
-// stay on the coarse floor (which ones follows the view as it rotates).
-const MULTILOD_BUDGET_BYTES = 2048 * 1024 * 1024
+// pass coarsens until the plan fits. demo-kit plans.ts sets only the VRAM budget,
+// a property of the machine rather than of the use case: it keeps resident VRAM
+// ~this regardless of the level the user picks. On WebGPU it stays below
+// DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU budget
+// is deliberately lower than this, so the LRU keeps the visible bricks and
+// evicts the rest. That includes the unlit uniform plan: priced at 4 B/voxel it
+// can plan more than WebGL2 holds, and the bricks past residency stay on the
+// coarse floor (which ones follows the view as it rotates).
+
 // Start-up budget plan; ?plan=slices-256|slices-384|slices-512|focus|interactive|uniform
 // preselects one.
 const INITIAL_BUDGET_PLAN =
@@ -1594,12 +1594,6 @@ function applySampleRate() {
   nv.volumeSampleRate = rate
 }
 
-// Display gamma for the 3D render. The exponent lands on each sample's
-// classified RGB only, never on its alpha, so raising it brightens the image
-// without changing how much any sample occludes what is behind it. It also
-// closes most of the coarse-vs-fine LOD brightness gap: a mean-downsampled
-// brick attenuates the peaks it averaged over, so it classifies darker than the
-// fine data at the same place, and the gamma lifts it back.
 // VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
 function applyRenderMode() {
   const mode = els.renderMode.value
@@ -1609,7 +1603,6 @@ function applyRenderMode() {
     els.illum,
     els.gradOpacity,
     els.silhouette,
-    els.lodComp,
     els.lodOpacity,
     els.interp,
   ])
@@ -1643,6 +1636,12 @@ function applyOpacity() {
   if (nv) nv.volumeOpacityCorrection = v
 }
 
+// Display gamma. The exponent lands on each sample's
+// classified RGB only, never on its alpha, so raising it brightens the image
+// without changing how much any sample occludes what is behind it. It also
+// closes most of the coarse-vs-fine LOD brightness gap: a mean-downsampled
+// brick attenuates the peaks it averaged over, so it classifies darker than the
+// fine data at the same place, and the gamma lifts it back.
 function applyGamma() {
   const g = Number(els.gamma.value) || 1
   els.gammaVal.textContent = g.toFixed(2)
@@ -2186,7 +2185,7 @@ function applyBudgetPlan() {
     // Superseded before it started: the newer pick runs instead.
     if (request !== planRequest || cv !== activeCv) return
     try {
-      await cv.setBudgetPlan(planSpec(value, MULTILOD_BUDGET_BYTES))
+      await cv.setBudgetPlan(planSpec(value))
       if (cv !== activeCv) return
       appliedPlan = value
       if (request === planRequest) slicesRefusal = ''
@@ -2213,7 +2212,9 @@ function syncPlanControls() {
       : '',
   )
   syncExplode()
-  const cinematic = els.renderMode.querySelector('[value="3"]')
+  const cinematic = els.renderMode.querySelector(
+    `[value="${RENDER_MODES.cinematic}"]`,
+  )
   cinematic.disabled = !isFloorOnly
   cinematic.title = isFloorOnly
     ? ''
@@ -2361,7 +2362,7 @@ async function runReload(token, options) {
           colormap: els.colormap.value,
           // Policy and VRAM ceiling both come from planSpec: 2 GB for the named
           // plans, a per-entry budget for each slices floor size.
-          budgetPlan: planSpec(els.plan.value, MULTILOD_BUDGET_BYTES),
+          budgetPlan: planSpec(els.plan.value),
           // deviceLimit is omitted: core now defaults it from the host's
           // maxTextureDimension3D, which this demo sets to 256 (see the NiiVue
           // construction) -- the same value the explicit option used to pass.

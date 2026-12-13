@@ -24,7 +24,7 @@
 // store's own chunk grid so neighbouring tiles at least share decodes.
 
 import { isSlicesPlan, planSpec, syncPlanMenu } from '@niivue/demo-kit/plans'
-import { el, showFallback, urlParamSelect } from '@niivue/demo-kit/ui'
+import { el, html, showFallback, urlParamSelect } from '@niivue/demo-kit/ui'
 import NiiVue, {
   createSlideView,
   DRAG_MODE,
@@ -192,7 +192,6 @@ const DATASETS = {
 
 // VRAM ceilings, the same split range.js uses: a WebGL2 context dies long before
 // a WebGPU one does, so the residency cap has to be much smaller there.
-const MULTILOD_BUDGET_BYTES = 2048 * 1024 * 1024
 const DEFAULT_RESIDENCY_BYTES =
   backend === 'webgpu' ? 8192 * 1024 * 1024 : 1280 * 1024 * 1024
 // Store-level byte cache shared by both panes (raw zarr chunk responses).
@@ -304,6 +303,8 @@ let windowRange = null
 let wantedPlan = els.plan.value
 let planRefusal = ''
 let appliedPlan = ''
+// Switches run one after another, so each outcome lands in the order picked.
+let planChain = Promise.resolve()
 // The plane source behind `slide`, for the contrast box's intensity read.
 let sliceSource = null
 let crosshair = null
@@ -433,7 +434,7 @@ async function loadVolumetric(def, token) {
     colormap: els.colormap.value,
     // The Plan and Swap menus pick the streaming strategy, so their trade-offs
     // can be compared on one store.
-    budgetPlan: planSpec(plan, MULTILOD_BUDGET_BYTES),
+    budgetPlan: planSpec(plan),
     swapPolicy: els.swap.value,
     minLevel: Number(els.detail.value) || 0,
     coarseFloor: true,
@@ -445,30 +446,34 @@ async function loadVolumetric(def, token) {
   }
   activeCv = cv
   appliedPlan = plan
-  if (els.plan.value !== plan) void applyPlan() // picked during the load
+  if (els.plan.value !== plan) applyPlan() // picked during the load
   windowRange ??= [cv.volume.calMin, cv.volume.calMax]
   await removeVolumes(stale)
   await activeCv.applyCoarseFloor()
 }
 
-async function applyPlan() {
+function applyPlan() {
   const cv = activeCv
   const plan = els.plan.value
   wantedPlan = plan
   syncSwapControl()
   if (!cv) return
-  try {
-    await cv.setBudgetPlan(planSpec(plan, MULTILOD_BUDGET_BYTES))
-    if (cv !== activeCv || plan !== els.plan.value) return
-    appliedPlan = plan
-    planRefusal = ''
-  } catch (err) {
-    if (cv !== activeCv || plan !== els.plan.value) return
-    // The slices floor could not be read: core kept the plan it had.
-    planRefusal = err instanceof Error ? err.message : String(err)
-    els.plan.value = wantedPlan = appliedPlan
-    syncSwapControl()
-  }
+  planChain = planChain.then(async () => {
+    const isCurrent = () => cv === activeCv && plan === els.plan.value
+    if (!isCurrent()) return // the newer pick runs instead
+    try {
+      await cv.setBudgetPlan(planSpec(plan))
+      if (cv !== activeCv) return
+      appliedPlan = plan
+      if (isCurrent()) planRefusal = ''
+    } catch (err) {
+      if (!isCurrent()) return
+      // The slices floor could not be read: core kept the plan it had.
+      planRefusal = err instanceof Error ? err.message : String(err)
+      els.plan.value = wantedPlan = appliedPlan
+      syncSwapControl()
+    }
+  })
 }
 
 // Swap keeps replaced bricks in the 3D render, which slices draws from its floor.
@@ -786,7 +791,7 @@ function updateVolumeHud() {
     <div class="row"><span class="key">finest</span><span>${dims.join(
       ' x ',
     )}</span></div>
-    <div class="row"><span class="key">plan</span><span>${planSummary()}</span></div>
+    <div class="row"><span class="key">plan</span><span>${html(planSummary())}</span></div>
     <div class="row"><span class="key">bricks</span><span>${
       stats ? `${stats.resident}/${stats.total} resident` : 'planning'
     }</span></div>
@@ -1219,7 +1224,7 @@ els.view.addEventListener('change', () => {
 els.detail.addEventListener('change', () => {
   activeCv?.setMaxDetail(Number(els.detail.value) || 0)
 })
-els.plan.addEventListener('change', () => void applyPlan())
+els.plan.addEventListener('change', applyPlan)
 els.swap.addEventListener('change', () => {
   activeCv?.setSwapPolicy(els.swap.value)
 })

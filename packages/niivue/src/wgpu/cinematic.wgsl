@@ -291,7 +291,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       specular = mat.z * surfBase;
     }
     // First hit, as the classic renderer's (table alpha >= 0.01).
-    if (depth >= 1.0 && c.a >= 0.01) { depth = tSample * depthPerMM; }
+    if (depth >= 1.0 && c.a >= 0.01 && P.lighting.y > 0.0) { depth = tSample * depthPerMM; }
     var a = stepAlpha(c.a, stepMM);
     // Labelled tissue keeps its label's own opacity.
     if (onCut && id == 0u) { a = 1.0 - (1.0 - a) * exp(-cutExtinction(c.a) * stepMM); }

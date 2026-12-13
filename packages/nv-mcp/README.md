@@ -206,7 +206,8 @@ Cinematic rendering uses the same `add_overlay` and `set_volume` controls for
 statistical maps, including positive/negative colormaps, thresholds and opacity,
 and still shows them when the background is hidden. Not drawn: statistics mixed
 with a visible label volume (the labels draw), PAQD and streamed overlays,
-channel stacks. The voxel drawing is drawn as labels, unless an overlay or
+channel stacks, or anything over a streamed volume (itself traced only under a
+`'slices'` budget plan). The voxel drawing is drawn as labels, unless an overlay or
 label volume is visible.
 
 Every tool below `new_tab` also takes `tab?`, the id of the tab to ask; without it the answering tab is asked, as the Tabs section explains.

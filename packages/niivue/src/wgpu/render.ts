@@ -1517,7 +1517,7 @@ export class VolumeRenderer extends VolumeRendererBase<
         lodOpacityScale(
           chunkUniforms.lodDownsample ?? 1,
           this.lodOpacityCompensation,
-        ) * this.opacityCorrection,
+        ) * Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
         // backOpacity (offset 396, the last _pad0 lane): the background
         // volume's own opacity, scaling every background sample's alpha.
         // Overlays bake theirs into the overlay texture during the orient

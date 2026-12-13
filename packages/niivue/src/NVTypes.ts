@@ -1043,13 +1043,13 @@ export type VolumeRenderConfig = {
   lodOpacityCompensation: number
   /**
    * Scales the 3D render's step-size opacity correction for the background
-   * volume, [0, 1]; 1 (the default) is the full correction. A sample's alpha
+   * volume and any streamed overlay, [0, 1]; 1 (the default) is the full correction. A sample's alpha
    * becomes `1 - (1 - alpha)^(step in voxels * opacityCorrection)`.
    *
    * Lower it when a high-resolution volume renders DARK. Opacity builds up per
    * voxel, so with small voxels a ray saturates inside the dim partial-volume
    * rim of a surface; a lower value lets it reach the brighter voxels behind.
-   * Near 0 the volume is transparent. COMPOSITE and CINEMATIC only: MAXIMUM
+   * At 0 only fully opaque (alpha 1) colormap entries still draw. COMPOSITE and CINEMATIC only: MAXIMUM
    * and SLICES accumulate no opacity along the ray, nor do 2D slices.
    */
   opacityCorrection: number

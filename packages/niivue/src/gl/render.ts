@@ -901,7 +901,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       gl.uniform1f(
         shader.uniforms.lodOpacityScale,
         lodOpacityScale(u.lodDownsample ?? 1, this.lodOpacityCompensation) *
-          this.opacityCorrection,
+          Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
       )
   }
 

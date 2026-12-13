@@ -60,7 +60,8 @@ export enum DRAG_MODE {
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
  * frames. A label volume on the same grid supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
- * drawing supplies the labels. A chunked background falls back
+ * drawing supplies the labels. A streamed background is traced only under a
+ * `'slices'` budget plan, without overlays or labels, and otherwise falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
  * Applies to the 3D render only; a 2D slice draws one plane, where the modes

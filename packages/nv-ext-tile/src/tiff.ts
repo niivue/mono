@@ -32,6 +32,7 @@ import {
   parseOmeXml,
   readCapped,
   settleBy,
+  swapBytesInPlace,
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
 import {
@@ -1101,13 +1102,8 @@ class Dcm2niixJpeg2000Decoder extends BaseDecoder {
       )
     }
     // A codestream has no byte order, but geotiff-rs reads these in the TIFF's.
-    if (bits === 16 && !littleEndian) {
-      const { samples } = frame
-      for (let i = 0; i < samples.length; i++) {
-        const v = samples[i] as number
-        samples[i] = (v << 8) | (v >> 8)
-      }
-    }
+    if (bits === 16 && !littleEndian)
+      swapBytesInPlace(new Uint8Array(frame.samples.buffer), 2)
     return frame.samples.buffer // transferred from the worker, exactly the samples
   }
 }

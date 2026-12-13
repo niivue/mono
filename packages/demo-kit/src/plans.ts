@@ -7,6 +7,9 @@ import {
 } from '@niivue/niivue'
 
 const MiB = 1024 * 1024
+// For the plans without a floor of their own. On WebGPU it stays below the
+// demos' residency cap, so no planned brick evicts.
+const BRICK_BUDGET_BYTES = 2048 * MiB
 // Each slices entry has its own GPU budget: the floor (up to 8 B/voxel: 128 MiB
 // at 256^3, 432 at 384^3, 1 GiB at 512^3) plus bricks for the 2D slices.
 const SLICES: Record<string, { floorMaxEdge: number; budgetBytes: number }> = {
@@ -23,10 +26,13 @@ export function isSlicesPlan(value: string): boolean {
  * The plan object core resolves for a menu value. The GPU budget travels with
  * it: an individual budgetBytes option would override every plan's.
  */
-export function planSpec(value: string, budgetBytes: number): BudgetPlan {
+export function planSpec(value: string): BudgetPlan {
   return isSlicesPlan(value)
     ? { ...BUDGET_PLANS.slices, ...SLICES[value] }
-    : { ...BUDGET_PLANS[value as BudgetPlanName], budgetBytes }
+    : {
+        ...BUDGET_PLANS[value as BudgetPlanName],
+        budgetBytes: BRICK_BUDGET_BYTES,
+      }
 }
 
 /**
@@ -41,7 +47,7 @@ export function syncPlanMenu(
   wanted: string,
   hasFloor = true,
 ): string {
-  const shapes = levels.map((l) => [...l.shape] as [number, number, number])
+  const shapes = levels.map((l) => l.shape)
   const coarsest = shapes[shapes.length - 1].join(' x ')
   let wantedRefusal = ''
   for (const option of menu.options) {

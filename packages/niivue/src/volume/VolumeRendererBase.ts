@@ -1409,6 +1409,7 @@ export abstract class VolumeRendererBase<
     this.coarseFloorTexture = null
     this.coarseFloorGradientTexture = null
     this.coarseFloorDims = null
+    this._coarseFloorVolume = null
     this._coarseFloorKey = null
     this._onFloorCleared()
     this.clearOverlay(ctx)

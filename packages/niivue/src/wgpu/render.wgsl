@@ -816,7 +816,7 @@ fn fragment_main(in: VertexOutput) -> FragmentOutput {
 					// sampling in an OVER accumulation. A max projection reads
 					// each sample independently, so correcting it would brighten
 					// coarse bricks instead of matching them.
-					var correctedA = select(stepCorrectAlpha(colorSample.a, max(slab * refPerLen * params.lodOpacityScale, 1e-3)), colorSample.a, mip);
+					var correctedA = select(stepCorrectAlpha(colorSample.a, max(slab * refPerLen, 1e-3) * params.lodOpacityScale), colorSample.a, mip);
 					// Gradient opacity: scale alpha by the gradient magnitude raised to
 					// gradientOpacity*8. This is the analytic form of the old NiiVue's
 					// 192-entry LUT, which held exactly pow(i/191, opacity*8) -- so

@@ -392,7 +392,7 @@ void main() {
       surfBase = max(m.g, mat.w);
       specular = mat.z * surfBase;
     }
-    if (depth >= 1.0 && c.a >= 0.01) { depth = tSample * depthPerMM; }
+    if (depth >= 1.0 && c.a >= 0.01 && P.lighting.y > 0.0) { depth = tSample * depthPerMM; }
     float a = stepAlpha(c.a, stepMM);
     // Labelled tissue keeps its label's own opacity.
     if (onCut && id == 0u) { a = 1.0 - (1.0 - a) * exp(-cutExtinction(c.a) * stepMM); }

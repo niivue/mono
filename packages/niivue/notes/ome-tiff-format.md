@@ -99,12 +99,15 @@ Precedence, per axis:
 4. Anything still unknown falls back to the in-plane size rather than to 1, so a
    stack of sub-micron pixels does not render as a stack of 1 um slabs.
 
-## Rows are not flipped
+## Row 0 is at the top
 
-Row 0 of the TIFF becomes row 0 of the volume. This matches `bmp.ts`,
-`decodeImageRGBA` and `allenAtlasLoader.ts`. The Allen microscopy demo was
-verified against the Allen IMSC reference viewer with this convention, so
-deviating here would put two microscopy loaders in the same scene at odds.
+Voxels keep file order; `tiffVolumeAffine` turns the grid 180 degrees about x
+(`diag(sx, -sy, -sz)`), so an image is upright as in other viewers and the
+structure is not mirrored. `bmp.ts` (PNG, JPEG, BMP, GIF) and OME-Zarr stores
+without an orientation do the same. Handedness assumes later planes lie deeper.
+
+`allenAtlasLoader.ts` is the exception: Allen's own viewer draws row 0 at the
+bottom, so that loader does too.
 
 ## One volume or many
 

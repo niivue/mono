@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   type ChunkPlan,
+  chunkLimitForBytes,
   chunkLodDownsample,
   chunkOwnedTexBox,
   chunkSampleTransform,
@@ -1456,5 +1457,20 @@ describe('chunkVolumeMultiLOD — slices placement', () => {
       },
     ).chunks
     expect(capped.map((c) => c.sourceLevel)).toEqual([1])
+  })
+})
+
+describe('chunkLimitForBytes', () => {
+  test('splits a volume that fits every axis but not one texture', () => {
+    // A 1024x1440x256 tomogram: 1.5 GB as RGBA8 drew black on WebGL2.
+    const dims: Vec3i = [1024, 1440, 256]
+    const limit = chunkLimitForBytes(dims, 2048, 2 ** 30)
+    const { chunks } = chunkVolume(dims, limit, [3, 3, 3])
+    expect(chunks.length).toBe(2)
+    for (const { texDims } of chunks)
+      expect(texDims[0] * texDims[1] * texDims[2] * 4).toBeLessThanOrEqual(
+        2 ** 30,
+      )
+    expect(chunkLimitForBytes([512, 512, 512], 2048, 2 ** 30)).toBe(2048)
   })
 })

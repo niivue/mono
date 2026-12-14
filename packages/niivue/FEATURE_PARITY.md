@@ -416,6 +416,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | NPY/NPZ | ✅ |
 | Allen JSON+PNG atlas (Vol-E; CCF display: section 27) | ✅ |
 | Zarr (OME-Zarr, extension: `@niivue/nv-ext-tile/zarr`, no longer exported from `@niivue/niivue`) | ✅ |
+| MRC/CCP4, Gatan DM3/DM4 (extension: `@niivue/nv-ext-em`) | ✅ |
 | DICOM (extension) | ✅ |
 | MINC (plugin) | Not planned |
 | TIFF / OME-TIFF / ImageJ stack / Zeiss LSM | ✅ |
@@ -549,7 +550,7 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Chunked single-level volume | ✅ | `chunkVolume`/`chunkVolumeGrid`: tile to fit the device limit, 1-voxel halo for seam-free trilinear. 3D ray-march + 2D slice, both backends |
+| Chunked single-level volume | ✅ | `chunkVolume`/`chunkVolumeGrid`: tile to fit the device limit (on WebGL2 also 1 GiB per texture), 1-voxel halo for seam-free trilinear. 3D ray-march + 2D slice, both backends |
 | Chunk streaming + LRU residency | ✅ | `ChunkResidencyManager` (index-keyed, byte-budgeted, frustum/slice working set); per-frame upload pump; coarse-floor cross-fade so the view never blanks |
 | Per-brick multi-LOD plan | ✅ | `chunkVolumeMultiLOD`: heterogeneous `ChunkPlan` with per-brick `sourceLevel`; common-grid (placement) vs level-grid (texture) coordinate split |
 | 2:1 balanced octree | ✅ | Scale-relative refinement (`detail`) + explicit balance post-pass: face-adjacent bricks differ by ≤1 level. Budget pass shrinks `detail`, then raises a floor, then respects `maxBricks` (< `MAX_CHUNKS_PER_TILE`) |

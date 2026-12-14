@@ -64,6 +64,9 @@ function buildVertexData(
   return packVertices(positions, normals, colorPacked)
 }
 
+/** Largest crosshair gap, as a fraction of the scene's longest side. */
+const MAX_GAP_FRACTION = 0.1
+
 export function calculateCrosshairSegments(
   extentsMin: ArrayLike<number>,
   extentsMax: ArrayLike<number>,
@@ -73,7 +76,12 @@ export function calculateCrosshairSegments(
   const center = vec3.create()
   const lo = vec3.create()
   const hi = vec3.create()
-  const halfGap = gap / 2
+  // The gap is in world units: uncapped, the default hides every arm on a
+  // volume smaller than it, such as a protein map.
+  const span = Math.max(
+    ...[0, 1, 2].map((i) => Math.abs(extentsMax[i] - extentsMin[i])),
+  )
+  const halfGap = Math.min(gap, span * MAX_GAP_FRACTION) / 2
   for (let i = 0; i < 3; i++) {
     center[i] =
       extentsMin[i] + crosshairPos[i] * (extentsMax[i] - extentsMin[i])

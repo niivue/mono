@@ -1,3 +1,4 @@
+import { renderCredit } from '@niivue/demo-kit/credit'
 import type { NVSlidePoint, SlideTileSource, SlideView } from '@niivue/niivue'
 import {
   attachSlideLens,
@@ -19,7 +20,6 @@ import {
 } from '@niivue/niivue/uikit'
 import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
 import { attachTools } from './annotate'
-import { renderCredit } from './credit'
 import { droppedFiles } from './drop'
 import {
   credits,

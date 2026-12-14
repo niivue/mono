@@ -29,6 +29,7 @@ import {
   tiffChannelCount,
   tiffChannelName,
   tiffPlaneIndices,
+  tiffVolumeAffine,
 } from './tiffVolume'
 
 /** Options for {@link loadTiffVolumes}. */
@@ -45,9 +46,8 @@ export interface TiffLoadOptions {
 }
 
 /**
- * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`,
- * origin-centred like every microscopy channel loader (`tiffVolumeAffine` is
- * the same centred affine `channelVolumeFile` builds).
+ * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`, placed
+ * by `tiffVolumeAffine`: origin-centred, row 0 at the top.
  */
 export function tiffChannelFile(volume: TiffVolume, name: string): File {
   return channelVolumeFile(
@@ -56,6 +56,7 @@ export function tiffChannelFile(volume: TiffVolume, name: string): File {
     volume.datatypeCode,
     volume.img,
     name,
+    tiffVolumeAffine(volume).flat(),
   )
 }
 

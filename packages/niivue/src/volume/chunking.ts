@@ -363,6 +363,26 @@ export function needsChunking(volumeDims: Vec3i, deviceLimit: number): boolean {
 }
 
 /**
+ * `deviceLimit`, halved until a brick of `volumeDims` fits `maxBytes` as RGBA8.
+ * A volume can pass the per-axis limit and still exceed what one texture may
+ * allocate.
+ */
+export function chunkLimitForBytes(
+  volumeDims: Vec3i,
+  deviceLimit: number,
+  maxBytes: number,
+): number {
+  const [x, y, z] = volumeDims
+  let limit = deviceLimit
+  while (
+    Math.min(x, limit) * Math.min(y, limit) * Math.min(z, limit) * 4 >
+    maxBytes
+  )
+    limit >>= 1
+  return limit
+}
+
+/**
  * Indices of the chunks a single axis-aligned slice plane crosses.
  *
  * A slice plane is perpendicular to one volume axis (`sliceAxis`: 0=x, 1=y,

@@ -138,7 +138,7 @@ The store is added to the scene as one volume and streamed chunk by chunk,
 with finer levels near the crosshair. It streams one channel,
 the first active one unless you pass `channel`. Pass `replace: true` to
 remove the volumes already shown once the store has opened, so a store that
-fails to open leaves the scene as it was.
+fails to open leaves the scene as it was. Pass a `signal` to cancel before then.
 
 Chunks are read in background workers, half your processor cores and at
 most four (`workers`, or `0` to read on the page itself). Raw chunks are

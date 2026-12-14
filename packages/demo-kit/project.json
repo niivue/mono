@@ -5,10 +5,6 @@
   "targets": {
     "lint": { "executor": "nx:run-commands" },
     "format": { "executor": "nx:run-commands" },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "inputs": ["typescript"],
-      "dependsOn": ["^typecheck"]
-    }
+    "typecheck": { "executor": "nx:run-commands" }
   }
 }

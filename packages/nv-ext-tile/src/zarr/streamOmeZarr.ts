@@ -1,7 +1,8 @@
-import type {
-  ChunkedVolumeOptions,
-  NiiVue,
-  NVChunkedVolume,
+import {
+  type ChunkedVolumeOptions,
+  type NiiVue,
+  type NVChunkedVolume,
+  settleBy,
 } from '@niivue/niivue'
 import { fetchOmeZarrChunkedSource } from './fetchOmeZarrChunkedSource'
 import { omeroActiveChannels } from './omeZarr'
@@ -22,6 +23,8 @@ type Viewer = Pick<
 export interface StreamOmeZarrOptions extends FetchOmeZarrChunkedSourceOptions {
   /** Remove the volumes shown once the store has opened, so a store that fails to open leaves the scene as it was. */
   replace?: boolean
+  /** Aborting before the store has opened, or while earlier replacements finish, rejects and leaves the scene as it was. */
+  signal?: AbortSignal
   /** Show it as a segmentation (true) or not (false); detected from `image-label` otherwise. */
   labels?: boolean
 }
@@ -44,17 +47,16 @@ const replacing = new WeakMap<Viewer, Promise<unknown>>()
 export async function streamOmeZarr(
   nv: Viewer,
   url: string,
-  { replace, labels, ...options }: StreamOmeZarrOptions = {},
+  { replace, labels, signal, ...options }: StreamOmeZarrOptions = {},
   volumeOptions?: ChunkedVolumeOptions,
 ): Promise<NVChunkedVolume> {
   // Opening starts now, but a replacement joins the queue at call time, so an
   // earlier call whose store opens later cannot overwrite a newer one.
+  signal?.throwIfAborted()
   const opening = fetchOmeZarrChunkedSource(url, options)
-  opening.catch(() => {}) // awaited in show; this marks it handled while queued
-  let source: Awaited<typeof opening> | undefined
-  let chunked: NVChunkedVolume
+  const turn = replace ? replacing.get(nv) : undefined
   const show = async (): Promise<NVChunkedVolume> => {
-    source = await opening
+    const [source] = await settleBy(signal, Promise.all([opening, turn]))
     if (nv.isDestroyed) throw new Error('the viewer was destroyed')
     if (replace) await nv.removeAllVolumes()
     return nv.loadChunkedVolume(source, {
@@ -62,22 +64,21 @@ export async function streamOmeZarr(
       ...volumeOptions,
     })
   }
-  try {
-    if (replace) {
-      const run = (replacing.get(nv) ?? Promise.resolve()).then(show)
-      replacing.set(
-        nv,
-        run.catch(() => {}),
-      )
-      chunked = await run
-    } else {
-      chunked = await show()
-    }
-  } catch (err) {
-    source?.dispose?.()
+  const showing = show()
+  // Still behind the earlier ones when this one fails or is aborted early.
+  if (replace)
+    replacing.set(
+      nv,
+      Promise.allSettled([turn, showing]).then(() => {}), // holds no volumes
+    )
+  const chunked = await showing.catch((err) => {
+    opening.then(
+      (source) => source.dispose?.(),
+      () => {},
+    )
     throw err
-  }
-  const opened = await opening // resolved by now; typed without the undefined
+  })
+  const opened = await opening // already resolved
   // The scene holds a shallow copy of chunked.volume; its chunkSource is shared.
   const shown = (volume: { chunkSource?: unknown }): boolean =>
     volume.chunkSource === chunked.volume.chunkSource

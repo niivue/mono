@@ -478,8 +478,12 @@ export function calculateMvpMatrix2D(
     bottom -= pan[1]
     top -= pan[1]
   }
-  // Scale for depth based on Z extent
-  const scale = 2 * Math.max(Math.abs(mn[2]), Math.abs(mx[2]))
+  // Scale for depth based on Z extent, but never so small that the camera sits
+  // inside the crosshair: a single micrograph is far thinner than one pixel.
+  const scale = Math.max(
+    2 * Math.max(Math.abs(mn[2]), Math.abs(mx[2])),
+    0.01 * Math.max(mx[0] - mn[0], mx[1] - mn[1]),
+  )
   // Build model matrix: push to -Z, then rotate for slice orientation
   const modelMatrix = mat4.create()
   const translateVec3 = vec3.fromValues(0, 0, -scale * 1.8)

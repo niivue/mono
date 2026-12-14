@@ -8,7 +8,7 @@ export const extensions = ['TRX']
  * Decode a float16 (IEEE 754 half-precision) to float32.
  * https://stackoverflow.com/questions/5678432/decompressing-half-precision-floats-in-javascript
  */
-function decodeFloat16(binary: number): number {
+function float16Value(binary: number): number {
   const exponent = (binary & 0x7c00) >> 10
   const fraction = binary & 0x03ff
   return (
@@ -29,10 +29,18 @@ function getFloat16Lut(): Float32Array {
   if (!float16Lut) {
     float16Lut = new Float32Array(65536)
     for (let i = 0; i < 65536; i++) {
-      float16Lut[i] = decodeFloat16(i)
+      float16Lut[i] = float16Value(i)
     }
   }
   return float16Lut
+}
+
+/** Half floats as float32. */
+export function decodeFloat16(half: Uint16Array): Float32Array {
+  const lut = getFloat16Lut()
+  const out = new Float32Array(half.length)
+  for (let i = 0; i < half.length; i++) out[i] = lut[half[i]]
+  return out
 }
 
 /**
@@ -55,15 +63,9 @@ function parseArray(
     return Float32Array.from(f64)
   }
   if (fileName.endsWith('.float16')) {
-    const u16 = new Uint16Array(
-      data.buffer,
-      data.byteOffset,
-      data.byteLength / 2,
+    return decodeFloat16(
+      new Uint16Array(data.buffer, data.byteOffset, data.byteLength / 2),
     )
-    const lut = getFloat16Lut()
-    const out = new Float32Array(u16.length)
-    for (let i = 0; i < u16.length; i++) out[i] = lut[u16[i]]
-    return out
   }
   if (fileName.endsWith('.uint32')) {
     return new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4)

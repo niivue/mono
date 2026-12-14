@@ -1,3 +1,25 @@
+## 1.0.0-rc.287 (2026-12-14)
+
+### Features
+
+- ⚠️  **niivue:** images right side up; int8 and large tomograms draw on both backends ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+
+### Breaking Changes
+
+- **niivue:** images right side up; int8 and large tomograms draw on both backends  ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+  TIFF, PNG, JPEG, BMP and GIF images were drawn upside down
+  and are now upright. Drawings and scenes saved on such images do not line up.
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.286
+- Updated uikit to 1.0.0-rc.255
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.286 (2026-12-14)
 
 ### Updated Dependencies

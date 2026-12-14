@@ -1,0 +1,30 @@
+## 1.0.0-rc.286 (2026-12-14)
+
+### Features
+
+- **nv-ext-em:** stackSlices reads six slices at once ([e313e7cbd](https://github.com/niivue/mono/commit/e313e7cbd))
+- **demo-ext-em:** electron microscopy demo and nv-ext-em docs ([a08feb081](https://github.com/niivue/mono/commit/a08feb081))
+- **nv-ext-em:** stack TIFF or DM slices into one volume ([4c61cfb0c](https://github.com/niivue/mono/commit/4c61cfb0c))
+- **nv-ext-em:** read Gatan DM3 and DM4 images ([c13ca17d2](https://github.com/niivue/mono/commit/c13ca17d2))
+- **nv-ext-em:** read MRC and CCP4 maps ([bd73d0be7](https://github.com/niivue/mono/commit/bd73d0be7))
+
+### Fixes
+
+- **nv-ext-em:** read the IMOD stamp as bytes so big-endian IMOD files keep unsigned bytes ([d07103f71](https://github.com/niivue/mono/commit/d07103f71))
+- **nv-ext-em:** accept later NiiVue releases as the peer dependency ([7cdf34f9c](https://github.com/niivue/mono/commit/7cdf34f9c))
+- **demo-ext-em:** a NaN voxel no longer breaks the density slider ([57cc08d7b](https://github.com/niivue/mono/commit/57cc08d7b))
+- **nv-ext-em:** read a mixed list of slices one at a time ([d8f5cf9c6](https://github.com/niivue/mono/commit/d8f5cf9c6))
+- **nv-ext-em:** name the slice that fails to decode ([bf8f9b2de](https://github.com/niivue/mono/commit/bf8f9b2de))
+- **nv-ext-em:** cancel during the last slice; read local slices one at a time ([bd322bf8b](https://github.com/niivue/mono/commit/bd322bf8b))
+- **nv-ext-em:** a stacking error names the right slice; cancel does not wait for a deaf fetch ([c20ea8482](https://github.com/niivue/mono/commit/c20ea8482))
+- **nv-ext-em,nv-ext-tile,niivue:** audit fixes; slice and gesture menus in the EM demo ([aaa9279f7](https://github.com/niivue/mono/commit/aaa9279f7))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.286
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc

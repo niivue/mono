@@ -1,3 +1,18 @@
+## 1.0.0-rc.197 (2026-12-14)
+
+### Fixes
+
+- **nv-ext-em:** a stacking error names the right slice; cancel does not wait for a deaf fetch ([c20ea8482](https://github.com/niivue/mono/commit/c20ea8482))
+- **nv-ext-em,nv-ext-tile,niivue:** audit fixes; slice and gesture menus in the EM demo ([aaa9279f7](https://github.com/niivue/mono/commit/aaa9279f7))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.286
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.196 (2026-12-14)
 
 ### Features

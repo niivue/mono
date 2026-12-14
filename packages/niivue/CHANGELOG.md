@@ -1,3 +1,31 @@
+## 1.0.0-rc.286 (2026-12-14)
+
+### Features
+
+- **demo-ext-em:** electron microscopy demo and nv-ext-em docs ([a08feb081](https://github.com/niivue/mono/commit/a08feb081))
+- ⚠️  **niivue:** images right side up; int8 and large tomograms draw on both backends ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+
+### Fixes
+
+- **nv-ext-em:** a stacking error names the right slice; cancel does not wait for a deaf fetch ([c20ea8482](https://github.com/niivue/mono/commit/c20ea8482))
+- **nv-ext-em,nv-ext-tile,niivue:** audit fixes; slice and gesture menus in the EM demo ([aaa9279f7](https://github.com/niivue/mono/commit/aaa9279f7))
+- **niivue:** keep the crosshair on an image much thinner than a pixel ([4c31564d4](https://github.com/niivue/mono/commit/4c31564d4))
+
+### Breaking Changes
+
+- **niivue:** images right side up; int8 and large tomograms draw on both backends  ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+  TIFF, PNG, JPEG, BMP and GIF images were drawn upside down
+  and are now upright. Drawings and scenes saved on such images do not line up.
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.255
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.285 (2026-12-14)
 
 ### Features

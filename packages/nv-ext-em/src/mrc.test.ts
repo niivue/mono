@@ -56,20 +56,24 @@ describe('readMrc', () => {
   })
 
   test('IMOD bytes are unsigned and its origin negated unless flagged', () => {
-    const IMOD = 1146047817
     const data = new Uint8Array([0, 200])
-    const at = (flags: number) =>
-      readMrc(
-        mrc(data, {
+    for (const le of [true, false]) {
+      const at = (flags: number) => {
+        const file = mrc(data, {
           mode: 0,
-          ints: { 152: IMOD, 156: flags },
+          le,
+          ints: { 156: flags },
           floats: { 196: -5 },
-        }),
-      )
-    expect(Array.from(at(0).voxels)).toEqual([0, 200])
-    expect(at(0).affine[0][3]).toBeCloseTo(5e-4, 9)
-    expect(Array.from(at(5).voxels)).toEqual([0, -56])
-    expect(at(5).affine[0][3]).toBeCloseTo(-5e-4, 9)
+        })
+        // IMOD writes its stamp as ASCII in either byte order.
+        new Uint8Array(file, 152, 4).set(new TextEncoder().encode('IMOD'))
+        return readMrc(file)
+      }
+      expect(Array.from(at(0).voxels)).toEqual([0, 200])
+      expect(at(0).affine[0][3]).toBeCloseTo(5e-4, 9)
+      expect(Array.from(at(5).voxels)).toEqual([0, -56])
+      expect(at(5).affine[0][3]).toBeCloseTo(-5e-4, 9)
+    }
   })
 
   test('half floats, subnormal and infinite values included', () => {

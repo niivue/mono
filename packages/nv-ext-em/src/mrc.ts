@@ -17,6 +17,7 @@ export type MrcKind = 'volume' | 'frames'
 
 const HEADER_BYTES = 1024
 const ANGSTROM_UM = 1e-4
+// ASCII 'IMOD' read little-endian: the stamp is bytes, whatever the file's order.
 const IMOD_STAMP = 1146047817
 
 /** How each mode is stored. Mode 0 may be signed; 12 is 16-bit floats. */
@@ -39,6 +40,7 @@ interface MrcHeader {
   /** Columns, rows and sections. */
   dims: Vec3
   mode: number
+  isImod: boolean
   dataOffset: number
   byteLength: number
   int: (offset: number) => number
@@ -67,11 +69,12 @@ function parseHeader(bytes: Uint8Array): MrcHeader {
   const int = (offset: number) => h.getInt32(offset, isLittleEndian)
   const float = (offset: number) => h.getFloat32(offset, isLittleEndian)
   const mode = int(12)
+  const isImod = h.getInt32(152, true) === IMOD_STAMP
   if (mode in REFUSED_MODES)
     throw new Error(
       `MRC mode ${mode} (${REFUSED_MODES[mode]}) is not supported`,
     )
-  if (mode === 0 && int(152) === IMOD_STAMP && int(156) & 16)
+  if (mode === 0 && isImod && int(156) & 16)
     throw new Error('MRC 4-bit images are not supported')
   const dims: Vec3 = [int(0), int(4), int(8)]
   const extended = int(92)
@@ -81,6 +84,7 @@ function parseHeader(bytes: Uint8Array): MrcHeader {
     isLittleEndian,
     dims,
     mode,
+    isImod,
     dataOffset,
     byteLength:
       dataOffset +
@@ -92,7 +96,7 @@ function parseHeader(bytes: Uint8Array): MrcHeader {
 
 /** MRC2014 bytes are signed; IMOD's are unsigned unless its flag says so. */
 function isSignedByte(h: MrcHeader): boolean {
-  if (h.int(152) === IMOD_STAMP) return (h.int(156) & 1) === 1
+  if (h.isImod) return (h.int(156) & 1) === 1
   return !(h.float(76) >= 0 && h.float(80) > 127)
 }
 
@@ -129,7 +133,7 @@ function firstVoxel(
   // IMOD's own definition has the opposite sign, unless flagged or the file
   // claims the 2014 standard.
   if (
-    h.int(152) === IMOD_STAMP &&
+    h.isImod &&
     !(h.int(156) & 4) &&
     !(h.int(108) >= 20140 && h.int(108) < 30000)
   )

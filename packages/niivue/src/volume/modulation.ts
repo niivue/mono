@@ -132,11 +132,11 @@ function modulationBaseKey(
 function magnitudeDataRAS(
   result: Float32Array,
   mod: NVImage,
+  imgData: ArrayLike<number>,
   frameOffset: number,
   range: number,
   neg: { min: number; range: number },
 ): void {
-  const imgData = mod.img as unknown as ArrayLike<number>
   const dims = mod.dimsRAS as number[]
   const start = mod.img2RASstart as number[]
   const step = mod.img2RASstep as number[]
@@ -167,10 +167,10 @@ function magnitudeDataRAS(
 function linearDataRAS(
   result: Float32Array,
   mod: NVImage,
+  imgData: ArrayLike<number>,
   frameOffset: number,
   range: number,
 ): void {
-  const imgData = mod.img as unknown as ArrayLike<number>
   const dims = mod.dimsRAS as number[]
   const start = mod.img2RASstart as number[]
   const step = mod.img2RASstep as number[]
@@ -227,17 +227,24 @@ export function computeModulationData(volumes: NVImage[]): void {
       vol._modulationData = result
       continue
     }
-    const frameOffset = (mod.frame4D ?? 0) * mod.nVox3D
+    let src = imgData
+    let frameOffset = (mod.frame4D ?? 0) * mod.nVox3D
     if (frameOffset < 0 || frameOffset + nVoxRAS > imgData.length) {
-      vol._modulationData = result
-      continue
+      // Voxels past the end of the image read as 0, so the inter-derived
+      // weight still applies there (as in computeModulationWeights).
+      const frame = new Float32Array(nVoxRAS)
+      if (frameOffset >= 0 && frameOffset < imgData.length) {
+        frame.set((mod.img as Float32Array).subarray(frameOffset))
+      }
+      src = frame
+      frameOffset = 0
     }
     if (neg !== null) {
-      magnitudeDataRAS(result, mod, frameOffset, range, neg)
+      magnitudeDataRAS(result, mod, src, frameOffset, range, neg)
       vol._modulationData = result
       continue
     }
-    linearDataRAS(result, mod, frameOffset, range)
+    linearDataRAS(result, mod, src, frameOffset, range)
     vol._modulationData = result
   }
 }

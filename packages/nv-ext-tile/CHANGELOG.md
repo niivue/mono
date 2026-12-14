@@ -1,3 +1,56 @@
+## 1.0.0-rc.196 (2026-12-14)
+
+### Features
+
+- **nv-ext-tile,demo-ext-tile:** DICOMweb series in openSlide; list a BioImage Archive stack and an OHIF server slide ([f1444baf5](https://github.com/niivue/mono/commit/f1444baf5))
+- **nv-ext-tile:** open a z stack on its middle plane ([ff1460095](https://github.com/niivue/mono/commit/ff1460095))
+- **nv-ext-tile:** open IIIF images, manifests and collections ([2843d4d83](https://github.com/niivue/mono/commit/2843d4d83))
+- ⚠️  move DziSource from niivue to nv-ext-tile ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+
+### Fixes
+
+- ⚠️  **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+- **niivue:** tell sub-nanometre planes apart; never fetch an empty ICC URL ([c22a6e933](https://github.com/niivue/mono/commit/c22a6e933))
+- **nv-ext-tile,niivue:** every TIFF plane keeps its credit; no series URL in a saved scene; sub-millisecond plane times ([4c8048b7d](https://github.com/niivue/mono/commit/4c8048b7d))
+- **nv-ext-tile:** keep a DICOMweb series' token out of saved scenes; a failed host retrieval still finds the ICC profile ([4764a1724](https://github.com/niivue/mono/commit/4764a1724))
+- **nv-ext-tile:** a reopened slide keeps its credit in every format; index a DICOMweb series once ([298646b51](https://github.com/niivue/mono/commit/298646b51))
+- **nv-ext-tile,demo-ext-tile:** keep collection lists usable, cap the DZI tile size ([a94bd0f40](https://github.com/niivue/mono/commit/a94bd0f40))
+- **nv-ext-tile:** state a credit once when a IIIF server repeats it ([466c7467d](https://github.com/niivue/mono/commit/466c7467d))
+- **nv-ext-tile:** name JSON by its content, and reopen IIIF canvases safely ([5f5767787](https://github.com/niivue/mono/commit/5f5767787))
+- **nv-ext-tile:** read IIIF images from static and tile-less servers ([f504c95b9](https://github.com/niivue/mono/commit/f504c95b9))
+
+### Breaking Changes
+
+- **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size  ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+  an OME-Zarr or Precomputed z stack that states no default plane opens on its middle plane, not plane 0 (since ff1460095).
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+- move DziSource from niivue to nv-ext-tile  ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+  @niivue/niivue no longer exports DziSource, buildDziManifest,
+  parseDziDescriptor or DziDescriptor; import them from @niivue/nv-ext-tile/url.
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.285
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.195 (2026-12-14)
+
+### Fixes
+
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.284
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.194 (2026-12-11)
 
 ### Fixes

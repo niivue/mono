@@ -314,7 +314,9 @@ export async function openSlide(
   const tiffAt = files.flatMap((_, i) =>
     kinds[i] === 'tiff' || kinds[i] === 'dicom-tiff' ? [i] : [],
   )
-  const tiffs = tiffAt.map((i) => tiffCandidate(files[i] as File, options))
+  const tiffs = tiffAt.map((i) =>
+    tiffCandidate(files[i] as File, files, options),
+  )
   const dicomAt = files.flatMap((_, i) => (kinds[i] === 'tiff' ? [] : [i]))
   const dicom = dicomAt.map((i) => files[i] as File)
   if (!dicom.length) return { kind: 'tiff', candidates: tiffs }
@@ -474,7 +476,14 @@ const slideKey = (s: DicomJsonSlide) =>
     ...(s.levels[0]?.instances ?? []).map((i) => s.instances[i]?.id).sort(),
   ].join(' ')
 
-function tiffCandidate(file: File, options: OpenSlideOptions): SlideCandidate {
+const filePath = (file: File) => file.webkitRelativePath || file.name
+
+function tiffCandidate(
+  file: File,
+  files: readonly File[],
+  options: OpenSlideOptions,
+): SlideCandidate {
+  const folder = filePath(file).slice(0, -file.name.length)
   return {
     kind: 'tiff',
     label: file.name,
@@ -494,8 +503,13 @@ function tiffCandidate(file: File, options: OpenSlideOptions): SlideCandidate {
             pool: options.pool,
             attribution: options.attribution,
             signal,
+            openLinked: async (name) => {
+              const other = files.find((f) => filePath(f) === folder + name)
+              if (!other) throw new Error('not among the files given')
+              return fromBlob(other)
+            },
           }),
-          file.webkitRelativePath || file.name,
+          filePath(file),
           'tiff',
           options.tiff?.placement === false
             ? { local: true, placement: false }

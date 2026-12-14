@@ -9,7 +9,7 @@
   "dependencies": {
     "@niivue/dcm2niix": "^1.4.20261105-rc.3",
     "@niivue/demo-kit": "workspace:*",
-    "@niivue/geotiff-rs": "3.1.0-rc.0",
+    "@niivue/geotiff-rs": "3.1.0-rc.1",
     "@niivue/niivue": "workspace:*",
     "@niivue/nv-ext-tile": "workspace:*",
     "@niivue/uikit": "workspace:*",

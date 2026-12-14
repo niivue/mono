@@ -21,6 +21,10 @@ test('magicWandBox: the reach of the wand, clipped to the volume', () => {
     min: [0, 0, 0],
     max: [39, 29, 19],
   })
+  // The wand squares the distance: a negative one reaches as far.
+  expect(magicWandBox([1, 29, 0], dims, { maxDistanceMM: -3 })).toEqual(
+    magicWandBox([1, 29, 0], dims, { maxDistanceMM: 3 }),
+  )
   expect(magicWandBox([40, 0, 0], dims)).toBeNull()
   expect(magicWandBox([0, -1, 0], dims)).toBeNull()
 })

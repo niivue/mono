@@ -46,7 +46,10 @@ export function magicWandBox(
   for (let a = 0; a < 3; a++) {
     // Rounded up: a voxel the distance test would keep is never cut off.
     const reach =
-      a === fixedAxis ? 0 : Math.ceil(maxDistanceMM / (voxelSizeMM?.[a] ?? 1))
+      a === fixedAxis
+        ? 0
+        : // The wand tests distance squared, so a negative limit reaches as far.
+          Math.ceil(Math.abs(maxDistanceMM) / (voxelSizeMM?.[a] ?? 1))
     box.min[a] = Math.max(0, seed[a] - reach)
     box.max[a] = Math.min(size[a] - 1, seed[a] + reach)
   }

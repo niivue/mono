@@ -1,3 +1,28 @@
+## 1.0.0-rc.284 (2026-12-14)
+
+### Fixes
+
+- **niivue:** keep modulation past the chunk limit and on a short modulator frame ([07d9d6e84](https://github.com/niivue/mono/commit/07d9d6e84))
+- **niivue:** keep a shared canvas's sibling working after a failed attach ([1c0596cc9](https://github.com/niivue/mono/commit/1c0596cc9))
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **docs:** list a gallery page's transitive local sources ([f08b0455e](https://github.com/niivue/mono/commit/f08b0455e))
+- **niivue:** tear down a view that fails after init on attach ([cca326285](https://github.com/niivue/mono/commit/cca326285))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+- **niivue:** write location strings with textContent in examples ([0d9b7cfdf](https://github.com/niivue/mono/commit/0d9b7cfdf))
+- **niivue:** guard optional arrays in cloneNiftiHeader (C-V07) ([c878936d1](https://github.com/niivue/mono/commit/c878936d1))
+
+### Performance
+
+- **niivue:** split modulation RAS and MIF permute loops into functions, restore chunkRGBA loop ([492615967](https://github.com/niivue/mono/commit/492615967))
+- **niivue:** restore per-axis drawLine Bresenham loops ([b9f2fdf94](https://github.com/niivue/mono/commit/b9f2fdf94))
+- **niivue:** restore specialized loops for RGB24 reorient, drawing RAS swizzle and annotation voxel walk ([a27156c84](https://github.com/niivue/mono/commit/a27156c84))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.283 (2026-12-11)
 
 ### Fixes

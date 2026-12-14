@@ -1,3 +1,18 @@
+## 1.0.0-rc.195 (2026-12-14)
+
+### Fixes
+
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.284
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.194 (2026-12-11)
 
 ### Fixes

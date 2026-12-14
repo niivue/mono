@@ -247,13 +247,6 @@ export function layoutToolPalette(
       enabled: action.enabled !== false,
       width: actionWidth(action),
     })),
-    spec.tools.map(({ id }, index) => ({
-      kind: 'tool',
-      index,
-      id,
-      enabled: true,
-      width: style.toolSlot,
-    })),
     (spec.colors ?? []).map(({ id }, index) => ({
       kind: 'color',
       index,
@@ -278,6 +271,22 @@ export function layoutToolPalette(
       Math.max(0, row.length - 1) * (2 * style.sectionGap + style.borderWidth)
     )
   }
+  const tools: Part[] = spec.tools.map(({ id }, index) => ({
+    kind: 'tool',
+    index,
+    id,
+    enabled: true,
+    width: style.toolSlot,
+  }))
+  // Tools too many for one row split into even rows, all on top.
+  const perRow = Math.max(
+    1,
+    Math.floor(
+      (maxWidth - 2 * style.padding + style.gap) / (style.toolSlot + style.gap),
+    ),
+  )
+  const toolRows = Math.ceil(tools.length / perRow)
+  if (toolRows <= 1) sections.splice(1, 0, tools)
   // Whole sections wrap: one that doesn't fit starts the next row. Tools stay
   // on the first row, since they stand up over the row above: tools that don't
   // fit beside the actions take the first row alone, the actions below them.
@@ -290,12 +299,26 @@ export function layoutToolPalette(
     else if (section[0].kind === 'tool') rows.unshift([section])
     else rows.push([section])
   }
+  if (toolRows > 1) {
+    if (!rows[0].length) rows.pop()
+    const toolChunk = Math.ceil(tools.length / toolRows)
+    for (let r = toolRows - 1; r >= 0; r--)
+      rows.unshift([tools.slice(r * toolChunk, (r + 1) * toolChunk)])
+  }
   const width = Math.max(...rows.map(rowWidth))
+  // A tool row below another leaves room for its tools to stand up.
+  const rowTops: number[] = []
+  let rowTop = y
+  rows.forEach((row, r) => {
+    if (r > 0 && row[0][0].kind === 'tool') rowTop += reach
+    rowTops.push(rowTop)
+    rowTop += style.rowHeight
+  })
 
   const items: ToolPaletteItem[] = []
   const dividers: { x: number; y: number }[] = []
   rows.forEach((row, r) => {
-    const rowY = y + r * style.rowHeight
+    const rowY = rowTops[r]
     let cursor = x + style.padding
     row.forEach((section, s) => {
       if (s > 0) {
@@ -328,7 +351,7 @@ export function layoutToolPalette(
     x,
     y,
     width,
-    height: rows.length * style.rowHeight,
+    height: rowTop - y,
     items,
     dividers,
   }
@@ -786,7 +809,12 @@ function shapeGlyph(
     dot(cx + r, cy - r * 0.6)
   } else if (look === 'bezier') {
     // A curve over its anchor, with the anchor's handle drawn through it.
-    path(sample((s) => [cx - r + 2 * r * s, cy + r * 0.5 - r * Math.sin(s * Math.PI)]))
+    path(
+      sample((s) => [
+        cx - r + 2 * r * s,
+        cy + r * 0.5 - r * Math.sin(s * Math.PI),
+      ]),
+    )
     path([
       [cx - r * 0.8, cy - r * 0.5],
       [cx + r * 0.8, cy - r * 0.5],

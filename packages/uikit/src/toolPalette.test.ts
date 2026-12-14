@@ -113,6 +113,39 @@ describe('tool palette', () => {
     expect(action?.y).toBe(100 + STYLE.rowHeight)
   })
 
+  it('splits tools too many for one row into even rows on top', () => {
+    const tools = SPEC.tools.flatMap((t) =>
+      [0, 1].map((n) => ({ ...t, id: `${t.id}${n}` })),
+    )
+    const spec = { ...SPEC, tools, tool: 'pen0' }
+    const one = layoutToolPalette(
+      { ...spec, colors: [], widths: [], actions: [] },
+      0,
+      100,
+      1e9,
+      STYLE,
+      METRICS,
+    )
+    const layout = layoutToolPalette(
+      spec,
+      0,
+      100,
+      one.width - 1,
+      STYLE,
+      METRICS,
+    )
+    expect(layout.width).toBeLessThan(one.width)
+    const reach = toolPaletteReach(STYLE, tools)
+    const toolYs = layout.items.filter((i) => i.kind === 'tool').map((i) => i.y)
+    // 8 tools as 4 + 4; the second row's tools stand up clear of the first.
+    expect(toolYs).toEqual([
+      ...Array(4).fill(100 - reach),
+      ...Array(4).fill(100 + STYLE.rowHeight),
+    ])
+    const action = layout.items.find((i) => i.kind === 'action')
+    expect(action?.y).toBe(100 + 2 * STYLE.rowHeight + reach)
+  })
+
   it('picks a key glyph that stands out on any ink', () => {
     const dark = STYLE.fill.slice(0, 3)
     const light = STYLE.textColor.slice(0, 3)

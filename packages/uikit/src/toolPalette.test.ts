@@ -146,6 +146,25 @@ describe('tool palette', () => {
     expect(action?.y).toBe(100 + 2 * STYLE.rowHeight + reach)
   })
 
+  it('splits swatches too many for a narrow pane into rows', () => {
+    const colors = Array.from({ length: 7 }, (_, n) => ({
+      id: `c${n}`,
+      label: `c${n}`,
+      color: [1, 0, 0, 1] as const,
+    }))
+    const layout = layoutToolPalette(
+      { ...SPEC, colors },
+      0,
+      0,
+      160,
+      STYLE,
+      METRICS,
+    )
+    expect(layout.width).toBeLessThanOrEqual(160)
+    for (const item of layout.items)
+      expect(item.x + item.width).toBeLessThanOrEqual(160)
+  })
+
   it('picks a key glyph that stands out on any ink', () => {
     const dark = STYLE.fill.slice(0, 3)
     const light = STYLE.textColor.slice(0, 3)

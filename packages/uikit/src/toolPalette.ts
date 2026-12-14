@@ -278,32 +278,41 @@ export function layoutToolPalette(
     enabled: true,
     width: style.toolSlot,
   }))
-  // Tools too many for one row split into even rows, all on top.
-  const perRow = Math.max(
-    1,
-    Math.floor(
-      (maxWidth - 2 * style.padding + style.gap) / (style.toolSlot + style.gap),
-    ),
+  // A section too wide for one row splits into even rows.
+  const split = (parts: Part[]): Part[][] => {
+    const slot = Math.max(...parts.map((part) => part.width))
+    const perRow = Math.max(
+      1,
+      Math.floor(
+        (maxWidth - 2 * style.padding + style.gap) / (slot + style.gap),
+      ),
+    )
+    const count = Math.max(1, Math.ceil(parts.length / perRow))
+    const chunk = Math.ceil(parts.length / count)
+    return Array.from({ length: count }, (_, r) =>
+      parts.slice(r * chunk, (r + 1) * chunk),
+    )
+  }
+  // Tools too many for one row take their rows on top.
+  const toolChunks = tools.length ? split(tools) : []
+  if (toolChunks.length === 1) sections.splice(1, 0, tools)
+  const sectionChunks = sections.flatMap((section) =>
+    section.length ? split(section) : [],
   )
-  const toolRows = Math.ceil(tools.length / perRow)
-  if (toolRows <= 1) sections.splice(1, 0, tools)
   // Whole sections wrap: one that doesn't fit starts the next row. Tools stay
   // on the first row, since they stand up over the row above: tools that don't
   // fit beside the actions take the first row alone, the actions below them.
   const rows: Part[][][] = [[]]
-  for (const section of sections) {
-    if (!section.length) continue
+  for (const section of sectionChunks) {
     const row = rows[rows.length - 1]
     if (!row.length || rowWidth([...row, section]) <= maxWidth)
       row.push(section)
     else if (section[0].kind === 'tool') rows.unshift([section])
     else rows.push([section])
   }
-  if (toolRows > 1) {
+  if (toolChunks.length > 1) {
     if (!rows[0].length) rows.pop()
-    const toolChunk = Math.ceil(tools.length / toolRows)
-    for (let r = toolRows - 1; r >= 0; r--)
-      rows.unshift([tools.slice(r * toolChunk, (r + 1) * toolChunk)])
+    rows.unshift(...toolChunks.map((chunk) => [chunk]))
   }
   const width = Math.max(...rows.map(rowWidth))
   // A tool row below another leaves room for its tools to stand up.

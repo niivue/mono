@@ -53,6 +53,7 @@ import NiiVue, {
 } from '@niivue/niivue'
 
 import { getBackendFromUrl } from './backend'
+import { streamingGridDims } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
 import type { VolumeApiEntry, VolumeLevel } from './server-client'
 
@@ -370,7 +371,11 @@ function canStreamWholeLevel(shape: [number, number, number]): boolean {
 }
 
 function estimateStreamingChunkCount(shape: [number, number, number]): number {
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   return grid[0] * grid[1] * grid[2]
 }
 
@@ -673,28 +678,15 @@ function renderExplodePlan(v: VolumeApiEntry | null): void {
       : 'streamed bricks only'
     return
   }
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   const total = grid[0] * grid[1] * grid[2]
   els.explodePlan.textContent = els.explodedToggle.checked
     ? `${grid.join('×')} = ${total} bricks`
     : `${grid.join('×')} streamed bricks`
-}
-
-function estimateStreamingGrid(shape: Shape3): Shape3 {
-  return [
-    Math.ceil(
-      shape[0] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[0]),
-    ),
-    Math.ceil(
-      shape[1] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[1]),
-    ),
-    Math.ceil(
-      shape[2] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[2]),
-    ),
-  ]
 }
 
 async function ensureNiivue(): Promise<void> {
@@ -1147,26 +1139,18 @@ function createStreamingVolume(
     : chunkPlan
       ? `grid-${chunkPlan.gridDims.join('x')}`
       : `edge-${STREAMING_CHUNK_EDGE}`
-  // Cache fetches by CONTENT (level + bbox), not chunkIndex, so they survive an
-  // in-place plan swap (multi-LOD refocus) where indices change but the brick's
-  // fetched region does not.
-  const chunkCache = new Map<string, Promise<Uint8Array>>()
-  const chunkSource: VolumeChunkSource = (request) => {
-    // Multi-LOD bricks each carry their own pyramid level; single-level plans
-    // leave sourceLevel undefined and fall back to this volume's level.
-    const brickLevel = request.desc.sourceLevel ?? level
-    const key = `${brickLevel}|${request.desc.texOrigin.join(',')}|${request.desc.texDims.join(',')}`
-    const cached = chunkCache.get(key)
-    if (cached) return cached
-    const next = fetchRawChunk(
+  // No page cache: niivue dedupes in-flight reads, retries rejected ones and
+  // keeps decoded bricks (re-keyed across a multi-LOD refocus) within a budget.
+  // Multi-LOD bricks each carry their own pyramid level; single-level plans
+  // leave sourceLevel undefined and fall back to this volume's level.
+  const chunkSource: VolumeChunkSource = (request) =>
+    fetchRawChunk(
       v.id,
-      brickLevel,
+      request.desc.sourceLevel ?? level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     )
-    chunkCache.set(key, next)
-    return next
-  }
   const name = `${v.id} L${level} streamed`
   const url = `omezarr-stream://${encodeURIComponent(v.id)}/L${level}?plan=${planKey}&cm=${encodeURIComponent(els.colormap.value)}&w=${encodeURIComponent(els.window.value)}`
   return Object.assign(
@@ -1709,6 +1693,7 @@ async function fetchRawChunk(
   level: number,
   desc: { texOrigin: Shape3; texDims: Shape3 },
   bytesPerVoxel: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const bbox: Bbox6 = [
     desc.texOrigin[0],
@@ -1720,7 +1705,7 @@ async function fetchRawChunk(
   ]
   const url = `${baseUrl}/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
   const t0 = performance.now()
-  const res = await fetch(url)
+  const res = await fetch(url, { signal })
   if (!res.ok) {
     throw new Error(`GET ${url} -> ${res.status} ${res.statusText}`)
   }

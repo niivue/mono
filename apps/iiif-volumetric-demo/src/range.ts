@@ -131,18 +131,21 @@ interface RangeStats {
   lastRequests: string[]
 }
 
-// The core ByteLru with the HUD's hit and byte counters on top.
+// The core ByteLru with the HUD's hit and byte counters on top. Reads the live
+// `stats`: a reload replaces it but keeps this cache.
 class TrackedByteCache extends ByteLru<string, Uint8Array | undefined> {
-  private readonly s = stats
   override has(key: string): boolean {
     const hit = super.has(key)
-    if (hit) this.s.cacheHits++
+    if (hit) {
+      stats.cacheHits++
+      stats.cacheBytes = this.totalBytes
+    }
     return hit
   }
 
   override set(key: string, value: Uint8Array | undefined): void {
     super.set(key, value)
-    this.s.cacheBytes = this.totalBytes
+    stats.cacheBytes = this.totalBytes
   }
 }
 

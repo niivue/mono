@@ -1212,6 +1212,7 @@ export abstract class ChunkStreamRenderer<
       const n = entry.plan.chunks.length
       entry.manager.remap(new Map(), n)
       for (let i = 0; i < n; i++) entry.uploader.cancelChunk(i)
+      entry.speculative.clear()
       entry.decoded.clear()
     }
     this._invalidateBindGroupCache()

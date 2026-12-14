@@ -3,6 +3,7 @@ import { initInteraction } from '@/control/interactions'
 import * as NVTransforms from '@/math/NVTransforms'
 import NiiVue from '@/NVControl'
 import type { NiiVueOptions } from '@/NVTypes'
+import { makePointerCanvas } from '@/testing/pointerRig'
 import * as Layout from '@/view/NVSliceLayout'
 import { computeSlicePointerEvent } from './context'
 
@@ -41,14 +42,7 @@ function setup(opts: Partial<NiiVueOptions>) {
   const nv = new NiiVue({ backend: 'webgl2', devicePixelRatio: 1, ...opts })
   const dpr = nv.effectiveDevicePixelRatio
   nv.drawScene = () => {}
-  nv.canvas = {
-    width: 400 * dpr,
-    height: 200 * dpr,
-    style: {},
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }),
-    addEventListener() {},
-    removeEventListener() {},
-  } as never
+  nv.canvas = makePointerCanvas(400, 200, dpr)
   const hits: number[][] = []
   nv.view = {
     hitTest: (x: number, y: number) => {

@@ -1,21 +1,15 @@
-import type { NVSlide, NVSlideTileSamples } from '@/slide/NVSlide'
+import type { NVSlideTileSamples } from '@/slide/NVSlide'
 import {
-  DEFAULT_RAW_POOL_BYTES,
   type FuseJob,
-  FuseLutRows,
-  type FuseTile,
-  fuseTarget,
   fuseTiles,
   fuseUniforms,
   type LabelTable,
   labelUniforms,
-  pruneLabelTables,
   type RawFormat,
   rawFormat,
 } from '@/slide/slideFuse'
-import type { GutterAt } from '@/slide/tileGutter'
-import { TileTextureCache } from '@/slide/tileTextureCache'
-import type { TileGutterGPU, TileTextureGPU } from './tileGutter'
+import { TileFuserBase } from '@/slide/tileFuseBase'
+import type { TileTextureGPU } from './tileGutter'
 
 // WebGPU mirror of gl/tileFuse.ts: renders each scalar tile's visible channels
 // into its RGBA8 tile texture, one triangle per channel, blended with MAX or a
@@ -126,79 +120,37 @@ fn fragment_main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 `
 
-export class TileFuserGPU {
+export class TileFuserGPU extends TileFuserBase<
+  GPUTexture,
+  RawGPU,
+  { texture: GPUTexture; group: GPUBindGroup }
+> {
   /** The device tiles are fused on; the renderer sets it. */
   device: GPUDevice | null = null
-  private readonly _pool: TileTextureCache<RawGPU>
-  private readonly _luts = new FuseLutRows()
-  private _lutTexture: GPUTexture | null = null
-  private _lutVersion = -1
   private _layout: GPUBindGroupLayout | null = null
   private readonly _rawLayouts = new Map<Kind, GPUBindGroupLayout>()
   private readonly _pipelines = new Map<string, GPURenderPipeline>()
   private _tableLayout: GPUBindGroupLayout | null = null
-  // One per labelColors array, freed by clear.
-  private readonly _tables = new Map<
-    LabelTable,
-    { texture: GPUTexture; group: GPUBindGroup }
-  >()
   private _uniform: GPUBuffer | null = null
   private _group: GPUBindGroup | null = null
-  private _jobs: FuseJob<TileTextureGPU>[] = []
 
-  constructor(maxRawPoolBytes = DEFAULT_RAW_POOL_BYTES) {
-    this._pool = new TileTextureCache<RawGPU>(maxRawPoolBytes, (raw) =>
-      raw.texture.destroy(),
-    )
+  protected _destroyRaw(raw: RawGPU): void {
+    raw.texture.destroy()
   }
 
-  /** GPU bytes of pooled raw layers. */
-  get poolBytes(): number {
-    return this._pool.bytes
+  protected _destroyTable(table: { texture: GPUTexture }): void {
+    table.texture.destroy()
   }
 
-  /** The tile texture of scalar `tile`, queued for `flush` (see `fuseTarget`). */
-  textureFor(
-    gutter: TileGutterGPU,
-    cache: TileTextureCache<TileTextureGPU>,
-    at: GutterAt,
-    slide: NVSlide,
-    tile: FuseTile,
-  ): TileTextureGPU | null {
-    return fuseTarget(
-      this._jobs,
-      cache,
-      at,
-      slide,
-      tile,
-      (this.device as GPUDevice).limits.maxTextureDimension2D,
-      (width, height, labels) => {
-        const t = gutter.create(width, height, at)
-        // Read with textureLoad (nearest), so it needs no gutter of its own.
-        if (labels) t.labels = gutter.create(width, height, at).texture
-        return t
-      },
-    )
+  protected _maxTexture(): number {
+    return (this.device as GPUDevice).limits.maxTextureDimension2D
   }
 
-  /**
-   * Fuse the queued tiles, then refresh their gutters (`sync` false: defer).
-   * Submitted now, so it lands before the frame that draws them.
-   */
-  flush(
-    gutter: TileGutterGPU,
-    cache: TileTextureCache<TileTextureGPU>,
-    sync: boolean,
-  ): void {
-    const jobs = this._jobs
-    if (jobs.length === 0) return
-    this._jobs = []
+  protected _flushJobs(jobs: FuseJob<TileTextureGPU>[]): void {
     const device = this.device as GPUDevice
     let most = 1
-    for (const job of jobs) {
+    for (const job of jobs)
       most = Math.max(most, job.plan.layers.length + job.plan.labels.length)
-      for (const l of job.plan.layers) this._luts.row(l.colormap)
-    }
     const stride = device.limits.minUniformBufferOffsetAlignment
     const [group, uniform] = this._syncBindings(device, most * stride)
     const lanes = stride / 4
@@ -265,11 +217,6 @@ export class TileFuserGPU {
         pass.end()
         device.queue.submit([encoder.finish()])
       },
-    )
-    gutter.sync(
-      jobs.map((j) => j.target),
-      cache,
-      sync,
     )
   }
 
@@ -459,23 +406,6 @@ export class TileFuserGPU {
       entries: [{ binding: 0, resource: texture.createView() }],
     })
     return { texture, group, format }
-  }
-
-  /**
-   * Free the label tables (CPU and GPU) no slide in `slides` uses: a replaced
-   * label slide's tables go on the next frame. No-op without tables.
-   */
-  retainLabelTables(slides: readonly NVSlide[]): void {
-    if (this._tables.size === 0) return
-    pruneLabelTables(this._tables, slides, ({ texture }) => texture.destroy())
-  }
-
-  /** Drop the pooled raw layers and label tables (tile textures belong to the caller's cache). */
-  clear(): void {
-    this._pool.clear()
-    this._jobs = []
-    for (const { texture } of this._tables.values()) texture.destroy()
-    this._tables.clear()
   }
 
   destroy(): void {

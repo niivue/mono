@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -18,8 +19,10 @@ const nv1 = new NiiVue({
   volumeIsAlphaClipDark: true,
 })
 window.nv1 = nv1
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  sliceType,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 await nv1.loadVolumes([
@@ -63,19 +66,7 @@ async function applyMode() {
   await nv1.setModulationImage(volId(), modulate ? maskId() : '', 1)
 }
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 document.getElementById('mode').onchange = applyMode
-colorBtn.addEventListener('input', (event) => {
-  const hex = event.target.value
-  nv1.backgroundColor = [
-    parseInt(hex.slice(1, 3), 16) / 255,
-    parseInt(hex.slice(3, 5), 16) / 255,
-    parseInt(hex.slice(5, 7), 16) / 255,
-    1.0,
-  ]
-})
 webgpuCheck.onchange = async function () {
   await nv1.reinitializeView({
     backend: this.checked ? 'webgpu' : 'webgl2',

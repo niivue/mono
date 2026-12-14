@@ -5,25 +5,17 @@
   "targets": {
     "dev": {
       "command": "bun --watch src/server.ts",
+      "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" }
     },
     "start": {
       "command": "bun src/server.ts",
+      "dependsOn": ["^build"],
       "options": { "cwd": "{projectRoot}" }
     },
-    "typecheck": {
-      "command": "bunx tsc --noEmit",
-      "options": { "cwd": "{projectRoot}" },
-      "inputs": ["typescript"]
-    },
-    "lint": {
-      "command": "bunx biome check {projectRoot}",
-      "inputs": ["lintable"]
-    },
-    "format": {
-      "command": "bunx biome format {projectRoot} --write",
-      "inputs": ["lintable"]
-    },
+    "typecheck": { "executor": "nx:run-commands" },
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" },
     "test": {
       "command": "bun test --max-concurrency=1",
       "options": { "cwd": "{projectRoot}" },

@@ -5,7 +5,7 @@ import {
 } from '@/view/NVBoxEdges'
 import { NVRenderer } from '@/view/NVRenderer'
 import shaderCode from './boxLine.wgsl?raw'
-import { alphaPipelineDesc, overlayDepth, uniformBuffer } from './pipeline'
+import { alphaPipelineDesc, GrowableBuffer, overlayDepth } from './pipeline'
 
 // One tile's uniforms (mvp + tileSize, 80 bytes) per slot; 256 is WebGPU's
 // default minUniformBufferOffsetAlignment.
@@ -16,8 +16,8 @@ export class BoxLineRenderer extends NVRenderer {
   private pipeline: GPURenderPipeline | null = null
   private bindLayout: GPUBindGroupLayout | null = null
   private bindGroup: GPUBindGroup | null = null
-  private edgeBuffer: GPUBuffer | null = null
-  private tileBuffer: GPUBuffer | null = null
+  private edgeBuf = new GrowableBuffer('storage')
+  private tileBuf = new GrowableBuffer('uniform')
 
   async init(
     device: GPUDevice,
@@ -67,35 +67,31 @@ export class BoxLineRenderer extends NVRenderer {
     if (!this.isReady || !this.pipeline || !this.bindLayout) return
     if (tiles.length === 0) return
     const tileBytes = tiles.length * SLOT_BYTES
-    if (
-      !this.edgeBuffer ||
-      !this.tileBuffer ||
-      this.edgeBuffer.size < edges.byteLength ||
-      this.tileBuffer.size < tileBytes
-    ) {
-      this.edgeBuffer?.destroy()
-      this.tileBuffer?.destroy()
-      this.edgeBuffer = device.createBuffer({
-        size: edges.byteLength,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      })
-      this.tileBuffer = uniformBuffer(device, tileBytes)
+    const edgeGrew = this.edgeBuf.ensure(device, edges.byteLength)
+    const tileGrew = this.tileBuf.ensure(device, tileBytes)
+    if (edgeGrew || tileGrew || !this.bindGroup) {
       this.bindGroup = device.createBindGroup({
         layout: this.bindLayout,
         entries: [
-          { binding: 0, resource: { buffer: this.tileBuffer, size: 80 } },
-          { binding: 1, resource: { buffer: this.edgeBuffer } },
+          {
+            binding: 0,
+            resource: { buffer: this.tileBuf.buffer as GPUBuffer, size: 80 },
+          },
+          {
+            binding: 1,
+            resource: { buffer: this.edgeBuf.buffer as GPUBuffer },
+          },
         ],
       })
     }
-    device.queue.writeBuffer(this.edgeBuffer, 0, edges)
+    this.edgeBuf.write(device, edges)
     const slots = new Float32Array(tileBytes / 4)
     tiles.forEach((tile, i) => {
       slots.set(tile.mvp, (i * SLOT_BYTES) / 4)
       slots[(i * SLOT_BYTES) / 4 + 16] = tile.rect[2]
       slots[(i * SLOT_BYTES) / 4 + 17] = tile.rect[3]
     })
-    device.queue.writeBuffer(this.tileBuffer, 0, slots)
+    this.tileBuf.write(device, slots)
     pass.setPipeline(this.pipeline)
     const count = edges.length / FLOATS_PER_BOX_EDGE
     tiles.forEach(({ rect }, i) => {
@@ -109,10 +105,8 @@ export class BoxLineRenderer extends NVRenderer {
   }
 
   destroy(): void {
-    this.edgeBuffer?.destroy()
-    this.tileBuffer?.destroy()
-    this.edgeBuffer = null
-    this.tileBuffer = null
+    this.edgeBuf.destroy()
+    this.tileBuf.destroy()
     this.bindGroup = null
     this.pipeline = null
     this.bindLayout = null

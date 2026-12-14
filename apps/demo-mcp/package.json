@@ -14,9 +14,11 @@
     "@niivue/nv-ext-tile": "workspace:*",
     "@niivue/nv-mcp": "workspace:*",
     "@niivue/uikit": "workspace:*",
+    "gl-matrix": "^3.4.4",
     "nifti-reader-js": "^0.8.0"
   },
   "devDependencies": {
+    "@niivue/dev-tooling": "workspace:*",
     "@types/bun": "^1.4.0",
     "vite": "^8.3.8"
   }

@@ -1,12 +1,6 @@
 import { expect, test } from 'bun:test'
+import { squareRing as square } from '@/testing/annotationFixtures'
 import { clipperIntersects, clipperRegionArea, polygonBoolean } from './clipper'
-
-const square = (lo: number, hi: number) => [
-  { x: lo, y: lo },
-  { x: hi, y: lo },
-  { x: hi, y: hi },
-  { x: lo, y: hi },
-]
 
 // nv-ohif's contour operations (merge, subtract, intersect segments per slice).
 test('polygonBoolean keeps holes and each set as one region', () => {

@@ -4,17 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@niivue/uikit - Ruler over a slide</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #111; color: #eee;
-        font: 14px/1.4 system-ui, sans-serif; }
-      #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; }
-      header { padding: 8px 12px; background: #1b1b1b; border-bottom: 1px solid #333;
-        display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-      header b { color: #ffd500; }
-      #canvasHolder { flex: 1; position: relative; }
-      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-      a { color: #ffd500; }
-    </style>
     <link rel="stylesheet" href="./demo.css" />
   </head>
   <body>
@@ -35,39 +24,29 @@
     </div>
 
     <script type="module">
-      import NiiVue, {
+      import {
         axialPlaneTransform,
         DziSource,
         NVSlide,
         SHOW_RENDER,
         SLICE_TYPE,
       } from '@niivue/niivue'
-      import { sharedDefaultFont, UIKitMagnifierOverlay, UIKitRulerOverlay } from '@niivue/uikit'
-      import { setStatus } from './statusBar.js'
-      import { urlParamSelect } from './urlParamSelect.js'
+      import { UIKitRulerOverlay } from '@niivue/uikit'
+      import { demoSetup } from './demoSetup.js'
+      import { bindMagnifierToggle } from './magnifierToggle.js'
 
       // A CORS-enabled OpenSeadragon example whole-slide (Deep Zoom / DZI).
       const DZI =
         'https://openseadragon.github.io/example-images/highsmith/highsmith.dzi'
 
-      const params = new URLSearchParams(location.search)
-      const backend = params.get('backend') === 'webgpu' ? 'webgpu' : 'webgl2'
-      // Wired before anything loads, so the menu works even if loading fails.
-      urlParamSelect(document.getElementById('backendSelect'), 'backend', backend)
-      const canvas = document.getElementById('gl')
-
-      const nv = new NiiVue({
-        backend,
+      // The MNI volume gives the slide a world (mm) box to sit in; the clip
+      // cutaway reveals the slide on the mid-axial cut face.
+      const { nv, font, setStatus } = await demoSetup({
         backgroundColor: [0.03, 0.06, 0.05, 1],
         sliceType: SLICE_TYPE.RENDER,
         showRender: SHOW_RENDER.ALWAYS,
-        isColorbarVisible: false,
       })
-      await nv.attachToCanvas(canvas)
-      document.getElementById('backendSelect').value = nv.backend
-      // A base volume gives the slide a world (mm) box to sit in; the clip cutaway
-      // reveals the slide on the mid-axial cut face.
-      await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz', colormap: 'gray' }])
+      const canvas = nv.canvas
 
       const slide = NVSlide.fromSource(await DziSource.fromUrl(DZI), {
         maxCacheBytes: 96 * 1024 * 1024,
@@ -92,41 +71,17 @@
       nv.elevation = 35
       setStatus('Waiting for first click', 'wait')
 
-      const font = await sharedDefaultFont()
       const ruler = new UIKitRulerOverlay(font)
       nv.registerOverlayRenderer(ruler)
 
-      // Registered after the ruler, so the lens magnifies it too.
-      let unmagnify = null
-      document.getElementById('magnify').addEventListener('change', (ev) => {
-        if (ev.target.checked) {
-          // A press exits the lens: untick the toggle, which tears it down.
-          const lens = new UIKitMagnifierOverlay({
-            zoom: 3,
-            onExit: () => ev.target.click(),
-          })
-          const unregister = nv.registerOverlayRenderer(lens)
-          const detach = lens.attach(nv)
-          unmagnify = () => { detach(); unregister(); lens.destroy() }
-        } else {
-          unmagnify?.()
-          unmagnify = null
-        }
-        nv.drawScene()
-      })
+      // Bound after the ruler, so the lens magnifies it too.
+      bindMagnifierToggle(nv, document.getElementById('magnify'))
 
       // The slide is drawn in the 3D render tile, which has no 2D-slice mm
       // pick, so this ruler measures canvas (backing-store) pixels: device
       // pixels with Retina on, CSS pixels with it off. Single clicks place the
       // endpoints (a click is not a drag, so it does not orbit the camera).
       const COLOR = [1, 0.85, 0, 1]
-      const toDevice = (ev) => {
-        const rect = canvas.getBoundingClientRect()
-        return [
-          (ev.clientX - rect.left) * (canvas.width / rect.width),
-          (ev.clientY - rect.top) * (canvas.height / rect.height),
-        ]
-      }
       let anchor = null
       document.getElementById('zoom').addEventListener('input', (ev) => {
         nv.scaleMultiplier = Number(ev.target.value)
@@ -150,7 +105,7 @@
         const moved = Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1])
         downAt = null
         if (moved > 5) return // a drag orbited the camera; not a click
-        const p = toDevice(ev)
+        const p = nv.clientToCanvas(ev.clientX, ev.clientY)
         if (!anchor) {
           anchor = p
           ruler.clear()

@@ -94,3 +94,67 @@ export function alphaPipelineDesc(
     primitive: o.primitive ?? { topology: 'triangle-strip' },
   }
 }
+
+export type GrowableBufferKind = 'vertex' | 'index' | 'uniform' | 'storage'
+
+function bufferUsage(kind: GrowableBufferKind): GPUBufferUsageFlags {
+  switch (kind) {
+    case 'vertex':
+      return GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    case 'index':
+      return GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST
+    case 'uniform':
+      return GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+    case 'storage':
+      return GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+  }
+}
+
+/** GPU buffer that grows on demand (destroying or retiring its predecessor). */
+export class GrowableBuffer {
+  buffer: GPUBuffer | null = null
+  private _bytes = 0
+
+  constructor(
+    private readonly _kind: GrowableBufferKind,
+    private readonly _minBytes = 0,
+    private readonly _growth = 1,
+  ) {}
+
+  /** Ensure capacity >= `bytes`; returns true when a new buffer was allocated. */
+  ensure(
+    device: GPUDevice,
+    bytes: number,
+    retire?: (old: GPUBuffer) => void,
+  ): boolean {
+    if (this.buffer && bytes <= this._bytes) return false
+    if (this.buffer) {
+      if (retire) retire(this.buffer)
+      else this.buffer.destroy()
+    }
+    this._bytes = Math.max(bytes * this._growth, this._minBytes)
+    this.buffer = device.createBuffer({
+      size: this._bytes,
+      usage: bufferUsage(this._kind),
+    })
+    return true
+  }
+
+  /** Ensure capacity, upload `data` at offset 0, and return the live buffer. */
+  write(
+    device: GPUDevice,
+    data: ArrayBufferView<ArrayBuffer>,
+    retire?: (old: GPUBuffer) => void,
+  ): GPUBuffer {
+    this.ensure(device, data.byteLength, retire)
+    const buf = this.buffer as GPUBuffer
+    device.queue.writeBuffer(buf, 0, data)
+    return buf
+  }
+
+  destroy(): void {
+    this.buffer?.destroy()
+    this.buffer = null
+    this._bytes = 0
+  }
+}

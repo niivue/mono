@@ -14,7 +14,7 @@ const size = () => ({
 
 worker.onmessage = ({ data }) => {
   if (data.type === 'location') {
-    footer.innerHTML = `&nbsp;&nbsp;${data.text}`
+    footer.textContent = `\u00a0\u00a0${data.text}`
     return
   }
   for (const cmap of data.colormaps) {

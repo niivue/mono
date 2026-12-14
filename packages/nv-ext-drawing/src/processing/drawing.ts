@@ -47,7 +47,12 @@ function sliceGeom(sliceType: SliceType, dims: DrawingDims) {
 }
 
 /** Flat index for RAS voxel (x,y,z) in a RAS-ordered array (like drawBitmap). */
-function rasIndex(x: number, y: number, z: number, dims: DrawingDims): number {
+export function rasIndex(
+  x: number,
+  y: number,
+  z: number,
+  dims: DrawingDims,
+): number {
   return x + y * dims.dimX + z * dims.dimX * dims.dimY
 }
 
@@ -55,7 +60,7 @@ function rasIndex(x: number, y: number, z: number, dims: DrawingDims): number {
  * Flat index for RAS voxel (rx,ry,rz) in a header-ordered array (like back.img).
  * When no RAS map is provided, assumes header order = RAS order.
  */
-function imgIndex(
+export function imgIndex(
   rx: number,
   ry: number,
   rz: number,

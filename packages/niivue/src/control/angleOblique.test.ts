@@ -6,6 +6,11 @@ import { buildScissorsCost } from '@/annotation/livewire'
 import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type { AnnotationPressMode } from '@/NVTypes'
+import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
 import * as Layout from '@/view/NVSliceLayout'
 import { initInteraction } from './interactions'
 
@@ -13,16 +18,7 @@ let point = [0, 0, 0]
 function controller(tool: string, tilt = false) {
   const nv = new NiiVue({ backend: 'webgl2' })
   nv.drawScene = () => {}
-  nv.canvas = {
-    width: 200,
-    height: 200,
-    style: {},
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }),
-    addEventListener() {},
-    removeEventListener() {},
-    setPointerCapture() {},
-    releasePointerCapture() {},
-  } as never
+  nv.canvas = makePointerCanvas(200, 200)
   nv.view = {
     hitTest: () => ({ isRender: false, sliceType: 0, tileIndex: 0 }),
     screenSlices: [],
@@ -66,62 +62,34 @@ function controller(tool: string, tilt = false) {
 }
 function press(nv: NiiVue, p: number[], detail = 1) {
   point = p
-  const e = {
-    button: 0,
-    pointerType: 'mouse',
-    pointerId: 1,
-    detail,
-    clientX: 50,
-    clientY: 50,
-    shiftKey: false,
-    preventDefault() {},
-  }
-  nv._eventListeners.pointerdown?.(e as never)
-  nv._eventListeners.pointerup?.(e as never)
+  const e = makePointerEvent({ detail })
+  nv._eventListeners.pointerdown?.(e)
+  nv._eventListeners.pointerup?.(e)
 }
 
 // R13 audit: on a slice tilted 60° the 2D projection reads 53.13° for a
 // physical right angle; the angle must be measured on the drawn plane.
-test('an angle on an oblique slice is the physical angle', () => {
-  // Both stubs are process-wide under bun: restore them for later test files.
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
+test('an angle on an oblique slice is the physical angle', () =>
+  withStubs(() => {
     const nv = controller('measureAngle', true)
     // World arms (10, 5, sqrt(75)) and (10, -5, -sqrt(75)) are orthogonal.
     press(nv, [10, 5, Math.sqrt(75)])
     press(nv, [0, 0, 0])
     press(nv, [10, -5, -Math.sqrt(75)])
     expect(nv.annotations[0]?.stats?.angle).toBeCloseTo(90, 4)
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
-})
+  }))
 
 function withStubs(run: () => void) {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
-    run()
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
+  withMockWindow(() => {
+    const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
+      () => point as never,
+    )
+    try {
+      run()
+    } finally {
+      pick.mockRestore()
+    }
+  })
 }
 
 // Review of #827: browsers report detail 2 for a fast second click; an angle
@@ -178,25 +146,15 @@ test('cancelAnnotationInProgress ends a bidirectional drag', () =>
   withStubs(() => {
     const nv = controller('bidirectional')
     nv.model.annotation.isClickToPlace = false
-    const at = (x: number) => ({
-      button: 0,
-      buttons: 1,
-      pointerType: 'mouse',
-      pointerId: 1,
-      detail: 1,
-      clientX: x,
-      clientY: 50,
-      shiftKey: false,
-      preventDefault() {},
-    })
+    const at = (clientX: number) => makePointerEvent({ clientX })
     point = [0, 0, 0]
-    nv._eventListeners.pointerdown?.(at(50) as never)
+    nv._eventListeners.pointerdown?.(at(50))
     point = [20, 0, 0]
-    nv._eventListeners.pointermove?.(at(70) as never)
+    nv._eventListeners.pointermove?.(at(70))
     expect(nv.isAnnotationInProgress).toBe(true)
     expect(nv.cancelAnnotationInProgress()).toBe(true)
     expect(nv.isDragging).toBe(false)
-    nv._eventListeners.pointerup?.(at(70) as never)
+    nv._eventListeners.pointerup?.(at(70))
     expect(nv.annotations).toHaveLength(0)
     expect(nv.isAnnotationInProgress).toBe(false)
   }))
@@ -207,21 +165,12 @@ test('cancelAnnotationInProgress ends a secondary-drag angle', () =>
   withStubs(() => {
     const nv = controller('rectangle')
     nv.model.interaction.secondaryDragMode = DRAG_MODE.angle
-    const at = (x: number) => ({
-      button: 2,
-      buttons: 2,
-      pointerType: 'mouse',
-      pointerId: 1,
-      detail: 1,
-      clientX: x,
-      clientY: 50,
-      shiftKey: false,
-      preventDefault() {},
-    })
+    const at = (clientX: number) =>
+      makePointerEvent({ button: 2, buttons: 2, clientX })
     point = [0, 0, 0]
-    nv._eventListeners.pointerdown?.(at(50) as never)
+    nv._eventListeners.pointerdown?.(at(50))
     point = [20, 0, 0]
-    nv._eventListeners.pointermove?.(at(70) as never)
+    nv._eventListeners.pointermove?.(at(70))
     expect(nv.isAnnotationInProgress).toBe(true)
     expect(nv.cancelAnnotationInProgress()).toBe(true)
     expect(nv.isDragging).toBe(false)
@@ -229,17 +178,8 @@ test('cancelAnnotationInProgress ends a secondary-drag angle', () =>
 
 // Review of #834: a resize records its undo step on release, so cancelling
 // one leaves no step behind.
-test('a cancelled resize records no undo step', () => {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
+test('a cancelled resize records no undo step', () =>
+  withStubs(() => {
     const nv = controller('measureRect')
     const corner = { x: 5, y: 5 }
     nv.model.annotations.push({
@@ -264,17 +204,7 @@ test('a cancelled resize records no undo step', () => {
       } as never
     }
     const at = (type: string, clientX = 50) =>
-      nv._eventListeners[type as 'pointerdown']?.({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX,
-        clientY: 50,
-        shiftKey: false,
-        preventDefault() {},
-      } as never)
+      nv._eventListeners[type as 'pointerdown']?.(makePointerEvent({ clientX }))
     point = [5, 5, 0]
     select()
     at('pointerdown')
@@ -363,24 +293,11 @@ test('a cancelled resize records no undo step', () => {
     at('pointerup', 50)
     nv.annotationRedo()
     expect(nv.annotations[0]?.shape).toEqual(released)
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
-})
+  }))
 
 // Review of #834: tiles are bounds-local, so the close click must be too.
-test('a close click in a bounded viewer commits a spline', () => {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
+test('a close click in a bounded viewer commits a spline', () =>
+  withStubs(() => {
     const nv = new NiiVue({
       backend: 'webgl2',
       bounds: [
@@ -389,21 +306,7 @@ test('a close click in a bounded viewer commits a spline', () => {
       ],
     })
     nv.drawScene = () => {}
-    nv.canvas = {
-      width: 400,
-      height: 200,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 400,
-        height: 200,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
+    nv.canvas = makePointerCanvas(400, 200)
     nv.view = {
       hitTest: () => ({ isRender: false, sliceType: 0, tileIndex: 0 }),
       screenSlices: [
@@ -432,41 +335,18 @@ test('a close click in a bounded viewer commits a spline', () => {
       [230, 70, [30, 30, 0]],
       [200, 100, [0, 0, 0]],
     ] as const
-    for (const [x, y, p] of clicks) {
+    for (const [clientX, clientY, p] of clicks) {
       point = [...p]
-      const e = {
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX: x,
-        clientY: y,
-        shiftKey: false,
-        preventDefault() {},
-      }
-      nv._eventListeners.pointerdown?.(e as never)
-      nv._eventListeners.pointerup?.(e as never)
+      const e = makePointerEvent({ clientX, clientY })
+      nv._eventListeners.pointerdown?.(e)
+      nv._eventListeners.pointerup?.(e)
     }
     expect(nv.annotations).toHaveLength(1)
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
-})
+  }))
 
 // R15 round 19: a probe drag moves anchorMM too; a cancel restores it.
-test('a cancelled probe drag restores its point', () => {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
+test('a cancelled probe drag restores its point', () =>
+  withStubs(() => {
     const nv = controller('measurePoint')
     const p = { x: 5, y: 5 }
     nv.model.annotations.push({
@@ -485,17 +365,7 @@ test('a cancelled probe drag restores its point', () => {
       controlPoints: [p],
     } as never
     const at = (type: string, clientX = 50) =>
-      nv._eventListeners[type as 'pointerdown']?.({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX,
-        clientY: 50,
-        shiftKey: false,
-        preventDefault() {},
-      } as never)
+      nv._eventListeners[type as 'pointerdown']?.(makePointerEvent({ clientX }))
     point = [5, 5, 0]
     at('pointerdown')
     point = [20, 20, 0]
@@ -503,25 +373,12 @@ test('a cancelled probe drag restores its point', () => {
     expect(nv.annotations[0]?.anchorMM).toEqual([20, 20, 0])
     expect(nv.cancelAnnotationInProgress()).toBe(true)
     expect(nv.annotations[0]?.anchorMM).toEqual([5, 5, 0])
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
-})
+  }))
 
 // R15 round 19: a new multi-click shape drops the selection, as a drag shape
 // does, so Delete does not remove an older (jumped-to) annotation.
-test('starting an angle clears the selection', () => {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  const pick = spyOn(Layout, 'screenSlicePick').mockImplementation(
-    () => point as never,
-  )
-  try {
+test('starting an angle clears the selection', () =>
+  withStubs(() => {
     const nv = controller('measureAngle')
     nv.model.annotations.push({
       id: 'old',
@@ -535,11 +392,7 @@ test('starting an angle clears the selection', () => {
     nv.selectAnnotation('old')
     press(nv, [10, 0, 0])
     expect(nv.selectedAnnotation).toBeNull()
-  } finally {
-    pick.mockRestore()
-    globalThis.window = savedWindow
-  }
-})
+  }))
 
 // Review of #834: live wire's points are its snapped path, so the close test
 // counts clicks: A, B, back near A retraces one edge and must not close.
@@ -677,17 +530,12 @@ function tile(nv: NiiVue, tilt = false) {
 // Press at world `a`, drag to `b`, release (screen from the x, y mm).
 function drag(nv: NiiVue, a: number[], b: number[], button = 0) {
   const at = (p: number[]) =>
-    ({
+    makePointerEvent({
       button,
       buttons: button ? 2 : 1,
-      pointerType: 'mouse',
-      pointerId: 1,
-      detail: 1,
       clientX: 100 + (p[0] as number),
       clientY: 100 - (p[1] as number),
-      shiftKey: false,
-      preventDefault() {},
-    }) as never
+    })
   point = a
   nv._eventListeners.pointerdown?.(at(a))
   point = b
@@ -725,17 +573,12 @@ test('isHandleGrab cancelled by pointercancel reverts and deselects', () =>
     tile(nv)
     const at = (type: string, p: number[]) => {
       point = p
-      nv._eventListeners[type as 'pointerdown']?.({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX: 100 + (p[0] as number),
-        clientY: 100 - (p[1] as number),
-        shiftKey: false,
-        preventDefault() {},
-      } as never)
+      nv._eventListeners[type as 'pointerdown']?.(
+        makePointerEvent({
+          clientX: 100 + (p[0] as number),
+          clientY: 100 - (p[1] as number),
+        }),
+      )
     }
     at('pointerdown', [30, 10, 0])
     at('pointermove', [30, 40, 0])

@@ -4,17 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@niivue/uikit - Ruler and painted slices over a volume</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #111; color: #eee;
-        font: 14px/1.4 system-ui, sans-serif; }
-      #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; }
-      header { padding: 8px 12px; background: #1b1b1b; border-bottom: 1px solid #333;
-        display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-      header b { color: #ffd500; }
-      #canvasHolder { flex: 1; position: relative; }
-      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-      a { color: #ffd500; }
-    </style>
     <link rel="stylesheet" href="./demo.css" />
   </head>
   <body>
@@ -44,30 +33,15 @@
     </div>
 
     <script type="module">
-      import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
+      import { SLICE_TYPE } from '@niivue/niivue'
       import { UIKitDrawingSlices } from '@niivue/niivue/uikit'
-      import { buildRect, sharedDefaultFont, UIKitControls, UIKitMagnifierOverlay, UIKitRectOverlay, UIKitRulerOverlay } from '@niivue/uikit'
+      import { buildRect, UIKitControls, UIKitRectOverlay, UIKitRulerOverlay } from '@niivue/uikit'
       import { UIKitSliderOverlay } from '@niivue/uikit/controls'
-      import { setStatus } from './statusBar.js'
-      import { urlParamSelect } from './urlParamSelect.js'
+      import { demoSetup } from './demoSetup.js'
+      import { bindMagnifierToggle } from './magnifierToggle.js'
 
-      const params = new URLSearchParams(location.search)
-      const backend = params.get('backend') === 'webgpu' ? 'webgpu' : 'webgl2'
-      // Wired before anything loads, so the menu works even if loading fails.
-      urlParamSelect(document.getElementById('backendSelect'), 'backend', backend)
-
-      const nv = new NiiVue({
-        backend,
-        backgroundColor: [0.05, 0.05, 0.08, 1],
-        sliceType: SLICE_TYPE.AXIAL,
-        isColorbarVisible: false,
-      })
-      const canvas = document.getElementById('gl')
-      await nv.attachToCanvas(canvas)
-      document.getElementById('backendSelect').value = nv.backend
-      await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz', colormap: 'gray' }])
+      const { nv, font, setStatus } = await demoSetup({ sliceType: SLICE_TYPE.AXIAL })
       setStatus('Waiting for first click', 'wait')
-      const font = await sharedDefaultFont()
       const ruler = new UIKitRulerOverlay(font)
       nv.registerOverlayRenderer(ruler)
 
@@ -129,24 +103,8 @@
         nv.drawScene()
       })
 
-      // Registered after the ruler, so the lens magnifies it too.
-      let unmagnify = null
-      document.getElementById('magnify').addEventListener('change', (ev) => {
-        if (ev.target.checked) {
-          // A press exits the lens: untick the toggle, which tears it down.
-          const lens = new UIKitMagnifierOverlay({
-            zoom: 3,
-            onExit: () => ev.target.click(),
-          })
-          const unregister = nv.registerOverlayRenderer(lens)
-          const detach = lens.attach(nv)
-          unmagnify = () => { detach(); unregister(); lens.destroy() }
-        } else {
-          unmagnify?.()
-          unmagnify = null
-        }
-        nv.drawScene()
-      })
+      // Bound after the ruler, so the lens magnifies it too.
+      bindMagnifierToggle(nv, document.getElementById('magnify'))
 
       // Slice pointer events hand us the world (mm) coordinate + device-pixel
       // position already hit-tested against the 2D slice - exactly what the ruler

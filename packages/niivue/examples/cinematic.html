@@ -8,9 +8,7 @@
     <link rel="stylesheet" href="/niivue.css" />
     <style>
       #view { flex: 1; min-height: 0; position: relative; }
-      #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-      footer { display: flex; justify-content: space-between; gap: 12px; }
-      #controls { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px; font-size: 12px; }
+      #controls { gap: 4px 12px; padding: 4px; font-size: 12px; }
       #controls label { display: inline-flex; align-items: center; gap: 4px; }
       #controls input[type='range'] { width: 90px; }
     </style>
@@ -65,11 +63,11 @@
       <input type="checkbox" id="webgpuCheck" />
       <button type="button" id="saveBtn">Save PNG</button>
     </header>
-    <div id="controls"></div>
+    <div id="controls" class="nv-bar"></div>
     <main id="view">
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">
+    <footer id="location" class="nv-footer-split">
       <span id="timeText"></span>
       <span id="modeText"></span>
     </footer>

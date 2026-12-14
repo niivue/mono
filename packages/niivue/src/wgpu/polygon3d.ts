@@ -2,6 +2,7 @@ import type { Annotation3DRenderData } from '@/view/NVAnnotation'
 import { NVRenderer } from '@/view/NVRenderer'
 import {
   alphaPipelineDesc,
+  GrowableBuffer,
   uniformBindGroup,
   uniformBuffer,
   uniformOnlyLayout,
@@ -20,10 +21,8 @@ export class Polygon3DRenderer extends NVRenderer {
   private _bindGroupLayout: GPUBindGroupLayout | null = null
   private _bindGroup: GPUBindGroup | null = null
   private _xrayBindGroup: GPUBindGroup | null = null
-  private _vertexBuffer: GPUBuffer | null = null
-  private _indexBuffer: GPUBuffer | null = null
-  private _maxVertexBytes = 0
-  private _maxIndexBytes = 0
+  private _vertexBuf = new GrowableBuffer('vertex', 256 * 28, GROWTH_FACTOR)
+  private _indexBuf = new GrowableBuffer('index', 512 * 4, GROWTH_FACTOR)
   private _uniformData = new Float32Array(UNIFORM_SIZE / 4)
 
   async init(
@@ -86,37 +85,8 @@ export class Polygon3DRenderer extends NVRenderer {
     device: GPUDevice,
     data: Annotation3DRenderData,
   ): void {
-    const vertexBytes = data.vertices.byteLength
-    const indexBytes = data.indices.byteLength
-
-    if (!this._vertexBuffer || vertexBytes > this._maxVertexBytes) {
-      if (this._vertexBuffer) this._vertexBuffer.destroy()
-      this._maxVertexBytes = Math.max(vertexBytes * GROWTH_FACTOR, 256 * 28)
-      this._vertexBuffer = device.createBuffer({
-        size: this._maxVertexBytes,
-        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-      })
-    }
-
-    if (!this._indexBuffer || indexBytes > this._maxIndexBytes) {
-      if (this._indexBuffer) this._indexBuffer.destroy()
-      this._maxIndexBytes = Math.max(indexBytes * GROWTH_FACTOR, 512 * 4)
-      this._indexBuffer = device.createBuffer({
-        size: this._maxIndexBytes,
-        usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-      })
-    }
-
-    device.queue.writeBuffer(
-      this._vertexBuffer,
-      0,
-      data.vertices as Float32Array<ArrayBuffer>,
-    )
-    device.queue.writeBuffer(
-      this._indexBuffer,
-      0,
-      data.indices as Uint32Array<ArrayBuffer>,
-    )
+    this._vertexBuf.write(device, data.vertices as Float32Array<ArrayBuffer>)
+    this._indexBuf.write(device, data.indices as Uint32Array<ArrayBuffer>)
   }
 
   private _writeUniform(
@@ -155,8 +125,8 @@ export class Polygon3DRenderer extends NVRenderer {
 
     pass.setPipeline(this._pipeline)
     pass.setBindGroup(0, this._bindGroup)
-    pass.setVertexBuffer(0, this._vertexBuffer as GPUBuffer)
-    pass.setIndexBuffer(this._indexBuffer as GPUBuffer, 'uint32')
+    pass.setVertexBuffer(0, this._vertexBuf.buffer as GPUBuffer)
+    pass.setIndexBuffer(this._indexBuf.buffer as GPUBuffer, 'uint32')
     pass.drawIndexed(data.indices.length)
   }
 
@@ -181,18 +151,16 @@ export class Polygon3DRenderer extends NVRenderer {
 
     pass.setPipeline(this._xrayPipeline)
     pass.setBindGroup(0, this._xrayBindGroup)
-    pass.setVertexBuffer(0, this._vertexBuffer as GPUBuffer)
-    pass.setIndexBuffer(this._indexBuffer as GPUBuffer, 'uint32')
+    pass.setVertexBuffer(0, this._vertexBuf.buffer as GPUBuffer)
+    pass.setIndexBuffer(this._indexBuf.buffer as GPUBuffer, 'uint32')
     pass.drawIndexed(data.indices.length)
   }
 
   destroy(): void {
-    this._vertexBuffer?.destroy()
-    this._indexBuffer?.destroy()
+    this._vertexBuf.destroy()
+    this._indexBuf.destroy()
     this._uniformBuffer?.destroy()
     this._xrayUniformBuffer?.destroy()
-    this._vertexBuffer = null
-    this._indexBuffer = null
     this._uniformBuffer = null
     this._xrayUniformBuffer = null
     this._pipeline = null

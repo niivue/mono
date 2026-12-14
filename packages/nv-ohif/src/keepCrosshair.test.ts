@@ -2,21 +2,15 @@ import { expect, test } from 'bun:test'
 import NiiVue from '@niivue/niivue'
 import { keepCrosshair } from './keepCrosshair'
 import { DEFAULT_OPTIONS } from './NiivueViewport'
+import { nifti1 } from './testNifti'
 
 // An n-voxel uint8 cube of 1 mm voxels, the first centred on the origin.
 function cube(nv: NiiVue, n: number) {
-  const view = new DataView(new ArrayBuffer(352 + n ** 3))
-  view.setInt32(0, 348, true)
-  for (const [i, d] of [3, n, n, n].entries())
-    view.setInt16(40 + 2 * i, d, true)
-  view.setInt16(70, 2, true) // uint8
-  view.setInt16(72, 8, true)
-  for (let i = 0; i < 4; i++) view.setFloat32(76 + 4 * i, 1, true)
-  view.setFloat32(108, 352, true)
-  view.setInt16(254, 1, true) // sform_code
-  for (let i = 0; i < 3; i++) view.setFloat32(280 + 20 * i, 1, true)
-  view.setUint32(344, 0x00312b6e, true) // 'n+1\0'
-  return nv.prepareVolume({ url: new File([view.buffer], `cube${n}.nii`) })
+  const nii = nifti1([n, n, n], new Uint8Array(n ** 3), {
+    pixdim: [1, 1, 1, 1],
+    srow: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+  })
+  return nv.prepareVolume({ url: new File([nii], `cube${n}.nii`) })
 }
 
 // x is off the base's voxels, then outside its box (a wider linked pane's).

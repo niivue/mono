@@ -6,19 +6,11 @@ import {
   unregisterNiivue,
 } from './niivueRegistry'
 import { cineStep } from './sliceCine'
+import { nifti1 } from './testNifti'
 
 // 1x1x3 uint8 NIfTI-1: three axial slices.
-function nifti(): File {
-  const hdr = new DataView(new ArrayBuffer(352))
-  hdr.setInt32(0, 348, true)
-  for (const [i, d] of [3, 1, 1, 3].entries()) hdr.setInt16(40 + 2 * i, d, true)
-  hdr.setInt16(70, 2, true)
-  hdr.setInt16(72, 8, true)
-  hdr.setFloat32(108, 352, true)
-  for (const i of [1, 2, 3]) hdr.setFloat32(76 + 4 * i, 1, true)
-  hdr.setUint32(344, 0x00312b6e, true)
-  return new File([hdr.buffer, new Uint8Array(3)], 'stack.nii')
-}
+const nifti = (): File =>
+  new File([nifti1([1, 1, 3], new Uint8Array(3))], 'stack.nii')
 
 it('slice cine loops back to the first slice after the last', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })

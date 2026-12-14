@@ -6,6 +6,11 @@ import { slicePlaneEquation } from '@/math/NVTransforms'
 import NiiVue from '@/NVControl'
 import type { VectorAnnotation } from '@/NVTypes'
 import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
+import {
   computeTolerance,
   projectAnnotationScreenShapes,
 } from '@/view/NVAnnotation'
@@ -69,30 +74,10 @@ function drawnAndGrabbed(
   pixDims?: number[],
   add: (nv: NiiVue) => void = (nv) => nv.addAnnotation(ann),
 ) {
-  const savedWindow = globalThis.window
-  globalThis.window = {
-    addEventListener() {},
-    removeEventListener() {},
-    devicePixelRatio: 1,
-  } as never
-  try {
+  return withMockWindow(() => {
     const nv = new NiiVue({ backend: 'webgl2' })
     nv.drawScene = () => {}
-    nv.canvas = {
-      width: 100,
-      height: 100,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
+    nv.canvas = makePointerCanvas(100, 100)
     if (pixDims) {
       const vol = fakeVolume(pixDims)
       nv.model.getVolumes = vol.getVolumes as never
@@ -113,21 +98,9 @@ function drawnAndGrabbed(
     projectAnnotationScreenShapes(nv.model, [tile] as never)
     const isDrawn = nv.annotationScreenShapes.length > 0
     initInteraction(nv)
-    nv._eventListeners.pointerdown?.({
-      button: 0,
-      buttons: 1,
-      pointerType: 'mouse',
-      pointerId: 1,
-      detail: 1,
-      clientX: 50,
-      clientY: 50,
-      shiftKey: false,
-      preventDefault() {},
-    } as never)
+    nv._eventListeners.pointerdown?.(makePointerEvent())
     return { isDrawn, isGrabbed: nv.selectedAnnotation === ann.id }
-  } finally {
-    globalThis.window = savedWindow
-  }
+  })
 }
 
 // Axial tile through the origin, tilted 10 deg about x.

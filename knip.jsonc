@@ -76,9 +76,10 @@
         "scripts/fetch-openslide-dicom.ts",
         "bench/build-report.ts",
         "bench/compare-bench.ts",
-        "benchmarks/diff-runs.mjs",
         "benchmarks/pen-bench.ts"
       ],
+      // Used only by a CSS @import in examples/slides.html
+      "ignoreDependencies": ["@niivue/demo-kit"],
       // The trailing ! marks production patterns; test exclusions apply only there.
       "project": [
         "**/*.{js,mjs,ts,tsx}!",

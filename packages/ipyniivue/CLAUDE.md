@@ -204,7 +204,7 @@ flood the WebSocket. Event payloads are also passed through
 voxel buffer in their detail, and serializing 50 MB across the comm
 disconnects the kernel.
 
-Command responses use a separate `toResponseSafe` sanitizer with a
+Command responses run `toJsonSafe` in `response` mode, with a
 binary fallback: large typed arrays and `ArrayBuffer` results are
 encoded as `{"__ipyniivue_binary__": true, data: <base64>, byteLength,
 dtype}` instead of being truncated. Python's `_decode_js_value` in

@@ -13,18 +13,8 @@ import {
   stepSegmentValue,
 } from './segmented'
 import { resolveStyle } from './style'
-import type { UIKitFontMetrics } from './text/font'
+import { expectColor, HI_METRICS as METRICS } from './testHelpers'
 
-// Stub font: 'H' and 'i' advance half an em; cap height is 0.7 em.
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const STYLE = DEFAULT_SEGMENTED_STYLE
 const SPEC: SegmentedSpec = {
   id: 'g',
@@ -45,10 +35,6 @@ const IDLE: SegmentedVisual = {
   enabled: true,
 }
 
-function expectColor(got: ArrayLike<number>, want: readonly number[]): void {
-  expect(got.length).toBe(4)
-  for (let i = 0; i < 4; i++) expect(got[i]).toBeCloseTo(want[i], 5)
-}
 // Packed rect data: [x, y, w, h, radius, border, ..., fill rgba (8..12), border rgba (12..16)].
 const box = (r: { data: Float32Array }) => Array.from(r.data.slice(0, 4))
 const fill = (r: { data: Float32Array }) => r.data.slice(8, 12)

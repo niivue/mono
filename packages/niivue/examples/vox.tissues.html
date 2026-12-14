@@ -10,7 +10,6 @@
     <style>
       .sliders { display: inline-flex; gap: 14px; align-items: center; }
       .sliders label { display: inline-flex; gap: 5px; align-items: center; }
-      .swatch { width: 11px; height: 11px; border: 1px solid #888; display: inline-block; }
       .sliders input[type='range'] { width: 92px; vertical-align: middle; }
     </style>
   </head>
@@ -26,9 +25,9 @@
       &nbsp;
       <span class="sliders">
         <label for="bg">T1<input type="range" id="bg" min="0" max="100" value="100" /></label>
-        <label for="gm"><span class="swatch" style="background:#e06868"></span>GM<input type="range" id="gm" min="0" max="100" value="70" /></label>
-        <label for="wm"><span class="swatch" style="background:#fafafa"></span>WM<input type="range" id="wm" min="0" max="100" value="70" /></label>
-        <label for="csf"><span class="swatch" style="background:#78a0ff"></span>CSF<input type="range" id="csf" min="0" max="100" value="70" /></label>
+        <label for="gm"><span class="nv-swatch" style="background:#e06868"></span>GM<input type="range" id="gm" min="0" max="100" value="70" /></label>
+        <label for="wm"><span class="nv-swatch" style="background:#fafafa"></span>WM<input type="range" id="wm" min="0" max="100" value="70" /></label>
+        <label for="csf"><span class="nv-swatch" style="background:#78a0ff"></span>CSF<input type="range" id="csf" min="0" max="100" value="70" /></label>
       </span>
       &nbsp;
       <label for="alphaBlend" title="volumeOverlayAlphaBlend: how overlapping maps combine opacity">Blend</label>

@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type {
   NVSignalDisplay,
   NVSignalPhysioRaw,
   NVSignalSpectroscopyRaw,
 } from '@/NVTypes'
+import { devImagePath, readDevImageBuffer } from '@/testing/headless'
 import {
   apodize,
   defaultSignalDisplay,
@@ -21,8 +21,6 @@ import {
 } from './processing'
 import { read } from './readers/nii'
 import { parseSidecar } from './sidecar'
-
-const SIGNALS_DIR = join(import.meta.dir, '../../../dev-images/images/signals')
 
 function argmax(a: Float32Array): number {
   let best = 0
@@ -406,13 +404,9 @@ describe('derivePhysioSeries', () => {
 
 describe('real SVS fixture transform', () => {
   test('averagedRealSpectrumHasExpectedShape', async () => {
-    const buf = readFileSync(join(SIGNALS_DIR, 'svs_se_30.nii.gz'))
-    const ab = buf.buffer.slice(
-      buf.byteOffset,
-      buf.byteOffset + buf.byteLength,
-    ) as ArrayBuffer
+    const ab = readDevImageBuffer('signals/svs_se_30.nii.gz')
     const json = JSON.parse(
-      readFileSync(join(SIGNALS_DIR, 'svs_se_30.json'), 'utf8'),
+      readFileSync(devImagePath('signals/svs_se_30.json'), 'utf8'),
     )
     const raw = (await read(
       ab,

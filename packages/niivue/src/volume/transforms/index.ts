@@ -11,6 +11,11 @@
  */
 
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
+import {
+  hdrFromTransferable,
+  hdrToTransferable,
+  isTransferableHdr,
+} from '@/volume/hdrTransfer'
 import { NVWorker } from '@/workers/NVWorker'
 import { PageWorker } from '@/workers/pageWorker'
 import TransformWorker from '@/workers/transform.worker?worker&inline'
@@ -137,18 +142,19 @@ export async function applyTransform(
     return transform.apply(hdr, img, options)
   }
   if (NVWorker.isSupported()) {
-    // NIFTI class instances have non-cloneable function properties;
-    // JSON round-trip produces a plain data-only object safe for postMessage.
-    const plainHdr = JSON.parse(JSON.stringify(hdr))
-    return transformWorker.execute<{
+    const result = await transformWorker.execute<{
       hdr: NIFTI1 | NIFTI2
       img: TypedVoxelArray
     }>({
       name,
-      hdr: plainHdr,
+      hdr: hdrToTransferable(hdr),
       img,
       options,
     })
+    if (isTransferableHdr(result.hdr)) {
+      result.hdr = hdrFromTransferable(result.hdr)
+    }
+    return result
   }
   // Fallback: direct execution (no Worker support)
   return transform.apply(hdr, img, options)

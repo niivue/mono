@@ -1,7 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test'
 
 import { clipNormal, PLANE_ANGLES, PLANE_NONE, viewDirection } from '../planes'
-import { href } from '../testing/fake-page'
+import { atlas, href, near } from '../testing/fake-page'
+import { baseView } from '../testing/fake-view'
 import { nameFromUrl } from './params'
 import {
   coreHandlers,
@@ -11,8 +12,6 @@ import {
   viewState,
 } from './scene'
 import type {
-  AtlasLike,
-  AtlasRegion,
   NiiVueHost,
   ShownVolume,
   View,
@@ -42,85 +41,24 @@ const shown = (volume: VolumeToLoad): ShownVolume => ({
  */
 function fakeView(overrides: Partial<View> = {}): View {
   const volumes = () => view.volumes as ShownVolume[]
-  const view: View = {
-    canvas: null,
+  const view = baseView({
     volumes: [{ name: 'mni152.nii.gz' }],
-    azimuth: 110,
-    elevation: 15,
-    crosshairPos: new Float32Array([0.5, 0.5, 0.5]),
-    getCrosshairPos: () =>
-      Array.from(view.crosshairPos).map((f) => (f - 0.5) * 200),
-    getClipPlaneDepthAziElev: mock(
-      () => [PLANE_NONE, 0, 0] as [number, number, number],
-    ),
-    setClipPlane: mock(),
     loadVolumes: mock(async (next: VolumeToLoad[]) => {
       volumes().splice(0, volumes().length, ...next.map(shown))
     }),
     addVolume: mock(async (volume: VolumeToLoad) => {
       volumes().push(shown(volume))
     }),
-    drawScene: mock(),
-    model: {
-      mm2scene: (mm) => mm.map((v) => v / 200 + 0.5),
-      scene2mm: (frac) => frac.map((f) => (f - 0.5) * 200),
-    },
     ...overrides,
-  }
+  })
   return view
 }
-
-const REGIONS: AtlasRegion[] = [
-  {
-    label: 'Insula_L',
-    name: 'left insula',
-    centroid: [-36, 6, 2],
-    voxels: 100,
-    value: 29,
-  },
-  {
-    label: 'Insula_R',
-    name: 'right insula',
-    centroid: [38, 6, 2],
-    voxels: 100,
-    value: 30,
-  },
-  {
-    label: 'Precentral_L',
-    name: 'left precentral gyrus',
-    centroid: [-40, -6, 50],
-    voxels: 300,
-    value: 1,
-  },
-  {
-    label: 'Hippocampus_L',
-    name: 'left hippocampus',
-    centroid: [-24, -20, -14],
-    voxels: 200,
-    value: 37,
-  },
-]
-
-/** Each region owns the 10 mm around its centroid, except the hippocampus, whose centroid is outside it. */
-const fakeAtlas = (): AtlasLike => ({
-  regions: () => REGIONS,
-  regionAt: (mm) => REGIONS.find((r) => near(r.centroid, mm))?.name ?? null,
-  valueAt: (mm) => {
-    const region = REGIONS.find((r) => near(r.centroid, mm))
-    if (!region) return 0
-    return region.label === 'Hippocampus_L' ? 0 : region.value
-  },
-  nearestIn: (value, mm) => (value === 37 ? [mm[0], mm[1] - 6, mm[2]] : null),
-})
 
 /** Rounded, with -0 tidied, so two directions compare as numbers. */
 const tidy = (v: readonly number[]) => v.map((n) => +n.toFixed(6) + 0)
 
-const near = (a: readonly number[], b: readonly number[]) =>
-  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 10
-
 function host(view = fakeView(), extra: Partial<NiiVueHost> = {}): NiiVueHost {
-  return { view, atlas: async () => fakeAtlas(), ...extra }
+  return { view, atlas: async () => atlas, ...extra }
 }
 
 describe('sceneState', () => {

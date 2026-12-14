@@ -44,12 +44,10 @@ import {
   scaleDialog,
 } from './dialog'
 import type { UIKitOverlayFrame, UIKitOverlayRenderer } from './hook'
-import type { UIKitEntryOverlayOptions } from './overlayParts'
+import { UIKitDrawBundle, type UIKitEntryOverlayOptions } from './overlayParts'
 import { type UIKitBox, unscaleBox } from './rect'
-import { UIKitRectOverlay } from './rectOverlay'
 import { resolveStyle } from './style'
 import type { UIKitFont } from './text/font'
-import { UIKitTextOverlay } from './textOverlay'
 
 export interface UIKitDialogOverlayOptions
   extends UIKitEntryOverlayOptions<DialogStyle> {
@@ -73,8 +71,7 @@ export class UIKitDialogOverlay
   implements UIKitOverlayRenderer, UIKitInteractive
 {
   private readonly font: UIKitFont
-  private readonly rects = new UIKitRectOverlay()
-  private readonly labels: UIKitTextOverlay
+  private readonly bundle: UIKitDrawBundle
   private readonly entries = new Map<string, DialogEntry>()
   private baseStyle: DialogStyle
   private readonly cssUnits: boolean
@@ -94,7 +91,7 @@ export class UIKitDialogOverlay
 
   constructor(font: UIKitFont, options: UIKitDialogOverlayOptions = {}) {
     this.font = font
-    this.labels = new UIKitTextOverlay(font)
+    this.bundle = new UIKitDrawBundle(font)
     this.baseStyle = resolveStyle(DEFAULT_DIALOG_STYLE, options.style)
     this.cssUnits = options.cssUnits ?? false
     this.now = options.now
@@ -435,15 +432,15 @@ export class UIKitDialogOverlay
     }
     this.setBounds(frame.bounds)
     const layout = this.layoutOf(entry)
-    if (this.geometryDirty) {
-      const { spec, style } = this.scaled(entry)
-      const geo = buildDialog(spec, style, layout, this.bounds)
-      this.rects.setRects(geo.rects)
-      this.labels.setItems(geo.text)
-      this.geometryDirty = false
-    }
-    this.rects.drawOverlay(frame)
-    this.labels.drawOverlay(frame)
+    this.bundle.draw(
+      frame,
+      () => {
+        const { spec, style } = this.scaled(entry)
+        return [{ ...buildDialog(spec, style, layout, this.bounds), lines: [] }]
+      },
+      this.geometryDirty,
+    )
+    this.geometryDirty = false
     entry.buttons.drawOverlay(frame)
     for (const c of entry.children) c.drawOverlay(frame)
     for (const c of entry.children) c.drawPopup?.(frame)
@@ -451,8 +448,7 @@ export class UIKitDialogOverlay
 
   /** Release the surfaces, the action buttons and every hosted child. */
   destroy(): void {
-    this.rects.destroy()
-    this.labels.destroy()
+    this.bundle.destroy()
     for (const entry of this.entries.values()) {
       entry.buttons.destroy()
       for (const child of entry.children) child.destroy?.()

@@ -21,6 +21,8 @@
         "{projectRoot}/vite.config.ts",
         "{projectRoot}/src/**/*",
         "{projectRoot}/*.html",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
+        "{workspaceRoot}/packages/demo-kit/src/**/*",
         "{projectRoot}/*.css",
         {
           "env": "VITE_BASE"
@@ -36,21 +38,15 @@
       "inputs": ["typescript"]
     },
     "typecheck": {
-      "command": "bunx tsc --noEmit",
-      "options": {
-        "cwd": "{projectRoot}"
-      },
-      "dependsOn": ["^build"],
-      "inputs": ["typescript", "bundledDeps"]
+      "executor": "nx:run-commands",
+      "inputs": [
+        "typescript",
+        "bundledDeps",
+        "{workspaceRoot}/packages/demo-kit/src/**/*"
+      ]
     },
-    "lint": {
-      "command": "bunx biome check {projectRoot}",
-      "inputs": ["lintable"]
-    },
-    "format": {
-      "command": "bunx biome format {projectRoot} --write",
-      "inputs": ["lintable"]
-    },
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" },
     "capture-screenshots": {
       "command": "bun scripts/capture-screenshots.ts",
       "options": {

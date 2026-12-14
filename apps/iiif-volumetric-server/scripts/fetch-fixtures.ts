@@ -12,6 +12,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import url from 'node:url'
+import { fileExists, runWithConcurrency } from '@niivue/dev-images/s3-fetch'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -92,35 +93,6 @@ async function downloadFile(srcUrl: string, dest: string): Promise<void> {
   const buf = new Uint8Array(await res.arrayBuffer())
   await fs.writeFile(tmp, buf)
   await fs.rename(tmp, dest)
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let index = 0
-  async function next(): Promise<void> {
-    while (true) {
-      const i = index
-      index += 1
-      if (i >= items.length) return
-      const item = items[i] as T
-      await worker(item)
-    }
-  }
-  const runners: Array<Promise<void>> = []
-  for (let i = 0; i < Math.min(limit, items.length); i++) runners.push(next())
-  await Promise.all(runners)
 }
 
 async function main(): Promise<void> {

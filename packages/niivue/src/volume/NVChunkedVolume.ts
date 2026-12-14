@@ -1,4 +1,5 @@
 import { mat4, vec3 } from 'gl-matrix'
+import { ByteLru } from '@/byteLru'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { tileFootprint } from '@/control/tileFootprint'
 import { log } from '@/logger'
@@ -11,6 +12,7 @@ import type {
   VolumeChunkSource,
   VolumeSourceDescriptor,
 } from '@/NVTypes'
+import { isAbortError } from '@/slide/slideSource'
 import { chunkRegions, regionKey } from '@/view/chunkStackFuse'
 import { chunkedDisplayKey } from '@/volume/orientChunked'
 import type {
@@ -43,6 +45,7 @@ import {
   getBitsPerVoxel,
   getTypedArrayConstructor,
   robustDisplayWindow,
+  toAlignedVoxelView,
 } from './utils'
 
 /**
@@ -309,7 +312,7 @@ async function withRetry<T>(
       lastErr = err
       // An abort is the caller saying it no longer wants the bytes. Retrying
       // it would re-issue a read nobody is waiting for.
-      if (err instanceof Error && err.name === 'AbortError') throw err
+      if (isAbortError(err)) throw err
       // A refused/dropped connection under load ("Failed to fetch" / TypeError)
       // is transient; a real error (bad range, decode, 404-as-throw) is not.
       const transient =
@@ -2049,7 +2052,7 @@ export class NVChunkedVolume {
         id: `${this.volumeId}:floor`,
       })
       this.builtFloors.add(floor)
-      floor.img = toVoxelView(bytes, Ctor, bytesPerVoxel, voxels)
+      floor.img = toAlignedVoxelView(bytes, Ctor, voxels)
       // The floor IS the whole volume at its coarsest level, so it is the best
       // window sample available and it costs no extra fetch.
       this.applyAutoWindow(floor)
@@ -2167,7 +2170,7 @@ export class NVChunkedVolume {
     if (!Ctor || bytesPerVoxel <= 0) return
     const voxels = Math.floor(bytes.byteLength / bytesPerVoxel)
     const range = NVCmaps.finiteLabelRange(
-      toVoxelView(bytes, Ctor, bytesPerVoxel, voxels),
+      toAlignedVoxelView(bytes, Ctor, voxels),
       this.volume.hdr.scl_slope,
       this.volume.hdr.scl_inter,
     )
@@ -2278,10 +2281,9 @@ export class NVChunkedVolume {
       name: `${this.volume.name} window probe`,
       id: `${this.volumeId}:window-probe`,
     })
-    probe.img = toVoxelView(
+    probe.img = toAlignedVoxelView(
       bytes,
       Ctor,
-      bytesPerVoxel,
       texDims[0] * texDims[1] * texDims[2],
     )
     return probe
@@ -2299,25 +2301,6 @@ export class NVChunkedVolume {
       f2m,
     )
   }
-}
-
-/**
- * Reinterpret the coarse level's raw bytes as the source's voxel type. The
- * fetched `Uint8Array` may be a view into a larger buffer at a byte offset the
- * wider element type cannot address, which a typed-array view would reject, so
- * copy in that (rare) case rather than throw.
- */
-function toVoxelView(
-  bytes: Uint8Array,
-  Ctor: NonNullable<ReturnType<typeof getTypedArrayConstructor>>,
-  bytesPerVoxel: number,
-  voxels: number,
-): TypedVoxelArray {
-  const aligned =
-    bytes.byteOffset % bytesPerVoxel === 0 ? bytes : new Uint8Array(bytes)
-  // `buffer` is typed ArrayBufferLike (it may be a SharedArrayBuffer); every
-  // typed-array constructor accepts either, so narrow for the signature.
-  return new Ctor(aligned.buffer as ArrayBuffer, aligned.byteOffset, voxels)
 }
 
 /** NIfTI types whose IDs reach the GPU as floats: FLOAT64, INT64, UINT64. */
@@ -2339,8 +2322,13 @@ type ReadoutBrick = {
  * ponytail: linear scan per read; a few hundred bricks at hover rate.
  */
 class BrickReadout {
-  private bricks = new Map<string, ReadoutBrick>()
-  private bytes = 0
+  private bricks = new ByteLru<string, ReadoutBrick>(
+    0,
+    (b) => b.view.byteLength,
+  )
+  get bytes(): number {
+    return this.bricks.totalBytes
+  }
   constructor(
     private readonly source: ChunkedVolumeSource,
     private readonly frame: () => number,
@@ -2359,7 +2347,6 @@ class BrickReadout {
   /** Start over on frame `t` with the bricks its switch staged. */
   reset(staged: ReadonlyMap<string, Uint8Array>, _t: number): void {
     this.bricks.clear()
-    this.bytes = 0
     for (const [key, bytes] of staged) this.put(key, bytes)
   }
 
@@ -2367,11 +2354,7 @@ class BrickReadout {
   keep(plan: ChunkPlan): void {
     const kept = new Set(chunkRegions(plan))
     this.planKeys = kept
-    for (const [key, b] of this.bricks)
-      if (!kept.has(key)) {
-        this.bricks.delete(key)
-        this.bytes -= b.view.byteLength
-      }
+    this.bricks.remap(new Map([...kept].map((k) => [k, k])))
   }
 
   private put(key: string, bytes: Uint8Array): void {
@@ -2388,24 +2371,17 @@ class BrickReadout {
     const voxels = dims[0] * dims[1] * dims[2]
     // A short reply fails its upload; it never reaches the readout either.
     if (bytes.byteLength < voxels * bpv) return
-    const old = this.bricks.get(key)
-    if (old) this.bytes -= old.view.byteLength
-    this.bricks.delete(key)
+    const cap = Math.max(0, this.cap())
+    this.bricks.resize(cap)
     // The cap holds even for one brick: a bigger one reads as approximate.
-    if (voxels * bpv > this.cap()) return
-    const view = toVoxelView(bytes, Ctor, bpv, voxels)
+    if (voxels * bpv > cap) return
+    const view = toAlignedVoxelView(bytes, Ctor, voxels)
     this.bricks.set(key, { level, origin, dims, view })
-    this.bytes += view.byteLength
-    this.trim()
   }
 
   /** Evict the oldest bricks down to the current share of the cap. */
   trim(): void {
-    for (const [k, b] of this.bricks) {
-      if (this.bytes <= this.cap()) break
-      this.bricks.delete(k)
-      this.bytes -= b.view.byteLength
-    }
+    this.bricks.resize(Math.max(0, this.cap()))
   }
 
   /** Raw value at common-grid voxel [x, y, z], undefined when no brick holds it. */

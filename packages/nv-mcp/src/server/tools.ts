@@ -28,7 +28,14 @@ import {
   SLICE_NAMES,
   type ViewState,
 } from '../views'
-import { GLOBAL_CAMERA_ARG, strict, triple, VOLUME_ARG } from './args'
+import {
+  GLOBAL_CAMERA_ARG,
+  moved,
+  registerSimple,
+  strict,
+  triple,
+  VOLUME_ARG,
+} from './args'
 import type { Bridge } from './bridge'
 import {
   type Extension,
@@ -775,323 +782,213 @@ export function registerCoreTools(
     },
   )
 
-  server.registerTool(
-    'load_volume',
-    {
-      title: 'Load a volume',
-      description:
-        'Loads a volume into the page from an address it can fetch, replacing what is shown. ' +
-        "Reports the volume's name and its extent in world units, with the unit. An atlas only applies when the " +
-        'volume is in MNI space; pass `mni` to say so, or leave it to be guessed from the name. ' +
-        "It cannot read a file on the person's computer by its path. When they want to load one, " +
-        'look in capabilities controlBindings for an action that opens files, add a file control ' +
-        'bound to it with add_control, and ask them to pick the file there.',
-      inputSchema: strict(CORE_SCHEMAS.load_volume),
-    },
-    async ({ tab, ...params }) =>
-      context.answer('load_volume', params, {
-        tab,
-        lead: (r) =>
-          `Loaded ${(r as { name?: string })?.name ?? 'the volume'}.`,
-      }),
-  )
+  registerSimple(server, context, 'load_volume', {
+    title: 'Load a volume',
+    description:
+      'Loads a volume into the page from an address it can fetch, replacing what is shown. ' +
+      "Reports the volume's name and its extent in world units, with the unit. An atlas only applies when the " +
+      'volume is in MNI space; pass `mni` to say so, or leave it to be guessed from the name. ' +
+      "It cannot read a file on the person's computer by its path. When they want to load one, " +
+      'look in capabilities controlBindings for an action that opens files, add a file control ' +
+      'bound to it with add_control, and ask them to pick the file there.',
+    inputSchema: CORE_SCHEMAS.load_volume,
+    lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the volume'}.`,
+  })
 
-  server.registerTool(
-    'load_ome_zarr',
-    {
-      title: 'Load an OME-Zarr store',
-      description:
-        'Loads an OME-Zarr (OME-NGFF) microscopy store into the page, replacing what is shown: one pyramid ' +
-        'level whole (each active channel a volume), or, with `stream`, streamed brick by brick for stores too large ' +
-        'to load. Reports the name, how many volumes are shown and the extent in world units. A page that ' +
-        'did not provide the OME-Zarr loaders declines.',
-      inputSchema: strict(CORE_SCHEMAS.load_ome_zarr),
-    },
-    async ({ tab, ...params }) =>
-      context.answer('load_ome_zarr', params, {
-        tab,
-        lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the store'}.`,
-      }),
-  )
+  registerSimple(server, context, 'load_ome_zarr', {
+    title: 'Load an OME-Zarr store',
+    description:
+      'Loads an OME-Zarr (OME-NGFF) microscopy store into the page, replacing what is shown: one pyramid ' +
+      'level whole (each active channel a volume), or, with `stream`, streamed brick by brick for stores too large ' +
+      'to load. Reports the name, how many volumes are shown and the extent in world units. A page that ' +
+      'did not provide the OME-Zarr loaders declines.',
+    inputSchema: CORE_SCHEMAS.load_ome_zarr,
+    lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the store'}.`,
+  })
 
-  server.registerTool(
-    'load_tiff',
-    {
-      title: 'Load a multi-channel TIFF',
-      description:
-        'Loads a microscopy TIFF (OME-TIFF, ImageJ hyperstack or Zeiss LSM) into the page, replacing what is ' +
-        'shown: each channel a volume in its own colour, at one timepoint. Reports the name, how many volumes ' +
-        'are shown and the extent in world units. A page that did not provide the TIFF loaders declines.',
-      inputSchema: strict(CORE_SCHEMAS.load_tiff),
-    },
-    async ({ tab, ...params }) =>
-      context.answer('load_tiff', params, {
-        tab,
-        lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the TIFF'}.`,
-      }),
-  )
+  registerSimple(server, context, 'load_tiff', {
+    title: 'Load a multi-channel TIFF',
+    description:
+      'Loads a microscopy TIFF (OME-TIFF, ImageJ hyperstack or Zeiss LSM) into the page, replacing what is ' +
+      'shown: each channel a volume in its own colour, at one timepoint. Reports the name, how many volumes ' +
+      'are shown and the extent in world units. A page that did not provide the TIFF loaders declines.',
+    inputSchema: CORE_SCHEMAS.load_tiff,
+    lead: (r) => `Loaded ${(r as { name?: string })?.name ?? 'the TIFF'}.`,
+  })
 
-  server.registerTool(
-    'add_overlay',
-    {
-      title: 'Add an overlay',
-      description:
-        'Draws another volume over whatever the page shows, keeping it: a statistical map with a ' +
-        'colormap, or a segmentation as labels. `labels: freesurfer` fits FreeSurfer and SynthSeg ' +
-        'label ids, named and coloured as FreeSurfer does; any other atlas needs its own table, ' +
-        'passed as the address of a label table JSON the page can fetch. The overlay must share ' +
-        "the base volume's space. The base may be what the page opened with or one from " +
-        'load_volume; loading a new base clears the overlays. Like load_volume, it cannot read a ' +
-        "file on the person's computer by its path.",
-      inputSchema: strict(CORE_SCHEMAS.add_overlay),
+  registerSimple(server, context, 'add_overlay', {
+    title: 'Add an overlay',
+    description:
+      'Draws another volume over whatever the page shows, keeping it: a statistical map with a ' +
+      'colormap, or a segmentation as labels. `labels: freesurfer` fits FreeSurfer and SynthSeg ' +
+      'label ids, named and coloured as FreeSurfer does; any other atlas needs its own table, ' +
+      'passed as the address of a label table JSON the page can fetch. The overlay must share ' +
+      "the base volume's space. The base may be what the page opened with or one from " +
+      'load_volume; loading a new base clears the overlays. Like load_volume, it cannot read a ' +
+      "file on the person's computer by its path.",
+    inputSchema: CORE_SCHEMAS.add_overlay,
+    lead: (r) => {
+      const volumes = (r as { volumes?: Array<{ name?: string }> })?.volumes
+      return volumes?.length
+        ? `Showing ${volumes.map((v) => v.name).join(' with ')}.`
+        : undefined
     },
-    async ({ tab, ...params }) =>
-      context.answer('add_overlay', params, {
-        tab,
-        lead: (r) => {
-          const volumes = (r as { volumes?: Array<{ name?: string }> })?.volumes
-          return volumes?.length
-            ? `Showing ${volumes.map((v) => v.name).join(' with ')}.`
-            : undefined
-        },
-      }),
-  )
+  })
 
-  server.registerTool(
-    'where_am_i',
-    {
-      title: 'Where the crosshair is',
-      description:
-        'Reports where the crosshair is now: its position in world units (with `unit`: mm, or um ' +
-        'on a micrometre volume) and as fractions of the ' +
-        'volume, the volumes shown and how each is drawn, the atlas region there if any, which ' +
-        'plane is cut, where the camera looks from, the view layout, which tab answered, the ' +
-        "slide plane's channel values under the crosshair (slide, as sample_slide reports them), " +
-        'and the description a listener would hear.',
-      inputSchema: strict(CORE_SCHEMAS.where_am_i),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ tab }) => context.answer('where_am_i', {}, { tab, withTab: true }),
-  )
+  registerSimple(server, context, 'where_am_i', {
+    title: 'Where the crosshair is',
+    description:
+      'Reports where the crosshair is now: its position in world units (with `unit`: mm, or um ' +
+      'on a micrometre volume) and as fractions of the ' +
+      'volume, the volumes shown and how each is drawn, the atlas region there if any, which ' +
+      'plane is cut, where the camera looks from, the view layout, which tab answered, the ' +
+      "slide plane's channel values under the crosshair (slide, as sample_slide reports them), " +
+      'and the description a listener would hear.',
+    inputSchema: CORE_SCHEMAS.where_am_i,
+    readOnly: true,
+    withTab: true,
+  })
 
-  server.registerTool(
-    'list_regions',
-    {
-      title: 'List atlas regions',
-      description:
-        "Lists the regions of the atlas the page can navigate to, with each one's label as the " +
-        'atlas spells it, its spoken name, its centroid in MNI millimetres, and its size in voxels. ' +
-        'Pass `query` to keep only regions whose label or name contains it.',
-      inputSchema: strict(CORE_SCHEMAS.list_regions),
-      annotations: { readOnlyHint: true },
-    },
-    async ({ tab, query }) =>
-      context.answer('list_regions', { query }, { tab }),
-  )
+  registerSimple(server, context, 'list_regions', {
+    title: 'List atlas regions',
+    description:
+      "Lists the regions of the atlas the page can navigate to, with each one's label as the " +
+      'atlas spells it, its spoken name, its centroid in MNI millimetres, and its size in voxels. ' +
+      'Pass `query` to keep only regions whose label or name contains it.',
+    inputSchema: CORE_SCHEMAS.list_regions,
+    readOnly: true,
+  })
 
-  server.registerTool(
-    'go_to_region',
-    {
-      title: 'Go to a region',
-      description:
-        'Moves the crosshair to the centroid of an atlas region and cuts the volume with a plane ' +
-        'through that point, so the region is on the exposed face under the crosshair, with the ' +
-        'render camera turned to face it. `region` is a label (Precentral_L) or a spoken name ' +
-        '(left precentral gyrus); a name that fits several regions is refused with the choices. ' +
-        '`plane` names the side the cut takes off, or a slice orientation; `current` keeps whatever ' +
-        'plane is cut now, and cuts coronal when none is. When the centroid falls outside its own ' +
-        'region (a curved one), the nearest voxel of the region is used instead and `snapped` says so. ' +
-        'Only works when the loaded volume is in MNI space.',
-      inputSchema: strict(CORE_SCHEMAS.go_to_region),
-    },
-    async ({ tab, region, plane }) =>
-      context.answer(
-        'go_to_region',
-        { region, plane },
-        {
-          tab,
-          lead: (r) => {
-            const said = (r as { description?: string })?.description
-            return said ? `Moved to ${said}` : undefined
-          },
-        },
-      ),
-  )
+  registerSimple(server, context, 'go_to_region', {
+    title: 'Go to a region',
+    description:
+      'Moves the crosshair to the centroid of an atlas region and cuts the volume with a plane ' +
+      'through that point, so the region is on the exposed face under the crosshair, with the ' +
+      'render camera turned to face it. `region` is a label (Precentral_L) or a spoken name ' +
+      '(left precentral gyrus); a name that fits several regions is refused with the choices. ' +
+      '`plane` names the side the cut takes off, or a slice orientation; `current` keeps whatever ' +
+      'plane is cut now, and cuts coronal when none is. When the centroid falls outside its own ' +
+      'region (a curved one), the nearest voxel of the region is used instead and `snapped` says so. ' +
+      'Only works when the loaded volume is in MNI space.',
+    inputSchema: CORE_SCHEMAS.go_to_region,
+    lead: moved,
+  })
 
-  server.registerTool(
-    'go_to_point',
-    {
-      title: 'Go to a point',
-      description:
-        "Moves the crosshair to a point given in the loaded volume's world units (millimetres, or " +
-        'micrometres on a micrometre volume), or as a ' +
-        'voxel of the base volume, and cuts the ' +
-        'volume with a plane through it, facing the render camera at the cut, as go_to_region does ' +
-        "for an atlas region. Works in any space, so it reaches structures of a subject's own scan, " +
-        "for example a segmentation label's centroid. `label` names what is there for the listener. " +
-        '`plane` names the side the cut takes off, or a slice orientation; `current` keeps the cut.',
-      inputSchema: strict(CORE_SCHEMAS.go_to_point),
-    },
-    async ({ tab, mm, vox, plane, label }) =>
-      context.answer(
-        'go_to_point',
-        { mm, vox, plane, label },
-        {
-          tab,
-          lead: (r) => {
-            const said = (r as { description?: string })?.description
-            return said ? `Moved to ${said}` : undefined
-          },
-        },
-      ),
-  )
+  registerSimple(server, context, 'go_to_point', {
+    title: 'Go to a point',
+    description:
+      "Moves the crosshair to a point given in the loaded volume's world units (millimetres, or " +
+      'micrometres on a micrometre volume), or as a ' +
+      'voxel of the base volume, and cuts the ' +
+      'volume with a plane through it, facing the render camera at the cut, as go_to_region does ' +
+      "for an atlas region. Works in any space, so it reaches structures of a subject's own scan, " +
+      "for example a segmentation label's centroid. `label` names what is there for the listener. " +
+      '`plane` names the side the cut takes off, or a slice orientation; `current` keeps the cut.',
+    inputSchema: CORE_SCHEMAS.go_to_point,
+    lead: moved,
+  })
 
-  server.registerTool(
-    'set_clip_plane',
-    {
-      title: 'Cut the volume',
-      description:
-        'Cuts the volume with a whole plane named for the side it takes off (left, right, anterior, ' +
-        'posterior, superior, inferior) or a slice orientation (sagittal, coronal, axial), at a depth ' +
-        'along its normal, and turns the render camera to face the cut unless told not to. `off` ' +
-        'removes the cut and leaves the camera where it is. A plane can instead be given by the ' +
-        'azimuth and elevation of its normal; `index` picks one of the six planes NiiVue keeps, ' +
-        'and `planes` sets several at once.',
-      inputSchema: strict(CORE_SCHEMAS.set_clip_plane),
-    },
-    async ({ tab, ...params }) =>
-      context.answer('set_clip_plane', params, {
-        tab,
-        lead: (r) =>
-          `Cut plane: ${(r as { plane?: { name?: string } })?.plane?.name ?? 'set'}.`,
-      }),
-  )
+  registerSimple(server, context, 'set_clip_plane', {
+    title: 'Cut the volume',
+    description:
+      'Cuts the volume with a whole plane named for the side it takes off (left, right, anterior, ' +
+      'posterior, superior, inferior) or a slice orientation (sagittal, coronal, axial), at a depth ' +
+      'along its normal, and turns the render camera to face the cut unless told not to. `off` ' +
+      'removes the cut and leaves the camera where it is. A plane can instead be given by the ' +
+      'azimuth and elevation of its normal; `index` picks one of the six planes NiiVue keeps, ' +
+      'and `planes` sets several at once.',
+    inputSchema: CORE_SCHEMAS.set_clip_plane,
+    lead: (r) =>
+      `Cut plane: ${(r as { plane?: { name?: string } })?.plane?.name ?? 'set'}.`,
+  })
 
-  server.registerTool(
-    'set_camera',
-    {
-      title: 'Turn the render camera',
-      description:
-        'Points the render camera from the given azimuth and elevation, pans the 2D view or the ' +
-        'render, sets the point the render turns about or centres it on one, or places the ' +
-        'global camera of a set_instances scene with `global`. Only what is given changes. Note that when the page ' +
-        "ties its clip plane to the camera, a turn re-cuts the plane the page's way.",
-      inputSchema: strict(CORE_SCHEMAS.set_camera),
-    },
-    async ({ tab, ...params }) => context.answer('set_camera', params, { tab }),
-  )
+  registerSimple(server, context, 'set_camera', {
+    title: 'Turn the render camera',
+    description:
+      'Points the render camera from the given azimuth and elevation, pans the 2D view or the ' +
+      'render, sets the point the render turns about or centres it on one, or places the ' +
+      'global camera of a set_instances scene with `global`. Only what is given changes. Note that when the page ' +
+      "ties its clip plane to the camera, a turn re-cuts the plane the page's way.",
+    inputSchema: CORE_SCHEMAS.set_camera,
+  })
 
-  server.registerTool(
-    'set_volume',
-    {
-      title: 'Change how a volume is drawn',
-      description:
-        'Changes how one loaded volume is drawn, leaving the rest as it is: its colormap (and ' +
-        'one for negative values), its opacity, its display window (`cal_min` and `cal_max`, the ' +
-        "intensities drawn as the colormap's darkest and brightest colours), how the colormap " +
-        'spans it, the frame shown of a 4D volume, the colorbar, sampling, atlas outline, a label ' +
-        'table, modulation by another volume, its place in the world (an affine outright, a ' +
-        'translation, rotation and scale, or a reset), and how it is tiled and spread in the 3D ' +
-        'render (`chunk_grid` and `spread`, an exploded view of its bricks). `volume` is an index ' +
-        'as where_am_i lists them, or a name; the base volume otherwise. Reports the volume as it ' +
-        'is drawn now.',
-      inputSchema: strict(CORE_SCHEMAS.set_volume),
+  registerSimple(server, context, 'set_volume', {
+    title: 'Change how a volume is drawn',
+    description:
+      'Changes how one loaded volume is drawn, leaving the rest as it is: its colormap (and ' +
+      'one for negative values), its opacity, its display window (`cal_min` and `cal_max`, the ' +
+      "intensities drawn as the colormap's darkest and brightest colours), how the colormap " +
+      'spans it, the frame shown of a 4D volume, the colorbar, sampling, atlas outline, a label ' +
+      'table, modulation by another volume, its place in the world (an affine outright, a ' +
+      'translation, rotation and scale, or a reset), and how it is tiled and spread in the 3D ' +
+      'render (`chunk_grid` and `spread`, an exploded view of its bricks). `volume` is an index ' +
+      'as where_am_i lists them, or a name; the base volume otherwise. Reports the volume as it ' +
+      'is drawn now.',
+    inputSchema: CORE_SCHEMAS.set_volume,
+    lead: (r) => {
+      const volume = (r as { volume?: { name?: string } })?.volume
+      return volume?.name ? `Changed ${volume.name}.` : undefined
     },
-    async ({ tab, ...params }) =>
-      context.answer('set_volume', params, {
-        tab,
-        lead: (r) => {
-          const volume = (r as { volume?: { name?: string } })?.volume
-          return volume?.name ? `Changed ${volume.name}.` : undefined
-        },
-      }),
-  )
+  })
 
-  server.registerTool(
-    'set_labels',
-    {
-      title: 'Label points of the scene',
-      description:
-        'Draws text labels on the scene, each tied by a line to a point: an atlas region, ' +
-        'whose centroid the line reaches and whose spoken name is the text unless `text` is ' +
-        'given, or a point in world units with its own text. The labels follow the ' +
-        'render as it turns and a spread volume as its bricks move. On a volume tiled into ' +
-        'bricks each label outlines the brick holding its point, and `dim_others` fades the ' +
-        'bricks holding none. Each call replaces the labels drawn before, and the fading; ' +
-        '`clear` takes them all down. Reports each label with the point it marks and, on a tiled ' +
-        'volume, its brick. Only a page that draws labels answers.',
-      inputSchema: strict(CORE_SCHEMAS.set_labels),
+  registerSimple(server, context, 'set_labels', {
+    title: 'Label points of the scene',
+    description:
+      'Draws text labels on the scene, each tied by a line to a point: an atlas region, ' +
+      'whose centroid the line reaches and whose spoken name is the text unless `text` is ' +
+      'given, or a point in world units with its own text. The labels follow the ' +
+      'render as it turns and a spread volume as its bricks move. On a volume tiled into ' +
+      'bricks each label outlines the brick holding its point, and `dim_others` fades the ' +
+      'bricks holding none. Each call replaces the labels drawn before, and the fading; ' +
+      '`clear` takes them all down. Reports each label with the point it marks and, on a tiled ' +
+      'volume, its brick. Only a page that draws labels answers.',
+    inputSchema: CORE_SCHEMAS.set_labels,
+    lead: (r) => {
+      const labels = (r as { labels?: unknown[] })?.labels
+      if (!labels) return undefined
+      return labels.length === 0
+        ? 'Cleared the labels.'
+        : `Drew ${labels.length} label${labels.length === 1 ? '' : 's'}.`
     },
-    async ({ tab, ...params }) =>
-      context.answer('set_labels', params, {
-        tab,
-        lead: (r) => {
-          const labels = (r as { labels?: unknown[] })?.labels
-          if (!labels) return undefined
-          return labels.length === 0
-            ? 'Cleared the labels.'
-            : `Drew ${labels.length} label${labels.length === 1 ? '' : 's'}.`
-        },
-      }),
-  )
+  })
 
-  server.registerTool(
-    'set_view',
-    {
-      title: 'Set the view layout',
-      description:
-        'Sets what the canvas shows: `slice` picks one slice orientation, the multiplanar view of ' +
-        'all three with the render, or the render alone; `layout` arranges the multiplanar tiles ' +
-        'and `show_render` says whether the render tile joins them; `mosaic` draws the slices a ' +
-        'NiiVue mosaic string names; `radiological` and `colorbar` are switches. Each is optional ' +
-        'and only what is given changes. Reports the whole layout afterwards.',
-      inputSchema: strict(CORE_SCHEMAS.set_view),
+  registerSimple(server, context, 'set_view', {
+    title: 'Set the view layout',
+    description:
+      'Sets what the canvas shows: `slice` picks one slice orientation, the multiplanar view of ' +
+      'all three with the render, or the render alone; `layout` arranges the multiplanar tiles ' +
+      'and `show_render` says whether the render tile joins them; `mosaic` draws the slices a ' +
+      'NiiVue mosaic string names; `radiological` and `colorbar` are switches. Each is optional ' +
+      'and only what is given changes. Reports the whole layout afterwards.',
+    inputSchema: CORE_SCHEMAS.set_view,
+    lead: (r) => {
+      const view = (r as { view?: ViewState })?.view
+      return view ? describeView(view) : undefined
     },
-    async ({ tab, ...params }) =>
-      context.answer('set_view', params, {
-        tab,
-        lead: (r) => {
-          const view = (r as { view?: ViewState })?.view
-          return view ? describeView(view) : undefined
-        },
-      }),
-  )
+  })
 
-  server.registerTool(
-    'screenshot',
-    {
-      title: 'Picture of the canvas',
-      description:
-        "Draws the scene and returns NiiVue's canvas as a PNG, scaled down to `max_width` pixels " +
-        'wide at most. On a volume tiled into bricks it waits for every brick to arrive first. The ' +
-        "picture is NiiVue's alone: anything the page draws over its canvas is not in it. Where " +
-        'NiiVue draws into part of its canvas, the picture is that part: `region` is its size and ' +
-        '`origin` its top-left, in canvas pixels. For `map_point`, a picture point (x, y) is canvas ' +
-        'point (origin[0] + x * region.width / width, origin[1] + y * region.height / height).',
-      inputSchema: strict(CORE_SCHEMAS.screenshot),
-      annotations: { readOnlyHint: true },
+  registerSimple(server, context, 'screenshot', {
+    title: 'Picture of the canvas',
+    description:
+      "Draws the scene and returns NiiVue's canvas as a PNG, scaled down to `max_width` pixels " +
+      'wide at most. On a volume tiled into bricks it waits for every brick to arrive first. The ' +
+      "picture is NiiVue's alone: anything the page draws over its canvas is not in it. Where " +
+      'NiiVue draws into part of its canvas, the picture is that part: `region` is its size and ' +
+      '`origin` its top-left, in canvas pixels. For `map_point`, a picture point (x, y) is canvas ' +
+      'point (origin[0] + x * region.width / width, origin[1] + y * region.height / height).',
+    inputSchema: CORE_SCHEMAS.screenshot,
+    readOnly: true,
+    image: (r) => {
+      const shot = r as { data?: string; mimeType?: string }
+      return shot?.data && shot.mimeType
+        ? { data: shot.data, mimeType: shot.mimeType }
+        : undefined
     },
-    async ({ tab, max_width }) =>
-      context.answer(
-        'screenshot',
-        { max_width },
-        {
-          tab,
-          image: (r) => {
-            const shot = r as { data?: string; mimeType?: string }
-            return shot?.data && shot.mimeType
-              ? { data: shot.data, mimeType: shot.mimeType }
-              : undefined
-          },
-          lead: (r) => {
-            const shot = r as { width?: number; height?: number }
-            return shot?.width
-              ? `${shot.width}×${shot.height} pixels.`
-              : undefined
-          },
-        },
-      ),
-  )
+    lead: (r) => {
+      const shot = r as { width?: number; height?: number }
+      return shot?.width ? `${shot.width}×${shot.height} pixels.` : undefined
+    },
+  })
 
   registerVolumeTools(server, context)
   registerSettingTools(server, context)

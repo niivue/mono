@@ -1,24 +1,16 @@
 import type { TypedNumberArray } from '@/NVTypes'
-import { decompress } from './NVGz'
+import { maybeDecompress } from './NVGz'
 
 export async function readMatV4(
   buffer: ArrayBuffer,
   isReplaceDots: boolean = false,
 ): Promise<Record<string, TypedNumberArray>> {
-  let len = buffer.byteLength
-  if (len < 40) {
+  if (buffer.byteLength < 40) {
     throw new Error(`File too small to be MAT v4: bytes = ${buffer.byteLength}`)
   }
-  let reader = new DataView(buffer)
-  let magic = reader.getUint16(0, true)
-  let _buffer = buffer
-  if (magic === 35615 || magic === 8075) {
-    const raw = await decompress(new Uint8Array(buffer))
-    reader = new DataView(raw.buffer as ArrayBuffer)
-    magic = reader.getUint16(0, true)
-    _buffer = raw.buffer as ArrayBuffer
-    len = _buffer.byteLength
-  }
+  const _buffer = await maybeDecompress(buffer)
+  const len = _buffer.byteLength
+  const reader = new DataView(_buffer)
   const textDecoder = new TextDecoder('utf-8')
   const bytes = new Uint8Array(_buffer)
   let pos = 0

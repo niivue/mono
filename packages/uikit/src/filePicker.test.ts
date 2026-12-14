@@ -8,21 +8,11 @@ import {
   layoutFilePicker,
   scaleFilePicker,
 } from './filePicker'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 
 // A stub font where every glyph is half an em wide and the cap height 0.7 em.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
 const CHARS = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i))
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(CHARS.map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics(CHARS)
 const STYLE = DEFAULT_FILE_PICKER_STYLE
 const SPEC: FilePickerSpec = { id: 'f', x: 10, y: 20 }
 

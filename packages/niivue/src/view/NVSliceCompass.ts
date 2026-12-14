@@ -11,8 +11,8 @@ const MIN_TILE_SIDE = 120
 
 /**
  * A compass to draw: its tile's rect (canvas px, y down) and its uniforms:
- * mat4 mvp; vec4 slice normal toward the camera, hidden opacity; vec4 direction
- * to the camera, unused.
+ * mat4 mvp; vec4 slice normal toward the camera, hidden opacity; vec4 studio light
+ * in model space, w unused.
  */
 export type SliceCompass = {
   rect: number[]
@@ -84,7 +84,11 @@ export function sliceCompasses(
     const sign = vec3.dot(planeNormal, toCamera) < 0 ? -1 : 1
     uniforms.set(vec3.scale(vec3.create(), planeNormal, sign), 16)
     uniforms[19] = HIDDEN_ARM_ALPHA
-    uniforms.set(toCamera, 20)
+    // The mesh studio light, 25 degrees above the viewer, in model space
+    const up = vec3.fromValues(inverse[4], inverse[5], inverse[6])
+    vec3.scale(up, vec3.normalize(up, up), 0.422618)
+    const light = vec3.scaleAndAdd(up, up, toCamera, 0.906308)
+    uniforms.set(vec3.normalize(light, light), 20)
     return [{ rect, uniforms }]
   })
 }

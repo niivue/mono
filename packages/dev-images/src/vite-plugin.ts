@@ -68,6 +68,40 @@ function mountImages({ config, middlewares }: ViteDevServer | PreviewServer) {
   if (config.base !== '/') middlewares.use(config.base, serveImage)
 }
 
+export interface GhPagesRewriteOptions {
+  /** Base URL prefix (e.g. `'/mono/'`). Defaults to `VITE_IMAGES_BASE ?? VITE_BASE ?? ''`. */
+  base?: string
+  /** Leading asset directories to rewrite (default `['volumes', 'meshes']`). */
+  dirs?: readonly string[]
+}
+
+/**
+ * Rewrite absolute `/volumes/`, `/meshes/`, etc. literals inside bundled JS
+ * chunks to `${base}<dir>/` when deployed under a non-root base path.
+ */
+export function ghPagesRewritePlugin(
+  options?: GhPagesRewriteOptions,
+): Plugin | null {
+  const base =
+    options?.base ?? process.env.VITE_IMAGES_BASE ?? process.env.VITE_BASE ?? ''
+  if (!base) return null
+  const dirs = options?.dirs ?? ['volumes', 'meshes']
+  return {
+    name: 'ghpages-rewrite-asset-urls',
+    enforce: 'post',
+    renderChunk(code) {
+      let out = code
+      for (const dir of dirs) {
+        out = out
+          .replaceAll(`"/${dir}/`, `"${base}${dir}/`)
+          .replaceAll(`'/${dir}/`, `'${base}${dir}/`)
+          .replaceAll(`\`/${dir}/`, `\`${base}${dir}/`)
+      }
+      return out
+    },
+  }
+}
+
 export interface DevImagesPluginOptions {
   /**
    * Whether to copy all of the images (~130 MB) into the build output.

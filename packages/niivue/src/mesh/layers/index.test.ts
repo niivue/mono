@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { addColormap, makeLabelLut } from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import type { LUT, NVMeshLayer } from '@/NVTypes'
-import { niftiBytes } from '@/testing/headless'
+import { devImagePath, niftiBytes } from '@/testing/headless'
 import {
   applyLayerColormap,
   compositeLayers,
@@ -14,11 +13,7 @@ import {
 
 // A non-label FreeSurfer INT32 volume (version 1, not a label file name).
 // Max and sum are its big-endian int32 values (see mgh.test.ts).
-const MGZ = join(
-  import.meta.dir,
-  '../../../../dev-images/images/volumes/fs',
-  'brainmask-int.mgz',
-)
+const MGZ = devImagePath('volumes/fs/brainmask-int.mgz')
 
 describe('loadLayerFromUrl', () => {
   // Issue #427: the volume-format layer path called mgh.read without a name,

@@ -4,9 +4,8 @@
 // sform makes this immune to dcm2niix's row flip, slice reordering and echo split.
 
 import { isPartType } from './dcm2niixOutputs'
+import { cross, dot, type Vec3 } from './quantify'
 import { framePlanes } from './segExport'
-
-type Vec3 = [number, number, number]
 
 /** Which classic frames the shown output holds: its echo and phase-ness. */
 export interface OutputFilter {
@@ -35,12 +34,6 @@ const ON_PLANE = 0.01
 // Frame and slice normals this parallel (cos; ~0.1 degree) share a plane.
 const PARALLEL = 1 - 1e-6
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-]
 function vec3(v: unknown, offset = 0): Vec3 | undefined {
   if (!Array.isArray(v)) return undefined
   const out: Vec3 = [

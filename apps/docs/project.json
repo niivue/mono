@@ -27,6 +27,7 @@
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
         "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/apps/*/**/*.{js,ts}",
         "{workspaceRoot}/packages/uikit/*.html",
         "{workspaceRoot}/nx-tools/repo-graph.ts",
         {
@@ -40,18 +41,14 @@
     },
     "typecheck": {
       "command": "bunx astro check",
-      "options": {
-        "cwd": "{projectRoot}"
-      },
-      "dependsOn": ["^build"],
       "inputs": ["typescript", "{projectRoot}/**/*.astro"]
     },
     "lint": {
-      "command": "bunx biome check {projectRoot}",
+      "executor": "nx:run-commands",
       "inputs": ["lintable", "{projectRoot}/**/*.astro"]
     },
     "format": {
-      "command": "bunx biome format {projectRoot} --write",
+      "executor": "nx:run-commands",
       "inputs": ["lintable", "{projectRoot}/**/*.astro"]
     },
     "test": {
@@ -62,10 +59,11 @@
       "inputs": [
         "typescript",
         "{projectRoot}/public/img/gallery/*",
-        "{workspaceRoot}/packages/niivue/examples/*.html",
+        "{workspaceRoot}/packages/niivue/examples/**/*",
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
-        "{workspaceRoot}/apps/*/src/**/*"
+        "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/apps/*/**/*.{js,ts}"
       ]
     },
     "screenshots": {

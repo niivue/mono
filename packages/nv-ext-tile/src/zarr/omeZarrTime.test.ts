@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { TypedVoxelArray } from '@niivue/niivue'
+import { jsonBytes, zarray } from '../testing/zarr'
 import { parseOmeZarrAttrs } from './omeZarr'
 import {
   omeZarrFrameCache,
@@ -14,16 +15,14 @@ const C = 2
 const SHAPE = [T, C, 2, 3, 4]
 const N = 2 * 3 * 4
 
-const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
-
 /** A tczyx uint16 store whose voxels hold 1000 * t + 100 * c + spatial index. */
 function makeStore(attrs: Record<string, unknown> = {}, frames = T) {
   const reads: string[] = []
   const map = new Map<string, Uint8Array>()
-  map.set('/.zgroup', json({ zarr_format: 2 }))
+  map.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
   map.set(
     '/.zattrs',
-    json({
+    jsonBytes({
       multiscales: [
         {
           version: '0.4',
@@ -36,16 +35,7 @@ function makeStore(attrs: Record<string, unknown> = {}, frames = T) {
   )
   map.set(
     '/0/.zarray',
-    json({
-      zarr_format: 2,
-      shape: [frames, ...SHAPE.slice(1)],
-      chunks: [1, 1, 2, 3, 4],
-      dtype: '<u2',
-      compressor: null,
-      fill_value: 0,
-      order: 'C',
-      filters: null,
-    }),
+    zarray([frames, ...SHAPE.slice(1)], '<u2', [1, 1, 2, 3, 4]),
   )
   for (let t = 0; t < frames; t++) {
     for (let c = 0; c < C; c++) {

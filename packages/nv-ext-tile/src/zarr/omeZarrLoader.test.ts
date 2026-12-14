@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { channelColormapsFor } from '@niivue/niivue'
+import {
+  jsonBytes,
+  makeXyzStore,
+  tczyxVoxels,
+  ZYX_AXES,
+  zarray,
+  zattrs,
+} from '../testing/zarr'
 import { omeZarrChunkedSource } from './omeZarrChunkedSource'
 import {
   countingFetch,
@@ -14,29 +22,6 @@ import {
 } from './omeZarrLoader'
 
 /**
- * In-memory Zarr v2 stores: raw (uncompressed) little-endian arrays in one
- * chunk per level, which is all zarrita needs to exercise the whole read
- * path without a network or a codec.
- */
-
-function jsonBytes(value: unknown): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(value))
-}
-
-function zarray(shape: number[], dtype: string): Uint8Array {
-  return jsonBytes({
-    zarr_format: 2,
-    shape,
-    chunks: shape,
-    dtype,
-    compressor: null,
-    fill_value: 0,
-    order: 'C',
-    filters: null,
-  })
-}
-
-/**
  * A 5D tczyx store: t=2, c=2, z=2, y=3, x=4 uint16, plus a coarse level.
  * Every voxel encodes its own coordinates, so a load proves exactly which
  * hyperslab was read and in which order it was laid out.
@@ -46,111 +31,42 @@ function makeTczyxStore(): Map<string, Uint8Array> {
   store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
   store.set(
     '/.zattrs',
-    jsonBytes({
-      multiscales: [
-        {
-          version: '0.4',
-          axes: [
-            { name: 't', type: 'time' },
-            { name: 'c', type: 'channel' },
-            { name: 'z', type: 'space', unit: 'micrometer' },
-            { name: 'y', type: 'space', unit: 'micrometer' },
-            { name: 'x', type: 'space', unit: 'micrometer' },
-          ],
-          datasets: [
+    zattrs(
+      [
+        { name: 't', type: 'time' },
+        { name: 'c', type: 'channel' },
+        ...ZYX_AXES,
+      ],
+      [
+        [1, 1, 2, 0.5, 0.5],
+        [1, 1, 2, 1, 1],
+      ],
+      {
+        omero: {
+          channels: [
             {
-              path: '0',
-              coordinateTransformations: [
-                { type: 'scale', scale: [1, 1, 2, 0.5, 0.5] },
-              ],
+              label: 'nuclei',
+              color: '00FF00',
+              window: { start: 0, end: 1500, min: 0, max: 65535 },
             },
             {
-              path: '1',
-              coordinateTransformations: [
-                { type: 'scale', scale: [1, 1, 2, 1, 1] },
-              ],
+              label: 'membrane',
+              color: 'FF0000',
+              window: { start: 100, end: 3000, min: 0, max: 65535 },
             },
           ],
         },
-      ],
-      omero: {
-        channels: [
-          {
-            label: 'nuclei',
-            color: '00FF00',
-            window: { start: 0, end: 1500, min: 0, max: 65535 },
-          },
-          {
-            label: 'membrane',
-            color: 'FF0000',
-            window: { start: 100, end: 3000, min: 0, max: 65535 },
-          },
-        ],
       },
-    }),
+    ),
   )
 
-  const fine = new Uint16Array(2 * 2 * 2 * 3 * 4)
-  let i = 0
-  for (let t = 0; t < 2; t++) {
-    for (let c = 0; c < 2; c++) {
-      for (let z = 0; z < 2; z++) {
-        for (let y = 0; y < 3; y++) {
-          for (let x = 0; x < 4; x++) {
-            fine[i] = t * 10000 + c * 1000 + z * 100 + y * 10 + x
-            i += 1
-          }
-        }
-      }
-    }
-  }
+  const fine = tczyxVoxels()
   store.set('/0/.zarray', zarray([2, 2, 2, 3, 4], '<u2'))
   store.set('/0/0.0.0.0.0', new Uint8Array(fine.buffer))
 
   const coarse = new Uint16Array(2 * 2 * 1 * 2 * 2)
   store.set('/1/.zarray', zarray([2, 2, 1, 2, 2], '<u2'))
   store.set('/1/0.0.0.0.0', new Uint8Array(coarse.buffer))
-  return store
-}
-
-/** A 3D store whose axes are declared x, y, z, the Human Organ Atlas way. */
-function makeXyzStore(): Map<string, Uint8Array> {
-  const store = new Map<string, Uint8Array>()
-  store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
-  store.set(
-    '/.zattrs',
-    jsonBytes({
-      multiscales: [
-        {
-          version: '0.4',
-          axes: [
-            { name: 'x', type: 'space', unit: 'micrometer' },
-            { name: 'y', type: 'space', unit: 'micrometer' },
-            { name: 'z', type: 'space', unit: 'micrometer' },
-          ],
-          datasets: [
-            {
-              path: '0',
-              coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }],
-            },
-          ],
-        },
-      ],
-    }),
-  )
-  // C order over declared (x, y, z): z varies fastest in storage.
-  const data = new Uint16Array(2 * 3 * 4)
-  let i = 0
-  for (let x = 0; x < 2; x++) {
-    for (let y = 0; y < 3; y++) {
-      for (let z = 0; z < 4; z++) {
-        data[i] = x * 100 + y * 10 + z
-        i += 1
-      }
-    }
-  }
-  store.set('/0/.zarray', zarray([2, 3, 4], '<u2'))
-  store.set('/0/0.0.0', new Uint8Array(data.buffer))
   return store
 }
 

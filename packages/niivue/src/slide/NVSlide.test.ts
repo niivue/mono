@@ -10,6 +10,12 @@ import {
 import NVViewGL from '@/gl/NVViewGL'
 import { SlideRenderer } from '@/gl/slide'
 import { log } from '@/logger'
+import { waitFor } from '@/testing/headless'
+import {
+  makeSlideLevel,
+  makeSlideManifest,
+  NO_SLIDE_HOST,
+} from '@/testing/slideFixtures'
 import NVViewGPU from '@/wgpu/NVViewGPU'
 import type {
   NVChannel,
@@ -54,33 +60,18 @@ const TILE_H = 4
 const DECODED_TILE_BYTES = TILE_W * TILE_H * 4
 
 function makeManifest(tileCount: number): NVSlideManifest {
-  const tiles: NVSlideTileManifest[] = []
-  for (let x = 0; x < tileCount; x++) {
-    tiles.push({ x, y: 0, width: TILE_W, height: TILE_H, frame: x + 1 })
-  }
-  return {
-    id: 'test-slide',
-    name: 'Test slide',
-    width: TILE_W * tileCount,
-    height: TILE_H,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
+  return makeSlideManifest({
     levels: [
-      {
-        index: 0,
-        width: TILE_W * tileCount,
-        height: TILE_H,
-        downsample: 1,
-        tileWidth: TILE_W,
-        tileHeight: TILE_H,
+      makeSlideLevel({
         columns: tileCount,
         rows: 1,
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
         codec: 'image/jpeg',
-        tiles,
-      },
+        tileExtra: (x) => ({ frame: x + 1 }),
+      }),
     ],
-  }
+  })
 }
 
 // A tile source that resolves each fetch on a timer and records how many
@@ -119,14 +110,6 @@ afterEach(() => {
     NVSlide.registerTileDecoder('image/jpeg', originalJpegDecoder)
   }
 })
-
-async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now()
-  while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 2))
-  }
-}
 
 /** The tile key of level `i`, column `x`, row `y`. */
 const k = (slide: NVSlide, i: number, x: number, y: number) =>
@@ -272,45 +255,30 @@ describe('NVSlide screen<->slide projection', () => {
 // A three-level pyramid over a 32 x 16 base, every level tiled 8 x 4:
 // L0 = 4 x 4 tiles, L1 = 2 x 2 tiles, L2 = 1 x 1 tile.
 function makePyramid(): NVSlideManifest {
-  const levels: NVSlideLevelManifest[] = []
-  for (const [index, downsample] of [
-    [0, 1],
-    [1, 2],
-    [2, 4],
-  ] as const) {
-    const width = 32 / downsample
-    const height = 16 / downsample
-    const columns = Math.ceil(width / TILE_W)
-    const rows = Math.ceil(height / TILE_H)
-    const tiles: NVSlideTileManifest[] = []
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        tiles.push({ x, y, width: TILE_W, height: TILE_H, frame: 1 })
-      }
-    }
-    levels.push({
-      index,
-      width,
-      height,
-      downsample,
-      tileWidth: TILE_W,
-      tileHeight: TILE_H,
-      columns,
-      rows,
-      codec: 'image/jpeg',
-      tiles,
-    })
-  }
-  return {
+  return makeSlideManifest({
     id: 'pyramid-slide',
     name: 'Pyramid slide',
-    width: 32,
-    height: 16,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
-    levels,
-  }
+    levels: [
+      [0, 1],
+      [1, 2],
+      [2, 4],
+    ].map(([index, downsample]) => {
+      const width = 32 / downsample
+      const height = 16 / downsample
+      return makeSlideLevel({
+        index,
+        downsample,
+        width,
+        height,
+        columns: Math.ceil(width / TILE_W),
+        rows: Math.ceil(height / TILE_H),
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
+        codec: 'image/jpeg',
+        tileExtra: () => ({ frame: 1 }),
+      })
+    }),
+  })
 }
 
 // Whole slide in view at 1:1, so every level's tiles cover the viewport.
@@ -646,42 +614,25 @@ describe('NVSlide load cancellation', () => {
   })
 })
 
-const NO_HOST: SlideSourceHost = {
-  resolveUrl: (url) => url,
-  addWireBytes() {},
-  rangeHit() {},
-  rangeFallback() {},
-  channelInfoChanged() {},
-  pushRangeEvent() {},
-  updateRangeEvent() {},
-}
+const NO_HOST = NO_SLIDE_HOST
 
 // A one-tile byte-range manifest for exercising ManifestRangeSource directly.
 function makeRangeManifest(): NVSlideManifest {
-  return {
+  return makeSlideManifest({
     id: 'range-slide',
     name: 'Range slide',
-    width: TILE_W,
-    height: TILE_H,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
     dataUrl: 'https://example.test/slide.bin',
     levels: [
-      {
-        index: 0,
-        width: TILE_W,
-        height: TILE_H,
-        downsample: 1,
+      makeSlideLevel({
         columns: 1,
         rows: 1,
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
         codec: 'image/jpeg',
-        tiles: [
-          { x: 0, y: 0, width: TILE_W, height: TILE_H, offset: 0, length: 16 },
-        ],
-      },
+        tileExtra: () => ({ offset: 0, length: 16 }),
+      }),
     ],
-  }
+  })
 }
 
 describe('ManifestRangeSource range telemetry', () => {
@@ -2795,33 +2746,23 @@ function grayManifest(
   level: Partial<NVSlideLevelManifest> = {},
   channelInfo?: NVSlideChannelInfo[],
 ): NVSlideManifest {
-  const tiles = []
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) tiles.push({ x, y, width: T, height: T })
-  return {
+  return makeSlideManifest({
     id: 'g',
     name: 'g',
-    width: T * n,
-    height: T * n,
-    tileSize: T,
     dtype: 'uint16',
     channels: 'gray',
     levels: [
-      {
-        index: 0,
-        width: T * n,
-        height: T * n,
-        downsample: 1,
+      makeSlideLevel({
         columns: n,
         rows: n,
+        tileWidth: T,
         codec: 'raw-gray',
         bitsStored: 16,
-        tiles,
         ...level,
-      },
+      }),
     ],
     ...(channelInfo ? { channelInfo } : {}),
-  }
+  })
 }
 
 type Fetch = {

@@ -1,7 +1,10 @@
-import { calculateRAS } from '@/math/NVTransforms'
 import type { NVImage } from '@/NVTypes'
 import type { Vec3f, Vec3i } from './chunking'
-import { calculateWorldExtents, createNiftiHeader } from './utils'
+import {
+  calculateWorldExtents,
+  createNiftiHeader,
+  initVolumeGeometry,
+} from './utils'
 
 /** Inputs for {@link createStreamingNVImage}. */
 export interface StreamingVolumeSpec {
@@ -151,10 +154,9 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
     nTotalFrame4D: 1,
   }
 
-  // Derive matRAS / frac2mm / dimsRAS / extents-ortho / mm000... exactly as the
-  // NIfTI loader does. `calculateRAS` reads only the header, so `img === null`
-  // is fine.
-  calculateRAS(volume)
+  // Derive matRAS / frac2mm / dimsRAS / extents-ortho / volScale exactly as the
+  // NIfTI loader does (`calculateRAS` reads only the header, so `img === null` is fine).
+  initVolumeGeometry(volume)
   const perm = volume.permRAS
   if (perm && (perm[0] !== 1 || perm[1] !== 2 || perm[2] !== 3)) {
     throw new Error(
@@ -162,18 +164,6 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
         `(permRAS [${perm}]); present the bricks in RAS order instead`,
     )
   }
-
-  const dimsMM = [
-    (volume.pixDimsRAS?.[1] ?? spacing[0]) * (volume.dimsRAS?.[1] ?? shape[0]),
-    (volume.pixDimsRAS?.[2] ?? spacing[1]) * (volume.dimsRAS?.[2] ?? shape[1]),
-    (volume.pixDimsRAS?.[3] ?? spacing[2]) * (volume.dimsRAS?.[3] ?? shape[2]),
-  ]
-  const longest = Math.max(dimsMM[0], dimsMM[1], dimsMM[2]) || 1
-  volume.volScale = [
-    dimsMM[0] / longest,
-    dimsMM[1] / longest,
-    dimsMM[2] / longest,
-  ]
 
   return volume
 }

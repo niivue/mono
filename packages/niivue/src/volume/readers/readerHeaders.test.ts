@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { concatBytes } from '@/codecs/NVGz'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
 import * as ecat from './ecat'
 import * as fib from './fib'
@@ -15,15 +16,8 @@ import * as vmr from './vmr'
 
 const enc = new TextEncoder()
 
-function concat(...parts: Uint8Array[]): ArrayBuffer {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let pos = 0
-  for (const p of parts) {
-    out.set(p, pos)
-    pos += p.length
-  }
-  return out.buffer
-}
+const concat = (...parts: Uint8Array[]): ArrayBuffer =>
+  concatBytes(parts).buffer as ArrayBuffer
 
 const bytesOf = (a: ArrayBufferView): Uint8Array =>
   new Uint8Array(a.buffer, a.byteOffset, a.byteLength)

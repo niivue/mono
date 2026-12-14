@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { UIKitKeyEvent } from './controls'
+import { key } from './testHelpers'
 import type { UIKitFontMetrics } from './text/font'
 import {
   advanceBetween,
@@ -26,17 +26,6 @@ import {
   truncateEdit,
   truncateText,
 } from './textEdit'
-
-function key(k: string, mods: Partial<UIKitKeyEvent> = {}): UIKitKeyEvent {
-  return {
-    key: k,
-    shiftKey: false,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    ...mods,
-  }
-}
 
 describe('TextEditState', () => {
   it('starts with the caret at the end and clamps indices', () => {

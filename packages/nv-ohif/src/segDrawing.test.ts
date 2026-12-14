@@ -7,6 +7,7 @@ import {
   sidecarSegments,
   startSegDrawing,
 } from './segDrawing'
+import { nifti1 } from './testNifti'
 
 describe('sidecarSegments', () => {
   test('sidecarSegments_keepValueLabelAndColour', () => {
@@ -523,26 +524,9 @@ describe('startSegDrawing', () => {
 })
 
 // A 2x2x2 uint8 NIfTI-1 (1 mm, identity sform): a base, or a label volume on it.
-function labels(): ArrayBuffer {
-  const view = new DataView(new ArrayBuffer(352 + 8))
-  view.setInt32(0, 348, true)
-  ;[3, 2, 2, 2].forEach((d, i) => {
-    view.setInt16(40 + 2 * i, d, true)
+const labels = (): ArrayBuffer =>
+  nifti1([2, 2, 2], Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 0), {
+    pixdim: [1, 1, 1, 1],
+    slope: 1,
+    srow: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
   })
-  view.setInt16(70, 2, true) // uint8
-  view.setInt16(72, 8, true)
-  ;[1, 1, 1, 1].forEach((d, i) => {
-    view.setFloat32(76 + 4 * i, d, true)
-  })
-  view.setFloat32(108, 352, true)
-  view.setFloat32(112, 1, true) // scl_slope
-  view.setInt16(254, 1, true) // sform_code
-  ;[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0].forEach((v, i) => {
-    view.setFloat32(280 + 4 * i, v, true)
-  })
-  ;[0x6e, 0x2b, 0x31, 0].forEach((b, i) => {
-    view.setUint8(344 + i, b)
-  })
-  view.setUint8(352, 1)
-  return view.buffer
-}

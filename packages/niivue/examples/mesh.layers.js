@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls, bindMeshShaders } from './displayControls.js'
 
 const alphaMode = document.getElementById('alphaMode')
 const colorBtn = document.getElementById('colorBtn')
@@ -15,10 +16,6 @@ const slideRange = document.getElementById('slideRange')
 const slideRangeNeg = document.getElementById('slideRangeNeg')
 const statSelect = document.getElementById('statSelect')
 const webgpuCheck = document.getElementById('webgpuCheck')
-
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 
 function updateThresholds() {
   const mnNeg = slideMinNeg.value * -0.1
@@ -80,16 +77,6 @@ statSelect.onchange = async () => {
   }
 }
 
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
-shaderSelect.onchange = () => {
-  const meshes = nv1.model.getMeshes()
-  if (meshes.length < 1) return
-  nv1.setMesh(meshes.length - 1, { shaderType: shaderSelect.value })
-}
-
 crosshairCheck.onchange = function () {
   nv1.crosshairWidth = this.checked ? 1 : 0
   nv1.is3DCrosshairVisible = this.checked
@@ -103,30 +90,19 @@ orientCubeCheck.onchange = function () {
   nv1.isOrientCubeVisible = this.checked
 }
 
-colorBtn.addEventListener('input', (event) => {
-  const hex = event.target.value
-  nv1.backgroundColor = [
-    parseInt(hex.slice(1, 3), 16) / 255,
-    parseInt(hex.slice(3, 5), 16) / 255,
-    parseInt(hex.slice(5, 7), 16) / 255,
-    1.0,
-  ]
-})
-
 const nv1 = new NiiVue({
   backgroundColor: [0, 0, 0, 1],
   crosshairWidth: 0,
   is3DCrosshairVisible: false,
   isOrientCubeVisible: false,
 })
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor: colorBtn,
+})
 await nv1.attachToCanvas(gl1)
-for (const shader of nv1.meshShaders) {
-  const option = document.createElement('option')
-  option.value = shader
-  option.textContent = shader.charAt(0).toUpperCase() + shader.slice(1)
-  shaderSelect.appendChild(option)
-}
-shaderSelect.value = 'matte'
+bindMeshShaders(nv1, shaderSelect, { initial: 'matte' })
 for (const cmap of nv1.colormapNames('continuous')) {
   const option = document.createElement('option')
   option.value = cmap

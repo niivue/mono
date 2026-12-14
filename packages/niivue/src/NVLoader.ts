@@ -15,7 +15,7 @@ export function getName(
  * ignore it, and cross-origin servers must send `Access-Control-Allow-Origin`
  * (standard for CDNs and `raw.githubusercontent.com`).
  */
-export function applyCORS(img: HTMLImageElement): void {
+function applyCORS(img: HTMLImageElement): void {
   img.crossOrigin = 'anonymous'
 }
 
@@ -65,12 +65,8 @@ export function getFileExt(
   // meshes, tracts, and layers. Only for URL STRINGS — a local File's `.name` can
   // legally contain `#`/`?` on some platforms, so leave it intact.
   const raw = getName(pathOrFile)
-  const fullname = typeof pathOrFile === 'string' ? raw.split(/[?#]/)[0] : raw
-  if (!fullname) return ''
-  const cleanName =
-    typeof pathOrFile === 'string'
-      ? (fullname.split('?')[0]?.split('#')[0] ?? '')
-      : fullname
+  const cleanName = typeof pathOrFile === 'string' ? raw.split(/[?#]/)[0] : raw
+  if (!cleanName) return ''
   const re = /(?:\.([^.]+))?$/
   let ext = re.exec(cleanName)?.[1] ?? ''
   ext = ext.toUpperCase()
@@ -100,6 +96,24 @@ export function buildExtensionMap<T extends { extensions?: string[] }>(
     }
   }
   return map
+}
+
+/** Thin extension registry facade over `buildExtensionMap`. */
+export function createExtensionRegistry<T extends { extensions?: string[] }>(
+  modules: Record<string, T>,
+): {
+  map: Map<string, T>
+  extensions: () => string[]
+  has: (ext: string) => boolean
+  get: (ext: string) => T | undefined
+} {
+  const map = buildExtensionMap<T>(modules)
+  return {
+    map,
+    extensions: () => Array.from(map.keys()).sort(),
+    has: (ext: string) => map.has(ext.toUpperCase()),
+    get: (ext: string) => map.get(ext.toUpperCase()),
+  }
 }
 
 type ReaderModule<A extends unknown[], R> = {

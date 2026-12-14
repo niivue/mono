@@ -63,3 +63,23 @@ fn applyRgbWindow(c: vec3f) -> vec3f {
     : `
 fn applyRgbWindow(c: vec3f) -> vec3f { return c; }
 `
+
+/** GLSL `vec3 blendLabel(vec3 rgb, vec2 texel, ivec2 size)`: mixes nearest fused labels (0 none, 1 max, 2 saturating sum). */
+export const labelBlendGlsl = `
+uniform sampler2D labelTexture;
+uniform int labelBlend;
+vec3 blendLabel(vec3 rgb, vec2 texel, ivec2 size) {
+  if (labelBlend == 0) return rgb;
+  vec3 l = texelFetch(labelTexture, clamp(ivec2(texel), ivec2(1), size - 2), 0).rgb;
+  return labelBlend == 2 ? min(rgb + l, 1.0) : max(rgb, l);
+}
+`
+
+/** WGSL `blendLabel(rgb, texel, size, mode)`: mixes nearest fused labels (0 none, 1 max, 2 saturating sum). */
+export const labelBlendWgsl = `
+fn blendLabel(rgb: vec3f, texel: vec2f, size: vec2i, mode: u32) -> vec3f {
+  if (mode == 0u) { return rgb; }
+  let l = textureLoad(labelTex, clamp(vec2i(texel), vec2i(1), size - 2), 0).rgb;
+  return select(max(rgb, l), min(rgb + l, vec3f(1.0)), mode == 2u);
+}
+`

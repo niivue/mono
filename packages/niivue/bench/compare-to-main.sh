@@ -3,21 +3,11 @@
 #
 # Usage: bun run bench:compare [-- --warn-pct=N --fail-pct=N --noise-ms=N]
 #
-# Refuses to run while on main. Builds examples (perf flavor) on both sides,
-# starts a vite preview, runs the headless bench for each requested backend,
-# and diffs the results per backend.
-#
-# Backends:
-#   BENCH_BACKENDS="webgpu webgl2"   # default — bench both, compare each
-#   BENCH_BACKENDS="webgpu"          # WebGPU only
-#   BENCH_BACKENDS="webgl2"          # WebGL2 only
-#
-# Set BENCH_HEADED=1 to launch a real browser window for true-GPU numbers
-# (Metal on macOS). Headless uses SwiftShader on every platform.
+# Set BENCH_BACKENDS="webgpu|webgl2|webgpu webgl2" and BENCH_HEADED=1 as needed.
 set -euo pipefail
 
-ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-PKG="$ROOT/packages/niivue"
+# shellcheck source=_common.sh
+source "$(dirname "$0")/_common.sh"
 
 BRANCH=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)
 if [ "$BRANCH" = "main" ]; then
@@ -30,25 +20,13 @@ WORKTREE=$(mktemp -d)
 PIDFILE=$(mktemp)
 
 cleanup() {
-  if [ -s "$PIDFILE" ]; then
-    kill "$(cat "$PIDFILE")" 2>/dev/null || true
-  fi
+  stop_preview "$PIDFILE"
   if [ -e "$WORKTREE/packages" ]; then
     git -C "$ROOT" worktree remove --force "$WORKTREE" 2>/dev/null || true
   fi
   rm -rf "$OUTDIR" "$PIDFILE" "$WORKTREE"
 }
 trap cleanup EXIT
-
-PORT="${BENCH_PORT:-4173}"
-FRAMES="${BENCH_FRAMES:-200}"
-COMPUTE_ITER="${BENCH_COMPUTE_ITER:-100}"
-
-# Backends to bench, space-separated. Default: both.
-#   BENCH_BACKENDS="webgpu"          # WebGPU only
-#   BENCH_BACKENDS="webgl2"          # WebGL2 only
-#   BENCH_BACKENDS="webgpu webgl2"   # both (default)
-BACKENDS="${BENCH_BACKENDS:-webgpu webgl2}"
 
 URL_PARAMS_BASE="autorun=1&renderer=1&compute=1&sweeps=0&tract=0&frames=${FRAMES}&computeIter=${COMPUTE_ITER}"
 
@@ -63,11 +41,7 @@ bench_at() {
     (cd "$dir" && bun install --frozen-lockfile)
   fi
 
-  # Bootstrap case: when this is the base side and main predates the perf
-  # harness (no `bench/` dir on that side), write a schema-less sentinel
-  # JSON per backend. compare-bench.ts treats that as "no baseline
-  # available" and falls back to head-only reporting instead of failing
-  # the gate.
+  # Bootstrap case: base predates bench/, write schema-less sentinels.
   if [ "$label" = "base" ] && [ ! -d "$dir/packages/niivue/bench" ]; then
     echo "[bench] base side predates perf infrastructure — writing bootstrap sentinels"
     for backend in $BACKENDS; do
@@ -77,44 +51,16 @@ bench_at() {
     return 0
   fi
 
-  (
-    cd "$dir/packages/niivue"
-    bun run build:examples
-  )
-
-  rm -f "$PIDFILE"
-  (
-    cd "$dir/packages/niivue"
-    bunx --bun vite preview \
-      --config vite.config.examples.ts \
-      --port "$PORT" \
-      --strictPort \
-      > "$OUTDIR/preview-$label.log" 2>&1 &
-    echo $! > "$PIDFILE"
-  )
-
-  for _ in $(seq 1 60); do
-    if curl -sf "http://localhost:$PORT/examples/benchmark.html" > /dev/null; then
-      break
-    fi
-    sleep 1
-  done
+  (cd "$dir/packages/niivue" && bun run build:examples)
+  start_preview "$dir/packages/niivue" "$OUTDIR/preview-$label.log" "$PIDFILE"
 
   for backend in $BACKENDS; do
     echo
     echo "--- bench: $label / $backend ---"
-    (
-      cd "$dir/packages/niivue"
-      bun run bench \
-        "http://localhost:$PORT/examples/benchmark.html?$URL_PARAMS_BASE&backend=$backend" \
-        "$OUTDIR/$label.$backend.json"
-    )
+    run_bench_backend "$dir/packages/niivue" "$URL_PARAMS_BASE" "$backend" "$OUTDIR/$label.$backend.json"
   done
 
-  if [ -s "$PIDFILE" ]; then
-    kill "$(cat "$PIDFILE")" 2>/dev/null || true
-    rm -f "$PIDFILE"
-  fi
+  stop_preview "$PIDFILE"
 }
 
 # Head: current working tree (includes uncommitted changes).
@@ -124,9 +70,6 @@ bench_at "$ROOT" head
 git -C "$ROOT" worktree add "$WORKTREE" main
 bench_at "$WORKTREE" base
 
-# Diff per backend. compare-bench exits non-zero on regression; surface that
-# if any backend regresses, but still run all comparisons first so the user
-# sees the full picture.
 overall_status=0
 for backend in $BACKENDS; do
   echo

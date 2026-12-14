@@ -77,6 +77,8 @@ Producers: nv-ext-tile/dicom's `DicomWsiSource` (local folders) and `manifestFro
 `dicom-wsi-range-v1`); see `packages/nv-ext-tile/README.md`. Both need a core with sparse levels
 and per-tile `fileUrl` (nv-ext-tile's peer floor). Their index places TILED_FULL frames
 in implicit order unless per-frame positions are given.
+Hosted v1 manifests carry 1-based tile `frame` numbers (informational) and no longer include
+`description`, `fileName`, `fileSize` or per-level `spacingMM`; `pixelSpacingMM` is top-level.
 
 **Orientation: DICOM row 0 is the top.** DICOM-WSI manifests use `displayYAxis: 'down'`, as TIFF/SVS and DZI do, so a slide displays as OpenSlide and other viewers show it. Manifests made before 2026-11-05 said `'up'` and displayed vertically flipped.
 **ICC colour management.** Manifests record the optical path's ICC profile (`OpticalPathSequence` > `ICCProfile`) as `iccProfile`: a byte range in the level-0 file (`fetch-dicom-wsi.ts`, the IIIF server route, nv-ext-tile/dicom), or a DICOMweb bulk-data URL (nv-ohif, nv-ext-tile `DicomWebWsiSource`), plus `colorSpace` when stated.

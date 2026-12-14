@@ -5,11 +5,10 @@ import {
   VOLUME_DEFAULTS,
 } from '@/NVConstants'
 import type { NVImage } from '@/NVTypes'
-import { drawingChunkUploads } from '@/view/NVDrawingTexture'
+import type { DrawingTextureStore } from '@/view/NVDrawingStore'
 import { NVRenderer } from '@/view/NVRenderer'
 import { drawnOpacity } from '@/view/NVVolumeVisibility'
 import {
-  type ChunkPlan,
   type ChunkSampleTransform,
   identityChunkSampleTransform,
 } from '@/volume/chunking'
@@ -41,10 +40,10 @@ export class SliceRenderer extends NVRenderer {
   private _vao: WebGLVertexArrayObject | null = null
   private _vertexBuffer: WebGLBuffer | null = null
   private _placeholderOverlay: WebGLTexture | null = null
-  private _drawingTexture: WebGLTexture | null = null
-  // Per-chunk drawing textures, parallel to the active chunked volume's
-  // plan.chunks. Non-null only when the drawing layer is chunked.
-  private _drawingChunks: WebGLTexture[] | null = null
+  private _drawingStore: DrawingTextureStore<
+    WebGL2RenderingContext,
+    WebGLTexture
+  > | null = null
   private _placeholderDrawing: WebGLTexture | null = null
   private _placeholderPaqd: WebGLTexture | null = null
   private _placeholderLut2D: WebGLTexture | null = null
@@ -178,10 +177,11 @@ export class SliceRenderer extends NVRenderer {
     // the per-chunk drawing texture matching this chunk is bound; the slice
     // shader samples it through volPos (the same chunk transform as the
     // background), so chunk-local coords line up.
+    const drawChunks = this._drawingStore?.chunks ?? null
     const drawTex =
-      chunkIndex >= 0 && this._drawingChunks
-        ? this._drawingChunks[chunkIndex]
-        : this._drawingTexture
+      chunkIndex >= 0 && drawChunks
+        ? drawChunks[chunkIndex]
+        : (this._drawingStore?.texture ?? null)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_3D, drawTex || this._placeholderDrawing)
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
@@ -319,143 +319,10 @@ export class SliceRenderer extends NVRenderer {
     gl.bindSampler(1, null)
   }
 
-  updateDrawingTexture(
-    gl: WebGL2RenderingContext,
-    rgba: Uint8Array,
-    dims: number[],
-    plan?: ChunkPlan,
-    dirtyChunks?: readonly number[],
+  setDrawingStore(
+    store: DrawingTextureStore<WebGL2RenderingContext, WebGLTexture> | null,
   ): void {
-    if (!this.isReady) return
-    if (plan) {
-      this._updateDrawingChunks(gl, rgba, dims, plan, dirtyChunks)
-      return
-    }
-    // Non-chunked path: switching back from a chunked volume frees the
-    // per-chunk drawing textures so only one representation is live.
-    this._destroyDrawingChunks(gl)
-    if (this._drawingTexture) {
-      gl.bindTexture(gl.TEXTURE_3D, this._drawingTexture)
-      gl.texSubImage3D(
-        gl.TEXTURE_3D,
-        0,
-        0,
-        0,
-        0,
-        dims[0],
-        dims[1],
-        dims[2],
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        rgba,
-      )
-      gl.bindTexture(gl.TEXTURE_3D, null)
-    } else {
-      this._drawingTexture = this._createDrawingTexture(
-        gl,
-        rgba,
-        dims[0],
-        dims[1],
-        dims[2],
-      )
-    }
-  }
-
-  /**
-   * Build (or refresh) one RGBA8 drawing texture per chunk. The drawing layer
-   * shares the background volume's ChunkPlan, so chunk indices and texDims
-   * line up with the volume chunks the slice loop iterates.
-   */
-  private _updateDrawingChunks(
-    gl: WebGL2RenderingContext,
-    rgba: Uint8Array,
-    dims: number[],
-    plan: ChunkPlan,
-    dirtyChunks?: readonly number[],
-  ): void {
-    if (this._drawingTexture) {
-      gl.deleteTexture(this._drawingTexture)
-      this._drawingTexture = null
-    }
-    const reuse =
-      this._drawingChunks !== null &&
-      this._drawingChunks.length === plan.chunks.length
-    if (!reuse) this._destroyDrawingChunks(gl)
-    const chunks: WebGLTexture[] = reuse ? (this._drawingChunks ?? []) : []
-    for (const [i, bytes, [tx, ty, tz]] of drawingChunkUploads(
-      rgba,
-      dims,
-      plan,
-      reuse,
-      dirtyChunks,
-    )) {
-      if (reuse) {
-        gl.bindTexture(gl.TEXTURE_3D, chunks[i])
-        gl.texSubImage3D(
-          gl.TEXTURE_3D,
-          0,
-          0,
-          0,
-          0,
-          tx,
-          ty,
-          tz,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          bytes,
-        )
-        gl.bindTexture(gl.TEXTURE_3D, null)
-      } else {
-        const tex = this._createDrawingTexture(gl, bytes, tx, ty, tz)
-        if (tex) chunks.push(tex)
-      }
-    }
-    this._drawingChunks = chunks
-  }
-
-  /** Create an RGBA8 3D drawing texture (NEAREST filter, clamp-to-edge). */
-  private _createDrawingTexture(
-    gl: WebGL2RenderingContext,
-    rgba: Uint8Array,
-    width: number,
-    height: number,
-    depth: number,
-  ): WebGLTexture | null {
-    const tex = gl.createTexture()
-    if (!tex) return null
-    gl.bindTexture(gl.TEXTURE_3D, tex)
-    setTexParams(gl, gl.TEXTURE_3D, gl.NEAREST)
-    gl.texImage3D(
-      gl.TEXTURE_3D,
-      0,
-      gl.RGBA8,
-      width,
-      height,
-      depth,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      rgba,
-    )
-    gl.bindTexture(gl.TEXTURE_3D, null)
-    return tex
-  }
-
-  /** Release all per-chunk drawing textures from a previous build. */
-  private _destroyDrawingChunks(gl: WebGL2RenderingContext): void {
-    if (!this._drawingChunks) return
-    for (const tex of this._drawingChunks) gl.deleteTexture(tex)
-    this._drawingChunks = null
-  }
-
-  destroyDrawing(): void {
-    const gl = this._gl
-    if (!gl) return
-    if (this._drawingTexture) {
-      gl.deleteTexture(this._drawingTexture)
-      this._drawingTexture = null
-    }
-    this._destroyDrawingChunks(gl)
+    this._drawingStore = store
   }
 
   destroy(): void {
@@ -466,8 +333,7 @@ export class SliceRenderer extends NVRenderer {
     if (this._placeholderDrawing) gl.deleteTexture(this._placeholderDrawing)
     if (this._placeholderPaqd) gl.deleteTexture(this._placeholderPaqd)
     if (this._placeholderLut2D) gl.deleteTexture(this._placeholderLut2D)
-    if (this._drawingTexture) gl.deleteTexture(this._drawingTexture)
-    this._destroyDrawingChunks(gl)
+    this._drawingStore = null
     gl.deleteSampler(this._samplerLinear)
     gl.deleteSampler(this._samplerNearest)
 
@@ -477,7 +343,6 @@ export class SliceRenderer extends NVRenderer {
     this._placeholderDrawing = null
     this._placeholderPaqd = null
     this._placeholderLut2D = null
-    this._drawingTexture = null
     this._shader = null
     this._samplerLinear = null
     this._samplerNearest = null

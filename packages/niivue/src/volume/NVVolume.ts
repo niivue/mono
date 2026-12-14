@@ -1,7 +1,6 @@
 import * as nifti from 'nifti-reader-js'
 import { readFirstBytes, readWindow } from '@/codecs/NVGzStream'
 import { log } from '@/logger'
-import * as NVTransforms from '@/math/NVTransforms'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -17,9 +16,11 @@ import { volumeReaderModules } from './readers/_registry'
 import {
   calculateWorldExtents,
   calMinMax,
+  cloneNiftiHeader,
   complexRealPart,
   ensureValidNonZero,
   framesInImage,
+  initVolumeGeometry,
   resolveFrame4DCount,
   toTypedViewOrU8,
 } from './utils'
@@ -450,17 +451,14 @@ export function convertFloat32RGBVector(
       rgba[j + 3] = 248 + xPos + yPos + zPos
     }
   }
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_RGBA32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_RGBA32,
+    numBitsPerVoxel: 32,
+    scl_slope: 1.0,
+    scl_inter: 0.0,
+  })
   newHdr.dims[0] = 3
   newHdr.dims[4] = 1
-  newHdr.scl_slope = 1.0
-  newHdr.scl_inter = 0.0
   log.info(
     `Converted RGB vector (intent 2003, dim4=3) to RGBA8 with sign-encoded alpha`,
   )
@@ -482,13 +480,10 @@ function convertFloat64ToFloat32(
         ? new Float64Array(img)
         : new Float64Array(img.buffer, img.byteOffset, img.byteLength / 8)
   const dst = Float32Array.from(src)
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+  })
   log.info('Converted DT_FLOAT64 volume to DT_FLOAT32 for GPU upload')
   return { hdr: newHdr, img: dst }
 }
@@ -502,13 +497,10 @@ function convertComplexToReal(
   img: ArrayBuffer | TypedVoxelArray,
 ): { hdr: NIFTI1 | NIFTI2; img: Float32Array } {
   const dst = complexRealPart(img, hdr.datatypeCode)
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+  })
   log.info('Showing the real part of a complex volume')
   return { hdr: newHdr, img: dst }
 }
@@ -639,21 +631,6 @@ export function nii2volume(
     // scalar map (the complex data lives in `complexFID`). Setting it would make
     // locationTracking append a bogus "imaginary" component to the readout.
   }
-  NVTransforms.calculateRAS(volume)
-  if (!volume.pixDimsRAS || !volume.dimsRAS) {
-    throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
-  }
-  const dimsMM = [
-    volume.pixDimsRAS[1] * volume.dimsRAS[1],
-    volume.pixDimsRAS[2] * volume.dimsRAS[2],
-    volume.pixDimsRAS[3] * volume.dimsRAS[3],
-  ]
-  const longestAxis = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-  const volScale = [
-    dimsMM[0] / longestAxis,
-    dimsMM[1] / longestAxis,
-    dimsMM[2] / longestAxis,
-  ]
-  volume.volScale = volScale
+  initVolumeGeometry(volume)
   return volume
 }

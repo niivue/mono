@@ -1,22 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import { UIKitFilePickerOverlay } from './filePickerOverlay'
 import type { FilePickerOptions } from './host'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
+import type { UIKitFont } from './text/font'
 
 // Pointer tracking and the bridge round trip never touch the GPU, so the
 // overlay is exercised headlessly with a stub font and a stub chooser.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
 const CHARS = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i))
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(CHARS.map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics(CHARS)
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 
 // Picker 'f' at (10,20): button 140 x 28, so its centre is (80, 34).

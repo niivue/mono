@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -7,9 +8,6 @@ const maskCheck = document.getElementById('maskCheck')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 maskCheck.onchange = async function () {
   nv1.volumeIsBackgroundMasking = this.checked
   await nv1.updateGLVolume()
@@ -17,13 +15,11 @@ maskCheck.onchange = async function () {
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
 }
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
 const nv1 = new NiiVue({
   backgroundColor: [0.2, 0.2, 0.2, 1],
   is3DCrosshairVisible: true,
 })
+bindCommonControls(nv1, { backend: webgpuCheck, sliceType })
 await nv1.attachToCanvas(gl1)
 await nv1.loadVolumes([
   {

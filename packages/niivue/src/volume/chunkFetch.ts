@@ -6,11 +6,8 @@
 import type { ByteLru } from '@/byteLru'
 import type { NVImage } from '@/NVTypes'
 import type { ChunkPlan, Vec3i } from './chunking'
-import {
-  extractChunkBytes,
-  extractChunkBytesReoriented,
-  isIdentityPermutation,
-} from './orientChunked'
+import { extractChunkBytes } from './orientChunked'
+import { extractChunkBytesReoriented, isIdentityPermutation } from './reorient'
 
 /**
  * Max outstanding prefetched (fetched-but-not-yet-uploaded) chunk byte buffers

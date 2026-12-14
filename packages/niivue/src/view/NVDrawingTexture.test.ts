@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { chunkVolume } from '@/volume/chunking'
+import { DrawingTextureStore } from './NVDrawingStore'
 import { drawingChunkUploads } from './NVDrawingTexture'
 
 // 4x2x2 RGBA drawing split into two 2x2x2 chunks along x.
@@ -25,5 +26,44 @@ describe('drawingChunkUploads', () => {
   test('re-uploads only dirty chunks when reusing textures', () => {
     expect(uploads(true, [1]).map((u) => u.i)).toEqual([1])
     expect(uploads(true).map((u) => u.i)).toEqual([0, 1])
+  })
+})
+
+describe('DrawingTextureStore', () => {
+  test('reuses textures on same-dims writes and frees on mode switch or resize', () => {
+    let nextId = 1
+    const created: number[] = []
+    const written: number[] = []
+    const destroyed: number[] = []
+    const store = new DrawingTextureStore<null, number>({
+      create: () => {
+        const id = nextId++
+        created.push(id)
+        return id
+      },
+      write: (_dev, id) => {
+        written.push(id)
+      },
+      destroy: (_dev, id) => {
+        destroyed.push(id)
+      },
+    })
+
+    expect(store.update(null, rgba, dims)).toBe(true)
+    expect(store.update(null, rgba, dims)).toBe(false)
+    expect(store.update(null, rgba, [2, 2, 2])).toBe(true)
+    expect(destroyed).toEqual([1])
+
+    expect(store.update(null, rgba, dims, plan)).toBe(true)
+    expect(store.texture).toBeNull()
+    expect(store.chunks).toEqual([3, 4])
+    expect(destroyed).toEqual([1, 2])
+
+    expect(store.update(null, rgba, dims, plan, [1])).toBe(false)
+    expect(written).toEqual([1, 4])
+
+    expect(store.destroy(null)).toBe(true)
+    expect(destroyed).toEqual([1, 2, 3, 4])
+    expect(created).toEqual([1, 2, 3, 4])
   })
 })

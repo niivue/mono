@@ -1,6 +1,7 @@
 import { shownLabelLut } from '@/cmap/NVCmaps'
 import * as NVTransforms from '@/math/NVTransforms'
 import type { NVImage } from '@/NVTypes'
+import { isIdentityPermutation } from '@/volume/reorient'
 import {
   buildPaqdLut256,
   dropHiddenPaqdLabels,
@@ -28,10 +29,7 @@ export function preparePaqdOverlayData(
   }
 
   const mtx = NVTransforms.calculateOverlayTransformMatrix(baseVol, vol)
-  const isRAS =
-    vol.img2RASstep[0] === 1 &&
-    vol.img2RASstep[1] === vol.dimsRAS[1] &&
-    vol.img2RASstep[2] === vol.dimsRAS[1] * vol.dimsRAS[2]
+  const isRAS = isIdentityPermutation(vol)
   let raw = new Uint8Array(
     vol.img.buffer,
     vol.img.byteOffset,

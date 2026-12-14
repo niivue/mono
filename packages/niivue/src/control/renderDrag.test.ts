@@ -2,35 +2,19 @@ import { expect, test } from 'bun:test'
 import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type { RenderDragMode } from '@/NVTypes'
+import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
 import { initInteraction } from './interactions'
 
 // A left drag on the render tile, 10 px up, through the real pointer handlers.
 function renderDrag(mode: RenderDragMode, setup: (nv: NiiVue) => void) {
-  const g = globalThis as { window?: unknown }
-  const prior = g.window
-  g.window = {
-    devicePixelRatio: 1,
-    addEventListener() {},
-    removeEventListener() {},
-  }
-  try {
+  return withMockWindow(() => {
     const nv = new NiiVue({ backend: 'webgl2' })
     nv.drawScene = () => {}
-    nv.canvas = {
-      width: 100,
-      height: 100,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
+    nv.canvas = makePointerCanvas(100, 100)
     nv.view = {
       screenSlices: [{ leftTopWidthHeight: [0, 0, 100, 100], axCorSag: 4 }],
       hitTest: () => ({ tileIndex: 0, isRender: true, sliceType: 4 }),
@@ -38,25 +22,12 @@ function renderDrag(mode: RenderDragMode, setup: (nv: NiiVue) => void) {
     nv.renderDragMode = mode
     setup(nv)
     initInteraction(nv)
-    const at = (y: number) =>
-      ({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX: 50,
-        clientY: y,
-        shiftKey: false,
-        preventDefault() {},
-      }) as never
+    const at = (clientY: number) => makePointerEvent({ clientY })
     nv._eventListeners.pointerdown?.(at(50))
     nv._eventListeners.pointermove?.(at(40))
     nv._eventListeners.pointerup?.(at(40))
     return nv
-  } finally {
-    g.window = prior
-  }
+  })
 }
 
 test('renderDragMode rotate keeps the render rotating under a 2D pan drag', () => {

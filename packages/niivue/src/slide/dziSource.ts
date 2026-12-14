@@ -1,3 +1,4 @@
+import { bitmapToImageData } from '@/volume/imageDecode'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -8,6 +9,7 @@ import {
   type SlideSourceHost,
   type SlideTileSource,
 } from './slideSource'
+import { buildTileGrid } from './slideTiles'
 
 // DeepZoom (DZI) descriptor: <Image TileSize Overlap Format><Size Width Height/>.
 export interface DziDescriptor {
@@ -72,19 +74,7 @@ export function buildDziManifest(
     const scale = 2 ** (maxLevel - d)
     const levelW = Math.max(1, Math.ceil(width / scale))
     const levelH = Math.max(1, Math.ceil(height / scale))
-    const columns = Math.ceil(levelW / tileSize)
-    const rows = Math.ceil(levelH / tileSize)
-    const tiles: NVSlideTileManifest[] = []
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        tiles.push({
-          x: col,
-          y: row,
-          width: Math.min(tileSize, levelW - col * tileSize),
-          height: Math.min(tileSize, levelH - row * tileSize),
-        })
-      }
-    }
+    const { columns, rows, tiles } = buildTileGrid(levelW, levelH, tileSize)
     levels.push({
       index,
       width: levelW,
@@ -238,19 +228,12 @@ export class DziSource implements SlideTileSource {
     bytes: Uint8Array,
     tile: NVSlideTileManifest,
   ): Promise<Uint8Array> {
-    const offsetX = tile.x > 0 ? this.overlap : 0
-    const offsetY = tile.y > 0 ? this.overlap : 0
-    const blob = new Blob([bytes.slice()])
-    const bitmap = await createImageBitmap(blob)
-    try {
-      const canvas = new OffscreenCanvas(tile.width, tile.height)
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable')
-      ctx.drawImage(bitmap, -offsetX, -offsetY)
-      const image = ctx.getImageData(0, 0, tile.width, tile.height)
-      return new Uint8Array(image.data.buffer)
-    } finally {
-      bitmap.close()
-    }
+    const image = await bitmapToImageData(new Blob([bytes.slice()]), {
+      width: tile.width,
+      height: tile.height,
+      offsetX: tile.x > 0 ? this.overlap : 0,
+      offsetY: tile.y > 0 ? this.overlap : 0,
+    })
+    return new Uint8Array(image.data.buffer)
   }
 }

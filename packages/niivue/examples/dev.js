@@ -2,6 +2,11 @@ import { ubuntu } from '../src/assets/fonts'
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import {
+  bindCommonControls,
+  bindMeshShaders,
+  isWebKit,
+} from './displayControls.js'
 
 const animateCheck = document.getElementById('animateCheck')
 const antiAliasCheck = document.getElementById('antiAliasCheck')
@@ -52,56 +57,6 @@ saveVolBtn.onclick = () => {
   })
 }
 
-clipSelect.onchange = function () {
-  const index = parseInt(this.value, 10) // selected option value as integer
-  let planes = [[2.0, 180, 20]]
-  switch (index) {
-    case 1:
-      planes = [[0.1, 180, 20]]
-      break
-    case 2:
-      planes = [
-        [0.1, 180, 20],
-        [0.1, 0, -20],
-      ]
-      break
-    case 3:
-      planes = [
-        [0.0, 90, 0], //right center
-        [0.0, 0, -20], //posterior oblique
-        [0.1, 0, -90], //inferior
-      ]
-      break
-    case 4:
-      planes = [
-        [0.3, 270, 0], //left
-        [0.3, 90, 0], //right
-        [0.0, 180, 0], //anterior
-        [0.1, 0, 0], //posterior
-      ]
-      break
-    case 5:
-      planes = [
-        [0.4, 270, 0], //left
-        [0.4, 90, 0], //right
-        [0.4, 180, 0], //anterior
-        [0.2, 0, 0], //posterior
-        [0.1, 0, -90], //inferior
-      ]
-      break
-    case 6:
-      planes = [
-        [0.4, 270, 0], //left
-        [-0.1, 90, 0], //right
-        [0.4, 180, 0], //anterior
-        [0.2, 0, 0], //posterior
-        [0.1, 0, -90], //inferior
-        [0.3, 0, 90], //superior
-      ]
-      break
-  }
-  nv1.setClipPlanes(planes)
-}
 function animate(currentTime) {
   if (!isAnimating) return
   frameCount++
@@ -233,24 +188,10 @@ gradSlider.oninput = () => {
   matcapSelect.disabled = Number(gradSlider.value) < 1
 }
 
-colorBtn.addEventListener('input', (event) => {
-  const input = event.target
-  const hex = input.value
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  nv1.backgroundColor = [r, g, b, 1.0]
-})
-
 dprSelect.onchange = async () => {
   let v = dprSelect.value.trim()
   if (v.toLowerCase() === 'auto') v = '-1'
   nv1.devicePixelRatio = parseFloat(v)
-}
-
-shaderSelect.onchange = () => {
-  for (const i of meshIndices('mesh'))
-    nv1.setMesh(i, { shaderType: shaderSelect.value })
 }
 
 meshOpacitySlider.oninput = () => {
@@ -258,40 +199,10 @@ meshOpacitySlider.oninput = () => {
     nv1.setMesh(i, { opacity: Number(meshOpacitySlider.value) * 0.01 })
 }
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
-colorSelect.onchange = function () {
-  const index = this.selectedIndex
-  const clr = nv1.clipPlaneColor
-  switch (index) {
-    case 0:
-      clr[3] = 0.0
-      break
-    case 1:
-      clr[3] = 0.4
-      break
-    case 2:
-      clr[3] = -0.2
-      break
-  }
-  nv1.clipPlaneColor = clr
-}
-
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
 antiAliasCheck.onchange = async () => {
   await nv1.reinitializeView({ isAntiAlias: antiAliasCheck.checked })
 }
 
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it defaults off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
 antiAliasCheck.checked = !isWebKit
 const api = webgpuCheck.checked ? 'webgpu' : 'webgl2'
 const nv1 = new NiiVue({
@@ -303,15 +214,22 @@ const nv1 = new NiiVue({
   showRender: SHOW_RENDER.ALWAYS,
   logLevel: 'debug',
 })
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor: colorBtn,
+  clipPresets: clipSelect,
+  clipColor: colorSelect,
+  clipAlphas: [0.0, 0.4, -0.2],
+})
 //const nv1 = new NiiVue({ backend: 'webgl2', backgroundColor: [1, 1, 1, 1] })
 await nv1.attachToCanvas(gl1)
 
-for (const shader of nv1.meshShaders) {
-  const option = document.createElement('option')
-  option.value = shader
-  option.textContent = shader.charAt(0).toUpperCase() + shader.slice(1)
-  shaderSelect.appendChild(option)
-}
+bindMeshShaders(nv1, shaderSelect, {
+  target: (shaderType) => {
+    for (const i of meshIndices('mesh')) nv1.setMesh(i, { shaderType })
+  },
+})
 for (const cmap of nv1.colormapNames('continuous')) {
   const option = document.createElement('option')
   option.value = cmap

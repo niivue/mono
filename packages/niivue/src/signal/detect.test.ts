@@ -1,17 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readDevImageBuffer as ab } from '@/testing/headless'
 import { niftiBufferIsSignal } from './detect'
-
-const IMAGES_DIR = join(import.meta.dir, '../../../dev-images/images')
-
-function ab(rel: string): ArrayBuffer {
-  const buf = readFileSync(join(IMAGES_DIR, rel))
-  return buf.buffer.slice(
-    buf.byteOffset,
-    buf.byteOffset + buf.byteLength,
-  ) as ArrayBuffer
-}
 
 describe('niftiBufferIsSignal', () => {
   test('nonSpatialFileIsSignal', () => {

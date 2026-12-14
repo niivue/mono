@@ -288,6 +288,7 @@ export interface NVSlideTileManifest {
   y: number
   width: number
   height: number
+  /** 1-based DICOM frame number within the tile's instance; informational (tiles are read by offset/length). */
   frame?: number
   offset?: number
   length?: number
@@ -1394,26 +1395,33 @@ export class NVSlide extends EventTarget {
     const hold = this.createRequestOwner('view')
     this._holdOwner = hold
     hold.want(tiles, focus)
-    await new Promise<void>((resolve) => {
+    await this._waitUntilSettled(signal, () => {
+      // get, not peek: the shown plane's tiles are touched every frame, so
+      // held tiles stay most recent or they would be evicted first.
+      for (const t of tiles) this._cache.get(t.key)
+      return (
+        hold === this._holdOwner &&
+        tiles.some((t) => {
+          const entry = this._cache.peek(t.key)
+          return this._loads.has(t.key) && (!entry || this._stale(entry))
+        })
+      )
+    })
+  }
+
+  private _waitUntilSettled(
+    signal: AbortSignal | undefined,
+    isPending: () => boolean,
+  ): Promise<void> {
+    return new Promise<void>((resolve) => {
       const settle = () => {
-        // get, not peek: the shown plane's tiles are touched every frame, so
-        // held tiles stay most recent or they would be evicted first.
-        for (const t of tiles) this._cache.get(t.key)
-        if (
-          !signal.aborted &&
-          hold === this._holdOwner &&
-          tiles.some((t) => {
-            const entry = this._cache.peek(t.key)
-            return this._loads.has(t.key) && (!entry || this._stale(entry))
-          })
-        )
-          return
+        if (!signal?.aborted && isPending()) return
         this.removeEventListener('change', settle)
-        signal.removeEventListener('abort', settle)
+        signal?.removeEventListener('abort', settle)
         resolve()
       }
       this.addEventListener('change', settle)
-      signal.addEventListener('abort', settle)
+      signal?.addEventListener('abort', settle)
       settle()
     })
   }
@@ -1541,15 +1549,22 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
+  private _viewBounds(screen: NVSlideScreen) {
+    const halfW = screen.widthCss / (2 * this.viewport.scale)
+    const halfH = screen.heightCss / (2 * this.viewport.scale)
+    return {
+      left: this.viewport.centerX - halfW,
+      top: this.viewport.centerY - halfH,
+      bottom: this.viewport.centerY + halfH,
+    }
+  }
+
   screenToSlide(
     xCss: number,
     yCss: number,
     screen: NVSlideScreen,
   ): { x: number; y: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const y = this.isYAxisUp()
       ? this.viewport.centerY -
         (yCss - screen.heightCss / 2) / this.viewport.scale
@@ -1571,10 +1586,7 @@ export class NVSlide extends EventTarget {
     sy: number,
     screen: NVSlideScreen,
   ): { xCss: number; yCss: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const xCss = (sx - left) * this.viewport.scale
     const yCss = this.isYAxisUp()
       ? screen.heightCss / 2 -
@@ -1613,17 +1625,12 @@ export class NVSlide extends EventTarget {
   screenRectForSlide(screen: NVSlideScreen): NVSlideScreenRect {
     const dpr = screen.devicePixelRatio ?? 1
     const screenScale = this.viewport.scale * dpr
-    const viewLeft =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const viewTop =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
-    const viewBottom =
-      this.viewport.centerY + screen.heightCss / (2 * this.viewport.scale)
+    const { left, top, bottom } = this._viewBounds(screen)
     return {
-      x: -viewLeft * screenScale,
+      x: -left * screenScale,
       y: this.isYAxisUp()
-        ? (viewBottom - this.manifest.height) * screenScale
-        : -viewTop * screenScale,
+        ? (bottom - this.manifest.height) * screenScale
+        : -top * screenScale,
       width: this.manifest.width * screenScale,
       height: this.manifest.height * screenScale,
     }
@@ -1784,12 +1791,18 @@ export class NVSlide extends EventTarget {
     tiles: readonly NVSlideVisibleTile[],
     screen: NVSlideScreen,
   ): NVSlideVisibleTile[] {
-    return fallbackTiles(this, target, tiles, this._cache, (l) => {
-      const span = this.tileSpan(l, screen)
-      return span.count > MAX_VISIBLE_TILES
-        ? null
-        : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
-    })
+    return fallbackTiles(
+      this,
+      target,
+      tiles,
+      (k) => this._cache.has(k),
+      (l) => {
+        const span = this.tileSpan(l, screen)
+        return span.count > MAX_VISIBLE_TILES
+          ? null
+          : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
+      },
+    )
   }
 
   // One span per level per view (ENG-04): visibleTiles, its capacity checks,
@@ -2235,23 +2248,10 @@ export class NVSlide extends EventTarget {
     // A one-shot readout owner: rank 0, no retry; released when settled.
     const owner = this.createRequestOwner('readout')
     if (!signal?.aborted) owner.want([{ level, tile: hit.tile }])
-    await new Promise<void>((resolve) => {
-      const settle = () => {
-        const entry = this._cache.peek(key)
-        // A stale resident tile is being refetched: wait for it too.
-        if (
-          !signal?.aborted &&
-          this._loads.has(key) &&
-          (!entry || this._stale(entry))
-        )
-          return
-        resolve()
-        this.removeEventListener('change', settle)
-        signal?.removeEventListener('abort', settle)
-      }
-      this.addEventListener('change', settle)
-      signal?.addEventListener('abort', settle)
-      settle()
+    await this._waitUntilSettled(signal, () => {
+      const entry = this._cache.peek(key)
+      // A stale resident tile is being refetched: wait for it too.
+      return this._loads.has(key) && (!entry || this._stale(entry))
     })
     owner.release()
     return this.sampleAt(x, y, { level: index })

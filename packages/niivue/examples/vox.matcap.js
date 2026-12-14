@@ -1,5 +1,6 @@
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue, { SHOW_RENDER } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -38,8 +39,11 @@ const nv1 = new NiiVue({
   showRender: SHOW_RENDER.ALWAYS,
 })
 window.nv1 = nv1
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 
@@ -57,9 +61,6 @@ gradSlider.oninput = () => {
 volumeSelect.onchange = async () => {
   await nv1.loadVolumes([{ url: `/volumes/${volumeSelect.value}.nii.gz` }])
 }
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 colormapSelect.onchange = () => {
   nv1.setVolume(0, { colormap: colormapSelect.value })
 }
@@ -68,14 +69,6 @@ darkCheck.onclick = function () {
 }
 document.getElementById('xrayCheck').onclick = function () {
   nv1.meshXRay = +this.checked * 0.1
-}
-colorBtn.oninput = function () {
-  const hex = this.value
-  const chan = (i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255
-  nv1.backgroundColor = [chan(0), chan(1), chan(2), 1]
-}
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 
 for (const cmap of nv1.colormapNames('continuous')) {

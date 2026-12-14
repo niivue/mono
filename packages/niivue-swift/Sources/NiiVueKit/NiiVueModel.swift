@@ -8,7 +8,7 @@
 //
 //  Adding a new bindable property:
 //    1. Add a matching line to the JS-side allow-list (web-bridge).
-//    2. Construct a `NiiVueProp<V>` on the model and call `register(_:)`.
+//    2. Construct a `NiiVueProp<V>` on the model and add it to `defaults` in `init`.
 //
 
 import BridgeCore
@@ -33,6 +33,7 @@ public final class NiiVueModel {
 
     public let isColorbarVisible:        NiiVueProp<Bool> = NiiVueProp(path: "isColorbarVisible",        initial: false)
     public let isOrientCubeVisible:      NiiVueProp<Bool> = NiiVueProp(path: "isOrientCubeVisible",      initial: false)
+    public let sliceCompassSize:         NiiVueProp<Double> = NiiVueProp(path: "sliceCompassSize",       initial: 0)
     public let isOrientationTextVisible: NiiVueProp<Bool> = NiiVueProp(path: "isOrientationTextVisible", initial: true)
     public let is3DCrosshairVisible:     NiiVueProp<Bool> = NiiVueProp(path: "is3DCrosshairVisible",     initial: false)
     public let isCrossLinesVisible:      NiiVueProp<Bool> = NiiVueProp(path: "isCrossLinesVisible",      initial: false)
@@ -80,34 +81,22 @@ public final class NiiVueModel {
     public init(bridge: Bridge, extraCells: [any AnyPropCell] = []) {
         self.bridge = bridge
 
-        register(sliceTypeRaw)
-        register(multiplanarTypeRaw)
-        register(showRenderRaw)
-        register(mosaicString)
-        register(customLayout)
-        register(heroFraction)
-        register(isRadiological)
-        register(sliceAlignment)
-
-        register(isColorbarVisible)
-        register(isOrientCubeVisible)
-        register(isOrientationTextVisible)
-        register(is3DCrosshairVisible)
-        register(isCrossLinesVisible)
-        register(isRulerVisible)
-        register(isLegendVisible)
-        register(meshXRay)
-
-        register(backgroundColor)
-        register(gamma)
-        register(azimuth)
-        register(elevation)
+        let defaults: [any AnyPropCell] = [
+            sliceTypeRaw, multiplanarTypeRaw, showRenderRaw, mosaicString, customLayout,
+            heroFraction, isRadiological, sliceAlignment,
+            isColorbarVisible, isOrientCubeVisible, sliceCompassSize, isOrientationTextVisible,
+            is3DCrosshairVisible, isCrossLinesVisible, isRulerVisible, isLegendVisible, meshXRay,
+            backgroundColor, gamma, azimuth, elevation,
+        ]
+        for cell in defaults {
+            register(cell)
+        }
 
         // Extras must be registered before wiring events so the first
         // `hydrate()` (triggered by `ready`) can populate them from the
         // JS-side snapshot.
         for cell in extraCells {
-            registerAny(cell)
+            register(cell)
         }
 
         wireBridgeEvents()
@@ -197,27 +186,15 @@ public final class NiiVueModel {
     /// Change one volume's display. The resulting `volumesChange` event
     /// replaces `volumes`, so callers need not update it themselves.
     public func setVolume(_ update: SetVolumePayload) async {
-        do {
-            let _: OKReply = try await bridge.call("setVolume", update)
-        } catch {
-            lastStatus = "Could not update volume: \(error.localizedDescription)"
-        }
+        await callOK("setVolume", update, failure: "Could not update volume")
     }
 
     public func removeVolume(at index: Int) async {
-        do {
-            let _: OKReply = try await bridge.call("removeVolume", IndexPayload(index: index))
-        } catch {
-            lastStatus = "Could not remove volume: \(error.localizedDescription)"
-        }
+        await callOK("removeVolume", IndexPayload(index: index), failure: "Could not remove volume")
     }
 
     public func removeMesh(at index: Int) async {
-        do {
-            let _: OKReply = try await bridge.call("removeMesh", IndexPayload(index: index))
-        } catch {
-            lastStatus = "Could not remove mesh: \(error.localizedDescription)"
-        }
+        await callOK("removeMesh", IndexPayload(index: index), failure: "Could not remove mesh")
     }
 
     /// Request the web side to switch backends. NiiVue may downgrade the
@@ -290,17 +267,28 @@ public final class NiiVueModel {
         }
     }
 
+    /// Calls an `OKReply` method; a failure lands in `lastStatus`.
+    private func callOK(_ method: String, _ payload: some Encodable, failure: String) async {
+        do {
+            let _: OKReply = try await bridge.call(method, payload)
+        } catch {
+            lastStatus = "\(failure): \(error.localizedDescription)"
+        }
+    }
+
+    /// Handles `event` when its data decodes as `T`; undecodable events are dropped.
+    private func onDecoded<T: Decodable>(_ event: String, _: T.Type, _ apply: @escaping @MainActor (T) -> Void) {
+        bridge.on(event) { data in
+            guard let value = try? JSONDecoder().decode(T.self, from: data) else { return }
+            Task { @MainActor in apply(value) }
+        }
+    }
+
     private func register(_ cell: any AnyPropCell) {
         cell.attach { [weak self] path, value in
             self?.pushToJS(path: path, value: value)
         }
         cells[cell.path] = cell
-    }
-
-    /// Type-erased register used for `extraCells` at init-time. Kept as a
-    /// distinct name for call-site clarity; forwards to `register`.
-    private func registerAny(_ cell: any AnyPropCell) {
-        register(cell)
     }
 
     private func wireBridgeEvents() {
@@ -316,72 +304,26 @@ public final class NiiVueModel {
                 await self.hydrate()
             }
         }
-        bridge.on("backendChange") { [weak self] data in
-            guard let self else { return }
-            let payload = try? JSONDecoder().decode(BackendChangePayload.self, from: data)
-            Task { @MainActor in
-                if let raw = payload?.backend, let backend = Backend(rawValue: raw) {
-                    self.currentBackend = backend
-                }
+        onDecoded("backendChange", BackendChangePayload.self) { [weak self] payload in
+            if let backend = Backend(rawValue: payload.backend) {
+                self?.currentBackend = backend
             }
         }
-        bridge.on("propChange") { [weak self] data in
+        onDecoded("propChange", PropChangeEnvelope.self) { [weak self] env in
             guard let self else { return }
-            guard let env = try? JSONDecoder().decode(PropChangeEnvelope.self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.isApplyingFromJS = true
-                defer { self.isApplyingFromJS = false }
-                self.cells[env.path]?.applyFromJS(env.value.raw)
-            }
+            self.isApplyingFromJS = true
+            defer { self.isApplyingFromJS = false }
+            self.cells[env.path]?.applyFromJS(env.value.raw)
         }
-        bridge.on("locationChange") { [weak self] data in
+        onDecoded("locationChange", LocationChangeEnvelope.self) { [weak self] payload in
             guard let self else { return }
-            guard let payload = try? JSONDecoder().decode(LocationChangeEnvelope.self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.locationText = payload.string.isEmpty ? "—" : payload.string
-                self.locationMM = payload.mm
-                self.locationValues = payload.values ?? []
-            }
+            self.locationText = payload.string.isEmpty ? "—" : payload.string
+            self.locationMM = payload.mm
+            self.locationValues = payload.values ?? []
         }
-        bridge.on("volumesChange") { [weak self] data in
-            guard let self else { return }
-            guard let list = try? JSONDecoder().decode([VolumeSummary].self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.volumes = list
-            }
-        }
-        bridge.on("meshesChange") { [weak self] data in
-            guard let self else { return }
-            guard let list = try? JSONDecoder().decode([MeshSummary].self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.meshes = list
-            }
-        }
-        bridge.on("signalsChange") { [weak self] data in
-            guard let self else { return }
-            guard let payload = try? JSONDecoder().decode(SignalsChangePayload.self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.hasSignal = payload.count > 0
-            }
-        }
-        bridge.on("imageLoaded") { [weak self] data in
-            guard let self else { return }
-            guard let payload = try? JSONDecoder().decode(ImageLoadedEnvelope.self, from: data) else {
-                return
-            }
-            Task { @MainActor in
-                self.lastStatus = payload.name
-            }
-        }
+        onDecoded("volumesChange", [VolumeSummary].self) { [weak self] in self?.volumes = $0 }
+        onDecoded("meshesChange", [MeshSummary].self) { [weak self] in self?.meshes = $0 }
+        onDecoded("signalsChange", SignalsChangePayload.self) { [weak self] in self?.hasSignal = $0.count > 0 }
+        onDecoded("imageLoaded", ImageLoadedEnvelope.self) { [weak self] in self?.lastStatus = $0.name }
     }
 }

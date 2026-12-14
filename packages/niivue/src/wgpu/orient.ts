@@ -1,20 +1,17 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
-import { log } from '@/logger'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
 import {
+  type RGBATextureCache as BaseRGBATextureCache,
   buildOrientUniforms,
   dimensionsMatch,
+  filterSupportedModulation,
   labelLutTexels,
+  orientColormapKey,
   prepareRGBAData,
-  rgbaTextureKey,
+  prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
 import type { ChunkPlan } from '@/volume/chunking'
-import { objectId } from '@/volume/dataVersion'
-import {
-  IDENTITY_MTX,
-  type ModulationTextureParams,
-  modulationFitsTextureLimit,
-} from '@/volume/modulation'
+import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
   chunkModulationParams,
   chunkOverlayMatrix,
@@ -30,13 +27,20 @@ function supportedModulation(
   device: GPUDevice,
   mod: ModulationTextureParams | null,
 ): ModulationTextureParams | null {
-  if (modulationFitsTextureLimit(mod, device.limits.maxTextureDimension3D)) {
-    return mod
-  }
-  log.warn(
-    `modulation disabled: grid ${mod?.dims.join('x')} exceeds WebGPU maxTextureDimension3D (${device.limits.maxTextureDimension3D})`,
+  return filterSupportedModulation(
+    mod,
+    device.limits.maxTextureDimension3D,
+    'WebGPU',
   )
-  return null
+}
+
+function safeUploadBytes(view: Uint8Array): Uint8Array<ArrayBuffer> {
+  return (
+    typeof SharedArrayBuffer !== 'undefined' &&
+    view.buffer instanceof SharedArrayBuffer
+      ? new Uint8Array(view)
+      : view
+  ) as Uint8Array<ArrayBuffer>
 }
 
 /** Create an r32float 3D modulation-weight texture, or a 1x1x1 placeholder. */
@@ -202,23 +206,15 @@ function createRGBATexture(
   })
 }
 
-/** Write RGBA8 voxels over the whole of an existing 3D texture. */
 function writeRGBATexture(
   device: GPUDevice,
   texture: GPUTexture,
   rgbaData: Uint8Array,
   texDims: readonly number[],
 ): void {
-  // writeTexture reads straight from the view; only a SharedArrayBuffer-backed
-  // one needs copying first.
-  const data =
-    typeof SharedArrayBuffer !== 'undefined' &&
-    rgbaData.buffer instanceof SharedArrayBuffer
-      ? new Uint8Array(rgbaData)
-      : rgbaData
   device.queue.writeTexture(
     { texture },
-    data as Uint8Array<ArrayBuffer>,
+    safeUploadBytes(rgbaData),
     { bytesPerRow: texDims[0] * 4, rowsPerImage: texDims[1] },
     [texDims[0], texDims[1], texDims[2]],
   )
@@ -231,40 +227,20 @@ function rgba2Texture(device: GPUDevice, nvimage: NVImage): GPUTexture {
   return rgbaTexture
 }
 
-/**
- * An RGB/RGBA volume's RGBA8 texture, kept across updates so new voxels are
- * written into it instead of a new allocation (see prepareRGBATextureCache).
- */
-export type RGBATextureCache = {
-  texture: GPUTexture
-  texDims: number[]
-  /** rgbaTextureKey of the voxels last written. */
-  key: string
-}
+export type RGBATextureCache = BaseRGBATextureCache<GPUTexture>
 
-/**
- * Upload an RGB/RGBA volume into `existing`'s texture when its dims still
- * match (queue.writeTexture, no allocation), else into a new texture
- * (destroying the old one). Returns `existing` untouched while its
- * rgbaTextureKey still matches. Background masking writes a new texture
- * (VolumeRenderer.maskOverlayByBackground), so nothing else writes this one.
- */
 export function prepareRGBATextureCache(
   device: GPUDevice,
   nvimage: NVImage,
   existing: RGBATextureCache | null,
 ): RGBATextureCache {
-  const key = rgbaTextureKey(nvimage)
-  if (existing && existing.key === key) return existing
-  const { rgbaData, texDims } = prepareRGBAData(nvimage)
-  let cache = existing
-  if (!cache || !dimensionsMatch(cache.texDims, texDims)) {
-    destroyRGBATextureCache(existing)
-    cache = { texture: createRGBATexture(device, texDims), texDims, key }
-  }
-  writeRGBATexture(device, cache.texture, rgbaData, texDims)
-  cache.key = key
-  return cache
+  return prepareRGBATextureCacheBase(
+    nvimage,
+    existing,
+    (dims) => createRGBATexture(device, dims),
+    (tex, data, dims) => writeRGBATexture(device, tex, data, dims),
+    (tex) => tex.destroy(),
+  )
 }
 
 export function destroyRGBATextureCache(cache: RGBATextureCache | null): void {
@@ -291,14 +267,124 @@ export function getTextureFormat(dt: number): {
   throw new Error(`Unsupported NIfTI datatype ${dt}`)
 }
 
-function orientColormapKey(nvimage: NVImage, isLabelVol: boolean): string {
+export type ColormapResources = {
+  colormapTexture: GPUTexture
+  negativeColormapTexture: GPUTexture
+  hasNegativeColormap: boolean
+  sampler: GPUSampler
+}
+
+export async function createColormapResources(
+  device: GPUDevice,
+  nvimage: NVImage,
+): Promise<ColormapResources> {
+  const isLabelVol =
+    nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined
   if (isLabelVol) {
-    const label = NVCmaps.shownLabelLut(nvimage)
-    return label
-      ? `label:${objectId(label)}:${objectId(label.lut)}`
-      : 'label:none'
+    const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
+    if (!labelLut) throw new Error('Label colormap LUT is undefined')
+    const texels = labelLutTexels(labelLut)
+    const colormapTexture = device.createTexture({
+      size: [texels.width, texels.height, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    })
+    device.queue.writeTexture(
+      { texture: colormapTexture },
+      texels.data,
+      { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
+      [texels.width, texels.height],
+    )
+    return {
+      colormapTexture,
+      negativeColormapTexture: colormapTexture,
+      hasNegativeColormap: false,
+      sampler: device.createSampler({
+        magFilter: 'nearest',
+        minFilter: 'nearest',
+      }),
+    }
   }
-  return `${NVCmaps.colormapKey(nvimage.colormap)}:${NVCmaps.colormapKey(nvimage.colormapNegative)}:${nvimage.isColormapInverted ? 1 : 0}`
+  const colormapTexture = await wgpu.lutBytes2texture(
+    device,
+    NVCmaps.lutrgba8(nvimage.colormap, nvimage.isColormapInverted),
+  )
+  const hasNegativeColormap = !!(
+    nvimage.colormapNegative && nvimage.colormapNegative.length > 0
+  )
+  const negativeColormapTexture = hasNegativeColormap
+    ? await wgpu.lutBytes2texture(
+        device,
+        NVCmaps.lutrgba8(nvimage.colormapNegative, nvimage.isColormapInverted),
+      )
+    : colormapTexture
+  return {
+    colormapTexture,
+    negativeColormapTexture,
+    hasNegativeColormap,
+    sampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
+  }
+}
+
+export function createOrientOutputTexture(
+  device: GPUDevice,
+  dims: readonly number[],
+): GPUTexture {
+  return device.createTexture({
+    size: [dims[0], dims[1], dims[2]],
+    format: 'rgba8unorm',
+    dimension: '3d',
+    usage:
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.STORAGE_BINDING |
+      GPUTextureUsage.COPY_SRC,
+  })
+}
+
+export function createOrientBindGroup(
+  device: GPUDevice,
+  layout: GPUBindGroupLayout,
+  res: {
+    uniformBuffer: GPUBuffer
+    sourceTexture: GPUTexture
+    colormapTexture: GPUTexture
+    outputTexture: GPUTexture
+    sampler: GPUSampler
+    negativeColormapTexture: GPUTexture
+    modTexture: GPUTexture
+  },
+): GPUBindGroup {
+  return device.createBindGroup({
+    layout,
+    entries: [
+      { binding: 0, resource: { buffer: res.uniformBuffer } },
+      { binding: 1, resource: res.sourceTexture.createView() },
+      { binding: 2, resource: res.colormapTexture.createView() },
+      { binding: 3, resource: res.outputTexture.createView() },
+      { binding: 4, resource: res.sampler },
+      { binding: 5, resource: res.negativeColormapTexture.createView() },
+      { binding: 6, resource: res.modTexture.createView() },
+    ],
+  })
+}
+
+export function dispatchCompute3D(
+  device: GPUDevice,
+  pipeline: GPUComputePipeline,
+  bindGroup: GPUBindGroup,
+  dims: readonly number[],
+): void {
+  const encoder = device.createCommandEncoder()
+  const pass = encoder.beginComputePass()
+  pass.setPipeline(pipeline)
+  pass.setBindGroup(0, bindGroup)
+  pass.dispatchWorkgroups(
+    Math.ceil(dims[0] / 8),
+    Math.ceil(dims[1] / 8),
+    Math.ceil(dims[2] / 4),
+  )
+  pass.end()
+  device.queue.submit([encoder.finish()])
 }
 
 /**
@@ -374,14 +460,9 @@ function writeSourceTexture(
     nvimage.img.byteOffset + frameByteOffset,
     frameByteLength,
   )
-  const imgData =
-    typeof SharedArrayBuffer !== 'undefined' &&
-    imgView.buffer instanceof SharedArrayBuffer
-      ? new Uint8Array(imgView)
-      : imgView
   device.queue.writeTexture(
     { texture: sourceTexture },
-    imgData as Uint8Array<ArrayBuffer>,
+    safeUploadBytes(imgView),
     {
       bytesPerRow: Math.floor(dimsIn[0] * bytesPerVoxel),
       rowsPerImage: dimsIn[1],
@@ -414,8 +495,7 @@ export async function prepareOrientTextureCache(
     nvimageTarget.dimsRAS[3],
   ]
   const frame4D = nvimage.frame4D ?? 0
-  const u = buildOrientUniforms(nvimage, overlayOpacity)
-  const colormapKey = orientColormapKey(nvimage, u.isLabel > 0)
+  const colormapKey = orientColormapKey(nvimage)
   const modKey = mod ? mod.key : ''
   const canReuse =
     existingCache &&
@@ -487,74 +567,20 @@ export async function prepareOrientTextureCache(
     keepColormapAlpha,
   )
   const modTexture = createModTexture(device, mod)
-  const outputTexture = device.createTexture({
-    size: dimsOut,
-    format: 'rgba8unorm',
-    dimension: '3d',
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.STORAGE_BINDING |
-      GPUTextureUsage.COPY_SRC,
-  })
-  let colormapTexture: GPUTexture
-  let negativeColormapTexture: GPUTexture
-  let hasNegativeColormap = false
-  let sampler: GPUSampler
-  if (u.isLabel > 0) {
-    const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
-    if (!labelLut) throw new Error('Label colormap LUT is undefined')
-    const texels = labelLutTexels(labelLut)
-    colormapTexture = device.createTexture({
-      size: [texels.width, texels.height, 1],
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    })
-    device.queue.writeTexture(
-      { texture: colormapTexture },
-      texels.data,
-      { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
-      [texels.width, texels.height],
-    )
-    negativeColormapTexture = colormapTexture
-    sampler = device.createSampler({
-      magFilter: 'nearest',
-      minFilter: 'nearest',
-    })
-  } else {
-    colormapTexture = await wgpu.lutBytes2texture(
-      device,
-      NVCmaps.lutrgba8(nvimage.colormap, nvimage.isColormapInverted),
-    )
-    negativeColormapTexture = colormapTexture
-    hasNegativeColormap = !!(
-      nvimage.colormapNegative && nvimage.colormapNegative.length > 0
-    )
-    if (hasNegativeColormap)
-      negativeColormapTexture = await wgpu.lutBytes2texture(
-        device,
-        NVCmaps.lutrgba8(nvimage.colormapNegative, nvimage.isColormapInverted),
-      )
-    sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
-  }
-  const bindGroup = device.createBindGroup({
-    layout: cached.layout,
-    entries: [
-      { binding: 0, resource: { buffer: uniformBuffer } },
-      { binding: 1, resource: sourceTexture.createView() },
-      { binding: 2, resource: colormapTexture.createView() },
-      { binding: 3, resource: outputTexture.createView() },
-      { binding: 4, resource: sampler },
-      { binding: 5, resource: negativeColormapTexture.createView() },
-      { binding: 6, resource: modTexture.createView() },
-    ],
+  const outputTexture = createOrientOutputTexture(device, dimsOut)
+  const cmap = await createColormapResources(device, nvimage)
+  const bindGroup = createOrientBindGroup(device, cached.layout, {
+    uniformBuffer,
+    sourceTexture,
+    outputTexture,
+    modTexture,
+    ...cmap,
   })
   return {
     sourceTexture,
     outputTexture,
     uniformBuffer,
-    colormapTexture,
-    negativeColormapTexture,
-    sampler,
+    ...cmap,
     bindGroup,
     dimsIn,
     dimsOut,
@@ -564,7 +590,6 @@ export async function prepareOrientTextureCache(
     image: uploadedImage,
     dataVersion: uploadedVersion,
     pipelineType,
-    hasNegativeColormap,
     modTexture,
     modKey,
   }
@@ -575,24 +600,12 @@ export function dispatchOrient(
   cache: OrientTextureCache,
 ): void {
   const cached = ensureOrientPipeline(device, cache.pipelineType)
-  const [vxOut, vyOut, vzOut] = cache.dimsOut
-  const encoder = device.createCommandEncoder()
-  const pass = encoder.beginComputePass()
-  pass.setPipeline(cached.pipeline)
-  pass.setBindGroup(0, cache.bindGroup)
-  pass.dispatchWorkgroups(
-    Math.ceil(vxOut / 8),
-    Math.ceil(vyOut / 8),
-    Math.ceil(vzOut / 4),
-  )
-  pass.end()
-  device.queue.submit([encoder.finish()])
+  dispatchCompute3D(device, cached.pipeline, cache.bindGroup, cache.dimsOut)
 }
 
 /**
  * Transform a scalar volume to an RGBA8 3D texture by applying a spatial
  * transformation matrix, calibration (slope/intercept), and colormap lookup.
- * Handles both base volumes and overlays via the isOverlay flag.
  * Matches the WebGL2 gl/orientOverlay.ts implementation for identical results.
  */
 export async function volume2Texture(
@@ -614,37 +627,11 @@ export async function volume2Texture(
     throw new Error('overlay2Texture: missing image data')
   }
   const dt = nvimage.hdr.datatypeCode
-  // Handle RGB/RGBA images directly (PAQD gets special decode)
   if (dt === 2304 || dt === 128) {
     return rgba2Texture(device, nvimage)
   }
-  let format: GPUTextureFormat = 'r8uint'
-  let pipelineType = 'uint'
-  let bytesPerVoxel = 1
-  if (dt === 2) {
-    // UINT8
-    format = 'r8uint'
-  } else if (dt === 4 || dt === 8) {
-    // INT16 or INT32
-    format = dt === 4 ? 'r16sint' : 'r32sint'
-    pipelineType = 'sint'
-    bytesPerVoxel = dt === 4 ? 2 : 4
-  } else if (dt === 16 || dt === 32) {
-    // FLOAT32 or COMPLEX
-    format = 'r32float'
-    pipelineType = 'float'
-    bytesPerVoxel = 4
-  } else if (dt === 512 || dt === 768) {
-    // UINT16 or UINT32
-    format = dt === 512 ? 'r16uint' : 'r32uint'
-    bytesPerVoxel = dt === 512 ? 2 : 4
-  } else {
-    throw new Error(`Unsupported NIfTI datatype ${dt}`)
-  }
+  const { format, pipelineType, bytesPerVoxel } = getTextureFormat(dt)
   const dimsIn = [nvimage.dims[1], nvimage.dims[2], nvimage.dims[3]]
-  // Output dims default to the target's RAS grid. A chunked caller passes a
-  // chunk's texDims here and a pre-composed mtx (chunkOverlayMatrix) so this
-  // same pass renders one chunk-sized sub-texture.
   const dimsOut = outDimsOverride
     ? [outDimsOverride[0], outDimsOverride[1], outDimsOverride[2]]
     : [
@@ -652,39 +639,14 @@ export async function volume2Texture(
         nvimageTarget.dimsRAS[2],
         nvimageTarget.dimsRAS[3],
       ]
-  const [vxOut, vyOut, vzOut] = dimsOut
   const cached = ensureOrientPipeline(device, pipelineType)
-  // 1) Upload input scalar texture (offset by frame4D for 4D volumes)
-  const scalarTexture = device.createTexture({
+  const sourceTexture = device.createTexture({
     size: dimsIn,
-    format: format,
+    format,
     dimension: '3d',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
-  const frame = nvimage.frame4D ?? 0
-  const frameByteOffset = frame * nvimage.nVox3D * bytesPerVoxel
-  const frameByteLength = nvimage.nVox3D * bytesPerVoxel
-  const imgView = new Uint8Array(
-    nvimage.img.buffer,
-    nvimage.img.byteOffset + frameByteOffset,
-    frameByteLength,
-  )
-  // Defensive copy: SharedArrayBuffer-backed views would create a TOCTOU race with GPU upload
-  const imgData =
-    typeof SharedArrayBuffer !== 'undefined' &&
-    imgView.buffer instanceof SharedArrayBuffer
-      ? new Uint8Array(imgView)
-      : imgView
-  device.queue.writeTexture(
-    { texture: scalarTexture },
-    imgData as Uint8Array<ArrayBuffer>,
-    {
-      bytesPerRow: Math.floor(dimsIn[0] * bytesPerVoxel),
-      rowsPerImage: dimsIn[1],
-    },
-    dimsIn,
-  )
-  // 2) Prepare uniform buffer (shared layout with the cached orient path).
+  writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
   const uniformBuffer = device.createBuffer({
     size: ORIENT_UNIFORM_SIZE,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -698,101 +660,24 @@ export async function volume2Texture(
     mod,
     keepColormapAlpha,
   )
-  const isLabelVol = buildOrientUniforms(nvimage, overlayOpacity).isLabel > 0
   const modTexture = sharedModTexture ?? createModTexture(device, mod)
-  // 3) Create RGBA storage texture sized dimsOut
-  const rgbaTexture = device.createTexture({
-    size: dimsOut,
-    format: 'rgba8unorm',
-    dimension: '3d',
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.STORAGE_BINDING |
-      GPUTextureUsage.COPY_SRC,
+  const outputTexture = createOrientOutputTexture(device, dimsOut)
+  const cmap = await createColormapResources(device, nvimage)
+  const bindGroup = createOrientBindGroup(device, cached.layout, {
+    uniformBuffer,
+    sourceTexture,
+    outputTexture,
+    modTexture,
+    ...cmap,
   })
-  // 4) Colormap textures and sampler
-  let colormapTex: GPUTexture
-  let negColormapTex: GPUTexture
-  let hasNegColormap = false
-  let sampler: GPUSampler
-  if (isLabelVol) {
-    // Label colormap: variable-width LUT with nearest filtering
-    const labelLut = NVCmaps.shownLabelLut(nvimage)?.lut
-    if (!labelLut) {
-      throw new Error('Label colormap LUT is undefined')
-    }
-    const texels = labelLutTexels(labelLut)
-    colormapTex = device.createTexture({
-      size: [texels.width, texels.height, 1],
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    })
-    device.queue.writeTexture(
-      { texture: colormapTex },
-      texels.data,
-      { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
-      [texels.width, texels.height],
-    )
-    negColormapTex = colormapTex
-    sampler = device.createSampler({
-      magFilter: 'nearest',
-      minFilter: 'nearest',
-    })
-  } else {
-    // Continuous colormap: 256-wide LUT with linear filtering
-    const lut = NVCmaps.lutrgba8(nvimage.colormap, nvimage.isColormapInverted)
-    colormapTex = await wgpu.lutBytes2texture(device, lut)
-    negColormapTex = colormapTex
-    hasNegColormap = !!(
-      nvimage.colormapNegative && nvimage.colormapNegative.length > 0
-    )
-    if (hasNegColormap) {
-      const negLut = NVCmaps.lutrgba8(
-        nvimage.colormapNegative,
-        nvimage.isColormapInverted,
-      )
-      negColormapTex = await wgpu.lutBytes2texture(device, negLut)
-    }
-    sampler = device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-    })
-  }
-  // 5) Create bind group
-  const bindGroup = device.createBindGroup({
-    layout: cached.layout,
-    entries: [
-      { binding: 0, resource: { buffer: uniformBuffer } },
-      { binding: 1, resource: scalarTexture.createView() },
-      { binding: 2, resource: colormapTex.createView() },
-      { binding: 3, resource: rgbaTexture.createView() },
-      { binding: 4, resource: sampler },
-      { binding: 5, resource: negColormapTex.createView() },
-      { binding: 6, resource: modTexture.createView() },
-    ],
-  })
-  // 6) Dispatch compute with dimsOut
-  const encoder = device.createCommandEncoder()
-  const pass = encoder.beginComputePass()
-  pass.setPipeline(cached.pipeline)
-  pass.setBindGroup(0, bindGroup)
-  pass.dispatchWorkgroups(
-    Math.ceil(vxOut / 8),
-    Math.ceil(vyOut / 8),
-    Math.ceil(vzOut / 4),
-  )
-  pass.end()
-  device.queue.submit([encoder.finish()])
+  dispatchCompute3D(device, cached.pipeline, bindGroup, dimsOut)
   await device.queue.onSubmittedWorkDone()
-  // Cleanup intermediate resources (keep rgbaTexture for caller)
-  scalarTexture.destroy()
+  sourceTexture.destroy()
   if (!sharedModTexture) modTexture.destroy()
-  colormapTex.destroy()
-  if (hasNegColormap) {
-    negColormapTex.destroy()
-  }
+  cmap.colormapTexture.destroy()
+  if (cmap.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
   uniformBuffer.destroy()
-  return rgbaTexture
+  return outputTexture
 }
 
 /**
@@ -920,15 +805,7 @@ export async function maskOverlayByBackground(
     overlayTexture.depthOrArrayLayers,
   ]
   const cached = ensureMaskPipeline(device)
-  const outputTexture = device.createTexture({
-    size: dims,
-    format: 'rgba8unorm',
-    dimension: '3d',
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.STORAGE_BINDING |
-      GPUTextureUsage.COPY_SRC,
-  })
+  const outputTexture = createOrientOutputTexture(device, dims)
   const bindGroup = device.createBindGroup({
     layout: cached.layout,
     entries: [
@@ -937,17 +814,7 @@ export async function maskOverlayByBackground(
       { binding: 2, resource: outputTexture.createView() },
     ],
   })
-  const encoder = device.createCommandEncoder()
-  const pass = encoder.beginComputePass()
-  pass.setPipeline(cached.pipeline)
-  pass.setBindGroup(0, bindGroup)
-  pass.dispatchWorkgroups(
-    Math.ceil(dims[0] / 8),
-    Math.ceil(dims[1] / 8),
-    Math.ceil(dims[2] / 4),
-  )
-  pass.end()
-  device.queue.submit([encoder.finish()])
+  dispatchCompute3D(device, cached.pipeline, bindGroup, dims)
   await device.queue.onSubmittedWorkDone()
   return outputTexture
 }

@@ -1,5 +1,5 @@
 import type { vec3 } from 'gl-matrix'
-import { SLICE_TYPE, sliceTypeDim } from '@/NVConstants'
+import { IN_PLANE_AXES, SLICE_TYPE, sliceTypeDim } from '@/NVConstants'
 import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
 
 /**
@@ -31,17 +31,6 @@ export function slice2DToMM(
   return [point.x, point.y, slicePosition] // AXIAL
 }
 
-/**
- * Slice-type -> the two RAS voxel/mm axes that lie in that slice plane
- * (indexed AXIAL=0, CORONAL=1, SAGITTAL=2). The single source of truth shared by
- * the projection, stats, and livewire code so they can never disagree on which
- * axes are in-plane for a given orientation.
- */
-export const IN_PLANE_AXES: readonly (readonly [number, number])[] = [
-  [0, 1],
-  [0, 2],
-  [1, 2],
-] // AXIAL, CORONAL, SAGITTAL
 const _mmScratch: [number, number, number] = [0, 0, 0]
 
 /**

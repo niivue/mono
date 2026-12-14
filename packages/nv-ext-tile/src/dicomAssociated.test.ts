@@ -1,17 +1,8 @@
 import { expect, test } from 'bun:test'
 import { associatedImages, readAssociatedImage } from './dicomAssociated'
 import { indexDicomWsiOnThread } from './dicomIndex'
+import { dicomFiles } from './testing/dicom'
 
-const DIR = `${import.meta.dir}/../fixtures/dicom-wsi`
-const files = (...names: string[]) =>
-  Promise.all(
-    names.map(
-      async (n) =>
-        new File([await Bun.file(`${DIR}/${n}`).arrayBuffer()], n, {
-          lastModified: 1,
-        }),
-    ),
-  )
 const NAMES = [
   'label.dcm',
   'bot.dcm',
@@ -21,7 +12,7 @@ const NAMES = [
 ]
 
 test('label, overview and thumbnail images are associated, never slides', async () => {
-  const fs = await files(...NAMES)
+  const fs = await dicomFiles(...NAMES)
   const idx = await indexDicomWsiOnThread(fs)
   expect(idx.slides.map((s) => s.container)).toEqual(['bot', 'sparse'])
   expect(idx.skipped).toEqual([])
@@ -44,7 +35,7 @@ test('label, overview and thumbnail images are associated, never slides', async 
 })
 
 test('reads a native label as RGBA and joins a fragmented frame', async () => {
-  const fs = await files(...NAMES)
+  const fs = await dicomFiles(...NAMES)
   const idx = await indexDicomWsiOnThread(fs)
   const [label, overview, thumb] = idx.associated ?? []
   if (!label || !overview || !thumb) throw new Error('associated')
@@ -69,7 +60,7 @@ test('reads a native label as RGBA and joins a fragmented frame', async () => {
 
 test('reads an associated image whose file name repeats', async () => {
   // Same name, so the label's index key is `a.dcm (2)`.
-  const fs = (await files('bot.dcm', 'label.dcm')).map(
+  const fs = (await dicomFiles('bot.dcm', 'label.dcm')).map(
     (f) => new File([f], 'a.dcm', { lastModified: 1 }),
   )
   const [label] = (await indexDicomWsiOnThread(fs)).associated ?? []
@@ -79,10 +70,10 @@ test('reads an associated image whose file name repeats', async () => {
 })
 
 test('refuses a changed file and an aborted read', async () => {
-  const fs = await files('label.dcm')
+  const fs = await dicomFiles('label.dcm')
   const [label] = (await indexDicomWsiOnThread(fs)).associated ?? []
   if (!label) throw new Error('label')
-  const changed = await files('label.dcm')
+  const changed = await dicomFiles('label.dcm')
   Object.defineProperty(changed[0], 'lastModified', { value: 2 })
   await expect(readAssociatedImage(label, changed)).rejects.toThrow(/changed/)
   const ac = new AbortController()

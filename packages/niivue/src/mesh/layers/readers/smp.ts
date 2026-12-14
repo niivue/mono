@@ -1,14 +1,8 @@
 import { decompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
-import type { LUT } from '@/NVTypes'
+import type { LayerReadResult } from '../types'
 
 export const extensions = ['SMP']
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-}
 
 /**
  * Read BrainVoyager Statistical Map (SMP) format.

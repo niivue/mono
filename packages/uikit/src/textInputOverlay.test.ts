@@ -1,50 +1,13 @@
 import { describe, expect, it } from 'bun:test'
-import type { UIKitKeyEvent } from './controls'
 import type { ClipboardBridge } from './host'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { fakeClipboard, key, testMetrics, type } from './testHelpers'
+import type { UIKitFont } from './text/font'
 import { UIKitTextInputOverlay } from './textInputOverlay'
 
 // Editing and input handling never touch the GPU, so the overlay is exercised
 // headlessly with a stub font where every glyph is half an em wide.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([...'Hiabcdefgh xyz'].map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics('Hiabcdefgh xyz')
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
-
-function key(k: string, mods: Partial<UIKitKeyEvent> = {}): UIKitKeyEvent {
-  return {
-    key: k,
-    shiftKey: false,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    ...mods,
-  }
-}
-
-function type(overlay: UIKitTextInputOverlay, text: string): void {
-  for (const ch of text) overlay.keyDown(key(ch))
-}
-
-/** A clipboard that remembers what was written and hands back `held` on read. */
-function fakeClipboard(held = '') {
-  const written: string[] = []
-  const clipboard: ClipboardBridge = {
-    write: (text) => {
-      written.push(text)
-    },
-    read: () => Promise.resolve(held),
-  }
-  return { clipboard, written }
-}
 
 function make(now = { t: 0 }, clipboard?: ClipboardBridge) {
   const inputs: string[] = []

@@ -1,32 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import type { VectorAnnotation } from '@/NVTypes'
+import { makeSquareAnnotation } from '@/testing/annotationFixtures'
 import { storeAnnotation } from './index'
 
-function square(id: string, min: number, max: number): VectorAnnotation {
-  return {
-    id,
-    label: 1,
-    group: 'measurements',
-    sliceType: 0,
-    slicePosition: 0,
-    polygons: [
-      {
-        outer: [
-          { x: min, y: min },
-          { x: max, y: min },
-          { x: max, y: max },
-          { x: min, y: max },
-        ],
-        holes: [],
-      },
-    ],
-    style: {
-      fillColor: [1, 0, 0, 0.3],
-      strokeColor: [1, 0, 0, 1],
-      strokeWidth: 2,
-    },
-  }
-}
+const square = (id: string, min: number, max: number): VectorAnnotation =>
+  makeSquareAnnotation(id, min, max, { group: 'measurements' })
 
 describe('storeAnnotation', () => {
   test('keeps overlapping annotations independent when merging is disabled', () => {

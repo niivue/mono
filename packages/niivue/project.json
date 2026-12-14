@@ -14,6 +14,8 @@
         "{projectRoot}/src/**/*",
         "{projectRoot}/public/**/*",
         "{projectRoot}/scripts/**/*",
+        "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
+        "{workspaceRoot}/packages/dev-tooling/src/checkStandalone.ts",
         "bundledDeps"
       ],
       "outputs": ["{projectRoot}/dist"]
@@ -25,8 +27,6 @@
     },
     "typecheck": {
       "command": "bunx tsc --noEmit && bunx tsc -p examples/tsconfig.json",
-      "options": { "cwd": "{projectRoot}" },
-      "dependsOn": ["^build"],
       "inputs": [
         "typescript",
         "{projectRoot}/examples/**/*.js",
@@ -34,14 +34,8 @@
         "bundledDeps"
       ]
     },
-    "lint": {
-      "command": "bunx biome check {projectRoot}",
-      "inputs": ["lintable"]
-    },
-    "format": {
-      "command": "bunx biome format {projectRoot} --write",
-      "inputs": ["lintable"]
-    },
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" },
     "test": {
       "command": "bun test",
       "options": { "cwd": "{projectRoot}" },
@@ -76,7 +70,9 @@
         "{projectRoot}/playwright.config.ts",
         "{projectRoot}/src/**/*",
         "{projectRoot}/examples/**/*",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
         "{projectRoot}/scripts/**/*",
+        "{workspaceRoot}/packages/dev-images/scripts/generate-*-poc-fixture.ts",
         "typescript",
         "bundledDeps"
       ]

@@ -3307,6 +3307,8 @@ export default class NiiVue extends EventTarget {
   }
 
   clearAnnotations(): void {
+    // A half-placed contour would otherwise carry its points into the next one.
+    this._abandonAnnotationInProgress()
     const removed = this.model.annotations.map((a) => a.id)
     this.model.annotations.length = 0
     this._annotationUndoStack.clear()

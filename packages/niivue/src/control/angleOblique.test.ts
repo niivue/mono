@@ -966,18 +966,20 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     expect(push).toHaveBeenCalledTimes(1)
   }))
 
-test('a pen drag pulls only its own anchor handles', () =>
+test('a pen drag pulls only its own anchor handles; Clear drops a half-placed pen', () =>
   withStubs(() => {
     const nv = controller('bezier')
     nv.model.annotation.isClickToPlace = false
     tile(nv)
-    const hover = (p: number[]) => {
+    drag(nv, [50, 50, 0], [60, 60, 0])
+    nv.clearAnnotations()
+    const hover = (p: [number, number, number]) => {
       point = p
       nv._eventListeners.pointermove?.(
         makePointerEvent({
           buttons: 0,
-          clientX: 100 + p[0]!,
-          clientY: 100 - p[1]!,
+          clientX: 100 + p[0],
+          clientY: 100 - p[1],
         }),
       )
     }
@@ -988,7 +990,7 @@ test('a pen drag pulls only its own anchor handles', () =>
     drag(nv, [20, -30, 0], [10, -30, 0])
     hover([0, 0, 0])
     drag(nv, [0, 0, 0], [0, 0, 0])
-    const nodes = nv.annotations[0]?.shape.nodes
+    const nodes = nv.annotations[0]?.shape?.nodes
     expect(nodes?.map((n) => [n.anchor, n.out])).toEqual([
       [
         { x: 0, y: 0 },

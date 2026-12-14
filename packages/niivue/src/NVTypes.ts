@@ -1049,7 +1049,8 @@ export type VolumeRenderConfig = {
    * Lower it when a high-resolution volume renders DARK. Opacity builds up per
    * voxel, so with small voxels a ray saturates inside the dim partial-volume
    * rim of a surface; a lower value lets it reach the brighter voxels behind.
-   * At 0 only fully opaque (alpha 1) colormap entries still draw. COMPOSITE and CINEMATIC only: MAXIMUM
+   * At 0 COMPOSITE draws only fully opaque (alpha 1) colormap entries and
+   * CINEMATIC draws nothing. COMPOSITE and CINEMATIC only: MAXIMUM
    * and SLICES accumulate no opacity along the ray, nor do 2D slices.
    */
   opacityCorrection: number

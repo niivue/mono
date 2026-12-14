@@ -848,8 +848,11 @@ function setRenderModeForSelectedSource() {
   els.renderMode.value = RENDER_MODES[currentStore()?.renderMode ?? 'volume']
 }
 
+// The user's last pick, kept for sources with no colormap of their own.
+let userColormap = null
+
 function setColormapForSelectedSource() {
-  els.colormap.value = currentStore()?.colormap ?? 'gray'
+  els.colormap.value = currentStore()?.colormap ?? userColormap ?? 'gray'
 }
 
 function setDefaultWindowForSelectedSource() {
@@ -2529,6 +2532,7 @@ async function main() {
   els.layout.addEventListener('change', applyLayout)
   els.renderMode.addEventListener('change', applyRenderMode)
   els.colormap.addEventListener('change', () => {
+    userColormap = els.colormap.value
     void reloadVolume()
   })
   els.window.addEventListener('change', () => {

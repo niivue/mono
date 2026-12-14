@@ -27,6 +27,7 @@
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
         "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/packages/demo-kit/src/ui.ts",
         "{workspaceRoot}/apps/*/**/*.{js,ts}",
         "{workspaceRoot}/packages/uikit/*.html",
         "{workspaceRoot}/nx-tools/repo-graph.ts",
@@ -63,6 +64,7 @@
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
         "{workspaceRoot}/apps/*/src/**/*",
+        "{workspaceRoot}/packages/demo-kit/src/ui.ts",
         "{workspaceRoot}/apps/*/**/*.{js,ts}"
       ]
     },

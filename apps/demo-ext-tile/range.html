@@ -6,16 +6,13 @@
     <title>NiiVue Chunk Streaming (HTTP range + OME-Zarr)</title>
     <link rel="icon" href="data:," />
     <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
       @import '@niivue/demo-kit/styles/streaming-shell.css';
 
       :root {
-        color-scheme: dark;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-        --bg: #090b0b;
-        --panel: #111514;
-        --line: #26302d;
-        --muted: #91a099;
-        --text: #edf4f1;
+        --bg: var(--nv-page);
+        --muted: var(--nv-text-muted);
+        --text: var(--nv-text);
         --cyan: #7ad7d1;
         --green: #9cdc85;
         --amber: #e2b85f;
@@ -30,9 +27,6 @@
       footer {
         display: flex;
         gap: 24px;
-        padding: 6px 16px;
-        border-top: 1px solid var(--line);
-        color: var(--muted);
         font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
         white-space: nowrap;
         /* A grid item: without this a long credit widens the page past the viewport. */
@@ -54,77 +48,29 @@
         color: inherit;
       }
 
-      header {
-        min-height: 44px;
-        padding: 8px 16px;
-        border-bottom: 1px solid var(--line);
-        background: color-mix(in srgb, var(--panel) 94%, #22483d);
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px 14px;
-      }
-
       header .control {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        color: var(--muted);
-        font-size: 0.78rem;
-      }
-
-      header select,
-      header input {
-        background: #171d1b;
-        border: 1px solid #2f3a36;
-        color: var(--text);
-        border-radius: 4px;
-        font-size: 0.78rem;
-      }
-
-      header select {
-        padding: 3px 8px;
-      }
-
-      header select:disabled {
-        opacity: 0.5;
       }
 
       header input[type='text'] {
         width: 92px;
-        padding: 3px 7px;
         font-family: ui-monospace, monospace;
-      }
-
-      header button {
-        background: #17201d;
-        border: 1px solid #34423d;
-        color: var(--text);
-        padding: 3px 9px;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 0.78rem;
-      }
-
-      header button:hover {
-        border-color: var(--cyan);
       }
 
       header .backend {
         margin-left: auto;
       }
 
+      /* Overlays on the canvas stay dark in either theme. */
       main {
-        position: relative;
         min-height: 0;
+        color-scheme: dark;
       }
 
-      canvas {
+      main div {
         display: block;
-        width: 100%;
-        height: 100%;
-        background: #000;
-        outline: none;
       }
 
       .hud {
@@ -281,7 +227,7 @@
       @media (max-width: 900px) {
         /* Narrow: a grid of label-over-control tiles, so a label sits on its
            control instead of at the far end of a full-width row. */
-        header {
+        header.nv-bar {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
           align-items: end;
@@ -356,7 +302,7 @@
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <h1>NiiVue Chunk Streaming</h1>
       <span class="control">
         <label for="source">Source</label>

@@ -52,7 +52,7 @@ const demo: Demo = async (canvas, { ui }) => {
     if (old) slide.setViewport(old.viewport)
     view?.destroy()
     view = null
-    // Drag pans, the wheel zooms, a right drag zooms to its box (as the slides demo).
+    // Drag pans, the wheel zooms, a right drag zooms to its box (as demo-ext-tile).
     view = await createSlideView(canvas, {
       maxTileTextureBytes: want.gpu * MiB,
       controller: { secondaryDragMode: DRAG_MODE.roiSelection },

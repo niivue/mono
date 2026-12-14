@@ -356,7 +356,7 @@ export interface NVSlideLevelManifest {
  * yet, so slide colour is not colour-managed.
  */
 export interface NVSlideIccProfile {
-  /** Resolved like a level's `fileUrl`, or absolute (e.g. DICOMweb bulk data). */
+  /** Resolved like a level's `fileUrl`; empty when only the source can fetch it (DICOMweb). */
   url: string
   /** Byte range of the profile within `url`; absent when `url` is just the profile. */
   offset?: number

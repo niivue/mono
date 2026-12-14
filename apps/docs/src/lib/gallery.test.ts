@@ -25,11 +25,16 @@ test('a listing shows globbed modules and public import paths', () => {
     path: `${ex}/${f}`,
   })
   const demos = collectGallery(repoRoot, {
-    nodes: [node('slides.html'), node('slides.js')],
+    nodes: [node('slide3d.html'), node('slide3d.js'), node('ui.js')],
     edges: [
       {
-        source: node('slides.html').id,
-        target: node('slides.js').id,
+        source: node('slide3d.html').id,
+        target: node('slide3d.js').id,
+        kind: 'imports',
+      },
+      {
+        source: node('slide3d.js').id,
+        target: node('ui.js').id,
         kind: 'imports',
       },
     ],
@@ -40,7 +45,18 @@ test('a listing shows globbed modules and public import paths', () => {
   expect(files('demo-uikit-components').map((f) => f.name)).toContain(
     'components/button.js',
   )
-  const slides = files('slides').find((f) => f.name === 'slides.js')?.code
-  expect(slides).toContain("'@niivue/niivue/uikit'")
-  expect(slides).not.toMatch(/['"](\.\.\/)+src\//)
+  // An inline script beside the entry, and the private demo-kit as a local file.
+  const range = files('demo-ext-tile-range')
+  expect(range.map((f) => f.name)).toEqual([
+    'src/range.js',
+    'range.html',
+    'demo-kit-ui.ts',
+  ])
+  expect(range[0].code).toContain("from '../demo-kit-ui.ts'")
+  // slide3d.js and the ui.js helper it imports, with ../src/ as the package.
+  const slide3d = files('slide3d')
+  expect(slide3d.map((f) => f.name)).toContain('ui.js')
+  const code = slide3d.find((f) => f.name === 'slide3d.js')?.code
+  expect(code).toContain("from '@niivue/niivue'")
+  expect(code).not.toMatch(/['"](\.\.\/)+src\//)
 })

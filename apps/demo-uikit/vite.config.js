@@ -15,8 +15,6 @@ const PAGES = [
   'buttons',
   'volume',
   'subvolume',
-  'slide',
-  'slide-wsi',
   'standalone',
 ]
 

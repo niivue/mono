@@ -28,6 +28,7 @@ export const entry = {
   tiff: 'src/tiff.ts',
   dicom: 'src/dicom.ts',
   zarr: 'src/zarr.ts',
+  url: 'src/url.ts',
   open: 'src/open.ts',
 }
 

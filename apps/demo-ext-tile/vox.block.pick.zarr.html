@@ -6,8 +6,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
     <title>NiiVue - Pick an exploded block (streamed OME-Zarr, multi-LOD)</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="/niivue.css" />
     <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
+
       main { display: flex; }
       .pane {
         position: relative;
@@ -80,20 +81,6 @@
       }
       .readout .k { color: #93a7b3; }
       .readout .hi { color: #ffd479; }
-      #hint {
-        font: 13px/1.4 system-ui, sans-serif;
-        padding: 5px 8px;
-        background: #16324a;
-        color: #d6ecff;
-      }
-      #hint b { color: #fff; }
-      #hint .warn { color: #ffd479; }
-      #help {
-        font: 12px/1.5 system-ui, sans-serif;
-        padding: 4px 8px;
-        opacity: 0.85;
-      }
-      header label { white-space: nowrap; }
     </style>
   </head>
   <body>
@@ -142,8 +129,8 @@
         <option value="webgl2">WebGL2</option>
       </select>
     </header>
-    <div id="hint"></div>
-    <div id="help">
+    <div id="hint" class="nv-hint"></div>
+    <div class="nv-help">
       Same idea as <a href="../examples/vox.block.pick.html" target="_blank" rel="noopener noreferrer">the NIfTI block picker</a>, but the volume is <b>streamed</b>: a 270 Gvoxel HiP-CT human heart read straight from a public OME-Zarr store.
       &nbsp;|&nbsp;
       A streamed volume has <b>no CPU voxels to copy</b> (they live in GPU brick textures), so the right pane does not extract the block. It opens a <b>second streamed volume over the same store, cropped to the picked brick</b>, and lets the octree pull that box down to level 0 near its crosshair.

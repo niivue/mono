@@ -224,7 +224,7 @@ describe('ZarrSlideSource (synthetic)', () => {
     expect(modes.get('/s.zarr/0/c/0/0')).toBe('default')
   })
 
-  test('the channel option shows one grey channel; z defaults to 0; uint16 windows to the data range', async () => {
+  test('the channel option shows one grey channel; z defaults to 0 of 2; uint16 windows to the data range', async () => {
     const store = await writeImage(
       {
         multiscales: multiscale(['c', 'z', 'y', 'x'], 1),
@@ -288,6 +288,9 @@ describe('ZarrSlideSource (synthetic)', () => {
     expect(u16((await tileBytes(source, l1))[0] ?? new Uint8Array())[0]).toBe(
       11,
     )
+    // None stated: the middle one.
+    const middle = await ZarrSlideSource.fromStore(store)
+    expect(middle.manifest.levels[0].plane).toEqual({ z: 2, t: 0 })
   })
 
   test('an explicit channel shows even when omero marks it inactive', async () => {

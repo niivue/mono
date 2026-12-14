@@ -8782,7 +8782,11 @@ export default class NiiVue extends EventTarget {
     // Without a resolver (nv-mcp, older hosts) the embedded manifest is used as
     // before saved sources: it restores slides opened from a hosted manifest.
     if (sp.source && restore.resolve) {
-      const src = await openSlideSource(restore, sp.source)
+      const src = await openSlideSource(
+        restore,
+        sp.source,
+        sp.manifest?.attribution,
+      )
       if (signal.aborted || this._slidePlaneGen !== slideGen)
         return src?.dispose?.()
       if (src) {

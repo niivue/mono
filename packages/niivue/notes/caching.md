@@ -87,7 +87,7 @@ When it steps down the result carries `requestedLevel` and `limitedBy`
 once per change of outcome. When even the coarsest level does not fit (a flat
 TIFF viewed whole), `tiles` holds only the centred block, shaped like the view,
 that fits, and the result carries `capped`; the rest of the view stays empty
-until a zoom in. The slides demo HUD shows e.g. "L1 (L0 exceeds the tile cache)"
+until a zoom in. The demo-ext-tile HUD shows e.g. "L1 (L0 exceeds the tile cache)"
 or "(no level fits the tile cache: centre only, zoom in)".
 Auto selection counts device pixels (`viewport.scale` x `devicePixelRatio`,
 #638), so on a 2x display the selected level has up to ~4x the visible tiles

@@ -51,11 +51,7 @@ and `frame(col, row) = row * tilesAcross + col`.
 That invariant holds only for **one optical path and one focal plane**. TILED_FULL
 frames run through every column × row for each plane and path in turn, so a
 multi-channel or multi-depth level has `paths × planes` times as many frames, and
-laying them out as one grid puts tiles in the wrong places. Manifest producers (the
-`fetch-dicom-wsi.ts` builder, the IIIF server route, nv-ohif) copy each level's
-`NumberOfFrames`, `NumberOfOpticalPaths` (0048,0302) and `TotalPixelMatrixFocalPlanes`
-(0048,0303) as `frames`, `opticalPaths` and `focalPlanes`, leaving absent tags unset.
-NVSlide (`assertSingleSlidePlane`) then refuses any `dicom-wsi*` level unless:
+laying them out as one grid puts tiles in the wrong places. nv-ext-tile's index (used by `scripts/build-manifest.ts`, the IIIF server route and nv-ohif) therefore makes one slide per path and plane, and its manifests state `opticalPaths: 1`, `focalPlanes: 1` and the slide's own `frames`. Other producers should copy `NumberOfFrames`, `NumberOfOpticalPaths` (0048,0302) and `TotalPixelMatrixFocalPlanes` (0048,0303), leaving absent tags unset. NVSlide (`assertSingleSlidePlane`) then refuses any `dicom-wsi*` level unless:
 - an absent tag is inferred as 1 only when `frames` equals the grid
 - `frames == grid × paths × planes`
 - both are 1
@@ -70,7 +66,7 @@ count says nothing about paths or planes: a level with `sparse: true` must state
   (listing order is not trusted; off-grid and duplicate tiles are dropped) into a copy;
   the caller's manifest is not changed.
 - Holes are skipped: nothing is fetched or drawn, as in OpenSlide.
-- A level grid over 2^22 tiles is refused (as nv-ext-tile's index refuses one), for any manifest and for a DZI descriptor, before anything is allocated.
+- A level grid over 2^22 tiles is refused (as nv-ext-tile's index refuses one), for any manifest, before anything is allocated.
 - A tile's `fileUrl` overrides the level's, for a level split across files (a concatenation).
 
 Producers: nv-ext-tile/dicom's `DicomWsiSource` (local folders) and `manifestFromIndex` (hosted
@@ -81,8 +77,8 @@ Hosted v1 manifests carry 1-based tile `frame` numbers (informational) and no lo
 `description`, `fileName`, `fileSize` or per-level `spacingMM`; `pixelSpacingMM` is top-level.
 
 **Orientation: DICOM row 0 is the top.** DICOM-WSI manifests use `displayYAxis: 'down'`, as TIFF/SVS and DZI do, so a slide displays as OpenSlide and other viewers show it. Manifests made before 2026-11-05 said `'up'` and displayed vertically flipped.
-**ICC colour management.** Manifests record the optical path's ICC profile (`OpticalPathSequence` > `ICCProfile`) as `iccProfile`: a byte range in the level-0 file (`fetch-dicom-wsi.ts`, the IIIF server route, nv-ext-tile/dicom), or a DICOMweb bulk-data URL (nv-ohif, nv-ext-tile `DicomWebWsiSource`), plus `colorSpace` when stated.
-- NVSlide asks its source for the profile bytes (`SlideTileSource.fetchIccProfile`). The default source reads the manifest's byte range or URL; nv-ohif's source serves none yet, so OHIF slides are not colour-managed.
+**ICC colour management.** Manifests record the optical path's ICC profile (`OpticalPathSequence` > `ICCProfile`) as `iccProfile`: a byte range in the level-0 file (nv-ext-tile/dicom and its `build-manifest.ts`, the IIIF server route), plus `colorSpace` when stated. A DICOMweb slide (nv-ohif, nv-ext-tile `DicomWebWsiSource`) has an empty URL: a saved scene holds the manifest, and the URL may carry a token.
+- NVSlide asks its source for the profile bytes (`SlideTileSource.fetchIccProfile`). The default source reads the manifest's byte range or URL; nv-ohif's (`DicomWebWsiSource`) reads it inline or from bulk data.
 - The registered transform (`NVSlide.registerIccTransform`, before slides are opened) bakes the profile into an n^3 RGBA8 sRGB table of any size. nv-ext-tile/dicom registers @niivue/dcm2niix's LittleCMS (perceptual intent, 33^3); the core ships no colour engine.
 - The slide and slide-plane shaders apply the table once per pixel, after decoding and windowing, for every codec.
 - `colorManagement` (option and property, default on) switches the table off without re-decoding. No table applies, and the shader skips the lookup, for: no profile; a `colorSpace` of `SRGB`; a `MONOCHROME*` slide (its window is the display mapping, so its profile is never fetched); no transform; or a profile the transform rejects.
@@ -94,8 +90,8 @@ Hosted v1 manifests carry 1-based tile `frame` numbers (informational) and no lo
 produced RGB, so a `YBR_ICT`/`YBR_RCT` label must not trigger a second conversion
 (OpenSlide 4.0.0 does, and renders those slides magenta). Without MCT, `YBR_FULL[_422]`
 is converted after decoding, with subsampled chroma repeated. NVSlide passes each
-level (and so its `photometric`) to the registered `image/jp2` decoder; `examples/slides.js`
-and nv-ohif use `@niivue/dcm2niix`'s `createFrameDecoder`.
+level (and so its `photometric`) to the registered `image/jp2` decoder; nv-ext-tile's
+`registerDcm2niixDecoders` and nv-ohif use `@niivue/dcm2niix`'s `createFrameDecoder`.
 
 **JPEG-LS and monochrome.** JPEG-LS (`.4.80`/`.4.81`) levels use the `image/jls` codec, decoded
 by the same dcm2niix pool. Samples are 8-16-bit unsigned; manifests carry DICOM `bitsStored`.
@@ -113,7 +109,7 @@ by the same dcm2niix pool. Samples are 8-16-bit unsigned; manifests carry DICOM 
   the controller's `setSlideChannel` (read back with `slideChannels`); `color_management`
   toggles the ICC table through `setSlideColorManagement` (read back with
   `slideColorManagement`).
-- The slides demo shows a `calMin,calMax` field for monochrome slides; in OHIF,
+- demo-ext-tile's channel panel sets the window of monochrome slides; in OHIF,
   `niivueSetWindowLevel` sets it.
 
 **Uncompressed (native) tiles.** Explicit VR Little Endian levels of unsigned 8-bit or

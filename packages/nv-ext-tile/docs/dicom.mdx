@@ -116,7 +116,17 @@ give it.
 
 ## Slides on a DICOMweb server
 
-On a PACS or other DICOMweb server, index the series from its metadata and
+On a PACS or other DICOMweb server, give `openSlide` the series' URL:
+
+```ts
+import { openSlide } from '@niivue/nv-ext-tile/open'
+
+const seriesUrl = 'https://pacs.example.org/dicomweb/studies/1.2.3/series/4.5.6'
+const { candidates } = await openSlide(seriesUrl)
+const slide = NVSlide.fromSource(await candidates[0].open())
+```
+
+To work with the slides yourself, index the series from its metadata and
 read tiles frame by frame:
 
 ```ts
@@ -139,7 +149,7 @@ To log in, pass a `fetch` option the same way as for
 [other slides](/packages/nv-ext-tile/slides/#servers-that-need-a-login).
 It is only used for requests to the series' own server, so your credentials
 never go anywhere else. The [OHIF viewer](/packages/nv-ohif/) integration
-opens slides this way.
+uses `DicomWebWsiSource`.
 
 ## Hosting a slide on your own web server
 

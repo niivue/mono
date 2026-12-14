@@ -19,6 +19,8 @@
         "{projectRoot}/vite.config.standalone.js",
         "{projectRoot}/src/**/*",
         "{projectRoot}/*.html",
+        "{workspaceRoot}/packages/demo-kit/styles/**/*",
+        "{workspaceRoot}/packages/niivue/public/niivue.css",
         { "env": "VITE_BASE" },
         { "env": "VITE_IMAGES_BASE" }
       ],

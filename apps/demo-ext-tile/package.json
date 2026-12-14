@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bunx --bun vite --open /index.html",
-    "build": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bunx --bun vite build"
+    "dev": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bunx --bun vite --open /index.html",
+    "build": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bunx --bun vite build"
   },
   "dependencies": {
     "@niivue/dcm2niix": "^1.4.20261105-rc.3",

@@ -37,6 +37,25 @@ async function heldTo(
   })
 }
 
+/** A read without the caller's fetch or any credentials. */
+export const plainFetch: SlideFetch = (url, init) =>
+  globalThis.fetch(url, { ...init, credentials: 'omit' })
+
+/**
+ * `slideFetch(f)` for `url`'s origin. `f` may add credentials, so what an
+ * untrusted document there names on another origin gets a plain fetch.
+ */
+export function originFetch(
+  f: SlideFetch | undefined,
+  url: string,
+): SlideFetch {
+  const own = slideFetch(f)
+  if (!f) return own
+  const { origin } = new URL(url)
+  return (u, init) =>
+    new URL(u).origin === origin ? own(u, init) : plainFetch(u, init)
+}
+
 /** Aborts when any given signal does; undefined when none is given. */
 export function anySignal(
   ...signals: [...(AbortSignal | null | undefined)[], AbortSignal]
@@ -102,4 +121,13 @@ export async function readOk(
   if (!response.ok)
     await refuseReply(response, `${what} HTTP ${response.status}`)
   return readCapped(response, max)
+}
+
+export async function readJson(
+  url: string,
+  fetch: SlideFetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const body = await readOk(await fetch(url, { signal }), `${url}:`)
+  return JSON.parse(new TextDecoder().decode(body))
 }

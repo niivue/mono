@@ -4,6 +4,7 @@ import { clipperSubtractBrush } from './clipper'
 import {
   bidirectionalShortAxis,
   dragCorners,
+  generateBezierFromNodes,
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
@@ -85,6 +86,25 @@ describe('isAnnotationErased', () => {
   test('a shape whose polygons were cut is erased', () => {
     const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
     expect(isAnnotationErased(rect(cut))).toBe(true)
+  })
+
+  test('a bezier is judged against its nodes', () => {
+    const corner = (x: number, y: number) => {
+      const p = { x, y }
+      return { anchor: p, in: p, out: p }
+    }
+    const nodes = [corner(0, 0), corner(10, 0), corner(5, 5)]
+    const bezier = (polygons: ReturnType<typeof generateBezierFromNodes>) =>
+      ({
+        polygons,
+        style: { strokeWidth: 1 },
+        shape: { type: 'bezier', start, end, nodes },
+      }) as unknown as VectorAnnotation
+    expect(isAnnotationErased(bezier(generateBezierFromNodes(nodes)))).toBe(
+      false,
+    )
+    const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
+    expect(isAnnotationErased(bezier(cut))).toBe(true)
   })
 
   test('a brush that passes near a shape without touching it does not erase it', () => {

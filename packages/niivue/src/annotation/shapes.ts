@@ -339,9 +339,9 @@ export function bidirectionalShortAxis(
 
 /**
  * True when the eraser has cut into a drawn shape: its polygons no longer match
- * the outline its bounds generate. Only shapes generateShape can rebuild
- * (rect, ellipse, circle, line, arrow) are judged; contours, bidirectional,
- * text and freehand annotations return false.
+ * the outline its bounds (a bezier: its nodes) generate. Only shapes that can
+ * be rebuilt (rect, ellipse, circle, line, arrow, bezier) are judged; contours,
+ * bidirectional, text and freehand annotations return false.
  */
 export function isAnnotationErased(
   ann: VectorAnnotation,
@@ -350,12 +350,14 @@ export function isAnnotationErased(
   const { shape } = ann
   // Text is laid out from its end, whatever its polygons (MCP may give none).
   if (!shape || shape.type === 'text') return false
-  const intact = generateShape(
-    shape.type,
-    shape.start,
-    shape.end,
-    shape.width ?? strokeWidth,
-  )
+  const intact = shape.nodes
+    ? generateBezierFromNodes(shape.nodes)
+    : generateShape(
+        shape.type,
+        shape.start,
+        shape.end,
+        shape.width ?? strokeWidth,
+      )
   return (
     intact.length > 0 && JSON.stringify(intact) !== JSON.stringify(ann.polygons)
   )

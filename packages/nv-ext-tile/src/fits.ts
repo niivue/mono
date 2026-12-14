@@ -175,20 +175,40 @@ async function urlReader(
   if (first.status === 200) return whole(first)
   const head = await rangeBody(first, url, range, HEADER_READ)
   onListing({ bytes: head.length, isWhole: false })
-  // A short reply is the whole file.
-  const isWhole = head.length < HEADER_READ
+  // A short reply is the whole file, unless Content-Range says more remains.
+  const isWhole = head.length < HEADER_READ && !hasMore(first, head.length)
   if (isGzip(head)) return whole(await fetch(url, { signal }))
   return async (_signal, onReply) => async (offset, length, s) => {
     if (isWhole || offset + length <= head.length)
       return head.subarray(offset, offset + length)
-    const range = `bytes=${offset}-${offset + length - 1}`
-    const response = await fetch(url, rangeInit(range, s))
-    const bytes = await rangeBody(response, url, range, length)
-    // Not a 416, which a read past the end gets.
-    if (response.status === 206)
-      onReply?.({ bytes: bytes.length, isWhole: false })
+    // A server may cap each reply: ask again for the rest.
+    const parts: Uint8Array[] = []
+    let got = 0
+    while (got < length) {
+      const range = `bytes=${offset + got}-${offset + length - 1}`
+      const response = await fetch(url, rangeInit(range, s))
+      const bytes = await rangeBody(response, url, range, length - got)
+      // Not a 416, which a read past the end gets.
+      if (response.status === 206)
+        onReply?.({ bytes: bytes.length, isWhole: false })
+      if (bytes.length) parts.push(bytes)
+      got += bytes.length
+      if (!bytes.length || !hasMore(response, offset + got)) break
+    }
+    if (parts.length < 2) return parts[0] ?? new Uint8Array()
+    const bytes = new Uint8Array(got)
+    for (let at = 0, i = 0; i < parts.length; at += parts[i++].length)
+      bytes.set(parts[i], at)
     return bytes
   }
+}
+
+/** Whether a 206's Content-Range states a file size past `end`; unexposed: no. */
+function hasMore(response: Response, end: number) {
+  const total = /\/(\d+)$/.exec(
+    response.headers.get('Content-Range') ?? '',
+  )?.[1]
+  return total !== undefined && Number(total) > end
 }
 
 // no-store: Chromium's cache served truncated bodies to concurrent Range reads

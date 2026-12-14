@@ -91,7 +91,7 @@ async function samples(
 /** A server of `bytes`, recording the Range of each request. */
 function server(
   bytes: Uint8Array<ArrayBuffer>,
-  { hasRange = true, trim = 0 } = {},
+  { hasRange = true, trim = 0, cap = Number.POSITIVE_INFINITY } = {},
 ) {
   const ranges: (string | null)[] = []
   const state = { trim }
@@ -103,9 +103,14 @@ function server(
     if (!m || !hasRange) return new Response(bytes)
     const start = Number(m[1])
     if (start >= bytes.length) return new Response(null, { status: 416 })
-    // No Content-Range: hidden from a page on another origin.
-    const end = Math.min(bytes.length, Number(m[2]) + 1) - state.trim
-    return new Response(bytes.slice(start, end), { status: 206 })
+    const end =
+      Math.min(bytes.length, Number(m[2]) + 1, start + cap) - state.trim
+    // Only a capped server states Content-Range; else it is hidden cross-origin.
+    const headers: HeadersInit =
+      cap < Number.POSITIVE_INFINITY
+        ? { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` }
+        : {}
+    return new Response(bytes.slice(start, end), { status: 206, headers })
   }
   return { fetch, ranges, state }
 }
@@ -466,6 +471,16 @@ describe('zoom levels', () => {
     await expect(left).rejects.toThrow()
     expect((await right)[0]).toBe(at(512, 0, 0))
     expect(ranges.length - before).toBe(8) // 512 rows, 64 a read
+  })
+
+  test('a server that caps each reply is asked for the rest', async () => {
+    const { fetch } = server(big, { cap: 4096 })
+    const source = await open(
+      await openFits('https://h.test/a.fits', fetch),
+      streamed,
+    )
+    const manifest = await source.preparePlane({ z: 0, t: 0 })
+    expect((await samples(source, manifest, 0, 1))[0]).toBe(at(512, 0, 0))
   })
 
   test('a short reply fails its tile, and the next try reads again', async () => {

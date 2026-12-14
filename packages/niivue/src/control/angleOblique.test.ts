@@ -966,6 +966,28 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     expect(push).toHaveBeenCalledTimes(1)
   }))
 
+test('a pen handle ends where the pointer is released', () =>
+  withStubs(() => {
+    const nv = controller('bezier')
+    nv.model.annotation.isClickToPlace = false
+    tile(nv)
+    const at = (p: number[], buttons = 1) => {
+      point = p
+      return makePointerEvent({
+        buttons,
+        clientX: 100 + (p[0] as number),
+        clientY: 100 - (p[1] as number),
+      })
+    }
+    drag(nv, [0, 0, 0], [0, 0, 0])
+    nv._eventListeners.pointerdown?.(at([30, 10, 0]))
+    nv._eventListeners.pointermove?.(at([35, 10, 0]))
+    nv._eventListeners.pointerup?.(at([40, 10, 0], 0))
+    drag(nv, [20, -30, 0], [20, -30, 0])
+    drag(nv, [0, 0, 0], [0, 0, 0])
+    expect(nv.annotations[0]?.shape?.nodes?.[1]?.out).toEqual({ x: 40, y: 10 })
+  }))
+
 test('a pen drag pulls only its own anchor handles; Clear drops a half-placed pen', () =>
   withStubs(() => {
     const nv = controller('bezier')

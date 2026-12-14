@@ -2818,6 +2818,8 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
+      // The release can land past the last pointermove.
+      if (ctrl._isBezierPull) pullBezierHandle(ctrl, evt)
       endEditDrag(ctrl, evt)
       // Finalize shape creation on mouse-up
       if (ctrl.model.annotation.isEnabled && ctrl._annotationShapeStart) {

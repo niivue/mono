@@ -14,21 +14,11 @@ import {
   snapNumberInput,
   stepNumberInput,
 } from './numberInput'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 import { textEditState } from './textEdit'
 
 // Stub font: every glyph advances half an em; cap height is 0.7 em.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([...'Hi0123456789.-e'].map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics('Hi0123456789.-e')
 const STYLE = DEFAULT_NUMBER_INPUT_STYLE
 const SPEC: NumberInputSpec = {
   id: 'n',

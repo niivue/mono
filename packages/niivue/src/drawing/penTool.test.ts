@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { PEN_SHAPE } from '@/NVConstants'
+import { PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 import {
   clampToDimension,
   drawLine,
@@ -11,7 +11,6 @@ import {
   getSliceIndices,
   isSamePoint,
   magicWand3D,
-  PEN_SLICE_TYPE,
   voxelIndex,
 } from './penTool'
 
@@ -116,7 +115,7 @@ describe('3D ball pen and shape fills', () => {
       ...{ x: 5, y: 5, z: 5, penValue: 1, drawBitmap: bmp, dims },
       penSize: 5,
       penShape: PEN_SHAPE.SPHERE,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       pixDims: [3, 1, 1, 2.5],
     })
     expect(bmp[idx(7, 5, 5)]).toBe(1)
@@ -133,7 +132,7 @@ describe('3D ball pen and shape fills', () => {
       const bmp = new Uint8Array(11 ** 3)
       drawShapeFill({
         ...{ shape, a: [5, 5, 5], b, penValue: 2, drawBitmap: bmp, dims },
-        sliceType: PEN_SLICE_TYPE.CORONAL,
+        sliceType: SLICE_TYPE.CORONAL,
         pixDims: [3, 1, 1, 2],
         penOverwrites: true,
       })
@@ -423,7 +422,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     const idx = voxelIndex(5, 3, 2, 10, 10)
     expect(bitmap[idx]).toBe(7)
@@ -440,7 +439,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 3,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // Center should be set
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1)
@@ -464,7 +463,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5, // radius 2.5
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.CIRCLE,
     })
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1) // centre
@@ -485,7 +484,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.RECTANGLE,
     })
     expect(bitmap[voxelIndex(7, 7, 5, 10, 10)]).toBe(1)
@@ -503,7 +502,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     expect(bitmap[voxelIndex(7, 7, 5, 10, 10)]).toBe(1)
   })
@@ -522,7 +521,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 2,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.CIRCLE,
     })
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1)
@@ -547,7 +546,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: false,
     })
     expect(bitmap[idx]).toBe(3) // unchanged
@@ -567,7 +566,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: false,
     })
     expect(bitmap[idx]).toBe(0)
@@ -588,7 +587,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // All voxels along x from 1 to 9 should be set (drawLine doesn't draw ptA itself)
     for (let x = 1; x <= 9; x++) {
@@ -606,7 +605,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // End point should be set
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(2)
@@ -628,7 +627,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // No voxels should be set (Bresenham has zero distance)
     let setCount = 0

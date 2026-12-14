@@ -1,4 +1,5 @@
 import NiiVue, { SHOW_RENDER } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const gl1 = document.getElementById('gl1')
@@ -11,9 +12,6 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 const xrayCheck = document.getElementById('xrayCheck')
 
 // Live demo for https://github.com/niivue/mono/issues/451 (see About).
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 const updateSlab = () => {
   slabSlide.disabled = !slabCheck.checked
   slabLabel.textContent = `${slabSlide.value} mm`
@@ -26,10 +24,6 @@ xrayCheck.onclick = function () {
 }
 radioCheck.onclick = function () {
   nv1.isRadiological = this.checked
-}
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-  webgpuCheck.checked = nv1.backend === 'webgpu'
 }
 aboutBtn.onclick = () => {
   window.alert(
@@ -44,8 +38,10 @@ const nv1 = new NiiVue({
   backgroundColor: [0, 0, 0, 1],
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 webgpuCheck.checked = nv1.backend === 'webgpu'

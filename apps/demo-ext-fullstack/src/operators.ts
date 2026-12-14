@@ -68,7 +68,7 @@ export const NIIMATH_OPERATORS: NiimathOperator[] = [
 ]
 
 /**
- * Append `_processed` before the NIfTI extension. Mirrors the server logic so
+ * Append `_processed` before the NIfTI extension. Shared with the server so
  * the displayed command matches what actually runs.
  *
  * niimath / fslmaths default to writing `.nii.gz` regardless of the requested

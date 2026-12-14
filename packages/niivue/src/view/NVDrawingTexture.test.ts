@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { chunkVolume } from '@/volume/chunking'
+import { DrawingTextureStore } from './NVDrawingStore'
 import {
   drawingBitmapToRGBA,
   drawingBitmapToRGBAInto,
@@ -99,5 +100,76 @@ describe('drawingBoxUpload', () => {
     expect(size).toEqual([2, 2, 1])
     expect(bytes.length).toBe(2 * 2 * 1 * 4)
     expect([bytes[0], bytes[4], bytes[8], bytes[12]]).toEqual([9, 10, 13, 14])
+  })
+})
+
+describe('DrawingTextureStore', () => {
+  test('reuses textures on same-dims writes and frees on mode switch or resize', () => {
+    let nextId = 1
+    const created: number[] = []
+    const written: number[] = []
+    const destroyed: number[] = []
+    const store = new DrawingTextureStore<null, number>({
+      create: () => {
+        const id = nextId++
+        created.push(id)
+        return id
+      },
+      write: (_dev, id) => {
+        written.push(id)
+      },
+      writeBox: () => {},
+      destroy: (_dev, id) => {
+        destroyed.push(id)
+      },
+    })
+
+    expect(store.update(null, rgba, dims)).toBe(true)
+    expect(store.update(null, rgba, dims)).toBe(false)
+    expect(store.update(null, rgba, [2, 2, 2])).toBe(true)
+    expect(destroyed).toEqual([1])
+
+    expect(store.update(null, rgba, dims, plan)).toBe(true)
+    expect(store.texture).toBeNull()
+    expect(store.chunks).toEqual([3, 4])
+    expect(destroyed).toEqual([1, 2])
+
+    expect(store.update(null, rgba, dims, plan, [1])).toBe(false)
+    expect(written).toEqual([1, 4])
+
+    expect(store.destroy(null)).toBe(true)
+    expect(destroyed).toEqual([1, 2, 3, 4])
+    expect(created).toEqual([1, 2, 3, 4])
+  })
+
+  test('a dirty box re-uploads only that box of a single texture', () => {
+    const calls: string[] = []
+    const store = new DrawingTextureStore<null, number>({
+      create: () => {
+        calls.push('create')
+        return 1
+      },
+      write: () => {
+        calls.push('write')
+      },
+      writeBox: (_dev, _id, { origin, size, bytes }) => {
+        calls.push(`box ${origin} ${size} ${bytes.length}`)
+      },
+      destroy: () => {},
+    })
+    const box = {
+      min: [1, 0, 1] as [number, number, number],
+      max: [2, 1, 1] as [number, number, number],
+    }
+    // No texture yet, or one of another size: the box cannot be trusted.
+    expect(store.update(null, rgba, dims, undefined, undefined, box)).toBe(true)
+    expect(store.update(null, rgba, dims, undefined, undefined, box)).toBe(
+      false,
+    )
+    expect(store.update(null, rgba, dims)).toBe(false)
+    expect(calls).toEqual(['create', 'box 1,0,1 2,2,1 16', 'write'])
+    // Chunked: the box is ignored, dirty chunks decide.
+    expect(store.update(null, rgba, dims, plan, undefined, box)).toBe(true)
+    expect(calls.filter((c) => c.startsWith('box'))).toHaveLength(1)
   })
 })

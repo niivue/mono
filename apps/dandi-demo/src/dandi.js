@@ -23,6 +23,7 @@
 // finest level of a gigavoxel store is not. The tile size is aligned to the
 // store's own chunk grid so neighbouring tiles at least share decodes.
 
+import { el, showFallback, urlParamSelect } from '@niivue/demo-kit/ui'
 import NiiVue, {
   createSlideView,
   DRAG_MODE,
@@ -233,12 +234,6 @@ const VIEWS = {
   sagittal: SLICE_TYPE.SAGITTAL,
 }
 
-function el(id) {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node
-}
-
 const els = {
   backendSelect: document.getElementById('backendSelect'),
   aaSelect: document.getElementById('aaSelect'),
@@ -285,12 +280,6 @@ function reloadWith(key, value, replace = false) {
   if (replace) location.replace(url.href)
   else location.href = url.href
 }
-// A toolbar <select> for a page setting held in the URL (copied from
-// examples/urlParamSelect.js; an app cannot import it).
-function urlParamSelect(select, name, value) {
-  select.value = value
-  select.onchange = () => reloadWith(name, select.value)
-}
 urlParamSelect(els.backendSelect, 'backend', backend)
 urlParamSelect(els.aaSelect, 'aa', isAntiAlias ? 'on' : 'off')
 
@@ -331,11 +320,6 @@ function formatValue(value) {
   if (magnitude === 0) return '0'
   if (magnitude < 0.01 || magnitude >= 1e5) return value.toExponential(2)
   return value.toFixed(magnitude < 1 ? 4 : 1)
-}
-
-function showFallback(message) {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
 }
 
 function clearFallback() {
@@ -1004,7 +988,7 @@ async function loadDataset() {
   } catch (err) {
     if (token !== loadToken) return
     console.error(err)
-    showFallback(err instanceof Error ? err.message : String(err))
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
     setBusy(els.volBusy, els.volBusyLabel, '', false)
     setBusy(els.slideBusy, els.slideBusyLabel, '', false)
   }
@@ -1289,5 +1273,5 @@ async function main() {
 
 main().catch((err) => {
   console.error(err)
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

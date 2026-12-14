@@ -11,21 +11,13 @@ import { UIKitButtonOverlay } from './buttonOverlay'
 import type { UIKitOverlayFrame } from './hook'
 import { UIKitLineOverlay } from './lineOverlay'
 import { UIKitRectOverlay } from './rectOverlay'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { HI_METRICS as METRICS } from './testHelpers'
+import type { UIKitFont } from './text/font'
 import { UIKitTextOverlay } from './textOverlay'
 
 // Pointer handling and the press animation never touch the GPU, so the overlay
 // is exercised here headlessly with a stub font (the atlas image is never read)
 // and a hand-driven clock.
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 
 function make() {

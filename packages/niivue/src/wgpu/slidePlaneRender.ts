@@ -1,17 +1,16 @@
-import { colorLutWgsl, rgbWindowWgsl } from '@/slide/colorLutShader'
-import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
 import {
-  DEFAULT_RAW_POOL_BYTES,
-  SlideBudgetRegistration,
-} from '@/slide/slideFuse'
+  colorLutWgsl,
+  labelBlendWgsl,
+  rgbWindowWgsl,
+} from '@/slide/colorLutShader'
+import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
 import {
   cornerQuad,
   type SlidePlaneAnnotation,
   type SlidePlaneTile,
 } from '@/slide/slidePlane'
+import { SlidePlaneBase, syncAbsentColor } from '@/slide/slidePlaneBase'
 import {
-  frameTextureBudget,
-  gatherPlaneTiles,
   planeQuad,
   planeVertices,
   planTextures,
@@ -19,11 +18,6 @@ import {
   tileTexture,
 } from '@/slide/slideTiles'
 import type { GutterAt } from '@/slide/tileGutter'
-import {
-  DEFAULT_TILE_TEXTURE_BYTES,
-  TileTextureCache,
-} from '@/slide/tileTextureCache'
-import { NVRenderer } from '@/view/NVRenderer'
 import { ColorLutTexturesGPU, colorLutLayout } from './colorLut'
 import { alphaPipelineDesc, linearSampler, uniformBuffer } from './pipeline'
 import { TileFuserGPU } from './tileFuse'
@@ -59,6 +53,7 @@ struct U {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
+${labelBlendWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -82,12 +77,9 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
   } else {
     c = textureSample(tileTex, samp, in.uv);
   }
-  if (labelBlend != 0u) {
-    let size = vec2i(textureDimensions(tileTex));
-    let l = textureLoad(labelTex, clamp(vec2i(in.uv * vec2f(size)), vec2i(1), size - 2), 0).rgb;
-    c = vec4f(select(max(c.rgb, l), min(c.rgb + l, vec3f(1.0)), labelBlend == 2u), c.a);
-  }
-  return vec4f(applyColorLut(applyRgbWindow(c.rgb)), c.a);
+  let iSize = vec2i(textureDimensions(tileTex));
+  let rgb = blendLabel(c.rgb, in.uv * vec2f(iSize), iSize, labelBlend);
+  return vec4f(applyColorLut(applyRgbWindow(rgb)), c.a);
 }
 `
 
@@ -112,9 +104,12 @@ interface DrawSlot {
 
 type PlaneTexture = TileTextureGPU & { group?: GPUBindGroup }
 
-export class SlidePlaneRendererGPU extends NVRenderer {
-  /** Sample tiles nearest-neighbour instead of linear (the views set it). */
-  isNearestInterpolation = false
+export class SlidePlaneRendererGPU extends SlidePlaneBase<
+  GPUTexture,
+  PlaneTexture,
+  TileGutterGPU,
+  TileFuserGPU
+> {
   // By lut, RGB window, nearest and labelBlend, made on first use; the plain variant
   // serves identity tables, the absent colour and annotations.
   private readonly _pipelines = new Map<number, GPURenderPipeline>()
@@ -135,38 +130,22 @@ export class SlidePlaneRendererGPU extends NVRenderer {
   private _pass: GPURenderPassEncoder | null = null
   // Buffers replaced during a pass, destroyed once it has been submitted.
   private _retired: GPUBuffer[] = []
-  // One texture + bind group per resident tile, keyed by NVSlide tile key.
-  // Byte-budgeted: tiles that leave the working set are evicted each frame
-  // (evict runs before beginFrame, so nothing referenced by the in-flight
-  // command encoder is ever destroyed).
-  private readonly _textures = new TileTextureCache<PlaneTexture>(
-    DEFAULT_TILE_TEXTURE_BYTES,
-    (entry) => {
-      entry.texture.destroy()
-      entry.labels?.destroy()
-    },
-  )
-  private readonly _gutter = new TileGutterGPU()
-  private readonly _fuser = new TileFuserGPU()
-  private readonly _budget = new SlideBudgetRegistration(
-    this,
-    DEFAULT_RAW_POOL_BYTES,
-  )
-  private readonly _cached: (NVSlideCachedTile | null)[] = []
-  private readonly _ats: GutterAt[] = []
   private readonly _drawn: ((PlaneTexture & { group: GPUBindGroup }) | null)[] =
     []
-  private readonly _at = new WeakMap<SlidePlaneTile, GutterAt>()
-  private readonly _bgColor = new Uint8ClampedArray(4)
   // Annotation overlay (slide-space drawing).
   private _annTexture: GPUTexture | null = null
   private _annGroup: GPUBindGroup | null = null
   private _annVertexBuffer: GPUBuffer | null = null
-  private _annCorners: SlidePlaneAnnotation['corners'] | null = null
-  private _annVersion = -1
   private _luts: ColorLutTexturesGPU | null = null
   private _annW = 0
   private _annH = 0
+
+  constructor() {
+    super(new TileGutterGPU(), new TileFuserGPU(), (entry) => {
+      entry.texture.destroy()
+      entry.labels?.destroy()
+    })
+  }
 
   init(device: GPUDevice, format: GPUTextureFormat, msaaCount: number): void {
     if (this.isReady) return
@@ -264,14 +243,7 @@ export class SlidePlaneRendererGPU extends NVRenderer {
       this._slotsUsed = 0
       for (const buffer of this._retired) buffer.destroy()
       this._retired = []
-      this._textures.evictToBudget(
-        frameTextureBudget(
-          fuses,
-          this._fuser.poolBytes,
-          DEFAULT_RAW_POOL_BYTES,
-        ),
-      )
-      this._textures.beginFrame()
+      this._beginTextureFrame(fuses)
     }
     let slot = this._slots[this._slotsUsed]
     if (!slot) {
@@ -376,9 +348,6 @@ export class SlidePlaneRendererGPU extends NVRenderer {
     slide: NVSlide,
   ): GPUBindGroup | null {
     if (!this._textureBGL) return null
-    const color = slide.backgroundColor
-    if (slot.bg && color.every((c, i) => c === slot.bg?.source[i]))
-      return slot.bg.group
     if (!slot.bg) {
       const texture = device.createTexture({
         size: [1, 1],
@@ -390,9 +359,22 @@ export class SlidePlaneRendererGPU extends NVRenderer {
         group: this._group(device, texture),
         source: new Float64Array(4),
       }
+      syncAbsentColor(
+        slide.backgroundColor,
+        slot.bg.source,
+        this._bgColor,
+        false,
+      )
+    } else if (
+      !syncAbsentColor(
+        slide.backgroundColor,
+        slot.bg.source,
+        this._bgColor,
+        true,
+      )
+    ) {
+      return slot.bg.group
     }
-    slot.bg.source.set(color)
-    this._bgColor.set(color.map((c) => c * 255))
     device.queue.writeTexture(
       { texture: slot.bg.texture },
       this._bgColor,
@@ -418,11 +400,9 @@ export class SlidePlaneRendererGPU extends NVRenderer {
   ): void {
     const plain = this._pipeline(false, false, 0)
     if (!this.isReady || !plain) return
-    this._budget.sync([slide])
-    this._fuser.retainLabelTables([slide])
+    const fuses = this._gatherTiles(slide, tiles)
     const cached = this._cached
     const ats = this._ats
-    const fuses = gatherPlaneTiles(slide, tiles, this._at, cached, ats)
     const slot = this._nextSlot(device, pass, mvpMatrix, fuses)
     if (!slot) return
     // Upload and fuse every tile before drawing any.
@@ -575,18 +555,8 @@ export class SlidePlaneRendererGPU extends NVRenderer {
     pass.draw(4)
   }
 
-  /** Unregister from the slide last drawn; the next draw registers again. */
-  clearBudget(): void {
-    this._budget.clear()
-    // The replaced slide's label tables go too; a new slide re-makes its own.
-    this._fuser.retainLabelTables([])
-  }
-
   destroy(): void {
-    this._budget.clear()
-    this._textures.clear()
-    this._fuser.destroy()
-    this._gutter.destroy()
+    this._destroyBase()
     this._luts?.clear()
     this._luts = null
     for (const slot of this._slots) {
@@ -599,7 +569,6 @@ export class SlidePlaneRendererGPU extends NVRenderer {
     this._annVertexBuffer?.destroy()
     this._annTexture = null
     this._annVertexBuffer = null
-    this._annCorners = null
     this._annGroup = null
     this._slots = []
     this._retired = []
@@ -611,6 +580,5 @@ export class SlidePlaneRendererGPU extends NVRenderer {
     this._textureBGL = null
     this._sampler = null
     this._nearestSampler = null
-    this.isReady = false
   }
 }

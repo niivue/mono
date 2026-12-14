@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls, isWebKit } from './displayControls.js'
 
 const anteriorBtn = document.getElementById('anteriorBtn')
 const antiAliasCheck = document.getElementById('antiAliasCheck')
@@ -48,8 +49,8 @@ function ensureDrawing() {
 penValue.onchange = function () {
   const val = parseInt(this.value, 10)
   // Vector (SVG) mode: draw freehand vector polygons (annotation layer) instead
-  // of painting the raster, and enable the SVG export. Mirrors the slide demos'
-  // "Vector (SVG)" tool.
+  // of painting the raster, and enable the SVG export. Mirrors
+  // demo-ext-tile's "Vector outline (SVG)" tool.
   const vector = val === 10
   nv1.annotationIsEnabled = vector
   svgBtn.disabled = !vector
@@ -157,14 +158,6 @@ loadFile.onchange = async function () {
   this.value = ''
 }
 
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
 antiAliasCheck.onchange = async () => {
   await nv1.reinitializeView({ isAntiAlias: antiAliasCheck.checked })
 }
@@ -214,18 +207,14 @@ rimCheck.onchange = function () {
   nv1.drawRimOpacity = this.checked ? 1 : -1
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it defaults off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
 antiAliasCheck.checked = !isWebKit
 const nv1 = new NiiVue({ isAntiAlias: antiAliasCheck.checked })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
+})
 nv1.addEventListener('clickToSegment', (e) => {
   const d = e.detail
   report(

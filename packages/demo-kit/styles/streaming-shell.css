@@ -1,0 +1,60 @@
+/* Rules shared verbatim by the dark streaming-HUD pages. Each page imports this
+   first in its inline style block and defines the colour variables. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+header input[type="checkbox"] {
+  margin: 0 3px 0 0;
+}
+
+.hud .title {
+  color: var(--text);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.hud .key {
+  color: var(--muted);
+}
+
+.hud .ok {
+  color: var(--green);
+}
+
+.hud .warn {
+  color: var(--amber);
+}
+
+.hud .bad {
+  color: var(--red);
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #101412;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.fallback[aria-hidden="false"] {
+  display: flex;
+}

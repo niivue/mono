@@ -304,18 +304,21 @@ const deleteState = (model) => {
 const TJS_TYPED_MAX = 1024
 const TJS_ARRAY_MAX = 4096
 // `full` (trait sync, not events) keeps long arrays: an app's customData
-// is the user's own value, not a payload to trim.
-const toJsonSafe = (v, seen, full = false) => {
+// is the user's own value, not a payload to trim. `response` (command
+// results) ships large binary as base64 instead of dropping it.
+const toJsonSafe = (v, seen, full = false, response = false) => {
   if (v == null) return v
   const t = typeof v
   if (t === "function" || t === "symbol" || t === "undefined") return null
   if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
   if (ArrayBuffer.isView(v)) {
-    return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null
+    if (full || v.length <= TJS_TYPED_MAX) return Array.from(v)
+    return response ? toBinaryPayload(v) : null
   }
+  if (response && v instanceof ArrayBuffer) return toBinaryPayload(v)
   if (t !== "object") return v
   // DOM events keep their fields in prototype getters, which Object.keys skips.
-  if (typeof Event === "function" && v instanceof Event) {
+  if (!response && typeof Event === "function" && v instanceof Event) {
     const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v
     return { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType }
   }
@@ -324,10 +327,10 @@ const toJsonSafe = (v, seen, full = false) => {
   seen.add(v)
   if (Array.isArray(v)) {
     if (!full && v.length > TJS_ARRAY_MAX) return null
-    return v.map((x) => toJsonSafe(x, seen, full))
+    return v.map((x) => toJsonSafe(x, seen, full, response))
   }
   const out = {}
-  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full)
+  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full, response)
   return out
 }
 
@@ -359,28 +362,6 @@ const toBinaryPayload = (v) => {
     byteLength: bytes.byteLength,
     dtype: v.constructor && v.constructor.name ? v.constructor.name : "ArrayBuffer",
   }
-}
-const toResponseSafe = (v, seen) => {
-  if (v == null) return v
-  const t = typeof v
-  if (t === "function" || t === "symbol" || t === "undefined") return null
-  if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
-  if (ArrayBuffer.isView(v)) {
-    const length = typeof v.length === "number" ? v.length : Number.POSITIVE_INFINITY
-    return length <= TJS_TYPED_MAX ? Array.from(v) : toBinaryPayload(v)
-  }
-  if (v instanceof ArrayBuffer) return toBinaryPayload(v)
-  if (t !== "object") return v
-  seen ??= new WeakSet()
-  if (seen.has(v)) return null
-  seen.add(v)
-  if (Array.isArray(v)) {
-    if (v.length > TJS_ARRAY_MAX) return null
-    return v.map((x) => toResponseSafe(x, seen))
-  }
-  const out = {}
-  for (const k of Object.keys(v)) out[k] = toResponseSafe(v[k], seen)
-  return out
 }
 
 // `initialize` runs once per Python widget instance. This is the
@@ -513,13 +494,15 @@ async function initialize({ model }) {
     }
     // Buffer ingress: wrap bytes into a File and dispatch via NiiVue's
     // URL/File loader so the existing extension-based reader path runs.
-    if (msg.cmd === "__add_volume_from_bytes") {
+    const bytesLoader = msg.cmd === "__add_volume_from_bytes" ? ["volume.nii", "loadVolumes"]
+      : msg.cmd === "__add_mesh_from_bytes" ? ["mesh.mz3", "loadMeshes"] : null
+    if (bytesLoader) {
       const args = coerceCommandArgs(msg.args)
-      const name = args[0] || "volume.nii"
+      const name = args[0] || bytesLoader[0]
       const options = args[1] || {}
       try {
         if (!buffers || !buffers[0]) {
-          const errMsg = "no buffer attached to add_volume_from_bytes"
+          const errMsg = "no buffer attached to " + msg.cmd.slice(2)
           console.error("[ipyniivue]", errMsg)
           sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
           if (reqId !== null) respond(false, errMsg)
@@ -531,34 +514,10 @@ async function initialize({ model }) {
         const dv = buffers[0]
         const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv
         const file = new File([ab], name)
-        await state.nv.loadVolumes([Object.assign({}, options, { url: file, name: name })])
+        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])
         if (reqId !== null) respond(true, null)
       } catch (err) {
-        console.error("[ipyniivue] __add_volume_from_bytes threw:", err)
-        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })
-        if (reqId !== null) respond(false, err)
-      }
-      return
-    }
-    if (msg.cmd === "__add_mesh_from_bytes") {
-      const args = coerceCommandArgs(msg.args)
-      const name = args[0] || "mesh.mz3"
-      const options = args[1] || {}
-      try {
-        if (!buffers || !buffers[0]) {
-          const errMsg = "no buffer attached to add_mesh_from_bytes"
-          console.error("[ipyniivue]", errMsg)
-          sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
-          if (reqId !== null) respond(false, errMsg)
-          return
-        }
-        const dv = buffers[0]
-        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv
-        const file = new File([ab], name)
-        await state.nv.loadMeshes([Object.assign({}, options, { url: file, name: name })])
-        if (reqId !== null) respond(true, null)
-      } catch (err) {
-        console.error("[ipyniivue] __add_mesh_from_bytes threw:", err)
+        console.error("[ipyniivue] " + msg.cmd + " threw:", err)
         sendToPython({ kind: "error", source: msg.cmd, message: String(err) })
         if (reqId !== null) respond(false, err)
       }
@@ -616,7 +575,7 @@ async function initialize({ model }) {
       syncReadOnlyProperties()
       if (reqId !== null) {
         let safe = null
-        try { safe = toResponseSafe(result ?? null) } catch {}
+        try { safe = toJsonSafe(result ?? null, undefined, false, true) } catch {}
         respond(true, safe)
       }
     }

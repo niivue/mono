@@ -9,7 +9,7 @@
 
 // biome-ignore-all lint/performance/noBarrelFile: package entry point
 export type { UIKitCanvasHostOptions } from './canvasHost'
-export { UIKitCanvasHost } from './canvasHost'
+export { clientToCanvas, UIKitCanvasHost } from './canvasHost'
 export type {
   UIKitControlsOptions,
   UIKitHost,

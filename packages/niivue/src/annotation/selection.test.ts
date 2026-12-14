@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import type { PolygonWithHoles, VectorAnnotation } from '@/NVTypes'
+import type { PolygonWithHoles } from '@/NVTypes'
+import { makeAnnotation } from '@/testing/annotationFixtures'
 import {
   boundsCorners,
   getAnnotationSelection,
@@ -15,12 +16,9 @@ import { generateShape } from './shapes'
 // ---------------------------------------------------------------------------
 describe('getAnnotationSelection', () => {
   test('selects a polygon-only annotation without resize handles', () => {
-    const annotation = {
+    const annotation = makeAnnotation({
       id: 'freehand',
-      label: 1,
       group: 'measurements',
-      sliceType: 0,
-      slicePosition: 0,
       polygons: [
         {
           outer: [
@@ -31,12 +29,7 @@ describe('getAnnotationSelection', () => {
           holes: [],
         },
       ],
-      style: {
-        fillColor: [1, 0, 0, 0.3],
-        strokeColor: [1, 0, 0, 1],
-        strokeWidth: 2,
-      },
-    } as VectorAnnotation
+    })
 
     expect(getAnnotationSelection(annotation)).toEqual({
       annotationId: annotation.id,

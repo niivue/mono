@@ -5,6 +5,11 @@ import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type NiiVueGPU from '@/NVControlBase'
 import type { VectorAnnotation } from '@/NVTypes'
+import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import {
   crosshairPanThresholdCssPx,
@@ -449,53 +454,23 @@ describe('a drag measurement through the real commit', () => {
     })
     expect(ann?.stats?.length).toBeCloseTo(0.2, 6)
     if (!nv) throw new Error('no controller')
+    const ctrl = nv
     // The end handle drags through the same shape rule as the drag.
-    nv.canvas = {
-      width: 100,
-      height: 100,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
-    ;(nv.view as unknown as { hitTest: () => unknown }).hitTest = () => ({
+    ctrl.canvas = makePointerCanvas(100, 100)
+    ;(ctrl.view as unknown as { hitTest: () => unknown }).hitTest = () => ({
       tileIndex: 0,
       isRender: false,
       sliceType: 0,
     })
-    nv.model.annotation.isHandleGrab = true
-    const g = globalThis as { window?: unknown }
-    const prior = g.window
-    g.window = {
-      devicePixelRatio: 1,
-      addEventListener() {},
-      removeEventListener() {},
-    }
-    initInteraction(nv)
-    const at = (x: number) =>
-      ({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX: x,
-        clientY: 10,
-        shiftKey: false,
-        preventDefault() {},
-      }) as never
-    nv._eventListeners.pointerdown?.(at(20))
-    nv._eventListeners.pointermove?.(at(21))
-    nv._eventListeners.pointerup?.(at(21))
-    g.window = prior
-    expect(nv.annotations[0]?.stats?.length).toBeCloseTo(0.22, 6)
+    ctrl.model.annotation.isHandleGrab = true
+    withMockWindow(() => {
+      initInteraction(ctrl)
+      const at = (clientX: number) => makePointerEvent({ clientX, clientY: 10 })
+      ctrl._eventListeners.pointerdown?.(at(20))
+      ctrl._eventListeners.pointermove?.(at(21))
+      ctrl._eventListeners.pointerup?.(at(21))
+    })
+    expect(ctrl.annotations[0]?.stats?.length).toBeCloseTo(0.22, 6)
   })
 
   test('a drag on a 60 degree tilted slice keeps its world length', () => {

@@ -17,23 +17,12 @@ import { test } from './sharedPage'
 // keeps the spec independent of the Git-LFS sample volumes.
 const setup = `
   const { default: NiiVue } = await import('/src/index.ts')
-  const c = document.createElement('canvas')
-  c.width = 400; c.height = 400
-  c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:400px'
-  document.body.appendChild(c)
+  const { c, ev } = window.__e2eHelpers.pointerRig(400, 400)
   const nv = new NiiVue({ backend: 'webgl2' })
   await nv.attachToCanvas(c)
   nv.annotationIsEnabled = true
-
-  c.setPointerCapture = () => {}
-  c.releasePointerCapture = () => {}
-  const cancel = () => c.dispatchEvent(new PointerEvent('pointercancel', {
-    pointerId: 1, bubbles: true, cancelable: true, pointerType: 'mouse',
-  }))
-  const release = () => c.dispatchEvent(new PointerEvent('pointerup', {
-    pointerId: 1, bubbles: true, cancelable: true, pointerType: 'mouse',
-    clientX: 200, clientY: 200, button: 0,
-  }))
+  const cancel = () => ev('pointercancel')
+  const release = () => ev('pointerup', 200, 200, { button: 0 })
   // Stand in for the exploded-block pick that normally fills these.
   const beginStroke = (pts) => {
     nv._annotation3DActive = true

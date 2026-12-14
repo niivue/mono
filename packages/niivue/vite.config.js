@@ -10,15 +10,12 @@ const repoRoot = resolve(root, '../..')
 const src = (path) => resolve(root, 'src', path)
 
 // The demo apps .github/build-pages.sh publishes beside the examples.
-const SITE_APPS = [
-  'dandi-demo',
-  'demo-nv-web-component',
-  'demo-ext-drawing',
-  'demo-ext-image-processing',
-  'demo-ext-save-html',
-  'demo-ext-tile',
-  'demo-uikit',
-]
+const SITE_APPS = readFileSync(
+  resolve(repoRoot, '.github/pages/apps.txt'),
+  'utf8',
+)
+  .split(/\s+/)
+  .filter(Boolean)
 const appDir = (name) => resolve(repoRoot, 'apps', name)
 // Vite's /@fs URLs need forward slashes and a leading slash. On Windows
 // resolve() returns "H:\..." (backslashes, no leading slash), which 404s.
@@ -214,11 +211,16 @@ export default defineConfig({
       },
     ],
   },
-  // dcm2niix's WASM worker breaks when prebundled (the slides example reads
-  // DICOM through it).
+  // dcm2niix's WASM worker breaks when prebundled (the demo-ext-tile pages
+  // served here read DICOM through it).
   optimizeDeps: {
     exclude: ['@niivue/dcm2niix'],
   },
+  // The e2e server (port 5273) gets its own dependency cache: sharing one
+  // breaks a running 8080 server with 504 "Outdated Optimize Dep".
+  cacheDir: process.argv.includes('5273')
+    ? 'node_modules/.vite-5273'
+    : 'node_modules/.vite',
   server: {
     port: 8080,
   },

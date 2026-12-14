@@ -14,6 +14,10 @@
     "apps/demo-ext-tile": {
       "entry": ["scripts/*.ts", "bench/fetch.mjs"]
     },
+    // demo-kit: only by a CSS @import in the page.
+    "apps/demo-ext-drawing": { "ignoreDependencies": ["@niivue/demo-kit"] },
+    "apps/demo-ext-image-processing": { "ignoreDependencies": ["@niivue/demo-kit"] },
+    "apps/demo-ext-save-html": { "ignoreDependencies": ["@niivue/demo-kit"] },
     "apps/docs": {
       // Demo.astro loads the demos by name through import.meta.glob; Starlight
       // loads routeData.ts from its `routeMiddleware` path; the guides in
@@ -72,11 +76,8 @@
         "e2e/coverageGlobalSetup.ts",
         "examples/vox.worker.js",
         "scripts/check-blend-wgsl.mjs",
-        "scripts/fetch-dicom-wsi.ts",
-        "scripts/fetch-openslide-dicom.ts",
         "bench/build-report.ts",
         "bench/compare-bench.ts",
-        "benchmarks/diff-runs.mjs",
         "benchmarks/pen-bench.ts"
       ],
       // The trailing ! marks production patterns; test exclusions apply only there.

@@ -22,9 +22,10 @@ import {
   levelTileHeight,
   levelTileWidth,
   MAX_VISIBLE_TILES,
+  makeVisibleTile,
   tileSpan,
 } from './slideLod'
-import type { SlidePlaneTile, Vec3 } from './slidePlane'
+import { applyPixelToWorld, type SlidePlaneTile } from './slidePlane'
 import { MAX_SLIDE_GRID } from './slideSource'
 import {
   EDGE_ALL,
@@ -395,23 +396,23 @@ export function placedTiles(
       kept++
     }
     const tile = level.tiles[p.tile] as NVSlideTileManifest
-    const baseX = p.dx * dsX
-    const baseY = p.dy * dsY
-    const baseHeight = p.sh * dsY
-    tiles.push({
-      slide,
-      level,
-      tile,
-      key: slide.tileKey(level, tile),
-      screenX: (baseX - viewLeft) * screenScale,
-      screenY: flipY
-        ? (viewBottom - (baseY + baseHeight)) * screenScale
-        : (baseY - viewTop) * screenScale,
-      screenWidth: p.sw * dsX * screenScale,
-      screenHeight: baseHeight * screenScale,
-      flipY,
-      src: { x: p.sx, y: p.sy, w: p.sw, h: p.sh },
-    })
+    tiles.push(
+      makeVisibleTile(
+        slide,
+        level,
+        tile,
+        p.dx * dsX,
+        p.dy * dsY,
+        p.sw * dsX,
+        p.sh * dsY,
+        viewLeft,
+        viewTop,
+        viewBottom,
+        screenScale,
+        flipY,
+        { x: p.sx, y: p.sy, w: p.sw, h: p.sh },
+      ),
+    )
   })
   return tiles
 }
@@ -429,12 +430,6 @@ export function placedPlaneTiles(
   // From the slide, as placedTiles (tileSpan) does.
   const dsX = slide.manifest.width / placement.width
   const dsY = slide.manifest.height / placement.height
-  const m = pixelToWorld
-  const apply = (px: number, py: number): Vec3 => [
-    (m[0] as number) * px + (m[4] as number) * py + (m[12] as number),
-    (m[1] as number) * px + (m[5] as number) * py + (m[13] as number),
-    (m[2] as number) * px + (m[6] as number) * py + (m[14] as number),
-  ]
   return index.placement.pieces.map((p) => {
     const tile = level.tiles[p.tile] as NVSlideTileManifest
     const x0 = p.dx * dsX
@@ -450,7 +445,12 @@ export function placedPlaneTiles(
       width: tile.width,
       height: tile.height,
       src: { x: p.sx, y: p.sy, w: p.sw, h: p.sh },
-      corners: [apply(x0, y0), apply(x1, y0), apply(x0, y1), apply(x1, y1)],
+      corners: [
+        applyPixelToWorld(pixelToWorld, x0, y0),
+        applyPixelToWorld(pixelToWorld, x1, y0),
+        applyPixelToWorld(pixelToWorld, x0, y1),
+        applyPixelToWorld(pixelToWorld, x1, y1),
+      ],
     }
   })
 }

@@ -537,6 +537,85 @@ export function graphTotalWidth(
   return Math.max(GRAPH_MIN_WIDTH, Math.min(GRAPH_MAX_WIDTH, raw))
 }
 
+/** Shared Y-axis tick range computation (ticks + padded bounds + label precision). */
+function computeYAxisTicks(
+  mn: number,
+  mx: number,
+): {
+  yMin: number
+  yMax: number
+  spacing: number
+  ticMin: number
+  digits: number
+} {
+  const [spacing, ticMin] = calculateTickSpacing(mn, mx)
+  return {
+    yMin: Math.min(ticMin, mn),
+    yMax: Math.max(Math.ceil(mx / spacing) * spacing, mx),
+    spacing,
+    ticMin,
+    digits: Math.max(0, -1 * Math.floor(Math.log(spacing) / Math.log(10))),
+  }
+}
+
+/** Shared panel and plot-box geometry for signal and 4D-frame graph modes. */
+function computeBaseGraphLayout(
+  data: GraphData,
+  yRange: [number, number],
+  canvasWidth: number,
+  canvasHeight: number,
+  colorbarHeight: number,
+  dpr: number,
+  totalWidthOverride?: number,
+): {
+  x: number
+  width: number
+  height: number
+  plotLTWH: [number, number, number, number]
+  fontScale: number
+  fontSize: number
+  dpr: number
+} | null {
+  const totalWidth =
+    totalWidthOverride ?? graphTotalWidth(data, canvasWidth, canvasHeight)
+  const height = canvasHeight - colorbarHeight
+  const x = canvasWidth - totalWidth
+  const fontScale = GRAPH_FONT_SCALE
+  const fontSize = estimateFontSize(canvasWidth, canvasHeight) * fontScale
+  const { yMax, spacing, ticMin, digits } = computeYAxisTicks(
+    yRange[0],
+    yRange[1],
+  )
+  let maxTextWid = 0
+  if (fontSize > 0) {
+    let lineH = ticMin
+    while (lineH <= yMax) {
+      maxTextWid = Math.max(
+        maxTextWid,
+        lineH.toFixed(digits).length * fontSize * FONT_XADV,
+      )
+      lineH += spacing
+    }
+    maxTextWid += fontSize * 0.3 // padding for glyph width estimation error
+  }
+  const outerMargin = fontSize * GRAPH_OUTER_MARGIN_EM
+  const yGap = fontSize * GRAPH_Y_GAP_EM
+  const plotLeft = x + outerMargin + yGap + maxTextWid + yGap
+  const plotTop = fontSize * GRAPH_TOP_EM
+  const plotWidth = totalWidth - (plotLeft - x) - fontSize * GRAPH_RIGHT_EM
+  const plotHeight = height - fontSize * (GRAPH_TOP_EM + GRAPH_BOTTOM_EM)
+  if (plotWidth < 20 || plotHeight < 20) return null
+  return {
+    x,
+    width: totalWidth,
+    height,
+    plotLTWH: [plotLeft, plotTop, plotWidth, plotHeight],
+    fontScale,
+    fontSize,
+    dpr,
+  }
+}
+
 /** Layout for multi-series signal mode (real x-axis, windowed y-range). */
 function computeSignalGraphLayout(
   data: GraphData,
@@ -548,48 +627,25 @@ function computeSignalGraphLayout(
 ): GraphLayout | null {
   const nPts = signalPointCount(data)
   if (nPts < 2) return null
-  const totalWidth =
-    totalWidthOverride ?? graphTotalWidth(data, canvasWidth, canvasHeight)
-  const height = canvasHeight - colorbarHeight
-  const x = canvasWidth - totalWidth
-  const baseFontSize = estimateFontSize(canvasWidth, canvasHeight)
-  const fontScale = GRAPH_FONT_SCALE
-  const fontSize = baseFontSize * fontScale
   const [xMin, xMax] = signalXDomain(data)
-  let [mn, mx] = signalYRange(data, xMin, xMax)
-  const [spacing, ticMin] = calculateTickSpacing(mn, mx)
-  mn = Math.min(ticMin, mn)
-  mx = Math.max(Math.ceil(mx / spacing) * spacing, mx)
-  const digits = Math.max(0, -1 * Math.floor(Math.log(spacing) / Math.log(10)))
-  let maxTextWid = 0
-  if (fontSize > 0) {
-    let lineH = ticMin
-    while (lineH <= mx) {
-      const str = lineH.toFixed(digits)
-      maxTextWid = Math.max(maxTextWid, str.length * fontSize * FONT_XADV)
-      lineH += spacing
-    }
-    maxTextWid += fontSize * 0.3
-  }
-  const outerMargin = fontSize * GRAPH_OUTER_MARGIN_EM
-  const yGap = fontSize * GRAPH_Y_GAP_EM
-  const plotLeft = x + outerMargin + yGap + maxTextWid + yGap
-  const plotTop = fontSize * GRAPH_TOP_EM
-  const plotWidth = totalWidth - (plotLeft - x) - fontSize * GRAPH_RIGHT_EM
-  const plotHeight = height - fontSize * (GRAPH_TOP_EM + GRAPH_BOTTOM_EM)
-  if (plotWidth < 20 || plotHeight < 20) return null
+  const base = computeBaseGraphLayout(
+    data,
+    signalYRange(data, xMin, xMax),
+    canvasWidth,
+    canvasHeight,
+    colorbarHeight,
+    dpr,
+    totalWidthOverride,
+  )
+  if (!base) return null
+  const [plotLeft, plotTop, plotWidth, plotHeight] = base.plotLTWH
+  const { fontSize } = base
   return {
-    x,
+    ...base,
     y: 0,
-    width: totalWidth,
-    height,
-    plotLTWH: [plotLeft, plotTop, plotWidth, plotHeight],
     nFrames: nPts,
     hasDeferred: false,
     isSignal: true,
-    fontScale,
-    fontSize,
-    dpr,
     // Show the buttons whenever they (left-aligned, ~8.2em span) plus the axis
     // title fit in the plot; the title is then shifted right to clear them (see
     // buildSignalGraphElements). This keeps the controls visible on typical
@@ -654,50 +710,22 @@ export function computeGraphLayout(
     )
   }
   if (data.lines.length === 0 || data.lines[0].length < 2) return null
-  const totalWidth =
-    totalWidthOverride ?? graphTotalWidth(data, canvasWidth, canvasHeight)
-  const availableHeight = canvasHeight - colorbarHeight
-  const x = canvasWidth - totalWidth
-  const y = 0
-  const height = availableHeight
-  const baseFontSize = estimateFontSize(canvasWidth, canvasHeight)
-  const fontScale = GRAPH_FONT_SCALE
-  const fontSize = baseFontSize * fontScale
-  // Calculate Y-axis label width (must match buildGraphElements tick range)
-  let [mn, mx] = dataMinMax(data)
-  const [spacing, ticMin] = calculateTickSpacing(mn, mx)
-  mn = Math.min(ticMin, mn)
-  mx = Math.max(Math.ceil(mx / spacing) * spacing, mx)
-  const digits = Math.max(0, -1 * Math.floor(Math.log(spacing) / Math.log(10)))
-  let maxTextWid = 0
-  if (fontSize > 0) {
-    let lineH = ticMin
-    while (lineH <= mx) {
-      const str = lineH.toFixed(digits)
-      maxTextWid = Math.max(maxTextWid, str.length * fontSize * FONT_XADV)
-      lineH += spacing
-    }
-    maxTextWid += fontSize * 0.3 // padding for glyph width estimation error
-  }
-  const outerMargin = fontSize * GRAPH_OUTER_MARGIN_EM
-  const yGap = fontSize * GRAPH_Y_GAP_EM
-  const plotLeft = x + outerMargin + yGap + maxTextWid + yGap
-  const plotTop = y + fontSize * GRAPH_TOP_EM
-  const plotWidth = totalWidth - (plotLeft - x) - fontSize * GRAPH_RIGHT_EM
-  const plotHeight = height - fontSize * (GRAPH_TOP_EM + GRAPH_BOTTOM_EM)
-  if (plotWidth < 20 || plotHeight < 20) return null
+  const base = computeBaseGraphLayout(
+    data,
+    dataMinMax(data),
+    canvasWidth,
+    canvasHeight,
+    colorbarHeight,
+    dpr,
+    totalWidthOverride,
+  )
+  if (!base) return null
   return {
-    x,
-    y,
-    width: totalWidth,
-    height,
-    plotLTWH: [plotLeft, plotTop, plotWidth, plotHeight],
+    ...base,
+    y: 0,
     nFrames: data.lines[0].length,
     hasDeferred: data.nTotalFrame4D > data.lines[0].length,
     isSignal: false,
-    fontScale,
-    fontSize,
-    dpr,
   }
 }
 
@@ -757,20 +785,17 @@ function normalizeData(data: GraphData): number[][] {
   return data.lines.map((line) => line.map((v) => (v - mn) / range))
 }
 
-/**
- * Build rendering data for the multi-series signal graph: backing, axes,
- * per-series colored lines, an optional legend, and the x-axis label.
- */
-function buildSignalGraphElements(
+/** Shared backing panel, plot background, and horizontal Y-grid/labels. */
+function initGraphChrome(
   data: GraphData,
   layout: GraphLayout,
+  yRange: [number, number],
   buildText: BuildTextFn,
   buildLine: BuildLineFn,
   canvasBackColor: number[],
-): { labels: GlyphBatch[]; lines: LineData[] } {
+) {
   const labels: GlyphBatch[] = []
   const lineSegments: LineData[] = []
-  const series = data.series ?? []
   const backingColor = computeBackingColor(canvasBackColor)
   const fontColor = computeFontColor(backingColor)
   const gridColor: number[] = [
@@ -783,25 +808,17 @@ function buildSignalGraphElements(
   const noBack = [0, 0, 0, 0]
   const fntScale = layout.fontScale
   const fontSize = layout.fontSize
-  // Relative line-width multiplier (data lines only; grid stays at the default).
-  const lineWidthMul = data.graphConfig.lineWidth ?? 1
-  const lineAlpha = data.graphConfig.lineAlpha ?? 1
   const lineThick = Math.max(
     1,
-    Math.ceil(LINE_THICKNESS * layout.dpr * lineWidthMul),
+    Math.ceil(LINE_THICKNESS * layout.dpr * (data.graphConfig.lineWidth ?? 1)),
   )
   const gridThick = Math.ceil(LINE_THICKNESS * layout.dpr * 0.5)
   const outerMargin = fontSize * GRAPH_OUTER_MARGIN_EM
   const plotBottom = pT + pH
-
-  const axis = data.xAxis
-  const reversed = axis?.reversed ?? false
-  const [xMin, xMax] = signalXDomain(data)
-  let [yMin, yMax] = signalYRange(data, xMin, xMax)
-  const [spacing, ticMin] = calculateTickSpacing(yMin, yMax)
-  const digits = Math.max(0, -1 * Math.floor(Math.log(spacing) / Math.log(10)))
-  yMin = Math.min(ticMin, yMin)
-  yMax = Math.max(Math.ceil(yMax / spacing) * spacing, yMax)
+  const { yMin, yMax, spacing, ticMin, digits } = computeYAxisTicks(
+    yRange[0],
+    yRange[1],
+  )
   const scaleH = pH / (yMax - yMin)
 
   // 1) Backing rectangle
@@ -825,7 +842,6 @@ function buildSignalGraphElements(
     backRect: [pL, pT, pW, pH],
     backRadius: 0,
   })
-
   // 3) Horizontal grid + Y labels
   let lineH = ticMin
   while (lineH <= yMax) {
@@ -847,6 +863,71 @@ function buildSignalGraphElements(
     }
     lineH += spacing
   }
+  return {
+    labels,
+    lineSegments,
+    backingColor,
+    fontColor,
+    gridColor,
+    pL,
+    pT,
+    pW,
+    pH,
+    noBack,
+    fntScale,
+    fontSize,
+    lineThick,
+    gridThick,
+    outerMargin,
+    plotBottom,
+    yMin,
+    yMax,
+    scaleH,
+  }
+}
+
+/**
+ * Build rendering data for the multi-series signal graph: backing, axes,
+ * per-series colored lines, an optional legend, and the x-axis label.
+ */
+function buildSignalGraphElements(
+  data: GraphData,
+  layout: GraphLayout,
+  buildText: BuildTextFn,
+  buildLine: BuildLineFn,
+  canvasBackColor: number[],
+): { labels: GlyphBatch[]; lines: LineData[] } {
+  const series = data.series ?? []
+  const axis = data.xAxis
+  const reversed = axis?.reversed ?? false
+  const [xMin, xMax] = signalXDomain(data)
+  const lineAlpha = data.graphConfig.lineAlpha ?? 1
+  const {
+    labels,
+    lineSegments,
+    backingColor,
+    fontColor,
+    gridColor,
+    pL,
+    pT,
+    pW,
+    pH,
+    noBack,
+    fntScale,
+    fontSize,
+    lineThick,
+    gridThick,
+    plotBottom,
+    yMin,
+    scaleH,
+  } = initGraphChrome(
+    data,
+    layout,
+    signalYRange(data, xMin, xMax),
+    buildText,
+    buildLine,
+    canvasBackColor,
+  )
 
   // 4) Vertical grid + X labels (real-valued axis, honoring reversed)
   const [xSpacing, xTicMin] = calculateTickSpacing(xMin, xMax)
@@ -1209,92 +1290,39 @@ export function buildGraphElements(
       canvasBackColor,
     )
   }
-  const labels: GlyphBatch[] = []
-  const lineSegments: LineData[] = []
-  const backingColor = computeBackingColor(canvasBackColor)
-  const fontColor = computeFontColor(backingColor)
-  // Grid lines: same color as backing
-  const gridColor: number[] = [
-    backingColor[0],
-    backingColor[1],
-    backingColor[2],
-    1,
-  ]
+  const plotLines = normalizeData(data)
+  const {
+    labels,
+    lineSegments,
+    fontColor,
+    gridColor,
+    pL,
+    pT,
+    pW,
+    noBack,
+    fntScale,
+    fontSize,
+    lineThick,
+    gridThick,
+    outerMargin,
+    plotBottom,
+    yMin: mn,
+    scaleH,
+  } = initGraphChrome(
+    data,
+    layout,
+    dataMinMax(data),
+    buildText,
+    buildLine,
+    canvasBackColor,
+  )
   const thinGridColor: number[] = [
     gridColor[0],
     gridColor[1],
     gridColor[2],
     0.5,
   ]
-  const [pL, pT, pW, pH] = layout.plotLTWH
-  const noBack = [0, 0, 0, 0]
-  const fntScale = layout.fontScale
-  const fontSize = layout.fontSize
-  const lineThick = Math.max(
-    1,
-    Math.ceil(LINE_THICKNESS * layout.dpr * (data.graphConfig.lineWidth ?? 1)),
-  )
-  const gridThick = Math.ceil(LINE_THICKNESS * layout.dpr * 0.5)
-
-  const outerMargin = fontSize * GRAPH_OUTER_MARGIN_EM
-
-  // 1) Backing rectangle with rounded corners
-  labels.push({
-    data: new Float32Array(0),
-    count: 0,
-    backColor: backingColor,
-    backRect: [
-      layout.x + outerMargin,
-      layout.y + outerMargin,
-      layout.width - outerMargin * 2,
-      layout.height - outerMargin * 2,
-    ],
-    backRadius: 8,
-  })
-
-  // 2) Plot background (canvas back color)
-  labels.push({
-    data: new Float32Array(0),
-    count: 0,
-    backColor: [...canvasBackColor, 1],
-    backRect: [pL, pT, pW, pH],
-    backRadius: 0,
-  })
-
-  // 3) Compute value range and ticks
-  const plotLines = normalizeData(data)
-  let [mn, mx] = dataMinMax(data)
-  const [spacing, ticMin] = calculateTickSpacing(mn, mx)
-  const digits = Math.max(0, -1 * Math.floor(Math.log(spacing) / Math.log(10)))
-  mn = Math.min(ticMin, mn)
-  mx = Math.max(Math.ceil(mx / spacing) * spacing, mx)
-  const rangeH = mx - mn
-  const scaleH = pH / rangeH
   const scaleW = pW / (plotLines[0].length - 1)
-  const plotBottom = pT + pH
-
-  // 4) Horizontal grid lines + Y-axis labels
-  let lineH = ticMin
-  while (lineH <= mx) {
-    const y = plotBottom - (lineH - mn) * scaleH
-    if (y >= pT - 1 && y <= plotBottom + 1) {
-      lineSegments.push(buildLine(pL, y, pL + pW, y, gridThick, gridColor))
-      const str = lineH.toFixed(digits)
-      const textBatch = buildText(
-        str,
-        pL - fontSize * GRAPH_Y_GAP_EM,
-        y,
-        fntScale,
-        fontColor,
-        1,
-        0.5,
-        noBack,
-      )
-      textBatch.backRect = []
-      labels.push(textBatch)
-    }
-    lineH += spacing
-  }
 
   // 5) Vertical grid lines + X-axis labels
   let stride = 1

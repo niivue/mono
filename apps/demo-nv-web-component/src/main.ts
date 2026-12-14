@@ -48,17 +48,9 @@ function log(message: string): void {
   console.info(message)
 }
 
+// The menu's values are DRAG_MODE names.
 function selectedDragMode(): number {
-  switch (dragModeSelect.value) {
-    case 'pan':
-      return DRAG_MODE.pan
-    case 'contrast':
-      return DRAG_MODE.contrast
-    case 'none':
-      return DRAG_MODE.none
-    default:
-      return DRAG_MODE.crosshair
-  }
+  return DRAG_MODE[dragModeSelect.value as keyof typeof DRAG_MODE]
 }
 
 async function applyViewerSettings(): Promise<void> {
@@ -173,36 +165,18 @@ loadSceneBtn.onclick = async () => {
   }
 }
 
-colormapSelect.onchange = () => {
-  applySettings().catch((error: unknown) => {
-    console.error(error)
-    log('Failed to apply colormap. See the browser console for details.')
-  })
-}
-
-colorbarCheckbox.onchange = () => {
-  applySettings().catch((error: unknown) => {
-    console.error(error)
-    log(
-      'Failed to apply colorbar setting. See the browser console for details.',
-    )
-  })
-}
-
-crosshairCheckbox.onchange = () => {
-  applySettings().catch((error: unknown) => {
-    console.error(error)
-    log(
-      'Failed to apply crosshair setting. See the browser console for details.',
-    )
-  })
-}
-
-dragModeSelect.onchange = () => {
-  applySettings().catch((error: unknown) => {
-    console.error(error)
-    log('Failed to apply drag mode. See the browser console for details.')
-  })
+for (const [control, setting] of [
+  [colormapSelect, 'colormap'],
+  [colorbarCheckbox, 'colorbar setting'],
+  [crosshairCheckbox, 'crosshair setting'],
+  [dragModeSelect, 'drag mode'],
+] as const) {
+  control.onchange = () => {
+    applySettings().catch((error: unknown) => {
+      console.error(error)
+      log(`Failed to apply ${setting}. See the browser console for details.`)
+    })
+  }
 }
 
 sliceLayoutSelect.onchange = () => {

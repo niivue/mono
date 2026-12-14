@@ -68,7 +68,12 @@ export const PACKAGES = [
   { dir: 'nv-ohif', label: 'nv-ohif' },
 ]
 
-export const UNLISTED_PACKAGES = ['niivue', 'dev-images']
+export const UNLISTED_PACKAGES = [
+  'niivue',
+  'dev-images',
+  'dev-tooling',
+  'demo-kit',
+]
 
 /** The whole sidebar, given the Packages section. */
 export function fullSidebar(packages: Sidebar[number]): Sidebar {

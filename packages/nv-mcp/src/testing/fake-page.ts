@@ -53,10 +53,11 @@ const REGIONS: AtlasRegion[] = [
   },
 ]
 
-const near = (a: readonly number[], b: readonly number[]) =>
+export const near = (a: readonly number[], b: readonly number[]) =>
   Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 10
 
-const atlas: AtlasLike = {
+/** Each region owns the 10 mm around its centroid, except the hippocampus, whose centroid is outside it. */
+export const atlas: AtlasLike = {
   regions: () => REGIONS,
   regionAt: (mm) => REGIONS.find((r) => near(r.centroid, mm))?.name ?? null,
   valueAt: (mm) => {

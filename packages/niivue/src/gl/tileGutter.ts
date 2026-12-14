@@ -1,13 +1,10 @@
 import {
-  fitGutterSource,
   type GutterAt,
   type GutterCopy,
   type GutterCopyOf,
-  gutterTextureBytes,
   TileGutterBase,
   type TileTexture,
 } from '@/slide/tileGutter'
-import type { TileTextureCache } from '@/slide/tileTextureCache'
 import { setTexParams } from './glUtil'
 
 /** A slide tile texture (see `TileTexture`). */
@@ -48,26 +45,18 @@ export class TileGutterGL extends TileGutterBase<WebGLTexture> {
     return tile
   }
 
-  /**
-   * Upload `bitmap` as tile `at` into `cache`, then sync its gutter there
-   * unless `sync` is false (nearest filtering: `resync` before linear).
-   */
-  upload(
-    bitmap: ImageBitmap,
-    at: GutterAt,
-    cache: TileTextureCache<TileTextureGL>,
-    sync = true,
-  ): TileTextureGL | null {
+  protected _maxTexture(): number {
     const gl = this.gl as WebGL2RenderingContext
-    const source = fitGutterSource(
-      bitmap,
-      gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
-    )
-    if (!source) return null
-    const { width, height } = source
-    // Over the frame's texture budget: defer (ENG-11), the tile retries next frame.
-    if (!cache.reserve(gutterTextureBytes(width, height))) return null
-    const tile = this.create(width, height, at)
+    return gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+  }
+
+  protected _writeSource(
+    _tile: TileTextureGL,
+    source: ImageBitmap | OffscreenCanvas,
+    width: number,
+    height: number,
+  ): void {
+    const gl = this.gl as WebGL2RenderingContext
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.texSubImage2D(
       gl.TEXTURE_2D,
@@ -80,9 +69,6 @@ export class TileGutterGL extends TileGutterBase<WebGLTexture> {
       gl.UNSIGNED_BYTE,
       source,
     )
-    cache.set(at.key, tile, gutterTextureBytes(width, height), bitmap)
-    this.sync([tile], cache, sync)
-    return tile
   }
 
   protected _copy(copies: GutterCopyOf<WebGLTexture>[]): void {

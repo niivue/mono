@@ -173,6 +173,21 @@ export function choice<T extends string>(
   return found
 }
 
+/** A word looked up in `map`, when given. */
+export function mapped<V>(
+  params: Params,
+  key: string,
+  map: Readonly<Record<string, V>>,
+): V | undefined {
+  const name = text(params, key)?.toLowerCase()
+  if (name === undefined) return undefined
+  if (!Object.hasOwn(map, name))
+    throw new Error(
+      `Unknown ${key} "${name}". One of: ${Object.keys(map).join(', ')}.`,
+    )
+  return map[name]
+}
+
 /** A number clamped to a range. */
 export function clamp(n: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, n))

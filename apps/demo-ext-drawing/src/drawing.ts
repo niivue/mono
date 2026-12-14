@@ -9,25 +9,16 @@
  */
 
 import type { PEN_SHAPE } from '@niivue/niivue'
-import NiiVue from '@niivue/niivue'
 import {
   findDrawingBoundarySlices,
   interpolateMaskSlices,
   type SliceType,
 } from '@niivue/nv-ext-drawing'
-import { demoVolumeUrl, reportStrokeFrames } from './timing'
-
-function $<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id)
-  if (!el) throw new Error(`Element #${id} not found`)
-  return el as T
-}
+import { $, setupDemo } from './shared'
+import { reportStrokeFrames } from './timing'
 
 // --- UI refs ---
-const status = $('status')
 const timing = $('timing')
-const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
-const useWebGPUCb = $<HTMLInputElement>('useWebGPU')
 const enableDrawBtn = $<HTMLButtonElement>('enableDrawBtn')
 const penColorSelect = $<HTMLSelectElement>('penColor')
 const penShapeSelect = $<HTMLSelectElement>('penShape')
@@ -59,22 +50,7 @@ threshSlider.oninput = () => {
 }
 
 // --- Initialize NiiVue + extension context ---
-// ?backend=webgpu|webgl2 as the other demos; else NiiVue's default.
-const backendParam = new URLSearchParams(location.search).get('backend')
-const nv = new NiiVue(
-  backendParam === 'webgpu' || backendParam === 'webgl2'
-    ? { backend: backendParam }
-    : {},
-)
-const ctx = nv.createExtensionContext()
-
-ctx.on('locationChange', (e) => {
-  $('location').innerHTML = `&nbsp;&nbsp;${e.detail.string}`
-})
-
-const canvas = $<HTMLCanvasElement>('gl1')
-await nv.attachToCanvas(canvas)
-await nv.loadVolumes([{ url: demoVolumeUrl() }])
+const { nv, ctx, status, canvas } = await setupDemo()
 reportStrokeFrames(
   canvas,
   () => nv.drawIsEnabled,
@@ -82,20 +58,6 @@ reportStrokeFrames(
     timing.textContent = text
   },
 )
-
-// Detect actual backend and sync checkbox
-useWebGPUCb.checked = nv.backend === 'webgpu'
-
-// --- WebGPU / WebGL2 toggle ---
-useWebGPUCb.onchange = async () => {
-  const backend = useWebGPUCb.checked ? 'webgpu' : 'webgl2'
-  status.textContent = `Switching to ${backend}\u2026`
-  const ok = await nv.reinitializeView({ backend })
-  useWebGPUCb.checked = nv.backend === 'webgpu'
-  status.textContent = ok
-    ? `Backend: ${nv.backend}`
-    : `Failed to switch to ${backend}`
-}
 
 // --- Drawing controls ---
 let drawingEnabled = false
@@ -131,10 +93,6 @@ penFilledCb.onchange = () => {
 }
 
 undoBtn.onclick = () => ctx.drawUndo()
-
-sliceTypeSelect.onchange = () => {
-  nv.sliceType = parseInt(sliceTypeSelect.value, 10)
-}
 
 // --- Find boundary slices ---
 findBoundaryBtn.onclick = async () => {

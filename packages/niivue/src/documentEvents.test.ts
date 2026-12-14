@@ -6,6 +6,7 @@ import {
   snapshotSettings,
 } from './documentEvents'
 import NiiVue from './index'
+import NVModel from './NVModel'
 
 const empty = (): SettingsSnapshot => ({
   scene: {},
@@ -149,5 +150,23 @@ describe('snapshotSettings', () => {
     model.ui.graph.lineWidth = 5
     expect(snap.scene.crosshairPos).toEqual([0.25, 0.5, 0.75])
     expect(snap.ui.graph).toEqual({ lineWidth: 1 })
+  })
+})
+
+describe('NVModel flat options', () => {
+  test('maps renamed, prefixed, unprefixed, nested, and normalized flat options', () => {
+    const model = new NVModel({
+      tileMargin: 8,
+      isRadiological: true,
+      graphLineWidth: 3,
+      volumeCinematic: { exposure: 1.5, shadow: 0.4 },
+      annotationAreaIsGeometric: true,
+    })
+    expect(model.layout.margin).toBe(8)
+    expect(model.layout.isRadiological).toBe(true)
+    expect(model.ui.graph.lineWidth).toBe(3)
+    expect(model.volume.cinematic.exposure).toBe(1.5)
+    expect(model.volume.cinematic.shadow).toBe(0.4)
+    expect(model.annotation.isAreaGeometric).toBe(true)
   })
 })

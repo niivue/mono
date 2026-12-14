@@ -451,29 +451,8 @@ export class NVCanvasViewportController {
     const rect = this.canvas.getBoundingClientRect()
     const cx = (e.clientX - rect.left) / rect.width
     const cy = 1 - (e.clientY - rect.top) / rect.height
-
     const factor = Math.exp(-e.deltaY * this.opts.zoomSensitivity)
-    const newZoom = this.clampZoom(this.target.zoom * factor)
-
-    // Recompute target pan so the world point under the cursor at the *target*
-    // viewport (where wheel events accumulate) stays under the cursor at newZoom.
-    const z = this.target.zoom
-    const worldX = (cx - 0.5 - this.target.pan[0]) / z + 0.5
-    const worldY = (cy - 0.5 - this.target.pan[1]) / z + 0.5
-    this.target.pan[0] = cx - ((worldX - 0.5) * newZoom + 0.5)
-    this.target.pan[1] = cy - ((worldY - 0.5) * newZoom + 0.5)
-    this.target.zoom = newZoom
-    this.clampPanInPlace(this.target.pan)
-    this.cancelInertia()
-
-    if (!this.opts.smoothZoom) {
-      this.current.zoom = this.target.zoom
-      this.current.pan[0] = this.target.pan[0]
-      this.current.pan[1] = this.target.pan[1]
-      this.applyNow()
-    } else {
-      this.kickRaf()
-    }
+    this.zoomTo(this.target.zoom * factor, [cx, cy])
   }
 }
 

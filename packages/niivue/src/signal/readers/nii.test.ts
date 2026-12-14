@@ -1,22 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type { NVSignalSpectroscopyRaw } from '@/NVTypes'
+import { devImagePath, readDevImageBuffer } from '@/testing/headless'
 import { parseSidecar } from '../sidecar'
 import { read } from './nii'
 
-const SIGNALS_DIR = join(
-  import.meta.dir,
-  '../../../../dev-images/images/signals',
-)
-
-function toArrayBuffer(stem: string): ArrayBuffer {
-  const buf = readFileSync(join(SIGNALS_DIR, stem))
-  return buf.buffer.slice(
-    buf.byteOffset,
-    buf.byteOffset + buf.byteLength,
-  ) as ArrayBuffer
-}
+const toArrayBuffer = (stem: string) => readDevImageBuffer(`signals/${stem}`)
 
 describe('nii signal reader (real NIfTI-MRS SVS)', () => {
   test('parsesComplexFidGeometry', async () => {
@@ -36,7 +25,7 @@ describe('nii signal reader (real NIfTI-MRS SVS)', () => {
   test('mergesMrsSidecar', async () => {
     const buffer = toArrayBuffer('svs_se_30.nii.gz')
     const json = JSON.parse(
-      readFileSync(join(SIGNALS_DIR, 'svs_se_30.json'), 'utf8'),
+      readFileSync(devImagePath('signals/svs_se_30.json'), 'utf8'),
     )
     const raw = (await read(
       buffer,

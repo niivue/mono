@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
-import { SLICE_TYPE } from '@/NVConstants'
 import type { AnnotationPoint, NVImage, VectorAnnotation } from '@/NVTypes'
+import {
+  makeAnnotation,
+  rectRing as square,
+} from '@/testing/annotationFixtures'
 import { pointInRing } from './pointInRing'
 import { generatePolygonFromPoints, generateShape } from './shapes'
 import {
@@ -25,25 +28,17 @@ const volume = {
   nVox3D: N * N,
 } as unknown as NVImage
 
-const square = (x: number, y: number, size: number): AnnotationPoint[] => [
-  { x, y },
-  { x: x + size, y },
-  { x: x + size, y: y + size },
-  { x, y: y + size },
-]
-
-const annotation = (
-  polygons: VectorAnnotation['polygons'],
-): VectorAnnotation => ({
-  id: 'a',
-  label: 1,
-  group: 'g',
-  sliceType: SLICE_TYPE.AXIAL,
-  slicePosition: 0,
-  polygons,
-  shape: { type: 'freehand', start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
-  style: { fillColor: [1, 0, 0, 1], strokeColor: [1, 0, 0, 1], strokeWidth: 1 },
-})
+const annotation = (polygons: VectorAnnotation['polygons']): VectorAnnotation =>
+  makeAnnotation({
+    id: 'a',
+    polygons,
+    shape: { type: 'freehand', start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
+    style: {
+      fillColor: [1, 0, 0, 1],
+      strokeColor: [1, 0, 0, 1],
+      strokeWidth: 1,
+    },
+  })
 
 describe('computeAnnotationStats', () => {
   test('counts a square ROI', () => {

@@ -1,32 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { SLICE_TYPE } from '@/NVConstants'
-import type { VectorAnnotation } from '@/NVTypes'
+import { makeAnnotation as makeAnn } from '@/testing/annotationFixtures'
 import { annotationsToSVG } from './annotationSvg'
-
-const makeAnn = (over: Partial<VectorAnnotation> = {}): VectorAnnotation => ({
-  id: 'a1',
-  label: 1,
-  group: 'g',
-  sliceType: SLICE_TYPE.AXIAL,
-  slicePosition: 0,
-  polygons: [
-    {
-      outer: [
-        { x: 0, y: 0 },
-        { x: 10, y: 0 },
-        { x: 10, y: 10 },
-        { x: 0, y: 10 },
-      ],
-      holes: [],
-    },
-  ],
-  style: {
-    fillColor: [1, 0, 0, 0.3],
-    strokeColor: [1, 0, 0, 1],
-    strokeWidth: 2,
-  },
-  ...over,
-})
 
 describe('annotationsToSVG', () => {
   test('emits a path for a matching axial annotation with fill + stroke', () => {

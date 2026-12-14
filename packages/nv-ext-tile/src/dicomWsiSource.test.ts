@@ -1,41 +1,23 @@
 import { expect, test } from 'bun:test'
-import { NVSlide, type NVSlideTileManifest } from '@niivue/niivue'
+import { NVSlide } from '@niivue/niivue'
 import { indexDicomWsiOnThread, tileMap } from './dicomIndex'
 import { indexDicomWsiMetadata } from './dicomJson'
 import { DicomWsiSource, manifestOf } from './dicomWsiSource'
 import { manifestFromIndex } from './hostedManifest'
-
-const DIR = `${import.meta.dir}/../fixtures/dicom-wsi`
-const files = (...names: string[]) =>
-  Promise.all(
-    names.map(
-      async (n) =>
-        new File([await Bun.file(`${DIR}/${n}`).arrayBuffer()], n, {
-          lastModified: 1,
-        }),
-    ),
-  )
-const label = (b: Uint8Array) =>
-  new TextDecoder().decode(b.subarray(6, -2)).trim()
+import { DICOM_WSI, dicomFiles, firstTile, frameLabel } from './testing/dicom'
 
 async function sourceOf(name: string, options = {}) {
-  const fs = await files(name)
+  const fs = await dicomFiles(name)
   const slide = (await indexDicomWsiOnThread(fs)).slides[0]
   if (!slide) throw new Error(name)
   return new DicomWsiSource(slide, fs, options)
-}
-const first = (s: DicomWsiSource) => {
-  const level = s.manifest.levels[0]
-  const tile = level?.tiles.find((t): t is NVSlideTileManifest => !!t)
-  if (!level || !tile) throw new Error('no tile')
-  return { level, tile }
 }
 
 test('counts wire bytes with the item header', async () => {
   const s = await sourceOf('bot.dcm')
   let wire = 0
   s.bind({ addWireBytes: (n: number) => (wire += n) } as never)
-  const { level, tile } = first(s)
+  const { level, tile } = firstTile(s.manifest)
   const bytes = await s.fetchTileBytes(level, tile, '')
   expect(wire).toBe(bytes.length + 8)
 })
@@ -43,7 +25,7 @@ test('counts wire bytes with the item header', async () => {
 test('native uint16 and RGB frames keep their sample layout and frame stride', async () => {
   for (const name of ['native16.dcm', 'native-rgb.dcm']) {
     const s = await sourceOf(name)
-    const { level, tile } = first(s)
+    const { level, tile } = firstTile(s.manifest)
     const rgb = name === 'native-rgb.dcm'
     expect(level.codec).toBe(rgb ? 'raw-rgb' : 'raw-gray')
     const bytes = await s.fetchTileBytes(level, tile, '')
@@ -74,7 +56,7 @@ test('native uint16 and RGB frames keep their sample layout and frame stride', a
 })
 
 test('local and hosted sources reject concatenations with mixed tile codecs', async () => {
-  const fs = await files('concat-1.dcm', 'concat-2.dcm')
+  const fs = await dicomFiles('concat-1.dcm', 'concat-2.dcm')
   const slide = (await indexDicomWsiOnThread(fs)).slides[0]
   if (!slide) throw new Error('no concatenated slide')
   const native = slide.instances[0]
@@ -108,7 +90,7 @@ test('serves the ICC profile from the level-0 file, and null without one', async
 
 test('L4: dispose rejects reads in flight and later, AbortError; idempotent', async () => {
   const s = await sourceOf('bot.dcm')
-  const { level, tile } = first(s)
+  const { level, tile } = firstTile(s.manifest)
   const reads = Promise.allSettled([
     s.fetchTileBytes(level, tile, ''),
     s.fetchIccProfile(),
@@ -125,13 +107,13 @@ test('L4: dispose rejects reads in flight and later, AbortError; idempotent', as
 
 test('an aborted signal rejects the read', async () => {
   const s = await sourceOf('bot.dcm')
-  const { level, tile } = first(s)
+  const { level, tile } = firstTile(s.manifest)
   const ac = new AbortController()
   const read = s.fetchTileBytes(level, tile, '', ac.signal)
   ac.abort()
   await expect(read).rejects.toMatchObject({ name: 'AbortError' })
   // The source itself stays usable.
-  expect(label(await s.fetchTileBytes(level, tile, ''))).toBe('bot f1')
+  expect(frameLabel(await s.fetchTileBytes(level, tile, ''))).toBe('bot f1')
 })
 
 test('states a caller attribution as text, dropping a non-http url', async () => {
@@ -158,7 +140,7 @@ test('S7: a signed MONOCHROME2 JPEG states i16 samples and its rescale as one gr
   // Colour states none: it stays an RGB slide.
   expect((await sourceOf('bot.dcm')).manifest.channelInfo).toBeUndefined()
   // DICOM JSON gives the same.
-  const json = await Bun.file(`${DIR}/monosigned.json`).json()
+  const json = await Bun.file(`${DICOM_WSI}/monosigned.json`).json()
   const slide = indexDicomWsiMetadata([json]).slides[0]
   if (!slide) throw new Error('json')
   const fromJson = manifestOf(slide, slide.levels.map(tileMap), {

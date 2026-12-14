@@ -11,6 +11,7 @@
 // listed with a link to the page that streams them, so this page is still the
 // index of the microscopy demos rather than a subset of them.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, { VOLUME_RENDER_MODE } from '@niivue/niivue'
 import { getBackendFromUrl } from './backend'
 import {
@@ -28,6 +29,7 @@ import {
   visibleChannels,
 } from './microscopy-core'
 import { installNav, markBackendInUse } from './nav'
+import { fetchApiVolumes } from './server-client'
 
 installNav()
 
@@ -173,12 +175,6 @@ function registerAllenColormaps(v: NiiVue): void {
       I: [0, 128, 255],
     })
   }
-}
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
 }
 
 const els = {
@@ -614,10 +610,7 @@ function buildStreamingList(all: Dataset[]): void {
 }
 
 async function main(): Promise<void> {
-  const res = await fetch('/api')
-  if (!res.ok) throw new Error(`/api ${res.status}`)
-  const json = (await res.json()) as { volumes?: ApiVolume[] }
-  const all = groupDatasets(json.volumes ?? [])
+  const all = groupDatasets(await fetchApiVolumes<ApiVolume>())
   buildStreamingList(all)
   datasets = all.filter(isLoadableHere)
   if (datasets.length === 0) {

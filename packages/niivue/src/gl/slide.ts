@@ -7,37 +7,26 @@ import type {
 } from '@/slide/NVSlide'
 import {
   RGB_WINDOW_IDENTITY,
-  rawPoolBytes,
-  SlideBudgetRegistration,
   type SlideRendererOptions,
 } from '@/slide/slideFuse'
-import {
-  buildSlideOverlay,
-  type SlideOverlayContent,
-} from '@/slide/slideOverlay'
-import {
-  beginSlideFrame,
-  SlideFramePlan,
-  screenPixels,
-  writeRectNdc,
-  writeTileUv,
-} from '@/slide/slideTiles'
-import {
-  DEFAULT_TILE_TEXTURE_BYTES,
-  TileTextureCache,
-} from '@/slide/tileTextureCache'
-import type { OverlayFrame } from '@/view/NVOverlayHook'
+import { buildSlideOverlay } from '@/slide/slideOverlay'
+import { SlideRendererBase } from '@/slide/slideRendererBase'
+import { writeRectNdc, writeTileUv } from '@/slide/slideTiles'
 import { ColorLutTexturesGL } from './colorLut'
 import { FontRenderer } from './font'
 import { setTexParams } from './glUtil'
 import { Shader } from './shader'
 import { slideFragShader, slideVertShader } from './slideShader'
 import { TileFuserGL } from './tileFuse'
-import { TileGutterGL, type TileTextureGL } from './tileGutter'
+import { TileGutterGL } from './tileGutter'
 
 // Not an NVRenderer: `render(slides, screen)` draws with the context given to
 // `init`, so it has no `draw(gl, ...)`.
-export class SlideRenderer {
+export class SlideRenderer extends SlideRendererBase<
+  WebGLTexture,
+  TileGutterGL,
+  TileFuserGL
+> {
   private _isReady = false
   // By colour table (1) and RGB window (2); the windowed ones made on first use.
   private readonly _shaders: (Shader | null)[] = [null, null, null, null]
@@ -46,57 +35,22 @@ export class SlideRenderer {
   private _placeholderTexture: WebGLTexture | null = null
   private _gl: WebGL2RenderingContext | null = null
   private readonly _luts = new ColorLutTexturesGL()
-  // Byte-budgeted: tile textures for scrolled-away regions are evicted each
-  // frame instead of accumulating for the life of the renderer.
-  private readonly _textures: TileTextureCache<TileTextureGL>
-  private readonly _gutter = new TileGutterGL()
-  private readonly _fuser: TileFuserGL
-  private readonly _budget: SlideBudgetRegistration
-  /**
-   * UIKit overlay hook: invoked at the end of every frame (after the slide tiles,
-   * before GL state is restored) so a widget can draw over the slide in screen
-   * space. Mirrors the NiiVue view hook. See view/NVOverlayHook.ts.
-   */
-  overlayDraw: ((frame: OverlayFrame) => void) | null = null
-  /**
-   * Rulers and selection drawn over the tiles with NiiVue's own line and font
-   * renderers, before `overlayDraw` (see `slideOverlayContent`).
-   */
-  overlay: SlideOverlayContent | null = null
-  /**
-   * Sample tiles with nearest-neighbour filtering instead of linear, so each
-   * source pixel shows as a crisp square when zoomed in.
-   */
-  isNearestInterpolation = false
   // Overrides the tiles' linear filtering while isNearestInterpolation is on.
   private _nearestSampler: WebGLSampler | null = null
   private readonly _lines = new GlLineRenderer()
   private readonly _font = new FontRenderer()
-
-  private readonly _maxPoolBytes: number
-  private readonly _plan = new SlideFramePlan()
-  private readonly _planTextures: (TileTextureGL | null)[] = []
   private readonly _ndc = new Float32Array(4)
   private readonly _uv = new Float32Array(4)
 
-  constructor({
-    maxRawPoolBytes,
-    maxTileTextureBytes = DEFAULT_TILE_TEXTURE_BYTES,
-  }: SlideRendererOptions = {}) {
-    const poolBytes = rawPoolBytes(maxRawPoolBytes, maxTileTextureBytes)
-    this._maxPoolBytes = poolBytes
-    this._fuser = new TileFuserGL(poolBytes)
-    this._budget = new SlideBudgetRegistration(
-      this,
-      poolBytes,
-      maxTileTextureBytes,
-    )
-    this._textures = new TileTextureCache<TileTextureGL>(
-      maxTileTextureBytes,
+  constructor(options: SlideRendererOptions = {}) {
+    super(
+      new TileGutterGL(),
+      (poolBytes) => new TileFuserGL(poolBytes),
       (entry) => {
         this._gl?.deleteTexture(entry.texture)
         if (entry.labels) this._gl?.deleteTexture(entry.labels)
       },
+      options,
     )
   }
 
@@ -168,22 +122,12 @@ export class SlideRenderer {
     const gl = this._gl
     const placeholder = this._placeholderTexture
     if (!gl || !this._vao || !placeholder) return
-    const [dpr, width, height] = screenPixels(screen)
+    const [dpr, width, height] = this._prepareFrame(slides, screen, () =>
+      gl.activeTexture(gl.TEXTURE0),
+    )
     const nearest = this.isNearestInterpolation
     const plan = this._plan
     const textures = this._planTextures
-    gl.activeTexture(gl.TEXTURE0)
-    beginSlideFrame(
-      plan,
-      slides,
-      screen,
-      this._textures,
-      this._fuser,
-      this._gutter,
-      this._maxPoolBytes,
-      nearest,
-      textures,
-    )
 
     // Self-contained: own the full canvas viewport and clear it each frame so
     // the demo just calls render() once per frame.
@@ -319,12 +263,7 @@ export class SlideRenderer {
     gl.enable(gl.DEPTH_TEST)
   }
 
-  // Drop every cached tile texture without tearing down the renderer: frees a
-  // swapped-out slide's tiles now rather than when the byte budget evicts them
-  // (textures are keyed by slide, see slideTileKey).
-  clearTextures(): void {
-    this._textures.clear()
-    this._fuser.clear()
+  protected _clearLuts(): void {
     this._luts.clear(this._gl)
   }
 

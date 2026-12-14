@@ -6,6 +6,9 @@
  * view/NVCinematic.ts (the same layouts as the WGSL structs).
  */
 
+import { SHADER_CONSTANTS } from '@/view/shaderConstants'
+import { FULLSCREEN_TRI_VERT } from './glUtil'
+
 const header = `#version 300 es
 precision highp float;
 precision highp int;
@@ -15,11 +18,7 @@ precision highp usampler3D;
 `
 
 /** Fullscreen triangle; prep passes and the march cover their viewport. */
-export const cinematicVertexShader = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`
+export const cinematicVertexShader = FULLSCREEN_TRI_VERT
 
 // wgpu/cinematicCommon.wgsl. Prepended to the march and extinction passes so
 // primary rays and shadows classify identically. tf = (huMin, huMax, gMax
@@ -30,10 +29,10 @@ uniform sampler2D matTable;
 vec2 tfUV(float hu, float g, vec4 tf) {
   float x = clamp((hu - tf.x) / (tf.y - tf.x), 0.0, 1.0);
   float y = sqrt(clamp(g / tf.z, 0.0, 1.0));
-  return vec2(x * (255.0 / 256.0) + (0.5 / 256.0), y * (63.0 / 64.0) + (0.5 / 64.0));
+  return vec2(x * (${SHADER_CONSTANTS.CINEMATIC_TF_WIDTH - 1}.0 / ${SHADER_CONSTANTS.CINEMATIC_TF_WIDTH}.0) + (0.5 / ${SHADER_CONSTANTS.CINEMATIC_TF_WIDTH}.0), y * (${SHADER_CONSTANTS.CINEMATIC_TF_HEIGHT - 1}.0 / ${SHADER_CONSTANTS.CINEMATIC_TF_HEIGHT}.0) + (0.5 / ${SHADER_CONSTANTS.CINEMATIC_TF_HEIGHT}.0));
 }
 
-const uint HIDDEN_LABEL = 255u;
+const uint HIDDEN_LABEL = ${SHADER_CONSTANTS.CINEMATIC_HIDDEN_LABEL}u;
 
 vec4 material(uint i) {
   return texelFetch(matTable, ivec2(int(i), 0), 0);
@@ -53,7 +52,7 @@ float classifyAlpha(uint id, float tfA, float hu, vec4 info) {
 }
 
 float extinction(float a, float refStep) {
-  return -log(1.0 - min(a, 0.9999)) / refStep;
+  return -log(1.0 - min(a, ${SHADER_CONSTANTS.CINEMATIC_EXTINCTION_CLAMP})) / refStep;
 }
 `
 

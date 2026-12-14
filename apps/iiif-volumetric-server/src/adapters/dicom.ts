@@ -55,7 +55,7 @@ interface DicomParserModule {
 let _parser: Promise<DicomParserModule> | null = null
 function parser(): Promise<DicomParserModule> {
   if (!_parser) {
-    _parser = import('dicom-parser' as string).then((m) => {
+    _parser = import('dicom-parser').then((m) => {
       const mod = m as { default?: DicomParserModule } & DicomParserModule
       return (mod.default ?? mod) as DicomParserModule
     })

@@ -1,19 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import { UIKitControls } from './controls'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { key, HI_METRICS as METRICS } from './testHelpers'
+import type { UIKitFont } from './text/font'
 import { UIKitToggleOverlay } from './toggleOverlay'
 
 // State and input handling never touch the GPU, so the overlay is exercised
 // headlessly with a stub font (the atlas image is never read).
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([
-    ['H', { plane: [0.05, 0, 0.4, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-    ['i', { plane: [0.05, 0, 0.1, 0.7], uv: [0, 0, 1, 1], xadv: 0.5 }],
-  ]),
-}
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 
 function make() {
@@ -165,16 +157,6 @@ describe('UIKitToggleOverlay', () => {
     expect(overlay.isChecked('b')).toBe(true)
   })
 })
-
-function key(k: string) {
-  return {
-    key: k,
-    shiftKey: false,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-  }
-}
 
 describe('UIKitToggleOverlay in a control layer', () => {
   it("takes the layer's keys when focused from code", () => {

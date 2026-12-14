@@ -24,7 +24,14 @@ import type {
   OhifExtensionParams,
   OhifSegmentationService,
 } from './ohif-types'
-import { apply, invertAffine, rasGrid, SLICE_AXIS, voxelMM3 } from './quantify'
+import {
+  apply,
+  IN_PLANE,
+  invertAffine,
+  rasGrid,
+  SLICE_AXIS,
+  voxelMM3,
+} from './quantify'
 import { closedPlanar, type RtRoi } from './segExport'
 import {
   addColorLUT,
@@ -1050,12 +1057,6 @@ const pointerInit = (e: PointerEvent): PointerEventInit => ({
   isPrimary: e.isPrimary,
   detail: e.detail,
 })
-
-export const IN_PLANE = [
-  [0, 1],
-  [0, 2],
-  [1, 2],
-] as const
 
 /** Voxels inside each shape, by its polygons' identity (an edit replaces them). */
 const voxelCounts = new WeakMap<object, number>()

@@ -1,8 +1,9 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import type { ColorbarInfo } from '@/NVTypes'
-import { colorbarGridLayout, deriveBorderColor } from '@/view/NVColorbar'
+import { colorbarGridLayout } from '@/view/NVColorbar'
 import {
   type ColorbarOptions,
+  colorbarBarMetrics,
   NVColorbarRenderer,
 } from '@/view/NVColorbarRenderer'
 import { colorbarFragShader, colorbarVertShader } from './colorbarShader'
@@ -13,7 +14,6 @@ export class ColorbarRenderer extends NVColorbarRenderer {
   private _gl: WebGL2RenderingContext | null = null
   private _shader: Shader | null = null
   private _colorbars: WebGLTexture[] = []
-  private _colorbarInfos: ColorbarInfo[] = []
 
   init(gl: WebGL2RenderingContext): void {
     if (this.isReady) return
@@ -28,17 +28,11 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     height: number,
     fontPx = 0,
   ): void {
-    this._canvasWidth = width
-    this._canvasHeight = height
-    this._fontPx = fontPx
+    this.setCanvasSize(width, height, fontPx)
   }
 
-  /**
-   * The part of the canvas the colorbars lay out in ([x, y, width, height]
-   * device px, from `layout.inset`); the whole canvas when null.
-   */
   setContentRect(rect: number[] | null): void {
-    this._content = rect
+    this.updateContentRect(rect)
   }
 
   setOpacity(_gl: WebGL2RenderingContext, opacity: number): void {
@@ -51,10 +45,7 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     backColor?: [number, number, number, number],
   ): void {
     if (!this.isReady) return
-
-    if (backColor) {
-      this._borderColor = deriveBorderColor(backColor)
-    }
+    this.applyBackColor(backColor)
 
     // Destroy old textures
     for (const tex of this._colorbars) {
@@ -85,10 +76,6 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     }
   }
 
-  getColorbarInfos(): ColorbarInfo[] {
-    return this._colorbarInfos
-  }
-
   configure(_gl: WebGL2RenderingContext, options: ColorbarOptions = {}): void {
     this.applyOptions(options)
   }
@@ -100,7 +87,9 @@ export class ColorbarRenderer extends NVColorbarRenderer {
 
     // Set common uniforms once
     const { rects } = colorbarGridLayout(this._colorbarInfos, this.getLayout())
-    const barH = rects.length > 0 ? rects[0].h : 0
+    const { radiusPx, borderPx } = colorbarBarMetrics(
+      rects.length > 0 ? rects[0].h : 0,
+    )
     if (this._shader.uniforms.canvasSize)
       gl.uniform2f(
         this._shader.uniforms.canvasSize,
@@ -110,9 +99,9 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     if (this._shader.uniforms.opacity)
       gl.uniform1f(this._shader.uniforms.opacity, this._opacity)
     if (this._shader.uniforms.radiusPx)
-      gl.uniform1f(this._shader.uniforms.radiusPx, barH * 0.5)
+      gl.uniform1f(this._shader.uniforms.radiusPx, radiusPx)
     if (this._shader.uniforms.borderPx)
-      gl.uniform1f(this._shader.uniforms.borderPx, Math.ceil(barH / 15))
+      gl.uniform1f(this._shader.uniforms.borderPx, borderPx)
     if (this._shader.uniforms.borderColor) {
       gl.uniform4f(
         this._shader.uniforms.borderColor,

@@ -52,14 +52,11 @@
       }
       .paneLabel {
         display: block;
-        position: absolute;
         top: 8px;
         z-index: 3;
         padding: 2px 7px;
         border-radius: 4px;
-        background: rgba(0, 0, 0, 0.55);
         font-size: 13px;
-        pointer-events: none;
       }
       #labelLeft {
         left: 8px;
@@ -137,8 +134,8 @@
       <canvas id="gl1"></canvas>
       <canvas id="gl2"></canvas>
       <div id="handle" title="Drag to move the seam"></div>
-      <span class="paneLabel" id="labelLeft"></span>
-      <span class="paneLabel" id="labelRight"></span>
+      <span class="paneLabel nv-hud" id="labelLeft"></span>
+      <span class="paneLabel nv-hud" id="labelRight"></span>
     </main>
     <footer id="location">NiiVue</footer>
     <script type="module" src="vox.blobgrad.js"></script>

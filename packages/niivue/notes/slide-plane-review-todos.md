@@ -82,7 +82,7 @@ Nothing remaining is blocking.
 ## Drawing tools
 
 - [ ] Bound magic-wand reference construction. The current controller and
-  `slides.html` demo implementations request every tile in the selected pyramid
+  `demo-ext-tile/src/annotate.ts` implementations request every tile in the selected pyramid
   level for a single wand click. Limit this to a local window around the seed, or
   build the reference from already-resident tiles and schedule visible-nearby
   fetches incrementally.
@@ -129,11 +129,9 @@ Nothing remaining is blocking.
 
 - [x] Hamamatsu-2 does not load. **Handled (won't-fix now, documented).** Its instances are JPEG **TILED_FULL** (not a
   tiling issue), but `dicom-parser` throws `buffer overrun` parsing them — before
-  the pixel data element — so `scripts/fetch-openslide-dicom.ts` cannot build a
-  byte-range manifest. The preset is marked `unsupported` and the slides demo
-  option removed. To support it, work around or replace dicom-parser for these
-  files (e.g. scan for the pixel-data element + basic offset table directly
-  instead of a strict sequential parse), or pre-transcode the archive.
+  the pixel data element — so a byte-range manifest could not be built with it. Fixed:
+  manifests are built with nv-ext-tile's DICOM-WSI indexer
+  (`scripts/build-manifest.ts`), which reads Hamamatsu-2 (and TILED_SPARSE archives).
 
 ## SVG export
 

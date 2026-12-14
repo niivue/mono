@@ -7,18 +7,10 @@ import {
 } from './dicomIndex'
 import { DicomWsiSource } from './dicomWsiSource'
 import { manifestFromIndex } from './hostedManifest'
-
-const DIR = `${import.meta.dir}/../fixtures/dicom-wsi`
+import { dicomFiles } from './testing/dicom'
 
 async function open(...names: string[]) {
-  const files = await Promise.all(
-    names.map(
-      async (n) =>
-        new File([await Bun.file(`${DIR}/${n}`).arrayBuffer()], n, {
-          lastModified: 1,
-        }),
-    ),
-  )
+  const files = await dicomFiles(...names)
   const slide = (await indexDicomWsiOnThread(files)).slides[0]
   if (!slide) throw new Error('no slide')
   const manifest = await manifestFromIndex(

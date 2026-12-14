@@ -39,6 +39,7 @@
 // Rendering is the off-the-shelf niivue 3D viewer — the point here is the
 // server-side pyramid + subvolume plumbing, not viewer features.
 
+import { el } from '@niivue/demo-kit/ui'
 import NiiVue, {
   type ChunkPlan,
   chunkVolumeGrid,
@@ -52,27 +53,13 @@ import NiiVue, {
 } from '@niivue/niivue'
 
 import { getBackendFromUrl } from './backend'
+import { streamingGridDims } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
+import type { VolumeApiEntry, VolumeLevel } from './server-client'
 
 installNav()
 
 const BACKEND = getBackendFromUrl()
-
-interface VolumeLevel {
-  level: number
-  shape: [number, number, number]
-  spacing: [number, number, number]
-  bytes: number | null
-}
-
-interface VolumeApiEntry {
-  id: string
-  format: string
-  shape: [number, number, number]
-  spacing: [number, number, number]
-  dtype: string
-  levels?: VolumeLevel[]
-}
 
 interface ApiResponse {
   volumes?: VolumeApiEntry[]
@@ -86,12 +73,6 @@ interface LoadStats {
 
 type Shape3 = [number, number, number]
 type Bbox6 = [number, number, number, number, number, number]
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
-}
 
 const els = {
   volume: el<HTMLSelectElement>('volume'),
@@ -390,7 +371,11 @@ function canStreamWholeLevel(shape: [number, number, number]): boolean {
 }
 
 function estimateStreamingChunkCount(shape: [number, number, number]): number {
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   return grid[0] * grid[1] * grid[2]
 }
 
@@ -693,28 +678,15 @@ function renderExplodePlan(v: VolumeApiEntry | null): void {
       : 'streamed bricks only'
     return
   }
-  const grid = estimateStreamingGrid(shape)
+  const grid = streamingGridDims(
+    shape,
+    STREAMING_CHUNK_EDGE,
+    STREAMING_CHUNK_HALO,
+  )
   const total = grid[0] * grid[1] * grid[2]
   els.explodePlan.textContent = els.explodedToggle.checked
     ? `${grid.join('×')} = ${total} bricks`
     : `${grid.join('×')} streamed bricks`
-}
-
-function estimateStreamingGrid(shape: Shape3): Shape3 {
-  return [
-    Math.ceil(
-      shape[0] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[0]),
-    ),
-    Math.ceil(
-      shape[1] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[1]),
-    ),
-    Math.ceil(
-      shape[2] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[2]),
-    ),
-  ]
 }
 
 async function ensureNiivue(): Promise<void> {
@@ -1157,8 +1129,6 @@ function createStreamingVolume(
   const win = parseWindow(els.window.value)
   const calMin = win?.min ?? dtype.displayMin
   const calMax = win?.max ?? dtype.displayMax
-  const dims = [3, shape[0], shape[1], shape[2], 1, 1, 1, 1]
-  const pixDims = [1, spacing[0], spacing[1], spacing[2], 1, 1, 1, 1]
   const chunkPlan =
     planOverride ??
     (shouldUseExplodedGrid(shape, null)
@@ -1169,190 +1139,43 @@ function createStreamingVolume(
     : chunkPlan
       ? `grid-${chunkPlan.gridDims.join('x')}`
       : `edge-${STREAMING_CHUNK_EDGE}`
-  const affine = [
-    [spacing[0], 0, 0, 0],
-    [0, spacing[1], 0, 0],
-    [0, 0, spacing[2], 0],
-    [0, 0, 0, 1],
-  ]
-  const dimsMM: Shape3 = [
-    shape[0] * spacing[0],
-    shape[1] * spacing[1],
-    shape[2] * spacing[2],
-  ]
-  const longestAxis = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-  const matRAS = new Float32Array([
-    spacing[0],
-    0,
-    0,
-    0,
-    0,
-    spacing[1],
-    0,
-    0,
-    0,
-    0,
-    spacing[2],
-    0,
-    0,
-    0,
-    0,
-    1,
-  ])
-  const frac2mm = new Float32Array([
-    dimsMM[0],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[1],
-    0,
-    0,
-    0,
-    0,
-    dimsMM[2],
-    0,
-    -0.5 * spacing[0],
-    -0.5 * spacing[1],
-    -0.5 * spacing[2],
-    1,
-  ])
-  const identity = new Float32Array([
-    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
-  ])
-  // Cache fetches by CONTENT (level + bbox), not chunkIndex, so they survive an
-  // in-place plan swap (multi-LOD refocus) where indices change but the brick's
-  // fetched region does not.
-  const chunkCache = new Map<string, Promise<Uint8Array>>()
-  const chunkSource: VolumeChunkSource = (request) => {
-    // Multi-LOD bricks each carry their own pyramid level; single-level plans
-    // leave sourceLevel undefined and fall back to this volume's level.
-    const brickLevel = request.desc.sourceLevel ?? level
-    const key = `${brickLevel}|${request.desc.texOrigin.join(',')}|${request.desc.texDims.join(',')}`
-    const cached = chunkCache.get(key)
-    if (cached) return cached
-    const next = fetchRawChunk(
+  // No page cache: niivue dedupes in-flight reads, retries rejected ones and
+  // keeps decoded bricks (re-keyed across a multi-LOD refocus) within a budget.
+  // Multi-LOD bricks each carry their own pyramid level; single-level plans
+  // leave sourceLevel undefined and fall back to this volume's level.
+  const chunkSource: VolumeChunkSource = (request) =>
+    fetchRawChunk(
       v.id,
-      brickLevel,
+      request.desc.sourceLevel ?? level,
       request.desc,
       request.bytesPerVoxel,
+      request.signal,
     )
-    chunkCache.set(key, next)
-    return next
-  }
   const name = `${v.id} L${level} streamed`
   const url = `omezarr-stream://${encodeURIComponent(v.id)}/L${level}?plan=${planKey}&cm=${encodeURIComponent(els.colormap.value)}&w=${encodeURIComponent(els.window.value)}`
-  return {
-    name,
-    id: name,
-    url,
-    img: null,
-    hdr: {
-      littleEndian: true,
-      dim_info: 0,
-      dims,
-      pixDims,
-      intent_p1: 0,
-      intent_p2: 0,
-      intent_p3: 0,
-      intent_code: 0,
+  return Object.assign(
+    createStreamingNVImage({
+      id: name,
+      url,
+      shape,
+      spacing,
       datatypeCode: dtype.code,
-      numBitsPerVoxel: dtype.bits,
-      slice_start: 0,
-      vox_offset: 352,
-      scl_slope: 1,
-      scl_inter: 0,
-      slice_end: 0,
-      slice_code: 0,
-      xyzt_units: 10,
-      cal_max: calMax,
-      cal_min: calMin,
-      slice_duration: 0,
-      toffset: 0,
-      description: 'OME-Zarr streamed logical volume',
-      aux_file: '',
-      qform_code: 0,
-      sform_code: 1,
-      quatern_b: 0,
-      quatern_c: 0,
-      quatern_d: 0,
-      qoffset_x: 0,
-      qoffset_y: 0,
-      qoffset_z: 0,
-      affine,
-      intent_name: '',
-      magic: 'n+1',
+      calMin,
+      calMax,
+      colormap: els.colormap.value || 'gray',
+    }),
+    {
+      globalMin: dtype.displayMin,
+      globalMax: dtype.displayMax,
+      modulateAlpha: 0,
+      isColorbarVisible: true,
+      isLegendVisible: false,
+      colormapLabel: null,
+      chunkPlan,
+      chunkSource,
+      chunkExplode: currentChunkExplode(),
     },
-    originalAffine: affine.map((row) => [...row]),
-    dims: dims.slice(0, 4),
-    nVox3D: voxelCount(shape),
-    extentsMin: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    extentsMax: [
-      (shape[0] - 0.5) * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    calMin,
-    calMax,
-    robustMin: calMin,
-    robustMax: calMax,
-    globalMin: dtype.displayMin,
-    globalMax: dtype.displayMax,
-    pixDimsRAS: pixDims.slice(0, 4),
-    dimsRAS: dims.slice(0, 4),
-    permRAS: [1, 2, 3],
-    matRAS,
-    obliqueRAS: identity,
-    frac2mm,
-    frac2mmOrtho: frac2mm,
-    extentsMinOrtho: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    extentsMaxOrtho: [
-      (shape[0] - 0.5) * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    mm2ortho: identity,
-    img2RASstep: [1, shape[0], shape[0] * shape[1]],
-    img2RASstart: [0, 0, 0],
-    toRAS: identity,
-    toRASvox: identity,
-    mm000: [-0.5 * spacing[0], -0.5 * spacing[1], -0.5 * spacing[2]],
-    mm100: [
-      (shape[0] - 0.5) * spacing[0],
-      -0.5 * spacing[1],
-      -0.5 * spacing[2],
-    ],
-    mm010: [
-      -0.5 * spacing[0],
-      (shape[1] - 0.5) * spacing[1],
-      -0.5 * spacing[2],
-    ],
-    mm001: [
-      -0.5 * spacing[0],
-      -0.5 * spacing[1],
-      (shape[2] - 0.5) * spacing[2],
-    ],
-    oblique_angle: 0,
-    maxShearDeg: 0,
-    volScale: [
-      dimsMM[0] / longestAxis,
-      dimsMM[1] / longestAxis,
-      dimsMM[2] / longestAxis,
-    ],
-    frame4D: 0,
-    nFrame4D: 1,
-    nTotalFrame4D: 1,
-    colormap: els.colormap.value || 'gray',
-    isTransparentBelowCalMin: true,
-    opacity: 1,
-    modulateAlpha: 0,
-    isColorbarVisible: true,
-    isLegendVisible: false,
-    colormapLabel: null,
-    chunkPlan,
-    chunkSource,
-    chunkExplode: currentChunkExplode(),
-  } as NVImage
+  )
 }
 
 // GPU byte budget for the resident multi-LOD brick set; ?budgetGB overrides.
@@ -1870,6 +1693,7 @@ async function fetchRawChunk(
   level: number,
   desc: { texOrigin: Shape3; texDims: Shape3 },
   bytesPerVoxel: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const bbox: Bbox6 = [
     desc.texOrigin[0],
@@ -1881,7 +1705,7 @@ async function fetchRawChunk(
   ]
   const url = `${baseUrl}/volumes/${encodeURIComponent(id)}/raw.bin?level=${level}&bbox=${bbox.join(',')}`
   const t0 = performance.now()
-  const res = await fetch(url)
+  const res = await fetch(url, { signal })
   if (!res.ok) {
     throw new Error(`GET ${url} -> ${res.status} ${res.statusText}`)
   }

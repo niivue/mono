@@ -32,7 +32,7 @@ export interface DicomWebWsiOptions {
   /**
    * Fetches ICC bulk data by its resolved URL (e.g. OHIF's
    * dataSource.retrieve.bulkDataURI), for URLs on the series' origin only;
-   * otherwise, without it, or when it resolves undefined or empty, fetch.
+   * otherwise, without it, or when it fails or resolves undefined or empty, fetch.
    */
   retrieveBulkData?: (
     url: string,
@@ -157,9 +157,9 @@ export class DicomWebWsiSource implements SlideTileSource {
       this.maps,
       {
         format: 'dicom-wsi-web',
-        // NVSlide reads only the profile's colorSpace; fetchIccProfile fetches it.
-        fileUrl: () =>
-          icc?.bulkDataURI ? this.bulkUrl(icc.bulkDataURI) : this.series.href,
+        // NVSlide reads only the profile's colorSpace; fetchIccProfile fetches
+        // it. No URL: a scene saves the manifest, and the URL may hold a token.
+        fileUrl: () => '',
       },
     )
     const attribution = cleanAttribution(options.attribution)
@@ -294,17 +294,33 @@ export class DicomWebWsiSource implements SlideTileSource {
     // Auth goes only to the server it is for, not to a bulk host elsewhere:
     // the host's retrieval and fetch carry its auth, so they get same-origin URLs only.
     const sameOrigin = new URL(url).origin === this.series.origin
-    const data = sameOrigin ? await retrieveBulkData?.(url, abort) : undefined
+    // A failed retrieval is read below, which also tries the study.
+    const data = sameOrigin
+      ? await retrieveBulkData?.(url, abort).catch(() => undefined)
+      : undefined
     abort?.throwIfAborted()
     if (data?.byteLength) {
       if (data.byteLength > MAX_BODY)
         throw new Error(`ICC profile of ${data.byteLength} bytes`)
       return data instanceof Uint8Array ? data : new Uint8Array(data)
     }
-    const response = await (sameOrigin ? this.seriesFetch : slideFetch())(url, {
-      headers: { Accept: 'multipart/related; type="application/octet-stream"' },
-      signal: abort,
-    })
+    const read = (u: string) =>
+      (sameOrigin ? this.seriesFetch : slideFetch())(u, {
+        headers: {
+          Accept: 'multipart/related; type="application/octet-stream"',
+        },
+        signal: abort,
+      })
+    let response = await read(url)
+    // Static DICOMweb (OHIF's static-wado) states it relative to the study; a
+    // missing file there is a 403 (S3) or a 404.
+    if (
+      (response.status === 403 || response.status === 404) &&
+      !/^([a-z][a-z\d+.-]*:|\/)/i.test(icc.bulkDataURI)
+    ) {
+      await response.body?.cancel()
+      response = await read(this.bulkUrl(`../../${icc.bulkDataURI}`))
+    }
     return readFirstPart(response, 'ICC profile')
   }
 

@@ -1,49 +1,19 @@
-import { mat4, vec3, vec4 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
-import { decompress } from '@/codecs/NVGz'
+import { decompressToArrayBuffer } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { isPlatformLittleEndian, swapToNativeEndian } from '@/volume/utils'
-
-function vox2mm(XYZ: number[], mtx: mat4): vec3 {
-  const sform = mat4.clone(mtx)
-  mat4.transpose(sform, sform)
-  const pos = vec4.fromValues(XYZ[0], XYZ[1], XYZ[2], 1)
-  vec4.transformMat4(pos, pos, sform)
-  return vec3.fromValues(pos[0], pos[1], pos[2])
-}
+import {
+  affineColumnSpacing,
+  isPlatformLittleEndian,
+  swapToNativeEndian,
+} from '@/volume/utils'
 
 function setPixDimFromSForm(hdr: NIFTI1 | NIFTI2): void {
-  const m = hdr.affine
-  const mat = mat4.fromValues(
-    m[0][0],
-    m[0][1],
-    m[0][2],
-    m[0][3],
-    m[1][0],
-    m[1][1],
-    m[1][2],
-    m[1][3],
-    m[2][0],
-    m[2][1],
-    m[2][2],
-    m[2][3],
-    m[3][0],
-    m[3][1],
-    m[3][2],
-    m[3][3],
-  )
-  const mm000 = vox2mm([0, 0, 0], mat)
-  const mm100 = vox2mm([1, 0, 0], mat)
-  vec3.subtract(mm100, mm100, mm000)
-  const mm010 = vox2mm([0, 1, 0], mat)
-  vec3.subtract(mm010, mm010, mm000)
-  const mm001 = vox2mm([0, 0, 1], mat)
-  vec3.subtract(mm001, mm001, mm000)
-  hdr.pixDims[1] = vec3.length(mm100)
-  hdr.pixDims[2] = vec3.length(mm010)
-  hdr.pixDims[3] = vec3.length(mm001)
+  const [sx, sy, sz] = affineColumnSpacing(hdr.affine)
+  hdr.pixDims[1] = sx
+  hdr.pixDims[2] = sy
+  hdr.pixDims[3] = sz
 }
 
 function THD_daxes_to_NIFTI(
@@ -241,11 +211,7 @@ export async function read(
   const isGz = stored[0] === 0x1f && stored[1] === 0x8b && stored[2] === 8
   if (isGz || stored.length < nBytes) {
     try {
-      const raw = await decompress(stored)
-      const dataSection = raw.buffer.slice(
-        raw.byteOffset,
-        raw.byteOffset + raw.byteLength,
-      ) as ArrayBuffer
+      const dataSection = await decompressToArrayBuffer(stored)
       swapToNativeEndian(hdr, dataSection)
       return { hdr, img: dataSection }
     } catch (err) {

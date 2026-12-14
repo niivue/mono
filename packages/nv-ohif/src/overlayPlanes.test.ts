@@ -8,6 +8,7 @@ import {
   setOverlayPlanes,
   showsOverlayPlane,
 } from './overlayPlanes'
+import { nifti1 } from './testNifti'
 
 // A tool group with ImageOverlayViewer in `mode.value`.
 function toolGroup(mode = { value: 'Enabled' }) {
@@ -155,14 +156,8 @@ test('planes stay off until every hold is released', async () => {
 
 // A uint8 NIfTI-1 plane of `frames` 2x1x1 volumes; volume t holds t + 1.
 function plane4D(frames: number): File {
-  const hdr = new DataView(new ArrayBuffer(352))
-  hdr.setInt32(0, 348, true)
-  for (const [i, v] of [4, 2, 1, 1, frames].entries())
-    hdr.setInt16(40 + 2 * i, v, true)
-  hdr.setInt16(70, 2, true)
-  hdr.setFloat32(108, 352, true)
   const data = Uint8Array.from({ length: 2 * frames }, (_, i) => (i >> 1) + 1)
-  return new File([hdr.buffer, data], 'x_ROI1.nii')
+  return new File([nifti1([2, 1, 1, frames], data)], 'x_ROI1.nii')
 }
 
 // Review of #863: a 4D plane showed its first frame whatever the pane showed.

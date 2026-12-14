@@ -19,7 +19,10 @@ import {
   emitPan2DChange,
   emitScaleMultiplierChange,
 } from '@/control/cameraEvents'
-import { computeBoundsPixelRect } from '@/control/canvasRegistry'
+import {
+  computeBoundsPixelRect,
+  getCanvasInstances,
+} from '@/control/canvasRegistry'
 import * as DragModes from '@/control/dragModes'
 import {
   clampScale3D,
@@ -2336,11 +2339,7 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._annotation3DFace = face
         ctrl._annotation3DMMPath = face ? [face.entryMM] : []
         if (face) setPickedBlockHighlight(ctrl, annVol, face.chunkIndex)
-        ctrl.isDragging = true
-        ctrl.activeButton = evt.button
-        ctrl.lastPointerX = evt.clientX
-        ctrl.lastPointerY = evt.clientY
-        ctrl.canvas?.setPointerCapture(evt.pointerId)
+        startAnnotationDrag(ctrl, evt)
         return
       }
     }
@@ -2383,11 +2382,7 @@ export function initInteraction(ctrl: NiiVue): void {
         // a 3D-draw so pointermove paints instead of rotating the clip plane.
         ctrl._draw3DActive = true
         ctrl._draw3DLastVoxel = painted
-        ctrl.isDragging = true
-        ctrl.activeButton = evt.button
-        ctrl.lastPointerX = evt.clientX
-        ctrl.lastPointerY = evt.clientY
-        ctrl.canvas?.setPointerCapture(evt.pointerId)
+        startAnnotationDrag(ctrl, evt)
         return
       }
     }
@@ -2455,11 +2450,7 @@ export function initInteraction(ctrl: NiiVue): void {
           ctrl.setCrosshairPos(mm)
         }
       }
-      ctrl.isDragging = true
-      ctrl.activeButton = evt.button
-      ctrl.lastPointerX = evt.clientX
-      ctrl.lastPointerY = evt.clientY
-      ctrl.canvas?.setPointerCapture(evt.pointerId)
+      startAnnotationDrag(ctrl, evt)
       return
     }
     // isHandleGrab: a press on any shown shape's handle drags it, whatever the
@@ -3731,59 +3722,33 @@ export function initInteraction(ctrl: NiiVue): void {
   ctrl.canvas?.addEventListener('dblclick', ctrl._eventListeners.dblclick)
 }
 
+const CANVAS_EVENTS = [
+  'contextmenu',
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'pointermove',
+  'wheel',
+  'dragover',
+  'drop',
+  'dblclick',
+  'pointerleave',
+] as const
+
 export function removeInteractionListeners(ctrl: NiiVue): void {
-  if (ctrl._eventListeners.contextmenu) {
-    ctrl.canvas?.removeEventListener(
-      'contextmenu',
-      ctrl._eventListeners.contextmenu,
-    )
+  const listeners = ctrl._eventListeners
+  for (const name of CANVAS_EVENTS) {
+    const fn = listeners[name]
+    if (fn) ctrl.canvas?.removeEventListener(name, fn)
   }
-  if (ctrl._eventListeners.pointerdown) {
-    ctrl.canvas?.removeEventListener(
-      'pointerdown',
-      ctrl._eventListeners.pointerdown,
-    )
+  if (listeners.keydown) {
+    window.removeEventListener('keydown', listeners.keydown)
   }
-  if (ctrl._eventListeners.pointerup) {
-    ctrl.canvas?.removeEventListener(
-      'pointerup',
-      ctrl._eventListeners.pointerup,
-    )
-  }
-  if (ctrl._eventListeners.pointercancel) {
-    ctrl.canvas?.removeEventListener(
-      'pointercancel',
-      ctrl._eventListeners.pointercancel,
-    )
-  }
-  if (ctrl._eventListeners.pointermove) {
-    ctrl.canvas?.removeEventListener(
-      'pointermove',
-      ctrl._eventListeners.pointermove,
-    )
-  }
-  if (ctrl._eventListeners.wheel) {
-    ctrl.canvas?.removeEventListener('wheel', ctrl._eventListeners.wheel)
-  }
-  if (ctrl._eventListeners.keydown) {
-    window.removeEventListener('keydown', ctrl._eventListeners.keydown)
-  }
-  if (ctrl._eventListeners.dragover) {
-    ctrl.canvas?.removeEventListener('dragover', ctrl._eventListeners.dragover)
-  }
-  if (ctrl._eventListeners.drop) {
-    ctrl.canvas?.removeEventListener('drop', ctrl._eventListeners.drop)
-  }
-  if (ctrl._eventListeners.dblclick) {
-    ctrl.canvas?.removeEventListener('dblclick', ctrl._eventListeners.dblclick)
-  }
-  if (ctrl._eventListeners.pointerleave) {
-    ctrl.canvas?.removeEventListener(
-      'pointerleave',
-      ctrl._eventListeners.pointerleave,
-    )
-  }
-  if (ctrl.canvas) {
+  // Siblings on a shared canvas keep its touch policy while one is interactive.
+  const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
+    (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,
+  )
+  if (ctrl.canvas && !keepTouchPolicy) {
     ctrl.canvas.style.touchAction = ''
   }
 }

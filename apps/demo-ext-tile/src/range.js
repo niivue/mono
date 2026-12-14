@@ -11,6 +11,15 @@
 //   - omezarr:   full upstream OME-Zarr stores read with zarrita, in either
 //                0.5 (zarr v3) or 0.4 (zarr v2) form -- see fetchStoreRoot
 
+import {
+  el,
+  formatBytes,
+  hideFallback,
+  html,
+  makeDraggable,
+  showFallback,
+  urlParamSelect,
+} from '@niivue/demo-kit/ui'
 import NiiVue, {
   BUDGET_PLANS,
   ByteLru,
@@ -452,18 +461,6 @@ function niftiDatatype(dtype) {
   }
 }
 
-// A toolbar <select> for a page setting held in the URL (?backend=): it shows
-// the value in effect and reloads with the new one, since a page builds its
-// renderer once.
-function urlParamSelect(select, name, value) {
-  select.value = value
-  select.onchange = () => {
-    const url = new URL(location.href)
-    url.searchParams.set(name, select.value)
-    location.href = url.href
-  }
-}
-
 // --- asset URLs -------------------------------------------------------------
 
 function resolveAssetUrl(path, base) {
@@ -656,12 +653,6 @@ class TrackedByteCache extends ByteLru {
 
 // --- DOM elements -----------------------------------------------------------
 
-function el(id) {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node
-}
-
 const els = {
   source: el('source'),
   credit: el('credit'),
@@ -762,21 +753,6 @@ function relativeUrl(baseUrl, relative) {
   return new URL(relative, new URL(baseUrl, window.location.href)).toString()
 }
 
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function html(value) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function parseWindow(fallback) {
   const parts = els.window.value.split(',').map((part) => Number(part.trim()))
   const min = parts[0]
@@ -795,53 +771,6 @@ function parseWindow(fallback) {
 // The source <select> value is either 'synthetic' or an OME-Zarr store key.
 function currentStore() {
   return OMEZARR_STORES[els.source.value] ?? null
-}
-
-function showFallback(message) {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
-}
-
-function hideFallback() {
-  els.fallback.textContent = ''
-  els.fallback.setAttribute('aria-hidden', 'true')
-}
-
-// Let the user drag a floating panel (the HUD) out of the way of the volume.
-// Switches the element to left/top positioning and clamps it to the viewport.
-function makeDraggable(node) {
-  let dragging = null
-  node.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
-    const rect = node.getBoundingClientRect()
-    dragging = {
-      pointerId: event.pointerId,
-      offsetX: event.clientX - rect.left,
-      offsetY: event.clientY - rect.top,
-    }
-    node.setPointerCapture(event.pointerId)
-    node.classList.add('dragging')
-  })
-  node.addEventListener('pointermove', (event) => {
-    if (!dragging || dragging.pointerId !== event.pointerId) return
-    const width = node.offsetWidth
-    const height = node.offsetHeight
-    const maxX = Math.max(0, window.innerWidth - width)
-    const maxY = Math.max(0, window.innerHeight - height)
-    const x = Math.min(maxX, Math.max(0, event.clientX - dragging.offsetX))
-    const y = Math.min(maxY, Math.max(0, event.clientY - dragging.offsetY))
-    node.style.left = `${x}px`
-    node.style.top = `${y}px`
-    node.style.right = 'auto'
-    node.style.bottom = 'auto'
-  })
-  const end = (event) => {
-    if (!dragging || dragging.pointerId !== event.pointerId) return
-    dragging = null
-    node.classList.remove('dragging')
-  }
-  node.addEventListener('pointerup', end)
-  node.addEventListener('pointercancel', end)
 }
 
 // The store's available levels, coarsest-first, on whichever base won (see
@@ -2346,7 +2275,7 @@ async function runReload(token, options) {
   // Superseded while queued in the chain: a newer reload owns the scene, so do
   // nothing (do not touch activeSource/activeCv/the volume list).
   if (token !== reloadToken) return
-  hideFallback()
+  hideFallback(els.fallback)
   stats = freshStats()
   // Hard-reset the badge: the outgoing source's linger must not carry a stale
   // "N / M blocks" over the new one's first frames.
@@ -2484,7 +2413,7 @@ async function runReload(token, options) {
     }
   } catch (err) {
     if (token !== reloadToken) return
-    showFallback(err instanceof Error ? err.message : String(err))
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
   } finally {
     if (token === reloadToken) loadingState.isPreparing = false
   }
@@ -2696,5 +2625,5 @@ async function main() {
 }
 
 main().catch((err) => {
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

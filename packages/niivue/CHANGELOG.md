@@ -1,3 +1,65 @@
+## 1.0.0-rc.285 (2026-12-14)
+
+### Features
+
+- **nv-ext-tile:** open a z stack on its middle plane ([ff1460095](https://github.com/niivue/mono/commit/ff1460095))
+- **demo-ext-tile:** merge slides.html into index.html ([c88ebaff6](https://github.com/niivue/mono/commit/c88ebaff6))
+- **nv-ext-tile:** open IIIF images, manifests and collections ([2843d4d83](https://github.com/niivue/mono/commit/2843d4d83))
+- ⚠️  move DziSource from niivue to nv-ext-tile ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+
+### Fixes
+
+- keep range HUD cache stats live across reloads; clear speculative reads on overlay rebake ([04c61feb1](https://github.com/niivue/mono/commit/04c61feb1))
+- ⚠️  **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+- **niivue:** tell sub-nanometre planes apart; never fetch an empty ICC URL ([c22a6e933](https://github.com/niivue/mono/commit/c22a6e933))
+- **nv-ext-tile,niivue:** every TIFF plane keeps its credit; no series URL in a saved scene; sub-millisecond plane times ([4c8048b7d](https://github.com/niivue/mono/commit/4c8048b7d))
+- **nv-ext-tile:** keep a DICOMweb series' token out of saved scenes; a failed host retrieval still finds the ICC profile ([4764a1724](https://github.com/niivue/mono/commit/4764a1724))
+- **nv-ext-tile:** name JSON by its content, and reopen IIIF canvases safely ([5f5767787](https://github.com/niivue/mono/commit/5f5767787))
+- **niivue:** give the e2e dev server its own Vite dependency cache ([54e87dea2](https://github.com/niivue/mono/commit/54e87dea2))
+- **niivue:** store decoded bytes only from a take that owns a live read ([382cf7eb3](https://github.com/niivue/mono/commit/382cf7eb3))
+- **iiif-volumetric-demo:** invalidate reads on rebake, forward abort signals ([bb70b2097](https://github.com/niivue/mono/commit/bb70b2097))
+- **iiif-volumetric-demo:** let the renderer own fetched brick bytes ([d364d0394](https://github.com/niivue/mono/commit/d364d0394))
+
+### Breaking Changes
+
+- **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size  ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+  an OME-Zarr or Precomputed z stack that states no default plane opens on its middle plane, not plane 0 (since ff1460095).
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+- move DziSource from niivue to nv-ext-tile  ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+  @niivue/niivue no longer exports DziSource, buildDziManifest,
+  parseDziDescriptor or DziDescriptor; import them from @niivue/nv-ext-tile/url.
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.284 (2026-12-14)
+
+### Fixes
+
+- **niivue:** keep modulation past the chunk limit and on a short modulator frame ([07d9d6e84](https://github.com/niivue/mono/commit/07d9d6e84))
+- **niivue:** keep a shared canvas's sibling working after a failed attach ([1c0596cc9](https://github.com/niivue/mono/commit/1c0596cc9))
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **docs:** list a gallery page's transitive local sources ([f08b0455e](https://github.com/niivue/mono/commit/f08b0455e))
+- **niivue:** tear down a view that fails after init on attach ([cca326285](https://github.com/niivue/mono/commit/cca326285))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+- **niivue:** write location strings with textContent in examples ([0d9b7cfdf](https://github.com/niivue/mono/commit/0d9b7cfdf))
+- **niivue:** guard optional arrays in cloneNiftiHeader (C-V07) ([c878936d1](https://github.com/niivue/mono/commit/c878936d1))
+
+### Performance
+
+- **niivue:** split modulation RAS and MIF permute loops into functions, restore chunkRGBA loop ([492615967](https://github.com/niivue/mono/commit/492615967))
+- **niivue:** restore per-axis drawLine Bresenham loops ([b9f2fdf94](https://github.com/niivue/mono/commit/b9f2fdf94))
+- **niivue:** restore specialized loops for RGB24 reorient, drawing RAS swizzle and annotation voxel walk ([a27156c84](https://github.com/niivue/mono/commit/a27156c84))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.283 (2026-12-11)
 
 ### Fixes

@@ -1,0 +1,14 @@
+{
+  "name": "demo-kit",
+  "projectType": "library",
+  "tags": ["type:lib", "lang:typescript"],
+  "targets": {
+    "lint": { "executor": "nx:run-commands" },
+    "format": { "executor": "nx:run-commands" },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "inputs": ["typescript"],
+      "dependsOn": ["^typecheck"]
+    }
+  }
+}

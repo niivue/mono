@@ -133,10 +133,6 @@ export class UIKitNumberInputOverlay extends UIKitLineFieldOverlay<
     this.update(id, patch)
   }
 
-  setEnabled(id: string, enabled: boolean): void {
-    this.updateNumberInput(id, { enabled })
-  }
-
   /** The input with keyboard focus (being edited), if any. */
   get focusedInput(): string | null {
     return this.focusedId

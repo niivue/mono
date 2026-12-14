@@ -1,6 +1,6 @@
 {
   "name": "@niivue/niivue",
-  "version": "1.0.0-rc.283",
+  "version": "1.0.0-rc.285",
   "type": "module",
   "description": "WebGPU/WebGL2 browser-based medical image visualization",
   "main": "./dist/niivue.js",
@@ -53,8 +53,7 @@
   "sideEffects": false,
   "scripts": {
     "codegen:assets": "node scripts/generate-assets.js",
-    "gen-fixtures": "bun scripts/generate-tile-range-poc-fixture.ts && bun ../../apps/demo-ext-tile/scripts/generate-range-poc-fixture.ts",
-    "ensure-samples": "bun scripts/ensure-samples.ts",
+    "gen-fixtures": "bun ../dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bun ../dev-images/scripts/generate-range-poc-fixture.ts ../../apps/demo-ext-tile/public/range-poc",
     "dev": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite --port 5273 --strictPort --open /examples/index.html",
     "dev:perf": "bun run codegen:assets && bunx --bun vite --port 5273 --strictPort --open /examples/benchmark.html",
     "build": "bun run codegen:assets && bunx --bun vite build --config vite.config.lib.ts && bun run build:standalone",
@@ -77,7 +76,7 @@
     "typecheck": "tsc --noEmit && tsc -p examples/tsconfig.json",
     "examples:standalone": "bun run scripts/serve-standalone-example.ts",
     "size:entries": "node scripts/report-entry-sizes.js",
-    "size:check": "node scripts/check-entry-sizes.js",
+    "size:check": "node scripts/report-entry-sizes.js --check",
     "bench": "bun run bench/run-bench.ts",
     "bench:compare": "bash bench/compare-to-main.sh",
     "bench:report": "bash bench/report.sh"
@@ -114,13 +113,12 @@
     "@webgpu/types": ">=0.1.69"
   },
   "devDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
     "@niivue/dev-images": "workspace:*",
+    "@niivue/dev-tooling": "workspace:*",
     "@playwright/test": "1.64.1",
     "@types/bun": "^1.4.0",
     "@types/earcut": "^3.0.0",
     "@webgpu/types": "^0.1.69",
-    "dicom-parser": "^1.8.21",
     "monocart-coverage-reports": "^3.2.0",
     "playwright": "1.64.1",
     "typescript": "^5.9.3",

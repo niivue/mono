@@ -1,14 +1,8 @@
 import { meshMaterial } from '@/mesh/meshMaterial'
-import { BYTES_PER_VERTEX, packColor } from '@/mesh/vertexFormat'
+import { BYTES_PER_VERTEX } from '@/mesh/vertexFormat'
 import type NVModel from '@/NVModel'
-import { getAxisColor } from '@/view/crosshairColor'
 import {
-  applyCrosshairOffset,
-  crosshairExplodeOffsetForModel,
-} from '@/view/crosshairExplode'
-import {
-  buildVertexData,
-  calculateCrosshairSegments,
+  CrosshairGeometryCache,
   getCylinderIndices,
   MAX_CROSSHAIR_TILES,
   shouldCullCylinder,
@@ -30,18 +24,19 @@ export type CrosshairResources = {
 // a setVertexBuffer offset.
 const CROSSHAIR_SLOT_BYTES = VERTS_PER_CYLINDER * BYTES_PER_VERTEX
 
+function clampedSlot(slot: number): number {
+  return Math.min(Math.max(0, Math.trunc(slot)), MAX_CROSSHAIR_TILES - 1)
+}
+
 /** Byte offset of a crosshair vertex slot, clamped to the allocated range. */
 function crosshairSlotOffset(slot: number): number {
-  const clamped = Math.min(
-    Math.max(0, Math.trunc(slot)),
-    MAX_CROSSHAIR_TILES - 1,
-  )
-  return clamped * CROSSHAIR_SLOT_BYTES
+  return clampedSlot(slot) * CROSSHAIR_SLOT_BYTES
 }
 
 export class CrosshairRenderer extends NVRenderer {
   private device: GPUDevice | null = null
   private cylinders: CrosshairResources[] = []
+  private readonly _cache = new CrosshairGeometryCache(MAX_CROSSHAIR_TILES)
   private _uniformScratch = new Float32Array(mesh.MESH_UNIFORM_SIZE / 4)
 
   init(device: GPUDevice, bindGroupLayout: GPUBindGroupLayout): void {
@@ -111,43 +106,17 @@ export class CrosshairRenderer extends NVRenderer {
    * before the frame's submit, so tiles cannot take turns with one region.
    */
   update(model: NVModel, radiusMM: number, slot = 0): void {
-    if (!this.device || !this.isReady) return
-
-    const { extentsMin, extentsMax, scene, ui } = model
-    const radius = radiusMM
-    const offset = crosshairSlotOffset(slot)
-    const segments = calculateCrosshairSegments(
-      extentsMin,
-      extentsMax,
-      scene.crosshairPos,
-      ui.crosshairGap,
-    )
-
-    // When the active volume is a chunked/exploded plan, shift the crosshair onto
-    // the displaced block it sits in so the marker tracks the explosion. The
-    // block lookup is in volume texture fraction, so convert via mm.
-    const off = crosshairExplodeOffsetForModel(model)
-
-    // Update each cylinder's vertex buffer. Cylinders are ordered
-    // X-, X+, Y-, Y+, Z-, Z+, so axis = floor(i / 2).
-    for (let i = 0; i < 6; i++) {
-      const colorPacked = packColor(
-        getAxisColor(
-          Math.floor(i / 2),
-          ui.crosshairColor,
-          ui.crosshairColorPerAxis,
-        ),
-      )
-      const seg = segments[i]
-      const start = applyCrosshairOffset(seg[0], off)
-      const end = applyCrosshairOffset(seg[1], off)
-      const vertexData = buildVertexData(start, end, radius, colorPacked)
-      this.device.queue.writeBuffer(
+    const device = this.device
+    if (!device || !this.isReady) return
+    const idx = clampedSlot(slot)
+    const offset = idx * CROSSHAIR_SLOT_BYTES
+    this._cache.update(model, radiusMM, idx, (i, vertexData) => {
+      device.queue.writeBuffer(
         this.cylinders[i].vertexBuffer,
         offset,
         vertexData,
       )
-    }
+    })
   }
 
   getCylinders(): CrosshairResources[] {
@@ -217,6 +186,7 @@ export class CrosshairRenderer extends NVRenderer {
       cyl.uniformBuffer.destroy()
     }
     this.cylinders = []
+    this._cache.reset()
     this.isReady = false
   }
 }

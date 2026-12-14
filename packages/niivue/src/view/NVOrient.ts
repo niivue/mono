@@ -1,6 +1,13 @@
+import * as NVCmaps from '@/cmap/NVCmaps'
+import { log } from '@/logger'
 import { COLORMAP_TYPE } from '@/NVConstants'
 import type { NVImage } from '@/NVTypes'
 import { objectId } from '@/volume/dataVersion'
+import {
+  type ModulationTextureParams,
+  modulationFitsTextureLimit,
+} from '@/volume/modulation'
+import { isIdentityPermutation } from '@/volume/reorient'
 import { reorientRGBA } from '@/volume/utils'
 
 export function computeNegRange(nvimage: NVImage): {
@@ -104,10 +111,7 @@ export function prepareRGBAData(nvimage: NVImage): {
   ]
   const dimsOut = [nvimage.dimsRAS[1], nvimage.dimsRAS[2], nvimage.dimsRAS[3]]
   const nVox3D = dimsIn[0] * dimsIn[1] * dimsIn[2]
-  const isRAS =
-    nvimage.img2RASstep[0] === 1 &&
-    nvimage.img2RASstep[1] === nvimage.dimsRAS[1] &&
-    nvimage.img2RASstep[2] === nvimage.dimsRAS[1] * nvimage.dimsRAS[2]
+  const isRAS = isIdentityPermutation(nvimage)
 
   const dt = nvimage.hdr.datatypeCode
   if (!nvimage.img) {
@@ -220,4 +224,61 @@ export function dimensionsMatch(
   b: readonly number[],
 ): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index])
+}
+
+export function orientColormapKey(nvimage: NVImage): string {
+  if (nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined) {
+    const label = NVCmaps.shownLabelLut(nvimage)
+    return label
+      ? `label:${objectId(label)}:${objectId(label.lut)}`
+      : 'label:none'
+  }
+  return `${NVCmaps.colormapKey(nvimage.colormap)}:${NVCmaps.colormapKey(nvimage.colormapNegative)}:${nvimage.isColormapInverted ? 1 : 0}`
+}
+
+export function filterSupportedModulation(
+  mod: ModulationTextureParams | null,
+  maxTexture3D: number,
+  backend: string,
+): ModulationTextureParams | null {
+  if (modulationFitsTextureLimit(mod, maxTexture3D)) return mod
+  log.warn(
+    `modulation disabled: grid ${mod?.dims.join('x')} exceeds ${backend} max 3D texture size (${maxTexture3D})`,
+  )
+  return null
+}
+
+/**
+ * An RGB/RGBA volume's RGBA8 texture, kept across updates so new voxels are
+ * written into it instead of a new allocation.
+ */
+export type RGBATextureCache<TTex> = {
+  texture: TTex
+  texDims: number[]
+  /** rgbaTextureKey of the voxels last written. */
+  key: string
+}
+
+export function prepareRGBATextureCacheBase<TTex>(
+  nvimage: NVImage,
+  existing: RGBATextureCache<TTex> | null,
+  create: (texDims: readonly number[]) => TTex,
+  write: (
+    texture: TTex,
+    rgbaData: Uint8Array,
+    texDims: readonly number[],
+  ) => void,
+  destroy: (texture: TTex) => void,
+): RGBATextureCache<TTex> {
+  const key = rgbaTextureKey(nvimage)
+  if (existing && existing.key === key) return existing
+  const { rgbaData, texDims } = prepareRGBAData(nvimage)
+  let cache = existing
+  if (!cache || !dimensionsMatch(cache.texDims, texDims)) {
+    if (existing) destroy(existing.texture)
+    cache = { texture: create(texDims), texDims, key }
+  }
+  write(cache.texture, rgbaData, texDims)
+  cache.key = key
+  return cache
 }

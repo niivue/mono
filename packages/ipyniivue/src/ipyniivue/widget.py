@@ -242,9 +242,7 @@ class NiiVue(_GeneratedNiiVue):
         ...     cal_min=30, cal_max=80, colormap="gray",
         ... )
         """
-        opts_camel = {_snake_to_camel(k): v for k, v in opts.items()}
-        opts_camel["url"] = url
-        self.load_volumes([opts_camel])
+        self.load_volumes([{**_camel_opts(opts), "url": url}])
 
     def add_mesh_from_url(self, url: str, **opts: Any) -> None:
         """Load one mesh from a URL.
@@ -261,9 +259,7 @@ class NiiVue(_GeneratedNiiVue):
             NiiVue ``LoadFromUrlParams`` overrides in snake_case (e.g.
             ``rgba255``, ``opacity``, ``visible``).
         """
-        opts_camel = {_snake_to_camel(k): v for k, v in opts.items()}
-        opts_camel["url"] = url
-        self.load_meshes([opts_camel])
+        self.load_meshes([{**_camel_opts(opts), "url": url}])
 
     # Local file / in-memory ingress
     #
@@ -344,11 +340,7 @@ class NiiVue(_GeneratedNiiVue):
         >>> nifti_bytes = nib.Nifti1Image(arr, np.eye(4)).to_bytes()
         >>> nv.add_volume_from_bytes("cube.nii", nifti_bytes, colormap="hot")
         """
-        if "url" in opts:
-            msg = "add_volume_from_bytes: 'url' is reserved; the bytes are the source"
-            raise TypeError(msg)
-        opts_camel = {_snake_to_camel(k): v for k, v in opts.items()}
-        self._send_with_buffer("__add_volume_from_bytes", [name, opts_camel], data)
+        self._add_from_bytes("volume", name, data, opts)
 
     def add_volume_from_array(
         self,
@@ -446,11 +438,13 @@ class NiiVue(_GeneratedNiiVue):
         **opts
             NiiVue ``LoadFromUrlParams`` overrides in snake_case.
         """
+        self._add_from_bytes("mesh", name, data, opts)
+
+    def _add_from_bytes(self, kind: str, name: str, data: bytes, opts: dict[str, Any]) -> None:
         if "url" in opts:
-            msg = "add_mesh_from_bytes: 'url' is reserved; the bytes are the source"
+            msg = f"add_{kind}_from_bytes: 'url' is reserved; the bytes are the source"
             raise TypeError(msg)
-        opts_camel = {_snake_to_camel(k): v for k, v in opts.items()}
-        self._send_with_buffer("__add_mesh_from_bytes", [name, opts_camel], data)
+        self._send_with_buffer(f"__add_{kind}_from_bytes", [name, _camel_opts(opts)], data)
 
     def _send_with_buffer(
         self,
@@ -774,6 +768,10 @@ def _snake_to_camel(name: str) -> str:
     """
     parts = name.split("_")
     return parts[0] + "".join(p.title() for p in parts[1:] if p)
+
+
+def _camel_opts(opts: dict[str, Any]) -> dict[str, Any]:
+    return {_snake_to_camel(k): v for k, v in opts.items()}
 
 
 def _decode_js_value(value: Any) -> Any:

@@ -11,6 +11,11 @@
  */
 
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
+import {
+  hdrFromTransferable,
+  hdrToTransferable,
+  isTransferableHdr,
+} from '@/volume/hdrTransfer'
 import type { TransformOptions } from '@/volume/transforms'
 import { transformModules } from '@/volume/transforms/_registry'
 import { post } from './workerPost'
@@ -41,12 +46,13 @@ self.onmessage = async (e: MessageEvent) => {
   }
 
   try {
-    const result = await transform.apply(hdr, img, options)
-    // NIFTI class instances have non-cloneable function properties;
-    // JSON round-trip produces a plain data-only object safe for postMessage.
-    const plainHdr = JSON.parse(JSON.stringify(result.hdr))
+    const result = await transform.apply(
+      isTransferableHdr(hdr) ? hdrFromTransferable(hdr) : hdr,
+      img,
+      options,
+    )
     // Transfer the output image buffer back (zero-copy)
-    post({ _wbId: id, hdr: plainHdr, img: result.img }, [
+    post({ _wbId: id, hdr: hdrToTransferable(result.hdr), img: result.img }, [
       result.img.buffer as ArrayBuffer,
     ])
   } catch (err) {

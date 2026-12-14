@@ -135,6 +135,51 @@ export const defaultViewerOptions: Partial<NiiVueOptions> = {
   secondaryDragMode: DRAG_MODE.pan,
 }
 
+/** Volume options diffed by the declarative nv-react / nv-web-component viewers. */
+export type VolumeVisualProps = Pick<
+  ImageFromUrlOptions,
+  'colormap' | 'calMin' | 'calMax' | 'opacity'
+>
+
+export const volumeKey = (opts: ImageFromUrlOptions): string =>
+  typeof opts.url === 'string' ? opts.url : opts.url.name
+
+export const volumeIndexByKey = (
+  volumes: Pick<NVImage, 'url' | 'name'>[],
+  key: string,
+): number =>
+  volumes.findIndex((volume) => volume.url === key || volume.name === key)
+
+export const extractVisualProps = (
+  opts: ImageFromUrlOptions,
+): VolumeVisualProps => ({
+  colormap: opts.colormap,
+  calMin: opts.calMin,
+  calMax: opts.calMax,
+  opacity: opts.opacity,
+})
+
+/** Props of `next` that are defined and differ from `prev`. */
+export const volumeVisualUpdates = (
+  next: VolumeVisualProps,
+  prev: VolumeVisualProps,
+): VolumeVisualProps => {
+  const updates: VolumeVisualProps = {}
+  if (next.colormap !== undefined && next.colormap !== prev.colormap) {
+    updates.colormap = next.colormap
+  }
+  if (next.calMin !== undefined && next.calMin !== prev.calMin) {
+    updates.calMin = next.calMin
+  }
+  if (next.calMax !== undefined && next.calMax !== prev.calMax) {
+    updates.calMax = next.calMax
+  }
+  if (next.opacity !== undefined && next.opacity !== prev.opacity) {
+    updates.opacity = next.opacity
+  }
+  return updates
+}
+
 /**
  * An NvSceneController is a declarative representation of what we want to render with Niivue.
  *
@@ -469,9 +514,7 @@ export class NvSceneController {
     if (!viewer) return
     if (!(await this.waitForViewerReady(viewer))) return
     const nv = viewer.niivue
-    const volIdx = nv.volumes.findIndex(
-      (v: NVImage) => v.url === url || v.name === url,
-    )
+    const volIdx = volumeIndexByKey(nv.volumes, url)
     if (volIdx >= 0) {
       await nv.removeVolume(volIdx)
       this.emit('volumeRemoved', index, url)

@@ -1,5 +1,10 @@
 import { UIKitMagnifierOverlay } from '@niivue/uikit'
 import NiiVue, { DRAG_MODE } from '../src/index.ts'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  isWebKit,
+} from './displayControls.js'
 
 const gl1 = document.getElementById('gl1')
 
@@ -64,14 +69,8 @@ const removeMeasures = (...types) => {
 clearRulersBtn.onclick = () => removeMeasures('measureLine')
 clearAnglesBtn.onclick = () => removeMeasures('measureAngle')
 clearAllBtn.onclick = () => removeMeasures('measureLine', 'measureAngle')
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 fillCheck.onchange = function () {
   nv1.isSingleViewFillCanvas = this.checked
-}
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 function handleDragRelease(info) {
   if (info.tileIdx < 0) {
@@ -88,17 +87,7 @@ function handleDragRelease(info) {
   }
 }
 
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-// Optional `?backend=webgl2` (or webgpu) picks the initial backend; the
-// WebGPU checkbox mirrors it and can still switch at runtime.
-const initialBackend =
-  new URLSearchParams(window.location.search).get('backend') === 'webgl2'
-    ? 'webgl2'
-    : 'webgpu'
+const initialBackend = backendFromUrl()
 webgpuCheck.checked = initialBackend === 'webgpu'
 
 const nv1 = new NiiVue({
@@ -109,7 +98,11 @@ const nv1 = new NiiVue({
   backend: initialBackend,
   isAntiAlias: !isWebKit,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
+})
 nv1.addEventListener('dragRelease', (e) => handleDragRelease(e.detail))
 // A backend switch or context recovery replaces the canvas the lens listens
 // on: end the lens and restore the previous mode.

@@ -17,9 +17,15 @@ const read = async (file: string): Promise<string> =>
   await Bun.file(`${import.meta.dir}/${file}`).text()
 
 // Exported names from every `export [type] { ... } from '...'` re-export,
-// resolving `as` aliases to the public name.
-function exportedNames(source: string): Set<string> {
+// following `export * from './...'` and resolving `as` aliases.
+async function exportedNames(file: string): Promise<Set<string>> {
+  const source = await read(file)
   const names = new Set<string>()
+  const star = /export[ \t]+\*[ \t]+from[ \t]+['"]\.\/([^'"]+)['"]/g
+  for (const match of source.matchAll(star)) {
+    const target = match[1].endsWith('.ts') ? match[1] : `${match[1]}.ts`
+    for (const n of await exportedNames(target)) names.add(n)
+  }
   const block = /export[ \t]+(?:type[ \t]+)?\{([^}]*)\}[ \t]*from/g
   for (const match of source.matchAll(block)) {
     for (const spec of match[1].split(',')) {
@@ -38,8 +44,8 @@ const sorted = (values: Iterable<string>): string[] => [...values].sort()
 
 describe('entry points', () => {
   test('the backend entries differ only by their own slide renderer', async () => {
-    const webgl2 = exportedNames(await read(ENTRY.webgl2))
-    const webgpu = exportedNames(await read(ENTRY.webgpu))
+    const webgl2 = await exportedNames(ENTRY.webgl2)
+    const webgpu = await exportedNames(ENTRY.webgpu)
     expect(sorted([...webgl2].filter((n) => !webgpu.has(n)))).toEqual([
       'SlideRenderer',
     ])
@@ -59,26 +65,24 @@ describe('entry points', () => {
   })
 
   test('the backend entries export nothing the universal entry lacks', async () => {
-    const root = exportedNames(await read(ENTRY.root))
+    const root = await exportedNames(ENTRY.root)
     for (const file of [ENTRY.webgl2, ENTRY.webgpu]) {
-      const names = exportedNames(await read(file))
+      const names = await exportedNames(file)
       // A symbol here but not in root means the universal build cannot reach
       // its own feature.
       expect(sorted([...names].filter((n) => !root.has(n)))).toEqual([])
     }
   })
 
-  test('only *Detail types and the other backend are root-only', async () => {
-    const root = exportedNames(await read(ENTRY.root))
+  test('only the opposite backend slide renderer is root-only', async () => {
+    const root = await exportedNames(ENTRY.root)
     for (const [file, ownRenderer] of [
       [ENTRY.webgl2, 'SlideRendererGPU'],
       [ENTRY.webgpu, 'SlideRenderer'],
     ] as const) {
-      const names = exportedNames(await read(file))
+      const names = await exportedNames(file)
       const missing = sorted([...root].filter((n) => !names.has(n)))
-      expect(missing.filter((n) => !n.endsWith('Detail'))).toEqual([
-        ownRenderer,
-      ])
+      expect(missing).toEqual([ownRenderer])
     }
   })
 
@@ -90,7 +94,7 @@ describe('entry points', () => {
       ),
     )
     expect(declared.length).toBeGreaterThan(0)
-    const root = exportedNames(await read(ENTRY.root))
+    const root = await exportedNames(ENTRY.root)
     // NVEventMap names these in its public signature, so a consumer that reads
     // an event's detail has to be able to name the type too.
     expect(declared.filter((n) => !root.has(n))).toEqual([])

@@ -515,10 +515,19 @@ export function calculateMvpMatrix2D(
       projectionMatrix[i + 1] = c * y - s * x
     }
   }
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
+}
+
+const _invModel = mat4.create()
+
+function finalizeMvp(
+  projectionMatrix: mat4,
+  modelMatrix: mat4,
+  obliqueRAS?: mat4,
+): [mat4, mat4, mat4, vec3] {
+  mat4.invert(_invModel, modelMatrix)
   const normalMatrix = mat4.create()
-  mat4.transpose(normalMatrix, iModelMatrix)
+  mat4.transpose(normalMatrix, _invModel)
   const mvpMatrix = mat4.create()
   mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
   const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
@@ -568,9 +577,7 @@ export function calculateMvpMatrix(
   obliqueRAS?: mat4,
   renderPan?: ArrayLike<number>,
 ) {
-  const mvpMatrix = mat4.create()
   const modelMatrix = mat4.create()
-  const normalMatrix = mat4.create()
   const projectionMatrix = mat4.create()
   const whratio = ltwh[2] / ltwh[3]
   // True orthographic zoom: ONLY the frustum extent (left/right/top/bottom)
@@ -602,12 +609,7 @@ export function calculateMvpMatrix(
   mat4.rotateX(modelMatrix, modelMatrix, deg2rad(elevation - 90))
   mat4.rotateZ(modelMatrix, modelMatrix, deg2rad(azimuth))
   mat4.translate(modelMatrix, modelMatrix, [-origin[0], -origin[1], -origin[2]])
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
-  mat4.transpose(normalMatrix, iModelMatrix)
-  mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
-  const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
-  return [mvpMatrix, modelMatrix, normalMatrix, rayDir]
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
 }
 
 export function calculateGlobalVolumeMvp(
@@ -688,14 +690,7 @@ export function calculateGlobalVolumeMvp(
 
   const modelMatrix = mat4.create()
   mat4.multiply(modelMatrix, viewMatrix, modelWorld)
-  const normalMatrix = mat4.create()
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
-  mat4.transpose(normalMatrix, iModelMatrix)
-  const mvpMatrix = mat4.create()
-  mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
-  const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
-  return [mvpMatrix, modelMatrix, normalMatrix, rayDir]
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
 }
 
 // Unproject a screen point (in normalized tile coordinates) + depth back to mm-space

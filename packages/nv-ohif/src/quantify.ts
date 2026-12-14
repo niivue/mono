@@ -66,7 +66,19 @@ export function ijkAxes(grid: RasGrid, iop?: ArrayLike<number>): IjkAxes {
   return { axis, dir }
 }
 
-type Vec3 = [number, number, number]
+export type Vec3 = [number, number, number]
+
+export const sub = (a: Vec3, b: Vec3): Vec3 => [
+  a[0] - b[0],
+  a[1] - b[1],
+  a[2] - b[2],
+]
+export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+export const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+]
 
 /** Inclusive RAS voxel box [x0, x1, y0, y1, z0, z1]. */
 export type Box = [number, number, number, number, number, number]
@@ -102,6 +114,12 @@ export function sampled(
 
 /** The RAS axis across each 2D slice type: axial z, coronal y, sagittal x. */
 export const SLICE_AXIS: readonly number[] = [2, 1, 0]
+/** The two RAS axes in each 2D slice type's plane. */
+export const IN_PLANE = [
+  [0, 1],
+  [0, 2],
+  [1, 2],
+] as const
 
 /** Row `r` of a 3x4 row-major affine applied to `p`. */
 export const apply = (m: number[], p: ArrayLike<number>, r: number) =>

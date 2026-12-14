@@ -12,6 +12,7 @@
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { TypedVoxelArray } from '@/NVTypes'
+import { centeredAffine } from './channelVolumeFile'
 import {
   LSM_INFO_TAG,
   NEW_SUBFILE_TYPE,
@@ -36,6 +37,7 @@ import {
   parseLsmInfo,
   parseOmeXml,
 } from './tiffMetadata'
+import { expandRgbToRgba } from './utils'
 
 /** A parsed TIFF plus whatever higher-level metadata rode in it. */
 export interface TiffSource {
@@ -304,14 +306,21 @@ export async function readTiffVolume(
     if (isRgb) {
       const out = img as Uint8Array
       const src = image.data
-      const hasAlpha = samplesPerPixel >= 4
-      for (let i = 0; i < voxels; i++) {
-        const from = i * samplesPerPixel
-        const to = base + i * 4
-        out[to] = src[from]
-        out[to + 1] = src[from + 1]
-        out[to + 2] = src[from + 2]
-        out[to + 3] = hasAlpha ? src[from + 3] : 255
+      if (samplesPerPixel === 3) {
+        expandRgbToRgba(src, out, base, voxels)
+      } else if (samplesPerPixel === 4 && src.length === voxels * 4) {
+        out.set(src as Uint8Array, base)
+      } else {
+        for (
+          let i = 0, from = 0, to = base;
+          i < voxels;
+          i++, from += samplesPerPixel, to += 4
+        ) {
+          out[to] = src[from]
+          out[to + 1] = src[from + 1]
+          out[to + 2] = src[from + 2]
+          out[to + 3] = src[from + 3]
+        }
       }
     } else if (samplesPerPixel === 1) {
       img.set(image.data as never, base)
@@ -339,14 +348,8 @@ export async function readTiffVolume(
  * position regardless of which subset was loaded, matching the Allen loader.
  */
 export function tiffVolumeAffine(volume: TiffVolume): number[][] {
-  const [sx, sy, sz] = volume.spacingUm
-  const [nx, ny, nz] = volume.dims
-  return [
-    [sx, 0, 0, -(nx - 1) * 0.5 * sx],
-    [0, sy, 0, -(ny - 1) * 0.5 * sy],
-    [0, 0, sz, -(nz - 1) * 0.5 * sz],
-    [0, 0, 0, 1],
-  ]
+  const a = centeredAffine(volume.dims, volume.spacingUm)
+  return [a.slice(0, 4), a.slice(4, 8), a.slice(8, 12), a.slice(12, 16)]
 }
 
 /** True when the container advertises tiles, which pyramidal slides use. */

@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const clipBtn = document.getElementById('clipBtn')
@@ -31,18 +32,12 @@ clipBtn.onclick = () => {
     nv1.setClipPlane([2, 180, 30])
   }
 }
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
 aboutBtn.onclick = () => {
   window.alert(
     'Probabilistic atlas of the cerebellum PMID: 19457380 DOI: 10.1016/j.neuroimage.2009.01.045',
   )
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
 // Click a legend colour box to hide/show that region, double-click to show only
 // it; the name moves the crosshair.
 const nv1 = new NiiVue({
@@ -50,7 +45,11 @@ const nv1 = new NiiVue({
   is3DCrosshairVisible: true,
   isLegendToggleEnabled: true,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
+})
 await nv1.attachToCanvas(gl1)
 nv1.showRender = 1
 await nv1.loadVolumes([

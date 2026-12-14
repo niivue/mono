@@ -4,6 +4,10 @@ import { calculateRAS, vox2mm } from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTIHeader, NVImage } from '@/NVTypes'
 import {
+  makeNiftiHeader as makeMinimalHeader,
+  makeMockVolume as makeMinimalVolume,
+} from '@/testing/volumeFixtures'
+import {
   buildPaqdLut256,
   calMinMax,
   createNiftiArray,
@@ -32,78 +36,6 @@ import {
   voxelSizeMM,
   warnMixedUnits,
 } from './utils'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function makeMinimalHeader(overrides: Partial<NIFTIHeader> = {}): NIFTIHeader {
-  return {
-    littleEndian: true,
-    dim_info: 0,
-    dims: [3, 4, 4, 4, 1, 1, 1, 1],
-    pixDims: [1, 1, 1, 1, 1, 0, 0, 0],
-    intent_p1: 0,
-    intent_p2: 0,
-    intent_p3: 0,
-    intent_code: 0,
-    datatypeCode: NiiDataType.DT_FLOAT32,
-    numBitsPerVoxel: 32,
-    slice_start: 0,
-    vox_offset: 352,
-    scl_slope: 1,
-    scl_inter: 0,
-    slice_end: 0,
-    slice_code: 0,
-    xyzt_units: 10,
-    cal_max: 0,
-    cal_min: 0,
-    slice_duration: 0,
-    toffset: 0,
-    description: '',
-    aux_file: '',
-    qform_code: 0,
-    sform_code: 1,
-    quatern_b: 0,
-    quatern_c: 0,
-    quatern_d: 0,
-    qoffset_x: 0,
-    qoffset_y: 0,
-    qoffset_z: 0,
-    affine: [
-      [1, 0, 0, 0],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1],
-    ],
-    intent_name: '',
-    magic: 'n+1',
-    ...overrides,
-  }
-}
-
-function makeMinimalVolume(overrides: Partial<NVImage> = {}): NVImage {
-  return {
-    name: 'test',
-    hdr: makeMinimalHeader(),
-    img: new Float32Array(64),
-    dims: [3, 4, 4, 4],
-    nVox3D: 64,
-    extentsMin: [0, 0, 0] as unknown as import('gl-matrix').vec3,
-    extentsMax: [4, 4, 4] as unknown as import('gl-matrix').vec3,
-    calMin: 0,
-    calMax: 1,
-    robustMin: 0,
-    robustMax: 1,
-    globalMin: 0,
-    globalMax: 1,
-    dimsRAS: [3, 4, 4, 4],
-    img2RASstep: [1, 4, 16],
-    img2RASstart: [0, 0, 0],
-    permRAS: [1, 2, 3],
-    ...overrides,
-  } as NVImage
-}
 
 // ---------------------------------------------------------------------------
 // temporalUnitScale / volumeTR

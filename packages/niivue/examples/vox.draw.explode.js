@@ -1,4 +1,6 @@
-import NiiVue, { chunkVolumeGrid } from '../src/index.ts'
+import NiiVue from '../src/index.ts'
+import { applyChunkExplode, tileVolumeGrid } from './chunkExplodeControls.js'
+import { backendFromUrl, bindLocation, isWebKit } from './displayControls.js'
 
 const backend = document.getElementById('backend')
 const clearBtn = document.getElementById('clearBtn')
@@ -34,34 +36,11 @@ const wandTol = document.getElementById('wandTol')
 
 /** @type {[number, number, number]} */
 const GRID = [3, 3, 3]
-// The forced grid's chunks are small (a normal volume split in 27); any device
-// limit above the largest chunk edge works. 4096 is safely above real GPUs'
-// per-chunk needs here.
-const DEVICE_LIMIT = 4096
-// Match the renderer's per-chunk gradient halo so brick faces stay seam-free.
-/** @type {[number, number, number]} */
-const HALO = [3, 3, 3]
 
-// Ensure the loaded volume is tiled into a stable 3x3x3 grid so its blocks can
-// be exploded and drawn on directly. Re-run after a backend switch (the view is
-// rebuilt, but the model — including chunkPlan/chunkExplode — persists).
-async function ensureTiled() {
-  const vol = nv1.volumes?.[0]
-  if (!vol?.dimsRAS) return
-  const d = vol.dimsRAS
-  vol.chunkPlan = chunkVolumeGrid([d[1], d[2], d[3]], GRID, DEVICE_LIMIT, HALO)
-  await nv1.updateGLVolume()
-}
+const ensureTiled = () => tileVolumeGrid(nv1, GRID)
 
 function applyExplode() {
-  const vol = nv1.volumes?.[0]
-  if (!vol) return
-  const scale = parseInt(explode.value, 10) / 100
-  const on = scale > 1.001
-  vol.chunkExplode = on
-    ? { enabled: true, scale: [scale, scale, scale] }
-    : { enabled: false }
-  explodeVal.textContent = on ? `${scale.toFixed(2)}x` : 'off'
+  applyChunkExplode(nv1, explode, explodeVal)
   nv1.drawScene()
 }
 
@@ -281,21 +260,7 @@ backend.onchange = async () => {
   applyExplode()
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it is off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-// Optional `?backend=webgl2` (or webgpu) to pick the initial backend; the select
-// mirrors it and can still switch at runtime.
-const initialBackend =
-  new URLSearchParams(window.location.search).get('backend') === 'webgl2'
-    ? 'webgl2'
-    : 'webgpu'
+const initialBackend = backendFromUrl()
 backend.value = initialBackend
 
 const nv1 = new NiiVue({
@@ -303,7 +268,7 @@ const nv1 = new NiiVue({
   backend: initialBackend,
   isAntiAlias: !isWebKit,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindLocation(nv1, document.getElementById('location'), '\u00a0\u00a0')
 await nv1.attachToCanvas(gl1)
 applyView()
 await nv1.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])

@@ -155,7 +155,7 @@ function buildLutIndex(): Map<string, LutDef> {
     const mod = modules[path]
     // derive a friendly name from filename: './cividis.json' -> 'Cividis'
     const base = path.replace(/^.*\/([^/]+)\.json$/i, '$1')
-    const name = base.charAt(0).toUpperCase() + base.slice(1)
+    const name = canonicalName(base)
     // Guard: expect R,G,B,A,I arrays of numbers
     if (
       mod &&
@@ -176,15 +176,7 @@ function buildLutIndex(): Map<string, LutDef> {
       if (Array.isArray(mod.labels)) {
         entry.labels = (mod.labels as string[]).slice()
       }
-      // Some LUTs carry min = max = 0, which means "no window".
-      if (
-        typeof mod.min === 'number' &&
-        typeof mod.max === 'number' &&
-        mod.min < mod.max
-      ) {
-        entry.min = mod.min
-        entry.max = mod.max
-      }
+      applyWindow(entry, mod)
       map.set(name, entry)
     } else {
       // skip malformed JSON but keep dev-visible warning
@@ -281,6 +273,21 @@ export function isLabelColormap(name?: string): boolean {
 
 function canonicalName(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** Copy a valid display window (`min < max`) onto a LUT entry; min === max means no window. */
+function applyWindow(
+  entry: LutDef,
+  src: { min?: unknown; max?: unknown },
+): void {
+  if (
+    typeof src.min === 'number' &&
+    typeof src.max === 'number' &&
+    src.min < src.max
+  ) {
+    entry.min = src.min
+    entry.max = src.max
+  }
 }
 
 /**
@@ -511,15 +518,7 @@ export function colormapEntry(
   }
   const entry: LutDef = { R, G, B, A, I }
   if (Array.isArray(cmap.labels)) entry.labels = cmap.labels.slice()
-  // Same rule as bundled LUTs: min = max means "no window".
-  if (
-    typeof cmap.min === 'number' &&
-    typeof cmap.max === 'number' &&
-    cmap.min < cmap.max
-  ) {
-    entry.min = cmap.min
-    entry.max = cmap.max
-  }
+  applyWindow(entry, cmap)
   for (const key of CINEMATIC_KEYS) {
     if (cmap[key] !== undefined) {
       Object.assign(entry, { [key]: structuredClone(cmap[key]) })
@@ -539,8 +538,7 @@ const _revisions = new Map<string, number>()
  */
 export function colormapKey(name?: string): string {
   if (!name) return ''
-  const canonical = name.charAt(0).toUpperCase() + name.slice(1)
-  return `${name}#${_revisions.get(canonical) ?? 0}`
+  return `${name}#${_revisions.get(canonicalName(name)) ?? 0}`
 }
 
 // The default drawing colormap is always usable: shadowed by a table a
@@ -659,7 +657,7 @@ function buildLutRgba8(lutName?: string): Uint8ClampedArray {
     // unknown -> gray fallback
     return makeLut([0, 255], [0, 255], [0, 255], [0, 128], [0, 255])
   }
-  const canonical = lutName.charAt(0).toUpperCase() + lutName.slice(1)
+  const canonical = canonicalName(lutName)
   const def = map.get(canonical)
   if (!def) {
     if (canonical !== 'Gray') {

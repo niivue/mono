@@ -3,22 +3,12 @@
 //
 // Usage: bun .github/scripts/configure-release-git.ts
 
-const commands = [
-  ['git', 'config', 'user.name', 'github-actions[bot]'],
-  [
-    'git',
-    'config',
-    'user.email',
-    '41898282+github-actions[bot]@users.noreply.github.com',
-  ],
-]
+import { run } from './release-utils'
 
-for (const command of commands) {
-  const result = Bun.spawnSync(command, {
-    stdout: 'inherit',
-    stderr: 'inherit',
-  })
-  if (result.exitCode !== 0) {
-    throw new Error(`Command failed: ${command.join(' ')}`)
-  }
-}
+run(['git', 'config', 'user.name', 'github-actions[bot]'])
+run([
+  'git',
+  'config',
+  'user.email',
+  '41898282+github-actions[bot]@users.noreply.github.com',
+])

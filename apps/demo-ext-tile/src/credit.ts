@@ -11,10 +11,26 @@ function httpUrl(url: unknown): URL | null {
   }
 }
 
+// Manifests state the licence as its URL: its usual short name for Creative
+// Commons ones, anything else as given.
+function licenceName(text: string): string {
+  const m =
+    /^https?:\/\/creativecommons\.org\/(?:licenses\/([a-z-]+)|publicdomain\/(mark|zero))\/(\d\.\d)(?:\/|$)/.exec(
+      text,
+    )
+  if (!m) return text
+  const name = m[1]
+    ? `CC ${m[1].toUpperCase()}`
+    : m[2] === 'mark'
+      ? 'PDM'
+      : 'CC0'
+  return `${name} ${m[3]}`
+}
+
 /**
  * Show a source's credit in `el`: the title (a link when its url is http(s)),
- * then credit or citation, then licence. The bar truncates it, so the tooltip
- * holds it all. Clears `el` when there is nothing to show.
+ * then licence, then credit or citation (often long, so last). The bar
+ * truncates it, so the tooltip holds it all. Clears `el` when there is nothing to show.
  */
 export function renderCredit(
   el: HTMLElement,
@@ -36,7 +52,10 @@ export function renderCredit(
           textContent: a.title,
         })
       : a.title
-  const rest = [[a.credit, a.citation].find(str), a.license]
+  const rest = [
+    str(a.license) && licenceName(a.license),
+    [a.credit, a.citation].find(str),
+  ]
     .filter(str)
     .map((t) => t.replace(/\.$/, ''))
     .join('. ')

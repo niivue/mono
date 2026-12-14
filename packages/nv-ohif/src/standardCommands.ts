@@ -18,7 +18,7 @@ import {
 } from './niivueRegistry'
 import type { OhifExtensionParams } from './ohif-types'
 import { refreshOverlayPlanes } from './overlayPlanes'
-import { SLICE_AXIS } from './quantify'
+import { cross, dot, SLICE_AXIS, type Vec3 } from './quantify'
 import {
   type FrameRef,
   frameAt,
@@ -236,8 +236,6 @@ export function jumpToImage(
   nv.setCrosshairPos(rasToLps(onSlicePlane(sf, rasToLps([x, y, z]), k)))
 }
 
-type Vec3 = [number, number, number]
-
 /**
  * Move RAS point `p` along the base volume's voxel axis onto slice `i` of that
  * axis: the 2D view's axis, else the acquisition (native slice) axis.
@@ -264,12 +262,7 @@ function jumpToVoxelSlice(
   const step = steps[axis] as Vec3
   const [u, w] = steps.filter((_, a) => a !== axis) as [Vec3, Vec3]
   // The slice planes' normal; depth along it counts slices from voxel 0.
-  const normal: Vec3 = [
-    u[1] * w[2] - u[2] * w[1],
-    u[2] * w[0] - u[0] * w[2],
-    u[0] * w[1] - u[1] * w[0],
-  ]
-  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const normal = cross(u, w)
   const depth =
     dot([p[0] - o[0], p[1] - o[1], p[2] - o[2]], normal) / dot(step, normal)
   const t = k - depth

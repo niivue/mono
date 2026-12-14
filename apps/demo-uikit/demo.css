@@ -1,4 +1,34 @@
-/* Shared by the demo pages: the nav, the backend menu and the status bar. */
+/* Shared by the demo pages: the layout, the nav, the backend menu and the
+   status bar. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #111;
+  color: #eee;
+  font:
+    14px / 1.4 system-ui,
+    sans-serif;
+}
+#wrap {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+#canvasHolder {
+  flex: 1;
+  position: relative;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+a {
+  color: #ffd500;
+}
 nav a {
   color: #9cf;
   margin-right: 10px;
@@ -11,11 +41,20 @@ nav a[aria-current] {
 /* One fixed-height row on every page, so switching pages never moves the
    canvas; a toolbar wider than the window scrolls instead of wrapping. */
 header {
+  padding: 8px 12px;
+  background: #1b1b1b;
+  border-bottom: 1px solid #333;
+  display: flex;
+  gap: 16px;
+  align-items: center;
   box-sizing: border-box;
   height: 42px;
   flex-wrap: nowrap;
   white-space: nowrap;
   overflow-x: auto;
+}
+header b {
+  color: #ffd500;
 }
 header .backend {
   margin-left: auto;

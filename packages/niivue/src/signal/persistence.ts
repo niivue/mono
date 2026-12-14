@@ -6,6 +6,7 @@ import type {
   SignalAnnotation,
   SignalKind,
 } from '@/NVTypes'
+import { cloneAnnotation } from './NVSignal'
 
 /** Serialized form of an NVSignal for the NVD document (CBOR-friendly). */
 export type SerializedSignal = {
@@ -55,9 +56,7 @@ export function serializeSignal(s: NVSignal): SerializedSignal {
     display: { ...s.display },
     attachedToId: s.attachedToId,
     followsCrosshair: s.followsCrosshair,
-    annotations: s.annotations
-      ? s.annotations.map((a) => ({ ...a }))
-      : undefined,
+    annotations: s.annotations?.map(cloneAnnotation),
   }
   if (s.raw.kind === 'physio') {
     out.columns = s.raw.columns.map(f32ToBytes)
@@ -106,8 +105,6 @@ export function reconstructSignal(doc: SerializedSignal): NVSignal {
     display: { ...doc.display },
     attachedToId: doc.attachedToId,
     followsCrosshair: doc.followsCrosshair,
-    annotations: doc.annotations
-      ? doc.annotations.map((a) => ({ ...a }))
-      : undefined,
+    annotations: doc.annotations?.map(cloneAnnotation),
   }
 }

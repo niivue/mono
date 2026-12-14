@@ -26,6 +26,7 @@ export type ToolLook =
   | 'ellipse'
   | 'arrow'
   | 'spline'
+  | 'bezier'
   | 'livewire'
   | 'text'
 
@@ -198,6 +199,7 @@ const KEY_LOOKS: ReadonlySet<ToolLook> = new Set([
   'ellipse',
   'arrow',
   'spline',
+  'bezier',
   'livewire',
   'text',
 ])
@@ -782,6 +784,16 @@ function shapeGlyph(
     )
     dot(cx - r, cy + r * 0.6)
     dot(cx + r, cy - r * 0.6)
+  } else if (look === 'bezier') {
+    // A curve over its anchor, with the anchor's handle drawn through it.
+    path(sample((s) => [cx - r + 2 * r * s, cy + r * 0.5 - r * Math.sin(s * Math.PI)]))
+    path([
+      [cx - r * 0.8, cy - r * 0.5],
+      [cx + r * 0.8, cy - r * 0.5],
+    ])
+    dot(cx - r * 0.8, cy - r * 0.5)
+    dot(cx, cy - r * 0.5)
+    dot(cx + r * 0.8, cy - r * 0.5)
   } else {
     // Livewire: a jagged edge-hugging trace between seed points.
     const points: [number, number][] = [

@@ -835,6 +835,10 @@ export default class NiiVue extends EventTarget {
   _annotationPolySliceType = 0
   _annotationPolySlicePosition = 0
   _annotationPolyAnchorMM: [number, number, number] = [0, 0, 0]
+  /** A bezier contour's out handles, one per placed anchor (slice-2D). */
+  _bezierHandles: AnnotationPoint[] = []
+  /** The press that placed the last bezier anchor is pulling its handle. */
+  _isBezierPull = false
   // Live-wire (intelligent scissors) state: the current slice's cost grid, the
   // Dijkstra predecessor field from the last committed seed, and that seed in
   // grid pixels. Rebuilt when a contour starts / each seed is committed.
@@ -3060,6 +3064,8 @@ export default class NiiVue extends EventTarget {
     // A resize or move would write into the old annotation: put it back.
     this._revertEditDrag()
     this._annotationPolyPoints = null
+    this._bezierHandles = []
+    this._isBezierPull = false
     this.model._annotationPreview = null
     this._livewireSlice = null
     this._livewireField = null

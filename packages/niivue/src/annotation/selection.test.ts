@@ -9,7 +9,7 @@ import {
   resizePolygons,
   updateShapeBounds,
 } from './selection'
-import { generateShape } from './shapes'
+import { generateBezierFromNodes, generateShape } from './shapes'
 
 // ---------------------------------------------------------------------------
 // getAnnotationSelection
@@ -390,5 +390,41 @@ describe('boundsCorners', () => {
       { x: 999, y: 999 },
       { x: 0, y: 999 },
     ])
+  })
+})
+
+describe('bezier', () => {
+  // A circle-ish loop: four smooth nodes, handles along the tangents.
+  const k = 0.55
+  const node = (x: number, y: number, tx: number, ty: number) => ({
+    anchor: { x, y },
+    in: { x: x - tx * k, y: y - ty * k },
+    out: { x: x + tx * k, y: y + ty * k },
+  })
+  const nodes = [
+    node(1, 0, 0, 1),
+    node(0, 1, -1, 0),
+    node(-1, 0, 0, -1),
+    node(0, -1, 1, 0),
+  ]
+
+  test('samples through its anchors, and edits keep smooth handles mirrored', () => {
+    const [poly] = generateBezierFromNodes(nodes)
+    expect(poly?.outer[0]).toEqual({ x: 1, y: 0 })
+    expect(poly?.outer[20]).toEqual({ x: 0, y: 1 })
+    const shape = {
+      type: 'bezier' as const,
+      start: { x: -1, y: -1 },
+      end: { x: 1, y: 1 },
+      nodes,
+    }
+    expect(getControlPoints(shape)).toHaveLength(12)
+    // Node 0's out handle (index 2) pulled out: its in handle mirrors it.
+    const pulled = updateShapeBounds('bezier', shape, 2, { x: 1, y: 2 })
+    expect(pulled.nodes?.[0]?.in).toEqual({ x: 1, y: -2 })
+    // Node 1's anchor (index 3) moved: its handles go with it.
+    const moved = updateShapeBounds('bezier', shape, 3, { x: 0, y: 3 })
+    expect(moved.nodes?.[1]?.out).toEqual({ x: -k, y: 3 })
+    expect(moved.end).toEqual({ x: 1, y: 3 })
   })
 })

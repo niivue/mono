@@ -1,6 +1,7 @@
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
@@ -17,6 +18,8 @@ export type ShapeBoundsUpdate = {
   /** Second line of a two-line shape (bidirectional, angle). */
   start2?: AnnotationPoint
   end2?: AnnotationPoint
+  /** A bezier's anchors and handles. */
+  nodes?: BezierNode[]
 }
 
 export function getAnnotationSelection(
@@ -59,15 +62,16 @@ export function boundsCorners(polygons: PolygonWithHoles[]): AnnotationPoint[] {
  * Measure line (2): start, end (its thickness is not drawn or measured)
  * Bidirectional, Cobb angle (4): start, end, start2, end2
  * Angle (3): start, vertex, end2
+ * Bezier (3 per node): anchor, in handle, out handle (an anchor first, so a
+ * corner's coincident handles grab the anchor)
  */
-export function getControlPoints(shape: {
-  type: AnnotationTool
-  start: AnnotationPoint
-  end: AnnotationPoint
-  width?: number
-  start2?: AnnotationPoint
-  end2?: AnnotationPoint
-}): AnnotationPoint[] {
+export function getControlPoints(
+  shape: { type: AnnotationTool } & ShapeBoundsUpdate,
+): AnnotationPoint[] {
+  if (shape.type === 'bezier')
+    return (shape.nodes ?? []).flatMap((n) =>
+      [n.anchor, n.in, n.out].map((p) => ({ ...p })),
+    )
   // A two-line shape still being drawn has no second line and no handles.
   if (isTwoLineShape(shape.type)) {
     const { start, end, start2, end2 } = shape
@@ -168,6 +172,8 @@ export function updateShapeBounds(
   newPosition: AnnotationPoint,
 ): ShapeBoundsUpdate {
   switch (shapeType) {
+    case 'bezier':
+      return _updateBezier(original, controlPointIndex, newPosition)
     case 'bidirectional':
     case 'measureBidirectional':
       return _updateBidirectional(original, controlPointIndex, newPosition)
@@ -454,5 +460,45 @@ function lineMap(o: ShapeBoundsUpdate, n: ShapeBoundsUpdate): PointMap | null {
       x: n.start.x + along * nDirX - (off * nDirY) / nLen,
       y: n.start.y + along * nDirY + (off * nDirX) / nLen,
     }
+  }
+}
+
+// A bezier anchor drags its handles along; a handle of a smooth node (handles
+// mirrored through the anchor) keeps the other one mirrored.
+function _updateBezier(
+  original: ShapeBoundsUpdate,
+  cpIdx: number,
+  pos: AnnotationPoint,
+): ShapeBoundsUpdate {
+  const nodes = (original.nodes ?? []).map((n) => ({ ...n }))
+  const node = nodes[Math.floor(cpIdx / 3)]
+  if (!node) return original
+  const { anchor: a } = node
+  const part = cpIdx % 3
+  if (part === 0) {
+    const shift = (p: AnnotationPoint) => ({
+      x: p.x + pos.x - a.x,
+      y: p.y + pos.y - a.y,
+    })
+    Object.assign(node, {
+      anchor: { ...pos },
+      in: shift(node.in),
+      out: shift(node.out),
+    })
+  } else {
+    const [moved, other] =
+      part === 1 ? (['in', 'out'] as const) : (['out', 'in'] as const)
+    const isSmooth =
+      Math.hypot(
+        node.in.x + node.out.x - 2 * a.x,
+        node.in.y + node.out.y - 2 * a.y,
+      ) < 1e-6
+    node[moved] = { ...pos }
+    if (isSmooth) node[other] = { x: 2 * a.x - pos.x, y: 2 * a.y - pos.y }
+  }
+  return {
+    ...pointsBounds(nodes.map((n) => n.anchor)),
+    width: original.width,
+    nodes,
   }
 }

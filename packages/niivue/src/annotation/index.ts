@@ -32,6 +32,7 @@ import {
 import {
   bidirectionalShortAxis,
   dragCorners,
+  generateBezierFromNodes,
   generatePolygonFromPoints,
   generateShape,
   generateSplineFromPoints,
@@ -64,6 +65,7 @@ export {
   computeAnnotationStats,
   dragCorners,
   extractLivewireSlice,
+  generateBezierFromNodes,
   generatePolygonFromPoints,
   generateShape,
   generateSplineFromPoints,

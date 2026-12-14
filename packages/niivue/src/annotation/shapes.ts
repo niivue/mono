@@ -1,6 +1,7 @@
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
@@ -238,6 +239,37 @@ export function generateSplineFromPoints(
     const p3 = points[idx(i + 2)] as AnnotationPoint
     for (let s = 0; s < SPLINE_SAMPLES_PER_SEGMENT; s++) {
       outer.push(catmullRom(p0, p1, p2, p3, s / SPLINE_SAMPLES_PER_SEGMENT))
+    }
+  }
+  return [{ outer, holes: [] }]
+}
+
+/**
+ * A closed cubic Bézier through `nodes` (each segment runs from one anchor's
+ * out handle to the next one's in handle), sampled as the spline is.
+ */
+export function generateBezierFromNodes(
+  nodes: readonly BezierNode[],
+): PolygonWithHoles[] {
+  const n = nodes.length
+  if (n < 2) return []
+  const outer: AnnotationPoint[] = []
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i] as BezierNode
+    const b = nodes[(i + 1) % n] as BezierNode
+    for (let s = 0; s < SPLINE_SAMPLES_PER_SEGMENT; s++) {
+      const t = s / SPLINE_SAMPLES_PER_SEGMENT
+      const u = 1 - t
+      const [w0, w1, w2, w3] = [
+        u * u * u,
+        3 * u * u * t,
+        3 * u * t * t,
+        t * t * t,
+      ]
+      outer.push({
+        x: w0 * a.anchor.x + w1 * a.out.x + w2 * b.in.x + w3 * b.anchor.x,
+        y: w0 * a.anchor.y + w1 * a.out.y + w2 * b.in.y + w3 * b.anchor.y,
+      })
     }
   }
   return [{ outer, holes: [] }]

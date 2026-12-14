@@ -2101,6 +2101,8 @@ export type AnnotationTool =
   // Multi-click closed contours (Catmull-Rom spline through control points).
   | 'spline'
   | 'measureSpline'
+  // Click to place anchors, drag to pull their handles: a closed cubic Bézier.
+  | 'bezier'
   // Multi-click edge-snapping contours (intelligent scissors / live wire).
   | 'livewire'
   | 'measureLivewire'
@@ -2171,7 +2173,16 @@ export type VectorAnnotation = {
      * (measureAngle: start2 = end = vertex). */
     start2?: AnnotationPoint
     end2?: AnnotationPoint
+    /** A bezier's anchors and handles, in drawing order (closed). */
+    nodes?: BezierNode[]
   }
+}
+
+/** One anchor of a closed cubic Bézier path, with its two handles (slice-2D). */
+export type BezierNode = {
+  anchor: AnnotationPoint
+  in: AnnotationPoint
+  out: AnnotationPoint
 }
 
 /**

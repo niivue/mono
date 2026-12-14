@@ -23,6 +23,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       g.z += w * (hu(p + vec3i(j, k, 1), dims) - hu(p + vec3i(j, k, -1), dims));
     }
   }
-  // Weights sum to 16, central difference spans 2 voxels.
-  textureStore(outTex, p, vec4f(g / 32.0, 0.0));
+  // Weights sum to 16, central difference spans 2 voxels; .w packs raw HU so
+  // extinction and march read one 3D texture and huTex can be freed.
+  textureStore(outTex, p, vec4f(g / 32.0, hu(p, dims)));
 }

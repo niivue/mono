@@ -163,12 +163,15 @@ visible label volume (the labels draw, one warning), PAQD and streamed overlays
 volume (one warning). Meshes and the crosshair composite by depth. A
 streamed background is traced only under a `'slices'` budget plan, from its
 whole-volume floor, without overlays, labels or the drawing; otherwise it draws
-`COMPOSITE` (one warning). Memory:
-a duplicate r16float intensity texture, an rgba16float gradient and a half-res
-extinction texture. Both backends; WebGL2 needs `EXT_color_buffer_float` (else
-`COMPOSITE`, one warning). `volumeCinematic.isStochasticLighting` (default
-false) traces shadow and AO from one sample per ray per frame: about 2.5x
-faster per frame, noisier early frames, nearly the same converged image.
+`COMPOSITE` (one warning). Memory: an rgba16float gradient+HU texture (the temporary r16float upload is
+freed after gradient prep) and a half-res extinction+occupancy texture. Both
+backends; WebGL2 needs `EXT_color_buffer_float` (else `COMPOSITE`, one
+warning). `volumeCinematic.isStochasticLighting` (default false) traces shadow
+and AO from separate unbiased ambient/direct samples per ray per frame (same
+converged image). `volumeCinematic.isDeferredLighting` (default false)
+approximates shadow and AO from up to two surface layers per ray after the
+march: 4-13x faster and clean from frame 1, with a slight lighting shift on
+multi-layer translucent scenes.
 `nv.cinematicFrameMs` reads the mean GPU ms per
 refinement frame (first 10 frames after a change; null without GPU timers).
 Demo: `examples/cinematic.html`.

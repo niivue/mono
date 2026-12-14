@@ -24,7 +24,7 @@ import {
   cinematicDownsampleShader,
   cinematicExtinctionShader,
   cinematicGradientShader,
-  cinematicMarchShader,
+  cinematicMarchShaderForMode,
   cinematicVertexShader,
 } from './cinematicShader'
 import {
@@ -62,7 +62,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
   TileState
 > {
   private gl: WebGL2RenderingContext | null = null
-  private marchShader: Shader | null = null
+  private marchShaders: (Shader | null)[] = [null, null, null]
   private extinctionShader: Shader | null = null
   private downsampleShader: Shader | null = null
   private gradientShader: Shader | null = null
@@ -105,7 +105,11 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     // A driver that rejects these shaders leaves cinematic unavailable (the
     // view draws COMPOSITE), not the whole view.
     try {
-      this.marchShader = shader(cinematicMarchShader, [['Params', MARCH_BLOCK]])
+      this.marchShaders = [
+        shader(cinematicMarchShaderForMode(0), [['Params', MARCH_BLOCK]]),
+        null,
+        null,
+      ]
       this.extinctionShader = shader(cinematicExtinctionShader, [
         ['ExtParams', EXT_BLOCK],
       ])
@@ -290,7 +294,15 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       )
     this.tfColor = make(tf.color, gl.RGBA8, gl.RGBA)
     this.tfMat = make(tf.material, gl.RG8, gl.RG)
-    this.tfMaxA = make(tf.maxAlpha, gl.R8, gl.RED, 1)
+    this.tfMaxA = this._texture2D(
+      gl.R16UI,
+      TF_W,
+      1,
+      gl.RED_INTEGER,
+      gl.UNSIGNED_SHORT,
+      tf.maxAlphaPrefix,
+      gl.NEAREST,
+    )
     this.tf = tf
   }
 
@@ -403,6 +415,9 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     if (!this.geometry) return
     this._bind(this.gradientShader, [['huTex', gl.TEXTURE_3D, this.huTex]])
     this._renderLayers(this.gradientShader, this.gradTex, this.geometry.dims)
+    // HU is now packed in gradTex.w; free the duplicate intensity volume.
+    gl.deleteTexture(this.huTex)
+    this.huTex = null
     this.needsGradient = false
   }
 
@@ -414,15 +429,16 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     const tf = this.tf
     if (!gl || !geo || !tf || !this.extinctionShader) return
     if (!this.downsampleShader || !this.extParams) return
-    if (!this.huTex || !this.gradTex || !this.tfColor) return
+    if (!this.gradTex || !this.tfColor || !this.tfMaxA) return
     if (!this.matIdTex || !this.matTable) return
     const size = geo.dims.map((n) => Math.ceil(n / 2))
     const mips = Math.floor(Math.log2(Math.max(...size))) + 1
     gl.deleteTexture(this.extTex)
     // WebGPU's sampler picks the nearest mip (default mipmapFilter).
+    // RG16F stores mean extinction (.r) and conservative occupancy (.g).
     const extTex = this._texture3D(
       size,
-      gl.R16F,
+      gl.RG16F,
       gl.LINEAR_MIPMAP_NEAREST,
       mips,
     )
@@ -440,7 +456,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     )
     gl.bindBufferBase(gl.UNIFORM_BUFFER, EXT_BLOCK, this.extParams)
     this._bind(this.extinctionShader, [
-      ['huTex', gl.TEXTURE_3D, this.huTex],
+      ['tfPrefix', gl.TEXTURE_2D, this.tfMaxA],
       ['gradTex', gl.TEXTURE_3D, this.gradTex],
       ['tfColor', gl.TEXTURE_2D, this.tfColor],
       ['matTex', gl.TEXTURE_3D, this.matIdTex],
@@ -527,6 +543,30 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     gl.deleteFramebuffer(tile.accumFbo)
   }
 
+  private _marchShader(mode: 0 | 1 | 2): Shader | null {
+    const existing = this.marchShaders[mode]
+    if (existing) return existing
+    const gl = this.gl
+    if (!gl) return null
+    try {
+      const s = new Shader(
+        gl,
+        cinematicVertexShader,
+        cinematicMarchShaderForMode(mode),
+      )
+      gl.uniformBlockBinding(
+        s.program,
+        gl.getUniformBlockIndex(s.program, 'Params'),
+        MARCH_BLOCK,
+      )
+      this.marchShaders[mode] = s
+      return s
+    } catch (err) {
+      log.warn(`cinematic mode ${mode} shader failed: ${err}`)
+      return null
+    }
+  }
+
   /**
    * One render tile: march one more frame into its accumulation (unless
    * converged), then resolve it into the current framebuffer at the tile's
@@ -536,7 +576,14 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     const gl = this.gl
     const options = this.options
     if (!gl || !options || !this.geometry || !this.tf) return
-    if (!this.marchShader || !this.displayShader || !this.extTex) return
+    if (!this.displayShader || !this.extTex) return
+    const mode: 0 | 1 | 2 = options.isDeferredLighting
+      ? 2
+      : options.isStochasticLighting
+        ? 1
+        : 0
+    const marchShader = this._marchShader(mode)
+    if (!marchShader) return
     const { tile, width, height } = this._acquireTile(t, options)
     const state = this._saveState()
     if (tile.frame < tile.maxFrames) {
@@ -553,16 +600,14 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, params)
       gl.bindBufferBase(gl.UNIFORM_BUFFER, MARCH_BLOCK, this.marchParams)
       this._offscreen()
-      this._bind(this.marchShader, [
-        ['huTex', gl.TEXTURE_3D, this.huTex],
+      this._bind(marchShader, [
         ['gradTex', gl.TEXTURE_3D, this.gradTex],
         ['tfColor', gl.TEXTURE_2D, this.tfColor],
         ['tfMat', gl.TEXTURE_2D, this.tfMat],
-        ['tfMaxA', gl.TEXTURE_2D, this.tfMaxA],
         ['extTex', gl.TEXTURE_3D, this.extTex],
         ['matTex', gl.TEXTURE_3D, this.matIdTex],
         ['matTable', gl.TEXTURE_2D, this.matTable],
-        ['overlayTex', gl.TEXTURE_3D, this.overlayTex ?? this.huTex],
+        ['overlayTex', gl.TEXTURE_3D, this.overlayTex ?? this.gradTex],
       ])
       if (tile.frame === 0) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, tile.firstFbo)
@@ -669,7 +714,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     for (const b of [this.marchParams, this.extParams, this.displayParams])
       gl.deleteBuffer(b)
     for (const s of [
-      this.marchShader,
+      ...this.marchShaders,
       this.extinctionShader,
       this.downsampleShader,
       this.gradientShader,
@@ -680,7 +725,8 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     gl.deleteFramebuffer(this.prepFbo)
     this.matIdTex = this.matTable = null
     this.marchParams = this.extParams = this.displayParams = null
-    this.marchShader = this.extinctionShader = this.downsampleShader = null
+    this.marchShaders = [null, null, null]
+    this.extinctionShader = this.downsampleShader = null
     this.gradientShader = this.displayShader = null
     this.vao = null
     this.prepFbo = null

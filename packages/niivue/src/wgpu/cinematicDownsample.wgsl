@@ -1,4 +1,5 @@
-// One mip level of the extinction chain: mean of the source block. Along an
+// One mip level of the extinction chain: .r is mean extinction for cone
+// tracing, .g is max conservative occupancy for empty-space skipping. Along an
 // axis with an odd source size the destination has floor(n/2) texels, so each
 // reads three source texels there; two would drop the last texel and shift
 // coarse data away from where it sits, which breaks empty-space skipping.
@@ -14,12 +15,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let last = srcDims - 1;
   let taps = vec3i(2) + (srcDims & vec3i(1));
   var sum = 0.0;
+  var occ = 0.0;
   for (var z = 0; z < taps.z; z++) {
     for (var y = 0; y < taps.y; y++) {
       for (var x = 0; x < taps.x; x++) {
-        sum += textureLoad(src, min(2 * q + vec3i(x, y, z), last), 0).r;
+        let s = textureLoad(src, min(2 * q + vec3i(x, y, z), last), 0);
+        sum += s.r;
+        occ = max(occ, s.g);
       }
     }
   }
-  textureStore(dst, q, vec4f(sum / f32(taps.x * taps.y * taps.z), 0.0, 0.0, 0.0));
+  textureStore(dst, q, vec4f(sum / f32(taps.x * taps.y * taps.z), occ, 0.0, 0.0));
 }

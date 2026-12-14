@@ -534,6 +534,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
     labelMode: 'unlabeled',
     colormap: '',
     isStochasticLighting: false,
+    isDeferredLighting: false,
   },
 }
 
@@ -573,6 +574,7 @@ export function clampCinematicOptions(
   const d = VOLUME_DEFAULTS.cinematic
   const out = { ...d, ...o }
   out.isStochasticLighting = out.isStochasticLighting === true
+  out.isDeferredLighting = out.isDeferredLighting === true
   for (const k of Object.keys(CINEMATIC_MIN) as CinematicNumberKey[]) {
     const v = Number(out[k])
     out[k] = Number.isFinite(v)

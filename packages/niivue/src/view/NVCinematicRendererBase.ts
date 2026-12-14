@@ -135,7 +135,7 @@ export abstract class NVCinematicRendererBase<
       this.labelInfo = info
       this.needsExtinction = true
     }
-    if (!this.huTex || !this.gradTex || !this.tf || !this.geometry) return false
+    if (!this.gradTex || !this.tf || !this.geometry) return false
     if (options.opacityCorrection !== this.options?.opacityCorrection)
       this.needsExtinction = true
     this.options = options
@@ -190,7 +190,7 @@ export abstract class NVCinematicRendererBase<
         refining = true
       }
     }
-    if (this.tiles.size === 0 && !this.preparedThisFrame && this.huTex)
+    if (this.tiles.size === 0 && !this.preparedThisFrame && this.gradTex)
       this._freeVolume()
     this.isRefining = refining
     this._onEndFrame()

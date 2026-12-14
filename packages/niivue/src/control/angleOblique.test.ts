@@ -966,6 +966,34 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     expect(push).toHaveBeenCalledTimes(1)
   }))
 
+test("pressMode 'edit': a moved pen curve is redrawn, not read as erased", () =>
+  withPressMode('edit', (nv) => {
+    const at = (x: number, y: number) => ({
+      anchor: { x, y },
+      in: { x, y },
+      out: { x, y },
+    })
+    const nodes = [at(0.1, 0.1), at(10.3, 0.2), at(10.6, 10.7), at(0.9, 10.4)]
+    const pen = {
+      ...(rect('pen', 0, 0) as object),
+      shape: {
+        type: 'bezier',
+        start: { x: 0.1, y: 0.1 },
+        end: { x: 10.6, y: 10.7 },
+        nodes,
+      },
+      polygons: Annotation.generateBezierFromNodes(nodes),
+    }
+    nv.model.annotations = [pen as never]
+    point = [5, 5, 0]
+    nv._eventListeners.pointerdown?.(makePointerEvent({ clientX: 50 }))
+    point = [5.1, 5.1, 0]
+    nv._eventListeners.pointerup?.(makePointerEvent({ clientX: 70 }))
+    const moved = nv.annotations[0]
+    expect(moved?.shape?.nodes?.[0]?.anchor.x).toBeCloseTo(0.2)
+    expect(moved && Annotation.isAnnotationErased(moved)).toBe(false)
+  }))
+
 test('a pen handle ends where the pointer is released', () =>
   withStubs(() => {
     const nv = controller('bezier')

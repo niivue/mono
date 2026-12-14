@@ -350,14 +350,16 @@ function moveGrabTo(
   // which would read as erased (losing exact ellipse stats and resize). A
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
-    !grab.isErased && ann.shape && s && s.type !== 'text'
-      ? Annotation.generateShape(
-          s.type,
-          ann.shape.start,
-          ann.shape.end,
-          s.width ?? ann.style.strokeWidth,
-        )
-      : []
+    !grab.isErased && ann.shape?.nodes
+      ? Annotation.generateBezierFromNodes(ann.shape.nodes)
+      : !grab.isErased && ann.shape && s && s.type !== 'text'
+        ? Annotation.generateShape(
+            s.type,
+            ann.shape.start,
+            ann.shape.end,
+            s.width ?? ann.style.strokeWidth,
+          )
+        : []
   ann.polygons = redrawn.length
     ? redrawn
     : Annotation.mapPolygons(original.polygons, step)
@@ -2019,6 +2021,12 @@ function resizedPolygons(
   box: ShapeBoundsUpdate,
 ): PolygonWithHoles[] {
   const { original } = drag
+  if (drag.isErased && original.shape?.nodes && box.nodes)
+    return Annotation.bendPolygons(
+      original.shape.nodes,
+      box.nodes,
+      original.polygons,
+    )
   if (drag.isErased && original.shape)
     return (
       Annotation.resizePolygons(type, original.shape, box, original.polygons) ??

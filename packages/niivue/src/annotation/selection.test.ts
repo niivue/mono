@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { PolygonWithHoles } from '@/NVTypes'
 import { makeAnnotation } from '@/testing/annotationFixtures'
 import {
+  bendPolygons,
   boundsCorners,
   getAnnotationSelection,
   getControlPoints,
@@ -426,5 +427,26 @@ describe('bezier', () => {
     const moved = updateShapeBounds('bezier', shape, 3, { x: 0, y: 3 })
     expect(moved.nodes?.[1]?.out).toEqual({ x: -k, y: 3 })
     expect(moved.end).toEqual({ x: 1, y: 3 })
+  })
+})
+
+// Codex 981-r2: an anchor moved inside the anchor bounds left an erased
+// outline where it was.
+test('bendPolygons: an erased pen outline follows an inner anchor', () => {
+  const at = (x: number, y: number) => ({
+    anchor: { x, y },
+    in: { x, y },
+    out: { x, y },
+  })
+  const from = [at(0, 0), at(10, 0), at(10, 10), at(5, 5), at(0, 10)]
+  const to = from.map((n, i) => (i === 3 ? at(6, 6) : n))
+  const [intact] = generateBezierFromNodes(from)
+  const [goal] = generateBezierFromNodes(to)
+  // Erased: the first sample is trimmed off.
+  const trimmed = [{ outer: intact?.outer.slice(1) ?? [], holes: [] }]
+  const [bent] = bendPolygons(from, to, trimmed)
+  goal?.outer.slice(1).forEach((p, i) => {
+    expect(bent?.outer[i]?.x).toBeCloseTo(p.x, 9)
+    expect(bent?.outer[i]?.y).toBeCloseTo(p.y, 9)
   })
 })

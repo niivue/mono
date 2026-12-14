@@ -21,6 +21,7 @@ import {
 } from './livewireSlice'
 import { pointInRing } from './pointInRing'
 import {
+  bendPolygons,
   getControlPoints,
   hitTestControlPoint,
   isTwoLineShape,
@@ -59,6 +60,7 @@ import {
 export {
   anchorOnLayer,
   annotationAnchorMM,
+  bendPolygons,
   bidirectionalShortAxis,
   clipperInflatePath,
   clipperSubtractBrush,

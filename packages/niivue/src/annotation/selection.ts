@@ -5,6 +5,7 @@ import type {
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
+import { generateBezierFromNodes } from './shapes'
 
 export type AnnotationSelection = {
   annotationId: string
@@ -406,6 +407,30 @@ export function resizePolygons(
     ? lineMap(original, next)
     : boxMap(original, next)
   return map && mapPolygons(polygons, map)
+}
+
+/**
+ * Carries an erased Bezier's polygons from nodes `from` to `to`: each vertex
+ * moves as the nearest sample of the intact curve does, so an anchor or handle
+ * edit inside the bounds still reshapes what is left.
+ */
+export function bendPolygons(
+  from: readonly BezierNode[],
+  to: readonly BezierNode[],
+  polygons: PolygonWithHoles[],
+): PolygonWithHoles[] {
+  const a = generateBezierFromNodes(from)[0]?.outer ?? []
+  const b = generateBezierFromNodes(to)[0]?.outer ?? []
+  return mapPolygons(polygons, (p) => {
+    let k = 0
+    let best = Number.POSITIVE_INFINITY
+    a.forEach((q, i) => {
+      const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2
+      if (d < best) [best, k] = [d, i]
+    })
+    const [q, r] = [a[k], b[k]]
+    return q && r ? { x: p.x + r.x - q.x, y: p.y + r.y - q.y } : p
+  })
 }
 
 /** `polygons` with every vertex, outer and holes, passed through `map`. */

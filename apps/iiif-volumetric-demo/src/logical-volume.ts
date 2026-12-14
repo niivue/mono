@@ -15,6 +15,21 @@ import {
 
 export type Shape3 = [number, number, number]
 
+/**
+ * Brick grid niivue's default planner (chunkVolume, not exported) makes for
+ * `shape` at texture limit `edge`: one brick on an axis that fits, with no
+ * halo, else a halo-adjusted stride.
+ */
+export function streamingGridDims(
+  shape: Shape3,
+  edge: number,
+  halo: Shape3,
+): Shape3 {
+  const axis = (a: number): number =>
+    shape[a] <= edge ? 1 : Math.ceil(shape[a] / (edge - 2 * halo[a]))
+  return [axis(0), axis(1), axis(2)]
+}
+
 export interface NiftiDtype {
   code: number
   bits: number

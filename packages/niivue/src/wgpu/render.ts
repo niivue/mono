@@ -407,6 +407,10 @@ export class VolumeRenderer extends VolumeRendererBase<
     return this._device
   }
 
+  protected _deviceMax3D(device: GPUDevice): number {
+    return device.limits.maxTextureDimension3D
+  }
+
   protected _deleteTexture(_device: GPUDevice, tex: GPUTexture | null): void {
     tex?.destroy()
   }

@@ -1,3 +1,17 @@
+## 1.0.0-rc.286 (2026-12-14)
+
+### Performance
+
+- **nv-ext-drawing:** bound magic-wand BFS memory with level frontiers ([e7764053d](https://github.com/niivue/mono/commit/e7764053d))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.284
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.285 (2026-12-11)
 
 ### Updated Dependencies

@@ -665,32 +665,56 @@ async function cropRawNiftiData(
     const voxOffset = Number(layout.voxOffset || 352)
 
     const handle = await fsp.open(filePath, 'r')
+    const readExact = async (
+      targetOffset: number,
+      length: number,
+      sourceOffset: number,
+    ): Promise<void> => {
+      const { bytesRead } = await handle.read(
+        out,
+        targetOffset,
+        length,
+        sourceOffset,
+      )
+      if (bytesRead !== length) {
+        throw new Error(
+          `Short NIfTI read from ${filePath}: expected ${length}, got ${bytesRead}`,
+        )
+      }
+    }
     try {
-      for (let z = iz0; z < iz1; z++) {
-        const fileZ = z - storedZ0
-        for (let y = iy0; y < iy1; y++) {
-          const fileY = y - storedY0
-          const fileX = ix0 - storedX0
-          const sourceOffset =
-            voxOffset +
-            fileZ * sourceSliceBytes +
-            fileY * sourceRowBytes +
-            fileX * voxelBytes
-          const targetZ = z - z0
-          const targetY = y - y0
-          const targetX = ix0 - x0
-          const targetOffset =
-            (targetZ * cw * ch + targetY * cw + targetX) * voxelBytes
-          const { bytesRead } = await handle.read(
-            out,
-            targetOffset,
-            rowBytes,
-            sourceOffset,
-          )
-          if (bytesRead !== rowBytes) {
-            throw new Error(
-              `Short NIfTI row read from ${filePath}: expected ${rowBytes}, got ${bytesRead}`,
-            )
+      // Full stored X and Y with no X/Y padding: the Z planes are one
+      // contiguous range in both file and output. One read call is capped
+      // at 2^31-1 bytes; a larger slab keeps the row path.
+      if (
+        x0 === storedX0 &&
+        x1 === storedX1 &&
+        y0 === storedY0 &&
+        y1 === storedY1 &&
+        (iz1 - iz0) * sourceSliceBytes <= 0x7fffffff
+      ) {
+        await readExact(
+          (iz0 - z0) * sourceSliceBytes,
+          (iz1 - iz0) * sourceSliceBytes,
+          voxOffset + (iz0 - storedZ0) * sourceSliceBytes,
+        )
+      } else {
+        for (let z = iz0; z < iz1; z++) {
+          const fileZ = z - storedZ0
+          for (let y = iy0; y < iy1; y++) {
+            const fileY = y - storedY0
+            const fileX = ix0 - storedX0
+            const sourceOffset =
+              voxOffset +
+              fileZ * sourceSliceBytes +
+              fileY * sourceRowBytes +
+              fileX * voxelBytes
+            const targetZ = z - z0
+            const targetY = y - y0
+            const targetX = ix0 - x0
+            const targetOffset =
+              (targetZ * cw * ch + targetY * cw + targetX) * voxelBytes
+            await readExact(targetOffset, rowBytes, sourceOffset)
           }
         }
       }

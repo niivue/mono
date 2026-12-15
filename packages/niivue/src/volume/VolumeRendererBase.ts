@@ -168,6 +168,7 @@ export abstract class VolumeRendererBase<
   gamma = SCENE_DEFAULTS.gamma
   lodBrightnessCompensation = VOLUME_DEFAULTS.lodBrightnessCompensation
   lodOpacityCompensation = VOLUME_DEFAULTS.lodOpacityCompensation
+  opacityCorrection = VOLUME_DEFAULTS.opacityCorrection
   sampleRate = VOLUME_DEFAULTS.sampleRate
   layerGradientMode = VOLUME_DEFAULTS.layerGradientMode
   isOverlayOpacityCorrected = VOLUME_DEFAULTS.isOverlayOpacityCorrected
@@ -179,6 +180,7 @@ export abstract class VolumeRendererBase<
   coarseFloorDims: [number, number, number] | null = null
   coarseFloorGradientTexture: TTex | null = null
   protected _coarseFloorKey: string | null = null
+  private _coarseFloorVolume: NVImage | null = null
   protected _floorGen = 0
 
   protected _singleGradDims: Vec3f | null = null
@@ -1034,6 +1036,14 @@ export abstract class VolumeRendererBase<
     this._invalidateBindGroupCache()
   }
 
+  /** The whole-volume image the 3D render draws instead of bricks, if it does. */
+  get renderFloorVolume(): NVImage | null {
+    const entry = this._activeChunked
+    return entry && this._usesRenderFloor(entry)
+      ? this._coarseFloorVolume
+      : null
+  }
+
   async setCoarseFloor(ctx: TCtx, coarseVol: NVImage | null): Promise<void> {
     if (!this.isReady) return
     const gen = ++this._floorGen
@@ -1047,6 +1057,7 @@ export abstract class VolumeRendererBase<
       this.coarseFloorGradientTexture = null
       this.coarseFloorDims = null
       this._coarseFloorKey = null
+      this._coarseFloorVolume = null
       return
     }
     const mtx = NVTransforms.calculateOverlayTransformMatrix(
@@ -1054,7 +1065,10 @@ export abstract class VolumeRendererBase<
       coarseVol,
     )
     const key = coarseFloorKey(coarseVol, mtx)
-    if (key === this._coarseFloorKey && this.coarseFloorTexture) return
+    if (key === this._coarseFloorKey && this.coarseFloorTexture) {
+      this._coarseFloorVolume = coarseVol
+      return
+    }
     const tex = await this._orientOneShot(
       ctx,
       coarseVol,
@@ -1079,6 +1093,7 @@ export abstract class VolumeRendererBase<
     this.coarseFloorGradientTexture = grad
     this.coarseFloorDims = dims
     this._coarseFloorKey = key
+    this._coarseFloorVolume = coarseVol
     this._onFloorCleared()
     if (coarseFloorKey(coarseVol, mtx) !== key)
       await this.setCoarseFloor(ctx, coarseVol)
@@ -1396,6 +1411,7 @@ export abstract class VolumeRendererBase<
     this.coarseFloorTexture = null
     this.coarseFloorGradientTexture = null
     this.coarseFloorDims = null
+    this._coarseFloorVolume = null
     this._coarseFloorKey = null
     this._onFloorCleared()
     this.clearOverlay(ctx)

@@ -148,6 +148,7 @@ const PROPS_RW = [
   ["volumeLodBrightnessCompensation", "volume_lod_brightness_compensation"],
   ["volumeLodOpacityCompensation", "volume_lod_opacity_compensation"],
   ["volumeMatcap", "volume_matcap"],
+  ["volumeOpacityCorrection", "volume_opacity_correction"],
   ["volumeOutlineWidth", "volume_outline_width"],
   ["volumeOverlayAlphaBlend", "volume_overlay_alpha_blend"],
   ["volumeOverlayColorBlend", "volume_overlay_color_blend"],

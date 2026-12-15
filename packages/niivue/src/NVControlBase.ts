@@ -2294,6 +2294,26 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * Scale of the background volume's step-size opacity correction in the 3D
+   * render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+   * high-resolution volume renders dark: rays then pass the dim rim of a surface
+   * instead of saturating in it. COMPOSITE and CINEMATIC only. See
+   * VolumeRenderConfig.opacityCorrection.
+   */
+  get volumeOpacityCorrection(): number {
+    return this.model.volume.opacityCorrection
+  }
+  set volumeOpacityCorrection(v: number) {
+    this._setClamped(
+      'volume',
+      'opacityCorrection',
+      v,
+      [0, 1],
+      VOLUME_DEFAULTS.opacityCorrection,
+    )
+  }
+
+  /**
    * Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
    * ray-march, [0, 1]; 0 (the default) is a no-op. Raising it suppresses
    * homogeneous interior while leaving edges intact: each sample's alpha is

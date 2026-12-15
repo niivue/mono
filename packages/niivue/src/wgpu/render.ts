@@ -1515,12 +1515,13 @@ export class VolumeRenderer extends VolumeRendererBase<
               : this.lodBrightnessCompensation,
           ),
         // lodOpacityScale (offset 392, was the first _pad0 lane): scales the
-        // step-size opacity exponent for a coarse brick. 1 for every
-        // single-level and non-chunked draw, and for the default coefficient 0.
+        // step-size opacity exponent for a coarse brick (1 for every
+        // single-level and non-chunked draw, and for the default coefficient
+        // 0), and by volumeOpacityCorrection.
         lodOpacityScale(
           chunkUniforms.lodDownsample ?? 1,
           this.lodOpacityCompensation,
-        ),
+        ) * Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
         // backOpacity (offset 396, the last _pad0 lane): the background
         // volume's own opacity, scaling every background sample's alpha.
         // Overlays bake theirs into the overlay texture during the orient

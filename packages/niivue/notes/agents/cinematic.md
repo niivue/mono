@@ -38,7 +38,7 @@ statement for statement.
 
 Each view builds the renderer (shaders, pipelines) on its first CINEMATIC
 frame through `ensure()`, once, not at view init: WebGPU compiles pipelines at
-creation (~0.5 s GPU per view on SwiftShader). Unsupported volumes (chunked,
+creation (~0.5 s GPU per view on SwiftShader). Unsupported volumes (streamed bricks,
 RGB) fall back before it is built.
 
 **Frame structure (WebGPU):** `beginFrame`; on the first cinematic tile
@@ -126,17 +126,23 @@ casts shadows. The view bumps `_cinematicOverlayVersion` after
 stack/affine updates so an in-place texture rewrite restarts accumulation; the
 cinematic renderer never frees the borrowed texture.
 
+**Opacity:** `volumeOpacityCorrection` scales the extinction, in the march
+(`lighting.y`) and the extinction pass (a longer reference step).
+
 **Limits:** not drawn, with one `log.warn`: standard overlays mixed with a
 visible label volume (the same-grid label volume draws alone), and any visible
 PAQD, streamed or off-grid label overlay (all standard overlays omitted).
-Channel stacks draw no overlays. Chunked
-(streamed) and RGB/RGBA backgrounds (no scalar intensity for the TF,
+Channel stacks draw no overlays. A streamed background is traced only under a
+`'slices'` budget plan, from its whole-volume floor (`renderFloorVolume`) at the
+streamed volume's own `frac2mm`, without overlays, labels or the drawing; with
+other plans it and RGB/RGBA backgrounds (no scalar intensity for the TF,
 `hasScalarIntensity`) draw COMPOSITE (one `log.warn` each). A drawing is
 not drawn in cinematic render tiles with a visible overlay or label volume (one
 `log.warn`; 2D tiles still show it). Memory per
 cinematic volume: a duplicate r16float intensity texture, an rgba16float
 gradient (8 B/voxel), a half-res rgba16float extinction mip chain, and an r8uint
-label id texture; all freed when no tile is cinematic. Depth picking uses the
+label id texture (about 11 B/voxel: 300 MB for a 268 x 351 x 283 floor, on top
+of the plan's budget); all freed when no tile is cinematic. Depth picking uses the
 classic march. The TotalSegmentator tables (66-113 labels) fill a
 multi-column, scrolling legend (see Legend visibility; grouping deferred). Meshes (streamlines too) keep their own shaders and only depth-composite:
 they get no cinematic shadow or AO and cast none on the volume (deferred). Gradient thresholds (HU/mm) were tuned on ~1.5 mm data and are
@@ -169,7 +175,12 @@ are rescaled to mm and clip each ray to an interval (solid: march inside,
 cutaway: jump over); cone traces skip clipped material. Samples within 1.5
 voxels past a cut face use the TF's maximum-gradient row for opacity (edge
 alpha), so a cut through translucent, low-gradient tissue (white matter, CSF)
-reads as a solid face instead of wrinkled interior noise, and are unlit like
+reads as a solid face instead of wrinkled interior noise. A map without `E`
+(`gray`, `cortex`) is translucent there too, so the face adds extinction
+(`cutExtinction`, uniform `lighting.z` = 1 / peak alpha) ramped from 0.1 to 0.5
+of that peak: solid at any lower alpha, partial-volume voxels and air noise drew
+a black halo around the cut. `volumeOpacityCorrection` fades the face only below
+0.05, so it stays solid while the volume thins. Cut samples are unlit like
 the classic clip surface: albedo x AO x 0.6, no direct light, shadow or
 specular (lit, the plane normal often faced the light and tone-mapped grey and
 white matter to near white; 0.6 keeps albedos off the ACES shoulder). A

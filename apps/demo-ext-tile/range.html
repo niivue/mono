@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NiiVue Chunk Streaming (HTTP range + OME-Zarr)</title>
+    <title>NiiVue - tiled volume demo</title>
     <link rel="icon" href="data:," />
     <style>
       @import '@niivue/demo-kit/styles/niivue.css';
@@ -71,6 +71,39 @@
 
       main div {
         display: block;
+      }
+
+      /* Clear of the HUD (left) and, below, of the loading badge. */
+      #renderPanel {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        z-index: 1;
+        box-sizing: border-box;
+        max-height: calc(100% - 84px);
+        overflow-y: auto;
+        padding: 6px 10px;
+        color: var(--nv-text);
+        background: var(--nv-surface);
+        border: 1px solid var(--nv-border);
+        border-radius: var(--nv-radius);
+      }
+
+      #renderPanel summary {
+        cursor: pointer;
+      }
+
+      #renderPanel .controls {
+        display: grid;
+        gap: 4px;
+        margin-top: 6px;
+      }
+
+      #renderPanel .control {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
       }
 
       .hud {
@@ -236,10 +269,6 @@
           overflow-y: auto;
         }
 
-        header h1 {
-          grid-column: 1 / -1;
-        }
-
         header .control {
           flex-direction: column;
           align-items: stretch;
@@ -272,6 +301,7 @@
         }
 
         .hud {
+          top: 52px; /* below the shrunk render panel */
           right: 12px;
           width: auto;
           font-size: 0.66rem;
@@ -303,7 +333,6 @@
   </head>
   <body>
     <header class="nv-bar">
-      <h1>NiiVue Chunk Streaming</h1>
       <span class="control">
         <label for="source">Source</label>
         <select id="source">
@@ -358,21 +387,11 @@
           <option value="3" selected>A+C+S+R</option>
         </select>
       </span>
-      <span
-        class="control"
-        title="How the 3D tile draws the volume: a lit composite, the brightest voxel along each ray (maximum intensity projection), or the three crosshair planes"
-      >
-        <label for="renderMode">Render</label>
-        <select id="renderMode">
-          <option value="0" selected>volume</option>
-          <option value="1">maximum (MIP)</option>
-          <option value="2">slices</option>
-        </select>
-      </span>
       <span class="control">
         <label for="colormap">Colormap</label>
         <select id="colormap">
           <option value="gray" selected>gray</option>
+          <option value="cortex">cortex</option>
           <option value="viridis">viridis</option>
           <option value="hot">hot</option>
           <option value="plasma">plasma</option>
@@ -383,63 +402,13 @@
         <label for="window">Window</label>
         <input id="window" type="text" value="24,210" />
       </span>
-      <button id="resetView" type="button"
-        title="Return the slices to zoom 1 and no pan (and the render too, when yoked)">reset view</button>
-      <span class="control">
-        <label for="yokeZoom"
-          title="Zoom the 3D render with the slices; otherwise each keeps its own zoom">
-          <input id="yokeZoom" type="checkbox" />
-          yoke render zoom
-        </label>
-      </span>
-      <span class="control">
-        <label for="explode">explode <span id="explodeVal">1.00x</span></label>
-        <input id="explode" type="range" min="1" max="3" step="0.05" value="1"
-          title="Uniformly spread the chunk bricks apart in x, y and z (1.00x = no gap)" />
-      </span>
-      <span class="control"
-        title="3D render quality: how many samples each viewing ray takes per voxel it crosses. Higher gives a smoother, more accurate render but draws proportionally slower. It does not remove the concentric ringing, which is in the data">
-        <label for="samples">samples <span id="samplesVal">2.0</span></label>
-        <input id="samples" type="range" min="1" max="4" step="0.5" value="2" />
-      </span>
       <span class="control">
         <label for="gamma">gamma <span id="gammaVal">1.00</span></label>
         <input id="gamma" type="range" min="0.5" max="3" step="0.05" value="1"
-          title="Display gamma for the 3D render. Raises each sample's classified RGB to 1/gamma, so above 1 brightens. Alpha is untouched, so occlusion is unchanged. It also narrows the gap between a coarse LOD brick and a fine one, since mean-downsampled data classifies darker" />
+          title="Display gamma of the slices and the 3D render: above 1 brightens the mid-tones. Opacity is untouched" />
       </span>
-      <span class="control"
-        title="Brightens bricks drawn from a coarser pyramid level, which render darker than the fine data they stand in for. Each level coarser than L0 gets one fixed step. Visible as a seam where fine and coarse bricks meet (the focus plan, or while bricks stream in); in the uniform plan every brick shares one level, so it only shifts overall brightness. 0 disables">
-        <label for="lodComp">LOD comp <span id="lodCompVal">0.080</span></label>
-        <input id="lodComp" type="range" min="0" max="0.2" step="0.005" value="0.08" />
-      </span>
-      <span class="control"
-        title="Makes bricks from a coarser pyramid level more opaque, for when they look too see-through rather than too dark. Off by default: on dense structure it makes the render worse. Try LOD comp first">
-        <label for="lodOpacity">LOD opacity <span id="lodOpacityVal">0.00</span></label>
-        <input id="lodOpacity" type="range" min="0" max="0.5" step="0.01" value="0" />
-      </span>
-      <span class="control">
-        <label for="interp">Interp</label>
-        <select id="interp"
-          title="Texture reconstruction in the 3D fine march. linear = hardware trilinear (C0: leaves a blocky texel staircase along band edges). cubic B-spline = 8-tap C2 reconstruction (smooth, ~1.9x fragment cost). Opt-in; linear is the default. vox.interp.html has the side-by-side A/B, a benchmark and a figure export">
-          <option value="linear" selected>linear</option>
-          <option value="cubic">cubic B-spline</option>
-        </select>
-      </span>
-      <span class="control">
-        <label for="illum">illum <span id="illumVal">0.00</span></label>
-        <input id="illum" type="range" min="0" max="1" step="0.05" value="0"
-          title="3D RENDER ONLY -- set Layout to `render` to see any of the three lighting sliders. Matcap illumination, lit from the precomputed gradient texture. 0 leaves the stream UNLIT, which is the interesting default here: an unlit brick skips its gradient pass entirely, so bricks arrive faster and explode does not flood the pipeline. Raising it off 0 turns the gradient on for every brick, which evicts and re-streams the whole working set once (watch requested/completed and the cache row). Moving it within the non-zero range after that is free" />
-      </span>
-      <span class="control">
-        <label for="gradOpacity">grad opacity <span id="gradOpacityVal">0.00</span></label>
-        <input id="gradOpacity" type="range" min="0" max="1" step="0.05" value="0"
-          title="3D render only. Suppress homogeneous interior by the gradient magnitude (alpha *= magnitude ^ 8c), so the volume reads as a set of surfaces rather than a fog. Needs the same gradient texture as illum. It is also the most expensive setting on this page: emptying the interior stops rays terminating early, so every ray marches the full depth. Measured on mni152, 2.9 -> 13.4 ms per frame on WebGL2" />
-      </span>
-      <span class="control">
-        <label for="silhouette">silhouette <span id="silhouetteVal">0.00</span></label>
-        <input id="silhouette" type="range" min="0" max="0.95" step="0.05" value="0"
-          title="3D render only. Fade material whose gradient normal faces the camera, leaving the rim where the surface turns away (the Fresnel term of a non-photorealistic volume render). Needs the same gradient texture as illum. On exploded bricks this is the one to watch for halo correctness: with a halo the cut faces stay unlit and a brick's rim follows the specimen; the default synthetic shard source has halo 0, so its rims outline the brick boxes instead -- switch to an OME-Zarr source for the positive case" />
-      </span>
+      <button id="resetView" type="button"
+        title="Return the slices to zoom 1 and no pan (and the render too, when yoked)">reset view</button>
       <span class="control">
         <label for="grid" title="Outline each drawn brick (its color marks its pyramid level)">
           <input id="grid" type="checkbox" />
@@ -467,15 +436,6 @@
         </select>
       </span>
       <span class="control">
-        <label for="renderDrag" title="What a left drag does on the 3D render: rotate it, or follow the left drag of the 2D slices (pan pans the render), or pan / zoom it">render drag</label>
-        <select id="renderDrag">
-          <option value="rotate" selected>rotate</option>
-          <option value="match">as left drag</option>
-          <option value="pan">pan</option>
-          <option value="zoom">zoom</option>
-        </select>
-      </span>
-      <span class="control">
         <label for="secondaryDrag" title="What a right drag does on the 2D slices (NiiVue's secondary drag mode)">right drag</label>
         <select id="secondaryDrag">
           <option value="10">crosshairPan</option>
@@ -489,7 +449,7 @@
         </select>
       </span>
       <button id="reload" type="button">reload</button>
-      <button id="hudToggle" type="button" aria-pressed="true" title="Show or hide the overlay panels (I)">HUD: on</button>
+      <button id="hudToggle" type="button" aria-pressed="true" title="Show or hide the streaming statistics (I)">HUD: on</button>
       <span class="control backend">
         <label for="backendSelect">Backend</label>
         <select id="backendSelect">
@@ -515,6 +475,87 @@
     <main>
       <canvas id="nv-canvas" aria-label="Client-side HTTP Range volume"></canvas>
       <div class="hud" id="hud">Loading...</div>
+      <details id="renderPanel" open>
+        <summary title="How the 3D tile draws the volume; click to shrink or grow">Render</summary>
+        <div class="controls">
+          <span
+            class="control"
+            title="How the 3D tile draws the volume: a lit composite, the brightest voxel along each ray (maximum intensity projection), the three crosshair planes, or a path-traced (cinematic) view"
+          >
+            <label for="renderMode">Mode</label>
+            <select id="renderMode">
+              <option value="0" selected>volume</option>
+              <option value="1">maximum (MIP)</option>
+              <option value="2">slices</option>
+              <option value="3">cinematic</option>
+            </select>
+          </span>
+          <span class="control">
+            <label for="interp">Interp</label>
+            <select id="interp"
+              title="Texture reconstruction in the 3D fine march. linear = hardware trilinear (C0: leaves a blocky texel staircase along band edges). cubic B-spline = 8-tap C2 reconstruction (smooth, ~1.9x fragment cost). Opt-in; linear is the default. vox.interp.html has the side-by-side A/B, a benchmark and a figure export">
+              <option value="linear" selected>linear</option>
+              <option value="cubic">cubic B-spline</option>
+            </select>
+          </span>
+          <span class="control"
+            title="3D render quality: how many samples each viewing ray takes per voxel it crosses. Higher gives a smoother, more accurate render but draws proportionally slower. It does not remove the concentric ringing, which is in the data">
+            <label for="samples">samples <span id="samplesVal">2.0</span></label>
+            <input id="samples" type="range" min="1" max="4" step="0.5" value="2" />
+          </span>
+          <span class="control">
+            <label for="opacity">opacity <span id="opacityVal">1.00</span></label>
+            <input id="opacity" type="range" min="0" max="1" step="0.01" value="1"
+              title="Scales how quickly opacity builds up along each viewing ray (the step-size opacity correction). Lower it when a high-resolution volume renders dark: rays then pass the dim partial-volume rim of a surface instead of stopping in it. 1 is the full correction; 0 is transparent. Volume and cinematic modes only" />
+          </span>
+          <span class="control">
+            <label for="illum">illum <span id="illumVal">0.00</span></label>
+            <input id="illum" type="range" min="0" max="1" step="0.05" value="0"
+              title="3D render only, like the next two sliders. Matcap illumination, lit from the precomputed gradient texture. 0 leaves the stream UNLIT, which is the interesting default here: an unlit brick skips its gradient pass entirely, so bricks arrive faster and explode does not flood the pipeline. Raising it off 0 turns the gradient on for every brick, which evicts and re-streams the whole working set once (watch requested/completed and the cache row). Moving it within the non-zero range after that is free" />
+          </span>
+          <span class="control">
+            <label for="gradOpacity">grad opacity <span id="gradOpacityVal">0.00</span></label>
+            <input id="gradOpacity" type="range" min="0" max="1" step="0.05" value="0"
+              title="3D render only. Suppress homogeneous interior by the gradient magnitude (alpha *= magnitude ^ 8c), so the volume reads as a set of surfaces rather than a fog. Needs the same gradient texture as illum. It is also the most expensive setting on this page: emptying the interior stops rays terminating early, so every ray marches the full depth. Measured on mni152, 2.9 -> 13.4 ms per frame on WebGL2" />
+          </span>
+          <span class="control">
+            <label for="silhouette">silhouette <span id="silhouetteVal">0.00</span></label>
+            <input id="silhouette" type="range" min="0" max="0.95" step="0.05" value="0"
+              title="3D render only. Fade material whose gradient normal faces the camera, leaving the rim where the surface turns away (the Fresnel term of a non-photorealistic volume render). Needs the same gradient texture as illum. On exploded bricks this is the one to watch for halo correctness: with a halo the cut faces stay unlit and a brick's rim follows the specimen; the default synthetic shard source has halo 0, so its rims outline the brick boxes instead -- switch to an OME-Zarr source for the positive case" />
+          </span>
+          <span class="control"
+            title="Brightens bricks drawn from a coarser pyramid level, which render darker than the fine data they stand in for. Each level coarser than L0 gets one fixed step. Visible as a seam where fine and coarse bricks meet (the focus plan, or while bricks stream in); in the uniform plan every brick shares one level, so it only shifts overall brightness. 0 disables">
+            <label for="lodComp">LOD comp <span id="lodCompVal">0.080</span></label>
+            <input id="lodComp" type="range" min="0" max="0.2" step="0.005" value="0.08" />
+          </span>
+          <span class="control"
+            title="Makes bricks from a coarser pyramid level more opaque, for when they look too see-through rather than too dark. Off by default: on dense structure it makes the render worse. Try LOD comp first">
+            <label for="lodOpacity">LOD opacity <span id="lodOpacityVal">0.00</span></label>
+            <input id="lodOpacity" type="range" min="0" max="0.5" step="0.01" value="0" />
+          </span>
+          <span class="control">
+            <label for="explode">explode <span id="explodeVal">1.00x</span></label>
+            <input id="explode" type="range" min="1" max="3" step="0.05" value="1"
+              title="Uniformly spread the chunk bricks apart in x, y and z (1.00x = no gap)" />
+          </span>
+          <span class="control">
+            <label for="renderDrag" title="What a left drag does on the 3D render: rotate it, or follow the left drag of the 2D slices (pan pans the render), or pan / zoom it">render drag</label>
+            <select id="renderDrag">
+              <option value="rotate" selected>rotate</option>
+              <option value="match">as left drag</option>
+              <option value="pan">pan</option>
+              <option value="zoom">zoom</option>
+            </select>
+          </span>
+          <span class="control">
+            <label for="yokeZoom"
+              title="Zoom the 3D render with the slices; otherwise each keeps its own zoom">
+              <input id="yokeZoom" type="checkbox" />
+              yoke render zoom
+            </label>
+          </span>
+        </div>
+      </details>
       <div class="strip" id="chunkStrip" aria-hidden="true"></div>
       <div class="loading" id="loading" role="status" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>

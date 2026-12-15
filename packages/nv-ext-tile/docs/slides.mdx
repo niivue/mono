@@ -118,9 +118,10 @@ cutout service needs your own resolver to open again.
 
 ## JPEG 2000 tiles
 
-Some Aperio SVS files and DICOM slides store their tiles as JPEG 2000, and
-some DICOM slides use JPEG-LS. Browsers cannot decode either, so these tiles
-fail to load until you add decoders from `@niivue/dcm2niix`:
+Some Aperio SVS files and DICOM slides, and 10x Genomics Xenium images, store
+their tiles as JPEG 2000, and some DICOM slides use JPEG-LS. Browsers cannot
+decode either, so these tiles fail to load until you add decoders from
+`@niivue/dcm2niix`:
 
 <Tabs syncKey="pkg">
   <TabItem label="npm" icon="seti:npm">

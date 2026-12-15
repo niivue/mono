@@ -22,7 +22,7 @@ struct Params {
   clipInfo: vec4f, // active plane count, cutaway (0/1), -, -
   labelInfo: vec4f, // labels on (0/1), unlabeled tissue scale, label colour blend (0 = label materials), background visible (0/1)
   overlayInfo: vec4f, // standard overlays on, clip with anatomy, inverse gamma, correct step opacity
-  lighting: vec4f, // stochastic lighting: one shadow/AO sample per ray (0/1), -, -, -
+  lighting: vec4f, // stochastic lighting: one shadow/AO sample per ray (0/1), opacity correction, cut faces: 1 / peak alpha (0 = off), extinction per refStep
   clipColor: vec4f, // cut-face tint: rgb (sRGB), strength (0 = none)
 }
 
@@ -64,7 +64,15 @@ fn gradMM(pf: vec3f) -> vec3f {
 
 // Opacity of one step of `stepMM`, from the per-refStep table alpha.
 fn stepAlpha(a: f32, stepMM: f32) -> f32 {
-  return 1.0 - exp(-extinction(a, P.tf.w) * stepMM);
+  return 1.0 - exp(-extinction(a, P.tf.w) * P.lighting.y * stepMM);
+}
+
+// Extra extinction per mm that makes a cut face solid. A colormap without an
+// edge alpha `E` is translucent, so the face would show the noisy normals of
+// the tissue behind it. The ramp leaves near-empty voxels (partial volume, air
+// noise) alone: solid, they would draw a dark film and halo on the cut plane.
+fn cutExtinction(a: f32) -> f32 {
+  return smoothstep(0.1, 0.5, a * P.lighting.z) * P.lighting.w / P.tf.w;
 }
 
 fn inBox(p: vec3f) -> bool {
@@ -283,8 +291,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       specular = mat.z * surfBase;
     }
     // First hit, as the classic renderer's (table alpha >= 0.01).
-    if (depth >= 1.0 && c.a >= 0.01) { depth = tSample * depthPerMM; }
-    let a = stepAlpha(c.a, stepMM);
+    if (depth >= 1.0 && c.a >= 0.01 && P.lighting.y > 0.0) { depth = tSample * depthPerMM; }
+    var a = stepAlpha(c.a, stepMM);
+    // Labelled tissue keeps its label's own opacity.
+    if (onCut && id == 0u) { a = 1.0 - (1.0 - a) * exp(-cutExtinction(c.a) * stepMM); }
     if (a < 0.0005) { // below 8-bit visibility even when many steps sum
       prevMag = 0.0;
       continue;

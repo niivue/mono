@@ -454,6 +454,12 @@ tiles (one sample, no accumulation). Call `lodCompensation()` to see whether
 it applies and what each level gets. See
 VolumeRenderConfig.lodOpacityCompensation."""
     volume_matcap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
+    volume_opacity_correction = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Scale of the background volume's step-size opacity correction in the 3D
+render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+high-resolution volume renders dark: rays then pass the dim rim of a surface
+instead of saturating in it. COMPOSITE and CINEMATIC only. See
+VolumeRenderConfig.opacityCorrection."""
     volume_outline_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Black outline around 2D overlay voxels above threshold (0 = off). Not
 drawn while an overlay has `isColormapAlphaKept`."""

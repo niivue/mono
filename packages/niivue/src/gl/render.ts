@@ -898,12 +898,14 @@ export class VolumeRenderer extends VolumeRendererBase<
               : this.lodBrightnessCompensation,
           ),
       )
-    // Scales the step-size opacity exponent for a coarse brick. 1 for every
-    // single-level and non-chunked draw, and for the default coefficient of 0.
+    // Scales the step-size opacity exponent: for a coarse brick (1 for every
+    // single-level and non-chunked draw, and for the default coefficient of 0),
+    // and by volumeOpacityCorrection.
     if (shader.uniforms.lodOpacityScale)
       gl.uniform1f(
         shader.uniforms.lodOpacityScale,
-        lodOpacityScale(u.lodDownsample ?? 1, this.lodOpacityCompensation),
+        lodOpacityScale(u.lodDownsample ?? 1, this.lodOpacityCompensation) *
+          Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
       )
   }
 

@@ -364,6 +364,12 @@ describe('CinematicCpuCache', () => {
     const none = cache.update(base, labels, { ...opts, labelMode: 'none' })
     expect(none?.labels?.ids).toBeNull()
     expect(none?.labels?.info[0]).toBe(0)
+
+    // A streamed volume's floor is drawn at the volume's placement.
+    const frac2mm = mat4.fromScaling(mat4.create(), [8 * n, 8 * n, 8 * n])
+    const placed = cache.update(base, labels, { ...opts, frac2mm })
+    expect(placed?.intensity).toBeNull()
+    expect(placed?.geometry?.voxelMM).toBe(8)
   })
 
   test('itsOwnColormapKeepsItsWindow', () => {

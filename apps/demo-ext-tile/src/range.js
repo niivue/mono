@@ -12,6 +12,7 @@
 //                0.5 (zarr v3) or 0.4 (zarr v2) form -- see fetchStoreRoot
 
 import { renderCredit } from '@niivue/demo-kit/credit'
+import { isSlicesPlan, planSpec, syncPlanMenu } from '@niivue/demo-kit/plans'
 import {
   el,
   formatBytes,
@@ -22,13 +23,11 @@ import {
   urlParamSelect,
 } from '@niivue/demo-kit/ui'
 import NiiVue, {
-  BUDGET_PLANS,
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
   SHOW_RENDER,
   SLICE_TYPE,
-  slicesFloorLevel,
 } from '@niivue/niivue'
 import {
   n5Store,
@@ -301,6 +300,7 @@ const OMEZARR_STORES = {
     base: HOA_HF_BASE,
     name: 'HOA Human Brain OME-Zarr 0.6 (uint16)',
     levels: [4, 3, 2, 1, 0],
+    colormap: 'cortex',
   },
   // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
   // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
@@ -310,10 +310,13 @@ const OMEZARR_STORES = {
     'HOA Human Heart ROI N5 (uint16)',
   ),
   // Whole organs, 25-42 um: brain, heart, left kidney, spleen.
-  hoa_brain_n5: hoaN5(
-    'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
-    'HOA Human Brain N5 (uint16)',
-  ),
+  hoa_brain_n5: {
+    ...hoaN5(
+      'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
+      'HOA Human Brain N5 (uint16)',
+    ),
+    colormap: 'cortex',
+  },
   hoa_heart_organ_n5: hoaN5(
     'S-20-28/heart/41.84um_complete-organ_bm18',
     'HOA Human Heart N5 (uint16)',
@@ -411,7 +414,7 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 // with the chunk plan, which is the brick list the octree pass produces FROM it:
 //
 //   slices      this demo's default: a steady whole-volume render floor;
-//               bricks follow the 2D slices at their zoom (see SLICES)
+//               bricks follow the 2D slices at their zoom (see demo-kit plans.ts)
 //   focus       finest bricks at the crosshair, coarsening outward
 //   uniform     ignores the crosshair; the finest level that fits the WHOLE
 //               volume, for a static whole-volume picture
@@ -419,15 +422,15 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 //               rotate/zoom
 //
 // The plan supplies the brick cap (< core MAX_CHUNKS_PER_TILE=1024); the budget
-// pass coarsens until the plan fits. This demo sets only the VRAM budget, in
-// the plan object (slices entries carry their own, see SLICES), which is a property of the machine rather than of the use case: it keeps
-// resident VRAM ~this regardless of the level the user picks. On WebGPU it stays
-// below DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU
-// budget is deliberately lower than this, so the LRU keeps the visible bricks
-// and evicts the rest. That includes the unlit uniform plan: priced at
-// 4 B/voxel it can plan more than WebGL2 holds, and the bricks past residency
-// stay on the coarse floor (which ones follows the view as it rotates).
-const MULTILOD_BUDGET_BYTES = 2048 * 1024 * 1024
+// pass coarsens until the plan fits. demo-kit plans.ts sets only the VRAM budget,
+// a property of the machine rather than of the use case: it keeps resident VRAM
+// ~this regardless of the level the user picks. On WebGPU it stays below
+// DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU budget
+// is deliberately lower than this, so the LRU keeps the visible bricks and
+// evicts the rest. That includes the unlit uniform plan: priced at 4 B/voxel it
+// can plan more than WebGL2 holds, and the bricks past residency stay on the
+// coarse floor (which ones follows the view as it rotates).
+
 // Start-up budget plan; ?plan=slices-256|slices-384|slices-512|focus|interactive|uniform
 // preselects one.
 const INITIAL_BUDGET_PLAN =
@@ -668,6 +671,8 @@ const els = {
   explodeVal: el('explodeVal'),
   samples: el('samples'),
   samplesVal: el('samplesVal'),
+  opacity: el('opacity'),
+  opacityVal: el('opacityVal'),
   gamma: el('gamma'),
   gammaVal: el('gammaVal'),
   lodComp: el('lodComp'),
@@ -835,12 +840,19 @@ function formatWindow(win) {
 }
 
 // Render control values by name, for a source's renderMode and ?render=.
-const RENDER_MODES = { volume: '0', mip: '1', slices: '2' }
+const RENDER_MODES = { volume: '0', mip: '1', slices: '2', cinematic: '3' }
 const RENDER_PARAM =
   RENDER_MODES[new URLSearchParams(location.search).get('render')]
 
 function setRenderModeForSelectedSource() {
   els.renderMode.value = RENDER_MODES[currentStore()?.renderMode ?? 'volume']
+}
+
+// The user's last pick, kept for sources with no colormap of their own.
+let userColormap = null
+
+function setColormapForSelectedSource() {
+  els.colormap.value = currentStore()?.colormap ?? userColormap ?? 'gray'
 }
 
 function setDefaultWindowForSelectedSource() {
@@ -1585,17 +1597,54 @@ function applySampleRate() {
   nv.volumeSampleRate = rate
 }
 
-// Display gamma for the 3D render. The exponent lands on each sample's
+// VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
+function applyRenderMode() {
+  const mode = els.renderMode.value
+  if (nv) nv.volumeRenderMode = Number(mode)
+  for (const slider of [
+    els.samples,
+    els.illum,
+    els.gradOpacity,
+    els.silhouette,
+    els.lodOpacity,
+    els.interp,
+  ])
+    disableWhy(
+      slider,
+      mode === RENDER_MODES.cinematic
+        ? 'Not used by the cinematic mode, which has its own lighting and sampling'
+        : '',
+    )
+  disableWhy(
+    els.opacity,
+    mode === RENDER_MODES.volume || mode === RENDER_MODES.cinematic
+      ? ''
+      : 'Only the volume and cinematic modes accumulate opacity along a ray',
+  )
+}
+
+// Disable a control while there is a reason, which is then the tooltip of its
+// label and itself; '' enables it and restores its own tooltip.
+function disableWhy(control, reason) {
+  const box = control.closest('.control')
+  box.dataset.help ??= box.title || control.title
+  control.removeAttribute('title') // it would hide the box's
+  control.disabled = reason !== ''
+  box.title = reason || box.dataset.help
+}
+
+function applyOpacity() {
+  const v = Number(els.opacity.value)
+  els.opacityVal.textContent = v.toFixed(2)
+  if (nv) nv.volumeOpacityCorrection = v
+}
+
+// Display gamma. The exponent lands on each sample's
 // classified RGB only, never on its alpha, so raising it brightens the image
 // without changing how much any sample occludes what is behind it. It also
 // closes most of the coarse-vs-fine LOD brightness gap: a mean-downsampled
 // brick attenuates the peaks it averaged over, so it classifies darker than the
 // fine data at the same place, and the gamma lifts it back.
-// VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
-function applyRenderMode() {
-  if (nv) nv.volumeRenderMode = Number(els.renderMode.value)
-}
-
 function applyGamma() {
   const g = Number(els.gamma.value) || 1
   els.gammaVal.textContent = g.toFixed(2)
@@ -1770,6 +1819,8 @@ function applyCrosshair() {
     lo && hi ? (hi[0] - lo[0] + (hi[1] - lo[1]) + (hi[2] - lo[2])) / 3 : 0
   if (Number.isFinite(span) && span > 0) {
     nv.crosshairGap = span * CROSSHAIR_GAP_FRACTION
+    // Likewise a distance in mm; about the default's share of a human head.
+    nv.volumeCinematic = { aoRadiusMM: span * 0.02 }
   }
   nv.drawScene()
 }
@@ -2153,62 +2204,38 @@ function applyBudgetPlan() {
   })
 }
 
-// The Plan menu's slices entries ('slices-384' -> floorMaxEdge 384; other values
-// are core presets), each with a GPU budget: the floor (up to 8 B/voxel: 128 MiB
-// at 256^3, 432 at 384^3, 1 GiB at 512^3) plus bricks for the 2D slices. An entry
-// no level fits (or ?nofloor) is disabled, so the source opens on focus; a
-// switch core refuses keeps the plan it had.
-const MiB = 1024 * 1024
-const SLICES = {
-  'slices-256': { floorMaxEdge: 256, budgetBytes: 192 * MiB },
-  'slices-384': { floorMaxEdge: 384, budgetBytes: 640 * MiB },
-  'slices-512': { floorMaxEdge: 512, budgetBytes: 1536 * MiB },
-}
-
-function slicesEdge(value) {
-  return SLICES[value]?.floorMaxEdge ?? null
-}
-
-// The plan object core resolves; the GPU budget travels with it (an
-// individual budgetBytes option would override every plan's).
-function planSpec(value) {
-  return SLICES[value]
-    ? { ...BUDGET_PLANS.slices, ...SLICES[value] }
-    : { ...BUDGET_PLANS[value], budgetBytes: MULTILOD_BUDGET_BYTES }
-}
-
-// Explode spreads the 3D render's bricks; under slices it draws the floor alone.
+// Explode spreads the 3D render's bricks; under slices it draws the floor alone,
+// the one whole volume cinematic can trace.
 function syncPlanControls() {
-  const isFloorOnly = slicesEdge(els.plan.value) !== null && !els.plan.disabled
-  els.explode.disabled = isFloorOnly
+  const isFloorOnly = isSlicesPlan(els.plan.value) && !els.plan.disabled
+  disableWhy(
+    els.explode,
+    isFloorOnly
+      ? 'Explode requires a tiled render plan (focus, uniform or interactive): a slices plan draws the 3D render as one whole volume, with no bricks to spread'
+      : '',
+  )
   syncExplode()
-  els.explode.title = isFloorOnly
-    ? 'The slices plan draws the 3D render from one whole-volume floor, so there are no bricks to explode'
-    : ''
+  const cinematic = els.renderMode.querySelector(
+    `[value="${RENDER_MODES.cinematic}"]`,
+  )
+  cinematic.disabled = !isFloorOnly
+  cinematic.title = isFloorOnly
+    ? ''
+    : 'Cinematic needs a slices plan, whose 3D render is one whole volume'
+  if (cinematic.disabled && cinematic.selected) {
+    els.renderMode.value = RENDER_MODES.volume
+    applyRenderMode()
+  }
 }
 
-// Offer each slices entry only when core can build its floor: a pyramid level
-// with no edge over its floorMaxEdge (and fitting the budget), floor on.
 // Called before each OME-Zarr load, so an ineligible pick opens on focus.
 function syncSlicesOption(source) {
-  const shapes = source.chunkSource.levels.map((l) => l.shape)
-  const coarsest = shapes[shapes.length - 1].join(' x ')
-  const refusals = new Map()
-  for (const option of els.plan.options) {
-    const edge = slicesEdge(option.value)
-    if (edge === null) continue
-    const refusal = NO_FLOOR
-      ? 'slices needs the coarse floor (?nofloor turns it off)'
-      : slicesFloorLevel(shapes, edge, SLICES[option.value].budgetBytes) ===
-          null
-        ? `slices needs a level no larger than ${edge} on any axis; the coarsest is ${coarsest}`
-        : ''
-    option.disabled = refusal !== ''
-    option.title = refusal
-    refusals.set(option.value, refusal)
-  }
-  slicesRefusal = refusals.get(wantedPlan) ?? ''
-  els.plan.value = slicesRefusal ? 'focus' : wantedPlan
+  slicesRefusal = syncPlanMenu(
+    els.plan,
+    source.chunkSource.levels,
+    wantedPlan,
+    !NO_FLOOR,
+  )
   syncPlanControls()
 }
 
@@ -2217,7 +2244,7 @@ function syncSlicesOption(source) {
 function planSummary() {
   if (!activeCv) return 'n/a (single-level legacy path)'
   const floor = activeCv.floor
-  if (slicesEdge(els.plan.value) !== null && floor)
+  if (isSlicesPlan(els.plan.value) && floor)
     return `${els.plan.value}: render from floor L${floor.level} (${floor.dims.join(' x ')})`
   return slicesRefusal ? `${els.plan.value} (${slicesRefusal})` : els.plan.value
 }
@@ -2225,6 +2252,10 @@ function planSummary() {
 function applyLayout() {
   if (!nv) return
   nv.sliceType = Number(els.layout.value)
+  el('renderPanel').hidden = ![
+    SLICE_TYPE.MULTIPLANAR,
+    SLICE_TYPE.RENDER,
+  ].includes(nv.sliceType)
   applyBlocks()
   renderHud()
 }
@@ -2428,9 +2459,12 @@ async function main() {
   wantedPlan = els.plan.value
   showPreparing()
   await refreshLevelControl()
+  // A small screen starts with the panel shrunk: open, it covers the image.
+  if (matchMedia('(max-width: 900px)').matches) el('renderPanel').open = false
   // After the probe: a source picked during it (no listener yet) gets its own
   // defaults; ?render= still wins.
   setDefaultWindowForSelectedSource()
+  setColormapForSelectedSource()
   setRenderModeForSelectedSource()
   if (RENDER_PARAM) els.renderMode.value = RENDER_PARAM
 
@@ -2467,6 +2501,7 @@ async function main() {
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.
   applySampleRate()
+  applyOpacity()
   applyGamma()
   applyLodCompensation()
   applyLodOpacity()
@@ -2479,6 +2514,7 @@ async function main() {
 
   els.source.addEventListener('change', async () => {
     setDefaultWindowForSelectedSource()
+    setColormapForSelectedSource()
     setRenderModeForSelectedSource()
     applyRenderMode()
     showPreparing()
@@ -2496,6 +2532,7 @@ async function main() {
   els.layout.addEventListener('change', applyLayout)
   els.renderMode.addEventListener('change', applyRenderMode)
   els.colormap.addEventListener('change', () => {
+    userColormap = els.colormap.value
     void reloadVolume()
   })
   els.window.addEventListener('change', () => {
@@ -2509,6 +2546,7 @@ async function main() {
   // A reload restores the checkbox; push it into the fresh instance.
   applyYoke()
   els.samples.addEventListener('input', applySampleRate)
+  els.opacity.addEventListener('input', applyOpacity)
   els.gamma.addEventListener('input', applyGamma)
   els.lodComp.addEventListener('input', applyLodCompensation)
   els.lodOpacity.addEventListener('input', applyLodOpacity)
@@ -2557,7 +2595,7 @@ async function main() {
       nv.scaleMultiplier = 1
       return
     }
-    if (slicesEdge(els.plan.value) === null) activeCv?.refocus()
+    if (!isSlicesPlan(els.plan.value)) activeCv?.refocus()
     scheduleFieldsOfView()
   })
   for (const event of ['locationChange', 'sliceTypeChange', 'canvasResize'])

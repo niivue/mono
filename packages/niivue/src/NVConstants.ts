@@ -60,7 +60,8 @@ export enum DRAG_MODE {
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
  * frames. A label volume on the same grid supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
- * drawing supplies the labels. A chunked background falls back
+ * drawing supplies the labels. A streamed background is traced only under a
+ * `'slices'` budget plan, without overlays or labels, and otherwise falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
  * Applies to the 3D render only; a 2D slice draws one plane, where the modes
@@ -512,6 +513,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   isOverlayOpacityCorrected: true,
   lodBrightnessCompensation: 0.08,
   lodOpacityCompensation: 0,
+  opacityCorrection: 1,
   gradientOpacity: 0,
   silhouette: 0,
   cinematic: {
@@ -733,6 +735,11 @@ export function normalizeSettings(m: {
     v.lodOpacityCompensation,
     LOD_OPACITY_RANGE,
     vd.lodOpacityCompensation,
+  )
+  v.opacityCorrection = clampFinite(
+    v.opacityCorrection,
+    [0, 1],
+    vd.opacityCorrection,
   )
   v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
   v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)

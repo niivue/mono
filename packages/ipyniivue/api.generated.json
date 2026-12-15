@@ -2575,7 +2575,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "void",
-      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing.",
+      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing. Write\nthe bitmap directly only with a `refreshDrawing()` before the next\nsnapshot: only voxels refreshed or marked dirty are re-encoded.",
       "returnsDoc": null
     },
     {

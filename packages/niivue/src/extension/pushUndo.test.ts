@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
+import type { mat4 } from 'gl-matrix'
 import NiiVue from '@/index'
+import { vox2mm } from '@/math/NVTransforms'
+import { PEN_SHAPE } from '@/NVConstants'
 import { devImageUrl } from '@/testing/headless'
+import type { VoxelBox } from './types'
 
 // An edit made through the extension context (`ctx.drawing.update`) used to be
 // invisible to Undo: nothing public could push a snapshot. `pushUndo()` /
@@ -80,6 +84,10 @@ test('undo across bricks restores bounded and unbounded edits', async () => {
       new Uint8Array(8).fill(v),
     )
 
+  const undoBoxes: (VoxelBox | undefined)[] = []
+  nv.addEventListener('drawingChanged', (e) => {
+    if (e.detail.action === 'undo') undoBoxes.push(e.detail.box)
+  })
   dr().pushUndo()
   paint(a, 1)
   dr().pushUndo()
@@ -88,6 +96,8 @@ test('undo across bricks restores bounded and unbounded edits', async () => {
   expect([at(a.min), at(b.min)]).toEqual([1, 0])
   nv.drawUndo()
   expect(at(a.min)).toBe(0)
+  // The second undo restores only a's brick, not a box spanning both edits.
+  expect(undoBoxes[1]?.max).toEqual([31, 31, 31])
 
   // An unbounded update may touch any brick.
   dr().pushUndo()
@@ -105,4 +115,24 @@ test('undo across bricks restores bounded and unbounded edits', async () => {
   paint(a, 6)
   dr().pushUndo()
   expect(at(a.min)).toBe(5)
+})
+
+// Edits index the drawing with the background's grid: after the background
+// changes shape their dirty box no longer locates the voxels, so Undo must
+// fall back to the whole drawing.
+test('undo removes a shape drawn after the background changed shape', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+  nv.createEmptyDrawing()
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  const img = () => nv.drawingVolume?.img as Uint8Array
+  const bg = nv.volumes[0]
+  if (!bg.matRAS) throw new Error('no matRAS')
+  // Near the corner, so the misindexed writes still land in the drawing.
+  const mm = (v: number[]) => Array.from(vox2mm(null, v, bg.matRAS as mat4))
+  nv.drawAddUndoBitmap()
+  nv.drawShapeFill(PEN_SHAPE.SPHERE, mm([10, 10, 10]), mm([10, 10, 14]))
+  expect(img().some((v) => v)).toBe(true)
+  nv.drawUndo()
+  expect(img().some((v) => v)).toBe(false)
 })

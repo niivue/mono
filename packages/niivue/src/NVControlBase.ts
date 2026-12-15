@@ -8278,15 +8278,19 @@ export default class NiiVue extends EventTarget {
       this._drawUndoDirty,
       false,
     )
+    this.currentDrawUndoBitmap = i > 0 ? i - 1 : len - 1
+    // Marks only the upload and event: the drawing now equals the entry, so
+    // no brick is dirty (a box grown over consecutive distant undos would be).
+    if (box) {
+      this.markDrawDirty(...box.min)
+      this.markDrawDirty(...box.max)
+    }
     this._drawUndoBase = entry
     this._drawUndoDirty = null
-    this.currentDrawUndoBitmap = i > 0 ? i - 1 : len - 1
     if (!box) {
       this._emitDrawingChanged('undo')
       return
     }
-    this.markDrawDirty(...box.min)
-    this.markDrawDirty(...box.max)
     this._emitDrawingChanged('undo', true)
     this.refreshDrawing()
   }
@@ -8344,8 +8348,14 @@ export default class NiiVue extends EventTarget {
       this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
     this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
-    if (this._drawUndoDirty !== 'all')
-      this._drawUndoDirty = growVoxelBox(this._drawUndoDirty, x, y, z, r)
+    if (this._drawUndoDirty === 'all') return
+    // Edits index the drawing with the background's grid; once that grid
+    // differs from the drawing's, a box does not locate the voxels written.
+    const back = this.model.getVolumes()[0]?.dimsRAS
+    this._drawUndoDirty =
+      dims && back && !validateDrawingDimensions(dims, back)
+        ? 'all'
+        : growVoxelBox(this._drawUndoDirty, x, y, z, r)
   }
 
   /**

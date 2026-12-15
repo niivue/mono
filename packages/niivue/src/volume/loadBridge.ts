@@ -10,6 +10,7 @@ import {
   hasReader,
   loadVolume,
   nii2volume,
+  volumeFormat,
 } from './NVVolume'
 
 const loadWorker = new PageWorker(() => new VolumeLoadWorker())
@@ -26,7 +27,7 @@ export async function loadVolumePrepared(
   limitFrames4D = Infinity,
   name?: string,
 ): Promise<NVImage> {
-  const ext = NVLoader.getFileExt(url)
+  const { ext } = volumeFormat(url, name)
   const handledByExternalReader = hasReader(ext) && !builtinReaderExts.has(ext)
   const bridge =
     handledByExternalReader || !NVWorker.isSupported() ? null : loadWorker

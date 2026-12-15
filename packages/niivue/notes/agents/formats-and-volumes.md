@@ -59,16 +59,13 @@ DecompressionStream('gzip'))`), so it is pure stream logic with no
 `DecompressionStream` dependency and is unit-tested under the Bun harness (which has
 no `DecompressionStream`).
 
-**Shared core + two byte sources.** `loadPartialNifti1(readPrefix, limitFrames4D)`
-holds all the header-parse / frame-budget / cap / slice logic; the two entry points
-differ only in how they fetch the first N bytes:
-- `loadPartialNiftiGz` — gzip: a fresh `DecompressionStream` per `readPrefix` (gunzip
-  is forward-only, so each prefix re-inflates from the start).
-- `loadPartialNiftiFile` — an UNCOMPRESSED `.nii` from a **local `File`**: `Blob.slice`
-  reads only the prefix, so a >2 GiB file is never read as one ArrayBuffer (Chrome
-  rejects that with `NotReadableError`, not `RangeError`). File-only — a remote
-  uncompressed URL would need HTTP range requests; uncompressed multi-GB volumes are
-  virtually always local (remote callers should gzip or use a `.nii.gz`).
+**Shared core and byte sources.** `loadPartialNifti1` handles the header and
+frame budget.
+
+- `loadPartialNiftiGz` starts a fresh `DecompressionStream` for each read
+  because gunzip is forward-only.
+- `loadPartialNifti` reads local `.nii` files with `Blob.slice`. For remote `.nii`,
+  `loadPartialNiftiUrl` streams one GET and cancels after the requested frames.
 
 **Auto-cap (no `limitFrames4D`, and the "load deferred frames" path).** A user who
 does NOT set `limitFrames4D`, or who clicks the graph to load deferred frames
@@ -207,9 +204,10 @@ caller, forward it there too.
 
 **`name` is reader metadata, and both paths must forward it.** Some readers are
 filename-sensitive (MGH infers label volumes from it, VMR tells `.v16` from
-`.vmr`), so `loadVolume` takes an optional `name` that reaches `reader.read`. It
-does NOT select the format — reader dispatch and partial-loader eligibility both
-read the URL. Pinned by `e2e/reader-name-override.spec.ts`.
+`.vmr`). For URLs with no known volume suffix, `volumeFormat` uses `name` or
+the URL's `filename` query parameter to choose the reader and partial loader.
+Pass the resolved filename to `reader.read` on both paths. See
+`e2e/reader-name-override.spec.ts`.
 
 **A bad input is not retried on the main thread.** `loadBridge` falls back to a
 main-thread load only for INFRASTRUCTURE failure (no Worker, terminated,

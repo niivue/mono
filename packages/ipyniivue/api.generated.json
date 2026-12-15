@@ -584,6 +584,21 @@
       "doc": null
     },
     {
+      "jsName": "graphPosition",
+      "pyName": "graph_position",
+      "tsType": "\"right\" | \"multiplanar\"",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "right",
+          "multiplanar"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "The 4D graph uses the right edge or replaces the multiplanar render tile."
+    },
+    {
       "jsName": "graphShowVolumeTimecourse",
       "pyName": "graph_show_volume_timecourse",
       "tsType": "boolean",
@@ -725,6 +740,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": "Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as\nthe view from behind the slice, so meshes show their far side."
+    },
+    {
+      "jsName": "isFrameHotKeyEnabled",
+      "pyName": "is_frame_hot_key_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Step 4D frames with the left and right arrows while hovering the viewer."
     },
     {
       "jsName": "isGraphVisible",

@@ -198,6 +198,8 @@ overlapping traces are translucent so intersections are visible."""
     """Graph data-line thickness multiplier (relative to the DPI-scaled default,
 1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."""
     graph_normalize_values = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    graph_position = traitlets.Enum(["right", "multiplanar"], None, allow_none=True).tag(sync=True)
+    """The 4D graph uses the right edge or replaces the multiplanar render tile."""
     graph_show_volume_timecourse = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Volume+physio association graph: whether the crosshair BOLD/volume
 time-course is shown as a series (default true). Set false to plot only the
@@ -225,6 +227,8 @@ show their far side, as with `isRadiological`."""
     is_flipped_2d_vertical = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as
 the view from behind the slice, so meshes show their far side."""
+    is_frame_hot_key_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Step 4D frames with the left and right arrows while hovering the viewer."""
     is_graph_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_legend_toggle_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: clicking a legend entry's colour box hides or shows that label

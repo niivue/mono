@@ -2068,6 +2068,14 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'rulerUnits', v)
   }
 
+  /** The 4D graph uses the right edge or replaces the multiplanar render tile. */
+  get graphPosition(): 'right' | 'multiplanar' {
+    return this.model.ui.graph.position ?? 'right'
+  }
+  set graphPosition(v: 'right' | 'multiplanar') {
+    this._setGraph('position', v)
+  }
+
   get graphNormalizeValues(): boolean {
     return this.model.ui.graph.normalizeValues
   }
@@ -2831,6 +2839,14 @@ export default class NiiVue extends EventTarget {
   }
   set isViewModeHotKeyEnabled(v: boolean) {
     this._set('interaction', 'isViewModeHotKeyEnabled', v, 'none')
+  }
+
+  /** Step 4D frames with the left and right arrows while hovering the viewer. */
+  get isFrameHotKeyEnabled(): boolean {
+    return this.model.interaction.isFrameHotKeyEnabled
+  }
+  set isFrameHotKeyEnabled(v: boolean) {
+    this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
   }
 
   /**

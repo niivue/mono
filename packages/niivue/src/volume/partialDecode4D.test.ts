@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import NiiVue from '@/index'
-import { niftiBytes } from '@/testing/headless'
+import { niftiBytes, readDevImageBuffer } from '@/testing/headless'
+import { volumeFormat } from './NVVolume'
 
 // `limitFrames4D` must bound DECODING, not only retention (see
 // notes/agents/formats-and-volumes.md, "Both load paths must FORWARD the limit"). The gzip stream is truncated
@@ -53,4 +54,80 @@ test('a 4D request decodes only the frames it asked for', async () => {
   // The header still describes the whole series; only the read was bounded.
   expect(vol.nTotalFrame4D).toBe(FRAMES)
   expect(vol.nFrame4D).toBe(1)
+})
+
+test('a remote .nii preview stops a single GET across split headers and frames', async () => {
+  const raw = niftiBytes({
+    dims: [4, 4, 4, 10],
+    datatype: 'uint16',
+    voxel: (i) => i,
+  })
+  // Put the voxels beyond the first header read.
+  const bytes = new Uint8Array(raw.length + 32)
+  bytes.set(raw.subarray(0, 352))
+  new DataView(bytes.buffer).setFloat32(108, 384, true)
+  bytes.set(raw.subarray(352), 384)
+  let cancelled = false
+  const body = new ReadableStream<Uint8Array>(
+    {
+      start(c) {
+        for (const [start, end] of [
+          [0, 100],
+          [100, 360],
+          [360, 410],
+          [410, 1050],
+        ]) {
+          c.enqueue(bytes.subarray(start, end))
+        }
+      },
+      pull(c) {
+        c.error(new Error('read past the preview'))
+      },
+      cancel() {
+        cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const fetchMock = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(body))
+    .mockResolvedValueOnce(new Response(bytes))
+  const nv = new NiiVue()
+  try {
+    await nv.loadVolumes([
+      { url: '/objects/abc?filename=bold.nii', limitFrames4D: 5 },
+    ])
+    const vol = nv.volumes[0]
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(cancelled).toBe(true)
+    expect([vol.nFrame4D, vol.nTotalFrame4D]).toEqual([5, 10])
+    expect(vol.img?.length).toBe(320)
+    expect(vol.img?.[319]).toBe(319)
+    await nv.loadDeferred4DVolumes(vol.id as string)
+    expect(vol.nFrame4D).toBe(10)
+    expect(vol.img?.[639]).toBe(639)
+  } finally {
+    fetchMock.mockRestore()
+    nv.destroy()
+  }
+})
+
+test('an explicit filename selects the reader only for unrecognised URLs', async () => {
+  expect(volumeFormat('https://x/data.nii.gz?v=1', 'test.mgh').ext).toBe('NII')
+  expect(volumeFormat('/objects/abc?filename=a.nii', 'test.mgh').ext).toBe(
+    'MGH',
+  )
+  const fetchMock = spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    new Response(readDevImageBuffer('volumes/wm.mgz')),
+  )
+  const nv = new NiiVue()
+  try {
+    await nv.loadVolumes([
+      { url: 'https://x.test/objects/abc', name: 'wm.mgz' },
+    ])
+    expect(nv.volumes[0].nVox3D).toBe(256 ** 3)
+  } finally {
+    fetchMock.mockRestore()
+    nv.destroy()
+  }
 })

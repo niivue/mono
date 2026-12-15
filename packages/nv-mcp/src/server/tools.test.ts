@@ -53,6 +53,7 @@ describe('core tool schemas', () => {
     expect(required('load_volume')).toEqual(['url'])
     expect(properties('load_volume').sort()).toEqual([
       'colormap',
+      'limit_frames_4d',
       'mni',
       'name',
       'tab',

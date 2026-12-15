@@ -54,6 +54,25 @@ export function hasReader(ext: string): boolean {
   return readerByExt.has(ext)
 }
 
+/** A known URL suffix wins over the display name. Object URLs may supply
+ * a filename via `name` or OpenNeuro's `?filename=` parameter. */
+export function volumeFormat(url: string | File, name?: string) {
+  const ext = NVLoader.getFileExt(url)
+  if (typeof url !== 'string' || hasReader(ext)) return { ext, source: url }
+  if (name && name !== url) {
+    const named = NVLoader.getFileExt(name)
+    if (hasReader(named)) return { ext: named, source: name }
+  }
+  const path = url.split('#', 1)[0]
+  const query = path.indexOf('?')
+  if (query >= 0) {
+    const filename = new URLSearchParams(path.slice(query + 1)).get('filename')
+    const named = NVLoader.getFileExt(filename)
+    if (filename && hasReader(named)) return { ext: named, source: filename }
+  }
+  return { ext, source: url }
+}
+
 export function volumeExtensions(): string[] {
   return Array.from(readerByExt.keys()).sort()
 }
@@ -161,6 +180,8 @@ async function gunzipStream(
  * supply the requested bytes.
  */
 type PartialSource = {
+  /** Finish an already open response even when all frames fit. */
+  streaming?: boolean
   readHeader: (minBytes: number) => Promise<Uint8Array | null>
   readImage: (start: number, length: number) => Promise<Uint8Array | null>
 }
@@ -174,8 +195,8 @@ type PartialSource = {
  *
  * Returns `{ hdr, img }` (img = the first N frames, starting at vox_offset) or
  * `null` to fall back to the normal full load — for any miss: NIfTI-2 or
- * byte-swapped header, all frames requested (a one-shot whole-file read is faster
- * than slicing for a complete read), or any read/decode error.
+ * byte-swapped header, a complete read on a non-streaming source, or any
+ * read/decode error.
  */
 async function loadPartialNifti1(
   source: PartialSource,
@@ -231,8 +252,8 @@ async function loadPartialNifti1(
     // Not even one frame fits under the cap -> can't help; fall back (and let the
     // full load surface the RangeError) rather than load a frame that overflows.
     if (nFrames < 1) return null
-    // Want every frame and it all fits -> let the native full path handle it.
-    if (nFrames >= nTotal) return null
+    // Finish an open GET even when all frames fit, to avoid a second fetch.
+    if (nFrames >= nTotal && !source.streaming) return null
     if (safeFrames < requested) {
       // The ~2 GiB ArrayBuffer cap (not the caller) limited the load. That is
       // data loss the user must always see, so bypass the level-gated logger.
@@ -282,19 +303,60 @@ function loadPartialNiftiGz(
   )
 }
 
-/**
- * Partial load for an UNCOMPRESSED NIfTI-1 from a local `File`: `Blob.slice` reads
- * any byte range cheaply, so the image window is sliced directly — a >2 GiB file is
- * never read as one ArrayBuffer (which Chrome rejects with `NotReadableError`).
- * File-only — a remote URL would need HTTP range requests, and uncompressed multi-GB
- * volumes are virtually always local; remote callers should gzip or use
- * `limitFrames4D` on a `.nii.gz`.
- */
-function loadPartialNiftiFile(
+/** One forward-only GET, including on servers without byte ranges. Keep
+ * the tail of the chunk crossing each header or image boundary. */
+async function loadPartialNiftiUrl(url: string, limit: number) {
+  const response = await fetch(url)
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error(
+      `fetchVolume failed to load ${url}: ${response.status} ${response.statusText}`,
+    )
+  }
+  const reader = response.body?.getReader()
+  if (!reader) return null
+  let tail: Uint8Array = new Uint8Array()
+  let header: Uint8Array = tail
+  const read = async (length: number, prefix: Uint8Array) => {
+    const out = new Uint8Array(length)
+    out.set(prefix.subarray(0, length))
+    let pos = prefix.length
+    while (pos < length) {
+      if (!tail.length) {
+        const { done, value } = await reader.read()
+        if (done) return null
+        tail = value
+      }
+      const count = Math.min(length - pos, tail.length)
+      out.set(tail.subarray(0, count), pos)
+      tail = tail.subarray(count)
+      pos += count
+    }
+    return out
+  }
+  try {
+    return await loadPartialNifti1(
+      {
+        streaming: true,
+        readHeader: async (length) => {
+          const bytes = await read(length, header)
+          if (bytes) header = bytes
+          return bytes
+        },
+        readImage: (start, length) => read(length, header.subarray(start)),
+      },
+      limit,
+    )
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
+function loadPartialNifti(
   src: string | File,
   limitFrames4D: number,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer } | null> {
-  if (!(src instanceof File)) return Promise.resolve(null)
+  if (typeof src === 'string') return loadPartialNiftiUrl(src, limitFrames4D)
   return loadPartialNifti1(
     {
       readHeader: async (minBytes) =>
@@ -320,11 +382,6 @@ export async function loadVolume(
    * from `.vmr` — so a caller passing `{ url, name }` must have that name reach
    * the reader. Both `loadBridge` and the load worker forward it, so the two
    * paths agree; deriving it from `url` in only one of them is how they drift.
-   *
-   * It does NOT select the format. Reader dispatch and partial-loader
-   * eligibility both read `url` (see `ext`/`srcName` above), so a `name` whose
-   * extension disagrees with the URL changes what the reader is *told*, not
-   * which reader runs.
    */
   name?: string,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
@@ -334,22 +391,12 @@ export async function loadVolume(
   // NII, engaging the fast path + oversize recovery), and strips `.gz` (nii.gz ->
   // "NII"). `srcName` (for the `.gz` suffix check) does the same URL-only strip — a
   // File's `.name` is left intact since it may legally contain `#`/`?`.
-  const ext = NVLoader.getFileExt(url)
-  const srcName = (
-    typeof url === 'string' ? url.split(/[?#]/)[0] : url.name
-  ).toLowerCase()
-  const isNifti = ext === 'NII'
-  const isGzNifti = isNifti && srcName.endsWith('.gz')
-  // An uncompressed >2 GiB `.nii` can't be read as one ArrayBuffer either (Chrome
-  // throws NotReadableError); for a local File we can Blob.slice the prefix. Remote
-  // uncompressed URLs have no partial path (would need HTTP range requests).
-  const isUncompressedNiftiFile =
-    isNifti && !srcName.endsWith('.gz') && url instanceof File
-  const partialLoad = isGzNifti
-    ? loadPartialNiftiGz
-    : isUncompressedNiftiFile
-      ? loadPartialNiftiFile
-      : null
+  const { ext, source } = volumeFormat(url, name)
+  const srcName =
+    typeof source === 'string' ? source.split(/[?#]/)[0] : source.name
+  const isGzNifti = ext === 'NII' && srcName.toLowerCase().endsWith('.gz')
+  const partialLoad =
+    ext !== 'NII' ? null : isGzNifti ? loadPartialNiftiGz : loadPartialNifti
   if (partialLoad && Number.isFinite(limitFrames4D)) {
     const partial = await partialLoad(url, limitFrames4D)
     if (partial) return partial
@@ -359,7 +406,7 @@ export async function loadVolume(
     const pairedBuffer = pairedImgData
       ? await NVLoader.fetchFile(pairedImgData)
       : null
-    const readerName = name ?? NVLoader.getName(url)
+    const readerName = source === url && name ? name : NVLoader.getName(source)
     let reader = readerByExt.get(ext)
     if (!reader || typeof reader.read !== 'function') {
       log.warn(

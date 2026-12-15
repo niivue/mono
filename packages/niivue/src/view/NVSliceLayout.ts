@@ -1200,6 +1200,7 @@ export function fitSlicesFromModel(
   paneWH: [number, number],
   baseGraphWidth: number,
   origin: [number, number] = [0, 0],
+  useRenderTileForGraph = false,
 ): { screenSlices: SliceTile[]; graphWidth: number } {
   if (model.isSpatialViewHidden()) {
     return { screenSlices: [], graphWidth: baseGraphWidth }
@@ -1226,7 +1227,9 @@ export function fitSlicesFromModel(
       isFlipped2DHorizontal: model.layout.isFlipped2DHorizontal,
       isFlipped2DVertical: model.layout.isFlipped2DVertical,
       multiplanarLayout: model.layout.multiplanarType,
-      multiplanarShowRender: model.layout.showRender,
+      multiplanarShowRender: useRenderTileForGraph
+        ? NVConstants.SHOW_RENDER.ALWAYS
+        : model.layout.showRender,
       sliceMosaicString: model.layout.mosaicString,
       heroImageFraction: model.layout.heroFraction,
       heroSliceType: model.layout.heroSliceType,

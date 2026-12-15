@@ -1,6 +1,7 @@
 import { buildLine, type LineData } from '@niivue/uikit'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
 import { log } from '@/logger'
+import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type { ColorbarInfo, NVViewOptions } from '@/NVTypes'
 import * as NVAnnotation from '@/view/NVAnnotation'
@@ -45,6 +46,7 @@ export type FrameLayout = {
   legendWidth: number
   graphData: NVGraph.GraphData | null
   graphWidth: number
+  graphTile?: number[]
   screenSlices: NVSliceLayout.SliceTile[]
 }
 
@@ -85,10 +87,19 @@ export function layoutFrame(
   if (legendLayout) legendLayout.y += iy
   const legendWidth = legendLayout?.width ?? 0
   const graphData = md.collectGraphData()
-  const baseGraphWidth = graphData
-    ? NVGraph.graphTotalWidth(graphData, iw, ih)
-    : 0
+  const layout = md.layout
+  const useRenderTile =
+    !instanceSlices &&
+    graphData?.graphConfig.position === 'multiplanar' &&
+    !graphData.series?.length &&
+    layout.sliceType === SLICE_TYPE.MULTIPLANAR &&
+    !layout.customLayout?.length &&
+    !layout.mosaicString.trim() &&
+    !(layout.heroFraction > 0 && layout.heroFraction < 1)
+  const baseGraphWidth =
+    graphData && !useRenderTile ? NVGraph.graphTotalWidth(graphData, iw, ih) : 0
   let graphWidth = baseGraphWidth
+  let graphTile: number[] | undefined
   let screenSlices = instanceSlices
   if (!screenSlices) {
     const fit = NVSliceLayout.fitSlicesFromModel(
@@ -96,9 +107,13 @@ export function layoutFrame(
       [iw - legendWidth - baseGraphWidth, ih - cbHeight],
       baseGraphWidth,
       [ix, iy],
+      useRenderTile,
     )
     graphWidth = fit.graphWidth
     screenSlices = fit.screenSlices
+    // All three multiplanar layouts put the render last. Remove it from
+    // drawing and picking together, leaving its inset-adjusted rect to the plot.
+    if (useRenderTile) graphTile = screenSlices.pop()?.leftTopWidthHeight
   }
   return {
     ix,
@@ -110,6 +125,7 @@ export function layoutFrame(
     legendWidth,
     graphData,
     graphWidth,
+    graphTile,
     screenSlices,
   }
 }
@@ -181,17 +197,24 @@ export function buildOverlayText(
     )
   }
   // Graph of 4D frame intensity
-  if (graphData && graphWidth > 0) {
+  const tile = frame.graphTile
+  if (graphData && (tile || graphWidth > 0)) {
     const graphLayout = NVGraph.computeGraphLayout(
       graphData,
       iw,
       ih,
       cbHeight,
       effectiveDevicePixelRatio(forceDevicePixelRatio),
-      graphWidth,
+      tile ? tile[2] : graphWidth,
+      tile?.[3],
     )
     view.graphLayout =
-      graphLayout && NVGraph.translateGraphLayout(graphLayout, ix, iy)
+      graphLayout &&
+      NVGraph.translateGraphLayout(
+        graphLayout,
+        tile ? tile[0] - graphLayout.x : ix,
+        tile ? tile[1] : iy,
+      )
     if (view.graphLayout) {
       const graphElements = NVGraph.buildGraphElements(
         graphData,

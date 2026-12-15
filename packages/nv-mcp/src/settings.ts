@@ -295,6 +295,10 @@ export const SETTINGS: readonly Setting[] = [
   bool('isDragDropEnabled', 'Whether files dropped on the canvas are loaded.'),
   bool('isViewModeHotKeyEnabled', 'Whether the V key cycles the view mode.'),
   bool(
+    'isFrameHotKeyEnabled',
+    'Whether left and right arrows step through 4D frames.',
+  ),
+  bool(
     'isLegendToggleEnabled',
     'Whether clicking a legend colour box hides or shows that label.',
   ),
@@ -387,6 +391,9 @@ export const SETTINGS: readonly Setting[] = [
     max: 8,
   }),
   bool('graphNormalizeValues', 'Whether graph values are normalised.'),
+  setting('graphPosition', 'choice', 'Where the 4D graph appears.', {
+    values: ['right', 'multiplanar'],
+  }),
   bool(
     'graphShowVolumeTimecourse',
     'Whether the graph shows the 4D timecourse at the crosshair.',

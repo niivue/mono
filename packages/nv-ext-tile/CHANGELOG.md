@@ -1,3 +1,18 @@
+## 1.0.0-rc.199 (2026-12-15)
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **nv-ext-tile:** open 16-bit JPEG 2000 TIFF (10x Genomics Xenium) ([5093e165b](https://github.com/niivue/mono/commit/5093e165b))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.198 (2026-12-15)
 
 ### Features

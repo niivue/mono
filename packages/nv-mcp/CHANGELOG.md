@@ -1,3 +1,21 @@
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.288 (2026-12-15)
 
 ### Updated Dependencies

@@ -1,3 +1,23 @@
+## 1.0.0-rc.288 (2026-12-15)
+
+### Features
+
+- **niivue:** cortex colormap ([c338c617f](https://github.com/niivue/mono/commit/c338c617f))
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- keep the user's colormap on a source without one; correct opacityCorrection doc for CINEMATIC ([557b4a4ea](https://github.com/niivue/mono/commit/557b4a4ea))
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **niivue:** fade the cinematic cut face at near-zero opacity correction ([9f1484774](https://github.com/niivue/mono/commit/9f1484774))
+- **niivue:** solid cinematic cut faces for colormaps without an edge alpha ([ecbe15bff](https://github.com/niivue/mono/commit/ecbe15bff))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.287 (2026-12-15)
 
 ### Features

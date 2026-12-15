@@ -364,7 +364,9 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     const layer = new SlideVectorLayer()
     for (const s of [...vector.shapes, ...measuredShapes()]) layer.add(s)
     const url = URL.createObjectURL(
-      new Blob([layer.toSVG(width, height)], { type: 'image/svg+xml' }),
+      new Blob([layer.toSVG(width, height, view.slide.isYAxisUp())], {
+        type: 'image/svg+xml',
+      }),
     )
     Object.assign(document.createElement('a'), {
       href: url,

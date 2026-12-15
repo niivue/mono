@@ -6,6 +6,7 @@
 // biome-ignore-all lint/performance/noBarrelFile assist/source/organizeImports: package entry point
 // Label colormap helpers for extensions producing label/atlas volumes
 export {
+  addColormap,
   type ColormapKind,
   lookupColorMap,
   makeLabelLut,

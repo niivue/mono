@@ -22,6 +22,8 @@ import {
 } from './rangeFetch'
 import type { TiffSlideOptions } from './tiff'
 
+export type { FitsSlideSource } from './fits'
+
 export type SlideKind =
   | 'tiff'
   | 'dicom'
@@ -39,6 +41,8 @@ export type SlideKind =
   | 'dicomweb'
   /** `precomputed://<url>`: a Neuroglancer Precomputed image, z slices as planes. */
   | 'precomputed'
+  /** A FITS file: each of its images is a slide. */
+  | 'fits'
 
 export interface OpenSlideOptions {
   /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document, manifest or DICOMweb series names on another origin. */
@@ -72,7 +76,7 @@ export interface OpenedSlides {
   candidates: SlideCandidate[]
   /** Local DICOM: the index, with skipped files and associated images (read them against the input files). */
   index?: SlideIndex
-  /** IIIF and DICOMweb: what the document or series names that cannot be opened. */
+  /** IIIF, DICOMweb and FITS: what the document, series or file holds that cannot be opened. */
   skipped?: { label: string; reason: string }[]
 }
 
@@ -81,7 +85,7 @@ interface UrlOptions extends OpenSlideOptions {
   /** The JSON document at the URL, when already read. */
   doc?: unknown
   foreign?: boolean
-  /** DICOMweb: the slide to open, or its `slideKey` from a saved document. */
+  /** DICOMweb: the slide to open, or its `slideKey` from a saved document. FITS: the image's HDU number. */
   slide?: DicomJsonSlide | string
 }
 
@@ -97,12 +101,13 @@ const URL_KINDS: readonly string[] = [
   'manifest',
   'dicomweb',
   'precomputed',
+  'fits',
 ]
 
 // `extra` holds what the reopen cannot recover from the saved manifest: `local`
 // (a file the default resolver cannot reopen; the name lets a host offer it
 // again), a non-default TIFF `placement`, a manifest's custom `baseUrl` (as
-// its path; see `basePath`), `slide` (which of a DICOMweb series' slides), and
+// its path; see `basePath`), `slide` (which of a DICOMweb series' slides or a FITS file's images), and
 // `foreign` (an image that an IIIF manifest on another origin named, so the
 // host's fetch is not for it).
 function described<T extends SlideTileSource>(
@@ -170,20 +175,30 @@ const isTiffMagic = (b: Uint8Array) =>
 const hasDicm = (b: Uint8Array) =>
   b[128] === 0x44 && b[129] === 0x49 && b[130] === 0x43 && b[131] === 0x4d
 
-/** The kind of a file's first 132 bytes; null when neither TIFF nor DICOM. */
+const isFitsMagic = (b: Uint8Array) =>
+  String.fromCharCode(...b.subarray(0, 9)) === 'SIMPLE  ='
+const FITS_NAME = /\.(?:fits?|fts|fz)(?:\.gz)?$/i
+
+/** The kind of a file's first 132 bytes; null when not TIFF, DICOM or FITS. */
 function kindOfBytes(b: Uint8Array): SlideKind | null {
+  if (isFitsMagic(b)) return 'fits'
   if (isTiffMagic(b)) return hasDicm(b) ? 'dicom-tiff' : 'tiff'
   return hasDicm(b) ? 'dicom' : null
 }
 
 const PRECOMPUTED = 'precomputed://'
 
-const kindOfFile = async (file: File) =>
-  kindOfBytes(new Uint8Array(await file.slice(0, 132).arrayBuffer()))
+const kindOfFile = async (file: File) => {
+  const head = new Uint8Array(await file.slice(0, 132).arrayBuffer())
+  // Gzip says nothing of what it holds: its name does.
+  const isGzip = head[0] === 0x1f && head[1] === 0x8b
+  return isGzip && FITS_NAME.test(file.name) ? 'fits' : kindOfBytes(head)
+}
 
 /**
  * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be
- * (`/studies/{uid}/series/{uid}`, `.zarr` or a trailing `/`, `.dzi`, TIFF suffixes), else by a 132-byte Range probe through
+ * (`/studies/{uid}/series/{uid}`, `.zarr` or a trailing `/`, `.dzi`, TIFF and FITS suffixes, a
+ * cutout service's `fits-cutout` or `format=fits`), else by a 132-byte Range probe through
  * `options.fetch` (magic bytes, else JSON or XML); JSON, and
  * any `.json`, is read whole and named by its content. A file is read by its
  * magic bytes; several files are a DICOM folder (`openSlide` still lists TIFFs
@@ -209,9 +224,19 @@ async function sniff(
     return { kind: (await kindOfFile(first)) ?? 'dicom' } // the index names what it skipped
   }
   if (input.startsWith(PRECOMPUTED)) return { kind: 'precomputed' }
-  const path = new URL(input, globalThis.location?.href).pathname
+  const { pathname: path, searchParams } = new URL(
+    input,
+    globalThis.location?.href,
+  )
   if (/\/studies\/[\d.]+\/series\/[\d.]+\/?$/.test(path))
     return { kind: 'dicomweb' }
+  // Named without a probe, which would make a cutout service compute twice.
+  if (
+    FITS_NAME.test(path) ||
+    path.split('/').includes('fits-cutout') ||
+    /^fits$/i.test(searchParams.get('format') ?? '')
+  )
+    return { kind: 'fits' }
   if (/\.zarr(\/|$)|\/$/i.test(path)) return { kind: 'zarr' }
   if (/\.dzi$/i.test(path)) return { kind: 'dzi' }
   if (/\.json$/i.test(path)) return sniffJson(input, options)
@@ -222,7 +247,9 @@ async function sniff(
   if (kind) return { kind }
   if (/json/i.test(type) || head[0] === 0x7b) return sniffJson(input, options)
   if (/xml/i.test(type) || head[0] === 0x3c) return { kind: 'dzi' }
-  throw new Error(`${input}: not a TIFF, DICOM, DZI, Zarr, IIIF or manifest`)
+  throw new Error(
+    `${input}: not a TIFF, DICOM, DZI, Zarr, IIIF, FITS or manifest`,
+  )
 }
 
 // Read whole: what tells JSON apart may come at its end.
@@ -266,16 +293,18 @@ async function readHead(
   return { type: response.headers.get('content-type') ?? '', head }
 }
 
+// No session ID: a slide's name is saved in documents people share.
 const fileName = (url: string) =>
   url
+    .replace(/;jsessionid=[^/?#]*/gi, '')
     .replace(/[?#].*$/, '')
     .replace(/\/+$/, '')
     .split('/')
     .pop() || url
 
 /**
- * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, a DICOMweb series or a hosted manifest),
- * or local files: TIFFs and DICOM-WSI files (a folder pick or drop), mixed.
+ * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, FITS, a DICOMweb series or a hosted manifest),
+ * or local files: TIFFs, FITS and DICOM-WSI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
  * `NVSlide.fromSource`. A DICOM folder or DICOMweb series lists each optical path and
  * focal plane; a folder's label, overview and thumbnail images are in `index`, never candidates.
@@ -296,6 +325,7 @@ export async function openSlide(
       return { kind, ...(await listIiif(url, { ...options, doc })) }
     if (kind === 'dicomweb')
       return { kind, ...(await listSeries(url, options)) }
+    if (kind === 'fits') return { kind, ...(await listFits(url, options)) }
     return {
       kind,
       candidates: [
@@ -311,13 +341,35 @@ export async function openSlide(
   if (!files.length) throw new Error('No files')
   const kinds = await Promise.all(files.map(kindOfFile))
   options.signal?.throwIfAborted()
-  const tiffAt = files.flatMap((_, i) =>
-    kinds[i] === 'tiff' || kinds[i] === 'dicom-tiff' ? [i] : [],
-  )
-  const tiffs = tiffAt.map((i) => tiffCandidate(files[i] as File, options))
-  const dicomAt = files.flatMap((_, i) => (kinds[i] === 'tiff' ? [] : [i]))
+  // TIFFs and FITS images, ranked by their file's place in the input.
+  const others: { c: SlideCandidate; rank: number }[] = []
+  const skipped: NonNullable<OpenedSlides['skipped']> = []
+  const dicomAt: number[] = []
+  for (const [rank, file] of files.entries()) {
+    const kind = kinds[rank]
+    if (kind === 'fits') {
+      try {
+        const listed = await listFits(file, options)
+        others.push(...listed.candidates.map((c) => ({ c, rank })))
+        skipped.push(...listed.skipped)
+      } catch (err) {
+        options.signal?.throwIfAborted()
+        // A bad file among others must not lose them.
+        if (files.length === 1) throw err
+        skipped.push({ label: file.name, reason: String(err) })
+      }
+      options.signal?.throwIfAborted()
+      continue
+    }
+    if (kind === 'tiff' || kind === 'dicom-tiff')
+      others.push({ c: tiffCandidate(file, options), rank })
+    if (kind !== 'tiff') dicomAt.push(rank)
+  }
+  const note = kinds.includes('fits') ? { skipped } : {}
+  const otherKind = others.some((o) => o.c.kind !== 'fits') ? 'tiff' : 'fits'
   const dicom = dicomAt.map((i) => files[i] as File)
-  if (!dicom.length) return { kind: 'tiff', candidates: tiffs }
+  if (!dicom.length)
+    return { kind: otherKind, candidates: others.map((o) => o.c), ...note }
   const [{ indexDicomWsiKeyed }, { DicomWsiSource }, { fileKeys, firstInput }] =
     await Promise.all([
       import('./indexDicomWsi'),
@@ -353,19 +405,53 @@ export async function openSlide(
       },
     }),
   )
-  // Input order: a slide ranks by its first file.
+  // Input order: a slide ranks by its first file, ahead of that file's TIFF view.
   const at = new Map(keys.map((k, i) => [k, i]))
   const ranked = [
     ...slides.map((c, s) => ({
       c,
       rank: firstInput(index.slides[s] as SlideIndex['slides'][number], at),
     })),
-    ...tiffs.map((c, t) => ({ c, rank: tiffAt[t] as number })),
+    ...others,
   ].sort((a, b) => a.rank - b.rank)
   return {
-    kind: slides.length || !tiffs.length ? 'dicom' : 'tiff',
+    kind: slides.length || !others.length ? 'dicom' : otherKind,
     candidates: ranked.map((r) => r.c),
     index,
+    ...note,
+  }
+}
+
+/** The images of a FITS file, which is opened once for all of them. */
+async function listFits(
+  input: string | File,
+  options: OpenSlideOptions,
+): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
+  const { openFits, openFitsImage } = await import('./fits')
+  const fits = await openFits(input, options.fetch, options.signal)
+  const name = typeof input === 'string' ? fileName(input) : input.name
+  return {
+    candidates: fits.images.map((image) => ({
+      kind: 'fits',
+      label:
+        fits.images.length > 1
+          ? `HDU ${image.hdu}${image.name && ` ${image.name}`}, ${name}`
+          : name,
+      open: async (s) => {
+        const signal = anySignal(options.signal, s)
+        const source = await openFitsImage(fits, image, name, signal)
+        const credit = cleanAttribution(options.attribution)
+        if (credit) source.manifest.attribution = credit
+        const slide = String(image.hdu)
+        return typeof input === 'string'
+          ? described(source, input, 'fits', { slide })
+          : described(source, input.webkitRelativePath || name, 'fits', {
+              local: true,
+              slide,
+            })
+      },
+    })),
+    skipped: fits.skipped.map((s) => ({ ...s, label: `${name} ${s.label}` })),
   }
 }
 
@@ -624,6 +710,15 @@ async function openSource(
         { seriesUrl: url, fetch: fetchImpl },
         signal,
       )
+    }
+    case 'fits': {
+      const { openFits, openFitsImage } = await import('./fits')
+      const file = await openFits(url, fetchImpl, signal)
+      const image = wanted
+        ? file.images.find((i) => String(i.hdu) === wanted)
+        : file.images[0]
+      if (!image) throw new Error(`${url}: no image in HDU ${wanted}`)
+      return openFitsImage(file, image, fileName(url), signal)
     }
     case 'manifest': {
       const manifest = (doc ??

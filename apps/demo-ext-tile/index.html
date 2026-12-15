@@ -119,6 +119,8 @@
           <label title="What a right drag does">Right drag <select id="drag2" autocomplete="off"><option value="6">zoom box</option><option value="3">pan</option><option value="9">window/level</option><option value="1">contrast box</option><option value="0">none</option></select></label>
           <label title="Compare two channel sets of this slide, linked in pan and zoom; each view has its own channel panel">Compare <select id="compare" autocomplete="off"><option value="single">off</option><option value="side" title="A second view beside this one">side by side</option><option value="lens" id="lensOption" title="The second channel set inside a lens that follows the pointer (multichannel slides only)">lens</option></select></label>
           <label title="Linear blends neighbouring pixels; nearest shows each source pixel as a square">Filter <select id="filter" autocomplete="off"><option value="linear">linear</option><option value="nearest">nearest</option></select></label>
+          <label title="Colour around the slide">Background <select id="background" autocomplete="off"><option value="0 0 0">black</option><option value="128 128 128">gray</option><option value="38 74 104">blue</option><option value="255 255 255">white</option></select></label>
+          <label title="Show faint detail beside bright: draws a one-channel slide through a curve. The main view only">Stretch <select id="stretch" autocomplete="off"><option value="linear">linear</option><option value="asinh">asinh</option><option value="log">log</option></select></label>
           <label title="Page colours: follow the system, or force light or dark">Theme <select id="theme" autocomplete="off"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label title="Reloads the page">Backend <select id="backend"><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select></label>
           <label title="Scale bar from the slide's pixel spacing (none when unknown)"><input id="scaleBar" type="checkbox" checked autocomplete="off" /> Scale bar</label>
@@ -148,7 +150,7 @@
     </footer>
     <dialog id="customDialog">
       <form method="dialog">
-        <label>Tiled TIFF / SVS, DICOM-WSI manifest (.json), OME-Zarr store (.zarr or a path ending in /), Neuroglancer Precomputed (precomputed://), DICOMweb series (/studies/…/series/…), Deep Zoom (.dzi) or IIIF (info.json, manifest or collection) URL. The server must support CORS (and Range, except for DICOMweb, DZI and IIIF).
+        <label>Tiled TIFF / SVS, DICOM-WSI manifest (.json), OME-Zarr store (.zarr or a path ending in /), Neuroglancer Precomputed (precomputed://), DICOMweb series (/studies/…/series/…), Deep Zoom (.dzi), IIIF (info.json, manifest or collection) or FITS image URL. The server must support CORS (and Range, except for DICOMweb, DZI, IIIF and FITS files up to 512 MiB).
           <input id="customUrl" type="text" inputmode="url" required />
         </label>
         <p>

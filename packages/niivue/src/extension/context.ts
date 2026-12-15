@@ -136,8 +136,7 @@ export class NVExtensionContext {
   get drawing(): DrawingAccess | null {
     const drawVol = this.nv.drawingVolume
     if (!drawVol?.img) return null
-    const bg = this.backgroundVolume
-    if (!bg) return null
+    if (!this.backgroundVolume) return null
     const nv = this.nv
     const self = this
     // The drawing's own grid: a replaced background may differ from it.
@@ -151,7 +150,7 @@ export class NVExtensionContext {
         return drawDims
       },
       get voxelSizeMM(): [number, number, number] {
-        return bg.voxelSizeMM
+        return voxelSizeMM(drawVol) ?? [1, 1, 1]
       },
 
       update(bitmap: Uint8Array): void {

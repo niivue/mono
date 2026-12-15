@@ -175,6 +175,13 @@ function commitRegion({ box, voxels }: MagicWandRegion) {
 
 let wandShared: MagicWandShared | null = null
 let sharedReady = false
+// The latest hover while the shared worker starts, previewed once it is ready
+// unless a clear, undo or mode switch (previewGen) has passed it by.
+let startupHover: {
+  seed: [number, number, number]
+  sliceType: number
+  gen: number
+} | null = null
 
 async function initSharedIfNeeded() {
   if (wandShared) return
@@ -200,6 +207,10 @@ async function initSharedIfNeeded() {
   if (wandShared !== created) return // cleared while starting
   sharedReady = true
   status.textContent = 'Ready \u2014 hover to preview, click to apply.'
+  const hover = startupHover
+  startupHover = null
+  if (hover && hover.gen === previewGen && modeSelect.value === 'wand')
+    runPreviewShared(hover.seed, hover.sliceType)
 }
 
 if (typeof SharedArrayBuffer === 'undefined') {
@@ -380,11 +391,15 @@ ctx.on('slicePointerMove', (e: CustomEvent<SlicePointerDetail>) => {
   // A bounded wand fills its box on the transfer worker. An unbounded one can
   // reach the whole volume, where the shared worker saves the copies.
   const wantsShared = !useTransferCb.checked && !wandIsBounded()
-  if (wantsShared) initSharedIfNeeded()
-  if (wantsShared && sharedReady) {
+  if (!wantsShared) {
+    runPreviewWorker(seed, sliceType)
+  } else if (sharedReady) {
     runPreviewShared(seed, sliceType)
   } else {
-    runPreviewWorker(seed, sliceType)
+    // Wait for it: a whole-volume transfer fill meanwhile would allocate
+    // about 10 bytes a voxel on top of the shared worker's startup.
+    startupHover = { seed, sliceType, gen: previewGen }
+    initSharedIfNeeded()
   }
 })
 

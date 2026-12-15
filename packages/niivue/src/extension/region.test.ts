@@ -112,6 +112,9 @@ test('updateRegion addresses the drawing, not a reshaped background', async () =
   const d = nv.drawingVolume?.dimsRAS
   if (!dr || !d) throw new Error('drawing closed by the new background')
   expect([dr.dims.dimX, dr.dims.dimY, dr.dims.dimZ]).toEqual([d[1], d[2], d[3]])
+  expect([...dr.voxelSizeMM]).toEqual(
+    (nv.drawingVolume?.pixDimsRAS as number[]).slice(1, 4),
+  )
   dr.updateRegion({ min: [0, 1, 0], max: [0, 1, 0] }, new Uint8Array([7]))
   expect(dr.bitmap[d[1]]).toBe(7)
 })

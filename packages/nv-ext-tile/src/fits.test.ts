@@ -91,7 +91,13 @@ async function samples(
 /** A server of `bytes`, recording the Range of each request. */
 function server(
   bytes: Uint8Array<ArrayBuffer>,
-  { hasRange = true, trim = 0, cap = Number.POSITIVE_INFINITY } = {},
+  {
+    hasRange = true,
+    trim = 0,
+    cap = Number.POSITIVE_INFINITY,
+    aligned = false,
+    exposed = false,
+  } = {},
 ) {
   const ranges: (string | null)[] = []
   const state = { trim }
@@ -102,11 +108,16 @@ function server(
     const m = /bytes=(\d+)-(\d+)/.exec(range ?? '')
     if (!m || !hasRange) return new Response(bytes)
     const start = Number(m[1])
-    if (start >= bytes.length) return new Response(null, { status: 416 })
-    const end =
-      Math.min(bytes.length, Number(m[2]) + 1, start + cap) - state.trim
-    // No Content-Range: hidden from a page on another origin.
-    return new Response(bytes.slice(start, end), { status: 206 })
+    // Past the end: a 416, which cross-origin often lacks CORS headers.
+    if (start >= bytes.length) throw new TypeError('Failed to fetch')
+    // A cap counts from the start, or stops at the next multiple of `cap`.
+    const stop = aligned ? (Math.floor(start / cap) + 1) * cap : start + cap
+    const end = Math.min(bytes.length, Number(m[2]) + 1, stop) - state.trim
+    // Content-Range is hidden from a page on another origin unless exposed.
+    const headers: HeadersInit = exposed
+      ? { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` }
+      : {}
+    return new Response(bytes.slice(start, end), { status: 206, headers })
   }
   return { fetch, ranges, state }
 }
@@ -470,13 +481,19 @@ describe('zoom levels', () => {
   })
 
   test('a server that caps each reply is asked for the rest', async () => {
-    const { fetch } = server(big, { cap: 4096 })
-    const source = await open(
-      await openFits('https://h.test/a.fits', fetch),
-      streamed,
-    )
-    const manifest = await source.preparePlane({ z: 0, t: 0 })
-    expect((await samples(source, manifest, 0, 1))[0]).toBe(at(512, 0, 0))
+    // Content-Range hidden; then visible, with replies ending on 4 KiB blocks.
+    for (const options of [
+      { cap: 4096 },
+      { cap: 4096, aligned: true, exposed: true },
+    ]) {
+      const { fetch } = server(big, options)
+      const source = await open(
+        await openFits('https://h.test/a.fits', fetch),
+        streamed,
+      )
+      const manifest = await source.preparePlane({ z: 0, t: 0 })
+      expect((await samples(source, manifest, 0, 1))[0]).toBe(at(512, 0, 0))
+    }
   })
 
   test('a short reply fails its tile, and the next try reads again', async () => {

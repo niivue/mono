@@ -194,6 +194,9 @@ class RangeClient extends BaseClient {
     try {
       return await this.rangeRequest(options)
     } catch (error) {
+      // An open aborted with any reason (even a TypeError) must not read as geotiff's EOF.
+      if (this.root.openSignal?.aborted)
+        throw new DOMException('Request aborted', 'AbortError')
       this.lastError = error
       throw error
     }
@@ -212,7 +215,8 @@ class RangeClient extends BaseClient {
     if (resolved) {
       try {
         const response = await this.fetchImpl(resolved, init)
-        if (response.ok) {
+        // 416: geotiff confirming EOF past a short reply, not a failed target.
+        if (response.ok || response.status === 416) {
           this.failures = 0
           return response
         }
@@ -244,9 +248,9 @@ class RangeClient extends BaseClient {
   }
   private async rangeRequest(options: RequestInit): Promise<BaseResponse> {
     const range = new Headers(options.headers).get('Range') ?? ''
-    // geotiff reads closed ranges. The reply's length is known from an exposed
-    // Content-Range (or the size one stated); else (cross-origin, unexposed)
-    // only bounded: the last block may run past EOF.
+    // geotiff reads closed ranges and resumes a short 206 from its last byte.
+    // An exposed Content-Range gives the reply's exact length; else
+    // (cross-origin, unexposed) it is only bounded, by the range and any known size.
     const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? []
     const start = Number(a)
     const max = Number(b) - start + 1
@@ -267,6 +271,12 @@ class RangeClient extends BaseClient {
           `${this.url}: server ignored the HTTP Range request (200, not 206). ` +
             'nv-ext-tile/tiff needs Range support (and CORS allowing Range) to stream a slide. Open a local copy with TiffSlideSource.fromGeoTIFF(await fromBlob(file)).',
         )
+      // geotiff's EOF check; kept as the cause if geotiff then fails on it.
+      if (response.status === 416) {
+        await response.body?.cancel()
+        this.lastError = new Error(`${this.url}: HTTP 416`)
+        return new RangeResponse(response, new ArrayBuffer(0))
+      }
       if (!response.ok)
         await refuseReply(response, `${this.url}: HTTP ${response.status}`)
       if (bad?.kind === 'misplaced') {
@@ -275,19 +285,13 @@ class RangeClient extends BaseClient {
         await response.body?.cancel()
         continue
       }
-      const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(
+      const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(
         response.headers.get('Content-Range') ?? '',
       )
       const total = cr?.[3] && cr[3] !== '*' ? Number(cr[3]) : undefined
+      const exact = cr ? Number(cr[2]) - Number(cr[1]) + 1 : undefined
       const size = this.size ?? total
-      const exact =
-        b === undefined
-          ? undefined
-          : size !== undefined
-            ? Math.min(Number(b), size - 1) - start + 1
-            : cr
-              ? Number(cr[2]) - Number(cr[1]) + 1
-              : undefined
+      const limit = size === undefined ? bound : Math.min(bound, size - start)
       // Refused past the range, by Content-Length or else while streamed.
       const body = await readCapped(response, bound)
       const data =
@@ -296,10 +300,10 @@ class RangeClient extends BaseClient {
           : body.slice().buffer
       const n = data.byteLength
       this.count(n)
-      if (exact !== undefined ? n !== exact : n > bound) {
+      if (n > limit || (exact !== undefined && n !== exact)) {
         if (!attempt) continue
         throw new Error(
-          `${this.url} ${range}: expected ${exact ?? `at most ${bound}`} bytes, received ${n}`,
+          `${this.url} ${range}: expected ${n > limit ? `at most ${limit}` : exact} bytes, received ${n}`,
         )
       }
       // Learned only from a reply that proved itself.
@@ -1268,7 +1272,7 @@ async function ndpiLevels(
     const strip = Number(offsets[0])
     const count = Number(counts?.[0])
     const [head] = await tiff.source.fetch([
-      { offset: strip, length: Math.min(count, 65536) },
+      { offset: strip, length: Math.min(count, 65536), exact: true },
     ])
     const width = img.getWidth()
     const height = img.getHeight()
@@ -1659,14 +1663,19 @@ export class TiffSlideSource implements SlideTileSource {
     const fail = (error: unknown): never => {
       options.signal?.throwIfAborted()
       if (error instanceof LinkedFileError) throw error
-      throw client.lastError ?? error
+      // A parser error after an expected EOF probe stands.
+      throw (error as Error)?.name === 'AggregateError'
+        ? (client.lastError ?? error)
+        : error
     }
     client.openSignal = options.signal ?? null
     // Range reads hold no handle, so a failed open has none to close.
     const linked = new LinkedFiles(async (name) => {
       const other = client.linked(name)
       return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
-        throw other.lastError ?? error
+        throw (error as Error)?.name === 'AggregateError'
+          ? (other.lastError ?? error)
+          : error
       })
     })
     let tiff: GeoTIFF
@@ -1959,7 +1968,7 @@ export class TiffSlideSource implements SlideTileSource {
           `NDPI strip of ${n.count} bytes without restart markers, over ${MAX_NDPI_READ}`,
         )
       const [all] = await source.fetch(
-        [{ offset: n.strip, length: n.count }],
+        [{ offset: n.strip, length: n.count, exact: true }],
         signal,
       )
       return new Uint8Array(all as ArrayBuffer)
@@ -1989,7 +1998,12 @@ export class TiffSlideSource implements SlideTileSource {
     }
     const c0 = tile.x * n.across
     const c1 = Math.min(j.perRow, c0 + n.across)
-    const spans: { offset: number; length: number; ends: number[] }[] = []
+    const spans: {
+      offset: number
+      length: number
+      exact: boolean
+      ends: number[]
+    }[] = []
     let bytes = 0
     for (
       let r = tile.y * n.down;
@@ -2003,7 +2017,7 @@ export class TiffSlideSource implements SlideTileSource {
         e = at(r * j.perRow + i, e)
         ends.push(e - a - 2)
       }
-      spans.push({ offset: n.strip + a, length: e - a, ends })
+      spans.push({ offset: n.strip + a, length: e - a, exact: true, ends })
       bytes += e - a
     }
     if (bytes > MAX_NDPI_READ)

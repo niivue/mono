@@ -90,7 +90,7 @@ export function rangeReplyError(
 ): RangeReplyError | null {
   if (range === null) return null
   if (response.status === 200) return { kind: 'whole-file' }
-  const got = /^bytes (\d+)-/.exec(
+  const got = /^bytes (\d+)-/i.exec(
     response.headers.get('Content-Range') ?? '',
   )?.[1]
   const want = /^bytes=(\d+)-/.exec(range)?.[1]

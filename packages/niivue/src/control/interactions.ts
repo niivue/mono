@@ -350,16 +350,9 @@ function moveGrabTo(
   // which would read as erased (losing exact ellipse stats and resize). A
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
-    !grab.isErased && ann.shape?.nodes
-      ? Annotation.generateBezierFromNodes(ann.shape.nodes)
-      : !grab.isErased && ann.shape && s && s.type !== 'text'
-        ? Annotation.generateShape(
-            s.type,
-            ann.shape.start,
-            ann.shape.end,
-            s.width ?? ann.style.strokeWidth,
-          )
-        : []
+    !grab.isErased && ann.shape && s && s.type !== 'text'
+      ? Annotation.shapeOutline(ann.shape, ann.style.strokeWidth)
+      : []
   ann.polygons = redrawn.length
     ? redrawn
     : Annotation.mapPolygons(original.polygons, step)
@@ -485,22 +478,29 @@ function handleUnderPointer(
     if (!isGrabbable(ctrl, ann)) continue
     const isText = ann.shape.type === 'text'
     if (!isText && !isOnTile(ann, tile, depth, tolerance)) continue
+    // An unselected pen curve draws no handles: only its anchors grab.
+    const stride = ann.shape.type === 'bezier' && ann.id !== selectedId ? 3 : 1
     const cps = Annotation.getControlPoints(ann.shape)
-    for (let i = 0; i < cps.length; i++) {
-      const mm = Annotation.slice2DToMMOnPlane(
-        cps[i] as AnnotationPoint,
-        ann.sliceType,
-        planeNormal,
-        planePoint,
-      )
-      const [cx, cy] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
-      // Text is grabbable only where drawn; checked last, as it scans the shapes.
-      if (
-        Math.hypot(at[0] - cx, at[1] - cy) <= radius &&
-        (!isText || isTextDrawn(ctrl, ann.id, tileIndex))
-      )
-        return { ann, cpIdx: i }
-    }
+    const canvasPoints = cps
+      .filter((_, i) => i % stride === 0)
+      .map((cp) => {
+        const mm = Annotation.slice2DToMMOnPlane(
+          cp,
+          ann.sliceType,
+          planeNormal,
+          planePoint,
+        )
+        const [x, y] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
+        return { x, y }
+      })
+    const hit = Annotation.hitTestControlPoint(
+      { x: at[0], y: at[1] },
+      canvasPoints,
+      radius,
+    )
+    // Text is grabbable only where drawn; checked last, as it scans the shapes.
+    if (hit >= 0 && (!isText || isTextDrawn(ctrl, ann.id, tileIndex)))
+      return { ann, cpIdx: hit * stride }
   }
   return null
 }
@@ -1980,7 +1980,15 @@ function pinchPointer(
     ctrl._cancelAngle()
     if (ctrl._activeDragMode !== DRAG_MODE.none)
       DragModes.handleDragRelease(ctrl)
+    // So is the pen anchor the first finger placed (its earlier ones stay).
+    const penPoints = ctrl._isBezierPull ? ctrl._annotationPolyPoints : null
     resetDragState(ctrl)
+    if (penPoints) {
+      penPoints.pop()
+      ctrl._bezierHandles.length = penPoints.length
+      if (!penPoints.length) ctrl._annotationPolyPoints = null
+      updateMultiClickPreview(ctrl, null)
+    }
     _pinches.set(ctrl, {
       distance: touchDistance(touches),
       pan: [...scene.pan2Dxyzmm],
@@ -2021,24 +2029,19 @@ function resizedPolygons(
   box: ShapeBoundsUpdate,
 ): PolygonWithHoles[] {
   const { original } = drag
-  if (drag.isErased && original.shape?.nodes && box.nodes)
-    return Annotation.bendPolygons(
+  if (drag.isErased && original.shape?.nodes && box.nodes) {
+    drag.bend ??= Annotation.bendPolygons(
       original.shape.nodes,
-      box.nodes,
       original.polygons,
     )
+    return drag.bend(box.nodes)
+  }
   if (drag.isErased && original.shape)
     return (
       Annotation.resizePolygons(type, original.shape, box, original.polygons) ??
       []
     )
-  if (box.nodes) return Annotation.generateBezierFromNodes(box.nodes)
-  return Annotation.generateShape(
-    type,
-    box.start,
-    box.end,
-    box.width ?? drag.ann.style.strokeWidth,
-  )
+  return Annotation.shapeOutline({ type, ...box }, drag.ann.style.strokeWidth)
 }
 
 // A bidirectional or angle with handle `cpIdx` dragged to `pt`: a
@@ -2155,6 +2158,9 @@ function pullBezierHandle(ctrl: NiiVue, evt: PointerEvent): void {
 }
 
 export function resetDragState(ctrl: NiiVue): void {
+  // An open contour keeps showing, as after a pen pull or a pinch (touch has
+  // no hover to redraw it).
+  const isContourOpen = ctrl._annotationPolyPoints !== null
   ctrl._isBezierPull = false
   // An edit drag that pointerup did not finish (pointercancel, pinch,
   // annotation mode off) is reverted, as a cancel: pointerup alone records
@@ -2170,8 +2176,9 @@ export function resetDragState(ctrl: NiiVue): void {
   ctrl._annotationShapeStart = null
   // A half-placed drag-mode angle keeps showing its first arm.
   if (
-    ctrl._angleState !== 'drawing_second_line' ||
-    ctrl.model._annotationPreview !== ctrl._dragPreview
+    !isContourOpen &&
+    (ctrl._angleState !== 'drawing_second_line' ||
+      ctrl.model._annotationPreview !== ctrl._dragPreview)
   )
     ctrl.model._annotationPreview = null
   ctrl.model._annotationErasePreview = null
@@ -2668,7 +2675,6 @@ export function initInteraction(ctrl: NiiVue): void {
             poly.push(pt2d)
             // A bezier anchor's handles follow the drag until release.
             if (tool === 'bezier') {
-              ctrl._bezierHandles.push(pt2d)
               ctrl._annotationPressClient = [evt.clientX, evt.clientY]
               ctrl._isBezierPull = true
               startAnnotationDrag(ctrl, evt)
@@ -2681,7 +2687,8 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl.drawScene()
             return
           }
-          updateMultiClickPreview(ctrl, pt2d)
+          // The press placed pt2d: no cursor on top of it (hover adds one).
+          updateMultiClickPreview(ctrl, null)
           ctrl.drawScene()
           return
         }

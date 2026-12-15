@@ -305,9 +305,12 @@ export function layoutToolPalette(
   const rows: Part[][][] = [[]]
   for (const section of sectionChunks) {
     const row = rows[rows.length - 1]
-    if (!row.length || rowWidth([...row, section]) <= maxWidth)
+    const isTool = section[0].kind === 'tool'
+    // Below a wrapped row, standing tools would cover the row above.
+    if (isTool && rows.length > 1) rows.unshift([section])
+    else if (!row.length || rowWidth([...row, section]) <= maxWidth)
       row.push(section)
-    else if (section[0].kind === 'tool') rows.unshift([section])
+    else if (isTool) rows.unshift([section])
     else rows.push([section])
   }
   if (toolChunks.length > 1) {
@@ -315,19 +318,15 @@ export function layoutToolPalette(
     rows.unshift(...toolChunks.map((chunk) => [chunk]))
   }
   const width = Math.max(...rows.map(rowWidth))
-  // A tool row below another leaves room for its tools to stand up.
-  const rowTops: number[] = []
   let rowTop = y
-  rows.forEach((row, r) => {
-    if (r > 0 && row[0][0].kind === 'tool') rowTop += reach
-    rowTops.push(rowTop)
-    rowTop += style.rowHeight
-  })
 
   const items: ToolPaletteItem[] = []
   const dividers: { x: number; y: number }[] = []
   rows.forEach((row, r) => {
-    const rowY = rowTops[r]
+    // A tool row below another leaves room for its tools to stand up.
+    if (r > 0 && row[0][0].kind === 'tool') rowTop += reach
+    const rowY = rowTop
+    rowTop += style.rowHeight
     let cursor = x + style.padding
     row.forEach((section, s) => {
       if (s > 0) {

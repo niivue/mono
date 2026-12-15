@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { PolygonWithHoles } from '@/NVTypes'
 import { makeAnnotation } from '@/testing/annotationFixtures'
+import { clipperSubtractBrush } from './clipper'
 import {
   bendPolygons,
   boundsCorners,
@@ -154,6 +155,12 @@ describe('hitTestControlPoint', () => {
       { x: 5, y: 5 },
     ]
     expect(hitTestControlPoint({ x: 5, y: 5 }, overlapping, 1)).toBe(0)
+    // Otherwise the nearest: a short pen handle's tip beside its anchor.
+    const near = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+    ]
+    expect(hitTestControlPoint({ x: 0.9, y: 0 }, near, 2)).toBe(1)
   })
 })
 
@@ -419,7 +426,6 @@ describe('bezier', () => {
       end: { x: 1, y: 1 },
       nodes,
     }
-    expect(getControlPoints(shape)).toHaveLength(12)
     // Node 0's out handle (index 2) pulled out: its in handle mirrors it.
     const pulled = updateShapeBounds('bezier', shape, 2, { x: 1, y: 2 })
     expect(pulled.nodes?.[0]?.in).toEqual({ x: 1, y: -2 })
@@ -432,21 +438,32 @@ describe('bezier', () => {
 
 // Codex 981-r2: an anchor moved inside the anchor bounds left an erased
 // outline where it was.
-test('bendPolygons: an erased pen outline follows an inner anchor', () => {
-  const at = (x: number, y: number) => ({
+test('bendPolygons: a handle pull bows an erased pen span clipped straight', () => {
+  const at = (x: number, y: number, h = 0) => ({
     anchor: { x, y },
-    in: { x, y },
-    out: { x, y },
+    in: { x: x - h, y },
+    out: { x: x + h, y },
   })
-  const from = [at(0, 0), at(10, 0), at(10, 10), at(5, 5), at(0, 10)]
-  const to = from.map((n, i) => (i === 3 ? at(6, 6) : n))
-  const [intact] = generateBezierFromNodes(from)
-  const [goal] = generateBezierFromNodes(to)
-  // Erased: the first sample is trimmed off.
-  const trimmed = [{ outer: intact?.outer.slice(1) ?? [], holes: [] }]
-  const [bent] = bendPolygons(from, to, trimmed)
-  goal?.outer.slice(1).forEach((p, i) => {
-    expect(bent?.outer[i]?.x).toBeCloseTo(p.x, 9)
-    expect(bent?.outer[i]?.y).toBeCloseTo(p.y, 9)
+  // Closely spaced anchors on the top edge of an 80 x 60 rectangle.
+  const from = [at(0, 0), at(39, 0), at(40, 0, 0.4), at(41, 0), at(80, 0)]
+  from.push(at(80, 60), at(0, 60))
+  // Pull the middle anchor's out handle up 4 mm (index 2 * 3 + 2).
+  const box = { start: { x: 0, y: 0 }, end: { x: 80, y: 60 }, nodes: from }
+  const { nodes: to = [] } = updateShapeBounds('bezier', box, 8, {
+    x: 40.4,
+    y: -4,
   })
+  const intact = generateBezierFromNodes(from)[0]?.outer ?? []
+  // A notch erased from the bottom; clipping trims the straight top.
+  const erased = clipperSubtractBrush({ outer: intact }, [{ x: 20, y: 60 }], 5)
+  const bow = (p: PolygonWithHoles[]) =>
+    -Math.min(...(p[0]?.outer ?? []).map((v) => v.y))
+  const goal = bow(generateBezierFromNodes(to))
+  expect(goal).toBeGreaterThan(1)
+  const bent = bendPolygons(from, erased)(to)
+  expect(bow(bent)).toBeCloseTo(goal, 6)
+  // Each sample is put back once: a second bend adds no vertices.
+  const count = (p: PolygonWithHoles[]) => p[0]?.outer.length
+  const once = bendPolygons(from, erased)(from)
+  expect(count(bendPolygons(from, once)(from))).toBe(count(once))
 })

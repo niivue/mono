@@ -2276,7 +2276,8 @@ export type AnnotationConfig = {
   /**
    * A left press on a control point of any shown shape on a 2D slice drags it,
    * whatever the tool and even with annotation mode off, as cornerstone's
-   * handles: no selecting click first. Default false: a shape is selected
+   * handles: no selecting click first (a bezier's tangent handles only once
+   * selected, its anchors always). Default false: a shape is selected
    * first, and only in annotation mode.
    */
   isHandleGrab: boolean

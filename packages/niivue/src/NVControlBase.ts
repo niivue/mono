@@ -141,6 +141,7 @@ import type {
   AnnotationStyle,
   AnnotationTool,
   BackendType,
+  BezierNode,
   CanvasViewport,
   CinematicOptions,
   ColorMap,
@@ -168,6 +169,7 @@ import type {
   NVTractOptions,
   OrientationTextPosition,
   PlaneOutline,
+  PolygonWithHoles,
   RenderDragMode,
   Rotation2D,
   RulerLabelStyle,
@@ -875,6 +877,8 @@ export default class NiiVue extends EventTarget {
     toMM?: [number, number, number]
     /** clearAnnotationHistory ran mid-drag: the release records no step. */
     isHistoryCleared?: boolean
+    /** An erased bezier's polygons bent to new nodes (built on the first move). */
+    bend?: (to: readonly BezierNode[]) => PolygonWithHoles[]
   } | null = null
   // Sync/broadcast state
   private _syncTargets: NiiVue[] = []
@@ -3105,6 +3109,7 @@ export default class NiiVue extends EventTarget {
       this._annotationShapeStart !== null ||
       this._annotationBrushPath.length > 0 ||
       this._annotation3DActive ||
+      this._isBezierPull ||
       this._editDrag !== null
     )
   }

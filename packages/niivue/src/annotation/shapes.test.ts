@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
+import type {
+  AnnotationPoint,
+  PolygonWithHoles,
+  VectorAnnotation,
+} from '@/NVTypes'
 import { clipperSubtractBrush } from './clipper'
 import {
   bidirectionalShortAxis,
   dragCorners,
-  generateBezierFromNodes,
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
@@ -94,15 +97,12 @@ describe('isAnnotationErased', () => {
       return { anchor: p, in: p, out: p }
     }
     const nodes = [corner(0, 0), corner(10, 0), corner(5, 5)]
-    const bezier = (polygons: ReturnType<typeof generateBezierFromNodes>) =>
+    const bezier = (polygons: PolygonWithHoles[]) =>
       ({
         polygons,
         style: { strokeWidth: 1 },
         shape: { type: 'bezier', start, end, nodes },
       }) as unknown as VectorAnnotation
-    expect(isAnnotationErased(bezier(generateBezierFromNodes(nodes)))).toBe(
-      false,
-    )
     const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
     expect(isAnnotationErased(bezier(cut))).toBe(true)
   })

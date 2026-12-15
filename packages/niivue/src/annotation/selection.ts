@@ -148,13 +148,18 @@ export function hitTestControlPoint(
   controlPoints: AnnotationPoint[],
   hitRadius: number,
 ): number {
+  // The nearest within reach; ties keep the earlier point (a pen anchor).
+  let best = -1
+  let bestD2 = hitRadius * hitRadius
   for (let i = 0; i < controlPoints.length; i++) {
     const cp = controlPoints[i] as AnnotationPoint
-    const dx = point.x - cp.x
-    const dy = point.y - cp.y
-    if (dx * dx + dy * dy <= hitRadius * hitRadius) return i
+    const d2 = (point.x - cp.x) ** 2 + (point.y - cp.y) ** 2
+    if (d2 < bestD2 || (best < 0 && d2 === bestD2)) {
+      best = i
+      bestD2 = d2
+    }
   }
-  return -1
+  return best
 }
 
 /**
@@ -410,27 +415,66 @@ export function resizePolygons(
 }
 
 /**
- * Carries an erased Bezier's polygons from nodes `from` to `to`: each vertex
- * moves as the nearest sample of the intact curve does, so an anchor or handle
- * edit inside the bounds still reshapes what is left.
+ * Carries an erased Bezier's polygons drawn from nodes `from` to new nodes:
+ * each vertex moves as its nearest sample of the intact curve does, so an
+ * anchor or handle edit inside the bounds still reshapes what is left. The
+ * sample search runs once (per drag); the returned bend is linear in vertices.
  */
 export function bendPolygons(
   from: readonly BezierNode[],
-  to: readonly BezierNode[],
   polygons: PolygonWithHoles[],
-): PolygonWithHoles[] {
+): (to: readonly BezierNode[]) => PolygonWithHoles[] {
   const a = generateBezierFromNodes(from)[0]?.outer ?? []
-  const b = generateBezierFromNodes(to)[0]?.outer ?? []
-  return mapPolygons(polygons, (p) => {
+  if (!a.length) return () => polygons
+  const nearest = (p: AnnotationPoint) => {
     let k = 0
     let best = Number.POSITIVE_INFINITY
     a.forEach((q, i) => {
       const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2
       if (d < best) [best, k] = [d, i]
     })
-    const [q, r] = [a[k], b[k]]
-    return q && r ? { x: p.x + r.x - q.x, y: p.y + r.y - q.y } : p
-  })
+    return k
+  }
+  // Clipping trims collinear samples (on its 1/100 mm grid), straightening
+  // an untouched span to its ends: put back the intact samples on each edge
+  // so the span bends as the curve does. Each vertex: [point, sample index].
+  type Pinned = [AnnotationPoint, number]
+  const refill = (ring: AnnotationPoint[]): Pinned[] =>
+    ring.flatMap((p, i) => {
+      const q = ring[(i + 1) % ring.length] as AnnotationPoint
+      const [dx, dy] = [q.x - p.x, q.y - p.y]
+      const len = Math.hypot(dx, dy)
+      const onEdge: [number, number][] = []
+      // Clear of the ends by a grid step: a vertex's own sample is pinned once.
+      a.forEach((s, k) => {
+        const t = ((s.x - p.x) * dx + (s.y - p.y) * dy) / len
+        const off = Math.abs((s.x - p.x) * dy - (s.y - p.y) * dx) / len
+        if (t > 0.01 && t < len - 0.01 && off < 0.01) onEdge.push([t, k])
+      })
+      onEdge.sort((u, v) => u[0] - v[0])
+      const head: Pinned = [p, nearest(p)]
+      return [
+        head,
+        ...onEdge.map(([, k]): Pinned => [a[k] as AnnotationPoint, k]),
+      ]
+    })
+  const pinned = polygons.map((poly) => ({
+    outer: refill(poly.outer),
+    holes: poly.holes.map(refill),
+  }))
+  return (to) => {
+    const b = generateBezierFromNodes(to)[0]?.outer ?? []
+    const bend = (ring: Pinned[]) =>
+      ring.map(([p, k]) => {
+        const q = a[k] as AnnotationPoint
+        const r = b[k] as AnnotationPoint
+        return { x: p.x + r.x - q.x, y: p.y + r.y - q.y }
+      })
+    return pinned.map((poly) => ({
+      outer: bend(poly.outer),
+      holes: poly.holes.map(bend),
+    }))
+  }
 }
 
 /** `polygons` with every vertex, outer and holes, passed through `map`. */
@@ -496,8 +540,7 @@ function _updateBezier(
   pos: AnnotationPoint,
 ): ShapeBoundsUpdate {
   const nodes = (original.nodes ?? []).map((n) => ({ ...n }))
-  const node = nodes[Math.floor(cpIdx / 3)]
-  if (!node) return original
+  const node = nodes[Math.floor(cpIdx / 3)] as BezierNode
   const { anchor: a } = node
   const part = cpIdx % 3
   if (part === 0) {

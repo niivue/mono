@@ -528,7 +528,7 @@ function tile(nv: NiiVue, tilt = false) {
   ]
 }
 // Press at world `a`, drag to `b`, release (screen from the x, y mm).
-function drag(nv: NiiVue, a: number[], b: number[], button = 0) {
+function drag(nv: NiiVue, a: number[], b: number[], button = 0, release = b) {
   const at = (p: number[]) =>
     makePointerEvent({
       button,
@@ -540,7 +540,8 @@ function drag(nv: NiiVue, a: number[], b: number[], button = 0) {
   nv._eventListeners.pointerdown?.(at(a))
   point = b
   nv._eventListeners.pointermove?.(at(b))
-  nv._eventListeners.pointerup?.(at(b))
+  point = release
+  nv._eventListeners.pointerup?.(at(release))
 }
 function grabMode(nv: NiiVue) {
   nv.model._annotationSelection = null
@@ -994,34 +995,26 @@ test("pressMode 'edit': a moved pen curve is redrawn, not read as erased", () =>
     expect(moved && Annotation.isAnnotationErased(moved)).toBe(false)
   }))
 
-test('a pen handle ends where the pointer is released', () =>
-  withStubs(() => {
-    const nv = controller('bezier')
-    nv.model.annotation.isClickToPlace = false
-    tile(nv)
-    const at = (p: number[], buttons = 1) => {
-      point = p
-      return makePointerEvent({
-        buttons,
-        clientX: 100 + (p[0] as number),
-        clientY: 100 - (p[1] as number),
-      })
-    }
-    drag(nv, [0, 0, 0], [0, 0, 0])
-    nv._eventListeners.pointerdown?.(at([30, 10, 0]))
-    nv._eventListeners.pointermove?.(at([35, 10, 0]))
-    nv._eventListeners.pointerup?.(at([40, 10, 0], 0))
-    drag(nv, [20, -30, 0], [20, -30, 0])
-    drag(nv, [0, 0, 0], [0, 0, 0])
-    expect(nv.annotations[0]?.shape?.nodes?.[1]?.out).toEqual({ x: 40, y: 10 })
-  }))
-
-test('a pen drag pulls only its own anchor handles; Clear drops a half-placed pen', () =>
+test('a pen drag pulls only its own anchor handles; a pinch and Clear drop half-placed anchors', () =>
   withStubs(() => {
     const nv = controller('bezier')
     nv.model.annotation.isClickToPlace = false
     tile(nv)
     drag(nv, [50, 50, 0], [60, 60, 0])
+    drag(nv, [70, 50, 0], [70, 50, 0])
+    // A pinch's first finger placed an anchor: the pinch takes it back, and
+    // the open contour stays shown through both lifts.
+    const touch = (type: 'pointerdown' | 'pointerup', pointerId: number) =>
+      nv._eventListeners[type]?.(
+        makePointerEvent({ pointerType: 'touch', pointerId, clientX: 120 }),
+      )
+    point = [90, 20, 0]
+    touch('pointerdown', 1)
+    touch('pointerdown', 2)
+    touch('pointerup', 1)
+    touch('pointerup', 2)
+    expect(nv._annotationPolyPoints).toHaveLength(2)
+    expect(nv.model._annotationPreview).not.toBeNull()
     nv.clearAnnotations()
     const hover = (p: [number, number, number]) => {
       point = p
@@ -1035,7 +1028,10 @@ test('a pen drag pulls only its own anchor handles; Clear drops a half-placed pe
     }
     drag(nv, [0, 0, 0], [0, 0, 0])
     hover([30, 10, 0])
-    drag(nv, [30, 10, 0], [40, 10, 0])
+    // Released past the last move: the handle ends at the release.
+    drag(nv, [30, 10, 0], [35, 10, 0], 0, [40, 10, 0])
+    // The open contour stays shown after the release (touch has no hover).
+    expect(nv.model._annotationPreview).not.toBeNull()
     hover([20, -30, 0])
     drag(nv, [20, -30, 0], [10, -30, 0])
     hover([0, 0, 0])

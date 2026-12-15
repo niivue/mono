@@ -40,6 +40,7 @@ import {
   isAnnotationErased,
   isBoxTool,
   isCircleTool,
+  shapeOutline,
 } from './shapes'
 import {
   annotationAnchorMM,
@@ -87,6 +88,7 @@ export {
   pointsBounds,
   resizePolygons,
   shapeAngle,
+  shapeOutline,
   slice2DToGrid,
   slice2DToMM,
   slice2DToMMOnPlane,

@@ -5,6 +5,7 @@ import type {
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
+import type { ShapeBoundsUpdate } from './selection'
 
 const ELLIPSE_SEGMENTS = 64
 
@@ -337,6 +338,21 @@ export function bidirectionalShortAxis(
   }
 }
 
+/** The outline a shape draws: a bezier from its nodes, others from bounds. */
+export function shapeOutline(
+  shape: { type: AnnotationTool } & ShapeBoundsUpdate,
+  strokeWidth: number,
+): PolygonWithHoles[] {
+  return shape.nodes
+    ? generateBezierFromNodes(shape.nodes)
+    : generateShape(
+        shape.type,
+        shape.start,
+        shape.end,
+        shape.width ?? strokeWidth,
+      )
+}
+
 /**
  * True when the eraser has cut into a drawn shape: its polygons no longer match
  * the outline its bounds (a bezier: its nodes) generate. Only shapes that can
@@ -350,14 +366,7 @@ export function isAnnotationErased(
   const { shape } = ann
   // Text is laid out from its end, whatever its polygons (MCP may give none).
   if (!shape || shape.type === 'text') return false
-  const intact = shape.nodes
-    ? generateBezierFromNodes(shape.nodes)
-    : generateShape(
-        shape.type,
-        shape.start,
-        shape.end,
-        shape.width ?? strokeWidth,
-      )
+  const intact = shapeOutline(shape, strokeWidth)
   return (
     intact.length > 0 && JSON.stringify(intact) !== JSON.stringify(ann.polygons)
   )

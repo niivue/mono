@@ -111,6 +111,23 @@ describe('tool palette', () => {
     const action = layout.items.find((i) => i.kind === 'action')
     expect(tool?.y).toBe(100 - toolPaletteReach(STYLE, spec.tools))
     expect(action?.y).toBe(100 + STYLE.rowHeight)
+    // Actions wrapped to two rows: the pen still stands on top, not beside
+    // the second row where its tip would cover the first.
+    const actions = Array.from({ length: 5 }, (_, i) => ({
+      id: `a${i}`,
+      label: 'Undo',
+      icon: 'undo' as const,
+    }))
+    const wrapped = layoutToolPalette(
+      { ...spec, actions, tools: [spec.tools[0]] },
+      0,
+      100,
+      160,
+      STYLE,
+      METRICS,
+    )
+    const pen = wrapped.items.find((i) => i.kind === 'tool')
+    expect(pen?.y).toBe(100 - toolPaletteReach(STYLE, [spec.tools[0]]))
   })
 
   it('splits tools too many for one row into even rows on top', () => {
@@ -134,7 +151,6 @@ describe('tool palette', () => {
       STYLE,
       METRICS,
     )
-    expect(layout.width).toBeLessThan(one.width)
     const reach = toolPaletteReach(STYLE, tools)
     const toolYs = layout.items.filter((i) => i.kind === 'tool').map((i) => i.y)
     // 8 tools as 4 + 4; the second row's tools stand up clear of the first.

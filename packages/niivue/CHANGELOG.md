@@ -1,3 +1,29 @@
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** bounded drawing update and region image read on the extension context ([570101e17](https://github.com/niivue/mono/commit/570101e17))
+
+### Fixes
+
+- **niivue:** undo and merge mark drawing-space boxes ([e55c1e927](https://github.com/niivue/mono/commit/e55c1e927))
+- **niivue:** undo after a reshaped background, and consecutive distant undos stay bounded ([249d31661](https://github.com/niivue/mono/commit/249d31661))
+- **niivue:** updateRegion stays bounded after the background changes shape ([0a291f737](https://github.com/niivue/mono/commit/0a291f737))
+- **niivue:** full drawing upload when edits and the drawing use different grids ([fdd06476a](https://github.com/niivue/mono/commit/fdd06476a))
+- **niivue,demo-ext-drawing:** drawing voxel size from the drawing; first unbounded hover waits for the shared worker ([4f2689c0b](https://github.com/niivue/mono/commit/4f2689c0b))
+- **niivue,demo-ext-drawing:** audit fixes for #983 (drawing dims, aliased updateRegion, full-grid upload copy, stroke timing) ([#983](https://github.com/niivue/mono/issues/983))
+
+### Performance
+
+- **niivue:** undo snapshots and restores cost the bricks an edit touched ([#984](https://github.com/niivue/mono/pull/984))
+- **niivue:** upload only a pen stroke's dirty box to an unchunked drawing texture ([78f502929](https://github.com/niivue/mono/commit/78f502929))
+- **niivue:** keep the drawing RGBA and convert only a pen stroke's dirty box ([62a40fa24](https://github.com/niivue/mono/commit/62a40fa24))
+
+### Thank You
+
+- neurolabusc
+- Paul Wighton
+
 ## 1.0.0-rc.288 (2026-12-15)
 
 ### Features

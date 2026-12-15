@@ -97,9 +97,9 @@ penColorSelect.onchange = () => {
 
 undoBtn.onclick = () => {
   ++drawingGen
-  // Undo replaces the whole drawing, preview included: nothing to put back.
-  ++previewGen
-  drawnPreview = shownPreview = null
+  // Take the preview out first: with no undo step left, Undo changes nothing
+  // and the preview would be saved as committed.
+  clearPreview()
   ctx.drawUndo()
   snapshotCommitted()
   sharedStale = true
@@ -108,6 +108,7 @@ undoBtn.onclick = () => {
 
 clearBtn.onclick = () => {
   ++drawingGen
+  ++previewGen // a pending preview must not paint the new drawing
   ctx.closeDrawing()
   ctx.createEmptyDrawing()
   if (modeSelect.value === 'wand') nv.drawIsEnabled = false

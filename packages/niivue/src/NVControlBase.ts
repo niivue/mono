@@ -73,7 +73,13 @@ import {
 import { drawingSliceToSVG } from '@/drawing/drawingSvg'
 import { clampToDimension, drawShapeFill } from '@/drawing/penTool'
 import { decodeRLE, encodeRLE } from '@/drawing/rle'
-import { drawUndo, setDrawingBitmap } from '@/drawing/undo'
+import {
+  applyDrawUndo,
+  type DrawUndoDirty,
+  type DrawUndoEntry,
+  emptyDrawUndo,
+  encodeDrawUndo,
+} from '@/drawing/undoBricks'
 import { clampVoxelBox, growVoxelBox, type VoxelBox } from '@/drawing/voxelBox'
 import { NVExtensionContext } from '@/extension/context'
 import { type LogLevel, log } from '@/logger'
@@ -787,9 +793,13 @@ export default class NiiVue extends EventTarget {
   drawPenAutoClose = false
   drawPenFilled = false
   // Undo state (controller-owned — not persisted in documents)
-  drawUndoBitmaps: Uint8Array[] = []
+  drawUndoBitmaps: DrawUndoEntry[] = []
   currentDrawUndoBitmap = -1
   maxDrawUndoBitmaps = 8
+  // The last entry pushed or restored; the drawing equals it outside
+  // _drawUndoDirty, so the next snapshot or undo touches only those bricks.
+  _drawUndoBase: DrawUndoEntry | null = null
+  _drawUndoDirty: DrawUndoDirty = null
   // Drag mode state (controller-owned, not serialized)
   dragStartXY: [number, number] = [0, 0]
   dragEndXY: [number, number] = [0, 0]
@@ -2734,6 +2744,7 @@ export default class NiiVue extends EventTarget {
     )
     this.drawUndoBitmaps = cleared.drawUndoBitmaps
     this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
+    this._drawUndoBase = null
     this._drawLut = null
     this.refreshDrawing()
   }
@@ -8065,11 +8076,26 @@ export default class NiiVue extends EventTarget {
     }
     this.model.draw.isEnabled = true
     this._drawLut = null
+    // Seed the undo base so the first snapshot encodes only what is edited.
+    // A new drawing is empty; a loaded one pays its encode here, not at
+    // pen-down. The install's own refresh changes no voxel: keep bricks clean.
+    const d = dv.dimsRAS as number[]
+    const dims = [d[1], d[2], d[3]] as const
+    this._drawUndoBase =
+      action === 'create'
+        ? emptyDrawUndo(dims)
+        : encodeDrawUndo(getDrawingBitmap(dv), dims, null, 'all')
+    this._drawUndoDirty = null
+    const refresh = () => {
+      const dirty = this._drawUndoDirty
+      this.refreshDrawing()
+      this._drawUndoDirty = dirty
+    }
     if (opts?.emitFirst) {
       this._emitDrawingChanged(action)
-      this.refreshDrawing()
+      refresh()
     } else {
-      this.refreshDrawing()
+      refresh()
       this._emitDrawingChanged(action)
     }
   }
@@ -8111,6 +8137,7 @@ export default class NiiVue extends EventTarget {
     this.model.draw.isEnabled = false
     this.drawUndoBitmaps = []
     this.currentDrawUndoBitmap = -1
+    this._drawUndoBase = null
     this._drawPenLocation = [NaN, NaN, NaN]
     this._drawPenAxCorSag = -1
     this._drawPenFillPts = []
@@ -8127,33 +8154,64 @@ export default class NiiVue extends EventTarget {
    * before each edit; call it yourself before an edit made through the
    * extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
    * slice interpolation, ...) so that edit is undoable too. Push once per
-   * committed edit, not per hover preview. No-op without a drawing.
+   * committed edit, not per hover preview. No-op without a drawing. Write
+   * the bitmap directly only with a `refreshDrawing()` before the next
+   * snapshot: only voxels refreshed or marked dirty are re-encoded.
    * @example nv1.drawAddUndoBitmap(); ctx.drawing.update(bitmap)
    */
   drawAddUndoBitmap(): void {
     const drawingVol = this.model.drawingVolume
-    if (!drawingVol) return
+    const d = drawingVol?.dimsRAS
+    if (!drawingVol || !d) return
     const undoResult = addUndoBitmap({
       drawBitmap: getDrawingBitmap(drawingVol),
+      dims: [d[1], d[2], d[3]],
       drawUndoBitmaps: this.drawUndoBitmaps,
       currentDrawUndoBitmap: this.currentDrawUndoBitmap,
       maxDrawUndoBitmaps: this.maxDrawUndoBitmaps,
       drawFillOverwrites: this.model.draw.isFillOverwriting,
+      base: this._drawUndoBase,
+      dirty: this._drawUndoDirty,
     })
     this.drawUndoBitmaps = undoResult.drawUndoBitmaps
     this.currentDrawUndoBitmap = undoResult.currentDrawUndoBitmap
-    if (undoResult.drawBitmap)
-      setDrawingBitmap(drawingVol, undoResult.drawBitmap)
-    // Non-overwriting mode restores the prior snapshot's voxels anywhere, so
-    // the next upload and drawingChanged must cover the whole drawing.
-    if (undoResult.needsRefresh) {
-      const d = drawingVol.dimsRAS as number[]
-      const all = (): VoxelBox => ({
-        min: [0, 0, 0],
-        max: [d[1] - 1, d[2] - 1, d[3] - 1],
-      })
-      this._drawDirtyBox = all()
-      this._drawChangeBox = all()
+    this._drawUndoBase =
+      this.drawUndoBitmaps[this.currentDrawUndoBitmap] ?? null
+    this._drawUndoDirty = null
+    // The non-overwriting merge restored labels in this box: the next upload
+    // and drawingChanged must cover it. Not markDrawDirty, which would make
+    // the next refresh bounded whatever the edit.
+    const merged = undoResult.mergedBox
+    if (merged) {
+      if (!this._drawingDirty || this._drawDirtyBox) {
+        this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, ...merged.min, 0)
+        growVoxelBox(this._drawDirtyBox, ...merged.max, 0)
+      }
+      this._drawChangeBox = growVoxelBox(this._drawChangeBox, ...merged.min, 0)
+      growVoxelBox(this._drawChangeBox, ...merged.max, 0)
+    }
+  }
+
+  /**
+   * Copy the current undo entry's labels back over voxels an edit since
+   * overwrote (a non-overwriting pen fill), reading only the bricks it touched.
+   */
+  _mergeDrawUndoLabels(): void {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const entry = this.drawUndoBitmaps[this.currentDrawUndoBitmap]
+    if (!dv || !d || !entry?.length) return
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      true,
+    )
+    if (box) {
+      this.markDrawDirty(...box.min)
+      this.markDrawDirty(...box.max)
     }
   }
 
@@ -8203,18 +8261,34 @@ export default class NiiVue extends EventTarget {
   }
 
   drawUndo(): void {
-    if (!this.model.drawingVolume) return
-    const result = drawUndo({
-      drawUndoBitmaps: this.drawUndoBitmaps,
-      currentDrawUndoBitmap: this.currentDrawUndoBitmap,
-      drawBitmap: getDrawingBitmap(this.model.drawingVolume),
-    })
-    if (result) {
-      setDrawingBitmap(this.model.drawingVolume, result.drawBitmap)
-      this.currentDrawUndoBitmap = result.currentDrawUndoBitmap
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const len = this.drawUndoBitmaps.length
+    if (!dv || !d || len < 1) return
+    // Load the current entry (the state before the latest edit), then step back.
+    let i = this.currentDrawUndoBitmap
+    if (i < 0 || i >= len) i = len - 1
+    const entry = this.drawUndoBitmaps[i]
+    if (entry.length < 1) return
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      false,
+    )
+    this._drawUndoBase = entry
+    this._drawUndoDirty = null
+    this.currentDrawUndoBitmap = i > 0 ? i - 1 : len - 1
+    if (!box) {
       this._emitDrawingChanged('undo')
-      this.refreshDrawing()
+      return
     }
+    this.markDrawDirty(...box.min)
+    this.markDrawDirty(...box.max)
+    this._emitDrawingChanged('undo', true)
+    this.refreshDrawing()
   }
 
   /**
@@ -8227,9 +8301,10 @@ export default class NiiVue extends EventTarget {
     const drawing = this.model.drawingVolume
     const isMarked = this._drawStrokeMarked
     this._drawStrokeMarked = false
+    // A refresh no stroke marked (clear, an extension's update) may change any
+    // voxel: upload and snapshot everything, whatever strokes follow.
+    if (!isMarked) this._drawUndoDirty = 'all'
     if (!drawing || !this.view) return
-    // A refresh no stroke marked (undo, clear, an extension's update) may
-    // change any voxel: upload everything, whatever strokes follow.
     if (!isMarked) this._drawDirtyBox = null
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
@@ -8269,6 +8344,8 @@ export default class NiiVue extends EventTarget {
       this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
     this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
+    if (this._drawUndoDirty !== 'all')
+      this._drawUndoDirty = growVoxelBox(this._drawUndoDirty, x, y, z, r)
   }
 
   /**

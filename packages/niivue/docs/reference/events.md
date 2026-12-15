@@ -352,6 +352,7 @@ Fired on drawing lifecycle events and user strokes.
 | Field | Type | Description |
 |-------|------|-------------|
 | `action` | `'stroke' \| 'create' \| 'close' \| 'undo' \| 'load' \| 'update'` | What happened |
+| `box` | `VoxelBox?` | Inclusive voxel box holding every changed voxel (strokes, fills, `updateRegion`, `undo`); absent when any voxel may have changed |
 
 - `'create'` — `createEmptyDrawing()` was called
 - `'stroke'` — user completed a pen stroke (pointerup)

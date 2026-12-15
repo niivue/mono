@@ -54,3 +54,55 @@ test('pushUndo before ctx.drawing.update makes the edit undoable', async () => {
   nv.drawAddUndoBitmap()
   expect(nv.drawUndoBitmaps).toHaveLength(0)
 })
+
+// Undo entries share unchanged 32³ bricks (#984): a snapshot must re-encode
+// every brick edited since the last one, bounded or not, and an undo must
+// decode every brick that differs, or a stale shared brick survives Undo.
+test('undo across bricks restores bounded and unbounded edits', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+  const ctx = nv.createExtensionContext()
+  ctx.createEmptyDrawing() // 91x109x91: 3x4x3 bricks
+  // Fetched afresh: a handle reads the drawing it was taken from.
+  const dr = () => {
+    const d = ctx.drawing
+    if (!d) throw new Error('no drawing')
+    return d
+  }
+  const { dimX, dimY } = dr().dims
+  const a = { min: [1, 1, 1], max: [2, 2, 2] } as const // first brick
+  const b = { min: [80, 100, 80], max: [81, 101, 81] } as const // last brick
+  const at = (p: readonly number[]) =>
+    dr().bitmap[p[0] + dimX * (p[1] + dimY * p[2])]
+  const paint = (box: typeof a | typeof b, v: number) =>
+    dr().updateRegion(
+      { min: [...box.min], max: [...box.max] },
+      new Uint8Array(8).fill(v),
+    )
+
+  dr().pushUndo()
+  paint(a, 1)
+  dr().pushUndo()
+  paint(b, 2)
+  nv.drawUndo()
+  expect([at(a.min), at(b.min)]).toEqual([1, 0])
+  nv.drawUndo()
+  expect(at(a.min)).toBe(0)
+
+  // An unbounded update may touch any brick.
+  dr().pushUndo()
+  const full = new Uint8Array(dr().bitmap)
+  full[b.min[0] + dimX * (b.min[1] + dimY * b.min[2])] = 3
+  dr().update(full)
+  nv.drawUndo()
+  expect(at(b.min)).toBe(0)
+
+  // Non-overwriting: the next snapshot merges overwritten labels back.
+  nv.drawIsFillOverwriting = false
+  ctx.createEmptyDrawing()
+  paint(a, 5)
+  dr().pushUndo()
+  paint(a, 6)
+  dr().pushUndo()
+  expect(at(a.min)).toBe(5)
+})

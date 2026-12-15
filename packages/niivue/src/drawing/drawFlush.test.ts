@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
+import type { mat4 } from 'gl-matrix'
 import NiiVue from '@/index'
+import { vox2mm } from '@/math/NVTransforms'
+import { PEN_SHAPE } from '@/NVConstants'
 import { devImageUrl } from '@/testing/headless'
 
 // The flush hands the view the drawing as RGBA. Stand in for the view while it
@@ -63,4 +66,24 @@ test('closing the drawing drops the kept RGBA', async () => {
   nv.createEmptyDrawing()
   flush()
   expect(uploads[1]).not.toBe(uploads[0])
+})
+
+test('after the background changes shape, a shape edit uploads in full', async () => {
+  const { nv, uploads, flush } = await flushHarness()
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  flush()
+  const bg = nv.volumes[0]
+  const mm = (v: number[]) => Array.from(vox2mm(null, v, bg.matRAS as mat4))
+  // Near the corner, so the background-grid writes land in the drawing.
+  nv.drawShapeFill(PEN_SHAPE.SPHERE, mm([10, 10, 10]), mm([10, 10, 14]))
+  flush()
+  const bitmap = nv.drawingVolume?.img as Uint8Array
+  const rgba = uploads[uploads.length - 1]
+  let painted = 0
+  for (let i = 0; i < bitmap.length; i++) {
+    if (!bitmap[i]) continue
+    painted++
+    expect(rgba[i * 4 + 3]).toBeGreaterThan(0)
+  }
+  expect(painted).toBeGreaterThan(0)
 })

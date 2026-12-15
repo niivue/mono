@@ -8248,6 +8248,11 @@ export default class NiiVue extends EventTarget {
     const r = Math.max(0, Math.ceil(radius))
     // The pen clamps an off-volume point to the edge, so grow the box from there.
     const dims = this.model.drawingVolume?.dimsRAS
+    // Edits index the drawing with the background's grid; on another grid a
+    // box does not locate them. Leave the refresh unmarked: a full upload and
+    // a drawingChanged without a box.
+    const back = this.model.getVolumes()[0]?.dimsRAS
+    if (dims && back && !validateDrawingDimensions(dims, back)) return
     if (dims) {
       x = clampToDimension(x, dims[1])
       y = clampToDimension(y, dims[2])

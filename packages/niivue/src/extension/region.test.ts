@@ -104,3 +104,14 @@ test('updateRegion copies rows within the drawing without reading its own writes
   )
   expect([dr.bitmap[dimX], dr.bitmap[2 * dimX]]).toEqual([1, 2])
 })
+
+test('updateRegion addresses the drawing, not a reshaped background', async () => {
+  const { nv, ctx } = await context('hippo.nii.gz')
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  const dr = ctx.drawing
+  const d = nv.drawingVolume?.dimsRAS
+  if (!dr || !d) throw new Error('drawing closed by the new background')
+  expect([dr.dims.dimX, dr.dims.dimY, dr.dims.dimZ]).toEqual([d[1], d[2], d[3]])
+  dr.updateRegion({ min: [0, 1, 0], max: [0, 1, 0] }, new Uint8Array([7]))
+  expect(dr.bitmap[d[1]]).toBe(7)
+})

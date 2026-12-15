@@ -1,3 +1,13 @@
+## 1.0.0-rc.287 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.286 (2026-12-14)
 
 ### Features

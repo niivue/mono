@@ -1,3 +1,23 @@
+## 1.0.0-rc.198 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Fixes
+
+- **nv-ext-tile:** ask again when a server caps a FITS range reply ([227379f21](https://github.com/niivue/mono/commit/227379f21))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.197 (2026-12-14)
 
 ### Fixes

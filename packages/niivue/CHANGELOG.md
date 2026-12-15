@@ -1,3 +1,28 @@
+## 1.0.0-rc.290 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **niivue:** keep a moved pen curve intact and bend an erased one with its nodes ([1ded99dc4](https://github.com/niivue/mono/commit/1ded99dc4))
+- **niivue:** end a pen handle pull at the release point ([47aa3f8e3](https://github.com/niivue/mono/commit/47aa3f8e3))
+- **niivue:** judge an erased bezier against its nodes ([7aa265b83](https://github.com/niivue/mono/commit/7aa265b83))
+- **niivue:** clearAnnotations drops a half-placed contour ([c863fe036](https://github.com/niivue/mono/commit/c863fe036))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.256
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.289 (2026-12-15)
 
 ### Features

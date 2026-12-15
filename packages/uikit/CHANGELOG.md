@@ -1,3 +1,22 @@
+## 1.0.0-rc.256 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **uikit:** split any palette section too wide for its row ([0bdafdbdc](https://github.com/niivue/mono/commit/0bdafdbdc))
+- **uikit:** wrap a tool row too wide for the palette ([459468db8](https://github.com/niivue/mono/commit/459468db8))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.255 (2026-12-14)
 
 This was a version bump only for uikit to align it with other projects, there were no code changes.

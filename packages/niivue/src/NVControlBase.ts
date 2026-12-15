@@ -8348,14 +8348,8 @@ export default class NiiVue extends EventTarget {
       this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
     this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
-    if (this._drawUndoDirty === 'all') return
-    // Edits index the drawing with the background's grid; once that grid
-    // differs from the drawing's, a box does not locate the voxels written.
-    const back = this.model.getVolumes()[0]?.dimsRAS
-    this._drawUndoDirty =
-      dims && back && !validateDrawingDimensions(dims, back)
-        ? 'all'
-        : growVoxelBox(this._drawUndoDirty, x, y, z, r)
+    if (this._drawUndoDirty !== 'all')
+      this._drawUndoDirty = growVoxelBox(this._drawUndoDirty, x, y, z, r)
   }
 
   /**

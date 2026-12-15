@@ -8210,8 +8210,8 @@ export default class NiiVue extends EventTarget {
       true,
     )
     if (box) {
-      this.markDrawDirty(...box.min)
-      this.markDrawDirty(...box.max)
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
     }
   }
 
@@ -8282,8 +8282,8 @@ export default class NiiVue extends EventTarget {
     // Marks only the upload and event: the drawing now equals the entry, so
     // no brick is dirty (a box grown over consecutive distant undos would be).
     if (box) {
-      this.markDrawDirty(...box.min)
-      this.markDrawDirty(...box.max)
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
     }
     this._drawUndoBase = entry
     this._drawUndoDirty = null

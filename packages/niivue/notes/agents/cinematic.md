@@ -159,9 +159,9 @@ magnitude. Shading blends volumetric (normal-free) and Blinn-Phong surface
 terms by surfaceness; Bannerman normal reuse. Shadows and AO cone-trace the extinction mips (`.r`); hierarchical empty-space
 skip checks conservative occupancy (`.g`) across mips `3 -> 1 -> 0` before
 reading `gradTex` (which packs raw HU in `.w`). `isStochasticLighting` (default
-off, demo "Fast light") moves the cones out of the march loop with separate
+off) moves the cones out of the march loop with separate
 unbiased ambient (AO) and direct (shadow) reservoirs, converging to the same
-final image. `isDeferredLighting` (default off, demo "Deferred", overrides
+final image. `isDeferredLighting` (off by default in the library, overrides
 `isStochasticLighting`) clusters each ray into up to two depth layers after the
 march loop with u32 R2/IGN blue-noise sampling, coarser cone steps, and
 opacity-adaptive stepping: 4-13x faster and clean from frame 1, with a slight
@@ -211,7 +211,7 @@ voxels near bone median 159 HU/mm vs 38 away). Label tables `ts_wholebody.json`
 legend), `siam_t1.json` (MR, BSD-2: `normalize` CSF 0, GM 100, WM 200; cortex
 ramp 30-70; structures without reliable T1 contrast use an always-on ramp, `lo`
 -1000 `hi` -999). The MNI152 sample loads `spmMotor.nii.gz` statistics
-(`redyell` / `winter`, +3..+6 / -3..-6, as in `vox.stats.html`). `mr-mni152-tract` adds `TR_S_R.tt.gz` streamlines (`fiberRadius` 0.5) with clip plane 1 and `meshXRay` 0.05 (samples may set `meshes`, `clip`, `meshXRay`; `?clip=` wins). "Fast light" (`?fastlight=1`) sets `isStochasticLighting`. "Clip color" (`?clipcolor=`, default `transparent`) sets the alpha of `clipPlaneColor` as `vox.clip.html` does. A table's `settings` key (slider values) is demo-only. For
+(`redyell` / `winter`, +3..+6 / -3..-6, as in `vox.stats.html`). `mr-mni152-tract` adds `TR_S_R.tt.gz` streamlines (`fiberRadius` 0.5) with clip plane 1 and `meshXRay` 0.05 (samples may set `meshes`, `clip`, `meshXRay`; `?clip=` wins). "Fast rendering" starts checked and uses deferred lighting. Unchecking it disables both lighting shortcuts. `?deferred=0` starts with exact lighting and `?fastlight=1` starts with stochastic lighting. Checking the box again selects deferred lighting. "Clip color" (`?clipcolor=`, default `transparent`) sets the alpha of `clipPlaneColor` as `vox.clip.html` does. A table's `settings` key (slider values) is demo-only. For
 label-calibrated MR the classic view keeps the grey window. Samples by id
 (`?sample=`: `ct-abdo`, `ct-philips`, `ct-electrodes`, `ct-wholebody`,
 `ct-wholebody-labels`, `ct-abdopelvis-labels`, `mr-mni152`, `mr-mni152-tract`, `mr-t1-scalp` (`chris_t1.nii.gz`, not brain extracted, on `cr_default`), `mr-siam`); `index.html` links

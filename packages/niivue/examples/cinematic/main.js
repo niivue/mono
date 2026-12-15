@@ -19,14 +19,13 @@ const clipSelect = document.getElementById('clipSelect')
 const colorBtn = document.getElementById('colorBtn')
 const controls = document.getElementById('controls')
 const cutawayCheck = document.getElementById('cutawayCheck')
-const deferredCheck = document.getElementById('deferredCheck')
+const fastRenderingCheck = document.getElementById('fastRenderingCheck')
 const gl1 = document.getElementById('gl1')
 const labelSelect = document.getElementById('labelSelect')
 const modeSelect = document.getElementById('modeSelect')
 const modeText = document.getElementById('modeText')
 const renderPanel = document.getElementById('renderPanel')
 const saveBtn = document.getElementById('saveBtn')
-const stochasticCheck = document.getElementById('stochasticCheck')
 const tfSelect = document.getElementById('tfSelect')
 const timeText = document.getElementById('timeText')
 const volumeSelect = document.getElementById('volumeSelect')
@@ -457,16 +456,19 @@ colorBtn.oninput = () => {
   background = [r, g, b, 1]
   nv1.backgroundColor = background
 }
-stochasticCheck.checked = params.get('fastlight') === '1'
-stochasticCheck.onchange = () => {
-  nv1.volumeCinematic = { isStochasticLighting: stochasticCheck.checked }
+const fastLight = params.get('fastlight')
+const deferred = params.get('deferred')
+const isDeferredLighting =
+  deferred === '1' || (deferred === null && fastLight === null)
+const isStochasticLighting = !isDeferredLighting && fastLight === '1'
+nv1.volumeCinematic = { isDeferredLighting, isStochasticLighting }
+fastRenderingCheck.checked = isDeferredLighting || isStochasticLighting
+fastRenderingCheck.onchange = () => {
+  nv1.volumeCinematic = {
+    isDeferredLighting: fastRenderingCheck.checked,
+    isStochasticLighting: false,
+  }
 }
-stochasticCheck.onchange()
-deferredCheck.checked = params.get('deferred') === '1'
-deferredCheck.onchange = () => {
-  nv1.volumeCinematic = { isDeferredLighting: deferredCheck.checked }
-}
-deferredCheck.onchange()
 aaCheck.onchange = async () => {
   await nv1.reinitializeView({ isAntiAlias: aaCheck.checked })
 }

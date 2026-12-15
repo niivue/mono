@@ -47,19 +47,13 @@
         gap: 8px;
       }
 
-      #renderPanel .control-checks {
+      #renderPanel .fast-rendering {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 4px;
         padding-bottom: 4px;
         margin-bottom: 2px;
         border-bottom: 1px solid var(--nv-border);
-      }
-
-      #renderPanel .control-checks label {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
       }
 
       #renderPanel .control-label {
@@ -133,16 +127,10 @@
       <details id="renderPanel" open>
         <summary title="Cinematic render controls; click to collapse or expand">Render</summary>
         <div id="controls" class="controls">
-          <div class="control-checks">
-            <label for="stochasticCheck" title="Trace shadows and ambient occlusion from one sample per ray per frame: faster per frame, noisier per frame, same final image">
-              <input type="checkbox" id="stochasticCheck" />
-              Fast light
-            </label>
-            <label for="deferredCheck" title="Approximate shadows and AO from up to two surface layers per ray after the march: 4-13x faster and clean from frame 1, slight lighting shift on multi-layer translucent scenes">
-              <input type="checkbox" id="deferredCheck" />
-              Deferred
-            </label>
-          </div>
+          <label class="fast-rendering" for="fastRenderingCheck" title="Render faster with approximate lighting. Uncheck for more accurate shadows in overlapping translucent tissue.">
+            <input type="checkbox" id="fastRenderingCheck" checked />
+            Fast rendering
+          </label>
         </div>
       </details>
     </main>

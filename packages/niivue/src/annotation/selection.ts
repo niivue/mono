@@ -5,6 +5,7 @@ import type {
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
+import { clipperDifference, clipperIntersection, clipperUnion } from './clipper'
 import { generateBezierFromNodes } from './shapes'
 
 export type AnnotationSelection = {
@@ -416,64 +417,107 @@ export function resizePolygons(
 
 /**
  * Carries an erased Bezier's polygons drawn from nodes `from` to new nodes:
- * each vertex moves as its nearest sample of the intact curve does, so an
- * anchor or handle edit inside the bounds still reshapes what is left. The
- * sample search runs once (per drag); the returned bend is linear in vertices.
+ * a vertex on the intact curve moves as its sampled edge does, one off it
+ * (a cut) by the inverse-square blend of every sample's move, so the map is
+ * continuous and a cut keeps its shape. Weights are found once (per drag);
+ * the returned bend is linear in them.
  */
 export function bendPolygons(
   from: readonly BezierNode[],
   polygons: PolygonWithHoles[],
 ): (to: readonly BezierNode[]) => PolygonWithHoles[] {
   const a = generateBezierFromNodes(from)[0]?.outer ?? []
-  if (!a.length) return () => polygons
-  const nearest = (p: AnnotationPoint) => {
-    let k = 0
-    let best = Number.POSITIVE_INFINITY
-    a.forEach((q, i) => {
-      const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2
-      if (d < best) [best, k] = [d, i]
-    })
-    return k
+  const n = a.length
+  if (!n) return () => polygons
+  // Each sample's edge to the next: unit direction and length.
+  const ux = new Float64Array(n)
+  const uy = new Float64Array(n)
+  const len = new Float64Array(n)
+  for (let k = 0; k < n; k++) {
+    const [p, q] = [a[k] as AnnotationPoint, a[(k + 1) % n] as AnnotationPoint]
+    len[k] = Math.hypot(q.x - p.x, q.y - p.y)
+    ux[k] = (q.x - p.x) / (len[k] || 1)
+    uy[k] = (q.y - p.y) / (len[k] || 1)
   }
-  // Clipping trims collinear samples (on its 1/100 mm grid), straightening
-  // an untouched span to its ends: put back the intact samples on each edge
-  // so the span bends as the curve does. Each vertex: [point, sample index].
-  type Pinned = [AnnotationPoint, number]
-  const refill = (ring: AnnotationPoint[]): Pinned[] =>
+  // Each vertex: its point, then sample indices and their weights.
+  type Weighed = [AnnotationPoint, number[], number[]]
+  // Within a 1/100 mm clipping grid step of a sample edge: interpolate it.
+  // Ring vertices follow the curve, so the search starts at the last match.
+  let hint = 0
+  const weigh = (p: AnnotationPoint): Weighed => {
+    for (let j = 0; j < n; j++) {
+      const k = (hint + j) % n
+      const q = a[k] as AnnotationPoint
+      const [vx, vy] = [p.x - q.x, p.y - q.y]
+      const t = vx * (ux[k] as number) + vy * (uy[k] as number)
+      const off = Math.abs(vx * (uy[k] as number) - vy * (ux[k] as number))
+      const l = len[k] as number
+      if (l && off < 0.01 && t > -0.01 && t < l + 0.01) {
+        hint = k
+        return [p, [k, (k + 1) % n], [1 - t / l, t / l]]
+      }
+    }
+    const w = a.map((q) => 1 / ((q.x - p.x) ** 2 + (q.y - p.y) ** 2))
+    const sum = w.reduce((x, y) => x + y, 0)
+    return [p, a.map((_, k) => k), w.map((x) => x / sum)]
+  }
+  // Clipping trims collinear samples, straightening an untouched span to its
+  // ends: put back the intact samples on each edge so the span bends as the
+  // curve does (clear of the ends, so a vertex's own sample is not doubled).
+  const prep = (ring: AnnotationPoint[]): Weighed[] =>
     ring.flatMap((p, i) => {
       const q = ring[(i + 1) % ring.length] as AnnotationPoint
-      const [dx, dy] = [q.x - p.x, q.y - p.y]
-      const len = Math.hypot(dx, dy)
+      const l = Math.hypot(q.x - p.x, q.y - p.y)
+      const [ex, ey] = [(q.x - p.x) / (l || 1), (q.y - p.y) / (l || 1)]
       const onEdge: [number, number][] = []
-      // Clear of the ends by a grid step: a vertex's own sample is pinned once.
-      a.forEach((s, k) => {
-        const t = ((s.x - p.x) * dx + (s.y - p.y) * dy) / len
-        const off = Math.abs((s.x - p.x) * dy - (s.y - p.y) * dx) / len
-        if (t > 0.01 && t < len - 0.01 && off < 0.01) onEdge.push([t, k])
-      })
+      for (let k = 0; k < n; k++) {
+        const s = a[k] as AnnotationPoint
+        const [vx, vy] = [s.x - p.x, s.y - p.y]
+        const t = vx * ex + vy * ey
+        if (t > 0.01 && t < l - 0.01 && Math.abs(vx * ey - vy * ex) < 0.01)
+          onEdge.push([t, k])
+      }
       onEdge.sort((u, v) => u[0] - v[0])
-      const head: Pinned = [p, nearest(p)]
       return [
-        head,
-        ...onEdge.map(([, k]): Pinned => [a[k] as AnnotationPoint, k]),
+        weigh(p),
+        ...onEdge.map(([, k]): Weighed => [a[k] as AnnotationPoint, [k], [1]]),
       ]
     })
-  const pinned = polygons.map((poly) => ({
-    outer: refill(poly.outer),
-    holes: poly.holes.map(refill),
+  const weighed = polygons.map((poly) => ({
+    outer: prep(poly.outer),
+    holes: poly.holes.map(prep),
   }))
   return (to) => {
     const b = generateBezierFromNodes(to)[0]?.outer ?? []
-    const bend = (ring: Pinned[]) =>
-      ring.map(([p, k]) => {
-        const q = a[k] as AnnotationPoint
-        const r = b[k] as AnnotationPoint
-        return { x: p.x + r.x - q.x, y: p.y + r.y - q.y }
+    const bend = (ring: Weighed[]) =>
+      ring.map(([p, ks, ws]) => {
+        let [x, y] = [p.x, p.y]
+        for (let i = 0; i < ks.length; i++) {
+          const k = ks[i] as number
+          const w = ws[i] as number
+          x += w * ((b[k] as AnnotationPoint).x - (a[k] as AnnotationPoint).x)
+          y += w * ((b[k] as AnnotationPoint).y - (a[k] as AnnotationPoint).y)
+        }
+        return { x, y }
       })
-    return pinned.map((poly) => ({
-      outer: bend(poly.outer),
-      holes: poly.holes.map(bend),
-    }))
+    // Each hole is cut from its own bent outline, one at a time: holes bent
+    // to overlap would cancel (refilling erased tissue) under one even-odd
+    // clip, and one bent past the outline would fill outside it.
+    const bent = weighed.map(({ outer, holes }) =>
+      holes.reduce(
+        (left, hole) =>
+          left.flatMap((poly) =>
+            clipperDifference(poly, { outer: bend(hole) }),
+          ),
+        [{ outer: bend(outer), holes: [] as AnnotationPoint[][] }],
+      ),
+    )
+    // A cut's straight edges (a notch, or chords across) don't follow the
+    // curve: keep only what lies inside it, as drawn. Piece by piece, as the
+    // ROI reads them: a bent ring may twist, so a union first would mix lobe
+    // windings.
+    if (bent.length < 2) return clipperIntersection(bent[0] ?? [], b)
+    return clipperUnion(bent.flatMap((piece) => clipperIntersection(piece, b)))
   }
 }
 
@@ -548,11 +592,9 @@ function _updateBezier(
       x: p.x + pos.x - a.x,
       y: p.y + pos.y - a.y,
     })
-    Object.assign(node, {
-      anchor: { ...pos },
-      in: shift(node.in),
-      out: shift(node.out),
-    })
+    node.in = shift(node.in)
+    node.out = shift(node.out)
+    node.anchor = { ...pos }
   } else {
     const [moved, other] =
       part === 1 ? (['in', 'out'] as const) : (['out', 'in'] as const)

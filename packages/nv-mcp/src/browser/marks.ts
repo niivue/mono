@@ -958,6 +958,11 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     throw new Error(
       `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,
     )
+  // NiiVue projects every shape's start and end to draw and edit it.
+  if (shape && !isText && !(isAt(shape.start) && isAt(end)))
+    throw new Error(
+      'shape needs start and end {x, y} in mm (a text note: its end).',
+    )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
   const width = shape?.width

@@ -647,6 +647,10 @@ describe('edit_annotations', () => {
     expect(bad({ slicePosition: '0.5' })).toThrow(
       'annotation needs at least id',
     )
+    // Audit 981-r3: a bezier with polygons but no bounds broke rendering.
+    expect(bad({ shape: { type: 'bezier', nodes: [] } })).toThrow(
+      'shape needs start and end',
+    )
     expect(view.addAnnotation).not.toHaveBeenCalled()
   })
 

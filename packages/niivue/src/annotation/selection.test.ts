@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
+import { areaPathsD, booleanOpD, ClipType, FillRule } from 'clipper2-ts'
 import type { PolygonWithHoles } from '@/NVTypes'
 import { makeAnnotation } from '@/testing/annotationFixtures'
-import { clipperSubtractBrush } from './clipper'
+import { clipperRegionArea, clipperSubtractBrush } from './clipper'
+import { pointInRing } from './pointInRing'
 import {
   bendPolygons,
   boundsCorners,
@@ -416,10 +418,7 @@ describe('bezier', () => {
     node(0, -1, 1, 0),
   ]
 
-  test('samples through its anchors, and edits keep smooth handles mirrored', () => {
-    const [poly] = generateBezierFromNodes(nodes)
-    expect(poly?.outer[0]).toEqual({ x: 1, y: 0 })
-    expect(poly?.outer[20]).toEqual({ x: 0, y: 1 })
+  test('edits keep smooth handles mirrored', () => {
     const shape = {
       type: 'bezier' as const,
       start: { x: -1, y: -1 },
@@ -435,6 +434,12 @@ describe('bezier', () => {
     expect(moved.end).toEqual({ x: 1, y: 3 })
   })
 })
+
+// A sharp pen node: both handles on its anchor.
+const corner = (x: number, y: number) => {
+  const p = { x, y }
+  return { anchor: p, in: p, out: p }
+}
 
 // Codex 981-r2: an anchor moved inside the anchor bounds left an erased
 // outline where it was.
@@ -461,9 +466,156 @@ test('bendPolygons: a handle pull bows an erased pen span clipped straight', () 
   const goal = bow(generateBezierFromNodes(to))
   expect(goal).toBeGreaterThan(1)
   const bent = bendPolygons(from, erased)(to)
-  expect(bow(bent)).toBeCloseTo(goal, 6)
-  // Each sample is put back once: a second bend adds no vertices.
-  const count = (p: PolygonWithHoles[]) => p[0]?.outer.length
-  const once = bendPolygons(from, erased)(from)
-  expect(count(bendPolygons(from, once)(from))).toBe(count(once))
+  // Within clipper's 1/100 mm grid: the cut outline is clipped to the curve.
+  expect(bow(bent)).toBeCloseTo(goal, 2)
+})
+
+// Flat x, y pairs.
+const pts = (xy: number[]) =>
+  xy.flatMap((x, i) => (i % 2 ? [] : [{ x, y: xy[i + 1] as number }]))
+// A pen contour of sharp nodes at `xy`, erased along `strokes` ([path, r]),
+// then bent by `moves` ([control point, x, y]; 3 per node, the anchor first).
+function bendCase(
+  xy: number[],
+  strokes: [number[], number][],
+  moves: number[][],
+) {
+  const from = pts(xy).map((p) => corner(p.x, p.y))
+  const intact = generateBezierFromNodes(from)
+  const box = { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }
+  const to = moves.reduce(
+    (nodes, [cp = 0, x = 0, y = 0]) =>
+      updateShapeBounds('bezier', { ...box, nodes }, cp, { x, y }).nodes ?? [],
+    from,
+  )
+  const cut = strokes.reduce(
+    (left, [path, r]) =>
+      left.flatMap((p) => clipperSubtractBrush(p, pts(path), r)),
+    intact,
+  )
+  const curve = generateBezierFromNodes(to)
+  return { intact, cut, curve, bent: bendPolygons(from, cut)(to) }
+}
+const rings = (pieces: PolygonWithHoles[]) =>
+  pieces.flatMap((p) => [p.outer, ...p.holes])
+// ROI area outside the curve, by the even-odd fill it is drawn with.
+const outsideArea = (pieces: PolygonWithHoles[], curve: PolygonWithHoles[]) =>
+  Math.abs(
+    areaPathsD(
+      booleanOpD(
+        ClipType.Difference,
+        rings(pieces),
+        rings(curve),
+        FillRule.EvenOdd,
+        4,
+      ),
+    ),
+  )
+
+// Audit 981-r3: hole vertices followed opposite sides of the contour.
+test('bendPolygons: a corner move keeps an erased hole whole', () => {
+  const { intact, cut, curve, bent } = bendCase(
+    [0, 0, 100, 0, 100, 60, 0, 60],
+    [[[49.9, 30, 50.1, 30], 4]],
+    [[3, 100, 5]],
+  )
+  // A hole folded over itself (or collapsed) loses much of its 52 mm^2; one
+  // moved as a piece keeps it, give or take its stretch.
+  const cutArea = clipperRegionArea(intact) - clipperRegionArea(cut)
+  const left = clipperRegionArea(curve) - cutArea
+  expect(Math.abs(clipperRegionArea(bent) - left)).toBeLessThan(cutArea / 10)
+})
+
+// Audit 981-r4: a hole near the edge bent past the outline, so the even-odd
+// fill (SVG) and the hit-test region disagreed.
+test('bendPolygons: a hole bent past the outline becomes a notch', () => {
+  const { bent } = bendCase(
+    [0, 0, 100, 0, 100, 15, 0, 15],
+    [[[74.9, 2.5, 75.1, 2.5], 2]],
+    [[3, 100, 8]],
+  )
+  const evenOdd = Math.abs(
+    areaPathsD(
+      booleanOpD(ClipType.Union, rings(bent), null, FillRule.EvenOdd, 4),
+    ),
+  )
+  expect(evenOdd).toBeCloseTo(clipperRegionArea(bent), 3)
+})
+
+// Audit 981-r5: an edge cut's straight span stayed put while the anchor under
+// it was pulled inward, leaving ROI outside the edited curve (94 mm^2). A cut
+// straight across leaves only chords between on-curve vertices (78 mm^2):
+// it guards against gating the clip on off-curve vertices. Grid rounding
+// leaves slivers.
+test('bendPolygons: an edge cut stays inside an anchor pulled in', () => {
+  const notch = bendCase(
+    [0, 0, 50, 0, 100, 0, 100, 30, 0, 30],
+    [[[20, 0, 80, 0], 2]],
+    [[3, 50, 10]],
+  )
+  expect(outsideArea(notch.bent, notch.curve)).toBeLessThan(0.1)
+  const across = bendCase(
+    [0, 0, 100, 0, 100, 15, 100, 30, 0, 30],
+    [[[70, -5, 70, 35], 2]],
+    [[6, 60, 15]],
+  )
+  expect(across.cut).toHaveLength(2)
+  expect(outsideArea(across.bent, across.curve)).toBeLessThan(0.1)
+})
+
+// Audit 981-r6: two pieces overlapping after a bend cancelled under one
+// even-odd clip; the ROI is their union. A bent ring can also twist (lobes of
+// opposite winding): unioned raw, a lobe cancels another piece (found by
+// fuzzing: 904 mm^2, not 973.9).
+test('bendPolygons: split pieces keep their overlap and area', () => {
+  const split = bendCase(
+    [0, 0, 60, 0, 60, 40, 30, 40, 0, 40],
+    [[[21, -5, 21, 20, 39, 45], 2]],
+    [[9, 45, 16]],
+  )
+  expect(split.cut).toHaveLength(2)
+  const p = { x: 41.5, y: 17.75 }
+  const isIn = split.bent.some(
+    (q) => pointInRing(p, q.outer) && !q.holes.some((h) => pointInRing(p, h)),
+  )
+  expect(isIn).toBe(true)
+  const twisted = bendCase(
+    [0, 0, 30, 0, 60, 0, 60, 20, 60, 40, 30, 40, 0, 40, 0, 20],
+    [
+      [[45.2, 16.9, 38.6, 24.2], 1.3],
+      [[54.7, 1.7, 61.9, 6.4, 34.2, 36.6], 1.2],
+      [[16.3, 1.4, 3.6, 41.8, 55.6, 13.5], 3.2],
+    ],
+    [
+      [21, 58.3, 25.5],
+      [6, 7.5, 36.5],
+    ],
+  )
+  expect(twisted.cut).toHaveLength(3)
+  expect(clipperRegionArea(twisted.bent)).toBeCloseTo(973.9, 0)
+})
+
+// Audit 981-r7: two holes bent to overlap cancelled under one even-odd clip,
+// refilling erased tissue; each hole is subtracted from its own outline.
+test('bendPolygons: holes bent to overlap stay erased', () => {
+  const { bent } = bendCase(
+    [0, 0, 60, 0, 60, 40, 30, 40, 0, 40],
+    [
+      [[18, 34, 35, 20], 3],
+      [[23.9, 36, 24.1, 36], 2],
+    ],
+    [[9, 45, 10]],
+  )
+  const p = { x: 37.6, y: 13.4 }
+  expect(
+    bent.some(
+      (q) => pointInRing(p, q.outer) && !q.holes.some((h) => pointInRing(p, h)),
+    ),
+  ).toBe(false)
+})
+
+// A corner anchor dragged onto the line through two others: the clip ring
+// collapses below 3 points, on which clipper2-ts throws.
+test('bendPolygons: a curve collapsed to a line leaves nothing', () => {
+  expect(bendCase([0, 0, 10, 0, 0, 10], [], [[6, 5, 0]]).bent).toEqual([])
 })

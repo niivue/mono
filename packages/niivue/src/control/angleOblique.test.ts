@@ -528,20 +528,20 @@ function tile(nv: NiiVue, tilt = false) {
   ]
 }
 // Press at world `a`, drag to `b`, release (screen from the x, y mm).
+// A pointer event at `p` (mm); `point` is what the stubbed pick returns.
+function at(p: number[], button = 0) {
+  point = p
+  return makePointerEvent({
+    button,
+    buttons: button ? 2 : 1,
+    clientX: 100 + (p[0] as number),
+    clientY: 100 - (p[1] as number),
+  })
+}
 function drag(nv: NiiVue, a: number[], b: number[], button = 0, release = b) {
-  const at = (p: number[]) =>
-    makePointerEvent({
-      button,
-      buttons: button ? 2 : 1,
-      clientX: 100 + (p[0] as number),
-      clientY: 100 - (p[1] as number),
-    })
-  point = a
-  nv._eventListeners.pointerdown?.(at(a))
-  point = b
-  nv._eventListeners.pointermove?.(at(b))
-  point = release
-  nv._eventListeners.pointerup?.(at(release))
+  nv._eventListeners.pointerdown?.(at(a, button))
+  nv._eventListeners.pointermove?.(at(b, button))
+  nv._eventListeners.pointerup?.(at(release, button))
 }
 function grabMode(nv: NiiVue) {
   nv.model._annotationSelection = null
@@ -839,6 +839,20 @@ function rect(id: string, min: number, max: number) {
     shape: { type: 'rectangle', start: a, end: b },
   } as never
 }
+// Audit 981-r3: Clear mid eraser stroke left its preview drawn until release.
+test('clearAnnotations ends an eraser stroke under way', () =>
+  withStubs(() => {
+    const nv = controller('freehand')
+    nv.model.annotations = [rect('old', 5, 9)]
+    nv.model.annotation.isErasing = true
+    nv.model.annotation.brushRadius = 2
+    nv._eventListeners.pointerdown?.(at([4, 7, 0]))
+    nv._eventListeners.pointermove?.(at([6, 7, 0]))
+    expect(nv.model._annotationErasePreview).not.toBeNull()
+    nv.clearAnnotations()
+    expect(nv.isDragging).toBe(false)
+    expect(nv.model._annotationErasePreview).toBeNull()
+  }))
 function withPressMode(
   mode: AnnotationPressMode,
   run: (nv: NiiVue) => void,

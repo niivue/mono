@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { testMetrics } from './testHelpers'
+import { HI_METRICS, testMetrics } from './testHelpers'
 import {
   buildToolPalette,
   glyphOn,
@@ -162,23 +162,20 @@ describe('tool palette', () => {
     expect(action?.y).toBe(100 + 2 * STYLE.rowHeight + reach)
   })
 
-  it('splits swatches too many for a narrow pane into rows', () => {
-    const colors = Array.from({ length: 7 }, (_, n) => ({
-      id: `c${n}`,
-      label: `c${n}`,
-      color: [1, 0, 0, 1] as const,
-    }))
-    const layout = layoutToolPalette(
-      { ...SPEC, colors },
-      0,
-      0,
-      160,
-      STYLE,
-      METRICS,
-    )
-    expect(layout.width).toBeLessThanOrEqual(160)
-    for (const item of layout.items)
-      expect(item.x + item.width).toBeLessThanOrEqual(160)
+  it('keeps a mixed-width section on one row when it fits', () => {
+    const spec: ToolPaletteSpec = {
+      x: 0,
+      y: 0,
+      actions: [
+        { id: 'undo', label: 'Undo', icon: 'undo' },
+        { id: 'shapes', label: 'HHHHHHHH' },
+      ],
+      tools: [],
+      tool: '',
+    }
+    const one = layoutToolPalette(spec, 0, 0, 1e9, STYLE, HI_METRICS)
+    const fit = layoutToolPalette(spec, 0, 0, one.width, STYLE, HI_METRICS)
+    expect(fit.height).toBe(STYLE.rowHeight)
   })
 
   it('picks a key glyph that stands out on any ink', () => {

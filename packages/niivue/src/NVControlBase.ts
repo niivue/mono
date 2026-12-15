@@ -3312,8 +3312,9 @@ export default class NiiVue extends EventTarget {
   }
 
   clearAnnotations(): void {
-    // A half-placed contour would otherwise carry its points into the next one.
-    this._abandonAnnotationInProgress()
+    // A half-placed contour or held stroke (an eraser's preview) belongs to
+    // the cleared annotations.
+    this._abandonForNewScene()
     const removed = this.model.annotations.map((a) => a.id)
     this.model.annotations.length = 0
     this._annotationUndoStack.clear()

@@ -280,6 +280,7 @@ export function layoutToolPalette(
   }))
   // A section too wide for one row splits into even rows.
   const split = (parts: Part[]): Part[][] => {
+    if (rowWidth([parts]) <= maxWidth) return [parts]
     const slot = Math.max(...parts.map((part) => part.width))
     const perRow = Math.max(
       1,
@@ -287,7 +288,7 @@ export function layoutToolPalette(
         (maxWidth - 2 * style.padding + style.gap) / (slot + style.gap),
       ),
     )
-    const count = Math.max(1, Math.ceil(parts.length / perRow))
+    const count = Math.ceil(parts.length / perRow)
     const chunk = Math.ceil(parts.length / count)
     return Array.from({ length: count }, (_, r) =>
       parts.slice(r * chunk, (r + 1) * chunk),
@@ -299,24 +300,21 @@ export function layoutToolPalette(
   const sectionChunks = sections.flatMap((section) =>
     section.length ? split(section) : [],
   )
-  // Whole sections wrap: one that doesn't fit starts the next row. Tools stay
-  // on the first row, since they stand up over the row above: tools that don't
-  // fit beside the actions take the first row alone, the actions below them.
-  const rows: Part[][][] = [[]]
+  // Whole sections wrap: one that doesn't fit starts the next row. Tools
+  // stand up over the row above, so they share only an unwrapped first row:
+  // otherwise they take a row of their own on top.
+  const rows: Part[][][] = []
   for (const section of sectionChunks) {
-    const row = rows[rows.length - 1]
-    const isTool = section[0].kind === 'tool'
-    // Below a wrapped row, standing tools would cover the row above.
-    if (isTool && rows.length > 1) rows.unshift([section])
-    else if (!row.length || rowWidth([...row, section]) <= maxWidth)
-      row.push(section)
-    else if (isTool) rows.unshift([section])
+    const row = rows.at(-1)
+    const fits = !!row && rowWidth([...row, section]) <= maxWidth
+    if (section[0].kind === 'tool') {
+      if (rows.length === 1 && fits) row?.push(section)
+      else rows.unshift([section])
+    } else if (fits) row?.push(section)
     else rows.push([section])
   }
-  if (toolChunks.length > 1) {
-    if (!rows[0].length) rows.pop()
-    rows.unshift(...toolChunks.map((chunk) => [chunk]))
-  }
+  if (toolChunks.length > 1) rows.unshift(...toolChunks.map((c) => [c]))
+  if (!rows.length) rows.push([])
   const width = Math.max(...rows.map(rowWidth))
   let rowTop = y
 

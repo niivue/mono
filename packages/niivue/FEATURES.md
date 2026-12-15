@@ -387,8 +387,8 @@ auto-download path on iOS.
 | Feature | Kind | Notes |
 |---|---|---|
 | `createExtensionContext()` | Method | Returns `NVExtensionContext` |
-| `context.backgroundVolume` | Prop (getter) | `{img, hdr, dims, voxelSizeMM, calMin, calMax, robustMin/Max, globalMin/Max, imgRAS}` |
-| `context.drawing` | Prop (getter) | `{bitmap, dims, voxelSizeMM, update, refresh, acquireSharedBuffer}` |
+| `context.backgroundVolume` | Prop (getter) | `{img, hdr, dims, voxelSizeMM, calMin, calMax, robustMin/Max, globalMin/Max, imgRAS, imgRASRegion}` |
+| `context.drawing` | Prop (getter) | `{bitmap, dims, voxelSizeMM, update, updateRegion, pushUndo, refresh, acquireSharedBuffer}` |
 | `context.volumes` | Prop (getter) | `readonly NVImage[]` |
 | `context.on(type, listener)` / `.off(…)` | Method | Supports all `NVEventMap` + slice pointer events |
 | `slicePointerMove` / `slicePointerUp` / `slicePointerLeave` | Event | `SlicePointerEvent` with `voxel`, `mm`, `sliceType`, `canvasX/Y`, `pointerEvent` |
@@ -446,7 +446,7 @@ From the package root (`@niivue/niivue`):
   `*Detail` type.
 - **Extension API:** `NVExtensionContext`, `BackgroundVolumeAccess`,
   `DrawingAccess`, `DrawingDims`, `NVExtensionEventMap`, `SharedBufferHandle`,
-  `SlicePointerEvent`.
+  `SlicePointerEvent`, `VoxelBox`.
 - **Volume transforms:** `OptionField`, `ResultDefaults`, `TransformInfo`,
   `TransformOptions`, `VolumeTransform`.
 - **Utilities:** `getImageDataRAS`, `getVoxelValue`, `NVWorker`.

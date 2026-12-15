@@ -1,5 +1,6 @@
 import { buildLine, type LineData } from '@niivue/uikit'
 import { mat4, type vec3 } from 'gl-matrix'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { deg2rad } from '@/math/NVTransforms'
@@ -165,6 +166,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): boolean
 }
 
@@ -1456,6 +1458,7 @@ export abstract class NVViewBase<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): void {
     const dev = this._getDevice()
     if (!dev) return
@@ -1466,6 +1469,7 @@ export abstract class NVViewBase<
       dims,
       plan,
       dirtyChunks,
+      dirtyBox,
     )
     this._afterDrawingChange(dev, needsRebind)
   }

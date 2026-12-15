@@ -11,6 +11,11 @@
  * a local copy in sync.
  */
 
+import {
+  assertVoxelBoxInGrid,
+  type VoxelBox,
+  voxelBoxSize,
+} from '@/drawing/voxelBox'
 import * as NVTransforms from '@/math/NVTransforms'
 import type NiiVue from '@/NVControlBase'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
@@ -18,7 +23,11 @@ import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { buildDerivedScalarVolume } from '@/volume/mrsi'
 import { nii2volume } from '@/volume/NVVolume'
 import type { TransformOptions, VolumeTransform } from '@/volume/transforms'
-import { getImageDataRAS, voxelSizeMM } from '@/volume/utils'
+import {
+  getImageDataRAS,
+  getImageDataRASRegion,
+  voxelSizeMM,
+} from '@/volume/utils'
 import type {
   BackgroundVolumeAccess,
   DrawingAccess,
@@ -118,31 +127,64 @@ export class NVExtensionContext {
         self._cachedImgRASVersion = version
         return data
       },
+      imgRASRegion(box: VoxelBox): Float32Array | null {
+        return getImageDataRASRegion(vol, box)
+      },
     }
   }
 
   get drawing(): DrawingAccess | null {
     const drawVol = this.nv.drawingVolume
     if (!drawVol?.img) return null
-    const bg = this.backgroundVolume
-    if (!bg) return null
+    if (!this.backgroundVolume) return null
     const nv = this.nv
     const self = this
+    // The drawing's own grid: a replaced background may differ from it.
+    const d = drawVol.dimsRAS as number[]
+    const drawDims: DrawingDims = { dimX: d[1], dimY: d[2], dimZ: d[3] }
     return {
       get bitmap(): Uint8Array {
         return drawVol.img as Uint8Array
       },
       get dims(): DrawingDims {
-        return bg.dims
+        return drawDims
       },
       get voxelSizeMM(): [number, number, number] {
-        return bg.voxelSizeMM
+        return voxelSizeMM(drawVol) ?? [1, 1, 1]
       },
 
       update(bitmap: Uint8Array): void {
         ;(drawVol.img as Uint8Array).set(bitmap)
         nv.refreshDrawing()
         nv._emitDrawingChanged('update')
+      },
+
+      updateRegion(box: VoxelBox, voxels: Uint8Array): void {
+        const { dimX, dimY, dimZ } = drawDims
+        assertVoxelBoxInGrid(box, [dimX, dimY, dimZ])
+        const [sx, sy, sz] = voxelBoxSize(box)
+        if (voxels.length !== sx * sy * sz) {
+          throw new RangeError(
+            `updateRegion: ${voxels.length} voxels for a ${sx}x${sy}x${sz} box`,
+          )
+        }
+        const img = drawVol.img as Uint8Array
+        // A view of the drawing itself would be overwritten as it is read.
+        if (voxels.buffer === img.buffer) voxels = voxels.slice()
+        for (let z = 0; z < sz; z++) {
+          for (let y = 0; y < sy; y++) {
+            const src = (z * sy + y) * sx
+            const dst =
+              box.min[0] + dimX * (box.min[1] + y + dimY * (box.min[2] + z))
+            img.set(voxels.subarray(src, src + sx), dst)
+          }
+        }
+        // As a pen stroke: only the box is converted, uploaded and reported.
+        // The box is in the drawing's grid, checked above.
+        nv._markDrawDirtyVoxel(box.min[0], box.min[1], box.min[2])
+        nv._markDrawDirtyVoxel(box.max[0], box.max[1], box.max[2])
+        nv.refreshDrawing()
+        nv._emitDrawingChanged('update', true)
       },
 
       pushUndo(): void {
@@ -154,8 +196,7 @@ export class NVExtensionContext {
       },
 
       acquireSharedBuffer(): SharedBufferHandle {
-        const dims = bg.dims
-        const nVox = dims.dimX * dims.dimY * dims.dimZ
+        const nVox = drawDims.dimX * drawDims.dimY * drawDims.dimZ
         const sab = new SharedArrayBuffer(nVox)
         const view = new Uint8Array(sab)
         // Copy current bitmap into the shared buffer

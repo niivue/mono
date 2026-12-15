@@ -89,6 +89,25 @@ const glDrawingBackend: DrawingTextureBackend<
     )
     gl.bindTexture(gl.TEXTURE_3D, null)
   },
+  writeBox(gl, tex, box) {
+    const [ox, oy, oz] = box.origin
+    const [sx, sy, sz] = box.size
+    gl.bindTexture(gl.TEXTURE_3D, tex)
+    gl.texSubImage3D(
+      gl.TEXTURE_3D,
+      0,
+      ox,
+      oy,
+      oz,
+      sx,
+      sy,
+      sz,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      box.bytes,
+    )
+    gl.bindTexture(gl.TEXTURE_3D, null)
+  },
   destroy(gl, tex) {
     gl?.deleteTexture(tex)
   },

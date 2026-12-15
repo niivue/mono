@@ -1,4 +1,5 @@
 import { ByteLru } from '@/byteLru'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVShapes from '@/mesh/NVShapes'
@@ -1274,9 +1275,17 @@ export abstract class VolumeRendererBase<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): boolean {
     if (!this.isReady) return false
-    const changed = this.drawingStore.update(ctx, rgba, dims, plan, dirtyChunks)
+    const changed = this.drawingStore.update(
+      ctx,
+      rgba,
+      dims,
+      plan,
+      dirtyChunks,
+      dirtyBox,
+    )
     if (changed) this._invalidateBindGroupCache()
     return changed
   }

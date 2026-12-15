@@ -53,6 +53,7 @@ export type {
   NVExtensionEventMap,
   SharedBufferHandle,
   SlicePointerEvent,
+  VoxelBox,
 } from './extension/types'
 // Logger
 export type { LogLevel } from './logger'

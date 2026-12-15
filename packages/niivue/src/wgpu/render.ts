@@ -82,6 +82,15 @@ const wgpuDrawingBackend: DrawingTextureBackend<GPUDevice, GPUTexture> = {
       [width, height, depth],
     )
   },
+  writeBox(device, tex, box) {
+    const [sx, sy] = box.size
+    device.queue.writeTexture(
+      { texture: tex, origin: box.origin },
+      box.bytes as Uint8Array<ArrayBuffer>,
+      { bytesPerRow: sx * 4, rowsPerImage: sy },
+      box.size,
+    )
+  },
   destroy(_device, tex) {
     tex.destroy()
   },

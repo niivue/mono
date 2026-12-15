@@ -20,6 +20,12 @@ import type {
   MagicWandResult,
   ThresholdMode,
 } from './processing/magicWand'
+import {
+  boxDims,
+  cropBox,
+  magicWandBox,
+  type VoxelBox,
+} from './processing/region'
 // @ts-expect-error — Vite worker import with inline bundling
 import DrawingWorker from './worker?worker&inline'
 
@@ -31,6 +37,7 @@ export type {
   MagicWandResult,
   SliceType,
   ThresholdMode,
+  VoxelBox,
 }
 
 /** Convert any ArrayLike<number> to Float32Array, returning the input if already Float32. */
@@ -194,6 +201,88 @@ export async function magicWand(
   )
 
   return { bitmap: new Uint8Array(res.drawBitmap), result: res.result }
+}
+
+/** What {@link magicWandRegion} resolves with. */
+export interface MagicWandRegion {
+  /** The part of the volume the wand could reach (inclusive RAS voxels). */
+  box: VoxelBox
+  /** The drawing inside `box` after the fill, x fastest. */
+  voxels: Uint8Array
+  /** The drawing inside `box` before the fill: write it back to undo a preview. */
+  before: Uint8Array
+  /** Filled voxel count, thresholds used, seed intensity. */
+  result: MagicWandResult
+}
+
+/**
+ * {@link magicWand} on only the part of the volume the wand can reach: the
+ * box `maxDistanceMM` around the seed, one voxel thick when `is2D`. It paints
+ * the same voxels, but copies only the box to the worker and back, so its
+ * cost follows the reach of the wand rather than the size of the volume
+ * (with no maximum distance and `is2D` off the box is the whole volume).
+ * Nothing is written to `drawBitmap`: put `voxels` into the drawing with
+ * `ctx.drawing.updateRegion(box, voxels)`. The drawing and the image are read
+ * before the call returns its promise, so changing them afterwards does not
+ * change the result.
+ *
+ * @param seed        - `[x, y, z]` RAS-voxel coordinate of the seed.
+ * @param drawBitmap  - Drawing bitmap in RAS voxel order (read only).
+ * @param dims        - Volume dimensions in RAS space.
+ * @param image       - Background intensities in RAS voxel order
+ *                      (`ctx.backgroundVolume.imgRAS`), or a function that
+ *                      returns them for a box, such as
+ *                      `(box) => ctx.backgroundVolume.imgRASRegion(box)`,
+ *                      which spares a large volume a whole Float32 copy.
+ * @param options     - See {@link MagicWandOptions}.
+ * @param voxelSizeMM - Voxel size in mm `[sx, sy, sz]`, for `maxDistanceMM`.
+ * @returns The box and its voxels, or null when the seed is outside the
+ *          volume or `image` has no data.
+ */
+export async function magicWandRegion(
+  seed: [number, number, number],
+  drawBitmap: Uint8Array,
+  dims: DrawingDims,
+  image: ArrayLike<number> | ((box: VoxelBox) => Float32Array | null),
+  options?: MagicWandOptions,
+  voxelSizeMM?: [number, number, number],
+): Promise<MagicWandRegion | null> {
+  const box = magicWandBox(seed, dims, options, voxelSizeMM)
+  if (!box) return null
+  const regionDims = boxDims(box)
+  const nVox = regionDims.dimX * regionDims.dimY * regionDims.dimZ
+  const before = cropBox(drawBitmap, dims, box, new Uint8Array(nVox))
+  const imageRegion =
+    typeof image === 'function'
+      ? image(box)?.slice()
+      : cropBox(image, dims, box, new Float32Array(nVox))
+  if (!imageRegion) return null
+  const bitmapBuf = before.slice().buffer
+  const imgBuf = imageRegion.buffer as ArrayBuffer
+
+  const res = await getBridge().execute<{
+    drawBitmap: ArrayBuffer
+    result: MagicWandResult
+  }>(
+    {
+      name: 'magicWand',
+      seed: [seed[0] - box.min[0], seed[1] - box.min[1], seed[2] - box.min[2]],
+      drawBitmap: bitmapBuf,
+      dims: regionDims,
+      imageData: imgBuf,
+      options: options ?? {},
+      rasMap: null,
+      voxelSizeMM: voxelSizeMM ?? null,
+    },
+    [bitmapBuf, imgBuf],
+  )
+
+  return {
+    box,
+    voxels: new Uint8Array(res.drawBitmap),
+    before,
+    result: res.result,
+  }
 }
 
 /**

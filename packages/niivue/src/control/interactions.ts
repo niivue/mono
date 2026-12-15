@@ -2734,9 +2734,8 @@ export function initInteraction(ctrl: NiiVue): void {
           if (ctrl.drawPenAutoClose && ctrl._drawPenFillPts.length > 2) {
             penLineTo(ctrl, vol, ctrl._drawPenFillPts[0])
           }
+          let isFilled = false
           if (ctrl.drawPenFilled && ctrl._drawPenFillPts.length > 2) {
-            const currentUndo =
-              ctrl.drawUndoBitmaps[ctrl.currentDrawUndoBitmap] ?? null
             const fillResult = drawPenFilled({
               penFillPts: ctrl._drawPenFillPts,
               penAxCorSag: ctrl._drawPenAxCorSag,
@@ -2744,9 +2743,11 @@ export function initInteraction(ctrl: NiiVue): void {
               dims: vol.dimsRAS,
               penValue: ctrl.model.draw.penValue,
               fillOverwrites: ctrl.model.draw.isFillOverwriting,
-              currentUndoBitmap: currentUndo,
+              // Merged below from only the bricks the stroke touched.
+              currentUndoBitmap: null,
             })
             if (fillResult.success) {
+              isFilled = true
               ;(ctrl.model.drawingVolume as NVImage).img = fillResult.drawBitmap
             }
           }
@@ -2754,6 +2755,9 @@ export function initInteraction(ctrl: NiiVue): void {
           for (const p of ctrl._drawPenFillPts) {
             ctrl.markDrawDirty(p[0], p[1], p[2], penSize)
           }
+          // After marking: the fill lies inside the points' box.
+          if (isFilled && !ctrl.model.draw.isFillOverwriting)
+            ctrl._mergeDrawUndoLabels()
           ctrl.refreshDrawing()
         }
         ctrl._drawPenLocation = [NaN, NaN, NaN]

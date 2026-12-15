@@ -1,5 +1,10 @@
+import type { VoxelBox } from '@/drawing/voxelBox'
 import type { ChunkPlan } from '@/volume/chunking'
-import { drawingChunkUploads } from './NVDrawingTexture'
+import {
+  type DrawingBoxUpload,
+  drawingBoxUpload,
+  drawingChunkUploads,
+} from './NVDrawingTexture'
 
 export interface DrawingTextureBackend<TDev, TTex> {
   create(
@@ -17,6 +22,8 @@ export interface DrawingTextureBackend<TDev, TTex> {
     height: number,
     depth: number,
   ): void
+  /** Overwrite one box of `tex`, leaving the rest of it as it is. */
+  writeBox(dev: TDev, tex: TTex, box: DrawingBoxUpload): void
   destroy(dev: TDev | null, tex: TTex): void
 }
 
@@ -36,7 +43,9 @@ export class DrawingTextureStore<TDev, TTex> {
   /**
    * Upload full-volume or chunked drawing RGBA bytes. Returns true when any
    * texture handle was created, replaced, or destroyed (so bind groups must
-   * rebuild).
+   * rebuild). `dirtyBox` (a pen stroke, in voxels, inside `dims`) says the
+   * rest of `rgba` is unchanged since the last upload: a single texture of
+   * the same size then re-uploads only that box.
    */
   update(
     dev: TDev,
@@ -44,6 +53,7 @@ export class DrawingTextureStore<TDev, TTex> {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): boolean {
     if (plan) return this._updateChunks(dev, rgba, dims, plan, dirtyChunks)
     let changed = this._destroyChunks(dev)
@@ -54,7 +64,15 @@ export class DrawingTextureStore<TDev, TTex> {
       this._dims[1] === h &&
       this._dims[2] === d
     if (this.texture && sameDims) {
-      this._backend.write(dev, this.texture, rgba, w, h, d)
+      if (dirtyBox) {
+        this._backend.writeBox(
+          dev,
+          this.texture,
+          drawingBoxUpload(rgba, dims, dirtyBox),
+        )
+      } else {
+        this._backend.write(dev, this.texture, rgba, w, h, d)
+      }
       return changed
     }
     if (this.texture) this._backend.destroy(dev, this.texture)

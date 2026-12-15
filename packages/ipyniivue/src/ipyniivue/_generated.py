@@ -1034,7 +1034,9 @@ and its volumes alive."""
         before each edit; call it yourself before an edit made through the
         extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
         slice interpolation, ...) so that edit is undoable too. Push once per
-        committed edit, not per hover preview. No-op without a drawing.
+        committed edit, not per hover preview. No-op without a drawing. Write
+        the bitmap directly only with a `refreshDrawing()` before the next
+        snapshot: only voxels refreshed or marked dirty are re-encoded.
         """
         self.send({"cmd": "drawAddUndoBitmap", "args": []})
 

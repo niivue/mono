@@ -29,22 +29,25 @@ export function reportStrokeFrames(
 ): void {
   let intervals: number[] | null = null
   let last = -1
+  let frame = 0
   const tick = (now: number) => {
     if (!intervals) return
     // The first frame may have begun before the stroke did.
     if (last >= 0) intervals.push(now - last)
     last = now
-    requestAnimationFrame(tick)
+    frame = requestAnimationFrame(tick)
   }
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !isDrawing()) return
     intervals = []
     last = -1
-    requestAnimationFrame(tick)
+    frame = requestAnimationFrame(tick)
   })
   const end = () => {
     const done = intervals
     intervals = null
+    // A stroke starting before this callback ran would inherit its chain.
+    cancelAnimationFrame(frame)
     if (!done?.length) return
     report(
       `Stroke: ${done.length} frames, median ${median(done).toFixed(0)} ms, ` +

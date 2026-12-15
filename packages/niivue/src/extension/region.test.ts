@@ -91,3 +91,16 @@ test('imgRASRegion rejects a box off the volume', async () => {
     RangeError,
   )
 })
+
+test('updateRegion copies rows within the drawing without reading its own writes', async () => {
+  const { dr } = await context('hippo.nii.gz')
+  const { dimX } = dr.dims
+  dr.bitmap.fill(1, 0, dimX)
+  dr.bitmap.fill(2, dimX, 2 * dimX)
+  // Rows 0..1 moved down one: the first row written is the second one read.
+  dr.updateRegion(
+    { min: [0, 1, 0], max: [dimX - 1, 2, 0] },
+    dr.bitmap.subarray(0, 2 * dimX),
+  )
+  expect([dr.bitmap[dimX], dr.bitmap[2 * dimX]]).toEqual([1, 2])
+})

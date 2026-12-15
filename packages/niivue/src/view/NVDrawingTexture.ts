@@ -115,6 +115,9 @@ export function drawingBoxUpload(
     box.max[1] - box.min[1] + 1,
     box.max[2] - box.min[2] + 1,
   ]
+  // The whole grid is already contiguous: no copy.
+  if (size[0] === dims[0] && size[1] === dims[1] && size[2] === dims[2])
+    return { origin, size, bytes: rgba }
   const bytes = extractChunkBytes(
     rgba,
     [dims[0], dims[1], dims[2]],

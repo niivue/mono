@@ -140,12 +140,15 @@ export class NVExtensionContext {
     if (!bg) return null
     const nv = this.nv
     const self = this
+    // The drawing's own grid: a replaced background may differ from it.
+    const d = drawVol.dimsRAS as number[]
+    const drawDims: DrawingDims = { dimX: d[1], dimY: d[2], dimZ: d[3] }
     return {
       get bitmap(): Uint8Array {
         return drawVol.img as Uint8Array
       },
       get dims(): DrawingDims {
-        return bg.dims
+        return drawDims
       },
       get voxelSizeMM(): [number, number, number] {
         return bg.voxelSizeMM
@@ -158,7 +161,7 @@ export class NVExtensionContext {
       },
 
       updateRegion(box: VoxelBox, voxels: Uint8Array): void {
-        const { dimX, dimY, dimZ } = bg.dims
+        const { dimX, dimY, dimZ } = drawDims
         assertVoxelBoxInGrid(box, [dimX, dimY, dimZ])
         const [sx, sy, sz] = voxelBoxSize(box)
         if (voxels.length !== sx * sy * sz) {
@@ -167,6 +170,8 @@ export class NVExtensionContext {
           )
         }
         const img = drawVol.img as Uint8Array
+        // A view of the drawing itself would be overwritten as it is read.
+        if (voxels.buffer === img.buffer) voxels = voxels.slice()
         for (let z = 0; z < sz; z++) {
           for (let y = 0; y < sy; y++) {
             const src = (z * sy + y) * sx
@@ -191,8 +196,7 @@ export class NVExtensionContext {
       },
 
       acquireSharedBuffer(): SharedBufferHandle {
-        const dims = bg.dims
-        const nVox = dims.dimX * dims.dimY * dims.dimZ
+        const nVox = drawDims.dimX * drawDims.dimY * drawDims.dimZ
         const sab = new SharedArrayBuffer(nVox)
         const view = new Uint8Array(sab)
         // Copy current bitmap into the shared buffer

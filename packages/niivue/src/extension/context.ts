@@ -180,8 +180,9 @@ export class NVExtensionContext {
           }
         }
         // As a pen stroke: only the box is converted, uploaded and reported.
-        nv.markDrawDirty(box.min[0], box.min[1], box.min[2])
-        nv.markDrawDirty(box.max[0], box.max[1], box.max[2])
+        // The box is in the drawing's grid, checked above.
+        nv._markDrawDirtyVoxel(box.min[0], box.min[1], box.min[2])
+        nv._markDrawDirtyVoxel(box.max[0], box.max[1], box.max[2])
         nv.refreshDrawing()
         nv._emitDrawingChanged('update', true)
       },

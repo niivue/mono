@@ -115,6 +115,10 @@ test('updateRegion addresses the drawing, not a reshaped background', async () =
   expect([...dr.voxelSizeMM]).toEqual(
     (nv.drawingVolume?.pixDimsRAS as number[]).slice(1, 4),
   )
+  const details: DrawingChangedDetail[] = []
+  nv.addEventListener('drawingChanged', (e) => details.push(e.detail))
   dr.updateRegion({ min: [0, 1, 0], max: [0, 1, 0] }, new Uint8Array([7]))
   expect(dr.bitmap[d[1]]).toBe(7)
+  // Still bounded: the box is in the drawing's grid.
+  expect(details[0].box).toEqual({ min: [0, 1, 0], max: [0, 1, 0] })
 })

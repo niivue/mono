@@ -105,12 +105,8 @@ function server(
     if (start >= bytes.length) return new Response(null, { status: 416 })
     const end =
       Math.min(bytes.length, Number(m[2]) + 1, start + cap) - state.trim
-    // Only a capped server states Content-Range; else it is hidden cross-origin.
-    const headers: HeadersInit =
-      cap < Number.POSITIVE_INFINITY
-        ? { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` }
-        : {}
-    return new Response(bytes.slice(start, end), { status: 206, headers })
+    // No Content-Range: hidden from a page on another origin.
+    return new Response(bytes.slice(start, end), { status: 206 })
   }
   return { fetch, ranges, state }
 }

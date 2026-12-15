@@ -147,6 +147,7 @@ import type {
   AnnotationStyle,
   AnnotationTool,
   BackendType,
+  BezierNode,
   CanvasViewport,
   CinematicOptions,
   ColorMap,
@@ -174,6 +175,7 @@ import type {
   NVTractOptions,
   OrientationTextPosition,
   PlaneOutline,
+  PolygonWithHoles,
   RenderDragMode,
   Rotation2D,
   RulerLabelStyle,
@@ -853,6 +855,10 @@ export default class NiiVue extends EventTarget {
   _annotationPolySliceType = 0
   _annotationPolySlicePosition = 0
   _annotationPolyAnchorMM: [number, number, number] = [0, 0, 0]
+  /** A bezier contour's out handles, one per placed anchor (slice-2D). */
+  _bezierHandles: AnnotationPoint[] = []
+  /** The press that placed the last bezier anchor is pulling its handle. */
+  _isBezierPull = false
   // Live-wire (intelligent scissors) state: the current slice's cost grid, the
   // Dijkstra predecessor field from the last committed seed, and that seed in
   // grid pixels. Rebuilt when a contour starts / each seed is committed.
@@ -889,6 +895,8 @@ export default class NiiVue extends EventTarget {
     toMM?: [number, number, number]
     /** clearAnnotationHistory ran mid-drag: the release records no step. */
     isHistoryCleared?: boolean
+    /** An erased bezier's polygons bent to new nodes (built on the first move). */
+    bend?: (to: readonly BezierNode[]) => PolygonWithHoles[]
   } | null = null
   // Sync/broadcast state
   private _syncTargets: NiiVue[] = []
@@ -3099,6 +3107,8 @@ export default class NiiVue extends EventTarget {
     // A resize or move would write into the old annotation: put it back.
     this._revertEditDrag()
     this._annotationPolyPoints = null
+    this._bezierHandles = []
+    this._isBezierPull = false
     this.model._annotationPreview = null
     this._livewireSlice = null
     this._livewireField = null
@@ -3138,6 +3148,7 @@ export default class NiiVue extends EventTarget {
       this._annotationShapeStart !== null ||
       this._annotationBrushPath.length > 0 ||
       this._annotation3DActive ||
+      this._isBezierPull ||
       this._editDrag !== null
     )
   }
@@ -3340,6 +3351,9 @@ export default class NiiVue extends EventTarget {
   }
 
   clearAnnotations(): void {
+    // A half-placed contour or held stroke (an eraser's preview) belongs to
+    // the cleared annotations.
+    this._abandonForNewScene()
     const removed = this.model.annotations.map((a) => a.id)
     this.model.annotations.length = 0
     this._annotationUndoStack.clear()

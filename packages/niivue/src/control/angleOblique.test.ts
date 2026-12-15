@@ -528,19 +528,20 @@ function tile(nv: NiiVue, tilt = false) {
   ]
 }
 // Press at world `a`, drag to `b`, release (screen from the x, y mm).
-function drag(nv: NiiVue, a: number[], b: number[], button = 0) {
-  const at = (p: number[]) =>
-    makePointerEvent({
-      button,
-      buttons: button ? 2 : 1,
-      clientX: 100 + (p[0] as number),
-      clientY: 100 - (p[1] as number),
-    })
-  point = a
-  nv._eventListeners.pointerdown?.(at(a))
-  point = b
-  nv._eventListeners.pointermove?.(at(b))
-  nv._eventListeners.pointerup?.(at(b))
+// A pointer event at `p` (mm); `point` is what the stubbed pick returns.
+function at(p: number[], button = 0) {
+  point = p
+  return makePointerEvent({
+    button,
+    buttons: button ? 2 : 1,
+    clientX: 100 + (p[0] as number),
+    clientY: 100 - (p[1] as number),
+  })
+}
+function drag(nv: NiiVue, a: number[], b: number[], button = 0, release = b) {
+  nv._eventListeners.pointerdown?.(at(a, button))
+  nv._eventListeners.pointermove?.(at(b, button))
+  nv._eventListeners.pointerup?.(at(release, button))
 }
 function grabMode(nv: NiiVue) {
   nv.model._annotationSelection = null
@@ -838,6 +839,20 @@ function rect(id: string, min: number, max: number) {
     shape: { type: 'rectangle', start: a, end: b },
   } as never
 }
+// Audit 981-r3: Clear mid eraser stroke left its preview drawn until release.
+test('clearAnnotations ends an eraser stroke under way', () =>
+  withStubs(() => {
+    const nv = controller('freehand')
+    nv.model.annotations = [rect('old', 5, 9)]
+    nv.model.annotation.isErasing = true
+    nv.model.annotation.brushRadius = 2
+    nv._eventListeners.pointerdown?.(at([4, 7, 0]))
+    nv._eventListeners.pointermove?.(at([6, 7, 0]))
+    expect(nv.model._annotationErasePreview).not.toBeNull()
+    nv.clearAnnotations()
+    expect(nv.isDragging).toBe(false)
+    expect(nv.model._annotationErasePreview).toBeNull()
+  }))
 function withPressMode(
   mode: AnnotationPressMode,
   run: (nv: NiiVue) => void,
@@ -964,4 +979,90 @@ test("pressMode 'edit': moving polygon-free text records one undo step", () =>
     } as never)
     expect(ann.shape?.start).toEqual({ x: 15, y: 7 })
     expect(push).toHaveBeenCalledTimes(1)
+  }))
+
+test("pressMode 'edit': a moved pen curve is redrawn, not read as erased", () =>
+  withPressMode('edit', (nv) => {
+    const at = (x: number, y: number) => ({
+      anchor: { x, y },
+      in: { x, y },
+      out: { x, y },
+    })
+    const nodes = [at(0.1, 0.1), at(10.3, 0.2), at(10.6, 10.7), at(0.9, 10.4)]
+    const pen = {
+      ...(rect('pen', 0, 0) as object),
+      shape: {
+        type: 'bezier',
+        start: { x: 0.1, y: 0.1 },
+        end: { x: 10.6, y: 10.7 },
+        nodes,
+      },
+      polygons: Annotation.generateBezierFromNodes(nodes),
+    }
+    nv.model.annotations = [pen as never]
+    point = [5, 5, 0]
+    nv._eventListeners.pointerdown?.(makePointerEvent({ clientX: 50 }))
+    point = [5.1, 5.1, 0]
+    nv._eventListeners.pointerup?.(makePointerEvent({ clientX: 70 }))
+    const moved = nv.annotations[0]
+    expect(moved?.shape?.nodes?.[0]?.anchor.x).toBeCloseTo(0.2)
+    expect(moved && Annotation.isAnnotationErased(moved)).toBe(false)
+  }))
+
+test('a pen drag pulls only its own anchor handles; a pinch and Clear drop half-placed anchors', () =>
+  withStubs(() => {
+    const nv = controller('bezier')
+    nv.model.annotation.isClickToPlace = false
+    tile(nv)
+    drag(nv, [50, 50, 0], [60, 60, 0])
+    drag(nv, [70, 50, 0], [70, 50, 0])
+    // A pinch's first finger placed an anchor: the pinch takes it back, and
+    // the open contour stays shown through both lifts.
+    const touch = (type: 'pointerdown' | 'pointerup', pointerId: number) =>
+      nv._eventListeners[type]?.(
+        makePointerEvent({ pointerType: 'touch', pointerId, clientX: 120 }),
+      )
+    point = [90, 20, 0]
+    touch('pointerdown', 1)
+    touch('pointerdown', 2)
+    touch('pointerup', 1)
+    touch('pointerup', 2)
+    expect(nv._annotationPolyPoints).toHaveLength(2)
+    expect(nv.model._annotationPreview).not.toBeNull()
+    nv.clearAnnotations()
+    const hover = (p: [number, number, number]) => {
+      point = p
+      nv._eventListeners.pointermove?.(
+        makePointerEvent({
+          buttons: 0,
+          clientX: 100 + p[0],
+          clientY: 100 - p[1],
+        }),
+      )
+    }
+    drag(nv, [0, 0, 0], [0, 0, 0])
+    hover([30, 10, 0])
+    // Released past the last move: the handle ends at the release.
+    drag(nv, [30, 10, 0], [35, 10, 0], 0, [40, 10, 0])
+    // The open contour stays shown after the release (touch has no hover).
+    expect(nv.model._annotationPreview).not.toBeNull()
+    hover([20, -30, 0])
+    drag(nv, [20, -30, 0], [10, -30, 0])
+    hover([0, 0, 0])
+    drag(nv, [0, 0, 0], [0, 0, 0])
+    const nodes = nv.annotations[0]?.shape?.nodes
+    expect(nodes?.map((n) => [n.anchor, n.out])).toEqual([
+      [
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+      ],
+      [
+        { x: 30, y: 10 },
+        { x: 40, y: 10 },
+      ],
+      [
+        { x: 20, y: -30 },
+        { x: 10, y: -30 },
+      ],
+    ])
   }))

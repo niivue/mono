@@ -1,9 +1,11 @@
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
+import type { ShapeBoundsUpdate } from './selection'
 
 const ELLIPSE_SEGMENTS = 64
 
@@ -244,6 +246,37 @@ export function generateSplineFromPoints(
 }
 
 /**
+ * A closed cubic Bézier through `nodes` (each segment runs from one anchor's
+ * out handle to the next one's in handle), sampled as the spline is.
+ */
+export function generateBezierFromNodes(
+  nodes: readonly BezierNode[],
+): PolygonWithHoles[] {
+  const n = nodes.length
+  if (n < 2) return []
+  const outer: AnnotationPoint[] = []
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i] as BezierNode
+    const b = nodes[(i + 1) % n] as BezierNode
+    for (let s = 0; s < SPLINE_SAMPLES_PER_SEGMENT; s++) {
+      const t = s / SPLINE_SAMPLES_PER_SEGMENT
+      const u = 1 - t
+      const [w0, w1, w2, w3] = [
+        u * u * u,
+        3 * u * u * t,
+        3 * u * t * t,
+        t * t * t,
+      ]
+      outer.push({
+        x: w0 * a.anchor.x + w1 * a.out.x + w2 * b.in.x + w3 * b.anchor.x,
+        y: w0 * a.anchor.y + w1 * a.out.y + w2 * b.in.y + w3 * b.anchor.y,
+      })
+    }
+  }
+  return [{ outer, holes: [] }]
+}
+
+/**
  * A closed polygon straight from a dense point list (the live-wire snapped path),
  * with no smoothing. Needs at least 3 points to enclose an area.
  */
@@ -305,11 +338,26 @@ export function bidirectionalShortAxis(
   }
 }
 
+/** The outline a shape draws: a bezier from its nodes, others from bounds. */
+export function shapeOutline(
+  shape: { type: AnnotationTool } & ShapeBoundsUpdate,
+  strokeWidth: number,
+): PolygonWithHoles[] {
+  return shape.nodes
+    ? generateBezierFromNodes(shape.nodes)
+    : generateShape(
+        shape.type,
+        shape.start,
+        shape.end,
+        shape.width ?? strokeWidth,
+      )
+}
+
 /**
  * True when the eraser has cut into a drawn shape: its polygons no longer match
- * the outline its bounds generate. Only shapes generateShape can rebuild
- * (rect, ellipse, circle, line, arrow) are judged; contours, bidirectional,
- * text and freehand annotations return false.
+ * the outline its bounds (a bezier: its nodes) generate. Only shapes that can
+ * be rebuilt (rect, ellipse, circle, line, arrow, bezier) are judged; contours,
+ * bidirectional, text and freehand annotations return false.
  */
 export function isAnnotationErased(
   ann: VectorAnnotation,
@@ -318,12 +366,7 @@ export function isAnnotationErased(
   const { shape } = ann
   // Text is laid out from its end, whatever its polygons (MCP may give none).
   if (!shape || shape.type === 'text') return false
-  const intact = generateShape(
-    shape.type,
-    shape.start,
-    shape.end,
-    shape.width ?? strokeWidth,
-  )
+  const intact = shapeOutline(shape, strokeWidth)
   return (
     intact.length > 0 && JSON.stringify(intact) !== JSON.stringify(ann.polygons)
   )

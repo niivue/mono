@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import type { AnnotationPoint, VectorAnnotation } from '@/NVTypes'
+import type {
+  AnnotationPoint,
+  PolygonWithHoles,
+  VectorAnnotation,
+} from '@/NVTypes'
 import { clipperSubtractBrush } from './clipper'
 import {
   bidirectionalShortAxis,
@@ -85,6 +89,22 @@ describe('isAnnotationErased', () => {
   test('a shape whose polygons were cut is erased', () => {
     const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
     expect(isAnnotationErased(rect(cut))).toBe(true)
+  })
+
+  test('a bezier is judged against its nodes', () => {
+    const corner = (x: number, y: number) => {
+      const p = { x, y }
+      return { anchor: p, in: p, out: p }
+    }
+    const nodes = [corner(0, 0), corner(10, 0), corner(5, 5)]
+    const bezier = (polygons: PolygonWithHoles[]) =>
+      ({
+        polygons,
+        style: { strokeWidth: 1 },
+        shape: { type: 'bezier', start, end, nodes },
+      }) as unknown as VectorAnnotation
+    const cut = [{ outer: [start, { x: 10, y: 0 }, end], holes: [] }]
+    expect(isAnnotationErased(bezier(cut))).toBe(true)
   })
 
   test('a brush that passes near a shape without touching it does not erase it', () => {

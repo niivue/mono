@@ -133,6 +133,23 @@ export function clipperDifference(
   return extractPolyTree(tree)
 }
 
+/** `subject` inside ring `clip`, even-odd: a self-crossing ring's lobes count. */
+export function clipperIntersection(
+  subject: PolygonWithHoles[],
+  clip: AnnotationPoint[],
+): PolygonWithHoles[] {
+  const tree = new PolyTree64()
+  booleanOpWithPolyTree(
+    ClipType.Intersection,
+    toSubjectPaths(subject),
+    // A collapsed ring (under 3 points) clips everything away.
+    toSubjectPaths([{ outer: clip }]),
+    tree,
+    FillRule.EvenOdd,
+  )
+  return extractPolyTree(tree)
+}
+
 export function clipperInflatePath(
   brushPath: AnnotationPoint[],
   radius: number,

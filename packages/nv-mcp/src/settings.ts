@@ -117,6 +117,7 @@ export const ANNOTATION_TOOLS = [
   'measureCircle',
   'spline',
   'measureSpline',
+  'bezier',
   'livewire',
   'measureLivewire',
   'bidirectional',

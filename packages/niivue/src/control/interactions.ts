@@ -50,6 +50,7 @@ import type NiiVue from '@/NVControl'
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   NVImage,
   PolygonWithHoles,
   VectorAnnotation,
@@ -338,18 +339,19 @@ function moveGrabTo(
     ann.shape.end = step(s.end)
     if (s.start2) ann.shape.start2 = step(s.start2)
     if (s.end2) ann.shape.end2 = step(s.end2)
+    if (s.nodes)
+      ann.shape.nodes = s.nodes.map((n) => ({
+        anchor: step(n.anchor),
+        in: step(n.in),
+        out: step(n.out),
+      }))
   }
   // Shifted curve vertices differ in the last bit from a redrawn outline,
   // which would read as erased (losing exact ellipse stats and resize). A
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
     !grab.isErased && ann.shape && s && s.type !== 'text'
-      ? Annotation.generateShape(
-          s.type,
-          ann.shape.start,
-          ann.shape.end,
-          s.width ?? ann.style.strokeWidth,
-        )
+      ? Annotation.shapeOutline(ann.shape, ann.style.strokeWidth)
       : []
   ann.polygons = redrawn.length
     ? redrawn
@@ -393,6 +395,7 @@ function resizeTo(
       // A moved point samples its picked 3D position (oblique slices).
       if (isMarkTool(ann.shape.type)) ann.anchorMM = mm
       if (box.width !== undefined) ann.shape.width = box.width
+      if (box.nodes) ann.shape.nodes = box.nodes
       ann.polygons = polygons
       sel.controlPoints = Annotation.getControlPoints(ann.shape)
     }
@@ -475,22 +478,29 @@ function handleUnderPointer(
     if (!isGrabbable(ctrl, ann)) continue
     const isText = ann.shape.type === 'text'
     if (!isText && !isOnTile(ann, tile, depth, tolerance)) continue
+    // An unselected pen curve draws no handles: only its anchors grab.
+    const stride = ann.shape.type === 'bezier' && ann.id !== selectedId ? 3 : 1
     const cps = Annotation.getControlPoints(ann.shape)
-    for (let i = 0; i < cps.length; i++) {
-      const mm = Annotation.slice2DToMMOnPlane(
-        cps[i] as AnnotationPoint,
-        ann.sliceType,
-        planeNormal,
-        planePoint,
-      )
-      const [cx, cy] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
-      // Text is grabbable only where drawn; checked last, as it scans the shapes.
-      if (
-        Math.hypot(at[0] - cx, at[1] - cy) <= radius &&
-        (!isText || isTextDrawn(ctrl, ann.id, tileIndex))
-      )
-        return { ann, cpIdx: i }
-    }
+    const canvasPoints = cps
+      .filter((_, i) => i % stride === 0)
+      .map((cp) => {
+        const mm = Annotation.slice2DToMMOnPlane(
+          cp,
+          ann.sliceType,
+          planeNormal,
+          planePoint,
+        )
+        const [x, y] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
+        return { x, y }
+      })
+    const hit = Annotation.hitTestControlPoint(
+      { x: at[0], y: at[1] },
+      canvasPoints,
+      radius,
+    )
+    // Text is grabbable only where drawn; checked last, as it scans the shapes.
+    if (hit >= 0 && (!isText || isTextDrawn(ctrl, ann.id, tileIndex)))
+      return { ann, cpIdx: hit * stride }
   }
   return null
 }
@@ -642,6 +652,7 @@ function isMultiClickTool(tool: AnnotationTool): boolean {
   return (
     tool === 'spline' ||
     tool === 'measureSpline' ||
+    tool === 'bezier' ||
     isLivewireTool(tool) ||
     tool in ANGLE_CLICKS
   )
@@ -884,9 +895,28 @@ function contourPolygons(
   ctrl: NiiVue,
   points: readonly AnnotationPoint[],
 ): PolygonWithHoles[] {
-  return isLivewireTool(ctrl.model.annotation.tool)
+  const { tool } = ctrl.model.annotation
+  if (tool === 'bezier')
+    return Annotation.generateBezierFromNodes(bezierNodes(ctrl, points))
+  return isLivewireTool(tool)
     ? Annotation.generatePolygonFromPoints(points)
     : Annotation.generateSplineFromPoints(points)
+}
+
+// Placed bezier anchors with their pulled out handles, the in handles mirrored
+// (a smooth node); an anchor without a pull (the hovered cursor) is a corner.
+function bezierNodes(
+  ctrl: NiiVue,
+  anchors: readonly AnnotationPoint[],
+): BezierNode[] {
+  return anchors.map((anchor, i) => {
+    const out = ctrl._bezierHandles[i] ?? anchor
+    return {
+      anchor: { ...anchor },
+      in: { x: 2 * anchor.x - out.x, y: 2 * anchor.y - out.y },
+      out: { ...out },
+    }
+  })
 }
 
 // Refresh the live preview: the contour through the placed points plus the
@@ -1008,6 +1038,7 @@ function commitMultiClickContour(ctrl: NiiVue): boolean {
     )
   const bounds = Annotation.pointsBounds(pts)
   newAnn.shape = { type: cfg.tool, start: bounds.start, end: bounds.end }
+  if (cfg.tool === 'bezier') newAnn.shape.nodes = bezierNodes(ctrl, pts)
   commitAnnotation(ctrl, newAnn)
   return true
 }
@@ -1949,7 +1980,15 @@ function pinchPointer(
     ctrl._cancelAngle()
     if (ctrl._activeDragMode !== DRAG_MODE.none)
       DragModes.handleDragRelease(ctrl)
+    // So is the pen anchor the first finger placed (its earlier ones stay).
+    const penPoints = ctrl._isBezierPull ? ctrl._annotationPolyPoints : null
     resetDragState(ctrl)
+    if (penPoints) {
+      penPoints.pop()
+      ctrl._bezierHandles.length = penPoints.length
+      if (!penPoints.length) ctrl._annotationPolyPoints = null
+      updateMultiClickPreview(ctrl, null)
+    }
     _pinches.set(ctrl, {
       distance: touchDistance(touches),
       pan: [...scene.pan2Dxyzmm],
@@ -1990,17 +2029,19 @@ function resizedPolygons(
   box: ShapeBoundsUpdate,
 ): PolygonWithHoles[] {
   const { original } = drag
+  if (drag.isErased && original.shape?.nodes && box.nodes) {
+    drag.bend ??= Annotation.bendPolygons(
+      original.shape.nodes,
+      original.polygons,
+    )
+    return drag.bend(box.nodes)
+  }
   if (drag.isErased && original.shape)
     return (
       Annotation.resizePolygons(type, original.shape, box, original.polygons) ??
       []
     )
-  return Annotation.generateShape(
-    type,
-    box.start,
-    box.end,
-    box.width ?? drag.ann.style.strokeWidth,
-  )
+  return Annotation.shapeOutline({ type, ...box }, drag.ann.style.strokeWidth)
 }
 
 // A bidirectional or angle with handle `cpIdx` dragged to `pt`: a
@@ -2099,7 +2140,28 @@ function resizeTwoLineShape(
       Annotation.getControlPoints(shape)
 }
 
+// Pull the last placed bezier anchor's out handle to the pointer (its in
+// handle mirrors it); within a click's jitter of the press it stays a corner.
+function pullBezierHandle(ctrl: NiiVue, evt: PointerEvent): void {
+  const pts = ctrl._annotationPolyPoints
+  const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const mm = hit && pickOnActiveSlice(ctrl, hit[0], hit[1])
+  if (!pts?.length || !mm) return
+  const anchor = pts[pts.length - 1] as AnnotationPoint
+  const [x, y] = ctrl._annotationPressClient
+  ctrl._bezierHandles[pts.length - 1] =
+    Math.hypot(evt.clientX - x, evt.clientY - y) <= CLICK_PX
+      ? anchor
+      : Annotation.mmToSlice2D(mm, ctrl._annotationPolySliceType)
+  updateMultiClickPreview(ctrl, null)
+  ctrl.drawScene()
+}
+
 export function resetDragState(ctrl: NiiVue): void {
+  // An open contour keeps showing, as after a pen pull or a pinch (touch has
+  // no hover to redraw it).
+  const isContourOpen = ctrl._annotationPolyPoints !== null
+  ctrl._isBezierPull = false
   // An edit drag that pointerup did not finish (pointercancel, pinch,
   // annotation mode off) is reverted, as a cancel: pointerup alone records
   // its undo step.
@@ -2114,8 +2176,9 @@ export function resetDragState(ctrl: NiiVue): void {
   ctrl._annotationShapeStart = null
   // A half-placed drag-mode angle keeps showing its first arm.
   if (
-    ctrl._angleState !== 'drawing_second_line' ||
-    ctrl.model._annotationPreview !== ctrl._dragPreview
+    !isContourOpen &&
+    (ctrl._angleState !== 'drawing_second_line' ||
+      ctrl.model._annotationPreview !== ctrl._dragPreview)
   )
     ctrl.model._annotationPreview = null
   ctrl.model._annotationErasePreview = null
@@ -2553,6 +2616,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl._annotationPolySliceType = sliceType
             ctrl._annotationPolySlicePosition = slicePosition
             ctrl._annotationPolyAnchorMM = mm as [number, number, number]
+            ctrl._bezierHandles = []
             resetLivewire(ctrl)
             // As a drag shape does: Delete must not hit an older selection.
             ctrl.model._annotationSelection = null
@@ -2560,8 +2624,9 @@ export function initInteraction(ctrl: NiiVue): void {
           const poly = ctrl._annotationPolyPoints as AnnotationPoint[]
           // isClickToPlace (cornerstone's conventions): a click back near the
           // first point closes the contour, as a double-click does.
+          // A bezier closes there always, as pen tools do (no double-tap on touch).
           if (
-            cfg.isClickToPlace &&
+            (cfg.isClickToPlace || tool === 'bezier') &&
             !(tool in ANGLE_CLICKS) &&
             (isLivewireTool(tool) ? ctrl._livewireClicks : poly.length) >= 3 &&
             isNearFirstPoint(ctrl, evt, poly[0] as AnnotationPoint)
@@ -2608,6 +2673,12 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           } else if (append) {
             poly.push(pt2d)
+            // A bezier anchor's handles follow the drag until release.
+            if (tool === 'bezier') {
+              ctrl._annotationPressClient = [evt.clientX, evt.clientY]
+              ctrl._isBezierPull = true
+              startAnnotationDrag(ctrl, evt)
+            }
           }
           if (poly.length === ANGLE_CLICKS[tool]) {
             const ann = angleAnnotation(ctrl, poly)
@@ -2616,7 +2687,8 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl.drawScene()
             return
           }
-          updateMultiClickPreview(ctrl, pt2d)
+          // The press placed pt2d: no cursor on top of it (hover adds one).
+          updateMultiClickPreview(ctrl, null)
           ctrl.drawScene()
           return
         }
@@ -2765,6 +2837,8 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
+      // The release can land past the last pointermove.
+      if (ctrl._isBezierPull) pullBezierHandle(ctrl, evt)
       endEditDrag(ctrl, evt)
       // Finalize shape creation on mouse-up
       if (ctrl.model.annotation.isEnabled && ctrl._annotationShapeStart) {
@@ -3190,6 +3264,10 @@ export function initInteraction(ctrl: NiiVue): void {
           }
         }
       }
+      return
+    }
+    if (ctrl._isBezierPull) {
+      pullBezierHandle(ctrl, evt)
       return
     }
     const drag = ctrl._editDrag

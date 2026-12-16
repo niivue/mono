@@ -1,3 +1,19 @@
+## 1.0.0-rc.339 (2026-12-16)
+
+### Features
+
+- **niivue:** grow zoomed 2D slice tiles into free pane space ([bde270e26](https://github.com/niivue/mono/commit/bde270e26))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+- Updated nv-ext-drawing to 1.0.0-rc.295
+- Updated nv-ext-tile to 1.0.0-rc.205
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.338 (2026-12-16)
 
 ### Updated Dependencies

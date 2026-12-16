@@ -1,3 +1,19 @@
+## 1.0.0-rc.293 (2026-12-16)
+
+### Features
+
+- **niivue:** grow zoomed 2D slice tiles into free pane space ([bde270e26](https://github.com/niivue/mono/commit/bde270e26))
+
+### Fixes
+
+- **niivue:** pointer crosshair moves do not pan-follow ([5b988b466](https://github.com/niivue/mono/commit/5b988b466))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.292 (2026-12-16)
 
 ### Fixes

@@ -172,14 +172,15 @@ palette.show({
 
 `x` and `y` place the tray; tools reach above it, and `measure()` gives
 the tray's size and that reach for placing it. A palette wider than
-`maxWidth` wraps whole sections onto more rows, tools always on top.
+`maxWidth` wraps whole sections onto more rows, splitting a section wider
+than a row into even rows, tools always on top.
 The item under the pointer or a hovering pencil lifts or grows, lifting
 on the pressed item chooses it, and presses on the palette never reach
 the image. A press gives it keyboard focus: arrows move the highlight
 over enabled items, wrapping, and Enter or Space chooses.
 
 For shape tools, the looks `freehand`, `rectangle`, `ellipse`, `arrow`,
-`spline` and `livewire` draw flat keys in the tray, the picked one filled
+`spline`, `bezier`, `livewire` and `text` draw flat keys in the tray, the picked one filled
 with the chosen color and its shape in the tray or text color, whichever
 contrasts more; with only keys, nothing reaches above the tray. Leave
 out `widths` when the shapes take none. Actions take an `undo` or `redo`

@@ -125,7 +125,7 @@ affect whether annotations *render* — they always do."""
     """See {@link AnnotationConfig.mergedGroups}."""
     annotation_press_mode = traitlets.Enum(["auto", "add", "edit"], None, allow_none=True).tag(sync=True)
     """See {@link AnnotationConfig.pressMode}."""
-    annotation_tool = traitlets.Enum(["freehand", "ellipse", "rectangle", "line", "arrow", "measureEllipse", "measureRect", "measureLine", "circle", "measureCircle", "spline", "measureSpline", "livewire", "measureLivewire", "bidirectional", "measureBidirectional", "measurePoint", "measureAngle", "measureCobbAngle", "text"], None, allow_none=True).tag(sync=True)
+    annotation_tool = traitlets.Enum(["freehand", "ellipse", "rectangle", "line", "arrow", "measureEllipse", "measureRect", "measureLine", "circle", "measureCircle", "spline", "measureSpline", "bezier", "livewire", "measureLivewire", "bidirectional", "measureBidirectional", "measurePoint", "measureAngle", "measureCobbAngle", "text"], None, allow_none=True).tag(sync=True)
     azimuth = traitlets.Float(None, allow_none=True).tag(sync=True)
     background_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     clip_plane_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
@@ -198,6 +198,8 @@ overlapping traces are translucent so intersections are visible."""
     """Graph data-line thickness multiplier (relative to the DPI-scaled default,
 1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."""
     graph_normalize_values = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    graph_position = traitlets.Enum(["right", "multiplanar"], None, allow_none=True).tag(sync=True)
+    """The 4D graph uses the right edge or replaces the multiplanar render tile."""
     graph_show_volume_timecourse = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Volume+physio association graph: whether the crosshair BOLD/volume
 time-course is shown as a series (default true). Set false to plot only the
@@ -225,6 +227,8 @@ show their far side, as with `isRadiological`."""
     is_flipped_2d_vertical = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as
 the view from behind the slice, so meshes show their far side."""
+    is_frame_hot_key_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Step 4D frames with the left and right arrows while hovering the viewer."""
     is_graph_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_legend_toggle_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: clicking a legend entry's colour box hides or shows that label
@@ -454,6 +458,12 @@ tiles (one sample, no accumulation). Call `lodCompensation()` to see whether
 it applies and what each level gets. See
 VolumeRenderConfig.lodOpacityCompensation."""
     volume_matcap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
+    volume_opacity_correction = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Scale of the background volume's step-size opacity correction in the 3D
+render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+high-resolution volume renders dark: rays then pass the dim rim of a surface
+instead of saturating in it. COMPOSITE and CINEMATIC only. See
+VolumeRenderConfig.opacityCorrection."""
     volume_outline_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Black outline around 2D overlay voxels above threshold (0 = off). Not
 drawn while an overlay has `isColormapAlphaKept`."""
@@ -1028,7 +1038,9 @@ and its volumes alive."""
         before each edit; call it yourself before an edit made through the
         extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
         slice interpolation, ...) so that edit is undoable too. Push once per
-        committed edit, not per hover preview. No-op without a drawing.
+        committed edit, not per hover preview. No-op without a drawing. Write
+        the bitmap directly only with a `refreshDrawing()` before the next
+        snapshot: only voxels refreshed or marked dirty are re-encoded.
         """
         self.send({"cmd": "drawAddUndoBitmap", "args": []})
 

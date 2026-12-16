@@ -20,25 +20,16 @@ export async function compress(data: Uint8Array): Promise<Uint8Array> {
   return result
 }
 
-/** Concatenate byte chunks, optionally capped at `maxLen` bytes. */
-export function concatBytes(
-  chunks: readonly Uint8Array[],
-  maxLen?: number,
-): Uint8Array {
+/** Concatenate byte chunks. */
+export function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  if (chunks.length === 1) return chunks[0]
   let total = 0
   for (const chunk of chunks) total += chunk.byteLength
-  const outLen = maxLen !== undefined ? Math.min(total, maxLen) : total
-  if (chunks.length === 1 && maxLen === undefined) return chunks[0]
-  const result = new Uint8Array(outLen)
+  const result = new Uint8Array(total)
   let offset = 0
   for (const chunk of chunks) {
-    if (offset >= outLen) break
-    const take = Math.min(chunk.byteLength, outLen - offset)
-    result.set(
-      take === chunk.byteLength ? chunk : chunk.subarray(0, take),
-      offset,
-    )
-    offset += take
+    result.set(chunk, offset)
+    offset += chunk.byteLength
   }
   return result
 }

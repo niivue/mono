@@ -18,7 +18,11 @@ import {
   attachSlideMinimap,
   attachSlidePlaneControl,
 } from '@niivue/niivue/uikit'
-import { openSlide, type SlideCandidate } from '@niivue/nv-ext-tile/open'
+import {
+  type FitsSlideSource,
+  openSlide,
+  type SlideCandidate,
+} from '@niivue/nv-ext-tile/open'
 import { attachTools } from './annotate'
 import { droppedFiles } from './drop'
 import {
@@ -29,6 +33,7 @@ import {
   startPages,
   tiffPool,
 } from './sources'
+import { attachStretch } from './stretch'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
@@ -65,6 +70,9 @@ const backendSelect = document.getElementById('backend') as HTMLSelectElement
 const aaToggle = document.getElementById('aa') as HTMLInputElement
 const hidpiToggle = document.getElementById('hidpi') as HTMLInputElement
 const filterSelect = document.getElementById('filter') as HTMLSelectElement
+const backgroundSelect = document.getElementById(
+  'background',
+) as HTMLSelectElement
 const credit = document.getElementById('credit') as HTMLDivElement
 const readout = document.getElementById('readout') as HTMLOutputElement
 const drag2Select = document.getElementById('drag2') as HTMLSelectElement
@@ -146,12 +154,15 @@ scaleBarToggle.addEventListener('change', () => {
 gridToggle.addEventListener('change', () => {
   for (const v of views()) v.slide?.setTileGridVisible(gridToggle.checked)
 })
-filterSelect.addEventListener('change', () => {
-  for (const v of views()) {
-    v.renderer.isNearestInterpolation = filterSelect.value === 'nearest'
-    v.requestRender()
-  }
-})
+const applyDisplay = (v: SlideView) => {
+  v.renderer.isNearestInterpolation = filterSelect.value === 'nearest'
+  // Blue is the light theme's --nv-accent, #264a68.
+  const [r, g, b] = backgroundSelect.value.split(' ').map((v) => +v / 255)
+  v.renderer.clearColor = [r, g, b]
+  v.requestRender()
+}
+for (const select of [filterSelect, backgroundSelect])
+  select.addEventListener('change', () => views().forEach(applyDisplay))
 const applyRightDrag = () => {
   for (const v of views())
     if (v.controller)
@@ -200,12 +211,17 @@ attachSlidePlaneControl(view, document.getElementById('planes') as HTMLElement)
 
 // The values under the pointer, from resident tiles (refined as tiles land),
 // in place of the credit while hovering.
+let skyAt: FitsSlideSource['skyAt'] | null = null // the slide's, when it has one
 function showReadout(): void {
   const slide = view.slide
-  readout.value =
+  const sample =
     slide && hover
       ? formatSlideSample(hover.x, hover.y, slide.sampleAt(hover.x, hover.y))
       : ''
+  const sky = sample && hover && skyAt?.(hover.x, hover.y)
+  readout.value = sky
+    ? `${sample} RA ${sky[0].toFixed(5)}° Dec ${sky[1].toFixed(5)}°`
+    : sample
   readout.title = readout.value
   readout.hidden = !readout.value
   credit.hidden = !readout.hidden
@@ -218,6 +234,12 @@ function syncCompareModes(slide: NVSlide): void {
   lensOption.text = lensOption.disabled ? 'lens (multichannel slides)' : 'lens'
   if (lensOption.selected && lensOption.disabled) compareSelect.value = 'single'
 }
+
+const stretch = attachStretch(
+  view,
+  document.getElementById('stretch') as HTMLSelectElement,
+)
+view.addRenderListener(stretch.sync)
 
 function afterRender(): void {
   // HiDPI is offered only on a HiDPI display (another monitor, browser zoom).
@@ -407,7 +429,7 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
   try {
     const slide = slideFor(await shownNow.open(signal))
     slide.setLevelChoice(levelChoice())
-    second.renderer.isNearestInterpolation = filterSelect.value === 'nearest'
+    applyDisplay(second)
     // No fit: the link puts it where the main view is.
     second.setSlide(slide, { fit: false })
     if (id !== compareCount) throw new Error('superseded')
@@ -459,6 +481,7 @@ async function open(
     // disposes) its source; the view owns the slide.
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
+    skyAt = (next as Partial<FitsSlideSource>).skyAt ?? null
     tools.clear()
     syncCompareModes(nextSlide)
     shownSlide = picked
@@ -544,7 +567,11 @@ async function openFiles(files: File[]): Promise<void> {
   spinner.hidden = false
   try {
     const t0 = performance.now()
-    const { candidates, index } = await openSlide(files, {
+    const {
+      candidates,
+      index,
+      skipped: others = [],
+    } = await openSlide(files, {
       pool: tiffPool(),
       signal: opening.signal,
       onProgress: (done, total) => {
@@ -553,11 +580,14 @@ async function openFiles(files: File[]): Promise<void> {
     })
     if (id !== openCount) return
     const ms = performance.now() - t0
-    const skipped = (index?.skipped ?? []).map((k) => `${k.file}: ${k.reason}`)
+    const skipped = [
+      ...(index?.skipped ?? []).map((k) => `${k.file}: ${k.reason}`),
+      ...others.map((k) => `${k.label}: ${k.reason}`),
+    ]
     if (!candidates.length) {
       restoreMenu()
       say(
-        `No tiled DICOM-WSI slide in ${files.length} files (${skipped.length} skipped).`,
+        `No slide in ${files.length} files (${skipped.length} skipped).`,
         skipped.join('\n'),
         true,
       )
@@ -568,6 +598,7 @@ async function openFiles(files: File[]): Promise<void> {
     skippedNote = skipped.join('\n')
     if (index)
       indexNote = `Indexed in ${ms.toFixed(0)} ms (${skipped.length} files skipped). `
+    else if (skipped.length) indexNote = skippedText(skipped.length)
     // Every candidate keeps the listing signal, so it is never aborted from here.
     opening = null
     openIndexed(0)
@@ -682,6 +713,9 @@ function showCurrent(value: string, label: string): void {
   skippedNote = ''
 }
 
+const skippedText = (n: number) =>
+  `${n} ${n > 1 ? 'entries' : 'entry'} skipped. `
+
 const openUrl = (url: string) => {
   showCurrent(url, url.replace(/\/+$/, '').split('/').pop() || url)
   const page = startPages.get(url) ?? 1
@@ -700,7 +734,7 @@ const openUrl = (url: string) => {
     const at = startAt(candidates, page)
     listSeries(candidates, at)
     skippedNote = skipped.map((k) => `${k.label}: ${k.reason}`).join('\n')
-    if (skipped.length) indexNote = `${skipped.length} entries skipped. `
+    if (skipped.length) indexNote = skippedText(skipped.length)
     return enter(candidates[at] as SlideCandidate, signal, page)
   })
 }

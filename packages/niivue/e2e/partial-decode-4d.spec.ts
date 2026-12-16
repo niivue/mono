@@ -10,9 +10,8 @@ import { test } from './sharedPage'
 //     no third argument, and the parameter defaults to Infinity, so the fast
 //     path's `Number.isFinite(limitFrames4D)` gate was never true.
 //
-// Net effect: loadPartialNifti1 / loadPartialNiftiGz / NVGzStream.readWindow —
-// all of it written for exactly this — was unreachable from loadVolumes. A
-// 2.65 MB 4D .nii.gz drove a WebKit content process to 5.4 GiB while the caller
+// Net effect: the bounded gzip reader, written for exactly this, was
+// unreachable from loadVolumes. A 2.65 MB 4D .nii.gz drove a WebKit content process to 5.4 GiB while the caller
 // had asked for one frame.
 //
 // Memory is the wrong thing to assert on here: a worker's heap is invisible to

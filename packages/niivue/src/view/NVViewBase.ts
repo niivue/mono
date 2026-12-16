@@ -1,5 +1,6 @@
 import { buildLine, type LineData } from '@niivue/uikit'
 import { mat4, type vec3 } from 'gl-matrix'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import { deg2rad } from '@/math/NVTransforms'
@@ -27,6 +28,7 @@ import * as NVAnnotation from '@/view/NVAnnotation'
 import { type BoxTile, packBoxEdges } from '@/view/NVBoxEdges'
 import {
   type CinematicDrawing,
+  type CinematicFrameOptions,
   type CinematicTileInput,
   canUseCinematicOverlays,
   cinematicDrawing,
@@ -98,6 +100,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   readonly paqdLutTexture: TTex | null
   readonly paqdChunks: TTex[] | null
   readonly coarseFloorTexture: TTex | null
+  readonly renderFloorVolume: NVImage | null
   readonly coarseFloorDims: [number, number, number] | null
   readonly hasChunkedVolume: boolean
   readonly paqdPickGrid: RgbaGrid | null
@@ -163,6 +166,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): boolean
 }
 
@@ -329,7 +333,7 @@ export abstract class NVViewBase<
     base: NVImage,
     labels: NVImage | null,
     drawn: CinematicDrawing | null,
-    opts: ReturnType<typeof cinematicOptionsForFrame>,
+    opts: CinematicFrameOptions,
     overlay: TTex | null,
     overlayVersion: number,
   ): boolean
@@ -794,9 +798,13 @@ export abstract class NVViewBase<
     this.cinematicRenderer.beginFrame()
     const base = volumes[0]
     if (isCinematicMode && base) {
-      if (base.chunkPlan || base.chunkSource) {
+      // A streamed volume is traced only where one whole-volume floor stands
+      // in for its bricks (the slices plan), without labels or overlays.
+      const isStreamed = !!(base.chunkPlan || base.chunkSource)
+      const traced = isStreamed ? this.volumeRenderer.renderFloorVolume : base
+      if (!traced) {
         this._warnCinematic(
-          'chunked (streamed) volumes are not supported; drawing COMPOSITE',
+          "a streamed volume is traced only once the whole-volume floor of a 'slices' budget plan is loaded; drawing COMPOSITE until then",
         )
       } else if (!hasScalarIntensity(base)) {
         this._warnCinematic(
@@ -805,23 +813,31 @@ export abstract class NVViewBase<
       } else if (!this._ensureCinematic(dev)) {
         this._warnCinematic(this._cinematicUnavailableMsg)
       } else {
-        cinematicLabels = findLabelVolume(volumes)
-        drawnLabels = cinematicDrawing(md, volumes)
+        if (!isStreamed) {
+          cinematicLabels = findLabelVolume(volumes)
+          drawnLabels = cinematicDrawing(md, volumes)
+        }
         const useOverlays =
-          !this._isChannelStack(volumes) && canUseCinematicOverlays(volumes)
+          !isStreamed &&
+          !this._isChannelStack(volumes) &&
+          canUseCinematicOverlays(volumes)
         const overlay = useOverlays ? this.volumeRenderer.overlayTexture : null
         hasCinematicOverlay =
           !!overlay && volumes.slice(1).some((v) => drawnOpacity(v) > 0)
         isCinematic = this._prepareCinematic(
           pass,
-          base,
+          traced,
           cinematicLabels,
           drawnLabels,
-          cinematicOptionsForFrame(
-            base,
-            cinematicLabels ?? drawnLabels?.vol ?? null,
-            md.volume.cinematic,
-          ),
+          {
+            ...cinematicOptionsForFrame(
+              base,
+              cinematicLabels ?? drawnLabels?.vol ?? null,
+              md.volume.cinematic,
+            ),
+            opacityCorrection: md.volume.opacityCorrection,
+            frac2mm: base.frac2mm,
+          },
           overlay,
           this._cinematicOverlayVersion,
         )
@@ -836,7 +852,7 @@ export abstract class NVViewBase<
             (cinematicLabels ? 1 : 0)
         ) {
           this._warnCinematic(
-            'overlays not drawn: cinematic draws standard overlays or one same-grid label volume, not a mix, PAQD, streamed overlays or a channel stack',
+            'overlays not drawn: cinematic draws standard overlays or one same-grid label volume, not a mix, PAQD, a channel stack, or anything on a streamed volume',
           )
         }
       }
@@ -1442,6 +1458,7 @@ export abstract class NVViewBase<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): void {
     const dev = this._getDevice()
     if (!dev) return
@@ -1452,6 +1469,7 @@ export abstract class NVViewBase<
       dims,
       plan,
       dirtyChunks,
+      dirtyBox,
     )
     this._afterDrawingChange(dev, needsRebind)
   }

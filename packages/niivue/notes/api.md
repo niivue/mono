@@ -118,7 +118,12 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 `isColorbarVisible`, `isOrientCubeVisible`, `sliceCompassSize`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible`, `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`
 
 **Volume** (prefix `volume` -- delegate to `model.volume`):
-`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumePaqdUniforms`
+`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumeOpacityCorrection`, `volumePaqdUniforms`
+
+`volumeOpacityCorrection` (0 to 1, default 1) scales the step-size opacity
+correction of the background in the `COMPOSITE` and `CINEMATIC` modes. Lower it
+when a high-resolution volume renders dark: opacity builds up per voxel, so with
+small voxels rays saturate in the dim partial-volume rim of a surface.
 
 `volumeRenderMode` takes a `VOLUME_RENDER_MODE` and applies to the 3D render only:
 
@@ -156,12 +161,17 @@ not cast anatomical shadows. A hidden background (`opacity: 0` or
 visible label volume (the labels draw, one warning), PAQD and streamed overlays
 (one warning), channel stacks, and a drawing with a visible overlay or label
 volume (one warning). Meshes and the crosshair composite by depth. A
-chunked background draws `COMPOSITE` (one warning). Memory:
-a duplicate r16float intensity texture, an rgba16float gradient and a half-res
-extinction texture. Both backends; WebGL2 needs `EXT_color_buffer_float` (else
-`COMPOSITE`, one warning). `volumeCinematic.isStochasticLighting` (default
-false) traces shadow and AO from one sample per ray per frame: about 2.5x
-faster per frame, noisier early frames, nearly the same converged image.
+streamed background is traced only under a `'slices'` budget plan, from its
+whole-volume floor, without overlays, labels or the drawing; otherwise it draws
+`COMPOSITE` (one warning). Memory: an rgba16float gradient+HU texture (the temporary r16float upload is
+freed after gradient prep) and a half-res extinction+occupancy texture. Both
+backends; WebGL2 needs `EXT_color_buffer_float` (else `COMPOSITE`, one
+warning). `volumeCinematic.isStochasticLighting` (default false) traces shadow
+and AO from separate unbiased ambient/direct samples per ray per frame (same
+converged image). `volumeCinematic.isDeferredLighting` (default false)
+approximates shadow and AO from up to two surface layers per ray after the
+march: 4-13x faster and clean from frame 1, with a slight lighting shift on
+multi-layer translucent scenes.
 `nv.cinematicFrameMs` reads the mean GPU ms per
 refinement frame (first 10 frames after a change; null without GPU timers).
 Demo: `examples/cinematic.html`.

@@ -16,6 +16,7 @@ export type VolumeFrameState = {
   gamma: number
   lodBrightnessCompensation: number
   lodOpacityCompensation: number
+  opacityCorrection: number
 }
 
 /** Per-frame slice renderer settings shared with the 3D render. */
@@ -41,7 +42,7 @@ export function syncVolumeFrameState(
   // Composite (OVER) vs maximum-intensity projection vs orthogonal slices, for
   // every volume pass this frame (base, overlay, PAQD, drawing, and the
   // independent hi-res overlay cube). CINEMATIC tiles skip the classic
-  // march; where it falls back (chunked volume) it draws COMPOSITE.
+  // march; where it falls back (streamed bricks) it draws COMPOSITE.
   const isCinematicMode =
     md.volume.renderMode === NVConstants.VOLUME_RENDER_MODE.CINEMATIC
   vr.renderMode = isCinematicMode
@@ -79,6 +80,7 @@ export function syncVolumeFrameState(
   // one sample per tile with no accumulation, so there is no aggregated alpha
   // to correct there.
   vr.lodOpacityCompensation = md.volume.lodOpacityCompensation
+  vr.opacityCorrection = md.volume.opacityCorrection
   // 2D slice tiles read the same two exponents so a slice and the 3D render
   // panel agree on brightness.
   sr.gamma = md.scene.gamma

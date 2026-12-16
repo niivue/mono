@@ -1,9 +1,12 @@
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   PolygonWithHoles,
   VectorAnnotation,
 } from '@/NVTypes'
+import { clipperDifference, clipperIntersection, clipperUnion } from './clipper'
+import { generateBezierFromNodes } from './shapes'
 
 export type AnnotationSelection = {
   annotationId: string
@@ -17,6 +20,8 @@ export type ShapeBoundsUpdate = {
   /** Second line of a two-line shape (bidirectional, angle). */
   start2?: AnnotationPoint
   end2?: AnnotationPoint
+  /** A bezier's anchors and handles. */
+  nodes?: BezierNode[]
 }
 
 export function getAnnotationSelection(
@@ -59,15 +64,16 @@ export function boundsCorners(polygons: PolygonWithHoles[]): AnnotationPoint[] {
  * Measure line (2): start, end (its thickness is not drawn or measured)
  * Bidirectional, Cobb angle (4): start, end, start2, end2
  * Angle (3): start, vertex, end2
+ * Bezier (3 per node): anchor, in handle, out handle (an anchor first, so a
+ * corner's coincident handles grab the anchor)
  */
-export function getControlPoints(shape: {
-  type: AnnotationTool
-  start: AnnotationPoint
-  end: AnnotationPoint
-  width?: number
-  start2?: AnnotationPoint
-  end2?: AnnotationPoint
-}): AnnotationPoint[] {
+export function getControlPoints(
+  shape: { type: AnnotationTool } & ShapeBoundsUpdate,
+): AnnotationPoint[] {
+  if (shape.type === 'bezier')
+    return (shape.nodes ?? []).flatMap((n) =>
+      [n.anchor, n.in, n.out].map((p) => ({ ...p })),
+    )
   // A two-line shape still being drawn has no second line and no handles.
   if (isTwoLineShape(shape.type)) {
     const { start, end, start2, end2 } = shape
@@ -143,13 +149,18 @@ export function hitTestControlPoint(
   controlPoints: AnnotationPoint[],
   hitRadius: number,
 ): number {
+  // The nearest within reach; ties keep the earlier point (a pen anchor).
+  let best = -1
+  let bestD2 = hitRadius * hitRadius
   for (let i = 0; i < controlPoints.length; i++) {
     const cp = controlPoints[i] as AnnotationPoint
-    const dx = point.x - cp.x
-    const dy = point.y - cp.y
-    if (dx * dx + dy * dy <= hitRadius * hitRadius) return i
+    const d2 = (point.x - cp.x) ** 2 + (point.y - cp.y) ** 2
+    if (d2 < bestD2 || (best < 0 && d2 === bestD2)) {
+      best = i
+      bestD2 = d2
+    }
   }
-  return -1
+  return best
 }
 
 /**
@@ -168,6 +179,8 @@ export function updateShapeBounds(
   newPosition: AnnotationPoint,
 ): ShapeBoundsUpdate {
   switch (shapeType) {
+    case 'bezier':
+      return _updateBezier(original, controlPointIndex, newPosition)
     case 'bidirectional':
     case 'measureBidirectional':
       return _updateBidirectional(original, controlPointIndex, newPosition)
@@ -402,6 +415,112 @@ export function resizePolygons(
   return map && mapPolygons(polygons, map)
 }
 
+/**
+ * Carries an erased Bezier's polygons drawn from nodes `from` to new nodes:
+ * a vertex on the intact curve moves as its sampled edge does, one off it
+ * (a cut) by the inverse-square blend of every sample's move, so the map is
+ * continuous and a cut keeps its shape. Weights are found once (per drag);
+ * the returned bend is linear in them.
+ */
+export function bendPolygons(
+  from: readonly BezierNode[],
+  polygons: PolygonWithHoles[],
+): (to: readonly BezierNode[]) => PolygonWithHoles[] {
+  const a = generateBezierFromNodes(from)[0]?.outer ?? []
+  const n = a.length
+  if (!n) return () => polygons
+  // Each sample's edge to the next: unit direction and length.
+  const ux = new Float64Array(n)
+  const uy = new Float64Array(n)
+  const len = new Float64Array(n)
+  for (let k = 0; k < n; k++) {
+    const [p, q] = [a[k] as AnnotationPoint, a[(k + 1) % n] as AnnotationPoint]
+    len[k] = Math.hypot(q.x - p.x, q.y - p.y)
+    ux[k] = (q.x - p.x) / (len[k] || 1)
+    uy[k] = (q.y - p.y) / (len[k] || 1)
+  }
+  // Each vertex: its point, then sample indices and their weights.
+  type Weighed = [AnnotationPoint, number[], number[]]
+  // Within a 1/100 mm clipping grid step of a sample edge: interpolate it.
+  // Ring vertices follow the curve, so the search starts at the last match.
+  let hint = 0
+  const weigh = (p: AnnotationPoint): Weighed => {
+    for (let j = 0; j < n; j++) {
+      const k = (hint + j) % n
+      const q = a[k] as AnnotationPoint
+      const [vx, vy] = [p.x - q.x, p.y - q.y]
+      const t = vx * (ux[k] as number) + vy * (uy[k] as number)
+      const off = Math.abs(vx * (uy[k] as number) - vy * (ux[k] as number))
+      const l = len[k] as number
+      if (l && off < 0.01 && t > -0.01 && t < l + 0.01) {
+        hint = k
+        return [p, [k, (k + 1) % n], [1 - t / l, t / l]]
+      }
+    }
+    const w = a.map((q) => 1 / ((q.x - p.x) ** 2 + (q.y - p.y) ** 2))
+    const sum = w.reduce((x, y) => x + y, 0)
+    return [p, a.map((_, k) => k), w.map((x) => x / sum)]
+  }
+  // Clipping trims collinear samples, straightening an untouched span to its
+  // ends: put back the intact samples on each edge so the span bends as the
+  // curve does (clear of the ends, so a vertex's own sample is not doubled).
+  const prep = (ring: AnnotationPoint[]): Weighed[] =>
+    ring.flatMap((p, i) => {
+      const q = ring[(i + 1) % ring.length] as AnnotationPoint
+      const l = Math.hypot(q.x - p.x, q.y - p.y)
+      const [ex, ey] = [(q.x - p.x) / (l || 1), (q.y - p.y) / (l || 1)]
+      const onEdge: [number, number][] = []
+      for (let k = 0; k < n; k++) {
+        const s = a[k] as AnnotationPoint
+        const [vx, vy] = [s.x - p.x, s.y - p.y]
+        const t = vx * ex + vy * ey
+        if (t > 0.01 && t < l - 0.01 && Math.abs(vx * ey - vy * ex) < 0.01)
+          onEdge.push([t, k])
+      }
+      onEdge.sort((u, v) => u[0] - v[0])
+      return [
+        weigh(p),
+        ...onEdge.map(([, k]): Weighed => [a[k] as AnnotationPoint, [k], [1]]),
+      ]
+    })
+  const weighed = polygons.map((poly) => ({
+    outer: prep(poly.outer),
+    holes: poly.holes.map(prep),
+  }))
+  return (to) => {
+    const b = generateBezierFromNodes(to)[0]?.outer ?? []
+    const bend = (ring: Weighed[]) =>
+      ring.map(([p, ks, ws]) => {
+        let [x, y] = [p.x, p.y]
+        for (let i = 0; i < ks.length; i++) {
+          const k = ks[i] as number
+          const w = ws[i] as number
+          x += w * ((b[k] as AnnotationPoint).x - (a[k] as AnnotationPoint).x)
+          y += w * ((b[k] as AnnotationPoint).y - (a[k] as AnnotationPoint).y)
+        }
+        return { x, y }
+      })
+    // Each hole is cut from its own bent outline, one at a time: holes bent
+    // to overlap would cancel (refilling erased tissue) under one even-odd
+    // clip, and one bent past the outline would fill outside it.
+    const bent = weighed.map(({ outer, holes }) =>
+      holes.reduce(
+        (left, hole) =>
+          left.flatMap((poly) =>
+            clipperDifference(poly, { outer: bend(hole) }),
+          ),
+        [{ outer: bend(outer), holes: [] as AnnotationPoint[][] }],
+      ),
+    )
+    // A cut's straight edges (a notch, or chords across) don't follow the
+    // curve: keep only what lies inside it, as drawn. Piece by piece, as the
+    // ROI reads them: a bent ring may twist, so a union first would mix lobe
+    // windings.
+    if (bent.length < 2) return clipperIntersection(bent[0] ?? [], b)
+    return clipperUnion(bent.flatMap((piece) => clipperIntersection(piece, b)))
+  }
+}
+
 /** `polygons` with every vertex, outer and holes, passed through `map`. */
 export function mapPolygons(
   polygons: PolygonWithHoles[],
@@ -454,5 +573,42 @@ function lineMap(o: ShapeBoundsUpdate, n: ShapeBoundsUpdate): PointMap | null {
       x: n.start.x + along * nDirX - (off * nDirY) / nLen,
       y: n.start.y + along * nDirY + (off * nDirX) / nLen,
     }
+  }
+}
+
+// A bezier anchor drags its handles along; a handle of a smooth node (handles
+// mirrored through the anchor) keeps the other one mirrored.
+function _updateBezier(
+  original: ShapeBoundsUpdate,
+  cpIdx: number,
+  pos: AnnotationPoint,
+): ShapeBoundsUpdate {
+  const nodes = (original.nodes ?? []).map((n) => ({ ...n }))
+  const node = nodes[Math.floor(cpIdx / 3)] as BezierNode
+  const { anchor: a } = node
+  const part = cpIdx % 3
+  if (part === 0) {
+    const shift = (p: AnnotationPoint) => ({
+      x: p.x + pos.x - a.x,
+      y: p.y + pos.y - a.y,
+    })
+    node.in = shift(node.in)
+    node.out = shift(node.out)
+    node.anchor = { ...pos }
+  } else {
+    const [moved, other] =
+      part === 1 ? (['in', 'out'] as const) : (['out', 'in'] as const)
+    const isSmooth =
+      Math.hypot(
+        node.in.x + node.out.x - 2 * a.x,
+        node.in.y + node.out.y - 2 * a.y,
+      ) < 1e-6
+    node[moved] = { ...pos }
+    if (isSmooth) node[other] = { x: 2 * a.x - pos.x, y: 2 * a.y - pos.y }
+  }
+  return {
+    ...pointsBounds(nodes.map((n) => n.anchor)),
+    width: original.width,
+    nodes,
   }
 }

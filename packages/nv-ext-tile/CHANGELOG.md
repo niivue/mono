@@ -1,3 +1,80 @@
+## 1.0.0-rc.205 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+
+## 1.0.0-rc.204 (2026-12-16)
+
+### Fixes
+
+- **nv-ext-tile:** no FITS follow-up read starts past the end ([d2767a201](https://github.com/niivue/mono/commit/d2767a201))
+- **nv-ext-tile:** read on when a FITS range reply hides Content-Range ([2bd18dbc2](https://github.com/niivue/mono/commit/2bd18dbc2))
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.203 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+## 1.0.0-rc.202 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+## 1.0.0-rc.201 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+
+## 1.0.0-rc.200 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+
+## 1.0.0-rc.199 (2026-12-15)
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **nv-ext-tile:** open 16-bit JPEG 2000 TIFF (10x Genomics Xenium) ([5093e165b](https://github.com/niivue/mono/commit/5093e165b))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.198 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Fixes
+
+- **nv-ext-tile:** ask again when a server caps a FITS range reply ([227379f21](https://github.com/niivue/mono/commit/227379f21))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.197 (2026-12-14)
 
 ### Fixes

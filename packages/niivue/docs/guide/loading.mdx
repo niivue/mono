@@ -26,7 +26,7 @@ that `setVolume` takes later, so you load and adjust with one vocabulary:
 | Option | What it does |
 |---|---|
 | `url` | A URL string or a `File` |
-| `name` | Display name (defaults to the file name) |
+| `name` | Display name. If the URL has no recognised volume suffix, NiiVue uses the extension in `name` or the URL's `filename` query parameter to select the reader. |
 | `colormap` | Colormap name, `'Gray'` by default. See [Colormaps](/guide/colormaps/) |
 | `calMin`, `calMax` | The intensity window mapped onto the colormap |
 | `opacity` | 0 to 1 |
@@ -145,8 +145,12 @@ See [dcm2niix](/plugins/dcm2niix/) for a live demo and more options.
 
 ## Large data
 
-`limitFrames4D` opens a long 4D series partially: NiiVue reads the header
-and the first frames only. The [Timeseries](/gallery/vox-4d/) example uses it.
+`limitFrames4D` reads the header and first frames of a NIfTI, MGH/MGZ or
+AFNI file, compressed or not, and stops the download there, even on servers
+without range requests. An AFNI `.BRIK` streams when gzipped, or uncompressed
+with a known size (a local file, or a `Content-Length`); otherwise it
+downloads whole. Click the graph's ellipsis to fetch the full series. See
+[Timeseries](/gallery/vox-4d/).
 
 OME-Zarr stores load one pyramid level at a time. `loadOmeZarrVolumes`
 (from `@niivue/nv-ext-tile/zarr`) returns ordinary volume options for `loadVolumes`:
@@ -163,6 +167,6 @@ Stores too large to load whole stream brick by brick with
 show the streaming paths:
 
 - [OME-Zarr multiscale stores](https://niivue.com/demo-ext-tile/ome.zarr.html)
-- [Chunk streaming over HTTP range requests](https://niivue.com/demo-ext-tile/range.html)
+- [Tiled volumes over HTTP range requests](https://niivue.com/demo-ext-tile/range.html)
 - [Tiled (oversized) volumes](/gallery/vox-tiled/)
 - [OME-TIFF and TIFF stacks](/gallery/ome-tiff/)

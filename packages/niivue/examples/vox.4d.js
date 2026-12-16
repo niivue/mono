@@ -8,6 +8,7 @@ const dprSelect = document.getElementById('dprSelect')
 const fixedRangeCheck = document.getElementById('fixedRangeCheck')
 const gl1 = document.getElementById('gl1')
 const graphCheck = document.getElementById('graphCheck')
+const graphTile = document.getElementById('graphTile')
 const loadAllBtn = document.getElementById('loadAllBtn')
 const nextFrame = document.getElementById('nextFrame')
 const normalCheck = document.getElementById('normalCheck')
@@ -17,6 +18,9 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 
 graphCheck.onclick = function () {
   nv1.isGraphVisible = this.checked
+}
+graphTile.onchange = function () {
+  nv1.graphPosition = this.checked ? 'multiplanar' : 'right'
 }
 normalCheck.onclick = function () {
   nv1.graphNormalizeValues = this.checked
@@ -67,6 +71,7 @@ function handleFrameChange(_volume, frame) {
 const nv1 = new NiiVue({
   backgroundColor: [0.1, 0.1, 0.1, 1],
   isGraphVisible: true,
+  isFrameHotKeyEnabled: true,
 })
 bindCommonControls(nv1, {
   backend: webgpuCheck,

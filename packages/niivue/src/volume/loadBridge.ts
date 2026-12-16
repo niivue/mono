@@ -6,10 +6,10 @@ import { PageWorker } from '@/workers/pageWorker'
 import VolumeLoadWorker from '@/workers/volumeLoad.worker?worker&inline'
 import { hdrFromTransferable, isTransferableHdr } from './hdrTransfer'
 import {
-  builtinReaderExts,
-  hasReader,
+  isBuiltinReader,
   loadVolume,
   nii2volume,
+  volumeFormat,
 } from './NVVolume'
 
 const loadWorker = new PageWorker(() => new VolumeLoadWorker())
@@ -26,8 +26,8 @@ export async function loadVolumePrepared(
   limitFrames4D = Infinity,
   name?: string,
 ): Promise<NVImage> {
-  const ext = NVLoader.getFileExt(url)
-  const handledByExternalReader = hasReader(ext) && !builtinReaderExts.has(ext)
+  const { ext } = volumeFormat(url, name)
+  const handledByExternalReader = !isBuiltinReader(ext)
   const bridge =
     handledByExternalReader || !NVWorker.isSupported() ? null : loadWorker
   if (bridge) {

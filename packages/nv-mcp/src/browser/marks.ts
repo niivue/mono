@@ -933,6 +933,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
         start?: { x?: unknown; y?: unknown }
         end?: { x?: unknown; y?: unknown }
         width?: unknown
+        nodes?: unknown
       }
     | undefined
   const isAt = (p?: { x?: unknown; y?: unknown }) =>
@@ -957,6 +958,11 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     throw new Error(
       `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,
     )
+  // NiiVue projects every shape's start and end to draw and edit it.
+  if (shape && !isText && !(isAt(shape.start) && isAt(end)))
+    throw new Error(
+      'shape needs start and end {x, y} in mm (a text note: its end).',
+    )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
   const width = shape?.width
@@ -965,6 +971,17 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     !(typeof width === 'number' && Number.isFinite(width) && width > 0)
   )
     throw new Error('shape.width must be a positive number of world units.')
+  const nodes = shape?.nodes
+  if (
+    nodes !== undefined &&
+    !(
+      Array.isArray(nodes) &&
+      nodes.every((n) => isAt(n?.anchor) && isAt(n?.in) && isAt(n?.out))
+    )
+  )
+    throw new Error(
+      'shape.nodes must be bezier nodes, each with anchor, in and out {x, y}.',
+    )
   const { anchorMM } = made
   if (
     anchorMM !== undefined &&

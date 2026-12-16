@@ -315,7 +315,7 @@ describe('clampCinematicOptions', () => {
     expect(o.exposure).toBe(0)
     expect(o.lightElevation).toBe(-30)
     expect(o.labelMode).toBe(VOLUME_DEFAULTS.cinematic.labelMode)
-    // Only a real boolean turns stochastic lighting on.
+    // Only a real boolean turns stochastic or deferred lighting on.
     expect(
       clampCinematicOptions({ isStochasticLighting: true })
         .isStochasticLighting,
@@ -324,6 +324,14 @@ describe('clampCinematicOptions', () => {
       clampCinematicOptions({
         isStochasticLighting: 'true' as unknown as boolean,
       }).isStochasticLighting,
+    ).toBe(false)
+    expect(
+      clampCinematicOptions({ isDeferredLighting: true }).isDeferredLighting,
+    ).toBe(true)
+    expect(
+      clampCinematicOptions({
+        isDeferredLighting: 'true' as unknown as boolean,
+      }).isDeferredLighting,
     ).toBe(false)
   })
 })

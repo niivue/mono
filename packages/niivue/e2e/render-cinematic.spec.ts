@@ -23,6 +23,97 @@ const SCENES: Scene[] = [
       volumeCinematic: { maxFrames: 8 },
     },
     setup: async ({ nv, view, p, check, settle }) => {
+      // Regression: a band-pass TF whose opaque band sits strictly between two
+      // transparent voxel intensities (0 and 255) must not be erased or dimmed
+      // by empty-space skipping on even (Y=16) or odd (Y=61 of 65) axes.
+      const origOpts = { ...nv.volumeCinematic }
+      const origAz = nv.azimuth
+      const origEl = nv.elevation
+      const centerMean = async (isDeferredLighting: boolean) => {
+        nv.volumeCinematic = {
+          ambient: 1,
+          shadow: 0,
+          ao: 0,
+          stepVoxels: 0.25,
+          maxFrames: 2,
+          isDeferredLighting,
+        }
+        await settle()
+        const img = nv.getCanvasImage()
+        if (!img) return 0
+        const cx = Math.floor(img.width / 2)
+        const cy = Math.floor(img.height / 2)
+        let sum = 0
+        let count = 0
+        for (let y = cy - 8; y < cy + 8; y++) {
+          for (let x = cx - 8; x < cx + 8; x++) {
+            const o = 4 * (y * img.width + x)
+            sum += (img.data[o] + img.data[o + 1] + img.data[o + 2]) / 3
+            count++
+          }
+        }
+        return sum / Math.max(count, 1)
+      }
+      const checkBandPass = async (
+        name: string,
+        dims: [number, number, number],
+        splitY: number,
+        band: [number, number],
+        azimuth: number,
+        minMean: number,
+      ) => {
+        nv.addColormap(name, {
+          R: [0, 0, 255, 255, 0, 0],
+          G: [0, 0, 255, 255, 0, 0],
+          B: [0, 0, 255, 255, 0, 0],
+          A: [0, 0, 255, 255, 0, 0],
+          I: [0, band[0] - 1, band[0], band[1], band[1] + 1, 255],
+        })
+        const [nx, ny, nz] = dims
+        const split = new Uint8Array(nx * ny * nz)
+        for (let z = 0; z < nz; z++)
+          for (let y = splitY; y < ny; y++)
+            for (let x = 0; x < nx; x++) split[x + nx * (y + ny * z)] = 255
+        await nv.loadVolumes([
+          {
+            url: p.nifti({ name: `${name}.nii`, dims, img: split }),
+            colormap: name,
+            calMin: 0,
+            calMax: 255,
+          },
+        ])
+        nv.azimuth = azimuth
+        nv.elevation = 0
+        const meanExact = await centerMean(false)
+        const meanDeferred = await centerMean(true)
+        check(
+          meanExact > minMean,
+          `${name} exact center mean ${meanExact.toFixed(1)}`,
+        )
+        check(
+          meanDeferred > minMean,
+          `${name} deferred center mean ${meanDeferred.toFixed(1)}`,
+        )
+      }
+      await checkBandPass(
+        'cinematic_bp_even',
+        [32, 32, 32],
+        16,
+        [13, 76],
+        10,
+        200,
+      )
+      await checkBandPass(
+        'cinematic_bp_odd',
+        [32, 65, 32],
+        61,
+        [178, 242],
+        162,
+        218,
+      )
+      nv.azimuth = origAz
+      nv.elevation = origEl
+      nv.volumeCinematic = origOpts
       await nv.loadVolumes([{ url: p.anatomy(), calMin: 0, calMax: 255 }])
       await settle()
       const cine = view().cinematicRenderer

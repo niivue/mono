@@ -1,4 +1,5 @@
 import { ByteLru } from '@/byteLru'
+import type { VoxelBox } from '@/drawing/voxelBox'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVShapes from '@/mesh/NVShapes'
@@ -168,6 +169,7 @@ export abstract class VolumeRendererBase<
   gamma = SCENE_DEFAULTS.gamma
   lodBrightnessCompensation = VOLUME_DEFAULTS.lodBrightnessCompensation
   lodOpacityCompensation = VOLUME_DEFAULTS.lodOpacityCompensation
+  opacityCorrection = VOLUME_DEFAULTS.opacityCorrection
   sampleRate = VOLUME_DEFAULTS.sampleRate
   layerGradientMode = VOLUME_DEFAULTS.layerGradientMode
   isOverlayOpacityCorrected = VOLUME_DEFAULTS.isOverlayOpacityCorrected
@@ -179,6 +181,7 @@ export abstract class VolumeRendererBase<
   coarseFloorDims: [number, number, number] | null = null
   coarseFloorGradientTexture: TTex | null = null
   protected _coarseFloorKey: string | null = null
+  private _coarseFloorVolume: NVImage | null = null
   protected _floorGen = 0
 
   protected _singleGradDims: Vec3f | null = null
@@ -615,6 +618,9 @@ export abstract class VolumeRendererBase<
     if (!chunk0.hasGradient) entry.uploadedUnlit = true
     entry.manager.admit(0, chunk0)
     if (cacheKey) this._texCache.set(cacheKey, entry)
+    // A refocus during the first upload could not swap the uncached entry.
+    if (!basePlan && vol.chunkPlan && vol.chunkPlan !== plan)
+      await this.swapChunkedVolumePlan(ctx, vol, vol.chunkPlan)
     return entry
   }
 
@@ -1034,6 +1040,14 @@ export abstract class VolumeRendererBase<
     this._invalidateBindGroupCache()
   }
 
+  /** The whole-volume image the 3D render draws instead of bricks, if it does. */
+  get renderFloorVolume(): NVImage | null {
+    const entry = this._activeChunked
+    return entry && this._usesRenderFloor(entry)
+      ? this._coarseFloorVolume
+      : null
+  }
+
   async setCoarseFloor(ctx: TCtx, coarseVol: NVImage | null): Promise<void> {
     if (!this.isReady) return
     const gen = ++this._floorGen
@@ -1047,6 +1061,7 @@ export abstract class VolumeRendererBase<
       this.coarseFloorGradientTexture = null
       this.coarseFloorDims = null
       this._coarseFloorKey = null
+      this._coarseFloorVolume = null
       return
     }
     const mtx = NVTransforms.calculateOverlayTransformMatrix(
@@ -1054,7 +1069,10 @@ export abstract class VolumeRendererBase<
       coarseVol,
     )
     const key = coarseFloorKey(coarseVol, mtx)
-    if (key === this._coarseFloorKey && this.coarseFloorTexture) return
+    if (key === this._coarseFloorKey && this.coarseFloorTexture) {
+      this._coarseFloorVolume = coarseVol
+      return
+    }
     const tex = await this._orientOneShot(
       ctx,
       coarseVol,
@@ -1079,6 +1097,7 @@ export abstract class VolumeRendererBase<
     this.coarseFloorGradientTexture = grad
     this.coarseFloorDims = dims
     this._coarseFloorKey = key
+    this._coarseFloorVolume = coarseVol
     this._onFloorCleared()
     if (coarseFloorKey(coarseVol, mtx) !== key)
       await this.setCoarseFloor(ctx, coarseVol)
@@ -1259,9 +1278,17 @@ export abstract class VolumeRendererBase<
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ): boolean {
     if (!this.isReady) return false
-    const changed = this.drawingStore.update(ctx, rgba, dims, plan, dirtyChunks)
+    const changed = this.drawingStore.update(
+      ctx,
+      rgba,
+      dims,
+      plan,
+      dirtyChunks,
+      dirtyBox,
+    )
     if (changed) this._invalidateBindGroupCache()
     return changed
   }
@@ -1396,6 +1423,7 @@ export abstract class VolumeRendererBase<
     this.coarseFloorTexture = null
     this.coarseFloorGradientTexture = null
     this.coarseFloorDims = null
+    this._coarseFloorVolume = null
     this._coarseFloorKey = null
     this._onFloorCleared()
     this.clearOverlay(ctx)

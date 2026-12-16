@@ -1,3 +1,90 @@
+## 1.0.0-rc.294 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+
+## 1.0.0-rc.293 (2026-12-16)
+
+### Performance
+
+- **niivue:** optimize cinematic shaders and add deferred lighting mode ([73075a81a](https://github.com/niivue/mono/commit/73075a81a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.292 (2026-12-16)
+
+### Features
+
+- **niivue:** support OpenNeuro 4D previews ([16e31443a](https://github.com/niivue/mono/commit/16e31443a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+### Thank You
+
+- Taylor Hanayik @hanayik
+
+## 1.0.0-rc.291 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **niivue:** judge an erased bezier against its nodes ([7aa265b83](https://github.com/niivue/mono/commit/7aa265b83))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+- Updated uikit to 1.0.0-rc.256
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.290 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.288 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
 ## 1.0.0-rc.287 (2026-12-14)
 
 ### Features

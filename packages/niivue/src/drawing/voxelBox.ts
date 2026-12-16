@@ -33,3 +33,34 @@ export function clampVoxelBox(
   ) as VoxelBox['max']
   return min.every((v, i) => v <= max[i]) ? { min, max } : null
 }
+
+/** Voxels along each axis of `box`. */
+export function voxelBoxSize(box: VoxelBox): [number, number, number] {
+  return [
+    box.max[0] - box.min[0] + 1,
+    box.max[1] - box.min[1] + 1,
+    box.max[2] - box.min[2] + 1,
+  ]
+}
+
+/** Throw unless `box` is whole voxels, non-empty and inside a grid of `dims`. */
+export function assertVoxelBoxInGrid(
+  box: VoxelBox,
+  dims: readonly [number, number, number],
+): void {
+  for (let i = 0; i < 3; i++) {
+    const lo = box.min[i]
+    const hi = box.max[i]
+    if (
+      !Number.isInteger(lo) ||
+      !Number.isInteger(hi) ||
+      lo < 0 ||
+      hi < lo ||
+      hi >= dims[i]
+    ) {
+      throw new RangeError(
+        `voxel box [${box.min}]..[${box.max}] is not inside a ${dims.join('x')} grid`,
+      )
+    }
+  }
+}

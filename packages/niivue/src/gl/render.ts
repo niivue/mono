@@ -89,6 +89,25 @@ const glDrawingBackend: DrawingTextureBackend<
     )
     gl.bindTexture(gl.TEXTURE_3D, null)
   },
+  writeBox(gl, tex, box) {
+    const [ox, oy, oz] = box.origin
+    const [sx, sy, sz] = box.size
+    gl.bindTexture(gl.TEXTURE_3D, tex)
+    gl.texSubImage3D(
+      gl.TEXTURE_3D,
+      0,
+      ox,
+      oy,
+      oz,
+      sx,
+      sy,
+      sz,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      box.bytes,
+    )
+    gl.bindTexture(gl.TEXTURE_3D, null)
+  },
   destroy(gl, tex) {
     gl?.deleteTexture(tex)
   },
@@ -898,12 +917,14 @@ export class VolumeRenderer extends VolumeRendererBase<
               : this.lodBrightnessCompensation,
           ),
       )
-    // Scales the step-size opacity exponent for a coarse brick. 1 for every
-    // single-level and non-chunked draw, and for the default coefficient of 0.
+    // Scales the step-size opacity exponent: for a coarse brick (1 for every
+    // single-level and non-chunked draw, and for the default coefficient of 0),
+    // and by volumeOpacityCorrection.
     if (shader.uniforms.lodOpacityScale)
       gl.uniform1f(
         shader.uniforms.lodOpacityScale,
-        lodOpacityScale(u.lodDownsample ?? 1, this.lodOpacityCompensation),
+        lodOpacityScale(u.lodDownsample ?? 1, this.lodOpacityCompensation) *
+          Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
       )
   }
 

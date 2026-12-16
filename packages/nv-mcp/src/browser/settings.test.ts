@@ -1,4 +1,6 @@
-import { describe, expect, it, mock } from 'bun:test'
+import { describe, expect, it, mock, spyOn } from 'bun:test'
+
+import NiiVue from '@niivue/niivue'
 
 import { baseView, hostOf } from '../testing/fake-view'
 import { settingHandlers } from './settings'
@@ -16,6 +18,20 @@ function settingsView(overrides: Partial<View> = {}) {
 }
 
 describe('get_options and set_options', () => {
+  it('sets the 4D preview controls on NiiVue', async () => {
+    const nv = new NiiVue()
+    spyOn(nv, 'drawScene').mockImplementation(() => {})
+    const { set_options } = settingHandlers(hostOf(nv as unknown as View))
+    expect([nv.graphPosition, nv.isFrameHotKeyEnabled]).toEqual([
+      'right',
+      false,
+    ])
+    const options = { graphPosition: 'multiplanar', isFrameHotKeyEnabled: true }
+    expect(await set_options({ options })).toEqual({ options })
+    expect(nv.graphPosition).toBe('multiplanar')
+    expect(nv.isFrameHotKeyEnabled).toBe(true)
+  })
+
   it('reads every setting the page has, described, when no names are given', () => {
     const view = settingsView()
     const host = hostOf(view)

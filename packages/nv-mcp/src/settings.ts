@@ -117,6 +117,7 @@ export const ANNOTATION_TOOLS = [
   'measureCircle',
   'spline',
   'measureSpline',
+  'bezier',
   'livewire',
   'measureLivewire',
   'bidirectional',
@@ -295,6 +296,10 @@ export const SETTINGS: readonly Setting[] = [
   bool('isDragDropEnabled', 'Whether files dropped on the canvas are loaded.'),
   bool('isViewModeHotKeyEnabled', 'Whether the V key cycles the view mode.'),
   bool(
+    'isFrameHotKeyEnabled',
+    'Whether left and right arrows step through 4D frames.',
+  ),
+  bool(
     'isLegendToggleEnabled',
     'Whether clicking a legend colour box hides or shows that label.',
   ),
@@ -387,6 +392,9 @@ export const SETTINGS: readonly Setting[] = [
     max: 8,
   }),
   bool('graphNormalizeValues', 'Whether graph values are normalised.'),
+  setting('graphPosition', 'choice', 'Where the 4D graph appears.', {
+    values: ['right', 'multiplanar'],
+  }),
   bool(
     'graphShowVolumeTimecourse',
     'Whether the graph shows the 4D timecourse at the crosshair.',
@@ -551,6 +559,10 @@ export const SETTINGS: readonly Setting[] = [
           'isStochasticLighting',
           'Trace shadow and ambient occlusion from one sample per ray per frame: about 2.5x faster per frame, noisier per frame, same converged image.',
         ),
+        bool(
+          'isDeferredLighting',
+          'Trace shadow and ambient occlusion from up to two depth-clustered surface layers per ray after the march: about 4-13x faster and clean from frame 1, with a slight lighting approximation on multi-layer translucent scenes.',
+        ),
       ],
     },
   ),
@@ -630,6 +642,11 @@ export const SETTINGS: readonly Setting[] = [
   num(
     'volumeLodOpacityCompensation',
     'How much coarse levels of a chunked volume are made more opaque, 0 to 1; 0 is off.',
+    { min: 0, max: 1 },
+  ),
+  num(
+    'volumeOpacityCorrection',
+    "Scale of the render's step-size opacity correction, 0 to 1; 1 is full, lower brightens high-resolution volumes that render dark.",
     { min: 0, max: 1 },
   ),
   setting(

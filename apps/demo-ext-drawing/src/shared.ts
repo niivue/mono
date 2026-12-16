@@ -1,4 +1,5 @@
 import NiiVue from '@niivue/niivue'
+import { demoVolumeUrl } from './timing'
 
 export function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
@@ -7,7 +8,8 @@ export function $<T extends HTMLElement>(id: string): T {
 }
 
 /**
- * Page setup shared by the demos: NiiVue on #gl1 with the MNI volume, an
+ * Page setup shared by the demos: NiiVue on #gl1 with the MNI volume (or the
+ * one `?volume=` names), an
  * extension context reporting the location, the WebGPU checkbox and the
  * slice type menu.
  */
@@ -28,8 +30,9 @@ export async function setupDemo() {
     $('location').innerHTML = `&nbsp;&nbsp;${e.detail.string}`
   })
 
-  await nv.attachToCanvas($<HTMLCanvasElement>('gl1'))
-  await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
+  const canvas = $<HTMLCanvasElement>('gl1')
+  await nv.attachToCanvas(canvas)
+  await nv.loadVolumes([{ url: demoVolumeUrl() }])
 
   // Detect actual backend and sync checkbox
   useWebGPUCb.checked = nv.backend === 'webgpu'
@@ -47,5 +50,5 @@ export async function setupDemo() {
     nv.sliceType = parseInt(sliceTypeSelect.value, 10)
   }
 
-  return { nv, ctx, status }
+  return { nv, ctx, status, canvas }
 }

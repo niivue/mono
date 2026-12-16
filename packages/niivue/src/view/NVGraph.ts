@@ -567,6 +567,7 @@ function computeBaseGraphLayout(
   colorbarHeight: number,
   dpr: number,
   totalWidthOverride?: number,
+  tileHeight?: number,
 ): {
   x: number
   width: number
@@ -578,7 +579,7 @@ function computeBaseGraphLayout(
 } | null {
   const totalWidth =
     totalWidthOverride ?? graphTotalWidth(data, canvasWidth, canvasHeight)
-  const height = canvasHeight - colorbarHeight
+  const height = tileHeight ?? canvasHeight - colorbarHeight
   const x = canvasWidth - totalWidth
   const fontScale = GRAPH_FONT_SCALE
   const fontSize = estimateFontSize(canvasWidth, canvasHeight) * fontScale
@@ -698,6 +699,7 @@ export function computeGraphLayout(
   colorbarHeight: number,
   dpr: number = 1,
   totalWidthOverride?: number,
+  tileHeight?: number,
 ): GraphLayout | null {
   if (isSignalMode(data)) {
     return computeSignalGraphLayout(
@@ -718,6 +720,7 @@ export function computeGraphLayout(
     colorbarHeight,
     dpr,
     totalWidthOverride,
+    tileHeight,
   )
   if (!base) return null
   return {

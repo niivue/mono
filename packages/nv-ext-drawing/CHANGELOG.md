@@ -1,3 +1,60 @@
+## 1.0.0-rc.295 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+
+## 1.0.0-rc.294 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+## 1.0.0-rc.293 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+## 1.0.0-rc.292 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+
+## 1.0.0-rc.291 (2026-12-15)
+
+### Features
+
+- **demo-ext-drawing:** magic wand transfer path fills only the wand's reach ([aa73f149b](https://github.com/niivue/mono/commit/aa73f149b))
+- **nv-ext-drawing:** magicWandRegion fills only the wand's reach; linear-time fill queue ([2d47b9a35](https://github.com/niivue/mono/commit/2d47b9a35))
+
+### Fixes
+
+- **nv-ext-drawing:** a negative wand distance reaches as far as a positive one ([1700bb364](https://github.com/niivue/mono/commit/1700bb364))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Paul Wighton
+
+## 1.0.0-rc.290 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+## 1.0.0-rc.289 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
 ## 1.0.0-rc.288 (2026-12-14)
 
 ### Updated Dependencies

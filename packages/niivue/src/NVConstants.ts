@@ -60,7 +60,8 @@ export enum DRAG_MODE {
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
  * frames. A label volume on the same grid supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
- * drawing supplies the labels. A chunked background falls back
+ * drawing supplies the labels. A streamed background is traced only under a
+ * `'slices'` budget plan, without overlays or labels, and otherwise falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
  * Applies to the 3D render only; a 2D slice draws one plane, where the modes
@@ -481,6 +482,7 @@ export const UI_DEFAULTS: UIConfig = {
   rulerFontSize: 0,
   rulerUnits: 'auto',
   graph: {
+    position: 'right',
     normalizeValues: false,
     isRangeCalMinMax: false,
     showVolumeTimecourse: true,
@@ -512,6 +514,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   isOverlayOpacityCorrected: true,
   lodBrightnessCompensation: 0.08,
   lodOpacityCompensation: 0,
+  opacityCorrection: 1,
   gradientOpacity: 0,
   silhouette: 0,
   cinematic: {
@@ -532,6 +535,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
     labelMode: 'unlabeled',
     colormap: '',
     isStochasticLighting: false,
+    isDeferredLighting: false,
   },
 }
 
@@ -571,6 +575,7 @@ export function clampCinematicOptions(
   const d = VOLUME_DEFAULTS.cinematic
   const out = { ...d, ...o }
   out.isStochasticLighting = out.isStochasticLighting === true
+  out.isDeferredLighting = out.isDeferredLighting === true
   for (const k of Object.keys(CINEMATIC_MIN) as CinematicNumberKey[]) {
     const v = Number(out[k])
     out[k] = Number.isFinite(v)
@@ -734,6 +739,11 @@ export function normalizeSettings(m: {
     LOD_OPACITY_RANGE,
     vd.lodOpacityCompensation,
   )
+  v.opacityCorrection = clampFinite(
+    v.opacityCorrection,
+    [0, 1],
+    vd.opacityCorrection,
+  )
   v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
   v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)
   // A document from another release may lack newer keys.
@@ -758,6 +768,7 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   wheelZoomAnchor: 'crosshair',
   renderDragMode: 'match',
   isViewModeHotKeyEnabled: false,
+  isFrameHotKeyEnabled: false,
   isPanFollowingCrosshair: false,
   isLegendToggleEnabled: false,
   windowingStep: [0.005, 0.005],

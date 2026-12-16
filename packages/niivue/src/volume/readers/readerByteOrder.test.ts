@@ -8,6 +8,7 @@ import {
   isPlatformLittleEndian,
   toTypedViewOrU8,
 } from '@/volume/utils'
+import { loadVolume } from '../NVVolume'
 import * as afni from './afni'
 import * as mha from './mha'
 import * as mif from './mif'
@@ -78,23 +79,31 @@ function nrrdFile(endian: string | null, littleEndian: boolean): ArrayBuffer {
   return concat(enc.encode(text), int16Bytes(littleEndian))
 }
 
+function niiBigEndian(): ArrayBuffer {
+  const hdr = createNiftiHeader(
+    [4, 3, 2],
+    [1, 2, 3],
+    [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1],
+    NiiDataType.DT_INT16,
+  )
+  hdr.littleEndian = false
+  return concat(
+    hdrToArrayBuffer(hdr, false, true),
+    new Uint8Array(4),
+    int16Bytes(false),
+  )
+}
+
 const bigEndian: Record<string, () => Promise<ReadResult>> = {
-  nii: async () => {
-    const hdr = createNiftiHeader(
-      [4, 3, 2],
-      [1, 2, 3],
-      [1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1],
-      NiiDataType.DT_INT16,
-    )
-    hdr.littleEndian = false
-    return await nii.read(
-      concat(
-        hdrToArrayBuffer(hdr, false, true),
-        new Uint8Array(4),
-        int16Bytes(false),
-      ),
-    )
-  },
+  nii: async () => await nii.read(niiBigEndian()),
+  // loadVolume streams these, rather than calling the reader.
+  'nii streamed': async () =>
+    await loadVolume(new File([niiBigEndian()], 'be.nii')),
+  'afni streamed': async () =>
+    await loadVolume(
+      new File([afniHead('MSB_FIRST')], 'ramp+orig.HEAD'),
+      new File([int16Bytes(false).buffer as ArrayBuffer], 'ramp+orig.BRIK'),
+    ),
   nrrd: async () => await nrrd.read(nrrdFile('big', false)),
   mha: async () => {
     const text = [

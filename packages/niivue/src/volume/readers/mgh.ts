@@ -21,6 +21,28 @@ export async function read(
     log.error('Failed to decompress MGZ file.', err)
     throw err
   }
+  const hdr = readHeader(raw, filename)
+  const d = hdr.dims
+  const expectedBytes = (d[1] * d[2] * d[3] * d[4] * hdr.numBitsPerVoxel) / 8
+  // Copy: a Node Buffer's slice() is subarray(), so imgRaw.buffer would be the
+  // whole underlying allocation, not the image.
+  const imgRaw = new Uint8Array(
+    raw.subarray(hdr.vox_offset, hdr.vox_offset + expectedBytes),
+  )
+  if (imgRaw.length < expectedBytes) throw new Error('MGH image is truncated')
+  // MGH/MGZ image data is big-endian; swap multi-byte samples to host order.
+  swapToNativeEndian(hdr, imgRaw.buffer)
+  return {
+    // Readers must return raw multi-byte data as an ArrayBuffer so nii2volume
+    // converts it to the typed array selected by hdr.datatypeCode. Returning
+    // Uint8Array here would make downstream code treat every byte as a voxel.
+    img: imgRaw.buffer,
+    hdr: hdr,
+  }
+}
+
+/** The 284-byte MGH header; voxels follow it, big-endian. */
+export function readHeader(raw: Uint8Array, filename = ''): NIFTI1 {
   const reader = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   const hdr = new nifti.NIFTI1() as NIFTI1
   if (raw.byteLength < 284) {
@@ -134,19 +156,7 @@ export async function read(
 
   hdr.vox_offset = 284
   hdr.magic = 'n+1'
-
-  // Check data size
-  const nBytesPerVoxel = hdr.numBitsPerVoxel / 8
-  const nVoxels = width * height * depth * hdr.dims[4]
-  const expectedBytes = nVoxels * nBytesPerVoxel
-  // Copy: a Node Buffer's slice() is subarray(), so imgRaw.buffer would be the
-  // whole underlying allocation, not the image.
-  const imgRaw = new Uint8Array(
-    raw.subarray(hdr.vox_offset, hdr.vox_offset + expectedBytes),
-  )
-  // MGH/MGZ image data is big-endian; swap multi-byte samples to host order.
   hdr.littleEndian = false
-  swapToNativeEndian(hdr, imgRaw.buffer)
   // label detection based on:
   // https://github.com/pwighton/mgz-optimize/blob/main/mgz_optimize.py
   // option 1: detect label by version number
@@ -208,11 +218,5 @@ export async function read(
   }
   // The label intent gives the volume a label colormap and nearest sampling.
   if (isLabel) hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
-  return {
-    // Readers must return raw multi-byte data as an ArrayBuffer so nii2volume
-    // converts it to the typed array selected by hdr.datatypeCode. Returning
-    // Uint8Array here would make downstream code treat every byte as a voxel.
-    img: imgRaw.buffer,
-    hdr: hdr,
-  }
+  return hdr
 }

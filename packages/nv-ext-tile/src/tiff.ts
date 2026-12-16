@@ -172,6 +172,19 @@ class RangeClient extends BaseClient {
   ) {
     super(url)
   }
+  /** The opened file's client: a linked file's reads report to and abort with it. */
+  private root: RangeClient = this
+  /** A file beside this one, by a name from its OME-XML. */
+  linked(name: string): RangeClient {
+    const base = new URL(this.url, globalThis.location?.href)
+    const other = new RangeClient(
+      new URL(encodeURIComponent(name), base).href,
+      this.fetchImpl,
+      this.customFetch,
+    )
+    other.root = this
+    return other
+  }
   bind(host: SlideSourceHost): void {
     this.host = host
     host.addWireBytes(this.unboundBytes)
@@ -225,8 +238,9 @@ class RangeClient extends BaseClient {
     return response
   }
   private count(n: number): void {
-    if (this.host) this.host.addWireBytes(n)
-    else this.unboundBytes += n
+    const to = this.root
+    if (to.host) to.host.addWireBytes(n)
+    else to.unboundBytes += n
   }
   private async rangeRequest(options: RequestInit): Promise<BaseResponse> {
     const range = new Headers(options.headers).get('Range') ?? ''
@@ -242,7 +256,7 @@ class RangeClient extends BaseClient {
     for (let attempt = 0; ; attempt++) {
       const response = await this.fetchRange({
         headers: options.headers,
-        signal: anySignal(options.signal, this.openSignal),
+        signal: anySignal(options.signal, this.root.openSignal),
         ...(attempt ? { cache: 'no-store' as const } : {}),
       })
       // Strict: every geotiff read is ranged, so any 200 is refused.
@@ -290,8 +304,9 @@ class RangeClient extends BaseClient {
       }
       // Learned only from a reply that proved itself.
       if (total !== undefined) this.size ??= total
-      if (this.host) this.host.rangeHit()
-      else this.unboundHits++
+      const to = this.root
+      if (to.host) to.host.rangeHit()
+      else to.unboundHits++
       return new RangeResponse(response, data)
     }
   }
@@ -368,7 +383,7 @@ interface OmePixels {
   /** DimensionOrder after XY, fastest first, e.g. 'CZT'. */
   order: Dim[]
   channels: { name?: string; rgb?: readonly [number, number, number] }[]
-  /** Attributes, plus `elsewhere` (a file name) when another file holds them. */
+  /** Attributes, plus `elsewhere` (a file name) and its `uuid` when another file holds them. */
   tiffData: Record<string, string>[]
   /** PhysicalSizeZ in µm, when stated. */
   zStepUm?: number
@@ -380,6 +395,8 @@ const attrs = (tag: string) =>
   Object.fromEntries(
     Object.entries(rawAttrs(tag)).map(([k, v]) => [k, decodeXmlEntities(v)]),
   )
+const omeUuid = (xml: string): string | undefined =>
+  attrs(/<(?:\w+:)?OME\b[^>]*>/.exec(xml)?.[0] ?? '').UUID
 function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
   const info = parseOmeXml(xml)
   const pixels =
@@ -389,18 +406,19 @@ function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
   if (!info || !pixels) return null
   // Multi-file sets: a TiffData whose UUID is not this file's (the root
   // OME UUID) numbers IFDs of another file.
-  const self = attrs(/<(?:\w+:)?OME\b[^>]*>/.exec(xml)?.[0] ?? '').UUID
+  const self = omeUuid(xml)
   const tiffData = Array.from(
     pixels.matchAll(
       /<(?:\w+:)?TiffData\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?TiffData>)/g,
     ),
     ([block]) => {
       const uuid = /<(?:\w+:)?UUID\b([^>]*)>([^<]*)</.exec(block)
-      const other = uuid && self && uuid[2]?.trim() !== self
+      const id = uuid?.[2]?.trim() ?? ''
+      const other = uuid && self && id !== self
       return {
         ...attrs(/^[^>]*>/.exec(block)?.[0] ?? ''),
         ...(other
-          ? { elsewhere: attrs(uuid[1] ?? '').FileName ?? uuid[2] ?? '' }
+          ? { elsewhere: attrs(uuid[1] ?? '').FileName ?? '', uuid: id }
           : {}),
       }
     },
@@ -425,8 +443,12 @@ function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
 }
 
 // The main-chain IFD of plane `at`: by DimensionOrder, through TiffData when
-// listed (IFD + offset from its First C/Z/T over PlaneCount planes).
-function planeIfd(ome: OmePixels, at: Record<Dim, number>): number {
+// listed (IFD + offset from its First C/Z/T over PlaneCount planes). `file`:
+// the file of the set that holds it, when not this one.
+function planeIfd(
+  ome: OmePixels,
+  at: Record<Dim, number>,
+): { ifd: number; file?: { name: string; uuid: string } } {
   const linear = (pos: Record<Dim, number>) => {
     let index = 0
     let stride = 1
@@ -438,6 +460,8 @@ function planeIfd(ome: OmePixels, at: Record<Dim, number>): number {
   }
   const plane = linear(at)
   let ifd = ome.tiffData.length ? Number.NaN : plane
+  let file: { name: string; uuid: string } | undefined
+  let from = -1
   for (const td of ome.tiffData) {
     const num = (v?: string) => Number(v ?? 0)
     const start = linear({
@@ -445,27 +469,28 @@ function planeIfd(ome: OmePixels, at: Record<Dim, number>): number {
       Z: num(td.FirstZ),
       T: num(td.FirstT),
     })
-    // OME schema: PlaneCount defaults to 1 with an IFD, else to every plane.
+    // OME schema: PlaneCount defaults to 1 with an IFD, else to every IFD of
+    // the file, which here means up to the next TiffData's first plane.
     const count =
       td.PlaneCount !== undefined
         ? num(td.PlaneCount)
         : td.IFD !== undefined
           ? 1
           : Number.POSITIVE_INFINITY
-    if (plane >= start && plane < start + count) {
-      if (td.elsewhere !== undefined)
-        throw new Error(
-          `OME-TIFF: plane C${at.C} Z${at.Z} T${at.T} is in ${td.elsewhere || 'another file'}; open that file (multi-file sets are not supported)`,
-        )
+    if (start > from && plane >= start && plane < start + count) {
+      from = start
+      file =
+        td.elsewhere === undefined
+          ? undefined
+          : { name: td.elsewhere, uuid: td.uuid ?? '' }
       ifd = num(td.IFD) + plane - start
-      break
     }
   }
   if (!(Number.isInteger(ifd) && ifd >= 0 && ifd < MAX_PLANE_IFD))
     throw new Error(
       `OME-TIFF: plane C${at.C} Z${at.Z} T${at.T} maps to IFD ${ifd}, not in 0-${MAX_PLANE_IFD - 1}`,
     )
-  return ifd
+  return { ifd, file }
 }
 
 const checkIndex = (what: string, value: number, count: number) => {
@@ -526,6 +551,9 @@ export interface TiffPlacementReport {
   seams?: VentanaSeam[]
 }
 
+/** Another file of an OME-TIFF set did not open. */
+class LinkedFileError extends Error {}
+
 const planeKey = ({ z, t }: NVSlidePlaneIndex) => `${z},${t}`
 
 // Every channel plane's pyramid: levels, tiles, samples, dtype, photometric.
@@ -540,16 +568,59 @@ function planeShape(pyramids: TiffLevel[][]): string[] {
   )
 }
 
+const descriptionOf = async (tiff: GeoTIFF): Promise<string> => {
+  const dir = (await tiff.getImage(0)).fileDirectory
+  const xml = dir.hasTag(270) ? await dir.loadValue('ImageDescription') : null
+  return typeof xml === 'string' ? xml : ''
+}
+
+/** The other files of a multi-file OME-TIFF set: each opened once, closed together. */
+class LinkedFiles {
+  private readonly files = new Map<string, Promise<GeoTIFF>>()
+  private closed = false
+  constructor(private readonly openFile?: (name: string) => Promise<GeoTIFF>) {}
+  open(name: string, uuid: string): Promise<GeoTIFF> {
+    // The name is the file's own claim: only a file beside this one is read.
+    if (this.closed || !this.openFile || !name || /[/\\]|^\.\.?$/.test(name))
+      throw new Error(`cannot open ${name || 'an unnamed file'}`)
+    const key = `${uuid} ${name}`
+    let file = this.files.get(key)
+    if (!file) {
+      file = this.openFile(name).then((tiff) => this.checked(tiff, uuid))
+      this.files.set(key, file)
+      file.catch(() => this.files.delete(key)) // a later plane tries again
+    }
+    return file
+  }
+  // Acquisitions reuse names (Xenium's morphology_focus_0001.ome.tif): the UUID
+  // tells a file of this set from another's.
+  private async checked(tiff: GeoTIFF, uuid: string): Promise<GeoTIFF> {
+    try {
+      if (omeUuid(await descriptionOf(tiff)) !== uuid)
+        throw new Error('its OME UUID is not the one this file names')
+      return tiff
+    } catch (error) {
+      Promise.resolve(tiff.close()).catch(() => {})
+      throw error
+    }
+  }
+  close(): void {
+    this.closed = true
+    for (const file of this.files.values())
+      file.then(async (tiff) => void (await tiff.close())).catch(() => {})
+  }
+}
+
 async function openTiff(
   tiff: GeoTIFF,
   options: TiffSlideOptions,
+  linked: LinkedFiles,
   signal?: AbortSignal,
 ): Promise<TiffOpened> {
   const { z = 0, t = 0, pool } = options
   const first = await tiff.getImage(0)
   const dir = first.fileDirectory
-  const xml = dir.hasTag(270) ? await dir.loadValue('ImageDescription') : null
-  const description = typeof xml === 'string' ? xml : ''
+  const description = await descriptionOf(tiff)
   if (dir.hasTag(ARGOS_TAG)) {
     const stack = await argosOpened(tiff, first, options.z)
     if (stack) return stack
@@ -560,21 +631,25 @@ async function openTiff(
       channels: null,
       plane: { z: 0, t: 0 },
     }
-  const ome =
-    typeof xml === 'string' && /<(?:\w+:)?OME\b/.test(xml)
-      ? omePixels(xml, first.getSamplesPerPixel())
-      : null
+  let ome = /<(?:\w+:)?OME\b/.test(description)
+    ? omePixels(description, first.getSamplesPerPixel())
+    : null
+  const partial = /<(?:\w+:)?BinaryOnly\b[^>]*>/.exec(description)?.[0]
+  if (partial)
+    console.warn(
+      `OME-TIFF: one file of a set, opened alone; its channel list is in ${attrs(partial).MetadataFile ?? 'another file'}`,
+    )
   const sizes = ome?.sizes ?? { C: 1, Z: 1, T: 1 }
   checkIndex('z', z, sizes.Z)
   checkIndex('t', t, sizes.T)
   const plane = { z, t }
   // One plane at IFD 0 keeps the IFD-chain walk (pyramids that chain their
-  // levels); TiffData may map the plane past unused IFDs.
-  if (
-    !ome ||
-    (sizes.C * sizes.Z * sizes.T === 1 &&
-      planeIfd(ome, { C: 0, Z: 0, T: 0 }) === 0)
-  ) {
+  // levels); TiffData may map the plane past unused IFDs, or to another file.
+  const only =
+    ome && sizes.C * sizes.Z * sizes.T === 1
+      ? planeIfd(ome, { C: 0, Z: 0, T: 0 })
+      : null
+  if (!ome || (only?.ifd === 0 && only.file === undefined)) {
     const placed =
       options.placement !== false
         ? await placedPyramid(tiff, first, description)
@@ -593,14 +668,51 @@ async function openTiff(
   }
   // Several RGB channels: the first, in colour.
   const multi = sizes.C > 1 && first.getSamplesPerPixel() === 1
+  const pixels = ome
+  const openChannel = async (c: number, p: NVSlidePlaneIndex) => {
+    const { ifd, file } = planeIfd(pixels, { C: c, Z: p.z, T: p.t })
+    if (file === undefined)
+      return pyramidImages(tiff, await tiff.getImage(ifd), false)
+    try {
+      const holder = await linked.open(file.name, file.uuid)
+      return await pyramidImages(holder, await holder.getImage(ifd), false)
+    } catch (cause) {
+      throw new LinkedFileError(
+        `OME-TIFF: plane C${c} Z${p.z} T${p.t} is in ${file.name || 'another file'}, which did not open: ${cause instanceof Error ? cause.message : cause}`,
+        { cause },
+      )
+    }
+  }
+  // A channel whose file is missing is left out, so one file of a set still
+  // opens; with none left, its error stands.
+  const missing: LinkedFileError[] = []
+  const found = await Promise.all(
+    Array.from({ length: multi ? sizes.C : 1 }, (_, c) =>
+      openChannel(c, plane).then(
+        (levels) => ({ c, levels }),
+        (error) => {
+          signal?.throwIfAborted()
+          if (!(error instanceof LinkedFileError)) throw error
+          missing.push(error)
+          return null
+        },
+      ),
+    ),
+  )
+  const kept = found.filter((f) => f !== null)
+  if (!kept.length) throw missing[0]
+  for (const { message } of missing) console.warn(`${message}; left out`)
   const openPlane = (p: NVSlidePlaneIndex) =>
-    Promise.all(
-      Array.from({ length: multi ? sizes.C : 1 }, async (_, c) => {
-        const img = await tiff.getImage(planeIfd(ome, { C: c, Z: p.z, T: p.t }))
-        return pyramidImages(tiff, img, false)
-      }),
-    )
-  const pyramids = await openPlane(plane)
+    Promise.all(kept.map(({ c }) => openChannel(c, p)))
+  const pyramids = kept.map(({ levels }) => levels)
+  // Numbered before any is left out, so an unnamed channel keeps its number.
+  ome = {
+    ...ome,
+    channels: kept.map(({ c }) => ({
+      ...(multi ? { name: `Channel ${c + 1}` } : {}),
+      ...pixels.channels[c],
+    })),
+  }
   // The level manifest has one shape and photometric for every channel plane.
   const shapes = planeShape(pyramids)
   const photometric = (levels?: TiffLevel[]) =>
@@ -609,12 +721,12 @@ async function openTiff(
         img.fileDirectory.getValue('PhotometricInterpretation'),
       )
       .join()
-  for (const [c, shape] of shapes.entries())
+  for (const [i, shape] of shapes.entries())
     if (shape !== shapes[0])
       throw new Error(
-        photometric(pyramids[c]) !== photometric(pyramids[0])
-          ? `OME-TIFF: channel ${c}'s PhotometricInterpretation differs from channel 0's`
-          : `OME-TIFF: channel ${c}'s pyramid differs from channel 0's`,
+        photometric(pyramids[i]) !== photometric(pyramids[0])
+          ? `OME-TIFF: channel ${kept[i]?.c}'s PhotometricInterpretation differs from channel ${kept[0]?.c}'s`
+          : `OME-TIFF: channel ${kept[i]?.c}'s pyramid differs from channel ${kept[0]?.c}'s`,
       )
   const { zStepUm } = ome
   return {
@@ -936,12 +1048,16 @@ function buildTiffManifest(
         `TIFF level ${index}: SampleFormat ${img.getSampleFormat(0)} is not supported (unsigned integer only)`,
       )
     }
-    // readRGB returns RGB samples unscaled; only 8-bit fits the Uint8 tiles.
+    // readRGB returns RGB, CMYK, YCbCr and CIELab unscaled; only 8-bit fits the Uint8 tiles.
     // Gray and palette are scaled to 8-bit by geotiff-rs.
     const photometric = img.fileDirectory.getValue('PhotometricInterpretation')
-    if (!gray && photometric === 2 && img.getBitsPerSample(0) !== 8) {
+    if (
+      !gray &&
+      [2, 5, 6, 8].includes(Number(photometric)) &&
+      img.getBitsPerSample(0) !== 8
+    ) {
       throw new Error(
-        `TIFF level ${index}: ${img.getBitsPerSample(0)}-bit RGB is not supported (8-bit only)`,
+        `TIFF level ${index}: ${img.getBitsPerSample(0)}-bit color is not supported (8-bit only)`,
       )
     }
     // geotiff-rs decodes 8-bit JPEG only, and no old-style JPEG: reject the
@@ -1456,6 +1572,8 @@ function fileName(url: string): string {
  *   ones through `fetchTileSamples`, as ZarrSlideSource; a hidden channel's
  *   window is read when it is first shown.
  * - An OME-TIFF with several z or t planes is `SlidePlaneCapable`.
+ * - Channels and planes in other files of a multi-file OME-TIFF set are read
+ *   from the same folder; a channel whose file is missing is left out.
  *
  * NVSlide.dispose() disposes a source it owns (the default); a slide made with
  * `{ ownsSource: false }` leaves {@link dispose} to the caller.
@@ -1486,6 +1604,7 @@ export class TiffSlideSource implements SlideTileSource {
     private readonly client: RangeClient | null,
     // Not `attribution`: a public field of that name is the host's to add.
     private readonly credit: NVSlideAttribution | undefined,
+    private readonly linked: LinkedFiles,
   ) {
     this.channels = opened.channels
     this.placementReport = opened.placementReport
@@ -1539,9 +1658,17 @@ export class TiffSlideSource implements SlideTileSource {
     )
     const fail = (error: unknown): never => {
       options.signal?.throwIfAborted()
+      if (error instanceof LinkedFileError) throw error
       throw client.lastError ?? error
     }
     client.openSignal = options.signal ?? null
+    // Range reads hold no handle, so a failed open has none to close.
+    const linked = new LinkedFiles(async (name) => {
+      const other = client.linked(name)
+      return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
+        throw other.lastError ?? error
+      })
+    })
     let tiff: GeoTIFF
     let opened: TiffOpened
     try {
@@ -1550,7 +1677,7 @@ export class TiffSlideSource implements SlideTileSource {
         SOURCE_OPTIONS,
         options.signal,
       ).catch(fail)
-      opened = await openTiff(tiff, options, options.signal).catch(fail)
+      opened = await openTiff(tiff, options, linked, options.signal).catch(fail)
       opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened).catch(fail)
     } finally {
       // Until the source exists; then its lifetime (below).
@@ -1564,27 +1691,42 @@ export class TiffSlideSource implements SlideTileSource {
       options.pool,
       client,
       cleanAttribution(options.attribution),
+      linked,
     )
     client.openSignal = source.closed.signal
     return source
   }
 
-  /** Wrap an already-open GeoTIFF, e.g. `fromBlob(file)` for a local file. */
+  /**
+   * Wrap an already-open GeoTIFF, e.g. `fromBlob(file)` for a local file.
+   * `openLinked` opens the other files of a multi-file OME-TIFF set by name;
+   * the source closes them.
+   */
   static async fromGeoTIFF(
     tiff: GeoTIFF,
-    options: TiffSlideOptions & { signal?: AbortSignal } = {},
+    options: TiffSlideOptions & {
+      signal?: AbortSignal
+      openLinked?: (name: string) => Promise<GeoTIFF>
+    } = {},
   ): Promise<TiffSlideSource> {
-    const opened = await openTiff(tiff, options, options.signal)
-    opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened)
-    options.signal?.throwIfAborted()
-    return new TiffSlideSource(
-      tiff,
-      opened,
-      options.id ?? 'tiff',
-      options.pool,
-      null,
-      cleanAttribution(options.attribution),
-    )
+    const linked = new LinkedFiles(options.openLinked)
+    try {
+      const opened = await openTiff(tiff, options, linked, options.signal)
+      opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened)
+      options.signal?.throwIfAborted()
+      return new TiffSlideSource(
+        tiff,
+        opened,
+        options.id ?? 'tiff',
+        options.pool,
+        null,
+        cleanAttribution(options.attribution),
+        linked,
+      )
+    } catch (error) {
+      linked.close()
+      throw error
+    }
   }
 
   bind(host: SlideSourceHost): void {
@@ -1948,6 +2090,7 @@ export class TiffSlideSource implements SlideTileSource {
     this.closed.abort()
     // Closing a file source twice (or a closed fd) rejects with EBADF.
     Promise.resolve(this.tiff.close()).catch(() => {})
+    this.linked.close()
   }
 }
 

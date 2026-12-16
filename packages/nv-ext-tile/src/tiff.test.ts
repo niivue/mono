@@ -10,8 +10,11 @@ import {
   NVSlide,
   type NVSlideRangeEvent,
   type NVSlideRangeStatus,
+  type SlideFetch,
   type SlideSourceHost,
 } from '@niivue/niivue'
+import { openSlide } from './open'
+import './testing/fileReader'
 import { registerDcm2niixTiffDecoders, TiffSlideSource } from './tiff'
 import { type TiffSpacingTags, tiffPixelSpacingMM } from './tiffSpacing'
 
@@ -776,8 +779,8 @@ describe('TiffSlideSource', () => {
       { ...rawLevel(0, 250, 175, 128), sampleFormat: 3 },
       /SampleFormat 3 is not supported/,
     )
-    await openRejects(jpeg(2, 16, 1), /16-bit RGB is not supported/)
-    await openRejects(jpeg(6, 12), /12-bit JPEG is not supported/)
+    await openRejects(jpeg(2, 16, 1), /16-bit color is not supported/)
+    await openRejects(jpeg(6, 16, 34712), /16-bit color is not supported/)
     await openRejects(jpeg(1, 12), /12-bit JPEG is not supported/)
     await openRejects(jpeg(6, 8, 6), /old-style JPEG is not supported/)
     // Non-JPEG 16-bit gray and 8-bit YCbCr JPEG still open.
@@ -929,8 +932,8 @@ const grayPlanes = (
     return [grayLevel(id, 0, 40, 32, d), grayLevel(id, 1, 20, 16, d)]
   })
 
-const omeXml = (pixels: string, inner = '') =>
-  `<?xml version="1.0"?><OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06" UUID="urn:uuid:self"><Image ID="Image:0"><Pixels ID="Pixels:0" ${pixels}>${inner}</Pixels></Image></OME>`
+const omeXml = (pixels: string, inner = '', uuid = 'urn:uuid:self') =>
+  `<?xml version="1.0"?><OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06" UUID="${uuid}"><Image ID="Image:0"><Pixels ID="Pixels:0" ${pixels}>${inner}</Pixels></Image></OME>`
 
 // Two channels (red DAPI, green GFP), SizeZ 2.
 const TWO_CHANNELS =
@@ -1055,10 +1058,6 @@ describe('multi-channel OME-TIFF', () => {
     expect(
       await planeIds(await openOme('XYCZT', [0, 1], { inner }), [0, 1]),
     ).toEqual([1000, 0])
-    const split = `${TWO_CHANNELS}<TiffData FirstC="0" IFD="0"><UUID FileName="ome.tif">urn:uuid:self</UUID></TiffData><TiffData FirstC="1" IFD="0"><UUID FileName="b&amp;c.ome.tif">urn:uuid:b</UUID></TiffData>`
-    await expect(openOme('XYCZT', [0, 1], { inner: split })).rejects.toThrow(
-      /is in b&c\.ome\.tif; open that file/,
-    )
   })
 
   test('WhiteIsZero planes stay white at 0; mixed PhotometricInterpretation is refused', async () => {
@@ -1103,24 +1102,155 @@ describe('multi-channel OME-TIFF', () => {
     expect(pixel(rgba, 16, 1, 1)).toEqual([157, 5, 240, 255])
   })
 
-  test('refuses a plane another file of a multi-file set holds', async () => {
-    const td = (c: number, ifd: number, file: string, uuid: string) =>
+  describe('multi-file sets', () => {
+    const td = (c: number, ifd: number, file: string, uuid = file) =>
       `<TiffData FirstC="${c}" IFD="${ifd}" PlaneCount="1"><UUID FileName="${file}">${uuid}</UUID></TiffData>`
-    // This file's UUID: its IFDs.
-    const own =
-      TWO_CHANNELS +
-      td(0, 1, 'ome.tif', 'urn:uuid:self') +
-      td(1, 0, 'ome.tif', 'urn:uuid:self')
-    expect(
-      await planeIds(await openOme('XYCZT', [0, 1], { inner: own }), [0, 1]),
-    ).toEqual([1000, 0])
-    const split =
-      TWO_CHANNELS +
-      td(0, 0, 'ome.tif', 'urn:uuid:self') +
-      td(1, 0, 'b.ome.tif', 'urn:uuid:b')
-    await expect(openOme('XYCZT', [0, 1], { inner: split })).rejects.toThrow(
-      /plane C1 Z0 T0 is in b\.ome\.tif; open that file/,
-    )
+    const set = (inner: string, ids: number[], uuid?: string) =>
+      writePlanes(
+        grayPlanes(ids),
+        omeXml(
+          'DimensionOrder="XYCZT" SizeX="40" SizeY="32" SizeC="2" SizeZ="1" SizeT="1" Type="uint16"',
+          TWO_CHANNELS + inner,
+          uuid,
+        ),
+      )
+    const openSet = async (files: Record<string, ArrayBuffer>) => {
+      const read = new Set<string>()
+      const source = await TiffSlideSource.fromUrl('http://test/set/a.tif?k', {
+        fetch: (async (url: string, init?: RequestInit) => {
+          read.add(url)
+          const file = files[url]
+          return file
+            ? rangeServer(file).fetchImpl(url, init)
+            : new Response(null, { status: 404 })
+        }) as SlideFetch,
+      })
+      return { source, read: [...read] }
+    }
+
+    test('a UUID of this file names its own IFDs', async () => {
+      const own = td(0, 1, 'a.tif', 'urn:uuid:self')
+      const { source, read } = await openSet({
+        'http://test/set/a.tif?k': set(
+          own + td(1, 0, 'a.tif', 'urn:uuid:self'),
+          [0, 1],
+        ),
+      })
+      expect(await planeIds(source, [0, 1])).toEqual([1000, 0])
+      expect(read).toEqual(['http://test/set/a.tif?k'])
+    })
+
+    test('reads each channel from the file beside this one that holds it', async () => {
+      const inner =
+        td(0, 0, 'b&amp;c #1.tif', 'urn:b') + td(1, 0, 'a.tif', 'urn:uuid:self')
+      const { source } = await openSet({
+        'http://test/set/a.tif?k': set(inner, [5]),
+        'http://test/set/b%26c%20%231.tif': set('', [7], 'urn:b'),
+      })
+      const names = source.manifest.channelInfo?.map((c) => c.name)
+      expect(names).toEqual(['DAPI', 'GFP'])
+      expect(await planeIds(source, [0, 1])).toEqual([7000, 5000])
+    })
+
+    test('reads local files from the same folder of the files given', async () => {
+      const file = (path: string, data: ArrayBuffer) => {
+        const f = new File([data], path.split('/').at(-1) ?? '')
+        Object.defineProperty(f, 'webkitRelativePath', { value: path })
+        return f
+      }
+      const main = set(
+        td(0, 0, 'a.tif', 'urn:uuid:self') + td(1, 0, 'b.tif'),
+        [5],
+      )
+      const { candidates } = await openSlide([
+        file('other/b.tif', set('', [9], 'b.tif')),
+        file('run/b.tif', set('', [7], 'b.tif')),
+        file('run/a.tif', main),
+      ])
+      const source = (await candidates[2]?.open()) as TiffSlideSource
+      expect(await planeIds(source, [0, 1])).toEqual([5000, 7000])
+    })
+
+    test('TiffData without IFD or PlaneCount runs to the next one', async () => {
+      const bare = (c: number, file: string, uuid: string) =>
+        `<TiffData FirstC="${c}"><UUID FileName="${file}">${uuid}</UUID></TiffData>`
+      const { source } = await openSet({
+        'http://test/set/a.tif?k': set(
+          bare(0, 'a.tif', 'urn:uuid:self') + bare(1, 'b.tif', 'urn:b'),
+          [5],
+        ),
+        'http://test/set/b.tif': set('', [7], 'urn:b'),
+      })
+      expect(await planeIds(source, [0, 1])).toEqual([5000, 7000])
+    })
+
+    test('an unnamed channel keeps its number when another is left out', async () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const main = writePlanes(
+          grayPlanes([5]),
+          omeXml(
+            'DimensionOrder="XYCZT" SizeX="40" SizeY="32" SizeC="2" SizeZ="1" SizeT="1" Type="uint16"',
+            td(0, 0, 'gone.tif') + td(1, 0, 'a.tif', 'urn:uuid:self'),
+          ),
+        )
+        const { source } = await openSet({ 'http://test/set/a.tif?k': main })
+        const names = source.manifest.channelInfo?.map((c) => c.name)
+        expect(names).toEqual(['Channel 2'])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    test('closes the linked files it opened, adopted or refused', async () => {
+      const main = set(
+        td(0, 0, 'a.tif', 'urn:uuid:self') + td(1, 0, 'b.tif', 'urn:b'),
+        [5],
+      )
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        for (const uuid of ['urn:b', 'urn:another-run']) {
+          const b = await fromArrayBuffer(set('', [7], uuid))
+          const close = spyOn(b, 'close')
+          const source = await TiffSlideSource.fromGeoTIFF(
+            await fromArrayBuffer(main),
+            { openLinked: async () => b },
+          )
+          // A same-named file of another acquisition is not shown as GFP.
+          const ours = uuid === 'urn:b'
+          expect(source.manifest.channelInfo?.length).toBe(ours ? 2 : 1)
+          expect(close).toHaveBeenCalledTimes(ours ? 0 : 1)
+          source.dispose()
+          await Bun.sleep(0)
+          expect(close).toHaveBeenCalledTimes(1)
+        }
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    test('leaves out a channel whose file is missing or not beside this one', async () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        for (const name of ['gone.tif', '../up.tif', 'http://evil/x.tif']) {
+          const { source, read } = await openSet({
+            'http://test/set/a.tif?k': set(
+              td(0, 0, name) + td(1, 0, 'a.tif', 'urn:uuid:self'),
+              [5],
+            ),
+          })
+          // The kept channel keeps its own name, not the first's.
+          const names = source.manifest.channelInfo?.map((c) => c.name)
+          expect(names).toEqual(['GFP'])
+          expect(read.filter((u) => !u.endsWith('a.tif?k'))).toEqual(
+            name === 'gone.tif' ? ['http://test/set/gone.tif'] : [],
+          )
+        }
+        expect(warn).toHaveBeenCalledTimes(3)
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 
   test('several RGB channels: SizeC counts samples, channel 0 shows in colour', async () => {

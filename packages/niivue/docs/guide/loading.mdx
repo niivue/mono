@@ -145,10 +145,11 @@ See [dcm2niix](/plugins/dcm2niix/) for a live demo and more options.
 
 ## Large data
 
-`limitFrames4D` reads the header and first frames of a little-endian
-NIfTI-1 file (`.nii` or `.nii.gz`). For a remote `.nii`, NiiVue stops the
-download after those frames, even on servers without range requests.
-Click the graph's ellipsis to fetch the full series. See
+`limitFrames4D` reads the header and first frames of a NIfTI, MGH/MGZ or
+AFNI file, compressed or not, and stops the download there, even on servers
+without range requests. An AFNI `.BRIK` streams when gzipped, or uncompressed
+with a known size (a local file, or a `Content-Length`); otherwise it
+downloads whole. Click the graph's ellipsis to fetch the full series. See
 [Timeseries](/gallery/vox-4d/).
 
 OME-Zarr stores load one pyramid level at a time. `loadOmeZarrVolumes`

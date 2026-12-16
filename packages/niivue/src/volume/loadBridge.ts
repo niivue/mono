@@ -6,8 +6,7 @@ import { PageWorker } from '@/workers/pageWorker'
 import VolumeLoadWorker from '@/workers/volumeLoad.worker?worker&inline'
 import { hdrFromTransferable, isTransferableHdr } from './hdrTransfer'
 import {
-  builtinReaderExts,
-  hasReader,
+  isBuiltinReader,
   loadVolume,
   nii2volume,
   volumeFormat,
@@ -28,7 +27,7 @@ export async function loadVolumePrepared(
   name?: string,
 ): Promise<NVImage> {
   const { ext } = volumeFormat(url, name)
-  const handledByExternalReader = hasReader(ext) && !builtinReaderExts.has(ext)
+  const handledByExternalReader = !isBuiltinReader(ext)
   const bridge =
     handledByExternalReader || !NVWorker.isSupported() ? null : loadWorker
   if (bridge) {

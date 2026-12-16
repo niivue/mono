@@ -356,6 +356,8 @@ const nv = new NiiVue({
 
 `DziSource` moved to `@niivue/nv-ext-tile/url`; `buildDziManifest`, `parseDziDescriptor` and `DziDescriptor` are no longer exported.
 
+`readFirstBytes` and `readWindow` are replaced by `ByteStream` (`ByteStream.open(urlOrBlob)`, then `read`, `readInto` and `close`), which detects gzip by its magic bytes.
+
 TIFF, PNG, JPEG, BMP and GIF images open with row 0 at the top (a half turn about x, not a mirror). Drawings and scenes saved on them with an earlier rc no longer line up.
 
 Unused slide and streaming options were removed:

@@ -4,11 +4,10 @@
  * https://bio3d.colorado.edu/imod/doc/mrc_format.txt
  */
 import {
+  ByteStream,
   decodeFloat16,
   getBitsPerVoxel,
   NiiDataType,
-  readFirstBytes,
-  readWindow,
 } from '@niivue/niivue'
 import { type EmImage, readVoxels, type Vec3 } from './emImage'
 
@@ -216,19 +215,25 @@ export function isMrcImageStack(buffer: ArrayBuffer): boolean {
 }
 
 /**
- * The file's bytes, inflated if gzipped. The header gives the size, so this
- * allocates once and stops there whatever the stream holds.
+ * The file's bytes, inflated if gzipped, in one pass. The header gives the
+ * size, so this allocates once and stops there whatever the stream holds.
  */
 export async function inflateMrc(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   const bytes = new Uint8Array(buffer)
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return buffer
-  const file = new Blob([buffer])
-  const inflated = () =>
-    file.stream().pipeThrough(new DecompressionStream('gzip'))
-  const { byteLength } = parseHeader(
-    await readFirstBytes(inflated(), HEADER_BYTES),
-  )
-  const out = await readWindow(inflated(), 0, byteLength)
-  if (!out) throw new Error(`MRC file is truncated: under ${byteLength} bytes`)
-  return out.buffer as ArrayBuffer
+  const stream = await ByteStream.open(new Blob([buffer]))
+  try {
+    const head = await stream.read(HEADER_BYTES)
+    const { byteLength } = parseHeader(head)
+    const out = new Uint8Array(byteLength)
+    const kept = Math.min(head.length, byteLength)
+    out.set(head.subarray(0, kept))
+    if (kept + (await stream.readInto(out.subarray(kept))) < byteLength)
+      throw new Error(`MRC file is truncated: under ${byteLength} bytes`)
+    // Read to the gzip trailer so the CRC is checked.
+    while ((await stream.read(1 << 16)).length) {}
+    return out.buffer
+  } finally {
+    await stream.close()
+  }
 }

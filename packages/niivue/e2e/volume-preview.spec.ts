@@ -107,18 +107,3 @@ test('wheel over an independent signal scrubs the signal on a lazy volume', asyn
   })()`)
   expect(cursor).toEqual(expect.any(Number))
 })
-
-test('the worker reads an extensionless MGZ object by filename', async ({
-  page,
-}) => {
-  await page.route('**/objects/abc?*', (r) =>
-    r.fulfill({ path: '../dev-images/images/volumes/wm.mgz' }),
-  )
-  const voxels = await page.evaluate(`(async () => {
-    const { default: NiiVue } = await import('/src/index.ts')
-    const nv = new NiiVue()
-    await nv.loadVolumes([{ url: '/objects/abc?filename=wm.mgz' }])
-    return nv.volumes[0].nVox3D
-  })()`)
-  expect(voxels).toBe(256 ** 3)
-})

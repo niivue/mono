@@ -1285,10 +1285,24 @@ function stepFrame(
   if (!vol?.id) return false
   // Lazy frames have no timeline. A graph over them is an independent signal.
   const source = input === 'key' ? vol.frameSource : null
-  if ((source?.count ?? vol.nFrame4D ?? 1) < 2) return false
-  ctrl
-    .setFrame4D(vol.id, shownFrame(vol) + delta)
-    .catch((e) => log.error('setFrame4D failed', e))
+  // A group switches together, so the shortest member bounds it.
+  const count = source
+    ? Math.min(
+        ...ctrl.volumes.map((v) =>
+          v.frameSource?.group === source.group
+            ? v.frameSource.count
+            : Infinity,
+        ),
+      )
+    : (vol.nFrame4D ?? 1)
+  if (count < 2) return false
+  // Step from a pending lazy load's target; a step that does not move keeps it.
+  const pending = source && ctrl._frameRequests.get(source.group)
+  const live = pending && !pending.ctl.signal.aborted ? pending : null
+  const from = live ? live.frame : shownFrame(vol)
+  const to = Math.max(0, Math.min(from + delta, count - 1))
+  if (live && to === from) return true
+  ctrl.setFrame4D(vol.id, to).catch((e) => log.error('setFrame4D failed', e))
   return true
 }
 

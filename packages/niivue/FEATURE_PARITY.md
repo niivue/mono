@@ -36,7 +36,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `loadFromUrl/File/ArrayBuffer` generic loaders | ✅ | Via `useLoader` plugin system |
 | DICOM loading | ✅ | Convert in the browser with `@niivue/dcm2niix` (WASM), then load the NIfTI |
 | `loadDeferred4DVolumes()` | ✅ | |
-| Partial 4D load (`limitFrames4D` option) | ✅ | Reads the header and first N frames of a little-endian NIfTI-1 using a response stream, `DecompressionStream` or `Blob.slice`. On `RangeError` or `NotReadableError`, loads as many frames as fit under V8's ~2 GiB `ArrayBuffer` cap. |
+| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads as many frames as fit under V8's ~2 GiB `ArrayBuffer` cap. |
 | `getZarrVolume()` / Zarr format | ✅ | `@niivue/nv-ext-tile/zarr`: OME-Zarr multiscale stores via `loadOmeZarrVolumes` / `fetchOmeZarr` (whole level) and `streamOmeZarr` / `fetchOmeZarrChunkedSource` (streamed chunks); see `packages/nv-ext-tile/notes/ome-zarr-format.md` |
 | `NVImage` static loaders (`loadFromUrl/File/Base64`) | ✅ | Through the controller: `loadVolumes`/`addVolume` take a URL or `File` (`loadFiles` for dropped files). `NVImage` is plain data, not a class |
 
@@ -270,7 +270,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 |---------|--------|-------|
 | `setFrame4D(vol, frame)` | ✅ | `isFrameHotKeyEnabled` enables left/right arrow stepping |
 | Graph display for 4D | ✅ | `isGraphVisible`, `graphPosition` (right or multiplanar tile), `graphNormalizeValues`, `graphIsRangeCalMinMax` |
-| Large/partial 4D volumes (>2 GiB) | ✅ | `limitFrames4D` supports local and remote `.nii` and `.nii.gz` files. Use `loadDeferred4DVolumes` to fetch the rest when they fit. See §2 |
+| Large/partial 4D volumes (>2 GiB) | ✅ | `limitFrames4D` supports local and remote NIfTI, MGH/MGZ and AFNI files, gzipped or not. Use `loadDeferred4DVolumes` to fetch the rest when they fit. See §2 |
 
 ## 20. Synchronization
 

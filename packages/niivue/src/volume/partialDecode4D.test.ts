@@ -1,7 +1,14 @@
 import { expect, spyOn, test } from 'bun:test'
 import NiiVue from '@/index'
-import { niftiBytes, readDevImageBuffer } from '@/testing/headless'
-import { volumeFormat } from './NVVolume'
+import {
+  niftiBytes,
+  readDevImageBuffer,
+  serveDevImages,
+} from '@/testing/headless'
+import { loadVolume, volumeFormat } from './NVVolume'
+import * as afni from './readers/afni'
+import * as mgh from './readers/mgh'
+import * as nii from './readers/nii'
 
 // `limitFrames4D` must bound DECODING, not only retention (see
 // notes/agents/formats-and-volumes.md, "Both load paths must FORWARD the limit"). The gzip stream is truncated
@@ -129,5 +136,35 @@ test('an explicit filename selects the reader only for unrecognised URLs', async
   } finally {
     fetchMock.mockRestore()
     nv.destroy()
+  }
+})
+
+test('a streamed load matches the format reader', async () => {
+  const server = serveDevImages()
+  try {
+    for (const [file, paired, reader] of [
+      ['afni/DT_V1+orig.HEAD', 'afni/DT_V1+orig.BRIK.gz', afni],
+      ['wm.mgz', '', mgh],
+      ['hippo.nii.gz', '', nii],
+    ] as const) {
+      const pairedUrl = paired && server.url(`/volumes/${paired}`)
+      const before = server.requests.length
+      const streamed = await loadVolume(
+        server.url(`/volumes/${file}`),
+        pairedUrl || null,
+      )
+      // One GET per file: a failed stream would fall back and fetch again.
+      expect(server.requests.length - before).toBe(paired ? 2 : 1)
+      const whole = await reader.read(
+        readDevImageBuffer(`volumes/${file}`),
+        file,
+        paired ? readDevImageBuffer(`volumes/${paired}`) : null,
+      )
+      const bytes = (img: ArrayBuffer | ArrayBufferView) =>
+        Buffer.from(img instanceof ArrayBuffer ? img : img.buffer)
+      expect(bytes(streamed.img).equals(bytes(whole.img))).toBe(true)
+    }
+  } finally {
+    server.stop()
   }
 })

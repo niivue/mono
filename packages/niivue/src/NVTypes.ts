@@ -1811,17 +1811,14 @@ export type ImageFromUrlOptions = {
   /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
   isTransparentBelowCalMin?: boolean
   /**
-   * Maximum number of 4D frames to load (default: Infinity = load all). The
-   * optimized partial path reads only the header + first N frames of
-   * uncompressed or gzipped NIfTI-1 from a URL or local `File`
-   * (other formats fall back to a full load). It is also the only way to open a
-   * 4D volume larger than the browser's ~2 GiB ArrayBuffer cap — such a volume
-   * auto-caps to as-many-frames-as-fit even without this option. Remaining frames
-   * can be loaded later via `loadDeferred4DVolumes()` (not yet supported for a
-   * dropped local `File` whose remaining frames exceed the cap). Note: the generic
-   * `loadImage()` still sniffs signal-vs-volume by reading the whole file unless
-   * `limitFrames4D` (or `asSignal: false`) makes the volume intent explicit; pass
-   * volumes through `loadVolumes([{ url, limitFrames4D }])` to skip the sniff.
+   * Maximum number of 4D frames to load (default: Infinity = load all). NIfTI,
+   * MGH/MGZ and AFNI, compressed or not, from a URL or local `File`, read only
+   * the header + first N frames (other formats, and an AFNI BRIK that is
+   * neither gzipped nor raw of known size, load whole, then truncate).
+   * Without it, a 4D volume larger than the browser's ~2 GiB ArrayBuffer cap
+   * auto-caps to as-many-frames-as-fit. Remaining frames can be loaded later
+   * via `loadDeferred4DVolumes()` (not yet supported for a dropped local `File`
+   * whose remaining frames exceed the cap).
    */
   limitFrames4D?: number
   /** Volume opacity 0-1 (default: 1) */

@@ -125,7 +125,7 @@ export type {
 } from './NVEvents'
 // Gzip, as saveDocument writes documents (loadDocument reads either).
 export { compress as gzip } from './codecs/NVGz'
-export { readFirstBytes, readWindow } from './codecs/NVGzStream'
+export { ByteStream } from './codecs/NVByteStream'
 export { decodeFloat16 } from './mesh/tracts/readers/trx'
 // The decoded-chunk tier counters carried as `ChunkStreamDetail.decoded`
 export { ByteLru, type ByteLruStats } from './byteLru'

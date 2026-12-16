@@ -1,3 +1,10 @@
+## 1.0.0-rc.296 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.295
+- Updated uikit to 1.0.0-rc.258
+
 ## 1.0.0-rc.295 (2026-12-16)
 
 ### Updated Dependencies

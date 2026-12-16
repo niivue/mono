@@ -1,3 +1,17 @@
+## 1.0.0-rc.207 (2026-12-16)
+
+### Fixes
+
+- **nv-ext-tile:** geotiff-rs rc.2, resume capped HTTP range replies ([6b3140883](https://github.com/niivue/mono/commit/6b3140883))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.295
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.206 (2026-12-16)
 
 ### Features

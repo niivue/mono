@@ -597,7 +597,7 @@ test('a click outside annotation mode keeps an API selection', () =>
     press(nv, [30, 10, 0])
     grabMode(nv)
     tile(nv)
-    nv.setCrosshairPos = () => {}
+    nv._setCrosshairPos = () => {}
     ;(nv.model.volumes[0] as { matRAS?: mat4 }).matRAS = mat4.create()
     const id = nv.annotations[0]?.id ?? ''
     nv.selectAnnotation(id)

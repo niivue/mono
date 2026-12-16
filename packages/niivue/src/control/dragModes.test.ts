@@ -39,7 +39,14 @@ type FakeCtrlOptions = {
  */
 function fakeCtrl(opts: FakeCtrlOptions = {}) {
   const emit = mock((_type: string, _detail?: unknown) => {})
-  const setCrosshairPos = mock((_mm: [number, number, number]) => {})
+  // Records both setCrosshairPos and the pointer paths' _setCrosshairPos.
+  const setCrosshairPos = mock(
+    (
+      _mm: [number, number, number],
+      _axCorSag?: number,
+      _followPan?: boolean,
+    ) => {},
+  )
   const drawScene = mock(() => {})
   const committed: VectorAnnotation[] = []
   const tile = {
@@ -81,6 +88,7 @@ function fakeCtrl(opts: FakeCtrlOptions = {}) {
     _crosshairPanDidDrag: false,
     emit,
     setCrosshairPos,
+    _setCrosshairPos: setCrosshairPos,
     drawScene,
     _commitAnnotation: (ann: VectorAnnotation) => committed.push(ann),
   }
@@ -188,6 +196,8 @@ describe('handleDragRelease for crosshairPan', () => {
     raw.dragEndXY = [11, 10]
     handleDragRelease(ctrl)
     expect(setCrosshairPos).toHaveBeenCalledTimes(1)
+    // The clicked point is under the pointer: pan-follow must not move it.
+    expect(setCrosshairPos.mock.calls[0][2]).toBe(false)
     expect(raw._activeDragMode).toBe(DRAG_MODE.none)
     expect(raw._pan2DxyzmmAtDragStart).toBeNull()
     expect(raw._crosshairPanDidDrag).toBe(false)

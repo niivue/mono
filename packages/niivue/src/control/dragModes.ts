@@ -353,7 +353,7 @@ export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
     )
   ) {
     const mm = screenSlicePickAt(ctrl, ctrl.dragEndXY[0], ctrl.dragEndXY[1])
-    if (mm) ctrl.setCrosshairPos(mm)
+    if (mm) ctrl._setCrosshairPos(mm, NaN, false)
   }
 
   // Angle: drag the first arm to the vertex, then the second arm follows the

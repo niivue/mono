@@ -928,8 +928,10 @@ export class NVChunkedVolume {
     signal.throwIfAborted()
     // The floor (or else the probe) is required, so it counts first.
     const coarse = this.source.levels[this.floorLevel].shape
+    // An RGB24 floor is expanded to RGBA (buildCoarseFloor).
+    const floorBpv = this.source.datatypeCode === NiiDataType.DT_RGB24 ? 4 : bpv
     let bytes = hasFloor
-      ? coarse[0] * coarse[1] * coarse[2] * bpv
+      ? coarse[0] * coarse[1] * coarse[2] * floorBpv
       : (this.probe?.image.img?.byteLength ?? 0)
     for (const c of chunks) {
       const n = c.texDims[0] * c.texDims[1] * c.texDims[2] * bpv

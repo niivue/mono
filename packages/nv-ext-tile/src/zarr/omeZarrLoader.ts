@@ -361,8 +361,9 @@ export const METADATA_KEY = /(zarr\.json|\.zarray|\.zattrs|\.zgroup)$/
 
 /**
  * `inner` (the global fetch when unset), telling `count` each response's byte
- * count (its Content-Length, else the body read); a HEAD (zarrita's shard-index probe) states the whole file's, so it
- * is not counted.
+ * count (its Content-Length, else the body read). A HEAD (a shard-index probe)
+ * states the whole file's, and a ranged 200 is the whole file, which
+ * omeZarrFetchStore cancels unread: neither is counted.
  */
 export function countingFetch(
   inner: ZarrFetch | undefined,
@@ -370,7 +371,11 @@ export function countingFetch(
 ): ZarrFetch {
   return async (url, init) => {
     const response = await slideFetch(inner)(url, init)
-    if (init?.method === 'HEAD') return response
+    if (
+      init?.method === 'HEAD' ||
+      (response.status === 200 && new Headers(init?.headers).has('range'))
+    )
+      return response
     const length = response.headers.get('content-length')
     if (length !== null || !response.body) {
       count(Number(length) || 0)
@@ -436,15 +441,18 @@ export function omeZarrFetchStore(
         }
         // A server that ignores Range would send the whole file (a shard) per read.
         const refused = rangeReplyError(response, range)
-        // Some hosts serve explicit ranges but answer a suffix whole or from the
-        // head: a 416 makes zarrita retry as HEAD + range, kept for this url.
-        const tail = /^bytes \d+-(\d+)\/(\d+)$/i.exec(
+        // Some hosts answer `bytes=-N` whole or from the head, and a head can pass
+        // as a shard index. Accept only a 206 whose Content-Range ends the file
+        // (hidden cross-origin unless exposed); a 416 makes zarrita fall back to
+        // HEAD + range for this url.
+        const end = /^bytes \d+-(\d+)\/(\d+)$/i.exec(
           response.headers.get('Content-Range') ?? '',
         )
-        if (
-          range?.startsWith('bytes=-') &&
-          (refused || (tail && Number(tail[1]) + 1 !== Number(tail[2])))
-        ) {
+        const isTail =
+          response.status === 206 &&
+          !!end &&
+          Number(end[1]) + 1 === Number(end[2])
+        if (range?.startsWith('bytes=-') && response.ok && !isTail) {
           await response.body?.cancel()
           return new Response(null, { status: 416 })
         }

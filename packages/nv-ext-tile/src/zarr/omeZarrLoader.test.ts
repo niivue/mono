@@ -233,29 +233,41 @@ describe('openOmeZarr level selection', () => {
 
   test('a suffix read answered whole or from the head falls back to HEAD + range', async () => {
     const file = Uint8Array.from({ length: 64 }, (_, i) => i)
-    // Hosts that serve explicit ranges but mishandle `bytes=-N`.
+    // Hosts that serve explicit ranges but mishandle `bytes=-N`: the whole
+    // file streamed (no Content-Length), or its head, with Content-Range or
+    // with it hidden (cross-origin).
     for (const suffixReply of [
-      () => new Response(file),
+      () => new Response(new Blob([file]).stream()),
       () =>
         new Response(file.slice(0, 8), {
           status: 206,
           headers: { 'Content-Range': 'bytes 0-7/64' },
         }),
+      () => new Response(file.slice(0, 8), { status: 206 }),
     ]) {
-      const store = omeZarrFetchStore('http://x/s', async (_url, init) => {
-        const range = new Headers(init?.headers).get('range') ?? ''
-        if (range.startsWith('bytes=-')) return suffixReply()
-        if (init?.method === 'HEAD')
-          return new Response(null, { headers: { 'Content-Length': '64' } })
-        const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? []
-        return new Response(file.slice(Number(a), Number(b) + 1), {
-          status: 206,
-          headers: { 'Content-Range': `bytes ${a}-${b}/64` },
-        })
-      })
+      let counted = 0
+      const fetchImpl = countingFetch(
+        async (_url, init) => {
+          const range = new Headers(init?.headers).get('range') ?? ''
+          if (range.startsWith('bytes=-')) return suffixReply()
+          if (init?.method === 'HEAD')
+            return new Response(null, { headers: { 'Content-Length': '64' } })
+          const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? []
+          return new Response(file.slice(Number(a), Number(b) + 1), {
+            status: 206,
+            headers: { 'Content-Range': `bytes ${a}-${b}/64` },
+          })
+        },
+        (n) => {
+          counted += n
+        },
+      )
+      const store = omeZarrFetchStore('http://x/s', fetchImpl)
       expect([
         ...((await store.getRange('/0/c/0/0', { suffixLength: 8 })) ?? []),
       ]).toEqual([56, 57, 58, 59, 60, 61, 62, 63])
+      // The rejected whole file is cancelled, not read.
+      expect(counted).toBeLessThan(64)
     }
   })
 

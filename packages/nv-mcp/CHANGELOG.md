@@ -1,3 +1,17 @@
+## 1.0.0-rc.292 (2026-12-16)
+
+### Features
+
+- **niivue:** support OpenNeuro 4D previews ([16e31443a](https://github.com/niivue/mono/commit/16e31443a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+### Thank You
+
+- Taylor Hanayik @hanayik
+
 ## 1.0.0-rc.291 (2026-12-15)
 
 ### Features

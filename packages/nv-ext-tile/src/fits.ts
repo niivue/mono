@@ -173,42 +173,60 @@ async function urlReader(
   // A server without Range is already sending the file: keep it, since asking
   // again can make a cutout service compute the image twice.
   if (first.status === 200) return whole(first)
-  const head = await rangeBody(first, url, range, HEADER_READ)
-  onListing({ bytes: head.length, isWhole: false })
-  // A short reply is the whole file, unless Content-Range says more remains.
-  const isWhole = head.length < HEADER_READ && !hasMore(first, head.length)
-  if (isGzip(head)) return whole(await fetch(url, { signal }))
-  return async (_signal, onReply) => async (offset, length, s) => {
-    if (isWhole || offset + length <= head.length)
-      return head.subarray(offset, offset + length)
-    // A server may cap each reply: ask again for the rest.
-    const parts: Uint8Array[] = []
+  // Content-Range is hidden cross-origin unless the server exposes it.
+  const stated = /\/(\d+)$/.exec(first.headers.get('Content-Range') ?? '')
+  const total = stated ? Number(stated[1]) : Number.POSITIVE_INFINITY
+  // With the total hidden, a follow-up starts at the last byte already read, so
+  // none starts past the end (a 416 lacking CORS, or a 200); a reply of just
+  // that byte marks the end.
+  const overlap = total === Number.POSITIVE_INFINITY ? 1 : 0
+  // A server may cap each reply: ask again for the rest, appending to `parts`.
+  const readRange = async (
+    parts: Uint8Array[],
+    offset: number,
+    length: number,
+    s?: AbortSignal,
+    onReply?: OnReply,
+  ) => {
     let got = 0
+    let back = parts.length ? overlap : 0
     while (got < length) {
-      const range = `bytes=${offset + got}-${offset + length - 1}`
+      const range = `bytes=${offset + got - back}-${offset + length - 1}`
       const response = await fetch(url, rangeInit(range, s))
-      const bytes = await rangeBody(response, url, range, length - got)
+      const reply = await rangeBody(response, url, range, length - got + back)
       // Not a 416, which a read past the end gets.
       if (response.status === 206)
-        onReply?.({ bytes: bytes.length, isWhole: false })
+        onReply?.({ bytes: reply.length, isWhole: false })
+      const bytes = reply.subarray(back)
       if (bytes.length) parts.push(bytes)
       got += bytes.length
-      if (!bytes.length || !hasMore(response, offset + got)) break
+      if (!bytes.length || offset + got >= total) break
+      back = overlap
     }
     if (parts.length < 2) return parts[0] ?? new Uint8Array()
-    const bytes = new Uint8Array(got)
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
     for (let at = 0, i = 0; i < parts.length; at += parts[i++].length)
       bytes.set(parts[i], at)
     return bytes
   }
-}
-
-/** Whether a 206's Content-Range states a file size past `end`; unexposed: no. */
-function hasMore(response: Response, end: number) {
-  const total = /\/(\d+)$/.exec(
-    response.headers.get('Content-Range') ?? '',
-  )?.[1]
-  return total !== undefined && Number(total) > end
+  let head = await rangeBody(first, url, range, HEADER_READ)
+  onListing({ bytes: head.length, isWhole: false })
+  if (isGzip(head)) return whole(await fetch(url, { signal }))
+  // A short reply is the whole file unless more remains; with Content-Range
+  // hidden, one more request tells.
+  if (head.length && head.length < HEADER_READ && head.length < total)
+    head = await readRange(
+      [head],
+      head.length,
+      HEADER_READ - head.length,
+      signal,
+      onListing,
+    )
+  const isWhole = head.length < HEADER_READ
+  return async (_signal, onReply) => async (offset, length, s) =>
+    isWhole || offset + length <= head.length
+      ? head.subarray(offset, offset + length)
+      : readRange([], offset, length, s, onReply)
 }
 
 // no-store: Chromium's cache served truncated bodies to concurrent Range reads

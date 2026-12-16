@@ -2526,7 +2526,7 @@ export function initInteraction(ctrl: NiiVue): void {
               ],
               restrictAxis,
             )
-            ctrl.setCrosshairPos(mm)
+            ctrl._setCrosshairPos(mm, NaN, false)
             return
           }
           // Save undo state before first stroke
@@ -2556,7 +2556,7 @@ export function initInteraction(ctrl: NiiVue): void {
           })
           ctrl.markDrawDirty(pt[0], pt[1], pt[2], ctrl.model.draw.penSize)
           ctrl.refreshDrawing()
-          ctrl.setCrosshairPos(mm)
+          ctrl._setCrosshairPos(mm, NaN, false)
         }
       }
       startAnnotationDrag(ctrl, evt)
@@ -2813,7 +2813,7 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       if (mode === DRAG_MODE.crosshair) {
         const mm = pickOnActiveSlice(ctrl, px, py)
-        if (mm) ctrl.setCrosshairPos(mm)
+        if (mm) ctrl._setCrosshairPos(mm, NaN, false)
       } else if (
         mode === DRAG_MODE.pan ||
         mode === DRAG_MODE.slicer3D ||
@@ -3306,7 +3306,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl._drawPenLocation = newPt
             ctrl._drawPenFillPts.push(newPt.slice())
             ctrl.refreshDrawing()
-            ctrl.setCrosshairPos(mm)
+            ctrl._setCrosshairPos(mm, NaN, false)
           }
         }
       }
@@ -3538,7 +3538,7 @@ export function initInteraction(ctrl: NiiVue): void {
       switch (ctrl._activeDragMode) {
         case DRAG_MODE.crosshair: {
           const mm = pickOnActiveSlice(ctrl, px, py)
-          if (mm) ctrl.setCrosshairPos(mm)
+          if (mm) ctrl._setCrosshairPos(mm, NaN, false)
           break
         }
         case DRAG_MODE.pan:

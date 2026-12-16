@@ -6294,8 +6294,15 @@ export default class NiiVue extends EventTarget {
    * `setCrosshairPos`, reporting the view that placed it as the
    * `locationChange` `axCorSag` (a 3D render depth pick passes
    * `SLICE_TYPE.RENDER`, so a listener can tell it from a slice click).
+   * Pointer paths pass `followPan = false`: the point is already under the
+   * pointer, and tiles grown into free pane space show different spans of a
+   * shared axis, so following would pan the image out from under it.
    */
-  _setCrosshairPos(pos: [number, number, number], axCorSag = NaN): void {
+  _setCrosshairPos(
+    pos: [number, number, number],
+    axCorSag = NaN,
+    followPan = true,
+  ): void {
     let mm: [number, number, number] = pos
     // Snap to voxel centers if enabled and volumes are loaded
     if (
@@ -6334,7 +6341,7 @@ export default class NiiVue extends EventTarget {
       }
     }
     this.model.scene.crosshairPos = frac
-    applyPanFollowsCrosshair(this)
+    if (followPan) applyPanFollowsCrosshair(this)
     this.createOnLocationChange(axCorSag)
     this.drawScene()
   }

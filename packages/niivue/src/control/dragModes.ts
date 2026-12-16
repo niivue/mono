@@ -353,7 +353,7 @@ export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
     )
   ) {
     const mm = screenSlicePickAt(ctrl, ctrl.dragEndXY[0], ctrl.dragEndXY[1])
-    if (mm) ctrl.setCrosshairPos(mm)
+    if (mm) ctrl._setCrosshairPos(mm, NaN, false)
   }
 
   // Angle: drag the first arm to the vertex, then the second arm follows the
@@ -498,20 +498,39 @@ export function nativeZoom2D(ctrl: NiiVue, tileIndex: number): number | null {
 function zoomToBox(ctrl: NiiVue): void {
   const box = zoomBoxPx(ctrl)
   const hit = ctrl.activeTileHit
-  const ltwh = hit && ctrl.view?.screenSlices[hit.tileIndex]?.leftTopWidthHeight
-  if (!box || !ltwh) return
+  const tile = hit && ctrl.view?.screenSlices[hit.tileIndex]
+  if (!box || !tile) return
   const [bx, by, bw, bh] = box
   if (Math.min(bw, bh) < crosshairPanThresholdPx(ctrl)) return
-  const [l, t, w, h] = ltwh
   const centre = screenSlicePickAt(ctrl, bx + bw / 2, by + bh / 2)
-  const tileCentre = screenSlicePickAt(ctrl, l + w / 2, t + h / 2)
-  if (!centre || !tileCentre) return
+  if (!centre) return
   const scene = ctrl.model.scene
   const zoom = scene.pan2Dxyzmm[3]
-  const fit = zoom * Math.min(w / bw, h / bh)
   // No volume grid (a mesh-only scene): stop at the wheel's ceiling instead.
   const cap = nativeZoom2D(ctrl, hit.tileIndex) ?? NVTransforms.ZOOM_2D_MAX
-  const next = Math.max(zoom, Math.min(fit, cap))
+  // A zoomed tile grows, so the box must fit the tile that zoom lays out. A
+  // tile's size per unit zoom never increases, so the zooms that fit end at
+  // one limit: bisect for it.
+  const fits = (z: number) => {
+    const [, , w, h] = NVSliceLayout.tileAtZoom(tile, z)
+      .leftTopWidthHeight as number[]
+    // A box spanning the tile grows exactly as fast: allow float rounding.
+    return (bw * z) / zoom <= w + 0.01 && (bh * z) / zoom <= h + 0.01
+  }
+  let next = Math.max(zoom, cap)
+  if (!fits(next)) {
+    let lo = zoom
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + next) / 2
+      if (fits(mid)) lo = mid
+      else next = mid
+    }
+    next = lo
+  }
+  const [l, t, w, h] = NVSliceLayout.tileAtZoom(tile, next)
+    .leftTopWidthHeight as number[]
+  const tileCentre = pickOffTile(tile, l + w / 2, t + h / 2)
+  if (!tileCentre) return
   // From the pan the picks were made under: moving the crosshair can pan
   // (isPanFollowingCrosshair).
   const pan = NVTransforms.zoomPan2DAbout(
@@ -528,6 +547,26 @@ function zoomToBox(ctrl: NiiVue): void {
   scene.pan2Dxyzmm[3] = next
   syncYokedZoom3D(ctrl, next)
   emitPan2DChange(ctrl)
+}
+
+/**
+ * The world point at canvas (x, y) on `tile`'s rendered plane, unclamped: the
+ * tile a zoom grows into can reach past the current rect.
+ */
+function pickOffTile(
+  tile: NVSliceLayout.SliceTile,
+  x: number,
+  y: number,
+): [number, number, number] | null {
+  const [l, t, w, h] = tile.leftTopWidthHeight as number[]
+  if (!tile.mvpMatrix || !tile.planeNormal || !tile.planePoint) return null
+  return NVTransforms.intersectPlane(
+    (x - l) / w,
+    (y - t) / h,
+    tile.mvpMatrix,
+    tile.planeNormal,
+    tile.planePoint,
+  )
 }
 
 /** Fire the dragRelease event. */

@@ -65,7 +65,10 @@ export type SliceTile = {
  * would hand a consumer a live reference into the layout.
  */
 export function cloneSliceTile(tile: SliceTile): SliceTile {
-  return structuredClone(tile)
+  const clone = structuredClone(tile)
+  const geometry = zoomGeometry.get(tile)
+  if (geometry) zoomGeometry.set(clone, geometry)
+  return clone
 }
 
 export type SliceLayoutConfig = {
@@ -90,6 +93,10 @@ export type SliceLayoutConfig = {
   isCenterMosaic?: boolean
   isSingleViewFillCanvas?: boolean
   customLayout?: CustomLayoutTile[] | null
+  /** The 2D zoom (`pan2Dxyzmm[3]`). Above 1, letterboxed single and
+   * multiplanar slice tiles grow into the free space the zoomed slice reaches
+   * (see {@link growZoomedTiles}). */
+  zoom2D?: number
 }
 
 // ---------- Helpers ----------
@@ -501,7 +508,181 @@ const tileDimsMM = (
   return screenWH([range[u], range[v]], rotation2D)
 }
 
+// ---------- Zoom growth ----------
+
+/**
+ * Where a laid-out 2D tile may grow when zoomed: its rect extended to the pane
+ * edges on its free sides, never into a neighbour. Kept beside the tiles, not
+ * on them, so tiles handed out stay as they were.
+ */
+const growCells = new WeakMap<SliceTile, number[]>()
+
+/** A grown tile's rect and in-plane window [u, v] at a zoom. */
+type TileGeometry = { rect: number[]; mn: number[]; mx: number[] }
+
+/**
+ * Each grown-capable tile's geometry as a function of zoom, with the zoom it
+ * was laid out at, so a tile from the last rendered layout can be re-derived
+ * at another zoom ({@link tileAtZoom}).
+ */
+const zoomGeometry = new WeakMap<
+  SliceTile,
+  { zoom: number; at: (zoom: number) => TileGeometry }
+>()
+
+/**
+ * Grow each 2D tile that has a cell as far as its zoomed slice reaches into
+ * that cell, widening its mm window by the same pixels so the world-to-canvas
+ * mapping is unchanged: nothing on screen moves, more of it shows. The rect
+ * follows the zoom only (not the pan), so it holds still while panning; at
+ * zoom <= 1 the slice fits its rect and nothing grows.
+ */
+function growZoomedTiles(
+  tiles: SliceTile[],
+  config: SliceLayoutConfig,
+  clipRot: Rotation2D,
+): void {
+  const layoutZoom = config.zoom2D ?? 1
+  const orientation = orientationOf(config)
+  for (const tile of tiles) {
+    const cell = growCells.get(tile)
+    const rect = tile.leftTopWidthHeight
+    // A zero-size tile (a planar mesh) has no scale to grow by.
+    if (!cell || !rect || !tile.screen || !(rect[2] > 0 && rect[3] > 0))
+      continue
+    const { mnMM, mxMM } = tile.screen
+    // Clip units per mm read off the unzoomed MVP, so mirror, turn and flips
+    // need no case analysis.
+    const [mvp] = NVTransforms.calculateMvpMatrix2D(
+      rect,
+      Array.from(mnMM),
+      Array.from(mxMM),
+      tile.azimuth,
+      tile.elevation,
+      isSliceMirrored(tile.axCorSag, orientation),
+      undefined,
+      undefined,
+      undefined,
+      true,
+      clipRot,
+    )
+    const axes = IDX_MAP[tile.axCorSag].slice(0, 2).map((worldAxis, i) => {
+      const unit = vec4.create()
+      unit[worldAxis] = 1
+      const d = vec4.transformMat4(vec4.create(), unit, mvp)
+      const isX = Math.abs(d[0]) > Math.abs(d[1])
+      const clip = isX ? d[0] : d[1]
+      return {
+        lo: isX ? 0 : 1,
+        // Clip +y is the screen top, so +x and +y grow toward opposite ends.
+        isPlusHi: clip > 0 === isX,
+        // px per mm before the zoom: clip space spans 2 across the tile
+        pxPerMM: (Math.abs(clip) * rect[isX ? 2 : 3]) / 2,
+        // The data (not fovMM, which equal-size pads)
+        spanMM: Math.abs(
+          config.extentsMax[worldAxis] - config.extentsMin[worldAxis],
+        ),
+        centreMM: (mnMM[i] + mxMM[i]) / 2,
+        halfMM: Math.abs(mxMM[i] - mnMM[i]) / 2,
+      }
+    })
+    if (!axes.every((a) => a.pxPerMM > 0 && Number.isFinite(a.pxPerMM)))
+      continue
+    const base = [...rect]
+    const at = (zoom: number): TileGeometry => {
+      const out: TileGeometry = { rect: [...base], mn: [], mx: [] }
+      axes.forEach((a, i) => {
+        const { lo } = a
+        const centre = base[lo] + base[lo + 2] / 2
+        const half = (a.spanMM * a.pxPerMM * zoom) / 2
+        const start = Math.max(cell[lo], Math.min(base[lo], centre - half))
+        const end = Math.min(
+          cell[lo] + cell[lo + 2],
+          Math.max(base[lo] + base[lo + 2], centre + half),
+        )
+        const growLo = base[lo] - start
+        const growHi = end - base[lo] - base[lo + 2]
+        const toPlus = a.isPlusHi ? growHi : growLo
+        const toMinus = a.isPlusHi ? growLo : growHi
+        // The stored window is pre-zoom: the MVP shrinks its half-span by
+        // the zoom about a centre it does not scale.
+        const shift = (toPlus - toMinus) / (2 * a.pxPerMM * zoom)
+        const halfMM = a.halfMM + (toPlus + toMinus) / (2 * a.pxPerMM)
+        out.mn[i] = a.centreMM + shift - halfMM
+        out.mx[i] = a.centreMM + shift + halfMM
+        out.rect[lo] = start
+        out.rect[lo + 2] = end - start
+      })
+      return out
+    }
+    zoomGeometry.set(tile, { zoom: layoutZoom, at })
+    if (!(layoutZoom > 1)) continue
+    const grown = at(layoutZoom)
+    tile.leftTopWidthHeight = grown.rect
+    tile.screen = cloneScreen(tile.screen)
+    for (let i = 0; i < 2; i++) {
+      tile.screen.mnMM[i] = grown.mn[i]
+      tile.screen.mxMM[i] = grown.mx[i]
+    }
+  }
+}
+
+/**
+ * A rendered tile as it lays out at another 2D zoom: callers that change the
+ * zoom act on the tiles of the last rendered layout, whose rect and window
+ * depend on the zoom they were grown at. Tiles that do not grow come back
+ * as they are.
+ */
+export function tileAtZoom(tile: SliceTile, zoom: number): SliceTile {
+  const geometry = zoomGeometry.get(tile)
+  const ltwh = tile.leftTopWidthHeight
+  if (!geometry || !ltwh || !tile.screen || zoom === geometry.zoom) return tile
+  const was = geometry.at(geometry.zoom)
+  const now = geometry.at(zoom)
+  const screen = cloneScreen(tile.screen)
+  for (let i = 0; i < 2; i++) {
+    screen.mnMM[i] = now.mn[i]
+    screen.mxMM[i] = now.mx[i]
+  }
+  const derived: SliceTile = {
+    ...tile,
+    screen,
+    // Keep the offset the pane origin added after layout
+    leftTopWidthHeight: [
+      now.rect[0] + ltwh[0] - was.rect[0],
+      now.rect[1] + ltwh[1] - was.rect[1],
+      now.rect[2],
+      now.rect[3],
+    ],
+    mvpMatrix: undefined,
+    planeNormal: undefined,
+    planePoint: undefined,
+  }
+  zoomGeometry.set(derived, { zoom, at: geometry.at })
+  return derived
+}
+
 // ---------- Pack helpers ----------
+
+/** Cells for a packed row (axis 0) or column (1): each tile's own extent
+ * along it, the end tiles out to the pane edge, and the whole pane across. */
+function setCellsAlong(
+  tiles: SliceTile[],
+  canvasWH: number[],
+  axis: 0 | 1,
+): SliceTile[] {
+  tiles.forEach((tile, i) => {
+    const rect = tile.leftTopWidthHeight as number[]
+    const start = i === 0 ? 0 : rect[axis]
+    const end =
+      i === tiles.length - 1 ? canvasWH[axis] : rect[axis] + rect[axis + 2]
+    const cell = [0, 0, canvasWH[0], canvasWH[1]]
+    cell[axis] = start
+    cell[axis + 2] = end - start
+    growCells.set(tile, cell)
+  })
+  return tiles
+}
 
 const packRow = (
   canvasWH: number[],
@@ -806,6 +987,7 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
       elevation: screen.elevation,
       leftTopWidthHeight: [(heroW - w) / 2, (canvasWH[1] - h) / 2, w, h],
     }
+    growCells.set(heroTile, [0, 0, heroW, canvasWH[1]])
   }
 
   // Layout remaining A+C+S in reduced space
@@ -822,6 +1004,8 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
     if (tile.leftTopWidthHeight) {
       tile.leftTopWidthHeight[0] += offset
     }
+    const cell = growCells.get(tile)
+    if (cell) cell[0] += offset
   }
 
   return [heroTile, ...remaining]
@@ -947,7 +1131,11 @@ function layoutMultiplanar(config: SliceLayoutConfig): SliceTile[] {
       tiles.push({ w: renderSize, h: renderSize })
       views.push(ren)
     }
-    return packRow(canvasWH, tileMargin, tiles, views)
+    return setCellsAlong(
+      packRow(canvasWH, tileMargin, tiles, views),
+      canvasWH,
+      0,
+    )
   }
 
   if (best.type === NVConstants.MULTIPLANAR_TYPE.COLUMN) {
@@ -957,7 +1145,11 @@ function layoutMultiplanar(config: SliceLayoutConfig): SliceTile[] {
       tiles.push({ w: renderSize, h: renderSize })
       views.push(ren)
     }
-    return packColumn(canvasWH, tileMargin, tiles, views)
+    return setCellsAlong(
+      packColumn(canvasWH, tileMargin, tiles, views),
+      canvasWH,
+      1,
+    )
   }
 
   // GRID
@@ -984,6 +1176,14 @@ function layoutMultiplanar(config: SliceLayoutConfig): SliceTile[] {
       ],
     },
   ]
+  // Quadrants out to the pane edges, split where the column and row meet.
+  const splitX = offX + colW
+  const splitY = offY + rowH
+  const right = splitX + tileMargin
+  const lower = splitY + tileMargin
+  growCells.set(tiles[0], [0, 0, splitX, splitY])
+  growCells.set(tiles[1], [0, lower, splitX, canvasWH[1] - lower])
+  growCells.set(tiles[2], [right, 0, canvasWH[0] - right, splitY])
   if (best.hasRender) {
     tiles.push({
       ...ren,
@@ -1173,7 +1373,8 @@ export function fitSlicesAndGraph(
     !(config.customLayout && config.customLayout.length > 0)
   if (!single) return { screenSlices, graphWidth: baseGraphWidth }
   const baseW = config.canvasWH[0]
-  const usedW = sliceBoundingWidth(screenSlices)
+  // Measured unzoomed, so the graph does not resize as the slice zooms.
+  const usedW = sliceBoundingWidth(screenSlicesLayout({ ...config, zoom2D: 1 }))
   // Require meaningful slack (avoid churn from sub-pixel rounding).
   if (usedW <= 0 || usedW >= baseW - 1) {
     return { screenSlices, graphWidth: baseGraphWidth }
@@ -1238,6 +1439,7 @@ export function fitSlicesFromModel(
       isCenterMosaic: model.layout.isMosaicCentered,
       isSingleViewFillCanvas: model.layout.isSingleViewFillCanvas,
       customLayout: model.layout.customLayout,
+      zoom2D: model.scene.pan2Dxyzmm[3],
     },
     baseGraphWidth,
   )
@@ -1292,6 +1494,7 @@ export function screenSlicesLayout(config: SliceLayoutConfig): SliceTile[] {
   if (clipRot)
     for (const t of tiles)
       if (t.axCorSag !== NVConstants.SLICE_TYPE.RENDER) t.clipRot = clipRot
+  growZoomedTiles(tiles, config, clipRot)
   return tiles
 }
 
@@ -1348,7 +1551,7 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
     const letterbox = fit && !fill
     const w = letterbox ? fov[0] * zoom : canvasWH[0]
     const h = letterbox ? fov[1] * zoom : canvasWH[1]
-    return [
+    const single: SliceTile[] = [
       {
         ...screens[idx],
         // Spans are stored PRE-zoom: calculateMvpMatrix2D divides by it (#68).
@@ -1366,6 +1569,8 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
         ],
       },
     ]
+    if (letterbox) growCells.set(single[0], [0, 0, canvasWH[0], canvasWH[1]])
+    return single
   }
 
   // Hero image (multiplanar with hero)
@@ -1617,42 +1822,40 @@ function alignedWindow(
 
 /**
  * The pan that keeps a point visible in every 2D tile, for
- * pan-follows-crosshair. World tiles share the world axes, and image-space
- * tiles share the aligned ones. Image-space windows share a center too, so
- * moving into one never moves out of another.
+ * pan-follows-crosshair. World tiles share the world axes and image-space
+ * tiles the aligned ones; a grown tile widens one side only, so either way the
+ * pan follows the windows' intersection.
  */
 export function panToShow(
   tiles: SliceTile[],
   pan: ArrayLike<number>,
   pointMM: vec3,
 ): [number, number, number] {
+  // The zoom may have changed since these tiles were laid out.
+  tiles = tiles.map((tile) => tileAtZoom(tile, pan[3]))
   const framed = tiles.filter((tile) => tile.frame)
   if (framed.length === 0) {
     const window = everyTileWindowMM(tiles, pan)
     return NVTransforms.panFollowCrosshair2D(pan, pointMM, window)
   }
   const out: [number, number, number] = [pan[0], pan[1], pan[2]]
-  for (const tile of framed) {
-    const { toAligned, toWorld, halfSpan } = tile.frame as SliceFrame
-    const window = alignedWindow(tile, [...out, pan[3]])
-    if (!window) continue
-    const point = vec3.transformMat4(vec3.create(), pointMM, toAligned)
-    const next = NVTransforms.panFollowCrosshair2D(
-      [0, 0, 0, pan[3]],
-      point,
-      window,
-    )
-    // Rounding alone must not change the pan, which would emit an event.
-    // Scene units are not always mm, so this is relative to the volume's size
-    // and to the point, as float32 error grows away from the origin.
-    const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
-    if (Math.hypot(...next) < 1e-6 * reach) continue
-    for (let r = 0; r < 3; r++) {
-      out[r] +=
-        toWorld[r] * next[0] +
-        toWorld[4 + r] * next[1] +
-        toWorld[8 + r] * next[2]
-    }
+  // Every image-space tile shares one frame.
+  const { toAligned, toWorld, halfSpan } = framed[0].frame as SliceFrame
+  const window = everyTileWindowMM(framed, pan, alignedWindow)
+  const point = vec3.transformMat4(vec3.create(), pointMM, toAligned)
+  const next = NVTransforms.panFollowCrosshair2D(
+    [0, 0, 0, pan[3]],
+    point,
+    window,
+  )
+  // Rounding alone must not change the pan, which would emit an event.
+  // Scene units are not always mm, so this is relative to the volume's size
+  // and to the point, as float32 error grows away from the origin.
+  const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
+  if (Math.hypot(...next) < 1e-6 * reach) return out
+  for (let r = 0; r < 3; r++) {
+    out[r] +=
+      toWorld[r] * next[0] + toWorld[4 + r] * next[1] + toWorld[8 + r] * next[2]
   }
   return out
 }
@@ -1670,13 +1873,9 @@ export function panToShow(
  *
  * A union is what a prefetcher wants: the mm a caller must have loaded to cover
  * everything on screen. It is NOT what "keep this point visible in every tile"
- * wants, which needs the intersection. The two coincide in every layout today,
- * because tiles sharing a world axis are laid out from the same extents and get
- * the same window (checked on standard and equal-size multiplanar, and on a
- * custom layout with deliberately mismatched pane aspects). Per-tile fill would
- * break the tie -- one tile widened, its neighbour not -- so a caller with
- * every-tile semantics should reduce over {@link tileVisibleWindowMM} itself
- * rather than assume this stays interchangeable.
+ * wants, which needs the intersection, {@link everyTileWindowMM}: zoomed tiles
+ * grow on their free sides, so tiles sharing a world axis can show different
+ * spans of it.
  *
  * Render and `global3d` tiles are skipped, for the reasons on
  * {@link tileVisibleWindowMM}.
@@ -1731,11 +1930,15 @@ export function visibleWindowMM(
 export function everyTileWindowMM(
   tiles: SliceTile[],
   pan2Dxyzmm: ArrayLike<number> = [0, 0, 0, 1],
+  windowOf: (
+    tile: SliceTile,
+    pan: ArrayLike<number>,
+  ) => VisibleWindowMM | null = tileVisibleWindowMM,
 ): VisibleWindowMM {
   const out: VisibleWindowMM = [null, null, null]
   const empty = [false, false, false]
   for (const tile of tiles) {
-    const windows = tileVisibleWindowMM(tile, pan2Dxyzmm)
+    const windows = windowOf(tile, pan2Dxyzmm)
     if (!windows) continue
     for (let axis = 0; axis < 3; axis++) {
       const win = windows[axis]

@@ -1,5 +1,6 @@
 import type NiiVue from '@niivue/niivue'
 import type { VolumeUpdatedDetail } from '@niivue/niivue'
+import { tileAtZoom } from '@niivue/niivue'
 import { getNiivueEntry } from './niivueRegistry'
 
 // OHIF hanging protocols link viewports through sync groups. NiiVue panes
@@ -52,13 +53,15 @@ function linkedTargets(viewportId: string, kind: 'voi' | 'camera') {
 // A pane's 2D camera frame on its `axCorSag` tile (first 2D tile when
 // undefined): world axes of screen U, V (as core's slicePanUV), their unzoomed
 // centres (mm) and unzoomed mm per screen px (geometric mean: rotation-invariant).
+// Read at zoom 1: a zoomed tile can grow on one side, which moves its centre.
 function frameOf(nv: NiiVue, axCorSag?: number) {
-  const t = nv.view?.screenSlices.find(
+  const rendered = nv.view?.screenSlices.find(
     (t) =>
       t.space !== 'global3d' &&
       t.axCorSag <= 2 &&
       t.axCorSag === (axCorSag ?? t.axCorSag),
   )
+  const t = rendered && tileAtZoom(rendered, 1)
   const [u0 = 0, v0 = 0] = t?.screen?.mnMM ?? []
   const [u1 = 0, v1 = 0] = t?.screen?.mxMM ?? []
   const [, , w = 0, h = 0] = t?.leftTopWidthHeight ?? []

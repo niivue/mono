@@ -436,6 +436,18 @@ export function omeZarrFetchStore(
         }
         // A server that ignores Range would send the whole file (a shard) per read.
         const refused = rangeReplyError(response, range)
+        // Some hosts serve explicit ranges but answer a suffix whole or from the
+        // head: a 416 makes zarrita retry as HEAD + range, kept for this url.
+        const tail = /^bytes \d+-(\d+)\/(\d+)$/i.exec(
+          response.headers.get('Content-Range') ?? '',
+        )
+        if (
+          range?.startsWith('bytes=-') &&
+          (refused || (tail && Number(tail[1]) + 1 !== Number(tail[2])))
+        ) {
+          await response.body?.cancel()
+          return new Response(null, { status: 416 })
+        }
         if (refused)
           await refuseReply(
             response,

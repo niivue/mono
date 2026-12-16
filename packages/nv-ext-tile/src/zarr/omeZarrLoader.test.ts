@@ -217,7 +217,10 @@ describe('openOmeZarr level selection', () => {
     // A server that ignores Range: every answer is the whole file, 200.
     const store = omeZarrFetchStore(
       'http://x/s',
-      async () => new Response(new Uint8Array(64)),
+      async () =>
+        new Response(new Uint8Array(64), {
+          headers: { 'Content-Length': '64' },
+        }),
     )
     expect((await store.get('/zarr.json'))?.length).toBe(64)
     await expect(
@@ -226,6 +229,34 @@ describe('openOmeZarr level selection', () => {
     await expect(
       store.getRange('/0/c/0/0', { suffixLength: 8 }),
     ).rejects.toThrow('ignored the Range request')
+  })
+
+  test('a suffix read answered whole or from the head falls back to HEAD + range', async () => {
+    const file = Uint8Array.from({ length: 64 }, (_, i) => i)
+    // Hosts that serve explicit ranges but mishandle `bytes=-N`.
+    for (const suffixReply of [
+      () => new Response(file),
+      () =>
+        new Response(file.slice(0, 8), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-7/64' },
+        }),
+    ]) {
+      const store = omeZarrFetchStore('http://x/s', async (_url, init) => {
+        const range = new Headers(init?.headers).get('range') ?? ''
+        if (range.startsWith('bytes=-')) return suffixReply()
+        if (init?.method === 'HEAD')
+          return new Response(null, { headers: { 'Content-Length': '64' } })
+        const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? []
+        return new Response(file.slice(Number(a), Number(b) + 1), {
+          status: 206,
+          headers: { 'Content-Range': `bytes ${a}-${b}/64` },
+        })
+      })
+      expect([
+        ...((await store.getRange('/0/c/0/0', { suffixLength: 8 })) ?? []),
+      ]).toEqual([56, 57, 58, 59, 60, 61, 62, 63])
+    }
   })
 
   test('a page-relative URL resolves against the page', async () => {

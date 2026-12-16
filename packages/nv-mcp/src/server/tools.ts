@@ -88,7 +88,15 @@ export const CORE_SCHEMAS = {
     name: z
       .string()
       .optional()
-      .describe('A name for it; the file name otherwise.'),
+      .describe(
+        'A filename including the format for extensionless URLs, or a display name.',
+      ),
+    limit_frames_4d: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Load only the first N frames of a 4D volume.'),
     colormap: z
       .string()
       .optional()

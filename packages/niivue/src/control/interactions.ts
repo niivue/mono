@@ -1306,6 +1306,37 @@ function handleGraphHitTest(ctrl: NiiVue, x: number, y: number): boolean {
   return hit.type === 'frame'
 }
 
+// Follow the same volume as the graph, including a bound physio trace.
+function stepFrame(
+  ctrl: NiiVue,
+  delta: number,
+  input: 'key' | 'graph',
+): boolean {
+  const vol = ctrl.model.getAssociatedVolume() ?? ctrl.volumes[0]
+  if (!vol?.id) return false
+  // Lazy frames have no timeline. A graph over them is an independent signal.
+  const source = input === 'key' ? vol.frameSource : null
+  // A group switches together, so the shortest member bounds it.
+  const count = source
+    ? Math.min(
+        ...ctrl.volumes.map((v) =>
+          v.frameSource?.group === source.group
+            ? v.frameSource.count
+            : Infinity,
+        ),
+      )
+    : (vol.nFrame4D ?? 1)
+  if (count < 2) return false
+  // Step from a pending lazy load's target; a step that does not move keeps it.
+  const pending = source && ctrl._frameRequests.get(source.group)
+  const live = pending && !pending.ctl.signal.aborted ? pending : null
+  const from = live ? live.frame : shownFrame(vol)
+  const to = Math.max(0, Math.min(from + delta, count - 1))
+  if (live && to === from) return true
+  ctrl.setFrame4D(vol.id, to).catch((e) => log.error('setFrame4D failed', e))
+  return true
+}
+
 function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
   // composedPath reaches a focused field inside a shadow root.
   const active = e.composedPath()[0]
@@ -1319,6 +1350,21 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
   if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
+  if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
+    if (
+      ctrl.isFrameHotKeyEnabled &&
+      !(
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey
+      ) &&
+      stepFrame(ctrl, key === 'ARROWLEFT' ? -1 : 1, 'key')
+    )
+      e.preventDefault()
+    return
+  }
   if (key === 'ESCAPE') {
     // Abandon a half-placed angle.
     if (ctrl._angleState !== 'none') {
@@ -3618,17 +3664,8 @@ export function initInteraction(ctrl: NiiVue): void {
     // Wheel over the 4D timeline graph: step to previous/next frame
     const graphLayout = ctrl.view?.graphLayout as GraphLayout | null
     if (graphLayout && graphHitTest(px, py, graphLayout)) {
-      // Target the associated volume (matches graph-click scrubbing) when a
-      // physio signal is bound to one, else the background volume.
-      const vol = ctrl.model.getAssociatedVolume() ?? ctrl.volumes[0]
       const delta = evt.deltaY > 0 ? 1 : -1
-      if (vol?.id && (vol.nFrame4D ?? 1) > 1) {
-        // Spatial 4D volume: discrete per-frame stepping takes precedence.
-        // setFrame4D keeps the marker in the zoom window (ensureGraphCursorVisible).
-        ctrl
-          .setFrame4D(vol.id, (vol.frame4D ?? 0) + delta)
-          .catch((e) => log.error('setFrame4D failed', e))
-      } else if (ctrl.signals.length > 0) {
+      if (!stepFrame(ctrl, delta, 'graph') && ctrl.signals.length > 0) {
         // Fallback for a non-spatial signal graph: scrub the cursor. Negated so
         // the marker moves on screen the same way the 4D frame marker does.
         ctrl.stepSignalCursor(-delta)

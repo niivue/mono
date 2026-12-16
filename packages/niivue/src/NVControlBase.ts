@@ -193,7 +193,7 @@ import type {
   VolumeUpdate,
   WheelZoomAnchor,
 } from '@/NVTypes'
-import { niftiBufferIsSignal } from '@/signal/detect'
+import { niftiIsSignal } from '@/signal/detect'
 import type { SignalFromUrlOptions } from '@/signal/NVSignal'
 import * as NVSignal from '@/signal/NVSignal'
 import { defaultSignalDisplay } from '@/signal/processing'
@@ -2076,6 +2076,14 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'rulerUnits', v)
   }
 
+  /** The 4D graph uses the right edge or replaces the multiplanar render tile. */
+  get graphPosition(): 'right' | 'multiplanar' {
+    return this.model.ui.graph.position ?? 'right'
+  }
+  set graphPosition(v: 'right' | 'multiplanar') {
+    this._setGraph('position', v)
+  }
+
   get graphNormalizeValues(): boolean {
     return this.model.ui.graph.normalizeValues
   }
@@ -2839,6 +2847,14 @@ export default class NiiVue extends EventTarget {
   }
   set isViewModeHotKeyEnabled(v: boolean) {
     this._set('interaction', 'isViewModeHotKeyEnabled', v, 'none')
+  }
+
+  /** Step 4D frames with the left and right arrows while hovering the viewer. */
+  get isFrameHotKeyEnabled(): boolean {
+    return this.model.interaction.isFrameHotKeyEnabled
+  }
+  set isFrameHotKeyEnabled(v: boolean) {
+    this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
   }
 
   /**
@@ -4772,7 +4788,7 @@ export default class NiiVue extends EventTarget {
    * - Mesh extensions go to meshes.
    * - NIfTI is ambiguous: unless `asSignal: false`, its header dims are sniffed
    *   (signal only when it has no spatial extent: dim1-3 == 1, dim4 > 1). MRS
-   *   sidecar/header fields do NOT affect routing. See {@link niftiBufferIsSignal}.
+   *   sidecar/header fields do NOT affect routing. See {@link niftiIsSignal}.
    * - Everything else is a volume.
    *
    * `replace` selects load-semantics (replace existing volumes/meshes) vs
@@ -4807,8 +4823,7 @@ export default class NiiVue extends EventTarget {
       return
     }
     // `limitFrames4D` is a volume-only option, so setting it is explicit volume
-    // intent — skip the sniff (which would read/decompress the whole file before
-    // the partial loader ever streams just the requested frames).
+    // intent — skip the sniff's extra header read.
     const wantsPartial = Number.isFinite(rest.limitFrames4D as number)
     if (
       (ext === 'NII' || ext === 'NII.GZ') &&
@@ -4819,26 +4834,7 @@ export default class NiiVue extends EventTarget {
       // signal. Spatial spectroscopy (MRSI/CSI) stays on the volume path even
       // when it carries MRS fields, since the 1-D signal model cannot represent
       // its spatial dimensions.
-      let buffer: ArrayBuffer | null = null
-      try {
-        buffer = await NVLoader.fetchFile(pathOrFile)
-      } catch (e) {
-        // A >2 GiB file can't be read whole for sniffing (NotReadableError for an
-        // uncompressed File, RangeError when decompressing). A 1-D signal is always
-        // tiny (dim1-3==1), so such a file is NEVER a signal — skip the sniff and
-        // let the volume path partial-load it. Other errors propagate.
-        if (
-          !(
-            e instanceof RangeError ||
-            (typeof DOMException !== 'undefined' &&
-              e instanceof DOMException &&
-              e.name === 'NotReadableError')
-          )
-        ) {
-          throw e
-        }
-      }
-      if (buffer && niftiBufferIsSignal(buffer)) {
+      if (await niftiIsSignal(pathOrFile)) {
         let meta = sidecar
         if (!meta && typeof pathOrFile === 'string') {
           meta = await fetchSidecar(pathOrFile)
@@ -5808,9 +5804,10 @@ export default class NiiVue extends EventTarget {
   // Bumped by setSlidePlane/clearSlidePlane so a pending document restore yields.
   private _slidePlaneGen = 0
 
-  private _frameRequests = new Map<
+  /** Pending frame switch per source group; `frame` is its target. */
+  _frameRequests = new Map<
     object,
-    { ctl: AbortController; members: NVImage[] }
+    { ctl: AbortController; members: NVImage[]; frame: number }
   >()
 
   /**
@@ -5851,7 +5848,7 @@ export default class NiiVue extends EventTarget {
     this._frameRequests.get(source.group)?.ctl.abort()
     if (members.every((v) => v.frameSource?.frame === t)) return
     const request = new AbortController()
-    const pending = { ctl: request, members }
+    const pending = { ctl: request, members, frame: t }
     this._frameRequests.set(source.group, pending)
     const frames = new Map<NVImage, ArrayLike<number>>()
     try {
@@ -5881,6 +5878,7 @@ export default class NiiVue extends EventTarget {
         const clamped = clampFrame(members)
         if (clamped !== t) {
           t = clamped
+          pending.frame = t
           frames.clear()
         }
       }

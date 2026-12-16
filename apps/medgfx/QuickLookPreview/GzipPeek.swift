@@ -95,10 +95,10 @@ enum GzipPeek {
     ///
     /// **Counts the FIRST member only, and that is safe by coupling, not by
     /// design.** `gunzip`, node `zlib` and pako all decode concatenated members;
-    /// the two decoders NiiVue actually reaches do not — WebKit's
-    /// `DecompressionStream('gzip')` throws "Extra bytes past the end", and
-    /// `nifti-reader-js` uses fflate, measured to return member one alone. So a
-    /// bomb hidden in member two cannot be decoded by the preview either. If
+    /// the decoder NiiVue reaches does not — it inflates every gzip volume with
+    /// WebKit's `DecompressionStream('gzip')`, which throws "Extra bytes past
+    /// the end" at the end of member one. So a bomb hidden in member two cannot
+    /// be decoded by the preview either. If
     /// NiiVue ever swaps decompressor, re-check this: it becomes exploitable the
     /// day the browser side decodes more members than this does.
     static func inflatedSize(ofFileAt url: URL, exceeds limit: Int) -> Bool {
@@ -163,7 +163,7 @@ enum GzipPeek {
             // RESIDUAL FAIL-OPEN, deliberately left. A mid-stream stall or
             // decoder error allows the file. Failing closed here would refuse
             // legitimate volumes whenever Apple's decoder disagrees with the
-            // browser's zlib/fflate about a stream those two implementations
+            // browser's zlib about a stream those two implementations
             // read differently, which is the more likely event. No input that
             // reaches this branch has been constructed; if one ever is, this is
             // the line to change.

@@ -482,6 +482,7 @@ export const UI_DEFAULTS: UIConfig = {
   rulerFontSize: 0,
   rulerUnits: 'auto',
   graph: {
+    position: 'right',
     normalizeValues: false,
     isRangeCalMinMax: false,
     showVolumeTimecourse: true,
@@ -765,6 +766,7 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   wheelZoomAnchor: 'crosshair',
   renderDragMode: 'match',
   isViewModeHotKeyEnabled: false,
+  isFrameHotKeyEnabled: false,
   isPanFollowingCrosshair: false,
   isLegendToggleEnabled: false,
   windowingStep: [0.005, 0.005],

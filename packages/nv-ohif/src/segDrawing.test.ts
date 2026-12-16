@@ -265,22 +265,7 @@ describe('startSegDrawing', () => {
     globalThis.requestAnimationFrame ??= () => 0
     const nv = new NiiVue(DEFAULT_OPTIONS)
     await nv.loadVolumes([{ url: new File([labels()], 'base.nii') }])
-    let release = () => {}
-    const gate = new Promise<void>((r) => {
-      release = r
-    })
-    let reading = () => {}
-    const isReading = new Promise<void>((r) => {
-      reading = r
-    })
-    class SlowFile extends File {
-      override async arrayBuffer() {
-        reading()
-        await gate
-        return super.arrayBuffer()
-      }
-    }
-    const image = new SlowFile([labels()], 'seg.nii')
+    const { file: image, release, isReading } = slowFile('seg.nii')
     const stop = startSegDrawing(nv, segDs, {
       setNote: () => {},
       convert: async () => ({ ...converted, image }),
@@ -297,26 +282,12 @@ describe('startSegDrawing', () => {
     globalThis.requestAnimationFrame ??= () => 0
     const nv = new NiiVue(DEFAULT_OPTIONS)
     await nv.loadVolumes([{ url: new File([labels()], 'base.nii') }])
-    let release = () => {}
-    const gate = new Promise<void>((r) => {
-      release = r
-    })
-    let reading = () => {}
-    const isReading = new Promise<void>((r) => {
-      reading = r
-    })
-    class SlowFile extends File {
-      override async arrayBuffer() {
-        reading()
-        await gate
-        return super.arrayBuffer()
-      }
-    }
+    const { file, release, isReading } = slowFile('seg.nii')
     const stop = startSegDrawing(nv, segDs, {
       setNote: () => {},
       convert: async () => ({
         ...converted,
-        image: new SlowFile([labels()], 'seg.nii'),
+        image: file,
       }),
       whenBase,
     })
@@ -364,11 +335,17 @@ describe('startSegDrawing', () => {
     const isReading = new Promise<void>((r) => {
       reading = r
     })
-    class SlowFile extends File {
+    class SlowBlob extends Blob {
       override async arrayBuffer() {
         reading()
         await gate
         return super.arrayBuffer()
+      }
+    }
+    // NiiVue reads volumes by slice.
+    class SlowFile extends File {
+      override slice(start?: number, end?: number) {
+        return new SlowBlob([super.slice(start, end)])
       }
     }
     return { file: new SlowFile([labels()], name), release, isReading }

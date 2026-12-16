@@ -55,7 +55,7 @@ volume/mesh readers — export `extensions` + `read`). Two kinds, discriminated 
 MRS fields are `SpectrometerFrequency` / `ResonantNucleus`. `ImagingFrequency` is
 deliberately **not** treated as an MRS marker (it appears in plain fMRI sidecars).
 
-**NIfTI routing** (`detect.ts`, `niftiBufferIsSignal`): a NIfTI is a signal when it
+**NIfTI routing** (`detect.ts`, `niftiIsSignal`, header only): a NIfTI is a signal when it
 is non-spatial (dim1-3 == 1 and dim4 > 1). MRS sidecar/header fields do NOT route
 here — a spatial spectroscopic image (MRSI/CSI) carries them too but its dim1-3
 encode space, which the 1-D signal reader cannot represent, so it stays on the

@@ -65,11 +65,8 @@ function THD_daxes_to_NIFTI(
 export const extensions = ['head']
 export const type = 'nii'
 
-export async function read(
-  dataBuffer: ArrayBuffer,
-  _name?: string,
-  pairedImgData: ArrayBuffer | null = null,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+/** Header from the .HEAD text; the .BRIK holds only voxels. */
+export function readHeader(dataBuffer: ArrayBuffer): NIFTI1 {
   const hdr = new nifti.NIFTI1() as NIFTI1
   // Host order unless BYTEORDER_STRING says otherwise.
   hdr.littleEndian = isPlatformLittleEndian()
@@ -195,6 +192,15 @@ export async function read(
   } else {
     setPixDimFromSForm(hdr)
   }
+  return hdr
+}
+
+export async function read(
+  dataBuffer: ArrayBuffer,
+  _name?: string,
+  pairedImgData: ArrayBuffer | null = null,
+): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+  const hdr = readHeader(dataBuffer)
   const nBytes =
     (hdr.numBitsPerVoxel / 8) *
     hdr.dims[1] *

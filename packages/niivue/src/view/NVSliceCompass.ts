@@ -4,7 +4,7 @@ import { RING_RADIUS } from '@/mesh/compass'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import { HIDDEN_ARM_ALPHA } from './NVCrosshair'
-import { type SliceTile, tilePanUV } from './NVSliceLayout'
+import { type SliceTile, tileAtZoom, tilePanUV } from './NVSliceLayout'
 
 /** Tiles with a shorter side than this many CSS px get no compass. */
 const MIN_TILE_SIDE = 120
@@ -38,8 +38,11 @@ export function sliceCompasses(
 ): SliceCompass[] {
   const size = model.ui.sliceCompassSize
   if (!(size > 0)) return []
-  const sideOf = ({ leftTopWidthHeight: r }: SliceTile) =>
-    r ? Math.min(r[2], r[3]) : 0
+  // Sized on the unzoomed tile, so the compass does not grow as a tile grows with zoom.
+  const sideOf = (tile: SliceTile) => {
+    const r = tileAtZoom(tile, 1).leftTopWidthHeight
+    return r ? Math.min(r[2], r[3]) : 0
+  }
   const shown = tiles.filter(
     (tile) =>
       tile.axCorSag <= SLICE_TYPE.SAGITTAL &&

@@ -567,6 +567,32 @@ describe('slice compasses', () => {
     }
   })
 
+  test('keep their size as a letterboxed tile grows with zoom', () => {
+    const narrow = grid([170, 0, 0], [0, 256, 0], [0, 0, 256])
+    const diameters = [1, 3].map((zoom) => {
+      const model = modelOf(
+        narrow,
+        { sliceType: 0, isSingleViewFillCanvas: false },
+        [0, 0, 0, zoom],
+      )
+      model.ui.sliceCompassSize = 1
+      const tiles = tilesOf(model)
+      for (const tile of tiles) {
+        tile.mvpMatrix = sliceTileMatrices(model, tile, false)[0]
+        const plane = slicePlaneEquation(narrow, tile.axCorSag, 0.5)
+        tile.planeNormal = plane?.normal
+        tile.planePoint = plane?.point
+      }
+      const [{ rect, uniforms }] = sliceCompasses(model, tiles, 1, false)
+      return {
+        side: Math.min(...(tiles[0]?.leftTopWidthHeight?.slice(2) ?? [])),
+        diameter: (((1 - uniforms[12]) * rect[2]) / 2 - 4) / 0.75,
+      }
+    })
+    expect(diameters[1]?.side).toBeGreaterThan(diameters[0]?.side ?? 0)
+    expect(diameters[1]?.diameter).toBeCloseTo(diameters[0]?.diameter ?? 0, 3)
+  })
+
   test('are sized by the smallest tile that shows one', () => {
     const { model, tiles } = drawn(SHEARED)
     const [tile] = tiles

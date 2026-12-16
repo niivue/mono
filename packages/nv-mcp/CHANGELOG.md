@@ -1,3 +1,17 @@
+## 1.0.0-rc.293 (2026-12-16)
+
+### Performance
+
+- **niivue:** optimize cinematic shaders and add deferred lighting mode ([73075a81a](https://github.com/niivue/mono/commit/73075a81a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.292 (2026-12-16)
 
 ### Features

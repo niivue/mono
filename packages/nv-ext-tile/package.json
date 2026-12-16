@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@niivue/geotiff-rs": "3.1.0-rc.2",
-    "@niivue/zarrita-rs": "0.7.5-rc.1"
+    "@niivue/zarrita-rs": "0.7.5-rc.2"
   },
   "devDependencies": {
     "@niivue/dcm2niix": "^1.4.20261105-rc.3",

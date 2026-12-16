@@ -1,3 +1,74 @@
+## 1.0.0-rc.339 (2026-12-16)
+
+### Features
+
+- **niivue:** grow zoomed 2D slice tiles into free pane space ([bde270e26](https://github.com/niivue/mono/commit/bde270e26))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+- Updated nv-ext-drawing to 1.0.0-rc.295
+- Updated nv-ext-tile to 1.0.0-rc.205
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.338 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.204
+
+## 1.0.0-rc.337 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+- Updated nv-ext-drawing to 1.0.0-rc.294
+- Updated nv-ext-tile to 1.0.0-rc.203
+
+## 1.0.0-rc.336 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+- Updated nv-ext-drawing to 1.0.0-rc.293
+- Updated nv-ext-tile to 1.0.0-rc.202
+
+## 1.0.0-rc.335 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+- Updated nv-ext-drawing to 1.0.0-rc.292
+- Updated nv-ext-tile to 1.0.0-rc.201
+- Updated uikit to 1.0.0-rc.256
+
+## 1.0.0-rc.334 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+- Updated nv-ext-drawing to 1.0.0-rc.291
+- Updated nv-ext-tile to 1.0.0-rc.200
+
+## 1.0.0-rc.333 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+- Updated nv-ext-drawing to 1.0.0-rc.290
+- Updated nv-ext-tile to 1.0.0-rc.199
+
+## 1.0.0-rc.332 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+- Updated nv-ext-drawing to 1.0.0-rc.289
+- Updated nv-ext-tile to 1.0.0-rc.198
+
 ## 1.0.0-rc.331 (2026-12-14)
 
 ### Updated Dependencies

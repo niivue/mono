@@ -61,9 +61,14 @@ test('drawShapeFill: drawingChanged reports a box holding every painted voxel', 
     }
   }
   expect(painted).toBeGreaterThan(0)
-  // Undo restores the whole bitmap, so it reports no box.
+  // Undo reports the bricks it restored, which hold the shape.
   nv.drawUndo()
-  expect(details[1]).toEqual({ action: 'undo' })
+  const undoBox = details[1].box
+  if (!undoBox) throw new Error('undo reported no box')
+  for (let a = 0; a < 3; a++) {
+    expect(undoBox.min[a]).toBeLessThanOrEqual(box.min[a])
+    expect(undoBox.max[a]).toBeGreaterThanOrEqual(box.max[a])
+  }
 })
 
 test('markDrawDirty: an off-volume point grows the box from its clamped voxel', async () => {

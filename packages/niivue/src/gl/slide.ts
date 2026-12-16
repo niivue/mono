@@ -132,7 +132,7 @@ export class SlideRenderer extends SlideRendererBase<
     // Self-contained: own the full canvas viewport and clear it each frame so
     // the demo just calls render() once per frame.
     gl.viewport(0, 0, width, height)
-    gl.clearColor(0, 0, 0, 1)
+    gl.clearColor(...this.clearColor, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.bindVertexArray(this._vao)
     gl.disable(gl.DEPTH_TEST)

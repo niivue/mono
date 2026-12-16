@@ -22,21 +22,22 @@ struct Params {
   clipInfo: vec4f, // active plane count, cutaway (0/1), -, -
   labelInfo: vec4f, // labels on (0/1), unlabeled tissue scale, label colour blend (0 = label materials), background visible (0/1)
   overlayInfo: vec4f, // standard overlays on, clip with anatomy, inverse gamma, correct step opacity
-  lighting: vec4f, // stochastic lighting: one shadow/AO sample per ray (0/1), -, -, -
+  lighting: vec4f, // mode (0 = exact, 1 = unbiased stochastic, 2 = 2-layer deferred), opacity correction, cut faces: 1 / peak alpha (0 = off), extinction per refStep
   clipColor: vec4f, // cut-face tint: rgb (sRGB), strength (0 = none)
 }
 
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
+// Specialized per pipeline (0 = exact, 1 = unbiased stochastic, 2 = 2-layer deferred)
+// so unused lighting accumulators are dead-code-eliminated and register occupancy stays high.
+override LIGHT_MODE: u32 = 0u;
 
-@group(0) @binding(0) var huTex: texture_3d<f32>;
-@group(0) @binding(1) var gradTex: texture_3d<f32>;
+@group(0) @binding(1) var gradTex: texture_3d<f32>; // .xyz = dHU/dvox, .w = HU
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var tfColor: texture_2d<f32>;
 @group(0) @binding(4) var tfMat: texture_2d<f32>;
-@group(0) @binding(5) var tfMaxA: texture_2d<f32>;
 @group(0) @binding(6) var<uniform> P: Params;
 @group(0) @binding(7) var<storage, read_write> accum: array<vec4f>;
-@group(0) @binding(8) var extTex: texture_3d<f32>; // extinction per mm, half res + mips
+@group(0) @binding(8) var extTex: texture_3d<f32>; // .r = extinction per mm, .g = conservative occupancy, half res + mips
 @group(0) @binding(9) var matTex: texture_3d<u32>;
 @group(0) @binding(10) var matTable: texture_2d<f32>;
 @group(0) @binding(11) var<storage, read_write> depthOut: array<f32>; // NDC depth of the first hit, frame 0
@@ -50,29 +51,32 @@ fn pcg(v: u32) -> u32 {
   return (w >> 22u) ^ w;
 }
 
+// 24 bits, exact in f32, so the result stays below 1: a 32-bit value can
+// round up to 1.0, and a reservoir pick needs rand() * sum < share.
+fn u01(v: u32) -> f32 {
+  return f32(v >> 8u) * (1.0 / 16777216.0);
+}
+
 fn rand() -> f32 {
   rng = pcg(rng);
-  // 24 bits, exact in f32, so the result stays below 1: a 32-bit value can
-  // round up to 1.0, and a reservoir pick needs rand() * sum < share.
-  return f32(rng >> 8u) * (1.0 / 16777216.0);
+  return u01(rng);
 }
 
-fn gradMM(pf: vec3f) -> vec3f {
-  let gv = textureSampleLevel(gradTex, samp, pf, 0.0).xyz;
-  return mat3x3f(P.gradToMM[0].xyz, P.gradToMM[1].xyz, P.gradToMM[2].xyz) * gv;
+// Interleaved Gradient Noise (Jimenez 2014): blue-noise-like spatial hash.
+fn ign(p: vec2f) -> f32 {
+  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }
 
-// Opacity of one step of `stepMM`, from the per-refStep table alpha.
-fn stepAlpha(a: f32, stepMM: f32) -> f32 {
-  return 1.0 - exp(-extinction(a, P.tf.w) * stepMM);
-}
-
-fn inBox(p: vec3f) -> bool {
-  return all(p >= vec3f(0.0)) && all(p <= vec3f(1.0));
+// Extra extinction per mm that makes a cut face solid. A colormap without an
+// edge alpha `E` is translucent, so the face would show the noisy normals of
+// the tissue behind it. The ramp leaves near-empty voxels (partial volume, air
+// noise) alone: solid, they would draw a dark film and halo on the cut plane.
+fn cutExtinction(a: f32) -> f32 {
+  return smoothstep(0.1, 0.5, a * P.lighting.z) * P.lighting.w / P.tf.w;
 }
 
 // Solid clip keeps the intersection of the planes' kept sides; cutaway removes
-// exactly that intersection (NiiVue's convention).
+// exactly that intersection (NiiVue's convention). Used by the overlay march.
 fn isVisible(p: vec3f) -> bool {
   let count = i32(P.clipInfo.x);
   if (count == 0) { return true; }
@@ -83,34 +87,87 @@ fn isVisible(p: vec3f) -> bool {
   return inAll != (P.clipInfo.y > 0.5);
 }
 
-// Cone-traced transmittance: the step and the mip level grow with the cone
-// footprint, so a ray across the body costs ~tens of fetches, not ~1000.
-fn coneTransmittance(pf: vec3f, dirMM: vec3f, tanHalf: f32, maxMM: f32) -> f32 {
-  let df = (P.mm2frac * vec4f(dirMM, 0.0)).xyz;
+// Cone-traced transmittance with precomputed frac-space direction `df`,
+// ray-box exit, optional clip interval, and incremental mip LOD (no log2/step).
+fn coneTransmittance(
+  pf: vec3f,
+  df: vec3f,
+  tanHalf: f32,
+  maxMM: f32,
+  hasClip: bool,
+  jitter: f32,
+  k: f32,
+  tauLimit: f32,
+) -> f32 {
+  let safeDf = select(df, vec3f(1e-9), abs(df) < vec3f(1e-9));
+  let invDf = 1.0 / safeDf;
+  let ta = (vec3f(0.0) - pf) * invDf;
+  let tb = (vec3f(1.0) - pf) * invDf;
+  let tEnter = max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z));
+  let tEnd = min(maxMM, min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)));
   let base = P.ext.x;
-  var t = base * (0.5 + 0.5 * rand());
+  var t = base * (0.5 + 0.5 * jitter);
+  // Negated range check also rejects NaN (e.g. zero-gradient drawn labels in air).
+  if (!(t >= tEnter && t <= tEnd)) { return 1.0; }
+  var cLo = -1e30;
+  var cHi = 1e30;
+  let isCutaway = P.clipInfo.y > 0.5;
+  var tLimit = tEnd;
+  if (hasClip) {
+    let count = i32(P.clipInfo.x);
+    for (var i = 0; i < count; i++) {
+      let f0 = dot(P.clip[i].xyz, pf) - P.clip[i].w;
+      let fd = dot(P.clip[i].xyz, df);
+      if (abs(fd) < 1e-8) {
+        if (f0 < 0.0) { cHi = -1e30; }
+        continue;
+      }
+      let tc = -f0 / fd;
+      if (fd > 0.0) { cLo = max(cLo, tc); } else { cHi = min(cHi, tc); }
+    }
+    if (!isCutaway) {
+      t = max(t, cLo);
+      tLimit = min(tEnd, cHi);
+      if (t > tLimit) { return 1.0; }
+    }
+  }
+  let twoTan = 2.0 * tanHalf;
+  let nearEnd = min(tLimit, base / max(twoTan, 1e-6));
+  let dtNear = k * base;
   var tau = 0.0;
   for (var i = 0; i < 128; i++) {
-    if (t > maxMM) { break; }
-    let p = pf + df * t;
-    if (!inBox(p)) { break; }
-    let diam = max(base, 2.0 * t * tanHalf);
-    let dt = 0.5 * diam;
-    // Clipped-away material casts no shadow.
-    if (isVisible(p)) {
-      tau += textureSampleLevel(extTex, samp, p, log2(diam / base)).r * dt;
+    if (t > nearEnd) { break; }
+    if (!hasClip || !isCutaway || t < cLo || t >= cHi) {
+      tau += textureSampleLevel(extTex, samp, pf + df * t, 0.0).r * dtNear;
+      if (tau > tauLimit) { return exp(-tau); }
     }
-    if (tau > 6.0) { break; } // transmittance < 0.25%: fully shadowed
-    t += dt;
+    t += dtNear;
+  }
+  if (t <= tLimit) {
+    let ratio = 1.0 + k * twoTan;
+    let dLod = log2(ratio);
+    var lod = max(0.0, log2(twoTan * t / base));
+    for (var i = 0; i < 64; i++) {
+      if (t > tLimit) { break; }
+      let dt = k * twoTan * t;
+      if (!hasClip || !isCutaway || t < cLo || t >= cHi) {
+        tau += textureSampleLevel(extTex, samp, pf + df * t, lod).r * dt;
+        if (tau > tauLimit) { return exp(-tau); }
+      }
+      t *= ratio;
+      lod += dLod;
+    }
   }
   return exp(-tau);
 }
 
 // Nearest label at a point jittered by up to half a voxel: across frames the
 // pick follows trilinear weights, so label boundaries average out smoothly.
-fn materialId(pf: vec3f) -> u32 {
-  let dims = vec3i(textureDimensions(matTex));
-  let jitter = vec3f(rand(), rand(), rand()) - 0.5;
+// Stateless hash of (matSeed, stepIdx) so empty-space skip counts never perturb
+// either label jitter or lighting RNG across GPUs.
+fn materialId(pf: vec3f, dims: vec3i, matSeed: u32, stepIdx: u32) -> u32 {
+  let h = pcg(matSeed ^ stepIdx);
+  let jitter = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) * (1.0 / 1024.0) - 0.5;
   let v = clamp(vec3i(floor(pf * vec3f(dims) + jitter)), vec3i(0), dims - 1);
   return textureLoad(matTex, v, 0).r;
 }
@@ -121,9 +178,9 @@ fn orthoBasis(n: vec3f) -> mat3x3f {
   return mat3x3f(t, cross(n, t), n);
 }
 
-fn sampleCosineHemisphere(n: vec3f) -> vec3f {
-  let r = sqrt(rand());
-  let phi = 6.2831853 * rand();
+fn sampleCosineHemisphere(n: vec3f, u: vec2f) -> vec3f {
+  let r = sqrt(u.x);
+  let phi = 6.2831853 * u.y;
   return orthoBasis(n) * vec3f(r * cos(phi), r * sin(phi), sqrt(max(1.0 - r * r, 0.0)));
 }
 
@@ -133,15 +190,16 @@ fn srgbToLinear(c: vec3f) -> vec3f {
 
 // Light lost to shadow and occlusion at one sample, where lit = A * AO +
 // B * shadow. B is 0 on a cut face, which takes AO only.
-fn secondaryLoss(lift: vec3f, n: vec3f, A: vec3f, B: vec3f) -> vec3f {
+fn secondaryLoss(lift: vec3f, n: vec3f, A: vec3f, B: vec3f, lightDF: vec3f, hasClip: bool) -> vec3f {
   var shadow = 1.0;
   if (P.march.z > 0.0 && any(B > vec3f(0.0))) {
-    shadow = mix(1.0, coneTransmittance(lift, P.light.xyz, P.light.w, 1e5), P.march.z);
+    shadow = mix(1.0, coneTransmittance(lift, lightDF, P.light.w, 1e5, hasClip, rand(), 0.5, 6.0), P.march.z);
   }
   var occl = 1.0;
   if (P.ao.x > 0.0) {
-    let aoDir = sampleCosineHemisphere(n);
-    occl = mix(1.0, coneTransmittance(lift, aoDir, P.ext.w, P.ao.y), P.ao.x);
+    let aoDir = sampleCosineHemisphere(n, vec2f(rand(), rand()));
+    let aoDF = (P.mm2frac * vec4f(aoDir, 0.0)).xyz;
+    occl = mix(1.0, coneTransmittance(lift, aoDF, P.ext.w, P.ao.y, hasClip, rand(), 0.5, 6.0), P.ao.x);
   }
   return A * (1.0 - occl) + B * (1.0 - shadow);
 }
@@ -151,9 +209,24 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let res = vec2u(P.view.xy);
   if (gid.x >= res.x || gid.y >= res.y) { return; }
   let frame = u32(P.march.y);
+  let isStochastic = LIGHT_MODE == 1u;
+  let isDeferred = LIGHT_MODE == 2u;
   rng = pcg(gid.x + pcg(gid.y + pcg(frame)));
+  let matSeed = pcg(rng ^ 0x9e3779b9u);
 
-  let jitter = vec2f(rand(), rand());
+  // Exact/stochastic modes keep PCG sampling (matches reference snapshots);
+  // deferred mode uses spatial IGN + full-period u32 R2/golden-ratio Weyl
+  // sequences (odd multipliers -> period 2^32 frames, no float precision loss).
+  let bn0 = ign(vec2f(gid.xy));
+  let bn1 = ign(vec2f(gid.xy) + vec2f(17.0, 31.0));
+  let r2f = vec2f(u01(frame * 3242174889u), u01(frame * 2447445413u));
+  let phi1f = u01(frame * 2654435769u);
+  var jitter: vec2f;
+  if (isDeferred) {
+    jitter = fract(vec2f(bn0, bn1) + r2f);
+  } else {
+    jitter = vec2f(rand(), rand());
+  }
   var ndc = ((vec2f(gid.xy) + jitter) / vec2f(res)) * 2.0 - 1.0;
   ndc.y = -ndc.y;
   // Orthographic: unproject the near and far planes (WebGPU NDC depth 0..1).
@@ -195,7 +268,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     if (fd < 0.0 && tc < clipHi) { clipHi = tc; hiN = P.clipN[i].xyz; }
   }
   // With no active plane there is nothing to cut away.
-  let isCutaway = P.clipInfo.y > 0.5 && P.clipInfo.x > 0.5;
+  let hasClip = P.clipInfo.x > 0.5;
+  let isCutaway = P.clipInfo.y > 0.5 && hasClip;
   var faceT = -1e30; // samples within a voxel past faceT lie on the cut face
   var faceN = vec3f(0.0);
   if (!isCutaway) {
@@ -212,80 +286,141 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let lightI = P.ao.z;
   let shininess = P.ao.w;
   let volTerm = P.view.z;
+  let isLabelOn = P.labelInfo.x > 0.5;
+  let matDims = vec3i(textureDimensions(matTex));
+  let gradToMM3 = mat3x3f(P.gradToMM[0].xyz, P.gradToMM[1].xyz, P.gradToMM[2].xyz);
+  let L = P.light.xyz;
+  let lightDF = (P.mm2frac * vec4f(L, 0.0)).xyz;
+  let h = normalize(L - dir);
+  let clipColorLin = srgbToLinear(P.clipColor.rgb);
+  let stepRatio = P.lighting.y * stepMM / P.tf.w;
+  let liftScale = 1.5 * P.ext.x;
+  let ert = select(0.995, 0.985, isDeferred);
+  // Half-res extinction groups voxels in pairs (ceil(dims/2)), so odd axes
+  // need dims / (2 * extDims) to keep occupancy lookups aligned near the far edge.
+  let occScale = vec3f(textureDimensions(gradTex)) / (2.0 * vec3f(textureDimensions(extTex, 0)));
 
   // A hidden background marches no anatomy; overlays below still draw.
   if (P.labelInfo.w < 0.5) { tFar = tNear; }
   var acc = vec4f(0.0);
   var prevMag = 0.0;
   var prevN = vec3f(0.0);
-  let L = P.light.xyz;
-  // Stochastic lighting: the march sums unshadowed light, and one sample,
-  // picked in proportion to weight x luminance, pays for the shadow and AO
-  // cones that correct the whole ray (unbiased across frames; cones nested in
-  // the march dominated its cost).
-  let isStochastic = P.lighting.x > 0.5;
-  var pickSum = 0.0;
-  var pickLum = 0.0;
-  var pickLift = vec3f(0.0);
-  var pickN = vec3f(0.0);
+
+  // Mode 1 (unbiased stochastic): separate A (ambient/AO) and B (direct/shadow)
+  // reservoirs so unlit samples never steal the shadow cone from lit ones.
+  var pickSumA = 0.0;
+  var pickLumA = 0.0;
+  var pickPfA = vec3f(0.0);
+  var pickNA = vec3f(0.0);
   var pickA = vec3f(0.0);
+  var pickSumB = 0.0;
+  var pickLumB = 0.0;
+  var pickPfB = vec3f(0.0);
+  var pickNB = vec3f(0.0);
   var pickB = vec3f(0.0);
-  let rayJitter = rand();
+
+  // Mode 2 (2-layer deferred lockstep): splits the front surface slab (4 voxels)
+  // from deeper structures, then traces 1-2 cone pairs after the loop.
+  let clusterDist = 2.0 * P.ext.x;
+  var t0Start = -1e30;
+  var sumA0 = vec3f(0.0);
+  var sumB0 = vec3f(0.0);
+  var wSum0 = 0.0;
+  var pfSum0 = vec3f(0.0);
+  var nSum0 = vec3f(0.0);
+  var sumA1 = vec3f(0.0);
+  var sumB1 = vec3f(0.0);
+  var wSum1 = 0.0;
+  var pfSum1 = vec3f(0.0);
+  var nSum1 = vec3f(0.0);
+
+  let rayJitter = select(rand(), fract(bn0 + 0.37 + phi1f), isDeferred);
   var t = tNear + stepMM * rayJitter;
+  var inEmpty = true;
   for (var i = 0; i < 8192; i++) {
     if (isCutaway && t >= clipLo && t < clipHi) {
       // Keep the jittered lattice so the cut face is sampled like any surface.
       t += ceil((clipHi - t) / stepMM) * stepMM;
+      inEmpty = true;
     }
     if (t >= tFar) { break; }
     let tSample = t;
     let pf = ro + df * t;
-    t += stepMM;
-    // Samples just past the cut face. Clipping can leave a face through
-    // translucent, low-gradient tissue (white matter, CSF) that would read as
-    // wrinkled interior noise, so these samples classify at the transfer
-    // function's top (maximum gradient) row: edge alpha E, surface specular,
-    // surfaceness 1, as if a steep boundary were there. Air (E = 0) stays empty.
+    let stepScale = select(1.0, 1.0 + 1.5 * acc.a, isDeferred);
+    let curStep = stepMM * stepScale;
+    t += curStep;
     let onCut = tSample >= faceT && tSample - faceT < 1.5 * P.tf.w;
-    let hu = textureSampleLevel(huTex, samp, pf, 0.0).r;
-    let x = tfUV(hu, 0.0, P.tf).x;
-    let isLabelOn = P.labelInfo.x > 0.5;
-    var id = 0u;
-    if (isLabelOn) { id = materialId(pf); }
-    // Skip the gradient fetch where nothing can show: tfMaxA is the most
-    // opaque this HU gets at any gradient in the base table.
-    let maxA = textureSampleLevel(tfMaxA, samp, vec2f(x, 0.5), 0.0).r;
-    if (classifyAlpha(id, maxA, hu, P.labelInfo) < 0.001) {
-      prevMag = 0.0;
-      // Empty-space skip: zero extinction at a coarse mip means the block
-      // around this point is empty, so jump half a coarse texel.
-      if (textureSampleLevel(extTex, samp, pf, P.ext.y).r <= 0.0) { t += P.ext.z; }
-      continue;
+    // Hierarchical conservative empty-space skip using extTex.g (max occupancy
+    // over the 4x4x4 neighborhood + 1D TF range prefix sum).
+    if (inEmpty && !onCut) {
+      let opf = pf * occScale;
+      if (textureSampleLevel(extTex, samp, opf, P.ext.y + 1.0).g <= 0.0) {
+        prevMag = 0.0;
+        t = tSample + max(curStep, 2.0 * P.ext.z);
+        if (isCutaway && tSample < clipLo && t > clipLo) { t = clipLo; }
+        continue;
+      }
+      if (textureSampleLevel(extTex, samp, opf, P.ext.y - 1.0).g <= 0.0) {
+        prevMag = 0.0;
+        t = tSample + max(curStep, 0.5 * P.ext.z);
+        if (isCutaway && tSample < clipLo && t > clipLo) { t = clipLo; }
+        continue;
+      }
+      if (textureSampleLevel(extTex, samp, opf, 0.0).g <= 0.0) {
+        prevMag = 0.0;
+        t = tSample + max(curStep, 0.25 * P.ext.z);
+        if (isCutaway && tSample < clipLo && t > clipLo) { t = clipLo; }
+        continue;
+      }
+      inEmpty = false;
     }
-    let g = gradMM(pf);
+    var id = 0u;
+    if (isLabelOn) {
+      let stepIdx = u32(max(0.0, floor((tSample - tNear) / stepMM + 0.5)));
+      id = materialId(pf, matDims, matSeed, stepIdx);
+      if (id == HIDDEN_LABEL || (id == 0u && P.labelInfo.y <= 0.0)) {
+        prevMag = 0.0;
+        if (!onCut && textureSampleLevel(extTex, samp, pf * occScale, 0.0).g <= 0.0) {
+          inEmpty = true;
+          t = tSample + max(curStep, 0.25 * P.ext.z);
+          if (isCutaway && tSample < clipLo && t > clipLo) { t = clipLo; }
+        }
+        continue;
+      }
+    }
+    let gh = textureSampleLevel(gradTex, samp, pf, 0.0);
+    let hu = gh.w;
+    let g = gradToMM3 * gh.xyz;
     let mag = length(g);
     let uv = tfUV(hu, select(mag, P.tf.z, onCut), P.tf);
+    var c = textureSampleLevel(tfColor, samp, uv, 0.0);
+    c.a = classifyAlpha(id, c.a, hu, P.labelInfo);
+    if (c.a < 0.001) {
+      prevMag = 0.0;
+      if (!onCut && textureSampleLevel(extTex, samp, pf * occScale, 0.0).g <= 0.0) {
+        inEmpty = true;
+        t = tSample + max(curStep, 0.25 * P.ext.z);
+        if (isCutaway && tSample < clipLo && t > clipLo) { t = clipLo; }
+      }
+      continue;
+    }
     // m.g is surfaceness from the gradient ramp; labelled tissue uses it too.
     let m = textureSampleLevel(tfMat, samp, uv, 0.0);
-    var c = textureSampleLevel(tfColor, samp, uv, 0.0);
     var specular = m.r;
     var surfBase = m.g;
-    c.a = classifyAlpha(id, c.a, hu, P.labelInfo);
     if (id != 0u && P.labelInfo.z > 0.0) {
-      // Blend: the label only tints, for a softer, volumetric look.
       c = vec4f(mix(c.rgb, material(2u * id).rgb, P.labelInfo.z), c.a);
     } else if (id != 0u) {
       c = vec4f(material(2u * id).rgb, c.a);
-      // A label boundary is a surface even where the HU step is modest
-      // (organ against fat): the label's surfaceness floor keeps it glossy.
       let mat = material(2u * id + 1u);
       surfBase = max(m.g, mat.w);
       specular = mat.z * surfBase;
     }
     // First hit, as the classic renderer's (table alpha >= 0.01).
-    if (depth >= 1.0 && c.a >= 0.01) { depth = tSample * depthPerMM; }
-    let a = stepAlpha(c.a, stepMM);
-    if (a < 0.0005) { // below 8-bit visibility even when many steps sum
+    if (depth >= 1.0 && c.a >= 0.01 && P.lighting.y > 0.0) { depth = tSample * depthPerMM; }
+    var a = 1.0 - pow(1.0 - min(c.a, 0.9999), stepRatio * stepScale);
+    if (onCut && id == 0u) { a = 1.0 - (1.0 - a) * exp(-cutExtinction(c.a) * curStep); }
+    if (a < 0.0005) {
       prevMag = 0.0;
       continue;
     }
@@ -293,7 +428,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     // keep the normal from the boundary rather than the noisy interior one.
     var n = -g / max(mag, 1e-6);
     if (mag < prevMag) { n = prevN; }
-    // A cut face is a surface whatever the tissue gradient says.
     if (onCut) { n = faceN; }
     prevMag = mag;
     prevN = n;
@@ -302,47 +436,126 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let spec = specular * P.view.w;
     let surf = select(surfBase, 1.0, onCut);
     let weight = (1.0 - acc.a) * a;
-    // A cut face takes the clip colour's tint, as the classic renderer's does.
     let tint = select(0.0, P.clipColor.w, onCut);
-    let albedo = mix(srgbToLinear(c.rgb), srgbToLinear(P.clipColor.rgb), tint);
+    let albedo = mix(srgbToLinear(c.rgb), clipColorLin, tint);
     let ndl = max(dot(n, L), 0.0);
     let diffuse = mix(volTerm, ndl, surf);
-    let h = normalize(L - dir);
-    let sp = spec * pow(max(dot(n, h), 0.0), shininess) * step(0.0, dot(n, L));
+    var sp = 0.0;
+    if (spec > 0.0 && ndl > 0.0) {
+      sp = spec * pow(max(dot(n, h), 0.0), shininess);
+    }
     var A = albedo * ambient;
     var B = albedo * (lightI * diffuse) + vec3f(lightI * sp);
-    // A lit cut face washes out (its plane normal often faces the light), so
-    // like the classic renderer's clip surface it shows the plain colour, AO
-    // only. 0.6 keeps tissue albedos (grey ~0.6, white matter ~0.9) on the
-    // linear part of the ACES curve rather than its shoulder.
     if (onCut) {
       A = albedo * 0.6;
       B = vec3f(0.0);
     }
-    // Secondary rays leave from a point lifted off the surface: otherwise the
-    // coarse extinction voxels shadow the surface by its phase against the
-    // grid, which shows as wood-grain rings. 1.5 voxels clears the trilinear
-    // footprint of the surface's own extinction voxel.
-    let lift = pf + (P.mm2frac * vec4f(n * (1.5 * P.ext.x), 0.0)).xyz;
-    acc += vec4f((A + B) * weight, weight);
-    if (isStochastic) {
-      let lum = dot(A + B, LUMA) + 1e-6;
-      pickSum += weight * lum;
-      if (rand() * pickSum < weight * lum) {
-        pickLum = lum;
-        pickLift = lift;
-        pickN = n;
-        pickA = A;
-        pickB = B;
+    if (isDeferred) {
+      acc.a += weight;
+      if (t0Start < -1e20 || tSample - t0Start <= clusterDist) {
+        if (t0Start < -1e20 && weight > 0.002) { t0Start = tSample; }
+        sumA0 += A * weight;
+        sumB0 += B * weight;
+        wSum0 += weight;
+        pfSum0 += pf * weight;
+        nSum0 += n * weight;
+      } else {
+        sumA1 += A * weight;
+        sumB1 += B * weight;
+        wSum1 += weight;
+        pfSum1 += pf * weight;
+        nSum1 += n * weight;
       }
-    } else if (weight > 0.002) {
-      // Only samples that visibly contribute (> ~0.5/255) pay for secondary rays.
-      acc = vec4f(acc.rgb - weight * secondaryLoss(lift, n, A, B), acc.a);
+    } else if (isStochastic) {
+      acc += vec4f((A + B) * weight, weight);
+      // Match the exact path's secondary-ray threshold so hazy volumes converge identically.
+      if (weight > 0.002) {
+        let lumA = dot(A, LUMA) + 1e-6;
+        let wA = weight * lumA;
+        pickSumA += wA;
+        if (rand() * pickSumA < wA) {
+          pickLumA = lumA;
+          pickPfA = pf;
+          pickNA = n;
+          pickA = A;
+        }
+        if (any(B > vec3f(0.0))) {
+          let lumB = dot(B, LUMA) + 1e-6;
+          let wB = weight * lumB;
+          pickSumB += wB;
+          if (rand() * pickSumB < wB) {
+            pickLumB = lumB;
+            pickPfB = pf;
+            pickNB = n;
+            pickB = B;
+          }
+        }
+      }
+    } else {
+      acc += vec4f((A + B) * weight, weight);
+      if (weight > 0.002) {
+        let lift = pf + (P.mm2frac * vec4f(n * liftScale, 0.0)).xyz;
+        acc = vec4f(acc.rgb - weight * secondaryLoss(lift, n, A, B, lightDF, hasClip), acc.a);
+      }
     }
-    if (acc.a > 0.995) { break; } // early termination: the rest is hidden
+    if (acc.a > ert) { break; }
   }
-  if (pickSum > 0.0) {
-    acc = vec4f(acc.rgb - (pickSum / pickLum) * secondaryLoss(pickLift, pickN, pickA, pickB), acc.a);
+
+  if (isDeferred) {
+    var litRgb = vec3f(0.0);
+    let coneJitter0 = fract(bn1 + 0.53 + phi1f);
+    if (wSum0 > 0.0) {
+      let nLen0 = length(nSum0);
+      let n0 = select(-dir, nSum0 / nLen0, nLen0 > 1e-4);
+      let lift0 = (pfSum0 / wSum0) + (P.mm2frac * vec4f(n0 * liftScale, 0.0)).xyz;
+      var shadow0 = 1.0;
+      if (P.march.z > 0.0 && any(sumB0 > vec3f(0.0))) {
+        shadow0 = mix(1.0, coneTransmittance(lift0, lightDF, P.light.w, 1e5, hasClip, coneJitter0, 0.9, 5.0), P.march.z);
+      }
+      var occl0 = 1.0;
+      if (P.ao.x > 0.0) {
+        let aoU0 = fract(vec2f(bn0, bn1) + vec2f(0.23, 0.71) + r2f);
+        let aoDir0 = sampleCosineHemisphere(n0, aoU0);
+        let aoDF0 = (P.mm2frac * vec4f(aoDir0, 0.0)).xyz;
+        occl0 = mix(1.0, coneTransmittance(lift0, aoDF0, P.ext.w, P.ao.y, hasClip, fract(coneJitter0 + 0.5), 0.9, 5.0), P.ao.x);
+      }
+      litRgb += sumA0 * occl0 + sumB0 * shadow0;
+    }
+    if (wSum1 > 0.002) {
+      let nLen1 = length(nSum1);
+      let n1 = select(-dir, nSum1 / nLen1, nLen1 > 1e-4);
+      let lift1 = (pfSum1 / wSum1) + (P.mm2frac * vec4f(n1 * liftScale, 0.0)).xyz;
+      var shadow1 = 1.0;
+      if (P.march.z > 0.0 && any(sumB1 > vec3f(0.0))) {
+        shadow1 = mix(1.0, coneTransmittance(lift1, lightDF, P.light.w, 1e5, hasClip, fract(coneJitter0 + 0.37), 0.9, 5.0), P.march.z);
+      }
+      var occl1 = 1.0;
+      if (P.ao.x > 0.0) {
+        let aoU1 = fract(vec2f(bn1, bn0) + vec2f(0.61, 0.19) + r2f);
+        let aoDir1 = sampleCosineHemisphere(n1, aoU1);
+        let aoDF1 = (P.mm2frac * vec4f(aoDir1, 0.0)).xyz;
+        occl1 = mix(1.0, coneTransmittance(lift1, aoDF1, P.ext.w, P.ao.y, hasClip, fract(coneJitter0 + 0.87), 0.9, 5.0), P.ao.x);
+      }
+      litRgb += sumA1 * occl1 + sumB1 * shadow1;
+    } else {
+      litRgb += sumA1 + sumB1;
+    }
+    acc = vec4f(litRgb, acc.a);
+  } else if (isStochastic) {
+    var loss = vec3f(0.0);
+    if (pickSumB > 0.0 && P.march.z > 0.0) {
+      let liftB = pickPfB + (P.mm2frac * vec4f(pickNB * liftScale, 0.0)).xyz;
+      let shadow = mix(1.0, coneTransmittance(liftB, lightDF, P.light.w, 1e5, hasClip, rand(), 0.5, 6.0), P.march.z);
+      loss += (pickSumB / pickLumB) * pickB * (1.0 - shadow);
+    }
+    if (pickSumA > 0.0 && P.ao.x > 0.0) {
+      let liftA = pickPfA + (P.mm2frac * vec4f(pickNA * liftScale, 0.0)).xyz;
+      let aoDir = sampleCosineHemisphere(pickNA, vec2f(rand(), rand()));
+      let aoDF = (P.mm2frac * vec4f(aoDir, 0.0)).xyz;
+      let occl = mix(1.0, coneTransmittance(liftA, aoDF, P.ext.w, P.ao.y, hasClip, rand(), 0.5, 6.0), P.ao.x);
+      loss += (pickSumA / pickLumA) * pickA * (1.0 - occl);
+    }
+    acc = vec4f(acc.rgb - loss, acc.a);
   }
 
   // Reuse the standard renderer's classified, registered overlay texture.
@@ -370,9 +583,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         if (c.a >= 0.01) {
           first = min(first, overlayT);
           farthest = overlayT;
-          // Correct per overlay voxel crossed along the ray, like the classic
-          // renderer; the anatomy's refStep (smallest voxel edge) would
-          // over-darken thick-slice axes.
           let a = select(c.a, 1.0 - pow(1.0 - min(c.a, 0.9999), overlayVoxels), P.overlayInfo.w > 0.5);
           let rgb = srgbToLinear(pow(c.rgb, vec3f(P.overlayInfo.z)));
           overlay += (1.0 - overlay.a) * vec4f(rgb * a, a);

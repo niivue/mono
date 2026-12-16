@@ -19,8 +19,8 @@ import type * as NVAnnotation from '@/view/NVAnnotation'
 import type { BoxTile } from '@/view/NVBoxEdges'
 import type {
   CinematicDrawing,
+  CinematicFrameOptions,
   CinematicTileInput,
-  cinematicOptionsForFrame,
 } from '@/view/NVCinematic'
 import type { GlyphBatch } from '@/view/NVFont'
 import { markEnd, markSubmitStart } from '@/view/NVPerfMarks'
@@ -511,7 +511,7 @@ export default class NVView extends NVViewBase<
     base: NVImage,
     labels: NVImage | null,
     drawn: CinematicDrawing | null,
-    opts: ReturnType<typeof cinematicOptionsForFrame>,
+    opts: CinematicFrameOptions,
     overlay: GPUTexture | null,
     overlayVersion: number,
   ): boolean {

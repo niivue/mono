@@ -123,6 +123,27 @@ export async function readOk(
   return readCapped(response, max)
 }
 
+/** Gzipped `body` inflated, at most `max` bytes; a truncated stream throws. */
+export const gunzip = (
+  body: Uint8Array | Blob,
+  max: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> =>
+  readCapped(
+    new Response(
+      new Blob([body as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip')),
+    ),
+    max,
+    signal,
+  ).catch((error) => {
+    // Browsers say "Failed to fetch".
+    throw error instanceof TypeError
+      ? new Error('cannot inflate: damaged, or gzip of several members')
+      : error
+  })
+
 export async function readJson(
   url: string,
   fetch: SlideFetch,

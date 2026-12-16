@@ -26,6 +26,7 @@ export type ToolLook =
   | 'ellipse'
   | 'arrow'
   | 'spline'
+  | 'bezier'
   | 'livewire'
   | 'text'
 
@@ -198,6 +199,7 @@ const KEY_LOOKS: ReadonlySet<ToolLook> = new Set([
   'ellipse',
   'arrow',
   'spline',
+  'bezier',
   'livewire',
   'text',
 ])
@@ -245,13 +247,6 @@ export function layoutToolPalette(
       enabled: action.enabled !== false,
       width: actionWidth(action),
     })),
-    spec.tools.map(({ id }, index) => ({
-      kind: 'tool',
-      index,
-      id,
-      enabled: true,
-      width: style.toolSlot,
-    })),
     (spec.colors ?? []).map(({ id }, index) => ({
       kind: 'color',
       index,
@@ -276,24 +271,60 @@ export function layoutToolPalette(
       Math.max(0, row.length - 1) * (2 * style.sectionGap + style.borderWidth)
     )
   }
-  // Whole sections wrap: one that doesn't fit starts the next row. Tools stay
-  // on the first row, since they stand up over the row above: tools that don't
-  // fit beside the actions take the first row alone, the actions below them.
-  const rows: Part[][][] = [[]]
-  for (const section of sections) {
-    if (!section.length) continue
-    const row = rows[rows.length - 1]
-    if (!row.length || rowWidth([...row, section]) <= maxWidth)
-      row.push(section)
-    else if (section[0].kind === 'tool') rows.unshift([section])
+  const tools: Part[] = spec.tools.map(({ id }, index) => ({
+    kind: 'tool',
+    index,
+    id,
+    enabled: true,
+    width: style.toolSlot,
+  }))
+  // A section too wide for one row splits into even rows.
+  const split = (parts: Part[]): Part[][] => {
+    if (rowWidth([parts]) <= maxWidth) return [parts]
+    const slot = Math.max(...parts.map((part) => part.width))
+    const perRow = Math.max(
+      1,
+      Math.floor(
+        (maxWidth - 2 * style.padding + style.gap) / (slot + style.gap),
+      ),
+    )
+    const count = Math.ceil(parts.length / perRow)
+    const chunk = Math.ceil(parts.length / count)
+    return Array.from({ length: count }, (_, r) =>
+      parts.slice(r * chunk, (r + 1) * chunk),
+    )
+  }
+  // Tools too many for one row take their rows on top.
+  const toolChunks = tools.length ? split(tools) : []
+  if (toolChunks.length === 1) sections.splice(1, 0, tools)
+  const sectionChunks = sections.flatMap((section) =>
+    section.length ? split(section) : [],
+  )
+  // Whole sections wrap: one that doesn't fit starts the next row. Tools
+  // stand up over the row above, so they share only an unwrapped first row:
+  // otherwise they take a row of their own on top.
+  const rows: Part[][][] = []
+  for (const section of sectionChunks) {
+    const row = rows.at(-1)
+    const fits = !!row && rowWidth([...row, section]) <= maxWidth
+    if (section[0].kind === 'tool') {
+      if (rows.length === 1 && fits) row?.push(section)
+      else rows.unshift([section])
+    } else if (fits) row?.push(section)
     else rows.push([section])
   }
+  if (toolChunks.length > 1) rows.unshift(...toolChunks.map((c) => [c]))
+  if (!rows.length) rows.push([])
   const width = Math.max(...rows.map(rowWidth))
+  let rowTop = y
 
   const items: ToolPaletteItem[] = []
   const dividers: { x: number; y: number }[] = []
   rows.forEach((row, r) => {
-    const rowY = y + r * style.rowHeight
+    // A tool row below another leaves room for its tools to stand up.
+    if (r > 0 && row[0][0].kind === 'tool') rowTop += reach
+    const rowY = rowTop
+    rowTop += style.rowHeight
     let cursor = x + style.padding
     row.forEach((section, s) => {
       if (s > 0) {
@@ -326,7 +357,7 @@ export function layoutToolPalette(
     x,
     y,
     width,
-    height: rows.length * style.rowHeight,
+    height: rowTop - y,
     items,
     dividers,
   }
@@ -782,6 +813,21 @@ function shapeGlyph(
     )
     dot(cx - r, cy + r * 0.6)
     dot(cx + r, cy - r * 0.6)
+  } else if (look === 'bezier') {
+    // A curve over its anchor, with the anchor's handle drawn through it.
+    path(
+      sample((s) => [
+        cx - r + 2 * r * s,
+        cy + r * 0.5 - r * Math.sin(s * Math.PI),
+      ]),
+    )
+    path([
+      [cx - r * 0.8, cy - r * 0.5],
+      [cx + r * 0.8, cy - r * 0.5],
+    ])
+    dot(cx - r * 0.8, cy - r * 0.5)
+    dot(cx, cy - r * 0.5)
+    dot(cx + r * 0.8, cy - r * 0.5)
   } else {
     // Livewire: a jagged edge-hugging trace between seed points.
     const points: [number, number][] = [

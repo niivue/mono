@@ -9,7 +9,7 @@
  * JPEG tiles, two holes) and reads the canvas: each tile shows its colour and each
  * hole shows the background, with no placeholder and no request for it.
  * Then opens a missing manifest by Custom URL and checks that the failure keeps
- * the Slide and Series menus and that the Series menu still opens a slide.
+ * the Source and Series menus and that the Series menu still opens a slide.
  * The minimap must draw top right, and a click on it must move the view.
  * Last, dropped loose files and a (fake-entry) folder must open as Custom files.
  */
@@ -229,7 +229,7 @@ try {
     /HTTP 404/.test(document.getElementById('status').textContent),
   )
   if ((await page.inputValue('#source')) !== 'local')
-    fail('failed open did not restore the Slide menu')
+    fail('failed open did not restore the Source menu')
   if (!(await page.locator('#series').isVisible()))
     fail('failed open hid the Series menu')
   const paths = await page

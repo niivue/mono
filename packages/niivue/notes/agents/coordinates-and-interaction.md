@@ -113,6 +113,30 @@ decision).
 
 **`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds; aligned mm with a `frame`), `frame` (image-space slices only), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
 
+### Zoom growth (`growZoomedTiles`, always on above zoom 1)
+
+Above 2D zoom 1, a letterboxed single tile and the slice tiles of row, column,
+grid and hero layouts grow into a per-tile cell (pane edges on free sides, never
+a neighbour) as far as the zoomed data reaches; the window widens by the same px,
+so the world-to-canvas mapping is unchanged. Mosaic, custom and render tiles do not
+grow. Growth follows the zoom, not the pan.
+
+- **Windows are no longer shared per axis or centred on the extents**: a tile
+  grows on its free side only. Follow uses the intersection (`everyTileWindowMM`);
+  anything reading a window centre must use `tileAtZoom(tile, 1)` (nv-ohif
+  `viewportSync.frameOf`).
+- **`view.screenSlices` is laid out at the last rendered zoom.** Code that changes
+  the zoom and reads tiles in the same turn must use `tileAtZoom(tile, zoom)`
+  (`panToShow`, `zoomToBox`). It follows a WeakMap keyed by tile, so
+  `cloneSliceTile` (`getScreenTiles`) and its own results carry the geometry.
+- **`zoomToBox` bisects** for the largest zoom whose scaled box fits the tile laid
+  out at that zoom (size per unit zoom never increases, so the fits are one
+  interval), up to the native cap.
+- **Zero-size tiles do not grow** (a planar mesh gives a 0 px tile; growth there
+  was NaN and stopped WebGPU).
+- Pinned by `zoom growth` in `view/NVSliceLayout.test.ts` (every point keeps its
+  pixel). `examples/layout.html` sets `isSingleViewFillCanvas: false` to show it.
+
 ### Single-slice canvas fill (`isSingleViewFillCanvas`, default **true**)
 
 A lone AXIAL/CORONAL/SAGITTAL tile takes the whole canvas instead of being

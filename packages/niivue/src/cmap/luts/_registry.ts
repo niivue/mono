@@ -21,6 +21,7 @@ import cividis from './cividis.json'
 import cool from './cool.json'
 import copper from './copper.json'
 import copper2 from './copper2.json'
+import cortex from './cortex.json'
 import ct_airways from './ct_airways.json'
 import ct_artery from './ct_artery.json'
 import ct_bones from './ct_bones.json'
@@ -97,6 +98,7 @@ export const lutModules = {
   './cool.json': cool,
   './copper.json': copper,
   './copper2.json': copper2,
+  './cortex.json': cortex,
   './ct_airways.json': ct_airways,
   './ct_artery.json': ct_artery,
   './ct_bones.json': ct_bones,

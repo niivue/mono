@@ -35,6 +35,12 @@ nv.sliceType = SLICE_TYPE.RENDER
 A single 2D slice fills the canvas by default. Set `isSingleViewFillCanvas`
 to `false` to letterbox it to the slice's aspect ratio instead.
 
+When the 2D views are zoomed in, a letterboxed single slice and the slice
+tiles of a multiplanar or hero layout grow into the free space around them,
+as far as the zoomed slice reaches. The scale and position of the image do
+not change, only how much of it shows. Mosaic and custom layouts keep their
+tiles.
+
 ## Multiplanar options
 
 In multiplanar mode, `multiplanarType` sets how the tiles are arranged:
@@ -45,6 +51,11 @@ In multiplanar mode, `multiplanarType` sets how the tiles are arranged:
 `SHOW_RENDER.ALWAYS` always adds it and `SHOW_RENDER.NEVER` never does. The
 default, `SHOW_RENDER.AUTO`, adds it only when that does not make the slices
 smaller.
+
+With `isGraphVisible: true`, the 4D graph appears on the right by default.
+Set `graphPosition: 'multiplanar'` to put it in the fourth tile of a grid,
+row or column. Single-frame volumes and hidden graphs follow `showRender`
+as usual. Other layouts and signal plots keep their usual graph placement.
 
 A few more properties shape the tiles:
 

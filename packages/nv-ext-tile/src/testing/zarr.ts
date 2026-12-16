@@ -3,48 +3,7 @@
  * is all zarrita needs to exercise the read path without a network or codec.
  */
 
-export function jsonBytes(value: unknown): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(value))
-}
-
-/** A `.zarray`, one chunk unless `chunks` says otherwise. */
-export function zarray(
-  shape: number[],
-  dtype: string,
-  chunks = shape,
-): Uint8Array {
-  return jsonBytes({
-    zarr_format: 2,
-    shape,
-    chunks,
-    dtype,
-    compressor: null,
-    fill_value: 0,
-    order: 'C',
-    filters: null,
-  })
-}
-
-/** An OME-Zarr 0.4 `.zattrs`: one scale per level, then `extra`. */
-export function zattrs(
-  axes: unknown[],
-  scales: number[][],
-  extra: Record<string, unknown> = {},
-): Uint8Array {
-  return jsonBytes({
-    multiscales: [
-      {
-        version: '0.4',
-        axes,
-        datasets: scales.map((scale, index) => ({
-          path: String(index),
-          coordinateTransformations: [{ type: 'scale', scale }],
-        })),
-      },
-    ],
-    ...extra,
-  })
-}
+import { json, zarray, zattrs } from '../zarr/n5Store'
 
 export const ZYX_AXES = [
   { name: 'z', type: 'space', unit: 'micrometer' },
@@ -74,7 +33,7 @@ export function tczyxVoxels(): Uint16Array {
 /** A 3D store whose axes are declared x, y, z, the Human Organ Atlas way. */
 export function makeXyzStore(): Map<string, Uint8Array> {
   const store = new Map<string, Uint8Array>()
-  store.set('/.zgroup', jsonBytes({ zarr_format: 2 }))
+  store.set('/.zgroup', json({ zarr_format: 2 }))
   store.set(
     '/.zattrs',
     zattrs(

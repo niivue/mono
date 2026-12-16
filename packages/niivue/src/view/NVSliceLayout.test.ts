@@ -277,6 +277,112 @@ const win = (w: VisibleWindowMM, axis: number): AxisWindowMM => {
   return got
 }
 
+describe('zoom growth', () => {
+  // A grown tile must show the same mapping as its unzoomed-layout self, only
+  // more of it: every orientation, mirror, turn and flip, in every layout
+  // that grows. Wrong sign or axis on the window shift moves the image.
+  const IDX = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 2, 0],
+  ]
+  const pan = [4, -3, 6, 2.5]
+  const canvasPx = (tile: SliceTile, over: SliceLayoutConfig, mm: number[]) => {
+    const ltwh = tile.leftTopWidthHeight as number[]
+    const [mvp] = NVTransforms.calculateMvpMatrix2D(
+      ltwh,
+      Array.from((tile.screen as { mnMM: vec3 }).mnMM),
+      Array.from((tile.screen as { mxMM: vec3 }).mxMM),
+      tile.azimuth as number,
+      tile.elevation as number,
+      isSliceMirrored(tile.axCorSag, {
+        isRadiological: over.isRadiologicalConvention ?? false,
+        rotation2D: over.rotation2D,
+        isFlipped2DHorizontal: over.isFlipped2DHorizontal,
+        isFlipped2DVertical: over.isFlipped2DVertical,
+      }),
+      undefined,
+      undefined,
+      slicePanUV(pan, tile.axCorSag),
+      true,
+      tile.clipRot,
+    )
+    const c = vec4.transformMat4(
+      vec4.create(),
+      vec4.fromValues(mm[0], mm[1], mm[2], 1),
+      mvp,
+    )
+    return [
+      ltwh[0] + ((c[0] / c[3] + 1) / 2) * ltwh[2],
+      ltwh[1] + ((1 - c[1] / c[3]) / 2) * ltwh[3],
+    ]
+  }
+  test('keepsEveryPointWherePutAndStaysInItsPane', () => {
+    const layouts: Partial<SliceLayoutConfig>[] = [
+      { multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.GRID },
+      { multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.ROW },
+      { multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.COLUMN },
+      { heroImageFraction: 0.4, heroSliceType: NVConstants.SLICE_TYPE.CORONAL },
+      { isMultiplanarEqualSize: true, tileMargin: 6 },
+      {
+        sliceType: NVConstants.SLICE_TYPE.SAGITTAL,
+        isSingleViewFillCanvas: false,
+      },
+    ]
+    let grew = 0
+    // Radiological sets the same mirror bit as a horizontal flip.
+    for (const layout of layouts)
+      for (const rotation2D of [0, 90] as Rotation2D[])
+        for (const [isFlipped2DHorizontal, isFlipped2DVertical] of [
+          [false, false],
+          [true, false],
+          [false, true],
+        ]) {
+          const over = mpr({
+            ...layout,
+            rotation2D,
+            isFlipped2DHorizontal,
+            isFlipped2DVertical,
+          })
+          const base = screenSlicesLayout(over)
+          const zoomed = screenSlicesLayout({ ...over, zoom2D: pan[3] })
+          zoomed.forEach((tile, t) => {
+            const map = IDX[tile.axCorSag]
+            if (!map) return
+            const [x, y, w, h] = tile.leftTopWidthHeight as number[]
+            const b = base[t].leftTopWidthHeight as number[]
+            if (w * h > b[2] * b[3] + 1) grew++
+            expect(x).toBeGreaterThanOrEqual(-1e-9)
+            expect(y).toBeGreaterThanOrEqual(-1e-9)
+            expect(x + w).toBeLessThanOrEqual(800 + 1e-9)
+            expect(y + h).toBeLessThanOrEqual(600 + 1e-9)
+            for (const other of zoomed) {
+              const o = other.leftTopWidthHeight as number[]
+              if (other === tile) continue
+              const overlap =
+                Math.min(x + w, o[0] + o[2]) - Math.max(x, o[0]) > 1e-6 &&
+                Math.min(y + h, o[1] + o[3]) - Math.max(y, o[1]) > 1e-6
+              expect(overlap).toBe(false)
+            }
+            for (const f of [0.2, 0.7]) {
+              const mm = [0, 1, 2].map(
+                (a) => EXTENTS_MIN[a] + (EXTENTS_MAX[a] - EXTENTS_MIN[a]) * f,
+              )
+              mm[map[1]] =
+                EXTENTS_MIN[map[1]] +
+                (EXTENTS_MAX[map[1]] - EXTENTS_MIN[map[1]]) * (1 - f)
+              const want = canvasPx(base[t], over, mm)
+              const got = canvasPx(tile, over, mm)
+              // gl-matrix is float32: ~1e-5 px of rounding, far below a pixel
+              expect(got[0]).toBeCloseTo(want[0], 3)
+              expect(got[1]).toBeCloseTo(want[1], 3)
+            }
+          })
+        }
+    expect(grew).toBeGreaterThan(0)
+  })
+})
+
 describe('visibleWindowMM', () => {
   test('unpannedMultiplanarIsExactlyTheDataExtents', () => {
     const w = visibleWindowMM(screenSlicesLayout(mpr()))
@@ -851,6 +957,7 @@ describe('layout inset', () => {
         sliceType: NVConstants.SLICE_TYPE.AXIAL,
       },
       ui: { isCrossLinesVisible: false },
+      scene: { pan2Dxyzmm: [0, 0, 0, 1] },
       extentsMin: [-10, -10, -10],
       extentsMax: [10, 10, 10],
     } as unknown as NVModel

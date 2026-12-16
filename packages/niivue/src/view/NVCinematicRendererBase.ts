@@ -1,8 +1,9 @@
-import type { CinematicOptions, NVImage } from '@/NVTypes'
+import type { NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
   CinematicCpuCache,
   type CinematicDrawing,
+  type CinematicFrameOptions,
   CinematicFrameTimer,
   type CinematicGeometry,
   type CinematicTileInput,
@@ -42,7 +43,7 @@ export abstract class NVCinematicRendererBase<
   protected needsExtinction = false
   protected tiles = new Map<number, TTile>()
   protected preparedThisFrame = false
-  protected options: CinematicOptions | null = null
+  protected options: CinematicFrameOptions | null = null
   protected optionsKey = ''
   // Borrowed from the standard renderer; it owns the texture and its updates.
   protected overlayTex: TTex | null = null
@@ -88,7 +89,7 @@ export abstract class NVCinematicRendererBase<
     vol: NVImage,
     labelVol: NVImage | null,
     drawing: CinematicDrawing | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     overlayTex: TTex | null,
     overlayVersion: number,
   ): boolean {
@@ -134,7 +135,9 @@ export abstract class NVCinematicRendererBase<
       this.labelInfo = info
       this.needsExtinction = true
     }
-    if (!this.huTex || !this.gradTex || !this.tf || !this.geometry) return false
+    if (!this.gradTex || !this.tf || !this.geometry) return false
+    if (options.opacityCorrection !== this.options?.opacityCorrection)
+      this.needsExtinction = true
     this.options = options
     this.optionsKey = `${update.version}|${JSON.stringify(options)}`
     return true
@@ -142,7 +145,7 @@ export abstract class NVCinematicRendererBase<
 
   protected _acquireTile(
     t: CinematicTileInput,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
   ): { tile: TTile; width: number; height: number } {
     const width = Math.max(1, Math.round(t.rect[2]))
     const height = Math.max(1, Math.round(t.rect[3]))
@@ -187,7 +190,7 @@ export abstract class NVCinematicRendererBase<
         refining = true
       }
     }
-    if (this.tiles.size === 0 && !this.preparedThisFrame && this.huTex)
+    if (this.tiles.size === 0 && !this.preparedThisFrame && this.gradTex)
       this._freeVolume()
     this.isRefining = refining
     this._onEndFrame()

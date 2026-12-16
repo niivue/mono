@@ -1,4 +1,4 @@
-import NiiVue from '../src/index.ts'
+import NiiVue, { DRAG_MODE } from '../src/index.ts'
 import { bindCommonControls } from './displayControls.js'
 
 const colorBtn = document.getElementById('colorBtn')
@@ -13,11 +13,13 @@ const mosaicBtn = document.getElementById('mosaicBtn')
 const mosaicStr = document.getElementById('mosaicStr')
 const multiplanarType = document.getElementById('multiplanarType')
 const orientText = document.getElementById('orientText')
+const primaryDrag = document.getElementById('primaryDrag')
 const radioCheck = document.getElementById('radioCheck')
 const rotCCW = document.getElementById('rotCCW')
 const rotCW = document.getElementById('rotCW')
 const rulerCheck = document.getElementById('rulerCheck')
 const sagNose = document.getElementById('sagNose')
+const secondaryDrag = document.getElementById('secondaryDrag')
 const sizeCheck = document.getElementById('sizeCheck')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
@@ -108,6 +110,12 @@ flipV.onclick = () => nv1.flip2D('vertical')
 orientText.onchange = function () {
   nv1.orientationTextPosition = this.value
 }
+primaryDrag.onchange = function () {
+  nv1.primaryDragMode = parseInt(this.value, 10)
+}
+secondaryDrag.onchange = function () {
+  nv1.secondaryDragMode = parseInt(this.value, 10)
+}
 rulerCheck.onclick = function () {
   nv1.isRulerVisible = this.checked
 }
@@ -117,6 +125,9 @@ forceRenderCheck.onclick = function () {
 
 const nv1 = new NiiVue({
   isColorbarVisible: true,
+  // Letterboxed, a single slice grows into the free space only as it zooms.
+  isSingleViewFillCanvas: false,
+  secondaryDragMode: DRAG_MODE.pan,
   backgroundColor: [0.2, 0.2, 0.2, 1],
 })
 bindCommonControls(nv1, {

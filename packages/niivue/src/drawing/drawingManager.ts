@@ -1,80 +1,78 @@
 import { log } from '@/logger'
 import type { NVImage } from '@/NVTypes'
 import * as NVVolume from '@/volume/NVVolume'
-import { decodeRLE, encodeRLE } from './rle'
+import {
+  applyDrawUndo,
+  type DrawUndoDirty,
+  type DrawUndoEntry,
+  encodeDrawUndo,
+} from './undoBricks'
+import { growVoxelBox, type VoxelBox } from './voxelBox'
 
 export interface AddUndoBitmapParams {
   drawBitmap: Uint8Array | null
-  drawUndoBitmaps: Uint8Array[]
+  dims: readonly [number, number, number]
+  drawUndoBitmaps: DrawUndoEntry[]
   currentDrawUndoBitmap: number
   maxDrawUndoBitmaps: number
   drawFillOverwrites: boolean
+  base: DrawUndoEntry | null
+  dirty: DrawUndoDirty
 }
 
 export interface AddUndoBitmapResult {
-  drawBitmap: Uint8Array | null
-  drawUndoBitmaps: Uint8Array[]
+  drawUndoBitmaps: DrawUndoEntry[]
   currentDrawUndoBitmap: number
-  needsRefresh: boolean
+  // The voxels the non-overwriting merge changed, or null.
+  mergedBox: VoxelBox | null
 }
 
 export interface ClearUndoBitmapsResult {
-  drawUndoBitmaps: Uint8Array[]
+  drawUndoBitmaps: DrawUndoEntry[]
   currentDrawUndoBitmap: number
 }
 
 export function clearAllUndoBitmaps(
-  drawUndoBitmaps: Uint8Array[],
+  drawUndoBitmaps: DrawUndoEntry[],
   maxDrawUndoBitmaps: number,
 ): ClearUndoBitmapsResult {
-  const newDrawUndoBitmaps = [...drawUndoBitmaps]
-  const currentDrawUndoBitmap = maxDrawUndoBitmaps
-
-  if (!newDrawUndoBitmaps || newDrawUndoBitmaps.length < 1) {
-    return { drawUndoBitmaps: newDrawUndoBitmaps, currentDrawUndoBitmap }
+  return {
+    drawUndoBitmaps: drawUndoBitmaps.map(() => []),
+    currentDrawUndoBitmap: maxDrawUndoBitmaps,
   }
-
-  for (let i = newDrawUndoBitmaps.length - 1; i >= 0; i--) {
-    newDrawUndoBitmaps[i] = new Uint8Array()
-  }
-
-  return { drawUndoBitmaps: newDrawUndoBitmaps, currentDrawUndoBitmap }
 }
 
+/** Push a snapshot of `drawBitmap`, merging the current entry's labels back first when fills do not overwrite. */
 export function addUndoBitmap(
   params: AddUndoBitmapParams,
 ): AddUndoBitmapResult {
   const {
     drawBitmap,
+    dims,
     drawUndoBitmaps,
     currentDrawUndoBitmap: currentIndex,
     maxDrawUndoBitmaps,
     drawFillOverwrites,
+    base,
   } = params
+  let { dirty } = params
 
   if (!drawBitmap || drawBitmap.length < 1) {
     log.debug('addUndoBitmap error: No drawing open')
     return {
-      drawBitmap,
       drawUndoBitmaps,
       currentDrawUndoBitmap: currentIndex,
-      needsRefresh: false,
+      mergedBox: null,
     }
   }
 
-  const newDrawUndoBitmaps = [...drawUndoBitmaps]
-  let newDrawBitmap = drawBitmap
-  let needsRefresh = false
-
-  if (!drawFillOverwrites && newDrawUndoBitmaps.length > 0) {
-    const len = drawBitmap.length
-    const bmp = decodeRLE(newDrawUndoBitmaps[currentIndex], len)
-    newDrawBitmap = new Uint8Array(drawBitmap)
-    for (let i = 0; i < len; i++) {
-      if (bmp[i] > 0 && newDrawBitmap[i] !== bmp[i]) {
-        newDrawBitmap[i] = bmp[i]
-        needsRefresh = true
-      }
+  let mergedBox: VoxelBox | null = null
+  const current = drawUndoBitmaps[currentIndex]
+  if (!drawFillOverwrites && current?.length) {
+    mergedBox = applyDrawUndo(current, drawBitmap, dims, base, dirty, true)
+    if (mergedBox && dirty !== 'all') {
+      dirty = growVoxelBox(dirty, ...mergedBox.min, 0)
+      growVoxelBox(dirty, ...mergedBox.max, 0)
     }
   }
 
@@ -82,14 +80,18 @@ export function addUndoBitmap(
   if (newCurrentIndex >= maxDrawUndoBitmaps) {
     newCurrentIndex = 0
   }
-
-  newDrawUndoBitmaps[newCurrentIndex] = encodeRLE(newDrawBitmap)
+  const newDrawUndoBitmaps = [...drawUndoBitmaps]
+  newDrawUndoBitmaps[newCurrentIndex] = encodeDrawUndo(
+    drawBitmap,
+    dims,
+    base,
+    dirty,
+  )
 
   return {
-    drawBitmap: newDrawBitmap,
     drawUndoBitmaps: newDrawUndoBitmaps,
     currentDrawUndoBitmap: newCurrentIndex,
-    needsRefresh,
+    mergedBox,
   }
 }
 

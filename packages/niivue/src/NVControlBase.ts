@@ -73,7 +73,13 @@ import {
 import { drawingSliceToSVG } from '@/drawing/drawingSvg'
 import { clampToDimension, drawShapeFill } from '@/drawing/penTool'
 import { decodeRLE, encodeRLE } from '@/drawing/rle'
-import { drawUndo, setDrawingBitmap } from '@/drawing/undo'
+import {
+  applyDrawUndo,
+  type DrawUndoDirty,
+  type DrawUndoEntry,
+  emptyDrawUndo,
+  encodeDrawUndo,
+} from '@/drawing/undoBricks'
 import { clampVoxelBox, growVoxelBox, type VoxelBox } from '@/drawing/voxelBox'
 import { NVExtensionContext } from '@/extension/context'
 import { type LogLevel, log } from '@/logger'
@@ -141,6 +147,7 @@ import type {
   AnnotationStyle,
   AnnotationTool,
   BackendType,
+  BezierNode,
   CanvasViewport,
   CinematicOptions,
   ColorMap,
@@ -168,6 +175,7 @@ import type {
   NVTractOptions,
   OrientationTextPosition,
   PlaneOutline,
+  PolygonWithHoles,
   RenderDragMode,
   Rotation2D,
   RulerLabelStyle,
@@ -185,7 +193,7 @@ import type {
   VolumeUpdate,
   WheelZoomAnchor,
 } from '@/NVTypes'
-import { niftiBufferIsSignal } from '@/signal/detect'
+import { niftiIsSignal } from '@/signal/detect'
 import type { SignalFromUrlOptions } from '@/signal/NVSignal'
 import * as NVSignal from '@/signal/NVSignal'
 import { defaultSignalDisplay } from '@/signal/processing'
@@ -214,7 +222,11 @@ import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
 import { computeTolerance } from '@/view/NVAnnotation'
-import { drawingBitmapToRGBA, drawingLut } from '@/view/NVDrawingTexture'
+import {
+  drawingBitmapToRGBA,
+  drawingBitmapToRGBAInto,
+  drawingLut,
+} from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
   type GraphData,
@@ -373,6 +385,7 @@ type ViewBackend = {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ) => void
   clearDrawing: () => void
   destroy: () => void
@@ -764,6 +777,9 @@ export default class NiiVue extends EventTarget {
   // The palette (colormapKey) and opacity the drawing texture was last built
   // with: a pen stroke's dirty box may narrow the upload only while unchanged.
   _drawUploadedKey = ''
+  // The drawing as RGBA, kept between flushes so a pen stroke converts only its
+  // dirty box. Reallocated when the drawing's size changes, dropped on close.
+  _drawRgba: Uint8Array | null = null
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
@@ -779,9 +795,13 @@ export default class NiiVue extends EventTarget {
   drawPenAutoClose = false
   drawPenFilled = false
   // Undo state (controller-owned — not persisted in documents)
-  drawUndoBitmaps: Uint8Array[] = []
+  drawUndoBitmaps: DrawUndoEntry[] = []
   currentDrawUndoBitmap = -1
   maxDrawUndoBitmaps = 8
+  // The last entry pushed or restored; the drawing equals it outside
+  // _drawUndoDirty, so the next snapshot or undo touches only those bricks.
+  _drawUndoBase: DrawUndoEntry | null = null
+  _drawUndoDirty: DrawUndoDirty = null
   // Drag mode state (controller-owned, not serialized)
   dragStartXY: [number, number] = [0, 0]
   dragEndXY: [number, number] = [0, 0]
@@ -835,6 +855,10 @@ export default class NiiVue extends EventTarget {
   _annotationPolySliceType = 0
   _annotationPolySlicePosition = 0
   _annotationPolyAnchorMM: [number, number, number] = [0, 0, 0]
+  /** A bezier contour's out handles, one per placed anchor (slice-2D). */
+  _bezierHandles: AnnotationPoint[] = []
+  /** The press that placed the last bezier anchor is pulling its handle. */
+  _isBezierPull = false
   // Live-wire (intelligent scissors) state: the current slice's cost grid, the
   // Dijkstra predecessor field from the last committed seed, and that seed in
   // grid pixels. Rebuilt when a contour starts / each seed is committed.
@@ -871,6 +895,8 @@ export default class NiiVue extends EventTarget {
     toMM?: [number, number, number]
     /** clearAnnotationHistory ran mid-drag: the release records no step. */
     isHistoryCleared?: boolean
+    /** An erased bezier's polygons bent to new nodes (built on the first move). */
+    bend?: (to: readonly BezierNode[]) => PolygonWithHoles[]
   } | null = null
   // Sync/broadcast state
   private _syncTargets: NiiVue[] = []
@@ -2050,6 +2076,14 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'rulerUnits', v)
   }
 
+  /** The 4D graph uses the right edge or replaces the multiplanar render tile. */
+  get graphPosition(): 'right' | 'multiplanar' {
+    return this.model.ui.graph.position ?? 'right'
+  }
+  set graphPosition(v: 'right' | 'multiplanar') {
+    this._setGraph('position', v)
+  }
+
   get graphNormalizeValues(): boolean {
     return this.model.ui.graph.normalizeValues
   }
@@ -2291,6 +2325,26 @@ export default class NiiVue extends EventTarget {
       VOLUME_DEFAULTS.lodOpacityCompensation,
     )
     this._warnIfLodCompensationInert('volumeLodOpacityCompensation', val)
+  }
+
+  /**
+   * Scale of the background volume's step-size opacity correction in the 3D
+   * render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+   * high-resolution volume renders dark: rays then pass the dim rim of a surface
+   * instead of saturating in it. COMPOSITE and CINEMATIC only. See
+   * VolumeRenderConfig.opacityCorrection.
+   */
+  get volumeOpacityCorrection(): number {
+    return this.model.volume.opacityCorrection
+  }
+  set volumeOpacityCorrection(v: number) {
+    this._setClamped(
+      'volume',
+      'opacityCorrection',
+      v,
+      [0, 1],
+      VOLUME_DEFAULTS.opacityCorrection,
+    )
   }
 
   /**
@@ -2726,6 +2780,7 @@ export default class NiiVue extends EventTarget {
     )
     this.drawUndoBitmaps = cleared.drawUndoBitmaps
     this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
+    this._drawUndoBase = null
     this._drawLut = null
     this.refreshDrawing()
   }
@@ -2792,6 +2847,14 @@ export default class NiiVue extends EventTarget {
   }
   set isViewModeHotKeyEnabled(v: boolean) {
     this._set('interaction', 'isViewModeHotKeyEnabled', v, 'none')
+  }
+
+  /** Step 4D frames with the left and right arrows while hovering the viewer. */
+  get isFrameHotKeyEnabled(): boolean {
+    return this.model.interaction.isFrameHotKeyEnabled
+  }
+  set isFrameHotKeyEnabled(v: boolean) {
+    this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
   }
 
   /**
@@ -3060,6 +3123,8 @@ export default class NiiVue extends EventTarget {
     // A resize or move would write into the old annotation: put it back.
     this._revertEditDrag()
     this._annotationPolyPoints = null
+    this._bezierHandles = []
+    this._isBezierPull = false
     this.model._annotationPreview = null
     this._livewireSlice = null
     this._livewireField = null
@@ -3099,6 +3164,7 @@ export default class NiiVue extends EventTarget {
       this._annotationShapeStart !== null ||
       this._annotationBrushPath.length > 0 ||
       this._annotation3DActive ||
+      this._isBezierPull ||
       this._editDrag !== null
     )
   }
@@ -3301,6 +3367,9 @@ export default class NiiVue extends EventTarget {
   }
 
   clearAnnotations(): void {
+    // A half-placed contour or held stroke (an eraser's preview) belongs to
+    // the cleared annotations.
+    this._abandonForNewScene()
     const removed = this.model.annotations.map((a) => a.id)
     this.model.annotations.length = 0
     this._annotationUndoStack.clear()
@@ -4719,7 +4788,7 @@ export default class NiiVue extends EventTarget {
    * - Mesh extensions go to meshes.
    * - NIfTI is ambiguous: unless `asSignal: false`, its header dims are sniffed
    *   (signal only when it has no spatial extent: dim1-3 == 1, dim4 > 1). MRS
-   *   sidecar/header fields do NOT affect routing. See {@link niftiBufferIsSignal}.
+   *   sidecar/header fields do NOT affect routing. See {@link niftiIsSignal}.
    * - Everything else is a volume.
    *
    * `replace` selects load-semantics (replace existing volumes/meshes) vs
@@ -4754,8 +4823,7 @@ export default class NiiVue extends EventTarget {
       return
     }
     // `limitFrames4D` is a volume-only option, so setting it is explicit volume
-    // intent — skip the sniff (which would read/decompress the whole file before
-    // the partial loader ever streams just the requested frames).
+    // intent — skip the sniff's extra header read.
     const wantsPartial = Number.isFinite(rest.limitFrames4D as number)
     if (
       (ext === 'NII' || ext === 'NII.GZ') &&
@@ -4766,26 +4834,7 @@ export default class NiiVue extends EventTarget {
       // signal. Spatial spectroscopy (MRSI/CSI) stays on the volume path even
       // when it carries MRS fields, since the 1-D signal model cannot represent
       // its spatial dimensions.
-      let buffer: ArrayBuffer | null = null
-      try {
-        buffer = await NVLoader.fetchFile(pathOrFile)
-      } catch (e) {
-        // A >2 GiB file can't be read whole for sniffing (NotReadableError for an
-        // uncompressed File, RangeError when decompressing). A 1-D signal is always
-        // tiny (dim1-3==1), so such a file is NEVER a signal — skip the sniff and
-        // let the volume path partial-load it. Other errors propagate.
-        if (
-          !(
-            e instanceof RangeError ||
-            (typeof DOMException !== 'undefined' &&
-              e instanceof DOMException &&
-              e.name === 'NotReadableError')
-          )
-        ) {
-          throw e
-        }
-      }
-      if (buffer && niftiBufferIsSignal(buffer)) {
+      if (await niftiIsSignal(pathOrFile)) {
         let meta = sidecar
         if (!meta && typeof pathOrFile === 'string') {
           meta = await fetchSidecar(pathOrFile)
@@ -5755,9 +5804,10 @@ export default class NiiVue extends EventTarget {
   // Bumped by setSlidePlane/clearSlidePlane so a pending document restore yields.
   private _slidePlaneGen = 0
 
-  private _frameRequests = new Map<
+  /** Pending frame switch per source group; `frame` is its target. */
+  _frameRequests = new Map<
     object,
-    { ctl: AbortController; members: NVImage[] }
+    { ctl: AbortController; members: NVImage[]; frame: number }
   >()
 
   /**
@@ -5798,7 +5848,7 @@ export default class NiiVue extends EventTarget {
     this._frameRequests.get(source.group)?.ctl.abort()
     if (members.every((v) => v.frameSource?.frame === t)) return
     const request = new AbortController()
-    const pending = { ctl: request, members }
+    const pending = { ctl: request, members, frame: t }
     this._frameRequests.set(source.group, pending)
     const frames = new Map<NVImage, ArrayLike<number>>()
     try {
@@ -5828,6 +5878,7 @@ export default class NiiVue extends EventTarget {
         const clamped = clampFrame(members)
         if (clamped !== t) {
           t = clamped
+          pending.frame = t
           frames.clear()
         }
       }
@@ -6243,8 +6294,15 @@ export default class NiiVue extends EventTarget {
    * `setCrosshairPos`, reporting the view that placed it as the
    * `locationChange` `axCorSag` (a 3D render depth pick passes
    * `SLICE_TYPE.RENDER`, so a listener can tell it from a slice click).
+   * Pointer paths pass `followPan = false`: the point is already under the
+   * pointer, and tiles grown into free pane space show different spans of a
+   * shared axis, so following would pan the image out from under it.
    */
-  _setCrosshairPos(pos: [number, number, number], axCorSag = NaN): void {
+  _setCrosshairPos(
+    pos: [number, number, number],
+    axCorSag = NaN,
+    followPan = true,
+  ): void {
     let mm: [number, number, number] = pos
     // Snap to voxel centers if enabled and volumes are loaded
     if (
@@ -6283,7 +6341,7 @@ export default class NiiVue extends EventTarget {
       }
     }
     this.model.scene.crosshairPos = frac
-    applyPanFollowsCrosshair(this)
+    if (followPan) applyPanFollowsCrosshair(this)
     this.createOnLocationChange(axCorSag)
     this.drawScene()
   }
@@ -8057,11 +8115,26 @@ export default class NiiVue extends EventTarget {
     }
     this.model.draw.isEnabled = true
     this._drawLut = null
+    // Seed the undo base so the first snapshot encodes only what is edited.
+    // A new drawing is empty; a loaded one pays its encode here, not at
+    // pen-down. The install's own refresh changes no voxel: keep bricks clean.
+    const d = dv.dimsRAS as number[]
+    const dims = [d[1], d[2], d[3]] as const
+    this._drawUndoBase =
+      action === 'create'
+        ? emptyDrawUndo(dims)
+        : encodeDrawUndo(getDrawingBitmap(dv), dims, null, 'all')
+    this._drawUndoDirty = null
+    const refresh = () => {
+      const dirty = this._drawUndoDirty
+      this.refreshDrawing()
+      this._drawUndoDirty = dirty
+    }
     if (opts?.emitFirst) {
       this._emitDrawingChanged(action)
-      this.refreshDrawing()
+      refresh()
     } else {
-      this.refreshDrawing()
+      refresh()
       this._emitDrawingChanged(action)
     }
   }
@@ -8103,10 +8176,12 @@ export default class NiiVue extends EventTarget {
     this.model.draw.isEnabled = false
     this.drawUndoBitmaps = []
     this.currentDrawUndoBitmap = -1
+    this._drawUndoBase = null
     this._drawPenLocation = [NaN, NaN, NaN]
     this._drawPenAxCorSag = -1
     this._drawPenFillPts = []
     this._drawLut = null
+    this._drawRgba = null
     this.view?.clearDrawing()
     this._emitDrawingChanged('close')
     this.drawScene()
@@ -8118,33 +8193,64 @@ export default class NiiVue extends EventTarget {
    * before each edit; call it yourself before an edit made through the
    * extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
    * slice interpolation, ...) so that edit is undoable too. Push once per
-   * committed edit, not per hover preview. No-op without a drawing.
+   * committed edit, not per hover preview. No-op without a drawing. Write
+   * the bitmap directly only with a `refreshDrawing()` before the next
+   * snapshot: only voxels refreshed or marked dirty are re-encoded.
    * @example nv1.drawAddUndoBitmap(); ctx.drawing.update(bitmap)
    */
   drawAddUndoBitmap(): void {
     const drawingVol = this.model.drawingVolume
-    if (!drawingVol) return
+    const d = drawingVol?.dimsRAS
+    if (!drawingVol || !d) return
     const undoResult = addUndoBitmap({
       drawBitmap: getDrawingBitmap(drawingVol),
+      dims: [d[1], d[2], d[3]],
       drawUndoBitmaps: this.drawUndoBitmaps,
       currentDrawUndoBitmap: this.currentDrawUndoBitmap,
       maxDrawUndoBitmaps: this.maxDrawUndoBitmaps,
       drawFillOverwrites: this.model.draw.isFillOverwriting,
+      base: this._drawUndoBase,
+      dirty: this._drawUndoDirty,
     })
     this.drawUndoBitmaps = undoResult.drawUndoBitmaps
     this.currentDrawUndoBitmap = undoResult.currentDrawUndoBitmap
-    if (undoResult.drawBitmap)
-      setDrawingBitmap(drawingVol, undoResult.drawBitmap)
-    // Non-overwriting mode restores the prior snapshot's voxels anywhere, so
-    // the next upload and drawingChanged must cover the whole drawing.
-    if (undoResult.needsRefresh) {
-      const d = drawingVol.dimsRAS as number[]
-      const all = (): VoxelBox => ({
-        min: [0, 0, 0],
-        max: [d[1] - 1, d[2] - 1, d[3] - 1],
-      })
-      this._drawDirtyBox = all()
-      this._drawChangeBox = all()
+    this._drawUndoBase =
+      this.drawUndoBitmaps[this.currentDrawUndoBitmap] ?? null
+    this._drawUndoDirty = null
+    // The non-overwriting merge restored labels in this box: the next upload
+    // and drawingChanged must cover it. Not markDrawDirty, which would make
+    // the next refresh bounded whatever the edit.
+    const merged = undoResult.mergedBox
+    if (merged) {
+      if (!this._drawingDirty || this._drawDirtyBox) {
+        this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, ...merged.min, 0)
+        growVoxelBox(this._drawDirtyBox, ...merged.max, 0)
+      }
+      this._drawChangeBox = growVoxelBox(this._drawChangeBox, ...merged.min, 0)
+      growVoxelBox(this._drawChangeBox, ...merged.max, 0)
+    }
+  }
+
+  /**
+   * Copy the current undo entry's labels back over voxels an edit since
+   * overwrote (a non-overwriting pen fill), reading only the bricks it touched.
+   */
+  _mergeDrawUndoLabels(): void {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const entry = this.drawUndoBitmaps[this.currentDrawUndoBitmap]
+    if (!dv || !d || !entry?.length) return
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      true,
+    )
+    if (box) {
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
     }
   }
 
@@ -8194,18 +8300,38 @@ export default class NiiVue extends EventTarget {
   }
 
   drawUndo(): void {
-    if (!this.model.drawingVolume) return
-    const result = drawUndo({
-      drawUndoBitmaps: this.drawUndoBitmaps,
-      currentDrawUndoBitmap: this.currentDrawUndoBitmap,
-      drawBitmap: getDrawingBitmap(this.model.drawingVolume),
-    })
-    if (result) {
-      setDrawingBitmap(this.model.drawingVolume, result.drawBitmap)
-      this.currentDrawUndoBitmap = result.currentDrawUndoBitmap
-      this._emitDrawingChanged('undo')
-      this.refreshDrawing()
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const len = this.drawUndoBitmaps.length
+    if (!dv || !d || len < 1) return
+    // Load the current entry (the state before the latest edit), then step back.
+    let i = this.currentDrawUndoBitmap
+    if (i < 0 || i >= len) i = len - 1
+    const entry = this.drawUndoBitmaps[i]
+    if (entry.length < 1) return
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      false,
+    )
+    this.currentDrawUndoBitmap = i > 0 ? i - 1 : len - 1
+    // Marks only the upload and event: the drawing now equals the entry, so
+    // no brick is dirty (a box grown over consecutive distant undos would be).
+    if (box) {
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
     }
+    this._drawUndoBase = entry
+    this._drawUndoDirty = null
+    if (!box) {
+      this._emitDrawingChanged('undo')
+      return
+    }
+    this._emitDrawingChanged('undo', true)
+    this.refreshDrawing()
   }
 
   /**
@@ -8218,9 +8344,10 @@ export default class NiiVue extends EventTarget {
     const drawing = this.model.drawingVolume
     const isMarked = this._drawStrokeMarked
     this._drawStrokeMarked = false
+    // A refresh no stroke marked (clear, an extension's update) may change any
+    // voxel: upload and snapshot everything, whatever strokes follow.
+    if (!isMarked) this._drawUndoDirty = 'all'
     if (!drawing || !this.view) return
-    // A refresh no stroke marked (undo, clear, an extension's update) may
-    // change any voxel: upload everything, whatever strokes follow.
     if (!isMarked) this._drawDirtyBox = null
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
@@ -8236,6 +8363,17 @@ export default class NiiVue extends EventTarget {
    * refresh, or the next refresh is treated as bounded.
    */
   markDrawDirty(x: number, y: number, z: number, radius = 0): void {
+    // Edits index the drawing with the background's grid; on another grid a
+    // box does not locate them. Leave the refresh unmarked: a full upload and
+    // a drawingChanged without a box.
+    const dims = this.model.drawingVolume?.dimsRAS
+    const back = this.model.getVolumes()[0]?.dimsRAS
+    if (dims && back && !validateDrawingDimensions(dims, back)) return
+    this._markDrawDirtyVoxel(x, y, z, radius)
+  }
+
+  /** `markDrawDirty` for a voxel already in the drawing's own grid. */
+  _markDrawDirtyVoxel(x: number, y: number, z: number, radius = 0): void {
     const r = Math.max(0, Math.ceil(radius))
     // The pen clamps an off-volume point to the edge, so grow the box from there.
     const dims = this.model.drawingVolume?.dimsRAS
@@ -8249,6 +8387,8 @@ export default class NiiVue extends EventTarget {
       this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
     this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
+    if (this._drawUndoDirty !== 'all')
+      this._drawUndoDirty = growVoxelBox(this._drawUndoDirty, x, y, z, r)
   }
 
   /**
@@ -8277,39 +8417,58 @@ export default class NiiVue extends EventTarget {
     if (!dims) return
     // Build or reuse cached label LUT
     const lut = drawingLut(this, this.model.draw.colormap)
-    const rgba = drawingBitmapToRGBA(
-      getDrawingBitmap(this.model.drawingVolume),
-      lut.lut,
-      lut.min ?? 0,
-      this.model.draw.opacity,
-    )
+    const bitmap = getDrawingBitmap(this.model.drawingVolume)
+    const volDims: [number, number, number] = [dims[1], dims[2], dims[3]]
+    // A pen stroke recorded a dirty box: only those voxels changed, so only
+    // they are converted and uploaded (the box into a single drawing texture,
+    // the chunks it touches into per-chunk ones). A null box
+    // (undo/clear/first build), a new palette or opacity (both baked into the
+    // rgba) or a drawing of another size converts and uploads everything.
+    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
+    const isSamePalette = uploadKey === this._drawUploadedKey
+    this._drawUploadedKey = uploadKey
+    const isReused = this._drawRgba?.length === bitmap.length * 4
+    const rgba =
+      isReused && this._drawRgba
+        ? this._drawRgba
+        : new Uint8Array(bitmap.length * 4)
+    this._drawRgba = rgba
+    const dirtyBox =
+      isReused && isSamePalette && this._drawDirtyBox
+        ? this._drawDirtyBox
+        : null
+    // The box may reach past the volume by the pen radius; off it entirely,
+    // there is nothing to convert.
+    const convertBox = dirtyBox ? clampVoxelBox(dirtyBox, volDims) : null
+    if (!dirtyBox || convertBox) {
+      drawingBitmapToRGBAInto(
+        bitmap,
+        rgba,
+        lut.lut,
+        lut.min ?? 0,
+        this.model.draw.opacity,
+        volDims,
+        convertBox,
+      )
+    }
     // The drawing layer shares the background volume's ChunkPlan (1-voxel
     // halo) so chunk indices and texDims line up. Passing it switches both
     // renderers to per-chunk drawing textures for oversized volumes.
     const plan = this.model.volumes[0]?.chunkPlan
-    // Incremental upload: if a pen stroke recorded a dirty box, refresh only the
-    // chunks it touched (halo-inclusive). A null box (undo/clear/first build)
-    // or a new palette or opacity (both baked into the rgba) uploads every
-    // chunk. NOTE: the rgba above is still built from the whole bitmap — a
-    // fully chunked drawing bitmap is Phase 2.
-    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
-    const isSamePalette = uploadKey === this._drawUploadedKey
-    this._drawUploadedKey = uploadKey
+    // Incremental upload: refresh only the chunks the dirty box touched
+    // (halo-inclusive).
     const dirtyChunks =
-      plan && this._drawDirtyBox && isSamePalette
-        ? chunksOverlappingVoxelBox(
-            plan,
-            this._drawDirtyBox.min,
-            this._drawDirtyBox.max,
-          )
+      plan && dirtyBox
+        ? chunksOverlappingVoxelBox(plan, dirtyBox.min, dirtyBox.max)
         : undefined
     this._drawDirtyBox = null
     this._drawStrokeMarked = false
     this.view.refreshDrawing(
       rgba,
-      [dims[1], dims[2], dims[3]],
+      volDims,
       plan,
       dirtyChunks,
+      convertBox ?? undefined,
     )
   }
 

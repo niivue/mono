@@ -15,8 +15,10 @@ import {
   type SliceType,
 } from '@niivue/nv-ext-drawing'
 import { $, setupDemo } from './shared'
+import { reportStrokeFrames } from './timing'
 
 // --- UI refs ---
+const timing = $('timing')
 const enableDrawBtn = $<HTMLButtonElement>('enableDrawBtn')
 const penColorSelect = $<HTMLSelectElement>('penColor')
 const penShapeSelect = $<HTMLSelectElement>('penShape')
@@ -48,7 +50,14 @@ threshSlider.oninput = () => {
 }
 
 // --- Initialize NiiVue + extension context ---
-const { nv, ctx, status } = await setupDemo()
+const { nv, ctx, status, canvas } = await setupDemo()
+reportStrokeFrames(
+  canvas,
+  () => nv.drawIsEnabled,
+  (text) => {
+    timing.textContent = text
+  },
+)
 
 // --- Drawing controls ---
 let drawingEnabled = false

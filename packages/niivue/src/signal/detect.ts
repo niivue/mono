@@ -1,4 +1,5 @@
-import * as nifti from 'nifti-reader-js'
+import { ByteStream } from '@/codecs/NVByteStream'
+import { readHeader } from '@/volume/readers/nii'
 
 /**
  * Decide whether an ambiguous NIfTI should be treated as a signal rather than a
@@ -12,16 +13,15 @@ import * as nifti from 'nifti-reader-js'
  * consulted (spatial MR is routinely complex). The `asSignal` load option
  * overrides this sniff in either direction.
  */
-export function niftiBufferIsSignal(buffer: ArrayBuffer): boolean {
+export async function niftiIsSignal(src: string | Blob): Promise<boolean> {
+  // Reads only the header; HTTP errors propagate.
+  const bytes = await ByteStream.open(src)
   try {
-    const decompressed = nifti.isCompressed(buffer)
-      ? nifti.decompress(buffer)
-      : buffer
-    const hdr = nifti.readHeader(decompressed as ArrayBuffer)
-    if (!hdr) return false
-    const d = hdr.dims
-    return d[1] === 1 && d[2] === 1 && d[3] === 1 && d[4] > 1
+    const d = (await readHeader(bytes))?.dims
+    return !!d && d[1] === 1 && d[2] === 1 && d[3] === 1 && d[4] > 1
   } catch {
     return false
+  } finally {
+    await bytes.close()
   }
 }

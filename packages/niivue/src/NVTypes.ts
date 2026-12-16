@@ -1042,6 +1042,20 @@ export type VolumeRenderConfig = {
    */
   lodOpacityCompensation: number
   /**
+   * Scales the 3D render's step-size opacity correction for the background
+   * volume and any streamed overlay, [0, 1]; 1 (the default) is the full correction. A sample's alpha
+   * becomes `1 - (1 - alpha)^(step in voxels * opacityCorrection)`.
+   *
+   * Lower it when a high-resolution volume renders DARK. Opacity builds up per
+   * voxel, so with small voxels a ray saturates inside the dim partial-volume
+   * rim of a surface; a lower value lets it reach the brighter voxels behind.
+   * At 0 COMPOSITE draws only fully opaque (alpha 1) colormap entries and
+   * CINEMATIC draws none of the background volume (a separate overlay still
+   * draws). COMPOSITE and CINEMATIC only: MAXIMUM
+   * and SLICES accumulate no opacity along the ray, nor do 2D slices.
+   */
+  opacityCorrection: number
+  /**
    * Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
    * ray-march. 0 (the default) is a no-op; raising it toward 1 progressively
    * suppresses homogeneous interior while leaving edges intact, because each
@@ -1128,6 +1142,14 @@ export type CinematicOptions = {
    * 2.5x faster per frame, noisier per frame, same converged image.
    */
   isStochasticLighting: boolean
+  /**
+   * Approximate shadow and ambient occlusion from up to two depth-clustered
+   * surface layers per ray after the march loop, with blue-noise sampling and
+   * adaptive stepping: about 4-13x faster and clean from frame 1, with a slight
+   * lighting approximation on multi-layer translucent scenes. Overrides
+   * `isStochasticLighting` when true.
+   */
+  isDeferredLighting: boolean
 }
 
 /**
@@ -1252,6 +1274,7 @@ export type InteractionConfig = {
   renderDragMode: RenderDragMode
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).
   isViewModeHotKeyEnabled: boolean
+  isFrameHotKeyEnabled: boolean
   // See NiiVue.isLegendToggleEnabled.
   isLegendToggleEnabled: boolean
   // Opt-in: when the 2D views are zoomed in (pan2Dxyzmm[3] > 1) and the
@@ -1351,6 +1374,7 @@ export type NVViewOptions = {
 }
 
 export type GraphConfig = {
+  position?: 'right' | 'multiplanar'
   /** Whether to normalize values to 0..1 across all plotted frames */
   normalizeValues: boolean
   /** Whether vertical axis range is calMin..calMax (true) or data-driven (false) */
@@ -1517,6 +1541,8 @@ export type NiiVueOptions = {
   rulerLabelStyle?: RulerLabelStyle
   rulerFontSize?: number
   rulerUnits?: RulerUnits
+  /** Place the 4D graph on the right (default) or in the multiplanar render tile. */
+  graphPosition?: 'right' | 'multiplanar'
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean
   graphShowVolumeTimecourse?: boolean
@@ -1556,6 +1582,8 @@ export type NiiVueOptions = {
   volumeLodBrightnessCompensation?: number
   /** Per-level opacity compensation for coarse multi-LOD bricks in the 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.lodOpacityCompensation. */
   volumeLodOpacityCompensation?: number
+  /** Scale of the background's step-size opacity correction in the 3D render, [0, 1]; below 1 brightens dark high-resolution surfaces. See VolumeRenderConfig.opacityCorrection. */
+  volumeOpacityCorrection?: number
   /** Gradient-magnitude opacity modulation for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.gradientOpacity. */
   volumeGradientOpacity?: number
   /** Silhouette (Fresnel rim) enhancement for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.silhouette. */
@@ -1588,6 +1616,8 @@ export type NiiVueOptions = {
   /** Primary drag on a 3D render tile. Default 'match'. See RenderDragMode. */
   renderDragMode?: RenderDragMode
   isViewModeHotKeyEnabled?: boolean
+  /** Step through 4D frames with the left and right arrows. Default false. */
+  isFrameHotKeyEnabled?: boolean
   isPanFollowingCrosshair?: boolean
   /** Windowing drag gain. See InteractionConfig.windowingStep. */
   windowingStep?: [number, number]
@@ -1759,7 +1789,7 @@ export type ImageFromUrlOptions = {
    * used, whichever exists first.
    */
   urlImageData?: string | File
-  /** Display name for this volume */
+  /** Display name. Its extension selects the reader when the URL has no known volume suffix. */
   name?: string
   /**
    * Colormap name. A continuous colormap maps calMin..calMax onto a ramp; a
@@ -1789,17 +1819,14 @@ export type ImageFromUrlOptions = {
   /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
   isTransparentBelowCalMin?: boolean
   /**
-   * Maximum number of 4D frames to load (default: Infinity = load all). The
-   * optimized partial path reads only the header + first N frames; it covers a
-   * gzip NIfTI-1 (any source) and an uncompressed NIfTI-1 from a local `File`
-   * (other formats fall back to a full load). It is also the only way to open a
-   * 4D volume larger than the browser's ~2 GiB ArrayBuffer cap — such a volume
-   * auto-caps to as-many-frames-as-fit even without this option. Remaining frames
-   * can be loaded later via `loadDeferred4DVolumes()` (not yet supported for a
-   * dropped local `File` whose remaining frames exceed the cap). Note: the generic
-   * `loadImage()` still sniffs signal-vs-volume by reading the whole file unless
-   * `limitFrames4D` (or `asSignal: false`) makes the volume intent explicit; pass
-   * volumes through `loadVolumes([{ url, limitFrames4D }])` to skip the sniff.
+   * Maximum number of 4D frames to load (default: Infinity = load all). NIfTI,
+   * MGH/MGZ and AFNI, compressed or not, from a URL or local `File`, read only
+   * the header + first N frames (other formats, and an AFNI BRIK that is
+   * neither gzipped nor raw of known size, load whole, then truncate).
+   * Without it, a 4D volume larger than the browser's ~2 GiB ArrayBuffer cap
+   * auto-caps to as-many-frames-as-fit. Remaining frames can be loaded later
+   * via `loadDeferred4DVolumes()` (not yet supported for a dropped local `File`
+   * whose remaining frames exceed the cap).
    */
   limitFrames4D?: number
   /** Volume opacity 0-1 (default: 1) */
@@ -2102,6 +2129,8 @@ export type AnnotationTool =
   // Multi-click closed contours (Catmull-Rom spline through control points).
   | 'spline'
   | 'measureSpline'
+  // Click to place anchors, drag to pull their handles: a closed cubic Bézier.
+  | 'bezier'
   // Multi-click edge-snapping contours (intelligent scissors / live wire).
   | 'livewire'
   | 'measureLivewire'
@@ -2172,7 +2201,16 @@ export type VectorAnnotation = {
      * (measureAngle: start2 = end = vertex). */
     start2?: AnnotationPoint
     end2?: AnnotationPoint
+    /** A bezier's anchors and handles, in drawing order (closed). */
+    nodes?: BezierNode[]
   }
+}
+
+/** One anchor of a closed cubic Bézier path, with its two handles (slice-2D). */
+export type BezierNode = {
+  anchor: AnnotationPoint
+  in: AnnotationPoint
+  out: AnnotationPoint
 }
 
 /**
@@ -2266,7 +2304,8 @@ export type AnnotationConfig = {
   /**
    * A left press on a control point of any shown shape on a 2D slice drags it,
    * whatever the tool and even with annotation mode off, as cornerstone's
-   * handles: no selecting click first. Default false: a shape is selected
+   * handles: no selecting click first (a bezier's tangent handles only once
+   * selected, its anchors always). Default false: a shape is selected
    * first, and only in annotation mode.
    */
   isHandleGrab: boolean

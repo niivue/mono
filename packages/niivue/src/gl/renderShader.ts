@@ -856,7 +856,7 @@ void main() {
           // in an OVER accumulation. A max projection reads each sample
           // independently, so correcting it would brighten coarse bricks
           // instead of matching them.
-          float correctedA = mip ? colorSample.a : stepCorrectAlpha(colorSample.a, max(slab * refPerLen * lodOpacityScale, 1e-3));
+          float correctedA = mip ? colorSample.a : stepCorrectAlpha(colorSample.a, max(slab * refPerLen, 1e-3) * lodOpacityScale);
           // Gradient opacity: scale alpha by the gradient magnitude raised to
           // gradientOpacity*8. This is the analytic form of the old niivue's
           // 192-entry LUT, which held exactly pow(i/191, opacity*8) -- so there

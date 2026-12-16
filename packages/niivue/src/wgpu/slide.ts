@@ -391,7 +391,7 @@ export class SlideRendererGPU extends SlideRendererBase<
           view: msaa ?? canvasView,
           resolveTarget: msaa ? canvasView : undefined,
           loadOp: 'clear',
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          clearValue: [...this.clearColor, 1],
           storeOp: msaa ? 'discard' : 'store',
         },
       ],

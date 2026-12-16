@@ -1,4 +1,5 @@
 import * as nifti from 'nifti-reader-js'
+import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import type { NVSignalRaw, SignalSidecar } from '@/NVTypes'
 import {
@@ -34,11 +35,9 @@ export async function read(
   _name?: string,
   sidecar?: SignalSidecar | null,
 ): Promise<NVSignalRaw> {
-  const hdr = nifti.readHeader(buffer)
-  const imageBuffer = nifti.isCompressed(buffer)
-    ? nifti.decompress(buffer)
-    : buffer
-  const img = nifti.readImage(hdr, imageBuffer as ArrayBuffer) as ArrayBuffer
+  const imageBuffer = await maybeDecompress(buffer)
+  const hdr = nifti.readHeader(imageBuffer)
+  const img = nifti.readImage(hdr, imageBuffer) as ArrayBuffer
   swapToNativeEndian(hdr, img)
   const dims = hdr.dims
   const pixDims = hdr.pixDims

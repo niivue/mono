@@ -1,3 +1,124 @@
+## 1.0.0-rc.293 (2026-12-16)
+
+### Features
+
+- **niivue:** grow zoomed 2D slice tiles into free pane space ([bde270e26](https://github.com/niivue/mono/commit/bde270e26))
+
+### Fixes
+
+- **niivue:** pointer crosshair moves do not pan-follow ([5b988b466](https://github.com/niivue/mono/commit/5b988b466))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.292 (2026-12-16)
+
+### Fixes
+
+- honor refocus during first upload and default demos to fast cinematic rendering ([32bfed59b](https://github.com/niivue/mono/commit/32bfed59b))
+
+### Performance
+
+- **niivue:** optimize cinematic shaders and add deferred lighting mode ([73075a81a](https://github.com/niivue/mono/commit/73075a81a))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.291 (2026-12-16)
+
+### Features
+
+- **niivue:** support OpenNeuro 4D previews ([16e31443a](https://github.com/niivue/mono/commit/16e31443a))
+
+### Thank You
+
+- Taylor Hanayik @hanayik
+
+## 1.0.0-rc.290 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **niivue:** keep a moved pen curve intact and bend an erased one with its nodes ([1ded99dc4](https://github.com/niivue/mono/commit/1ded99dc4))
+- **niivue:** end a pen handle pull at the release point ([47aa3f8e3](https://github.com/niivue/mono/commit/47aa3f8e3))
+- **niivue:** judge an erased bezier against its nodes ([7aa265b83](https://github.com/niivue/mono/commit/7aa265b83))
+- **niivue:** clearAnnotations drops a half-placed contour ([c863fe036](https://github.com/niivue/mono/commit/c863fe036))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.256
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** bounded drawing update and region image read on the extension context ([570101e17](https://github.com/niivue/mono/commit/570101e17))
+
+### Fixes
+
+- **niivue:** undo and merge mark drawing-space boxes ([e55c1e927](https://github.com/niivue/mono/commit/e55c1e927))
+- **niivue:** undo after a reshaped background, and consecutive distant undos stay bounded ([249d31661](https://github.com/niivue/mono/commit/249d31661))
+- **niivue:** updateRegion stays bounded after the background changes shape ([0a291f737](https://github.com/niivue/mono/commit/0a291f737))
+- **niivue:** full drawing upload when edits and the drawing use different grids ([fdd06476a](https://github.com/niivue/mono/commit/fdd06476a))
+- **niivue,demo-ext-drawing:** drawing voxel size from the drawing; first unbounded hover waits for the shared worker ([4f2689c0b](https://github.com/niivue/mono/commit/4f2689c0b))
+- **niivue,demo-ext-drawing:** audit fixes for #983 (drawing dims, aliased updateRegion, full-grid upload copy, stroke timing) ([#983](https://github.com/niivue/mono/issues/983))
+
+### Performance
+
+- **niivue:** undo snapshots and restores cost the bricks an edit touched ([#984](https://github.com/niivue/mono/pull/984))
+- **niivue:** upload only a pen stroke's dirty box to an unchunked drawing texture ([78f502929](https://github.com/niivue/mono/commit/78f502929))
+- **niivue:** keep the drawing RGBA and convert only a pen stroke's dirty box ([62a40fa24](https://github.com/niivue/mono/commit/62a40fa24))
+
+### Thank You
+
+- neurolabusc
+- Paul Wighton
+
+## 1.0.0-rc.288 (2026-12-15)
+
+### Features
+
+- **niivue:** cortex colormap ([c338c617f](https://github.com/niivue/mono/commit/c338c617f))
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- keep the user's colormap on a source without one; correct opacityCorrection doc for CINEMATIC ([557b4a4ea](https://github.com/niivue/mono/commit/557b4a4ea))
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **niivue:** fade the cinematic cut face at near-zero opacity correction ([9f1484774](https://github.com/niivue/mono/commit/9f1484774))
+- **niivue:** solid cinematic cut faces for colormaps without an edge alpha ([ecbe15bff](https://github.com/niivue/mono/commit/ecbe15bff))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.287 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.286 (2026-12-14)
 
 ### Features

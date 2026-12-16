@@ -6,6 +6,7 @@
 // biome-ignore-all lint/performance/noBarrelFile assist/source/organizeImports: package entry point
 // Label colormap helpers for extensions producing label/atlas volumes
 export {
+  addColormap,
   type ColormapKind,
   lookupColorMap,
   makeLabelLut,
@@ -52,6 +53,7 @@ export type {
   NVExtensionEventMap,
   SharedBufferHandle,
   SlicePointerEvent,
+  VoxelBox,
 } from './extension/types'
 // Logger
 export type { LogLevel } from './logger'
@@ -123,7 +125,7 @@ export type {
 } from './NVEvents'
 // Gzip, as saveDocument writes documents (loadDocument reads either).
 export { compress as gzip } from './codecs/NVGz'
-export { readFirstBytes, readWindow } from './codecs/NVGzStream'
+export { ByteStream } from './codecs/NVByteStream'
 export { decodeFloat16 } from './mesh/tracts/readers/trx'
 // The decoded-chunk tier counters carried as `ChunkStreamDetail.decoded`
 export { ByteLru, type ByteLruStats } from './byteLru'
@@ -388,7 +390,11 @@ export type {
   VisibleWindowMM,
 } from './view/NVSliceLayout'
 // The world-mm span each axis currently shows, for brick prefetchers and axis chrome
-export { tileVisibleWindowMM, visibleWindowMM } from './view/NVSliceLayout'
+export {
+  tileAtZoom,
+  tileVisibleWindowMM,
+  visibleWindowMM,
+} from './view/NVSliceLayout'
 // projectMMToCanvas assumes a 2D slice tile's orthographic MVP (no perspective
 // divide, w ~= 1); it is not valid for a 3D render tile's matrix -- use it only
 // with tiles whose axCorSag is a 2D slice type.

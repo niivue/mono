@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { TypedVoxelArray } from '@niivue/niivue'
-import { jsonBytes, zarray } from '../testing/zarr'
+import { json as jsonBytes, zarray } from './n5Store'
 import { parseOmeZarrAttrs } from './omeZarr'
 import {
   omeZarrFrameCache,

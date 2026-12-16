@@ -461,7 +461,7 @@ export function attachSlidePlaneControl(
       })
       text()
       const label = document.createElement('label')
-      label.append(axis === 'z' ? 'Focal plane ' : 'Time ', input, out)
+      label.append(axis === 'z' ? 'Plane ' : 'Time ', input, out)
       container.append(label)
       sliders.push({ axis, input, text })
     }

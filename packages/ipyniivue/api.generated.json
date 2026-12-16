@@ -162,6 +162,7 @@
           "measureCircle",
           "spline",
           "measureSpline",
+          "bezier",
           "livewire",
           "measureLivewire",
           "bidirectional",
@@ -584,6 +585,21 @@
       "doc": null
     },
     {
+      "jsName": "graphPosition",
+      "pyName": "graph_position",
+      "tsType": "\"right\" | \"multiplanar\"",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "right",
+          "multiplanar"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "The 4D graph uses the right edge or replaces the multiplanar render tile."
+    },
+    {
       "jsName": "graphShowVolumeTimecourse",
       "pyName": "graph_show_volume_timecourse",
       "tsType": "boolean",
@@ -725,6 +741,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": "Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as\nthe view from behind the slice, so meshes show their far side."
+    },
+    {
+      "jsName": "isFrameHotKeyEnabled",
+      "pyName": "is_frame_hot_key_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Step 4D frames with the left and right arrows while hovering the viewer."
     },
     {
       "jsName": "isGraphVisible",
@@ -1512,6 +1539,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "volumeOpacityCorrection",
+      "pyName": "volume_opacity_correction",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Scale of the background volume's step-size opacity correction in the 3D\nrender, [0, 1]; 1 (the default) is the full correction. Lower it when a\nhigh-resolution volume renders dark: rays then pass the dim rim of a surface\ninstead of saturating in it. COMPOSITE and CINEMATIC only. See\nVolumeRenderConfig.opacityCorrection."
     },
     {
       "jsName": "volumeOutlineWidth",
@@ -2575,7 +2613,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "void",
-      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing.",
+      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing. Write\nthe bitmap directly only with a `refreshDrawing()` before the next\nsnapshot: only voxels refreshed or marked dirty are re-encoded.",
       "returnsDoc": null
     },
     {

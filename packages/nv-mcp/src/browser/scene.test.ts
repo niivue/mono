@@ -1865,6 +1865,19 @@ describe('load_ome_zarr', () => {
 })
 
 describe('load_volume', () => {
+  it('forwards the filename and 4D preview limit', async () => {
+    const view = fakeView()
+    const url = 'https://x/objects/abc'
+    await coreHandlers(host(view)).load_volume({
+      url,
+      name: 'bold.nii',
+      limit_frames_4d: 5,
+    })
+    expect(view.loadVolumes).toHaveBeenCalledWith([
+      { url, name: 'bold.nii', colormap: 'gray', limitFrames4D: 5 },
+    ])
+  })
+
   it('loads by url with a name and colormap, guesses MNI from the name, and reports the extent', async () => {
     const view = fakeView()
     const loaded = mock()

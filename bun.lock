@@ -93,7 +93,7 @@
       "dependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
         "@niivue/demo-kit": "workspace:*",
-        "@niivue/geotiff-rs": "3.1.0-rc.1",
+        "@niivue/geotiff-rs": "3.1.0-rc.2",
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-tile": "workspace:*",
         "@niivue/uikit": "workspace:*",
@@ -344,7 +344,7 @@
       "name": "@niivue/nv-ext-tile",
       "version": "1.0.0-rc.206",
       "dependencies": {
-        "@niivue/geotiff-rs": "3.1.0-rc.1",
+        "@niivue/geotiff-rs": "3.1.0-rc.2",
         "@niivue/zarrita-rs": "0.7.5-rc.1",
       },
       "devDependencies": {
@@ -909,7 +909,7 @@
 
     "@niivue/docs-site": ["@niivue/docs-site@workspace:apps/docs"],
 
-    "@niivue/geotiff-rs": ["@niivue/geotiff-rs@3.1.0-rc.1", "", { "dependencies": { "@petamoriken/float16": "^3.9.3", "lerc": "^3.0.0", "pako": "^2.0.4", "quick-lru": "^6.1.1", "web-worker": "^1.5.0", "xml-utils": "^1.10.2", "zstddec": "^0.2.0" } }, "sha512-QpJKCZEzi4RUJ6uVMdlXJnnJDRX4QNRSa9cJ2+LwRSvWEFvs7a+2qA3HUb3gsS9/cfC9vXycyi1jqLlXhbAKCg=="],
+    "@niivue/geotiff-rs": ["@niivue/geotiff-rs@3.1.0-rc.2", "", { "dependencies": { "@petamoriken/float16": "^3.9.3", "lerc": "^3.0.0", "pako": "^2.0.4", "quick-lru": "^6.1.1", "web-worker": "^1.5.0", "xml-utils": "^1.10.2", "zstddec": "^0.2.0" } }, "sha512-DTgLPtoTHQK522ddNg/LSHYYc17qd77UoJQa6Eq4tpPQvXf5vmS2qITwuLJyhS+4b6xXeEuxrAKn9tofilCffA=="],
 
     "@niivue/niimath": ["@niivue/niimath@1.4.20261114", "", {}, "sha512-Wy3mqz+G7Tn6/Ar/ce5Anj5loi98baBRn5rsRki23YKnzZpwp3uvjD18nv2cNQxhv4Qwltr7e95Aw6ntCp+g6w=="],
 

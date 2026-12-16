@@ -207,9 +207,15 @@ function writePlanes(planes: Level[][], description = ''): ArrayBuffer {
 
 // A Range-only server over an in-memory file that records every request.
 // hold: requests never answer, they reject when their signal aborts.
+// cap: at most that many bytes per 206. A start past EOF gets a 416, which
+// with contentRange 'none' (cross-origin) lacks CORS: fetch throws.
 function rangeServer(
   file: ArrayBuffer,
-  { honourRange = true, contentRange = 'ok' as 'ok' | 'none' | 'wrong' } = {},
+  {
+    honourRange = true,
+    contentRange = 'ok' as 'ok' | 'none' | 'wrong',
+    cap = Number.POSITIVE_INFINITY,
+  } = {},
 ) {
   const server = {
     requests: [] as Array<[number, number]>,
@@ -222,7 +228,7 @@ function rangeServer(
       const m = /bytes=(\d+)-(\d+)/.exec(range)
       if (!honourRange || !m) return new Response(file, { status: 200 })
       const start = Number(m[1])
-      const end = Math.min(Number(m[2]), file.byteLength - 1)
+      const end = Math.min(Number(m[2]), file.byteLength - 1, start + cap - 1)
       server.requests.push([start, end])
       server.onRequest()
       if (server.hold) {
@@ -231,6 +237,10 @@ function rangeServer(
             reject(new DOMException('aborted', 'AbortError')),
           )
         })
+      }
+      if (start >= file.byteLength) {
+        if (contentRange === 'none') throw new TypeError('Failed to fetch')
+        return new Response(null, { status: 416 })
       }
       const sent = contentRange === 'wrong' ? start + 1 : start
       const headers: Record<string, string> =
@@ -1990,7 +2000,12 @@ describe('Range replies', () => {
         const headers = new Headers(r.headers)
         headers.set(
           'Content-Range',
-          (headers.get('Content-Range') ?? '').replace(/^bytes \d+/, 'bytes 1'),
+          // Shifted whole, so only the start is wrong; units are
+          // case-insensitive (RFC 9110): still caught and retried.
+          (headers.get('Content-Range') ?? '').replace(
+            /^bytes (\d+)-(\d+)/,
+            (_, a, b) => `Bytes ${Number(a) + 1}-${Number(b) + 1}`,
+          ),
         )
         return new Response(await r.arrayBuffer(), { status: 206, headers })
       }
@@ -2010,6 +2025,31 @@ describe('Range replies', () => {
       expect(bytes.length).toBe(tile.width * tile.height * 4)
       expect(caches).toEqual([undefined, 'no-store'])
     }
+  })
+
+  test('a server capping each reply is resumed past the first fragment', async () => {
+    const file = writeTiff(PYRAMID)
+    const { source: whole } = await open(file)
+    const [wl, wt] = tileOf(whole, 0, 47)
+    const want = await whole.fetchTileBytes(wl, wt, 'whole')
+    for (const contentRange of ['ok', 'none'] as const) {
+      const { source, server } = await open(file, undefined, {
+        contentRange,
+        cap: 4096,
+      })
+      const [lv, tile] = tileOf(source, 0, 47)
+      expect(await source.fetchTileBytes(lv, tile, contentRange)).toEqual(want)
+      // With a visible total nothing is requested past EOF.
+      if (contentRange === 'ok')
+        expect(server.requests.every(([a]) => a < file.byteLength)).toBe(true)
+    }
+  })
+
+  test('a parser error is not masked by the EOF probe that preceded it', async () => {
+    const notTiff = new TextEncoder().encode('not a tiff at all!').buffer
+    await expect(
+      open(notTiff, undefined, { contentRange: 'none' }),
+    ).rejects.toThrow('Invalid byte order value')
   })
 
   test('without Content-Range: a correct length (T5) and a last block past EOF (T2b) succeed', async () => {

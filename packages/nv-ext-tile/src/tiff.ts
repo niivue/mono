@@ -159,6 +159,7 @@ class RangeClient extends BaseClient {
   // geotiff's block cache swallows client errors into "Request failed"; keep
   // the last one so opening a slide can report the real cause.
   lastError: unknown = null
+  private eofError: unknown = null
   // geotiff passes a signal only to the header and tile fetches, so every read
   // also listens to this: the caller's open signal while opening, then the
   // source's lifetime, which cancels deferred metadata reads (an ICC profile)
@@ -274,7 +275,7 @@ class RangeClient extends BaseClient {
       // geotiff's EOF check; kept as the cause if geotiff then fails on it.
       if (response.status === 416) {
         await response.body?.cancel()
-        this.lastError = new Error(`${this.url}: HTTP 416`)
+        this.lastError = this.eofError = new Error(`${this.url}: HTTP 416`)
         return new RangeResponse(response, new ArrayBuffer(0))
       }
       if (!response.ok)
@@ -309,8 +310,8 @@ class RangeClient extends BaseClient {
       }
       // Learned only from a reply that proved itself.
       if (total !== undefined) this.size ??= total
-      // An EOF probe's 416 did not fail the read it ended.
-      this.lastError = null
+      // An EOF probe's 416 did not fail the read it ended; a sibling's error stands.
+      if (this.lastError === this.eofError) this.lastError = null
       const to = this.root
       if (to.host) to.host.rangeHit()
       else to.unboundHits++

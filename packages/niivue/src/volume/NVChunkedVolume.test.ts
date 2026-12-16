@@ -1387,6 +1387,29 @@ describe('NVChunkedVolume coarse floor', () => {
     expect(installs[1]).toBe(floor)
   })
 
+  test('expands an RGB24 slices floor to opaque RGBA', async () => {
+    const { host, installs } = makeFloorHost()
+    const pixels = Uint8Array.of(0, 0, 0, 0, 255, 0)
+    const mgr = new NVChunkedVolume(
+      host,
+      {
+        datatypeCode: 128,
+        levels: [{ level: 0, shape: [2, 1, 1], spacing: [1, 1, 1] }],
+        fetchChunk: async () => pixels,
+      },
+      {
+        budgetPlan: { placement: 'slices', focus: [0.5, 0.5, 0.5] },
+        radius: 16,
+      },
+    )
+    expect(await mgr.applyCoarseFloor()).toBe(true)
+    // Expanded opaque, like the streamed RGB24 bricks.
+    expect(installs[0]?.img).toEqual(
+      Uint8Array.of(0, 0, 0, 255, 0, 255, 0, 255),
+    )
+    expect(mgr.volume.voxelValue?.(1, 0, 0)?.value).toBeCloseTo(0.587 * 255)
+  })
+
   test('coarseFloor: false neither fetches nor touches the host floor', async () => {
     const { host, installs } = makeFloorHost()
     const { source, fetches } = floorSource(mgrSource.levels)

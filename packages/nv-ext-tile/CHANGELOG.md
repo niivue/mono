@@ -1,3 +1,15 @@
+## 1.0.0-rc.204 (2026-12-16)
+
+### Fixes
+
+- **nv-ext-tile:** no FITS follow-up read starts past the end ([d2767a201](https://github.com/niivue/mono/commit/d2767a201))
+- **nv-ext-tile:** read on when a FITS range reply hides Content-Range ([2bd18dbc2](https://github.com/niivue/mono/commit/2bd18dbc2))
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.203 (2026-12-16)
 
 ### Updated Dependencies

@@ -1,3 +1,9 @@
+## 1.0.0-rc.338 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.204
+
 ## 1.0.0-rc.337 (2026-12-16)
 
 ### Updated Dependencies

@@ -1,3 +1,17 @@
+## 1.0.0-rc.206 (2026-12-16)
+
+### Features
+
+- **nv-ext-tile:** geotiff-rs rc.1, 16-bit JPEG 2000 and multi-file OME-TIFF ([24cf5e0b7](https://github.com/niivue/mono/commit/24cf5e0b7))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.294
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.205 (2026-12-16)
 
 ### Updated Dependencies

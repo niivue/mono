@@ -1212,6 +1212,39 @@ describe('multi-channel OME-TIFF', () => {
       }
     })
 
+    test('a failed open aborts a linked file read still in flight', async () => {
+      let linkedAborted = false
+      let linkedStarted = () => {}
+      const started = new Promise<void>((resolve) => {
+        linkedStarted = resolve
+      })
+      const main = set(
+        td(0, 0, 'b.tif', 'urn:b') + td(1, 1, 'a.tif', 'urn:uuid:self'),
+        [5],
+      )
+      const fetchImpl = (async (url: string, init?: RequestInit) => {
+        if (url === 'http://test/set/a.tif?k')
+          return rangeServer(main).fetchImpl(url, init)
+        linkedStarted()
+        return new Promise((_, reject) => {
+          const abort = () => {
+            linkedAborted = true
+            reject(new DOMException('aborted', 'AbortError'))
+          }
+          if (init?.signal?.aborted) abort()
+          init?.signal?.addEventListener('abort', abort)
+        })
+      }) as SlideFetch
+      await expect(
+        TiffSlideSource.fromUrl('http://test/set/a.tif?k', {
+          fetch: fetchImpl,
+        }),
+      ).rejects.toThrow('No image at index 1')
+      // The sibling's read starts after the open failed.
+      await started
+      expect(linkedAborted).toBe(true)
+    })
+
     test('closes the linked files it opened, adopted or refused', async () => {
       const main = set(
         td(0, 0, 'a.tif', 'urn:uuid:self') + td(1, 0, 'b.tif', 'urn:b'),
@@ -2088,6 +2121,16 @@ describe('Range replies', () => {
     ).rejects.toThrow('Reply over 65536 bytes')
     expect(cancelled).toBe(true)
     expect(pulled).toBeLessThan(10)
+  })
+
+  test('an empty 206 is refused by name, not as a bare AggregateError', async () => {
+    const fetchImpl = (async () =>
+      new Response(new ArrayBuffer(0), {
+        status: 206,
+      })) as unknown as typeof fetch
+    await expect(
+      TiffSlideSource.fromUrl('http://test/slide.tif', { fetch: fetchImpl }),
+    ).rejects.toThrow('received 0')
   })
 
   test('an abort mid-body rejects AbortError (T8)', async () => {

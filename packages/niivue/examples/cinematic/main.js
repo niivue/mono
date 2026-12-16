@@ -19,12 +19,13 @@ const clipSelect = document.getElementById('clipSelect')
 const colorBtn = document.getElementById('colorBtn')
 const controls = document.getElementById('controls')
 const cutawayCheck = document.getElementById('cutawayCheck')
+const fastRenderingCheck = document.getElementById('fastRenderingCheck')
 const gl1 = document.getElementById('gl1')
 const labelSelect = document.getElementById('labelSelect')
 const modeSelect = document.getElementById('modeSelect')
 const modeText = document.getElementById('modeText')
+const renderPanel = document.getElementById('renderPanel')
 const saveBtn = document.getElementById('saveBtn')
-const stochasticCheck = document.getElementById('stochasticCheck')
 const tfSelect = document.getElementById('tfSelect')
 const timeText = document.getElementById('timeText')
 const volumeSelect = document.getElementById('volumeSelect')
@@ -181,22 +182,52 @@ const tfParam = params.get('tf')
 tfSelect.value = isPreset(tfParam) ? tfParam : selectedSample().tf
 if (params.get('mode')) modeSelect.value = params.get('mode')
 
-/** @type {[string, number, number, number][]} */
+/** @type {[string, number, number, number, string][]} */
 const SLIDERS = [
-  ['lightElevation', -90, 90, 1],
-  ['lightAzimuth', -90, 90, 1],
-  ['lightConeDeg', 1, 20, 0.5],
-  ['lightIntensity', 0, 5, 0.1],
-  ['ambient', 0, 1, 0.01],
-  ['shadow', 0, 1, 0.01],
-  ['ao', 0, 1, 0.01],
-  ['aoRadiusMM', 1, 40, 1],
-  ['aoConeDeg', 5, 60, 1],
-  ['volumetricDiffuse', 0, 1, 0.01],
-  ['exposure', 0.2, 4, 0.05],
-  ['stepVoxels', 0.25, 2, 0.05],
-  ['maxFrames', 1, 1024, 1],
-  ['specular', 0, 3, 0.05],
+  [
+    'lightElevation',
+    -90,
+    90,
+    1,
+    'Light elevation above view direction (degrees)',
+  ],
+  ['lightAzimuth', -90, 90, 1, 'Light azimuth around view direction (degrees)'],
+  [
+    'lightConeDeg',
+    1,
+    20,
+    0.5,
+    'Shadow cone half-angle in degrees (wider = softer shadows, faster cones)',
+  ],
+  ['lightIntensity', 0, 5, 0.1, 'Direct light intensity'],
+  ['ambient', 0, 1, 0.01, 'Ambient light intensity (modulated by AO)'],
+  ['shadow', 0, 1, 0.01, 'Cast shadow strength (0 disables shadow cones)'],
+  ['ao', 0, 1, 0.01, 'Ambient occlusion strength (0 disables AO cones)'],
+  ['aoRadiusMM', 1, 40, 1, 'Ambient occlusion reach in mm'],
+  [
+    'aoConeDeg',
+    5,
+    60,
+    1,
+    'AO cone half-angle in degrees (wider = softer, fewer cone steps)',
+  ],
+  [
+    'volumetricDiffuse',
+    0,
+    1,
+    0.01,
+    'Normal-free diffuse floor for homogeneous interiors',
+  ],
+  ['exposure', 0.2, 4, 0.05, 'Exposure before ACES tone mapping'],
+  [
+    'stepVoxels',
+    0.25,
+    2,
+    0.05,
+    'Primary ray step in voxels (smaller = finer, slower)',
+  ],
+  ['maxFrames', 1, 1024, 1, 'Progressive accumulation frames before stopping'],
+  ['specular', 0, 3, 0.05, 'Blinn-Phong specular highlight scale'],
 ]
 
 /** @type {[number, number, number, number]} */
@@ -219,13 +250,20 @@ window.nv1 = nv1
 for (const [name, cmap] of Object.entries(PRESETS)) nv1.addColormap(name, cmap)
 
 const sliders = {}
-for (const [key, min, max, step] of SLIDERS) {
+for (const [key, min, max, step, tip] of SLIDERS) {
+  const row = document.createElement('span')
+  row.className = 'control'
+  row.title = tip
   const label = document.createElement('label')
+  label.className = 'control-label'
+  label.htmlFor = key
   const input = Object.assign(document.createElement('input'), {
+    id: key,
     type: 'range',
     min,
     max,
     step,
+    title: tip,
     value: String(params.get(key) ?? nv1.volumeCinematic[key]),
   })
   const out = document.createElement('output')
@@ -234,8 +272,9 @@ for (const [key, min, max, step] of SLIDERS) {
     out.textContent = input.value
     nv1.volumeCinematic = { [key]: Number(input.value) }
   }
-  label.append(key, input, out)
-  controls.append(label)
+  label.append(key, out)
+  row.append(label, input)
+  controls.append(row)
   sliders[key] = input
   if (params.has(key)) input.dispatchEvent(new Event('input'))
 }
@@ -404,7 +443,7 @@ function applyMode() {
   applyColormap()
   const backend = nv1.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'
   modeText.textContent = `${isCinematic ? 'Cinematic' : 'Classic'} (${backend})`
-  controls.hidden = !isCinematic
+  renderPanel.hidden = !isCinematic
   timeText.textContent = loadError
 }
 modeSelect.onchange = applyMode
@@ -417,11 +456,19 @@ colorBtn.oninput = () => {
   background = [r, g, b, 1]
   nv1.backgroundColor = background
 }
-stochasticCheck.checked = params.get('fastlight') === '1'
-stochasticCheck.onchange = () => {
-  nv1.volumeCinematic = { isStochasticLighting: stochasticCheck.checked }
+const fastLight = params.get('fastlight')
+const deferred = params.get('deferred')
+const isDeferredLighting =
+  deferred === '1' || (deferred === null && fastLight === null)
+const isStochasticLighting = !isDeferredLighting && fastLight === '1'
+nv1.volumeCinematic = { isDeferredLighting, isStochasticLighting }
+fastRenderingCheck.checked = isDeferredLighting || isStochasticLighting
+fastRenderingCheck.onchange = () => {
+  nv1.volumeCinematic = {
+    isDeferredLighting: fastRenderingCheck.checked,
+    isStochasticLighting: false,
+  }
 }
-stochasticCheck.onchange()
 aaCheck.onchange = async () => {
   await nv1.reinitializeView({ isAntiAlias: aaCheck.checked })
 }

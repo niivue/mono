@@ -32,6 +32,7 @@ interface TileState extends CinematicTileStateBase {
   params: GPUBuffer
   display: GPUBuffer
   marchBindGroup: GPUBindGroup | null
+  marchMode: number
   displayBindGroup: GPUBindGroup
 }
 
@@ -44,7 +45,8 @@ export class CinematicRenderer extends NVCinematicRendererBase<
 > {
   private device: GPUDevice | null = null
   private sampler: GPUSampler | null = null
-  private marchPipeline: GPUComputePipeline | null = null
+  private marchModule: GPUShaderModule | null = null
+  private marchPipelines: (GPUComputePipeline | null)[] = [null, null, null]
   private extinctionPipeline: GPUComputePipeline | null = null
   private downsamplePipeline: GPUComputePipeline | null = null
   private gradientPipeline: GPUComputePipeline | null = null
@@ -93,7 +95,11 @@ export class CinematicRenderer extends NVCinematicRendererBase<
           entryPoint: 'main',
         },
       })
-    this.marchPipeline = compute(commonWGSL + marchWGSL)
+    this.marchModule = device.createShaderModule({
+      code: commonWGSL + marchWGSL,
+    })
+    this.marchPipelines = [null, null, null]
+    this.marchPipelines[0] = this._marchPipeline(0)
     this.extinctionPipeline = compute(commonWGSL + extinctionWGSL)
     this.downsamplePipeline = compute(downsampleWGSL)
     this.gradientPipeline = compute(gradientWGSL)
@@ -224,9 +230,9 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     const device = this.device
     if (!device) return
     const make = (
-      data: Uint8Array,
+      data: ArrayBufferView,
       format: GPUTextureFormat,
-      channels: number,
+      bytesPerTexel: number,
       h: number,
     ): GPUTexture => {
       const tex = device.createTexture({
@@ -237,7 +243,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       device.queue.writeTexture(
         { texture: tex },
         data as Uint8Array<ArrayBuffer>,
-        { bytesPerRow: TF_W * channels },
+        { bytesPerRow: TF_W * bytesPerTexel },
         [TF_W, h],
       )
       return tex
@@ -245,7 +251,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     for (const t of [this.tfColor, this.tfMat, this.tfMaxA]) t?.destroy()
     this.tfColor = make(tf.color, 'rgba8unorm', 4, TF_H)
     this.tfMat = make(tf.material, 'rg8unorm', 2, TF_H)
-    this.tfMaxA = make(tf.maxAlpha, 'r8unorm', 1, 1)
+    this.tfMaxA = make(tf.maxAlphaPrefix, 'r16uint', 2, 1)
     this.tf = tf
   }
 
@@ -334,7 +340,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     const tf = this.tf
     if (!device || !geo || !tf || !this.extinctionPipeline) return
     if (!this.downsamplePipeline || !this.extParams || !this.sampler) return
-    if (!this.huTex || !this.gradTex || !this.tfColor) return
+    if (!this.gradTex || !this.tfColor || !this.tfMaxA) return
     if (!this.matIdTex || !this.matTable) return
     const size = geo.dims.map((n) => Math.ceil(n / 2))
     const mips = Math.floor(Math.log2(Math.max(...size))) + 1
@@ -362,7 +368,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       [
         this.extinctionPipeline,
         [
-          { binding: 0, resource: this.huTex.createView() },
+          { binding: 0, resource: this.tfMaxA.createView() },
           { binding: 1, resource: this.gradTex.createView() },
           { binding: 2, resource: this.tfColor.createView() },
           { binding: 3, resource: this.sampler },
@@ -414,6 +420,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       params: uniform(MARCH_PARAM_FLOATS * 4),
       display,
       marchBindGroup: null,
+      marchMode: -1,
       displayBindGroup: device.createBindGroup({
         layout: this.displayPipeline.getBindGroupLayout(0),
         entries: [
@@ -436,30 +443,51 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     tile.display.destroy()
   }
 
-  private _marchBindGroup(tile: TileState): GPUBindGroup | null {
-    if (tile.marchBindGroup) return tile.marchBindGroup
+  private _marchPipeline(mode: number): GPUComputePipeline | null {
+    const existing = this.marchPipelines[mode]
+    if (existing) return existing
+    if (!this.device || !this.marchModule) return null
+    const pipe = this.device.createComputePipeline({
+      layout: 'auto',
+      compute: {
+        module: this.marchModule,
+        entryPoint: 'main',
+        constants: { LIGHT_MODE: mode },
+      },
+    })
+    this.marchPipelines[mode] = pipe
+    return pipe
+  }
+
+  private _marchBindGroup(
+    tile: TileState,
+    mode: number,
+    pipeline: GPUComputePipeline,
+  ): GPUBindGroup | null {
+    if (tile.marchBindGroup && tile.marchMode === mode)
+      return tile.marchBindGroup
     const device = this.device
-    if (!device || !this.marchPipeline || !this.sampler) return null
-    if (!this.huTex || !this.gradTex || !this.extTex || !this.matIdTex)
-      return null
-    if (!this.tfColor || !this.tfMat || !this.tfMaxA || !this.matTable)
-      return null
+    if (!device || !this.sampler) return null
+    if (!this.gradTex || !this.extTex || !this.matIdTex) return null
+    if (!this.tfColor || !this.tfMat || !this.matTable) return null
+    tile.marchMode = mode
     tile.marchBindGroup = device.createBindGroup({
-      layout: this.marchPipeline.getBindGroupLayout(0),
+      layout: pipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: this.huTex.createView() },
         { binding: 1, resource: this.gradTex.createView() },
         { binding: 2, resource: this.sampler },
         { binding: 3, resource: this.tfColor.createView() },
         { binding: 4, resource: this.tfMat.createView() },
-        { binding: 5, resource: this.tfMaxA.createView() },
         { binding: 6, resource: { buffer: tile.params } },
         { binding: 7, resource: { buffer: tile.accum } },
         { binding: 8, resource: this.extTex.createView() },
         { binding: 9, resource: this.matIdTex.createView() },
         { binding: 10, resource: this.matTable.createView() },
         { binding: 11, resource: { buffer: tile.depth } },
-        { binding: 12, resource: (this.overlayTex ?? this.huTex).createView() },
+        {
+          binding: 12,
+          resource: (this.overlayTex ?? this.gradTex).createView(),
+        },
       ],
     })
     return tile.marchBindGroup
@@ -478,9 +506,16 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     const device = this.device
     const options = this.options
     if (!device || !options || !this.geometry || !this.tf) return
-    if (!this.marchPipeline || !this.displayPipeline) return
+    if (!this.displayPipeline) return
+    const mode = options.isDeferredLighting
+      ? 2
+      : options.isStochasticLighting
+        ? 1
+        : 0
+    const pipeline = this._marchPipeline(mode)
+    if (!pipeline) return
     const { tile, width, height } = this._acquireTile(t, options)
-    const bindGroup = this._marchBindGroup(tile)
+    const bindGroup = this._marchBindGroup(tile, mode, pipeline)
     if (tile.frame < tile.maxFrames && bindGroup) {
       const params = tileMarchParams(
         t,
@@ -512,7 +547,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
             }
           : undefined,
       )
-      cp.setPipeline(this.marchPipeline)
+      cp.setPipeline(pipeline)
       cp.setBindGroup(0, bindGroup)
       cp.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
       cp.end()
@@ -551,6 +586,11 @@ export class CinematicRenderer extends NVCinematicRendererBase<
   }
 
   protected _onEndFrame(): void {
+    // Once the gradient pass has been submitted, HU lives in gradTex.w.
+    if (!this.needsGradient && this.huTex) {
+      this.huTex.destroy()
+      this.huTex = null
+    }
     this._readTimestamps()
   }
 
@@ -592,6 +632,8 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     this.querySet = this.queryResolve = this.queryRead = null
     this.matIdTex = this.matTable = null
     this.extParams = null
+    this.marchModule = null
+    this.marchPipelines = [null, null, null]
     this.device = null
     this.isReady = false
   }

@@ -559,6 +559,10 @@ export const SETTINGS: readonly Setting[] = [
           'isStochasticLighting',
           'Trace shadow and ambient occlusion from one sample per ray per frame: about 2.5x faster per frame, noisier per frame, same converged image.',
         ),
+        bool(
+          'isDeferredLighting',
+          'Trace shadow and ambient occlusion from up to two depth-clustered surface layers per ray after the march: about 4-13x faster and clean from frame 1, with a slight lighting approximation on multi-layer translucent scenes.',
+        ),
       ],
     },
   ),

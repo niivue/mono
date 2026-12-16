@@ -336,7 +336,8 @@
       <span class="control">
         <label for="source">Source</label>
         <select id="source">
-          <option value="t1_250um" selected>T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
+          <option value="hoa_brain_202um" selected>HOA human brain 202 um OME-Zarr 0.6 (uint8)</option>
+          <option value="t1_250um">T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
           <option value="synthetic">synthetic range shard</option>
           <option value="richtmyer_meshkov">richtmyer-meshkov OME-Zarr</option>
           <option value="calyptratus">chameleon OME-Zarr (uint8)</option>
@@ -348,6 +349,7 @@
           <option value="hoa_heart">HOA human heart OME-Zarr 0.4 (uint16)</option>
           <option value="hoa_heart_s2028">HOA human heart OME-Zarr 0.6 (uint16)</option>
           <option value="hoa_brain_ladaf202117">HOA human brain OME-Zarr 0.6 (uint16)</option>
+          <option value="hoa_brain_50um">HOA human brain 50.5 um OME-Zarr 0.6 (uint8)</option>
           <option value="hoa_heart_n5">HOA human heart ROI N5 (uint16)</option>
           <option value="hoa_brain_n5">HOA human brain N5 (uint16)</option>
           <option value="hoa_heart_organ_n5">HOA human heart N5 (uint16)</option>
@@ -484,10 +486,11 @@
           >
             <label for="renderMode">Mode</label>
             <select id="renderMode">
-              <option value="0" selected>volume</option>
-              <option value="1">maximum (MIP)</option>
-              <option value="2">slices</option>
-              <option value="3">cinematic</option>
+              <option value="volume">volume</option>
+              <option value="mip">maximum (MIP)</option>
+              <option value="slices">slices</option>
+              <option value="cinematic-faster" selected title="Use deferred lighting for faster rendering">cinematic faster</option>
+              <option value="cinematic-better" title="Trace lighting along each ray for more accurate shadows in translucent tissue">cinematic better</option>
             </select>
           </span>
           <span class="control">

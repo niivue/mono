@@ -64,6 +64,24 @@ describe('bakeTransferFunction', () => {
     expect(tf.maxAlpha[255]).toBe(250)
     expect(tf.labelBlend).toBe(0.5)
   })
+
+  test('maxAlphaPrefixTracksBandPassOccupancy', () => {
+    const tf = bakeTransferFunction(
+      {
+        R: [0, 255, 255, 0],
+        G: [0, 255, 255, 0],
+        B: [0, 255, 255, 0],
+        A: [0, 0, 255, 0],
+        I: [0, 63, 128, 193],
+      },
+      0,
+      255,
+    )
+    expect(tf.maxAlphaPrefix[63]).toBe(0)
+    expect(tf.maxAlphaPrefix[128]).toBeGreaterThan(0)
+    expect(tf.maxAlphaPrefix[255]).toBe(tf.maxAlphaPrefix[192])
+    expect(tf.maxAlphaPrefix[255] - tf.maxAlphaPrefix[0]).toBeGreaterThan(0)
+  })
 })
 
 describe('labelMaterials', () => {
@@ -214,6 +232,15 @@ describe('geometry, light and uniforms', () => {
       options: { ...VOLUME_DEFAULTS.cinematic, isStochasticLighting: true },
     })
     expect(on[132]).toBe(1)
+    const deferred = packMarchParams({
+      ...args,
+      options: {
+        ...VOLUME_DEFAULTS.cinematic,
+        isStochasticLighting: true,
+        isDeferredLighting: true,
+      },
+    })
+    expect(deferred[132]).toBe(2)
   })
 
   test('tileInputsDriveKeyAndParams', () => {

@@ -7,10 +7,71 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/niivue.css" />
     <style>
-      #view { flex: 1; min-height: 0; position: relative; }
-      #controls { gap: 4px 12px; padding: 4px; font-size: 12px; }
-      #controls label { display: inline-flex; align-items: center; gap: 4px; }
-      #controls input[type='range'] { width: 90px; }
+      #view {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+      }
+
+      #renderPanel {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        z-index: 1;
+        box-sizing: border-box;
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+        padding: 6px 10px;
+        font-size: 12px;
+        color: var(--nv-text);
+        background: var(--nv-surface);
+        border: 1px solid var(--nv-border);
+        border-radius: var(--nv-radius);
+      }
+
+      #renderPanel summary {
+        cursor: pointer;
+        user-select: none;
+      }
+
+      #renderPanel .controls {
+        display: grid;
+        gap: 4px;
+        margin-top: 6px;
+      }
+
+      #renderPanel .control {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      #renderPanel .fast-rendering {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-bottom: 4px;
+        margin-bottom: 2px;
+        border-bottom: 1px solid var(--nv-border);
+      }
+
+      #renderPanel .control-label {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      #renderPanel output {
+        min-width: 28px;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.78;
+      }
+
+      #renderPanel input[type='range'] {
+        width: 100px;
+      }
     </style>
   </head>
   <body>
@@ -57,15 +118,21 @@
       <input type="color" id="colorBtn" value="#000000" title="Background color" />
       <label for="aaCheck" title="Antialiasing smooths jagged edges of meshes and the crosshair at some cost in speed (the cinematic image smooths itself as it refines)">AA</label>
       <input type="checkbox" id="aaCheck" checked title="Antialiasing smooths jagged edges of meshes and the crosshair at some cost in speed (the cinematic image smooths itself as it refines)" />
-      <label for="stochasticCheck" title="Trace shadows and ambient occlusion from one sample per ray per frame: about 2.5x as fast per frame, noisier per frame, same final image">Fast light</label>
-      <input type="checkbox" id="stochasticCheck" title="Trace shadows and ambient occlusion from one sample per ray per frame: about 2.5x as fast per frame, noisier per frame, same final image" />
       <label for="webgpuCheck" title="NiiVue backend (WebGL2 cinematic needs EXT_color_buffer_float, else it draws the classic render)">WebGPU</label>
       <input type="checkbox" id="webgpuCheck" />
       <button type="button" id="saveBtn">Save PNG</button>
     </header>
-    <div id="controls" class="nv-bar"></div>
     <main id="view">
       <canvas id="gl1"></canvas>
+      <details id="renderPanel" open>
+        <summary title="Cinematic render controls; click to collapse or expand">Render</summary>
+        <div id="controls" class="controls">
+          <label class="fast-rendering" for="fastRenderingCheck" title="Render faster with approximate lighting. Uncheck for more accurate shadows in overlapping translucent tissue.">
+            <input type="checkbox" id="fastRenderingCheck" checked />
+            Fast rendering
+          </label>
+        </div>
+      </details>
     </main>
     <footer id="location" class="nv-footer-split">
       <span id="timeText"></span>

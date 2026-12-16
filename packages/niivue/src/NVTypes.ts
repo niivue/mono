@@ -1142,6 +1142,14 @@ export type CinematicOptions = {
    * 2.5x faster per frame, noisier per frame, same converged image.
    */
   isStochasticLighting: boolean
+  /**
+   * Approximate shadow and ambient occlusion from up to two depth-clustered
+   * surface layers per ray after the march loop, with blue-noise sampling and
+   * adaptive stepping: about 4-13x faster and clean from frame 1, with a slight
+   * lighting approximation on multi-layer translucent scenes. Overrides
+   * `isStochasticLighting` when true.
+   */
+  isDeferredLighting: boolean
 }
 
 /**

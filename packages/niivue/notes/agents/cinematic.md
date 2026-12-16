@@ -138,36 +138,34 @@ streamed volume's own `frac2mm`, without overlays, labels or the drawing; with
 other plans it and RGB/RGBA backgrounds (no scalar intensity for the TF,
 `hasScalarIntensity`) draw COMPOSITE (one `log.warn` each). A drawing is
 not drawn in cinematic render tiles with a visible overlay or label volume (one
-`log.warn`; 2D tiles still show it). Memory per
-cinematic volume: a duplicate r16float intensity texture, an rgba16float
-gradient (8 B/voxel), a half-res rgba16float extinction mip chain, and an r8uint
-label id texture (about 11 B/voxel: 300 MB for a 268 x 351 x 283 floor, on top
-of the plan's budget); all freed when no tile is cinematic. Depth picking uses the
+`log.warn`; 2D tiles still show it). Memory per cinematic volume: an rgba16float gradient+HU texture (8 B/voxel; the
+temporary r16float upload is freed after the gradient pass), a half-res
+extinction+occupancy mip chain (rgba16float on WebGPU, RG16F on WebGL2), and an
+r8uint label id texture (about 9 B/voxel: 250 MB for a 268 x 351 x 283 floor,
+on top of the plan's budget); all freed when no tile is cinematic. Depth picking uses the
 classic march. The TotalSegmentator tables (66-113 labels) fill a
 multi-column, scrolling legend (see Legend visibility; grouping deferred). Meshes (streamlines too) keep their own shaders and only depth-composite:
 they get no cinematic shadow or AO and cast none on the volume (deferred). Gradient thresholds (HU/mm) were tuned on ~1.5 mm data and are
-not resolution invariant (fix: fixed-mm smoothing before Sobel). Extinction
-classifies at voxel centres while the march interpolates, so a narrow band-pass
-TF can be skipped where an edge crosses the band between voxels (fix if seen:
-per-block min/max). Angio presets on non-contrast CT colour low-density bone
+not resolution invariant (fix: fixed-mm smoothing before Sobel). Extinction stores mean extinction in `.r` and a conservative 4x4x4 occupancy
+bound in `.g` (`2*q + [-1..2]^3`, checked against a 1D prefix sum of `maxAlpha`
+over `[minHU, maxHU]` and downsampled with `max`), so hierarchical empty-space
+skipping never skips or dims band-pass transfer functions crossing between voxel
+centres. Angio presets on non-contrast CT colour low-density bone
 red (cancellous bone and contrast blood share 150-400 HU; a gradient probe was
 tried and reverted 2026-10-31; research on branch `cinematic-blood-vs-bone`).
 
 **Rendering details worth keeping:** 2D TF lookup is HU x sqrt-spaced gradient
 magnitude. Shading blends volumetric (normal-free) and Blinn-Phong surface
-terms by surfaceness; Bannerman normal reuse. Shadows and AO cone-trace the
-extinction mips; empty-space skip reads mip `SKIP_LOD`. `isStochasticLighting` (default off,
-demo "Fast light") moves the cones out of the march loop: lit = A x AO +
-B x shadow per sample, the march sums A + B, and one sample per ray, picked
-with probability proportional to weight x luminance(A + B), traces both cones
-after the loop and subtracts its loss scaled by sum/share (unbiased). Cones
-nested in the march were 60-75% of a frame and WebGL2 ran them ~2x slower than
-WebGPU; CT_Abdo 900 px: WebGPU 16.8 -> 6.5, WebGL2 24.6 -> 9.4 ms/frame;
-converged images match (mean |d| 0.3/255; the classic path skips samples
-below weight 0.002 for secondary rays, the stochastic one does not, so a very
-hazy table can converge slightly darker). Early frames speckle where the
-picked sample's colour differs from the pixel's (white bone behind red tissue
-tints a frame grey-green). Mip downsample reads 3
+terms by surfaceness; Bannerman normal reuse. Shadows and AO cone-trace the extinction mips (`.r`); hierarchical empty-space
+skip checks conservative occupancy (`.g`) across mips `3 -> 1 -> 0` before
+reading `gradTex` (which packs raw HU in `.w`). `isStochasticLighting` (default
+off) moves the cones out of the march loop with separate
+unbiased ambient (AO) and direct (shadow) reservoirs, converging to the same
+final image. `isDeferredLighting` (off by default in the library, overrides
+`isStochasticLighting`) clusters each ray into up to two depth layers after the
+march loop with u32 R2/IGN blue-noise sampling, coarser cone steps, and
+opacity-adaptive stepping: 4-13x faster and clean from frame 1, with a slight
+lighting approximation on multi-layer translucent scenes. Mip downsample reads 3
 texels along odd axes (2 drops the last texel and coarse data drifts, so the
 skip jumps over tissue). Secondary rays start 1.5 extinction voxels off the
 surface (from the surface they show wood-grain self-shadow rings). Clip planes
@@ -213,7 +211,7 @@ voxels near bone median 159 HU/mm vs 38 away). Label tables `ts_wholebody.json`
 legend), `siam_t1.json` (MR, BSD-2: `normalize` CSF 0, GM 100, WM 200; cortex
 ramp 30-70; structures without reliable T1 contrast use an always-on ramp, `lo`
 -1000 `hi` -999). The MNI152 sample loads `spmMotor.nii.gz` statistics
-(`redyell` / `winter`, +3..+6 / -3..-6, as in `vox.stats.html`). `mr-mni152-tract` adds `TR_S_R.tt.gz` streamlines (`fiberRadius` 0.5) with clip plane 1 and `meshXRay` 0.05 (samples may set `meshes`, `clip`, `meshXRay`; `?clip=` wins). "Fast light" (`?fastlight=1`) sets `isStochasticLighting`. "Clip color" (`?clipcolor=`, default `transparent`) sets the alpha of `clipPlaneColor` as `vox.clip.html` does. A table's `settings` key (slider values) is demo-only. For
+(`redyell` / `winter`, +3..+6 / -3..-6, as in `vox.stats.html`). `mr-mni152-tract` adds `TR_S_R.tt.gz` streamlines (`fiberRadius` 0.5) with clip plane 1 and `meshXRay` 0.05 (samples may set `meshes`, `clip`, `meshXRay`; `?clip=` wins). "Fast rendering" starts checked and uses deferred lighting. Unchecking it disables both lighting shortcuts. `?deferred=0` starts with exact lighting and `?fastlight=1` starts with stochastic lighting. Checking the box again selects deferred lighting. "Clip color" (`?clipcolor=`, default `transparent`) sets the alpha of `clipPlaneColor` as `vox.clip.html` does. A table's `settings` key (slider values) is demo-only. For
 label-calibrated MR the classic view keeps the grey window. Samples by id
 (`?sample=`: `ct-abdo`, `ct-philips`, `ct-electrodes`, `ct-wholebody`,
 `ct-wholebody-labels`, `ct-abdopelvis-labels`, `mr-mni152`, `mr-mni152-tract`, `mr-t1-scalp` (`chris_t1.nii.gz`, not brain extracted, on `cr_default`), `mr-siam`); `index.html` links

@@ -39,6 +39,8 @@ export type BakedTransferFunction = {
   material: Uint8Array
   /** R8, TF_W: the most opaque an intensity gets at any gradient. */
   maxAlpha: Uint8Array
+  /** R16UI, TF_W: inclusive count of bins <= x with maxAlpha > 0 (for O(1) block occupancy). */
+  maxAlphaPrefix: Uint16Array
   huMin: number
   huMax: number
   gMax: number
@@ -107,10 +109,16 @@ export function bakeTransferFunction(
       maxAlpha[x] = Math.max(maxAlpha[x], Math.ceil(a))
     }
   }
+  const maxAlphaPrefix = new Uint16Array(TF_W)
+  for (let x = 0, sum = 0; x < TF_W; x++) {
+    if (maxAlpha[x] > 0) sum++
+    maxAlphaPrefix[x] = sum
+  }
   return {
     color,
     material,
     maxAlpha,
+    maxAlphaPrefix,
     huMin: huMin * scale,
     huMax: huMax * scale,
     gMax: gMax * scale,
@@ -460,10 +468,9 @@ export function packMarchParams(p: {
   // A cut face stays solid while the volume thins (scaled with it, the noise
   // behind would show again), then fades below 0.05 so that 0 is transparent.
   const cutExtinction = 4 * Math.min(1, 20 * opacity)
-  out.set(
-    [s.isStochasticLighting ? 1 : 0, opacity, tf.cutSolid, cutExtinction],
-    132,
-  )
+  // lighting.x: 0 = exact per-step, 1 = unbiased stochastic, 2 = 2-layer deferred.
+  const lightingMode = s.isDeferredLighting ? 2 : s.isStochasticLighting ? 1 : 0
+  out.set([lightingMode, opacity, tf.cutSolid, cutExtinction], 132)
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)
   return out
 }

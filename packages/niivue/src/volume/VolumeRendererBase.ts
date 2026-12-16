@@ -618,6 +618,9 @@ export abstract class VolumeRendererBase<
     if (!chunk0.hasGradient) entry.uploadedUnlit = true
     entry.manager.admit(0, chunk0)
     if (cacheKey) this._texCache.set(cacheKey, entry)
+    // A refocus during the first upload could not swap the uncached entry.
+    if (!basePlan && vol.chunkPlan && vol.chunkPlan !== plan)
+      await this.swapChunkedVolumePlan(ctx, vol, vol.chunkPlan)
     return entry
   }
 

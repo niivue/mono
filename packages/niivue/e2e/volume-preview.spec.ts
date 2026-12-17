@@ -44,9 +44,10 @@ for (const backend of ['webgl2', 'webgpu']) {
       ev('pointerup', mx, my)
       await waitUntil(() => vol.nFrame4D === vol.nTotalFrame4D)
       nv.isGraphVisible = false
-      await nextFrame()
-      await nextFrame()
-      const render = nv.view.screenSlices.find(s => s.axCorSag === SLICE_TYPE.RENDER)
+      // The layout can take more than two frames to drop the graph on Metal.
+      const findRender = () => nv.view.screenSlices.find(s => s.axCorSag === SLICE_TYPE.RENDER)
+      await waitUntil(findRender)
+      const render = findRender()
       const rect = [g.x, g.y, g.width, g.height]
       const sameRect = render?.leftTopWidthHeight.every((v, i) => Math.abs(v - rect[i]) < 0.01)
       nv.isGraphVisible = true

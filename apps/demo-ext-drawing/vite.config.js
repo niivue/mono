@@ -14,10 +14,6 @@ export default defineConfig({
   plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
   server: {
     port: 8082,
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-    },
   },
   build: {
     outDir: 'dist',
@@ -25,7 +21,6 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         drawing: fileURLToPath(new URL('drawing.html', import.meta.url)),
-        magicWand: fileURLToPath(new URL('magic-wand.html', import.meta.url)),
       },
     },
   },

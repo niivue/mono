@@ -297,6 +297,47 @@ a {
   justify-content: space-between;
   gap: 12px;
 }
+/* One line per child, clipped not wrapped, so the footer keeps its height. */
+.nv-footer-line > * {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A <details> drop-down in a header bar; .off greys it out like a disabled
+   control (make it inert too, so it cannot open or take clicks). */
+details.nv-menu {
+  position: relative;
+}
+details.nv-menu summary {
+  cursor: pointer;
+}
+details.nv-menu.off {
+  opacity: 0.45;
+}
+details.nv-menu > .menu {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+}
+/* Rows of related controls inside a bar. */
+.nv-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+/* A greyed label shows its control is off for the current tool. */
+.nv-bar label:has(:disabled) {
+  opacity: 0.45;
+}
 .nv-hint {
   font:
     13px / 1.4 system-ui,

@@ -1,188 +1,372 @@
 /**
- * Example: using @niivue/nv-ext-drawing for drawing interpolation via the extension context.
+ * Bitmap drawing with NiiVue and @niivue/nv-ext-drawing: pen, shapes, the
+ * extension's magic wand, and slice interpolation (draw on a few slices, then
+ * Interpolate fills the slices between them).
  *
- * Workflow:
- *   1. Load a volume and enable drawing
- *   2. Draw on a few slices (e.g. every 5-10 axial slices apart)
- *   3. Click "Find Boundaries" to see the first/last drawn slices
- *   4. Click "Interpolate" to fill the gaps between drawn slices
+ * The page keeps no state the viewer does not: tools, pen settings and the
+ * drawing live in NiiVue's model, so they survive a renderer switch.
  */
 
-import type { PEN_SHAPE } from '@niivue/niivue'
-import {
-  findDrawingBoundarySlices,
-  interpolateMaskSlices,
-  type SliceType,
-} from '@niivue/nv-ext-drawing'
-import { $, setupDemo } from './shared'
+import { el as $ } from '@niivue/demo-kit/ui'
+import NiiVue, { DRAG_MODE, PEN_SHAPE, SHOW_RENDER } from '@niivue/niivue'
+import { interpolateMaskSlices, type SliceType } from '@niivue/nv-ext-drawing'
 import { reportStrokeFrames } from './timing'
+import { setupWand } from './wand'
 
-// --- UI refs ---
-const timing = $('timing')
-const enableDrawBtn = $<HTMLButtonElement>('enableDrawBtn')
+const toolSelect = $<HTMLSelectElement>('toolSelect')
 const penColorSelect = $<HTMLSelectElement>('penColor')
+const filledCheck = $<HTMLInputElement>('filledCheck')
+const overwriteCheck = $<HTMLInputElement>('overwriteCheck')
 const penShapeSelect = $<HTMLSelectElement>('penShape')
 const penSizeInput = $<HTMLInputElement>('penSize')
-const penFilledCb = $<HTMLInputElement>('penFilled')
-const undoBtn = $<HTMLButtonElement>('undoBtn')
-const interpAxisSelect = $<HTMLSelectElement>('interpAxis')
+const redoBtn = $<HTMLButtonElement>('redoBtn')
+const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
+const opacitySlider = $<HTMLInputElement>('opacitySlider')
+const rimCheck = $<HTMLInputElement>('rimCheck')
+const webgpuCheck = $<HTMLInputElement>('webgpuCheck')
+const antiAliasCheck = $<HTMLInputElement>('antiAliasCheck')
 const intensityGuidedCb = $<HTMLInputElement>('intensityGuided')
-const findBoundaryBtn = $<HTMLButtonElement>('findBoundaryBtn')
-const interpolateBtn = $<HTMLButtonElement>('interpolateBtn')
 const alphaSlider = $<HTMLInputElement>('alphaSlider')
 const sigmaSlider = $<HTMLInputElement>('sigmaSlider')
 const threshSlider = $<HTMLInputElement>('threshSlider')
 const smoothCb = $<HTMLInputElement>('smoothCb')
-const intensityParams = $('intensityParams')
+const status = $('status')
+const canvas = $<HTMLCanvasElement>('gl1')
+// A renderer switch replaces the canvas, so pointer listeners go on its parent.
+const viewer = canvas.parentElement as HTMLElement
 
-// Show/hide intensity params when checkbox toggles
-intensityGuidedCb.onchange = () => {
-  intensityParams.style.display = intensityGuidedCb.checked ? 'flex' : 'none'
-}
-alphaSlider.oninput = () => {
-  $('alphaVal').textContent = (Number(alphaSlider.value) / 100).toFixed(2)
-}
-sigmaSlider.oninput = () => {
-  $('sigmaVal').textContent = (Number(sigmaSlider.value) / 100).toFixed(2)
-}
-threshSlider.oninput = () => {
-  $('threshVal').textContent = (Number(threshSlider.value) / 100).toFixed(2)
-}
-
-// --- Initialize NiiVue + extension context ---
-const { nv, ctx, status, canvas } = await setupDemo()
+// WebKit runs WebGPU about 4x slower with anti-aliasing on (#381).
+const isWebKit =
+  /AppleWebKit/.test(navigator.userAgent) &&
+  !/Chrome|Chromium|Edg\//.test(navigator.userAgent)
+const backend = new URLSearchParams(location.search).get('backend')
+const nv = new NiiVue({
+  ...(backend === 'webgpu' || backend === 'webgl2' ? { backend } : {}),
+  isAntiAlias: !isWebKit,
+  showRender: SHOW_RENDER.ALWAYS,
+})
+const ctx = nv.createExtensionContext()
+ctx.on('locationChange', (e) => {
+  $('location').textContent = e.detail.string
+})
+await nv.attachToCanvas(canvas)
+// ?volume=<url> replaces the demo volume, e.g. with a large one.
+const volume =
+  new URLSearchParams(location.search).get('volume') || '/volumes/mni152.nii.gz'
+await nv.loadVolumes([{ url: volume }])
 reportStrokeFrames(
-  canvas,
+  viewer,
   () => nv.drawIsEnabled,
   (text) => {
-    timing.textContent = text
+    status.textContent = text
   },
 )
 
-// --- Drawing controls ---
-let drawingEnabled = false
+// --- Redo: core keeps undo only, so the page keeps what each Undo replaced ---
+let redoStack: Uint8Array[] = []
+function edited() {
+  redoStack = []
+  redoBtn.disabled = true
+}
+// Bumped by every drawing change and every pen-down (a stroke only reports
+// on release), so a slow Interpolate can tell the drawing changed under it.
+let revision = 0
+nv.addEventListener('drawingChanged', (e) => {
+  revision++
+  if (e.detail.action === 'stroke') edited()
+})
 
-enableDrawBtn.onclick = () => {
-  if (!drawingEnabled) {
-    ctx.createEmptyDrawing()
-    drawingEnabled = true
-    enableDrawBtn.textContent = 'Disable'
-    status.textContent = 'Drawing enabled - draw on slices, then interpolate.'
-  } else {
-    nv.drawIsEnabled = false
-    drawingEnabled = false
-    enableDrawBtn.textContent = 'Enable'
-    status.textContent = 'Drawing disabled.'
+const wand = setupWand(
+  ctx,
+  status,
+  () => toolSelect.value === 'wand',
+  () => Number(penColorSelect.value),
+  edited,
+)
+/** Run an edit the wand did not make, with its preview out of the drawing. */
+async function edit(change: () => unknown) {
+  wand.suspend()
+  try {
+    await change()
+  } finally {
+    wand.resume()
   }
 }
+
+// --- Tool menu: the one control deciding what a left drag does ---
+const HINTS: Record<string, string> = {
+  erase: 'Drag to erase.',
+  pen: 'Draw on a few slices, then Interpolate.',
+  rect: 'Drag a box to fill it.',
+  circle: 'Drag from center to edge to fill a circle.',
+  wand: 'Hover to preview, click to apply.',
+  'nav:2': 'Drag to measure a length.',
+  'nav:7': 'Drag one arm, then click to place the second.',
+}
+const SHAPES: Record<string, PEN_SHAPE> = {
+  rect: PEN_SHAPE.RECTANGLE,
+  circle: PEN_SHAPE.CIRCLE,
+}
+
+function applyTool() {
+  const tool = toolSelect.value
+  const shape = tool in SHAPES
+  const brush = tool === 'pen' || tool === 'erase'
+  const colored = tool === 'pen' || shape || tool === 'wand'
+  if (tool !== 'nav:8' && !ctx.drawing) ctx.createEmptyDrawing()
+  wand.clear()
+  // Shapes fill on dragRelease (below); the wand fills on its own clicks.
+  if (tool.startsWith('nav:')) nv.primaryDragMode = Number(tool.slice(4))
+  else if (!brush) nv.primaryDragMode = DRAG_MODE.callbackOnly
+  nv.drawIsEnabled = brush
+  nv.drawPenValue = tool === 'erase' ? 0 : Number(penColorSelect.value)
+  setFilled()
+  penColorSelect.disabled = !colored
+  overwriteCheck.disabled = !colored || tool === 'wand'
+  filledCheck.disabled = tool !== 'pen'
+  penSizeInput.disabled = penShapeSelect.disabled = !brush
+  const wandMenu = $<HTMLDetailsElement>('wandMenu')
+  wandMenu.classList.toggle('off', tool !== 'wand')
+  wandMenu.inert = tool !== 'wand' // greyed out must not open or take clicks
+  if (tool !== 'wand') wandMenu.open = false
+  status.textContent = HINTS[tool] ?? 'Drag to navigate.'
+}
+toolSelect.onchange = applyTool
+
+let button = 0
+viewer.addEventListener('pointerdown', (e) => {
+  button = e.button
+  if (nv.drawIsEnabled) revision++
+})
+nv.addEventListener('dragRelease', (e) => {
+  const shape = SHAPES[toolSelect.value]
+  const info = e.detail
+  if (shape === undefined || button !== 0 || !info.mmLength) return
+  nv.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
+  edited()
+})
+
+// The plane last drawn on, which Interpolate fills across.
+let drawnPlane: SliceType = 0
+ctx.on('slicePointerUp', (e) => {
+  // Erasing in another plane must not move Interpolate off the drawn one.
+  if (toolSelect.value.startsWith('nav:') || toolSelect.value === 'erase')
+    return
+  const plane = e.detail.sliceType
+  if (plane <= 2) drawnPlane = plane as SliceType
+})
 
 penColorSelect.onchange = () => {
-  nv.drawPenValue = parseInt(penColorSelect.value, 10)
+  if (toolSelect.value !== 'erase')
+    nv.drawPenValue = Number(penColorSelect.value)
 }
-
+// Only the pen fills: the eraser would close and clear its stroke.
+function setFilled() {
+  nv.drawPenFilled = nv.drawPenAutoClose =
+    toolSelect.value === 'pen' && filledCheck.checked
+}
+filledCheck.onchange = setFilled
+overwriteCheck.onchange = () => {
+  nv.drawIsFillOverwriting = overwriteCheck.checked
+}
 penShapeSelect.onchange = () => {
-  nv.drawPenShape = parseInt(penShapeSelect.value, 10) as PEN_SHAPE
+  nv.drawPenShape = Number(penShapeSelect.value) as PEN_SHAPE
 }
-
 penSizeInput.oninput = () => {
-  nv.drawPenSize = parseInt(penSizeInput.value, 10)
+  nv.drawPenSize = Number(penSizeInput.value)
+  $('penSizeVal').textContent = penSizeInput.value
 }
 
-penFilledCb.onchange = () => {
-  nv.drawPenFilled = penFilledCb.checked
-}
+// --- Undo, Redo, Clear, Open, Save, Stats ---
+$('undoBtn').onclick = () =>
+  edit(() => {
+    const dr = ctx.drawing
+    if (!dr) return
+    const before = dr.bitmap.slice()
+    let undone = false
+    const onUndo = () => {
+      undone = true
+    }
+    nv.addEventListener('drawingChanged', onUndo, { once: true })
+    ctx.drawUndo()
+    nv.removeEventListener('drawingChanged', onUndo)
+    if (!undone) return
+    // At most one redo step per undo step the ring holds.
+    if (redoStack.push(before) > nv.maxDrawUndoBitmaps) redoStack.shift()
+    redoBtn.disabled = false
+  })
+redoBtn.onclick = () =>
+  edit(() => {
+    const dr = ctx.drawing
+    const next = redoStack.pop()
+    redoBtn.disabled = !redoStack.length
+    if (!dr || !next) return
+    dr.pushUndo()
+    dr.update(next)
+  })
+$('clearBtn').onclick = () =>
+  edit(() => {
+    const dr = ctx.drawing
+    if (!dr) return
+    dr.pushUndo()
+    dr.update(new Uint8Array(dr.bitmap.length))
+    edited()
+    status.textContent = 'Cleared (Undo brings it back).'
+  })
 
-undoBtn.onclick = () => ctx.drawUndo()
-
-// --- Find boundary slices ---
-findBoundaryBtn.onclick = async () => {
-  const dr = ctx.drawing
-  if (!dr) {
-    status.textContent =
-      'No drawing - enable drawing first and draw on some slices.'
+const openFile = $<HTMLInputElement>('openFile')
+$('openBtn').onclick = () => openFile.click()
+openFile.onchange = () =>
+  edit(async () => {
+    const file = openFile.files?.[0]
+    openFile.value = ''
+    if (!file) return
+    const ok = await nv.loadDrawing(file)
+    applyTool() // loading turns the pen on whatever the tool
+    if (ok) edited()
+    status.textContent = ok
+      ? `Opened ${file.name}`
+      : `${file.name} does not match this volume.`
+  })
+// Both read the drawing: without the wand preview, after its queued fills.
+const STALE = 'Drawing changed while waiting for the wand: try again.'
+$('saveBtn').onclick = async () => {
+  if (!(await wand.idle())) {
+    status.textContent = STALE
     return
   }
-
-  const axis = parseInt(interpAxisSelect.value, 10) as SliceType
-  const axisName = ['Axial', 'Coronal', 'Sagittal'][axis]
-  status.textContent = `Finding ${axisName} boundaries...`
-
-  const t0 = performance.now()
-  const result = await findDrawingBoundarySlices(axis, dr.bitmap, dr.dims)
-  const elapsed = (performance.now() - t0).toFixed(0)
-
-  if (result) {
-    status.textContent = `${axisName} boundaries: first=${result.first}, last=${result.last} (${elapsed} ms)`
-  } else {
-    status.textContent = `No drawing data found along ${axisName} axis (${elapsed} ms)`
-  }
+  nv.saveDrawing('drawing.nii.gz')
 }
-
-// --- Shared interpolation logic ---
-function getInterpolationParams() {
-  const axis = parseInt(interpAxisSelect.value, 10) as SliceType
-  const useIntensity = intensityGuidedCb.checked
-  const bg = ctx.backgroundVolume
-
-  let imageData: ArrayLike<number> | null = null
-  let maxVal = 1
-  if (useIntensity && bg) {
-    // Use RAS-ordered intensity data — no rasMap needed
-    imageData = bg.imgRAS
-    // imgRAS is raw; globalMin/globalMax are scaled by scl_slope and scl_inter.
-    const { scl_slope, scl_inter } = bg.hdr
-    const toRaw = (v: number) => (v - scl_inter) / scl_slope
-    // maxVal is a positive scale, so take the largest magnitude.
-    maxVal =
-      Math.max(Math.abs(toRaw(bg.globalMin)), Math.abs(toRaw(bg.globalMax))) ||
-      1
-  }
-
-  const options = {
-    sliceType: axis,
-    useIntensityGuided: useIntensity,
-    intensityWeight: Number(alphaSlider.value) / 100,
-    intensitySigma: Number(sigmaSlider.value) / 100,
-    binaryThreshold: Number(threshSlider.value) / 100,
-    applySmoothingToSlices: smoothCb.checked,
-  }
-
-  return { axis, imageData, maxVal, options }
-}
-
-// --- Interpolate (async, via worker) ---
-interpolateBtn.onclick = async () => {
-  const dr = ctx.drawing
-  if (!dr) {
-    status.textContent =
-      'No drawing - enable drawing first and draw on some slices.'
+$('statsBtn').onclick = async () => {
+  if (!(await wand.idle())) {
+    status.textContent = STALE
     return
   }
-
-  const { axis, imageData, maxVal, options } = getInterpolationParams()
-  const axisName = ['Axial', 'Coronal', 'Sagittal'][axis]
-  status.textContent = `Interpolating ${axisName} slices...`
-
-  const before = dr.bitmap.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)
-
-  const t0 = performance.now()
-  // No rasMap needed — imageData is already in RAS order from ctx.backgroundVolume.imgRAS
-  const newBitmap = await interpolateMaskSlices(
-    dr.bitmap,
-    dr.dims,
-    imageData,
-    maxVal,
-    undefined,
-    undefined,
-    options,
-  )
-  const elapsed = (performance.now() - t0).toFixed(0)
-
-  const after = newBitmap.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)
-
-  // Use context's update method for safe write-back
-  dr.pushUndo() // the interpolation is one undoable edit
-  dr.update(newBitmap)
-
-  status.textContent = `${axisName} interpolation: ${before}→${after} voxels (${elapsed} ms, worker)`
+  const roi = ctx.drawing
+    ? nv.getDescriptives({ volumeIndex: 0, isDrawingMask: true })
+    : null
+  status.textContent = roi?.nVox
+    ? `${roi.nVox} voxels, ${roi.volumeML.toFixed(2)} mL, mean ${roi.mean.toFixed(1)} ± ${roi.stdev.toFixed(1)}, range ${roi.min.toFixed(0)}–${roi.max.toFixed(0)}`
+    : 'Nothing drawn.'
 }
+
+// --- View menu: every control shows the viewer's own state ---
+function showView() {
+  webgpuCheck.checked = nv.backend === 'webgpu'
+  antiAliasCheck.checked = nv.isAntiAlias
+}
+async function reinitialize(
+  options: Parameters<typeof nv.reinitializeView>[0],
+) {
+  status.textContent = 'Restarting viewer…'
+  const ok = await nv.reinitializeView(options)
+  showView()
+  status.textContent = ok ? `Renderer: ${nv.backend}` : 'Restart failed.'
+}
+webgpuCheck.onchange = () =>
+  reinitialize({ backend: webgpuCheck.checked ? 'webgpu' : 'webgl2' })
+antiAliasCheck.onchange = () =>
+  reinitialize({ isAntiAlias: antiAliasCheck.checked })
+sliceTypeSelect.onchange = () => {
+  nv.sliceType = Number(sliceTypeSelect.value)
+}
+opacitySlider.oninput = () => {
+  nv.drawOpacity = Number(opacitySlider.value) / 100
+}
+rimCheck.onchange = () => {
+  nv.drawRimOpacity = rimCheck.checked ? 1 : -1
+}
+for (const btn of document.querySelectorAll<HTMLButtonElement>(
+  '[data-nudge]',
+)) {
+  const [i, j, k] = (btn.dataset.nudge ?? '').split(',').map(Number)
+  btn.onclick = () => nv.moveCrosshairInVox(i, j, k)
+}
+
+// Start from what the controls show.
+nv.drawIsFillOverwriting = overwriteCheck.checked
+nv.drawPenShape = Number(penShapeSelect.value) as PEN_SHAPE
+nv.drawPenSize = Number(penSizeInput.value)
+nv.drawOpacity = Number(opacitySlider.value) / 100
+nv.drawRimOpacity = rimCheck.checked ? 1 : -1
+showView()
+applyTool()
+
+// --- Interpolation ---
+intensityGuidedCb.onchange = () => {
+  alphaSlider.disabled = sigmaSlider.disabled = !intensityGuidedCb.checked
+}
+for (const [slider, out] of [
+  [alphaSlider, 'alphaVal'],
+  [sigmaSlider, 'sigmaVal'],
+  [threshSlider, 'threshVal'],
+] as const) {
+  slider.oninput = () => {
+    $(out).textContent = (Number(slider.value) / 100).toFixed(2)
+  }
+}
+
+const PLANES = ['axial', 'coronal', 'sagittal']
+
+$('interpolateBtn').onclick = () =>
+  edit(async () => {
+    const dr = ctx.drawing
+    if (!dr) return
+    // A single 2D view is the plane; in a multiplanar one, the plane drawn on.
+    const axis = (nv.sliceType <= 2 ? nv.sliceType : drawnPlane) as SliceType
+    const plane = PLANES[axis]
+    const start = revision
+    const useIntensity = intensityGuidedCb.checked
+    const bg = ctx.backgroundVolume
+    let imageData: ArrayLike<number> | null = null
+    let maxVal = 1
+    if (useIntensity && bg) {
+      // imgRAS is raw; globalMin/globalMax are scaled by scl_slope and scl_inter.
+      imageData = bg.imgRAS
+      const { scl_slope, scl_inter } = bg.hdr
+      const toRaw = (v: number) => (v - scl_inter) / scl_slope
+      maxVal =
+        Math.max(
+          Math.abs(toRaw(bg.globalMin)),
+          Math.abs(toRaw(bg.globalMax)),
+        ) || 1
+    }
+    status.textContent = `Interpolating ${plane} slices…`
+    const t0 = performance.now()
+    const filled = await interpolateMaskSlices(
+      dr.bitmap,
+      dr.dims,
+      imageData,
+      maxVal,
+      undefined,
+      undefined,
+      {
+        sliceType: axis,
+        useIntensityGuided: useIntensity,
+        intensityWeight: Number(alphaSlider.value) / 100,
+        intensitySigma: Number(sigmaSlider.value) / 100,
+        binaryThreshold: Number(threshSlider.value) / 100,
+        applySmoothingToSlices: smoothCb.checked,
+      },
+    )
+    const ms = (performance.now() - t0).toFixed(0)
+    if (revision !== start) {
+      status.textContent = 'Drawing changed while interpolating: try again.'
+      return
+    }
+    // Fill only empty voxels: the worker may label over drawn ones.
+    const old = dr.bitmap
+    let added = 0
+    for (let i = 0; i < filled.length; i++) {
+      if (old[i]) filled[i] = old[i]
+      else if (filled[i]) added++
+    }
+    if (!added) {
+      status.textContent = `Nothing to fill: draw on two ${plane} slices with a gap between.`
+      return
+    }
+    dr.pushUndo() // the interpolation is one undoable edit
+    dr.update(filled)
+    edited()
+    status.textContent = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
+  })

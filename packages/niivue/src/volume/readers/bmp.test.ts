@@ -5,7 +5,6 @@ import { read } from './bmp'
 // bun has no image decoder: stand in for createImageBitmap + OffscreenCanvas
 // with a 2x1 image of the given RGBA pixels.
 function stubDecoder(rgba: number[]): void {
-  const g = globalThis as Record<string, unknown>
   g.createImageBitmap = async () => ({ width: 2, height: 1, close() {} })
   g.OffscreenCanvas = class {
     getContext() {
@@ -21,10 +20,17 @@ function stubDecoder(rgba: number[]): void {
   }
 }
 
+const g = globalThis as Record<string, unknown>
+const saved = {
+  createImageBitmap: g.createImageBitmap,
+  OffscreenCanvas: g.OffscreenCanvas,
+}
+
 afterEach(() => {
-  const g = globalThis as Record<string, unknown>
-  delete g.createImageBitmap
-  delete g.OffscreenCanvas
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete g[key]
+    else g[key] = value
+  }
 })
 
 // A PNG signature and IHDR declaring 2x1, enough for imageSize().

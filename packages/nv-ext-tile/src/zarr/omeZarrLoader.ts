@@ -386,7 +386,7 @@ export function countingFetch(
     const suffix = /^bytes=-(\d+)$/.exec(
       new Headers(init?.headers).get('range') ?? '',
     )
-    if (suffix) {
+    if (suffix && response.status === 206) {
       count(Number(suffix[1]))
       return response
     }

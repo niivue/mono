@@ -349,9 +349,12 @@ $('interpolateBtn').onclick = () =>
     const filledAt = revision
     const done = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
     status.textContent = done
-    // The lookup copies the bitmap to a worker, so it runs after the edit, not before.
-    const range = await findDrawingBoundarySlices(axis, filled, dr.dims)
-    if (!range || revision !== filledAt) return
-    // 0-based voxel indices of the whole drawing on this axis, not only the filled gap
-    status.textContent = `${done}; drawing spans voxel slices ${range.first}-${range.last}`
+    // The lookup copies the bitmap to a worker: run it after the edit, and not
+    // awaited, so edit() resumes the wand now. Skip the span if anything since
+    // changed the drawing or the status (a tool hint, Stats).
+    void findDrawingBoundarySlices(axis, filled, dr.dims).then((range) => {
+      if (!range || revision !== filledAt || status.textContent !== done) return
+      // 0-based voxel indices of the whole drawing on this axis, not only the filled gap
+      status.textContent = `${done}; drawing spans voxel slices ${range.first}-${range.last}`
+    })
   })

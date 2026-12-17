@@ -62,3 +62,21 @@ test('a non-AFNI load makes no pairing requests', async () => {
   )
   expect(requested).toEqual(['/volumes/hippo.nii.gz'])
 })
+
+test('a linked document keeps a .HEAD linked only when its data is beside it', async () => {
+  const head = server.url('/volumes/afni/DT_FA+orig.HEAD')
+  const brik = server.url('/volumes/afni/DT_FA+orig.BRIK.gz')
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: head }])
+  const data = new File([await (await fetch(brik)).arrayBuffer()], 'fa.BRIK.gz')
+  await nv.addVolume({ url: head, urlImageData: data })
+  const doc = JSON.parse(
+    new TextDecoder().decode(
+      nv.serializeDocument({ linkData: true, format: 'json' }),
+    ),
+  )
+  expect(doc.volumes.map((v: { data?: unknown }) => v.data != null)).toEqual([
+    false,
+    true,
+  ])
+})

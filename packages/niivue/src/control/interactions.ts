@@ -1354,6 +1354,7 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
     // A text selection keeps the browser's own copy.
     if (
       key === 'C' &&
+      ctrl.opts.isDragDropEnabled &&
       !e.defaultPrevented &&
       !e.altKey &&
       !e.shiftKey &&

@@ -4063,6 +4063,7 @@ export default class NiiVue extends EventTarget {
     return this.opts.isAntiAlias ?? true
   }
 
+  /** Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste. */
   get isDragDropEnabled(): boolean {
     return this.opts.isDragDropEnabled ?? true
   }
@@ -7702,7 +7703,9 @@ export default class NiiVue extends EventTarget {
    * web custom clipboard formats (Chromium), also as a scene: another app
    * pastes the picture, a NiiVue canvas pastes the scene. The scene links
    * volumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and
-   * embeds the rest; it is left out when that would embed over 64 MB of voxels.
+   * embeds the rest; it is left out when it would exceed 64 MB. Linked URLs
+   * are written in full (including any query token), and a linked volume
+   * edited in place pastes as the original, as with `linkData`.
    * Call it from a user gesture. Resolves false when there is no clipboard or
    * no frame to capture; rejects when the browser refuses the write.
    * @example canvas.addEventListener('dblclick', () => nv1.copyToClipboard())
@@ -7724,6 +7727,8 @@ export default class NiiVue extends EventTarget {
     // A bare name is a dropped File's: another page cannot fetch it.
     const linkUrl = (url: string) =>
       url.includes('/') ? new URL(url, location.href).href : null
+    const cap = 64 * 1024 * 1024
+    // Voxels first: a scene over the cap is not worth serializing on a keypress.
     const embeddedBytes = this.model
       .getVolumes()
       .reduce(
@@ -7736,12 +7741,18 @@ export default class NiiVue extends EventTarget {
       )
     if (
       ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
-      embeddedBytes <= 64 * 1024 * 1024
+      embeddedBytes <= cap
     ) {
+      // Tracts, unlinked meshes and the drawing embed too.
       const scene = this.serializeDocument({ linkData: true, linkUrl })
-      items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
-        (gz) => new Blob([gz as Uint8Array<ArrayBuffer>]),
-      )
+      if (scene.byteLength <= cap)
+        items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
+          // Chromium rejects the whole item when a blob's type differs from its key.
+          (gz) =>
+            new Blob([gz as Uint8Array<ArrayBuffer>], {
+              type: CLIPBOARD_SCENE_TYPE,
+            }),
+        )
     }
     await navigator.clipboard.write([new ClipboardItem(items)])
     return true
@@ -7750,7 +7761,8 @@ export default class NiiVue extends EventTarget {
   /**
    * Paste into this viewer: a scene copied by {@link copyToClipboard} opens as
    * a document (replacing the scene); otherwise `files`, a paste event's
-   * `clipboardData.files`, load as a drop does ({@link loadFiles}). Reading
+   * `clipboardData.files`, load as a drop does ({@link loadFiles}). Images are
+   * skipped: a copied view's PNG would otherwise load as a volume. Reading
    * the scene may show the browser's clipboard permission prompt.
    */
   async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
@@ -7771,7 +7783,8 @@ export default class NiiVue extends EventTarget {
         log.debug('pasteFromClipboard: no clipboard scene', err)
       }
     }
-    if (files.length > 0) await this.loadFiles(files)
+    const data = files.filter((f) => !f.type.startsWith('image/'))
+    if (data.length > 0) await this.loadFiles(data)
   }
 
   get volumeWriteExtensions(): string[] {

@@ -27,13 +27,26 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })
     c.dispatchEvent(paste)
     await waitUntil(() => nv.volumes[0]?.colormap === 'warm')
+    // No scene readable (Safari, Firefox, a denied prompt): the copied PNG
+    // must not replace the scene as a volume.
+    navigator.clipboard.read = async () => { throw new DOMException('denied', 'NotAllowedError') }
+    const pngOnly = new DataTransfer()
+    pngOnly.items.add(new File([png], 'image.png', { type: 'image/png' }))
+    const loads = []
+    const loadFiles = nv.loadFiles.bind(nv)
+    nv.loadFiles = async (files) => { loads.push(files.length); return loadFiles(files) }
+    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pngOnly }))
+    await new Promise((r) => setTimeout(r, 100))
     return {
+      imageLoads: loads.length,
+      volumeCount: nv.volumes.length,
       copyPrevented: copy.defaultPrevented,
       clipPlaneIndex: nv.currentClipPlaneIndex,
       types: item.types,
       pngType: png.type,
       pngBytes: png.size,
       sceneBytes: scene.size,
+      sceneType: scene.type,
       pastePrevented: paste.defaultPrevented,
       url: nv.volumes[0].url,
     }
@@ -43,7 +56,11 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     clipPlaneIndex: 0,
     types: ['image/png', 'web application/x-niivue-document'],
     pngType: 'image/png',
+    // Chromium refuses the whole item when a blob's type differs from its key.
+    sceneType: 'web application/x-niivue-document',
     pastePrevented: true,
+    imageLoads: 0,
+    volumeCount: 1,
   })
   expect(result.pngBytes).toBeGreaterThan(1000)
   // Linked, not embedded: the MNI voxels alone are megabytes.

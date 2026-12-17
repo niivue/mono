@@ -696,7 +696,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."
     },
     {
       "jsName": "isDragging",
@@ -2542,7 +2542,7 @@
       "returnsValue": true,
       "params": [],
       "returns": "Promise<boolean>",
-      "doc": "Copy this view to the clipboard as a PNG and, where the browser supports\nweb custom clipboard formats (Chromium), also as a scene: another app\npastes the picture, a NiiVue canvas pastes the scene. The scene links\nvolumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and\nembeds the rest; it is left out when that would embed over 64 MB of voxels.\nCall it from a user gesture. Resolves false when there is no clipboard or\nno frame to capture; rejects when the browser refuses the write.",
+      "doc": "Copy this view to the clipboard as a PNG and, where the browser supports\nweb custom clipboard formats (Chromium), also as a scene: another app\npastes the picture, a NiiVue canvas pastes the scene. The scene links\nvolumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and\nembeds the rest; it is left out when it would exceed 64 MB. Linked URLs\nare written in full (including any query token), and a linked volume\nedited in place pastes as the original, as with `linkData`.\nCall it from a user gesture. Resolves false when there is no clipboard or\nno frame to capture; rejects when the browser refuses the write.",
       "returnsDoc": null
     },
     {
@@ -3495,7 +3495,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "Paste into this viewer: a scene copied by {@link copyToClipboard} opens as\na document (replacing the scene); otherwise `files`, a paste event's\n`clipboardData.files`, load as a drop does ({@link loadFiles}). Reading\nthe scene may show the browser's clipboard permission prompt.",
+      "doc": "Paste into this viewer: a scene copied by {@link copyToClipboard} opens as\na document (replacing the scene); otherwise `files`, a paste event's\n`clipboardData.files`, load as a drop does ({@link loadFiles}). Images are\nskipped: a copied view's PNG would otherwise load as a volume. Reading\nthe scene may show the browser's clipboard permission prompt.",
       "returnsDoc": null
     },
     {

@@ -215,6 +215,7 @@ cursor and selection handles are unaffected."""
     is_colorbar_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_cross_lines_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_drag_drop_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."""
     is_dragging = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """True during an active pointer drag. Mirrored to `model._isDragging` so the
 view can pause expensive per-frame work (e.g. the chunked-volume upload
@@ -1002,7 +1003,9 @@ and its volumes alive."""
 
         The scene links
         volumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and
-        embeds the rest; it is left out when that would embed over 64 MB of voxels.
+        embeds the rest; it is left out when it would exceed 64 MB. Linked URLs
+        are written in full (including any query token), and a linked volume
+        edited in place pastes as the original, as with `linkData`.
         Call it from a user gesture. Resolves false when there is no clipboard or
         no frame to capture; rejects when the browser refuses the write.
 
@@ -1675,7 +1678,8 @@ and its volumes alive."""
     def paste_from_clipboard(self, files: Any = _UNSET) -> None:
         """Paste into this viewer: a scene copied by {@link copyToClipboard} opens as a document (replacing the scene); otherwise `files`, a paste event's `clipboardData.files`, load as a drop does ({@link loadFiles}).
 
-        Reading
+        Images are
+        skipped: a copied view's PNG would otherwise load as a volume. Reading
         the scene may show the browser's clipboard permission prompt.
 
         Parameters

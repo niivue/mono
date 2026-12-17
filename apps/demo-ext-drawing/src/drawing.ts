@@ -329,12 +329,10 @@ $('interpolateBtn').onclick = () =>
       },
     )
     const ms = (performance.now() - t0).toFixed(0)
-    const changed = () => {
-      if (revision === start) return false
+    if (revision !== start) {
       status.textContent = 'Drawing changed while interpolating: try again.'
-      return true
+      return
     }
-    if (changed()) return
     // Fill only empty voxels: the worker may label over drawn ones.
     const old = dr.bitmap
     let added = 0
@@ -346,13 +344,14 @@ $('interpolateBtn').onclick = () =>
       status.textContent = `Nothing to fill: draw on two ${plane} slices with a gap between.`
       return
     }
-    const range = await findDrawingBoundarySlices(axis, filled, dr.dims)
-    if (changed()) return // an edit during the lookup must not be overwritten
     dr.pushUndo() // the interpolation is one undoable edit
-    dr.update(filled)
+    dr.update(filled) // emits drawingChanged synchronously
+    const filledAt = revision
+    const done = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
+    status.textContent = done
+    // The lookup copies the bitmap to a worker, so it runs after the edit, not before.
+    const range = await findDrawingBoundarySlices(axis, filled, dr.dims)
+    if (!range || revision !== filledAt) return
     // 0-based voxel indices of the whole drawing on this axis, not only the filled gap
-    const span = range
-      ? `; drawing spans voxel slices ${range.first}-${range.last}`
-      : ''
-    status.textContent = `Filled ${added} voxels between ${plane} slices${span}, ${ms} ms`
+    status.textContent = `${done}; drawing spans voxel slices ${range.first}-${range.last}`
   })

@@ -5,6 +5,7 @@ import * as NVTransforms from '@/math/NVTransforms'
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type { CustomLayoutTile, Rotation2D, ViewHitTest } from '@/NVTypes'
+import { devImageUrl } from '@/testing/headless'
 import {
   type AxisWindowMM,
   cloneSliceTile,
@@ -24,6 +25,7 @@ import {
   screenSlicesLayout,
   slicePanUV,
   sliceRotation,
+  snapToShownSlice,
   tileVisibleWindowMM,
   type VisibleWindowMM,
   visibleWindowMM,
@@ -1395,4 +1397,21 @@ describe('rotate2D and flip2D act on screen', () => {
       near(uv(state(nv), p), [-x, -y])
     }
   })
+})
+
+// At startup the crosshair sits at frac 0.5; on an even dim (MNI dimY 256)
+// that is a voxel boundary. The renderer shows floor(0.5 * 256) = 128, but a
+// float32 pick lands on 127.4999, which rounds to the hidden slice 127.
+test('snapToShownSlice picks the slice the renderer shows', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  const vol = nv.volumes[0]
+  const coronal = NVConstants.SLICE_TYPE.CORONAL
+  const raw = NVTransforms.vox2mm(
+    null,
+    [103, 127.4999, 107],
+    vol.matRAS as mat4,
+  )
+  const first = snapToShownSlice(nv.model, undefined, coronal, raw)
+  expect(Array.from(NVTransforms.mm2vox(vol, first))).toEqual([103, 128, 107])
 })

@@ -45,16 +45,12 @@ export type Wand = {
   idle(): Promise<boolean>
 }
 
-/**
- * `isActive`: the wand tool is chosen. `penValue`: the label it paints.
- * `onApply`: a fill was committed (one undo step).
- */
+/** `isActive`: the wand tool is chosen. `penValue`: the label it paints. */
 export function setupWand(
   ctx: NVExtensionContext,
   status: HTMLElement,
   isActive: () => boolean,
   penValue: () => number,
-  onApply: () => void,
 ): Wand {
   const toleranceSlider = $<HTMLInputElement>('toleranceSlider')
   const percentSlider = $<HTMLInputElement>('percentSlider')
@@ -242,7 +238,6 @@ export function setupWand(
       dr.pushUndo()
       dr.updateRegion(kept.box, kept.voxels)
       status.textContent = status.textContent.replace('Preview', 'Applied')
-      onApply()
       return
     }
     // No matching preview on screen (a fast click): fill on the worker.
@@ -260,7 +255,6 @@ export function setupWand(
         dr.pushUndo() // one snapshot per applied fill, so Undo reverts it
         dr.updateRegion(region.box, region.voxels)
         status.textContent = `Applied: ${describe(region.result, performance.now() - t0)}`
-        onApply()
       } catch (err) {
         if (gen === drawingGen) status.textContent = `Fill failed: ${err}`
       } finally {

@@ -342,6 +342,10 @@ export class NVExtensionContext {
     this.nv.drawUndo()
   }
 
+  drawRedo(): void {
+    this.nv.drawRedo()
+  }
+
   refreshDrawing(): void {
     this.nv.refreshDrawing()
   }
@@ -437,7 +441,13 @@ export function computeSlicePointerEvent(
   )
   if (!mm) return null
 
-  const vox = NVTransforms.mm2vox(vol, mm)
+  const snapped = NVSliceLayout.snapToShownSlice(
+    nv.model,
+    nv.view.screenSlices[hit.tileIndex],
+    hit.sliceType,
+    mm,
+  )
+  const vox = NVTransforms.mm2vox(vol, snapped)
 
   // Bounds check
   const rx = Math.round(vox[0])
@@ -456,7 +466,7 @@ export function computeSlicePointerEvent(
 
   return {
     voxel: [rx, ry, rz],
-    mm: [mm[0], mm[1], mm[2]],
+    mm: snapped,
     sliceType: hit.sliceType,
     canvasX,
     canvasY,

@@ -52,10 +52,20 @@ export const MARK_SCHEMAS = {
   edit_drawing: {
     ...TAB_ARG,
     action: z
-      .enum(['create', 'load', 'undo', 'close', 'svg', 'fill'])
+      .enum([
+        'create',
+        'load',
+        'undo',
+        'redo',
+        'close',
+        'svg',
+        'fill',
+        'bucket',
+      ])
       .describe(
         'create an empty drawing over the base volume, load one from a url, undo the last stroke, ' +
-          'close the drawing, trace it as svg, or fill a shape in it with the pen value.',
+          'redo it, close the drawing, trace it as svg, fill a shape in it with the pen value, or ' +
+          'bucket-fill the region of the label at start_mm with the pen value.',
       ),
     shape: z
       .enum(['rectangle', 'circle', 'sphere'])
@@ -64,7 +74,9 @@ export const MARK_SCHEMAS = {
         'For fill: a rectangle (start_mm and end_mm are opposite corners), or a circle or sphere ' +
           '(start_mm is the centre, end_mm a point on the edge).',
       ),
-    start_mm: triple('For fill: the first point, in world units.').optional(),
+    start_mm: triple(
+      'For fill: the first point; for bucket, the seed. In world units.',
+    ).optional(),
     end_mm: triple('For fill: the second point, in world units.').optional(),
     url: z
       .string()
@@ -73,7 +85,7 @@ export const MARK_SCHEMAS = {
       .describe('For load: where the drawing is.'),
     slice: SLICE_ARG.describe(
       'The slice orientation: for svg, the one shown otherwise; for fill, the plane of a ' +
-        'rectangle or circle, axial otherwise.',
+        'rectangle or circle, axial otherwise; for bucket, the plane to stay in, 3D otherwise.',
     ),
     slice_index: z
       .number()
@@ -289,9 +301,10 @@ export function registerMarkTools(
     title: 'Edit the drawing',
     description:
       'Works on the voxel drawing over the base volume: creates an empty one, loads one from an ' +
-      'address, undoes the last stroke, closes it, traces a slice of it as SVG, or fills a ' +
+      'address, undoes or redoes the last stroke, closes it, traces a slice of it as SVG, fills a ' +
       'rectangle, circle or sphere with the pen value as one undo step (a rectangle or circle in ' +
-      'the axial plane unless slice says otherwise). Freehand strokes are made by hand on the ' +
+      'the axial plane unless slice says otherwise), or bucket-fills the connected region sharing ' +
+      "the seed voxel's label (empty voxels up to any label) with the pen value. Freehand strokes are made by hand on the " +
       'page; the pen settings are in set_options.',
     inputSchema: MARK_SCHEMAS.edit_drawing,
   })

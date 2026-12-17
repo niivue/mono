@@ -151,6 +151,7 @@ export type {
   ColorMap,
   CustomLayoutTile,
   DragReleaseInfo,
+  DrawTool,
   FocusBox,
   PlaneOutline,
   ImageFromUrlOptions,

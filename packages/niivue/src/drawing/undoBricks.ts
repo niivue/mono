@@ -100,6 +100,12 @@ function unpackRow(
   return r
 }
 
+function isSame(a: Uint8Array, b: Uint8Array, n: number): boolean {
+  if (a.length !== n) return false
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 /** Encode `bitmap`, re-encoding only `dirty` bricks and sharing the rest with `base`. */
 export function encodeDrawUndo(
   bitmap: Uint8Array,
@@ -111,6 +117,9 @@ export function encodeDrawUndo(
   const isAll =
     !base || dirty === 'all' || base.length !== brickCount(dims, brick)
   const entry = isAll ? [] : base.slice()
+  // A re-encoded brick equal to the base's shares its array, so callers can
+  // tell an unchanged entry by identity.
+  const prev = base?.length === brickCount(dims, brick) ? base : null
   // Worst case 2 bytes a voxel: a 1-byte literal ends at every equal pair.
   const out = new Uint8Array(brick * brick * brick * 2)
   forEachBrick(dims, brick, (i, o, s) => {
@@ -121,7 +130,8 @@ export function encodeDrawUndo(
         const p = o[0] + dims[0] * (o[1] + y + dims[1] * (o[2] + z))
         k = packRow(bitmap, p, p + s[0], out, k)
       }
-    entry[i] = out.slice(0, k)
+    const old = prev?.[i]
+    entry[i] = old && isSame(old, out, k) ? old : out.slice(0, k)
   })
   return entry
 }

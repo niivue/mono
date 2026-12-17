@@ -796,6 +796,14 @@ export function deserialize(data: Uint8Array): NVDocumentData {
     return !!known && JSON.stringify(known) !== JSON.stringify(cm)
   })
   upgradeLegendFlags(doc)
+  // Before draw.tool, the wand was draw.isClickToSegment.
+  const draw = doc.draw as
+    | { isClickToSegment?: boolean; tool?: string }
+    | undefined
+  if (draw && 'isClickToSegment' in draw) {
+    if (draw.isClickToSegment) draw.tool ??= 'wand'
+    delete draw.isClickToSegment
+  }
 
   return doc
 }

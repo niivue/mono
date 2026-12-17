@@ -107,14 +107,54 @@ test('undo across bricks restores bounded and unbounded edits', async () => {
   nv.drawUndo()
   expect(at(b.min)).toBe(0)
 
-  // Non-overwriting: the next snapshot merges overwritten labels back.
+  // Overwrite off: a snapshot must not merge the previous entry's labels
+  // back, or an erased voxel comes back at the next edit.
   nv.drawIsFillOverwriting = false
   ctx.createEmptyDrawing()
   paint(a, 5)
   dr().pushUndo()
-  paint(a, 6)
+  paint(a, 0)
   dr().pushUndo()
-  expect(at(a.min)).toBe(5)
+  expect(at(a.min)).toBe(0)
+})
+
+// Redo walks the same ring as undo: the first undo stores the latest state,
+// an edit after undo drops the abandoned future, and undo past the oldest
+// wraps to the newest, skipping empty slots.
+test('drawRedo steps forward through the undo ring', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+  const ctx = nv.createExtensionContext()
+  ctx.createEmptyDrawing()
+  const dr = () => ctx.drawing as NonNullable<typeof ctx.drawing>
+  const set = (v: number) => {
+    dr().pushUndo()
+    dr().updateRegion({ min: [0, 0, 0], max: [0, 0, 0] }, new Uint8Array([v]))
+  }
+  const at0 = () => dr().bitmap[0]
+  set(1)
+  set(2)
+  set(3)
+  nv.drawUndo()
+  nv.drawUndo()
+  expect(at0()).toBe(1)
+  // A pre-edit snapshot + write that changes nothing (e.g. a blocked pen/wand
+  // click or a preview put in and taken out) is no edit and keeps redo intact.
+  dr().pushUndo()
+  dr().updateRegion({ min: [0, 0, 0], max: [0, 0, 0] }, new Uint8Array([1]))
+  nv.drawRedo()
+  expect(at0()).toBe(2)
+  set(4) // abandons state 3
+  nv.drawRedo()
+  expect(at0()).toBe(4) // nothing ahead of an edit
+  const seen = [0, 1, 2, 3, 4].map(() => {
+    nv.drawUndo()
+    return at0()
+  })
+  // 4 -> 2 -> 1 -> 0 -> wrap to 4 (3 is gone)
+  expect(seen).toEqual([2, 1, 0, 4, 2])
+  nv.drawRedo()
+  expect(at0()).toBe(4)
 })
 
 // Edits index the drawing with the background's grid: after the background

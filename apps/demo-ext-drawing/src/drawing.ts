@@ -19,7 +19,7 @@ const filledCheck = $<HTMLInputElement>('filledCheck')
 const overwriteCheck = $<HTMLInputElement>('overwriteCheck')
 const penShapeSelect = $<HTMLSelectElement>('penShape')
 const penSizeInput = $<HTMLInputElement>('penSize')
-const redoBtn = $<HTMLButtonElement>('redoBtn')
+const is2DCb = $<HTMLInputElement>('is2DCb')
 const sliceTypeSelect = $<HTMLSelectElement>('sliceType')
 const opacitySlider = $<HTMLInputElement>('opacitySlider')
 const rimCheck = $<HTMLInputElement>('rimCheck')
@@ -62,18 +62,11 @@ reportStrokeFrames(
   },
 )
 
-// --- Redo: core keeps undo only, so the page keeps what each Undo replaced ---
-let redoStack: Uint8Array[] = []
-function edited() {
-  redoStack = []
-  redoBtn.disabled = true
-}
 // Bumped by every drawing change and every pen-down (a stroke only reports
 // on release), so a slow Interpolate can tell the drawing changed under it.
 let revision = 0
-nv.addEventListener('drawingChanged', (e) => {
+nv.addEventListener('drawingChanged', () => {
   revision++
-  if (e.detail.action === 'stroke') edited()
 })
 
 const wand = setupWand(
@@ -81,7 +74,6 @@ const wand = setupWand(
   status,
   () => toolSelect.value === 'wand',
   () => Number(penColorSelect.value),
-  edited,
 )
 /** Run an edit the wand did not make, with its preview out of the drawing. */
 async function edit(change: () => unknown) {
@@ -100,6 +92,7 @@ const HINTS: Record<string, string> = {
   rect: 'Drag a box to fill it.',
   circle: 'Drag from center to edge to fill a circle.',
   wand: 'Hover to preview, click to apply.',
+  bucket: 'Click to fill the region around a voxel (bounded by other colors).',
   'nav:2': 'Drag to measure a length.',
   'nav:7': 'Drag one arm, then click to place the second.',
 }
@@ -112,18 +105,22 @@ function applyTool() {
   const tool = toolSelect.value
   const shape = tool in SHAPES
   const brush = tool === 'pen' || tool === 'erase'
-  const colored = tool === 'pen' || shape || tool === 'wand'
+  const region = tool === 'wand' || tool === 'bucket'
+  const colored = tool === 'pen' || shape || region
   if (tool !== 'nav:8' && !ctx.drawing) ctx.createEmptyDrawing()
   wand.clear()
-  // Shapes fill on dragRelease (below); the wand fills on its own clicks.
+  // Shapes fill on dragRelease (below); the extension wand fills on its own
+  // clicks, the core bucket on a click with the pen on.
   if (tool.startsWith('nav:')) nv.primaryDragMode = Number(tool.slice(4))
   else if (!brush) nv.primaryDragMode = DRAG_MODE.callbackOnly
-  nv.drawIsEnabled = brush
+  nv.drawIsEnabled = brush || tool === 'bucket'
+  nv.drawTool = tool === 'bucket' ? 'bucket' : 'pen'
   nv.drawPenValue = tool === 'erase' ? 0 : Number(penColorSelect.value)
   setFilled()
   penColorSelect.disabled = !colored
-  overwriteCheck.disabled = !colored || tool === 'wand'
+  overwriteCheck.disabled = !colored || region
   filledCheck.disabled = tool !== 'pen'
+  is2DCb.disabled = !region
   penSizeInput.disabled = penShapeSelect.disabled = !brush
   const wandMenu = $<HTMLDetailsElement>('wandMenu')
   wandMenu.classList.toggle('off', tool !== 'wand')
@@ -143,7 +140,6 @@ nv.addEventListener('dragRelease', (e) => {
   const info = e.detail
   if (shape === undefined || button !== 0 || !info.mmLength) return
   nv.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
-  edited()
 })
 
 // The plane last drawn on, which Interpolate fills across.
@@ -172,45 +168,24 @@ overwriteCheck.onchange = () => {
 penShapeSelect.onchange = () => {
   nv.drawPenShape = Number(penShapeSelect.value) as PEN_SHAPE
 }
+// The wand reads it at click time; the core bucket from the viewer.
+is2DCb.onchange = () => {
+  nv.drawClickToSegmentIs2D = is2DCb.checked
+}
 penSizeInput.oninput = () => {
   nv.drawPenSize = Number(penSizeInput.value)
   $('penSizeVal').textContent = penSizeInput.value
 }
 
 // --- Undo, Redo, Clear, Open, Save, Stats ---
-$('undoBtn').onclick = () =>
-  edit(() => {
-    const dr = ctx.drawing
-    if (!dr) return
-    const before = dr.bitmap.slice()
-    let undone = false
-    const onUndo = () => {
-      undone = true
-    }
-    nv.addEventListener('drawingChanged', onUndo, { once: true })
-    ctx.drawUndo()
-    nv.removeEventListener('drawingChanged', onUndo)
-    if (!undone) return
-    // At most one redo step per undo step the ring holds.
-    if (redoStack.push(before) > nv.maxDrawUndoBitmaps) redoStack.shift()
-    redoBtn.disabled = false
-  })
-redoBtn.onclick = () =>
-  edit(() => {
-    const dr = ctx.drawing
-    const next = redoStack.pop()
-    redoBtn.disabled = !redoStack.length
-    if (!dr || !next) return
-    dr.pushUndo()
-    dr.update(next)
-  })
+$('undoBtn').onclick = () => edit(() => ctx.drawUndo())
+$('redoBtn').onclick = () => edit(() => ctx.drawRedo())
 $('clearBtn').onclick = () =>
   edit(() => {
     const dr = ctx.drawing
     if (!dr) return
     dr.pushUndo()
     dr.update(new Uint8Array(dr.bitmap.length))
-    edited()
     status.textContent = 'Cleared (Undo brings it back).'
   })
 
@@ -223,7 +198,6 @@ openFile.onchange = () =>
     if (!file) return
     const ok = await nv.loadDrawing(file)
     applyTool() // loading turns the pen on whatever the tool
-    if (ok) edited()
     status.textContent = ok
       ? `Opened ${file.name}`
       : `${file.name} does not match this volume.`
@@ -285,6 +259,7 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(
 
 // Start from what the controls show.
 nv.drawIsFillOverwriting = overwriteCheck.checked
+nv.drawClickToSegmentIs2D = is2DCb.checked
 nv.drawPenShape = Number(penShapeSelect.value) as PEN_SHAPE
 nv.drawPenSize = Number(penSizeInput.value)
 nv.drawOpacity = Number(opacitySlider.value) / 100
@@ -367,6 +342,5 @@ $('interpolateBtn').onclick = () =>
     }
     dr.pushUndo() // the interpolation is one undoable edit
     dr.update(filled)
-    edited()
     status.textContent = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
   })

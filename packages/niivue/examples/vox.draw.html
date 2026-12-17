@@ -35,6 +35,7 @@
           <option value="rect">Rectangle</option>
           <option value="circle">Circle</option>
           <option value="wand">Magic wand</option>
+          <option value="bucket">Paint bucket</option>
         </optgroup>
         <optgroup label="Measure">
           <option value="nav:2">Length</option>
@@ -43,7 +44,7 @@
       </select>
       <span class="nv-group">
         <button type="button" id="undoBtn" title="Undo the last drawing change">Undo</button>
-        <button type="button" id="redoBtn" disabled>Redo</button>
+        <button type="button" id="redoBtn" title="Redo what Undo undid">Redo</button>
         <button type="button" id="clearBtn" title="Erase the whole drawing (Undo brings it back)">Clear</button>
       </span>
       <span class="nv-group">
@@ -105,12 +106,12 @@
             <option value="1" selected>Round</option>
           </select>
         </label>
+        <label title="Wand and bucket fill only the clicked slice"><input type="checkbox" id="is2DCb" checked /> 2D</label>
         <details id="wandMenu" class="nv-menu">
           <summary>Wand</summary>
           <span class="menu">
             <label title="How similar to the clicked voxel a voxel must be">Tolerance <input type="range" id="toleranceSlider" min="0" max="100" value="5" />
               <output id="toleranceVal">0.05</output></label>
-            <label><input type="checkbox" id="is2DCb" checked /> 2D only</label>
           </span>
         </details>
       </span>

@@ -214,13 +214,15 @@ The volume defaults (`volumeIsChannelStack` false, colour `ADDITIVE`) keep volum
 | `drawPenSize` | Prop | No | |
 | `drawPenShape` | Prop | No | `PEN_SHAPE.RECTANGLE` (default), `PEN_SHAPE.CIRCLE` brush footprint, or `PEN_SHAPE.SPHERE` 3D ball (round in mm) |
 | `drawIsFillOverwriting` | Prop | No | |
+| `drawTool` | Prop | No | `DrawTool`: `'pen' \| 'wand' \| 'bucket'` (default `'pen'`). What a draw click does |
 | `drawOpacity`, `drawRimOpacity`, `drawRimWidth` | Prop | No | Rim width in device pixels |
 | `drawColormap` | Prop | No | Label colormap with IDs 0..255; throws otherwise |
 | `drawingVolume` | Prop (get/set) | No | `NVImage \| null` |
 | `drawingColormaps` | Prop (get) | No | Label colormaps with IDs 0..255 |
 | `createEmptyDrawing()` | Method | No | |
 | `closeDrawing()` | Method | No | Destroys drawingVolume |
-| `drawUndo()` | Method | No | Circular undo buffer |
+| `drawUndo()`, `drawRedo()` | Method | No | Circular undo buffer; undo past the oldest wraps to the newest |
+| `drawBucketFill(mm, sliceType?)` | Method | No | Paint bucket: fills the clicked label's connected region (2D in `sliceType`'s plane, else 3D) with the pen value; one undo step; returns voxels filled |
 | `drawShapeFill(shape, startMm, endMm, sliceType?)` | Method | No | Circle/rectangle (slice plane) or sphere from mm drag points; one undo step |
 | `refreshDrawing()` | Method | No | Force GPU upload |
 | `saveDrawing(filename?)` | Method | Yes | Returns `Uint8Array` or triggers download |
@@ -344,7 +346,7 @@ are exported from the package.
 | `clipPlaneChange` | `{clipPlane}` | |
 | `sliceTypeChange` | `{sliceType}` | |
 | `penValueChanged` | `{penValue}` | |
-| `drawingChanged` | `{action}` | stroke/create/close/undo |
+| `drawingChanged` | `{action}` | stroke/create/close/undo/redo |
 | `drawingEnabled` | `{isEnabled}` | |
 | `annotationChanged` | `{action, added, updated, removed}` | Every annotation change |
 | `colormapAdded` | `{name}` | |
@@ -438,7 +440,7 @@ From the package root (`@niivue/niivue`):
   `NIFTI2`, `TypedVoxelArray`, `SyncOpts`, `SaveVolumeOptions`, `ViewHitTest`,
   `DragReleaseInfo`, `FocusBox`, `ImageFromUrlOptions`, `MeshFromUrlOptions`,
   `MeshLayerFromUrlOptions`, `VolumeUpdate`, `MeshUpdate`,
-  `ReinitializeOptions`, `SlideDrawTool`.
+  `ReinitializeOptions`, `SlideDrawTool`, `DrawTool`.
 - **Animation:** `AnimationTarget`, `VolumeAnimationTarget`,
   `MeshAnimationTarget`, `AnimationOptions`, `AnimationEasing`,
   `AnimationResult`, `AnimationEndReason`.

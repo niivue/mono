@@ -7750,7 +7750,7 @@ export default class NiiVue extends EventTarget {
       linkable[kind].get(url) ? new URL(url, location.href).href : null
     const cap = 64 * 1024 * 1024
     // Estimate first: a scene over the cap is not worth serializing on a
-    // keypress. Counts what NVDocument embeds, bar the RLE-compressed drawing.
+    // keypress. Counts what NVDocument embeds, bar the RLE-compressed drawings.
     const bytes = (arrays: (ArrayBufferView | null | undefined)[]) =>
       arrays.reduce((n, a) => n + (a?.byteLength ?? 0), 0)
     const meshBytes = this.model.meshes.reduce((n, m) => {
@@ -7773,6 +7773,11 @@ export default class NiiVue extends EventTarget {
           : 0)
       )
     }, 0)
+    const signalBytes = bytes(
+      this.model.signals.flatMap((s) =>
+        s.raw.kind === 'physio' ? s.raw.columns : [s.raw.fid],
+      ),
+    )
     const embeddedBytes = this.model
       .getVolumes()
       .reduce(
@@ -7785,7 +7790,7 @@ export default class NiiVue extends EventTarget {
       )
     if (
       ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
-      embeddedBytes + meshBytes <= cap
+      embeddedBytes + meshBytes + signalBytes <= cap
     ) {
       // Tracts, unlinked meshes and the drawing embed too.
       const scene = this.serializeDocument({ linkData: true, linkUrl })

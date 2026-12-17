@@ -701,7 +701,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."
     },
     {
       "jsName": "isDragging",
@@ -5474,6 +5474,10 @@
         "reason": "cannot preempt: the widget command queue runs it after the load_drawing it would cancel"
       },
       {
+        "jsName": "copyToClipboard",
+        "reason": "needs a user gesture in the page (Cmd/Ctrl+C over the canvas)"
+      },
+      {
         "jsName": "createExtensionContext",
         "reason": "return value is not JSON-serializable (JS extension context handle)"
       },
@@ -5488,6 +5492,10 @@
       {
         "jsName": "loadFiles",
         "reason": "argument is not JSON-serializable (browser File objects; use add_volume / add_mesh with a URL or bytes)"
+      },
+      {
+        "jsName": "pasteFromClipboard",
+        "reason": "argument is not JSON-serializable (browser File objects) and the clipboard read needs a user gesture"
       },
       {
         "jsName": "prepareVolume",

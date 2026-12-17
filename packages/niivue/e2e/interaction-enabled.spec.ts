@@ -44,6 +44,7 @@ for (const backend of ['webgl2', 'webgpu']) {
             'dragover',
             'drop',
             'keydown',
+            'paste',
             'pointercancel',
             'pointerdown',
             'pointerleave',

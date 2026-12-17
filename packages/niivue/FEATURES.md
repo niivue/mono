@@ -32,7 +32,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `backend` | Prop (get) | No | `'webgpu' \| 'webgl2' \| undefined` | Read for UI capability gating |
 | `isAntiAlias` | Prop (get) | No | Read-only; default `true` (pass `false` for WebKit WebGPU, #381) | — |
 | `devicePixelRatio` / `forceDevicePixelRatio` | Prop | No | Override DPR | Tune for Retina/ProMotion |
-| `isDragDropEnabled` | Prop | No | Allow file drag-drop; not saved in documents | Usually disable in native shell |
+| `isDragDropEnabled` | Prop | No | Allow file drag-drop and canvas copy/paste; not saved in documents | Usually disable in native shell |
 
 ## 2. Volume Loading & Management
 
@@ -368,6 +368,7 @@ a drag and `azimuth` updates — Swift state needs to follow).
 | `saveDrawing(filename?)` | Method | Yes | NIfTI label volume |
 | `serializeDocument()` | Method | No | Returns CBOR `Uint8Array` |
 | `saveDocument(filename?)` | Method | No | Async; downloads a gzipped CBOR `.nvd` (plain text for `.json`). A matcap from `opts.matcaps` is saved by its name (`'cortex'`), not its URL |
+| `copyToClipboard()` / `pasteFromClipboard(files?)` | Method | No | Cmd/Ctrl+C/V over the canvas: a PNG plus (Chromium) a scene that links unedited URL data; gated by `isDragDropEnabled` |
 | `loadDocument(urlOrFile)` | Method | Yes | Reverse of save. A matcap saved by name is looked up in this instance's `matcaps`; see §7 |
 | `loadDocument(src, { resolveSource })` | Method | Yes | Reopens a lazy or streamed volume, or the slide plane (`slide: true`; saved focal plane / time point reselected), from its saved source descriptor (URL without query or credentials) with the host's credentials (a slide's saved `attribution` is passed too); a newer `loadDocument`, `loadVolumes` or `loadImage` aborts a pending restore |
 | `volumeWriteExtensions`, `volumeExtensions` | Prop (get) | No | |

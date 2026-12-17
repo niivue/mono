@@ -82,7 +82,10 @@ If you do not know whether a file is a volume, a mesh or a signal, call
 
 Drag and drop is on by default. Drop a file on the canvas and NiiVue loads it with `loadImage`, replacing what was shown.
 A dropped `.nvd` document goes to `loadDocument`, and a `.json` sidecar
-dropped together with its data file is paired with it. To turn it off:
+dropped together with its data file is paired with it. Cmd/Ctrl+C over the
+canvas copies the view as a PNG and, in Chromium, as a scene that Cmd/Ctrl+V
+over another NiiVue canvas opens; pasted files load like a drop. To turn both
+off:
 
 ```js
 nv.isDragDropEnabled = false

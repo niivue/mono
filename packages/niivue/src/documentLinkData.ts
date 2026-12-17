@@ -21,6 +21,14 @@ export function isLinkableUrl(url: string | undefined): boolean {
   return u !== '' && !u.startsWith('blob:') && !u.startsWith('data:')
 }
 
+/** The absolute URL a fetch of `url` resolves to now (the page's base URL). */
+export function fetchedHref(url: string): string | undefined {
+  if (!isLinkableUrl(url)) return undefined // no second copy of a data: url
+  return typeof document === 'undefined'
+    ? url
+    : new URL(url, document.baseURI).href
+}
+
 /**
  * The `url` a LINKED entry (volume or mesh; data omitted, refetched on load) is
  * written with, or `null` to embed its data: links only when `linkData` is

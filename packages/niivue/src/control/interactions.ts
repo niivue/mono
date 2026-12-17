@@ -1337,19 +1337,38 @@ function stepFrame(
   return true
 }
 
-function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
-  // composedPath reaches a focused field inside a shadow root.
+// A key or paste event for this canvas: the pointer is over it and no text
+// field has focus (composedPath reaches one inside a shadow root).
+function isCanvasEvent(ctrl: NiiVue, e: Event): boolean {
   const active = e.composedPath()[0]
   if (
     active instanceof HTMLElement &&
     (active.isContentEditable ||
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
   )
-    return
+    return false
   const pointer = ctrl._pointerClient
-  if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
+  return !!pointer && !!clientToBoundsPixel(ctrl, pointer[0], pointer[1])
+}
+
+function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
+  if (!isCanvasEvent(ctrl, e)) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
+  // Cmd/Ctrl+C copies (a text selection keeps the browser's copy), never the clip-plane hotkey.
+  if (key === 'C' && (e.ctrlKey || e.metaKey)) {
+    if (
+      ctrl.opts.isDragDropEnabled &&
+      !e.defaultPrevented &&
+      !e.altKey &&
+      !e.shiftKey &&
+      window.getSelection()?.isCollapsed !== false
+    ) {
+      e.preventDefault()
+      ctrl.copyToClipboard().catch((err) => log.warn('copy failed', err))
+    }
+    return
+  }
   if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
     if (
       ctrl.isFrameHotKeyEnabled &&
@@ -3822,7 +3841,18 @@ export function initInteraction(ctrl: NiiVue): void {
   ctrl.canvas?.addEventListener('wheel', ctrl._eventListeners.wheel, {
     passive: false,
   })
+  ctrl._eventListeners.paste = (e: Event) => {
+    if (!ctrl.opts.isDragDropEnabled || e.defaultPrevented) return
+    if (!isCanvasEvent(ctrl, e)) return
+    e.preventDefault()
+    // clipboardData is only readable during the event.
+    const files = Array.from((e as ClipboardEvent).clipboardData?.files ?? [])
+    ctrl
+      .pasteFromClipboard(files)
+      .catch((err) => log.error('paste failed', err))
+  }
   window.addEventListener('keydown', ctrl._eventListeners.keydown)
+  window.addEventListener('paste', ctrl._eventListeners.paste)
   ctrl.canvas?.addEventListener('dblclick', ctrl._eventListeners.dblclick)
 }
 
@@ -3848,6 +3878,7 @@ export function removeInteractionListeners(ctrl: NiiVue): void {
   if (listeners.keydown) {
     window.removeEventListener('keydown', listeners.keydown)
   }
+  if (listeners.paste) window.removeEventListener('paste', listeners.paste)
   // Siblings on a shared canvas keep its touch policy while one is interactive.
   const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
     (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,

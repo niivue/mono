@@ -50,6 +50,7 @@ import {
   settingsChangeEvents,
   snapshotSettings,
 } from '@/documentEvents'
+import { isTransientStreamedVolume } from '@/documentLinkData'
 import { type DocumentUrlResolver, resolveLinkedEntry } from '@/documentLinks'
 import { defaultMatcap, matcapFromName } from '@/documentMatcap'
 import type { SettingsFillPolicy, SettingsSavePolicy } from '@/documentSettings'
@@ -448,6 +449,8 @@ const DEFAULT_MATCAPS: Record<string, string> = { cortex }
  * it re-streams, so an uncapped retry would loop forever.
  */
 const MAX_CONTEXT_LOSS_RECOVERIES = 2
+// Web custom clipboard format (Chromium); the `web ` prefix is required.
+const CLIPBOARD_SCENE_TYPE = 'web application/x-niivue-document'
 
 type EventHandler = ((e: Event) => void) | ((e: Event) => Promise<void>)
 
@@ -660,6 +663,12 @@ export default class NiiVue extends EventTarget {
   /** Set once `destroy()` runs, so an in-flight async op (e.g. a deferred reload)
    *  can detect a torn-down controller and not mutate/upload against it. */
   private _destroyed = false
+  private _sceneSeq = 0 // a paste loads only if no newer scene load started
+
+  private _supersedeScene(): void {
+    this._sceneSeq++
+    this._documentLoad?.abort()
+  }
   /** Holds the page workers while attached (see _holdPageWorkers). */
   private _holdsPageWorkers = false
   private _attachesPending = 0
@@ -4059,6 +4068,7 @@ export default class NiiVue extends EventTarget {
     return this.opts.isAntiAlias ?? true
   }
 
+  /** Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste. */
   get isDragDropEnabled(): boolean {
     return this.opts.isDragDropEnabled ?? true
   }
@@ -4268,8 +4278,8 @@ export default class NiiVue extends EventTarget {
       | NVImage
       | Array<ImageFromUrlOptions | NVImage>,
   ): Promise<this> {
-    // A new scene supersedes a document still restoring.
-    this._documentLoad?.abort()
+    // A new scene supersedes a document still restoring or a pending paste.
+    this._supersedeScene()
     if (!Array.isArray(volumes)) volumes = [volumes]
     if (this.model.ui.isThumbnailVisible) {
       this._deferredVolumes = volumes
@@ -4328,6 +4338,7 @@ export default class NiiVue extends EventTarget {
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(meshes)) meshes = [meshes]
+    this._supersedeScene()
     if (this.model.ui.isThumbnailVisible) {
       this._deferredMeshes = meshes
       return this
@@ -4728,7 +4739,7 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    this._documentLoad?.abort()
+    this._supersedeScene()
     await this._dispatchImage(pathOrFile, options, true)
   }
 
@@ -5037,6 +5048,7 @@ export default class NiiVue extends EventTarget {
         return
       }
     }
+    vol._edited = true
     markVolumeDataChanged(vol)
     NVModel.growLabelRange(vol)
     await this._updateGL('none', [vol])
@@ -5393,6 +5405,7 @@ export default class NiiVue extends EventTarget {
 
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
+    volume._edited = true // a copy must embed the moved volume
     volume.hdr.affine = NVTransforms.copyAffine(affine)
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
@@ -5465,6 +5478,7 @@ export default class NiiVue extends EventTarget {
       }
       m.positions.set(positions)
     }
+    m._edited = true
     m._positionsVersion = (m._positionsVersion ?? 0) + 1
     if (this.view?.updateMeshVertices(m)) {
       this.drawScene()
@@ -6080,7 +6094,8 @@ export default class NiiVue extends EventTarget {
       return // Already fully loaded
     }
     // A dropped File has no URL to re-fetch — re-open the retained File instead.
-    const src = vol._sourceFile ?? vol.url
+    // The resolved URL keeps the header beside its absolute `_urlImageData`.
+    const src = vol._sourceFile ?? vol._fetchedUrl ?? vol.url
     if (!src) {
       log.warn('loadDeferred4DVolumes: no source (url or File) for re-fetch')
       return
@@ -7693,6 +7708,101 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
+  /**
+   * Copy this view as a PNG and, in Chromium, as a scene a NiiVue canvas
+   * pastes. The scene links unedited volumes and meshes fetched from a URL
+   * (written in full, query token included), embeds the rest, and is left out
+   * over 64 MB. Call from a user gesture. Resolves false with no clipboard or
+   * frame; rejects when the browser refuses the write.
+   * @example canvas.addEventListener('dblclick', () => nv1.copyToClipboard())
+   */
+  async copyToClipboard(): Promise<boolean> {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write)
+      return false
+    const exportCanvas = this._captureCanvas()?.canvas
+    if (!exportCanvas) return false
+    // Blob promises, not blobs: awaiting before write() spends the user gesture.
+    const items: Record<string, Promise<Blob>> = {
+      'image/png': new Promise((resolve, reject) =>
+        exportCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))),
+          'image/png',
+        ),
+      ),
+    }
+    // Link an unedited volume or mesh to the absolute URL it was fetched from;
+    // one url shared by entries from different sources embeds.
+    const links = new Map<string, string | null>()
+    const mark = (key: string, href: string | undefined) =>
+      links.set(
+        key,
+        links.has(key) && links.get(key) !== href ? null : (href ?? null),
+      )
+    const vols = this.model.getVolumes()
+    for (const v of vols)
+      if (v.url) mark(`volume:${v.url}`, v._edited ? undefined : v._fetchedUrl)
+    for (const m of this.model.meshes)
+      if (m.url) mark(`mesh:${m.url}`, m._edited ? undefined : m._fetchedUrl)
+    const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
+      links.get(`${kind}:${url}`) ?? null
+    const cap = 64 * 1024 * 1024
+    // A streamed volume needs its source to restore: a pasted scene would lose it.
+    if (
+      ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
+      !vols.some(isTransientStreamedVolume)
+    ) {
+      let scene: Uint8Array | null = null
+      try {
+        scene = this.serializeDocument({
+          linkData: true,
+          linkUrl,
+          maxBytes: cap,
+        })
+      } catch (err) {
+        log.debug('copyToClipboard: scene left out', err)
+      }
+      if (scene && scene.byteLength <= cap)
+        items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
+          // Chromium rejects the whole item when a blob's type differs from its key.
+          (gz) =>
+            new Blob([gz as Uint8Array<ArrayBuffer>], {
+              type: CLIPBOARD_SCENE_TYPE,
+            }),
+        )
+    }
+    await navigator.clipboard.write([new ClipboardItem(items)])
+    return true
+  }
+
+  /**
+   * Paste a scene copied by {@link copyToClipboard} (replacing this one), else
+   * load `files` (a paste event's `clipboardData.files`) as a drop does,
+   * skipping the browser's copied `image.png`. May prompt for clipboard access.
+   */
+  async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
+    const seq = ++this._sceneSeq
+    let blob: Blob | undefined
+    try {
+      if (ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE))
+        for (const item of await navigator.clipboard.read())
+          if (item.types.includes(CLIPBOARD_SCENE_TYPE)) {
+            blob = await item.getType(CLIPBOARD_SCENE_TYPE)
+            break
+          }
+    } catch (err) {
+      // No clipboard API or permission denied: the files need neither.
+      log.debug('pasteFromClipboard: no clipboard scene', err)
+    }
+    // A later paste or document, or destroy(), overtook a slow clipboard read.
+    if (seq !== this._sceneSeq) return
+    if (blob) return this.loadDocument(new File([blob], 'clipboard.nvd'))
+    // shortcut: a file manager PNG named image.png is skipped too; paste by drop then.
+    const data = files.filter(
+      (f) => !(f.name === 'image.png' && f.type === 'image/png'),
+    )
+    if (data.length > 0) await this.loadFiles(data)
+  }
+
   get volumeWriteExtensions(): string[] {
     return NVVolume.volumeWriteExtensions()
   }
@@ -8679,7 +8789,7 @@ export default class NiiVue extends EventTarget {
   }
 
   destroy(): void {
-    this._documentLoad?.abort()
+    this._supersedeScene()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true
@@ -8956,6 +9066,7 @@ export default class NiiVue extends EventTarget {
         linkData: options?.linkData,
         linkUrl: options?.linkUrl,
         format: options?.format,
+        maxBytes: options?.maxBytes,
       },
       this.opts.matcaps,
     )
@@ -9241,7 +9352,7 @@ export default class NiiVue extends EventTarget {
     },
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
-    this._documentLoad?.abort()
+    this._supersedeScene()
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {

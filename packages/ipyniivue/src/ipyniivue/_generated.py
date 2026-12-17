@@ -216,6 +216,7 @@ cursor and selection handles are unaffected."""
     is_colorbar_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_cross_lines_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_drag_drop_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."""
     is_dragging = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """True during an active pointer drag. Mirrored to `model._isDragging` so the
 view can pause expensive per-frame work (e.g. the chunked-volume upload

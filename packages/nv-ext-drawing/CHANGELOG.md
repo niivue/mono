@@ -1,3 +1,17 @@
+## 1.0.0-rc.301 (2026-12-17)
+
+### Features
+
+- **niivue:** paint bucket, drawRedo, and drawing pick and undo fixes ([#1000](https://github.com/niivue/mono/pull/1000))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.299
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.300 (2026-12-17)
 
 ### Features

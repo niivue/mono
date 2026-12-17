@@ -149,7 +149,9 @@ nv.addEventListener('dragRelease', (e) => {
 // The plane last drawn on, which Interpolate fills across.
 let drawnPlane: SliceType = 0
 ctx.on('slicePointerUp', (e) => {
-  if (toolSelect.value.startsWith('nav:')) return
+  // Erasing in another plane must not move Interpolate off the drawn one.
+  if (toolSelect.value.startsWith('nav:') || toolSelect.value === 'erase')
+    return
   const plane = e.detail.sliceType
   if (plane <= 2) drawnPlane = plane as SliceType
 })

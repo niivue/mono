@@ -223,7 +223,8 @@ export function setupWand(
   })
 
   ctx.on('slicePointerUp', (e) => {
-    if (!isActive() || e.detail.pointerEvent.button !== 0) return
+    // While suspended (Open is replacing the drawing) the handle is stale.
+    if (!isActive() || suspended || e.detail.pointerEvent.button !== 0) return
     const dr = ctx.drawing
     const bg = ctx.backgroundVolume
     if (!dr || !bg) return

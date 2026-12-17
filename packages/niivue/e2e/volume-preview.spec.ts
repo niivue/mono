@@ -43,11 +43,12 @@ for (const backend of ['webgl2', 'webgpu']) {
       ev('pointerdown', mx, my)
       ev('pointerup', mx, my)
       await waitUntil(() => vol.nFrame4D === vol.nTotalFrame4D)
+      // nFrame4D is set before the view rebuild finishes; a busy view keeps its old tiles.
+      await nv.whenUpdatesSettle()
       nv.isGraphVisible = false
-      // The layout can take more than two frames to drop the graph on Metal.
-      const findRender = () => nv.view.screenSlices.find(s => s.axCorSag === SLICE_TYPE.RENDER)
-      await waitUntil(findRender)
-      const render = findRender()
+      await nextFrame()
+      await nextFrame()
+      const render = nv.view.screenSlices.find(s => s.axCorSag === SLICE_TYPE.RENDER)
       const rect = [g.x, g.y, g.width, g.height]
       const sameRect = render?.leftTopWidthHeight.every((v, i) => Math.abs(v - rect[i]) < 0.01)
       nv.isGraphVisible = true

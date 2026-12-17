@@ -1,3 +1,29 @@
+## 1.0.0-rc.300 (2026-12-17)
+
+### Features
+
+- **niivue:** copy the canvas as a PNG and a scene; paste a scene or files ([c936908c9](https://github.com/niivue/mono/commit/c936908c9))
+
+### Fixes
+
+- **niivue:** canvas copy/paste audit fixes and size cuts ([efec2c2d9](https://github.com/niivue/mono/commit/efec2c2d9))
+- **niivue:** count signal samples in the copy size precheck ([12f62571b](https://github.com/niivue/mono/commit/12f62571b))
+- **niivue:** count mesh layer values in the copy size precheck ([e8e589243](https://github.com/niivue/mono/commit/e8e589243))
+- **niivue:** count every embedded mesh and tract array before copying ([049edf063](https://github.com/niivue/mono/commit/049edf063))
+- **niivue:** copy links a mesh only when it was fetched from its url ([907830a2f](https://github.com/niivue/mono/commit/907830a2f))
+- **niivue:** copy links a volume only when it was fetched from its url ([14a022d04](https://github.com/niivue/mono/commit/14a022d04))
+- **niivue:** embed a volume whose image data the document cannot link ([1851f184a](https://github.com/niivue/mono/commit/1851f184a))
+- **niivue:** link a bare volume name on copy only when it was fetched ([3e9efc435](https://github.com/niivue/mono/commit/3e9efc435))
+- **niivue:** link a volume fetched by a bare relative name on copy ([d47e4a3ed](https://github.com/niivue/mono/commit/d47e4a3ed))
+- **niivue:** paste skips only a copied picture; count tracts before serializing ([9c76be6d5](https://github.com/niivue/mono/commit/9c76be6d5))
+- **niivue:** type the clipboard scene blob; cap the whole scene; skip pasted images ([ce01efe75](https://github.com/niivue/mono/commit/ce01efe75))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.299 (2026-12-17)
 
 ### Features

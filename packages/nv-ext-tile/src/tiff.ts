@@ -159,6 +159,7 @@ class RangeClient extends BaseClient {
   // geotiff's block cache swallows client errors into "Request failed"; keep
   // the last one so opening a slide can report the real cause.
   lastError: unknown = null
+  private eofError: unknown = null
   // geotiff passes a signal only to the header and tile fetches, so every read
   // also listens to this: the caller's open signal while opening, then the
   // source's lifetime, which cancels deferred metadata reads (an ICC profile)
@@ -274,7 +275,7 @@ class RangeClient extends BaseClient {
       // geotiff's EOF check; kept as the cause if geotiff then fails on it.
       if (response.status === 416) {
         await response.body?.cancel()
-        this.lastError = new Error(`${this.url}: HTTP 416`)
+        this.lastError = this.eofError = new Error(`${this.url}: HTTP 416`)
         return new RangeResponse(response, new ArrayBuffer(0))
       }
       if (!response.ok)
@@ -300,14 +301,17 @@ class RangeClient extends BaseClient {
           : body.slice().buffer
       const n = data.byteLength
       this.count(n)
-      if (n > limit || (exact !== undefined && n !== exact)) {
+      // An empty 206 is no reply: geotiff would only report "Request failed".
+      if (n === 0 || n > limit || (exact !== undefined && n !== exact)) {
         if (!attempt) continue
         throw new Error(
-          `${this.url} ${range}: expected ${n > limit ? `at most ${limit}` : exact} bytes, received ${n}`,
+          `${this.url} ${range}: expected ${n > limit ? `at most ${limit}` : (exact ?? 'some')} bytes, received ${n}`,
         )
       }
       // Learned only from a reply that proved itself.
       if (total !== undefined) this.size ??= total
+      // An EOF probe's 416 did not fail the read it ended; a sibling's error stands.
+      if (this.lastError === this.eofError) this.lastError = null
       const to = this.root
       if (to.host) to.host.rangeHit()
       else to.unboundHits++
@@ -1668,8 +1672,9 @@ export class TiffSlideSource implements SlideTileSource {
         ? (client.lastError ?? error)
         : error
     }
-    client.openSignal = options.signal ?? null
-    // Range reads hold no handle, so a failed open has none to close.
+    // A failed open aborts every read still in flight, a linked file's too.
+    const opening = new AbortController()
+    client.openSignal = anySignal(options.signal, opening.signal)
     const linked = new LinkedFiles(async (name) => {
       const other = client.linked(name)
       return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
@@ -1688,11 +1693,12 @@ export class TiffSlideSource implements SlideTileSource {
       ).catch(fail)
       opened = await openTiff(tiff, options, linked, options.signal).catch(fail)
       opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened).catch(fail)
-    } finally {
-      // Until the source exists; then its lifetime (below).
-      client.openSignal = null
+      options.signal?.throwIfAborted()
+    } catch (error) {
+      opening.abort()
+      linked.close()
+      throw error
     }
-    options.signal?.throwIfAborted()
     const source = new TiffSlideSource(
       tiff,
       opened,

@@ -7724,9 +7724,18 @@ export default class NiiVue extends EventTarget {
         ),
       ),
     }
-    // A bare name is a dropped File's: another page cannot fetch it.
-    const linkUrl = (url: string) =>
-      url.includes('/') ? new URL(url, location.href).href : null
+    // A dropped File's url is its bare name, which another page cannot fetch.
+    // Volumes record the File; meshes do not, so a bare mesh name embeds.
+    const dropped = new Set(
+      this.model
+        .getVolumes()
+        .filter((v) => v._sourceFile)
+        .map((v) => v.url),
+    )
+    const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
+      dropped.has(url) || (kind === 'mesh' && !url.includes('/'))
+        ? null
+        : new URL(url, location.href).href
     const cap = 64 * 1024 * 1024
     // Estimate first: a scene over the cap is not worth serializing on a
     // keypress. Tracts always embed (see NVDocument), whatever their URL.

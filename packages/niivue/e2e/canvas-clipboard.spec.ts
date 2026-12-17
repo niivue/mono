@@ -37,7 +37,15 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     nv.loadFiles = async (files) => { loads.push(files.length); return loadFiles(files) }
     c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pngOnly }))
     await new Promise((r) => setTimeout(r, 100))
+    const url = nv.volumes[0].url
+    // A volume fetched by a bare relative name links too; only a File embeds.
+    nv.volumes[0].url = 'mni152.nii.gz'
+    written = null
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
+    await waitUntil(() => written)
+    const relative = await written[0].getType('web application/x-niivue-document')
     return {
+      relativeSceneBytes: relative.size,
       imageLoads: loads.length,
       volumeCount: nv.volumes.length,
       copyPrevented: copy.defaultPrevented,
@@ -48,7 +56,7 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
       sceneBytes: scene.size,
       sceneType: scene.type,
       pastePrevented: paste.defaultPrevented,
-      url: nv.volumes[0].url,
+      url,
     }
   })()`)
   expect(result).toMatchObject({
@@ -65,5 +73,6 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
   expect(result.pngBytes).toBeGreaterThan(1000)
   // Linked, not embedded: the MNI voxels alone are megabytes.
   expect(result.sceneBytes).toBeLessThan(64 * 1024)
+  expect(result.relativeSceneBytes).toBeLessThan(64 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

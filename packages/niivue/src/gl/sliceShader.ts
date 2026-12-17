@@ -92,6 +92,11 @@ float overlayVoxelAlpha(vec3 pos) {
 }
 ${paqdEaseAlphaGlsl}
 void main() {
+  // A mosaic tile past the volume edge has its depth texPos outside [0, 1]:
+  // draw nothing rather than the clamped edge slice (snapToShownSlice's slack).
+  vec3 vox = texPos * volumeTexDimsFull;
+  if (any(lessThan(vox, vec3(-0.01))) || any(greaterThan(vox, volumeTexDimsFull + 0.01)))
+    discard;
   // Map the full-volume texPos into this chunk's local texture (skips the
   // halo). Identity for non-chunked volumes.
   vec3 volPos =

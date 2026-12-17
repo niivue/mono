@@ -99,6 +99,12 @@ fn overlayVoxelAlpha(pos: vec3f) -> f32 {
 
 @fragment
 fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
+    // A mosaic tile past the volume edge has its depth texPos outside [0, 1]:
+    // draw nothing rather than the clamped edge slice (snapToShownSlice's slack).
+    let vox = in.texPos * u.volumeTexDimsFull;
+    if (any(vox < vec3f(-0.01)) || any(vox > u.volumeTexDimsFull + 0.01)) {
+        discard;
+    }
     // Map the full-volume texPos into this chunk's local texture (skips the
     // halo). Identity for non-chunked volumes.
     let volPos = (in.texPos - u.chunkSubOrigin) / u.chunkSubSize

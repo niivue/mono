@@ -1,3 +1,14 @@
+## 1.0.0-rc.297 (2026-12-17)
+
+### Fixes
+
+- **niivue:** size the slice compass on the unzoomed tile ([#990](https://github.com/niivue/mono/issues/990))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.296 (2026-12-17)
 
 ### Features

@@ -1,3 +1,19 @@
+## 1.0.0-rc.210 (2026-12-17)
+
+### Fixes
+
+- **nv-ext-tile:** clear only an EOF probe's 416 from lastError ([de27f1f31](https://github.com/niivue/mono/commit/de27f1f31))
+- **nv-ext-tile:** abort linked reads of a failed open; name an empty 206 ([9206b45e0](https://github.com/niivue/mono/commit/9206b45e0))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.297
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.209 (2026-12-17)
 
 ### Updated Dependencies

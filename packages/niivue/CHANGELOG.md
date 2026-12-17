@@ -1,3 +1,19 @@
+## 1.0.0-rc.301 (2026-12-17)
+
+### Fixes
+
+- **niivue:** paint nothing on a mosaic tile past the volume edge ([034fa2d04](https://github.com/niivue/mono/commit/034fa2d04))
+- **niivue:** draw nothing on a mosaic tile past the volume edge ([cad257939](https://github.com/niivue/mono/commit/cad257939))
+- **niivue:** measure the out-of-volume snap slack in voxels ([cdc67ea18](https://github.com/niivue/mono/commit/cdc67ea18))
+- **niivue:** keep a crosshair on a volume face snapped into the volume ([5b4dd83f8](https://github.com/niivue/mono/commit/5b4dd83f8))
+- **niivue:** leave a pick on an out-of-volume mosaic tile unsnapped ([#1000](https://github.com/niivue/mono/issues/1000))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.300 (2026-12-17)
 
 ### Features

@@ -6,7 +6,8 @@ import { syntheticVolume } from './syntheticVolume'
 // rotation2D / flips on real GPUs: a square axial tile of the (asymmetric)
 // synthetic phantom must come out as the unturned capture rotated clockwise or
 // mirrored on screen. Unit tests pin the matrices; only this pins the sign on
-// each backend's clip space and framebuffer.
+// each backend's clip space and framebuffer. A mosaic tile past the volume
+// edge must draw nothing (not the clamped edge slice) and take no pen stroke.
 
 test.use(webgpuUse)
 
@@ -16,10 +17,13 @@ type Result = {
   mismatch?: Record<string, number>
   // Fraction of pixels a quarter turn changes at all (the phantom is not symmetric).
   changed?: number
+  // Non-black pixels on the past-the-edge (left) and inside (right) mosaic tile.
+  lit?: number[]
+  penned?: boolean
 }
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
-  test(`2D rotate and flip draw the turned or mirrored slice (${backend})`, async ({
+  test(`2D rotate, flip and an out-of-volume mosaic tile (${backend})`, async ({
     page,
   }) => {
     test.setTimeout(60_000)
@@ -32,7 +36,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
       const synth = ${syntheticVolume}
       const W = 128
-      const canvas = h.makeCanvas(W, W)
+      const { c: canvas, drag } = h.pointerRig(W)
       const nv = new NiiVue({
         backend: '${backend}',
         sliceType: SLICE_TYPE.AXIAL,
@@ -95,13 +99,29 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         mismatch[name] = diff(img, from[name], 8)
         if (name === 'rot90') changed = diff(img, (x, y) => [x, y], 0)
       }
+      nv.isFlipped2DHorizontal = nv.isFlipped2DVertical = false
+      // Gray fill: the phantom's edge slices are black, so a clamped one would pass.
+      await nv.updateVolumeData(0, new Uint8Array(nv.volumes[0].nVox3D).fill(128))
+      const y0 = nv.model.extentsMin[1]
+      nv.mosaicString = 'C ' + (y0 - 50) + ' ' + (y0 + nv.model.extentsMax[1]) / 2
+      const lit = [0, 0]
+      const img = nv.getCanvasImage().data
+      for (let i = 0; i < img.length; i += 4)
+        if (img[i] + img[i + 1] + img[i + 2] > 24) lit[(i / 4) % W < W / 2 ? 0 : 1]++
+      nv.createEmptyDrawing()
+      nv.drawIsEnabled = true
+      drag([[W / 4, W / 2], [W / 4 + 8, W / 2]])
+      const penned = nv.drawingVolume.img.some((v) => v !== 0)
       nv.destroy()
       canvas.remove()
-      return { mismatch, changed }
+      return { mismatch, changed, lit, penned }
     })()`)
     test.skip(!!result.skip, result.skip)
     expect(result.changed).toBeGreaterThan(0.05)
     for (const [state, bad] of Object.entries(result.mismatch ?? {}))
       expect(bad, state).toBeLessThan(0.01)
+    expect(result.lit?.[0]).toBe(0)
+    expect(result.lit?.[1]).toBeGreaterThan(100)
+    expect(result.penned).toBe(false)
   })
 }

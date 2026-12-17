@@ -2532,14 +2532,22 @@ export function initInteraction(ctrl: NiiVue): void {
         const vol = ctrl.model.getVolumes()[0]
         if (vol) {
           const { pt, mm: shown } = drawPickAt(ctrl, vol, mm)
+          const depth = sliceTypeDim(ctrl.activeTileHit.sliceType)
+          // A mosaic tile past the volume edge shows no slice (its depth stays
+          // unsnapped): paint nothing, or a filled pen wraps to the far face.
+          if (
+            pt[depth] < 0 ||
+            pt[depth] >= (vol.dimsRAS as number[])[depth + 1]
+          ) {
+            startAnnotationDrag(ctrl, evt)
+            return
+          }
           // Wand and bucket: a single click grows a region from the picked
           // voxel (no stroke). In 2D mode the grow stays in the clicked slice
           // plane; otherwise it grows through the connected 3D structure.
           const { tool, clickToSegmentIs2D } = ctrl.model.draw
           if (tool === 'wand' || tool === 'bucket') {
-            const plane = clickToSegmentIs2D
-              ? sliceTypeDim(ctrl.activeTileHit.sliceType)
-              : undefined
+            const plane = clickToSegmentIs2D ? depth : undefined
             if (tool === 'wand') magicWandFill(ctrl, vol, pt, plane)
             else ctrl._drawBucketFillVoxel(pt, plane)
             ctrl._setCrosshairPos(shown, NaN, false)

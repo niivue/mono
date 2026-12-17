@@ -1402,6 +1402,8 @@ describe('rotate2D and flip2D act on screen', () => {
 // At startup the crosshair sits at frac 0.5; on an even dim (MNI dimY 256)
 // that is a voxel boundary. The renderer shows floor(0.5 * 256) = 128, but a
 // float32 pick lands on 127.4999, which rounds to the hidden slice 127.
+// A crosshair clamped onto a face (float32 frac just below 0) must still snap
+// in; a mosaic tile past the edge shows no slice, so its pick stays unsnapped.
 test('snapToShownSlice picks the slice the renderer shows', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
@@ -1414,4 +1416,16 @@ test('snapToShownSlice picks the slice the renderer shows', async () => {
   )
   const first = snapToShownSlice(nv.model, undefined, coronal, raw)
   expect(Array.from(NVTransforms.mm2vox(vol, first))).toEqual([103, 128, 107])
+  const past: [number, number, number] = [10, 500, 20]
+  const tile = { sliceMM: 500 } as SliceTile
+  expect(snapToShownSlice(nv.model, tile, coronal, past)).toEqual(past)
+  for (const y of [-1000, 1000]) {
+    nv._setCrosshairPos([0, y, 0])
+    const face = nv.model.scene2mm(nv.model.scene.crosshairPos)
+    const v = NVTransforms.mm2vox(
+      vol,
+      snapToShownSlice(nv.model, undefined, coronal, face),
+    )
+    expect(v[1]).toBeCloseTo(y < 0 ? 0 : (vol.dimsRAS as number[])[2] - 1) // mm2vox may give -0
+  }
 })

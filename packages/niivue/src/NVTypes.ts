@@ -363,6 +363,12 @@ export type NVImage = {
    */
   _sourceFile?: File
   /**
+   * @internal Loaded by fetching its `url`, so a copied scene may link even a
+   * bare relative name; one restored from embedded data keeps a bare file name
+   * it cannot fetch. Runtime-only, like {@link _sourceFile}.
+   */
+  _fetched?: boolean
+  /**
    * @internal Original `urlImageData` paired payload for detached-header
    * formats (AFNI `.HEAD`+`.BRIK`, NRRD `.nhdr`+`.raw`, MRtrix detached `.mif`,
    * MetaImage detached `.mha`). Kept so a deferred 4D re-read can pass it back

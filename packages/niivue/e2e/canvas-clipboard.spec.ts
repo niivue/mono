@@ -37,6 +37,7 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     nv.loadFiles = async (files) => { loads.push(files.length); return loadFiles(files) }
     c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pngOnly }))
     await new Promise((r) => setTimeout(r, 100))
+    const imageLoads = loads.length
     const url = nv.volumes[0].url
     // A volume fetched by a bare relative name links too; only a File embeds.
     nv.volumes[0].url = 'mni152.nii.gz'
@@ -44,9 +45,26 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
     await waitUntil(() => written)
     const relative = await written[0].getType('web application/x-niivue-document')
+    // A File's bare name stays unfetchable after a paste restores it from the
+    // embedded data, so the next copy must embed it again.
+    const bytes = await (await fetch('/volumes/mni152.nii.gz')).arrayBuffer()
+    await nv.loadFiles([new File([bytes], 'mni152.nii.gz')])
+    const copyScene = async () => {
+      written = null
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
+      await waitUntil(() => written)
+      return written[0].getType('web application/x-niivue-document')
+    }
+    const fromFile = await copyScene()
+    navigator.clipboard.read = async () => written
+    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
+    await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._sourceFile)
+    const recopied = await copyScene()
     return {
+      fromFileBytes: fromFile.size,
+      recopiedBytes: recopied.size,
       relativeSceneBytes: relative.size,
-      imageLoads: loads.length,
+      imageLoads,
       volumeCount: nv.volumes.length,
       copyPrevented: copy.defaultPrevented,
       clipPlaneIndex: nv.currentClipPlaneIndex,
@@ -74,5 +92,7 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
   // Linked, not embedded: the MNI voxels alone are megabytes.
   expect(result.sceneBytes).toBeLessThan(64 * 1024)
   expect(result.relativeSceneBytes).toBeLessThan(64 * 1024)
+  expect(result.fromFileBytes).toBeGreaterThan(1024 * 1024)
+  expect(result.recopiedBytes).toBeGreaterThan(1024 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

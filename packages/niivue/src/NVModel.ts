@@ -1358,7 +1358,7 @@ export default class NVModel {
       ...overrides,
       // A dropped File has no URL to re-fetch; keep it so a deferred 4D reload can
       // re-open it. Runtime-only (the NVDocument serializer allowlists fields).
-      ...(url instanceof File ? { _sourceFile: url } : {}),
+      ...(url instanceof File ? { _sourceFile: url } : { _fetched: true }),
       // Detached-header formats (AFNI .HEAD+.BRIK, NRRD .nhdr+.raw, MRtrix
       // detached .mif, MetaImage detached .mha) need the paired image bytes
       // on every (re-)load; without it the readers throw "pairedImgData not

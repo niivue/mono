@@ -7725,23 +7725,29 @@ export default class NiiVue extends EventTarget {
         ),
       ),
     }
-    // Link only a volume fetched from its url with nothing detached to lose; a
+    // Link only what was fetched from its url, with nothing detached to lose; a
     // dropped File or an embedded restore keeps a url it never fetched, and a
-    // url shared with one of those embeds too. Meshes do not record it, so a
-    // bare mesh name (a dropped File's) embeds.
-    const linkable = new Map<string, boolean>()
+    // url shared with one of those embeds too.
+    const linkable = {
+      volume: new Map<string, boolean>(),
+      mesh: new Map<string, boolean>(),
+    }
+    const mark = (
+      kind: 'volume' | 'mesh',
+      url: string | undefined,
+      ok: boolean,
+    ) => {
+      if (url) linkable[kind].set(url, (linkable[kind].get(url) ?? true) && ok)
+    }
     for (const v of this.model.getVolumes())
-      if (v.url)
-        linkable.set(
-          v.url,
-          (linkable.get(v.url) ?? true) &&
-            v._fetched === true &&
-            isPairedDataLinkable(v.url, v._urlImageData),
-        )
+      mark(
+        'volume',
+        v.url,
+        v._fetched === true && isPairedDataLinkable(v.url, v._urlImageData),
+      )
+    for (const m of this.model.meshes) mark('mesh', m.url, m._fetched === true)
     const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
-      (kind === 'volume' ? linkable.get(url) : url.includes('/'))
-        ? new URL(url, location.href).href
-        : null
+      linkable[kind].get(url) ? new URL(url, location.href).href : null
     const cap = 64 * 1024 * 1024
     // Estimate first: a scene over the cap is not worth serializing on a
     // keypress. Tracts always embed (see NVDocument), whatever their URL.

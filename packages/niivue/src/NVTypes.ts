@@ -674,6 +674,8 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
+  /** @internal Loaded by fetching its `url`; see NVImage `_fetched`. Runtime-only. */
+  _fetched?: boolean
   /** Display name */
   name?: string
   // --- Source data (exactly one is non-null, determined by kind) ---

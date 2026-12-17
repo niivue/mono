@@ -111,6 +111,12 @@ export function createMesh(
 }
 
 export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
+  const loaded = await loadMeshData(mesh)
+  if (typeof mesh.url === 'string') loaded._fetched = true
+  return loaded
+}
+
+async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   const ext = NVLoader.getFileExt(mesh.url)
 
   // Dispatch to tract loading

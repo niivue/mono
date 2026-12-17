@@ -69,7 +69,13 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
     await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._urlImageData)
     const pairRecopy = await copyScene()
+    // A mesh restored from an embedded document keeps a url it never fetched.
+    await nv.loadMeshes([{ url: '/meshes/CIT168.mz3' }])
+    const meshLinked = await copyScene()
+    await nv.loadDocument(new File([nv.serializeDocument()], 'embedded.nvd'))
+    const meshRecopy = await copyScene()
     return {
+      meshBytes: [meshLinked.size, meshRecopy.size],
       pairBytes: [pairCopy.size, pairRecopy.size],
       fromFileBytes: fromFile.size,
       recopiedBytes: recopied.size,
@@ -105,5 +111,6 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
   expect(result.fromFileBytes).toBeGreaterThan(1024 * 1024)
   expect(result.recopiedBytes).toBeGreaterThan(1024 * 1024)
   expect(Math.min(...result.pairBytes)).toBeGreaterThan(64 * 1024)
+  expect(result.meshBytes[1]).toBeGreaterThan(result.meshBytes[0] + 64 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

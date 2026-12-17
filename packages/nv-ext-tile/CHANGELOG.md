@@ -1,3 +1,19 @@
+## 1.0.0-rc.208 (2026-12-17)
+
+### Fixes
+
+- **nv-ext-tile:** count only a 206 suffix reply as its requested length ([35406bef7](https://github.com/niivue/mono/commit/35406bef7))
+- **nv-ext-tile:** leave a suffix read unbuffered so a refused one is not downloaded ([fb6e446fa](https://github.com/niivue/mono/commit/fb6e446fa))
+- **nv-ext-tile:** accept a suffix read only from a visible file tail ([942e80cd6](https://github.com/niivue/mono/commit/942e80cd6))
+- **nv-ext-tile:** fall back when a host mishandles suffix ranges ([be6869d32](https://github.com/niivue/mono/commit/be6869d32))
+
+### Thank You
+
+- Chris Drake
+- Claude
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.207 (2026-12-16)
 
 ### Fixes

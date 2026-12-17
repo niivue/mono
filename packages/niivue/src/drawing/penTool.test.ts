@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 import {
+  bucketFill,
   clampToDimension,
   drawLine,
   drawPoint,
@@ -715,4 +716,51 @@ describe('getSliceIndices', () => {
   test('sagittal_returns_1_2', () => {
     expect(getSliceIndices(2)).toEqual([1, 2])
   })
+})
+
+// Scanline bucket: a run must be revisited from the row above (the inside of
+// a U opens upward), a diagonal wall must hold (4-connected), and `plane`
+// must keep the fill in one slice.
+test('bucketFill fills around a U, holds diagonal walls, recolours labels', () => {
+  const dims = [3, 5, 5, 2]
+  const bm = new Uint8Array(50)
+  for (const [x, y] of [
+    [1, 1],
+    [1, 2],
+    [1, 3],
+    [2, 3],
+    [3, 3],
+    [3, 2],
+    [3, 1],
+  ])
+    bm[x + y * 5] = 9
+  const fill2D = bucketFill(bm, dims, [0, 4, 0], 2, 2)
+  expect(fill2D.filled).toBe(18)
+  expect(bm[2 + 5]).toBe(2) // inside the U
+  expect(bm[25]).toBe(0) // the next slice
+  expect(bucketFill(bm, dims, [0, 0, 1], 3).filled).toBe(25) // 3D, bounded by label 2
+  expect(bucketFill(bm, dims, [1, 1, 0], 0).filled).toBe(7) // erase the U
+  const diag = new Uint8Array(9)
+  diag[2] = diag[4] = diag[6] = 9
+  expect(bucketFill(diag, [3, 3, 3, 1], [0, 0, 0], 1).filled).toBe(3)
+})
+
+test('bucketFill word-skip respects walls at every alignment and unaligned views', () => {
+  // Odd width (19) shifts row start across all 4 byte alignments; vertical
+  // walls at x = 9..12 (one per phase mod 4) must not be breached by u32 skips.
+  for (let wallX = 9; wallX <= 12; wallX++) {
+    const bm = new Uint8Array(19 * 5)
+    for (let y = 0; y < 5; y++) bm[wallX + y * 19] = 128
+    const r = bucketFill(bm, [3, 19, 5, 1], [wallX - 1, 2, 0], 4)
+    expect(r.filled).toBe(wallX * 5)
+    expect(r.min).toEqual([0, 0, 0])
+    expect(r.max).toEqual([wallX - 1, 4, 0])
+    expect(bm[wallX]).toBe(128)
+    expect(bm[wallX + 1]).toBe(0)
+  }
+  // Unaligned byteOffset falls back cleanly; penValue wrapping to target is a no-op.
+  const sub = new Uint8Array(new ArrayBuffer(40), 1, 35)
+  sub[3] = 7
+  expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 256).filled).toBe(0)
+  expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 2).filled).toBe(34)
 })

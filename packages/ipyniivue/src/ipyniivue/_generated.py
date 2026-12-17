@@ -157,7 +157,6 @@ never reads it, and loading a document without it clears it."""
     draw_click_to_segment_is_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_colormap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
-    draw_is_click_to_segment = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_is_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Enable the raster drawing tools (pen/eraser/fill/magic wand). Mutually
 exclusive with {@link annotationIsEnabled} in practice: with both on, raster
@@ -175,6 +174,8 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     draw_rim_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_rim_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0."""
+    draw_tool = traitlets.Enum(["pen", "wand", "bucket"], None, allow_none=True).tag(sync=True)
+    """What a draw click does: see {@link DrawTool}."""
     elevation = traitlets.Float(None, allow_none=True).tag(sync=True)
     font_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     font_min_size = traitlets.Float(None, allow_none=True).tag(sync=True)
@@ -358,7 +359,7 @@ radiological axial slices and `S` for neurological ones; a single flip
 swaps them. On a sheared volume, image space (see `sliceAlignment`) skews
 the compass as it does the slice."""
     slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
-    slide_tool = traitlets.Enum(["pen", "eraser", "bucket", "filled", "wand", "vector"], None, allow_none=True).tag(sync=True)
+    slide_tool = traitlets.Enum(["pen", "wand", "bucket", "eraser", "filled", "vector"], None, allow_none=True).tag(sync=True)
     """Active slide drawing tool."""
     slide_wand_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Magic-wand color tolerance (Euclidean RGB distance)."""
@@ -1044,6 +1045,26 @@ and its volumes alive."""
         """
         self.send({"cmd": "drawAddUndoBitmap", "args": []})
 
+    async def draw_bucket_fill(self, mm: Any, slice_type: Any = _UNSET) -> Any:
+        """Paint bucket at `mm`, as one undo step: fill the connected voxels sharing that voxel's label with `drawPenValue`.
+
+        An empty voxel fills up to any
+        label; a labelled one recolours its region (pen value 0 erases it). An
+        axial, coronal or sagittal `sliceType` keeps the fill in that plane
+        (4-connected); otherwise it grows in 3D (6-connected). Ignores
+        `drawIsFillOverwriting`. Returns the number of voxels filled.
+
+        Parameters
+        ----------
+        mm : ArrayLike<number>
+        slice_type : number | undefined
+
+        Returns
+        -------
+        number
+        """
+        return await self._request("drawBucketFill", _make_args(mm, slice_type))
+
     async def drawing_to_svg(self, slice_type: Any = _UNSET, slice_index: Any = _UNSET) -> Any:
         """Serialize one slice of the voxel drawing to a standalone SVG string (run-length `<rect>`s per label color, sized in voxels).
 
@@ -1062,6 +1083,11 @@ and its volumes alive."""
         string | null
         """
         return await self._request("drawingToSVG", _make_args(slice_type, slice_index))
+
+    def draw_redo(self) -> None:
+        """Step forward one drawing state (wraps from the newest to the oldest).
+        """
+        self.send({"cmd": "drawRedo", "args": []})
 
     def draw_scene(self, needs_sync: Any = _UNSET) -> None:
         self.send({"cmd": "drawScene", "args": _make_args(needs_sync)})
@@ -1090,6 +1116,11 @@ and its volumes alive."""
         return await self._request("drawShapeFill", _make_args(shape, start_mm, end_mm, slice_type))
 
     def draw_undo(self) -> None:
+        """Step back one drawing state.
+
+        The states form a ring of
+        `maxDrawUndoBitmaps`: undo past the oldest wraps to the newest.
+        """
         self.send({"cmd": "drawUndo", "args": []})
 
     def enforce_backend_availability(self) -> None:

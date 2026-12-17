@@ -140,7 +140,7 @@ function applyTool() {
   gl1.style.cursor = TOOL_CURSOR[tool] ?? 'default'
 
   // Raster draw modes are mutually exclusive here.
-  nv1.drawIsClickToSegment = tool === 'wand'
+  nv1.drawTool = tool === 'wand' ? 'wand' : 'pen'
   nv1.drawPenFilled = tool === 'fill'
   nv1.drawPenAutoClose = tool === 'fill'
   // Leave the outgoing mode before entering the new one: raster drawing takes

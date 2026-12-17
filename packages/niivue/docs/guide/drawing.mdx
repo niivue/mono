@@ -67,18 +67,29 @@ label colors: any label colormap whose codes fit in 0 to 255.
 ## Undo
 
 Every stroke, fill and magic-wand click saves an undo step. `drawUndo()` steps
-back one. If you change the drawing yourself (for example from an
-extension), call `drawAddUndoBitmap()` first so that change can be undone
+back one and `drawRedo()` forward one. The steps form a ring of
+`maxDrawUndoBitmaps` states (read when a drawing is created or loaded): undo
+past the oldest wraps to the newest. A new
+edit after an undo drops the states ahead of it. If you change the drawing
+yourself (for example from an extension), call `drawAddUndoBitmap()` first so that change can be undone
 too.
 
 ## Magic wand
 
-Set `drawIsClickToSegment = true` and a click grows a region of similar
+Set `drawTool = 'wand'` and a click grows a region of similar
 intensity from the clicked voxel, painting it with the current pen value.
 `drawClickToSegmentTolerance` sets how similar the voxels must be, and
 `drawClickToSegmentIs2D` (on by default) keeps the region on the clicked
 slice. A `clickToSegment` event reports the voxel count and volume of each
 fill.
+
+## Paint bucket
+
+Set `drawTool = 'bucket'` and a click fills the connected voxels that share
+the clicked voxel's label with the pen value: an empty voxel fills up to any
+drawn label, a labelled one recolours its region (pen value 0 erases it).
+`drawClickToSegmentIs2D` keeps the fill on the clicked slice.
+`drawBucketFill(mm, sliceType)` does the same from code.
 
 ## Saving
 

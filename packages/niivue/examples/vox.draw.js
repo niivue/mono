@@ -13,7 +13,6 @@ const penSize = $('penSize')
 const toleranceSlider = $('toleranceSlider')
 const is2DCb = $('is2DCb')
 const antiAliasCheck = $('antiAliasCheck')
-const redoBtn = $('redoBtn')
 const status = $('status')
 const canvas = $('gl1')
 const report = (text) => {
@@ -32,16 +31,6 @@ $('webgpuCheck').checked = nv1.backend === 'webgpu'
 await nv1.loadVolumes({ url: '/volumes/mni152.nii.gz' })
 await nv1.loadDrawing('/volumes/drawing.nii.gz')
 
-// --- Redo: core keeps undo only, so the page keeps what each Undo replaced ---
-let redoStack = []
-function edited() {
-  redoStack = []
-  redoBtn.disabled = true
-}
-nv1.addEventListener('drawingChanged', (e) => {
-  if (e.detail.action === 'stroke') edited()
-})
-
 // --- Tool menu: the one control deciding what a left drag does ---
 const HINTS = {
   erase: 'Drag to erase.',
@@ -49,6 +38,7 @@ const HINTS = {
   rect: 'Drag a box to fill it.',
   circle: 'Drag from center to edge to fill a circle.',
   wand: 'Click to fill a region of similar intensity.',
+  bucket: 'Click to fill the region around a voxel (bounded by other colors).',
   'nav:2': 'Drag to measure a length.',
   'nav:7': 'Drag one arm, then click to place the second.',
 }
@@ -58,18 +48,20 @@ function applyTool() {
   const tool = toolSelect.value
   const shape = tool in SHAPES
   const brush = tool === 'pen' || tool === 'erase'
-  const colored = tool === 'pen' || shape || tool === 'wand'
+  const region = tool === 'wand' || tool === 'bucket'
+  const colored = tool === 'pen' || shape || region
   if (tool !== 'nav:8' && !nv1.drawingVolume) nv1.createEmptyDrawing()
-  // Shapes fill on dragRelease (below); the wand is a click with the pen on.
+  // Shapes fill on dragRelease (below); wand and bucket are clicks with the pen on.
   if (tool.startsWith('nav:')) nv1.primaryDragMode = Number(tool.slice(4))
   else if (shape) nv1.primaryDragMode = DRAG_MODE.callbackOnly
-  nv1.drawIsEnabled = brush || tool === 'wand'
-  nv1.drawIsClickToSegment = tool === 'wand'
+  nv1.drawIsEnabled = brush || region
+  nv1.drawTool = region ? tool : 'pen'
   nv1.drawPenValue = tool === 'erase' ? 0 : Number(penColor.value)
   setFilled()
   penColor.disabled = !colored
-  overwriteCheck.disabled = !colored || tool === 'wand'
+  overwriteCheck.disabled = !colored || region
   filledCheck.disabled = tool !== 'pen'
+  is2DCb.disabled = !region
   penSize.disabled = penShape.disabled = !brush
   const wandMenu = $('wandMenu')
   wandMenu.classList.toggle('off', tool !== 'wand')
@@ -89,10 +81,8 @@ nv1.addEventListener('dragRelease', (e) => {
   const info = e.detail
   if (shape === undefined || button !== 0 || !info.mmLength) return
   nv1.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
-  edited()
 })
 nv1.addEventListener('clickToSegment', (e) => {
-  edited()
   const d = e.detail
   report(
     `Filled ${d.voxelCount} voxels (${d.mL.toFixed(2)} mL)${d.hitCap ? ', stopped at the voxel cap' : ''}`,
@@ -127,36 +117,13 @@ is2DCb.onchange = () => {
 }
 
 // --- Undo, Redo, Clear, Open, Save, Stats ---
-$('undoBtn').onclick = () => {
-  const dr = ctx.drawing
-  if (!dr) return
-  const before = dr.bitmap.slice()
-  let undone = false
-  const onUndo = () => {
-    undone = true
-  }
-  nv1.addEventListener('drawingChanged', onUndo, { once: true })
-  nv1.drawUndo()
-  nv1.removeEventListener('drawingChanged', onUndo)
-  if (!undone) return
-  // At most one redo step per undo step the ring holds.
-  if (redoStack.push(before) > nv1.maxDrawUndoBitmaps) redoStack.shift()
-  redoBtn.disabled = false
-}
-redoBtn.onclick = () => {
-  const dr = ctx.drawing
-  const next = redoStack.pop()
-  redoBtn.disabled = !redoStack.length
-  if (!dr || !next) return
-  dr.pushUndo()
-  dr.update(next)
-}
+$('undoBtn').onclick = () => nv1.drawUndo()
+$('redoBtn').onclick = () => nv1.drawRedo()
 $('clearBtn').onclick = () => {
   const dr = ctx.drawing
   if (!dr) return
   dr.pushUndo()
   dr.update(new Uint8Array(dr.bitmap.length))
-  edited()
   report('Cleared (Undo brings it back).')
 }
 const openFile = $('openFile')
@@ -167,7 +134,6 @@ openFile.onchange = async () => {
   if (!file) return
   const ok = await nv1.loadDrawing(file)
   applyTool() // loading turns the pen on whatever the tool
-  if (ok) edited()
   report(
     ok ? `Opened ${file.name}` : `${file.name} does not match this volume.`,
   )

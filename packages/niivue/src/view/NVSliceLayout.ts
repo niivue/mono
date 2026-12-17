@@ -11,6 +11,7 @@ import type {
   ViewHitTest,
 } from '@/NVTypes'
 import { getAxisColor } from '@/view/crosshairColor'
+import { isMatRASAxisAligned } from '@/volume/ChunkExplode'
 import type { BuildLineFn } from './NVLine'
 import { projectMMToCanvas } from './sliceUtils'
 
@@ -1624,6 +1625,39 @@ export function screenSlicePick(
     hit.sliceType,
     sliceFrac,
   )
+}
+
+/**
+ * `mm`, picked on a 2D tile, moved through-plane to the centre of the voxel
+ * slice the tile shows: floor(frac * dim), as the renderer samples it.
+ * Rounding the picked point instead flips at a voxel boundary: crosshair frac
+ * 0.5 on an even dim picks 127.4999 in float32, a hidden slice. Only for a
+ * tile that shows a voxel plane (image-aligned, or a volume on world axes):
+ * a world plane through an oblique volume crosses voxel slices.
+ */
+export function snapToShownSlice(
+  model: NVModel,
+  tile: SliceTile | undefined,
+  sliceType: number,
+  mm: ArrayLike<number>,
+): [number, number, number] {
+  const vol = model.volumes[0]
+  if (
+    !vol?.matRAS ||
+    !vol.dimsRAS ||
+    !(tile?.frame || isMatRASAxisAligned(vol.matRAS))
+  )
+    return [mm[0], mm[1], mm[2]]
+  const axis = NVConstants.sliceTypeDim(sliceType)
+  const frac =
+    tile?.sliceMM !== undefined
+      ? model.getSliceTexFracAtMM(axis, tile.sliceMM)
+      : model.getSliceTexFrac(axis)
+  const dim = vol.dimsRAS[axis + 1]
+  const vox = NVTransforms.mm2vox(vol, mm, true)
+  vox[axis] = Math.max(0, Math.min(dim - 1, Math.floor(frac * dim)))
+  const s = NVTransforms.vox2mm(null, [...vox], vol.matRAS)
+  return [s[0], s[1], s[2]]
 }
 
 /** A world-mm point projected onto one slice tile, in canvas pixels. */

@@ -138,6 +138,8 @@ const FEATURES: Record<string, ReadonlyArray<keyof View>> = {
   drawing: [
     'createEmptyDrawing',
     'drawUndo',
+    'drawRedo',
+    'drawBucketFill',
     'closeDrawing',
     'loadDrawing',
     'saveDrawing',

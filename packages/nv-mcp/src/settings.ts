@@ -412,7 +412,10 @@ export const SETTINGS: readonly Setting[] = [
     },
   ),
   num('drawRimWidth', 'The width of that rim, in device pixels.', { min: 0 }),
-  int('drawPenValue', 'The label the pen draws; 0 erases.', { min: 0 }),
+  int('drawPenValue', 'The label the pen draws; 0 erases.', {
+    min: 0,
+    max: 255,
+  }),
   int('drawPenSize', 'The width of the pen, in voxels.', { min: 1 }),
   setting('drawPenShape', 'enum', 'The shape of the pen.', {
     values: PEN_SHAPES,
@@ -421,13 +424,15 @@ export const SETTINGS: readonly Setting[] = [
     'drawIsFillOverwriting',
     'Whether a fill replaces other labels it meets.',
   ),
-  bool(
-    'drawIsClickToSegment',
-    'Whether a click grows a region from the voxel clicked.',
+  setting(
+    'drawTool',
+    'choice',
+    'What a draw click does: paint a pen stroke, grow a region of similar intensity (wand), or fill the region of the clicked label (bucket).',
+    { values: ['pen', 'wand', 'bucket'] },
   ),
   bool(
     'drawClickToSegmentIs2D',
-    'Whether click-to-segment grows in the slice only.',
+    'Whether the wand and bucket grow in the clicked slice only.',
   ),
   num(
     'drawClickToSegmentTolerance',

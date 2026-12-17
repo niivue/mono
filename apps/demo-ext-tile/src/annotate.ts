@@ -183,7 +183,7 @@ export function attachTools(view: SlideView, panes: () => SlideView[]) {
     beginPaint(drawing)
     const value = Number(label.value)
     if (ref) drawing.magicWand(ref, ...p, Number(tolerance.value), value, true)
-    else drawing.bucketFill(...p, value, true)
+    else drawing.bucketFill(...p, value)
   }
   function extendStroke(s: Stroke, e: PointerEvent): void {
     if (s.tap) {

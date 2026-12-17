@@ -9,7 +9,11 @@
 
 import { el as $ } from '@niivue/demo-kit/ui'
 import NiiVue, { DRAG_MODE, PEN_SHAPE, SHOW_RENDER } from '@niivue/niivue'
-import { interpolateMaskSlices, type SliceType } from '@niivue/nv-ext-drawing'
+import {
+  findDrawingBoundarySlices,
+  interpolateMaskSlices,
+  type SliceType,
+} from '@niivue/nv-ext-drawing'
 import { reportStrokeFrames } from './timing'
 import { setupWand } from './wand'
 
@@ -368,5 +372,7 @@ $('interpolateBtn').onclick = () =>
     dr.pushUndo() // the interpolation is one undoable edit
     dr.update(filled)
     edited()
-    status.textContent = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
+    const range = await findDrawingBoundarySlices(axis, filled, dr.dims)
+    const span = range ? ` ${range.first}-${range.last}` : ''
+    status.textContent = `Filled ${added} voxels between ${plane} slices${span}, ${ms} ms`
   })

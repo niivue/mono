@@ -76,20 +76,16 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.selectOption('#sliceType', '2') // a single sagittal slice
     return undefined
   },
-  'demo-ext-drawing-magic-wand': async (page) => {
-    await page.selectOption('#sliceType', '0') // one axial slice
-    await page.waitForTimeout(500)
-    const r = await canvasBox(page)
-    // The default tolerance floods the whole brain; a tight one stays in
-    // the white matter around the seed (left frontal).
-    await page.locator('#toleranceSlider').fill('12')
-    await page.mouse.click(r.x + r.width * 0.45, r.y + r.height * 0.3)
-    return undefined
-  },
   'demo-ext-drawing-drawing': async (page) => {
-    await page.selectOption('#sliceType', '0')
-    await page.click('#enableDrawBtn')
-    await page.check('#penFilled')
+    // Layout is in the View menu, which must be open to pick it.
+    const layout = async (value: string) => {
+      await page.click('#viewMenu summary')
+      await page.selectOption('#sliceType', value)
+      await page.click('#viewMenu summary')
+    }
+    await layout('0')
+    await page.selectOption('#toolSelect', 'pen')
+    await page.check('#filledCheck')
     await page.waitForTimeout(500)
     const r = await canvasBox(page)
     const loop = async (cx: number, cy: number, rad: number) => {
@@ -111,7 +107,7 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100)
     await loop(0.46, 0.45, 0.09)
     await page.click('#interpolateBtn')
-    await page.selectOption('#sliceType', '3') // A+C+S+R shows the filled run
+    await layout('3') // A+C+S+R shows the filled run
     return undefined
   },
   'demo-nv-web-component': async (page) => {

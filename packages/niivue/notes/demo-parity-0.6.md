@@ -93,7 +93,7 @@ Status:
 |---|---|---|---|
 | draw2 | Ported | vox.draw | |
 | draw.ui | Partial | vox.draw, demo-ext-drawing | GrowCut dropped |
-| magic_wand | Ported | demo-ext-drawing/magic-wand, vox.draw | |
+| magic_wand | Ported | demo-ext-drawing/drawing, vox.draw | |
 | cactus | Partial | vox.draw, demo-ext-image-processing | Otsu/removeHaze moved to the extension; GrowCut dropped |
 | freesurfer | Partial | freesurfer.clip, vox.draw | |
 | denoise | Partial | demo-ext-image-processing | Otsu shown; precomputed denoise not |

@@ -1,15 +1,7 @@
 /**
- * Shared by the two demo pages: the `?volume=` override and the timing
- * readouts that make drawing responsiveness visible on a large volume.
+ * Pen stroke frame timing, which makes drawing responsiveness visible on a
+ * large volume.
  */
-
-/** `?volume=<url>` replaces the demo volume, e.g. with a large one. */
-export function demoVolumeUrl(): string {
-  return (
-    new URLSearchParams(location.search).get('volume') ||
-    '/volumes/mni152.nii.gz'
-  )
-}
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
@@ -19,11 +11,11 @@ function median(values: number[]): number {
 
 /**
  * Report the frame intervals of each pen stroke (a left-button drag on
- * `canvas` while `isDrawing()`): the drawing is refreshed once per frame, so a
+ * `target` while `isDrawing()`): the drawing is refreshed once per frame, so a
  * slow refresh shows up as long frames.
  */
 export function reportStrokeFrames(
-  canvas: HTMLCanvasElement,
+  target: HTMLElement,
   isDrawing: () => boolean,
   report: (text: string) => void,
 ): void {
@@ -37,7 +29,7 @@ export function reportStrokeFrames(
     last = now
     frame = requestAnimationFrame(tick)
   }
-  canvas.addEventListener('pointerdown', (e) => {
+  target.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !isDrawing()) return
     intervals = []
     last = -1

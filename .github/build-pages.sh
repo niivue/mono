@@ -94,6 +94,8 @@ done
 # The calipers page was retired: volume.html shows the same ruler.
 redirect uikit/calipers.html ../demo-uikit/volume.html
 redirect demo-uikit/calipers.html volume.html
+# The magic wand page merged into drawing.html.
+redirect demo-ext-drawing/magic-wand.html drawing.html
 
 # Documentation site
 mkdir -p _site/docs

@@ -4,84 +4,179 @@
     <meta charset="utf-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-    <title>NiiVue — Drawing Interpolation</title>
+    <title>NiiVue — Drawing</title>
     <link rel="icon" href="data:," />
     <style>
       @import '@niivue/demo-kit/styles/niivue.css';
 
-      .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-      #timing { color: #fc8; }
+      /* Its own row, enabled per tool, so switching tools never resizes the canvas. */
+      #toolOptions { flex-basis: 100%; min-height: 30px; }
+      #toolSelect { font-weight: 600; }
+      input[type='range'] { width: 64px; }
+      input[type='number'] { width: 4em; }
+      output { min-width: 2.4em; font-variant-numeric: tabular-nums; }
+      #aboutMenu { margin-left: auto; }
+      #aboutMenu .menu, #viewMenu .menu { right: 0; }
+      #aboutMenu .menu { width: min(28em, 80vw); display: block; line-height: 1.4; }
+      #aboutMenu p { margin: 4px 0; }
     </style>
   </head>
   <body>
     <header class="nv-bar">
-      <div class="toolbar-group">
-        <select id="sliceType">
-          <option value="0">Axial</option>
-          <option value="1">Coronal</option>
-          <option value="2">Sagittal</option>
-          <option value="3" selected>A+C+S+R</option>
-        </select>
-      </div>
+      <select id="toolSelect" aria-label="Tool" title="What a left drag on a 2D slice does">
+        <optgroup label="Navigate">
+          <option value="nav:8" selected>Move crosshair</option>
+          <option value="nav:3">Pan</option>
+          <option value="nav:9">Window/level</option>
+          <option value="nav:1">Contrast (box)</option>
+          <option value="nav:11">Scroll slices</option>
+        </optgroup>
+        <optgroup label="Edit">
+          <option value="erase">Erase</option>
+        </optgroup>
+        <optgroup label="Draw">
+          <option value="pen">Pen</option>
+          <option value="rect">Rectangle</option>
+          <option value="circle">Circle</option>
+          <option value="wand">Magic wand</option>
+        </optgroup>
+        <optgroup label="Measure">
+          <option value="nav:2">Length</option>
+          <option value="nav:7">Angle</option>
+        </optgroup>
+      </select>
+      <span class="nv-group">
+        <button type="button" id="undoBtn" title="Undo the last drawing change">Undo</button>
+        <button type="button" id="redoBtn" disabled>Redo</button>
+        <button type="button" id="clearBtn" title="Erase the whole drawing (Undo brings it back)">Clear</button>
+      </span>
+      <span class="nv-group">
+        <button type="button" id="openBtn" title="Open a drawing (.nii, .nii.gz) matching this volume">Open…</button>
+        <button type="button" id="saveBtn" title="Download the drawing as drawing.nii.gz">Save…</button>
+        <input type="file" id="openFile" accept=".nii,.gz" hidden />
+        <button type="button" id="statsBtn" title="Size and intensity of the drawn region">Stats</button>
+      </span>
+      <details id="aboutMenu" class="nv-menu">
+        <summary>About</summary>
+        <div class="menu">
+          <p>
+            The <a href="../examples/vox.draw.html">basic drawing demo</a> uses
+            only NiiVue. This page adds the
+            <code>@niivue/nv-ext-drawing</code> extension:
+          </p>
+          <ul>
+            <li><b>Interpolate</b>: draw on a few slices, then fill the slices
+              between them, optionally guided by image intensity.</li>
+            <li><b>Magic wand</b> with a live preview under the pointer, threshold
+              modes, connectivity and a distance limit, run on a worker.</li>
+          </ul>
+        </div>
+      </details>
+      <details id="viewMenu" class="nv-menu">
+        <summary>View</summary>
+        <span class="menu">
+          <label>Layout
+            <select id="sliceType">
+              <option value="0">Axial</option>
+              <option value="1">Coronal</option>
+              <option value="2">Sagittal</option>
+              <option value="4">Render</option>
+              <option value="3" selected>A+C+S+R</option>
+            </select>
+          </label>
+          <label>Opacity <input type="range" id="opacitySlider" min="0" max="100" value="80" /></label>
+          <label title="Outline each drawn region"><input type="checkbox" id="rimCheck" /> Rim</label>
+          <label><input type="checkbox" id="webgpuCheck" /> WebGPU</label>
+          <label><input type="checkbox" id="antiAliasCheck" /> Anti-alias</label>
+          <span class="nv-group" title="Move the crosshair one voxel">Nudge
+            <button type="button" data-nudge="-1,0,0">L</button>
+            <button type="button" data-nudge="1,0,0">R</button>
+            <button type="button" data-nudge="0,-1,0">P</button>
+            <button type="button" data-nudge="0,1,0">A</button>
+            <button type="button" data-nudge="0,0,-1">I</button>
+            <button type="button" data-nudge="0,0,1">S</button>
+          </span>
+        </span>
+      </details>
 
-      <div class="toolbar-group">
-        <label><input type="checkbox" id="useWebGPU" checked /> WebGPU</label>
-      </div>
-
-      <div class="toolbar-group">
-        <label>Drawing:</label>
-        <button type="button" id="enableDrawBtn">Enable</button>
-        <label for="penColor">Color:</label>
-        <select id="penColor">
-          <option value="1" selected>Red (1)</option>
-          <option value="2">Green (2)</option>
-          <option value="3">Blue (3)</option>
-          <option value="4">Yellow (4)</option>
-          <option value="5">Cyan (5)</option>
-          <option value="6">Magenta (6)</option>
-          <option value="7">White (7)</option>
-          <option value="0">Erase (0)</option>
-        </select>
-        <label for="penShape">Shape:</label>
-        <select id="penShape">
-          <option value="0" selected>Rectangle</option>
-          <option value="1">Circle</option>
-        </select>
-        <label for="penSize">Size:</label>
-        <input type="range" id="penSize" min="1" max="10" value="3" style="width:60px" />
-        <label><input type="checkbox" id="penFilled" /> Filled</label>
-        <button type="button" id="undoBtn">Undo</button>
-      </div>
-
-      <div class="toolbar-group">
-        <label>Interpolation:</label>
-        <select id="interpAxis">
-          <option value="0" selected>Axial</option>
-          <option value="1">Coronal</option>
-          <option value="2">Sagittal</option>
-        </select>
-        <label><input type="checkbox" id="intensityGuided" /> Intensity-guided</label>
-        <button type="button" id="findBoundaryBtn">Find Boundaries</button>
-        <button type="button" id="interpolateBtn">Interpolate</button>
-      </div>
-
-      <div class="toolbar-group" id="intensityParams" style="display:none">
-        <label>α: <input type="range" id="alphaSlider" min="0" max="100" value="70" style="width:60px" />
-          <span id="alphaVal">0.70</span></label>
-        <label>σ: <input type="range" id="sigmaSlider" min="1" max="100" value="10" style="width:60px" />
-          <span id="sigmaVal">0.10</span></label>
-        <label>thresh: <input type="range" id="threshSlider" min="1" max="100" value="38" style="width:60px" />
-          <span id="threshVal">0.38</span></label>
-        <label><input type="checkbox" id="smoothCb" checked /> Smooth</label>
-      </div>
-
-      <span id="status"></span>
-      <span id="timing"></span>
+      <span id="toolOptions" class="nv-group">
+        <label>Color
+          <select id="penColor">
+            <option value="1" selected>Red</option>
+            <option value="2">Green</option>
+            <option value="3">Blue</option>
+            <option value="4">Yellow</option>
+            <option value="5">Cyan</option>
+            <option value="6">Magenta</option>
+            <option value="7">White</option>
+          </select>
+        </label>
+        <label title="Fill the outline when the pen is released (Rectangle and Circle always fill)">
+          <input type="checkbox" id="filledCheck" /> Filled
+        </label>
+        <label title="Paint over voxels that already have another color">
+          <input type="checkbox" id="overwriteCheck" checked /> Overwrite
+        </label>
+        <label title="Pen and eraser width in voxels">Size <input type="range" id="penSize" min="1" max="10" value="3" />
+          <output id="penSizeVal" for="penSize">3</output></label>
+        <label title="Pen and eraser footprint">Brush
+          <select id="penShape">
+            <option value="0">Square</option>
+            <option value="1" selected>Round</option>
+          </select>
+        </label>
+        <details id="wandMenu" class="nv-menu">
+          <summary>Wand</summary>
+          <span class="menu">
+            <label>Threshold
+              <select id="thresholdModeSelect">
+                <option value="symmetric" selected>Seed ± tolerance</option>
+                <option value="percent">Seed ± percent</option>
+                <option value="bright">Brighter only</option>
+                <option value="dark">Darker only</option>
+                <option value="auto">Auto (bright or dark)</option>
+              </select>
+            </label>
+            <label>Tolerance <input type="range" id="toleranceSlider" min="0" max="500" value="50" />
+              <output id="toleranceVal">50</output></label>
+            <label>Percent <input type="range" id="percentSlider" min="0" max="100" value="10" />
+              <output id="percentVal">10%</output></label>
+            <label><input type="checkbox" id="is2DCb" checked /> 2D only</label>
+            <label title="Limit the fill radius">Max distance (mm) <input type="number" id="maxDistInput" placeholder="∞" /></label>
+            <label>Connectivity
+              <select id="connectivitySelect">
+                <option value="6" selected>6</option>
+                <option value="18">18</option>
+                <option value="26">26</option>
+              </select>
+            </label>
+          </span>
+        </details>
+        <span class="nv-group">
+          <button type="button" id="interpolateBtn" title="Fill the slices between drawn slices, in the plane last drawn on">Interpolate</button>
+          <details id="interpMenu" class="nv-menu">
+            <summary>Options</summary>
+            <span class="menu">
+              <label><input type="checkbox" id="intensityGuided" /> Intensity-guided</label>
+              <label title="Weight of image intensity against shape">α <input type="range" id="alphaSlider" min="0" max="100" value="70" disabled />
+                <output id="alphaVal">0.70</output></label>
+              <label title="Intensity similarity width">σ <input type="range" id="sigmaSlider" min="1" max="100" value="10" disabled />
+                <output id="sigmaVal">0.10</output></label>
+              <label title="Probability above which a voxel is filled">Threshold <input type="range" id="threshSlider" min="1" max="100" value="38" />
+                <output id="threshVal">0.38</output></label>
+              <label><input type="checkbox" id="smoothCb" checked /> Smooth</label>
+            </span>
+          </details>
+        </span>
+      </span>
     </header>
     <main>
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">&nbsp;</footer>
+    <footer class="nv-footer-split nv-footer-line">
+      <span id="status">&nbsp;</span>
+      <span id="location"></span>
+    </footer>
     <script type="module" src="src/drawing.ts"></script>
   </body>
 </html>

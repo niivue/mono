@@ -83,6 +83,7 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
+import { isPairedDataLinkable } from '@/volume/pairedImage'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -427,6 +428,16 @@ export interface SerializeOptions {
    * either. `saveDocument` picks `'json'` automatically for a `.json` filename.
    */
   format?: 'cbor' | 'json'
+  /** Throw a RangeError, before encoding, when embedded arrays exceed this many bytes. */
+  maxBytes?: number
+}
+
+function embeddedBytes(x: unknown): number {
+  if (ArrayBuffer.isView(x)) return x.byteLength
+  if (!x || typeof x !== 'object') return 0
+  let n = 0
+  for (const v of Object.values(x)) n += embeddedBytes(v)
+  return n
 }
 
 // Defaults for the SERIALIZED subset of scene fields (a sparse document omits
@@ -485,7 +496,14 @@ export function serialize(
       // and this volume has a fetchable URL (then the loader refetches it). A
       // linked volume with no usable URL still embeds so the document round-trips.
       if (v.hdr && v.img) {
-        const url = linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
+        // A document has no field for detached image data: link only when the
+        // loader finds it again beside the header (.HEAD+.BRIK).
+        const url = isPairedDataLinkable(
+          v._fetchedUrl ?? v.url,
+          v._urlImageData,
+        )
+          ? linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
+          : null
         if (url !== null) {
           // linked: bytes omitted, loader fetches from url
           vol.url = url
@@ -750,6 +768,11 @@ export function serialize(
     })
   if (Object.keys(colormaps).length > 0) doc.colormaps = colormaps
 
+  const bytes = options?.maxBytes == null ? 0 : embeddedBytes(doc)
+  if (options?.maxBytes != null && bytes > options.maxBytes)
+    throw new RangeError(
+      `document embeds ${bytes} bytes, over ${options.maxBytes}`,
+    )
   if (options?.format === 'json') {
     return new TextEncoder().encode(encodeDocumentJSON(doc))
   }
@@ -796,6 +819,14 @@ export function deserialize(data: Uint8Array): NVDocumentData {
     return !!known && JSON.stringify(known) !== JSON.stringify(cm)
   })
   upgradeLegendFlags(doc)
+  // Before draw.tool, the wand was draw.isClickToSegment.
+  const draw = doc.draw as
+    | { isClickToSegment?: boolean; tool?: string }
+    | undefined
+  if (draw && 'isClickToSegment' in draw) {
+    if (draw.isClickToSegment) draw.tool ??= 'wand'
+    delete draw.isClickToSegment
+  }
 
   return doc
 }

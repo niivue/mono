@@ -39,6 +39,7 @@
           <option value="rect">Rectangle</option>
           <option value="circle">Circle</option>
           <option value="wand">Magic wand</option>
+          <option value="bucket">Paint bucket</option>
         </optgroup>
         <optgroup label="Measure">
           <option value="nav:2">Length</option>
@@ -47,7 +48,7 @@
       </select>
       <span class="nv-group">
         <button type="button" id="undoBtn" title="Undo the last drawing change">Undo</button>
-        <button type="button" id="redoBtn" disabled>Redo</button>
+        <button type="button" id="redoBtn" title="Redo what Undo undid">Redo</button>
         <button type="button" id="clearBtn" title="Erase the whole drawing (Undo brings it back)">Clear</button>
       </span>
       <span class="nv-group">
@@ -125,6 +126,7 @@
             <option value="1" selected>Round</option>
           </select>
         </label>
+        <label title="Wand and bucket fill only the clicked slice"><input type="checkbox" id="is2DCb" checked /> 2D</label>
         <details id="wandMenu" class="nv-menu">
           <summary>Wand</summary>
           <span class="menu">
@@ -141,7 +143,6 @@
               <output id="toleranceVal">50</output></label>
             <label>Percent <input type="range" id="percentSlider" min="0" max="100" value="10" />
               <output id="percentVal">10%</output></label>
-            <label><input type="checkbox" id="is2DCb" checked /> 2D only</label>
             <label title="Limit the fill radius">Max distance (mm) <input type="number" id="maxDistInput" placeholder="∞" /></label>
             <label>Connectivity
               <select id="connectivitySelect">

@@ -395,6 +395,7 @@ import type {
   AnnotationConfig,
   CinematicOptions,
   DrawConfig,
+  DrawTool,
   InteractionConfig,
   LayoutConfig,
   MeshRenderConfig,
@@ -672,7 +673,7 @@ export const DRAW_DEFAULTS: DrawConfig = {
   rimOpacity: -1,
   rimWidth: 1,
   colormap: 'Draw',
-  isClickToSegment: false,
+  tool: 'pen',
   clickToSegmentTolerance: 0.05,
   clickToSegmentIs2D: true,
   penShape: PEN_SHAPE.RECTANGLE,
@@ -682,6 +683,8 @@ export const DRAW_DEFAULTS: DrawConfig = {
 export function clampPenSize(v: number): number {
   return Number.isFinite(v) ? Math.max(1, Math.round(v)) : DRAW_DEFAULTS.penSize
 }
+
+export const DRAW_TOOLS: readonly DrawTool[] = ['pen', 'wand', 'bucket']
 
 export const RULER_UNITS: readonly RulerUnits[] = [
   'auto',
@@ -752,6 +755,7 @@ export function normalizeSettings(m: {
   mesh.crosscutWidth = clampCrosscutWidth(mesh.crosscutWidth)
   mesh.thicknessOn2D = normalizeThicknessOn2D(mesh.thicknessOn2D)
   draw.penSize = clampPenSize(draw.penSize)
+  if (!DRAW_TOOLS.includes(draw.tool)) draw.tool = DRAW_DEFAULTS.tool
   draw.opacity = clampFinite(draw.opacity, [0, 1], DRAW_DEFAULTS.opacity)
   draw.clickToSegmentTolerance = clampFinite(
     draw.clickToSegmentTolerance,

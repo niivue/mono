@@ -290,6 +290,149 @@ export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
   return { filled, min, max, hitCap }
 }
 
+/**
+ * Paint bucket: fill the voxels connected to `seed` (6-connected; 4 in a
+ * plane) that share its label with `penValue`. An empty seed fills up to any
+ * label; a labelled seed recolours that label's region. `plane` (0=x, 1=y,
+ * 2=z) keeps the fill in the seed's slice on that axis. Scanline fill: each
+ * dequeued voxel paints its whole x-run, then queues one voxel per target run
+ * in the neighbouring rows. The FIFO holds flat indices and doubles when
+ * full; painting marks a voxel done (target !== penValue), so no visited
+ * array. No cap: the drawing is already that size.
+ */
+export function bucketFill(
+  drawBitmap: Uint8Array,
+  dims: ArrayLike<number>, // NIfTI-style [ndim, dimX, dimY, dimZ]
+  seed: readonly [number, number, number],
+  penValue: number,
+  plane = -1,
+): FloodFill3DResult {
+  const dx = dims[1]
+  const dxy = dx * dims[2]
+  const [sx, sy, sz] = seed
+  const min: [number, number, number] = [sx, sy, sz]
+  const max: [number, number, number] = [sx, sy, sz]
+  const done = { filled: 0, min, max, hitCap: false }
+  const lo = [0, 0, 0]
+  const hi = [dx - 1, dims[2] - 1, dims[3] - 1]
+  for (let i = 0; i < 3; i++)
+    if (seed[i] < lo[i] || seed[i] > hi[i]) return done
+  if (plane >= 0) lo[plane] = hi[plane] = seed[plane]
+  const bm = drawBitmap
+  const pen = penValue & 0xff
+  const target = bm[sx + sy * dx + sz * dxy]
+  if (target === pen) return done
+  // 4-byte word view to skip homogeneous target / penValue spans on aligned bitmaps.
+  const u32 =
+    (bm.byteOffset & 3) === 0
+      ? new Uint32Array(bm.buffer, bm.byteOffset, bm.byteLength >>> 2)
+      : null
+  const t32 = (target * 0x01010101) >>> 0
+  const p32 = (pen * 0x01010101) >>> 0
+  let queue = new Uint32Array(1024)
+  let mask = queue.length - 1
+  let head = 0
+  let count = 0
+  const push = (i: number): void => {
+    if (count > mask) {
+      const grown = new Uint32Array(queue.length * 2)
+      grown.set(queue.subarray(head))
+      grown.set(queue.subarray(0, head), queue.length - head)
+      queue = grown
+      mask = queue.length - 1
+      head = 0
+    }
+    queue[(head + count++) & mask] = i
+  }
+  // Queue the first voxel of each target run in a neighbouring row's span.
+  const scan = u32
+    ? (from: number, to: number): void => {
+        let i = from
+        while (i <= to) {
+          while (i <= to && bm[i] !== target) {
+            if ((i & 3) === 0) {
+              while (i + 3 <= to && u32[i >>> 2] === p32) i += 4
+              if (i > to || bm[i] === target) break
+            }
+            i++
+          }
+          if (i > to) break
+          push(i)
+          i++
+          while (i <= to && bm[i] === target) {
+            if ((i & 3) === 0) {
+              while (i + 3 <= to && u32[i >>> 2] === t32) i += 4
+              if (i > to || bm[i] !== target) break
+            }
+            i++
+          }
+        }
+      }
+    : (from: number, to: number): void => {
+        let inRun = false
+        for (let i = from; i <= to; i++) {
+          if (bm[i] !== target) inRun = false
+          else if (!inRun) {
+            inRun = true
+            push(i)
+          }
+        }
+      }
+  const [loX, loY, loZ] = lo
+  const [hiX, hiY, hiZ] = hi
+  push(sx + sy * dx + sz * dxy)
+  let filled = 0
+  while (count > 0) {
+    const f = queue[head]
+    head = (head + 1) & mask
+    count--
+    if (bm[f] !== target) continue
+    const z = Math.floor(f / dxy)
+    const zOff = z * dxy
+    const y = Math.floor((f - zOff) / dx)
+    const row = zOff + y * dx
+    let li = f
+    let ri = f
+    const minI = row + loX
+    const maxI = row + hiX
+    if (u32) {
+      while (li > minI && bm[li - 1] === target) {
+        if ((li & 3) === 0) {
+          while (li - 4 >= minI && u32[(li - 4) >>> 2] === t32) li -= 4
+          if (li <= minI || bm[li - 1] !== target) break
+        }
+        li--
+      }
+      while (ri < maxI && bm[ri + 1] === target) {
+        if (((ri + 1) & 3) === 0) {
+          while (ri + 4 <= maxI && u32[(ri + 1) >>> 2] === t32) ri += 4
+          if (ri >= maxI || bm[ri + 1] !== target) break
+        }
+        ri++
+      }
+    } else {
+      while (li > minI && bm[li - 1] === target) li--
+      while (ri < maxI && bm[ri + 1] === target) ri++
+    }
+    const l = li - row
+    const r = ri - row
+    bm.fill(pen, li, ri + 1)
+    filled += r - l + 1
+    if (l < min[0]) min[0] = l
+    if (r > max[0]) max[0] = r
+    if (y < min[1]) min[1] = y
+    if (y > max[1]) max[1] = y
+    if (z < min[2]) min[2] = z
+    if (z > max[2]) max[2] = z
+    if (y > loY) scan(row - dx + l, row - dx + r)
+    if (y < hiY) scan(row + dx + l, row + dx + r)
+    if (z > loZ) scan(row - dxy + l, row - dxy + r)
+    if (z < hiZ) scan(row + dxy + l, row + dxy + r)
+  }
+  done.filled = filled
+  return done
+}
+
 export interface MagicWand3DParams {
   seed: readonly [number, number, number]
   drawBitmap: Uint8Array

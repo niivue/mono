@@ -43,6 +43,8 @@ for (const backend of ['webgl2', 'webgpu']) {
       ev('pointerdown', mx, my)
       ev('pointerup', mx, my)
       await waitUntil(() => vol.nFrame4D === vol.nTotalFrame4D)
+      // nFrame4D is set before the view rebuild finishes; a busy view keeps its old tiles.
+      await nv.whenUpdatesSettle()
       nv.isGraphVisible = false
       await nextFrame()
       await nextFrame()

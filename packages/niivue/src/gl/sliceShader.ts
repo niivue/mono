@@ -92,6 +92,10 @@ float overlayVoxelAlpha(vec3 pos) {
 }
 ${paqdEaseAlphaGlsl}
 void main() {
+  // Past the volume edge (mosaic tile): draw nothing, not the clamped edge slice.
+  vec3 vox = texPos * volumeTexDimsFull;
+  if (any(lessThan(vox, vec3(-0.01))) || any(greaterThan(vox, volumeTexDimsFull + 0.01)))
+    discard;
   // Map the full-volume texPos into this chunk's local texture (skips the
   // halo). Identity for non-chunked volumes.
   vec3 volPos =
@@ -135,7 +139,7 @@ void main() {
         xyzFlip = (xyzFlip * 2.0) - 1.0;
         vec3 v1 = ocolor.rgb;
         v1 = normalize(v1 * xyzFlip);
-        vec3 vxl = fract(texPos * volumeTexDimsFull) - 0.5;
+        vec3 vxl = fract(vox) - 0.5;
         vxl.x = -vxl.x;
         float t = dot(vxl, v1);
         vec3 P = t * v1;

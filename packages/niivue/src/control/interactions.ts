@@ -1337,19 +1337,38 @@ function stepFrame(
   return true
 }
 
-function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
-  // composedPath reaches a focused field inside a shadow root.
+// A key or paste event for this canvas: the pointer is over it and no text
+// field has focus (composedPath reaches one inside a shadow root).
+function isCanvasEvent(ctrl: NiiVue, e: Event): boolean {
   const active = e.composedPath()[0]
   if (
     active instanceof HTMLElement &&
     (active.isContentEditable ||
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
   )
-    return
+    return false
   const pointer = ctrl._pointerClient
-  if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
+  return !!pointer && !!clientToBoundsPixel(ctrl, pointer[0], pointer[1])
+}
+
+function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
+  if (!isCanvasEvent(ctrl, e)) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
+  // Cmd/Ctrl+C copies (a text selection keeps the browser's copy), never the clip-plane hotkey.
+  if (key === 'C' && (e.ctrlKey || e.metaKey)) {
+    if (
+      ctrl.opts.isDragDropEnabled &&
+      !e.defaultPrevented &&
+      !e.altKey &&
+      !e.shiftKey &&
+      window.getSelection()?.isCollapsed !== false
+    ) {
+      e.preventDefault()
+      ctrl.copyToClipboard().catch((err) => log.warn('copy failed', err))
+    }
+    return
+  }
   if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
     if (
       ctrl.isFrameHotKeyEnabled &&
@@ -1706,34 +1725,38 @@ function draw3DOnExplodedBlock(
   return voxel
 }
 
-// Take a fill's undo snapshot; the returned function discards it again
-// (drawAddUndoBitmap returns fresh arrays, so restoring the prior pointers drops it).
-function beginFillUndo(ctrl: NiiVue): () => void {
-  const prevUndoBitmaps = ctrl.drawUndoBitmaps
-  const prevUndoIndex = ctrl.currentDrawUndoBitmap
-  ctrl.drawAddUndoBitmap()
-  return () => {
-    ctrl.drawUndoBitmaps = prevUndoBitmaps
-    ctrl.currentDrawUndoBitmap = prevUndoIndex
-  }
-}
-
-// Close a region fill: drop the undo snapshot of a no-op fill, else flush the
-// fill's AABB. Returns whether anything was filled.
+// Close a region fill: flush the fill's AABB. Returns whether anything was
+// filled. (A no-op fill's snapshot stores the state undo would store anyway.)
 function finishFill(
   ctrl: NiiVue,
   result: { filled: number; min: number[]; max: number[] },
-  dropUndo: () => void,
 ): boolean {
-  if (result.filled === 0) {
-    dropUndo()
-    return false
-  }
+  if (result.filled === 0) return false
   ctrl.markDrawDirty(result.min[0], result.min[1], result.min[2], 1)
   ctrl.markDrawDirty(result.max[0], result.max[1], result.max[2], 1)
   ctrl.refreshDrawing()
   ctrl._emitDrawingChanged('stroke', true)
   return true
+}
+
+// The drawing pick on a 2D tile: through-plane, the slice the tile shows, so
+// voxel selection and crosshair updates stay on the same slice across a stroke.
+function drawPickAt(
+  ctrl: NiiVue,
+  vol: NVImage,
+  mm: ArrayLike<number>,
+): { pt: [number, number, number]; mm: [number, number, number] } {
+  const hit = ctrl.activeTileHit
+  const shown: [number, number, number] = hit
+    ? NVSliceLayout.snapToShownSlice(
+        ctrl.model,
+        ctrl.view?.screenSlices[hit.tileIndex],
+        hit.sliceType,
+        mm,
+      )
+    : [mm[0], mm[1], mm[2]]
+  const v = NVTransforms.mm2vox(vol, shown)
+  return { pt: [v[0], v[1], v[2]], mm: shown }
 }
 
 // Draw a pen segment from the last pen location to ptB with the current pen.
@@ -1761,7 +1784,7 @@ function floodFill3DOnExplodedBlock(ctrl: NiiVue, vol: NVImage): boolean {
   if (!pick) return false
   const { voxel, drawingVol, keep } = pick
   if (!drawingVol) return false
-  const dropUndo = beginFillUndo(ctrl)
+  ctrl.drawAddUndoBitmap()
   const dims = vol.dimsRAS as number[]
   // Cap the fill so a click on a huge connected structure can't run unbounded.
   // The cap applies to erase (penValue 0) too; on a volume with more than 4M
@@ -1780,7 +1803,7 @@ function floodFill3DOnExplodedBlock(ctrl: NiiVue, vol: NVImage): boolean {
   if (result.hitCap) {
     log.warn(`3D flood fill stopped at the ${maxVoxels}-voxel cap`)
   }
-  finishFill(ctrl, result, dropUndo)
+  finishFill(ctrl, result)
   return true
 }
 
@@ -1815,7 +1838,7 @@ function magicWandFill(
   const winHi = (vol.calMax - sclInter) / sclSlope
   const tolerance =
     ctrl.model.draw.clickToSegmentTolerance * Math.abs(winHi - winLo)
-  const dropUndo = beginFillUndo(ctrl)
+  ctrl.drawAddUndoBitmap()
   const maxVoxels = Math.min(dims[1] * dims[2] * dims[3], 4_000_000)
   const result = magicWand3D({
     seed,
@@ -1834,7 +1857,7 @@ function magicWandFill(
   if (result.hitCap) {
     log.warn(`Magic wand stopped at the ${maxVoxels}-voxel cap`)
   }
-  if (!finishFill(ctrl, result, dropUndo)) return true
+  if (!finishFill(ctrl, result)) return true
   // Report the segmented region so a host can show its size without walking
   // the bitmap itself. Voxel volume comes from the segmented volume's own RAS
   // grid (the drawing shares that grid).
@@ -2473,13 +2496,14 @@ export function initInteraction(ctrl: NiiVue): void {
       ) {
         // Magic wand: a single right-click grows the intensity-similar region
         // from the picked voxel (no drag stroke). Checked before fill mode.
-        if (ctrl.model.draw.isClickToSegment) {
+        if (ctrl.model.draw.tool === 'wand') {
           magicWand3DOnExplodedBlock(ctrl, drawVol)
           return
         }
-        // Fill mode: a single right-click floods the connected tissue blob at
-        // the picked voxel (3D region-grow) — no drag stroke.
-        if (ctrl.drawPenFilled) {
+        // Bucket or fill mode: a single right-click floods the connected
+        // tissue blob at the picked voxel (3D region-grow), no drag stroke. A
+        // label-bounded bucket would flood the air around the blocks.
+        if (ctrl.model.draw.tool === 'bucket' || ctrl.drawPenFilled) {
           floodFill3DOnExplodedBlock(ctrl, drawVol)
           return
         }
@@ -2507,37 +2531,30 @@ export function initInteraction(ctrl: NiiVue): void {
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol) {
-          // Magic wand: a single click on the slice grows the intensity-similar
-          // region from the picked voxel (no stroke). Checked before the pen. In
-          // 2D mode the grow is confined to the clicked slice plane; otherwise it
-          // grows through the whole connected 3D structure.
-          if (ctrl.model.draw.isClickToSegment) {
-            const wandVox = NVTransforms.mm2vox(vol, mm)
-            const restrictAxis = ctrl.model.draw.clickToSegmentIs2D
-              ? sliceTypeDim(ctrl.activeTileHit.sliceType)
-              : undefined
-            magicWandFill(
-              ctrl,
-              vol,
-              [
-                Math.round(wandVox[0]),
-                Math.round(wandVox[1]),
-                Math.round(wandVox[2]),
-              ],
-              restrictAxis,
-            )
-            ctrl._setCrosshairPos(mm, NaN, false)
+          const { pt, mm: shown } = drawPickAt(ctrl, vol, mm)
+          const depth = sliceTypeDim(ctrl.activeTileHit.sliceType)
+          // A mosaic tile past the volume edge shows no slice (its depth stays
+          // unsnapped): paint nothing, or a filled pen wraps to the far face.
+          if (
+            pt[depth] < 0 ||
+            pt[depth] >= (vol.dimsRAS as number[])[depth + 1]
+          ) {
+            startAnnotationDrag(ctrl, evt)
+            return
+          }
+          // Wand and bucket: a single click grows a region from the picked
+          // voxel (no stroke). In 2D mode the grow stays in the clicked slice
+          // plane; otherwise it grows through the connected 3D structure.
+          const { tool, clickToSegmentIs2D } = ctrl.model.draw
+          if (tool === 'wand' || tool === 'bucket') {
+            const plane = clickToSegmentIs2D ? depth : undefined
+            if (tool === 'wand') magicWandFill(ctrl, vol, pt, plane)
+            else ctrl._drawBucketFillVoxel(pt, plane)
+            ctrl._setCrosshairPos(shown, NaN, false)
             return
           }
           // Save undo state before first stroke
           ctrl.drawAddUndoBitmap()
-          // Convert screen → mm → voxel
-          const vox = NVTransforms.mm2vox(vol, mm)
-          const pt = [
-            Math.round(vox[0]),
-            Math.round(vox[1]),
-            Math.round(vox[2]),
-          ]
           ctrl._drawPenLocation = pt
           ctrl._drawPenAxCorSag = ctrl.activeTileHit.sliceType
           ctrl._drawPenFillPts = [pt.slice()]
@@ -2556,7 +2573,7 @@ export function initInteraction(ctrl: NiiVue): void {
           })
           ctrl.markDrawDirty(pt[0], pt[1], pt[2], ctrl.model.draw.penSize)
           ctrl.refreshDrawing()
-          ctrl._setCrosshairPos(mm, NaN, false)
+          ctrl._setCrosshairPos(shown, NaN, false)
         }
       }
       startAnnotationDrag(ctrl, evt)
@@ -3287,12 +3304,7 @@ export function initInteraction(ctrl: NiiVue): void {
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol?.dimsRAS) {
-          const vox = NVTransforms.mm2vox(vol, mm)
-          const newPt = [
-            Math.round(vox[0]),
-            Math.round(vox[1]),
-            Math.round(vox[2]),
-          ]
+          const { pt: newPt, mm: shown } = drawPickAt(ctrl, vol, mm)
           if (!isSamePoint(ctrl._drawPenLocation, newPt)) {
             penLineTo(ctrl, vol, newPt)
             const penSize = ctrl.model.draw.penSize
@@ -3306,7 +3318,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl._drawPenLocation = newPt
             ctrl._drawPenFillPts.push(newPt.slice())
             ctrl.refreshDrawing()
-            ctrl._setCrosshairPos(mm, NaN, false)
+            ctrl._setCrosshairPos(shown, NaN, false)
           }
         }
       }
@@ -3837,7 +3849,18 @@ export function initInteraction(ctrl: NiiVue): void {
   ctrl.canvas?.addEventListener('wheel', ctrl._eventListeners.wheel, {
     passive: false,
   })
+  ctrl._eventListeners.paste = (e: Event) => {
+    if (!ctrl.opts.isDragDropEnabled || e.defaultPrevented) return
+    if (!isCanvasEvent(ctrl, e)) return
+    e.preventDefault()
+    // clipboardData is only readable during the event.
+    const files = Array.from((e as ClipboardEvent).clipboardData?.files ?? [])
+    ctrl
+      .pasteFromClipboard(files)
+      .catch((err) => log.error('paste failed', err))
+  }
   window.addEventListener('keydown', ctrl._eventListeners.keydown)
+  window.addEventListener('paste', ctrl._eventListeners.paste)
   ctrl.canvas?.addEventListener('dblclick', ctrl._eventListeners.dblclick)
 }
 
@@ -3863,6 +3886,7 @@ export function removeInteractionListeners(ctrl: NiiVue): void {
   if (listeners.keydown) {
     window.removeEventListener('keydown', listeners.keydown)
   }
+  if (listeners.paste) window.removeEventListener('paste', listeners.paste)
   // Siblings on a shared canvas keep its touch policy while one is interactive.
   const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
     (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,

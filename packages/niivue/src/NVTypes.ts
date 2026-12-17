@@ -362,6 +362,10 @@ export type NVImage = {
    * allowlist, so this is never written to a saved document.
    */
   _sourceFile?: File
+  /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
+  _fetchedUrl?: string
+  /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
+  _edited?: boolean
   /**
    * @internal Original `urlImageData` paired payload for detached-header
    * formats (AFNI `.HEAD`+`.BRIK`, NRRD `.nhdr`+`.raw`, MRtrix detached `.mif`,
@@ -668,6 +672,9 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
+  /** @internal See NVImage `_fetchedUrl` and `_edited`. Runtime-only. */
+  _fetchedUrl?: string
+  _edited?: boolean
   /** Display name */
   name?: string
   // --- Source data (exactly one is non-null, determined by kind) ---
@@ -1236,17 +1243,22 @@ export type DrawConfig = {
   /** Rim width in device pixels (drawn only while rimOpacity >= 0). Default 1. */
   rimWidth: number
   colormap: string
-  // Click-to-segment ("magic wand"): when on, a draw click grows a 3D region of
-  // intensity-similar voxels from the seed instead of painting a pen stroke.
-  isClickToSegment: boolean
+  tool: DrawTool
   // Magic-wand intensity tolerance as a fraction (0..1) of the active volume's
   // display window (calMax - calMin); converted to raw sample units at use.
   clickToSegmentTolerance: number
-  // When true, a magic-wand click on a 2D slice grows only within that slice
-  // plane (2D-connected) instead of the whole connected 3D structure. The 3D
-  // exploded-block right-click is always a full 3D grow (it has no slice plane).
+  // When true, a wand or bucket click on a 2D slice grows only within that
+  // slice plane (2D-connected) instead of the whole connected 3D structure. The
+  // 3D exploded-block right-click is always a full 3D grow (it has no slice plane).
   clickToSegmentIs2D: boolean
 }
+
+/**
+ * What a draw click does: 'pen' paints a stroke, 'wand' (click-to-segment)
+ * grows a region of intensity-similar voxels, 'bucket' fills the connected
+ * region of voxels sharing the clicked voxel's label.
+ */
+export type DrawTool = 'pen' | 'wand' | 'bucket'
 
 /**
  * Anchor for the 2D wheel zoom: 'crosshair' (default) holds the crosshair

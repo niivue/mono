@@ -1,6 +1,7 @@
 import { mat4, vec2, vec3, vec4 } from 'gl-matrix'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { changePropertyName } from '@/documentEvents'
+import { fetchedHref } from '@/documentLinkData'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVMesh from '@/mesh/NVMesh'
@@ -1349,8 +1350,21 @@ export default class NVModel {
     // A `.HEAD` URL with no explicit `urlImageData` is paired with the `.BRIK`
     // (or `.BRIK.gz`) beside it, as the original NiiVue did. The resolved value
     // is stashed below exactly like an explicit one.
-    const pairedImage = await resolvePairedImage(url, urlImageData)
-    const base = await loadVolumePrepared(url, pairedImage, frameLimit, name)
+    // Fetch, probe and link absolute URLs resolved now, before any await: a
+    // route change or <base> must not split header, data and saved link.
+    const href = typeof url === 'string' ? fetchedHref(url) : undefined
+    const dataHref =
+      typeof urlImageData === 'string' ? fetchedHref(urlImageData) : undefined
+    const pairedImage = await resolvePairedImage(
+      href ?? url,
+      dataHref ?? urlImageData,
+    )
+    const base = await loadVolumePrepared(
+      href ?? url,
+      pairedImage,
+      frameLimit,
+      name,
+    )
     const prepared: NVImage = {
       ...base,
       url: urlString,
@@ -1358,7 +1372,7 @@ export default class NVModel {
       ...overrides,
       // A dropped File has no URL to re-fetch; keep it so a deferred 4D reload can
       // re-open it. Runtime-only (the NVDocument serializer allowlists fields).
-      ...(url instanceof File ? { _sourceFile: url } : {}),
+      ...(url instanceof File ? { _sourceFile: url } : { _fetchedUrl: href }),
       // Detached-header formats (AFNI .HEAD+.BRIK, NRRD .nhdr+.raw, MRtrix
       // detached .mif, MetaImage detached .mha) need the paired image bytes
       // on every (re-)load; without it the readers throw "pairedImgData not

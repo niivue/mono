@@ -283,6 +283,7 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
   const dst = new NiiVue({ backend: 'webgl2' })
   await dst.loadVolumes([{ url: HIPPO }])
   await dst.loadSignals([{ url: SIGNAL }])
+  dst.maxDrawUndoBitmaps = 3 // the loaded drawing's undo ring takes it
 
   const seen: string[] = []
   const inCollectionAtEmit: Record<string, boolean> = {}
@@ -316,6 +317,7 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
   dst.addEventListener('documentLoaded', () => seen.push('documentLoaded'))
 
   await dst.loadDocument(documentFile(bytes, 'scene.nvd'))
+  expect(dst.drawUndoBitmaps).toHaveLength(3)
 
   const count = (t: string) => seen.filter((e) => e === t).length
   expect(count('volumeRemoved')).toBe(1) // the destination's hippo

@@ -101,6 +101,21 @@ describe('edit_drawing', () => {
     expect(view.drawScene).toHaveBeenCalledTimes(4)
   })
 
+  it('bucket-fills in a plane or in 3D', async () => {
+    const view = baseView({ drawRedo: mock(), drawBucketFill: mock(() => 7) })
+    const { edit_drawing } = markHandlers(hostOf(view))
+    expect(
+      await edit_drawing({
+        action: 'bucket',
+        start_mm: [1, 2, 3],
+        slice: 'coronal',
+      }),
+    ).toEqual({ action: 'bucket', filled: 7 })
+    await edit_drawing({ action: 'bucket', start_mm: [1, 2, 3] })
+    expect(view.drawBucketFill).toHaveBeenNthCalledWith(1, [1, 2, 3], 1)
+    expect(view.drawBucketFill).toHaveBeenNthCalledWith(2, [1, 2, 3], undefined)
+  })
+
   it('fills a shape in the drawing', async () => {
     const view = baseView({ drawShapeFill: mock(() => true) })
     const { edit_drawing } = markHandlers(hostOf(view))
@@ -182,7 +197,7 @@ describe('edit_drawing', () => {
   it('refuses no action, no volume, and a page that cannot draw', async () => {
     const { edit_drawing } = markHandlers(hostOf(baseView()))
     await expect(edit_drawing({})).rejects.toThrow(
-      'edit_drawing needs an action: one of create, load, undo, close, svg, fill.',
+      'edit_drawing needs an action: one of create, load, undo, redo, close, svg, fill, bucket.',
     )
     await expect(edit_drawing({ action: 'create' })).rejects.toThrow(
       "This page's NiiVue cannot create a drawing.",

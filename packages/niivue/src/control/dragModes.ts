@@ -227,7 +227,11 @@ function buildDragReleaseInfo(ctrl: NiiVue): DragReleaseInfo | null {
   const span = dragSpanMM(ctrl)
   const tileHit = ctrl.activeTileHit
   if (!span || !tileHit) return null
-  const [startMM, endMM] = span
+  // On the slice the tile shows, so a shape fill lands on it.
+  const tile = ctrl.view?.screenSlices[tileHit.tileIndex]
+  const [startMM, endMM] = span.map((mm) =>
+    NVSliceLayout.snapToShownSlice(ctrl.model, tile, tileHit.sliceType, mm),
+  )
 
   const vol = ctrl.model.getVolumes()[0]
   let voxStart: [number, number, number] = [0, 0, 0]

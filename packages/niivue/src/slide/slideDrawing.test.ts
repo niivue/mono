@@ -84,7 +84,7 @@ describe('SlideDrawing', () => {
 
   test('bucketFill floods the whole empty raster from a seed', () => {
     const d = new SlideDrawing(8, 4)
-    d.bucketFill(2, 1, 5, true)
+    d.bucketFill(2, 1, 5)
     expect(countNonZero(d)).toBe(32)
     expect(at(d, 0, 0)).toBe(5)
     expect(at(d, 7, 3)).toBe(5)
@@ -94,7 +94,7 @@ describe('SlideDrawing', () => {
     const d = new SlideDrawing(8, 4)
     // Vertical divider at x=4 (label 9) splits the raster.
     for (let y = 0; y < 4; y++) d.point(4, y, 9, 1, true)
-    d.bucketFill(0, 0, 5, true) // seed in the left region
+    d.bucketFill(0, 0, 5) // seed in the left region
     expect(at(d, 0, 0)).toBe(5)
     expect(at(d, 3, 2)).toBe(5) // left region filled
     expect(at(d, 4, 2)).toBe(9) // divider preserved

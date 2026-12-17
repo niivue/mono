@@ -45,9 +45,11 @@ const DRAWING_ACTIONS = [
   'create',
   'load',
   'undo',
+  'redo',
   'close',
   'svg',
   'fill',
+  'bucket',
 ] as const
 const ANNOTATION_ACTIONS = [
   'add',
@@ -430,6 +432,21 @@ export function markHandlers(host: NiiVueHost): Handlers {
           if (!view.drawUndo) throw missing()
           view.drawUndo()
           break
+        case 'redo':
+          if (!view.drawRedo) throw missing()
+          view.drawRedo()
+          break
+        case 'bucket': {
+          if (!view.drawBucketFill) throw missing()
+          const plane = mapped(params, 'slice', SLICE_TYPES)
+          if (plane !== undefined && plane > SLICE_TYPES.sagittal)
+            throw new Error(
+              'A bucket fill stays in an axial, coronal or sagittal slice, or omits slice for 3D.',
+            )
+          const filled = view.drawBucketFill(point(params, 'start_mm'), plane)
+          view.drawScene()
+          return { action, filled }
+        }
         case 'close':
           if (!view.closeDrawing) throw missing()
           view.closeDrawing()

@@ -32,7 +32,7 @@ Slice pointer events are emitted from `control/interactions.ts` via `computeSlic
 
 ### Actions
 
-- **Drawing:** `createEmptyDrawing()`, `closeDrawing()`, `drawUndo()`, `refreshDrawing()`; on `context.drawing`: `update(bitmap)`, `updateRegion(box, voxels)`, `refresh()`, `pushUndo()`
+- **Drawing:** `createEmptyDrawing()`, `closeDrawing()`, `drawUndo()`, `drawRedo()`, `refreshDrawing()`; on `context.drawing`: `update(bitmap)`, `updateRegion(box, voxels)`, `refresh()`, `pushUndo()`
 - **Volumes:** `addVolume(vol)`, `removeAllVolumes()`
 - **Transforms:** `registerVolumeTransform(transform)`, `applyVolumeTransform(name, volume, options?)`
 

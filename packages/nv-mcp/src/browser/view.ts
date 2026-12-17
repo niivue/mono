@@ -779,6 +779,8 @@ export interface View {
   // The drawing.
   createEmptyDrawing?(): unknown
   drawUndo?(): unknown
+  drawRedo?(): unknown
+  drawBucketFill?(mm: ArrayLike<number>, sliceType?: number): number
   closeDrawing?(): unknown
   loadDrawing?(url: string): Promise<boolean>
   saveDrawing?(filename?: string): Promise<unknown>

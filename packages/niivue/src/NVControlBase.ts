@@ -50,6 +50,7 @@ import {
   settingsChangeEvents,
   snapshotSettings,
 } from '@/documentEvents'
+import { isTransientStreamedVolume } from '@/documentLinkData'
 import { type DocumentUrlResolver, resolveLinkedEntry } from '@/documentLinks'
 import { defaultMatcap, matcapFromName } from '@/documentMatcap'
 import type { SettingsFillPolicy, SettingsSavePolicy } from '@/documentSettings'
@@ -64,14 +65,12 @@ import {
   savedDescriptor,
 } from '@/documentSources'
 import {
-  addUndoBitmap,
-  clearAllUndoBitmaps,
   createDrawingVolume,
   getDrawingBitmap,
   validateDrawingDimensions,
 } from '@/drawing/drawingManager'
 import { drawingSliceToSVG } from '@/drawing/drawingSvg'
-import { clampToDimension, drawShapeFill } from '@/drawing/penTool'
+import { bucketFill, clampToDimension, drawShapeFill } from '@/drawing/penTool'
 import { decodeRLE, encodeRLE } from '@/drawing/rle'
 import {
   applyDrawUndo,
@@ -152,6 +151,7 @@ import type {
   CinematicOptions,
   ColorMap,
   CustomLayoutTile,
+  DrawTool,
   FocusBox,
   ImageFromUrlOptions,
   LodCompensationLevel,
@@ -449,6 +449,8 @@ const DEFAULT_MATCAPS: Record<string, string> = { cortex }
  * it re-streams, so an uncapped retry would loop forever.
  */
 const MAX_CONTEXT_LOSS_RECOVERIES = 2
+// Web custom clipboard format (Chromium); the `web ` prefix is required.
+const CLIPBOARD_SCENE_TYPE = 'web application/x-niivue-document'
 
 type EventHandler = ((e: Event) => void) | ((e: Event) => Promise<void>)
 
@@ -661,6 +663,12 @@ export default class NiiVue extends EventTarget {
   /** Set once `destroy()` runs, so an in-flight async op (e.g. a deferred reload)
    *  can detect a torn-down controller and not mutate/upload against it. */
   private _destroyed = false
+  private _sceneSeq = 0 // a paste loads only if no newer scene load started
+
+  private _supersedeScene(): void {
+    this._sceneSeq++
+    this._documentLoad?.abort()
+  }
   /** Holds the page workers while attached (see _holdPageWorkers). */
   private _holdsPageWorkers = false
   private _attachesPending = 0
@@ -796,8 +804,12 @@ export default class NiiVue extends EventTarget {
   drawPenFilled = false
   // Undo state (controller-owned — not persisted in documents)
   drawUndoBitmaps: DrawUndoEntry[] = []
+  // The entry undo/redo stands on, and the newest entry (an edit drops the
+  // entries between them).
   currentDrawUndoBitmap = -1
+  _drawUndoHead = -1
   maxDrawUndoBitmaps = 8
+  private _drawUndoCap = 8
   // The last entry pushed or restored; the drawing equals it outside
   // _drawUndoDirty, so the next snapshot or undo touches only those bricks.
   _drawUndoBase: DrawUndoEntry | null = null
@@ -2662,11 +2674,12 @@ export default class NiiVue extends EventTarget {
     this._set('draw', 'isFillOverwriting', v, 'none')
   }
 
-  get drawIsClickToSegment(): boolean {
-    return this.model.draw.isClickToSegment
+  get drawTool(): DrawTool {
+    return this.model.draw.tool
   }
-  set drawIsClickToSegment(v: boolean) {
-    this._set('draw', 'isClickToSegment', v, 'none')
+  /** What a draw click does: see {@link DrawTool}. */
+  set drawTool(v: DrawTool) {
+    this._set('draw', 'tool', v, 'none')
   }
 
   get drawClickToSegmentTolerance(): number {
@@ -2774,12 +2787,7 @@ export default class NiiVue extends EventTarget {
     this._drawingGeneration++
     this.model.drawingVolume = vol
     this.model.draw.isEnabled = true
-    const cleared = clearAllUndoBitmaps(
-      this.drawUndoBitmaps,
-      this.maxDrawUndoBitmaps,
-    )
-    this.drawUndoBitmaps = cleared.drawUndoBitmaps
-    this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
+    this._clearDrawUndo()
     this._drawUndoBase = null
     this._drawLut = null
     this.refreshDrawing()
@@ -4060,6 +4068,7 @@ export default class NiiVue extends EventTarget {
     return this.opts.isAntiAlias ?? true
   }
 
+  /** Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste. */
   get isDragDropEnabled(): boolean {
     return this.opts.isDragDropEnabled ?? true
   }
@@ -4269,8 +4278,8 @@ export default class NiiVue extends EventTarget {
       | NVImage
       | Array<ImageFromUrlOptions | NVImage>,
   ): Promise<this> {
-    // A new scene supersedes a document still restoring.
-    this._documentLoad?.abort()
+    // A new scene supersedes a document still restoring or a pending paste.
+    this._supersedeScene()
     if (!Array.isArray(volumes)) volumes = [volumes]
     if (this.model.ui.isThumbnailVisible) {
       this._deferredVolumes = volumes
@@ -4329,6 +4338,7 @@ export default class NiiVue extends EventTarget {
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(meshes)) meshes = [meshes]
+    this._supersedeScene()
     if (this.model.ui.isThumbnailVisible) {
       this._deferredMeshes = meshes
       return this
@@ -4729,7 +4739,7 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    this._documentLoad?.abort()
+    this._supersedeScene()
     await this._dispatchImage(pathOrFile, options, true)
   }
 
@@ -5038,6 +5048,7 @@ export default class NiiVue extends EventTarget {
         return
       }
     }
+    vol._edited = true
     markVolumeDataChanged(vol)
     NVModel.growLabelRange(vol)
     await this._updateGL('none', [vol])
@@ -5394,6 +5405,7 @@ export default class NiiVue extends EventTarget {
 
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
+    volume._edited = true // a copy must embed the moved volume
     volume.hdr.affine = NVTransforms.copyAffine(affine)
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
@@ -5466,6 +5478,7 @@ export default class NiiVue extends EventTarget {
       }
       m.positions.set(positions)
     }
+    m._edited = true
     m._positionsVersion = (m._positionsVersion ?? 0) + 1
     if (this.view?.updateMeshVertices(m)) {
       this.drawScene()
@@ -6081,7 +6094,8 @@ export default class NiiVue extends EventTarget {
       return // Already fully loaded
     }
     // A dropped File has no URL to re-fetch — re-open the retained File instead.
-    const src = vol._sourceFile ?? vol.url
+    // The resolved URL keeps the header beside its absolute `_urlImageData`.
+    const src = vol._sourceFile ?? vol._fetchedUrl ?? vol.url
     if (!src) {
       log.warn('loadDeferred4DVolumes: no source (url or File) for re-fetch')
       return
@@ -7186,7 +7200,7 @@ export default class NiiVue extends EventTarget {
     const overwrite = this.model.draw.isFillOverwriting
     if (begin) dr.beginStroke() // snapshot for undo (all raster tools)
     if (tool === 'bucket') {
-      if (begin) dr.bucketFill(rx, ry, penValue, overwrite)
+      if (begin) dr.bucketFill(rx, ry, penValue)
     } else if (tool === 'wand') {
       if (begin) {
         const ref = this._buildSlideWandReference()
@@ -7694,6 +7708,101 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
+  /**
+   * Copy this view as a PNG and, in Chromium, as a scene a NiiVue canvas
+   * pastes. The scene links unedited volumes and meshes fetched from a URL
+   * (written in full, query token included), embeds the rest, and is left out
+   * over 64 MB. Call from a user gesture. Resolves false with no clipboard or
+   * frame; rejects when the browser refuses the write.
+   * @example canvas.addEventListener('dblclick', () => nv1.copyToClipboard())
+   */
+  async copyToClipboard(): Promise<boolean> {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write)
+      return false
+    const exportCanvas = this._captureCanvas()?.canvas
+    if (!exportCanvas) return false
+    // Blob promises, not blobs: awaiting before write() spends the user gesture.
+    const items: Record<string, Promise<Blob>> = {
+      'image/png': new Promise((resolve, reject) =>
+        exportCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))),
+          'image/png',
+        ),
+      ),
+    }
+    // Link an unedited volume or mesh to the absolute URL it was fetched from;
+    // one url shared by entries from different sources embeds.
+    const links = new Map<string, string | null>()
+    const mark = (key: string, href: string | undefined) =>
+      links.set(
+        key,
+        links.has(key) && links.get(key) !== href ? null : (href ?? null),
+      )
+    const vols = this.model.getVolumes()
+    for (const v of vols)
+      if (v.url) mark(`volume:${v.url}`, v._edited ? undefined : v._fetchedUrl)
+    for (const m of this.model.meshes)
+      if (m.url) mark(`mesh:${m.url}`, m._edited ? undefined : m._fetchedUrl)
+    const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
+      links.get(`${kind}:${url}`) ?? null
+    const cap = 64 * 1024 * 1024
+    // A streamed volume needs its source to restore: a pasted scene would lose it.
+    if (
+      ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
+      !vols.some(isTransientStreamedVolume)
+    ) {
+      let scene: Uint8Array | null = null
+      try {
+        scene = this.serializeDocument({
+          linkData: true,
+          linkUrl,
+          maxBytes: cap,
+        })
+      } catch (err) {
+        log.debug('copyToClipboard: scene left out', err)
+      }
+      if (scene && scene.byteLength <= cap)
+        items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
+          // Chromium rejects the whole item when a blob's type differs from its key.
+          (gz) =>
+            new Blob([gz as Uint8Array<ArrayBuffer>], {
+              type: CLIPBOARD_SCENE_TYPE,
+            }),
+        )
+    }
+    await navigator.clipboard.write([new ClipboardItem(items)])
+    return true
+  }
+
+  /**
+   * Paste a scene copied by {@link copyToClipboard} (replacing this one), else
+   * load `files` (a paste event's `clipboardData.files`) as a drop does,
+   * skipping the browser's copied `image.png`. May prompt for clipboard access.
+   */
+  async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
+    const seq = ++this._sceneSeq
+    let blob: Blob | undefined
+    try {
+      if (ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE))
+        for (const item of await navigator.clipboard.read())
+          if (item.types.includes(CLIPBOARD_SCENE_TYPE)) {
+            blob = await item.getType(CLIPBOARD_SCENE_TYPE)
+            break
+          }
+    } catch (err) {
+      // No clipboard API or permission denied: the files need neither.
+      log.debug('pasteFromClipboard: no clipboard scene', err)
+    }
+    // A later paste or document, or destroy(), overtook a slow clipboard read.
+    if (seq !== this._sceneSeq) return
+    if (blob) return this.loadDocument(new File([blob], 'clipboard.nvd'))
+    // shortcut: a file manager PNG named image.png is skipped too; paste by drop then.
+    const data = files.filter(
+      (f) => !(f.name === 'image.png' && f.type === 'image/png'),
+    )
+    if (data.length > 0) await this.loadFiles(data)
+  }
+
   get volumeWriteExtensions(): string[] {
     return NVVolume.volumeWriteExtensions()
   }
@@ -8102,17 +8211,10 @@ export default class NiiVue extends EventTarget {
   private _installDrawing(
     dv: ReturnType<typeof createDrawingVolume>,
     action: 'create' | 'load',
-    opts?: { clearUndo?: boolean; emitFirst?: boolean },
+    opts?: { emitFirst?: boolean },
   ): void {
     this.model.drawingVolume = dv
-    if (opts?.clearUndo) {
-      const cleared = clearAllUndoBitmaps(
-        this.drawUndoBitmaps,
-        this.maxDrawUndoBitmaps,
-      )
-      this.drawUndoBitmaps = cleared.drawUndoBitmaps
-      this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
-    }
+    this._clearDrawUndo()
     this.model.draw.isEnabled = true
     this._drawLut = null
     // Seed the undo base so the first snapshot encodes only what is edited.
@@ -8151,7 +8253,6 @@ export default class NiiVue extends EventTarget {
       return
     }
     this._installDrawing(createDrawingVolume(volumes[0]), 'create', {
-      clearUndo: true,
       emitFirst: true,
     })
   }
@@ -8175,7 +8276,7 @@ export default class NiiVue extends EventTarget {
     this.model.drawingVolume = null
     this.model.draw.isEnabled = false
     this.drawUndoBitmaps = []
-    this.currentDrawUndoBitmap = -1
+    this.currentDrawUndoBitmap = this._drawUndoHead = -1
     this._drawUndoBase = null
     this._drawPenLocation = [NaN, NaN, NaN]
     this._drawPenAxCorSag = -1
@@ -8199,36 +8300,55 @@ export default class NiiVue extends EventTarget {
    * @example nv1.drawAddUndoBitmap(); ctx.drawing.update(bitmap)
    */
   drawAddUndoBitmap(): void {
-    const drawingVol = this.model.drawingVolume
-    const d = drawingVol?.dimsRAS
-    if (!drawingVol || !d) return
-    const undoResult = addUndoBitmap({
-      drawBitmap: getDrawingBitmap(drawingVol),
-      dims: [d[1], d[2], d[3]],
-      drawUndoBitmaps: this.drawUndoBitmaps,
-      currentDrawUndoBitmap: this.currentDrawUndoBitmap,
-      maxDrawUndoBitmaps: this.maxDrawUndoBitmaps,
-      drawFillOverwrites: this.model.draw.isFillOverwriting,
-      base: this._drawUndoBase,
-      dirty: this._drawUndoDirty,
-    })
-    this.drawUndoBitmaps = undoResult.drawUndoBitmaps
-    this.currentDrawUndoBitmap = undoResult.currentDrawUndoBitmap
-    this._drawUndoBase =
-      this.drawUndoBitmaps[this.currentDrawUndoBitmap] ?? null
+    const entry = this._drawUndoSnapshot()
+    if (entry) this._storeDrawUndo(entry)
+  }
+
+  // The drawing as an undo entry, or null when it equals the current entry:
+  // nothing written since, or only writes that changed no brick (a wand
+  // preview put in and taken out).
+  private _drawUndoSnapshot(): DrawUndoEntry | null {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    if (!dv || !d) return null
+    const shown = this.drawUndoBitmaps[this.currentDrawUndoBitmap]
+    const isAtShown = shown !== undefined && shown === this._drawUndoBase
+    if (isAtShown && this._drawUndoDirty === null) return null
+    const entry = encodeDrawUndo(
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+    )
+    if (!isAtShown || entry.some((b, i) => b !== shown[i])) return entry
     this._drawUndoDirty = null
-    // The non-overwriting merge restored labels in this box: the next upload
-    // and drawingChanged must cover it. Not markDrawDirty, which would make
-    // the next refresh bounded whatever the edit.
-    const merged = undoResult.mergedBox
-    if (merged) {
-      if (!this._drawingDirty || this._drawDirtyBox) {
-        this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, ...merged.min, 0)
-        growVoxelBox(this._drawDirtyBox, ...merged.max, 0)
-      }
-      this._drawChangeBox = growVoxelBox(this._drawChangeBox, ...merged.min, 0)
-      growVoxelBox(this._drawChangeBox, ...merged.max, 0)
+    return null
+  }
+
+  // An empty ring of `maxDrawUndoBitmaps` slots, fixed until the next clear
+  // (a new or loaded drawing). At least 2: one slot holds the latest state.
+  private _clearDrawUndo(): void {
+    const cap = Math.max(2, Math.round(this.maxDrawUndoBitmaps) || 8)
+    this._drawUndoCap = cap
+    this.drawUndoBitmaps = Array.from({ length: cap }, () => [])
+    this.currentDrawUndoBitmap = this._drawUndoHead = cap
+  }
+
+  // Drop the redo states ahead of the current entry (an edit abandons them),
+  // then append `entry` as the newest.
+  private _storeDrawUndo(entry: DrawUndoEntry): void {
+    const max = this._drawUndoCap
+    const entries = this.drawUndoBitmaps
+    let cur = this.currentDrawUndoBitmap
+    for (let j = cur; j !== this._drawUndoHead; ) {
+      j = (j + 1) % max
+      entries[j] = []
     }
+    cur = cur + 1 < max ? cur + 1 : 0
+    entries[cur] = entry
+    this._drawUndoBase = entry
+    this._drawUndoDirty = null
+    this.currentDrawUndoBitmap = this._drawUndoHead = cur
   }
 
   /**
@@ -8299,16 +8419,85 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
-  drawUndo(): void {
+  /**
+   * Paint bucket at `mm`, as one undo step: fill the connected voxels sharing
+   * that voxel's label with `drawPenValue`. An empty voxel fills up to any
+   * label; a labelled one recolours its region (pen value 0 erases it). An
+   * axial, coronal or sagittal `sliceType` keeps the fill in that plane
+   * (4-connected); otherwise it grows in 3D (6-connected). Ignores
+   * `drawIsFillOverwriting`. Returns the number of voxels filled.
+   * @example nv1.drawBucketFill([0, 0, 0], SLICE_TYPE.AXIAL)
+   */
+  drawBucketFill(mm: ArrayLike<number>, sliceType?: number): number {
+    const vol = this.model.getVolumes()[0]
+    if (!vol?.matRAS) return 0
+    const v = NVTransforms.mm2vox(vol, mm)
+    const inPlane = sliceType !== undefined && sliceType >= 0 && sliceType <= 2
+    return this._drawBucketFillVoxel(
+      [v[0], v[1], v[2]],
+      inPlane ? sliceTypeDim(sliceType) : undefined,
+    )
+  }
+
+  /** `drawBucketFill` at a RAS voxel; `plane` is the axis held fixed. */
+  _drawBucketFillVoxel(
+    voxel: [number, number, number],
+    plane?: number,
+  ): number {
     const dv = this.model.drawingVolume
     const d = dv?.dimsRAS
-    const len = this.drawUndoBitmaps.length
-    if (!dv || !d || len < 1) return
-    // Load the current entry (the state before the latest edit), then step back.
-    let i = this.currentDrawUndoBitmap
-    if (i < 0 || i >= len) i = len - 1
+    if (!dv || !d) return 0
+    const before = this._drawUndoSnapshot()
+    const r = bucketFill(
+      getDrawingBitmap(dv),
+      d,
+      voxel,
+      this.model.draw.penValue,
+      plane,
+    )
+    if (r.filled > 0) {
+      if (before) this._storeDrawUndo(before)
+      this._markDrawDirtyVoxel(...r.min)
+      this._markDrawDirtyVoxel(...r.max)
+      this.refreshDrawing()
+      this._emitDrawingChanged('stroke', true)
+    }
+    return r.filled
+  }
+
+  /**
+   * Step back one drawing state. The states form a ring of
+   * `maxDrawUndoBitmaps`: undo past the oldest wraps to the newest.
+   */
+  drawUndo(): void {
+    this._drawUndoStep(-1)
+  }
+
+  /** Step forward one drawing state (wraps from the newest to the oldest). */
+  drawRedo(): void {
+    this._drawUndoStep(1)
+  }
+
+  private _drawUndoStep(dir: 1 | -1): void {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const max = this._drawUndoCap
+    if (!dv || !d || !this.drawUndoBitmaps[this.currentDrawUndoBitmap]?.length)
+      return
+    const latest = this._drawUndoSnapshot()
+    if (latest) {
+      // Edited since: nothing ahead to redo. Store the latest state first, so
+      // redo and the wrap can return to it.
+      if (dir > 0) return
+      this._storeDrawUndo(latest)
+    }
+    // The next stored state, skipping empty slots.
+    const from = this.currentDrawUndoBitmap
+    let i = from
+    do i = (i + dir + max) % max
+    while (i !== from && !this.drawUndoBitmaps[i]?.length)
+    if (i === from) return
     const entry = this.drawUndoBitmaps[i]
-    if (entry.length < 1) return
     const box = applyDrawUndo(
       entry,
       getDrawingBitmap(dv),
@@ -8317,7 +8506,7 @@ export default class NiiVue extends EventTarget {
       this._drawUndoDirty,
       false,
     )
-    this.currentDrawUndoBitmap = i > 0 ? i - 1 : len - 1
+    this.currentDrawUndoBitmap = i
     // Marks only the upload and event: the drawing now equals the entry, so
     // no brick is dirty (a box grown over consecutive distant undos would be).
     if (box) {
@@ -8326,11 +8515,12 @@ export default class NiiVue extends EventTarget {
     }
     this._drawUndoBase = entry
     this._drawUndoDirty = null
+    const action = dir < 0 ? 'undo' : 'redo'
     if (!box) {
-      this._emitDrawingChanged('undo')
+      this._emitDrawingChanged(action)
       return
     }
-    this._emitDrawingChanged('undo', true)
+    this._emitDrawingChanged(action, true)
     this.refreshDrawing()
   }
 
@@ -8565,7 +8755,7 @@ export default class NiiVue extends EventTarget {
       }
       const dv = createDrawingVolume(back)
       dv.img = drawImg
-      this._installDrawing(dv, 'load', { clearUndo: true })
+      this._installDrawing(dv, 'load')
       return true
     } catch (err) {
       log.warn('loadDrawing failed:', err)
@@ -8599,7 +8789,7 @@ export default class NiiVue extends EventTarget {
   }
 
   destroy(): void {
-    this._documentLoad?.abort()
+    this._supersedeScene()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true
@@ -8876,6 +9066,7 @@ export default class NiiVue extends EventTarget {
         linkData: options?.linkData,
         linkUrl: options?.linkUrl,
         format: options?.format,
+        maxBytes: options?.maxBytes,
       },
       this.opts.matcaps,
     )
@@ -9161,7 +9352,7 @@ export default class NiiVue extends EventTarget {
     },
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
-    this._documentLoad?.abort()
+    this._supersedeScene()
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {

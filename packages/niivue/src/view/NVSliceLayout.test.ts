@@ -1417,7 +1417,7 @@ test('snapToShownSlice picks the slice the renderer shows', async () => {
 })
 
 // A mosaic tile past the volume edge must not snap onto the edge slice, or
-// slicePointer reports (and the pen paints) a voxel the tile does not show.
+// slicePointer reports a voxel for a plane outside the volume.
 test('snapToShownSlice leaves a pick on an out-of-volume tile unsnapped', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
@@ -1426,4 +1426,29 @@ test('snapToShownSlice leaves a pick on an out-of-volume tile unsnapped', async 
   expect(
     snapToShownSlice(nv.model, tile, NVConstants.SLICE_TYPE.CORONAL, mm),
   ).toEqual([10, 500, 20])
+})
+
+// A margin click clamps the crosshair onto a volume face, where float32 gives a
+// frac just outside [0, 1]; the pick must still snap into the volume.
+test('snapToShownSlice keeps a crosshair on a volume face inside the volume', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  const vol = nv.volumes[0]
+  const dims = vol.dimsRAS as number[]
+  for (const [sliceType, axis] of [
+    [NVConstants.SLICE_TYPE.AXIAL, 2],
+    [NVConstants.SLICE_TYPE.CORONAL, 1],
+  ]) {
+    for (const far of [-1000, 1000]) {
+      const mm: [number, number, number] = [0, 0, 0]
+      mm[axis] = far
+      nv._setCrosshairPos(mm)
+      const crosshair = nv.model.scene2mm(nv.model.scene.crosshairPos)
+      const v = NVTransforms.mm2vox(
+        vol,
+        snapToShownSlice(nv.model, undefined, sliceType, crosshair),
+      )
+      expect(v[axis]).toBeCloseTo(far < 0 ? 0 : dims[axis + 1] - 1) // mm2vox may give -0
+    }
+  }
 })

@@ -7750,12 +7750,28 @@ export default class NiiVue extends EventTarget {
       linkable[kind].get(url) ? new URL(url, location.href).href : null
     const cap = 64 * 1024 * 1024
     // Estimate first: a scene over the cap is not worth serializing on a
-    // keypress. Tracts always embed (see NVDocument), whatever their URL.
-    const tractBytes = this.model.meshes.reduce(
-      (n, m) =>
-        n + (m.kind === 'tract' ? (m.trx?.vertices.byteLength ?? 0) : 0),
-      0,
-    )
+    // keypress. Counts what NVDocument embeds, bar the RLE-compressed drawing.
+    const bytes = (arrays: (ArrayBufferView | null | undefined)[]) =>
+      arrays.reduce((n, a) => n + (a?.byteLength ?? 0), 0)
+    const meshBytes = this.model.meshes.reduce((n, m) => {
+      const t = m.kind === 'tract' ? m.trx : null
+      const linked = !t && m.url && linkedUrl(m.url, 'mesh', true, linkUrl)
+      return (
+        n +
+        (linked
+          ? 0
+          : bytes([m.positions, m.indices, m.colors, m.perVertexColors])) +
+        (t
+          ? bytes([
+              t.vertices,
+              t.offsets,
+              ...Object.values(t.dpv),
+              ...Object.values(t.dps),
+              ...Object.values(t.groups),
+            ])
+          : 0)
+      )
+    }, 0)
     const embeddedBytes = this.model
       .getVolumes()
       .reduce(
@@ -7768,7 +7784,7 @@ export default class NiiVue extends EventTarget {
       )
     if (
       ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
-      embeddedBytes + tractBytes <= cap
+      embeddedBytes + meshBytes <= cap
     ) {
       // Tracts, unlinked meshes and the drawing embed too.
       const scene = this.serializeDocument({ linkData: true, linkUrl })

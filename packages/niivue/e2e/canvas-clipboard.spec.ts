@@ -74,7 +74,16 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     const meshLinked = await copyScene()
     await nv.loadDocument(new File([nv.serializeDocument()], 'embedded.nvd'))
     const meshRecopy = await copyScene()
+    // An embedded mesh over the 64 MB cap is caught before serializing.
+    nv.meshes[0].perVertexColors = new Uint32Array(17 * 1024 * 1024)
+    let serialized = 0
+    const serialize = nv.serializeDocument.bind(nv)
+    nv.serializeDocument = (o) => (serialized++, serialize(o))
+    written = null
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
+    await waitUntil(() => written)
     return {
+      overCap: { serialized, types: written[0].types },
       meshBytes: [meshLinked.size, meshRecopy.size],
       pairBytes: [pairCopy.size, pairRecopy.size],
       fromFileBytes: fromFile.size,
@@ -111,6 +120,7 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
   expect(result.fromFileBytes).toBeGreaterThan(1024 * 1024)
   expect(result.recopiedBytes).toBeGreaterThan(1024 * 1024)
   expect(Math.min(...result.pairBytes)).toBeGreaterThan(64 * 1024)
+  expect(result.overCap).toEqual({ serialized: 0, types: ['image/png'] })
   expect(result.meshBytes[1]).toBeGreaterThan(result.meshBytes[0] + 64 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

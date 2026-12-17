@@ -97,7 +97,7 @@
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-tile": "workspace:*",
         "@niivue/uikit": "workspace:*",
-        "@niivue/zarrita-rs": "0.7.5-rc.1",
+        "@niivue/zarrita-rs": "0.7.5-rc.2",
       },
       "devDependencies": {
         "@niivue/dev-images": "workspace:*",
@@ -167,7 +167,7 @@
       "name": "iiif-volumetric-demo",
       "dependencies": {
         "@niivue/niivue": "workspace:*",
-        "@niivue/zarrita-rs": "0.7.5-rc.1",
+        "@niivue/zarrita-rs": "0.7.5-rc.2",
       },
       "devDependencies": {
         "@niivue/demo-kit": "workspace:*",
@@ -182,7 +182,7 @@
       "dependencies": {
         "@niivue/niivue": "workspace:*",
         "@niivue/nv-ext-tile": "workspace:*",
-        "@niivue/zarrita-rs": "0.7.5-rc.1",
+        "@niivue/zarrita-rs": "0.7.5-rc.2",
         "@zarrita/storage": "^0.2.0",
         "cors": "^2.8.5",
         "dicom-parser": "^1.8.21",
@@ -345,7 +345,7 @@
       "version": "1.0.0-rc.207",
       "dependencies": {
         "@niivue/geotiff-rs": "3.1.0-rc.2",
-        "@niivue/zarrita-rs": "0.7.5-rc.1",
+        "@niivue/zarrita-rs": "0.7.5-rc.2",
       },
       "devDependencies": {
         "@niivue/dcm2niix": "^1.4.20261105-rc.3",
@@ -937,7 +937,7 @@
 
     "@niivue/web-bridge": ["@niivue/web-bridge@workspace:packages/niivue-web-bridge"],
 
-    "@niivue/zarrita-rs": ["@niivue/zarrita-rs@0.7.5-rc.1", "", { "dependencies": { "@zarrita/storage": "^0.2.0", "numcodecs": "^0.3.2" } }, "sha512-GkZ5uqObf72fWvAK5wyixdRoTs/PB6s2Wh72uShyqA1N4Tki05SOdkKy8CQVPhs0h/OqUubJi1lUWTkKY4tZbA=="],
+    "@niivue/zarrita-rs": ["@niivue/zarrita-rs@0.7.5-rc.2", "", { "dependencies": { "@zarrita/storage": "^0.2.0", "numcodecs": "^0.3.2" } }, "sha512-o3WXPB7/PkUMjdkAuMKEaieyS4f7uY+guKMumWe0sOQuogDhjjUdp1ow7BUAzSJRF8knrRM7J7YRuoMPgiYJJw=="],
 
     "@nx/devkit": ["@nx/devkit@22.6.3", "", { "dependencies": { "@zkochan/js-yaml": "0.0.7", "ejs": "^3.1.7", "enquirer": "~2.3.6", "minimatch": "10.2.4", "semver": "^7.6.3", "tslib": "^2.3.0", "yargs-parser": "21.1.1" }, "peerDependencies": { "nx": ">= 21 <= 23 || ^22.0.0-0" } }, "sha512-GUGQGU1XcNHLQcUEq/JqNqTGikfdJQAgiyauwKr5z2dUNWK+OmUJE9J0tqANbPBZO5wtwMpRNXtVWtxQqgX8nQ=="],
 

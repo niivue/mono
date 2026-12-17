@@ -213,22 +213,62 @@ describe('openOmeZarr level selection', () => {
     await expect(gcs.get('/0/0.0.0')).rejects.toThrow()
   })
 
-  test('a ranged read answered 200 is rejected; plain GET and HEAD pass', async () => {
-    const methods: string[] = []
+  test('a ranged read answered 200 is rejected; plain GET passes', async () => {
     // A server that ignores Range: every answer is the whole file, 200.
-    const store = omeZarrFetchStore('http://x/s', async (_url, init) => {
-      methods.push(init?.method ?? 'GET')
-      return new Response(new Uint8Array(64))
-    })
+    const store = omeZarrFetchStore(
+      'http://x/s',
+      async () =>
+        new Response(new Uint8Array(64), {
+          headers: { 'Content-Length': '64' },
+        }),
+    )
     expect((await store.get('/zarr.json'))?.length).toBe(64)
     await expect(
       store.getRange('/0/c/0/0', { offset: 0, length: 8 }),
     ).rejects.toThrow('ignored the Range request')
-    // The suffix form HEADs first (zarrita's length probe), then ranges.
     await expect(
       store.getRange('/0/c/0/0', { suffixLength: 8 }),
     ).rejects.toThrow('ignored the Range request')
-    expect(methods).toContain('HEAD')
+  })
+
+  test('a suffix read answered whole or from the head falls back to HEAD + range', async () => {
+    const file = Uint8Array.from({ length: 64 }, (_, i) => i)
+    // Hosts that serve explicit ranges but mishandle `bytes=-N`: the whole
+    // file streamed (no Content-Length), or its head, with Content-Range or
+    // with it hidden (cross-origin).
+    for (const suffixReply of [
+      () => new Response(new Blob([file]).stream()),
+      () =>
+        new Response(file.slice(0, 8), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-7/64' },
+        }),
+      () => new Response(file.slice(0, 8), { status: 206 }),
+    ]) {
+      let counted = 0
+      const fetchImpl = countingFetch(
+        async (_url, init) => {
+          const range = new Headers(init?.headers).get('range') ?? ''
+          if (range.startsWith('bytes=-')) return suffixReply()
+          if (init?.method === 'HEAD')
+            return new Response(null, { headers: { 'Content-Length': '64' } })
+          const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? []
+          return new Response(file.slice(Number(a), Number(b) + 1), {
+            status: 206,
+            headers: { 'Content-Range': `bytes ${a}-${b}/64` },
+          })
+        },
+        (n) => {
+          counted += n
+        },
+      )
+      const store = omeZarrFetchStore('http://x/s', fetchImpl)
+      expect([
+        ...((await store.getRange('/0/c/0/0', { suffixLength: 8 })) ?? []),
+      ]).toEqual([56, 57, 58, 59, 60, 61, 62, 63])
+      // The rejected whole file is cancelled, not read.
+      expect(counted).toBeLessThan(64)
+    }
   })
 
   test('a page-relative URL resolves against the page', async () => {
@@ -588,6 +628,29 @@ describe('countingFetch', () => {
     expect(counted).toEqual([3])
     expect(r.status).toBe(206)
     expect(Array.from(new Uint8Array(await r.arrayBuffer()))).toEqual([1, 2, 3])
+  })
+
+  test('a suffix read with no Content-Length is not buffered', async () => {
+    let pulled = 0
+    const counted: number[] = []
+    const f = countingFetch(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              pulled++
+              controller.enqueue(new Uint8Array(256))
+              if (pulled === 4) controller.close()
+            },
+          }),
+          { status: 206 },
+        ),
+      (n) => counted.push(n),
+    )
+    const r = await f('http://x/s/0/c/0', { headers: { range: 'bytes=-8' } })
+    await r.body?.cancel()
+    expect(pulled).toBeLessThan(4)
+    expect(counted).toEqual([8])
   })
 
   test('an abort while counting a stalled body rejects and cancels it', async () => {

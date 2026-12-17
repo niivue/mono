@@ -144,7 +144,12 @@ beforeAll(async () => {
       // The zarr-python fixtures, for the slide tests.
       if (pathname.startsWith('/variants/')) {
         variantHits.push(pathname)
-        if (req.method === 'HEAD') variantHeads.push(pathname)
+        // A shard probe: a suffix range, or HEAD on servers that refuse one.
+        if (
+          req.method === 'HEAD' ||
+          req.headers.get('range')?.startsWith('bytes=-')
+        )
+          variantHeads.push(pathname)
         const file = Bun.file(VARIANTS + pathname.slice('/variants'.length))
         if (!(await file.exists())) return new Response(null, { status: 404 })
         const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.get('range') ?? '')

@@ -361,8 +361,9 @@ export const METADATA_KEY = /(zarr\.json|\.zarray|\.zattrs|\.zgroup)$/
 
 /**
  * `inner` (the global fetch when unset), telling `count` each response's byte
- * count (its Content-Length, else the body read); a HEAD (zarrita's shard-index probe) states the whole file's, so it
- * is not counted.
+ * count (its Content-Length, else the body read). A HEAD (a shard-index probe)
+ * states the whole file's, and a ranged 200 is the whole file, which
+ * omeZarrFetchStore cancels unread: neither is counted.
  */
 export function countingFetch(
   inner: ZarrFetch | undefined,
@@ -370,10 +371,23 @@ export function countingFetch(
 ): ZarrFetch {
   return async (url, init) => {
     const response = await slideFetch(inner)(url, init)
-    if (init?.method === 'HEAD') return response
+    if (
+      init?.method === 'HEAD' ||
+      (response.status === 200 && new Headers(init?.headers).has('range'))
+    )
+      return response
     const length = response.headers.get('content-length')
     if (length !== null || !response.body) {
       count(Number(length) || 0)
+      return response
+    }
+    // A suffix read is left unread: omeZarrFetchStore cancels one that is not the
+    // file's tail, so buffering it would download a whole shard to refuse it.
+    const suffix = /^bytes=-(\d+)$/.exec(
+      new Headers(init?.headers).get('range') ?? '',
+    )
+    if (suffix && response.status === 206) {
+      count(Number(suffix[1]))
       return response
     }
     // No Content-Length (chunked transfer): count the body itself.
@@ -418,7 +432,7 @@ export function omeZarrFetchStore(
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
         // S3 answers a missing key 403 AccessDenied to anonymous readers when
-        // listing is off (a HEAD, sent before a suffix read, has no body). Other
+        // listing is off (a HEAD, sent when a suffix read falls back, has no body). Other
         // codes (an archived object's InvalidObjectState), credentialed 403s and
         // other hosts' (GCS included) throw, so they are not cached as absent.
         // Metadata too: an unknown version probes zarr.json.
@@ -436,6 +450,21 @@ export function omeZarrFetchStore(
         }
         // A server that ignores Range would send the whole file (a shard) per read.
         const refused = rangeReplyError(response, range)
+        // Some hosts answer `bytes=-N` whole or from the head, and a head can pass
+        // as a shard index. Accept only a 206 whose Content-Range ends the file
+        // (hidden cross-origin unless exposed); a 416 makes zarrita fall back to
+        // HEAD + range for this url.
+        const end = /^bytes \d+-(\d+)\/(\d+)$/i.exec(
+          response.headers.get('Content-Range') ?? '',
+        )
+        const isTail =
+          response.status === 206 &&
+          !!end &&
+          Number(end[1]) + 1 === Number(end[2])
+        if (range?.startsWith('bytes=-') && response.ok && !isTail) {
+          await response.body?.cancel()
+          return new Response(null, { status: 416 })
+        }
         if (refused)
           await refuseReply(
             response,

@@ -12,115 +12,129 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     const { c, ev } = pointerRig(400, 300)
     const nv = new NiiVue({ backend: 'webgl2', devicePixelRatio: 1 })
     await nv.attachToCanvas(c)
-    await nv.loadVolumes([{ url: '/volumes/mni152.nii.gz', colormap: 'warm' }])
+    // A relative name: the page is /examples/index.html.
+    await nv.loadVolumes([{ url: '../volumes/mni152.nii.gz', colormap: 'warm' }])
     let written = null
     navigator.clipboard.write = async (items) => { written = items }
     navigator.clipboard.read = async () => written
     ev('pointermove', 100, 100, { buttons: 0 })
-    const copy = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true })
-    c.dispatchEvent(copy)
-    await waitUntil(() => written)
+    const TYPE = 'web application/x-niivue-document'
+    let copy
+    const copyScene = async () => {
+      written = null
+      copy = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true })
+      c.dispatchEvent(copy)
+      await waitUntil(() => written)
+      return written[0].getType(TYPE)
+    }
+    const paste = (data = new DataTransfer()) => {
+      const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+      c.dispatchEvent(e)
+      return e
+    }
+    // Links resolve where the volume was fetched, not against a later route.
+    const page = location.href
+    history.replaceState(null, '', '/examples/view/x/')
+    const scene = await copyScene()
+    history.replaceState(null, '', page)
     const [item] = written
     const png = await item.getType('image/png')
-    const scene = await item.getType('web application/x-niivue-document')
     await nv.setVolume(0, { colormap: 'gray' })
-    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })
-    c.dispatchEvent(paste)
+    const pasted = paste()
     await waitUntil(() => nv.volumes[0]?.colormap === 'warm')
+    const url = nv.volumes[0].url
     // No scene readable (Safari, Firefox, a denied prompt): the copied PNG
     // must not replace the scene as a volume.
     navigator.clipboard.read = async () => { throw new DOMException('denied', 'NotAllowedError') }
+    let loads = 0
+    const loadFiles = nv.loadFiles.bind(nv)
+    nv.loadFiles = async (files) => { loads++; return loadFiles(files) }
     const pngOnly = new DataTransfer()
     pngOnly.items.add(new File([png], 'image.png', { type: 'image/png' }))
-    const loads = []
-    const loadFiles = nv.loadFiles.bind(nv)
-    nv.loadFiles = async (files) => { loads.push(files.length); return loadFiles(files) }
-    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pngOnly }))
+    paste(pngOnly)
     await new Promise((r) => setTimeout(r, 100))
-    const imageLoads = loads.length
-    const url = nv.volumes[0].url
-    // A volume fetched by a bare relative name links too; only a File embeds.
-    nv.volumes[0].url = 'mni152.nii.gz'
-    written = null
-    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
-    await waitUntil(() => written)
-    const relative = await written[0].getType('web application/x-niivue-document')
-    // A File's bare name stays unfetchable after a paste restores it from the
-    // embedded data, so the next copy must embed it again.
+    nv.loadFiles = loadFiles
+    // A moved volume embeds, so it pastes where it was moved.
+    const x0 = nv.volumes[0].hdr.affine[0][3]
+    await nv.applyVolumeTransform(0, { translation: [20, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })
+    const moved = await copyScene()
+    navigator.clipboard.read = async () => written
+    await nv.applyVolumeTransform(0, { translation: [-20, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })
+    paste()
+    await waitUntil(() => nv.volumes[0] && nv.volumes[0].hdr.affine[0][3] !== x0)
+    const movedBy = nv.volumes[0].hdr.affine[0][3] - x0
+    // A dropped File, and the volume a paste restores from it, embed too.
     const bytes = await (await fetch('/volumes/mni152.nii.gz')).arrayBuffer()
     await nv.loadFiles([new File([bytes], 'mni152.nii.gz')])
-    const copyScene = async () => {
-      written = null
-      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
-      await waitUntil(() => written)
-      return written[0].getType('web application/x-niivue-document')
-    }
     const fromFile = await copyScene()
-    navigator.clipboard.read = async () => written
-    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
+    paste()
     await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._sourceFile)
     const recopied = await copyScene()
-    // Detached image data the document cannot link (here a File) embeds, and
-    // the volume a paste restores from it embeds again on the next copy.
-    const afni = '/volumes/afni/DT_FA+orig'
-    const brik = await (await fetch(afni + '.BRIK.gz')).arrayBuffer()
-    await nv.loadVolumes([{ url: afni + '.HEAD', urlImageData: new File([brik], 'fa.BRIK.gz') }])
-    const pairCopy = await copyScene()
-    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
-    await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._urlImageData)
-    const pairRecopy = await copyScene()
-    // A mesh restored from an embedded document keeps a url it never fetched.
+    // A paste whose clipboard read outlasts a newer load must not replace it.
+    let release
+    navigator.clipboard.read = () => new Promise((r) => { release = () => r(written) })
+    paste()
+    await nv.loadVolumes([{ url: '/volumes/hippo.nii.gz' }])
+    release()
+    await new Promise((r) => setTimeout(r, 300))
+    const afterLatePaste = nv.volumes.map((v) => v.name)
+    navigator.clipboard.read = () => new Promise((r) => { release = () => r(written) })
+    paste()
     await nv.loadMeshes([{ url: '/meshes/CIT168.mz3' }])
-    const meshLinked = await copyScene()
-    await nv.loadDocument(new File([nv.serializeDocument()], 'embedded.nvd'))
-    const meshRecopy = await copyScene()
-    // An embedded mesh over the 64 MB cap is caught before serializing.
-    nv.meshes[0].perVertexColors = new Uint32Array(17 * 1024 * 1024)
-    let serialized = 0
-    const serialize = nv.serializeDocument.bind(nv)
-    nv.serializeDocument = (o) => (serialized++, serialize(o))
-    written = null
-    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }))
-    await waitUntil(() => written)
+    release()
+    await new Promise((r) => setTimeout(r, 300))
+    const meshAfterLatePaste = nv.meshes.map((m) => m.url)
+    // A route change during the AFNI sibling probe still pairs the header with
+    // the data beside it, and the rest of a one-frame preview loads from there.
+    await nv.loadVolumes([{ url: '../volumes/afni/DT_V1+orig.HEAD', limitFrames4D: 1 }])
+    const realFetch = window.fetch
+    window.fetch = (u, o) => {
+      history.replaceState(null, '', '/examples/view/x/')
+      return realFetch(u, o)
+    }
+    await nv.addVolume({ url: '../volumes/afni/DT_FA+orig.HEAD' })
+    window.fetch = realFetch
+    const afniData = nv.volumes[1]?._urlImageData
+    await nv.loadDeferred4DVolumes(nv.volumes[0].id)
+    const v1Frames = [nv.volumes[0].nFrame4D, nv.volumes[0].nTotalFrame4D]
+    history.replaceState(null, '', page)
     return {
-      overCap: { serialized, types: written[0].types },
-      meshBytes: [meshLinked.size, meshRecopy.size],
-      pairBytes: [pairCopy.size, pairRecopy.size],
-      fromFileBytes: fromFile.size,
-      recopiedBytes: recopied.size,
-      relativeSceneBytes: relative.size,
-      imageLoads,
-      volumeCount: nv.volumes.length,
-      copyPrevented: copy.defaultPrevented,
-      clipPlaneIndex: nv.currentClipPlaneIndex,
       types: item.types,
       pngType: png.type,
       pngBytes: png.size,
-      sceneBytes: scene.size,
       sceneType: scene.type,
-      pastePrevented: paste.defaultPrevented,
+      sceneBytes: scene.size,
+      embeddedBytes: [moved.size, fromFile.size, recopied.size],
+      movedBy,
+      copyPrevented: copy.defaultPrevented,
+      pastePrevented: pasted.defaultPrevented,
+      clipPlaneIndex: nv.currentClipPlaneIndex,
+      imageLoads: loads,
+      afterLatePaste,
+      meshAfterLatePaste,
+      afniData,
+      v1Frames,
       url,
     }
   })()`)
   expect(result).toMatchObject({
-    copyPrevented: true,
-    clipPlaneIndex: 0,
     types: ['image/png', 'web application/x-niivue-document'],
     pngType: 'image/png',
     // Chromium refuses the whole item when a blob's type differs from its key.
     sceneType: 'web application/x-niivue-document',
+    copyPrevented: true,
     pastePrevented: true,
+    clipPlaneIndex: 0,
     imageLoads: 0,
-    volumeCount: 1,
+    movedBy: 20,
+    afterLatePaste: ['/volumes/hippo.nii.gz'],
+    meshAfterLatePaste: ['/meshes/CIT168.mz3'],
+    v1Frames: [3, 3],
   })
+  expect(result.afniData).toMatch(/^http.*\/volumes\/afni\/DT_FA\+orig\.BRIK/)
   expect(result.pngBytes).toBeGreaterThan(1000)
   // Linked, not embedded: the MNI voxels alone are megabytes.
   expect(result.sceneBytes).toBeLessThan(64 * 1024)
-  expect(result.relativeSceneBytes).toBeLessThan(64 * 1024)
-  expect(result.fromFileBytes).toBeGreaterThan(1024 * 1024)
-  expect(result.recopiedBytes).toBeGreaterThan(1024 * 1024)
-  expect(Math.min(...result.pairBytes)).toBeGreaterThan(64 * 1024)
-  expect(result.overCap).toEqual({ serialized: 0, types: ['image/png'] })
-  expect(result.meshBytes[1]).toBeGreaterThan(result.meshBytes[0] + 64 * 1024)
+  expect(Math.min(...result.embeddedBytes)).toBeGreaterThan(1024 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

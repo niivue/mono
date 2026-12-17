@@ -44,10 +44,7 @@ export function pairedImageUrlCandidates(url: string): string[] {
   return [`${stem}.${brik}${suffix}`, `${stem}.${brik}.gz${suffix}`]
 }
 
-/**
- * Whether a document may link a volume by its header `url` alone: it has no
- * detached image data, or that data is the sibling the loader finds again.
- */
+/** Whether a document may link `url` alone: no detached data, or the sibling the loader finds. */
 export function isPairedDataLinkable(
   url: string | undefined,
   pairedData: string | File | undefined,

@@ -78,5 +78,8 @@ test('a linked document keeps a .HEAD linked only when its data is beside it', a
   expect(doc.volumes.map((v: { data?: unknown }) => v.data != null)).toEqual([
     false,
     true,
-  ])
+  ]) // Copy's size budget counts what serialize chose to embed.
+  expect(() =>
+    nv.serializeDocument({ linkData: true, maxBytes: 1024 }),
+  ).toThrow(RangeError)
 })

@@ -1,5 +1,6 @@
 import { vec3 } from 'gl-matrix'
 import { maybeDecompress } from '@/codecs/NVGz'
+import { fetchedHref } from '@/documentLinkData'
 import { log } from '@/logger'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -111,8 +112,10 @@ export function createMesh(
 }
 
 export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
+  // Resolved before the fetch starts, so a route change mid-load cannot move it.
+  const href = typeof mesh.url === 'string' ? fetchedHref(mesh.url) : undefined
   const loaded = await loadMeshData(mesh)
-  if (typeof mesh.url === 'string') loaded._fetched = true
+  loaded._fetchedUrl = href
   return loaded
 }
 

@@ -1337,23 +1337,27 @@ function stepFrame(
   return true
 }
 
-function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
-  // composedPath reaches a focused field inside a shadow root.
+// A key or paste event for this canvas: the pointer is over it and no text
+// field has focus (composedPath reaches one inside a shadow root).
+function isCanvasEvent(ctrl: NiiVue, e: Event): boolean {
   const active = e.composedPath()[0]
   if (
     active instanceof HTMLElement &&
     (active.isContentEditable ||
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
   )
-    return
+    return false
   const pointer = ctrl._pointerClient
-  if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
+  return !!pointer && !!clientToBoundsPixel(ctrl, pointer[0], pointer[1])
+}
+
+function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
+  if (!isCanvasEvent(ctrl, e)) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
-  if (e.ctrlKey || e.metaKey) {
-    // A text selection keeps the browser's own copy.
+  // Cmd/Ctrl+C copies (a text selection keeps the browser's copy), never the clip-plane hotkey.
+  if (key === 'C' && (e.ctrlKey || e.metaKey)) {
     if (
-      key === 'C' &&
       ctrl.opts.isDragDropEnabled &&
       !e.defaultPrevented &&
       !e.altKey &&
@@ -1361,12 +1365,9 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
       window.getSelection()?.isCollapsed !== false
     ) {
       e.preventDefault()
-      ctrl
-        .copyToClipboard()
-        .catch((err) => log.warn('copy to clipboard failed', err))
+      ctrl.copyToClipboard().catch((err) => log.warn('copy failed', err))
     }
-    // Not the clip-plane hotkey.
-    if (key === 'C') return
+    return
   }
   if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
     if (
@@ -3856,22 +3857,11 @@ export function initInteraction(ctrl: NiiVue): void {
     passive: false,
   })
   ctrl._eventListeners.paste = (e: Event) => {
-    const evt = e as ClipboardEvent
-    const target = evt.composedPath()[0]
-    const pointer = ctrl._pointerClient
-    if (
-      !ctrl.opts.isDragDropEnabled ||
-      evt.defaultPrevented ||
-      (target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) ||
-      !pointer ||
-      !clientToBoundsPixel(ctrl, pointer[0], pointer[1])
-    )
-      return
-    evt.preventDefault()
+    if (!ctrl.opts.isDragDropEnabled || e.defaultPrevented) return
+    if (!isCanvasEvent(ctrl, e)) return
+    e.preventDefault()
     // clipboardData is only readable during the event.
-    const files = Array.from(evt.clipboardData?.files ?? [])
+    const files = Array.from((e as ClipboardEvent).clipboardData?.files ?? [])
     ctrl
       .pasteFromClipboard(files)
       .catch((err) => log.error('paste failed', err))

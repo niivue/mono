@@ -362,12 +362,10 @@ export type NVImage = {
    * allowlist, so this is never written to a saved document.
    */
   _sourceFile?: File
-  /**
-   * @internal Loaded by fetching its `url`, so a copied scene may link even a
-   * bare relative name; one restored from embedded data keeps a bare file name
-   * it cannot fetch. Runtime-only, like {@link _sourceFile}.
-   */
-  _fetched?: boolean
+  /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
+  _fetchedUrl?: string
+  /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
+  _edited?: boolean
   /**
    * @internal Original `urlImageData` paired payload for detached-header
    * formats (AFNI `.HEAD`+`.BRIK`, NRRD `.nhdr`+`.raw`, MRtrix detached `.mif`,
@@ -674,8 +672,9 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
-  /** @internal Loaded by fetching its `url`; see NVImage `_fetched`. Runtime-only. */
-  _fetched?: boolean
+  /** @internal See NVImage `_fetchedUrl` and `_edited`. Runtime-only. */
+  _fetchedUrl?: string
+  _edited?: boolean
   /** Display name */
   name?: string
   // --- Source data (exactly one is non-null, determined by kind) ---

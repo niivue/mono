@@ -48,6 +48,7 @@ export function commitDirtyVolumes(volumes: readonly NVImage[]): NVImage[] {
       }
       continue
     }
+    vol._edited = true // a copy embeds it
     markVolumeDataChanged(vol)
     dirty.push(vol)
   }

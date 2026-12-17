@@ -45,6 +45,21 @@ export function pairedImageUrlCandidates(url: string): string[] {
 }
 
 /**
+ * Whether a document may link a volume by its header `url` alone: it has no
+ * detached image data, or that data is the sibling the loader finds again.
+ */
+export function isPairedDataLinkable(
+  url: string | undefined,
+  pairedData: string | File | undefined,
+): boolean {
+  return (
+    pairedData == null ||
+    (typeof pairedData === 'string' &&
+      pairedImageUrlCandidates(url ?? '').includes(pairedData))
+  )
+}
+
+/**
  * Whether `url` answers a GET with a success status. The body is cancelled as
  * soon as the status is known, so a large data file is not downloaded twice.
  * GET rather than HEAD because some servers reject HEAD requests.

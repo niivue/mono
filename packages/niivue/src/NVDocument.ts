@@ -83,7 +83,7 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
-import { pairedImageUrlCandidates } from '@/volume/pairedImage'
+import { isPairedDataLinkable } from '@/volume/pairedImage'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -488,13 +488,9 @@ export function serialize(
       if (v.hdr && v.img) {
         // A document has no field for detached image data: link only when the
         // loader finds it again beside the header (.HEAD+.BRIK).
-        const paired = v._urlImageData
-        const url =
-          paired == null ||
-          (typeof paired === 'string' &&
-            pairedImageUrlCandidates(v.url ?? '').includes(paired))
-            ? linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
-            : null
+        const url = isPairedDataLinkable(v.url, v._urlImageData)
+          ? linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
+          : null
         if (url !== null) {
           // linked: bytes omitted, loader fetches from url
           vol.url = url

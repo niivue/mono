@@ -60,7 +60,17 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
     await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._sourceFile)
     const recopied = await copyScene()
+    // Detached image data the document cannot link (here a File) embeds, and
+    // the volume a paste restores from it embeds again on the next copy.
+    const afni = '/volumes/afni/DT_FA+orig'
+    const brik = await (await fetch(afni + '.BRIK.gz')).arrayBuffer()
+    await nv.loadVolumes([{ url: afni + '.HEAD', urlImageData: new File([brik], 'fa.BRIK.gz') }])
+    const pairCopy = await copyScene()
+    c.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))
+    await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._urlImageData)
+    const pairRecopy = await copyScene()
     return {
+      pairBytes: [pairCopy.size, pairRecopy.size],
       fromFileBytes: fromFile.size,
       recopiedBytes: recopied.size,
       relativeSceneBytes: relative.size,
@@ -94,5 +104,6 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
   expect(result.relativeSceneBytes).toBeLessThan(64 * 1024)
   expect(result.fromFileBytes).toBeGreaterThan(1024 * 1024)
   expect(result.recopiedBytes).toBeGreaterThan(1024 * 1024)
+  expect(Math.min(...result.pairBytes)).toBeGreaterThan(64 * 1024)
   expect(result.url).toMatch(/^http.*\/volumes\/mni152\.nii\.gz$/)
 })

@@ -289,6 +289,7 @@ import {
   NVChunkedVolume,
 } from '@/volume/NVChunkedVolume'
 import * as NVVolume from '@/volume/NVVolume'
+import { isPairedDataLinkable } from '@/volume/pairedImage'
 import { regionDescriptives } from '@/volume/regionDescriptives'
 import * as NVTensorProcessing from '@/volume/TensorProcessing'
 import type {
@@ -7724,15 +7725,21 @@ export default class NiiVue extends EventTarget {
         ),
       ),
     }
-    // A bare name is fetchable only for a volume loaded from it; a dropped
-    // File's or an embedded restore's is not, and a name shared with one of
-    // those embeds too. Meshes do not record it.
-    const fetched = new Map<string, boolean>()
+    // Link only a volume fetched from its url with nothing detached to lose; a
+    // dropped File or an embedded restore keeps a url it never fetched, and a
+    // url shared with one of those embeds too. Meshes do not record it, so a
+    // bare mesh name (a dropped File's) embeds.
+    const linkable = new Map<string, boolean>()
     for (const v of this.model.getVolumes())
       if (v.url)
-        fetched.set(v.url, (fetched.get(v.url) ?? true) && v._fetched === true)
+        linkable.set(
+          v.url,
+          (linkable.get(v.url) ?? true) &&
+            v._fetched === true &&
+            isPairedDataLinkable(v.url, v._urlImageData),
+        )
     const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
-      url.includes('/') || (kind === 'volume' && fetched.get(url))
+      (kind === 'volume' ? linkable.get(url) : url.includes('/'))
         ? new URL(url, location.href).href
         : null
     const cap = 64 * 1024 * 1024

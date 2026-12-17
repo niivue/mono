@@ -1655,9 +1655,8 @@ export function snapToShownSlice(
       : model.getSliceTexFrac(axis)
   const dim = vol.dimsRAS[axis + 1]
   const slice = frac * dim
-  // A mosaic tile can show a plane outside the volume: no voxel slice to snap to.
-  // The 0.01-voxel slack keeps a crosshair on a face (float32 frac -6e-9) snapped,
-  // in voxels so it stays tight on a 50000-slice streamed volume.
+  // A mosaic tile can show a plane outside the volume: nothing to snap to. The
+  // slack (voxels, so tight on 50000 slices) keeps a crosshair on a face snapped.
   if (slice < -0.01 || slice > dim + 0.01) return [mm[0], mm[1], mm[2]]
   const vox = NVTransforms.mm2vox(vol, mm, true)
   vox[axis] = Math.max(0, Math.min(dim - 1, Math.floor(slice)))

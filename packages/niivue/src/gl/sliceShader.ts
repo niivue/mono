@@ -92,8 +92,7 @@ float overlayVoxelAlpha(vec3 pos) {
 }
 ${paqdEaseAlphaGlsl}
 void main() {
-  // A mosaic tile past the volume edge has its depth texPos outside [0, 1]:
-  // draw nothing rather than the clamped edge slice (snapToShownSlice's slack).
+  // Past the volume edge (mosaic tile): draw nothing, not the clamped edge slice.
   vec3 vox = texPos * volumeTexDimsFull;
   if (any(lessThan(vox, vec3(-0.01))) || any(greaterThan(vox, volumeTexDimsFull + 0.01)))
     discard;
@@ -140,7 +139,7 @@ void main() {
         xyzFlip = (xyzFlip * 2.0) - 1.0;
         vec3 v1 = ocolor.rgb;
         v1 = normalize(v1 * xyzFlip);
-        vec3 vxl = fract(texPos * volumeTexDimsFull) - 0.5;
+        vec3 vxl = fract(vox) - 0.5;
         vxl.x = -vxl.x;
         float t = dot(vxl, v1);
         vec3 P = t * v1;

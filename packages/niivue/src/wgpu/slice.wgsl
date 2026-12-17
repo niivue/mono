@@ -99,8 +99,7 @@ fn overlayVoxelAlpha(pos: vec3f) -> f32 {
 
 @fragment
 fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
-    // A mosaic tile past the volume edge has its depth texPos outside [0, 1]:
-    // draw nothing rather than the clamped edge slice (snapToShownSlice's slack).
+    // Past the volume edge (mosaic tile): draw nothing, not the clamped edge slice.
     let vox = in.texPos * u.volumeTexDimsFull;
     if (any(vox < vec3f(-0.01)) || any(vox > u.volumeTexDimsFull + 0.01)) {
         discard;
@@ -148,7 +147,7 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
                 var xyzFlip = vec3f(f32((alpha & 1u) > 0u), f32((alpha & 2u) > 0u), f32((alpha & 4u) > 0u));
                 xyzFlip = xyzFlip * 2.0 - 1.0;
                 let v1dir = normalize(ocolor.rgb * xyzFlip);
-                var vxl = fract(in.texPos * u.volumeTexDimsFull) - 0.5;
+                var vxl = fract(vox) - 0.5;
                 vxl.x = -vxl.x;
                 var t = dot(vxl, v1dir);
                 var P = t * v1dir;

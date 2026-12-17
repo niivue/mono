@@ -187,4 +187,5 @@ render, mosaic, hero, custom layouts.
 
 - **`sliceMM`**: Uses `getSliceTexFracAtMM()` instead of crosshair-based `getSliceTexFrac()`.
 - **Crosshairs/orient cube suppressed** on mosaic tiles.
+- **Past the volume edge** (depth more than 0.01 voxel outside): the slice shaders discard, `snapToShownSlice` leaves the pick unsnapped (`slicePointer` null) and pointerdown paints nothing.
 - **Rotation-stable framing**: Mosaic render tiles pass `origin` to `calculateMvpMatrix2D`.

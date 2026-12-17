@@ -50,6 +50,7 @@ import {
   settingsChangeEvents,
   snapshotSettings,
 } from '@/documentEvents'
+import { linkedUrl } from '@/documentLinkData'
 import { type DocumentUrlResolver, resolveLinkedEntry } from '@/documentLinks'
 import { defaultMatcap, matcapFromName } from '@/documentMatcap'
 import type { SettingsFillPolicy, SettingsSavePolicy } from '@/documentSettings'
@@ -449,6 +450,8 @@ const DEFAULT_MATCAPS: Record<string, string> = { cortex }
  * it re-streams, so an uncapped retry would loop forever.
  */
 const MAX_CONTEXT_LOSS_RECOVERIES = 2
+// Web custom clipboard format (Chromium); the `web ` prefix is required.
+const CLIPBOARD_SCENE_TYPE = 'web application/x-niivue-document'
 
 type EventHandler = ((e: Event) => void) | ((e: Event) => Promise<void>)
 
@@ -7692,6 +7695,83 @@ export default class NiiVue extends EventTarget {
 
     NVDocument.downloadBlob(blob, outputName)
     return true
+  }
+
+  /**
+   * Copy this view to the clipboard as a PNG and, where the browser supports
+   * web custom clipboard formats (Chromium), also as a scene: another app
+   * pastes the picture, a NiiVue canvas pastes the scene. The scene links
+   * volumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and
+   * embeds the rest; it is left out when that would embed over 64 MB of voxels.
+   * Call it from a user gesture. Resolves false when there is no clipboard or
+   * no frame to capture; rejects when the browser refuses the write.
+   * @example canvas.addEventListener('dblclick', () => nv1.copyToClipboard())
+   */
+  async copyToClipboard(): Promise<boolean> {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write)
+      return false
+    const exportCanvas = this._captureCanvas()?.canvas
+    if (!exportCanvas) return false
+    // Blob promises, not blobs: awaiting before write() spends the user gesture.
+    const items: Record<string, Promise<Blob>> = {
+      'image/png': new Promise((resolve, reject) =>
+        exportCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))),
+          'image/png',
+        ),
+      ),
+    }
+    // A bare name is a dropped File's: another page cannot fetch it.
+    const linkUrl = (url: string) =>
+      url.includes('/') ? new URL(url, location.href).href : null
+    const embeddedBytes = this.model
+      .getVolumes()
+      .reduce(
+        (n, v) =>
+          n +
+          (v.url && linkedUrl(v.url, 'volume', true, linkUrl)
+            ? 0
+            : (v.img?.byteLength ?? 0)),
+        0,
+      )
+    if (
+      ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
+      embeddedBytes <= 64 * 1024 * 1024
+    ) {
+      const scene = this.serializeDocument({ linkData: true, linkUrl })
+      items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
+        (gz) => new Blob([gz as Uint8Array<ArrayBuffer>]),
+      )
+    }
+    await navigator.clipboard.write([new ClipboardItem(items)])
+    return true
+  }
+
+  /**
+   * Paste into this viewer: a scene copied by {@link copyToClipboard} opens as
+   * a document (replacing the scene); otherwise `files`, a paste event's
+   * `clipboardData.files`, load as a drop does ({@link loadFiles}). Reading
+   * the scene may show the browser's clipboard permission prompt.
+   */
+  async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
+    if (
+      typeof ClipboardItem !== 'undefined' &&
+      ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
+      navigator.clipboard?.read
+    ) {
+      try {
+        for (const item of await navigator.clipboard.read()) {
+          if (!item.types.includes(CLIPBOARD_SCENE_TYPE)) continue
+          const blob = await item.getType(CLIPBOARD_SCENE_TYPE)
+          await this.loadDocument(new File([blob], 'clipboard.nvd'))
+          return
+        }
+      } catch (err) {
+        // Permission denied: the files below need no permission.
+        log.debug('pasteFromClipboard: no clipboard scene', err)
+      }
+    }
+    if (files.length > 0) await this.loadFiles(files)
   }
 
   get volumeWriteExtensions(): string[] {

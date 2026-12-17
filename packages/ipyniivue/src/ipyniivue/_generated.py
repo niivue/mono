@@ -997,6 +997,21 @@ and its volumes alive."""
         """
         return await self._request("colormapWindow", _make_args(name))
 
+    async def copy_to_clipboard(self) -> Any:
+        """Copy this view to the clipboard as a PNG and, where the browser supports web custom clipboard formats (Chromium), also as a scene: another app pastes the picture, a NiiVue canvas pastes the scene.
+
+        The scene links
+        volumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and
+        embeds the rest; it is left out when that would embed over 64 MB of voxels.
+        Call it from a user gesture. Resolves false when there is no clipboard or
+        no frame to capture; rejects when the browser refuses the write.
+
+        Returns
+        -------
+        Promise<boolean>
+        """
+        return await self._request("copyToClipboard", [])
+
     def create_empty_drawing(self) -> None:
         self.send({"cmd": "createEmptyDrawing", "args": []})
 
@@ -1656,6 +1671,18 @@ and its volumes alive."""
         number | null
         """
         return await self._request("nativeZoom2D", _make_args(tile_index))
+
+    def paste_from_clipboard(self, files: Any = _UNSET) -> None:
+        """Paste into this viewer: a scene copied by {@link copyToClipboard} opens as a document (replacing the scene); otherwise `files`, a paste event's `clipboardData.files`, load as a drop does ({@link loadFiles}).
+
+        Reading
+        the scene may show the browser's clipboard permission prompt.
+
+        Parameters
+        ----------
+        files : readonly File[]
+        """
+        self.send({"cmd": "pasteFromClipboard", "args": _make_args(files)})
 
     async def pick_annotation(self, x: Any, y: Any, opts: Any = _UNSET) -> Any:
         """The annotation drawn under canvas point `x, y` (device px, as clientToCanvas returns): inside its outline, or within `tolerancePx` CSS px of an edge.

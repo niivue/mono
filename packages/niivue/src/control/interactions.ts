@@ -1350,6 +1350,23 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
   if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
+  if (e.ctrlKey || e.metaKey) {
+    // A text selection keeps the browser's own copy.
+    if (
+      key === 'C' &&
+      !e.defaultPrevented &&
+      !e.altKey &&
+      !e.shiftKey &&
+      window.getSelection()?.isCollapsed !== false
+    ) {
+      e.preventDefault()
+      ctrl
+        .copyToClipboard()
+        .catch((err) => log.warn('copy to clipboard failed', err))
+    }
+    // Not the clip-plane hotkey.
+    if (key === 'C') return
+  }
   if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
     if (
       ctrl.isFrameHotKeyEnabled &&
@@ -3837,7 +3854,29 @@ export function initInteraction(ctrl: NiiVue): void {
   ctrl.canvas?.addEventListener('wheel', ctrl._eventListeners.wheel, {
     passive: false,
   })
+  ctrl._eventListeners.paste = (e: Event) => {
+    const evt = e as ClipboardEvent
+    const target = evt.composedPath()[0]
+    const pointer = ctrl._pointerClient
+    if (
+      !ctrl.opts.isDragDropEnabled ||
+      evt.defaultPrevented ||
+      (target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) ||
+      !pointer ||
+      !clientToBoundsPixel(ctrl, pointer[0], pointer[1])
+    )
+      return
+    evt.preventDefault()
+    // clipboardData is only readable during the event.
+    const files = Array.from(evt.clipboardData?.files ?? [])
+    ctrl
+      .pasteFromClipboard(files)
+      .catch((err) => log.error('paste failed', err))
+  }
   window.addEventListener('keydown', ctrl._eventListeners.keydown)
+  window.addEventListener('paste', ctrl._eventListeners.paste)
   ctrl.canvas?.addEventListener('dblclick', ctrl._eventListeners.dblclick)
 }
 
@@ -3863,6 +3902,7 @@ export function removeInteractionListeners(ctrl: NiiVue): void {
   if (listeners.keydown) {
     window.removeEventListener('keydown', listeners.keydown)
   }
+  if (listeners.paste) window.removeEventListener('paste', listeners.paste)
   // Siblings on a shared canvas keep its touch policy while one is interactive.
   const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
     (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,

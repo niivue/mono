@@ -7758,6 +7758,7 @@ export default class NiiVue extends EventTarget {
       const linked = !t && m.url && linkedUrl(m.url, 'mesh', true, linkUrl)
       return (
         n +
+        bytes(m.layers.map((l) => l.values)) +
         (linked
           ? 0
           : bytes([m.positions, m.indices, m.colors, m.perVertexColors])) +

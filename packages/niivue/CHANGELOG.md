@@ -1,3 +1,17 @@
+## 1.0.0-rc.296 (2026-12-17)
+
+### Features
+
+- **demo-ext-tile:** Visible Human RGBA range source with packed RGB coarse floors ([efd475fd4](https://github.com/niivue/mono/commit/efd475fd4))
+
+### Fixes
+
+- **niivue:** charge RGB24 floors 4 bytes per voxel when staging frames ([977112e41](https://github.com/niivue/mono/commit/977112e41))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.295 (2026-12-16)
 
 ### Updated Dependencies

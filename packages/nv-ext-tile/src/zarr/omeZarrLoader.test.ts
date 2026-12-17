@@ -630,6 +630,29 @@ describe('countingFetch', () => {
     expect(Array.from(new Uint8Array(await r.arrayBuffer()))).toEqual([1, 2, 3])
   })
 
+  test('a suffix read with no Content-Length is not buffered', async () => {
+    let pulled = 0
+    const counted: number[] = []
+    const f = countingFetch(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              pulled++
+              controller.enqueue(new Uint8Array(256))
+              if (pulled === 4) controller.close()
+            },
+          }),
+          { status: 206 },
+        ),
+      (n) => counted.push(n),
+    )
+    const r = await f('http://x/s/0/c/0', { headers: { range: 'bytes=-8' } })
+    await r.body?.cancel()
+    expect(pulled).toBeLessThan(4)
+    expect(counted).toEqual([8])
+  })
+
   test('an abort while counting a stalled body rejects and cancels it', async () => {
     let cancelled = false
     const ac = new AbortController()

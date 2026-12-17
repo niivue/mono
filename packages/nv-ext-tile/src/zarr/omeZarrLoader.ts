@@ -381,6 +381,15 @@ export function countingFetch(
       count(Number(length) || 0)
       return response
     }
+    // A suffix read is left unread: omeZarrFetchStore cancels one that is not the
+    // file's tail, so buffering it would download a whole shard to refuse it.
+    const suffix = /^bytes=-(\d+)$/.exec(
+      new Headers(init?.headers).get('range') ?? '',
+    )
+    if (suffix) {
+      count(Number(suffix[1]))
+      return response
+    }
     // No Content-Length (chunked transfer): count the body itself.
     const body = await response.arrayBuffer()
     count(body.byteLength)
@@ -423,7 +432,7 @@ export function omeZarrFetchStore(
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
         // S3 answers a missing key 403 AccessDenied to anonymous readers when
-        // listing is off (a HEAD, sent before a suffix read, has no body). Other
+        // listing is off (a HEAD, sent when a suffix read falls back, has no body). Other
         // codes (an archived object's InvalidObjectState), credentialed 403s and
         // other hosts' (GCS included) throw, so they are not cached as absent.
         // Metadata too: an unknown version probes zarr.json.

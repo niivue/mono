@@ -1415,3 +1415,15 @@ test('snapToShownSlice picks the slice the renderer shows', async () => {
   const first = snapToShownSlice(nv.model, undefined, coronal, raw)
   expect(Array.from(NVTransforms.mm2vox(vol, first))).toEqual([103, 128, 107])
 })
+
+// A mosaic tile past the volume edge must not snap onto the edge slice, or
+// slicePointer reports (and the pen paints) a voxel the tile does not show.
+test('snapToShownSlice leaves a pick on an out-of-volume tile unsnapped', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: devImageUrl('volumes/mni152.nii.gz') }])
+  const mm = [10, 500, 20]
+  const tile = { sliceMM: 500 } as SliceTile
+  expect(
+    snapToShownSlice(nv.model, tile, NVConstants.SLICE_TYPE.CORONAL, mm),
+  ).toEqual([10, 500, 20])
+})

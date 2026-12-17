@@ -1653,9 +1653,11 @@ export function snapToShownSlice(
     tile?.sliceMM !== undefined
       ? model.getSliceTexFracAtMM(axis, tile.sliceMM)
       : model.getSliceTexFrac(axis)
+  // A mosaic tile can show a plane outside the volume: no voxel slice to snap to.
+  if (frac < 0 || frac > 1) return [mm[0], mm[1], mm[2]]
   const dim = vol.dimsRAS[axis + 1]
   const vox = NVTransforms.mm2vox(vol, mm, true)
-  vox[axis] = Math.max(0, Math.min(dim - 1, Math.floor(frac * dim)))
+  vox[axis] = Math.min(dim - 1, Math.floor(frac * dim))
   const s = NVTransforms.vox2mm(null, [...vox], vol.matRAS)
   return [s[0], s[1], s[2]]
 }

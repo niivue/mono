@@ -60,6 +60,14 @@ const NON_SERIALIZABLE_METHODS = new Map<string, string>([
     'argument is not JSON-serializable (browser File objects; use add_volume / add_mesh with a URL or bytes)',
   ],
   [
+    'copyToClipboard',
+    'needs a user gesture in the page (Cmd/Ctrl+C over the canvas)',
+  ],
+  [
+    'pasteFromClipboard',
+    'argument is not JSON-serializable (browser File objects) and the clipboard read needs a user gesture',
+  ],
+  [
     'getScreenTiles',
     'return value is not JSON-serializable (SliceTile geometry is gl-matrix Float32Array data; use hitTest, mmToCanvas and canvasToMM instead)',
   ],

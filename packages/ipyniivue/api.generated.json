@@ -2536,16 +2536,6 @@
       "returnsDoc": null
     },
     {
-      "jsName": "copyToClipboard",
-      "pyName": "copy_to_clipboard",
-      "isAsync": true,
-      "returnsValue": true,
-      "params": [],
-      "returns": "Promise<boolean>",
-      "doc": "Copy this view to the clipboard as a PNG and, where the browser supports\nweb custom clipboard formats (Chromium), also as a scene: another app\npastes the picture, a NiiVue canvas pastes the scene. The scene links\nvolumes and meshes loaded from a URL (see `SerializeOptions.linkData`) and\nembeds the rest; it is left out when it would exceed 64 MB. Linked URLs\nare written in full (including any query token), and a linked volume\nedited in place pastes as the original, as with `linkData`.\nCall it from a user gesture. Resolves false when there is no clipboard or\nno frame to capture; rejects when the browser refuses the write.",
-      "returnsDoc": null
-    },
-    {
       "jsName": "createEmptyDrawing",
       "pyName": "create_empty_drawing",
       "isAsync": false,
@@ -3479,23 +3469,6 @@
       ],
       "returns": "number | null",
       "doc": "The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one\nnative voxel per device pixel, where a zoom box stops; null if none.",
-      "returnsDoc": null
-    },
-    {
-      "jsName": "pasteFromClipboard",
-      "pyName": "paste_from_clipboard",
-      "isAsync": true,
-      "returnsValue": false,
-      "params": [
-        {
-          "name": "files",
-          "tsType": "readonly File[]",
-          "optional": true,
-          "doc": null
-        }
-      ],
-      "returns": "Promise<void>",
-      "doc": "Paste into this viewer: a scene copied by {@link copyToClipboard} opens as\na document (replacing the scene); otherwise `files`, a paste event's\n`clipboardData.files`, load as a drop does ({@link loadFiles}). A copied\npicture (the browser's `image.png`) is skipped: a copied view's PNG would\notherwise load as a volume. Reading\nthe scene may show the browser's clipboard permission prompt.",
       "returnsDoc": null
     },
     {
@@ -5463,6 +5436,10 @@
         "reason": "cannot preempt: the widget command queue runs it after the load_drawing it would cancel"
       },
       {
+        "jsName": "copyToClipboard",
+        "reason": "needs a user gesture in the page (Cmd/Ctrl+C over the canvas)"
+      },
+      {
         "jsName": "createExtensionContext",
         "reason": "return value is not JSON-serializable (JS extension context handle)"
       },
@@ -5477,6 +5454,10 @@
       {
         "jsName": "loadFiles",
         "reason": "argument is not JSON-serializable (browser File objects; use add_volume / add_mesh with a URL or bytes)"
+      },
+      {
+        "jsName": "pasteFromClipboard",
+        "reason": "argument is not JSON-serializable (browser File objects) and the clipboard read needs a user gesture"
       },
       {
         "jsName": "prepareVolume",

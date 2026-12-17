@@ -3495,7 +3495,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "Paste into this viewer: a scene copied by {@link copyToClipboard} opens as\na document (replacing the scene); otherwise `files`, a paste event's\n`clipboardData.files`, load as a drop does ({@link loadFiles}). Images are\nskipped: a copied view's PNG would otherwise load as a volume. Reading\nthe scene may show the browser's clipboard permission prompt.",
+      "doc": "Paste into this viewer: a scene copied by {@link copyToClipboard} opens as\na document (replacing the scene); otherwise `files`, a paste event's\n`clipboardData.files`, load as a drop does ({@link loadFiles}). A copied\npicture (the browser's `image.png`) is skipped: a copied view's PNG would\notherwise load as a volume. Reading\nthe scene may show the browser's clipboard permission prompt.",
       "returnsDoc": null
     },
     {

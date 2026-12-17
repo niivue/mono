@@ -1678,8 +1678,9 @@ and its volumes alive."""
     def paste_from_clipboard(self, files: Any = _UNSET) -> None:
         """Paste into this viewer: a scene copied by {@link copyToClipboard} opens as a document (replacing the scene); otherwise `files`, a paste event's `clipboardData.files`, load as a drop does ({@link loadFiles}).
 
-        Images are
-        skipped: a copied view's PNG would otherwise load as a volume. Reading
+        A copied
+        picture (the browser's `image.png`) is skipped: a copied view's PNG would
+        otherwise load as a volume. Reading
         the scene may show the browser's clipboard permission prompt.
 
         Parameters

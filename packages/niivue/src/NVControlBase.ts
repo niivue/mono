@@ -7728,7 +7728,13 @@ export default class NiiVue extends EventTarget {
     const linkUrl = (url: string) =>
       url.includes('/') ? new URL(url, location.href).href : null
     const cap = 64 * 1024 * 1024
-    // Voxels first: a scene over the cap is not worth serializing on a keypress.
+    // Estimate first: a scene over the cap is not worth serializing on a
+    // keypress. Tracts always embed (see NVDocument), whatever their URL.
+    const tractBytes = this.model.meshes.reduce(
+      (n, m) =>
+        n + (m.kind === 'tract' ? (m.trx?.vertices.byteLength ?? 0) : 0),
+      0,
+    )
     const embeddedBytes = this.model
       .getVolumes()
       .reduce(
@@ -7741,7 +7747,7 @@ export default class NiiVue extends EventTarget {
       )
     if (
       ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
-      embeddedBytes <= cap
+      embeddedBytes + tractBytes <= cap
     ) {
       // Tracts, unlinked meshes and the drawing embed too.
       const scene = this.serializeDocument({ linkData: true, linkUrl })
@@ -7761,8 +7767,9 @@ export default class NiiVue extends EventTarget {
   /**
    * Paste into this viewer: a scene copied by {@link copyToClipboard} opens as
    * a document (replacing the scene); otherwise `files`, a paste event's
-   * `clipboardData.files`, load as a drop does ({@link loadFiles}). Images are
-   * skipped: a copied view's PNG would otherwise load as a volume. Reading
+   * `clipboardData.files`, load as a drop does ({@link loadFiles}). A copied
+   * picture (the browser's `image.png`) is skipped: a copied view's PNG would
+   * otherwise load as a volume. Reading
    * the scene may show the browser's clipboard permission prompt.
    */
   async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
@@ -7783,7 +7790,10 @@ export default class NiiVue extends EventTarget {
         log.debug('pasteFromClipboard: no clipboard scene', err)
       }
     }
-    const data = files.filter((f) => !f.type.startsWith('image/'))
+    // shortcut: a file manager PNG named image.png is skipped too; paste by drop then.
+    const data = files.filter(
+      (f) => !(f.name === 'image.png' && f.type === 'image/png'),
+    )
     if (data.length > 0) await this.loadFiles(data)
   }
 

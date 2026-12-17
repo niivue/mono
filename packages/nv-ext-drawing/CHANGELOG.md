@@ -1,3 +1,19 @@
+## 1.0.0-rc.300 (2026-12-17)
+
+### Features
+
+- **demo-ext-drawing:** one drawing page with a Tool menu; vox.draw in the same design ([#996](https://github.com/niivue/mono/pull/996))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.298
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.299 (2026-12-17)
 
 ### Updated Dependencies

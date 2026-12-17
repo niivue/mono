@@ -402,12 +402,10 @@ export function toTypedView(
   img: ArrayBuffer | TypedVoxelArray,
   dt: number,
 ): TypedVoxelArray | null {
+  if (dt === NiiDataType.DT_RGB24 || dt === NiiDataType.DT_RGBA32) return null
   if (!(img instanceof ArrayBuffer)) return img
   const Ctor = getTypedArrayConstructor(dt)
-  if (!Ctor) {
-    if (dt === NiiDataType.DT_RGB24 || dt === NiiDataType.DT_RGBA32) return null
-    throw new Error(`Unsupported datatype: ${dt}`)
-  }
+  if (!Ctor) throw new Error(`Unsupported datatype: ${dt}`)
   return new Ctor(img)
 }
 

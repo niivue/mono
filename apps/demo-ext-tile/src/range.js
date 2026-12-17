@@ -39,6 +39,7 @@ import {
   precomputedStore,
 } from '@niivue/nv-ext-tile/zarr'
 import * as zarr from '@niivue/zarrita-rs/inline'
+import { maskedRgbChunkedSource, rgbChunkedSource } from './rgbChunkedSource'
 
 // Resolved up front: without a WebGPU adapter NiiVue falls back to WebGL2,
 // which needs WebGL2's smaller streaming budget (DEFAULT_RESIDENCY_BYTES).
@@ -169,6 +170,16 @@ const hoaN5 = (id, name) => ({
 })
 
 const OMEZARR_STORES = {
+  visible_head: {
+    id: 'visible-human-head-294um-feathered.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Visible Human 2.0 head 294 µm (RGBA)',
+    levels: [2, 1, 0],
+    rgb: true,
+    mask: 'opacity',
+    defaultWindow: { min: 0, max: 255 },
+    renderMode: 'volume',
+  },
   richtmyer_meshkov: {
     id: 'richtmyer_meshkov.ome.zarr',
     name: 'Richtmyer-Meshkov OME-Zarr',
@@ -306,6 +317,7 @@ const OMEZARR_STORES = {
     base: 'https://data.niivue.com/',
     name: 'HOA human brain 202 um OME-Zarr 0.6 (uint8)',
     levels: [1, 0],
+    colormap: 'cortex',
   },
   hoa_brain_50um: {
     id: 'HOA_brain_LADAF-2021-17_50um_20261211.ome.zarr',
@@ -313,6 +325,7 @@ const OMEZARR_STORES = {
     base: 'https://data.niivue.com/',
     name: 'HOA human brain 50.5 um OME-Zarr 0.6 (uint8)',
     levels: [3, 2, 1, 0],
+    colormap: 'cortex',
   },
   // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
   // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
@@ -870,6 +883,8 @@ let wantedRenderMode = sourceRenderMode()
 let userColormap = null
 
 function setColormapForSelectedSource() {
+  els.colormap.disabled = !!currentStore()?.rgb
+  els.window.disabled = els.colormap.disabled
   els.colormap.value = currentStore()?.colormap ?? userColormap ?? 'gray'
 }
 
@@ -1130,22 +1145,40 @@ async function loadOmezarrSource(storeDef, serial) {
   // Open every present level through the library: version-pinned opens, axis
   // classification, display-order dims and spacing. ignoreMissingLevels guards
   // the race where a probed level vanishes between probe and open.
+  if (storeDef.rgb) await import('./rgbJpegCodecs.js')
   const zsrc = await openOmeZarr(store, {
     levels: [...presentLevels].sort((a, b) => a - b),
     ignoreMissingLevels: true,
   })
   // The library ChunkedVolumeSource over the pyramid. Bricks arrive in display
   // space -- an `x y z` store (the HOA heart) is transposed per brick, so it
-  // now presents the same way as a `z y x` store -- with channel/timepoint
-  // pinned to the first.
-  const chunkSource = omeZarrChunkedSource(zsrc)
+  // now presents the same way as a `z y x` store.
+  let chunkSource = storeDef.rgb
+    ? rgbChunkedSource(zsrc)
+    : omeZarrChunkedSource(zsrc)
+  if (storeDef.mask) {
+    // Through the cached root, so the mask shares its byte budget and HUD counters.
+    const prefix = `/${storeDef.mask}`
+    const labels = {
+      get: (path, opts) => cached.get(prefix + path, opts),
+      getRange: (path, range, opts) =>
+        cached.getRange(prefix + path, range, opts),
+    }
+    const mask = await openOmeZarr(labels, {
+      levels: zsrc.levels.map((level) => level.datasetIndex),
+      zarrVersion: 3,
+    })
+    chunkSource = maskedRgbChunkedSource(
+      chunkSource,
+      omeZarrChunkedSource(mask),
+    )
+  }
 
   // Primary geometry = the finest present level (the common grid), in the
   // order the bricks arrive (a 0.6 affine can reorder the stored axes).
   const finest = zsrc.levels[0]
   const { calMin, calMax } = omeZarrChannelOptions(zsrc, 0)
   const dtype = assertSupportedDtype(finest.dtype)
-  const dtypeInfo = niftiDatatype(dtype)
   const { shape, spacing } = chunkSource.levels[0]
   const chunkShape = displayChunkShape(zsrc, chunkSource.order)
   const chunkGrid = [
@@ -1160,9 +1193,8 @@ async function loadOmezarrSource(storeDef, serial) {
     name: `${storeDef.name} multi-LOD`,
     shape,
     spacing,
-    dtype,
-    datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
+    dtype: storeDef.mask ? 'RGBA32' : storeDef.rgb ? 'RGB24' : dtype,
+    datatypeCode: chunkSource.datatypeCode,
     defaultWindow:
       storeDef.defaultWindow ??
       (calMin === undefined ? null : { min: calMin, max: calMax }),
@@ -2246,9 +2278,14 @@ function syncPlanControls() {
       : '',
   )
   syncExplode()
+  const rgb = currentStore()?.rgb
+  els.renderMode.title = rgb
+    ? 'Cinematic rendering requires a scalar volume. This source uses RGB color.'
+    : ''
   for (const option of els.renderMode.options) {
     if (RENDER_MODES[option.value] === VOLUME_RENDER_MODE.CINEMATIC)
-      option.disabled = !(isFloorOnly && activeCv && isSlicesPlan(appliedPlan))
+      option.disabled =
+        !!rgb || !(isFloorOnly && activeCv && isSlicesPlan(appliedPlan))
   }
   applyRenderMode()
 }
@@ -2479,6 +2516,12 @@ async function runReload(token, options) {
 
 async function main() {
   makeDraggable(els.hud)
+  const source = new URLSearchParams(location.search).get('source')
+  if (
+    Array.from(els.source.options).some((option) => option.value === source)
+  ) {
+    els.source.value = source
+  }
   // A ?plan= naming something the control does not offer leaves the markup's
   // default selected, which matches how core degrades an unknown plan name.
   els.plan.value = INITIAL_BUDGET_PLAN
@@ -2527,7 +2570,9 @@ async function main() {
   // A "~" before a value marks a coarse-level read: the finest brick there is
   // not decoded yet.
   nv.addEventListener('locationChange', (e) => {
-    document.getElementById('location').textContent = e.detail.string
+    document.getElementById('location').textContent = viewSource?.storeDef?.rgb
+      ? `${e.detail.mm.map((mm) => mm.toFixed(1)).join(' × ')} mm`
+      : e.detail.string
   })
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.

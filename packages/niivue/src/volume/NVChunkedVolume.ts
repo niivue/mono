@@ -3,7 +3,7 @@ import { ByteLru } from '@/byteLru'
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { tileFootprint } from '@/control/tileFootprint'
 import { log } from '@/logger'
-import { SLICE_TYPE } from '@/NVConstants'
+import { NiiDataType, SLICE_TYPE } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
 import type { PropertyChangeDetail } from '@/NVEvents'
 import type {
@@ -14,6 +14,7 @@ import type {
 } from '@/NVTypes'
 import { isAbortError } from '@/slide/slideSource'
 import { chunkRegions, regionKey } from '@/view/chunkStackFuse'
+import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import { chunkedDisplayKey } from '@/volume/orientChunked'
 import type {
   BudgetPlan,
@@ -42,10 +43,12 @@ import {
 } from './chunking'
 import { createStreamingNVImage } from './streamingVolume'
 import {
+  expandRgbToRgba,
   getBitsPerVoxel,
   getTypedArrayConstructor,
   robustDisplayWindow,
   toAlignedVoxelView,
+  voxelIntensity,
 } from './utils'
 
 /**
@@ -56,6 +59,12 @@ import {
 /** `v` when it is a finite number, else `fallback` (unset, NaN or null). */
 function windowOr(v: number | null | undefined, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+function floorArrayConstructor(datatypeCode: number) {
+  return isRgbaDatatype(datatypeCode)
+    ? Uint8Array
+    : getTypedArrayConstructor(datatypeCode)
 }
 
 function sameRadius(a: number | Vec3f, b: number | Vec3f): boolean {
@@ -846,6 +855,8 @@ export class NVChunkedVolume {
       Math.min(dims[i + 1] - 1, Math.floor((v * dims[i + 1]) / common[i])),
     )
     if (at.some((v) => v < 0)) return { value: Number.NaN, exact: false }
+    if (isRgbaDatatype(floor.hdr.datatypeCode))
+      return { value: voxelIntensity(floor)(at[0], at[1], at[2]), exact: false }
     const idx = at[0] + dims[1] * (at[1] + dims[2] * at[2])
     return { value: calibrate(floor.img[idx]), exact: false }
   }
@@ -917,8 +928,10 @@ export class NVChunkedVolume {
     signal.throwIfAborted()
     // The floor (or else the probe) is required, so it counts first.
     const coarse = this.source.levels[this.floorLevel].shape
+    // An RGB24 floor is expanded to RGBA (buildCoarseFloor).
+    const floorBpv = this.source.datatypeCode === NiiDataType.DT_RGB24 ? 4 : bpv
     let bytes = hasFloor
-      ? coarse[0] * coarse[1] * coarse[2] * bpv
+      ? coarse[0] * coarse[1] * coarse[2] * floorBpv
       : (this.probe?.image.img?.byteLength ?? 0)
     for (const c of chunks) {
       const n = c.texDims[0] * c.texDims[1] * c.texDims[2] * bpv
@@ -1153,7 +1166,7 @@ export class NVChunkedVolume {
       throw new Error(
         "NVChunkedVolume: the 'slices' placement draws its 3D render from the coarse floor, which coarseFloor: false turns off",
       )
-    if (!getTypedArrayConstructor(this.source.datatypeCode))
+    if (!floorArrayConstructor(this.source.datatypeCode))
       throw new Error(
         `NVChunkedVolume: the 'slices' placement cannot build a floor of datatype ${this.source.datatypeCode}`,
       )
@@ -1201,6 +1214,8 @@ export class NVChunkedVolume {
     let dims: Vec3i = [0, 0, 0]
     let slope = 1
     let inter = 0
+    // A packed color floor is RGBA (RGB24 is expanded opaque): pick on alpha.
+    let isRgba = false
     let invOf: mat4 | null = null
     let mm2frac: mat4 | null = null
     const mm = vec3.create()
@@ -1214,6 +1229,7 @@ export class NVChunkedVolume {
         dims = [floor.hdr.dims[1], floor.hdr.dims[2], floor.hdr.dims[3]]
         slope = floor.hdr.scl_slope || 1
         inter = floor.hdr.scl_inter || 0
+        isRgba = floor.hdr.datatypeCode === NiiDataType.DT_RGBA32
       }
       // The floor is drawn stretched over the streamed volume (both renderers
       // sample it with the volume's own texture coordinates), so map mm to that
@@ -1236,6 +1252,7 @@ export class NVChunkedVolume {
         idx += Math.min(dims[i] - 1, Math.floor(frac[i] * dims[i])) * stride
         stride *= dims[i]
       }
+      if (isRgba) return img[idx * 4 + 3]
       const value = img[idx] * slope + inter
       // Read the window live: the app may re-window the volume after load.
       const calMin = vol.calMin ?? 0
@@ -1997,8 +2014,8 @@ export class NVChunkedVolume {
    * on the same mm box as the streamed volume, for the renderer to orient into
    * the single floor texture. Unlike the streamed volume this one carries CPU
    * voxels (`img`) and no `chunkSource`. Returns null (with a warning) when the
-   * level is too large to upload as one texture, when the datatype has no
-   * per-voxel intensity, or when the fetch fails — a missing floor degrades to
+   * level is too large to upload as one texture, when the datatype is
+   * unsupported, or when the fetch fails — a missing floor degrades to
    * today's behavior, so it must never fail the load.
    */
   private async buildCoarseFloor(
@@ -2022,13 +2039,14 @@ export class NVChunkedVolume {
       )
       return null
     }
-    const Ctor = getTypedArrayConstructor(this.source.datatypeCode)
+    const Ctor = floorArrayConstructor(this.source.datatypeCode)
     if (!Ctor) {
       log.warn(
         `NVChunkedVolume: no coarse floor, unsupported datatype ${this.source.datatypeCode}`,
       )
       return null
     }
+    const isRgb24 = this.source.datatypeCode === NiiDataType.DT_RGB24
     try {
       const bytesPerVoxel = getBitsPerVoxel(this.source.datatypeCode) / 8
       const bytes = await this.read({
@@ -2042,7 +2060,9 @@ export class NVChunkedVolume {
       const floor = createStreamingNVImage({
         shape: dims,
         spacing: coarse.spacing,
-        datatypeCode: this.source.datatypeCode,
+        datatypeCode: isRgb24
+          ? NiiDataType.DT_RGBA32
+          : this.source.datatypeCode,
         xyztUnits: this.source.xyztUnits,
         calMin: this.volume.calMin ?? 0,
         calMax: this.volume.calMax ?? 1,
@@ -2052,7 +2072,18 @@ export class NVChunkedVolume {
         id: `${this.volumeId}:floor`,
       })
       this.builtFloors.add(floor)
-      floor.img = toAlignedVoxelView(bytes, Ctor, voxels)
+      if (isRgb24) {
+        // Opaque like the streamed bricks (chunkRGBA); the resident RGB24 path
+        // would derive alpha from brightness instead.
+        floor.img = new Uint8Array(voxels * 4)
+        expandRgbToRgba(bytes, floor.img, 0, voxels)
+      } else {
+        floor.img = toAlignedVoxelView(
+          bytes,
+          Ctor,
+          (voxels * bytesPerVoxel) / Ctor.BYTES_PER_ELEMENT,
+        )
+      }
       // The floor IS the whole volume at its coarsest level, so it is the best
       // window sample available and it costs no extra fetch.
       this.applyAutoWindow(floor)

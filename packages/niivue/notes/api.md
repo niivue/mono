@@ -199,7 +199,7 @@ Use **property setters** for:
 - Any property that exists in a model group
 
 Use **methods** for:
-- Async operations (loading data): `loadVolumes()`, `loadMeshes()`
+- Async operations (loading data): `loadVolumes()`, `loadMeshes()`. The newest load of each kind wins, whichever finishes first; volume, mesh and signal loads are independent; a document or `destroy()` supersedes all
 - Actions (not state): `drawUndo()`, `drawRedo()`, `drawBucketFill()`, `drawAddUndoBitmap()`, `createEmptyDrawing()`, `destroy()`, `annotationUndo()`, `annotationRedo()`, `clearAnnotationHistory()`
 - Annotation management: `addAnnotation()`, `removeAnnotation()`, `clearAnnotations()`
 - Multi-target operations (need to specify which item): `setVolume(idx, opts)`, `setFrame4D(id, frame)`

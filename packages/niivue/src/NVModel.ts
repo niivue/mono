@@ -1197,9 +1197,11 @@ export default class NVModel {
     this._setupPivot3D()
   }
 
-  /** Adds a mesh, loading it first from a URL. Returns null when it cannot be read. */
+  /** Adds a mesh, loading it first from a URL. Returns null when it cannot be
+   * read, or once loaded when `isCurrent` says it went stale. */
   async addMesh(
     mesh: MeshFromUrlOptions | NVMeshType,
+    isCurrent = () => true,
   ): Promise<NVMeshType | null> {
     // Check if this is already a fully-formed NVMesh (has positions property)
     if ('positions' in mesh && mesh.positions) {
@@ -1212,6 +1214,7 @@ export default class NVModel {
     let added: NVMeshType | null = null
     try {
       added = await NVMesh.loadMesh(mesh as MeshFromUrlOptions)
+      if (!isCurrent()) return null
       this.meshes.push(added)
     } catch (e) {
       const opts = mesh as MeshFromUrlOptions
@@ -1398,7 +1401,11 @@ export default class NVModel {
    * unsupported and logs a warning.
    */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<NVImage> {
-    const prepared = await NVModel.prepareVolume(volume)
+    return this.addPreparedVolume(await NVModel.prepareVolume(volume))
+  }
+
+  /** Adds a volume from {@link prepareVolume}. */
+  addPreparedVolume(prepared: NVImage): NVImage {
     assignUniqueVolumeIds([prepared], this.volumes)
     warnMixedUnits(this.volumes[0], [prepared])
     this.volumes.push(prepared)

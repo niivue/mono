@@ -554,6 +554,9 @@ function joinRead(
  * and swaps the plan in place as the crosshair moves, so the finest bricks track
  * where the user is looking while resident VRAM stays bounded by the budget.
  */
+/** init's signal that a newer load dropped the volume. */
+const SUPERSEDED = new Error('superseded by a newer load')
+
 export class NVChunkedVolume {
   readonly volume: NVImage
 
@@ -1021,6 +1024,9 @@ export class NVChunkedVolume {
   async init(): Promise<void> {
     try {
       await this.host.addVolume(this.volume)
+      // A replace or document dropped the volume: before its add here, else
+      // during the floor fetch, window probe or redraw below.
+      if (!this.inScene()) throw SUPERSEDED
       this.adoptSceneId()
       this.syncCrosshairSubscription()
       this.syncViewSubscription()
@@ -1038,6 +1044,7 @@ export class NVChunkedVolume {
       if (this.wantsAutoWindow && !this.windowResolved) await this.probeWindow()
       if (this.windowResolved && !this.disposed)
         await this.host._updateGLChanged()
+      if (!this.inScene()) throw SUPERSEDED
       // The slices plan reads the drawn tiles, which the load just redrew.
       if (this.o.placement === 'slices') void this.refocus()
     } catch (err) {
@@ -1059,8 +1066,19 @@ export class NVChunkedVolume {
         await this.host
           .removeVolume(index)
           .catch((e) => log.warn('NVChunkedVolume: cleanup failed', e))
-      throw err
+      // Superseded resolves, as a superseded loadVolumes does: the handle
+      // comes back disposed.
+      if (err !== SUPERSEDED) throw err
     }
+  }
+
+  private inScene(): boolean {
+    // Optional, like adoptSceneId: a test host may not model the scene.
+    return (
+      this.host.volumes?.some(
+        (v) => v.chunkSource === this.volume.chunkSource,
+      ) ?? true
+    )
   }
 
   /**
@@ -1133,7 +1151,8 @@ export class NVChunkedVolume {
       this.floorVolume ??= built
       this.floorPending = null
     }
-    if (this.disposed) return false
+    // A dropped volume's floor must not take a write number from a newer one.
+    if (this.disposed || !this.inScene()) return false
     // Bake it with the scene's current display (a label hidden while it was
     // fetching), not the settings it was built with.
     this._syncDisplay()
@@ -2144,8 +2163,11 @@ export class NVChunkedVolume {
     // (`NVModel.prepareVolume`), and `init` has already added this volume by the
     // time a window can be derived, so the object the scene renders is NOT
     // `this.volume`. Address it by id the way `swapVolumeChunkPlan` does, or the
-    // derived window reaches this handle and nothing the user can see.
-    const scene = this.host.volumes?.find((v) => v.id === this.volumeId)
+    // derived window reaches this handle and nothing the user can see. By
+    // source, not id: a replacement may reuse the id.
+    const scene = this.host.volumes?.find(
+      (v) => v.chunkSource === this.volume.chunkSource,
+    )
     const targets = new Set<NVImage>([this.volume, sample])
     if (scene) targets.add(scene)
     const { calMin, calMax } = this.loadOptions

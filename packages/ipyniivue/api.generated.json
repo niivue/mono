@@ -2081,7 +2081,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Add a mesh. A mesh load, document or destroy called after this, and\nfinished first, drops it.",
       "returnsDoc": null
     },
     {
@@ -2161,7 +2161,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Add a volume. A volume load, document or destroy called after this, and\nfinished first, drops it.",
       "returnsDoc": null
     },
     {
@@ -3073,7 +3073,7 @@
         }
       ],
       "returns": "Promise<NVChunkedVolume>",
-      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one first. Because the outgoing volume is still\nthe base while this runs, a reload should call\n{@link NVChunkedVolume.applyCoarseFloor} once it has removed it.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet\nresident show coarse detail instead of the scene background.",
+      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one first. Because the outgoing volume is still\nthe base while this runs, a reload should call\n{@link NVChunkedVolume.applyCoarseFloor} once it has removed it.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet\nresident show coarse detail instead of the scene background.\n\nA load, document, removal or destroy that drops the volume before init\ncompletes resolves this with a disposed handle.",
       "returnsDoc": null
     },
     {
@@ -3222,7 +3222,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent.",
       "returnsDoc": null
     },
     {
@@ -3279,7 +3279,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Replace the volumes. A newer volume load wins even if this one finishes\nlater; mesh and signal loads are independent.",
       "returnsDoc": null
     },
     {

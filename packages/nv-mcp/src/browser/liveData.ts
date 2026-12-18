@@ -35,27 +35,31 @@ export async function fetchValues(
   params: Params,
   key: string,
   like: VoxelArray,
+  count = like.length,
 ): Promise<ArrayLike<number>> {
   const address = text(params, key) ?? ''
+  // The target's size caps the decoded bytes, so a huge body or a gzip bomb
+  // stops early; a frame of a 4D volume is smaller, so it fits too.
+  const size = like.BYTES_PER_ELEMENT
+  const max = count * size
   let bytes: ArrayBuffer
   try {
     const response = await fetch(address)
     if (!response.ok) {
       throw new Error(`${response.status} ${response.statusText}`.trim())
     }
-    bytes = await response.arrayBuffer()
-    const head = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength))
-    if (head[0] === 0x1f && head[1] === 0x8b) {
-      const unpacked = new Blob([bytes])
-        .stream()
-        .pipeThrough(new DecompressionStream('gzip'))
-      bytes = await new Response(unpacked).arrayBuffer()
-    }
+    // Sniff the gzip magic on one branch and stream the other, unread.
+    const [peek, body] = (response.body ?? new Blob().stream()).tee()
+    const head = await readAtMost(peek, Number.POSITIVE_INFINITY, 2)
+    const decoded =
+      head[0] === 0x1f && head[1] === 0x8b
+        ? body.pipeThrough(new DecompressionStream('gzip'))
+        : body
+    bytes = (await readAtMost(decoded, max)).buffer as ArrayBuffer
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error)
     throw new Error(`The values at ${address} could not be fetched: ${why}`)
   }
-  const size = like.BYTES_PER_ELEMENT
   const type = typeName(like)
   if (bytes.byteLength % size !== 0) {
     throw new Error(
@@ -65,6 +69,37 @@ export async function fetchValues(
   const Typed = (like as unknown as { constructor: TypedArrayConstructor })
     .constructor
   return new Typed(bytes)
+}
+
+/** A stream's bytes, refused once they pass `max`; with `enough`, the first
+ * chunks holding that many, the rest cancelled. */
+async function readAtMost(
+  stream: ReadableStream<Uint8Array>,
+  max: number,
+  enough = Number.POSITIVE_INFINITY,
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = []
+  let n = 0
+  const reader = stream.getReader()
+  while (n < enough) {
+    const result = await reader.read()
+    if (result.done) break
+    n += result.value.byteLength
+    if (n > max) {
+      await reader.cancel()
+      throw new Error(`more than the ${max} bytes expected`)
+    }
+    chunks.push(result.value)
+  }
+  // Not awaited: a tee branch's cancel settles only once the other branch ends.
+  if (n >= enough) void reader.cancel()
+  const out = new Uint8Array(n)
+  let at = 0
+  for (const c of chunks) {
+    out.set(c, at)
+    at += c.byteLength
+  }
+  return out
 }
 
 /** The datatype a typed array holds, by name: `Float32`, `Int16` and so on. */

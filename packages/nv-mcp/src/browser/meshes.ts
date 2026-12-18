@@ -415,7 +415,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       let data: ArrayLike<number>
       if (source === 'url') {
         const like = isTyped(positions) ? positions : new Float32Array(0)
-        data = await fetchValues(params, 'url', like)
+        data = await fetchValues(params, 'url', like, positions.length)
       } else if (source === 'from_mesh') {
         const from =
           meshes()[pickIndex(meshes(), params?.from_mesh, 'from_mesh')]

@@ -45,8 +45,11 @@ A 4D volume whose full extent exceeds V8's ~2 GiB single-`ArrayBuffer` cap (e.g.
 or a `File` (by `Blob.slice`, so an uncompressed file can exceed 2 GiB). Gzip is
 detected by its magic bytes, not the name, and inflated with the native
 `DecompressionStream` as it is read (about 6x faster than fflate in Chromium, 15x
-in WebKit). The format's header parse (`streamHeaders`: NIfTI up to `vox_offset`,
-so extensions are parsed; MGH's 284 bytes; AFNI's separate `.HEAD`) is followed by
+in WebKit). A read never allocates past what the source can hold (its size, or
+1032x a gzip's compressed size; unbounded for a CORS reply, whose Content-Length
+may be compressed), so a header claiming more cannot force a huge buffer. The
+format's header parse (`streamHeaders`: NIfTI up to `vox_offset`, so extensions
+are parsed; MGH's 284 bytes; AFNI's separate `.HEAD`) is followed by
 `readFrames`, which reads only the frames wanted into one presized buffer, then
 `close()` cancels the download and the inflate. The ORIGINAL header is kept (its
 dims describe the full extent), so `nii2volume` reports `nFrame4D` "N of

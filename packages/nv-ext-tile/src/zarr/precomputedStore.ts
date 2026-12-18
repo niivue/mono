@@ -12,7 +12,7 @@
  * each is served padded to the full chunk.
  */
 import type * as zarr from '@niivue/zarrita-rs/inline'
-import { gunzip } from '../rangeFetch'
+import { gunzip, MAX_BODY } from '../rangeFetch'
 import { DTYPES, json, padBlock, reversed, zarray } from './n5Store'
 
 interface Sharding {
@@ -281,7 +281,7 @@ export function precomputedStore(
         )
         if (!bytes) throw new Error(`Precomputed: ${file} is truncated`)
         if (sh.minishard_index_encoding === 'gzip')
-          bytes = await gunzip(bytes, Infinity)
+          bytes = await gunzip(bytes, MAX_BODY)
         // Three uint64 columns: chunk ids (delta), offsets (delta from the
         // previous chunk's end), sizes.
         const column = new BigUint64Array(new Uint8Array(bytes).buffer)
@@ -309,7 +309,12 @@ export function precomputedStore(
     return entries
   }
 
-  const shardedChunk = async (s: Scale, index: number[], opts: unknown) => {
+  const shardedChunk = async (
+    s: Scale,
+    index: number[],
+    opts: unknown,
+    max: number,
+  ) => {
     const sh = s.sharding as Sharding
     const grid = s.size.map((n, d) => Math.ceil(n / s.chunk_sizes[0][d]))
     // Compressed Morton code: x, y, z bits interleaved while each axis has any.
@@ -328,7 +333,7 @@ export function precomputedStore(
     ).get(id)
     if (!hit) return undefined
     const data = await range(file, hit[0], hit[1], opts)
-    return data && sh.data_encoding === 'gzip' ? gunzip(data, Infinity) : data
+    return data && sh.data_encoding === 'gzip' ? gunzip(data, max) : data
   }
 
   const chunk = async (
@@ -346,14 +351,16 @@ export function precomputedStore(
     const name = lo
       .map((v, i) => `${v + s.voxel_offset[i]}-${hi[i] + s.voxel_offset[i]}`)
       .join('_')
-    // Unsharded gzip usually arrives as Content-Encoding, which fetch inflates.
-    const stored = s.sharding
-      ? await shardedChunk(s, index, opts)
-      : await store.get(`/${s.key}/${name}`, opts as never)
-    if (!stored) return undefined
     const size = hi.map((v, i) => v - lo[i])
     const bytesPerVoxel = Number(dtype.slice(2))
     const expected = size[0] * size[1] * size[2] * channels * bytesPerVoxel
+    // Inflate caps: a raw chunk is exactly `expected`; a JPEG has no tight bound.
+    const max = s.encoding === 'raw' ? expected : MAX_BODY
+    // Unsharded gzip usually arrives as Content-Encoding, which fetch inflates.
+    const stored = s.sharding
+      ? await shardedChunk(s, index, opts, max)
+      : await store.get(`/${s.key}/${name}`, opts as never)
+    if (!stored) return undefined
     let bytes =
       s.encoding === 'raw'
         ? stored
@@ -369,7 +376,7 @@ export function precomputedStore(
       bytes[1] === 0x8b &&
       bytes[2] === 0x08
     ) {
-      const inflated = await gunzip(bytes, Infinity).catch(() => null)
+      const inflated = await gunzip(bytes, max).catch(() => null)
       if (
         inflated &&
         (inflated.byteLength === expected || bytes.byteLength !== expected)

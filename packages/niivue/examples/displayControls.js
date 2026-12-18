@@ -115,9 +115,9 @@ export function bindLocation(nv, statusEl, prefix = '') {
 }
 
 /**
- * Load the selected volume now and on each change, one load at a time:
- * loadVolumes commits whichever fetch finishes last, so a slow remote volume
- * would otherwise replace a later choice. A failed load restores the menu.
+ * Load the selected volume now and on each change. The menu is disabled while
+ * a load runs, as feedback for slow remote volumes, and a failed load restores
+ * the previous choice.
  * @param {HTMLSelectElement} selectEl
  * @param {(value: string) => Promise<unknown>} load
  */

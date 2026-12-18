@@ -2715,18 +2715,35 @@ describe('update_volume_data', () => {
     expect(view.recalculateCalMinMax).not.toHaveBeenCalled()
   })
 
-  it('fetches raw values in the volume datatype, gzipped or not', async () => {
+  it('fetches raw values in the volume datatype, gzipped or not, capped at the volume size', async () => {
     const view = liveView()
     const { update_volume_data } = coreHandlers(host(view))
     const raw = new Int16Array([10, 20, 30, 40]).buffer
     const zipped = await new Response(
       new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer()
+    // gzip's optional file name (FLG.FNAME) makes a valid stream longer than the data.
+    const z = new Uint8Array(zipped)
+    const named = new Uint8Array([
+      ...z.subarray(0, 3),
+      0x08,
+      ...z.subarray(4, 10),
+      ...new TextEncoder().encode(`${'n'.repeat(200)}\0`),
+      ...z.subarray(10),
+    ]).buffer
+    const bomb = await new Response(
+      new Blob([new Uint8Array(1 << 20)])
+        .stream()
+        .pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer()
     const realFetch = globalThis.fetch
     const bodies: Record<string, ArrayBuffer | null> = {
       'raw.bin': raw,
       'raw.bin.gz': zipped,
       'odd.bin': new Uint8Array(3).buffer,
+      'named.bin.gz': named,
+      'long.bin': new Int16Array(9).buffer, // 8 values: every frame
+      'bomb.bin.gz': bomb,
       'gone.bin': null,
     }
     globalThis.fetch = mock(async (address: string | URL | Request) => {
@@ -2736,7 +2753,7 @@ describe('update_volume_data', () => {
         : new Response(null, { status: 404, statusText: 'Not Found' })
     }) as unknown as typeof fetch
     try {
-      for (const url of ['raw.bin', 'raw.bin.gz']) {
+      for (const url of ['raw.bin', 'raw.bin.gz', 'named.bin.gz']) {
         expect(await update_volume_data({ volume: 1, url })).toMatchObject({
           wrote: 4,
         })
@@ -2750,11 +2767,16 @@ describe('update_volume_data', () => {
       ).rejects.toThrow(
         'The values at odd.bin are 3 bytes, not a whole number of Int16 values of 2 bytes each.',
       )
+      for (const url of ['long.bin', 'bomb.bin.gz'])
+        await expect(update_volume_data({ volume: 1, url })).rejects.toThrow(
+          'bytes expected',
+        )
       await expect(
         update_volume_data({ volume: 1, url: 'gone.bin' }),
       ).rejects.toThrow(
         'The values at gone.bin could not be fetched: 404 Not Found',
       )
+      expect(view.updateVolumeData).toHaveBeenCalledTimes(3) // none on failure
     } finally {
       globalThis.fetch = realFetch
     }

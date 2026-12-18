@@ -550,6 +550,8 @@ interface NVQueuedFloor {
   write: number
 }
 
+type Deferred<T> = { items: T[]; seq: number } | null
+
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
   currentClipPlaneIndex: number
@@ -664,9 +666,21 @@ export default class NiiVue extends EventTarget {
    *  can detect a torn-down controller and not mutate/upload against it. */
   private _destroyed = false
   private _sceneSeq = 0 // a paste loads only if no newer scene load started
+  /** Per kind. `volumes` is the newest claimed ticket: a loadImage takes one
+   * at its call and claims it once the file proves a volume, not a signal.
+   * `scene` moves only on a whole-scene replace (document, destroy). */
+  private _loadSeq = { volumes: 0, meshes: 0, scene: 0 }
+  private _volumeTickets = 0
 
-  private _supersedeScene(): void {
+  /** `scene`: a document (a pasted scene included) or destroy replaces all. */
+  private _supersedeScene(
+    kind: 'volumes' | 'meshes' | 'scene' | 'none' = 'scene',
+  ): void {
     this._sceneSeq++
+    if (kind === 'scene') this._loadSeq.scene++
+    if (kind === 'volumes' || kind === 'scene')
+      this._loadSeq.volumes = ++this._volumeTickets
+    if (kind === 'meshes' || kind === 'scene') this._loadSeq.meshes++
     this._documentLoad?.abort()
   }
   /** Holds the page workers while attached (see _holdPageWorkers). */
@@ -750,8 +764,10 @@ export default class NiiVue extends EventTarget {
   get isDestroyed(): boolean {
     return this._destroyed
   }
-  private _deferredVolumes: Array<ImageFromUrlOptions | NVImage> | null = null
-  private _deferredMeshes: MeshFromUrlOptions[] | null = null
+  /** Loads held while the thumbnail shows, with the ticket each was called
+   * under, so a newer request or document still wins after the replay. */
+  private _deferredVolumes: Deferred<ImageFromUrlOptions | NVImage> = null
+  private _deferredMeshes: Deferred<MeshFromUrlOptions> = null
   private _viewLifecycle: ViewLifecycle
   private _distributionBackend: DistributionBackend
   // Drawing transient state (controller-owned, not serialized)
@@ -4231,8 +4247,9 @@ export default class NiiVue extends EventTarget {
     const meshes = this._deferredMeshes
     this._deferredVolumes = null
     this._deferredMeshes = null
-    if (vols) await this.loadVolumes(vols)
-    if (meshes) await this.loadMeshes(meshes)
+    // Replayed under their own tickets: no new claim, no document abort.
+    if (vols) await this._replaceVolumes(vols.items, vols.seq)
+    if (meshes) await this._replaceMeshes(meshes.items, meshes.seq)
     if (!vols && !meshes) this.drawScene()
   }
 
@@ -4261,8 +4278,20 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
+  /** Add a volume. A volume load, document or destroy called after this, and
+   * finished first, drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
-    const added = await this.model.addVolume(volume)
+    return this._addVolume(volume, this._volumeTickets)
+  }
+
+  private async _addVolume(
+    volume: ImageFromUrlOptions | NVImage,
+    ticket: number,
+  ): Promise<this> {
+    const prepared = await NVModel.prepareVolume(volume)
+    // Dropped only by a replace called after this add.
+    if (this._loadSeq.volumes > ticket) return this
+    const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
     const pending = group && this._frameRequests.get(group)
@@ -4272,6 +4301,8 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /** Replace the volumes. A newer volume load wins even if this one finishes
+   * later; mesh and signal loads are independent. */
   async loadVolumes(
     volumes:
       | ImageFromUrlOptions
@@ -4279,10 +4310,23 @@ export default class NiiVue extends EventTarget {
       | Array<ImageFromUrlOptions | NVImage>,
   ): Promise<this> {
     // A new scene supersedes a document still restoring or a pending paste.
-    this._supersedeScene()
+    this._supersedeScene('volumes')
+    return this._replaceVolumes(volumes, this._loadSeq.volumes)
+  }
+
+  /** loadVolumes under a volume ticket, which a newer claim supersedes. */
+  private async _replaceVolumes(
+    volumes:
+      | ImageFromUrlOptions
+      | NVImage
+      | Array<ImageFromUrlOptions | NVImage>,
+    seq: number,
+  ): Promise<this> {
+    if (seq < this._loadSeq.volumes) return this
+    this._loadSeq.volumes = seq
     if (!Array.isArray(volumes)) volumes = [volumes]
     if (this.model.ui.isThumbnailVisible) {
-      this._deferredVolumes = volumes
+      this._deferredVolumes = { items: volumes, seq }
       return this
     }
     // Fetch + parse new volumes in parallel — the old volumes stay rendered
@@ -4290,6 +4334,8 @@ export default class NiiVue extends EventTarget {
     const loaded = await Promise.all(
       volumes.map((v) => NVModel.prepareVolume(v)),
     )
+    // A newer load started meanwhile: it owns the scene, whichever finishes first.
+    if (seq !== this._loadSeq.volumes) return this
     // The new set replaces the old one, so ids only need to be unique within it
     // (the same URL listed twice gets `<id>` and `<id>-2`).
     assignUniqueVolumeIds(loaded)
@@ -4324,8 +4370,14 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /** Add a mesh. A mesh load, document or destroy called after this, and
+   * finished first, drops it. */
   async addMesh(mesh: MeshFromUrlOptions | NVMeshType): Promise<this> {
-    const added = await this.model.addMesh(mesh)
+    const seq = this._loadSeq.meshes
+    const added = await this.model.addMesh(
+      mesh,
+      () => seq === this._loadSeq.meshes,
+    )
     // The model logs a mesh it cannot read and adds nothing. Counting meshes
     // instead would misread a removal or another add made during the load.
     if (!added) return this
@@ -4334,19 +4386,32 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /** Replace the meshes. A newer mesh load wins even if this one finishes
+   * later; volume and signal loads are independent. */
   async loadMeshes(
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(meshes)) meshes = [meshes]
-    this._supersedeScene()
+    this._supersedeScene('meshes')
+    return this._replaceMeshes(meshes, this._loadSeq.meshes)
+  }
+
+  /** loadMeshes under a mesh sequence number, which a newer load supersedes. */
+  private async _replaceMeshes(
+    meshes: MeshFromUrlOptions[],
+    seq: number,
+  ): Promise<this> {
+    if (seq !== this._loadSeq.meshes) return this
     if (this.model.ui.isThumbnailVisible) {
-      this._deferredMeshes = meshes
+      this._deferredMeshes = { items: meshes, seq }
       return this
     }
     await this.removeAllMeshes()
     // Load all meshes in parallel, then add in original order
     const loaded = await Promise.all(meshes.map((m) => NVMesh.loadMesh(m)))
     for (const m of loaded) {
+      // Superseded, as in loadVolumes; also by a meshLoaded listener.
+      if (seq !== this._loadSeq.meshes) return this
       const added = await this.model.addMesh(m)
       if (added) this.emit('meshLoaded', { mesh: added })
     }
@@ -4360,7 +4425,9 @@ export default class NiiVue extends EventTarget {
 
   /** Add a pre-built signal or load one from a URL/File. */
   async addSignal(signal: SignalFromUrlOptions | NVSignalType): Promise<this> {
+    const scene = this._loadSeq.scene
     const sig = 'raw' in signal ? signal : await NVSignal.loadSignal(signal)
+    if (scene !== this._loadSeq.scene) return this // a document replaced it
     this.model.addSignal(sig)
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
@@ -4372,7 +4439,9 @@ export default class NiiVue extends EventTarget {
     signals: SignalFromUrlOptions | SignalFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(signals)) signals = [signals]
+    const scene = this._loadSeq.scene
     const loaded = await Promise.all(signals.map((s) => NVSignal.loadSignal(s)))
+    if (scene !== this._loadSeq.scene) return this // a document replaced it
     for (const sig of loaded) {
       this.model.addSignal(sig)
       this.emit('signalLoaded', { signal: sig })
@@ -4739,7 +4808,8 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    this._supersedeScene()
+    // The kind is known only after dispatch, which claims it.
+    this._sceneSeq++
     await this._dispatchImage(pathOrFile, options, true)
   }
 
@@ -4761,6 +4831,8 @@ export default class NiiVue extends EventTarget {
     // cannot fetch a sibling .json it was not given.
     const sidecars = new Map<string, ReturnType<typeof parseSidecar>>()
     const pointsets = new Set<File>()
+    // A load or document started elsewhere meanwhile ends the batch.
+    let scene = this._sceneSeq
     for (const f of files) {
       if (f.name.toLowerCase().endsWith('.json')) {
         try {
@@ -4775,16 +4847,16 @@ export default class NiiVue extends EventTarget {
     for (const file of files) {
       const lower = file.name.toLowerCase()
       if (lower.endsWith('.json') && !pointsets.has(file)) continue
+      if (scene !== this._sceneSeq) return
       try {
-        if (lower.endsWith('.nvd')) {
-          await this.loadDocument(file)
-          continue
-        }
         const sidecar = sidecars.get(siblingJsonUrl(lower))
-        const options = sidecar ? { sidecar } : {}
-        await (add
-          ? this.addImage(file, options)
-          : this.loadImage(file, options))
+        const load = lower.endsWith('.nvd')
+          ? this.loadDocument(file)
+          : add
+            ? this.addImage(file, sidecar ? { sidecar } : {})
+            : this.loadImage(file, sidecar ? { sidecar } : {})
+        scene = this._sceneSeq // its own supersede, taken synchronously
+        await load
       } catch (err) {
         log.error('Failed to load file:', file.name, err)
       }
@@ -4823,7 +4895,11 @@ export default class NiiVue extends EventTarget {
       (e) => !volumeExts.includes(e) && !meshExts.includes(e),
     )
 
-    if (asSignal === true || signalOnly.includes(ext)) {
+    const knownSignal = asSignal === true || signalOnly.includes(ext)
+    // A pending document applies whole or not at all: anything but a known
+    // signal (a .nii is known only after its header read) cancels it now.
+    if (replace && !knownSignal) this._documentLoad?.abort()
+    if (knownSignal) {
       await this.loadSignals([{ url: pathOrFile, sidecar }])
       return
     }
@@ -4835,6 +4911,10 @@ export default class NiiVue extends EventTarget {
     // `limitFrames4D` is a volume-only option, so setting it is explicit volume
     // intent — skip the sniff's extra header read.
     const wantsPartial = Number.isFinite(rest.limitFrames4D as number)
+    // Taken before any await: replacing loads rank by call order, not by
+    // which header read returns first.
+    const ticket = ++this._volumeTickets
+    const scene = this._loadSeq.scene
     if (
       (ext === 'NII' || ext === 'NII.GZ') &&
       asSignal !== false &&
@@ -4849,12 +4929,15 @@ export default class NiiVue extends EventTarget {
         if (!meta && typeof pathOrFile === 'string') {
           meta = await fetchSidecar(pathOrFile)
         }
+        if (scene !== this._loadSeq.scene) return // a document replaced it
         await this.loadSignals([{ url: pathOrFile, sidecar: meta }])
         return
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
-    await (replace ? this.loadVolumes([volOpts]) : this.addVolume(volOpts))
+    await (replace
+      ? this._replaceVolumes([volOpts], ticket)
+      : this._addVolume(volOpts, ticket))
   }
 
   async removeMesh(meshIndex: number): Promise<void> {
@@ -5619,8 +5702,11 @@ export default class NiiVue extends EventTarget {
       [layerOpts],
       m.positions,
     )
+    // The mesh may have moved, or gone, during the load.
+    const index = this.model.getMeshes().indexOf(m)
+    if (index < 0) return this
     m.layers.push(newLayer)
-    await this._commitMeshLayerChange(meshIndex, m)
+    await this._commitMeshLayerChange(index, m)
     return this
   }
 
@@ -6731,6 +6817,9 @@ export default class NiiVue extends EventTarget {
    * also installed as the base coarse floor (see
    * {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
    * resident show coarse detail instead of the scene background.
+   *
+   * A load, document, removal or destroy that drops the volume before init
+   * completes resolves this with a disposed handle.
    */
   async loadChunkedVolume(
     source: ChunkedVolumeSource,
@@ -9353,6 +9442,8 @@ export default class NiiVue extends EventTarget {
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
     this._supersedeScene()
+    // Signals added while this document loads join it; earlier ones it replaces.
+    const signalsAtStart = new Set(this.model.signals)
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {
@@ -9433,6 +9524,12 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
+    // Late signals were announced already: they keep their ids and are not
+    // announced again; a document signal that clashes is renamed instead.
+    const lateSignals = signalsBefore.filter((s) => !signalsAtStart.has(s))
+    const docSignals = this.model.signals.splice(0)
+    for (const s of [...lateSignals, ...docSignals]) this.model.addSignal(s)
+    this.model.signals.push(...this.model.signals.splice(0, lateSignals.length))
     // Checked once resolved, so a filled default counts too; after the clear,
     // so it must not throw. Older documents saved 'gray'. One may embed a
     // 'Draw', which keeps that name for its volumes while the drawing shows
@@ -9445,6 +9542,7 @@ export default class NiiVue extends EventTarget {
       this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }
     for (let i = 0; i < signalsBefore.length; i++) {
+      if (lateSignals.includes(signalsBefore[i])) continue
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
     }
     this.emit('annotationChanged', {
@@ -9556,7 +9654,7 @@ export default class NiiVue extends EventTarget {
     for (const mesh of this.model.meshes.slice(meshesBefore)) {
       this.emit('meshLoaded', { mesh })
     }
-    for (const signal of this.model.signals) {
+    for (const signal of docSignals) {
       this.emit('signalLoaded', { signal })
     }
 

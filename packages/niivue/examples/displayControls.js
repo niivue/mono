@@ -115,6 +115,31 @@ export function bindLocation(nv, statusEl, prefix = '') {
 }
 
 /**
+ * Load the selected volume now and on each change, one load at a time:
+ * loadVolumes commits whichever fetch finishes last, so a slow remote volume
+ * would otherwise replace a later choice. A failed load restores the menu.
+ * @param {HTMLSelectElement} selectEl
+ * @param {(value: string) => Promise<unknown>} load
+ */
+export async function bindVolumeSelect(selectEl, load) {
+  let loaded = selectEl.value
+  const change = async () => {
+    selectEl.disabled = true
+    try {
+      await load(selectEl.value)
+      loaded = selectEl.value
+    } catch (err) {
+      selectEl.value = loaded
+      console.error(err)
+    } finally {
+      selectEl.disabled = false
+    }
+  }
+  selectEl.onchange = change
+  await change()
+}
+
+/**
  * @param {any} nv
  * @param {HTMLSelectElement} selectEl
  * @param {{ target?: 'last' | 'all' | number | ((shader: string) => void) | null, initial?: string }} [opts]

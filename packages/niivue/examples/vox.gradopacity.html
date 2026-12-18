@@ -11,33 +11,51 @@
   <body>
     <header>
       <label for="volumeSelect">Volume</label>
-      <select id="volumeSelect">
+      <select id="volumeSelect" title="The cryosection and CTs are the interesting silhouette cases: air/tissue and tissue/bone steps give the gradient something sharp to work with.">
         <option value="mni152" selected>mni152 (MR brain)</option>
         <option value="chris_t1">chris_t1 (MR head)</option>
-        <option value="visiblehuman">visiblehuman (microtome)</option>
         <option value="torso">torso (CT)</option>
+        <option value="ct_abdo">CT_Abdo (cardiac CTA)</option>
+        <option value="ct_electrodes">CT_Electrodes (head)</option>
+        <option value="ct_philips">CT_Philips (head)</option>
+        <option value="iguana">Iguana (CT)</option>
+        <option value="chris_t2">chris_t2 (MR head)</option>
+        <option value="chris_mra">chris_MRA (MR angiogram)</option>
+        <option value="visiblehuman">visiblehuman (cryosection, 17 MB)</option>
       </select>
+      &nbsp;
+      <label for="gridSelect" title="None renders one texture. A grid forces the volume into this many bricks per axis. Each brick gets its own gradient texture, built with a 3-voxel halo so cut faces are not treated as edges.">Grid</label>
+      <select id="gridSelect">
+        <option value="0" selected>None</option>
+        <option value="2">2x2x2</option>
+        <option value="3">3x3x3</option>
+        <option value="4">4x4x4</option>
+      </select>
+      &nbsp;
+      <label for="explode" title="Pull the bricks apart. A render-time per-brick offset, not a data change.">Explode</label>
+      <input type="range" min="100" value="170" max="300" class="slider" id="explode" disabled />
+      <span id="explodeVal">off</span>
       &nbsp;
       <label
         for="opacitySlider"
         title="volumeGradientOpacity: scales each background sample's alpha by magnitude^(value*8), so flat interior fades and edges stay"
         >Gradient opacity</label
       >
-      <input type="range" min="0" max="100" value="70" class="slider" id="opacitySlider" />
+      <input type="range" min="0" max="100" value="30" class="slider" id="opacitySlider" />
       &nbsp;
       <label
         for="silhouetteSlider"
         title="volumeSilhouette: scales alpha by (1-|dot(normal,rayDir)|)^value and culls anything more view-aligned than 1-value"
         >Silhouette</label
       >
-      <input type="range" min="0" max="95" value="0" class="slider" id="silhouetteSlider" />
+      <input type="range" min="0" max="95" value="60" class="slider" id="silhouetteSlider" />
       &nbsp;
       <label
         for="gradSlider"
         title="volumeIllumination: matcap lighting from the same precomputed gradient"
         >Illumination</label
       >
-      <input type="range" min="0" max="100" value="70" class="slider" id="gradSlider" />
+      <input type="range" min="0" max="100" value="30" class="slider" id="gradSlider" />
       &nbsp;
       <label for="matcapSelect">Matcap</label>
       <select id="matcapSelect">
@@ -51,13 +69,18 @@
       <label for="colorBtn">Background</label>
       <input type="color" id="colorBtn" value="#000000" />
       &nbsp;
-      <label for="webgpuCheck">WebGPU</label>
-      <input type="checkbox" id="webgpuCheck"/>
+      <label for="backend">Backend</label>
+      <select id="backend">
+        <option value="webgpu" selected>WebGPU</option>
+        <option value="webgl2">WebGL2</option>
+      </select>
     </header>
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">NiiVue</footer>
+    <footer class="nv-footer-split nv-footer-line">
+      <div id="location">Gradient opacity keeps edges, Silhouette keeps rims. Pick a Grid and Explode to see the interior; cut faces add no edges. Drag to rotate.</div>
+    </footer>
     <script type="module" src="vox.gradopacity.js"></script>
   </body>
 </html>

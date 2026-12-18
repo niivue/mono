@@ -354,7 +354,9 @@ $('interpolateBtn').onclick = () =>
     // changed the drawing or the status (a tool hint, Stats).
     void findDrawingBoundarySlices(axis, filled, dr.dims).then((range) => {
       if (!range || revision !== filledAt || status.textContent !== done) return
-      // 0-based voxel indices of the whole drawing on this axis, not only the filled gap
-      status.textContent = `${done}; drawing spans voxel slices ${range.first}-${range.last}`
+      // 0-based voxel indices of the whole drawing on this axis, not only the
+      // filled gap. Span first: the one-line footer clips the tail when narrow.
+      const Plane = plane[0].toUpperCase() + plane.slice(1)
+      status.textContent = `${Plane} span ${range.first}-${range.last} · ${added} voxels filled in ${ms} ms`
     })
   })

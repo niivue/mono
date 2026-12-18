@@ -129,3 +129,29 @@ test('going chunked releases the uncached single-volume gradient', async () => {
   expect(volumeGradientTexture.destroyed).toBe(true)
   expect(r.volumeGradientTexture).toBeNull()
 })
+
+test('a gradient built while going chunked is released, not orphaned', async () => {
+  const r = fakeRenderer(new Map())
+  const built = fakeTexture()
+  const chunk0 = { volumeTexture: {}, volumeGradientTexture: {} }
+  // An overlapping single-volume update binds its gradient mid-upload.
+  Object.assign(r, {
+    _ensureChunkedVolumeEntry: async () => {
+      Object.assign(r, {
+        volumeTexture: fakeTexture(),
+        volumeGradientTexture: built,
+      })
+      return { manager: { getChunk: () => chunk0 } }
+    },
+    _ensureMatcap: async () => {},
+  })
+  const vol = {
+    hdr: { dims: [3, 4, 4, 4], datatypeCode: 16 },
+    chunkPlan: {},
+  } as unknown as NVImage
+  await r.updateVolume({} as GPUDevice, vol)
+  expect(built.destroyed).toBe(true)
+  expect(r.volumeGradientTexture).toBe(
+    chunk0.volumeGradientTexture as GPUTexture,
+  )
+})

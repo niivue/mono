@@ -1675,6 +1675,13 @@ describe('transform_volume', () => {
       'bold_mask.nii.gz',
     ])
     expect(view.removeVolume).not.toHaveBeenCalled()
+    // A newer load superseded the add: NiiVue resolves, having added nothing.
+    view.addVolume = mock(async () => {})
+    await expect(
+      transform_volume({ volume: 'mask', name: 'smooth', replace: true }),
+    ).rejects.toThrow('The smooth result was not added')
+    expect(view.volumes).toHaveLength(3)
+    expect(view.removeVolume).not.toHaveBeenCalled()
     await expect(
       coreHandlers(
         host(Object.assign(stackView(), { removeVolume: undefined })),

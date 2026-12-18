@@ -344,6 +344,10 @@ function percentilesOf(params: Params): [number, number] | undefined {
   return p && [p[0], p[1]]
 }
 
+// NiiVue's addVolume resolves without adding when a newer load replaced the
+// scene meanwhile.
+const NOT_ADDED = 'a newer volume load replaced the scene'
+
 /** The handlers for the core tools, over this host. */
 export function coreHandlers(host: NiiVueHost): Handlers {
   const { view } = host
@@ -843,6 +847,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       // with a different box changes the scene, so the same fraction would
       // land somewhere else. It is read in millimetres first and put back.
       const before = Array.from(view.getCrosshairPos())
+      const shown = view.volumes.length
       // Added over what is shown, whoever loaded it: the page's own start-up
       // volume as much as one from load_volume. A failed add leaves the
       // scene as it was.
@@ -851,6 +856,8 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       } catch (error) {
         throw couldNotLoad(error)
       }
+      if (view.volumes.length === shown)
+        throw couldNotLoad(new Error(NOT_ADDED))
       view.crosshairPos = new Float32Array(
         view.model.mm2scene([before[0], before[1], before[2]]),
       )
@@ -1459,7 +1466,11 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const made = await view.volumeTransform[name](volume, options)
       // The source goes only once its replacement is in, so a failed add
       // leaves the stack as it was.
+      const shown = view.volumes.length
       await view.addVolume(made)
+      // Checked before the source goes: a dropped add must not cost it.
+      if (view.volumes.length === shown || view.volumes[index] !== volume)
+        throw new Error(`The ${name} result was not added: ${NOT_ADDED}.`)
       if (replace) await view.removeVolume?.(index)
       view.drawScene()
       const added = view.volumes.length - 1

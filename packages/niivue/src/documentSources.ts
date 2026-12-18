@@ -345,7 +345,9 @@ export async function restoreStreamedVolume(
     log.warn(`loadDocument: streamed volume "${name}" not restored`, err)
     return null
   }
-  const vol = nv.volumes.find((x) => x.id === chunked.id) ?? null
+  // By source, not id: a newer restore of the same document reuses the id.
+  const vol =
+    nv.volumes.find((x) => x.chunkSource === chunked.volume.chunkSource) ?? null
   if (restore.signal.aborted) {
     chunked.dispose()
     if (vol) await nv.removeVolume(nv.volumes.indexOf(vol))

@@ -9522,6 +9522,9 @@ export default class NiiVue extends EventTarget {
       colormaps.map(([name]) => name),
     )
     for (const [name, cmap] of colormaps) NVCmaps.addColormap(name, cmap)
+    // At abort time, so a later document's snapshot sees the old definitions.
+    const restoreColormaps = () => NVCmaps.restoreColormaps(colormapsBefore)
+    load.signal.addEventListener('abort', restoreColormaps, { once: true })
     // An invalid layout falls back to the default rather than reject the
     // scene; drawColormap likewise, after applyDocumentToModel below.
     try {
@@ -9537,37 +9540,47 @@ export default class NiiVue extends EventTarget {
     const volumes: PreparedDocumentVolume[] = []
     const cancel = () => {
       for (const p of volumes) disposeSource(p?.source)
-      NVCmaps.restoreColormaps(colormapsBefore)
     }
-    for (const v of doc.volumes ?? []) {
-      const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
-      const saved = entry?.source
-      if (!entry) volumes.push(null)
-      // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
-      else if (saved && !entry.data && !entry.url) {
-        const source = await openStreamedSource(
-          { ...entry, source: saved },
-          restore,
-        )
-        volumes.push(source ? { entry, source, stream: true } : null)
-      } else {
-        const image = await NVDocument.prepareVolume(entry)
-        const source =
-          image && saved ? await attachFrameSource(image, saved, restore) : null
-        volumes.push(
-          image ? { entry, image, source: source ?? undefined } : null,
-        )
+    let meshes: NVMeshType[]
+    try {
+      for (const v of doc.volumes ?? []) {
+        const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
+        const saved = entry?.source
+        if (!entry) volumes.push(null)
+        // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
+        else if (saved && !entry.data && !entry.url) {
+          const source = await openStreamedSource(
+            { ...entry, source: saved },
+            restore,
+          )
+          volumes.push(source ? { entry, source, stream: true } : null)
+        } else {
+          const image = await NVDocument.prepareVolume(entry)
+          const source =
+            image && saved
+              ? await attachFrameSource(image, saved, restore)
+              : null
+          volumes.push(
+            image ? { entry, image, source: source ?? undefined } : null,
+          )
+        }
+        if (load.signal.aborted) return cancel()
       }
-      if (load.signal.aborted) return cancel()
+      meshes = (
+        await Promise.all(
+          (doc.meshes ?? []).map((m) => {
+            const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
+            return entry ? NVDocument.prepareMesh(entry) : null
+          }),
+        )
+      ).filter((m) => m !== null)
+    } catch (err) {
+      cancel()
+      if (!load.signal.aborted) restoreColormaps()
+      throw err
+    } finally {
+      load.signal.removeEventListener('abort', restoreColormaps)
     }
-    const meshes = (
-      await Promise.all(
-        (doc.meshes ?? []).map((m) => {
-          const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
-          return entry ? NVDocument.prepareMesh(entry) : null
-        }),
-      )
-    ).filter((m) => m !== null)
     if (load.signal.aborted) return cancel()
 
     // Commit: replace the scene synchronously, so no other load interleaves.

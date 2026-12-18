@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { lookupColorMap } from '@/cmap/NVCmaps'
 import NiiVue, { type ChunkedVolumeSource, NiiDataType } from '@/index'
 import {
   devImagePath,
@@ -10,7 +11,7 @@ import {
 
 // A document with a signal and a linked mesh whose fetch the test holds open,
 // so a load can land while the document is still loading its data.
-async function heldDocument() {
+async function heldDocument(colormaps?: Record<string, unknown>) {
   const src = new NiiVue({ backend: 'webgl2' })
   await src.loadSignals({ url: devImageUrl('signals/cardiac.tsv.gz') })
   const doc = parseJsonDocument(src.serializeDocument({ format: 'json' }))
@@ -19,21 +20,22 @@ async function heldDocument() {
   const gate = new Promise<void>((r) => {
     release = r
   })
-  let reached = false
+  let requests = 0
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     async fetch(req) {
-      reached = true
+      requests++
       await gate
       return new Response(Bun.file(devImagePath(new URL(req.url).pathname)))
     },
   })
   const meshUrl = new URL('/meshes/CIT168.mz3', server.url).href
   doc.meshes = [{ url: meshUrl }]
+  if (colormaps) doc.colormaps = colormaps as typeof doc.colormaps
   const file = documentFile(JSON.stringify(doc), 'held.json')
-  const fetched = async () => {
-    for (let i = 0; i < 1000 && !reached; i++) await Bun.sleep(2) // HTTP time
+  const fetched = async (count = 1) => {
+    for (let i = 0; i < 1000 && requests < count; i++) await Bun.sleep(2) // HTTP time
   }
   return { file, meshUrl, release, fetched, server }
 }
@@ -150,6 +152,31 @@ test('a mesh load after a document swapped in keeps its streamed volume coming',
     expect(nv.meshes.length).toBe(1)
     expect(loaded).toBe(true)
   } finally {
+    nv.destroy()
+  }
+})
+
+test('documents cancelled while loading leave no colormaps behind', async () => {
+  const held = await heldDocument({
+    AtomicTestRed: { R: [0, 255], G: [0, 0], B: [0, 0] },
+  })
+  const nv = new NiiVue({ backend: 'webgl2' })
+  try {
+    const first = nv.loadDocument(held.file)
+    await held.fetched()
+    const second = nv.loadDocument(held.file)
+    await held.fetched(2)
+    await nv.loadImage(
+      new File(
+        [niftiBytes({ dims: [2, 2, 2], datatype: 'uint8', voxel: () => 1 })],
+        'next.nii',
+      ),
+    )
+    held.release()
+    await Promise.all([first, second])
+    expect(lookupColorMap('AtomicTestRed')).toBeNull()
+  } finally {
+    held.server.stop(true)
     nv.destroy()
   }
 })

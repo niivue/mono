@@ -52,9 +52,8 @@ const allStructures = document.getElementById('allStructures')
 const cellChannelsRow = document.getElementById('cellChannels')
 const grid = document.getElementById('grid')
 const noteLine = document.getElementById('note')
+// One status bar: messages, then the voxel under the crosshair.
 const statusLine = document.getElementById('status')
-// id="location" shadows window.location, so this one element is looked up.
-const footer = document.getElementById('location')
 
 const nv1 = new NiiVue({
   backend: webgpuCheck.checked ? 'webgpu' : 'webgl2',
@@ -77,7 +76,7 @@ const nv1 = new NiiVue({
 })
 window.nv1 = nv1
 nv1.addEventListener('locationChange', (e) => {
-  footer.textContent = e.detail.string
+  statusLine.textContent = e.detail.string
 })
 await nv1.attachToCanvas(gl1)
 

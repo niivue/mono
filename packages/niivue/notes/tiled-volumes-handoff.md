@@ -1,5 +1,7 @@
 # Tiled volumes — implementation handoff log
 
+> Historical. The `vox.tiled` demo named here has been retired; `e2e/render-volume.spec.ts` renders the capped-texture path and `chunkBudget.test.ts` covers eviction.
+
 > Historical log. `chunkAtVoxel` and `unionChunkSets` were later removed as unused.
 
 A phase-by-phase changelog for the tiled volume rendering work.

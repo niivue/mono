@@ -217,7 +217,8 @@ svgBtn.onclick = () => {
   // Export the vector annotations on the current slice as SVG (Vector mode).
   const svg = nv1.annotationsToSVG()
   if (!svg) {
-    alert('Draw a vector shape first (Tool -> Vector (SVG)).')
+    document.getElementById('location').textContent =
+      '\u00a0\u00a0Draw a vector shape first (Tool -> Vector (SVG)).'
     return
   }
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))

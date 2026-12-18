@@ -13,6 +13,9 @@
       body {
         font-family: -apple-system, system-ui, sans-serif;
         margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
         padding: 0;
         background: #0d1117;
         color: #c9d1d9;
@@ -49,9 +52,11 @@
       header button:disabled { background: #30363d; color: #8b949e; cursor: not-allowed; }
       header button.secondary { background: #30363d; color: #c9d1d9; }
       header button.secondary:hover { background: #484f58; }
-      #statusText { font-size: 12px; color: #8b949e; padding: 6px 16px; background: #161b22; border-bottom: 1px solid #30363d; }
+      /* The status bar stays in view while the results scroll. */
+      #statusText { position: sticky; bottom: 0; font-size: 12px; color: #8b949e; padding: 6px 16px; background: #161b22; border-top: 1px solid #30363d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
       main {
+        flex: 1;
         display: grid;
         grid-template-columns: 1fr;
         gap: 12px;
@@ -139,8 +144,6 @@
       <button type="button" id="exportMdBtn" class="secondary" disabled>Download .md</button>
       <button type="button" id="copyMdBtn" class="secondary" disabled>Copy Markdown</button>
     </header>
-    <div id="statusText">Ready. Click Run to start.</div>
-
     <main>
       <div class="canvases">
         <div class="canvas-wrap">
@@ -152,6 +155,7 @@
       <div id="results"></div>
       <pre id="markdownOutput" class="hidden"></pre>
     </main>
+    <footer id="statusText">Ready. Click Run to start.</footer>
 
     <script type="module" src="./benchmark.js"></script>
   </body>

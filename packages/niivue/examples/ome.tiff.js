@@ -117,7 +117,10 @@ function applyBlend() {
       : OVERLAY_COLOR_BLEND.ADDITIVE
 }
 applyBlend()
-blendSelect.onchange = applyBlend
+blendSelect.onchange = () => {
+  applyBlend()
+  say(`Blend: ${blendSelect.selectedOptions[0].text}`)
+}
 
 // The status bar shows messages until a click on the image, then the voxel
 // under the crosshair; the next message takes it back.
@@ -437,14 +440,18 @@ async function loadSelected(opened = null) {
     // A single-plane file (one z, as most published 2D fields are) has nothing
     // to show in the other two planes, so give the whole canvas to the axial.
     nv1.sliceType = voxels[2] > 1 ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL
+    if (!opened) {
+      say(`Channels: ${volumes.map((v) => v.name).join(', ')}`)
+      return true
+    }
+    // Provenance once, on load; later messages report only what changed.
     const spacing = vol.pixDimsRAS
       .slice(1, 4)
       .map((v) => v.toFixed(3))
       .join(' x ')
     say(
-      `Showing ${volumes.map((v) => v.name).join(', ')} - ` +
-        `${voxels.join(' x ')} voxels, ${spacing} um (${sourceSummary})` +
-        `${sourceCredit ? `. ${sourceCredit}` : ''}`,
+      `${sourceCredit ? `${sourceCredit}. ` : ''}` +
+        `${voxels.join(' x ')} voxels, ${spacing} um (${sourceSummary})`,
     )
     return true
   } catch (err) {

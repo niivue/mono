@@ -1,5 +1,7 @@
 # Tiled volumes — Phase 3 design: chunk streaming + LRU residency
 
+> Historical. The `vox.tiled` demo named here has been retired; `e2e/render-volume.spec.ts` renders the capped-texture path and `chunkBudget.test.ts` covers eviction.
+
 Design doc for Phase 3 of the tiled-volume work. Phases 0-2d (see
 [`tiled-volumes.md`](./tiled-volumes.md) and
 [`tiled-volumes-handoff.md`](./tiled-volumes-handoff.md)) made oversized

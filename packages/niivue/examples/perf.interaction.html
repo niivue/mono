@@ -6,77 +6,61 @@
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
     <title>Interaction Perf Metrics</title>
     <link rel="icon" href="data:,">
-    <!-- Intentionally NOT loading /niivue.css — its global rules
-         (`body { position: absolute }`, `div { display: table-row }`,
-         `canvas { position: absolute; width: 100%; height: 100% }`)
-         escape every container and break block layouts on this page. -->
+    <link rel="stylesheet" href="/niivue.css" />
     <style>
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        margin: 0;
-        padding: 12px;
-      }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 12px;
-      }
-      #fps {
-        margin-left: auto;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 22px;
-        font-weight: 600;
-        min-width: 9ch;
-        text-align: right;
-      }
-      #fps small {
-        font-size: 11px;
-        color: #888;
-        font-weight: 400;
-      }
-      #canvas-container {
-        display: grid;
-        grid-template-columns: 1fr 360px;
-        gap: 12px;
-      }
-      #canvas-container canvas {
+      /* The canvas fills its own pane; the stats panel sits beside it. */
+      #canvas-pane {
         display: block;
-        width: 100%;
-        height: 480px;
-        background: #000;
+        position: relative;
+        flex: 1;
       }
       #stats {
+        width: 360px;
+        overflow: auto;
+        padding: 8px;
+        background: var(--nv-surface);
+        color: var(--nv-text);
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 12px;
         line-height: 1.4;
       }
       #live {
-        background: #f4f4f4;
+        display: block;
+        background: var(--nv-accent-soft);
         padding: 8px;
-        border-radius: 4px;
+        border-radius: var(--nv-radius);
         margin-bottom: 8px;
       }
       table {
         border-collapse: collapse;
         width: 100%;
       }
-      th, td {
+      th,
+      td {
         padding: 4px 6px;
         text-align: right;
-        border-bottom: 1px solid #ddd;
+        border-bottom: 1px solid var(--nv-border);
       }
-      th:first-child, td:first-child {
+      th:first-child,
+      td:first-child {
         text-align: left;
       }
-      th {
-        background: #fafafa;
-      }
       .help {
-        font-size: 12px;
-        color: #555;
-        margin-top: 8px;
-        max-width: 360px;
+        font-family: inherit;
+        color: var(--nv-text-muted);
+      }
+      @media (max-width: 720px) {
+        main {
+          flex-direction: column;
+        }
+        #stats {
+          width: auto;
+          max-height: 40%;
+        }
+      }
+      #fps {
+        flex: none;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
     </style>
   </head>
@@ -104,11 +88,9 @@
         </select>
       </label>
       <button type="button" id="clearBtn">Clear stats</button>
-      <span id="statusEl" style="color:#666"></span>
-      <span id="fps">— fps <small>1s window</small></span>
     </header>
     <main id="canvas-container">
-      <canvas id="gl1"></canvas>
+      <div id="canvas-pane"><canvas id="gl1"></canvas></div>
       <section id="stats">
         <div id="live">Move the mouse, drag, or scroll over the canvas to record frames.</div>
         <table id="agg">
@@ -133,7 +115,10 @@
         </p>
       </section>
     </main>
-
+    <footer class="nv-footer-split">
+      <span id="statusEl"></span>
+      <span id="fps">— fps <small>1s window</small></span>
+    </footer>
     <script type="module" src="perf.interaction.js"></script>
   </body>
 </html>

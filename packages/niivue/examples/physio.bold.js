@@ -3,9 +3,11 @@ import NiiVue from '../src/index.ts'
 const cardCheck = document.getElementById('cardCheck')
 const colorBtn = document.getElementById('colorBtn')
 const fmriCheck = document.getElementById('fmriCheck')
+const footer = document.getElementById('location')
 const frameLabel = document.getElementById('frameLabel')
 const gl1 = document.getElementById('gl1')
 const headerBtn = document.getElementById('headerBtn')
+const legendCheck = document.getElementById('legendCheck')
 const lineOpacity = document.getElementById('lineOpacity')
 const lineSize = document.getElementById('lineSize')
 const nextFrame = document.getElementById('nextFrame')
@@ -14,18 +16,17 @@ const respCheck = document.getElementById('respCheck')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
-// A task-fMRI run (TR 2 s) with its BIDS physio recordings. The cardiac (200 Hz)
-// and respiratory (50 Hz) traces are loaded as signals attached to the BOLD
-// volume (attachToId), so the graph shows the crosshair BOLD time-course (one
-// point per TR) alongside both physio traces on a shared Time (s) axis - each at
-// its native sampling rate, no resampling. Physio logged before/after the scan
-// is clamped out (window = imaging period). A marker tracks the current frame;
-// move the crosshair to update the BOLD trace, or click the graph to scrub
-// frames. (See physio.html for the standalone cardiac/respiratory viewer.)
+// BIDS physio recordings, the cardiac (200 Hz) and respiratory (50 Hz) traces
+// of a task-fMRI run. Each .tsv.gz fetches its .json sidecar for the sampling
+// rate and StartTime, so both share a Time (s) axis at their native rates.
+// Alone they plot as a standalone viewer (like viewtsv). With fMRI on, they are
+// attached to the BOLD volume (attachToId): the graph adds the crosshair BOLD
+// time-course (one point per TR), physio logged outside the scan is clamped
+// out, and a marker tracks the current frame; move the crosshair to update
+// the BOLD trace, or click the graph to scrub frames.
 
 const BOLD = '/signals/bold.nii.gz'
 const STEM = '/signals/'
-
 const nv1 = new NiiVue({
   backgroundColor: [0.1, 0.1, 0.1, 1],
   isGraphVisible: true,
@@ -33,34 +34,63 @@ const nv1 = new NiiVue({
 window.nv1 = nv1
 await nv1.attachToCanvas(gl1)
 nv1.sliceType = 0 // axial (single view; A+C+S+R also available in the menu)
-await nv1.loadVolumes([{ url: BOLD }])
-const volId = nv1.volumes[0].id
-// This sample was scaled to uint8 over the 2-98% range, so some voxels (incl.
-// the origin) saturate and read flat across the run. Open on an unclamped deep
-// white-matter voxel ~20 mm left of the origin so the BOLD trace actually moves.
-nv1.setCrosshairPos([-20, 0, 10])
-await nv1.loadSignals([
-  {
-    url: `${STEM}respiratory.tsv.gz`,
-    attachToId: volId,
-    display: { selectedColumns: [0] }, // column 0 is the recording (not trigger)
-  },
-  {
-    url: `${STEM}cardiac.tsv.gz`,
-    attachToId: volId,
-    display: { selectedColumns: [0] },
-  },
-])
-// The whole run squeezes ~50k cardiac samples into the plot width; open on the
-// first 15 s. The window follows the frame marker, and the graph's - button
-// zooms back out.
-nv1.setGraphRange([0, 15])
+let volId = ''
+
+function setFrameControls(isEnabled) {
+  for (const el of [sliceType, prevFrame, nextFrame, headerBtn]) {
+    el.disabled = !isEnabled
+  }
+}
+async function load(isFmri) {
+  // Disabled while loading, so a quick untick cannot race the BOLD load, and
+  // frame actions cannot reach an outgoing or missing volume.
+  fmriCheck.disabled = true
+  setFrameControls(false)
+  try {
+    // The old traces' readout would outlive them: the new graph has no cursor yet.
+    footer.textContent = '\u00a0\u00a0NiiVue::Physiology'
+    await nv1.loadVolumes(isFmri ? [{ url: BOLD }] : [])
+    volId = isFmri ? nv1.volumes[0].id : ''
+    // This sample was scaled to uint8 over the 2-98% range, so some voxels
+    // (incl. the origin) saturate and read flat across the run. Open on an
+    // unclamped deep white-matter voxel ~20 mm left of the origin so the BOLD
+    // trace actually moves.
+    if (isFmri) nv1.setCrosshairPos([-20, 0, 10])
+    nv1.removeAllSignals()
+    // Columns: [recording, "trigger" (scanner volume trigger), "<k>_trigger"
+    // (the measure's event trigger)]. selectedColumns [0] plots the recording;
+    // the <k>_trigger events are drawn as a top tick rug.
+    await nv1.loadSignals(
+      ['respiratory', 'cardiac'].map((k) => ({
+        url: `${STEM}${k}.tsv.gz`,
+        ...(isFmri && { attachToId: volId }),
+        display: { selectedColumns: [0] },
+      })),
+    )
+    legendCheck.onchange() // its state now, not when the load began
+    // Before the range: a graph left hidden (both traces off) has no domain.
+    syncTraces()
+    // The whole run squeezes ~50k cardiac samples into the plot width; open on
+    // 15 s from the scan start. The window follows the frame marker, and the
+    // graph's - button zooms back out.
+    nv1.setGraphRange([0, 15])
+    updateFrameLabel()
+    setFrameControls(isFmri)
+  } finally {
+    fmriCheck.disabled = false
+  }
+}
 // Signals load in order: [respiratory, cardiac]. Toggle a physio trace by
 // showing column 0 or no column (selectedColumns []); toggle the fMRI/BOLD
 // trace via the association graph's volume-timecourse flag; hide the whole
 // graph when nothing is selected.
 const RESP_IDX = 0
 const CARD_IDX = 1
+legendCheck.onchange = () => {
+  for (let i = 0; i < nv1.signals.length; i++) {
+    nv1.setSignal(i, { display: { isLegendVisible: legendCheck.checked } })
+  }
+}
 function showPhysio(idx, on) {
   nv1.setSignal(idx, { display: { selectedColumns: on ? [0] : [] } })
 }
@@ -72,7 +102,7 @@ function syncTraces() {
   nv1.isGraphVisible =
     fmriCheck.checked || respCheck.checked || cardCheck.checked
 }
-fmriCheck.onchange = syncTraces
+fmriCheck.onchange = () => load(fmriCheck.checked)
 respCheck.onchange = syncTraces
 cardCheck.onchange = syncTraces
 
@@ -87,9 +117,8 @@ lineOpacity.onchange = applyLineStyle
 applyLineStyle() // apply the initial dropdown selections
 
 function updateFrameLabel() {
-  frameLabel.textContent = `frame ${nv1.getFrame4D(volId)}`
+  frameLabel.textContent = volId ? `frame ${nv1.getFrame4D(volId)}` : ''
 }
-updateFrameLabel()
 
 async function stepFrame(delta) {
   try {
@@ -134,5 +163,7 @@ webgpuCheck.onclick = function () {
   })
 }
 nv1.addEventListener('signalLocationChange', (e) => {
-  document.getElementById('location').textContent = `  ${e.detail.string}`
+  footer.textContent = `  ${e.detail.string}`
 })
+
+await load(false)

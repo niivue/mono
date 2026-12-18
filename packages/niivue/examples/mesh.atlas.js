@@ -38,3 +38,11 @@ await nv1.loadMeshes([
 ])
 sliceType.onchange()
 legendCheck.onchange()
+document.getElementById('aboutBtn').onclick = () => {
+  window.alert(
+    'A cerebellar atlas (atl-Anatom) painted on a surface mesh in MNI space. ' +
+      'In the legend, click a colour box to hide or show a region, double-click ' +
+      'to show only it, and click a name to move the crosshair there. Cull drops ' +
+      'hidden regions; unticked, they show the mesh colour.',
+  )
+}

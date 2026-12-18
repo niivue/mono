@@ -38,6 +38,15 @@ workerGlobal.Image = class extends OffscreenCanvas {
 let nv = null
 let canvas = null
 const css = { width: 1, height: 1 }
+// Renders counted between the page's 'count' and 'counted' messages.
+let isCounting = false
+let frames = 0
+// Spin turns the 3D view here, off the page's thread.
+let spinId = 0
+function spin() {
+  nv.azimuth = (nv.azimuth + 1) % 360
+  spinId = self.requestAnimationFrame(spin)
+}
 
 function shimCanvas(offscreen) {
   offscreen.style = {} // interactions sets canvas.style.touchAction
@@ -72,6 +81,11 @@ async function init(data) {
     self.postMessage({ type: 'location', text: e.detail.string }),
   )
   await nv.attachToCanvas(canvas)
+  // perfFrame fires once per real render: the evidence the worker kept drawing.
+  nv.perf.enabled = true
+  nv.addEventListener('perfFrame', () => {
+    if (isCounting) frames++
+  })
   // The URL comes from the page: the GitHub Pages base-path rewrite runs on page
   // chunks but not on worker bundles.
   await nv.loadVolumes({ url: data.url })
@@ -110,6 +124,18 @@ self.onmessage = async ({ data }) => {
       break
     case 'colormap':
       nv?.setVolume(0, { colormap: data.value })
+      break
+    case 'spin':
+      self.cancelAnimationFrame(spinId) // one loop at most
+      if (data.on) spin()
+      break
+    case 'count':
+      frames = 0
+      isCounting = true
+      break
+    case 'counted':
+      isCounting = false
+      self.postMessage({ type: 'frames', frames })
       break
   }
 }

@@ -60,7 +60,8 @@ loadAllBtn.onclick = async () => {
     await nv1.loadDeferred4DVolumes(vol.id)
     loadAllBtn.textContent = `Loaded all ${vol.nFrame4D} frames`
   } else {
-    window.alert(`All ${vol.nFrame4D} frames are loaded.`)
+    document.getElementById('location').textContent =
+      `\u00a0\u00a0All ${vol.nFrame4D} frames are loaded.`
   }
 }
 function handleFrameChange(_volume, frame) {

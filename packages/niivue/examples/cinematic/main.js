@@ -127,7 +127,7 @@ const SAMPLES = [
     ],
   },
   {
-    // Streamlines (as in tract.dsi.html) draw as meshes, depth-composited
+    // Streamlines (as in tract.html's DSI-Studio file) draw as meshes, depth-composited
     // with the cinematic volume; a clip plane opens the brain to show them.
     id: 'mr-mni152-tract',
     name: 'MNI152 T1 brain + streamlines',

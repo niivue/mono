@@ -35,7 +35,10 @@ export type DocumentSourceResolver = (
   | null
   | undefined
 
-type DocumentSource = ChunkedVolumeSource | VolumeFrameSource | SlideTileSource
+export type DocumentSource =
+  | ChunkedVolumeSource
+  | VolumeFrameSource
+  | SlideTileSource
 
 /** Saved lazy-time state of one volume. */
 export type NVDocumentSource = {
@@ -216,7 +219,7 @@ async function open(
   }
 }
 
-function dispose(src: DocumentSource | null | undefined) {
+export function dispose(src: DocumentSource | null | undefined): void {
   if (src && 'dispose' in src) src.dispose?.()
 }
 
@@ -263,20 +266,20 @@ function groupOf(restore: SourceRestore, s: NVDocumentSource): object {
  * Without a source (no resolver, offline, null) it stays a static volume
  * showing the embedded frame. When the source's revision moved, the shown
  * frame is fetched again (the embedded one may be stale); if that fails the
- * embedded frame stays.
+ * embedded frame stays. Returns the attached source.
  */
 export async function attachFrameSource(
   vol: NVImage,
   s: NVDocumentSource,
   restore: SourceRestore,
-): Promise<void> {
+): Promise<DocumentSource | null> {
   const name = vol.name ?? 'volume'
   const src = await open(restore, s.descriptor, false, name)
-  if (!src) return
+  if (!src) return null
   if (!('load' in src)) {
     log.warn(`loadDocument: source of "${name}" is not a frame source`)
     dispose(src)
-    return
+    return null
   }
   const frame = Math.min(Math.max(0, s.frame), Math.max(1, src.count) - 1)
   if (warnRevision(name, s.descriptor.revision, src.revision) && vol.img) {
@@ -289,7 +292,10 @@ export async function attachFrameSource(
     }
   }
   // Superseded: nothing holds the source now.
-  if (restore.signal.aborted) return dispose(src)
+  if (restore.signal.aborted) {
+    dispose(src)
+    return null
+  }
   const group = groupOf(restore, s)
   vol.frameSource = {
     frame,
@@ -304,26 +310,42 @@ export async function attachFrameSource(
       return src.revision
     },
   }
+  return src
 }
 
 /**
- * Reopen a streamed volume (no voxels in the document) through the resolver
- * and show its saved frame and display state. Without a source it is skipped
- * with a warning. Returns the added volume, or null.
+ * Reopen a streamed volume's source (no voxels in the document) through the
+ * resolver. Without one it is skipped with a warning: null.
  */
-export async function restoreStreamedVolume(
-  nv: NiiVue,
+export async function openStreamedSource(
   v: NVDocumentVolume & { source: NVDocumentSource },
   restore: SourceRestore,
-): Promise<NVImage | null> {
+): Promise<ChunkedVolumeSource | null> {
   const name = v.name ?? v.source.descriptor.url
   const src = await open(restore, v.source.descriptor, true, name)
   if (!src || !('fetchChunk' in src)) {
     dispose(src)
-    log.warn(`loadDocument: streamed volume "${name}" not restored: no source`)
+    if (!restore.signal.aborted)
+      log.warn(
+        `loadDocument: streamed volume "${name}" not restored: no source`,
+      )
     return null
   }
   warnRevision(name, v.source.descriptor.revision, src.revision)
+  return src
+}
+
+/**
+ * Show a streamed volume from its {@link openStreamedSource} source, with its
+ * saved frame and display state. Returns the added volume, or null.
+ */
+export async function restoreStreamedVolume(
+  nv: NiiVue,
+  v: NVDocumentVolume & { source: NVDocumentSource },
+  src: ChunkedVolumeSource,
+  restore: SourceRestore,
+): Promise<NVImage | null> {
+  const name = v.name ?? v.source.descriptor.url
   let chunked: Awaited<ReturnType<NiiVue['loadChunkedVolume']>>
   try {
     chunked = await nv.loadChunkedVolume(src, {

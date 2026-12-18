@@ -2,8 +2,9 @@ import { UIKitControls } from '@niivue/uikit'
 import { UIKitToolPaletteOverlay } from '@niivue/uikit/controls'
 
 // A tool palette driving NiiVue's voxel pen (nv.drawIsEnabled). One tool at a
-// time: Pen paints the chosen label, Erase paints 0. Rows show only where they
-// apply: colors (drawPenValue) for the pen, widths (drawPenSize) for both.
+// time: Pen paints the chosen label, Fill floods a region with it (the core
+// bucket), Erase paints 0. Rows show only where they apply: colors
+// (drawPenValue) for Pen and Fill, widths (drawPenSize) for Pen and Erase.
 const COLORS = [
   { id: '1', label: 'Red', color: [1, 0, 0, 1] },
   { id: '2', label: 'Green', color: [0, 0.8, 0, 1] },
@@ -17,15 +18,25 @@ const WIDTHS = [
 export function mount({ nv, font, say }) {
   const initialPenSize = nv.drawPenSize
   const initialPenValue = nv.drawPenValue
+  const initialDrawTool = nv.drawTool
   let label = 1
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })
+  let current = 'pen'
   const setTool = (tool) => {
+    current = tool
     nv.drawPenValue = tool === 'eraser' ? 0 : label
-    palette.update({ tool, colors: tool === 'eraser' ? [] : COLORS })
+    nv.drawTool = tool === 'bucket' ? 'bucket' : 'pen'
+    palette.update({
+      tool,
+      colors: tool === 'eraser' ? [] : COLORS,
+      widths: tool === 'bucket' ? [] : WIDTHS,
+    })
     say(
       tool === 'eraser'
         ? 'erase: drag on a slice'
-        : `pen label ${label}: drag on a slice`,
+        : tool === 'bucket'
+          ? `fill label ${label}: click inside a region`
+          : `pen label ${label}: drag on a slice`,
     )
   }
   palette.show({
@@ -33,6 +44,7 @@ export function mount({ nv, font, say }) {
     y: 110,
     tools: [
       { id: 'pen', label: 'Pen', look: 'pen' },
+      { id: 'bucket', label: 'Fill', look: 'bucket' },
       { id: 'eraser', label: 'Erase', look: 'eraser' },
     ],
     tool: 'pen',
@@ -45,7 +57,7 @@ export function mount({ nv, font, say }) {
     onColor: (id) => {
       label = Number(id)
       palette.update({ color: id })
-      setTool('pen')
+      setTool(current === 'eraser' ? 'pen' : current)
     },
     onWidth: (id) => {
       nv.drawPenSize = Number(id)
@@ -73,6 +85,7 @@ export function mount({ nv, font, say }) {
     controls.destroy()
     nv.drawPenSize = initialPenSize
     nv.drawPenValue = initialPenValue
+    nv.drawTool = initialDrawTool
     if (scratch && nv.drawingVolume === scratch) nv.closeDrawing()
     nv.drawIsEnabled = initialDrawIsEnabled
   }

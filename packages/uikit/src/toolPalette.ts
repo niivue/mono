@@ -13,13 +13,14 @@ import { capHeight, measureWidth, type RGBA } from './text/layout'
 import type { UIKitTextItem } from './textOverlay'
 
 /**
- * How a tool is drawn: a fine pen, a broad marker, a wand or an eraser standing
- * up from the tray, or a flat key showing a shape.
+ * How a tool is drawn: a fine pen, a broad marker, a wand, a paint bucket or an
+ * eraser standing up from the tray, or a flat key showing a shape.
  */
 export type ToolLook =
   | 'pen'
   | 'marker'
   | 'wand'
+  | 'bucket'
   | 'eraser'
   | 'freehand'
   | 'rectangle'
@@ -685,6 +686,26 @@ function buildTool(
       const dy = Math.sin(a) * (k % 2 ? r * 0.7 : r)
       lines.push(buildLine(cx - dx, cy - dy, cx + dx, cy + dy, 2 * u, ink))
     }
+  } else if (look === 'bucket') {
+    // A pail under an arched handle, brimming with ink that drips down its side.
+    const rim = top + 12 * u
+    barrel(rim, style.barrel, 3 * u)
+    band(rim, ink)
+    rects.push(
+      buildRect({
+        x: cx + 3 * u,
+        y: rim,
+        width: 4 * u,
+        height: 10 * u,
+        radius: 2 * u,
+        fill: ink,
+      }),
+    )
+    const t = 1.5 * u
+    lines.push(
+      buildLine(cx - w / 2 + t, rim, cx, top + 2 * u, t, style.barrelEdge),
+      buildLine(cx, top + 2 * u, cx + w / 2 - t, rim, t, style.barrelEdge),
+    )
   } else {
     // Eraser: a soft block, rounded at the end that erases.
     barrel(top, style.eraser, 8 * u)

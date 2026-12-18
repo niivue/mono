@@ -20,7 +20,7 @@ const SPEC: ToolPaletteSpec = {
   actions: [{ id: 'undo', label: 'Undo', icon: 'undo', enabled: false }],
   tools: [
     { id: 'pen', label: 'Pen', look: 'pen' },
-    { id: 'fill', label: 'Fill', look: 'marker' },
+    { id: 'fill', label: 'Fill', look: 'bucket' },
     { id: 'wand', label: 'Wand', look: 'wand' },
     { id: 'eraser', label: 'Erase', look: 'eraser' },
   ],

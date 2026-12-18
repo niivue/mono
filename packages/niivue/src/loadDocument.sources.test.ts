@@ -190,6 +190,33 @@ test('a newer document replaces a pending restore, which disposes its source', a
   expect(nv.volumes.map((v) => v.name)).toEqual(['plain.nii'])
 })
 
+test('a superseded restore keeps the newer copy of the same document', async () => {
+  const doc = documentFile(await savedStreamed())
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => {
+    release = r
+  })
+  let reads = 0
+  const held = chunkedSource({ revision: 'r1' })
+  const fetchChunk = held.fetchChunk
+  held.fetchChunk = async (req) => {
+    reads++
+    await gate
+    return fetchChunk(req)
+  }
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const first = nv.loadDocument(doc, { resolveSource: () => held })
+  await until(() => reads > 0)
+  await nv.loadDocument(doc, {
+    resolveSource: () => chunkedSource({ revision: 'r1' }),
+  })
+  const newer = nv.volumes[0]
+  release()
+  await first
+  // Both restores give the volume one id; only the stale one may go.
+  expect(nv.volumes).toEqual([newer])
+})
+
 // A whole lazy volume: the shown frame is embedded, the source reattached.
 
 const N = 8

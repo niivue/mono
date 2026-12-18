@@ -475,10 +475,14 @@ export class NvSceneController {
           `Viewer at index ${index} was removed before it was ready`,
         )
       }
+      const shown = viewer.niivue.volumes.length
+      const lastShown = viewer.niivue.volumes[shown - 1]
       await viewer.niivue.addVolume(opts)
       const vols = viewer.niivue.volumes
+      // addVolume resolves without adding when a newer load replaced the scene.
+      if (vols.length <= shown || vols[shown - 1] !== lastShown)
+        throw new Error('Volume was not added: a newer load replaced the scene')
       const image = vols[vols.length - 1]
-      if (!image) throw new Error('Volume was not added')
       // The viewer may have moved or been removed while the volume loaded.
       const currentIndex = this.viewers.indexOf(viewer)
       if (currentIndex >= 0) this.emit('volumeAdded', currentIndex, opts, image)

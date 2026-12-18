@@ -355,23 +355,57 @@ test('loadVolumes supersedes a document still restoring', async () => {
   expect(nv.volumes.map((v) => v.name)).toEqual(['plain.nii'])
 })
 
-test('a signal loaded while a document restores joins it', async () => {
-  const streamed = await savedStreamed()
-  let release: (() => void) | null = null
-  const nv = new NiiVue({ backend: 'webgl2' })
-  const restoring = nv.loadDocument(documentFile(streamed), {
-    resolveSource: async () => {
-      await new Promise<void>((r) => {
-        release = r
-      })
-      return chunkedSource({ revision: 'r1' })
+test('a signal loaded while a document loads joins it, keeping its id', async () => {
+  const signal = devImageUrl('signals/cardiac.tsv.gz')
+  const src = new NiiVue({ backend: 'webgl2' })
+  await src.loadVolumes([
+    {
+      url: channelVolumeFile(
+        [2, 2, 2],
+        [1, 1, 1],
+        NiiDataType.DT_UINT8,
+        new Uint8Array(8).fill(7),
+        'plain',
+      ),
+    },
+  ])
+  await src.loadSignals({ url: signal })
+  const bytes = src.serializeDocument()
+  let reached = false
+  let release = () => {}
+  const gate = new Promise<void>((r) => {
+    release = r
+  })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch() {
+      reached = true
+      await gate
+      return new Response(documentFile(bytes))
     },
   })
-  await until(() => release !== null)
-  await nv.loadSignals({ url: devImageUrl('signals/cardiac.tsv.gz') })
-  ;(release as unknown as () => void)()
-  await restoring
-  expect([nv.volumes.length, nv.signals.length]).toEqual([1, 1])
+  try {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const announced: string[] = []
+    nv.addEventListener('signalLoaded', (e) =>
+      announced.push(e.detail.signal.id),
+    )
+    const loading = nv.loadDocument(new URL('/scene.nvd', server.url).href)
+    for (let i = 0; i < 1000 && !reached; i++) await Bun.sleep(2) // HTTP time
+    // Shares the document signal's id; loadImage of a signal must not abort it.
+    await nv.loadImage(signal)
+    const late = nv.signals[0]
+    release()
+    await loading
+    expect(nv.volumes.length).toBe(1)
+    expect(nv.signals.length).toBe(2)
+    expect(nv.signals.at(-1)).toBe(late)
+    expect(late.id).toBe(announced[0])
+    expect(announced.filter((id) => id === late.id)).toHaveLength(1)
+  } finally {
+    server.stop(true)
+  }
 })
 
 test('a superseded document drops the meshes it added late', async () => {

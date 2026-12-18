@@ -4808,8 +4808,9 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    // The kind is known only after dispatch, which claims it.
-    this._supersedeScene('none')
+    // The kind is known only after dispatch, which claims it; only a volume
+    // aborts a pending document (a signal joins it).
+    this._sceneSeq++
     await this._dispatchImage(pathOrFile, options, true)
   }
 
@@ -4931,6 +4932,7 @@ export default class NiiVue extends EventTarget {
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
+    if (replace && scene === this._loadSeq.scene) this._documentLoad?.abort()
     await (replace
       ? this._replaceVolumes([volOpts], ticket)
       : this._addVolume(volOpts, ticket))
@@ -9520,8 +9522,12 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
+    // Late signals were announced already: they keep their ids and are not
+    // announced again; a document signal that clashes is renamed instead.
     const lateSignals = signalsBefore.filter((s) => !signalsAtStart.has(s))
-    for (const s of lateSignals) this.model.addSignal(s)
+    const docSignals = this.model.signals.splice(0)
+    for (const s of [...lateSignals, ...docSignals]) this.model.addSignal(s)
+    this.model.signals.push(...this.model.signals.splice(0, lateSignals.length))
     // Checked once resolved, so a filled default counts too; after the clear,
     // so it must not throw. Older documents saved 'gray'. One may embed a
     // 'Draw', which keeps that name for its volumes while the drawing shows
@@ -9646,7 +9652,7 @@ export default class NiiVue extends EventTarget {
     for (const mesh of this.model.meshes.slice(meshesBefore)) {
       this.emit('meshLoaded', { mesh })
     }
-    for (const signal of this.model.signals) {
+    for (const signal of docSignals) {
       this.emit('signalLoaded', { signal })
     }
 

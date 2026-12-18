@@ -35,7 +35,7 @@ export function mount({ nv, font, say }) {
       tool === 'eraser'
         ? 'erase: drag on a slice'
         : tool === 'bucket'
-          ? `fill label ${label}: click inside a region`
+          ? `fill label ${label}: click inside a closed outline`
           : `pen label ${label}: drag on a slice`,
     )
   }
@@ -85,7 +85,9 @@ export function mount({ nv, font, say }) {
     controls.destroy()
     nv.drawPenSize = initialPenSize
     nv.drawPenValue = initialPenValue
-    nv.drawTool = initialDrawTool
+    // Leave a tool something else set since (e.g. a dropped document).
+    if (nv.drawTool === (current === 'bucket' ? 'bucket' : 'pen'))
+      nv.drawTool = initialDrawTool
     if (scratch && nv.drawingVolume === scratch) nv.closeDrawing()
     nv.drawIsEnabled = initialDrawIsEnabled
   }

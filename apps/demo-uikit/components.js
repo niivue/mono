@@ -63,7 +63,7 @@ const COMPONENTS = [
   [
     'toolPalette',
     'Tool palette',
-    'Pick Pen, Fill or Erase and a color or width; drag on a slice, or click a region to fill it.',
+    'Pick Pen, Fill or Erase and a color or width; drag on a slice, or click inside a closed outline to fill it.',
   ],
   [
     'annotations',

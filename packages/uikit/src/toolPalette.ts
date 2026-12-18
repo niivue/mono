@@ -687,7 +687,7 @@ function buildTool(
       lines.push(buildLine(cx - dx, cy - dy, cx + dx, cy + dy, 2 * u, ink))
     }
   } else if (look === 'bucket') {
-    // A pail under an arched handle, brimming with ink that drips down its side.
+    // A pail under a peaked handle, brimming with ink that drips down its side.
     const rim = top + 12 * u
     barrel(rim, style.barrel, 3 * u)
     band(rim, ink)

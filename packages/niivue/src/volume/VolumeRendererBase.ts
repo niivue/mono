@@ -1419,6 +1419,9 @@ export abstract class VolumeRendererBase<
       this.matcapTexture = null
       this._matcapUrl = null
     }
+    // A cache entry owns the gradient it aliases and frees it below.
+    if (this._activeChunked || this._isCurrentVolumeCacheOwned())
+      this.volumeGradientTexture = null
     for (const entry of this._texCache.values()) {
       this._destroyTexEntry(ctx, entry)
     }

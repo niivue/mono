@@ -1,3 +1,14 @@
+## 1.0.0-rc.302 (2026-12-18)
+
+### Fixes
+
+- **niivue:** image reader sets 32 bits per voxel for RGBA ([d987fb01e](https://github.com/niivue/mono/commit/d987fb01e))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.301 (2026-12-17)
 
 ### Fixes

@@ -1,3 +1,9 @@
+## 1.0.0-rc.304 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.259
+
 ## 1.0.0-rc.303 (2026-12-18)
 
 ### Fixes

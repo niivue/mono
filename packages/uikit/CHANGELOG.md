@@ -1,3 +1,20 @@
+## 1.0.0-rc.259 (2026-12-18)
+
+### Features
+
+- **uikit:** draw the bucket tool as a tipped pail pouring ink ([f0efc8ec1](https://github.com/niivue/mono/commit/f0efc8ec1))
+- **uikit:** add a paint bucket tool look; offer Fill in the palette demo ([e132f175b](https://github.com/niivue/mono/commit/e132f175b))
+
+### Fixes
+
+- **uikit:** keep the bucket puddle inside its slot and give the pail a full base border ([932d115fb](https://github.com/niivue/mono/commit/932d115fb))
+- **demo-uikit:** clearer Fill hint; keep a drawTool set since mount ([85b2a9143](https://github.com/niivue/mono/commit/85b2a9143))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.258 (2026-12-16)
 
 This was a version bump only for uikit to align it with other projects, there were no code changes.

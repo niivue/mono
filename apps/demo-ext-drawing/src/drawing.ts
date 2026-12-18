@@ -9,7 +9,11 @@
 
 import { el as $ } from '@niivue/demo-kit/ui'
 import NiiVue, { DRAG_MODE, PEN_SHAPE, SHOW_RENDER } from '@niivue/niivue'
-import { interpolateMaskSlices, type SliceType } from '@niivue/nv-ext-drawing'
+import {
+  findDrawingBoundarySlices,
+  interpolateMaskSlices,
+  type SliceType,
+} from '@niivue/nv-ext-drawing'
 import { reportStrokeFrames } from './timing'
 import { setupWand } from './wand'
 
@@ -341,6 +345,18 @@ $('interpolateBtn').onclick = () =>
       return
     }
     dr.pushUndo() // the interpolation is one undoable edit
-    dr.update(filled)
-    status.textContent = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
+    dr.update(filled) // emits drawingChanged synchronously
+    const filledAt = revision
+    const done = `Filled ${added} voxels between ${plane} slices, ${ms} ms`
+    status.textContent = done
+    // The lookup copies the bitmap to a worker: run it after the edit, and not
+    // awaited, so edit() resumes the wand now. Skip the span if anything since
+    // changed the drawing or the status (a tool hint, Stats).
+    void findDrawingBoundarySlices(axis, filled, dr.dims).then((range) => {
+      if (!range || revision !== filledAt || status.textContent !== done) return
+      // 0-based voxel indices of the whole drawing on this axis, not only the
+      // filled gap. Span first: the one-line footer clips the tail when narrow.
+      const Plane = plane[0].toUpperCase() + plane.slice(1)
+      status.textContent = `${Plane} span ${range.first}-${range.last} · ${added} voxels filled in ${ms} ms`
+    })
   })

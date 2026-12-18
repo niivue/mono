@@ -9,6 +9,8 @@
 import { concatBytes } from './NVGz'
 
 const isGzip = (b: Uint8Array): boolean => b[0] === 0x1f && b[1] === 0x8b
+// Deflate expands at most ~1032:1, so a compressed length bounds the output.
+const MAX_INFLATE_RATIO = 1032
 
 // DecompressionStream's writable is typed `BufferSource`, wider than
 // `Uint8Array`, which trips pipeThrough's invariant check; we only write bytes.
@@ -28,6 +30,9 @@ export class ByteStream {
   /** Source length in bytes when known and not gzip (Blob size, or an
    * unencoded response's Content-Length). */
   size?: number
+  /** Most bytes the source can yield: a read is never allocated past it, so a
+   * header claiming more than the file holds cannot force a huge buffer. */
+  private limit = Number.POSITIVE_INFINITY
   private tail: Uint8Array = new Uint8Array()
 
   private constructor(
@@ -43,6 +48,7 @@ export class ByteStream {
         return Object.assign(new ByteStream(null, src), { size: src.size })
       return Object.assign(new ByteStream(gunzip(src.stream()).getReader()), {
         gzip: true,
+        limit: src.size * MAX_INFLATE_RATIO,
       })
     }
     const response = await fetch(src)
@@ -57,6 +63,8 @@ export class ByteStream {
     // fails to match whatever it is compared with.
     const size =
       length && !response.headers.get('content-encoding') ? +length : undefined
+    // Nor can a CORS length bound allocations: it may count compressed bytes.
+    const bound = response.type === 'cors' ? Infinity : (size ?? Infinity)
     const raw = new ByteStream(response.body.getReader())
     // Peek the magic: hold the first chunks as the unread tail.
     let head: Uint8Array = new Uint8Array()
@@ -66,7 +74,7 @@ export class ByteStream {
       head = head.length ? concatBytes([head, chunk]) : chunk
     }
     raw.tail = head
-    if (!isGzip(head)) return Object.assign(raw, { size })
+    if (!isGzip(head)) return Object.assign(raw, { size, limit: bound })
     const rest = new ReadableStream<Uint8Array>(
       {
         pull: async (c) => {
@@ -80,6 +88,7 @@ export class ByteStream {
     )
     return Object.assign(new ByteStream(gunzip(rest).getReader()), {
       gzip: true,
+      limit: bound * MAX_INFLATE_RATIO,
     })
   }
 
@@ -128,9 +137,11 @@ export class ByteStream {
       this.pos += bytes.byteLength
       return new Uint8Array(bytes)
     }
-    const out = new Uint8Array(length)
+    const out = new Uint8Array(
+      Math.max(0, Math.min(length, this.limit - this.pos)),
+    )
     const n = await this.readInto(out)
-    return n < length ? out.slice(0, n) : out
+    return n < out.length ? out.slice(0, n) : out
   }
 
   /** Stop reading; cancels the download and the inflation. */

@@ -387,6 +387,148 @@ test('a superseded document drops the meshes it added late', async () => {
   }
 })
 
+// A stream dropped by a newer load must not install its coarse floor over the
+// newer scene's, nor stay registered.
+test('a superseded loadChunkedVolume comes back disposed', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  /** A source of values from..from+15 whose reads wait for `open`. */
+  const held = (from: number) => {
+    let open: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      open = r
+    })
+    let reads = 0
+    return {
+      open,
+      reading: () => until(() => reads > 0),
+      source: {
+        ...chunkedSource(),
+        async fetchChunk({ texDims }: { texDims: number[] }) {
+          reads++
+          await gate
+          const n = texDims[0] * texDims[1] * texDims[2]
+          return Uint8Array.from({ length: n }, (_, i) => from + (i % 16))
+        },
+      },
+    }
+  }
+  // A source switch: both floors in flight, the newer one released first.
+  const old = held(7)
+  const stale = nv.loadChunkedVolume(old.source, { name: 'old' })
+  await old.reading()
+  await nv.loadVolumes([])
+  const fresh = held(42)
+  const current = nv.loadChunkedVolume(fresh.source, { name: 'new' })
+  await fresh.reading()
+  fresh.open()
+  old.open()
+  await Promise.all([stale, current])
+  expect([
+    nv.volumes.map((v) => v.name),
+    nv._baseCoarseFloor?.img?.[0],
+    nv._chunkedVolumeCount,
+  ]).toEqual([['new'], 42, 1])
+})
+
+// A newer load of the same kind wins whichever finishes first; volumes and
+// meshes load independently; a document replaces both.
+test('loads keep the newest of each kind, in call order', async () => {
+  const root = devImagePath()
+  // Waits on HTTP round trips, so by time rather than by ticks.
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 1000 && !ok(); i++) await Bun.sleep(2)
+    if (!ok()) throw new Error('timed out')
+  }
+  const hits = new Map<string, number>()
+  const gates = new Map<string, Promise<void>>()
+  /** Holds requests for `path` until the returned function runs. */
+  const hold = (path: string) => {
+    let release = () => {}
+    gates.set(
+      path,
+      new Promise<void>((r) => {
+        release = r
+      }),
+    )
+    const arrived = hits.get(path) ?? 0
+    return {
+      reached: () => until(() => (hits.get(path) ?? 0) > arrived),
+      release: () => {
+        gates.delete(path)
+        release()
+      },
+    }
+  }
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      hits.set(path, (hits.get(path) ?? 0) + 1)
+      await gates.get(path)
+      return new Response(Bun.file(root + path))
+    },
+  })
+  try {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const url = (path: string) => new URL(path, server.url).href
+    const scene = () => [nv.volumes.map((v) => v.name), nv.meshes.length]
+    const [a, b, hippo] = ['i16', 'RAS', 'hippo'].map(
+      (f) => `/volumes/${f}.nii.gz`,
+    )
+    const mesh = '/meshes/CIT168.mz3'
+    // A slow image clicked first loses to the one clicked after it.
+    let heldA = hold(a)
+    const late = nv.loadImage(url(a))
+    await heldA.reached()
+    await nv.loadImage(url(b))
+    heldA.release()
+    await late
+    expect(scene()).toEqual([[url(b)], 0])
+    // A volume and a mesh in flight together: a newer volume supersedes its
+    // kind only.
+    const held = [hold(hippo), hold(mesh)]
+    const stale = Promise.all([
+      nv.loadVolumes([{ url: url(hippo) }]),
+      nv.loadMeshes([{ url: url(mesh) }]),
+    ])
+    await Promise.all(held.map((h) => h.reached()))
+    await nv.loadVolumes([{ url: url(b) }])
+    for (const h of held) h.release()
+    await stale
+    expect(scene()).toEqual([[url(b)], 1])
+    // A document replaces a load still on its way.
+    heldA = hold(a)
+    const pending = nv.loadImage(url(a))
+    await heldA.reached()
+    const empty = new NiiVue({ backend: 'webgl2' }).serializeDocument()
+    await nv.loadDocument(documentFile(empty))
+    heldA.release()
+    await pending
+    expect(scene()).toEqual([[], 0])
+    // A load queued behind the thumbnail still loses to a newer click.
+    nv.isThumbnailVisible = true
+    await nv.loadVolumes([{ url: url(b) }])
+    heldA = hold(a)
+    const clicked = nv.loadImage(url(a))
+    await heldA.reached()
+    nv.isThumbnailVisible = false
+    heldA.release()
+    await clicked
+    await Bun.sleep(50)
+    expect(scene()).toEqual([[url(a)], 0])
+    // A dropped batch of files ends once another load supersedes it.
+    const file = async (path: string) =>
+      new File([await Bun.file(root + path).arrayBuffer()], path.slice(9))
+    const batch = nv.loadFiles([await file(a), await file(hippo)])
+    await nv.loadVolumes([{ url: url(b) }])
+    await batch
+    expect(scene()).toEqual([[url(b)], 0])
+  } finally {
+    server.stop(true)
+  }
+})
+
 test('credential params are matched by word and stripped from saved URLs; keyframe and design are kept', async () => {
   const { savedDescriptor, isCredentialParam } = await import(
     '@/documentSources'

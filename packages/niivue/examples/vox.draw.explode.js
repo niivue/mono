@@ -1,5 +1,5 @@
 import NiiVue from '../src/index.ts'
-import { applyChunkExplode, tileVolumeGrid } from './chunkExplodeControls.js'
+import { applyChunkExplode } from './chunkExplodeControls.js'
 import { backendFromUrl, bindLocation, isWebKit } from './displayControls.js'
 
 const backend = document.getElementById('backend')
@@ -37,7 +37,10 @@ const wandTol = document.getElementById('wandTol')
 /** @type {[number, number, number]} */
 const GRID = [3, 3, 3]
 
-const ensureTiled = () => tileVolumeGrid(nv1, GRID)
+// Retiles the loaded volume; a no-op until one loads.
+const ensureTiled = async () => {
+  if (nv1.volumes[0]) await nv1.setVolumeChunkGrid(0, GRID)
+}
 
 function applyExplode() {
   applyChunkExplode(nv1, explode, explodeVal)

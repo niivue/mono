@@ -1,5 +1,5 @@
 import NiiVue, { extractChunkBlock } from '../src/index.ts'
-import { applyChunkExplode, tileVolumeGrid } from './chunkExplodeControls.js'
+import { applyChunkExplode } from './chunkExplodeControls.js'
 import { backendFromUrl, isWebKit } from './displayControls.js'
 
 const backend = document.getElementById('backend')
@@ -93,7 +93,7 @@ const isExploded = () => explodeScale() > 1.001
 
 async function ensureTiled() {
   const n = parseInt(grid.value, 10)
-  await tileVolumeGrid(nv1, [n, n, n])
+  if (nv1.volumes[0]) await nv1.setVolumeChunkGrid(0, [n, n, n])
 }
 
 function applyExplode() {

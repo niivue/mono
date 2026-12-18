@@ -634,6 +634,15 @@ and its volumes alive."""
         self.send({"cmd": "addImage", "args": _make_args(path_or_file, options)})
 
     def add_mesh(self, mesh: Any) -> None:
+        """Add a mesh.
+
+        A mesh load, document or destroy called after this, and
+        finished first, drops it.
+
+        Parameters
+        ----------
+        mesh : NVMesh | MeshFromUrlOptions
+        """
         self.send({"cmd": "addMesh", "args": _make_args(mesh)})
 
     def add_mesh_layer(self, mesh_index: Any, layer_opts: Any) -> None:
@@ -675,6 +684,15 @@ and its volumes alive."""
         self.send({"cmd": "addSignal", "args": _make_args(signal)})
 
     def add_volume(self, volume: Any) -> None:
+        """Add a volume.
+
+        A volume load, document or destroy called after this, and
+        finished first, drops it.
+
+        Parameters
+        ----------
+        volume : NVImage | ImageFromUrlOptions
+        """
         self.send({"cmd": "addVolume", "args": _make_args(volume)})
 
     async def animate_to(self, target: Any, options: Any = _UNSET) -> Any:
@@ -1377,6 +1395,9 @@ and its volumes alive."""
         {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
         resident show coarse detail instead of the scene background.
 
+        A load, document, removal or destroy that drops the volume before init
+        completes resolves this with a disposed handle.
+
         Parameters
         ----------
         source : ChunkedVolumeSource
@@ -1482,6 +1503,15 @@ and its volumes alive."""
         self.send({"cmd": "loadMatcap", "args": _make_args(matcap_name)})
 
     def load_meshes(self, meshes: Any) -> None:
+        """Replace the meshes.
+
+        A newer mesh load wins even if this one finishes
+        later; volume and signal loads are independent.
+
+        Parameters
+        ----------
+        meshes : MeshFromUrlOptions | MeshFromUrlOptions[]
+        """
         self.send({"cmd": "loadMeshes", "args": _make_args(meshes)})
 
     def load_signals(self, signals: Any) -> None:
@@ -1508,6 +1538,15 @@ and its volumes alive."""
         return await self._request("loadSlideSampleAt", _make_args(x, y))
 
     def load_volumes(self, volumes: Any) -> None:
+        """Replace the volumes.
+
+        A newer volume load wins even if this one finishes
+        later; mesh and signal loads are independent.
+
+        Parameters
+        ----------
+        volumes : NVImage | ImageFromUrlOptions | (NVImage | ImageFromUrlOptions)[]
+        """
         self.send({"cmd": "loadVolumes", "args": _make_args(volumes)})
 
     async def lod_compensation(self) -> Any:

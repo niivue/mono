@@ -4439,7 +4439,6 @@ export default class NiiVue extends EventTarget {
     signals: SignalFromUrlOptions | SignalFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(signals)) signals = [signals]
-    this._documentLoad?.abort() // a document landing later would drop these
     const scene = this._loadSeq.scene
     const loaded = await Promise.all(signals.map((s) => NVSignal.loadSignal(s)))
     if (scene !== this._loadSeq.scene) return this // a document replaced it
@@ -9439,6 +9438,8 @@ export default class NiiVue extends EventTarget {
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
     this._supersedeScene()
+    // Signals added while this document loads join it; earlier ones it replaces.
+    const signalsAtStart = new Set(this.model.signals)
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {
@@ -9519,6 +9520,8 @@ export default class NiiVue extends EventTarget {
       doc,
       options?.fill ?? this._settingsFillPolicy,
     )
+    const lateSignals = signalsBefore.filter((s) => !signalsAtStart.has(s))
+    for (const s of lateSignals) this.model.addSignal(s)
     // Checked once resolved, so a filled default counts too; after the clear,
     // so it must not throw. Older documents saved 'gray'. One may embed a
     // 'Draw', which keeps that name for its volumes while the drawing shows
@@ -9531,6 +9534,7 @@ export default class NiiVue extends EventTarget {
       this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }
     for (let i = 0; i < signalsBefore.length; i++) {
+      if (lateSignals.includes(signalsBefore[i])) continue
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
     }
     this.emit('annotationChanged', {

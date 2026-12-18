@@ -5,7 +5,12 @@ import NiiVue, {
   NiiDataType,
   type VolumeFrameSource,
 } from '@/index'
-import { captureWarnings, devImagePath, documentFile } from '@/testing/headless'
+import {
+  captureWarnings,
+  devImagePath,
+  devImageUrl,
+  documentFile,
+} from '@/testing/headless'
 import { channelVolumeFile } from '@/volume/channelVolumeFile'
 
 // VOL-02: lazy-time document restore through the host's resolveSource.
@@ -348,6 +353,25 @@ test('loadVolumes supersedes a document still restoring', async () => {
   ;(release as unknown as () => void)()
   await until(() => disposed > 0)
   expect(nv.volumes.map((v) => v.name)).toEqual(['plain.nii'])
+})
+
+test('a signal loaded while a document restores joins it', async () => {
+  const streamed = await savedStreamed()
+  let release: (() => void) | null = null
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const restoring = nv.loadDocument(documentFile(streamed), {
+    resolveSource: async () => {
+      await new Promise<void>((r) => {
+        release = r
+      })
+      return chunkedSource({ revision: 'r1' })
+    },
+  })
+  await until(() => release !== null)
+  await nv.loadSignals({ url: devImageUrl('signals/cardiac.tsv.gz') })
+  ;(release as unknown as () => void)()
+  await restoring
+  expect([nv.volumes.length, nv.signals.length]).toEqual([1, 1])
 })
 
 test('a superseded document drops the meshes it added late', async () => {

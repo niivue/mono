@@ -4932,6 +4932,8 @@ export default class NiiVue extends EventTarget {
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
+    // A document that landed during the sniff above keeps its meshes and
+    // signals: as if it loaded first, this load then replaces only volumes.
     if (replace && scene === this._loadSeq.scene) this._documentLoad?.abort()
     await (replace
       ? this._replaceVolumes([volOpts], ticket)

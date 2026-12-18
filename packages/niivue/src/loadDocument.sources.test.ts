@@ -408,6 +408,50 @@ test('a signal loaded while a document loads joins it, keeping its id', async ()
   }
 })
 
+test('a volume loadImage cancels a pending document whole', async () => {
+  const src = new NiiVue({ backend: 'webgl2' })
+  await src.loadSignals({ url: devImageUrl('signals/cardiac.tsv.gz') })
+  const doc = documentFile(src.serializeDocument())
+  const image = await Bun.file(
+    new URL(devImageUrl('volumes/RAS.nii.gz')).pathname,
+  ).arrayBuffer()
+  const held = new Map<string, () => void>()
+  const gates = new Map<string, Promise<void>>()
+  for (const path of ['/scene.nvd', '/RAS.nii.gz'])
+    gates.set(path, new Promise<void>((r) => held.set(path, r)))
+  const reached = new Set<string>()
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      reached.add(path)
+      await gates.get(path)
+      return new Response(path === '/scene.nvd' ? doc : image)
+    },
+  })
+  const until = async (path: string) => {
+    for (let i = 0; i < 1000 && !reached.has(path); i++) await Bun.sleep(2) // HTTP time
+  }
+  try {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const loading = nv.loadDocument(new URL('/scene.nvd', server.url).href)
+    await until('/scene.nvd')
+    // The document lands while the .nii header is still being read.
+    const imageUrl = new URL('/RAS.nii.gz', server.url).href
+    const imaging = nv.loadImage(imageUrl)
+    await until('/RAS.nii.gz')
+    held.get('/scene.nvd')?.()
+    await loading
+    held.get('/RAS.nii.gz')?.()
+    await imaging
+    expect(nv.volumes.map((v) => v.name)).toEqual([imageUrl])
+    expect(nv.signals).toHaveLength(0)
+  } finally {
+    server.stop(true)
+  }
+})
+
 test('a superseded document drops the meshes it added late', async () => {
   const root = devImagePath()
   let open: () => void = () => {}

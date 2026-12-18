@@ -4808,8 +4808,7 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    // The kind is known only after dispatch, which claims it; only a volume
-    // aborts a pending document (a signal joins it).
+    // The kind is known only after dispatch, which claims it.
     this._sceneSeq++
     await this._dispatchImage(pathOrFile, options, true)
   }
@@ -4896,7 +4895,11 @@ export default class NiiVue extends EventTarget {
       (e) => !volumeExts.includes(e) && !meshExts.includes(e),
     )
 
-    if (asSignal === true || signalOnly.includes(ext)) {
+    const knownSignal = asSignal === true || signalOnly.includes(ext)
+    // A pending document applies whole or not at all: anything but a known
+    // signal (a .nii is known only after its header read) cancels it now.
+    if (replace && !knownSignal) this._documentLoad?.abort()
+    if (knownSignal) {
       await this.loadSignals([{ url: pathOrFile, sidecar }])
       return
     }
@@ -4932,9 +4935,6 @@ export default class NiiVue extends EventTarget {
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
-    // A document that landed during the sniff above keeps its meshes and
-    // signals: as if it loaded first, this load then replaces only volumes.
-    if (replace && scene === this._loadSeq.scene) this._documentLoad?.abort()
     await (replace
       ? this._replaceVolumes([volOpts], ticket)
       : this._addVolume(volOpts, ticket))

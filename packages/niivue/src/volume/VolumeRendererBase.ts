@@ -354,21 +354,16 @@ export abstract class VolumeRendererBase<
     const cacheKey = volumeCacheKey(vol)
 
     if (forcedPlan || oversized) {
-      // A non-cached single volume owns its gradient; the chunked aliases replace it.
-      if (
-        !this._activeChunked &&
-        this.volumeGradientTexture &&
-        !this._isCurrentVolumeCacheOwned()
-      ) {
-        this._deleteTexture(ctx, this.volumeGradientTexture)
-        this.volumeGradientTexture = null
-      }
+      this._releaseSingleGradient(ctx)
       const chunkedEntry = await this._ensureChunkedVolumeEntry(
         ctx,
         vol,
         this._chunkResidencyBytes,
         buildModulationParams(vol, vol, allVolumes),
       )
+      // An overlapping single-volume update (or a matcap rebuild) may have
+      // built one during the upload.
+      this._releaseSingleGradient(ctx)
       this._activeChunked = chunkedEntry
       this._cubicVolumeSafe = !vol.colormapLabel
       this._activeDims = [rasDims[0], rasDims[1], rasDims[2]]
@@ -479,6 +474,18 @@ export abstract class VolumeRendererBase<
     }
 
     await this._ensureMatcap(ctx, matcap)
+  }
+
+  /** A non-cached single volume owns its gradient; the chunked aliases replace it. */
+  private _releaseSingleGradient(ctx: TCtx): void {
+    if (
+      !this._activeChunked &&
+      this.volumeGradientTexture &&
+      !this._isCurrentVolumeCacheOwned()
+    ) {
+      this._deleteTexture(ctx, this.volumeGradientTexture)
+      this.volumeGradientTexture = null
+    }
   }
 
   protected async _ensureChunkedVolumeEntry(

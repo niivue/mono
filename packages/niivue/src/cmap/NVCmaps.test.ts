@@ -20,7 +20,9 @@ import {
   makeLabelLut,
   makeLut,
   resolveDefaultWindow,
+  restoreColormaps,
   shownLabelLut,
+  snapshotColormaps,
   withColormapWindow,
 } from './NVCmaps'
 
@@ -302,6 +304,20 @@ describe('colormapKey', () => {
     const other = colormapKey('keyTestC')
     addColormap('keyTestD', red)
     expect(colormapKey('keyTestC')).toBe(other)
+  })
+
+  test('restoresWhatASnapshotSaw', () => {
+    // A cancelled document puts back the colormaps it replaced or added.
+    addColormap('keyTestE', red)
+    const key = colormapKey('keyTestE')
+    const saved = snapshotColormaps(['keyTestE', 'keyTestF'])
+    addColormap('keyTestE', green)
+    addColormap('keyTestF', green)
+    restoreColormaps(saved)
+    expect(colormapKey('keyTestE')).toBe(key)
+    expect(lookupColorMap('keyTestE')?.R).toEqual(red.R)
+    expect(lookupColorMap('keyTestF')).toBeNull()
+    expect(Object.keys(customColormaps())).not.toContain('KeyTestF')
   })
 })
 

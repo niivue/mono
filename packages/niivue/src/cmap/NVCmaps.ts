@@ -458,8 +458,38 @@ export function addColormap(
   const entry = colormapEntry(name, cmap)
   const canonical = canonicalName(name)
   buildLutIndex().set(canonical, entry)
-  _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
+  _revisions.set(canonical, ++_revisionClock)
   return canonical
+}
+
+/** Registry entries {@link restoreColormaps} puts back. */
+export type ColormapSnapshot = [
+  string,
+  LutDef | undefined,
+  number | undefined,
+][]
+
+/** The registry entries of `names`, to undo registering them. */
+export function snapshotColormaps(names: string[]): ColormapSnapshot {
+  const map = buildLutIndex()
+  return names.map((name) => {
+    const canonical = canonicalName(name)
+    return [canonical, map.get(canonical), _revisions.get(canonical)]
+  })
+}
+
+/**
+ * Put back {@link snapshotColormaps} entries. A revision names one
+ * registration, so caches keyed on a restored one hold its colors.
+ */
+export function restoreColormaps(saved: ColormapSnapshot): void {
+  const map = buildLutIndex()
+  for (const [name, def, revision] of saved) {
+    if (def) map.set(name, def)
+    else map.delete(name)
+    if (revision === undefined) _revisions.delete(name)
+    else _revisions.set(name, revision)
+  }
 }
 
 /** `addColormap`'s checks and stored entry, without registering it. */
@@ -529,6 +559,8 @@ export function colormapEntry(
 
 // How many times each canonical name has been (re)registered by addColormap.
 const _revisions = new Map<string, number>()
+// Shared by every name, so a revision is never reused (see restoreColormaps).
+let _revisionClock = 0
 
 /**
  * A cache key for the colormap a name currently resolves to: the name plus how

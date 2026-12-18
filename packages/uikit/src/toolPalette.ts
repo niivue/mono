@@ -687,24 +687,74 @@ function buildTool(
       lines.push(buildLine(cx - dx, cy - dy, cx + dx, cy + dy, 2 * u, ink))
     }
   } else if (look === 'bucket') {
-    // A pail under a peaked handle, brimming with ink that drips down its side.
-    const rim = top + 12 * u
-    barrel(rim, style.barrel, 3 * u)
-    band(rim, ink)
+    // A pail under a wire handle, tipped to the right, pouring a stream of ink.
+    const [bx, by] = [cx - 9 * u, top + 36 * u]
+    const [mx, my] = [cx + 3 * u, top + 14 * u]
+    const len = Math.hypot(mx - bx, my - by)
+    const [ax, ay] = [(mx - bx) / len, (my - by) / len]
+    const [px, py] = [-ay, ax]
+    const r = 13 * u
+    const at = (a: number): [number, number] => [
+      mx + r * (Math.cos(a) * px + Math.sin(a) * ax),
+      my + r * (Math.cos(a) * py + Math.sin(a) * ay),
+    ]
+    for (let k = 0; k < 12; k++) {
+      const [a0, a1] = [(k * Math.PI) / 12, ((k + 1) * Math.PI) / 12]
+      lines.push(buildLine(...at(a0), ...at(a1), 2 * u, style.barrelEdge))
+    }
+    // The tapered body: strokes across the axis, widening from base to mouth.
+    const steps = 12
+    for (const [grow, color] of [
+      [style.borderWidth, style.barrelEdge],
+      [0, style.barrel],
+    ] as const) {
+      for (let k = 0; k < steps; k++) {
+        const f = (k + 0.5) / steps
+        const h = (8 + 4 * f) * u + grow
+        const [sx, sy] = [bx + (mx - bx) * f, by + (my - by) * f]
+        lines.push(
+          buildLine(
+            sx - px * h,
+            sy - py * h,
+            sx + px * h,
+            sy + py * h,
+            len / steps + 0.5 + grow,
+            color,
+          ),
+        )
+      }
+    }
+    const half = 12 * u
+    const [lx, ly] = [mx + px * half, my + py * half]
+    lines.push(
+      buildLine(
+        mx - px * (half + u),
+        my - py * (half + u),
+        lx + px * u,
+        ly + py * u,
+        4 * u,
+        ink,
+      ),
+    )
+    // The stream arcs out of the lip and falls.
+    const n = 8
+    const drop = foot - ly - 2 * u
+    let [qx, qy] = [lx, ly]
+    for (let k = 1; k <= n; k++) {
+      const f = k / n
+      const [nx, ny] = [lx + 5 * u * Math.sqrt(f), ly + drop * f]
+      lines.push(buildLine(qx, qy, nx, ny, (4 - f) * u, ink))
+      ;[qx, qy] = [nx, ny]
+    }
     rects.push(
       buildRect({
-        x: cx + 3 * u,
-        y: rim,
-        width: 4 * u,
-        height: 10 * u,
+        x: qx - 7 * u,
+        y: foot - 4 * u,
+        width: 13 * u,
+        height: 4 * u,
         radius: 2 * u,
         fill: ink,
       }),
-    )
-    const t = 1.5 * u
-    lines.push(
-      buildLine(cx - w / 2 + t, rim, cx, top + 2 * u, t, style.barrelEdge),
-      buildLine(cx, top + 2 * u, cx + w / 2 - t, rim, t, style.barrelEdge),
     )
   } else {
     // Eraser: a soft block, rounded at the end that erases.

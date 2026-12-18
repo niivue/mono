@@ -354,6 +354,15 @@ export abstract class VolumeRendererBase<
     const cacheKey = volumeCacheKey(vol)
 
     if (forcedPlan || oversized) {
+      // A non-cached single volume owns its gradient; the chunked aliases replace it.
+      if (
+        !this._activeChunked &&
+        this.volumeGradientTexture &&
+        !this._isCurrentVolumeCacheOwned()
+      ) {
+        this._deleteTexture(ctx, this.volumeGradientTexture)
+        this.volumeGradientTexture = null
+      }
       const chunkedEntry = await this._ensureChunkedVolumeEntry(
         ctx,
         vol,

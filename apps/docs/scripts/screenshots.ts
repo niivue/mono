@@ -140,6 +140,23 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     const r = await canvasBox(page)
     return { x: r.x + r.width - 600, y: r.y, width: 600, height: 450 }
   },
+  // Electrode grids on a CT skull: low gradient opacity plus silhouette keep
+  // both bright; frame the head.
+  'vox-gradopacity': async (page) => {
+    await page.waitForFunction('window.nv1')
+    await page.selectOption('#volumeSelect', 'ct_electrodes')
+    await page.waitForFunction(
+      "nv1.volumes[0]?.name.includes('CT_Electrodes')",
+      null,
+      { timeout: LOAD_TIMEOUT_MS },
+    )
+    await page.locator('#opacitySlider').fill('30')
+    await page.locator('#silhouetteSlider').fill('50')
+    await page.locator('#gradSlider').fill('90')
+    await page.uncheck('#clipCheck')
+    const r = await canvasBox(page)
+    return { x: r.x + r.width / 2 - 320, y: r.y + 95, width: 640, height: 480 }
+  },
   // A short renderer-only run; it ends on the opaque brain mesh.
   benchmark: async (page) => {
     await page.fill('#frameCount', '30')

@@ -1,3 +1,15 @@
+## 1.0.0-rc.303 (2026-12-18)
+
+### Fixes
+
+- **niivue:** merge the gradient opacity demos and polish their gallery card ([#1003](https://github.com/niivue/mono/pull/1003))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.302 (2026-12-18)
 
 ### Fixes

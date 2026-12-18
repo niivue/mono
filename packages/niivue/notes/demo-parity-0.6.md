@@ -25,7 +25,7 @@ Status:
 | test_images | Partial | vox.basic, docs:loading | NRRD, FIB and CACTUS samples not shown |
 | complex | Ported | vox.basic | real part, as 0.6 |
 | fixedsize | No demo | | Fixed-size canvas |
-| afni | Partial | vox.modulate.afni | HEAD/BRIK loads; 4D AFNI with graph not shown |
+| afni | Partial | vox.modulate (Format: AFNI) | HEAD/BRIK loads; 4D AFNI with graph not shown |
 | dsistudio | No demo | | `.fib` loads (FA plus V1 from `index0`) |
 | shear | Ported | vox.alignment | |
 | worldspace | Ported | vox.alignment | `sliceAlignment` |
@@ -69,8 +69,8 @@ Status:
 | 0.6 demo | Status | 1.0 counterpart | Notes |
 |---|---|---|---|
 | modulate | Ported | vox.modulate | |
-| modulateAfni | Ported | vox.modulate.afni | |
-| modulateAfniDTI | Ported | vox.modulate.afni | |
+| modulateAfni | Ported | vox.modulate (Format: AFNI) | |
+| modulateAfniDTI | Ported | vox.modulate (Format: AFNI) | |
 | modulateScalar | Ported | vox.modulate.scalar | |
 | modulateDSI | No demo | | `.fib` V1 reaches `volume.v1`, the modulation path |
 | modulateTrix | No demo | | `fa.mif` and 3-frame `v1.mif` load; same V1 path as vox.modulate |
@@ -140,7 +140,7 @@ Status:
 |---|---|---|---|
 | tracts | Ported | tract, docs:tracts | |
 | tracts2 | Ported | tract.trk | |
-| tracts.dsi | Ported | tract.dsi | |
+| tracts.dsi | Ported | tract (File: TR_S_R.tt.gz) | |
 | tracts.mrtrix | Ported | tract.tsf | |
 | tracts.atlas | Ported | tract.groups | |
 | tracts.dpg | Ported | tract.groups | |
@@ -189,4 +189,4 @@ Status:
 
 ## 1.0 demos with no 0.6 counterpart
 
-cinematic, rendermode, vox.interp, vox.blobgrad, vox.draw.explode, vox.block.pick, vox.tiled, vox.worker, vox.window, vox.reorder, vox.events, vox.gestures, vox.ct, vox.tissues, vox.thumbnail, transform, annotations, animate, live.data, legend, document.copy, freesurfer.crosscut.oblique, tract.oblique, allen.ccf, allen.imsc, ome.tiff, slide3d, svs, mrsi, physio, physio.bold, perf.min, perf.interaction, benchmark, vox.min.webgpu, vox.min.webgl2; apps: dandi-demo, demo-ext-tile, demo-uikit, iiif-volumetric-demo, demo-mcp, demo-nv-web-component.
+cinematic, rendermode, vox.interp, vox.blobgrad, vox.draw.explode, vox.block.pick, vox.worker, vox.window, vox.reorder, vox.events, vox.gestures, vox.ct, vox.tissues, vox.thumbnail, transform, annotations, animate, live.data, legend, document.copy, freesurfer.crosscut.oblique, tract.oblique, allen.ccf, allen.imsc, ome.tiff, slide3d, svs, mrsi, physio.bold, perf.interaction, benchmark, vox.min.webgpu, vox.min.webgl2; apps: dandi-demo, demo-ext-tile, demo-uikit, iiif-volumetric-demo, demo-mcp, demo-nv-web-component.

@@ -21,6 +21,14 @@
         <option>tract.SLF1_R.tck</option>
         <option>dpsv.trx</option>
         <option>colby.trx</option>
+        <option value="TR_S_R.tt.gz">TR_S_R.tt.gz (DSI-Studio)</option>
+      </select>
+      &nbsp;
+      <label for="fiberColor">Color</label>
+      <select id="fiberColor">
+        <option value="" selected>Local direction</option>
+        <option value="global">Global direction</option>
+        <option value="fixed">Fixed</option>
       </select>
       &nbsp;
       <label for="radius">Radius</label>
@@ -35,7 +43,9 @@
       <label for="shaderSelect">Shader</label>
       <select id="shaderSelect"></select>
       &nbsp;
-
+      <label for="xrayCheck">XRay</label>
+      <input type="checkbox" id="xrayCheck"/>
+      &nbsp;
       <label for="webgpuCheck">WebGPU</label>
       <input type="checkbox" id="webgpuCheck"/>
     </header>

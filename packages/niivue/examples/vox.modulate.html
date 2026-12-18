@@ -4,13 +4,18 @@
     <meta charset="utf-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-    <title>Modulation</title>
+    <title>NiiVue - DTI Modulation</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/niivue.css" />
   </head>
   <body>
     <header>
-      <label for="mode">Display:</label>
+      <label for="formatSelect">Format</label>
+      <select id="formatSelect">
+        <option value="fsl" selected>FSL (NIfTI)</option>
+        <option value="afni">AFNI (HEAD/BRIK)</option>
+      </select>
+      <label for="mode">&nbsp; Display:</label>
       <select id="mode">
         <option>FA</option>
         <option>V1</option>

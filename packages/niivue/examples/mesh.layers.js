@@ -144,3 +144,12 @@ nv1.sliceType = 4
 updateThresholds()
 // Disabled in the HTML until the first statistics layer is on the mesh.
 statSelect.disabled = false
+document.getElementById('aboutBtn').onclick = () => {
+  window.alert(
+    'A left-hemisphere surface (ICBM152) with a curvature layer and a ' +
+      'statistical layer on top. A NIfTI statistic whose voxels are not one per ' +
+      'vertex is sampled at each vertex. The sliders set the positive and ' +
+      'negative thresholds and ranges; the alpha mode sets how values below ' +
+      'threshold fade.',
+  )
+}

@@ -66,9 +66,15 @@ main {
   position: relative;
   overflow: hidden;
 }
+/* The status bar: one line, clipped rather than wrapped, and a line high even
+   when empty, so messages never resize the canvas. */
 footer {
   margin: 0;
   padding: 8px 12px;
+  min-height: 1lh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--nv-text);
   background: var(--nv-surface);
   border-top: 1px solid var(--nv-bar-border);
@@ -297,10 +303,9 @@ a {
   justify-content: space-between;
   gap: 12px;
 }
-/* One line per child, clipped not wrapped, so the footer keeps its height. */
-.nv-footer-line > * {
+/* A parent's ellipsis cannot clip flex items: each clips its own text. */
+.nv-footer-split > * {
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }

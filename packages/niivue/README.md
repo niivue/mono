@@ -315,10 +315,10 @@ nv.setSignal(0, { annotations: [/* replace the full set */] })
 
 See `examples/svs.html` (spectroscopy, with NAA/Cr/Cho annotations and a scene
 selector pairing the spectrum with the participant's T2w and an outline-shaded
-"voxel" marker at the sampling location), `examples/physio.html` (physio), and
-`examples/physio.bold.html` (a task-fMRI run with per-trace fMRI/respiratory/
-cardiac toggles, on-graph pan/zoom, and a volume+physio association graph) for
-interactive demos.
+"voxel" marker at the sampling location), and
+`examples/physio.bold.html` (cardiac and respiratory traces alone, or with
+their task-fMRI run: per-trace toggles, on-graph pan/zoom, and a volume+physio
+association graph) for interactive demos.
 
 #### Spatial spectroscopic imaging (MRSI/CSI)
 

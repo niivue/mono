@@ -2,32 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-    <title>Minimal Perf Marks</title>
-    <link rel="icon" href="data:,">
-    <!-- Intentionally NOT loading /niivue.css — its global rules
-         (`body { position: absolute }`, `div { display: table-row }`,
-         `canvas { position: absolute; width: 100%; height: 100% }`)
-         escape every container and break block layouts on this page. -->
-    <style>
-      #canvas-container canvas {
-        display: block;
-        width: 100%;
-        height: 320px;
-      }
-    </style>
+    <title>Interaction Perf Metrics</title>
+    <!-- Retired: perf.interaction.html reports the same CPU and submit split. -->
+    <script>
+      location.replace(`perf.interaction.html${location.search}${location.hash}`)
+    </script>
+    <meta http-equiv="refresh" content="0; url=perf.interaction.html" />
   </head>
-  <body>
-    <header>
-      <button type="button" id="runBtn">Measure 100 frames</button>
-      &nbsp;
-      <span id="statusEl">Ready.</span>
-    </header>
-    <main id="canvas-container">
-      <canvas id="gl1"></canvas>
-    </main>
-    <pre id="out" style="padding:8px;font-family:ui-monospace,monospace;font-size:12px"></pre>
-    <script type="module" src="perf.min.js"></script>
-  </body>
 </html>

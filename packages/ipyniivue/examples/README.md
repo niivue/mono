@@ -11,7 +11,7 @@ The remaining notebooks are first-pass ports of selected
 | `02_vox_basic.ipynb` | `vox.basic.html` | Volume, colormap, orientation, and slice controls |
 | `04_mesh_basic.ipynb` | `mesh.basic.html` | Mesh and shader selection |
 | `05_mesh_layers.ipynb` | `mesh.layers.html` | Cortical mesh with curvature and statistical layers |
-| `06_tract_dsi.ipynb` | `tract.dsi.html` | TinyTrack tractography controls |
+| `06_tract_dsi.ipynb` | `tract.html` (DSI-Studio file) | TinyTrack tractography controls |
 | `07_connectome.ipynb` | `connectome.html` | Dense/sparse connectome controls |
 | `08_clip_planes.ipynb` | `vox.clip.html` | Clip-plane count, cutaway, and color controls |
 | `10_vox_4d.ipynb` | `vox.4d.html` | 4D frame, graph, calibration, colorbar, and pixel-ratio controls |

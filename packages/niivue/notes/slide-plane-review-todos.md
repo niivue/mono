@@ -375,7 +375,7 @@ exception, `vox.min.webgpu.html`, correctly refuses to run when the harness remo
 `navigator.gpu`). Hand-exercised in a real browser: `vox.draw.explode` (2D pen, 3D
 block pen, Alt+right-drag rotates without painting, vector draw, SVG export, undo)
 on WebGL2 and WebGPU; `slide3d` vector SVG export (stroke colour survives
-`safeCssColor`); `vox.draw`, `vox.tiled`, `slides`, `vox.basic`.
+`safeCssColor`); `vox.draw`, `vox.tiled` (since retired), `slides`, `vox.basic`.
 
 Note (RESOLVED): `vox.draw.explode` looked broken for tens of seconds on WebGPU.
 The volume-load worker was failing `postMessage` on every load and falling back to

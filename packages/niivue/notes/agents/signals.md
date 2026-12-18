@@ -128,7 +128,7 @@ plus a "Show" scene selector — MRS only / MRI only / MRI + MRS / MRI + MRS + v
 — that pairs the spectrum with the participant's T2w and a one-node connectome
 "voxel" marker rendered with the outline shader at the MRS sampling location, and
 a "View" menu offering single slices / render / multiplanar) and
-`examples/physio.html` (cardiac / respiratory selector). Sample fixtures in
+`examples/physio.bold.html` (cardiac / respiratory traces, + fMRI on demand). Sample fixtures in
 `packages/dev-images/images/signals/`, served at `/signals/...`.
 
 (The 4D-volume-frame <-> physio-time alignment marker and association graph are

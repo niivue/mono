@@ -1,3 +1,18 @@
+## 1.0.0-rc.305 (2026-12-18)
+
+### Fixes
+
+- **niivue:** a volume loadImage cancels a pending document before it can apply ([a0437545a](https://github.com/niivue/mono/commit/a0437545a))
+- **niivue:** a signal loadImage joins a pending document; late signals keep their ids ([30d61452a](https://github.com/niivue/mono/commit/30d61452a))
+- **niivue:** keep a signal loaded during a document load instead of aborting the document ([37c92346f](https://github.com/niivue/mono/commit/37c92346f))
+- order overlapping loads and cap streamed reads ([3d3815def](https://github.com/niivue/mono/commit/3d3815def))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.304 (2026-12-18)
 
 ### Updated Dependencies

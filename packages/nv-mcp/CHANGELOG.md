@@ -1,3 +1,17 @@
+## 1.0.0-rc.306 (2026-12-18)
+
+### Fixes
+
+- order overlapping loads and cap streamed reads ([3d3815def](https://github.com/niivue/mono/commit/3d3815def))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.305
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.305 (2026-12-18)
 
 ### Updated Dependencies

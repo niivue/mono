@@ -1,3 +1,13 @@
+## 1.0.0-rc.306 (2026-12-18)
+
+### Fixes
+
+- **niivue:** fewer, consistent example pages with a one-line status bar ([db8a8d273](https://github.com/niivue/mono/commit/db8a8d273))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.305 (2026-12-18)
 
 ### Fixes

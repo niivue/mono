@@ -174,8 +174,9 @@ backend.onchange = async function () {
 nv1.sliceType = 4
 await bindVolumeSelect(volumeSelect, async (v) => {
   await nv1.loadVolumes([VOLUMES[v]])
-  // A new volume carries no chunkPlan: re-tile and re-apply the offset.
-  await applyGrid()
+  // A new volume carries no chunkPlan: re-tile and re-apply the offset. The
+  // volume is loaded by now, so a re-tile failure must not revert the menu.
+  await applyGrid().catch(console.error)
 })
 await nv1.loadMatcap(matcapSelect.value)
 applyGradControls()

@@ -56,6 +56,7 @@ export function mount({ nv, font, say }) {
     isErasing: nv.annotationIsErasing,
     isHandleGrab: nv.annotationIsHandleGrab,
     pressMode: nv.annotationPressMode,
+    drawIsEnabled: nv.drawIsEnabled,
   }
   // Shapes drawn over existing ones stay, with their undo history, as the user's
   // work; shapes drawn on an empty scene with no undo or redo steps are a
@@ -69,6 +70,8 @@ export function mount({ nv, font, say }) {
   const palette = new UIKitToolPaletteOverlay(font, { cssUnits: true })
   const setMode = (mode) => {
     const isTool = mode !== 'edit' && mode !== 'eraser'
+    // Voxel drawing (e.g. a document's Fill) takes the press before annotations.
+    nv.drawIsEnabled = false
     // Edit is NiiVue's handle grab with drawing off: a press on a handle drags it.
     nv.annotationIsEnabled = mode !== 'edit'
     nv.annotationIsErasing = mode === 'eraser'
@@ -180,6 +183,7 @@ export function mount({ nv, font, say }) {
     nv.annotationActiveLabel = initial.label
     nv.annotationStyle = initial.style
     nv.annotationBrushRadius = initial.brushRadius
+    nv.drawIsEnabled = initial.drawIsEnabled
     // Also clears the history: an undone scratch shape must not come back.
     if (isScratch) nv.clearAnnotations()
   }

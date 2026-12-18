@@ -13,13 +13,14 @@ import { capHeight, measureWidth, type RGBA } from './text/layout'
 import type { UIKitTextItem } from './textOverlay'
 
 /**
- * How a tool is drawn: a fine pen, a broad marker, a wand or an eraser standing
- * up from the tray, or a flat key showing a shape.
+ * How a tool is drawn: a fine pen, a broad marker, a wand, a paint bucket or an
+ * eraser standing up from the tray, or a flat key showing a shape.
  */
 export type ToolLook =
   | 'pen'
   | 'marker'
   | 'wand'
+  | 'bucket'
   | 'eraser'
   | 'freehand'
   | 'rectangle'
@@ -685,6 +686,78 @@ function buildTool(
       const dy = Math.sin(a) * (k % 2 ? r * 0.7 : r)
       lines.push(buildLine(cx - dx, cy - dy, cx + dx, cy + dy, 2 * u, ink))
     }
+  } else if (look === 'bucket') {
+    // A pail under a wire handle, tipped to the right, pouring a stream of ink.
+    const [bx, by] = [cx - 9 * u, top + 36 * u]
+    const [mx, my] = [cx + 3 * u, top + 14 * u]
+    const len = Math.hypot(mx - bx, my - by)
+    const [ax, ay] = [(mx - bx) / len, (my - by) / len]
+    const [px, py] = [-ay, ax]
+    const r = 13 * u
+    const at = (a: number): [number, number] => [
+      mx + r * (Math.cos(a) * px + Math.sin(a) * ax),
+      my + r * (Math.cos(a) * py + Math.sin(a) * ay),
+    ]
+    for (let k = 0; k < 12; k++) {
+      const [a0, a1] = [(k * Math.PI) / 12, ((k + 1) * Math.PI) / 12]
+      lines.push(buildLine(...at(a0), ...at(a1), 2 * u, style.barrelEdge))
+    }
+    // The tapered body: strokes across the axis, widening from base to mouth.
+    const steps = 12
+    for (const [grow, color] of [
+      [style.borderWidth, style.barrelEdge],
+      [0, style.barrel],
+    ] as const) {
+      for (let k = 0; k < steps; k++) {
+        const f = (k + 0.5) / steps
+        const h = (8 + 4 * f) * u + grow
+        const [sx, sy] = [bx + (mx - bx) * f, by + (my - by) * f]
+        lines.push(
+          buildLine(
+            sx - px * h,
+            sy - py * h,
+            sx + px * h,
+            sy + py * h,
+            // The edge stroke grows at both ends so the base gets a full border.
+            len / steps + 0.5 + 2 * grow,
+            color,
+          ),
+        )
+      }
+    }
+    const half = 12 * u
+    const [lx, ly] = [mx + px * half, my + py * half]
+    lines.push(
+      buildLine(
+        mx - px * (half + u),
+        my - py * (half + u),
+        lx + px * u,
+        ly + py * u,
+        4 * u,
+        ink,
+      ),
+    )
+    // The stream arcs out of the lip and falls.
+    const n = 8
+    const drop = foot - ly - 2 * u
+    let [qx, qy] = [lx, ly]
+    for (let k = 1; k <= n; k++) {
+      const f = k / n
+      const [nx, ny] = [lx + 3 * u * Math.sqrt(f), ly + drop * f]
+      lines.push(buildLine(qx, qy, nx, ny, (4 - f) * u, ink))
+      ;[qx, qy] = [nx, ny]
+    }
+    rects.push(
+      buildRect({
+        // Ends short of the slot's right edge, so it never reaches a neighbour.
+        x: qx - 7 * u,
+        y: foot - 4 * u,
+        width: 9 * u,
+        height: 4 * u,
+        radius: 2 * u,
+        fill: ink,
+      }),
+    )
   } else {
     // Eraser: a soft block, rounded at the end that erases.
     barrel(top, style.eraser, 8 * u)

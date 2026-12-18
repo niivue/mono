@@ -718,7 +718,8 @@ function buildTool(
             sy - py * h,
             sx + px * h,
             sy + py * h,
-            len / steps + 0.5 + grow,
+            // The edge stroke grows at both ends so the base gets a full border.
+            len / steps + 0.5 + 2 * grow,
             color,
           ),
         )
@@ -742,15 +743,16 @@ function buildTool(
     let [qx, qy] = [lx, ly]
     for (let k = 1; k <= n; k++) {
       const f = k / n
-      const [nx, ny] = [lx + 5 * u * Math.sqrt(f), ly + drop * f]
+      const [nx, ny] = [lx + 3 * u * Math.sqrt(f), ly + drop * f]
       lines.push(buildLine(qx, qy, nx, ny, (4 - f) * u, ink))
       ;[qx, qy] = [nx, ny]
     }
     rects.push(
       buildRect({
+        // Ends short of the slot's right edge, so it never reaches a neighbour.
         x: qx - 7 * u,
         y: foot - 4 * u,
-        width: 13 * u,
+        width: 9 * u,
         height: 4 * u,
         radius: 2 * u,
         fill: ink,

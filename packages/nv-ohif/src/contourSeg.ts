@@ -25,7 +25,6 @@ import type {
   OhifSegmentationService,
 } from './ohif-types'
 import {
-  apply,
   IN_PLANE,
   invertAffine,
   rasGrid,
@@ -1076,6 +1075,84 @@ function shapeVoxels(
 }
 
 /**
+ * Float32 mat4 inverse matching gl-matrix's mat4.invert(mat4.transpose(matRAS)),
+ * so plane grouping rounds half-voxel boundaries identically to forEachAnnotationVoxel.
+ */
+function f32Mm2Vox(matRAS: ArrayLike<number>): Float32Array | null {
+  const a = new Float32Array(16)
+  // Transpose row-major matRAS into column-major layout (gl-matrix convention).
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) a[c * 4 + r] = matRAS[r * 4 + c] as number
+  const a00 = a[0] as number
+  const a01 = a[1] as number
+  const a02 = a[2] as number
+  const a03 = a[3] as number
+  const a10 = a[4] as number
+  const a11 = a[5] as number
+  const a12 = a[6] as number
+  const a13 = a[7] as number
+  const a20 = a[8] as number
+  const a21 = a[9] as number
+  const a22 = a[10] as number
+  const a23 = a[11] as number
+  const a30 = a[12] as number
+  const a31 = a[13] as number
+  const a32 = a[14] as number
+  const a33 = a[15] as number
+  const b00 = a00 * a11 - a01 * a10
+  const b01 = a00 * a12 - a02 * a10
+  const b02 = a00 * a13 - a03 * a10
+  const b03 = a01 * a12 - a02 * a11
+  const b04 = a01 * a13 - a03 * a11
+  const b05 = a02 * a13 - a03 * a12
+  const b06 = a20 * a31 - a21 * a30
+  const b07 = a20 * a32 - a22 * a30
+  const b08 = a20 * a33 - a23 * a30
+  const b09 = a21 * a32 - a22 * a31
+  const b10 = a21 * a33 - a23 * a31
+  const b11 = a22 * a33 - a23 * a32
+  let det =
+    b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+  if (!det) return null
+  det = 1 / det
+  const out = new Float32Array(16)
+  out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det
+  out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det
+  out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det
+  out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det
+  out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det
+  out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det
+  out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det
+  out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det
+  out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det
+  out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det
+  out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det
+  out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det
+  out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det
+  out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det
+  out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det
+  out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det
+  return out
+}
+
+function f32VoxelLayer(
+  mm2vox: Float32Array,
+  mm: ArrayLike<number>,
+  axis: number,
+): number {
+  const x = Math.fround(mm[0] as number)
+  const y = Math.fround(mm[1] as number)
+  const z = Math.fround(mm[2] as number)
+  const v = Math.fround(
+    (mm2vox[axis] as number) * x +
+      (mm2vox[4 + axis] as number) * y +
+      (mm2vox[8 + axis] as number) * z +
+      (mm2vox[12 + axis] as number),
+  )
+  return Math.round(v)
+}
+
+/**
  * Each segment's voxel count, for the panel's statistics: a voxel two of its
  * shapes cover (crossing planes, a sculpted push into a neighbour) counts once,
  * as in the SEG.
@@ -1089,8 +1166,8 @@ function segmentVoxels(nv: NiiVue, group: string): Map<number, number> {
   for (const a of nv.annotations)
     if (a.group === group)
       bySegment.get(a.label)?.push(a) ?? bySegment.set(a.label, [a])
-  const [nx, ny] = grid.dims
-  const mm2vox = invertAffine(grid.affine)
+  const mm2vox = base.matRAS ? f32Mm2Vox(base.matRAS) : null
+  if (!mm2vox) return counts
   for (const [label, shapes] of bySegment) {
     const [first] = shapes
     const polygons = shapes.map((a) => a.polygons)
@@ -1105,25 +1182,36 @@ function segmentVoxels(nv: NiiVue, group: string): Map<number, number> {
     }
     // Shapes on different planes of one orientation share no voxel: count per
     // plane, so no Set outgrows V8's 2^24 cap (a whole-body BODY ROI).
-    // Crossing orientations (drawn by hand) need one Set.
+    // Crossing orientations (drawn by hand) dedupe in a 1-bit slice bitset.
     const crossing = shapes.some((b) => b.sliceType !== first?.sliceType)
+    const sliceType = first?.sliceType ?? 0
+    const d = SLICE_AXIS[sliceType] as number
+    const [u, w] = IN_PLANE[sliceType] as [number, number]
+    const du = grid.dims[u] as number
+    const dw = grid.dims[w] as number
+    const sliceWords = Math.ceil((du * dw) / 32)
     let n = 0
     if (crossing) {
-      // Crossing orientations share voxels: dedupe in one Set per slice of
-      // the first shape's orientation, each under V8's 2^24 cap.
-      const d = SLICE_AXIS[first?.sliceType ?? 0] as number
-      const slices = new Map<number, Set<number>>()
+      const slices = new Map<number, Uint32Array>()
       for (const a of shapes)
         forEachAnnotationVoxel(a, base, (v) => {
           const k = v[d] as number
-          const seen = slices.get(k) ?? new Set<number>()
-          slices.set(k, seen)
-          seen.add(v[0] + nx * (v[1] + ny * v[2]))
+          let bits = slices.get(k)
+          if (!bits) {
+            bits = new Uint32Array(sliceWords)
+            slices.set(k, bits)
+          }
+          const idx = (v[u] as number) + (v[w] as number) * du
+          const wi = Math.floor(idx / 32)
+          const mask = 1 << (idx & 31)
+          if (((bits[wi] as number) & mask) === 0) {
+            bits[wi] = (bits[wi] as number) | mask
+            n++
+          }
         })
-      for (const seen of slices.values()) n += seen.size
     } else {
-      // Shapes on different planes share no voxel: count per plane, so no
-      // Set outgrows V8's 2^24 cap (a whole-body BODY ROI).
+      // Shapes on different planes share no voxel: count per plane, reusing
+      // one 1-bit slice bitset across multi-shape planes.
       const planes = new Map<number, VectorAnnotation[]>()
       for (const a of shapes) {
         // The voxel plane forEachAnnotationVoxel fills: one key for anchored
@@ -1135,23 +1223,33 @@ function segmentVoxels(nv: NiiVue, group: string): Map<number, number> {
             a.slicePosition,
             a.sliceType,
           )
-        const key = Math.round(
-          apply(mm2vox, mm, SLICE_AXIS[a.sliceType] as number),
-        )
+        const key = f32VoxelLayer(mm2vox, mm, SLICE_AXIS[a.sliceType] as number)
         planes.get(key)?.push(a) ?? planes.set(key, [a])
       }
+      let planeBits: Uint32Array | undefined
       for (const onPlane of planes.values()) {
         const [only] = onPlane
         if (onPlane.length === 1 && only) {
           n += shapeVoxels(only, base)
           continue
         }
-        const seen = new Set<number>()
+        let bits = planeBits
+        if (!bits) {
+          bits = new Uint32Array(sliceWords)
+          planeBits = bits
+        } else {
+          bits.fill(0)
+        }
         for (const a of onPlane)
-          forEachAnnotationVoxel(a, base, ([x, y, z]) =>
-            seen.add(x + nx * (y + ny * z)),
-          )
-        n += seen.size
+          forEachAnnotationVoxel(a, base, (v) => {
+            const idx = (v[u] as number) + (v[w] as number) * du
+            const wi = Math.floor(idx / 32)
+            const mask = 1 << (idx & 31)
+            if (((bits[wi] as number) & mask) === 0) {
+              bits[wi] = (bits[wi] as number) | mask
+              n++
+            }
+          })
       }
     }
     if (first) unionCounts.set(first.polygons, { polygons, n })

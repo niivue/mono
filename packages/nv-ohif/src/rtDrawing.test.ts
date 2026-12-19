@@ -6,6 +6,7 @@ import {
   type RtLabels,
   rasterizeContours,
   rasterizeStructureSet,
+  ringInside,
   startRtDrawing,
 } from './rtDrawing'
 
@@ -721,5 +722,127 @@ describe('startRtDrawing', () => {
     expect(img[2 * 400 + 2 * 20 + 2]).toBe(1)
     labels.showOnly(new Set())
     expect(img[2 * 400 + 2 * 20 + 2]).toBe(0)
+  })
+})
+
+describe('ringInside', () => {
+  const flat = (pts: [number, number][]) =>
+    Float64Array.from(pts.flatMap(([x, y]) => [x, y, 0]))
+
+  test('handles holes, touching/collinear edges, and concave bay crossings', () => {
+    const outer = flat([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ])
+    const inner = flat([
+      [2, 2],
+      [8, 2],
+      [8, 8],
+      [2, 8],
+    ])
+    const touchIn = flat([
+      [0, 0],
+      [5, 2],
+      [2, 5],
+    ])
+    const sharedIn = flat([
+      [2, 0],
+      [8, 0],
+      [8, 5],
+      [2, 5],
+    ])
+    const sharedOut = flat([
+      [2, 0],
+      [8, 0],
+      [8, -5],
+      [2, -5],
+    ])
+    const concaveC = flat([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [0, 8],
+      [8, 8],
+      [8, 2],
+      [0, 2],
+    ])
+    const crossesBay = flat([
+      [1, 1],
+      [9, 1],
+      [9, 9],
+      [1, 9],
+    ])
+    const fitsInC = flat([
+      [0.5, 0.5],
+      [9.5, 0.5],
+      [9.5, 9.5],
+      [0.5, 9.5],
+      [0.5, 8.5],
+      [8.5, 8.5],
+      [8.5, 1.5],
+      [0.5, 1.5],
+    ])
+    expect(ringInside(inner, outer, 0, 1)).toBe(true)
+    expect(ringInside(outer, inner, 0, 1)).toBe(false)
+    expect(ringInside(outer, outer, 0, 1)).toBe(false)
+    expect(ringInside(touchIn, outer, 0, 1)).toBe(true)
+    expect(ringInside(sharedIn, outer, 0, 1)).toBe(true)
+    expect(ringInside(sharedOut, outer, 0, 1)).toBe(false)
+    expect(ringInside(crossesBay, concaveC, 0, 1)).toBe(false)
+    expect(ringInside(fitsInC, concaveC, 0, 1)).toBe(true)
+    // Repeated vertex on enclosing ring must not falsely classify a disjoint bay rectangle as inside
+    const concaveDup = flat([
+      [0, 0],
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [0, 8],
+      [8, 8],
+      [8, 2],
+      [0, 2],
+    ])
+    const bayRect = flat([
+      [2, 3],
+      [6, 3],
+      [6, 7],
+      [2, 7],
+    ])
+    expect(ringInside(bayRect, concaveDup, 0, 1)).toBe(false)
+    // Near-touching hole within onRing's edge-length tolerance stays a hole in rasterization
+    const nearHole = flat([
+      [-5e-9, 2],
+      [5, 2],
+      [5, 8],
+      [-5e-9, 8],
+    ])
+    expect(ringInside(nearHole, outer, 0, 1)).toBe(true)
+    const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+    expect(
+      rasterizeContours([12, 12, 1], id, [outer, nearHole], false).count,
+    ).toBe(70)
+    // Consecutive boundary segments of different lengths: inner edge crossing
+    // from tolerant long segment to strict short segment stays outside (110 voxels)
+    const splitOuter = flat([
+      [0, 0],
+      [10, 0],
+      [11, 0],
+      [11, 10],
+      [0, 10],
+    ])
+    const overlapInner = flat([
+      [6, -6e-9],
+      [10.5, -6e-9],
+      [10.5, 8],
+      [6, 8],
+    ])
+    expect(ringInside(overlapInner, splitOuter, 0, 1)).toBe(false)
+    expect(
+      rasterizeContours([12, 12, 1], id, [splitOuter, overlapInner], false)
+        .count,
+    ).toBe(110)
   })
 })

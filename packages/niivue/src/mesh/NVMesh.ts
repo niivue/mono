@@ -30,6 +30,7 @@ import {
   defaultTractOptions,
   getTractReader,
   isTractExtension,
+  recolorTract as recolorTractData,
   tessellate,
   tractExtensions,
 } from './tracts'
@@ -413,6 +414,21 @@ function applyMeshGeometry(
  */
 export function retessellateTract(mesh: NVMeshType): void {
   if (mesh.kind !== 'tract' || !mesh.trx || !mesh.tractOptions) return
+  applyMeshGeometry(mesh, tessellate(mesh.trx, mesh.tractOptions))
+}
+
+/**
+ * Recompute only vertex colors for a tract mesh without re-tessellating
+ * cylinder geometry. Falls back to full retessellation if vertex counts differ.
+ */
+export function recolorTract(mesh: NVMeshType): void {
+  if (mesh.kind !== 'tract' || !mesh.trx || !mesh.tractOptions) return
+  if (
+    mesh.colors &&
+    recolorTractData(mesh.trx, mesh.tractOptions, mesh.colors)
+  ) {
+    return
+  }
   applyMeshGeometry(mesh, tessellate(mesh.trx, mesh.tractOptions))
 }
 

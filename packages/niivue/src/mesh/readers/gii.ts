@@ -45,6 +45,12 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
     buffer = viewToArrayBuffer(raw)
     chars = new TextDecoder('ascii').decode(buffer)
   }
+  const utf8 = new TextDecoder()
+  const decodeSlice = (start: number, end: number): string => {
+    const s = Math.max(0, Math.min(start, buffer.byteLength))
+    const e = Math.max(s, Math.min(end, buffer.byteLength))
+    return e > s ? utf8.decode(new Uint8Array(buffer, s, e - s)).trim() : ''
+  }
   let pos = 0
   function readXMLtag(): XmlTag {
     let isEmptyTag = true
@@ -66,9 +72,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
         break
       }
     }
-    const tagString = new TextDecoder()
-      .decode(buffer.slice(startPos + 1, pos))
-      .trim()
+    const tagString = decodeSlice(startPos + 1, pos)
     const startTag = tagString.split(' ')[0].trim()
     const contentStartPos = pos
     let contentEndPos = pos
@@ -102,7 +106,8 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
   len = tag.contentEndPos
   let positions = new Float32Array()
   let indices = new Uint32Array()
-  let scalars = new Float32Array()
+  const scalarChunks: Float32Array[] = []
+  let totalScalarLen = 0
   let anatomicalStructurePrimary = ''
   let isIdx = false
   let isPts = false
@@ -149,18 +154,14 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       Labels.G.push(Math.round(255 * readNumericTag('Green=', true)))
       Labels.B.push(Math.round(255 * readNumericTag('Blue=', true)))
       Labels.A.push(Math.round(255 * readNumericTag('Alpha', true)))
-      line = new TextDecoder()
-        .decode(buffer.slice(tag.contentStartPos + 1, tag.contentEndPos))
-        .trim()
+      line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
       Labels.labels?.push(readBracketTag('<![CDATA['))
     }
     if (tag.name.trim() === 'Data') {
       if (isVectors) {
         continue
       }
-      line = new TextDecoder()
-        .decode(buffer.slice(tag.contentStartPos + 1, tag.contentEndPos))
-        .trim()
+      line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
       let datBin: Int32Array | Float32Array | Uint8Array
       if (isASCII) {
         const nvert = Dims[0] * Dims[1] * Dims[2]
@@ -215,58 +216,59 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
             )
           }
         }
-        function float32Concat(
-          first: Float32Array,
-          second: Float32Array,
-        ): Float32Array {
-          const firstLength = first.length
-          const result = new Float32Array(firstLength + second.length)
-          result.set(first)
-          result.set(second, firstLength)
-          return result
-        }
         let scalarsNew: Float32Array
         if (dataType === 2) {
           const scalarsInt = new Uint8Array(
-            viewToArrayBuffer(datBin as ArrayBufferView),
+            datBin.buffer,
+            datBin.byteOffset,
+            datBin.byteLength,
           )
           scalarsNew = Float32Array.from(scalarsInt)
         } else if (dataType === 8) {
-          const scalarsInt = new Int32Array(
-            viewToArrayBuffer(datBin as ArrayBufferView),
-          )
+          const scalarsInt =
+            datBin.byteOffset % 4 === 0 && datBin.byteLength % 4 === 0
+              ? new Int32Array(
+                  datBin.buffer,
+                  datBin.byteOffset,
+                  datBin.byteLength / 4,
+                )
+              : new Int32Array(viewToArrayBuffer(datBin))
           scalarsNew = Float32Array.from(scalarsInt)
         } else if (dataType === 16) {
-          scalarsNew = new Float32Array(
-            viewToArrayBuffer(datBin as ArrayBufferView),
-          )
+          scalarsNew =
+            datBin.byteOffset % 4 === 0 && datBin.byteLength % 4 === 0
+              ? new Float32Array(
+                  datBin.buffer,
+                  datBin.byteOffset,
+                  datBin.byteLength / 4,
+                )
+              : new Float32Array(viewToArrayBuffer(datBin))
         } else if (dataType === 32) {
-          const scalarFloat = new Float64Array(
-            viewToArrayBuffer(datBin as ArrayBufferView),
-          )
+          const scalarFloat =
+            datBin.byteOffset % 8 === 0 && datBin.byteLength % 8 === 0
+              ? new Float64Array(
+                  datBin.buffer,
+                  datBin.byteOffset,
+                  datBin.byteLength / 8,
+                )
+              : new Float64Array(viewToArrayBuffer(datBin))
           scalarsNew = Float32Array.from(scalarFloat)
         } else {
           throw new Error(`Invalid dataType: ${dataType}`)
         }
-        scalars = float32Concat(
-          scalars,
-          scalarsNew,
-        ) as Float32Array<ArrayBuffer>
+        scalarChunks.push(scalarsNew)
+        totalScalarLen += scalarsNew.length
       }
       continue
     }
     if (tag.name.trim() === 'DataSpace') {
-      line = new TextDecoder()
-        .decode(buffer.slice(tag.contentStartPos + 1, tag.contentEndPos))
-        .trim()
+      line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
       if (line.includes('NIFTI_XFORM_SCANNER_ANAT')) {
         isDataSpaceScanner = true
       }
     }
     if (tag.name.trim() === 'MD') {
-      line = new TextDecoder()
-        .decode(buffer.slice(tag.contentStartPos + 1, tag.contentEndPos))
-        .trim()
+      line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
       if (
         line.includes('AnatomicalStructurePrimary') &&
         line.includes('CDATA[')
@@ -317,6 +319,19 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
     Dims[0] = readNumericTag('Dim0=')
     Dims[1] = readNumericTag('Dim1=')
     Dims[2] = readNumericTag('Dim2=')
+  }
+  let scalars: Float32Array
+  if (scalarChunks.length === 0) {
+    scalars = new Float32Array()
+  } else if (scalarChunks.length === 1) {
+    scalars = scalarChunks[0]
+  } else {
+    scalars = new Float32Array(totalScalarLen)
+    let offset = 0
+    for (let i = 0; i < scalarChunks.length; i++) {
+      scalars.set(scalarChunks[i], offset)
+      offset += scalarChunks[i].length
+    }
   }
   let colormapLabel: unknown
   if (Labels.I.length > 1) {

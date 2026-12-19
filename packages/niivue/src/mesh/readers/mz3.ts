@@ -128,13 +128,27 @@ export async function read(buffer: ArrayBufferLike, n_vert = 0): Promise<MZ3> {
     colormapLabel = makeLabelLut(colormap)
   } else if (isRGBA && isSCALAR && colors) {
     let mx = scalars[0]
-    for (let i = 0; i < nvert; i++) {
+    for (let i = 1; i < nvert; i++) {
       mx = Math.max(mx, scalars[i])
     }
     const Labels: ColorMap = { R: [], G: [], B: [], A: [], I: [], labels: [] }
-    for (let i = 0; i <= mx; i++) {
+    if (mx >= 0 && mx <= 65535) {
+      const len = Math.floor(mx) + 1
+      const firstVertex = new Int32Array(len).fill(-1)
+      let found = 0
       for (let v = 0; v < nvert; v++) {
-        if (i === scalars[v]) {
+        const id = scalars[v]
+        const idx = id | 0
+        if (idx === id && idx >= 0 && firstVertex[idx] < 0) {
+          firstVertex[idx] = v
+          if (++found === len) {
+            break
+          }
+        }
+      }
+      for (let i = 0; i < len; i++) {
+        const v = firstVertex[i]
+        if (v >= 0) {
           const v3 = v * 3
           Labels.I.push(i)
           Labels.R.push(colors[v3] * 255)
@@ -142,8 +156,28 @@ export async function read(buffer: ArrayBufferLike, n_vert = 0): Promise<MZ3> {
           Labels.B.push(colors[v3 + 2] * 255)
           Labels.A.push(255)
           Labels.labels?.push(`${i}`)
-          break
         }
+      }
+    } else if (mx > 65535) {
+      const firstVertex = new Map<number, number>()
+      for (let v = 0; v < nvert; v++) {
+        const id = scalars[v]
+        if (id >= 0 && Number.isInteger(id) && !firstVertex.has(id)) {
+          firstVertex.set(id, v)
+        }
+      }
+      const entries = Array.from(firstVertex.entries()).sort(
+        (a, b) => a[0] - b[0],
+      )
+      for (let i = 0; i < entries.length; i++) {
+        const [id, v] = entries[i]
+        const v3 = v * 3
+        Labels.I.push(id)
+        Labels.R.push(colors[v3] * 255)
+        Labels.G.push(colors[v3 + 1] * 255)
+        Labels.B.push(colors[v3 + 2] * 255)
+        Labels.A.push(255)
+        Labels.labels?.push(`${id}`)
       }
     }
     colormapLabel = makeLabelLut(Labels)

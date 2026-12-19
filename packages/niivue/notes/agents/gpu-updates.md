@@ -182,7 +182,8 @@ a rebuild.
   registered it), so re-registering a name rebuilds
   the cached LUT textures on the next update. Mesh layer, tract and
   connectome colors are baked into `m.colors` only when those change
-  (`compositeLayers`, `retessellateTract`, `reextrudeConnectome`), so they
+  (`compositeLayers`, `retessellateTract`, `recolorTract`,
+  `reextrudeConnectome`), so they
   keep the old colors until their next property change.
 - **Coalescing:** `_updateGL(meshes, volumes?, colorbars?)` shares
   `_updating` / `_pendingUpdate` with `updateVolumeAffineOnly`; the queued

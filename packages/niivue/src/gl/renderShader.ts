@@ -322,7 +322,7 @@ vec4 mipPremultiplied(vec3 rgb, float a) {
 // surface shading: a translucent stack (e.g. many microscopy channels) needs
 // each sample lit, not just the first hit. 0 leaves the layer unshaded, which
 // is both the default and the drawing pass's behaviour (it shades at first hit
-// after this returns).
+// after this returns). A sample adding under 0.002 alpha skips the lighting.
 // mip replaces OVER-compositing with a component-wise max on the premultiplied
 // sample — maximum-intensity projection. Early termination is skipped in that
 // mode since the whole ray must be marched to find the maximum.
@@ -380,7 +380,8 @@ RayResult rayMarchPass(
             }
             result.farthest = samplePos.a;
             vec3 rgb = applyGamma(colorSample.rgb, gammaExp);
-            if (shadeAmount > 0.0) {
+            // Raw alpha, not step-corrected: keeps the unlit share per unit depth independent of sample rate.
+            if (shadeAmount > 0.0 && (mip || (1.0 - result.color.a) * colorSample.a > 0.002)) {
                 // colorSample.rgb is straight (non-premultiplied) here, so
                 // clamping the lit colour to 1.0 keeps the premultiplied
                 // product below alpha once it is multiplied in.

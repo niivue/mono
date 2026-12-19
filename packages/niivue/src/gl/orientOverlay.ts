@@ -27,6 +27,7 @@ import {
 } from '@/volume/orientChunked'
 import {
   createUnitQuad,
+  FULLSCREEN_TRI_VERT,
   restoreOffscreenState,
   saveOffscreenState,
   setOffscreenPassState,
@@ -940,9 +941,17 @@ export function prepareOverlayTextureCache(
     existingCache.frame4D === frame4D &&
     existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
-    dimensionsMatch(existingCache.dimsOut, dimsOut) &&
-    existingCache.colormapKey === colormapKey
+    dimensionsMatch(existingCache.dimsOut, dimsOut)
   if (canReuse) {
+    if (existingCache.colormapKey !== colormapKey) {
+      uploadColormapTextures(
+        gl,
+        nvimage,
+        existingCache.colormapTexture,
+        existingCache.negColormapTexture,
+      )
+      existingCache.colormapKey = colormapKey
+    }
     const dataVersion = nvimage._dataVersion ?? 0
     if (existingCache.dataVersion !== dataVersion) {
       gl.activeTexture(gl.TEXTURE0)
@@ -1121,27 +1130,68 @@ export function overlay2TextureChunked(
   mod = supportedModulation(gl, mod)
   const [dx, dy, dz] = plan.volumeDims
   const out: WebGLTexture[] = []
+  if (plan.chunks.length === 0) return out
+  if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
+    for (let i = 0; i < plan.chunks.length; i++) {
+      out.push(rgba2Texture(gl, nvimage))
+    }
+    return out
+  }
+  if (!nvimageTarget.dimsRAS) {
+    throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
+  }
+  const dimsIn = [
+    nvimage.hdr.dims[1] ?? 0,
+    nvimage.hdr.dims[2] ?? 0,
+    nvimage.hdr.dims[3] ?? 0,
+  ]
+  const texConfig = getTextureConfig(nvimage.hdr.datatypeCode)
+  const inputData = prepareFrameData(nvimage, texConfig)
   const sharedModTexture = mod ? createModTexture(gl, mod) : null
+  let res: ReturnType<typeof createPassResources> | undefined
   try {
-    for (const desc of plan.chunks) {
+    res = createPassResources(
+      gl,
+      texConfig,
+      dimsIn,
+      plan.chunks[0].texDims,
+      inputData,
+      nvimage,
+    )
+    for (let i = 0; i < plan.chunks.length; i++) {
+      const desc = plan.chunks[i]
       const [ox, oy, oz] = desc.texOrigin
       const [sx, sy, sz] = desc.texDims
       const scale = [sx / dx, sy / dy, sz / dz]
       const offset = [ox / dx, oy / dy, oz / dz]
-      out.push(
-        overlay2Texture(
-          gl,
-          nvimage,
-          nvimageTarget,
-          chunkOverlayMatrix(mtx, scale, offset),
-          overlayOpacity,
-          desc.texDims,
-          chunkModulationParams(mod, scale, offset),
-          sharedModTexture,
-        ),
+      const outputTexture =
+        i === 0 ? res.outputTexture : createRGBATexture(gl, desc.texDims)
+      runOrientPass(
+        gl,
+        {
+          ...res,
+          outputTexture,
+          dimsOut: desc.texDims,
+          modTexture: sharedModTexture,
+        },
+        nvimage,
+        chunkOverlayMatrix(mtx, scale, offset),
+        overlayOpacity,
+        chunkModulationParams(mod, scale, offset),
+        false,
+        true,
       )
+      out.push(outputTexture)
     }
   } finally {
+    if (res) {
+      gl.deleteTexture(res.inputTexture)
+      gl.deleteTexture(res.colormapTexture)
+      gl.deleteTexture(res.negColormapTexture)
+      gl.deleteBuffer(res.vbo)
+      gl.deleteVertexArray(res.vao)
+      gl.deleteFramebuffer(res.framebuffer)
+    }
     if (sharedModTexture) gl.deleteTexture(sharedModTexture)
   }
   return out
@@ -1215,9 +1265,43 @@ export function readTexture3D(
   return result
 }
 
+const _maskProgramCache = new WeakMap<
+  WebGL2RenderingContext,
+  {
+    program: WebGLProgram
+    uBg: WebGLUniformLocation | null
+    uSlice: WebGLUniformLocation | null
+  }
+>()
+
+const MASK_FRAG = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+uniform sampler3D uBg;
+uniform int uSlice;
+out vec4 fragColor;
+void main() {
+  float a = texelFetch(uBg, ivec3(gl_FragCoord.xy, uSlice), 0).a > 0.0 ? 1.0 : 0.0;
+  fragColor = vec4(0.0, 0.0, 0.0, a);
+}`
+
+function getOrCreateMaskProgram(gl: WebGL2RenderingContext) {
+  let cached = _maskProgramCache.get(gl)
+  if (cached) return cached
+  const program = linkProgram(gl, FULLSCREEN_TRI_VERT, MASK_FRAG)
+  cached = {
+    program,
+    uBg: gl.getUniformLocation(program, 'uBg'),
+    uSlice: gl.getUniformLocation(program, 'uSlice'),
+  }
+  _maskProgramCache.set(gl, cached)
+  return cached
+}
+
 /**
  * Mask overlay texture by background volume: zero out overlay alpha wherever
- * the background volume alpha is zero. Modifies the overlay texture in-place.
+ * the background volume alpha is zero. Modifies the overlay texture in-place
+ * on the GPU via alpha-only multiplicative blending (no CPU readback).
  */
 export function maskOverlayByBackground(
   gl: WebGL2RenderingContext,
@@ -1225,15 +1309,44 @@ export function maskOverlayByBackground(
   overlayTexture: WebGLTexture,
   dims: number[],
 ): void {
-  const bgData = readTexture3D(gl, volumeTexture, dims)
-  const ovData = readTexture3D(gl, overlayTexture, dims)
-  const nVox = dims[0] * dims[1] * dims[2]
-  for (let i = 0; i < nVox; i++) {
-    if (bgData[i * 4 + 3] === 0) {
-      ovData[i * 4 + 3] = 0
-    }
+  const [w, h, d] = dims
+  const maskProg = getOrCreateMaskProgram(gl)
+  const saved = saveOffscreenState(gl)
+  gl.activeTexture(gl.TEXTURE0)
+  const prevTex3D = gl.getParameter(gl.TEXTURE_BINDING_3D)
+  const fbo = gl.createFramebuffer()
+  if (!fbo) {
+    throw new Error('maskOverlayByBackground: failed to create framebuffer')
   }
-  writeRGBATexture(gl, overlayTexture, ovData, dims)
+  try {
+    gl.useProgram(maskProg.program)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.viewport(0, 0, w, h)
+    setOffscreenPassState(gl, null)
+    gl.bindTexture(gl.TEXTURE_3D, volumeTexture)
+    gl.uniform1i(maskProg.uBg, 0)
+    // Preserve overlay RGB untouched; multiply destination alpha by 0 or 1.
+    gl.colorMask(false, false, false, true)
+    gl.enable(gl.BLEND)
+    gl.blendEquation(gl.FUNC_ADD)
+    gl.blendFunc(gl.ZERO, gl.SRC_ALPHA)
+    for (let z = 0; z < d; z++) {
+      gl.framebufferTextureLayer(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        overlayTexture,
+        0,
+        z,
+      )
+      gl.uniform1i(maskProg.uSlice, z)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+  } finally {
+    gl.colorMask(true, true, true, true)
+    gl.bindTexture(gl.TEXTURE_3D, prevTex3D)
+    gl.deleteFramebuffer(fbo)
+    restoreOffscreenState(gl, saved, true)
+  }
 }
 
 export function destroy(gl: WebGL2RenderingContext): void {
@@ -1243,6 +1356,11 @@ export function destroy(gl: WebGL2RenderingContext): void {
   if (dummy) {
     gl.deleteTexture(dummy)
     _dummyModTexture.delete(gl)
+  }
+  const maskProg = _maskProgramCache.get(gl)
+  if (maskProg) {
+    gl.deleteProgram(maskProg.program)
+    _maskProgramCache.delete(gl)
   }
   // If there is no cache for this context, nothing to do
   const cache = _programCache.get(gl)

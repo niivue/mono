@@ -438,14 +438,14 @@ export default class NVView extends NVViewBase<
           resolveTarget: target.resolveTarget,
           loadOp: 'clear',
           clearValue: md.scene.backgroundColor,
-          storeOp: 'store',
+          storeOp: target.resolveTarget ? 'discard' : 'store',
         },
       ],
       depthStencilAttachment: {
         view: target.depthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: 'store',
+        depthStoreOp: 'discard',
       },
     })
     pass.setViewport(0, 0, this._boundsWidth, this._boundsHeight, 0.0, 1.0)
@@ -477,14 +477,14 @@ export default class NVView extends NVViewBase<
           resolveTarget: target.resolveTarget,
           loadOp: 'clear',
           clearValue: md.scene.backgroundColor,
-          storeOp: 'store',
+          storeOp: target.resolveTarget ? 'discard' : 'store',
         },
       ],
       depthStencilAttachment: {
         view: target.depthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: 'store',
+        depthStoreOp: 'discard',
       },
     })
     return {

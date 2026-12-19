@@ -53,6 +53,8 @@ export function readVoxels(
 
 const HEADER_BYTES = 352
 const MAX_DIM = 32767 // NIfTI-1 counts in int16
+// nifti-reader-js rejects a larger vox_offset (a float32 at byte 108)
+const MAX_VOX_OFFSET = 2 ** 24
 
 /** The NIfTI-1 header of `image`, up to its voxels. */
 export function niftiHeader(
@@ -81,8 +83,19 @@ export function niftiHeader(
 }
 
 /** The image as NIfTI-1 bytes, which every NiiVue volume path reads. */
-export function emImageToNifti(image: EmImage): ArrayBuffer {
+export function emImageToNifti(image: EmImage, inPlace = false): ArrayBuffer {
   const { buffer, byteOffset, byteLength } = image.voxels
+  if (
+    inPlace &&
+    byteOffset >= HEADER_BYTES &&
+    byteOffset <= MAX_VOX_OFFSET &&
+    buffer instanceof ArrayBuffer
+  ) {
+    // The voxels stay where the MRC put them; the header points at them.
+    new Uint8Array(buffer, 0, HEADER_BYTES).set(niftiHeader(image))
+    new DataView(buffer).setFloat32(108, byteOffset, true)
+    return buffer
+  }
   const header = niftiHeader(image) // refuses an oversized image first
   const file = new Uint8Array(HEADER_BYTES + byteLength)
   file.set(header)

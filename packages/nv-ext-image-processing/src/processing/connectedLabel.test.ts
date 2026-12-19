@@ -178,4 +178,31 @@ describe('computeConnectedLabel', () => {
       expect(Array.from(out.img as Float32Array)).toEqual([0, 0, v, v, 0, 5])
     }
   })
+
+  test('merges chains longer than 100 equivalences without splitting components', () => {
+    const nx = 209
+    const ny = 107
+    const img = new Uint8Array(nx * ny)
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (x % 2 === 0 || (y > 0 && x === nx - 2 * y)) img[y * nx + x] = 1
+      }
+    }
+    const out = computeConnectedLabel({
+      img,
+      datatypeCode: 2,
+      dims: [3, nx, ny, 1],
+      conn: 6,
+    })
+    expect(out.calMax).toBe(1)
+    const largest = computeConnectedLabel({
+      img,
+      datatypeCode: 2,
+      dims: [3, nx, ny, 1],
+      conn: 6,
+      onlyLargestClusterPerClass: true,
+    })
+    const retained = (largest.img as Uint8Array).reduce((n, v) => n + v, 0)
+    expect(retained).toBe(11339)
+  })
 })

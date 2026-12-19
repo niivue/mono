@@ -1444,6 +1444,8 @@ export class VolumeRenderer extends VolumeRendererBase<
     }
   }
 
+  private _renderParamsScratch = new Float32Array(128)
+
   private _writeRenderParams(
     device: GPUDevice,
     paramsBuffer: GPUBuffer,
@@ -1465,107 +1467,121 @@ export class VolumeRenderer extends VolumeRendererBase<
     fadeAlpha = 1,
     backOpacity = 1,
   ): void {
-    device.queue.writeBuffer(
-      paramsBuffer,
-      offset,
-      new Float32Array([
-        ...mvpMatrix,
-        ...normalMatrix,
-        ...matRAS,
-        ...volScale,
-        1.0,
-        ...rayDir,
-        1.0,
-        gradientAmount,
-        volumeCount,
-        isClipCutaway ? 1.0 : 0.0,
-        // overlayLayerMode (was numPaqd, unused): 1 for an independent hi-res
-        // overlay cube draw (skip clip-surface/AO/matcap), 0 otherwise.
-        overlayLayerMode,
-        ...clipPlaneColor,
-        ...clipPlanes,
-        ...paqdUniforms,
-        earlyTermination,
-        // clipPlaneOverlay sits at WGSL offset 372 (the f32 immediately after
-        // earlyTermination); the following _pad0: vec2f aligns to 384 and ends
-        // at 392, and the next vec4f aligns to 400. These 7 floats advance the
-        // byte cursor 372 → 400 (to that vec4f), unchanged.
-        this.clipPlaneOverlay ? 1.0 : 0.0,
-        // fadeAlpha (lane after clipPlaneOverlay): streaming cross-fade weight.
-        fadeAlpha,
-        // renderMode (offset 380): 0 = composite (OVER), 1 = maximum-intensity
-        // projection. Occupies what used to be implicit padding, so nothing moves.
-        this.renderMode,
-        // cubicFilter (offset 384, was _pad0.x): tricubic B-spline reconstruction
-        // in the background fine pass. Forced off for a categorical volume and
-        // for a brick whose halo is too thin to feed the kernel (see the GL
-        // renderer's identical gate).
-        this.isCubicInterpolation &&
-        this._cubicVolumeSafe &&
-        chunkUniforms.cubicSafe !== false
-          ? 1
-          : 0,
-        // invGamma (offset 388, was _pad0.y): the shader raises the classified
-        // RGB to this power. Two exponents compose here (pow is associative in
-        // the exponent): the reciprocal of the user-facing display gamma, and
-        // this brick's per-level compensation for the brightness a coarse
-        // pyramid level loses in the march. The latter is 1 for every
-        // single-level and non-chunked draw -- and for SLICES, which takes one
-        // sample per plane and so loses nothing to compensate for. Without that
-        // gate a coarse floor brick's planes read brighter than the resident
-        // fine ones beside them.
-        invGamma(this.gamma) *
-          lodGammaExponent(
-            chunkUniforms.lodDownsample ?? 1,
-            // SLICES takes one sample per plane whatever the level, so there is
-            // nothing to compensate; 0 makes lodGammaExponent an exact no-op.
-            this.renderMode === VOLUME_RENDER_MODE.SLICES
-              ? 0
-              : this.lodBrightnessCompensation,
-          ),
-        // lodOpacityScale (offset 392, was the first _pad0 lane): scales the
-        // step-size opacity exponent for a coarse brick (1 for every
-        // single-level and non-chunked draw, and for the default coefficient
-        // 0), and by volumeOpacityCorrection.
-        lodOpacityScale(
-          chunkUniforms.lodDownsample ?? 1,
-          this.lodOpacityCompensation,
-        ) * Math.max(this.opacityCorrection, 1e-6), // pow(0, 0) is undefined
-        // backOpacity (offset 396, the last _pad0 lane): the background
-        // volume's own opacity, scaling every background sample's alpha.
-        // Overlays bake theirs into the overlay texture during the orient
-        // pass, so this is the only volume it applies to.
-        backOpacity,
-        ...chunkUniforms.volumeDims,
-        1,
-        // The next three .w lanes are NOT padding: they carry the crosshair
-        // planes for SLICES mode (see sliceFrac() in volumeShaderLib.ts), which
-        // is why the 512-byte Params struct does not have to grow for them.
-        ...chunkUniforms.subOrigin,
-        this.sliceFrac[0],
-        ...chunkUniforms.subSize,
-        this.sliceFrac[1],
-        ...chunkUniforms.dataOrigin,
-        this.sliceFrac[2],
-        ...chunkUniforms.dataSize,
-        // .w: isAlphaClipDark, read by SLICES only (see alphaClipDark()).
-        this.isAlphaClipDark ? 1 : 0,
-        ...chunkUniforms.rayStepTexVox,
-        // .w lane: ray samples per voxel in the fine march (was pad).
-        this.sampleRate,
-        // layerGradientMode (offset 496): the stencil the overlay and drawing
-        // passes use for their own gradient. Trailing f32s -- the struct's
-        // 16-byte alignment rounds the size back up to the 512 it already
-        // occupied, so no offset above moves and the buffer does not grow.
-        this.layerGradientMode,
-        // gradientOpacity (500) and silhouettePower (504): background-only
-        // alpha modulation from the precomputed gradient. 0 is a no-op for both.
-        this.gradientOpacity,
-        this.silhouette,
-        // overlayOpacityCorrection (508).
-        this.isOverlayOpacityCorrected ? 1 : 0,
-      ]),
-    )
+    const p = this._renderParamsScratch
+    let o = 0
+    p.set(mvpMatrix, o)
+    o += mvpMatrix.length
+    p.set(normalMatrix, o)
+    o += normalMatrix.length
+    p.set(matRAS, o)
+    o += matRAS.length
+    p.set(volScale, o)
+    o += volScale.length
+    p[o++] = 1.0
+    p.set(rayDir, o)
+    o += rayDir.length
+    p[o++] = 1.0
+    p[o++] = gradientAmount
+    p[o++] = volumeCount
+    p[o++] = isClipCutaway ? 1.0 : 0.0
+    // overlayLayerMode (was numPaqd, unused): 1 for an independent hi-res
+    // overlay cube draw (skip clip-surface/AO/matcap), 0 otherwise.
+    p[o++] = overlayLayerMode
+    p.set(clipPlaneColor, o)
+    o += clipPlaneColor.length
+    p.set(clipPlanes, o)
+    o += clipPlanes.length
+    p.set(paqdUniforms, o)
+    o += paqdUniforms.length
+    p[o++] = earlyTermination
+    // clipPlaneOverlay sits at WGSL offset 372 (the f32 immediately after
+    // earlyTermination); the following _pad0: vec2f aligns to 384 and ends
+    // at 392, and the next vec4f aligns to 400. These 7 floats advance the
+    // byte cursor 372 → 400 (to that vec4f), unchanged.
+    p[o++] = this.clipPlaneOverlay ? 1.0 : 0.0
+    // fadeAlpha (lane after clipPlaneOverlay): streaming cross-fade weight.
+    p[o++] = fadeAlpha
+    // renderMode (offset 380): 0 = composite (OVER), 1 = maximum-intensity
+    // projection. Occupies what used to be implicit padding, so nothing moves.
+    p[o++] = this.renderMode
+    // cubicFilter (offset 384, was _pad0.x): tricubic B-spline reconstruction
+    // in the background fine pass. Forced off for a categorical volume and
+    // for a brick whose halo is too thin to feed the kernel (see the GL
+    // renderer's identical gate).
+    p[o++] =
+      this.isCubicInterpolation &&
+      this._cubicVolumeSafe &&
+      chunkUniforms.cubicSafe !== false
+        ? 1
+        : 0
+    // invGamma (offset 388, was _pad0.y): the shader raises the classified
+    // RGB to this power. Two exponents compose here (pow is associative in
+    // the exponent): the reciprocal of the user-facing display gamma, and
+    // this brick's per-level compensation for the brightness a coarse
+    // pyramid level loses in the march. The latter is 1 for every
+    // single-level and non-chunked draw -- and for SLICES, which takes one
+    // sample per plane and so loses nothing to compensate for. Without that
+    // gate a coarse floor brick's planes read brighter than the resident
+    // fine ones beside them.
+    p[o++] =
+      invGamma(this.gamma) *
+      lodGammaExponent(
+        chunkUniforms.lodDownsample ?? 1,
+        // SLICES takes one sample per plane whatever the level, so there is
+        // nothing to compensate; 0 makes lodGammaExponent an exact no-op.
+        this.renderMode === VOLUME_RENDER_MODE.SLICES
+          ? 0
+          : this.lodBrightnessCompensation,
+      )
+    // lodOpacityScale (offset 392, was the first _pad0 lane): scales the
+    // step-size opacity exponent for a coarse brick (1 for every
+    // single-level and non-chunked draw, and for the default coefficient
+    // 0), and by volumeOpacityCorrection.
+    p[o++] =
+      lodOpacityScale(
+        chunkUniforms.lodDownsample ?? 1,
+        this.lodOpacityCompensation,
+      ) * Math.max(this.opacityCorrection, 1e-6) // pow(0, 0) is undefined
+    // backOpacity (offset 396, the last _pad0 lane): the background
+    // volume's own opacity, scaling every background sample's alpha.
+    // Overlays bake theirs into the overlay texture during the orient
+    // pass, so this is the only volume it applies to.
+    p[o++] = backOpacity
+    p.set(chunkUniforms.volumeDims, o)
+    o += chunkUniforms.volumeDims.length
+    p[o++] = 1
+    // The next three .w lanes are NOT padding: they carry the crosshair
+    // planes for SLICES mode (see sliceFrac() in volumeShaderLib.ts), which
+    // is why the 512-byte Params struct does not have to grow for them.
+    p.set(chunkUniforms.subOrigin, o)
+    o += chunkUniforms.subOrigin.length
+    p[o++] = this.sliceFrac[0]
+    p.set(chunkUniforms.subSize, o)
+    o += chunkUniforms.subSize.length
+    p[o++] = this.sliceFrac[1]
+    p.set(chunkUniforms.dataOrigin, o)
+    o += chunkUniforms.dataOrigin.length
+    p[o++] = this.sliceFrac[2]
+    p.set(chunkUniforms.dataSize, o)
+    o += chunkUniforms.dataSize.length
+    // .w: isAlphaClipDark, read by SLICES only (see alphaClipDark()).
+    p[o++] = this.isAlphaClipDark ? 1 : 0
+    p.set(chunkUniforms.rayStepTexVox, o)
+    o += chunkUniforms.rayStepTexVox.length
+    // .w lane: ray samples per voxel in the fine march (was pad).
+    p[o++] = this.sampleRate
+    // layerGradientMode (offset 496): the stencil the overlay and drawing
+    // passes use for their own gradient. Trailing f32s -- the struct's
+    // 16-byte alignment rounds the size back up to the 512 it already
+    // occupied, so no offset above moves and the buffer does not grow.
+    p[o++] = this.layerGradientMode
+    // gradientOpacity (500) and silhouettePower (504): background-only
+    // alpha modulation from the precomputed gradient. 0 is a no-op for both.
+    p[o++] = this.gradientOpacity
+    p[o++] = this.silhouette
+    // overlayOpacityCorrection (508).
+    p[o++] = this.isOverlayOpacityCorrected ? 1 : 0
+    device.queue.writeBuffer(paramsBuffer, offset, p.buffer, 0, o * 4)
   }
 
   destroy(): void {

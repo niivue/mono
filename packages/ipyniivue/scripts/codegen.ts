@@ -1636,18 +1636,10 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('          if (reqId !== null) respond(false, errMsg)')
   lines.push('          return')
   lines.push('        }')
-  lines.push('        // buffers[0] is a Uint8Array from decodeInboxBuffer.')
   lines.push(
-    '        // Pass the underlying ArrayBuffer slice to File for browser',
+    '        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.',
   )
-  lines.push(
-    '        // compatibility (some Blob constructors are picky about views).',
-  )
-  lines.push('        const dv = buffers[0]')
-  lines.push(
-    '        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv',
-  )
-  lines.push('        const file = new File([ab], name)')
+  lines.push('        const file = new File([buffers[0]], name)')
   lines.push(
     '        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])',
   )
@@ -1946,17 +1938,32 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('')
   lines.push('  // NiiVue event listeners: JS-to-Python.')
   lines.push('  const RW_PY_NAME = new Map(PROPS_RW)')
+  lines.push(
+    '  const HIGH_FREQ_EVENTS = new Set(["locationChange", "azimuthElevationChange", "clipPlaneChange"])',
+  )
+  lines.push(
+    '  const readSubscribed = () => { const v = model.get("_subscribed_events"); return Array.isArray(v) ? new Set(v) : null }',
+  )
+  lines.push('  let subscribedEvents = readSubscribed()')
+  lines.push(
+    '  const subHandler = () => { subscribedEvents = readSubscribed() }',
+  )
+  lines.push('  model.on("change:_subscribed_events", subHandler)')
   lines.push('  const evtListeners = []')
   lines.push('  for (const eventName of EVENTS) {')
   lines.push('    if (SKIP_EVENT_FORWARDING.has(eventName)) continue')
+  lines.push('    const isHighFreq = HIGH_FREQ_EVENTS.has(eventName)')
   lines.push('    const handler = (e) => {')
-  lines.push('      let detail = null')
-  lines.push('      try { detail = toJsonSafe(e && e.detail) } catch {}')
   lines.push(
     '      // The event can change read-only state (annotation undo top); sync it',
   )
-  lines.push('      // first so a Python handler reads the new values.')
-  lines.push('      syncReadOnlyProperties()')
+  lines.push(
+    '      // first so a Python handler reads the new values. Pointer-rate events',
+  )
+  lines.push(
+    '      // skip it; mid-drag state (isAnnotationInProgress) waits for the next event.',
+  )
+  lines.push('      if (!isHighFreq) syncReadOnlyProperties()')
   lines.push(
     '      // Mirror a viewer-side property change (document load, mouse) into',
   )
@@ -1969,14 +1976,23 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
   )
+  lines.push('      let mirrored = false')
   lines.push('      if (rw && !state.pending[e.detail.property]) {')
   lines.push('        state.fromViewer = true')
   lines.push(
-    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}',
+    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}',
   )
   lines.push('        state.fromViewer = false')
   lines.push('      }')
-  lines.push('      sendToPython({ kind: "event", name: eventName, detail })')
+  lines.push(
+    '      if (subscribedEvents === null || subscribedEvents.has(eventName)) {',
+  )
+  lines.push('        let detail = null')
+  lines.push('        try { detail = toJsonSafe(e && e.detail) } catch {}')
+  lines.push('        sendToPython({ kind: "event", name: eventName, detail })')
+  lines.push('      } else if (mirrored) {')
+  lines.push('        try { model.save_changes() } catch {}')
+  lines.push('      }')
   lines.push('    }')
   lines.push('    state.nv.addEventListener(eventName, handler)')
   lines.push('    evtListeners.push([eventName, handler])')
@@ -1985,6 +2001,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // Cleanup on widget disposal.')
   lines.push('  return () => {')
   lines.push('    model.off("change:_msg_inbox", inboxHandler)')
+  lines.push('    model.off("change:_subscribed_events", subHandler)')
   lines.push('    for (const [pyName, handler] of observers) {')
   lines.push('      model.off("change:" + pyName, handler)')
   lines.push('    }')

@@ -256,10 +256,16 @@ export async function loadVolume(
 export function convertFloat32RGBVector(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
+  isFlipX = false,
+  isFlipY = false,
+  isFlipZ = false,
 ): { hdr: NIFTI1 | NIFTI2; img: Uint8Array } {
   const nVox3D = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
   const slope = hdr.scl_slope
   const inter = hdr.scl_inter
+  const sx = isFlipX ? -slope : slope
+  const sy = isFlipY ? -slope : slope
+  const sz = isFlipZ ? -slope : slope
   let f32: Float32Array
   if (img instanceof ArrayBuffer) {
     f32 = new Float32Array(img)
@@ -268,36 +274,79 @@ export function convertFloat32RGBVector(
   } else {
     f32 = new Float32Array(img.buffer, img.byteOffset, img.byteLength / 4)
   }
-  // Apply slope/intercept and find max magnitude (skip NaN from tensor tools)
-  const calibrated = new Float32Array(nVox3D * 3)
+  const nVox3D2 = nVox3D * 2
+  const nVox3D3 = nVox3D * 3
+  const isIdentityCal = slope === 1 && inter === 0
+  // Pass 1: find max calibrated magnitude directly from f32 (NaN > mx is false)
   let mx = 1.0
-  for (let i = 0; i < nVox3D * 3; i++) {
-    const v = f32[i] * slope + inter
-    calibrated[i] = Number.isNaN(v) ? 0 : v
-    mx = Math.max(mx, Math.abs(calibrated[i]))
+  if (isIdentityCal) {
+    for (let i = 0; i < nVox3D3; i++) {
+      const a = Math.abs(f32[i])
+      if (a > mx) mx = a
+    }
+  } else if (inter === 0) {
+    const absSlope = Math.abs(slope)
+    for (let i = 0; i < nVox3D3; i++) {
+      const a = Math.abs(Math.fround(f32[i] * absSlope))
+      if (a > mx) mx = a
+    }
+  } else {
+    for (let i = 0; i < nVox3D; i++) {
+      const ax = Math.abs(Math.fround(f32[i] * sx + inter))
+      if (ax > mx) mx = ax
+      const ay = Math.abs(Math.fround(f32[i + nVox3D] * sy + inter))
+      if (ay > mx) mx = ay
+      const az = Math.abs(Math.fround(f32[i + nVox3D2] * sz + inter))
+      if (az > mx) mx = az
+    }
   }
   const colorSlope = 255 / mx
   const rgba = new Uint8Array(nVox3D * 4)
-  const nVox3D2 = nVox3D * 2
   // RGB = absolute magnitude scaled to 0-255
   // Alpha encodes sign polarity in 3 least-significant bits:
   //   bit 0 (1) = x positive, bit 1 (2) = y positive, bit 2 (4) = z positive
   //   alpha = 248 + xPos + yPos + zPos (or 0 if near-zero magnitude)
-  for (let i = 0; i < nVox3D; i++) {
-    const x = calibrated[i]
-    const y = calibrated[i + nVox3D]
-    const z = calibrated[i + nVox3D2]
-    const j = i * 4
-    rgba[j] = Math.abs(x * colorSlope)
-    rgba[j + 1] = Math.abs(y * colorSlope)
-    rgba[j + 2] = Math.abs(z * colorSlope)
-    if (Math.abs(x) + Math.abs(y) + Math.abs(z) < 0.1) {
-      rgba[j + 3] = 0
-    } else {
-      const xPos = x > 0 ? 1 : 0
-      const yPos = y > 0 ? 2 : 0
-      const zPos = z > 0 ? 4 : 0
-      rgba[j + 3] = 248 + xPos + yPos + zPos
+  if (isIdentityCal) {
+    for (let i = 0; i < nVox3D; i++) {
+      const x = f32[i] * sx || 0
+      const y = f32[i + nVox3D] * sy || 0
+      const z = f32[i + nVox3D2] * sz || 0
+      const ax = Math.abs(x)
+      const ay = Math.abs(y)
+      const az = Math.abs(z)
+      const j = i * 4
+      rgba[j] = ax * colorSlope
+      rgba[j + 1] = ay * colorSlope
+      rgba[j + 2] = az * colorSlope
+      if (ax + ay + az < 0.1) {
+        rgba[j + 3] = 0
+      } else {
+        const xPos = x > 0 ? 1 : 0
+        const yPos = y > 0 ? 2 : 0
+        const zPos = z > 0 ? 4 : 0
+        rgba[j + 3] = 248 + xPos + yPos + zPos
+      }
+    }
+  } else {
+    for (let i = 0; i < nVox3D; i++) {
+      const x = Math.fround(f32[i] * sx + inter) || 0
+      const y = Math.fround(f32[i + nVox3D] * sy + inter) || 0
+      const z = Math.fround(f32[i + nVox3D2] * sz + inter) || 0
+      const ax = Math.abs(x)
+      const ay = Math.abs(y)
+      const az = Math.abs(z)
+      const j = i * 4
+      rgba[j] = ax * colorSlope
+      rgba[j + 1] = ay * colorSlope
+      rgba[j + 2] = az * colorSlope
+      if (ax + ay + az < 0.1) {
+        rgba[j + 3] = 0
+      } else {
+        const xPos = x > 0 ? 1 : 0
+        const yPos = y > 0 ? 2 : 0
+        const zPos = z > 0 ? 4 : 0
+        rgba[j + 3] = 248 + xPos + yPos + zPos
+      }
     }
   }
   const newHdr = cloneNiftiHeader(hdr, {

@@ -25,6 +25,8 @@ import pathlib
 from collections.abc import Callable
 from typing import Any
 
+import traitlets
+
 from ipyniivue._generated import NIIVUE_EVENT_NAMES, _GeneratedNiiVue
 
 _HERE = pathlib.Path(__file__).parent
@@ -48,6 +50,7 @@ class NiiVue(_GeneratedNiiVue):
 
     _esm = _STATIC / "widget.js"
     # No CSS yet; anywidget treats _css as optional.
+    _subscribed_events = traitlets.List(traitlets.Unicode(), default_value=[]).tag(sync=True)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -678,13 +681,20 @@ class NiiVue(_GeneratedNiiVue):
             msg = f"Unknown NiiVue event {event!r}. Known events: {known}"
             raise ValueError(msg)
         self._event_callbacks.setdefault(event, []).append(callback)
+        self._sync_subscribed_events()
 
         def unsubscribe() -> None:
             cbs = self._event_callbacks.get(event, [])
             if callback in cbs:
                 cbs.remove(callback)
+                self._sync_subscribed_events()
 
         return unsubscribe
+
+    def _sync_subscribed_events(self) -> None:
+        active = sorted(k for k, v in self._event_callbacks.items() if v)
+        if active != self._subscribed_events:
+            self._subscribed_events = active
 
     def off(
         self,
@@ -703,10 +713,12 @@ class NiiVue(_GeneratedNiiVue):
         """
         if callback is None:
             self._event_callbacks.pop(event, None)
+            self._sync_subscribed_events()
             return
         cbs = self._event_callbacks.get(event)
         if cbs and callback in cbs:
             cbs.remove(callback)
+            self._sync_subscribed_events()
 
     # Internal: route messages from JS
 

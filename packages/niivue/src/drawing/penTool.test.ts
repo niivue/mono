@@ -4,6 +4,7 @@ import {
   bucketFill,
   clampToDimension,
   drawLine,
+  drawPenFilled,
   drawPoint,
   drawShapeFill,
   drawSphere,
@@ -763,4 +764,40 @@ test('bucketFill word-skip respects walls at every alignment and unaligned views
   sub[3] = 7
   expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 256).filled).toBe(0)
   expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 2).filled).toBe(34)
+})
+
+test('drawPenFilled fills bbox in-place across all planes, edges, and fillOverwrites=false', () => {
+  const dims = [3, 12, 10, 8]
+  const nv = 12 * 10 * 8
+  const square = (
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    slice: number,
+    plane: number,
+  ) => {
+    const pt = (u: number, v: number) =>
+      plane === 0 ? [u, v, slice] : plane === 1 ? [u, slice, v] : [slice, u, v]
+    return [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)]
+  }
+  for (const plane of [0, 1, 2]) {
+    const bm = new Uint8Array(nv)
+    // Sentinel on another slice must stay untouched.
+    bm[voxelIndex(1, 1, plane === 0 ? 7 : 0, 12, 10)] = 5
+    const r = drawPenFilled({
+      penFillPts: square(0, 0, 3, 3, 2, plane),
+      penAxCorSag: plane,
+      drawBitmap: bm,
+      dims,
+      penValue: 4,
+      fillOverwrites: true,
+      currentUndoBitmap: null,
+    })
+    expect(r.success).toBe(true)
+    expect(r.drawBitmap).toBe(bm)
+    const filled = bm.reduce((n, v) => n + (v === 4 ? 1 : 0), 0)
+    expect(filled).toBe(16)
+    expect(bm[voxelIndex(1, 1, plane === 0 ? 7 : 0, 12, 10)]).toBe(5)
+  }
 })

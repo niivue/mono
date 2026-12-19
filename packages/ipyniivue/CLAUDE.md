@@ -198,7 +198,10 @@ handles three kinds:
 internal events (`canvasResize`, `slicePointerMove`, `viewAttached`,
 `viewDestroyed`)
 that fire tens to hundreds of times per second during mount and
-flood the WebSocket. Event payloads are also passed through
+flood the WebSocket. Other events reach Python only while `nv.on` holds
+a callback for them (`_subscribed_events` trait); `locationChange`,
+`azimuthElevationChange` and `clipPlaneChange` also skip the read-only
+sync. Event payloads are also passed through
 `toJsonSafe` with size caps (`TJS_TYPED_MAX = 1024`,
 `TJS_ARRAY_MAX = 4096`) — events like `volumeLoaded` carry the full
 voxel buffer in their detail, and serializing 50 MB across the comm

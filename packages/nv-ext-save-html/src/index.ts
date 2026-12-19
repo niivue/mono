@@ -48,15 +48,22 @@ export interface SaveHTMLOptions {
 // Encoding / escaping helpers
 // ---------------------------------------------------------------------------
 
-/** Encode a Uint8Array to a base-64 string (works in browsers and workers). */
-function uint8ToBase64(bytes: Uint8Array): string {
-  // Chunk to avoid call-stack overflow with large arrays
-  const CHUNK = 0x8000
-  const parts: string[] = []
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)))
+/** Encode a Uint8Array as base64 chunks of 3 MiB, each embedded and decoded on its own. */
+function uint8ToBase64Chunks(bytes: Uint8Array): string[] {
+  const B64_CHUNK_BYTES = 3 * 1024 * 1024
+  const STR_CHUNK = 0x8000
+  const chunks: string[] = []
+  for (let off = 0; off < bytes.length; off += B64_CHUNK_BYTES) {
+    const end = Math.min(off + B64_CHUNK_BYTES, bytes.length)
+    const parts: string[] = []
+    for (let i = off; i < end; i += STR_CHUNK) {
+      parts.push(
+        String.fromCharCode(...bytes.subarray(i, Math.min(i + STR_CHUNK, end))),
+      )
+    }
+    chunks.push(btoa(parts.join('')))
   }
-  return btoa(parts.join(''))
+  return chunks
 }
 
 /**
@@ -81,13 +88,13 @@ function escapeHTML(text: string): string {
 // HTML template
 // ---------------------------------------------------------------------------
 
-function buildHTML(
+function buildHTMLParts(
   bundleSource: string,
-  base64Document: string,
+  base64Chunks: string[],
   canvasId: string,
   title: string,
-): string {
-  return `<!DOCTYPE html>
+): string[] {
+  const prefix = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -132,7 +139,8 @@ ${sanitizeForScriptTag(bundleSource)}
 
   <!-- NVD document data as gzip-compressed, base-64-encoded CBOR (inert) -->
   <script id="__nvd_data__" type="text/plain">
-${base64Document}
+`
+  const suffix = `
   </script>
 
   <!-- Loader: import the bundle, decode the document, restore the scene -->
@@ -145,12 +153,20 @@ ${base64Document}
     URL.revokeObjectURL(blobUrl);
     const NiiVue = niivueModule.default ?? niivueModule.NiiVue;
 
-    // 2. Decode base-64 and wrap as a File (loadDocument gunzips it)
-    const base64 = document.getElementById("__nvd_data__").textContent.trim();
-    const raw = atob(base64);
-    const compressed = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) compressed[i] = raw.charCodeAt(i);
-    const file = new File([compressed], "scene.nvd");
+    // 2. Decode each base-64 chunk and wrap as a File (loadDocument gunzips it).
+    // Chunks stay separate: one string past V8's length limit reads as empty.
+    const parts = [];
+    for (
+      let el = document.getElementById("__nvd_data__");
+      el?.type === "text/plain";
+      el = el.nextElementSibling
+    ) {
+      const raw = atob(el.textContent.trim());
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      parts.push(bytes);
+    }
+    const file = new File(parts, "scene.nvd");
 
     // 3. Create NiiVue, attach to canvas, and load the document
     const nv = new NiiVue();
@@ -159,27 +175,22 @@ ${base64Document}
   </script>
 </body>
 </html>`
+  const chunkSeparator = '\n  </script>\n  <script type="text/plain">\n'
+  return [
+    prefix,
+    ...base64Chunks.flatMap((c, i) => (i ? [chunkSeparator, c] : [c])),
+    suffix,
+  ]
 }
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-/**
- * Generate a self-contained HTML string that embeds the current NiiVue scene.
- *
- * The returned HTML includes the niivue library and all loaded data (volumes,
- * meshes, drawings, settings). Opening the HTML file in a browser will
- * recreate the scene — no server or external files needed.
- *
- * @param nv      - The NiiVue instance whose scene to export.
- * @param options - See {@link SaveHTMLOptions}.
- * @returns A complete HTML document as a string.
- */
-export async function generateHTML(
+async function encodeHTMLParts(
   nv: NiiVue,
   options: SaveHTMLOptions,
-): Promise<string> {
+): Promise<string[]> {
   const {
     niivueBundleSource,
     canvasId = 'gl1',
@@ -197,18 +208,36 @@ export async function generateHTML(
   // by name, so the document carries no environment-specific matcap URL.
   const nvdBytes = nv.serializeDocument()
 
-  // Gzip-compress then base-64-encode for embedding
+  // Gzip-compress then base-64-encode in 3 MiB chunks
   const compressed = await gzip(nvdBytes)
-  const base64 = uint8ToBase64(compressed)
+  const base64Chunks = uint8ToBase64Chunks(compressed)
 
-  return buildHTML(niivueBundleSource, base64, canvasId, title)
+  return buildHTMLParts(niivueBundleSource, base64Chunks, canvasId, title)
+}
+
+/**
+ * Generate a self-contained HTML string that embeds the current NiiVue scene.
+ *
+ * The returned HTML includes the niivue library and all loaded data (volumes,
+ * meshes, drawings, settings). Opening the HTML file in a browser will
+ * recreate the scene — no server or external files needed.
+ *
+ * @param nv      - The NiiVue instance whose scene to export.
+ * @param options - See {@link SaveHTMLOptions}.
+ * @returns A complete HTML document as a string.
+ */
+export async function generateHTML(
+  nv: NiiVue,
+  options: SaveHTMLOptions,
+): Promise<string> {
+  return (await encodeHTMLParts(nv, options)).join('')
 }
 
 /**
  * Download the current NiiVue scene as a self-contained HTML file.
  *
- * Convenience wrapper around {@link generateHTML} that triggers a browser
- * download.
+ * Hands the base64 chunks to Blob as separate parts. Joined into one string,
+ * a scene past V8's ~512 Mi-character limit was saved with no data.
  *
  * @param nv       - The NiiVue instance whose scene to export.
  * @param filename - Name of the downloaded file (default: `"scene.html"`).
@@ -219,8 +248,8 @@ export async function saveHTML(
   filename = 'scene.html',
   options: SaveHTMLOptions,
 ): Promise<void> {
-  const html = await generateHTML(nv, options)
-  const blob = new Blob([html], { type: 'text/html' })
+  const parts = await encodeHTMLParts(nv, options)
+  const blob = new Blob(parts, { type: 'text/html' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

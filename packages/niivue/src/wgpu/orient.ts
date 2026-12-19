@@ -507,12 +507,35 @@ export async function prepareOrientTextureCache(
     existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
     dimensionsMatch(existingCache.dimsOut, dimsOut) &&
-    existingCache.colormapKey === colormapKey &&
     // A modulator edited in place keeps its grid: its weights are rewritten
     // below. A new grid needs a new texture and so a new bind group.
     (existingCache.modKey === modKey ||
       modTextureFits(existingCache.modTexture, mod))
   if (canReuse) {
+    // Refresh colormap resources before checking dataVersion so any in-place
+    // voxel edit landing during the await is still uploaded below.
+    if (existingCache.colormapKey !== colormapKey) {
+      const prevCmap = existingCache.colormapTexture
+      const prevNeg = existingCache.hasNegativeColormap
+        ? existingCache.negativeColormapTexture
+        : null
+      const cmap = await createColormapResources(device, nvimage)
+      const cached = ensureOrientPipeline(device, pipelineType)
+      existingCache.colormapTexture = cmap.colormapTexture
+      existingCache.negativeColormapTexture = cmap.negativeColormapTexture
+      existingCache.hasNegativeColormap = cmap.hasNegativeColormap
+      existingCache.sampler = cmap.sampler
+      existingCache.bindGroup = createOrientBindGroup(device, cached.layout, {
+        uniformBuffer: existingCache.uniformBuffer,
+        sourceTexture: existingCache.sourceTexture,
+        outputTexture: existingCache.outputTexture,
+        modTexture: existingCache.modTexture,
+        ...cmap,
+      })
+      prevCmap.destroy()
+      if (prevNeg) prevNeg.destroy()
+      existingCache.colormapKey = colormapKey
+    }
     // Same buffer, but the voxels may have been edited in place
     // (updateVolumeData): rewrite the source texture without reallocating it.
     const dataVersion = nvimage._dataVersion ?? 0
@@ -620,6 +643,7 @@ export async function volume2Texture(
   mod: ModulationTextureParams | null = null,
   sharedModTexture: GPUTexture | null = null,
   keepColormapAlpha = false,
+  shared?: { source: GPUTexture; cmap: ColormapResources },
 ): Promise<GPUTexture> {
   mod = supportedModulation(device, mod)
   if (!nvimage.dimsRAS || !nvimageTarget.dimsRAS) {
@@ -642,13 +666,17 @@ export async function volume2Texture(
         nvimageTarget.dimsRAS[3],
       ]
   const cached = ensureOrientPipeline(device, pipelineType)
-  const sourceTexture = device.createTexture({
-    size: dimsIn,
-    format,
-    dimension: '3d',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  })
-  writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+  const sourceTexture =
+    shared?.source ??
+    device.createTexture({
+      size: dimsIn,
+      format,
+      dimension: '3d',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    })
+  if (!shared) {
+    writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+  }
   const uniformBuffer = device.createBuffer({
     size: ORIENT_UNIFORM_SIZE,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -664,7 +692,7 @@ export async function volume2Texture(
   )
   const modTexture = sharedModTexture ?? createModTexture(device, mod)
   const outputTexture = createOrientOutputTexture(device, dimsOut)
-  const cmap = await createColormapResources(device, nvimage)
+  const cmap = shared?.cmap ?? (await createColormapResources(device, nvimage))
   const bindGroup = createOrientBindGroup(device, cached.layout, {
     uniformBuffer,
     sourceTexture,
@@ -673,11 +701,15 @@ export async function volume2Texture(
     ...cmap,
   })
   dispatchCompute3D(device, cached.pipeline, bindGroup, dimsOut)
-  await device.queue.onSubmittedWorkDone()
-  sourceTexture.destroy()
+  // Shared chunk resources skip the wait: WebGPU defers destroy() until
+  // submitted work using the resource completes.
+  if (!shared) {
+    await device.queue.onSubmittedWorkDone()
+    sourceTexture.destroy()
+    cmap.colormapTexture.destroy()
+    if (cmap.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
+  }
   if (!sharedModTexture) modTexture.destroy()
-  cmap.colormapTexture.destroy()
-  if (cmap.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
   uniformBuffer.destroy()
   return outputTexture
 }
@@ -708,8 +740,25 @@ export async function overlay2TextureChunked(
   mod = supportedModulation(device, mod)
   const [dx, dy, dz] = plan.volumeDims
   const out: GPUTexture[] = []
+  const dt = nvimage.hdr.datatypeCode
+  const isRgba = dt === 2304 || dt === 128
   const sharedModTexture = mod ? createModTexture(device, mod) : null
+  let source: GPUTexture | undefined
+  let cmap: ColormapResources | undefined
   try {
+    if (!isRgba && nvimage.img) {
+      const { format, bytesPerVoxel } = getTextureFormat(dt)
+      const dimsIn = [nvimage.dims[1], nvimage.dims[2], nvimage.dims[3]]
+      source = device.createTexture({
+        size: dimsIn,
+        format,
+        dimension: '3d',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      })
+      writeSourceTexture(device, source, nvimage, dimsIn, bytesPerVoxel)
+      cmap = await createColormapResources(device, nvimage)
+    }
+    const shared = source && cmap ? { source, cmap } : undefined
     for (const desc of plan.chunks) {
       const [ox, oy, oz] = desc.texOrigin
       const [sx, sy, sz] = desc.texDims
@@ -725,10 +774,17 @@ export async function overlay2TextureChunked(
           desc.texDims,
           chunkModulationParams(mod, scale, offset),
           sharedModTexture,
+          false,
+          shared,
         ),
       )
     }
   } finally {
+    source?.destroy()
+    if (cmap) {
+      cmap.colormapTexture.destroy()
+      if (cmap.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
+    }
     sharedModTexture?.destroy()
   }
   return out

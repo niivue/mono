@@ -219,6 +219,9 @@ test('a bundled label table keeps its codes and cinematic materials', () => {
   ])
   const i = ts?.labels?.indexOf('kidney_left') ?? -1
   expect(ts?.codes?.[i]).toBe('SCT:64033007/SCT:7771000')
+  // A shared code would send a lookup to the wrong side (kidney cysts did).
+  const codes = ts?.codes ?? []
+  expect(new Set(codes).size).toBe(codes.length)
   expect([ts?.S?.length, ts?.surface?.length]).toEqual([
     ts?.I.length,
     ts?.I.length,

@@ -920,13 +920,15 @@ export async function omeZarrVolumesFrom(
   )
   let nextIndex = 0
   let failed = false
+  // One channel failing fails the load: stop the other channels' reads too.
+  const abort = new AbortController()
   const worker = async (): Promise<void> => {
     while (!failed && nextIndex < wanted.length) {
       const orderIndex = nextIndex++
       const channel = wanted[orderIndex] as number
       const img = frames
-        ? await frames.load(channel, timepoint)
-        : await readFrame(channel, timepoint)
+        ? await frames.load(channel, timepoint, abort.signal)
+        : await readFrame(channel, timepoint, abort.signal)
       const display = channelDisplay(
         source,
         channel,
@@ -966,6 +968,7 @@ export async function omeZarrVolumesFrom(
     Array.from({ length: concurrency }, () =>
       worker().catch((err) => {
         failed = true
+        abort.abort(err)
         throw err
       }),
     ),

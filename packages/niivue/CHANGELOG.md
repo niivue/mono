@@ -1,3 +1,18 @@
+## 1.0.0-rc.307 (2026-12-19)
+
+### Features
+
+- **niivue:** cinematic labels from a label volume on another grid (nearest-neighbour resample onto the base grid) ([a136c9e3c](https://github.com/niivue/mono/commit/a136c9e3c))
+- **niivue:** bundled totalsegmentator label table with SNOMED codes and cinematic materials; bundled LUTs keep codes and cinematic keys ([10a826459](https://github.com/niivue/mono/commit/10a826459))
+
+### Fixes
+
+- **niivue:** totalsegmentator table uses TotalSegmentator v2 total IDs (was alphabetical) ([b6428bd4d](https://github.com/niivue/mono/commit/b6428bd4d))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.306 (2026-12-18)
 
 ### Fixes

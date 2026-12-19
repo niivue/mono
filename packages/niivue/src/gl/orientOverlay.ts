@@ -1130,27 +1130,68 @@ export function overlay2TextureChunked(
   mod = supportedModulation(gl, mod)
   const [dx, dy, dz] = plan.volumeDims
   const out: WebGLTexture[] = []
+  if (plan.chunks.length === 0) return out
+  if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
+    for (let i = 0; i < plan.chunks.length; i++) {
+      out.push(rgba2Texture(gl, nvimage))
+    }
+    return out
+  }
+  if (!nvimageTarget.dimsRAS) {
+    throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
+  }
+  const dimsIn = [
+    nvimage.hdr.dims[1] ?? 0,
+    nvimage.hdr.dims[2] ?? 0,
+    nvimage.hdr.dims[3] ?? 0,
+  ]
+  const texConfig = getTextureConfig(nvimage.hdr.datatypeCode)
+  const inputData = prepareFrameData(nvimage, texConfig)
   const sharedModTexture = mod ? createModTexture(gl, mod) : null
+  let res: ReturnType<typeof createPassResources> | undefined
   try {
-    for (const desc of plan.chunks) {
+    res = createPassResources(
+      gl,
+      texConfig,
+      dimsIn,
+      plan.chunks[0].texDims,
+      inputData,
+      nvimage,
+    )
+    for (let i = 0; i < plan.chunks.length; i++) {
+      const desc = plan.chunks[i]
       const [ox, oy, oz] = desc.texOrigin
       const [sx, sy, sz] = desc.texDims
       const scale = [sx / dx, sy / dy, sz / dz]
       const offset = [ox / dx, oy / dy, oz / dz]
-      out.push(
-        overlay2Texture(
-          gl,
-          nvimage,
-          nvimageTarget,
-          chunkOverlayMatrix(mtx, scale, offset),
-          overlayOpacity,
-          desc.texDims,
-          chunkModulationParams(mod, scale, offset),
-          sharedModTexture,
-        ),
+      const outputTexture =
+        i === 0 ? res.outputTexture : createRGBATexture(gl, desc.texDims)
+      runOrientPass(
+        gl,
+        {
+          ...res,
+          outputTexture,
+          dimsOut: desc.texDims,
+          modTexture: sharedModTexture,
+        },
+        nvimage,
+        chunkOverlayMatrix(mtx, scale, offset),
+        overlayOpacity,
+        chunkModulationParams(mod, scale, offset),
+        false,
+        true,
       )
+      out.push(outputTexture)
     }
   } finally {
+    if (res) {
+      gl.deleteTexture(res.inputTexture)
+      gl.deleteTexture(res.colormapTexture)
+      gl.deleteTexture(res.negColormapTexture)
+      gl.deleteBuffer(res.vbo)
+      gl.deleteVertexArray(res.vao)
+      gl.deleteFramebuffer(res.framebuffer)
+    }
     if (sharedModTexture) gl.deleteTexture(sharedModTexture)
   }
   return out

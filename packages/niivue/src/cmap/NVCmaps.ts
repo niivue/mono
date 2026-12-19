@@ -122,6 +122,7 @@ export type LutDef = {
   A: number[]
   I: number[]
   labels?: string[]
+  codes?: string[]
   // Suggested display window, e.g. the Hounsfield range a CT colormap targets.
   min?: number
   max?: number
@@ -176,6 +177,12 @@ function buildLutIndex(): Map<string, LutDef> {
       if (Array.isArray(mod.labels)) {
         entry.labels = (mod.labels as string[]).slice()
       }
+      if (Array.isArray(mod.codes))
+        entry.codes = (mod.codes as string[]).slice()
+      // Bundled label tables may carry cinematic materials, as addColormap keeps them.
+      for (const key of CINEMATIC_KEYS)
+        if (mod[key] !== undefined)
+          Object.assign(entry, { [key]: structuredClone(mod[key]) })
       applyWindow(entry, mod)
       map.set(name, entry)
     } else {
@@ -518,6 +525,7 @@ export function colormapEntry(
   }
   const entry: LutDef = { R, G, B, A, I }
   if (Array.isArray(cmap.labels)) entry.labels = cmap.labels.slice()
+  if (Array.isArray(cmap.codes)) entry.codes = cmap.codes.slice()
   applyWindow(entry, cmap)
   for (const key of CINEMATIC_KEYS) {
     if (cmap[key] !== undefined) {

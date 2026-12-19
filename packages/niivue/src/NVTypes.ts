@@ -396,6 +396,12 @@ export type ColorMap = {
   min?: number
   max?: number
   labels?: string[]
+  /**
+   * Label table: the coded concept of each entry, `<scheme>:<code>` with an
+   * optional `/<scheme>:<modifier>` (e.g. SNOMED `SCT:64033007/SCT:7771000`,
+   * left kidney), so a DICOM SEG segment can find its entry by code. Shares `I`.
+   */
+  codes?: string[]
   // Optional cinematic keys (VOLUME_RENDER_MODE.CINEMATIC); arrays share `I`.
   /** Alpha at high gradient (surfaces), 0-255; `A` is then the interior alpha. */
   E?: number[]

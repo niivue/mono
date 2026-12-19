@@ -36,7 +36,7 @@ await nv.loadVolumes([
 The URL can also be a `File`, and `addColormap(name, { R, G, B, labels })`
 registers a table you build in code. `labels` may be empty: it still marks
 the colormap as a label table. Built-in label colormaps include
-`freesurfer`, `itksnap`, `slicer3d` and `Random` (generated per volume);
+`freesurfer`, `itksnap`, `slicer3d`, `totalsegmentator` and `Random` (generated per volume);
 `nv.colormapNames('label')` lists them all:
 
 ```js
@@ -57,6 +57,10 @@ a live segmentation keeps distinct colors.
 Label volumes are sampled with nearest-neighbor interpolation on 2D slices,
 so region borders stay sharp. A volume's `isNearestInterpolation` option
 overrides that choice.
+
+`totalsegmentator` (TotalSegmentator v2 `total` IDs) also lists each entry's SNOMED code in `codes`
+(`SCT:<type>[/SCT:<modifier>]`) and carries cinematic materials, so a DICOM
+SEG's segments can take their material by code (`lookupColorMap('totalsegmentator')`).
 
 ## Reading labels
 

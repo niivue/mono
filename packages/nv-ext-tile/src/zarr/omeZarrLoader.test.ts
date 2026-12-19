@@ -491,6 +491,32 @@ describe('omeZarrVolumesFrom', () => {
     expect(defaultOmeZarrLevel(patched, Number.MAX_SAFE_INTEGER)).toBe(1)
   })
 
+  test('a failing channel aborts the other channels in flight', async () => {
+    // One chunk per channel, so each channel is its own read.
+    const files = makeTczyxStore()
+    files.set('/0/.zarray', zarray([2, 2, 2, 3, 4], '<u2', [1, 1, 2, 3, 4]))
+    files.set('/0/0.0.0.0.0', new Uint8Array(24 * 2))
+    let otherAborted = false
+    const store = {
+      get: async (key: string, opts?: { signal?: AbortSignal }) => {
+        if (key === '/0/0.0.0.0.0') throw new Error('channel 0 failed')
+        if (key !== '/0/0.1.0.0.0') return files.get(key)
+        // Channel 1 stalls until aborted.
+        return new Promise<undefined>((resolve) =>
+          opts?.signal?.addEventListener('abort', () => {
+            otherAborted = true
+            resolve(undefined)
+          }),
+        )
+      },
+    }
+    const source = await openOmeZarr(store)
+    await expect(
+      omeZarrVolumesFrom(source, { channels: [0, 1], level: 0 }),
+    ).rejects.toThrow('channel 0 failed')
+    expect(otherAborted).toBe(true)
+  })
+
   test('validates channel, timepoint and level before any read', async () => {
     const source = await openOmeZarr(makeTczyxStore())
     await expect(omeZarrVolumesFrom(source, { channels: [2] })).rejects.toThrow(

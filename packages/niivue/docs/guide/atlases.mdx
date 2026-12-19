@@ -59,8 +59,11 @@ so region borders stay sharp. A volume's `isNearestInterpolation` option
 overrides that choice.
 
 `totalsegmentator` (TotalSegmentator v2 `total` IDs) also lists each entry's SNOMED code in `codes`
-(`SCT:<type>[/SCT:<modifier>]`) and carries cinematic materials, so a DICOM
-SEG's segments can take their material by code (`lookupColorMap('totalsegmentator')`).
+(`SCT:<type>[/SCT:<modifier>]`, the modifier being laterality) and carries
+cinematic materials (`lookupColorMap('totalsegmentator')`). A DICOM SEG's segment
+codes can be matched against `codes` to pick a material; NiiVue does not do the
+matching. TotalSegmentator's own SEG writer omits the laterality modifier, so a
+type-only code matches both sides of a paired organ.
 
 ## Reading labels
 

@@ -447,8 +447,8 @@ export function customColormaps(): Record<string, ColorMap> {
  * LUT fills the full range instead of collapsing to the first N slots).
  *
  * A `labels` array (empty is fine) makes it a label table: `I` then defaults
- * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max) and the
- * cinematic keys (CINEMATIC_KEYS) are kept.
+ * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max), `codes`
+ * and the cinematic keys (CINEMATIC_KEYS) are kept.
  *
  * @returns The canonical name under which the colormap was stored, so
  *   callers can emit events or round-trip the value without re-applying

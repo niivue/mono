@@ -473,6 +473,7 @@ export interface ColormapToAdd {
   A?: number[]
   I?: number[]
   labels?: string[]
+  codes?: string[]
 }
 
 /** What a document's settings do on save or load. */

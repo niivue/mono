@@ -332,6 +332,7 @@ describe('add_colormap', () => {
         A: [0, 255],
         I: [0, 255],
         labels: ['cold', 'hot'],
+        codes: ['SCT:1', 'SCT:2'],
       }),
     ).resolves.toEqual({ name: 'fire', colormaps: ['gray', 'fire'] })
     expect(view.addColormap).toHaveBeenCalledWith('fire', {
@@ -341,6 +342,7 @@ describe('add_colormap', () => {
       A: [0, 255],
       I: [0, 255],
       labels: ['cold', 'hot'],
+      codes: ['SCT:1', 'SCT:2'],
     })
   })
 

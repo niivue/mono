@@ -852,7 +852,7 @@ export abstract class NVViewBase<
             (cinematicLabels ? 1 : 0)
         ) {
           this._warnCinematic(
-            'overlays not drawn: cinematic draws standard overlays or one same-grid label volume, not a mix, PAQD, a channel stack, or anything on a streamed volume',
+            'overlays not drawn: cinematic draws standard overlays or one label volume, not a mix, PAQD, a channel stack, or anything on a streamed volume',
           )
         }
       }

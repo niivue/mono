@@ -23,6 +23,7 @@ import {
   labelMaterials,
   lightVector,
   packMarchParams,
+  resampleLabelIds,
   sanitizeIntensities,
   TF_H,
   TF_W,
@@ -320,8 +321,9 @@ describe('findLabelVolume', () => {
     })
     const other = volume(new Float32Array(27), 3, { colormapLabel: lut })
     const labels = volume(new Float32Array(8), 2, { colormapLabel: lut })
+    // The same grid wins; another grid is used (resampled) only without one.
     expect(findLabelVolume([base, hidden, other, labels])).toBe(labels)
-    expect(findLabelVolume([base, other])).toBeNull()
+    expect(findLabelVolume([base, other])).toBe(other)
     // PAQD holds label/probability pairs, not label ids.
     const paqd = volume(new Float32Array(8), 2, {
       colormapLabel: lut,
@@ -332,6 +334,29 @@ describe('findLabelVolume', () => {
     })
     expect(findLabelVolume([base, paqd])).toBeNull()
   })
+})
+
+test('resampleLabelIdsPlacesASliceSubsetOnTheBaseGrid', () => {
+  // frac2mm as calculateRAS builds it for an axis-aligned 1 mm grid: voxel i centre at origin + i.
+  const frac2mm = (d: number[], o: number[]) => {
+    const m = mat4.fromScaling(mat4.create(), d as [number, number, number])
+    m[12] = o[0] - 0.5
+    m[13] = o[1] - 0.5
+    m[14] = o[2] - 0.5
+    return m
+  }
+  // A 2x2x2 SEG covering slices 1-2 of a 2x2x4 image (IDC SEGs keep only segmented slices).
+  const seg = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])
+  const out = resampleLabelIds(
+    seg,
+    [2, 2, 2],
+    frac2mm([2, 2, 2], [0, 0, 1]),
+    [2, 2, 4],
+    frac2mm([2, 2, 4], [0, 0, 0]),
+  )
+  expect(Array.from(out)).toEqual([
+    0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0,
+  ])
 })
 
 test('standardOverlaysExcludeVisibleLabelsAndStreamedVolumes', () => {

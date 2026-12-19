@@ -58,7 +58,7 @@ export enum DRAG_MODE {
  * (intensity x gradient) transfer function baked from the volume's colormap
  * or `cinematic.colormap`,
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
- * frames. A label volume on the same grid supplies per-label materials;
+ * frames. A label volume (resampled onto volume 0's grid when on another) supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
  * drawing supplies the labels. A streamed background is traced only under a
  * `'slices'` budget plan, without overlays or labels, and otherwise falls back

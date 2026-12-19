@@ -88,7 +88,8 @@ its own `min`..`max` (else volumes[0]'s window), which leaves 2D slices and wind
 interior alpha), `S` (specular), `gradient {lo, hi}` (HU/mm interior-to-surface
 ramp), `gMax`, `shininess`, `labelBlend`. Label volume: the first volume after
 volumes[0] with a label colormap that is drawn and shares volumes[0]'s grid
-(dims, frac2mm within 1e-3); values must be 0-254 (warned otherwise). Its label
+(dims, frac2mm within 1e-3), else the first such volume on another grid, its ids
+resampled onto volumes[0]'s grid once (nearest neighbour, `resampleLabelIds`; outside its field of view is unlabeled); values must be 0-254 (warned otherwise). Its label
 colormap is the material table (`R G B A I labels` plus per-label `S`,
 `surface`, `lo`/`hi`, `normalize`); `hiddenLabels` (legend toggle) hide labels.
 In cinematic tiles the classic volume draw is skipped, so the label volume is
@@ -130,8 +131,8 @@ cinematic renderer never frees the borrowed texture.
 (`lighting.y`) and the extinction pass (a longer reference step).
 
 **Limits:** not drawn, with one `log.warn`: standard overlays mixed with a
-visible label volume (the same-grid label volume draws alone), and any visible
-PAQD, streamed or off-grid label overlay (all standard overlays omitted).
+visible label volume (the label volume draws alone), and any visible
+PAQD, streamed or second label overlay (all standard overlays omitted).
 Channel stacks draw no overlays. A streamed background is traced only under a
 `'slices'` budget plan, from its whole-volume floor (`renderFloorVolume`) at the
 streamed volume's own `frac2mm`, without overlays, labels or the drawing; with

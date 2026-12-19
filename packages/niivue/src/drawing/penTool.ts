@@ -208,6 +208,8 @@ export interface FloodFill3DParams {
   fillOverwrites: boolean
   // Safety cap so a fill over a huge connected region can't run unbounded.
   maxVoxels?: number
+  // When set, confine the grow to a single slice (2D-connected).
+  restrictToSlice?: { axis: number; index: number }
 }
 
 export interface FloodFill3DResult {
@@ -217,53 +219,76 @@ export interface FloodFill3DResult {
   hitCap: boolean
 }
 
-/**
- * 3D region-grow flood fill for drawing on exploded blocks (no slice plane).
- * Seeded at `seed`, grows over 6-connected voxels for which `keep` is true and
- * paints them `penValue`. Honors `fillOverwrites` (skip already-painted voxels
- * when false and not erasing) and stops at `maxVoxels`. Returns the painted-voxel
- * count and inclusive AABB (for the incremental drawing flush); `filled` is 0 and
- * the AABB collapses to the seed when the seed itself fails `keep`.
- */
-export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
-  const { seed, drawBitmap, dims, penValue, keep, fillOverwrites } = params
+// Marks voxel `vi` visited and pushes (x, y, z) if new. A module-level helper:
+// a closure slowed warm fills in Chromium, an unrolled body slowed first fills.
+function pushVoxel(
+  visited: Uint32Array,
+  stack: Uint16Array | Uint32Array,
+  top: number,
+  vi: number,
+  x: number,
+  y: number,
+  z: number,
+): number {
+  // Not `vi >>> 5`: that wraps past 2^32 voxels. Exact while vi < 2^37.
+  const w = (vi / 32) >>> 0
+  const b = 1 << (vi & 31)
+  if ((visited[w] & b) !== 0) return top
+  visited[w] |= b
+  stack[top] = x
+  stack[top + 1] = y
+  stack[top + 2] = z
+  return top + 3
+}
+
+// Separate from floodFill3D: sharing a function with the setup made WebKit's
+// warm fill ~2x slower.
+function growRegion(
+  params: FloodFill3DParams,
+  sx: number,
+  sy: number,
+  sz: number,
+  vs: number[],
+  nVisited: number,
+): FloodFill3DResult {
+  const { drawBitmap, dims, penValue, keep, fillOverwrites } = params
   const dx = dims[1]
   const dy = dims[2]
   const dz = dims[3]
-  const cap = params.maxVoxels ?? dx * dy * dz
-  const sx = Math.round(seed[0])
-  const sy = Math.round(seed[1])
-  const sz = Math.round(seed[2])
-  const min: [number, number, number] = [sx, sy, sz]
-  const max: [number, number, number] = [sx, sy, sz]
-  const inBounds = (x: number, y: number, z: number): boolean =>
-    x >= 0 && y >= 0 && z >= 0 && x < dx && y < dy && z < dz
-  if (!inBounds(sx, sy, sz) || !keep(sx, sy, sz)) {
-    return { filled: 0, min, max, hitCap: false }
-  }
+  const dxy = dx * dy
+  const cap = params.maxVoxels ?? dxy * dz
+  const [vx, vy, vz] = vs
   const skipOverwrite = fillOverwrites === false && penValue !== 0
   // Visited marks prevent re-enqueuing; separate from the draw bitmap so an
-  // eraser fill (penValue 0) still terminates.
-  const visited = new Uint8Array(dx * dy * dz)
-  const stack: number[] = [sx, sy, sz]
-  // Mark visited on PUSH (not on pop), so each voxel is enqueued at most once and
-  // the stack stays bounded by the region size instead of ~6x it.
-  visited[voxelIndex(sx, sy, sz, dx, dy)] = 1
-  const pushIfNew = (nx: number, ny: number, nz: number): void => {
-    const nf = voxelIndex(nx, ny, nz, dx, dy)
-    if (!visited[nf]) {
-      visited[nf] = 1
-      stack.push(nx, ny, nz)
-    }
-  }
+  // eraser fill (penValue 0) still terminates. 1 bit per voxel.
+  const visited = new Uint32Array(Math.ceil(nVisited / 32))
+  const useU16 = dx <= 65535 && dy <= 65535 && dz <= 65535
+  let stack: Uint16Array | Uint32Array = useU16
+    ? new Uint16Array(4096 * 3)
+    : new Uint32Array(4096 * 3)
+  let top = pushVoxel(
+    visited,
+    stack,
+    0,
+    sx * vx + sy * vy + sz * vz,
+    sx,
+    sy,
+    sz,
+  )
   let filled = 0
   let hitCap = false
-  while (stack.length > 0) {
-    const z = stack.pop() as number
-    const y = stack.pop() as number
-    const x = stack.pop() as number
-    const flat = voxelIndex(x, y, z, dx, dy)
+  let min0 = sx
+  let min1 = sy
+  let min2 = sz
+  let max0 = sx
+  let max1 = sy
+  let max2 = sz
+  while (top > 0) {
+    const z = stack[--top]
+    const y = stack[--top]
+    const x = stack[--top]
     if (!keep(x, y, z)) continue
+    const flat = x + y * dx + z * dxy
     if (!(skipOverwrite && drawBitmap[flat] !== 0)) {
       // Check the cap before painting so exhausting the region exactly at the
       // cap is a clean finish, not a spurious early stop.
@@ -273,21 +298,69 @@ export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
       }
       drawBitmap[flat] = penValue
       filled++
-      if (x < min[0]) min[0] = x
-      if (y < min[1]) min[1] = y
-      if (z < min[2]) min[2] = z
-      if (x > max[0]) max[0] = x
-      if (y > max[1]) max[1] = y
-      if (z > max[2]) max[2] = z
+      if (x < min0) min0 = x
+      if (y < min1) min1 = y
+      if (z < min2) min2 = z
+      if (x > max0) max0 = x
+      if (y > max1) max1 = y
+      if (z > max2) max2 = z
     }
-    if (x + 1 < dx) pushIfNew(x + 1, y, z)
-    if (x - 1 >= 0) pushIfNew(x - 1, y, z)
-    if (y + 1 < dy) pushIfNew(x, y + 1, z)
-    if (y - 1 >= 0) pushIfNew(x, y - 1, z)
-    if (z + 1 < dz) pushIfNew(x, y, z + 1)
-    if (z - 1 >= 0) pushIfNew(x, y, z - 1)
+    if (top + 18 > stack.length) {
+      const next = useU16
+        ? new Uint16Array(stack.length * 2)
+        : new Uint32Array(stack.length * 2)
+      next.set(stack)
+      stack = next
+    }
+    const vi = x * vx + y * vy + z * vz
+    if (x + 1 < dx) top = pushVoxel(visited, stack, top, vi + vx, x + 1, y, z)
+    if (x > 0) top = pushVoxel(visited, stack, top, vi - vx, x - 1, y, z)
+    if (y + 1 < dy) top = pushVoxel(visited, stack, top, vi + vy, x, y + 1, z)
+    if (y > 0) top = pushVoxel(visited, stack, top, vi - vy, x, y - 1, z)
+    if (z + 1 < dz) top = pushVoxel(visited, stack, top, vi + vz, x, y, z + 1)
+    if (z > 0) top = pushVoxel(visited, stack, top, vi - vz, x, y, z - 1)
   }
-  return { filled, min, max, hitCap }
+  return { filled, min: [min0, min1, min2], max: [max0, max1, max2], hitCap }
+}
+
+/**
+ * 3D region-grow flood fill for drawing on exploded blocks (or one slice with
+ * `restrictToSlice`).
+ * Seeded at `seed`, grows over 6-connected voxels for which `keep` is true and
+ * paints them `penValue`. Honors `fillOverwrites` (skip already-painted voxels
+ * when false and not erasing) and stops at `maxVoxels`. Returns the painted-voxel
+ * count and inclusive AABB (for the incremental drawing flush); `filled` is 0 and
+ * the AABB collapses to the seed when the seed itself fails `keep`.
+ */
+export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
+  const { seed, dims } = params
+  const sx = Math.round(seed[0])
+  const sy = Math.round(seed[1])
+  const sz = Math.round(seed[2])
+  const slice = params.restrictToSlice
+  if (
+    sx < 0 ||
+    sy < 0 ||
+    sz < 0 ||
+    sx >= dims[1] ||
+    sy >= dims[2] ||
+    sz >= dims[3] ||
+    (slice && [sx, sy, sz][slice.axis] !== slice.index) ||
+    !params.keep(sx, sy, sz)
+  ) {
+    return { filled: 0, min: [sx, sy, sz], max: [sx, sy, sz], hitCap: false }
+  }
+  // Visited strides. A pinned slice gets stride 0 on its axis: the bitset
+  // covers one plane, and both off-plane neighbors alias the (visited)
+  // current voxel, so the grow stays 4-connected in plane.
+  const vs = [0, 0, 0]
+  let nVisited = 1
+  for (let a = 0; a < 3; a++) {
+    if (slice && a === slice.axis) continue
+    vs[a] = nVisited
+    nVisited *= dims[a + 1]
+  }
+  return growRegion(params, sx, sy, sz, vs, nVisited)
 }
 
 /**
@@ -473,13 +546,6 @@ export function magicWand3D(params: MagicWand3DParams): FloodFill3DResult {
   }
   const seedValue = params.sample(sx, sy, sz)
   const tol = Math.max(0, params.tolerance)
-  const slice = params.restrictToSlice
-  // A pinned plane rejects any off-plane voxel; since the flood is 6-connected,
-  // rejecting the two depth-axis neighbors keeps the whole grow on one slice.
-  const onPlane = slice
-    ? (x: number, y: number, z: number): boolean =>
-        [x, y, z][slice.axis] === slice.index
-    : (): boolean => true
   return floodFill3D({
     seed: [sx, sy, sz],
     drawBitmap: params.drawBitmap,
@@ -487,8 +553,8 @@ export function magicWand3D(params: MagicWand3DParams): FloodFill3DResult {
     penValue: params.penValue,
     fillOverwrites: params.fillOverwrites,
     maxVoxels: params.maxVoxels,
-    keep: (x, y, z) =>
-      onPlane(x, y, z) && Math.abs(params.sample(x, y, z) - seedValue) <= tol,
+    restrictToSlice: params.restrictToSlice,
+    keep: (x, y, z) => Math.abs(params.sample(x, y, z) - seedValue) <= tol,
   })
 }
 

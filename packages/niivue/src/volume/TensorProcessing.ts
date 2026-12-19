@@ -30,36 +30,23 @@ export function loadImgV1(
   isFlipY = false,
   isFlipZ = false,
 ): boolean {
-  // A copy, so the flips below act on this conversion only: a stored V1
-  // (from a tensor reader) stays as read, and a second call flips afresh.
-  let v1 = nvImage.v1?.slice()
-  if (!v1 && nvImage.nFrame4D === 3 && nvImage.img) {
-    if (nvImage.img instanceof Float32Array) {
-      v1 = nvImage.img.slice()
-    }
-  }
+  const v1 =
+    nvImage.v1 ??
+    (nvImage.nFrame4D === 3 && nvImage.img instanceof Float32Array
+      ? nvImage.img
+      : undefined)
   if (!v1) {
     log.warn('Image does not have V1 data')
     return false
   }
-  // Apply optional axis flips before conversion
-  if (isFlipX) {
-    for (let i = 0; i < nvImage.nVox3D; i++) {
-      v1[i] = -v1[i]
-    }
-  }
-  if (isFlipY) {
-    for (let i = nvImage.nVox3D; i < 2 * nvImage.nVox3D; i++) {
-      v1[i] = -v1[i]
-    }
-  }
-  if (isFlipZ) {
-    for (let i = 2 * nvImage.nVox3D; i < 3 * nvImage.nVox3D; i++) {
-      v1[i] = -v1[i]
-    }
-  }
-  // Convert using shared RGBA encoding (handles slope/intercept, NaN, sign encoding)
-  const result = convertFloat32RGBVector(nvImage.hdr, v1)
+  // Convert using shared RGBA encoding without cloning v1 (handles flips, slope/intercept, NaN, sign encoding)
+  const result = convertFloat32RGBVector(
+    nvImage.hdr,
+    v1,
+    isFlipX,
+    isFlipY,
+    isFlipZ,
+  )
   // Apply converted header and image back to the volume
   nvImage.hdr = result.hdr
   nvImage.img = result.img

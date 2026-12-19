@@ -95,6 +95,8 @@ const BYTES_PER_ELEMENT: Record<string, number> = {
  * the lesson of the streaming demo's L0 incident.
  */
 const OME_ZARR_LEVEL_BUDGET_BYTES = 256 * 2 ** 20
+// Channel bytes omeZarrVolumesFrom may read at once (it reads up to 4).
+const OME_ZARR_IN_FLIGHT_BYTES = 32 * 2 ** 20
 
 /** One resolution level, described in display terms. */
 export interface OmeZarrLevel {
@@ -905,45 +907,69 @@ export async function omeZarrVolumesFrom(
     : null
   const group = typeof options.lazyTime === 'object' ? options.lazyTime : {}
   const units = omeZarrSceneUnits(source)
-  const volumes: ImageFromUrlOptions[] = []
-  for (const [orderIndex, channel] of wanted.entries()) {
-    const img = frames
-      ? await frames.load(channel, timepoint)
-      : await readFrame(channel, timepoint)
-    const display = channelDisplay(
-      source,
-      channel,
-      colormaps[orderIndex],
-      dtype,
-    )
-    const frameSource: VolumeFrameSource | undefined = frames
-      ? {
-          count: source.timepointCount,
-          frame: timepoint,
-          group,
-          load: async (t, signal) => {
-            const img = await frames.load(channel, t, signal)
-            if (!signal?.aborted) prefetch?.next(channel, t, img.byteLength)
-            return img
-          },
-          cancel: () => prefetch?.cancel(channel),
-        }
-      : undefined
-    volumes.push({
-      ...(labels ? { name: display.name, colormap: 'Random' } : display),
-      url: placedChannelFile(
-        source.levels[level].dims,
-        datatypeCode,
-        img,
-        display.name,
-        omeZarrVoxelToWorld(source, level),
-        units,
-      ),
-      // Only 'all' loads inactive channels; requested ones always show.
-      visible: options.channels !== 'all' || display.visible,
-      ...(frameSource ? { frameSource } : {}),
-    })
+  const volumes = new Array<ImageFromUrlOptions>(wanted.length)
+  // zarr.get already fetches a channel's chunks at once, so parallel channels
+  // only help small, latency-bound channels; cap the bytes held in flight.
+  const concurrency = Math.max(
+    1,
+    Math.min(
+      4,
+      wanted.length,
+      Math.floor(OME_ZARR_IN_FLIGHT_BYTES / source.levels[level].channelBytes),
+    ),
+  )
+  let nextIndex = 0
+  let failed = false
+  const worker = async (): Promise<void> => {
+    while (!failed && nextIndex < wanted.length) {
+      const orderIndex = nextIndex++
+      const channel = wanted[orderIndex] as number
+      const img = frames
+        ? await frames.load(channel, timepoint)
+        : await readFrame(channel, timepoint)
+      const display = channelDisplay(
+        source,
+        channel,
+        colormaps[orderIndex],
+        dtype,
+      )
+      const frameSource: VolumeFrameSource | undefined = frames
+        ? {
+            count: source.timepointCount,
+            frame: timepoint,
+            group,
+            load: async (t, signal) => {
+              const img = await frames.load(channel, t, signal)
+              if (!signal?.aborted) prefetch?.next(channel, t, img.byteLength)
+              return img
+            },
+            cancel: () => prefetch?.cancel(channel),
+          }
+        : undefined
+      volumes[orderIndex] = {
+        ...(labels ? { name: display.name, colormap: 'Random' } : display),
+        url: placedChannelFile(
+          source.levels[level].dims,
+          datatypeCode,
+          img,
+          display.name,
+          omeZarrVoxelToWorld(source, level),
+          units,
+        ),
+        // Only 'all' loads inactive channels; requested ones always show.
+        visible: options.channels !== 'all' || display.visible,
+        ...(frameSource ? { frameSource } : {}),
+      }
+    }
   }
+  await Promise.all(
+    Array.from({ length: concurrency }, () =>
+      worker().catch((err) => {
+        failed = true
+        throw err
+      }),
+    ),
+  )
   return volumes
 }
 

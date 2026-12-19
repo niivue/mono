@@ -15,12 +15,12 @@ export { type EmImage, emImageToNifti } from './emImage'
 export { inflateMrc, type MrcKind, readMrc } from './mrc'
 export { naturalOrder, type StackOptions, stackSlices } from './stack'
 
-function toNifti(image: EmImage): ArrayBuffer {
+function toNifti(image: EmImage, inPlace = false): ArrayBuffer {
   if (!image.isCalibrated)
     console.warn(
       'The file states no pixel size: coordinates and lengths count pixels.',
     )
-  return emImageToNifti(image)
+  return emImageToNifti(image, inPlace)
 }
 
 /**
@@ -52,7 +52,7 @@ export function registerEmLoaders(nv: Pick<NiiVue, 'useLoader'>): void {
           console.warn(
             'MRC header marks an image stack; shown as a volume. Name the file .mrcs to see its images one by one.',
           )
-        return toNifti(readMrc(bytes, kind))
+        return toNifti(readMrc(bytes, kind), bytes !== buffer)
       },
       ext,
       'nii',

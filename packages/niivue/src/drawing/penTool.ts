@@ -700,17 +700,8 @@ export function floodFillSection(params: FloodFillSectionParams): void {
     const idx = x + y * w
     if (img2D[idx] !== 0) return
     img2D[idx] = 2
-    queue[tail] = x
-    queue[tail + 1] = y
-    tail = (tail + 2) % queue.length
-  }
-
-  function dequeue(): [number, number] | null {
-    if (head === tail) return null
-    const x = queue[head]
-    const y = queue[head + 1]
-    head = (head + 2) % queue.length
-    return [x, y]
+    queue[tail++] = x
+    queue[tail++] = y
   }
 
   for (let x = minX; x <= maxX; x++) {
@@ -722,14 +713,13 @@ export function floodFillSection(params: FloodFillSectionParams): void {
     enqueue(maxX, y)
   }
 
-  let pt: [number, number] | null = dequeue()
-  while (pt !== null) {
-    const [x, y] = pt
+  while (head < tail) {
+    const x = queue[head++]
+    const y = queue[head++]
     enqueue(x - 1, y)
     enqueue(x + 1, y)
     enqueue(x, y - 1)
     enqueue(x, y + 1)
-    pt = dequeue()
   }
 }
 
@@ -779,12 +769,6 @@ function drawLine2D(
   }
 }
 
-function constrainXY(xy: number[], dims2D: number[]): number[] {
-  const x = Math.min(Math.max(xy[0], 0), dims2D[0] - 1)
-  const y = Math.min(Math.max(xy[1], 0), dims2D[1] - 1)
-  return [x, y]
-}
-
 export function getSliceIndices(axCorSag: number): [number, number] {
   const [h, v] = IN_PLANE_AXES[axCorSag] ?? IN_PLANE_AXES[0]
   return [h, v]
@@ -809,55 +793,70 @@ export function drawPenFilled(
   }
 
   const [h, v] = getSliceIndices(penAxCorSag)
-  const dims2D = [dims[h + 1], dims[v + 1]]
-  const img2D = new Uint8Array(dims2D[0] * dims2D[1])
+  const dimH = dims[h + 1]
+  const dimV = dims[v + 1]
+  const maxH = dimH - 1
+  const maxV = dimV - 1
   const pen = 1
 
-  const startPt = constrainXY([penFillPts[0][h], penFillPts[0][v]], dims2D)
-  let minPt = [...startPt]
-  let maxPt = [...startPt]
-  let prevPt = startPt
-
+  let minX = clampToDimension(penFillPts[0][h], dimH)
+  let minY = clampToDimension(penFillPts[0][v], dimV)
+  let maxX = minX
+  let maxY = minY
   for (let i = 1; i < nPts; i++) {
-    let pt = [penFillPts[i][h], penFillPts[i][v]]
-    pt = constrainXY(pt, dims2D)
-    minPt = [Math.min(pt[0], minPt[0]), Math.min(pt[1], minPt[1])]
-    maxPt = [Math.max(pt[0], maxPt[0]), Math.max(pt[1], maxPt[1])]
-    drawLine2D(img2D, dims2D, prevPt, pt, pen)
+    const x = clampToDimension(penFillPts[i][h], dimH)
+    const y = clampToDimension(penFillPts[i][v], dimV)
+    if (x < minX) minX = x
+    else if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    else if (y > maxY) maxY = y
+  }
+
+  // Pad by 1 voxel (clamped to slice) so exterior flood can flow around the contour.
+  const boxX0 = minX > 0 ? minX - 1 : 0
+  const boxY0 = minY > 0 ? minY - 1 : 0
+  const boxX1 = maxX < maxH ? maxX + 1 : maxH
+  const boxY1 = maxY < maxV ? maxY + 1 : maxV
+  const bw = boxX1 - boxX0 + 1
+  const bh = boxY1 - boxY0 + 1
+  const boxDims = [bw, bh]
+  const img2D = new Uint8Array(bw * bh)
+
+  const startPt = [
+    clampToDimension(penFillPts[0][h], dimH) - boxX0,
+    clampToDimension(penFillPts[0][v], dimV) - boxY0,
+  ]
+  let prevPt = startPt
+  for (let i = 1; i < nPts; i++) {
+    const pt = [
+      clampToDimension(penFillPts[i][h], dimH) - boxX0,
+      clampToDimension(penFillPts[i][v], dimV) - boxY0,
+    ]
+    drawLine2D(img2D, boxDims, prevPt, pt, pen)
     prevPt = pt
   }
-
-  drawLine2D(img2D, dims2D, startPt, prevPt, pen)
-
-  const pad = 1
-  minPt[0] = Math.max(0, minPt[0] - pad)
-  minPt[1] = Math.max(0, minPt[1] - pad)
-  maxPt[0] = Math.min(dims2D[0] - 1, maxPt[0] + pad)
-  maxPt[1] = Math.min(dims2D[1] - 1, maxPt[1] + pad)
-
-  for (let y = 0; y < dims2D[1]; y++) {
-    for (let x = 0; x < dims2D[0]; x++) {
-      if (x >= minPt[0] && x <= maxPt[0] && y >= minPt[1] && y <= maxPt[1]) {
-        continue
-      }
-      const pxl = x + y * dims2D[0]
-      if (img2D[pxl] !== 0) continue
-      img2D[pxl] = 2
-    }
-  }
+  drawLine2D(img2D, boxDims, startPt, prevPt, pen)
 
   const startTime = Date.now()
-  floodFillSection({ img2D, dims2D, minPt, maxPt })
+  floodFillSection({
+    img2D,
+    dims2D: boxDims,
+    minPt: [0, 0],
+    maxPt: [bw - 1, bh - 1],
+  })
   log.debug(`FloodFill ${Date.now() - startTime}`)
 
   const slice = penFillPts[0][3 - (h + v)]
-  const newDrawBitmap = new Uint8Array(drawBitmap)
 
   if (penAxCorSag === 0) {
-    const offset = slice * dims2D[0] * dims2D[1]
-    for (let i = 0; i < dims2D[0] * dims2D[1]; i++) {
-      if (img2D[i] !== 2) {
-        newDrawBitmap[i + offset] = penValue
+    const sliceOffset = slice * dimH * dimV
+    for (let ly = 0; ly < bh; ly++) {
+      const srcRow = ly * bw
+      const dstRow = sliceOffset + (boxY0 + ly) * dimH + boxX0
+      for (let lx = 0; lx < bw; lx++) {
+        if (img2D[srcRow + lx] !== 2) {
+          drawBitmap[dstRow + lx] = penValue
+        }
       }
     }
   } else {
@@ -870,27 +869,27 @@ export function drawPenFilled(
       zOffset = slice
     }
 
-    let i = 0
-    for (let y = 0; y < dims2D[1]; y++) {
-      for (let x = 0; x < dims2D[0]; x++) {
-        if (img2D[i] !== 2) {
-          newDrawBitmap[x * xStride + y * yStride + zOffset] = penValue
+    for (let ly = 0; ly < bh; ly++) {
+      const srcRow = ly * bw
+      const dstRow = (boxY0 + ly) * yStride + zOffset + boxX0 * xStride
+      for (let lx = 0; lx < bw; lx++) {
+        if (img2D[srcRow + lx] !== 2) {
+          drawBitmap[dstRow + lx * xStride] = penValue
         }
-        i++
       }
     }
   }
 
   if (!fillOverwrites && currentUndoBitmap && currentUndoBitmap.length > 0) {
-    const nv = newDrawBitmap.length
+    const nv = drawBitmap.length
     const bmp = decodeRLE(currentUndoBitmap, nv)
     for (let i = 0; i < nv; i++) {
       if (bmp[i] === 0) continue
-      newDrawBitmap[i] = bmp[i]
+      drawBitmap[i] = bmp[i]
     }
   }
 
-  return { drawBitmap: newDrawBitmap, success: true }
+  return { drawBitmap, success: true }
 }
 
 export function isSamePoint(ptA: number[], ptB: number[]): boolean {

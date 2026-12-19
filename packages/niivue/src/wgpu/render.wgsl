@@ -326,7 +326,8 @@ fn rayMarchPass(
             }
             result.farthest = samplePos.a;
             var rgb = applyGamma(colorSample.rgb, gammaExp);
-            if (shadeAmount > 0.0 && (mip || (1.0 - result.color.a) * stepCorrectAlpha(colorSample.a, alphaExp) > 0.002)) {
+            // Raw alpha, not step-corrected: keeps the unlit share per unit depth independent of sample rate.
+            if (shadeAmount > 0.0 && (mip || (1.0 - result.color.a) * colorSample.a > 0.002)) {
                 // colorSample.rgb is straight (non-premultiplied) here, so
                 // clamping the lit colour to 1.0 keeps the premultiplied
                 // product below alpha once it is multiplied in.

@@ -1110,7 +1110,7 @@ export type VolumeRenderConfig = {
  * Angles in degrees, distances in mm. The transfer function is the background
  * volume's colormap (with the optional cinematic keys `E`, `S`, `gradient`,
  * `gMax`, `shininess`, `labelBlend`) mapped across its calMin..calMax, or
- * `colormap`; a label volume on the same grid, or the drawing, supplies per-label materials (label-table keys `S`,
+ * `colormap`; a label volume (resampled when on another grid), or the drawing, supplies per-label materials (label-table keys `S`,
  * `surface`, `lo`, `hi`, `normalize`).
  */
 export type CinematicOptions = {

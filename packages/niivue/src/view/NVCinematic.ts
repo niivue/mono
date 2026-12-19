@@ -646,21 +646,75 @@ export function clipTint(color: ArrayLike<number>): number[] {
 export function findLabelVolume(volumes: readonly NVImage[]): NVImage | null {
   const base = volumes[0]
   if (!base?.dimsRAS || !base.frac2mm) return null
+  let offGrid: NVImage | null = null
   for (let i = 1; i < volumes.length; i++) {
     const v = volumes[i]
     // PAQD voxels are RGBA label/probability pairs, not label ids.
     if (!v.colormapLabel || isPaqd(v.hdr) || drawnOpacity(v) <= 0) continue
     if (!v.dimsRAS || !v.frac2mm) continue
-    const sameDims = [1, 2, 3].every(
-      (d) => v.dimsRAS?.[d] === base.dimsRAS?.[d],
-    )
-    const frac2mm = v.frac2mm
-    const sameMM = Array.from(base.frac2mm).every(
-      (x, k) => Math.abs(x - frac2mm[k]) < 1e-3,
-    )
-    if (sameDims && sameMM) return v
+    if (isOnGrid(v, base)) return v
+    offGrid ??= v
   }
-  return null
+  // Labels on another grid are resampled onto the base grid (resampleLabelIds).
+  return offGrid
+}
+
+/** `vol` shares `base`'s RAS voxel grid: its label ids upload as they are. */
+function isOnGrid(vol: NVImage, base: NVImage): boolean {
+  const f = vol.frac2mm
+  return (
+    !!f &&
+    !!base.frac2mm &&
+    [1, 2, 3].every((d) => vol.dimsRAS?.[d] === base.dimsRAS?.[d]) &&
+    Array.from(base.frac2mm).every((x, k) => Math.abs(x - f[k]) < 1e-3)
+  )
+}
+
+/**
+ * Nearest-neighbour label ids on the base grid: each base voxel centre takes
+ * the label voxel it falls in, 0 outside the label volume. Dims are RAS
+ * [x, y, z]; frac2mm maps texture coordinates (voxel i centre at (i + 0.5) / dim) to mm.
+ */
+export function resampleLabelIds(
+  ids: Uint8Array,
+  labelDims: readonly number[],
+  labelFrac2mm: mat4,
+  baseDims: readonly number[],
+  baseFrac2mm: mat4,
+): Uint8Array {
+  const [lx, ly, lz] = labelDims
+  const [bx, by, bz] = baseDims
+  const mm2frac = mat4.invert(mat4.create(), labelFrac2mm)
+  if (!mm2frac) return new Uint8Array(bx * by * bz)
+  // Base voxel (i, j, k) -> continuous label voxel: diag(labelDims) * mm2frac * frac2mm * ((ijk + 0.5) / baseDims).
+  const m = mat4.multiply(mat4.create(), mm2frac, baseFrac2mm)
+  const ld = [lx, ly, lz]
+  const col = (c: number, scale: number) =>
+    [0, 1, 2].map((r) => (m[c * 4 + r] * ld[r]) / scale)
+  const cx = col(0, bx)
+  const cy = col(1, by)
+  const cz = col(2, bz)
+  const o = [0, 1, 2].map(
+    (r) => m[12 + r] * ld[r] + (cx[r] + cy[r] + cz[r]) / 2,
+  )
+  const out = new Uint8Array(bx * by * bz)
+  let n = 0
+  for (let k = 0; k < bz; k++) {
+    for (let j = 0; j < by; j++) {
+      let px = o[0] + j * cy[0] + k * cz[0]
+      let py = o[1] + j * cy[1] + k * cz[1]
+      let pz = o[2] + j * cy[2] + k * cz[2]
+      for (let i = 0; i < bx; i++, n++, px += cx[0], py += cx[1], pz += cx[2]) {
+        const x = Math.floor(px)
+        const y = Math.floor(py)
+        const z = Math.floor(pz)
+        // The base reaches past the label volume's field of view: unlabeled there.
+        if (x >= 0 && x < lx && y >= 0 && y < ly && z >= 0 && z < lz)
+          out[n] = ids[x + lx * (y + ly * z)]
+      }
+    }
+  }
+  return out
 }
 
 /** The drawing as cinematic's labels. */
@@ -793,13 +847,20 @@ export class CinematicCpuCache {
   private _calibration: ((v: number) => number) | null = null
   private _labelBlend = 0
 
-  /** Label ids of `labelVol` in RAS order, or null when not 0..254. */
-  private _labelIds(labelVol: NVImage | null): Uint8Array | null {
+  /** Label ids of `labelVol` on `base`'s RAS grid, or null when not 0..254. */
+  private _labelIds(
+    labelVol: NVImage | null,
+    base: NVImage,
+  ): Uint8Array | null {
     const key = [
       labelVol,
       labelVol?._dataVersion ?? 0,
       labelVol?.frame4D,
       rasOrderKey(labelVol),
+      labelVol?.frac2mm,
+      base,
+      rasOrderKey(base),
+      base.frac2mm,
     ]
     if (sameKey(key, this._rawLabelKey)) return this._rawLabels
     this._rawLabelKey = key
@@ -822,8 +883,21 @@ export class CinematicCpuCache {
       }
       ids[i] = v
     }
-    this._rawLabels = ids
-    return ids
+    this._rawLabels =
+      isOnGrid(labelVol, base) ||
+      !labelVol.dimsRAS ||
+      !labelVol.frac2mm ||
+      !base.dimsRAS ||
+      !base.frac2mm
+        ? ids
+        : resampleLabelIds(
+            ids,
+            labelVol.dimsRAS.slice(1, 4),
+            labelVol.frac2mm,
+            base.dimsRAS.slice(1, 4),
+            base.frac2mm,
+          )
+    return this._rawLabels
   }
 
   /** Null when `vol` has no voxel data (nothing to draw). */
@@ -854,6 +928,9 @@ export class CinematicCpuCache {
       labelVol?._dataVersion ?? 0,
       labelVol?.frame4D,
       rasOrderKey(labelVol),
+      // Calibration reads the resampled ids, which either placement moves.
+      labelCmap?.normalize ? labelVol?.frac2mm : null,
+      labelCmap?.normalize ? vol.frac2mm : null,
       labelCmap?.normalize,
     ]
     if (!sameKey(intensityKey, this._intensityKey)) {
@@ -871,7 +948,7 @@ export class CinematicCpuCache {
         vol.hdr?.scl_inter ?? 0,
       )
       sanitizeIntensities(img)
-      const ids = this._labelIds(labelVol)
+      const ids = this._labelIds(labelVol, vol)
       this._calibration =
         ids && labelCmap?.normalize
           ? calibrationMap(img, ids, labelCmap.normalize)
@@ -940,6 +1017,9 @@ export class CinematicCpuCache {
           colormapKey(layerName),
           labelVol?.hiddenLabels?.join(),
           labelVol?.selectedLabels?.join(),
+          // Either placement moves an off-grid label volume's resampled ids.
+          labelVol?.frac2mm,
+          vol.frac2mm,
         ]
     if (!sameKey(labelKey, this._labelKey)) {
       this._labelKey = labelKey
@@ -971,7 +1051,7 @@ export class CinematicCpuCache {
             "the drawing is not drawn: label mode 'only' with all its labels hidden"
         }
       } else if (table) {
-        ids = this._labelIds(labelVol)
+        ids = this._labelIds(labelVol, vol)
         this.labelProblem = this._rawLabelProblem
       }
       if (ids && table && this._geometry) {

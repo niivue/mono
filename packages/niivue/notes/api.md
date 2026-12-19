@@ -145,7 +145,7 @@ calMin..calMax; the optional colormap keys `E` (edge alpha), `S` (specular),
 make it 2D (intensity x gradient), and `addColormap` keeps them.
 `volumeCinematic.colormap` names another one for this render alone, across its
 own `min`..`max` (else volume 0's window), so 2D slices keep volume 0's colormap and window. The first drawn
-label volume on volume 0's grid supplies per-label materials (`S`, `lo`/`hi`
+label volume on volume 0's grid (else the first on another grid, resampled onto it, nearest neighbour) supplies per-label materials (`S`, `lo`/`hi`
 surface ramp, `surface`, and `normalize` to calibrate uncalibrated intensities;
 calibrated volumes use the colormap's own `min`/`max`), and its `hiddenLabels`
 hide structures. With no overlay or label volume visible, the drawing is the

@@ -337,35 +337,53 @@ export function tiffImageDescription(tiff: TiffFile): string | undefined {
 }
 
 /** Decode TIFF LZW (MSB-first codes, early code-width change). */
+// Module-level scratch tables for synchronous decodeLzw (60 KiB total, zero per-call GC).
+const LZW_PREFIX = new Uint16Array(4096)
+const LZW_SUFFIX = new Uint8Array(4096)
+const LZW_FIRST = new Uint8Array(4096)
+const LZW_LEN = new Uint16Array(4096)
+const LZW_OUT_BUF = new ArrayBuffer(4096 * 8)
+const LZW_OUT_POS_I32 = new Int32Array(LZW_OUT_BUF, 0, 4096)
+const LZW_OUT_POS_F64 = new Float64Array(LZW_OUT_BUF, 0, 4096)
+const LZW_SCRATCH = new Uint8Array(4096)
+for (let i = 0; i < 256; i++) {
+  LZW_SUFFIX[i] = i
+  LZW_FIRST[i] = i
+  LZW_LEN[i] = 1
+}
+
 export function decodeLzw(
   input: Uint8Array,
   expectedLength: number,
+): Uint8Array {
+  return decodeLzwWithPos(
+    input,
+    expectedLength,
+    expectedLength <= 0x80000000 ? LZW_OUT_POS_I32 : LZW_OUT_POS_F64,
+  )
+}
+
+function decodeLzwWithPos(
+  input: Uint8Array,
+  expectedLength: number,
+  outPosTable: Int32Array | Float64Array,
 ): Uint8Array {
   const CLEAR = 256
   const EOI = 257
   const out = new Uint8Array(expectedLength)
   let outPos = 0
-  let dictionary: Uint8Array[] = []
   let nextCode = 258
   let codeLength = 9
-
-  const reset = (): void => {
-    dictionary = new Array<Uint8Array>(4096)
-    for (let i = 0; i < 256; i++) {
-      dictionary[i] = Uint8Array.of(i)
-    }
-    nextCode = 258
-    codeLength = 9
-  }
-  reset()
-
   let pos = 0
   let bitBuf = 0
   let bitCount = 0
-  const readCode = (): number => {
+  let oldCode = -1
+  const inLen = input.length
+
+  for (;;) {
     while (bitCount < codeLength) {
-      if (pos >= input.length) {
-        return EOI
+      if (pos >= inLen) {
+        return out
       }
       bitBuf = (bitBuf << 8) | input[pos++]
       bitCount += 8
@@ -373,58 +391,83 @@ export function decodeLzw(
     bitCount -= codeLength
     const code = (bitBuf >>> bitCount) & ((1 << codeLength) - 1)
     bitBuf &= (1 << bitCount) - 1
-    return code
-  }
-
-  const emit = (entry: Uint8Array): void => {
-    const room = out.length - outPos
-    if (room <= 0) {
-      return
-    }
-    if (entry.length <= room) {
-      out.set(entry, outPos)
-      outPos += entry.length
-    } else {
-      out.set(entry.subarray(0, room), outPos)
-      outPos = out.length
-    }
-  }
-
-  let oldCode = -1
-  for (;;) {
-    const code = readCode()
     if (code === EOI) {
       break
     }
     if (code === CLEAR) {
-      reset()
+      nextCode = 258
+      codeLength = 9
       oldCode = -1
       continue
     }
-    let entry: Uint8Array
-    const known = dictionary[code]
-    if (known) {
-      entry = known
+    let emitCode: number
+    if (code < nextCode) {
+      emitCode = code
       if (oldCode >= 0 && nextCode < 4096) {
-        const prev = dictionary[oldCode]
-        const added = new Uint8Array(prev.length + 1)
-        added.set(prev, 0)
-        added[prev.length] = entry[0]
-        dictionary[nextCode++] = added
+        if (oldCode >= nextCode) {
+          throw new Error('TIFF: LZW stream references an undefined code')
+        }
+        LZW_PREFIX[nextCode] = oldCode
+        LZW_SUFFIX[nextCode] = LZW_FIRST[code]
+        LZW_FIRST[nextCode] = LZW_FIRST[oldCode]
+        LZW_LEN[nextCode] = LZW_LEN[oldCode] + 1
+        outPosTable[nextCode] = -1
+        nextCode++
       }
     } else {
       if (oldCode < 0) {
         throw new Error('TIFF: LZW stream starts with an undefined code')
       }
-      const prev = dictionary[oldCode]
-      entry = new Uint8Array(prev.length + 1)
-      entry.set(prev, 0)
-      entry[prev.length] = prev[0]
-      if (nextCode < 4096) {
-        dictionary[nextCode++] = entry
+      if (oldCode >= nextCode) {
+        throw new Error('TIFF: LZW stream references an undefined code')
+      }
+      const fb = LZW_FIRST[oldCode]
+      LZW_PREFIX[nextCode] = oldCode
+      LZW_SUFFIX[nextCode] = fb
+      LZW_FIRST[nextCode] = fb
+      LZW_LEN[nextCode] = LZW_LEN[oldCode] + 1
+      outPosTable[nextCode] = -1
+      emitCode = nextCode++
+    }
+    const len = LZW_LEN[emitCode]
+    if (len === 1) {
+      out[outPos] = emitCode
+      outPosTable[emitCode] = outPos
+      outPos++
+    } else if (outPos + len <= expectedLength) {
+      const cached = outPosTable[emitCode]
+      if (len > 8 && cached >= 0) {
+        out.copyWithin(outPos, cached, cached + len)
+      } else if (len > 8 && outPosTable[LZW_PREFIX[emitCode]] >= 0) {
+        const pPos = outPosTable[LZW_PREFIX[emitCode]]
+        out.copyWithin(outPos, pPos, pPos + len - 1)
+        out[outPos + len - 1] = LZW_SUFFIX[emitCode]
+        outPosTable[emitCode] = outPos
+      } else {
+        let c = emitCode
+        let idx = outPos + len
+        while (c >= 256) {
+          out[--idx] = LZW_SUFFIX[c]
+          c = LZW_PREFIX[c]
+        }
+        out[--idx] = c
+        outPosTable[emitCode] = outPos
+      }
+      outPos += len
+    } else {
+      let c = emitCode
+      let idx = len
+      while (c >= 256) {
+        LZW_SCRATCH[--idx] = LZW_SUFFIX[c]
+        c = LZW_PREFIX[c]
+      }
+      LZW_SCRATCH[--idx] = c
+      const room = expectedLength - outPos
+      if (room > 0) {
+        out.set(LZW_SCRATCH.subarray(0, room), outPos)
+        outPos = expectedLength
       }
     }
-    emit(entry)
     oldCode = code
     // TIFF widens one code EARLIER than plain LZW; getting this wrong decodes
     // the first few hundred bytes correctly and then garbage.
@@ -435,7 +478,7 @@ export function decodeLzw(
     } else if (nextCode === 2047) {
       codeLength = 12
     }
-    if (outPos >= out.length) {
+    if (outPos >= expectedLength) {
       break
     }
   }

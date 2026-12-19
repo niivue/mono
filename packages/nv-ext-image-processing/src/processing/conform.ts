@@ -120,42 +120,6 @@ function conformVox2Vox(
 // Intensity scaling helpers
 // ============================================================================
 
-function scalecropUint8(
-  img32: Float32Array,
-  dst_min: number,
-  dst_max: number,
-  src_min: number,
-  scale: number,
-): Uint8Array {
-  const n = img32.length
-  const out = new Uint8Array(n)
-  for (let i = 0; i < n; i++) {
-    let v = dst_min + scale * (img32[i] - src_min)
-    v = Math.max(v, dst_min)
-    v = Math.min(v, dst_max)
-    out[i] = v
-  }
-  return out
-}
-
-function scalecropFloat32(
-  img32: Float32Array,
-  dst_min: number,
-  dst_max: number,
-  src_min: number,
-  scale: number,
-): Float32Array {
-  const n = img32.length
-  const out = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    let v = dst_min + scale * (img32[i] - src_min)
-    v = Math.max(v, dst_min)
-    v = Math.min(v, dst_max)
-    out[i] = v
-  }
-  return out
-}
-
 function getScale(
   datatypeCode: number,
   img: ArrayLike<number>,
@@ -184,26 +148,20 @@ function getScale(
     }
   }
 
-  const voxnum = img.length
-  const scaledImg = new Float32Array(voxnum)
-  for (let i = 0; i < voxnum; i++) {
-    scaledImg[i] = img[i] * sclSlope + sclInter
-  }
-
   if (fLow === 0.0 && fHigh === 1.0) return [srcMin, 1.0]
 
-  let nz = 0
-  for (let i = 0; i < voxnum; i++) {
-    if (Math.abs(scaledImg[i]) >= 1e-15) nz++
-  }
-
+  const voxnum = img.length
   const histosize = 1000
   const binSize = (srcMax - srcMin) / histosize
-  const hist = new Array(histosize).fill(0)
+  const hist = new Uint32Array(histosize)
+  let nz = 0
   for (let i = 0; i < voxnum; i++) {
-    let bin = Math.floor((scaledImg[i] - srcMin) / binSize)
+    const v = Math.fround(img[i] * sclSlope + sclInter)
+    if (Math.abs(v) >= 1e-15) nz++
+    let bin = Math.floor((v - srcMin) / binSize)
     bin = Math.min(bin, histosize - 1)
-    hist[bin]++
+    // Below-range bins (later frames) were ignored by the original Array histogram.
+    if (bin >= 0) hist[bin]++
   }
 
   const cs = new Array(histosize).fill(0)
@@ -230,6 +188,138 @@ function getScale(
   let scale = 1
   if (srcMin !== srcMax) scale = (dstMax - dstMin) / (srcMax - srcMin)
   return [srcMin, scale]
+}
+
+// ============================================================================
+// Resampling loops (standalone so the JIT compiles each tight loop on its own)
+// ============================================================================
+
+/** Trilinear sample of the first frame, scaled and clamped to [0, dstMax]. */
+function resampleLinear(
+  src: ArrayLike<number>,
+  out: Float32Array | Uint8Array,
+  outDim: number,
+  m: mat4,
+  dimX: number,
+  dimY: number,
+  dimZ: number,
+  srcMin: number,
+  scale: number,
+  dstMax: number,
+): void {
+  const dimXY = dimX * dimY
+  // Integer coordinates on the upper face put the last corner past the first
+  // frame. The original read undefined there (NaN output); keep that result
+  // without the out-of-range read, which deoptimizes the loop.
+  const lastFff = dimXY * dimZ - 2 - dimX - dimXY
+  const m0 = m[0]
+  const m1 = m[1]
+  const m2 = m[2]
+  const m3 = m[3]
+  const m4 = m[4]
+  const m5 = m[5]
+  const m6 = m[6]
+  const m7 = m[7]
+  const m8 = m[8]
+  const m9 = m[9]
+  const m10 = m[10]
+  const m11 = m[11]
+  let i = -1
+  for (let z = 0; z < outDim; z++) {
+    for (let y = 0; y < outDim; y++) {
+      const ixYZ = y * m1 + z * m2 + m3
+      const iyYZ = y * m5 + z * m6 + m7
+      const izYZ = y * m9 + z * m10 + m11
+      for (let x = 0; x < outDim; x++) {
+        const ix = x * m0 + ixYZ
+        const iy = x * m4 + iyYZ
+        const iz = x * m8 + izYZ
+        const fx = Math.floor(ix)
+        const fy = Math.floor(iy)
+        const fz = Math.floor(iz)
+        i++
+        if (fx < 0 || fy < 0 || fz < 0) continue
+        const cx = Math.ceil(ix)
+        const cy = Math.ceil(iy)
+        const cz = Math.ceil(iz)
+        if (cx >= dimX || cy >= dimY || cz >= dimZ) continue
+        const fff = fx + fy * dimX + fz * dimXY
+        if (fff > lastFff) {
+          out[i] = NaN
+          continue
+        }
+        const rcx = ix - fx
+        const rcy = iy - fy
+        const rcz = iz - fz
+        const rfx = 1 - rcx
+        const rfy = 1 - rcy
+        const rfz = 1 - rcz
+        let vx = 0
+        vx += (src[fff] as number) * rfx * rfy * rfz
+        vx += (src[fff + dimXY] as number) * rfx * rfy * rcz
+        vx += (src[fff + dimX] as number) * rfx * rcy * rfz
+        vx += (src[fff + dimX + dimXY] as number) * rfx * rcy * rcz
+        vx += (src[fff + 1] as number) * rcx * rfy * rfz
+        vx += (src[fff + 1 + dimXY] as number) * rcx * rfy * rcz
+        vx += (src[fff + 1 + dimX] as number) * rcx * rcy * rfz
+        vx += (src[fff + 1 + dimX + dimXY] as number) * rcx * rcy * rcz
+        out[i] = Math.min(
+          Math.max(scale * (Math.fround(vx) - srcMin), 0),
+          dstMax,
+        )
+      }
+    }
+  }
+}
+
+/** Nearest-neighbour sample, calibrated, scaled and clamped to [0, dstMax]. */
+function resampleNearest(
+  src: ArrayLike<number>,
+  slope: number,
+  inter: number,
+  out: Float32Array | Uint8Array,
+  outDim: number,
+  m: mat4,
+  dimX: number,
+  dimY: number,
+  dimZ: number,
+  srcMin: number,
+  scale: number,
+  dstMax: number,
+): void {
+  const dimXY = dimX * dimY
+  const m0 = m[0]
+  const m1 = m[1]
+  const m2 = m[2]
+  const m3 = m[3]
+  const m4 = m[4]
+  const m5 = m[5]
+  const m6 = m[6]
+  const m7 = m[7]
+  const m8 = m[8]
+  const m9 = m[9]
+  const m10 = m[10]
+  const m11 = m[11]
+  let i = -1
+  for (let z = 0; z < outDim; z++) {
+    for (let y = 0; y < outDim; y++) {
+      const ixYZ = y * m1 + z * m2 + m3
+      const iyYZ = y * m5 + z * m6 + m7
+      const izYZ = y * m9 + z * m10 + m11
+      for (let x = 0; x < outDim; x++) {
+        const ix = Math.round(x * m0 + ixYZ)
+        const iy = Math.round(x * m4 + iyYZ)
+        const iz = Math.round(x * m8 + izYZ)
+        i++
+        if (ix < 0 || iy < 0 || iz < 0) continue
+        if (ix >= dimX || iy >= dimY || iz >= dimZ) continue
+        const v = Math.fround(
+          (src[ix + iy * dimX + iz * dimXY] as number) * slope + inter,
+        )
+        out[i] = Math.min(Math.max(scale * (v - srcMin), 0), dstMax)
+      }
+    }
+  }
 }
 
 // ============================================================================
@@ -262,134 +352,92 @@ export function computeConform(input: ConformInput): ConformOutput {
     toRAS,
   )
 
-  const outNvox = outDim * outDim * outDim
-  const outImg = new Float32Array(outNvox)
-
   const inNvox = dims[1] * dims[2] * dims[3]
-  const inFloat = new Float32Array(inNvox)
-  for (let i = 0; i < inNvox; i++) {
-    inFloat[i] = (inImg[i] as number) * sclSlope + sclInter
-  }
-
+  // Linear sampling reads each source voxel up to 8 times, so calibrate the
+  // first frame into Float32 once (as before) unless the input is unscaled and
+  // exact in Float32. Nearest calibrates each sample instead.
+  const exactF32 =
+    inImg instanceof Uint8Array ||
+    inImg instanceof Int8Array ||
+    inImg instanceof Int16Array ||
+    inImg instanceof Uint16Array ||
+    inImg instanceof Float32Array
+  let src = inImg
   let globalMin = Infinity
   let globalMax = -Infinity
-  for (let i = 0; i < inNvox; i++) {
-    const v = inFloat[i]
-    if (v < globalMin) globalMin = v
-    if (v > globalMax) globalMax = v
+  if (isLinear && !(exactF32 && sclSlope === 1 && sclInter === 0)) {
+    const cal = new Float32Array(inNvox)
+    for (let i = 0; i < inNvox; i++) {
+      cal[i] = (inImg[i] as number) * sclSlope + sclInter
+      const v = cal[i]
+      if (v < globalMin) globalMin = v
+      if (v > globalMax) globalMax = v
+    }
+    src = cal
+  } else {
+    for (let i = 0; i < inNvox; i++) {
+      const v = Math.fround((inImg[i] as number) * sclSlope + sclInter)
+      if (v < globalMin) globalMin = v
+      if (v > globalMax) globalMax = v
+    }
   }
 
-  const dimX = dims[1]
-  const dimY = dims[2]
-  const dimZ = dims[3]
-  const dimXY = dimX * dimY
+  const dstMax = asFloat32 ? 1 : 255
+  const fLow = isRobustMinMax ? NaN : 0
+  const [srcMin, scale] = getScale(
+    datatypeCode,
+    inImg,
+    sclSlope,
+    sclInter,
+    0,
+    0,
+    globalMin,
+    globalMax,
+    0,
+    dstMax,
+    fLow,
+  )
 
-  function voxidx(vx: number, vy: number, vz: number): number {
-    return vx + vy * dimX + vz * dimXY
-  }
-
-  const m = invVox2Vox
-  let i = -1
+  const outNvox = outDim * outDim * outDim
+  const finalImg = asFloat32
+    ? new Float32Array(outNvox)
+    : new Uint8Array(outNvox)
+  // Voxels outside the input keep the scaled value of 0.
+  const oobVal = Math.min(Math.max(scale * (0 - srcMin), 0), dstMax)
+  if (oobVal !== 0) finalImg.fill(oobVal)
 
   if (isLinear) {
-    for (let z = 0; z < outDim; z++) {
-      for (let y = 0; y < outDim; y++) {
-        const ixYZ = y * m[1] + z * m[2] + m[3]
-        const iyYZ = y * m[5] + z * m[6] + m[7]
-        const izYZ = y * m[9] + z * m[10] + m[11]
-        for (let x = 0; x < outDim; x++) {
-          const ix = x * m[0] + ixYZ
-          const iy = x * m[4] + iyYZ
-          const iz = x * m[8] + izYZ
-          const fx = Math.floor(ix)
-          const fy = Math.floor(iy)
-          const fz = Math.floor(iz)
-          i++
-          if (fx < 0 || fy < 0 || fz < 0) continue
-          const cx = Math.ceil(ix)
-          const cy = Math.ceil(iy)
-          const cz = Math.ceil(iz)
-          if (cx >= dimX || cy >= dimY || cz >= dimZ) continue
-          const rcx = ix - fx
-          const rcy = iy - fy
-          const rcz = iz - fz
-          const rfx = 1 - rcx
-          const rfy = 1 - rcy
-          const rfz = 1 - rcz
-          const fff = voxidx(fx, fy, fz)
-          let vx = 0
-          vx += inFloat[fff] * rfx * rfy * rfz
-          vx += inFloat[fff + dimXY] * rfx * rfy * rcz
-          vx += inFloat[fff + dimX] * rfx * rcy * rfz
-          vx += inFloat[fff + dimX + dimXY] * rfx * rcy * rcz
-          vx += inFloat[fff + 1] * rcx * rfy * rfz
-          vx += inFloat[fff + 1 + dimXY] * rcx * rfy * rcz
-          vx += inFloat[fff + 1 + dimX] * rcx * rcy * rfz
-          vx += inFloat[fff + 1 + dimX + dimXY] * rcx * rcy * rcz
-          outImg[i] = vx
-        }
-      }
-    }
+    resampleLinear(
+      src,
+      finalImg,
+      outDim,
+      invVox2Vox,
+      dims[1],
+      dims[2],
+      dims[3],
+      srcMin,
+      scale,
+      dstMax,
+    )
   } else {
-    for (let z = 0; z < outDim; z++) {
-      for (let y = 0; y < outDim; y++) {
-        const ixYZ = y * m[1] + z * m[2] + m[3]
-        const iyYZ = y * m[5] + z * m[6] + m[7]
-        const izYZ = y * m[9] + z * m[10] + m[11]
-        for (let x = 0; x < outDim; x++) {
-          const ix = Math.round(x * m[0] + ixYZ)
-          const iy = Math.round(x * m[4] + iyYZ)
-          const iz = Math.round(x * m[8] + izYZ)
-          i++
-          if (ix < 0 || iy < 0 || iz < 0) continue
-          if (ix >= dimX || iy >= dimY || iz >= dimZ) continue
-          outImg[i] = inFloat[voxidx(ix, iy, iz)]
-        }
-      }
-    }
-  }
-
-  // Intensity rescaling
-  const fLow = isRobustMinMax ? NaN : 0
-  let finalImg: ArrayBufferView
-  let outDatatypeCode: number
-  let bitsPerVoxel: number
-
-  if (asFloat32) {
-    const [srcMin, scale] = getScale(
-      datatypeCode,
+    resampleNearest(
       inImg,
       sclSlope,
       sclInter,
-      0,
-      0,
-      globalMin,
-      globalMax,
-      0,
-      1,
-      fLow,
+      finalImg,
+      outDim,
+      invVox2Vox,
+      dims[1],
+      dims[2],
+      dims[3],
+      srcMin,
+      scale,
+      dstMax,
     )
-    finalImg = scalecropFloat32(outImg, 0, 1, srcMin, scale)
-    outDatatypeCode = 16 // DT_FLOAT32
-    bitsPerVoxel = 32
-  } else {
-    const [srcMin, scale] = getScale(
-      datatypeCode,
-      inImg,
-      sclSlope,
-      sclInter,
-      0,
-      0,
-      globalMin,
-      globalMax,
-      0,
-      255,
-      fLow,
-    )
-    finalImg = scalecropUint8(outImg, 0, 255, srcMin, scale)
-    outDatatypeCode = 2 // DT_UINT8
-    bitsPerVoxel = 8
   }
+
+  const outDatatypeCode = asFloat32 ? 16 : 2
+  const bitsPerVoxel = asFloat32 ? 32 : 8
 
   // Flatten output affine to array
   const outAffineFlat = Array.from(outAffine as Float32Array)

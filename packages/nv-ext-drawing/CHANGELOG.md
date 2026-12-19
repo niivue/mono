@@ -1,3 +1,17 @@
+## 1.0.0-rc.310 (2026-12-19)
+
+### Performance
+
+- **nv-ext-drawing:** linear slice scans, 1-bit magic wand, in-place bitmap wand ([a8e68d8e1](https://github.com/niivue/mono/commit/a8e68d8e1))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.309 (2026-12-19)
 
 ### Updated Dependencies

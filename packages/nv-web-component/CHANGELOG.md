@@ -1,3 +1,9 @@
+## 1.0.0-rc.306 (2026-12-19)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
 ## 1.0.0-rc.305 (2026-12-19)
 
 ### Updated Dependencies

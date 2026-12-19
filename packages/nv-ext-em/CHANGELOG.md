@@ -1,3 +1,17 @@
+## 1.0.0-rc.308 (2026-12-19)
+
+### Performance
+
+- **nv-ext-em:** build the NIfTI header in place for gzipped MRC ([538bcdeaa](https://github.com/niivue/mono/commit/538bcdeaa))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.307 (2026-12-19)
 
 ### Updated Dependencies

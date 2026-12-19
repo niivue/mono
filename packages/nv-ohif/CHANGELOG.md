@@ -1,3 +1,23 @@
+## 1.0.0-rc.355 (2026-12-19)
+
+### Performance
+
+- **nv-ohif:** 1-bit slice bitsets in contour segmentVoxels ([812b29f29](https://github.com/niivue/mono/commit/812b29f29))
+- **nv-ohif:** compute all segment stats in one pass ([f728fa0b1](https://github.com/niivue/mono/commit/f728fa0b1))
+- **nv-ohif:** resample PET labels within the source bounding box ([1f4b34eae](https://github.com/niivue/mono/commit/1f4b34eae))
+- **nv-ohif:** bit-pack DICOM SEG frames without temporary masks ([a14de2592](https://github.com/niivue/mono/commit/a14de2592))
+- **nv-ohif:** filter parallel projections in RTSTRUCT ringInside ([1db8a38ff](https://github.com/niivue/mono/commit/1db8a38ff))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+- Updated nv-ext-drawing to 1.0.0-rc.310
+- Updated nv-ext-tile to 1.0.0-rc.221
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.354 (2026-12-19)
 
 ### Updated Dependencies

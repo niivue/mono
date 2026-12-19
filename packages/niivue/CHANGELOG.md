@@ -1,3 +1,35 @@
+## 1.0.0-rc.308 (2026-12-19)
+
+### Fixes
+
+- **niivue:** lighting skip threshold on raw alpha, independent of sample rate ([50aff2560](https://github.com/niivue/mono/commit/50aff2560))
+
+### Performance
+
+- **niivue:** skip layer lighting for samples that add almost nothing ([82cb9a9e6](https://github.com/niivue/mono/commit/82cb9a9e6))
+- **niivue:** stamp connectome templates; color-only tract updates ([99e4a321b](https://github.com/niivue/mono/commit/99e4a321b))
+- **niivue:** linear X3D accumulation and byte-scan VTK probe ([27c91c0af](https://github.com/niivue/mono/commit/27c91c0af))
+- **niivue:** reuse a scratch Float32Array for WebGPU render params ([0aeb476c6](https://github.com/niivue/mono/commit/0aeb476c6))
+- **niivue:** share the source volume and colormap across overlay chunks ([15d99aa44](https://github.com/niivue/mono/commit/15d99aa44))
+- **niivue:** mask WebGL2 overlays by background on the GPU ([6b2380bd2](https://github.com/niivue/mono/commit/6b2380bd2))
+- **niivue:** return a view of the AFNI .niml.tract vertex buffer ([6b81b4293](https://github.com/niivue/mono/commit/6b81b4293))
+- **niivue:** drop duplicate V1 frame copies in loadImgV1 ([48c2f9d7e](https://github.com/niivue/mono/commit/48c2f9d7e))
+- **niivue:** stream regionDescriptives with bitset masks and a pen LUT ([41d1603ee](https://github.com/niivue/mono/commit/41d1603ee))
+- **niivue:** bitset flood fill and magic wand without per-voxel allocation ([71d30ac57](https://github.com/niivue/mono/commit/71d30ac57))
+- **niivue:** fill pen strokes in place within their bounding box ([3a32510c4](https://github.com/niivue/mono/commit/3a32510c4))
+- **niivue:** skip the trilinear fetch when WebGPU cubic filtering is on ([3dddda1b1](https://github.com/niivue/mono/commit/3dddda1b1))
+- **niivue:** keep orient source textures across colormap changes ([1582864e3](https://github.com/niivue/mono/commit/1582864e3))
+- **niivue:** discard WebGPU MSAA color and depth after resolve ([1fe87b5bc](https://github.com/niivue/mono/commit/1fe87b5bc))
+- **niivue:** decode TIFF LZW with fixed typed-array tables ([383be6d5c](https://github.com/niivue/mono/commit/383be6d5c))
+- **niivue:** concatenate GIfTI scalar frames once ([10dfb5df6](https://github.com/niivue/mono/commit/10dfb5df6))
+- **niivue:** extract MZ3 label tables in O(V + K log K) ([81a4c6eac](https://github.com/niivue/mono/commit/81a4c6eac))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.307 (2026-12-19)
 
 ### Features

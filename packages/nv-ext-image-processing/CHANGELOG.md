@@ -1,3 +1,18 @@
+## 1.0.0-rc.310 (2026-12-19)
+
+### Performance
+
+- **nv-ext-image-processing:** cut conform intermediates and speed up resampling ([0eeea8f0f](https://github.com/niivue/mono/commit/0eeea8f0f))
+- **nv-ext-image-processing:** in-place connected labels with geometric union-find ([78f3e46bd](https://github.com/niivue/mono/commit/78f3e46bd))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.309 (2026-12-19)
 
 ### Updated Dependencies

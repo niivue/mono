@@ -1,3 +1,17 @@
+## 1.0.0-rc.309 (2026-12-19)
+
+### Performance
+
+- **nv-ext-tile, nv-ext-save-html:** parallel small OME-Zarr channels; chunked HTML export ([e28847ff1](https://github.com/niivue/mono/commit/e28847ff1))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.308 (2026-12-19)
 
 ### Updated Dependencies

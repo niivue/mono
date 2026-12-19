@@ -773,9 +773,11 @@ fn fragment_main(in: VertexOutput) -> FragmentOutput {
 				let volCoord = chunkTexCoord(samplePos.xyz);
 				// Fine pass only. The fast skip pass stays trilinear: it only needs a
 				// coarse alpha test, so paying 8 fetches there would be waste.
-				var colorSample = textureSampleLevel(volume, tex_sampler, volCoord, 0.0);
+				var colorSample: vec4<f32>;
 				if (CUBIC && params.cubicFilter > 0.5) {
 					colorSample = sampleTricubic(volume, tex_sampler, volCoord);
+				} else {
+					colorSample = textureSampleLevel(volume, tex_sampler, volCoord, 0.0);
 				}
 				// Chunked draws only -- see the scaling note after this block. A MIP
 				// sample's colour ignores its alpha, so MIP scales the result instead.

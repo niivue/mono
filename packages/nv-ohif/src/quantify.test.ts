@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  allSegmentStats,
   boxAround,
   boxMax,
   ijkAxes,
@@ -196,4 +197,14 @@ it('voxel volume of a sheared grid is the affine determinant', () => {
   }
   const pt = { data: new Float32Array([2]), grid, slope: 1, inter: 0 }
   expect(segmentStats(new Uint8Array([1]), pt, 1)?.volume).toBe(1)
+})
+
+it('allSegmentStats matches segmentStats for multiple labels and negative slope', () => {
+  const data = Float32Array.from({ length: 12 }, (_, i) => i * 2)
+  const label = Uint8Array.from([0, 2, 0, 5, 2, 5, 0, 2, 0, 5, 0, 2])
+  const sample = { data, grid: pet, slope: -0.5, inter: 10 }
+  const all = allSegmentStats(label, sample)
+  expect([...all.keys()]).toEqual([2, 5])
+  expect(all.get(2)).toEqual(segmentStats(label, sample, 2))
+  expect(all.get(5)).toEqual(segmentStats(label, sample, 5))
 })

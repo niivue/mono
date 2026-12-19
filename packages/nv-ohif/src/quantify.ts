@@ -538,6 +538,112 @@ export function segmentStats(
   }
 }
 
+/** Stats of every non-zero label value in `label` over `v` in a single pass. */
+export function allSegmentStats(
+  label: Uint8Array,
+  v: Sampled,
+): Map<number, SegmentStats> {
+  const { data, grid } = v
+  const [nx, ny] = grid.dims
+  const sign = v.slope > 0 ? 1 : -1
+  const counts = new Uint32Array(256)
+  const sums = new Float64Array(256)
+  const los = new Float64Array(256).fill(Number.POSITIVE_INFINITY)
+  const his = new Float64Array(256).fill(Number.NEGATIVE_INFINITY)
+  const tops: (number[] | undefined)[] = new Array(256)
+  const ats: (number[] | undefined)[] = new Array(256)
+
+  // Visit voxels in cornerstone's index order (i fastest), matching segmentStats.
+  const { axis, dir } = v.ijk ?? ijkAxes(grid)
+  const labelStep = [1, nx, nx * ny]
+  type Stride = [number, number, number, number, number]
+  const strides = axis.map((a): Stride => {
+    const s = dir[a] as number
+    const ls = labelStep[a] as number
+    const ds = grid.step[a] as number
+    const start = s < 0 ? (grid.dims[a] as number) - 1 : 0
+    const n = grid.dims[a] as number
+    return [
+      n | 0,
+      (s * ls) | 0,
+      (s * ds) | 0,
+      (start * ls) | 0,
+      (start * ds) | 0,
+    ]
+  })
+  const [[ni, li, di, l0, d0], [nj, lj, dj, l1, d1], [nk, lk, dk, l2, d2]] =
+    strides as [Stride, Stride, Stride]
+  const label0 = (l0 + l1 + l2) | 0
+  const data0 = (grid.start + d0 + d1 + d2) | 0
+  for (let k = 0; k < nk; k++) {
+    for (let j = 0; j < nj; j++) {
+      let l = label0 + j * lj + k * lk
+      let d = data0 + j * dj + k * dk
+      for (let i = 0; i < ni; i++, l += li, d += di) {
+        const lbl = label[l] as number
+        if (lbl === 0) continue
+        const r = data[d] as number
+        counts[lbl] = (counts[lbl] as number) + 1
+        sums[lbl] = (sums[lbl] as number) + r
+        if (r < (los[lbl] as number)) los[lbl] = r
+        if (r > (his[lbl] as number)) his[lbl] = r
+        let top = tops[lbl]
+        let at = ats[lbl]
+        if (!top || !at) {
+          top = []
+          at = []
+          tops[lbl] = top
+          ats[lbl] = at
+        }
+        const s = r * sign
+        if (top.length < PEAK_CANDIDATES || s >= (top[0] as number))
+          addCandidate(top, at, s, l)
+      }
+    }
+  }
+
+  const out = new Map<number, SegmentStats>()
+  const voxVol = voxelMM3(grid)
+  const radius = spacing(grid).map((s) =>
+    Math.max(1, Math.round((1.1 * RADIUS_1ML) / s)),
+  ) as [number, number, number]
+  const scale = (r: number) => r * v.slope + v.inter
+  const nxy = nx * ny
+  for (let val = 1; val < 256; val++) {
+    const n = counts[val] as number
+    if (n === 0) continue
+    const mean = scale((sums[val] as number) / n)
+    const volume = n * voxVol
+    let peak = Number.NEGATIVE_INFINITY
+    const at = ats[val] as number[]
+    for (let ci = 0; ci < at.length; ci++) {
+      const c = at[ci] as number
+      const m = sphereMean(
+        v,
+        c % nx,
+        Math.floor(c / nx) % ny,
+        Math.floor(c / nxy),
+        radius,
+      )
+      if (m >= peak) peak = m
+    }
+    const lo = los[val] as number
+    const hi = his[val] as number
+    const [min, max] =
+      sign > 0 ? [scale(lo), scale(hi)] : [scale(hi), scale(lo)]
+    out.set(val, {
+      count: n,
+      volume,
+      mean,
+      max,
+      min,
+      peak,
+      lesionGlycolysis: volume * mean,
+    })
+  }
+  return out
+}
+
 /** Scaled mean over the voxel ellipsoid of `radius` voxels around (cx,cy,cz), clipped to the grid. */
 function sphereMean(
   v: Sampled,

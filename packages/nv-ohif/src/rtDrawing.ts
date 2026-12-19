@@ -472,14 +472,16 @@ export function ringInside(
         const s = ((cu - au) * dv - (cv - av) * du) / den
         if (t > 0 && t < 1 && s >= -eps && s <= 1 + eps) ts.push(t)
       } else if (len2 > 0) {
-        // Parallel: q's endpoints split p's edge where they lie on it.
-        ts.push(((cu - au) * du + (cv - av) * dv) / len2)
-        ts.push(((eu - au) * du + (ev - av) * dv) / len2)
+        // Parallel: q's endpoints split p's edge where they project onto (0, 1).
+        const t0 = ((cu - au) * du + (cv - av) * dv) / len2
+        const t1 = ((eu - au) * du + (ev - av) * dv) / len2
+        if (t0 > 0 && t0 < 1) ts.push(t0)
+        if (t1 > 0 && t1 < 1) ts.push(t1)
       }
       cu = eu
       cv = ev
     }
-    ts.sort((x, y) => x - y)
+    if (ts.length > 2) ts.sort((x, y) => x - y)
     for (let k = 1; k < ts.length; k++) {
       const t0 = Math.max(0, ts[k - 1] as number)
       const t1 = Math.min(1, ts[k] as number)

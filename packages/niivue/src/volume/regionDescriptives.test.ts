@@ -221,6 +221,51 @@ describe('regionDescriptives masks on another grid (#337)', () => {
   test('refuses grids that differ when an affine is missing', () => {
     expect(descriptives([map2mm, volume([1, 1])], { masks: [1] })).toBeNull()
   })
+
+  test('preserves half-voxel rounding order when resampling a sheared mask', () => {
+    const target = {
+      img: Int16Array.from({ length: 10 }, (_, i) => i + 1),
+      dimsRAS: [3, 2, 5, 1],
+      pixDimsRAS: [1, 1, 1, 1],
+      img2RASstep: [1, 2, 10],
+      img2RASstart: [0, 0, 0],
+      matRAS: [
+        1,
+        -Math.cos(Math.PI / 2),
+        0,
+        2.5,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+      ],
+      hdr: { scl_slope: 1, scl_inter: 0 },
+    }
+    const maskImg = new Uint8Array(25)
+    maskImg[4 * 5 + 4] = 1
+    const maskVol = {
+      img: maskImg,
+      dimsRAS: [3, 5, 5, 1],
+      pixDimsRAS: [1, 1, 1, 1],
+      img2RASstep: [1, 5, 25],
+      img2RASstart: [0, 0, 0],
+      matRAS: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      hdr: { scl_slope: 1, scl_inter: 0 },
+    }
+    const stats = descriptives([target as never, maskVol as never], {
+      masks: [1],
+    })
+    expect(stats?.nVox).toBe(1)
+    expect(stats?.mean).toBe(10)
+  })
 })
 
 describe('regionDescriptives voxel volume units', () => {

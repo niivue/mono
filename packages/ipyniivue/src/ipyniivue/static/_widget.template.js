@@ -511,12 +511,8 @@ async function initialize({ model }) {
           if (reqId !== null) respond(false, errMsg)
           return
         }
-        // buffers[0] is a Uint8Array from decodeInboxBuffer.
-        // Pass the underlying ArrayBuffer slice to File for browser
-        // compatibility (some Blob constructors are picky about views).
-        const dv = buffers[0]
-        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv
-        const file = new File([ab], name)
+        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.
+        const file = new File([buffers[0]], name)
         await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])
         if (reqId !== null) respond(true, null)
       } catch (err) {
@@ -733,25 +729,37 @@ async function initialize({ model }) {
 
   // NiiVue event listeners: JS-to-Python.
   const RW_PY_NAME = new Map(PROPS_RW)
+  const HIGH_FREQ_EVENTS = new Set(["locationChange", "azimuthElevationChange", "clipPlaneChange"])
+  const readSubscribed = () => { const v = model.get("_subscribed_events"); return Array.isArray(v) ? new Set(v) : null }
+  let subscribedEvents = readSubscribed()
+  const subHandler = () => { subscribedEvents = readSubscribed() }
+  model.on("change:_subscribed_events", subHandler)
   const evtListeners = []
   for (const eventName of EVENTS) {
     if (SKIP_EVENT_FORWARDING.has(eventName)) continue
+    const isHighFreq = HIGH_FREQ_EVENTS.has(eventName)
     const handler = (e) => {
-      let detail = null
-      try { detail = toJsonSafe(e && e.detail) } catch {}
       // The event can change read-only state (annotation undo top); sync it
-      // first so a Python handler reads the new values.
-      syncReadOnlyProperties()
+      // first so a Python handler reads the new values. Pointer-rate events
+      // skip it; mid-drag state (isAnnotationInProgress) waits for the next event.
+      if (!isHighFreq) syncReadOnlyProperties()
       // Mirror a viewer-side property change (document load, mouse) into
       // its trait; sendToPython's save_changes flushes it. fromViewer keeps
       // the observer from writing the JSON copy back into NiiVue.
       const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
+      let mirrored = false
       if (rw && !state.pending[e.detail.property]) {
         state.fromViewer = true
-        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}
+        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}
         state.fromViewer = false
       }
-      sendToPython({ kind: "event", name: eventName, detail })
+      if (subscribedEvents === null || subscribedEvents.has(eventName)) {
+        let detail = null
+        try { detail = toJsonSafe(e && e.detail) } catch {}
+        sendToPython({ kind: "event", name: eventName, detail })
+      } else if (mirrored) {
+        try { model.save_changes() } catch {}
+      }
     }
     state.nv.addEventListener(eventName, handler)
     evtListeners.push([eventName, handler])
@@ -760,6 +768,7 @@ async function initialize({ model }) {
   // Cleanup on widget disposal.
   return () => {
     model.off("change:_msg_inbox", inboxHandler)
+    model.off("change:_subscribed_events", subHandler)
     for (const [pyName, handler] of observers) {
       model.off("change:" + pyName, handler)
     }

@@ -589,23 +589,180 @@ export function resampleLabel(
     out.set(label)
     return out
   }
-  // Affine: step the source position by m's columns along x.
-  let i = 0
-  for (let z = 0; z < tz; z++)
-    for (let y = 0; y < ty; y++) {
-      let px = (m[1] as number) * y + (m[2] as number) * z + (m[3] as number)
-      let py = (m[5] as number) * y + (m[6] as number) * z + (m[7] as number)
-      let pz = (m[9] as number) * y + (m[10] as number) * z + (m[11] as number)
-      for (let x = 0; x < tx; x++, i++) {
+  const m0 = m[0] as number
+  const m1 = m[1] as number
+  const m2 = m[2] as number
+  const m3 = m[3] as number
+  const m4 = m[4] as number
+  const m5 = m[5] as number
+  const m6 = m[6] as number
+  const m7 = m[7] as number
+  const m8 = m[8] as number
+  const m9 = m[9] as number
+  const m10 = m[10] as number
+  const m11 = m[11] as number
+
+  let tx0 = 0
+  let tx1 = tx - 1
+  let ty0 = 0
+  let ty1 = ty - 1
+  let tz0 = 0
+  let tz1 = tz - 1
+
+  // Narrow the target loop to the projected source box: non-zero voxels when
+  // `outside` is absent (0 stays 0), or the full `from` box when `outside` is
+  // provided (in-bounds zeros in `label` must still overwrite `outside`).
+  let sx0 = 0
+  let sx1 = fx - 1
+  let sy0 = 0
+  let sy1 = fy - 1
+  let sz0 = 0
+  let sz1 = fz - 1
+  if (!outside) {
+    sx0 = fx
+    sy0 = fy
+    sz0 = fz
+    sx1 = -1
+    sy1 = -1
+    sz1 = -1
+    let idx = 0
+    for (let z = 0; z < fz; z++) {
+      for (let y = 0; y < fy; y++) {
+        for (let x = 0; x < fx; x++, idx++) {
+          if (label[idx] !== 0) {
+            if (x < sx0) sx0 = x
+            if (x > sx1) sx1 = x
+            if (y < sy0) sy0 = y
+            if (y > sy1) sy1 = y
+            if (z < sz0) sz0 = z
+            if (z > sz1) sz1 = z
+          }
+        }
+      }
+    }
+    if (sx1 < 0) return out
+  }
+
+  const inv = compose(invertAffine(to.affine), from.affine)
+  let bMinX = Number.POSITIVE_INFINITY
+  let bMaxX = Number.NEGATIVE_INFINITY
+  let bMinY = Number.POSITIVE_INFINITY
+  let bMaxY = Number.NEGATIVE_INFINITY
+  let bMinZ = Number.POSITIVE_INFINITY
+  let bMaxZ = Number.NEGATIVE_INFINITY
+  const cx = [sx0 - 0.5, sx1 + 0.5]
+  const cy = [sy0 - 0.5, sy1 + 0.5]
+  const cz = [sz0 - 0.5, sz1 + 0.5]
+  for (let iz = 0; iz < 2; iz++) {
+    const vz = cz[iz] as number
+    for (let iy = 0; iy < 2; iy++) {
+      const vy = cy[iy] as number
+      for (let ix = 0; ix < 2; ix++) {
+        const vx = cx[ix] as number
+        const px =
+          (inv[0] as number) * vx +
+          (inv[1] as number) * vy +
+          (inv[2] as number) * vz +
+          (inv[3] as number)
+        const py =
+          (inv[4] as number) * vx +
+          (inv[5] as number) * vy +
+          (inv[6] as number) * vz +
+          (inv[7] as number)
+        const pz =
+          (inv[8] as number) * vx +
+          (inv[9] as number) * vy +
+          (inv[10] as number) * vz +
+          (inv[11] as number)
+        if (px < bMinX) bMinX = px
+        if (px > bMaxX) bMaxX = px
+        if (py < bMinY) bMinY = py
+        if (py > bMaxY) bMaxY = py
+        if (pz < bMinZ) bMinZ = pz
+        if (pz > bMaxZ) bMaxZ = pz
+      }
+    }
+  }
+  if (
+    Number.isFinite(bMinX) &&
+    Number.isFinite(bMaxX) &&
+    Number.isFinite(bMinY) &&
+    Number.isFinite(bMaxY) &&
+    Number.isFinite(bMinZ) &&
+    Number.isFinite(bMaxZ)
+  ) {
+    tx0 = Math.max(0, Math.floor(bMinX) - 1)
+    tx1 = Math.min(tx - 1, Math.ceil(bMaxX) + 1)
+    ty0 = Math.max(0, Math.floor(bMinY) - 1)
+    ty1 = Math.min(ty - 1, Math.ceil(bMaxY) + 1)
+    tz0 = Math.max(0, Math.floor(bMinZ) - 1)
+    tz1 = Math.min(tz - 1, Math.ceil(bMaxZ) + 1)
+    if (tx0 > tx1 || ty0 > ty1 || tz0 > tz1) return out
+  }
+
+  const txy = tx * ty
+  if (m1 === 0 && m2 === 0 && m4 === 0 && m6 === 0 && m8 === 0 && m9 === 0) {
+    // Axis-aligned: precompute valid x-mapping once (matching exact px += m0 stepping).
+    const xMap = new Int32Array(tx)
+    let vx0 = tx1 + 1
+    let vx1 = -1
+    let px = m3
+    for (let x = 0; x <= tx1; x++, px += m0) {
+      if (x < tx0) continue
+      const a = Math.round(px)
+      if (a >= 0 && a < fx) {
+        xMap[x] = a
+        if (x < vx0) vx0 = x
+        if (x > vx1) vx1 = x
+      } else {
+        xMap[x] = -1
+      }
+    }
+    if (vx0 > vx1) return out
+    for (let z = tz0; z <= tz1; z++) {
+      const c = Math.round(m10 * z + m11)
+      if (c < 0 || c >= fz) continue
+      const srcSlice = c * fy * fx
+      const dstSlice = z * txy
+      for (let y = ty0; y <= ty1; y++) {
+        const b = Math.round(m5 * y + m7)
+        if (b < 0 || b >= fy) continue
+        const srcRow = srcSlice + b * fx
+        const dstRow = dstSlice + y * tx
+        for (let x = vx0; x <= vx1; x++) {
+          const a = xMap[x] as number
+          if (a >= 0) out[dstRow + x] = label[srcRow + a] as number
+        }
+      }
+    }
+    return out
+  }
+
+  // General affine: step the source position by m's columns along x.
+  // Advance from x = 0 to preserve exact floating-point rounding at half-voxel boundaries.
+  for (let z = tz0; z <= tz1; z++) {
+    const dstSlice = z * txy
+    for (let y = ty0; y <= ty1; y++) {
+      let px = m1 * y + m2 * z + m3
+      let py = m5 * y + m6 * z + m7
+      let pz = m9 * y + m10 * z + m11
+      for (let x = 0; x < tx0; x++) {
+        px += m0
+        py += m4
+        pz += m8
+      }
+      const dstRow = dstSlice + y * tx
+      for (let x = tx0; x <= tx1; x++) {
         const a = Math.round(px)
         const b = Math.round(py)
         const c = Math.round(pz)
         if (a >= 0 && a < fx && b >= 0 && b < fy && c >= 0 && c < fz)
-          out[i] = label[(c * fy + b) * fx + a] as number
-        px += m[0] as number
-        py += m[4] as number
-        pz += m[8] as number
+          out[dstRow + x] = label[(c * fy + b) * fx + a] as number
+        px += m0
+        py += m4
+        pz += m8
       }
     }
+  }
   return out
 }

@@ -163,6 +163,28 @@ it('resamples labels to a finer grid and back by nearest voxel', () => {
   const fine = resampleLabel(label, pet, ct)
   expect([...fine.subarray(0, 6)]).toEqual([1, 1, 2, 2, 3, 3])
   expect([...resampleLabel(fine, ct, pet)]).toEqual([...label])
+  // In-bounds zeros in `label` must still overwrite `outside`; out-of-bounds preserve it.
+  const sparse = new Uint8Array(12)
+  sparse[0] = 5
+  const outside = new Uint8Array(24).fill(9)
+  const withOutside = resampleLabel(sparse, pet, ct, outside)
+  expect([...withOutside.subarray(0, 6)]).toEqual([5, 5, 0, 0, 0, 0])
+  // Oblique half-voxel tie matches exact row-stepping rounding.
+  const src: RasGrid = {
+    dims: [20, 24, 1],
+    start: 0,
+    step: [1, 20, 480],
+    affine: [5, 0, 0, 0, 0, 5, 0, 0, 0, 0, 5, 0],
+  }
+  const dst: RasGrid = {
+    dims: [26, 22, 1],
+    start: 0,
+    step: [1, 26, 572],
+    affine: [4, -3, 0, 0, 3, 4, 0, 2.5, 0, 0, 5, 0],
+  }
+  const oblLabel = new Uint8Array(20 * 24)
+  oblLabel[7 * 20 + 1] = 7
+  expect(resampleLabel(oblLabel, src, dst)[5 * 26 + 5]).toBe(7)
 })
 
 it('voxel volume of a sheared grid is the affine determinant', () => {

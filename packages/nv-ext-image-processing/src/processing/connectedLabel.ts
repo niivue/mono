@@ -22,156 +22,200 @@ export interface ConnectedLabelOutput {
   calMax: number
 }
 
-function idx(A: number, B: number, C: number, DIM: Uint32Array): number {
-  return C * DIM[0] * DIM[1] + B * DIM[0] + A
-}
-
 function fill_tratab(
   tt: Uint32Array,
   nabo: Uint32Array,
   nr_set: number,
   tn: Uint32Array,
 ): void {
-  let cntr = 0
-  const INT_MAX = 2147483647
-  let ltn = INT_MAX
+  let ltn = 0xffffffff
   for (let i = 0; i < nr_set; i++) {
     let j = nabo[i]
-    cntr = 0
     while (tt[j - 1] !== j) {
       j = tt[j - 1]
-      cntr++
-      if (cntr > 100) break
     }
     tn[i] = j
-    ltn = Math.min(ltn, j)
+    if (j < ltn) ltn = j
   }
   for (let i = 0; i < nr_set; i++) {
+    let j = nabo[i]
+    while (tt[j - 1] !== ltn) {
+      const next = tt[j - 1]
+      tt[j - 1] = ltn
+      if (next === j) break
+      j = next
+    }
     tt[tn[i] - 1] = ltn
   }
 }
 
-function check_previous_slice(
-  bw: Uint32Array,
-  il: Uint32Array,
-  r: number,
-  c: number,
-  sl: number,
-  dim: Uint32Array,
-  conn: number,
-  tt: Uint32Array,
-  nabo: Uint32Array,
-  tn: Uint32Array,
-): number {
-  let nr_set = 0
-  if (!sl) return 0
-  const val = bw[idx(r, c, sl, dim)]
-  if (conn >= 6) {
-    const i = idx(r, c, sl - 1, dim)
-    if (val === bw[i]) nabo[nr_set++] = il[i]
-  }
-  if (conn >= 18) {
-    if (r) {
-      const i = idx(r - 1, c, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (c) {
-      const i = idx(r, c - 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (r < dim[0] - 1) {
-      const i = idx(r + 1, c, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (c < dim[1] - 1) {
-      const i = idx(r, c + 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-  }
-  if (conn === 26) {
-    if (r && c) {
-      const i = idx(r - 1, c - 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (r < dim[0] - 1 && c) {
-      const i = idx(r + 1, c - 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (r && c < dim[1] - 1) {
-      const i = idx(r - 1, c + 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-    if (r < dim[0] - 1 && c < dim[1] - 1) {
-      const i = idx(r + 1, c + 1, sl - 1, dim)
-      if (val === bw[i]) nabo[nr_set++] = il[i]
-    }
-  }
-  if (nr_set) {
-    fill_tratab(tt, nabo, nr_set, tn)
-    return nabo[0]
-  }
-  return 0
-}
-
 function do_initial_labelling(
-  bw: Uint32Array,
-  dim: Uint32Array,
+  inImg: ArrayLike<number>,
+  binarize: boolean,
+  dx: number,
+  dy: number,
+  dz: number,
   conn: number,
 ): [number, Uint32Array, Uint32Array] {
+  const dxy = dx * dy
+  const nvox = dxy * dz
   let label = 1
-  const kGrowArrayBy = 8192
-  let ttn = kGrowArrayBy
-  let tt = new Uint32Array(ttn).fill(0)
-  const il = new Uint32Array(dim[0] * dim[1] * dim[2]).fill(0)
-  // Scratch reused for every voxel.
+  let ttn = 8192
+  let tt = new Uint32Array(ttn)
+  const il = new Uint32Array(nvox)
   const nabo = new Uint32Array(27)
   const tn = new Uint32Array(27)
-  for (let sl = 0; sl < dim[2]; sl++) {
-    for (let c = 0; c < dim[1]; c++) {
-      for (let r = 0; r < dim[0]; r++) {
-        let nr_set = 0
-        const val = bw[idx(r, c, sl, dim)]
+  const rxMax = dx - 1
+  const cyMax = dy - 1
+  const c18 = conn >= 18
+  const c26 = conn === 26
+
+  for (let sl = 0; sl < dz; sl++) {
+    const zOff = sl * dxy
+    const hasPrevZ = sl > 0
+    for (let c = 0; c < dy; c++) {
+      const yOff = zOff + c * dx
+      const hasPrevY = c > 0
+      const hasNextY = c < cyMax
+      for (let r = 0; r < dx; r++) {
+        const flat = yOff + r
+        const raw = inImg[flat] as number
+        const val = binarize ? (raw !== 0 ? 1 : 0) : raw >>> 0
         if (val === 0) continue
-        nabo[0] = check_previous_slice(
-          bw,
-          il,
-          r,
-          c,
-          sl,
-          dim,
-          conn,
-          tt,
-          nabo,
-          tn,
-        )
-        if (nabo[0]) nr_set += 1
-        if (conn >= 6) {
-          if (r) {
-            const i = idx(r - 1, c, sl, dim)
-            if (val === bw[i]) nabo[nr_set++] = il[i]
+
+        let nr_set = 0
+        if (hasPrevZ) {
+          const prevZ = flat - dxy
+          const v0 = binarize
+            ? inImg[prevZ] !== 0
+              ? 1
+              : 0
+            : (inImg[prevZ] as number) >>> 0
+          if (val === v0) nabo[nr_set++] = il[prevZ]
+          if (c18) {
+            if (r > 0) {
+              const p = prevZ - 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (hasPrevY) {
+              const p = prevZ - dx
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (r < rxMax) {
+              const p = prevZ + 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (hasNextY) {
+              const p = prevZ + dx
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
           }
-          if (c) {
-            const i = idx(r, c - 1, sl, dim)
-            if (val === bw[i]) nabo[nr_set++] = il[i]
+          if (c26) {
+            if (r > 0 && hasPrevY) {
+              const p = prevZ - dx - 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (r < rxMax && hasPrevY) {
+              const p = prevZ - dx + 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (r > 0 && hasNextY) {
+              const p = prevZ + dx - 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
+            if (r < rxMax && hasNextY) {
+              const p = prevZ + dx + 1
+              const vp = binarize
+                ? inImg[p] !== 0
+                  ? 1
+                  : 0
+                : (inImg[p] as number) >>> 0
+              if (val === vp) nabo[nr_set++] = il[p]
+            }
           }
         }
-        if (conn >= 18) {
-          if (c && r) {
-            const i = idx(r - 1, c - 1, sl, dim)
-            if (val === bw[i]) nabo[nr_set++] = il[i]
-          }
-          if (c && r < dim[0] - 1) {
-            const i = idx(r + 1, c - 1, sl, dim)
-            if (val === bw[i]) nabo[nr_set++] = il[i]
+
+        if (r > 0) {
+          const p = flat - 1
+          const vp = binarize
+            ? inImg[p] !== 0
+              ? 1
+              : 0
+            : (inImg[p] as number) >>> 0
+          if (val === vp) nabo[nr_set++] = il[p]
+        }
+        if (hasPrevY) {
+          const p = flat - dx
+          const vp = binarize
+            ? inImg[p] !== 0
+              ? 1
+              : 0
+            : (inImg[p] as number) >>> 0
+          if (val === vp) nabo[nr_set++] = il[p]
+          if (c18) {
+            if (r > 0) {
+              const q = p - 1
+              const vq = binarize
+                ? inImg[q] !== 0
+                  ? 1
+                  : 0
+                : (inImg[q] as number) >>> 0
+              if (val === vq) nabo[nr_set++] = il[q]
+            }
+            if (r < rxMax) {
+              const q = p + 1
+              const vq = binarize
+                ? inImg[q] !== 0
+                  ? 1
+                  : 0
+                : (inImg[q] as number) >>> 0
+              if (val === vq) nabo[nr_set++] = il[q]
+            }
           }
         }
-        if (nr_set) {
-          il[idx(r, c, sl, dim)] = nabo[0]
-          fill_tratab(tt, nabo, nr_set, tn)
+
+        if (nr_set > 0) {
+          il[flat] = nabo[0]
+          if (nr_set > 1) fill_tratab(tt, nabo, nr_set, tn)
         } else {
-          il[idx(r, c, sl, dim)] = label
+          il[flat] = label
           if (label >= ttn) {
-            ttn += kGrowArrayBy
+            ttn *= 2
             const ext = new Uint32Array(ttn)
             ext.set(tt)
             tt = ext
@@ -190,58 +234,69 @@ function do_initial_labelling(
   return [label - 1, tt, il]
 }
 
-function translate_labels(
+function translate_labels_in_place(
   il: Uint32Array,
-  dim: Uint32Array,
   tt: Uint32Array,
   ttn: number,
-): [number, Uint32Array] {
-  const nvox = dim[0] * dim[1] * dim[2]
+): number {
+  const nvox = il.length
   let ml = 0
-  const l = new Uint32Array(nvox).fill(0)
-  for (let i = 0; i < ttn; i++) ml = Math.max(ml, tt[i])
-  const fl = new Uint32Array(ml).fill(0)
+  for (let i = 0; i < ttn; i++) {
+    if (tt[i] > ml) ml = tt[i]
+  }
+  const fl = new Uint32Array(ml)
   let cl = 0
   for (let i = 0; i < nvox; i++) {
-    if (il[i]) {
-      if (!fl[tt[il[i] - 1] - 1]) {
+    const v = il[i]
+    if (v !== 0) {
+      const root = tt[v - 1] - 1
+      let mapped = fl[root]
+      if (mapped === 0) {
         cl += 1
-        fl[tt[il[i] - 1] - 1] = cl
+        mapped = cl
+        fl[root] = mapped
       }
-      l[i] = fl[tt[il[i] - 1] - 1]
+      il[i] = mapped
     }
   }
-  return [cl, l]
+  return cl
 }
 
-function largest_original_cluster_labels(
-  bw: Uint32Array,
+function largest_original_cluster_labels_in_place(
+  inImg: ArrayLike<number>,
+  binarize: boolean,
   cl: number,
   ls: Uint32Array,
-): [number, Uint32Array] {
-  const nvox = bw.length
-  const ls2bw = new Uint32Array(cl + 1).fill(0)
-  const sumls = new Uint32Array(cl + 1).fill(0)
+): number {
+  const nvox = ls.length
+  const ls2bw = new Uint32Array(cl + 1)
+  const sumls = new Uint32Array(cl + 1)
   for (let i = 0; i < nvox; i++) {
-    ls2bw[ls[i]] = bw[i]
-    sumls[ls[i]]++
+    const lbl = ls[i]
+    if (lbl === 0) continue
+    const raw = inImg[i] as number
+    ls2bw[lbl] = binarize ? (raw !== 0 ? 1 : 0) : raw >>> 0
+    sumls[lbl]++
   }
   // One winner per original class: largest component, ties to the highest index.
   // Map keeps storage proportional to observed classes (values can reach 2^32-1).
   const winner = new Map<number, number>()
   for (let i = 1; i <= cl; i++) {
-    const best = winner.get(ls2bw[i])
-    if (best === undefined || sumls[i] >= sumls[best]) winner.set(ls2bw[i], i)
+    const bwVal = ls2bw[i]
+    const best = winner.get(bwVal)
+    if (best === undefined || sumls[i] >= sumls[best]) winner.set(bwVal, i)
   }
   const keep = new Uint32Array(cl + 1)
   let mxbw = 0
   for (const [bwVal, i] of winner) {
     keep[i] = bwVal
-    mxbw = Math.max(mxbw, bwVal)
+    if (bwVal > mxbw) mxbw = bwVal
   }
-  const vxs = new Uint32Array(nvox)
-  for (let i = 0; i < nvox; i++) vxs[i] = keep[ls[i]]
-  return [mxbw, vxs]
+  for (let i = 0; i < nvox; i++) {
+    const lbl = ls[i]
+    if (lbl !== 0) ls[i] = keep[lbl]
+  }
+  return mxbw
 }
 
 export function computeConnectedLabel(
@@ -256,30 +311,17 @@ export function computeConnectedLabel(
   } = input
 
   const inImg = toTypedView(input.img, datatypeCode)
-  const dim = Uint32Array.from([dims[1], dims[2], dims[3]])
-  const nvox = dim[0] * dim[1] * dim[2]
-  const bw = new Uint32Array(nvox).fill(0)
+  const dx = dims[1]
+  const dy = dims[2]
+  const dz = dims[3]
+  const nvox = dx * dy * dz
 
-  if (binarize) {
-    for (let i = 0; i < nvox; i++) {
-      if (inImg[i] !== 0) bw[i] = 1
-    }
-  } else {
-    for (let i = 0; i < nvox; i++) bw[i] = inImg[i] as number
-  }
+  const [ttn, tt, il] = do_initial_labelling(inImg, binarize, dx, dy, dz, conn)
+  const cl = translate_labels_in_place(il, tt, ttn)
 
-  const [ttn, tt, il] = do_initial_labelling(bw, dim, conn)
-  const [cl, ls] = translate_labels(il, dim, tt ?? new Uint32Array(), ttn)
-
-  let maxLabel: number
-  let labeledImg: Uint32Array
-
-  if (onlyLargestClusterPerClass) {
-    ;[maxLabel, labeledImg] = largest_original_cluster_labels(bw, cl, ls)
-  } else {
-    maxLabel = cl
-    labeledImg = ls
-  }
+  const maxLabel = onlyLargestClusterPerClass
+    ? largest_original_cluster_labels_in_place(inImg, binarize, cl, il)
+    : cl
 
   // Choose output type based on label count
   let outImg: ArrayBufferView
@@ -287,15 +329,21 @@ export function computeConnectedLabel(
   let bitsPerVoxel: number
 
   if (maxLabel > 65535) {
-    outImg = Float32Array.from(labeledImg)
+    const f32 = new Float32Array(nvox)
+    for (let i = 0; i < nvox; i++) f32[i] = il[i]
+    outImg = f32
     outDatatypeCode = 16 // DT_FLOAT32
     bitsPerVoxel = 32
   } else if (maxLabel > 255) {
-    outImg = Uint16Array.from(labeledImg)
+    const u16 = new Uint16Array(nvox)
+    for (let i = 0; i < nvox; i++) u16[i] = il[i]
+    outImg = u16
     outDatatypeCode = 512 // DT_UINT16
     bitsPerVoxel = 16
   } else {
-    outImg = Uint8Array.from(labeledImg)
+    const u8 = new Uint8Array(nvox)
+    for (let i = 0; i < nvox; i++) u8[i] = il[i]
+    outImg = u8
     outDatatypeCode = 2 // DT_UINT8
     bitsPerVoxel = 8
   }

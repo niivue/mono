@@ -86,6 +86,28 @@ export function tessellate(
   data: NVTractData,
   options: NVTractOptions,
 ): TessellationResult {
+  return buildTract(data, options, null) as TessellationResult
+}
+
+/**
+ * Rewrite the vertex colors of a mesh tessellated with the same geometry
+ * options, skipping positions and indices. Returns false when the ring vertex
+ * count differs (caller should retessellate).
+ */
+export function recolorTract(
+  data: NVTractData,
+  options: NVTractOptions,
+  colors: Uint32Array,
+): boolean {
+  return buildTract(data, options, colors) !== null
+}
+
+/** Shared by tessellate and recolorTract so the two cannot diverge. */
+function buildTract(
+  data: NVTractData,
+  options: NVTractOptions,
+  colorsOnly: Uint32Array | null,
+): TessellationResult | null {
   cachedLuts = null // invalidate LUT cache for fresh options
 
   // Auto-compute cal_min/cal_max from scalar data when both are 0.
@@ -178,6 +200,29 @@ export function tessellate(
     }
   }
 
+  const v1 = new Float32Array(3)
+  if (colorsOnly) {
+    if (totalLineVerts * fiberSides !== colorsOnly.length) return null
+    let vertOffset = 0
+    for (const s of eligible) {
+      const start = offsets[s]
+      const nPts = offsets[s + 1] - start
+      for (let p = 0; p < nPts; p++) {
+        unitTangent(vertices, start + p, p, nPts, v1)
+        const rgba32 = groupColorMap
+          ? (groupColorMap.get(s) as number)
+          : computeVertexColor(data, options, s, start + p, start, v1)
+        colorsOnly.fill(rgba32, vertOffset, vertOffset + fiberSides)
+        vertOffset += fiberSides
+      }
+    }
+    return {
+      positions: new Float32Array(0),
+      indices: new Uint32Array(0),
+      colors: colorsOnly,
+    }
+  }
+
   if (totalLineVerts === 0) {
     return {
       positions: new Float32Array(0),
@@ -211,7 +256,6 @@ export function tessellate(
   }
 
   // Reusable vectors
-  const v1 = new Float32Array(3)
   const v2 = new Float32Array(3)
   const v3 = new Float32Array(3)
   const prevV2 = new Float32Array(3)
@@ -232,31 +276,8 @@ export function tessellate(
       const cy = vertices[ci * 3 + 1]
       const cz = vertices[ci * 3 + 2]
 
-      // Compute tangent (v1) — forward difference for first, backward for last, central otherwise
-      if (p === 0) {
-        const ni = ci + 1
-        v1[0] = vertices[ni * 3] - cx
-        v1[1] = vertices[ni * 3 + 1] - cy
-        v1[2] = vertices[ni * 3 + 2] - cz
-      } else if (p === nPts - 1) {
-        const pi = ci - 1
-        v1[0] = cx - vertices[pi * 3]
-        v1[1] = cy - vertices[pi * 3 + 1]
-        v1[2] = cz - vertices[pi * 3 + 2]
-      } else {
-        const ni = ci + 1
-        const pi = ci - 1
-        v1[0] = vertices[ni * 3] - vertices[pi * 3]
-        v1[1] = vertices[ni * 3 + 1] - vertices[pi * 3 + 1]
-        v1[2] = vertices[ni * 3 + 2] - vertices[pi * 3 + 2]
-      }
-      // Normalize v1
-      let len = Math.sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2])
-      if (len > 0) {
-        v1[0] /= len
-        v1[1] /= len
-        v1[2] /= len
-      }
+      unitTangent(vertices, ci, p, nPts, v1)
+      let len = 0
 
       // Compute perpendicular frame (anti-twist Frenet approach)
       if (p > 0) {
@@ -342,6 +363,31 @@ export function tessellate(
   }
 
   return { positions, indices, colors }
+}
+
+/**
+ * Unit tangent at centerline point ci (index p of nPts): forward difference
+ * for the first point, backward for the last, central otherwise. Zero-length
+ * tangents stay zero.
+ */
+function unitTangent(
+  vertices: Float32Array,
+  ci: number,
+  p: number,
+  nPts: number,
+  v1: Float32Array,
+): void {
+  const ni = p === nPts - 1 ? ci : ci + 1
+  const pi = p === 0 ? ci : ci - 1
+  v1[0] = vertices[ni * 3] - vertices[pi * 3]
+  v1[1] = vertices[ni * 3 + 1] - vertices[pi * 3 + 1]
+  v1[2] = vertices[ni * 3 + 2] - vertices[pi * 3 + 2]
+  const len = Math.sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2])
+  if (len > 0) {
+    v1[0] /= len
+    v1[1] /= len
+    v1[2] /= len
+  }
 }
 
 /** Cached LUT state to avoid re-building every vertex. */

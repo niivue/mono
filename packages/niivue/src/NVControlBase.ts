@@ -5807,7 +5807,18 @@ export default class NiiVue extends EventTarget {
       const cb = m.tractOptions.colorBy
       m.isColorbarVisible = cb.startsWith('dpv:') || cb.startsWith('dps:')
     }
-    NVMesh.retessellateTract(m)
+    const needsGeometry =
+      'fiberRadius' in options ||
+      'fiberSides' in options ||
+      'minLength' in options ||
+      'decimation' in options ||
+      'visibleGroups' in options ||
+      'groupColors' in options
+    if (needsGeometry) {
+      NVMesh.retessellateTract(m)
+    } else {
+      NVMesh.recolorTract(m)
+    }
     await this._commitMeshGeometry(m)
   }
 

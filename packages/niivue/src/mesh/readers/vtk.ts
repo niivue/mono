@@ -361,11 +361,28 @@ export function probeVTKContent(buffer: ArrayBuffer): 'mesh' | 'tract' {
   if (!line?.includes('POINTS')) return 'mesh'
   const nvert = parseInt(line.trim().split(/\s+/)[1], 10) || 0
   if (isAscii) {
+    // Byte-scan past nvert * 3 whitespace-separated tokens without decoding strings.
+    const bytes = new Uint8Array(buffer)
+    const target = nvert * 3
     let v = 0
-    while (v < nvert * 3 && lines.pos < len) {
-      const l = nextLine(true)
-      if (!l) break
-      v += l.trim().split(/\s+/).length
+    let pos = lines.pos
+    let inTok = false
+    while (pos < len && v < target) {
+      const b = bytes[pos++]
+      const isWs =
+        b === 32 || b === 9 || b === 10 || b === 13 || b === 12 || b === 11
+      if (isWs) {
+        inTok = false
+      } else if (!inTok) {
+        inTok = true
+        v++
+      }
+    }
+    if (target > 0) {
+      // Finish the current token and advance past the end of its line.
+      while (pos < len && bytes[pos] !== 10 && bytes[pos] !== 13) pos++
+      while (pos < len && (bytes[pos] === 10 || bytes[pos] === 13)) pos++
+      lines.pos = pos
     }
     line = skipMetadata(nextLine, nextLine(true))
   } else {

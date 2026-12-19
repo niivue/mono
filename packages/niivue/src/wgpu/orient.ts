@@ -507,12 +507,35 @@ export async function prepareOrientTextureCache(
     existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
     dimensionsMatch(existingCache.dimsOut, dimsOut) &&
-    existingCache.colormapKey === colormapKey &&
     // A modulator edited in place keeps its grid: its weights are rewritten
     // below. A new grid needs a new texture and so a new bind group.
     (existingCache.modKey === modKey ||
       modTextureFits(existingCache.modTexture, mod))
   if (canReuse) {
+    // Refresh colormap resources before checking dataVersion so any in-place
+    // voxel edit landing during the await is still uploaded below.
+    if (existingCache.colormapKey !== colormapKey) {
+      const prevCmap = existingCache.colormapTexture
+      const prevNeg = existingCache.hasNegativeColormap
+        ? existingCache.negativeColormapTexture
+        : null
+      const cmap = await createColormapResources(device, nvimage)
+      const cached = ensureOrientPipeline(device, pipelineType)
+      existingCache.colormapTexture = cmap.colormapTexture
+      existingCache.negativeColormapTexture = cmap.negativeColormapTexture
+      existingCache.hasNegativeColormap = cmap.hasNegativeColormap
+      existingCache.sampler = cmap.sampler
+      existingCache.bindGroup = createOrientBindGroup(device, cached.layout, {
+        uniformBuffer: existingCache.uniformBuffer,
+        sourceTexture: existingCache.sourceTexture,
+        outputTexture: existingCache.outputTexture,
+        modTexture: existingCache.modTexture,
+        ...cmap,
+      })
+      prevCmap.destroy()
+      if (prevNeg) prevNeg.destroy()
+      existingCache.colormapKey = colormapKey
+    }
     // Same buffer, but the voxels may have been edited in place
     // (updateVolumeData): rewrite the source texture without reallocating it.
     const dataVersion = nvimage._dataVersion ?? 0

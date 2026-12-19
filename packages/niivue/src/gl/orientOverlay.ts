@@ -940,9 +940,17 @@ export function prepareOverlayTextureCache(
     existingCache.frame4D === frame4D &&
     existingCache.image === nvimage.img &&
     dimensionsMatch(existingCache.dimsIn, dimsIn) &&
-    dimensionsMatch(existingCache.dimsOut, dimsOut) &&
-    existingCache.colormapKey === colormapKey
+    dimensionsMatch(existingCache.dimsOut, dimsOut)
   if (canReuse) {
+    if (existingCache.colormapKey !== colormapKey) {
+      uploadColormapTextures(
+        gl,
+        nvimage,
+        existingCache.colormapTexture,
+        existingCache.negColormapTexture,
+      )
+      existingCache.colormapKey = colormapKey
+    }
     const dataVersion = nvimage._dataVersion ?? 0
     if (existingCache.dataVersion !== dataVersion) {
       gl.activeTexture(gl.TEXTURE0)

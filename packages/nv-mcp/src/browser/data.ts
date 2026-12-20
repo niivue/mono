@@ -45,7 +45,13 @@ function checkedEntry(entry: DataEntry): DataEntry {
   const args = entry.args
   if (!args || typeof args !== 'object' || Array.isArray(args))
     throw new Error(`The arguments of "${id}" must be an object.`)
-  if (typeof args.url !== 'string' || !args.url.trim())
+  // Only add_mesh_layer takes a list of label urls; other loaders would join
+  // one into a single address.
+  const urls =
+    entry.tool === 'add_mesh_layer' && Array.isArray(args.url)
+      ? args.url
+      : [args.url]
+  if (!urls.length || !urls.every((u) => typeof u === 'string' && u.trim()))
     throw new Error(`"${id}" needs a url among its arguments.`)
   const { tab: _tab, ...rest } = args
   return { ...entry, id, args: rest }

@@ -17,6 +17,7 @@ import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
 import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
+import { readLabels } from './readers/label'
 import type { LayerReadResult } from './types'
 
 // --- Layer readers ---
@@ -26,6 +27,7 @@ type LayerReader = {
   read: (
     buffer: ArrayBuffer,
     nVert: number,
+    name: string,
   ) => LayerReadResult | Promise<LayerReadResult>
   isCurv?: (buffer: ArrayBuffer) => boolean
 }
@@ -226,10 +228,10 @@ async function readLayerFile(
 ): Promise<LayerReadResult> {
   ext = ext.toUpperCase()
 
-  // 1. Layer-only readers (CURV, SMP, STC)
+  // 1. Layer-only readers (ANNOT, CURV, LABEL, SMP, STC)
   const layerReader = layerReaderByExt.get(ext)
   if (layerReader) {
-    return await layerReader.read(buffer, nVert)
+    return await layerReader.read(buffer, nVert, name)
   }
 
   // 2. Mesh readers in scalar-only mode (MZ3, GII)
@@ -264,23 +266,38 @@ async function readLayerFile(
 
   // 4. Hail-Mary: try FreeSurfer curv detection
   if (curvReader?.isCurv?.(buffer)) {
-    return await curvReader.read(buffer, nVert)
+    return await curvReader.read(buffer, nVert, name)
   }
 
   throw new Error(`No layer reader available for extension "${ext}"`)
 }
 
+/** A URL's name without its query or fragment (a signed URL's token, say). */
+function displayName(url: string | File): string {
+  return typeof url === 'string' ? url.split(/[?#]/)[0] : url.name
+}
+
 /**
- * Fetch a layer file from URL and read its scalar data.
+ * Fetch a layer file from URL and read its scalar data. A list is FreeSurfer
+ * labels, bound into one label layer.
  */
 export async function loadLayerFromUrl(
-  url: string | File,
+  url: MeshLayerFromUrlOptions['url'],
   nVert: number,
   positions?: ArrayLike<number>,
 ): Promise<LayerReadResult> {
+  if (Array.isArray(url)) {
+    const files = await Promise.all(
+      url.map(async (u) => ({
+        buffer: await NVLoader.fetchFile(u),
+        name: displayName(u),
+      })),
+    )
+    return readLabels(files, nVert)
+  }
   const buffer = await NVLoader.fetchFile(url)
   const ext = NVLoader.getFileExt(url)
-  return readLayerFile(buffer, ext, nVert, NVLoader.getName(url), positions)
+  return readLayerFile(buffer, ext, nVert, displayName(url), positions)
 }
 
 /** RGBA offset into a 256-entry LUT for `frac` (clamped to 0..1). */
@@ -466,7 +483,9 @@ export async function loadLayersFromOptions(
   const layers: NVMeshLayer[] = []
   for (const opts of layerOptions) {
     const result = await loadLayerFromUrl(opts.url, nVert, positions)
-    const urlString = typeof opts.url === 'string' ? opts.url : opts.url.name
+    const urlString = Array.isArray(opts.url)
+      ? opts.url.map(NVLoader.getName)
+      : NVLoader.getName(opts.url)
     const layer = createLayer(result.values, nVert, {
       nFrame4D: result.nFrame4D,
       colormapLabel: result.colormapLabel ?? null,
@@ -484,9 +503,13 @@ export async function loadLayersFromOptions(
       isColormapInverted: opts.isColormapInverted,
       isAdditiveBlend: opts.isAdditiveBlend,
       outlineWidth: opts.outlineWidth,
-      isHiddenLabelCulled: opts.isHiddenLabelCulled,
+      isHiddenLabelCulled:
+        opts.isHiddenLabelCulled ?? result.isHiddenLabelCulled,
       url: urlString,
-      name: opts.name ?? urlString,
+      // A linked document drops url but keeps name: no signed URL's token.
+      name:
+        opts.name ??
+        (Array.isArray(opts.url) ? 'labels' : displayName(opts.url)),
     })
     // A label colormap replaces a file's label table. A continuous one does
     // not: documents name the default 'warm' for a layer read with its own

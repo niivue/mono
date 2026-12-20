@@ -335,7 +335,7 @@ Used by `addMeshLayer()` and `setMeshLayerProperty()`:
 - Display: `calMin`, `calMax`, `calMinNeg`, `calMaxNeg`, `colormap`, `colormapNegative`, `colormapType`
 - Behavior: `isTransparentBelowCalMin`, `isAdditiveBlend`, `isColormapInverted`, `opacity`
 - UI: `isColorbarVisible`, `outlineWidth`
-- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true; false shows the mesh colour beneath instead)
+- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true, false for `.label` layers; false shows the mesh colour beneath instead)
 
 ### Tract Options
 Used by `setTractOptions()`:

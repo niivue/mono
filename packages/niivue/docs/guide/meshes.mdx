@@ -78,10 +78,10 @@ not ported yet, and matcap textures (`loadMatcap`) shade volumes, not meshes.
 Give a mesh scalar layers with `layers` in its load options, or later with
 `addMeshLayer(meshIndex, options)`. Layers composite in order, so put the
 background (curvature, say) first. Layers can come from FreeSurfer curv,
-SMP and STC files, and from MZ3, GIfTI, NIfTI or MGH files that hold
-per-vertex scalars. A voxel volume (NIfTI, MGH, NRRD, ...) whose voxels
-are not one per vertex is sampled at each vertex, every frame, so a
-statistical map can be painted onto a surface in the same space. Of the
+annot and label files, SMP and STC files, and from MZ3, GIfTI, NIfTI or
+MGH files that hold per-vertex scalars. A voxel volume (NIfTI, MGH, NRRD,
+...) whose voxels are not one per vertex is sampled at each vertex, every
+frame, so a statistical map can be painted onto a surface in the same space. Of the
 8 voxels around a vertex, the one farthest from zero wins, so peaks and
 label values survive; NaN voxels (outside an SPM mask, say) are skipped.
 Vertices outside the volume, or with only NaN around them, read 0. An RGB
@@ -99,6 +99,14 @@ triangles are removed, as hidden voxels vanish. Each triangle takes its
 majority vertex label, so neighbouring regions never gap. Set
 `isHiddenLabelCulled: false` to keep the triangles and show the mesh colour
 beneath instead.
+
+A FreeSurfer `.label` file loads as a label layer of one region. Give `url`
+a list of them to bind them into one layer, like `mris_label2annot`: each
+label is a legend entry named after its file, in evenly spaced hues. A
+vertex in several labels goes to the highest value in the label files (a
+probability in unthresholded ex vivo labels), ties to the later label. A
+label covers only part of the surface, so hiding one shows the mesh
+colour: `isHiddenLabelCulled` defaults to false. See [Mesh atlas](/gallery/mesh-atlas/).
 
 Update a layer with `setMeshLayerProperty(meshIndex, layerIndex, options)`
 and remove it with `removeMeshLayer(meshIndex, layerIndex)`. In this demo
@@ -125,7 +133,7 @@ mesh. See [FreeSurfer clip](/gallery/freesurfer-clip/).
 
 - [Mesh basics](/gallery/mesh-basic/)
 - [Mesh layers](/gallery/mesh-layers/), with positive and negative thresholds
-- [Mesh atlas](/gallery/mesh-atlas/), a labeled surface with a legend
+- [Mesh atlas](/gallery/mesh-atlas/), MZ3, FreeSurfer label and annot atlases with a legend
 - [FreeSurfer clip](/gallery/freesurfer-clip/) and
   [FreeSurfer crosscut](/gallery/freesurfer-crosscut-oblique/)
 

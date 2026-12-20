@@ -20,6 +20,7 @@ import {
   type Params,
   put,
   record,
+  strings,
   text,
   windowBound,
 } from './params'
@@ -34,6 +35,16 @@ import type {
   ShownMesh,
   ShownMeshLayer,
 } from './view'
+
+/**
+ * A layer's url: one address, or a list of FreeSurfer label addresses that
+ * NiiVue binds into one label layer.
+ */
+function layerUrl(params: Params): string | string[] | undefined {
+  return Array.isArray(params?.url)
+    ? strings(params, 'url')
+    : text(params, 'url')
+}
 
 /** A layer as the tools report it. */
 function describeLayer(layer: ShownMeshLayer, index: number) {
@@ -295,8 +306,8 @@ export function meshHandlers(host: NiiVueHost): Handlers {
         if (!Array.isArray(layers)) throw new Error('layers must be a list.')
         mesh.layers = layers.map((layer, i) => {
           const fields = record({ layer }, 'layer') ?? {}
-          const at = text(fields, 'url')
-          if (!at) throw new Error(`Layer ${i} needs a url.`)
+          const at = layerUrl(fields)
+          if (!at?.length) throw new Error(`Layer ${i} needs a url.`)
           const made: MeshLayerToLoad = { url: at, ...layerFields(fields) }
           put(made, 'name', text(fields, 'name'))
           return made
@@ -475,10 +486,15 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       if (!view.addMeshLayer)
         throw new Error("This page's NiiVue cannot add a layer to a mesh.")
       const index = meshIndex(params)
-      const url = text(params, 'url')
-      if (!url) throw new Error('add_mesh_layer needs a url.')
+      const url = layerUrl(params)
+      if (!url?.length) throw new Error('add_mesh_layer needs a url.')
       const layer: MeshLayerToLoad = { url, ...layerFields(params) }
-      put(layer, 'name', text(params, 'name') ?? nameFromUrl(url))
+      put(
+        layer,
+        'name',
+        text(params, 'name') ??
+          (typeof url === 'string' ? nameFromUrl(url) : undefined),
+      )
       try {
         await view.addMeshLayer(index, layer)
       } catch (error) {

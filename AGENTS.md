@@ -265,6 +265,7 @@ Managed via Nx Release with conventional commits (config in root `nx.json`):
 - **TypeScript packages:** Independent versioning, tags as `{projectName}@{version}`
 - **Python packages:** Independent versioning with Pixi version actions
 - Project-level changelogs are auto-generated
+- Every merge to `main` runs `release.yml` (one run at a time, `concurrency: release`). Merges landing close together make an earlier run fail at the push with `atomic push failed ... (fetch first)`: `main` moved under it, and nothing was pushed or published. The run from the newest tip releases every merged change, so no rerun is needed: check that the latest Release run on `main` succeeded and its `chore(release): publish` commit carries the tags. To avoid the red run, wait for each Release run to finish before the next merge.
 
 ## Do not touch
 

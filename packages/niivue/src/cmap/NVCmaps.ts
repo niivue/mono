@@ -553,11 +553,11 @@ export function colormapKey(name?: string): string {
 // drawing cannot use, it shows the bundled one (drawingColorMap).
 const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
 
-/** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
+/** Whether a drawing can use `name`: the default, or a label colormap with IDs in 0..255 (see drawingDef). */
 export function isDrawingColormap(name: string): boolean {
   const canonical = canonicalName(name)
   const def = buildLutIndex().get(canonical)
-  return canonical === DEFAULT_DRAW || (!!def && isDrawingDef(def))
+  return canonical === DEFAULT_DRAW || (!!def && !!drawingDef(def))
 }
 
 /**
@@ -566,18 +566,38 @@ export function isDrawingColormap(name: string): boolean {
  */
 export function drawingColorMap(name: string): ColorMap {
   const def = buildLutIndex().get(canonicalName(name))
-  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
+  return ((def && drawingDef(def)) ?? _bundledDraw) as unknown as ColorMap
 }
 
-function isDrawingDef(def: LutDef): boolean {
-  return kindOf(def) === 'label' && def.I.every((i) => i >= 0 && i <= 255)
+/**
+ * The part of a label table a drawing (an 8-bit bitmap) can show: the table
+ * itself when its IDs are 0..255, else its entries with those IDs, so
+ * FreeSurfer's table (cortical IDs in the 1000s) still draws its subcortical
+ * labels. Null for a continuous table, negative IDs, or no nonzero ID left.
+ */
+const _drawingDefs = new WeakMap<LutDef, LutDef | null>()
+function drawingDef(def: LutDef): LutDef | null {
+  if (kindOf(def) !== 'label' || def.I.some((i) => i < 0)) return null
+  if (def.I.every((i) => i <= 255)) return def
+  let cut = _drawingDefs.get(def)
+  if (cut === undefined) {
+    const keep = def.I.map((i) => i <= 255)
+    const n = def.I.length
+    cut = { ...def }
+    for (const [k, v] of Object.entries(def))
+      if (Array.isArray(v) && v.length === n)
+        (cut as Record<string, unknown>)[k] = v.filter((_, j) => keep[j])
+    if (!cut.I.some((i) => i > 0)) cut = null
+    _drawingDefs.set(def, cut)
+  }
+  return cut
 }
 
 /** Label colormaps a drawing can use: its bitmap holds IDs 0..255. */
 export function drawingColormapNames(): string[] {
   const map = buildLutIndex()
   return Array.from(map.entries())
-    .filter(([name, def]) => name === DEFAULT_DRAW || isDrawingDef(def))
+    .filter(([name, def]) => name === DEFAULT_DRAW || !!drawingDef(def))
     .map(([name]) => name)
     .sort()
 }

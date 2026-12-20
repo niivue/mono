@@ -42,6 +42,11 @@ export async function read(
 }
 
 /** The 284-byte MGH header; voxels follow it, big-endian. */
+// filled holds 127/255, [lr]h.ribbon and the masks 1, the edit and defect
+// maps flags or indices; plain ribbon.mgz holds table codes (2/3/41/42).
+const notColorLutCodes =
+  /filled|[lr]h\.ribbon|subcort\.mask|ctrl_pts|mca-dura|vsinus|surface\.defects|wm\.asegedit/
+
 export function readHeader(raw: Uint8Array, filename = ''): NIFTI1 {
   const reader = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   const hdr = new nifti.NIFTI1() as NIFTI1
@@ -216,7 +221,12 @@ export function readHeader(raw: Uint8Array, filename = ''): NIFTI1 {
     ]
     isLabel = mgLabelFiles.some((label) => filename.includes(label))
   }
-  // The label intent gives the volume a label colormap and nearest sampling.
-  if (isLabel) hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+  // The label intent gives the volume a label colormap and nearest sampling;
+  // the intent name picks FreeSurfer's colour table (FreeSurferColorLUT),
+  // except for masks and flag maps whose values are not its codes.
+  if (isLabel) {
+    hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+    if (!notColorLutCodes.test(filename)) hdr.intent_name = 'freesurfer'
+  }
   return hdr
 }

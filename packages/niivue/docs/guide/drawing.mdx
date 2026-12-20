@@ -61,7 +61,8 @@ image. `drawRimOpacity` gives the edge of each region its own opacity, so a
 low `drawOpacity` with a rim of 1 shows outlined regions; the default of -1
 turns the rim off. `drawRimWidth` sets the rim's width in device pixels
 (default 1). `drawColormap` picks the
-label colors: any label colormap whose codes fit in 0 to 255.
+label colors: any label colormap with codes from 1 to 255 and none
+negative; a drawing shows its entries with codes 0 to 255.
 `nv.drawingColormaps` lists the names you can use.
 
 ## Undo

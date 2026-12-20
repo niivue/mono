@@ -264,9 +264,11 @@ describe('hdrToArrayBuffer', () => {
       [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       NiiDataType.DT_UINT8,
     )
+    hdr.intent_name = 'freesurfer' // picks the label table on reload
     const buf = hdrToArrayBuffer(hdr)
     const view = new DataView(buf.buffer)
     expect(view.getInt32(0, true)).toBe(348)
+    expect(new TextDecoder().decode(buf.subarray(328, 338))).toBe('freesurfer')
   })
 })
 

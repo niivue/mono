@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
+import NVModel from '@/NVModel'
+import type { LUT, NVImage } from '@/NVTypes'
 import { calMinMax, toTypedViewOrU8 } from '@/volume/utils'
 import { read } from './mgh'
 
@@ -123,6 +125,22 @@ describe('mgh reader (label detection)', () => {
   test('marksLabelVolumesWithLabelIntent', async () => {
     const byName = await read(gzipSync(mghInt32()), 'sub-01/aparc+aseg.mgz')
     expect(byName.hdr.intent_code).toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
+    // FreeSurfer's table names the cortical IDs past 255, not Random colours.
+    const vol = NVModel.applyColormap({
+      hdr: byName.hdr,
+      globalMin: 0,
+      globalMax: 2035,
+    } as NVImage)
+    const { labels, min = 0 } = vol.colormapLabel as LUT
+    expect(vol.colormap).toBe('freesurfer')
+    expect([labels?.[2 - min], labels?.[2035 - min]]).toEqual([
+      'Left-Cerebral-White-Matter',
+      'ctx-rh-insula',
+    ])
+    // A mask's 1s are not table codes: label intent, Random colours.
+    const mask = await read(mghInt32(), 'sub-01/lh.ribbon.mgz')
+    expect(mask.hdr.intent_code).toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
+    expect(mask.hdr.intent_name).not.toBe('freesurfer')
     const v257 = mghInt32()
     new DataView(v257.buffer).setInt32(0, 257, false)
     const byVersion = await read(v257, 'x.mgh')

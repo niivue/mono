@@ -905,6 +905,8 @@ export function hdrToArrayBuffer(
   // descrip and aux_file
   byteArray.set(str2Buffer(hdr.description), 148)
   byteArray.set(str2Buffer(hdr.aux_file), 228)
+  // intent_name keeps a label table choice, e.g. 'freesurfer', on reload.
+  byteArray.set(str2Buffer(hdr.intent_name.slice(0, 16)), 328)
 
   // qform_code, sform_code
   view.setInt16(252, hdr.qform_code, isLittleEndian)

@@ -91,7 +91,8 @@ export function layoutFrame(
   const useRenderTile =
     !instanceSlices &&
     graphData?.graphConfig.position === 'multiplanar' &&
-    !graphData.series?.length &&
+    // A signal-only scene has no render tile to take.
+    !graphData.fullCanvas &&
     layout.sliceType === SLICE_TYPE.MULTIPLANAR &&
     !layout.customLayout?.length &&
     !layout.mosaicString.trim() &&

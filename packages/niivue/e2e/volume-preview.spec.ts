@@ -29,6 +29,15 @@ for (const backend of ['webgl2', 'webgpu']) {
       }
       ev('pointermove', 100, 100, { buttons: 0 })
       const disabled = key('ArrowRight')
+      // Clip-plane and crosshair keys are off until the host opts in (#992).
+      const at = () => [...nv.crosshairPos].join()
+      const before = at()
+      key('H')
+      key('C')
+      const shortcutsOff = at() === before && nv.currentClipPlaneIndex === 0
+      nv.isKeyboardShortcutEnabled = true
+      key('H')
+      const shortcutsOn = at() !== before
       nv.isFrameHotKeyEnabled = true
       const keys = [key('ArrowRight'), key('ArrowRight', { altKey: true }), key('ArrowLeft')]
       await nv.whenUpdatesSettle()
@@ -61,7 +70,7 @@ for (const backend of ['webgl2', 'webgpu']) {
       await nextFrame()
       await nextFrame()
       return {
-        backend: nv.backend, disabled, keys, tileCount, clicked, frames: vol.nFrame4D,
+        backend: nv.backend, disabled, shortcutsOff, shortcutsOn, keys, tileCount, clicked, frames: vol.nFrame4D,
         sameRect, side, single: nv.view.screenSlices.length === 4 && !nv.view.graphLayout,
         singleKey: key('ArrowRight')[1]
       }
@@ -69,6 +78,8 @@ for (const backend of ['webgl2', 'webgpu']) {
     expect(result).toEqual({
       backend,
       disabled: [0, false],
+      shortcutsOff: true,
+      shortcutsOn: true,
       keys: [
         [1, true],
         [1, false],
@@ -85,27 +96,55 @@ for (const backend of ['webgl2', 'webgpu']) {
   })
 }
 
-test('wheel over an independent signal scrubs the signal on a lazy volume', async ({
-  page,
-}) => {
-  const cursor = await page.evaluate(`(async () => {
-    const { default: NiiVue } = await import('/src/index.ts')
-    const { pointerRig, waitUntil } = window.__e2eHelpers
-    const { c } = pointerRig(850, 650)
-    const nv = new NiiVue({ backend: 'webgl2', isGraphVisible: true, devicePixelRatio: 1 })
-    await nv.attachToCanvas(c)
-    await nv.loadVolumes([{ url: '/volumes/mni152_mask.nii.gz' }])
-    await nv.loadSignals([{ url: '/signals/svs_se_30.nii.gz' }])
-    await waitUntil(() => nv.view.graphLayout)
-    const vol = nv.volumes[0]
-    vol.frameSource = { count: 5, frame: 0, group: {}, load: async () => vol.img }
-    const [x, y, w, h] = nv.view.graphLayout.plotLTWH
-    const r = c.getBoundingClientRect()
-    c.dispatchEvent(new WheelEvent('wheel', {
-      deltaY: 100, clientX: r.left + x + w / 2, clientY: r.top + y + h / 2,
-      bubbles: true, cancelable: true
-    }))
-    return nv.model.signalCursorX
-  })()`)
-  expect(cursor).toEqual(expect.any(Number))
-})
+for (const backend of ['webgl2', 'webgpu']) {
+  test(`a signal graph scrubs on a lazy volume and fits the render tile (${backend})`, async ({
+    page,
+  }) => {
+    const result = await page.evaluate(`(async () => {
+      const { default: NiiVue, MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } = await import('/src/index.ts')
+      const { pointerRig, nextFrame, waitUntil } = window.__e2eHelpers
+      const { c } = pointerRig(850, 650)
+      const nv = new NiiVue({ backend: '${backend}', isGraphVisible: true, devicePixelRatio: 1 })
+      await nv.attachToCanvas(c)
+      await nv.loadVolumes([{ url: '/volumes/mni152_mask.nii.gz' }])
+      await nv.loadSignals([{ url: '/signals/svs_se_30.nii.gz' }])
+      await waitUntil(() => nv.view.graphLayout)
+      const vol = nv.volumes[0]
+      vol.frameSource = { count: 5, frame: 0, group: {}, load: async () => vol.img }
+      const r = c.getBoundingClientRect()
+      const wheel = () => {
+        const [x, y, w, h] = nv.view.graphLayout.plotLTWH
+        c.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: 100, clientX: r.left + x + w / 2, clientY: r.top + y + h / 2,
+          bubbles: true, cancelable: true
+        }))
+        return nv.model.signalCursorX
+      }
+      const cursor = wheel()
+      // #992: graphPosition applies to signal graphs too.
+      nv.layoutInset = [30, 20, 15, 10]
+      nv.showRender = SHOW_RENDER.ALWAYS
+      nv.multiplanarType = MULTIPLANAR_TYPE.GRID
+      nv.graphPosition = 'multiplanar'
+      await nextFrame()
+      await nextFrame()
+      const g = nv.view.graphLayout
+      const rect = [g.x, g.y, g.width, g.height]
+      const tiles = nv.view.screenSlices.length
+      nv.model.signalCursorX = null
+      const scrubbed = wheel()
+      nv.isGraphVisible = false
+      await nextFrame()
+      await nextFrame()
+      const render = nv.view.screenSlices.find(s => s.axCorSag === SLICE_TYPE.RENDER)
+      const sameRect = render?.leftTopWidthHeight.every((v, i) => Math.abs(v - rect[i]) < 0.01)
+      return { cursor: typeof cursor, tiles, sameRect, scrubbed: typeof scrubbed }
+    })()`)
+    expect(result).toEqual({
+      cursor: 'number',
+      tiles: 3,
+      sameRect: true,
+      scrubbed: 'number',
+    })
+  })
+}

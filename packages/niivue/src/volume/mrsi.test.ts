@@ -143,3 +143,96 @@ describe('extractVoxelFid', () => {
     expect(extractVoxelFid(vol, 5, 0, 0)).toBeNull()
   })
 })
+
+describe('plain NIfTI-MRS load (#992)', () => {
+  test('attachesOneLiveSpectrumAndRetiresItWithItsVolume', async () => {
+    const { default: NiiVue } = await import('@/index')
+    const { devImageUrl } = await import('@/testing/headless')
+    const url = devImageUrl('signals/mrsi.nii.gz')
+    const nv = new NiiVue({ backend: 'webgl2' })
+    await nv.loadVolumes([{ url }])
+    const [sig] = nv.signals
+    expect(nv.signals.length).toBe(1)
+    expect(sig.followsCrosshair).toBe(true)
+    expect(sig.attachedToId).toBe(nv.volumes[0].id)
+    expect(nv.isGraphVisible).toBe(true)
+    expect(nv.model.collectGraphData()?.series?.[0].y.length).toBe(1024)
+    // An explicit spectrum (as MrsScene adds) replaces the automatic one.
+    nv.addMrsiSignal(nv.volumes[0].id as string, { name: 'mine' })
+    expect(nv.signals.map((s) => s.name)).toEqual(['mine'])
+    // The swap keeps the graph the automatic one showed.
+    expect(nv.model.collectGraphData()?.series?.[0]?.y.length).toBe(1024)
+    // Replacing the volume retires an automatic spectrum and the graph it showed.
+    await nv.loadVolumes([{ url }])
+    await nv.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+    expect(nv.signals.length).toBe(1) // the explicit one stays
+    const plain = new NiiVue({ backend: 'webgl2' })
+    const changes: unknown[] = []
+    plain.addEventListener('change', (e) => changes.push(e.detail.property))
+    await plain.loadVolumes([{ url }])
+    await plain.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+    expect([plain.signals.length, plain.isGraphVisible]).toEqual([0, false])
+    // Hosts hear the graph turn on and off.
+    expect(changes.filter((p) => p === 'isGraphVisible')).toHaveLength(2)
+    // Another signal keeps the graph it shares.
+    await plain.loadVolumes([{ url }])
+    await plain.loadSignals([{ url: devImageUrl('signals/svs_se_30.nii.gz') }])
+    await plain.removeVolume(0)
+    expect([plain.signals.length, plain.isGraphVisible]).toEqual([1, true])
+    // ...until the last signal goes.
+    plain.removeAllSignals()
+    expect(plain.isGraphVisible).toBe(false)
+    // Only a newly loaded MRSI volume gets one: an unrelated add never does.
+    await plain.loadSignals([{ url: devImageUrl('signals/svs_se_30.nii.gz') }])
+    await plain.addVolume({ url })
+    plain.removeAllSignals()
+    await plain.addVolume({ url: devImageUrl('volumes/hippo.nii.gz') })
+    expect([plain.signals.length, plain.isGraphVisible]).toEqual([0, false])
+    // Owned before listeners run: a host signal added from signalLoaded survives.
+    const host = new NiiVue({ backend: 'webgl2' })
+    await plain.loadSignals([{ url: devImageUrl('signals/svs_se_30.nii.gz') }])
+    const svs = plain.signals[0]
+    // An already-loaded signal is added synchronously, inside the event.
+    host.addEventListener('signalLoaded', () => void host.addSignal(svs), {
+      once: true,
+    })
+    await host.loadVolumes([{ url }])
+    // Listeners that remove the volume or attach their own spectrum leave one.
+    const cb = new NiiVue({ backend: 'webgl2' })
+    cb.addEventListener('volumeLoaded', () => void cb.removeVolume(0), {
+      once: true,
+    })
+    await cb.addVolume({ url })
+    expect([cb.volumes.length, cb.signals.length]).toEqual([0, 0])
+    cb.addEventListener('change', (e) => {
+      if (e.detail.property === 'isGraphVisible' && e.detail.value)
+        cb.addMrsiSignal(cb.volumes[0].id as string, { name: 'mine' })
+    })
+    await cb.addVolume({ url })
+    expect(cb.signals.map((s) => s.name)).toEqual(['mine'])
+    // signalLoaded listeners: a swapped-in spectrum still gets the graph...
+    const sl = new NiiVue({ backend: 'webgl2' })
+    sl.addEventListener(
+      'signalLoaded',
+      () => sl.addMrsiSignal(sl.volumes[0].id as string, { name: 'mine' }),
+      { once: true },
+    )
+    await sl.loadVolumes([{ url }])
+    expect([sl.signals.length, sl.isGraphVisible]).toEqual([1, true])
+    // ...and a removed one leaves it off.
+    const sr = new NiiVue({ backend: 'webgl2' })
+    sr.addEventListener('signalLoaded', () => void sr.removeSignal(0), {
+      once: true,
+    })
+    await sr.loadVolumes([{ url }])
+    expect([sr.signals.length, sr.isGraphVisible]).toEqual([0, false])
+    await host.loadVolumes([{ url: devImageUrl('volumes/hippo.nii.gz') }])
+    expect(host.signals.map((s) => s.followsCrosshair ?? false)).toEqual([
+      false,
+    ])
+    // A host's explicit false keeps the graph hidden.
+    const hidden = new NiiVue({ backend: 'webgl2', isGraphVisible: false })
+    await hidden.loadVolumes([{ url }])
+    expect([hidden.signals.length, hidden.isGraphVisible]).toEqual([1, false])
+  })
+})

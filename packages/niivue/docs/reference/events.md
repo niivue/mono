@@ -216,7 +216,8 @@ nv.addEventListener('canvasResize', (e) => {
 
 #### `azimuthElevationChange`
 Fired when `azimuth` or `elevation` is set programmatically, or when the user
-rotates the 3D render view (mouse drag or the H/J/K/L keys).
+rotates the 3D render view (mouse drag, or the H/J/K/L keys with
+`isKeyboardShortcutEnabled`).
 
 | Field | Type | Description |
 |-------|------|-------------|

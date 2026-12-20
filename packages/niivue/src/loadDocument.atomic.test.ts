@@ -98,6 +98,25 @@ test('a signal added while a document loads its data joins the document', async 
   }
 })
 
+test('the automatic spectrum of a volume added meanwhile goes with its volume', async () => {
+  const held = await heldDocument()
+  const nv = new NiiVue({ backend: 'webgl2' })
+  try {
+    const loading = nv.loadDocument(held.file)
+    await held.fetched()
+    await nv.addVolume({ url: devImageUrl('signals/mrsi.nii.gz') })
+    held.release()
+    await loading
+
+    expect(nv.signals.map((s) => !!s.followsCrosshair)).toEqual([false, true])
+    await nv.removeVolume(0)
+    expect(nv.signals.map((s) => !!s.followsCrosshair)).toEqual([false])
+  } finally {
+    held.server.stop(true)
+    nv.destroy()
+  }
+})
+
 test('a mesh load after a document swapped in keeps its streamed volume coming', async () => {
   // Chunk fetches wait on `gate` while `holding`.
   let holding = false

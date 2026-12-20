@@ -1407,6 +1407,8 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
       // Modifiers leave Cmd/Ctrl+V to paste; a held key would spin the views.
       ctrl.sliceType = NVConstants.nextSliceType(ctrl.model.layout.sliceType)
     }
+  } else if (!ctrl.model.interaction.isKeyboardShortcutEnabled) {
+    // Off by default: the host may own these keys (#992).
   } else if (key === 'A') {
     ctrl.activeClipPlaneIndex++
     if (ctrl.activeClipPlaneIndex >= NVConstants.NUM_CLIP_PLANE) {

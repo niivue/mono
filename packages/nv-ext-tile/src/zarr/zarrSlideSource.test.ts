@@ -586,9 +586,9 @@ test('the data range samples a bounded grid of chunks, not the whole image', asy
   }
   const source = await ZarrSlideSource.fromStore(spy)
   // Chunk 0 is 512 wide, under the span cap, so it is read whole: 2048
-  // samples, 1536 at 50. 2-98%: 41 per end, the top 41 being 571..611; values
-  // snap to 1/1000 of 50..611 (bin 929).
-  expect(source.window).toEqual({ calMin: 50, calMax: bin(929, 50, 611) })
+  // samples, 1536 at 50. 2-98%: 40 per end (2% rounded down), the top 40 being
+  // 572..611; values snap to 1/1000 of 50..611 (bin 930).
+  expect(source.window).toEqual({ calMin: 50, calMax: bin(930, 50, 611) })
   expect(read.filter((k) => k.includes('/c/')).sort()).toEqual([
     '/0/c/0/0',
     '/0/c/0/10',

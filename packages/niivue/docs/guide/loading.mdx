@@ -100,7 +100,11 @@ OME-Zarr loads through `@niivue/nv-ext-tile/zarr`.
 MRC/CCP4 maps and Gatan DM3/DM4 images load through
 [`@niivue/nv-ext-em`](/packages/nv-ext-em/).
 A complex-valued NIfTI shows its real part (NIfTI-MRS spectroscopic images
-keep their spectra).
+keep their spectra). A spectroscopic image loaded with no signal on screen
+also shows the spectrum at the crosshair voxel and turns the graph on, unless
+you set `isGraphVisible` (or loaded a document, which keeps its own graph
+setting). Your own `addMrsiSignal` replaces it, and it goes when its image
+does.
 
 Meshes: GIfTI, FreeSurfer, PLY, STL, OBJ, VTK, MZ3, OFF, GEO/BYU, BrainSuite
 DFS, ICO/TRI, BrainNet NV, BrainVoyager SRF, X3D, ASC, WRL and IWM.

@@ -272,6 +272,7 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 | `pickRay(x, y)` | Method | World ray `{ origin, dir }` (mm) under a canvas pixel on the 3D render tile, answering over empty space too; null off it. Not an MCP tool (canvas pixels) |
 | `isYoked3DTo2DZoom` | Prop | |
 | `isViewModeHotKeyEnabled` | Prop | V key cycles `sliceType` of the viewer under the pointer; off by default |
+| `isKeyboardShortcutEnabled` | Prop | A/C clip-plane and H/J/K/L, Ctrl+U/D crosshair keys; off by default |
 | `isLegendToggleEnabled` | Prop | Legend colour-box click hides/shows a volume label (`hiddenLabels`); hidden labels show as a colour outline; name click still moves the crosshair; off by default |
 | `moveCrosshairInVox(di, dj, dk)` | Method | Keyboard/button navigation |
 | `getCrosshairPos()` / `setCrosshairPos([x,y,z])` | Method | |

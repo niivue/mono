@@ -470,9 +470,20 @@ function robustRange(
   return { mn, mx, nZero, nSkip }
 }
 
+// A window narrower than this many bins can't place its ends to 1% of its
+// width, so the histogram is redrawn over it (#992: sparse extremes such as
+// 9999 for failed fits squeeze the data into a bin or two).
+const MIN_WINDOW_BINS = 100
+// Each redraw zooms at least ~10x (a window under 100 bins over 1001); 8
+// passes reach float32 resolution and span an int32 range.
+const MAX_HISTOGRAM_PASSES = 8
+
 /**
- * Compute low/high (default 2%/98%) histogram percentile bins from a typed
- * array slice. Returns [lo_bin, hi_bin] indices into a 1001-bin histogram.
+ * Low/high (default 2%/98%) histogram percentiles of a typed array slice, in
+ * raw values, or null when they coincide (a tied value: the caller shows the
+ * full range). 1001 rounded bins over mn..mx; when the window spans under
+ * MIN_WINDOW_BINS the histogram is redrawn over it, values outside clamped into
+ * the end bins so the tail counts still hold.
  */
 function histogramPercentiles(
   imgRaw: TypedVoxelArray,
@@ -484,7 +495,8 @@ function histogramPercentiles(
   nSkip: number,
   loFrac = 0.02,
   hiFrac = 0.02,
-): [number, number] {
+  isCustom = false,
+): [number, number] | null {
   const nVox = end - start
   // The population is the voxels the histogram actually holds. Zeros are
   // excluded by the original heuristic (a large zero background would otherwise
@@ -493,36 +505,63 @@ function histogramPercentiles(
   // a store that is 80% NaN padding, as several DANDI float OCT volumes are,
   // would get a 10%-90% window while asking for 2%-98%.
   const population = nVox - nZero - nSkip
-  const nLo = Math.round(population * loFrac)
-  const nHi = Math.round(population * hiFrac)
+  // The default 2% tail also stays within 2% of all finite voxels, rounded
+  // down: the count fslstats -r keeps (measured), without letting a lone zero
+  // decide it. Caller-specified percentiles keep the plain rounded rank.
+  const finite = nVox - nSkip
+  const rank = (frac: number) =>
+    isCustom
+      ? Math.round(population * frac)
+      : Math.min(Math.round(population * frac), Math.floor(finite * frac))
+  const nLo = rank(loFrac)
+  const nHi = rank(hiFrac)
   const nBins = 1001
-  const scl = (nBins - 1) / (mx - mn)
   const hist = new Uint32Array(nBins)
-  for (let i = start; i < end; i++) {
-    const val = imgRaw[i]
-    if (!Number.isFinite(val)) continue
-    const b = Math.round((val - mn) * scl)
-    hist[b < 0 ? 0 : b >= nBins ? nBins - 1 : b]++
-  }
-  let n = 0
+  // Integers can't be resolved below a step of 1, floats below their epsilon.
+  const isInteger = !(
+    imgRaw instanceof Float32Array || imgRaw instanceof Float64Array
+  )
   let lo = 0
-  while (n < nLo && lo < nBins) {
-    n += hist[lo]
-    lo++
-  }
-  lo = Math.max(0, lo - 1)
-  n = 0
-  let hi = nBins - 1
-  while (n < nHi && hi >= 0) {
-    n += hist[hi]
-    hi--
-  }
-  hi = Math.min(nBins - 1, hi + 1)
-  if (lo >= hi) {
+  let hi = 0
+  for (let pass = 1; ; pass++) {
+    const scl = (nBins - 1) / (mx - mn)
+    hist.fill(0)
+    for (let i = start; i < end; i++) {
+      const val = imgRaw[i]
+      if (!Number.isFinite(val)) continue
+      const b = Math.round((val - mn) * scl)
+      hist[b < 0 ? 0 : b >= nBins ? nBins - 1 : b]++
+    }
+    let n = 0
     lo = 0
+    while (n < nLo && lo < nBins) {
+      n += hist[lo]
+      lo++
+    }
+    lo = Math.max(0, lo - 1)
+    n = 0
     hi = nBins - 1
+    while (n < nHi && hi >= 0) {
+      n += hist[hi]
+      hi--
+    }
+    hi = Math.min(nBins - 1, hi + 1)
+    const width = 1 / scl
+    const floor = isInteger
+      ? 1
+      : Math.max(Math.abs(mn), Math.abs(mx)) * 2 ** -22
+    if (
+      hi - lo >= MIN_WINDOW_BINS ||
+      pass === MAX_HISTOGRAM_PASSES ||
+      width <= floor
+    ) {
+      if (lo >= hi) return null
+      return [lo / scl + mn, hi / scl + mn]
+    }
+    const zoomMin = Math.max(0, lo - 1) * width + mn
+    mx = Math.min(nBins - 1, hi + 1) * width + mn
+    mn = zoomMin
   }
-  return [lo, hi]
 }
 
 function scaledHistogramRange(
@@ -538,7 +577,7 @@ function scaledHistogramRange(
   const mnScale = mn * slope + inter
   const mxScale = mx * slope + inter
   if (mx === mn) return [mnScale, mxScale, mnScale, mxScale]
-  const [lo, hi] = histogramPercentiles(
+  const window = histogramPercentiles(
     imgRaw,
     start,
     end,
@@ -546,15 +585,14 @@ function scaledHistogramRange(
     mx,
     nZero,
     nSkip,
-    ...(percentiles
-      ? ([percentiles[0] / 100, (100 - percentiles[1]) / 100] as const)
-      : []),
+    percentiles ? percentiles[0] / 100 : 0.02,
+    percentiles ? (100 - percentiles[1]) / 100 : 0.02,
+    !!percentiles,
   )
-  if (lo === hi) return [mnScale, mxScale, mnScale, mxScale]
-  const scl = (1001 - 1) / (mx - mn)
+  if (!window) return [mnScale, mxScale, mnScale, mxScale]
   return [
-    (lo / scl + mn) * slope + inter,
-    (hi / scl + mn) * slope + inter,
+    window[0] * slope + inter,
+    window[1] * slope + inter,
     mnScale,
     mxScale,
   ]

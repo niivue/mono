@@ -83,16 +83,18 @@ ported, so you cannot remap buttons or gestures beyond the two drag modes.
 ## Keyboard
 
 Keys act on the viewer under the pointer, and are ignored while focus is in a
-text field or select.
+text field or select. Each group is off by default, so a page can use the keys
+itself: `isKeyboardShortcutEnabled` turns on the clip-plane and crosshair keys,
+`isFrameHotKeyEnabled` the arrows and `isViewModeHotKeyEnabled` V.
 
 | Key | Action |
 |-----|--------|
-| `H` / `L` | move the crosshair left or right (in the render, rotate) |
+| `H` / `L` | move the crosshair left or right (in the render, rotate), with `isKeyboardShortcutEnabled` |
 | `J` / `K` | move the crosshair posterior or anterior (in the render, tilt) |
 | `Ctrl+U` / `Ctrl+D` | move the crosshair up or down a slice |
 | Left / right arrow | previous / next 4D frame when `isFrameHotKeyEnabled` is true (off by default) |
 | `V` | cycle the slice type when `isViewModeHotKeyEnabled` is true; otherwise log the NiiVue package version to the console (also `nv.version`) |
-| `C` / `A` | cycle the clip plane direction / choose the active clip plane |
+| `C` / `A` | cycle the clip plane direction / choose the active clip plane, with `isKeyboardShortcutEnabled` |
 | `Escape` | cancel a contour or measurement in progress |
 
 `moveCrosshairInVox(dx, dy, dz)` does the same stepping from your own

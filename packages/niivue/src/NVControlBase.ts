@@ -683,6 +683,12 @@ export default class NiiVue extends EventTarget {
   private _loadSeq = { volumes: 0, meshes: 0, scene: 0 }
   /** @internal Read when an add is asked for, to pass to {@link _addVolume}. */
   _volumeTickets = 0
+  /** The spectrum a plain NIfTI-MRS load attached (#992) and its volume. */
+  private _autoMrsi: { signal: NVSignalType; volume: NVImage } | null = null
+  /** An automatic spectrum turned the graph on; it goes off with the last signal. */
+  private _autoShowedGraph = false
+  /** The host set isGraphVisible (option or setter): automatic spectra leave it. */
+  private _isGraphVisibleSet = false
 
   /** `scene`: a document (a pasted scene included) or destroy replaces all. */
   private _supersedeScene(
@@ -960,6 +966,7 @@ export default class NiiVue extends EventTarget {
     distributionBackend: DistributionBackend = 'both',
   ) {
     super()
+    this._isGraphVisibleSet = options.isGraphVisible !== undefined
     // Set log level early, before any other initialization that might log
     log.setLogLevel(options.logLevel ?? 'info')
     this.activeClipPlaneIndex = 0
@@ -1804,6 +1811,8 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isGraphVisible
   }
   set isGraphVisible(v: boolean) {
+    this._isGraphVisibleSet = true
+    this._autoShowedGraph = false
     this._set('ui', 'isGraphVisible', v)
   }
 
@@ -2121,7 +2130,7 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'rulerUnits', v)
   }
 
-  /** The 4D graph uses the right edge or replaces the multiplanar render tile. */
+  /** The 4D or signal graph uses the right edge or replaces the multiplanar render tile. */
   get graphPosition(): 'right' | 'multiplanar' {
     return this.model.ui.graph.position ?? 'right'
   }
@@ -2896,6 +2905,17 @@ export default class NiiVue extends EventTarget {
   }
   set isFrameHotKeyEnabled(v: boolean) {
     this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
+  }
+
+  /**
+   * Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)
+   * while hovering the viewer. Off by default so a host can own those keys.
+   */
+  get isKeyboardShortcutEnabled(): boolean {
+    return this.model.interaction.isKeyboardShortcutEnabled
+  }
+  set isKeyboardShortcutEnabled(v: boolean) {
+    this._set('interaction', 'isKeyboardShortcutEnabled', v, 'none')
   }
 
   /**
@@ -4323,6 +4343,7 @@ export default class NiiVue extends EventTarget {
     const pending = group && this._frameRequests.get(group)
     if (pending && !pending.members.includes(added)) pending.members.push(added)
     this.emit('volumeLoaded', { volume: added })
+    this._syncAutoMrsi([added])
     await this._updateGLChanged()
     return added
   }
@@ -4390,6 +4411,7 @@ export default class NiiVue extends EventTarget {
     for (const vol of loaded) {
       this.emit('volumeLoaded', { volume: vol })
     }
+    this._syncAutoMrsi(loaded)
     await this._updateGLChanged()
     // New bind groups are live; the old GPU textures are no longer referenced.
     for (const vol of previous) {
@@ -4503,7 +4525,31 @@ export default class NiiVue extends EventTarget {
         `addMrsiSignal: "${volumeId}" is not a loaded complex MRSI volume`,
       )
     }
-    const m = vol.mrsMeta
+    // An explicit spectrum for this volume replaces the automatic one, keeping
+    // the graph it showed (no release while the swap leaves no signal).
+    const auto = this._autoMrsi
+    if (auto?.volume === vol) {
+      this._autoMrsi = null
+      const index = this.model.signals.indexOf(auto.signal)
+      const removed = this.model.removeSignal(index)
+      if (removed) this.emit('signalRemoved', { signal: removed, index })
+    }
+    this._attachMrsi(vol, opts, false)
+    return this
+  }
+
+  /** Add the crosshair spectrum of MRSI `vol`, owning it before listeners run. */
+  private _attachMrsi(
+    vol: NVImage,
+    opts: {
+      name?: string
+      display?: Partial<NVSignalDisplay>
+      annotations?: SignalAnnotation[]
+    },
+    isAuto: boolean,
+  ): void {
+    const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
+    const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
     const sig: NVSignalType = {
       id: name,
@@ -4531,15 +4577,69 @@ export default class NiiVue extends EventTarget {
       annotations: opts.annotations?.map(NVSignal.cloneAnnotation) ?? [],
     }
     this.model.addSignal(sig)
+    if (isAuto) this._autoMrsi = { signal: sig, volume: vol }
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
-    return this
+  }
+
+  /**
+   * Retire the automatic spectrum once its volume or signal is gone, then give
+   * the first NIfTI-MRS volume among `added` one when no signal is loaded
+   * (#992). Runs after a load commits; a superseded load never reaches it.
+   */
+  private _syncAutoMrsi(added: NVImage[]): void {
+    const auto = this._autoMrsi
+    if (
+      auto &&
+      !(
+        this.model.volumes.includes(auto.volume) &&
+        this.model.signals.includes(auto.signal)
+      )
+    ) {
+      this._autoMrsi = null
+      this.removeSignal(this.model.signals.indexOf(auto.signal))
+      this._releaseAutoGraph()
+    }
+    if (this._autoMrsi || this.model.signals.length) return
+    // A volumeLoaded listener may already have removed it.
+    const vol = added.find(
+      (v) =>
+        v.complexFID && v.mrsMeta && v.id && this.model.volumes.includes(v),
+    )
+    if (!vol) return
+    this._attachMrsi(vol, {}, true)
+    // A signalLoaded listener may have removed it or swapped in its own.
+    // Cast: TS keeps the null narrowing from above across the listener calls.
+    const owned = this._autoMrsi as { signal: NVSignalType } | null
+    if (owned && !this.model.signals.includes(owned.signal))
+      this._autoMrsi = null
+    const hasSpectrum = this.model.signals.some(
+      (sig) => sig.followsCrosshair && sig.attachedToId === vol.id,
+    )
+    // Owned first, so a change listener's own addMrsiSignal replaces it; _set,
+    // not the setter, announces it without making it the host's.
+    if (
+      hasSpectrum &&
+      !this._isGraphVisibleSet &&
+      !this.model.ui.isGraphVisible
+    ) {
+      this._autoShowedGraph = true
+      this._set('ui', 'isGraphVisible', true)
+    }
+  }
+
+  /** Turn off a graph an automatic spectrum turned on, once no signal is left. */
+  private _releaseAutoGraph(): void {
+    if (!this._autoShowedGraph || this.model.signals.length) return
+    this._autoShowedGraph = false
+    if (!this._isGraphVisibleSet) this._set('ui', 'isGraphVisible', false)
   }
 
   removeSignal(index: number): this {
     const removed = this.model.removeSignal(index)
     if (removed) {
       this.emit('signalRemoved', { signal: removed, index })
+      this._releaseAutoGraph()
       this.drawScene()
     }
     return this
@@ -4550,6 +4650,7 @@ export default class NiiVue extends EventTarget {
       const removed = this.model.removeSignal(i)
       if (removed) this.emit('signalRemoved', { signal: removed, index: i })
     }
+    this._releaseAutoGraph()
     this.drawScene()
     return this
   }
@@ -5000,6 +5101,7 @@ export default class NiiVue extends EventTarget {
     for (let i = vols.length - 1; i >= 0; i--) {
       this.emit('volumeRemoved', { volume: vols[i], index: i })
     }
+    this._syncAutoMrsi([])
   }
 
   /**
@@ -5020,6 +5122,7 @@ export default class NiiVue extends EventTarget {
     // carries the removed volume and its former index; the collection no
     // longer holds it.
     this.emit('volumeRemoved', { volume, index: volumeIndex })
+    this._syncAutoMrsi([])
     await this._updateGLChanged()
   }
 
@@ -9789,6 +9892,10 @@ export default class NiiVue extends EventTarget {
     this.model._setupPivot3D()
     for (const mesh of meshes) this.emit('meshLoaded', { mesh })
     for (const signal of docSignals) this.emit('signalLoaded', { signal })
+    // The document owns its graph (#992). Only the spectrum of a volume added
+    // meanwhile is still automatic: _clearVolumes retired any other.
+    this._autoShowedGraph = false
+    this._isGraphVisibleSet = true
     return { installed, slideGen }
   }
 

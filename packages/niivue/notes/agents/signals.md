@@ -345,6 +345,11 @@ Complex decode + the NIfTI-MRS ecode-44 parse are shared between the SVS signal
 reader and the MRSI volume path via `signal/mrs.ts` (`isComplexDatatype`,
 `decodeComplexFID`, `mrsFromHeaderExtensions`).
 
+A volume load with no signals loaded attaches one automatically to the first
+new MRSI volume (`_syncAutoMrsi`, #992), shows the graph unless the host set
+`isGraphVisible`, and retires both when that volume goes; an explicit
+`addMrsiSignal` for the volume replaces it, and a document owns its own.
+
 The **crosshair-voxel spectrum** reuses the signal graph: `addMrsiSignal(volumeId)`
 adds a spectroscopy `NVSignal` with `followsCrosshair = true` + `attachedToId`
 pointing at the MRSI volume. In `collectSignalGraphData`, `plotFor` ->

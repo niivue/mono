@@ -52,10 +52,11 @@ In multiplanar mode, `multiplanarType` sets how the tiles are arranged:
 default, `SHOW_RENDER.AUTO`, adds it only when that does not make the slices
 smaller.
 
-With `isGraphVisible: true`, the 4D graph appears on the right by default.
-Set `graphPosition: 'multiplanar'` to put it in the fourth tile of a grid,
-row or column. Single-frame volumes and hidden graphs follow `showRender`
-as usual. Other layouts and signal plots keep their usual graph placement.
+With `isGraphVisible: true`, the 4D or signal graph (such as an MRS spectrum)
+appears on the right by default. Set `graphPosition: 'multiplanar'` to put it
+in the fourth tile of a grid, row or column. Single-frame volumes and hidden
+graphs follow `showRender` as usual. Other layouts keep their usual graph
+placement, and a signal-only scene still gives the graph the whole canvas.
 
 A few more properties shape the tiles:
 

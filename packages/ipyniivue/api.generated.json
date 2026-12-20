@@ -602,7 +602,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": "The 4D graph uses the right edge or replaces the multiplanar render tile."
+      "doc": "The 4D or signal graph uses the right edge or replaces the multiplanar render tile."
     },
     {
       "jsName": "graphShowVolumeTimecourse",
@@ -768,6 +768,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "isKeyboardShortcutEnabled",
+      "pyName": "is_keyboard_shortcut_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)\nwhile hovering the viewer. Off by default so a host can own those keys."
     },
     {
       "jsName": "isLegendToggleEnabled",

@@ -100,11 +100,14 @@ majority vertex label, so neighbouring regions never gap. Set
 `isHiddenLabelCulled: false` to keep the triangles and show the mesh colour
 beneath instead.
 
-A FreeSurfer `.label` file loads as a label layer of one region. Give `url`
-a list of them to bind them into one layer, like `mris_label2annot`: each
+A single FreeSurfer `.label` file with values (the probabilities of an
+unthresholded ex vivo label, say) loads as a statistical map: its vertices
+take their value, all others 0, with `calMin` at half the smallest nonzero
+magnitude so only the label draws, and negative values in `winter`. A label
+whose values are all 0 loads as a label layer of one region. Give `url` a
+list of labels to bind them into one layer, like `mris_label2annot`: each
 label is a legend entry named after its file, in evenly spaced hues. A
-vertex in several labels goes to the highest value in the label files (a
-probability in unthresholded ex vivo labels), ties to the later label. A
+vertex in several labels goes to the highest value, ties to the later label. A
 label covers only part of the surface, so hiding one shows the mesh
 colour: `isHiddenLabelCulled` defaults to false. See [Mesh atlas](/gallery/mesh-atlas/).
 
@@ -133,7 +136,7 @@ mesh. See [FreeSurfer clip](/gallery/freesurfer-clip/).
 
 - [Mesh basics](/gallery/mesh-basic/)
 - [Mesh layers](/gallery/mesh-layers/), with positive and negative thresholds
-- [Mesh atlas](/gallery/mesh-atlas/), MZ3, FreeSurfer label and annot atlases with a legend
+- [Mesh atlas](/gallery/mesh-atlas/), MZ3, FreeSurfer label and annot atlases with a legend, and a label's values as a statistical map
 - [FreeSurfer clip](/gallery/freesurfer-clip/) and
   [FreeSurfer crosscut](/gallery/freesurfer-crosscut-oblique/)
 

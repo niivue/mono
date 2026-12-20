@@ -512,7 +512,7 @@ export type NVMeshLayer = {
    * Remove the triangles of `hiddenLabels`, as hidden voxels vanish; false
    * shows the mesh colour beneath instead. A triangle takes the label most of
    * its vertices share (its first vertex's when all differ). Default: true
-   * (false for FreeSurfer `.label` layers).
+   * (false for FreeSurfer `.label` label layers).
    */
   isHiddenLabelCulled?: boolean
   /** Outline width (0 = filled, >0 = outline only) */

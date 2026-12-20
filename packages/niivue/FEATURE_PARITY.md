@@ -359,7 +359,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Voxel-based atlas labels | ✅ | A label `colormap` |
 | PAQD probabilistic atlas | ✅ | `volumePaqdUniforms` |
 | Allen mouse CCFv3 atlas (NRRD template + annotation) | ✅ | Example-level, not public API: `src/volume/ccf.ts` supplies the unstated micrometre unit and PIR axes, remaps sparse uint32 IDs to compact uint16 before display, and builds the ontology colormap (labels carry acronym, name, Allen ID). Demo `examples/allen.ccf.html`. Not the Vol-E JSON+PNG loader (section 31) |
-| Mesh-based atlases | ✅ | GIfTI, MZ3, FreeSurfer `.annot` and `.label` load as label layers (`colormapLabel`) |
+| Mesh-based atlases | ✅ | GIfTI, MZ3, FreeSurfer `.annot` and `.label` load as label layers (`colormapLabel`); a single `.label` with values loads as a statistical map |
 | `addLabel()` | ✅ | `@niivue/uikit`'s `UIKitPointLabelOverlay`: a text label with a leader line to a world-mm point on the render tile (`mmToRenderCanvas()` / `explodedMM()`). No labels in core |
 
 ## 28. Plugin System
@@ -451,7 +451,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | CIfTI-2 | Not planned |
 | MZ3 overlay | ✅ |
 | FreeSurfer ANNOT | ✅ Demo: `examples/mesh.atlas.html` |
-| FreeSurfer LABEL | ✅ New: not in 0.6. A `url` list binds labels into one label layer (`mris_label2annot`). Demo: `examples/mesh.atlas.html` |
+| FreeSurfer LABEL | ✅ New: not in 0.6. One label with values is a statistical map; without, a region. A `url` list binds labels into one label layer (`mris_label2annot`). Demo: `examples/mesh.atlas.html` |
 | Voxel volume (NIfTI, MGH, ...) sampled at vertices | ✅ when its voxels form a 3D grid, not one per vertex: each vertex takes the neighbouring voxel farthest from zero, as 0.6; every frame. Demo: `examples/mesh.layers.html` |
 
 ### Tractography

@@ -493,9 +493,9 @@ export async function loadLayersFromOptions(
       isTransparentBelowCalMin:
         opts.isTransparentBelowCalMin ?? result.isTransparentBelowCalMin,
       colormap: opts.colormap,
-      colormapNegative: opts.colormapNegative,
-      calMin: opts.calMin,
-      calMax: opts.calMax,
+      colormapNegative: opts.colormapNegative ?? result.colormapNegative,
+      calMin: opts.calMin ?? result.calMin,
+      calMax: opts.calMax ?? result.calMax,
       calMinNeg: opts.calMinNeg,
       calMaxNeg: opts.calMaxNeg,
       opacity: opts.opacity,

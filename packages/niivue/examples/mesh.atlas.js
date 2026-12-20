@@ -49,6 +49,8 @@ const atlases = {
     ),
   ),
   annot: fsaverage('/meshes/fs/boggle.lh.annot'),
+  // One label with values (V1's ex vivo probability) is a statistical map.
+  probability: fsaverage(`${FSAVERAGE}label/lh.V1_exvivo.label`),
 }
 atlasSelect.onchange = async () => {
   atlasSelect.disabled = true
@@ -57,12 +59,15 @@ atlasSelect.onchange = async () => {
   try {
     const atlas = atlases[atlasSelect.value]
     await nv1.loadMeshes([atlas])
-    // A .label layer defaults to showing the mesh beneath hidden labels.
-    cullCheck.checked =
-      nv1.meshes[0].layers.at(-1).isHiddenLabelCulled !== false
-    cullCheck.disabled = false
+    // A .label layer defaults to showing the mesh beneath hidden labels; a
+    // statistical map has no labels to cull.
+    const layer = nv1.meshes[0].layers.at(-1)
+    cullCheck.checked = layer.isHiddenLabelCulled !== false
+    cullCheck.disabled = !layer.colormapLabel
+    nv1.isColorbarVisible = !layer.colormapLabel
     if (atlas.layers) {
-      nv1.azimuth = 90 // lateral view of the left hemisphere
+      // Left hemisphere: lateral view, or medial for V1 (calcarine sulcus).
+      nv1.azimuth = atlasSelect.value === 'probability' ? 270 : 90
       nv1.elevation = 0
     }
     // A load resets the shader, and a menu change mid-load finds no mesh.
@@ -97,8 +102,9 @@ document.getElementById('aboutBtn').onclick = () => {
   window.alert(
     'A cerebellar atlas (atl-Anatom) painted on a surface mesh in MNI space, or ' +
       'on the fsaverage inflated surface, FreeSurfer .label files (ex vivo ' +
-      'Brodmann areas, Fischl et al. 2008) bound into one label layer, or an ' +
-      'annot parcellation. ' +
+      'Brodmann areas, Fischl et al. 2008) bound into one label layer, an annot ' +
+      "parcellation, or one label's per-vertex values (V1's probability) as a " +
+      'statistical map. ' +
       'In the legend, click a colour box to hide or show a region, double-click ' +
       'to show only it, and click a name to move the crosshair there. Cull drops ' +
       'hidden regions; unticked, they show the mesh colour.',

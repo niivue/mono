@@ -1058,18 +1058,17 @@ export function installVolume(
 ): NVImage {
   const vol = model.addPreparedVolume(prepared)
   // Restore the saved id so `modulationImage` / `attachedToId` links keep
-  // pointing at the same volume. addVolume derived one from the name, which
+  // pointing at the same volume. addPreparedVolume derived one from the name, which
   // differs when the saved scene held the same URL twice and its volumes
-  // were removed or reordered. Kept unique: a document saved with unique
-  // ids (every serialize) restores them exactly, since the scene is
-  // cleared first and each volume is renamed right after it is added.
+  // were removed or reordered. Kept unique: serialize saves unique ids,
+  // and the commit has renamed any that clash with a volume it keeps.
   if (v.id !== undefined && v.id !== vol.id)
     vol.id = uniqueVolumeId(v.id, model.volumes, vol)
   if (v.isLegendVisible !== undefined) vol.isLegendVisible = v.isLegendVisible
   if (v.frame4D !== undefined) vol.frame4D = v.frame4D
   // The modulator link is just a volume-id string; resolution is deferred
   // to render time (find-by-id), so it is safe even if the modulator volume
-  // is restored later in this loop.
+  // is restored later.
   if (v.modulationImage !== undefined) vol.modulationImage = v.modulationImage
   return vol
 }

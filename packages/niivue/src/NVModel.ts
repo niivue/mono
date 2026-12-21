@@ -96,6 +96,9 @@ export default class NVModel {
   // --- Data ---
   meshes: NVMeshType[]
   volumes: NVImage[]
+  /** Volumes a document has yet to install; added ones avoid their ids. A
+   * stream is known by its `chunkSource`, and takes its own. */
+  reservedVolumes: Pick<NVImage, 'id' | 'chunkSource'>[] = []
   signals: NVSignal[]
   /** x-axis value of the signal graph cursor (null = no selection) */
   signalCursorX: number | null
@@ -1406,7 +1409,11 @@ export default class NVModel {
 
   /** Adds a volume from {@link prepareVolume}. */
   addPreparedVolume(prepared: NVImage): NVImage {
-    assignUniqueVolumeIds([prepared], this.volumes)
+    const { chunkSource } = prepared
+    const reserved = this.reservedVolumes.filter(
+      (r) => !chunkSource || r.chunkSource !== chunkSource,
+    )
+    assignUniqueVolumeIds([prepared], [...this.volumes, ...reserved])
     warnMixedUnits(this.volumes[0], [prepared])
     this.volumes.push(prepared)
     this._setupPivot3D()

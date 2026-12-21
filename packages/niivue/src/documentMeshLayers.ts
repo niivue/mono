@@ -5,7 +5,7 @@ import type { MeshLayerFromUrlOptions } from './NVTypes'
  * Select the scalar-overlay layers of a URL-referenced document mesh that can
  * be reloaded on the URL path.
  *
- * When `reconstructMesh` restores a mesh from a URL (rather than embedded
+ * When `prepareMesh` restores a mesh from a URL (rather than embedded
  * geometry), layers are loaded via `loadLayersFromOptions`, which fetches each
  * layer by its URL. Layers that carry only embedded data (no URL) belong to
  * embedded meshes and cannot be reloaded here, so they are dropped. The filter

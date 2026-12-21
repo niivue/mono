@@ -2,7 +2,8 @@ import { buildLine, WgpuLineRenderer } from '@niivue/uikit'
 import { ubuntu } from '@/assets/fonts'
 import {
   colorLutWgsl,
-  labelBlendWgsl,
+  fusedColorWgsl,
+  fusedMode,
   rgbWindowWgsl,
 } from '@/slide/colorLutShader'
 import type {
@@ -35,9 +36,7 @@ struct SlideUniforms {
   isNearest: f32,
   placeholderColor: vec4f,
   gridColor: vec4f,
-  // A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-  // nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-  labelBlend: vec4f,
+  fused: vec4f, // x: fusedColor's mode
   rgbScale: vec4f,
   rgbOffset: vec4f,
 };
@@ -49,7 +48,7 @@ struct SlideUniforms {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
-${labelBlendWgsl}
+${fusedColorWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -82,28 +81,24 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
     } else {
       base = textureSample(slideTex, linearSampler, texel / size);
     }
-    base = vec4f(
-      applyColorLut(applyRgbWindow(blendLabel(base.rgb, texel, vec2i(size), u32(u.labelBlend.x)))),
-      base.a,
-    );
+    base = fusedColor(base, texel, vec2i(size), u32(u.fused.x));
+    base = vec4f(applyColorLut(applyRgbWindow(base.rgb)), base.a);
   }
-  base.a = base.a * u.opacity;
   if (u.showGrid == 1.0) {
     // Quad-local: a cropped or flipped tile's grid still runs along its edges.
     let edge = min(min(in.local.x, 1.0 - in.local.x), min(in.local.y, 1.0 - in.local.y));
     let border = 1.0 - smoothstep(0.0, 0.018, edge);
-    base = mix(
-      base,
-      vec4f(u.gridColor.rgb, max(base.a, u.gridColor.a)),
-      border * u.gridColor.a,
-    );
+    // Over, in straight alpha, so a line keeps its colour across a hole.
+    let line = border * u.gridColor.a;
+    let a = line + base.a * (1.0 - line);
+    base = vec4f(mix(base.rgb, u.gridColor.rgb, select(0.0, line / a, a > 0.0)), a);
   }
-  return base;
+  return vec4f(base.rgb, base.a * u.opacity);
 }
 `
 
 // 8 vec4: rect, uvRect, (opacity, isPlaceholder, showGrid, isNearest), colours,
-// labelBlend, rgbScale, rgbOffset.
+// fused, rgbScale, rgbOffset.
 const UNIFORM_BYTES = 128
 // Quads the uniform buffer holds at first; it doubles when a frame needs more.
 const INITIAL_QUADS = 64
@@ -425,7 +420,7 @@ export class SlideRendererGPU extends SlideRendererBase<
         data[o + 20] = 0
         draw(placeholder)
       }
-      const sum = slide.channelBlend === 'additive' ? 2 : 1
+      const additive = slide.channelBlend === 'additive'
       for (
         let q = plan.slideStart[s] as number;
         q < (plan.slideEnd[s] as number);
@@ -463,7 +458,7 @@ export class SlideRendererGPU extends SlideRendererBase<
         )
         data.set(slide.placeholderColor, o + 12)
         data.set(slide.gridColor, o + 16)
-        data[o + 20] = texture?.labels ? sum : 0
+        data[o + 20] = fusedMode(texture, additive)
         if (rgbWindow)
           data.set(
             texture?.fused === undefined ? rgbWindow : RGB_WINDOW_IDENTITY,

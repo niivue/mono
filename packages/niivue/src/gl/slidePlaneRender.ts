@@ -1,6 +1,7 @@
 import {
   colorLutGlsl,
-  labelBlendGlsl,
+  fusedColorGlsl,
+  fusedMode,
   rgbWindowGlsl,
 } from '@/slide/colorLutShader'
 import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
@@ -48,7 +49,7 @@ precision highp float;
 in vec2 vUV;
 uniform sampler2D tileTex;
 uniform int isNearest;
-${labelBlendGlsl}
+${fusedColorGlsl}
 ${colorLutGlsl(lut)}
 ${rgbWindowGlsl(rgbWindow)}
 out vec4 outColor;
@@ -61,8 +62,7 @@ void main(){
     vec2 size = vec2(iSize);
     uv = clamp(uv * size, vec2(1.5), size - 1.5) / size;
   }
-  vec4 c = texture(tileTex, uv);
-  c.rgb = blendLabel(c.rgb, vUV * vec2(iSize), iSize);
+  vec4 c = fusedColor(texture(tileTex, uv), vUV * vec2(iSize), iSize);
   outColor = vec4(applyColorLut(applyRgbWindow(c.rgb)), c.a);
 }`
 
@@ -164,7 +164,7 @@ export class SlidePlaneRenderer extends SlidePlaneBase<
       gl.uniformMatrix4fv(shader.uniforms.mvpMtx, false, mvpMatrix)
     }
     gl.uniform1i(shader.uniforms.isNearest ?? null, 0)
-    gl.uniform1i(shader.uniforms.labelBlend ?? null, 0)
+    gl.uniform1i(shader.uniforms.fused ?? null, 0)
     // Depth-test so volume in front occludes the plane, but don't write depth
     // (the plane is a thin overlay; let later layers blend over it too).
     gl.enable(gl.DEPTH_TEST)
@@ -261,10 +261,10 @@ export class SlidePlaneRenderer extends SlidePlaneBase<
     this._begin(gl, shader, mvpMatrix)
     let quadWindow: Float32Array | null = null
     let nearest = false
-    let labelBlend = 0
+    let fused = 0
     // Unit 2's binding before the first label texture (a shared context), restored after.
     let unit2: WebGLTexture | null | undefined
-    const sum = slide.channelBlend === 'additive' ? 2 : 1
+    const additive = slide.channelBlend === 'additive'
     for (let i = 0; i < tiles.length; i++) {
       const tex = drawn[i]
       if (!tex) continue
@@ -293,10 +293,10 @@ export class SlidePlaneRenderer extends SlidePlaneBase<
           gl.uniform4fv(shader.uniforms.rgbOffset ?? null, w, 4, 4)
         }
       }
-      const blend = tex.labels ? sum : 0
-      if (blend !== labelBlend) {
-        labelBlend = blend
-        gl.uniform1i(shader.uniforms.labelBlend ?? null, blend)
+      const f = fusedMode(tex, additive)
+      if (f !== fused) {
+        fused = f
+        gl.uniform1i(shader.uniforms.fused ?? null, f)
       }
       if (tex.labels) {
         gl.activeTexture(gl.TEXTURE2)

@@ -13,7 +13,8 @@ import { syntheticVolume } from './syntheticVolume'
 // through NiiVue (setSlidePlane, setSlidePlaneInterpolation, getCanvasImage),
 // so the views' own draw call is what passes pixelToWorld. A half-alpha green
 // annotation over the left half keeps the canvas opaque and magnifies nearest
-// on both backends.
+// on both backends. A missing (NaN) pixel in a float tile shows the background,
+// without a dark fringe under linear.
 
 test.use(webgpuUse)
 
@@ -139,6 +140,33 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const halfImg = nv.getCanvasImage().data
       out.halfRed = 0
       for (let i = 0; i < halfImg.length; i += 4) out.halfRed = Math.max(out.halfRed, halfImg[i])
+      // One red float tile with a missing pixel, linear, over black then red.
+      const samples = new Float32Array(n * n).fill(1)
+      samples[3 * n + 3] = NaN
+      const hole = lib.NVSlide.fromSource({
+        manifest: { id: 'h', name: 'h', width: n, height: n, dtype: 'f32', channels: 'planar',
+          channelInfo: [{ name: 'r', active: true, colormap: 'red', window: { calMin: 0, calMax: 1 } }],
+          levels: [{ index: 0, width: n, height: n, downsample: 1, tileWidth: n, tileHeight: n,
+            columns: 1, rows: 1, bitsStored: 32, tiles: [{ x: 0, y: 0, width: n, height: n }] }] },
+        bind() {},
+        fetchTileBytes: async () => new Uint8Array(0),
+        fetchTileSamples: async () => ({ samples, width: n, height: n, bitsStored: 32, planes: 1 }),
+      })
+      nv.setSlidePlane(hole, { pixelToWorld, levelIndex: 0 })
+      nv.setSlidePlaneInterpolation(false)
+      const holeKey = hole.tileKey(hole.manifest.levels[0], { x: 0, y: 0 })
+      await h.waitUntil(() => hole.cachedTile(holeKey), () => nv.getCanvasImage())
+      const reds = () => {
+        const { data, width } = nv.getCanvasImage()
+        const at = []
+        // The middle half of the view, inside the plane.
+        for (let y = width / 4; y < (width * 3) / 4; y++)
+          for (let x = width / 4; x < (width * 3) / 4; x++) at.push(data[4 * (y * width + x)])
+        return Math.min(...at)
+      }
+      out.holeOnBlack = reds()
+      nv.backgroundColor = [1, 0, 0, 1]
+      out.holeOnRed = reds()
       nv.destroy()
       canvas.remove()
       return out
@@ -153,6 +181,8 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       headerPx: number
       annotation: { half: number; other: number; translucent: number }
       halfRed: number
+      holeOnBlack: number
+      holeOnRed: number
     }
     test.skip(Boolean(r.skip), r.skip)
     const { absent, none } = r
@@ -181,6 +211,8 @@ for (const backend of ['webgl2', 'webgpu'] as const)
     expect(r.annotation.other).toBeLessThan(r.annotation.half / 50)
     // WebGL2 once uploaded tile bitmaps premultiplied: 64, not 128.
     expect(Math.abs(r.halfRed - 128)).toBeLessThan(4)
+    expect(r.holeOnBlack).toBeLessThan(64)
+    expect(r.holeOnRed).toBeGreaterThanOrEqual(254)
   })
 
 // PL9 pixels: a placed slide (vendor joints, SRC-20: 3 frames of 16 px, seam

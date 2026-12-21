@@ -406,7 +406,8 @@ export interface NVSlideManifest {
   pixelSpacingMM?: readonly [number, number]
   /** DICOM-WSI: the optical path's ICC profile, (0048,0105) > (0028,2000). */
   iccProfile?: NVSlideIccProfile
-  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes (DICOM-WSI: (0048,0015)). */
+  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes and where
+   * every channel is missing (NaN); DICOM-WSI (0048,0015). */
   backgroundColor?: NVSlideColor
   /**
    * The sample channels a {@link SlideTileSource.fetchTileSamples} source
@@ -935,7 +936,7 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
-  /** Shown under the tiles and in holes. Setting it emits 'change'. */
+  /** Shown under the tiles, in holes and at missing (NaN) pixels. Setting it emits 'change'. */
   get backgroundColor(): NVSlideColor {
     return this._backgroundColor
   }
@@ -2122,11 +2123,11 @@ export class NVSlide extends EventTarget {
    * Level `level` (default the coarsest) composited on the CPU from its
    * resident tiles, rows as stored, scaled to fit `maxPx` a side, for a minimap
    * or a colour reference. Missing tiles are requested (thumbnail rank, at most
-   * the 64 nearest the level centre) and left black. Colours as drawn, through
-   * {@link displayColorLut}. The same bitmap is returned until a tile arrives
-   * or leaves, or the channels or colour table change; the slide
-   * closes it then and on dispose, so draw it at once. Null without
-   * OffscreenCanvas or before any tile is resident.
+   * the 64 nearest the level centre) and left transparent, as are missing (NaN)
+   * pixels. Colours as drawn, through {@link displayColorLut}. The same bitmap
+   * is returned until a tile arrives or leaves, or the channels or colour table
+   * change; the slide closes it then and on dispose, so draw it at once. Null
+   * without OffscreenCanvas or before any tile is resident.
    */
   thumbnailBitmap(
     level = this.manifest.levels.at(-1),

@@ -12,7 +12,11 @@ test('FreeSurfer labels bind into one label layer, as mris_label2annot', async (
       {
         url: [
           label('lh.V1.label', ['1 0 0 0 0.9', '2 0 0 0 0.2', '3 0 0 0 0.6']),
-          label('lh.V2.label', ['2 0 0 0 0.6', '3 0 0 0 0.6', '4 0 0 0 0']),
+          label('lh.V2.thresh.label', [
+            '2 0 0 0 0.6',
+            '3 0 0 0 0.6',
+            '4 0 0 0 0',
+          ]),
         ],
       },
     ],
@@ -57,4 +61,9 @@ test('FreeSurfer labels bind into one label layer, as mris_label2annot', async (
       positions,
     ),
   ).rejects.toThrow('not a vertex count')
+  for (const row of ['1 0 0 0', '1 0 0 0 Infinity', '1junk 0 0 0 1']) {
+    await expect(
+      loadLayersFromOptions([{ url: label('lh.x.label', [row]) }], positions),
+    ).rejects.toThrow('LABEL line 3')
+  }
 })

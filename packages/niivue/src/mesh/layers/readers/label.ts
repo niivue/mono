@@ -27,14 +27,20 @@ function parseLabel(text: string, nVert: number): Label {
   const stats = new Float64Array(nLabel)
   for (let i = 0; i < nLabel; i++) {
     const fields = lines[i + 2].trim().split(/\s+/)
-    const vertex = parseInt(fields[0], 10)
-    if (!(vertex >= 0 && vertex < nVert)) {
+    // Number, not parseInt: '1junk' must not paint vertex 1.
+    const vertex = Number(fields[0])
+    if (!(Number.isInteger(vertex) && vertex >= 0 && vertex < nVert)) {
       throw new Error(
         `LABEL line ${i + 3} names vertex ${vertex}, but the mesh has ${nVert}`,
       )
     }
     vertices[i] = vertex
-    stats[i] = parseFloat(fields[4]) || 0
+    // A missing or infinite value would window the map to [Infinity, Infinity].
+    const stat = Number(fields[4] ?? Number.NaN)
+    if (!Number.isFinite(stat)) {
+      throw new Error(`LABEL line ${i + 3} has no finite value`)
+    }
+    stats[i] = stat
   }
   return { vertices, stats }
 }
@@ -74,7 +80,9 @@ function bindLabels(
   const legend = [
     '',
     ...names.map((name) =>
-      name.replace(/^.*[\\/]/, '').replace(/^[lr]h\.|\.label$/gi, ''),
+      name
+        .replace(/^.*[\\/]/, '')
+        .replace(/^[lr]h\.|(\.thresh)?\.label$/gi, ''),
     ),
   ]
   const colormapLabel = { lut, min: 0, max: n, labels: legend }

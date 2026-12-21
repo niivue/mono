@@ -1,3 +1,24 @@
+## 1.0.0-rc.225 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.224 (2026-12-21)
 
 ### Fixes

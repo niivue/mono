@@ -1,3 +1,17 @@
+## 1.0.0-rc.312 (2026-12-21)
+
+### Features
+
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.311 (2026-12-21)
 
 ### Updated Dependencies

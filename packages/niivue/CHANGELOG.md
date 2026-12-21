@@ -1,3 +1,28 @@
+## 1.0.0-rc.312 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Fixes
+
+- **niivue:** a non-finite ImageJ spacing reads as no spacing, as before ([4f9c91f3f](https://github.com/niivue/mono/commit/4f9c91f3f))
+- **niivue:** read two-sample ImageJ channels, and cap LSM channels at the image's samples ([065f19d8d](https://github.com/niivue/mono/commit/065f19d8d))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.311 (2026-12-21)
 
 ### Fixes

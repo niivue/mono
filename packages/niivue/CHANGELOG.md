@@ -1,3 +1,14 @@
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** distinct kidney cyst codes; document and expose label codes ([#1012](https://github.com/niivue/mono/issues/1012))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.310 (2026-12-21)
 
 ### Fixes

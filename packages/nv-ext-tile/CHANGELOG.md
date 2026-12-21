@@ -1,3 +1,18 @@
+## 1.0.0-rc.224 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** abort the other OME-Zarr channel reads when one fails ([#1011](https://github.com/niivue/mono/issues/1011))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.223 (2026-12-21)
 
 ### Updated Dependencies

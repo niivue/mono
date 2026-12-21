@@ -353,6 +353,13 @@ describe('parseImageJDescription', () => {
     ).toBe(0)
   })
 
+  test('reports zero spacing for a non-finite spacing', () => {
+    expect(
+      parseImageJDescription('ImageJ=1.53\nspacing=Infinity\nunit=micron')
+        ?.spacingUm,
+    ).toBe(0)
+  })
+
   test('defaults a single-channel single-frame stack', () => {
     const info = parseImageJDescription('ImageJ=1.53t\nimages=12\nslices=12')
     expect(info?.channels).toBe(1)

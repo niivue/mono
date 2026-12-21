@@ -399,7 +399,8 @@ export function parseImageJDescription(
       fields[line.slice(0, split).trim()] = line.slice(split + 1).trim()
     }
   }
-  const spacing = Math.abs(Number(fields.spacing)) || 0
+  const rawSpacing = Math.abs(Number(fields.spacing))
+  const spacing = Number.isFinite(rawSpacing) ? rawSpacing : 0
   // No warning for an unknown unit: an uncalibrated image says "pixel".
   const unitUm = UNIT_UM[normalizeUnit(fields.unit)] ?? 0
   return {

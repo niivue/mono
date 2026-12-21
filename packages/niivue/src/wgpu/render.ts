@@ -548,8 +548,17 @@ export class VolumeRenderer extends VolumeRendererBase<
     alpha: number,
     color: number,
     weights?: number[],
+    colorWeights?: number[],
   ): Promise<GPUTexture> {
-    return blendOverlaysGPU(device, textures, dims, alpha, color, weights)
+    return blendOverlaysGPU(
+      device,
+      textures,
+      dims,
+      alpha,
+      color,
+      weights,
+      colorWeights,
+    )
   }
 
   protected _createModTex(
@@ -721,13 +730,15 @@ export class VolumeRenderer extends VolumeRendererBase<
    */
   async maskOverlayByBackground(device: GPUDevice): Promise<void> {
     if (!this.overlayTexture || !this.volumeTexture) return
-    const masked = await orient.maskOverlayByBackground(
-      device,
-      this.volumeTexture,
-      this.overlayTexture,
-    )
+    const background = this.volumeTexture
+    const mask = orient.maskOverlayByBackground
+    const masked = await mask(device, background, this.overlayTexture)
+    const linear =
+      this._linearOverlayTexture &&
+      (await mask(device, background, this._linearOverlayTexture, true))
     this._deleteNonCachedOverlayTexture(device)
     this.overlayTexture = masked
+    this._linearOverlayTexture = linear
   }
 
   updateBindGroup(device: GPUDevice): void {

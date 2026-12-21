@@ -257,21 +257,27 @@ class RangeClient extends BaseClient {
     const max = Number(b) - start + 1
     const bound = b === undefined ? Number.POSITIVE_INFINITY : max
     // Chromium can hand back a truncated body for a partly cached range: a
-    // reply that is short or misplaced is read once more past the cache.
+    // reply that is short or misplaced is read once more past the cache. So is a
+    // 200: Cloudflare sends one for its first read of a file too big to cache.
     for (let attempt = 0; ; attempt++) {
       const response = await this.fetchRange({
         headers: options.headers,
         signal: anySignal(options.signal, this.root.openSignal),
         ...(attempt ? { cache: 'no-store' as const } : {}),
       })
-      // Strict: every geotiff read is ranged, so any 200 is refused.
+      // Strict: every geotiff read is ranged, so a second 200 is refused.
       const bad = rangeReplyError(response, range)
-      if (bad?.kind === 'whole-file')
+      if (bad?.kind === 'whole-file') {
+        if (!attempt) {
+          await response.body?.cancel()
+          continue
+        }
         await refuseReply(
           response,
           `${this.url}: server ignored the HTTP Range request (200, not 206). ` +
             'nv-ext-tile/tiff needs Range support (and CORS allowing Range) to stream a slide. Open a local copy with TiffSlideSource.fromGeoTIFF(await fromBlob(file)).',
         )
+      }
       // geotiff's EOF check; kept as the cause if geotiff then fails on it.
       if (response.status === 416) {
         await response.body?.cancel()
@@ -325,10 +331,11 @@ class RangeClient extends BaseClient {
 async function chainImages(
   tiff: GeoTIFF,
   first: GeoTIFFImage,
+  max = MAX_IMAGES,
 ): Promise<GeoTIFFImage[]> {
   const images = [first]
   let last = first
-  while (last.fileDirectory.nextIFDByteOffset && images.length < MAX_IMAGES) {
+  while (last.fileDirectory.nextIFDByteOffset && images.length < max) {
     last = await tiff.getImage(images.length)
     images.push(last)
   }
@@ -383,6 +390,106 @@ async function pyramidImages(
   return pyramidLevels(await chainImages(tiff, first), philips)
 }
 
+const QPTIFF_ROOT = '<PerkinElmer-QPI-ImageDescription>'
+
+interface ChannelLabel {
+  name?: string
+  rgb?: readonly [number, number, number]
+}
+
+// A cycle in the IFD chain reads as thousands of channels, each with its XML
+// (LuCa-7color's is 31 KB).
+const MAX_QPTIFF_CHANNELS = 256
+const MAX_QPTIFF_XML = 1 << 18
+
+/**
+ * A page's description, the root's own children only: Responsivity and
+ * ScanProfile nest other Names. One linear pass over untrusted text. Read one
+ * page at a time (loadCapped); an unreadable description is empty.
+ */
+async function qptiffFields(
+  tiff: GeoTIFF,
+  { fileDirectory: dir }: GeoTIFFImage,
+): Promise<Record<string, string>> {
+  const xml = await loadCapped(tiff, dir, 270, MAX_QPTIFF_XML).then(
+    tagText,
+    () => '',
+  )
+  const fields: Record<string, string> = {}
+  let depth = 0
+  for (const [, close, tag, empty, text] of xml.matchAll(
+    /<(\/?)(\w+)\b[^<>]*?(\/?)>([^<]*)/g,
+  )) {
+    if (close) depth--
+    else if (!empty && depth++ === 1 && tag) fields[tag] ??= text?.trim() ?? ''
+  }
+  return fields
+}
+
+function qptiffLabel(fields: Record<string, string>): ChannelLabel {
+  // PhenoCycler scans reuse a few dyes: Name is the dye, Biomarker the target.
+  const name = fields.Biomarker || fields.Name
+  const [r, g, b] = fields.Color?.split(',').map(Number) ?? []
+  const byte = (v?: number): v is number =>
+    v !== undefined && v >= 0 && v <= 255
+  return {
+    ...(name ? { name: decodeXmlEntities(name) } : {}),
+    ...(byte(r) && byte(g) && byte(b) ? { rgb: [r, g, b] } : {}),
+  }
+}
+
+/**
+ * A fluorescence QPTIFF (Akoya/PerkinElmer) chains one grey page per channel
+ * at full size, then one per channel at each smaller size, in the same order.
+ * Null for one channel or RGB, which open as a plain pyramid.
+ */
+async function qptiffOpened(
+  tiff: GeoTIFF,
+  first: GeoTIFFImage,
+  pool: Pool | undefined,
+  signal?: AbortSignal,
+): Promise<TiffOpened | null> {
+  if (first.getSamplesPerPixel() !== 1) return null
+  // Tens of channels times the levels pass MAX_IMAGES.
+  const pages = (await chainImages(tiff, first, MAX_PLANE_IFD)).filter(
+    (img) => img.isTiled && img.getSamplesPerPixel() === 1,
+  )
+  const bySize = new Map<string, GeoTIFFImage[]>()
+  for (const img of pages) {
+    const size = `${img.getWidth()}x${img.getHeight()}`
+    bySize.set(size, [...(bySize.get(size) ?? []), img])
+  }
+  const [full = [], ...reduced] = bySize.values()
+  // Grouped by size alone, a full page of another size would pass for a zoom
+  // level. An overview is also NewSubfileType 0, so the description decides.
+  for (const img of reduced.flat())
+    if (
+      img.fileDirectory.getValue('NewSubfileType') === 0 &&
+      (await qptiffFields(tiff, img)).ImageType === 'FullResolution'
+    )
+      throw new Error('QPTIFF: full-resolution pages differ in size')
+  if (full.length < 2) return null
+  if (full.length > MAX_QPTIFF_CHANNELS)
+    throw new Error(`QPTIFF has more than ${MAX_QPTIFF_CHANNELS} channels`)
+  const sizes = reduced.filter((group) => group.length === full.length)
+  const labels: ChannelLabel[] = []
+  for (const img of full)
+    labels.push(qptiffLabel(await qptiffFields(tiff, img)))
+  signal?.throwIfAborted()
+  const pyramids = full.map((img, c) =>
+    pyramidLevels([img, ...sizes.flatMap((group) => group[c] ?? [])]),
+  )
+  // The level manifest and the sample reads take channel 0's type and layout.
+  const other = planeShape(pyramids).findIndex((s, _, all) => s !== all[0])
+  if (other > 0)
+    throw new Error(`QPTIFF: channel ${other}'s pages differ from channel 0's`)
+  return {
+    pyramids,
+    channels: await grayChannels(pyramids, labels, pool, signal),
+    plane: { z: 0, t: 0 },
+  }
+}
+
 type Dim = 'C' | 'Z' | 'T'
 
 // The first Image's Pixels in OME-XML: plane counts, order and channels.
@@ -390,7 +497,7 @@ interface OmePixels {
   sizes: Record<Dim, number>
   /** DimensionOrder after XY, fastest first, e.g. 'CZT'. */
   order: Dim[]
-  channels: { name?: string; rgb?: readonly [number, number, number] }[]
+  channels: ChannelLabel[]
   /** Attributes, plus `elsewhere` (a file name) and its `uuid` when another file holds them. */
   tiffData: Record<string, string>[]
   /** PhysicalSizeZ in µm, when stated. */
@@ -530,7 +637,7 @@ function sampleKind(img: GeoTIFFImage): SampleKind {
 }
 
 // Grey samples: one channel served as raw-gray tiles, or several (multi-channel
-// OME-TIFF) served as sample planes through fetchTileSamples.
+// OME-TIFF or QPTIFF) served as sample planes through fetchTileSamples.
 interface TiffChannels {
   kind: SampleKind
   info: NVSlideChannelInfo[]
@@ -639,6 +746,10 @@ async function openTiff(
       channels: null,
       plane: { z: 0, t: 0 },
     }
+  if (description.includes(QPTIFF_ROOT)) {
+    const opened = await qptiffOpened(tiff, first, pool, signal)
+    if (opened) return opened
+  }
   let ome = /<(?:\w+:)?OME\b/.test(description)
     ? omePixels(description, first.getSamplesPerPixel())
     : null
@@ -668,7 +779,7 @@ async function openTiff(
     ]
     return {
       pyramids,
-      channels: await grayChannels(pyramids, ome, pool, signal),
+      channels: await grayChannels(pyramids, ome?.channels, pool, signal),
       plane,
       ...(placed?.placement ? { placement: placed.placement } : {}),
       ...(placed?.report ? { placementReport: placed.report } : {}),
@@ -739,7 +850,7 @@ async function openTiff(
   const { zStepUm } = ome
   return {
     pyramids,
-    channels: await grayChannels(pyramids, ome, pool, signal),
+    channels: await grayChannels(pyramids, ome.channels, pool, signal),
     plane,
     ...(sizes.Z * sizes.T > 1
       ? {
@@ -763,12 +874,12 @@ async function openTiff(
 
 /**
  * A one-sample (grey) slide's channels: one for a WhiteIsZero/BlackIsZero
- * image, one per plane of a multi-channel OME-TIFF; null for RGB or palette.
+ * image, one per plane of a multi-channel OME-TIFF or QPTIFF; null for RGB or palette.
  * Visible channels get their window here; hidden ones on first show.
  */
 async function grayChannels(
   pyramids: TiffLevel[][],
-  ome: OmePixels | null,
+  labels: ChannelLabel[] | undefined,
   pool: Pool | undefined,
   signal?: AbortSignal,
 ): Promise<TiffChannels | null> {
@@ -782,8 +893,8 @@ async function grayChannels(
   const quantize: TiffChannels['quantize'] = []
   // One channel at a time bounds open's reads in flight and sample memory.
   for (const [c, levels] of pyramids.entries()) {
-    const { name, rgb } = ome?.channels[c] ?? {}
-    // OME-XML has no omero `active`: every channel is, the first few visible.
+    const { name, rgb } = labels?.[c] ?? {}
+    // Neither OME-XML nor QPTIFF has omero's `active`: every channel is, the first few visible.
     const active = c < MAX_DEFAULT_VISIBLE
     const channel: NVSlideChannelInfo = {
       name: name ?? (pyramids.length === 1 ? 'gray' : `Channel ${c + 1}`),
@@ -1576,7 +1687,7 @@ function fileName(url: string): string {
  * - A one-sample grey image (BlackIsZero/WhiteIsZero) is raw-gray samples with
  *   one `manifest.channelInfo` entry: u8/u16/i16/f32 native, wider types
  *   quantized to uint16 (`storedToValue`).
- * - A multi-channel OME-TIFF states one entry per channel and serves the visible
+ * - A multi-channel OME-TIFF or QPTIFF states one entry per channel and serves the visible
  *   ones through `fetchTileSamples`, as ZarrSlideSource; a hidden channel's
  *   window is read when it is first shown.
  * - An OME-TIFF with several z or t planes is `SlidePlaneCapable`.
@@ -1588,7 +1699,7 @@ function fileName(url: string): string {
  */
 export class TiffSlideSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
-  /** Set only for a multi-channel OME-TIFF: NVSlide composites its channels. */
+  /** Set only for a multi-channel OME-TIFF or QPTIFF: NVSlide composites its channels. */
   readonly fetchTileSamples?: SlideTileSource['fetchTileSamples']
   /** An OME-TIFF z/t stack's planes (`SlidePlaneCapable`); unset otherwise. */
   readonly planes?: NVSlidePlaneAxes
@@ -1849,9 +1960,7 @@ export class TiffSlideSource implements SlideTileSource {
   ): Promise<Uint8Array> {
     // NVSlide calls fetchTileSamples instead when the source has it.
     if (this.fetchTileSamples)
-      throw new Error(
-        'Multi-channel OME-TIFF: read tiles with fetchTileSamples',
-      )
+      throw new Error('Multi-channel TIFF: read tiles with fetchTileSamples')
     const abort = anySignal(signal, this.closed.signal)
     this.host?.pushRangeEvent({ label, status: 'pending' })
     try {

@@ -748,13 +748,13 @@ export type SceneConfig = {
   // shifts the volume half the viewport right and up. Ignored in 2D / mosaic.
   renderPan: vec2
   /**
-   * Display gamma for the 3D volume render: each sample's classified RGB is
+   * Display gamma for volumes, in slices and in 3D: each colormapped RGB is
    * raised to 1/gamma, so values above 1 brighten and below 1 darken (1 is a
    * strict no-op). Alpha is deliberately untouched -- gamma is a brightness
    * control, and raising alpha with it would change how much each sample
    * occludes what is behind it, flattening the image instead of brightening it.
    * It also narrows the gap between a coarse LOD brick and a fine one, since
-   * mean-downsampled data classifies darker. 2D slices are unaffected.
+   * mean-downsampled data classifies darker.
    */
   gamma: number
   backgroundColor: [number, number, number, number]
@@ -940,14 +940,16 @@ export type VolumeRenderConfig = {
   /**
    * Treat every volume as an equal channel, as fluorescence viewers do:
    * volumes[0] joins the overlay blend instead of being drawn as an opaque
-   * base, and the fused result lands on the canvas background. Pair it with
+   * base, and slices draw the fused result on black. Pair it with
    * OVERLAY_COLOR_BLEND.MAX for Vol-E style fusion. volumes[0] still sets the
    * render grid. Over a chunked base it applies only when every volume is
    * streamed (a `chunkSource` on the base grid): each base chunk then fuses
    * the drawn channels' bricks, each weighted by its opacity. An
    * oversized in-memory base ignores it.
-   * Stacked channels keep their colormap's alpha ramp; in 3D each channel's
-   * opacity sets how dense it looks.
+   * With MAX or ADDITIVE colour blending, 2D slices draw a channel whose
+   * colormap ramps up from black (green, gray) linearly: windowed intensity
+   * times opacity. Other colormaps are also weighted by their alpha. In 3D the
+   * colormap's alpha ramp and the opacity set how dense a channel looks.
    */
   isChannelStack: boolean
   isNearestInterpolation: boolean

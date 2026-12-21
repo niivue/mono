@@ -791,6 +791,7 @@ export async function overlay2TextureChunked(
 }
 
 const maskShaderCode = `
+override CLEARS_COLOR: bool = false;
 @group(0) @binding(0) var background: texture_3d<f32>;
 @group(0) @binding(1) var overlayIn: texture_3d<f32>;
 @group(0) @binding(2) var overlayOut: texture_storage_3d<rgba8unorm, write>;
@@ -803,22 +804,25 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let bg = textureLoad(background, coord, 0);
     let ov = textureLoad(overlayIn, coord, 0);
     if (bg.a == 0.0) {
-        textureStore(overlayOut, coord, vec4f(ov.rgb, 0.0));
+        textureStore(overlayOut, coord, vec4f(select(ov.rgb, vec3f(0.0), CLEARS_COLOR), 0.0));
     } else {
         textureStore(overlayOut, coord, ov);
     }
 }
 `
 
-function ensureMaskPipeline(device: GPUDevice): PipelineCacheEntry {
+function ensureMaskPipeline(
+  device: GPUDevice,
+  clearsColor: boolean,
+): PipelineCacheEntry {
+  const key = clearsColor ? 'maskColor' : 'mask'
   let perDevice = _deviceCache.get(device)
   if (!perDevice) {
     perDevice = {}
     _deviceCache.set(device, perDevice)
   }
-  if (perDevice.mask) {
-    return perDevice.mask
-  }
+  const cached = perDevice[key]
+  if (cached) return cached
   const module = device.createShaderModule({ code: maskShaderCode })
   const layout = device.createBindGroupLayout({
     entries: [
@@ -841,28 +845,35 @@ function ensureMaskPipeline(device: GPUDevice): PipelineCacheEntry {
   })
   const pipeline = device.createComputePipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-    compute: { module, entryPoint: 'main' },
+    compute: {
+      module,
+      entryPoint: 'main',
+      constants: { CLEARS_COLOR: clearsColor ? 1 : 0 },
+    },
   })
-  perDevice.mask = { pipeline, layout }
-  return perDevice.mask
+  const entry = { pipeline, layout }
+  perDevice[key] = entry
+  return entry
 }
 
 /**
  * Mask overlay texture by background volume: zero out overlay alpha wherever
  * the background volume alpha is zero. Returns a new texture; the input is
  * left alone, since an orient or RGBA cache may own it and write to it again.
+ * `clearsColor` also zeroes RGB, for a texture drawn without its alpha.
  */
 export async function maskOverlayByBackground(
   device: GPUDevice,
   volumeTexture: GPUTexture,
   overlayTexture: GPUTexture,
+  clearsColor = false,
 ): Promise<GPUTexture> {
   const dims = [
     overlayTexture.width,
     overlayTexture.height,
     overlayTexture.depthOrArrayLayers,
   ]
-  const cached = ensureMaskPipeline(device)
+  const cached = ensureMaskPipeline(device, clearsColor)
   const outputTexture = createOrientOutputTexture(device, dims)
   const bindGroup = device.createBindGroup({
     layout: cached.layout,

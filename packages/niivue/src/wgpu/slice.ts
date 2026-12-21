@@ -429,6 +429,7 @@ export class SliceRenderer extends NVRenderer {
       drawRimWidth?: number
       isV1SliceShader?: boolean
       isChannelStack?: boolean
+      isOverlayLinear?: boolean
     },
     mvpMatrix: Float32Array,
     axCorSag: number,
@@ -543,7 +544,7 @@ export class SliceRenderer extends NVRenderer {
     uniformData[52] = ct.subSize[0]
     uniformData[53] = ct.subSize[1]
     uniformData[54] = ct.subSize[2]
-    intView[55] = md.isChannelStack ? 1 : 0 // i32 isChannelStack (pad lane)
+    intView[55] = md.isChannelStack ? (md.isOverlayLinear ? 2 : 1) : 0 // i32 isChannelStack (pad lane)
     uniformData[56] = ct.dataOrigin[0]
     uniformData[57] = ct.dataOrigin[1]
     uniformData[58] = ct.dataOrigin[2]

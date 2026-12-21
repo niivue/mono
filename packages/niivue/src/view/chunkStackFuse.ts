@@ -1,3 +1,6 @@
+import { lookupColorMap } from '@/cmap/NVCmaps'
+import { COLORMAP_TYPE, OVERLAY_COLOR_BLEND } from '@/NVConstants'
+import { isRgbaDatatype } from './NVRenderVolumeData'
 import { drawnOpacity, isVolumeDrawn } from './NVVolumeVisibility'
 
 /**
@@ -170,9 +173,22 @@ function same<T>(a: T[], b: T[]): boolean {
   return a.length === b.length && a.every((t, k) => t === b[k])
 }
 
+/** What a stack blend reads of a channel's volume. */
+export interface StackVolume {
+  visible?: boolean
+  opacity?: number
+  colormap?: string
+  colormapNegative?: string
+  colormapType?: number
+  isColormapInverted?: boolean
+  colormapLabel?: unknown
+  modulationImage?: string
+  hdr?: { datatypeCode: number }
+}
+
 /** A stack channel's chunk entry, as both renderers hold it. */
 export interface StackEntry<T> {
-  volume: { visible?: boolean; opacity?: number }
+  volume: StackVolume
   sourceKey: string
   manager: { getChunk(i: number): { volumeTexture: T } | null | undefined }
 }
@@ -206,13 +222,67 @@ export function stackWeights<T>(entries: readonly StackEntry<T>[]): number[] {
     .map((e) => drawnOpacity(e.volume))
 }
 
+/**
+ * Whether the colour alone carries the intensity: a gradual ramp up from
+ * black. bluegrn and ct_head start black but are bright by intensity 4: their
+ * alpha is what keeps background faint. The + 4 admits ramps from near black
+ * (hot, inferno).
+ */
+function isRampFromBlack(vol: StackVolume): boolean {
+  if (
+    !vol.colormap ||
+    vol.colormapNegative ||
+    vol.colormapLabel ||
+    vol.modulationImage ||
+    vol.isColormapInverted ||
+    (vol.colormapType ?? 0) !== COLORMAP_TYPE.MIN_TO_MAX ||
+    // Direct colour ignores its colormap.
+    isRgbaDatatype(vol.hdr?.datatypeCode ?? 0)
+  )
+    return false
+  const map = lookupColorMap(vol.colormap)
+  if (!map) return false
+  const last = map.R.length - 1
+  return map.R.every(
+    (r, i) =>
+      Math.max(r, map.G[i], map.B[i]) <=
+      4 * (map.I?.[i] ?? (255 * i) / last) + 4,
+  )
+}
+
+/**
+ * Colour weights that make a stack's slices linear in intensity, one per
+ * drawn volume; undefined leaves colour weighted by alpha. A channel ramp
+ * (green, gray) rises in colour and in alpha, so weighting by both squares
+ * the intensity: such a channel is weighted by its opacity instead. The 0 of
+ * any other channel (label colours, a constant tint) means by its alpha.
+ */
+export function stackColorWeights(
+  volumes: readonly StackVolume[],
+  colorBlend: number,
+): number[] | undefined {
+  if (
+    colorBlend !== OVERLAY_COLOR_BLEND.MAX &&
+    colorBlend !== OVERLAY_COLOR_BLEND.ADDITIVE
+  )
+    return undefined
+  const weights = volumes
+    .filter(isVolumeDrawn)
+    .map((v) => (isRampFromBlack(v) ? drawnOpacity(v) : 0))
+  return weights.some((w) => w > 0) ? weights : undefined
+}
+
 /** The fuse key: blend modes and channel weights (see ChunkStackFuse.stale). */
 export function stackModes<T>(
   entries: readonly StackEntry<T>[],
   alphaBlend: number,
   colorBlend: number,
 ): string {
-  return `${alphaBlend}/${colorBlend}/${stackWeights(entries).join(',')}`
+  const colorWeights = stackColorWeights(
+    entries.map((e) => e.volume),
+    colorBlend,
+  )
+  return `${alphaBlend}/${colorBlend}/${stackWeights(entries).join(',')}/${colorWeights}`
 }
 
 /** The channels' source generation: changes with any channel's loader. */

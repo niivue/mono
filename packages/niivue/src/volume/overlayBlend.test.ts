@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
+import { stackColorWeights } from '@/view/chunkStackFuse'
 import { blendOverlayData } from '@/volume/overlayBlend'
 
 // One voxel: pure red at alpha 0.6 and pure green at alpha 0.4 (fractions
@@ -86,6 +87,41 @@ describe('blendOverlayData', () => {
     // A faint near-black layer on top never darkens what is underneath
     const faint = new Uint8Array([13, 13, 13, 230])
     expect(fuse([gray, faint])).toEqual([128, 128, 128, 255])
+  })
+  test('a channel stack fuses channel ramps linearly', () => {
+    // Channel ramps rise in colour and in alpha (0..128): red at 1, and green
+    // at 0.5 and opacity 0.8, beside a label at opacity 0.5.
+    const drawn = [
+      { colormap: 'red' },
+      { colormap: 'green', opacity: 0.8 },
+      { colormap: 'blue', colormapLabel: {}, opacity: 0.5 },
+    ]
+    const weights = stackColorWeights(drawn, OVERLAY_COLOR_BLEND.MAX)
+    expect(weights).toEqual([1, 0.8, 0])
+    // Starts at (0, 0, 4), near black.
+    const inferno = [{ colormap: 'inferno' }]
+    expect(stackColorWeights(inferno, OVERLAY_COLOR_BLEND.MAX)).toEqual([1])
+    const fused = blendOverlayData(
+      [
+        new Uint8Array([255, 0, 0, 128]),
+        new Uint8Array([0, 128, 0, 51]),
+        new Uint8Array([0, 0, 255, 128]),
+      ],
+      [1, 1, 1],
+      OVERLAY_ALPHA_BLEND.MAX,
+      OVERLAY_COLOR_BLEND.MAX,
+      weights,
+    )
+    expect(Array.from(fused)).toEqual([255, 102, 128, 128])
+    // Intensity in alpha alone (a constant tint, viridis) stays weighted by it.
+    // bluegrn starts black but is bright by intensity 4.
+    // RGBA32 voxels keep the default colormap name but carry their own alpha.
+    const others = [
+      { colormap: 'viridis' },
+      { colormap: 'bluegrn' },
+      { colormap: 'gray', hdr: { datatypeCode: 2304 } },
+    ]
+    expect(stackColorWeights(others, OVERLAY_COLOR_BLEND.MAX)).toBeUndefined()
   })
   test('empty voxels stay transparent', () => {
     expect(

@@ -141,8 +141,8 @@ const nv1 = new NiiVue({
   backgroundColor: [0, 0, 0, 1],
   sliceType: SLICE_TYPE.MULTIPLANAR,
   isColorbarVisible: false,
-  // As the other microscopy pages: right drag pans and the wheel zooms the
-  // slices, yoked so a zoom on any tile zooms them all, and a clip plane
+  // As the other microscopy pages: right drag starts as pan and the wheel
+  // zooms the slices, yoked so a zoom on any tile zooms them all, and a clip plane
   // cuts the channel overlays too.
   secondaryDragMode: DRAG_MODE.pan,
   isYoked3DTo2DZoom: true,
@@ -160,6 +160,14 @@ function applyBlend() {
 }
 applyBlend()
 blendSelect.onchange = applyBlend
+document.getElementById('secondaryDrag').onchange = function () {
+  nv1.secondaryDragMode = Number(this.value)
+}
+document.getElementById('gamma').oninput = function () {
+  nv1.gamma = Number(this.value)
+  say(`Gamma ${nv1.gamma.toFixed(2)}`)
+}
+
 document.getElementById('colorBtn').oninput = function () {
   const [r, g, b] = [1, 3, 5].map(
     (i) => parseInt(this.value.slice(i, i + 2), 16) / 255,
@@ -177,6 +185,14 @@ nv1.addEventListener('locationChange', (e) => {
   if (isShowingLocation) statusLine.textContent = e.detail.string
 })
 nv1.addEventListener('frameChange', () => showTimestamp())
+// A contrast or windowing drag moves the window behind the channel's max box.
+nv1.addEventListener('volumeUpdated', (e) => {
+  const max = channelList.querySelector(
+    `input[data-channel="${shownChannels[e.detail.volumeIndex]}"]`,
+  )
+  if (max && max !== document.activeElement)
+    max.value = String(Math.round(e.detail.volume.calMax * 100) / 100)
+})
 
 const TIME_SECONDS = { second: 1, millisecond: 1e-3, minute: 60, hour: 3600 }
 /** The shown timepoint over the canvas, in seconds when the t axis has a unit. */
@@ -394,20 +410,32 @@ const CHANNEL_RGB = new Map(
 )
 
 /**
+ * The value 99.95% of a channel's voxels fall below (estimated from a sample),
+ * as Viv windows channels: signal can be so sparse that the robust range's 98%
+ * clips it. The robust or global maximum when that leaves no window.
+ */
+function brightEnd(volume, calMin) {
+  const robust = volume.robustMax ?? volume.globalMax
+  if (!volume.img) return robust
+  const step = Math.ceil(volume.img.length / 1e6)
+  const sample = new Float64Array(Math.floor(volume.img.length / step))
+  for (let i = 0; i < sample.length; i++) sample[i] = volume.img[i * step]
+  const end = sample.sort()[Math.floor(sample.length * 0.9995)]
+  return end > calMin ? end : robust
+}
+
+/**
  * Window each channel and fill in its swatch and max. A channel with an omero
- * window keeps it (the loader set calMin/calMax); one without gets the robust
- * range, since a fluorescence channel is mostly background and the global
- * range would leave the signal a few counts above black.
+ * window keeps it (the loader set calMin/calMax); one without runs from its
+ * robust minimum to `brightEnd`, since a fluorescence channel is mostly
+ * background and the global range would leave the signal a few counts above
+ * black.
  */
 function applyDisplay(loaded, channels) {
-  const calMaxes = nv1.volumes.map((volume, index) => {
-    if (loaded?.[index]?.calMin !== undefined) return volume.calMax
-    const calMax = volume.robustMax ?? volume.globalMax
-    nv1.setVolume(index, {
-      calMin: volume.robustMin ?? volume.globalMin,
-      calMax,
-    })
-    return calMax
+  nv1.volumes.forEach((volume, index) => {
+    if (loaded?.[index]?.calMin !== undefined) return
+    const calMin = volume.robustMin ?? volume.globalMin
+    nv1.setVolume(index, { calMin, calMax: brightEnd(volume, calMin) })
   })
   for (const row of channelList.querySelectorAll('label')) {
     const max = row.querySelector('input[type=number]')
@@ -417,7 +445,7 @@ function applyDisplay(loaded, channels) {
     const rgb = CHANNEL_RGB.get(volume?.colormap)
     row.querySelector('.swatch').style.background =
       volume && rgb ? `rgb(${rgb.join(',')})` : ''
-    if (volume) max.value = String(Math.round(calMaxes[at] * 100) / 100)
+    if (volume) max.value = String(Math.round(volume.calMax * 100) / 100)
   }
 }
 

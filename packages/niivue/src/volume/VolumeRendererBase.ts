@@ -14,6 +14,7 @@ import type { NVImage } from '@/NVTypes'
 import {
   ChunkStackFuse,
   chunkRegions,
+  stackColorWeights,
   stackGeneration,
   stackInputs,
   stackModes,
@@ -141,6 +142,8 @@ export abstract class VolumeRendererBase<
   volumeTexture: TTex | null = null
   volumeGradientTexture: TTex | null = null
   overlayTexture: TTex | null = null
+  /** A whole-volume stack's linear blend for slices; 3D draws overlayTexture. */
+  protected _linearOverlayTexture: TTex | null = null
   overlayChunks: TTex[] | null = null
   paqdTexture: TTex | null = null
   paqdChunks: TTex[] | null = null
@@ -166,6 +169,8 @@ export abstract class VolumeRendererBase<
   overlayAlphaBlend = OVERLAY_ALPHA_BLEND.MAX
   overlayColorBlend = OVERLAY_COLOR_BLEND.ADDITIVE
   overlayKeepsColormapAlpha = false
+  /** The stack was blended with colour weights: slices draw its colour as is. */
+  isOverlayLinear = false
   gamma = SCENE_DEFAULTS.gamma
   lodBrightnessCompensation = VOLUME_DEFAULTS.lodBrightnessCompensation
   lodOpacityCompensation = VOLUME_DEFAULTS.lodOpacityCompensation
@@ -272,6 +277,7 @@ export abstract class VolumeRendererBase<
     alpha: number,
     color: number,
     weights?: number[],
+    colorWeights?: number[],
   ): Promise<TTex> | TTex
   protected abstract _createModTex(
     ctx: TCtx,
@@ -731,6 +737,11 @@ export abstract class VolumeRendererBase<
     const alpha = this.overlayAlphaBlend
     const color = this.overlayColorBlend
     const weights = stackWeights(entries)
+    const colorWeights = stackColorWeights(
+      entries.map((e) => e.volume),
+      color,
+    )
+    this.isOverlayLinear = !!colorWeights
     return fuse.pump(
       chunkRegions(base.plan),
       stackGeneration(entries),
@@ -745,6 +756,7 @@ export abstract class VolumeRendererBase<
           alpha,
           color,
           weights,
+          colorWeights,
         )
       },
       deadline,
@@ -896,6 +908,7 @@ export abstract class VolumeRendererBase<
           this.overlayRgbaCache,
         )
         this.overlayTexture = this.overlayRgbaCache.texture
+        this.isOverlayLinear = false
         return
       }
       this._destroyRgbaCache(ctx, this.overlayRgbaCache)
@@ -956,19 +969,23 @@ export abstract class VolumeRendererBase<
       textures.push(cache.outputTexture)
     }
     this._afterVolumeOrient(ctx)
-    if (vols.length === 1) {
-      this.overlayTexture = textures[0]
-      return
-    }
+    const colorWeights = this.overlayKeepsColormapAlpha
+      ? stackColorWeights(vols, this.overlayColorBlend)
+      : undefined
+    this.isOverlayLinear = !!colorWeights
     const [, w, h, d] = baseVol.dimsRAS as number[]
-    const dims = [w, h, d]
-    this.overlayTexture = await this._blendOverlays(
-      ctx,
-      textures,
-      dims,
-      this.overlayAlphaBlend,
-      this.overlayColorBlend,
-    )
+    const blend = (cw?: number[]) =>
+      this._blendOverlays(
+        ctx,
+        textures,
+        [w, h, d],
+        this.overlayAlphaBlend,
+        this.overlayColorBlend,
+        undefined,
+        cw,
+      )
+    if (colorWeights) this._linearOverlayTexture = await blend(colorWeights)
+    this.overlayTexture = vols.length === 1 ? textures[0] : await blend()
     for (const t of temps) this._deleteTexture(ctx, t)
   }
 
@@ -1033,6 +1050,9 @@ export abstract class VolumeRendererBase<
       this._deleteTexture(ctx, this.overlayTexture)
     }
     this.overlayTexture = null
+    if (this._linearOverlayTexture)
+      this._deleteTexture(ctx, this._linearOverlayTexture)
+    this._linearOverlayTexture = null
   }
 
   clearOverlay(ctx?: TCtx): void {
@@ -1275,6 +1295,11 @@ export abstract class VolumeRendererBase<
 
   get hasChunkedVolume(): boolean {
     return this._activeChunked !== null
+  }
+
+  /** The whole-volume overlay the slices draw. */
+  get sliceOverlayTexture(): TTex | null {
+    return this._linearOverlayTexture ?? this.overlayTexture
   }
 
   hasOverlay(): boolean {

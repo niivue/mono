@@ -78,8 +78,8 @@ export type RangeReplyError =
  * Why `response` cannot answer a read sent with Range header `range` (null:
  * not ranged), else null.
  * - 'whole-file': a 200 to a ranged read, i.e. the server ignored Range and
- *   sends the whole file. Both callers refuse it: no source wants a multi-GB
- *   slide or a whole shard per read.
+ *   sends the whole file. Callers refuse it (TIFF after one retry): no source
+ *   wants a multi-GB slide or a whole shard per read.
  * - 'misplaced': Content-Range starts elsewhere than the requested `bytes=N-`.
  *   Content-Range is absent cross-origin unless the server exposes it; then
  *   the reply is trusted.

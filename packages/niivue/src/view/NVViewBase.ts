@@ -94,6 +94,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   overlayAlphaBlend: number
   overlayColorBlend: number
   overlayKeepsColormapAlpha: boolean
+  isOverlayLinear: boolean
   clipPlaneOverlay: boolean
   readonly overlayTexture: TTex | null
   readonly paqdTexture: TTex | null
@@ -185,6 +186,7 @@ export type SliceRenderModel = {
   drawRimWidth: number
   isV1SliceShader: boolean
   isChannelStack: boolean
+  isOverlayLinear: boolean
 }
 
 export type ActiveChunkedSlice<TTex> = {
@@ -1013,6 +1015,7 @@ export abstract class NVViewBase<
             drawRimWidth: md.draw.rimWidth,
             isV1SliceShader: md.volume.isV1SliceShader,
             isChannelStack: channelStack,
+            isOverlayLinear: this.volumeRenderer.isOverlayLinear,
           }
           const numSliceVolumes = Math.min(volumes.length, 2)
           const numSlicePaqd =

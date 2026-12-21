@@ -94,6 +94,23 @@ const SCENES: Scene[] = [
           await nv.setVolume(1, { opacity: 0.4 })
         },
       },
+      {
+        // Red masks green (0.4 as bright): slices ignore the fused alpha, so
+        // green beyond red's edge means masking left its colour in place.
+        name: 'masked',
+        run: async ({ nv, check, settle }) => {
+          nv.volumeIsBackgroundMasking = true
+          await settle()
+          const px = nv.getCanvasImage()?.data ?? []
+          let lit = 0
+          let bled = 0
+          for (let i = 0; i < px.length; i += 4) {
+            if (px[i] > 100) lit++
+            if (px[i + 1] > px[i]) bled++
+          }
+          check(lit > 0 && bled === 0, `${lit} lit, ${bled} bled`)
+        },
+      },
     ],
   },
   {

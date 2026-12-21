@@ -169,12 +169,12 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `volumeIsV1SliceShader` | Prop | Treat overlay as fiber direction |
 | `volumeOverlayAlphaBlend` | Prop | `OVERLAY_ALPHA_BLEND`: `MAX` (0, default), `ADDITIVE` (1, opacities sum capped at 1; for fractions summing to 1, e.g. tissue maps), `UNION` (2, 1-prod(1-a), order-free). Only with 2+ overlays |
 | `volumeOverlayColorBlend` | Prop | `OVERLAY_COLOR_BLEND`: `ADDITIVE` (0, default, opacity-weighted sum), `MEAN` (1, opacity-weighted average), `OVER` (2, composited in volume order, later overlays on top; with alpha `UNION` this is source-over), `MAX` (3, per-component max of the opacity-weighted colours; with alpha `MAX` this is Vol-E's channel fusion). Only with 2+ overlays |
-| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. Stacked channels keep their colormap alpha ramp; 3D density follows each channel's opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
+| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. With colour `MAX` or `ADDITIVE`, slices draw a colormap that ramps up from black linearly (intensity x opacity); other colormaps are also weighted by their alpha. 3D density follows the alpha ramp and opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
 | `volumeMatcap` | Prop | Matcap image URL (`loadMatcap` resolves an `opts.matcaps` name to it). An image that fails to load draws the instance default (first `matcaps` entry), then plain white, with a console warning |
 | `volumePaqdUniforms` | Prop | PAQD atlas tuning |
 | `loadMatcap(nameOrUrl)` | Method (async) | Register matcap at runtime |
 
-**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (they match where channels are opaque: volume colours are alpha-weighted by each colormap's alpha ramp, slide colours are not):
+**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (slices match for colormaps that ramp up from black; other colormaps, and 3D, are also weighted by the colormap's alpha):
 
 | Slide `channelBlend` | `volumeIsChannelStack` | `volumeOverlayAlphaBlend` | `volumeOverlayColorBlend` |
 |---|---|---|---|

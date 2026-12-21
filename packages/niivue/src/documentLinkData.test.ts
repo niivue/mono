@@ -57,7 +57,7 @@ describe('linkedUrl', () => {
 // independently of the module (see slideSerialization.test.ts for the same
 // pattern; loadDocument.roundtrip.test.ts drives the real one). This
 // locks the linked-document contract the loader relies on: a linked volume has a
-// URL and NO embedded `data` (reconstructVolume then takes its `else if (v.url)`
+// URL and NO embedded `data` (prepareVolume then takes its `else if (v.url)`
 // refetch branch); an embedded volume carries `data`.
 type SrcVolume = { url?: string; name: string; img: Uint8Array }
 type DocVolume = { url?: string; name: string; data?: { img: Uint8Array } }
@@ -68,7 +68,7 @@ function toDocVolume(v: SrcVolume, linkData: boolean): DocVolume {
   return doc
 }
 
-// The loader's branch selector (mirrors reconstructVolume).
+// The loader's branch selector (mirrors prepareVolume).
 function loaderBranch(v: DocVolume): 'embedded' | 'url' | 'none' {
   if (v.data) return 'embedded'
   if (v.url) return 'url'
@@ -130,7 +130,7 @@ describe('isTransientStreamedVolume', () => {
 })
 
 // Mirror NVDocument.serialize's volume loop (skip predicate + wire shape) and
-// reconstructVolume's branch selector, to prove a document holding a streamed
+// prepareVolume's branch selector, to prove a document holding a streamed
 // volume alongside a normal one round-trips cleanly: the normal volume restores
 // via its embedded data, and the streamed volume is DROPPED (never written), so
 // reload never drives a `streamed://` fetch.

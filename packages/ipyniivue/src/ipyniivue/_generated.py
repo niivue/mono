@@ -1437,9 +1437,14 @@ and its volumes alive."""
         and a streamed volume is skipped with a warning. A slide with a saved
         source and no hosted manifest is skipped when the resolver yields no
         source, and rebuilt from its embedded manifest when there is no resolver.
-        A
-        newer `loadDocument` supersedes this one: its pending source opens are
-        aborted and anything they would add is dropped.
+
+        Embedded and linked volumes and meshes load before the document replaces
+        the scene. A replacing load (document, volume, mesh or image) started
+        before then cancels it and leaves the scene as it was; afterwards a document
+        or volume load cancels only what is still to come (streamed volumes,
+        drawing, slide plane). A cancelled document emits no `documentLoaded`.
+        Volumes, meshes and signals added meanwhile join the document; a slide
+        plane set meanwhile wins over the document's.
         Restored slides are viewer-owned: clearing or replacing the plane, or
         destroying the viewer, disposes them. Reopen the document to reuse them.
 

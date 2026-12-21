@@ -1072,7 +1072,12 @@ export class NVChunkedVolume {
     }
   }
 
-  private inScene(): boolean {
+  /** @internal Set when a document opened it: no caller holds the handle, so
+   * the viewer disposes it with its volume. */
+  _isDocumentOwned = false
+
+  /** @internal */
+  inScene(): boolean {
     // Optional, like adoptSceneId: a test host may not model the scene.
     return (
       this.host.volumes?.some(

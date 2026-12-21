@@ -5,7 +5,7 @@ import type { NVDocumentMeshLayer } from './NVDocument'
 
 /**
  * Guards the fix for URL-referenced document meshes dropping their scalar
- * overlay layers: `reconstructMesh` now forwards URL-backed layers to addMesh
+ * overlay layers: `prepareMesh` now forwards URL-backed layers to addMesh
  * via selectUrlMeshLayers.
  */
 describe('selectUrlMeshLayers', () => {

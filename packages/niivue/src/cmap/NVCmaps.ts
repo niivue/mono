@@ -274,7 +274,7 @@ function kindOf(def: LutDef): ColormapKind {
 /** Whether `name` resolves to a label colormap. Unknown names are not. */
 export function isLabelColormap(name?: string): boolean {
   if (!name) return false
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   return !!def && kindOf(def) === 'label'
 }
 
@@ -359,7 +359,7 @@ export function labelLutFor(
 ): LUT | null {
   if (!name) return null
   const canonical = canonicalName(name)
-  const def = buildLutIndex().get(canonical)
+  const def = definition(canonical)
   if (!def || kindOf(def) !== 'label') return null
   if (isGeneratedLabelColormap(canonical)) {
     // A non-finite end (an all-NaN frame, an infinite fill value) is ignored.
@@ -467,6 +467,47 @@ export function addColormap(
   buildLutIndex().set(canonical, entry)
   _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
   return canonical
+}
+
+// Definitions only a loading document sees; no list or saved document has them.
+const _aliases = new Map<string, LutDef>()
+let _aliasCount = 0
+
+function definition(name: string): LutDef | undefined {
+  return _aliases.get(name) ?? buildLutIndex().get(name)
+}
+
+/**
+ * Private names for a loading document's colormaps, so its items can resolve
+ * them before it replaces the scene without other viewers seeing them.
+ */
+export function aliasColormaps(colormaps: Record<string, ColorMap>): {
+  alias: (name: string) => string
+  unalias: (name: string) => string
+  release: () => void
+} {
+  const prefix = `\0${++_aliasCount} `
+  const defs = new Map(
+    Object.entries(colormaps).map(([name, cmap]) => [
+      canonicalName(name),
+      colormapEntry(name, cmap),
+    ]),
+  )
+  const used = new Set<string>()
+  return {
+    alias: (name) => {
+      const def = defs.get(canonicalName(name))
+      if (!def) return name
+      _aliases.set(prefix + name, def)
+      used.add(prefix + name)
+      return prefix + name
+    },
+    unalias: (name) =>
+      name.startsWith(prefix) ? name.slice(prefix.length) : name,
+    release: () => {
+      for (const name of used) _aliases.delete(name)
+    },
+  }
 }
 
 /** `addColormap`'s checks and stored entry, without registering it. */
@@ -583,7 +624,7 @@ export function drawingColormapNames(): string[] {
 }
 
 export function lookupColorMap(name: string): ColorMap | null {
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   if (!def) return null
   return def as unknown as ColorMap
 }
@@ -660,13 +701,12 @@ export function lutrgba8(lutName?: string, invert = false): Uint8ClampedArray {
 }
 
 function buildLutRgba8(lutName?: string): Uint8ClampedArray {
-  const map = buildLutIndex()
   if (!lutName) {
     // unknown -> gray fallback
     return makeLut([0, 255], [0, 255], [0, 255], [0, 128], [0, 255])
   }
   const canonical = canonicalName(lutName)
-  const def = map.get(canonical)
+  const def = definition(canonical)
   if (!def) {
     if (canonical !== 'Gray') {
       log.warn(`Unknown colormap "${lutName}", using Gray fallback`)

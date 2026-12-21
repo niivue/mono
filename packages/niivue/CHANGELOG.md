@@ -1,3 +1,17 @@
+## 1.0.0-rc.309 (2026-12-21)
+
+### Fixes
+
+- **niivue:** close the gaps in atomic document loading ([a925cbe21](https://github.com/niivue/mono/commit/a925cbe21))
+- **niivue:** put a cancelled document's colormaps back when it is aborted ([d330b119c](https://github.com/niivue/mono/commit/d330b119c))
+- **niivue:** load a document whole before it replaces the scene ([d08e7eef0](https://github.com/niivue/mono/commit/d08e7eef0))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.308 (2026-12-19)
 
 ### Fixes

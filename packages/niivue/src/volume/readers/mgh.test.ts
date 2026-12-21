@@ -150,6 +150,10 @@ describe('mgh reader (label detection)', () => {
     const byVersion = await read(v257, 'x.mgh')
     expect(byVersion.hdr.intent_code).toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
     const plain = await read(mghInt32(), 'brainmask-int.mgh')
+    const inLabelFolder = await read(mghInt32(), 'study_aseg.mgz/T1.mgz')
+    expect(inLabelFolder.hdr.intent_code).not.toBe(
+      NiiIntentCode.NIFTI_INTENT_LABEL,
+    )
     expect(plain.hdr.intent_code).not.toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
   })
 })

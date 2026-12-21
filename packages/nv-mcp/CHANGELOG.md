@@ -1,3 +1,21 @@
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.310 (2026-12-21)
 
 ### Updated Dependencies

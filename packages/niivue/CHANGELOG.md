@@ -1,3 +1,21 @@
+## 1.0.0-rc.310 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **niivue:** keep the footer readout whole on narrow screens ([f0219eafb](https://github.com/niivue/mono/commit/f0219eafb))
+- **niivue:** do not delete a cache-owned gradient twice on destroy ([ba3bd7c26](https://github.com/niivue/mono/commit/ba3bd7c26))
+- **niivue:** release a gradient built while a volume goes chunked ([434fc1a01](https://github.com/niivue/mono/commit/434fc1a01))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+- **niivue:** a superseded streamed restore removes only its own volume ([78ea33bf9](https://github.com/niivue/mono/commit/78ea33bf9))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.309 (2026-12-21)
 
 ### Fixes

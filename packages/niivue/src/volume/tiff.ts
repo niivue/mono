@@ -756,11 +756,11 @@ export async function readTiffImage(
   if (!blockWidth || !blockHeight) {
     throw new Error(`TIFF: IFD ${index} declares a zero-sized block`)
   }
-  const offsets = tagValues(
+  let offsets = tagValues(
     ifd,
     isTiled ? TIFF_TAG.tileOffsets : TIFF_TAG.stripOffsets,
   )
-  const byteCounts = tagValues(
+  let byteCounts = tagValues(
     ifd,
     isTiled ? TIFF_TAG.tileByteCounts : TIFF_TAG.stripByteCounts,
   )
@@ -768,6 +768,19 @@ export async function readTiffImage(
     throw new Error(
       `TIFF: IFD ${index} has no ${isTiled ? 'tile' : 'strip'} offsets`,
     )
+  }
+  // ImageJ 1.38 lists all planes of a planar image as one strip.
+  const planeBytes = width * height * bytesPerSample
+  if (
+    planeCount > 1 &&
+    !isTiled &&
+    offsets.length === 1 &&
+    compression === COMPRESSION.none &&
+    byteCounts[0] >= planeCount * planeBytes
+  ) {
+    const [start] = offsets
+    byteCounts = Array<number>(planeCount).fill(planeBytes)
+    offsets = byteCounts.map((n, i) => start + i * n)
   }
 
   const across = Math.ceil(width / blockWidth)
@@ -870,15 +883,16 @@ export async function readTiffImage(
 /**
  * Voxel spacing implied by the `XResolution`/`YResolution` tags, in mm.
  *
- * `ResolutionUnit` 2 is inches and 3 is centimetres; anything else (including
- * the "no unit" value 1) yields `undefined` because the numbers are then just
- * an aspect ratio, not a physical size.
+ * `ResolutionUnit` 2 is inches and 3 is centimetres. For 1 ("no unit") the
+ * numbers are just an aspect ratio, so the result is `undefined` unless the
+ * caller knows the unit from elsewhere and gives its size as `noUnitMm`.
  */
 export function tiffResolutionMm(
   ifd: TiffIfd,
+  noUnitMm = 0,
 ): { x: number; y: number } | undefined {
   const unit = tagValue(ifd, TIFF_TAG.resolutionUnit) ?? 2
-  const perUnitMm = unit === 2 ? 25.4 : unit === 3 ? 10 : 0
+  const perUnitMm = [0, noUnitMm, 25.4, 10][unit] ?? 0
   if (perUnitMm === 0) {
     return undefined
   }

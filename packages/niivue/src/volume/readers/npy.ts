@@ -1,4 +1,4 @@
-import { Zip } from '@/codecs/NVZip'
+import { maybeUnzip } from '@/codecs/NVZip'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
 import {
@@ -171,28 +171,5 @@ export async function read(
   _name?: string,
   _pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
-  const dv = new DataView(buffer)
-  const magicBytes = [
-    dv.getUint8(0),
-    dv.getUint8(1),
-    dv.getUint8(2),
-    dv.getUint8(3),
-  ]
-  const zipMagic = [0x50, 0x4b, 0x03, 0x04]
-  const isZip = magicBytes.every((byte, i) => byte === zipMagic[i])
-  if (!isZip) {
-    return readNPYBuffer(buffer)
-  }
-  const zip = new Zip(buffer)
-  for (let i = 0; i < zip.entries.length; i++) {
-    const entry = zip.entries[i]
-    if (entry.fileName.toLowerCase().endsWith('.npy')) {
-      const data = await entry.extract?.()
-      if (!data) {
-        throw new Error('Failed to extract .npy entry from NPZ archive')
-      }
-      return readNPYBuffer(data.buffer as ArrayBuffer)
-    }
-  }
-  throw new Error('NPZ archive contains no .npy entries')
+  return readNPYBuffer(await maybeUnzip(buffer, /\.npy$/i))
 }

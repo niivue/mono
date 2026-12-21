@@ -1,5 +1,5 @@
 import { log } from '@/logger'
-import { decompress } from './NVGz'
+import { decompress, maybeDecompress } from './NVGz'
 
 interface Entry {
   signature: string
@@ -253,4 +253,25 @@ export class Zip {
   get entries(): Entry[] {
     return this.#localFiles
   }
+}
+
+/**
+ * The first entry of a zip whose name matches `pattern`; a buffer that is not a
+ * zip comes back as-is.
+ */
+export async function maybeUnzip(
+  buffer: ArrayBuffer,
+  pattern: RegExp,
+): Promise<ArrayBuffer> {
+  const isZip =
+    buffer.byteLength >= 4 &&
+    new DataView(buffer).getUint32(0, true) === 0x04034b50
+  if (!isZip) return buffer
+  const zip = new Zip(buffer)
+  // macOS archives shadow each file with a __MACOSX/._name resource fork.
+  const entry = zip.entries.find(
+    (e) => pattern.test(e.fileName) && !e.fileName.startsWith('__MACOSX/'),
+  )
+  if (!entry) throw new Error(`Zip archive has no ${pattern} entry`)
+  return maybeDecompress(await zip.extract(entry))
 }

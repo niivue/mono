@@ -4,6 +4,7 @@ import {
   parseTiff,
   readTiffVolume,
   settleBy,
+  tiffChannelCount,
   tiffVolumeAffine,
 } from '@niivue/niivue'
 import { readDm } from './dm'
@@ -80,8 +81,13 @@ async function decodeSlice(buffer: ArrayBuffer) {
   }
   const source = describeTiff(parseTiff(buffer))
   const tiff = await readTiffVolume(source)
-  if (tiff.datatypeCode === NiiDataType.DT_RGBA32)
-    throw new Error('colour images are not supported')
+  // OME counts the samples of an RGB plane as one channel, but in SizeC.
+  if (
+    (source.ome?.sizeC ?? tiffChannelCount(source)) > 1 ||
+    tiff.datatypeCode === NiiDataType.DT_RGB24 ||
+    tiff.datatypeCode === NiiDataType.DT_RGBA32
+  )
+    throw new Error('colour and multi-channel images are not supported')
   return {
     dims: tiff.dims,
     datatypeCode: tiff.datatypeCode,

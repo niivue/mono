@@ -54,6 +54,8 @@ export interface ImageJStackInfo {
   frames: number
   /** Slice spacing in micrometres, or 0 when the block gives no usable unit. */
   spacingUm: number
+  /** Micrometres per ImageJ `unit`, or 0 when it is not a known length. */
+  unitUm: number
 }
 
 /**
@@ -152,10 +154,18 @@ export function omeLengthToMicrons(
  * Fold a unit string to a `UNIT_UM` key. Writers spell micrometres with either
  * MICRO SIGN (U+00B5, what the OME schema uses) or GREEK SMALL LETTER MU
  * (U+03BC, what many editors and fonts substitute); the two look identical and
- * must mean the same thing here. Case folding leaves both untouched.
+ * must mean the same thing here. Case folding leaves both untouched. ImageJ
+ * escapes any non-ASCII character (as a literal `\u00B5` or `\u00C5`), or writes
+ * the micro sign in Latin-1, which UTF-8 decoding turns into U+FFFD.
  */
 function normalizeUnit(unit: string | undefined): string {
-  return (unit ?? 'µm').trim().toLowerCase().replace(/μ/g, 'µ')
+  return (unit ?? 'µm')
+    .trim()
+    .replace(/\\u([0-9a-f]{4})/gi, (_, hex) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    )
+    .toLowerCase()
+    .replace(/[μ\ufffd]/g, 'µ')
 }
 
 /** Split an element's attribute text into a map. */
@@ -389,15 +399,17 @@ export function parseImageJDescription(
       fields[line.slice(0, split).trim()] = line.slice(split + 1).trim()
     }
   }
-  const spacing = Number(fields.spacing)
+  const rawSpacing = Math.abs(Number(fields.spacing))
+  const spacing = Number.isFinite(rawSpacing) ? rawSpacing : 0
+  // No warning for an unknown unit: an uncalibrated image says "pixel".
+  const unitUm = UNIT_UM[normalizeUnit(fields.unit)] ?? 0
   return {
     images: positiveInt(fields.images, 0),
     channels: positiveInt(fields.channels, 1),
     slices: positiveInt(fields.slices, 0),
     frames: positiveInt(fields.frames, 1),
-    spacingUm: Number.isFinite(spacing)
-      ? omeLengthToMicrons(Math.abs(spacing), fields.unit)
-      : 0,
+    spacingUm: spacing * unitUm,
+    unitUm,
   }
 }
 
@@ -426,7 +438,8 @@ export function parseLsmInfo(bytes: number[] | undefined): LsmInfo | null {
   const um = (at: number) => view.getFloat64(at, true) * 1e6
   return {
     sizeZ: Math.max(1, view.getInt32(16, true)),
-    channels: Math.max(1, view.getInt32(20, true)),
+    // One per sample, which TIFF counts in 16 bits.
+    channels: Math.min(65535, Math.max(1, view.getInt32(20, true))),
     frames: Math.max(1, view.getInt32(24, true)),
     spacingUm: [um(40), um(48), um(56)],
     isFloat: view.getInt32(28, true) === 5,

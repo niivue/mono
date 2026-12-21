@@ -304,6 +304,36 @@ export function getBitsPerVoxel(datatypeCode: number): number {
   }
 }
 
+/**
+ * Alpha for each max(R, G, B) of an RGB24 volume, which stores none: a ramp
+ * from calMin (transparent) to calMax (opaque).
+ */
+export function rgbAlphaLut(calMin: number, calMax: number): Uint8Array {
+  const scale = 255 / Math.max(calMax - calMin, 1e-6)
+  return Uint8Array.from({ length: 256 }, (_, v) =>
+    Math.max(0, Math.min(255, Math.round((v - calMin) * scale))),
+  )
+}
+
+/** Expand packed RGB24 bytes into RGBA8 with alpha from {@link rgbAlphaLut}. */
+export function rgbToRgba(
+  rgb: Uint8Array,
+  alpha: Uint8Array,
+  voxels = Math.floor(rgb.length / 3),
+): Uint8Array {
+  const out = new Uint8Array(voxels * 4)
+  for (let v = 0, s = 0, d = 0; v < voxels; v++, s += 3, d += 4) {
+    const r = rgb[s]
+    const g = rgb[s + 1]
+    const b = rgb[s + 2]
+    out[d] = r
+    out[d + 1] = g
+    out[d + 2] = b
+    out[d + 3] = alpha[Math.max(r, g, b)]
+  }
+  return out
+}
+
 /** Expand packed RGB24 bytes into RGBA8 (opaque alpha = 255) at `dstOffset`. */
 export function expandRgbToRgba(
   src: ArrayLike<number>,
@@ -1284,7 +1314,8 @@ export function remapDrawingToRAS(
  * @param ry - RAS y voxel coordinate (rounded integer)
  * @param rz - RAS z voxel coordinate (rounded integer)
  * @param frame - 4D frame index (default 0)
- * @returns The scaled voxel intensity value, or 0 if out of bounds
+ * @returns The scaled voxel intensity (luminance for packed colour), or 0 if out
+ * of bounds
  */
 export function getVoxelValue(
   volume: NVImage,
@@ -1308,6 +1339,9 @@ export function getVoxelValue(
   if (!volume.img && volume.voxelValue)
     return volume.voxelValue(rx, ry, rz).value
   if (!volume.img || !volume.img2RASstep || !volume.img2RASstart) return 0
+  const dt = volume.hdr.datatypeCode
+  if (dt === NiiDataType.DT_RGB24 || dt === NiiDataType.DT_RGBA32)
+    return voxelIntensity(volume, frame)(rx, ry, rz)
   // Compute native flat index from RAS coordinates
   const start = volume.img2RASstart
   const step = volume.img2RASstep
@@ -1575,12 +1609,15 @@ export function residentPickSampler(
         return -1
       return base + ix * s0 + iy * s1 + iz * s2
     }
-    // ponytail: the chunk upload pads RGB24 alpha to 255 (chunkRGBA), so every
-    // voxel in the volume is opaque; follow the renderer if that changes.
-    if (dt === NiiDataType.DT_RGB24)
-      return (x, y, z) => (nativeAt(x, y, z) < 0 ? 0 : 1)
-    // Alpha byte read in place: getVoxelRGBA allocates a view per call.
+    // Bytes read in place: getVoxelRGBA allocates a view per call.
     const bytes = new Uint8Array(img.buffer, img.byteOffset, img.byteLength)
+    if (dt === NiiDataType.DT_RGB24) {
+      const alpha = rgbAlphaLut(volume.calMin, volume.calMax)
+      return (x, y, z) => {
+        const i = nativeAt(x, y, z) * 3
+        return i < 0 ? 0 : alpha[Math.max(bytes[i], bytes[i + 1], bytes[i + 2])]
+      }
+    }
     return (x, y, z) => {
       const i = nativeAt(x, y, z)
       return i < 0 ? 0 : bytes[i * 4 + 3]

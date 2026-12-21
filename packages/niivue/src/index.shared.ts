@@ -526,6 +526,7 @@ export {
 } from './volume/tiff'
 export {
   describeTiff,
+  openTiff,
   readTiffVolume,
   type TiffSource,
   type TiffVolume,

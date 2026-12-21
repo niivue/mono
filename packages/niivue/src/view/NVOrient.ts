@@ -8,7 +8,7 @@ import {
   modulationFitsTextureLimit,
 } from '@/volume/modulation'
 import { isIdentityPermutation } from '@/volume/reorient'
-import { reorientRGBA } from '@/volume/utils'
+import { reorientRGBA, rgbAlphaLut, rgbToRgba } from '@/volume/utils'
 
 export function computeNegRange(nvimage: NVImage): {
   mnNeg: number
@@ -132,7 +132,7 @@ export function prepareRGBAData(nvimage: NVImage): {
 
   let rgbaData: Uint8Array
   if (dt === 128) {
-    // RGB: 3 bytes per voxel -> pad to RGBA
+    // RGB: calMin..calMax windows the brightness into alpha
     const rgb = isRAS
       ? raw
       : reorientRGBA(
@@ -142,22 +142,11 @@ export function prepareRGBAData(nvimage: NVImage): {
           nvimage.img2RASstart,
           nvimage.img2RASstep,
         )
-    const nVoxOut = isRAS ? nVox3D : dimsOut[0] * dimsOut[1] * dimsOut[2]
-    rgbaData = new Uint8Array(nVoxOut * 4)
-    for (
-      let i = 0, ridx = 0, didx = 0;
-      i < nVoxOut;
-      ++i, ridx += 3, didx += 4
-    ) {
-      const r = rgb[ridx] ?? 0
-      const g = rgb[ridx + 1] ?? 0
-      const b = rgb[ridx + 2] ?? 0
-      const a = Math.floor((r + g + b) / 3)
-      rgbaData[didx] = r
-      rgbaData[didx + 1] = g
-      rgbaData[didx + 2] = b
-      rgbaData[didx + 3] = a
-    }
+    rgbaData = rgbToRgba(
+      rgb,
+      rgbAlphaLut(nvimage.calMin, nvimage.calMax),
+      nVox3D,
+    )
   } else if (dt === 2304) {
     // RGBA: 4 bytes per voxel
     rgbaData = isRAS
@@ -196,8 +185,9 @@ export function prepareRGBAData(nvimage: NVImage): {
 
 /**
  * Key over every input of {@link prepareRGBAData}: the `img` buffer identity,
- * offset, length and data version, the 4D frame, the datatype, the native and
- * RAS dims, the RAS mapping, and the identity of the CPU modulation array. A
+ * offset, length and data version, the 4D frame, the datatype, an RGB volume's
+ * window (its alpha), the native and RAS dims, the RAS mapping, and the
+ * identity of the CPU modulation array. A
  * renderer that keeps an RGB/RGBA volume's texture skips the upload while it
  * is unchanged.
  */
@@ -211,6 +201,7 @@ export function rgbaTextureKey(nvimage: NVImage): string {
     nvimage._dataVersion ?? 0,
     nvimage.frame4D ?? 0,
     nvimage.hdr.datatypeCode,
+    nvimage.hdr.datatypeCode === 128 ? [nvimage.calMin, nvimage.calMax] : '',
     nvimage.dims?.slice(1, 4).join('x') ?? '',
     nvimage.dimsRAS?.slice(1, 4).join('x') ?? '',
     nvimage.img2RASstart?.join(',') ?? '',

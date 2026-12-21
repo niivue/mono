@@ -405,7 +405,8 @@ export const CORE_SCHEMAS = {
       .optional()
       .describe(
         "The low end of the display window: the intensity drawn as the colormap's darkest colour. " +
-          "null takes the image's default. A new CT colormap fills a bound left out from its own window.",
+          "null takes the image's default. A new CT colormap fills a bound left out from its own window. " +
+          'On a 24-bit RGB volume the window sets transparency: clear at cal_min, opaque at cal_max.',
       ),
     cal_max: z
       .number()

@@ -337,6 +337,7 @@ describe('parseImageJDescription', () => {
       slices: 30,
       frames: 1,
       spacingUm: 1.5,
+      unitUm: 1,
     })
   })
 
@@ -349,6 +350,13 @@ describe('parseImageJDescription', () => {
   test('reports zero spacing for a unit it cannot interpret', () => {
     expect(
       parseImageJDescription('ImageJ=1.53\nspacing=3\nunit=pixel')?.spacingUm,
+    ).toBe(0)
+  })
+
+  test('reports zero spacing for a non-finite spacing', () => {
+    expect(
+      parseImageJDescription('ImageJ=1.53\nspacing=Infinity\nunit=micron')
+        ?.spacingUm,
     ).toBe(0)
   })
 

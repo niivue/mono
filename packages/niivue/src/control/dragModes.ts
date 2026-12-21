@@ -7,7 +7,7 @@ import {
 } from '@/control/cameraEvents'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
+import { DRAG_MODE, NiiDataType, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
 import type { DragReleaseInfo, VectorAnnotation } from '@/NVTypes'
 import { computeTolerance } from '@/view/NVAnnotation'
@@ -199,6 +199,11 @@ function calculateNewRange(
   // contrast reflects the visible volume, not always frame 0.
   const frameOffset = (vol.frame4D ?? 0) * vol.nVox3D
 
+  // An RGB window acts on max(R, G, B); RGBA has its own alpha and no window.
+  const dt = vol.hdr.datatypeCode
+  if (dt === NiiDataType.DT_RGBA32) return null
+  const isRgb = dt === NiiDataType.DT_RGB24
+
   let lo = Number.MAX_VALUE
   let hi = -Number.MAX_VALUE
   for (let z = zMin; z <= zMax; z++) {
@@ -208,7 +213,13 @@ function calculateNewRange(
       for (let x = xMin; x <= xMax; x++) {
         const idx = frameOffset + yzi + start[0] + x * step[0]
         if (idx >= 0 && idx < imgData.length) {
-          const raw = imgData[idx]
+          const raw = isRgb
+            ? Math.max(
+                imgData[idx * 3],
+                imgData[idx * 3 + 1],
+                imgData[idx * 3 + 2],
+              )
+            : imgData[idx]
           if (raw < lo) lo = raw
           if (raw > hi) hi = raw
         }
@@ -216,6 +227,7 @@ function calculateNewRange(
     }
   }
   if (lo >= hi) return null
+  if (isRgb) return { calMin: lo, calMax: hi }
   // A negative slope maps the raw max to the scaled min.
   const a = lo * slope + inter
   const b = hi * slope + inter

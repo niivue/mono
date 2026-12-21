@@ -8,10 +8,13 @@ import type { ChunkPlan, VolumeChunkDesc } from './chunking'
 import { recordChunkPhase } from './chunkTiming'
 import type { ModulationTextureParams } from './modulation'
 import { chunkModulationForDesc, chunkRGBA } from './orientChunked'
+import { rgbAlphaLut } from './utils'
 
 export interface ChunkUploadContext {
   dt: number
   isRGBA: boolean
+  /** Windowed alpha of a resident RGB24 volume; a streamed one is opaque. */
+  rgbAlpha: Uint8Array | null
   modulation: ModulationTextureParams | null
   fetcher: ReturnType<typeof createChunkFetcher>
 }
@@ -51,7 +54,11 @@ export function prepareChunkUploadContext(
   const dt = nvimage.hdr.datatypeCode
   const isRGBA = isRgbaDatatype(dt)
   const fetcher = createChunkFetcher(nvimage, plan, bytesPerVoxel, decoded)
-  return { dt, isRGBA, modulation: mod, fetcher }
+  const rgbAlpha =
+    dt === 128 && !nvimage.chunkSource
+      ? rgbAlphaLut(nvimage.calMin, nvimage.calMax)
+      : null
+  return { dt, isRGBA, rgbAlpha, modulation: mod, fetcher }
 }
 
 export function assembleChunkUploader<TTex>(
@@ -61,7 +68,7 @@ export function assembleChunkUploader<TTex>(
   backend: ChunkUploadBackend<TTex>,
   label: string,
 ): StreamChunkUploader<StreamChunk<TTex>> {
-  const { dt, isRGBA, modulation, fetcher } = ctx
+  const { dt, isRGBA, rgbAlpha, modulation, fetcher } = ctx
   return {
     async uploadChunk(index: number): Promise<StreamChunk<TTex>> {
       const desc = plan.chunks[index]
@@ -71,7 +78,7 @@ export function assembleChunkUploader<TTex>(
       const chunkBytes = await fetcher.takeChunkBytes(index)
       const uploadStart = performance.now()
       const volumeTexture = isRGBA
-        ? await backend.uploadRgba(chunkRGBA(chunkBytes, dt), desc)
+        ? await backend.uploadRgba(chunkRGBA(chunkBytes, dt, rgbAlpha), desc)
         : await backend.uploadScalar(
             chunkBytes,
             desc,

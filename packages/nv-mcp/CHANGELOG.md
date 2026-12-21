@@ -1,3 +1,24 @@
+## 1.0.0-rc.314 (2026-12-21)
+
+### Features
+
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **nv-mcp:** load_volume sends no colormap unless asked ([1ec820eb5](https://github.com/niivue/mono/commit/1ec820eb5))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.313 (2026-12-21)
 
 ### Features

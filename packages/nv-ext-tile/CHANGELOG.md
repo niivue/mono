@@ -1,3 +1,19 @@
+## 1.0.0-rc.226 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** late NDPI and pooled Zarr reads check the signal before reporting hit ([c5ec6cef7](https://github.com/niivue/mono/commit/c5ec6cef7))
+- **nv-ext-tile:** a cancelled tile read that lands late does not mark its replacement hit ([314e298b9](https://github.com/niivue/mono/commit/314e298b9))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
 ## 1.0.0-rc.225 (2026-12-21)
 
 ### Features

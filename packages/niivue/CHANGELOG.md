@@ -1,3 +1,24 @@
+## 1.0.0-rc.313 (2026-12-21)
+
+### Features
+
+- **niivue:** FreeSurfer segmentations default to FreeSurfer's color table ([#1007](https://github.com/niivue/mono/issues/1007))
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **niivue:** an empty label url list is an error, not a blank layer ([b661a58ab](https://github.com/niivue/mono/commit/b661a58ab))
+- **niivue:** match FreeSurfer label file names on the base name too ([651923a54](https://github.com/niivue/mono/commit/651923a54))
+- **niivue:** match FreeSurfer mask names on the base name, not the path ([7a1bf2f7b](https://github.com/niivue/mono/commit/7a1bf2f7b))
+- **niivue:** refuse FreeSurfer label rows with no finite value or a malformed vertex ([7177c4d0d](https://github.com/niivue/mono/commit/7177c4d0d))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.312 (2026-12-21)
 
 ### Features

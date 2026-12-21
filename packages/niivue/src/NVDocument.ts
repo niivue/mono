@@ -197,7 +197,7 @@ type NVDocumentTractData = {
  * Serialized mesh layer (scalar overlay) for NVD documents.
  */
 export type NVDocumentMeshLayer = {
-  url?: string
+  url?: string | string[]
   name?: string
   colormap?: string
   colormapNegative?: string

@@ -126,9 +126,9 @@ voxel). `hiddenLabels` hides PAQD labels as it does for a label volume.
 Meshes can carry atlas labels too. MZ3 atlas meshes load with `loadMeshes`,
 and list their labels in the legend, as a label volume does;
 `setMesh(0, { isLegendVisible: false })` or `setVolume(i, { isLegendVisible: false })`
-takes one out, and `nv.isLegendVisible = false` hides the legend. Readers for
-FreeSurfer annot files and GIfTI label layers have not been ported yet, so
-other mesh atlas formats do not load.
+takes one out, and `nv.isLegendVisible = false` hides the legend. FreeSurfer
+annot and label files and GIfTI label files load as label layers; see
+[Meshes and layers](/guide/meshes/#layers).
 
 NiiVue 0.x had `addLabel()` for text labels in the 3D view. This version
 does not. The `@niivue/uikit` package's `UIKitPointLabelOverlay` draws a text

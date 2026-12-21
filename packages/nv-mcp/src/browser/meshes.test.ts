@@ -528,6 +528,13 @@ describe('the mesh layers', () => {
       outlineWidth: 2,
     })
     expect(got.mesh.layers).toHaveLength(2)
+    // A list of labels passes through whole, for NiiVue to bind.
+    await add_mesh_layer({
+      url: ['https://x/lh.V1.label', 'https://x/lh.V2.label'],
+    })
+    expect(view.addMeshLayer).toHaveBeenLastCalledWith(0, {
+      url: ['https://x/lh.V1.label', 'https://x/lh.V2.label'],
+    })
     await expect(add_mesh_layer({ mesh: 0 })).rejects.toThrow(
       'add_mesh_layer needs a url.',
     )

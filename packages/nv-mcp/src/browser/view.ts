@@ -157,7 +157,7 @@ export interface ShownVolume {
 /** A mesh's overlay layer as NiiVue keeps it: `NVMeshLayer`, in the part the tools read. */
 export interface ShownMeshLayer {
   name?: string
-  url?: string
+  url?: string | string[]
   colormap?: string
   colormapNegative?: string
   opacity?: number
@@ -227,7 +227,8 @@ export type MeshUpdate = Omit<MeshToLoad, 'url' | 'layers'>
 
 /** A layer as `View.addMeshLayer` takes it: NiiVue's `MeshLayerFromUrlOptions`, in part. */
 export interface MeshLayerToLoad {
-  url: string
+  /** A list is FreeSurfer labels, bound into one label layer. */
+  url: string | string[]
   name?: string
   colormap?: string
   colormapNegative?: string

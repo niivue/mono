@@ -5,12 +5,14 @@
  */
 import * as annot from './annot'
 import * as curv from './curv'
+import * as label from './label'
 import * as smp from './smp'
 import * as stc from './stc'
 
 export const layerReaderModules = {
   './annot.ts': annot,
   './curv.ts': curv,
+  './label.ts': label,
   './smp.ts': smp,
   './stc.ts': stc,
 }

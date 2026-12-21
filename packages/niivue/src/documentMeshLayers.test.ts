@@ -12,9 +12,11 @@ describe('selectUrlMeshLayers', () => {
   test('keeps URL-referenced layers so overlays are reloaded', () => {
     const layers: NVDocumentMeshLayer[] = [
       { url: 'lh.curv', colormap: 'gray', calMin: -1, calMax: 1, opacity: 1 },
+      { url: ['lh.V1.label', 'lh.V2.label'] }, // labels bound into one layer
     ]
     expect(selectUrlMeshLayers(layers)).toEqual([
       { url: 'lh.curv', colormap: 'gray', calMin: -1, calMax: 1, opacity: 1 },
+      { url: ['lh.V1.label', 'lh.V2.label'] },
     ])
   })
 

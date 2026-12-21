@@ -106,9 +106,10 @@ export abstract class UrlTileSource implements SlideTileSource {
     // If this throws, NVSlide marks the event failed or aborted.
     const bytes = await this.readTile(level, tile, signal)
     this.host?.addWireBytes(bytes.byteLength)
+    // A late read of a cancelled load must not mark its replacement's event hit.
+    signal?.throwIfAborted()
     this.host?.updateRangeEvent(label, 'hit')
     if (!this.overlap) return bytes
-    signal?.throwIfAborted()
     const { width, height } = tile
     const image = await createImageBitmap(
       new Blob([bytes.slice()]),

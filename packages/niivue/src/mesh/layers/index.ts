@@ -287,6 +287,8 @@ export async function loadLayerFromUrl(
   positions?: ArrayLike<number>,
 ): Promise<LayerReadResult> {
   if (Array.isArray(url)) {
+    if (url.length === 0)
+      throw new Error('A label layer needs at least one url')
     const files = await Promise.all(
       url.map(async (u) => ({
         buffer: await NVLoader.fetchFile(u),

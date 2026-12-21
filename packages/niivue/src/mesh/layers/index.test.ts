@@ -16,6 +16,10 @@ import {
 const MGZ = devImagePath('volumes/fs/brainmask-int.mgz')
 
 describe('loadLayerFromUrl', () => {
+  test('rejectsAnEmptyLabelList', async () => {
+    await expect(loadLayerFromUrl([], 3)).rejects.toThrow('at least one url')
+  })
+
   // Issue #427: the volume-format layer path called mgh.read without a name,
   // and mgh's label check ran filename.includes on undefined. The raw INT32
   // buffer was also read as float32 bits instead of converted.

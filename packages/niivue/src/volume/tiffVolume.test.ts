@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { storedZip } from '@/codecs/zipBuilder'
 import { NiiDataType } from '@/NVConstants'
 import { channelColormapFor, channelColormapsFor } from './channelColormaps'
 import { parseTiff, TIFF_TAG } from './tiff'
@@ -10,6 +11,7 @@ import {
 } from './tiffBuilders'
 import {
   describeTiff,
+  openTiff,
   readTiffVolume,
   tiffChannelCount,
   tiffChannelName,
@@ -352,13 +354,9 @@ test('a Zeiss LSM picks a channel sample and timepoint, skipping thumbnails', as
         entries: [
           ...baseEntries(2, 1, 8, [
             { tag: TIFF_TAG.planarConfiguration, type: 3, values: [2] },
-          ]).map((e) =>
-            e.tag === TIFF_TAG.samplesPerPixel
-              ? { ...e, values: [3] }
-              : e.tag === TIFF_TAG.bitsPerSample
-                ? { ...e, values: [8, 8, 8] }
-                : e,
-          ),
+            { tag: TIFF_TAG.samplesPerPixel, type: 3, values: [3] },
+            { tag: TIFF_TAG.bitsPerSample, type: 3, values: [8, 8, 8] },
+          ]),
           ...(k === 0
             ? [
                 {
@@ -382,4 +380,70 @@ test('a Zeiss LSM picks a channel sample and timepoint, skipping thumbnails', as
   const volume = await readTiffVolume(source, { channel: 1, timepoint: 1 })
   expect([...volume.img]).toEqual([12, 12, 13, 13])
   expect(volume.spacingUm.map((v) => +v.toFixed(6))).toEqual([0.5, 0.5, 2])
+})
+
+test.each([
+  ['mm', 2000],
+  ['\\u00B5m', 2], // ImageJ escapes the micro sign
+  ['\\u00C5', 0.0002], // and the angstrom
+  ['~m', 2], // '~' stands for a raw Latin-1 micro sign
+])('takes ImageJ in-plane spacing from pixels per %s', async (unit, um) => {
+  const tiff = buildTiff({
+    entries: baseEntries(2, 1, 16, [
+      {
+        tag: TIFF_TAG.imageDescription,
+        type: 2,
+        values: `ImageJ=1.53\nunit=${unit}\nspacing=4`,
+      },
+      { tag: TIFF_TAG.xResolution, type: 5, values: [0.5] },
+      { tag: TIFF_TAG.yResolution, type: 5, values: [0.5] },
+      { tag: TIFF_TAG.resolutionUnit, type: 3, values: [1] },
+    ]),
+    blocks: [new Uint8Array(4)],
+  })
+  const latin1 = new Uint8Array(tiff).map((b) => (b === 0x7e ? 0xb5 : b))
+  const { spacingUm } = await readTiffVolume(await openTiff(latin1.buffer))
+  expect(spacingUm).toEqual([um, um, 2 * um])
+})
+
+/** A 2 x 1 RGB16 TIFF: one strip of `data`, chunky unless `planar`. */
+function rgb16(data: number[], description: string, planar = 1): ArrayBuffer {
+  return buildTiff({
+    entries: baseEntries(2, 1, 16, [
+      { tag: TIFF_TAG.bitsPerSample, type: 3, values: [16, 16, 16] },
+      { tag: TIFF_TAG.samplesPerPixel, type: 3, values: [3] },
+      { tag: TIFF_TAG.photometric, type: 3, values: [2] },
+      { tag: TIFF_TAG.planarConfiguration, type: 3, values: [planar] },
+      { tag: TIFF_TAG.imageDescription, type: 2, values: description },
+    ]),
+    blocks: [new Uint8Array(new Uint16Array(data).buffer)],
+  })
+}
+
+test('16-bit RGB opens as three channels, from chunky or one-strip planar', async () => {
+  const text = 'ImageJ=1.46\nchannels=3\nmode=composite'
+  for (const tiff of [
+    rgb16([1, 2, 3, 4, 5, 6], text),
+    rgb16([1, 4, 2, 5, 3, 6], text, 2),
+  ]) {
+    const source = await openTiff(storedZip({ 'a.tif': new Uint8Array(tiff) }))
+    expect(tiffChannelCount(source)).toBe(3)
+    expect(tiffChannelName(source, 2)).toBe('Blue')
+    const { img } = await readTiffVolume(source, { channel: 2 })
+    expect([...img]).toEqual([3, 6])
+  }
+  // A strip holding only the red plane is incomplete, not one of those.
+  const short = await openTiff(rgb16([1, 4], text, 2))
+  await expect(readTiffVolume(short)).rejects.toThrow(/lists 1 blocks/)
+})
+
+test('16-bit RGB keeps ImageJ slices and frames', async () => {
+  const text = 'ImageJ=1.53\nimages=4\nslices=2\nframes=2'
+  const pages = [0, 1, 2, 3].map((k) => rgb16([0, 0, k, 0, 0, k], text))
+  const source = await openTiff(chainTiffs(pages))
+  const { img } = await readTiffVolume(source, { channel: 2, timepoint: 1 })
+  expect([...img]).toEqual([2, 2, 3, 3])
+  // The same text on one directory is a contiguous stack.
+  const contiguous = await openTiff(pages[0])
+  await expect(readTiffVolume(contiguous)).rejects.toThrow(/contiguous/)
 })

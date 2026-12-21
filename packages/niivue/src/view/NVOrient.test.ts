@@ -132,4 +132,19 @@ describe('prepareRGBAData', () => {
     expect(rgbaData.length).toBe(16)
     expect(Array.from(rgbaData.subarray(0, 3))).toEqual([2, 2, 2])
   })
+
+  test('the window turns RGB brightness into alpha', () => {
+    const rgb = makeVol({
+      calMin: 100,
+      calMax: 200,
+      img: new Uint8Array([90, 0, 0, 0, 150, 0, 0, 10, 250, 0, 0, 0]),
+      hdr: { datatypeCode: DT_RGB24 },
+    })
+    const alphas = (vol: NVImage) =>
+      [3, 7, 11].map((i) => prepareRGBAData(vol).rgbaData[i])
+    expect(alphas(rgb)).toEqual([0, 127, 255])
+    const key = rgbaTextureKey(rgb)
+    rgb.calMin = 0
+    expect(rgbaTextureKey(rgb)).not.toBe(key)
+  })
 })

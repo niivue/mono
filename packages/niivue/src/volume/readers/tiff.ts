@@ -1,10 +1,8 @@
 import * as nifti from 'nifti-reader-js'
-import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { parseTiff } from '../tiff'
 import {
-  describeTiff,
+  openTiff,
   readTiffVolume,
   tiffChannelCount,
   tiffTimepointCount,
@@ -28,8 +26,7 @@ export async function read(
   _name?: string,
   _pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
-  const raw = await maybeDecompress(buffer)
-  const source = describeTiff(parseTiff(raw))
+  const source = await openTiff(buffer)
   const channels = tiffChannelCount(source)
   const timepoints = tiffTimepointCount(source)
   if (channels > 1) {

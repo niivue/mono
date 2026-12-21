@@ -337,6 +337,7 @@ describe('parseImageJDescription', () => {
       slices: 30,
       frames: 1,
       spacingUm: 1.5,
+      unitUm: 1,
     })
   })
 

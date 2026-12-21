@@ -68,7 +68,9 @@ handful of attributes matter.
 
 ImageJ writes a different block into the same tag: `key=value` lines starting
 with `ImageJ=`. It is parsed too, because it is the only way to recover z-spacing
-from an ImageJ-written stack. ImageJ hyperstacks are always ordered XYCZT.
+from an ImageJ-written stack. ImageJ hyperstacks are always ordered XYCZT. Its
+unit may hold a Latin-1 micro sign or a literal `\u00B5`, and ImageJ 1.38 lists
+all planes of a planar RGB image as one strip; both are read.
 
 A Zeiss LSM (`parseLsmInfo`) carries a binary CZ_LSMINFO block in tag 34412 on
 its first IFD: z, channel and time counts and voxel sizes (in metres). Each
@@ -94,7 +96,8 @@ Precedence, per axis:
 
 1. OME `PhysicalSizeX/Y/Z` with its unit.
 2. In-plane only: `XResolution`/`YResolution`, but only when `ResolutionUnit` is
-   a real length (inch or centimetre, not "no unit").
+   a real length (inch or centimetre, not "no unit"). ImageJ writes "no unit"
+   and pixels per its own `unit`, so its files use that.
 3. Z only: the ImageJ `spacing` field with its `unit`.
 4. Anything still unknown falls back to the in-plane size rather than to 1, so a
    stack of sub-micron pixels does not render as a stack of 1 um slabs.
@@ -134,11 +137,13 @@ The file is fetched and its directories parsed once; each channel then decodes
 only its own planes. `fetchTiff(url)` exposes that parse on its own, so a
 channel picker can be built before committing to the (much larger) decode, and
 `tiffVolumesFrom(source)` finishes the job without a second download.
+`openTiff(buffer)` parses bytes already in hand. Both accept a gzipped or zipped
+file (the first TIFF in the archive).
 
 Channel colours come from `volume/channelColormaps.ts`, shared with the Allen
 atlas loader so the same specimen colours its channels the same way in both
 formats: the nearest palette hue to the file's stated `Color`, or the next
-palette entry when the file states none.
+palette entry when the file states none. A lone channel with no colour is gray.
 
 ## Limitations
 
@@ -148,10 +153,13 @@ palette entry when the file states none.
 - **Companion files are not followed.** A multi-file OME-TIFF set names its
   siblings in `<TiffData>`; only this file's IFDs are read, and a warning is
   logged when the metadata describes more planes than the file holds.
-- **A plane with 3 or 4 8-bit samples becomes an RGBA volume**, matching the 2-D
-  image readers. Any other multi-sample plane uses sample 0, because a
-  multi-sample scientific plane is a channel stack, not a colour. An LSM's
-  samples are its channels, never a colour.
+- **A plane with 3 or more 8-bit samples becomes an RGB24 or RGBA volume** (the
+  first four samples). RGB24's transparency is its brightness, max(R, G, B),
+  windowed by `calMin` and `calMax`; RGBA keeps the file's alpha. Deeper RGB
+  (16-bit) opens as red, green and blue channels, without any alpha; samples are
+  also channels in an LSM or, when deeper than 8 bits, if ImageJ states that
+  many. Any other multi-sample plane, and 16-bit RGB in an OME-TIFF, uses
+  sample 0.
 - **Contiguous ImageJ stacks** (every plane behind one IFD, as tifffile's
   `truncate` writes) are refused rather than read as one plane.
 - **LSM:** real files tested are uncompressed; LZW, float and predictor quirks

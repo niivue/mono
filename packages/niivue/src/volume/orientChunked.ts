@@ -11,6 +11,7 @@ import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan, Vec3i, VolumeChunkDesc } from '@/volume/chunking'
 import { objectId } from '@/volume/dataVersion'
 import type { ModulationTextureParams } from '@/volume/modulation'
+import { expandRgbToRgba, rgbToRgba } from '@/volume/utils'
 
 /** NIfTI datatype codes for color volumes. */
 const DT_RGB24 = 128
@@ -139,8 +140,8 @@ export function coarseFloorKey(
 
 /**
  * Convert a chunk's extracted color bytes to RGBA8, the format both backends
- * upload for color volumes. RGB24 (3 bytes/voxel) is expanded with an opaque
- * alpha; RGBA32 (4 bytes/voxel) is already in the target layout and returned
+ * upload for color volumes. RGB24 (3 bytes/voxel) takes its alpha from `alpha`
+ * (rgbAlphaLut), or is opaque without one; RGBA32 (4 bytes/voxel) is returned
  * as-is. This is the per-chunk analogue of the single-texture `rgba2Texture`
  * bypass — color sources skip the orient/colormap shader entirely.
  *
@@ -149,19 +150,15 @@ export function coarseFloorKey(
 export function chunkRGBA(
   chunkBytes: Uint8Array,
   datatypeCode: number,
+  alpha: Uint8Array | null = null,
 ): Uint8Array {
   if (datatypeCode === DT_RGBA32) return chunkBytes
   if (datatypeCode !== DT_RGB24) {
     throw new Error(`chunkRGBA: datatype ${datatypeCode} is not RGB/RGBA`)
   }
-  const voxels = (chunkBytes.length / 3) | 0
-  const out = new Uint8Array(voxels * 4)
-  for (let v = 0, s = 0, d = 0; v < voxels; v++, s += 3, d += 4) {
-    out[d] = chunkBytes[s]
-    out[d + 1] = chunkBytes[s + 1]
-    out[d + 2] = chunkBytes[s + 2]
-    out[d + 3] = 255
-  }
+  if (alpha) return rgbToRgba(chunkBytes, alpha)
+  const out = new Uint8Array(Math.floor(chunkBytes.length / 3) * 4)
+  expandRgbToRgba(chunkBytes, out)
   return out
 }
 

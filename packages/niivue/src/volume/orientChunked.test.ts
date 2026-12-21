@@ -17,6 +17,7 @@ import {
   wholeVolumeTextureKey,
 } from './orientChunked'
 import { extractChunkBytesReoriented } from './reorient'
+import { rgbAlphaLut } from './utils'
 
 // Build a row-major source buffer where each voxel's value is a deterministic
 // function of (x, y, z): byteValue = (z * 100 + y * 10 + x) & 0xff.
@@ -395,6 +396,9 @@ describe('chunkRGBA (color chunk → RGBA8)', () => {
     const rgb = new Uint8Array([10, 20, 30, 40, 50, 60])
     const out = chunkRGBA(rgb, 128)
     expect(Array.from(out)).toEqual([10, 20, 30, 255, 40, 50, 60, 255])
+    // A resident volume's window: 30 is clear, 60 opaque.
+    const windowed = chunkRGBA(rgb, 128, rgbAlphaLut(30, 60))
+    expect([windowed[3], windowed[7]]).toEqual([0, 255])
   })
 
   test('RGB24 expansion preserves a full chunk extracted at bpv=3', () => {

@@ -16,16 +16,15 @@
  * and the plane stacking in `tiffVolume.ts`. See `notes/ome-tiff-format.md`.
  */
 
-import { maybeDecompress } from '@/codecs/NVGz'
 import type { ImageFromUrlOptions } from '@/NVTypes'
 import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
-import { parseTiff } from './tiff'
 import {
-  describeTiff,
+  openTiff,
   readTiffVolume,
   type TiffSource,
   type TiffVolume,
+  tiffChannelColor,
   tiffChannelCount,
   tiffChannelName,
   tiffPlaneIndices,
@@ -78,8 +77,7 @@ export async function fetchTiff(
       `TIFF: ${url} returned ${response.status} ${response.statusText}`,
     )
   }
-  const raw = await maybeDecompress(await response.arrayBuffer())
-  return describeTiff(parseTiff(raw))
+  return openTiff(await response.arrayBuffer())
 }
 
 /**
@@ -119,7 +117,7 @@ export async function tiffVolumesFrom(
   }
 
   const colormaps = channelColormapsFor(
-    wanted.map((channel) => source.ome?.channels[channel]?.color),
+    wanted.map((channel) => tiffChannelColor(source, channel)),
   )
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {

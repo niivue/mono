@@ -341,6 +341,16 @@ describe('getVoxelValue', () => {
     expect(val).toBe(25)
   })
 
+  test('packed RGB reads its own three bytes', () => {
+    const img = new Uint8Array(64 * 3)
+    img.set([9, 9, 9, 100, 100, 100], 0)
+    const vol = makeMinimalVolume({
+      img,
+      hdr: makeMinimalHeader({ datatypeCode: NiiDataType.DT_RGB24 }),
+    })
+    expect(getVoxelValue(vol, 1, 0, 0)).toBeCloseTo(100)
+  })
+
   test('outOfBounds_returnsZero', () => {
     const vol = makeMinimalVolume()
     expect(getVoxelValue(vol, -1, 0, 0)).toBe(0)

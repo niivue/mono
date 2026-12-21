@@ -93,8 +93,9 @@ a rebuild.
   (`prepareRGBATextureCache` in `gl/orientOverlay.ts` and `wgpu/orient.ts`),
   which rewrites it in place (`texSubImage3D` / `queue.writeTexture`) while
   the RGBA dims match, and skips the upload while `rgbaTextureKey`
-  (`view/NVOrient.ts`: buffer identity, `_dataVersion`, `frame4D`, dims, RAS
-  mapping, `_modulationData` identity) is unchanged. `prepareRGBAData` reads
+  (`view/NVOrient.ts`: buffer identity, `_dataVersion`, `frame4D`, an RGB24
+  volume's window (its alpha), dims, RAS mapping, `_modulationData` identity)
+  is unchanged. `prepareRGBAData` reads
   only the displayed `frame4D` of a 4D RGB/RGBA volume, so `setFrame4D` and
   the one-frame form of `updateVolumeData` show on color volumes too.
   `computeModulationData` keeps the same `_modulationData` array while

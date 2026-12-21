@@ -339,12 +339,16 @@ describe('channelColormapsFor', () => {
   })
 })
 
-test('a Zeiss LSM picks a channel sample and timepoint, skipping thumbnails', async () => {
+test.each([
+  3,
+  0x7fffffff, // a corrupt block: the image's 3 samples win
+])('a Zeiss LSM claiming %i channels picks a channel sample and timepoint, skipping thumbnails', async (claimed) => {
   // 3 channels x 2 z x 2 t, each image followed by a thumbnail. Sample c of
   // image k = z + 2t is filled with 10c + k.
   const info = new DataView(new ArrayBuffer(90))
   info.setUint32(0, 0x0400494c, true)
-  for (const [i, v] of [2, 3, 2].entries()) info.setInt32(16 + i * 4, v, true)
+  for (const [i, v] of [2, claimed, 2].entries())
+    info.setInt32(16 + i * 4, v, true)
   for (const [i, v] of [0.5e-6, 0.5e-6, 2e-6].entries())
     info.setFloat64(40 + i * 8, v, true)
   const singles: ArrayBuffer[] = []
@@ -446,4 +450,23 @@ test('16-bit RGB keeps ImageJ slices and frames', async () => {
   // The same text on one directory is a contiguous stack.
   const contiguous = await openTiff(pages[0])
   await expect(readTiffVolume(contiguous)).rejects.toThrow(/contiguous/)
+})
+
+test('a two-channel 16-bit ImageJ file holds its channels as samples', async () => {
+  const tiff = buildTiff({
+    entries: baseEntries(2, 1, 16, [
+      { tag: TIFF_TAG.bitsPerSample, type: 3, values: [16, 16] },
+      { tag: TIFF_TAG.samplesPerPixel, type: 3, values: [2] },
+      {
+        tag: TIFF_TAG.imageDescription,
+        type: 2,
+        values: 'ImageJ=1.53\nimages=2\nchannels=2\nmode=composite',
+      },
+    ]),
+    blocks: [new Uint8Array(new Uint16Array([1, 2, 3, 4]).buffer)],
+  })
+  const source = await openTiff(tiff)
+  expect(tiffChannelCount(source)).toBe(2)
+  const { img } = await readTiffVolume(source, { channel: 1 })
+  expect([...img]).toEqual([2, 4])
 })

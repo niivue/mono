@@ -105,11 +105,12 @@ const RGB_CHANNELS = [
 function sampleChannels(
   source: TiffSource,
 ): { name?: string; color?: number[] }[] {
-  if (source.lsm) return Array(source.lsm.channels).fill({})
   const ifd = source.tiff.ifds[0]
   const samples = tagValue(ifd, TIFF_TAG.samplesPerPixel) ?? 1
+  // A corrupt LSM block can claim more channels than the image holds.
+  if (source.lsm) return Array(Math.min(source.lsm.channels, samples)).fill({})
   const isDeep = tagValue(ifd, TIFF_TAG.bitsPerSample) !== 8
-  if (source.ome || samples < 3 || !isDeep) return []
+  if (source.ome || samples < 2 || !isDeep) return []
   // PhotometricInterpretation 2 is RGB; a fourth sample is alpha.
   if (tagValue(ifd, TIFF_TAG.photometric) === 2) return RGB_CHANNELS
   return source.imagej?.channels === samples ? Array(samples).fill({}) : []

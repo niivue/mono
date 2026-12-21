@@ -1874,7 +1874,7 @@ describe('load_volume', () => {
       limit_frames_4d: 5,
     })
     expect(view.loadVolumes).toHaveBeenCalledWith([
-      { url, name: 'bold.nii', colormap: 'gray', limitFrames4D: 5 },
+      { url, name: 'bold.nii', limitFrames4D: 5 },
     ])
   })
 
@@ -1888,7 +1888,6 @@ describe('load_volume', () => {
       {
         url: 'https://x/y/MNI152_T1.nii.gz?x=1',
         name: 'MNI152_T1.nii.gz',
-        colormap: 'gray',
       },
     ])
     expect(loaded).toHaveBeenCalledWith({

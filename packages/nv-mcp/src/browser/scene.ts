@@ -570,11 +570,15 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const url = text(params, 'url')
       if (!url) throw new Error('load_volume needs a url.')
       const name = text(params, 'name') ?? nameFromUrl(url)
-      const colormap = text(params, 'colormap') ?? 'gray'
+      // No colormap unless asked: NiiVue then draws gray, or a label volume's
+      // own table (FreeSurfer's for an aseg).
+      const colormap = text(params, 'colormap')
       const limitFrames4D = integer(params, 'limit_frames_4d', 1)
       const mni = flag(params, 'mni') ?? looksMni(name)
       try {
-        await view.loadVolumes([{ url, name, colormap, limitFrames4D }])
+        await view.loadVolumes([
+          { url, name, ...(colormap && { colormap }), limitFrames4D },
+        ])
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The volume at ${url} could not be loaded: ${why}`)

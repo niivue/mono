@@ -1598,3 +1598,32 @@ describe('ZarrSlideSource lane B', () => {
     expect(source.manifest.channelInfo?.[4]?.storedToValue).toBeDefined()
   })
 })
+
+test('a cancelled pooled read that lands late does not report hit', async () => {
+  const statuses: string[] = []
+  let land: (block: object) => void = () => {}
+  const source = Object.assign(Object.create(ZarrSlideSource.prototype), {
+    closed: new AbortController(),
+    arrays: [{ chunks: [1] }],
+    cDim: 0,
+    pool: {},
+    host: {
+      pushRangeEvent: () => {},
+      updateRangeEvent: (_: string, status: string) => statuses.push(status),
+    },
+    readOnPool: () => new Promise((resolve) => (land = resolve)),
+  })
+  const cancel = new AbortController()
+  const late = source.read(
+    { index: 0 },
+    { x: 0, y: 0 },
+    0,
+    1,
+    '0/0/0 c0',
+    cancel.signal,
+  )
+  cancel.abort()
+  land({ data: new Uint8Array([1]), stride: [1] })
+  await expect(late).rejects.toThrow()
+  expect(statuses).not.toContain('hit')
+})

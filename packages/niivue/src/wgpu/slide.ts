@@ -25,7 +25,7 @@ import { TileFuserGPU } from './tileFuse'
 import { TileGutterGPU } from './tileGutter'
 
 /** The slide shader, with or without the colour table (bind group 2) and RGB window. */
-const shaderCode = (lut: boolean, rgbWindow = false): string => /* wgsl */ `
+const shaderCode = (lut: boolean, rgbWindow: boolean): string => /* wgsl */ `
 struct SlideUniforms {
   rect: vec4f, // clip-space x0, y0, x1, y1
   uvRect: vec4f, // u0, v0 (top), u1, v1 (bottom)
@@ -133,10 +133,8 @@ export class SlideRendererGPU extends SlideRendererBase<
   private readonly _canvas: HTMLCanvasElement
   private readonly _device: GPUDevice
   private readonly _context: GPUCanvasContext
-  private readonly _pipeline: GPURenderPipeline
-  private readonly _lutPipeline: GPURenderPipeline
-  // RGB-windowed, without and with the table, made on first use.
-  private readonly _windowPipelines: (GPURenderPipeline | null)[] = [null, null]
+  // By colour table (1) and RGB window (2); the windowed ones made on first use.
+  private readonly _pipelines: GPURenderPipeline[] = []
   private readonly _lutLayout: GPUBindGroupLayout
   private readonly _uniformLayout: GPUBindGroupLayout
   private readonly _textureLayout: GPUBindGroupLayout
@@ -165,16 +163,8 @@ export class SlideRendererGPU extends SlideRendererBase<
     canvas: HTMLCanvasElement,
     device: GPUDevice,
     context: GPUCanvasContext,
-    pipeline: GPURenderPipeline,
-    lutPipeline: GPURenderPipeline,
-    uniformLayout: GPUBindGroupLayout,
-    textureLayout: GPUBindGroupLayout,
-    lutLayout: GPUBindGroupLayout,
-    sampler: GPUSampler,
-    placeholderTexture: GPUTexture,
     format: GPUTextureFormat,
-    sampleCount: number,
-    options: SlideRendererOptions,
+    { antialias, ...options }: { antialias?: boolean } & SlideRendererOptions,
   ) {
     super(
       new TileGutterGPU(),
@@ -187,27 +177,60 @@ export class SlideRendererGPU extends SlideRendererBase<
     )
     this._gutter.device = device
     this._fuser.device = device
-    this._luts = new ColorLutTexturesGPU(device, lutLayout, sampler)
-    this._lutLayout = lutLayout
     this._canvas = canvas
     this._device = device
     this._context = context
-    this._pipeline = pipeline
-    this._lutPipeline = lutPipeline
-    this._uniformLayout = uniformLayout
-    this._textureLayout = textureLayout
+    this._format = format
+    this._sampleCount = antialias ? 4 : 1
+    const fragment = GPUShaderStage.FRAGMENT
+    this._uniformLayout = device.createBindGroupLayout({
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX | fragment,
+          buffer: {
+            type: 'uniform',
+            hasDynamicOffset: true,
+            minBindingSize: UNIFORM_BYTES,
+          },
+        },
+        { binding: 1, visibility: fragment, sampler: {} },
+        { binding: 2, visibility: fragment, sampler: {} },
+      ],
+    })
+    this._textureLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: fragment, texture: {} },
+        { binding: 1, visibility: fragment, texture: {} },
+      ],
+    })
+    this._lutLayout = colorLutLayout(device)
+    this._sampler = linearSampler(device)
+    this._luts = new ColorLutTexturesGPU(device, this._lutLayout, this._sampler)
+    this._pipeline(0)
+    this._pipeline(1)
+    this._placeholderTexture = device.createTexture({
+      size: [1, 1],
+      format: 'rgba8unorm',
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    })
+    device.queue.writeTexture(
+      { texture: this._placeholderTexture },
+      new Uint8Array([255, 255, 255, 255]),
+      { bytesPerRow: 4, rowsPerImage: 1 },
+      [1, 1],
+    )
     const align = device.limits.minUniformBufferOffsetAlignment
     this._uniformStride = Math.ceil(UNIFORM_BYTES / align) * align
-    this._sampler = sampler
     this._nearestSampler = device.createSampler({
       magFilter: 'nearest',
       minFilter: 'nearest',
       addressModeU: 'clamp-to-edge',
       addressModeV: 'clamp-to-edge',
     })
-    this._placeholderTexture = placeholderTexture
-    this._format = format
-    this._sampleCount = sampleCount
     this._ensureQuads(INITIAL_QUADS)
   }
 
@@ -240,90 +263,26 @@ export class SlideRendererGPU extends SlideRendererBase<
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
       })
 
-      const sampler = linearSampler(device)
-      const fragment = GPUShaderStage.FRAGMENT
-      const uniformLayout = device.createBindGroupLayout({
-        entries: [
-          {
-            binding: 0,
-            visibility: GPUShaderStage.VERTEX | fragment,
-            buffer: {
-              type: 'uniform',
-              hasDynamicOffset: true,
-              minBindingSize: UNIFORM_BYTES,
-            },
-          },
-          { binding: 1, visibility: fragment, sampler: {} },
-          { binding: 2, visibility: fragment, sampler: {} },
-        ],
-      })
-      const textureLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: fragment, texture: {} },
-          { binding: 1, visibility: fragment, texture: {} },
-        ],
-      })
-      const lutLayout = colorLutLayout(device)
-      const msaaCount = options.antialias ? 4 : 1
-      const pipeline = device.createRenderPipeline(
-        alphaPipelineDesc(device, {
-          module: device.createShaderModule({ code: shaderCode(false) }),
-          bindGroupLayouts: [uniformLayout, textureLayout],
-          format,
-          msaaCount,
-        }),
-      )
-      const lutPipeline = device.createRenderPipeline(
-        alphaPipelineDesc(device, {
-          module: device.createShaderModule({ code: shaderCode(true) }),
-          bindGroupLayouts: [uniformLayout, textureLayout, lutLayout],
-          format,
-          msaaCount,
-        }),
-      )
-
-      const placeholderTexture = device.createTexture({
-        size: [1, 1],
-        format: 'rgba8unorm',
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-      })
-      device.queue.writeTexture(
-        { texture: placeholderTexture },
-        new Uint8Array([255, 255, 255, 255]),
-        { bytesPerRow: 4, rowsPerImage: 1 },
-        [1, 1],
-      )
-
       const renderer = new SlideRendererGPU(
         canvas,
         device,
         context,
-        pipeline,
-        lutPipeline,
-        uniformLayout,
-        textureLayout,
-        lutLayout,
-        sampler,
-        placeholderTexture,
         format,
-        msaaCount,
         options,
       )
-      await renderer._initOverlay()
+      // The slide pass has no depth attachment; overlays match its sample count.
+      await renderer._font.init(
+        device,
+        format,
+        renderer._sampleCount,
+        ubuntu,
+        null,
+      )
       created = true
       return renderer
     } finally {
       if (!created) device.destroy()
     }
-  }
-
-  // The slide pass has no depth attachment; overlays match its sample count.
-  private async _initOverlay(): Promise<void> {
-    const device = this._device
-    await this._font.init(device, this._format, this._sampleCount, ubuntu, null)
   }
 
   private _drawOverlay(
@@ -408,13 +367,7 @@ export class SlideRendererGPU extends SlideRendererBase<
       // The plain pipeline unless the slide has a colour table or RGB window to apply.
       const lut = slide.displayColorLut
       const rgbWindow = slide.rgbWindow
-      pass.setPipeline(
-        rgbWindow
-          ? this._windowPipeline(Boolean(lut))
-          : lut
-            ? this._lutPipeline
-            : this._pipeline,
-      )
+      pass.setPipeline(this._pipeline((lut ? 1 : 0) | (rgbWindow ? 2 : 0)))
       if (lut) pass.setBindGroup(2, this._luts.group(lut))
       const b = slide.screenRectForSlide(screen)
       let o = quads * slot
@@ -511,21 +464,28 @@ export class SlideRendererGPU extends SlideRendererBase<
     this._luts.clear()
   }
 
-  private _windowPipeline(lut: boolean): GPURenderPipeline {
+  // Variant `i` (see _pipelines), compiled on first use.
+  private _pipeline(i: number): GPURenderPipeline {
     const device = this._device
-    this._windowPipelines[lut ? 1 : 0] ??= device.createRenderPipeline(
-      alphaPipelineDesc(device, {
-        module: device.createShaderModule({ code: shaderCode(lut, true) }),
-        bindGroupLayouts: [
-          this._uniformLayout,
-          this._textureLayout,
-          ...(lut ? [this._lutLayout] : []),
-        ],
-        format: this._format,
-        msaaCount: this._sampleCount,
-      }),
-    )
-    return this._windowPipelines[lut ? 1 : 0] as GPURenderPipeline
+    const lut = (i & 1) !== 0
+    const pipeline =
+      this._pipelines[i] ??
+      device.createRenderPipeline(
+        alphaPipelineDesc(device, {
+          module: device.createShaderModule({
+            code: shaderCode(lut, (i & 2) !== 0),
+          }),
+          bindGroupLayouts: [
+            this._uniformLayout,
+            this._textureLayout,
+            ...(lut ? [this._lutLayout] : []),
+          ],
+          format: this._format,
+          msaaCount: this._sampleCount,
+        }),
+      )
+    this._pipelines[i] = pipeline
+    return pipeline
   }
 
   private _msaaView(width: number, height: number): GPUTextureView | null {

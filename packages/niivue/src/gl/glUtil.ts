@@ -36,6 +36,20 @@ export function blendOver(gl: WebGL2RenderingContext): void {
   )
 }
 
+/** Clamped sampler object with `filter` for both minification and magnification. */
+export function createSampler(
+  gl: WebGL2RenderingContext,
+  filter: number,
+): WebGLSampler | null {
+  const s = gl.createSampler()
+  if (!s) return null
+  gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, filter)
+  gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, filter)
+  for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+    gl.samplerParameteri(s, wrap, gl.CLAMP_TO_EDGE)
+  return s
+}
+
 /** Unit quad (0-1, triangle strip, vec3 at location 0) in its own VAO. */
 export function createUnitQuad(gl: WebGL2RenderingContext): {
   vao: WebGLVertexArrayObject

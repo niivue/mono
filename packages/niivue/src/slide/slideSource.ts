@@ -191,6 +191,7 @@ export interface SlideSourceHost {
   rangeHit(): void
   rangeFallback(): void
   pushRangeEvent(event: NVSlideRangeEvent): void
+  /** A tile read that throws may leave its event pending: the host closes it. */
   updateRangeEvent(label: string, status: NVSlideRangeStatus): void
   /**
    * A source states channel `index`'s window or storedToValue after open, only

@@ -178,7 +178,7 @@ function probe() {
         pending: s.pendingCount,
         queued: s._loadQueue.length,
         active: s._activeLoads,
-        wanted: s._wanted.size,
+        wanted: new Set([...s._owners].flatMap((o) => [...o.keys.keys()])).size,
         cpuCacheBytes: s.cacheBytes,
         gpuBytes: p.gpuBytes(),
         stats: { ...s.stats, lastRequests: undefined },
@@ -489,7 +489,9 @@ for (let rep = 0; rep < REPEATS; rep++)
               pending: slide.pendingCount,
               queued: slide._loadQueue.length,
               active: slide._activeLoads,
-              wanted: slide._wanted.size,
+              wanted: new Set(
+                [...slide._owners].flatMap((o) => [...o.keys.keys()]),
+              ).size,
             }
             for (const k of Object.keys(peak))
               peak[k] = Math.max(peak[k], now[k])

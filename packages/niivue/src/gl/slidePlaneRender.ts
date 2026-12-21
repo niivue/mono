@@ -21,7 +21,7 @@ import {
 } from '@/slide/slideTiles'
 import type { GutterAt } from '@/slide/tileGutter'
 import { ColorLutTexturesGL } from './colorLut'
-import { blendOver, setTexParams } from './glUtil'
+import { blendOver, createSampler, setTexParams } from './glUtil'
 import { Shader } from './shader'
 import { TileFuserGL } from './tileFuse'
 import { TileGutterGL, type TileTextureGL } from './tileGutter'
@@ -145,11 +145,7 @@ export class SlidePlaneRenderer extends SlidePlaneBase<
     this._lutShader = newShader(gl, true, false)
     ;[this._vao, this._vbo] = quadVao(gl)
     ;[this._annVao, this._annVbo] = quadVao(gl)
-    this._nearestSampler = gl.createSampler()
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-      gl.samplerParameteri(this._nearestSampler, p, gl.NEAREST)
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-      gl.samplerParameteri(this._nearestSampler, p, gl.CLAMP_TO_EDGE)
+    this._nearestSampler = createSampler(gl, gl.NEAREST)
     this.isReady = true
   }
 

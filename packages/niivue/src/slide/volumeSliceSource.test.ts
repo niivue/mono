@@ -22,7 +22,6 @@ function fakeVolume(
     datatypeCode?: number
     value?: (x: number, y: number, z: number, level: number) => number
     calls?: ChunkedVolumeFetch[]
-    fail?: boolean
   } = {},
 ): ChunkedVolumeSource {
   const datatypeCode = options.datatypeCode ?? DT_UINT8
@@ -40,7 +39,6 @@ function fakeVolume(
         texOrigin: [...req.texOrigin],
         texDims: [...req.texDims],
       })
-      if (options.fail) throw new Error('boom')
       const [nx, ny, nz] = req.texDims
       const count = nx * ny * nz
       const bytes = new Uint8Array(count * req.bytesPerVoxel)
@@ -328,20 +326,6 @@ describe('VolumeSliceSource tiles', () => {
       { label: 'L0/0/0', status: 'hit' },
     ])
     expect(host.wireBytes).toBe(16)
-  })
-
-  test('reports a failed read and rethrows', async () => {
-    const events: NVSlideRangeEvent[] = []
-    const host = recordingHost(events)
-    const source = new VolumeSliceSource(
-      fakeVolume([[4, 4, 4]], { fail: true }),
-      { tileSize: 4 },
-    )
-    source.bind(host)
-    await expect(
-      samplesOf(source, 0, levelOf(source, 0).tiles[0]),
-    ).rejects.toThrow('boom')
-    expect(events.map((e) => e.status)).toEqual(['pending', 'failed'])
   })
 })
 

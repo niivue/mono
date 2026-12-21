@@ -2911,3 +2911,29 @@ describe.skipIf(!existsSync(BIF))('Ventana-1.bif placement (advisory)', () => {
     placed.dispose()
   })
 })
+
+test('a cancelled NDPI read that lands late does not report hit', async () => {
+  const statuses: string[] = []
+  let land: (bytes: Uint8Array) => void = () => {}
+  const source = Object.assign(Object.create(TiffSlideSource.prototype), {
+    closed: new AbortController(),
+    channels: null,
+    host: {
+      pushRangeEvent: () => {},
+      updateRangeEvent: (_: string, status: string) => statuses.push(status),
+    },
+    pyramidsOf: () => [[{ ndpi: {} }]],
+    ndpiTile: () => new Promise<Uint8Array>((resolve) => (land = resolve)),
+  }) as TiffSlideSource
+  const cancel = new AbortController()
+  const late = source.fetchTileBytes(
+    { index: 0 } as never,
+    { x: 0, y: 0 } as never,
+    'L0/0/0',
+    cancel.signal,
+  )
+  cancel.abort()
+  land(new Uint8Array([1]))
+  await expect(late).rejects.toThrow()
+  expect(statuses).not.toContain('hit')
+})

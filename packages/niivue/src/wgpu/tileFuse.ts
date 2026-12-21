@@ -130,7 +130,6 @@ export class TileFuserGPU extends TileFuserBase<
   private _layout: GPUBindGroupLayout | null = null
   private readonly _rawLayouts = new Map<Kind, GPUBindGroupLayout>()
   private readonly _pipelines = new Map<string, GPURenderPipeline>()
-  private _tableLayout: GPUBindGroupLayout | null = null
   private _uniform: GPUBuffer | null = null
   private _group: GPUBindGroup | null = null
 
@@ -319,7 +318,8 @@ export class TileFuserGPU extends TileFuserBase<
         code: label ? labelShaderCode(kind) : shaderCode(kind),
       })
       const layouts = [this._groupLayout(device), this._rawLayout(device, kind)]
-      if (label) layouts.push(this._labelLayout(device))
+      // The colour table is a uint texture alone in its group, as raw uint samples.
+      if (label) layouts.push(this._rawLayout(device, 'uint'))
       // 'max' requires both factors 'one'; the sum clamps in the unorm target.
       const op: GPUBlendComponent = {
         operation: additive ? 'add' : 'max',
@@ -343,19 +343,6 @@ export class TileFuserGPU extends TileFuserBase<
     return pipeline
   }
 
-  private _labelLayout(device: GPUDevice): GPUBindGroupLayout {
-    this._tableLayout ??= device.createBindGroupLayout({
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.FRAGMENT,
-          texture: { sampleType: 'uint' },
-        },
-      ],
-    })
-    return this._tableLayout
-  }
-
   // The rgba8uint texture of `table` and its bind group, made on first use.
   private _table(device: GPUDevice, table: LabelTable): GPUBindGroup {
     let entry = this._tables.get(table)
@@ -373,7 +360,7 @@ export class TileFuserGPU extends TileFuserBase<
         [table.width, rows],
       )
       const group = device.createBindGroup({
-        layout: this._labelLayout(device),
+        layout: this._rawLayout(device, 'uint'),
         entries: [{ binding: 0, resource: texture.createView() }],
       })
       entry = { texture, group }
@@ -412,7 +399,6 @@ export class TileFuserGPU extends TileFuserBase<
     this.clear()
     this._lutTexture?.destroy()
     this._uniform?.destroy()
-    this._tableLayout = null
     this._lutTexture = null
     this._uniform = null
     this._group = null

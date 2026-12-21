@@ -14,7 +14,7 @@ import { SlideRendererBase } from '@/slide/slideRendererBase'
 import { writeRectNdc, writeTileUv } from '@/slide/slideTiles'
 import { ColorLutTexturesGL } from './colorLut'
 import { FontRenderer } from './font'
-import { setTexParams } from './glUtil'
+import { blendOver, createSampler, setTexParams } from './glUtil'
 import { Shader } from './shader'
 import { slideFragShader, slideVertShader } from './slideShader'
 import { TileFuserGL } from './tileFuse'
@@ -64,11 +64,7 @@ export class SlideRenderer extends SlideRendererBase<
     this._gl = gl
     this._gutter.gl = gl
     this._fuser.gl = gl
-    this._nearestSampler = gl.createSampler()
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-      gl.samplerParameteri(this._nearestSampler, p, gl.NEAREST)
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-      gl.samplerParameteri(this._nearestSampler, p, gl.CLAMP_TO_EDGE)
+    this._nearestSampler = createSampler(gl, gl.NEAREST)
     // The atlas loads asynchronously; labels draw from the frame after.
     void this._font.init(gl, ubuntu)
     this._shader(gl, 0)
@@ -138,14 +134,7 @@ export class SlideRenderer extends SlideRendererBase<
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
     gl.enable(gl.BLEND)
-    // Alpha as WebGPU's ALPHA_BLEND: the canvas stays opaque, so a translucent
-    // quad never lets the page show through.
-    gl.blendFuncSeparate(
-      gl.SRC_ALPHA,
-      gl.ONE_MINUS_SRC_ALPHA,
-      gl.ONE,
-      gl.ONE_MINUS_SRC_ALPHA,
-    )
+    blendOver(gl)
     const ndc = this._ndc
     const uv = this._uv
     // Unit 2's binding before the first label texture, restored after the slides.

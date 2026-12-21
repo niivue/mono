@@ -1859,6 +1859,7 @@ export class TiffSlideSource implements SlideTileSource {
       const lvl = this.pyramidsOf(level)[0]?.[level.index]
       if (lvl?.ndpi) {
         const bytes = await this.ndpiTile(lvl, tile, abort)
+        abort.throwIfAborted()
         this.host?.updateRangeEvent(label, 'hit')
         return bytes
       }

@@ -203,7 +203,7 @@ present for desktop thumbnails and absent on the volume chunk path. Dropping a
 queued request is most of the win, since the queue is where the backlog builds,
 but an `AbortController` on the in-flight fetches is the other half.
 
-The shape of the fix was NVSlide's `_wanted` discipline ported down into
+The shape of the fix was NVSlide's wanted-set discipline ported down into
 `ChunkResidencyManager`: pure CPU bookkeeping, unit-tested with no GPU, and it
 landed in both backends at once because the manager is shared.
 

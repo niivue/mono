@@ -279,12 +279,12 @@ export function beginSlideFrame<T, G extends SlideTileGutter<T>>(
 }
 
 /**
- * Write the interior UV span of visible tile `tile` to `out` at `o` as
- * u0, v0 (screen top), u1, v1 (screen bottom): its crop (`src`, see cropUv),
- * flipped for a y-up slide, whose quads show the tile bottom row on top.
+ * Write the interior UV span of `tile` to `out` at `o` as u0, v0 (top), u1,
+ * v1 (bottom): its crop (`src`, tile px, fractions allowed), flipped for a
+ * y-up slide, whose quads show the tile bottom row on top.
  */
 export function writeTileUv(
-  tile: NVSlideVisibleTile,
+  tile: Pick<NVSlideVisibleTile, 'tile' | 'src'> & { flipY?: boolean },
   out: { [i: number]: number },
   o: number,
 ): void {
@@ -322,23 +322,6 @@ export function writeRectNdc(
   return true
 }
 
-/**
- * Interior UV span [u0, v0, u1, v1] of a tile `width` x `height` drawn with
- * crop `src` (tile px, fractions allowed); [0, 0, 1, 1] without one.
- */
-export function cropUv(
-  { width, height }: { width: number; height: number },
-  src?: NVSlideVisibleTile['src'],
-): [number, number, number, number] {
-  if (!src) return [0, 0, 1, 1]
-  return [
-    src.x / width,
-    src.y / height,
-    (src.x + src.w) / width,
-    (src.y + src.h) / height,
-  ]
-}
-
 /** Whether `a` and `b` hold the same plane tiles in the same order. */
 export function sameTiles(
   a: readonly SlidePlaneTile[],
@@ -354,8 +337,11 @@ export function sameTiles(
 export const planeQuad = (
   tile: SlidePlaneTile,
   gutter?: { width: number; height: number },
-): Float32Array<ArrayBuffer> =>
-  cornerQuad(tile.corners, gutter, cropUv(tile, tile.src))
+): Float32Array<ArrayBuffer> => {
+  const uv: [number, number, number, number] = [0, 0, 1, 1]
+  writeTileUv(tile, uv, 0)
+  return cornerQuad(tile.corners, gutter, uv)
+}
 
 /**
  * The cache entry and gutter position of each plane tile of `slide` into

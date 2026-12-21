@@ -72,6 +72,7 @@ const tiles = (n: number): SlidePlaneTile[] =>
     (_, i) =>
       ({
         key: `t${i}`,
+        tile: { width: 1, height: 1 },
         width: 1,
         height: 1,
         corners: [

@@ -247,6 +247,15 @@ describe('NVSlide screen<->slide projection', () => {
         expect(back.xCss).toBeCloseTo(xCss, 6)
         expect(back.yCss).toBeCloseTo(yCss, 6)
       }
+      // zoomBy keeps the point under the pointer (scaled in, clear of the clamp).
+      slide.maxScale = 5000
+      slide.viewport = { centerX: 24, centerY: 2, scale: 1400 }
+      const before = slide.screenToSlide(600, 100, screen)
+      slide.zoomBy(1.5, 600, 100, screen)
+      const after = slide.screenToSlide(600, 100, screen)
+      expect(slide.viewport.scale).toBe(2100)
+      expect(after.x).toBeCloseTo(before.x, 9)
+      expect(after.y).toBeCloseTo(before.y, 9)
       slide.dispose()
     })
   }
@@ -876,6 +885,19 @@ describe('NVSlide tile-cache budget', () => {
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0]?.[0])).toContain('showing L1')
     warn.mockRestore()
+    slide.dispose()
+  })
+
+  it('keeps a tile larger than the whole cache, so frames do not refetch it', async () => {
+    NVSlide.registerTileDecoder('image/jpeg', async () => fakeBitmap())
+    const slide = NVSlide.fromSource(new CountingSource(makeManifest(1)), {
+      maxCacheBytes: 1,
+    })
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const owner = wantAll(slide, level)
+    await waitFor(() => slide.stats.completed === 1)
+    owner.want([{ level, tile: level.tiles[0] as NVSlideTileManifest }])
+    expect(slide.stats.requested).toBe(1)
     slide.dispose()
   })
 
@@ -1571,6 +1593,11 @@ describe('NVSlide channels', () => {
     await loadLevel(slide, 2)
     expect(source.requested).toEqual([])
     expect(rgbaAt(slide, k(slide, 2, 0, 0))).toEqual([0, 0, 0, 255])
+    // Such loads finish inside one another: still one 'idle' for the four.
+    let idles = 0
+    slide.addEventListener('idle', () => idles++)
+    await loadLevel(slide, 1)
+    expect(idles).toBe(1)
     slide.dispose()
   })
 
@@ -2658,6 +2685,41 @@ describe('NVSlide events', () => {
     slide.dispose()
   })
 
+  it("cancelled reads leave their replacement's status and 'idle' alone", async () => {
+    const source = new GraySource(grayManifest(1))
+    const gates: Array<() => void> = []
+    source.fetchTileBytes = async (_level, tile, label, signal) => {
+      source.host?.pushRangeEvent({ label, status: 'pending' })
+      await new Promise<void>((open) => gates.push(open))
+      // As the TIFF and Zarr sources do; NVSlide reports the abort too.
+      if (signal?.aborted) source.host?.updateRangeEvent(label, 'aborted')
+      signal?.throwIfAborted()
+      source.host?.updateRangeEvent(label, 'hit')
+      return new Uint8Array(tile.width * tile.height * 2)
+    }
+    const slide = NVSlide.fromSource(source)
+    let idles = 0
+    slide.addEventListener('idle', () => idles++)
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const owner = wantAll(slide, level)
+    const again = [{ level, tile: level.tiles[0] as NVSlideTileManifest }]
+    for (let i = 0; i < 2; i++) {
+      owner.want([])
+      owner.want(again)
+    }
+    const statuses = () => slide.stats.lastRequests.map((e) => e.status)
+    gates[0]?.()
+    await waitFor(() => slide.stats.aborted === 1)
+    expect(statuses()).toEqual(['aborted', 'pending', 'pending'])
+    gates[2]?.()
+    await waitFor(() => slide.stats.completed === 1)
+    gates[1]?.() // settles after its replacement
+    await waitFor(() => slide.stats.aborted === 2)
+    expect(statuses()).toEqual(['aborted', 'aborted', 'hit'])
+    expect(idles).toBe(1)
+    slide.dispose()
+  })
+
   it("accessors emit 'change' when the value changes", () => {
     const slide = NVSlide.fromSource(new CountingSource(makeManifest(1)))
     let changes = 0
@@ -3129,6 +3191,32 @@ const planeLevel = (slide: NVSlide, z: number): NVSlideLevelManifest => ({
 })
 
 describe('NVSlide planes', () => {
+  it("an 'idle' listener may want tiles on the owner that went idle", async () => {
+    const source = new GraySource(grayManifest(2))
+    source.gated = true
+    const slide = NVSlide.fromSource(source, { maxConcurrentLoads: 1 })
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const [a, b] = level.tiles.map((tile) => ({
+      level,
+      tile: tile as NVSlideTileManifest,
+    }))
+    const owner = slide.createRequestOwner('view')
+    owner.want([a])
+    owner.want([]) // aborted, but its read has not settled
+    owner.want([a]) // so this one only queues
+    slide.addEventListener('idle', () => owner.want([b]), { once: true })
+    owner.want([])
+    expect(slide.pendingCount).toBe(1)
+    owner.want([])
+    expect(slide.pendingCount).toBe(0)
+    // A released owner takes no more work, not even from its own last 'idle'.
+    owner.want([b])
+    slide.addEventListener('idle', () => owner.want([a]), { once: true })
+    owner.release()
+    expect(slide.pendingCount).toBe(0)
+    slide.dispose()
+  })
+
   it('P1: after a switch resolves true, samples read the new plane and nothing drawn is z0', async () => {
     const { slide, source } = await planeSlide()
     let changes = 0
@@ -3283,6 +3371,33 @@ describe('NVSlide planes', () => {
     const keys = drawnKeys(slide)
     expect(keys.every((key) => key.startsWith('z1t0/'))).toBe(true)
     expect(keys.every((key) => slide.cachedTile(key))).toBe(true)
+    slide.dispose()
+  })
+
+  it('keeps held tiles resident while other loads fill the cache', async () => {
+    // Room for 8 tiles of 16-bit samples: the shown four and the held four.
+    const source = new GraySource(grayManifest(3))
+    const slide = NVSlide.fromSource(source, { maxCacheBytes: 8 * T * T * 2 })
+    slide.setViewport({ centerX: T, centerY: T, scale: 1 })
+    const draw = () => {
+      for (const t of slide.requestVisibleTiles(VIEW).tiles)
+        slide.cachedTile(t.key)
+    }
+    draw()
+    await waitFor(() => slide.pendingCount === 0)
+    source.gated = true
+    const switching = slide.setPlaneIndex({ z: 1, t: 0 })
+    await waitFor(() => source.of(1).length === 4)
+    source.release(3)
+    await waitFor(() => slide.pendingCount === 1)
+    source.gated = false
+    for (const x of [0, T, 2 * T]) {
+      draw()
+      await slide.loadSampleAt(x, 2 * T) // off view: evicts the oldest tile
+    }
+    source.release()
+    expect(await switching).toBe(true)
+    expect(drawnKeys(slide).every((key) => slide.cachedTile(key))).toBe(true)
     slide.dispose()
   })
 

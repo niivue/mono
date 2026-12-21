@@ -344,8 +344,11 @@ describe('resolveSlidePlaneTiles', () => {
       tileBytes: 128 * 1024 * 1024,
       rawPoolBytes: 32 * 1024 * 1024,
     }).tiles
-    const wanted = (slide as unknown as { _wanted: Map<string, number> })
-      ._wanted
+    const owners = (
+      slide as unknown as { _owners: Set<{ keys: Map<string, unknown> }> }
+    )._owners
+    const wanted = () =>
+      new Set([...owners].flatMap((o) => [...o.keys.keys()])).size
     const state = planeState(slide)
     let max = 0
     for (let i = 0; i < 1000; i++) {
@@ -355,11 +358,11 @@ describe('resolveSlidePlaneTiles', () => {
       mvp[12] = -s * (-0.9 + (1.8 * i) / 999)
       mvp[13] = -s * 0.9 * Math.sin(i / 50)
       resolveFrame(state, mvp, 1024, 1024)
-      max = Math.max(max, wanted.size)
+      max = Math.max(max, wanted())
       if (i % 25 === 0) await new Promise((r) => setTimeout(r, 0))
     }
     releaseSlidePlane(state)
-    expect(wanted.size).toBe(0)
+    expect(wanted()).toBe(0)
     await waitFor(() => slide.pendingCount === 0) // aborts land as loads settle
     slide.dispose()
     return { max, cap }
@@ -383,7 +386,7 @@ describe('resolveSlidePlaneTiles', () => {
   })
 
   // R4: coverage fits in what the targets leave of planeCapacity.
-  test('R4: 1000 3D-only pan frames keep _wanted within tileCapacity', async () => {
+  test('R4: 1000 3D-only pan frames want at most tileCapacity tiles', async () => {
     const { max, cap } = await panFrames()
     expect(max).toBeLessThanOrEqual(cap)
   })

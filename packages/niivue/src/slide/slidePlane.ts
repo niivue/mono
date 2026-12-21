@@ -1,7 +1,6 @@
 import type {
   NVSlide,
   NVSlideLevelManifest,
-  NVSlidePlacedPiece,
   NVSlideRequestOwner,
   NVSlideTileManifest,
   NVSlideVisibleTile,
@@ -60,7 +59,7 @@ export function applyPixelToWorld(
 /**
  * A plane quad's 4 vertices, interleaved [pos.xyz, uv.xy] in TRIANGLE_STRIP
  * order TL, TR, BL, BR; UV origin top-left. `uv` is the interior span
- * [u0, v0, u1, v1] (a crop, see cropUv), mapped into the interior of a
+ * [u0, v0, u1, v1] (a crop, see writeTileUv), mapped into the interior of a
  * `gutter`-sized tile texture when given.
  */
 export function cornerQuad(
@@ -152,11 +151,8 @@ export interface SlidePlaneState {
   annotation?: SlidePlaneAnnotation | null
   /** Per-level plane tiles built so far, by tile slot; set by the resolver. */
   tilesByLevel?: WeakMap<NVSlideLevelManifest, Map<number, SlidePlaneTile>>
-  /** Per placed level, the quad of each piece; set by the resolver. */
-  placedByLevel?: WeakMap<
-    NVSlideLevelManifest,
-    Map<NVSlidePlacedPiece, SlidePlaneTile>
-  >
+  /** Per placed level, its quads by piece index; set by the resolver. */
+  placedByLevel?: WeakMap<NVSlideLevelManifest, SlidePlaneTile[]>
   /** The auto level last chosen (LOD hysteresis). */
   lodLevel?: NVSlideLevelManifest
   /** Last frame's draw list, returned again while unchanged. */
@@ -248,6 +244,20 @@ function slideScreenAffine(
   return { ox: o[0], oy: o[1], e1x, e1y, e2x, e2y, det, width, height }
 }
 
+// Unit slide coords of projected point x, y.
+function invertAffine(
+  aff: NonNullable<ReturnType<typeof slideScreenAffine>>,
+  x: number,
+  y: number,
+): [number, number] {
+  const rx = x - aff.ox
+  const ry = y - aff.oy
+  return [
+    (rx * aff.e2y - aff.e2x * ry) / aff.det,
+    (aff.e1x * ry - rx * aff.e1y) / aff.det,
+  ]
+}
+
 /**
  * Map a canvas device pixel to slide base-pixel (u, v), or null if the ray
  * misses the slide. The 3D render is orthographic and the plane affine in slide
@@ -268,10 +278,7 @@ export function pickSlidePixel(
   if (!frame) return null
   const aff = slideScreenAffine(state, (p) => projectToCanvas(frame, p))
   if (!aff) return null
-  const rx = canvasX - aff.ox
-  const ry = canvasY - aff.oy
-  const a = (rx * aff.e2y - aff.e2x * ry) / aff.det
-  const b = (aff.e1x * ry - rx * aff.e1y) / aff.det
+  const [a, b] = invertAffine(aff, canvasX, canvasY)
   if (a < 0 || a > 1 || b < 0 || b > 1) return null
   return { x: a * aff.width, y: b * aff.height }
 }
@@ -337,10 +344,7 @@ function viewRectInSlide(
     [-margin, h + margin],
     [w + margin, h + margin],
   ] as const) {
-    const rx = sx - aff.ox
-    const ry = sy - aff.oy
-    const a = (rx * aff.e2y - aff.e2x * ry) / aff.det
-    const b = (aff.e1x * ry - rx * aff.e1y) / aff.det
+    const [a, b] = invertAffine(aff, sx, sy)
     a0 = Math.min(a0, a)
     a1 = Math.max(a1, a)
     b0 = Math.min(b0, b)
@@ -401,16 +405,11 @@ function planeTilesIn(
   const ix = slide.placementIndex(level)
   if (ix) {
     // Placed (SRC-20): one quad per piece in view, built once per level.
-    let all = state.placedByLevel?.get(level)
-    if (!all) {
-      const tiles = placedPlaneTiles(slide, ix, state.pixelToWorld)
-      all = new Map(
-        ix.placement.pieces.map((p, i) => [p, tiles[i] as SlidePlaneTile]),
-      )
-      state.placedByLevel ??= new WeakMap()
-      state.placedByLevel.set(level, all)
-    }
-    const quads = all
+    state.placedByLevel ??= new WeakMap()
+    const quads =
+      state.placedByLevel.get(level) ??
+      placedPlaneTiles(slide, ix, state.pixelToWorld)
+    state.placedByLevel.set(level, quads)
     const [x0, y0, x1, y1] = rect
     visitPiecesInOrder(
       ix,
@@ -418,10 +417,7 @@ function planeTilesIn(
       y0 / ix.dsY,
       x1 / ix.dsX,
       y1 / ix.dsY,
-      (p) => {
-        const t = quads.get(p)
-        if (t) out.push(t)
-      },
+      (_p, i) => out.push(quads[i] as SlidePlaneTile),
     )
   }
   const { c0, r0, c1, r1 } = ix

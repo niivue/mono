@@ -103,13 +103,8 @@ export abstract class UrlTileSource implements SlideTileSource {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     this.host?.pushRangeEvent({ label, status: 'pending' })
-    let bytes: Uint8Array
-    try {
-      bytes = await this.readTile(level, tile, signal)
-    } catch (error) {
-      this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')
-      throw error
-    }
+    // If this throws, NVSlide marks the event failed or aborted.
+    const bytes = await this.readTile(level, tile, signal)
     this.host?.addWireBytes(bytes.byteLength)
     this.host?.updateRangeEvent(label, 'hit')
     if (!this.overlap) return bytes

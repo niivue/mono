@@ -1293,6 +1293,8 @@ export type InteractionConfig = {
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).
   isViewModeHotKeyEnabled: boolean
   isFrameHotKeyEnabled: boolean
+  // A, C, H/J/K/L and Ctrl+U/D (0.6 had them always on; opt-in here, #992).
+  isKeyboardShortcutEnabled: boolean
   // See NiiVue.isLegendToggleEnabled.
   isLegendToggleEnabled: boolean
   // Opt-in: when the 2D views are zoomed in (pan2Dxyzmm[3] > 1) and the
@@ -1559,7 +1561,7 @@ export type NiiVueOptions = {
   rulerLabelStyle?: RulerLabelStyle
   rulerFontSize?: number
   rulerUnits?: RulerUnits
-  /** Place the 4D graph on the right (default) or in the multiplanar render tile. */
+  /** Place the 4D or signal graph on the right (default) or in the multiplanar render tile. */
   graphPosition?: 'right' | 'multiplanar'
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean
@@ -1636,6 +1638,8 @@ export type NiiVueOptions = {
   isViewModeHotKeyEnabled?: boolean
   /** Step through 4D frames with the left and right arrows. Default false. */
   isFrameHotKeyEnabled?: boolean
+  /** Clip-plane (A, C) and crosshair or rotation (H/J/K/L, Ctrl+U/D) keys. Default false. */
+  isKeyboardShortcutEnabled?: boolean
   isPanFollowingCrosshair?: boolean
   /** Windowing drag gain. See InteractionConfig.windowingStep. */
   windowingStep?: [number, number]

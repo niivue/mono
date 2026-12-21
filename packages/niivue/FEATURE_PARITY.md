@@ -197,7 +197,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Clip plane color | ✅ | `clipPlaneColor` property |
 | Clip plane cutaway | ✅ | `isClipPlaneCutaway` property |
 | `setClipPlane` / `setClipPlanes` (up to 6) | ✅ | `setClipPlane`, `setClipPlanes`, `setClipPlaneDepthAziElev` |
-| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable) |
+| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable). The keys, and H/J/K/L and Ctrl+U/D, need `isKeyboardShortcutEnabled` (off by default; 0.x was on) |
 
 ## 14. Drawing & Segmentation
 
@@ -527,7 +527,7 @@ at `examples/mrsi.html`. Ports algorithms from fsleyes-plugin-mrs (BSD-3) — se
 |---------|--------|-------|
 | Complex MRSI volume load | ✅ | `isMrsiVolume`/`prepareMrsiVolume` in `volume/mrsi.ts`: complex spatial 4-D NIfTI **with NIfTI-MRS ecode-44 metadata** retains raw FID + spectral metadata (`NVImage.complexFID`/`mrsMeta`) and shows a derived total-signal map (GPU never sees the complex buffer). The MRS-metadata gate prevents non-MRS complex 4-D volumes from being rewritten. Geometry is clamped to the bytes present (truncation-safe). The derived scalar overlay does NOT set `isImaginary` (the readout treats it as a plain scalar) |
 | Shared complex/ecode-44 decode | ✅ | `signal/mrs.ts` (`isComplexDatatype`/`decodeComplexFID`/`mrsFromHeaderExtensions`) used by both signal (SVS) and volume (MRSI) paths |
-| Crosshair-voxel spectrum | ✅ | `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
+| Crosshair-voxel spectrum | ✅ | A plain MRSI load attaches it (#992); `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
 | NVD persistence of MRSI | ⚠ partial | `followsCrosshair` signals serialize, but the volume's `complexFID` is NOT written to NVD (only the derived scalar `img`). On reload the crosshair spectrum is unavailable (graph drops it, no fake line) until the MRSI volume is re-added. Persisting the 18 MiB complex buffer is deferred by design |
 | Sampled-voxel marker | ✅ | `MrsScene.enableVoxelSnap`: crosshair snaps to the MRSI voxel-grid centre (`context.mrs.voxelCenterMm`) within the slab, marking the coarse cell being read; free over the surrounding anatomy |
 | FSL-MRS spectral transforms | ✅ | `halveFirstPoint`, `apodize` (exp line-broadening), `phaseCorrection` (0/1-order); off by default so the `svs.html` baseline is unchanged; parity-tested vs fsleyes |

@@ -773,6 +773,7 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   renderDragMode: 'match',
   isViewModeHotKeyEnabled: false,
   isFrameHotKeyEnabled: false,
+  isKeyboardShortcutEnabled: false,
   isPanFollowingCrosshair: false,
   isLegendToggleEnabled: false,
   windowingStep: [0.005, 0.005],

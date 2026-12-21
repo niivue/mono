@@ -22,14 +22,20 @@ describe('get_options and set_options', () => {
     const nv = new NiiVue()
     spyOn(nv, 'drawScene').mockImplementation(() => {})
     const { set_options } = settingHandlers(hostOf(nv as unknown as View))
-    expect([nv.graphPosition, nv.isFrameHotKeyEnabled]).toEqual([
-      'right',
-      false,
-    ])
-    const options = { graphPosition: 'multiplanar', isFrameHotKeyEnabled: true }
+    expect([
+      nv.graphPosition,
+      nv.isFrameHotKeyEnabled,
+      nv.isKeyboardShortcutEnabled,
+    ]).toEqual(['right', false, false])
+    const options = {
+      graphPosition: 'multiplanar',
+      isFrameHotKeyEnabled: true,
+      isKeyboardShortcutEnabled: true,
+    }
     expect(await set_options({ options })).toEqual({ options })
     expect(nv.graphPosition).toBe('multiplanar')
     expect(nv.isFrameHotKeyEnabled).toBe(true)
+    expect(nv.isKeyboardShortcutEnabled).toBe(true)
   })
 
   it('reads every setting the page has, described, when no names are given', () => {

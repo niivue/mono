@@ -228,6 +228,26 @@ describe('robustMinMax', () => {
     expect(robustMinMax(img)).toEqual(calMinMax(hdr, img))
   })
 
+  test('resolvesDataSqueezedIntoOneBinBySparseExtremes', () => {
+    // #992: one 9999 puts every other value in the first bin.
+    const img = Float32Array.from([
+      ...Array(49).fill(1),
+      ...Array(50).fill(2),
+      9999,
+    ])
+    const [lo, hi, mn, mx] = robustMinMax(img) as number[]
+    expect([mn, mx]).toEqual([1, 9999])
+    expect(lo).toBeCloseTo(1, 1)
+    expect(hi).toBeCloseTo(2, 1)
+    // A true tie still shows the full range, as before.
+    const tie = Float32Array.from([...Array(99).fill(1), 2])
+    expect(robustMinMax(tie)).toEqual([1, 2, 1, 2])
+    // Zeros do not shrink the tail: a masked map still drops a lone 9999.
+    const ramp = Array.from({ length: 98 }, (_, i) => i + 1)
+    const masked = Float32Array.from([...Array(151).fill(0), ...ramp, 9999])
+    expect((robustMinMax(masked) as number[])[1]).toBeLessThan(100)
+  })
+
   test('nullWithoutFiniteValues', () => {
     expect(robustMinMax(Float32Array.from([Number.NaN]))).toBeNull()
   })

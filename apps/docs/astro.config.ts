@@ -27,6 +27,7 @@ export default defineConfig({
     '/gallery/perf-min': `${base}gallery/perf-interaction/`,
     '/gallery/physio': `${base}gallery/physio-bold/`,
     '/gallery/tract-dsi': `${base}gallery/tract/`,
+    '/gallery/vox-gradopacity-explode': `${base}gallery/vox-gradopacity/`,
     '/gallery/vox-modulate-afni': `${base}gallery/vox-modulate/`,
     '/gallery/vox-tiled': `${base}gallery/demo-ext-tile-range/`,
   },

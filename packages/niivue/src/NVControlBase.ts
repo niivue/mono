@@ -681,7 +681,8 @@ export default class NiiVue extends EventTarget {
    * at its call and claims it once the file proves a volume, not a signal.
    * `scene` moves only on a whole-scene replace (document, destroy). */
   private _loadSeq = { volumes: 0, meshes: 0, scene: 0 }
-  private _volumeTickets = 0
+  /** @internal Read when an add is asked for, to pass to {@link _addVolume}. */
+  _volumeTickets = 0
 
   /** `scene`: a document (a pasted scene included) or destroy replaces all. */
   private _supersedeScene(
@@ -4297,16 +4298,25 @@ export default class NiiVue extends EventTarget {
   /** Add a volume. A volume load, document or destroy called after this, and
    * finished first, drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
-    return this._addVolume(volume, this._volumeTickets)
+    await this._addVolume(volume)
+    return this
   }
 
-  private async _addVolume(
+  /** @internal For slow work whose result is then added: call before it, and the
+   * returned check tells whether a newer load has superseded it, as addVolume's. */
+  _claimVolumeAdd(): () => boolean {
+    const ticket = this._volumeTickets
+    return () => this._loadSeq.volumes <= ticket
+  }
+
+  /** @internal addVolume, giving the image added, or null when it was dropped. */
+  async _addVolume(
     volume: ImageFromUrlOptions | NVImage,
-    ticket: number,
-  ): Promise<this> {
+    ticket = this._volumeTickets,
+  ): Promise<NVImage | null> {
     const prepared = await NVModel.prepareVolume(volume)
     // Dropped only by a replace called after this add.
-    if (this._loadSeq.volumes > ticket) return this
+    if (this._loadSeq.volumes > ticket) return null
     const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
@@ -4314,7 +4324,7 @@ export default class NiiVue extends EventTarget {
     if (pending && !pending.members.includes(added)) pending.members.push(added)
     this.emit('volumeLoaded', { volume: added })
     await this._updateGLChanged()
-    return this
+    return added
   }
 
   /** Replace the volumes. A newer volume load wins even if this one finishes

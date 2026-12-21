@@ -226,7 +226,9 @@ export function readHeader(raw: Uint8Array, filename = ''): NIFTI1 {
   // except for masks and flag maps whose values are not its codes.
   if (isLabel) {
     hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
-    if (!notColorLutCodes.test(filename)) hdr.intent_name = 'freesurfer'
+    // The base name only: a folder such as study_filled/ must not match.
+    const base = filename.replace(/^.*[\\/]/, '')
+    if (!notColorLutCodes.test(base)) hdr.intent_name = 'freesurfer'
   }
   return hdr
 }

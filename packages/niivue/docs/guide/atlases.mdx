@@ -59,7 +59,8 @@ A FreeSurfer segmentation (an MGH/MGZ file named `aseg.mgz`,
 header marks it as labels) instead gets `freesurfer`, FreeSurfer's own color table
 (`FreeSurferColorLUT.txt`) with its structure names, including the cortical
 codes past 255. The reader marks it by setting the header's `intent_name` to
-`freesurfer`, so a NIfTI file with that intent name gets the table too.
+`freesurfer`, so a NIfTI file with that intent name and the label intent
+code (`NIFTI_INTENT_LABEL`, 1002) gets the table too.
 
 The legend lists only the labels a volume holds, so a large table such as
 `freesurfer` (about 1800 entries) shows just the structures present.

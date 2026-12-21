@@ -123,9 +123,13 @@ describe('mgh reader (big-endian INT32)', () => {
 
 describe('mgh reader (label detection)', () => {
   test('marksLabelVolumesWithLabelIntent', async () => {
-    const byName = await read(gzipSync(mghInt32()), 'sub-01/aparc+aseg.mgz')
+    const byName = await read(
+      gzipSync(mghInt32()),
+      'study_filled/aparc+aseg.mgz',
+    )
     expect(byName.hdr.intent_code).toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
-    // FreeSurfer's table names the cortical IDs past 255, not Random colours.
+    // FreeSurfer's table names the cortical IDs past 255, not Random colours;
+    // a folder name that reads like a mask does not change that.
     const vol = NVModel.applyColormap({
       hdr: byName.hdr,
       globalMin: 0,

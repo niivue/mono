@@ -965,6 +965,7 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
         cc === 1 &&
         (await this.readOnPool(level, tile, c0, c1, read))
       if (pooled) {
+        read.throwIfAborted()
         this.host?.updateRangeEvent(label, 'hit')
         return pooled
       }

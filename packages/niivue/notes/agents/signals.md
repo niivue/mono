@@ -398,22 +398,22 @@ Audit-hardened invariants (keep these true):
   derived scalar `img`); a reloaded crosshair spectrum is unavailable until the
   MRSI volume is re-added. Persisting the ~18 MiB buffer is deferred by design.
 - **Mask is modulated, not baked.** `MrsScene.setMaskEnabled` calls
-  `setModulationImage(mrsiId, maskId, 1)` (alpha) — the mask is loaded as a
+  `setModulationImage(<MRSI id>, <mask id>, 1)` (alpha) — the mask is loaded as a
   hidden volume (`opacity 0`, `calMin/calMax 0..1`) and consumed as the
   modulator; the core scalar-overlay modulation path (see Volume modulation
   above) makes out-of-mask voxels transparent in the GPU prepass. No more
   sentinel bake, buffer-swap, or `unmaskedMap`/`maskRAS` shadow copies.
 - **Mask also applies to generated maps.** `setMaskEnabled` modulates the MRSI
-  overlay AND every `makeMap` overlay (tracked in `mapIds`); a new `makeMap` while
+  overlay AND every `makeMap` overlay (tracked in `maps`); a new `makeMap` while
   the mask is on inherits it. `sameGrid` is a dims heuristic and an **extension
   policy** (warn + skip on mismatch), NOT a core-modulation limit — core samples
   the modulator through the transform matrix and tolerates any co-registered grid.
 - **`MrsScene` lifecycle.** `load()` is idempotent: it removes this scene's prior
-  crosshair signal (via `removeSceneSignal`, which is scoped by
-  `attachedToId === mrsiId && followsCrosshair` — NOT the first global
-  `followsCrosshair` signal) and resets `mrsiId`/`maskId`/`maskEnabled`/`mapIds`
-  before reloading. The `mrs` getter returns null (no global fallback) when
-  `mrsiId` is null. `dispose()` removes the scene signal + detaches the snap
+  crosshair signal (via `removeSceneSignal`) and resets its bindings before
+  reloading. The scene holds its MRSI, mask, maps and signal as objects, not
+  ids, because a newer scene in the viewer can reuse an id. A `load` or
+  `makeMap` still reading yields to a later `load`, `dispose` or new scene. The
+  `mrs` getter returns null (no global fallback) when `mrsiId` is null. `dispose()` removes the scene signal + detaches the snap
   listener. KNOWN GAP: the scene's volumes (MRSI grid, hidden mask, generated
   maps) are NOT removed on reload-without-anatomy or dispose — the controller
   exposes no single-volume removal to extensions (only `removeAllVolumes`); the
@@ -422,7 +422,7 @@ Audit-hardened invariants (keep these true):
 
 Deferred MRSI follow-ups: (1) `MrsScene.load()` is non-transactional — a throw after a
 volume is added orphans it (same root cause as the per-volume-removal gap above);
-(2) `setMaskEnabled`/`makeMap` fan `setModulationImage` over `[mrsiId, ...mapIds]`
+(2) `setMaskEnabled`/`makeMap` fan `setModulationImage` over the MRSI and maps
 with `Promise.all`, so a mid-fan rejection can leave some overlays modulated while
 `maskEnabled` rolls back (fix: sequential apply with inverse-rollback);
 (3) `integratePpmBandMap` runs a synchronous per-voxel FFT — fine for the demo

@@ -2321,7 +2321,7 @@ describe('add_overlay', () => {
       await add(volume)
     })
     const handlers = coreHandlers(host(view))
-    await handlers.load_volume({ url: 'http://h/t1.nii.gz' })
+    await handlers.load_volume({ url: 'http://h/t1.nii.gz', colormap: 'gray' })
     await expect(
       handlers.add_overlay({ url: 'http://h/missing.nii.gz' }),
     ).rejects.toThrow(/could not be loaded: 404/)

@@ -465,7 +465,16 @@ export class NvSceneController {
   }
 
   async loadVolume(index: number, opts: ImageFromUrlOptions): Promise<NVImage> {
-    const viewer = this.viewers[index]
+    return this.loadVolumeInto(this.viewers[index], index, opts)
+  }
+
+  /** loadVolume into the viewer that was at `index` when `ticket` was taken. */
+  private async loadVolumeInto(
+    viewer: ViewerSlot | undefined,
+    index: number,
+    opts: ImageFromUrlOptions,
+    ticket = viewer?.niivue._volumeTickets,
+  ): Promise<NVImage> {
     if (!viewer) throw new Error(`No viewer at index ${index}`)
 
     this.incrementLoading(viewer.id)
@@ -475,10 +484,9 @@ export class NvSceneController {
           `Viewer at index ${index} was removed before it was ready`,
         )
       }
-      await viewer.niivue.addVolume(opts)
-      const vols = viewer.niivue.volumes
-      const image = vols[vols.length - 1]
-      if (!image) throw new Error('Volume was not added')
+      const image = await viewer.niivue._addVolume(opts, ticket)
+      if (!image || !viewer.niivue.volumes.includes(image))
+        throw new Error('Volume was not added: a newer load superseded it')
       // The viewer may have moved or been removed while the volume loaded.
       const currentIndex = this.viewers.indexOf(viewer)
       if (currentIndex >= 0) this.emit('volumeAdded', currentIndex, opts, image)
@@ -487,10 +495,10 @@ export class NvSceneController {
       }
       return image
     } catch (err) {
-      // Once removed, index may name another viewer.
+      // A removed viewer reports nothing.
       if (this.viewersById.get(viewer.id) === viewer) {
         this.addError(viewer.id, err)
-        this.emit('error', index, err)
+        this.emit('error', this.viewers.indexOf(viewer), err)
       }
       throw err
     } finally {
@@ -503,8 +511,12 @@ export class NvSceneController {
     opts: ImageFromUrlOptions[],
   ): Promise<NVImage[]> {
     const results: NVImage[] = []
+    // One viewer and ticket for all: removing a viewer shifts the indices, and
+    // a load called meanwhile drops the rest.
+    const viewer = this.viewers[index]
+    const ticket = viewer?.niivue._volumeTickets
     for (const o of opts) {
-      results.push(await this.loadVolume(index, o))
+      results.push(await this.loadVolumeInto(viewer, index, o, ticket))
     }
     return results
   }

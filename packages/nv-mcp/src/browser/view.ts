@@ -543,6 +543,8 @@ export interface View {
   loadVolumes(volumes: VolumeToLoad[]): Promise<unknown>
   /** Adds one volume over those on show, keeping them: one to fetch, or one a transform made. */
   addVolume(volume: VolumeToLoad | TransformedVolume): Promise<unknown>
+  /** @internal Called before slow work whose result is then added; the check it gives is false once a newer load supersedes that. */
+  _claimVolumeAdd?(): () => boolean
   /** Fetches a volume without adding it, for `addVolume` to take later. */
   prepareVolume?(
     volume: VolumeToLoad,

@@ -100,7 +100,9 @@ export const CORE_SCHEMAS = {
     colormap: z
       .string()
       .optional()
-      .describe('A NiiVue colormap name; gray otherwise.'),
+      .describe(
+        "A NiiVue colormap name; otherwise gray, or a label volume's own table.",
+      ),
     mni: z
       .boolean()
       .optional()

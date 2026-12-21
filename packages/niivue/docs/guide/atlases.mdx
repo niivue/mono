@@ -54,6 +54,17 @@ least codes 0 to 255 and grows to every code the volume holds, in all of
 its 4D frames and when `updateVolumeData` or an edit brings higher codes, so
 a live segmentation keeps distinct colors.
 
+A FreeSurfer segmentation (an MGH/MGZ file named `aseg.mgz`,
+`aparc+aseg.mgz`, `wmparc.mgz`, `synthseg.mgz` and the like, or an MGH whose
+header marks it as labels) instead gets `freesurfer`, FreeSurfer's own color table
+(`FreeSurferColorLUT.txt`) with its structure names, including the cortical
+codes past 255. The reader marks it by setting the header's `intent_name` to
+`freesurfer`, so a NIfTI file with that intent name and the label intent
+code (`NIFTI_INTENT_LABEL`, 1002) gets the table too.
+
+The legend lists only the labels a volume holds, so a large table such as
+`freesurfer` (about 1800 entries) shows just the structures present.
+
 Label volumes are sampled with nearest-neighbor interpolation on 2D slices,
 so region borders stay sharp. A volume's `isNearestInterpolation` option
 overrides that choice.
@@ -112,8 +123,9 @@ nv.drawColormap = 'torso'
 await nv.loadDrawing('/volumes/torsoLabel.nii.gz')
 ```
 
-A drawing holds codes 0 to 255, so `drawColormap` accepts any label
-colormap whose codes fit and refuses the rest. See
+A drawing holds codes 0 to 255, so `drawColormap` takes a label colormap's
+entries with those codes: `freesurfer` draws its subcortical labels. A table
+with negative codes, or none from 1 to 255, is refused. See
 [Drawing and segmentation](/guide/drawing/) for editing the drawing.
 
 ## Probabilistic and mesh atlases

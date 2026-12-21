@@ -356,7 +356,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Voxel-based atlas labels | ✅ | A label `colormap` |
+| Voxel-based atlas labels | ✅ | A label `colormap`. FreeSurfer segmentations (aseg, aparc+aseg, wmparc, synthseg) default to the full `freesurfer` table with names; the legend lists labels present. Demo: `examples/freesurfer.clip.html` |
 | PAQD probabilistic atlas | ✅ | `volumePaqdUniforms` |
 | Allen mouse CCFv3 atlas (NRRD template + annotation) | ✅ | Example-level, not public API: `src/volume/ccf.ts` supplies the unstated micrometre unit and PIR axes, remaps sparse uint32 IDs to compact uint16 before display, and builds the ontology colormap (labels carry acronym, name, Allen ID). Demo `examples/allen.ccf.html`. Not the Vol-E JSON+PNG loader (section 31) |
 | Mesh-based atlases | ✅ | GIfTI, MZ3, FreeSurfer `.annot` and `.label` load as label layers (`colormapLabel`); a single `.label` with values loads as a statistical map |

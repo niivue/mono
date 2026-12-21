@@ -109,6 +109,7 @@ import {
   lodGammaExponent,
   lodOpacityScale,
   MESH_DEFAULTS,
+  NiiIntentCode,
   NUM_CLIP_PLANE,
   normalizeInset,
   normalizeRotation2D,
@@ -536,7 +537,7 @@ function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
 function assertDrawColormap(v: string): void {
   if (!NVCmaps.isDrawingColormap(v))
     throw new Error(
-      `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
+      `drawColormap: '${v}' is not a label colormap with IDs in 1..255`,
     )
 }
 
@@ -8100,6 +8101,14 @@ export default class NiiVue extends EventTarget {
       hdr.scl_inter = 0.0
       hdr.cal_max = 0
       hdr.cal_min = 0
+      // The header is the background's: a drawing over an aseg must not
+      // reload with FreeSurfer's names unless it was drawn with them, and
+      // one drawn with them over an intensity image needs the label intent.
+      hdr.intent_name = ''
+      if (this.drawColormap.toLowerCase() === 'freesurfer') {
+        hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+        hdr.intent_name = 'freesurfer'
+      }
       // Reorient drawing from RAS to native voxel order
       const nativeDrawing = reorientDrawingToNative(
         volume,
@@ -9848,7 +9857,7 @@ export default class NiiVue extends EventTarget {
     const drawCmap: unknown = this.model.draw.colormap
     if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
       log.warn(
-        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs 0..255; using the default`,
+        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs in 1..255; using the default`,
       )
       this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }

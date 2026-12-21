@@ -1817,8 +1817,9 @@ export type ImageFromUrlOptions = {
   /**
    * Colormap name. A continuous colormap maps calMin..calMax onto a ramp; a
    * label colormap (one with a `labels` array) colours each integer ID and
-   * ignores the display window. Default 'Gray', or the generated 'Random'
-   * label palette for a NIFTI_INTENT_LABEL volume.
+   * ignores the display window. Default 'Gray', or for a NIFTI_INTENT_LABEL
+   * volume 'freesurfer' (a FreeSurfer segmentation) or the generated 'Random'
+   * label palette.
    */
   colormap?: string
   /** Colormap for negative intensities */

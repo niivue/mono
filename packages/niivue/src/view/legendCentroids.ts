@@ -12,14 +12,17 @@ type Centroids = Record<string, Vec3>
  * ~60 ms to scan and most apps never click. Keyed weakly on the voxel or vertex
  * array, so a replaced array is neither reused nor kept alive.
  */
-const memo = new WeakMap<object, { deps: unknown[]; centroids: Centroids }>()
-function memoized(data: object, deps: unknown[], compute: () => Centroids) {
-  const hit = memo.get(data)
-  if (hit?.deps.every((d, i) => d === deps[i])) return hit.centroids
-  const centroids = compute()
-  memo.set(data, { deps, centroids })
-  return centroids
+export function memoizer<T>() {
+  const memo = new WeakMap<object, { deps: unknown[]; value: T }>()
+  return (data: object, deps: unknown[], compute: () => T): T => {
+    const hit = memo.get(data)
+    if (hit?.deps.every((d, i) => d === deps[i])) return hit.value
+    const value = compute()
+    memo.set(data, { deps, value })
+    return value
+  }
 }
+const memoized = memoizer<Centroids>()
 
 export function volumeLabelCentroid(
   volume: NVImage,

@@ -20,6 +20,9 @@
         id="dxSlider"
       />
       &nbsp;
+      <label for="segCheck" title="SynthSeg segmentation in FreeSurfer's colour table, with structure names">Segmentation</label>
+      <input type="checkbox" id="segCheck" disabled/>
+      &nbsp;
       <label for="radioCheck">Radiological</label>
       <input type="checkbox" id="radioCheck"/>
       &nbsp;
@@ -29,6 +32,7 @@
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
+    <footer id="location">&nbsp;</footer>
     <script type="module" src="freesurfer.clip.js"></script>
   </body>
 </html>

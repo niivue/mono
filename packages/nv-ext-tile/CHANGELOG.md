@@ -1,3 +1,22 @@
+## 1.0.0-rc.227 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** read JPEG-XL OME-Zarr chunks in browsers that decode them ([a033bb2ff](https://github.com/niivue/mono/commit/a033bb2ff))
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.226 (2026-12-21)
 
 ### Fixes

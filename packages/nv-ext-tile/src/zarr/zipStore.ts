@@ -29,6 +29,8 @@ interface Entry {
   isEncrypted: boolean
   /** Of the data, once its local header has been read. */
   data?: number
+  /** Where the next entry's local header, or the directory, starts. */
+  end: number
 }
 
 /** `length` bytes from `offset`; a negative `offset` reads the file's last `length` (or all of it). */
@@ -148,6 +150,7 @@ async function readDirectory(read: Read, name: string, signal?: AbortSignal) {
       crc: v.getUint32(p + 16, true),
       method: v.getUint16(p + 10, true),
       isEncrypted: (v.getUint16(p + 8, true) & 1) !== 0,
+      end: start,
     }
     // ZIP64 extra field: only the values that overflow, in this order.
     for (
@@ -173,6 +176,9 @@ async function readDirectory(read: Read, name: string, signal?: AbortSignal) {
   }
   // Such as a count past 65,535 without ZIP64: a lost entry would read as empty.
   if (p !== bytes) throw fail('damaged ZIP directory')
+  const byOffset = [...entries.values()].sort((a, b) => a.offset - b.offset)
+  for (let i = 1; i < byOffset.length; i++)
+    (byOffset[i - 1] as Entry).end = (byOffset[i] as Entry).offset
   // The folders with Zarr metadata. The store's holds the others: RFC-9's
   // root, else the one a zipped folder adds.
   const folders = [...entries.keys()].flatMap(
@@ -268,8 +274,11 @@ export function zipStore(
     const h = view(header)
     if (header.length < 30 || h.getUint32(0, true) !== 0x04034b50)
       throw new Error(`${name}: damaged ZIP entry`)
-    e.data = e.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true)
-    return e.data
+    const data = e.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true)
+    // A local extra field that grew would shift ranges into the next entry.
+    if (data + e.packed > e.end) throw new Error(`${name}: damaged ZIP entry`)
+    e.data = data
+    return data
   }
   const exact = async (
     offset: number,

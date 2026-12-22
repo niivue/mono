@@ -247,6 +247,17 @@ test('an archive that cannot be read says why', async () => {
   await expect(
     zipStore(new Blob([flipped as BlobPart])).get('/0/0.0.0'),
   ).rejects.toThrow('damaged')
+  // A range is not CRC-checked: a local header claiming one more extra byte
+  // would shift it into the next entry.
+  const shifted = bytes.slice()
+  const at = Buffer.from(shifted.buffer).indexOf('0/0.0.0') - 2
+  shifted[at] += 1
+  await expect(
+    zipStore(new Blob([shifted as BlobPart])).getRange('/0/0.0.0', {
+      offset: 0,
+      length: 8,
+    }),
+  ).rejects.toThrow('damaged')
   const whole = zipStore('https://x.test/a.ozx', async (_u, init) =>
     init?.method === 'HEAD'
       ? new Response(null, { headers: { 'Content-Length': '9999' } })

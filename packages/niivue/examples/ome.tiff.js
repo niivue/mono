@@ -9,6 +9,7 @@ import NiiVue, {
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
 import {
@@ -35,6 +36,9 @@ const secondaryDrag = document.getElementById('secondaryDrag')
 const clipCheck = document.getElementById('clipCheck')
 const nearestCheck = document.getElementById('nearestCheck')
 const blendSelect = document.getElementById('blend')
+const timeLabel = document.getElementById('timeLabel')
+const timeInput = document.getElementById('time')
+const timeValue = document.getElementById('timeValue')
 const channelList = document.getElementById('channelList')
 const statusLine = document.getElementById('status')
 
@@ -63,6 +67,13 @@ const SAMPLES = [
     credit:
       'Cell Painting in 3D spheroids, BioImage Archive S-BIAD2254 (CC BY 4.0)',
     note: 'Bio-Formats output: big-endian, 16-bit, micrometre units and a channel colour.',
+  },
+  {
+    label: 'Icy Cell bleach, 229 time points, 512 x 512 (53 MB)',
+    url: 'https://data.niivue.com/icy-samples/cell-bleach.zip',
+    credit:
+      'Stephane Dallongeville, Institut Pasteur: Icy "Cell bleach" sample, zenodo.org/records/4705064 (CC BY 4.0)',
+    note: 'One slice through time: drag Time to watch the nucleus fade and move. Each time point is decoded when shown.',
   },
   // Copies of ImageJ's and Fiji's File > Open Samples (imagej.net/ij/images,
   // samples.fiji.sc).
@@ -200,6 +211,30 @@ async function phantomBuffer() {
     compression: 'deflate',
   })
   return bytes.buffer
+}
+
+// --- Time ------------------------------------------------------------------------
+
+// All channels step together; a newer step supersedes one still decoding.
+timeInput.oninput = () => {
+  timeValue.textContent = timeInput.value
+  const id = nv1.volumes[0]?.id
+  if (id)
+    nv1.setFrame4D(id, timeInput.valueAsNumber).catch((err) => {
+      showTime(shownTime())
+      fail('Could not show the time point', err)
+    })
+}
+const shownTime = () => nv1.volumes[0]?.frameSource?.frame ?? 0
+function showTime(t) {
+  timeInput.value = timeValue.textContent = String(t)
+}
+nv1.addEventListener('frameChange', (e) => showTime(e.detail.frame))
+function showTimes() {
+  const count = tiffTimepointCount(source)
+  timeLabel.hidden = count < 2
+  timeInput.max = String(count - 1)
+  showTime(shownTime())
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -340,6 +375,7 @@ async function open(label, readBuffer, credit, file = null) {
         sourceCredit = credit
         sourceSummary = describeSource(source)
         showChannels()
+        showTimes()
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -462,13 +498,21 @@ async function loadSelected(opened = null) {
   try {
     const volumes =
       opened?.volumes ??
-      (channels.length ? await tiffVolumesFrom(loading, { channels }) : [])
+      (channels.length
+        ? await tiffVolumesFrom(loading, {
+            channels,
+            timepoint: timeInput.valueAsNumber,
+          })
+        : [])
     const swapped = await swapScene(mine, async () => {
       await nv1.loadVolumes(volumes)
       opened?.commit()
       // A file opened meanwhile has its own rows: these channels are not theirs.
       shownChannels = loading === source ? channels : []
       showLoaded(shownChannels)
+      // The slider moved while these channels decoded.
+      if (!opened && shownTime() !== timeInput.valueAsNumber)
+        timeInput.oninput()
       return true
     })
     if (!swapped || mine !== generation || volumes.length === 0) return swapped

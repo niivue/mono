@@ -130,7 +130,8 @@ await nv.loadVolumes(channels)
 ```
 
 `channels` defaults to (and `'all'` means) every channel, matching
-`loadOmeZarrVolumes`; `timepoint` defaults to 0. Out-of-range indices throw
+`loadOmeZarrVolumes`; `timepoint` defaults to 0, and `setFrame4D` shows the
+others, each decoded on demand (`frameSource`). Out-of-range indices throw
 before any decode. nv-mcp's `load_tiff` tool drives this.
 
 The file is fetched and its directories parsed once; each channel then decodes

@@ -25,7 +25,7 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 | Format | Reads | Refuses |
 | --- | --- | --- |
 | ND2 | every version, uncompressed, zlib or JPEG 2000 (before 2009), 8-bit color | lossy compression, custom loops |
-| CZI | uncompressed or Zstandard, scenes, 8-bit color | JPEG XR, mosaics, several views, angles or phases, files split in parts |
+| CZI | uncompressed, Zstandard or JPEG XR, scenes, 8-bit color | mosaics (slides open with `@niivue/nv-ext-tile/open`), several views, angles or phases, files split in parts |
 | LIF, LOF | series, tiles, lambda scans (a channel per wavelength), any axis order | rotation and other axes, XLEF projects; FLIM data is not listed |
 | OIR | one file | lambda scans, recordings that go on in more files |
 
@@ -37,6 +37,12 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 - An ND2 recording stopped early offers the time points it holds whole. A CZI plane that was not recorded is blank.
 
 The layouts follow [nd2](https://github.com/tlambert03/nd2) (BSD-3-Clause, Talley Lambert) and [czifile](https://github.com/cgohlke/czifile), [liffile](https://github.com/cgohlke/liffile), [oirfile](https://github.com/cgohlke/oirfile) and [imagecodecs](https://github.com/cgohlke/imagecodecs) (BSD-3-Clause, Christoph Gohlke). [zstddec](https://github.com/donmccurdy/zstddec) unpacks Zstandard.
+
+## JPEG XR
+
+No browser decodes JPEG XR, so `src/jxrWasm.ts` holds [lamelle-jxr](https://crates.io/crates/lamelle-jxr) 0.1.0 (Rust, MIT OR Apache-2.0) as WebAssembly with SIMD: 205 KB, loaded when a file needs it and run in up to four workers, which stop after 10 idle seconds. Where a page's security policy blocks workers, it runs on the page's own thread. `jxr/build.sh` rebuilds it; the version is pinned in `jxr/Cargo.toml`. The licence is in `LICENSE.lamelle-jxr`.
+
+`@niivue/nv-ext-microscopy/czi` is the CZI reader `@niivue/nv-ext-tile` uses for slides. It is not a public API.
 
 ## Adding a format
 

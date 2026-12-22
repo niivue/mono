@@ -1,91 +1,19 @@
 import { expect, test } from 'bun:test'
 import { loadMicroscopyVolumes, openMicroscopy } from './index'
+import {
+  type Block,
+  czi as cziBytes,
+  JPEG_XR,
+  RAW,
+  ZSTD_HEADER,
+} from './testing/czi'
 
-const RAW = 0
-const JPEG_XR = 4
-const ZSTD_HEADER = 6
+const czi = (blocks: Block[]) => new Blob([cziBytes(blocks)])
 
-interface Block {
-  at: Record<string, number>
-  pixels: number[]
-  compression?: number
-  isPyramid?: boolean
-  stored?: number
-}
-
-/** 2 x 2 pixels of 16 bits per block. */
-function czi(blocks: Block[]): Blob {
-  const parts: Buffer[] = []
-  let at = 0
-  const segment = (id: string, data: Buffer) => {
-    const header = Buffer.alloc(32)
-    header.write(id)
-    header.writeBigInt64LE(BigInt(data.length), 16)
-    header.writeBigInt64LE(BigInt(data.length), 24)
-    parts.push(header, data)
-    at += 32 + data.length
-    return at - 32 - data.length
-  }
-  const head = Buffer.alloc(80)
-  segment('ZISRAWFILE', head)
-  const entries = blocks.map((block) => {
-    const { compression = RAW, stored = 2 } = block
-    const raw = Buffer.from(new Uint16Array(block.pixels).buffer)
-    const split = Buffer.from([
-      ...raw.filter((_, i) => i % 2 === 0),
-      ...raw.filter((_, i) => i % 2 === 1),
-    ])
-    const data =
-      compression === ZSTD_HEADER
-        ? Buffer.concat([Buffer.from([3, 1, 1]), Bun.zstdCompressSync(split)])
-        : raw
-    const dims = Object.entries({ X: 0, Y: 0, ...block.at })
-    const entry = Buffer.alloc(32 + 20 * dims.length)
-    entry.write('DV')
-    entry.writeInt32LE(1, 2) // Gray16
-    entry.writeBigInt64LE(BigInt(at), 6)
-    entry.writeInt32LE(compression, 18)
-    entry.writeUInt8(Number(block.isPyramid ?? false), 22)
-    entry.writeInt32LE(dims.length, 28)
-    for (const [i, [name, start]] of dims.entries()) {
-      const from = 32 + 20 * i
-      const isPlane = name === 'X' || name === 'Y'
-      entry.write(name, from)
-      entry.writeInt32LE(start, from + 4)
-      entry.writeInt32LE(isPlane ? 2 : 1, from + 8)
-      entry.writeInt32LE(isPlane ? stored : 0, from + 16)
-    }
-    const sizes = Buffer.alloc(16)
-    const note = Buffer.from('<METADATA/>')
-    sizes.writeInt32LE(note.length, 0)
-    sizes.writeBigInt64LE(BigInt(data.length), 8)
-    const padded = Buffer.alloc(Math.max(240, entry.length))
-    entry.copy(padded)
-    segment('ZISRAWSUBBLOCK', Buffer.concat([sizes, padded, note, data]))
-    return entry
-  })
-  const count = Buffer.alloc(128)
-  count.writeInt32LE(entries.length)
-  head.writeBigInt64LE(
-    BigInt(segment('ZISRAWDIRECTORY', Buffer.concat([count, ...entries]))),
-    52,
-  )
-  const xml =
-    Buffer.from(`<?xml version="1.0"?><ImageDocument><Metadata><Information><Image><Dimensions>
-    <Channels><Channel Id="a" Name="Ch1"/><Channel Id="b" Name="Ch2"><Color>#FF00FF33</Color></Channel></Channels>
-    <S><Scenes><Scene Index="0" Name="A1"/><Scene Index="1" Name="B&amp;2"/></Scenes></S>
-    </Dimensions></Image></Information>
-    <Scaling><Items><Distance Id="X"><Value>1E-07</Value></Distance><Distance Id="Y"><Value>2E-07</Value></Distance></Items></Scaling>
-    <DisplaySetting><Channels><Channel Id="b" Name="GFP"/><Channel Id="a" Name="DAPI"><Color>#0000FF</Color></Channel></Channels></DisplaySetting>
-    </Metadata></ImageDocument>`)
-  const length = Buffer.alloc(256)
-  length.writeInt32LE(xml.length)
-  head.writeBigInt64LE(
-    BigInt(segment('ZISRAWMETADATA', Buffer.concat([length, xml]))),
-    60,
-  )
-  return new Blob([new Uint8Array(Buffer.concat(parts))])
-}
+// [[1000, 1001], [1256, 65535]], from imagecodecs.jpegxr_encode(level=100)
+const JXR = Uint8Array.fromBase64(
+  'SUm8ASAAAAAkw91vA07+S7GFPXd2jckLAAAAAAAAAAAIAAG8AQAQAAAACAAAAAK8BAABAAAAAAAAAIC8BAABAAAAAgAAAIG8BAABAAAAAgAAAIK8CwABAAAAAADAQoO8CwABAAAAAADAQsC8BAABAAAAhgAAAMG8BAABAAAAPQEAAAAAAABXTVBIT1RPABEBwAIAAQABAACAIAgAAARv/wABAAABAIWCq1eF48DC8ahBQlGF0MjC6DhBPUIJ6hhaTxhaSBBNSIJfCCXwgkjwSRgi5ubjXfTUrUXw3DgBhtAEiDJrsYbwPgw2DfRhkfMIM4Zhhtf1DDSZYIMq8RhmUUIMpwhBhcngzhogy8l4bqcvmG1jz0w1Xlu56MN1A/zDavK6YarXsx6N7MUx4bqcvmG1jz0w1Xl8x4b4gQgxPIIMzwRhvu1jDQokINFeIw0KJjDba9EGhRMQZx4QQZmIiDE83hmeDhjBro3szuvxrldGG6gf0YbV5WjDVa9uvRv7ndeGVgQw3wDxhfMIg1lWiDWVaMN9nEQaKphhrKtGGrawYbbAhBo+miC+YfDF/uGVf/Tx5XRv7u6/jeJdPFiS2TsNsA==',
+)
 
 test('scenes hold their own channels and slices, raw or Zstandard', async () => {
   const plane = (S: number, C: number, Z: number, value: number): Block => ({
@@ -102,7 +30,7 @@ test('scenes hold their own channels and slices, raw or Zstandard', async () => 
     plane(0, 0, 0, 4000),
     plane(0, 1, 0, 5000),
     { at: { S: 0, C: 0, Z: 0 }, pixels: [9, 9, 9, 9], isPyramid: true },
-    { at: { S: 0, C: 0, Z: 0 }, pixels: [9], stored: 1 },
+    { at: { S: 0, C: 0, Z: 0 }, pixels: [9], stored: [1, 1] },
   ])
   const images = await openMicroscopy(file)
   expect(images.map((i) => [i.name, ...i.dims])).toEqual([
@@ -144,11 +72,25 @@ test('channels keep their names, and are blank where they skip a time point', as
   expect([...(await second.read(0, [0]))[0]]).toEqual([0, 1, 0, 9])
 })
 
-test('mosaics and JPEG XR are refused', async () => {
+test('JPEG XR planes are decoded, and refused when damaged', async () => {
+  const at = { C: 0 }
+  const file = czi([
+    { at: { ...at, Z: 0 }, pixels: JXR, compression: JPEG_XR },
+    { at: { ...at, Z: 1 }, pixels: [1, 2, 3, 4], compression: JPEG_XR },
+  ])
+  const [image] = await openMicroscopy(file)
+  const [voxels] = await image.read(0, [0])
+  expect([...voxels]).toEqual([1000, 1001, 1256, 65535, 1, 2, 3, 4])
+  // As long as its pixels would be, but still JPEG XR.
+  const pixels = JXR.subarray(0, 8)
+  const [damaged] = await openMicroscopy(
+    czi([{ at, pixels, compression: JPEG_XR }]),
+  )
+  await expect(damaged.read(0, [0])).rejects.toThrow('damaged')
+})
+
+test('mosaics are refused', async () => {
   const pixels = [1, 2, 3, 4]
   const tiles = [0, 2].map((X) => ({ at: { X, M: X / 2, C: 0 }, pixels }))
   await expect(openMicroscopy(czi(tiles))).rejects.toThrow('mosaic')
-  await expect(
-    openMicroscopy(czi([{ at: { C: 0 }, pixels, compression: JPEG_XR }])),
-  ).rejects.toThrow('JPEG XR')
 })

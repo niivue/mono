@@ -23,7 +23,7 @@ export async function readFile(file: File, from: number, length: number) {
 /** Encoded tiles at an offset in local files: `files` by the tile's `fileUrl`. */
 export class FileTileSource implements SlideTileSource {
   private host: SlideSourceHost | null = null
-  private readonly closed = new AbortController()
+  protected readonly closed = new AbortController()
 
   constructor(
     readonly manifest: NVSlideManifest,

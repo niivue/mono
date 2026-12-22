@@ -52,6 +52,7 @@ export default defineConfig({
         '@niivue/niivue',
         '@niivue/dcm2niix',
         '@niivue/geotiff-rs',
+        /^@niivue\/nv-ext-microscopy(\/|$)/,
         /^@niivue\/zarrita-rs(\/|$)/,
       ],
     },

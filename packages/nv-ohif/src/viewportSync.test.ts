@@ -30,6 +30,7 @@ const pane = (id: string, uids: string[], tile?: object) => {
   }
   let pan: Float32Array = new Float32Array([0, 0, 0, 1])
   const p = {
+    emit,
     targets: [] as unknown[],
     volumes,
     view: tile && { screenSlices: [tile] },
@@ -79,6 +80,18 @@ test('panes sharing a camera or VOI group share the crosshair; others stay out',
   expect(vr.targets).toEqual([])
   leaveAx()
   expect(cor.targets).toEqual([])
+})
+
+test('a pane emptied of its volumes stops broadcasting', () => {
+  const [ax, cor] = [pane('ax', ['ct']), pane('cor', ['ct'])]
+  joinSyncGroups('ax', ax, [{ type: 'voi', id: 'mpr' }])
+  joinSyncGroups('cor', cor, [{ type: 'voi', id: 'mpr' }])
+  expect(ax.targets).toEqual([cor])
+  // As removeAllVolumes: the event follows the removal.
+  const [removed] = ax.volumes.splice(0)
+  ax.emit('volumeRemoved', { volume: removed, index: 0 })
+  expect(ax.targets).toEqual([])
+  expect(cor.targets).toEqual([ax])
 })
 
 test('Image Slice Sync links reconstructable panes without a shared group', () => {

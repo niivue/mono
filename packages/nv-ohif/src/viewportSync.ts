@@ -273,12 +273,18 @@ export function joinSyncGroups(
     )
       copyCamera(viewportId, nv)
   }
+  // An emptied pane (no display set, WSI, unsupported) stops broadcasting.
+  const onVolumeRemoved = () => {
+    if (nv.volumes.length === 0) rewire()
+  }
   nv.addEventListener('volumeUpdated', onVolumeUpdated)
   nv.addEventListener('change', onChange)
+  nv.addEventListener('volumeRemoved', onVolumeRemoved)
   rewire()
   return () => {
     nv.removeEventListener('volumeUpdated', onVolumeUpdated)
     nv.removeEventListener('change', onChange)
+    nv.removeEventListener('volumeRemoved', onVolumeRemoved)
     if (members.get(viewportId)?.nv !== nv) return
     members.delete(viewportId)
     nv.broadcastTo()

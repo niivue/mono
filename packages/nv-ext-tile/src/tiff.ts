@@ -417,17 +417,22 @@ function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
   // Multi-file sets: a TiffData whose UUID is not this file's (the root
   // OME UUID) numbers IFDs of another file.
   const self = omeUuid(xml)
-  // One block per TiffData, to the next: only TiffData holds a UUID.
+  // One block per TiffData, to the next.
   const tiffData = rest
     .slice(0, end)
     .split(/(?=<(?:\w+:)?TiffData\b)/)
     .slice(1)
     .map((block) => {
-      const uuid = /<(?:\w+:)?UUID\b([^<>]*)>([^<]*)</.exec(block)
+      const start = /^[^>]*>/.exec(block)?.[0] ?? ''
+      // Its own UUID only: none after a self-closing tag or past its end tag.
+      const body = start.endsWith('/>')
+        ? start
+        : (block.split(/<\/(?:\w+:)?TiffData>/)[0] ?? '')
+      const uuid = /<(?:\w+:)?UUID\b([^<>]*)>([^<]*)</.exec(body)
       const id = uuid?.[2]?.trim() ?? ''
       const other = uuid && self && id !== self
       return {
-        ...attrs(/^[^>]*>/.exec(block)?.[0] ?? ''),
+        ...attrs(start),
         ...(other
           ? { elsewhere: attrs(uuid[1] ?? '').FileName ?? '', uuid: id }
           : {}),

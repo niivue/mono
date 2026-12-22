@@ -159,6 +159,11 @@ describe('parseOmeXml', () => {
     expect(parseOmeXml(`<OME><Image>${'<Pixels '.repeat(80000)}`)).toBeNull()
     // About 1 ms; a quadratic pattern takes seconds.
     expect(performance.now() - start).toBeLessThan(1000)
+    // Adjacent attributes still split; a name may not start with a digit.
+    const adjacent = parseOmeXml(
+      `<OME><Image><Pixels SizeX="1"SizeY='2' 9SizeZ="5">`,
+    )
+    expect([adjacent?.sizeY, adjacent?.sizeZ]).toEqual([2, 1])
   })
 })
 

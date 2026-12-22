@@ -39,10 +39,11 @@ export interface VendorPlacement {
 export function attrs(tag: string): Record<string, string> {
   return Object.fromEntries(
     Array.from(
-      // The lookbehind keeps a long run of name characters linear.
-      tag.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(["'])(.*?)\2/gs),
+      // Each match takes a whole run of name characters, valued or not, so a
+      // long run is scanned once (no lookbehind: Safari 16.4+).
+      tag.matchAll(/([\w:.-]+)(?:\s*=\s*(["'])(.*?)\2)?/gs),
       ([, k, , v]) => [k, v],
-    ),
+    ).filter(([, v]) => v !== undefined),
   ) as Record<string, string>
 }
 

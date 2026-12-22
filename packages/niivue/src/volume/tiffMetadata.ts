@@ -171,12 +171,14 @@ function normalizeUnit(unit: string | undefined): string {
 /** Split an element's attribute text into a map. */
 function parseAttributes(source: string): Record<string, string> {
   const attrs: Record<string, string> = {}
-  // The lookbehind keeps a long run of name characters linear.
-  const pattern =
-    /(?<![\w:.-])([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+  // Each match takes a whole run of name characters, valued or not, so a long
+  // run is scanned once (no lookbehind: a syntax error before Safari 16.4).
+  const pattern = /([\w:.-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g
   let match = pattern.exec(source)
   while (match !== null) {
-    attrs[match[1]] = decodeXmlEntities(match[2] ?? match[3])
+    const value = match[2] ?? match[3]
+    if (value !== undefined && /^[A-Za-z_]/.test(match[1]))
+      attrs[match[1]] = decodeXmlEntities(value)
     match = pattern.exec(source)
   }
   return attrs

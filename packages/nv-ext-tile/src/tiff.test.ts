@@ -1148,6 +1148,16 @@ describe('multi-channel OME-TIFF', () => {
       })
       expect(await planeIds(source, [0, 1])).toEqual([1000, 0])
       expect(read).toEqual(['http://test/set/a.tif?k'])
+      // A UUID after a self-closing TiffData is not its own.
+      const stray = await openSet({
+        'http://test/set/a.tif?k': set(
+          '<TiffData FirstC="0" IFD="1" PlaneCount="1"/><!-- <UUID FileName="b.tif">urn:b</UUID> -->' +
+            td(1, 0, 'a.tif', 'urn:uuid:self'),
+          [0, 1],
+        ),
+      })
+      expect(await planeIds(stray.source, [0, 1])).toEqual([1000, 0])
+      expect(stray.read).toEqual(['http://test/set/a.tif?k'])
     })
 
     test('reads each channel from the file beside this one that holds it', async () => {

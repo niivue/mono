@@ -47,7 +47,12 @@ export async function read(
     if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
       hdr.littleEndian = !isTrue
     if (key === 'CompressedData') isGz = isTrue
-    if (line.startsWith('TransformMatrix')) {
+    // MetaIO reads `Rotation` and `Orientation` as aliases of `TransformMatrix`.
+    if (
+      key === 'TransformMatrix' ||
+      key === 'Rotation' ||
+      key === 'Orientation'
+    ) {
       for (let d = 0; d < 9; d++) mat33[d] = parseFloat(items[d])
     }
     if (line.startsWith('Offset')) {

@@ -17,6 +17,10 @@ export default defineConfig({
   site,
   base,
   trailingSlash: 'always',
+  // `astro check` run beside a build fails if they share data-store.json.tmp.
+  ...(process.argv.includes('check') && {
+    cacheDir: './node_modules/.astro-check',
+  }),
   // Docusaurus pages whose content moved under /packages/.
   redirects: {
     '/guide/react': `${base}packages/nv-react/`,

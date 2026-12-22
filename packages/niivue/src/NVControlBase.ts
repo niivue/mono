@@ -952,8 +952,9 @@ export default class NiiVue extends EventTarget {
   private _syncDirty = false
   // What _sync last sent each target: a redraw for another reason (a cine
   // frame, a load) must not push stale values over a peer's newer move. Per
-  // target, so a receipt suppresses only the echo to its sender and a newly
-  // linked target still gets a full first sync.
+  // target, so a receipt suppresses only the echo to those that hold the value
+  // too (its sender and the sender's other targets) and a newly linked target
+  // still gets a full first sync.
   private _syncSent = new WeakMap<NiiVue, Partial<SyncedState>>()
   private _rafId: number | null = null
   // The transition animateTo is running, if any
@@ -8303,6 +8304,18 @@ export default class NiiVue extends EventTarget {
     this._syncSent = new WeakMap()
   }
 
+  /** Record that `peer` holds the fields of `state`, limited to those in `shared`. */
+  private _markSent(
+    peer: NiiVue,
+    state: Partial<SyncedState>,
+    shared: Partial<SyncedState>,
+  ): void {
+    const sent = { ...this._syncSent.get(peer) }
+    for (const k of ['view3d', 'crosshair', 'pan'] as const)
+      if (state[k] && shared[k]) sent[k] = state[k]
+    this._syncSent.set(peer, sent)
+  }
+
   private _sync(): void {
     if (!this._syncDirty || this._syncTargets.length === 0) return
     this._syncDirty = false
@@ -8315,6 +8328,11 @@ export default class NiiVue extends EventTarget {
     const { extentsMin: lo, extentsMax: hi } = this.model
     const crosshairTol =
       1e-6 * Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    const sentKeys: (keyof SyncedState)[] = []
+    if (opts['3d']) sentKeys.push('view3d')
+    if (opts['2d'] || opts.crosshair) sentKeys.push('crosshair')
+    if (opts['2d']) sentKeys.push('pan')
+    const holders = new Map<NiiVue, Partial<SyncedState>>([[this, now]])
     for (const target of this._syncTargets) {
       if (target === this) continue
       const sent = this._syncSent.get(target)
@@ -8329,13 +8347,6 @@ export default class NiiVue extends EventTarget {
           )
         )
       }
-      // Within tolerance the last sent crosshair stays, so a slow drag adds up.
-      this._syncSent.set(
-        target,
-        moved('crosshair')
-          ? now
-          : { ...now, crosshair: sent?.crosshair ?? now.crosshair },
-      )
       const dst = target.model.scene
       let changed = false
       let panSynced = false
@@ -8434,20 +8445,26 @@ export default class NiiVue extends EventTarget {
           changed = true
         }
       }
+      // What the target received is not its own move: it must not echo it
+      // back, converted through its own grid, over the move it came from.
+      // Only the fields these options send: another pending change of the
+      // target's own (a pan, with crosshair-only sync) still goes out.
+      const keys = sentKeys.filter(moved)
+      if (keys.length) {
+        const state = syncedState(target)
+        const got: Partial<SyncedState> = {}
+        for (const k of keys) got[k] = state[k]
+        // The others that received it hold it too. Unrecorded, the target's
+        // next redraw would send it over a newer move of theirs, and its own
+        // move back to what it last sent them would look like none. A field
+        // within tolerance stays as last sent, so a slow drag adds up.
+        for (const [peer, theirs] of holders) {
+          target._markSent(peer, got, theirs)
+          peer._markSent(target, theirs, got)
+        }
+        holders.set(target, got)
+      }
       if (changed) {
-        // What the target received is not its own move: it must not echo it
-        // back, converted through its own grid, over the move it came from.
-        // Only the fields these options send: another pending change of the
-        // target's own (a pan, with crosshair-only sync) still goes out.
-        const got = syncedState(target)
-        const back = { ...target._syncSent.get(this) }
-        const keys = [
-          opts['3d'] && 'view3d',
-          (opts['2d'] || opts.crosshair) && 'crosshair',
-          opts['2d'] && 'pan',
-        ] as const
-        for (const k of keys) if (k && moved(k)) back[k] = got[k]
-        target._syncSent.set(this, back)
         // Listeners (a 'slices' plan) re-plan on these, as the setters emit.
         if (panSynced)
           target.emit('change', {

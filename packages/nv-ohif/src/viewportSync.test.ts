@@ -1,13 +1,18 @@
 import { afterEach, expect, test } from 'bun:test'
-import type NiiVue from '@niivue/niivue'
-import { tileVisibleWindowMM } from '@niivue/niivue'
+import NiiVue, { tileVisibleWindowMM } from '@niivue/niivue'
 import {
   getNiivueEntry,
   type NiivueViewportEntry,
   registerNiivue,
   unregisterNiivue,
+  updateNiivueViewport,
 } from './niivueRegistry'
-import { joinSyncGroups, toggleSliceSync } from './viewportSync'
+import { nifti1 } from './testNifti'
+import {
+  joinSyncGroups,
+  placeCrosshairOnLoad,
+  toggleSliceSync,
+} from './viewportSync'
 
 // Panes stay registered otherwise and break suites that need an empty registry.
 const panes: string[] = []
@@ -193,4 +198,101 @@ test('preclinical-4d groups: camera per orientation, VOI per ct/pt/fusion', asyn
   await ptAx.setVolume(0, { calMin: 0, calMax: 5 })
   expect(ptSag.volumes[0]).toMatchObject({ calMin: 0, calMax: 5 })
   expect(fuAx.volumes[1]).toMatchObject({ calMin: 0, calMax: 1 })
+})
+
+test('the first loaded pane in layout order places the crosshair, whichever loads first', async () => {
+  let frames: FrameRequestCallback[] = []
+  const raf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (f) => frames.push(f)
+  const flush = () => {
+    const due = frames
+    frames = []
+    for (const f of due) f(0)
+    return due.length
+  }
+  const row = [0, 1, 2, 3].map((order) => {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const compareDocumentPosition = (other: { order: number }) =>
+      other.order > order ? 4 : 2
+    nv.canvas = {
+      order,
+      compareDocumentPosition,
+      DOCUMENT_POSITION_FOLLOWING: 4,
+    } as never
+    registerNiivue(`p${order}`, nv)
+    panes.push(`p${order}`)
+    // As in tmtv: the first two are linked only through the third.
+    // The fourth shares no group.
+    const ids = [['first-a'], ['first-b'], ['first-a', 'first-b'], ['first-c']][
+      order
+    ]
+    joinSyncGroups(
+      `p${order}`,
+      nv,
+      ids?.map((id) => ({ type: 'voi', id })),
+    )
+    return nv
+  }) as [NiiVue, NiiVue, NiiVue, NiiVue]
+  // Pane i shows 2i + 3 voxels a side, so each has its own centre.
+  const load = async (i: 0 | 1 | 2 | 3) => {
+    const n = 2 * i + 3
+    const id = `p${i}`
+    updateNiivueViewport(id, { crosshairPlaced: false })
+    const image = nifti1([n, n, n], new Uint8Array(n ** 3), {
+      pixdim: [1, 1, 1, 1],
+      slope: 1,
+      srow: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+    })
+    await placeCrosshairOnLoad(id, row[i], () =>
+      row[i].loadVolumes([{ url: new File([image], 'a.nii') }]),
+    )
+  }
+  const x = (i: 0 | 1 | 2 | 3) =>
+    Math.round((row[i].getCrosshairPos()[0] ?? 0) * 100) / 100
+  await load(1)
+  expect(x(1)).toBe(2) // nothing earlier has loaded: its own centre
+  row[1].setCrosshairPos([4, 4, 4])
+  await load(2)
+  expect(x(2)).toBe(4) // the earlier pane's, though the user moved it
+  await load(0)
+  expect(x(0)).toBe(1) // first in the layout: its own centre, despite the move
+  // Its peers have it before any frame, whose broadcast could be a peer's old one.
+  expect([x(1), x(2)]).toEqual([1, 1])
+  await load(1)
+  expect(x(1)).toBe(1) // the first pane's
+  // A pane that has yet to swap in its new series does not count.
+  updateNiivueViewport('p0', { crosshairPlaced: false })
+  await load(1)
+  expect(x(1)).toBe(2)
+  // A move reaches panes linked only through others too.
+  updateNiivueViewport('p0', { crosshairPlaced: true })
+  flush()
+  row[0].setCrosshairPos([0, 0, 0])
+  flush()
+  expect([x(1), x(2)]).toEqual([0, 0])
+  flush() // the peers' own frames
+  // A linked pane's load does not drop a move still to be sent.
+  row[1].setCrosshairPos([1, 1, 1])
+  await load(2)
+  flush()
+  expect([x(0), x(1), x(2)]).toEqual([1, 1, 1])
+  // A pane that joins and draws before it has a volume moves no other.
+  const late = new NiiVue({ backend: 'webgl2' })
+  registerNiivue('late', late)
+  panes.push('late')
+  joinSyncGroups('late', late, [{ type: 'voi', id: 'first-a' }])
+  late.backgroundColor = [0, 0, 0, 1]
+  expect(flush()).toBeGreaterThan(0)
+  expect(x(0)).toBe(1)
+  // Slice sync links a pane both ways though its display set follows its join.
+  updateNiivueViewport('p0', { displaySets: [{}] })
+  toggleSliceSync()
+  updateNiivueViewport('p3', { displaySets: [{}] })
+  await load(3)
+  flush()
+  row[0].setCrosshairPos([2, 2, 2])
+  flush()
+  toggleSliceSync()
+  expect(x(3)).toBe(2)
+  globalThis.requestAnimationFrame = raf
 })

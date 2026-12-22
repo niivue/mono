@@ -192,12 +192,17 @@ const kindOfFile = async (file: File) => {
   const head = new Uint8Array(await file.slice(0, 132).arrayBuffer())
   // Gzip says nothing of what it holds: its name does.
   const isGzip = head[0] === 0x1f && head[1] === 0x8b
-  return isGzip && FITS_NAME.test(file.name) ? 'fits' : kindOfBytes(head)
+  if (isGzip && FITS_NAME.test(file.name)) return 'fits'
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    const { isZarrZip } = await import('./zarr/zipStore')
+    if (await isZarrZip(file)) return 'zarr'
+  }
+  return kindOfBytes(head)
 }
 
 /**
  * What `input` is. A `precomputed://` URL is Precomputed. A URL is named by its path when it can be
- * (`/studies/{uid}/series/{uid}`, `.zarr` or a trailing `/`, `.dzi`, TIFF and FITS suffixes, a
+ * (`/studies/{uid}/series/{uid}`, `.zarr`, `.ozx`, `.zip` or a trailing `/`, `.dzi`, TIFF and FITS suffixes, a
  * cutout service's `fits-cutout` or `format=fits`), else by a 132-byte Range probe through
  * `options.fetch` (magic bytes, else JSON or XML); JSON, and
  * any `.json`, is read whole and named by its content. A file is read by its
@@ -237,7 +242,7 @@ async function sniff(
     /^fits$/i.test(searchParams.get('format') ?? '')
   )
     return { kind: 'fits' }
-  if (/\.zarr(\/|$)|\/$/i.test(path)) return { kind: 'zarr' }
+  if (/\.zarr(\/|$)|\/$|\.(ozx|zip)$/i.test(path)) return { kind: 'zarr' }
   if (/\.dzi$/i.test(path)) return { kind: 'dzi' }
   if (/\.json$/i.test(path)) return sniffJson(input, options)
   if (/\.(svs|tiff?|btf|bif|scn|avs|ndpi|qptiff|ome\.tiff?)$/i.test(path))
@@ -304,7 +309,7 @@ const fileName = (url: string) =>
 
 /**
  * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, FITS, a DICOMweb series or a hosted manifest),
- * or local files: TIFFs, FITS and DICOM-WSI files (a folder pick or drop), mixed.
+ * or local files: TIFFs, FITS, zipped OME-Zarr and DICOM-WSI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
  * `NVSlide.fromSource`. A DICOM folder or DICOMweb series lists each optical path and
  * focal plane; a folder's label, overview and thumbnail images are in `index`, never candidates.
@@ -361,12 +366,19 @@ export async function openSlide(
       options.signal?.throwIfAborted()
       continue
     }
+    if (kind === 'zarr') {
+      others.push({ c: zarrFileCandidate(file, options), rank })
+      continue
+    }
     if (kind === 'tiff' || kind === 'dicom-tiff')
       others.push({ c: tiffCandidate(file, files, options), rank })
     if (kind !== 'tiff') dicomAt.push(rank)
   }
   const note = kinds.includes('fits') ? { skipped } : {}
-  const otherKind = others.some((o) => o.c.kind !== 'fits') ? 'tiff' : 'fits'
+  const otherKind =
+    (['tiff', 'zarr'] as const).find((k) =>
+      others.some((o) => o.c.kind === k),
+    ) ?? 'fits'
   const dicom = dicomAt.map((i) => files[i] as File)
   if (!dicom.length)
     return { kind: otherKind, candidates: others.map((o) => o.c), ...note }
@@ -454,6 +466,32 @@ async function listFits(
     skipped: fits.skipped.map((s) => ({ ...s, label: `${name} ${s.label}` })),
   }
 }
+
+/** A zipped Zarr store on disk (`.ozx`). */
+const zarrFileCandidate = (
+  file: File,
+  options: OpenSlideOptions,
+): SlideCandidate => ({
+  kind: 'zarr',
+  label: file.name,
+  open: async (s) => {
+    const signal = anySignal(options.signal, s)
+    const [{ ZarrSlideSource }, { zipStore }] = await Promise.all([
+      import('./zarr/zarrSlideSource'),
+      import('./zarr/zipStore'),
+    ])
+    const source = await ZarrSlideSource.fromStore(zipStore(file), {
+      id: file.name,
+    })
+    if (signal?.aborted) source.dispose()
+    signal?.throwIfAborted()
+    const credit = cleanAttribution(options.attribution)
+    if (credit) source.manifest.attribution = credit
+    return described(source, filePath(file), 'zarr', {
+      local: true,
+    })
+  },
+})
 
 // Collections may nest, or name each other.
 const MAX_NESTING = 8

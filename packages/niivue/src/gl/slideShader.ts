@@ -1,6 +1,6 @@
 import {
   colorLutGlsl,
-  labelBlendGlsl,
+  fusedColorGlsl,
   rgbWindowGlsl,
 } from '@/slide/colorLutShader'
 
@@ -30,7 +30,7 @@ export const slideFragShader = (
 precision highp float;
 
 uniform sampler2D slideTexture;
-${labelBlendGlsl}
+${fusedColorGlsl}
 ${colorLutGlsl(lut)}
 ${rgbWindowGlsl(rgbWindow)}
 uniform float opacity;
@@ -53,17 +53,18 @@ void main(void) {
     // Nearest skips the gutter copies, yet an edge sample (uv at 0 or 1, or
     // past it under MSAA) would read the gutter: clamp to the edge texels.
     if (isNearest == 1) texel = clamp(texel, vec2(1.5), size - 1.5);
-    base = texture(slideTexture, texel / size);
-    base.rgb = blendLabel(base.rgb, texel, ivec2(size));
+    base = fusedColor(texture(slideTexture, texel / size), texel, ivec2(size));
     base.rgb = applyColorLut(applyRgbWindow(base.rgb));
   }
-  base.a *= opacity;
   if (showGrid == 1) {
     // Quad-local: a cropped or flipped tile's grid still runs along its edges.
     float edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
     float border = 1.0 - smoothstep(0.0, 0.018, edge);
-    base = mix(base, vec4(gridColor.rgb, max(base.a, gridColor.a)), border * gridColor.a);
+    // Over, in straight alpha, so a line keeps its colour across a hole.
+    float line = border * gridColor.a;
+    float a = line + base.a * (1.0 - line);
+    base = vec4(mix(base.rgb, gridColor.rgb, a > 0.0 ? line / a : 0.0), a);
   }
-  color = base;
+  color = vec4(base.rgb, base.a * opacity);
 }
 `

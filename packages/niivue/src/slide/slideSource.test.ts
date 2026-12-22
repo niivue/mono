@@ -226,14 +226,21 @@ describe('ManifestRangeSource transport', () => {
     expect(cancelled).toBe(true)
   })
 
-  test('a stated Content-Length over the cap is refused unread', async () => {
-    const { read } = source([
-      () =>
-        new Response('x', {
-          headers: { 'content-length': String(65 << 20) },
-        }),
-    ])
-    await expect(read()).rejects.toThrow('Reply over')
+  test('a 200 stating a length over the cap is cancelled, asked again once, then refused', async () => {
+    let cancelled = 0
+    const huge = () =>
+      new Response(new ReadableStream({ cancel: () => void cancelled++ }), {
+        headers: { 'content-length': String(65 << 20) },
+      })
+    const ok = source([huge, ranged(LEN)])
+    expect((await ok.read()).byteLength).toBe(LEN)
+    expect(ok.calls.map((c) => c.init?.cache)).toEqual([undefined, 'no-store'])
+    expect(ok.counts).toEqual({ wire: LEN, hits: 1, fallbacks: 0 })
+    expect(cancelled).toBe(1)
+    const never = source([huge, huge])
+    await expect(never.read()).rejects.toThrow('Reply over')
+    expect(never.calls.length).toBe(2)
+    expect(cancelled).toBe(3)
   })
 
   test('a whole file that ends before the range is refused', async () => {

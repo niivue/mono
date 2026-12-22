@@ -390,7 +390,8 @@ export async function readCapped(
  * Default source: a byte-range manifest (dicom-wsi-range-v1 / synthetic pyramid).
  * Each tile is one or more byte fragments addressed into a per-level file (or the
  * manifest `dataUrl`), fetched with an HTTP Range request (206). A server
- * without Range support gets a whole-file fallback, refused past 64 MiB.
+ * without Range support gets a whole-file fallback; one past 64 MiB is asked
+ * for once more, then refused.
  */
 export class ManifestRangeSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
@@ -499,6 +500,15 @@ export class ManifestRangeSource implements SlideTileSource {
           throw new Error(`HTTP ${response.status}`)
         }
         if (response.status !== 206) {
+          // A CDN can answer the first Range read of an uncached file with all
+          // of it, then honour the next: ask again when it is too big to keep.
+          if (
+            !attempt &&
+            Number(response.headers.get('content-length')) > MAX_WHOLE_FILE
+          ) {
+            await response.body?.cancel()
+            continue
+          }
           const whole = await readCapped(response, MAX_WHOLE_FILE, abort)
           host.addWireBytes(whole.byteLength)
           if (whole.byteLength <= end)

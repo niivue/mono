@@ -1347,6 +1347,37 @@ describe('NvSceneController', () => {
       expect(added).toEqual([0])
     })
 
+    test('volume changes report the current index, or nothing once the viewer is removed', async () => {
+      controller.setLayout('1x2')
+      const seen: [string, number][] = []
+      controller.on('opacityChanged', (i) => seen.push(['opacity', i]))
+      controller.on('volumeRemoved', (i) => seen.push(['removed', i]))
+      for (const nv of mockInstances) nv.volumes.push({ url: 'a.nii' })
+      const pending = [0, 1].flatMap((i) => [
+        controller.setOpacity(i, 0, 0.5),
+        controller.removeVolume(i, 'a.nii'),
+      ])
+      controller.removeViewer(0)
+      await Promise.all(pending)
+
+      expect(seen.sort()).toEqual([
+        ['opacity', 0],
+        ['removed', 0],
+      ])
+    })
+
+    test('a listener that removes a viewer shifts the index of the next change', async () => {
+      controller.setLayout('1x2')
+      const seen: number[] = []
+      controller.on('opacityChanged', (i) => {
+        seen.push(i)
+        if (seen.length === 1) controller.removeViewer(0)
+      })
+      for (const nv of mockInstances) nv.volumes.push({ url: 'a.nii' })
+      await Promise.all([0, 1].map((i) => controller.setOpacity(i, 0, 0.5)))
+      expect(seen).toEqual([0, 0])
+    })
+
     test('removeViewer while broadcasting notifies once', () => {
       controller.setLayout('1x2')
       controller.setBroadcasting(true)

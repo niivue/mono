@@ -1,6 +1,7 @@
 import {
   colorLutWgsl,
-  labelBlendWgsl,
+  fusedColorWgsl,
+  fusedMode,
   rgbWindowWgsl,
 } from '@/slide/colorLutShader'
 import type { NVSlide, NVSlideCachedTile } from '@/slide/NVSlide'
@@ -34,13 +35,11 @@ import { TileGutterGPU, type TileTextureGPU } from './tileGutter'
  * The plane shader, with or without the slide's colour table (bind group 2)
  * and RGB window (bitmap tiles only: a fused tile was windowed); the
  * `nearest` pipelines sample nearest with the 2D shaders' edge clamp, the
- * `labelBlend` ones add a mixed tile's label texture.
+ * `fused` ones draw a fused tile (fusedColor), with its label texture if any.
  */
 const shaderCode = (lut: boolean, rgbWindow: boolean): string => /* wgsl */ `
 override nearest = false;
-// A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-// nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-override labelBlend = 0u;
+override fused = 0u; // fusedColor's mode
 struct U {
   mvp: mat4x4f,
   rgbScale: vec4f,
@@ -53,7 +52,7 @@ struct U {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
-${labelBlendWgsl}
+${fusedColorWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -78,8 +77,8 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
     c = textureSample(tileTex, samp, in.uv);
   }
   let iSize = vec2i(textureDimensions(tileTex));
-  let rgb = blendLabel(c.rgb, in.uv * vec2f(iSize), iSize, labelBlend);
-  return vec4f(applyColorLut(applyRgbWindow(rgb)), c.a);
+  c = fusedColor(c, in.uv * vec2f(iSize), iSize, fused);
+  return vec4f(applyColorLut(applyRgbWindow(c.rgb)), c.a);
 }
 `
 
@@ -110,7 +109,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
   TileGutterGPU,
   TileFuserGPU
 > {
-  // By lut, RGB window, nearest and labelBlend, made on first use; the plain variant
+  // By lut, RGB window, nearest and fused, made on first use; the plain variant
   // serves identity tables, the absent colour and annotations.
   private readonly _pipelines = new Map<number, GPURenderPipeline>()
   private _pipelineFor:
@@ -118,7 +117,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
         lut: boolean,
         rgbWindow: boolean,
         nearest: boolean,
-        labelBlend: number,
+        fused: number,
       ) => GPURenderPipeline)
     | null = null
   private _uniformBGL: GPUBindGroupLayout | null = null
@@ -175,7 +174,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
     })
     const lutLayout = colorLutLayout(device)
     this._luts = new ColorLutTexturesGPU(device, lutLayout, this._sampler)
-    this._pipelineFor = (lut, rgbWindow, nearest, labelBlend) => {
+    this._pipelineFor = (lut, rgbWindow, nearest, fused) => {
       const desc = alphaPipelineDesc(device, {
         module: device.createShaderModule({
           code: shaderCode(lut, rgbWindow),
@@ -205,7 +204,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
         ],
       })
       if (desc.fragment)
-        desc.fragment.constants = { nearest: nearest ? 1 : 0, labelBlend }
+        desc.fragment.constants = { nearest: nearest ? 1 : 0, fused }
       return device.createRenderPipeline(desc)
     }
     this.isReady = true
@@ -214,14 +213,13 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
   private _pipeline(
     lut: boolean,
     nearest: boolean,
-    labelBlend: number,
+    fused: number,
     rgbWindow = false,
   ): GPURenderPipeline | null {
-    const key =
-      (rgbWindow ? 12 : 0) + (lut ? 6 : 0) + (nearest ? 3 : 0) + labelBlend
+    const key = (rgbWindow ? 16 : 0) + (lut ? 8 : 0) + (nearest ? 4 : 0) + fused
     let pipeline = this._pipelines.get(key)
     if (!pipeline && this._pipelineFor) {
-      pipeline = this._pipelineFor(lut, rgbWindow, nearest, labelBlend)
+      pipeline = this._pipelineFor(lut, rgbWindow, nearest, fused)
       this._pipelines.set(key, pipeline)
     }
     return pipeline ?? null
@@ -453,7 +451,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
         64,
         rgbWindow as Float32Array<ArrayBuffer>,
       )
-    const sum = slide.channelBlend === 'additive' ? 2 : 1
+    const additive = slide.channelBlend === 'additive'
     let current: GPURenderPipeline | null = null
     for (let i = 0; i < tiles.length; i++) {
       const tex = drawn[i]
@@ -470,7 +468,7 @@ export class SlidePlaneRendererGPU extends SlidePlaneBase<
       const pipeline = this._pipeline(
         lut,
         this.isNearestInterpolation || tex.nearest === true,
-        tex.labels ? sum : 0,
+        fusedMode(tex, additive),
         rgbWindow !== null && tex.fused === undefined,
       )
       if (pipeline !== current && pipeline) {

@@ -36,6 +36,7 @@ import {
 import * as zarr from '@niivue/zarrita-rs/inline'
 import { rangeReplyError, refuseReply, slideFetch } from '../rangeFetch'
 import { copyStrided } from './copyStrided'
+import { registerJpegxl } from './jpegxlCodec'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
@@ -217,6 +218,7 @@ async function openStoreRoot(
   group: zarr.Group<zarr.Readable>
   openArray: (path: string) => Promise<zarr.Array<zarr.DataType, zarr.Readable>>
 }> {
+  registerJpegxl()
   const root = zarr.root(store)
   let node: zarr.Group<zarr.Readable> | zarr.Array<zarr.DataType, zarr.Readable>
   let version: 2 | 3 = known ?? 3

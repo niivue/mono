@@ -39,7 +39,8 @@ export interface VendorPlacement {
 export function attrs(tag: string): Record<string, string> {
   return Object.fromEntries(
     Array.from(
-      tag.matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/gs),
+      // The lookbehind keeps a long run of name characters linear.
+      tag.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(["'])(.*?)\2/gs),
       ([, k, , v]) => [k, v],
     ),
   ) as Record<string, string>
@@ -48,10 +49,17 @@ export function attrs(tag: string): Record<string, string> {
 /** Every `<name ...>` start tag in `xml`, as attributes. */
 export function tagsOf(xml: string, name: string): Record<string, string>[] {
   return Array.from(
-    xml.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g')),
+    xml.matchAll(new RegExp(`<${name}\\b[^<>]*>`, 'g')),
     ([tag]) => attrs(tag),
   )
 }
+
+/**
+ * `xml` up to its last `</name>`: every start tag then has an end tag, without
+ * which a lazy body match scans to the end from each one (quadratic).
+ */
+export const closedXml = (xml: string, name: string): string =>
+  xml.slice(0, xml.lastIndexOf(`</${name}>`) + name.length + 3)
 
 /** The text of the first element whose start tag matches `start` (regex source after `<`), up to its next tag. */
 export const elementText = (xml: string, start: string): string | undefined =>

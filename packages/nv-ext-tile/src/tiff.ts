@@ -404,23 +404,26 @@ const attrs = (tag: string) =>
     Object.entries(rawAttrs(tag)).map(([k, v]) => [k, decodeXmlEntities(v)]),
   )
 const omeUuid = (xml: string): string | undefined =>
-  attrs(/<(?:\w+:)?OME\b[^>]*>/.exec(xml)?.[0] ?? '').UUID
+  attrs(/<(?:\w+:)?OME\b[^<>]*>/.exec(xml)?.[0] ?? '').UUID
 function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
   const info = parseOmeXml(xml)
-  const pixels =
-    /<(?:\w+:)?Pixels\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?Pixels>)/.exec(
-      xml,
-    )?.[0]
-  if (!info || !pixels) return null
+  const open = /<(?:\w+:)?Pixels\b[^<>]*>/.exec(xml)
+  if (!info || !open) return null
+  const rest = xml.slice(open.index)
+  const end = open[0].endsWith('/>')
+    ? open[0].length
+    : rest.search(/<\/(?:\w+:)?Pixels>/)
+  if (end < 0) return null
   // Multi-file sets: a TiffData whose UUID is not this file's (the root
   // OME UUID) numbers IFDs of another file.
   const self = omeUuid(xml)
-  const tiffData = Array.from(
-    pixels.matchAll(
-      /<(?:\w+:)?TiffData\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?TiffData>)/g,
-    ),
-    ([block]) => {
-      const uuid = /<(?:\w+:)?UUID\b([^>]*)>([^<]*)</.exec(block)
+  // One block per TiffData, to the next: only TiffData holds a UUID.
+  const tiffData = rest
+    .slice(0, end)
+    .split(/(?=<(?:\w+:)?TiffData\b)/)
+    .slice(1)
+    .map((block) => {
+      const uuid = /<(?:\w+:)?UUID\b([^<>]*)>([^<]*)</.exec(block)
       const id = uuid?.[2]?.trim() ?? ''
       const other = uuid && self && id !== self
       return {
@@ -429,8 +432,7 @@ function omePixels(xml: string, samplesPerPixel: number): OmePixels | null {
           ? { elsewhere: attrs(uuid[1] ?? '').FileName ?? '', uuid: id }
           : {}),
       }
-    },
-  )
+    })
   const channels = info.channels.map(({ name, color }) => ({
     ...(name ? { name } : {}),
     ...(color ? { rgb: color } : {}),
@@ -642,7 +644,7 @@ async function openTiff(
   let ome = /<(?:\w+:)?OME\b/.test(description)
     ? omePixels(description, first.getSamplesPerPixel())
     : null
-  const partial = /<(?:\w+:)?BinaryOnly\b[^>]*>/.exec(description)?.[0]
+  const partial = /<(?:\w+:)?BinaryOnly\b[^<>]*>/.exec(description)?.[0]
   if (partial)
     console.warn(
       `OME-TIFF: one file of a set, opened alone; its channel list is in ${attrs(partial).MetadataFile ?? 'another file'}`,

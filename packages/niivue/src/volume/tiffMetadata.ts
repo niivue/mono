@@ -171,13 +171,12 @@ function normalizeUnit(unit: string | undefined): string {
 /** Split an element's attribute text into a map. */
 function parseAttributes(source: string): Record<string, string> {
   const attrs: Record<string, string> = {}
+  // The lookbehind keeps a long run of name characters linear.
   const pattern =
-    /([A-Za-z_][\w:.-]*)\s*=\s*"([^"]*)"|([A-Za-z_][\w:.-]*)\s*=\s*'([^']*)'/g
+    /(?<![\w:.-])([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
   let match = pattern.exec(source)
   while (match !== null) {
-    const name = match[1] ?? match[3]
-    const value = match[2] ?? match[4]
-    attrs[name] = decodeXmlEntities(value)
+    attrs[match[1]] = decodeXmlEntities(match[2] ?? match[3])
     match = pattern.exec(source)
   }
   return attrs
@@ -218,7 +217,8 @@ function firstElement(
   xml: string,
   tag: string,
 ): { attrs: Record<string, string>; end: number } | null {
-  const pattern = new RegExp(`<(?:\\w+:)?${tag}\\b([^>]*)>`)
+  // Not [^>]*: unclosed tags would each scan to the end of the text.
+  const pattern = new RegExp(`<(?:\\w+:)?${tag}\\b([^<>]*)>`)
   const match = pattern.exec(xml)
   if (!match) {
     return null
@@ -278,7 +278,7 @@ export function parseOmeXml(xml: string | undefined): OmeTiffInfo | null {
     : 'XYZCT'
 
   const channels: OmeChannel[] = []
-  const channelPattern = /<(?:\w+:)?Channel\b([^>]*)>/g
+  const channelPattern = /<(?:\w+:)?Channel\b([^<>]*)>/g
   let channelMatch = channelPattern.exec(imageXml)
   while (channelMatch !== null) {
     const channelAttrs = parseAttributes(channelMatch[1])
@@ -427,15 +427,18 @@ export interface LsmInfo {
 
 /**
  * Parse CZ_LSMINFO (tag 34412, given as its bytes), or null when absent. Layout
- * follows Bio-Formats' ZeissLSMReader and tifffile; always little-endian.
+ * from tifffile (BSD-3); always little-endian.
  */
 export function parseLsmInfo(bytes: number[] | undefined): LsmInfo | null {
   if (!bytes || bytes.length < 90) return null
   const view = new DataView(Uint8Array.from(bytes).buffer)
   const magic = view.getUint32(0, true)
   if (magic !== 0x0400494c && magic !== 0x0300494c) return null
-  // Voxel sizes are stored in metres.
-  const um = (at: number) => view.getFloat64(at, true) * 1e6
+  // Voxel sizes are stored in metres; a single plane can state 1e-19 for z.
+  const um = (at: number) => {
+    const size = view.getFloat64(at, true) * 1e6
+    return size > 1e-6 ? size : 0
+  }
   return {
     sizeZ: Math.max(1, view.getInt32(16, true)),
     // One per sample, which TIFF counts in 16 bits.

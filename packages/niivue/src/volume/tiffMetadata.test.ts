@@ -151,6 +151,15 @@ describe('parseOmeXml', () => {
     </Pixels></Image></OME>`
     expect(parseOmeXml(xml)?.sizeC).toBe(3)
   })
+
+  test('scans unclosed tags and long names in linear time', () => {
+    const xml = `<OME><Image><Pixels SizeX="1" SizeY="1" ${'a'.repeat(80000)}>${'<Channel '.repeat(80000)}`
+    const start = performance.now()
+    expect(parseOmeXml(xml)?.channels).toEqual([])
+    expect(parseOmeXml(`<OME><Image>${'<Pixels '.repeat(80000)}`)).toBeNull()
+    // About 1 ms; a quadratic pattern takes seconds.
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
 })
 
 describe('parseOmeColor', () => {

@@ -1,3 +1,20 @@
+## 1.0.0-rc.229 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Fixes
+
+- **nv-ext-tile:** refuse a ZIP entry whose local header moves its data past the entry ([a76bc52ca](https://github.com/niivue/mono/commit/a76bc52ca))
+- **nv-ext-tile:** stop ZIP directory discovery when the last reader aborts ([a4557004c](https://github.com/niivue/mono/commit/a4557004c))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.228 (2026-12-22)
 
 ### Fixes

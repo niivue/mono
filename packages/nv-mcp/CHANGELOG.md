@@ -1,3 +1,13 @@
+## 1.0.0-rc.317 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.316 (2026-12-22)
 
 ### Updated Dependencies

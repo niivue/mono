@@ -7,12 +7,9 @@ import {
   MAX_SLIDE_GRID,
   type NVSlideLevelManifest,
   type NVSlideManifest,
-  type NVSlideTileManifest,
-  type SlideSourceHost,
   type SlideTileSource,
-  settleBy,
 } from '@niivue/niivue'
-import { anySignal } from './rangeFetch'
+import { FileTileSource, filePath, readFile } from './fileTiles'
 import { gridLevels, MAX_TILE } from './urlTiles'
 
 /** One scan of a .vsi file: a slide, its overview or its label. */
@@ -25,15 +22,6 @@ export interface VsiScan {
   width: number
   height: number
   pixelSpacingMM?: [number, number]
-}
-
-const read = async (file: File, from: number, length: number) => {
-  const buffer =
-    from + length <= file.size &&
-    (await file.slice(from, from + length).arrayBuffer())
-  if (!buffer || buffer.byteLength !== length)
-    throw new Error(`${file.name} is cut short`)
-  return new DataView(buffer)
 }
 
 const RECORD = 0x53490018 // a u16 length, 24, then "IS"
@@ -123,14 +111,18 @@ async function readPyramid(
   file: File,
   { width, height }: VsiScan,
 ): Promise<Pick<NVSlideManifest, 'levels' | 'backgroundColor'>> {
-  const header = await read(file, 0, 64)
+  const header = await readFile(file, 0, 64)
   if (header.getUint32(0) !== 0x53495300)
     // "SIS"
     throw new Error(`${file.name} is not a tile file`)
   const axes = header.getUint32(12, true)
   const table = Number(header.getBigUint64(32, true))
   const count = header.getUint32(40, true)
-  const format = await read(file, Number(header.getBigUint64(16, true)), 112)
+  const format = await readFile(
+    file,
+    Number(header.getBigUint64(16, true)),
+    112,
+  )
   const [sampleType, samples, , compression, , tileWidth, tileHeight] =
     Array.from({ length: 7 }, (_, i) => format.getUint32(8 + 4 * i, true))
   if (axes !== 4 || sampleType !== 2 || samples !== 3)
@@ -152,7 +144,7 @@ async function readPyramid(
 
   // Per tile: a word, then column, row, plane, level, offset (u64), length, a word.
   const size = 36
-  const tiles = await read(file, table, count * size)
+  const tiles = await readFile(file, table, count * size)
   const zooms = new Set<number>()
   for (let at = 0; at < tiles.byteLength; at += size) {
     if (tiles.getUint32(at + 12, true) !== 0)
@@ -188,40 +180,6 @@ async function readPyramid(
   return { levels, backgroundColor: [gray(108), gray(109), gray(110), 1] }
 }
 
-class VsiSource implements SlideTileSource {
-  private host: SlideSourceHost | null = null
-  private readonly closed = new AbortController()
-
-  constructor(
-    readonly manifest: NVSlideManifest,
-    private readonly file: File,
-  ) {}
-
-  bind(host: SlideSourceHost): void {
-    this.host = host
-  }
-
-  async fetchTileBytes(
-    _level: NVSlideLevelManifest,
-    { offset = 0, length = 0 }: NVSlideTileManifest,
-    _label: string,
-    signal?: AbortSignal,
-  ): Promise<Uint8Array> {
-    const view = await settleBy(
-      anySignal(signal, this.closed.signal),
-      read(this.file, offset, length),
-    )
-    this.host?.addWireBytes(length)
-    return new Uint8Array(view.buffer)
-  }
-
-  dispose(): void {
-    this.closed.abort()
-  }
-}
-
-const pathOf = (file: File) => file.webkitRelativePath || file.name
-
 export interface VsiSlide {
   label: string
   isLabel: boolean
@@ -236,27 +194,27 @@ export async function listVsi(
   slides: VsiSlide[]
   skipped: { label: string; reason: string }[]
 }> {
-  const scans = parseVsi(await read(vsi, 0, vsi.size))
+  const scans = parseVsi(await readFile(vsi, 0, vsi.size))
   if (!scans.length) throw new Error('it describes no slide')
   scans.sort(
     (a, b) =>
       Number(a.isLabel) - Number(b.isLabel) ||
       b.width * b.height - a.width * a.height,
   )
-  const base = pathOf(vsi).slice(0, -vsi.name.length)
+  const base = filePath(vsi).slice(0, -vsi.name.length)
   const name = vsi.name.replace(/\.vsi$/i, '')
   const slides: VsiSlide[] = []
   const skipped: { label: string; reason: string }[] = []
   for (const scan of scans) {
     const label = scan.name ? `${scan.name}, ${vsi.name}` : vsi.name
     const path = `_${name}_/stack${scan.stack}/frame_t.ets`
-    const file = files.find((f) => pathOf(f) === base + path)
+    const file = files.find((f) => filePath(f) === base + path)
     try {
       if (!file) throw new Error(`${path} is missing: open the whole folder`)
       const pyramid = await readPyramid(file, scan)
       const { width, height, pixelSpacingMM } = scan
       const manifest: NVSlideManifest = {
-        id: `${pathOf(vsi)}#${scan.stack}`,
+        id: `${filePath(vsi)}#${scan.stack}`,
         name: label,
         format: 'vsi',
         width,
@@ -271,7 +229,7 @@ export async function listVsi(
       slides.push({
         label,
         isLabel: scan.isLabel,
-        open: () => new VsiSource(manifest, file),
+        open: () => new FileTileSource(manifest, new Map([[undefined, file]])),
       })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)

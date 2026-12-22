@@ -25,14 +25,14 @@ Requires `@niivue/niivue` as a peer dependency, at least the core version curren
 import { NVSlide } from '@niivue/niivue'
 import { openSlide } from '@niivue/nv-ext-tile/open'
 
-// A URL (TIFF, OME-Zarr, DZI, IIIF, FITS, DICOMweb series, hosted manifest), or local TIFFs, FITS, VSI and DICOM-WSI files.
+// A URL (TIFF, OME-Zarr, DZI, IIIF, FITS, DICOMweb series, hosted manifest), or local TIFFs, FITS, VSI, MRXS and DICOM-WSI files.
 const { candidates, index } = await openSlide(input, { fetch, signal, pool })
 // Every slide found is listed; none is chosen for you. A label photo can name the patient.
 const first = candidates.find((c) => !c.isLabel)
 const slide = first ? NVSlide.fromSource(await first.open()) : null
 ```
 
-- `sniffSlide(input, { fetch, signal })` names the kind: a `precomputed://<url>` URL is Neuroglancer Precomputed (read through `precomputedStore`), another URL by its path (`/studies/{uid}/series/{uid}` is a DICOMweb series, then `.zarr` or a trailing `/`, `.dzi`, TIFF and FITS suffixes), a `fits-cutout` path segment or `format=fits` query as FITS, else by a `bytes=0-131` Range probe through `fetch` (TIFF, VSI, FITS or DICM magic, then JSON or XML by Content-Type or first byte). JSON, and any `.json`, is read whole (up to 64 MiB) and named by its content: a IIIF image, a IIIF manifest or collection, or a hosted manifest (`openSlide` does not read it again); other JSON is an error. A file is named by its magic bytes (a gzipped FITS file by its name); several files are a DICOM folder (`openSlide` still lists the TIFFs, FITS images and VSI slides among them). A TIFF with `DICM` at byte 128 is indexed as DICOM and listed as a TIFF too.
+- `sniffSlide(input, { fetch, signal })` names the kind: a `precomputed://<url>` URL is Neuroglancer Precomputed (read through `precomputedStore`), another URL by its path (`/studies/{uid}/series/{uid}` is a DICOMweb series, then `.zarr` or a trailing `/`, `.dzi`, TIFF and FITS suffixes), a `fits-cutout` path segment or `format=fits` query as FITS, else by a `bytes=0-131` Range probe through `fetch` (TIFF, VSI, FITS or DICM magic, then JSON or XML by Content-Type or first byte). JSON, and any `.json`, is read whole (up to 64 MiB) and named by its content: a IIIF image, a IIIF manifest or collection, or a hosted manifest (`openSlide` does not read it again); other JSON is an error. A file is named by its magic bytes (a gzipped FITS file or a `.mrxs` by its name); several files are a DICOM folder (`openSlide` still lists the TIFFs, FITS images, VSI and MRXS slides among them). A TIFF with `DICM` at byte 128 is indexed as DICOM and listed as a TIFF too.
 - `openSlide` returns `{ kind, candidates, index?, skipped? }`. Each local TIFF is a candidate; a DICOM folder gives one per optical path and focal plane (`candidate.slide` is its indexed slide); its label, overview and thumbnail images and skipped files stay in `index`, never in `candidates`. `candidate.open(signal)` makes the source; the slide that adopts it owns it (`NVSlide.dispose` disposes it).
 - A IIIF Presentation 2 or 3 manifest lists its canvases, each a candidate that reads its own `info.json` when opened; canvases with no image service, one that needs a login, a choice of images, or images that fill only part of it, are in `skipped`, with the reason. A collection lists its members: such a candidate has `list(signal)`, which resolves to what the member holds, in place of `open` (which rejects); nesting stops at 8, and a collection never lists one it is inside. What a listed member skips is not reported, but canvases keep their numbers. A canvas takes its manifest's title, licence and credit, as plain text. The caller's `fetch` reads only the origin of the document that named a URL, also when a saved document reopens the canvas (`resolveSlideSource`). An `http://` URL on the host of an `https://` document is read over https. Not read: physical size, several images on one canvas, and IIIF Auth.
 - A DICOMweb series URL (`.../studies/{uid}/series/{uid}`) lists a slide per optical path and focal plane, with no `index`. Instances it cannot index are in `skipped` (`label` the SOPInstanceUID); label, overview and thumbnail images are in neither list. A saved document reopens the same slide, without the URL's query: a token there must come from `fetch`.
@@ -43,6 +43,10 @@ const slide = first ? NVSlide.fromSource(await first.open()) : null
 ## VSI
 
 `openSlide` reads Olympus / Evident cellSens slides from their folder: `Name.vsi` with `_Name_/stack<N>/frame_t.ets` beside it. Each scan is a candidate, largest first: slides and the overview, then the label photo. That can name the patient, so its candidate has `isLabel`: show it only when the user picks it. 8-bit color as JPEG, or JPEG 2000 after `registerDcm2niixDecoders()`. Lossless JPEG, fluorescence and several focal planes are in `skipped`, as are scans whose tiles were not given. By URL a `.vsi` is refused. There is no public specification: the layout comes from sample files.
+
+## MRXS
+
+`openSlide` reads 3DHISTECH MIRAX slides from their folder: `Name.mrxs` with the folder `Name` beside it. The camera's overlapping photos are placed as the scanner recorded them (`level.placement`). Brightfield JPEG only, from slide version 1.9. Older versions, fluorescence and PNG or BMP tiles are refused with the reason. The label and preview photos are not offered. Not by URL.
 
 ## FITS
 

@@ -207,6 +207,25 @@ test('ImageXpress: names follow the selected wells and sites', async () => {
   expect(second.images[0].spacingUm).toEqual([0.5, 0.5, 4])
   expect(second.images[0].channels[0].name).toBe('DAPI')
 
+  // A long stack without heights: the step comes from the next one, or none.
+  const stacksOf = (sitesWithFiles: number[]) =>
+    Object.fromEntries(
+      sitesWithFiles.flatMap((site) =>
+        Array.from({ length: 41 }, (_, i) => [
+          `TimePoint_1/ZStep_${i + 1}/a_B02_s${site}_w1.TIF`,
+          about(i + 1, site === 1 ? '' : undefined),
+        ]),
+      ),
+    )
+  const spacings = async (withFiles: number[]) =>
+    (
+      await openPlate(
+        folder({ 'a.HTD': htd(41, sites), ...stacksOf(withFiles) }),
+      )
+    ).wells[0].fields.map((f) => f.images.map((i) => i.spacingUm))
+  expect(await spacings([1, 2])).toEqual([[[0.5, 0.5, 4]], [[0.5, 0.5, 4]]])
+  expect(await spacings([1])).toEqual([[null], []])
+
   // One slice and one site: no folder and no number for them.
   const single = await openPlate(
     folder({

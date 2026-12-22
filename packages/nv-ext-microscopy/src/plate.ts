@@ -347,7 +347,8 @@ function imageOf(
   ) => Promise<ArrayBuffer>,
 ): MicroscopyImage {
   const [{ size, pixelUm }, first] = group[0]
-  const stepUm = stepOf(first)
+  const isFlat = first.every((p) => p.z === first[0].z)
+  const stepUm = isFlat ? pixelUm?.[0] : stepOf(first)
   const brightfield = group.filter(([c]) => c.isBrightfield).length
   return stackOf(
     group.flatMap(([, own], c) =>
@@ -368,7 +369,8 @@ function imageOf(
             ? 'Fluorescence and brightfield'
             : 'Fluorescence',
       size,
-      spacingUm: pixelUm && [...pixelUm, stepUm > 0 ? stepUm : pixelUm[0]],
+      // Without a step, uncalibrated: a guess would distort the depth.
+      spacingUm: pixelUm && stepUm ? [...pixelUm, stepUm] : null,
       channels: group.map(([{ name, color }]) => ({
         name,
         color,

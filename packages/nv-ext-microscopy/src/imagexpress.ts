@@ -114,14 +114,17 @@ export async function indexImageXpress(files: PlateFiles): Promise<PlateIndex> {
     })
     if (channel === 1) {
       // The stage height is stated per TIFF: two of one stack give the step.
-      // When none does, stop well before the whole plate is read.
+      // Few reads for each stack, so one without heights leaves some for the
+      // next, and few in all: a plate can lack them altogether.
       let reads = 32
       const firstHeight = async (stack: PlatePlane[]) => {
+        let tries = 2
         for (const { file, z } of stack) {
-          if (!reads) return
+          if (!reads || !tries) return
           const tiff = await describe(files, file).catch(() => undefined)
           if (!tiff) continue
           reads--
+          tries--
           const um = Number.parseFloat(tiff.about['z-position'])
           if (Number.isFinite(um)) return { z, um }
         }
@@ -133,8 +136,8 @@ export async function indexImageXpress(files: PlateFiles): Promise<PlateIndex> {
       for (const stack of stacks.values()) {
         if (stack.length < 2) continue
         const low = await firstHeight(stack)
-        const high = await firstHeight(stack.toReversed())
-        if (!low || !high || low.um === high.um) continue
+        const high = low && (await firstHeight(stack.toReversed()))
+        if (!high || low.um === high.um) continue
         const step = (high.um - low.um) / (high.z - low.z)
         for (const plane of planes) plane.zUm = plane.z * step
         break

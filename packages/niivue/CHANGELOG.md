@@ -1,3 +1,17 @@
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.314 (2026-12-22)
 
 ### Fixes

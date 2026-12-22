@@ -1,3 +1,22 @@
+## 1.0.0-rc.362 (2026-12-22)
+
+### Fixes
+
+- **nv-ohif:** stop an emptied pane broadcasting its crosshair ([95c3edf6f](https://github.com/niivue/mono/commit/95c3edf6f))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+- Updated nv-ext-drawing to 1.0.0-rc.317
+- Updated nv-ext-tile to 1.0.0-rc.228
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.361 (2026-12-22)
 
 ### Updated Dependencies

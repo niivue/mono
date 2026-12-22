@@ -52,6 +52,7 @@ import {
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
 } from './omeZarr'
+import { ZIP_URL, zipStore } from './zipStore'
 
 /** Zarr dtypes this loader can hand to the NIfTI assembler. */
 const ZARR_TO_NIFTI: Record<string, number> = {
@@ -411,6 +412,7 @@ const S3_HOST = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/
  * truncated 206 bodies to concurrent identical Range reads of a v3 shard;
  * whole-chunk reads (an unsharded store) and metadata keep the HTTP cache.
  * `anonymous` (no caller credentials) reads an S3 403 as a missing key.
+ * A `.ozx` or `.zip` URL is one archive holding the store ({@link zipStore}).
  */
 export function omeZarrFetchStore(
   url: string,
@@ -419,6 +421,7 @@ export function omeZarrFetchStore(
 ): zarr.AsyncReadable & {
   getRange: NonNullable<zarr.AsyncReadable['getRange']>
 } {
+  if (ZIP_URL.test(url)) return zipStore(url, fetchImpl)
   // zarrita needs an absolute URL; a page-relative one resolves against the page.
   const store = new zarr.FetchStore(
     new URL(url, globalThis.location?.href).href,

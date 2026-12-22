@@ -96,9 +96,9 @@ function urlRead(url: string, fetchImpl?: ZarrFetch): Read {
   }
 }
 
-async function readDirectory(read: Read, name: string) {
+async function readDirectory(read: Read, name: string, signal?: AbortSignal) {
   const fail = (why: string) => new Error(`${name}: ${why}`)
-  const tail = await read(-1, TAIL)
+  const tail = await read(-1, TAIL, signal)
   const t = view(tail)
   let end = tail.length - EOCD
   while (
@@ -116,7 +116,7 @@ async function readDirectory(read: Read, name: string) {
   const locator = end - LOCATOR64
   if (locator >= 0 && t.getUint32(locator, true) === 0x07064b50) {
     const at = Number(t.getBigUint64(locator + 8, true))
-    const r = view(await read(at, EOCD64))
+    const r = view(await read(at, EOCD64, signal))
     if (r.byteLength < EOCD64 || r.getUint32(0, true) !== 0x06064b50)
       throw fail('damaged ZIP64 end record')
     count = Number(r.getBigUint64(32, true))
@@ -127,7 +127,7 @@ async function readDirectory(read: Read, name: string) {
     throw fail(
       `a ZIP directory of ${bytes} bytes (${count} entries): use shards`,
     )
-  const d = bytes ? await read(start, bytes) : new Uint8Array()
+  const d = bytes ? await read(start, bytes, signal) : new Uint8Array()
   if (d.length !== bytes) throw fail('incomplete ZIP directory')
   const v = view(d)
   const text = new TextDecoder()
@@ -223,14 +223,37 @@ export function zipStore(
         : 'ZIP'
   const read =
     typeof source === 'string' ? urlRead(source, fetchImpl) : blobRead(source)
-  let directory: ReturnType<typeof readDirectory> | undefined
+  let directory: Awaited<ReturnType<typeof readDirectory>> | undefined
+  // Shared by concurrent readers, stopped when the last leaves; a failure is not kept.
+  let finding:
+    | {
+        job: ReturnType<typeof readDirectory>
+        readers: number
+        stop: AbortController
+      }
+    | undefined
   const find = async (key: string, signal?: AbortSignal) => {
-    // Shared, so no one reader's abort ends it; a failure is not kept.
-    directory ??= readDirectory(read, name).catch((error) => {
-      directory = undefined
-      throw error
-    })
-    const { entries, root, isOne } = await settleBy(signal, directory)
+    if (!directory) {
+      if (!finding) {
+        const stop = new AbortController()
+        finding = {
+          job: readDirectory(read, name, stop.signal),
+          readers: 0,
+          stop,
+        }
+      }
+      const job = finding
+      job.readers++
+      try {
+        directory = await settleBy(signal, job.job)
+      } finally {
+        if (--job.readers === 0 && finding === job) {
+          finding = undefined
+          if (!directory) job.stop.abort()
+        }
+      }
+    }
+    const { entries, root, isOne } = directory
     if (!isOne)
       throw new Error(`${name}: the ZIP archive holds several Zarr stores`)
     const e = entries.get(root + key.slice(1))

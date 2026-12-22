@@ -192,6 +192,30 @@ test('concurrent ranges of a deflated entry share one read, each with its own ab
   expect(reads.length).toBe(1)
 })
 
+test('aborting the last reader stops finding the directory, and a later read retries', async () => {
+  const { fetch } = server(zip(plain))
+  const methods: string[] = []
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const store = zipStore('https://x.test/a.ozx', async (url, init) => {
+    init?.signal?.throwIfAborted() // as fetch does
+    methods.push(init?.method ?? 'GET')
+    if (methods.length === 1) await held
+    return fetch(url, init)
+  })
+  const stop = new AbortController()
+  const first = store.get('/.zgroup', { signal: stop.signal })
+  while (!methods.length) await Promise.resolve()
+  stop.abort()
+  await expect(first).rejects.toThrow()
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(methods).toEqual(['HEAD'])
+  expect(await store.get('/.zgroup')).toEqual(plain.get('/.zgroup'))
+})
+
 test('an archive that cannot be read says why', async () => {
   const bytes = zip(plain)
   const get = (b: Uint8Array) =>

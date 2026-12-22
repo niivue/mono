@@ -27,6 +27,8 @@ export interface NiivueViewportEntry {
   overlays: Map<string, NVImage['hdr']>
   /** Set from a base swap until the new base volume has loaded. */
   baseLoading: boolean
+  /** The new base has its crosshair (viewportSync.ts), though its load may still be finishing. */
+  crosshairPlaced?: boolean
   /** Guard against concurrent overlay loads. */
   overlayLoading: boolean
   /** Cancels the overlay load in flight (re-toggle, base swap, unregister). */
@@ -92,6 +94,7 @@ export function updateNiivueViewport(
       | 'slideView'
       | 'overlays'
       | 'baseLoading'
+      | 'crosshairPlaced'
       | 'overlayLoading'
       | 'toolGroupId'
       | 'sliceFrames'

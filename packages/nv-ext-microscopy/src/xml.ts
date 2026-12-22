@@ -13,12 +13,22 @@ const ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
 }
-const unescapeXml = (text: string) =>
+export const unescapeXml = (text: string) =>
   text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) =>
     name
       ? (ENTITIES[name] ?? whole)
       : String.fromCodePoint(dec ? Number(dec) : Number.parseInt(hex, 16)),
   )
+
+/** The attributes in the text of an opening tag, namespaces kept. */
+export function attributesOf(tag: string): Record<string, string> {
+  const attributes: Record<string, string> = {}
+  for (const [, key, double, single] of tag.matchAll(
+    /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+  ))
+    attributes[key] = unescapeXml(double ?? single)
+  return attributes
+}
 
 /**
  * The document as a tree, under an unnamed root. Enough for the metadata these
@@ -41,14 +51,10 @@ export function parseXml(source: string): XmlNode {
     }
     const node: XmlNode = {
       tag: name.slice(name.indexOf(':') + 1),
-      attributes: {},
+      attributes: attributesOf(inside),
       children: [],
       text: '',
     }
-    for (const [, key, double, single] of inside.matchAll(
-      /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
-    ))
-      node.attributes[key] = unescapeXml(double ?? single)
     parent.children.push(node)
     if (!leaf) open.push(node)
   }

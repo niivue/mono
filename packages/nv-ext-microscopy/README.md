@@ -1,6 +1,6 @@
 # @niivue/nv-ext-microscopy
 
-Microscope file formats for [NiiVue](https://github.com/niivue/mono). Nikon ND2, Zeiss CZI, Leica LIF and LOF, and Olympus / Evident OIR.
+Microscope file formats for [NiiVue](https://github.com/niivue/mono). Nikon ND2, Zeiss CZI, Leica LIF and LOF, Olympus / Evident OIR, and multi-well plates from Opera Phenix, Yokogawa and ImageXpress.
 
 Documentation: https://niivue.github.io/mono/docs/packages/nv-ext-microscopy/
 
@@ -37,6 +37,30 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 - An ND2 recording stopped early offers the time points it holds whole. A CZI plane that was not recorded is blank.
 
 The layouts follow [nd2](https://github.com/tlambert03/nd2) (BSD-3-Clause, Talley Lambert) and [czifile](https://github.com/cgohlke/czifile), [liffile](https://github.com/cgohlke/liffile), [oirfile](https://github.com/cgohlke/oirfile) and [imagecodecs](https://github.com/cgohlke/imagecodecs) (BSD-3-Clause, Christoph Gohlke). [zstddec](https://github.com/donmccurdy/zstddec) unpacks Zstandard.
+
+## Multi-well plates
+
+```js
+import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
+
+const plate = await openPlate(folderInput.files) // or the URL of its index
+const field = plate.wells[0].fields[0]
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+| Maker | Index | Opens from |
+| --- | --- | --- |
+| Opera Phenix | `Images/Index.idx.xml` | folder, URL |
+| Yokogawa | `MeasurementData.mlf`, with `MeasurementDetail.mrf` beside it | folder, URL |
+| ImageXpress | `.HTD` | folder |
+
+- `openPlate` reads the index. ImageXpress states sizes and calibration only in its TIFFs, so one or two per channel are opened too, or a few more when some lack them. If none states a height, slices are spaced like pixels. A field's `position` is its place in the well (y up), for a map.
+- A field lists every plane the index promises. If one is missing, its `status` is `unavailable`, `problems` names the file and `images` is empty: never a shorter stack. By URL a field is `unverified` until read.
+- Channels recorded at different depths are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
+- Pixels are shown as recorded: no flat-field correction, and fields are not stitched.
+- 16-bit TIFFs only. Harmony's newer `Index.xml` is not read.
+
+`plate.html` in `apps/demo-ext-tile` is a complete viewer.
 
 ## Adding a format
 

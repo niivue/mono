@@ -42,7 +42,7 @@ export interface Plane {
   t: number
   c: number
   z: number
-  read(): Promise<ArrayBuffer>
+  read(signal?: AbortSignal): Promise<ArrayBuffer>
 }
 
 const range = (values: number[]) => {
@@ -56,9 +56,11 @@ export function stackOf(
   planes: Plane[],
   image: Omit<MicroscopyImage, 'dims' | 'timepoints' | 'read'> & {
     size: [number, number]
+    /** Planes read at once. Default: 1. */
+    parallel?: number
   },
 ): MicroscopyImage {
-  const { size, ...rest } = image
+  const { size, parallel = 1, ...rest } = image
   const t = range(planes.map((p) => p.t))
   const z = range(planes.map((p) => p.z))
   const key = (time: number, channel: number, slice: number) =>
@@ -72,24 +74,36 @@ export function stackOf(
     dims: [...size, z.count],
     timepoints: t.count,
     async read(time, wanted, signal) {
-      const out: TypedVoxelArray[] = []
-      for (const channel of wanted) {
+      const waiting: (() => Promise<void>)[] = []
+      const out = wanted.map((channel): TypedVoxelArray => {
         const { datatypeCode } = rest.channels[channel]
         // RGB24 voxels are three bytes.
         const make = getTypedArrayConstructor(datatypeCode) ?? Uint8Array
         const samples = datatypeCode === NiiDataType.DT_RGB24 ? 3 : 1
         const voxels = new make(planeVoxels * z.count * samples)
         for (let slice = 0; slice < z.count; slice++) {
-          signal?.throwIfAborted()
           const plane = held.get(key(time, channel, slice))
           // Blank where a channel skipped a slice or time point.
           if (plane)
-            voxels.set(
-              new make(await plane.read()),
-              slice * planeVoxels * samples,
-            )
+            waiting.push(async () => {
+              voxels.set(
+                new make(await plane.read(signal)),
+                slice * planeVoxels * samples,
+              )
+            })
         }
-        out.push(voxels)
+        return voxels
+      })
+      const work = async () => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+          signal?.throwIfAborted()
+          await next()
+        }
+      }
+      try {
+        await Promise.all(Array.from({ length: parallel }, work))
+      } finally {
+        waiting.length = 0 // one failed: the others stop
       }
       return out
     },

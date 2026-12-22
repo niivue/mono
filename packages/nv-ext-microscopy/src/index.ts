@@ -6,13 +6,20 @@
  * `loadMicroscopyVolumes`.
  */
 import type { ImageFromUrlOptions } from '@niivue/niivue'
+import type { Plate, PlateField, PlateWell } from './plate'
 import {
   type MicroscopyImage,
   type MicroscopyLoadOptions,
   volumesFrom,
 } from './volumes'
 
-export type { MicroscopyImage, MicroscopyLoadOptions }
+export type {
+  MicroscopyImage,
+  MicroscopyLoadOptions,
+  Plate,
+  PlateField,
+  PlateWell,
+}
 
 /**
  * List the images in an ND2, CZI, LIF, LOF or OIR file (a URL, or a local file,
@@ -51,4 +58,17 @@ export async function loadMicroscopyVolumes(
 ): Promise<ImageFromUrlOptions[]> {
   const images = Array.isArray(source) ? source : await openMicroscopy(source)
   return volumesFrom(images, options)
+}
+
+/**
+ * The wells and fields of a multi-well plate, from its index: Opera Phenix,
+ * Yokogawa or ImageXpress (which states sizes only in its TIFFs: one or two
+ * per channel are opened). Give it the files of the plate's folder or,
+ * for the first two, the URL of `Index.idx.xml` or `MeasurementData.mlf`. Then
+ * `loadMicroscopyVolumes(field.images, { image })`.
+ */
+export async function openPlate(
+  source: string | Iterable<File>,
+): Promise<Plate> {
+  return (await import('./plate')).readPlate(source)
 }

@@ -73,7 +73,7 @@ export function tiffPixelSpacingMM(
   // Ventana: its ScanRes or nothing, never the tags. An unreadable XMP may be
   // Ventana's, so it is nothing too.
   if (t.xmp === null) return undefined
-  const iScan = t.xmp && /<iScan\b[^>]*>/.exec(t.xmp)?.[0]
+  const iScan = t.xmp && /<iScan\b[^<>]*>/.exec(t.xmp)?.[0]
   if (iScan || (t.xmp && isVentanaXmp(t.xmp)))
     return um(Number(attrs(iScan || '').ScanRes))
   if (

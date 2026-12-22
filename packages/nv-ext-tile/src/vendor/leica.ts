@@ -3,7 +3,7 @@
 // The macro image's view spans the whole collection; the main (scanned)
 // regions are the others. Spec: scratch/vendor/leica-spec.md.
 import type { NVSlidePlacedPiece } from '@niivue/niivue'
-import { attrs, tagsOf, type VendorPlacement } from './placement'
+import { attrs, closedXml, tagsOf, type VendorPlacement } from './placement'
 
 export interface LeicaRegion {
   /** IFD per resolution, finest (r=0) first. */
@@ -23,10 +23,10 @@ export function leicaRegions(xml: string): LeicaRegion[] | null {
   const cw = Number(collection.sizeX)
   const ch = Number(collection.sizeY)
   const regions: LeicaRegion[] = []
-  for (const [, body = ''] of xml.matchAll(
-    /<image\b[^>]*>([\s\S]*?)<\/image>/g,
+  for (const [, body = ''] of closedXml(xml, 'image').matchAll(
+    /<image\b[^<>]*>([\s\S]*?)<\/image>/g,
   )) {
-    const pixels = /<pixels\b([^>]*)>/.exec(body)?.[1]
+    const pixels = /<pixels\b([^<>]*)>/.exec(body)?.[1]
     const view = tagsOf(body, 'view')[0]
     if (!pixels || !view) continue
     const p = attrs(pixels)

@@ -5,6 +5,7 @@
 import { MAX_TILES } from '../channelDisplay'
 import {
   attrs,
+  closedXml,
   levelPieces,
   type PlacedFrame,
   type StorageLevel,
@@ -53,15 +54,17 @@ function framePos(n: number, cols: number): [number, number] {
 
 function scannedAois(xmp: string): Aoi[] {
   const origins = new Map<number, [number, number]>()
-  const block = /<AoiOrigin\b[^>]*>([\s\S]*?)<\/AoiOrigin>/.exec(xmp)?.[1]
-  for (const m of block?.matchAll(/<AOI(\d+)\b[^>]*>/g) ?? []) {
+  const block = /<AoiOrigin\b[^<>]*>([\s\S]*?)<\/AoiOrigin>/.exec(
+    closedXml(xmp, 'AoiOrigin'),
+  )?.[1]
+  for (const m of block?.matchAll(/<AOI(\d+)\b[^<>]*>/g) ?? []) {
     const a = attrs(m[0])
     origins.set(Number(m[1]), [Number(a.OriginX), Number(a.OriginY)])
   }
   const aois: Aoi[] = []
   let order = 0
-  for (const m of xmp.matchAll(
-    /<ImageInfo\b([^>]*)>([\s\S]*?)<\/ImageInfo>/g,
+  for (const m of closedXml(xmp, 'ImageInfo').matchAll(
+    /<ImageInfo\b([^<>]*)>([\s\S]*?)<\/ImageInfo>/g,
   )) {
     const a = attrs(m[1] ?? '')
     const index = a.AOIIndex !== undefined ? Number(a.AOIIndex) : order

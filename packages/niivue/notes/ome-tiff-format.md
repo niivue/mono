@@ -77,11 +77,13 @@ its first IFD: z, channel and time counts and voxel sizes (in metres). Each
 full-resolution IFD is one z plane with every channel as a sample (planar), in
 z-then-t order, followed by an RGB thumbnail IFD (`NewSubfileType` 1), which is
 skipped. A file whose image count is not z x t (line, XZ and mosaic scans) is
-refused, as is any scan type but xyz and xy or xyz time series. LSM quirks, after Bio-Formats and tifffile: three `BitsPerSample`
+refused, as is any scan type but xyz and xy or xyz time series. LSM quirks, after tifffile (BSD-3): three `BitsPerSample`
 entries for a two-channel plane (only the first `SamplesPerPixel` are read); a
-`Predictor` honoured only for LZW; an LZW strip's byte count is its uncompressed
+`Predictor` ignored when uncompressed; an LZW strip's byte count is its uncompressed
 size (the strip is read to its end-of-information code); float32 samples (data
-type 5) carry no `SampleFormat` (thumbnails stay 8-bit RGB). `readTiffImage`
+type 5 in tifffile's table, a code it does not apply) carry no `SampleFormat`
+(thumbnails stay 8-bit RGB). Ours, from a sample: a single plane can state 1e-19 m
+for z, read as unstated. `readTiffImage`
 applies these itself, so a single plane read matches the volume. Strip TIFF stacks like this are core's; nv-ext-tile
 opens only tiled pyramids.
 

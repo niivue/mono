@@ -597,7 +597,9 @@ async function openFiles(files: File[]): Promise<void> {
       )
       return
     }
-    listSeries(candidates)
+    // A label photo can name the patient: it opens only when picked.
+    const pick = candidates.findIndex((c) => !c.isLabel)
+    listSeries(candidates, pick)
     if (index) seriesLabel.hidden = false
     skippedNote = skipped.join('\n')
     if (index)
@@ -605,7 +607,13 @@ async function openFiles(files: File[]): Promise<void> {
     else if (skipped.length) indexNote = skippedText(skipped.length)
     // Every candidate keeps the listing signal, so it is never aborted from here.
     opening = null
-    openIndexed(0)
+    if (pick >= 0) return openIndexed(pick)
+    opening = new AbortController() // keeps the status below
+    spinner.hidden = true
+    say(
+      'Only a label photo opens, which can name the patient. Pick it to see it.',
+      skippedNote,
+    )
   } catch (err) {
     if (id !== openCount) return
     console.error(err)

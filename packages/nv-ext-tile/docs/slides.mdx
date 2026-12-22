@@ -53,8 +53,10 @@ const input = document.getElementById('files') as HTMLInputElement
 const { candidates } = await openSlide(Array.from(input.files ?? []))
 ```
 
-TIFF, FITS and DICOM whole-slide files can be mixed. A folder of DICOM
-files can hold several slides, so the next section matters here. A local
+TIFF, FITS, Olympus VSI and DICOM whole-slide files can be mixed. A folder of
+DICOM files can hold several slides, so the next section matters here. A
+`.vsi` file keeps its tiles in a folder beside it, named like `_Name_`: pick or
+drop the folder that holds both. A local
 OME-Zarr folder or Deep Zoom image cannot be opened this way; serve it and
 open it by URL.
 
@@ -69,6 +71,10 @@ const names = candidates.map((c) => c.label)
 // later, when the user picks one:
 const slide = NVSlide.fromSource(await candidates[picked].open())
 ```
+
+A VSI slide can include a photo of its label, which may show the patient's
+name. Its entry has `isLabel` set and comes after the slide's other scans.
+Show it only when the user picks it.
 
 To show a different slide in the same view, call `view.setSlide(slide)`.
 The view releases the slide it was showing.

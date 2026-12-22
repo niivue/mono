@@ -334,14 +334,19 @@
         "zstddec": "^0.2.0",
       },
       "devDependencies": {
+        "@niivue/dcm2niix": "^1.4.20261105-rc.3",
         "@niivue/niivue": "workspace:*",
         "typescript": "^5.9.3",
         "vite": "^8.3.8",
         "vite-plugin-dts": "^4.5.4",
       },
       "peerDependencies": {
+        "@niivue/dcm2niix": "^1.4.20261105-rc.3",
         "@niivue/niivue": "workspace:^",
       },
+      "optionalPeers": [
+        "@niivue/dcm2niix",
+      ],
     },
     "packages/nv-ext-save-html": {
       "name": "@niivue/nv-ext-save-html",

@@ -2,7 +2,11 @@
  * Nikon ND2, versions 2.0 to 3.0: raw or zlib frames of one position, time
  * point and slice, every channel interleaved. Layout from Python `nd2` (BSD-3).
  */
-import { NiiDataType, type TypedVoxelArray } from '@niivue/niivue'
+import {
+  getTypedArrayConstructor,
+  NiiDataType,
+  type TypedVoxelArray,
+} from '@niivue/niivue'
 import {
   branches,
   type ClxTree,
@@ -128,7 +132,13 @@ function innerLevels(level: ClxTree): ClxTree[] {
 /** The nested loops of the experiment, outermost first. */
 function readLoops(experiment: ClxTree): Loop[] {
   const loops: Loop[] = []
-  for (let levels = experiment.length ? [experiment] : []; levels.length; ) {
+  // Some JPEG 2000 files list the levels side by side: LoopNo00, LoopNo01.
+  const flat = experiment
+    .filter(([name]) => name.startsWith('LoopNo'))
+    .map(([, level]) => level)
+    .filter(isTree)
+  const first = flat.shift() ?? getTree(experiment, 'vMetadata') ?? experiment
+  for (let levels = first.length ? [first] : []; levels.length; ) {
     // A channel can skip slices the others record: the longest loop counts.
     const [longest] = levels
       .map((level) => ({ level, loop: readLoop(level) }))
@@ -140,7 +150,8 @@ function readLoops(experiment: ClxTree): Loop[] {
         throw new Error(`ND2: two ${loop.axis} loops are not supported`)
       loops.push({ ...loop, stride: 1 })
     }
-    levels = innerLevels(level)
+    const next = flat.shift()
+    levels = next ? [next] : innerLevels(level)
   }
   let stride = 1
   for (const loop of [...loops].reverse()) {
@@ -165,7 +176,7 @@ function pointNames(parameters: ClxTree): string[] {
   )
 }
 
-interface Channel {
+export interface Channel {
   name: string
   color: [number, number, number]
   /** Samples per pixel: 1, or 3 for color. */
@@ -174,7 +185,7 @@ interface Channel {
   first: number
 }
 
-function readChannels(picture: ClxTree, samples: number): Channel[] {
+export function readChannels(picture: ClxTree, samples: number): Channel[] {
   const planes = getTree(picture, 'sPicturePlanes')
   const count = getNumber(planes, 'uiCount') || 1
   const mismatch = new Error(
@@ -216,10 +227,105 @@ const ARRAYS = {
   32: { make: Float32Array, code: NiiDataType.DT_FLOAT32 },
 }
 
+/** The frames of a file: every channel of one position, time point and slice. */
+export interface FrameStore {
+  size: [number, number]
+  /** Of a single sample. */
+  datatypeCode: number
+  count: number
+  has(index: number): boolean
+  /** Put the pixels of each of `wanted` in `out`, as its nth slice, color as RGB. */
+  read(
+    index: number,
+    wanted: Channel[],
+    out: TypedVoxelArray[],
+    slice: number,
+  ): Promise<void>
+}
+
+/** One image per stage position, from the metadata every version shares. */
+export function imagesOf(
+  experiment: ClxTree,
+  picture: ClxTree,
+  channels: Channel[],
+  frames: FrameStore,
+): MicroscopyImage[] {
+  const [width, height] = frames.size
+  if (
+    frames.datatypeCode !== NiiDataType.DT_UINT8 &&
+    channels.some((c) => c.samples === 3)
+  )
+    throw new Error('ND2: only 8-bit color is supported')
+  const loops = readLoops(experiment)
+  const loopOf = (axis: Loop['axis']) => loops.find((l) => l.axis === axis)
+  const position = loopOf('position')
+  const time = loopOf('time')
+  const z = loopOf('z')
+  const depth = z?.count ?? 1
+
+  const pixel = getNumber(picture, 'dCalibration')
+  const isCalibrated = get(picture, 'bCalibrated') === true && pixel > 0
+  let step = Math.abs(getNumber(z?.parameters, 'dZStep'))
+  if (!step && depth > 1)
+    step =
+      Math.abs(
+        getNumber(z?.parameters, 'dZHigh') - getNumber(z?.parameters, 'dZLow'),
+      ) /
+      (depth - 1)
+
+  const names = position
+    ? pointNames(position.parameters).filter((_, i) => position.isValid(i))
+    : ['']
+  const indexOf = (p: number, t: number, slice: number) =>
+    p * (position?.stride ?? 0) +
+    t * (time?.stride ?? 0) +
+    slice * (z?.stride ?? 0)
+  // A recording stopped early states more time points than it holds whole.
+  const heldTimes = (p: number) => {
+    let count = Math.min(time?.count ?? 1, frames.count)
+    while (count > 0 && !frames.has(indexOf(p, count - 1, depth - 1))) count--
+    return count
+  }
+  const images = names.map(
+    (name, p): MicroscopyImage => ({
+      name: name || (names.length > 1 ? `Position ${p + 1}` : ''),
+      dims: [width, height, depth],
+      spacingUm: isCalibrated ? [pixel, pixel, step || pixel] : null,
+      timepoints: heldTimes(p),
+      channels: channels.map((c) => ({
+        name: c.name,
+        color: c.color,
+        datatypeCode:
+          c.samples === 3 ? NiiDataType.DT_RGB24 : frames.datatypeCode,
+      })),
+      async read(t, wanted, signal) {
+        const indices = Array.from({ length: depth }, (_, slice) =>
+          indexOf(p, t, slice),
+        )
+        if (!indices.every(frames.has))
+          throw new Error(`ND2: time point ${t} is incomplete`)
+        const make = getTypedArrayConstructor(frames.datatypeCode) ?? Uint8Array
+        const chosen = wanted.map((c) => channels[c])
+        const out = chosen.map(
+          (c): TypedVoxelArray => new make(width * height * depth * c.samples),
+        )
+        for (const [slice, index] of indices.entries()) {
+          signal?.throwIfAborted()
+          await frames.read(index, chosen, out, slice)
+        }
+        return out
+      },
+    }),
+  )
+  const held = images.filter((image) => image.timepoints > 0)
+  if (!held.length) throw new Error('ND2: no complete time point')
+  return held
+}
+
 export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
   const magic = new DataView(await readBytes(file, 0, 4)).getUint32(0, true)
   if (magic === JP2_MAGIC)
-    throw new Error('ND2: files from before 2009 (JPEG 2000) are not supported')
+    return (await import('./nd2Jpeg2000')).openOldNd2(file)
   if (magic !== CHUNK_MAGIC) throw new Error('ND2: not an ND2 file')
 
   const { frames, named } = await readChunkMap(file)
@@ -255,8 +361,6 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
   const isZlib = compression === 0
   const { make, code } = ARRAYS[bits]
   const channels = readChannels(picture, samples)
-  if (bits !== 8 && channels.some((c) => c.samples === 3))
-    throw new Error(`ND2: ${bits}-bit color is not supported`)
   // Rows can be padded.
   const rowSamples =
     (getNumber(attributes, 'uiWidthBytes') * 8) / bits || width * samples
@@ -264,88 +368,28 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
     throw new Error('ND2: the row size does not fit the width')
   const frameBytes = (rowSamples * height * bits) / 8
 
-  const loops = readLoops(experiment)
-  const loopOf = (axis: Loop['axis']) => loops.find((l) => l.axis === axis)
-  const position = loopOf('position')
-  const time = loopOf('time')
-  const z = loopOf('z')
-  const depth = z?.count ?? 1
-
-  const pixel = getNumber(picture, 'dCalibration')
-  const isCalibrated = get(picture, 'bCalibrated') === true && pixel > 0
-  let step = Math.abs(getNumber(z?.parameters, 'dZStep'))
-  if (!step && depth > 1)
-    step =
-      Math.abs(
-        getNumber(z?.parameters, 'dZHigh') - getNumber(z?.parameters, 'dZLow'),
-      ) /
-      (depth - 1)
-
-  // The 8 bytes before the pixels are the time of the frame.
-  const readFrame = async (offset: number) =>
-    new make(
-      isZlib
-        ? await inflate(await readChunk(file, offset, 8))
-        : await readChunk(file, offset, 8, frameBytes),
-    )
-
-  const names = position
-    ? pointNames(position.parameters).filter((_, i) => position.isValid(i))
-    : ['']
-  const frameAt = (p: number, t: number, slice: number) =>
-    frames.get(
-      p * (position?.stride ?? 0) +
-        t * (time?.stride ?? 0) +
-        slice * (z?.stride ?? 0),
-    )
-  // A recording stopped early states more time points than it holds whole.
-  const heldTimes = (p: number) => {
-    let count = Math.min(time?.count ?? 1, frames.size)
-    while (count > 0 && frameAt(p, count - 1, depth - 1) === undefined) count--
-    return count
-  }
-  const images = names.map(
-    (name, p): MicroscopyImage => ({
-      name: name || (names.length > 1 ? `Position ${p + 1}` : ''),
-      dims: [width, height, depth],
-      spacingUm: isCalibrated ? [pixel, pixel, step || pixel] : null,
-      timepoints: heldTimes(p),
-      channels: channels.map((c) => ({
-        name: c.name,
-        color: c.color,
-        datatypeCode: c.samples === 3 ? NiiDataType.DT_RGB24 : code,
-      })),
-      async read(t, wanted, signal) {
-        const offsets = Array.from({ length: depth }, (_, slice) => {
-          const offset = frameAt(p, t, slice)
-          if (offset === undefined)
-            throw new Error(`ND2: time point ${t} is incomplete`)
-          return offset
-        })
-        const out = wanted.map(
-          (c): TypedVoxelArray =>
-            new make(width * height * depth * channels[c].samples),
-        )
-        for (const [slice, offset] of offsets.entries()) {
-          signal?.throwIfAborted()
-          const frame = await readFrame(offset)
-          if (frame.byteLength < frameBytes)
-            throw new Error(`ND2: time point ${t} is incomplete`)
-          for (const [i, c] of wanted.entries()) {
-            const { samples: size, first } = channels[c]
-            const copy =
-              size === 3 ? copyBgr : samples === 1 ? copyRows : copyOne
-            const to = slice * width * height * size
-            copy(frame, first, samples, rowSamples, out[i], to, width, height)
-          }
-        }
-        return out
-      },
-    }),
-  )
-  const held = images.filter((image) => image.timepoints > 0)
-  if (!held.length) throw new Error('ND2: no complete time point')
-  return held
+  return imagesOf(experiment, picture, channels, {
+    size: [width, height],
+    datatypeCode: code,
+    count: frames.size,
+    has: (index) => frames.has(index),
+    async read(index, wanted, out, slice) {
+      // The 8 bytes before the pixels are the time of the frame.
+      const offset = frames.get(index) ?? 0
+      const frame = new make(
+        isZlib
+          ? await inflate(await readChunk(file, offset, 8))
+          : await readChunk(file, offset, 8, frameBytes),
+      )
+      if (frame.byteLength < frameBytes)
+        throw new Error('ND2: a frame is cut short')
+      for (const [i, { samples: size, first }] of wanted.entries()) {
+        const copy = size === 3 ? copyBgr : samples === 1 ? copyRows : copyOne
+        const at = slice * width * height * size
+        copy(frame, first, samples, rowSamples, out[i], at, width, height)
+      }
+    },
+  })
 }
 
 type Copy = (

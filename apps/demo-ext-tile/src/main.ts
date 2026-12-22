@@ -159,6 +159,9 @@ const applyDisplay = (v: SlideView) => {
   // Blue is the light theme's --nv-accent, #264a68.
   const [r, g, b] = backgroundSelect.value.split(' ').map((v) => +v / 255)
   v.renderer.clearColor = [r, g, b]
+  // Also behind missing pixels, unless the slide states its own colour.
+  if (v.slide && !v.slide.manifest.backgroundColor)
+    v.slide.backgroundColor = [r, g, b, 1]
   v.requestRender()
 }
 for (const select of [filterSelect, backgroundSelect])
@@ -429,9 +432,9 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
   try {
     const slide = slideFor(await shownNow.open(signal))
     slide.setLevelChoice(levelChoice())
-    applyDisplay(second)
     // No fit: the link puts it where the main view is.
     second.setSlide(slide, { fit: false })
+    applyDisplay(second)
     if (id !== compareCount) throw new Error('superseded')
   } catch (err) {
     second.destroy()
@@ -481,6 +484,7 @@ async function open(
     // disposes) its source; the view owns the slide.
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
+    applyDisplay(view)
     skyAt = (next as Partial<FitsSlideSource>).skyAt ?? null
     tools.clear()
     syncCompareModes(nextSlide)

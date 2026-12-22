@@ -33,6 +33,10 @@ const FORMATS: Record<RawFormat, [GPUTextureFormat, number]> = {
   f32: ['r32float', 4],
 }
 
+// Float samples only: a missing (NaN) one adds nothing, not even alpha (_flushJobs).
+const skipNaN = `  if ((bitcast<u32>(v) & 0x7fffffffu) > 0x7f800000u) { return vec4f(0.0); }
+`
+
 const shaderCode = (kind: Kind): string => /* wgsl */ `
 struct Params {
   // fuseUniforms, all times scale: calMin head, width, LUT row, invert
@@ -53,7 +57,7 @@ fn vertex_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 @fragment
 fn fragment_main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let v = f32(textureLoad(raw, vec2i(pos.xy) - 1, 0).r);
-  // max() keeps the compiler from folding the two uniforms into one float32 calMin.
+${kind === 'float' ? skipNaN : ''}  // max() keeps the compiler from folding the two uniforms into one float32 calMin.
   // Scaled as the uniforms (fuseUniforms); a sample far outside the window
   // may reach +-Infinity, which still lands on level 255 or 0.
   let d = max(v * p.scale - p.window.x, -3.4e38) - p.calMinRest;
@@ -66,7 +70,6 @@ fn fragment_main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   } else if ((g + 0.5) * w <= n) {
     g += 1.0;
   }
-  // NaN fails the test: level 0, as fuseSamples (clamp(NaN) is undefined).
   g = select(0.0, min(g, 255.0), n > 0.0);
   if (p.window.w > 0.5) {
     g = 255.0 - g;
@@ -177,13 +180,13 @@ export class TileFuserGPU extends TileFuserBase<
         }
         device.queue.writeBuffer(uniform, 0, params)
         const encoder = device.createCommandEncoder()
-        const into = (texture: GPUTexture): GPURenderPassEncoder => {
+        const into = (texture: GPUTexture, a: number): GPURenderPassEncoder => {
           const pass = encoder.beginRenderPass({
             colorAttachments: [
               {
                 view: texture.createView(),
                 loadOp: 'clear',
-                clearValue: { r: 0, g: 0, b: 0, a: 1 },
+                clearValue: { r: 0, g: 0, b: 0, a },
                 storeOp: 'store',
               },
             ],
@@ -191,7 +194,8 @@ export class TileFuserGPU extends TileFuserBase<
           pass.setViewport(1, 1, target.width, target.height, 0, 1)
           return pass
         }
-        let pass = into(target.texture)
+        // Float tiles: opaque only where a layer has a value.
+        let pass = into(target.texture, layers[0]?.[1].format === 'f32' ? 0 : 1)
         layers.forEach(([, raw], k) => {
           pass.setPipeline(
             this._pipeline(device, KIND[raw.format], plan.additive),
@@ -202,7 +206,7 @@ export class TileFuserGPU extends TileFuserBase<
         })
         if (target.labels) {
           pass.end()
-          pass = into(target.labels)
+          pass = into(target.labels, 1)
         }
         labels.forEach(([l, raw], k) => {
           pass.setPipeline(

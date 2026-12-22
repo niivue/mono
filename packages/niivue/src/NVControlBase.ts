@@ -4316,8 +4316,8 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
-  /** Add a volume. A volume load, document or destroy called after this, and
-   * finished first, drops it. */
+  /** Add a volume. A volume load, document or destroy called while this is
+   * still loading drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
     await this._addVolume(volume)
     return this
@@ -4330,14 +4330,16 @@ export default class NiiVue extends EventTarget {
     return () => this._loadSeq.volumes <= ticket
   }
 
-  /** @internal addVolume, giving the image added, or null when it was dropped. */
+  /** @internal addVolume, giving the image added, or null when it was dropped:
+   * by a newer load, or because `isWanted` is false once it is ready. */
   async _addVolume(
     volume: ImageFromUrlOptions | NVImage,
     ticket = this._volumeTickets,
+    isWanted = () => true,
   ): Promise<NVImage | null> {
     const prepared = await NVModel.prepareVolume(volume)
     // Dropped only by a replace called after this add.
-    if (this._loadSeq.volumes > ticket) return null
+    if (this._loadSeq.volumes > ticket || !isWanted()) return null
     const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
@@ -4520,6 +4522,15 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     } = {},
   ): this {
+    this._addMrsiSignal(volumeId, opts)
+    return this
+  }
+
+  /** @internal addMrsiSignal, giving the signal added. */
+  _addMrsiSignal(
+    volumeId: string,
+    opts: Parameters<NiiVue['addMrsiSignal']>[1] = {},
+  ): NVSignalType {
     const vol = this.model.volumes.find((v) => v.id === volumeId)
     if (!vol?.complexFID || !vol.mrsMeta) {
       throw new Error(
@@ -4535,8 +4546,7 @@ export default class NiiVue extends EventTarget {
       const removed = this.model.removeSignal(index)
       if (removed) this.emit('signalRemoved', { signal: removed, index })
     }
-    this._attachMrsi(vol, opts, false)
-    return this
+    return this._attachMrsi(vol, opts, false)
   }
 
   /** Add the crosshair spectrum of MRSI `vol`, owning it before listeners run. */
@@ -4548,7 +4558,7 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     },
     isAuto: boolean,
-  ): void {
+  ): NVSignalType {
     const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
     const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
@@ -4581,6 +4591,7 @@ export default class NiiVue extends EventTarget {
     if (isAuto) this._autoMrsi = { signal: sig, volume: vol }
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
+    return sig
   }
 
   /**
@@ -8939,7 +8950,8 @@ export default class NiiVue extends EventTarget {
    * A drawing whose header has no spatial transform (qform and sform codes 0)
    * is placed by index, so it must match the background's dims.
    * Resolves false on failure, or when a later `loadDrawing`,
-   * `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+   * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+   * while this one is loading.
    */
   async loadDrawing(
     source: string | File | ImageFromUrlOptions,
@@ -9053,6 +9065,7 @@ export default class NiiVue extends EventTarget {
 
   destroy(): void {
     this._supersedeScene()
+    this.cancelDrawingLoad()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true

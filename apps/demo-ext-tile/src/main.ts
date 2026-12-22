@@ -159,6 +159,9 @@ const applyDisplay = (v: SlideView) => {
   // Blue is the light theme's --nv-accent, #264a68.
   const [r, g, b] = backgroundSelect.value.split(' ').map((v) => +v / 255)
   v.renderer.clearColor = [r, g, b]
+  // Also behind missing pixels, unless the slide states its own colour.
+  if (v.slide && !v.slide.manifest.backgroundColor)
+    v.slide.backgroundColor = [r, g, b, 1]
   v.requestRender()
 }
 for (const select of [filterSelect, backgroundSelect])
@@ -429,9 +432,9 @@ async function runCompare(id: number, signal: AbortSignal): Promise<void> {
   try {
     const slide = slideFor(await shownNow.open(signal))
     slide.setLevelChoice(levelChoice())
-    applyDisplay(second)
     // No fit: the link puts it where the main view is.
     second.setSlide(slide, { fit: false })
+    applyDisplay(second)
     if (id !== compareCount) throw new Error('superseded')
   } catch (err) {
     second.destroy()
@@ -481,6 +484,7 @@ async function open(
     // disposes) its source; the view owns the slide.
     const nextSlide = slideFor(next)
     view.setSlide(nextSlide)
+    applyDisplay(view)
     skyAt = (next as Partial<FitsSlideSource>).skyAt ?? null
     tools.clear()
     syncCompareModes(nextSlide)
@@ -593,7 +597,9 @@ async function openFiles(files: File[]): Promise<void> {
       )
       return
     }
-    listSeries(candidates)
+    // A label photo can name the patient: it opens only when picked.
+    const pick = candidates.findIndex((c) => !c.isLabel)
+    listSeries(candidates, pick)
     if (index) seriesLabel.hidden = false
     skippedNote = skipped.join('\n')
     if (index)
@@ -601,7 +607,13 @@ async function openFiles(files: File[]): Promise<void> {
     else if (skipped.length) indexNote = skippedText(skipped.length)
     // Every candidate keeps the listing signal, so it is never aborted from here.
     opening = null
-    openIndexed(0)
+    if (pick >= 0) return openIndexed(pick)
+    opening = new AbortController() // keeps the status below
+    spinner.hidden = true
+    say(
+      'Only a label photo opens, which can name the patient. Pick it to see it.',
+      skippedNote,
+    )
   } catch (err) {
     if (id !== openCount) return
     console.error(err)

@@ -25,6 +25,10 @@ void main() {
   gl_Position = vec4(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0, 0.0, 1.0);
 }`
 
+// Float samples only: a missing (NaN) one adds nothing, not even alpha (_flushJobs).
+const skipNaN = `
+  if ((floatBitsToUint(v) & 0x7fffffffu) > 0x7f800000u) { color = vec4(0.0); return; }`
+
 const fragSrc = (sampler: string): string => `#version 300 es
 precision highp float;
 precision highp int;
@@ -36,7 +40,7 @@ uniform float calMinRest;
 uniform float scale;
 out vec4 color;
 void main() {
-  float v = float(texelFetch(raw, ivec2(gl_FragCoord.xy) - 1, 0).r);
+  float v = float(texelFetch(raw, ivec2(gl_FragCoord.xy) - 1, 0).r);${sampler === 'sampler2D' ? skipNaN : ''}
   // max() keeps the compiler from folding the two uniforms into one float32 calMin.
   // Scaled as the uniforms (fuseUniforms); a sample far outside the window
   // may reach +-Infinity, which still lands on level 255 or 0.
@@ -47,7 +51,6 @@ void main() {
   float g = floor(n / w + 0.5);
   if ((g - 0.5) * w > n) g -= 1.0;
   else if ((g + 0.5) * w <= n) g += 1.0;
-  // NaN fails the test: level 0, as fuseSamples (clamp(NaN) is undefined).
   g = n > 0.0 ? min(g, 255.0) : 0.0;
   if (window.w > 0.5) g = 255.0 - g;
   color = vec4(texelFetch(lut, ivec2(int(g), int(window.z)), 0).rgb, 1.0);
@@ -156,7 +159,6 @@ export class TileFuserGL extends TileFuserBase<
     gl.disable(gl.CULL_FACE)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
-    gl.clearColor(0, 0, 0, 1)
     // Edge tiles have odd widths: rows are not 4-byte aligned.
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
@@ -165,7 +167,7 @@ export class TileFuserGL extends TileFuserBase<
       this._pool,
       (s, plane) => this._upload(gl, s, plane),
       ({ target, plan }, layers, labels) => {
-        const into = (texture: WebGLTexture) => {
+        const into = (texture: WebGLTexture, alpha: number) => {
           gl.framebufferTexture2D(
             gl.DRAW_FRAMEBUFFER,
             gl.COLOR_ATTACHMENT0,
@@ -174,10 +176,12 @@ export class TileFuserGL extends TileFuserBase<
             0,
           )
           gl.viewport(0, 0, target.width + 2, target.height + 2)
+          gl.clearColor(0, 0, 0, alpha)
           gl.clear(gl.COLOR_BUFFER_BIT)
           gl.viewport(1, 1, target.width, target.height)
         }
-        into(target.texture)
+        // Float tiles: opaque only where a layer has a value.
+        into(target.texture, layers[0]?.[1].format === 'f32' ? 0 : 1)
         gl.blendEquation(plan.additive ? gl.FUNC_ADD : gl.MAX)
         for (const [l, raw] of layers) {
           const shader = this._shader(gl, raw.format)
@@ -189,7 +193,7 @@ export class TileFuserGL extends TileFuserBase<
           gl.bindTexture(gl.TEXTURE_2D, raw.texture)
           gl.drawArrays(gl.TRIANGLES, 0, 3)
         }
-        if (target.labels) into(target.labels)
+        if (target.labels) into(target.labels, 1)
         for (const [l, raw] of labels) {
           const shader = this._shader(gl, raw.format, true)
           shader.use(gl)

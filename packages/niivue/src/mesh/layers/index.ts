@@ -348,6 +348,7 @@ export function compositeLayers(
     let lut: Uint8ClampedArray
     let lutNeg: Uint8ClampedArray | null = null
     const isLabel = layer.colormapLabel !== null
+    const offTableAlpha = NVCmaps.offTableAlpha(layer)
 
     if (isLabel) {
       // Use label colormap directly
@@ -395,12 +396,16 @@ export function compositeLayers(
         const labelMin = layer.colormapLabel?.min ?? 0
         const labelMax = layer.colormapLabel?.max ?? 0
         const labelIdx = Math.round(scalar)
-        if (labelIdx < labelMin || labelIdx > labelMax) continue
-        const lutOffset = (labelIdx - labelMin) * 4
-        lr = lut[lutOffset]
-        lg = lut[lutOffset + 1]
-        lb = lut[lutOffset + 2]
-        la = lut[lutOffset + 3]
+        if (labelIdx >= labelMin && labelIdx <= labelMax) {
+          const lutOffset = (labelIdx - labelMin) * 4
+          lr = lut[lutOffset]
+          lg = lut[lutOffset + 1]
+          lb = lut[lutOffset + 2]
+          la = lut[lutOffset + 3]
+        } else if (offTableAlpha && Number.isFinite(labelIdx)) {
+          ;[lr, lg, lb] = NVCmaps.idColor(labelIdx)
+          la = offTableAlpha
+        } else continue
         if (la === 0) continue // transparent label
         la = (la * opacity) / 255
       } else if (lutNeg && scalar < 0) {

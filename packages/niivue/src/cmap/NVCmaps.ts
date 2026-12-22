@@ -212,6 +212,17 @@ type HiddenLabelSource = {
 /** Alpha scale of labels outside a non-empty `selectedLabels`. */
 const UNSELECTED_ALPHA = 0.25
 
+/**
+ * Alpha (0..255) of label IDs outside a volume's or layer's table: the
+ * generated palette still colours them ({@link idColor}). 0 for a fixed table.
+ */
+export function offTableAlpha(
+  vol: HiddenLabelSource & { colormap?: string },
+): number {
+  if (!vol.colormapLabel || !isGeneratedLabelColormap(vol.colormap)) return 0
+  return vol.selectedLabels?.length ? Math.round(255 * UNSELECTED_ALPHA) : 255
+}
+
 const _shownLabelLuts = new WeakMap<
   HiddenLabelSource,
   { source: LUT; key: string; shown: LUT }
@@ -300,10 +311,13 @@ function applyWindow(
 /**
  * Colour for a label ID in the generated `Random` palette: a 32-bit integer
  * hash, so the same ID gets the same colour in every volume and session.
- * Channels stay in 64..255 so no label reads as background black.
+ * Channels stay in 64..255 so no label reads as background black. The orient
+ * shaders repeat it.
  */
-function idColor(id: number): [number, number, number] {
-  let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b)
+export function idColor(id: number): [number, number, number] {
+  // The shaders hold IDs as floats: UINT32_MAX rounds past 32 bits.
+  const bounded = Math.max(-2147483648, Math.min(id, 4294967040))
+  let h = Math.imul(bounded ^ 0x9e3779b9, 0x85ebca6b)
   h ^= h >>> 13
   h = Math.imul(h, 0xc2b2ae35)
   h ^= h >>> 16
@@ -315,7 +329,8 @@ function idColor(id: number): [number, number, number] {
 }
 
 // ponytail: caps the generated palette at what one LUT texture holds on the
-// default WebGPU limit (256 wide x 8192 rows); wider ID ranges clamp.
+// default WebGPU limit (256 wide x 8192 rows). IDs past it take idColor in the
+// shaders and offTableAlpha, so none can be hidden or selected on its own.
 const MAX_GENERATED_LABELS = 256 * 8192
 
 /** The generated palette over IDs lo..hi; ID 0 is transparent. */
@@ -368,7 +383,7 @@ export function labelLutFor(
     let hi = Math.ceil(Math.max(finite(range[1]), 255))
     if (hi - lo + 1 > MAX_GENERATED_LABELS) {
       log.warn(
-        `Random: label range ${lo}..${hi} exceeds ${MAX_GENERATED_LABELS} IDs; IDs outside the kept span share its end colours.`,
+        `Random: label range ${lo}..${hi} exceeds ${MAX_GENERATED_LABELS} IDs; IDs outside the kept span cannot be hidden or selected one by one.`,
       )
       // Drop the far negative IDs first (often a fill value), then the high
       // ones, so 0..255 always keeps its colours.

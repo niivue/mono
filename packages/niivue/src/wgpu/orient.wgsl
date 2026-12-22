@@ -14,7 +14,7 @@ struct Uniforms {
   modMtxRow1 : vec4<f32>, // modulation matrix row 1
   modMtxRow2 : vec4<f32>, // modulation matrix row 2
   modMtxRow3 : vec4<f32>, // modulation matrix row 3
-  modFlags  : vec4<f32>,  // x = modulation mode (0 none, 1 RGB, 2 alpha), y = atlasOutline, z = keep colormap alpha
+  modFlags  : vec4<f32>,  // x = modulation mode (0 none, 1 RGB, 2 alpha), y = atlasOutline, z = keep colormap alpha, w = alpha of generated label colours outside the table (0 = clamp)
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -27,6 +27,18 @@ struct Uniforms {
 @group(0) @binding(5) var colorMapNeg : texture_2d<f32>;
 // Modulation weight (always f32, [0,1], modulator native order); textureLoad (no sampler).
 @group(0) @binding(6) var modTex : texture_3d<f32>;
+
+// idColor of NVCmaps.ts, for the generated palette's IDs its table lacks.
+// 4294967040 is the largest float below 2^32.
+fn idColor(id : f32) -> vec3<f32> {
+  let bits = select(u32(min(id, 4294967040.0)), bitcast<u32>(i32(id)), id < 0.0);
+  var h = (bits ^ 0x9e3779b9u) * 0x85ebca6bu;
+  h ^= h >> 13u;
+  h *= 0xc2b2ae35u;
+  h ^= h >> 16u;
+  let rgb = (vec3<u32>(h, h >> 8u, h >> 16u) & vec3<u32>(255u)) % vec3<u32>(192u);
+  return vec3<f32>(rgb + vec3<u32>(64u)) / 255.0;
+}
 
 @compute @workgroup_size(8, 8, 4)
 fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
@@ -78,9 +90,11 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   // Label colormap: discrete integer index → LUT color
   let isLabel = u.flags.y;
   if (isLabel > 0.5) {
-    let rawLabel = i32(round(f));
-    // Index 0 is always unlabeled (air/background) → transparent
-    if (rawLabel == 0) {
+    // Float: an ID may be past the signed 32-bit range.
+    let rawLabel = round(f);
+    // Index 0 is always unlabeled (air/background) → transparent, as are NaN
+    // and infinity (all exponent bits set)
+    if (rawLabel == 0.0 || (bitcast<u32>(f) & 0x7f800000u) == 0x7f800000u) {
       textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(0.0));
       return;
     }
@@ -99,7 +113,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
           var probe = texelCoord;
           probe[axis] = clamp(probe[axis] + s * d, 0, hi[axis]);
           let nRaw = f32(textureLoad(scalarTex, probe, 0).r) * slope + intercept;
-          if (i32(round(nRaw)) != rawLabel) {
+          if (round(nRaw) != rawLabel) {
             isBoundary = true;
           }
         }
@@ -111,10 +125,13 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     }
     let labelMin = u.flags.z;
     let labelWidth = u.flags.w;
-    let labelIdx = rawLabel - i32(labelMin);
-    let clampedIdx = clamp(labelIdx, 0, i32(labelWidth) - 1);
+    let labelIdx = rawLabel - labelMin;
+    let clampedIdx = i32(clamp(labelIdx, 0.0, labelWidth - 1.0));
     // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
     var labelColor = textureLoad(colorMap, vec2<i32>(clampedIdx % 256, clampedIdx / 256), 0);
+    if (u.modFlags.w > 0.0 && labelIdx != f32(clampedIdx)) {
+      labelColor = vec4<f32>(idColor(rawLabel), u.modFlags.w);
+    }
     let overlayOpacityLabel = u.flags.x;
     if (overlayOpacityLabel > 0.0) {
       labelColor.a *= overlayOpacityLabel;

@@ -430,6 +430,7 @@ export function writeOrientUniforms(
     keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
     true,
   )
+  dv.setFloat32(188, u.offTableAlpha, true)
   device.queue.writeBuffer(uniformBuffer, 0, ab)
 }
 

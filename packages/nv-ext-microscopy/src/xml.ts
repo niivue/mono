@@ -1,0 +1,78 @@
+/** An element of the XML in a microscope file; tags lose their namespace. */
+export interface XmlNode {
+  tag: string
+  attributes: Record<string, string>
+  children: XmlNode[]
+  text: string
+}
+
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+}
+const unescapeXml = (text: string) =>
+  text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) =>
+    name
+      ? (ENTITIES[name] ?? whole)
+      : String.fromCodePoint(dec ? Number(dec) : Number.parseInt(hex, 16)),
+  )
+
+/**
+ * The document as a tree, under an unnamed root. Enough for the metadata these
+ * files hold, and unlike `DOMParser` it also runs in a worker.
+ */
+export function parseXml(source: string): XmlNode {
+  const root: XmlNode = { tag: '', attributes: {}, children: [], text: '' }
+  const open = [root]
+  const tokens =
+    /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[?!][^>]*>|<(\/?)([^\s/<>]+)((?:"[^"]*"|'[^']*'|[^"'<>])*?)(\/?)>|([^<]+)/g
+  for (const [, raw, close, name, inside, leaf, text] of source.matchAll(
+    tokens,
+  )) {
+    const parent = open[open.length - 1]
+    if (raw || text) parent.text += raw ?? unescapeXml(text)
+    if (!name) continue
+    if (close) {
+      if (open.length > 1) open.pop()
+      continue
+    }
+    const node: XmlNode = {
+      tag: name.slice(name.indexOf(':') + 1),
+      attributes: {},
+      children: [],
+      text: '',
+    }
+    for (const [, key, double, single] of inside.matchAll(
+      /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+    ))
+      node.attributes[key] = unescapeXml(double ?? single)
+    parent.children.push(node)
+    if (!leaf) open.push(node)
+  }
+  return root
+}
+
+/** The nodes reached by following `path` down from `node`. */
+export const nodesAt = (
+  node: XmlNode | undefined,
+  ...path: string[]
+): XmlNode[] =>
+  path.reduce(
+    (nodes, tag) =>
+      nodes.flatMap((n) => n.children.filter((c) => c.tag === tag)),
+    node ? [node] : [],
+  )
+
+/** Every node called `tag` below `node`, in document order. */
+export const nodesNamed = (node: XmlNode | undefined, tag: string): XmlNode[] =>
+  (node?.children ?? []).flatMap((child) => [
+    ...(child.tag === tag ? [child] : []),
+    ...nodesNamed(child, tag),
+  ])
+
+/** The text of the first node at `path`, trimmed. */
+export const textAt = (node: XmlNode | undefined, ...path: string[]) =>
+  nodesAt(node, ...path)[0]?.text.trim() ?? ''

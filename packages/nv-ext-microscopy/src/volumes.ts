@@ -18,8 +18,8 @@ export interface MicroscopyImage {
   timepoints: number
   channels: {
     name: string
-    /** 0-255 per component. */
-    color: [number, number, number]
+    /** 0-255 per component, or null when the file states none. */
+    color: [number, number, number] | null
     /** `NiiDataType`; `DT_RGB24` for a color camera. */
     datatypeCode: number
   }[]

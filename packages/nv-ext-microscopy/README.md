@@ -1,6 +1,6 @@
 # @niivue/nv-ext-microscopy
 
-Microscope file formats for [NiiVue](https://github.com/niivue/mono). So far: Nikon ND2.
+Microscope file formats for [NiiVue](https://github.com/niivue/mono). Nikon ND2, Zeiss CZI, Leica LIF and LOF, and Olympus / Evident OIR.
 
 Documentation: https://niivue.github.io/mono/docs/packages/nv-ext-microscopy/
 
@@ -12,25 +12,34 @@ bun add @niivue/nv-ext-microscopy @niivue/niivue
 import { loadMicroscopyVolumes, openMicroscopy } from '@niivue/nv-ext-microscopy'
 
 const images = await openMicroscopy(file) // a File, Blob or URL
-images.map((image) => image.name) // stage positions
+images.map((image) => image.name) // positions, scenes or series
 
 await nv.loadVolumes(await loadMicroscopyVolumes(images, { image: 2 }))
 await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 ```
 
-- `image` defaults to 0, the first position. Positions are never joined into one time series.
+- `image` defaults to 0, the first one in the file. Positions, scenes, series and the tiles of a Leica tile scan are separate images, never joined.
 - One volume per channel, with the file's name and nearest color ramp. Color cameras give RGB24 volumes, visible only when first in the list so they do not cover the others.
-- Only 8-bit, 16-bit and float samples, uncompressed or zlib, ND2 2.0 to 3.0. Refused: the older JPEG 2000 files, lossy compression, 16-bit color and custom loops.
+- An image that cannot be read is left out with a console warning; when none can, `openMicroscopy` throws the reason.
+
+| Format | Reads | Refuses |
+| --- | --- | --- |
+| ND2 | versions 2.0 to 3.0, uncompressed or zlib, 8-bit color | JPEG 2000 (before 2009), lossy compression, custom loops |
+| CZI | uncompressed or Zstandard, scenes, 8-bit color | JPEG XR, mosaics, several views, angles or phases, files split in parts |
+| LIF, LOF | series, tiles, lambda scans (a channel per wavelength), any axis order | rotation and other axes, XLEF projects; FLIM data is not listed |
+| OIR | one file | lambda scans, recordings that go on in more files |
+
 - Slices keep the order they were recorded in. The file does not reliably say which end is the top, so a stack may be mirrored in depth.
+- 16-bit color is refused in every format.
 - Lengths are micrometers, or unitless when the file is not calibrated.
 - Only the parts shown are read from a local file; a URL is downloaded whole.
-- A recording stopped early offers the positions and time points it holds whole.
+- An ND2 recording stopped early offers the time points it holds whole. A CZI plane that was not recorded is blank.
 
-The ND2 layout follows [nd2](https://github.com/tlambert03/nd2) (BSD-3-Clause, Talley Lambert).
+The layouts follow [nd2](https://github.com/tlambert03/nd2) (BSD-3-Clause, Talley Lambert) and [czifile](https://github.com/cgohlke/czifile), [liffile](https://github.com/cgohlke/liffile), [oirfile](https://github.com/cgohlke/oirfile) and [imagecodecs](https://github.com/cgohlke/imagecodecs) (BSD-3-Clause, Christoph Gohlke). [zstddec](https://github.com/donmccurdy/zstddec) unpacks Zstandard.
 
 ## Adding a format
 
-Return a `MicroscopyImage` for each image in the file (`src/volumes.ts`) and pick the reader in `src/index.ts`, behind a dynamic import.
+Return a `MicroscopyImage` for each image in the file (`src/volumes.ts`) and pick the reader in `src/index.ts`, behind a dynamic import. `stackOf` (`src/stack.ts`) builds one from single planes, `parseXml` (`src/xml.ts`) reads XML metadata.
 
 ## Development
 

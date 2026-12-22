@@ -1,13 +1,19 @@
 ---
 title: nv-ext-microscopy
-description: "Open Nikon ND2 microscope files in NiiVue: channels, slices, time points, stage positions and color images."
+description: "Open Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR microscope files in NiiVue: channels, slices, time points and positions."
 ---
 
 import { TabItem, Tabs } from '@astrojs/starlight/components'
 
-`@niivue/nv-ext-microscopy` opens the files microscopes save. So far it reads
-Nikon **ND2** (`.nd2`), versions 2.0 to 3.0. For TIFF, OME-TIFF and Zeiss LSM
-you do not need it: [NiiVue opens those itself](/guide/loading/).
+`@niivue/nv-ext-microscopy` opens the files microscopes save:
+
+- Nikon **ND2** (`.nd2`), versions 2.0 to 3.0
+- Zeiss **CZI** (`.czi`)
+- Leica **LIF** and **LOF** (`.lif`, `.lof`)
+- Olympus / Evident **OIR** (`.oir`)
+
+For TIFF, OME-TIFF and Zeiss LSM you do not need it:
+[NiiVue opens those itself](/guide/loading/).
 
 ## Install
 
@@ -64,9 +70,10 @@ one without the others. Pass `channels: [0, 2]` to load only some.
 A file the user picked is read a piece at a time, so a long recording opens at
 once. A link works too, but is downloaded whole.
 
-## Pick a position
+## Pick an image
 
-One recording can visit many places on the slide. List them, then load one:
+One file can hold many images: the places a recording visited (Nikon positions,
+Zeiss scenes) or a whole session (Leica series). List them, then load one:
 
 ```js
 import { loadMicroscopyVolumes, openMicroscopy } from '@niivue/nv-ext-microscopy'
@@ -87,7 +94,8 @@ await nv.setFrame4D(nv.volumes[0].id, 5)
 ```
 
 Every channel moves together, and each time point is read when you show it. A
-recording that was stopped early offers only the positions and time points it finished.
+Nikon recording that was stopped early offers only the positions and time points
+it finished. A Zeiss channel is blank at the time points it skipped.
 
 ## What to expect
 
@@ -95,5 +103,10 @@ recording that was stopped early offers only the positions and time points it fi
   its lengths count pixels.
 - Slices keep the order they were recorded in. The file does not reliably say
   whether that was up or down, so depth may be mirrored.
-- Files from old versions of the Nikon software (JPEG 2000 inside) and files
-  saved with lossy compression do not open, and the error says why.
+- A Leica lambda scan gives one channel per wavelength, named like `520 nm`.
+  Pass `channels` to choose a few.
+- The tiles of a Leica tile scan are separate images. Save the merged image in
+  the Leica software to see them as one.
+- Some files do not open, and the error says why: whole slides and mosaics from
+  Zeiss, files saved with lossy compression, Nikon files from before 2009, and
+  Olympus recordings split over several files.

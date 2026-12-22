@@ -330,6 +330,9 @@
     "packages/nv-ext-microscopy": {
       "name": "@niivue/nv-ext-microscopy",
       "version": "1.0.0-rc.0",
+      "dependencies": {
+        "zstddec": "^0.2.0",
+      },
       "devDependencies": {
         "@niivue/niivue": "workspace:*",
         "typescript": "^5.9.3",

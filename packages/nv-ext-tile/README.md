@@ -46,7 +46,7 @@ const slide = first ? NVSlide.fromSource(await first.open()) : null
 
 ## MRXS
 
-`openSlide` reads 3DHISTECH MIRAX slides from their folder: `Name.mrxs` with the folder `Name` beside it. The camera's overlapping photos are placed as the scanner recorded them (`level.placement`). Brightfield JPEG only, from slide version 1.9. Older versions, fluorescence and PNG or BMP tiles are refused with the reason. The label and preview photos are not offered. Not by URL.
+`openSlide` reads 3DHISTECH MIRAX slides from their folder: `Name.mrxs` with the folder `Name` beside it. The camera's overlapping photos are placed as the scanner recorded them (`level.placement`). Brightfield and fluorescence, with JPEG, PNG or BMP tiles, from slide version 1.9. Each fluorescence filter is a channel with its name and color. Older versions, slides with more than three filters and filters that share a storage slot are refused with the reason. The label and preview photos are not offered. Not by URL.
 
 ## FITS
 

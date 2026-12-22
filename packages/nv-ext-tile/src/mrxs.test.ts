@@ -73,8 +73,33 @@ IMAGE_CONCAT_FACTOR = 2
 IMAGE_FORMAT = JPEG
 `.replaceAll('\n', '\r\n')
 
+const FLUORESCENCE = `${INI.replace('BRIGHTFIELD', 'FLUORESCENCE')
+  .replace('IMAGE_FORMAT = JPEG', 'IMAGE_FORMAT = PNG')
+  .replace(
+    'HIER_0_COUNT',
+    'HIER_0_VAL_0_SECTION = F0\nHIER_0_VAL_1_SECTION = F1\nHIER_0_COUNT',
+  )}
+[F0]
+FILTER_NAME = DAPI
+COLOR_R = 0
+COLOR_G = 0
+COLOR_B = 255
+STORING_CHANNEL_NUMBER = 0
+DATA_IN_THIS_FILTER_LEVEL = FilterLevel_0
+[F1]
+FILTER_NAME = TRITC
+COLOR_R = 255
+COLOR_G = 0
+COLOR_B = 0
+STORING_CHANNEL_NUMBER = 2
+DATA_IN_THIS_FILTER_LEVEL = FilterLevel_0
+`
+
 const photo = (taken: number, x: number, y: number) =>
   Buffer.concat([Buffer.from([taken]), ints(x, y)])
+
+// A JPEG's start with a JFIF segment of 2 bytes, then its data.
+const JFIF = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xdb]
 
 test('a .mrxs places overlapping photos from tiles that can hold several', async () => {
   const positions = [photo(1, 100, 51), photo(1, 107, 50), photo(0, 0, 0)]
@@ -115,11 +140,12 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
     ini: string,
     indexBytes = layout(27),
     data = plain,
+    tiles = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]),
   ) => [
     file(`a/${name}/Slidedat.ini`, ini),
     file(`a/${name}/Index.dat`, indexBytes),
     file(`a/${name}/Data0000.dat`, data),
-    file(`a/${name}/Data0001.dat`, Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])),
+    file(`a/${name}/Data0001.dat`, tiles),
   ]
   // The last level's page leads to itself.
   const loop = layout(27)
@@ -145,6 +171,12 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
     ),
     file('a/Old.mrxs', 'a photo'),
     ...folder('Old', INI.replace('1.9', '1.6').replace('VIMSLIDE_', '')),
+    file('a/Glow.mrxs', 'a photo'),
+    ...folder('Glow', FLUORESCENCE, layout(27), plain, Buffer.from(JFIF)),
+    file('a/Four.mrxs', 'a photo'),
+    ...folder('Four', FLUORESCENCE.replace(/_0(?=\s*$)/, '_1')),
+    file('a/Twice.mrxs', 'a photo'),
+    ...folder('Twice', FLUORESCENCE.replace('NUMBER = 2', 'NUMBER = 0')),
     file('a/Alone.mrxs', 'a photo'),
     file('a/Loop.mrxs', 'a photo'),
     ...folder('Loop', INI, loop),
@@ -155,11 +187,13 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
   ])
   expect([kind, candidates.map((c) => c.label)]).toEqual([
     'mrxs',
-    ['S.mrxs', 'New.mrxs'],
+    ['S.mrxs', 'New.mrxs', 'Glow.mrxs'],
   ])
   expect(dicom).toBeUndefined()
   expect(skipped?.map((s) => s.reason)).toEqual([
     'Error: slide version 1.6 is not supported',
+    'Error: only one to three fluorescence channels, each stored once, are supported',
+    'Error: only one to three fluorescence channels, each stored once, are supported',
     'Error: a/Alone/Slidedat.ini is missing: open both',
     'Error: its index is damaged',
     'Error: its index is damaged',
@@ -199,5 +233,44 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
       [8, 0, 0, 2, 2, 0, 0.25],
       [8, 2, 0, 2, 2, 1.75, 0],
     ],
+  ])
+  const glow = await candidates[2].open()
+  expect(glow.manifest.channelInfo).toEqual([
+    { name: 'DAPI', rgb: [0, 0, 255], active: true },
+    { name: 'TRITC', rgb: [255, 0, 0], active: true },
+  ])
+  // Each "decodes" to one pixel of red 10, green 20, blue 30.
+  const decoded: number[][] = []
+  const g = globalThis as Record<string, unknown>
+  const saved = [g.createImageBitmap, g.OffscreenCanvas]
+  g.createImageBitmap = async (blob: Blob) => {
+    decoded.push([...new Uint8Array(await blob.arrayBuffer())])
+    return { width: 1, height: 1, close() {} }
+  }
+  g.OffscreenCanvas = class {
+    getContext = () => ({
+      drawImage() {},
+      getImageData: () => ({ data: [10, 20, 30, 255] }),
+    })
+  }
+  try {
+    const samples = async (offset: number, length: number) => {
+      const tile = { x: 0, y: 0, width: 1, height: 1, offset, length }
+      const at = { ...tile, fileUrl: 'Data0001.dat' }
+      const level = glow.manifest.levels[0] as (typeof levels)[0]
+      const read = await glow.fetchTileSamples?.(level, at, [0, 1])
+      return [...(read?.samples ?? [])]
+    }
+    // A JPEG keeps the stored order, blue first; a PNG decodes to red first.
+    expect(await samples(0, JFIF.length)).toEqual([10, 30])
+    expect(await samples(1, 1)).toEqual([30, 10])
+  } finally {
+    ;[g.createImageBitmap, g.OffscreenCanvas] = saved
+  }
+  // The JPEG's JFIF segment gave way to Adobe's, which says RGB.
+  const adobe = [...Buffer.from('Adobe'), 0, 100, 0, 0, 0, 0, 0]
+  expect(decoded[0]).toEqual([
+    ...[0xff, 0xd8, 0xff, 0xee, 0, 14, ...adobe],
+    ...JFIF.slice(8),
   ])
 })

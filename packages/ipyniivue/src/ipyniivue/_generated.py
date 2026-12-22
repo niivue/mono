@@ -689,8 +689,8 @@ and its volumes alive."""
     def add_volume(self, volume: Any) -> None:
         """Add a volume.
 
-        A volume load, document or destroy called after this, and
-        finished first, drops it.
+        A volume load, document or destroy called while this is
+        still loading drops it.
 
         Parameters
         ----------
@@ -1469,7 +1469,8 @@ and its volumes alive."""
         A drawing whose header has no spatial transform (qform and sform codes 0)
         is placed by index, so it must match the background's dims.
         Resolves false on failure, or when a later `loadDrawing`,
-        `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+        `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+        while this one is loading.
 
         Parameters
         ----------

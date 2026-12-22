@@ -36,6 +36,7 @@ niivue/mono/
 │   ├── nv-ext-drawing/      @niivue/nv-ext-drawing — Drawing & segmentation tools
 │   ├── nv-ext-em/           @niivue/nv-ext-em — Electron microscopy formats
 │   ├── nv-ext-image-processing/ @niivue/nv-ext-image-processing — Image processing
+│   ├── nv-ext-microscopy/   @niivue/nv-ext-microscopy — Microscope file formats
 │   ├── nv-ext-save-html/    @niivue/nv-ext-save-html — Export scene as HTML
 │   └── dev-images/      @niivue/dev-images — Shared test images (Git LFS)
 ├── nx-tools/

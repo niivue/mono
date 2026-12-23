@@ -5,6 +5,7 @@
 
 import type { ByteLru } from '@/byteLru'
 import type { NVImage } from '@/NVTypes'
+import { chunkRegions } from '@/view/chunkStackFuse'
 import type { ChunkPlan, Vec3i } from './chunking'
 import { extractChunkBytes } from './orientChunked'
 import { extractChunkBytesReoriented, isIdentityPermutation } from './reorient'
@@ -81,7 +82,7 @@ export function createChunkFetcher(
   nvimage: NVImage,
   plan: ChunkPlan,
   bytesPerVoxel: number,
-  decoded: ByteLru<number, Uint8Array> | null,
+  decoded: ByteLru<string, Uint8Array> | null,
 ): ChunkFetcher {
   const dimsRAS = nvimage.dimsRAS ?? []
   const volumeDims: Vec3i = [dimsRAS[1], dimsRAS[2], dimsRAS[3]]
@@ -96,6 +97,8 @@ export function createChunkFetcher(
     )
   }
   const chunkSource = nvimage.chunkSource
+  // The decoded tier's keys: a region keeps its key when a re-plan moves it.
+  const regions = chunkRegions(plan)
   const dt = nvimage.hdr.datatypeCode
 
   const frame4D = nvimage.frame4D ?? 0
@@ -173,8 +176,12 @@ export function createChunkFetcher(
     // The decoded tier is consulted AFTER the in-flight map so a read already
     // on the wire is never duplicated, and before any new read so an evicted
     // chunk comes back as an upload rather than a fetch + decode.
-    const held = decoded?.has(index) ? decoded.get(index) : undefined
-    if (held) return Promise.resolve(held)
+    const key = regions[index]
+    const held = decoded?.has(key) ? decoded.get(key) : undefined
+    if (held) {
+      nvimage.chunkReused?.(key, held, chunkSource)
+      return Promise.resolve(held)
+    }
     const controller = new AbortController()
     const promise = computeBytes(index, controller.signal)
     const entry: ChunkFetch = { promise, controller }
@@ -199,16 +206,16 @@ export function createChunkFetcher(
     // Hand the decoded bytes to the tier instead of dropping them: this is the
     // only moment they exist, and holding them through the chunk's residency
     // is what makes its eventual eviction a demotion rather than a loss.
-    if (chunkSource) decoded?.set(index, chunkBytes)
+    if (chunkSource) decoded?.set(regions[index], chunkBytes)
     return chunkBytes
   }
 
   function prefetchChunk(index: number, speculative = false): void {
-    if (!chunkSource) return
+    if (!chunkSource || nvimage.chunkHold?.()) return
     if (fetchCache.has(index)) return
     // Already decoded: there is nothing to warm, and counting the lookup here
     // would credit the tier for a read the pump never made.
-    if (decoded?.peek(index)) return
+    if (decoded?.peek(regions[index])) return
     const cap = speculative
       ? MAX_PREFETCHED_CHUNKS - PREFETCH_SLOTS_RESERVED
       : MAX_PREFETCHED_CHUNKS

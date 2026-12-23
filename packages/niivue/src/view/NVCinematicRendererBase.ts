@@ -32,6 +32,8 @@ export abstract class NVCinematicRendererBase<
   protected gradTex: TTex | null = null
   protected extTex: TTex | null = null
   protected matIdTex: TTex | null = null
+  /** Slices of matIdTex holding ids; null when it is not on the volume grid. */
+  protected matIdZRange: [number, number] | null = null
   protected matTable: TTex | null = null
   protected tfColor: TTex | null = null
   protected tfMat: TTex | null = null
@@ -73,10 +75,14 @@ export abstract class NVCinematicRendererBase<
     dims: readonly number[],
   ): void
   protected abstract _uploadTF(tf: BakedTransferFunction): void
-  protected abstract _uploadMaterialIds(
+  protected abstract _createMaterialIds(dims: readonly number[]): TTex
+  /** Write slices zMin..zMax (inclusive) of `ids`. */
+  protected abstract _writeMaterialIds(
     ids: Uint8Array,
     dims: readonly number[],
-  ): TTex
+    zMin: number,
+    zMax: number,
+  ): void
   protected abstract _uploadMaterialTable(materials: Float32Array): void
   protected abstract _createTile(width: number, height: number): TTile
   protected abstract _freeTile(tile: TTile): void
@@ -110,6 +116,7 @@ export abstract class NVCinematicRendererBase<
       const { values, geometry } = update.intensity
       this._deleteTexture(this.huTex)
       this._deleteTexture(this.gradTex)
+      this.matIdZRange = null
       this._uploadIntensity(values, geometry.dims)
       this.geometry = geometry
       this.needsGradient = true
@@ -125,12 +132,23 @@ export abstract class NVCinematicRendererBase<
       this.needsExtinction = true
     }
     if (update.labels) {
-      const { ids, materials, info } = update.labels
-      this._deleteTexture(this.matIdTex)
-      this.matIdTex =
-        ids && this.geometry
-          ? this._uploadMaterialIds(ids, this.geometry.dims)
-          : this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
+      const { ids, zRange, materials, info } = update.labels
+      if (ids && zRange && this.geometry) {
+        const { dims } = this.geometry
+        const old = this.matIdZRange ?? [0, dims[2] - 1]
+        if (!this.matIdZRange) {
+          this._deleteTexture(this.matIdTex)
+          this.matIdTex = this._createMaterialIds(dims)
+        }
+        // The old span too: its slices may have to be cleared.
+        this._writeMaterialIds(
+          ids,
+          dims,
+          Math.min(old[0], zRange[0]),
+          Math.max(old[1], zRange[1]),
+        )
+        this.matIdZRange = zRange
+      } else this._clearMaterialIds()
       this._uploadMaterialTable(materials)
       this.labelInfo = info
       this.needsExtinction = true
@@ -197,6 +215,13 @@ export abstract class NVCinematicRendererBase<
     return refining
   }
 
+  /** Labels off: a zero-filled 1x1x1 texture keeps the binding valid. */
+  protected _clearMaterialIds(): void {
+    this._deleteTexture(this.matIdTex)
+    this.matIdTex = this._createMaterialIds([1, 1, 1])
+    this.matIdZRange = null
+  }
+
   protected _freeVolume(): void {
     for (const t of [
       this.huTex,
@@ -214,8 +239,7 @@ export abstract class NVCinematicRendererBase<
     this.overlayVersion = -1
     this.tf = null
     this.cpu = new CinematicCpuCache()
-    this._deleteTexture(this.matIdTex)
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
+    this._clearMaterialIds()
     this.labelInfo = [0, 1, 0, 0]
   }
 }

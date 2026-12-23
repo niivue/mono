@@ -52,7 +52,7 @@ export function createChunkUploaderGL(
   nvimage: NVImage,
   plan: ChunkPlan,
   wantsGradient: () => boolean = () => true,
-  decoded: ByteLru<number, Uint8Array> | null = null,
+  decoded: ByteLru<string, Uint8Array> | null = null,
   modulation: ModulationTextureParams | null = null,
 ): ChunkUploaderGL {
   const dt = nvimage.hdr.datatypeCode

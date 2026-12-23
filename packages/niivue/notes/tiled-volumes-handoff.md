@@ -1896,8 +1896,8 @@ remains present-but-unused for one more sub-step.
    follow-up `requestAnimationFrame` so the new chunk is drawn. The pump is
    self-sustaining — each rendered frame uploads one chunk and triggers the
    next frame — and stops when the queue empties.
-4. **Re-entrancy (WebGPU).** `uploadChunk` is async there (`orient` compute +
-   `onSubmittedWorkDone` + gradient). `_pumpInFlight` ensures one pump runs at
+4. **Re-entrancy (WebGPU).** `uploadChunk` is async there, and a pump ends
+   by waiting for the GPU (`_uploadsDone`). `_pumpInFlight` ensures one pump runs at
    a time; a re-entrant call returns false. A chunk re-`requestUpload`ed while
    its upload is in flight is harmlessly re-queued and then removed by `admit`
    (which splices the queue), so no chunk uploads twice. WebGL2's uploader is

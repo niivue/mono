@@ -1,5 +1,6 @@
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
+import type { NVImage } from '@/NVTypes'
 
 /** Per-frame volume renderer settings both backends read from the model. */
 export type VolumeFrameState = {
@@ -17,6 +18,7 @@ export type VolumeFrameState = {
   lodBrightnessCompensation: number
   lodOpacityCompensation: number
   opacityCorrection: number
+  syncFloorOwner(base: NVImage | undefined): void
 }
 
 /** Per-frame slice renderer settings shared with the 3D render. */
@@ -39,6 +41,7 @@ export function syncVolumeFrameState(
   // (entry creation, request, pump) so chunk uploaders can skip the gradient
   // pass when unlit. Matches the gradientAmount passed to the volume draw.
   vr.gradientAmount = md.volume.illumination
+  vr.syncFloorOwner(md.volumes[0])
   // Composite (OVER) vs maximum-intensity projection vs orthogonal slices, for
   // every volume pass this frame (base, overlay, PAQD, drawing, and the
   // independent hi-res overlay cube). CINEMATIC tiles skip the classic

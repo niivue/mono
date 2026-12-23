@@ -41,7 +41,7 @@ export function prepareChunkUploadContext(
   maxTexture3D: number,
   backendName: string,
   bytesPerVoxel: number,
-  decoded: ByteLru<number, Uint8Array> | null,
+  decoded: ByteLru<string, Uint8Array> | null,
   modulation: ModulationTextureParams | null,
 ): ChunkUploadContext {
   const mod = filterSupportedModulation(modulation, maxTexture3D, backendName)

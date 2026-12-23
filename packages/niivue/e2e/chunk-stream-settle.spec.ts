@@ -227,4 +227,77 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     expect(r.gridMs).toBeGreaterThan(FADE_MS * 0.9)
     expect(r.gridMs).toBeLessThan(FADE_MS + SETTLE_BUDGET_MS)
   })
+
+  // Holding the scene for brick 0 would freeze it for a slow store's first read.
+  test(`a scene stays live while a streamed volume loads (${backend})`, async ({
+    page,
+  }) => {
+    const result = (await page.evaluate(`(async () => {
+      ${mount(backend, 'AXIAL')}
+      let open
+      const store = new Promise((resolve) => { open = resolve })
+      const source = {
+        datatypeCode: 2,
+        levels: [{ level: 0, shape: [N, N, N], spacing: [1, 1, 1] }],
+        fetchChunk: async ({ texDims: d }) => {
+          await store
+          return new Uint8Array(d[0] * d[1] * d[2]).fill(255)
+        },
+      }
+      // A viewer that never drew a volume has no textures bound yet.
+      const live = new NiiVue({ backend: nv.backend, sliceType: SLICE_TYPE.AXIAL })
+      const front = canvas.cloneNode()
+      document.body.appendChild(front)
+      await live.attachToCanvas(front)
+      const opts = { calMin: 0, calMax: 255, coarseFloor: false }
+      const loaded = live.loadChunkedVolume(source, opts)
+      const late = new Promise((r) => setTimeout(r, 5000, 'frozen'))
+      const update = loaded.then(() => live.setVolume(0, { calMax: 254 }))
+      const state = await Promise.race([update.then(() => 'live'), late])
+      open()
+      await update
+      await live.whenChunkStreamSettles()
+      return { state }
+    })()`)) as { skip?: string; state?: string }
+    test.skip(!!result.skip, result.skip)
+    expect(result.state).toBe('live')
+    // Drawn with no further update, though it was bound with no brick.
+    expect((await probe(page, 128, 128))[0]).toBeGreaterThan(200)
+  })
+
+  // The view has one overview, the base's: an overlay's own must not replace it
+  // while added, and must once the overlay is the base.
+  test(`the 3D overview follows the base volume (${backend})`, async ({
+    page,
+  }) => {
+    const result = (await page.evaluate(`(async () => {
+      ${mount(backend, 'RENDER')}
+      await nv.loadVolumes([])
+      const source = (value) => ({
+        datatypeCode: 2,
+        levels: [32, 16].map((n, level) => ({
+          level, shape: [n, n, n], spacing: [32 / n, 32 / n, 32 / n],
+        })),
+        fetchChunk: async ({ texDims: d }) =>
+          new Uint8Array(d[0] * d[1] * d[2]).fill(value),
+      })
+      const opts = { calMin: 0, calMax: 255, focus: 'none', floorMaxEdge: 16,
+        cellEdge: 8, placement: 'slices' }
+      await nv.loadChunkedVolume(source(217), opts)
+      await nv.loadChunkedVolume(source(95), opts)
+      window.__step = async (change) => {
+        await change()
+        await nv.whenChunkStreamSettles()
+      }
+      return {}
+    })()`)) as { skip?: string }
+    test.skip(!!result.skip, result.skip)
+    const after = async (change: string) => {
+      await page.evaluate(`window.__step(() => window.__nv.${change})`)
+      return (await probe(page, 128, 128))[0]
+    }
+    expect(await after('setVolume(1, { visible: false })')).toBe(217)
+    expect(await after('removeVolume(0)')).toBe(0)
+    expect(await after('setVolume(0, { visible: true })')).toBe(95)
+  })
 }

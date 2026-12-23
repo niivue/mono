@@ -136,7 +136,8 @@ a rebuild.
   swaps in one synchronous `commit` between GPU passes, and the coarse floor is
   installed inside that update (`UpdateBindGroupsOptions.coarseFloor`) before
   the bricks rebuild. The source reader's `onChunk(bytes, req)` sees every
-  decoded region; a streamed volume's readout (`NVImage.voxelValue`) is exact
+  decoded region (a brick drawn again from the decoded tier is not read:
+  `NVImage.chunkReused` reports it); a streamed volume's readout (`NVImage.voxelValue`) is exact
   from its plan's decoded bricks and otherwise reads the coarse floor,
   flagged `approximate`.
 - **`isDirty` reports an in-place edit to the ordinary path.** A caller that

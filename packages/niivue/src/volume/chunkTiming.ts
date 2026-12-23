@@ -37,10 +37,9 @@
  *   block out x-fastest. Exact, and blocking on whichever thread ran it: with
  *   the chunk worker pool on it runs there, and `offThreadMs` says so.
  * - `upload` — building a texture from the decoded bytes: a volume brick, or
- *   an `NVSlide` tile drawn from the same source. On
- *   WebGPU this awaits `onSubmittedWorkDone`, so it is real GPU time; on
- *   WebGL2 it is the `texImage3D` submission, which is main-thread blocking
- *   but does not include the driver's own asynchronous work.
+ *   an `NVSlide` tile drawn from the same source. Measures main-thread
+ *   submission (`writeTexture` / `texImage3D` + orient dispatch), without
+ *   waiting for the GPU queue to drain.
  * - `gradient` — the per-chunk gradient pass, same caveat per backend.
  *
  * Two derived numbers sit beside the phases, and both are exact rather than

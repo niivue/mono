@@ -133,6 +133,8 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkStreamStats(): ChunkStreamDetail
   rebakeChunkedOverlays(): void
   pumpChunkUploads(): Promise<boolean>
+  readonly uploadFailed: boolean
+  heldUploads(): { count: number; holds: Promise<unknown>[] }
   setCoarseFloor(dev: TDev, coarseVol: NVImage | null): Promise<void>
   swapChunkedVolumePlan(
     dev: TDev,
@@ -218,6 +220,7 @@ export abstract class NVViewBase<
   graphLayout: NVGraph.GraphLayout | null
   isBusy: boolean
   protected _renderScheduled = false
+  private _retryTimer: ReturnType<typeof setTimeout> | null = null
   protected _cinematicWarned = new Set<string>()
   protected _cinematicScheduled = false
   protected _cinematicOverlayVersion = 0
@@ -609,8 +612,19 @@ export abstract class NVViewBase<
       .pumpChunkUploads()
       .then((changed) => {
         const counts = this.volumeRenderer.chunkStreamCounts()
-        const busy = counts.pending > 0 || counts.inFlight > 0
-        if (changed || fading || busy) {
+        const held = this.volumeRenderer.heldUploads()
+        const wake = () => this._scheduleRender()
+        for (const hold of held.holds) hold.then(wake, wake)
+        const busy = counts.pending > held.count || counts.inFlight > 0
+        if (changed || fading) {
+          this._scheduleRender()
+        } else if (this.volumeRenderer.uploadFailed) {
+          // A store that is down must not be asked again every frame.
+          this._retryTimer ??= setTimeout(() => {
+            this._retryTimer = null
+            this._scheduleRender()
+          }, 1000)
+        } else if (busy) {
           this._scheduleRender()
         }
       })
@@ -1382,7 +1396,8 @@ export abstract class NVViewBase<
   }
 
   coarseFloorDims(): [number, number, number] | null {
-    return this.volumeRenderer.coarseFloorDims
+    const vr = this.volumeRenderer
+    return vr.coarseFloorTexture ? vr.coarseFloorDims : null
   }
 
   _getMeshGpu(m: NVMesh): TMeshGpu | null {

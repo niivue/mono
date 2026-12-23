@@ -555,7 +555,8 @@ function joinRead(
  * where the user is looking while resident VRAM stays bounded by the budget.
  */
 /** init's signal that a newer load dropped the volume. */
-const SUPERSEDED = new Error('superseded by a newer load')
+// An AbortError, so a read it cancels is not retried.
+const SUPERSEDED = new DOMException('superseded by a newer load', 'AbortError')
 
 export class NVChunkedVolume {
   readonly volume: NVImage
@@ -607,7 +608,7 @@ export class NVChunkedVolume {
    * caller hanging forever after disposal.
    */
   private readonly disposedDeferred: RefocusDeferred = createRefocusDeferred()
-  // Built once, on the first applyCoarseFloor; null once `floorBuilt` is set
+  // Built once (`firstFloor`); null once `floorBuilt` is set
   // means "tried and cannot" (too large, or an unsupported datatype), so a
   // repeat call does not re-fetch the coarse level.
   private floorVolume: NVImage | null = null
@@ -632,6 +633,11 @@ export class NVChunkedVolume {
   private swappedKey = ''
   private readonly onResize: () => void
   /** The first floor build, while in flight: a frame switch waits for it. */
+  /** Aborted once no copy is in the scene, or on dispose: ends that build. */
+  private readonly dropped = new AbortController()
+  /** Resolved by `open`: until then no brick is read (`chunkHold`). */
+  private readonly opened: RefocusDeferred = createRefocusDeferred()
+  private isOpen = false
   private floorPending: Promise<NVImage | null> | null = null
   // The last floor this manager got onto the view, and the floor it replaced.
   private floorSet: { set: number; replaced: NVImage | null } | null = null
@@ -683,7 +689,6 @@ export class NVChunkedVolume {
     const { readoutBytes } = chunkedVolumeBudgets
     this.readout = new BrickReadout(
       source,
-      () => this.shownFrame,
       () => readoutBytes / Math.max(1, host._chunkedVolumeCount),
     )
     // Decided before the colormap fills the bounds: a CT window sets the
@@ -755,9 +760,12 @@ export class NVChunkedVolume {
       retryAttempts: 3,
       onChunk: (bytes, req) => {
         // A staged frame grows the palette on commit, never if it is aborted.
-        if (req.frame === this.shownFrame)
-          this.growLabelsFromChunk(bytes, req.bytesPerVoxel)
-        this.readout.add(bytes, req)
+        if (req.frame !== this.shownFrame) return
+        this.growLabelsFromChunk(bytes, req.bytesPerVoxel)
+        this.readout.add(
+          regionKey(req.levelIndex, req.texOrigin, req.texDims),
+          bytes,
+        )
       },
     })
     this.volume.voxelValue = (x, y, z) => this.voxelSample(x, y, z)
@@ -767,6 +775,14 @@ export class NVChunkedVolume {
       Math.max(0, Math.round(options.frame ?? 0) || 0),
     )
     this.volume.chunkSource = frameChunkLoader(this.read, this.shownFrame)
+    // Whole volume first: bricks competing with the floor for the network would
+    // leave the view blank, and without its window they are drawn saturated.
+    this.volume.chunkHold = () => (this.isOpen ? null : this.opened.promise)
+    this.volume.floorOwner = {}
+    // Another viewer's copy may still be on the frame this one left.
+    this.volume.chunkReused = (region, bytes, loader) => {
+      if (loader === this.volume.chunkSource) this.readout.add(region, bytes)
+    }
     this.stagingBytes = chunkedVolumeBudgets.frameStagingBytes
     this.volume.frameSource = {
       count: frames,
@@ -803,7 +819,11 @@ export class NVChunkedVolume {
       },
       commit: (t, scene) => this.commitFrame(t, scene),
       // Removed mid-load: the group never commits or aborts this member.
-      cancel: () => this.frameLoad?.finish(),
+      cancel: () => {
+        this.frameLoad?.finish()
+        // Fires per copy: another may still show here.
+        if (!this.inScene()) this.dropped.abort(SUPERSEDED)
+      },
       descriptor: options.descriptor && {
         ...options.descriptor,
         revision: options.descriptor.revision ?? source.revision,
@@ -927,7 +947,8 @@ export class NVChunkedVolume {
     // t's own instead of letting that one land under t's bricks.
     const hasFloor = this.floorBuilt
       ? this.floorVolume !== null
-      : (await this.floorPending) != null
+      : this.o.coarseFloor &&
+        (await this.firstFloor().catch(() => null)) !== null
     signal.throwIfAborted()
     // The floor (or else the probe) is required, so it counts first.
     const coarse = this.source.levels[this.floorLevel].shape
@@ -1011,9 +1032,7 @@ export class NVChunkedVolume {
       (base && this.builtFloors.has(base)) ||
       (queued && this.builtFloors.has(queued))
     )
-      this.host._queueBaseCoarseFloor(staged.floor, (set, replaced) => {
-        this.floorSet = { set, replaced }
-      })
+      this.host._queueBaseCoarseFloor(staged.floor, this.onFloorInstalled)
   }
 
   /**
@@ -1024,6 +1043,8 @@ export class NVChunkedVolume {
   async init(): Promise<void> {
     try {
       await this.host.addVolume(this.volume)
+      // Destroyed meanwhile, before onViewDestroyed below could hear it.
+      if (this.host.isDestroyed) return this.dispose()
       // A replace or document dropped the volume: before its add here, else
       // during the floor fetch, window probe or redraw below.
       if (!this.inScene()) throw SUPERSEDED
@@ -1045,6 +1066,7 @@ export class NVChunkedVolume {
       if (this.windowResolved && !this.disposed)
         await this.host._updateGLChanged()
       if (!this.inScene()) throw SUPERSEDED
+      this.open()
       // The slices plan reads the drawn tiles, which the load just redrew.
       if (this.o.placement === 'slices') void this.refocus()
     } catch (err) {
@@ -1093,13 +1115,22 @@ export class NVChunkedVolume {
    * changed, so the host re-bakes its base floor once no install is in flight.
    */
   _syncDisplay(): boolean {
-    // Slices are planned only while this volume is the base (sliceViews), so
-    // becoming it (an additive reload dropping the old base) re-plans.
-    if (this.o.placement === 'slices' && this.isBase() !== this.wasBase) {
+    if (this.isBase() !== this.wasBase) {
       this.wasBase = !this.wasBase
-      this.staleTiles = this.host.view?.screenSlices ?? null
-      this.staleRetries = 0
-      void this.refocus()
+      // The view's one floor is the base's. One the caller set stays.
+      const shown = this.host._baseCoarseFloor
+      if (this.wasBase && this.floorVolume && (!shown || shown.floorOwner))
+        this.host._queueBaseCoarseFloor?.(
+          this.floorVolume,
+          this.onFloorInstalled,
+        )
+      // Slices are planned only while this volume is the base (sliceViews), so
+      // becoming it (an additive reload dropping the old base) re-plans.
+      if (this.o.placement === 'slices') {
+        this.staleTiles = this.host.view?.screenSlices ?? null
+        this.staleRetries = 0
+        void this.refocus()
+      }
     }
     // By the shared source, as adoptSceneId: the scene may have renamed an id.
     const scene = this.host.volumes?.find(
@@ -1136,9 +1167,9 @@ export class NVChunkedVolume {
   /**
    * Install this volume's coarse floor as the host's base floor (fetching and
    * building it on first call, then reusing it), and return whether a floor is
-   * now installed. Called by {@link init}; call it again after an ADDITIVE
-   * reload has removed the outgoing volume, since the floor belongs to whichever
-   * streamed volume is the base and `init` runs while the old one still is.
+   * now installed. The floor belongs to whichever streamed volume is the base:
+   * called by {@link init} on another one, this only builds the floor, and the
+   * update that makes the volume the base installs it.
    *
    * When the `coarseFloor` option is on but no floor can be built, the host's
    * floor is CLEARED rather than left alone: a floor from a previously loaded
@@ -1149,8 +1180,7 @@ export class NVChunkedVolume {
   async applyCoarseFloor(): Promise<boolean> {
     if (!this.o.coarseFloor || this.disposed) return false
     if (!this.floorBuilt) {
-      this.floorPending ??= this.buildCoarseFloor()
-      const built = await this.floorPending
+      const built = await this.firstFloor()
       this.floorBuilt = true
       // A frame switch committed meanwhile already brought its own floor.
       this.floorVolume ??= built
@@ -1158,18 +1188,38 @@ export class NVChunkedVolume {
     }
     // A dropped volume's floor must not take a write number from a newer one.
     if (this.disposed || !this.inScene()) return false
+    if (this.host.volumes && !this.isBase()) return false
     // Bake it with the scene's current display (a label hidden while it was
     // fetching), not the settings it was built with.
     this._syncDisplay()
     // A frame switch commits only between installs (see _setSourceFrame).
     const floor = this.floorVolume
-    await this.host._setBaseCoarseFloor(floor, (set, replaced) => {
-      this.floorSet = { set, replaced }
-      // Set only: a switch away clears it with its plan (doRefocus).
-      if (this.o.placement === 'slices' && floor !== null)
-        this.setRenderFloorOnly(true)
-    })
+    await this.host._setBaseCoarseFloor(floor, this.onFloorInstalled)
     return this.floorVolume !== null
+  }
+
+  private readonly onFloorInstalled = (
+    set: number,
+    replaced: NVImage | null,
+  ): void => {
+    this.floorSet = { set, replaced }
+    // Set only: a switch away clears it with its plan (doRefocus).
+    if (this.o.placement === 'slices' && this.floorVolume !== null)
+      this.setRenderFloorOnly(true)
+  }
+
+  /** The floor and window are settled (or never will be): let bricks load. */
+  private open(): void {
+    this.isOpen = true
+    this.opened.resolve()
+  }
+
+  private firstFloor(): Promise<NVImage | null> {
+    this.floorPending ??= this.buildCoarseFloor(
+      this.shownFrame,
+      this.dropped.signal,
+    )
+    return this.floorPending
   }
 
   /** In a floor install its redraw shows it; after a swap, ask for one. */
@@ -1633,6 +1683,8 @@ export class NVChunkedVolume {
     // queued behind an in-flight swap): a swap the host is still holding may
     // never settle now, and nothing further will be applied regardless.
     this.disposedDeferred.resolve()
+    this.dropped.abort(SUPERSEDED)
+    this.open()
     this.frameLoad?.finish()
     this.followCrosshair = false
     this.syncCrosshairSubscription()
@@ -2096,6 +2148,7 @@ export class NVChunkedVolume {
         id: `${this.volumeId}:floor`,
       })
       this.builtFloors.add(floor)
+      floor.floorOwner = this.volume.floorOwner
       if (isRgb24) {
         // Opaque like the streamed bricks (chunkRGBA); the resident RGB24 path
         // would derive alpha from brightness instead.
@@ -2121,7 +2174,8 @@ export class NVChunkedVolume {
     } catch (err) {
       // A frame switch's floor must fail the switch, not degrade silently;
       // nor may 'slices' lose the floor its 3D render is drawn from.
-      if (signal || isRequired) throw err
+      const isFirst = signal === this.dropped.signal
+      if (isRequired || (signal && (signal.aborted || !isFirst))) throw err
       log.warn('NVChunkedVolume: coarse floor unavailable', err)
       return null
     }
@@ -2291,13 +2345,14 @@ export class NVChunkedVolume {
       return
     const frame = this.shownFrame
     try {
-      const probe = await this.readProbe(frame)
+      const probe = await this.readProbe(frame, this.dropped.signal)
       if (this.disposed) return
       // A switch committed meanwhile: the window still fits, the sample does not.
       if (frame === this.shownFrame) this.probe = { image: probe, frame }
       this.applyAutoWindow(probe)
     } catch (err) {
-      log.warn('NVChunkedVolume: window probe unavailable', err)
+      if (!this.dropped.signal.aborted)
+        log.warn('NVChunkedVolume: window probe unavailable', err)
     }
   }
 
@@ -2374,9 +2429,10 @@ type ReadoutBrick = {
 /**
  * The decoded bricks of the shown frame's current plan, so a hover readout
  * is exact (source values, labels as integer IDs) at the finest level held.
- * Like the renderer's decoded tier it shadows the plan (a refocus drops the
- * bricks the new plan left), and a frame switch starts it over from the
- * bricks that switch staged; bricks of a frame not yet shown never enter.
+ * It shadows the plan (a refocus drops the bricks the new plan left; one drawn
+ * again from the renderer's decoded tier returns through `chunkReused`), and a
+ * frame switch starts it over from the bricks that switch staged; bricks of a
+ * frame not yet shown never enter.
  * ponytail: linear scan per read; a few hundred bricks at hover rate.
  */
 class BrickReadout {
@@ -2389,17 +2445,14 @@ class BrickReadout {
   }
   constructor(
     private readonly source: ChunkedVolumeSource,
-    private readonly frame: () => number,
     private readonly cap: () => number,
   ) {}
 
   /** Regions of the current plan: only its bricks are on screen to read. */
   private planKeys = new Set<string>()
 
-  add(bytes: Uint8Array, req: SourceRegionRead): void {
-    const key = regionKey(req.levelIndex, req.texOrigin, req.texDims)
-    if (req.frame === this.frame() && this.planKeys.has(key))
-      this.put(key, bytes)
+  add(key: string, bytes: Uint8Array): void {
+    if (this.planKeys.has(key)) this.put(key, bytes)
   }
 
   /** Start over on frame `t` with the bricks its switch staged. */

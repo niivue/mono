@@ -623,7 +623,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     device: GPUDevice,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): Promise<ChunkUploaderGPU> {
     return createChunkUploaderGPU(
@@ -634,6 +634,10 @@ export class VolumeRenderer extends VolumeRendererBase<
       decoded,
       modulation,
     )
+  }
+
+  protected override async _uploadsDone(): Promise<void> {
+    await this._device?.queue.onSubmittedWorkDone()
   }
 
   protected _resetChunkBindings(entry: ChunkedTexEntry): void {

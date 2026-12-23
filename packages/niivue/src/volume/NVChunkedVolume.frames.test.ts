@@ -1,10 +1,13 @@
 import { afterEach, expect, test } from 'bun:test'
+import { ByteLru } from '@/byteLru'
 import NiiVue, {
   type ChunkedVolumeSource,
   NiiDataType,
   type NVChunkedVolume,
 } from '@/index'
 import type { NVImage } from '@/NVTypes'
+import { chunkRegions } from '@/view/chunkStackFuse'
+import { createChunkFetcher } from '@/volume/chunkFetch'
 import { chunkedVolumeBudgets } from '@/volume/NVChunkedVolume'
 
 const defaultBudgets = { ...chunkedVolumeBudgets }
@@ -483,6 +486,11 @@ test('a switch before the first floor lands shows the target frame floor, never 
     release = r
   })
   const nv = new NiiVue({ backend: 'webgl2' })
+  // Asked for before the floor's read starts.
+  let switching: Promise<void> | undefined
+  nv.addEventListener('volumeLoaded', () => {
+    switching ??= nv.setFrame4D(nv.volumes[0].id ?? '', 1)
+  })
   const loading = nv.loadChunkedVolume(
     source(1, {
       reads,
@@ -491,8 +499,6 @@ test('a switch before the first floor lands shows the target frame floor, never 
     }),
   )
   await until(() => reads.some((r) => r.level === 1 && r.frame === 0))
-  const id = nv.volumes[0].id ?? ''
-  const switching = nv.setFrame4D(id, 1)
   await flush()
   release()
   await switching
@@ -681,6 +687,24 @@ test('getVoxelValue bounds-checks a streamed volume', async () => {
   expect(getVoxelValue(nv.volumes[0], 0, -1, 0)).toBe(0)
 })
 
+test('a brick drawn again from decoded bytes reads as exact, on its own frame only', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const handle = await nv.loadChunkedVolume(source(7), { focus: 'none' })
+  const vol = nv.volumes[0]
+  const plan = handle.currentPlan
+  const [x, y, z] = plan.chunks[0].voxelOrigin
+  const decoded = new ByteLru<string, Uint8Array>(1 << 20)
+  decoded.set(chunkRegions(plan)[0], new Uint8Array(8 ** 3).fill(7))
+  // A second viewer's copy keeps the frame it was made on.
+  const fetcher = createChunkFetcher({ ...vol }, plan, 1, decoded)
+  expect(vol.voxelValue?.(x, y, z).exact).toBe(false)
+  await fetcher.takeChunkBytes(0)
+  expect(vol.voxelValue?.(x, y, z)).toEqual({ value: 7, exact: true })
+  await handle.setFrame(1)
+  await fetcher.takeChunkBytes(0)
+  expect(vol.voxelValue?.(x, y, z)).toEqual({ value: 107, exact: true })
+})
+
 test('a decoded NaN reads as exact NaN, not as a missing brick', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   await nv.loadChunkedVolume(
@@ -703,4 +727,71 @@ test('a decoded NaN reads as exact NaN, not as a missing brick', async () => {
   const r = vol.voxelValue?.(1, 1, 1)
   expect(r?.exact).toBe(true)
   expect(Number.isNaN(r?.value)).toBe(true)
+})
+
+test('bricks wait for the floor, loaded or failed, or the window sample', async () => {
+  for (const wait of ['floor', 'failing floor', 'window']) {
+    const reads: Read[] = []
+    let settleFloor = () => {}
+    const floor = new Promise<void>((resolve, reject) => {
+      // An abort is not retried.
+      settleFloor = () =>
+        wait === 'failing floor'
+          ? reject(new DOMException('', 'AbortError'))
+          : resolve()
+    })
+    const gate = () => (reads.length === 1 ? floor : undefined)
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const loaded = nv.loadChunkedVolume(
+      source(7, { reads, gate }),
+      wait === 'window' ? { coarseFloor: false } : { calMin: 0, calMax: 9 },
+    )
+    await until(() => reads.length > 0)
+    const vol = nv.volumes[0]
+    if (!vol.chunkPlan) throw new Error('not streamed')
+    const fetcher = createChunkFetcher(vol, vol.chunkPlan, 1, null)
+    fetcher.prefetchChunk(0)
+    await flush()
+    expect(reads.map((r) => r.level)).toEqual([1])
+    settleFloor()
+    await loaded
+    fetcher.prefetchChunk(0)
+    await until(() => reads.length > 1)
+    expect(reads.map((r) => r.level)).toEqual([1, 0])
+  }
+})
+
+test('a load dropped during its first read cancels it, a kept copy does not', async () => {
+  for (const ending of ['replaced', 'destroyed', 'kept', 'no floor']) {
+    const isDropped = ending !== 'kept'
+    const reads: Read[] = []
+    let settleFloor = () => {}
+    const floor = new Promise<void>((resolve) => {
+      settleFloor = resolve
+    })
+    const nv = new NiiVue({ backend: 'webgl2' })
+    const loaded = nv.loadChunkedVolume(
+      source(7, { reads, gate: () => floor }),
+      { coarseFloor: ending !== 'no floor' },
+    )
+    await until(() => reads.length > 0)
+    if (ending === 'destroyed') nv.destroy()
+    else await nv.loadVolumes(isDropped ? [] : [...nv.volumes])
+    expect(reads[0].signal?.aborted).toBe(isDropped)
+    settleFloor()
+    await loaded
+    expect(nv._chunkedVolumeCount).toBe(isDropped ? 0 : 1)
+  }
+})
+
+test('a viewer destroyed during the add leaves no handle', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const add = nv.addVolume.bind(nv)
+  nv.addVolume = async (vol) => {
+    await add(vol)
+    nv.destroy()
+    return nv
+  }
+  await nv.loadChunkedVolume(source(1), { coarseFloor: false })
+  expect(nv._chunkedVolumeCount).toBe(0)
 })

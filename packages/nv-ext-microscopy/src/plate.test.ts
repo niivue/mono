@@ -176,7 +176,7 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
   const plate = await openPlate('https://x.org/plate/MeasurementData.mlf?key=1')
   expect(asked.sort()).toEqual([
     'MeasurementData.mlf?key=1',
-    'MeasurementDetail.mrf',
+    'MeasurementDetail.mrf?key=1',
   ])
   expect(plate.wells[1].fields[0].problems).toEqual([
     'no focus: recorded as "ERR"',
@@ -198,6 +198,7 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
   expect(Array.from((await brightfield.read(0, [0]))[0])).toEqual([
     31, 31, 32, 32, 33, 33,
   ])
+  expect(asked).toContain('c 3#1.tif?key=1')
 
   await expect(fluorescence.read(0, [0, 1])).rejects.toThrow(
     'c 2#1.tif is missing',

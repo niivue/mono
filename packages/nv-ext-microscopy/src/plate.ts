@@ -147,14 +147,14 @@ function remoteFiles(index: string): PlateFiles {
     isListed: false,
     has: () => true,
     async read(path, signal) {
-      // The index as given, with any query; `./` keeps `//host` in the folder.
-      const url =
-        path === name
-          ? base
-          : new URL(
-              `./${path.split('/').map(encodeURIComponent).join('/')}`,
-              base,
-            )
+      // The index as given; `./` keeps `//host` in the folder. Its query goes
+      // to every file: it may carry a token the host needs for all of them.
+      const url = new URL(base)
+      if (path !== name)
+        url.pathname = new URL(
+          `./${path.split('/').map(encodeURIComponent).join('/')}`,
+          base,
+        ).pathname
       const response = await fetch(url, { signal })
       if (response.status === 404 || response.status === 410)
         throw new MissingFile(`${path} is missing`)

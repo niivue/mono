@@ -9,6 +9,7 @@ import NiiVue, {
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
 import {
@@ -244,6 +245,8 @@ function showTimes() {
   timeLabel.hidden = count < 2
   // With no channel ticked, keep the time point for the next load.
   if (nv1.volumes.length) timeInput.max = String(count - 1)
+  // A lower max clamps the value.
+  timeValue.textContent = timeInput.value
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -509,7 +512,11 @@ async function loadSelected(opened = null) {
       (channels.length
         ? await tiffVolumesFrom(loading, {
             channels,
-            timepoint: timeInput.valueAsNumber,
+            // A newly ticked channel can hold fewer time points.
+            timepoint: Math.min(
+              timeInput.valueAsNumber,
+              tiffTimepointCount(loading, channels) - 1,
+            ),
           })
         : [])
     const swapped = await swapScene(mine, async () => {

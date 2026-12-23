@@ -6426,6 +6426,9 @@ export default class NiiVue extends EventTarget {
         robustMax: vol.robustMax,
         globalMin: vol.globalMin,
         globalMax: vol.globalMax,
+        colormap: vol.colormap,
+        colormapLabel: vol.colormapLabel,
+        _autoColormap: vol._autoColormap,
       }
       // Adopt the reconstructed image + header + stats (NOT display state like
       // colormap/opacity, nor frame4D — the user may be parked on a frame).
@@ -6453,7 +6456,11 @@ export default class NiiVue extends EventTarget {
       vol.robustMax = rebuilt.robustMax
       vol.globalMin = rebuilt.globalMin
       vol.globalMax = rebuilt.globalMax
-      NVModel.growLabelRange(vol)
+      // The new frames can hold IDs or fractions that rule out the table picked.
+      if (vol._autoColormap && vol._autoColormap === vol.colormap) {
+        vol.colormap = NVModel.volumeDefaults.colormap
+        NVModel.applyColormap(vol)
+      } else NVModel.growLabelRange(vol)
       try {
         await this._updateGLChanged()
       } catch (e) {

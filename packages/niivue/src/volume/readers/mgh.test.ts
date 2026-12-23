@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import NVModel from '@/NVModel'
 import type { LUT, NVImage } from '@/NVTypes'
+import { nii2volume } from '@/volume/NVVolume'
 import { calMinMax, toTypedViewOrU8 } from '@/volume/utils'
 import { read } from './mgh'
 
@@ -155,5 +156,29 @@ describe('mgh reader (label detection)', () => {
       NiiIntentCode.NIFTI_INTENT_LABEL,
     )
     expect(plain.hdr.intent_code).not.toBe(NiiIntentCode.NIFTI_INTENT_LABEL)
+  })
+
+  test('voxelValuesDecideTheTable', async () => {
+    const colormapOf = async (values: number[], explicit?: string) => {
+      const bytes = mghInt32()
+      const dv = new DataView(bytes.buffer)
+      dv.setInt32(0, 257, false)
+      dv.setInt32(20, 3, false) // MRI_FLOAT, as FreeSurfer's own aseg.mgz
+      for (let i = 0; i < N_VOX; i++)
+        dv.setFloat32(284 + i * 4, values[i] ?? 0, false)
+      const { hdr, img } = await read(bytes, 'x.mgh')
+      const vol = {
+        ...nii2volume(hdr, img),
+        ...(explicit && { colormap: explicit }),
+      }
+      return (await NVModel.prepareVolume(vol)).colormap
+    }
+    expect(await colormapOf([2, 2035])).toBe('freesurfer')
+    // 95 is a gap inside the table, 15138 is past its end.
+    expect(await colormapOf([2, 95])).toBe('Random')
+    expect(await colormapOf([2, 15138])).toBe('Random')
+    expect(await colormapOf([2, 95], 'freesurfer')).toBe('freesurfer')
+    // Probabilities and distances are not labels, whatever their name says.
+    expect(await colormapOf([95, 1.5])).toBe('Gray')
   })
 })

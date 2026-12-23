@@ -1278,17 +1278,29 @@ export default class NVModel {
    * Derive `colormapLabel` from `colormap`: a label colormap compiles to the
    * volume's label LUT, a continuous one clears it. A NIFTI_INTENT_LABEL
    * volume given no colormap gets the `freesurfer` table when its intent name
-   * says so (the MGH reader sets it for FreeSurfer segmentations), otherwise
-   * the generated `Random` palette, so a segmentation shows as labels without
-   * further setup.
+   * says so (the MGH reader sets it for FreeSurfer segmentations) and the table
+   * lists every loaded voxel, otherwise the generated `Random` palette, so a
+   * segmentation shows as labels without further setup.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
+    vol._autoColormap = undefined
     if (
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
     ) {
+      // One ID the table lacks means another atlas, which it would misname.
       vol.colormap =
-        vol.hdr.intent_name === 'freesurfer' ? 'freesurfer' : 'Random'
+        vol.hdr.intent_name === 'freesurfer' &&
+        (!vol.img ||
+          NVCmaps.hasEveryId(
+            'freesurfer',
+            vol.img,
+            vol.hdr.scl_slope,
+            vol.hdr.scl_inter,
+          ))
+          ? 'freesurfer'
+          : 'Random'
+      vol._autoColormap = vol.colormap
     }
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
       vol.globalMin,
@@ -1338,7 +1350,11 @@ export default class NVModel {
           : {}),
       }
       NVCmaps.resolveDefaultWindow(image)
-      return NVModel.applyColormap(image, volume.colormap)
+      // Prepared before: a palette picked then is still not the caller's.
+      return NVModel.applyColormap(
+        image,
+        volume.colormap === volume._autoColormap ? undefined : volume.colormap,
+      )
     }
     const opts = volume as ImageFromUrlOptions
     const { url, urlImageData, limitFrames4D, ...overrides } =

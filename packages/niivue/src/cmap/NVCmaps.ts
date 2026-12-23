@@ -419,6 +419,29 @@ export function finiteLabelRange(
   return m < 0 ? [hi * m + b, lo * m + b] : [lo * m + b, hi * m + b]
 }
 
+/** Whether every calibrated value of `img` is an ID the label table `name` lists. */
+export function hasEveryId(
+  name: string,
+  img: ArrayLike<number>,
+  slope: number,
+  inter: number,
+): boolean {
+  const ids = lookupColorMap(name)?.I ?? []
+  const listed = new Uint8Array(Math.max(0, ...ids) + 1)
+  for (const id of ids) listed[id] = 1
+  const m = slope || 1
+  const b = inter || 0
+  // A fraction, a negative or an ID past the end reads undefined.
+  if (m === 1 && b === 0) {
+    for (let i = 0; i < img.length; i++) if (!listed[img[i]]) return false
+  } else {
+    // Rounded as the legend does: a float32 slope is rarely exact.
+    for (let i = 0; i < img.length; i++)
+      if (!listed[Math.round(img[i] * m + b)]) return false
+  }
+  return true
+}
+
 /**
  * The generated palette's `lut` widened to cover `range` (it never shrinks),
  * or null when it already covers it or `name` is not the generated palette:

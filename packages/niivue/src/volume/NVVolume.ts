@@ -201,7 +201,9 @@ async function streamVolume(
     bytes = await ByteStream.open(data)
     const hdr = await headerOf(bytes, name, url)
     if (!hdr) return null
-    return { hdr, img: await readFrames(bytes, hdr, limit) }
+    const img = await readFrames(bytes, hdr, limit)
+    if (headerOf === mghHeader) mgh.dropFractionalLabel(hdr, img)
+    return { hdr, img }
   } catch (e) {
     log.debug(`streamed load failed; reading the whole file`, e)
     return null

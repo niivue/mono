@@ -418,6 +418,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Allen JSON+PNG atlas (Vol-E; CCF display: section 27) | ✅ |
 | Zarr (OME-Zarr, extension: `@niivue/nv-ext-tile/zarr`, no longer exported from `@niivue/niivue`) | ✅ |
 | MRC/CCP4, Gatan DM3/DM4 (extension: `@niivue/nv-ext-em`) | ✅ |
+| Nikon ND2 (extension: `@niivue/nv-ext-microscopy`) | ✅ |
 | DICOM (extension) | ✅ |
 | MINC (plugin) | Not planned |
 | TIFF / OME-TIFF / ImageJ stack / Zeiss LSM | ✅ |

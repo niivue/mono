@@ -62,6 +62,7 @@ export const PACKAGES = [
   { dir: 'niivue-web-bridge', label: 'web-bridge' },
   { dir: 'nv-ext-tile', label: 'nv-ext-tile' },
   { dir: 'nv-ext-em', label: 'nv-ext-em' },
+  { dir: 'nv-ext-microscopy', label: 'nv-ext-microscopy' },
   { dir: 'nv-ext-image-processing', label: 'nv-ext-image-processing' },
   { dir: 'nv-ext-drawing', label: 'nv-ext-drawing' },
   { dir: 'nv-ext-save-html', label: 'nv-ext-save-html' },

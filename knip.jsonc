@@ -50,6 +50,7 @@
     "packages/nv-ext-drawing": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-em": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-image-processing": { "entry": ["src/**/*.test.ts"] },
+    "packages/nv-ext-microscopy": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-save-html": { "entry": ["src/**/*.test.ts"] },
     "packages/ipyniivue": {
       // Reaches _widget.template.js, which imports the bundled @niivue/* devDependencies.

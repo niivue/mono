@@ -1,5 +1,6 @@
 import type { TextLabelLayout } from '@niivue/uikit'
 import type { mat4, vec2, vec3, vec4 } from 'gl-matrix'
+import type { ColorTable } from '@/cmap/colorTable'
 import type { LogLevel } from '@/logger'
 import type {
   OVERLAY_ALPHA_BLEND,
@@ -374,7 +375,9 @@ export type NVImage = {
   _sourceFile?: File
   /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
   _fetchedUrl?: string
-  /** @internal The colormap picked from the label intent, until the caller names one. Runtime-only. */
+  /** @internal The label table the file carries, drawn unless a colormap is given. Runtime-only. */
+  _labelTable?: ColorTable
+  /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
   _autoColormap?: string
   /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
   _edited?: boolean

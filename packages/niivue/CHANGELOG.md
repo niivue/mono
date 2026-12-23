@@ -1,3 +1,13 @@
+## 1.0.0-rc.321 (2026-12-23)
+
+### Fixes
+
+- **niivue:** voxel values decide whether FreeSurfer's table applies ([#1047](https://github.com/niivue/mono/pull/1047))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.320 (2026-12-23)
 
 ### Fixes

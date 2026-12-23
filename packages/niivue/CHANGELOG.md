@@ -1,3 +1,17 @@
+## 1.0.0-rc.317 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.316 (2026-12-23)
 
 ### Fixes

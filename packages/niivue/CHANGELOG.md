@@ -1,3 +1,18 @@
+## 1.0.0-rc.318 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Fixes
+
+- **niivue:** refuse a TIFF timepoint that lacks the requested channel ([53eb24b09](https://github.com/niivue/mono/commit/53eb24b09))
+
+### Thank You
+
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.317 (2026-12-23)
 
 ### Features

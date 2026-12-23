@@ -1,3 +1,17 @@
+## 1.0.0-rc.320 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.318
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.319 (2026-12-23)
 
 ### Updated Dependencies

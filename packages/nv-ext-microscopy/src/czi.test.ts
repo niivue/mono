@@ -108,3 +108,11 @@ test('Zstandard output stops at the plane size', async () => {
   // Without a size, zstddec would unpack all 64 MB first.
   await expect(decodeBlock(bomb, 5, 0, 2)).rejects.toThrow('no pixels')
 })
+
+test('a Zstandard frame as long as its plane is still decoded', async () => {
+  const pixels = new Uint8Array(18)
+  pixels[17] = 7 // 17 zeros and a 7 compress to exactly 18 bytes
+  const frame = new Uint8Array(Bun.zstdCompressSync(pixels))
+  expect(frame.length).toBe(pixels.length)
+  expect([...(await decodeBlock(frame, 5, 18, 1))]).toEqual([...pixels])
+})

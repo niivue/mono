@@ -353,6 +353,9 @@ export async function readTiffVolume(
   const first = await readTiffImage(source.tiff, planes[0])
   const { width, height, samplesPerPixel } = first
   const sample = sampleChannels(source).length ? (selection.channel ?? 0) : 0
+  // Channels are counted in the file's first image; a later one can hold fewer.
+  if (sample >= samplesPerPixel)
+    throw new Error(`TIFF: plane ${planes[0]} has no channel ${sample}`)
   const isRgb = !source.lsm && samplesPerPixel >= 3 && first.bitsPerSample === 8
   const voxels = width * height
   const nz = planes.length

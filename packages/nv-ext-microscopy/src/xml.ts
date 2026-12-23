@@ -27,8 +27,10 @@ const unescapeXml = (text: string) =>
 export function parseXml(source: string): XmlNode {
   const root: XmlNode = { tag: '', attributes: {}, children: [], text: '' }
   const open = [root]
+  // Unclosed parts match to the end and names take no quotes, else a damaged
+  // file costs a scan to the end from every '<'.
   const tokens =
-    /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[?!][^>]*>|<(\/?)([^\s/<>]+)((?:"[^"]*"|'[^']*'|[^"'<>])*?)(\/?)>|([^<]+)/g
+    /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<[?!][^>]*>?|<(\/?)([^\s/<>"'=]+)((?:"[^"]*"|'[^']*'|[^"'<>])*?)(\/?)>|([^<]+)/g
   for (const [, raw, close, name, inside, leaf, text] of source.matchAll(
     tokens,
   )) {

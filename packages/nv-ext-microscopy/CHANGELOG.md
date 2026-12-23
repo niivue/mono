@@ -1,0 +1,19 @@
+## 1.0.0-rc.1 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Fixes
+
+- **nv-ext-microscopy:** cap ND2 zlib inflate at the frame size and 64 MiB for metadata ([89e4bfdcb](https://github.com/niivue/mono/commit/89e4bfdcb))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc

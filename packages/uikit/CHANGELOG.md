@@ -1,3 +1,7 @@
+## 1.0.0-rc.260 (2026-12-23)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
 ## 1.0.0-rc.259 (2026-12-18)
 
 ### Features

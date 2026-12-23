@@ -1,3 +1,17 @@
+## 1.0.0-rc.319 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.260
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.318 (2026-12-23)
 
 ### Features

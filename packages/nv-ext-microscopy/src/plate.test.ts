@@ -58,6 +58,7 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
         ${[1, 2, 3].flatMap((f) => [2, 1, 3].map((z) => phenixImage(f, z, f === 3 && z === 3 ? 'Error' : 'Ok'))).join('')}
         ${phenixImage(4, 1)}${phenixImage(4, 3)}</Images></EvaluationInputData>`,
       'Images/._Index.idx.xml': 'left by macOS',
+      'Images/Index.xml': '<Harmony 5, not read />',
       ...Object.fromEntries(
         [1, 2, 3, 4].flatMap((f) =>
           [1, 2, 3]

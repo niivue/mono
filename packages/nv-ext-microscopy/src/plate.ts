@@ -171,7 +171,8 @@ const FORMATS: [
   open: (files: PlateFiles) => Promise<PlateIndex>,
 ][] = [
   [
-    /^index(\.idx)?\.xml$/i,
+    // Not Harmony 5's `Index.xml`, another format, often beside this one.
+    /^index\.idx\.xml$/i,
     async (files) => (await import('./phenix')).indexPhenix(files),
   ],
   [

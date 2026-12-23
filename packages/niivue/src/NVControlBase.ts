@@ -370,7 +370,7 @@ type ViewBackend = {
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
   updateAffineOverlays?: () => Promise<boolean>
-  /** False: a layout change needs a stack blend, now being built. */
+  /** False: a stack blend the layout needs is being built or queued. */
   ensureStackBlends?: () => boolean
   onStackBlendMissing?: (() => void) | null
   setCoarseFloor?: (coarseVol: NVImage | null) => Promise<void>
@@ -3723,8 +3723,14 @@ export default class NiiVue extends EventTarget {
    * not hold it. A failed update is not reported here.
    */
   async whenUpdatesSettle(): Promise<void> {
-    // A layout set just before asks for its stack blend only once drawn.
-    if (!this._updating && !this._destroyed) this.view?.ensureStackBlends?.()
+    await this._currentUpdatesSettle()
+    // Those updates may have begun before a layout change that needs another
+    // stack blend.
+    if (!this._destroyed && this.view?.ensureStackBlends?.() === false)
+      await this._currentUpdatesSettle()
+  }
+
+  private async _currentUpdatesSettle(): Promise<void> {
     if (!this._updating || this._destroyed) return
     // Queued changes ride the next follow-up: settle with that pass.
     if (this._pendingUpdate)
@@ -7966,7 +7972,7 @@ export default class NiiVue extends EventTarget {
     filename = 'myBitmap.png',
     quality = 0.92,
   ): Promise<boolean> {
-    if (this.view?.ensureStackBlends?.() === false)
+    if (this._updating || this.view?.ensureStackBlends?.() === false)
       await this.whenUpdatesSettle()
     const exportCanvas = this._captureCanvas()?.canvas
     if (!exportCanvas) return false

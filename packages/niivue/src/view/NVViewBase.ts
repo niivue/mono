@@ -833,8 +833,14 @@ export abstract class NVViewBase<
   /** {@link _fitStackBlends} for the current layout, ahead of its frame. */
   ensureStackBlends(): boolean {
     const dev = this._getDevice()
-    if (!dev || this.isBusy || !this.volumeRenderer.hasWeightedStack)
-      return true
+    if (!dev) return true
+    if (this.isBusy) {
+      if (!this._isChannelStack(this.model.getVolumes())) return true
+      // The running pass may predate the layout: queue one that does not.
+      this.onStackBlendMissing?.()
+      return false
+    }
+    if (!this.volumeRenderer.hasWeightedStack) return true
     return this._fitStackBlends(dev, this._layoutFrame(dev))
   }
 

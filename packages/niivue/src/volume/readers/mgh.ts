@@ -1,5 +1,10 @@
 import { mat4 } from 'gl-matrix'
 import * as nifti from 'nifti-reader-js'
+import {
+  type ColorTable,
+  readColorTable,
+  TAG_COLOR_TABLE,
+} from '@/cmap/colorTable'
 import { maybeDecompress } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
@@ -13,7 +18,11 @@ export async function read(
   buffer: ArrayBuffer | Uint8Array,
   filename = '',
   _pairedImgData: ArrayBuffer | null = null,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+): Promise<{
+  hdr: NIFTI1 | NIFTI2
+  img: ArrayBuffer | TypedVoxelArray
+  labelTable?: ColorTable
+}> {
   let raw: Uint8Array
   try {
     raw = new Uint8Array(await maybeDecompress(buffer))
@@ -32,14 +41,55 @@ export async function read(
   if (imgRaw.length < expectedBytes) throw new Error('MGH image is truncated')
   // MGH/MGZ image data is big-endian; swap multi-byte samples to host order.
   swapToNativeEndian(hdr, imgRaw.buffer)
-  dropFractionalLabel(hdr, imgRaw.buffer)
+  const tailAt = hdr.vox_offset + expectedBytes
+  const tail = raw.subarray(tailAt, tailAt + MAX_TAIL_BYTES)
   return {
     // Readers must return raw multi-byte data as an ArrayBuffer so nii2volume
     // converts it to the typed array selected by hdr.datatypeCode. Returning
     // Uint8Array here would make downstream code treat every byte as a voxel.
     img: imgRaw.buffer,
     hdr: hdr,
+    labelTable: settleLabels(hdr, imgRaw.buffer, tail),
   }
+}
+
+/** Most bytes kept after the voxels; a 15,000-entry table takes under 1 MB. */
+export const MAX_TAIL_BYTES = 1 << 24
+
+/** The colour table among the tagged records after the 20 bytes of scan parameters. */
+function embeddedTable(tail: Uint8Array): ColorTable | null {
+  const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength)
+  try {
+    for (let pos = 20; pos + 4 <= tail.length; ) {
+      const tag = view.getInt32(pos, false)
+      if (tag === TAG_COLOR_TABLE) return readColorTable(view, pos + 4)
+      // Every other record states its length, as an int64.
+      const length = Number(view.getBigInt64(pos + 4, false))
+      if (length < 0) return null
+      pos += 12 + length
+    }
+  } catch (e) {
+    log.warn('MGH trailer is cut short; no colour table read', e)
+  }
+  return null
+}
+
+/**
+ * Settle, now the voxels are read, the label intent readHeader guessed from a
+ * name. `tail` is the bytes after the voxels, absent for a partial load.
+ * Returns the file's own colour table, if it holds one.
+ */
+export function settleLabels(
+  hdr: NIFTI1 | NIFTI2,
+  img: ArrayBuffer,
+  tail: Uint8Array = new Uint8Array(),
+): ColorTable | undefined {
+  const table = embeddedTable(tail)
+  if (table?.I.length) hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+  dropFractionalLabel(hdr, img)
+  return table?.I.length && hdr.intent_code === NiiIntentCode.NIFTI_INTENT_LABEL
+    ? table
+    : undefined
 }
 
 /**
@@ -47,10 +97,7 @@ export async function read(
  * as `p.aseg.mgz` (probabilities) and `lh.dwhite.ribbon.mgz` (distances) match
  * too. Not by datatype, as FreeSurfer also saves `aseg.mgz` as float32.
  */
-export function dropFractionalLabel(
-  hdr: NIFTI1 | NIFTI2,
-  img: ArrayBuffer,
-): void {
+function dropFractionalLabel(hdr: NIFTI1 | NIFTI2, img: ArrayBuffer): void {
   if (
     hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_LABEL ||
     hdr.datatypeCode !== NiiDataType.DT_FLOAT32

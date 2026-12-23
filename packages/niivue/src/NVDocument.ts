@@ -749,7 +749,12 @@ export function serialize(
     .filter((v) => !isTransientStreamedVolume(v))
     .forEach((v, i) => {
       const shown = v.colormapLabel
-      if (!shown || !v.colormap || NVCmaps.isGeneratedLabelColormap(v.colormap))
+      if (
+        !shown ||
+        !v.colormap ||
+        (NVCmaps.isGeneratedLabelColormap(v.colormap) &&
+          !NVModel.showsOwnTable(v))
+      )
         return
       const legacy = (lut: LUT): LegacyLabelLut => ({
         lut: new Uint8Array(lut.lut.buffer, lut.lut.byteOffset, lut.lut.length),

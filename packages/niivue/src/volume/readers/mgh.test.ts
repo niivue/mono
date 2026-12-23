@@ -181,4 +181,44 @@ describe('mgh reader (label detection)', () => {
     // Probabilities and distances are not labels, whatever their name says.
     expect(await colormapOf([95, 1.5])).toBe('Gray')
   })
+
+  test('readsTheEmbeddedColorTable', async () => {
+    const int = (...v: number[]) =>
+      v.flatMap((n) => [n >> 24, n >> 16, n >> 8, n])
+    const entry = (id: number, name: string, ...rgbt: number[]) => [
+      ...int(id, name.length + 1),
+      ...Buffer.from(`${name}\0`),
+      ...int(...rgbt),
+    ]
+    const load = async (name: string, isCut = false) => {
+      const image = mghInt32()
+      const dv = new DataView(image.buffer)
+      for (let i = 0; i < N_VOX; i++) dv.setInt32(284 + i * 4, i ? 2 : 0, false)
+      const tail = [
+        ...Array(20).fill(0),
+        ...int(41, 0, 3, 0).slice(0, 15), // another record: tag, int64 length, 3 bytes
+        ...int(1, -2, 15000, 0, 2),
+        ...entry(0, 'Unknown', 0, 0, 0, 0),
+        ...entry(2, name, 10, 20, 30, 255),
+      ]
+      const bytes = [...image, ...(isCut ? tail.slice(0, -1) : tail)]
+      return NVModel.prepareVolume({
+        url: new File([new Uint8Array(bytes)], 'x.mgh'),
+      })
+    }
+    const own = await load('Left-Cerebral-White-Matter')
+    // Background never covers; samseg's 255 (invisible) reads as unset.
+    expect([...(own.colormapLabel?.lut ?? [])]).toEqual([
+      0, 0, 0, 0, 0, 0, 0, 0, 10, 20, 30, 255,
+    ])
+    // The name is what a NIfTI export keeps: only a table that agrees earns it.
+    expect(own.colormap).toBe('freesurfer')
+    const other = await load('Tumor')
+    expect([other.colormap, other.colormapLabel?.labels?.[2]]).toEqual([
+      'Random',
+      'Tumor',
+    ])
+    const cut = await load('Tumor', true)
+    expect([cut.colormap, cut.img]).toEqual(['Gray', other.img])
+  })
 })

@@ -6420,6 +6420,7 @@ export default class NiiVue extends EventTarget {
         nii.img,
         vol.name ?? '',
         Number.POSITIVE_INFINITY,
+        nii.labelTable,
       )
       const loadedFrames = rebuilt.nFrame4D ?? 1
       // The controller may have been destroyed, the volume removed, or the document
@@ -6448,11 +6449,14 @@ export default class NiiVue extends EventTarget {
         colormap: vol.colormap,
         colormapLabel: vol.colormapLabel,
         _autoColormap: vol._autoColormap,
+        _labelTable: vol._labelTable,
       }
       // Adopt the reconstructed image + header + stats (NOT display state like
       // colormap/opacity, nor frame4D — the user may be parked on a frame).
       vol.img = rebuilt.img
       vol.hdr = rebuilt.hdr
+      vol._labelTable = rebuilt._labelTable
+      NVModel.settleTableHint(vol)
       vol.nVox3D = rebuilt.nVox3D
       // The re-fetch may have been capped by the ~2 GiB ArrayBuffer limit, so use
       // the frames actually reconstructed — not the header total.
@@ -6475,8 +6479,13 @@ export default class NiiVue extends EventTarget {
       vol.robustMax = rebuilt.robustMax
       vol.globalMin = rebuilt.globalMin
       vol.globalMax = rebuilt.globalMax
-      // The new frames can hold IDs or fractions that rule out the table picked.
-      if (vol._autoColormap && vol._autoColormap === vol.colormap) {
+      // The new frames can hold IDs or fractions that rule out the table picked,
+      // and the file's own table follows them.
+      if (
+        vol._autoColormap === vol.colormap &&
+        (vol.colormapLabel ||
+          vol.hdr.intent_code === NiiIntentCode.NIFTI_INTENT_LABEL)
+      ) {
         vol.colormap = NVModel.volumeDefaults.colormap
         NVModel.applyColormap(vol)
       } else NVModel.growLabelRange(vol)
@@ -9262,7 +9271,11 @@ export default class NiiVue extends EventTarget {
     const canonical = NVCmaps.addColormap(name, cmap)
     const def = NVCmaps.lookupColorMap(canonical)
     for (const vol of this.model.getVolumes()) {
-      if (vol.colormap && NVCmaps.lookupColorMap(vol.colormap) === def)
+      if (
+        vol.colormap &&
+        NVCmaps.lookupColorMap(vol.colormap) === def &&
+        !NVModel.showsOwnTable(vol)
+      )
         NVModel.applyColormap(vol, vol.colormap)
     }
     // A layer using this name took its LUT from it when either the old or the

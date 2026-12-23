@@ -131,7 +131,7 @@ export async function tiffVolumesFrom(
   const colormaps = channelColormapsFor(
     wanted.map((channel) => tiffChannelColor(source, channel)),
   )
-  const count = tiffTimepointCount(source)
+  const count = tiffTimepointCount(source, wanted)
   const group = {}
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {

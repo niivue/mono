@@ -78,6 +78,23 @@ describe('tiffVolumesFrom', () => {
     }
   })
 
+  test('one file of a channel-split set keeps its timepoints', async () => {
+    // XYZTC, 2 slices x 3 times; this file holds only channel 0's 6 planes.
+    const xml = OME_THREE_CHANNEL.replace(
+      'SizeZ="1" SizeC="3" SizeT="1"',
+      'SizeZ="2" SizeC="2" SizeT="3"',
+    ).replace('XYCZT', 'XYZTC')
+    const source = describeTiff(parseTiff(buildMultiIfd(6, xml, 2, 1)))
+    const [volume] = await tiffVolumesFrom(source, {
+      channels: [0],
+      timepoint: 2,
+    })
+    expect(Array.from(await fileVoxels(volume.url as File))).toEqual([
+      4, 4, 5, 5,
+    ])
+    expect(volume.frameSource?.count).toBe(3)
+  })
+
   test('a cut-off first timepoint gives channels of one depth', async () => {
     // 3 slices x 2 channels, cut off after 5 planes: channel 1 lacks a slice.
     const xml = OME_THREE_CHANNEL.replace(

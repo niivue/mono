@@ -17,7 +17,7 @@ import {
   type SlidePlaneState,
   type SlidePlaneTile,
 } from '@/slide/slidePlane'
-import type { StackBlends } from '@/view/chunkStackFuse'
+import type { ChunkStackFuse, StackBlends } from '@/view/chunkStackFuse'
 import {
   type MeshRebuild,
   type MeshUploadStamp,
@@ -205,6 +205,7 @@ export type ActiveChunkedSlice<TTex> = {
   plan: ChunkPlan
   chunkTextures: (TTex | null)[]
   overlayChunks: TTex[] | null
+  stackFuse: ChunkStackFuse<TTex> | null
   paqdChunks: TTex[] | null
 }
 
@@ -1141,6 +1142,9 @@ export abstract class NVViewBase<
             for (const ci of crossing) {
               const chunkTex = chunked.chunkTextures[ci]
               if (!chunkTex) continue
+              // Per texture: while a blend change re-fuses, old and new coexist.
+              if (chunked.stackFuse)
+                sliceMd.isOverlayLinear = chunked.stackFuse.isLinear(ci)
               this._drawChunkedSliceTile(
                 pass,
                 i,

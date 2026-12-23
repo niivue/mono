@@ -17,7 +17,14 @@ import { drawnOpacity, isVolumeDrawn } from './NVVolumeVisibility'
  */
 export class ChunkStackFuse<T> {
   private fused: (
-    | { region: string; gen: string; key: string; inputs: T[]; texture: T }
+    | {
+        region: string
+        gen: string
+        key: string
+        inputs: T[]
+        texture: T
+        linear: boolean
+      }
     | undefined
   )[] = []
   /** Chunks fused and the ms spent on them (CPU side), for benches. */
@@ -34,6 +41,11 @@ export class ChunkStackFuse<T> {
   get(i: number, region: string, gen: string): T | null {
     const have = this.fused[i]
     return have?.region === region && have.gen === gen ? have.texture : null
+  }
+
+  /** Whether chunk `i` was fused with colour weights: slices draw it as is. */
+  isLinear(i: number): boolean {
+    return this.fused[i]?.linear ?? false
   }
 
   /** Every chunk's fused texture, `empty` where there is none. */
@@ -116,6 +128,7 @@ export class ChunkStackFuse<T> {
     deadline: number,
     max: number,
     alive: () => boolean,
+    linear = false,
   ): Promise<boolean> {
     const cleared = this.cleared
     let changed = false
@@ -136,7 +149,7 @@ export class ChunkStackFuse<T> {
         this.destroy(texture)
         return changed
       }
-      this.set(i, regions[i], gen, modes, inputs, texture)
+      this.set(i, regions[i], gen, modes, inputs, texture, linear)
       this.stats.chunks++
       this.stats.ms += performance.now() - t0
       changed = true
@@ -151,10 +164,11 @@ export class ChunkStackFuse<T> {
     modes: string,
     inputs: T[],
     texture: T,
+    linear = false,
   ): void {
     const have = this.fused[i]
     if (have) this.destroy(have.texture)
-    this.fused[i] = { region, gen, key: modes, inputs, texture }
+    this.fused[i] = { region, gen, key: modes, inputs, texture, linear }
     this.changed(i)
   }
 

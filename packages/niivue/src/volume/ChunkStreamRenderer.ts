@@ -448,6 +448,7 @@ export abstract class ChunkStreamRenderer<
     plan: ChunkPlan
     chunkTextures: (TTex | null)[]
     overlayChunks: TTex[] | null
+    stackFuse: ChunkStackFuse<TTex> | null
     paqdChunks: TTex[] | null
   } | null {
     if (!this._activeChunked) return null
@@ -471,6 +472,7 @@ export abstract class ChunkStreamRenderer<
         (this.overlayChunks && this.overlayChunks.length === chunkCount
           ? this.overlayChunks
           : null),
+      stackFuse: this._stackFuse,
       paqdChunks:
         this.paqdChunks && this.paqdChunks.length === chunkCount
           ? this.paqdChunks

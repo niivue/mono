@@ -178,7 +178,9 @@ export const CORE_SCHEMAS = {
       .int()
       .min(0)
       .optional()
-      .describe('The timepoint of a time series; the first otherwise.'),
+      .describe(
+        'The timepoint of a time series; the first otherwise. set_volume frame then shows others, every channel together.',
+      ),
   },
   add_overlay: {
     ...TAB_ARG,

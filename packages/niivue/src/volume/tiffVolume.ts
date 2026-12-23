@@ -59,6 +59,10 @@ export interface TiffVolumeSelection {
   channel?: number
   /** Timepoint index, below the file's timepoint count. Defaults to 0. */
   timepoint?: number
+  /** Read only the first `slices`. Defaults to all the file holds. */
+  slices?: number
+  /** Stops a read between planes. */
+  signal?: AbortSignal
 }
 
 /** One assembled volume, ready to become a NIfTI. */
@@ -134,12 +138,40 @@ export function tiffChannelCount(source: TiffSource): number {
   return sampleChannels(source).length || (source.imagej?.channels ?? 1)
 }
 
-/** Number of timepoints the file describes. */
+/**
+ * Number of timepoints the file holds whole, at least 1. A recording stopped
+ * early, or one file of a multi-file OME-TIFF, describes more.
+ */
 export function tiffTimepointCount(source: TiffSource): number {
-  if (source.ome) {
-    return source.ome.sizeT
+  const { ome, imagej, lsm } = source
+  if (!ome) {
+    if (lsm) return lsm.frames
+    if (!imagej || imagej.frames < 2) return 1
+    const { step, slices } = imagejPlanes(source, imagej)
+    const held = Math.floor(source.tiff.ifds.length / (step * slices))
+    return Math.max(1, Math.min(imagej.frames, held))
   }
-  return source.lsm?.frames ?? source.imagej?.frames ?? 1
+  const lastPlane = (t: number) =>
+    omePlaneIndex(ome, ome.sizeZ - 1, omeEffectiveSizeC(ome) - 1, t)
+  const step = lastPlane(1) - lastPlane(0)
+  const held = Math.ceil((source.tiff.ifds.length - lastPlane(0)) / step)
+  return Math.max(1, Math.min(ome.sizeT, held))
+}
+
+/** An ImageJ hyperstack's IFDs from one slice to the next, and its slices. */
+function imagejPlanes(source: TiffSource, imagej: ImageJStackInfo) {
+  // Channels held as samples share one IFD per z and time.
+  const isSampled = sampleChannels(source).length > 0
+  // ImageJ omits `slices` when there is one z per channel and frame, but
+  // `images` still counts every plane.
+  const images =
+    imagej.images > 0 && !isSampled ? imagej.images : source.tiff.ifds.length
+  const step = isSampled ? 1 : imagej.channels
+  const slices =
+    imagej.slices > 0
+      ? imagej.slices
+      : Math.max(1, Math.floor(images / (step * imagej.frames)))
+  return { step, slices, isSampled }
 }
 
 /** Human-readable name for a channel. */
@@ -218,27 +250,18 @@ export function tiffPlaneIndices(
     return images.slice(timepoint * lsm.sizeZ, (timepoint + 1) * lsm.sizeZ)
   }
   const imagej = source.imagej
-  // Channels held as samples share one IFD per z and time.
-  const isSampled = sampleChannels(source).length > 0
   // A contiguous ImageJ file (over 4 GB) writes only its first IFD.
   if (
     imagej &&
     nIfds === 1 &&
-    imagej.images > (isSampled ? imagej.channels : 1)
+    imagej.images > (sampleChannels(source).length || 1)
   ) {
     throw new Error(
       `TIFF: ImageJ stack has ${imagej.images} images in one directory; contiguous stacks are not supported`,
     )
   }
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
-    // ImageJ omits `slices` when there is one z per channel and frame, but
-    // `images` still counts every plane.
-    const images = imagej.images > 0 && !isSampled ? imagej.images : nIfds
-    const step = isSampled ? 1 : imagej.channels
-    const slices =
-      imagej.slices > 0
-        ? imagej.slices
-        : Math.max(1, Math.floor(images / (step * imagej.frames)))
+    const { step, slices, isSampled } = imagejPlanes(source, imagej)
     // ImageJ hyperstacks are XYCZT: channel varies fastest. A truncated file
     // yields the planes it has.
     const first = (isSampled ? 0 : channel) + timepoint * step * slices
@@ -326,10 +349,13 @@ export async function readTiffVolume(
   source: TiffSource,
   selection: TiffVolumeSelection = {},
 ): Promise<TiffVolume> {
-  const planes = tiffPlaneIndices(source, selection)
+  const planes = tiffPlaneIndices(source, selection).slice(0, selection.slices)
   const first = await readTiffImage(source.tiff, planes[0])
   const { width, height, samplesPerPixel } = first
   const sample = sampleChannels(source).length ? (selection.channel ?? 0) : 0
+  // Channels are counted in the file's first image; a later one can hold fewer.
+  if (sample >= samplesPerPixel)
+    throw new Error(`TIFF: plane ${planes[0]} has no channel ${sample}`)
   const isRgb = !source.lsm && samplesPerPixel >= 3 && first.bitsPerSample === 8
   const voxels = width * height
   const nz = planes.length
@@ -348,6 +374,7 @@ export async function readTiffVolume(
       )
 
   for (let z = 0; z < nz; z++) {
+    selection.signal?.throwIfAborted()
     const image = z === 0 ? first : await readTiffImage(source.tiff, planes[z])
     if (image.width !== width || image.height !== height) {
       throw new Error(

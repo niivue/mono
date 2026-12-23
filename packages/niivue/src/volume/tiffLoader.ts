@@ -16,6 +16,7 @@
  * and the plane stacking in `tiffVolume.ts`. See `notes/ome-tiff-format.md`.
  */
 
+import { log } from '@/logger'
 import type { ImageFromUrlOptions } from '@/NVTypes'
 import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
@@ -28,6 +29,7 @@ import {
   tiffChannelCount,
   tiffChannelName,
   tiffPlaneIndices,
+  tiffTimepointCount,
   tiffVolumeAffine,
 } from './tiffVolume'
 
@@ -38,7 +40,10 @@ export interface TiffLoadOptions {
    * Defaults to (and `'all'` means) every channel: TIFF has no inactive flag.
    */
   channels?: number[] | 'all'
-  /** Timepoint to load. Defaults to the first. */
+  /**
+   * Timepoint to show first. Defaults to the first. `setFrame4D` decodes the
+   * others on demand, every channel together.
+   */
   timepoint?: number
   /** Override the fetcher, e.g. to add credentials or a cache. */
   fetchImpl?: typeof fetch
@@ -112,21 +117,52 @@ export async function tiffVolumesFrom(
   const timepoint = options.timepoint ?? 0
   // Plane lookup validates without decoding; channel 0 checks the timepoint
   // even when `wanted` is empty.
-  for (const channel of [0, ...wanted]) {
-    tiffPlaneIndices(source, { channel, timepoint })
-  }
+  const depths = [0, ...wanted].map(
+    (channel) => tiffPlaneIndices(source, { channel, timepoint }).length,
+  )
+  // A file cut off mid-stack holds more slices of some channels: volumes are
+  // centered, so uneven ones would not line up.
+  const slices = Math.min(...depths)
+  if (slices < Math.max(...depths))
+    log.warn(
+      `TIFF: file is cut off; showing the ${slices} slices all channels hold`,
+    )
 
   const colormaps = channelColormapsFor(
     wanted.map((channel) => tiffChannelColor(source, channel)),
   )
+  const count = tiffTimepointCount(source)
+  const group = {}
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {
-    const volume = await readTiffVolume(source, { channel, timepoint })
+    const volume = await readTiffVolume(source, {
+      channel,
+      timepoint,
+      slices,
+    })
+    const { dims, datatypeCode } = volume
     const name = tiffChannelName(source, channel)
     volumes.push({
       url: tiffChannelFile(volume, name),
       name,
       colormap: colormaps[order],
+      ...(count > 1 && {
+        frameSource: {
+          count,
+          frame: timepoint,
+          group,
+          load: async (t: number, signal: AbortSignal) => {
+            const selection = { channel, timepoint: t, signal }
+            const next = await readTiffVolume(source, selection)
+            if (
+              next.datatypeCode !== datatypeCode ||
+              next.dims.some((n, i) => n !== dims[i])
+            )
+              throw new Error(`TIFF: timepoint ${t} has a different layout`)
+            return next.img
+          },
+        },
+      }),
     })
   }
   return volumes

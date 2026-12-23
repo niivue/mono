@@ -724,6 +724,7 @@ export class NVSlide extends EventTarget {
     string,
     { retryAt: number; delay: number }
   >()
+  private _isDraining = false
   private readonly _retryTimers = new Map<
     number,
     ReturnType<typeof setTimeout>
@@ -1283,6 +1284,7 @@ export class NVSlide extends EventTarget {
         `NVSlide has planes z < ${axes.z}, t < ${axes.t}, got {z: ${p.z}, t: ${p.t}}`,
       )
     opts.signal?.throwIfAborted()
+    if (this._disposed) return false
     const req = ++this._planeReq
     this._planeAbort?.abort()
     this._planeAbort = null
@@ -2494,8 +2496,12 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) {
-        // An abort is not a failure: nothing was wrong with the tile.
+      const isFirstForeign = isAbortError(err) && !this._failed.has(key)
+      if (signal.aborted || isFirstForeign) {
+        // An abort is not a failure: nothing was wrong with the tile. One that
+        // is not ours (a shard index read shared with a cancelled tile) may be
+        // retried at once; the next in a row backs off as a failure does.
+        if (!signal.aborted) this._failed.set(key, { retryAt: 0, delay: 500 })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)
@@ -2506,7 +2512,6 @@ export class NVSlide extends EventTarget {
       if (current) this._loads.delete(key)
       // dispose() already sent the last change (clearCache).
       if (!this._disposed) this._emitChange()
-      // Before the drain, which may run loads to their end (every channel hidden).
       if (current) this._settleIfIdle()
       this._drainLoadQueue()
     }
@@ -2545,11 +2550,16 @@ export class NVSlide extends EventTarget {
   }
 
   private _drainLoadQueue(): void {
+    // A load that ends synchronously (every channel hidden) calls back here:
+    // the loop below takes the next one, or a big view overflows the stack.
+    if (this._isDraining) return
+    this._isDraining = true
     while (this._activeLoads < this._maxConcurrentLoads && !this._disposed) {
       const load = this._loadQueue.next()
-      if (!load) return
+      if (!load) break
       void this._runLoad(load)
     }
+    this._isDraining = false
   }
 
   // 'idle' once nothing is queued or loading (after something was).

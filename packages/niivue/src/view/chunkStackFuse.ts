@@ -173,6 +173,9 @@ function same<T>(a: T[], b: T[]): boolean {
   return a.length === b.length && a.every((t, k) => t === b[k])
 }
 
+/** The blends of a colour-weighted stack: for 3D tiles and for slices. */
+export type StackBlends = { render: boolean; slice: boolean }
+
 /** What a stack blend reads of a channel's volume. */
 export interface StackVolume {
   visible?: boolean

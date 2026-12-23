@@ -299,7 +299,10 @@ channel ramps rise in RGB and in alpha, so weighting colour by alpha would
 square the intensity: with colour `MAX` or `ADDITIVE`, `stackColorWeights`
 weights a gradual ramp from black by opacity instead, and slices draw that
 blend's colour unscaled (`isChannelStack` 2). A whole-volume stack keeps it in a
-second texture (`sliceOverlayTexture`), so 3D draws the alpha-weighted blend. A
+second texture (`sliceOverlayTexture`), so 3D draws the alpha-weighted blend.
+Each is built only while a tile draws it (`_fitStackBlends`, before the frame
+target): a layout that needs the other holds the last frame and asks the
+controller for an overlay pass (`onStackBlendMissing`). A
 streamed stack has one fused texture per chunk: its 3D colours shift where
 channels overlap, below opacity 1, and dim for a channel that is not a ramp. The stack is ignored with one volume, in
 multi-instance mode, and while volumes[0] is chunked unless every volume is

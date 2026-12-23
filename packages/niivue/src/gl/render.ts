@@ -573,7 +573,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     gl: WebGL2RenderingContext,
     dims: readonly number[],
   ): void {
-    if (!this.overlayTexture || !this.volumeTexture) return
+    if (!this.volumeTexture) return
     for (const overlay of [this.overlayTexture, this._linearOverlayTexture])
       if (overlay)
         orientOverlay.maskOverlayByBackground(
@@ -583,7 +583,10 @@ export class VolumeRenderer extends VolumeRendererBase<
           [dims[0], dims[1], dims[2]],
           overlay === this._linearOverlayTexture,
         )
-    if (this.overlayTexture === this.overlayRgbaCache?.texture) {
+    if (
+      this.overlayRgbaCache &&
+      this.overlayTexture === this.overlayRgbaCache.texture
+    ) {
       this.overlayRgbaCache.key = ''
     }
   }

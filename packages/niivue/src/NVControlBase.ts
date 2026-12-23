@@ -370,6 +370,9 @@ type ViewBackend = {
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
   updateAffineOverlays?: () => Promise<boolean>
+  /** False: a layout change needs a stack blend, now being built. */
+  ensureStackBlends?: () => boolean
+  onStackBlendMissing?: (() => void) | null
   setCoarseFloor?: (coarseVol: NVImage | null) => Promise<void>
   swapChunkedVolumePlan?: (
     vol: NVImage,
@@ -607,6 +610,14 @@ export default class NiiVue extends EventTarget {
   /** View hook: both backends call this once per drawn frame (see
    *  `ChunkStreamEmitter`). Bound so `_wireViewHooks` can re-point it at a
    *  recreated view, like `overlayDraw` and `onContextLost`. */
+  // Under the update lock, so a burst of layout changes coalesces and the last
+  // one is built. The overlay pass alone: volumes[1] is always in it.
+  private _onStackBlendMissing = (): void => {
+    this._updateGL('none', this.model.volumes.slice(1, 2)).catch((e) =>
+      log.error('stack blend failed', e),
+    )
+  }
+
   private _onChunkStream = (
     counts: ChunkStreamCounts,
     settled: boolean,
@@ -3712,6 +3723,8 @@ export default class NiiVue extends EventTarget {
    * not hold it. A failed update is not reported here.
    */
   async whenUpdatesSettle(): Promise<void> {
+    // A layout set just before asks for its stack blend only once drawn.
+    if (!this._updating && !this._destroyed) this.view?.ensureStackBlends?.()
     if (!this._updating || this._destroyed) return
     // Queued changes ride the next follow-up: settle with that pass.
     if (this._pendingUpdate)
@@ -7725,6 +7738,7 @@ export default class NiiVue extends EventTarget {
       this._chunkStreamWiredView = view
     }
     view.onChunkStream = this._onChunkStream
+    view.onStackBlendMissing = this._onStackBlendMissing
   }
 
   /** Drop the chunk-stream wiring of a view being torn down. */
@@ -7952,6 +7966,8 @@ export default class NiiVue extends EventTarget {
     filename = 'myBitmap.png',
     quality = 0.92,
   ): Promise<boolean> {
+    if (this.view?.ensureStackBlends?.() === false)
+      await this.whenUpdatesSettle()
     const exportCanvas = this._captureCanvas()?.canvas
     if (!exportCanvas) return false
 

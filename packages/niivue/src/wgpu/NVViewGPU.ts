@@ -1659,6 +1659,7 @@ export default class NVView extends NVViewBase<
     this._destroyed = true
     this._sceneCapture.destroy()
     this.onChunkStream = null
+    this.onStackBlendMissing = null
     for (const vol of this.model.getVolumes()) {
       if (vol.gpu) delete vol.gpu
     }

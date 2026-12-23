@@ -17,6 +17,7 @@ import {
   type SlidePlaneState,
   type SlidePlaneTile,
 } from '@/slide/slidePlane'
+import type { StackBlends } from '@/view/chunkStackFuse'
 import {
   type MeshRebuild,
   type MeshUploadStamp,
@@ -44,6 +45,7 @@ import {
   appendFrameLines,
   buildOverlayText,
   type ColorbarSource,
+  type FrameLayout,
   layoutFrame,
 } from '@/view/NVFrameOverlay'
 import type * as NVGraph from '@/view/NVGraph'
@@ -96,6 +98,10 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   overlayColorBlend: number
   overlayKeepsColormapAlpha: boolean
   isOverlayLinear: boolean
+  wantedStackBlends: StackBlends
+  readonly hasWeightedStack: boolean
+  hasStackBlends(want: StackBlends): boolean
+  freeStackBlends(dev: TDev, want: StackBlends): boolean
   clipPlaneOverlay: boolean
   readonly overlayTexture: TTex | null
   readonly paqdTexture: TTex | null
@@ -242,6 +248,8 @@ export abstract class NVViewBase<
   protected _dpr = 1
   overlayDraw: ((frame: OverlayFrame) => void) | null = null
   onContextLost: (() => void) | null = null
+  /** The layout needs a stack blend that is not built; its update redraws. */
+  onStackBlendMissing: (() => void) | null = null
   onChunkStream:
     | ((
         counts: ChunkStreamCounts,
@@ -670,6 +678,10 @@ export abstract class NVViewBase<
     this.volumeRenderer.overlayColorBlend = this.model.volume.overlayColorBlend
     const channelStack = this._isChannelStack(vols)
     this.volumeRenderer.overlayKeepsColormapAlpha = channelStack
+    if (channelStack)
+      this.volumeRenderer.wantedStackBlends = this._tileStackBlends(
+        this._layoutFrame(dev),
+      ) ?? { render: true, slice: true }
     await this.volumeRenderer.updateOverlays(
       dev,
       vols[0],
@@ -766,6 +778,66 @@ export abstract class NVViewBase<
     }
   }
 
+  /** Colorbars, legend, graph and tiles fitted into the inset canvas rect. */
+  private _layoutFrame(dev: TDev): FrameLayout {
+    const [w, h] = [this._boundsWidth, this._boundsHeight]
+    const { inset } = this.model.layout
+    const [ix, iy, iw, ih] = NVSliceLayout.insetRect(w, h, inset, this._dpr)
+    this._setColorbarContentRect(
+      dev,
+      iw === w && ih === h ? null : [ix, iy, iw, ih],
+    )
+    return layoutFrame(
+      this.model,
+      this.fontRenderer,
+      this.colorbarRenderer,
+      ix,
+      iy,
+      iw,
+      ih,
+      this.options.instances ? this.screenSlices : null,
+    )
+  }
+
+  /** Which channel-stack blends the tiles draw; null when none has an area. */
+  private _tileStackBlends({ screenSlices }: FrameLayout): StackBlends | null {
+    const types = screenSlices
+      .filter(({ leftTopWidthHeight: r }) => r && r[2] > 0 && r[3] > 0)
+      .map((tile) => tile.axCorSag)
+      .filter((t) => t !== undefined)
+    const { RENDER } = NVConstants.SLICE_TYPE
+    if (types.length === 0) return null
+    return {
+      render: types.includes(RENDER),
+      slice: types.some((t) => t !== RENDER),
+    }
+  }
+
+  /**
+   * Whether the stack blends `frame` draws are on the GPU, freeing one it does
+   * not. A missing one is asked of the controller, whose update redraws.
+   */
+  private _fitStackBlends(dev: TDev, frame: FrameLayout): boolean {
+    if (!this.volumeRenderer.hasWeightedStack) return true
+    const want = this._tileStackBlends(frame)
+    if (!want) return true
+    if (!this.volumeRenderer.hasStackBlends(want)) {
+      this.onStackBlendMissing?.()
+      return false
+    }
+    if (this.volumeRenderer.freeStackBlends(dev, want))
+      this._afterVolumeBindings(dev)
+    return true
+  }
+
+  /** {@link _fitStackBlends} for the current layout, ahead of its frame. */
+  ensureStackBlends(): boolean {
+    const dev = this._getDevice()
+    if (!dev || this.isBusy || !this.volumeRenderer.hasWeightedStack)
+      return true
+    return this._fitStackBlends(dev, this._layoutFrame(dev))
+  }
+
   render(): boolean {
     const ready = this._checkRenderReady()
     if (ready === 'skip') return false
@@ -777,6 +849,11 @@ export abstract class NVViewBase<
     if (!dev) return false
     const md = this.model
     if (this._isSubCanvasBounds && this._isBoundsOffscreen) return false
+    const isThumbnail =
+      md.ui.isThumbnailVisible && this.thumbnailRenderer.hasTexture()
+    const frame = isThumbnail ? null : this._layoutFrame(dev)
+    // Before the target: the canvas keeps its last frame until the blend lands.
+    if (frame && !this._fitStackBlends(dev, frame)) return false
     const isCinematicMode = syncVolumeFrameState(
       this.volumeRenderer,
       this.sliceRenderer,
@@ -786,7 +863,7 @@ export abstract class NVViewBase<
     this.volumeRenderer.beginChunkFrame()
     const target = this._prepareFrameTarget()
     if (!target) return false
-    if (md.ui.isThumbnailVisible && this.thumbnailRenderer.hasTexture()) {
+    if (!frame) {
       this._renderThumbnail(target, md)
       markSubmitStart()
       markEnd()
@@ -796,16 +873,6 @@ export abstract class NVViewBase<
     const labelColor = md.ui.fontColor
     const canvasWidth = this._boundsWidth
     const canvasHeight = this._boundsHeight
-    const [ix, iy, iw, ih] = NVSliceLayout.insetRect(
-      canvasWidth,
-      canvasHeight,
-      md.layout.inset,
-      this._dpr,
-    )
-    this._setColorbarContentRect(
-      dev,
-      iw === canvasWidth && ih === canvasHeight ? null : [ix, iy, iw, ih],
-    )
     const pass = this._beginMainPass(target, md)
     const volumes = md.getVolumes()
     let cinematicLabels: NVImage | null = null
@@ -879,16 +946,6 @@ export abstract class NVViewBase<
     const interpolation = sliceInterpolation(
       volumes,
       md.volume.isNearestInterpolation,
-    )
-    const frame = layoutFrame(
-      md,
-      this.fontRenderer,
-      this.colorbarRenderer,
-      ix,
-      iy,
-      iw,
-      ih,
-      this.options.instances ? this.screenSlices : null,
     )
     const screenSlices = frame.screenSlices
     this.screenSlices = screenSlices

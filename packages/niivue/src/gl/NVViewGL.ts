@@ -974,6 +974,7 @@ export default class NVGlview extends NVViewBase<
       this._handleContextRestored,
     )
     this.onChunkStream = null
+    this.onStackBlendMissing = null
     const gl = this.gl
     if (!gl) return
     this._destroyMeshResources()

@@ -1283,10 +1283,11 @@ export default class NVModel {
    * segmentation shows as labels without further setup.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
-    vol._isColormapAuto =
+    vol._autoColormap = undefined
+    if (
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
-    if (vol._isColormapAuto) {
+    ) {
       // One ID the table lacks means another atlas, which it would misname.
       vol.colormap =
         vol.hdr.intent_name === 'freesurfer' &&
@@ -1299,6 +1300,7 @@ export default class NVModel {
           ))
           ? 'freesurfer'
           : 'Random'
+      vol._autoColormap = vol.colormap
     }
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
       vol.globalMin,
@@ -1348,7 +1350,11 @@ export default class NVModel {
           : {}),
       }
       NVCmaps.resolveDefaultWindow(image)
-      return NVModel.applyColormap(image, volume.colormap)
+      // Prepared before: a palette picked then is still not the caller's.
+      return NVModel.applyColormap(
+        image,
+        volume.colormap === volume._autoColormap ? undefined : volume.colormap,
+      )
     }
     const opts = volume as ImageFromUrlOptions
     const { url, urlImageData, limitFrames4D, ...overrides } =

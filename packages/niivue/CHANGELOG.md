@@ -1,3 +1,13 @@
+## 1.0.0-rc.324 (2026-12-23)
+
+### Features
+
+- **niivue:** draw the color table an MGH/MGZ file carries ([#1049](https://github.com/niivue/mono/pull/1049))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.323 (2026-12-23)
 
 ### Fixes

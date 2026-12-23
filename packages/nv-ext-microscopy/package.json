@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-ext-microscopy",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "type": "module",
   "description": "Microscope file formats for NiiVue: Nikon ND2 stacks, time series and stage positions, one volume per channel",
   "main": "./dist/nv-ext-microscopy.js",

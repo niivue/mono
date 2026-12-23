@@ -1,3 +1,13 @@
+## 1.0.0-rc.322 (2026-12-23)
+
+### Performance
+
+- **niivue:** build only the channel-stack blend the tiles draw ([#1048](https://github.com/niivue/mono/pull/1048))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.321 (2026-12-23)
 
 ### Fixes

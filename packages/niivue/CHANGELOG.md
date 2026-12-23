@@ -1,3 +1,13 @@
+## 1.0.0-rc.325 (2026-12-23)
+
+### Fixes
+
+- **niivue:** a streamed stack chunk keeps its own blend reading ([#1051](https://github.com/niivue/mono/pull/1051))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.324 (2026-12-23)
 
 ### Features

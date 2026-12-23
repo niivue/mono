@@ -374,6 +374,8 @@ export type NVImage = {
   _sourceFile?: File
   /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
   _fetchedUrl?: string
+  /** @internal `colormap` was picked from the label intent, not by the caller. Runtime-only. */
+  _isColormapAuto?: boolean
   /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
   _edited?: boolean
   /**

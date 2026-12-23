@@ -32,6 +32,7 @@ export async function read(
   if (imgRaw.length < expectedBytes) throw new Error('MGH image is truncated')
   // MGH/MGZ image data is big-endian; swap multi-byte samples to host order.
   swapToNativeEndian(hdr, imgRaw.buffer)
+  dropFractionalLabel(hdr, imgRaw.buffer)
   return {
     // Readers must return raw multi-byte data as an ArrayBuffer so nii2volume
     // converts it to the typed array selected by hdr.datatypeCode. Returning
@@ -39,6 +40,28 @@ export async function read(
     img: imgRaw.buffer,
     hdr: hdr,
   }
+}
+
+/**
+ * Undo readHeader's label guess when a voxel is not a whole number: names such
+ * as `p.aseg.mgz` (probabilities) and `lh.dwhite.ribbon.mgz` (distances) match
+ * too. Not by datatype, as FreeSurfer also saves `aseg.mgz` as float32.
+ */
+export function dropFractionalLabel(
+  hdr: NIFTI1 | NIFTI2,
+  img: ArrayBuffer,
+): void {
+  if (
+    hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_LABEL ||
+    hdr.datatypeCode !== NiiDataType.DT_FLOAT32
+  )
+    return
+  const voxels = new Float32Array(img)
+  let i = 0
+  while (i < voxels.length && Number.isInteger(voxels[i])) i++
+  if (i === voxels.length) return
+  hdr.intent_code = NiiIntentCode.NIFTI_INTENT_NONE
+  hdr.intent_name = ''
 }
 
 /** The 284-byte MGH header; voxels follow it, big-endian. */

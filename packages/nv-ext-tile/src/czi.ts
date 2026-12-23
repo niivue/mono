@@ -146,6 +146,8 @@ function layOut(entries: readonly CziBlock[]) {
       )
     if (
       !(X.stored > 0 && Y.stored > 0) ||
+      X.size < X.stored ||
+      Y.size < Y.stored ||
       Math.max(X.stored, Y.stored) > MAX_TILE
     )
       throw new Error(`a block is damaged or over ${MAX_TILE} pixels a side`)

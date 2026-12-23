@@ -89,3 +89,18 @@ test('each scene of a CZI file is a slide of overlapping tiles', async () => {
     [40, 2],
   ])
 })
+
+test('a block holding more pixels than it covers is refused', async () => {
+  const file = new File(
+    [
+      czi([
+        block({ X: 0 }, [4, 4], 10),
+        block({ X: 0 }, [1, 4], 10, { stored: [4, 4] }),
+      ]),
+    ],
+    'a.czi',
+  )
+  const { candidates, skipped } = await openSlide(file)
+  expect(candidates).toHaveLength(0)
+  expect(skipped?.[0]?.reason).toContain('damaged')
+})

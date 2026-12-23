@@ -769,7 +769,6 @@ export abstract class VolumeRendererBase<
       entries.map((e) => e.volume),
       color,
     )
-    this.isOverlayLinear = !!colorWeights
     return fuse.pump(
       chunkRegions(base.plan),
       stackGeneration(entries),
@@ -790,6 +789,7 @@ export abstract class VolumeRendererBase<
       deadline,
       MAX_CHUNK_UPLOADS_PER_FRAME,
       () => this._stackFuse === fuse && !this._stackRebuilding,
+      !!colorWeights,
     )
   }
 

@@ -719,6 +719,8 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /** @internal The floor that install brings. */
+  _installingFloor: NVImage | null = null
   /**
    * Floor writes (explicit installs, queued frame floors), numbered when
    * requested: one a newer request superseded neither reaches the GPU nor is
@@ -952,8 +954,9 @@ export default class NiiVue extends EventTarget {
   private _syncDirty = false
   // What _sync last sent each target: a redraw for another reason (a cine
   // frame, a load) must not push stale values over a peer's newer move. Per
-  // target, so a receipt suppresses only the echo to its sender and a newly
-  // linked target still gets a full first sync.
+  // target, so a receipt suppresses only the echo to those that hold the value
+  // too (its sender and the sender's other targets) and a newly linked target
+  // still gets a full first sync.
   private _syncSent = new WeakMap<NiiVue, Partial<SyncedState>>()
   private _rafId: number | null = null
   // The transition animateTo is running, if any
@@ -1429,7 +1432,7 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Display gamma for the 3D volume render. Applied to each sample's classified
+   * Display gamma for volumes, in slices and in 3D. Applied to the colormapped
    * RGB, never to its alpha, so brightening the image does not change how much
    * a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
    * a strict no-op. Clamped to GAMMA_RANGE.
@@ -2585,12 +2588,12 @@ export default class NiiVue extends EventTarget {
 
   /**
    * Blend volumes[0] with the overlays as an equal channel instead of drawing
-   * it as an opaque base; the fused channels land on the canvas background.
+   * it as an opaque base; slices draw the fused channels on black.
    * Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
-   * fluorescence-style fusion. Stacked channels keep their colormap's alpha
-   * ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
-   * channel's opacity sets how dense it looks. Ignored with a single volume,
-   * while volumes[0] is chunked, and in multi-instance mode. A hidden or
+   * fluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how
+   * colormap and opacity weigh in. Ignored with a single volume, while
+   * volumes[0] is chunked unless every volume is streamed, and in
+   * multi-instance mode. A hidden or
    * opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
    * atlas path rather than joining as a channel.
    */
@@ -3778,11 +3781,13 @@ export default class NiiVue extends EventTarget {
     // A window set on a scene volume (setVolume, contrast drag, UIKit) reaches
     // its streamed handle and coarse floor here, whichever path set it.
     // A floor queued by a frame switch lands in this pass, with its bricks.
-    const floor = this._queuedCoarseFloor
-    this._queuedCoarseFloor = null
+    // So does one a volume queues on becoming the base (_syncDisplay).
+    let floor: NVQueuedFloor | null = null
     try {
       for (const c of this._chunkedVolumes)
         if (c._syncDisplay()) this._floorRebakePending = true
+      floor = this._queuedCoarseFloor
+      this._queuedCoarseFloor = null
       // Re-baking in place is not an install: no set count, no onInstall, and
       // a floor cleared since (null base) stays cleared. While an explicit
       // install is in flight the re-bake stays pending (_setBaseCoarseFloor
@@ -4316,8 +4321,8 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
-  /** Add a volume. A volume load, document or destroy called after this, and
-   * finished first, drops it. */
+  /** Add a volume. A volume load, document or destroy called while this is
+   * still loading drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
     await this._addVolume(volume)
     return this
@@ -4330,14 +4335,16 @@ export default class NiiVue extends EventTarget {
     return () => this._loadSeq.volumes <= ticket
   }
 
-  /** @internal addVolume, giving the image added, or null when it was dropped. */
+  /** @internal addVolume, giving the image added, or null when it was dropped:
+   * by a newer load, or because `isWanted` is false once it is ready. */
   async _addVolume(
     volume: ImageFromUrlOptions | NVImage,
     ticket = this._volumeTickets,
+    isWanted = () => true,
   ): Promise<NVImage | null> {
     const prepared = await NVModel.prepareVolume(volume)
     // Dropped only by a replace called after this add.
-    if (this._loadSeq.volumes > ticket) return null
+    if (this._loadSeq.volumes > ticket || !isWanted()) return null
     const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
@@ -4520,6 +4527,15 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     } = {},
   ): this {
+    this._addMrsiSignal(volumeId, opts)
+    return this
+  }
+
+  /** @internal addMrsiSignal, giving the signal added. */
+  _addMrsiSignal(
+    volumeId: string,
+    opts: Parameters<NiiVue['addMrsiSignal']>[1] = {},
+  ): NVSignalType {
     const vol = this.model.volumes.find((v) => v.id === volumeId)
     if (!vol?.complexFID || !vol.mrsMeta) {
       throw new Error(
@@ -4535,8 +4551,7 @@ export default class NiiVue extends EventTarget {
       const removed = this.model.removeSignal(index)
       if (removed) this.emit('signalRemoved', { signal: removed, index })
     }
-    this._attachMrsi(vol, opts, false)
-    return this
+    return this._attachMrsi(vol, opts, false)
   }
 
   /** Add the crosshair spectrum of MRSI `vol`, owning it before listeners run. */
@@ -4548,7 +4563,7 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     },
     isAuto: boolean,
-  ): void {
+  ): NVSignalType {
     const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
     const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
@@ -4581,6 +4596,7 @@ export default class NiiVue extends EventTarget {
     if (isAuto) this._autoMrsi = { signal: sig, volume: vol }
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
+    return sig
   }
 
   /**
@@ -6880,6 +6896,7 @@ export default class NiiVue extends EventTarget {
     this._queuedCoarseFloor = null
     const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    this._installingFloor = coarseVol
     let failed = false
     try {
       await install
@@ -6892,7 +6909,10 @@ export default class NiiVue extends EventTarget {
         this._queuedCoarseFloor ??= { ...this._floorOwed, write }
       throw err
     } finally {
-      if (this._floorInstall === install) this._floorInstall = null
+      if (this._floorInstall === install) {
+        this._floorInstall = null
+        this._installingFloor = null
+      }
       // Run what waited on this install once it no longer counts as in flight:
       // the restored frame floor, or a re-bake for a window change made during
       // it (it may have kept its cached bake; the renderer skips a matching
@@ -6975,14 +6995,13 @@ export default class NiiVue extends EventTarget {
    *
    * ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
    * swapped for the current volumes. To reload/replace a streamed volume, the
-   * caller removes the previous one first. Because the outgoing volume is still
-   * the base while this runs, a reload should call
-   * {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+   * caller removes the previous one, before or after.
    *
    * Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
    * also installed as the base coarse floor (see
-   * {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-   * resident show coarse detail instead of the scene background.
+   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+   * regions whose bricks are not yet resident show coarse detail instead of
+   * the scene background. A floor the caller set stays until the caller clears it.
    *
    * A load, document, removal or destroy that drops the volume before init
    * completes resolves this with a disposed handle.
@@ -8303,6 +8322,18 @@ export default class NiiVue extends EventTarget {
     this._syncSent = new WeakMap()
   }
 
+  /** Record that `peer` holds the fields of `state`, limited to those in `shared`. */
+  private _markSent(
+    peer: NiiVue,
+    state: Partial<SyncedState>,
+    shared: Partial<SyncedState>,
+  ): void {
+    const sent = { ...this._syncSent.get(peer) }
+    for (const k of ['view3d', 'crosshair', 'pan'] as const)
+      if (state[k] && shared[k]) sent[k] = state[k]
+    this._syncSent.set(peer, sent)
+  }
+
   private _sync(): void {
     if (!this._syncDirty || this._syncTargets.length === 0) return
     this._syncDirty = false
@@ -8315,6 +8346,11 @@ export default class NiiVue extends EventTarget {
     const { extentsMin: lo, extentsMax: hi } = this.model
     const crosshairTol =
       1e-6 * Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    const sentKeys: (keyof SyncedState)[] = []
+    if (opts['3d']) sentKeys.push('view3d')
+    if (opts['2d'] || opts.crosshair) sentKeys.push('crosshair')
+    if (opts['2d']) sentKeys.push('pan')
+    const holders = new Map<NiiVue, Partial<SyncedState>>([[this, now]])
     for (const target of this._syncTargets) {
       if (target === this) continue
       const sent = this._syncSent.get(target)
@@ -8329,13 +8365,6 @@ export default class NiiVue extends EventTarget {
           )
         )
       }
-      // Within tolerance the last sent crosshair stays, so a slow drag adds up.
-      this._syncSent.set(
-        target,
-        moved('crosshair')
-          ? now
-          : { ...now, crosshair: sent?.crosshair ?? now.crosshair },
-      )
       const dst = target.model.scene
       let changed = false
       let panSynced = false
@@ -8434,20 +8463,26 @@ export default class NiiVue extends EventTarget {
           changed = true
         }
       }
+      // What the target received is not its own move: it must not echo it
+      // back, converted through its own grid, over the move it came from.
+      // Only the fields these options send: another pending change of the
+      // target's own (a pan, with crosshair-only sync) still goes out.
+      const keys = sentKeys.filter(moved)
+      if (keys.length) {
+        const state = syncedState(target)
+        const got: Partial<SyncedState> = {}
+        for (const k of keys) got[k] = state[k]
+        // The others that received it hold it too. Unrecorded, the target's
+        // next redraw would send it over a newer move of theirs, and its own
+        // move back to what it last sent them would look like none. A field
+        // within tolerance stays as last sent, so a slow drag adds up.
+        for (const [peer, theirs] of holders) {
+          target._markSent(peer, got, theirs)
+          peer._markSent(target, theirs, got)
+        }
+        holders.set(target, got)
+      }
       if (changed) {
-        // What the target received is not its own move: it must not echo it
-        // back, converted through its own grid, over the move it came from.
-        // Only the fields these options send: another pending change of the
-        // target's own (a pan, with crosshair-only sync) still goes out.
-        const got = syncedState(target)
-        const back = { ...target._syncSent.get(this) }
-        const keys = [
-          opts['3d'] && 'view3d',
-          (opts['2d'] || opts.crosshair) && 'crosshair',
-          opts['2d'] && 'pan',
-        ] as const
-        for (const k of keys) if (k && moved(k)) back[k] = got[k]
-        target._syncSent.set(this, back)
         // Listeners (a 'slices' plan) re-plan on these, as the setters emit.
         if (panSynced)
           target.emit('change', {
@@ -8939,7 +8974,8 @@ export default class NiiVue extends EventTarget {
    * A drawing whose header has no spatial transform (qform and sform codes 0)
    * is placed by index, so it must match the background's dims.
    * Resolves false on failure, or when a later `loadDrawing`,
-   * `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+   * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+   * while this one is loading.
    */
   async loadDrawing(
     source: string | File | ImageFromUrlOptions,
@@ -9053,6 +9089,7 @@ export default class NiiVue extends EventTarget {
 
   destroy(): void {
     this._supersedeScene()
+    this.cancelDrawingLoad()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true

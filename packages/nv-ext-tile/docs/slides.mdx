@@ -28,7 +28,7 @@ const view = await createSlideView(canvas, { slide })
   scanner files are read as tiled TIFF.
 - `/studies/<uid>/series/<uid>` is a series of slides on a
   [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
-- Any other path ending in `.zarr` or `/` is an OME-Zarr image.
+- Any other path ending in `.zarr`, `.ozx`, `.zip` or `/` is an OME-Zarr image (zipped, for `.ozx` and `.zip`).
 - `.dzi` is a Deep Zoom image.
 - `.fits`, `.fit` and `.fts`, also with `.gz` or `.fz`, are [astronomy images](#astronomy-images-fits).
   So is a URL with `format=fits` in its query, or `fits-cutout` in its path.
@@ -207,7 +207,7 @@ shown above.
 
 ## Images with several channels
 
-Fluorescence images in OME-TIFF and OME-Zarr often have many channels. They
+Fluorescence images in OME-TIFF, QPTIFF and OME-Zarr often have many channels. They
 open blended together, using the channel names and colours stored in the
 file. The contrast comes from the file when it gives one, or else from a
 quick look at a low-resolution copy. When the file does not say which

@@ -171,13 +171,11 @@ Full comparison against Neuroglancer, with the staged plan: **`notes/caching.md`
 
       The tier belongs to the renderer's cache entry, not the uploader, so it
       also turns a colormap or window change from a full re-fetch into a
-      re-upload (only the orient output depends on those), and it is re-keyed
-      through a multi-LOD plan swap by the same content match the residency
-      manager uses.
+      re-upload (only the orient output depends on those), and it is keyed by
+      source region, so it outlives a multi-LOD plan swap.
 
-      Still to measure: the same demo-preset gap as stage D above. A store whose
-      plan exceeds the residency budget is needed before the `decoded tier` HUD
-      row reads anything but 0 hits.
+      The `decoded tier` HUD row reads hits after a refocus away and back, even
+      when the plan fits the residency budget.
 
 - [x] Persistent cross-session cache (Cache Storage). Every in-memory tier dies
       on reload, so `persistentByteCache.ts` holds RAW compressed store bytes

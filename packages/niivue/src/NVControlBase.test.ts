@@ -152,6 +152,40 @@ describe('broadcastTo', () => {
     expect(a.model.scene.crosshairPos).toBe(moved)
   })
 
+  // B and C both received A's move, so each knows the other has it.
+  test('three linked viewers follow a move back and keep a newer one', () => {
+    const [a, b, c] = [peer(), peer(), peer()]
+    const all = [a, b, c]
+    for (const nv of all)
+      nv.broadcastTo(
+        all.filter((other) => other !== nv),
+        { crosshair: true },
+      )
+    for (const nv of all) sync(nv)
+    const move = (nv: NiiVue, z: number) => {
+      nv.model.scene.crosshairPos = [0.5, 0.5, z]
+    }
+    const z = () => all.map((nv) => nv.model.scene.crosshairPos[2])
+    for (const [x, y] of [
+      [b, c],
+      [c, b],
+    ]) {
+      // X last sent Y 0.5: back there from A's 0.75 is a move all the same.
+      move(a, 0.75)
+      sync(a)
+      move(x, 0.5)
+      sync(x)
+      expect(z()).toEqual([0.5, 0.5, 0.5])
+      // X's redraw does not send A's move over Y's newer one.
+      move(a, 0.75)
+      sync(a)
+      move(y, 0.5)
+      sync(x)
+      sync(y)
+      expect(z()).toEqual([0.5, 0.5, 0.5])
+    }
+  })
+
   // A resized scene box (an overlay added) keeps the crosshair's mm, but the
   // float32 round trip shifts it by ~1e-5 mm: that is not a move to send over
   // a newer one in the other pane.

@@ -148,6 +148,15 @@ blendSelect.onchange = () => {
   say(`Blend: ${blendSelect.selectedOptions[0].text}`)
 }
 
+// A contrast or windowing drag moves the window behind the channel's max box.
+nv1.addEventListener('volumeUpdated', (e) => {
+  const max = channelList.querySelector(
+    `input[data-channel="${shownChannels[e.detail.volumeIndex]}"]`,
+  )
+  if (max && max !== document.activeElement)
+    max.value = String(Math.round(e.detail.volume.calMax * 100) / 100)
+})
+
 // The status bar shows messages until a click on the image, then the voxel
 // under the crosshair; the next message takes it back.
 let isShowingLocation = false

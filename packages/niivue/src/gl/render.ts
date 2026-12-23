@@ -440,9 +440,18 @@ export class VolumeRenderer extends VolumeRendererBase<
     alpha: number,
     color: number,
     weights?: number[],
+    colorWeights?: number[],
   ): WebGLTexture {
     return (
-      blendOverlaysGL(gl, textures, dims, alpha, color, weights) ??
+      blendOverlaysGL(
+        gl,
+        textures,
+        dims,
+        alpha,
+        color,
+        weights,
+        colorWeights,
+      ) ??
       this._createOverlayChunkTexture(
         gl,
         blendOverlayData(
@@ -453,6 +462,7 @@ export class VolumeRenderer extends VolumeRendererBase<
           dims,
           alpha,
           color,
+          colorWeights,
         ),
         dims,
       )
@@ -541,7 +551,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     gl: WebGL2RenderingContext,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): ChunkUploaderGL {
     return createChunkUploaderGL(
@@ -564,12 +574,15 @@ export class VolumeRenderer extends VolumeRendererBase<
     dims: readonly number[],
   ): void {
     if (!this.overlayTexture || !this.volumeTexture) return
-    orientOverlay.maskOverlayByBackground(
-      gl,
-      this.volumeTexture,
-      this.overlayTexture,
-      [dims[0], dims[1], dims[2]],
-    )
+    for (const overlay of [this.overlayTexture, this._linearOverlayTexture])
+      if (overlay)
+        orientOverlay.maskOverlayByBackground(
+          gl,
+          this.volumeTexture,
+          overlay,
+          [dims[0], dims[1], dims[2]],
+          overlay === this._linearOverlayTexture,
+        )
     if (this.overlayTexture === this.overlayRgbaCache?.texture) {
       this.overlayRgbaCache.key = ''
     }

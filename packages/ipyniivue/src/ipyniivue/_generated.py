@@ -182,7 +182,7 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     font_scale = traitlets.Float(None, allow_none=True).tag(sync=True)
     force_device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     gamma = traitlets.Float(None, allow_none=True).tag(sync=True)
-    """Display gamma for the 3D volume render. Applied to each sample's classified
+    """Display gamma for volumes, in slices and in 3D. Applied to the colormapped
 RGB, never to its alpha, so brightening the image does not change how much
 a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
 a strict no-op. Clamped to GAMMA_RANGE."""
@@ -388,12 +388,12 @@ See `volumeSilhouette` for the companion rim effect."""
     volume_is_background_masking = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_is_channel_stack = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Blend volumes[0] with the overlays as an equal channel instead of drawing
-it as an opaque base; the fused channels land on the canvas background.
+it as an opaque base; slices draw the fused channels on black.
 Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
-fluorescence-style fusion. Stacked channels keep their colormap's alpha
-ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
-channel's opacity sets how dense it looks. Ignored with a single volume,
-while volumes[0] is chunked, and in multi-instance mode. A hidden or
+fluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how
+colormap and opacity weigh in. Ignored with a single volume, while
+volumes[0] is chunked unless every volume is streamed, and in
+multi-instance mode. A hidden or
 opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
 atlas path rather than joining as a channel."""
     volume_is_colormap_alpha_on_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
@@ -689,8 +689,8 @@ and its volumes alive."""
     def add_volume(self, volume: Any) -> None:
         """Add a volume.
 
-        A volume load, document or destroy called after this, and
-        finished first, drops it.
+        A volume load, document or destroy called while this is
+        still loading drops it.
 
         Parameters
         ----------
@@ -1389,14 +1389,13 @@ and its volumes alive."""
 
         ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
         swapped for the current volumes. To reload/replace a streamed volume, the
-        caller removes the previous one first. Because the outgoing volume is still
-        the base while this runs, a reload should call
-        {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+        caller removes the previous one, before or after.
 
         Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
         also installed as the base coarse floor (see
-        {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-        resident show coarse detail instead of the scene background.
+        {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+        regions whose bricks are not yet resident show coarse detail instead of
+        the scene background. A floor the caller set stays until the caller clears it.
 
         A load, document, removal or destroy that drops the volume before init
         completes resolves this with a disposed handle.
@@ -1469,7 +1468,8 @@ and its volumes alive."""
         A drawing whose header has no spatial transform (qform and sform codes 0)
         is placed by index, so it must match the background's dims.
         Resolves false on failure, or when a later `loadDrawing`,
-        `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+        `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+        while this one is loading.
 
         Parameters
         ----------

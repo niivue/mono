@@ -1301,13 +1301,15 @@ function getOrCreateMaskProgram(gl: WebGL2RenderingContext) {
 /**
  * Mask overlay texture by background volume: zero out overlay alpha wherever
  * the background volume alpha is zero. Modifies the overlay texture in-place
- * on the GPU via alpha-only multiplicative blending (no CPU readback).
+ * on the GPU via multiplicative blending (no CPU readback). `clearsColor` also
+ * zeroes its RGB, for a texture drawn without its alpha.
  */
 export function maskOverlayByBackground(
   gl: WebGL2RenderingContext,
   volumeTexture: WebGLTexture,
   overlayTexture: WebGLTexture,
   dims: number[],
+  clearsColor = false,
 ): void {
   const [w, h, d] = dims
   const maskProg = getOrCreateMaskProgram(gl)
@@ -1325,8 +1327,8 @@ export function maskOverlayByBackground(
     setOffscreenPassState(gl, null)
     gl.bindTexture(gl.TEXTURE_3D, volumeTexture)
     gl.uniform1i(maskProg.uBg, 0)
-    // Preserve overlay RGB untouched; multiply destination alpha by 0 or 1.
-    gl.colorMask(false, false, false, true)
+    // Multiply the destination by 0 or 1: its alpha, and its RGB if cleared.
+    gl.colorMask(clearsColor, clearsColor, clearsColor, true)
     gl.enable(gl.BLEND)
     gl.blendEquation(gl.FUNC_ADD)
     gl.blendFunc(gl.ZERO, gl.SRC_ALPHA)

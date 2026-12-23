@@ -246,7 +246,9 @@ export class SliceRenderer extends NVRenderer {
   }
 
   /**
-   * Create or update the bind group with volume, overlay, and PAQD textures
+   * Create or update the bind group with volume, overlay, and PAQD textures.
+   * Chunks reuse the shared ones, so they are kept even with no volume texture
+   * (a streamed volume whose first chunk is not resident).
    */
   updateBindGroup(
     device: GPUDevice,
@@ -257,7 +259,6 @@ export class SliceRenderer extends NVRenderer {
   ): void {
     if (
       !this.isReady ||
-      !volumeTexture ||
       !this.bindLayout ||
       !this.paramsBuffer ||
       !this.samplerLinear ||
@@ -288,19 +289,20 @@ export class SliceRenderer extends NVRenderer {
     // shared textures are now stale.
     this._chunkBindGroups.clear()
 
-    const volView = volumeTexture.createView()
     const ovlView = overlay.createView()
     const drawView = drawTex.createView()
     const paqdView = paqdTex.createView()
     const lutView = lutTex.createView()
-    this.bindGroups = this._samplerVariants(
-      device,
-      volView,
-      ovlView,
-      drawView,
-      paqdView,
-      lutView,
-    )
+    this.bindGroups =
+      volumeTexture &&
+      this._samplerVariants(
+        device,
+        volumeTexture.createView(),
+        ovlView,
+        drawView,
+        paqdView,
+        lutView,
+      )
     this._bindTexVol = volumeTexture
     this._bindTexOverlay = overlay
     this._bindTexDraw = drawTex
@@ -429,6 +431,7 @@ export class SliceRenderer extends NVRenderer {
       drawRimWidth?: number
       isV1SliceShader?: boolean
       isChannelStack?: boolean
+      isOverlayLinear?: boolean
     },
     mvpMatrix: Float32Array,
     axCorSag: number,
@@ -543,7 +546,7 @@ export class SliceRenderer extends NVRenderer {
     uniformData[52] = ct.subSize[0]
     uniformData[53] = ct.subSize[1]
     uniformData[54] = ct.subSize[2]
-    intView[55] = md.isChannelStack ? 1 : 0 // i32 isChannelStack (pad lane)
+    intView[55] = md.isChannelStack ? (md.isOverlayLinear ? 2 : 1) : 0 // i32 isChannelStack (pad lane)
     uniformData[56] = ct.dataOrigin[0]
     uniformData[57] = ct.dataOrigin[1]
     uniformData[58] = ct.dataOrigin[2]

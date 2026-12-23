@@ -11,6 +11,8 @@ import { OVERLAY_ALPHA_BLEND, OVERLAY_COLOR_BLEND } from '@/NVConstants'
  * vole-core fuses channels. Every mode but OVER is commutative. The
  * result is un-premultiplied so render/slice shaders work unchanged. Each
  * overlay's opacity is already baked into its alpha by the orient shader.
+ * With `colorWeights` (stackColorWeights) each overlay's colour counts by the
+ * larger of its alpha and its entry, and the output colour is P itself.
  * Mirrors blendOverlaysGPU in wgpu/blendOverlays.ts.
  */
 export function blendOverlayData(
@@ -18,10 +20,12 @@ export function blendOverlayData(
   dims: number[],
   alphaBlend: number = OVERLAY_ALPHA_BLEND.MAX,
   colorBlend: number = OVERLAY_COLOR_BLEND.ADDITIVE,
+  colorWeights?: readonly number[],
 ): Uint8Array {
   const nVoxels = dims[0] * dims[1] * dims[2]
   const isOrdered = colorBlend === OVERLAY_COLOR_BLEND.OVER
   const isMax = colorBlend === OVERLAY_COLOR_BLEND.MAX
+  const cw = colorWeights ?? overlays.map(() => 0)
   const result = new Uint8Array(nVoxels * 4)
   for (let j = 0; j < nVoxels * 4; j += 4) {
     let r = 0
@@ -30,18 +34,20 @@ export function blendOverlayData(
     let sum = 0
     let max = 0
     let union = 0
-    for (const data of overlays) {
+    for (let k = 0; k < overlays.length; k++) {
+      const data = overlays[k]
       const a = data[j + 3] / 255
       if (a <= 0) continue
+      const c = Math.max(a, cw[k])
       if (isMax) {
-        r = Math.max(r, (data[j] / 255) * a)
-        g = Math.max(g, (data[j + 1] / 255) * a)
-        b = Math.max(b, (data[j + 2] / 255) * a)
+        r = Math.max(r, (data[j] / 255) * c)
+        g = Math.max(g, (data[j + 1] / 255) * c)
+        b = Math.max(b, (data[j + 2] / 255) * c)
       } else {
         const keep = isOrdered ? 1 - a : 1
-        r = r * keep + (data[j] / 255) * a
-        g = g * keep + (data[j + 1] / 255) * a
-        b = b * keep + (data[j + 2] / 255) * a
+        r = r * keep + (data[j] / 255) * c
+        g = g * keep + (data[j + 1] / 255) * c
+        b = b * keep + (data[j + 2] / 255) * c
       }
       sum += a
       max = Math.max(max, a)
@@ -54,8 +60,13 @@ export function blendOverlayData(
         : alphaBlend === OVERLAY_ALPHA_BLEND.UNION
           ? union
           : max
-    const norm =
-      colorBlend === OVERLAY_COLOR_BLEND.MEAN ? sum : isOrdered ? union : alpha
+    const norm = colorWeights
+      ? 1
+      : colorBlend === OVERLAY_COLOR_BLEND.MEAN
+        ? sum
+        : isOrdered
+          ? union
+          : alpha
     result[j] = Math.min(Math.round((r / norm) * 255), 255)
     result[j + 1] = Math.min(Math.round((g / norm) * 255), 255)
     result[j + 2] = Math.min(Math.round((b / norm) * 255), 255)

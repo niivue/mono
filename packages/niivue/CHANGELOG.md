@@ -1,3 +1,56 @@
+## 1.0.0-rc.317 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.314 (2026-12-22)
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.313 (2026-12-21)
 
 ### Features

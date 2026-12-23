@@ -51,7 +51,7 @@ uniform float opacity;
 uniform float overlayAlphaShader;
 uniform float overlayOpacity;  // opacity of overlay volume (0-1)
 uniform int isAlphaClipDark;
-uniform int isChannelStack;  // >0 = fused channels draw on opaque black
+uniform int isChannelStack;  // >0 = fused channels draw on opaque black, 2 = their colour as is
 uniform int isColormapAlphaOn2D;  // >0 = background's baked colormap alpha scales slice opacity
 uniform float numVolumes;  // number of loaded volumes (1 = no overlay, 2+ = has overlay)
 uniform highp sampler3D drawing;
@@ -184,6 +184,7 @@ void main() {
           if (na >= 1.0) { ocolor = vec4(0.0, 0.0, 0.0, 1.0); }
         }
       }
+      if (isChannelStack == 2) ocolor.a = overlayOpacity;
       float a = color.a + ocolor.a * (1.0 - color.a);
       if (a > 0.0) {
         color.rgb = mix(color.rgb, ocolor.rgb, ocolor.a / a);

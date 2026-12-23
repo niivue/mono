@@ -59,3 +59,4 @@ export {
   ZarrSlideSource,
   type ZarrSlideUrlOptions,
 } from './zarr/zarrSlideSource'
+export { zipStore } from './zarr/zipStore'

@@ -294,7 +294,14 @@ max of the premultiplied colours; every mode but `OVER` is commutative.
 `volumeIsChannelStack` blends volumes[0] in as one more overlay (both views'
 `_updateOverlayStack` pass every volume, the base draws at opacity 0); 2D
 slices draw the fused channels on opaque black (`isChannelStack` in both
-slice shaders), so the canvas background never shows through; ignored with one volume, in
+slice shaders), so the canvas background never shows through. The bundled
+channel ramps rise in RGB and in alpha, so weighting colour by alpha would
+square the intensity: with colour `MAX` or `ADDITIVE`, `stackColorWeights`
+weights a gradual ramp from black by opacity instead, and slices draw that
+blend's colour unscaled (`isChannelStack` 2). A whole-volume stack keeps it in a
+second texture (`sliceOverlayTexture`), so 3D draws the alpha-weighted blend. A
+streamed stack has one fused texture per chunk: its 3D colours shift where
+channels overlap, below opacity 1, and dim for a channel that is not a ramp. The stack is ignored with one volume, in
 multi-instance mode, and while volumes[0] is chunked unless every volume is
 streamed (`chunkSource`): then both renderers fuse each base chunk's drawn
 bricks in the upload pump (`view/chunkStackFuse.ts` `pump`; GL
@@ -330,16 +337,10 @@ are one slab. The chunking threshold is capped at floor(sqrt(that min / 24)) so
 one z-slice always fits (2364 at 128 MiB, above the usual 2048 3D limit). Its
 per-device pipeline cache holds at most four accumulate pipelines (keyed by
 colour mode, the only override that shader reads) and twelve normalise and
-twelve fused pipelines (alpha x colour).
-- `bun packages/niivue/scripts/check-blend-wgsl.mjs` compiles and runs the blend
-  WGSL in system Chrome across all 12 modes, two slabs and four overlay orders,
-  compares each result with the CPU `blendOverlayData` (tolerance 1) and exits 1
-  on a mismatch. Passed 2026-10-05 (plus a WebGPU visual pass of `vox.tissues.html` /
-  `vox.stats-multi.html` in all six then-existing mode pairs), with colour
-  `OVER` 2026-10-23, and with colour `MAX` on overlapping channels (z1)
-  2026-10-23.
+twelve fused pipelines (alpha x colour), and as many again with colour weights.
+- `e2e/streamed-stack-switch.spec.ts` compares both GPU blends with the CPU
+  `blendOverlayData` in all 12 modes, with and without colour weights, in one
+  pass (three overlays) and several (nine).
 - Up to eight overlays blend in one fused pass on both backends (`blendFused`:
   accumulators in registers, one dispatch, or one draw per z slice); more use
-  the accumulate passes above. `check-blend-wgsl.mjs` runs only the accumulate
-  shaders; the fused ones matched rc.276 pixel for pixel in all 12 mode pairs
-  on Metal (2026-12-09).
+  the accumulate passes above.

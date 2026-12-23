@@ -116,7 +116,7 @@ export const CORE_SCHEMAS = {
       .string()
       .min(1)
       .describe(
-        'Where the OME-Zarr store is: an http(s) address the page can fetch.',
+        'Where the OME-Zarr store is: an http(s) address the page can fetch; .ozx and .zip are zipped stores.',
       ),
     level: z
       .number()

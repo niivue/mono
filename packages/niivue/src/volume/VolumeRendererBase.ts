@@ -14,6 +14,7 @@ import type { NVImage } from '@/NVTypes'
 import {
   ChunkStackFuse,
   chunkRegions,
+  stackColorWeights,
   stackGeneration,
   stackInputs,
   stackModes,
@@ -141,6 +142,8 @@ export abstract class VolumeRendererBase<
   volumeTexture: TTex | null = null
   volumeGradientTexture: TTex | null = null
   overlayTexture: TTex | null = null
+  /** A whole-volume stack's linear blend for slices; 3D draws overlayTexture. */
+  protected _linearOverlayTexture: TTex | null = null
   overlayChunks: TTex[] | null = null
   paqdTexture: TTex | null = null
   paqdChunks: TTex[] | null = null
@@ -166,6 +169,8 @@ export abstract class VolumeRendererBase<
   overlayAlphaBlend = OVERLAY_ALPHA_BLEND.MAX
   overlayColorBlend = OVERLAY_COLOR_BLEND.ADDITIVE
   overlayKeepsColormapAlpha = false
+  /** The stack was blended with colour weights: slices draw its colour as is. */
+  isOverlayLinear = false
   gamma = SCENE_DEFAULTS.gamma
   lodBrightnessCompensation = VOLUME_DEFAULTS.lodBrightnessCompensation
   lodOpacityCompensation = VOLUME_DEFAULTS.lodOpacityCompensation
@@ -177,11 +182,23 @@ export abstract class VolumeRendererBase<
   silhouette = VOLUME_DEFAULTS.silhouette
   gradientAmount = 0
 
-  coarseFloorTexture: TTex | null = null
+  private _floorTexture: TTex | null = null
+  private _isFloorHidden = false
   coarseFloorDims: [number, number, number] | null = null
   coarseFloorGradientTexture: TTex | null = null
   protected _coarseFloorKey: string | null = null
   private _coarseFloorVolume: NVImage | null = null
+
+  get coarseFloorTexture(): TTex | null {
+    return this._isFloorHidden ? null : this._floorTexture
+  }
+
+  /** Each frame: an automatic floor shows only under its own volume. */
+  syncFloorOwner(base: NVImage | undefined): void {
+    const owner = this._coarseFloorVolume?.floorOwner
+    this._isFloorHidden = !!owner && base?.floorOwner !== owner
+  }
+
   protected _floorGen = 0
 
   protected _singleGradDims: Vec3f | null = null
@@ -272,6 +289,7 @@ export abstract class VolumeRendererBase<
     alpha: number,
     color: number,
     weights?: number[],
+    colorWeights?: number[],
   ): Promise<TTex> | TTex
   protected abstract _createModTex(
     ctx: TCtx,
@@ -570,13 +588,19 @@ export abstract class VolumeRendererBase<
         existing.uploader.dispose()
         existing.uploader = newUploader
         existing.speculative.clear()
+        const drawn = this._drawnChunk(existing)
         existing.manager.remap(new Map(), existing.plan.chunks.length)
         this._resetChunkBindings(existing)
-        const chunk0 = await existing.uploader.uploadChunk(0)
-        if (!chunk0.hasGradient) existing.uploadedUnlit = true
-        existing.manager.admit(0, chunk0)
+        if (drawn >= 0) await this._uploadNow(existing, drawn)
       }
       return existing
+    }
+    // A new streamed volume must not hold up the scene for its first read: the
+    // pump brings it. One already drawn does wait, or it would blink.
+    let first = vol.chunkSource ? -1 : 0
+    if (existing?.kind === 'chunked') {
+      const drawn = this._drawnChunk(existing)
+      first = existing.plan === plan ? drawn : Math.min(drawn, 0)
     }
     if (existing) this._evictTexEntry(ctx, cacheKey, existing)
     // Split only to allocate it: hold every brick, as one texture would,
@@ -586,7 +610,7 @@ export abstract class VolumeRendererBase<
       const { rgbaBytes, gradientBytes } = estimateChunkedBytes(plan, bpv)
       minBudgetBytes = rgbaBytes + gradientBytes
     }
-    const decoded = new ByteLru<number, Uint8Array>(
+    const decoded = new ByteLru<string, Uint8Array>(
       decodedTierBudgetBytes(budgetBytes, bpv),
     )
     const uploader = await this._newChunkUploader(
@@ -630,9 +654,7 @@ export abstract class VolumeRendererBase<
         onAdmit: onResidencyChange,
       },
     )
-    const chunk0 = await entry.uploader.uploadChunk(0)
-    if (!chunk0.hasGradient) entry.uploadedUnlit = true
-    entry.manager.admit(0, chunk0)
+    if (first >= 0) await this._uploadNow(entry, first)
     if (cacheKey) this._texCache.set(cacheKey, entry)
     // A refocus during the first upload could not swap the uncached entry.
     if (!basePlan && vol.chunkPlan && vol.chunkPlan !== plan)
@@ -738,6 +760,11 @@ export abstract class VolumeRendererBase<
     const alpha = this.overlayAlphaBlend
     const color = this.overlayColorBlend
     const weights = stackWeights(entries)
+    const colorWeights = stackColorWeights(
+      entries.map((e) => e.volume),
+      color,
+    )
+    this.isOverlayLinear = !!colorWeights
     return fuse.pump(
       chunkRegions(base.plan),
       stackGeneration(entries),
@@ -752,6 +779,7 @@ export abstract class VolumeRendererBase<
           alpha,
           color,
           weights,
+          colorWeights,
         )
       },
       deadline,
@@ -903,6 +931,7 @@ export abstract class VolumeRendererBase<
           this.overlayRgbaCache,
         )
         this.overlayTexture = this.overlayRgbaCache.texture
+        this.isOverlayLinear = false
         return
       }
       this._destroyRgbaCache(ctx, this.overlayRgbaCache)
@@ -963,19 +992,23 @@ export abstract class VolumeRendererBase<
       textures.push(cache.outputTexture)
     }
     this._afterVolumeOrient(ctx)
-    if (vols.length === 1) {
-      this.overlayTexture = textures[0]
-      return
-    }
+    const colorWeights = this.overlayKeepsColormapAlpha
+      ? stackColorWeights(vols, this.overlayColorBlend)
+      : undefined
+    this.isOverlayLinear = !!colorWeights
     const [, w, h, d] = baseVol.dimsRAS as number[]
-    const dims = [w, h, d]
-    this.overlayTexture = await this._blendOverlays(
-      ctx,
-      textures,
-      dims,
-      this.overlayAlphaBlend,
-      this.overlayColorBlend,
-    )
+    const blend = (cw?: number[]) =>
+      this._blendOverlays(
+        ctx,
+        textures,
+        [w, h, d],
+        this.overlayAlphaBlend,
+        this.overlayColorBlend,
+        undefined,
+        cw,
+      )
+    if (colorWeights) this._linearOverlayTexture = await blend(colorWeights)
+    this.overlayTexture = vols.length === 1 ? textures[0] : await blend()
     for (const t of temps) this._deleteTexture(ctx, t)
   }
 
@@ -1040,6 +1073,9 @@ export abstract class VolumeRendererBase<
       this._deleteTexture(ctx, this.overlayTexture)
     }
     this.overlayTexture = null
+    if (this._linearOverlayTexture)
+      this._deleteTexture(ctx, this._linearOverlayTexture)
+    this._linearOverlayTexture = null
   }
 
   clearOverlay(ctx?: TCtx): void {
@@ -1069,11 +1105,10 @@ export abstract class VolumeRendererBase<
     const gen = ++this._floorGen
     this._onFloorCleared()
     if (!coarseVol) {
-      if (this.coarseFloorTexture)
-        this._deleteTexture(ctx, this.coarseFloorTexture)
+      if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
       if (this.coarseFloorGradientTexture)
         this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-      this.coarseFloorTexture = null
+      this._floorTexture = null
       this.coarseFloorGradientTexture = null
       this.coarseFloorDims = null
       this._coarseFloorKey = null
@@ -1085,7 +1120,7 @@ export abstract class VolumeRendererBase<
       coarseVol,
     )
     const key = coarseFloorKey(coarseVol, mtx)
-    if (key === this._coarseFloorKey && this.coarseFloorTexture) {
+    if (key === this._coarseFloorKey && this._floorTexture) {
       this._coarseFloorVolume = coarseVol
       return
     }
@@ -1105,11 +1140,10 @@ export abstract class VolumeRendererBase<
       this._deleteTexture(ctx, grad)
       return
     }
-    if (this.coarseFloorTexture)
-      this._deleteTexture(ctx, this.coarseFloorTexture)
+    if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
     if (this.coarseFloorGradientTexture)
       this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-    this.coarseFloorTexture = tex
+    this._floorTexture = tex
     this.coarseFloorGradientTexture = grad
     this.coarseFloorDims = dims
     this._coarseFloorKey = key
@@ -1284,6 +1318,11 @@ export abstract class VolumeRendererBase<
     return this._activeChunked !== null
   }
 
+  /** The whole-volume overlay the slices draw. */
+  get sliceOverlayTexture(): TTex | null {
+    return this._linearOverlayTexture ?? this.overlayTexture
+  }
+
   hasOverlay(): boolean {
     return this.overlayTexture !== null
   }
@@ -1435,11 +1474,10 @@ export abstract class VolumeRendererBase<
       this.volumeGradientTexture = null
     }
     this.clearVolume(ctx)
-    if (this.coarseFloorTexture)
-      this._deleteTexture(ctx, this.coarseFloorTexture)
+    if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
     if (this.coarseFloorGradientTexture)
       this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-    this.coarseFloorTexture = null
+    this._floorTexture = null
     this.coarseFloorGradientTexture = null
     this.coarseFloorDims = null
     this._coarseFloorVolume = null

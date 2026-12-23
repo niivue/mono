@@ -1,3 +1,80 @@
+## 1.0.0-rc.231 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.317
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.230 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.229 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Fixes
+
+- **nv-ext-tile:** refuse a ZIP entry whose local header moves its data past the entry ([a76bc52ca](https://github.com/niivue/mono/commit/a76bc52ca))
+- **nv-ext-tile:** stop ZIP directory discovery when the last reader aborts ([a4557004c](https://github.com/niivue/mono/commit/a4557004c))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.228 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.227 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** read JPEG-XL OME-Zarr chunks in browsers that decode them ([a033bb2ff](https://github.com/niivue/mono/commit/a033bb2ff))
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.226 (2026-12-21)
 
 ### Fixes

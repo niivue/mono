@@ -23,8 +23,8 @@ struct SliceUniforms {
     // compensation. 1 = exact no-op.
     invGamma: f32,
     chunkSubSize: vec3f,
-    // >0 = a channel stack: its fused channels draw on opaque black, in
-    // chunkSubSize's trailing pad lane (float 55).
+    // >0 = a channel stack: its fused channels draw on opaque black, 2 =
+    // their colour as is; in chunkSubSize's trailing pad lane (float 55).
     isChannelStack: i32,
     chunkDataOrigin: vec3f,
     drawRimWidth: f32,            // rim probe distance in pixels, chunkDataOrigin's pad lane (float 59)
@@ -193,6 +193,8 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
                     if (na >= 1.0) { ocolor = vec4f(0.0, 0.0, 0.0, 1.0); }
                 }
             }
+            // 2: the fused colour is already linear, its alpha is for 3D
+            if (u.isChannelStack == 2) { ocolor.a = u.overlayOpacity; }
             let a = color.a + ocolor.a * (1.0 - color.a);
             if (a > 0.0) {
                 color = vec4f(mix(color.rgb, ocolor.rgb, ocolor.a / a), a);

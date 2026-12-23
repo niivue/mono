@@ -7,7 +7,7 @@ import { test } from './sharedPage'
 // - a lazy-time switch (VOL-01) never draws one time point's floor or bricks
 //   under the other's, nor a blank frame: every frame drawn while it runs is
 //   captured;
-// - the GL channel-stack blend matches its CPU reference.
+// - each GPU overlay blend matches its CPU reference.
 
 test.use(webgpuUse)
 
@@ -124,20 +124,68 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     })
 }
 
-// The GL GPU fuse (blendOverlaysGL) against the CPU blendOverlayData it
-// replaces, over every alpha x colour mode: the largest per-channel
-// difference, which the WebGPU blend (check-blend-wgsl.mjs) holds to 1.
-test('GL GPU blend matches blendOverlayData in every mode', async ({
-  page,
-}) => {
-  const result = (await page.evaluate(`(async () => {
-    const { blendOverlaysGL } = await import('/src/gl/blendOverlays.ts')
+// Each GPU fuse against the CPU blendOverlayData, over every alpha x colour
+// mode: the largest per-channel difference.
+for (const backend of ['webgl2', 'webgpu'] as const)
+  test(`GPU blend matches blendOverlayData in every mode (${backend})`, async ({
+    page,
+  }) => {
+    const result = (await page.evaluate(`(async () => {
     const { blendOverlayData } = await import('/src/volume/overlayBlend.ts')
-    const { readTexture3D } = await import('/src/gl/orientOverlay.ts')
-    const gl = document.createElement('canvas').getContext('webgl2')
-    if (!gl.getExtension('EXT_color_buffer_float')) return { skip: 'no float targets' }
-    const dims = [13, 11, 9]
+    // 64 wide: a 256-byte row, as WebGPU's texture copies need.
+    const dims = [64, 11, 9]
     const n = dims[0] * dims[1] * dims[2] * 4
+    const webgl2 = async () => {
+      const { blendOverlaysGL } = await import('/src/gl/blendOverlays.ts')
+      const { readTexture3D } = await import('/src/gl/orientOverlay.ts')
+      const gl = document.createElement('canvas').getContext('webgl2')
+      if (!gl.getExtension('EXT_color_buffer_float')) return null
+      return {
+        upload: (d) => {
+          const t = gl.createTexture()
+          gl.bindTexture(gl.TEXTURE_3D, t)
+          gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+          gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+          gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, ...dims, 0, gl.RGBA, gl.UNSIGNED_BYTE, d)
+          return t
+        },
+        blend: (textures, a, c, cw) =>
+          readTexture3D(gl, blendOverlaysGL(gl, textures, dims, a, c, [], cw), dims),
+      }
+    }
+    const webgpu = async () => {
+      const { blendOverlaysGPU } = await import('/src/wgpu/blendOverlays.ts')
+      const adapter = navigator.gpu && (await navigator.gpu.requestAdapter())
+      if (!adapter) return null
+      const device = await adapter.requestDevice()
+      const layout = { bytesPerRow: dims[0] * 4, rowsPerImage: dims[1] }
+      return {
+        upload: (d) => {
+          const texture = device.createTexture({
+            size: dims,
+            dimension: '3d',
+            format: 'rgba8unorm',
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+          })
+          device.queue.writeTexture({ texture }, d, layout, dims)
+          return texture
+        },
+        blend: async (textures, a, c, cw) => {
+          const texture = await blendOverlaysGPU(device, textures, dims, a, c, [], cw)
+          const buffer = device.createBuffer({
+            size: n,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+          })
+          const encoder = device.createCommandEncoder()
+          encoder.copyTextureToBuffer({ texture }, { buffer, ...layout }, dims)
+          device.queue.submit([encoder.finish()])
+          await buffer.mapAsync(GPUMapMode.READ)
+          return new Uint8Array(buffer.getMappedRange())
+        },
+      }
+    }
+    const gpu = await { webgl2, webgpu }['${backend}']()
+    if (!gpu) return { skip: 'no float targets or no WebGPU adapter' }
     let seed = 7
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 256)
     const layers = [0, 1, 2].map(() => {
@@ -146,30 +194,23 @@ test('GL GPU blend matches blendOverlayData in every mode', async ({
       for (let i = 3; i < n; i += 4) if (rnd() < 64) d[i] = 0
       return d
     })
-    const textures = layers.map((d) => {
-      const t = gl.createTexture()
-      gl.bindTexture(gl.TEXTURE_3D, t)
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, dims[0], dims[1], dims[2], 0, gl.RGBA, gl.UNSIGNED_BYTE, d)
-      return t
-    })
-    let max = 0
+    const textures = layers.map(gpu.upload)
     const worst = []
-    for (let a = 0; a < 3; a++) for (let c = 0; c < 4; c++) {
-      const cpu = blendOverlayData(layers, dims, a, c)
-      const gpu = readTexture3D(gl, blendOverlaysGL(gl, textures, dims, a, c), dims)
-      let m = 0
-      for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(cpu[i] - gpu[i]))
-      worst.push(a + '/' + c + ':' + m)
-      max = Math.max(max, m)
-    }
-    return { max, worst }
-  })()`)) as { skip?: string; max: number; worst: string[] }
-  test.skip(!!result.skip, result.skip)
-  console.log(
-    `GL GPU blend vs CPU: max ${result.max} (${result.worst.join(' ')})`,
-  )
-  expect(result.max).toBeLessThanOrEqual(1)
-})
+    // Three layers blend in one pass, nine in several; colorWeights are a
+    // channel stack's.
+    for (const times of [1, 3])
+      for (const colorWeights of [undefined, [1, 0, 0.5]])
+        for (let a = 0; a < 3; a++) for (let c = 0; c < 4; c++) {
+          const repeat = (l) => l && Array(times).fill(l).flat()
+          const cw = repeat(colorWeights)
+          const cpu = blendOverlayData(repeat(layers), dims, a, c, cw)
+          const got = await gpu.blend(repeat(textures), a, c, cw)
+          let m = 0
+          for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(cpu[i] - got[i]))
+          if (m > 1) worst.push([times * 3, !!cw, a, c, m].join('/'))
+        }
+    return { worst }
+  })()`)) as { skip?: string; worst: string[] }
+    test.skip(!!result.skip, result.skip)
+    expect(result.worst).toEqual([])
+  })

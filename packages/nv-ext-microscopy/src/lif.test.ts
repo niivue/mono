@@ -151,3 +151,9 @@ test('a LOF file describes its pixels after them', async () => {
   const [lof] = await openMicroscopy(file)
   expect([...(await lof.read(0, [0]))[0]]).toEqual([1, 2, 3, 4])
 })
+
+test('steps that overlap cannot make a small block a huge stack', async () => {
+  const axes = [1, 2, 3].map((id) => [id, 1500, 1])
+  const file = lif([['overlap', image(channel(0, 'Gray'), axes), 4500]])
+  await expect(openMicroscopy(file)).rejects.toThrow('more samples')
+})

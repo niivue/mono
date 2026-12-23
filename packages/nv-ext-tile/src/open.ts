@@ -13,7 +13,7 @@ import {
 import { cleanAttribution } from './attribution'
 import type { SlideIndex, SlideIndexSlide } from './dicomIndex'
 import type { DicomJsonSlide } from './dicomJson'
-import { filePath } from './fileTiles'
+import { filePath, mrxsFolder } from './fileTiles'
 import {
   anySignal,
   originFetch,
@@ -353,22 +353,31 @@ export async function openSlide(
     }
   }
   const given: readonly File[] = input instanceof File ? [input] : input
-  const folders = given
-    .filter((f) => MRXS_NAME.test(f.name))
-    .map((f) => filePath(f).replace(MRXS_NAME, '/'))
+  // A .mrxs, or the Slidedat.ini of a slide folder given without it: the .mrxs is only a photo.
+  const paths = new Set(given.map(filePath))
+  const anchors = given.filter(
+    (f) =>
+      MRXS_NAME.test(f.name) ||
+      (/^slidedat\.ini$/i.test(f.name) &&
+        !paths.has(`${mrxsFolder(f).slice(0, -1)}.mrxs`)),
+  )
+  const folders = anchors.map(mrxsFolder)
   // The tiles of a .vsi or .mrxs slide, not slides of their own.
   const files = given.filter(
     (f) =>
       !/\.ets$/i.test(f.name) &&
-      !(
-        /\.(dat|ini)$/i.test(f.name) &&
-        folders.some((folder) => filePath(f).startsWith(folder))
-      ),
+      (anchors.includes(f) ||
+        !(
+          /\.(dat|ini)$/i.test(f.name) &&
+          folders.some((folder) => filePath(f).startsWith(folder))
+        )),
   )
   if (given.length && !files.length)
     throw new Error('.ets files hold only tiles: open the folder of the .vsi')
   if (!files.length) throw new Error('No files')
-  const kinds = await Promise.all(files.map(kindOfFile))
+  const kinds = await Promise.all(
+    files.map((f) => (anchors.includes(f) ? 'mrxs' : kindOfFile(f))),
+  )
   options.signal?.throwIfAborted()
   // TIFFs, FITS images, VSI and MRXS slides, ranked by their file's place in the input.
   const others: { c: SlideCandidate; rank: number }[] = []

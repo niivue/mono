@@ -719,6 +719,8 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /** @internal The floor that install brings. */
+  _installingFloor: NVImage | null = null
   /**
    * Floor writes (explicit installs, queued frame floors), numbered when
    * requested: one a newer request superseded neither reaches the GPU nor is
@@ -6894,6 +6896,7 @@ export default class NiiVue extends EventTarget {
     this._queuedCoarseFloor = null
     const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    this._installingFloor = coarseVol
     let failed = false
     try {
       await install
@@ -6906,7 +6909,10 @@ export default class NiiVue extends EventTarget {
         this._queuedCoarseFloor ??= { ...this._floorOwed, write }
       throw err
     } finally {
-      if (this._floorInstall === install) this._floorInstall = null
+      if (this._floorInstall === install) {
+        this._floorInstall = null
+        this._installingFloor = null
+      }
       // Run what waited on this install once it no longer counts as in flight:
       // the restored frame floor, or a re-bake for a window change made during
       // it (it may have kept its cached bake; the renderer skips a matching
@@ -6993,8 +6999,9 @@ export default class NiiVue extends EventTarget {
    *
    * Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
    * also installed as the base coarse floor (see
-   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so regions whose bricks are not yet
-   * resident show coarse detail instead of the scene background.
+   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+   * regions whose bricks are not yet resident show coarse detail instead of
+   * the scene background. A floor the caller set stays until the caller clears it.
    *
    * A load, document, removal or destroy that drops the volume before init
    * completes resolves this with a disposed handle.

@@ -1140,7 +1140,7 @@ function createStreamingVolume(
       ? `grid-${chunkPlan.gridDims.join('x')}`
       : `edge-${STREAMING_CHUNK_EDGE}`
   // No page cache: niivue dedupes in-flight reads, retries rejected ones and
-  // keeps decoded bricks (re-keyed across a multi-LOD refocus) within a budget.
+  // keeps decoded bricks (also across a multi-LOD refocus) within a budget.
   // Multi-LOD bricks each carry their own pyramid level; single-level plans
   // leave sourceLevel undefined and fall back to this volume's level.
   const chunkSource: VolumeChunkSource = (request) =>

@@ -77,6 +77,7 @@ import {
   type UpdateBindGroupsOptions,
   volumeUpdateScope,
 } from '@/view/volumeUpdateScope'
+import { CHUNK_RETRY_MS } from '@/volume/ChunkResidency'
 import {
   type ChunkPlan,
   type ChunkSampleTransform,
@@ -133,8 +134,11 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkStreamStats(): ChunkStreamDetail
   rebakeChunkedOverlays(): void
   pumpChunkUploads(): Promise<boolean>
-  readonly uploadFailed: boolean
-  heldUploads(): { count: number; holds: Promise<unknown>[] }
+  waitingUploads(): {
+    held: number
+    holds: Promise<unknown>[]
+    retrying: number
+  }
   setCoarseFloor(dev: TDev, coarseVol: NVImage | null): Promise<void>
   swapChunkedVolumePlan(
     dev: TDev,
@@ -612,20 +616,18 @@ export abstract class NVViewBase<
       .pumpChunkUploads()
       .then((changed) => {
         const counts = this.volumeRenderer.chunkStreamCounts()
-        const held = this.volumeRenderer.heldUploads()
+        const { held, holds, retrying } = this.volumeRenderer.waitingUploads()
         const wake = () => this._scheduleRender()
-        for (const hold of held.holds) hold.then(wake, wake)
-        const busy = counts.pending > held.count || counts.inFlight > 0
-        if (changed || fading) {
+        for (const hold of holds) hold.then(wake, wake)
+        const busy = counts.pending > held + retrying || counts.inFlight > 0
+        if (changed || fading || busy) {
           this._scheduleRender()
-        } else if (this.volumeRenderer.uploadFailed) {
-          // A store that is down must not be asked again every frame.
+        } else if (retrying > 0) {
+          // Nothing else draws the frame that retries a failed brick.
           this._retryTimer ??= setTimeout(() => {
             this._retryTimer = null
             this._scheduleRender()
-          }, 1000)
-        } else if (busy) {
-          this._scheduleRender()
+          }, CHUNK_RETRY_MS)
         }
       })
       .catch((err) => {

@@ -19,7 +19,7 @@ import {
 import { dimensionsMatch } from '@/view/NVOrient'
 import { NVRenderer } from '@/view/NVRenderer'
 import { chunkExplodeEnabled, renderedExplode } from './ChunkExplode'
-import type { ChunkResidencyManager } from './ChunkResidency'
+import { CHUNK_RETRY_MS, type ChunkResidencyManager } from './ChunkResidency'
 import {
   chunksInFrustum,
   chunksNotClippedOut,
@@ -71,8 +71,8 @@ export const MAX_CHUNKS_PER_TILE = 1024
  * Streaming-pump budget per `pumpChunkUploads` call. The pump uploads chunks
  * (each: source fetch + orient + gradient) round-robin across chunked volumes
  * until either the wall-clock budget or the hard cap is reached, then yields so
- * the next frame can present the freshly-resident bricks. The budget covers CPU
- * time, so cheap uploads (cached fetch) fill quickly. The cap bounds the GPU
+ * the next frame can present the freshly-resident bricks. The budget leaves out
+ * GPU time, so cheap uploads (cached fetch) fill quickly. The cap bounds the GPU
  * work, which each pump waits for once (`_uploadsDone`).
  */
 const CHUNK_UPLOAD_BUDGET_MS = 8
@@ -241,8 +241,6 @@ export abstract class ChunkStreamRenderer<
   /** Set while the stack's mirror list is being rebuilt: no fuse then. */
   protected _stackRebuilding = 0
   private _pumpInFlight = false
-  /** The last pump met a failed upload. */
-  uploadFailed = false
   // Wall-clock stamp captured once per frame in beginChunkFrame, so every chunk
   // draw in the frame measures fade age against the same instant.
   protected _frameNow = 0
@@ -890,8 +888,8 @@ export abstract class ChunkStreamRenderer<
   async pumpChunkUploads(): Promise<boolean> {
     if (this._pumpInFlight) return false
     this._pumpInFlight = true
-    this.uploadFailed = false
     let admitted = false
+    let hasLogged = false
     let uploaded = 0
     const start = performance.now()
     try {
@@ -936,24 +934,29 @@ export abstract class ChunkStreamRenderer<
             if (entry.manager.generation === gen) {
               if (!chunk.hasGradient) entry.uploadedUnlit = true
               entry.manager.admit(i, chunk)
+              // The whole-volume aliases point at chunk 0.
               if (i === 0) this._onPlanSwapped(entry)
             } else {
               entry.manager.discardUpload(i, chunk)
             }
           } catch (err) {
-            // Isolate a single chunk's failure: mark it failed and keep pumping.
-            // failUpload clears the in-flight marker so a later working-set pass
-            // re-enqueues it. Rethrowing would reject the whole pump and stop the
-            // view's self-driven re-render loop, freezing all streaming until an
-            // unrelated redraw (e.g. a drag) re-kicks it.
-            entry.manager.failUpload(i)
+            // Isolate a single chunk's failure: it waits out its retry while the
+            // bricks behind it load. Rethrowing would reject the whole pump and
+            // stop the view's self-driven re-render loop, freezing all streaming
+            // until an unrelated redraw (e.g. a drag) re-kicks it.
             // An abort is this renderer's own doing (the view stopped wanting
             // the chunk, or the uploader was disposed), so it is not a failure
-            // to report.
-            if (!isAbortError(err)) {
+            // to report or to wait out.
+            const isAborted = isAbortError(err)
+            // Once a pump: a store that is down fails every brick.
+            if (!isAborted && !hasLogged) {
               log.error('chunk upload failed', err)
-              this.uploadFailed = true
+              hasLogged = true
             }
+            // After a remap, `i` names another brick.
+            if (entry.manager.generation === gen)
+              entry.manager.failUpload(i, isAborted ? 0 : CHUNK_RETRY_MS)
+            progressed = true
             continue
           }
           admitted = true
@@ -1134,18 +1137,25 @@ export abstract class ChunkStreamRenderer<
     return { resident, pending, inFlight, total }
   }
 
-  /** The queued uploads a `chunkHold` keeps waiting, and what each waits for. */
-  heldUploads(): { count: number; holds: Promise<unknown>[] } {
-    let count = 0
+  /** The queued uploads no pump would take now: those a `chunkHold` keeps
+   * waiting, and failed ones waiting for their retry. */
+  waitingUploads(): {
+    held: number
+    holds: Promise<unknown>[]
+    retrying: number
+  } {
+    let held = 0
+    let retrying = 0
     const holds: Promise<unknown>[] = []
     for (const entry of this._texCache.values()) {
       if (entry.kind !== 'chunked') continue
       const hold = entry.volume.chunkHold?.()
-      if (!hold) continue
-      holds.push(hold)
-      count += entry.manager.pendingUploadCount
+      if (hold) {
+        holds.push(hold)
+        held += entry.manager.pendingUploadCount
+      } else retrying += entry.manager.retryingUploadCount
     }
-    return { count, holds }
+    return { held, holds, retrying }
   }
 
   protected _stackFusePending(): number {

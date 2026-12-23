@@ -40,7 +40,7 @@
  *   an `NVSlide` tile drawn from the same source. Measures main-thread
  *   submission (`writeTexture` / `texImage3D` + orient dispatch), without
  *   waiting for the GPU queue to drain.
- * - `gradient` — the per-chunk gradient pass, same caveat per backend.
+ * - `gradient` — the per-chunk gradient pass, same caveat.
  *
  * Two derived numbers sit beside the phases, and both are exact rather than
  * inferred:

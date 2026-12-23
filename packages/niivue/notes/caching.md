@@ -43,10 +43,11 @@ The residency LRU stamps recency from the per-frame working set
 cross-fades a newly admitted brick in over the coarse floor across
 `chunkFadeMs` (120 ms). The pump uploads under an 8 ms per-frame budget capped
 at 24 chunks, and peeks 16 chunks ahead (`CHUNK_PREFETCH_WINDOW`) to start
-their source fetches in parallel with the serial upload. The budget is CPU time;
-on WebGPU each pump then waits once for the GPU, so cached bricks cannot queue up.
+their source fetches in parallel with the serial upload. The budget leaves out GPU
+time: on WebGPU each pump then waits once for the GPU, so cached bricks cannot queue up.
 A new streamed volume's first brick comes through the pump too: the scene does not
-wait for it. After a failed read with nothing admitted the next try is a second away.
+wait for it. A failed brick is tried again after a second (`CHUNK_RETRY_MS`),
+while the bricks behind it load.
 
 Note the coarse floor is already the volume-side answer to "do not clear the
 low resolution until the high resolution is ready". Nothing ever renders a

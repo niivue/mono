@@ -55,14 +55,13 @@ for (const [name, View] of [
   test(`${name} drains a stream with one frame in flight, then stops`, async () => {
     const queued = captureRaf()
     let remaining = 5
-    let held = { count: 0, holds: [] as Promise<unknown>[] }
+    let waiting = { held: 0, holds: [] as Promise<unknown>[], retrying: 0 }
     const renderer = {
       fadeActive: false,
-      uploadFailed: false,
       pumpChunkUploads: async () =>
         remaining > 0 ? (remaining--, true) : false,
       chunkStreamCounts: () => ({ pending: remaining, inFlight: 0 }),
-      heldUploads: () => held,
+      waitingUploads: () => waiting,
     }
     const view = Object.assign(Object.create(View.prototype), {
       volumeRenderer: renderer,
@@ -94,7 +93,7 @@ for (const [name, View] of [
       release = r
     })
     remaining = 1
-    held = { count: 1, holds: [hold] }
+    waiting = { held: 1, holds: [hold], retrying: 0 }
     renderer.pumpChunkUploads = async () => false
     view.render()
     await settle()
@@ -104,11 +103,8 @@ for (const [name, View] of [
     expect(queued.length).toBe(1)
     queued.length = 0
     view._renderScheduled = false
-    held = { count: 0, holds: [] }
-    // A store that is down is asked again later, not on the next frame, also
-    // for the last brick, whose failure leaves the queue empty.
-    remaining = 0
-    renderer.uploadFailed = true
+    // A failed brick is asked for again later, not on the next frame.
+    waiting = { held: 0, holds: [], retrying: 1 }
     view.render()
     await settle()
     expect(queued.length).toBe(0)

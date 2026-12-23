@@ -184,19 +184,21 @@ export function createChunkFetcher(
     }
     const controller = new AbortController()
     const promise = computeBytes(index, controller.signal)
-    const entry: ChunkFetch = { promise, controller }
-    fetchCache.set(index, entry)
-    // Don't cache rejections: drop the entry so a re-queued chunk retries fresh.
-    promise.catch(() => {
-      if (fetchCache.get(index) === entry) fetchCache.delete(index)
-    })
+    fetchCache.set(index, { promise, controller })
     return promise
   }
 
   async function takeChunkBytes(index: number): Promise<Uint8Array> {
     const pending = fetchBytes(index)
     const read = fetchCache.get(index)
-    const chunkBytes = await pending
+    let chunkBytes: Uint8Array
+    try {
+      chunkBytes = await pending
+    } catch (err) {
+      // Don't cache rejections: the next take reads afresh.
+      if (read && fetchCache.get(index) === read) fetchCache.delete(index)
+      throw err
+    }
     // Only a take that owns a live read stores its bytes: a read cancelled on
     // the wire (e.g. a rebake changed what the source returns) may be stale,
     // and a decoded-tier hit may come from a tier cleared during the await.
@@ -220,10 +222,10 @@ export function createChunkFetcher(
       ? MAX_PREFETCHED_CHUNKS - PREFETCH_SLOTS_RESERVED
       : MAX_PREFETCHED_CHUNKS
     if (fetchCache.size >= cap) return
-    // The prefetch is speculative, so nobody is awaiting it. Swallow its
-    // rejection here (including the abort a later cancel raises) rather than
-    // leaving an unobserved promise; a real failure resurfaces when the upload
-    // pump asks for the same chunk and re-fetches it.
+    // Nobody is awaiting a prefetch. Swallow its rejection here (including the
+    // abort a later cancel raises) rather than leaving an unobserved promise. A
+    // failed read stays cached until the pump takes it and starts its retry
+    // wait: dropped now, it would be read again every pump until then.
     void fetchBytes(index).catch(() => {})
   }
 

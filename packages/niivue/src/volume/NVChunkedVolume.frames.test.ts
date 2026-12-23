@@ -777,6 +777,7 @@ test('a load dropped during its first read cancels it, a kept copy does not', as
     await until(() => reads.length > 0)
     if (ending === 'destroyed') nv.destroy()
     else await nv.loadVolumes(isDropped ? [] : [...nv.volumes])
+    await Bun.sleep(5) // the abort waits out a re-add
     expect(reads[0].signal?.aborted).toBe(isDropped)
     settleFloor()
     await loaded

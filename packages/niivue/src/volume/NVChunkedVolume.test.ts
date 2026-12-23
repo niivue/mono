@@ -1932,7 +1932,7 @@ describe('NVChunkedVolume failed init', () => {
   }
 
   test('a failed additive init puts back the floor it replaced', async () => {
-    const prior = { id: 'old floor' } as unknown as NVImage
+    const prior = { id: 'old floor', floorOwner: {} } as unknown as NVImage
     const { host, volumes, floors } = floorFailHost(prior, false)
     const mgr = new NVChunkedVolume(host, rampSource(), {
       focus: 'crosshair',
@@ -1974,7 +1974,7 @@ describe('NVChunkedVolume failed init', () => {
   })
 
   test("a failed init leaves a newer caller's clear alone", async () => {
-    const prior = { id: 'old floor' } as unknown as NVImage
+    const prior = { id: 'old floor', floorOwner: {} } as unknown as NVImage
     const { host, floors } = floorFailHost(prior, false)
     // A newer caller clears the floor while this init is still settling.
     host._updateGLChanged = async () => {

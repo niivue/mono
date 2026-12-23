@@ -1393,8 +1393,9 @@ and its volumes alive."""
 
         Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
         also installed as the base coarse floor (see
-        {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so regions whose bricks are not yet
-        resident show coarse detail instead of the scene background.
+        {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+        regions whose bricks are not yet resident show coarse detail instead of
+        the scene background. A floor the caller set stays until the caller clears it.
 
         A load, document, removal or destroy that drops the volume before init
         completes resolves this with a disposed handle.

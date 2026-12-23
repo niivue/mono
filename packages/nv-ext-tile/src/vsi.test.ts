@@ -131,3 +131,15 @@ test('a .vsi lists the scans its folder holds, and why others do not open', asyn
   )
   expect(read).toEqual([1, null, 2, 0, 3])
 })
+
+test('a damaged .vsi is named in the error', async () => {
+  const metadata = record([[2000, record([[2001, scan('20x', 7, 5), 1]])]])
+  const cut = Buffer.concat([Buffer.from('II*\0\0\0\0\0'), metadata]).subarray(
+    0,
+    40,
+  )
+  const tiles = file('a/_S_/stack1/frame_t.ets', ets(2, [[0, 0, 0]]))
+  await expect(openSlide([file('a/S.vsi', cut), tiles])).rejects.toThrow(
+    'S.vsi is damaged',
+  )
+})

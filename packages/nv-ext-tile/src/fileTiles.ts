@@ -11,8 +11,15 @@ import { anySignal } from './rangeFetch'
 /** A local file's path in the folder it was picked or dropped with. */
 export const filePath = (file: File) => file.webkitRelativePath || file.name
 
+/** The folder (with its trailing slash) of a `.mrxs` slide, or of its `Slidedat.ini`. */
+export const mrxsFolder = (file: File) =>
+  /\.mrxs$/i.test(file.name)
+    ? filePath(file).replace(/\.mrxs$/i, '/')
+    : filePath(file).slice(0, -file.name.length)
+
 export async function readFile(file: File, from: number, length: number) {
   const buffer =
+    from >= 0 &&
     from + length <= file.size &&
     (await file.slice(from, from + length).arrayBuffer())
   if (!buffer || buffer.byteLength !== length)

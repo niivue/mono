@@ -16,7 +16,7 @@ import {
   type NVSlideTileSamples,
   readCapped,
 } from '@niivue/niivue'
-import { FileTileSource, filePath, readFile } from './fileTiles'
+import { FileTileSource, filePath, mrxsFolder, readFile } from './fileTiles'
 import { gridLevels, MAX_TILE } from './urlTiles'
 import { levelPieces, type PlacedFrame } from './vendor/placement'
 
@@ -167,9 +167,12 @@ function readFilters(ini: (section: string) => Section, layers: Section) {
   return { stored, channelInfo }
 }
 
-/** The slide of `mrxs`; `files` hold its folder. */
+/** The slide of `mrxs` (a .mrxs, or its folder's Slidedat.ini); `files` hold its folder. */
 export async function listMrxs(mrxs: File, files: readonly File[]) {
-  const folder = filePath(mrxs).replace(/\.mrxs$/i, '/')
+  const folder = mrxsFolder(mrxs)
+  const name = /\.mrxs$/i.test(mrxs.name)
+    ? mrxs.name
+    : `${folder.slice(0, -1).split('/').pop() || 'Slidedat'}.mrxs`
   const byPath = new Map(files.map((f) => [filePath(f), f]))
   const sibling = (name = '') => {
     const file = byPath.get(folder + name)
@@ -231,7 +234,12 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
   const roots = 5 + id.length // after a version and the ID
   if (new TextDecoder().decode(index.buffer.slice(5, roots)) !== id)
     throw new Error('its index is of another slide')
-  const dataFile = (n: number) => ini('DATAFILE')[`FILE_${n}`]
+  const damaged = new Error('its index is damaged')
+  const dataFile = (n: number) => {
+    const name = ini('DATAFILE')[`FILE_${n}`]
+    if (!name) throw damaged
+    return name
+  }
 
   const photosX = Math.floor(imagesX / divisions)
   const photosY = Math.floor(imagesY / divisions)
@@ -247,8 +255,11 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
     `slide version ${general.CURRENT_SLIDE_VERSION} is not supported`,
   )
   if (!size) throw unsupported
-  let positions = await readFile(sibling(dataFile(n)), at, size)
   const positionsSize = 9 * photosX * photosY
+  // Deflate grows incompressible data by a few bytes per 16 KiB block.
+  if (plain ? size !== positionsSize : size > positionsSize * 1.01 + 64)
+    throw damaged
+  let positions = await readFile(sibling(dataFile(n)), at, size)
   if (!plain) positions = await inflate(positions, positionsSize)
   if (positions.byteLength !== positionsSize) throw unsupported
   const width = (tileWidth * divisions) / perTile
@@ -271,6 +282,9 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
   for (const photo of photos) {
     photo.dx -= left
     photo.dy -= top
+    // Overlaps only shrink the mosaic: far beyond it, the positions are damaged.
+    if (photo.dx > 2 * photosX * width || photo.dy > 2 * photosY * height)
+      throw new Error('its photo positions are damaged')
   }
   const placed = levelPieces(
     photos,
@@ -322,7 +336,7 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
   const channel = (shift: number) => ((fill >> shift) & 255) / 255
   const manifest: NVSlideManifest = {
     id: filePath(mrxs),
-    name: mrxs.name,
+    name,
     format: 'mrxs',
     width: placed.width,
     height: placed.height,
@@ -342,5 +356,5 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
     filters
       ? new FluorescenceSource(manifest, used, filters.stored)
       : new FileTileSource(manifest, used)
-  return { slides: [{ label: mrxs.name, isLabel: false, open }], skipped: [] }
+  return { slides: [{ label: name, isLabel: false, open }], skipped: [] }
 }

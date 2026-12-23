@@ -107,6 +107,18 @@ test('Opera Phenix: unequal steps are not joined, a cut index is refused', async
   await expect(openPlate(files(index))).rejects.toThrow('cut short')
 })
 
+test('Opera Phenix: a well outside the plate is refused, not filed under another', async () => {
+  const at = (row: number, col: number, field: number) =>
+    phenixImage(field, 1)
+      .replace('<Row>2<', `<Row>${row}<`)
+      .replace('<Col>3<', `<Col>${col}<`)
+  const index = `<EvaluationInputData><Name>P</Name><PlateRows>2</PlateRows><PlateColumns>2</PlateColumns>
+    <Wells />${at(2, 1, 1)}${at(1, 3, 2)}</EvaluationInputData>`
+  await expect(openPlate(folder({ 'Index.idx.xml': index }))).rejects.toThrow(
+    'outside the plate',
+  )
+})
+
 const realFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = realFetch

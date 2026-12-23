@@ -242,9 +242,10 @@ function plateOf(index: PlateIndex, files: PlateFiles): Plate {
     throw new Error(`A plate of ${rows} x ${columns} wells is not supported`)
   if (!planes.length) throw new Error('The plate index lists no images')
   const wells: PlateWell[] = []
+  // Not row * columns + column: a column past the plate would land in the next row.
   for (const ofWell of groupBy(
     planes,
-    (p) => p.row * columns + p.column,
+    (p) => `${p.row} ${p.column}`,
   ).values()) {
     const { row, column } = ofWell[0]
     if (!(row >= 0 && row < rows && column >= 0 && column < columns))

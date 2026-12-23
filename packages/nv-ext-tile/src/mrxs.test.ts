@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { deflateSync } from 'node:zlib'
+import { readFile } from './fileTiles'
 import { openSlide } from './open'
 
 function file(path: string, data: string | Uint8Array) {
@@ -128,6 +129,10 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
   // The first of level 0's two pages states a negative count.
   const negative = layout(27)
   negative.writeInt32LE(-4, negative.indexOf(ints(0, 0, 1, 1, 1, 1, 1, 1)) - 8)
+  // The first tile names a data file the slide does not list.
+  const noFile = layout(27)
+  noFile.writeInt32LE(7, noFile.indexOf(ints(0, 0, 1, 1, 1, 1, 1, 1)) + 12)
+  const far = Buffer.concat([photo(1, 2 ** 31 - 1, 51), ...positions.slice(1)])
   const {
     kind,
     candidates,
@@ -152,10 +157,18 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
     ...folder('Negative', INI, negative),
     file('a/Other.mrxs', 'a photo'),
     ...folder('Other', INI.replace('AB12', 'AB13')),
+    file('a/Size.mrxs', 'a photo'),
+    ...folder('Size', INI, layout(10 ** 6)),
+    file('a/NoFile.mrxs', 'a photo'),
+    ...folder('NoFile', INI, noFile),
+    file('a/Far.mrxs', 'a photo'),
+    ...folder('Far', INI, layout(27), far),
+    // A slide folder given without its .mrxs.
+    ...folder('Bare', INI),
   ])
   expect([kind, candidates.map((c) => c.label)]).toEqual([
     'mrxs',
-    ['S.mrxs', 'New.mrxs'],
+    ['S.mrxs', 'New.mrxs', 'Bare.mrxs'],
   ])
   expect(dicom).toBeUndefined()
   expect(skipped?.map((s) => s.reason)).toEqual([
@@ -164,6 +177,9 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
     'Error: its index is damaged',
     'Error: its index is damaged',
     'Error: its index is of another slide',
+    'Error: its index is damaged',
+    'Error: its index is damaged',
+    'Error: its photo positions are damaged',
   ])
 
   const source = await candidates[0].open()
@@ -200,4 +216,9 @@ test('a .mrxs places overlapping photos from tiles that can hold several', async
       [8, 2, 0, 2, 2, 1.75, 0],
     ],
   ])
+})
+
+test('a local read before the start of a file is refused', async () => {
+  const f = new File([new Uint8Array(10)], 'Data0000.dat')
+  await expect(readFile(f, -4, 2)).rejects.toThrow('cut short')
 })

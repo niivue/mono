@@ -152,3 +152,9 @@ test('mosaics and JPEG XR are refused', async () => {
     openMicroscopy(czi([{ at: { C: 0 }, pixels, compression: JPEG_XR }])),
   ).rejects.toThrow('JPEG XR')
 })
+
+test('slices far apart cannot make a small file a huge stack', async () => {
+  const pixels = [1, 2, 3, 4]
+  const sparse = [0, 10000].map((Z) => ({ at: { C: 0, Z }, pixels }))
+  await expect(openMicroscopy(czi(sparse))).rejects.toThrow('2 slices')
+})

@@ -85,6 +85,8 @@ const ZSTD_HEADER = 6
 
 let zstd: Promise<ZSTDDecoder> | undefined
 async function decodeZstd(data: Uint8Array, size: number) {
+  // zstddec caps output at `size`, but takes 0 as "whatever the frame says".
+  if (size < 1) throw new Error('CZI: a plane holds no pixels')
   zstd ??= import('zstddec').then(async ({ ZSTDDecoder }) => {
     const decoder = new ZSTDDecoder()
     await decoder.init()

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlock } from './czi'
 import { loadMicroscopyVolumes, openMicroscopy } from './index'
 
 const RAW = 0
@@ -157,4 +158,11 @@ test('slices far apart cannot make a small file a huge stack', async () => {
   const pixels = [1, 2, 3, 4]
   const sparse = [0, 10000].map((Z) => ({ at: { C: 0, Z }, pixels }))
   await expect(openMicroscopy(czi(sparse))).rejects.toThrow('2 slices')
+})
+
+test('Zstandard output stops at the plane size', async () => {
+  const bomb = new Uint8Array(Bun.zstdCompressSync(new Uint8Array(64 << 20)))
+  await expect(decodeBlock(bomb, 5, 8, 2)).rejects.toThrow('damaged')
+  // Without a size, zstddec would unpack all 64 MB first.
+  await expect(decodeBlock(bomb, 5, 0, 2)).rejects.toThrow('no pixels')
 })

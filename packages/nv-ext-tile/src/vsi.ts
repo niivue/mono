@@ -236,7 +236,13 @@ export async function listVsi(
   slides: VsiSlide[]
   skipped: { label: string; reason: string }[]
 }> {
-  const scans = parseVsi(await read(vsi, 0, vsi.size))
+  const view = await read(vsi, 0, vsi.size)
+  let scans: VsiScan[]
+  try {
+    scans = parseVsi(view)
+  } catch (cause) {
+    throw new Error(`${vsi.name} is damaged`, { cause })
+  }
   if (!scans.length) throw new Error('it describes no slide')
   scans.sort(
     (a, b) =>

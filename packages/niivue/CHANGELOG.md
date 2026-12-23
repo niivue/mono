@@ -1,3 +1,17 @@
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.315 (2026-12-22)
 
 ### Fixes

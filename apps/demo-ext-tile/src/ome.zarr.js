@@ -412,16 +412,17 @@ const CHANNEL_RGB = new Map(
 /**
  * The value 99.95% of a channel's voxels fall below (estimated from a sample),
  * as Viv windows channels: signal can be so sparse that the robust range's 98%
- * clips it. The robust or global maximum when that leaves no window.
+ * clips it. Never below the robust maximum: background zeros count here but
+ * not there, so a sparse channel's percentile can fall inside its signal.
  */
-function brightEnd(volume, calMin) {
+function brightEnd(volume) {
   const robust = volume.robustMax ?? volume.globalMax
   if (!volume.img) return robust
   const step = Math.ceil(volume.img.length / 1e6)
   const sample = new Float64Array(Math.floor(volume.img.length / step))
   for (let i = 0; i < sample.length; i++) sample[i] = volume.img[i * step]
   const end = sample.sort()[Math.floor(sample.length * 0.9995)]
-  return end > calMin ? end : robust
+  return end > robust ? end : robust
 }
 
 /**
@@ -435,7 +436,7 @@ function applyDisplay(loaded, channels) {
   nv1.volumes.forEach((volume, index) => {
     if (loaded?.[index]?.calMin !== undefined) return
     const calMin = volume.robustMin ?? volume.globalMin
-    nv1.setVolume(index, { calMin, calMax: brightEnd(volume, calMin) })
+    nv1.setVolume(index, { calMin, calMax: brightEnd(volume) })
   })
   for (const row of channelList.querySelectorAll('label')) {
     const max = row.querySelector('input[type=number]')

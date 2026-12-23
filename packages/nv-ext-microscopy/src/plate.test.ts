@@ -119,6 +119,18 @@ test('Opera Phenix: a well outside the plate is refused, not filed under another
   )
 })
 
+test('Opera Phenix: unclosed images do not stall the page', async () => {
+  const unclosed = '<Image Version="1"><Row>1</Row>'.repeat(4000)
+  const index = `<EvaluationInputData><PlateRows>8</PlateRows><PlateColumns>12</PlateColumns>
+    ${unclosed}${'x'.repeat(2e6)}</EvaluationInputData>`
+  const start = performance.now()
+  await expect(openPlate(folder({ 'Index.idx.xml': index }))).rejects.toThrow(
+    'lists no images',
+  )
+  // Scanning to the end once per unclosed tag took about 5 s.
+  expect(performance.now() - start).toBeLessThan(1000)
+})
+
 const realFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = realFetch

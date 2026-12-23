@@ -38,6 +38,12 @@ const plate = {
   columns: reader('PlateColumns'),
 }
 
+/**
+ * `<Image id="..." />` only refers to one. The body stops at the next `<Image`:
+ * a lazy match up to `</Image>` scans to the end for each tag never closed.
+ */
+const IMAGE = /<Image\b[^>]*(?<!\/)>[^<]*(?:<(?!\/?Image\b)[^<]*)*<\/Image>/g
+
 /** Opera Phenix (Harmony): `Index.idx.xml` lists each TIFF. Lengths are in meters. */
 export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {
   const xml = await (await files.read(files.name)).text()
@@ -51,8 +57,7 @@ export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {
     channels: new Map(),
     planes: [],
   }
-  // `<Image id="..." />` only refers to one.
-  await scan(xml, /<Image\b[^>]*(?<!\/)>[\s\S]*?<\/Image>/g, ([image]) => {
+  await scan(xml, IMAGE, ([image]) => {
     const channel = Number(field.channel(image))
     if (!index.channels.has(channel)) {
       const size: [number, number] = [

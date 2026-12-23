@@ -1,3 +1,13 @@
+## 1.0.0-rc.323 (2026-12-23)
+
+### Fixes
+
+- **niivue:** slide tiles no longer retry, recurse or prepare without end ([#1050](https://github.com/niivue/mono/pull/1050))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.322 (2026-12-23)
 
 ### Performance

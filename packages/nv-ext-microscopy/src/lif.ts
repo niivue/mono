@@ -167,6 +167,10 @@ function openImage(
     Math.max(...described.map((c) => c.inc))
   if (!block || block.size < extent || block.at + extent > file.size)
     throw new Error(`LIF: the pixels of ${name} are missing`)
+  // Steps that overlap would make a small block a huge stack.
+  const samples = dimensions.reduce((n, d) => n * d.count, described.length)
+  if (block.size < samples * bytes)
+    throw new Error(`LIF: ${name} states more samples than it holds`)
 
   // Each wavelength of a lambda scan is a channel.
   const channels = Array.from({ length: excitation.count }, (_, ex) =>

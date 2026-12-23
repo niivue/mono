@@ -400,4 +400,30 @@ describe('ND2', () => {
       openMicroscopy(nd2([['ImageAttributesLV', level]])),
     ).rejects.toThrow('damaged')
   })
+
+  test('refuses zlib that inflates past its size', async () => {
+    const metadata = (name: string, data: Buffer): [string, Uint8Array] => [
+      name,
+      Buffer.concat([Buffer.from('L'), Buffer.alloc(11), deflateSync(data)]),
+    ]
+    const tooLong = Buffer.concat([
+      Buffer.alloc(8),
+      deflateSync(Buffer.alloc(19)), // a frame holds 18 bytes
+    ])
+    const [image] = await openMicroscopy(
+      nd2([
+        ['ImageDataSeq|0', tooLong],
+        metadata(
+          'ImageAttributesLV',
+          binary([['SLxImageAttributes', attributes]]),
+        ),
+        ['ImageMetadataSeqLV|0', binary([['SLxPictureMetadata', picture]])],
+      ]),
+    )
+    await expect(image.read(0, [0])).rejects.toThrow('larger than its image')
+    const bomb = metadata('ImageAttributesLV', Buffer.alloc(65 * 2 ** 20))
+    await expect(openMicroscopy(nd2([bomb]))).rejects.toThrow(
+      'metadata too large',
+    )
+  })
 })

@@ -63,6 +63,12 @@ export function stackOf(
   const { size, parallel = 1, ...rest } = image
   const t = range(planes.map((p) => p.t))
   const z = range(planes.map((p) => p.z))
+  // Blank planes fill gaps; far apart indices would make a small file a huge stack.
+  const places = new Set(planes.map((p) => `${p.t} ${p.z}`)).size
+  if (places * 2 < t.count * z.count)
+    throw new Error(
+      `${image.name || 'The image'}: ${places} slices and time points recorded in a ${z.count} x ${t.count} range`,
+    )
   const key = (time: number, channel: number, slice: number) =>
     (time * rest.channels.length + channel) * z.count + slice
   const held = new Map(

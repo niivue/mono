@@ -152,6 +152,9 @@ function layOut(entries: readonly CziBlock[]) {
     )
       throw new Error(`a block is damaged or over ${MAX_TILE} pixels a side`)
     const ratio = Math.round(X.size / X.stored)
+    // A level has one downsample for both axes.
+    if (Math.round(Y.size / Y.stored) !== ratio)
+      throw new Error('a block is shrunk unevenly in x and y')
     const level = byRatio.get(ratio)
     if (level) level.push(entry)
     else byRatio.set(ratio, [entry])

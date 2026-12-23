@@ -104,3 +104,18 @@ test('a block holding more pixels than it covers is refused', async () => {
   expect(candidates).toHaveLength(0)
   expect(skipped?.[0]?.reason).toContain('damaged')
 })
+
+test('a block shrunk unevenly in x and y is refused', async () => {
+  const file = new File(
+    [
+      czi([
+        block({ X: 0 }, [4, 4], 10),
+        block({ X: 0 }, [4, 4], 10, { stored: [2, 4], isPyramid: true }),
+      ]),
+    ],
+    'a.czi',
+  )
+  const { candidates, skipped } = await openSlide(file)
+  expect(candidates).toHaveLength(0)
+  expect(skipped?.[0]?.reason).toContain('unevenly')
+})

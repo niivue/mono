@@ -26,11 +26,30 @@ async function readBytes(file: Blob, from: number, length: number) {
   return buffer
 }
 
-async function inflate(data: ArrayBuffer): Promise<ArrayBuffer> {
-  const stream = new Blob([data])
+// Metadata is kilobytes in practice; the cap only stops a decompression bomb.
+const METADATA_LIMIT = 64 * 2 ** 20
+
+/** Inflate zlib, refusing output past `limit` bytes before it is all in memory. */
+async function inflate(
+  data: ArrayBuffer,
+  limit: number,
+  tooLarge: string,
+): Promise<ArrayBuffer> {
+  const reader = new Blob([data])
     .stream()
     .pipeThrough(new DecompressionStream('deflate'))
-  return new Response(stream).arrayBuffer()
+    .getReader()
+  const parts: Uint8Array<ArrayBuffer>[] = []
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read()
+    if (done) return new Blob(parts).arrayBuffer()
+    size += value.length
+    if (size > limit) {
+      await reader.cancel()
+      throw new Error(tooLarge)
+    }
+    parts.push(value)
+  }
 }
 
 /** The bytes of the chunk at `offset`, past its header and name. */
@@ -237,7 +256,13 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
     // 'L': a header of 12 bytes, then zlib.
     return parseClx(
       bytes[0] === 0x4c
-        ? new Uint8Array(await inflate(bytes.slice(12).buffer))
+        ? new Uint8Array(
+            await inflate(
+              bytes.slice(12).buffer,
+              METADATA_LIMIT,
+              'ND2: metadata too large',
+            ),
+          )
         : bytes,
     )
   }
@@ -291,7 +316,11 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
   const readFrame = async (offset: number) =>
     new make(
       isZlib
-        ? await inflate(await readChunk(file, offset, 8))
+        ? await inflate(
+            await readChunk(file, offset, 8),
+            frameBytes,
+            'ND2: a frame is larger than its image',
+          )
         : await readChunk(file, offset, 8, frameBytes),
     )
 

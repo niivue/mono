@@ -1,3 +1,13 @@
+## 1.0.0-rc.320 (2026-12-23)
+
+### Fixes
+
+- **niivue:** give label IDs above 2,097,152 their own colors ([dcaa2b822](https://github.com/niivue/mono/commit/dcaa2b822))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.319 (2026-12-23)
 
 ### Features

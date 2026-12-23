@@ -460,17 +460,17 @@ async function qptiffOpened(
     bySize.set(size, [...(bySize.get(size) ?? []), img])
   }
   const [full = [], ...reduced] = bySize.values()
+  if (full.length > MAX_QPTIFF_CHANNELS)
+    throw new Error(`QPTIFF has more than ${MAX_QPTIFF_CHANNELS} channels`)
   // Grouped by size alone, a full page of another size would pass for a zoom
   // level. An overview is also NewSubfileType 0, so the description decides.
   for (const img of reduced.flat())
     if (
-      img.fileDirectory.getValue('NewSubfileType') === 0 &&
+      !img.fileDirectory.getValue('NewSubfileType') && // default 0
       (await qptiffFields(tiff, img)).ImageType === 'FullResolution'
     )
       throw new Error('QPTIFF: full-resolution pages differ in size')
   if (full.length < 2) return null
-  if (full.length > MAX_QPTIFF_CHANNELS)
-    throw new Error(`QPTIFF has more than ${MAX_QPTIFF_CHANNELS} channels`)
   const sizes = reduced.filter((group) => group.length === full.length)
   const labels: ChannelLabel[] = []
   for (const img of full)

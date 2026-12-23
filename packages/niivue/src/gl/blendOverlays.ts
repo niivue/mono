@@ -30,22 +30,25 @@ const PER_PASS = 8
 // ordered), unrolled: GLSL ES 3.00 indexes sampler arrays by constants only.
 const overlayUniforms = `${Array.from({ length: PER_PASS }, (_, k) => `uniform sampler3D o${k};`).join('\n')}
 uniform float weight[${PER_PASS}];
+uniform float colorWeight[${PER_PASS}];
 uniform int count;
 uniform int z;
 uniform int colorBlend;`
 const foldOverlays = Array.from(
   { length: PER_PASS },
   (_, k) =>
-    `  if (count > ${k}) add(texelFetch(o${k}, v, 0) * vec4(1.0, 1.0, 1.0, weight[${k}]), A, B);`,
+    `  if (count > ${k}) add(texelFetch(o${k}, v, 0) * vec4(1.0, 1.0, 1.0, weight[${k}]), colorWeight[${k}], A, B);`,
 ).join('\n')
-const addFn = `void add(vec4 c, inout vec4 A, inout vec4 B) {
+// colorWeight, isLinear: colorWeights of blendOverlayData.
+const addFn = `void add(vec4 c, float cw, inout vec4 A, inout vec4 B) {
   float a = c.a;
   if (a <= 0.0) return;
+  c.rgb *= max(a, cw);
   if (colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MAX}) {
-    A.rgb = max(A.rgb, c.rgb * a);
+    A.rgb = max(A.rgb, c.rgb);
   } else {
     float keep = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? 1.0 - a : 1.0;
-    A.rgb = A.rgb * keep + c.rgb * a;
+    A.rgb = A.rgb * keep + c.rgb;
   }
   A.a += a;
   B.x = max(B.x, a);
@@ -58,7 +61,7 @@ const normalize = `  float sum = A.a;
     return;
   }
   float a = alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_ADDITIVE} ? min(sum, 1.0) : alphaBlend == ${SHADER_CONSTANTS.OVERLAY_ALPHA_UNION} ? B.y : B.x;
-  float norm = colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN} ? sum : colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? B.y : a;
+  float norm = isLinear ? 1.0 : colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_MEAN} ? sum : colorBlend == ${SHADER_CONSTANTS.OVERLAY_COLOR_OVER} ? B.y : a;
   color = vec4(clamp(A.rgb / norm, 0.0, 1.0), a);`
 
 const accumFrag = `#version 300 es
@@ -87,6 +90,7 @@ precision highp float;
 precision highp sampler3D;
 ${overlayUniforms}
 uniform int alphaBlend;
+uniform bool isLinear;
 out vec4 color;
 ${addFn}
 void main() {
@@ -102,6 +106,7 @@ precision highp float;
 uniform sampler2D accA;
 uniform sampler2D accB;
 uniform int alphaBlend;
+uniform bool isLinear;
 uniform int colorBlend;
 out vec4 color;
 void main() {
@@ -157,9 +162,11 @@ function build(gl: WebGL2RenderingContext): Cache {
   return {
     fused: program(gl, fusedFrag, [
       'weight',
+      'colorWeight',
       'count',
       'z',
       'alphaBlend',
+      'isLinear',
       'colorBlend',
       ...Array.from({ length: PER_PASS }, (_, k) => `o${k}`),
     ]),
@@ -178,12 +185,19 @@ function passesFor(gl: WebGL2RenderingContext, c: Cache): Passes | null {
         'accA',
         'accB',
         'weight',
+        'colorWeight',
         'count',
         'z',
         'colorBlend',
         ...Array.from({ length: PER_PASS }, (_, k) => `o${k}`),
       ]),
-      norm: program(gl, normFrag, ['accA', 'accB', 'alphaBlend', 'colorBlend']),
+      norm: program(gl, normFrag, [
+        'accA',
+        'accB',
+        'alphaBlend',
+        'isLinear',
+        'colorBlend',
+      ]),
     }
   } catch (err) {
     log.warn('blendOverlaysGL: no multipass blend, blending on the CPU', err)
@@ -226,7 +240,8 @@ function floatTarget(
 /**
  * Blend `overlays` (RGBA8 3D textures of size `dims`) into a new RGBA8 3D
  * texture with the overlay alpha and colour modes, entirely on the GPU. Each
- * overlay's alpha is scaled by its `weights` entry (default 1).
+ * overlay's alpha is scaled by its `weights` entry (default 1); `colorWeights`
+ * as in blendOverlayData.
  * Restores the GL state it touches. Null when this context cannot (more than
  * eight overlays without float render targets, or a shader the driver
  * rejects): blend on the CPU then; a rejection is remembered.
@@ -238,6 +253,7 @@ export function blendOverlaysGL(
   alphaBlend: number,
   colorBlend: number,
   weights: readonly number[] = [],
+  colorWeights?: readonly number[],
 ): WebGLTexture | null {
   const c = cacheFor(gl)
   if (!c) return null
@@ -264,9 +280,20 @@ export function blendOverlaysGL(
       alphaBlend,
       colorBlend,
       weights,
+      colorWeights,
     )
   else
-    blendFused(gl, c.fused, out, overlays, d, alphaBlend, colorBlend, weights)
+    blendFused(
+      gl,
+      c.fused,
+      out,
+      overlays,
+      d,
+      alphaBlend,
+      colorBlend,
+      weights,
+      colorWeights,
+    )
   // A deleted texture stays alive while attached to a framebuffer that is not
   // bound: detach the output so deleting it later frees it.
   gl.framebufferTexture2D(
@@ -302,6 +329,7 @@ function setOverlays(
   p: Program,
   overlays: WebGLTexture[],
   weights: readonly number[],
+  colorWeights?: readonly number[],
 ): void {
   // Every declared sampler is validated at draw time even when `count` skips
   // it: unused slots repeat the first overlay, not a leftover (e.g. integer)
@@ -313,6 +341,8 @@ function setOverlays(
   const w = new Float32Array(PER_PASS).fill(1)
   w.set(weights.slice(0, PER_PASS))
   gl.uniform1fv(p.u.weight, w)
+  w.fill(0).set((colorWeights ?? []).slice(0, PER_PASS))
+  gl.uniform1fv(p.u.colorWeight, w)
   gl.uniform1i(p.u.count, overlays.length)
 }
 
@@ -326,12 +356,14 @@ function blendFused(
   alphaBlend: number,
   colorBlend: number,
   weights: readonly number[],
+  colorWeights?: readonly number[],
 ): void {
   gl.useProgram(p.program)
   for (let k = 0; k < PER_PASS; k++) gl.uniform1i(p.u[`o${k}`], 2 + k)
   gl.uniform1i(p.u.alphaBlend, alphaBlend)
   gl.uniform1i(p.u.colorBlend, colorBlend)
-  setOverlays(gl, p, overlays, weights)
+  gl.uniform1i(p.u.isLinear, colorWeights ? 1 : 0)
+  setOverlays(gl, p, overlays, weights, colorWeights)
   gl.framebufferTexture2D(
     gl.FRAMEBUFFER,
     gl.COLOR_ATTACHMENT1,
@@ -357,6 +389,7 @@ function blendPasses(
   alphaBlend: number,
   colorBlend: number,
   weights: readonly number[],
+  colorWeights?: readonly number[],
 ): boolean {
   const [w, h, d] = dims
   // [A, B] ping and pong.
@@ -399,6 +432,7 @@ function blendPasses(
   gl.uniform1i(c.norm.u.accB, 1)
   gl.uniform1i(c.norm.u.alphaBlend, alphaBlend)
   gl.uniform1i(c.norm.u.colorBlend, colorBlend)
+  gl.uniform1i(c.norm.u.isLinear, colorWeights ? 1 : 0)
   const zero = new Float32Array(4)
   attach(acc[0][0], acc[0][1])
   const complete =
@@ -414,7 +448,13 @@ function blendPasses(
     for (let first = 0; first < overlays.length; first += PER_PASS) {
       const batch = overlays.slice(first, first + PER_PASS)
       bindAcc(acc[cur])
-      setOverlays(gl, c.accum, batch, weights.slice(first))
+      setOverlays(
+        gl,
+        c.accum,
+        batch,
+        weights.slice(first),
+        colorWeights?.slice(first),
+      )
       attach(acc[1 - cur][0], acc[1 - cur][1])
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       cur = 1 - cur

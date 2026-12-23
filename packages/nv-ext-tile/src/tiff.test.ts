@@ -160,7 +160,8 @@ function writePlanes(planes: Level[][], description = ''): ArrayBuffer {
           lv.colorMap.length,
           append(new Uint8Array(Uint16Array.from(lv.colorMap).buffer)),
         ])
-      if (lv.subfileType) entries.push([254, 4, 1, lv.subfileType])
+      if (lv.subfileType !== undefined)
+        entries.push([254, 4, 1, lv.subfileType])
       for (const [tag, v] of Object.entries(lv.longs ?? {}))
         entries.push([Number(tag), 4, v.length, longs(v)])
       for (const [tag, v] of Object.entries(lv.float ?? {}))
@@ -1405,6 +1406,59 @@ describe('multi-channel OME-TIFF', () => {
   })
 })
 
+test('QPTIFF: each channel is a pyramid of its own pages', async () => {
+  const page = (id: number, level: number, tags: string, dtype = {}) => ({
+    ...grayLevel(id, level, 40 >> level, 32 >> level, dtype),
+    ascii: {
+      270: `<PerkinElmer-QPI-ImageDescription>${tags}</PerkinElmer-QPI-ImageDescription>`,
+    },
+  })
+  const stained =
+    '<Name>Cy5</Name><Color>0,0,255</Color><Biomarker>CD3e</Biomarker>'
+  // Unnamed: the profile's name is not the channel's.
+  const unnamed =
+    '<Name /><Color>255,0,0</Color><ScanProfile><r><Name>6-plex</Name></r></ScanProfile>'
+  // Full size per channel, the RGB thumbnail, then the reduced size per channel.
+  const server = rangeServer(
+    writeTiff([
+      page(0, 0, stained),
+      page(1, 0, unnamed),
+      rawLevel(2, 10, 8, 16),
+      page(0, 1, stained),
+      page(1, 1, unnamed),
+    ]),
+  )
+  const source = await TiffSlideSource.fromUrl('http://test/a.qptiff', {
+    fetch: server.fetchImpl,
+  })
+  expect(source.manifest.levels.map((l) => l.width)).toEqual([40, 20])
+  const info = source.manifest.channelInfo?.map((c) => [c.name, c.rgb])
+  expect(info).toEqual([
+    ['CD3e', [0, 0, 255]],
+    ['Channel 2', [255, 0, 0]],
+  ])
+  expect(await planeIds(source, [0, 1])).toEqual([0, 1000])
+  expect(await planeIds(source, [0, 1], 1)).toEqual([100, 1100])
+
+  // One sample array type serves every channel: 16-bit values would wrap in it.
+  await expect(
+    open(writeTiff([page(0, 0, stained, { bits: 8 }), page(1, 0, unnamed)])),
+  ).rejects.toThrow("channel 1's pages differ")
+  // Stated as full size, so not a zoom level of the first page.
+  const narrow = (type: string) => ({
+    ...page(1, 0, `<ImageType>${type}</ImageType>`),
+    width: 39,
+    subfileType: 0,
+  })
+  await expect(
+    open(writeTiff([page(0, 0, stained), narrow('FullResolution')])),
+  ).rejects.toThrow('full-resolution pages differ in size')
+  const { source: beside } = await open(
+    writeTiff([page(0, 0, stained), page(1, 0, unnamed), narrow('Overview')]),
+  )
+  expect(beside.manifest.levels).toHaveLength(1)
+})
+
 // A grey 1-sample pyramid (grayLevel id 0): 40x32 and 20x16, 16 px tiles.
 const grayPyramid = (dtype: object = {}) => [
   grayLevel(0, 0, 40, 32, dtype),
@@ -2024,16 +2078,17 @@ describe('OME-TIFF z/t planes (SlidePlaneCapable)', () => {
 })
 
 describe('Range replies', () => {
-  test('a short or misplaced reply is read once more with no-store, then served', async () => {
+  test('a short, misplaced or whole-file reply is read once more with no-store, then served', async () => {
     const file = writeTiff(PYRAMID)
     const server = rangeServer(file)
-    let spoil: 'short' | 'misplaced' | null = null
+    let spoil: 'short' | 'misplaced' | 'whole' | null = null
     const caches: (RequestCache | undefined)[] = []
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       caches.push(init?.cache)
       const r = await server.fetchImpl(url as string, init)
       const kind = spoil
       spoil = null
+      if (kind === 'whole') return new Response(file)
       if (kind === 'short')
         return new Response((await r.arrayBuffer()).slice(0, 1000), {
           status: 206,
@@ -2060,6 +2115,7 @@ describe('Range replies', () => {
     for (const [i, kind] of [
       [9, 'short'],
       [20, 'misplaced'],
+      [30, 'whole'],
     ] as const) {
       caches.length = 0
       spoil = kind

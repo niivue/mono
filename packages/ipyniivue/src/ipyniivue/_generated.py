@@ -182,7 +182,7 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     font_scale = traitlets.Float(None, allow_none=True).tag(sync=True)
     force_device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     gamma = traitlets.Float(None, allow_none=True).tag(sync=True)
-    """Display gamma for the 3D volume render. Applied to each sample's classified
+    """Display gamma for volumes, in slices and in 3D. Applied to the colormapped
 RGB, never to its alpha, so brightening the image does not change how much
 a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
 a strict no-op. Clamped to GAMMA_RANGE."""
@@ -388,12 +388,12 @@ See `volumeSilhouette` for the companion rim effect."""
     volume_is_background_masking = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_is_channel_stack = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Blend volumes[0] with the overlays as an equal channel instead of drawing
-it as an opaque base; the fused channels land on the canvas background.
+it as an opaque base; slices draw the fused channels on black.
 Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
-fluorescence-style fusion. Stacked channels keep their colormap's alpha
-ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
-channel's opacity sets how dense it looks. Ignored with a single volume,
-while volumes[0] is chunked, and in multi-instance mode. A hidden or
+fluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how
+colormap and opacity weigh in. Ignored with a single volume, while
+volumes[0] is chunked unless every volume is streamed, and in
+multi-instance mode. A hidden or
 opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
 atlas path rather than joining as a channel."""
     volume_is_colormap_alpha_on_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)

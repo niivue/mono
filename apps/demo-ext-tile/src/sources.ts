@@ -145,10 +145,21 @@ export const sourceGroups = [
     tiffOption('Huron/Huron-1-Uncompressed.tif', '214 MB, uncompressed'),
     tiffOption('Argos/Argos-1.avs', '93 MB, very wide'),
     tiffOption('Philips-TIFF/Philips-1.tiff', '327 MB'),
-    tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB, largest'),
+    tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB'),
     tiffOption('Philips-TIFF/Philips-4.tiff', '291 MB, sparse'),
     tiffOption('Leica/Leica-1.scn', '292 MB'),
     tiffOption('Ventana/Ventana-1.bif', '227 MB, tile joints placed'),
+    credited(
+      new Option(
+        'LuCa-7color_Scan1.qptiff (2 GB, 5 fluorescence channels)',
+        'https://data.niivue.com/streaming/qptiff/LuCa-7color_Scan1.qptiff',
+      ),
+      {
+        credit: 'PerkinElmer',
+        license: 'CC-BY-4.0',
+        url: 'https://zenodo.org/records/10629087',
+      },
+    ),
   ]),
   group('DICOM-WSI', [
     dicomOption('3dhistech-1', '3DHISTECH-1'),

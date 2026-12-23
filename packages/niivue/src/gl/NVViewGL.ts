@@ -392,7 +392,7 @@ export default class NVGlview extends NVViewBase<
     this.sliceRenderer.draw(
       gl,
       floorTex,
-      this.volumeRenderer.overlayTexture,
+      this.volumeRenderer.sliceOverlayTexture,
       vol,
       sliceMd,
       mvpMatrix,
@@ -432,7 +432,7 @@ export default class NVGlview extends NVViewBase<
       chunkTex,
       chunked.overlayChunks
         ? chunked.overlayChunks[ci]
-        : this.volumeRenderer.overlayTexture,
+        : this.volumeRenderer.sliceOverlayTexture,
       vol,
       sliceMd,
       mvpMatrix,
@@ -470,7 +470,7 @@ export default class NVGlview extends NVViewBase<
     this.sliceRenderer.draw(
       gl,
       this.volumeRenderer.volumeTexture as WebGLTexture,
-      this.volumeRenderer.overlayTexture,
+      this.volumeRenderer.sliceOverlayTexture,
       vol,
       sliceMd,
       mvpMatrix,

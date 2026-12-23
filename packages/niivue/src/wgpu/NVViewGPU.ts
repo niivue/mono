@@ -1106,7 +1106,7 @@ export default class NVView extends NVViewBase<
     this.sliceRenderer.updateBindGroup(
       device,
       this.volumeRenderer.volumeTexture,
-      this.volumeRenderer.overlayTexture,
+      this.volumeRenderer.sliceOverlayTexture,
       this.volumeRenderer.paqdTexture,
       this.volumeRenderer.paqdLutTexture,
     )

@@ -562,7 +562,7 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 | In-place plan swap (refocus) | ✅ | `swapChunkedVolumePlan` + residency `remap`: unchanged bricks keep their GPU textures; only changed bricks stream, from the decoded tier if it still holds them. `swapPolicy: 'keepUntilCovered'` draws replaced bricks until their replacements are resident (3D render only; drawn without overlay/drawing/PAQD layers, like the coarse floor); see `notes/budget-plans.md` |
 | Focus box / per-brick LOD boxes | ✅ | `nv.focusBox` (single AABB) and `nv.lodBoxes` (set, e.g. coloured per level) drawn on 3D render tiles, both backends |
 | Cross-LOD blending (geomorph) | ⛔ Deferred | Different-level boundaries show a one-level brightness/blockiness step; smooth fade between a brick's level and the next coarser is the real fix (needs a 2nd texture bound per brick, both shaders) |
-| Streamed channel-stack opacity | ✅ | #761. Per-channel `opacity` on a chunked channel stack, matching whole volumes (both backends) |
+| Streamed channel-stack opacity | ✅ | #761. Per-channel `opacity` on a chunked channel stack, matching whole volumes in slices (both backends; 3D colours can differ) |
 | Lazy-frame prefetch lifetime | ✅ | #761. `VolumeFrameSource.cancel()` stops an OME-Zarr `lazyTime` prefetch when its volume leaves the viewer |
 
 ## 37. Whole-slide images (`NVSlide`, new in the rewrite)

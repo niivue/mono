@@ -17,12 +17,23 @@ export default defineConfig({
   site,
   base,
   trailingSlash: 'always',
+  // `astro check` run beside a build fails if they share data-store.json.tmp.
+  ...(process.argv.includes('check') && {
+    cacheDir: './node_modules/.astro-check',
+  }),
   // Docusaurus pages whose content moved under /packages/.
   redirects: {
     '/guide/react': `${base}packages/nv-react/`,
     '/guide/extensions': `${base}packages/`,
     // The slides demo became demo-ext-tile's main page.
     '/gallery/slides': `${base}gallery/demo-ext-tile/`,
+    // Examples retired into others (their pages redirect the same way).
+    '/gallery/perf-min': `${base}gallery/perf-interaction/`,
+    '/gallery/physio': `${base}gallery/physio-bold/`,
+    '/gallery/tract-dsi': `${base}gallery/tract/`,
+    '/gallery/vox-gradopacity-explode': `${base}gallery/vox-gradopacity/`,
+    '/gallery/vox-modulate-afni': `${base}gallery/vox-modulate/`,
+    '/gallery/vox-tiled': `${base}gallery/demo-ext-tile-range/`,
   },
   markdown: {
     processor: satteri({

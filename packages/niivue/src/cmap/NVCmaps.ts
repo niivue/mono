@@ -274,7 +274,7 @@ function kindOf(def: LutDef): ColormapKind {
 /** Whether `name` resolves to a label colormap. Unknown names are not. */
 export function isLabelColormap(name?: string): boolean {
   if (!name) return false
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   return !!def && kindOf(def) === 'label'
 }
 
@@ -359,7 +359,7 @@ export function labelLutFor(
 ): LUT | null {
   if (!name) return null
   const canonical = canonicalName(name)
-  const def = buildLutIndex().get(canonical)
+  const def = definition(canonical)
   if (!def || kindOf(def) !== 'label') return null
   if (isGeneratedLabelColormap(canonical)) {
     // A non-finite end (an all-NaN frame, an infinite fill value) is ignored.
@@ -447,8 +447,8 @@ export function customColormaps(): Record<string, ColorMap> {
  * LUT fills the full range instead of collapsing to the first N slots).
  *
  * A `labels` array (empty is fine) makes it a label table: `I` then defaults
- * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max) and the
- * cinematic keys (CINEMATIC_KEYS) are kept.
+ * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max), `codes`
+ * and the cinematic keys (CINEMATIC_KEYS) are kept.
  *
  * @returns The canonical name under which the colormap was stored, so
  *   callers can emit events or round-trip the value without re-applying
@@ -467,6 +467,47 @@ export function addColormap(
   buildLutIndex().set(canonical, entry)
   _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
   return canonical
+}
+
+// Definitions only a loading document sees; no list or saved document has them.
+const _aliases = new Map<string, LutDef>()
+let _aliasCount = 0
+
+function definition(name: string): LutDef | undefined {
+  return _aliases.get(name) ?? buildLutIndex().get(name)
+}
+
+/**
+ * Private names for a loading document's colormaps, so its items can resolve
+ * them before it replaces the scene without other viewers seeing them.
+ */
+export function aliasColormaps(colormaps: Record<string, ColorMap>): {
+  alias: (name: string) => string
+  unalias: (name: string) => string
+  release: () => void
+} {
+  const prefix = `\0${++_aliasCount} `
+  const defs = new Map(
+    Object.entries(colormaps).map(([name, cmap]) => [
+      canonicalName(name),
+      colormapEntry(name, cmap),
+    ]),
+  )
+  const used = new Set<string>()
+  return {
+    alias: (name) => {
+      const def = defs.get(canonicalName(name))
+      if (!def) return name
+      _aliases.set(prefix + name, def)
+      used.add(prefix + name)
+      return prefix + name
+    },
+    unalias: (name) =>
+      name.startsWith(prefix) ? name.slice(prefix.length) : name,
+    release: () => {
+      for (const name of used) _aliases.delete(name)
+    },
+  }
 }
 
 /** `addColormap`'s checks and stored entry, without registering it. */
@@ -553,11 +594,11 @@ export function colormapKey(name?: string): string {
 // drawing cannot use, it shows the bundled one (drawingColorMap).
 const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
 
-/** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
+/** Whether a drawing can use `name`: the default, or a label colormap with IDs in 0..255 (see drawingDef). */
 export function isDrawingColormap(name: string): boolean {
   const canonical = canonicalName(name)
   const def = buildLutIndex().get(canonical)
-  return canonical === DEFAULT_DRAW || (!!def && isDrawingDef(def))
+  return canonical === DEFAULT_DRAW || (!!def && !!drawingDef(def))
 }
 
 /**
@@ -566,24 +607,44 @@ export function isDrawingColormap(name: string): boolean {
  */
 export function drawingColorMap(name: string): ColorMap {
   const def = buildLutIndex().get(canonicalName(name))
-  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
+  return ((def && drawingDef(def)) ?? _bundledDraw) as unknown as ColorMap
 }
 
-function isDrawingDef(def: LutDef): boolean {
-  return kindOf(def) === 'label' && def.I.every((i) => i >= 0 && i <= 255)
+/**
+ * The part of a label table a drawing (an 8-bit bitmap) can show: the table
+ * itself when its IDs are 0..255, else its entries with those IDs, so
+ * FreeSurfer's table (cortical IDs in the 1000s) still draws its subcortical
+ * labels. Null for a continuous table, negative IDs, or no nonzero ID left.
+ */
+const _drawingDefs = new WeakMap<LutDef, LutDef | null>()
+function drawingDef(def: LutDef): LutDef | null {
+  if (kindOf(def) !== 'label' || def.I.some((i) => i < 0)) return null
+  if (def.I.every((i) => i <= 255)) return def
+  let cut = _drawingDefs.get(def)
+  if (cut === undefined) {
+    const keep = def.I.map((i) => i <= 255)
+    const n = def.I.length
+    cut = { ...def }
+    for (const [k, v] of Object.entries(def))
+      if (Array.isArray(v) && v.length === n)
+        (cut as Record<string, unknown>)[k] = v.filter((_, j) => keep[j])
+    if (!cut.I.some((i) => i > 0)) cut = null
+    _drawingDefs.set(def, cut)
+  }
+  return cut
 }
 
 /** Label colormaps a drawing can use: its bitmap holds IDs 0..255. */
 export function drawingColormapNames(): string[] {
   const map = buildLutIndex()
   return Array.from(map.entries())
-    .filter(([name, def]) => name === DEFAULT_DRAW || isDrawingDef(def))
+    .filter(([name, def]) => name === DEFAULT_DRAW || !!drawingDef(def))
     .map(([name]) => name)
     .sort()
 }
 
 export function lookupColorMap(name: string): ColorMap | null {
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   if (!def) return null
   return def as unknown as ColorMap
 }
@@ -660,13 +721,12 @@ export function lutrgba8(lutName?: string, invert = false): Uint8ClampedArray {
 }
 
 function buildLutRgba8(lutName?: string): Uint8ClampedArray {
-  const map = buildLutIndex()
   if (!lutName) {
     // unknown -> gray fallback
     return makeLut([0, 255], [0, 255], [0, 255], [0, 128], [0, 255])
   }
   const canonical = canonicalName(lutName)
-  const def = map.get(canonical)
+  const def = definition(canonical)
   if (!def) {
     if (canonical !== 'Gray') {
       log.warn(`Unknown colormap "${lutName}", using Gray fallback`)

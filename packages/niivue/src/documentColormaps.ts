@@ -125,3 +125,36 @@ export function upgradeColormaps(
   }
   if (Object.keys(colormaps).length > 0) doc.colormaps = colormaps
 }
+
+const COLORMAP_KEYS = [
+  'colormap',
+  'colormapNegative',
+  'nodeColormap',
+  'nodeColormapNegative',
+  'edgeColormap',
+  'edgeColormapNegative',
+] as const
+
+type ColormapNames = Partial<Record<(typeof COLORMAP_KEYS)[number], string>>
+
+/** Rename, in place, every colormap a volume or mesh (loaded or saved) names. */
+export function renameColormaps(
+  item: ColormapNames & {
+    layers?: ColormapNames[] | null
+    tractOptions?: ColormapNames | null
+    connectomeOptions?: ColormapNames | null
+  },
+  rename: (name: string) => string,
+): void {
+  for (const o of [
+    item,
+    item.tractOptions,
+    item.connectomeOptions,
+    // Untrusted: a malformed list costs its item, not the document.
+    ...(Array.isArray(item.layers) ? item.layers : []),
+  ])
+    for (const key of COLORMAP_KEYS) {
+      const name = o?.[key]
+      if (o && typeof name === 'string') o[key] = rename(name)
+    }
+}

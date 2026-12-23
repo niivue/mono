@@ -123,7 +123,7 @@ Status:
 | mesh.4D | No demo | | 4D GIfTI layer loads (2 frames); `setMeshLayerFrame4D` |
 | cifti.4D | Dropped | | CIfTI-2 not planned |
 | mesh.atlas | Partial | mesh.atlas | decimation and custom mesh shader dropped |
-| mesh.atlas.gii | Partial | mesh.atlas | `.annot` and GIfTI label layers load with labels; not shown |
+| mesh.atlas.gii | Partial | mesh.atlas | `.annot` shown; GIfTI label layers load with labels, not shown |
 | mesh.atlas.julich | Partial | mesh.atlas | |
 | mesh.atlas.mgh | Partial | mesh.atlas | |
 | mesh.atlas.onavg | Partial | mesh.atlas | |

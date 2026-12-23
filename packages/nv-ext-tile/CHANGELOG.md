@@ -1,3 +1,126 @@
+## 1.0.0-rc.230 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.229 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Fixes
+
+- **nv-ext-tile:** refuse a ZIP entry whose local header moves its data past the entry ([a76bc52ca](https://github.com/niivue/mono/commit/a76bc52ca))
+- **nv-ext-tile:** stop ZIP directory discovery when the last reader aborts ([a4557004c](https://github.com/niivue/mono/commit/a4557004c))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.228 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.227 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** read JPEG-XL OME-Zarr chunks in browsers that decode them ([a033bb2ff](https://github.com/niivue/mono/commit/a033bb2ff))
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.226 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** late NDPI and pooled Zarr reads check the signal before reporting hit ([c5ec6cef7](https://github.com/niivue/mono/commit/c5ec6cef7))
+- **nv-ext-tile:** a cancelled tile read that lands late does not mark its replacement hit ([314e298b9](https://github.com/niivue/mono/commit/314e298b9))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.225 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.224 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** abort the other OME-Zarr channel reads when one fails ([#1011](https://github.com/niivue/mono/issues/1011))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.223 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+
+## 1.0.0-rc.222 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.309
+
 ## 1.0.0-rc.221 (2026-12-19)
 
 ### Performance

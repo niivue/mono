@@ -85,6 +85,7 @@ const PROPS_RW = [
   ["isFlipped2DVertical", "is_flipped_2d_vertical"],
   ["isFrameHotKeyEnabled", "is_frame_hot_key_enabled"],
   ["isGraphVisible", "is_graph_visible"],
+  ["isKeyboardShortcutEnabled", "is_keyboard_shortcut_enabled"],
   ["isLegendToggleEnabled", "is_legend_toggle_enabled"],
   ["isLegendVisible", "is_legend_visible"],
   ["isMeasureUnitsVisible", "is_measure_units_visible"],

@@ -36,6 +36,7 @@ import {
 import * as zarr from '@niivue/zarrita-rs/inline'
 import { rangeReplyError, refuseReply, slideFetch } from '../rangeFetch'
 import { copyStrided } from './copyStrided'
+import { registerJpegxl } from './jpegxlCodec'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
@@ -52,6 +53,7 @@ import {
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
 } from './omeZarr'
+import { ZIP_URL, zipStore } from './zipStore'
 
 /** Zarr dtypes this loader can hand to the NIfTI assembler. */
 const ZARR_TO_NIFTI: Record<string, number> = {
@@ -216,6 +218,7 @@ async function openStoreRoot(
   group: zarr.Group<zarr.Readable>
   openArray: (path: string) => Promise<zarr.Array<zarr.DataType, zarr.Readable>>
 }> {
+  registerJpegxl()
   const root = zarr.root(store)
   let node: zarr.Group<zarr.Readable> | zarr.Array<zarr.DataType, zarr.Readable>
   let version: 2 | 3 = known ?? 3
@@ -411,6 +414,7 @@ const S3_HOST = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/
  * truncated 206 bodies to concurrent identical Range reads of a v3 shard;
  * whole-chunk reads (an unsharded store) and metadata keep the HTTP cache.
  * `anonymous` (no caller credentials) reads an S3 403 as a missing key.
+ * A `.ozx` or `.zip` URL is one archive holding the store ({@link zipStore}).
  */
 export function omeZarrFetchStore(
   url: string,
@@ -419,6 +423,7 @@ export function omeZarrFetchStore(
 ): zarr.AsyncReadable & {
   getRange: NonNullable<zarr.AsyncReadable['getRange']>
 } {
+  if (ZIP_URL.test(url)) return zipStore(url, fetchImpl)
   // zarrita needs an absolute URL; a page-relative one resolves against the page.
   const store = new zarr.FetchStore(
     new URL(url, globalThis.location?.href).href,
@@ -920,13 +925,15 @@ export async function omeZarrVolumesFrom(
   )
   let nextIndex = 0
   let failed = false
+  // One channel failing fails the load: stop the other channels' reads too.
+  const abort = new AbortController()
   const worker = async (): Promise<void> => {
     while (!failed && nextIndex < wanted.length) {
       const orderIndex = nextIndex++
       const channel = wanted[orderIndex] as number
       const img = frames
-        ? await frames.load(channel, timepoint)
-        : await readFrame(channel, timepoint)
+        ? await frames.load(channel, timepoint, abort.signal)
+        : await readFrame(channel, timepoint, abort.signal)
       const display = channelDisplay(
         source,
         channel,
@@ -966,6 +973,7 @@ export async function omeZarrVolumesFrom(
     Array.from({ length: concurrency }, () =>
       worker().catch((err) => {
         failed = true
+        abort.abort(err)
         throw err
       }),
     ),

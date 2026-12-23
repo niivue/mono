@@ -100,7 +100,9 @@ export const CORE_SCHEMAS = {
     colormap: z
       .string()
       .optional()
-      .describe('A NiiVue colormap name; gray otherwise.'),
+      .describe(
+        "A NiiVue colormap name; otherwise gray, or a label volume's own table.",
+      ),
     mni: z
       .boolean()
       .optional()
@@ -114,7 +116,7 @@ export const CORE_SCHEMAS = {
       .string()
       .min(1)
       .describe(
-        'Where the OME-Zarr store is: an http(s) address the page can fetch.',
+        'Where the OME-Zarr store is: an http(s) address the page can fetch; .ozx and .zip are zipped stores.',
       ),
     level: z
       .number()
@@ -405,7 +407,8 @@ export const CORE_SCHEMAS = {
       .optional()
       .describe(
         "The low end of the display window: the intensity drawn as the colormap's darkest colour. " +
-          "null takes the image's default. A new CT colormap fills a bound left out from its own window.",
+          "null takes the image's default. A new CT colormap fills a bound left out from its own window. " +
+          'On a 24-bit RGB volume the window sets transparency: clear at cal_min, opaque at cal_max.',
       ),
     cal_max: z
       .number()

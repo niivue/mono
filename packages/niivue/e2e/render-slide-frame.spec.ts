@@ -206,7 +206,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
             let frame = false
             const setPipeline = pass.setPipeline.bind(pass)
             pass.setPipeline = (p) => {
-              frame ||= p === renderer._pipeline || p === renderer._lutPipeline
+              frame ||= renderer._pipelines.includes(p)
               return setPipeline(p)
             }
             wrap(pass, 'draw', () => (frame ? 'draw' : 'other'))

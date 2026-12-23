@@ -625,6 +625,7 @@ function computeSignalGraphLayout(
   colorbarHeight: number,
   dpr: number,
   totalWidthOverride?: number,
+  tileHeight?: number,
 ): GraphLayout | null {
   const nPts = signalPointCount(data)
   if (nPts < 2) return null
@@ -637,6 +638,7 @@ function computeSignalGraphLayout(
     colorbarHeight,
     dpr,
     totalWidthOverride,
+    tileHeight,
   )
   if (!base) return null
   const [plotLeft, plotTop, plotWidth, plotHeight] = base.plotLTWH
@@ -709,6 +711,7 @@ export function computeGraphLayout(
       colorbarHeight,
       dpr,
       totalWidthOverride,
+      tileHeight,
     )
   }
   if (data.lines.length === 0 || data.lines[0].length < 2) return null

@@ -1,3 +1,113 @@
+## 1.0.0-rc.318 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.317 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+## 1.0.0-rc.314 (2026-12-21)
+
+### Features
+
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **nv-mcp:** load_volume sends no colormap unless asked ([1ec820eb5](https://github.com/niivue/mono/commit/1ec820eb5))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.313 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.312 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** distinct kidney cyst codes; document and expose label codes ([#1012](https://github.com/niivue/mono/issues/1012))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.310 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.309
+
 ## 1.0.0-rc.309 (2026-12-19)
 
 ### Updated Dependencies

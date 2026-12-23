@@ -272,13 +272,13 @@ export function visitPiecesInOrder(
   y0: number,
   x1: number,
   y1: number,
-  visit: (piece: NVSlidePlacedPiece) => void,
+  visit: (piece: NVSlidePlacedPiece, i: number) => void,
 ): void {
   ordered.length = 0
   visitPieces(index, x0, y0, x1, y1, (_p, i) => ordered.push(i))
   ordered.sort((a, b) => a - b)
   const { pieces } = index.placement
-  for (const i of ordered) visit(pieces[i] as NVSlidePlacedPiece)
+  for (const i of ordered) visit(pieces[i] as NVSlidePlacedPiece, i)
 }
 
 /** Pieces intersecting the placed-level rect (see visitPieces). */

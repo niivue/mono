@@ -31,7 +31,7 @@ await nv.loadVolumes([{ url: stack }])
 - World units are micrometres, or pixels (with a console warning) when the file states no pixel size. MRC keeps the file's origin. TIFF and DM images open with row 0 at the top.
 - `.mrc` is also used for image stacks. One that says so (space group 0) still opens as a volume, with a console warning; `readMrc(buffer, 'frames')` reads it as a series.
 - A DM file with several images opens the first and warns; `readDm(buffer, index)` reads the others.
-- Refused: complex, RGB and 4-bit images, spectra, MRC volume stacks, skewed cells and any axis over 32,767.
+- Refused: complex, RGB, multi-channel and 4-bit images, spectra, MRC volume stacks, skewed cells and any axis over 32,767.
 - `stackSlices` needs aligned, evenly spaced slices of one size and data type (and pixel size, where stated), and the spacing, which files seldom state in full. It refuses a gap in numbered names, and output above 1.9 GB (convert to OME-Zarr and stream it with [`@niivue/nv-ext-tile`](../nv-ext-tile)).
 - A file is decoded on the page's main thread, whole and in memory.
 

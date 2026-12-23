@@ -69,6 +69,22 @@ describe('collectLegendEntries', () => {
       ['x', 1, 6, false],
       ['y', 1, 7, true],
     ])
+    // With voxels, only the labels they hold are listed.
+    const withVoxels = {
+      ...vol,
+      img: new Int16Array([5, 7, 7]),
+      hdr: { scl_slope: 1, scl_inter: 0 },
+    } as unknown as NVImage
+    expect(collectLegendEntries([], [withVoxels]).map((e) => e.label)).toEqual([
+      'y',
+    ])
+    // PAQD: bytes 0/1 are IDs, 2/3 weights; an unweighted ID is absent.
+    const paqd = {
+      ...vol,
+      img: new Uint8Array([7, 6, 6, 0]),
+      hdr: { intent_code: 1002, datatypeCode: 2304 },
+    } as unknown as NVImage
+    expect(collectLegendEntries([], [paqd]).map((e) => e.label)).toEqual(['y'])
   })
 
   test('tagsMeshLayerEntriesForTheToggle', () => {

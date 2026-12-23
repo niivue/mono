@@ -300,6 +300,10 @@ export const SETTINGS: readonly Setting[] = [
     'Whether left and right arrows step through 4D frames.',
   ),
   bool(
+    'isKeyboardShortcutEnabled',
+    'Whether the A and C clip-plane keys and the H/J/K/L and Ctrl+U/D crosshair keys work.',
+  ),
+  bool(
     'isLegendToggleEnabled',
     'Whether clicking a legend colour box hides or shows that label.',
   ),
@@ -392,7 +396,7 @@ export const SETTINGS: readonly Setting[] = [
     max: 8,
   }),
   bool('graphNormalizeValues', 'Whether graph values are normalised.'),
-  setting('graphPosition', 'choice', 'Where the 4D graph appears.', {
+  setting('graphPosition', 'choice', 'Where the 4D or signal graph appears.', {
     values: ['right', 'multiplanar'],
   }),
   bool(

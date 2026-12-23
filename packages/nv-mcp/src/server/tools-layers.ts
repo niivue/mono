@@ -140,6 +140,15 @@ const NOTES = z
   )
   .describe('Notes drawn on the graph at points of the trace.')
 
+const LAYER_URL = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .describe(
+    'Where the layer is: an address the page can fetch. A single FreeSurfer .label with ' +
+      'values is a statistical map. A list of .label addresses binds them into one label ' +
+      'layer, like mris_label2annot: a vertex in several goes to the highest label value, ' +
+      'ties to the later label.',
+  )
+
 export const LAYER_SCHEMAS = {
   load_mesh: {
     ...TAB_ARG,
@@ -173,7 +182,7 @@ export const LAYER_SCHEMAS = {
     layers: z
       .array(
         z.object({
-          url: z.string().min(1),
+          url: LAYER_URL,
           name: z.string().optional(),
           ...LAYER_FIELDS,
         }),
@@ -252,10 +261,7 @@ export const LAYER_SCHEMAS = {
   add_mesh_layer: {
     ...TAB_ARG,
     mesh: MESH_ARG.optional(),
-    url: z
-      .string()
-      .min(1)
-      .describe('Where the layer is: an address the page can fetch.'),
+    url: LAYER_URL,
     name: z.string().optional(),
     ...LAYER_FIELDS,
   },
@@ -274,7 +280,7 @@ export const LAYER_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        "True (the default) removes the hidden labels' triangles, as hidden voxels vanish; false shows the mesh colour beneath them instead.",
+        "True (the default, but false for FreeSurfer .label label layers) removes the hidden labels' triangles, as hidden voxels vanish; false shows the mesh colour beneath them instead.",
       ),
     frame: z
       .number()

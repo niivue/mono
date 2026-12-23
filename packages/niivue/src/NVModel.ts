@@ -96,6 +96,9 @@ export default class NVModel {
   // --- Data ---
   meshes: NVMeshType[]
   volumes: NVImage[]
+  /** Volumes a document has yet to install; added ones avoid their ids. A
+   * stream is known by its `chunkSource`, and takes its own. */
+  reservedVolumes: Pick<NVImage, 'id' | 'chunkSource'>[] = []
   signals: NVSignal[]
   /** x-axis value of the signal graph cursor (null = no selection) */
   signalCursorX: number | null
@@ -1274,15 +1277,18 @@ export default class NVModel {
   /**
    * Derive `colormapLabel` from `colormap`: a label colormap compiles to the
    * volume's label LUT, a continuous one clears it. A NIFTI_INTENT_LABEL
-   * volume given no colormap gets the generated `Random` palette, so a
-   * segmentation shows as labels without further setup.
+   * volume given no colormap gets the `freesurfer` table when its intent name
+   * says so (the MGH reader sets it for FreeSurfer segmentations), otherwise
+   * the generated `Random` palette, so a segmentation shows as labels without
+   * further setup.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
     if (
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
     ) {
-      vol.colormap = 'Random'
+      vol.colormap =
+        vol.hdr.intent_name === 'freesurfer' ? 'freesurfer' : 'Random'
     }
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
       vol.globalMin,
@@ -1406,7 +1412,11 @@ export default class NVModel {
 
   /** Adds a volume from {@link prepareVolume}. */
   addPreparedVolume(prepared: NVImage): NVImage {
-    assignUniqueVolumeIds([prepared], this.volumes)
+    const { chunkSource } = prepared
+    const reserved = this.reservedVolumes.filter(
+      (r) => !chunkSource || r.chunkSource !== chunkSource,
+    )
+    assignUniqueVolumeIds([prepared], [...this.volumes, ...reserved])
     warnMixedUnits(this.volumes[0], [prepared])
     this.volumes.push(prepared)
     this._setupPivot3D()

@@ -74,7 +74,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Import classic-NiiVue (legacy) JSON `.nvd` | ✅ via converter | Offline converter (`bun run convert:legacy <in> <out.nvd\|.json>`, `documentLegacy.ts`): maps the classic `opts`/`sceneData`/`imageOptionsArray`/`meshesString` to our format, LINKING volumes/meshes by their URL (embedded base64 blobs are not decoded — the URLs must be reachable). Not a runtime loader; a one-shot translation to a new-format document. |
 | Sparse SETTINGS (omit defaults; fill on load) | ✅ (new) | v9: `serialize()` omits any setting equal to its default (all 8 config groups). On load a specified setting always wins; an omitted setting is filled per a **fill policy** — DEFAULT resets it to its built-in default (a document is a complete scene), `'current'` keeps the instance value. Save control: `nv.settingsSavePolicy` (`neverSave`/`alwaysSave`); load control: `nv.settingsFillPolicy` / `loadDocument(src, { fill })` (group or `'group.key'`). Crosshair persistence = `{ 'scene.crosshairPos': 'current' }`. `documentSettings.ts` (`sparsifyGroup`/`fillGroup`). A mono addition. |
 | Sparse / dataless document (link volumes and meshes by URL) | ✅ | `serializeDocument({ linkData: true })` (or `saveDocument(name, { linkData: true })`) emits a document that references each volume and mesh by `url` instead of embedding its bytes; one with no linkable URL (drag-drop, `blob:`/`data:`) still embeds so it always round-trips. `linkUrl` rewrites each linked URL (e.g. to a bundle id that `loadDocument`'s `resolveUrl` maps back) or returns `null` to embed. A linked mesh keeps its layer values and connectome options embedded; tracts always embed (scalars merged from separate TSF/TXT files at load are not recorded). Verified: a linked mni152 doc is ~1 KB vs ~11 MB embedded. |
-| Hydrate linked volumes on load | ✅ | `reconstructVolume`'s `else if (v.url)` branch fetches from the URL when embedded `data` is absent (pre-existing), so a linked document rehydrates on open — verified end-to-end with `linkData` saves. |
+| Hydrate linked volumes on load | ✅ | `prepareVolume`'s `else if (v.url)` branch fetches from the URL when embedded `data` is absent (pre-existing), so a linked document rehydrates on open — verified end-to-end with `linkData` saves. |
 
 ## 6. Volume Management
 
@@ -197,7 +197,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Clip plane color | ✅ | `clipPlaneColor` property |
 | Clip plane cutaway | ✅ | `isClipPlaneCutaway` property |
 | `setClipPlane` / `setClipPlanes` (up to 6) | ✅ | `setClipPlane`, `setClipPlanes`, `setClipPlaneDepthAziElev` |
-| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable) |
+| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable). The keys, and H/J/K/L and Ctrl+U/D, need `isKeyboardShortcutEnabled` (off by default; 0.x was on) |
 
 ## 14. Drawing & Segmentation
 
@@ -356,10 +356,10 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Voxel-based atlas labels | ✅ | A label `colormap` |
+| Voxel-based atlas labels | ✅ | A label `colormap`. FreeSurfer segmentations (aseg, aparc+aseg, wmparc, synthseg) default to the full `freesurfer` table with names; the legend lists labels present. Demo: `examples/freesurfer.clip.html` |
 | PAQD probabilistic atlas | ✅ | `volumePaqdUniforms` |
 | Allen mouse CCFv3 atlas (NRRD template + annotation) | ✅ | Example-level, not public API: `src/volume/ccf.ts` supplies the unstated micrometre unit and PIR axes, remaps sparse uint32 IDs to compact uint16 before display, and builds the ontology colormap (labels carry acronym, name, Allen ID). Demo `examples/allen.ccf.html`. Not the Vol-E JSON+PNG loader (section 31) |
-| Mesh-based atlases | ✅ | GIfTI, MZ3 and FreeSurfer `.annot` label tables load as layers (`colormapLabel`) |
+| Mesh-based atlases | ✅ | GIfTI, MZ3, FreeSurfer `.annot` and `.label` load as label layers (`colormapLabel`); a single `.label` with values loads as a statistical map |
 | `addLabel()` | ✅ | `@niivue/uikit`'s `UIKitPointLabelOverlay`: a text label with a leader line to a world-mm point on the render tile (`mmToRenderCanvas()` / `explodedMM()`). No labels in core |
 
 ## 28. Plugin System
@@ -450,7 +450,8 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | GIfTI overlay | ✅ |
 | CIfTI-2 | Not planned |
 | MZ3 overlay | ✅ |
-| FreeSurfer ANNOT | ✅ |
+| FreeSurfer ANNOT | ✅ Demo: `examples/mesh.atlas.html` |
+| FreeSurfer LABEL | ✅ New: not in 0.6. One label with values is a statistical map; without, a region. A `url` list binds labels into one label layer (`mris_label2annot`). Demo: `examples/mesh.atlas.html` |
 | Voxel volume (NIfTI, MGH, ...) sampled at vertices | ✅ when its voxels form a 3D grid, not one per vertex: each vertex takes the neighbouring voxel farthest from zero, as 0.6; every frame. Demo: `examples/mesh.layers.html` |
 
 ### Tractography
@@ -527,7 +528,7 @@ at `examples/mrsi.html`. Ports algorithms from fsleyes-plugin-mrs (BSD-3) — se
 |---------|--------|-------|
 | Complex MRSI volume load | ✅ | `isMrsiVolume`/`prepareMrsiVolume` in `volume/mrsi.ts`: complex spatial 4-D NIfTI **with NIfTI-MRS ecode-44 metadata** retains raw FID + spectral metadata (`NVImage.complexFID`/`mrsMeta`) and shows a derived total-signal map (GPU never sees the complex buffer). The MRS-metadata gate prevents non-MRS complex 4-D volumes from being rewritten. Geometry is clamped to the bytes present (truncation-safe). The derived scalar overlay does NOT set `isImaginary` (the readout treats it as a plain scalar) |
 | Shared complex/ecode-44 decode | ✅ | `signal/mrs.ts` (`isComplexDatatype`/`decodeComplexFID`/`mrsFromHeaderExtensions`) used by both signal (SVS) and volume (MRSI) paths |
-| Crosshair-voxel spectrum | ✅ | `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
+| Crosshair-voxel spectrum | ✅ | A plain MRSI load attaches it (#992); `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
 | NVD persistence of MRSI | ⚠ partial | `followsCrosshair` signals serialize, but the volume's `complexFID` is NOT written to NVD (only the derived scalar `img`). On reload the crosshair spectrum is unavailable (graph drops it, no fake line) until the MRSI volume is re-added. Persisting the 18 MiB complex buffer is deferred by design |
 | Sampled-voxel marker | ✅ | `MrsScene.enableVoxelSnap`: crosshair snaps to the MRSI voxel-grid centre (`context.mrs.voxelCenterMm`) within the slab, marking the coarse cell being read; free over the surrounding anatomy |
 | FSL-MRS spectral transforms | ✅ | `halveFirstPoint`, `apodize` (exp line-broadening), `phaseCorrection` (0/1-order); off by default so the `svs.html` baseline is unchanged; parity-tested vs fsleyes |
@@ -558,7 +559,7 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 | Per-brick ray step + opacity correction | ✅ | `rayStepTexVox` uniform + `1 − pow(1−a, stepRatio)`; coarse bricks step at their own density without rendering dimmer. Both backends (`render.wgsl` / `renderShader.ts`) |
 | Per-level LOD brightness/opacity compensation | ✅ | `lodGammaExponent` (colour, default `0.08` per level) folds into the display-gamma exponent per brick; `lodOpacityScale` (alpha, default `0` — measured worse on dense structure) scales the step-size opacity exponent. Both backends; colour also on 2D slice tiles, opacity is ray-march only. Neither applies in `VOLUME_RENDER_MODE.SLICES`, which takes one sample per plane whatever the level. `lodCompensation()` reports whether either applies, why not, and the exact per-level numbers |
 | Mixed-size back-to-front order | ✅ | `chunksBackToFront` BSP clean-plane recursive sort — exact compositing order for mixed brick sizes at any angle (`depthFunc ALWAYS` relies on it); a pairwise comparator left rare mis-ordered opaque bricks as stray bright blocks |
-| In-place plan swap (refocus) | ✅ | `swapChunkedVolumePlan` + residency `remap`: unchanged bricks keep their GPU textures; only changed bricks re-fetch. `swapPolicy: 'keepUntilCovered'` draws replaced bricks until their replacements are resident (3D render only; drawn without overlay/drawing/PAQD layers, like the coarse floor); see `notes/budget-plans.md` |
+| In-place plan swap (refocus) | ✅ | `swapChunkedVolumePlan` + residency `remap`: unchanged bricks keep their GPU textures; only changed bricks stream, from the decoded tier if it still holds them. `swapPolicy: 'keepUntilCovered'` draws replaced bricks until their replacements are resident (3D render only; drawn without overlay/drawing/PAQD layers, like the coarse floor); see `notes/budget-plans.md` |
 | Focus box / per-brick LOD boxes | ✅ | `nv.focusBox` (single AABB) and `nv.lodBoxes` (set, e.g. coloured per level) drawn on 3D render tiles, both backends |
 | Cross-LOD blending (geomorph) | ⛔ Deferred | Different-level boundaries show a one-level brightness/blockiness step; smooth fade between a brick's level and the next coarser is the real fix (needs a 2nd texture bound per brick, both shaders) |
 | Streamed channel-stack opacity | ✅ | #761. Per-channel `opacity` on a chunked channel stack, matching whole volumes (both backends) |

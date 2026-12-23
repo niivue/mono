@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test'
+import { ByteLru } from '@/byteLru'
 import { VolumeRenderer as GLRenderer } from '@/gl/render'
 import type { NVImage } from '@/NVTypes'
+import { chunkRegions } from '@/view/chunkStackFuse'
+import { chunkVolume } from '@/volume/chunking'
 import { chunkedDisplayKey, volumeSourceKey } from '@/volume/orientChunked'
 import { VolumeRenderer as GPURenderer } from '@/wgpu/render'
 
@@ -292,3 +295,50 @@ for (const [name, Renderer] of [
     expect(overlay.chunkPlan as unknown).toBe(ownPlan)
   })
 }
+
+test('a plan swap between a frame commit and its rebuild carries no old brick over', async () => {
+  const plan = chunkVolume([8, 8, 8], 8, [0, 0, 0])
+  const frame0 = async () => new Uint8Array(512)
+  const vol = { name: 'v', hdr: {}, chunkSource: frame0 } as unknown as NVImage
+  const decoded = new ByteLru<string, Uint8Array>(1024)
+  decoded.set(chunkRegions(plan)[0], new Uint8Array(512))
+  const kept: number[] = []
+  const entry = {
+    volume: vol,
+    plan,
+    uploader: { dispose() {} },
+    manager: {
+      budgetBytes: 1e6,
+      residentCount: 1,
+      getChunk: () => ({ hasGradient: true }),
+      remap: (m: Map<number, number>) => kept.push(m.size),
+    },
+    decoded,
+    displayKey: chunkedDisplayKey(vol, null),
+    sourceKey: volumeSourceKey(vol),
+    modulation: null,
+    predictor: { replan() {}, reset() {} },
+    requestedThisFrame: [],
+    speculative: new Set(),
+  }
+  const self = {
+    _needsGradient: () => true,
+    _newChunkUploader: () => ({ dispose() {} }),
+    _resetChunkBindings() {},
+    _onPlanSwapped() {},
+  }
+  const swap = () =>
+    method(GLRenderer, '_swapChunkedEntryPlan').call(
+      self,
+      {},
+      vol,
+      entry,
+      { ...plan },
+      false,
+    )
+  await swap()
+  expect([kept.at(-1), decoded.size]).toEqual([1, 1])
+  vol.chunkSource = async () => new Uint8Array(512).fill(100)
+  await swap()
+  expect([kept.at(-1), decoded.size]).toEqual([0, 0])
+})

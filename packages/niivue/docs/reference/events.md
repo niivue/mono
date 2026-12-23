@@ -167,7 +167,7 @@ Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in re
 | `index` | `number` | Index in the meshes array |
 
 #### `documentLoaded`
-Fired after `loadDocument()` completes. No detail payload — the loaded state is reflected in the model. By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
+Fired after `loadDocument()` completes. A load cancelled by a newer load resolves without firing it; if cancelled before the document replaces the scene, the old scene stays. No detail payload — the loaded state is reflected in the model. By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
 
 ```js
 nv.addEventListener('documentLoaded', () => {
@@ -216,7 +216,8 @@ nv.addEventListener('canvasResize', (e) => {
 
 #### `azimuthElevationChange`
 Fired when `azimuth` or `elevation` is set programmatically, or when the user
-rotates the 3D render view (mouse drag or the H/J/K/L keys).
+rotates the 3D render view (mouse drag, or the H/J/K/L keys with
+`isKeyboardShortcutEnabled`).
 
 | Field | Type | Description |
 |-------|------|-------------|

@@ -1,6 +1,6 @@
 // Pure helpers deciding how a document persists volume data: embed the bytes
 // (self-contained) or link by URL (the loader refetches on open). See
-// NVDocument.serialize (`SerializeOptions.linkData`) and reconstructVolume (the
+// NVDocument.serialize (`SerializeOptions.linkData`) and prepareVolume (the
 // `else if (v.url)` refetch branch).
 //
 // INVARIANT: linking assumes the URL's content is immutable and matches the

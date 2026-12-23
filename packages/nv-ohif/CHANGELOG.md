@@ -1,3 +1,84 @@
+## 1.0.0-rc.364 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+- Updated nv-ext-drawing to 1.0.0-rc.318
+- Updated nv-ext-tile to 1.0.0-rc.230
+
+## 1.0.0-rc.363 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.229
+
+## 1.0.0-rc.362 (2026-12-22)
+
+### Fixes
+
+- **nv-ohif:** stop an emptied pane broadcasting its crosshair ([95c3edf6f](https://github.com/niivue/mono/commit/95c3edf6f))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+- Updated nv-ext-drawing to 1.0.0-rc.317
+- Updated nv-ext-tile to 1.0.0-rc.228
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.361 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+- Updated nv-ext-drawing to 1.0.0-rc.316
+- Updated nv-ext-tile to 1.0.0-rc.227
+
+## 1.0.0-rc.360 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+- Updated nv-ext-drawing to 1.0.0-rc.315
+- Updated nv-ext-tile to 1.0.0-rc.226
+
+## 1.0.0-rc.359 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+- Updated nv-ext-drawing to 1.0.0-rc.314
+- Updated nv-ext-tile to 1.0.0-rc.225
+
+## 1.0.0-rc.358 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+- Updated nv-ext-drawing to 1.0.0-rc.313
+- Updated nv-ext-tile to 1.0.0-rc.224
+
+## 1.0.0-rc.357 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+- Updated nv-ext-drawing to 1.0.0-rc.312
+- Updated nv-ext-tile to 1.0.0-rc.223
+
+## 1.0.0-rc.356 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.309
+- Updated nv-ext-drawing to 1.0.0-rc.311
+- Updated nv-ext-tile to 1.0.0-rc.222
+
 ## 1.0.0-rc.355 (2026-12-19)
 
 ### Performance

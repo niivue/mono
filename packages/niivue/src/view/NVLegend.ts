@@ -1,7 +1,12 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { colormapLookup } from '@/mesh/connectome'
+import { isPaqd } from '@/NVConstants'
 import type { LUT, NVImage, NVMesh } from '@/NVTypes'
-import { meshLabelCentroid, volumeLabelCentroid } from './legendCentroids'
+import {
+  memoizer,
+  meshLabelCentroid,
+  volumeLabelCentroid,
+} from './legendCentroids'
 import type { BuildTextFn, GlyphBatch } from './NVFont'
 import { isMeshDrawn } from './NVMeshVisibility'
 import { estimateFontSize } from './NVUILayout'
@@ -199,6 +204,42 @@ function* opaqueLabels(
 }
 
 /**
+ * Which rows of a volume's label LUT occur in its voxels, so a large table
+ * (FreeSurfer's ~1800 labels) lists only the structures present. One scan per
+ * data version, memoized like the legend centroids; null without voxels.
+ */
+const presentMemo = memoizer<Uint8Array>()
+function presentLabels(volume: NVImage, lut: LUT): Uint8Array | null {
+  const img = volume.img
+  if (!img) return null
+  const { scl_slope, scl_inter } = volume.hdr
+  const deps = [lut, volume._dataVersion ?? 0, scl_slope, scl_inter]
+  return presentMemo(img, deps, () => {
+    const n = lut.lut.length / 4
+    const present = new Uint8Array(n)
+    const lutMin = lut.min ?? 0
+    if (isPaqd(volume.hdr)) {
+      // Bytes 0/1 are region IDs, 2/3 their weights (see volumeLabelCentroid).
+      const raw = new Uint8Array(img.buffer, img.byteOffset, img.byteLength)
+      for (let b = 0; b < raw.length; b += 4) {
+        for (let r = 0; r < 2; r++) {
+          const row = raw[b + r] - lutMin
+          if (raw[b + 2 + r] && row >= 0 && row < n) present[row] = 1
+        }
+      }
+    } else {
+      const slope = scl_slope || 1
+      const offset = (scl_inter || 0) - lutMin
+      for (let i = 0; i < img.length; i++) {
+        const row = Math.round(img[i] * slope + offset)
+        if (row >= 0 && row < n) present[row] = 1
+      }
+    }
+    return present
+  })
+}
+
+/**
  * Collect legend entries from meshes and volumes with label colormaps.
  * Returns a flat array of label names and their colors.
  */
@@ -212,12 +253,14 @@ export function collectLegendEntries(
   for (const [volumeIndex, volume] of volumes.entries()) {
     // Unset counts as visible: an NVImage built by hand may omit the flag.
     if (volume.isLegendVisible === false) continue
-    if (!volume.colormapLabel) continue
+    if (!volume.colormapLabel?.labels?.length) continue
 
     const lut = volume.colormapLabel
     const hidden = new Set(volume.hiddenLabels)
+    const present = presentLabels(volume, lut)
 
     for (const [i, label, color] of opaqueLabels(lut)) {
+      if (present && !present[i]) continue
       const labelValue = (lut.min ?? 0) + i
       entries.push({
         label,

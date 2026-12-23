@@ -166,71 +166,134 @@ export function labelMaterials(
   return { materials, isVisible }
 }
 
+/** The rows (x runs) of `src` that hold a label. */
+function labelRows(src: Uint8Array, nx: number): Uint8Array {
+  const rowHasData = new Uint8Array(src.length / nx)
+  const isAligned = ((src.byteOffset | nx) & 3) === 0
+  const words = isAligned
+    ? new Uint32Array(src.buffer, src.byteOffset, src.length >>> 2)
+    : src
+  const n = isAligned ? nx >>> 2 : nx
+  for (let r = 0; r < rowHasData.length; r++) {
+    const end = (r + 1) * n
+    let i = r * n
+    // Skip 8 empty words per branch in sparse drawings.
+    for (; i + 8 <= end; i += 8) {
+      const a = words[i] | words[i + 1] | words[i + 2] | words[i + 3]
+      const b = words[i + 4] | words[i + 5] | words[i + 6] | words[i + 7]
+      if (a | b) break
+    }
+    while (i < end && !words[i]) i++
+    if (i < end) rowHasData[r] = 1
+  }
+  return rowHasData
+}
+
 /**
  * Material id per voxel: a visible label spreads one voxel (6-neighbours)
  * into unlabeled or hidden neighbours, so a structure's surface comes from
  * the intensity ramp across its partial-volume voxels rather than stopping at
- * the categorical label boundary. Hidden labels left over become HIDDEN_LABEL.
+ * the categorical label boundary. Hidden labels left over become HIDDEN_LABEL;
+ * labels missing from `isKnown` count as unlabeled. `zRange` (inclusive) spans
+ * every slice with a non-zero id.
  */
 export function dilateLabels(
   src: Uint8Array,
   dims: readonly [number, number, number],
   isVisible: Uint8Array,
-): Uint8Array {
+  isKnown?: Uint8Array,
+  rows = labelRows(src, dims[0]),
+): { ids: Uint8Array; zRange: [number, number] } {
   const [nx, ny, nz] = dims
-  const sz = nx * ny
-  const out = new Uint8Array(src.length)
-  // First visible neighbour wins; each test skips the face the voxel is on.
-  const spread = (i: number, x: number, y: number, z: number): number => {
-    if (x < nx - 1 && isVisible[src[i + 1]]) return src[i + 1]
-    if (x > 0 && isVisible[src[i - 1]]) return src[i - 1]
-    if (y < ny - 1 && isVisible[src[i + nx]]) return src[i + nx]
-    if (y > 0 && isVisible[src[i - nx]]) return src[i - nx]
-    if (z < nz - 1 && isVisible[src[i + sz]]) return src[i + sz]
-    if (z > 0 && isVisible[src[i - sz]]) return src[i - sz]
-    return 0
-  }
-  for (let z = 0, i = 0; z < nz; z++) {
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++, i++) {
-        const l = src[i]
-        if (isVisible[l]) {
-          out[i] = l
-          continue
+  const ids = new Uint8Array(src.length)
+  // What a label writes to its neighbours, and to its own voxel if not visible.
+  const vis = isVisible.map((v, k) => (v ? k : 0))
+  const cut = isVisible.map((_, k) =>
+    k && (!isKnown || isKnown[k]) ? HIDDEN_LABEL : 0,
+  )
+  for (let z = 0, r = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++, r++) {
+      // At a volume face the offset is 0: the voxel itself, known not visible.
+      const nextRow = y < ny - 1 ? 1 : 0
+      const prevRow = y > 0 ? 1 : 0
+      const upRow = z < nz - 1 ? ny : 0
+      const downRow = z > 0 ? ny : 0
+      if (
+        !(
+          rows[r] |
+          rows[r + nextRow] |
+          rows[r - prevRow] |
+          rows[r + upRow] |
+          rows[r - downRow]
+        )
+      )
+        continue
+      const next = nextRow * nx
+      const prev = prevRow * nx
+      const up = upRow * nx
+      const down = downRow * nx
+      const end = (r + 1) * nx
+      let left = 0
+      let l = src[r * nx]
+      for (let i = r * nx; i < end; i++) {
+        const right = i + 1 < end ? src[i + 1] : 0
+        if (vis[l]) ids[i] = l
+        else {
+          const n = src[i + next]
+          const p = src[i - prev]
+          const u = src[i + up]
+          const d = src[i - down]
+          // First visible neighbour wins.
+          if (l | right | left | n | p | u | d)
+            ids[i] =
+              vis[right] ||
+              vis[left] ||
+              vis[n] ||
+              vis[p] ||
+              vis[u] ||
+              vis[d] ||
+              cut[l]
         }
-        out[i] = spread(i, x, y, z) || (l === 0 ? 0 : HIDDEN_LABEL)
+        left = l
+        l = right
       }
     }
   }
-  return out
+  const zMin = Math.floor(rows.indexOf(1) / ny) - 1
+  const zMax = Math.floor(rows.lastIndexOf(1) / ny) + 1
+  return { ids, zRange: [Math.max(0, zMin), Math.min(nz - 1, zMax)] }
 }
 
 /**
- * A drawing's label ids. Its bitmap is already in RAS order, whatever its
- * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
- * as hidden labels they would cut holes in the anatomy. `ids` is null for an
- * empty drawing; `anyVisible` is set when a visible label has a voxel.
+ * What a drawing holds. Its bitmap is already in RAS order, whatever its
+ * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), are not `isKnown`:
+ * as hidden labels they would cut holes in the anatomy.
  */
-function drawingLabelIds(
+function scanDrawing(
   bitmap: Uint8Array,
+  nx: number,
   table: ColorMap,
   isVisible: Uint8Array,
-): { ids: Uint8Array | null; anyVisible: number } {
-  const remap = new Uint8Array(256)
+) {
+  const rows = labelRows(bitmap, nx)
+  const seen = new Uint8Array(256)
+  for (let r = 0; r < rows.length; r++) {
+    if (!rows[r]) continue
+    const end = (r + 1) * nx
+    for (let i = r * nx; i < end; i++) seen[bitmap[i]] = 1
+  }
+  const isKnown = new Uint8Array(256)
   for (let i = 0; i < table.R.length; i++) {
     const k = table.I?.[i] ?? i
-    if (k > 0 && k < HIDDEN_LABEL) remap[k] = k
+    if (k > 0 && k < HIDDEN_LABEL) isKnown[k] = 1
   }
-  const ids = new Uint8Array(bitmap.length)
-  let anyVisible = 0
-  let anyLabel = 0
-  for (let i = 0; i < bitmap.length; i++) {
-    const id = remap[bitmap[i]]
-    ids[i] = id
-    anyVisible |= isVisible[id]
-    anyLabel |= id
+  return {
+    rows,
+    isKnown,
+    anyLabel: seen.some((s, k) => s && isKnown[k]),
+    anyVisible: seen.some((s, k) => s && isVisible[k]),
+    has255: seen[HIDDEN_LABEL] === 1,
   }
-  return { ids: anyLabel ? ids : null, anyVisible }
 }
 
 /**
@@ -805,6 +868,8 @@ type CinematicIntensity = {
 type CinematicLabels = {
   /** Null when labels are off: bind a 1x1x1 zero texture. */
   ids: Uint8Array | null
+  /** Inclusive Z-slice span containing any non-zero voxels in `ids`; unset without. */
+  zRange?: [number, number]
   materials: Float32Array
   /** (labels on, unlabeled tissue scale, label colour blend, 0). */
   info: [number, number, number, number]
@@ -1035,18 +1100,19 @@ export class CinematicCpuCache {
             )
           : null
       let ids: Uint8Array | null = null
+      let scan: ReturnType<typeof scanDrawing> | undefined
       if (table && layerCmap && drawn) {
         const bitmap = getDrawingBitmap(drawn.vol)
-        const drawnIds = drawingLabelIds(bitmap, layerCmap, table.isVisible)
-        if (bitmap.includes(HIDDEN_LABEL)) {
+        scan = scanDrawing(bitmap, vol.dimsRAS[1], layerCmap, table.isVisible)
+        if (scan.has255) {
           this.labelProblem =
             'drawing label 255 is not drawn (cinematic draws 1-254)'
         }
         // In mode 'only' a drawing of hidden labels alone would blank the
         // anatomy. Not drawing it at all outranks the 255 warning.
-        if (drawnIds.anyVisible || options.labelMode !== 'only') {
-          ids = drawnIds.ids
-        } else if (drawnIds.ids) {
+        if (scan.anyVisible || options.labelMode !== 'only') {
+          if (scan.anyLabel) ids = bitmap
+        } else if (scan.anyLabel) {
           this.labelProblem =
             "the drawing is not drawn: label mode 'only' with all its labels hidden"
         }
@@ -1057,7 +1123,13 @@ export class CinematicCpuCache {
       if (ids && table && this._geometry) {
         const { materials, isVisible } = table
         out.labels = {
-          ids: dilateLabels(ids, this._geometry.dims, isVisible),
+          ...dilateLabels(
+            ids,
+            this._geometry.dims,
+            isVisible,
+            scan?.isKnown,
+            scan?.rows,
+          ),
           materials,
           info: [1, unlabeledScale, this._labelBlend, 0],
         }

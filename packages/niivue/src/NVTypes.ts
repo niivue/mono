@@ -274,6 +274,16 @@ export type NVImage = {
   chunkPlan?: ChunkPlan
   /** Optional source-backed chunk loader for volumes whose full voxel array is not resident in browser memory. */
   chunkSource?: VolumeChunkSource
+  /** @internal Shared by a streamed volume, its copies and its automatic floor. */
+  floorOwner?: object
+  /** @internal Until the promise it returns settles, queued bricks are not read. */
+  chunkHold?: () => Promise<unknown> | null
+  /** @internal Told of a brick drawn again from bytes `loader` decoded, without a `chunkSource` read. */
+  chunkReused?: (
+    region: string,
+    bytes: Uint8Array,
+    loader: VolumeChunkSource,
+  ) => void
   /** Optional draw-time spacing for chunked 3D rendering. Sampling remains in original voxel coordinates. */
   chunkExplode?: VolumeChunkExplode
   /**
@@ -511,13 +521,14 @@ export type NVMeshLayer = {
   /**
    * Remove the triangles of `hiddenLabels`, as hidden voxels vanish; false
    * shows the mesh colour beneath instead. A triangle takes the label most of
-   * its vertices share (its first vertex's when all differ). Default: true.
+   * its vertices share (its first vertex's when all differ). Default: true
+   * (false for FreeSurfer `.label` label layers).
    */
   isHiddenLabelCulled?: boolean
   /** Outline width (0 = filled, >0 = outline only) */
   outlineWidth: number
-  /** Source URL or filename */
-  url?: string
+  /** Source URL or filename; a list for FreeSurfer labels bound into one layer */
+  url?: string | string[]
   /** Display name */
   name?: string
 }
@@ -1295,6 +1306,8 @@ export type InteractionConfig = {
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).
   isViewModeHotKeyEnabled: boolean
   isFrameHotKeyEnabled: boolean
+  // A, C, H/J/K/L and Ctrl+U/D (0.6 had them always on; opt-in here, #992).
+  isKeyboardShortcutEnabled: boolean
   // See NiiVue.isLegendToggleEnabled.
   isLegendToggleEnabled: boolean
   // Opt-in: when the 2D views are zoomed in (pan2Dxyzmm[3] > 1) and the
@@ -1561,7 +1574,7 @@ export type NiiVueOptions = {
   rulerLabelStyle?: RulerLabelStyle
   rulerFontSize?: number
   rulerUnits?: RulerUnits
-  /** Place the 4D graph on the right (default) or in the multiplanar render tile. */
+  /** Place the 4D or signal graph on the right (default) or in the multiplanar render tile. */
   graphPosition?: 'right' | 'multiplanar'
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean
@@ -1638,6 +1651,8 @@ export type NiiVueOptions = {
   isViewModeHotKeyEnabled?: boolean
   /** Step through 4D frames with the left and right arrows. Default false. */
   isFrameHotKeyEnabled?: boolean
+  /** Clip-plane (A, C) and crosshair or rotation (H/J/K/L, Ctrl+U/D) keys. Default false. */
+  isKeyboardShortcutEnabled?: boolean
   isPanFollowingCrosshair?: boolean
   /** Windowing drag gain. See InteractionConfig.windowingStep. */
   windowingStep?: [number, number]
@@ -1814,8 +1829,9 @@ export type ImageFromUrlOptions = {
   /**
    * Colormap name. A continuous colormap maps calMin..calMax onto a ramp; a
    * label colormap (one with a `labels` array) colours each integer ID and
-   * ignores the display window. Default 'Gray', or the generated 'Random'
-   * label palette for a NIFTI_INTENT_LABEL volume.
+   * ignores the display window. Default 'Gray', or for a NIFTI_INTENT_LABEL
+   * volume 'freesurfer' (a FreeSurfer segmentation) or the generated 'Random'
+   * label palette.
    */
   colormap?: string
   /** Colormap for negative intensities */
@@ -1886,8 +1902,11 @@ export type ImageFromUrlOptions = {
  * Options for loading a scalar overlay layer onto a mesh.
  */
 export type MeshLayerFromUrlOptions = {
-  /** URL or File pointing to the layer data */
-  url: string | File
+  /**
+   * URL or File pointing to the layer data. A list is FreeSurfer `.label`
+   * files bound into one label layer, like `mris_label2annot`.
+   */
+  url: string | File | (string | File)[]
   /** Display name for this layer */
   name?: string
   /** Colormap name (default: 'warm') */
@@ -1916,7 +1935,7 @@ export type MeshLayerFromUrlOptions = {
   isAdditiveBlend?: boolean
   /** Outline width */
   outlineWidth?: number
-  /** Remove hidden labels' triangles (see {@link NVMeshLayer.isHiddenLabelCulled}). Default: true. */
+  /** Remove hidden labels' triangles (see {@link NVMeshLayer.isHiddenLabelCulled}). Default: true (false for `.label`). */
   isHiddenLabelCulled?: boolean
 }
 

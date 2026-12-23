@@ -182,11 +182,23 @@ export abstract class VolumeRendererBase<
   silhouette = VOLUME_DEFAULTS.silhouette
   gradientAmount = 0
 
-  coarseFloorTexture: TTex | null = null
+  private _floorTexture: TTex | null = null
+  private _isFloorHidden = false
   coarseFloorDims: [number, number, number] | null = null
   coarseFloorGradientTexture: TTex | null = null
   protected _coarseFloorKey: string | null = null
   private _coarseFloorVolume: NVImage | null = null
+
+  get coarseFloorTexture(): TTex | null {
+    return this._isFloorHidden ? null : this._floorTexture
+  }
+
+  /** Each frame: an automatic floor shows only under its own volume. */
+  syncFloorOwner(base: NVImage | undefined): void {
+    const owner = this._coarseFloorVolume?.floorOwner
+    this._isFloorHidden = !!owner && base?.floorOwner !== owner
+  }
+
   protected _floorGen = 0
 
   protected _singleGradDims: Vec3f | null = null
@@ -360,21 +372,16 @@ export abstract class VolumeRendererBase<
     const cacheKey = volumeCacheKey(vol)
 
     if (forcedPlan || oversized) {
-      // A non-cached single volume owns its gradient; the chunked aliases replace it.
-      if (
-        !this._activeChunked &&
-        this.volumeGradientTexture &&
-        !this._isCurrentVolumeCacheOwned()
-      ) {
-        this._deleteTexture(ctx, this.volumeGradientTexture)
-        this.volumeGradientTexture = null
-      }
+      this._releaseSingleGradient(ctx)
       const chunkedEntry = await this._ensureChunkedVolumeEntry(
         ctx,
         vol,
         this._chunkResidencyBytes,
         buildModulationParams(vol, vol, allVolumes),
       )
+      // An overlapping single-volume update (or a matcap rebuild) may have
+      // built one during the upload.
+      this._releaseSingleGradient(ctx)
       this._activeChunked = chunkedEntry
       this._cubicVolumeSafe = !vol.colormapLabel
       this._activeDims = [rasDims[0], rasDims[1], rasDims[2]]
@@ -487,6 +494,18 @@ export abstract class VolumeRendererBase<
     await this._ensureMatcap(ctx, matcap)
   }
 
+  /** A non-cached single volume owns its gradient; the chunked aliases replace it. */
+  private _releaseSingleGradient(ctx: TCtx): void {
+    if (
+      !this._activeChunked &&
+      this.volumeGradientTexture &&
+      !this._isCurrentVolumeCacheOwned()
+    ) {
+      this._deleteTexture(ctx, this.volumeGradientTexture)
+      this.volumeGradientTexture = null
+    }
+  }
+
   protected async _ensureChunkedVolumeEntry(
     ctx: TCtx,
     vol: NVImage,
@@ -569,13 +588,19 @@ export abstract class VolumeRendererBase<
         existing.uploader.dispose()
         existing.uploader = newUploader
         existing.speculative.clear()
+        const drawn = this._drawnChunk(existing)
         existing.manager.remap(new Map(), existing.plan.chunks.length)
         this._resetChunkBindings(existing)
-        const chunk0 = await existing.uploader.uploadChunk(0)
-        if (!chunk0.hasGradient) existing.uploadedUnlit = true
-        existing.manager.admit(0, chunk0)
+        if (drawn >= 0) await this._uploadNow(existing, drawn)
       }
       return existing
+    }
+    // A new streamed volume must not hold up the scene for its first read: the
+    // pump brings it. One already drawn does wait, or it would blink.
+    let first = vol.chunkSource ? -1 : 0
+    if (existing?.kind === 'chunked') {
+      const drawn = this._drawnChunk(existing)
+      first = existing.plan === plan ? drawn : Math.min(drawn, 0)
     }
     if (existing) this._evictTexEntry(ctx, cacheKey, existing)
     // Split only to allocate it: hold every brick, as one texture would,
@@ -585,7 +610,7 @@ export abstract class VolumeRendererBase<
       const { rgbaBytes, gradientBytes } = estimateChunkedBytes(plan, bpv)
       minBudgetBytes = rgbaBytes + gradientBytes
     }
-    const decoded = new ByteLru<number, Uint8Array>(
+    const decoded = new ByteLru<string, Uint8Array>(
       decodedTierBudgetBytes(budgetBytes, bpv),
     )
     const uploader = await this._newChunkUploader(
@@ -629,9 +654,7 @@ export abstract class VolumeRendererBase<
         onAdmit: onResidencyChange,
       },
     )
-    const chunk0 = await entry.uploader.uploadChunk(0)
-    if (!chunk0.hasGradient) entry.uploadedUnlit = true
-    entry.manager.admit(0, chunk0)
+    if (first >= 0) await this._uploadNow(entry, first)
     if (cacheKey) this._texCache.set(cacheKey, entry)
     // A refocus during the first upload could not swap the uncached entry.
     if (!basePlan && vol.chunkPlan && vol.chunkPlan !== plan)
@@ -1082,11 +1105,10 @@ export abstract class VolumeRendererBase<
     const gen = ++this._floorGen
     this._onFloorCleared()
     if (!coarseVol) {
-      if (this.coarseFloorTexture)
-        this._deleteTexture(ctx, this.coarseFloorTexture)
+      if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
       if (this.coarseFloorGradientTexture)
         this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-      this.coarseFloorTexture = null
+      this._floorTexture = null
       this.coarseFloorGradientTexture = null
       this.coarseFloorDims = null
       this._coarseFloorKey = null
@@ -1098,7 +1120,7 @@ export abstract class VolumeRendererBase<
       coarseVol,
     )
     const key = coarseFloorKey(coarseVol, mtx)
-    if (key === this._coarseFloorKey && this.coarseFloorTexture) {
+    if (key === this._coarseFloorKey && this._floorTexture) {
       this._coarseFloorVolume = coarseVol
       return
     }
@@ -1118,11 +1140,10 @@ export abstract class VolumeRendererBase<
       this._deleteTexture(ctx, grad)
       return
     }
-    if (this.coarseFloorTexture)
-      this._deleteTexture(ctx, this.coarseFloorTexture)
+    if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
     if (this.coarseFloorGradientTexture)
       this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-    this.coarseFloorTexture = tex
+    this._floorTexture = tex
     this.coarseFloorGradientTexture = grad
     this.coarseFloorDims = dims
     this._coarseFloorKey = key
@@ -1437,6 +1458,9 @@ export abstract class VolumeRendererBase<
       this.matcapTexture = null
       this._matcapUrl = null
     }
+    // A cache entry owns the gradient it aliases and frees it below.
+    if (this._activeChunked || this._isCurrentVolumeCacheOwned())
+      this.volumeGradientTexture = null
     for (const entry of this._texCache.values()) {
       this._destroyTexEntry(ctx, entry)
     }
@@ -1450,11 +1474,10 @@ export abstract class VolumeRendererBase<
       this.volumeGradientTexture = null
     }
     this.clearVolume(ctx)
-    if (this.coarseFloorTexture)
-      this._deleteTexture(ctx, this.coarseFloorTexture)
+    if (this._floorTexture) this._deleteTexture(ctx, this._floorTexture)
     if (this.coarseFloorGradientTexture)
       this._deleteTexture(ctx, this.coarseFloorGradientTexture)
-    this.coarseFloorTexture = null
+    this._floorTexture = null
     this.coarseFloorGradientTexture = null
     this.coarseFloorDims = null
     this._coarseFloorVolume = null

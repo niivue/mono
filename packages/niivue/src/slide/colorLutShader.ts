@@ -64,22 +64,46 @@ fn applyRgbWindow(c: vec3f) -> vec3f {
 fn applyRgbWindow(c: vec3f) -> vec3f { return c; }
 `
 
-/** GLSL `vec3 blendLabel(vec3 rgb, vec2 texel, ivec2 size)`: mixes nearest fused labels (0 none, 1 max, 2 saturating sum). */
-export const labelBlendGlsl = `
+/** The `fused` mode of {@link fusedColorGlsl} for a tile texture. */
+export const fusedMode = (
+  tile: { labels?: unknown; fused?: unknown } | null | undefined,
+  additive: boolean,
+): number =>
+  tile?.labels ? (additive ? 3 : 2) : tile?.fused === undefined ? 0 : 1
+
+/**
+ * GLSL `vec4 fusedColor(vec4 c, vec2 texel, ivec2 size)`: a filtered tile sample
+ * as straight alpha. `fused`: 0 a bitmap (as is), 1 a fused tile, 2 and 3 with
+ * nearest label texels by max or saturating sum. A missing (NaN) texel is
+ * transparent black, so filtering beside one darkens the colour by its alpha:
+ * divide that out. A label over a missing pixel stays opaque.
+ */
+export const fusedColorGlsl = `
 uniform sampler2D labelTexture;
-uniform int labelBlend;
-vec3 blendLabel(vec3 rgb, vec2 texel, ivec2 size) {
-  if (labelBlend == 0) return rgb;
-  vec3 l = texelFetch(labelTexture, clamp(ivec2(texel), ivec2(1), size - 2), 0).rgb;
-  return labelBlend == 2 ? min(rgb + l, 1.0) : max(rgb, l);
+uniform int fused;
+vec4 fusedColor(vec4 c, vec2 texel, ivec2 size) {
+  if (fused == 0) return c;
+  if (c.a > 0.0) c.rgb /= c.a;
+  if (fused > 1) {
+    vec3 l = texelFetch(labelTexture, clamp(ivec2(texel), ivec2(1), size - 2), 0).rgb;
+    if (l != vec3(0.0)) return vec4(fused == 3 ? min(c.rgb + l, 1.0) : max(c.rgb, l), 1.0);
+  }
+  return c;
 }
 `
 
-/** WGSL `blendLabel(rgb, texel, size, mode)`: mixes nearest fused labels (0 none, 1 max, 2 saturating sum). */
-export const labelBlendWgsl = `
-fn blendLabel(rgb: vec3f, texel: vec2f, size: vec2i, mode: u32) -> vec3f {
-  if (mode == 0u) { return rgb; }
-  let l = textureLoad(labelTex, clamp(vec2i(texel), vec2i(1), size - 2), 0).rgb;
-  return select(max(rgb, l), min(rgb + l, vec3f(1.0)), mode == 2u);
+/** WGSL `fusedColor(c, texel, size, fused)`, as {@link fusedColorGlsl}. */
+export const fusedColorWgsl = `
+fn fusedColor(sampled: vec4f, texel: vec2f, size: vec2i, fused: u32) -> vec4f {
+  if (fused == 0u) { return sampled; }
+  var c = sampled;
+  if (c.a > 0.0) { c = vec4f(c.rgb / c.a, c.a); }
+  if (fused > 1u) {
+    let l = textureLoad(labelTex, clamp(vec2i(texel), vec2i(1), size - 2), 0).rgb;
+    if (any(l != vec3f(0.0))) {
+      return vec4f(select(max(c.rgb, l), min(c.rgb + l, vec3f(1.0)), fused == 3u), 1.0);
+    }
+  }
+  return c;
 }
 `

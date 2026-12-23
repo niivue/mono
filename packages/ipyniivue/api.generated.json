@@ -602,7 +602,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": "The 4D graph uses the right edge or replaces the multiplanar render tile."
+      "doc": "The 4D or signal graph uses the right edge or replaces the multiplanar render tile."
     },
     {
       "jsName": "graphShowVolumeTimecourse",
@@ -768,6 +768,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "isKeyboardShortcutEnabled",
+      "pyName": "is_keyboard_shortcut_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)\nwhile hovering the viewer. Off by default so a host can own those keys."
     },
     {
       "jsName": "isLegendToggleEnabled",
@@ -2161,7 +2172,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Add a volume. A volume load, document or destroy called after this, and\nfinished first, drops it.",
+      "doc": "Add a volume. A volume load, document or destroy called while this is\nstill loading drops it.",
       "returnsDoc": null
     },
     {
@@ -3073,7 +3084,7 @@
         }
       ],
       "returns": "Promise<NVChunkedVolume>",
-      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one first. Because the outgoing volume is still\nthe base while this runs, a reload should call\n{@link NVChunkedVolume.applyCoarseFloor} once it has removed it.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet\nresident show coarse detail instead of the scene background.\n\nA load, document, removal or destroy that drops the volume before init\ncompletes resolves this with a disposed handle.",
+      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one, before or after.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so\nregions whose bricks are not yet resident show coarse detail instead of\nthe scene background. A floor the caller set stays until the caller clears it.\n\nA load, document, removal or destroy that drops the volume before init\ncompletes resolves this with a disposed handle.",
       "returnsDoc": null
     },
     {
@@ -3113,7 +3124,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\nA\nnewer `loadDocument` supersedes this one: its pending source opens are\naborted and anything they would add is dropped.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
+      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\n\nEmbedded and linked volumes and meshes load before the document replaces\nthe scene. A replacing load (document, volume, mesh or image) started\nbefore then cancels it and leaves the scene as it was; afterwards a document\nor volume load cancels only what is still to come (streamed volumes,\ndrawing, slide plane). A cancelled document emits no `documentLoaded`.\nVolumes, meshes and signals added meanwhile join the document; a slide\nplane set meanwhile wins over the document's.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
       "returnsDoc": null
     },
     {
@@ -3130,7 +3141,7 @@
         }
       ],
       "returns": "Promise<boolean>",
-      "doc": "Open a uint8 label image as the drawing over the background (volume 0).\nA label image on another grid (dims, axis order, flips or origin) loads\nwhen every voxel centre lands on a background voxel centre, within\n0.05 voxel at every voxel; background voxels outside it are 0.\nA rotation, rescale or shift that moves any centre further is refused\n(no resampling); a slighter one loads as if exact.\nA drawing whose header has no spatial transform (qform and sform codes 0)\nis placed by index, so it must match the background's dims.\nResolves false on failure, or when a later `loadDrawing`,\n`createEmptyDrawing` or `closeDrawing` lands while this one is loading.",
+      "doc": "Open a uint8 label image as the drawing over the background (volume 0).\nA label image on another grid (dims, axis order, flips or origin) loads\nwhen every voxel centre lands on a background voxel centre, within\n0.05 voxel at every voxel; background voxels outside it are 0.\nA rotation, rescale or shift that moves any centre further is refused\n(no resampling); a slighter one loads as if exact.\nA drawing whose header has no spatial transform (qform and sform codes 0)\nis placed by index, so it must match the background's dims.\nResolves false on failure, or when a later `loadDrawing`,\n`createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands\nwhile this one is loading.",
       "returnsDoc": null
     },
     {

@@ -200,7 +200,7 @@ overlapping traces are translucent so intersections are visible."""
 1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."""
     graph_normalize_values = traitlets.Bool(None, allow_none=True).tag(sync=True)
     graph_position = traitlets.Enum(["right", "multiplanar"], None, allow_none=True).tag(sync=True)
-    """The 4D graph uses the right edge or replaces the multiplanar render tile."""
+    """The 4D or signal graph uses the right edge or replaces the multiplanar render tile."""
     graph_show_volume_timecourse = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Volume+physio association graph: whether the crosshair BOLD/volume
 time-course is shown as a series (default true). Set false to plot only the
@@ -232,6 +232,9 @@ the view from behind the slice, so meshes show their far side."""
     is_frame_hot_key_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Step 4D frames with the left and right arrows while hovering the viewer."""
     is_graph_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    is_keyboard_shortcut_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)
+while hovering the viewer. Off by default so a host can own those keys."""
     is_legend_toggle_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: clicking a legend entry's colour box hides or shows that label
 (the volume's or mesh layer's `hiddenLabels`); clicking its name still
@@ -686,8 +689,8 @@ and its volumes alive."""
     def add_volume(self, volume: Any) -> None:
         """Add a volume.
 
-        A volume load, document or destroy called after this, and
-        finished first, drops it.
+        A volume load, document or destroy called while this is
+        still loading drops it.
 
         Parameters
         ----------
@@ -1386,14 +1389,13 @@ and its volumes alive."""
 
         ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
         swapped for the current volumes. To reload/replace a streamed volume, the
-        caller removes the previous one first. Because the outgoing volume is still
-        the base while this runs, a reload should call
-        {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+        caller removes the previous one, before or after.
 
         Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
         also installed as the base coarse floor (see
-        {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-        resident show coarse detail instead of the scene background.
+        {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+        regions whose bricks are not yet resident show coarse detail instead of
+        the scene background. A floor the caller set stays until the caller clears it.
 
         A load, document, removal or destroy that drops the volume before init
         completes resolves this with a disposed handle.
@@ -1437,9 +1439,14 @@ and its volumes alive."""
         and a streamed volume is skipped with a warning. A slide with a saved
         source and no hosted manifest is skipped when the resolver yields no
         source, and rebuilt from its embedded manifest when there is no resolver.
-        A
-        newer `loadDocument` supersedes this one: its pending source opens are
-        aborted and anything they would add is dropped.
+
+        Embedded and linked volumes and meshes load before the document replaces
+        the scene. A replacing load (document, volume, mesh or image) started
+        before then cancels it and leaves the scene as it was; afterwards a document
+        or volume load cancels only what is still to come (streamed volumes,
+        drawing, slide plane). A cancelled document emits no `documentLoaded`.
+        Volumes, meshes and signals added meanwhile join the document; a slide
+        plane set meanwhile wins over the document's.
         Restored slides are viewer-owned: clearing or replacing the plane, or
         destroying the viewer, disposes them. Reopen the document to reuse them.
 
@@ -1461,7 +1468,8 @@ and its volumes alive."""
         A drawing whose header has no spatial transform (qform and sform codes 0)
         is placed by index, so it must match the background's dims.
         Resolves false on failure, or when a later `loadDrawing`,
-        `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+        `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+        while this one is loading.
 
         Parameters
         ----------

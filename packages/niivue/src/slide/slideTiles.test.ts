@@ -7,10 +7,10 @@ import type {
 } from './NVSlide'
 import { NVSlide } from './NVSlide'
 import { DEFAULT_RAW_POOL_BYTES, SlideBudgetRegistration } from './slideFuse'
-import { cornerQuad } from './slidePlane'
+import type { SlidePlaneTile } from './slidePlane'
 import {
-  cropUv,
   frameTextureBudget,
+  planeQuad,
   planTextures,
   SlideFramePlan,
   writeRectNdc,
@@ -260,25 +260,23 @@ describe('writeTileUv', () => {
   })
 })
 
-describe('cropUv', () => {
+describe('planeQuad', () => {
   test('a 1.5 px overlap split at its midpoint crops 0.75 px: a fractional UV', () => {
-    const size = { width: 16, height: 16 }
-    const [u0, v0, u1, v1] = cropUv(size, { x: 0, y: 0, w: 16 - 0.75, h: 16 })
-    expect([u0, v0, v1]).toEqual([0, 0, 1])
-    expect(u1).toBe(15.25 / 16)
+    const corners: SlidePlaneTile['corners'] = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [1, 1, 0],
+    ]
+    const src = { x: 0, y: 0, w: 16 - 0.75, h: 16 }
+    const plane = {
+      ...tile('t', { src }),
+      corners,
+    } as unknown as SlidePlaneTile
     // Through a 1-texel gutter: texel 1 + 15.25 of 18.
-    const quad = cornerQuad(
-      [
-        [0, 0, 0],
-        [1, 0, 0],
-        [0, 1, 0],
-        [1, 1, 0],
-      ],
-      size,
-      [u0, v0, u1, v1],
-    )
+    const quad = planeQuad(plane, { width: 16, height: 16 })
     expect(quad[8]).toBeCloseTo(16.25 / 18, 6)
-    expect(cropUv(size)).toEqual([0, 0, 1, 1])
+    expect(quad[14]).toBeCloseTo(17 / 18, 6)
   })
 })
 

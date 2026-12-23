@@ -93,8 +93,9 @@ a rebuild.
   (`prepareRGBATextureCache` in `gl/orientOverlay.ts` and `wgpu/orient.ts`),
   which rewrites it in place (`texSubImage3D` / `queue.writeTexture`) while
   the RGBA dims match, and skips the upload while `rgbaTextureKey`
-  (`view/NVOrient.ts`: buffer identity, `_dataVersion`, `frame4D`, dims, RAS
-  mapping, `_modulationData` identity) is unchanged. `prepareRGBAData` reads
+  (`view/NVOrient.ts`: buffer identity, `_dataVersion`, `frame4D`, an RGB24
+  volume's window (its alpha), dims, RAS mapping, `_modulationData` identity)
+  is unchanged. `prepareRGBAData` reads
   only the displayed `frame4D` of a 4D RGB/RGBA volume, so `setFrame4D` and
   the one-frame form of `updateVolumeData` show on color volumes too.
   `computeModulationData` keeps the same `_modulationData` array while
@@ -136,7 +137,8 @@ a rebuild.
   swaps in one synchronous `commit` between GPU passes, and the coarse floor is
   installed inside that update (`UpdateBindGroupsOptions.coarseFloor`) before
   the bricks rebuild. The source reader's `onChunk(bytes, req)` sees every
-  decoded region; a streamed volume's readout (`NVImage.voxelValue`) is exact
+  decoded region (a brick drawn again from the decoded tier is not read:
+  `NVImage.chunkReused` reports it); a streamed volume's readout (`NVImage.voxelValue`) is exact
   from its plan's decoded bricks and otherwise reads the coarse floor,
   flagged `approximate`.
 - **`isDirty` reports an in-place edit to the ordinary path.** A caller that

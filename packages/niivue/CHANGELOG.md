@@ -1,3 +1,131 @@
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.314 (2026-12-22)
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.313 (2026-12-21)
+
+### Features
+
+- **niivue:** FreeSurfer segmentations default to FreeSurfer's color table ([#1007](https://github.com/niivue/mono/issues/1007))
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **niivue:** an empty label url list is an error, not a blank layer ([b661a58ab](https://github.com/niivue/mono/commit/b661a58ab))
+- **niivue:** match FreeSurfer label file names on the base name too ([651923a54](https://github.com/niivue/mono/commit/651923a54))
+- **niivue:** match FreeSurfer mask names on the base name, not the path ([7a1bf2f7b](https://github.com/niivue/mono/commit/7a1bf2f7b))
+- **niivue:** refuse FreeSurfer label rows with no finite value or a malformed vertex ([7177c4d0d](https://github.com/niivue/mono/commit/7177c4d0d))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.312 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Fixes
+
+- **niivue:** a non-finite ImageJ spacing reads as no spacing, as before ([4f9c91f3f](https://github.com/niivue/mono/commit/4f9c91f3f))
+- **niivue:** read two-sample ImageJ channels, and cap LSM channels at the image's samples ([065f19d8d](https://github.com/niivue/mono/commit/065f19d8d))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** distinct kidney cyst codes; document and expose label codes ([#1012](https://github.com/niivue/mono/issues/1012))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.310 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **niivue:** keep the footer readout whole on narrow screens ([f0219eafb](https://github.com/niivue/mono/commit/f0219eafb))
+- **niivue:** do not delete a cache-owned gradient twice on destroy ([ba3bd7c26](https://github.com/niivue/mono/commit/ba3bd7c26))
+- **niivue:** release a gradient built while a volume goes chunked ([434fc1a01](https://github.com/niivue/mono/commit/434fc1a01))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+- **niivue:** a superseded streamed restore removes only its own volume ([78ea33bf9](https://github.com/niivue/mono/commit/78ea33bf9))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.309 (2026-12-21)
+
+### Fixes
+
+- **niivue:** close the gaps in atomic document loading ([a925cbe21](https://github.com/niivue/mono/commit/a925cbe21))
+- **niivue:** put a cancelled document's colormaps back when it is aborted ([d330b119c](https://github.com/niivue/mono/commit/d330b119c))
+- **niivue:** load a document whole before it replaces the scene ([d08e7eef0](https://github.com/niivue/mono/commit/d08e7eef0))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.308 (2026-12-19)
 
 ### Fixes

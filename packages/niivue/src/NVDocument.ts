@@ -47,7 +47,7 @@ import * as NVMeshLayers from '@/mesh/layers'
 import { MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
-import type NVModel from '@/NVModel'
+import NVModel from '@/NVModel'
 import type {
   AnnotationConfig,
   ColorMap,
@@ -197,7 +197,7 @@ type NVDocumentTractData = {
  * Serialized mesh layer (scalar overlay) for NVD documents.
  */
 export type NVDocumentMeshLayer = {
-  url?: string
+  url?: string | string[]
   name?: string
   colormap?: string
   colormapNegative?: string
@@ -1004,14 +1004,12 @@ export function applyDocumentToModel(
 }
 
 /**
- * Reconstruct a volume from a document entry and add it to the model; returns
- * the added volume, or undefined when nothing was added.
+ * Load a volume from a document entry without adding it to a model; returns
+ * undefined when the entry holds nothing loadable (warned).
  */
-export async function reconstructVolume(
-  model: NVModel,
+export async function prepareVolume(
   v: NVDocumentVolume,
 ): Promise<NVImage | undefined> {
-  let vol: NVImage | undefined
   try {
     if (v.data) {
       if (!isEmbeddedImageComplete(v.data.hdr.dims, v.data.img)) {
@@ -1037,38 +1035,41 @@ export async function reconstructVolume(
         'isLegendVisible',
         'frame4D',
       ])
-      vol = await model.addVolume(base)
-    } else if (v.url) {
+      return await NVModel.prepareVolume(base)
+    }
+    if (v.url) {
       // Load from URL. Forward only the fields the document actually specifies
       // (urlVolumeOptions drops undefined) so an omitted calMin/calMax doesn't
       // clobber the window nii2volume computes at load, mirroring the guarded
       // embedded branch above.
-      vol = await model.addVolume(urlVolumeOptions(v))
-    }
-    // Apply post-load properties to the just-added volume. An entry with
-    // neither data nor a URL adds nothing; its id and links must not land on
-    // the previous volume.
-    if (vol) {
-      // Restore the saved id so `modulationImage` / `attachedToId` links keep
-      // pointing at the same volume. addVolume derived one from the name, which
-      // differs when the saved scene held the same URL twice and its volumes
-      // were removed or reordered. Kept unique: a document saved with unique
-      // ids (every serialize) restores them exactly, since the scene is
-      // cleared first and each volume is renamed right after it is added.
-      if (v.id !== undefined && v.id !== vol.id)
-        vol.id = uniqueVolumeId(v.id, model.volumes, vol)
-      if (v.isLegendVisible !== undefined)
-        vol.isLegendVisible = v.isLegendVisible
-      if (v.frame4D !== undefined) vol.frame4D = v.frame4D
-      // The modulator link is just a volume-id string; resolution is deferred
-      // to render time (find-by-id), so it is safe even if the modulator volume
-      // is restored later in this loop.
-      if (v.modulationImage !== undefined)
-        vol.modulationImage = v.modulationImage
+      return await NVModel.prepareVolume(urlVolumeOptions(v))
     }
   } catch (err) {
     log.warn(`Failed to load volume ${v.name ?? v.url}:`, err)
   }
+  return undefined
+}
+
+/** Add a {@link prepareVolume} volume to the model with its saved id and links. */
+export function installVolume(
+  model: NVModel,
+  prepared: NVImage,
+  v: NVDocumentVolume,
+): NVImage {
+  const vol = model.addPreparedVolume(prepared)
+  // Restore the saved id so `modulationImage` / `attachedToId` links keep
+  // pointing at the same volume. addPreparedVolume derived one from the name, which
+  // differs when the saved scene held the same URL twice and its volumes
+  // were removed or reordered. Kept unique: serialize saves unique ids,
+  // and the commit has renamed any that clash with a volume it keeps.
+  if (v.id !== undefined && v.id !== vol.id)
+    vol.id = uniqueVolumeId(v.id, model.volumes, vol)
+  if (v.isLegendVisible !== undefined) vol.isLegendVisible = v.isLegendVisible
+  if (v.frame4D !== undefined) vol.frame4D = v.frame4D
+  // The modulator link is just a volume-id string; resolution is deferred
+  // to render time (find-by-id), so it is safe even if the modulator volume
+  // is restored later.
+  if (v.modulationImage !== undefined) vol.modulationImage = v.modulationImage
   return vol
 }
 
@@ -1106,10 +1107,10 @@ function embeddedMeshLayers(
 }
 
 /**
- * Reconstruct a mesh from a document entry and add it to the model.
+ * Load a mesh from a document entry without adding it to a model; null when
+ * it cannot load (warned).
  */
-export async function reconstructMesh(
-  model: NVModel,
+export async function prepareMesh(
   m: NVDocumentMesh,
 ): Promise<NVMeshModel | null> {
   try {
@@ -1194,15 +1195,14 @@ export async function reconstructMesh(
         meshOpts.connectomeOptions = m.connectomeOptions ?? null
       }
 
-      const mesh = NVMesh.createMesh(positions, indices, colors, meshOpts)
-      return await model.addMesh(mesh)
+      return NVMesh.createMesh(positions, indices, colors, meshOpts)
     } else if (m.url) {
       // Load from URL. A linked mesh (every layer carries its values, as
       // serialize writes them) gets exactly its saved layers, replacing any
       // scalars the file brings. Otherwise (a hand-written document) fetch the
       // URL-referenced layers; see selectUrlMeshLayers.
       const isSavedLayers = m.layers?.every((l) => l.data) ?? false
-      const mesh = await model.addMesh({
+      const mesh = await NVMesh.loadMesh({
         ...pickKeys(m, [
           ...MESH_DISPLAY_KEYS,
           'visible',
@@ -1214,7 +1214,6 @@ export async function reconstructMesh(
         tractOptions: m.tractOptions,
         connectomeOptions: m.connectomeOptions,
       })
-      if (!mesh) return null
       // The tract and connectome loaders ignore these load options.
       if (m.visible !== undefined) mesh.visible = m.visible
       mesh.isLegendVisible = m.isLegendVisible ?? true

@@ -309,6 +309,12 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The last child is the readout (location, fps): the text before it clips
+   first, but a long readout leaves it some room. */
+.nv-footer-split > :last-child {
+  flex-shrink: 0;
+  max-width: 70%;
+}
 /* A <details> drop-down in a header bar; .off greys it out like a disabled
    control (make it inert too, so it cannot open or take clicks). */
 details.nv-menu {

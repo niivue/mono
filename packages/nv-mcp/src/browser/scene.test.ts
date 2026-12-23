@@ -1675,6 +1675,13 @@ describe('transform_volume', () => {
       'bold_mask.nii.gz',
     ])
     expect(view.removeVolume).not.toHaveBeenCalled()
+    // A newer load superseded the add: NiiVue resolves, having added nothing.
+    view.addVolume = mock(async () => {})
+    await expect(
+      transform_volume({ volume: 'mask', name: 'smooth', replace: true }),
+    ).rejects.toThrow('The smooth result was not added')
+    expect(view.volumes).toHaveLength(3)
+    expect(view.removeVolume).not.toHaveBeenCalled()
     await expect(
       coreHandlers(
         host(Object.assign(stackView(), { removeVolume: undefined })),
@@ -1874,7 +1881,7 @@ describe('load_volume', () => {
       limit_frames_4d: 5,
     })
     expect(view.loadVolumes).toHaveBeenCalledWith([
-      { url, name: 'bold.nii', colormap: 'gray', limitFrames4D: 5 },
+      { url, name: 'bold.nii', limitFrames4D: 5 },
     ])
   })
 
@@ -1888,7 +1895,6 @@ describe('load_volume', () => {
       {
         url: 'https://x/y/MNI152_T1.nii.gz?x=1',
         name: 'MNI152_T1.nii.gz',
-        colormap: 'gray',
       },
     ])
     expect(loaded).toHaveBeenCalledWith({
@@ -2322,7 +2328,7 @@ describe('add_overlay', () => {
       await add(volume)
     })
     const handlers = coreHandlers(host(view))
-    await handlers.load_volume({ url: 'http://h/t1.nii.gz' })
+    await handlers.load_volume({ url: 'http://h/t1.nii.gz', colormap: 'gray' })
     await expect(
       handlers.add_overlay({ url: 'http://h/missing.nii.gz' }),
     ).rejects.toThrow(/could not be loaded: 404/)

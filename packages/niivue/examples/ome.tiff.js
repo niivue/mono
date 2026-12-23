@@ -2,9 +2,8 @@ import NiiVue, {
   CHANNEL_COLORMAPS,
   CHANNEL_GRAY_COLORMAP,
   DRAG_MODE,
-  describeTiff,
   OVERLAY_COLOR_BLEND,
-  parseTiff,
+  openTiff,
   SHOW_RENDER,
   SLICE_TYPE,
   tiffChannelCount,
@@ -65,6 +64,22 @@ const SAMPLES = [
       'Cell Painting in 3D spheroids, BioImage Archive S-BIAD2254 (CC BY 4.0)',
     note: 'Bio-Formats output: big-endian, 16-bit, micrometre units and a channel colour.',
   },
+  // Copies of ImageJ's and Fiji's File > Open Samples (imagej.net/ij/images,
+  // samples.fiji.sc).
+  ...[
+    ['ImageJ', 'Confocal Series', '2 channels, 25 slices (2.4 MB)'],
+    ['ImageJ', 'Organ of Corti', '4 channels, 15 slices (3 MB)'],
+    ['ImageJ', 'HeLa Cells', '48-bit RGB (1.4 MB)'],
+    ['ImageJ', 'T1 Head', 'MRI, 129 slices (2.6 MB)'],
+    ['Fiji', 'First-instar brain', 'fruit fly larva, RGB, 56 slices (6.6 MB)'],
+  ].map(([app, name, details]) => ({
+    label: `${app} ${name}, ${details}`,
+    url: `https://data.niivue.com/imagej-samples/${name.toLowerCase().replaceAll(' ', '-')}.zip`,
+    credit:
+      `${app} sample image "${name}"` +
+      (app === 'Fiji' ? ', provided by Albert Cardona' : ' (imagej.net)'),
+    note: 'A zipped TIFF saved by ImageJ, which keeps channels and voxel size in its own text block.',
+  })),
   {
     label: 'Synthetic phantom, 3 channels (generated here)',
     url: PHANTOM,
@@ -159,10 +174,10 @@ document.getElementById('aboutBtn').onclick = () => {
       'metadata says how they fold into z, channel and time, and gives the ' +
       'voxel size and channel names and colours. NiiVue reads OME-XML and ' +
       'ImageJ hyperstack metadata (a plain stack is one channel), 8/16/32-bit ' +
-      'and float data, classic TIFF and BigTIFF, strips or tiles, and ' +
+      'and float data, classic TIFF and BigTIFF, zipped or not, strips or tiles, and ' +
       'uncompressed, PackBits, LZW or Deflate planes. Each channel becomes a ' +
       'volume: slices, a 3D render and a clip plane.\n\n' +
-      'Pick a sample, open your own .tif (or drop one on the image), or give ' +
+      'Pick a sample, open your own .tif or .zip (or drop one on the image), or give ' +
       'a URL. The status bar credits each sample; hover a menu entry for its ' +
       'format notes.',
   )
@@ -311,7 +326,7 @@ async function open(label, readBuffer, credit, file = null) {
   const picked = imageSelect.value
   say(`Reading ${label}...`)
   try {
-    const next = describeTiff(parseTiff(await readBuffer()))
+    const next = await openTiff(await readBuffer())
     if (mine !== opening) return
     // Decode every channel (all start ticked) and switch only with the scene,
     // so a corrupt plane or failed upload leaves the old file, menu and
@@ -377,20 +392,29 @@ function showChannels() {
     const swatch = document.createElement('span')
     swatch.className = 'swatch'
     swatch.dataset.channel = String(c)
-    // The window maximum, in the file's units, once loaded.
-    const max = Object.assign(document.createElement('input'), {
-      type: 'number',
-      disabled: true,
-      title: 'Window maximum: lower is brighter',
-    })
-    max.dataset.channel = String(c)
-    max.oninput = () => {
+    // The window, in the file's units, once loaded.
+    const [min, max] = [
+      'Window minimum',
+      'Window maximum: lower is brighter',
+    ].map((title) =>
+      Object.assign(document.createElement('input'), {
+        type: 'number',
+        disabled: true,
+        title,
+      }),
+    )
+    // Only the edited end: the other box shows a rounded value.
+    const setEnd = (end, value) => {
       const at = shownChannels.indexOf(c)
-      const calMax = Number(max.value)
-      if (at >= 0 && Number.isFinite(calMax) && calMax > nv1.volumes[at].calMin)
-        nv1.setVolume(at, { calMax })
+      if (at < 0 || !Number.isFinite(value)) return
+      const window = [nv1.volumes[at].calMin, nv1.volumes[at].calMax]
+      window[end] = value
+      const [calMin, calMax] = window
+      if (calMax > calMin) nv1.setVolume(at, { calMin, calMax })
     }
-    label.append(box, swatch, tiffChannelName(source, c), max)
+    min.oninput = () => setEnd(0, min.valueAsNumber)
+    max.oninput = () => setEnd(1, max.valueAsNumber)
+    label.append(box, swatch, tiffChannelName(source, c), min, max)
     channelList.append(label)
   }
 }
@@ -400,6 +424,16 @@ const CHANNEL_RGB = new Map(
   [...CHANNEL_COLORMAPS, CHANNEL_GRAY_COLORMAP].map((c) => [c.name, c.rgb]),
 )
 
+// Any window change, a contrast drag's too, but not while the user types.
+nv1.addEventListener('volumeUpdated', ({ detail: { volume, volumeIndex } }) => {
+  const row = channelList.children[shownChannels[volumeIndex]]
+  const inputs = [...(row?.querySelectorAll('input[type=number]') ?? [])]
+  if (!inputs.length || inputs.includes(document.activeElement)) return
+  const [min, max] = inputs
+  min.value = String(Number(volume.calMin.toPrecision(6)))
+  max.value = String(Number(volume.calMax.toPrecision(6)))
+})
+
 /**
  * Window each channel over its robust range, not the global one: a
  * fluorescence channel is mostly background with a few bright structures, so
@@ -408,17 +442,20 @@ const CHANNEL_RGB = new Map(
 function showLoaded(channels) {
   for (const row of channelList.querySelectorAll('label')) {
     const swatch = row.querySelector('.swatch')
-    const max = row.querySelector('input[type=number]')
-    const at = channels.indexOf(Number(max.dataset.channel))
+    const [min, max] = row.querySelectorAll('input[type=number]')
+    const at = channels.indexOf(Number(swatch.dataset.channel))
     const volume = nv1.volumes[at]
-    max.disabled = !volume
+    min.disabled = max.disabled = !volume
     const rgb = CHANNEL_RGB.get(volume?.colormap)
     swatch.style.background = volume && rgb ? `rgb(${rgb.join(',')})` : ''
     if (!volume) continue
-    const calMin = volume.robustMin ?? volume.globalMin
+    // An 8-bit RGB stack's window sets only its transparency in 3D.
+    const calMin =
+      volume.hdr.datatypeCode === 128
+        ? 80
+        : (volume.robustMin ?? volume.globalMin)
     const calMax = volume.robustMax ?? volume.globalMax
     nv1.setVolume(at, { calMin, calMax, opacity: 1 })
-    max.value = String(Math.round(calMax * 100) / 100)
   }
 }
 

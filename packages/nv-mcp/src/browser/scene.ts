@@ -344,6 +344,9 @@ function percentilesOf(params: Params): [number, number] | undefined {
   return p && [p[0], p[1]]
 }
 
+// NiiVue's addVolume resolves without adding when a newer load supersedes it.
+const NOT_ADDED = 'a newer load superseded it'
+
 /** The handlers for the core tools, over this host. */
 export function coreHandlers(host: NiiVueHost): Handlers {
   const { view } = host
@@ -488,6 +491,17 @@ export function coreHandlers(host: NiiVueHost): Handlers {
     }
   }
 
+  /** Adds `volume` and gives it as shown; undefined if a newer load dropped it. */
+  const addShown = async (volume: VolumeToLoad | TransformedVolume) => {
+    const before = new Set(view.volumes)
+    await view.addVolume(volume)
+    // NiiVue shows a copy, which keeps the header of a volume already fetched.
+    const hdr = 'hdr' in volume ? volume.hdr : undefined
+    return view.volumes.find(
+      (v) => !before.has(v) && (hdr ? v.hdr === hdr : v.name === volume.name),
+    )
+  }
+
   /** The volumes on show, as `add_overlay` and `where_am_i` report them. */
   const volumesShown = () => view.volumes.map(describeVolume)
 
@@ -570,11 +584,15 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const url = text(params, 'url')
       if (!url) throw new Error('load_volume needs a url.')
       const name = text(params, 'name') ?? nameFromUrl(url)
-      const colormap = text(params, 'colormap') ?? 'gray'
+      // No colormap unless asked: NiiVue then draws gray, or a label volume's
+      // own table (FreeSurfer's for an aseg).
+      const colormap = text(params, 'colormap')
       const limitFrames4D = integer(params, 'limit_frames_4d', 1)
       const mni = flag(params, 'mni') ?? looksMni(name)
       try {
-        await view.loadVolumes([{ url, name, colormap, limitFrames4D }])
+        await view.loadVolumes([
+          { url, name, ...(colormap && { colormap }), limitFrames4D },
+        ])
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The volume at ${url} could not be loaded: ${why}`)
@@ -781,6 +799,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
 
     async add_overlay(params) {
       requireVolume()
+      const current = view._claimVolumeAdd?.()
       const url = text(params, 'url')
       if (!url) throw new Error('add_overlay needs a url.')
       const name = text(params, 'name') ?? nameFromUrl(url)
@@ -825,35 +844,43 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         const why = error instanceof Error ? error.message : String(error)
         return new Error(`The overlay at ${url} could not be loaded: ${why}`)
       }
-      // The file is fetched and parsed before the table is registered, so a
-      // file that fails to load cannot recolour a volume already using that
-      // table. It is prepared under gray, which every viewer has; addVolume
-      // then applies the registered table.
+      // The file is fetched and parsed first, so one that fails, or arrives
+      // after a newer scene, is not added and cannot recolour a volume already
+      // using its table. A label map is prepared under gray, which every
+      // viewer has; addVolume then applies the registered table. Without
+      // _claimVolumeAdd, any other file is left for addVolume to fetch, which
+      // ranks it by when it was asked for.
       let volume: VolumeToLoad | (TransformedVolume & { colormap?: string }) =
         toLoad
       const prepareVolume = view.prepareVolume?.bind(view)
-      if (registerLabels && prepareVolume)
-        volume = await prepareVolume({ ...toLoad, colormap: 'gray' }).catch(
-          (error: unknown) => {
-            throw couldNotLoad(error)
-          },
-        )
+      if (prepareVolume && (current || registerLabels))
+        volume = await prepareVolume(
+          registerLabels ? { ...toLoad, colormap: 'gray' } : toLoad,
+        ).catch((error: unknown) => {
+          throw couldNotLoad(error)
+        })
+      if (current?.() === false) throw couldNotLoad(new Error(NOT_ADDED))
       if (registerLabels) volume.colormap = registerLabels()
       // NiiVue keeps the crosshair as a fraction of the scene, and a volume
       // with a different box changes the scene, so the same fraction would
-      // land somewhere else. It is read in millimetres first and put back.
+      // land somewhere else. It is read in millimetres first and put back,
+      // unless something moved the crosshair during the add or the volumes it
+      // was placed on are gone.
+      const placed = view.volumes.length > 0
       const before = Array.from(view.getCrosshairPos())
+      const beforeFrac = Array.from(view.crosshairPos)
       // Added over what is shown, whoever loaded it: the page's own start-up
       // volume as much as one from load_volume. A failed add leaves the
       // scene as it was.
       try {
-        await view.addVolume(volume)
+        if (!(await addShown(volume))) throw new Error(NOT_ADDED)
       } catch (error) {
         throw couldNotLoad(error)
       }
-      view.crosshairPos = new Float32Array(
-        view.model.mm2scene([before[0], before[1], before[2]]),
-      )
+      if (placed && beforeFrac.every((f, i) => f === view.crosshairPos[i]))
+        view.crosshairPos = new Float32Array(
+          view.model.mm2scene([before[0], before[1], before[2]]),
+        )
       host.beforeAnswer?.()
       view.drawScene()
       return {
@@ -1456,13 +1483,22 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       if (replace && !view.removeVolume)
         throw new Error("This page's NiiVue cannot remove a volume.")
       const options = record(params, 'options')
+      const current = view._claimVolumeAdd?.()
       const made = await view.volumeTransform[name](volume, options)
+      if (!view.volumes.includes(volume))
+        throw new Error(
+          `The ${name} result was not added: its source is no longer shown.`,
+        )
+      const notAdded = `The ${name} result was not added: ${NOT_ADDED}.`
       // The source goes only once its replacement is in, so a failed add
       // leaves the stack as it was.
-      await view.addVolume(made)
-      if (replace) await view.removeVolume?.(index)
+      const shown = current?.() !== false && (await addShown(made))
+      if (!shown) throw new Error(notAdded)
+      const source = view.volumes.indexOf(volume)
+      if (replace && source >= 0) await view.removeVolume?.(source)
       view.drawScene()
-      const added = view.volumes.length - 1
+      const added = view.volumes.indexOf(shown)
+      if (added < 0) throw new Error(notAdded)
       return {
         transform: name,
         ...(options ? { options } : {}),

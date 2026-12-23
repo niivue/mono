@@ -9,13 +9,17 @@
  * default `PhysicalSize` unit. See `notes/ome-tiff-format.md`.
  */
 
+import { maybeDecompress } from '@/codecs/NVGz'
+import { maybeUnzip } from '@/codecs/NVZip'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { TypedVoxelArray } from '@/NVTypes'
+import { CHANNEL_GRAY_COLORMAP } from './channelColormaps'
 import { centeredAffine } from './channelVolumeFile'
 import {
   LSM_INFO_TAG,
   NEW_SUBFILE_TYPE,
+  parseTiff,
   readTiffImage,
   SAMPLE_FORMAT,
   TIFF_TAG,
@@ -37,7 +41,6 @@ import {
   parseLsmInfo,
   parseOmeXml,
 } from './tiffMetadata'
-import { expandRgbToRgba } from './utils'
 
 /** A parsed TIFF plus whatever higher-level metadata rode in it. */
 export interface TiffSource {
@@ -80,12 +83,55 @@ export function describeTiff(tiff: TiffFile): TiffSource {
   }
 }
 
+/**
+ * Parse a TIFF file's bytes, gzipped or zipped (ImageJ saves zipped stacks; the
+ * archive's first TIFF is read), without decoding pixels.
+ */
+export async function openTiff(buffer: ArrayBuffer): Promise<TiffSource> {
+  const raw = await maybeUnzip(await maybeDecompress(buffer), /\.(tiff?|lsm)$/i)
+  return describeTiff(parseTiff(raw))
+}
+
+const RGB_CHANNELS = [
+  { name: 'Red', color: [255, 0, 0] },
+  { name: 'Green', color: [0, 255, 0] },
+  { name: 'Blue', color: [0, 0, 255] },
+]
+
+/**
+ * Channels stored as the samples of each plane: an LSM's, RGB too deep for an
+ * 8-bit colour volume, or as many as ImageJ says. Empty when a plane holds one.
+ */
+function sampleChannels(
+  source: TiffSource,
+): { name?: string; color?: number[] }[] {
+  const ifd = source.tiff.ifds[0]
+  const samples = tagValue(ifd, TIFF_TAG.samplesPerPixel) ?? 1
+  // A corrupt LSM block can claim more channels than the image holds.
+  if (source.lsm) return Array(Math.min(source.lsm.channels, samples)).fill({})
+  const isDeep = tagValue(ifd, TIFF_TAG.bitsPerSample) !== 8
+  if (source.ome || samples < 2 || !isDeep) return []
+  // PhotometricInterpretation 2 is RGB; a fourth sample is alpha.
+  if (tagValue(ifd, TIFF_TAG.photometric) === 2) return RGB_CHANNELS
+  return source.imagej?.channels === samples ? Array(samples).fill({}) : []
+}
+
+/** A channel's stated colour; white for a lone channel that states none. */
+export function tiffChannelColor(
+  source: TiffSource,
+  channel: number,
+): readonly number[] | null {
+  const stated = (source.ome?.channels ?? sampleChannels(source))[channel]
+  if (stated?.color) return stated.color
+  return tiffChannelCount(source) === 1 ? CHANNEL_GRAY_COLORMAP.rgb : null
+}
+
 /** Number of channels the file describes. */
 export function tiffChannelCount(source: TiffSource): number {
   if (source.ome) {
     return omeEffectiveSizeC(source.ome)
   }
-  return source.lsm?.channels ?? source.imagej?.channels ?? 1
+  return sampleChannels(source).length || (source.imagej?.channels ?? 1)
 }
 
 /** Number of timepoints the file describes. */
@@ -101,7 +147,10 @@ export function tiffChannelName(source: TiffSource, channel: number): string {
   if (source.ome) {
     return omeChannelName(source.ome, channel)
   }
-  return tiffChannelCount(source) > 1 ? `Channel ${channel}` : 'TIFF'
+  return (
+    sampleChannels(source)[channel]?.name ??
+    (tiffChannelCount(source) > 1 ? `Channel ${channel}` : 'TIFF')
+  )
 }
 
 /**
@@ -169,8 +218,14 @@ export function tiffPlaneIndices(
     return images.slice(timepoint * lsm.sizeZ, (timepoint + 1) * lsm.sizeZ)
   }
   const imagej = source.imagej
+  // Channels held as samples share one IFD per z and time.
+  const isSampled = sampleChannels(source).length > 0
   // A contiguous ImageJ file (over 4 GB) writes only its first IFD.
-  if (imagej && nIfds === 1 && imagej.images > 1) {
+  if (
+    imagej &&
+    nIfds === 1 &&
+    imagej.images > (isSampled ? imagej.channels : 1)
+  ) {
     throw new Error(
       `TIFF: ImageJ stack has ${imagej.images} images in one directory; contiguous stacks are not supported`,
     )
@@ -178,17 +233,18 @@ export function tiffPlaneIndices(
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
     // ImageJ omits `slices` when there is one z per channel and frame, but
     // `images` still counts every plane.
-    const images = imagej.images > 0 ? imagej.images : nIfds
+    const images = imagej.images > 0 && !isSampled ? imagej.images : nIfds
+    const step = isSampled ? 1 : imagej.channels
     const slices =
       imagej.slices > 0
         ? imagej.slices
-        : Math.max(1, Math.floor(images / (imagej.channels * imagej.frames)))
+        : Math.max(1, Math.floor(images / (step * imagej.frames)))
     // ImageJ hyperstacks are XYCZT: channel varies fastest. A truncated file
     // yields the planes it has.
-    const first = channel + timepoint * imagej.channels * slices
+    const first = (isSampled ? 0 : channel) + timepoint * step * slices
     const indices = Array.from(
       { length: slices },
-      (_unused, z) => first + z * imagej.channels,
+      (_unused, z) => first + z * step,
     ).filter((i) => i < nIfds)
     if (indices.length === 0) {
       throw new Error(
@@ -224,10 +280,10 @@ function scalarDatatype(image: TiffImage): { code: number; bits: number } {
  * Voxel size in micrometres.
  *
  * OME physical sizes win. Otherwise the in-plane size comes from the
- * `XResolution`/`YResolution` tags (only meaningful when `ResolutionUnit` is a
- * real length) and the z step from an ImageJ `spacing` field. Any axis still
- * unknown falls back to the in-plane size rather than to 1, so a stack of
- * sub-micron pixels does not render as a stack of 1 um slabs.
+ * `XResolution`/`YResolution` tags (in `ResolutionUnit`, or in ImageJ's own
+ * `unit` when that tag states none) and the z step from an ImageJ `spacing`
+ * field. Any axis still unknown falls back to the in-plane size rather than to
+ * 1, so a stack of sub-micron pixels does not render as a stack of 1 um slabs.
  */
 function resolveSpacing(
   source: TiffSource,
@@ -238,7 +294,8 @@ function resolveSpacing(
   let y = stated?.[1] ?? 0
   let z = stated?.[2] ?? 0
   if (x === 0 || y === 0) {
-    const resolution = tiffResolutionMm(source.tiff.ifds[0])
+    const imagejMm = (source.imagej?.unitUm ?? 0) / 1000
+    const resolution = tiffResolutionMm(source.tiff.ifds[0], imagejMm)
     if (resolution) {
       // `tiffResolutionMm` reports mm; this module works in micrometres.
       if (x === 0) x = resolution.x * 1000
@@ -261,9 +318,9 @@ function resolveSpacing(
 /**
  * Assemble the selected planes into a single volume.
  *
- * A plane with 3 or 4 8-bit samples becomes an RGBA volume (matching the 2-D
- * image reader); anything else uses sample 0, because a multi-sample
- * scientific plane is a channel stack, not a colour.
+ * A plane with 3 or more 8-bit samples becomes an RGB24 or RGBA volume;
+ * otherwise one sample is read: the selected channel's when the samples are
+ * channels, else the first.
  */
 export async function readTiffVolume(
   source: TiffSource,
@@ -272,18 +329,20 @@ export async function readTiffVolume(
   const planes = tiffPlaneIndices(source, selection)
   const first = await readTiffImage(source.tiff, planes[0])
   const { width, height, samplesPerPixel } = first
-  // An LSM stores its channels as samples: pick one, never composite RGB.
-  const sample = source.lsm ? (selection.channel ?? 0) : 0
+  const sample = sampleChannels(source).length ? (selection.channel ?? 0) : 0
   const isRgb = !source.lsm && samplesPerPixel >= 3 && first.bitsPerSample === 8
   const voxels = width * height
   const nz = planes.length
 
-  const datatype = isRgb
-    ? { code: NiiDataType.DT_RGBA32, bits: 32 }
-    : scalarDatatype(first)
-  const componentsOut = isRgb ? 4 : 1
+  // RGB24, not opaque RGBA, so calMin..calMax can set its transparency in 3D.
+  const componentsOut = isRgb ? Math.min(samplesPerPixel, 4) : 1
+  const datatype = !isRgb
+    ? scalarDatatype(first)
+    : componentsOut === 3
+      ? { code: NiiDataType.DT_RGB24, bits: 24 }
+      : { code: NiiDataType.DT_RGBA32, bits: 32 }
   const img = isRgb
-    ? new Uint8Array(voxels * nz * 4)
+    ? new Uint8Array(voxels * nz * componentsOut)
     : new (first.data.constructor as new (n: number) => TypedVoxelArray)(
         voxels * nz,
       )
@@ -306,9 +365,7 @@ export async function readTiffVolume(
     if (isRgb) {
       const out = img as Uint8Array
       const src = image.data
-      if (samplesPerPixel === 3) {
-        expandRgbToRgba(src, out, base, voxels)
-      } else if (samplesPerPixel === 4 && src.length === voxels * 4) {
+      if (samplesPerPixel === componentsOut) {
         out.set(src as Uint8Array, base)
       } else {
         for (

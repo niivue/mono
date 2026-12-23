@@ -43,6 +43,7 @@ import type {
   ViewLifecycle,
 } from '@/control/viewLifecycle'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
+import { renameColormaps } from '@/documentColormaps'
 import {
   changePropertyName,
   type SettingsGroupName,
@@ -59,7 +60,9 @@ import {
   bareUrl,
   checkedSource,
   type DocumentSourceResolver,
+  dispose as disposeSource,
   openSlideSource,
+  openStreamedSource,
   restoreStreamedVolume,
   type SourceRestore,
   savedDescriptor,
@@ -106,6 +109,7 @@ import {
   lodGammaExponent,
   lodOpacityScale,
   MESH_DEFAULTS,
+  NiiIntentCode,
   NUM_CLIP_PLANE,
   normalizeInset,
   normalizeRotation2D,
@@ -308,7 +312,7 @@ import {
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
-import { assignUniqueVolumeIds } from '@/volume/volumeIds'
+import { assignUniqueVolumeIds, uniqueVolumeId } from '@/volume/volumeIds'
 import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
@@ -533,7 +537,7 @@ function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
 function assertDrawColormap(v: string): void {
   if (!NVCmaps.isDrawingColormap(v))
     throw new Error(
-      `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
+      `drawColormap: '${v}' is not a label colormap with IDs in 1..255`,
     )
 }
 
@@ -551,6 +555,14 @@ interface NVQueuedFloor {
 }
 
 type Deferred<T> = { items: T[]; seq: number } | null
+
+/** A document volume loaded but not yet in the scene; null when skipped. */
+type PreparedDocumentVolume = {
+  entry: NVDocument.NVDocumentVolume
+  image?: NVImage
+  /** Its source, when streamed: it then has no `image`. */
+  stream?: ChunkedVolumeSource
+} | null
 
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
@@ -670,7 +682,14 @@ export default class NiiVue extends EventTarget {
    * at its call and claims it once the file proves a volume, not a signal.
    * `scene` moves only on a whole-scene replace (document, destroy). */
   private _loadSeq = { volumes: 0, meshes: 0, scene: 0 }
-  private _volumeTickets = 0
+  /** @internal Read when an add is asked for, to pass to {@link _addVolume}. */
+  _volumeTickets = 0
+  /** The spectrum a plain NIfTI-MRS load attached (#992) and its volume. */
+  private _autoMrsi: { signal: NVSignalType; volume: NVImage } | null = null
+  /** An automatic spectrum turned the graph on; it goes off with the last signal. */
+  private _autoShowedGraph = false
+  /** The host set isGraphVisible (option or setter): automatic spectra leave it. */
+  private _isGraphVisibleSet = false
 
   /** `scene`: a document (a pasted scene included) or destroy replaces all. */
   private _supersedeScene(
@@ -682,6 +701,7 @@ export default class NiiVue extends EventTarget {
       this._loadSeq.volumes = ++this._volumeTickets
     if (kind === 'meshes' || kind === 'scene') this._loadSeq.meshes++
     this._documentLoad?.abort()
+    if (kind === 'scene') this._documentTail?.abort()
   }
   /** Holds the page workers while attached (see _holdPageWorkers). */
   private _holdsPageWorkers = false
@@ -699,6 +719,8 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /** @internal The floor that install brings. */
+  _installingFloor: NVImage | null = null
   /**
    * Floor writes (explicit installs, queued frame floors), numbered when
    * requested: one a newer request superseded neither reaches the GPU nor is
@@ -932,8 +954,9 @@ export default class NiiVue extends EventTarget {
   private _syncDirty = false
   // What _sync last sent each target: a redraw for another reason (a cine
   // frame, a load) must not push stale values over a peer's newer move. Per
-  // target, so a receipt suppresses only the echo to its sender and a newly
-  // linked target still gets a full first sync.
+  // target, so a receipt suppresses only the echo to those that hold the value
+  // too (its sender and the sender's other targets) and a newly linked target
+  // still gets a full first sync.
   private _syncSent = new WeakMap<NiiVue, Partial<SyncedState>>()
   private _rafId: number | null = null
   // The transition animateTo is running, if any
@@ -947,6 +970,7 @@ export default class NiiVue extends EventTarget {
     distributionBackend: DistributionBackend = 'both',
   ) {
     super()
+    this._isGraphVisibleSet = options.isGraphVisible !== undefined
     // Set log level early, before any other initialization that might log
     log.setLogLevel(options.logLevel ?? 'info')
     this.activeClipPlaneIndex = 0
@@ -1063,8 +1087,12 @@ export default class NiiVue extends EventTarget {
     type: K,
     ...args: NVEventMap[K] extends undefined ? [] : [detail: NVEventMap[K]]
   ): void {
-    if (args.length === 0) this.dispatchEvent(new Event(type))
-    else this.dispatchEvent(new CustomEvent(type, { detail: args[0] }))
+    const event =
+      args.length === 0
+        ? new Event(type)
+        : new CustomEvent(type, { detail: args[0] })
+    if (this._heldEvents) this._heldEvents.push(event)
+    else this.dispatchEvent(event)
   }
 
   /**
@@ -1787,6 +1815,8 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isGraphVisible
   }
   set isGraphVisible(v: boolean) {
+    this._isGraphVisibleSet = true
+    this._autoShowedGraph = false
     this._set('ui', 'isGraphVisible', v)
   }
 
@@ -2104,7 +2134,7 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'rulerUnits', v)
   }
 
-  /** The 4D graph uses the right edge or replaces the multiplanar render tile. */
+  /** The 4D or signal graph uses the right edge or replaces the multiplanar render tile. */
   get graphPosition(): 'right' | 'multiplanar' {
     return this.model.ui.graph.position ?? 'right'
   }
@@ -2879,6 +2909,17 @@ export default class NiiVue extends EventTarget {
   }
   set isFrameHotKeyEnabled(v: boolean) {
     this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
+  }
+
+  /**
+   * Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)
+   * while hovering the viewer. Off by default so a host can own those keys.
+   */
+  get isKeyboardShortcutEnabled(): boolean {
+    return this.model.interaction.isKeyboardShortcutEnabled
+  }
+  set isKeyboardShortcutEnabled(v: boolean) {
+    this._set('interaction', 'isKeyboardShortcutEnabled', v, 'none')
   }
 
   /**
@@ -3740,11 +3781,13 @@ export default class NiiVue extends EventTarget {
     // A window set on a scene volume (setVolume, contrast drag, UIKit) reaches
     // its streamed handle and coarse floor here, whichever path set it.
     // A floor queued by a frame switch lands in this pass, with its bricks.
-    const floor = this._queuedCoarseFloor
-    this._queuedCoarseFloor = null
+    // So does one a volume queues on becoming the base (_syncDisplay).
+    let floor: NVQueuedFloor | null = null
     try {
       for (const c of this._chunkedVolumes)
         if (c._syncDisplay()) this._floorRebakePending = true
+      floor = this._queuedCoarseFloor
+      this._queuedCoarseFloor = null
       // Re-baking in place is not an install: no set count, no onInstall, and
       // a floor cleared since (null base) stays cleared. While an explicit
       // install is in flight the re-bake stays pending (_setBaseCoarseFloor
@@ -4278,27 +4321,39 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
-  /** Add a volume. A volume load, document or destroy called after this, and
-   * finished first, drops it. */
+  /** Add a volume. A volume load, document or destroy called while this is
+   * still loading drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
-    return this._addVolume(volume, this._volumeTickets)
+    await this._addVolume(volume)
+    return this
   }
 
-  private async _addVolume(
+  /** @internal For slow work whose result is then added: call before it, and the
+   * returned check tells whether a newer load has superseded it, as addVolume's. */
+  _claimVolumeAdd(): () => boolean {
+    const ticket = this._volumeTickets
+    return () => this._loadSeq.volumes <= ticket
+  }
+
+  /** @internal addVolume, giving the image added, or null when it was dropped:
+   * by a newer load, or because `isWanted` is false once it is ready. */
+  async _addVolume(
     volume: ImageFromUrlOptions | NVImage,
-    ticket: number,
-  ): Promise<this> {
+    ticket = this._volumeTickets,
+    isWanted = () => true,
+  ): Promise<NVImage | null> {
     const prepared = await NVModel.prepareVolume(volume)
     // Dropped only by a replace called after this add.
-    if (this._loadSeq.volumes > ticket) return this
+    if (this._loadSeq.volumes > ticket || !isWanted()) return null
     const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
     const pending = group && this._frameRequests.get(group)
     if (pending && !pending.members.includes(added)) pending.members.push(added)
     this.emit('volumeLoaded', { volume: added })
+    this._syncAutoMrsi([added])
     await this._updateGLChanged()
-    return this
+    return added
   }
 
   /** Replace the volumes. A newer volume load wins even if this one finishes
@@ -4324,6 +4379,9 @@ export default class NiiVue extends EventTarget {
   ): Promise<this> {
     if (seq < this._loadSeq.volumes) return this
     this._loadSeq.volumes = seq
+    // A committed document keeps what it applied; its volumes, drawing and
+    // slide plane still to come yield to these.
+    this._documentTail?.abort()
     if (!Array.isArray(volumes)) volumes = [volumes]
     if (this.model.ui.isThumbnailVisible) {
       this._deferredVolumes = { items: volumes, seq }
@@ -4361,6 +4419,7 @@ export default class NiiVue extends EventTarget {
     for (const vol of loaded) {
       this.emit('volumeLoaded', { volume: vol })
     }
+    this._syncAutoMrsi(loaded)
     await this._updateGLChanged()
     // New bind groups are live; the old GPU textures are no longer referenced.
     for (const vol of previous) {
@@ -4468,13 +4527,45 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     } = {},
   ): this {
+    this._addMrsiSignal(volumeId, opts)
+    return this
+  }
+
+  /** @internal addMrsiSignal, giving the signal added. */
+  _addMrsiSignal(
+    volumeId: string,
+    opts: Parameters<NiiVue['addMrsiSignal']>[1] = {},
+  ): NVSignalType {
     const vol = this.model.volumes.find((v) => v.id === volumeId)
     if (!vol?.complexFID || !vol.mrsMeta) {
       throw new Error(
         `addMrsiSignal: "${volumeId}" is not a loaded complex MRSI volume`,
       )
     }
-    const m = vol.mrsMeta
+    // An explicit spectrum for this volume replaces the automatic one, keeping
+    // the graph it showed (no release while the swap leaves no signal).
+    const auto = this._autoMrsi
+    if (auto?.volume === vol) {
+      this._autoMrsi = null
+      const index = this.model.signals.indexOf(auto.signal)
+      const removed = this.model.removeSignal(index)
+      if (removed) this.emit('signalRemoved', { signal: removed, index })
+    }
+    return this._attachMrsi(vol, opts, false)
+  }
+
+  /** Add the crosshair spectrum of MRSI `vol`, owning it before listeners run. */
+  private _attachMrsi(
+    vol: NVImage,
+    opts: {
+      name?: string
+      display?: Partial<NVSignalDisplay>
+      annotations?: SignalAnnotation[]
+    },
+    isAuto: boolean,
+  ): NVSignalType {
+    const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
+    const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
     const sig: NVSignalType = {
       id: name,
@@ -4502,15 +4593,70 @@ export default class NiiVue extends EventTarget {
       annotations: opts.annotations?.map(NVSignal.cloneAnnotation) ?? [],
     }
     this.model.addSignal(sig)
+    if (isAuto) this._autoMrsi = { signal: sig, volume: vol }
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
-    return this
+    return sig
+  }
+
+  /**
+   * Retire the automatic spectrum once its volume or signal is gone, then give
+   * the first NIfTI-MRS volume among `added` one when no signal is loaded
+   * (#992). Runs after a load commits; a superseded load never reaches it.
+   */
+  private _syncAutoMrsi(added: NVImage[]): void {
+    const auto = this._autoMrsi
+    if (
+      auto &&
+      !(
+        this.model.volumes.includes(auto.volume) &&
+        this.model.signals.includes(auto.signal)
+      )
+    ) {
+      this._autoMrsi = null
+      this.removeSignal(this.model.signals.indexOf(auto.signal))
+      this._releaseAutoGraph()
+    }
+    if (this._autoMrsi || this.model.signals.length) return
+    // A volumeLoaded listener may already have removed it.
+    const vol = added.find(
+      (v) =>
+        v.complexFID && v.mrsMeta && v.id && this.model.volumes.includes(v),
+    )
+    if (!vol) return
+    this._attachMrsi(vol, {}, true)
+    // A signalLoaded listener may have removed it or swapped in its own.
+    // Cast: TS keeps the null narrowing from above across the listener calls.
+    const owned = this._autoMrsi as { signal: NVSignalType } | null
+    if (owned && !this.model.signals.includes(owned.signal))
+      this._autoMrsi = null
+    const hasSpectrum = this.model.signals.some(
+      (sig) => sig.followsCrosshair && sig.attachedToId === vol.id,
+    )
+    // Owned first, so a change listener's own addMrsiSignal replaces it; _set,
+    // not the setter, announces it without making it the host's.
+    if (
+      hasSpectrum &&
+      !this._isGraphVisibleSet &&
+      !this.model.ui.isGraphVisible
+    ) {
+      this._autoShowedGraph = true
+      this._set('ui', 'isGraphVisible', true)
+    }
+  }
+
+  /** Turn off a graph an automatic spectrum turned on, once no signal is left. */
+  private _releaseAutoGraph(): void {
+    if (!this._autoShowedGraph || this.model.signals.length) return
+    this._autoShowedGraph = false
+    if (!this._isGraphVisibleSet) this._set('ui', 'isGraphVisible', false)
   }
 
   removeSignal(index: number): this {
     const removed = this.model.removeSignal(index)
     if (removed) {
       this.emit('signalRemoved', { signal: removed, index })
+      this._releaseAutoGraph()
       this.drawScene()
     }
     return this
@@ -4521,6 +4667,7 @@ export default class NiiVue extends EventTarget {
       const removed = this.model.removeSignal(i)
       if (removed) this.emit('signalRemoved', { signal: removed, index: i })
     }
+    this._releaseAutoGraph()
     this.drawScene()
     return this
   }
@@ -4953,8 +5100,17 @@ export default class NiiVue extends EventTarget {
   }
 
   async removeAllVolumes(): Promise<void> {
-    const vols = [...this.model.getVolumes()]
-    await this.model.removeAllVolumes()
+    this._clearVolumes()
+    await this._updateGLChanged()
+  }
+
+  /** removeAllVolumes without the GPU update; synchronous. */
+  private _clearVolumes(keep: NVImage[] = []): void {
+    const vols = this.model.getVolumes().filter((v) => !keep.includes(v))
+    this.model.volumes = [...vols]
+    // Its body has no await: the clear completes before this returns.
+    void this.model.removeAllVolumes()
+    this.model.volumes = [...keep]
     this._abortOrphanedFrameRequests(vols)
     this._abandonForNewScene()
     // One event per volume, after the removal, in reverse index order (so
@@ -4962,7 +5118,7 @@ export default class NiiVue extends EventTarget {
     for (let i = vols.length - 1; i >= 0; i--) {
       this.emit('volumeRemoved', { volume: vols[i], index: i })
     }
-    await this._updateGLChanged()
+    this._syncAutoMrsi([])
   }
 
   /**
@@ -4983,16 +5139,24 @@ export default class NiiVue extends EventTarget {
     // carries the removed volume and its former index; the collection no
     // longer holds it.
     this.emit('volumeRemoved', { volume, index: volumeIndex })
+    this._syncAutoMrsi([])
     await this._updateGLChanged()
   }
 
   async removeAllMeshes(): Promise<void> {
-    const meshes = [...this.model.getMeshes()]
+    this._clearMeshes()
+    await this._updateGLMeshes()
+  }
+
+  /** removeAllMeshes without the GPU update. */
+  private _clearMeshes(keep: NVMeshType[] = []): void {
+    const meshes = this.model.getMeshes().filter((m) => !keep.includes(m))
+    this.model.meshes = meshes
     this.model.removeAllMeshes()
+    this.model.meshes = [...keep]
     for (let i = meshes.length - 1; i >= 0; i--) {
       this.emit('meshRemoved', { mesh: meshes[i], index: i })
     }
-    await this._updateGLMeshes()
   }
 
   /**
@@ -5909,8 +6073,10 @@ export default class NiiVue extends EventTarget {
    * the volumes it switches: it belongs to them, not to the group object, which
    * a replacement scene may reuse.
    */
-  /** The running loadDocument, aborted by the next. */
+  /** The running loadDocument until its commit, aborted by the next load. */
   private _documentLoad: AbortController | null = null
+  /** Its part after the commit, aborted by a scene or volume load. */
+  private _documentTail: AbortController | null = null
   // Bumped by setSlidePlane/clearSlidePlane so a pending document restore yields.
   private _slidePlaneGen = 0
 
@@ -5923,10 +6089,13 @@ export default class NiiVue extends EventTarget {
   /**
    * Abort every frame fetch none of whose volumes is still loaded, and cancel
    * the background work (prefetch) of the `removed` volumes' frame sources.
+   * Streamed volumes a document opened are disposed once removed.
    */
   private _abortOrphanedFrameRequests(removed: readonly NVImage[] = []): void {
     for (const v of removed)
       if (!this.volumes.includes(v)) v.frameSource?.cancel?.()
+    for (const c of this._chunkedVolumes)
+      if (c._isDocumentOwned && !c.inScene()) c.dispose()
     for (const [group, request] of this._frameRequests) {
       if (request.members.some((v) => this.volumes.includes(v))) continue
       request.ctl.abort()
@@ -6113,7 +6282,9 @@ export default class NiiVue extends EventTarget {
 
   /** The streamed-volume handle that owns `vol`, if any. */
   private _chunkedOf(vol: NVImage): NVChunkedVolume | undefined {
-    for (const c of this._chunkedVolumes) if (c.id === vol.id) return c
+    // By source: a replacement may reuse the id.
+    for (const c of this._chunkedVolumes)
+      if (c.volume.chunkSource === vol.chunkSource) return c
     return undefined
   }
 
@@ -6725,6 +6896,7 @@ export default class NiiVue extends EventTarget {
     this._queuedCoarseFloor = null
     const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    this._installingFloor = coarseVol
     let failed = false
     try {
       await install
@@ -6737,7 +6909,10 @@ export default class NiiVue extends EventTarget {
         this._queuedCoarseFloor ??= { ...this._floorOwed, write }
       throw err
     } finally {
-      if (this._floorInstall === install) this._floorInstall = null
+      if (this._floorInstall === install) {
+        this._floorInstall = null
+        this._installingFloor = null
+      }
       // Run what waited on this install once it no longer counts as in flight:
       // the restored frame floor, or a re-bake for a window change made during
       // it (it may have kept its cached bake; the renderer skips a matching
@@ -6820,14 +6995,13 @@ export default class NiiVue extends EventTarget {
    *
    * ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
    * swapped for the current volumes. To reload/replace a streamed volume, the
-   * caller removes the previous one first. Because the outgoing volume is still
-   * the base while this runs, a reload should call
-   * {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+   * caller removes the previous one, before or after.
    *
    * Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
    * also installed as the base coarse floor (see
-   * {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-   * resident show coarse detail instead of the scene background.
+   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+   * regions whose bricks are not yet resident show coarse detail instead of
+   * the scene background. A floor the caller set stays until the caller clears it.
    *
    * A load, document, removal or destroy that drops the volume before init
    * completes resolves this with a disposed handle.
@@ -7946,6 +8120,14 @@ export default class NiiVue extends EventTarget {
       hdr.scl_inter = 0.0
       hdr.cal_max = 0
       hdr.cal_min = 0
+      // The header is the background's: a drawing over an aseg must not
+      // reload with FreeSurfer's names unless it was drawn with them, and
+      // one drawn with them over an intensity image needs the label intent.
+      hdr.intent_name = ''
+      if (this.drawColormap.toLowerCase() === 'freesurfer') {
+        hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+        hdr.intent_name = 'freesurfer'
+      }
       // Reorient drawing from RAS to native voxel order
       const nativeDrawing = reorientDrawingToNative(
         volume,
@@ -8140,6 +8322,18 @@ export default class NiiVue extends EventTarget {
     this._syncSent = new WeakMap()
   }
 
+  /** Record that `peer` holds the fields of `state`, limited to those in `shared`. */
+  private _markSent(
+    peer: NiiVue,
+    state: Partial<SyncedState>,
+    shared: Partial<SyncedState>,
+  ): void {
+    const sent = { ...this._syncSent.get(peer) }
+    for (const k of ['view3d', 'crosshair', 'pan'] as const)
+      if (state[k] && shared[k]) sent[k] = state[k]
+    this._syncSent.set(peer, sent)
+  }
+
   private _sync(): void {
     if (!this._syncDirty || this._syncTargets.length === 0) return
     this._syncDirty = false
@@ -8152,6 +8346,11 @@ export default class NiiVue extends EventTarget {
     const { extentsMin: lo, extentsMax: hi } = this.model
     const crosshairTol =
       1e-6 * Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    const sentKeys: (keyof SyncedState)[] = []
+    if (opts['3d']) sentKeys.push('view3d')
+    if (opts['2d'] || opts.crosshair) sentKeys.push('crosshair')
+    if (opts['2d']) sentKeys.push('pan')
+    const holders = new Map<NiiVue, Partial<SyncedState>>([[this, now]])
     for (const target of this._syncTargets) {
       if (target === this) continue
       const sent = this._syncSent.get(target)
@@ -8166,13 +8365,6 @@ export default class NiiVue extends EventTarget {
           )
         )
       }
-      // Within tolerance the last sent crosshair stays, so a slow drag adds up.
-      this._syncSent.set(
-        target,
-        moved('crosshair')
-          ? now
-          : { ...now, crosshair: sent?.crosshair ?? now.crosshair },
-      )
       const dst = target.model.scene
       let changed = false
       let panSynced = false
@@ -8271,20 +8463,26 @@ export default class NiiVue extends EventTarget {
           changed = true
         }
       }
+      // What the target received is not its own move: it must not echo it
+      // back, converted through its own grid, over the move it came from.
+      // Only the fields these options send: another pending change of the
+      // target's own (a pan, with crosshair-only sync) still goes out.
+      const keys = sentKeys.filter(moved)
+      if (keys.length) {
+        const state = syncedState(target)
+        const got: Partial<SyncedState> = {}
+        for (const k of keys) got[k] = state[k]
+        // The others that received it hold it too. Unrecorded, the target's
+        // next redraw would send it over a newer move of theirs, and its own
+        // move back to what it last sent them would look like none. A field
+        // within tolerance stays as last sent, so a slow drag adds up.
+        for (const [peer, theirs] of holders) {
+          target._markSent(peer, got, theirs)
+          peer._markSent(target, theirs, got)
+        }
+        holders.set(target, got)
+      }
       if (changed) {
-        // What the target received is not its own move: it must not echo it
-        // back, converted through its own grid, over the move it came from.
-        // Only the fields these options send: another pending change of the
-        // target's own (a pan, with crosshair-only sync) still goes out.
-        const got = syncedState(target)
-        const back = { ...target._syncSent.get(this) }
-        const keys = [
-          opts['3d'] && 'view3d',
-          (opts['2d'] || opts.crosshair) && 'crosshair',
-          opts['2d'] && 'pan',
-        ] as const
-        for (const k of keys) if (k && moved(k)) back[k] = got[k]
-        target._syncSent.set(this, back)
         // Listeners (a 'slices' plan) re-plan on these, as the setters emit.
         if (panSynced)
           target.emit('change', {
@@ -8776,7 +8974,8 @@ export default class NiiVue extends EventTarget {
    * A drawing whose header has no spatial transform (qform and sform codes 0)
    * is placed by index, so it must match the background's dims.
    * Resolves false on failure, or when a later `loadDrawing`,
-   * `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+   * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+   * while this one is loading.
    */
   async loadDrawing(
     source: string | File | ImageFromUrlOptions,
@@ -8890,6 +9089,7 @@ export default class NiiVue extends EventTarget {
 
   destroy(): void {
     this._supersedeScene()
+    this.cancelDrawingLoad()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true
@@ -9437,9 +9637,14 @@ export default class NiiVue extends EventTarget {
    * and a streamed volume is skipped with a warning. A slide with a saved
    * source and no hosted manifest is skipped when the resolver yields no
    * source, and rebuilt from its embedded manifest when there is no resolver.
-   * A
-   * newer `loadDocument` supersedes this one: its pending source opens are
-   * aborted and anything they would add is dropped.
+   *
+   * Embedded and linked volumes and meshes load before the document replaces
+   * the scene. A replacing load (document, volume, mesh or image) started
+   * before then cancels it and leaves the scene as it was; afterwards a document
+   * or volume load cancels only what is still to come (streamed volumes,
+   * drawing, slide plane). A cancelled document emits no `documentLoaded`.
+   * Volumes, meshes and signals added meanwhile join the document; a slide
+   * plane set meanwhile wins over the document's.
    * Restored slides are viewer-owned: clearing or replacing the plane, or
    * destroying the viewer, disposes them. Reopen the document to reuse them.
    */
@@ -9453,15 +9658,30 @@ export default class NiiVue extends EventTarget {
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
     this._supersedeScene()
-    // Signals added while this document loads join it; earlier ones it replaces.
-    const signalsAtStart = new Set(this.model.signals)
+    // Items added while this document loads join it; earlier ones it replaces.
+    const atStart = {
+      signals: new Set(this.model.signals),
+      volumes: new Set(this.model.volumes),
+      meshes: new Set(this.model.meshes),
+      slideGen: this._slidePlaneGen,
+    }
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {
       resolve: options?.resolveSource,
       signal: load.signal,
       groups: new Map(),
+      pending: new Map(),
     }
+    // Volumes installed after the commit. Their ids stay reserved until then: a
+    // volume added meanwhile must not take one that a saved link names.
+    const reserved: NVModel['reservedVolumes'] = []
+    const releasePending = () => {
+      for (const src of restore.pending.values()) disposeSource(src)
+      restore.pending.clear()
+      reserved.length = 0
+    }
+    load.signal.addEventListener('abort', releasePending)
     // Fetch the document file
     const buffer = await NVLoader.fetchFile(source)
     // Superseded by a newer loadDocument: leave the scene to it.
@@ -9488,12 +9708,9 @@ export default class NiiVue extends EventTarget {
     for (const v of doc.volumes ?? [])
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')
-    // Colormaps first: volumes resolve their colormap names while rebuilding.
-    // All are checked before any is registered, so a malformed one rejects
-    // the document without recoloring the live scene.
-    const colormaps = Object.entries(doc.colormaps ?? {})
-    for (const [name, cmap] of colormaps) NVCmaps.colormapEntry(name, cmap)
-    for (const [name, cmap] of colormaps) this.addColormap(name, cmap)
+    // Checked before anything loads: a malformed colormap rejects the document.
+    // Its items load under private names; the commit registers the real ones.
+    const names = NVCmaps.aliasColormaps(doc.colormaps ?? {})
     // An invalid layout falls back to the default rather than reject the
     // scene; drawColormap likewise, after applyDocumentToModel below.
     try {
@@ -9503,13 +9720,142 @@ export default class NiiVue extends EventTarget {
       if (doc.layout) doc.layout.customLayout = null
     }
 
-    // Clear existing data (releases GPU resources)
-    this.closeDrawing()
-    this.clearSlidePlane()
-    const slideGen = this._slidePlaneGen
-    await this.removeAllVolumes()
-    await this.removeAllMeshes()
+    // Load every item before touching the scene, so a load that supersedes
+    // this one before the commit below leaves the current scene untouched.
+    // Volumes load in order: a resolver's frame groups follow it.
+    const volumes: PreparedDocumentVolume[] = []
+    let meshes: NVMeshType[]
+    try {
+      for (const v of doc.volumes ?? []) {
+        const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
+        const saved = entry?.source
+        if (!entry) volumes.push(null)
+        // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
+        else if (saved && !entry.data && !entry.url) {
+          const stream = await openStreamedSource(
+            { ...entry, source: saved },
+            restore,
+          )
+          volumes.push(stream ? { entry, stream } : null)
+        } else {
+          renameColormaps(entry, names.alias)
+          const image = await NVDocument.prepareVolume(entry)
+          if (image) renameColormaps(image, names.unalias)
+          if (image && saved) await attachFrameSource(image, saved, restore)
+          volumes.push(image ? { entry, image } : null)
+        }
+        if (load.signal.aborted) return
+      }
+      meshes = (
+        await Promise.all(
+          (doc.meshes ?? []).map(async (m) => {
+            const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
+            if (!entry) return null
+            renameColormaps(entry, names.alias)
+            const mesh = await NVDocument.prepareMesh(entry)
+            if (mesh) renameColormaps(mesh, names.unalias)
+            return mesh
+          }),
+        )
+      ).filter((m) => m !== null)
+    } catch (err) {
+      load.abort()
+      throw err
+    } finally {
+      names.release()
+    }
     if (load.signal.aborted) return
+
+    // Commit: replace the scene synchronously, so no other load interleaves.
+    // From here a mesh or image load no longer cancels it.
+    this._documentLoad = null
+    this._documentTail = load
+    try {
+      const firstStream = volumes.findIndex((p) => p?.stream)
+      const rest = firstStream < 0 ? [] : volumes.splice(firstStream)
+      // A listener may start another load, so none runs until the scene is whole.
+      const held: Event[] = []
+      this._heldEvents = held
+      let committed: { installed: (NVImage | null)[]; slideGen: number }
+      try {
+        committed = this._commitDocument(doc, restore, {
+          volumes,
+          rest,
+          meshes,
+          atStart,
+          fill: options?.fill ?? this._settingsFillPolicy,
+        })
+        // After the commit, which may rename them.
+        reserved.push(...rest.flatMap((p) => (p ? { id: p.entry.id } : [])))
+        this.model.reservedVolumes = reserved
+      } finally {
+        // Includes events the listeners emit, so the order holds.
+        for (const event of held) this.dispatchEvent(event)
+        this._heldEvents = null
+      }
+      await this._finishDocument(doc, load, restore, {
+        rest,
+        ...committed,
+        resolveUrl,
+      })
+    } finally {
+      releasePending()
+      if (this._documentTail === load) this._documentTail = null
+    }
+  }
+
+  /** Events emitted while a document commits; null otherwise. */
+  private _heldEvents: Event[] | null = null
+
+  /** The synchronous part of loadDocument: the scene becomes the document's. */
+  private _commitDocument(
+    doc: NVDocument.NVDocumentData,
+    restore: SourceRestore,
+    prepared: {
+      volumes: PreparedDocumentVolume[]
+      rest: PreparedDocumentVolume[]
+      meshes: NVMeshType[]
+      atStart: {
+        signals: Set<NVSignalType>
+        volumes: Set<NVImage>
+        meshes: Set<NVMeshType>
+        slideGen: number
+      }
+      fill: SettingsFillPolicy | undefined
+    },
+  ): { installed: (NVImage | null)[]; slideGen: number } {
+    const { volumes, rest, meshes, atStart, fill } = prepared
+    // It would write its own camera over the document's.
+    this._animation?.stop('superseded')
+    this.closeDrawing()
+    // A slide plane set since the load began wins over the document's.
+    let slideGen = atStart.slideGen
+    if (slideGen === this._slidePlaneGen || !this._slidePlane) {
+      this.clearSlidePlane()
+      slideGen = this._slidePlaneGen
+    }
+    const lateVolumes = this.model.volumes.filter(
+      (v) => !atStart.volumes.has(v),
+    )
+    const lateMeshes = this.model.meshes.filter((m) => !atStart.meshes.has(m))
+    this._clearVolumes(lateVolumes)
+    this._clearMeshes(lateMeshes)
+    for (const [name, cmap] of Object.entries(doc.colormaps ?? {}))
+      this.addColormap(name, cmap)
+    // Late volumes keep their ids; a document volume that clashes is renamed,
+    // with the links to it.
+    const entries = [...volumes, ...rest].flatMap((p) => p?.entry ?? [])
+    const saved = doc.volumes ?? []
+    const renamed = new Map<string | undefined, string>()
+    for (const { id } of saved)
+      if (id !== undefined && lateVolumes.some((v) => v.id === id))
+        renamed.set(id, uniqueVolumeId(id, [...lateVolumes, ...saved]))
+    if (renamed.size) {
+      for (const e of entries) {
+        e.id = renamed.get(e.id) ?? e.id
+        e.modulationImage = renamed.get(e.modulationImage) ?? e.modulationImage
+      }
+    }
     // Loads deferred behind an earlier thumbnail would replace the document.
     this._deferredVolumes = null
     this._deferredMeshes = null
@@ -9530,15 +9876,15 @@ export default class NiiVue extends EventTarget {
     const signalsBefore = [...this.model.signals]
     const annotationsBefore = this.model.annotations.map((a) => a.id)
     const customDataBefore = this.model.customData
-    NVDocument.applyDocumentToModel(
-      this.model,
-      doc,
-      options?.fill ?? this._settingsFillPolicy,
-    )
+    NVDocument.applyDocumentToModel(this.model, doc, fill)
+    // Shown once it loads (_finishDocument): set, it would defer other loads.
+    this.model.ui.isThumbnailVisible = false
     // Late signals were announced already: they keep their ids and are not
     // announced again; a document signal that clashes is renamed instead.
-    const lateSignals = signalsBefore.filter((s) => !signalsAtStart.has(s))
+    const lateSignals = signalsBefore.filter((s) => !atStart.signals.has(s))
     const docSignals = this.model.signals.splice(0)
+    for (const s of docSignals)
+      s.attachedToId = renamed.get(s.attachedToId) ?? s.attachedToId
     for (const s of [...lateSignals, ...docSignals]) this.model.addSignal(s)
     this.model.signals.push(...this.model.signals.splice(0, lateSignals.length))
     // Checked once resolved, so a filled default counts too; after the clear,
@@ -9548,7 +9894,7 @@ export default class NiiVue extends EventTarget {
     const drawCmap: unknown = this.model.draw.colormap
     if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
       log.warn(
-        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs 0..255; using the default`,
+        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs in 1..255; using the default`,
       )
       this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }
@@ -9578,129 +9924,140 @@ export default class NiiVue extends EventTarget {
       })
     }
 
-    // Restore thumbnail if present in document
-    const thumbnailUrl = this.model.ui.thumbnailUrl
-      ? resolveUrl
-        ? resolveUrl(this.model.ui.thumbnailUrl, 'thumbnail')
-        : this.model.ui.thumbnailUrl
-      : null
-    if (thumbnailUrl) {
-      this.model.ui.thumbnailUrl = thumbnailUrl
-      this.opts.thumbnail = thumbnailUrl
-      this.model.ui.isThumbnailVisible = true
-      // A thumbnail is decoration: one that cannot load (relative path,
-      // offline, blocked) must not cost the document its data.
-      try {
-        if (this.view) await this.view.loadThumbnail(thumbnailUrl)
-        if (load.signal.aborted) return
-      } catch (err) {
-        log.warn(`loadDocument: thumbnail not loaded: ${err}`)
-        this.model.ui.isThumbnailVisible = false
-      }
-    } else if (this.model.ui.thumbnailUrl) {
-      // Refused by resolveUrl: never requested, never shown.
-      this.model.ui.isThumbnailVisible = false
-    }
-
-    // Reconstruct volumes SEQUENTIALLY so document order is preserved —
-    // addVolume pushes when its async prepare resolves, so a parallel map would
-    // let a fast-loading volume land in the wrong slot (volume order defines
-    // background vs overlays, and modulator/drawing links depend on it).
-    // Reconstruction goes through the model (one GPU update for the whole
-    // load, below), so emit the events the controller's addVolume/addMesh/
+    // Volumes up to the first streamed one install now; that one loads
+    // asynchronously, so it and the rest install in order after the commit.
+    // Reconstruction goes through the model (_finishDocument updates the
+    // GPU), so emit the events the controller's addVolume/addMesh/
     // addSignal would have: each after its item is in the collection.
-    let isBackgroundSkipped = false
-    for (const [i, v] of (doc.volumes ?? []).entries()) {
-      const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
-      if (!entry) {
-        if (i === 0) isBackgroundSkipped = true
-        continue
-      }
-      const saved = entry.source
-      // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
-      if (saved && !entry.data && !entry.url) {
-        // Added (and announced) through addVolume, like loadChunkedVolume.
-        const restored = await restoreStreamedVolume(
-          this,
-          { ...entry, source: saved },
-          restore,
-        )
-        if (load.signal.aborted) return
-        if (!restored && i === 0) isBackgroundSkipped = true
-        continue
-      }
-      const volume = await NVDocument.reconstructVolume(this.model, entry)
-      if (volume && saved) await attachFrameSource(volume, saved, restore)
-      if (load.signal.aborted) {
-        // A newer document cleared the scene; this volume is not part of it.
-        const at = volume ? this.model.volumes.indexOf(volume) : -1
-        if (at >= 0) this.model.volumes.splice(at, 1)
-        return
-      }
-      if (volume) this.emit('volumeLoaded', { volume })
-      else if (i === 0) isBackgroundSkipped = true
-    }
-    // Meshes have no background/overlay ordering role; load them in parallel.
-    const meshesBefore = this.model.meshes.length
-    const added = await Promise.all(
-      (doc.meshes ?? []).map((m) => {
-        const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
-        return entry ? NVDocument.reconstructMesh(this.model, entry) : undefined
-      }),
+    const installed = volumes.map((p) =>
+      this._installDocumentVolume(p, restore),
     )
-    if (load.signal.aborted) {
-      // A newer document cleared the scene; these meshes are not part of it.
-      this.model.meshes = this.model.meshes.filter((m) => !added.includes(m))
-      return
-    }
-    // Parallel loads append as they finish; restore the document's order.
-    const loaded = this.model.meshes.slice(meshesBefore)
-    this.model.meshes = [
-      ...this.model.meshes.slice(0, meshesBefore),
-      ...loaded
-        .filter((m) => added.includes(m))
-        .sort((a, b) => added.indexOf(a) - added.indexOf(b)),
-      ...loaded.filter((m) => !added.includes(m)),
-    ]
-    for (const mesh of this.model.meshes.slice(meshesBefore)) {
-      this.emit('meshLoaded', { mesh })
-    }
-    for (const signal of docSignals) {
-      this.emit('signalLoaded', { signal })
-    }
+    // Late volumes keep their ids and stack after those installed here.
+    this.model.volumes.push(...this.model.volumes.splice(0, lateVolumes.length))
+    this.model.meshes = [...meshes, ...lateMeshes]
+    this.model._setupPivot3D()
+    for (const mesh of meshes) this.emit('meshLoaded', { mesh })
+    for (const signal of docSignals) this.emit('signalLoaded', { signal })
+    // The document owns its graph (#992). Only the spectrum of a volume added
+    // meanwhile is still automatic: _clearVolumes retired any other.
+    this._autoShowedGraph = false
+    this._isGraphVisibleSet = true
+    return { installed, slideGen }
+  }
 
-    // Update GPU resources and render
+  private _installDocumentVolume(
+    p: PreparedDocumentVolume,
+    restore: SourceRestore,
+  ): NVImage | null {
+    if (!p?.image) return null
+    restore.pending.delete(p.image)
+    const volume = NVDocument.installVolume(this.model, p.image, p.entry)
+    this.emit('volumeLoaded', { volume })
+    return volume
+  }
+
+  /**
+   * The part of loadDocument after its commit: the thumbnail, streamed
+   * volumes, GPU upload, drawing and slide plane. A scene or volume load
+   * cancels it.
+   */
+  private async _finishDocument(
+    doc: NVDocument.NVDocumentData,
+    load: AbortController,
+    restore: SourceRestore,
+    tail: {
+      rest: PreparedDocumentVolume[]
+      installed: (NVImage | null)[]
+      slideGen: number
+      resolveUrl?: DocumentUrlResolver
+    },
+  ): Promise<void> {
+    const { rest, installed, resolveUrl } = tail
+    const reserved = this.model.reservedVolumes
+    // The commit replaced the scene on the CPU; the view must not keep the
+    // old scene's released resources across the awaits below.
     await this._updateGLChanged()
     if (load.signal.aborted) return
     // A document's fontScale/fontMinSize take effect at resize (#377).
     this.resize()
+    // Restore thumbnail if present in document
+    const savedThumbnail = this.model.ui.thumbnailUrl
+    // A thumbnail is decoration: one that cannot load (relative path,
+    // offline, blocked) must not cost the document its data.
+    try {
+      const thumbnailUrl =
+        savedThumbnail && resolveUrl
+          ? resolveUrl(savedThumbnail, 'thumbnail')
+          : savedThumbnail
+      if (thumbnailUrl) {
+        this.model.ui.thumbnailUrl = thumbnailUrl
+        this.opts.thumbnail = thumbnailUrl
+        this.isThumbnailVisible = true
+        if (this.view) await this.view.loadThumbnail(thumbnailUrl)
+        this.drawScene()
+      }
+    } catch (err) {
+      log.warn(`loadDocument: thumbnail not loaded: ${err}`)
+      // The setter replays loads deferred behind it; a newer document's own
+      // thumbnail is not ours to hide.
+      if (this._documentTail === load) this.isThumbnailVisible = false
+    }
+
+    for (const p of rest) {
+      if (load.signal.aborted) return
+      if (!p?.stream) {
+        if (p) reserved.shift()
+        installed.push(this._installDocumentVolume(p, restore))
+        continue
+      }
+      restore.pending.delete(p.stream)
+      // Added (and announced) through addVolume, like loadChunkedVolume.
+      const { entry } = p
+      const saved = entry.source as NonNullable<typeof entry.source>
+      installed.push(
+        await restoreStreamedVolume(
+          this,
+          { ...entry, source: saved },
+          p.stream,
+          restore,
+          reserved[0],
+        ),
+      )
+      reserved.shift()
+    }
+    if (rest.length) await this._updateGLChanged()
+    if (load.signal.aborted) return
 
     // Restore drawing from RLE-encoded bitmap in document. It is drawn on the
-    // document's first volume; if resolveUrl skipped that one, volumes[0] is
-    // some other volume and the drawing has nowhere to go.
-    if (isBackgroundSkipped && doc.drawingBitmapRLE) {
-      log.warn('loadDocument: first volume skipped; its drawing is not loaded')
-    } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength) {
-      const back = this.model.getVolumes()[0]
-      if (back) {
-        const dv = createDrawingVolume(back)
-        // Check the claimed length before decodeRLE allocates it.
-        if (doc.drawingBitmapLength !== dv.nVox3D) {
-          log.warn(
-            `loadDocument: drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`,
-          )
-        } else {
-          dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
-        }
-        this._drawingGeneration++ // a loadDrawing still reading loses to this
-        this._installDrawing(dv, 'load')
+    // document's first volume; if that one was skipped, or is no longer the
+    // background, there is nowhere for it to go.
+    const back = installed[0]
+    if (doc.drawingBitmapRLE && (!back || this.volumes[0] !== back)) {
+      log.warn(
+        'loadDocument: drawing is not loaded: its volume is not the background',
+      )
+    } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength && back) {
+      const dv = createDrawingVolume(back)
+      // Check the claimed length before decodeRLE allocates it.
+      if (doc.drawingBitmapLength !== dv.nVox3D) {
+        log.warn(
+          `loadDocument: drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`,
+        )
+      } else {
+        dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
       }
+      this._drawingGeneration++ // a loadDrawing still reading loses to this
+      this._installDrawing(dv, 'load')
     }
 
     // Restore a registered slide plane + its slide-space drawing (v8+).
     if (doc.slidePlane) {
       try {
-        await this._restoreSlidePlaneFromDoc(doc.slidePlane, restore, slideGen)
+        await this._restoreSlidePlaneFromDoc(
+          doc.slidePlane,
+          restore,
+          tail.slideGen,
+        )
         if (load.signal.aborted) return
       } catch (err) {
         if (load.signal.aborted) return

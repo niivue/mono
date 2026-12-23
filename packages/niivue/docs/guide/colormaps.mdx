@@ -9,6 +9,11 @@ Each volume maps its intensities onto a colormap. Two numbers control the
 mapping: `calMin` gets the first color and `calMax` gets the last.
 Changing them is how you set the contrast (the window) of an image.
 
+A 24-bit RGB volume has no colormap. Its window sets its transparency instead,
+in 3D and, for an overlay, on 2D slices: a voxel whose brightest channel is at
+or below `calMin` is clear, and one at `calMax` is opaque. A streamed RGB volume
+stays opaque. An RGBA volume keeps its own alpha and ignores the window.
+
 <Demo name="colormaps" />
 
 ## Choosing a colormap

@@ -188,7 +188,7 @@ nv.volumeCinematic = { shadow: 0.8, ao: 0.6, labelMode: 'only' } // merged
 `drawIsEnabled`, `drawPenValue`, `drawPenSize`, `drawIsFillOverwriting`, `drawOpacity`, `drawRimOpacity`, `drawColormap`
 
 **Interaction** (no prefix -- delegate to `model.interaction`):
-`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `renderDragMode`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
+`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isKeyboardShortcutEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `renderDragMode`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
 
 **Annotation** (prefix `annotation` -- delegate to `model.annotation`):
 `annotationIsEnabled`, `annotationActiveLabel`, `annotationActiveGroup`, `annotationBrushRadius`, `annotationIsErasing`, `annotationIsVisibleIn3D`, `annotationStyle`, `annotationTool`
@@ -206,7 +206,7 @@ Use **methods** for:
 - Special formats: `setClipPlane([depth, azimuth, elevation])`
 - String-to-number mapping: `setDragMode('contrast')`
 - IO: `saveDocument()`, `loadDocument()`, `saveBitmap()`, `getCanvasImage()` (sync `ImageData` of the region the instance draws; null if it cannot draw), `loadFiles(files, { add })` (what a canvas drop does: `.nvd` via `loadDocument`, `.json` sidecars paired by basename, else `addImage` / `loadImage`; per-file failures are logged)
-- Remote assets: `setFont(font)` / `setFontFromUrl({ atlas, metrics })`, `addColormap(name, cmap)` / `addColormapFromUrl(url, name?)` / `hasColormap(name)` / `colormapWindow(name)` / `colormapNames(kind?)`, `loadMatcap(nameOrUrl)`. `addColormapFromUrl` derives `name` from the filename (stripping `.json.gz`/`.gz`/`.json`) if omitted, and dispatches `colormapAdded` after registration. A colormap with a `labels` array (even empty) is a label table; `setVolume(i, { colormap })` selects either kind, so atlases need no separate call. The same holds for mesh layers: `addMeshLayer`, `setMeshLayerProperty` and `loadMeshes` layer options given a label table look colours up by ID (label 0 transparent). At load, a layer keeps the label table its file carried (a GIfTI or CIFTI label file) unless a label colormap replaces it. Changing the colormap later with `setMeshLayerProperty` to a different continuous one clears the table. A layer loaded from a label file still reports its default colormap (`warm`), so resending that name keeps the table; pass `colormapLabel: null` to clear it.
+- Remote assets: `setFont(font)` / `setFontFromUrl({ atlas, metrics })`, `addColormap(name, cmap)` / `addColormapFromUrl(url, name?)` / `hasColormap(name)` / `colormapWindow(name)` / `colormapNames(kind?)`, `loadMatcap(nameOrUrl)`. `addColormapFromUrl` derives `name` from the filename (stripping `.json.gz`/`.gz`/`.json`) if omitted, and dispatches `colormapAdded` after registration. A colormap with a `labels` array (even empty) is a label table (optional `codes`: one `<scheme>:<code>[/<scheme>:<modifier>]` per entry); `setVolume(i, { colormap })` selects either kind, so atlases need no separate call. The same holds for mesh layers: `addMeshLayer`, `setMeshLayerProperty` and `loadMeshes` layer options given a label table look colours up by ID (label 0 transparent). At load, a layer keeps the label table its file carried (a GIfTI or CIFTI label file) unless a label colormap replaces it. Changing the colormap later with `setMeshLayerProperty` to a different continuous one clears the table. A layer loaded from a label file still reports its default colormap (`warm`), so resending that name keeps the table; pass `colormapLabel: null` to clear it.
 
 ### Batch Updates for Per-Item Config
 Use the same option type for loading and updating:
@@ -335,7 +335,7 @@ Used by `addMeshLayer()` and `setMeshLayerProperty()`:
 - Display: `calMin`, `calMax`, `calMinNeg`, `calMaxNeg`, `colormap`, `colormapNegative`, `colormapType`
 - Behavior: `isTransparentBelowCalMin`, `isAdditiveBlend`, `isColormapInverted`, `opacity`
 - UI: `isColorbarVisible`, `outlineWidth`
-- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true; false shows the mesh colour beneath instead)
+- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true, false for `.label` label layers; false shows the mesh colour beneath instead)
 
 ### Tract Options
 Used by `setTractOptions()`:

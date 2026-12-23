@@ -414,8 +414,9 @@ export function fusePlan(
 }
 
 /**
- * Planar samples to opaque RGBA8 through `plan`: the CPU reference of the GPU
- * fuse (thumbnails, the wand). Level = round(clamp((v - calMin) * 255 /
+ * Planar samples to RGBA8 through `plan`: the CPU reference of the GPU fuse
+ * (thumbnails, the wand). Opaque, but transparent black where every intensity
+ * layer is missing (NaN) and no label shows. Level = round(clamp((v - calMin) * 255 /
  * (calMax - calMin), 0, 255)), the shaders' floor(x + 0.5) with ties up.
  */
 export function fuseSamples(
@@ -424,15 +425,18 @@ export function fuseSamples(
   plan: FusePlan,
 ): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(pixels * 4)
-  for (let o = 3; o < out.length; o += 4) out[o] = 255
+  const float = samples instanceof Float32Array && plan.layers.length > 0
+  if (!float) for (let o = 3; o < out.length; o += 4) out[o] = 255
   for (const { plane, calMin, calMax, colormap } of plan.layers) {
     // MONOCHROME1 inverts the level before the colormap: the row reversed.
-    const rgba = lutrgba8(colormap, plan.invert)
+    // Entry 256, black: a missing sample.
+    const rgba = new Uint8ClampedArray(1028)
+    rgba.set(lutrgba8(colormap, plan.invert))
     const width = calMax - calMin
     const base = plane * pixels
     // Multiply before dividing, so a midpoint like 127.5 is exact and rounds
-    // up; NaN (a float sample) falls through to 0. A window near the float64
-    // max would overflow that: halve and divide first instead.
+    // up. A window near the float64 max would overflow that: halve and divide
+    // first instead.
     const half = calMax / 2 - calMin / 2
     const level: (v: number) => number =
       Math.abs(calMin) < 1e305 && Number.isFinite(width)
@@ -440,8 +444,12 @@ export function fuseSamples(
         : (v) => ((v / 2 - calMin / 2) / half) * 255
     const at = (i: number): number => {
       const x = level(samples[base + i] as number)
-      return (x > 0 ? (x < 255 ? Math.round(x) : 255) : 0) * 4
+      // NaN fails both tests.
+      return (x > 0 ? (x < 255 ? Math.round(x) : 255) : x <= 0 ? 0 : 256) * 4
     }
+    if (float)
+      for (let i = 0; i < pixels; i++)
+        if (!Number.isNaN(samples[base + i])) out[i * 4 + 3] = 255
     // One loop per blend, no per-pixel branch on it.
     if (plan.additive) {
       // Uint8ClampedArray saturates the sum at 255.
@@ -465,7 +473,7 @@ export function fuseSamples(
     const base = l.plane * pixels
     const [sel, other, size] = labelUniforms(l)
     // Packed 0xBBGGRR, the highlight applied: (byte * m) >> 8, m 256 or LABEL_DIM.
-    const at = (i: number): number => {
+    const color = (i: number): number => {
       const id = labelId(samples[base + i] as number)
       const c = id < size ? (colors[id] as number) : labelColor(id)
       const m = id === sel ? 256 : other
@@ -475,6 +483,14 @@ export function fuseSamples(
         (((((c >>> 16) & 255) * m) >>> 8) << 16)
       )
     }
+    // A label over a missing intensity still shows.
+    const at = float
+      ? (i: number): number => {
+          const c = color(i)
+          if (c) out[i * 4 + 3] = 255
+          return c
+        }
+      : color
     if (plan.additive) {
       for (let i = 0, o = 0; i < pixels; i++, o += 4) {
         const c = at(i)

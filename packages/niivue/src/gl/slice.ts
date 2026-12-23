@@ -15,6 +15,7 @@ import {
 import type { SliceInterpolation } from '@/volume/interpolation'
 import {
   blendOver,
+  createSampler,
   createUnitQuad,
   deleteGLObjects,
   setTexParams,
@@ -350,19 +351,6 @@ export class SliceRenderer extends NVRenderer {
     this.isReady = false
     this._gl = null
   }
-}
-
-function createSampler(
-  gl: WebGL2RenderingContext,
-  filter: number,
-): WebGLSampler | null {
-  const s = gl.createSampler()
-  if (!s) return null
-  gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, filter)
-  gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, filter)
-  for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
-    gl.samplerParameteri(s, wrap, gl.CLAMP_TO_EDGE)
-  return s
 }
 
 /** 2x2x2 all-zero RGBA texture bound when a slot has no data. */

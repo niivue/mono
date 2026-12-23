@@ -56,6 +56,7 @@ export class ThumbnailRenderer extends NVRenderer {
   private _texHeight = 0
   private _canvasWidth = 1
   private _canvasHeight = 1
+  private _loads = 0
 
   init(gl: WebGL2RenderingContext): void {
     if (this.isReady) return
@@ -71,7 +72,9 @@ export class ThumbnailRenderer extends NVRenderer {
       gl.deleteTexture(this._texture)
       this._texture = null
     }
+    const load = ++this._loads
     const image = await loadImageElement(url)
+    if (load !== this._loads) return // a newer load or destroy() won
     this._texWidth = image.width
     this._texHeight = image.height
     this._texture = gl.createTexture()
@@ -117,6 +120,7 @@ export class ThumbnailRenderer extends NVRenderer {
   }
 
   destroy(): void {
+    this._loads++
     const gl = this._gl
     if (!gl) return
     if (this._texture) {

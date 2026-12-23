@@ -36,7 +36,7 @@ import {
 } from '@/volume/VolumeRendererBase'
 import { blendOverlaysGL, destroyBlendOverlaysGL } from './blendOverlays'
 import * as depthPickShader from './depthPickShader'
-import { blendOver, setTexParams } from './glUtil'
+import { blendOver, createSampler, setTexParams } from './glUtil'
 import * as gradient from './gradient'
 import {
   type ChunkUploaderGL,
@@ -551,7 +551,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     gl: WebGL2RenderingContext,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): ChunkUploaderGL {
     return createChunkUploaderGL(
@@ -721,15 +721,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     // texture for smooth gradient computation at first-hit (unit 5 keeps
     // NEAREST filtering for the categorical ray-march).
     if (!this.drawingLinearSampler) {
-      const s = gl.createSampler()
-      if (s) {
-        gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-        gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-        gl.samplerParameteri(s, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-        gl.samplerParameteri(s, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-        gl.samplerParameteri(s, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
-        this.drawingLinearSampler = s
-      }
+      this.drawingLinearSampler = createSampler(gl, gl.LINEAR)
     }
     gl.activeTexture(gl.TEXTURE7)
     gl.bindTexture(

@@ -10,6 +10,7 @@ import type { NVSlideAttribution } from '@/slide/NVSlide'
 import type { SlideTileSource } from '@/slide/slideSource'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { markVolumeDataChanged } from '@/volume/dataVersion'
+import { NVChunkedVolume } from '@/volume/NVChunkedVolume'
 
 /**
  * Reopens a saved {@link VolumeSourceDescriptor} for `loadDocument`. `streamed`
@@ -178,6 +179,8 @@ export interface SourceRestore {
   resolve?: DocumentSourceResolver
   signal: AbortSignal
   groups: Map<number, object>
+  /** Opened sources no viewer volume holds yet, by source or prepared volume. */
+  pending: Map<object, DocumentSource>
 }
 
 async function open(
@@ -216,7 +219,7 @@ async function open(
   }
 }
 
-function dispose(src: DocumentSource | null | undefined) {
+export function dispose(src: DocumentSource | null | undefined): void {
   if (src && 'dispose' in src) src.dispose?.()
 }
 
@@ -278,6 +281,7 @@ export async function attachFrameSource(
     dispose(src)
     return
   }
+  restore.pending.set(vol, src)
   const frame = Math.min(Math.max(0, s.frame), Math.max(1, src.count) - 1)
   if (warnRevision(name, s.descriptor.revision, src.revision) && vol.img) {
     try {
@@ -288,8 +292,7 @@ export async function attachFrameSource(
         log.warn(`loadDocument: "${name}" keeps its saved frame`, err)
     }
   }
-  // Superseded: nothing holds the source now.
-  if (restore.signal.aborted) return dispose(src)
+  if (restore.signal.aborted) return
   const group = groupOf(restore, s)
   vol.frameSource = {
     frame,
@@ -307,26 +310,44 @@ export async function attachFrameSource(
 }
 
 /**
- * Reopen a streamed volume (no voxels in the document) through the resolver
- * and show its saved frame and display state. Without a source it is skipped
- * with a warning. Returns the added volume, or null.
+ * Reopen a streamed volume's source (no voxels in the document) through the
+ * resolver. Without one it is skipped with a warning: null.
  */
-export async function restoreStreamedVolume(
-  nv: NiiVue,
+export async function openStreamedSource(
   v: NVDocumentVolume & { source: NVDocumentSource },
   restore: SourceRestore,
-): Promise<NVImage | null> {
+): Promise<ChunkedVolumeSource | null> {
   const name = v.name ?? v.source.descriptor.url
   const src = await open(restore, v.source.descriptor, true, name)
   if (!src || !('fetchChunk' in src)) {
     dispose(src)
-    log.warn(`loadDocument: streamed volume "${name}" not restored: no source`)
+    if (!restore.signal.aborted)
+      log.warn(
+        `loadDocument: streamed volume "${name}" not restored: no source`,
+      )
     return null
   }
+  restore.pending.set(src, src)
   warnRevision(name, v.source.descriptor.revision, src.revision)
-  let chunked: Awaited<ReturnType<NiiVue['loadChunkedVolume']>>
+  return src
+}
+
+/**
+ * Show a streamed volume from its {@link openStreamedSource} source, with its
+ * saved frame and display state. Returns the added volume, or null. The volume
+ * takes the id `reservation` holds for it.
+ */
+export async function restoreStreamedVolume(
+  nv: NiiVue,
+  v: NVDocumentVolume & { source: NVDocumentSource },
+  src: ChunkedVolumeSource,
+  restore: SourceRestore,
+  reservation: Pick<NVImage, 'chunkSource'>,
+): Promise<NVImage | null> {
+  const name = v.name ?? v.source.descriptor.url
+  let chunked: NVChunkedVolume
   try {
-    chunked = await nv.loadChunkedVolume(src, {
+    chunked = new NVChunkedVolume(nv, src, {
       name: v.name,
       id: v.id,
       colormap: v.colormap,
@@ -339,26 +360,30 @@ export async function restoreStreamedVolume(
       // The descriptor with the source's current revision, for the next save.
       descriptor: { ...v.source.descriptor, revision: src.revision },
     })
+    reservation.chunkSource = chunked.volume.chunkSource
+    await chunked.init()
   } catch (err) {
     // One volume that cannot open must not cost the document the rest.
     src.dispose?.()
     log.warn(`loadDocument: streamed volume "${name}" not restored`, err)
     return null
   }
-  const vol = nv.volumes.find((x) => x.id === chunked.id) ?? null
-  if (restore.signal.aborted) {
+  // By source: a newer load may reuse the id.
+  const vol =
+    nv.volumes.find((x) => x.chunkSource === chunked.volume.chunkSource) ?? null
+  // Superseded, or removed while it loaded: nothing holds the source now.
+  if (restore.signal.aborted || !vol) {
     chunked.dispose()
     if (vol) await nv.removeVolume(nv.volumes.indexOf(vol))
     src.dispose?.()
     return null
   }
-  if (vol) {
-    const display: Record<string, unknown> = {}
-    for (const key of DISPLAY_FIELDS)
-      if (v[key] !== undefined) display[key] = v[key]
-    if (Object.keys(display).length)
-      await nv.setVolume(nv.volumes.indexOf(vol), display)
-  }
+  chunked._isDocumentOwned = true
+  const display: Record<string, unknown> = {}
+  for (const key of DISPLAY_FIELDS)
+    if (v[key] !== undefined) display[key] = v[key]
+  if (Object.keys(display).length)
+    await nv.setVolume(nv.volumes.indexOf(vol), display)
   return vol
 }
 

@@ -151,6 +151,20 @@ describe('parseOmeXml', () => {
     </Pixels></Image></OME>`
     expect(parseOmeXml(xml)?.sizeC).toBe(3)
   })
+
+  test('scans unclosed tags and long names in linear time', () => {
+    const xml = `<OME><Image><Pixels SizeX="1" SizeY="1" ${'a'.repeat(80000)}>${'<Channel '.repeat(80000)}`
+    const start = performance.now()
+    expect(parseOmeXml(xml)?.channels).toEqual([])
+    expect(parseOmeXml(`<OME><Image>${'<Pixels '.repeat(80000)}`)).toBeNull()
+    // About 1 ms; a quadratic pattern takes seconds.
+    expect(performance.now() - start).toBeLessThan(1000)
+    // Adjacent attributes still split; a name may not start with a digit.
+    const adjacent = parseOmeXml(
+      `<OME><Image><Pixels SizeX="1"SizeY='2' 9SizeZ="5">`,
+    )
+    expect([adjacent?.sizeY, adjacent?.sizeZ]).toEqual([2, 1])
+  })
 })
 
 describe('parseOmeColor', () => {
@@ -337,6 +351,7 @@ describe('parseImageJDescription', () => {
       slices: 30,
       frames: 1,
       spacingUm: 1.5,
+      unitUm: 1,
     })
   })
 
@@ -349,6 +364,13 @@ describe('parseImageJDescription', () => {
   test('reports zero spacing for a unit it cannot interpret', () => {
     expect(
       parseImageJDescription('ImageJ=1.53\nspacing=3\nunit=pixel')?.spacingUm,
+    ).toBe(0)
+  })
+
+  test('reports zero spacing for a non-finite spacing', () => {
+    expect(
+      parseImageJDescription('ImageJ=1.53\nspacing=Infinity\nunit=micron')
+        ?.spacingUm,
     ).toBe(0)
   })
 

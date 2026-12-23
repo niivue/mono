@@ -190,6 +190,8 @@ uniform mat4 mtx;
 uniform int isLabel;
 uniform float labelMin;
 uniform float labelWidth;
+// Alpha of generated label colours outside the table; 0 = clamp to it.
+uniform float offTableAlpha;
 // Label-boundary probe distance in input voxels; 0 = filled regions.
 uniform float atlasOutline;
 // Modulation: scale RGB (mode 1) or alpha (mode 2) by a second volume's
@@ -198,6 +200,17 @@ uniform float atlasOutline;
 uniform highp sampler3D modVol;
 uniform mat4 modMtx;
 uniform int modulation;
+
+// idColor of NVCmaps.ts, for the generated palette's IDs its table lacks.
+// 4294967040 is the largest float below 2^32.
+vec3 idColor(float id) {
+    uint bits = id < 0.0 ? uint(int(max(id, -2147483648.0))) : uint(min(id, 4294967040.0));
+    uint h = (bits ^ 0x9e3779b9u) * 0x85ebca6bu;
+    h ^= h >> 13u;
+    h *= 0xc2b2ae35u;
+    h ^= h >> 16u;
+    return vec3((uvec3(h, h >> 8u, h >> 16u) & 255u) % 192u + 64u) / 255.0;
+}
 
 void main(void) {
     // Transform output coordinates to input coordinates using the matrix
@@ -214,9 +227,11 @@ void main(void) {
     float f = (scl_slope * raw) + scl_inter;
     // Label colormap: discrete integer index -> LUT color
     if (isLabel != 0) {
-        int rawLabel = int(round(f));
-        // Index 0 is always unlabeled (air/background) -> transparent
-        if (rawLabel == 0) {
+        // Float: an ID may be past the signed 32-bit range.
+        float rawLabel = round(f);
+        // Index 0 is always unlabeled (air/background) -> transparent, as are
+        // NaN and infinity (all exponent bits set)
+        if (rawLabel == 0.0 || (floatBitsToUint(f) & 0x7f800000u) == 0x7f800000u) {
             FragColor = vec4(0.0);
             return;
         }
@@ -236,7 +251,7 @@ void main(void) {
                     ivec3 probe = tc;
                     probe[axis] = clamp(probe[axis] + s * d, 0, hi[axis]);
                     float nRaw = float(texelFetch(intensityVol, probe, 0).r);
-                    if (int(round((scl_slope * nRaw) + scl_inter)) != rawLabel)
+                    if (round((scl_slope * nRaw) + scl_inter) != rawLabel)
                         isBoundary = true;
                 }
             }
@@ -245,10 +260,12 @@ void main(void) {
                 return;
             }
         }
-        int labelIdx = rawLabel - int(labelMin);
-        int clampedIdx = clamp(labelIdx, 0, int(labelWidth) - 1);
+        float labelIdx = rawLabel - labelMin;
+        int clampedIdx = int(clamp(labelIdx, 0.0, labelWidth - 1.0));
         // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
         FragColor = texelFetch(colormap, ivec2(clampedIdx % 256, clampedIdx / 256), 0);
+        if (offTableAlpha > 0.0 && labelIdx != float(clampedIdx))
+            FragColor = vec4(idColor(rawLabel), offTableAlpha);
         if (overlayOpacity > 0.0)
             FragColor.a *= overlayOpacity;
         return;
@@ -346,6 +363,7 @@ function getUniformLocations(
     isLabel: gl.getUniformLocation(program, 'isLabel'),
     labelMin: gl.getUniformLocation(program, 'labelMin'),
     labelWidth: gl.getUniformLocation(program, 'labelWidth'),
+    offTableAlpha: gl.getUniformLocation(program, 'offTableAlpha'),
     atlasOutline: gl.getUniformLocation(program, 'atlasOutline'),
     modVol: gl.getUniformLocation(program, 'modVol'),
     modMtx: gl.getUniformLocation(program, 'modMtx'),
@@ -834,6 +852,8 @@ function runOrientPass(
   if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
   if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
   if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
+  if (uniforms.offTableAlpha)
+    gl.uniform1f(uniforms.offTableAlpha, u.offTableAlpha)
   if (uniforms.atlasOutline)
     gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
   bindModulation(gl, uniforms, res.modTexture, mod)

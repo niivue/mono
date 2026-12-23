@@ -541,7 +541,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     gl: WebGL2RenderingContext,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): ChunkUploaderGL {
     return createChunkUploaderGL(

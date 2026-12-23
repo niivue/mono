@@ -126,7 +126,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       size: EXT_PARAM_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
+    this._clearMaterialIds()
     if (device.features.has('timestamp-query')) {
       this.querySet = device.createQuerySet({
         type: 'timestamp',
@@ -197,22 +197,31 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     )
   }
 
-  protected _uploadMaterialIds(
-    ids: Uint8Array,
-    dims: readonly number[],
-  ): GPUTexture {
-    const tex = this._texture3D(
+  protected _createMaterialIds(dims: readonly number[]): GPUTexture {
+    return this._texture3D(
       dims,
       'r8uint',
       GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     )
+  }
+
+  protected _writeMaterialIds(
+    ids: Uint8Array,
+    dims: readonly number[],
+    zMin: number,
+    zMax: number,
+  ): void {
+    if (!this.matIdTex) return
     this.device?.queue.writeTexture(
-      { texture: tex },
+      { texture: this.matIdTex, origin: [0, 0, zMin] },
       ids as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: dims[0], rowsPerImage: dims[1] },
-      [dims[0], dims[1], dims[2]],
+      {
+        offset: zMin * dims[0] * dims[1],
+        bytesPerRow: dims[0],
+        rowsPerImage: dims[1],
+      },
+      [dims[0], dims[1], zMax - zMin + 1],
     )
-    return tex
   }
 
   protected _uploadMaterialTable(materials: Float32Array): void {

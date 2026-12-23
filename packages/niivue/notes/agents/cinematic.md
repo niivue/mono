@@ -191,7 +191,8 @@ empty space would be an unlit plane in a path-traced scene; in air
 half a voxel per frame, so boundaries average like trilinear weights. Each
 visible label spreads one voxel (6-neighbours) into unlabeled/hidden voxels, so
 the intensity ramp, not the categorical boundary, ends a surface; hidden labels
-become id 255. Label 0 uses the base TF scaled by the label mode ('only' 0,
+become id 255. An edit rewrites only the slices of the id texture that held or hold
+labels (`matIdZRange`). Label 0 uses the base TF scaled by the label mode ('only' 0,
 'unlabeled' 1). With `labelBlend` > 0 the intensity TF shapes labelled tissue
 and the label tints it by that fraction and gates it; otherwise label material
 ramps shape it (harder, mesh-like). ACES tone map in the display pass.

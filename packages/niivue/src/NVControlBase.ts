@@ -719,6 +719,8 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /** @internal The floor that install brings. */
+  _installingFloor: NVImage | null = null
   /**
    * Floor writes (explicit installs, queued frame floors), numbered when
    * requested: one a newer request superseded neither reaches the GPU nor is
@@ -3779,11 +3781,13 @@ export default class NiiVue extends EventTarget {
     // A window set on a scene volume (setVolume, contrast drag, UIKit) reaches
     // its streamed handle and coarse floor here, whichever path set it.
     // A floor queued by a frame switch lands in this pass, with its bricks.
-    const floor = this._queuedCoarseFloor
-    this._queuedCoarseFloor = null
+    // So does one a volume queues on becoming the base (_syncDisplay).
+    let floor: NVQueuedFloor | null = null
     try {
       for (const c of this._chunkedVolumes)
         if (c._syncDisplay()) this._floorRebakePending = true
+      floor = this._queuedCoarseFloor
+      this._queuedCoarseFloor = null
       // Re-baking in place is not an install: no set count, no onInstall, and
       // a floor cleared since (null base) stays cleared. While an explicit
       // install is in flight the re-bake stays pending (_setBaseCoarseFloor
@@ -6892,6 +6896,7 @@ export default class NiiVue extends EventTarget {
     this._queuedCoarseFloor = null
     const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    this._installingFloor = coarseVol
     let failed = false
     try {
       await install
@@ -6904,7 +6909,10 @@ export default class NiiVue extends EventTarget {
         this._queuedCoarseFloor ??= { ...this._floorOwed, write }
       throw err
     } finally {
-      if (this._floorInstall === install) this._floorInstall = null
+      if (this._floorInstall === install) {
+        this._floorInstall = null
+        this._installingFloor = null
+      }
       // Run what waited on this install once it no longer counts as in flight:
       // the restored frame floor, or a re-bake for a window change made during
       // it (it may have kept its cached bake; the renderer skips a matching
@@ -6987,14 +6995,13 @@ export default class NiiVue extends EventTarget {
    *
    * ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
    * swapped for the current volumes. To reload/replace a streamed volume, the
-   * caller removes the previous one first. Because the outgoing volume is still
-   * the base while this runs, a reload should call
-   * {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+   * caller removes the previous one, before or after.
    *
    * Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
    * also installed as the base coarse floor (see
-   * {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-   * resident show coarse detail instead of the scene background.
+   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+   * regions whose bricks are not yet resident show coarse detail instead of
+   * the scene background. A floor the caller set stays until the caller clears it.
    *
    * A load, document, removal or destroy that drops the volume before init
    * completes resolves this with a disposed handle.

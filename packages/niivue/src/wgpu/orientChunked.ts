@@ -92,7 +92,7 @@ export async function createChunkUploaderGPU(
   nvimage: NVImage,
   plan: ChunkPlan,
   wantsGradient: () => boolean = () => true,
-  decoded: ByteLru<number, Uint8Array> | null = null,
+  decoded: ByteLru<string, Uint8Array> | null = null,
   modulation: ModulationTextureParams | null = null,
 ): Promise<ChunkUploaderGPU> {
   const dt = nvimage.hdr.datatypeCode
@@ -137,7 +137,7 @@ export async function createChunkUploaderGPU(
         )
         return tex
       },
-      uploadScalar: async (chunkBytes, desc, chunkMod) => {
+      uploadScalar: (chunkBytes, desc, chunkMod) => {
         const om = orient as OrientMachinery
         const sourceTexture = device.createTexture({
           size: desc.texDims,
@@ -168,11 +168,11 @@ export async function createChunkUploaderGPU(
           modTexture: om.modTexture,
         })
         dispatchCompute3D(device, om.cached.pipeline, bindGroup, desc.texDims)
-        await device.queue.onSubmittedWorkDone()
         sourceTexture.destroy()
         return outputTexture
       },
-      computeGradient: (tex) => wgpu.volume2TextureGradientRGBA(device, tex),
+      computeGradient: (tex) =>
+        wgpu.volume2TextureGradientRGBASync(device, tex),
       emptyGradient: () => emptyGradientTextureGPU(device),
       dispose: () => {
         if (!orient) return

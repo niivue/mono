@@ -136,14 +136,51 @@ describe('dilateLabels', () => {
     // 5 x 1 x 1: [0, 2, 1, 0, 0] with label 1 visible, 2 hidden.
     const isVisible = new Uint8Array(256)
     isVisible[1] = 1
-    const out = dilateLabels(
+    const { ids: out } = dilateLabels(
       Uint8Array.from([0, 2, 1, 0, 0]),
       [5, 1, 1],
       isVisible,
     )
     expect(Array.from(out)).toEqual([0, 1, 1, 1, 0])
-    const alone = dilateLabels(Uint8Array.from([2, 0]), [2, 1, 1], isVisible)
+    const { ids: alone } = dilateLabels(
+      Uint8Array.from([2, 0]),
+      [2, 1, 1],
+      isVisible,
+    )
     expect(Array.from(alone)).toEqual([HIDDEN_LABEL, 0])
+    // Sparse 3D labels, against a lookup by coordinates.
+    const [nx, ny, nz] = [7, 6, 5]
+    const src = Uint8Array.from({ length: nx * ny * nz }, (_, i) =>
+      i % 11 === 0 ? 1 : i % 13 === 0 ? 2 : 0,
+    )
+    const at = (x: number, y: number, z: number) =>
+      x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz
+        ? 0
+        : src[x + nx * (y + ny * z)]
+    const expected = Array.from(src, (l, i) => {
+      const [x, y, z] = [
+        i % nx,
+        Math.floor(i / nx) % ny,
+        Math.floor(i / nx / ny),
+      ]
+      const near = [-1, 0, 1].flatMap((d) => [
+        at(x + d, y, z),
+        at(x, y + d, z),
+        at(x, y, z + d),
+      ])
+      return near.includes(1) ? 1 : l && HIDDEN_LABEL
+    })
+    expect(Array.from(dilateLabels(src, [nx, ny, nz], isVisible).ids)).toEqual(
+      expected,
+    )
+    // Last byte of a 32-byte block, and the word after it, in isolated rows.
+    const two = new Uint8Array(36 * 2 * 7)
+    two[103] = two[359] = 1
+    const { ids, zRange } = dilateLabels(two, [36, 2, 7], isVisible)
+    expect(Array.from(ids).flatMap((v, i) => (v ? [i] : []))).toEqual([
+      31, 102, 103, 104, 139, 175, 287, 323, 358, 359, 431,
+    ])
+    expect(zRange).toEqual([0, 5])
   })
 })
 
@@ -516,6 +553,7 @@ describe('drawing labels', () => {
     const drawing = drawingOf({ 0: 1, 9: 2, 11: 9, 23: 255 })
     const ids = cache.update(base, null, opts, drawing)?.labels?.ids
     expect([0, 9, 11, 23].map((i) => ids?.[i])).toEqual([1, HIDDEN_LABEL, 0, 0])
+    expect(drawing.vol.img?.[11]).toBe(9)
     expect(cache.labelProblem).toContain('255')
   })
 

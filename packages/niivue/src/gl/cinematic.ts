@@ -134,7 +134,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     this.marchParams = ubo(MARCH_PARAM_FLOATS)
     this.extParams = ubo(EXT_PARAM_FLOATS)
     this.displayParams = ubo(DISPLAY_PARAM_FLOATS)
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
+    this._clearMaterialIds()
     this.matTable = this._texture2D(
       gl.RGBA32F,
       MATERIAL_TEXELS,
@@ -209,6 +209,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     format: number,
     type: number,
     data: ArrayBufferView,
+    z = 0,
   ): void {
     const gl = this.gl
     if (!gl) return
@@ -219,7 +220,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
       0,
       0,
       0,
-      0,
+      z,
       dims[0],
       dims[1],
       dims[2],
@@ -245,15 +246,27 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     this.gradTex = this._texture3D(dims, gl.RGBA16F, gl.LINEAR)
   }
 
-  protected _uploadMaterialIds(
+  protected _createMaterialIds(dims: readonly number[]): WebGLTexture {
+    const gl = this.gl as WebGL2RenderingContext
+    return this._texture3D(dims, gl.R8UI, gl.NEAREST)
+  }
+
+  protected _writeMaterialIds(
     ids: Uint8Array,
     dims: readonly number[],
-  ): WebGLTexture {
+    zMin: number,
+    zMax: number,
+  ): void {
     const gl = this.gl
-    if (!gl) throw new Error('cinematic: not initialized')
-    const tex = this._texture3D(dims, gl.R8UI, gl.NEAREST)
-    this._upload3D(tex, dims, gl.RED_INTEGER, gl.UNSIGNED_BYTE, ids)
-    return tex
+    if (!gl || !this.matIdTex) return
+    this._upload3D(
+      this.matIdTex,
+      [dims[0], dims[1], zMax - zMin + 1],
+      gl.RED_INTEGER,
+      gl.UNSIGNED_BYTE,
+      ids.subarray(zMin * dims[0] * dims[1]),
+      zMin,
+    )
   }
 
   protected _uploadMaterialTable(materials: Float32Array): void {

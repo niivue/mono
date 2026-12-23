@@ -223,6 +223,7 @@ export interface BudgetPlanOptions {
    * floor the scene background shows through — briefly for EVERY region after a
    * refocus swaps the plan, which is what reads as a flash while zooming. The
    * floor also gives the streaming cross-fade something to dissolve in over.
+   * It loads before the first brick, so a load opens on the whole volume.
    * Skipped (with a warning) when the coarsest level is too large to upload as
    * one texture, or carries a datatype with no per-voxel intensity.
    */

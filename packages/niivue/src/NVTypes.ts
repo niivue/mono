@@ -274,6 +274,16 @@ export type NVImage = {
   chunkPlan?: ChunkPlan
   /** Optional source-backed chunk loader for volumes whose full voxel array is not resident in browser memory. */
   chunkSource?: VolumeChunkSource
+  /** @internal Shared by a streamed volume, its copies and its automatic floor. */
+  floorOwner?: object
+  /** @internal Until the promise it returns settles, queued bricks are not read. */
+  chunkHold?: () => Promise<unknown> | null
+  /** @internal Told of a brick drawn again from bytes `loader` decoded, without a `chunkSource` read. */
+  chunkReused?: (
+    region: string,
+    bytes: Uint8Array,
+    loader: VolumeChunkSource,
+  ) => void
   /** Optional draw-time spacing for chunked 3D rendering. Sampling remains in original voxel coordinates. */
   chunkExplode?: VolumeChunkExplode
   /**

@@ -77,6 +77,7 @@ import {
   type UpdateBindGroupsOptions,
   volumeUpdateScope,
 } from '@/view/volumeUpdateScope'
+import { CHUNK_RETRY_MS } from '@/volume/ChunkResidency'
 import {
   type ChunkPlan,
   type ChunkSampleTransform,
@@ -133,6 +134,11 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkStreamStats(): ChunkStreamDetail
   rebakeChunkedOverlays(): void
   pumpChunkUploads(): Promise<boolean>
+  waitingUploads(): {
+    held: number
+    holds: Promise<unknown>[]
+    retrying: number
+  }
   setCoarseFloor(dev: TDev, coarseVol: NVImage | null): Promise<void>
   swapChunkedVolumePlan(
     dev: TDev,
@@ -218,6 +224,7 @@ export abstract class NVViewBase<
   graphLayout: NVGraph.GraphLayout | null
   isBusy: boolean
   protected _renderScheduled = false
+  private _retryTimer: ReturnType<typeof setTimeout> | null = null
   protected _cinematicWarned = new Set<string>()
   protected _cinematicScheduled = false
   protected _cinematicOverlayVersion = 0
@@ -609,9 +616,18 @@ export abstract class NVViewBase<
       .pumpChunkUploads()
       .then((changed) => {
         const counts = this.volumeRenderer.chunkStreamCounts()
-        const busy = counts.pending > 0 || counts.inFlight > 0
+        const { held, holds, retrying } = this.volumeRenderer.waitingUploads()
+        const wake = () => this._scheduleRender()
+        for (const hold of holds) hold.then(wake, wake)
+        const busy = counts.pending > held + retrying || counts.inFlight > 0
         if (changed || fading || busy) {
           this._scheduleRender()
+        } else if (retrying > 0) {
+          // Nothing else draws the frame that retries a failed brick.
+          this._retryTimer ??= setTimeout(() => {
+            this._retryTimer = null
+            this._scheduleRender()
+          }, CHUNK_RETRY_MS)
         }
       })
       .catch((err) => {
@@ -1382,7 +1398,8 @@ export abstract class NVViewBase<
   }
 
   coarseFloorDims(): [number, number, number] | null {
-    return this.volumeRenderer.coarseFloorDims
+    const vr = this.volumeRenderer
+    return vr.coarseFloorTexture ? vr.coarseFloorDims : null
   }
 
   _getMeshGpu(m: NVMesh): TMeshGpu | null {

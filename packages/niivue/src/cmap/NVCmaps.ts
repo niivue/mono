@@ -101,15 +101,16 @@ export function makeLabelLut(
   }
   if (cm.labels) {
     const nL = cm.labels.length
-    if (nL === nLabelsDense) {
-      // Copy to decouple the returned LUT from the caller's array; callers
-      // that mutate their input should not mutate the cached LUT.
-      cmap.labels = cm.labels.slice()
-    } else if (nL === nLabels) {
+    // One name per entry goes by ID: entries can come in any order.
+    if (nL === nLabels) {
       cmap.labels = Array(nLabelsDense).fill('?')
       for (let i = 0; i < nLabels; i++) {
         cmap.labels[idxs[i] - mnIdx] = cm.labels[i]
       }
+    } else if (nL === nLabelsDense) {
+      // Copy to decouple the returned LUT from the caller's array; callers
+      // that mutate their input should not mutate the cached LUT.
+      cmap.labels = cm.labels.slice()
     }
   }
   return cmap

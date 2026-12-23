@@ -733,10 +733,12 @@ export class VolumeRenderer extends VolumeRendererBase<
    * (isBackgroundMasking), leaving cached orient/RGBA textures intact.
    */
   async maskOverlayByBackground(device: GPUDevice): Promise<void> {
-    if (!this.overlayTexture || !this.volumeTexture) return
+    if (!this.volumeTexture) return
     const background = this.volumeTexture
     const mask = orient.maskOverlayByBackground
-    const masked = await mask(device, background, this.overlayTexture)
+    const masked =
+      this.overlayTexture &&
+      (await mask(device, background, this.overlayTexture))
     const linear =
       this._linearOverlayTexture &&
       (await mask(device, background, this._linearOverlayTexture, true))

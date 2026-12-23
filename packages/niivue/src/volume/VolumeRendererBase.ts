@@ -14,6 +14,7 @@ import type { NVImage } from '@/NVTypes'
 import {
   ChunkStackFuse,
   chunkRegions,
+  type StackBlends,
   stackColorWeights,
   stackGeneration,
   stackInputs,
@@ -144,6 +145,10 @@ export abstract class VolumeRendererBase<
   overlayTexture: TTex | null = null
   /** A whole-volume stack's linear blend for slices; 3D draws overlayTexture. */
   protected _linearOverlayTexture: TTex | null = null
+  /** The stack blends the view draws; it sets this before an overlay update. */
+  wantedStackBlends: StackBlends = { render: true, slice: true }
+  /** Those a colour-weighted stack holds; null: one texture serves every view. */
+  protected _builtStackBlends: StackBlends | null = null
   overlayChunks: TTex[] | null = null
   paqdTexture: TTex | null = null
   paqdChunks: TTex[] | null = null
@@ -834,6 +839,7 @@ export abstract class VolumeRendererBase<
     _paqdUniforms: readonly number[] = [0, 0, 0, 0],
   ): Promise<void> {
     if (!this.isReady) return
+    this._builtStackBlends = null
     this.clearPaqd(ctx)
 
     if (!baseVol.dimsRAS) {
@@ -995,7 +1001,8 @@ export abstract class VolumeRendererBase<
     const colorWeights = this.overlayKeepsColormapAlpha
       ? stackColorWeights(vols, this.overlayColorBlend)
       : undefined
-    this.isOverlayLinear = !!colorWeights
+    const want = this.wantedStackBlends
+    this.isOverlayLinear = !!colorWeights && want.slice
     const [, w, h, d] = baseVol.dimsRAS as number[]
     const blend = (cw?: number[]) =>
       this._blendOverlays(
@@ -1007,8 +1014,16 @@ export abstract class VolumeRendererBase<
         undefined,
         cw,
       )
-    if (colorWeights) this._linearOverlayTexture = await blend(colorWeights)
-    this.overlayTexture = vols.length === 1 ? textures[0] : await blend()
+    // Each is a whole RGBA8 volume, so only those the view draws.
+    if (colorWeights && want.slice)
+      this._linearOverlayTexture = await blend(colorWeights)
+    if (vols.length === 1) this.overlayTexture = textures[0]
+    else if (!colorWeights || want.render) this.overlayTexture = await blend()
+    if (colorWeights)
+      this._builtStackBlends = {
+        render: this.overlayTexture !== null,
+        slice: want.slice,
+      }
     for (const t of temps) this._deleteTexture(ctx, t)
   }
 
@@ -1063,6 +1078,11 @@ export abstract class VolumeRendererBase<
   }
 
   protected _deleteNonCachedOverlayTexture(ctx: TCtx): void {
+    this._deleteRenderBlend(ctx)
+    this._deleteSliceBlend(ctx)
+  }
+
+  private _deleteRenderBlend(ctx: TCtx): void {
     if (
       this.overlayTexture &&
       !this.overlayOrientCaches.some(
@@ -1073,14 +1093,46 @@ export abstract class VolumeRendererBase<
       this._deleteTexture(ctx, this.overlayTexture)
     }
     this.overlayTexture = null
+  }
+
+  private _deleteSliceBlend(ctx: TCtx): void {
     if (this._linearOverlayTexture)
       this._deleteTexture(ctx, this._linearOverlayTexture)
     this._linearOverlayTexture = null
   }
 
+  get hasWeightedStack(): boolean {
+    return this._builtStackBlends !== null
+  }
+
+  hasStackBlends(want: StackBlends): boolean {
+    const built = this._builtStackBlends
+    return (
+      !built || ((built.render || !want.render) && (built.slice || !want.slice))
+    )
+  }
+
+  /** Free the stack blend `want` leaves out; whether there was one. */
+  freeStackBlends(ctx: TCtx, want: StackBlends): boolean {
+    const built = this._builtStackBlends
+    if (!built) return false
+    const isRenderFreed = built.render && !want.render
+    const isSliceFreed = built.slice && !want.slice
+    if (isRenderFreed) this._deleteRenderBlend(ctx)
+    if (isSliceFreed) {
+      this._deleteSliceBlend(ctx)
+      this.isOverlayLinear = false
+    }
+    if (!isRenderFreed && !isSliceFreed) return false
+    this._builtStackBlends = { ...want }
+    this._invalidateBindGroupCache()
+    return true
+  }
+
   clearOverlay(ctx?: TCtx): void {
     const c = ctx ?? this._ctx()
     if (!c) return
+    this._builtStackBlends = null
     this._deleteNonCachedOverlayTexture(c)
     this._destroyOverlayOrientCaches(c)
     this.keepOverlayOrientCaches = false

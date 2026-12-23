@@ -963,6 +963,9 @@ export type VolumeRenderConfig = {
    * colormap ramps up from black (green, gray) linearly: windowed intensity
    * times opacity. Other colormaps are also weighted by their alpha. In 3D the
    * colormap's alpha ramp and the opacity set how dense a channel looks.
+   * Such a whole-volume stack holds one RGBA8 volume (512 MB at 512^3) for
+   * slices and another for 3D, each only while a tile draws it: switching
+   * between them keeps the last frame until the other is blended.
    */
   isChannelStack: boolean
   isNearestInterpolation: boolean

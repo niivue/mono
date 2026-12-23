@@ -89,6 +89,21 @@ const SCENES: Scene[] = [
         },
       },
       {
+        // Each view builds only its own blend, so a switch rebuilds the other.
+        name: 'render again',
+        sameAs: 'stack-whole',
+        run: async ({ nv }) => {
+          nv.sliceType = 4
+        },
+      },
+      {
+        name: 'axial again',
+        sameAs: 'stack-whole--axial',
+        run: async ({ nv }) => {
+          nv.sliceType = 0
+        },
+      },
+      {
         name: 'faded',
         run: async ({ nv }) => {
           await nv.setVolume(1, { opacity: 0.4 })

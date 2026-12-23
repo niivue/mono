@@ -64,8 +64,11 @@ export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {
         Number(field.width(image)),
         Number(field.height(image)),
       ]
-      const pixel = Number(field.pixelWidth(image)) * 1e6
-      if (!(size[0] > 0 && size[1] > 0 && pixel > 0 && field.url(image)))
+      const pixel: [number, number] = [
+        Number(field.pixelWidth(image)) * 1e6,
+        Number(field.pixelHeight(image)) * 1e6,
+      ]
+      if (![...size, ...pixel].every((n) => n > 0) || !field.url(image))
         throw new Error(
           'This version of the Opera Phenix index is not supported',
         )
@@ -77,7 +80,7 @@ export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {
           : emissionColor(Number(field.emission(image))),
         isBrightfield,
         size,
-        pixelUm: [pixel, Number(field.pixelHeight(image)) * 1e6],
+        pixelUm: pixel,
       })
     }
     const state = field.state(image)

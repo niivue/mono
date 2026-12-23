@@ -39,7 +39,10 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
       /BP(\d+)[-/](\d+)/.exec(
         attributes['bts:ShadingCorrectionSource'] ?? '',
       ) ?? []
-    const pixel = Number(attributes['bts:HorizontalPixelDimension'])
+    const pixel = [
+      Number(attributes['bts:HorizontalPixelDimension']),
+      Number(attributes['bts:VerticalPixelDimension']),
+    ] as [number, number]
     index.channels.set(id, {
       name: `Channel ${id}${center ? ` (${center}/${width} nm)` : ''}`,
       color: emissionColor(Number(center)),
@@ -48,10 +51,7 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
         Number(attributes['bts:HorizontalPixels']),
         Number(attributes['bts:VerticalPixels']),
       ],
-      pixelUm:
-        pixel > 0
-          ? [pixel, Number(attributes['bts:VerticalPixelDimension'])]
-          : null,
+      pixelUm: pixel.every((n) => n > 0) ? pixel : null,
     })
   }
   await scan(

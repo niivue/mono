@@ -1,3 +1,19 @@
+## 1.0.0-rc.13 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Zeiss CZI slides, and read JPEG XR ([#1037](https://github.com/niivue/mono/pull/1037))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.331
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.12 (2026-12-24)
 
 ### Updated Dependencies

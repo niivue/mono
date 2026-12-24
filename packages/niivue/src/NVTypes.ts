@@ -139,6 +139,8 @@ export type NVImage = {
   url?: string
   hdr: NIFTI1 | NIFTI2
   originalAffine?: number[][]
+  /** Loaded voxel sizes, `hdr.pixDims[1..3]`, restored by resetVolumeAffine. */
+  originalPixDims?: number[]
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number

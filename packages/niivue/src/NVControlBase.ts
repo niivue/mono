@@ -301,6 +301,7 @@ import type {
 } from '@/volume/transforms'
 import * as NVVolumeTransforms from '@/volume/transforms'
 import {
+  affineColumnSpacing,
   calculateWorldExtents,
   calMinMaxFrame,
   frameHistogram,
@@ -5669,10 +5670,31 @@ export default class NiiVue extends EventTarget {
     })
   }
 
+  /**
+   * Voxel sizes follow the affine relative to the loaded pose, statelessly: a
+   * column whose norm matches its loaded norm keeps the loaded pixdim exactly
+   * (rigid moves and reset are bit-identical, even when a file's pixdim
+   * disagrees with its sform); otherwise the loaded pixdim scales by the norm
+   * ratio, so many small steps cannot drift. Ratios make units irrelevant.
+   */
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
     volume._edited = true // a copy must embed the moved volume
-    volume.hdr.affine = NVTransforms.copyAffine(affine)
+    const next = NVTransforms.copyAffine(affine) // validates before pixDims change
+    const { originalAffine, originalPixDims } = volume
+    if (originalAffine && originalPixDims) {
+      const origNorms = affineColumnSpacing(originalAffine)
+      const newNorms = affineColumnSpacing(next)
+      for (let j = 0; j < 3; j++) {
+        const ratio = newNorms[j] / origNorms[j]
+        // 1e-4: float32 round-off of a stored affine is not a rescale
+        volume.hdr.pixDims[j + 1] =
+          Math.abs(ratio - 1) <= 1e-4
+            ? originalPixDims[j]
+            : originalPixDims[j] * ratio
+      }
+    }
+    volume.hdr.affine = next
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
       throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')

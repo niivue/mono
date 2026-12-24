@@ -1,0 +1,144 @@
+---
+title: nv-ext-microscopy
+description: "Open Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR microscope files and multi-well plates in NiiVue: channels, slices, time points and positions."
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+`@niivue/nv-ext-microscopy` opens the files microscopes save:
+
+- Nikon **ND2** (`.nd2`). Files from before 2009 also need
+  `@niivue/dcm2niix` to unpack JPEG 2000 and can be up to 2048 pixels wide
+  and high.
+- Zeiss **CZI** (`.czi`)
+- Leica **LIF** and **LOF** (`.lif`, `.lof`)
+- Olympus / Evident **OIR** (`.oir`)
+- **Multi-well plates** from Opera Phenix, Yokogawa and ImageXpress microscopes
+
+For TIFF, OME-TIFF and Zeiss LSM you do not need it:
+[NiiVue opens those itself](/guide/loading/).
+[Try the demo](https://niivue.com/demo-ext-microscopy/index.html), or its [2D slide view](https://niivue.com/demo-ext-microscopy/slide2D.html) for single planes.
+
+## Install
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm" icon="seti:npm">
+
+```bash
+npm install @niivue/nv-ext-microscopy@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="pnpm" icon="pnpm">
+
+```bash
+pnpm add @niivue/nv-ext-microscopy@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="Yarn" icon="seti:yarn">
+
+```bash
+yarn add @niivue/nv-ext-microscopy@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="Bun" icon="bun">
+
+```bash
+bun add @niivue/nv-ext-microscopy@next @niivue/niivue@next
+```
+
+  </TabItem>
+</Tabs>
+
+You install NiiVue alongside the extension.
+
+## Open a file
+
+```js
+import NiiVue from '@niivue/niivue'
+import { loadMicroscopyVolumes } from '@niivue/nv-ext-microscopy'
+
+const nv = new NiiVue({
+  isOrientationTextVisible: false,
+  isOrientCubeVisible: false,
+})
+await nv.attachTo('gl1')
+await nv.loadVolumes(await loadMicroscopyVolumes(fileInput.files[0]))
+```
+
+Each channel becomes a volume with its own color, so you can hide or adjust
+one without the others. Pass `channels: [0, 2]` to load only some.
+
+A file the user picked is read a piece at a time, so a long recording opens at
+once. A link works too, but is downloaded whole.
+
+## Pick an image
+
+One file can hold many images: the places a recording visited (Nikon positions,
+Zeiss scenes) or a whole session (Leica series). List them, then load one:
+
+```js
+import { loadMicroscopyVolumes, openMicroscopy } from '@niivue/nv-ext-microscopy'
+
+const images = await openMicroscopy(file)
+for (const { name, dims, timepoints, channels } of images)
+  console.log(name, dims, timepoints, channels.length)
+
+await nv.loadVolumes(await loadMicroscopyVolumes(images, { image: 2 }))
+```
+
+Without `image` you get the first.
+
+## Move through time
+
+```js
+await nv.setFrame4D(nv.volumes[0].id, 5)
+```
+
+Every channel moves together, and each time point is read when you show it. A
+Nikon recording that was stopped early offers only the positions and time points
+it finished. A Zeiss channel is blank at the time points it skipped.
+
+## Open a multi-well plate
+
+These microscopes save a folder with an index and one TIFF for each picture.
+`openPlate` reads the index, and for ImageXpress a few of the pictures, so a
+plate with thousands of them opens quickly. Then choose a well, and one of the
+places imaged in it (a field):
+
+```js
+import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
+
+// <input type="file" webkitdirectory>
+const plate = await openPlate(folderInput.files)
+const well = plate.wells.find((w) => w.name === 'B03')
+const field = well.fields[0]
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+An Opera Phenix or Yokogawa plate also opens from a link to its index,
+`Index.idx.xml` or `MeasurementData.mlf`.
+
+A field with a missing picture is marked `unavailable`, and `field.problems`
+names the file. When some channels have more slices than others, slices
+further apart or another pixel size, `field.images` has one entry for each kind.
+
+Pictures are shown as recorded, without flat-field correction, and fields are
+not joined. [Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).
+
+## What to expect
+
+- Lengths are in micrometers. A file that was never calibrated has none, and
+  its lengths count pixels.
+- Slices keep the order they were recorded in. The file does not reliably say
+  whether that was up or down, so depth may be mirrored.
+- A Leica lambda scan gives one channel per wavelength, named like `520 nm`.
+  Pass `channels` to choose a few.
+- The tiles of a Leica tile scan are separate images. Save the merged image in
+  the Leica software to see them as one.
+- Some files do not open, and the error says why: mosaics from Zeiss
+  (whole slides open with [`nv-ext-tile`](/packages/nv-ext-tile/slides/)), later Nikon files saved with lossy compression,
+  Olympus lambda scans and recordings stopped early or split
+  over several files, and 16-bit color from any of them.

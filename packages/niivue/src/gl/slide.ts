@@ -1,5 +1,6 @@
 import { buildLine, GlLineRenderer } from '@niivue/uikit'
 import { ubuntu } from '@/assets/fonts'
+import { fusedMode } from '@/slide/colorLutShader'
 import type {
   NVSlide,
   NVSlideScreen,
@@ -157,9 +158,9 @@ export class SlideRenderer extends SlideRendererBase<
       }
       gl.uniform4fv(u.placeholderColor, slide.placeholderColor)
       gl.uniform4fv(u.gridColor, slide.gridColor)
-      const sum = slide.channelBlend === 'additive' ? 2 : 1
+      const additive = slide.channelBlend === 'additive'
       let quadNearest: boolean | null = null
-      let quadLabels = -1
+      let quadFused = -1
       let quadWindow: Float32Array | null = null
       for (
         let q = plan.slideStart[s] as number;
@@ -195,10 +196,10 @@ export class SlideRenderer extends SlideRendererBase<
             gl.uniform4fv(u.rgbOffset ?? null, w, 4, 4)
           }
         }
-        const labels = texture?.labels ? sum : 0
-        if (labels !== quadLabels) {
-          quadLabels = labels
-          gl.uniform1i(u.labelBlend, labels)
+        const fused = fusedMode(texture, additive)
+        if (fused !== quadFused) {
+          quadFused = fused
+          gl.uniform1i(u.fused, fused)
         }
         if (texture?.labels) {
           gl.activeTexture(gl.TEXTURE2)

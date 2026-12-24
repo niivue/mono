@@ -34,7 +34,6 @@ import {
 import { askCalibrationDistance, CalibratedMarker } from './calibrationForm'
 import { classifyDisplaySet, extraDisplaySetsNote } from './classifyDisplaySet'
 import {
-  centerCrosshair,
   cornerstonePetWindowingStep,
   cornerstoneWindowingStep,
   dicomWindow,
@@ -149,7 +148,7 @@ import {
   type WindowLevel,
   WindowLevelReadout,
 } from './viewportOverlay'
-import { joinSyncGroups } from './viewportSync'
+import { joinSyncGroups, placeCrosshairOnLoad } from './viewportSync'
 import { displayPresetColormap } from './vrPresets'
 import { wsiFetch, wsiRetrieveBulkData, wsiSeriesSlide } from './wsiSeries'
 import {
@@ -869,6 +868,8 @@ export function NiivueViewport(props: OhifViewportProps) {
     setWindowLevel(null)
     setStack(null)
     setCrosshairValue(null)
+    const ds: OhifDisplaySet | undefined = displaySets[0]
+    const isReload = keepsCrosshair(nv, ds, shownDisplaySetRef.current)
     // Keep the registry's view of the base display sets current, so overlay
     // commands know what is already loaded and W/L-preset buttons can gate on
     // the base modality (see commands.ts). Refresh the toolbar so those
@@ -879,6 +880,7 @@ export function NiivueViewport(props: OhifViewportProps) {
       displaySets: displaySets.slice(0, 1),
       overlays: new Map(),
       baseLoading: true,
+      crosshairPlaced: isReload,
       overlayLoading: false,
       sliceFrames: undefined,
     })
@@ -898,18 +900,16 @@ export function NiivueViewport(props: OhifViewportProps) {
         ).catch(() => {})
     }
 
-    // If OHIF hung nothing, stay idle.
-    const ds: OhifDisplaySet | undefined = displaySets[0]
-    const isReload = keepsCrosshair(nv, ds, shownDisplaySetRef.current)
     // Read at the swap, not here: the crosshair can move while this loads.
     const loadVolumes: NiiVue['loadVolumes'] = (volumes) =>
       isReload
         ? keepCrosshair(nv, 'volumeLoaded', () => nv.loadVolumes(volumes))
-        : nv.loadVolumes(volumes)
+        : placeCrosshairOnLoad(viewportId, nv, () => nv.loadVolumes(volumes))
     setIsLoaded(false)
     setLoadedSeries(undefined)
     setLoadedBase(undefined)
     setConversion(null)
+    // If OHIF hung nothing, stay idle.
     if (!ds) {
       dropStaleVolumes()
       setStatus({ kind: 'idle' })
@@ -949,7 +949,6 @@ export function NiivueViewport(props: OhifViewportProps) {
       // The last series' look; the orientation menu, where there is one, sets this one's.
       nv.volumeCinematic = { colormap: '', labelMode: 'none' }
       fillImageIds(ds, props.extensionManager)
-      if (!isReload) centerCrosshair(nv)
       const vol = nv.volumes[0]
       const suv = unitForDisplaySet(ds) === 'SUV'
       const step =
@@ -1234,7 +1233,8 @@ export function NiivueViewport(props: OhifViewportProps) {
           )
           seedWindowLevel(dicomSpec)
           // A reload shows the first output; the crosshair may be in another.
-          if (converted.alternates) nv.setCrosshairPos(nv.getCrosshairPos())
+          if (isReload && converted.alternates)
+            nv.setCrosshairPos(nv.getCrosshairPos())
         })
       })
       .catch((err) => {

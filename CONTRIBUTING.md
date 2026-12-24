@@ -29,6 +29,7 @@ niivue/mono/
 │   ├── demo-ext-drawing/        Drawing extension demo
 │   ├── demo-ext-em/             Electron microscopy demo
 │   ├── demo-ext-image-processing/ Image processing extension demo
+│   ├── demo-ext-microscopy/     Microscope file formats demo
 │   ├── demo-ext-save-html/      Save-to-HTML extension demo
 ├── packages/
 │   ├── niivue/          @niivue/niivue — Core WebGPU/WebGL2 viewer
@@ -36,6 +37,7 @@ niivue/mono/
 │   ├── nv-ext-drawing/      @niivue/nv-ext-drawing — Drawing & segmentation tools
 │   ├── nv-ext-em/           @niivue/nv-ext-em — Electron microscopy formats
 │   ├── nv-ext-image-processing/ @niivue/nv-ext-image-processing — Image processing
+│   ├── nv-ext-microscopy/   @niivue/nv-ext-microscopy — Microscope file formats
 │   ├── nv-ext-save-html/    @niivue/nv-ext-save-html — Export scene as HTML
 │   └── dev-images/      @niivue/dev-images — Shared test images (Git LFS)
 ├── nx-tools/
@@ -66,6 +68,7 @@ NX tracks project dependencies to run tasks in the correct order:
 demo-ext-drawing ──→ nv-ext-drawing ──→ niivue
 demo-ext-em ──→ nv-ext-em, nv-ext-tile, uikit ──→ niivue
 demo-ext-image-processing ──→ nv-ext-image-processing ──→ niivue
+demo-ext-microscopy ──→ nv-ext-microscopy, uikit ──→ niivue
 demo-ext-save-html ──→ nv-ext-save-html ──→ niivue
 nv-react ──→ niivue
 ```

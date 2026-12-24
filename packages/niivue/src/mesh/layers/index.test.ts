@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { addColormap, makeLabelLut } from '@/cmap/NVCmaps'
+import { addColormap, idColor, makeLabelLut } from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import type { LUT, NVMeshLayer } from '@/NVTypes'
 import { devImagePath, niftiBytes } from '@/testing/headless'
@@ -193,4 +193,18 @@ test('compositeLayersShowsTheBaseColourUnderAHiddenLabel', () => {
   compositeLayers(null, [0.5, 0.5, 0.5, 1], [], shown)
   expect(out[0]).not.toBe(shown[0])
   expect(out[1]).toBe(shown[1])
+})
+
+test('compositeLayersColoursIdsPastTheGeneratedPalette', () => {
+  const id = 5_000_003
+  const max = 2 ** 32 - 1 // rounds to 2 ** 32 as a float
+  const l = applyLayerColormap(layer('Random', [id, max, Number.NaN, 0]))
+  l.hiddenLabels = [l.colormapLabel?.max ?? 0]
+  const base = new Uint32Array(4)
+  compositeLayers(null, [0.5, 0.5, 0.5, 1], [], base)
+  const out = new Uint32Array(4)
+  compositeLayers(null, [0.5, 0.5, 0.5, 1], [l], out)
+  expect([...new Uint8Array(out.buffer, 0, 3)]).toEqual(idColor(id))
+  expect([...new Uint8Array(out.buffer, 4, 3)]).toEqual(idColor(4294967040))
+  expect(out.slice(2)).toEqual(base.slice(2))
 })

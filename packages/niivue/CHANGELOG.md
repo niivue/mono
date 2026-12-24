@@ -1,3 +1,272 @@
+## 1.0.0-rc.334 (2026-12-24)
+
+### Fixes
+
+- **niivue:** update voxel sizes when a move rescales a volume ([#1053](https://github.com/niivue/mono/pull/1053), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039), [#1041](https://github.com/niivue/mono/issues/1041))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.333 (2026-12-24)
+
+### Fixes
+
+- **niivue:** count TIFF timepoints over the requested channels ([#1041](https://github.com/niivue/mono/pull/1041), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039))
+
+### Thank You
+
+- Chris Drake
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.332 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** open Opera Phenix, Yokogawa and ImageXpress plates ([#1039](https://github.com/niivue/mono/pull/1039), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.264
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.331 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Zeiss CZI slides, and read JPEG XR ([#1037](https://github.com/niivue/mono/pull/1037))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.263
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.330 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open 3DHISTECH MRXS slides from a folder ([#1034](https://github.com/niivue/mono/pull/1034))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.329 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides from a folder ([#1033](https://github.com/niivue/mono/pull/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.328 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.262
+
+## 1.0.0-rc.327 (2026-12-24)
+
+### Fixes
+
+- **niivue:** read detached NRRD headers without a trailing blank line ([#1052](https://github.com/niivue/mono/pull/1052))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.326 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read Zeiss CZI, Leica LIF and Olympus OIR stacks ([#1031](https://github.com/niivue/mono/pull/1031))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.261
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.325 (2026-12-23)
+
+### Fixes
+
+- **niivue:** a streamed stack chunk keeps its own blend reading ([#1051](https://github.com/niivue/mono/pull/1051))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.324 (2026-12-23)
+
+### Features
+
+- **niivue:** draw the color table an MGH/MGZ file carries ([#1049](https://github.com/niivue/mono/pull/1049))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.323 (2026-12-23)
+
+### Fixes
+
+- **niivue:** slide tiles no longer retry, recurse or prepare without end ([#1050](https://github.com/niivue/mono/pull/1050))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.322 (2026-12-23)
+
+### Performance
+
+- **niivue:** build only the channel-stack blend the tiles draw ([#1048](https://github.com/niivue/mono/pull/1048))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.321 (2026-12-23)
+
+### Fixes
+
+- **niivue:** voxel values decide whether FreeSurfer's table applies ([#1047](https://github.com/niivue/mono/pull/1047))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.320 (2026-12-23)
+
+### Fixes
+
+- **niivue:** give label IDs above 2,097,152 their own colors ([dcaa2b822](https://github.com/niivue/mono/commit/dcaa2b822))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.319 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.260
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.318 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Fixes
+
+- **niivue:** refuse a TIFF timepoint that lacks the requested channel ([53eb24b09](https://github.com/niivue/mono/commit/53eb24b09))
+
+### Thank You
+
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.317 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.314 (2026-12-22)
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.313 (2026-12-21)
 
 ### Features

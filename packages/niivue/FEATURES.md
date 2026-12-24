@@ -57,7 +57,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 
 Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`), NRRD, MRtrix MIF,
 AFNI HEAD/BRIK, MGH/MGZ, ITK MHD/MHA, ECAT7, DSI Studio FIB/SRC, BMP, V16, VMR,
-NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`, MRC/CCP4 and Gatan DM3/DM4 through `@niivue/nv-ext-em`; MINC is not ported.
+NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`, MRC/CCP4 and Gatan DM3/DM4 through `@niivue/nv-ext-em`, Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks and multi-well plates through `@niivue/nv-ext-microscopy`; MINC is not ported.
 
 ## 3. Mesh, Tract & Connectome Loading
 
@@ -169,12 +169,12 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `volumeIsV1SliceShader` | Prop | Treat overlay as fiber direction |
 | `volumeOverlayAlphaBlend` | Prop | `OVERLAY_ALPHA_BLEND`: `MAX` (0, default), `ADDITIVE` (1, opacities sum capped at 1; for fractions summing to 1, e.g. tissue maps), `UNION` (2, 1-prod(1-a), order-free). Only with 2+ overlays |
 | `volumeOverlayColorBlend` | Prop | `OVERLAY_COLOR_BLEND`: `ADDITIVE` (0, default, opacity-weighted sum), `MEAN` (1, opacity-weighted average), `OVER` (2, composited in volume order, later overlays on top; with alpha `UNION` this is source-over), `MAX` (3, per-component max of the opacity-weighted colours; with alpha `MAX` this is Vol-E's channel fusion). Only with 2+ overlays |
-| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. Stacked channels keep their colormap alpha ramp; 3D density follows each channel's opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
+| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. With colour `MAX` or `ADDITIVE`, slices draw a colormap that ramps up from black linearly (intensity x opacity); other colormaps are also weighted by their alpha. 3D density follows the alpha ramp and opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
 | `volumeMatcap` | Prop | Matcap image URL (`loadMatcap` resolves an `opts.matcaps` name to it). An image that fails to load draws the instance default (first `matcaps` entry), then plain white, with a console warning |
 | `volumePaqdUniforms` | Prop | PAQD atlas tuning |
 | `loadMatcap(nameOrUrl)` | Method (async) | Register matcap at runtime |
 
-**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (they match where channels are opaque: volume colours are alpha-weighted by each colormap's alpha ramp, slide colours are not):
+**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (slices match for colormaps that ramp up from black; other colormaps, and 3D, are also weighted by the colormap's alpha):
 
 | Slide `channelBlend` | `volumeIsChannelStack` | `volumeOverlayAlphaBlend` | `volumeOverlayColorBlend` |
 |---|---|---|---|
@@ -190,7 +190,7 @@ The volume defaults (`volumeIsChannelStack` false, colour `ADDITIVE`) keep volum
 | Feature | Kind | Notes |
 |---|---|---|
 | `NVSlideOptions.ownsSource` | Option | `slide.dispose()` also disposes the source (default true). `false` for a shared source, which the caller disposes |
-| `ManifestRangeSource(manifest, ManifestRangeSourceOptions)` | Class | A byte-range manifest source; `{ fetch?: SlideFetch, baseUrl? }`: a custom `(url, init?) => Promise<Response>` for reads on `baseUrl`'s origin (elsewhere a plain fetch without credentials) and the base for relative URLs. A 206 that is not exactly its range is read once more with `no-store`, then refused; a whole-file 200 is refused past 64 MiB |
+| `ManifestRangeSource(manifest, ManifestRangeSourceOptions)` | Class | A byte-range manifest source; `{ fetch?: SlideFetch, baseUrl? }`: a custom `(url, init?) => Promise<Response>` for reads on `baseUrl`'s origin (elsewhere a plain fetch without credentials) and the base for relative URLs. A 206 that is not exactly its range is read once more with `no-store`, then refused; a whole-file 200 past 64 MiB is asked for once more, then refused |
 | `createSlideView(canvas, opts)` | Export | A standalone slide pane: renderer (WebGPU, WebGL2 fallback), frame loop, resize and pixel-ratio watch, fit, controller and overlay, `addOverlay`, `setSlide`, one `destroy`; bound per entry |
 | `linkSlideViews(views)` / `attachSlideLens(main, lens)` | Export | Viewports synced in mm (or slide fractions), echo suppressed, first view leads; the lens shows a linked view through a pointer circle |
 | `formatSlideSample(x, y, samples)` / `slideStatsSummary(slide, screen)` | Export | Readout line and HUD rows |

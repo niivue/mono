@@ -116,7 +116,7 @@ export const CORE_SCHEMAS = {
       .string()
       .min(1)
       .describe(
-        'Where the OME-Zarr store is: an http(s) address the page can fetch.',
+        'Where the OME-Zarr store is: an http(s) address the page can fetch; .ozx and .zip are zipped stores.',
       ),
     level: z
       .number()
@@ -178,7 +178,9 @@ export const CORE_SCHEMAS = {
       .int()
       .min(0)
       .optional()
-      .describe('The timepoint of a time series; the first otherwise.'),
+      .describe(
+        'The timepoint of a time series; the first otherwise. set_volume frame then shows others, every channel together.',
+      ),
   },
   add_overlay: {
     ...TAB_ARG,

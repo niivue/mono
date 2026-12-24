@@ -971,8 +971,8 @@ export function hdrToArrayBuffer(
   view.setFloat32(136, hdr.toffset, isLittleEndian)
 
   // descrip and aux_file
-  byteArray.set(str2Buffer(hdr.description), 148)
-  byteArray.set(str2Buffer(hdr.aux_file), 228)
+  byteArray.set(str2Buffer(hdr.description.slice(0, 80)), 148)
+  byteArray.set(str2Buffer(hdr.aux_file.slice(0, 24)), 228)
   // intent_name keeps a label table choice, e.g. 'freesurfer', on reload.
   byteArray.set(str2Buffer(hdr.intent_name.slice(0, 16)), 328)
 

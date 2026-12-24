@@ -726,9 +726,9 @@ export async function readTiffImage(
       lsm?.isFloat && !isThumbnail ? SAMPLE_FORMAT.float : SAMPLE_FORMAT.uint,
     ])[0] || SAMPLE_FORMAT.uint
   const compression = tagValue(ifd, TIFF_TAG.compression) ?? COMPRESSION.none
-  // LSM writes a Predictor tag it only honours for LZW (as Bio-Formats reads).
+  // LSM may state a Predictor for uncompressed samples, which have none (tifffile).
   const predictor =
-    lsm && compression !== COMPRESSION.lzw
+    lsm && compression === COMPRESSION.none
       ? 1
       : (tagValue(ifd, TIFF_TAG.predictor) ?? 1)
   // LSM stores the UNcompressed size as an LZW strip's byte count; the

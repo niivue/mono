@@ -1,5 +1,6 @@
 import type { TextLabelLayout } from '@niivue/uikit'
 import type { mat4, vec2, vec3, vec4 } from 'gl-matrix'
+import type { ColorTable } from '@/cmap/colorTable'
 import type { LogLevel } from '@/logger'
 import type {
   OVERLAY_ALPHA_BLEND,
@@ -138,6 +139,8 @@ export type NVImage = {
   url?: string
   hdr: NIFTI1 | NIFTI2
   originalAffine?: number[][]
+  /** Loaded voxel sizes, `hdr.pixDims[1..3]`, restored by resetVolumeAffine. */
+  originalPixDims?: number[]
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number
@@ -274,6 +277,16 @@ export type NVImage = {
   chunkPlan?: ChunkPlan
   /** Optional source-backed chunk loader for volumes whose full voxel array is not resident in browser memory. */
   chunkSource?: VolumeChunkSource
+  /** @internal Shared by a streamed volume, its copies and its automatic floor. */
+  floorOwner?: object
+  /** @internal Until the promise it returns settles, queued bricks are not read. */
+  chunkHold?: () => Promise<unknown> | null
+  /** @internal Told of a brick drawn again from bytes `loader` decoded, without a `chunkSource` read. */
+  chunkReused?: (
+    region: string,
+    bytes: Uint8Array,
+    loader: VolumeChunkSource,
+  ) => void
   /** Optional draw-time spacing for chunked 3D rendering. Sampling remains in original voxel coordinates. */
   chunkExplode?: VolumeChunkExplode
   /**
@@ -364,6 +377,10 @@ export type NVImage = {
   _sourceFile?: File
   /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
   _fetchedUrl?: string
+  /** @internal The label table the file carries, drawn unless a colormap is given. Runtime-only. */
+  _labelTable?: ColorTable
+  /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
+  _autoColormap?: string
   /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
   _edited?: boolean
   /**
@@ -749,13 +766,13 @@ export type SceneConfig = {
   // shifts the volume half the viewport right and up. Ignored in 2D / mosaic.
   renderPan: vec2
   /**
-   * Display gamma for the 3D volume render: each sample's classified RGB is
+   * Display gamma for volumes, in slices and in 3D: each colormapped RGB is
    * raised to 1/gamma, so values above 1 brighten and below 1 darken (1 is a
    * strict no-op). Alpha is deliberately untouched -- gamma is a brightness
    * control, and raising alpha with it would change how much each sample
    * occludes what is behind it, flattening the image instead of brightening it.
    * It also narrows the gap between a coarse LOD brick and a fine one, since
-   * mean-downsampled data classifies darker. 2D slices are unaffected.
+   * mean-downsampled data classifies darker.
    */
   gamma: number
   backgroundColor: [number, number, number, number]
@@ -941,14 +958,19 @@ export type VolumeRenderConfig = {
   /**
    * Treat every volume as an equal channel, as fluorescence viewers do:
    * volumes[0] joins the overlay blend instead of being drawn as an opaque
-   * base, and the fused result lands on the canvas background. Pair it with
+   * base, and slices draw the fused result on black. Pair it with
    * OVERLAY_COLOR_BLEND.MAX for Vol-E style fusion. volumes[0] still sets the
    * render grid. Over a chunked base it applies only when every volume is
    * streamed (a `chunkSource` on the base grid): each base chunk then fuses
    * the drawn channels' bricks, each weighted by its opacity. An
    * oversized in-memory base ignores it.
-   * Stacked channels keep their colormap's alpha ramp; in 3D each channel's
-   * opacity sets how dense it looks.
+   * With MAX or ADDITIVE colour blending, 2D slices draw a channel whose
+   * colormap ramps up from black (green, gray) linearly: windowed intensity
+   * times opacity. Other colormaps are also weighted by their alpha. In 3D the
+   * colormap's alpha ramp and the opacity set how dense a channel looks.
+   * Such a whole-volume stack holds one RGBA8 volume (512 MB at 512^3) for
+   * slices and another for 3D, each only while a tile draws it: switching
+   * between them keeps the last frame until the other is blended.
    */
   isChannelStack: boolean
   isNearestInterpolation: boolean

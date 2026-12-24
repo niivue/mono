@@ -77,11 +77,13 @@ its first IFD: z, channel and time counts and voxel sizes (in metres). Each
 full-resolution IFD is one z plane with every channel as a sample (planar), in
 z-then-t order, followed by an RGB thumbnail IFD (`NewSubfileType` 1), which is
 skipped. A file whose image count is not z x t (line, XZ and mosaic scans) is
-refused, as is any scan type but xyz and xy or xyz time series. LSM quirks, after Bio-Formats and tifffile: three `BitsPerSample`
+refused, as is any scan type but xyz and xy or xyz time series. LSM quirks, after tifffile (BSD-3): three `BitsPerSample`
 entries for a two-channel plane (only the first `SamplesPerPixel` are read); a
-`Predictor` honoured only for LZW; an LZW strip's byte count is its uncompressed
+`Predictor` ignored when uncompressed; an LZW strip's byte count is its uncompressed
 size (the strip is read to its end-of-information code); float32 samples (data
-type 5) carry no `SampleFormat` (thumbnails stay 8-bit RGB). `readTiffImage`
+type 5 in tifffile's table, a code it does not apply) carry no `SampleFormat`
+(thumbnails stay 8-bit RGB). Ours, from a sample: a single plane can state 1e-19 m
+for z, read as unstated. `readTiffImage`
 applies these itself, so a single plane read matches the volume. Strip TIFF stacks like this are core's; nv-ext-tile
 opens only tiled pyramids.
 
@@ -130,8 +132,10 @@ await nv.loadVolumes(channels)
 ```
 
 `channels` defaults to (and `'all'` means) every channel, matching
-`loadOmeZarrVolumes`; `timepoint` defaults to 0. Out-of-range indices throw
-before any decode. nv-mcp's `load_tiff` tool drives this.
+`loadOmeZarrVolumes`; `timepoint` defaults to 0, and `setFrame4D` shows the
+others, each decoded on demand (`frameSource`). Out-of-range indices throw
+before any decode. nv-mcp's `load_tiff` tool drives this. With more than one
+timepoint, the downloaded file stays in memory while its volumes are loaded.
 
 The file is fetched and its directories parsed once; each channel then decodes
 only its own planes. `fetchTiff(url)` exposes that parse on its own, so a
@@ -149,10 +153,12 @@ palette entry when the file states none. A lone channel with no colour is gray.
 
 - **Only the first `<Image>`** of an OME-XML document is described. Multi-scene
   files and the sub-resolution levels of a pyramidal OME-TIFF both need the
-  `<TiffData>` IFD map, which is not parsed.
+  `<TiffData>` IFD map, which only checks the channels (next item).
 - **Companion files are not followed.** A multi-file OME-TIFF set names its
   siblings in `<TiffData>`; only this file's IFDs are read, and a warning is
   logged when the metadata describes more planes than the file holds.
+  `loadTiffVolumes` refuses a file whose `<TiffData>` states other channels than
+  its plane order gives, such as the second file of a set split by channel.
 - **A plane with 3 or more 8-bit samples becomes an RGB24 or RGBA volume** (the
   first four samples). RGB24's transparency is its brightness, max(R, G, B),
   windowed by `calMin` and `calMax`; RGBA keeps the file's alpha. Deeper RGB

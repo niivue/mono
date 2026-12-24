@@ -33,6 +33,7 @@ type SliceModel = {
   isV1SliceShader?: boolean
   /** volumes[0] is blended into the overlay, so the base draws at opacity 0. */
   isChannelStack?: boolean
+  isOverlayLinear?: boolean
 }
 
 export class SliceRenderer extends NVRenderer {
@@ -231,7 +232,7 @@ export class SliceRenderer extends NVRenderer {
     if (this._shader.uniforms.isChannelStack)
       gl.uniform1i(
         this._shader.uniforms.isChannelStack,
-        md.isChannelStack ? 1 : 0,
+        md.isChannelStack ? (md.isOverlayLinear ? 2 : 1) : 0,
       )
     if (this._shader.uniforms.isColormapAlphaOn2D)
       gl.uniform1i(

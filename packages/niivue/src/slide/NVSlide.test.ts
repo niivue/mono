@@ -1136,6 +1136,26 @@ describe('NVSlide failed tiles', () => {
     error.mockRestore()
     slide.dispose()
   })
+
+  // A shared source whose owner is gone aborts every read.
+  it("retry another's abort once at once, then back off", async () => {
+    const source = new CountingSource(makeManifest(1))
+    source.fetchTileBytes = async () => {
+      throw new DOMException('aborted', 'AbortError')
+    }
+    const slide = NVSlide.fromSource(source)
+    const error = spyOn(console, 'error').mockImplementation(() => {})
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const tile = level.tiles[0] as NVSlideTileManifest
+    const owner = slide.createRequestOwner('view')
+    for (let i = 0; i < 5; i++) {
+      owner.want([{ level, tile }])
+      await new Promise((resolve) => setTimeout(resolve, 1))
+    }
+    expect([slide.stats.requested, slide.stats.failures]).toEqual([2, 1])
+    error.mockRestore()
+    slide.dispose()
+  })
 })
 
 describe('NVSlide retry timers', () => {

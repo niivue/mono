@@ -82,6 +82,10 @@ function ownFrameSource(source: VolumeFrameSource | undefined): {
     : {}
 }
 
+/** The colormap a volume drawing its file's own label table goes by. */
+const ownTableName = (vol: NVImage): string =>
+  vol.hdr.intent_name === 'freesurfer' ? 'freesurfer' : 'Random'
+
 export default class NVModel {
   // --- Config groups ---
   scene: SceneConfig
@@ -1277,19 +1281,39 @@ export default class NVModel {
   /**
    * Derive `colormapLabel` from `colormap`: a label colormap compiles to the
    * volume's label LUT, a continuous one clears it. A NIFTI_INTENT_LABEL
-   * volume given no colormap gets the `freesurfer` table when its intent name
-   * says so (the MGH reader sets it for FreeSurfer segmentations), otherwise
-   * the generated `Random` palette, so a segmentation shows as labels without
-   * further setup.
+   * volume given no colormap draws the table its file carries, under the name
+   * `freesurfer` when the region names agree with it, else `Random`. Without
+   * one it gets the `freesurfer` table when its intent name
+   * says so (the MGH reader sets it for FreeSurfer segmentations) and the table
+   * lists every loaded voxel, otherwise the generated `Random` palette, so a
+   * segmentation shows as labels without further setup.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
-    if (
+    const isPicked =
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
-    ) {
-      vol.colormap =
-        vol.hdr.intent_name === 'freesurfer' ? 'freesurfer' : 'Random'
+    if (isPicked && vol._labelTable) {
+      vol.colormap = ownTableName(vol)
+      vol.colormapLabel = NVCmaps.fileLabelLut(vol._labelTable)
+      vol._autoColormap = vol.colormap
+      return vol
     }
+    if (isPicked) {
+      // One ID the table lacks means another atlas, which it would misname.
+      vol.colormap =
+        vol.hdr.intent_name === 'freesurfer' &&
+        (!vol.img ||
+          NVCmaps.hasEveryId(
+            NVCmaps.lookupColorMap('freesurfer')?.I ?? [],
+            vol.img,
+            vol.hdr.scl_slope,
+            vol.hdr.scl_inter,
+          ))
+          ? 'freesurfer'
+          : 'Random'
+    }
+    vol._autoColormap =
+      explicitColormap === undefined ? vol.colormap : undefined
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
       vol.globalMin,
       vol.globalMax,
@@ -1300,6 +1324,37 @@ export default class NVModel {
   }
 
   /**
+   * Settle the `freesurfer` hint, which a NIfTI export keeps, of a volume whose
+   * file carries a table: set only if every region in it has the same name in
+   * both tables.
+   */
+  static settleTableHint(vol: NVImage): void {
+    if (!vol._labelTable || !vol.img) return
+    const { I, labels } = vol._labelTable
+    const ours = NVCmaps.lookupColorMap('freesurfer')
+    const nameOf = new Map(ours?.I?.map((id, k) => [id, ours.labels?.[k]]))
+    const agreed = I.filter((id, k) => nameOf.get(id) === labels[k])
+    const { scl_slope, scl_inter } = vol.hdr
+    vol.hdr.intent_name = NVCmaps.hasEveryId(
+      agreed,
+      vol.img,
+      scl_slope,
+      scl_inter,
+    )
+      ? 'freesurfer'
+      : ''
+  }
+
+  /** Whether `vol` draws the label table its file carries. */
+  static showsOwnTable(vol: NVImage): boolean {
+    return (
+      !!vol._labelTable &&
+      vol.colormapLabel === NVCmaps.fileLabelLut(vol._labelTable) &&
+      vol.colormap === ownTableName(vol)
+    )
+  }
+
+  /**
    * Widen a volume's generated `Random` LUT to cover `range` (calibrated), or
    * when `range` is omitted, every value now in `img` (all loaded frames). The
    * LUT only grows, so IDs that appear after load (a live segmentation via
@@ -1307,6 +1362,7 @@ export default class NVModel {
    * last entry's. A table colormap is left alone.
    */
   static growLabelRange(vol: NVImage, range?: [number, number]): void {
+    if (NVModel.showsOwnTable(vol)) return
     if (!NVCmaps.isGeneratedLabelColormap(vol.colormap)) return
     const span =
       range ??
@@ -1338,7 +1394,12 @@ export default class NVModel {
           : {}),
       }
       NVCmaps.resolveDefaultWindow(image)
-      return NVModel.applyColormap(image, volume.colormap)
+      NVModel.settleTableHint(image)
+      // Prepared before: a palette picked then is still not the caller's.
+      return NVModel.applyColormap(
+        image,
+        volume.colormap === volume._autoColormap ? undefined : volume.colormap,
+      )
     }
     const opts = volume as ImageFromUrlOptions
     const { url, urlImageData, limitFrames4D, ...overrides } =
@@ -1393,6 +1454,7 @@ export default class NVModel {
       ...ownFrameSource(overrides.frameSource),
     }
     NVCmaps.resolveDefaultWindow(prepared)
+    NVModel.settleTableHint(prepared)
     return NVModel.applyColormap(prepared, overrides.colormap)
   }
 

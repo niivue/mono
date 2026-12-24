@@ -105,13 +105,14 @@ a rebuild.
   `VolumeRenderer.maskOverlayByBackground` on both backends: WebGL2 masks the
   overlay texture in place and clears the RGBA cache's key so the next pass
   rewrites it; WebGPU writes a new texture and destroys its input only when no
-  cache owns it. A lone resliced scalar overlay keeps an orient cache
+  cache owns it. A stack's slice texture loses its masked colour too, since
+  slices ignore its alpha. A lone resliced scalar overlay keeps an orient cache
   (`overlayOrientCaches`: its input texture plus a base-grid RGBA8 output,
   both resident); 2+ keep theirs only once one has moved (the first move
   uploads them), so a later affine move costs one orient pass per overlay and
   a GPU re-blend. Channel stacks keep one only for a lone drawn channel. Still allocating per update, by design: the blend output for two or
-  more overlays, RGBA overlays among several and the channels of a stack
-  drawing several (a temporary texture each),
+  more overlays, a channel stack's second one for slices, RGBA overlays among
+  several and the channels of a stack drawing several (a temporary texture each),
   multi-instance `_texCache` entries (rebuilt whole), the WebGPU masked
   overlay, and the gradient texture when lighting needs it.
   The window (calMin/calMax) is not recomputed. Volumes with a
@@ -136,7 +137,8 @@ a rebuild.
   swaps in one synchronous `commit` between GPU passes, and the coarse floor is
   installed inside that update (`UpdateBindGroupsOptions.coarseFloor`) before
   the bricks rebuild. The source reader's `onChunk(bytes, req)` sees every
-  decoded region; a streamed volume's readout (`NVImage.voxelValue`) is exact
+  decoded region (a brick drawn again from the decoded tier is not read:
+  `NVImage.chunkReused` reports it); a streamed volume's readout (`NVImage.voxelValue`) is exact
   from its plan's decoded bricks and otherwise reads the coarse floor,
   flagged `approximate`.
 - **`isDirty` reports an in-place edit to the ordinary path.** A caller that

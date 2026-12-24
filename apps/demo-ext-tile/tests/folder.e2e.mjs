@@ -160,8 +160,8 @@ try {
     const c = new OffscreenCanvas(img.width, img.height)
     const ctx = c.getContext('2d')
     ctx.drawImage(img, 0, 0)
-    // The slide is the non-black box: outside it the canvas is cleared to black,
-    // inside it the slide background (and the holes) are not.
+    // The slide is the box around the coloured tiles, which reach its corners or
+    // edges; the holes and the canvas around it are black.
     const px = ctx.getImageData(0, 0, img.width, img.height).data
     let [left, top, right, bottom] = [img.width, img.height, -1, -1]
     for (let y = 0; y < img.height; y++)
@@ -195,7 +195,7 @@ try {
     green = [30, 160, 40],
     blue = [40, 60, 220],
     yellow = [230, 200, 30]
-  const bg = [7, 16, 13] // SlideRenderer's default background: a hole shows it
+  const bg = [0, 0, 0] // View > Background: a hole shows it
   // DICOM row 0 at the top of the screen (displayYAxis 'down'), as OpenSlide shows it.
   const expected = [red, bg, green, bg, blue, yellow]
   cells.forEach((c, i) => {

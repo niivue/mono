@@ -19,6 +19,7 @@ const sliceType = el<HTMLSelectElement>('sliceType')
 const primaryDrag = el<HTMLSelectElement>('primaryDrag')
 const surface = el<HTMLInputElement>('surface')
 const level = el<HTMLInputElement>('level')
+const picker = el<HTMLInputElement>('files')
 const status = el('status')
 const cancel = el<HTMLButtonElement>('cancel')
 
@@ -194,6 +195,10 @@ async function showFile(
     level.value = String(start)
     showLevel()
   }
+  if (value === 'own') {
+    ownFile.text = file.name
+    ownFiles.before(ownFile)
+  }
   shown(value, credit)
   return `${file.name}: ${[nx, ny, nz].filter((n) => n > 1).join(' x ')}`
 }
@@ -291,7 +296,7 @@ const isSlice = (file: File) => /\.(tiff?|dm[34])$/i.test(file.name)
 async function openFiles(files: File[]) {
   if (files.length === 0) return
   if (files.length === 1) {
-    run(files[0].name, () => showFile(files[0], ''))
+    run(files[0].name, () => showFile(files[0], 'own'))
     return
   }
   if (!files.every(isSlice)) {
@@ -337,7 +342,7 @@ async function openFiles(files: File[]) {
           signal,
           onSlice: (done, total) => say(`Slice ${done} of ${total}`),
         }),
-        '',
+        'own',
       ),
     )
   }
@@ -345,14 +350,17 @@ async function openFiles(files: File[]) {
   dialog.showModal()
 }
 
-dataMenu.append(
-  ...DATASETS.map((d) => new Option(d.label, d.id)),
-  new Option('Your own files', '', false, false),
-)
+// Names the file shown, so that choosing 'Your own files...' again is a change.
+const ownFile = new Option('', 'own')
+ownFile.disabled = true
+const ownFiles = new Option('Your own files...', 'open')
+ownFiles.title =
+  'MRC, CCP4, DM3, DM4 or TIFF; pick several slices to stack them'
+dataMenu.append(...DATASETS.map((d) => new Option(d.label, d.id)), ownFiles)
 dataMenu.onchange = () => {
-  if (!dataMenu.value) {
+  if (dataMenu.value === 'open') {
     dataMenu.value = shownData
-    el<HTMLInputElement>('files').click()
+    picker.click()
     return
   }
   showDataset(dataMenu.value)
@@ -420,8 +428,6 @@ urlParamSelect(
   nv.backend ?? backend,
 )
 
-const picker = el<HTMLInputElement>('files')
-el('open').onclick = () => picker.click()
 picker.onchange = () => {
   openFiles([...(picker.files ?? [])])
   picker.value = ''

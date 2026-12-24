@@ -1,0 +1,152 @@
+## 1.0.0-rc.16 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.334
+
+## 1.0.0-rc.15 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.333
+
+## 1.0.0-rc.14 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** open Opera Phenix, Yokogawa and ImageXpress plates ([#1039](https://github.com/niivue/mono/pull/1039), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.332
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.13 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Zeiss CZI slides, and read JPEG XR ([#1037](https://github.com/niivue/mono/pull/1037))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.331
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.12 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.330
+
+## 1.0.0-rc.11 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.329
+
+## 1.0.0-rc.10 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read ND2 files from before 2009 (JPEG 2000) ([#1032](https://github.com/niivue/mono/pull/1032))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.328
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.9 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.327
+
+## 1.0.0-rc.8 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read Zeiss CZI, Leica LIF and Olympus OIR stacks ([#1031](https://github.com/niivue/mono/pull/1031))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.326
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.7 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+
+## 1.0.0-rc.6 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+
+## 1.0.0-rc.5 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+
+## 1.0.0-rc.4 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+
+## 1.0.0-rc.3 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+
+## 1.0.0-rc.2 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+
+## 1.0.0-rc.1 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Fixes
+
+- **nv-ext-microscopy:** cap ND2 zlib inflate at the frame size and 64 MiB for metadata ([89e4bfdcb](https://github.com/niivue/mono/commit/89e4bfdcb))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc

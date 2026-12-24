@@ -1,3 +1,199 @@
+## 1.0.0-rc.383 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.334
+- Updated nv-ext-drawing to 1.0.0-rc.336
+- Updated nv-ext-tile to 1.0.0-rc.249
+
+## 1.0.0-rc.382 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.333
+- Updated nv-ext-drawing to 1.0.0-rc.335
+- Updated nv-ext-tile to 1.0.0-rc.248
+
+## 1.0.0-rc.381 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.332
+- Updated nv-ext-drawing to 1.0.0-rc.334
+- Updated nv-ext-tile to 1.0.0-rc.247
+- Updated uikit to 1.0.0-rc.264
+
+## 1.0.0-rc.380 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.331
+- Updated nv-ext-drawing to 1.0.0-rc.333
+- Updated nv-ext-tile to 1.0.0-rc.246
+- Updated uikit to 1.0.0-rc.263
+
+## 1.0.0-rc.379 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.245
+
+## 1.0.0-rc.378 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.330
+- Updated nv-ext-drawing to 1.0.0-rc.332
+- Updated nv-ext-tile to 1.0.0-rc.244
+
+## 1.0.0-rc.377 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.329
+- Updated nv-ext-drawing to 1.0.0-rc.331
+- Updated nv-ext-tile to 1.0.0-rc.243
+
+## 1.0.0-rc.376 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.328
+- Updated nv-ext-drawing to 1.0.0-rc.330
+- Updated nv-ext-tile to 1.0.0-rc.242
+- Updated uikit to 1.0.0-rc.262
+
+## 1.0.0-rc.375 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.327
+- Updated nv-ext-drawing to 1.0.0-rc.329
+- Updated nv-ext-tile to 1.0.0-rc.241
+
+## 1.0.0-rc.374 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.326
+- Updated nv-ext-drawing to 1.0.0-rc.328
+- Updated nv-ext-tile to 1.0.0-rc.240
+- Updated uikit to 1.0.0-rc.261
+
+## 1.0.0-rc.373 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+- Updated nv-ext-drawing to 1.0.0-rc.327
+- Updated nv-ext-tile to 1.0.0-rc.239
+
+## 1.0.0-rc.372 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+- Updated nv-ext-drawing to 1.0.0-rc.326
+- Updated nv-ext-tile to 1.0.0-rc.238
+
+## 1.0.0-rc.371 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+- Updated nv-ext-drawing to 1.0.0-rc.325
+- Updated nv-ext-tile to 1.0.0-rc.237
+
+## 1.0.0-rc.370 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+- Updated nv-ext-drawing to 1.0.0-rc.324
+- Updated nv-ext-tile to 1.0.0-rc.236
+
+## 1.0.0-rc.369 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+- Updated nv-ext-drawing to 1.0.0-rc.323
+- Updated nv-ext-tile to 1.0.0-rc.235
+
+## 1.0.0-rc.368 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+- Updated nv-ext-drawing to 1.0.0-rc.322
+- Updated nv-ext-tile to 1.0.0-rc.234
+
+## 1.0.0-rc.367 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+- Updated nv-ext-drawing to 1.0.0-rc.321
+- Updated nv-ext-tile to 1.0.0-rc.233
+- Updated uikit to 1.0.0-rc.260
+
+## 1.0.0-rc.366 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.318
+- Updated nv-ext-drawing to 1.0.0-rc.320
+- Updated nv-ext-tile to 1.0.0-rc.232
+
+## 1.0.0-rc.365 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.317
+- Updated nv-ext-drawing to 1.0.0-rc.319
+- Updated nv-ext-tile to 1.0.0-rc.231
+
+## 1.0.0-rc.364 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+- Updated nv-ext-drawing to 1.0.0-rc.318
+- Updated nv-ext-tile to 1.0.0-rc.230
+
+## 1.0.0-rc.363 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.229
+
+## 1.0.0-rc.362 (2026-12-22)
+
+### Fixes
+
+- **nv-ohif:** stop an emptied pane broadcasting its crosshair ([95c3edf6f](https://github.com/niivue/mono/commit/95c3edf6f))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+- Updated nv-ext-drawing to 1.0.0-rc.317
+- Updated nv-ext-tile to 1.0.0-rc.228
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.361 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+- Updated nv-ext-drawing to 1.0.0-rc.316
+- Updated nv-ext-tile to 1.0.0-rc.227
+
 ## 1.0.0-rc.360 (2026-12-21)
 
 ### Updated Dependencies

@@ -48,6 +48,8 @@ const OPENSLIDE_CREDITS: Record<string, NVSlideAttribution> = {
   'Philips-TIFF/Philips-1.tiff': RADBOUD,
   'Philips-TIFF/Philips-2.tiff': RADBOUD,
   'Philips-TIFF/Philips-4.tiff': RADBOUD,
+  'Olympus/OS-1.zip': { license: FREE },
+  'Mirax/Mirax2-Fluorescence-1.zip': { credit: 'Yves Sucaet', license: FREE },
   'Leica/Leica-1.scn': { credit: 'Yves Sucaet', license: FREE },
   'Ventana/Ventana-1.bif': { credit: 'PathAI' },
   'DICOM/3DHISTECH-1.zip': { credit: '3DHISTECH' },
@@ -127,6 +129,87 @@ const jwstCredit = (title: string, program: string): NVSlideAttribution => ({
   url: 'https://archive.stsci.edu/publishing/data-use',
   credit: 'NASA, ESA, CSA, STScI; MAST archive',
 })
+// Slides kept as a file and a folder: the files of each that the reader needs. It
+// finds them by name, so the original names are kept.
+const STREAMING = 'https://data.niivue.com/streaming/'
+const ets = (stack: number) => `stack${stack}/frame_t.ets`
+const dat = (n: number) => `Data${String(n).padStart(4, '0')}.dat`
+const mrxs = (
+  folder: string,
+  data: number[],
+  windows?: [number, number][],
+) => ({
+  folder,
+  files: ['Slidedat.ini', 'Index.dat', ...data.map(dat)],
+  windows,
+})
+const FLUORESCENCE = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+// The placenta scans use the lowest fifth of the 8 bits: at full range they look black.
+const placenta = (folder: string) =>
+  mrxs(
+    folder,
+    [...FLUORESCENCE, 19],
+    [
+      [0, 30],
+      [4, 45],
+      [0, 35],
+    ],
+  )
+// Zeiss CZI: one file, but not opened by URL either.
+const KIDNEY = 'https://data.niivue.com/microscopy/mouse-kidney'
+const ONE_FILE = { folder: '', files: [] }
+const kidneyOption = (path: string, original: string, note: string) =>
+  credited(
+    new Option(`Mouse kidney, ${note}`, KIDNEY + path),
+    openslideCredit(`Zeiss/${original}`),
+  )
+const FOLDER_SLIDES: Record<
+  string,
+  {
+    folder: string
+    files: string[]
+    /** Each channel's first window, for a slide too dim at its stored range. */
+    windows?: [number, number][]
+  }
+> = {
+  [`${STREAMING}vsi/Image_00.vsi`]: {
+    folder: '_Image_00_',
+    files: [1, 10000, 10002].map(ets),
+  },
+  [`${STREAMING}vsi/OS-1.vsi`]: {
+    folder: '_OS-1_',
+    files: [1, 10001].map(ets),
+  },
+  [`${STREAMING}mrxs/CMU-1.mrxs`]: mrxs(
+    'CMU-1',
+    [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19],
+  ),
+  [`${STREAMING}mrxs/3-channel_jpg80.mrxs`]: placenta('3-channel_jpg80'),
+  [`${STREAMING}mrxs/3-channel_png.mrxs`]: placenta('3-channel_png'),
+  [`${STREAMING}mrxs/3-channel_bmp.mrxs`]: placenta('3-channel_bmp'),
+  [`${STREAMING}mrxs/3-channel_png_bayer.mrxs`]: placenta(
+    '3-channel_png_bayer',
+  ),
+  [`${STREAMING}mrxs/Mirax2-Fluorescence-1.mrxs`]: mrxs(
+    'Mirax2-Fluorescence-1',
+    [...FLUORESCENCE, 20],
+    [
+      [5, 120],
+      [64, 200],
+      [11, 140],
+    ],
+  ),
+  [`${KIDNEY}-jpegxr.czi`]: ONE_FILE,
+  [`${KIDNEY}-20x-jpegxr.czi`]: ONE_FILE,
+  [`${KIDNEY}-flat-jpegxr.czi`]: ONE_FILE,
+}
+const placentaOption = (name: string, format: string) =>
+  credited(new Option(`Placenta, ${format}`, `${STREAMING}mrxs/${name}.mrxs`), {
+    title: 'Mouse placenta, DAPI, FITC and TRITC',
+    credit: "David Milstone, Brigham and Women's Hospital",
+    license: 'CC BY 4.0',
+    url: 'https://doi.org/10.5281/zenodo.10966338',
+  })
 export const sourceGroups = [
   group('TIFF / SVS', [
     tiffOption(
@@ -145,10 +228,61 @@ export const sourceGroups = [
     tiffOption('Huron/Huron-1-Uncompressed.tif', '214 MB, uncompressed'),
     tiffOption('Argos/Argos-1.avs', '93 MB, very wide'),
     tiffOption('Philips-TIFF/Philips-1.tiff', '327 MB'),
-    tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB, largest'),
+    tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB'),
     tiffOption('Philips-TIFF/Philips-4.tiff', '291 MB, sparse'),
     tiffOption('Leica/Leica-1.scn', '292 MB'),
     tiffOption('Ventana/Ventana-1.bif', '227 MB, tile joints placed'),
+    credited(
+      new Option(
+        'LuCa-7color_Scan1.qptiff (2 GB, 5 fluorescence channels)',
+        'https://data.niivue.com/streaming/qptiff/LuCa-7color_Scan1.qptiff',
+      ),
+      {
+        credit: 'PerkinElmer',
+        license: 'CC-BY-4.0',
+        url: 'https://zenodo.org/records/10629087',
+      },
+    ),
+  ]),
+  group('Olympus VSI', [
+    credited(
+      new Option(
+        'Mouse liver and intestine (204 MB)',
+        `${STREAMING}vsi/Image_00.vsi`,
+      ),
+      {
+        title: 'Mouse liver and small intestine, H&E',
+        credit: 'Agnès Hautier et al., EPFL',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.5281/zenodo.12072433',
+      },
+    ),
+    credited(
+      new Option('OS-1.vsi (522 MB, JPEG 2000)', `${STREAMING}vsi/OS-1.vsi`),
+      openslideCredit('Olympus/OS-1.zip'),
+    ),
+  ]),
+  group('Zeiss CZI', [
+    kidneyOption('-jpegxr.czi', 'Zeiss-5-JXR.czi', 'JPEG XR (69 MB)'),
+    kidneyOption('-20x-jpegxr.czi', 'Zeiss-5-Cropped.czi', '20x (80 MB)'),
+    kidneyOption('-flat-jpegxr.czi', 'Zeiss-5-Flat.czi', 'no pyramid (52 MB)'),
+  ]),
+  group('3DHISTECH MIRAX', [
+    credited(
+      new Option('CMU-1.mrxs (565 MB)', `${STREAMING}mrxs/CMU-1.mrxs`),
+      openslideCredit('Mirax/CMU-1.zip'),
+    ),
+    placentaOption('3-channel_jpg80', 'JPEG (24 MB)'),
+    placentaOption('3-channel_png', 'PNG (142 MB)'),
+    placentaOption('3-channel_png_bayer', 'Bayer PNG (215 MB)'),
+    placentaOption('3-channel_bmp', 'BMP (1.1 GB)'),
+    credited(
+      new Option(
+        'Epidermis, red filter first (65 MB)',
+        `${STREAMING}mrxs/Mirax2-Fluorescence-1.mrxs`,
+      ),
+      openslideCredit('Mirax/Mirax2-Fluorescence-1.zip'),
+    ),
   ]),
   group('DICOM-WSI', [
     dicomOption('3dhistech-1', '3DHISTECH-1'),
@@ -389,10 +523,71 @@ export const sourceGroups = [
   ]),
 ]
 
-/** The slides at a URL: one, but for a DICOMweb series or a IIIF manifest or collection. */
+/**
+ * A hosted file standing in for one of a picked folder, each slice a Range
+ * read: `openSlide` takes a .vsi, .mrxs or .czi as files, not by URL.
+ */
+async function hostedFile(
+  root: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<File> {
+  const url = root + path
+  const head = await fetch(url, { method: 'HEAD', signal })
+  if (!head.ok) throw new Error(`${url}: HTTP ${head.status}`)
+  const size = Number(head.headers.get('Content-Length'))
+  const read = async (from = 0, to = size) => {
+    const reply = await fetch(url, {
+      headers: { Range: `bytes=${from}-${to - 1}` },
+      signal,
+      cache: 'no-store', // Chromium's cache can cut a Range reply short
+    })
+    if (reply.status === 206) return reply
+    await reply.body?.cancel() // a 200 is the whole file
+    throw new Error(`${url}: HTTP ${reply.status} to a Range read`)
+  }
+  return Object.defineProperties(new File([], path.split('/').pop() ?? path), {
+    webkitRelativePath: { value: path },
+    size: { value: size },
+    text: { value: async () => (await read()).text() },
+    slice: {
+      value: (from?: number, to?: number) => ({
+        arrayBuffer: async () => (await read(from, to)).arrayBuffer(),
+      }),
+    },
+  })
+}
+
+/** The slides at a URL: one, but for a VSI, a DICOMweb series or a IIIF manifest or collection. */
 export async function listUrl(url: string, options: OpenSlideOptions) {
-  const opened = await openSlide(url, options)
+  const hosted = FOLDER_SLIDES[url]
+  const name = url.split('/').pop() ?? ''
+  const input = hosted
+    ? await Promise.all(
+        [name, ...hosted.files.map((f) => `${hosted.folder}/${f}`)].map((p) =>
+          hostedFile(url.slice(0, -name.length), p, options.signal),
+        ),
+      )
+    : url
+  const opened = await openSlide(input, options)
+  // The first candidate opens by itself: never the label, when the scans failed.
+  if (hosted && opened.candidates.every((c) => c.isLabel))
+    throw new Error(opened.skipped?.[0]?.reason ?? `${url}: no scan`)
   const [first] = opened.candidates
+  const windows = hosted?.windows
+  if (first && windows) {
+    const open = first.open
+    first.open = async (signal) => {
+      const source = await open(signal)
+      source.manifest.channelInfo = source.manifest.channelInfo?.map(
+        (info, i) => {
+          const [calMin, calMax] = windows[i] ?? [0, 255]
+          return { ...info, window: { calMin, calMax } }
+        },
+      )
+      return source
+    }
+  }
   // The candidate reads `options` when it opens.
   if (first?.kind.endsWith('tiff')) options.pool = tiffPool()
   if (first && url === CARINA) {

@@ -62,6 +62,19 @@ codes past 255. The reader marks it by setting the header's `intent_name` to
 `freesurfer`, so a NIfTI file with that intent name and the label intent
 code (`NIFTI_INTENT_LABEL`, 1002) gets the table too.
 
+An MGH or MGZ file can carry its own color table (SynthSeg and samseg write
+one). That table is used first, whatever the file is called. Background (ID 0)
+stays transparent, and so that no region vanishes, an entry marked fully
+transparent is drawn opaque. Saved as NIfTI, which has no place for a table,
+the volume reloads with FreeSurfer's names if they agree with its own, and
+with `Random` otherwise. An NVD document keeps the table.
+
+Without a table, the voxels have the last word. If one of them is not in FreeSurfer's table,
+the whole volume gets `Random`, because it is some other atlas. If an MGH
+voxel is not a whole number (`p.aseg.mgz`, `lh.dwhite.ribbon.mgz`), the file
+is not a label map at all. Only loaded frames are checked, and again when
+the rest of a 4D volume loads. A `colormap` you pass is always used.
+
 The legend lists only the labels a volume holds, so a large table such as
 `freesurfer` (about 1800 entries) shows just the structures present.
 

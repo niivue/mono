@@ -9,6 +9,8 @@ import NiiVue, {
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffPlaneIndices,
+  tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
 import {
@@ -35,6 +37,9 @@ const secondaryDrag = document.getElementById('secondaryDrag')
 const clipCheck = document.getElementById('clipCheck')
 const nearestCheck = document.getElementById('nearestCheck')
 const blendSelect = document.getElementById('blend')
+const timeLabel = document.getElementById('timeLabel')
+const timeInput = document.getElementById('time')
+const timeValue = document.getElementById('timeValue')
 const channelList = document.getElementById('channelList')
 const statusLine = document.getElementById('status')
 
@@ -63,6 +68,13 @@ const SAMPLES = [
     credit:
       'Cell Painting in 3D spheroids, BioImage Archive S-BIAD2254 (CC BY 4.0)',
     note: 'Bio-Formats output: big-endian, 16-bit, micrometre units and a channel colour.',
+  },
+  {
+    label: 'Icy Cell bleach, 229 time points, 512 x 512 (53 MB)',
+    url: 'https://data.niivue.com/icy-samples/cell-bleach.zip',
+    credit:
+      'Stephane Dallongeville, Institut Pasteur: Icy "Cell bleach" sample, zenodo.org/records/4705064 (CC BY 4.0)',
+    note: 'One slice through time: drag Time to watch the nucleus fade and move. Each time point is decoded when shown.',
   },
   // Copies of ImageJ's and Fiji's File > Open Samples (imagej.net/ij/images,
   // samples.fiji.sc).
@@ -137,6 +149,15 @@ blendSelect.onchange = () => {
   say(`Blend: ${blendSelect.selectedOptions[0].text}`)
 }
 
+// A contrast or windowing drag moves the window behind the channel's max box.
+nv1.addEventListener('volumeUpdated', (e) => {
+  const max = channelList.querySelector(
+    `input[data-channel="${shownChannels[e.detail.volumeIndex]}"]`,
+  )
+  if (max && max !== document.activeElement)
+    max.value = String(Math.round(e.detail.volume.calMax * 100) / 100)
+})
+
 // The status bar shows messages until a click on the image, then the voxel
 // under the crosshair; the next message takes it back.
 let isShowingLocation = false
@@ -200,6 +221,33 @@ async function phantomBuffer() {
     compression: 'deflate',
   })
   return bytes.buffer
+}
+
+// --- Time ------------------------------------------------------------------------
+
+// All channels step together; a newer step supersedes one still decoding.
+timeInput.oninput = () => {
+  timeValue.textContent = timeInput.value
+  const id = nv1.volumes[0]?.id
+  if (id)
+    nv1.setFrame4D(id, timeInput.valueAsNumber).catch((err) => {
+      showTime(shownTime())
+      fail('Could not show the time point', err)
+    })
+}
+const shownTime = () => nv1.volumes[0]?.frameSource?.frame ?? 0
+function showTime(t) {
+  timeInput.value = timeValue.textContent = String(t)
+}
+nv1.addEventListener('frameChange', (e) => showTime(e.detail.frame))
+// The loaded channels' count: one file of a channel-split set holds all its own.
+function showTimes() {
+  const count = nv1.volumes[0]?.frameSource?.count ?? 1
+  timeLabel.hidden = count < 2
+  // With no channel ticked, keep the time point for the next load.
+  if (nv1.volumes.length) timeInput.max = String(count - 1)
+  // A lower max clamps the value.
+  timeValue.textContent = timeInput.value
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -312,6 +360,15 @@ function swapScene(mine, step) {
   return done
 }
 
+/** One file of a channel-split set describes channels whose planes it lacks. */
+function hasPlanes(src, channel) {
+  try {
+    return tiffPlaneIndices(src, { channel }).length > 0
+  } catch {
+    return false
+  }
+}
+
 async function open(label, readBuffer, credit, file = null) {
   const mine = ++opening
   const picked = imageSelect.value
@@ -319,10 +376,12 @@ async function open(label, readBuffer, credit, file = null) {
   try {
     const next = await openTiff(await readBuffer())
     if (mine !== opening) return
-    // Decode every channel (all start ticked) and switch only with the scene,
-    // so a corrupt plane or failed upload leaves the old file, menu and
-    // channel list in place.
-    const channels = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    // Decode every channel held (all start ticked) and switch only with the
+    // scene, so a corrupt plane or failed upload leaves the old file, menu and
+    // channel list in place. With none held, ask for all: the error says why.
+    const all = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    const held = all.filter((c) => hasPlanes(next, c))
+    const channels = held.length ? held : all
     say('Decoding planes...')
     const volumes = channels.length
       ? await tiffVolumesFrom(next, { channels })
@@ -339,7 +398,7 @@ async function open(label, readBuffer, credit, file = null) {
         source = next
         sourceCredit = credit
         sourceSummary = describeSource(source)
-        showChannels()
+        showChannels(channels)
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -370,14 +429,15 @@ function selectedChannels() {
   )
 }
 
-function showChannels() {
+function showChannels(held) {
   channelList.replaceChildren()
   for (let c = 0; c < tiffChannelCount(source); c++) {
     const label = document.createElement('label')
     const box = Object.assign(document.createElement('input'), {
       type: 'checkbox',
       value: String(c),
-      checked: true,
+      checked: held.includes(c),
+      disabled: !held.includes(c),
     })
     box.onchange = () => loadSelected()
     const swatch = document.createElement('span')
@@ -405,6 +465,7 @@ function showChannels() {
     }
     min.oninput = () => setEnd(0, min.valueAsNumber)
     max.oninput = () => setEnd(1, max.valueAsNumber)
+    if (box.disabled) label.title = 'Not in this file'
     label.append(box, swatch, tiffChannelName(source, c), min, max)
     channelList.append(label)
   }
@@ -462,13 +523,26 @@ async function loadSelected(opened = null) {
   try {
     const volumes =
       opened?.volumes ??
-      (channels.length ? await tiffVolumesFrom(loading, { channels }) : [])
+      (channels.length
+        ? await tiffVolumesFrom(loading, {
+            channels,
+            // A newly ticked channel can hold fewer time points.
+            timepoint: Math.min(
+              timeInput.valueAsNumber,
+              tiffTimepointCount(loading, channels) - 1,
+            ),
+          })
+        : [])
     const swapped = await swapScene(mine, async () => {
       await nv1.loadVolumes(volumes)
       opened?.commit()
       // A file opened meanwhile has its own rows: these channels are not theirs.
       shownChannels = loading === source ? channels : []
       showLoaded(shownChannels)
+      showTimes()
+      if (opened) showTime(shownTime())
+      // The slider moved while these channels decoded.
+      else if (shownTime() !== timeInput.valueAsNumber) timeInput.oninput()
       return true
     })
     if (!swapped || mine !== generation || volumes.length === 0) return swapped

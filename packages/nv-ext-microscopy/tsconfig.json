@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "types": ["vite/client", "bun"],
+    "useDefineForClassFields": false
+  },
+  "include": ["src"],
+  "exclude": ["dist", "node_modules"]
+}

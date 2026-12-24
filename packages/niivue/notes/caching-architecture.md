@@ -31,7 +31,7 @@ the last is the browser's and we simply do not defeat it.
 | Tier | Holds | Keyed by | Budget | Lifetime | Code |
 |---|---|---|---|---|---|
 | GPU bricks | Uploaded 3D textures, color plus gradient | Chunk index in the current plan | 1.5 GB planned, per volume | Render entry | `volume/ChunkResidency.ts` |
-| Decoded chunks | Decoded source bytes, pre-orient | Chunk index in the current plan | `min(384 MB, shadow x 1.5)` | Render entry | `ByteLru` (`src/byteLru.ts`), sized by `volume/decodedChunkCache.ts` |
+| Decoded chunks | Decoded source bytes, pre-orient | Source region (level, origin, size) | `min(384 MB, shadow x 1.5)` | Render entry | `ByteLru` (`src/byteLru.ts`), sized by `volume/decodedChunkCache.ts` |
 | Store bytes | Raw compressed store responses, plus remembered absences | Store key | 256 MB, split across workers | Page | `src/byteLru.ts` (`ByteLru`), built in `packages/nv-ext-tile/src/zarr/omeZarrChunkedSource.ts` |
 | Disk bytes | The same raw store responses | Store key, scope-prefixed | 512 MB, opt-in, split across workers | Cross-session | `packages/nv-ext-tile/src/zarr/persistentByteCache.ts` |
 | HTTP cache | Whatever the server allowed | URL | Browser policy | Browser | not ours |
@@ -147,8 +147,11 @@ fits it draws only the centred tiles that do and sets `capped` (details in
 
 Caches decide what is kept. These four decide what is asked for.
 
-**The coarse floor.** The coarsest pyramid level is fetched whole, oriented
-into one texture and pinned as a backdrop under the streamed bricks, so the
+**The coarse floor.** The coarsest pyramid level is fetched whole, before any
+brick (`NVImage.chunkHold` keeps those queued until it, or the window sample
+taken without it, loads or fails). The view has one, the base volume's: an
+overlay keeps its own unused until it becomes the base. It is oriented into one
+texture and pinned as a backdrop under the streamed bricks, so the
 screen is never empty and a missing brick degrades to blur rather than a hole.
 It is skipped with a warning when the coarsest level is too large or its
 datatype is unsupported.

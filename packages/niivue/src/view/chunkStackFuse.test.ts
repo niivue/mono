@@ -69,7 +69,7 @@ test('pending counts what stale would fuse, without changing anything', () => {
 test('a plan swap moves fused chunks with their regions, never to another', () => {
   const { fuse, gone, changed } = setup()
   fuse.set(0, 'ra', 'g', M, ['a'], 'fa')
-  fuse.set(1, 'rb', 'g', M, ['b'], 'fb')
+  fuse.set(1, 'rb', 'g', M, ['b'], 'fb', true)
   changed.length = 0
   // Re-keyed: rb is now chunk 0, ra left the plan, rc is new at 2.
   const regions = ['rb', 'rx', 'rc']
@@ -77,6 +77,7 @@ test('a plan swap moves fused chunks with their regions, never to another', () =
   const inputs = [['b'], null, ['c']]
   expect(fuse.stale(regions, 'g', M, (i) => inputs[i], 8)).toEqual([2])
   expect(fuse.get(0, 'rb', 'g')).toBe('fb')
+  expect(fuse.isLinear(0)).toBe(true)
   expect(gone).toEqual(['fa'])
   expect(changed.sort()).toEqual([0, 0])
 })

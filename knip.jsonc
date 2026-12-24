@@ -50,6 +50,7 @@
     "packages/nv-ext-drawing": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-em": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-image-processing": { "entry": ["src/**/*.test.ts"] },
+    "packages/nv-ext-microscopy": { "entry": ["src/**/*.test.ts"] },
     "packages/nv-ext-save-html": { "entry": ["src/**/*.test.ts"] },
     "packages/ipyniivue": {
       // Reaches _widget.template.js, which imports the bundled @niivue/* devDependencies.
@@ -76,7 +77,6 @@
         "src/**/*.test.ts",
         "e2e/coverageGlobalSetup.ts",
         "examples/vox.worker.js",
-        "scripts/check-blend-wgsl.mjs",
         "bench/build-report.ts",
         "bench/compare-bench.ts",
         "benchmarks/pen-bench.ts"

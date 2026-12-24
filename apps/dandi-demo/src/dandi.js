@@ -449,7 +449,6 @@ async function loadVolumetric(def, token) {
   if (els.plan.value !== plan) applyPlan() // picked during the load
   windowRange ??= [cv.volume.calMin, cv.volume.calMax]
   await removeVolumes(stale)
-  await activeCv.applyCoarseFloor()
 }
 
 function applyPlan() {

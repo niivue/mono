@@ -42,13 +42,19 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     // frame and only then threw them away in `nii2volume`. `loadVolume` also
     // owns the >2 GiB oversize recovery, which this path silently lacked.
     const fileName = name ?? NVLoader.getName(url)
-    const { hdr, img } = await loadVolume(
+    const { hdr, img, labelTable } = await loadVolume(
       url,
       urlImageData ?? null,
       limitFrames4D ?? Infinity,
       fileName,
     )
-    const volume = nii2volume(hdr, img, fileName, limitFrames4D ?? Infinity)
+    const volume = nii2volume(
+      hdr,
+      img,
+      fileName,
+      limitFrames4D ?? Infinity,
+      labelTable,
+    )
     if (volume.img && 'buffer' in volume.img) {
       transfer = [volume.img.buffer as ArrayBuffer]
     }

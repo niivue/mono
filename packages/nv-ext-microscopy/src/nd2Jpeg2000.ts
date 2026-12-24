@@ -16,12 +16,11 @@ const latin1 = new TextDecoder('latin1')
 /** The longest side dcm2niix decodes. */
 const MAX_SIDE = 2048
 
-let decoder: Promise<FrameDecoder> | undefined
-async function decode(
-  codestream: ArrayBuffer,
-  isRetry = false,
-): Promise<DecodedFrameSamples> {
-  decoder ??= import('@niivue/dcm2niix').then(
+/** Playback keeps the workers; then they stop, or Node and Bun never exit. */
+const IDLE_MS = 2000
+
+const startDecoder = () =>
+  import('@niivue/dcm2niix').then(
     (m) => m.createFrameDecoder({ workers: 2 }),
     (cause) => {
       throw new Error('ND2: files from before 2009 need @niivue/dcm2niix', {
@@ -29,21 +28,51 @@ async function decode(
       })
     },
   )
-  const current = decoder
+
+interface Pool {
+  decoder: Promise<FrameDecoder>
+  active: number
+}
+let pool: Pool | undefined
+let idle: ReturnType<typeof setTimeout> | undefined
+
+const stop = ({ decoder }: Pool) =>
+  decoder.then(
+    (d) => d.terminate(),
+    () => {},
+  )
+
+/** Dead workers do not come back; a bad plane or a full queue leaves them be. */
+const isWorkerFailure = (error: unknown) =>
+  error instanceof Error &&
+  error.name === 'Error' &&
+  !error.message.startsWith('frame decoder ')
+
+async function decode(
+  codestream: ArrayBuffer,
+  isRetry = false,
+): Promise<DecodedFrameSamples> {
+  pool ??= { decoder: startDecoder(), active: 0 }
+  const mine = pool
+  clearTimeout(idle)
+  mine.active++
   try {
-    return await (await current).decode(codestream, { output: 'samples' })
+    return await (await mine.decoder).decode(codestream, { output: 'samples' })
   } catch (error) {
-    if (error instanceof Error && error.name === 'FrameDecodeError') throw error
-    // Crashed workers do not come back. Reads this ends start anew too.
-    if (decoder === current) {
-      decoder = undefined
-      current.then(
-        (d) => d.terminate(),
-        () => {},
-      )
-    }
+    if (!isWorkerFailure(error)) throw error
+    if (pool === mine) pool = undefined
     if (isRetry) throw error
     return decode(codestream, true)
+  } finally {
+    if (!--mine.active) {
+      // A replaced pool stops only now, when its other reads are done.
+      if (pool !== mine) void stop(mine)
+      else
+        idle = setTimeout(() => {
+          pool = undefined
+          void stop(mine)
+        }, IDLE_MS)
+    }
   }
 }
 
@@ -115,9 +144,12 @@ export async function openOldNd2(file: Blob): Promise<MicroscopyImage[]> {
       await Promise.all(
         wanted.map(async (channel, i) => {
           const at = index * channels.length + channels.indexOf(channel)
-          const { samples } = await decode(await readBox(file, planes[at]))
+          const plane = await decode(await readBox(file, planes[at]))
+          const { samples } = plane
           if (
-            samples.length !== width * height * channel.samples ||
+            plane.width !== width ||
+            plane.height !== height ||
+            plane.components !== channel.samples ||
             samples.BYTES_PER_ELEMENT * 8 !== bits
           )
             throw new Error('ND2: a plane differs from the image size')

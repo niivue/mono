@@ -1,10 +1,12 @@
 /**
- * Zeiss CZI stacks: raw or Zstandard planes, one per channel, slice and time
- * point, grouped in scenes. Layout from Python `czifile` and `imagecodecs`
- * (BSD-3).
+ * Zeiss CZI files: raw, Zstandard or JPEG XR blocks of pixels, grouped in
+ * scenes. `openCzi` reads stacks, one block per channel, slice and time point;
+ * nv-ext-tile reads slides with `readCzi` and `readPixels`. Layout from Python
+ * `czifile` and `imagecodecs` (BSD-3).
  */
 import { NiiDataType } from '@niivue/niivue'
 import type { ZSTDDecoder } from 'zstddec'
+import { decodeJxr } from './jxr'
 import { openEach, type Plane, readBytes, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
@@ -29,17 +31,19 @@ async function readSegment(
   )
 }
 
-interface Entry {
+/** One stored block of pixels. */
+export interface CziBlock {
   pixelType: number
   compression: number
   isPyramid: boolean
   position: number
   filePart: number
+  /** By dimension; a pyramid's blocks have `stored` pixels for `size`. */
   dims: Record<string, { start: number; size: number; stored: number }>
 }
 
-function readEntries(directory: DataView): Entry[] {
-  const entries: Entry[] = []
+function readEntries(directory: DataView): CziBlock[] {
+  const entries: CziBlock[] = []
   const count = directory.getInt32(0, true)
   for (let i = 0, at = 128; i < count; i++) {
     const text = (from: number, length: number) =>
@@ -48,7 +52,7 @@ function readEntries(directory: DataView): Entry[] {
         .replace(/\0+$/, '')
     if (text(at, 2) !== 'DV')
       throw new Error('CZI: the subblock directory is damaged')
-    const entry: Entry = {
+    const entry: CziBlock = {
       pixelType: directory.getInt32(at + 2, true),
       position: Number(directory.getBigInt64(at + 6, true)),
       filePart: directory.getInt32(at + 14, true),
@@ -82,17 +86,21 @@ const RAW = 0
 const JPEG_XR = 4
 const ZSTD = 5
 const ZSTD_HEADER = 6
-const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd]
 
 let zstd: Promise<ZSTDDecoder> | undefined
 async function decodeZstd(data: Uint8Array, size: number) {
   // zstddec caps output at `size`, but takes 0 as "whatever the frame says".
   if (size < 1) throw new Error('CZI: a plane holds no pixels')
-  zstd ??= import('zstddec').then(async ({ ZSTDDecoder }) => {
-    const decoder = new ZSTDDecoder()
-    await decoder.init()
-    return decoder
-  })
+  zstd ??= import('zstddec')
+    .then(async ({ ZSTDDecoder }) => {
+      const decoder = new ZSTDDecoder()
+      await decoder.init()
+      return decoder
+    })
+    .catch((error) => {
+      zstd = undefined // a failed download must not stay failed
+      throw error
+    })
   const pixels = (await zstd).decode(data, size)
   if (pixels.length !== size) throw new Error('CZI: damaged Zstandard pixels')
   return pixels
@@ -109,6 +117,13 @@ function joinBytes(from: Uint8Array): Uint8Array<ArrayBuffer> {
   return to
 }
 
+// ZEN also stores raw pixels in blocks it calls compressed: as long as the
+// pixels, and without the format's first bytes.
+const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd]
+const JPEG_XR_MAGIC = [0x49, 0x49, 0xbc, 0x01]
+const startsWith = (data: Uint8Array, magic: number[]) =>
+  magic.every((byte, i) => data[i] === byte)
+
 /** The raw pixels, `size` bytes, of one stored block. */
 export async function decodeBlock(
   data: Uint8Array<ArrayBuffer>,
@@ -118,11 +133,10 @@ export async function decodeBlock(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const isPlain = compression === ZSTD || data[0] === 0x28
   const header = isPlain ? 0 : data[0]
-  // ZEN also stores raw pixels in blocks it calls compressed.
-  const isRaw =
-    data.length === size &&
-    ZSTD_MAGIC.some((byte, i) => data[header + i] !== byte)
-  if (compression === RAW || isRaw) {
+  if (
+    compression === RAW ||
+    (data.length === size && !startsWith(data.subarray(header), ZSTD_MAGIC))
+  ) {
     if (data.length < size) throw new Error('CZI: a plane is cut short')
     return data.subarray(0, size)
   }
@@ -134,21 +148,39 @@ export async function decodeBlock(
   return isSplit ? joinBytes(pixels) : new Uint8Array(pixels)
 }
 
-async function readPixels(file: Blob, entry: Entry, size: number) {
+/** The stored pixels of `entry`; color is RGB. `onRead` gets their size in the file. */
+export async function readPixels(
+  file: Blob,
+  entry: CziBlock,
+  onRead?: (bytes: number) => void,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const { bytes } = PIXELS[entry.pixelType]
+  const width = entry.dims.X.stored
+  const height = entry.dims.Y.stored
+  const size = width * height * bytes
   const sizes = await readSegment(file, entry.position, 'ZISRAWSUBBLOCK', 48)
   const metadata = sizes.getInt32(0, true)
   const length = Number(sizes.getBigInt64(8, true))
   const inner = 32 + 20 * sizes.getInt32(44, true)
   const from =
     entry.position + SEGMENT_HEADER + 16 + Math.max(240, inner) + metadata
+  signal?.throwIfAborted()
   const data = new Uint8Array(await readBytes(file, from, length))
-  const pixels = await decodeBlock(
-    data,
-    entry.compression,
-    size,
-    PIXELS[entry.pixelType].bytes,
-  )
-  if (entry.pixelType === 3)
+  onRead?.(length)
+  signal?.throwIfAborted()
+  const pixels =
+    entry.compression === JPEG_XR &&
+    (data.length !== size || startsWith(data, JPEG_XR_MAGIC))
+      ? await decodeJxr({
+          data,
+          width,
+          height,
+          channels: bytes === 3 ? 3 : 1,
+          bits: bytes === 2 ? 16 : 8,
+        })
+      : await decodeBlock(data, entry.compression, size, bytes)
+  if (bytes === 3)
     for (let i = 0; i < size; i += 3) {
       const blue = pixels[i]
       pixels[i] = pixels[i + 2]
@@ -159,29 +191,39 @@ async function readPixels(file: Blob, entry: Entry, size: number) {
     : pixels.slice().buffer
 }
 
-/** Refuses what a stack cannot show, before any pixel is read. */
-function checkEntry(entry: Entry) {
+/** Refuses what `readPixels` cannot read. */
+export function checkEntry(entry: CziBlock) {
   if (!PIXELS[entry.pixelType])
     throw new Error(`CZI: pixel type ${entry.pixelType} is not supported`)
-  if (entry.compression === JPEG_XR)
-    throw new Error('CZI: JPEG XR compression is not supported')
-  if (![RAW, ZSTD, ZSTD_HEADER].includes(entry.compression))
+  if (entry.compression === JPEG_XR && PIXELS[entry.pixelType].bytes === 4)
+    throw new Error('CZI: 32-bit JPEG XR pixels are not supported')
+  if (![RAW, JPEG_XR, ZSTD, ZSTD_HEADER].includes(entry.compression))
     throw new Error(`CZI: compression ${entry.compression} is not supported`)
 }
 
-const start = (entry: Entry, dim: string) => entry.dims[dim]?.start ?? 0
-const isReduced = ({ dims: { X, Y } }: Entry) =>
+const start = (entry: CziBlock, dim: string) => entry.dims[dim]?.start ?? 0
+const isReduced = ({ dims: { X, Y } }: CziBlock) =>
   X.stored !== X.size || Y.stored !== Y.size
-const placeOf = (entry: Entry) =>
+const placeOf = (entry: CziBlock) =>
   ['T', 'C', 'Z'].map((dim) => start(entry, dim)).join()
+
+/** Micrometers per pixel in x, y and z; 0 or NaN when not recorded. */
+export const spacingUm = (metadata: XmlNode | undefined) =>
+  ['X', 'Y', 'Z'].map((axis) => {
+    const distance = nodesAt(
+      metadata,
+      ...['ImageDocument', 'Metadata', 'Scaling', 'Items', 'Distance'],
+    ).find((n) => n.attributes.Id === axis)
+    return Number(textAt(distance, 'Value')) * 1e6 // meters
+  })
 
 function openScene(
   file: Blob,
-  entries: Entry[],
+  entries: CziBlock[],
   name: string,
   metadata: XmlNode | undefined,
 ): MicroscopyImage {
-  const planes = new Map<string, Entry>()
+  const planes = new Map<string, CziBlock>()
   for (const entry of entries.filter((e) => !isReduced(e))) {
     checkEntry(entry)
     const { X, Y } = entry.dims
@@ -246,25 +288,14 @@ function openScene(
     }
   })
 
-  const spacing = (axis: string) => {
-    const distance = nodesAt(document, 'Scaling', 'Items', 'Distance').find(
-      (n) => n.attributes.Id === axis,
-    )
-    return Number(textAt(distance, 'Value')) * 1e6 // meters
-  }
-  const [sx, sy, sz] = ['X', 'Y', 'Z'].map(spacing)
+  const [sx, sy, sz] = spacingUm(metadata)
   return stackOf(
     list.map(
       (entry): Plane => ({
         t: start(entry, 'T'),
         c: channelIds.indexOf(start(entry, 'C')),
         z: start(entry, 'Z'),
-        read: () =>
-          readPixels(
-            file,
-            entry,
-            X.size * Y.size * PIXELS[entry.pixelType].bytes,
-          ),
+        read: () => readPixels(file, entry),
       }),
     ),
     {
@@ -276,7 +307,13 @@ function openScene(
   )
 }
 
-export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {
+export interface CziFile {
+  /** `name` is empty in a file of one scene. */
+  scenes: { name: string; entries: CziBlock[] }[]
+  metadata: XmlNode | undefined
+}
+
+export async function readCzi(file: Blob): Promise<CziFile> {
   const header = await readSegment(file, 0, 'ZISRAWFILE', 80)
   const filePart = header.getInt32(48, true)
   const directoryAt = Number(header.getBigInt64(52, true))
@@ -295,12 +332,12 @@ export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {
         )
       : undefined,
   ])
-  const entries = readEntries(directory).filter((e) => !e.isPyramid)
+  const entries = readEntries(directory)
   if (entries.some((e) => e.filePart && e.filePart !== filePart))
     throw new Error('CZI: images split over several files are not supported')
 
   // -1: in every scene.
-  const sceneOf = ({ dims: { S } }: Entry) =>
+  const sceneOf = ({ dims: { S } }: CziBlock) =>
     S && S.start >= 0 ? S.start : undefined
   const scenes = [...new Set(entries.map(sceneOf))]
     .filter((scene) => scene !== undefined)
@@ -320,14 +357,26 @@ export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {
       `CZI: the file holds ${tiles.size} of ${textAt(image, 'SizeM')} mosaic tiles, not supported`,
     )
   const named = nodesNamed(metadata, 'Scene')
-  return openEach(scenes.length ? scenes : [undefined], (scene) => [
+  return {
+    scenes: (scenes.length ? scenes : [undefined]).map((scene) => ({
+      name:
+        scenes.length > 1
+          ? named.find((n) => n.attributes.Index === `${scene}`)?.attributes
+              .Name || `Scene ${(scene ?? 0) + 1}`
+          : '',
+      entries: entries.filter((e) => (sceneOf(e) ?? scene) === scene),
+    })),
+    metadata,
+  }
+}
+
+export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {
+  const { scenes, metadata } = await readCzi(file)
+  return openEach(scenes, ({ name, entries }) => [
     openScene(
       file,
-      entries.filter((e) => (sceneOf(e) ?? scene) === scene),
-      scenes.length > 1
-        ? named.find((n) => n.attributes.Index === `${scene}`)?.attributes
-            .Name || `Scene ${(scene ?? 0) + 1}`
-        : '',
+      entries.filter((e) => !e.isPyramid),
+      name,
       metadata,
     ),
   ])

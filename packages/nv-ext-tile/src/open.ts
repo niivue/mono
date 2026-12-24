@@ -48,6 +48,8 @@ export type SlideKind =
   | 'vsi'
   /** A 3DHISTECH MIRAX slide: a .mrxs file and its folder. */
   | 'mrxs'
+  /** A Zeiss CZI slide file: each of its scenes is a slide. */
+  | 'czi'
 
 export interface OpenSlideOptions {
   /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document, manifest or DICOMweb series names on another origin. */
@@ -83,7 +85,7 @@ export interface OpenedSlides {
   candidates: SlideCandidate[]
   /** Local DICOM: the index, with skipped files and associated images (read them against the input files). */
   index?: SlideIndex
-  /** IIIF, DICOMweb, FITS, VSI and MRXS: what the document, series or file holds that cannot be opened. */
+  /** IIIF, DICOMweb, FITS, VSI, MRXS and CZI: what the document, series or file holds that cannot be opened. */
   skipped?: { label: string; reason: string }[]
 }
 
@@ -186,17 +188,25 @@ const hasDicm = (b: Uint8Array) =>
 const isVsiMagic = (b: Uint8Array) =>
   isTiffMagic(b) && b[8] === 0x18 && b[10] === 0x49 && b[11] === 0x53
 
+const isCziMagic = (b: Uint8Array) =>
+  String.fromCharCode(...b.subarray(0, 10)) === 'ZISRAWFILE'
+
 const isFitsMagic = (b: Uint8Array) =>
   String.fromCharCode(...b.subarray(0, 9)) === 'SIMPLE  ='
 const FITS_NAME = /\.(?:fits?|fts|fz)(?:\.gz)?$/i
 
-/** The kind of a file's first 132 bytes; null when not TIFF, VSI, DICOM or FITS. */
+/** The kind of a file's first 132 bytes; null when not TIFF, VSI, CZI, DICOM or FITS. */
 function kindOfBytes(b: Uint8Array): SlideKind | null {
   if (isFitsMagic(b)) return 'fits'
   if (isVsiMagic(b)) return 'vsi'
+  if (isCziMagic(b)) return 'czi'
   if (isTiffMagic(b)) return hasDicm(b) ? 'dicom-tiff' : 'tiff'
   return hasDicm(b) ? 'dicom' : null
 }
+
+/** The kinds whose files list their own slides. */
+const isListed = (kind: SlideKind | null | undefined) =>
+  kind === 'fits' || kind === 'vsi' || kind === 'mrxs' || kind === 'czi'
 
 const PRECOMPUTED = 'precomputed://'
 
@@ -324,7 +334,7 @@ const fileName = (url: string) =>
 
 /**
  * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, FITS, a DICOMweb series or a hosted manifest),
- * or local files: TIFFs, FITS, zipped OME-Zarr, DICOM-WSI, VSI and MRXS files (a folder pick or drop), mixed.
+ * or local files: TIFFs, FITS, zipped OME-Zarr, DICOM-WSI, VSI, MRXS and CZI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
  * `NVSlide.fromSource`. A DICOM folder or DICOMweb series lists each optical path and
  * focal plane; a folder's label, overview and thumbnail images are in `index`, never candidates.
@@ -385,13 +395,13 @@ export async function openSlide(
     files.map((f) => (anchors.includes(f) ? 'mrxs' : kindOfFile(f))),
   )
   options.signal?.throwIfAborted()
-  // TIFFs, FITS images, VSI and MRXS slides, ranked by their file's place in the input.
+  // TIFFs, FITS images, VSI, MRXS and CZI slides, ranked by their file's place in the input.
   const others: { c: SlideCandidate; rank: number }[] = []
   const skipped: NonNullable<OpenedSlides['skipped']> = []
   const dicomAt: number[] = []
   for (const [rank, file] of files.entries()) {
     const kind = kinds[rank]
-    if (kind === 'fits' || kind === 'vsi' || kind === 'mrxs') {
+    if (isListed(kind)) {
       try {
         const listed = await (kind === 'fits'
           ? listFits(file, options)
@@ -415,7 +425,7 @@ export async function openSlide(
       others.push({ c: tiffCandidate(file, files, options), rank })
     if (kind !== 'tiff') dicomAt.push(rank)
   }
-  const own = kinds.find((k) => k === 'fits' || k === 'vsi' || k === 'mrxs')
+  const own = kinds.find(isListed)
   const note = own ? { skipped } : {}
   const otherKind =
     (['tiff', 'zarr'] as const).find((k) =>
@@ -479,9 +489,9 @@ export async function openSlide(
   }
 }
 
-/** The scans of a .vsi file, or the slide of a .mrxs, whose tiles are among `files`. */
+/** The scans of a .vsi file or the slide of a .mrxs, whose tiles are among `files`, or the scenes of a .czi. */
 async function listFolderSlides(
-  kind: 'vsi' | 'mrxs',
+  kind: 'vsi' | 'mrxs' | 'czi',
   file: File,
   files: readonly File[],
   options: OpenSlideOptions,
@@ -489,7 +499,9 @@ async function listFolderSlides(
   const { slides, skipped } =
     kind === 'vsi'
       ? await (await import('./vsi')).listVsi(file, files)
-      : await (await import('./mrxs')).listMrxs(file, files)
+      : kind === 'mrxs'
+        ? await (await import('./mrxs')).listMrxs(file, files)
+        : await (await import('./czi')).listCzi(file)
   return {
     candidates: slides.map(({ label, isLabel, open }) => ({
       kind,
@@ -853,6 +865,8 @@ async function openSource(
     default: {
       if (kind === 'vsi')
         throw new Error(`${url}: a .vsi slide by URL; open its folder instead`)
+      if (kind === 'czi')
+        throw new Error(`${url}: a .czi slide by URL; open the file instead`)
       // A DICOM file served alone has no tile index to read by Range.
       if (kind === 'dicom')
         throw new Error(`${url}: a DICOM file by URL; host a manifest instead`)

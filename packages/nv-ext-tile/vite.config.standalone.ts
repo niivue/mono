@@ -1,6 +1,6 @@
 /**
  * Standalone ES modules for pages with no bundler: dist/standalone/{tiff,dicom,
- * zarr,url,open}.js. geotiff-rs and zarrita-rs are bundled in and workers are inlined; only
+ * zarr,url,open}.js. geotiff-rs, zarrita-rs and nv-ext-microscopy are bundled in and workers are inlined; only
  * `@niivue/niivue` (and, for /dicom and /tiff, the optional `@niivue/dcm2niix`,
  * imported lazily) stay bare imports, which the page maps with an import map
  * onto core's standalone build, so extension and page share one core.
@@ -22,7 +22,10 @@ export default defineConfig({
     },
     rolldownOptions: {
       external: ['@niivue/niivue', '@niivue/dcm2niix'],
-      output: { chunkFileNames: 'chunks/[name]-[hash].js' },
+      output: {
+        chunkFileNames: 'chunks/[name]-[hash].js',
+        comments: { legal: true }, // licences stated in the bundled code
+      },
     },
   },
 })

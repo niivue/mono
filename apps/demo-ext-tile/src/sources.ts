@@ -155,6 +155,14 @@ const placenta = (folder: string) =>
       [0, 35],
     ],
   )
+// Zeiss CZI: one file, but not opened by URL either.
+const KIDNEY = 'https://data.niivue.com/microscopy/mouse-kidney'
+const ONE_FILE = { folder: '', files: [] }
+const kidneyOption = (path: string, original: string, note: string) =>
+  credited(
+    new Option(`Mouse kidney, ${note}`, KIDNEY + path),
+    openslideCredit(`Zeiss/${original}`),
+  )
 const FOLDER_SLIDES: Record<
   string,
   {
@@ -191,6 +199,9 @@ const FOLDER_SLIDES: Record<
       [11, 140],
     ],
   ),
+  [`${KIDNEY}-jpegxr.czi`]: ONE_FILE,
+  [`${KIDNEY}-20x-jpegxr.czi`]: ONE_FILE,
+  [`${KIDNEY}-flat-jpegxr.czi`]: ONE_FILE,
 }
 const placentaOption = (name: string, format: string) =>
   credited(new Option(`Placenta, ${format}`, `${STREAMING}mrxs/${name}.mrxs`), {
@@ -250,6 +261,11 @@ export const sourceGroups = [
       new Option('OS-1.vsi (522 MB, JPEG 2000)', `${STREAMING}vsi/OS-1.vsi`),
       openslideCredit('Olympus/OS-1.zip'),
     ),
+  ]),
+  group('Zeiss CZI', [
+    kidneyOption('-jpegxr.czi', 'Zeiss-5-JXR.czi', 'JPEG XR (69 MB)'),
+    kidneyOption('-20x-jpegxr.czi', 'Zeiss-5-Cropped.czi', '20x (80 MB)'),
+    kidneyOption('-flat-jpegxr.czi', 'Zeiss-5-Flat.czi', 'no pyramid (52 MB)'),
   ]),
   group('3DHISTECH MIRAX', [
     credited(
@@ -509,7 +525,7 @@ export const sourceGroups = [
 
 /**
  * A hosted file standing in for one of a picked folder, each slice a Range
- * read: `openSlide` takes a .vsi or .mrxs with its folder, not by URL.
+ * read: `openSlide` takes a .vsi, .mrxs or .czi as files, not by URL.
  */
 async function hostedFile(
   root: string,

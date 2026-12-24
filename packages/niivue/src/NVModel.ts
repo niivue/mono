@@ -1292,10 +1292,13 @@ export default class NVModel {
     const isPicked =
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
-    if (isPicked && vol._labelTable) {
+    // Naming the table it already goes by (setVolume re-sending it) keeps it.
+    const isOwnNamed =
+      explicitColormap?.toLowerCase() === ownTableName(vol).toLowerCase()
+    if (vol._labelTable && (isPicked || isOwnNamed)) {
       vol.colormap = ownTableName(vol)
       vol.colormapLabel = NVCmaps.fileLabelLut(vol._labelTable)
-      vol._autoColormap = vol.colormap
+      vol._autoColormap = isPicked ? vol.colormap : undefined
       return vol
     }
     if (isPicked) {

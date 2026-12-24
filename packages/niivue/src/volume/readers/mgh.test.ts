@@ -218,6 +218,9 @@ describe('mgh reader (label detection)', () => {
       'Random',
       'Tumor',
     ])
+    // Its own name given back (setVolume) keeps the file's table.
+    const named = NVModel.applyColormap({ ...other }, 'Random')
+    expect(named.colormapLabel?.labels?.[2]).toBe('Tumor')
     const cut = await load('Tumor', true)
     expect([cut.colormap, cut.img]).toEqual(['Gray', other.img])
   })

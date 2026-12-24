@@ -2466,6 +2466,8 @@ and its volumes alive."""
         and triggers a single GPU update. Note the display-window fields are the
         camelCase calMin/calMax (matching VolumeUpdate / ImageFromUrlOptions); the
         snake_case cal_min/cal_max are NIfTI header fields and are ignored here.
+        A `colormap` naming the table a volume's file carries (its current name)
+        keeps that table.
 
         Parameters
         ----------
@@ -2706,8 +2708,10 @@ and its volumes alive."""
         the renderer chunked because they exceed the GPU texture limit) are
         rejected with a warning.
 
-        No `volumeUpdated` event is emitted: this is meant to be called every
-        frame, and it changes no display option.
+        This is meant to be called every frame, and it changes no display option
+        the caller set. It emits `volumeUpdated` (colormap) only when the new
+        voxels change an automatic `freesurfer` table choice; checking that choice
+        scans the voxels on every call, for such a volume only.
 
         Calls that arrive while another GPU update is running are coalesced into a
         single follow-up that uploads the latest data. Such a call's promise

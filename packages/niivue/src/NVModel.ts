@@ -1286,7 +1286,8 @@ export default class NVModel {
    * one it gets the `freesurfer` table when its intent name
    * says so (the MGH reader sets it for FreeSurfer segmentations) and the table
    * lists every loaded voxel, otherwise the generated `Random` palette, so a
-   * segmentation shows as labels without further setup.
+   * segmentation shows as labels without further setup. An explicit colormap
+   * naming the file's table (`freesurfer` or `Random`, as above) keeps it.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
     const isPicked =
@@ -1298,7 +1299,7 @@ export default class NVModel {
     if (vol._labelTable && (isPicked || isOwnNamed)) {
       vol.colormap = ownTableName(vol)
       vol.colormapLabel = NVCmaps.fileLabelLut(vol._labelTable)
-      vol._autoColormap = isPicked ? vol.colormap : undefined
+      if (isPicked) vol._autoColormap = vol.colormap
       return vol
     }
     if (isPicked) vol.colormap = NVModel.pickedLabelColormap(vol)

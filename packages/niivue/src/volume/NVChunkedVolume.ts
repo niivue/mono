@@ -2284,8 +2284,8 @@ export class NVChunkedVolume {
    * Record a decoded brick's value range and widen the generated label
    * palette to it. The coarse floor (or window probe) only samples the
    * coarsest level, so an ID present only at finer levels would otherwise
-   * fall outside the table: its own colour, but not hideable or selectable. Independent of the display window: it
-   * runs with explicit bounds too. The range is recorded under any colormap,
+   * fall outside the table: its own colour, but not hideable or selectable.
+   * Independent of the display window: it runs with explicit bounds too. The range is recorded under any colormap,
    * so switching to the generated palette later covers bricks already
    * decoded ({@link growLabelsToObserved}). Bricks arriving together are
    * applied once, and the new LUT changes `chunkedDisplayKey`, so the

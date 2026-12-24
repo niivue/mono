@@ -78,7 +78,12 @@ class CziSource extends FileTileSource {
     const key = `${block.position}/${shrink}`
     const pixels =
       this.decoded.get(key) ??
-      readPixels(this.file, block).then((buffer) => {
+      readPixels(
+        this.file,
+        block,
+        (n) => this.host?.addWireBytes(n),
+        this.closed.signal,
+      ).then((buffer) => {
         const rgb = new Uint8Array(buffer)
         const { X, Y } = block.dims
         return shrink === 1 ? rgb : shrinkRgb(rgb, X.stored, Y.stored, shrink)

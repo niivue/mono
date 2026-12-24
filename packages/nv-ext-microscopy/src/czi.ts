@@ -148,10 +148,12 @@ export async function decodeBlock(
   return isSplit ? joinBytes(pixels) : new Uint8Array(pixels)
 }
 
-/** The stored pixels of `entry`; color is RGB. */
+/** The stored pixels of `entry`; color is RGB. `onRead` gets their size in the file. */
 export async function readPixels(
   file: Blob,
   entry: CziBlock,
+  onRead?: (bytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
   const { bytes } = PIXELS[entry.pixelType]
   const width = entry.dims.X.stored
@@ -163,7 +165,10 @@ export async function readPixels(
   const inner = 32 + 20 * sizes.getInt32(44, true)
   const from =
     entry.position + SEGMENT_HEADER + 16 + Math.max(240, inner) + metadata
+  signal?.throwIfAborted()
   const data = new Uint8Array(await readBytes(file, from, length))
+  onRead?.(length)
+  signal?.throwIfAborted()
   const pixels =
     entry.compression === JPEG_XR &&
     (data.length !== size || startsWith(data, JPEG_XR_MAGIC))

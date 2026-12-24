@@ -108,7 +108,7 @@ export type TransformFields = Pick<
   | 'qoffset_x'
   | 'qoffset_y'
   | 'qoffset_z'
-> & { qfac: number }
+> & { qfac: number; pixDims: number[] }
 
 export type NIFTI1 = NIFTIHeader
 export type NIFTI2 = NIFTIHeader
@@ -151,10 +151,8 @@ export type NVImage = {
   url?: string
   hdr: NIFTI1 | NIFTI2
   originalAffine?: number[][]
-  /** The loaded transform codes, qform fields and qfac, for resetVolumeAffine */
+  /** The loaded codes, qform fields, qfac and pixDims[1..3], for moves and reset */
   originalForms?: TransformFields
-  /** Loaded voxel sizes, `hdr.pixDims[1..3]`, restored by resetVolumeAffine. */
-  originalPixDims?: number[]
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number

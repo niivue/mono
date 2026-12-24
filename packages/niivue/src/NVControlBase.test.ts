@@ -302,13 +302,19 @@ describe('broadcastTo', () => {
 })
 
 // The qform from the loaded file still holds the old position, so a moved
-// volume is saved with a qform rebuilt at the new one (or none, for shear).
+// volume is saved with a qform rebuilt at the new one (or none, for a file
+// whose pixdim disagrees with its sform).
 describe('setVolumeAffine and the qform', () => {
   // qform_code 1: the zero quaternion and offsets agree with the identity sform
-  const qformFile = (sformCode: number, qformCode = 1, qoffsetX = 0) => {
+  const qformFile = (
+    sformCode: number,
+    qformCode = 1,
+    qoffsetX = 0,
+    pixdim = 1,
+  ) => {
     const bytes = createNiftiArray(
       [2, 2, 2],
-      [1, 1, 1],
+      [pixdim, pixdim, pixdim],
       [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       2,
       new Uint8Array(8),
@@ -384,7 +390,27 @@ describe('setVolumeAffine and the qform', () => {
     expect(qform?.[1][0]).toBeCloseTo(-0.316228, 5)
   })
 
-  test('a rescaled volume is saved without a qform', async () => {
+  test('a rescaled volume is saved with a qform at its new voxel size', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1) }])
+    const affine = [
+      [2, 0, 0, 4],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ]
+    await nv.setVolumeAffine(0, affine)
+    expect(await savedCodes(nv)).toEqual([1, 1])
+    const saved = (await nv.saveVolume()) as Uint8Array
+    const hdr = nifti.readHeader(saved.slice().buffer) as nifti.NIFTI1
+    expect(hdr.pixDims.slice(1, 4)).toEqual([2, 1, 1])
+    const qform = await savedQform(nv)
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 4; j++)
+        expect(qform?.[i][j]).toBeCloseTo(affine[i][j], 5)
+  })
+
+  test('a sheared rescale is saved with a rotation-only qform', async () => {
     const nv = new NiiVue()
     await nv.loadVolumes([{ url: qformFile(1) }])
     await nv.setVolumeAffine(0, [
@@ -393,6 +419,13 @@ describe('setVolumeAffine and the qform', () => {
       [0, 0, 1, 0],
       [0, 0, 0, 1],
     ])
+    expect(await savedCodes(nv)).toEqual([1, 1])
+  })
+
+  test('a moved volume whose pixdim disagrees with its sform drops the qform', async () => {
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: qformFile(1, 1, 0, 0.5) }])
+    await nv.setVolumeAffine(0, shiftX)
     expect(await savedCodes(nv)).toEqual([0, 1])
   })
 

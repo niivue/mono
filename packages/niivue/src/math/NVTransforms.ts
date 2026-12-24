@@ -98,8 +98,9 @@ export function deg2rad(deg: number): number {
  * The NIfTI qform (quaternion, offset, qfac) for `affine`, a port of nifti_clib
  * nifti_mat44_to_quatern. A qform holds only a rotation of voxels of size
  * `pixDims[1..3]`: a sheared affine gets its nearest rotation (as nifti_clib,
- * nibabel and dcm2niix store it), and null means a column norm (voxel size, as
- * nibabel and nifti_clib measure it) no longer matches pixDims.
+ * nibabel and dcm2niix store it). Null when the column norms (voxel sizes, as
+ * nibabel and nifti_clib measure them) disagree with pixDims (a file whose
+ * pixdim never matched its sform) or the matrix is singular.
  */
 export function affineToQform(
   affine: number[][],

@@ -135,7 +135,6 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
     hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
     originalForms: transformFields(hdr),
-    originalPixDims: hdr.pixDims.slice(1, 4),
     img: null,
     dims: hdr.dims.slice(0, 4),
     nVox3D: shape[0] * shape[1] * shape[2],

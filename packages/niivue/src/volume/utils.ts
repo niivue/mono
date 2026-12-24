@@ -41,6 +41,7 @@ export function transformFields(hdr: NIFTIHeader): TransformFields {
     qoffset_y,
     qoffset_z,
     qfac: hdr.pixDims[0],
+    pixDims: hdr.pixDims.slice(1, 4),
   }
 }
 

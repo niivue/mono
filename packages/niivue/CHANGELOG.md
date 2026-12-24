@@ -1,3 +1,16 @@
+## 1.0.0-rc.335 (2026-12-24)
+
+### Fixes
+
+- review follow-ups 1222 (niivue core) ([#1054](https://github.com/niivue/mono/pull/1054), [#1036](https://github.com/niivue/mono/issues/1036))
+
+### Thank You
+
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.334 (2026-12-24)
 
 ### Fixes

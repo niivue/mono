@@ -8,6 +8,10 @@ import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
 export const extensions = ['mha', 'mhd']
 export const type = 'nii'
 
+// MetaIO aliases in ascending precedence, whatever the line order (metaObject.cxx M_Read).
+const MATRIX_KEYS = ['Orientation', 'Rotation', 'TransformMatrix']
+const OFFSET_KEYS = ['Offset', 'Position', 'Origin']
+
 export async function read(
   buffer: ArrayBuffer,
   _name?: string,
@@ -35,6 +39,8 @@ export async function read(
   let isDetached = false
   const mat33 = mat3.fromValues(1, 0, 0, 0, 1, 0, 0, 0, 1)
   const offset = vec3.fromValues(0, 0, 0)
+  let matrixRank = -1
+  let offsetRank = -1
 
   while (line !== '') {
     let items = line.split(' ')
@@ -47,10 +53,19 @@ export async function read(
     if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
       hdr.littleEndian = !isTrue
     if (key === 'CompressedData') isGz = isTrue
-    if (line.startsWith('TransformMatrix')) {
-      for (let d = 0; d < 9; d++) mat33[d] = parseFloat(items[d])
+    const matRank = MATRIX_KEYS.indexOf(key)
+    if (matRank >= 0 && matRank >= matrixRank) {
+      matrixRank = matRank
+      // NDims x NDims values, each row one axis direction (a mat33 column).
+      const n = Math.round(Math.sqrt(items.length))
+      const m = Math.min(n, 3)
+      for (let i = 0; i < m; i++)
+        for (let j = 0; j < m; j++)
+          mat33[i * 3 + j] = parseFloat(items[i * n + j])
     }
-    if (line.startsWith('Offset')) {
+    const offRank = OFFSET_KEYS.indexOf(key)
+    if (offRank >= 0 && offRank >= offsetRank) {
+      offsetRank = offRank
       for (let d = 0; d < Math.min(items.length, 3); d++)
         offset[d] = parseFloat(items[d])
     }

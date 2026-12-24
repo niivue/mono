@@ -176,14 +176,21 @@ async function readNrrd(eol: string): Promise<ReadResult> {
 
 // TransformMatrix is optional in MetaImage; omitted means axis-aligned.
 async function readMha(withMatrix: boolean): Promise<ReadResult> {
-  const text = [
-    'ObjectType = Image',
-    'NDims = 3',
-    'DimSize = 4 3 2',
-    'ElementType = MET_SHORT',
+  return await readMhaSpatial([
     ...(withMatrix ? ['TransformMatrix = 1 0 0 0 1 0 0 0 1'] : []),
     'Offset = 10 20 30',
-    'ElementSpacing = 1 2 3',
+  ])
+}
+
+async function readMhaSpatial(
+  spatial: string[],
+  dims = ['NDims = 3', 'DimSize = 4 3 2', 'ElementSpacing = 1 2 3'],
+): Promise<ReadResult> {
+  const text = [
+    'ObjectType = Image',
+    ...dims,
+    'ElementType = MET_SHORT',
+    ...spatial,
     'ElementDataFile = LOCAL',
     '',
   ].join('\n')
@@ -424,5 +431,49 @@ describe('volume reader headers', () => {
   test('mha without TransformMatrix is axis-aligned', async () => {
     const { hdr } = await readMha(false)
     expect(hdr.affine).toEqual((await readMha(true)).hdr.affine)
+  })
+
+  // MetaIO aliases and their precedence (metaObject.cxx M_Read), whatever the line order.
+  test('mha reads Rotation and Origin aliases with MetaIO precedence', async () => {
+    const oblique = 'TransformMatrix = 0 1 0 -1 0 0 0 0 1'
+    const want = (await readMhaSpatial([oblique, 'Offset = 10 20 30'])).hdr
+      .affine
+    expect(want[0][1]).toBe(2)
+    const alias = await readMhaSpatial([
+      'Rotation = 0 1 0 -1 0 0 0 0 1',
+      'Origin = 10 20 30',
+    ])
+    expect(alias.hdr.affine).toEqual(want)
+    const ranked = await readMhaSpatial([
+      oblique,
+      'Rotation = 1 0 0 0 1 0 0 0 1',
+      'Origin = 10 20 30',
+      'Offset = 1 2 3',
+    ])
+    expect(ranked.hdr.affine).toEqual(want)
+  })
+
+  test('mha reads a 2D TransformMatrix as NDims x NDims', async () => {
+    const { hdr } = await readMhaSpatial(
+      ['TransformMatrix = 0 1 1 0', 'Offset = 10 20'],
+      ['NDims = 2', 'DimSize = 4 3', 'ElementSpacing = 1 2'],
+    )
+    expect(hdr.affine).toEqual([
+      [-0, -2, -0, -10],
+      [-1, -0, -0, -20],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ])
+  })
+
+  test('mha reads the spatial 3x3 block of a 4D TransformMatrix', async () => {
+    const { hdr } = await readMhaSpatial(
+      ['TransformMatrix = 0 1 0 0 -1 0 0 0 0 0 1 0 0 0 0 1'],
+      ['NDims = 4', 'DimSize = 4 3 2 1', 'ElementSpacing = 1 2 3 1'],
+    )
+    expect(hdr.affine).toEqual(
+      (await readMhaSpatial(['TransformMatrix = 0 1 0 -1 0 0 0 0 1'])).hdr
+        .affine,
+    )
   })
 })

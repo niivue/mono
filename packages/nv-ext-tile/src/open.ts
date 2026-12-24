@@ -359,12 +359,13 @@ export async function openSlide(
   }
   const given: readonly File[] = input instanceof File ? [input] : input
   // A .mrxs, or the Slidedat.ini of a slide folder given without it: the .mrxs is only a photo.
-  const paths = new Set(given.map(filePath))
+  const named = new Set(
+    given.filter((f) => MRXS_NAME.test(f.name)).map(mrxsFolder),
+  )
   const anchors = given.filter(
     (f) =>
       MRXS_NAME.test(f.name) ||
-      (/^slidedat\.ini$/i.test(f.name) &&
-        !paths.has(`${mrxsFolder(f).slice(0, -1)}.mrxs`)),
+      (/^slidedat\.ini$/i.test(f.name) && !named.has(mrxsFolder(f))),
   )
   const folders = anchors.map(mrxsFolder)
   // The tiles of a .vsi or .mrxs slide, not slides of their own.

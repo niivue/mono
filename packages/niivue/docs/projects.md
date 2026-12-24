@@ -8,22 +8,27 @@ viewers inside large analysis suites and data platforms.
 
 - [AFIDs Validator](https://validator.afids.io/) checks anatomical fiducial placements against the AFIDs protocol ([source](https://github.com/afids/afids-validator))
 - [Analysis of Functional NeuroImages (AFNI)](https://afni.nimh.nih.gov/) neuroimaging analysis suite that uses NiiVue for [afni_proc.py](https://pubmed.ncbi.nlm.nih.gov/39257641/)
+- [Anatwin](https://github.com/trongtuyen99/Anatwin) 3D surgical planning demo for the liver and jaw, with linked CT slices in NiiVue
 - [aoa-neuro-demos](https://nickriccardi.github.io/aoa-neuro-demos/) in-browser brain demos for an Academy of Aphasia workshop ([source](https://github.com/NickRiccardi/aoa-neuro-demos))
+- [ATLAS Liver Cloud](https://atlas-liver-cloud.web.app) liver and tumor segmentation of contrast-enhanced MRI on Google Cloud ([source](https://github.com/ZeeetOne/atlas-liver-cloud))
 - [AXON Brain scans](https://axon.az/brain-scans/index.html) explore MNI-space brain scans and overlays, with the atlas region under the crosshair
 - [BIDS Explorer](https://github.com/dlq/bids-explorer) VS Code extension for browsing BIDS studies by participant, session and scan, locally or over SSH
 - [BIDSvue](https://bidsvue.org/) create, curate, de-identify, and share BIDS datasets
 - [BoneHub Quality Check](https://github.com/BoneHub/Quality-Check-Server) client-server web application for human review of segmentations
 - [BOOSTLET.js](https://boostlet.org/) image processing plugins for NiiVue
+- [Brain Atlas](https://github.com/dibyamgr/brain-atlas-3d-tumour-mapping) educational brain tumour explorer that compares expert labels with a MONAI model
+- [Brain Viewer](https://github.com/carloalbertobarbano/brainviewer) simple desktop viewer for MRI, fMRI and cortical surfaces, made for non-experts
 - [brain-tumor-segmentation](https://github.com/Kushall-07/brain-tumor-segmentation) SwinUNETR brain tumor segmentation with 2D/3D visualization
 - [brain-tumour-neuropsychology-atlas](https://atlas-of-neuropsychology-on-brain-t.vercel.app/) maps postoperative outcomes of brain tumour surgery to MNI152 regions ([source](https://github.com/muhanailyas/brain-tumour-neuropsychology-atlas))
 - [brain2print](https://brain2print.org/) browser-based conversion of voxels to printable meshes
 - [Brainana Viewer](https://github.com/brainana/brainana-viewer) cross-platform desktop viewer for macaque brain MRI: surfaces, atlases and functional maps from the [Brainana](https://brainana.readthedocs.io/) pipeline
 - [brainchop](https://github.com/neuroneural/brainchop) [drag-and-drop segmentation, brain extraction and parcellation](https://neuroneural.github.io/brainchop/)
-- [BrainLife.io](https://brainlife.io/about/) cloud platform that embeds NiiVue in [ezbids](https://brainlife.io/ezbids/)
+- [BrainLife.io](https://brainlife.io/about/) cloud platform that embeds NiiVue in [ezbids](https://brainlife.io/ezbids/), a [volume and tractography viewer](https://github.com/brainlife/ui-wmc-niivue-visualizer) and a [tract-profile viewer](https://github.com/brainlife/ui-tractprofile-viewer)
 - [BrowserQC](https://browserqc.org/) quality metrics for NIfTI and DICOM images
 - [CACTAS](https://github.com/mpsych/CACTAS) extends NiiVue drawing and segmentation
 - [CALMaR](https://calmar.neurodesk.org/) co-designed automated lesion mapping and reporting
 - [CanlabCore](https://github.com/canlab/canlabcore) MATLAB toolbox for interactive analysis of neuroimaging data
+- [cbct-analysis](https://github.com/mts-best/cbct-analysis) dental cone-beam CT pipeline that separates teeth and screens for defects (in Chinese)
 - [ChRIS](https://chrisproject.org/) research integration system with a [NiiVue viewer](https://app.chrisproject.org/niivue)
 - [ct2print](https://ct2print.org/) browser-based viewing of volume and mesh data
 - [deepsyence](https://iishiishii.github.io/deepsyence/) by [Thuy Dao](https://github.com/iishiishii/deepsyence)
@@ -44,9 +49,12 @@ viewers inside large analysis suites and data platforms.
 - [JetBrains NiiVue viewer](https://plugins.jetbrains.com/plugin/32824-niivue-viewer) plugin for IntelliJ IDEs ([source](https://github.com/felixstieglitz/niivue-jetbrains))
 - [JHUdemo](https://josephreggy23-coder.github.io/JHUdemo/) CT scan and per-voxel segmentation viewer for JHU BodyMaps ([source](https://github.com/josephreggy23-coder/JHUdemo))
 - [LAMBADA (OpenBrainAtlas)](https://lambada.icm-institute.org/) [atlas](https://lambada.icm-institute.org/atlases/5) of the developing postnatal mouse brain from the Paris Brain Institute
+- [Lesion Change Viewer](https://lesion.musetee.org) compares brain lesions between two scans, side by side or overlaid, with synthetic data ([source](https://github.com/musetee/lesion-viewer-demo))
 - [LINC Gallery](https://gallery.lincbrain.org) showcases data from [LINC](https://connects.mgh.harvard.edu), an [NIH BRAIN CONNECTS](https://www.brain-connects.org) center
 - [MedAnvil](https://github.com/aws-samples/sample-medical-imaging-mlops) train, deploy, and monitor medical imaging AI from the browser
 - [MedMCP](https://medmcp.ai/) open agentic workspace for medical imaging workflows ([source](https://github.com/medmcp/medmcp))
+- [MedView 3D](https://github.com/Habtamu-Tilahun/medview3d) Angular CT viewer with segmentation masks for nine abdominal structures
+- [mk-viewer3d](https://marekkoc.github.io/mk-viewer3d/) browser viewer for images, surfaces and vessel trees, with no build step ([source](https://github.com/marekkoc/mk-viewer3d))
 - [MPAT](https://github.com/rokemlab/MPAT) Markov probabilistic absorbing tractography
 - [MRForge](https://github.com/behramsalar/MRForge) guides researchers through MRI and fMRI analysis with locally installed tools such as FSL
 - [MRI Brain Atlas](https://mribrainatlas.com/) interactive neuroanatomy teaching atlas on a T1-weighted MRI with FastSurfer and FreeSurfer labels
@@ -91,6 +99,7 @@ viewers inside large analysis suites and data platforms.
 - [T2Lesion](https://niivue.github.io/T2lesion/) input data and segmented lesion masks
 - [tair-viewer](https://vivekg.dev/tair-viewer/) browser viewer for the TAIR dataset ([source](https://github.com/eigenvivek/tair-viewer))
 - [TemplateFlow](https://www.templateflow.org/) archive of neuroimaging templates and atlases, with [in-browser template previews](https://www.templateflow.org/templates/)
+- [useMRI](https://github.com/AbdullahKaddoura/useMRI) local workstation for brain MRI: anatomy and tumor segmentation, region volumes and 3D surfaces
 - [VesselBoost](https://vesselboost.neurodesk.org/) blood vessel segmentation
 - [VoxLogicA-UI](https://voxlogica-project.github.io/VoxLogicA-UI/) makes advanced medical imaging analysis intuitive
 - [Web-based CT viewer](https://web-based-applications-ct-viewer.vercel.app/) CT and organ-segmentation viewer for BodyMaps ([source](https://github.com/jayshreek2511-cloud/Web-based-applications-CT-viewer))

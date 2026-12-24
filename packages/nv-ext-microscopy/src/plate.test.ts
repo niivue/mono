@@ -158,7 +158,7 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
       ${[1, 2, 3].map((z) => record(3, z, 'BF3D')).join('')}
       <bts:MeasurementRecord bts:Type="ERR" bts:Column="2" bts:Row="1" bts:TimePoint="1" bts:FieldIndex="1" bts:ZIndex="1">no focus</bts:MeasurementRecord></bts:MeasurementData>`,
     'MeasurementDetail.mrf': `\uFEFF<?xml version="1.0"?><bts:MeasurementDetail bts:ColumnCount="24" bts:RowCount="16">
-      <bts:MeasurementSamplePlate bts:Name="P2" />${channel(1, 'SC_BP445-45_20x.tif').replace('bts:VerticalPixelDimension="0.65"', '')}${channel(2, '')}${channel(3, '')}</bts:MeasurementDetail>`,
+      <bts:MeasurementSamplePlate bts:Name="P2" />${(channel(1, 'SC_BP445-45_20x.tif') + channel(2, '')).replaceAll('bts:VerticalPixelDimension="0.65"', '')}${channel(3, '')}</bts:MeasurementDetail>`,
     'c 1#1.tif': tiff(11),
     'c 3#1.tif': tiff(31),
     'c 3#2.tif': tiff(32),
@@ -193,7 +193,7 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
     color: [0, 0, 255],
   })
   expect(brightfield.spacingUm).toEqual([0.65, 0.65, 8])
-  // Its first channel states no pixel height: not a 0 µm one.
+  // Its channels state no pixel height: not a 0 µm one.
   expect(fluorescence.spacingUm).toBeNull()
   expect(Array.from((await brightfield.read(0, [0]))[0])).toEqual([
     31, 31, 32, 32, 33, 33,

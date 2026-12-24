@@ -13,15 +13,53 @@ import { droppedFiles } from './drop'
 // read, one volume per channel. Fields are not stitched.
 
 const GALLERY = 'https://cellpainting-gallery.s3.amazonaws.com/'
-const CREDIT = 'JUMP Cell Painting, Cell Painting Gallery (CC0)'
+const JUMP = 'JUMP Cell Painting, Cell Painting Gallery (CC0)'
+const IMAGEXPRESS =
+  'https://data.niivue.com/microscopy/imagexpress/OASIS-3RsC--CP-Device57'
+/**
+ * The sample's folder, each file read when asked for: an ImageXpress index
+ * names no files, so `openPlate` takes it only with them.
+ */
+function imageXpressFiles() {
+  const root = IMAGEXPRESS.slice(0, IMAGEXPRESS.lastIndexOf('/') + 1)
+  const name = IMAGEXPRESS.slice(root.length)
+  const paths = [`${name}.HTD`]
+  for (const place of ['A02', 'A03', 'A04', 'B01', 'B02', 'B03'])
+    for (let site = 1; site <= 3; site++)
+      for (let wave = 1; wave <= 5; wave++)
+        paths.push(`TimePoint_1/${name}_${place}_s${site}_w${wave}.TIF`)
+  const read = async (path) => {
+    // Reads while the plate opens are not a field's, so no field cancels them.
+    const signal = plateSource === files ? reading.signal : undefined
+    const response = await fetch(root + path, { signal })
+    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`)
+    return response
+  }
+  const files = paths.map((path) =>
+    Object.defineProperties(new File([], path.split('/').pop()), {
+      webkitRelativePath: { value: path },
+      text: { value: async () => (await read(path)).text() },
+      arrayBuffer: { value: async () => (await read(path)).arrayBuffer() },
+    }),
+  )
+  return files
+}
 const SAMPLES = [
   {
     label: 'Yokogawa CV8000, 384 wells (index 6 MB)',
     url: `${GALLERY}cpg0016-jump/source_2/images/20210607_Batch_2/images/1053601756/MeasurementData.mlf`,
+    credit: JUMP,
   },
   {
     label: 'Opera Phenix, 384 wells (index 48 MB)',
     url: `${GALLERY}cpg0000-jump-pilot/source_4/images/2020_11_04_CPJUMP1/images/BR00116991__2020-11-05T19_51_35-Measurement1/Images/Index.idx.xml`,
+    credit: JUMP,
+  },
+  {
+    label: 'ImageXpress, 6 wells (42 MB a field)',
+    url: `${IMAGEXPRESS}.HTD`,
+    credit: 'OASIS, Cell Painting Gallery (CC0), slice 20 of 41',
+    files: imageXpressFiles,
   },
 ]
 /** Channels ticked at first: as many as fit. */
@@ -73,6 +111,8 @@ el('view').onchange = (e) => {
 }
 
 let plate = null
+/** What `plate` was opened from. */
+let plateSource = null
 let well = null
 let field = null
 let credit = ''
@@ -322,6 +362,7 @@ function showChannels() {
 el('time').onchange = async () => {
   const { signal } = reading
   const [volume] = nv1.volumes
+  if (!volume) return load() // the last time point could not be read
   const wanted = Number(el('time').value)
   let problem = ''
   try {
@@ -388,6 +429,7 @@ async function load() {
     if (signal.aborted) return
     if (field.status === 'unavailable') sayProblem()
     else say(`${title}: ${error.message}. Click it to try again.`)
+    el('time').disabled = false
     console.error(error)
   }
   refresh()
@@ -401,6 +443,7 @@ async function open(source, label, nextCredit = '') {
     const next = await openPlate(source)
     if (mine !== opening) return false
     plate = next
+    plateSource = source
     credit = nextCredit
     well = field = null
     offered = ''
@@ -422,7 +465,8 @@ let shown = LOCAL
 const CUSTOM = 'custom'
 async function openUrl(url) {
   const sample = SAMPLES.find((s) => s.url === url)
-  if (await open(url, sample?.label ?? url, sample && CREDIT))
+  const source = sample?.files?.() ?? url
+  if (await open(source, sample?.label ?? url, sample?.credit))
     shown = sample ? url : LOCAL
   plateSelect.value = shown
 }

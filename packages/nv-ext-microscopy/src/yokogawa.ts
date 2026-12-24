@@ -56,7 +56,7 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
   }
   await scan(
     data,
-    /<(?:\w+:)?MeasurementRecord\b([^>]*)>([^<]*)</g,
+    /<(?:\w+:)?MeasurementRecord\b([^<>]*)>([^<]*)</g,
     ([, inside, text]) => {
       const of = attributesOf(inside)
       const number = (name: string) => Number(of[`bts:${name}`])

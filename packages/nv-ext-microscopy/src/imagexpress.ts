@@ -61,6 +61,8 @@ export async function indexImageXpress(files: PlateFiles): Promise<PlateIndex> {
     ? selected('SiteSelection', count('YSites'))
     : [null]
   const waves = Array.from({ length: count('NWavelengths') }, (_, i) => i + 1)
+  // As for sites: a plate of one wavelength may leave it out of the names.
+  const isWaveNamed = htd.get('Waves')?.[0] !== 'FALSE' || waves.length > 1
   const wells = selected('WellsSelection', rows)
   const planes: PlatePlane[] = []
   const total =
@@ -81,7 +83,7 @@ export async function indexImageXpress(files: PlateFiles): Promise<PlateIndex> {
               t,
               file:
                 `TimePoint_${t}/${isOn('ZSeries') ? `ZStep_${z}/` : ''}` +
-                `${name}_${wellName(row, column)}${site ? `_s${s + 1}` : ''}_w${channel}.TIF`,
+                `${name}_${wellName(row, column)}${site ? `_s${s + 1}` : ''}${isWaveNamed ? `_w${channel}` : ''}.TIF`,
               zUm: 0,
               position: site && [site.column, -site.row],
             })
@@ -97,20 +99,20 @@ export async function indexImageXpress(files: PlateFiles): Promise<PlateIndex> {
       if (sample) break
     }
     const about = sample?.about ?? {}
+    const pixelUm: [number, number] = [
+      Number(about['spatial-calibration-x']),
+      Number(about['spatial-calibration-y']),
+    ]
     const isCalibrated =
       about['spatial-calibration-state'] === 'on' &&
-      about['spatial-calibration-units'] === 'um'
+      about['spatial-calibration-units'] === 'um' &&
+      pixelUm.every((um) => um > 0 && um < Infinity)
     channels.set(channel, {
       name: htd.get(`WaveName${channel}`)?.[0] || `Channel ${channel}`,
       color: emissionColor(Number(about.wavelength)),
       isBrightfield: false,
       size: sample?.size ?? [0, 0],
-      pixelUm: isCalibrated
-        ? [
-            Number(about['spatial-calibration-x']),
-            Number(about['spatial-calibration-y']),
-          ]
-        : null,
+      pixelUm: isCalibrated ? pixelUm : null,
     })
     if (channel === 1) {
       // The stage height is stated per TIFF: two of one stack give the step.

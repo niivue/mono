@@ -34,8 +34,8 @@ export interface PlateField {
   /** Why it is unavailable: each missing file, or what was not recorded. */
   readonly problems: string[]
   /**
-   * One per set of slices and time points: channels recorded with different
-   * ones are not joined. Empty when the plate lacks some of its planes.
+   * One per pixel size and set of slices and time points: channels recorded
+   * with different ones are not joined. Empty when the plate lacks some of its planes.
    */
   images: MicroscopyImage[]
 }
@@ -296,7 +296,9 @@ function fieldOf(
           new Set(own.map((p) => `${p.z} ${p.t}`)).size !== own.length)
       )
         problems.push(`${channels.get(id)?.name}: some slices are not recorded`)
-      return `${channels.get(id)?.size} ${zs} ${ts} ${step}`
+      const { size, pixelUm } = channels.get(id) ?? {}
+      const pixel = pixelUm?.map((um) => um.toPrecision(6))
+      return `${size} ${pixel} ${zs} ${ts} ${step}`
     },
   )
   const missing = new Map<string, string>()

@@ -63,8 +63,8 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 | ImageXpress | `.HTD` | folder |
 
 - `openPlate` reads the index. ImageXpress states sizes and calibration only in its TIFFs, so one or two per channel are opened too, or a few more when some lack them. One slice spacing serves the whole ImageXpress plate, worked out from two recorded heights in one stack; if sampling finds no such pair, stacks are uncalibrated. A field's `position` is its place in the well (y up), for a map.
-- A field lists every plane the index promises. If one is missing, its `status` is `unavailable`, `problems` names the file and `images` is empty: never a shorter stack. By URL a field is `unverified` until read.
-- Channels recorded at different depths are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
+- A field lists every plane the index promises. If one is missing, its `status` is `unavailable`, `problems` names the file and `images` is empty: never a shorter stack. By URL a field is `unverified` until read; if a file then proves missing, `images` stays, to try again.
+- Channels recorded with different slices, time points or pixel sizes are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
 - Pixels are shown as recorded: no flat-field correction, and fields are not stitched.
 - 16-bit TIFFs only. Harmony's newer `Index.xml` is not read.
 

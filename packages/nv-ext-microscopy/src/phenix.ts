@@ -42,7 +42,7 @@ const plate = {
  * `<Image id="..." />` only refers to one. The body stops at the next `<Image`:
  * a lazy match up to `</Image>` scans to the end for each tag never closed.
  */
-const IMAGE = /<Image\b[^>]*(?<!\/)>[^<]*(?:<(?!\/?Image\b)[^<]*)*<\/Image>/g
+const IMAGE = /<Image\b[^<>]*(?<!\/)>[^<]*(?:<(?!\/?Image\b)[^<]*)*<\/Image>/g
 
 /** Opera Phenix (Harmony): `Index.idx.xml` lists each TIFF. Lengths are in meters. */
 export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {

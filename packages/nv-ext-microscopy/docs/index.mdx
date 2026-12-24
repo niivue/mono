@@ -104,8 +104,9 @@ it finished. A Zeiss channel is blank at the time points it skipped.
 ## Open a multi-well plate
 
 These microscopes save a folder with an index and one TIFF for each picture.
-`openPlate` reads only the index, so a plate with thousands of pictures opens at
-once. Then choose a well, and one of the places imaged in it (a field):
+`openPlate` reads the index, and for ImageXpress a few of the pictures, so a
+plate with thousands of them opens quickly. Then choose a well, and one of the
+places imaged in it (a field):
 
 ```js
 import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
@@ -121,8 +122,8 @@ An Opera Phenix or Yokogawa plate also opens from a link to its index,
 `Index.idx.xml` or `MeasurementData.mlf`.
 
 A field with a missing picture is marked `unavailable`, and `field.problems`
-names the file. When some channels have more slices than others, or slices
-further apart, `field.images` has one entry for each kind.
+names the file. When some channels have more slices than others, slices
+further apart or another pixel size, `field.images` has one entry for each kind.
 
 Pictures are shown as recorded, without flat-field correction, and fields are
 not joined. [Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).

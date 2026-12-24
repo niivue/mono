@@ -120,7 +120,8 @@ a rebuild.
   `_ensureChunkedVolumeEntry` on its first render, so it is rejected from then
   on; a call before that first render is not refreshed. Neither method emits an
   event (`volumeUpdated`/`meshUpdated` are for display-option changes, and these
-  run per frame). A coalesced `updateVolumeData` settles when its follow-up
+  run per frame), except when new voxels change an automatic `freesurfer`
+  table choice (`volumeUpdated`). A coalesced `updateVolumeData` settles when its follow-up
   upload finishes (#447).
 - **Frame sources (lazy time).** A volume with `frameSource` (set by
   `@niivue/nv-ext-tile`'s `lazyTime`) stays one frame (`nFrame4D` 1: every img

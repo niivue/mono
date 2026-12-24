@@ -2414,6 +2414,7 @@ export class NVSlide extends EventTarget {
   }
 
   private async _runLoad(load: TileLoad): Promise<void> {
+    const startedAt = performance.now()
     const { level, tile, key } = load
     this._activeLoads++
     // Plane-free, as a source labels its own range events (volumeSliceSource).
@@ -2499,19 +2500,23 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      const now = performance.now()
       const prior = this._failed.get(key)
-      // Older than a failure's first backoff (1 s): not in a row with this one.
+      // Requested over 1 s (a failure's first backoff) after it: not in a row.
+      // From this load's start, so a slow read's own time does not count.
       const isFirstForeign =
         isAbortError(err) &&
         (!prior ||
-          (prior.abortedAt !== undefined && now - prior.abortedAt > 1000))
+          (prior.abortedAt !== undefined && startedAt - prior.abortedAt > 1000))
       if (signal.aborted || isFirstForeign) {
         // An abort is not a failure: nothing was wrong with the tile. One that
         // is not ours (a shard index read shared with a cancelled tile) may be
         // retried at once; the next in a row backs off as a failure does.
         if (!signal.aborted)
-          this._failed.set(key, { retryAt: 0, delay: 500, abortedAt: now })
+          this._failed.set(key, {
+            retryAt: 0,
+            delay: 500,
+            abortedAt: performance.now(),
+          })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)

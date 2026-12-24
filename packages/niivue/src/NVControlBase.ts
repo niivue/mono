@@ -3999,10 +3999,7 @@ export default class NiiVue extends EventTarget {
    */
   private _commitDirtyVolumes(): NVImage[] {
     const dirty = commitDirtyVolumes(this.model.getVolumes())
-    for (const vol of dirty) {
-      this._repickLabelColormap(vol)
-      NVModel.growLabelRange(vol)
-    }
+    for (const vol of dirty) this._refitLabelTable(vol)
     return dirty
   }
 
@@ -5322,8 +5319,7 @@ export default class NiiVue extends EventTarget {
     }
     vol._edited = true
     markVolumeDataChanged(vol)
-    this._repickLabelColormap(vol)
-    NVModel.growLabelRange(vol)
+    this._refitLabelTable(vol)
     await this._updateGL('none', [vol])
   }
 
@@ -5670,9 +5666,14 @@ export default class NiiVue extends EventTarget {
     return volumes[volumeIndex]
   }
 
-  /** {@link NVModel.repickLabelColormap}, reported like a colormap change. */
-  private _repickLabelColormap(vol: NVImage): void {
-    if (!NVModel.repickLabelColormap(vol)) return
+  /**
+   * Fit a volume's label table to its replaced voxels. A new automatic choice is
+   * reported like a colormap change, once the table is complete.
+   */
+  private _refitLabelTable(vol: NVImage): void {
+    const isRepicked = NVModel.repickLabelColormap(vol)
+    NVModel.growLabelRange(vol)
+    if (!isRepicked) return
     this.emit('volumeUpdated', {
       volumeIndex: this.model.getVolumes().indexOf(vol),
       volume: vol,

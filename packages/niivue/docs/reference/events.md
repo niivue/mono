@@ -246,7 +246,9 @@ Fired when `sliceType` is set.
 Fired after `setVolume()` applies property changes to a volume, including a
 `colormap` change between a continuous and a label colormap.
 Not fired by `updateVolumeData()`, which edits voxel values (typically every
-frame) without changing any display option.
+frame) without changing any display option, unless the new voxels change an
+automatic `freesurfer` table choice (`changes.colormap`). A commit of edited
+(`isDirty`) voxels fires it then too.
 
 | Field | Type | Description |
 |-------|------|-------------|

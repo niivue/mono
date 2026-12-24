@@ -352,6 +352,66 @@ describe('volume reader headers', () => {
       expect(summary(await load())).toEqual(expected[name])
     })
   }
+  // ITK ends a detached header with the `data file` line, without a blank line
+  // and possibly without a newline.
+  const nhdr = (...fields: string[]): ArrayBuffer =>
+    enc.encode(
+      [
+        'NRRD0004',
+        'type: uchar',
+        'dimension: 3',
+        'sizes: 4 3 2',
+        'encoding: raw',
+        ...fields,
+        'data file: a.raw',
+      ].join('\n'),
+    ).buffer as ArrayBuffer
+
+  test('nrrd detached header without a trailing blank line', async () => {
+    const voxels = new Uint8Array(ramp(24))
+    const { hdr, img } = await nrrd.read(nhdr(), 'a.nhdr', voxels.buffer)
+    expect(hdr.dims.slice(0, 4)).toEqual([3, 4, 3, 2])
+    expect(new Uint8Array(img as ArrayBuffer)).toEqual(voxels)
+  })
+
+  test('nrrd attached header without a blank line is rejected', async () => {
+    const file = enc.encode(
+      'NRRD0004\ntype: uchar\nsizes: 2 2 1\nencoding: raw\n',
+    )
+    await expect(nrrd.read(file.buffer as ArrayBuffer)).rejects.toThrow(
+      'could not parse header',
+    )
+  })
+
+  test('nrrd line skip is rejected', async () => {
+    await expect(
+      nrrd.read(nhdr('line skip: 1'), 'a.nhdr', new ArrayBuffer(30)),
+    ).rejects.toThrow('unsupported line skip')
+  })
+
+  test.each([
+    ['byte skip: x', 'invalid byte skip'],
+    ['byte skip: -2', 'invalid byte skip'],
+    ['byte skip: 1.5', 'invalid byte skip'],
+    ['line skip: x', 'unsupported line skip'],
+    ['encoding: gzip\nbyte skip: -1', 'requires raw encoding'],
+  ])('nrrd rejects %s', async (field, message) => {
+    await expect(
+      nrrd.read(nhdr(field), 'a.nhdr', new ArrayBuffer(30)),
+    ).rejects.toThrow(message)
+  })
+
+  test.each([5, -1])('nrrd byte skip %d', async (skip) => {
+    const voxels = new Uint8Array(ramp(24))
+    const paired = concat(new Uint8Array(5).fill(99), voxels)
+    const { img } = await nrrd.read(
+      nhdr(`byte skip: ${skip}`),
+      'a.nhdr',
+      paired,
+    )
+    expect(new Uint8Array(img as ArrayBuffer)).toEqual(voxels)
+  })
+
   test('mha without TransformMatrix is axis-aligned', async () => {
     const { hdr } = await readMha(false)
     expect(hdr.affine).toEqual((await readMha(true)).hdr.affine)

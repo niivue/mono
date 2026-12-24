@@ -76,6 +76,18 @@
         "vite": "^8.3.8",
       },
     },
+    "apps/demo-ext-microscopy": {
+      "name": "demo-ext-microscopy",
+      "dependencies": {
+        "@niivue/demo-kit": "workspace:*",
+        "@niivue/niivue": "workspace:*",
+        "@niivue/nv-ext-microscopy": "workspace:*",
+        "@niivue/uikit": "workspace:*",
+      },
+      "devDependencies": {
+        "vite": "^8.3.8",
+      },
+    },
     "apps/demo-ext-save-html": {
       "name": "demo-ext-save-html",
       "dependencies": {
@@ -1494,6 +1506,8 @@
     "demo-ext-fullstack": ["demo-ext-fullstack@workspace:apps/demo-ext-fullstack"],
 
     "demo-ext-image-processing": ["demo-ext-image-processing@workspace:apps/demo-ext-image-processing"],
+
+    "demo-ext-microscopy": ["demo-ext-microscopy@workspace:apps/demo-ext-microscopy"],
 
     "demo-ext-save-html": ["demo-ext-save-html@workspace:apps/demo-ext-save-html"],
 

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NiiVue - microscope files demo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
+
+      /* A fixed height: the view takes what the bars leave. */
+      body { height: 100%; }
+      header :is(label, #time):not([hidden]) { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+      header select { min-width: 0; max-width: 22rem; text-overflow: ellipsis; }
+      #tool { width: 150px; font-weight: 600; }
+      #timepoint { width: 9rem; }
+      #timeText { min-width: 5.5em; font-variant-numeric: tabular-nums; }
+      #play { width: 4rem; }
+      #viewMenu { position: relative; margin-left: auto; }
+      #viewMenu summary, #channels summary { cursor: pointer; }
+      #viewMenu .menu { position: absolute; right: 0; z-index: 10; display: grid; gap: 4px; width: max-content; padding: 8px 10px; background: var(--nv-surface); border: 1px solid var(--nv-border); border-radius: var(--nv-radius); }
+      /* Overlays on the canvas stay dark in either theme. */
+      main { min-height: 0; color-scheme: dark; }
+      main.drop { outline: 3px dashed #74d4cf; outline-offset: -3px; }
+      /* Over the 3D view, clear of the slices and the scale bar. */
+      #channels { position: absolute; bottom: 2.5rem; right: 0.75rem; max-width: calc(100% - 1.5rem); max-height: calc(100% - 3.25rem); box-sizing: border-box; overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); color: #e6ecea; border-radius: 6px; font-size: 0.8rem; }
+      #channelList label { display: flex; align-items: center; gap: 0.35rem; }
+      #channelList > div { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; white-space: nowrap; }
+      #channelList .swatch { width: 0.7rem; height: 0.7rem; border-radius: 2px; }
+      #channelList input[type='number'] { width: 5rem; }
+      /* Fixed height and truncated lines, so hover text never resizes the view. */
+      footer { flex: none; box-sizing: border-box; height: 30px; display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 12px; }
+      footer > span:not(#spinner) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #status { flex-shrink: 0.5; }
+      #status.error { color: light-dark(#b3261e, #ef8d78); }
+      #credit { margin-left: auto; }
+      #credit a { color: inherit; }
+      #spinner { flex: none; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid var(--nv-border); border-top-color: var(--nv-accent); border-radius: 50%; animation: spin 1s linear infinite; }
+      #spinner[hidden] { display: none; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #spinner { animation-duration: 4s; } }
+      dialog { background: var(--nv-surface); color: inherit; border: 1px solid var(--nv-border); border-radius: var(--nv-radius); width: min(36rem, 90vw); }
+      dialog input { box-sizing: border-box; width: 100%; margin: 8px 0; }
+      dialog p { margin: 0; text-align: end; }
+    </style>
+  </head>
+  <body>
+    <header class="nv-bar">
+      <label>Source <select id="source" autocomplete="off"></select></label>
+      <input id="file" type="file" accept=".nd2,.czi,.lif,.lof,.oir" hidden />
+      <label id="seriesLabel" title="The images of this file: positions, scenes or series" hidden>Series <select id="series" autocomplete="off"></select></label>
+      <select id="tool" aria-label="Tool" title="What a left drag does" autocomplete="off">
+        <optgroup label="Navigate">
+          <option value="8">Crosshair</option>
+          <option value="3">Pan</option>
+          <option value="6">Zoom box</option>
+          <option value="11">Slice</option>
+          <option value="9" title="On the first visible channel">Window/level</option>
+          <option value="magnify" title="A lens follows the pointer; a click ends it">Magnifier</option>
+        </optgroup>
+        <optgroup label="Measure">
+          <option value="measureLine">Line</option>
+          <option value="measureRect">Box</option>
+          <option value="measureEllipse">Ellipse</option>
+          <option value="measureAngle">Angle</option>
+        </optgroup>
+      </select>
+      <span class="buttons">
+        <button id="undo" type="button" title="Undo the last measurement">Undo</button>
+        <button id="clear" type="button" title="Remove all measurements">Clear</button>
+        <button id="fit" type="button" title="Show the whole image">Fit</button>
+      </span>
+      <span id="time" hidden>
+        <button id="play" type="button">Play</button>
+        <input id="timepoint" type="range" min="0" value="0" aria-label="Time point" autocomplete="off" />
+        <output id="timeText" for="timepoint"></output>
+      </span>
+      <button id="cancel" type="button" hidden>Cancel</button>
+      <details id="viewMenu">
+        <summary title="Display settings">View</summary>
+        <span class="menu">
+          <label title="For stacks; a single plane fills the view">Layout <select id="layout" autocomplete="off"><option value="3">A+C+S+R</option><option value="0">Axial</option><option value="1">Coronal</option><option value="2">Sagittal</option><option value="4">Render</option></select></label>
+          <label title="How the 3D view combines the voxels along a ray">3D <select id="renderMode" autocomplete="off"><option value="1">brightest</option><option value="0">solid</option></select></label>
+          <label title="How overlapping channels combine">Blend <select id="blend" autocomplete="off"><option value="3">max</option><option value="0">additive</option></select></label>
+          <label title="What a right drag does">Right drag <select id="drag2" autocomplete="off"><option value="3">pan/zoom</option><option value="6">zoom box</option><option value="9">window/level</option><option value="1">contrast box</option></select></label>
+          <label title="Linear blends neighboring voxels; nearest shows each as a block">Filter <select id="filter" autocomplete="off"><option value="linear">linear</option><option value="nearest">nearest</option></select></label>
+          <label>Background <select id="background" autocomplete="off"><option value="0 0 0">black</option><option value="0.5 0.5 0.5">gray</option><option value="1 1 1">white</option></select></label>
+          <label title="Page colors: follow the system, or force light or dark">Theme <select id="theme" autocomplete="off"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <label title="Reloads the page">Backend <select id="backend" autocomplete="off"><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select></label>
+          <label title="None when the file states no pixel size"><input id="scaleBar" type="checkbox" checked autocomplete="off" /> Scale bar</label>
+        </span>
+      </details>
+    </header>
+    <main>
+      <canvas id="gl"></canvas>
+      <details id="channels" open hidden><summary>Channels</summary><div id="channelList"></div></details>
+    </main>
+    <footer>
+      <span id="status" role="status"></span>
+      <span id="location"></span>
+      <span id="credit"></span>
+      <span id="spinner" aria-hidden="true" hidden></span>
+    </footer>
+    <dialog id="urlDialog">
+      <form method="dialog">
+        <label>URL of an ND2, CZI, LIF, LOF or OIR file. The server must support CORS.
+          <input id="url" type="url" required />
+        </label>
+        <p>
+          <button type="button" id="urlCancel">Cancel</button>
+          <button type="submit" value="open">Open</button>
+        </p>
+      </form>
+    </dialog>
+    <script type="module" src="src/main.ts"></script>
+  </body>
+</html>

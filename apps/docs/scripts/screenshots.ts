@@ -63,6 +63,20 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
       height: 300,
     }
   },
+  'demo-ext-microscopy': async (page) => {
+    await page.selectOption('#source', 'fluocells')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('fluocells.nd2: 1430'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.click('#channels summary') // fold the panel over the image
+    const r = await canvasBox(page)
+    return { x: r.x + 60, y: r.y + 20, width: 800, height: 600 }
+  },
   // Default is the T1 brain under the stats panel; show a streamed
   // OME-Zarr render with its brick grid instead.
   'demo-ext-tile-range': async (page) => {

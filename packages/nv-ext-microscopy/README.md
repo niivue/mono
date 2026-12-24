@@ -37,6 +37,8 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 
 The layouts follow [nd2](https://github.com/tlambert03/nd2) (BSD-3-Clause, Talley Lambert) and [czifile](https://github.com/cgohlke/czifile), [liffile](https://github.com/cgohlke/liffile), [oirfile](https://github.com/cgohlke/oirfile) and [imagecodecs](https://github.com/cgohlke/imagecodecs) (BSD-3-Clause, Christoph Gohlke). [zstddec](https://github.com/donmccurdy/zstddec) unpacks Zstandard.
 
+Demo: [`apps/demo-ext-microscopy`](../../apps/demo-ext-microscopy).
+
 ## Adding a format
 
 Return a `MicroscopyImage` for each image in the file (`src/volumes.ts`) and pick the reader in `src/index.ts`, behind a dynamic import. `stackOf` (`src/stack.ts`) builds one from single planes, `parseXml` (`src/xml.ts`) reads XML metadata.

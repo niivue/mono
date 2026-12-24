@@ -32,6 +32,23 @@ function findDocument(block: ArrayBuffer, prefix: string): XmlNode | undefined {
   }
 }
 
+/** The display color of each channel id: the top of its color table. */
+function readColors(block: ArrayBuffer) {
+  const colors = new Map<string, [number, number, number]>()
+  // Each table follows the id of its channel and a 4-byte length.
+  const documents = latin1.decode(block).split('<?xml')
+  for (const [i, table] of documents.entries()) {
+    const id = documents[i - 1]?.slice(-40, -4)
+    const end = table.indexOf('</lut:data>')
+    if (!id || colors.has(id) || end < 0) continue
+    if (!table.includes('<lut:linear>true<')) continue
+    // Entries are RRGGBB00.
+    const rgb = Number.parseInt(table.slice(end - 8, end - 2), 16)
+    if (rgb) colors.set(id, [rgb >> 16, (rgb >> 8) & 255, rgb & 255])
+  }
+  return colors
+}
+
 const numberOf = (node: XmlNode | undefined, tag: string) =>
   Number(nodesNamed(node, tag)[0]?.text)
 
@@ -69,14 +86,17 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
 
   const readDocument = async (type: number, prefix: string) => {
     for (const { at, length } of blocks.filter((b) => b.type === type)) {
-      const found = findDocument(await readBytes(file, at, length), prefix)
-      if (found) return found
+      const block = await readBytes(file, at, length)
+      const node = findDocument(block, prefix)
+      if (node) return { node, block }
     }
   }
-  const [frame, scan] = await Promise.all([
+  const [properties, settings] = await Promise.all([
     readDocument(FRAME_PROPERTIES, 'lsmframe'),
     readDocument(METADATA, 'lsmimage'),
   ])
+  const frame = properties?.node
+  const scan = settings?.node
   const width = numberOf(frame, 'width')
   const frameHeight = numberOf(frame, 'height')
   const depth = numberOf(frame, 'depth')
@@ -130,6 +150,8 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
         'maxSize',
       ),
     ) || 1
+  if (count('LAMBDA') > 1)
+    throw new Error('OIR: lambda scans are not supported')
   // One line scanned over and over: the rows are the time points, and there can
   // be more of them than the frame height says.
   const lines = count('TIMELAPSE')
@@ -152,6 +174,7 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
   const [sx, sy, sz] = ['x', 'y', 'z'].map((axis) =>
     Number(textAt(length, axis)),
   )
+  const colors = settings && readColors(settings.block)
   const planeBytes = width * height * depth
   return [
     stackOf(
@@ -161,14 +184,15 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
           c: ids.indexOf(plane.id),
           z: plane.z,
           async read() {
-            const bytes = await new Blob(
+            // Before reading: a damaged index can list a block many times.
+            const held = plane.blocks.reduce((sum, b) => sum + b.length, 0)
+            if (held !== planeBytes)
+              throw new Error('OIR: a plane has an unexpected size')
+            return new Blob(
               await Promise.all(
                 plane.blocks.map((b) => readBytes(file, b.at, b.length)),
               ),
             ).arrayBuffer()
-            if (bytes.byteLength !== planeBytes)
-              throw new Error('OIR: a plane has an unexpected size')
-            return bytes
           },
         }),
       ),
@@ -183,7 +207,7 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
               .filter((n) => n.attributes.id === id)
               .map((n) => textAt(n, 'name'))
               .find(Boolean) ?? `Channel ${c + 1}`,
-          color: null,
+          color: colors?.get(id) ?? null,
           datatypeCode,
         })),
       },

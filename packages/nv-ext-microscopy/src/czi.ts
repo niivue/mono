@@ -82,6 +82,7 @@ const RAW = 0
 const JPEG_XR = 4
 const ZSTD = 5
 const ZSTD_HEADER = 6
+const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd]
 
 let zstd: Promise<ZSTDDecoder> | undefined
 async function decodeZstd(data: Uint8Array, size: number) {
@@ -115,13 +116,16 @@ export async function decodeBlock(
   size: number,
   sampleBytes: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const isPlain = compression === ZSTD || data[0] === 0x28
+  const header = isPlain ? 0 : data[0]
   // ZEN also stores raw pixels in blocks it calls compressed.
-  if (compression === RAW || data.length === size) {
+  const isRaw =
+    data.length === size &&
+    ZSTD_MAGIC.some((byte, i) => data[header + i] !== byte)
+  if (compression === RAW || isRaw) {
     if (data.length < size) throw new Error('CZI: a plane is cut short')
     return data.subarray(0, size)
   }
-  const isPlain = compression === ZSTD || data[0] === 0x28
-  const header = isPlain ? 0 : data[0]
   // The only part defined so far: type 1, whose first bit says bytes are split.
   const isSplit = header >= 3 && data[1] === 1 && (data[2] & 1) === 1
   if (isSplit && sampleBytes !== 2)

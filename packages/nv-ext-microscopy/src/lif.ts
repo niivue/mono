@@ -125,10 +125,11 @@ function openImage(
   const known = [X, Y, Z, TIME, EMISSION, EXCITATION, TILE]
   const other = dimensions.find(
     (d, i) =>
-      d.count > 1 &&
-      (d.inc <= 0 ||
-        !known.includes(d.id) ||
-        dimensions.findIndex((e) => e.id === d.id && e.count > 1) !== i),
+      !(d.count >= 1) ||
+      (d.count > 1 &&
+        (d.inc <= 0 ||
+          !known.includes(d.id) ||
+          dimensions.findIndex((e) => e.id === d.id && e.count > 1) !== i)),
   )
   if (other) throw new Error(`LIF: ${name}: axis ${other.id} is not supported`)
   const [x, y, z, time] = [axis(X), axis(Y), axis(Z), axis(TIME)]
@@ -165,17 +166,28 @@ function openImage(
   const extent =
     dimensions.reduce((sum, d) => sum + (d.count - 1) * d.inc, bytes) +
     Math.max(...described.map((c) => c.inc))
-  if (!block || block.size < extent || block.at + extent > file.size)
+  const available = block ? Math.min(block.size, file.size - block.at) : 0
+  if (!block || available < extent)
     throw new Error(`LIF: the pixels of ${name} are missing`)
   // Steps that overlap would make a small block a huge stack.
   const samples = dimensions.reduce((n, d) => n * d.count, described.length)
-  if (block.size < samples * bytes)
+  if (available < samples * bytes)
     throw new Error(`LIF: ${name} states more samples than it holds`)
+
+  // A camera interleaves red, green and blue, tagged 1 to 3, in either order.
+  const tags = described.map((c) => c.node.attributes.ChannelTag).join('')
+  const isColor =
+    (tags === '321' || tags === '123') &&
+    described.every((c, i) => c.inc === described[0].inc + i * bytes)
+  if (isColor && bytes > 1)
+    throw new Error(`LIF: ${name}: 16-bit color is not supported`)
+  const [red, blue] = tags === '321' ? [2, 0] : [0, 2]
+  const components = isColor ? 3 : 1
 
   // Each wavelength of a lambda scan is a channel.
   const channels = Array.from({ length: excitation.count }, (_, ex) =>
     Array.from({ length: emission.count }, (_, em) =>
-      described.map((channel, c) => {
+      (isColor ? described.slice(0, 1) : described).map((channel, c) => {
         const { node, code } = channel
         const dye = nodesAt(node, 'ChannelProperty').find(
           (p) => textAt(p, 'Key') === 'DyeName',
@@ -197,8 +209,8 @@ function openImage(
           ]
             .filter(Boolean)
             .join(' '),
-          color: COLORS[node.attributes.LUTName] ?? null,
-          datatypeCode: code,
+          color: isColor ? null : (COLORS[node.attributes.LUTName] ?? null),
+          datatypeCode: isColor ? NiiDataType.DT_RGB24 : code,
           inc: channel.inc + ex * excitation.inc + em * emission.inc,
         }
       }),
@@ -215,7 +227,7 @@ function openImage(
   const slices = { count: z.count, inc: z.inc, to: x.count * y.count }
   const [outer, inner] =
     z.count < 2 || z.inc >= y.inc ? [slices, rows] : [rows, slices]
-  const rowBytes = (x.count - 1) * x.inc + bytes
+  const rowBytes = (x.count - 1) * x.inc + components * bytes
   const step = x.inc / bytes
   // Rows far apart, with time between them say, are read one by one.
   const isSparse = inner.inc > 8 * rowBytes
@@ -234,7 +246,7 @@ function openImage(
       const out: TypedVoxelArray[] = []
       for (const { datatypeCode, inc } of wanted.map((c) => channels[c])) {
         const make = getTypedArrayConstructor(datatypeCode) ?? Uint8Array
-        const voxels = new make(x.count * y.count * z.count)
+        const voxels = new make(x.count * y.count * z.count * components)
         const from = block.at + m * tile.inc + t * time.inc + inc
         for (let o = 0; o < outer.count; o++) {
           signal?.throwIfAborted()
@@ -250,7 +262,18 @@ function openImage(
             const held = isSparse ? chunks[i] : chunks[0]
             const row = isSparse ? 0 : (i * inner.inc) / bytes
             const to = o * outer.to + i * inner.to
-            if (step === 1) voxels.set(held.subarray(row, row + x.count), to)
+            if (isColor)
+              for (
+                let v = 0, s = row, d = to * 3;
+                v < x.count;
+                v++, s += step
+              ) {
+                voxels[d++] = held[s + red]
+                voxels[d++] = held[s + 1]
+                voxels[d++] = held[s + blue]
+              }
+            else if (step === 1)
+              voxels.set(held.subarray(row, row + x.count), to)
             else
               for (let v = 0, s = row; v < x.count; v++, s += step)
                 voxels[to + v] = held[s]

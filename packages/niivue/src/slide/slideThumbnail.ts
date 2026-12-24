@@ -6,6 +6,7 @@ import type {
   NVSlideLevelManifest,
   TileBitmap,
 } from './NVSlide'
+import { showsLabelsOnly } from './slideChannels'
 import { fusePlan, fuseSamples, isFuseTile } from './slideFuse'
 
 /**
@@ -42,10 +43,7 @@ export function composeThumbnail(
   // Minified tiles: browsers filter better than bilinear at 'high'.
   ctx.imageSmoothingQuality = 'high'
   // Label channels alone: no blended colours between IDs, as the GPU draws them nearest.
-  ctx.imageSmoothingEnabled = !(
-    channels.some((c) => c.visible) &&
-    channels.every((c, i) => !c.visible || info?.[i]?.kind === 'label')
-  )
+  ctx.imageSmoothingEnabled = !showsLabelsOnly(channels, info)
   // Rounded edges: fractional ones would leave seams between tiles.
   const draw = (
     src: CanvasImageSource,
@@ -100,13 +98,18 @@ export function composeThumbnail(
     const bitmap = entry.bitmap
     return bitmap ? [bitmap, bitmap.width, bitmap.height, windowTiles] : null
   }
-  if (placement)
-    // ponytail: a tile with two pieces is fused twice; seams inside a tile are rare.
+  if (placement) {
+    // A tile is fused once per run of its pieces: a MIRAX one has dozens.
+    let tile = -1
+    let src: ReturnType<typeof source> = null
     for (const p of placement.pieces) {
-      const src = source(p.tile)
+      if (p.tile !== tile) {
+        tile = p.tile
+        src = source(tile)
+      }
       if (src) draw(src[0], p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, src[3])
     }
-  else
+  } else
     level.tiles.forEach((tile, i) => {
       const src = tile && source(i)
       if (src)

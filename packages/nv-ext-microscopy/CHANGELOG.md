@@ -1,3 +1,19 @@
+## 1.0.0-rc.10 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read ND2 files from before 2009 (JPEG 2000) ([#1032](https://github.com/niivue/mono/pull/1032))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.328
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.9 (2026-12-24)
 
 ### Updated Dependencies

@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-web-component",
-  "version": "1.0.0-rc.325",
+  "version": "1.0.0-rc.326",
   "private": false,
   "type": "module",
   "description": "Web component bindings for NiiVue",

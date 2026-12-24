@@ -3,6 +3,8 @@
  * binary form in 3.x. Both give the same named values; list items are unnamed.
  * Layout from Python `nd2` (BSD-3).
  */
+import { parseXml, type XmlNode } from './xml'
+
 export type ClxValue = number | string | boolean | Uint8Array | ClxTree
 export type ClxTree = [name: string, value: ClxValue][]
 
@@ -101,59 +103,23 @@ function parseBinary(bytes: Uint8Array): ClxTree {
   return level(1)
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-}
-const unescapeXml = (text: string) =>
-  text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) =>
-    name
-      ? (ENTITIES[name] ?? whole)
-      : String.fromCodePoint(dec ? Number(dec) : Number.parseInt(hex, 16)),
-  )
-
-/** Nikon's XML is tags and attributes only, so no DOM is needed. */
-function parseXml(bytes: Uint8Array): ClxTree {
-  const root: ClxTree = []
-  const open = [root]
-  const tags = /<(\/?)([\w:.-]+)((?:\s+[\w:.-]+="[^"]*")*)\s*(\/?)>/g
-  for (const [, close, tag, attributes, leaf] of new TextDecoder()
-    .decode(bytes)
-    .matchAll(tags)) {
-    if (close) {
-      if (open.length > 1) open.pop()
-      continue
-    }
-    const parent = open[open.length - 1]
-    const name = tag === 'no_name' ? '' : tag
-    const type = /\sruntype="([^"]*)"/.exec(attributes)?.[1] ?? ''
-    const text = /\svalue="([^"]*)"/.exec(attributes)?.[1]
-    if (text === undefined) {
-      const tree: ClxTree = []
-      parent.push([name, tree])
-      if (!leaf) open.push(tree)
-      continue
-    }
-    parent.push([
-      name,
-      type === 'bool'
-        ? /^(true|1)$/i.test(text)
-        : /^(lx_|double|float)/.test(type)
-          ? Number(text)
-          : unescapeXml(text),
-    ])
-    // A value written as an open tag still has its closing one.
-    if (!leaf) open.push([])
-  }
-  return root
-}
+/** Nikon's XML: a list is a node of nodes, a value an attribute. */
+const treeOf = (node: XmlNode): ClxTree =>
+  node.children.map((child) => {
+    const name = child.tag === 'no_name' ? '' : child.tag
+    const { runtype = '', value } = child.attributes
+    if (value === undefined) return [name, treeOf(child)]
+    if (runtype === 'bool') return [name, /^(true|1)$/i.test(value)]
+    const isNumber = /^(lx_|double|float)/.test(runtype)
+    return [name, isNumber ? Number(value) : value]
+  })
 
 /** Parse a metadata chunk, without the wrapper that names its class. */
 export function parseClx(bytes: Uint8Array): ClxTree {
-  let tree = bytes[0] === 0x3c ? parseXml(bytes) : parseBinary(bytes)
+  let tree =
+    bytes[0] === 0x3c
+      ? treeOf(parseXml(new TextDecoder().decode(bytes)))
+      : parseBinary(bytes)
   while (tree.length === 1 && isTree(tree[0][1])) tree = tree[0][1]
   return tree
 }

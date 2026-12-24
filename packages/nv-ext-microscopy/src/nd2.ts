@@ -12,19 +12,13 @@ import {
   isTree,
   parseClx,
 } from './clx'
+import { readBytes } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 const CHUNK_MAGIC = 0x0abeceda
 const JP2_MAGIC = 0x0c000000
 const MAP_SIGNATURE = 'ND2 CHUNK MAP SIGNATURE 0000001!'
 const ascii = new TextDecoder('latin1')
-
-async function readBytes(file: Blob, from: number, length: number) {
-  const buffer = await file.slice(from, from + length).arrayBuffer()
-  if (buffer.byteLength !== length)
-    throw new Error('ND2: the file is cut short')
-  return buffer
-}
 
 // Metadata is kilobytes in practice; the cap only stops a decompression bomb.
 const METADATA_LIMIT = 64 * 2 ** 20

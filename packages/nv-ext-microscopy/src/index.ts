@@ -15,8 +15,8 @@ import {
 export type { MicroscopyImage, MicroscopyLoadOptions }
 
 /**
- * List the images in an ND2 file (a URL, or a local file, which is read in
- * parts) without reading pixels.
+ * List the images in an ND2, CZI, LIF, LOF or OIR file (a URL, or a local file,
+ * which is read in parts) without reading pixels.
  */
 export async function openMicroscopy(
   source: string | Blob,
@@ -27,8 +27,18 @@ export async function openMicroscopy(
     if (!response.ok) throw new Error(`${file} returned ${response.status}`)
     file = await response.blob()
   }
-  const { openNd2 } = await import('./nd2')
-  return openNd2(file)
+  const magic = new TextDecoder('latin1').decode(
+    await file.slice(0, 16).arrayBuffer(),
+  )
+  // One chunk per format, loaded when a file needs it.
+  if (magic.startsWith('ZISRAWFILE'))
+    return (await import('./czi')).openCzi(file)
+  if (magic === 'OLYMPUSRAWFORMAT') return (await import('./oir')).openOir(file)
+  if (magic.startsWith('p\0\0\0') && magic[8] === '*')
+    return (await import('./lif')).openLif(file)
+  if (magic.startsWith('\xda\xce\xbe\x0a') || magic.startsWith('\0\0\0\x0c'))
+    return (await import('./nd2')).openNd2(file)
+  throw new Error('Not an ND2, CZI, LIF, LOF or OIR file')
 }
 
 /**

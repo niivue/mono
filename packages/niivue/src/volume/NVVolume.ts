@@ -27,6 +27,7 @@ import {
   resolveFrame4DCount,
   swapToNativeEndian,
   toTypedViewOrU8,
+  transformFields,
 } from './utils'
 
 // Writer support
@@ -516,7 +517,7 @@ export function nii2volume(
     img: typedImg,
     hdr: hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
-    originalPixDims: hdr.pixDims.slice(1, 4),
+    originalForms: transformFields(hdr),
     dims: hdr.dims.slice(0, 4),
     nVox3D: nVox3D,
     extentsMin: extentsMin,

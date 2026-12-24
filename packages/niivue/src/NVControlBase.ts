@@ -310,6 +310,7 @@ import {
   reorientDrawingToNative,
   reorientDrawingToRAS,
   shownFrame,
+  transformFields,
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
@@ -5440,9 +5441,17 @@ export default class NiiVue extends EventTarget {
   private async _applyVolumeAffine(
     volumeIndex: number,
     nextAffine: (volume: NVImage) => number[][],
+    restoreForms = false,
   ): Promise<void> {
     const volume = this._getVolumeOrThrow(volumeIndex)
     this._setVolumeAffine(volume, nextAffine(volume))
+    // Back where it loaded, so the loaded codes and qform apply again;
+    // _setVolumeAffine already restored pixDims[1..3]
+    if (restoreForms && volume.originalForms) {
+      const { qfac, pixDims: _, ...forms } = volume.originalForms
+      Object.assign(volume.hdr, forms)
+      volume.hdr.pixDims[0] = qfac
+    }
     this._emitVolumeAffineUpdate(volumeIndex, volume)
     await this.updateVolumeAffineOnly()
   }
@@ -5465,10 +5474,15 @@ export default class NiiVue extends EventTarget {
   }
 
   async resetVolumeAffine(volumeIndex: number): Promise<void> {
-    await this._applyVolumeAffine(volumeIndex, (volume) => {
-      if (!volume.originalAffine) throw new Error('Original affine not stored')
-      return volume.originalAffine
-    })
+    await this._applyVolumeAffine(
+      volumeIndex,
+      (volume) => {
+        if (!volume.originalAffine)
+          throw new Error('Original affine not stored')
+        return volume.originalAffine
+      },
+      true,
+    )
   }
 
   /**
@@ -5700,7 +5714,11 @@ export default class NiiVue extends EventTarget {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
     volume._edited = true // a copy must embed the moved volume
     const next = NVTransforms.copyAffine(affine) // validates before pixDims change
-    const { originalAffine, originalPixDims } = volume
+    const moved = volume.hdr.affine.some((row, i) =>
+      row.some((value, j) => value !== next[i][j]),
+    )
+    const { originalAffine } = volume
+    const originalPixDims = volume.originalForms?.pixDims
     if (originalAffine && originalPixDims) {
       volume.hdr.pixDims = [...volume.hdr.pixDims] // a header copy may share it
       const origNorms = affineColumnSpacing(originalAffine)
@@ -5717,6 +5735,23 @@ export default class NiiVue extends EventTarget {
       }
     }
     volume.hdr.affine = next
+    if (moved) {
+      // The qform still holds the loaded position. Rebuild it from the new
+      // affine and voxel sizes with the sform's code, as MRIcroGL and dcm2niix
+      // write it, so qform-first readers (ITK with sform_code > 1) see the move
+      // too. Shear gets the nearest rotation, so ITK still opens the file. A
+      // file whose pixdim never matched its sform gets qform_code 0. A
+      // qform-only volume keeps its space code (e.g. MNI) in the sform.
+      if (volume.hdr.sform_code < 1)
+        volume.hdr.sform_code = volume.hdr.qform_code || 1
+      const qform = NVTransforms.affineToQform(next, volume.hdr.pixDims)
+      if (qform) {
+        const { qfac, ...fields } = qform
+        Object.assign(volume.hdr, fields)
+        volume.hdr.pixDims[0] = qfac
+        volume.hdr.qform_code = volume.hdr.sform_code
+      } else volume.hdr.qform_code = 0
+    }
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
       throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
@@ -6501,6 +6536,9 @@ export default class NiiVue extends EventTarget {
       // The file's header has the loaded pose: keep the current one.
       rebuilt.hdr.affine = vol.hdr.affine
       rebuilt.hdr.pixDims.splice(1, 3, ...vol.hdr.pixDims.slice(1, 4))
+      const { pixDims: _, qfac, ...forms } = transformFields(vol.hdr)
+      Object.assign(rebuilt.hdr, forms)
+      rebuilt.hdr.pixDims[0] = qfac
       vol.hdr = rebuilt.hdr
       vol._labelTable = rebuilt._labelTable
       NVModel.settleTableHint(vol)

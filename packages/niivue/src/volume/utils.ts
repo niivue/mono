@@ -18,6 +18,7 @@ import type {
   NIFTI2,
   NIFTIHeader,
   NVImage,
+  TransformFields,
   TypedVoxelArray,
 } from '@/NVTypes'
 import {
@@ -25,6 +26,24 @@ import {
   extractChunkBytesReoriented,
   isIdentityPermutation,
 } from './reorient'
+
+/** The header's transform codes and qform fields, as resetVolumeAffine restores them. */
+export function transformFields(hdr: NIFTIHeader): TransformFields {
+  const { qform_code, sform_code, quatern_b, quatern_c, quatern_d } = hdr
+  const { qoffset_x, qoffset_y, qoffset_z } = hdr
+  return {
+    qform_code,
+    sform_code,
+    quatern_b,
+    quatern_c,
+    quatern_d,
+    qoffset_x,
+    qoffset_y,
+    qoffset_z,
+    qfac: hdr.pixDims[0],
+    pixDims: hdr.pixDims.slice(1, 4),
+  }
+}
 
 /** Blank NIfTI-1 header with unit spacing, the starting point of non-NIfTI readers. */
 export function nifti1Header(dims: number[]): NIFTI1 {

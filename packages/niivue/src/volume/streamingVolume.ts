@@ -4,6 +4,7 @@ import {
   calculateWorldExtents,
   createNiftiHeader,
   initVolumeGeometry,
+  transformFields,
 } from './utils'
 
 /** Inputs for {@link createStreamingNVImage}. */
@@ -133,7 +134,7 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
     url,
     hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
-    originalPixDims: hdr.pixDims.slice(1, 4),
+    originalForms: transformFields(hdr),
     img: null,
     dims: hdr.dims.slice(0, 4),
     nVox3D: shape[0] * shape[1] * shape[2],

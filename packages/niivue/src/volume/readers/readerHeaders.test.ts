@@ -151,25 +151,27 @@ const fixtures: Record<string, () => Promise<ReadResult>> = {
     head.set(enc.encode(text))
     return await mif.read(concat(head, bytesOf(new Int16Array(ramp(24)))))
   },
-  nrrd: async () => {
-    const text = [
-      'NRRD0004',
-      'type: short',
-      'dimension: 3',
-      'sizes: 4 3 2',
-      'space: left-posterior-superior',
-      'space directions: (1,0,0) (0,2,0) (0,0,3)',
-      'space origin: (10,20,30)',
-      'endian: little',
-      'encoding: raw',
-      '',
-      '',
-    ].join('\n')
-    return await nrrd.read(
-      concat(enc.encode(text), bytesOf(new Int16Array(ramp(24)))),
-    )
-  },
+  nrrd: () => readNrrd('\n'),
   mha: () => readMha(true),
+}
+
+async function readNrrd(eol: string): Promise<ReadResult> {
+  const text = [
+    'NRRD0004',
+    'type: short',
+    'dimension: 3',
+    'sizes: 4 3 2',
+    'space: left-posterior-superior',
+    'space directions: (1,0,0) (0,2,0) (0,0,3)',
+    'space origin: (10,20,30)',
+    'endian: little',
+    'encoding: raw',
+    '',
+    '',
+  ].join(eol)
+  return await nrrd.read(
+    concat(enc.encode(text), bytesOf(new Int16Array(ramp(24)))),
+  )
 }
 
 // TransformMatrix is optional in MetaImage; omitted means axis-aligned.
@@ -372,6 +374,13 @@ describe('volume reader headers', () => {
     const { hdr, img } = await nrrd.read(nhdr(), 'a.nhdr', voxels.buffer)
     expect(hdr.dims.slice(0, 4)).toEqual([3, 4, 3, 2])
     expect(new Uint8Array(img as ArrayBuffer)).toEqual(voxels)
+  })
+
+  test('nrrd attached header with CRLF line endings', async () => {
+    const out = await readNrrd('\r\n')
+    // Ten line breaks, each a byte longer.
+    expect(summary(out)).toEqual({ ...expected.nrrd, vox_offset: 185 })
+    expect([...new Int16Array(out.img as ArrayBuffer)]).toEqual(ramp(24))
   })
 
   test('nrrd attached header without a blank line is rejected', async () => {

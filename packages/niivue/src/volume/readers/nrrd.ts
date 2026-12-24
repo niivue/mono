@@ -24,8 +24,12 @@ export async function read(
 
   const bytes = new Uint8Array(buffer)
   let headerText: string | null = null
+  // A blank line ends the header: \n\n, or \r\n\r\n from a CRLF writer.
   for (let i = 1; i < bytes.length; i++) {
-    if (bytes[i - 1] === 10 && bytes[i] === 10) {
+    if (
+      bytes[i] === 10 &&
+      (bytes[i - 1] === 10 || (bytes[i - 1] === 13 && bytes[i - 2] === 10))
+    ) {
       const headerBytes = buffer.slice(0, i - 1)
       headerText = new TextDecoder().decode(headerBytes)
       hdr.vox_offset = i + 1
@@ -40,7 +44,7 @@ export async function read(
     }
   }
 
-  const lines = headerText.split('\n')
+  const lines = headerText.split(/\r?\n/)
   if (!lines[0].startsWith('NRRD')) {
     throw new Error('NRRD: invalid header signature')
   }

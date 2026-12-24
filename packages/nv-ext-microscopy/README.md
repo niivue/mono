@@ -24,12 +24,13 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 
 | Format | Reads | Refuses |
 | --- | --- | --- |
-| ND2 | versions 2.0 to 3.0, uncompressed or zlib, 8-bit color | JPEG 2000 (before 2009), lossy compression, custom loops |
+| ND2 | every version, uncompressed, zlib or JPEG 2000 (before 2009), 8-bit color | lossy compression, custom loops |
 | CZI | uncompressed or Zstandard, scenes, 8-bit color | JPEG XR, mosaics, several views, angles or phases, files split in parts |
 | LIF, LOF | series, tiles, lambda scans (a channel per wavelength), any axis order, 8-bit color | rotation and other axes, XLEF projects; FLIM data is not listed |
 | OIR | one file | lambda scans, recordings stopped early or that go on in more files |
 
 - Slices keep the order they were recorded in. The file does not reliably say which end is the top, so a stack may be mirrored in depth.
+- ND2 files from before 2009 need the optional peer dependency `@niivue/dcm2niix`, which decodes JPEG 2000 planes up to 2048 pixels per side.
 - 16-bit color is refused in every format.
 - Lengths are micrometers, or unitless when the file is not calibrated.
 - Only the parts shown are read from a local file; a URL is downloaded whole.

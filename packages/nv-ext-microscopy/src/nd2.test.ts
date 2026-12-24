@@ -133,7 +133,105 @@ const zStack = loop(4, [
 const voxels = async (file: string | File) =>
   new Uint8Array(await (file as File).arrayBuffer()).slice(352)
 
+// 3 x 2 uint16: v+1 to v+5, then 60000, for v = 0, 10, 20, 30, 40.
+const CODESTREAMS = [
+  'GwAB/5PP/DAkCInaVlsZIRww/9k=',
+  'HAAB/5PP/DAoCInaVlsYXnDHvf/Z',
+  'HQAB/5PP/DAsCInaVlsOPmguCJ//2Q==',
+  'HQAB/5PP/DAsCInaVlr0go05RT//2Q==',
+  'HQAB/5PP/DAsCInaVlriTeNbpU//2Q==',
+].map((tile) =>
+  Buffer.concat([
+    Buffer.from(
+      '/0//UQApAAAAAAADAAAAAgAAAAAAAAAAAAAAAwAAAAIAAAAAAAAAAAABDwEB/1IADAAAAAEAAAQEAAH/XAAEQID/kAAKAAAAAAA=',
+      'base64',
+    ),
+    Buffer.from(tile, 'base64'),
+  ]),
+)
+
+/** A file from before 2009: JPEG 2000 boxes, then Nikon's map of them. */
+function oldNd2(experiment: [name: string, tree: Tree]): Blob {
+  const header = Buffer.alloc(22)
+  header.writeUInt32BE(22)
+  header.write('ihdr', 4)
+  header.writeUInt32BE(2, 8)
+  header.writeUInt32BE(3, 12)
+  header.set([0, 1, 15, 7], 16)
+  const picture: Tree = [
+    ['dCalibration', 0.5],
+    ['bCalibrated', true],
+    [
+      'sPicturePlanes',
+      [
+        ['uiCount', 2],
+        ['uiCompCount', 2],
+      ],
+    ],
+  ]
+  const boxes: [type: string, label: string, data: Buffer][] = [
+    ['jP  ', 'LUNK', Buffer.from([0x0d, 0x0a, 0x87, 0x0a])],
+    ['jp2h', 'LUNK', header],
+    ...CODESTREAMS.map((c): [string, string, Buffer] => ['jp2c', 'LUNK', c]),
+    ['xml ', experiment[0], xml(experiment[1])],
+    ['xml ', 'VIMD', xml(picture)],
+  ]
+  const parts: Buffer<ArrayBuffer>[] = []
+  const map = Buffer.alloc(4 + 16 * boxes.length + 40)
+  map.writeUInt32BE(boxes.length)
+  let at = 0
+  for (const [i, [type, label, data]] of boxes.entries()) {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(8 + data.length)
+    head.write(type, 4)
+    map.write(type + label, 4 + 16 * i)
+    map.writeBigUInt64LE(BigInt(at), 12 + 16 * i)
+    parts.push(head, Buffer.from(data))
+    at += 8 + data.length
+  }
+  map.write('LABORATORY IMAGING ND BOX MAP 00', map.length - 40)
+  map.writeBigUInt64LE(BigInt(map.length), map.length - 8)
+  return new Blob([...parts, map])
+}
+
 describe('ND2', () => {
+  test('reads JPEG 2000 files, whose last frame can lack a channel', async () => {
+    const parameters: Tree = [['', [['uiCount', 3]]]]
+    const time: Tree = [
+      ['eType', 1],
+      ['uLoopPars', parameters],
+    ]
+    const spectrum: Tree = [
+      ['eType', 6],
+      ['uLoopPars', parameters],
+    ]
+    for (const experiment of [
+      [
+        'AIM1',
+        [
+          ['vMetadata', time],
+          ['Version', 1],
+        ],
+      ],
+      [
+        'AIMD',
+        [
+          ['LoopNo00', spectrum],
+          ['LoopNo01', time],
+        ],
+      ],
+    ] as [string, Tree][]) {
+      const [image] = await openMicroscopy(oldNd2(experiment))
+      expect(image.dims).toEqual([3, 2, 1])
+      expect(image.spacingUm).toEqual([0.5, 0.5, 0.5])
+      expect(image.timepoints).toBe(2)
+      expect((await image.read(1, [1, 0])).map((v) => [...v])).toEqual([
+        [31, 32, 33, 34, 35, 60000],
+        [21, 22, 23, 24, 25, 60000],
+      ])
+    }
+  })
+
   test('3.x: times, then positions, then slices; the unfinished time is not offered', async () => {
     const positions = loop(
       2,
@@ -293,11 +391,7 @@ describe('ND2', () => {
     ])
   })
 
-  test('refuses old files, and damaged metadata that would never end', async () => {
-    const jp2 = new Blob([
-      new Uint8Array([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20]),
-    ])
-    await expect(openMicroscopy(jp2)).rejects.toThrow('JPEG 2000')
+  test('refuses damaged metadata that would never end', async () => {
     // Two billion items, the first of which claims to be zero bytes long.
     const level = Buffer.alloc(32)
     level.set([11, 1, 0, 0, 255, 255, 255, 127])

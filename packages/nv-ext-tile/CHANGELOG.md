@@ -1,3 +1,19 @@
+## 1.0.0-rc.244 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open 3DHISTECH MRXS slides from a folder ([#1034](https://github.com/niivue/mono/pull/1034))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.330
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.243 (2026-12-24)
 
 ### Features

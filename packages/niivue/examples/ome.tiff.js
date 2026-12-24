@@ -239,11 +239,14 @@ function showTime(t) {
   timeInput.value = timeValue.textContent = String(t)
 }
 nv1.addEventListener('frameChange', (e) => showTime(e.detail.frame))
+// The loaded channels' count: one file of a channel-split set holds all its own.
 function showTimes() {
-  const count = tiffTimepointCount(source)
+  const count = nv1.volumes[0]?.frameSource?.count ?? 1
   timeLabel.hidden = count < 2
-  timeInput.max = String(count - 1)
-  showTime(shownTime())
+  // With no channel ticked, keep the time point for the next load.
+  if (nv1.volumes.length) timeInput.max = String(count - 1)
+  // A lower max clamps the value.
+  timeValue.textContent = timeInput.value
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -384,7 +387,6 @@ async function open(label, readBuffer, credit, file = null) {
         sourceCredit = credit
         sourceSummary = describeSource(source)
         showChannels()
-        showTimes()
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -510,7 +512,11 @@ async function loadSelected(opened = null) {
       (channels.length
         ? await tiffVolumesFrom(loading, {
             channels,
-            timepoint: timeInput.valueAsNumber,
+            // A newly ticked channel can hold fewer time points.
+            timepoint: Math.min(
+              timeInput.valueAsNumber,
+              tiffTimepointCount(loading, channels) - 1,
+            ),
           })
         : [])
     const swapped = await swapScene(mine, async () => {
@@ -519,9 +525,10 @@ async function loadSelected(opened = null) {
       // A file opened meanwhile has its own rows: these channels are not theirs.
       shownChannels = loading === source ? channels : []
       showLoaded(shownChannels)
+      showTimes()
+      if (opened) showTime(shownTime())
       // The slider moved while these channels decoded.
-      if (!opened && shownTime() !== timeInput.valueAsNumber)
-        timeInput.oninput()
+      else if (shownTime() !== timeInput.valueAsNumber) timeInput.oninput()
       return true
     })
     if (!swapped || mine !== generation || volumes.length === 0) return swapped

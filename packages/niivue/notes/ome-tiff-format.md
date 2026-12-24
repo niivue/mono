@@ -134,7 +134,8 @@ await nv.loadVolumes(channels)
 `channels` defaults to (and `'all'` means) every channel, matching
 `loadOmeZarrVolumes`; `timepoint` defaults to 0, and `setFrame4D` shows the
 others, each decoded on demand (`frameSource`). Out-of-range indices throw
-before any decode. nv-mcp's `load_tiff` tool drives this.
+before any decode. nv-mcp's `load_tiff` tool drives this. With more than one
+timepoint, the downloaded file stays in memory while its volumes are loaded.
 
 The file is fetched and its directories parsed once; each channel then decodes
 only its own planes. `fetchTiff(url)` exposes that parse on its own, so a

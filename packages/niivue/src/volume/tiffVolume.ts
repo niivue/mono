@@ -139,10 +139,14 @@ export function tiffChannelCount(source: TiffSource): number {
 }
 
 /**
- * Number of timepoints the file holds whole, at least 1. A recording stopped
- * early, or one file of a multi-file OME-TIFF, describes more.
+ * Number of timepoints the file holds whole for `channels` (default all), at
+ * least 1. A recording stopped early, or one file of a multi-file OME-TIFF,
+ * describes more.
  */
-export function tiffTimepointCount(source: TiffSource): number {
+export function tiffTimepointCount(
+  source: TiffSource,
+  channels?: readonly number[],
+): number {
   const { ome, imagej, lsm } = source
   if (!ome) {
     if (lsm) return lsm.frames
@@ -151,8 +155,10 @@ export function tiffTimepointCount(source: TiffSource): number {
     const held = Math.floor(source.tiff.ifds.length / (step * slices))
     return Math.max(1, Math.min(imagej.frames, held))
   }
+  // A file of a set split by channel holds every timepoint of its own.
+  const wanted = channels?.length ? channels : [omeEffectiveSizeC(ome) - 1]
   const lastPlane = (t: number) =>
-    omePlaneIndex(ome, ome.sizeZ - 1, omeEffectiveSizeC(ome) - 1, t)
+    Math.max(...wanted.map((c) => omePlaneIndex(ome, ome.sizeZ - 1, c, t)))
   const step = lastPlane(1) - lastPlane(0)
   const held = Math.ceil((source.tiff.ifds.length - lastPlane(0)) / step)
   return Math.max(1, Math.min(ome.sizeT, held))
@@ -201,7 +207,7 @@ export function tiffPlaneIndices(
   // Every branch below picks planes by these; a plain TIFF has one of each.
   for (const [name, value, count] of [
     ['channel', channel, tiffChannelCount(source)],
-    ['timepoint', timepoint, tiffTimepointCount(source)],
+    ['timepoint', timepoint, tiffTimepointCount(source, [channel])],
   ] as const) {
     if (!Number.isInteger(value) || value < 0 || value >= count) {
       throw new Error(

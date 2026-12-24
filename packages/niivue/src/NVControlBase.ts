@@ -5686,7 +5686,8 @@ export default class NiiVue extends EventTarget {
       const origNorms = affineColumnSpacing(originalAffine)
       const newNorms = affineColumnSpacing(next)
       for (let j = 0; j < 3; j++) {
-        if (!(origNorms[j] > 0)) continue // degenerate loaded column: no scale reference
+        // a degenerate column (loaded or new) has no voxel size to give
+        if (!(origNorms[j] > 0 && newNorms[j] > 0)) continue
         const ratio = newNorms[j] / origNorms[j]
         // 1e-4: float32 round-off of a stored affine is not a rescale
         volume.hdr.pixDims[j + 1] =

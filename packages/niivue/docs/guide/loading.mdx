@@ -93,29 +93,16 @@ nv.isDragDropEnabled = false
 
 ## Supported formats
 
-Volumes: NIfTI (`.nii`, `.nii.gz`), NRRD, MRtrix MIF, AFNI HEAD/BRIK,
-MGH/MGZ, ITK MHD/MHA, ECAT7, DSI Studio FIB/SRC, BMP, V16, VMR, NPY/NPZ,
-TIFF (including OME-TIFF and ImageJ stacks; `loadTiffVolumes` also opens
-zipped ones) and the Allen JSON+PNG atlas.
-OME-Zarr loads through `@niivue/nv-ext-tile/zarr`.
-MRC/CCP4 maps and Gatan DM3/DM4 images load through
-[`@niivue/nv-ext-em`](/packages/nv-ext-em/), Nikon ND2,
-Zeiss CZI, Leica LIF and Olympus OIR files and multi-well plates through
-[`@niivue/nv-ext-microscopy`](/packages/nv-ext-microscopy/).
+NiiVue reads NIfTI, NRRD, MGH/MGZ, AFNI, TIFF, GIfTI, FreeSurfer surfaces,
+TRX and many more. [Supported formats](/guide/formats/) lists them all, with
+the extension packages for microscopy and very large images.
+
 A complex-valued NIfTI shows its real part (NIfTI-MRS spectroscopic images
 keep their spectra). A spectroscopic image loaded with no signal on screen
 also shows the spectrum at the crosshair voxel and turns the graph on, unless
 you set `isGraphVisible` (or loaded a document, which keeps its own graph
 setting). Your own `addMrsiSignal` replaces it, and it goes when its image
 does.
-
-Meshes: GIfTI, FreeSurfer, PLY, STL, OBJ, VTK, MZ3, OFF, GEO/BYU, BrainSuite
-DFS, ICO/TRI, BrainNet NV, BrainVoyager SRF, X3D, ASC, WRL and IWM.
-Tractography: TCK, TRK, TRX, TT, TSF, VTK lines and AFNI .niml.tract
-(binary).
-
-DICOM is not built in: see [DICOM files](#dicom-files) below. The MINC
-and VOX loader plugins from NiiVue 0.x have not been ported.
 
 ## DICOM files
 

@@ -1,0 +1,232 @@
+---
+title: Supported formats
+description: "Every file format NiiVue opens, by what the file holds (volumes, meshes, streamlines, signals, slides) and the package that reads it."
+---
+
+NiiVue reads most brain imaging formats by itself. Electron microscopy, light
+microscopy and very large images each have an extension, so a page downloads
+only the readers it needs. Look for your kind of data:
+
+| Your data | Package | Load it with |
+|---|---|---|
+| [Volumes](#volumes): MRI, CT, PET, image stacks | `@niivue/niivue` | `loadVolumes` |
+| [Meshes](#meshes) and the [values on them](#mesh-layers) | `@niivue/niivue` | `loadMeshes` |
+| [Streamlines](#streamlines) and [connectomes](#connectomes) | `@niivue/niivue` | `loadMeshes` |
+| [Signals](#signals): spectra, physiological recordings | `@niivue/niivue` | `loadSignals` |
+| [DICOM](#dicom) from a scanner | `@niivue/dcm2niix` | `convert`, then `loadVolumes` |
+| [Electron microscopy](#electron-microscopy) | [`@niivue/nv-ext-em`](/packages/nv-ext-em/) | `registerEmLoaders`, then `loadVolumes` |
+| [Light microscopy](#light-microscopy) stacks and plates | [`@niivue/nv-ext-microscopy`](/packages/nv-ext-microscopy/) | `loadMicroscopyVolumes`, then `loadVolumes` |
+| [Slides](#slides-and-other-huge-2d-images) and other huge 2D images | [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/) | `openSlide`, then `createSlideView` |
+| [Huge volumes](#huge-volumes) | [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/) | `loadOmeZarrVolumes` or `streamOmeZarr` |
+
+NiiVue picks the reader from the file extension. If a URL has none, give the
+file's name in the `name` option. [Loading images](/guide/loading/) explains
+the loading calls.
+
+## Volumes
+
+Built into `@niivue/niivue`.
+
+| Format | Extensions | Notes |
+|---|---|---|
+| [NIfTI](https://brainder.org/2012/09/23/the-nifti-file-format/) | `.nii` `.nii.gz` | NIfTI-1 and NIfTI-2. Complex images show their real part |
+| [NRRD](https://teem.sourceforge.net/nrrd/format.html) | `.nrrd` `.nhdr` | `.nhdr` needs its [data file](#headers-with-a-separate-data-file) |
+| [MRtrix](https://mrtrix.readthedocs.io/en/latest/getting_started/image_data.html) | `.mif` `.mih` | `.mih` needs its data file |
+| [AFNI](https://afni.nimh.nih.gov/pub/dist/doc/program_help/README.attributes.html) | `.HEAD` with `.BRIK` | Given a `.HEAD` URL, NiiVue finds the `.BRIK` beside it |
+| [FreeSurfer](https://surfer.nmr.mgh.harvard.edu/fswiki/FsTutorial/MghFormat) | `.mgh` `.mgz` | |
+| [MetaImage (ITK)](https://itk.org/Wiki/ITK/MetaIO/Documentation) | `.mha` `.mhd` | `.mhd` needs its data file |
+| ITK-Wasm image | `.iwi.cbor` | |
+| ECAT7 | `.v` | PET |
+| [DSI Studio](https://dsi-studio.labsolver.org/) | `.fib` `.fz` `.gqi` `.qsdr` `.src` | Also `.src.gz` |
+| BrainVoyager | `.vmr` `.v16` | |
+| [NumPy](https://numpy.org/doc/stable/reference/generated/numpy.lib.format.html) | `.npy` `.npz` | |
+| TIFF stack | `.tif` `.tiff` | Includes [OME-TIFF](https://ome-model.readthedocs.io/en/stable/ome-tiff/) and ImageJ stacks. `loadTiffVolumes` gives one volume per channel |
+| Zeiss LSM | `.lsm` | As TIFF |
+| Picture | `.png` `.jpg` `.jpeg` `.bmp` `.gif` | A single slice |
+| Allen image atlas | `.json` with `.png` | Through `loadAllenAtlasVolumes` |
+
+## Meshes
+
+Built into `@niivue/niivue`. See [Meshes and layers](/guide/meshes/).
+
+| Format | Extensions |
+|---|---|
+| [GIfTI](https://www.nitrc.org/projects/gifti/) | `.gii` |
+| FreeSurfer surface | `.white` `.pial` `.inflated` `.sphere` `.orig` `.smoothwm` `.qsphere` `.asc` `.ico` |
+| [MZ3](https://github.com/neurolabusc/surf-ice/tree/master/mz3) | `.mz3` |
+| Wavefront OBJ | `.obj` |
+| PLY | `.ply` |
+| STL | `.stl` |
+| OFF | `.off` |
+| VTK (legacy) | `.vtk` |
+| VRML and X3D | `.wrl` `.x3d` |
+| BYU | `.byu` `.geo` |
+| BrainSuite | `.dfs` |
+| [BrainNet Viewer](https://www.nitrc.org/projects/bnv/) | `.nv` |
+| BrainVoyager | `.srf` |
+| ITK-Wasm mesh | `.iwm.cbor` |
+
+### Mesh layers
+
+A layer colors a mesh by a value or region at each vertex. Pass these files in
+a mesh's `layers`.
+
+| Format | Extensions | Holds |
+|---|---|---|
+| GIfTI | `.gii` | Values or regions |
+| MZ3 | `.mz3` | Values or regions |
+| FreeSurfer values | `.curv` `.crv` `.thickness` `.area` `.sulc` | Values |
+| FreeSurfer regions | `.annot` `.label` | Regions; a `.label` can hold values instead |
+| BrainVoyager | `.smp` | Values |
+| MNE and FreeSurfer time course | `.stc` | Values over time |
+| Any [volume format](#volumes) | such as `.nii.gz` `.mgz` | One value per vertex, or a 3D image sampled where the mesh passes through it |
+
+## Streamlines
+
+Built into `@niivue/niivue`. See
+[Tractography and connectomes](/guide/tracts/).
+
+| Format | Extensions | Notes |
+|---|---|---|
+| [TRX](https://github.com/tee-ar-ex/trx-spec) | `.trx` | With its groups and values |
+| TrackVis | `.trk` | With its values |
+| MRtrix | `.tck` | |
+| DSI Studio | `.tt` | Also `.tt.gz` |
+| VTK lines | `.vtk` | NiiVue looks inside to tell lines from a surface |
+| AFNI | `.niml.tract` | Binary only |
+
+To color streamlines, add a layer: MRtrix `.tsf` has a value for each point,
+`.txt` a value for each streamline, and a 3D volume is sampled along the way.
+
+### Connectomes
+
+| Format | Extensions |
+|---|---|
+| NiiVue connectome (nodes and edges) | `.jcon`, or `.json` |
+| FreeSurfer point set (nodes only) | `.json` |
+
+## Signals
+
+Built into `@niivue/niivue`. A signal is drawn as a graph, not in space.
+
+| Format | Extensions | Notes |
+|---|---|---|
+| [NIfTI-MRS](https://github.com/wtclarke/mrs_nifti_standard) spectrum | `.nii` `.nii.gz` | A spectroscopic image opens as a volume, with the spectrum at the crosshair |
+| BIDS physiological recording | `.tsv` `.tsv.gz` | With its `.json` sidecar |
+
+## DICOM
+
+NiiVue does not read scanner DICOM directly. `@niivue/dcm2niix` converts a
+folder to NIfTI in the browser, so nothing is uploaded. See
+[DICOM files](/guide/loading/#dicom-files). DICOM whole-slide images are
+different: they open as [slides](#slides-and-other-huge-2d-images).
+
+## Electron microscopy
+
+Add [`@niivue/nv-ext-em`](/packages/nv-ext-em/).
+
+| Format | Extensions | Opens as |
+|---|---|---|
+| [MRC and CCP4](https://www.ccpem.ac.uk/mrc_format/mrc2014.php) maps | `.mrc` `.map` `.ccp4` `.rec` | Volume |
+| MRC image series | `.mrcs` `.st` `.ali` | Series of images |
+| Gatan | `.dm3` `.dm4` | Image, volume or series |
+| One file per slice | `.tif` `.dm3` `.dm4` | Volume, through `stackSlices` |
+
+## Light microscopy
+
+Add [`@niivue/nv-ext-microscopy`](/packages/nv-ext-microscopy/). Each channel
+becomes a volume.
+
+| Format | Extensions | Does not open |
+|---|---|---|
+| Nikon | `.nd2` | Files saved with lossy compression |
+| Zeiss | `.czi` | Mosaics (whole slides open with `nv-ext-tile`) |
+| Leica | `.lif` `.lof` | Rotated scans, `.xlef` projects |
+| Olympus / Evident | `.oir` | Lambda scans, recordings split over several files |
+
+Multi-well plates open with `openPlate`:
+
+| Plate | Index file | From |
+|---|---|---|
+| Opera Phenix | `Index.idx.xml` | Folder or URL |
+| Yokogawa | `MeasurementData.mlf` | Folder or URL |
+| ImageXpress | `.HTD` | Folder |
+
+## Slides and other huge 2D images
+
+Add [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/). It reads only the tiles on
+screen, so the image can be far larger than memory. These open in a slide view,
+not in a volume scene.
+
+| Format | Extensions | From |
+|---|---|---|
+| Tiled TIFF, BigTIFF and OME-TIFF | `.tif` `.tiff` | File or URL |
+| Aperio | `.svs` | File or URL |
+| Hamamatsu | `.ndpi`, up to 4 GB | File or URL |
+| Leica SCN | `.scn` | File or URL |
+| Ventana | `.bif` | File or URL |
+| Akoya / PerkinElmer | `.qptiff` | File or URL |
+| [DICOM whole-slide](/packages/nv-ext-tile/dicom/) | `.dcm` | Folder, DICOMweb server or hosted manifest |
+| Olympus / Evident | `.vsi` | Folder |
+| 3DHISTECH MIRAX | `.mrxs` | Folder |
+| Zeiss | `.czi` | File |
+| [OME-Zarr](https://ngff.openmicroscopy.org/) image | `.zarr` `.ozx` `.zip` | URL, or a zipped file |
+| Neuroglancer Precomputed | `precomputed://` | URL |
+| Deep Zoom | `.dzi` | URL |
+| [IIIF](https://iiif.io/) image, manifest or collection | `.json` | URL |
+| [FITS](https://fits.gsfc.nasa.gov/fits_standard.html) astronomy image | `.fits` `.fit` `.fts` `.fz` | File or URL |
+
+JPEG 2000 tiles, found in some Aperio, Olympus and DICOM slides, need one extra
+call. See [Viewing slides](/packages/nv-ext-tile/slides/).
+
+## Huge volumes
+
+Also in [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/ome-zarr/). Load one
+resolution level whole, or stream pieces as you look around.
+
+| Format | From | Load it with |
+|---|---|---|
+| OME-Zarr | URL, zipped or not | `loadOmeZarrVolumes` (one level) or `streamOmeZarr` |
+| Neuroglancer Precomputed | URL | `streamOmeZarr` with the `precomputedStore` adapter |
+| N5 | URL | `streamOmeZarr` with the `n5Store` adapter |
+
+## Formats with two readers
+
+- **TIFF:** NiiVue reads a stack whole, as a volume. Use `nv-ext-tile` for a
+  scan too big to load, and `stackSlices` from `nv-ext-em` for a folder with
+  one file per slice.
+- **CZI:** use `nv-ext-microscopy` for stacks and time series, and
+  `nv-ext-tile` for whole slides.
+- **OME-Zarr:** a flat image opens as a slide, and a 3D one as a volume.
+
+## Headers with a separate data file
+
+Some formats keep the header and the voxels in two files. Load the header and
+name the other in `urlImageData`:
+
+```js
+await nv.loadVolumes([
+  { url: '/scans/brain.mhd', urlImageData: '/scans/brain.raw' },
+])
+```
+
+## Saving
+
+| What | Formats |
+|---|---|
+| Volume | `.nii` `.nii.gz` `.iwi.cbor` |
+| Mesh | `.mz3` `.obj` `.stl` `.iwm.cbor` |
+| Whole scene | `.nvd`, or `.json` |
+| Picture | `.png` `.jpg` |
+| Web page | `.html`, with [`@niivue/nv-ext-save-html`](/packages/nv-ext-save-html/) |
+
+## Not supported
+
+NiiVue does not read MINC, MagicaVoxel VOX or CIFTI-2 files. You can teach it a
+format with `useLoader`: give it a function that turns your file into NIfTI
+(or MZ3, for a mesh).
+
+```js
+nv.useLoader((buffer) => convertToNifti(buffer), 'xyz', 'nii')
+await nv.loadVolumes([{ url: '/scans/brain.xyz' }])
+```

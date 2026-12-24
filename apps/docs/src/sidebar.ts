@@ -6,7 +6,7 @@ type Sidebar = NonNullable<StarlightUserConfig['sidebar']>
 // packages/niivue/docs; this order sets the sidebar, each page's
 // previous/next links, and the order of llms.txt and llms-full.txt.
 const guideGroups = [
-  { label: 'Start here', items: ['guide', 'guide/loading'] },
+  { label: 'Start here', items: ['guide', 'guide/loading', 'guide/formats'] },
   {
     label: 'Displaying images',
     items: [

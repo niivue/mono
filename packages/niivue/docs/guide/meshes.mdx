@@ -22,9 +22,8 @@ await nv.loadMeshes([
 await nv.addMesh({ url: '/meshes/CIT168.mz3', opacity: 0.5 })
 ```
 
-Readers cover GIfTI, FreeSurfer surfaces, MZ3, PLY, STL, OBJ, VTK, OFF,
-GEO/BYU, BrainSuite DFS, ICO/TRI, BrainNet NV, BrainVoyager SRF, X3D, ASC,
-WRL and IWM. The loaded meshes are in `nv.meshes`, and the formats NiiVue
+NiiVue reads GIfTI, FreeSurfer, MZ3, OBJ and
+[many other mesh formats](/guide/formats/#meshes). The loaded meshes are in `nv.meshes`, and the formats NiiVue
 can read and write are listed by `nv.meshExtensions` and
 `nv.meshWriteExtensions`. `saveMesh(index, 'name.mz3')` downloads a mesh.
 

@@ -49,6 +49,7 @@ const OPENSLIDE_CREDITS: Record<string, NVSlideAttribution> = {
   'Philips-TIFF/Philips-2.tiff': RADBOUD,
   'Philips-TIFF/Philips-4.tiff': RADBOUD,
   'Olympus/OS-1.zip': { license: FREE },
+  'Mirax/Mirax2-Fluorescence-1.zip': { credit: 'Yves Sucaet', license: FREE },
   'Leica/Leica-1.scn': { credit: 'Yves Sucaet', license: FREE },
   'Ventana/Ventana-1.bif': { credit: 'PathAI' },
   'DICOM/3DHISTECH-1.zip': { credit: '3DHISTECH' },
@@ -133,7 +134,36 @@ const jwstCredit = (title: string, program: string): NVSlideAttribution => ({
 const STREAMING = 'https://data.niivue.com/streaming/'
 const ets = (stack: number) => `stack${stack}/frame_t.ets`
 const dat = (n: number) => `Data${String(n).padStart(4, '0')}.dat`
-const FOLDER_SLIDES: Record<string, { folder: string; files: string[] }> = {
+const mrxs = (
+  folder: string,
+  data: number[],
+  windows?: [number, number][],
+) => ({
+  folder,
+  files: ['Slidedat.ini', 'Index.dat', ...data.map(dat)],
+  windows,
+})
+const FLUORESCENCE = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+// The placenta scans use the lowest fifth of the 8 bits: at full range they look black.
+const placenta = (folder: string) =>
+  mrxs(
+    folder,
+    [...FLUORESCENCE, 19],
+    [
+      [0, 30],
+      [4, 45],
+      [0, 35],
+    ],
+  )
+const FOLDER_SLIDES: Record<
+  string,
+  {
+    folder: string
+    files: string[]
+    /** Each channel's first window, for a slide too dim at its stored range. */
+    windows?: [number, number][]
+  }
+> = {
   [`${STREAMING}vsi/Image_00.vsi`]: {
     folder: '_Image_00_',
     files: [1, 10000, 10002].map(ets),
@@ -142,15 +172,33 @@ const FOLDER_SLIDES: Record<string, { folder: string; files: string[] }> = {
     folder: '_OS-1_',
     files: [1, 10001].map(ets),
   },
-  [`${STREAMING}mrxs/CMU-1.mrxs`]: {
-    folder: 'CMU-1',
-    files: [
-      'Slidedat.ini',
-      'Index.dat',
-      ...[4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19].map(dat),
+  [`${STREAMING}mrxs/CMU-1.mrxs`]: mrxs(
+    'CMU-1',
+    [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19],
+  ),
+  [`${STREAMING}mrxs/3-channel_jpg80.mrxs`]: placenta('3-channel_jpg80'),
+  [`${STREAMING}mrxs/3-channel_png.mrxs`]: placenta('3-channel_png'),
+  [`${STREAMING}mrxs/3-channel_bmp.mrxs`]: placenta('3-channel_bmp'),
+  [`${STREAMING}mrxs/3-channel_png_bayer.mrxs`]: placenta(
+    '3-channel_png_bayer',
+  ),
+  [`${STREAMING}mrxs/Mirax2-Fluorescence-1.mrxs`]: mrxs(
+    'Mirax2-Fluorescence-1',
+    [...FLUORESCENCE, 20],
+    [
+      [5, 120],
+      [64, 200],
+      [11, 140],
     ],
-  },
+  ),
 }
+const placentaOption = (name: string, format: string) =>
+  credited(new Option(`Placenta, ${format}`, `${STREAMING}mrxs/${name}.mrxs`), {
+    title: 'Mouse placenta, DAPI, FITC and TRITC',
+    credit: "David Milstone, Brigham and Women's Hospital",
+    license: 'CC BY 4.0',
+    url: 'https://doi.org/10.5281/zenodo.10966338',
+  })
 export const sourceGroups = [
   group('TIFF / SVS', [
     tiffOption(
@@ -207,6 +255,17 @@ export const sourceGroups = [
     credited(
       new Option('CMU-1.mrxs (565 MB)', `${STREAMING}mrxs/CMU-1.mrxs`),
       openslideCredit('Mirax/CMU-1.zip'),
+    ),
+    placentaOption('3-channel_jpg80', 'JPEG (24 MB)'),
+    placentaOption('3-channel_png', 'PNG (142 MB)'),
+    placentaOption('3-channel_png_bayer', 'Bayer PNG (215 MB)'),
+    placentaOption('3-channel_bmp', 'BMP (1.1 GB)'),
+    credited(
+      new Option(
+        'Epidermis, red filter first (65 MB)',
+        `${STREAMING}mrxs/Mirax2-Fluorescence-1.mrxs`,
+      ),
+      openslideCredit('Mirax/Mirax2-Fluorescence-1.zip'),
     ),
   ]),
   group('DICOM-WSI', [
@@ -499,6 +558,20 @@ export async function listUrl(url: string, options: OpenSlideOptions) {
   if (hosted && opened.candidates.every((c) => c.isLabel))
     throw new Error(opened.skipped?.[0]?.reason ?? `${url}: no scan`)
   const [first] = opened.candidates
+  const windows = hosted?.windows
+  if (first && windows) {
+    const open = first.open
+    first.open = async (signal) => {
+      const source = await open(signal)
+      source.manifest.channelInfo = source.manifest.channelInfo?.map(
+        (info, i) => {
+          const [calMin, calMax] = windows[i] ?? [0, 255]
+          return { ...info, window: { calMin, calMax } }
+        },
+      )
+      return source
+    }
+  }
   // The candidate reads `options` when it opens.
   if (first?.kind.endsWith('tiff')) options.pool = tiffPool()
   if (first && url === CARINA) {

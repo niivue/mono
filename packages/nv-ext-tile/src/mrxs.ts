@@ -9,8 +9,11 @@
  */
 import {
   MAX_SLIDE_GRID,
+  type NVSlideChannelInfo,
+  type NVSlideLevelManifest,
   type NVSlideManifest,
   type NVSlideTileManifest,
+  type NVSlideTileSamples,
   readCapped,
 } from '@niivue/niivue'
 import { FileTileSource, filePath, mrxsFolder, readFile } from './fileTiles'
@@ -73,6 +76,97 @@ async function inflate({ buffer }: DataView<ArrayBuffer>, max: number) {
   )
 }
 
+/** The JPEG with its header marked as RGB: it claims YCbCr. */
+function markRgb(jpeg: Uint8Array): Uint8Array<ArrayBuffer> {
+  // An APP0 (JFIF) segment would win over the Adobe one.
+  const rest = jpeg[3] === 0xe0 ? 4 + (jpeg[4] ?? 0) * 256 + (jpeg[5] ?? 0) : 2
+  // Adobe's APP14 segment, colour transform 0.
+  const adobe = [
+    0xff, 0xee, 0, 14, 65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, 0,
+  ]
+  const out = new Uint8Array(18 + Math.max(jpeg.length - rest, 0))
+  out.set([0xff, 0xd8, ...adobe])
+  out.set(jpeg.subarray(rest), 18)
+  return out
+}
+
+/** Fluorescence tiles: up to three channels in one color image. */
+class FluorescenceSource extends FileTileSource {
+  constructor(
+    manifest: NVSlideManifest,
+    files: ReadonlyMap<string | undefined, File>,
+    /** Where each channel is stored: 0 blue, 1 green, 2 red. */
+    private readonly stored: readonly number[],
+  ) {
+    super(manifest, files)
+  }
+
+  async fetchTileSamples(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    channels: readonly number[],
+    signal?: AbortSignal,
+  ): Promise<NVSlideTileSamples> {
+    const bytes = await this.fetchTileBytes(level, tile, '', signal)
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8
+    const bitmap = await createImageBitmap(
+      new Blob([isJpeg ? markRgb(bytes) : bytes.slice()]),
+      { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
+    )
+    const width = Math.min(tile.width, bitmap.width)
+    const height = Math.min(tile.height, bitmap.height)
+    const ctx = new OffscreenCanvas(width, height).getContext('2d', {
+      willReadFrequently: true,
+    })
+    ctx?.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable')
+    const rgba = ctx.getImageData(0, 0, width, height).data
+    const size = width * height
+    const planes = channels.length
+    const samples = new Uint8Array(size * planes)
+    for (const [p, channel] of channels.entries()) {
+      const number = this.stored[channel] ?? 0
+      // PNG and BMP decode to red first; the marked JPEG stays as stored.
+      const from = isJpeg ? number : 2 - number
+      for (let i = 0; i < size; i++)
+        samples[p * size + i] = rgba[4 * i + from] as number
+    }
+    return { samples, width, height, bitsStored: 8, planes }
+  }
+}
+
+/** The filters of a fluorescence slide, and where each is stored. */
+function readFilters(ini: (section: string) => Section, layers: Section) {
+  const layer = findLayer(layers, 'HIER', 'Slide filter level')
+  const unsupported = new Error(
+    'only one to three fluorescence channels, each stored once, are supported',
+  )
+  if (!(layer && layer.count >= 1 && layer.count <= 3)) throw unsupported
+  const filters = Array.from({ length: layer.count }, (_, i) =>
+    ini(layers[`${layer.key}_VAL_${i}_SECTION`] ?? ''),
+  )
+  const stored = filters.map((f) => Number(f.STORING_CHANNEL_NUMBER))
+  const images = new Set(filters.map((f) => f.DATA_IN_THIS_FILTER_LEVEL))
+  if (
+    images.size !== 1 ||
+    new Set(stored).size !== stored.length ||
+    !stored.every((n) => n === 0 || n === 1 || n === 2)
+  )
+    throw unsupported
+  const channelInfo = filters.map((f, i): NVSlideChannelInfo => {
+    const rgb = [f.COLOR_R, f.COLOR_G, f.COLOR_B].map(Number)
+    return {
+      name: f.FILTER_NAME || `Channel ${i + 1}`,
+      ...(rgb.every((v) => v >= 0 && v <= 255)
+        ? { rgb: rgb as [number, number, number] }
+        : {}),
+      active: true,
+    }
+  })
+  return { stored, channelInfo }
+}
+
 /** The slide of `mrxs` (a .mrxs, or its folder's Slidedat.ini); `files` hold its folder. */
 export async function listMrxs(mrxs: File, files: readonly File[]) {
   const folder = mrxsFolder(mrxs)
@@ -89,8 +183,10 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
   const general = ini('GENERAL')
   const layers = ini('HIERARCHICAL')
   const type = general.SLIDE_TYPE
-  if (type && type !== 'SLIDE_TYPE_BRIGHTFIELD')
-    throw new Error('only brightfield slides are supported')
+  const filters =
+    type === 'SLIDE_TYPE_FLUORESCENCE' ? readFilters(ini, layers) : undefined
+  if (type && type !== 'SLIDE_TYPE_BRIGHTFIELD' && !filters)
+    throw new Error(`${type} is not supported`)
 
   const zoom = findLayer(layers, 'HIER', 'Slide zoom level')
   if (!(zoom && zoom.count > 0 && zoom.count < 32))
@@ -99,7 +195,7 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
     ini(layers[`${zoom.key}_VAL_${i}_SECTION`] ?? ''),
   )
   for (const { IMAGE_FORMAT } of levelInis)
-    if (IMAGE_FORMAT !== 'JPEG')
+    if (!/^(JPEG|PNG|BMP24)$/.test(IMAGE_FORMAT ?? ''))
       throw new Error(`${IMAGE_FORMAT} tiles are not supported`)
   // Images joined along each side of a tile, as a power of 2.
   let sum = 0
@@ -129,7 +225,7 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
     tileWidth,
     tileHeight,
     joined.map((j) => 2 ** j / perTile),
-    'image/jpeg',
+    'image/jpeg', // or PNG or BMP: the browser tells them by their bytes
   )
 
   const indexFile = sibling(layers.INDEXFILE)
@@ -248,10 +344,17 @@ export async function listMrxs(mrxs: File, files: readonly File[]) {
     tileSize: tileWidth,
     dtype: 'uint8',
     channels: 'encoded-rgb',
+    ...(filters && { channelInfo: filters.channelInfo }),
     ...(mm.every((v) => v > 0 && v < Infinity) ? { pixelSpacingMM: mm } : {}),
     levels,
-    backgroundColor: [channel(0), channel(8), channel(16), 1],
+    // The fill of a fluorescence slide is grey, which is no signal level.
+    backgroundColor: filters
+      ? [0, 0, 0, 1]
+      : [channel(0), channel(8), channel(16), 1],
   }
-  const open = () => new FileTileSource(manifest, used)
+  const open = () =>
+    filters
+      ? new FluorescenceSource(manifest, used, filters.stored)
+      : new FileTileSource(manifest, used)
   return { slides: [{ label: name, isLabel: false, open }], skipped: [] }
 }

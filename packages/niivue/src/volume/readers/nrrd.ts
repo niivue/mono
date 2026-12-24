@@ -33,7 +33,11 @@ export async function read(
     }
   }
   if (!headerText) {
-    throw new Error('NRRD: could not parse header')
+    // A detached header may end with the file, without a blank line.
+    headerText = new TextDecoder().decode(buffer)
+    if (!/^data ?file:/im.test(headerText)) {
+      throw new Error('NRRD: could not parse header')
+    }
   }
 
   const lines = headerText.split('\n')
@@ -44,6 +48,7 @@ export async function read(
   let isGz = false
   let isMicron = false
   let isDetached = false
+  let byteSkip = 0
   const mat33 = mat3.fromValues(NaN, 0, 0, 0, 1, 0, 0, 0, 1)
   const offset = vec3.fromValues(0, 0, 0)
   let rot33 = mat3.create()
@@ -60,7 +65,16 @@ export async function read(
 
     switch (key) {
       case 'data file':
+      case 'datafile':
         isDetached = true
+        break
+      case 'byte skip':
+      case 'byteskip':
+        byteSkip = parseInt(value, 10)
+        break
+      case 'line skip':
+      case 'lineskip':
+        if (parseInt(value, 10)) throw new Error('NRRD: unsupported line skip')
         break
       case 'encoding':
         if (value.includes('raw')) isGz = false
@@ -232,6 +246,10 @@ export async function read(
     .slice(1, hdr.dims[0] + 1)
     .reduce((acc, dim) => acc * Math.max(1, dim), 1)
   const expectedBytes = nVoxels * nBytesPerVoxel
+  // -1 means that the voxels are the last bytes of the file.
+  if (byteSkip) {
+    dataSection = dataSection.slice(byteSkip < 0 ? -expectedBytes : byteSkip)
+  }
   if (dataSection.byteLength < expectedBytes) {
     throw new Error(
       `NRRD: image data size mismatch (expected ${expectedBytes}, got ${dataSection.byteLength})`,

@@ -5683,6 +5683,7 @@ export default class NiiVue extends EventTarget {
     const next = NVTransforms.copyAffine(affine) // validates before pixDims change
     const { originalAffine, originalPixDims } = volume
     if (originalAffine && originalPixDims) {
+      volume.hdr.pixDims = [...volume.hdr.pixDims] // a header copy may share it
       const origNorms = affineColumnSpacing(originalAffine)
       const newNorms = affineColumnSpacing(next)
       for (let j = 0; j < 3; j++) {
@@ -6478,6 +6479,9 @@ export default class NiiVue extends EventTarget {
       // Adopt the reconstructed image + header + stats (NOT display state like
       // colormap/opacity, nor frame4D — the user may be parked on a frame).
       vol.img = rebuilt.img
+      // The file's header has the loaded pose: keep the current one.
+      rebuilt.hdr.affine = vol.hdr.affine
+      rebuilt.hdr.pixDims.splice(1, 3, ...vol.hdr.pixDims.slice(1, 4))
       vol.hdr = rebuilt.hdr
       vol._labelTable = rebuilt._labelTable
       NVModel.settleTableHint(vol)

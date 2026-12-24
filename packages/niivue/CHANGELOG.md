@@ -1,3 +1,18 @@
+## 1.0.0-rc.334 (2026-12-24)
+
+### Fixes
+
+- **niivue:** update voxel sizes when a move rescales a volume ([#1053](https://github.com/niivue/mono/pull/1053), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039), [#1041](https://github.com/niivue/mono/issues/1041))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.333 (2026-12-24)
 
 ### Fixes

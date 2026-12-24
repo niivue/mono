@@ -1,3 +1,18 @@
+## 1.0.0-rc.329 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides from a folder ([#1033](https://github.com/niivue/mono/pull/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.328 (2026-12-24)
 
 ### Updated Dependencies

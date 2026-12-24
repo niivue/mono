@@ -8,7 +8,7 @@ import NVControlBase from './NVControlBase'
 import * as NVDocument from './NVDocument'
 import type { NVImage, NVMesh as NVMeshType } from './NVTypes'
 import { makeAnnotation, rectRing } from './testing/annotationFixtures'
-import { documentFile } from './testing/headless'
+import { documentFile, niftiBytes } from './testing/headless'
 import { createNiftiArray } from './volume/utils'
 import { NVWorker } from './workers/NVWorker'
 
@@ -444,6 +444,22 @@ describe('setVolumeAffine and the qform', () => {
     await nv.loadVolumes([{ url: qformFile(1) }])
     await nv.setVolumeAffine(0, nv.getVolumeAffine(0))
     expect(await savedCodes(nv)).toEqual([1, 1])
+  })
+
+  test('loading deferred 4D frames keeps a moved qform', async () => {
+    const raw = niftiBytes({
+      dims: [2, 2, 2, 4],
+      datatype: 'uint8',
+      voxel: (i) => i,
+    })
+    new DataView(raw.buffer).setInt16(252, 1, true) // qform_code
+    const nv = new NiiVue()
+    const url = new File([raw], 'bold.nii')
+    await nv.loadVolumes([{ url, limitFrames4D: 2 }])
+    await nv.setVolumeAffine(0, shiftX)
+    await nv.loadDeferred4DVolumes(nv.volumes[0].id as string)
+    expect(nv.volumes[0].nFrame4D).toBe(4)
+    expect((await savedQform(nv))?.[0][3]).toBe(10)
   })
 
   test('a moved qform-only volume keeps its space code', async () => {

@@ -310,6 +310,7 @@ import {
   reorientDrawingToNative,
   reorientDrawingToRAS,
   shownFrame,
+  transformFields,
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
@@ -6516,6 +6517,9 @@ export default class NiiVue extends EventTarget {
       // The file's header has the loaded pose: keep the current one.
       rebuilt.hdr.affine = vol.hdr.affine
       rebuilt.hdr.pixDims.splice(1, 3, ...vol.hdr.pixDims.slice(1, 4))
+      const { pixDims: _, qfac, ...forms } = transformFields(vol.hdr)
+      Object.assign(rebuilt.hdr, forms)
+      rebuilt.hdr.pixDims[0] = qfac
       vol.hdr = rebuilt.hdr
       vol._labelTable = rebuilt._labelTable
       NVModel.settleTableHint(vol)

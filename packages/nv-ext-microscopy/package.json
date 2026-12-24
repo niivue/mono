@@ -2,7 +2,7 @@
   "name": "@niivue/nv-ext-microscopy",
   "version": "1.0.0-rc.13",
   "type": "module",
-  "description": "Microscope file formats for NiiVue: Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks, time series and positions, one volume per channel",
+  "description": "Microscope file formats for NiiVue: Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks, time series and positions, one volume per channel, and multi-well plates",
   "main": "./dist/nv-ext-microscopy.js",
   "module": "./dist/nv-ext-microscopy.js",
   "types": "./dist/index.d.ts",

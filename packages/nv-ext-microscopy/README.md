@@ -1,6 +1,6 @@
 # @niivue/nv-ext-microscopy
 
-Microscope file formats for [NiiVue](https://github.com/niivue/mono). Nikon ND2, Zeiss CZI, Leica LIF and LOF, and Olympus / Evident OIR.
+Microscope file formats for [NiiVue](https://github.com/niivue/mono). Nikon ND2, Zeiss CZI, Leica LIF and LOF, Olympus / Evident OIR, and multi-well plates from Opera Phenix, Yokogawa and ImageXpress.
 
 Documentation: https://niivue.github.io/mono/docs/packages/nv-ext-microscopy/
 
@@ -45,6 +45,30 @@ Demo: [`apps/demo-ext-microscopy`](../../apps/demo-ext-microscopy). Its `slide2D
 No browser decodes JPEG XR, so `src/jxrWasm.ts` holds [lamelle-jxr](https://crates.io/crates/lamelle-jxr) 0.1.0 (Rust, MIT OR Apache-2.0) as WebAssembly with SIMD: 205 KB, loaded when a file needs it and run in up to four workers, which stop after 10 idle seconds. Where a page's security policy blocks workers, it runs on the page's own thread. `jxr/build.sh` rebuilds it; the version is pinned in `jxr/Cargo.toml`. The licence is in `LICENSE.lamelle-jxr`.
 
 `@niivue/nv-ext-microscopy/czi` is the CZI reader `@niivue/nv-ext-tile` uses for slides. It is not a public API.
+
+## Multi-well plates
+
+```js
+import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
+
+const plate = await openPlate(folderInput.files) // or the URL of its index
+const field = plate.wells[0].fields[0]
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+| Maker | Index | Opens from |
+| --- | --- | --- |
+| Opera Phenix | `Images/Index.idx.xml` | folder, URL |
+| Yokogawa | `MeasurementData.mlf`, with `MeasurementDetail.mrf` beside it | folder, URL |
+| ImageXpress | `.HTD` | folder |
+
+- `openPlate` reads the index. ImageXpress states sizes and calibration only in its TIFFs, so one or two per channel are opened too, or a few more when some lack them. One slice spacing serves the whole ImageXpress plate, worked out from two recorded heights in one stack; if sampling finds no such pair, stacks are uncalibrated. A field's `position` is its place in the well (y up), for a map.
+- A field lists every plane the index promises. If one is missing, its `status` is `unavailable`, `problems` names the file and `images` is empty: never a shorter stack. By URL a field is `unverified` until read; if a file then proves missing, `images` stays, to try again.
+- Channels recorded with different slices, time points or pixel sizes are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
+- Pixels are shown as recorded: no flat-field correction, and fields are not stitched.
+- 16-bit TIFFs only. Harmony's newer `Index.xml` is not read.
+
+`plate.html` in `apps/demo-ext-tile` is a complete viewer.
 
 ## Adding a format
 

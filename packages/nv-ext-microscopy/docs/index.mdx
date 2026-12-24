@@ -1,6 +1,6 @@
 ---
 title: nv-ext-microscopy
-description: "Open Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR microscope files in NiiVue: channels, slices, time points and positions."
+description: "Open Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR microscope files and multi-well plates in NiiVue: channels, slices, time points and positions."
 ---
 
 import { TabItem, Tabs } from '@astrojs/starlight/components'
@@ -13,6 +13,7 @@ import { TabItem, Tabs } from '@astrojs/starlight/components'
 - Zeiss **CZI** (`.czi`)
 - Leica **LIF** and **LOF** (`.lif`, `.lof`)
 - Olympus / Evident **OIR** (`.oir`)
+- **Multi-well plates** from Opera Phenix, Yokogawa and ImageXpress microscopes
 
 For TIFF, OME-TIFF and Zeiss LSM you do not need it:
 [NiiVue opens those itself](/guide/loading/).
@@ -99,6 +100,33 @@ await nv.setFrame4D(nv.volumes[0].id, 5)
 Every channel moves together, and each time point is read when you show it. A
 Nikon recording that was stopped early offers only the positions and time points
 it finished. A Zeiss channel is blank at the time points it skipped.
+
+## Open a multi-well plate
+
+These microscopes save a folder with an index and one TIFF for each picture.
+`openPlate` reads the index, and for ImageXpress a few of the pictures, so a
+plate with thousands of them opens quickly. Then choose a well, and one of the
+places imaged in it (a field):
+
+```js
+import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
+
+// <input type="file" webkitdirectory>
+const plate = await openPlate(folderInput.files)
+const well = plate.wells.find((w) => w.name === 'B03')
+const field = well.fields[0]
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+An Opera Phenix or Yokogawa plate also opens from a link to its index,
+`Index.idx.xml` or `MeasurementData.mlf`.
+
+A field with a missing picture is marked `unavailable`, and `field.problems`
+names the file. When some channels have more slices than others, slices
+further apart or another pixel size, `field.images` has one entry for each kind.
+
+Pictures are shown as recorded, without flat-field correction, and fields are
+not joined. [Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).
 
 ## What to expect
 

@@ -10,10 +10,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/nv-ext-microscopy.js"
+    },
+    "./czi": {
+      "types": "./dist/czi.d.ts",
+      "import": "./dist/czi.js"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE.lamelle-jxr"
   ],
   "dependencies": {
     "zstddec": "^0.2.0"

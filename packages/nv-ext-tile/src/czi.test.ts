@@ -1,0 +1,121 @@
+import { expect, test } from 'bun:test'
+import type { SlideTileSource } from '@niivue/niivue'
+import { BGR24, type Block, czi } from '../../nv-ext-microscopy/src/testing/czi'
+import { openSlide } from './open'
+
+/** A color block whose blue and green name a pixel's column, in every row. */
+function block(
+  at: Block['at'],
+  size: [number, number],
+  red: number,
+  more: Partial<Block> = {},
+): Block {
+  const [width, height] = more.stored ?? size
+  const pixels = Uint8Array.from({ length: width * height * 3 }, (_, i) => {
+    const x = Math.floor(i / 3) % width
+    return [x % 256, x >> 8, red][i % 3] as number
+  })
+  return { at, size, pixels, pixelType: BGR24, ...more }
+}
+
+/** Row `y` of a level as drawn: [red, column in its block] of each pixel. */
+async function drawnRow(source: SlideTileSource, index: number, y: number) {
+  const level = source.manifest.levels[index]
+  const row: number[][] = []
+  for (const p of level?.placement?.pieces ?? []) {
+    const tile = level?.tiles[p.tile]
+    if (!level || !tile || y < p.dy || y >= p.dy + p.sh) continue
+    const rgb = await source.fetchTileBytes?.(level, tile, '')
+    for (let x = 0; x < p.sw; x++) {
+      const at = ((p.sy + y - p.dy) * tile.width + p.sx + x) * 3
+      const [r = 0, g = 0, b = 0] = rgb?.subarray(at, at + 3) ?? []
+      row[p.dx + x] = [r, g * 256 + b]
+    }
+  }
+  return row
+}
+
+test('each scene of a CZI file is a slide of overlapping tiles', async () => {
+  const file = new File(
+    [
+      czi([
+        // Listed first, drawn last. No pyramid: one is made.
+        block({ S: 0, X: -900, Y: 7, M: 1 }, [1500, 2], 20),
+        block({ S: 0, X: -2300, Y: 7, M: 0 }, [1500, 2], 10),
+        block({ S: 1, X: 50, Y: 9, M: 0 }, [4, 4], 30),
+        // Starts before the camera's tile and ends after it.
+        block({ S: 1, X: 48, Y: 9 }, [8, 4], 40, {
+          stored: [4, 2],
+          isPyramid: true,
+        }),
+        { at: { S: 2 }, pixels: [1, 2, 3, 4] },
+      ]),
+    ],
+    'a.czi',
+  )
+  const { kind, candidates, skipped } = await openSlide(file)
+  expect(kind).toBe('czi')
+  expect(candidates.map((c) => c.label)).toEqual(['A1, a.czi', 'B&2, a.czi'])
+  expect(skipped?.[0]?.reason).toContain('8-bit color')
+
+  const first = await candidates[0]?.open()
+  const second = await candidates[1]?.open()
+  if (!first || !second) throw new Error('not opened')
+  expect(first.manifest).toMatchObject({ width: 2900, height: 2 })
+  expect(first.manifest.pixelSpacingMM?.map((v) => v.toFixed(6))).toEqual([
+    '0.000100',
+    '0.000200',
+  ])
+  expect(first.manifest.levels.map((l) => l.downsample)).toEqual([1, 2])
+  const full = await drawnRow(first, 0, 1)
+  expect(full).toHaveLength(2900)
+  expect([0, 1399, 1400, 2899].map((x) => full[x])).toEqual([
+    [10, 0],
+    [10, 1399],
+    [20, 0],
+    [20, 1499],
+  ])
+  const half = await drawnRow(first, 1, 0)
+  expect(half).toHaveLength(1450)
+  // Columns 1398 and 1399, then 100 and 101, averaged.
+  expect([half[699], half[750]]).toEqual([
+    [10, 5 * 256 + 119],
+    [20, 101],
+  ])
+
+  expect(second.manifest).toMatchObject({ width: 4, height: 4 })
+  expect(await drawnRow(second, 1, 1)).toEqual([
+    [40, 1],
+    [40, 2],
+  ])
+})
+
+test('a block holding more pixels than it covers is refused', async () => {
+  const file = new File(
+    [
+      czi([
+        block({ X: 0 }, [4, 4], 10),
+        block({ X: 0 }, [1, 4], 10, { stored: [4, 4] }),
+      ]),
+    ],
+    'a.czi',
+  )
+  const { candidates, skipped } = await openSlide(file)
+  expect(candidates).toHaveLength(0)
+  expect(skipped?.[0]?.reason).toContain('damaged')
+})
+
+test('a block shrunk unevenly in x and y is refused', async () => {
+  const file = new File(
+    [
+      czi([
+        block({ X: 0 }, [4, 4], 10),
+        block({ X: 0 }, [4, 4], 10, { stored: [2, 4], isPyramid: true }),
+      ]),
+    ],
+    'a.czi',
+  )
+  const { candidates, skipped } = await openSlide(file)
+  expect(candidates).toHaveLength(0)
+  expect(skipped?.[0]?.reason).toContain('unevenly')
+})

@@ -11,6 +11,7 @@
       "dependsOn": ["^build"],
       "inputs": [
         "typescript",
+        "bundledDeps",
         "{projectRoot}/vite.config.ts",
         "{projectRoot}/vite.config.standalone.ts",
         "{projectRoot}/scripts/check-standalone.ts",
@@ -25,7 +26,11 @@
       "options": {
         "cwd": "{projectRoot}"
       },
-      "inputs": ["typescript", "{projectRoot}/fixtures/zarr-variants/**/*"],
+      "inputs": [
+        "typescript",
+        "^typescript",
+        "{projectRoot}/fixtures/zarr-variants/**/*"
+      ],
       "dependsOn": ["^build"]
     },
     "e2e": {

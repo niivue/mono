@@ -43,6 +43,8 @@ export type SlideKind =
   | 'precomputed'
   /** A FITS file: each of its images is a slide. */
   | 'fits'
+  /** An Olympus cellSens slide: a .vsi file and its folder of tiles. */
+  | 'vsi'
 
 export interface OpenSlideOptions {
   /** Reads and the sniff probe (auth headers, signed URLs), but not files a IIIF document, manifest or DICOMweb series names on another origin. */
@@ -65,6 +67,8 @@ export interface SlideCandidate {
   label: string
   /** Local DICOM: the indexed slide it opens (levels, frames, transfer syntax). */
   slide?: SlideIndexSlide
+  /** A photo of the slide's label, which can name the patient: show it only when picked. */
+  isLabel?: boolean
   /** A member of a IIIF collection: what it holds. Set, `open` rejects. */
   list?(signal?: AbortSignal): Promise<SlideCandidate[]>
   open(signal?: AbortSignal): Promise<SlideTileSource>
@@ -76,7 +80,7 @@ export interface OpenedSlides {
   candidates: SlideCandidate[]
   /** Local DICOM: the index, with skipped files and associated images (read them against the input files). */
   index?: SlideIndex
-  /** IIIF, DICOMweb and FITS: what the document, series or file holds that cannot be opened. */
+  /** IIIF, DICOMweb, FITS and VSI: what the document, series or file holds that cannot be opened. */
   skipped?: { label: string; reason: string }[]
 }
 
@@ -175,13 +179,18 @@ const isTiffMagic = (b: Uint8Array) =>
 const hasDicm = (b: Uint8Array) =>
   b[128] === 0x44 && b[129] === 0x49 && b[130] === 0x43 && b[131] === 0x4d
 
+// A TIFF whose Olympus metadata follows its header.
+const isVsiMagic = (b: Uint8Array) =>
+  isTiffMagic(b) && b[8] === 0x18 && b[10] === 0x49 && b[11] === 0x53
+
 const isFitsMagic = (b: Uint8Array) =>
   String.fromCharCode(...b.subarray(0, 9)) === 'SIMPLE  ='
 const FITS_NAME = /\.(?:fits?|fts|fz)(?:\.gz)?$/i
 
-/** The kind of a file's first 132 bytes; null when not TIFF, DICOM or FITS. */
+/** The kind of a file's first 132 bytes; null when not TIFF, VSI, DICOM or FITS. */
 function kindOfBytes(b: Uint8Array): SlideKind | null {
   if (isFitsMagic(b)) return 'fits'
+  if (isVsiMagic(b)) return 'vsi'
   if (isTiffMagic(b)) return hasDicm(b) ? 'dicom-tiff' : 'tiff'
   return hasDicm(b) ? 'dicom' : null
 }
@@ -309,7 +318,7 @@ const fileName = (url: string) =>
 
 /**
  * The slides `input` holds: a URL (TIFF, OME-Zarr, DZI, IIIF, FITS, a DICOMweb series or a hosted manifest),
- * or local files: TIFFs, FITS, zipped OME-Zarr and DICOM-WSI files (a folder pick or drop), mixed.
+ * or local files: TIFFs, FITS, zipped OME-Zarr, DICOM-WSI and VSI files (a folder pick or drop), mixed.
  * Lists every slide and opens none; `candidates[i].open()` makes a source for
  * `NVSlide.fromSource`. A DICOM folder or DICOMweb series lists each optical path and
  * focal plane; a folder's label, overview and thumbnail images are in `index`, never candidates.
@@ -342,19 +351,25 @@ export async function openSlide(
       ],
     }
   }
-  const files: readonly File[] = input instanceof File ? [input] : input
+  const given: readonly File[] = input instanceof File ? [input] : input
+  // The tiles of a .vsi slide, not slides of their own.
+  const files = given.filter((f) => !/\.ets$/i.test(f.name))
+  if (given.length && !files.length)
+    throw new Error('.ets files hold only tiles: open the folder of the .vsi')
   if (!files.length) throw new Error('No files')
   const kinds = await Promise.all(files.map(kindOfFile))
   options.signal?.throwIfAborted()
-  // TIFFs and FITS images, ranked by their file's place in the input.
+  // TIFFs, FITS images and VSI slides, ranked by their file's place in the input.
   const others: { c: SlideCandidate; rank: number }[] = []
   const skipped: NonNullable<OpenedSlides['skipped']> = []
   const dicomAt: number[] = []
   for (const [rank, file] of files.entries()) {
     const kind = kinds[rank]
-    if (kind === 'fits') {
+    if (kind === 'fits' || kind === 'vsi') {
       try {
-        const listed = await listFits(file, options)
+        const listed = await (kind === 'fits'
+          ? listFits(file, options)
+          : listVsiSlides(file, given, options))
         others.push(...listed.candidates.map((c) => ({ c, rank })))
         skipped.push(...listed.skipped)
       } catch (err) {
@@ -374,11 +389,14 @@ export async function openSlide(
       others.push({ c: tiffCandidate(file, files, options), rank })
     if (kind !== 'tiff') dicomAt.push(rank)
   }
-  const note = kinds.includes('fits') ? { skipped } : {}
+  const note =
+    kinds.includes('fits') || kinds.includes('vsi') ? { skipped } : {}
   const otherKind =
     (['tiff', 'zarr'] as const).find((k) =>
       others.some((o) => o.c.kind === k),
-    ) ?? 'fits'
+    ) ??
+    others[0]?.c.kind ??
+    (kinds.includes('fits') ? 'fits' : 'vsi')
   const dicom = dicomAt.map((i) => files[i] as File)
   if (!dicom.length)
     return { kind: otherKind, candidates: others.map((o) => o.c), ...note }
@@ -388,7 +406,7 @@ export async function openSlide(
       import('./dicomWsiSource'),
       import('./dicomIndex'),
     ])
-  // Keyed over the whole input, so the caller reads associated images and
+  // Keyed over the whole input (but .ets tiles), so the caller reads associated images and
   // opens slides against the files it passed, TIFFs among them.
   const keys = fileKeys(files)
   const index = await indexDicomWsiKeyed(
@@ -431,6 +449,31 @@ export async function openSlide(
     candidates: ranked.map((r) => r.c),
     index,
     ...note,
+  }
+}
+
+/** The scans of a .vsi file whose tiles are among `files`. */
+async function listVsiSlides(
+  file: File,
+  files: readonly File[],
+  options: OpenSlideOptions,
+): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
+  const { listVsi } = await import('./vsi')
+  const { slides, skipped } = await listVsi(file, files)
+  return {
+    candidates: slides.map(({ label, isLabel, open }) => ({
+      kind: 'vsi',
+      label,
+      isLabel,
+      open: async (s) => {
+        anySignal(options.signal, s)?.throwIfAborted()
+        const source = open()
+        const credit = cleanAttribution(options.attribution)
+        if (credit) source.manifest.attribution = credit
+        return described(source, filePath(file), 'vsi', { local: true })
+      },
+    })),
+    skipped,
   }
 }
 
@@ -780,6 +823,8 @@ async function openSource(
       )
     }
     default: {
+      if (kind === 'vsi')
+        throw new Error(`${url}: a .vsi slide by URL; open its folder instead`)
       // A DICOM file served alone has no tile index to read by Range.
       if (kind === 'dicom')
         throw new Error(`${url}: a DICOM file by URL; host a manifest instead`)

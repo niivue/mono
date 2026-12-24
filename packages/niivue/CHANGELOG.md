@@ -1,3 +1,18 @@
+## 1.0.0-rc.333 (2026-12-24)
+
+### Fixes
+
+- **niivue:** count TIFF timepoints over the requested channels ([#1041](https://github.com/niivue/mono/pull/1041), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039))
+
+### Thank You
+
+- Chris Drake
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.332 (2026-12-24)
 
 ### Features

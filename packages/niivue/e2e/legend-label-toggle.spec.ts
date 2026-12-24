@@ -210,7 +210,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     const ready = await page.evaluate(mount(backend))
     test.skip(!ready.ok, `backend unavailable: ${ready.why}`)
     // One column per ID; the palette's table ends at 2097151, and 0 becomes NaN.
-    const ids = [-9, 3, 2097151, 2097152, 2147483648, 4294967295, 0]
+    // -3000000 is past the float volume's capped table: the negative idColor.
+    const ids = [-3000000, 3, 2097151, 2097152, 2147483648, 4294967295, 0]
     const want = await page.evaluate(`(async () => {
       const nv = window.__nv
       const { createNiftiArray } = await import('/src/volume/utils.ts')

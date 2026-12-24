@@ -38,6 +38,8 @@ export interface MicroscopyLoadOptions {
   channels?: number[]
   /** Time point to show first. Default: 0. `setFrame4D` reads the others. */
   timepoint?: number
+  /** Stops the first read. */
+  signal?: AbortSignal
 }
 
 function checkIndex(what: string, index: number, count: number) {
@@ -90,7 +92,7 @@ export async function volumesFrom(
     }
   }
 
-  const voxels = await image.read(timepoint, wanted)
+  const voxels = await image.read(timepoint, wanted, options.signal)
   const channels = wanted.map((c) => image.channels[c])
   const colormaps = channelColormapsFor(channels.map((c) => c.color))
   const group = {}

@@ -160,6 +160,9 @@ export function tileCapacity(
  * every target tile is resident (the steady state) or `target` is the
  * coarsest level. Bounded: levels coarser than the first one fully resident
  * in view are skipped (it hides them), as are levels that cannot be resident.
+ * Known limit: they are painted under every target tile, so while any tile in
+ * view is missing (loading, failed, or past the visible-tile cap) a missing
+ * (NaN) pixel in a loaded tile shows the coarser level, not the background.
  */
 export function fallbackTiles<T extends { key: string }>(
   slide: NVSlide,

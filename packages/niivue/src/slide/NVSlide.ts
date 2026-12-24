@@ -942,7 +942,9 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
-  /** Shown under the tiles, in holes and at missing (NaN) pixels. Setting it emits 'change'. */
+  /** Shown under the tiles, in holes and at missing (NaN) pixels once every
+   * tile in view is loaded (until then a coarser level shows there). Setting it
+   * emits 'change'. */
   get backgroundColor(): NVSlideColor {
     return this._backgroundColor
   }

@@ -36,6 +36,7 @@ import {
 import { attachStretch } from './stretch'
 
 const filesInput = document.getElementById('files') as HTMLInputElement
+const folderInput = document.getElementById('folder') as HTMLInputElement
 const slideSelect = document.getElementById('slides') as HTMLSelectElement
 const seriesLabel = document.getElementById('series') as HTMLSpanElement
 const seriesAt = document.getElementById('seriesAt') as HTMLInputElement
@@ -513,6 +514,20 @@ async function open(
   }
 }
 
+// Nothing on show: the menus name a new input, so the last slide must not stay.
+function closeSlide(): void {
+  view.setSlide(null)
+  hud.textContent = '' // it redraws only with a slide
+  skyAt = null
+  tools.clear()
+  shownSlide = null
+  void syncCompare()
+  renderCredit(credit, undefined)
+  levelSelect.replaceChildren(new Option('auto LOD', 'auto'))
+  onScreen = current
+  shown = snapshot()
+}
+
 // DICOM-WSI files: index the headers (no pixel data), list the slides, open one.
 const SYNTAX: Record<string, string> = {
   '1.2.840.10008.1.2.4.50': 'JPEG',
@@ -597,7 +612,9 @@ async function openFiles(files: File[]): Promise<void> {
       )
       return
     }
-    listSeries(candidates)
+    // A label photo can name the patient: it opens only when picked.
+    const pick = candidates.findIndex((c) => !c.isLabel)
+    listSeries(candidates, pick)
     if (index) seriesLabel.hidden = false
     skippedNote = skipped.join('\n')
     if (index)
@@ -605,7 +622,14 @@ async function openFiles(files: File[]): Promise<void> {
     else if (skipped.length) indexNote = skippedText(skipped.length)
     // Every candidate keeps the listing signal, so it is never aborted from here.
     opening = null
-    openIndexed(0)
+    if (pick >= 0) return openIndexed(pick)
+    closeSlide()
+    opening = new AbortController() // keeps the status below
+    spinner.hidden = true
+    say(
+      'Only a label photo opens, which can name the patient. Pick it to see it.',
+      skippedNote,
+    )
   } catch (err) {
     if (id !== openCount) return
     console.error(err)
@@ -613,13 +637,14 @@ async function openFiles(files: File[]): Promise<void> {
     say(message(err), '', true)
   }
 }
-filesInput.addEventListener('change', () => {
-  const files = [...(filesInput.files ?? [])]
-  filesInput.value = '' // so the same files can be picked again
-  if (!files.length) return
-  lastFiles = files
-  void openFiles(files)
-})
+for (const input of [filesInput, folderInput])
+  input.addEventListener('change', () => {
+    const files = [...(input.files ?? [])]
+    input.value = '' // so the same files can be picked again
+    if (!files.length) return
+    lastFiles = files
+    void openFiles(files)
+  })
 // Drop files or folders anywhere on the page: the same path as Custom files.
 const dropZone = document.querySelector('main') as HTMLElement
 const dragsFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files')
@@ -697,6 +722,7 @@ sourceSelect.replaceChildren(
   group('Custom', [
     customUrlOption,
     new Option('Custom files...', 'custom-files'),
+    new Option('Custom folder...', 'custom-folder'),
   ]),
 )
 // Picks what the menu shows and resets the previous pick's notes.
@@ -744,8 +770,9 @@ const openUrl = (url: string) => {
 }
 sourceSelect.addEventListener('change', () => {
   const value = sourceSelect.value
-  if (value === 'custom-files') {
-    filesInput.click()
+  if (value === 'custom-files' || value === 'custom-folder') {
+    const input = value === 'custom-files' ? filesInput : folderInput
+    input.click()
     sourceSelect.value = current // a pick updates it; a cancel leaves it
     return
   }

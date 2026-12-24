@@ -204,8 +204,11 @@ document.addEventListener('drop', (e) => {
 /** Lists `datasets` and opens the one `?data=` names, else the first. */
 export function start(datasets: Dataset[], showOn: typeof show) {
   show = showOn
-  source.prepend(...datasets.map((d) => new Option(d.label, d.id)))
-  return openUrl(params.get('data') || datasets[0].id)
+  const asked = params.get('data') || datasets[0].id
+  // A link may name a sample that this page does not offer.
+  const listed = DATASETS.filter((d) => datasets.includes(d) || d.id === asked)
+  source.prepend(...listed.map((d) => new Option(d.label, d.id)))
+  return openUrl(asked)
 }
 
 /** Calls `apply` with the menu's value, now and on each change. */

@@ -51,16 +51,29 @@ function halve(from: Pixels, width: number, height: number, step: number) {
   return to
 }
 
-/** The 2nd and 99.8th percentiles of a sample of the pixels. */
-function windowOf(pixels: Pixels) {
-  const step = Math.ceil(pixels.length / 65536)
+/**
+ * The 2nd and 99.8th percentiles of a sample of the plane; where they coincide
+ * (a blank plane, a few bright spots), the range of the whole stack.
+ */
+function windowOf(plane: Pixels, stack: Pixels) {
+  // Odd, or it could sample the same few columns of every row.
+  const step = Math.ceil(plane.length / 65536) | 1
   const sorted = Float32Array.from(
-    { length: Math.floor(pixels.length / step) },
-    (_, i) => pixels[i * step],
-  ).sort()
+    { length: Math.ceil(plane.length / step) },
+    (_, i) => plane[i * step],
+  )
+    .filter(Number.isFinite)
+    .sort()
   const at = (part: number) => sorted[Math.floor(part * (sorted.length - 1))]
   const [calMin, calMax] = [at(0.02), at(0.998)]
-  return calMax > calMin ? { calMin, calMax } : undefined
+  if (calMax > calMin) return { calMin, calMax }
+  let min = Number.POSITIVE_INFINITY
+  let max = Number.NEGATIVE_INFINITY
+  for (let i = 0; i < stack.length; i++) {
+    if (stack[i] < min) min = stack[i]
+    if (stack[i] > max) max = stack[i]
+  }
+  return max > min ? { calMin: min, calMax: max } : undefined
 }
 
 function tileGrid(width: number, height: number) {
@@ -89,8 +102,14 @@ export class MicroscopySlideSource
   private readonly format: (typeof TYPES)[keyof typeof TYPES] | typeof FLOAT
   /** Samples per pixel: 3 for a color image. */
   private readonly step: 1 | 3
-  // The last time point read, and the smaller copies of its last plane.
-  private held: { t: number; voxels: Promise<Pixels[]> }
+  // Two time points, as tiles of the one shown and of the next load together;
+  // the one being read; and smaller copies of the last plane.
+  private readonly held = new Map<number, Pixels[]>()
+  private reading: {
+    t: number
+    signal?: AbortSignal
+    voxels: Promise<Pixels[]>
+  } | null = null
   private readonly smaller = { plane: '', levels: new Map<string, Pixels>() }
 
   /** Opens on `plane`, whose pixels set the first windows. */
@@ -132,7 +151,7 @@ export class MicroscopySlideSource
     this.image = image
     this.step = isColor ? 3 : 1
     this.channels = channels
-    this.held = { t: plane.t, voxels: Promise.resolve(voxels) }
+    this.held.set(plane.t, voxels)
     const shown = channels.map((c) => image.channels[c])
     const code = shown[0].datatypeCode
     this.format = isColor
@@ -191,6 +210,7 @@ export class MicroscopySlideSource
           colormap: colormaps[i],
           window: windowOf(
             voxels[i].subarray(plane.z * size, (plane.z + 1) * size),
+            voxels[i],
           ),
           active: !hidden.includes(channels[i]),
         })),
@@ -200,23 +220,37 @@ export class MicroscopySlideSource
 
   bind() {}
 
-  async preparePlane(plane: NVSlidePlaneIndex): Promise<NVSlideManifest> {
-    await this.read(plane.t)
+  async preparePlane(
+    plane: NVSlidePlaneIndex,
+    signal?: AbortSignal,
+  ): Promise<NVSlideManifest> {
+    await this.read(plane.t, signal)
     return {
       ...this.manifest,
       levels: this.manifest.levels.map((level) => ({ ...level, plane })),
     }
   }
 
-  private read(t: number) {
-    if (this.held.t !== t) {
-      const voxels = this.image.read(t, this.channels)
-      this.held = { t, voxels }
-      voxels.catch(() => {
-        if (this.held.voxels === voxels) this.held.t = -1 // may be tried again
-      })
+  private async read(t: number, signal?: AbortSignal): Promise<Pixels[]> {
+    const held = this.held.get(t)
+    if (held) return held
+    if (this.reading?.t === t && !this.reading.signal?.aborted)
+      return this.reading.voxels
+    const mine = {
+      t,
+      signal,
+      voxels: this.image.read(t, this.channels, signal),
     }
-    return this.held.voxels
+    this.reading = mine
+    try {
+      const voxels = await mine.voxels
+      this.held.set(t, voxels)
+      const [oldest] = this.held.keys()
+      if (this.held.size > 2) this.held.delete(oldest)
+      return voxels
+    } finally {
+      if (this.reading === mine) this.reading = null
+    }
   }
 
   /** One channel of a level's plane. */

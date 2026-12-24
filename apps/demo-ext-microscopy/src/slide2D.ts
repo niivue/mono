@@ -38,7 +38,7 @@ const view = await createSlideView(el<HTMLCanvasElement>('gl'), {
 })
 const { controller } = view
 function showReadout() {
-  const { slide } = view ?? {}
+  const { slide } = view
   el('location').textContent =
     slide && hover
       ? formatSlideSample(hover.x, hover.y, slide.sampleAt(hover.x, hover.y))
@@ -63,6 +63,7 @@ async function show(file: Opened, index: number, signal: AbortSignal) {
   stopPlaying()
   view.setSlide(slide)
   steps = [] // the shapes went with the last slide
+  hover = null
   play.hidden = image.timepoints === 1
   scaleBar.disabled = !image.spacingUm
   return describe(file.name, image)
@@ -76,7 +77,6 @@ minimap.onchange = () => {
   detachMinimap = minimap.checked
     ? attachSlideMinimap(view, { corner: 'top-right' })
     : null
-  view.requestRender()
 }
 minimap.onchange(new Event('change'))
 
@@ -93,13 +93,14 @@ play.onclick = async () => {
   while (mine === playing && view.slide) {
     const { slide } = view
     const started = performance.now()
-    const { z, t } = slide.planeIndex
+    const { z } = slide.planeIndex
+    const t = (slide.planeIndex.t + 1) % slide.planes.t
     try {
-      await slide.setPlaneIndex({ z, t: (t + 1) % slide.planes.t })
+      await slide.setPlaneIndex({ z, t })
     } catch (e) {
       if (mine !== playing) return
       stopPlaying()
-      say(`Time point ${t + 2}: ${e instanceof Error ? e.message : e}`, true)
+      say(`Time point ${t + 1}: ${e instanceof Error ? e.message : e}`, true)
     }
     await new Promise((resolve) =>
       setTimeout(resolve, FRAME_MS - (performance.now() - started)),
@@ -147,6 +148,7 @@ annotations?.addEventListener('annotationHistoryPush', () =>
 )
 el('undo').onclick = () => steps.pop()?.()
 el('clear').onclick = () => {
+  controller?.cancelGesture() // a polygon still being drawn
   annotations?.clear()
   steps = []
 }

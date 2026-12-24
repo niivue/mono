@@ -3,7 +3,7 @@
 Microscope files in NiiVue: Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR through [`@niivue/nv-ext-microscopy`](../../packages/nv-ext-microscopy). Show and window each channel, play a time series, step through the images of a file, measure, and open your own files.
 
 - `index.html`: every sample, as volumes: slices and 3D.
-- `slide2D.html`: the 2D samples in `NVSlide`, with a minimap. It draws 2D textures, so a plane over 2048 pixels keeps all its channels. A stack opened here is shown slice by slice. `src/slideSource.ts` adapts a `MicroscopyImage` to a slide source.
+- `slide2D.html`: the 2D samples in `NVSlide`, with a minimap. It draws 2D textures, so a plane too large for a 3D texture (2048 pixels on many devices) keeps all its channels. A stack opened here is shown slice by slice. `src/slideSource.ts` adapts a `MicroscopyImage` to a slide source.
 
 ```bash
 bunx nx dev demo-ext-microscopy

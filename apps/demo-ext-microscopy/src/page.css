@@ -145,9 +145,6 @@ footer > span:not(#spinner) {
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
-#spinner[hidden] {
-  display: none;
-}
 @keyframes spin {
   to {
     transform: rotate(360deg);

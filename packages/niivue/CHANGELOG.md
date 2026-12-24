@@ -1,3 +1,145 @@
+## 1.0.0-rc.325 (2026-12-23)
+
+### Fixes
+
+- **niivue:** a streamed stack chunk keeps its own blend reading ([#1051](https://github.com/niivue/mono/pull/1051))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.324 (2026-12-23)
+
+### Features
+
+- **niivue:** draw the color table an MGH/MGZ file carries ([#1049](https://github.com/niivue/mono/pull/1049))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.323 (2026-12-23)
+
+### Fixes
+
+- **niivue:** slide tiles no longer retry, recurse or prepare without end ([#1050](https://github.com/niivue/mono/pull/1050))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.322 (2026-12-23)
+
+### Performance
+
+- **niivue:** build only the channel-stack blend the tiles draw ([#1048](https://github.com/niivue/mono/pull/1048))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.321 (2026-12-23)
+
+### Fixes
+
+- **niivue:** voxel values decide whether FreeSurfer's table applies ([#1047](https://github.com/niivue/mono/pull/1047))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.320 (2026-12-23)
+
+### Fixes
+
+- **niivue:** give label IDs above 2,097,152 their own colors ([dcaa2b822](https://github.com/niivue/mono/commit/dcaa2b822))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.319 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.260
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.318 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Fixes
+
+- **niivue:** refuse a TIFF timepoint that lacks the requested channel ([53eb24b09](https://github.com/niivue/mono/commit/53eb24b09))
+
+### Thank You
+
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.317 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.314 (2026-12-22)
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.313 (2026-12-21)
 
 ### Features

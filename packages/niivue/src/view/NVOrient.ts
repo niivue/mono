@@ -62,6 +62,8 @@ export type OrientUniforms = {
   isLabel: number
   labelMin: number
   labelWidth: number
+  /** Alpha of generated label colours outside the table; 0 = clamp to it. */
+  offTableAlpha: number
   /** Label-boundary probe distance in input voxels; 0 = filled regions. */
   atlasOutline: number
 }
@@ -91,6 +93,7 @@ export function buildOrientUniforms(
     isLabel: isLabelVol ? 1.0 : 0.0,
     labelMin: isLabelVol ? (nvimage.colormapLabel?.min ?? 0) : 0,
     labelWidth: isLabelVol ? (nvimage.colormapLabel?.lut?.length ?? 0) / 4 : 0,
+    offTableAlpha: NVCmaps.offTableAlpha(nvimage) / 255,
     // Only a label volume takes the outline branch, so a stray value on a
     // scalar volume is dropped here rather than in each shader.
     atlasOutline: isLabelVol ? Math.max(0, nvimage.atlasOutline ?? 0) : 0,

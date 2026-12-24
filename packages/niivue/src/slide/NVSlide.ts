@@ -406,7 +406,8 @@ export interface NVSlideManifest {
   pixelSpacingMM?: readonly [number, number]
   /** DICOM-WSI: the optical path's ICC profile, (0048,0105) > (0028,2000). */
   iccProfile?: NVSlideIccProfile
-  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes (DICOM-WSI: (0048,0015)). */
+  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes and where
+   * every channel is missing (NaN); DICOM-WSI (0048,0015). */
   backgroundColor?: NVSlideColor
   /**
    * The sample channels a {@link SlideTileSource.fetchTileSamples} source
@@ -723,6 +724,7 @@ export class NVSlide extends EventTarget {
     string,
     { retryAt: number; delay: number }
   >()
+  private _isDraining = false
   private readonly _retryTimers = new Map<
     number,
     ReturnType<typeof setTimeout>
@@ -940,7 +942,7 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
-  /** Shown under the tiles and in holes. Setting it emits 'change'. */
+  /** Shown under the tiles, in holes and at missing (NaN) pixels. Setting it emits 'change'. */
   get backgroundColor(): NVSlideColor {
     return this._backgroundColor
   }
@@ -1282,6 +1284,7 @@ export class NVSlide extends EventTarget {
         `NVSlide has planes z < ${axes.z}, t < ${axes.t}, got {z: ${p.z}, t: ${p.t}}`,
       )
     opts.signal?.throwIfAborted()
+    if (this._disposed) return false
     const req = ++this._planeReq
     this._planeAbort?.abort()
     this._planeAbort = null
@@ -2110,11 +2113,11 @@ export class NVSlide extends EventTarget {
    * Level `level` (default the coarsest) composited on the CPU from its
    * resident tiles, rows as stored, scaled to fit `maxPx` a side, for a minimap
    * or a colour reference. Missing tiles are requested (thumbnail rank, at most
-   * the 64 nearest the level centre) and left black. Colours as drawn, through
-   * {@link displayColorLut}. The same bitmap is returned until a tile arrives
-   * or leaves, or the channels or colour table change; the slide
-   * closes it then and on dispose, so draw it at once. Null without
-   * OffscreenCanvas or before any tile is resident.
+   * the 64 nearest the level centre) and left transparent, as are missing (NaN)
+   * pixels. Colours as drawn, through {@link displayColorLut}. The same bitmap
+   * is returned until a tile arrives or leaves, or the channels or colour table
+   * change; the slide closes it then and on dispose, so draw it at once. Null
+   * without OffscreenCanvas or before any tile is resident.
    */
   thumbnailBitmap(
     level = this.manifest.levels.at(-1),
@@ -2493,8 +2496,12 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) {
-        // An abort is not a failure: nothing was wrong with the tile.
+      const isFirstForeign = isAbortError(err) && !this._failed.has(key)
+      if (signal.aborted || isFirstForeign) {
+        // An abort is not a failure: nothing was wrong with the tile. One that
+        // is not ours (a shard index read shared with a cancelled tile) may be
+        // retried at once; the next in a row backs off as a failure does.
+        if (!signal.aborted) this._failed.set(key, { retryAt: 0, delay: 500 })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)
@@ -2505,7 +2512,6 @@ export class NVSlide extends EventTarget {
       if (current) this._loads.delete(key)
       // dispose() already sent the last change (clearCache).
       if (!this._disposed) this._emitChange()
-      // Before the drain, which may run loads to their end (every channel hidden).
       if (current) this._settleIfIdle()
       this._drainLoadQueue()
     }
@@ -2544,11 +2550,16 @@ export class NVSlide extends EventTarget {
   }
 
   private _drainLoadQueue(): void {
+    // A load that ends synchronously (every channel hidden) calls back here:
+    // the loop below takes the next one, or a big view overflows the stack.
+    if (this._isDraining) return
+    this._isDraining = true
     while (this._activeLoads < this._maxConcurrentLoads && !this._disposed) {
       const load = this._loadQueue.next()
-      if (!load) return
+      if (!load) break
       void this._runLoad(load)
     }
+    this._isDraining = false
   }
 
   // 'idle' once nothing is queued or loading (after something was).

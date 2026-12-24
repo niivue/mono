@@ -77,7 +77,6 @@
         "src/**/*.test.ts",
         "e2e/coverageGlobalSetup.ts",
         "examples/vox.worker.js",
-        "scripts/check-blend-wgsl.mjs",
         "bench/build-report.ts",
         "bench/compare-bench.ts",
         "benchmarks/pen-bench.ts"

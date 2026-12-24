@@ -43,7 +43,11 @@ The residency LRU stamps recency from the per-frame working set
 cross-fades a newly admitted brick in over the coarse floor across
 `chunkFadeMs` (120 ms). The pump uploads under an 8 ms per-frame budget capped
 at 24 chunks, and peeks 16 chunks ahead (`CHUNK_PREFETCH_WINDOW`) to start
-their source fetches in parallel with the serial upload.
+their source fetches in parallel with the serial upload. The budget leaves out GPU
+time: on WebGPU each pump then waits once for the GPU, so cached bricks cannot queue up.
+A new streamed volume's first brick comes through the pump too: the scene does not
+wait for it. A failed brick is tried again after a second (`CHUNK_RETRY_MS`),
+while the bricks behind it load.
 
 Note the coarse floor is already the volume-side answer to "do not clear the
 low resolution until the high resolution is ready". Nothing ever renders a
@@ -257,9 +261,10 @@ One win fell out of where the tier lives. It is owned by the renderer's cache
 entry rather than the uploader, because it holds SOURCE bytes and only the
 orient output depends on the colormap and window. A colormap or window change
 rebuilds the uploader and re-streams every chunk; that re-stream is now uploads
-rather than fetches. A multi-LOD plan swap re-keys the tier with the same
-`matchChunksByContent` map the residency manager uses, so a refocus back to a
-level finds its bricks.
+rather than fetches, for the bricks the budget still holds. The tier is keyed by
+source region, not by chunk index, so it outlives a multi-LOD plan swap: the
+bricks a refocus drops stay until the budget evicts them, and panning back finds
+them.
 
 The HUD gains a `decoded tier` row next to `byte cache`, and
 `chunkStreamStats().decoded` carries the counters.

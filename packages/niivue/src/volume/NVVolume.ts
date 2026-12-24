@@ -1,3 +1,4 @@
+import type { ColorTable } from '@/cmap/colorTable'
 import { ByteStream } from '@/codecs/NVByteStream'
 import { log } from '@/logger'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
@@ -39,6 +40,8 @@ export { writeVolume }
 type VolumeReadResult = {
   hdr: NIFTI1 | NIFTI2
   img: ArrayBuffer | TypedVoxelArray
+  /** The label colour table the file carries. */
+  labelTable?: ColorTable
 }
 
 type VolumeReader = {
@@ -120,7 +123,8 @@ async function readFrames(
   bytes: ByteStream,
   hdr: NIFTI1 | NIFTI2,
   limit: number,
-): Promise<ArrayBuffer> {
+  keepTail = 0,
+): Promise<{ img: ArrayBuffer; tail?: Uint8Array }> {
   const dim = (i: number): number => (hdr.dims[i] > 1 ? hdr.dims[i] : 1)
   const frameBytes = (dim(1) * dim(2) * dim(3) * hdr.numBitsPerVoxel) / 8
   const nTotal = dim(4) * dim(5) * dim(6)
@@ -148,12 +152,15 @@ async function readFrames(
   const img = await bytes.read(length)
   // Short: the whole-file reader reports a truncated file.
   if (img.length < length) throw new Error('stream ended before the frames')
-  // A complete gzip load reads to the trailer so the CRC is checked.
-  if (bytes.gzip && nFrames === nTotal)
-    while ((await bytes.read(1 << 16)).length) {}
+  let tail: Uint8Array | undefined
+  if (nFrames === nTotal) {
+    if (keepTail > 0) tail = await bytes.read(keepTail)
+    // A complete gzip load reads to the trailer so the CRC is checked.
+    if (bytes.gzip) while ((await bytes.read(1 << 16)).length) {}
+  }
   log.debug(`streamed ${nFrames}/${nTotal} frames (${img.length} bytes)`)
   swapToNativeEndian(hdr, img.buffer as ArrayBuffer)
-  return img.buffer as ArrayBuffer
+  return { img: img.buffer as ArrayBuffer, tail }
 }
 
 const mghHeader = async (bytes: ByteStream, name: string) =>
@@ -201,7 +208,16 @@ async function streamVolume(
     bytes = await ByteStream.open(data)
     const hdr = await headerOf(bytes, name, url)
     if (!hdr) return null
-    return { hdr, img: await readFrames(bytes, hdr, limit) }
+    const isMgh = headerOf === mghHeader
+    const { img, tail } = await readFrames(
+      bytes,
+      hdr,
+      limit,
+      isMgh ? mgh.MAX_TAIL_BYTES : 0,
+    )
+    return isMgh
+      ? { hdr, img, labelTable: mgh.settleLabels(hdr, img, tail) }
+      : { hdr, img }
   } catch (e) {
     log.debug(`streamed load failed; reading the whole file`, e)
     return null
@@ -222,7 +238,7 @@ export async function loadVolume(
    * paths agree; deriving it from `url` in only one of them is how they drift.
    */
   name?: string,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+): Promise<VolumeReadResult> {
   const { ext, source } = volumeFormat(url, name)
   const readerName = source === url && name ? name : NVLoader.getName(source)
   const streamed = await streamVolume(
@@ -408,6 +424,7 @@ export function nii2volume(
   img: ArrayBuffer | TypedVoxelArray,
   name = '',
   limitFrames4D = Infinity,
+  labelTable?: ColorTable,
 ): NVImage {
   // Convert float32 RGB vector volumes (intent_code 2003, dim4=3) to RGBA8
   if (
@@ -515,6 +532,7 @@ export function nii2volume(
     nFrame4D: nFrame4D,
     nTotalFrame4D: nTotalFrame4D,
     isLegendVisible: true,
+    ...(labelTable && { _labelTable: labelTable }),
   }
   const v1 = (hdr as unknown as { v1?: Float32Array }).v1
   if (v1) {

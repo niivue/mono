@@ -112,6 +112,9 @@ function chunksOverlap(a: VolumeChunkDesc, b: VolumeChunkDesc): boolean {
   return true
 }
 
+/** A failed brick is not read again for this long. */
+export const CHUNK_RETRY_MS = 1000
+
 export class ChunkResidencyManager<TChunk> {
   /** Total chunks in the volume's plan, resident or not. */
   private _chunkCount: number
@@ -126,6 +129,8 @@ export class ChunkResidencyManager<TChunk> {
    */
   private readonly _uploadQueue = new Map<number, number>()
   private readonly _inFlightUploads = new Set<number>()
+  /** Queued chunks whose upload failed, and when each may be tried again. */
+  private readonly _retryAt = new Map<number, number>()
   private _residentBytes = 0
   private _retiring: RetiringChunk<TChunk>[] = []
   private _retiringBytes = 0
@@ -209,6 +214,7 @@ export class ChunkResidencyManager<TChunk> {
     for (const [k, v] of next) this._resident.set(k, v)
     this._uploadQueue.clear()
     this._inFlightUploads.clear()
+    this._retryAt.clear()
     this._chunkCount = newChunkCount
     // Invalidate any in-flight upload captured against the old plan: a result
     // returned after this point would `admit` at a re-keyed (or out-of-range)
@@ -363,6 +369,7 @@ export class ChunkResidencyManager<TChunk> {
     })
     this._residentBytes += bytes
     this._inFlightUploads.delete(chunkIndex)
+    this._retryAt.delete(chunkIndex)
     this._removeQueuedUpload(chunkIndex)
     if (this._covered.has(chunkIndex)) this._sweepRetiring()
     this._evictToFit(chunkIndex)
@@ -459,12 +466,26 @@ export class ChunkResidencyManager<TChunk> {
     }
     this._uploadQueue.set(chunkIndex, this._frame)
     // Newly queued — start its source fetch in parallel ahead of the pump.
+    if (!this._isRetryDue(chunkIndex)) return
     this._hooks.prefetch?.(chunkIndex)
   }
 
   /** Number of chunks queued for upload but not yet resident. */
   get pendingUploadCount(): number {
     return this._uploadQueue.size
+  }
+
+  /** Number of queued chunks waiting out a failure. */
+  get retryingUploadCount(): number {
+    let n = 0
+    for (const i of this._retryAt.keys())
+      if (this._uploadQueue.has(i) && !this._isRetryDue(i)) n++
+    return n
+  }
+
+  private _isRetryDue(chunkIndex: number): boolean {
+    const at = this._retryAt.get(chunkIndex)
+    return at === undefined || performance.now() >= at
   }
 
   /**
@@ -531,7 +552,8 @@ export class ChunkResidencyManager<TChunk> {
    *     outright rather than uploaded late.
    *
    * Resident and in-flight entries are pruned on the way past, so the queue
-   * cannot accumulate indices that will never be taken.
+   * cannot accumulate indices that will never be taken. A failed chunk keeps
+   * its place but is passed over until its retry is due.
    */
   private _drainOrder(max: number): number[] {
     const limit = Math.max(0, max)
@@ -550,6 +572,7 @@ export class ChunkResidencyManager<TChunk> {
         this._dropQueued(chunkIndex)
         continue
       }
+      if (!this._isRetryDue(chunkIndex)) continue
       if (frame === this._frame) current.push(chunkIndex)
       else older.push(chunkIndex)
     }
@@ -571,10 +594,14 @@ export class ChunkResidencyManager<TChunk> {
 
   /**
    * Clear an in-flight upload after the backend fails to upload the chunk.
-   * A later working-set request may enqueue the chunk again.
+   * A later working-set request may enqueue the chunk again. With `retryMs` it
+   * is queued at once, still pending, but not tried for that long.
    */
-  failUpload(chunkIndex: number): void {
+  failUpload(chunkIndex: number, retryMs = 0): void {
     this._inFlightUploads.delete(chunkIndex)
+    if (retryMs <= 0) return
+    this._retryAt.set(chunkIndex, performance.now() + retryMs)
+    this._uploadQueue.set(chunkIndex, this._frame)
   }
 
   /**
@@ -637,6 +664,7 @@ export class ChunkResidencyManager<TChunk> {
     this._residentBytes = 0
     this._uploadQueue.clear()
     this._inFlightUploads.clear()
+    this._retryAt.clear()
   }
 
   private _removeQueuedUpload(chunkIndex: number): void {

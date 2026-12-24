@@ -1,0 +1,55 @@
+## 1.0.0-rc.7 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+
+## 1.0.0-rc.6 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+
+## 1.0.0-rc.5 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+
+## 1.0.0-rc.4 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+
+## 1.0.0-rc.3 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+
+## 1.0.0-rc.2 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+
+## 1.0.0-rc.1 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Fixes
+
+- **nv-ext-microscopy:** cap ND2 zlib inflate at the frame size and 64 MiB for metadata ([89e4bfdcb](https://github.com/niivue/mono/commit/89e4bfdcb))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc

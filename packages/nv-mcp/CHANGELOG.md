@@ -1,3 +1,94 @@
+## 1.0.0-rc.327 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+
+## 1.0.0-rc.326 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+
+## 1.0.0-rc.325 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+
+## 1.0.0-rc.324 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+
+## 1.0.0-rc.323 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+
+## 1.0.0-rc.322 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+
+## 1.0.0-rc.321 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+- Updated uikit to 1.0.0-rc.260
+
+## 1.0.0-rc.320 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.318
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.319 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.317
+
+## 1.0.0-rc.318 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.317 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
 ## 1.0.0-rc.314 (2026-12-21)
 
 ### Features

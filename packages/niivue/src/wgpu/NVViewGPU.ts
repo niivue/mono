@@ -1103,15 +1103,13 @@ export default class NVView extends NVViewBase<
 
   protected override _afterVolumeBindings(device: GPUDevice): void {
     this.volumeRenderer.updateBindGroup(device)
-    if (this.volumeRenderer.volumeTexture) {
-      this.sliceRenderer.updateBindGroup(
-        device,
-        this.volumeRenderer.volumeTexture,
-        this.volumeRenderer.overlayTexture,
-        this.volumeRenderer.paqdTexture,
-        this.volumeRenderer.paqdLutTexture,
-      )
-    }
+    this.sliceRenderer.updateBindGroup(
+      device,
+      this.volumeRenderer.volumeTexture,
+      this.volumeRenderer.sliceOverlayTexture,
+      this.volumeRenderer.paqdTexture,
+      this.volumeRenderer.paqdLutTexture,
+    )
   }
 
   protected override _afterDrawingChange(
@@ -1120,16 +1118,7 @@ export default class NVView extends NVViewBase<
   ): void {
     if (!needsRebind) return
     this.sliceRenderer.invalidateDrawingBindGroups()
-    if (this.volumeRenderer.volumeTexture) {
-      this.sliceRenderer.updateBindGroup(
-        device,
-        this.volumeRenderer.volumeTexture,
-        this.volumeRenderer.overlayTexture,
-        this.volumeRenderer.paqdTexture,
-        this.volumeRenderer.paqdLutTexture,
-      )
-    }
-    this.volumeRenderer.updateBindGroup(device)
+    this._afterVolumeBindings(device)
   }
 
   protected _destroyDrawing(): void {
@@ -1670,6 +1659,7 @@ export default class NVView extends NVViewBase<
     this._destroyed = true
     this._sceneCapture.destroy()
     this.onChunkStream = null
+    this.onStackBlendMissing = null
     for (const vol of this.model.getVolumes()) {
       if (vol.gpu) delete vol.gpu
     }

@@ -64,7 +64,10 @@ test('noSpatialTransformOtherDims_refused', async () => {
   expect(nv.drawingVolume).toBeNull()
 })
 
-test('closeWhileFileIsRead_pendingLoadInstallsNothing', async () => {
+test.each([
+  'closeDrawing',
+  'destroy',
+] as const)('%sWhileFileIsRead_pendingLoadInstallsNothing', async (end) => {
   const nv = await viewer()
   let release = () => {}
   const gate = new Promise<void>((r) => {
@@ -78,7 +81,7 @@ test('closeWhileFileIsRead_pendingLoadInstallsNothing', async () => {
     firstVoxel(),
   )
   const pending = nv.loadDrawing(slowFile(bytes, gate))
-  nv.closeDrawing() // the pane moved on
+  nv[end]() // the pane moved on
   release()
   expect(await pending).toBe(false)
   expect(nv.drawingVolume).toBeNull()

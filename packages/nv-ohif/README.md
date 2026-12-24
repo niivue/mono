@@ -518,8 +518,10 @@ tmtv).
 - **Undo.** NiiVue annotation and segmentation edits join OHIF's undo history,
   so OHIF's buttons and hotkeys undo both viewers in one order.
 - **Reference lines and sync.** Other panes show where the active pane's
-  slice cuts them. Camera and VOI sync groups share the crosshair; a VOI group
-  carries the window, a camera group 2D pan and zoom.
+  slice cuts them. Camera and VOI sync groups share the crosshair, also between
+  panes linked only through others (tmtv's CT axial and PT sagittal); a VOI
+  group carries the window, a camera group 2D pan and zoom. When linked panes
+  load, the first in layout order centres the crosshair, whichever finishes first.
 - **Hanging options.** Per display set colormap, voi, voiInverted and
   blendMode (MIP), per viewport background.
 - **Magnify.** `Magnify` (while the button is held) and `AdvancedMagnify`

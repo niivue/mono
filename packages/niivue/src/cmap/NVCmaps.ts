@@ -1,6 +1,7 @@
 import { log } from '@/logger'
 import { DRAW_DEFAULTS } from '@/NVConstants'
 import type { ColorMap, LUT } from '@/NVTypes'
+import { type ColorTable, MAX_LABEL_IDS } from './colorTable'
 import { lutModules } from './luts/_registry'
 
 export function makeLut(
@@ -100,15 +101,16 @@ export function makeLabelLut(
   }
   if (cm.labels) {
     const nL = cm.labels.length
-    if (nL === nLabelsDense) {
-      // Copy to decouple the returned LUT from the caller's array; callers
-      // that mutate their input should not mutate the cached LUT.
-      cmap.labels = cm.labels.slice()
-    } else if (nL === nLabels) {
+    // One name per entry goes by ID: entries can come in any order.
+    if (nL === nLabels) {
       cmap.labels = Array(nLabelsDense).fill('?')
       for (let i = 0; i < nLabels; i++) {
         cmap.labels[idxs[i] - mnIdx] = cm.labels[i]
       }
+    } else if (nL === nLabelsDense) {
+      // Copy to decouple the returned LUT from the caller's array; callers
+      // that mutate their input should not mutate the cached LUT.
+      cmap.labels = cm.labels.slice()
     }
   }
   return cmap
@@ -212,6 +214,17 @@ type HiddenLabelSource = {
 /** Alpha scale of labels outside a non-empty `selectedLabels`. */
 const UNSELECTED_ALPHA = 0.25
 
+/**
+ * Alpha (0..255) of label IDs outside a volume's or layer's table: the
+ * generated palette still colours them ({@link idColor}). 0 for a fixed table.
+ */
+export function offTableAlpha(
+  vol: HiddenLabelSource & { colormap?: string },
+): number {
+  if (!vol.colormapLabel || !isGeneratedLabelColormap(vol.colormap)) return 0
+  return vol.selectedLabels?.length ? Math.round(255 * UNSELECTED_ALPHA) : 255
+}
+
 const _shownLabelLuts = new WeakMap<
   HiddenLabelSource,
   { source: LUT; key: string; shown: LUT }
@@ -300,10 +313,13 @@ function applyWindow(
 /**
  * Colour for a label ID in the generated `Random` palette: a 32-bit integer
  * hash, so the same ID gets the same colour in every volume and session.
- * Channels stay in 64..255 so no label reads as background black.
+ * Channels stay in 64..255 so no label reads as background black. The orient
+ * shaders repeat it.
  */
-function idColor(id: number): [number, number, number] {
-  let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b)
+export function idColor(id: number): [number, number, number] {
+  // The shaders hold IDs as floats: UINT32_MAX rounds past 32 bits.
+  const bounded = Math.max(-2147483648, Math.min(id, 4294967040))
+  let h = Math.imul(bounded ^ 0x9e3779b9, 0x85ebca6b)
   h ^= h >>> 13
   h = Math.imul(h, 0xc2b2ae35)
   h ^= h >>> 16
@@ -313,10 +329,6 @@ function idColor(id: number): [number, number, number] {
     64 + (((h >>> 16) & 0xff) % 192),
   ]
 }
-
-// ponytail: caps the generated palette at what one LUT texture holds on the
-// default WebGPU limit (256 wide x 8192 rows); wider ID ranges clamp.
-const MAX_GENERATED_LABELS = 256 * 8192
 
 /** The generated palette over IDs lo..hi; ID 0 is transparent. */
 function randomLabels(lo: number, hi: number): LutDef {
@@ -366,14 +378,14 @@ export function labelLutFor(
     const finite = (v: number) => (Number.isFinite(v) ? v : 0)
     let lo = Math.floor(Math.min(finite(range[0]), 0))
     let hi = Math.ceil(Math.max(finite(range[1]), 255))
-    if (hi - lo + 1 > MAX_GENERATED_LABELS) {
+    if (hi - lo + 1 > MAX_LABEL_IDS) {
       log.warn(
-        `Random: label range ${lo}..${hi} exceeds ${MAX_GENERATED_LABELS} IDs; IDs outside the kept span share its end colours.`,
+        `Random: label range ${lo}..${hi} exceeds ${MAX_LABEL_IDS} IDs; IDs outside the kept span cannot be hidden or selected one by one.`,
       )
       // Drop the far negative IDs first (often a fill value), then the high
       // ones, so 0..255 always keeps its colours.
-      lo = Math.max(lo, hi - MAX_GENERATED_LABELS + 1)
-      if (lo > 0) [lo, hi] = [0, MAX_GENERATED_LABELS - 1]
+      lo = Math.max(lo, hi - MAX_LABEL_IDS + 1)
+      if (lo > 0) [lo, hi] = [0, MAX_LABEL_IDS - 1]
     }
     return makeLabelLut(randomLabels(lo, hi) as unknown as ColorMap)
   }
@@ -404,6 +416,44 @@ export function finiteLabelRange(
   return m < 0 ? [hi * m + b, lo * m + b] : [lo * m + b, hi * m + b]
 }
 
+const _fileLuts = new WeakMap<ColorTable, LUT>()
+
+/** The label LUT of a table a volume file carries; the same object every time. */
+export function fileLabelLut(table: ColorTable): LUT {
+  let lut = _fileLuts.get(table)
+  if (!lut) {
+    const { I, R, G, B, T, labels } = table
+    // samseg writes 255 (invisible) for most structures, so a full transparency
+    // means none was set. Background never covers the volume below.
+    const A = T.map((t, k) => (I[k] === 0 ? 0 : t === 255 ? 255 : 255 - t))
+    lut = makeLabelLut({ I, R, G, B, A, labels })
+    _fileLuts.set(table, lut)
+  }
+  return lut
+}
+
+/** Whether every calibrated value of `img` is one of `ids`. */
+export function hasEveryId(
+  ids: readonly number[],
+  img: ArrayLike<number>,
+  slope: number,
+  inter: number,
+): boolean {
+  const listed = new Uint8Array(Math.max(0, idSpan(ids)[1]) + 1)
+  for (const id of ids) listed[id] = 1
+  const m = slope || 1
+  const b = inter || 0
+  // A fraction, a negative or an ID past the end reads undefined.
+  if (m === 1 && b === 0) {
+    for (let i = 0; i < img.length; i++) if (!listed[img[i]]) return false
+  } else {
+    // Rounded as the legend does: a float32 slope is rarely exact.
+    for (let i = 0; i < img.length; i++)
+      if (!listed[Math.round(img[i] * m + b)]) return false
+  }
+  return true
+}
+
 /**
  * The generated palette's `lut` widened to cover `range` (it never shrinks),
  * or null when it already covers it or `name` is not the generated palette:
@@ -418,7 +468,7 @@ export function grownLabelLut(
   const min = lut.min ?? 0
   const max = lut.max ?? 0
   // A capped palette already spans as many IDs as it can.
-  if (max - min + 1 >= MAX_GENERATED_LABELS) return null
+  if (max - min + 1 >= MAX_LABEL_IDS) return null
   const [lo, hi] = range
   if (!(lo < min || hi > max)) return null
   return labelLutFor(name, [Math.min(lo, min), Math.max(hi, max)])
@@ -559,9 +609,9 @@ export function colormapEntry(
       throw new Error(`addColormap('${name}'): label IDs in I must be integers`)
     const [lo, hi] = idSpan(I)
     // Negated so an all-NaN `I` (lo > hi) is rejected too.
-    if (!(hi - lo + 1 <= MAX_GENERATED_LABELS && hi >= lo))
+    if (!(hi - lo + 1 <= MAX_LABEL_IDS && hi >= lo))
       throw new Error(
-        `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_GENERATED_LABELS}`,
+        `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_LABEL_IDS}`,
       )
   }
   const entry: LutDef = { R, G, B, A, I }

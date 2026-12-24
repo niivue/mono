@@ -2497,15 +2497,8 @@ async function runReload(token, options) {
     // The scene extents are only known now, and each source has its own scale, so
     // re-derive the crosshair size for the volume that just landed.
     applyCrosshair()
-    // loadChunkedVolume already installed the floor, but it ran while the
-    // outgoing volume was still the base (this reload is additive); re-apply now
-    // that the scene holds only the new one. The built floor is cached, so this
-    // costs no extra fetch. The synthetic path has no pyramid, so it clears.
-    if (activeSource.kind === 'omezarr' && activeCv) {
-      await activeCv.applyCoarseFloor()
-    } else {
-      await nv.setBaseCoarseFloor(null)
-    }
+    // The synthetic path has no pyramid: free the outgoing volume's floor.
+    if (activeSource.kind !== 'omezarr') await nv.setBaseCoarseFloor(null)
   } catch (err) {
     if (token !== reloadToken) return
     showFallback(els.fallback, err instanceof Error ? err.message : String(err))

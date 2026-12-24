@@ -202,3 +202,62 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     })
   }
 }
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`label IDs past the generated palette keep their own colours (${backend})`, async ({
+    page,
+  }) => {
+    const ready = await page.evaluate(mount(backend))
+    test.skip(!ready.ok, `backend unavailable: ${ready.why}`)
+    // One column per ID; the palette's table ends at 2097151, and 0 becomes NaN.
+    const ids = [-9, 3, 2097151, 2097152, 2147483648, 4294967295, 0]
+    const want = await page.evaluate(`(async () => {
+      const nv = window.__nv
+      const { createNiftiArray } = await import('/src/volume/utils.ts')
+      const { idColor } = await import('/src/cmap/NVCmaps.ts')
+      const ids = ${JSON.stringify(ids)}
+      const n = ids.length
+      const affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+      const nii = (name, type, img) =>
+        new File([createNiftiArray([n, n, n], [1, 1, 1], affine, type, img)], name)
+      const fill = (f) => Array.from({ length: n ** 3 }, (_, i) => f(i % n))
+      for (const el of [...document.body.children]) if (el !== nv.canvas) el.remove()
+      await nv.loadVolumes([
+        { url: nii('black.nii', 2, Uint8Array.from(fill(() => 0))) },
+        {
+          url: nii('float.nii', 16, Float32Array.from(fill((x) =>
+            ids[x] ? Math.min(ids[x], 0) : NaN))),
+          colormap: 'Random',
+        },
+        {
+          url: nii('ids.nii', 768, Uint32Array.from(fill((x) => Math.max(ids[x], 0)))),
+          colormap: 'Random',
+          // The end of the table: no other ID may vanish with it.
+          hiddenLabels: [2097151],
+        },
+      ])
+      await window.__frame()
+      return ids.map((id) => id === 2097151 || id === 0
+        ? [0, 0, 0]
+        : idColor(id))
+    })()`)
+    const png = await page.screenshot({
+      clip: { x: 0, y: 0, width: SIZE, height: SIZE },
+    })
+    const shown = await page.evaluate(
+      async ([b64, n]) => {
+        const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
+        const bmp = await createImageBitmap(blob)
+        const c = new OffscreenCanvas(bmp.width, bmp.height)
+        const ctx = c.getContext('2d') as OffscreenCanvasRenderingContext2D
+        ctx.drawImage(bmp, 0, 0)
+        return Array.from({ length: n }, (_, i) => {
+          const x = Math.floor(((i + 0.5) * bmp.width) / n)
+          return [...ctx.getImageData(x, bmp.height / 2, 1, 1).data.slice(0, 3)]
+        })
+      },
+      [png.toString('base64'), ids.length] as const,
+    )
+    expect(shown).toEqual(want)
+  })
+}

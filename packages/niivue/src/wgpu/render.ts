@@ -548,8 +548,17 @@ export class VolumeRenderer extends VolumeRendererBase<
     alpha: number,
     color: number,
     weights?: number[],
+    colorWeights?: number[],
   ): Promise<GPUTexture> {
-    return blendOverlaysGPU(device, textures, dims, alpha, color, weights)
+    return blendOverlaysGPU(
+      device,
+      textures,
+      dims,
+      alpha,
+      color,
+      weights,
+      colorWeights,
+    )
   }
 
   protected _createModTex(
@@ -623,7 +632,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     device: GPUDevice,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): Promise<ChunkUploaderGPU> {
     return createChunkUploaderGPU(
@@ -634,6 +643,10 @@ export class VolumeRenderer extends VolumeRendererBase<
       decoded,
       modulation,
     )
+  }
+
+  protected override async _uploadsDone(): Promise<void> {
+    await this._device?.queue.onSubmittedWorkDone()
   }
 
   protected _resetChunkBindings(entry: ChunkedTexEntry): void {
@@ -720,14 +733,18 @@ export class VolumeRenderer extends VolumeRendererBase<
    * (isBackgroundMasking), leaving cached orient/RGBA textures intact.
    */
   async maskOverlayByBackground(device: GPUDevice): Promise<void> {
-    if (!this.overlayTexture || !this.volumeTexture) return
-    const masked = await orient.maskOverlayByBackground(
-      device,
-      this.volumeTexture,
-      this.overlayTexture,
-    )
+    if (!this.volumeTexture) return
+    const background = this.volumeTexture
+    const mask = orient.maskOverlayByBackground
+    const masked =
+      this.overlayTexture &&
+      (await mask(device, background, this.overlayTexture))
+    const linear =
+      this._linearOverlayTexture &&
+      (await mask(device, background, this._linearOverlayTexture, true))
     this._deleteNonCachedOverlayTexture(device)
     this.overlayTexture = masked
+    this._linearOverlayTexture = linear
   }
 
   updateBindGroup(device: GPUDevice): void {

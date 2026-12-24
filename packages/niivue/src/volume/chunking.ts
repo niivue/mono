@@ -589,8 +589,7 @@ export function matchChunksByContent(
  * them. An unlit plan budgets 4 B/voxel, a lit brick still holds its 8 B
  * gradient, and nothing re-streams it in that direction. Lit bricks that fit
  * (an unchanged plan, say) stay, so the swap does not re-stream them for
- * nothing. Returns a new map; `oldToNew` stays whole for the decoded tier,
- * whose source bytes are valid either way.
+ * nothing. Returns a new map.
  */
 export function chunksToKeepResident(
   oldToNew: ReadonlyMap<number, number>,

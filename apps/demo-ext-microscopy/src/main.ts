@@ -4,7 +4,6 @@ import NiiVue, {
   type AnnotationTool,
   CHANNEL_COLORMAPS,
   CHANNEL_GRAY_COLORMAP,
-  DRAG_MODE,
   type NVSlideAttribution,
   SHOW_RENDER,
   SLICE_TYPE,
@@ -44,7 +43,6 @@ const nv = new NiiVue({
   isOrientCubeVisible: false,
   crosshairWidth: 0.5,
   showRender: SHOW_RENDER.ALWAYS,
-  secondaryDragMode: DRAG_MODE.pan,
   isYoked3DTo2DZoom: true,
   // Every channel counts alike, on black, as fluorescence viewers show them.
   volumeIsChannelStack: true,
@@ -107,11 +105,14 @@ async function download(url: string, signal: AbortSignal): Promise<Blob> {
   const parts: Uint8Array<ArrayBuffer>[] = []
   let done = 0
   const reader = response.body.getReader()
+  let next = 0 // a screen reader speaks each status text
   for (;;) {
     const { value } = await reader.read()
     if (!value) return new Blob(parts)
     parts.push(value)
     done += value.length
+    if (performance.now() < next) continue
+    next = performance.now() + 500
     say(
       `Downloading ${formatBytes(done)}${total ? ` of ${formatBytes(total)}` : ''}`,
     )
@@ -123,8 +124,15 @@ async function show(file: Opened, index: number, signal: AbortSignal) {
   const image = file.images[index]
   const volumes = await loadMicroscopyVolumes(file.images, { image: index })
   signal.throwIfAborted()
+  for (const c of file.hidden) volumes[c].visible = false
+  // From here the old image is going: nothing to cancel or play.
   stopPlaying()
-  await nv.loadVolumes(volumes)
+  cancel.hidden = el('time').inert = true
+  try {
+    await nv.loadVolumes(volumes)
+  } finally {
+    el('time').inert = false
+  }
 
   const isNewFile = shown !== file
   shown = file
@@ -154,7 +162,7 @@ async function show(file: Opened, index: number, signal: AbortSignal) {
   el('time').hidden = image.timepoints === 1
   timepoint.max = String(image.timepoints - 1)
   showTimeText(0)
-  listChannels(image, file.hidden)
+  listChannels(image)
 
   const count = (n: number, what: string) => (n > 1 ? `, ${n} ${what}` : '')
   const spacing = image.spacingUm
@@ -165,37 +173,35 @@ async function show(file: Opened, index: number, signal: AbortSignal) {
     `${file.name}: ${image.dims.filter((n) => n > 1).join(' x ')}` +
     count(image.channels.length, 'channels') +
     count(image.timepoints, 'time points') +
-    (spacing ? `, ${spacing} µm` : ', not calibrated')
+    (spacing ? `, ${spacing} µm` : ', not calibrated') +
+    // NiiVue tiles an image larger than a texture, and then only one volume.
+    (nv.volumes.length > 1 && nv.volumes[0].chunkPlan
+      ? '. Too large to show more than the first channel'
+      : '')
   )
 }
 
 // --- Channels: volume order is channel order.
-function listChannels(image: MicroscopyImage, hidden: number[]) {
+function listChannels(image: MicroscopyImage) {
   channelList.replaceChildren(
-    ...image.channels.map(({ name }, c) => {
+    ...image.channels.map(({ name, datatypeCode }, c) => {
       const volume = nv.volumes[c]
       const row = document.createElement('div')
       const label = document.createElement('label')
       const box = document.createElement('input')
       box.type = 'checkbox'
-      box.checked = volume.visible !== false && !hidden.includes(c)
+      box.checked = volume.visible !== false
       box.onchange = () => nv.setVolume(c, { visible: box.checked })
       const swatch = document.createElement('span')
-      swatch.className = 'swatch'
+      swatch.className = 'nv-swatch'
       label.append(box, swatch, name || `Channel ${c + 1}`)
       row.append(label)
-      const rgb = CHANNEL_RGB.get(volume.colormap ?? '')
-      // A color image has no window.
-      if (image.channels[c].datatypeCode === 128 || !rgb) {
-        if (!box.checked) box.onchange?.(new Event('change'))
-        return row
-      }
-      swatch.style.background = `rgb(${rgb.join(',')})`
+      if (datatypeCode === 128) return row // a color image has no window
+      swatch.style.background = `rgb(${CHANNEL_RGB.get(volume.colormap ?? '')})`
       const ends = ['minimum', 'maximum'].map((end) => {
         const input = document.createElement('input')
         input.type = 'number'
-        input.title = `Window ${end}`
-        input.setAttribute('aria-label', `${name} window ${end}`)
+        input.title = `${name || `Channel ${c + 1}`} window ${end}`
         return input
       })
       // Only the edited end: the other box shows a rounded value.
@@ -208,17 +214,17 @@ function listChannels(image: MicroscopyImage, hidden: number[]) {
             : { calMin, calMax: high }
         if (window.calMax > window.calMin) nv.setVolume(c, window)
       }
-      for (const input of ends) input.oninput = edit
+      for (const input of ends) {
+        input.oninput = edit
+        // Back to the window in use, if what was typed is not one.
+        input.onblur = () => {
+          if (nv.volumes[c]) showWindow(row, nv.volumes[c])
+        }
+      }
       const span = document.createElement('span')
       span.append(...ends)
       row.append(span)
-      // Mostly background: the full range would leave the signal near black.
-      nv.setVolume(c, {
-        visible: box.checked,
-        calMin: volume.robustMin ?? volume.globalMin,
-        calMax: volume.robustMax ?? volume.globalMax,
-      })
-      showWindow(row, nv.volumes[c])
+      showWindow(row, volume)
       return row
     }),
   )
@@ -246,6 +252,10 @@ const showTimeText = (t: number) => {
   timepoint.value = String(t)
   el('timeText').textContent = `${t + 1} / ${Number(timepoint.max) + 1}`
 }
+// Also when a frame arrives after Pause.
+nv.addEventListener('frameChange', ({ detail: { volume, frame } }) => {
+  if (volume === nv.volumes[0]) showTimeText(frame)
+})
 async function showTime(t: number) {
   const id = nv.volumes[0]?.id
   if (!id) return
@@ -271,7 +281,6 @@ play.onclick = async () => {
     const t = (Number(timepoint.value) + 1) % (Number(timepoint.max) + 1)
     await showTime(t)
     if (mine !== playing) return
-    showTimeText(t)
     await new Promise((resolve) =>
       setTimeout(resolve, FRAME_MS - (performance.now() - started)),
     )
@@ -352,12 +361,14 @@ picker.onchange = () => {
   picker.value = ''
 }
 const main = document.querySelector('main') as HTMLElement
-main.addEventListener('dragover', (e) => {
+document.addEventListener('dragover', (e) => {
   e.preventDefault()
   main.classList.add('drop')
 })
-main.addEventListener('dragleave', () => main.classList.remove('drop'))
-main.addEventListener('drop', (e) => {
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) main.classList.remove('drop') // left the window
+})
+document.addEventListener('drop', (e) => {
   e.preventDefault()
   main.classList.remove('drop')
   const file = e.dataTransfer?.files[0]
@@ -393,25 +404,24 @@ function startLens() {
     detach()
     unregister()
     lens.destroy()
-    nv.drawScene()
   }
 }
 tool.onchange = applyTool
 applyTool()
 // Context recovery replaces the canvas the lens listens on.
 nv.addEventListener('viewDestroyed', () => endLens && leaveLens())
-function clearMeasures() {
+el('clear').onclick = () => {
   nv.cancelAnnotationInProgress()
   nv.removeAnnotations(
     nv.annotations.map((a) => a.id),
     true,
   )
 }
-el('clear').onclick = clearMeasures
 el('undo').onclick = () => nv.annotationUndo()
 function fit() {
   nv.pan2Dxyzmm = [0, 0, 0, 1]
   nv.scaleMultiplier = 1
+  nv.renderPan = [0, 0]
 }
 el('fit').onclick = fit
 

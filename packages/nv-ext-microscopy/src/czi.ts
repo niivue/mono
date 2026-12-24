@@ -305,6 +305,20 @@ export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {
   const scenes = [...new Set(entries.map(sceneOf))]
     .filter((scene) => scene !== undefined)
     .sort((a, b) => a - b)
+  // ZEN may save each tile of a mosaic as a file of its own, still part 0.
+  const [image] = nodesAt(
+    metadata,
+    ...['ImageDocument', 'Metadata', 'Information', 'Image'],
+  )
+  const tiles = new Set(entries.flatMap(({ dims: { M } }) => M?.start ?? []))
+  if (
+    scenes.length < 2 &&
+    tiles.size &&
+    Number(textAt(image, 'SizeM')) > tiles.size
+  )
+    throw new Error(
+      `CZI: the file holds ${tiles.size} of ${textAt(image, 'SizeM')} mosaic tiles, not supported`,
+    )
   const named = nodesNamed(metadata, 'Scene')
   return openEach(scenes.length ? scenes : [undefined], (scene) => [
     openScene(

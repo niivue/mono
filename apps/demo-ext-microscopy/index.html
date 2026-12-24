@@ -26,7 +26,6 @@
       #channels { position: absolute; bottom: 2.5rem; right: 0.75rem; max-width: calc(100% - 1.5rem); max-height: calc(100% - 3.25rem); box-sizing: border-box; overflow: auto; padding: 0.25rem 0.5rem; background: rgba(5, 8, 8, 0.85); color: #e6ecea; border-radius: 6px; font-size: 0.8rem; }
       #channelList label { display: flex; align-items: center; gap: 0.35rem; }
       #channelList > div { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; white-space: nowrap; }
-      #channelList .swatch { width: 0.7rem; height: 0.7rem; border-radius: 2px; }
       #channelList input[type='number'] { width: 5rem; }
       /* Fixed height and truncated lines, so hover text never resizes the view. */
       footer { flex: none; box-sizing: border-box; height: 30px; display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 12px; }
@@ -55,7 +54,7 @@
           <option value="3">Pan</option>
           <option value="6">Zoom box</option>
           <option value="11">Slice</option>
-          <option value="9" title="On the first visible channel">Window/level</option>
+          <option value="9" title="On the first channel">Window/level</option>
           <option value="magnify" title="A lens follows the pointer; a click ends it">Magnifier</option>
         </optgroup>
         <optgroup label="Measure">
@@ -73,7 +72,7 @@
       <span id="time" hidden>
         <button id="play" type="button">Play</button>
         <input id="timepoint" type="range" min="0" value="0" aria-label="Time point" autocomplete="off" />
-        <output id="timeText" for="timepoint"></output>
+        <output id="timeText" for="timepoint" aria-live="off"></output>
       </span>
       <button id="cancel" type="button" hidden>Cancel</button>
       <details id="viewMenu">

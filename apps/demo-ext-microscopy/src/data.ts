@@ -27,38 +27,38 @@ const RHODE = {
 export const DATASETS: Dataset[] = [
   {
     id: 'dividing-cells',
-    label: 'Zeiss CZI: dividing cells, 3 channels (30 MB)',
+    label: 'CZI: dividing cells, 3 channels (30 MB)',
     url: `${BASE}dividing-cells-airyscan.czi`,
     credit: { title: 'Dividing cells, Airyscan', ...RHODE },
   },
   {
     id: 'rat-brain',
-    label: 'Zeiss CZI: rat brain, Zstandard (11 MB)',
+    label: 'CZI: rat brain, Zstandard (11 MB)',
     url: `${BASE}rat-brain.czi`,
     credit: { title: 'Rat brain', ...RHODE },
   },
   {
     id: 'er-timelapse',
-    label: 'Zeiss CZI: endoplasmic reticulum, 500 time points (67 MB)',
+    label: 'CZI: GFP-labeled ER, 500 frames (67 MB)',
     url: `${BASE}er-timelapse.czi`,
     credit: { title: 'GFP-ER, HILO SIM time series', ...DELAWARE },
   },
   {
     id: 'pollen',
-    label: 'Leica LIF: pollen, 87 slices (46 MB)',
+    label: 'LIF: pollen, 87 slices (46 MB)',
     url: `${BASE}pollen-3d.lif`,
     credit: { title: 'Pollen', ...DELAWARE },
   },
   {
     id: 'chloroplasts',
-    label: 'Olympus OIR: chloroplasts, 4 channels (93 MB)',
+    label: 'OIR: chloroplasts, 4 channels (93 MB)',
     url: `${BASE}chloroplasts-3d.oir`,
     hidden: [3],
     credit: { title: 'Chloroplasts', ...DELAWARE },
   },
   {
     id: 'fluocells',
-    label: 'Nikon ND2: DNA, actin and microtubules (12 MB)',
+    label: 'ND2: DNA, actin and microtubules (12 MB)',
     url: `${BASE}fluocells.nd2`,
     hidden: [3],
     credit: {
@@ -70,7 +70,7 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: 'he-stain',
-    label: 'Nikon ND2: stained tissue, color camera (18 MB)',
+    label: 'ND2: stained tissue, color camera (18 MB)',
     url: `${BASE}he-stain.nd2`,
     credit: {
       title: 'H&E section',

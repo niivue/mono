@@ -1,3 +1,22 @@
+## 1.0.0-rc.332 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** open Opera Phenix, Yokogawa and ImageXpress plates ([#1039](https://github.com/niivue/mono/pull/1039), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.264
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.331 (2026-12-24)
 
 ### Features

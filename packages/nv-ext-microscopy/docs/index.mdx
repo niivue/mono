@@ -7,7 +7,9 @@ import { TabItem, Tabs } from '@astrojs/starlight/components'
 
 `@niivue/nv-ext-microscopy` opens the files microscopes save:
 
-- Nikon **ND2** (`.nd2`), versions 2.0 to 3.0
+- Nikon **ND2** (`.nd2`). Files from before 2009 also need
+  `@niivue/dcm2niix` to unpack JPEG 2000 and can be up to 2048 pixels wide
+  and high.
 - Zeiss **CZI** (`.czi`)
 - Leica **LIF** and **LOF** (`.lif`, `.lof`)
 - Olympus / Evident **OIR** (`.oir`)
@@ -109,6 +111,6 @@ it finished. A Zeiss channel is blank at the time points it skipped.
 - The tiles of a Leica tile scan are separate images. Save the merged image in
   the Leica software to see them as one.
 - Some files do not open, and the error says why: whole slides, mosaics and
-  JPEG XR compression from Zeiss, Nikon files saved with lossy compression or
-  from before 2009, Olympus lambda scans and recordings stopped early or split
+  JPEG XR compression from Zeiss, later Nikon files saved with lossy compression,
+  Olympus lambda scans and recordings stopped early or split
   over several files, and 16-bit color from any of them.

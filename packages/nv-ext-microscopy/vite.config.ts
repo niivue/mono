@@ -14,7 +14,7 @@ export default defineConfig({
       fileName: 'nv-ext-microscopy',
     },
     rolldownOptions: {
-      external: ['@niivue/niivue', 'zstddec'],
+      external: ['@niivue/dcm2niix', '@niivue/niivue', 'zstddec'],
     },
   },
 })

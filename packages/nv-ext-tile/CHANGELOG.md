@@ -1,3 +1,15 @@
+## 1.0.0-rc.245 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** read fluorescence MRXS slides, and PNG and BMP tiles ([#1035](https://github.com/niivue/mono/pull/1035))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.244 (2026-12-24)
 
 ### Features

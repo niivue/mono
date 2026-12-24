@@ -720,9 +720,10 @@ export class NVSlide extends EventTarget {
   // A failed tile waits before it is requested again (1 s, doubling to 30 s):
   // owners re-want missing tiles every frame, so a persistent failure (HTTP
   // error, bad frame) would otherwise be fetched in a tight loop.
+  // abortedAt marks another's abort (see _runLoad), not a failure.
   private readonly _failed = new Map<
     string,
-    { retryAt: number; delay: number }
+    { retryAt: number; delay: number; abortedAt?: number }
   >()
   private _isDraining = false
   private readonly _retryTimers = new Map<
@@ -2498,12 +2499,19 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      const isFirstForeign = isAbortError(err) && !this._failed.has(key)
+      const now = performance.now()
+      const prior = this._failed.get(key)
+      // Older than a failure's first backoff (1 s): not in a row with this one.
+      const isFirstForeign =
+        isAbortError(err) &&
+        (!prior ||
+          (prior.abortedAt !== undefined && now - prior.abortedAt > 1000))
       if (signal.aborted || isFirstForeign) {
         // An abort is not a failure: nothing was wrong with the tile. One that
         // is not ours (a shard index read shared with a cancelled tile) may be
         // retried at once; the next in a row backs off as a failure does.
-        if (!signal.aborted) this._failed.set(key, { retryAt: 0, delay: 500 })
+        if (!signal.aborted)
+          this._failed.set(key, { retryAt: 0, delay: 500, abortedAt: now })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)

@@ -888,6 +888,9 @@ export abstract class VolumeRendererBase<
     }
 
     if (baseVol.chunkPlan) {
+      // A streamed stack reads each chunk's own flag (ChunkStackFuse.isLinear);
+      // one left by an earlier whole-volume stack would reach the floor draw.
+      this.isOverlayLinear = false
       const stack = overlayVols[0] === baseVol
       const streamable = (v: NVImage): boolean =>
         !!v.chunkSource && this._dimsMatchBase(v, baseVol)

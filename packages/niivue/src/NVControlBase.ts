@@ -3994,12 +3994,15 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * commitDirtyVolumes for this model's volumes, then widen each edited
-   * volume's generated label LUT to the values it now holds.
+   * commitDirtyVolumes for this model's volumes, then fit each edited
+   * volume's label table to the values it now holds.
    */
   private _commitDirtyVolumes(): NVImage[] {
     const dirty = commitDirtyVolumes(this.model.getVolumes())
-    for (const vol of dirty) NVModel.growLabelRange(vol)
+    for (const vol of dirty) {
+      this._repickLabelColormap(vol)
+      NVModel.growLabelRange(vol)
+    }
     return dirty
   }
 
@@ -5317,6 +5320,7 @@ export default class NiiVue extends EventTarget {
     }
     vol._edited = true
     markVolumeDataChanged(vol)
+    this._repickLabelColormap(vol)
     NVModel.growLabelRange(vol)
     await this._updateGL('none', [vol])
   }
@@ -5660,6 +5664,16 @@ export default class NiiVue extends EventTarget {
       throw new Error(`Volume index ${volumeIndex} out of range`)
     }
     return volumes[volumeIndex]
+  }
+
+  /** {@link NVModel.repickLabelColormap}, reported like a colormap change. */
+  private _repickLabelColormap(vol: NVImage): void {
+    if (!NVModel.repickLabelColormap(vol)) return
+    this.emit('volumeUpdated', {
+      volumeIndex: this.model.getVolumes().indexOf(vol),
+      volume: vol,
+      changes: { colormap: vol.colormap },
+    })
   }
 
   private _emitVolumeAffineUpdate(volumeIndex: number, volume: NVImage): void {

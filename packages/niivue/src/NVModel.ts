@@ -1301,20 +1301,7 @@ export default class NVModel {
       vol._autoColormap = isPicked ? vol.colormap : undefined
       return vol
     }
-    if (isPicked) {
-      // One ID the table lacks means another atlas, which it would misname.
-      vol.colormap =
-        vol.hdr.intent_name === 'freesurfer' &&
-        (!vol.img ||
-          NVCmaps.hasEveryId(
-            NVCmaps.lookupColorMap('freesurfer')?.I ?? [],
-            vol.img,
-            vol.hdr.scl_slope,
-            vol.hdr.scl_inter,
-          ))
-          ? 'freesurfer'
-          : 'Random'
-    }
+    if (isPicked) vol.colormap = NVModel.pickedLabelColormap(vol)
     vol._autoColormap =
       explicitColormap === undefined ? vol.colormap : undefined
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
@@ -1322,8 +1309,23 @@ export default class NVModel {
       vol.globalMax,
     ])
     // globalMin/globalMax describe frame 0 only; IDs in later frames count too.
-    NVModel.growLabelRange(vol)
+    NVModel.growGeneratedLut(vol)
     return vol
+  }
+
+  /** The table a label volume without its own gets when none is given. */
+  private static pickedLabelColormap(vol: NVImage): string {
+    // One ID the table lacks means another atlas, which it would misname.
+    return vol.hdr.intent_name === 'freesurfer' &&
+      (!vol.img ||
+        NVCmaps.hasEveryId(
+          NVCmaps.lookupColorMap('freesurfer')?.I ?? [],
+          vol.img,
+          vol.hdr.scl_slope,
+          vol.hdr.scl_inter,
+        ))
+      ? 'freesurfer'
+      : 'Random'
   }
 
   /**
@@ -1366,6 +1368,36 @@ export default class NVModel {
    */
   static growLabelRange(vol: NVImage, range?: [number, number]): void {
     if (NVModel.showsOwnTable(vol)) return
+    NVModel.growGeneratedLut(vol, range)
+  }
+
+  /**
+   * Make an automatic `freesurfer` table choice again for voxels the caller
+   * replaced: the new values can rule it in or out. True when it changed.
+   */
+  static repickLabelColormap(vol: NVImage): boolean {
+    if (
+      vol._labelTable ||
+      vol._autoColormap !== vol.colormap ||
+      vol.hdr.intent_name !== 'freesurfer' ||
+      vol.hdr.intent_code !== NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
+    )
+      return false
+    const picked = NVModel.pickedLabelColormap(vol)
+    if (picked === vol.colormap) return false
+    vol.colormap = picked
+    vol._autoColormap = picked
+    vol.colormapLabel = NVCmaps.labelLutFor(picked, [
+      vol.globalMin,
+      vol.globalMax,
+    ])
+    return true
+  }
+
+  private static growGeneratedLut(
+    vol: NVImage,
+    range?: [number, number],
+  ): void {
     if (!NVCmaps.isGeneratedLabelColormap(vol.colormap)) return
     const span =
       range ??

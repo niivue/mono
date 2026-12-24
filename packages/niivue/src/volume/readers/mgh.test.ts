@@ -160,7 +160,7 @@ describe('mgh reader (label detection)', () => {
   })
 
   test('voxelValuesDecideTheTable', async () => {
-    const colormapOf = async (values: number[], explicit?: string) => {
+    const prepared = async (values: number[], explicit?: string) => {
       const bytes = mghInt32()
       const dv = new DataView(bytes.buffer)
       dv.setInt32(0, 257, false)
@@ -172,13 +172,20 @@ describe('mgh reader (label detection)', () => {
         ...nii2volume(hdr, img),
         ...(explicit && { colormap: explicit }),
       }
-      return (await NVModel.prepareVolume(vol)).colormap
+      return await NVModel.prepareVolume(vol)
     }
+    const colormapOf = async (values: number[], explicit?: string) =>
+      (await prepared(values, explicit)).colormap
     expect(await colormapOf([2, 2035])).toBe('freesurfer')
     // 95 is a gap inside the table, 15138 is past its end.
     expect(await colormapOf([2, 95])).toBe('Random')
     expect(await colormapOf([2, 15138])).toBe('Random')
     expect(await colormapOf([2, 95], 'freesurfer')).toBe('freesurfer')
+    // New voxels (updateVolumeData, a drawing) make the choice again.
+    const edited = await prepared([2, 2035])
+    edited.img?.set([2, 95])
+    expect(NVModel.repickLabelColormap(edited)).toBe(true)
+    expect(edited.colormap).toBe('Random')
     // Probabilities and distances are not labels, whatever their name says.
     expect(await colormapOf([95, 1.5])).toBe('Gray')
   })

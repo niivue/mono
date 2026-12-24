@@ -1156,6 +1156,30 @@ describe('NVSlide failed tiles', () => {
     error.mockRestore()
     slide.dispose()
   })
+
+  it("a much later abort of another's is not in a row with the first", async () => {
+    const source = new CountingSource(makeManifest(1))
+    source.fetchTileBytes = async () => {
+      throw new DOMException('aborted', 'AbortError')
+    }
+    const slide = NVSlide.fromSource(source)
+    const error = spyOn(console, 'error').mockImplementation(() => {})
+    let now = performance.now()
+    const clock = spyOn(performance, 'now').mockImplementation(() => now)
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const tile = level.tiles[0] as NVSlideTileManifest
+    const owner = slide.createRequestOwner('view')
+    owner.want([{ level, tile }])
+    await waitFor(() => slide.stats.aborted === 1)
+    owner.want([])
+    now += 60_000
+    owner.want([{ level, tile }])
+    await waitFor(() => slide.stats.aborted === 2)
+    expect(slide.stats.failures).toBe(0)
+    clock.mockRestore()
+    error.mockRestore()
+    slide.dispose()
+  })
 })
 
 describe('NVSlide retry timers', () => {

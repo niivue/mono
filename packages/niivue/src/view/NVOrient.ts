@@ -62,7 +62,7 @@ export type OrientUniforms = {
   isLabel: number
   labelMin: number
   labelWidth: number
-  /** Alpha of generated label colours outside the table; 0 = clamp to it. */
+  /** Alpha of generated label colours outside the table; 0 = not drawn. */
   offTableAlpha: number
   /** Label-boundary probe distance in input voxels; 0 = filled regions. */
   atlasOutline: number

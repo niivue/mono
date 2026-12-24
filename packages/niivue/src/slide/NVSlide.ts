@@ -720,9 +720,10 @@ export class NVSlide extends EventTarget {
   // A failed tile waits before it is requested again (1 s, doubling to 30 s):
   // owners re-want missing tiles every frame, so a persistent failure (HTTP
   // error, bad frame) would otherwise be fetched in a tight loop.
+  // abortedAt marks another's abort (see _runLoad), not a failure.
   private readonly _failed = new Map<
     string,
-    { retryAt: number; delay: number }
+    { retryAt: number; delay: number; abortedAt?: number }
   >()
   private _isDraining = false
   private readonly _retryTimers = new Map<
@@ -942,7 +943,9 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
-  /** Shown under the tiles, in holes and at missing (NaN) pixels. Setting it emits 'change'. */
+  /** Shown under the tiles, in holes and at missing (NaN) pixels once every
+   * tile in view is loaded (until then a coarser level shows there). Setting it
+   * emits 'change'. */
   get backgroundColor(): NVSlideColor {
     return this._backgroundColor
   }
@@ -2411,6 +2414,7 @@ export class NVSlide extends EventTarget {
   }
 
   private async _runLoad(load: TileLoad): Promise<void> {
+    const startedAt = performance.now()
     const { level, tile, key } = load
     this._activeLoads++
     // Plane-free, as a source labels its own range events (volumeSliceSource).
@@ -2496,12 +2500,23 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      const isFirstForeign = isAbortError(err) && !this._failed.has(key)
+      const prior = this._failed.get(key)
+      // Requested over 1 s (a failure's first backoff) after it: not in a row.
+      // From this load's start, so a slow read's own time does not count.
+      const isFirstForeign =
+        isAbortError(err) &&
+        (!prior ||
+          (prior.abortedAt !== undefined && startedAt - prior.abortedAt > 1000))
       if (signal.aborted || isFirstForeign) {
         // An abort is not a failure: nothing was wrong with the tile. One that
         // is not ours (a shard index read shared with a cancelled tile) may be
         // retried at once; the next in a row backs off as a failure does.
-        if (!signal.aborted) this._failed.set(key, { retryAt: 0, delay: 500 })
+        if (!signal.aborted)
+          this._failed.set(key, {
+            retryAt: 0,
+            delay: 500,
+            abortedAt: performance.now(),
+          })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)

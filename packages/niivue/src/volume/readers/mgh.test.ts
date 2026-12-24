@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
+import { offTableAlpha } from '@/cmap/NVCmaps'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import NVModel from '@/NVModel'
 import type { LUT, NVImage } from '@/NVTypes'
@@ -159,7 +160,7 @@ describe('mgh reader (label detection)', () => {
   })
 
   test('voxelValuesDecideTheTable', async () => {
-    const colormapOf = async (values: number[], explicit?: string) => {
+    const prepared = async (values: number[], explicit?: string) => {
       const bytes = mghInt32()
       const dv = new DataView(bytes.buffer)
       dv.setInt32(0, 257, false)
@@ -171,13 +172,20 @@ describe('mgh reader (label detection)', () => {
         ...nii2volume(hdr, img),
         ...(explicit && { colormap: explicit }),
       }
-      return (await NVModel.prepareVolume(vol)).colormap
+      return await NVModel.prepareVolume(vol)
     }
+    const colormapOf = async (values: number[], explicit?: string) =>
+      (await prepared(values, explicit)).colormap
     expect(await colormapOf([2, 2035])).toBe('freesurfer')
     // 95 is a gap inside the table, 15138 is past its end.
     expect(await colormapOf([2, 95])).toBe('Random')
     expect(await colormapOf([2, 15138])).toBe('Random')
     expect(await colormapOf([2, 95], 'freesurfer')).toBe('freesurfer')
+    // New voxels (updateVolumeData, a drawing) make the choice again.
+    const edited = await prepared([2, 2035])
+    edited.img?.set([2, 95])
+    expect(NVModel.repickLabelColormap(edited)).toBe(true)
+    expect(edited.colormap).toBe('Random')
     // Probabilities and distances are not labels, whatever their name says.
     expect(await colormapOf([95, 1.5])).toBe('Gray')
   })
@@ -218,6 +226,12 @@ describe('mgh reader (label detection)', () => {
       'Random',
       'Tumor',
     ])
+    // A fixed table: an ID it lacks is not drawn in a generated colour.
+    expect(offTableAlpha(other)).toBe(0)
+    // Its own name given back (setVolume) keeps the file's table.
+    const named = NVModel.applyColormap({ ...other }, 'Random')
+    expect(named.colormapLabel?.labels?.[2]).toBe('Tumor')
+    expect(named._autoColormap).toBe('Random')
     const cut = await load('Tumor', true)
     expect([cut.colormap, cut.img]).toEqual(['Gray', other.img])
   })

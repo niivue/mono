@@ -3994,12 +3994,12 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * commitDirtyVolumes for this model's volumes, then widen each edited
-   * volume's generated label LUT to the values it now holds.
+   * commitDirtyVolumes for this model's volumes, then fit each edited
+   * volume's label table to the values it now holds.
    */
   private _commitDirtyVolumes(): NVImage[] {
     const dirty = commitDirtyVolumes(this.model.getVolumes())
-    for (const vol of dirty) NVModel.growLabelRange(vol)
+    for (const vol of dirty) this._refitLabelTable(vol)
     return dirty
   }
 
@@ -5268,8 +5268,10 @@ export default class NiiVue extends EventTarget {
    * the renderer chunked because they exceed the GPU texture limit) are
    * rejected with a warning.
    *
-   * No `volumeUpdated` event is emitted: this is meant to be called every
-   * frame, and it changes no display option.
+   * This is meant to be called every frame, and it changes no display option
+   * the caller set. It emits `volumeUpdated` (colormap) only when the new
+   * voxels change an automatic `freesurfer` table choice; checking that choice
+   * scans the voxels on every call, for such a volume only.
    *
    * Calls that arrive while another GPU update is running are coalesced into a
    * single follow-up that uploads the latest data. Such a call's promise
@@ -5317,7 +5319,7 @@ export default class NiiVue extends EventTarget {
     }
     vol._edited = true
     markVolumeDataChanged(vol)
-    NVModel.growLabelRange(vol)
+    this._refitLabelTable(vol)
     await this._updateGL('none', [vol])
   }
 
@@ -5327,6 +5329,8 @@ export default class NiiVue extends EventTarget {
    * and triggers a single GPU update. Note the display-window fields are the
    * camelCase calMin/calMax (matching VolumeUpdate / ImageFromUrlOptions); the
    * snake_case cal_min/cal_max are NIfTI header fields and are ignored here.
+   * A `colormap` naming the table a volume's file carries (its current name)
+   * keeps that table.
    *
    * @example
    * await nv1.setVolume(0, { colormap: 'hot', opacity: 0.8 })
@@ -5660,6 +5664,21 @@ export default class NiiVue extends EventTarget {
       throw new Error(`Volume index ${volumeIndex} out of range`)
     }
     return volumes[volumeIndex]
+  }
+
+  /**
+   * Fit a volume's label table to its replaced voxels. A new automatic choice is
+   * reported like a colormap change, once the table is complete.
+   */
+  private _refitLabelTable(vol: NVImage): void {
+    const isRepicked = NVModel.repickLabelColormap(vol)
+    NVModel.growLabelRange(vol)
+    if (!isRepicked) return
+    this.emit('volumeUpdated', {
+      volumeIndex: this.model.getVolumes().indexOf(vol),
+      volume: vol,
+      changes: { colormap: vol.colormap },
+    })
   }
 
   private _emitVolumeAffineUpdate(volumeIndex: number, volume: NVImage): void {

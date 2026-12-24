@@ -190,7 +190,7 @@ uniform mat4 mtx;
 uniform int isLabel;
 uniform float labelMin;
 uniform float labelWidth;
-// Alpha of generated label colours outside the table; 0 = clamp to it.
+// Alpha of generated label colours outside the table; 0 = not drawn.
 uniform float offTableAlpha;
 // Label-boundary probe distance in input voxels; 0 = filled regions.
 uniform float atlasOutline;
@@ -264,8 +264,10 @@ void main(void) {
         int clampedIdx = int(clamp(labelIdx, 0.0, labelWidth - 1.0));
         // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
         FragColor = texelFetch(colormap, ivec2(clampedIdx % 256, clampedIdx / 256), 0);
-        if (offTableAlpha > 0.0 && labelIdx != float(clampedIdx))
-            FragColor = vec4(idColor(rawLabel), offTableAlpha);
+        if (labelIdx != float(clampedIdx))
+            // Black too: a base volume's slices ignore alpha.
+            FragColor = offTableAlpha > 0.0
+                ? vec4(idColor(rawLabel), offTableAlpha) : vec4(0.0);
         if (overlayOpacity > 0.0)
             FragColor.a *= overlayOpacity;
         return;

@@ -14,7 +14,7 @@ struct Uniforms {
   modMtxRow1 : vec4<f32>, // modulation matrix row 1
   modMtxRow2 : vec4<f32>, // modulation matrix row 2
   modMtxRow3 : vec4<f32>, // modulation matrix row 3
-  modFlags  : vec4<f32>,  // x = modulation mode (0 none, 1 RGB, 2 alpha), y = atlasOutline, z = keep colormap alpha, w = alpha of generated label colours outside the table (0 = clamp)
+  modFlags  : vec4<f32>,  // x = modulation mode (0 none, 1 RGB, 2 alpha), y = atlasOutline, z = keep colormap alpha, w = alpha of generated label colours outside the table (0 = not drawn)
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -129,8 +129,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     let clampedIdx = i32(clamp(labelIdx, 0.0, labelWidth - 1.0));
     // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
     var labelColor = textureLoad(colorMap, vec2<i32>(clampedIdx % 256, clampedIdx / 256), 0);
-    if (u.modFlags.w > 0.0 && labelIdx != f32(clampedIdx)) {
-      labelColor = vec4<f32>(idColor(rawLabel), u.modFlags.w);
+    if (labelIdx != f32(clampedIdx)) {
+      // Black too: a base volume's slices ignore alpha.
+      labelColor = select(vec4<f32>(0.0), vec4<f32>(idColor(rawLabel), u.modFlags.w), u.modFlags.w > 0.0);
     }
     let overlayOpacityLabel = u.flags.x;
     if (overlayOpacityLabel > 0.0) {

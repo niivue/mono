@@ -70,11 +70,16 @@ export async function read(
         break
       case 'byte skip':
       case 'byteskip':
-        byteSkip = parseInt(value, 10)
+        if (!/^(-1|\d+)$/.test(value)) {
+          throw new Error(`NRRD: invalid byte skip ${value}`)
+        }
+        byteSkip = Number(value)
         break
       case 'line skip':
       case 'lineskip':
-        if (parseInt(value, 10)) throw new Error('NRRD: unsupported line skip')
+        if (!/^0+$/.test(value)) {
+          throw new Error(`NRRD: unsupported line skip ${value}`)
+        }
         break
       case 'encoding':
         if (value.includes('raw')) isGz = false
@@ -203,6 +208,10 @@ export async function read(
     }
   }
 
+  // The spec allows -1 (data at the end of the file) only for raw encoding.
+  if (byteSkip === -1 && isGz) {
+    throw new Error('NRRD: byte skip -1 requires raw encoding')
+  }
   if (!Number.isNaN(mat33[0])) {
     hdr.sform_code = 2
     if (isMicron) {

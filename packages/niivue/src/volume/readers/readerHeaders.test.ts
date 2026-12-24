@@ -352,7 +352,8 @@ describe('volume reader headers', () => {
       expect(summary(await load())).toEqual(expected[name])
     })
   }
-  // ITK ends a detached header with the `data file` line, without a blank line.
+  // ITK ends a detached header with the `data file` line, without a blank line
+  // and possibly without a newline.
   const nhdr = (...fields: string[]): ArrayBuffer =>
     enc.encode(
       [
@@ -362,7 +363,7 @@ describe('volume reader headers', () => {
         'sizes: 4 3 2',
         'encoding: raw',
         ...fields,
-        'data file: a.raw\n',
+        'data file: a.raw',
       ].join('\n'),
     ).buffer as ArrayBuffer
 
@@ -386,6 +387,18 @@ describe('volume reader headers', () => {
     await expect(
       nrrd.read(nhdr('line skip: 1'), 'a.nhdr', new ArrayBuffer(30)),
     ).rejects.toThrow('unsupported line skip')
+  })
+
+  test.each([
+    ['byte skip: x', 'invalid byte skip'],
+    ['byte skip: -2', 'invalid byte skip'],
+    ['byte skip: 1.5', 'invalid byte skip'],
+    ['line skip: x', 'unsupported line skip'],
+    ['encoding: gzip\nbyte skip: -1', 'requires raw encoding'],
+  ])('nrrd rejects %s', async (field, message) => {
+    await expect(
+      nrrd.read(nhdr(field), 'a.nhdr', new ArrayBuffer(30)),
+    ).rejects.toThrow(message)
   })
 
   test.each([5, -1])('nrrd byte skip %d', async (skip) => {

@@ -9,6 +9,7 @@ import NiiVue, {
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffPlaneIndices,
   tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
@@ -359,6 +360,15 @@ function swapScene(mine, step) {
   return done
 }
 
+/** One file of a channel-split set describes channels whose planes it lacks. */
+function hasPlanes(src, channel) {
+  try {
+    return tiffPlaneIndices(src, { channel }).length > 0
+  } catch {
+    return false
+  }
+}
+
 async function open(label, readBuffer, credit, file = null) {
   const mine = ++opening
   const picked = imageSelect.value
@@ -366,10 +376,12 @@ async function open(label, readBuffer, credit, file = null) {
   try {
     const next = await openTiff(await readBuffer())
     if (mine !== opening) return
-    // Decode every channel (all start ticked) and switch only with the scene,
-    // so a corrupt plane or failed upload leaves the old file, menu and
-    // channel list in place.
-    const channels = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    // Decode every channel held (all start ticked) and switch only with the
+    // scene, so a corrupt plane or failed upload leaves the old file, menu and
+    // channel list in place. With none held, ask for all: the error says why.
+    const all = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    const held = all.filter((c) => hasPlanes(next, c))
+    const channels = held.length ? held : all
     say('Decoding planes...')
     const volumes = channels.length
       ? await tiffVolumesFrom(next, { channels })
@@ -386,7 +398,7 @@ async function open(label, readBuffer, credit, file = null) {
         source = next
         sourceCredit = credit
         sourceSummary = describeSource(source)
-        showChannels()
+        showChannels(channels)
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -417,14 +429,15 @@ function selectedChannels() {
   )
 }
 
-function showChannels() {
+function showChannels(held) {
   channelList.replaceChildren()
   for (let c = 0; c < tiffChannelCount(source); c++) {
     const label = document.createElement('label')
     const box = Object.assign(document.createElement('input'), {
       type: 'checkbox',
       value: String(c),
-      checked: true,
+      checked: held.includes(c),
+      disabled: !held.includes(c),
     })
     box.onchange = () => loadSelected()
     const swatch = document.createElement('span')
@@ -452,6 +465,7 @@ function showChannels() {
     }
     min.oninput = () => setEnd(0, min.valueAsNumber)
     max.oninput = () => setEnd(1, max.valueAsNumber)
+    if (box.disabled) label.title = 'Not in this file'
     label.append(box, swatch, tiffChannelName(source, c), min, max)
     channelList.append(label)
   }

@@ -35,6 +35,7 @@ import {
   type OmeTiffInfo,
   omeChannelName,
   omeEffectiveSizeC,
+  omePlaneChannel,
   omePlaneCount,
   omePlaneIndex,
   parseImageJDescription,
@@ -189,6 +190,27 @@ export function tiffChannelName(source: TiffSource, channel: number): string {
     sampleChannels(source)[channel]?.name ??
     (tiffChannelCount(source) > 1 ? `Channel ${channel}` : 'TIFF')
   )
+}
+
+/**
+ * Throws when the file states other channels than the plane order gives them:
+ * one of a set split by channel would show under another channel's name.
+ */
+export function checkTiffChannels({ ome, tiff }: TiffSource): void {
+  // With several samples per channel, writers differ in what FirstC counts.
+  if (!ome?.tiffData || omeEffectiveSizeC(ome) !== ome.sizeC) return
+  for (const { ifd, z, c, t, count } of ome.tiffData) {
+    const first = omePlaneIndex(ome, z, c, t)
+    const end = Math.min(count, tiff.ifds.length - ifd)
+    for (let i = 0; i < end; i++) {
+      const held = omePlaneChannel(ome, first + i)
+      const expected = omePlaneChannel(ome, ifd + i)
+      if (held !== expected)
+        throw new Error(
+          `OME-TIFF: plane ${ifd + i} holds ${omeChannelName(ome, held)} where ${omeChannelName(ome, expected)} is expected; files of a set split by channel are not joined`,
+        )
+    }
+  }
 }
 
 /**

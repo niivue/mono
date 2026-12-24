@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
+import { offTableAlpha } from '@/cmap/NVCmaps'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import NVModel from '@/NVModel'
 import type { LUT, NVImage } from '@/NVTypes'
@@ -218,6 +219,8 @@ describe('mgh reader (label detection)', () => {
       'Random',
       'Tumor',
     ])
+    // A fixed table: an ID it lacks is not drawn in a generated colour.
+    expect(offTableAlpha(other)).toBe(0)
     // Its own name given back (setVolume) keeps the file's table.
     const named = NVModel.applyColormap({ ...other }, 'Random')
     expect(named.colormapLabel?.labels?.[2]).toBe('Tumor')

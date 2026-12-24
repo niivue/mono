@@ -216,12 +216,15 @@ const UNSELECTED_ALPHA = 0.25
 
 /**
  * Alpha (0..255) of label IDs outside a volume's or layer's table: the
- * generated palette still colours them ({@link idColor}). 0 for a fixed table.
+ * generated palette still colours them ({@link idColor}). 0 for a fixed table,
+ * a file's own included, even when it goes by the generated palette's name.
  */
 export function offTableAlpha(
-  vol: HiddenLabelSource & { colormap?: string },
+  vol: HiddenLabelSource & { colormap?: string; _labelTable?: ColorTable },
 ): number {
   if (!vol.colormapLabel || !isGeneratedLabelColormap(vol.colormap)) return 0
+  if (vol._labelTable && vol.colormapLabel === fileLabelLut(vol._labelTable))
+    return 0
   return vol.selectedLabels?.length ? Math.round(255 * UNSELECTED_ALPHA) : 255
 }
 

@@ -1,3 +1,16 @@
+## 1.0.0-rc.327 (2026-12-24)
+
+### Fixes
+
+- **niivue:** read detached NRRD headers without a trailing blank line ([#1052](https://github.com/niivue/mono/pull/1052))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.326 (2026-12-24)
 
 ### Features

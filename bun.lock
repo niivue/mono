@@ -257,7 +257,7 @@
     },
     "packages/niivue": {
       "name": "@niivue/niivue",
-      "version": "1.0.0-rc.326",
+      "version": "1.0.0-rc.327",
       "dependencies": {
         "@niivue/uikit": "workspace:^",
         "cbor-x": "^1.6.0",
@@ -299,7 +299,7 @@
     },
     "packages/nv-ext-drawing": {
       "name": "@niivue/nv-ext-drawing",
-      "version": "1.0.0-rc.328",
+      "version": "1.0.0-rc.329",
       "devDependencies": {
         "@niivue/niivue": "workspace:*",
         "typescript": "^5.9.3",
@@ -312,7 +312,7 @@
     },
     "packages/nv-ext-em": {
       "name": "@niivue/nv-ext-em",
-      "version": "1.0.0-rc.326",
+      "version": "1.0.0-rc.327",
       "devDependencies": {
         "@niivue/niivue": "workspace:*",
         "typescript": "^5.9.3",
@@ -325,7 +325,7 @@
     },
     "packages/nv-ext-image-processing": {
       "name": "@niivue/nv-ext-image-processing",
-      "version": "1.0.0-rc.328",
+      "version": "1.0.0-rc.329",
       "dependencies": {
         "gl-matrix": "^3.4.4",
       },
@@ -341,7 +341,7 @@
     },
     "packages/nv-ext-microscopy": {
       "name": "@niivue/nv-ext-microscopy",
-      "version": "1.0.0-rc.8",
+      "version": "1.0.0-rc.9",
       "dependencies": {
         "zstddec": "^0.2.0",
       },
@@ -357,7 +357,7 @@
     },
     "packages/nv-ext-save-html": {
       "name": "@niivue/nv-ext-save-html",
-      "version": "1.0.0-rc.327",
+      "version": "1.0.0-rc.328",
       "devDependencies": {
         "@niivue/niivue": "workspace:*",
         "typescript": "^5.9.3",
@@ -370,7 +370,7 @@
     },
     "packages/nv-ext-tile": {
       "name": "@niivue/nv-ext-tile",
-      "version": "1.0.0-rc.240",
+      "version": "1.0.0-rc.241",
       "dependencies": {
         "@niivue/geotiff-rs": "3.1.0-rc.3",
         "@niivue/zarrita-rs": "0.7.5-rc.2",
@@ -395,7 +395,7 @@
     },
     "packages/nv-mcp": {
       "name": "@niivue/nv-mcp",
-      "version": "1.0.0-rc.328",
+      "version": "1.0.0-rc.329",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.30.0",
         "zod": "^4.6.5",
@@ -419,7 +419,7 @@
     },
     "packages/nv-ohif": {
       "name": "@niivue/nv-ohif",
-      "version": "1.0.0-rc.374",
+      "version": "1.0.0-rc.375",
       "dependencies": {
         "@niivue/dcm2niix": "^1.4.20261122-rc.1",
         "@niivue/nv-ext-tile": "workspace:^",
@@ -444,7 +444,7 @@
     },
     "packages/nv-react": {
       "name": "@niivue/nvreact",
-      "version": "1.0.0-rc.327",
+      "version": "1.0.0-rc.328",
       "devDependencies": {
         "@happy-dom/global-registrator": "^20.6.1",
         "@niivue/niivue": "workspace:*",
@@ -468,7 +468,7 @@
     },
     "packages/nv-web-component": {
       "name": "@niivue/nv-web-component",
-      "version": "1.0.0-rc.324",
+      "version": "1.0.0-rc.325",
       "dependencies": {
         "lit": "^3.3.2",
       },

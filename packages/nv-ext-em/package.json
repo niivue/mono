@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-ext-em",
-  "version": "1.0.0-rc.326",
+  "version": "1.0.0-rc.327",
   "type": "module",
   "description": "Electron microscopy formats for NiiVue: MRC/CCP4 maps, Gatan DM3/DM4 images and stacks of slices",
   "main": "./dist/nv-ext-em.js",

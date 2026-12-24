@@ -456,4 +456,15 @@ describe('volume reader headers', () => {
       [0, 0, 0, 1],
     ])
   })
+
+  test('mha reads the spatial 3x3 block of a 4D TransformMatrix', async () => {
+    const { hdr } = await readMhaSpatial(
+      ['TransformMatrix = 0 1 0 0 -1 0 0 0 0 0 1 0 0 0 0 1'],
+      ['NDims = 4', 'DimSize = 4 3 2 1', 'ElementSpacing = 1 2 3 1'],
+    )
+    expect(hdr.affine).toEqual(
+      (await readMhaSpatial(['TransformMatrix = 0 1 0 -1 0 0 0 0 1'])).hdr
+        .affine,
+    )
+  })
 })

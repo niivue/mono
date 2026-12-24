@@ -57,9 +57,10 @@ export async function read(
     if (matRank >= 0 && matRank >= matrixRank) {
       matrixRank = matRank
       // NDims x NDims values, each row one axis direction (a mat33 column).
-      const n = Math.min(Math.round(Math.sqrt(items.length)), 3)
-      for (let i = 0; i < n; i++)
-        for (let j = 0; j < n; j++)
+      const n = Math.round(Math.sqrt(items.length))
+      const m = Math.min(n, 3)
+      for (let i = 0; i < m; i++)
+        for (let j = 0; j < m; j++)
           mat33[i * 3 + j] = parseFloat(items[i * n + j])
     }
     const offRank = OFFSET_KEYS.indexOf(key)

@@ -77,6 +77,23 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     const r = await canvasBox(page)
     return { x: r.x + 60, y: r.y + 20, width: 800, height: 600 }
   },
+  'demo-ext-microscopy-slide2D': async (page) => {
+    await page.selectOption('#source', 'he-stain')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('he-stain.nd2: 2880'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.click('#channels summary') // fold the panel over the image
+    const r = await canvasBox(page)
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200)
+    await page.waitForTimeout(1500)
+    return { x: r.x + r.width - 640, y: r.y, width: 640, height: 480 }
+  },
   // Default is the T1 brain under the stats panel; show a streamed
   // OME-Zarr render with its brick grid instead.
   'demo-ext-tile-range': async (page) => {

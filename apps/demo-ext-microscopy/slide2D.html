@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NiiVue - microscope files, 2D slide view</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="src/page.css" />
+  </head>
+  <body>
+    <header class="nv-bar">
+      <label>Source <select id="source" autocomplete="off"></select></label>
+      <input id="file" type="file" accept=".nd2,.czi,.lif,.lof,.oir" hidden />
+      <label id="seriesLabel" title="The images of this file: positions, scenes or series" hidden>Series <select id="series" autocomplete="off"></select></label>
+      <select id="tool" aria-label="Tool" title="What a left drag does" autocomplete="off">
+        <optgroup label="Navigate">
+          <option value="nav:3">Pan</option>
+          <option value="nav:6">Zoom box</option>
+          <option value="nav:9" title="On the channel picked in the channel panel">Window/level</option>
+          <option value="lens" title="A lens follows the pointer; a click ends it">Magnifier</option>
+        </optgroup>
+        <optgroup label="Measure">
+          <option value="measure:line">Line</option>
+          <option value="measure:rectangle">Box</option>
+          <option value="measure:ellipse">Ellipse</option>
+          <option value="measure:polygon">Polygon</option>
+          <option value="measure:freehand">Freehand</option>
+        </optgroup>
+      </select>
+      <span class="buttons">
+        <button id="undo" type="button" title="Undo the last measurement">Undo</button>
+        <button id="clear" type="button" title="Remove all measurements">Clear</button>
+        <button id="fit" type="button" title="Show the whole image">Fit</button>
+      </span>
+      <button id="play" type="button" title="Play the time series" hidden>Play</button>
+      <span id="planes" hidden></span>
+      <a href="index.html">Volume view</a>
+      <button id="cancel" type="button" hidden>Cancel</button>
+      <details id="viewMenu">
+        <summary title="Display settings">View</summary>
+        <span class="menu">
+          <label title="What a right drag does">Right drag <select id="drag2" autocomplete="off"><option value="6">zoom box</option><option value="3">pan</option><option value="9">window/level</option><option value="1">contrast box</option></select></label>
+          <label title="Linear blends neighboring voxels; nearest shows each as a block">Filter <select id="filter" autocomplete="off"><option value="linear">linear</option><option value="nearest">nearest</option></select></label>
+          <label>Background <select id="background" autocomplete="off"><option value="0 0 0">black</option><option value="0.5 0.5 0.5">gray</option><option value="1 1 1">white</option></select></label>
+          <label title="Page colors: follow the system, or force light or dark">Theme <select id="theme" autocomplete="off"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <label title="Reloads the page">Backend <select id="backend" autocomplete="off"><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select></label>
+          <label title="None when the file states no pixel size"><input id="scaleBar" type="checkbox" checked autocomplete="off" /> Scale bar</label>
+          <label title="Overview; click or drag it to move the view"><input id="minimap" type="checkbox" checked autocomplete="off" /> Minimap</label>
+        </span>
+      </details>
+    </header>
+    <main>
+      <canvas id="gl"></canvas>
+      <details id="channels" open hidden><summary>Channels</summary></details>
+    </main>
+    <footer>
+      <span id="status" role="status"></span>
+      <span id="location"></span>
+      <span id="credit"></span>
+      <span id="spinner" aria-hidden="true" hidden></span>
+    </footer>
+    <dialog id="urlDialog">
+      <form method="dialog">
+        <label>URL of an ND2, CZI, LIF, LOF or OIR file. The server must support CORS.
+          <input id="url" type="url" required />
+        </label>
+        <p>
+          <button type="button" id="urlCancel">Cancel</button>
+          <button type="submit" value="open">Open</button>
+        </p>
+      </form>
+    </dialog>
+    <script type="module" src="src/slide2D.ts"></script>
+  </body>
+</html>

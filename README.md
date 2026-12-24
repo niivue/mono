@@ -47,7 +47,7 @@ Monorepo for the [NiiVue](https://github.com/niivue) ecosystem — browser-based
     <tr><td><a href="apps/demo-ext-drawing"><code>demo-ext-drawing</code></a></td><td>Demo app for the drawing extension</td></tr>
     <tr><td><a href="apps/demo-ext-image-processing"><code>demo-ext-image-processing</code></a></td><td>Demo app for the image processing extension</td></tr>
     <tr><td><a href="apps/demo-ext-em"><code>demo-ext-em</code></a></td><td>Protein maps and surfaces, a Gatan image, stacked slices and a streamed whole cell</td></tr>
-    <tr><td><a href="apps/demo-ext-microscopy"><code>demo-ext-microscopy</code></a></td><td>Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR files: channels, time series, measurements</td></tr>
+    <tr><td><a href="apps/demo-ext-microscopy"><code>demo-ext-microscopy</code></a></td><td>Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR files: channels, time series, measurements; volume and 2D slide views</td></tr>
     <tr><td><a href="apps/demo-ext-save-html"><code>demo-ext-save-html</code></a></td><td>Demo app for the save-to-HTML extension</td></tr>
     <tr><td><a href="apps/demo-ext-fullstack"><code>demo-ext-fullstack</code></a></td><td>Fullstack demo wiring NiiVue to a Bun server that runs the <code>niimath</code> native binary</td></tr>
     <tr><td><a href="apps/demo-uikit"><code>demo-uikit</code></a></td><td>Demo pages for <code>@niivue/uikit</code> and NiiVue's uikit widgets</td></tr>

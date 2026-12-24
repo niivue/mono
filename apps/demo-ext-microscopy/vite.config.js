@@ -4,5 +4,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: process.env.VITE_BASE || '/',
   server: { port: 8095 },
-  build: { outDir: 'dist', target: 'esnext' },
+  build: {
+    outDir: 'dist',
+    target: 'esnext',
+    rolldownOptions: { input: ['index.html', 'slide2D.html'] },
+  },
 })

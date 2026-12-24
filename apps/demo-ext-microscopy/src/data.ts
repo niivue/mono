@@ -8,6 +8,8 @@ export interface Dataset {
   id: string
   label: string
   url: string
+  /** One plane, so also on slide2D.html. */
+  is2D?: true
   /** Channels to start hidden: transmitted light, or a blank camera image. */
   hidden?: number[]
   credit: NVSlideAttribution
@@ -39,6 +41,7 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: 'er-timelapse',
+    is2D: true,
     label: 'CZI: GFP-labeled ER, 500 frames (67 MB)',
     url: `${BASE}er-timelapse.czi`,
     credit: { title: 'GFP-ER, HILO SIM time series', ...DELAWARE },
@@ -58,6 +61,7 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: 'fluocells',
+    is2D: true,
     label: 'ND2: DNA, actin and microtubules (12 MB)',
     url: `${BASE}fluocells.nd2`,
     hidden: [3],
@@ -70,6 +74,7 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: 'he-stain',
+    is2D: true,
     label: 'ND2: stained tissue, color camera (18 MB)',
     url: `${BASE}he-stain.nd2`,
     credit: {

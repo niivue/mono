@@ -1,3 +1,19 @@
+## 1.0.0-rc.8 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read Zeiss CZI, Leica LIF and Olympus OIR stacks ([#1031](https://github.com/niivue/mono/pull/1031))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.326
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
 ## 1.0.0-rc.7 (2026-12-23)
 
 ### Updated Dependencies

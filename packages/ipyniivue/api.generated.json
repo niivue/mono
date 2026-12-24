@@ -162,6 +162,7 @@
           "measureCircle",
           "spline",
           "measureSpline",
+          "bezier",
           "livewire",
           "measureLivewire",
           "bidirectional",
@@ -355,17 +356,6 @@
       "doc": null
     },
     {
-      "jsName": "drawIsClickToSegment",
-      "pyName": "draw_is_click_to_segment",
-      "tsType": "boolean",
-      "pyTraitlet": {
-        "kind": "Bool"
-      },
-      "hasGetter": true,
-      "hasSetter": true,
-      "doc": null
-    },
-    {
       "jsName": "drawIsEnabled",
       "pyName": "draw_is_enabled",
       "tsType": "boolean",
@@ -459,6 +449,22 @@
       "doc": "Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0."
     },
     {
+      "jsName": "drawTool",
+      "pyName": "draw_tool",
+      "tsType": "DrawTool",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "pen",
+          "wand",
+          "bucket"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "What a draw click does: see {@link DrawTool}."
+    },
+    {
       "jsName": "elevation",
       "pyName": "elevation",
       "tsType": "number",
@@ -526,7 +532,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": "Display gamma for the 3D volume render. Applied to each sample's classified\nRGB, never to its alpha, so brightening the image does not change how much\na ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is\na strict no-op. Clamped to GAMMA_RANGE."
+      "doc": "Display gamma for volumes, in slices and in 3D. Applied to the colormapped\nRGB, never to its alpha, so brightening the image does not change how much\na ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is\na strict no-op. Clamped to GAMMA_RANGE."
     },
     {
       "jsName": "graphAutoResetView",
@@ -582,6 +588,21 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "graphPosition",
+      "pyName": "graph_position",
+      "tsType": "\"right\" | \"multiplanar\"",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "right",
+          "multiplanar"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "The 4D or signal graph uses the right edge or replaces the multiplanar render tile."
     },
     {
       "jsName": "graphShowVolumeTimecourse",
@@ -680,7 +701,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."
     },
     {
       "jsName": "isDragging",
@@ -727,6 +748,17 @@
       "doc": "Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as\nthe view from behind the slice, so meshes show their far side."
     },
     {
+      "jsName": "isFrameHotKeyEnabled",
+      "pyName": "is_frame_hot_key_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Step 4D frames with the left and right arrows while hovering the viewer."
+    },
+    {
       "jsName": "isGraphVisible",
       "pyName": "is_graph_visible",
       "tsType": "boolean",
@@ -736,6 +768,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "isKeyboardShortcutEnabled",
+      "pyName": "is_keyboard_shortcut_enabled",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)\nwhile hovering the viewer. Off by default so a host can own those keys."
     },
     {
       "jsName": "isLegendToggleEnabled",
@@ -1066,6 +1109,23 @@
       "doc": null
     },
     {
+      "jsName": "renderDragMode",
+      "pyName": "render_drag_mode",
+      "tsType": "RenderDragMode",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "match",
+          "rotate",
+          "pan",
+          "zoom"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;\n'rotate', 'pan' or 'zoom' fix it."
+    },
+    {
       "jsName": "renderPan",
       "pyName": "render_pan",
       "tsType": "vec2",
@@ -1287,10 +1347,10 @@
         "kind": "Enum",
         "values": [
           "pen",
-          "eraser",
-          "bucket",
-          "filled",
           "wand",
+          "bucket",
+          "eraser",
+          "filled",
           "vector"
         ]
       },
@@ -1395,7 +1455,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": "Blend volumes[0] with the overlays as an equal channel instead of drawing\nit as an opaque base; the fused channels land on the canvas background.\nPair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for\nfluorescence-style fusion. Stacked channels keep their colormap's alpha\nramp, where an overlay is otherwise fully opaque above calMin; in 3D each\nchannel's opacity sets how dense it looks. Ignored with a single volume,\nwhile volumes[0] is chunked, and in multi-instance mode. A hidden or\nopacity-0 volume drops out of the blend, and a PAQD volume keeps its own\natlas path rather than joining as a channel."
+      "doc": "Blend volumes[0] with the overlays as an equal channel instead of drawing\nit as an opaque base; slices draw the fused channels on black.\nPair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for\nfluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how\ncolormap and opacity weigh in. Ignored with a single volume, while\nvolumes[0] is chunked unless every volume is streamed, and in\nmulti-instance mode. A hidden or\nopacity-0 volume drops out of the blend, and a PAQD volume keeps its own\natlas path rather than joining as a channel."
     },
     {
       "jsName": "volumeIsColormapAlphaOn2D",
@@ -1495,6 +1555,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "volumeOpacityCorrection",
+      "pyName": "volume_opacity_correction",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Scale of the background volume's step-size opacity correction in the 3D\nrender, [0, 1]; 1 (the default) is the full correction. Lower it when a\nhigh-resolution volume renders dark: rays then pass the dim rim of a surface\ninstead of saturating in it. COMPOSITE and CINEMATIC only. See\nVolumeRenderConfig.opacityCorrection."
     },
     {
       "jsName": "volumeOutlineWidth",
@@ -2021,7 +2092,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Add a mesh. A mesh load, document or destroy called after this, and\nfinished first, drops it.",
       "returnsDoc": null
     },
     {
@@ -2101,7 +2172,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Add a volume. A volume load, document or destroy called while this is\nstill loading drops it.",
       "returnsDoc": null
     },
     {
@@ -2558,7 +2629,30 @@
       "returnsValue": false,
       "params": [],
       "returns": "void",
-      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing.",
+      "doc": "Push the current drawing bitmap onto the undo stack, so the next\n`drawUndo()` restores it. The built-in pen, fill and magic wand do this\nbefore each edit; call it yourself before an edit made through the\nextension context (`ctx.drawing.update(bitmap)`: an extension's wand,\nslice interpolation, ...) so that edit is undoable too. Push once per\ncommitted edit, not per hover preview. No-op without a drawing. Write\nthe bitmap directly only with a `refreshDrawing()` before the next\nsnapshot: only voxels refreshed or marked dirty are re-encoded.",
+      "returnsDoc": null
+    },
+    {
+      "jsName": "drawBucketFill",
+      "pyName": "draw_bucket_fill",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "mm",
+          "tsType": "ArrayLike<number>",
+          "optional": false,
+          "doc": null
+        },
+        {
+          "name": "sliceType",
+          "tsType": "number | undefined",
+          "optional": true,
+          "doc": null
+        }
+      ],
+      "returns": "number",
+      "doc": "Paint bucket at `mm`, as one undo step: fill the connected voxels sharing\nthat voxel's label with `drawPenValue`. An empty voxel fills up to any\nlabel; a labelled one recolours its region (pen value 0 erases it). An\naxial, coronal or sagittal `sliceType` keeps the fill in that plane\n(4-connected); otherwise it grows in 3D (6-connected). Ignores\n`drawIsFillOverwriting`. Returns the number of voxels filled.",
       "returnsDoc": null
     },
     {
@@ -2582,6 +2676,16 @@
       ],
       "returns": "string | null",
       "doc": "Serialize one slice of the voxel drawing to a standalone SVG string\n(run-length `<rect>`s per label color, sized in voxels). `sliceType` selects\nthe plane (AXIAL/CORONAL/SAGITTAL); it defaults to the current single-slice\nview, or AXIAL for render/multiplanar/none. `sliceIndex` defaults to the\ncrosshair voxel on that axis. Returns null when no drawing is open.",
+      "returnsDoc": null
+    },
+    {
+      "jsName": "drawRedo",
+      "pyName": "draw_redo",
+      "isAsync": false,
+      "returnsValue": false,
+      "params": [],
+      "returns": "void",
+      "doc": "Step forward one drawing state (wraps from the newest to the oldest).",
       "returnsDoc": null
     },
     {
@@ -2643,7 +2747,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "void",
-      "doc": null,
+      "doc": "Step back one drawing state. The states form a ring of\n`maxDrawUndoBitmaps`: undo past the oldest wraps to the newest.",
       "returnsDoc": null
     },
     {
@@ -2980,7 +3084,7 @@
         }
       ],
       "returns": "Promise<NVChunkedVolume>",
-      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one first. Because the outgoing volume is still\nthe base while this runs, a reload should call\n{@link NVChunkedVolume.applyCoarseFloor} once it has removed it.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet\nresident show coarse detail instead of the scene background.",
+      "doc": "Load a multi-resolution (pyramid) volume from a pluggable\n{@link ChunkedVolumeSource} and render it with crosshair-focused level of\ndetail: the finest bricks stay around the crosshair while distant regions\nrender coarser, all under a brick/VRAM budget, so a very large finest level\n(e.g. a 20+ GB whole-slide/OME-Zarr volume) is renderable without ever\nmaking it fully resident. Returns an {@link NVChunkedVolume} handle\n(`setFocus` / `setMaxDetail` / `setBudget` / `dispose`); with the default\n`focus: 'crosshair'` it follows the crosshair automatically.\n\nADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not\nswapped for the current volumes. To reload/replace a streamed volume, the\ncaller removes the previous one, before or after.\n\nUnless the `coarseFloor` option turns it off, the coarsest pyramid level is\nalso installed as the base coarse floor (see\n{@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so\nregions whose bricks are not yet resident show coarse detail instead of\nthe scene background. A floor the caller set stays until the caller clears it.\n\nA load, document, removal or destroy that drops the volume before init\ncompletes resolves this with a disposed handle.",
       "returnsDoc": null
     },
     {
@@ -3020,7 +3124,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\nA\nnewer `loadDocument` supersedes this one: its pending source opens are\naborted and anything they would add is dropped.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
+      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\n\nEmbedded and linked volumes and meshes load before the document replaces\nthe scene. A replacing load (document, volume, mesh or image) started\nbefore then cancels it and leaves the scene as it was; afterwards a document\nor volume load cancels only what is still to come (streamed volumes,\ndrawing, slide plane). A cancelled document emits no `documentLoaded`.\nVolumes, meshes and signals added meanwhile join the document; a slide\nplane set meanwhile wins over the document's.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
       "returnsDoc": null
     },
     {
@@ -3037,7 +3141,7 @@
         }
       ],
       "returns": "Promise<boolean>",
-      "doc": "Open a uint8 label image as the drawing over the background (volume 0).\nA label image on another grid (dims, axis order, flips or origin) loads\nwhen every voxel centre lands on a background voxel centre, within\n0.05 voxel at every voxel; background voxels outside it are 0.\nA rotation, rescale or shift that moves any centre further is refused\n(no resampling); a slighter one loads as if exact.\nA drawing whose header has no spatial transform (qform and sform codes 0)\nis placed by index, so it must match the background's dims.\nResolves false on failure, or when a later `loadDrawing`,\n`createEmptyDrawing` or `closeDrawing` lands while this one is loading.",
+      "doc": "Open a uint8 label image as the drawing over the background (volume 0).\nA label image on another grid (dims, axis order, flips or origin) loads\nwhen every voxel centre lands on a background voxel centre, within\n0.05 voxel at every voxel; background voxels outside it are 0.\nA rotation, rescale or shift that moves any centre further is refused\n(no resampling); a slighter one loads as if exact.\nA drawing whose header has no spatial transform (qform and sform codes 0)\nis placed by index, so it must match the background's dims.\nResolves false on failure, or when a later `loadDrawing`,\n`createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands\nwhile this one is loading.",
       "returnsDoc": null
     },
     {
@@ -3129,7 +3233,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent.",
       "returnsDoc": null
     },
     {
@@ -3186,7 +3290,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": null,
+      "doc": "Replace the volumes. A newer volume load wins even if this one finishes\nlater; mesh and signal loads are independent.",
       "returnsDoc": null
     },
     {
@@ -3249,6 +3353,23 @@
       ],
       "returns": "[number, number] | null",
       "doc": "Project a world-mm point to the 3D render tile's NDC ([-1,1], y up), using\nthe MVP the renderer cached on its last draw (so it reflects the current\ncamera, zoom, and renderPan exactly). Returns null if no render tile has been\ndrawn yet or the point is at/behind the camera.",
+      "returnsDoc": null
+    },
+    {
+      "jsName": "mm2vox",
+      "pyName": "mm2vox",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "mm",
+          "tsType": "[number, number, number]",
+          "optional": false,
+          "doc": null
+        }
+      ],
+      "returns": "[number, number, number] | null",
+      "doc": "World mm as a fractional RAS voxel of the base volume (null without one).",
       "returnsDoc": null
     },
     {
@@ -3380,6 +3501,23 @@
       ],
       "returns": "Promise<void>",
       "doc": "Move a volume up one index position in the stack of loaded volumes (toward the top layer).",
+      "returnsDoc": null
+    },
+    {
+      "jsName": "nativeZoom2D",
+      "pyName": "native_zoom_2d",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "tileIndex",
+          "tsType": "number",
+          "optional": false,
+          "doc": null
+        }
+      ],
+      "returns": "number | null",
+      "doc": "The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one\nnative voxel per device pixel, where a zoom box stops; null if none.",
       "returnsDoc": null
     },
     {
@@ -5347,6 +5485,10 @@
         "reason": "cannot preempt: the widget command queue runs it after the load_drawing it would cancel"
       },
       {
+        "jsName": "copyToClipboard",
+        "reason": "needs a user gesture in the page (Cmd/Ctrl+C over the canvas)"
+      },
+      {
         "jsName": "createExtensionContext",
         "reason": "return value is not JSON-serializable (JS extension context handle)"
       },
@@ -5361,6 +5503,10 @@
       {
         "jsName": "loadFiles",
         "reason": "argument is not JSON-serializable (browser File objects; use add_volume / add_mesh with a URL or bytes)"
+      },
+      {
+        "jsName": "pasteFromClipboard",
+        "reason": "argument is not JSON-serializable (browser File objects) and the clipboard read needs a user gesture"
       },
       {
         "jsName": "prepareVolume",

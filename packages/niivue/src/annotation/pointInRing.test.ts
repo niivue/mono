@@ -1,13 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import type { AnnotationPoint } from '@/NVTypes'
+import { squareRing } from '@/testing/annotationFixtures'
 import { pointInRing, polygonDistance } from './pointInRing'
 
-const square: AnnotationPoint[] = [
-  { x: 0, y: 0 },
-  { x: 10, y: 0 },
-  { x: 10, y: 10 },
-  { x: 0, y: 10 },
-]
+const square: AnnotationPoint[] = squareRing(0, 10)
 
 describe('pointInRing', () => {
   test('insideSquare_returnsTrue', () => {
@@ -70,13 +66,7 @@ describe('pointInRing', () => {
 })
 
 test('polygonDistance is 0 inside, edge distance outside and in a hole', () => {
-  const ring = (a: number, b: number) => [
-    { x: a, y: a },
-    { x: b, y: a },
-    { x: b, y: b },
-    { x: a, y: b },
-  ]
-  const donut = { outer: ring(0, 10), holes: [ring(4, 6)] }
+  const donut = { outer: squareRing(0, 10), holes: [squareRing(4, 6)] }
   expect(polygonDistance(2, 2, donut)).toBe(0)
   expect(polygonDistance(5, 5, donut)).toBe(1)
   expect(polygonDistance(13, 5, donut)).toBe(3)

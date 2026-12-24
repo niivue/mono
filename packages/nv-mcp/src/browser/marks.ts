@@ -13,6 +13,7 @@ import {
   color,
   flag,
   integer,
+  mapped,
   number,
   type Params,
   point,
@@ -44,9 +45,11 @@ const DRAWING_ACTIONS = [
   'create',
   'load',
   'undo',
+  'redo',
   'close',
   'svg',
   'fill',
+  'bucket',
 ] as const
 const ANNOTATION_ACTIONS = [
   'add',
@@ -126,10 +129,12 @@ function boxFrom(given: unknown, what: string): FocusBox {
 
 function outlineFrom(given: unknown, what: string): PlaneOutline {
   if (!given || typeof given !== 'object' || Array.isArray(given))
-    throw new Error(`${what} must be {corners, color?, width?}.`)
+    throw new Error(
+      `${what} must be {corners, color?, width?, is_slice_visible?}.`,
+    )
   const o = given as Params
-  if (!Array.isArray(o.corners) || o.corners.length !== 4)
-    throw new Error(`${what}: corners must be four [x, y, z] points.`)
+  if (!Array.isArray(o.corners) || o.corners.length < 3)
+    throw new Error(`${what}: corners must be three or more [x, y, z] points.`)
   const cornersMM = o.corners.map((c, j) => {
     const key = `${what}.corners[${j}]`
     return point({ [key]: c }, key)
@@ -137,7 +142,12 @@ function outlineFrom(given: unknown, what: string): PlaneOutline {
   const width = number(o, 'width')
   if (width !== undefined && !(width > 0))
     throw new Error(`${what}: width must be above 0 pixels.`)
-  return { cornersMM, color: color(o, 'color'), width }
+  return {
+    cornersMM,
+    color: color(o, 'color'),
+    width,
+    isSliceVisible: flag(o, 'is_slice_visible'),
+  }
 }
 
 const MEASUREMENT_ACTIONS = [
@@ -281,18 +291,6 @@ function movedAnchor(
   return moved
 }
 
-/** A slice type by name, when given. */
-function sliceType(params: Params, key: string): number | undefined {
-  const name = text(params, key)?.toLowerCase()
-  if (name === undefined) return undefined
-  if (!Object.hasOwn(SLICE_TYPES, name)) {
-    throw new Error(
-      `Unknown ${key} "${name}". One of: ${Object.keys(SLICE_TYPES).join(', ')}.`,
-    )
-  }
-  return SLICE_TYPES[name as keyof typeof SLICE_TYPES]
-}
-
 /**
  * A measureLine annotation from `start` to `end` (mm) on a slice plane: the
  * one with the smallest extent unless given, through `start`. Built as NiiVue's
@@ -434,6 +432,21 @@ export function markHandlers(host: NiiVueHost): Handlers {
           if (!view.drawUndo) throw missing()
           view.drawUndo()
           break
+        case 'redo':
+          if (!view.drawRedo) throw missing()
+          view.drawRedo()
+          break
+        case 'bucket': {
+          if (!view.drawBucketFill) throw missing()
+          const plane = mapped(params, 'slice', SLICE_TYPES)
+          if (plane !== undefined && plane > SLICE_TYPES.sagittal)
+            throw new Error(
+              'A bucket fill stays in an axial, coronal or sagittal slice, or omits slice for 3D.',
+            )
+          const filled = view.drawBucketFill(point(params, 'start_mm'), plane)
+          view.drawScene()
+          return { action, filled }
+        }
         case 'close':
           if (!view.closeDrawing) throw missing()
           view.closeDrawing()
@@ -445,7 +458,8 @@ export function markHandlers(host: NiiVueHost): Handlers {
             throw new Error(
               `Filling needs a shape: one of ${Object.keys(PEN_SHAPES).join(', ')}.`,
             )
-          const plane = sliceType(params, 'slice') ?? SLICE_TYPES.axial
+          const plane =
+            mapped(params, 'slice', SLICE_TYPES) ?? SLICE_TYPES.axial
           if (plane > SLICE_TYPES.sagittal)
             throw new Error(
               'A fill lies in an axial, coronal or sagittal slice.',
@@ -466,7 +480,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
           if (!view.drawingToSVG)
             throw new Error("This page's NiiVue cannot trace a drawing as SVG.")
           const svg = view.drawingToSVG(
-            sliceType(params, 'slice'),
+            mapped(params, 'slice', SLICE_TYPES),
             integer(params, 'slice_index'),
           )
           if (svg === null) throw new Error('There is no drawing to trace.')
@@ -504,7 +518,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
             "This page's NiiVue cannot trace its annotations as SVG.",
           )
         out.svg = view.annotationsToSVG(
-          sliceType(params, 'slice'),
+          mapped(params, 'slice', SLICE_TYPES),
           number(params, 'slice_position'),
         )
       }
@@ -863,7 +877,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         const added = measureLine(
           point(params, 'start_mm'),
           point(params, 'end_mm'),
-          sliceType(params, 'slice'),
+          mapped(params, 'slice', SLICE_TYPES),
           styleFrom(view.annotationStyle),
         )
         view.addAnnotation(added, true)
@@ -936,6 +950,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
         start?: { x?: unknown; y?: unknown }
         end?: { x?: unknown; y?: unknown }
         width?: unknown
+        nodes?: unknown
       }
     | undefined
   const isAt = (p?: { x?: unknown; y?: unknown }) =>
@@ -960,6 +975,11 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     throw new Error(
       `annotation needs at least id, sliceType, slicePosition and polygons (or a shape: text with its end, or ${ANNOTATION_SHAPES.join(', ')} with start and end).`,
     )
+  // NiiVue projects every shape's start and end to draw and edit it.
+  if (shape && !isText && !(isAt(shape.start) && isAt(end)))
+    throw new Error(
+      'shape needs start and end {x, y} in mm (a text note: its end).',
+    )
   if (made.text !== undefined && typeof made.text !== 'string')
     throw new Error('annotation text must be a string.')
   const width = shape?.width
@@ -968,6 +988,17 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     !(typeof width === 'number' && Number.isFinite(width) && width > 0)
   )
     throw new Error('shape.width must be a positive number of world units.')
+  const nodes = shape?.nodes
+  if (
+    nodes !== undefined &&
+    !(
+      Array.isArray(nodes) &&
+      nodes.every((n) => isAt(n?.anchor) && isAt(n?.in) && isAt(n?.out))
+    )
+  )
+    throw new Error(
+      'shape.nodes must be bezier nodes, each with anchor, in and out {x, y}.',
+    )
   const { anchorMM } = made
   if (
     anchorMM !== undefined &&

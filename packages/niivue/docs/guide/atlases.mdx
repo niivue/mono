@@ -36,7 +36,7 @@ await nv.loadVolumes([
 The URL can also be a `File`, and `addColormap(name, { R, G, B, labels })`
 registers a table you build in code. `labels` may be empty: it still marks
 the colormap as a label table. Built-in label colormaps include
-`freesurfer`, `itksnap`, `slicer3d` and `Random` (generated per volume);
+`freesurfer`, `itksnap`, `slicer3d`, `totalsegmentator` and `Random` (generated per volume);
 `nv.colormapNames('label')` lists them all:
 
 ```js
@@ -54,9 +54,40 @@ least codes 0 to 255 and grows to every code the volume holds, in all of
 its 4D frames and when `updateVolumeData` or an edit brings higher codes, so
 a live segmentation keeps distinct colors.
 
+A FreeSurfer segmentation (an MGH/MGZ file named `aseg.mgz`,
+`aparc+aseg.mgz`, `wmparc.mgz`, `synthseg.mgz` and the like, or an MGH whose
+header marks it as labels) instead gets `freesurfer`, FreeSurfer's own color table
+(`FreeSurferColorLUT.txt`) with its structure names, including the cortical
+codes past 255. The reader marks it by setting the header's `intent_name` to
+`freesurfer`, so a NIfTI file with that intent name and the label intent
+code (`NIFTI_INTENT_LABEL`, 1002) gets the table too.
+
+An MGH or MGZ file can carry its own color table (SynthSeg and samseg write
+one). That table is used first, whatever the file is called. Background (ID 0)
+stays transparent, and so that no region vanishes, an entry marked fully
+transparent is drawn opaque. Saved as NIfTI, which has no place for a table,
+the volume reloads with FreeSurfer's names if they agree with its own, and
+with `Random` otherwise. An NVD document keeps the table.
+
+Without a table, the voxels have the last word. If one of them is not in FreeSurfer's table,
+the whole volume gets `Random`, because it is some other atlas. If an MGH
+voxel is not a whole number (`p.aseg.mgz`, `lh.dwhite.ribbon.mgz`), the file
+is not a label map at all. Only loaded frames are checked, and again when
+the rest of a 4D volume loads. A `colormap` you pass is always used.
+
+The legend lists only the labels a volume holds, so a large table such as
+`freesurfer` (about 1800 entries) shows just the structures present.
+
 Label volumes are sampled with nearest-neighbor interpolation on 2D slices,
 so region borders stay sharp. A volume's `isNearestInterpolation` option
 overrides that choice.
+
+`totalsegmentator` (TotalSegmentator v2 `total` IDs) also lists each entry's SNOMED code in `codes`
+(`SCT:<type>[/SCT:<modifier>]`, the modifier being laterality) and carries
+cinematic materials (`lookupColorMap('totalsegmentator')`). A DICOM SEG's segment
+codes can be matched against `codes` to pick a material; NiiVue does not do the
+matching. TotalSegmentator's own SEG writer omits the laterality modifier, so a
+type-only code matches both sides of a paired organ.
 
 ## Reading labels
 
@@ -105,8 +136,9 @@ nv.drawColormap = 'torso'
 await nv.loadDrawing('/volumes/torsoLabel.nii.gz')
 ```
 
-A drawing holds codes 0 to 255, so `drawColormap` accepts any label
-colormap whose codes fit and refuses the rest. See
+A drawing holds codes 0 to 255, so `drawColormap` takes a label colormap's
+entries with those codes: `freesurfer` draws its subcortical labels. A table
+with negative codes, or none from 1 to 255, is refused. See
 [Drawing and segmentation](/guide/drawing/) for editing the drawing.
 
 ## Probabilistic and mesh atlases
@@ -119,9 +151,9 @@ voxel). `hiddenLabels` hides PAQD labels as it does for a label volume.
 Meshes can carry atlas labels too. MZ3 atlas meshes load with `loadMeshes`,
 and list their labels in the legend, as a label volume does;
 `setMesh(0, { isLegendVisible: false })` or `setVolume(i, { isLegendVisible: false })`
-takes one out, and `nv.isLegendVisible = false` hides the legend. Readers for
-FreeSurfer annot files and GIfTI label layers have not been ported yet, so
-other mesh atlas formats do not load.
+takes one out, and `nv.isLegendVisible = false` hides the legend. FreeSurfer
+annot and label files and GIfTI label files load as label layers; see
+[Meshes and layers](/guide/meshes/#layers).
 
 NiiVue 0.x had `addLabel()` for text labels in the 3D view. This version
 does not. The `@niivue/uikit` package's `UIKitPointLabelOverlay` draws a text

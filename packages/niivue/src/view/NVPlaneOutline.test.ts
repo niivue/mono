@@ -152,6 +152,33 @@ describe('plane outlines', () => {
     expect(data?.vertices[4 * 7]).toBeGreaterThan(0)
     expect(data?.vertices[4 * 7 + 2]).toBe(5)
     expect(buildPlaneOutline3DRenderData([], red)).toBeNull()
+    // A triangle: three edge bands, inner corners inside (a nonzero band).
+    const tri = buildPlaneOutline3DRenderData(
+      [{ cornersMM: square.cornersMM.slice(0, 3) }],
+      red,
+    )
+    expect(tri?.indices).toHaveLength(6 * 3)
+    expect(tri?.vertices[3 * 7]).toBeGreaterThan(0)
+    expect(tri?.vertices[3 * 7]).toBeLessThan(10)
+    // A thin triangle's small altitude, not its shortest side, bounds the band.
+    const thin = buildPlaneOutline3DRenderData(
+      [
+        {
+          cornersMM: [
+            [0, 0, 0],
+            [100, 0, 0],
+            [50, 0.4, 0],
+          ],
+        },
+      ],
+      red,
+    )?.vertices
+    for (let i = 3; i < 6; i++) {
+      expect(thin?.[i * 7]).toBeGreaterThan(0)
+      expect(thin?.[i * 7]).toBeLessThan(100)
+      expect(thin?.[i * 7 + 1]).toBeGreaterThan(0)
+      expect(thin?.[i * 7 + 1]).toBeLessThan(0.4)
+    }
   })
 
   test('merging offsets the second set of indices', () => {

@@ -8,6 +8,7 @@ import { log } from '@/logger'
 import { VOLUME_DEFAULTS } from '@/NVConstants'
 import type { ChunkStreamCounts, ChunkStreamDetail } from '@/NVEvents'
 import type { NVImage } from '@/NVTypes'
+import { isAbortError } from '@/slide/slideSource'
 import {
   type ChunkStackFuse,
   chunkRegions,
@@ -15,9 +16,10 @@ import {
   stackInputs,
   stackModes,
 } from '@/view/chunkStackFuse'
+import { dimensionsMatch } from '@/view/NVOrient'
 import { NVRenderer } from '@/view/NVRenderer'
-import { chunkExplodeEnabled } from './ChunkExplode'
-import type { ChunkResidencyManager } from './ChunkResidency'
+import { chunkExplodeEnabled, renderedExplode } from './ChunkExplode'
+import { CHUNK_RETRY_MS, type ChunkResidencyManager } from './ChunkResidency'
 import {
   chunksInFrustum,
   chunksNotClippedOut,
@@ -69,10 +71,9 @@ export const MAX_CHUNKS_PER_TILE = 1024
  * Streaming-pump budget per `pumpChunkUploads` call. The pump uploads chunks
  * (each: source fetch + orient + gradient) round-robin across chunked volumes
  * until either the wall-clock budget or the hard cap is reached, then yields so
- * the next frame can present the freshly-resident bricks. A wall-clock budget
- * (rather than a fixed count) self-tunes: when uploads are cheap (cached fetch,
- * fast GPU) many land per frame for a quick fill; when they are expensive the
- * frame still yields promptly. The cap bounds the worst case.
+ * the next frame can present the freshly-resident bricks. The budget leaves out
+ * GPU time, so cheap uploads (cached fetch) fill quickly. The cap bounds the GPU
+ * work, which each pump waits for once (`_uploadsDone`).
  */
 const CHUNK_UPLOAD_BUDGET_MS = 8
 export const MAX_CHUNK_UPLOADS_PER_FRAME = 24
@@ -133,6 +134,8 @@ export interface StreamEntry<TChunk, TUploader> {
   kind: 'chunked'
   /** Volume object that owns mutable per-volume render options. */
   volume: NVImage
+  /** An unlit upload must gain a gradient if this entry later draws lit bricks. */
+  uploadedUnlit?: boolean
   /** GPU residency bookkeeping for the volume's chunks. */
   manager: ChunkResidencyManager<TChunk>
   /** On-demand uploader the streaming pump drives to fill the manager. */
@@ -160,6 +163,8 @@ export interface StreamEntry<TChunk, TUploader> {
   cubicSafe: boolean
   /** Tracks how this volume's working set travels across its chunk grid. */
   predictor: ChunkTravelPredictor
+  /** Residency budget never set below this: a volume split only by its size. */
+  minBudgetBytes?: number
   /** Chunk indices this frame's working set asked for, across every tile. */
   requestedThisFrame: number[]
   /** Chunks currently on speculative fetch, so a stale guess can be released. */
@@ -169,10 +174,10 @@ export interface StreamEntry<TChunk, TUploader> {
   /**
    * Decoded source bytes for this volume's chunks, so a chunk evicted from the
    * GPU is demoted here instead of destroyed. Owned by the entry rather than
-   * the uploader: the bytes outlive an uploader rebuild, and survive a plan
-   * swap by being re-keyed alongside the resident chunks.
+   * the uploader: the bytes outlive an uploader rebuild and, keyed by source
+   * region, a plan swap. The key has no frame, so a new source clears it.
    */
-  decoded: ByteLru<number, Uint8Array>
+  decoded: ByteLru<string, Uint8Array>
   /** Source bytes per voxel, which sets what the decoded tier costs to hold. */
   sourceBytesPerVoxel: number
   /**
@@ -215,9 +220,6 @@ export abstract class ChunkStreamRenderer<
   // bindCachedVolume to switch the active volume/gradient texture per tile
   // when rendering multi-instance global3d scenes.
   protected _texCache: Map<string, TSingle | TEntry> = new Map()
-  // True once any chunk was uploaded without a real gradient (unlit). If lighting
-  // is later enabled, those chunks are re-streamed so they gain gradients.
-  protected _uploadedUnlit = false
   // Set when the active volume is chunked; null for single-texture volumes.
   // draw() branches on this to run the multi-chunk loop.
   protected _activeChunked: TEntry | null = null
@@ -250,7 +252,8 @@ export abstract class ChunkStreamRenderer<
   abstract placeholderOverlay: TTex | null
   abstract overlayChunks: TTex[] | null
   abstract paqdChunks: TTex[] | null
-  abstract coarseFloorTexture: TTex | null
+  abstract coarseFloorGradientTexture: TTex | null
+  abstract get coarseFloorTexture(): TTex | null
   abstract overlayAlphaBlend: number
   abstract overlayColorBlend: number
   abstract gradientAmount: number
@@ -362,15 +365,19 @@ export abstract class ChunkStreamRenderer<
     // not the one current after the await: a colormap change landing in
     // between must still find the entry stale.
     const displayKey = chunkedDisplayKey(vol, entry.modulation)
+    // Likewise the source: a frame switch may commit before the refresh that
+    // rebuilds the entry, and none of the old frame's bricks may carry over.
+    const sourceKey = volumeSourceKey(vol)
+    const isSameSource = sourceKey === entry.sourceKey
     const oldToNew = matchChunksByContent(entry.plan, newPlan)
     // Resident bricks bake the display state of the uploader that made them.
     // When that state has changed since (a colormap set but not yet
     // refreshed), keeping them would show the old state, so none carry over.
-    const carryOver = displayKey === entry.displayKey
+    const carryOver = isSameSource && displayKey === entry.displayKey
     const keepResident = carryOver
       ? chunksToKeepResident(
           oldToNew,
-          !this._needsGradient(),
+          !this._needsGradient(vol),
           (ci) => entry.manager.getChunk(ci)?.hasGradient,
           newPlan,
           entry.manager.budgetBytes,
@@ -386,7 +393,9 @@ export abstract class ChunkStreamRenderer<
     )
     const newUploader = made instanceof Promise ? await made : made
     entry.uploader.dispose()
+    if (!isSameSource) entry.decoded.clear()
     entry.uploader = newUploader
+    const wasDrawn = entry.manager.residentCount > 0
     entry.manager.remap(
       keepResident,
       newPlan.chunks.length,
@@ -394,10 +403,6 @@ export abstract class ChunkStreamRenderer<
         ? { oldPlan: entry.plan, newPlan }
         : undefined,
     )
-    // Chunk indices are plan-relative, so the tier is re-keyed by the same
-    // content match: a brick the new plan still contains keeps its bytes, and
-    // a refocus back to this level finds them.
-    entry.decoded.remap(oldToNew)
     // A new grid makes the recorded travel meaningless (a refocused octree of
     // the same volume keeps it), and the old uploader took its outstanding
     // speculative reads with it.
@@ -415,15 +420,23 @@ export abstract class ChunkStreamRenderer<
     this._resetChunkBindings(entry)
     entry.volume = vol
     entry.displayKey = displayKey
-    entry.sourceKey = volumeSourceKey(vol)
+    entry.sourceKey = sourceKey
     // Keep at least one chunk resident for the first post-swap frame; the pump
     // streams the rest from the next working set.
-    if (entry.manager.residentCount === 0) {
-      const chunk0 = await entry.uploader.uploadChunk(0)
-      if (!chunk0.hasGradient) this._uploadedUnlit = true
-      entry.manager.admit(0, chunk0)
-    }
+    if (wasDrawn && entry.manager.residentCount === 0)
+      await this._uploadNow(entry, 0)
     this._onPlanSwapped(entry)
+  }
+
+  /** A resident chunk, or -1. */
+  protected _drawnChunk(entry: TEntry): number {
+    return entry.plan.chunks.findIndex((_, i) => entry.manager.getChunk(i))
+  }
+
+  protected async _uploadNow(entry: TEntry, index: number): Promise<void> {
+    const chunk = await entry.uploader.uploadChunk(index)
+    if (!chunk.hasGradient) entry.uploadedUnlit = true
+    entry.manager.admit(index, chunk)
   }
 
   /**
@@ -435,6 +448,7 @@ export abstract class ChunkStreamRenderer<
     plan: ChunkPlan
     chunkTextures: (TTex | null)[]
     overlayChunks: TTex[] | null
+    stackFuse: ChunkStackFuse<TTex> | null
     paqdChunks: TTex[] | null
   } | null {
     if (!this._activeChunked) return null
@@ -458,6 +472,7 @@ export abstract class ChunkStreamRenderer<
         (this.overlayChunks && this.overlayChunks.length === chunkCount
           ? this.overlayChunks
           : null),
+      stackFuse: this._stackFuse,
       paqdChunks:
         this.paqdChunks && this.paqdChunks.length === chunkCount
           ? this.paqdChunks
@@ -590,7 +605,8 @@ export abstract class ChunkStreamRenderer<
     isCutaway: boolean,
     mirrors: ChunkResidencyManager<TChunk>[] = [],
   ): void {
-    if (!entry) return
+    // A floor-only render draws no bricks (see endChunkFrame).
+    if (!entry || this._usesRenderFloor(entry)) return
     // Exploded view: the whole plan is the working set. Explode spreads the
     // blocks apart (often beyond the framed extent), so a frustum cull would
     // drop the blocks that pan off the viewport edges during a rotate; the LRU
@@ -640,7 +656,7 @@ export abstract class ChunkStreamRenderer<
       entry.plan,
       ordered,
       [entry.manager, ...mirrors],
-      this._needsGradient(),
+      this._needsGradient(entry.volume),
       entry.requestedThisFrame,
     )
     for (const ci of capped) {
@@ -698,7 +714,7 @@ export abstract class ChunkStreamRenderer<
     mirrors: ChunkResidencyManager<TChunk>[] = [],
   ): void {
     if (!entry) return
-    if (chunkExplodeEnabled(entry.volume.chunkExplode)) {
+    if (renderedExplode(entry.volume)) {
       for (const ci of crossing) {
         entry.manager.requestUpload(ci)
         for (const m of mirrors) m.requestUpload(ci)
@@ -717,7 +733,7 @@ export abstract class ChunkStreamRenderer<
       entry.plan,
       ordered,
       [entry.manager, ...mirrors],
-      this._needsGradient(),
+      this._needsGradient(entry.volume),
       entry.requestedThisFrame,
     )
     for (const ci of capped) {
@@ -736,16 +752,46 @@ export abstract class ChunkStreamRenderer<
   beginChunkFrame(): void {
     this._frameNow = performance.now()
     this._fadeActive = false
-    this._refreshUnlitChunksForLighting()
     this._ensureSingleGradients()
     for (const entry of this._texCache.values()) {
       if (entry.kind !== 'chunked') continue
+      if (entry.uploadedUnlit && this._needsGradient(entry.volume)) {
+        entry.uploadedUnlit = false
+        entry.manager.remap(new Map(), entry.plan.chunks.length)
+        this._resetChunkBindings(entry)
+      }
       // Predict from the frame that just ended, before its record is cleared.
       // Here rather than in the pump because the pump is paused mid-drag, and a
       // drag is exactly when the view is travelling and worth fetching ahead of.
       this._speculateAhead(entry)
       entry.requestedThisFrame.length = 0
       entry.manager.beginFrame()
+    }
+  }
+
+  /**
+   * After every tile's requests: a 'slices' plan's bricks off the drawn planes
+   * (its prefetch slabs) queue behind the visible ones. No render tile asks
+   * for them, since its 3D render draws the floor alone.
+   */
+  endChunkFrame(): void {
+    const entry = this._activeChunked
+    if (!entry || !this._usesRenderFloor(entry)) return
+    if (entry.requestedThisFrame.length === 0) return
+    const mirrors = this._combinedOverlayEntries.map((e) => e.manager)
+    // Plan order (visible, then prefetch nearest the focus), capped to what
+    // every manager can hold: a budget split after planning (an overlay
+    // added) must not stamp more than fits.
+    const capped = chunkIndicesForAllBudgets(
+      entry.plan,
+      entry.plan.chunks.map((_, ci) => ci),
+      [entry.manager, ...mirrors],
+      this._needsGradient(entry.volume),
+      entry.requestedThisFrame,
+    )
+    for (const ci of capped) {
+      entry.manager.requestUpload(ci)
+      for (const m of mirrors) m.requestUpload(ci)
     }
   }
 
@@ -800,25 +846,26 @@ export abstract class ChunkStreamRenderer<
     }
   }
 
-  /**
-   * Whether the per-chunk gradient pass must run. Lighting is not the only
-   * consumer: gradient opacity and silhouette read the same texture's magnitude
-   * and direction, so an unlit volume with either turned up still needs it.
-   */
-  protected _needsGradient(): boolean {
+  protected _usesRenderFloor(entry: TEntry): boolean {
     return (
-      this.gradientAmount > 0 || this.gradientOpacity > 0 || this.silhouette > 0
+      entry === this._activeChunked &&
+      entry.volume.chunkIsRenderFloorOnly === true &&
+      this.coarseFloorTexture !== null &&
+      this.coarseFloorGradientTexture !== null
     )
   }
 
-  protected _refreshUnlitChunksForLighting(): void {
-    if (!this._needsGradient() || !this._uploadedUnlit) return
-    this._uploadedUnlit = false
-    for (const entry of this._texCache.values()) {
-      if (entry.kind !== 'chunked') continue
-      entry.manager.remap(new Map(), entry.plan.chunks.length)
-      this._resetChunkBindings(entry)
-    }
+  protected _needsGradient(volume?: NVImage): boolean {
+    const lit =
+      this.gradientAmount > 0 || this.gradientOpacity > 0 || this.silhouette > 0
+    const base = this._activeChunked
+    if (!lit || !volume || !base || !this._usesRenderFloor(base)) return lit
+    // The floor has its own gradient. Its slice bricks and co-registered
+    // overlays only supply colour to the slice pass.
+    return (
+      volume !== base.volume &&
+      !this._combinedOverlayEntries.some((entry) => entry.volume === volume)
+    )
   }
 
   /**
@@ -844,6 +891,7 @@ export abstract class ChunkStreamRenderer<
     if (this._pumpInFlight) return false
     this._pumpInFlight = true
     let admitted = false
+    let hasLogged = false
     let uploaded = 0
     const start = performance.now()
     try {
@@ -868,7 +916,7 @@ export abstract class ChunkStreamRenderer<
       ) {
         progressed = false
         for (const entry of this._texCache.values()) {
-          if (entry.kind !== 'chunked') continue
+          if (entry.kind !== 'chunked' || entry.volume.chunkHold?.()) continue
           if (
             uploaded >= MAX_CHUNK_UPLOADS_PER_FRAME ||
             performance.now() - start >= CHUNK_UPLOAD_BUDGET_MS
@@ -886,23 +934,31 @@ export abstract class ChunkStreamRenderer<
           try {
             const chunk = await uploader.uploadChunk(i)
             if (entry.manager.generation === gen) {
-              if (!chunk.hasGradient) this._uploadedUnlit = true
+              if (!chunk.hasGradient) entry.uploadedUnlit = true
               entry.manager.admit(i, chunk)
+              // The whole-volume aliases point at chunk 0.
+              if (i === 0) this._onPlanSwapped(entry)
             } else {
               entry.manager.discardUpload(i, chunk)
             }
           } catch (err) {
-            // Isolate a single chunk's failure: mark it failed and keep pumping.
-            // failUpload clears the in-flight marker so a later working-set pass
-            // re-enqueues it. Rethrowing would reject the whole pump and stop the
-            // view's self-driven re-render loop, freezing all streaming until an
-            // unrelated redraw (e.g. a drag) re-kicks it.
-            entry.manager.failUpload(i)
+            // Isolate a single chunk's failure: it waits out its retry while the
+            // bricks behind it load. Rethrowing would reject the whole pump and
+            // stop the view's self-driven re-render loop, freezing all streaming
+            // until an unrelated redraw (e.g. a drag) re-kicks it.
             // An abort is this renderer's own doing (the view stopped wanting
             // the chunk, or the uploader was disposed), so it is not a failure
-            // to report.
-            if (!(err instanceof Error && err.name === 'AbortError'))
+            // to report or to wait out.
+            const isAborted = isAbortError(err)
+            // Once a pump: a store that is down fails every brick.
+            if (!isAborted && !hasLogged) {
               log.error('chunk upload failed', err)
+              hasLogged = true
+            }
+            // After a remap, `i` names another brick.
+            if (entry.manager.generation === gen)
+              entry.manager.failUpload(i, isAborted ? 0 : CHUNK_RETRY_MS)
+            progressed = true
             continue
           }
           admitted = true
@@ -912,6 +968,7 @@ export abstract class ChunkStreamRenderer<
       }
       if (await this._fuseStackChunks(start + CHUNK_UPLOAD_BUDGET_MS))
         admitted = true
+      if (admitted) await this._uploadsDone()
     } finally {
       this._pumpInFlight = false
     }
@@ -983,7 +1040,7 @@ export abstract class ChunkStreamRenderer<
   protected _dimsMatchBase(vol: NVImage, baseVol: NVImage): boolean {
     const a = vol.dimsRAS
     const b = baseVol.dimsRAS
-    return !!a && !!b && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+    return !!a && !!b && dimensionsMatch(a.slice(1, 4), b.slice(1, 4))
   }
 
   /**
@@ -1082,6 +1139,27 @@ export abstract class ChunkStreamRenderer<
     return { resident, pending, inFlight, total }
   }
 
+  /** The queued uploads no pump would take now: those a `chunkHold` keeps
+   * waiting, and failed ones waiting for their retry. */
+  waitingUploads(): {
+    held: number
+    holds: Promise<unknown>[]
+    retrying: number
+  } {
+    let held = 0
+    let retrying = 0
+    const holds: Promise<unknown>[] = []
+    for (const entry of this._texCache.values()) {
+      if (entry.kind !== 'chunked') continue
+      const hold = entry.volume.chunkHold?.()
+      if (hold) {
+        holds.push(hold)
+        held += entry.manager.pendingUploadCount
+      } else retrying += entry.manager.retryingUploadCount
+    }
+    return { held, holds, retrying }
+  }
+
   protected _stackFusePending(): number {
     const fuse = this._stackFuse
     const base = this._activeChunked
@@ -1168,8 +1246,20 @@ export abstract class ChunkStreamRenderer<
    * volume reload.
    */
   rebakeChunkedOverlays(): void {
-    for (const entry of this._combinedOverlayEntries) entry.manager.destroy()
-    this._activeOverlayChunked?.manager.destroy()
+    // Every cache of the old output goes: remap (unlike destroy) bumps the
+    // generation so an upload in flight is discarded, outstanding reads are
+    // cancelled, and the decoded tier is consulted before the chunkSource.
+    for (const entry of [
+      ...this._combinedOverlayEntries,
+      this._activeOverlayChunked,
+    ]) {
+      if (!entry) continue
+      const n = entry.plan.chunks.length
+      entry.manager.remap(new Map(), n)
+      for (let i = 0; i < n; i++) entry.uploader.cancelChunk(i)
+      entry.speculative.clear()
+      entry.decoded.clear()
+    }
     this._invalidateBindGroupCache()
   }
 
@@ -1198,7 +1288,7 @@ export abstract class ChunkStreamRenderer<
     ctx: TCtx,
     vol: NVImage,
     plan: ChunkPlan,
-    decoded: ByteLru<number, Uint8Array>,
+    decoded: ByteLru<string, Uint8Array>,
     modulation: ModulationTextureParams | null,
   ): TUploader | Promise<TUploader>
 
@@ -1221,4 +1311,8 @@ export abstract class ChunkStreamRenderer<
    * Re-fuse the channel stack's chunks until `deadline`; whether any changed.
    */
   protected abstract _fuseStackChunks(deadline: number): Promise<boolean>
+
+  /** Ends a pump: WebGPU waits for its bricks, or cached ones queue on the GPU
+   * by the hundred, each holding transient textures. */
+  protected async _uploadsDone(): Promise<void> {}
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ByteLru } from '@/byteLru'
 import type { NVImage, VolumeChunkSourceRequest } from '@/NVTypes'
+import { regionKey } from '@/view/chunkStackFuse'
 import {
   createChunkFetcher,
   MAX_PREFETCHED_CHUNKS,
@@ -81,7 +82,7 @@ describe('createChunkFetcher', () => {
 
   test('a prefetched read is reused, then served from the decoded tier', async () => {
     const src = pendingSource()
-    const decoded = new ByteLru<number, Uint8Array>(1 << 20)
+    const decoded = new ByteLru<string, Uint8Array>(1 << 20)
     const image = makeImage({ img: null, chunkSource: src.chunkSource })
     const fetcher = createChunkFetcher(image, plan, 1, decoded)
     fetcher.prefetchChunk(5)
@@ -93,6 +94,11 @@ describe('createChunkFetcher', () => {
     expect((await fetcher.takeChunkBytes(5))[0]).toBe(5)
     expect(src.requests.length).toBe(1)
     expect([decoded.stats.hits, decoded.stats.misses]).toEqual([1, 1])
+    // After a re-plan the same region has another index: still no read.
+    const moved = { ...plan, chunks: plan.chunks.slice(4) }
+    const replanned = createChunkFetcher(image, moved, 1, decoded)
+    expect((await replanned.takeChunkBytes(1))[0]).toBe(5)
+    expect(src.requests.length).toBe(1)
   })
 
   test('a failed read is retried, not cached', async () => {
@@ -141,6 +147,26 @@ describe('createChunkFetcher', () => {
     )
     for (let i = 20; i < 40; i++) fetcher.prefetchChunk(i)
     expect(src.requests.length).toBe(MAX_PREFETCHED_CHUNKS)
+  })
+
+  test('a stale take does not refill the decoded tier', async () => {
+    const src = pendingSource()
+    const decoded = new ByteLru<string, Uint8Array>(1 << 20)
+    const image = makeImage({ img: null, chunkSource: src.chunkSource })
+    const fetcher = createChunkFetcher(image, plan, 1, decoded)
+    const taken = fetcher.takeChunkBytes(5)
+    fetcher.cancelChunk(5)
+    // A source that ignores the abort still resolves with now-stale bytes.
+    src.resolve(5)
+    await taken
+    expect(decoded.size).toBe(0)
+    // Warm hit, then a rebake clears the tier before the take resumes.
+    const { texOrigin, texDims } = plan.chunks[6]
+    decoded.set(regionKey(0, texOrigin, texDims), new Uint8Array(4).fill(9))
+    const warm = fetcher.takeChunkBytes(6)
+    decoded.clear()
+    expect((await warm)[0]).toBe(9)
+    expect(decoded.size).toBe(0)
   })
 
   test('cancel aborts the read and frees its slot', () => {

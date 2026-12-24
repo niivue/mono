@@ -249,3 +249,11 @@ describe('Leica', () => {
     )
   })
 })
+
+test('scans unclosed vendor elements in linear time', () => {
+  const start = performance.now()
+  const open = '<DataObject ObjectType="PixelDataRepresentation">'
+  expect(philipsLevels(`DPUfsImport${open.repeat(40000)}`)).toBeNull()
+  // A few ms; a quadratic scan takes seconds.
+  expect(performance.now() - start).toBeLessThan(1000)
+})

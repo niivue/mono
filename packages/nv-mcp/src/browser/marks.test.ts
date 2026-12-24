@@ -101,6 +101,21 @@ describe('edit_drawing', () => {
     expect(view.drawScene).toHaveBeenCalledTimes(4)
   })
 
+  it('bucket-fills in a plane or in 3D', async () => {
+    const view = baseView({ drawRedo: mock(), drawBucketFill: mock(() => 7) })
+    const { edit_drawing } = markHandlers(hostOf(view))
+    expect(
+      await edit_drawing({
+        action: 'bucket',
+        start_mm: [1, 2, 3],
+        slice: 'coronal',
+      }),
+    ).toEqual({ action: 'bucket', filled: 7 })
+    await edit_drawing({ action: 'bucket', start_mm: [1, 2, 3] })
+    expect(view.drawBucketFill).toHaveBeenNthCalledWith(1, [1, 2, 3], 1)
+    expect(view.drawBucketFill).toHaveBeenNthCalledWith(2, [1, 2, 3], undefined)
+  })
+
   it('fills a shape in the drawing', async () => {
     const view = baseView({ drawShapeFill: mock(() => true) })
     const { edit_drawing } = markHandlers(hostOf(view))
@@ -182,7 +197,7 @@ describe('edit_drawing', () => {
   it('refuses no action, no volume, and a page that cannot draw', async () => {
     const { edit_drawing } = markHandlers(hostOf(baseView()))
     await expect(edit_drawing({})).rejects.toThrow(
-      'edit_drawing needs an action: one of create, load, undo, close, svg, fill.',
+      'edit_drawing needs an action: one of create, load, undo, redo, close, svg, fill, bucket.',
     )
     await expect(edit_drawing({ action: 'create' })).rejects.toThrow(
       "This page's NiiVue cannot create a drawing.",
@@ -647,6 +662,10 @@ describe('edit_annotations', () => {
     expect(bad({ slicePosition: '0.5' })).toThrow(
       'annotation needs at least id',
     )
+    // Audit 981-r3: a bezier with polygons but no bounds broke rendering.
+    expect(bad({ shape: { type: 'bezier', nodes: [] } })).toThrow(
+      'shape needs start and end',
+    )
     expect(view.addAnnotation).not.toHaveBeenCalled()
   })
 
@@ -887,11 +906,23 @@ describe('set_plane_outlines', () => {
     const { set_plane_outlines } = markHandlers(hostOf(view))
     expect(
       set_plane_outlines({
-        outlines: [{ corners: square, color: [0, 1, 1], width: 3 }],
+        outlines: [
+          {
+            corners: square,
+            color: [0, 1, 1],
+            width: 3,
+            is_slice_visible: false,
+          },
+        ],
       }),
     ).toEqual({ outlines: 1 })
     expect(view.planeOutlines).toEqual([
-      { cornersMM: square, color: [0, 1, 1, 1], width: 3 },
+      {
+        cornersMM: square,
+        color: [0, 1, 1, 1],
+        width: 3,
+        isSliceVisible: false,
+      },
     ])
     expect(set_plane_outlines({ outlines: null })).toEqual({ outlines: 0 })
   })
@@ -900,8 +931,8 @@ describe('set_plane_outlines', () => {
     const view = baseView({ planeOutlines: [] })
     const { set_plane_outlines } = markHandlers(hostOf(view))
     expect(() =>
-      set_plane_outlines({ outlines: [{ corners: square.slice(0, 3) }] }),
-    ).toThrow('four [x, y, z] points')
+      set_plane_outlines({ outlines: [{ corners: square.slice(0, 2) }] }),
+    ).toThrow('three or more [x, y, z] points')
     expect(() =>
       set_plane_outlines({
         outlines: [{ corners: [...square.slice(0, 3), [0, 'a', 0]] }],

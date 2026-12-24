@@ -9,12 +9,6 @@
     <link rel="stylesheet" href="/niivue.css" />
     <style>
       /* --ink is the active label's colour (set from JS). */
-      header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px 14px;
-      }
       /* Its own row, so switching tools does not resize the canvas. */
       #toolOptions {
         order: 1;
@@ -85,21 +79,12 @@
         border-radius: var(--nv-radius);
       }
       footer {
-        display: flex;
-        justify-content: space-between;
         gap: 2em;
-      }
-      /* One line each, so hovering a control never shifts the canvas. */
-      footer > * {
-        min-width: 0;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
       }
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <select id="toolSelect" aria-label="Tool" title="What a left drag on a 2D slice does. Esc cancels a half-drawn shape, then deselects, then returns to navigating.">
         <optgroup id="navGroup" label="Navigate">
           <option value="nav:8" selected>Move crosshair</option>
@@ -121,6 +106,7 @@
           <option value="line">Line</option>
           <option value="arrow">Arrow</option>
           <option value="spline">Spline</option>
+          <option value="bezier">Pen</option>
           <option value="livewire">Livewire (snaps to edges)</option>
           <option value="bidirectional">Bidirectional (long and short axis)</option>
           <option value="text">Text</option>
@@ -247,7 +233,7 @@
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
-    <footer>
+    <footer class="nv-footer-split">
       <output id="toolHint" for="toolSelect"></output>
       <span id="location">Annotations&nbsp;</span>
     </footer>

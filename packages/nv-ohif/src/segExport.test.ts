@@ -167,3 +167,47 @@ test('a CSV label with a carriage return stays one cell', () => {
   ])
   expect(csv).toContain('Label,"left\rright"')
 })
+
+test('packs non-byte-aligned frames identically for array and callback sources', () => {
+  // 3x3 = 9 pixels/frame -> second frame starts at bit 9 (byte 1, bit 1)
+  const make = (k: number) => ({
+    rows: 3,
+    cols: 3,
+    labels: new Uint8Array([1, 0, 2, 0, 1, 0, 0, 2, 0]),
+    ipp: [0, 0, k] as [number, number, number],
+    rowDir: [1, 0, 0] as [number, number, number],
+    colDir: [0, 1, 0] as [number, number, number],
+    spacing: [1, 1] as [number, number],
+    inst: {
+      SOPClassUID: '1.2.840.10008.5.1.4.1.1.2',
+      SOPInstanceUID: `1.2.3.${k}`,
+    },
+  })
+  const frames = [make(0), make(1)]
+  const segs = [seg(2), seg(1)] // unsorted: value 1 then value 2
+  const h = {
+    StudyInstanceUID: '1.2.3',
+    SeriesDescription: 'odd',
+    ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
+    PixelSpacing: [1, 1],
+    SliceThickness: 1,
+  } as never
+  const arrDs = buildSegDataset(frames, segs, h, () => [0, 0, 0])
+  const cbDs = buildSegDataset(
+    () => frames.map((f) => ({ ...f, labels: f.labels.slice() })),
+    segs,
+    h,
+    () => [0, 0, 0],
+  )
+  expect(arrDs?.NumberOfFrames).toBe(4)
+  expect(cbDs?.NumberOfFrames).toBe(4)
+  const arrBytes = Array.from(new Uint8Array(arrDs?.PixelData as ArrayBuffer))
+  const cbBytes = Array.from(new Uint8Array(cbDs?.PixelData as ArrayBuffer))
+  expect(cbBytes).toEqual(arrBytes)
+  // 4 frames x 9 bits = 36 bits = 5 bytes
+  expect(arrBytes).toHaveLength(5)
+  // Frame 0 (seg 1): bits 0, 4 -> 0x11; Frame 1 (seg 1): bits 9, 13 -> byte 1 = 0x22
+  // Frame 2 (seg 2): bits 20, 25 -> byte 2 = 0x10, byte 3 = 0x02
+  // Frame 3 (seg 2): bits 29, 34 -> byte 3 |= 0x20 (0x22), byte 4 = 0x04
+  expect(arrBytes).toEqual([0x11, 0x22, 0x10, 0x22, 0x04])
+})

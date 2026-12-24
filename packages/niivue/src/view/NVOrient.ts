@@ -1,7 +1,14 @@
+import * as NVCmaps from '@/cmap/NVCmaps'
+import { log } from '@/logger'
 import { COLORMAP_TYPE } from '@/NVConstants'
 import type { NVImage } from '@/NVTypes'
 import { objectId } from '@/volume/dataVersion'
-import { reorientRGBA } from '@/volume/utils'
+import {
+  type ModulationTextureParams,
+  modulationFitsTextureLimit,
+} from '@/volume/modulation'
+import { isIdentityPermutation } from '@/volume/reorient'
+import { reorientRGBA, rgbAlphaLut, rgbToRgba } from '@/volume/utils'
 
 export function computeNegRange(nvimage: NVImage): {
   mnNeg: number
@@ -55,6 +62,8 @@ export type OrientUniforms = {
   isLabel: number
   labelMin: number
   labelWidth: number
+  /** Alpha of generated label colours outside the table; 0 = clamp to it. */
+  offTableAlpha: number
   /** Label-boundary probe distance in input voxels; 0 = filled regions. */
   atlasOutline: number
 }
@@ -84,6 +93,7 @@ export function buildOrientUniforms(
     isLabel: isLabelVol ? 1.0 : 0.0,
     labelMin: isLabelVol ? (nvimage.colormapLabel?.min ?? 0) : 0,
     labelWidth: isLabelVol ? (nvimage.colormapLabel?.lut?.length ?? 0) / 4 : 0,
+    offTableAlpha: NVCmaps.offTableAlpha(nvimage) / 255,
     // Only a label volume takes the outline branch, so a stray value on a
     // scalar volume is dropped here rather than in each shader.
     atlasOutline: isLabelVol ? Math.max(0, nvimage.atlasOutline ?? 0) : 0,
@@ -104,10 +114,7 @@ export function prepareRGBAData(nvimage: NVImage): {
   ]
   const dimsOut = [nvimage.dimsRAS[1], nvimage.dimsRAS[2], nvimage.dimsRAS[3]]
   const nVox3D = dimsIn[0] * dimsIn[1] * dimsIn[2]
-  const isRAS =
-    nvimage.img2RASstep[0] === 1 &&
-    nvimage.img2RASstep[1] === nvimage.dimsRAS[1] &&
-    nvimage.img2RASstep[2] === nvimage.dimsRAS[1] * nvimage.dimsRAS[2]
+  const isRAS = isIdentityPermutation(nvimage)
 
   const dt = nvimage.hdr.datatypeCode
   if (!nvimage.img) {
@@ -128,7 +135,7 @@ export function prepareRGBAData(nvimage: NVImage): {
 
   let rgbaData: Uint8Array
   if (dt === 128) {
-    // RGB: 3 bytes per voxel -> pad to RGBA
+    // RGB: calMin..calMax windows the brightness into alpha
     const rgb = isRAS
       ? raw
       : reorientRGBA(
@@ -138,22 +145,11 @@ export function prepareRGBAData(nvimage: NVImage): {
           nvimage.img2RASstart,
           nvimage.img2RASstep,
         )
-    const nVoxOut = isRAS ? nVox3D : dimsOut[0] * dimsOut[1] * dimsOut[2]
-    rgbaData = new Uint8Array(nVoxOut * 4)
-    for (
-      let i = 0, ridx = 0, didx = 0;
-      i < nVoxOut;
-      ++i, ridx += 3, didx += 4
-    ) {
-      const r = rgb[ridx] ?? 0
-      const g = rgb[ridx + 1] ?? 0
-      const b = rgb[ridx + 2] ?? 0
-      const a = Math.floor((r + g + b) / 3)
-      rgbaData[didx] = r
-      rgbaData[didx + 1] = g
-      rgbaData[didx + 2] = b
-      rgbaData[didx + 3] = a
-    }
+    rgbaData = rgbToRgba(
+      rgb,
+      rgbAlphaLut(nvimage.calMin, nvimage.calMax),
+      nVox3D,
+    )
   } else if (dt === 2304) {
     // RGBA: 4 bytes per voxel
     rgbaData = isRAS
@@ -192,8 +188,9 @@ export function prepareRGBAData(nvimage: NVImage): {
 
 /**
  * Key over every input of {@link prepareRGBAData}: the `img` buffer identity,
- * offset, length and data version, the 4D frame, the datatype, the native and
- * RAS dims, the RAS mapping, and the identity of the CPU modulation array. A
+ * offset, length and data version, the 4D frame, the datatype, an RGB volume's
+ * window (its alpha), the native and RAS dims, the RAS mapping, and the
+ * identity of the CPU modulation array. A
  * renderer that keeps an RGB/RGBA volume's texture skips the upload while it
  * is unchanged.
  */
@@ -207,6 +204,7 @@ export function rgbaTextureKey(nvimage: NVImage): string {
     nvimage._dataVersion ?? 0,
     nvimage.frame4D ?? 0,
     nvimage.hdr.datatypeCode,
+    nvimage.hdr.datatypeCode === 128 ? [nvimage.calMin, nvimage.calMax] : '',
     nvimage.dims?.slice(1, 4).join('x') ?? '',
     nvimage.dimsRAS?.slice(1, 4).join('x') ?? '',
     nvimage.img2RASstart?.join(',') ?? '',
@@ -220,4 +218,61 @@ export function dimensionsMatch(
   b: readonly number[],
 ): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index])
+}
+
+export function orientColormapKey(nvimage: NVImage): string {
+  if (nvimage.colormapLabel !== null && nvimage.colormapLabel !== undefined) {
+    const label = NVCmaps.shownLabelLut(nvimage)
+    return label
+      ? `label:${objectId(label)}:${objectId(label.lut)}`
+      : 'label:none'
+  }
+  return `${NVCmaps.colormapKey(nvimage.colormap)}:${NVCmaps.colormapKey(nvimage.colormapNegative)}:${nvimage.isColormapInverted ? 1 : 0}`
+}
+
+export function filterSupportedModulation(
+  mod: ModulationTextureParams | null,
+  maxTexture3D: number,
+  backend: string,
+): ModulationTextureParams | null {
+  if (modulationFitsTextureLimit(mod, maxTexture3D)) return mod
+  log.warn(
+    `modulation disabled: grid ${mod?.dims.join('x')} exceeds ${backend} max 3D texture size (${maxTexture3D})`,
+  )
+  return null
+}
+
+/**
+ * An RGB/RGBA volume's RGBA8 texture, kept across updates so new voxels are
+ * written into it instead of a new allocation.
+ */
+export type RGBATextureCache<TTex> = {
+  texture: TTex
+  texDims: number[]
+  /** rgbaTextureKey of the voxels last written. */
+  key: string
+}
+
+export function prepareRGBATextureCacheBase<TTex>(
+  nvimage: NVImage,
+  existing: RGBATextureCache<TTex> | null,
+  create: (texDims: readonly number[]) => TTex,
+  write: (
+    texture: TTex,
+    rgbaData: Uint8Array,
+    texDims: readonly number[],
+  ) => void,
+  destroy: (texture: TTex) => void,
+): RGBATextureCache<TTex> {
+  const key = rgbaTextureKey(nvimage)
+  if (existing && existing.key === key) return existing
+  const { rgbaData, texDims } = prepareRGBAData(nvimage)
+  let cache = existing
+  if (!cache || !dimensionsMatch(cache.texDims, texDims)) {
+    if (existing) destroy(existing.texture)
+    cache = { texture: create(texDims), texDims, key }
+  }
+  write(cache.texture, rgbaData, texDims)
+  cache.key = key
+  return cache
 }

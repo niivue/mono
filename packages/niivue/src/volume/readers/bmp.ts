@@ -18,11 +18,12 @@ export async function read(
   hdr.pixDims = [1, 1, 1, 1, 1, 0, 0, 0]
   hdr.affine = [
     [hdr.pixDims[1], 0, 0, -(hdr.dims[1] - 2) * 0.5 * hdr.pixDims[1]],
-    [0, hdr.pixDims[2], 0, -(hdr.dims[2] - 2) * 0.5 * hdr.pixDims[2]],
-    [0, 0, hdr.pixDims[3], -(hdr.dims[3] - 2) * 0.5 * hdr.pixDims[3]],
+    // Row 0 at the top; z turns with y so the image is rotated, not mirrored.
+    [0, -hdr.pixDims[2], 0, (hdr.dims[2] - 2) * 0.5 * hdr.pixDims[2]],
+    [0, 0, -hdr.pixDims[3], (hdr.dims[3] - 2) * 0.5 * hdr.pixDims[3]],
     [0, 0, 0, 1],
   ]
-  hdr.numBitsPerVoxel = 8
+  hdr.numBitsPerVoxel = 32
   hdr.datatypeCode = NiiDataType.DT_RGBA32
   let isGrayscale = true
   for (let i = 0; i < data.length; i += 4) {
@@ -33,6 +34,7 @@ export async function read(
   }
   if (isGrayscale) {
     hdr.datatypeCode = NiiDataType.DT_UINT8
+    hdr.numBitsPerVoxel = 8
     const grayscaleData = new Uint8Array(width * height)
     for (let i = 0, j = 0; i < data.length; i += 4, j++) {
       grayscaleData[j] = data[i]

@@ -11,25 +11,11 @@ import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan, Vec3i, VolumeChunkDesc } from '@/volume/chunking'
 import { objectId } from '@/volume/dataVersion'
 import type { ModulationTextureParams } from '@/volume/modulation'
+import { expandRgbToRgba, rgbToRgba } from '@/volume/utils'
 
 /** NIfTI datatype codes for color volumes. */
 const DT_RGB24 = 128
 const DT_RGBA32 = 2304
-
-// Identity tokens for label-colormap objects: a rebuilt LUT (new object) must
-// change the display key even if its contents happen to match, and comparing
-// contents byte-by-byte per updateVolume would be wasteful.
-const _displayObjectIds = new WeakMap<object, number>()
-let _nextDisplayObjectId = 1
-
-function displayObjectId(o: object): number {
-  let id = _displayObjectIds.get(o)
-  if (id === undefined) {
-    id = _nextDisplayObjectId++
-    _displayObjectIds.set(o, id)
-  }
-  return id
-}
 
 /**
  * Key over every display-affecting input the chunked uploaders bake into their
@@ -51,7 +37,7 @@ export function chunkedDisplayKey(
 ): string {
   const label = shownLabelLut(nvimage)
   const labelKey = label
-    ? `${displayObjectId(label)}:${label.lut ? displayObjectId(label.lut) : ''}`
+    ? `${objectId(label)}:${label.lut ? objectId(label.lut) : ''}`
     : ''
   return [
     colormapKey(nvimage.colormap),
@@ -148,22 +134,14 @@ export function coarseFloorKey(
 ): string {
   return [
     coarseVol.url || coarseVol.name,
-    coarseVol.img
-      ? `${objectId(coarseVol.img.buffer)}:${coarseVol.img.byteOffset}:${coarseVol.img.byteLength}`
-      : '',
     wholeVolumeTextureKey(coarseVol, mtx),
   ].join('|')
 }
 
-/** Whether a datatype is a color (RGB/RGBA) source uploaded straight to RGBA8. */
-export function isRGBAChunkDatatype(datatypeCode: number): boolean {
-  return datatypeCode === DT_RGB24 || datatypeCode === DT_RGBA32
-}
-
 /**
  * Convert a chunk's extracted color bytes to RGBA8, the format both backends
- * upload for color volumes. RGB24 (3 bytes/voxel) is expanded with an opaque
- * alpha; RGBA32 (4 bytes/voxel) is already in the target layout and returned
+ * upload for color volumes. RGB24 (3 bytes/voxel) takes its alpha from `alpha`
+ * (rgbAlphaLut), or is opaque without one; RGBA32 (4 bytes/voxel) is returned
  * as-is. This is the per-chunk analogue of the single-texture `rgba2Texture`
  * bypass — color sources skip the orient/colormap shader entirely.
  *
@@ -172,40 +150,16 @@ export function isRGBAChunkDatatype(datatypeCode: number): boolean {
 export function chunkRGBA(
   chunkBytes: Uint8Array,
   datatypeCode: number,
+  alpha: Uint8Array | null = null,
 ): Uint8Array {
   if (datatypeCode === DT_RGBA32) return chunkBytes
   if (datatypeCode !== DT_RGB24) {
     throw new Error(`chunkRGBA: datatype ${datatypeCode} is not RGB/RGBA`)
   }
-  const voxels = (chunkBytes.length / 3) | 0
-  const out = new Uint8Array(voxels * 4)
-  for (let v = 0, s = 0, d = 0; v < voxels; v++, s += 3, d += 4) {
-    out[d] = chunkBytes[s]
-    out[d + 1] = chunkBytes[s + 1]
-    out[d + 2] = chunkBytes[s + 2]
-    out[d + 3] = 255
-  }
+  if (alpha) return rgbToRgba(chunkBytes, alpha)
+  const out = new Uint8Array(Math.floor(chunkBytes.length / 3) * 4)
+  expandRgbToRgba(chunkBytes, out)
   return out
-}
-
-/**
- * True when the source image's storage order matches RAS without any permutation
- * or flip — i.e. source voxel (x,y,z) is at CPU offset (z*dy+y)*dx+x.
- *
- * Mirrors the inline check in `prepareRGBAData` (view/NVOrient.ts).
- */
-export function isIdentityPermutation(nvimage: NVImage): boolean {
-  if (!nvimage.img2RASstep || !nvimage.img2RASstart || !nvimage.dimsRAS) {
-    return false
-  }
-  return (
-    nvimage.img2RASstep[0] === 1 &&
-    nvimage.img2RASstep[1] === nvimage.dimsRAS[1] &&
-    nvimage.img2RASstep[2] === nvimage.dimsRAS[1] * nvimage.dimsRAS[2] &&
-    nvimage.img2RASstart[0] === 0 &&
-    nvimage.img2RASstart[1] === 0 &&
-    nvimage.img2RASstart[2] === 0
-  )
 }
 
 /**
@@ -333,120 +287,4 @@ export function chunkModulationForDesc(
     [tx / dx, ty / dy, tz / dz],
     [ox / dx, oy / dy, oz / dz],
   )
-}
-
-// ponytail: 16x16 measured on M4 Pro (Chromium, Bun) only; retune per engine if needed.
-const REORIENT_TILE = 16
-
-/**
- * Extract a `texDims`-sized chunk while reorienting a non-RAS-aligned source
- * into RAS row-major order. For each RAS voxel in the chunk the native CPU
- * index is `sum(img2RASstart) + x*stepX + y*stepY + z*stepZ` — the same signed
- * permutation `reorientRGBA`/`getVoxel` use. The result is byte-identical to
- * what `extractChunkBytes` would produce from an already-RAS source, so the
- * downstream orient pass runs with the identity matrix.
- *
- * Exported for unit testing. Pure CPU function; no GPU dependencies.
- *
- * @param srcBytes      Source buffer (one 3D frame) viewed as bytes.
- * @param bytesPerVoxel Source format byte stride per voxel.
- * @param texOrigin     Chunk's first RAS voxel in volume coords.
- * @param texDims       Chunk extent in RAS voxels.
- * @param img2RASstart  Per-axis native start offsets (NVImage.img2RASstart).
- * @param img2RASstep   Per-axis native strides, signed (NVImage.img2RASstep).
- */
-export function extractChunkBytesReoriented(
-  srcBytes: Uint8Array,
-  bytesPerVoxel: number,
-  texOrigin: Vec3i,
-  texDims: Vec3i,
-  img2RASstart: number[],
-  img2RASstep: number[],
-): Uint8Array {
-  const [ox, oy, oz] = texOrigin
-  const [sx, sy, sz] = texDims
-  const out = new Uint8Array(sx * sy * sz * bytesPerVoxel)
-  const startSum = img2RASstart[0] + img2RASstart[1] + img2RASstart[2]
-  const [stepX, stepY, stepZ] = img2RASstep
-  // Aligned 4-byte voxels copy as Uint32 (bit-exact, NaN payloads kept).
-  // ponytail: 4-byte only; 1/2-byte need their own loop copies (JSC polymorphism).
-  if (bytesPerVoxel === 4 && srcBytes.byteOffset % 4 === 0) {
-    const base = startSum + ox * stepX + oy * stepY + oz * stepZ
-    return copyWordsReoriented(
-      srcBytes,
-      out,
-      base,
-      sx,
-      sy,
-      sz,
-      stepX,
-      stepY,
-      stepZ,
-    )
-  }
-  let dst = 0
-  for (let z = 0; z < sz; z++) {
-    const baseZ = startSum + (oz + z) * stepZ
-    for (let y = 0; y < sy; y++) {
-      const baseZY = baseZ + (oy + y) * stepY
-      for (let x = 0; x < sx; x++) {
-        const srcOff = (baseZY + (ox + x) * stepX) * bytesPerVoxel
-        for (let b = 0; b < bytesPerVoxel; b++) {
-          out[dst++] = srcBytes[srcOff + b]
-        }
-      }
-    }
-  }
-  return out
-}
-
-// Separate function: inlining these loops into the byte path slowed the
-// generic 1/2-byte copy 10-30% in JSC. Views are built here, not passed in.
-function copyWordsReoriented(
-  srcBytes: Uint8Array,
-  out: Uint8Array,
-  base: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  stepX: number,
-  stepY: number,
-  stepZ: number,
-): Uint8Array {
-  const src = new Uint32Array(
-    srcBytes.buffer,
-    srcBytes.byteOffset,
-    Math.floor(srcBytes.byteLength / 4),
-  )
-  const dst = new Uint32Array(out.buffer)
-  if (Math.abs(stepZ) !== 1) {
-    let d = 0
-    for (let z = 0; z < sz; z++) {
-      const baseZ = base + z * stepZ
-      for (let y = 0; y < sy; y++) {
-        let s = baseZ + y * stepY
-        for (let x = 0; x < sx; x++, s += stepX) dst[d++] = src[s]
-      }
-    }
-    return out
-  }
-  // RAS z is the source's unit-stride axis (an x/z transpose): each x step
-  // jumps a whole slice to a new cache line, so tile x against z to reuse
-  // each line across a tile's rows. Tiling x/y transposes measured slower.
-  const sliceOut = sx * sy
-  for (let y = 0; y < sy; y++) {
-    const baseY = base + y * stepY
-    for (let z0 = 0; z0 < sz; z0 += REORIENT_TILE) {
-      const z1 = Math.min(sz, z0 + REORIENT_TILE)
-      for (let x0 = 0; x0 < sx; x0 += REORIENT_TILE) {
-        const x1 = Math.min(sx, x0 + REORIENT_TILE)
-        for (let z = z0; z < z1; z++) {
-          let s = baseY + z * stepZ + x0 * stepX
-          let d = z * sliceOut + y * sx + x0
-          for (let x = x0; x < x1; x++, s += stepX) dst[d++] = src[s]
-        }
-      }
-    }
-  }
-  return out
 }

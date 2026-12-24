@@ -44,6 +44,18 @@ export function pairedImageUrlCandidates(url: string): string[] {
   return [`${stem}.${brik}${suffix}`, `${stem}.${brik}.gz${suffix}`]
 }
 
+/** Whether a document may link `url` alone: no detached data, or the sibling the loader finds. */
+export function isPairedDataLinkable(
+  url: string | undefined,
+  pairedData: string | File | undefined,
+): boolean {
+  return (
+    pairedData == null ||
+    (typeof pairedData === 'string' &&
+      pairedImageUrlCandidates(url ?? '').includes(pairedData))
+  )
+}
+
 /**
  * Whether `url` answers a GET with a success status. The body is cancelled as
  * soon as the status is known, so a large data file is not downloaded twice.

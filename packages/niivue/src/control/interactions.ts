@@ -19,7 +19,10 @@ import {
   emitPan2DChange,
   emitScaleMultiplierChange,
 } from '@/control/cameraEvents'
-import { computeBoundsPixelRect } from '@/control/canvasRegistry'
+import {
+  computeBoundsPixelRect,
+  getCanvasInstances,
+} from '@/control/canvasRegistry'
 import * as DragModes from '@/control/dragModes'
 import {
   clampScale3D,
@@ -47,6 +50,7 @@ import type NiiVue from '@/NVControl'
 import type {
   AnnotationPoint,
   AnnotationTool,
+  BezierNode,
   NVImage,
   PolygonWithHoles,
   VectorAnnotation,
@@ -68,7 +72,6 @@ import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas } from '@/view/sliceUtils'
 import {
   type ClipDrawPlane,
-  chunkExplodeEnabled,
   clipPlaneToMMAxisPlane,
   type ExplodedBlockFace,
   explodedChunkAABB,
@@ -77,6 +80,7 @@ import {
   pickExplodedBlockFace,
   pickExplodedVoxel,
   rayBlockFacePointMM,
+  renderedExplode,
 } from '@/volume/ChunkExplode'
 import { chunksNotClippedOut } from '@/volume/ChunkVisibility'
 import {
@@ -335,18 +339,19 @@ function moveGrabTo(
     ann.shape.end = step(s.end)
     if (s.start2) ann.shape.start2 = step(s.start2)
     if (s.end2) ann.shape.end2 = step(s.end2)
+    if (s.nodes)
+      ann.shape.nodes = s.nodes.map((n) => ({
+        anchor: step(n.anchor),
+        in: step(n.in),
+        out: step(n.out),
+      }))
   }
   // Shifted curve vertices differ in the last bit from a redrawn outline,
   // which would read as erased (losing exact ellipse stats and resize). A
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
     !grab.isErased && ann.shape && s && s.type !== 'text'
-      ? Annotation.generateShape(
-          s.type,
-          ann.shape.start,
-          ann.shape.end,
-          s.width ?? ann.style.strokeWidth,
-        )
+      ? Annotation.shapeOutline(ann.shape, ann.style.strokeWidth)
       : []
   ann.polygons = redrawn.length
     ? redrawn
@@ -390,6 +395,7 @@ function resizeTo(
       // A moved point samples its picked 3D position (oblique slices).
       if (isMarkTool(ann.shape.type)) ann.anchorMM = mm
       if (box.width !== undefined) ann.shape.width = box.width
+      if (box.nodes) ann.shape.nodes = box.nodes
       ann.polygons = polygons
       sel.controlPoints = Annotation.getControlPoints(ann.shape)
     }
@@ -472,22 +478,29 @@ function handleUnderPointer(
     if (!isGrabbable(ctrl, ann)) continue
     const isText = ann.shape.type === 'text'
     if (!isText && !isOnTile(ann, tile, depth, tolerance)) continue
+    // An unselected pen curve draws no handles: only its anchors grab.
+    const stride = ann.shape.type === 'bezier' && ann.id !== selectedId ? 3 : 1
     const cps = Annotation.getControlPoints(ann.shape)
-    for (let i = 0; i < cps.length; i++) {
-      const mm = Annotation.slice2DToMMOnPlane(
-        cps[i] as AnnotationPoint,
-        ann.sliceType,
-        planeNormal,
-        planePoint,
-      )
-      const [cx, cy] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
-      // Text is grabbable only where drawn; checked last, as it scans the shapes.
-      if (
-        Math.hypot(at[0] - cx, at[1] - cy) <= radius &&
-        (!isText || isTextDrawn(ctrl, ann.id, tileIndex))
-      )
-        return { ann, cpIdx: i }
-    }
+    const canvasPoints = cps
+      .filter((_, i) => i % stride === 0)
+      .map((cp) => {
+        const mm = Annotation.slice2DToMMOnPlane(
+          cp,
+          ann.sliceType,
+          planeNormal,
+          planePoint,
+        )
+        const [x, y] = projectMMToCanvas(mm, mvpMatrix, leftTopWidthHeight)
+        return { x, y }
+      })
+    const hit = Annotation.hitTestControlPoint(
+      { x: at[0], y: at[1] },
+      canvasPoints,
+      radius,
+    )
+    // Text is grabbable only where drawn; checked last, as it scans the shapes.
+    if (hit >= 0 && (!isText || isTextDrawn(ctrl, ann.id, tileIndex)))
+      return { ann, cpIdx: hit * stride }
   }
   return null
 }
@@ -639,6 +652,7 @@ function isMultiClickTool(tool: AnnotationTool): boolean {
   return (
     tool === 'spline' ||
     tool === 'measureSpline' ||
+    tool === 'bezier' ||
     isLivewireTool(tool) ||
     tool in ANGLE_CLICKS
   )
@@ -881,9 +895,28 @@ function contourPolygons(
   ctrl: NiiVue,
   points: readonly AnnotationPoint[],
 ): PolygonWithHoles[] {
-  return isLivewireTool(ctrl.model.annotation.tool)
+  const { tool } = ctrl.model.annotation
+  if (tool === 'bezier')
+    return Annotation.generateBezierFromNodes(bezierNodes(ctrl, points))
+  return isLivewireTool(tool)
     ? Annotation.generatePolygonFromPoints(points)
     : Annotation.generateSplineFromPoints(points)
+}
+
+// Placed bezier anchors with their pulled out handles, the in handles mirrored
+// (a smooth node); an anchor without a pull (the hovered cursor) is a corner.
+function bezierNodes(
+  ctrl: NiiVue,
+  anchors: readonly AnnotationPoint[],
+): BezierNode[] {
+  return anchors.map((anchor, i) => {
+    const out = ctrl._bezierHandles[i] ?? anchor
+    return {
+      anchor: { ...anchor },
+      in: { x: 2 * anchor.x - out.x, y: 2 * anchor.y - out.y },
+      out: { ...out },
+    }
+  })
 }
 
 // Refresh the live preview: the contour through the placed points plus the
@@ -1005,6 +1038,7 @@ function commitMultiClickContour(ctrl: NiiVue): boolean {
     )
   const bounds = Annotation.pointsBounds(pts)
   newAnn.shape = { type: cfg.tool, start: bounds.start, end: bounds.end }
+  if (cfg.tool === 'bezier') newAnn.shape.nodes = bezierNodes(ctrl, pts)
   commitAnnotation(ctrl, newAnn)
   return true
 }
@@ -1085,6 +1119,13 @@ function bidirectionalPreview(ctrl: NiiVue, cursor: AnnotationPoint): void {
   ctrl.model._annotationPreview = long
     ? bidirectionalAnnotation(ctrl, long, autoShortAxis(ctrl, long))
     : null
+}
+
+/** `renderDragMode` values other than 'match', as the drag mode they act as. */
+const RENDER_DRAG = {
+  rotate: DRAG_MODE.none,
+  pan: DRAG_MODE.pan,
+  zoom: DRAG_MODE.slicer3D,
 }
 
 // Store a finished annotation and announce it.
@@ -1265,19 +1306,84 @@ function handleGraphHitTest(ctrl: NiiVue, x: number, y: number): boolean {
   return hit.type === 'frame'
 }
 
-function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
-  // composedPath reaches a focused field inside a shadow root.
+// Follow the same volume as the graph, including a bound physio trace.
+function stepFrame(
+  ctrl: NiiVue,
+  delta: number,
+  input: 'key' | 'graph',
+): boolean {
+  const vol = ctrl.model.getAssociatedVolume() ?? ctrl.volumes[0]
+  if (!vol?.id) return false
+  // Lazy frames have no timeline. A graph over them is an independent signal.
+  const source = input === 'key' ? vol.frameSource : null
+  // A group switches together, so the shortest member bounds it.
+  const count = source
+    ? Math.min(
+        ...ctrl.volumes.map((v) =>
+          v.frameSource?.group === source.group
+            ? v.frameSource.count
+            : Infinity,
+        ),
+      )
+    : (vol.nFrame4D ?? 1)
+  if (count < 2) return false
+  // Step from a pending lazy load's target; a step that does not move keeps it.
+  const pending = source && ctrl._frameRequests.get(source.group)
+  const live = pending && !pending.ctl.signal.aborted ? pending : null
+  const from = live ? live.frame : shownFrame(vol)
+  const to = Math.max(0, Math.min(from + delta, count - 1))
+  if (live && to === from) return true
+  ctrl.setFrame4D(vol.id, to).catch((e) => log.error('setFrame4D failed', e))
+  return true
+}
+
+// A key or paste event for this canvas: the pointer is over it and no text
+// field has focus (composedPath reaches one inside a shadow root).
+function isCanvasEvent(ctrl: NiiVue, e: Event): boolean {
   const active = e.composedPath()[0]
   if (
     active instanceof HTMLElement &&
     (active.isContentEditable ||
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
   )
-    return
+    return false
   const pointer = ctrl._pointerClient
-  if (!pointer || !clientToBoundsPixel(ctrl, pointer[0], pointer[1])) return
+  return !!pointer && !!clientToBoundsPixel(ctrl, pointer[0], pointer[1])
+}
+
+function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
+  if (!isCanvasEvent(ctrl, e)) return
   setNextActionTag('keydown')
   const key = e.key.toUpperCase()
+  // Cmd/Ctrl+C copies (a text selection keeps the browser's copy), never the clip-plane hotkey.
+  if (key === 'C' && (e.ctrlKey || e.metaKey)) {
+    if (
+      ctrl.opts.isDragDropEnabled &&
+      !e.defaultPrevented &&
+      !e.altKey &&
+      !e.shiftKey &&
+      window.getSelection()?.isCollapsed !== false
+    ) {
+      e.preventDefault()
+      ctrl.copyToClipboard().catch((err) => log.warn('copy failed', err))
+    }
+    return
+  }
+  if (key === 'ARROWLEFT' || key === 'ARROWRIGHT') {
+    if (
+      ctrl.isFrameHotKeyEnabled &&
+      !(
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey
+      ) &&
+      stepFrame(ctrl, key === 'ARROWLEFT' ? -1 : 1, 'key')
+    )
+      e.preventDefault()
+    return
+  }
   if (key === 'ESCAPE') {
     // Abandon a half-placed angle.
     if (ctrl._angleState !== 'none') {
@@ -1301,6 +1407,8 @@ function handleKeydown(ctrl: NiiVue, e: KeyboardEvent): void {
       // Modifiers leave Cmd/Ctrl+V to paste; a held key would spin the views.
       ctrl.sliceType = NVConstants.nextSliceType(ctrl.model.layout.sliceType)
     }
+  } else if (!ctrl.model.interaction.isKeyboardShortcutEnabled) {
+    // Off by default: the host may own these keys (#992).
   } else if (key === 'A') {
     ctrl.activeClipPlaneIndex++
     if (ctrl.activeClipPlaneIndex >= NVConstants.NUM_CLIP_PLANE) {
@@ -1619,34 +1727,38 @@ function draw3DOnExplodedBlock(
   return voxel
 }
 
-// Take a fill's undo snapshot; the returned function discards it again
-// (drawAddUndoBitmap returns fresh arrays, so restoring the prior pointers drops it).
-function beginFillUndo(ctrl: NiiVue): () => void {
-  const prevUndoBitmaps = ctrl.drawUndoBitmaps
-  const prevUndoIndex = ctrl.currentDrawUndoBitmap
-  ctrl.drawAddUndoBitmap()
-  return () => {
-    ctrl.drawUndoBitmaps = prevUndoBitmaps
-    ctrl.currentDrawUndoBitmap = prevUndoIndex
-  }
-}
-
-// Close a region fill: drop the undo snapshot of a no-op fill, else flush the
-// fill's AABB. Returns whether anything was filled.
+// Close a region fill: flush the fill's AABB. Returns whether anything was
+// filled. (A no-op fill's snapshot stores the state undo would store anyway.)
 function finishFill(
   ctrl: NiiVue,
   result: { filled: number; min: number[]; max: number[] },
-  dropUndo: () => void,
 ): boolean {
-  if (result.filled === 0) {
-    dropUndo()
-    return false
-  }
+  if (result.filled === 0) return false
   ctrl.markDrawDirty(result.min[0], result.min[1], result.min[2], 1)
   ctrl.markDrawDirty(result.max[0], result.max[1], result.max[2], 1)
   ctrl.refreshDrawing()
   ctrl._emitDrawingChanged('stroke', true)
   return true
+}
+
+// The drawing pick on a 2D tile: through-plane, the slice the tile shows, so
+// voxel selection and crosshair updates stay on the same slice across a stroke.
+function drawPickAt(
+  ctrl: NiiVue,
+  vol: NVImage,
+  mm: ArrayLike<number>,
+): { pt: [number, number, number]; mm: [number, number, number] } {
+  const hit = ctrl.activeTileHit
+  const shown: [number, number, number] = hit
+    ? NVSliceLayout.snapToShownSlice(
+        ctrl.model,
+        ctrl.view?.screenSlices[hit.tileIndex],
+        hit.sliceType,
+        mm,
+      )
+    : [mm[0], mm[1], mm[2]]
+  const v = NVTransforms.mm2vox(vol, shown)
+  return { pt: [v[0], v[1], v[2]], mm: shown }
 }
 
 // Draw a pen segment from the last pen location to ptB with the current pen.
@@ -1674,7 +1786,7 @@ function floodFill3DOnExplodedBlock(ctrl: NiiVue, vol: NVImage): boolean {
   if (!pick) return false
   const { voxel, drawingVol, keep } = pick
   if (!drawingVol) return false
-  const dropUndo = beginFillUndo(ctrl)
+  ctrl.drawAddUndoBitmap()
   const dims = vol.dimsRAS as number[]
   // Cap the fill so a click on a huge connected structure can't run unbounded.
   // The cap applies to erase (penValue 0) too; on a volume with more than 4M
@@ -1693,7 +1805,7 @@ function floodFill3DOnExplodedBlock(ctrl: NiiVue, vol: NVImage): boolean {
   if (result.hitCap) {
     log.warn(`3D flood fill stopped at the ${maxVoxels}-voxel cap`)
   }
-  finishFill(ctrl, result, dropUndo)
+  finishFill(ctrl, result)
   return true
 }
 
@@ -1728,7 +1840,7 @@ function magicWandFill(
   const winHi = (vol.calMax - sclInter) / sclSlope
   const tolerance =
     ctrl.model.draw.clickToSegmentTolerance * Math.abs(winHi - winLo)
-  const dropUndo = beginFillUndo(ctrl)
+  ctrl.drawAddUndoBitmap()
   const maxVoxels = Math.min(dims[1] * dims[2] * dims[3], 4_000_000)
   const result = magicWand3D({
     seed,
@@ -1747,7 +1859,7 @@ function magicWandFill(
   if (result.hitCap) {
     log.warn(`Magic wand stopped at the ${maxVoxels}-voxel cap`)
   }
-  if (!finishFill(ctrl, result, dropUndo)) return true
+  if (!finishFill(ctrl, result)) return true
   // Report the segmented region so a host can show its size without walking
   // the bitmap itself. Voxel volume comes from the segmented volume's own RAS
   // grid (the drawing shares that grid).
@@ -1939,7 +2051,15 @@ function pinchPointer(
     ctrl._cancelAngle()
     if (ctrl._activeDragMode !== DRAG_MODE.none)
       DragModes.handleDragRelease(ctrl)
+    // So is the pen anchor the first finger placed (its earlier ones stay).
+    const penPoints = ctrl._isBezierPull ? ctrl._annotationPolyPoints : null
     resetDragState(ctrl)
+    if (penPoints) {
+      penPoints.pop()
+      ctrl._bezierHandles.length = penPoints.length
+      if (!penPoints.length) ctrl._annotationPolyPoints = null
+      updateMultiClickPreview(ctrl, null)
+    }
     _pinches.set(ctrl, {
       distance: touchDistance(touches),
       pan: [...scene.pan2Dxyzmm],
@@ -1980,17 +2100,19 @@ function resizedPolygons(
   box: ShapeBoundsUpdate,
 ): PolygonWithHoles[] {
   const { original } = drag
+  if (drag.isErased && original.shape?.nodes && box.nodes) {
+    drag.bend ??= Annotation.bendPolygons(
+      original.shape.nodes,
+      original.polygons,
+    )
+    return drag.bend(box.nodes)
+  }
   if (drag.isErased && original.shape)
     return (
       Annotation.resizePolygons(type, original.shape, box, original.polygons) ??
       []
     )
-  return Annotation.generateShape(
-    type,
-    box.start,
-    box.end,
-    box.width ?? drag.ann.style.strokeWidth,
-  )
+  return Annotation.shapeOutline({ type, ...box }, drag.ann.style.strokeWidth)
 }
 
 // A bidirectional or angle with handle `cpIdx` dragged to `pt`: a
@@ -2089,7 +2211,28 @@ function resizeTwoLineShape(
       Annotation.getControlPoints(shape)
 }
 
+// Pull the last placed bezier anchor's out handle to the pointer (its in
+// handle mirrors it); within a click's jitter of the press it stays a corner.
+function pullBezierHandle(ctrl: NiiVue, evt: PointerEvent): void {
+  const pts = ctrl._annotationPolyPoints
+  const hit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  const mm = hit && pickOnActiveSlice(ctrl, hit[0], hit[1])
+  if (!pts?.length || !mm) return
+  const anchor = pts[pts.length - 1] as AnnotationPoint
+  const [x, y] = ctrl._annotationPressClient
+  ctrl._bezierHandles[pts.length - 1] =
+    Math.hypot(evt.clientX - x, evt.clientY - y) <= CLICK_PX
+      ? anchor
+      : Annotation.mmToSlice2D(mm, ctrl._annotationPolySliceType)
+  updateMultiClickPreview(ctrl, null)
+  ctrl.drawScene()
+}
+
 export function resetDragState(ctrl: NiiVue): void {
+  // An open contour keeps showing, as after a pen pull or a pinch (touch has
+  // no hover to redraw it).
+  const isContourOpen = ctrl._annotationPolyPoints !== null
+  ctrl._isBezierPull = false
   // An edit drag that pointerup did not finish (pointercancel, pinch,
   // annotation mode off) is reverted, as a cancel: pointerup alone records
   // its undo step.
@@ -2104,8 +2247,9 @@ export function resetDragState(ctrl: NiiVue): void {
   ctrl._annotationShapeStart = null
   // A half-placed drag-mode angle keeps showing its first arm.
   if (
-    ctrl._angleState !== 'drawing_second_line' ||
-    ctrl.model._annotationPreview !== ctrl._dragPreview
+    !isContourOpen &&
+    (ctrl._angleState !== 'drawing_second_line' ||
+      ctrl.model._annotationPreview !== ctrl._dragPreview)
   )
     ctrl.model._annotationPreview = null
   ctrl.model._annotationErasePreview = null
@@ -2312,7 +2456,7 @@ export function initInteraction(ctrl: NiiVue): void {
         !evt.altKey &&
         annVol?.matRAS &&
         annVol.chunkPlan &&
-        chunkExplodeEnabled(annVol.chunkExplode) &&
+        renderedExplode(annVol) &&
         // The block-face math builds axis-aligned mm planes from a block's mm AABB,
         // which only matches the visible face for an axis-aligned volume. On an
         // oblique/sheared volume the face would be wrong, so don't intercept —
@@ -2329,11 +2473,7 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._annotation3DFace = face
         ctrl._annotation3DMMPath = face ? [face.entryMM] : []
         if (face) setPickedBlockHighlight(ctrl, annVol, face.chunkIndex)
-        ctrl.isDragging = true
-        ctrl.activeButton = evt.button
-        ctrl.lastPointerX = evt.clientX
-        ctrl.lastPointerY = evt.clientY
-        ctrl.canvas?.setPointerCapture(evt.pointerId)
+        startAnnotationDrag(ctrl, evt)
         return
       }
     }
@@ -2354,17 +2494,18 @@ export function initInteraction(ctrl: NiiVue): void {
         !evt.altKey &&
         drawVol?.matRAS &&
         drawVol.chunkPlan &&
-        chunkExplodeEnabled(drawVol.chunkExplode)
+        renderedExplode(drawVol)
       ) {
         // Magic wand: a single right-click grows the intensity-similar region
         // from the picked voxel (no drag stroke). Checked before fill mode.
-        if (ctrl.model.draw.isClickToSegment) {
+        if (ctrl.model.draw.tool === 'wand') {
           magicWand3DOnExplodedBlock(ctrl, drawVol)
           return
         }
-        // Fill mode: a single right-click floods the connected tissue blob at
-        // the picked voxel (3D region-grow) — no drag stroke.
-        if (ctrl.drawPenFilled) {
+        // Bucket or fill mode: a single right-click floods the connected
+        // tissue blob at the picked voxel (3D region-grow), no drag stroke. A
+        // label-bounded bucket would flood the air around the blocks.
+        if (ctrl.model.draw.tool === 'bucket' || ctrl.drawPenFilled) {
           floodFill3DOnExplodedBlock(ctrl, drawVol)
           return
         }
@@ -2376,11 +2517,7 @@ export function initInteraction(ctrl: NiiVue): void {
         // a 3D-draw so pointermove paints instead of rotating the clip plane.
         ctrl._draw3DActive = true
         ctrl._draw3DLastVoxel = painted
-        ctrl.isDragging = true
-        ctrl.activeButton = evt.button
-        ctrl.lastPointerX = evt.clientX
-        ctrl.lastPointerY = evt.clientY
-        ctrl.canvas?.setPointerCapture(evt.pointerId)
+        startAnnotationDrag(ctrl, evt)
         return
       }
     }
@@ -2396,37 +2533,30 @@ export function initInteraction(ctrl: NiiVue): void {
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol) {
-          // Magic wand: a single click on the slice grows the intensity-similar
-          // region from the picked voxel (no stroke). Checked before the pen. In
-          // 2D mode the grow is confined to the clicked slice plane; otherwise it
-          // grows through the whole connected 3D structure.
-          if (ctrl.model.draw.isClickToSegment) {
-            const wandVox = NVTransforms.mm2vox(vol, mm)
-            const restrictAxis = ctrl.model.draw.clickToSegmentIs2D
-              ? sliceTypeDim(ctrl.activeTileHit.sliceType)
-              : undefined
-            magicWandFill(
-              ctrl,
-              vol,
-              [
-                Math.round(wandVox[0]),
-                Math.round(wandVox[1]),
-                Math.round(wandVox[2]),
-              ],
-              restrictAxis,
-            )
-            ctrl.setCrosshairPos(mm)
+          const { pt, mm: shown } = drawPickAt(ctrl, vol, mm)
+          const depth = sliceTypeDim(ctrl.activeTileHit.sliceType)
+          // A mosaic tile past the volume edge shows no slice (its depth stays
+          // unsnapped): paint nothing, or a filled pen wraps to the far face.
+          if (
+            pt[depth] < 0 ||
+            pt[depth] >= (vol.dimsRAS as number[])[depth + 1]
+          ) {
+            startAnnotationDrag(ctrl, evt)
+            return
+          }
+          // Wand and bucket: a single click grows a region from the picked
+          // voxel (no stroke). In 2D mode the grow stays in the clicked slice
+          // plane; otherwise it grows through the connected 3D structure.
+          const { tool, clickToSegmentIs2D } = ctrl.model.draw
+          if (tool === 'wand' || tool === 'bucket') {
+            const plane = clickToSegmentIs2D ? depth : undefined
+            if (tool === 'wand') magicWandFill(ctrl, vol, pt, plane)
+            else ctrl._drawBucketFillVoxel(pt, plane)
+            ctrl._setCrosshairPos(shown, NaN, false)
             return
           }
           // Save undo state before first stroke
           ctrl.drawAddUndoBitmap()
-          // Convert screen → mm → voxel
-          const vox = NVTransforms.mm2vox(vol, mm)
-          const pt = [
-            Math.round(vox[0]),
-            Math.round(vox[1]),
-            Math.round(vox[2]),
-          ]
           ctrl._drawPenLocation = pt
           ctrl._drawPenAxCorSag = ctrl.activeTileHit.sliceType
           ctrl._drawPenFillPts = [pt.slice()]
@@ -2445,14 +2575,10 @@ export function initInteraction(ctrl: NiiVue): void {
           })
           ctrl.markDrawDirty(pt[0], pt[1], pt[2], ctrl.model.draw.penSize)
           ctrl.refreshDrawing()
-          ctrl.setCrosshairPos(mm)
+          ctrl._setCrosshairPos(shown, NaN, false)
         }
       }
-      ctrl.isDragging = true
-      ctrl.activeButton = evt.button
-      ctrl.lastPointerX = evt.clientX
-      ctrl.lastPointerY = evt.clientY
-      ctrl.canvas?.setPointerCapture(evt.pointerId)
+      startAnnotationDrag(ctrl, evt)
       return
     }
     // isHandleGrab: a press on any shown shape's handle drags it, whatever the
@@ -2555,6 +2681,7 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl._annotationPolySliceType = sliceType
             ctrl._annotationPolySlicePosition = slicePosition
             ctrl._annotationPolyAnchorMM = mm as [number, number, number]
+            ctrl._bezierHandles = []
             resetLivewire(ctrl)
             // As a drag shape does: Delete must not hit an older selection.
             ctrl.model._annotationSelection = null
@@ -2562,8 +2689,9 @@ export function initInteraction(ctrl: NiiVue): void {
           const poly = ctrl._annotationPolyPoints as AnnotationPoint[]
           // isClickToPlace (cornerstone's conventions): a click back near the
           // first point closes the contour, as a double-click does.
+          // A bezier closes there always, as pen tools do (no double-tap on touch).
           if (
-            cfg.isClickToPlace &&
+            (cfg.isClickToPlace || tool === 'bezier') &&
             !(tool in ANGLE_CLICKS) &&
             (isLivewireTool(tool) ? ctrl._livewireClicks : poly.length) >= 3 &&
             isNearFirstPoint(ctrl, evt, poly[0] as AnnotationPoint)
@@ -2610,6 +2738,12 @@ export function initInteraction(ctrl: NiiVue): void {
             }
           } else if (append) {
             poly.push(pt2d)
+            // A bezier anchor's handles follow the drag until release.
+            if (tool === 'bezier') {
+              ctrl._annotationPressClient = [evt.clientX, evt.clientY]
+              ctrl._isBezierPull = true
+              startAnnotationDrag(ctrl, evt)
+            }
           }
           if (poly.length === ANGLE_CLICKS[tool]) {
             const ann = angleAnnotation(ctrl, poly)
@@ -2618,7 +2752,8 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl.drawScene()
             return
           }
-          updateMultiClickPreview(ctrl, pt2d)
+          // The press placed pt2d: no cursor on top of it (hover adds one).
+          updateMultiClickPreview(ctrl, null)
           ctrl.drawScene()
           return
         }
@@ -2697,7 +2832,7 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       if (mode === DRAG_MODE.crosshair) {
         const mm = pickOnActiveSlice(ctrl, px, py)
-        if (mm) ctrl.setCrosshairPos(mm)
+        if (mm) ctrl._setCrosshairPos(mm, NaN, false)
       } else if (
         mode === DRAG_MODE.pan ||
         mode === DRAG_MODE.slicer3D ||
@@ -2736,9 +2871,8 @@ export function initInteraction(ctrl: NiiVue): void {
           if (ctrl.drawPenAutoClose && ctrl._drawPenFillPts.length > 2) {
             penLineTo(ctrl, vol, ctrl._drawPenFillPts[0])
           }
+          let isFilled = false
           if (ctrl.drawPenFilled && ctrl._drawPenFillPts.length > 2) {
-            const currentUndo =
-              ctrl.drawUndoBitmaps[ctrl.currentDrawUndoBitmap] ?? null
             const fillResult = drawPenFilled({
               penFillPts: ctrl._drawPenFillPts,
               penAxCorSag: ctrl._drawPenAxCorSag,
@@ -2746,9 +2880,11 @@ export function initInteraction(ctrl: NiiVue): void {
               dims: vol.dimsRAS,
               penValue: ctrl.model.draw.penValue,
               fillOverwrites: ctrl.model.draw.isFillOverwriting,
-              currentUndoBitmap: currentUndo,
+              // Merged below from only the bricks the stroke touched.
+              currentUndoBitmap: null,
             })
             if (fillResult.success) {
+              isFilled = true
               ;(ctrl.model.drawingVolume as NVImage).img = fillResult.drawBitmap
             }
           }
@@ -2756,6 +2892,9 @@ export function initInteraction(ctrl: NiiVue): void {
           for (const p of ctrl._drawPenFillPts) {
             ctrl.markDrawDirty(p[0], p[1], p[2], penSize)
           }
+          // After marking: the fill lies inside the points' box.
+          if (isFilled && !ctrl.model.draw.isFillOverwriting)
+            ctrl._mergeDrawUndoLabels()
           ctrl.refreshDrawing()
         }
         ctrl._drawPenLocation = [NaN, NaN, NaN]
@@ -2763,6 +2902,8 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._drawPenFillPts = []
         ctrl._emitDrawingChanged('stroke', true)
       }
+      // The release can land past the last pointermove.
+      if (ctrl._isBezierPull) pullBezierHandle(ctrl, evt)
       endEditDrag(ctrl, evt)
       // Finalize shape creation on mouse-up
       if (ctrl.model.annotation.isEnabled && ctrl._annotationShapeStart) {
@@ -2977,7 +3118,7 @@ export function initInteraction(ctrl: NiiVue): void {
       if (ctrl._activeDragMode === DRAG_MODE.crosshairPan) {
         ctrl._crosshairPanDidDrag = true
       }
-      DragModes.handleDragRelease(ctrl)
+      DragModes.handleDragRelease(ctrl, true)
     }
     try {
       // Commit the stroke, as pointerup does. A raster stroke paints incrementally
@@ -3165,12 +3306,7 @@ export function initInteraction(ctrl: NiiVue): void {
       if (mm) {
         const vol = ctrl.model.getVolumes()[0]
         if (vol?.dimsRAS) {
-          const vox = NVTransforms.mm2vox(vol, mm)
-          const newPt = [
-            Math.round(vox[0]),
-            Math.round(vox[1]),
-            Math.round(vox[2]),
-          ]
+          const { pt: newPt, mm: shown } = drawPickAt(ctrl, vol, mm)
           if (!isSamePoint(ctrl._drawPenLocation, newPt)) {
             penLineTo(ctrl, vol, newPt)
             const penSize = ctrl.model.draw.penSize
@@ -3184,10 +3320,14 @@ export function initInteraction(ctrl: NiiVue): void {
             ctrl._drawPenLocation = newPt
             ctrl._drawPenFillPts.push(newPt.slice())
             ctrl.refreshDrawing()
-            ctrl.setCrosshairPos(mm)
+            ctrl._setCrosshairPos(shown, NaN, false)
           }
         }
       }
+      return
+    }
+    if (ctrl._isBezierPull) {
+      pullBezierHandle(ctrl, evt)
       return
     }
     const drag = ctrl._editDrag
@@ -3412,7 +3552,7 @@ export function initInteraction(ctrl: NiiVue): void {
       switch (ctrl._activeDragMode) {
         case DRAG_MODE.crosshair: {
           const mm = pickOnActiveSlice(ctrl, px, py)
-          if (mm) ctrl.setCrosshairPos(mm)
+          if (mm) ctrl._setCrosshairPos(mm, NaN, false)
           break
         }
         case DRAG_MODE.pan:
@@ -3459,11 +3599,15 @@ export function initInteraction(ctrl: NiiVue): void {
       ctrl.drawScene()
       return
     }
-    // Pan / zoom as the primary drag move the 3D view rather than rotate it.
+    // Pan / zoom as the primary drag move the 3D view rather than rotate it;
+    // renderDragMode can fix it apart from the 2D drag mode.
+    const fixed = ctrl.model.interaction.renderDragMode
     const renderMode =
-      ctrl.activeButton === 0
-        ? ctrl.model.interaction.primaryDragMode
-        : DRAG_MODE.none
+      ctrl.activeButton !== 0
+        ? DRAG_MODE.none
+        : fixed === 'match'
+          ? ctrl.model.interaction.primaryDragMode
+          : RENDER_DRAG[fixed]
     if (renderMode === DRAG_MODE.pan || renderMode === DRAG_MODE.slicer3D) {
       if (renderMode === DRAG_MODE.pan) {
         const tile =
@@ -3476,13 +3620,22 @@ export function initInteraction(ctrl: NiiVue): void {
           p[0] + (2 * deltaX * dpr) / w,
           p[1] - (2 * deltaY * dpr) / h,
         ]
-      }
-      // ponytail: 2D zoom not yoked here (pinch yokes it); add if asked.
-      else
+      } else {
+        const scaleBefore = ctrl.model.scene.scaleMultiplier
         ctrl.scaleMultiplier = clampScale3D(
-          ctrl.model.scene.scaleMultiplier * Math.exp(-deltaY * 0.01),
-          ctrl.model.scene.scaleMultiplier,
+          scaleBefore * Math.exp(-deltaY * 0.01),
+          scaleBefore,
         )
+        // Yoked, the slices zoom by the same ratio (as the render wheel).
+        if (ctrl.model.interaction.isYoked3DTo2DZoom) {
+          ctrl.model.scene.pan2Dxyzmm[3] = yokedZoom2D(
+            ctrl.model.scene.pan2Dxyzmm[3],
+            scaleBefore,
+            ctrl.model.scene.scaleMultiplier,
+          )
+          emitPan2DChange(ctrl)
+        }
+      }
       ctrl.drawScene()
       return
     }
@@ -3525,17 +3678,8 @@ export function initInteraction(ctrl: NiiVue): void {
     // Wheel over the 4D timeline graph: step to previous/next frame
     const graphLayout = ctrl.view?.graphLayout as GraphLayout | null
     if (graphLayout && graphHitTest(px, py, graphLayout)) {
-      // Target the associated volume (matches graph-click scrubbing) when a
-      // physio signal is bound to one, else the background volume.
-      const vol = ctrl.model.getAssociatedVolume() ?? ctrl.volumes[0]
       const delta = evt.deltaY > 0 ? 1 : -1
-      if (vol?.id && (vol.nFrame4D ?? 1) > 1) {
-        // Spatial 4D volume: discrete per-frame stepping takes precedence.
-        // setFrame4D keeps the marker in the zoom window (ensureGraphCursorVisible).
-        ctrl
-          .setFrame4D(vol.id, (vol.frame4D ?? 0) + delta)
-          .catch((e) => log.error('setFrame4D failed', e))
-      } else if (ctrl.signals.length > 0) {
+      if (!stepFrame(ctrl, delta, 'graph') && ctrl.signals.length > 0) {
         // Fallback for a non-spatial signal graph: scrub the cursor. Negated so
         // the marker moves on screen the same way the 4D frame marker does.
         ctrl.stepSignalCursor(-delta)
@@ -3544,12 +3688,15 @@ export function initInteraction(ctrl: NiiVue): void {
     }
     const hit = ctrl.view?.hitTest(px, py)
     if (!hit) return
-    // 2D slice: zoom in pan mode, otherwise step the crosshair through slices.
+    // 2D slice: zoom in pan or zoom-box mode, otherwise step through slices.
     // slicer3D also pans/zooms on drag, but its wheel scrolls slices, as in 0.6.
     if (!hit.isRender) {
+      // A zoom box only zooms in, so the wheel zooms in both directions.
+      const isZoomDrag = (mode: number) =>
+        mode === DRAG_MODE.pan || mode === DRAG_MODE.roiSelection
       const isPanZoomMode =
-        ctrl.model.interaction.primaryDragMode === DRAG_MODE.pan ||
-        ctrl.model.interaction.secondaryDragMode === DRAG_MODE.pan
+        isZoomDrag(ctrl.model.interaction.primaryDragMode) ||
+        isZoomDrag(ctrl.model.interaction.secondaryDragMode)
       if (isPanZoomMode) {
         const zoomDirection = evt.deltaY < 0 ? 1 : -1
         const zoom = NVTransforms.stepZoom2D(
@@ -3704,63 +3851,49 @@ export function initInteraction(ctrl: NiiVue): void {
   ctrl.canvas?.addEventListener('wheel', ctrl._eventListeners.wheel, {
     passive: false,
   })
+  ctrl._eventListeners.paste = (e: Event) => {
+    if (!ctrl.opts.isDragDropEnabled || e.defaultPrevented) return
+    if (!isCanvasEvent(ctrl, e)) return
+    e.preventDefault()
+    // clipboardData is only readable during the event.
+    const files = Array.from((e as ClipboardEvent).clipboardData?.files ?? [])
+    ctrl
+      .pasteFromClipboard(files)
+      .catch((err) => log.error('paste failed', err))
+  }
   window.addEventListener('keydown', ctrl._eventListeners.keydown)
+  window.addEventListener('paste', ctrl._eventListeners.paste)
   ctrl.canvas?.addEventListener('dblclick', ctrl._eventListeners.dblclick)
 }
 
+const CANVAS_EVENTS = [
+  'contextmenu',
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'pointermove',
+  'wheel',
+  'dragover',
+  'drop',
+  'dblclick',
+  'pointerleave',
+] as const
+
 export function removeInteractionListeners(ctrl: NiiVue): void {
-  if (ctrl._eventListeners.contextmenu) {
-    ctrl.canvas?.removeEventListener(
-      'contextmenu',
-      ctrl._eventListeners.contextmenu,
-    )
+  const listeners = ctrl._eventListeners
+  for (const name of CANVAS_EVENTS) {
+    const fn = listeners[name]
+    if (fn) ctrl.canvas?.removeEventListener(name, fn)
   }
-  if (ctrl._eventListeners.pointerdown) {
-    ctrl.canvas?.removeEventListener(
-      'pointerdown',
-      ctrl._eventListeners.pointerdown,
-    )
+  if (listeners.keydown) {
+    window.removeEventListener('keydown', listeners.keydown)
   }
-  if (ctrl._eventListeners.pointerup) {
-    ctrl.canvas?.removeEventListener(
-      'pointerup',
-      ctrl._eventListeners.pointerup,
-    )
-  }
-  if (ctrl._eventListeners.pointercancel) {
-    ctrl.canvas?.removeEventListener(
-      'pointercancel',
-      ctrl._eventListeners.pointercancel,
-    )
-  }
-  if (ctrl._eventListeners.pointermove) {
-    ctrl.canvas?.removeEventListener(
-      'pointermove',
-      ctrl._eventListeners.pointermove,
-    )
-  }
-  if (ctrl._eventListeners.wheel) {
-    ctrl.canvas?.removeEventListener('wheel', ctrl._eventListeners.wheel)
-  }
-  if (ctrl._eventListeners.keydown) {
-    window.removeEventListener('keydown', ctrl._eventListeners.keydown)
-  }
-  if (ctrl._eventListeners.dragover) {
-    ctrl.canvas?.removeEventListener('dragover', ctrl._eventListeners.dragover)
-  }
-  if (ctrl._eventListeners.drop) {
-    ctrl.canvas?.removeEventListener('drop', ctrl._eventListeners.drop)
-  }
-  if (ctrl._eventListeners.dblclick) {
-    ctrl.canvas?.removeEventListener('dblclick', ctrl._eventListeners.dblclick)
-  }
-  if (ctrl._eventListeners.pointerleave) {
-    ctrl.canvas?.removeEventListener(
-      'pointerleave',
-      ctrl._eventListeners.pointerleave,
-    )
-  }
-  if (ctrl.canvas) {
+  if (listeners.paste) window.removeEventListener('paste', listeners.paste)
+  // Siblings on a shared canvas keep its touch policy while one is interactive.
+  const keepTouchPolicy = [...(getCanvasInstances(ctrl.canvas) ?? [])].some(
+    (c) => c !== ctrl && c.opts.isInteractionEnabled !== false,
+  )
+  if (ctrl.canvas && !keepTouchPolicy) {
     ctrl.canvas.style.touchAction = ''
   }
 }
@@ -3890,7 +4023,7 @@ export function pickExplodedBlock(
   for (let volumeIndex = 0; volumeIndex < volumes.length; volumeIndex++) {
     const vol = volumes[volumeIndex]
     const plan = vol?.chunkPlan
-    if (!plan || !chunkExplodeEnabled(vol.chunkExplode)) continue
+    if (!plan || !renderedExplode(vol)) continue
     const picked = pickExplodedDraw(ctrl, vol, hit)
     if (!picked) continue
     const desc = plan.chunks[picked.chunkIndex]

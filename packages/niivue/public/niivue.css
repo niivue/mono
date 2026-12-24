@@ -66,9 +66,15 @@ main {
   position: relative;
   overflow: hidden;
 }
+/* The status bar: one line, clipped rather than wrapped, and a line high even
+   when empty, so messages never resize the canvas. */
 footer {
   margin: 0;
   padding: 8px 12px;
+  min-height: 1lh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--nv-text);
   background: var(--nv-surface);
   border-top: 1px solid var(--nv-bar-border);
@@ -91,6 +97,7 @@ div {
 header label,
 footer label {
   color: var(--nv-text);
+  white-space: nowrap;
 }
 button,
 select,
@@ -284,4 +291,101 @@ a {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
+}
+.nv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.nv-footer-split {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+/* A parent's ellipsis cannot clip flex items: each clips its own text. */
+.nv-footer-split > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The last child is the readout (location, fps): the text before it clips
+   first, but a long readout leaves it some room. */
+.nv-footer-split > :last-child {
+  flex-shrink: 0;
+  max-width: 70%;
+}
+/* A <details> drop-down in a header bar; .off greys it out like a disabled
+   control (make it inert too, so it cannot open or take clicks). */
+details.nv-menu {
+  position: relative;
+}
+details.nv-menu summary {
+  cursor: pointer;
+}
+details.nv-menu.off {
+  opacity: 0.45;
+}
+details.nv-menu > .menu {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+}
+/* Rows of related controls inside a bar. */
+.nv-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+/* A greyed label shows its control is off for the current tool. */
+.nv-bar label:has(:disabled) {
+  opacity: 0.45;
+}
+.nv-hint {
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  padding: 5px 8px;
+  background: #16324a;
+  color: #d6ecff;
+}
+.nv-hint b {
+  font-weight: 700;
+  color: #ffffff;
+}
+.nv-hint .warn {
+  color: #ffd479;
+}
+.nv-help {
+  font:
+    12px / 1.5 system-ui,
+    sans-serif;
+  padding: 4px 8px;
+  opacity: 0.85;
+}
+.nv-help b {
+  font-weight: 600;
+}
+.nv-hud {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  padding: 6px 10px;
+  pointer-events: none;
+}
+.nv-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #999;
+  border-radius: 2px;
+  vertical-align: middle;
 }

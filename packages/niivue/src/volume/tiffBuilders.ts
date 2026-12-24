@@ -166,19 +166,23 @@ export function buildTiff(options: {
   return buffer
 }
 
+/** Tags of a one-sample image; `extra` adds to or replaces them. */
 export function baseEntries(
   width: number,
   height: number,
   bits: number,
   extra: Entry[] = [],
 ): Entry[] {
-  return [
+  const defaults: Entry[] = [
     { tag: TIFF_TAG.imageWidth, type: 3, values: [width] },
     { tag: TIFF_TAG.imageLength, type: 3, values: [height] },
     { tag: TIFF_TAG.bitsPerSample, type: 3, values: [bits] },
     { tag: TIFF_TAG.compression, type: 3, values: [1] },
     { tag: TIFF_TAG.samplesPerPixel, type: 3, values: [1] },
     { tag: TIFF_TAG.rowsPerStrip, type: 3, values: [height] },
+  ]
+  return [
+    ...defaults.filter((e) => !extra.some((x) => x.tag === e.tag)),
     ...extra,
   ]
 }

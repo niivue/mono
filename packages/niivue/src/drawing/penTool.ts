@@ -1,40 +1,28 @@
 import { log } from '@/logger'
-import { PEN_SHAPE } from '@/NVConstants'
+import { IN_PLANE_AXES, PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 import { decodeRLE } from './rle'
 
-export enum PEN_SLICE_TYPE {
-  AXIAL = 0,
-  CORONAL = 1,
-  SAGITTAL = 2,
+interface DrawPenBaseParams {
+  penValue: number
+  drawBitmap: Uint8Array
+  dims: number[]
+  penSize: number
+  penShape?: PEN_SHAPE
+  penAxCorSag: number
+  penOverwrites?: boolean
+  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
+  pixDims?: readonly number[]
 }
 
-export interface DrawPointParams {
+export interface DrawPointParams extends DrawPenBaseParams {
   x: number
   y: number
   z: number
-  penValue: number
-  drawBitmap: Uint8Array
-  dims: number[]
-  penSize: number
-  penShape?: PEN_SHAPE
-  penAxCorSag: number
-  penOverwrites?: boolean
-  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
-  pixDims?: readonly number[]
 }
 
-export interface DrawLineParams {
+export interface DrawLineParams extends DrawPenBaseParams {
   ptA: number[]
   ptB: number[]
-  penValue: number
-  drawBitmap: Uint8Array
-  dims: number[]
-  penSize: number
-  penShape?: PEN_SHAPE
-  penAxCorSag: number
-  penOverwrites?: boolean
-  // NIfTI-style [_, mmX, mmY, mmZ] (RAS) for PEN_SHAPE.SPHERE; default 1 mm.
-  pixDims?: readonly number[]
 }
 
 interface FloodFillSectionParams {
@@ -220,6 +208,8 @@ export interface FloodFill3DParams {
   fillOverwrites: boolean
   // Safety cap so a fill over a huge connected region can't run unbounded.
   maxVoxels?: number
+  // When set, confine the grow to a single slice (2D-connected).
+  restrictToSlice?: { axis: number; index: number }
 }
 
 export interface FloodFill3DResult {
@@ -229,53 +219,76 @@ export interface FloodFill3DResult {
   hitCap: boolean
 }
 
-/**
- * 3D region-grow flood fill for drawing on exploded blocks (no slice plane).
- * Seeded at `seed`, grows over 6-connected voxels for which `keep` is true and
- * paints them `penValue`. Honors `fillOverwrites` (skip already-painted voxels
- * when false and not erasing) and stops at `maxVoxels`. Returns the painted-voxel
- * count and inclusive AABB (for the incremental drawing flush); `filled` is 0 and
- * the AABB collapses to the seed when the seed itself fails `keep`.
- */
-export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
-  const { seed, drawBitmap, dims, penValue, keep, fillOverwrites } = params
+// Marks voxel `vi` visited and pushes (x, y, z) if new. A module-level helper:
+// a closure slowed warm fills in Chromium, an unrolled body slowed first fills.
+function pushVoxel(
+  visited: Uint32Array,
+  stack: Uint16Array | Uint32Array,
+  top: number,
+  vi: number,
+  x: number,
+  y: number,
+  z: number,
+): number {
+  // Not `vi >>> 5`: that wraps past 2^32 voxels. Exact while vi < 2^37.
+  const w = (vi / 32) >>> 0
+  const b = 1 << (vi & 31)
+  if ((visited[w] & b) !== 0) return top
+  visited[w] |= b
+  stack[top] = x
+  stack[top + 1] = y
+  stack[top + 2] = z
+  return top + 3
+}
+
+// Separate from floodFill3D: sharing a function with the setup made WebKit's
+// warm fill ~2x slower.
+function growRegion(
+  params: FloodFill3DParams,
+  sx: number,
+  sy: number,
+  sz: number,
+  vs: number[],
+  nVisited: number,
+): FloodFill3DResult {
+  const { drawBitmap, dims, penValue, keep, fillOverwrites } = params
   const dx = dims[1]
   const dy = dims[2]
   const dz = dims[3]
-  const cap = params.maxVoxels ?? dx * dy * dz
-  const sx = Math.round(seed[0])
-  const sy = Math.round(seed[1])
-  const sz = Math.round(seed[2])
-  const min: [number, number, number] = [sx, sy, sz]
-  const max: [number, number, number] = [sx, sy, sz]
-  const inBounds = (x: number, y: number, z: number): boolean =>
-    x >= 0 && y >= 0 && z >= 0 && x < dx && y < dy && z < dz
-  if (!inBounds(sx, sy, sz) || !keep(sx, sy, sz)) {
-    return { filled: 0, min, max, hitCap: false }
-  }
+  const dxy = dx * dy
+  const cap = params.maxVoxels ?? dxy * dz
+  const [vx, vy, vz] = vs
   const skipOverwrite = fillOverwrites === false && penValue !== 0
   // Visited marks prevent re-enqueuing; separate from the draw bitmap so an
-  // eraser fill (penValue 0) still terminates.
-  const visited = new Uint8Array(dx * dy * dz)
-  const stack: number[] = [sx, sy, sz]
-  // Mark visited on PUSH (not on pop), so each voxel is enqueued at most once and
-  // the stack stays bounded by the region size instead of ~6x it.
-  visited[voxelIndex(sx, sy, sz, dx, dy)] = 1
-  const pushIfNew = (nx: number, ny: number, nz: number): void => {
-    const nf = voxelIndex(nx, ny, nz, dx, dy)
-    if (!visited[nf]) {
-      visited[nf] = 1
-      stack.push(nx, ny, nz)
-    }
-  }
+  // eraser fill (penValue 0) still terminates. 1 bit per voxel.
+  const visited = new Uint32Array(Math.ceil(nVisited / 32))
+  const useU16 = dx <= 65535 && dy <= 65535 && dz <= 65535
+  let stack: Uint16Array | Uint32Array = useU16
+    ? new Uint16Array(4096 * 3)
+    : new Uint32Array(4096 * 3)
+  let top = pushVoxel(
+    visited,
+    stack,
+    0,
+    sx * vx + sy * vy + sz * vz,
+    sx,
+    sy,
+    sz,
+  )
   let filled = 0
   let hitCap = false
-  while (stack.length > 0) {
-    const z = stack.pop() as number
-    const y = stack.pop() as number
-    const x = stack.pop() as number
-    const flat = voxelIndex(x, y, z, dx, dy)
+  let min0 = sx
+  let min1 = sy
+  let min2 = sz
+  let max0 = sx
+  let max1 = sy
+  let max2 = sz
+  while (top > 0) {
+    const z = stack[--top]
+    const y = stack[--top]
+    const x = stack[--top]
     if (!keep(x, y, z)) continue
+    const flat = x + y * dx + z * dxy
     if (!(skipOverwrite && drawBitmap[flat] !== 0)) {
       // Check the cap before painting so exhausting the region exactly at the
       // cap is a clean finish, not a spurious early stop.
@@ -285,21 +298,212 @@ export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
       }
       drawBitmap[flat] = penValue
       filled++
-      if (x < min[0]) min[0] = x
-      if (y < min[1]) min[1] = y
-      if (z < min[2]) min[2] = z
-      if (x > max[0]) max[0] = x
-      if (y > max[1]) max[1] = y
-      if (z > max[2]) max[2] = z
+      if (x < min0) min0 = x
+      if (y < min1) min1 = y
+      if (z < min2) min2 = z
+      if (x > max0) max0 = x
+      if (y > max1) max1 = y
+      if (z > max2) max2 = z
     }
-    if (x + 1 < dx) pushIfNew(x + 1, y, z)
-    if (x - 1 >= 0) pushIfNew(x - 1, y, z)
-    if (y + 1 < dy) pushIfNew(x, y + 1, z)
-    if (y - 1 >= 0) pushIfNew(x, y - 1, z)
-    if (z + 1 < dz) pushIfNew(x, y, z + 1)
-    if (z - 1 >= 0) pushIfNew(x, y, z - 1)
+    if (top + 18 > stack.length) {
+      const next = useU16
+        ? new Uint16Array(stack.length * 2)
+        : new Uint32Array(stack.length * 2)
+      next.set(stack)
+      stack = next
+    }
+    const vi = x * vx + y * vy + z * vz
+    if (x + 1 < dx) top = pushVoxel(visited, stack, top, vi + vx, x + 1, y, z)
+    if (x > 0) top = pushVoxel(visited, stack, top, vi - vx, x - 1, y, z)
+    if (y + 1 < dy) top = pushVoxel(visited, stack, top, vi + vy, x, y + 1, z)
+    if (y > 0) top = pushVoxel(visited, stack, top, vi - vy, x, y - 1, z)
+    if (z + 1 < dz) top = pushVoxel(visited, stack, top, vi + vz, x, y, z + 1)
+    if (z > 0) top = pushVoxel(visited, stack, top, vi - vz, x, y, z - 1)
   }
-  return { filled, min, max, hitCap }
+  return { filled, min: [min0, min1, min2], max: [max0, max1, max2], hitCap }
+}
+
+/**
+ * 3D region-grow flood fill for drawing on exploded blocks (or one slice with
+ * `restrictToSlice`).
+ * Seeded at `seed`, grows over 6-connected voxels for which `keep` is true and
+ * paints them `penValue`. Honors `fillOverwrites` (skip already-painted voxels
+ * when false and not erasing) and stops at `maxVoxels`. Returns the painted-voxel
+ * count and inclusive AABB (for the incremental drawing flush); `filled` is 0 and
+ * the AABB collapses to the seed when the seed itself fails `keep`.
+ */
+export function floodFill3D(params: FloodFill3DParams): FloodFill3DResult {
+  const { seed, dims } = params
+  const sx = Math.round(seed[0])
+  const sy = Math.round(seed[1])
+  const sz = Math.round(seed[2])
+  const slice = params.restrictToSlice
+  if (
+    sx < 0 ||
+    sy < 0 ||
+    sz < 0 ||
+    sx >= dims[1] ||
+    sy >= dims[2] ||
+    sz >= dims[3] ||
+    (slice && [sx, sy, sz][slice.axis] !== slice.index) ||
+    !params.keep(sx, sy, sz)
+  ) {
+    return { filled: 0, min: [sx, sy, sz], max: [sx, sy, sz], hitCap: false }
+  }
+  // Visited strides. A pinned slice gets stride 0 on its axis: the bitset
+  // covers one plane, and both off-plane neighbors alias the (visited)
+  // current voxel, so the grow stays 4-connected in plane.
+  const vs = [0, 0, 0]
+  let nVisited = 1
+  for (let a = 0; a < 3; a++) {
+    if (slice && a === slice.axis) continue
+    vs[a] = nVisited
+    nVisited *= dims[a + 1]
+  }
+  return growRegion(params, sx, sy, sz, vs, nVisited)
+}
+
+/**
+ * Paint bucket: fill the voxels connected to `seed` (6-connected; 4 in a
+ * plane) that share its label with `penValue`. An empty seed fills up to any
+ * label; a labelled seed recolours that label's region. `plane` (0=x, 1=y,
+ * 2=z) keeps the fill in the seed's slice on that axis. Scanline fill: each
+ * dequeued voxel paints its whole x-run, then queues one voxel per target run
+ * in the neighbouring rows. The FIFO holds flat indices and doubles when
+ * full; painting marks a voxel done (target !== penValue), so no visited
+ * array. No cap: the drawing is already that size.
+ */
+export function bucketFill(
+  drawBitmap: Uint8Array,
+  dims: ArrayLike<number>, // NIfTI-style [ndim, dimX, dimY, dimZ]
+  seed: readonly [number, number, number],
+  penValue: number,
+  plane = -1,
+): FloodFill3DResult {
+  const dx = dims[1]
+  const dxy = dx * dims[2]
+  const [sx, sy, sz] = seed
+  const min: [number, number, number] = [sx, sy, sz]
+  const max: [number, number, number] = [sx, sy, sz]
+  const done = { filled: 0, min, max, hitCap: false }
+  const lo = [0, 0, 0]
+  const hi = [dx - 1, dims[2] - 1, dims[3] - 1]
+  for (let i = 0; i < 3; i++)
+    if (seed[i] < lo[i] || seed[i] > hi[i]) return done
+  if (plane >= 0) lo[plane] = hi[plane] = seed[plane]
+  const bm = drawBitmap
+  const pen = penValue & 0xff
+  const target = bm[sx + sy * dx + sz * dxy]
+  if (target === pen) return done
+  // 4-byte word view to skip homogeneous target / penValue spans on aligned bitmaps.
+  const u32 =
+    (bm.byteOffset & 3) === 0
+      ? new Uint32Array(bm.buffer, bm.byteOffset, bm.byteLength >>> 2)
+      : null
+  const t32 = (target * 0x01010101) >>> 0
+  const p32 = (pen * 0x01010101) >>> 0
+  let queue = new Uint32Array(1024)
+  let mask = queue.length - 1
+  let head = 0
+  let count = 0
+  const push = (i: number): void => {
+    if (count > mask) {
+      const grown = new Uint32Array(queue.length * 2)
+      grown.set(queue.subarray(head))
+      grown.set(queue.subarray(0, head), queue.length - head)
+      queue = grown
+      mask = queue.length - 1
+      head = 0
+    }
+    queue[(head + count++) & mask] = i
+  }
+  // Queue the first voxel of each target run in a neighbouring row's span.
+  const scan = u32
+    ? (from: number, to: number): void => {
+        let i = from
+        while (i <= to) {
+          while (i <= to && bm[i] !== target) {
+            if ((i & 3) === 0) {
+              while (i + 3 <= to && u32[i >>> 2] === p32) i += 4
+              if (i > to || bm[i] === target) break
+            }
+            i++
+          }
+          if (i > to) break
+          push(i)
+          i++
+          while (i <= to && bm[i] === target) {
+            if ((i & 3) === 0) {
+              while (i + 3 <= to && u32[i >>> 2] === t32) i += 4
+              if (i > to || bm[i] !== target) break
+            }
+            i++
+          }
+        }
+      }
+    : (from: number, to: number): void => {
+        let inRun = false
+        for (let i = from; i <= to; i++) {
+          if (bm[i] !== target) inRun = false
+          else if (!inRun) {
+            inRun = true
+            push(i)
+          }
+        }
+      }
+  const [loX, loY, loZ] = lo
+  const [hiX, hiY, hiZ] = hi
+  push(sx + sy * dx + sz * dxy)
+  let filled = 0
+  while (count > 0) {
+    const f = queue[head]
+    head = (head + 1) & mask
+    count--
+    if (bm[f] !== target) continue
+    const z = Math.floor(f / dxy)
+    const zOff = z * dxy
+    const y = Math.floor((f - zOff) / dx)
+    const row = zOff + y * dx
+    let li = f
+    let ri = f
+    const minI = row + loX
+    const maxI = row + hiX
+    if (u32) {
+      while (li > minI && bm[li - 1] === target) {
+        if ((li & 3) === 0) {
+          while (li - 4 >= minI && u32[(li - 4) >>> 2] === t32) li -= 4
+          if (li <= minI || bm[li - 1] !== target) break
+        }
+        li--
+      }
+      while (ri < maxI && bm[ri + 1] === target) {
+        if (((ri + 1) & 3) === 0) {
+          while (ri + 4 <= maxI && u32[(ri + 1) >>> 2] === t32) ri += 4
+          if (ri >= maxI || bm[ri + 1] !== target) break
+        }
+        ri++
+      }
+    } else {
+      while (li > minI && bm[li - 1] === target) li--
+      while (ri < maxI && bm[ri + 1] === target) ri++
+    }
+    const l = li - row
+    const r = ri - row
+    bm.fill(pen, li, ri + 1)
+    filled += r - l + 1
+    if (l < min[0]) min[0] = l
+    if (r > max[0]) max[0] = r
+    if (y < min[1]) min[1] = y
+    if (y > max[1]) max[1] = y
+    if (z < min[2]) min[2] = z
+    if (z > max[2]) max[2] = z
+    if (y > loY) scan(row - dx + l, row - dx + r)
+    if (y < hiY) scan(row + dx + l, row + dx + r)
+    if (z > loZ) scan(row - dxy + l, row - dxy + r)
+    if (z < hiZ) scan(row + dxy + l, row + dxy + r)
+  }
+  done.filled = filled
+  return done
 }
 
 export interface MagicWand3DParams {
@@ -342,13 +546,6 @@ export function magicWand3D(params: MagicWand3DParams): FloodFill3DResult {
   }
   const seedValue = params.sample(sx, sy, sz)
   const tol = Math.max(0, params.tolerance)
-  const slice = params.restrictToSlice
-  // A pinned plane rejects any off-plane voxel; since the flood is 6-connected,
-  // rejecting the two depth-axis neighbors keeps the whole grow on one slice.
-  const onPlane = slice
-    ? (x: number, y: number, z: number): boolean =>
-        [x, y, z][slice.axis] === slice.index
-    : (): boolean => true
   return floodFill3D({
     seed: [sx, sy, sz],
     drawBitmap: params.drawBitmap,
@@ -356,8 +553,8 @@ export function magicWand3D(params: MagicWand3DParams): FloodFill3DResult {
     penValue: params.penValue,
     fillOverwrites: params.fillOverwrites,
     maxVoxels: params.maxVoxels,
-    keep: (x, y, z) =>
-      onPlane(x, y, z) && Math.abs(params.sample(x, y, z) - seedValue) <= tol,
+    restrictToSlice: params.restrictToSlice,
+    keep: (x, y, z) => Math.abs(params.sample(x, y, z) - seedValue) <= tol,
   })
 }
 
@@ -403,9 +600,9 @@ export function drawPoint(params: DrawPointParams): void {
 
   const idx = voxelIndex(x, y, z, dx, dy)
   const isPlanar =
-    penAxCorSag === PEN_SLICE_TYPE.AXIAL ||
-    penAxCorSag === PEN_SLICE_TYPE.CORONAL ||
-    penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
+    penAxCorSag === SLICE_TYPE.AXIAL ||
+    penAxCorSag === SLICE_TYPE.CORONAL ||
+    penAxCorSag === SLICE_TYPE.SAGITTAL
   if (!skip || drawBitmap[idx] === 0) {
     drawBitmap[idx] = penValue
   }
@@ -419,8 +616,8 @@ export function drawPoint(params: DrawPointParams): void {
     // In-plane axes (centre, extent, stride) of the slice. Offsets past the
     // slice would only land on edge voxels already painted, so the loops are
     // bounded to it: a huge pen stays O(slice), and no per-voxel clamp is needed.
-    const isAx = penAxCorSag === PEN_SLICE_TYPE.AXIAL
-    const isSag = penAxCorSag === PEN_SLICE_TYPE.SAGITTAL
+    const isAx = penAxCorSag === SLICE_TYPE.AXIAL
+    const isSag = penAxCorSag === SLICE_TYPE.SAGITTAL
     const ci = isSag ? z : x
     const ni = isSag ? dz : dx
     const si = isSag ? dx * dy : 1
@@ -487,6 +684,8 @@ export function drawLine(params: DrawLineParams): void {
     pixDims,
   }
 
+  // One loop per major axis: a shared loop that steps coordinates by axis
+  // index ran 20-50% slower (short strokes are dominated by per-stroke setup).
   if (dx >= dy && dx >= dz) {
     let p1 = 2 * dy - dx
     let p2 = 2 * dz - dx
@@ -567,17 +766,8 @@ export function floodFillSection(params: FloodFillSectionParams): void {
     const idx = x + y * w
     if (img2D[idx] !== 0) return
     img2D[idx] = 2
-    queue[tail] = x
-    queue[tail + 1] = y
-    tail = (tail + 2) % queue.length
-  }
-
-  function dequeue(): [number, number] | null {
-    if (head === tail) return null
-    const x = queue[head]
-    const y = queue[head + 1]
-    head = (head + 2) % queue.length
-    return [x, y]
+    queue[tail++] = x
+    queue[tail++] = y
   }
 
   for (let x = minX; x <= maxX; x++) {
@@ -589,14 +779,13 @@ export function floodFillSection(params: FloodFillSectionParams): void {
     enqueue(maxX, y)
   }
 
-  let pt: [number, number] | null = dequeue()
-  while (pt !== null) {
-    const [x, y] = pt
+  while (head < tail) {
+    const x = queue[head++]
+    const y = queue[head++]
     enqueue(x - 1, y)
     enqueue(x + 1, y)
     enqueue(x, y - 1)
     enqueue(x, y + 1)
-    pt = dequeue()
   }
 }
 
@@ -646,21 +835,8 @@ function drawLine2D(
   }
 }
 
-function constrainXY(xy: number[], dims2D: number[]): number[] {
-  const x = Math.min(Math.max(xy[0], 0), dims2D[0] - 1)
-  const y = Math.min(Math.max(xy[1], 0), dims2D[1] - 1)
-  return [x, y]
-}
-
 export function getSliceIndices(axCorSag: number): [number, number] {
-  let h = 0
-  let v = 1
-  if (axCorSag === 1) {
-    v = 2
-  } else if (axCorSag === 2) {
-    h = 1
-    v = 2
-  }
+  const [h, v] = IN_PLANE_AXES[axCorSag] ?? IN_PLANE_AXES[0]
   return [h, v]
 }
 
@@ -683,55 +859,70 @@ export function drawPenFilled(
   }
 
   const [h, v] = getSliceIndices(penAxCorSag)
-  const dims2D = [dims[h + 1], dims[v + 1]]
-  const img2D = new Uint8Array(dims2D[0] * dims2D[1])
+  const dimH = dims[h + 1]
+  const dimV = dims[v + 1]
+  const maxH = dimH - 1
+  const maxV = dimV - 1
   const pen = 1
 
-  const startPt = constrainXY([penFillPts[0][h], penFillPts[0][v]], dims2D)
-  let minPt = [...startPt]
-  let maxPt = [...startPt]
-  let prevPt = startPt
-
+  let minX = clampToDimension(penFillPts[0][h], dimH)
+  let minY = clampToDimension(penFillPts[0][v], dimV)
+  let maxX = minX
+  let maxY = minY
   for (let i = 1; i < nPts; i++) {
-    let pt = [penFillPts[i][h], penFillPts[i][v]]
-    pt = constrainXY(pt, dims2D)
-    minPt = [Math.min(pt[0], minPt[0]), Math.min(pt[1], minPt[1])]
-    maxPt = [Math.max(pt[0], maxPt[0]), Math.max(pt[1], maxPt[1])]
-    drawLine2D(img2D, dims2D, prevPt, pt, pen)
+    const x = clampToDimension(penFillPts[i][h], dimH)
+    const y = clampToDimension(penFillPts[i][v], dimV)
+    if (x < minX) minX = x
+    else if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    else if (y > maxY) maxY = y
+  }
+
+  // Pad by 1 voxel (clamped to slice) so exterior flood can flow around the contour.
+  const boxX0 = minX > 0 ? minX - 1 : 0
+  const boxY0 = minY > 0 ? minY - 1 : 0
+  const boxX1 = maxX < maxH ? maxX + 1 : maxH
+  const boxY1 = maxY < maxV ? maxY + 1 : maxV
+  const bw = boxX1 - boxX0 + 1
+  const bh = boxY1 - boxY0 + 1
+  const boxDims = [bw, bh]
+  const img2D = new Uint8Array(bw * bh)
+
+  const startPt = [
+    clampToDimension(penFillPts[0][h], dimH) - boxX0,
+    clampToDimension(penFillPts[0][v], dimV) - boxY0,
+  ]
+  let prevPt = startPt
+  for (let i = 1; i < nPts; i++) {
+    const pt = [
+      clampToDimension(penFillPts[i][h], dimH) - boxX0,
+      clampToDimension(penFillPts[i][v], dimV) - boxY0,
+    ]
+    drawLine2D(img2D, boxDims, prevPt, pt, pen)
     prevPt = pt
   }
-
-  drawLine2D(img2D, dims2D, startPt, prevPt, pen)
-
-  const pad = 1
-  minPt[0] = Math.max(0, minPt[0] - pad)
-  minPt[1] = Math.max(0, minPt[1] - pad)
-  maxPt[0] = Math.min(dims2D[0] - 1, maxPt[0] + pad)
-  maxPt[1] = Math.min(dims2D[1] - 1, maxPt[1] + pad)
-
-  for (let y = 0; y < dims2D[1]; y++) {
-    for (let x = 0; x < dims2D[0]; x++) {
-      if (x >= minPt[0] && x <= maxPt[0] && y >= minPt[1] && y <= maxPt[1]) {
-        continue
-      }
-      const pxl = x + y * dims2D[0]
-      if (img2D[pxl] !== 0) continue
-      img2D[pxl] = 2
-    }
-  }
+  drawLine2D(img2D, boxDims, startPt, prevPt, pen)
 
   const startTime = Date.now()
-  floodFillSection({ img2D, dims2D, minPt, maxPt })
+  floodFillSection({
+    img2D,
+    dims2D: boxDims,
+    minPt: [0, 0],
+    maxPt: [bw - 1, bh - 1],
+  })
   log.debug(`FloodFill ${Date.now() - startTime}`)
 
   const slice = penFillPts[0][3 - (h + v)]
-  const newDrawBitmap = new Uint8Array(drawBitmap)
 
   if (penAxCorSag === 0) {
-    const offset = slice * dims2D[0] * dims2D[1]
-    for (let i = 0; i < dims2D[0] * dims2D[1]; i++) {
-      if (img2D[i] !== 2) {
-        newDrawBitmap[i + offset] = penValue
+    const sliceOffset = slice * dimH * dimV
+    for (let ly = 0; ly < bh; ly++) {
+      const srcRow = ly * bw
+      const dstRow = sliceOffset + (boxY0 + ly) * dimH + boxX0
+      for (let lx = 0; lx < bw; lx++) {
+        if (img2D[srcRow + lx] !== 2) {
+          drawBitmap[dstRow + lx] = penValue
+        }
       }
     }
   } else {
@@ -744,27 +935,27 @@ export function drawPenFilled(
       zOffset = slice
     }
 
-    let i = 0
-    for (let y = 0; y < dims2D[1]; y++) {
-      for (let x = 0; x < dims2D[0]; x++) {
-        if (img2D[i] !== 2) {
-          newDrawBitmap[x * xStride + y * yStride + zOffset] = penValue
+    for (let ly = 0; ly < bh; ly++) {
+      const srcRow = ly * bw
+      const dstRow = (boxY0 + ly) * yStride + zOffset + boxX0 * xStride
+      for (let lx = 0; lx < bw; lx++) {
+        if (img2D[srcRow + lx] !== 2) {
+          drawBitmap[dstRow + lx * xStride] = penValue
         }
-        i++
       }
     }
   }
 
   if (!fillOverwrites && currentUndoBitmap && currentUndoBitmap.length > 0) {
-    const nv = newDrawBitmap.length
+    const nv = drawBitmap.length
     const bmp = decodeRLE(currentUndoBitmap, nv)
     for (let i = 0; i < nv; i++) {
       if (bmp[i] === 0) continue
-      newDrawBitmap[i] = bmp[i]
+      drawBitmap[i] = bmp[i]
     }
   }
 
-  return { drawBitmap: newDrawBitmap, success: true }
+  return { drawBitmap, success: true }
 }
 
 export function isSamePoint(ptA: number[], ptB: number[]): boolean {

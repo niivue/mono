@@ -5,6 +5,7 @@
 
 import type { UIKitOverlayFrame } from '@niivue/uikit'
 import {
+  clientToCanvas,
   UIKitControls,
   type UIKitHost,
   UIKitMagnifierOverlay,
@@ -84,14 +85,7 @@ function slideHost(view: SlideView): UIKitHost {
   const canvas = view.canvas
   return {
     canvas,
-    clientToCanvas: (clientX, clientY) => {
-      const r = canvas.getBoundingClientRect()
-      const x = ((clientX - r.left) * canvas.width) / r.width
-      const y = ((clientY - r.top) * canvas.height) / r.height
-      return x >= 0 && y >= 0 && x < canvas.width && y < canvas.height
-        ? [x, y]
-        : null
-    },
+    clientToCanvas: (x, y) => clientToCanvas(canvas, x, y),
     drawScene: view.requestRender,
   }
 }
@@ -437,7 +431,7 @@ export function attachSlidePlaneControl(
         const i = Number(input.value)
         const at = axis === 'z' ? axes.zPositionsUm?.[i] : axes.tSeconds?.[i]
         const unit = axis === 'z' ? 'µm' : 's'
-        out.value = `${i + 1}/${n}${at === undefined ? '' : ` (${at} ${unit})`}`
+        out.value = `${i + 1}/${n}${at === undefined ? '' : ` (${Number(at.toPrecision(9))} ${unit})`}`
         input.setAttribute('aria-valuetext', out.value)
       }
       input.addEventListener('input', () => {
@@ -467,7 +461,7 @@ export function attachSlidePlaneControl(
       })
       text()
       const label = document.createElement('label')
-      label.append(axis === 'z' ? 'Focal plane ' : 'Time ', input, out)
+      label.append(axis === 'z' ? 'Plane ' : 'Time ', input, out)
       container.append(label)
       sliders.push({ axis, input, text })
     }

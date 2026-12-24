@@ -34,8 +34,14 @@
 import type { NVExtensionContext } from '@/extension/context'
 import type { MrsVolumeAccess } from '@/extension/types'
 import type NiiVue from '@/NVControlBase'
-import type { NVImage, NVSignalDisplay, SignalAnnotation } from '@/NVTypes'
+import type {
+  NVImage,
+  NVSignal,
+  NVSignalDisplay,
+  SignalAnnotation,
+} from '@/NVTypes'
 import { integratePpmBandMap, PPM_RANGE } from '@/signal/processing'
+import { dimensionsMatch } from '@/view/NVOrient'
 import { getImageDataRAS } from '@/volume/utils'
 
 /**
@@ -168,14 +174,20 @@ export interface MakeMapOptions extends Omit<MetaboliteMapOptions, 'band'> {
 export class MrsScene {
   readonly nv: NiiVue
   private ctx: NVExtensionContext
-  /** id of the loaded MRSI volume, set after {@link load} */
-  mrsiId: string | null = null
-  /** id of the (hidden) mask volume used to modulate the MRSI overlay, if any */
-  private maskId: string | null = null
+  // Held as objects: a newer scene in the viewer can reuse an id.
+  private mrsi: NVImage | null = null
+  /** this scene's crosshair-following spectrum */
+  private signal: NVSignal | null = null
+  /** the (hidden) mask volume used to modulate the MRSI overlay, if any */
+  private mask: NVImage | null = null
   /** whether the brain mask is currently applied (so generated maps match) */
   private maskEnabled = false
-  /** ids of metabolite maps this scene added via {@link makeMap} */
-  private mapIds: string[] = []
+  /** metabolite maps this scene added via {@link makeMap} */
+  private maps: NVImage[] = []
+  /** Bumped by every load and dispose, so an older load still reading yields. */
+  private loadSeq = 0
+  /** The latest anatomy load: when it settles, and whether it can still land. */
+  private anatomy = { settled: Promise.resolve(), isOurs: () => false }
   private snapEnabled = false
   private snapping = false
   private snapListener: ((e: CustomEvent<{ mm?: number[] }>) => void) | null =
@@ -195,9 +207,18 @@ export class MrsScene {
     return this.mrsiId ? this.ctx.mrsById(this.mrsiId) : null
   }
 
+  /** id of this scene's MRSI volume; null before {@link load} or once removed. */
+  get mrsiId(): string | null {
+    return this.mrsiVol()?.id ?? null
+  }
+
+  private isInViewer(volume: NVImage): boolean {
+    return this.nv.volumes.includes(volume)
+  }
+
   /** The loaded MRSI NVImage, or undefined. */
   private mrsiVol(): NVImage | undefined {
-    return this.nv.volumes.find((v) => v.id === this.mrsiId)
+    return this.mrsi && this.isInViewer(this.mrsi) ? this.mrsi : undefined
   }
 
   /**
@@ -209,57 +230,85 @@ export class MrsScene {
   private sameGrid(a: NVImage, b: NVImage | undefined): boolean {
     const da = a.dimsRAS
     const db = b?.dimsRAS
-    if (!da || !db) return false
-    return da[1] === db[1] && da[2] === db[2] && da[3] === db[3]
+    return !!da && !!db && dimensionsMatch(da.slice(1, 4), db.slice(1, 4))
   }
 
   /**
-   * Drop all per-scene bindings (crosshair signal, snap listener, MRSI/mask ids,
-   * mask flag, generated-map ids). Idempotent. Shared by {@link load} (so a
-   * reused controller / retry can't carry stale bindings onto new volumes) and
-   * {@link dispose}. `removeSceneSignal()` uses the still-current `mrsiId`, so it
-   * MUST run before the ids are cleared.
+   * Drop all per-scene bindings (crosshair signal, snap listener, volumes, mask
+   * flag). Idempotent. Shared by {@link load} (so a reused controller / retry
+   * can't carry stale bindings onto new volumes) and {@link dispose}.
    */
   private resetState(): void {
     this.removeSceneSignal()
     this.enableVoxelSnap(false)
-    this.mrsiId = null
-    this.maskId = null
+    this.mrsi = null
+    this.mask = null
     this.maskEnabled = false
-    this.mapIds = []
+    this.maps = []
   }
 
   /**
    * Load the scene: anatomy (background), MRSI grid (overlay shown as the
    * derived total-signal map), optional mask, and a crosshair-following
    * spectrum. After this resolves, moving the crosshair updates the spectrum.
+   * A later load, {@link dispose} or a new scene in the viewer supersedes it:
+   * it then resolves with nothing more added or bound ({@link mrs} is null).
    */
   async load(opts: MrsSceneOptions): Promise<void> {
+    const seq = ++this.loadSeq
     this.resetState()
-    if (opts.anatomyUrl) {
-      // Suppress the anatomy colorbar: only the MRSI overlay's intensity scale
-      // is meaningful, so it owns the (toggleable) colorbar.
-      await this.nv.loadVolumes([
-        { url: opts.anatomyUrl, isColorbarVisible: false },
-      ])
+    // Suppress the anatomy colorbar: only the MRSI overlay's intensity scale
+    // is meaningful, so it owns the (toggleable) colorbar.
+    const anatomy = opts.anatomyUrl
+      ? this.nv.loadVolumes([
+          { url: opts.anatomyUrl, isColorbarVisible: false },
+        ])
+      : undefined
+    // Taken once the anatomy load has claimed the scene, before it is awaited.
+    const ticket = this.nv._volumeTickets
+    const sceneIsOurs = this.nv._claimVolumeAdd()
+    // Without an anatomy, wait for an older load's that can still land: it
+    // would replace the volumes added here.
+    const older = this.anatomy.isOurs() ? this.anatomy.settled : undefined
+    if (anatomy)
+      this.anatomy = {
+        settled: anatomy.then(
+          () => {},
+          () => {},
+        ),
+        isOurs: sceneIsOurs,
+      }
+    const isCurrent = () => seq === this.loadSeq
+    const superseded = () => !isCurrent() || !sceneIsOurs()
+    let added: NVImage | null
+    try {
+      await (anatomy ?? older)
+      if (superseded()) return
+      added = await this.nv._addVolume(
+        {
+          url: opts.mrsiUrl,
+          colormap: opts.mrsiColormap ?? 'warm',
+          opacity: opts.mrsiOpacity ?? 0.7,
+          isColorbarVisible: true,
+        },
+        ticket,
+        isCurrent,
+      )
+    } catch (err) {
+      if (superseded()) return
+      throw err
     }
-    await this.nv.addVolume({
-      url: opts.mrsiUrl,
-      colormap: opts.mrsiColormap ?? 'warm',
-      opacity: opts.mrsiOpacity ?? 0.7,
-      isColorbarVisible: true,
-    })
+    if (superseded()) return
     // Bind to the volume just added (not the global-first MRSI), so a second
     // MrsScene over an instance that already holds an MRSI volume targets the
     // right one.
-    const addedId = this.nv.volumes[this.nv.volumes.length - 1]?.id ?? null
-    const mrs = addedId ? this.ctx.mrsById(addedId) : null
-    if (!mrs) {
+    const mrs = added?.id ? this.ctx.mrsById(added.id) : null
+    if (!added || !mrs) {
       throw new Error(
         'MrsScene.load: the loaded MRSI volume is not complex/spectroscopic',
       )
     }
-    this.mrsiId = mrs.id
+    this.mrsi = added
     // Restrict the MRSI overlay to in-mask (brain) voxels by modulating the
     // overlay's alpha with the mask (out-of-mask weight 0 -> transparent). The
     // mask is loaded as a hidden volume (opacity 0) and consumed only as the
@@ -267,38 +316,51 @@ export class MrsScene {
     // clean 0/1 weight. See setMaskEnabled.
     if (opts.maskUrl) {
       try {
-        await this.nv.addVolume({
-          url: opts.maskUrl,
-          opacity: 0,
-          calMin: 0,
-          calMax: 1,
-          isColorbarVisible: false,
-        })
-        const maskVol = this.nv.volumes[this.nv.volumes.length - 1]
+        const maskVol = await this.nv._addVolume(
+          {
+            url: opts.maskUrl,
+            opacity: 0,
+            calMin: 0,
+            calMax: 1,
+            isColorbarVisible: false,
+          },
+          ticket,
+          () => isCurrent() && !!this.mrsiId,
+        )
+        if (superseded() || !maskVol) return
         // Modulation tolerates any co-registered grid, but a same-grid mask is
         // the intended case; warn (and skip) on a mismatch rather than masking
         // with a surprising reslice.
-        const mrsiVol = this.mrsiVol()
-        if (maskVol && this.sameGrid(maskVol, mrsiVol)) {
-          this.maskId = maskVol.id ?? null
+        if (this.sameGrid(maskVol, added)) {
+          this.mask = maskVol
         } else {
           console.warn(
             'MrsScene: mask grid does not match the MRSI grid; mask ignored',
           )
         }
       } catch (err) {
+        if (superseded()) return
         // Mask is a nicety; a failure should not break navigation.
         console.warn('MrsScene: mask load failed', err)
       }
     }
+    const id = this.mrsiId
+    if (!id) return // removed while the mask was read
     const annotations =
       opts.annotations ??
       (mrs.meta.nucleus === '1H' ? PROTON_PEAK_ANNOTATIONS : undefined)
-    this.nv.addMrsiSignal(this.mrsiId, {
+    const signal = this.nv._addMrsiSignal(id, {
       name: 'MRSI spectrum',
       display: defaultSpectrumDisplay(mrs.meta.nucleus),
       annotations,
     })
+    if (superseded()) {
+      // By a `signalLoaded` listener, before the scene held its spectrum.
+      const i = this.nv.signals.indexOf(signal)
+      if (i >= 0) this.nv.removeSignal(i)
+      return
+    }
+    this.signal = signal
     // Snap the crosshair onto the MRSI slab so the default view shows the grid
     // overlay AND a populated spectrum. The MRSI is typically a thin single
     // slice, which an arbitrary anatomy slice/crosshair will miss (the spectrum
@@ -328,15 +390,16 @@ export class MrsScene {
    * render (no-op resolved promise when no mask was loaded).
    */
   setMaskEnabled(on: boolean): Promise<void> {
-    if (!this.maskId) return Promise.resolve()
+    const mask = this.mask
+    if (!mask || !this.isInViewer(mask)) return Promise.resolve()
     const prev = this.maskEnabled
     this.maskEnabled = on
     // Apply (or clear) the mask on the MRSI overlay AND every generated map, so
     // a metabolite map does not show values outside the masked brain region.
-    const targets = [this.mrsiId, ...this.mapIds].filter(
-      (id): id is string => !!id,
-    )
-    const modId = on ? this.maskId : ''
+    const targets = this.nv.volumes
+      .filter((v) => v === this.mrsi || this.maps.includes(v))
+      .flatMap((v) => v.id ?? [])
+    const modId = on ? (mask.id ?? '') : ''
     return Promise.all(
       targets.map((id) => this.nv.setModulationImage(id, modId, 1)),
     )
@@ -433,19 +496,16 @@ export class MrsScene {
     this.nv.setCrosshairPos(mm)
   }
 
-  /** Index of THIS scene's crosshair-following spectrum signal, or -1. Scoped
-   * by attachedToId so multiple scenes / leaked signals don't cross-talk. */
+  /** Index of this scene's spectrum signal, or -1. */
   private signalIndex(): number {
-    if (!this.mrsiId) return -1
-    return this.nv.signals.findIndex(
-      (s) => s.followsCrosshair && s.attachedToId === this.mrsiId,
-    )
+    return this.signal ? this.nv.signals.indexOf(this.signal) : -1
   }
 
   /** Remove this scene's crosshair signal if present (idempotent). */
   private removeSceneSignal(): void {
     const i = this.signalIndex()
     if (i >= 0) this.nv.removeSignal(i)
+    this.signal = null
   }
 
   private updateDisplay(display: Partial<NVSignalDisplay>): void {
@@ -455,7 +515,7 @@ export class MrsScene {
 
   /** Index of the MRSI overlay volume, or -1. */
   private mrsiIndex(): number {
-    return this.nv.volumes.findIndex((v) => v.id === this.mrsiId)
+    return this.mrsi ? this.nv.volumes.indexOf(this.mrsi) : -1
   }
 
   /**
@@ -535,7 +595,7 @@ export class MrsScene {
   /**
    * Integrate a ppm band into a metabolite map overlay and add it to the scene.
    * Mirrors the spectrum's current processing defaults (halve-first-point on).
-   * Returns the added NVImage.
+   * Returns the added NVImage, or the map without adding it if superseded.
    */
   async makeMap(
     band: [number, number],
@@ -543,10 +603,8 @@ export class MrsScene {
   ): Promise<NVImage> {
     const mrs = this.mrs
     if (!mrs) throw new Error('MrsScene.makeMap: no MRSI volume loaded')
-    // Uniquify the overlay name so repeating a band gets a distinct label and
-    // the id addVolume keeps matches `map.id` (addVolume would otherwise
-    // suffix a colliding id with "-n", and find-by-id below would miss the new
-    // map). Suffix " (n)" until the id is free.
+    // Uniquify the overlay name so repeating a band gets a distinct label:
+    // suffix " (n)" until the id is free.
     const lo = Math.min(band[0], band[1]).toFixed(1)
     const hi = Math.max(band[0], band[1]).toFixed(1)
     let name = opts.name ?? `SpecSum_${lo}_${hi}`
@@ -564,21 +622,24 @@ export class MrsScene {
       halveFirstPoint: opts.halveFirstPoint,
       name,
     })
-    await this.nv.addVolume(map)
-    if (map.id) this.mapIds.push(map.id)
-    const idx = this.nv.volumes.findIndex((v) => v.id === map.id)
-    if (idx >= 0) {
-      await this.nv.setVolume(idx, {
-        colormap: opts.colormap ?? 'redyell',
-        opacity: opts.opacity ?? 0.8,
-        colormapType: 1, // zero-to-max, transparent below calMin
-      })
-    }
+    const seq = this.loadSeq
+    const isCurrent = () => seq === this.loadSeq
+    const added = await this.nv._addVolume(map, undefined, isCurrent)
+    // Replaced: whatever now has this map's id is not ours to change.
+    if (!added || !this.isInViewer(added)) return map
+    if (isCurrent()) this.maps.push(added)
+    await this.nv.setVolume(this.nv.volumes.indexOf(added), {
+      colormap: opts.colormap ?? 'redyell',
+      opacity: opts.opacity ?? 0.8,
+      colormapType: 1, // zero-to-max, transparent below calMin
+    })
     // Match the overlay: if the brain mask is on, restrict the new map to it too.
-    if (this.maskEnabled && this.maskId && map.id) {
-      await this.nv.setModulationImage(map.id, this.maskId, 1)
+    const { mask } = this
+    const isMasked = isCurrent() && this.maskEnabled && this.isInViewer(added)
+    if (isMasked && mask?.id && this.isInViewer(mask) && added.id) {
+      await this.nv.setModulationImage(added.id, mask.id, 1)
     }
-    return map
+    return added
   }
 
   /**
@@ -591,6 +652,7 @@ export class MrsScene {
    * volumes. Callers that own the whole instance should `removeAllVolumes()`.
    */
   dispose(): void {
+    this.loadSeq++
     this.resetState()
     this.ctx.dispose()
   }

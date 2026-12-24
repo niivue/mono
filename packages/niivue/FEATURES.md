@@ -32,7 +32,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `backend` | Prop (get) | No | `'webgpu' \| 'webgl2' \| undefined` | Read for UI capability gating |
 | `isAntiAlias` | Prop (get) | No | Read-only; default `true` (pass `false` for WebKit WebGPU, #381) | — |
 | `devicePixelRatio` / `forceDevicePixelRatio` | Prop | No | Override DPR | Tune for Retina/ProMotion |
-| `isDragDropEnabled` | Prop | No | Allow file drag-drop; not saved in documents | Usually disable in native shell |
+| `isDragDropEnabled` | Prop | No | Allow file drag-drop and canvas copy/paste; not saved in documents | Usually disable in native shell |
 
 ## 2. Volume Loading & Management
 
@@ -57,7 +57,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 
 Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`), NRRD, MRtrix MIF,
 AFNI HEAD/BRIK, MGH/MGZ, ITK MHD/MHA, ECAT7, DSI Studio FIB/SRC, BMP, V16, VMR,
-NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`; MINC is not ported.
+NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`, MRC/CCP4 and Gatan DM3/DM4 through `@niivue/nv-ext-em`, Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks and multi-well plates through `@niivue/nv-ext-microscopy`; MINC is not ported.
 
 ## 3. Mesh, Tract & Connectome Loading
 
@@ -102,7 +102,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `setClipPlaneDepthAziElev(i, d, a, e)` | Method | No | |
 | `activeClipPlaneIndex`, `currentClipPlaneIndex` | Prop | No | |
 | `focusBox` | Prop (get/set) | No | `FocusBox \| null`; world-mm AABB outlined as 12 edges on the 3D render tile(s). Assigning redraws; `null` clears. Not serialized |
-| `planeOutlines` | Prop (get/set) | No | `PlaneOutline[]`: world-mm rectangles (e.g. an NVSlide pane's field of view), a frame in 3D and projected onto each 2D slice. Entries without four finite corners are dropped. Not serialized |
+| `planeOutlines` | Prop (get/set) | No | `PlaneOutline[]`: world-mm polygons of three or more corners (e.g. an NVSlide pane's field of view), a frame in 3D and projected onto each 2D slice. Entries without three finite corners are dropped. Not serialized |
 | `lodBoxes` | Prop (get/set) | No | `FocusBox[] \| null`; the same outline for a set of boxes, e.g. one per streamed LOD brick coloured by level |
 | `animateTo(target, options)` | Method | Yes | Tweens camera, pan/zoom, crosshair, clip planes, volume window/opacity/4D frame and mesh opacity to an `AnimationTarget`. Resolves an `AnimationResult` (`finished`, `stalled`, `failed`, `superseded`, `input`, `stopped`, `destroyed`); the target lands on a finish or stall, and a setter that throws or rejects while writing it ends the run as `failed` with the parts named in `failed`. Azimuth turns the short way unless `angles: 'literal'`. Volume window/opacity steps rebuild GPU state each frame, so they are paced rather than queued |
 | `stopAnimation()` | Method | No | Stops the running animation where it is |
@@ -157,9 +157,10 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | Feature | Kind | Notes |
 |---|---|---|
 | `volumeIllumination` | Prop | 0–1; matcap lighting for 3D render |
-| `volumeRenderMode` | Prop | `VOLUME_RENDER_MODE`: `COMPOSITE` (0), `MAXIMUM` (1, MIP), `SLICES` (2, the three crosshair planes in the 3D tile), `CINEMATIC` (3, progressive path tracing of a resident scalar background volume; a streamed or RGB/RGBA background, or WebGL2 without `EXT_color_buffer_float`, draws COMPOSITE) |
-| `volumeCinematic` | Prop | `CinematicOptions` for `CINEMATIC`: light, `shadow`, `ao`, `exposure`, `stepVoxels`, `maxFrames`, `labelMode`, `colormap`, `isStochasticLighting`. Setter merges a partial object and restarts refinement |
+| `volumeRenderMode` | Prop | `VOLUME_RENDER_MODE`: `COMPOSITE` (0), `MAXIMUM` (1, MIP), `SLICES` (2, the three crosshair planes in the 3D tile), `CINEMATIC` (3, progressive path tracing of a scalar background volume, streamed only under a `'slices'` budget plan; any other streamed or RGB/RGBA background, or WebGL2 without `EXT_color_buffer_float`, draws COMPOSITE) |
+| `volumeCinematic` | Prop | `CinematicOptions` for `CINEMATIC`: light, `shadow`, `ao`, `exposure`, `stepVoxels`, `maxFrames`, `labelMode`, `colormap`, `isStochasticLighting`, `isDeferredLighting`. Setter merges a partial object and restarts refinement |
 | `cinematicFrameMs` | Prop (read-only) | Mean GPU ms of the cinematic ray march (not the whole frame) over the first 10 frames after a restart, fewer if refinement ends first; null until measured, outside `CINEMATIC`, or without a GPU timer |
+| `volumeOpacityCorrection` | Prop | 0–1 (default 1); scales the background's step-size opacity correction in `COMPOSITE` and `CINEMATIC`. Lower it when a high-resolution volume renders dark |
 | `volumeOutlineWidth` | Prop | Overlay outline thickness |
 | `volumeAlphaShader` | Prop | Selects ray-march variant |
 | `volumeIsBackgroundMasking` | Prop | |
@@ -168,12 +169,12 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `volumeIsV1SliceShader` | Prop | Treat overlay as fiber direction |
 | `volumeOverlayAlphaBlend` | Prop | `OVERLAY_ALPHA_BLEND`: `MAX` (0, default), `ADDITIVE` (1, opacities sum capped at 1; for fractions summing to 1, e.g. tissue maps), `UNION` (2, 1-prod(1-a), order-free). Only with 2+ overlays |
 | `volumeOverlayColorBlend` | Prop | `OVERLAY_COLOR_BLEND`: `ADDITIVE` (0, default, opacity-weighted sum), `MEAN` (1, opacity-weighted average), `OVER` (2, composited in volume order, later overlays on top; with alpha `UNION` this is source-over), `MAX` (3, per-component max of the opacity-weighted colours; with alpha `MAX` this is Vol-E's channel fusion). Only with 2+ overlays |
-| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. Stacked channels keep their colormap alpha ramp; 3D density follows each channel's opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
+| `volumeIsChannelStack` | Prop | Blend volumes[0] with the overlays as an equal channel instead of an opaque base (default false); pair with colour `MAX` for fluorescence fusion. With colour `MAX` or `ADDITIVE`, slices draw a colormap that ramps up from black linearly (intensity x opacity); other colormaps are also weighted by their alpha. 3D density follows the alpha ramp and opacity. Over a chunked base only when every volume is streamed (per-chunk fuse, weighted by each channel's opacity) |
 | `volumeMatcap` | Prop | Matcap image URL (`loadMatcap` resolves an `opts.matcaps` name to it). An image that fails to load draws the instance default (first `matcaps` entry), then plain white, with a console warning |
 | `volumePaqdUniforms` | Prop | PAQD atlas tuning |
 | `loadMatcap(nameOrUrl)` | Method (async) | Register matcap at runtime |
 
-**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (they match where channels are opaque: volume colours are alpha-weighted by each colormap's alpha ramp, slide colours are not):
+**Channel blending: slides vs volumes.** An `NVSlide` blends its channels with one per-slide `channelBlend` (`setSlideChannelBlend`, default `'max'`; an RGB slide is always additive). Volumes load one `NVImage` per channel and blend through three global settings. The nearest volume equivalents (slices match for colormaps that ramp up from black; other colormaps, and 3D, are also weighted by the colormap's alpha):
 
 | Slide `channelBlend` | `volumeIsChannelStack` | `volumeOverlayAlphaBlend` | `volumeOverlayColorBlend` |
 |---|---|---|---|
@@ -189,7 +190,7 @@ The volume defaults (`volumeIsChannelStack` false, colour `ADDITIVE`) keep volum
 | Feature | Kind | Notes |
 |---|---|---|
 | `NVSlideOptions.ownsSource` | Option | `slide.dispose()` also disposes the source (default true). `false` for a shared source, which the caller disposes |
-| `ManifestRangeSource(manifest, ManifestRangeSourceOptions)` | Class | A byte-range manifest source; `{ fetch?: SlideFetch, baseUrl? }`: a custom `(url, init?) => Promise<Response>` for reads on `baseUrl`'s origin (elsewhere a plain fetch without credentials) and the base for relative URLs. A 206 that is not exactly its range is read once more with `no-store`, then refused; a whole-file 200 is refused past 64 MiB |
+| `ManifestRangeSource(manifest, ManifestRangeSourceOptions)` | Class | A byte-range manifest source; `{ fetch?: SlideFetch, baseUrl? }`: a custom `(url, init?) => Promise<Response>` for reads on `baseUrl`'s origin (elsewhere a plain fetch without credentials) and the base for relative URLs. A 206 that is not exactly its range is read once more with `no-store`, then refused; a whole-file 200 past 64 MiB is asked for once more, then refused |
 | `createSlideView(canvas, opts)` | Export | A standalone slide pane: renderer (WebGPU, WebGL2 fallback), frame loop, resize and pixel-ratio watch, fit, controller and overlay, `addOverlay`, `setSlide`, one `destroy`; bound per entry |
 | `linkSlideViews(views)` / `attachSlideLens(main, lens)` | Export | Viewports synced in mm (or slide fractions), echo suppressed, first view leads; the lens shows a linked view through a pointer circle |
 | `formatSlideSample(x, y, samples)` / `slideStatsSummary(slide, screen)` | Export | Readout line and HUD rows |
@@ -213,13 +214,15 @@ The volume defaults (`volumeIsChannelStack` false, colour `ADDITIVE`) keep volum
 | `drawPenSize` | Prop | No | |
 | `drawPenShape` | Prop | No | `PEN_SHAPE.RECTANGLE` (default), `PEN_SHAPE.CIRCLE` brush footprint, or `PEN_SHAPE.SPHERE` 3D ball (round in mm) |
 | `drawIsFillOverwriting` | Prop | No | |
+| `drawTool` | Prop | No | `DrawTool`: `'pen' \| 'wand' \| 'bucket'` (default `'pen'`). What a draw click does |
 | `drawOpacity`, `drawRimOpacity`, `drawRimWidth` | Prop | No | Rim width in device pixels |
 | `drawColormap` | Prop | No | Label colormap with IDs 0..255; throws otherwise |
 | `drawingVolume` | Prop (get/set) | No | `NVImage \| null` |
 | `drawingColormaps` | Prop (get) | No | Label colormaps with IDs 0..255 |
 | `createEmptyDrawing()` | Method | No | |
 | `closeDrawing()` | Method | No | Destroys drawingVolume |
-| `drawUndo()` | Method | No | Circular undo buffer |
+| `drawUndo()`, `drawRedo()` | Method | No | Circular undo buffer; undo past the oldest wraps to the newest |
+| `drawBucketFill(mm, sliceType?)` | Method | No | Paint bucket: fills the clicked label's connected region (2D in `sliceType`'s plane, else 3D) with the pen value; one undo step; returns voxels filled |
 | `drawShapeFill(shape, startMm, endMm, sliceType?)` | Method | No | Circle/rectangle (slice plane) or sphere from mm drag points; one undo step |
 | `refreshDrawing()` | Method | No | Force GPU upload |
 | `saveDrawing(filename?)` | Method | Yes | Returns `Uint8Array` or triggers download |
@@ -269,11 +272,13 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 | `pickRay(x, y)` | Method | World ray `{ origin, dir }` (mm) under a canvas pixel on the 3D render tile, answering over empty space too; null off it. Not an MCP tool (canvas pixels) |
 | `isYoked3DTo2DZoom` | Prop | |
 | `isViewModeHotKeyEnabled` | Prop | V key cycles `sliceType` of the viewer under the pointer; off by default |
+| `isKeyboardShortcutEnabled` | Prop | A/C clip-plane and H/J/K/L, Ctrl+U/D crosshair keys; off by default |
 | `isLegendToggleEnabled` | Prop | Legend colour-box click hides/shows a volume label (`hiddenLabels`); hidden labels show as a colour outline; name click still moves the crosshair; off by default |
 | `moveCrosshairInVox(di, dj, dk)` | Method | Keyboard/button navigation |
 | `getCrosshairPos()` / `setCrosshairPos([x,y,z])` | Method | |
 | `vox2frac([i,j,k])` | Method | |
 | `vox2mm([i,j,k])` | Method | Base-volume RAS voxel to world mm; `null` without a volume |
+| `mm2vox([x,y,z])` | Method | World mm to a fractional base-volume RAS voxel; `null` without a volume |
 | `createOnLocationChange(axCorSag?)` | Method | Emit location event |
 
 **Note for touch devices:** There is currently no public
@@ -342,7 +347,7 @@ are exported from the package.
 | `clipPlaneChange` | `{clipPlane}` | |
 | `sliceTypeChange` | `{sliceType}` | |
 | `penValueChanged` | `{penValue}` | |
-| `drawingChanged` | `{action}` | stroke/create/close/undo |
+| `drawingChanged` | `{action}` | stroke/create/close/undo/redo |
 | `drawingEnabled` | `{isEnabled}` | |
 | `annotationChanged` | `{action, added, updated, removed}` | Every annotation change |
 | `colormapAdded` | `{name}` | |
@@ -364,8 +369,9 @@ a drag and `azimuth` updates — Swift state needs to follow).
 | `saveDrawing(filename?)` | Method | Yes | NIfTI label volume |
 | `serializeDocument()` | Method | No | Returns CBOR `Uint8Array` |
 | `saveDocument(filename?)` | Method | No | Async; downloads a gzipped CBOR `.nvd` (plain text for `.json`). A matcap from `opts.matcaps` is saved by its name (`'cortex'`), not its URL |
+| `copyToClipboard()` / `pasteFromClipboard(files?)` | Method | No | Cmd/Ctrl+C/V over the canvas: a PNG plus (Chromium) a scene that links unedited URL data; gated by `isDragDropEnabled` |
 | `loadDocument(urlOrFile)` | Method | Yes | Reverse of save. A matcap saved by name is looked up in this instance's `matcaps`; see §7 |
-| `loadDocument(src, { resolveSource })` | Method | Yes | Reopens a lazy or streamed volume, or the slide plane (`slide: true`; saved focal plane / time point reselected), from its saved source descriptor (URL without query or credentials) with the host's credentials; a newer `loadDocument`, `loadVolumes` or `loadImage` aborts a pending restore |
+| `loadDocument(src, { resolveSource })` | Method | Yes | Reopens a lazy or streamed volume, or the slide plane (`slide: true`; saved focal plane / time point reselected), from its saved source descriptor (URL without query or credentials) with the host's credentials (a slide's saved `attribution` is passed too); a newer `loadDocument`, `loadVolumes` or `loadImage` aborts a pending restore |
 | `volumeWriteExtensions`, `volumeExtensions` | Prop (get) | No | |
 
 For a native shell, prefer `serializeDocument()` + `saveBitmap()` returning the
@@ -385,8 +391,8 @@ auto-download path on iOS.
 | Feature | Kind | Notes |
 |---|---|---|
 | `createExtensionContext()` | Method | Returns `NVExtensionContext` |
-| `context.backgroundVolume` | Prop (getter) | `{img, hdr, dims, voxelSizeMM, calMin, calMax, robustMin/Max, globalMin/Max, imgRAS}` |
-| `context.drawing` | Prop (getter) | `{bitmap, dims, voxelSizeMM, update, refresh, acquireSharedBuffer}` |
+| `context.backgroundVolume` | Prop (getter) | `{img, hdr, dims, voxelSizeMM, calMin, calMax, robustMin/Max, globalMin/Max, imgRAS, imgRASRegion}` |
+| `context.drawing` | Prop (getter) | `{bitmap, dims, voxelSizeMM, update, updateRegion, pushUndo, refresh, acquireSharedBuffer}` |
 | `context.volumes` | Prop (getter) | `readonly NVImage[]` |
 | `context.on(type, listener)` / `.off(…)` | Method | Supports all `NVEventMap` + slice pointer events |
 | `slicePointerMove` / `slicePointerUp` / `slicePointerLeave` | Event | `SlicePointerEvent` with `voxel`, `mm`, `sliceType`, `canvasX/Y`, `pointerEvent` |
@@ -436,7 +442,7 @@ From the package root (`@niivue/niivue`):
   `NIFTI2`, `TypedVoxelArray`, `SyncOpts`, `SaveVolumeOptions`, `ViewHitTest`,
   `DragReleaseInfo`, `FocusBox`, `ImageFromUrlOptions`, `MeshFromUrlOptions`,
   `MeshLayerFromUrlOptions`, `VolumeUpdate`, `MeshUpdate`,
-  `ReinitializeOptions`, `SlideDrawTool`.
+  `ReinitializeOptions`, `SlideDrawTool`, `DrawTool`.
 - **Animation:** `AnimationTarget`, `VolumeAnimationTarget`,
   `MeshAnimationTarget`, `AnimationOptions`, `AnimationEasing`,
   `AnimationResult`, `AnimationEndReason`.
@@ -444,7 +450,7 @@ From the package root (`@niivue/niivue`):
   `*Detail` type.
 - **Extension API:** `NVExtensionContext`, `BackgroundVolumeAccess`,
   `DrawingAccess`, `DrawingDims`, `NVExtensionEventMap`, `SharedBufferHandle`,
-  `SlicePointerEvent`.
+  `SlicePointerEvent`, `VoxelBox`.
 - **Volume transforms:** `OptionField`, `ResultDefaults`, `TransformInfo`,
   `TransformOptions`, `VolumeTransform`.
 - **Utilities:** `getImageDataRAS`, `getVoxelValue`, `NVWorker`.

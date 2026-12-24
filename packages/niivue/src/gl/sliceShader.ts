@@ -1,3 +1,5 @@
+import { applyGammaGlsl, paqdEaseAlphaGlsl } from './volumeShaderLib'
+
 export const sliceVertShader = `#version 300 es
 layout(location=0) in vec3 pos;
 uniform int axCorSag;
@@ -49,7 +51,7 @@ uniform float opacity;
 uniform float overlayAlphaShader;
 uniform float overlayOpacity;  // opacity of overlay volume (0-1)
 uniform int isAlphaClipDark;
-uniform int isChannelStack;  // >0 = fused channels draw on opaque black
+uniform int isChannelStack;  // >0 = fused channels draw on opaque black, 2 = their colour as is
 uniform int isColormapAlphaOn2D;  // >0 = background's baked colormap alpha scales slice opacity
 uniform float numVolumes;  // number of loaded volumes (1 = no overlay, 2+ = has overlay)
 uniform highp sampler3D drawing;
@@ -80,14 +82,7 @@ uniform float invGamma;
 
 in vec3 texPos;
 out vec4 color;
-
-// Display gamma for intensity-derived colour. Alpha is never touched, so
-// occlusion and thresholding are unchanged; e = 1 is an exact no-op.
-vec3 applyGamma(vec3 rgb, float e) {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3(0.0)), vec3(e));
-}
-
+${applyGammaGlsl}
 // Overlay alpha of the voxel holding pos. The outline classifies whole voxels:
 // interpolated alpha reaches 1.0 only between supra-threshold voxel centres,
 // which is a zero-width line for a cluster one voxel wide.
@@ -95,22 +90,12 @@ float overlayVoxelAlpha(vec3 pos) {
   ivec3 dims = textureSize(overlay, 0);
   return texelFetch(overlay, clamp(ivec3(pos * vec3(dims)), ivec3(0), dims - 1), 0).a;
 }
-
-// PAQD easing function — piecewise linear alpha from primary probability.
-float paqdEaseAlpha(float alpha, vec4 pu) {
-    float t0 = pu[0];
-    float t1 = 0.5 * (pu[0] + pu[1]);
-    float t2 = pu[1];
-    float y0 = 0.0;
-    float y1 = abs(pu[2]);
-    float y2 = abs(pu[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
+${paqdEaseAlphaGlsl}
 void main() {
+  // Past the volume edge (mosaic tile): draw nothing, not the clamped edge slice.
+  vec3 vox = texPos * volumeTexDimsFull;
+  if (any(lessThan(vox, vec3(-0.01))) || any(greaterThan(vox, volumeTexDimsFull + 0.01)))
+    discard;
   // Map the full-volume texPos into this chunk's local texture (skips the
   // halo). Identity for non-chunked volumes.
   vec3 volPos =
@@ -154,7 +139,7 @@ void main() {
         xyzFlip = (xyzFlip * 2.0) - 1.0;
         vec3 v1 = ocolor.rgb;
         v1 = normalize(v1 * xyzFlip);
-        vec3 vxl = fract(texPos * volumeTexDimsFull) - 0.5;
+        vec3 vxl = fract(vox) - 0.5;
         vxl.x = -vxl.x;
         float t = dot(vxl, v1);
         vec3 P = t * v1;
@@ -199,6 +184,7 @@ void main() {
           if (na >= 1.0) { ocolor = vec4(0.0, 0.0, 0.0, 1.0); }
         }
       }
+      if (isChannelStack == 2) ocolor.a = overlayOpacity;
       float a = color.a + ocolor.a * (1.0 - color.a);
       if (a > 0.0) {
         color.rgb = mix(color.rgb, ocolor.rgb, ocolor.a / a);

@@ -1,5 +1,7 @@
 import { mat4, vec2, vec3, vec4 } from 'gl-matrix'
 import * as NVCmaps from '@/cmap/NVCmaps'
+import { changePropertyName } from '@/documentEvents'
+import { fetchedHref } from '@/documentLinkData'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
 import * as NVMesh from '@/mesh/NVMesh'
@@ -80,6 +82,10 @@ function ownFrameSource(source: VolumeFrameSource | undefined): {
     : {}
 }
 
+/** The colormap a volume drawing its file's own label table goes by. */
+const ownTableName = (vol: NVImage): string =>
+  vol.hdr.intent_name === 'freesurfer' ? 'freesurfer' : 'Random'
+
 export default class NVModel {
   // --- Config groups ---
   scene: SceneConfig
@@ -94,6 +100,9 @@ export default class NVModel {
   // --- Data ---
   meshes: NVMeshType[]
   volumes: NVImage[]
+  /** Volumes a document has yet to install; added ones avoid their ids. A
+   * stream is known by its `chunkSource`, and takes its own. */
+  reservedVolumes: Pick<NVImage, 'id' | 'chunkSource'>[] = []
   signals: NVSignal[]
   /** x-axis value of the signal graph cursor (null = no selection) */
   signalCursorX: number | null
@@ -199,377 +208,58 @@ export default class NVModel {
       isClipPlaneCutaway: options.isClipPlaneCutaway ?? sd.isClipPlaneCutaway,
       clipPlaneOverlay: options.clipPlaneOverlay ?? sd.clipPlaneOverlay,
     }
-    // Layout — flat options mapped to layout group
-    this.layout = {
-      ...NVConstants.LAYOUT_DEFAULTS,
-      // Its own array: the defaults are shared by every instance.
-      inset: [...NVConstants.LAYOUT_DEFAULTS.inset],
-      ...(options.sliceType !== undefined && { sliceType: options.sliceType }),
-      ...(options.mosaicString !== undefined && {
-        mosaicString: options.mosaicString,
-      }),
-      ...(options.showRender !== undefined && {
-        showRender: options.showRender,
-      }),
-      ...(options.multiplanarType !== undefined && {
-        multiplanarType: options.multiplanarType,
-      }),
-      ...(options.heroFraction !== undefined && {
-        heroFraction: options.heroFraction,
-      }),
-      ...(options.heroSliceType !== undefined && {
-        heroSliceType: options.heroSliceType,
-      }),
-      ...(options.isEqualSize !== undefined && {
-        isEqualSize: options.isEqualSize,
-      }),
-      ...(options.isMosaicCentered !== undefined && {
-        isMosaicCentered: options.isMosaicCentered,
-      }),
-      ...(options.tileMargin !== undefined && { margin: options.tileMargin }),
-      ...(options.layoutInset !== undefined && {
-        inset: NVConstants.normalizeInset(options.layoutInset),
-      }),
-      ...(options.isRadiological !== undefined && {
-        isRadiological: options.isRadiological,
-      }),
-      ...(options.isSagittalNoseLeft !== undefined && {
-        isSagittalNoseLeft: options.isSagittalNoseLeft,
-      }),
-      ...(options.sliceAlignment !== undefined && {
-        sliceAlignment: NVConstants.normalizeSliceAlignment(
-          options.sliceAlignment,
+    const flatOpts = options as Record<string, unknown>
+    const applyGroup = <T extends object>(
+      group: string,
+      defaults: T,
+      transforms?: Partial<Record<keyof T, (v: unknown) => unknown>>,
+    ): T => {
+      const out = { ...defaults } as Record<string, unknown>
+      for (const key of Object.keys(defaults)) {
+        const defVal = out[key]
+        if (Array.isArray(defVal)) out[key] = [...defVal]
+        const raw = flatOpts[changePropertyName(group, key)]
+        if (raw !== undefined) {
+          const fn = transforms?.[key as keyof T]
+          out[key] = fn ? fn(raw) : raw
+        }
+      }
+      return out as T
+    }
+    this.layout = applyGroup('layout', NVConstants.LAYOUT_DEFAULTS, {
+      inset: (v) =>
+        NVConstants.normalizeInset(
+          v as Parameters<typeof NVConstants.normalizeInset>[0],
         ),
-      }),
-      ...(options.rotation2D !== undefined && {
-        rotation2D: NVConstants.normalizeRotation2D(options.rotation2D),
-      }),
-      ...(options.isFlipped2DHorizontal !== undefined && {
-        isFlipped2DHorizontal: options.isFlipped2DHorizontal,
-      }),
-      ...(options.isFlipped2DVertical !== undefined && {
-        isFlipped2DVertical: options.isFlipped2DVertical,
-      }),
-      ...(options.isSingleViewFillCanvas !== undefined && {
-        isSingleViewFillCanvas: options.isSingleViewFillCanvas,
-      }),
-      ...(options.customLayout !== undefined && {
-        customLayout: options.customLayout ?? null,
-      }),
-    }
-    // UI — flat options mapped to ui group
+      sliceAlignment: (v) =>
+        NVConstants.normalizeSliceAlignment(
+          v as Parameters<typeof NVConstants.normalizeSliceAlignment>[0],
+        ),
+      rotation2D: (v) =>
+        NVConstants.normalizeRotation2D(
+          v as Parameters<typeof NVConstants.normalizeRotation2D>[0],
+        ),
+      customLayout: (v) => v ?? null,
+    })
     this.ui = {
-      ...NVConstants.UI_DEFAULTS,
-      ...(options.isColorbarVisible !== undefined && {
-        isColorbarVisible: options.isColorbarVisible,
-      }),
-      ...(options.isOrientCubeVisible !== undefined && {
-        isOrientCubeVisible: options.isOrientCubeVisible,
-      }),
-      ...(options.isOrientationTextVisible !== undefined && {
-        isOrientationTextVisible: options.isOrientationTextVisible,
-      }),
-      ...(options.orientationTextPosition !== undefined && {
-        orientationTextPosition: options.orientationTextPosition,
-      }),
-      ...(options.is3DCrosshairVisible !== undefined && {
-        is3DCrosshairVisible: options.is3DCrosshairVisible,
-      }),
-      ...(options.isGraphVisible !== undefined && {
-        isGraphVisible: options.isGraphVisible,
-      }),
-      ...(options.isRulerVisible !== undefined && {
-        isRulerVisible: options.isRulerVisible,
-      }),
-      ...(options.isCrossLinesVisible !== undefined && {
-        isCrossLinesVisible: options.isCrossLinesVisible,
-      }),
-      ...(options.isLegendVisible !== undefined && {
-        isLegendVisible: options.isLegendVisible,
-      }),
-      ...(options.isMeasureUnitsVisible !== undefined && {
-        isMeasureUnitsVisible: options.isMeasureUnitsVisible,
-      }),
-      ...(options.isThumbnailVisible !== undefined && {
-        isThumbnailVisible: options.isThumbnailVisible,
-      }),
-      ...(options.thumbnailUrl !== undefined && {
-        thumbnailUrl: options.thumbnailUrl,
-      }),
-      ...(options.placeholderText !== undefined && {
-        placeholderText: options.placeholderText,
-      }),
-      ...(options.crosshairColor !== undefined && {
-        crosshairColor: options.crosshairColor,
-      }),
-      ...(options.crosshairColorPerAxis !== undefined && {
-        crosshairColorPerAxis: options.crosshairColorPerAxis,
-      }),
-      ...(options.crosshairGap !== undefined && {
-        crosshairGap: options.crosshairGap,
-      }),
-      ...(options.crosshairWidth !== undefined && {
-        crosshairWidth: options.crosshairWidth,
-      }),
-      ...(options.sliceCompassSize !== undefined && {
-        sliceCompassSize: options.sliceCompassSize,
-      }),
-      ...(options.fontColor !== undefined && { fontColor: options.fontColor }),
-      ...(options.fontScale !== undefined && { fontScale: options.fontScale }),
-      ...(options.fontMinSize !== undefined && {
-        fontMinSize: options.fontMinSize,
-      }),
-      ...(options.selectionBoxColor !== undefined && {
-        selectionBoxColor: options.selectionBoxColor,
-      }),
-      ...(options.measureLineColor !== undefined && {
-        measureLineColor: options.measureLineColor,
-      }),
-      ...(options.measureTextColor !== undefined && {
-        measureTextColor: options.measureTextColor,
-      }),
-      ...(options.rulerWidth !== undefined && {
-        rulerWidth: options.rulerWidth,
-      }),
-      ...(options.rulerTickWidth !== undefined && {
-        rulerTickWidth: options.rulerTickWidth,
-      }),
-      ...(options.rulerTickLength !== undefined && {
-        rulerTickLength: options.rulerTickLength,
-      }),
-      ...(options.rulerTickGap !== undefined && {
-        rulerTickGap: options.rulerTickGap,
-      }),
-      ...(options.rulerLabelStyle !== undefined && {
-        rulerLabelStyle: options.rulerLabelStyle,
-      }),
-      ...(options.rulerFontSize !== undefined && {
-        rulerFontSize: options.rulerFontSize,
-      }),
-      ...(options.rulerUnits !== undefined && {
-        rulerUnits: options.rulerUnits,
-      }),
-      // Always a copy: the setters write into it, and UI_DEFAULTS.graph is shared.
-      graph: {
-        ...NVConstants.UI_DEFAULTS.graph,
-        ...(options.graphNormalizeValues !== undefined && {
-          normalizeValues: options.graphNormalizeValues,
-        }),
-        ...(options.graphIsRangeCalMinMax !== undefined && {
-          isRangeCalMinMax: options.graphIsRangeCalMinMax,
-        }),
-        ...(options.graphShowVolumeTimecourse !== undefined && {
-          showVolumeTimecourse: options.graphShowVolumeTimecourse,
-        }),
-        ...(options.graphLineWidth !== undefined && {
-          lineWidth: options.graphLineWidth,
-        }),
-        ...(options.graphLineAlpha !== undefined && {
-          lineAlpha: options.graphLineAlpha,
-        }),
-        ...(options.graphAutoResetView !== undefined && {
-          autoResetView: options.graphAutoResetView,
-        }),
-      },
+      ...applyGroup('ui', NVConstants.UI_DEFAULTS),
+      graph: applyGroup('graph', NVConstants.UI_DEFAULTS.graph),
     }
-    // Volume — flat options mapped to volume group
     this.volume = {
-      ...NVConstants.VOLUME_DEFAULTS,
-      ...(options.volumeIllumination !== undefined && {
-        illumination: options.volumeIllumination,
-      }),
-      ...(options.volumeOutlineWidth !== undefined && {
-        outlineWidth: options.volumeOutlineWidth,
-      }),
-      ...(options.volumeAlphaShader !== undefined && {
-        alphaShader: options.volumeAlphaShader,
-      }),
-      ...(options.volumeIsBackgroundMasking !== undefined && {
-        isBackgroundMasking: options.volumeIsBackgroundMasking,
-      }),
-      ...(options.volumeIsAlphaClipDark !== undefined && {
-        isAlphaClipDark: options.volumeIsAlphaClipDark,
-      }),
-      ...(options.volumeIsColormapAlphaOn2D !== undefined && {
-        isColormapAlphaOn2D: options.volumeIsColormapAlphaOn2D,
-      }),
-      ...(options.volumeIsChannelStack !== undefined && {
-        isChannelStack: options.volumeIsChannelStack,
-      }),
-      ...(options.volumeIsNearestInterpolation !== undefined && {
-        isNearestInterpolation: options.volumeIsNearestInterpolation,
-      }),
-      ...(options.volumeIsV1SliceShader !== undefined && {
-        isV1SliceShader: options.volumeIsV1SliceShader,
-      }),
-      ...(options.volumeOverlayAlphaBlend !== undefined && {
-        overlayAlphaBlend: options.volumeOverlayAlphaBlend,
-      }),
-      ...(options.volumeOverlayColorBlend !== undefined && {
-        overlayColorBlend: options.volumeOverlayColorBlend,
-      }),
-      ...(options.volumeMatcap !== undefined && {
-        matcap: options.volumeMatcap,
-      }),
-      ...(options.volumePaqdUniforms !== undefined && {
-        paqdUniforms: options.volumePaqdUniforms,
-      }),
-      ...(options.volumeTransmittanceCutoff !== undefined && {
-        transmittanceCutoff: options.volumeTransmittanceCutoff,
-      }),
-      ...(options.volumeRenderMode !== undefined && {
-        renderMode: options.volumeRenderMode,
-      }),
-      ...(options.volumeLayerGradientMode !== undefined && {
-        layerGradientMode: options.volumeLayerGradientMode,
-      }),
-      ...(options.volumeSampleRate !== undefined && {
-        sampleRate: options.volumeSampleRate,
-      }),
-      ...(options.volumeIsOverlayOpacityCorrected !== undefined && {
-        isOverlayOpacityCorrected: options.volumeIsOverlayOpacityCorrected,
-      }),
-      ...(options.volumeIsCubicInterpolation !== undefined && {
-        isCubicInterpolation: options.volumeIsCubicInterpolation,
-      }),
-      ...(options.volumeLodBrightnessCompensation !== undefined && {
-        lodBrightnessCompensation: options.volumeLodBrightnessCompensation,
-      }),
-      ...(options.volumeLodOpacityCompensation !== undefined && {
-        lodOpacityCompensation: options.volumeLodOpacityCompensation,
-      }),
-      ...(options.volumeGradientOpacity !== undefined && {
-        gradientOpacity: options.volumeGradientOpacity,
-      }),
-      ...(options.volumeSilhouette !== undefined && {
-        silhouette: options.volumeSilhouette,
-      }),
-      // A copy: setters replace it, but never alias the defaults constant.
+      ...applyGroup('volume', NVConstants.VOLUME_DEFAULTS),
       cinematic: NVConstants.clampCinematicOptions(
         options.volumeCinematic ?? {},
       ),
     }
-    // Mesh — flat options mapped to mesh group
-    this.mesh = {
-      ...NVConstants.MESH_DEFAULTS,
-      ...(options.meshXRay !== undefined && { xRay: options.meshXRay }),
-      ...(options.meshThicknessOn2D !== undefined && {
-        thicknessOn2D: options.meshThicknessOn2D,
-      }),
-      ...(options.meshCrosscutWidth !== undefined && {
-        crosscutWidth: NVConstants.clampCrosscutWidth(
-          options.meshCrosscutWidth,
-        ),
-      }),
-    }
-    // Draw — flat options mapped to draw group
-    this.draw = {
-      ...NVConstants.DRAW_DEFAULTS,
-      ...(options.drawIsEnabled !== undefined && {
-        isEnabled: options.drawIsEnabled,
-      }),
-      ...(options.drawPenValue !== undefined && {
-        penValue: options.drawPenValue,
-      }),
-      ...(options.drawPenSize !== undefined && {
-        penSize: options.drawPenSize,
-      }),
-      ...(options.drawIsFillOverwriting !== undefined && {
-        isFillOverwriting: options.drawIsFillOverwriting,
-      }),
-      ...(options.drawOpacity !== undefined && {
-        opacity: options.drawOpacity,
-      }),
-      ...(options.drawRimOpacity !== undefined && {
-        rimOpacity: options.drawRimOpacity,
-      }),
-      ...(options.drawRimWidth !== undefined && {
-        rimWidth: options.drawRimWidth,
-      }),
-      ...(options.drawColormap !== undefined && {
-        colormap: options.drawColormap,
-      }),
-    }
-    // Interaction — flat options mapped to interaction group
-    this.interaction = {
-      ...NVConstants.INTERACTION_DEFAULTS,
-      ...(options.primaryDragMode !== undefined && {
-        primaryDragMode: options.primaryDragMode,
-      }),
-      ...(options.secondaryDragMode !== undefined && {
-        secondaryDragMode: options.secondaryDragMode,
-      }),
-      ...(options.isSnapToVoxelCenters !== undefined && {
-        isSnapToVoxelCenters: options.isSnapToVoxelCenters,
-      }),
-      ...(options.isYoked3DTo2DZoom !== undefined && {
-        isYoked3DTo2DZoom: options.isYoked3DTo2DZoom,
-      }),
-      ...(options.isViewModeHotKeyEnabled !== undefined && {
-        isViewModeHotKeyEnabled: options.isViewModeHotKeyEnabled,
-      }),
-      ...(options.isLegendToggleEnabled !== undefined && {
-        isLegendToggleEnabled: options.isLegendToggleEnabled,
-      }),
-      ...(options.wheelZoomAnchor !== undefined && {
-        wheelZoomAnchor: options.wheelZoomAnchor,
-      }),
-      ...(options.isPanFollowingCrosshair !== undefined && {
-        isPanFollowingCrosshair: options.isPanFollowingCrosshair,
-      }),
-      ...(options.windowingStep !== undefined && {
-        windowingStep: options.windowingStep,
-      }),
-      ...(options.isWindowingUpperBoundOnly !== undefined && {
-        isWindowingUpperBoundOnly: options.isWindowingUpperBoundOnly,
-      }),
-    }
-    // Annotation — flat options mapped to annotation group
-    this.annotation = {
-      ...NVConstants.ANNOTATION_DEFAULTS,
-      ...(options.annotationIsEnabled !== undefined && {
-        isEnabled: options.annotationIsEnabled,
-      }),
-      ...(options.annotationActiveLabel !== undefined && {
-        activeLabel: options.annotationActiveLabel,
-      }),
-      ...(options.annotationActiveGroup !== undefined && {
-        activeGroup: options.annotationActiveGroup,
-      }),
-      ...(options.annotationBrushRadius !== undefined && {
-        brushRadius: options.annotationBrushRadius,
-      }),
-      ...(options.annotationIsClickToPlace !== undefined && {
-        isClickToPlace: options.annotationIsClickToPlace,
-      }),
-      ...(options.annotationIsDrawnFromCenter !== undefined && {
-        isDrawnFromCenter: options.annotationIsDrawnFromCenter,
-      }),
-      ...(options.annotationIsHandleGrab !== undefined && {
-        isHandleGrab: options.annotationIsHandleGrab,
-      }),
-      ...(options.annotationPressMode !== undefined && {
-        pressMode: options.annotationPressMode,
-      }),
-      ...(options.annotationMergedGroups !== undefined && {
-        mergedGroups: options.annotationMergedGroups,
-      }),
-      ...(options.annotationAreaIsGeometric !== undefined && {
-        isAreaGeometric: options.annotationAreaIsGeometric,
-      }),
-      ...(options.annotationIsErasing !== undefined && {
-        isErasing: options.annotationIsErasing,
-      }),
-      ...(options.annotationTool !== undefined && {
-        tool: options.annotationTool,
-      }),
-      ...(options.annotationStyle !== undefined && {
-        style: options.annotationStyle,
-      }),
-      ...(options.annotationIsVisibleIn3D !== undefined && {
-        isVisibleIn3D: options.annotationIsVisibleIn3D,
-      }),
-    }
+    this.mesh = applyGroup('mesh', NVConstants.MESH_DEFAULTS, {
+      crosscutWidth: (v) => NVConstants.clampCrosscutWidth(v as number),
+    })
+    this.draw = applyGroup('draw', NVConstants.DRAW_DEFAULTS)
+    this.interaction = applyGroup(
+      'interaction',
+      NVConstants.INTERACTION_DEFAULTS,
+    )
+    this.annotation = applyGroup('annotation', NVConstants.ANNOTATION_DEFAULTS)
     NVConstants.normalizeSettings(this)
     this.drawingVolume = null
     this.annotations = []
@@ -838,34 +528,52 @@ export default class NVModel {
 
   collectColorbars(): ColorbarInfo[] {
     const bars: ColorbarInfo[] = []
-    for (const v of this.volumes) {
-      if (v.isColorbarVisible === false || !isVolumeDrawn(v)) continue
-      if (v.colormapLabel) continue // Label volumes don't show colorbars
-      const ct = v.colormapType ?? COLORMAP_TYPE.MIN_TO_MAX
-      const isZeroBased = ct !== COLORMAP_TYPE.MIN_TO_MAX
+    const pushColorbar = (
+      src: {
+        colormap?: string
+        colormapNegative?: string
+        colormapType?: number
+        calMin: number
+        calMax: number
+        calMinNeg?: number
+        calMaxNeg?: number
+        isColormapInverted?: boolean
+      },
+      defaultColormap: string,
+      defaultType: number,
+      includeInverted: boolean,
+    ) => {
+      const isZeroBased =
+        (src.colormapType ?? defaultType) !== COLORMAP_TYPE.MIN_TO_MAX
+      const inv = includeInverted ? { isInverted: src.isColormapInverted } : {}
       bars.push({
-        colormapName: v.colormap ?? 'Gray',
-        min: isZeroBased ? 0 : v.calMin,
-        max: v.calMax,
-        thresholdMin: isZeroBased ? v.calMin : undefined,
-        isInverted: v.isColormapInverted,
+        colormapName: src.colormap ?? defaultColormap,
+        min: isZeroBased ? 0 : src.calMin,
+        max: src.calMax,
+        thresholdMin: isZeroBased ? src.calMin : undefined,
+        ...inv,
       })
-      if (v.colormapNegative) {
+      if (src.colormapNegative) {
         const [negThresh, negMaxColor] = resolveNegativeRange(
-          v.calMin,
-          v.calMax,
-          v.calMinNeg as number,
-          v.calMaxNeg as number,
+          src.calMin,
+          src.calMax,
+          src.calMinNeg as number,
+          src.calMaxNeg as number,
         )
         bars.push({
-          colormapName: v.colormapNegative,
+          colormapName: src.colormapNegative,
           min: isZeroBased ? 0 : negThresh,
           max: negMaxColor,
           thresholdMin: isZeroBased ? negThresh : undefined,
           isNegative: true,
-          isInverted: v.isColormapInverted,
+          ...inv,
         })
       }
+    }
+    for (const v of this.volumes) {
+      if (v.isColorbarVisible === false || !isVolumeDrawn(v)) continue
+      if (v.colormapLabel) continue // Label volumes don't show colorbars
+      pushColorbar(v, 'Gray', COLORMAP_TYPE.MIN_TO_MAX, true)
     }
     for (const m of this.meshes) {
       if (!isMeshDrawn(m)) continue
@@ -909,30 +617,12 @@ export default class NVModel {
       for (const layer of m.layers) {
         if (!layer.isColorbarVisible || layer.opacity <= 0) continue
         if (layer.colormapLabel) continue
-        const ct =
-          layer.colormapType ?? COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN
-        const isZeroBased = ct !== COLORMAP_TYPE.MIN_TO_MAX
-        bars.push({
-          colormapName: layer.colormap,
-          min: isZeroBased ? 0 : layer.calMin,
-          max: layer.calMax,
-          thresholdMin: isZeroBased ? layer.calMin : undefined,
-        })
-        if (layer.colormapNegative) {
-          const [negThresh, negMaxColor] = resolveNegativeRange(
-            layer.calMin,
-            layer.calMax,
-            layer.calMinNeg,
-            layer.calMaxNeg,
-          )
-          bars.push({
-            colormapName: layer.colormapNegative,
-            min: isZeroBased ? 0 : negThresh,
-            max: negMaxColor,
-            thresholdMin: isZeroBased ? negThresh : undefined,
-            isNegative: true,
-          })
-        }
+        pushColorbar(
+          layer,
+          layer.colormap,
+          COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN,
+          false,
+        )
       }
     }
     return bars
@@ -1514,9 +1204,11 @@ export default class NVModel {
     this._setupPivot3D()
   }
 
-  /** Adds a mesh, loading it first from a URL. Returns null when it cannot be read. */
+  /** Adds a mesh, loading it first from a URL. Returns null when it cannot be
+   * read, or once loaded when `isCurrent` says it went stale. */
   async addMesh(
     mesh: MeshFromUrlOptions | NVMeshType,
+    isCurrent = () => true,
   ): Promise<NVMeshType | null> {
     // Check if this is already a fully-formed NVMesh (has positions property)
     if ('positions' in mesh && mesh.positions) {
@@ -1529,6 +1221,7 @@ export default class NVModel {
     let added: NVMeshType | null = null
     try {
       added = await NVMesh.loadMesh(mesh as MeshFromUrlOptions)
+      if (!isCurrent()) return null
       this.meshes.push(added)
     } catch (e) {
       const opts = mesh as MeshFromUrlOptions
@@ -1588,16 +1281,39 @@ export default class NVModel {
   /**
    * Derive `colormapLabel` from `colormap`: a label colormap compiles to the
    * volume's label LUT, a continuous one clears it. A NIFTI_INTENT_LABEL
-   * volume given no colormap gets the generated `Random` palette, so a
+   * volume given no colormap draws the table its file carries, under the name
+   * `freesurfer` when the region names agree with it, else `Random`. Without
+   * one it gets the `freesurfer` table when its intent name
+   * says so (the MGH reader sets it for FreeSurfer segmentations) and the table
+   * lists every loaded voxel, otherwise the generated `Random` palette, so a
    * segmentation shows as labels without further setup.
    */
   static applyColormap(vol: NVImage, explicitColormap?: string): NVImage {
-    if (
+    const isPicked =
       explicitColormap === undefined &&
       vol.hdr.intent_code === NVConstants.NiiIntentCode.NIFTI_INTENT_LABEL
-    ) {
-      vol.colormap = 'Random'
+    if (isPicked && vol._labelTable) {
+      vol.colormap = ownTableName(vol)
+      vol.colormapLabel = NVCmaps.fileLabelLut(vol._labelTable)
+      vol._autoColormap = vol.colormap
+      return vol
     }
+    if (isPicked) {
+      // One ID the table lacks means another atlas, which it would misname.
+      vol.colormap =
+        vol.hdr.intent_name === 'freesurfer' &&
+        (!vol.img ||
+          NVCmaps.hasEveryId(
+            NVCmaps.lookupColorMap('freesurfer')?.I ?? [],
+            vol.img,
+            vol.hdr.scl_slope,
+            vol.hdr.scl_inter,
+          ))
+          ? 'freesurfer'
+          : 'Random'
+    }
+    vol._autoColormap =
+      explicitColormap === undefined ? vol.colormap : undefined
     vol.colormapLabel = NVCmaps.labelLutFor(vol.colormap, [
       vol.globalMin,
       vol.globalMax,
@@ -1608,6 +1324,37 @@ export default class NVModel {
   }
 
   /**
+   * Settle the `freesurfer` hint, which a NIfTI export keeps, of a volume whose
+   * file carries a table: set only if every region in it has the same name in
+   * both tables.
+   */
+  static settleTableHint(vol: NVImage): void {
+    if (!vol._labelTable || !vol.img) return
+    const { I, labels } = vol._labelTable
+    const ours = NVCmaps.lookupColorMap('freesurfer')
+    const nameOf = new Map(ours?.I?.map((id, k) => [id, ours.labels?.[k]]))
+    const agreed = I.filter((id, k) => nameOf.get(id) === labels[k])
+    const { scl_slope, scl_inter } = vol.hdr
+    vol.hdr.intent_name = NVCmaps.hasEveryId(
+      agreed,
+      vol.img,
+      scl_slope,
+      scl_inter,
+    )
+      ? 'freesurfer'
+      : ''
+  }
+
+  /** Whether `vol` draws the label table its file carries. */
+  static showsOwnTable(vol: NVImage): boolean {
+    return (
+      !!vol._labelTable &&
+      vol.colormapLabel === NVCmaps.fileLabelLut(vol._labelTable) &&
+      vol.colormap === ownTableName(vol)
+    )
+  }
+
+  /**
    * Widen a volume's generated `Random` LUT to cover `range` (calibrated), or
    * when `range` is omitted, every value now in `img` (all loaded frames). The
    * LUT only grows, so IDs that appear after load (a live segmentation via
@@ -1615,6 +1362,7 @@ export default class NVModel {
    * last entry's. A table colormap is left alone.
    */
   static growLabelRange(vol: NVImage, range?: [number, number]): void {
+    if (NVModel.showsOwnTable(vol)) return
     if (!NVCmaps.isGeneratedLabelColormap(vol.colormap)) return
     const span =
       range ??
@@ -1646,7 +1394,12 @@ export default class NVModel {
           : {}),
       }
       NVCmaps.resolveDefaultWindow(image)
-      return NVModel.applyColormap(image, volume.colormap)
+      NVModel.settleTableHint(image)
+      // Prepared before: a palette picked then is still not the caller's.
+      return NVModel.applyColormap(
+        image,
+        volume.colormap === volume._autoColormap ? undefined : volume.colormap,
+      )
     }
     const opts = volume as ImageFromUrlOptions
     const { url, urlImageData, limitFrames4D, ...overrides } =
@@ -1667,8 +1420,21 @@ export default class NVModel {
     // A `.HEAD` URL with no explicit `urlImageData` is paired with the `.BRIK`
     // (or `.BRIK.gz`) beside it, as the original NiiVue did. The resolved value
     // is stashed below exactly like an explicit one.
-    const pairedImage = await resolvePairedImage(url, urlImageData)
-    const base = await loadVolumePrepared(url, pairedImage, frameLimit, name)
+    // Fetch, probe and link absolute URLs resolved now, before any await: a
+    // route change or <base> must not split header, data and saved link.
+    const href = typeof url === 'string' ? fetchedHref(url) : undefined
+    const dataHref =
+      typeof urlImageData === 'string' ? fetchedHref(urlImageData) : undefined
+    const pairedImage = await resolvePairedImage(
+      href ?? url,
+      dataHref ?? urlImageData,
+    )
+    const base = await loadVolumePrepared(
+      href ?? url,
+      pairedImage,
+      frameLimit,
+      name,
+    )
     const prepared: NVImage = {
       ...base,
       url: urlString,
@@ -1676,7 +1442,7 @@ export default class NVModel {
       ...overrides,
       // A dropped File has no URL to re-fetch; keep it so a deferred 4D reload can
       // re-open it. Runtime-only (the NVDocument serializer allowlists fields).
-      ...(url instanceof File ? { _sourceFile: url } : {}),
+      ...(url instanceof File ? { _sourceFile: url } : { _fetchedUrl: href }),
       // Detached-header formats (AFNI .HEAD+.BRIK, NRRD .nhdr+.raw, MRtrix
       // detached .mif, MetaImage detached .mha) need the paired image bytes
       // on every (re-)load; without it the readers throw "pairedImgData not
@@ -1688,6 +1454,7 @@ export default class NVModel {
       ...ownFrameSource(overrides.frameSource),
     }
     NVCmaps.resolveDefaultWindow(prepared)
+    NVModel.settleTableHint(prepared)
     return NVModel.applyColormap(prepared, overrides.colormap)
   }
 
@@ -1702,8 +1469,16 @@ export default class NVModel {
    * unsupported and logs a warning.
    */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<NVImage> {
-    const prepared = await NVModel.prepareVolume(volume)
-    assignUniqueVolumeIds([prepared], this.volumes)
+    return this.addPreparedVolume(await NVModel.prepareVolume(volume))
+  }
+
+  /** Adds a volume from {@link prepareVolume}. */
+  addPreparedVolume(prepared: NVImage): NVImage {
+    const { chunkSource } = prepared
+    const reserved = this.reservedVolumes.filter(
+      (r) => !chunkSource || r.chunkSource !== chunkSource,
+    )
+    assignUniqueVolumeIds([prepared], [...this.volumes, ...reserved])
     warnMixedUnits(this.volumes[0], [prepared])
     this.volumes.push(prepared)
     this._setupPivot3D()

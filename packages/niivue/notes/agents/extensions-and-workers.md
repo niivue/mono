@@ -12,8 +12,8 @@ Stable plugin interface for extensions to interact with NiiVue without reaching 
 
 All properties are getters — always reflect current state, no staleness.
 
-- **`context.backgroundVolume`** → `BackgroundVolumeAccess | null`: `img` (raw data in header order), `hdr`, `dims` (`{dimX, dimY, dimZ}` in RAS space), `voxelSizeMM`, `calMin`/`calMax`, `robustMin`/`robustMax`, `globalMin`/`globalMax`, `imgRAS` (Float32Array in RAS voxel order, cached, zero-copy when volume is already RAS-ordered).
-- **`context.drawing`** → `DrawingAccess | null`: `bitmap` (Uint8Array, live reference), `dims`, `voxelSizeMM`, `update(bitmap)` (copy + refresh), `refresh()` (display-only refresh), `acquireSharedBuffer()` (swaps backing to SharedArrayBuffer for zero-copy worker communication; returns handle with `.view` and `.release()`).
+- **`context.backgroundVolume`** → `BackgroundVolumeAccess | null`: `img` (raw data in header order), `hdr`, `dims` (`{dimX, dimY, dimZ}` in RAS space), `voxelSizeMM`, `calMin`/`calMax`, `robustMin`/`robustMax`, `globalMin`/`globalMax`, `imgRAS` (Float32Array in RAS voxel order, cached, zero-copy when volume is already RAS-ordered), `imgRASRegion(box)` (the same values for one inclusive voxel box only, read straight from the volume: no whole-volume Float32 copy).
+- **`context.drawing`** → `DrawingAccess | null`: `bitmap` (Uint8Array, live reference), `dims`, `voxelSizeMM`, `update(bitmap)` (copy + refresh of the whole drawing), `updateRegion(box, voxels)` (copy + refresh of one inclusive voxel box: converted, uploaded and reported in `drawingChanged` like a pen stroke, so its cost follows the edit, not the volume), `refresh()` (display-only refresh), `acquireSharedBuffer()` (swaps backing to SharedArrayBuffer for zero-copy worker communication; returns handle with `.view` and `.release()`).
 - **`context.volumes`** → `readonly NVImage[]`: All loaded volumes.
 
 ### Events
@@ -32,7 +32,7 @@ Slice pointer events are emitted from `control/interactions.ts` via `computeSlic
 
 ### Actions
 
-- **Drawing:** `createEmptyDrawing()`, `closeDrawing()`, `drawUndo()`, `refreshDrawing()`; on `context.drawing`: `update(bitmap)`, `refresh()`, `pushUndo()`
+- **Drawing:** `createEmptyDrawing()`, `closeDrawing()`, `drawUndo()`, `drawRedo()`, `refreshDrawing()`; on `context.drawing`: `update(bitmap)`, `updateRegion(box, voxels)`, `refresh()`, `pushUndo()`
 - **Volumes:** `addVolume(vol)`, `removeAllVolumes()`
 - **Transforms:** `registerVolumeTransform(transform)`, `applyVolumeTransform(name, volume, options?)`
 
@@ -50,7 +50,7 @@ Exported from `volume/utils.ts` and from the package root. Returns `Float32Array
 From all three entry points (see **Entry points and public exports**):
 `NVExtensionContext`, `getImageDataRAS`, and types `BackgroundVolumeAccess`,
 `DrawingAccess`, `DrawingDims`, `MrsVolumeAccess`, `NVExtensionEventMap`,
-`SharedBufferHandle`, `SlicePointerEvent`.
+`SharedBufferHandle`, `SlicePointerEvent`, `VoxelBox`.
 
 `computeSlicePointerEvent` is **not** exported from any entry point. It lives in
 `extension/context.ts` and is called from `control/interactions.ts`; this section

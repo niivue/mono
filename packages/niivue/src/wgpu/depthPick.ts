@@ -7,16 +7,19 @@ import { log } from '@/logger'
 import { VERTEX_BUFFER_LAYOUT } from '@/mesh/vertexFormat'
 import { volumeShaderPreamble } from './volumeShaderLib'
 
-// --- Volume depth-pick WGSL ---
-// Preamble (structs, bindings, vertex shader, helpers) from volumeShaderLib.
-// Fragment exits on first non-transparent voxel and packs depth.
-export const volumeDepthPickFragment = /* wgsl */ `
+const packDepthWgsl = /* wgsl */ `
 fn packDepth(d_in: f32) -> vec4f {
   let d = clamp(d_in, 0.0, 1.0);
   var enc = fract(vec3f(1.0, 255.0, 65025.0) * d);
   enc -= enc.yzz * vec3f(1.0 / 255.0, 1.0 / 255.0, 0.0);
   return vec4f(enc, 1.0);
 }
+`
+
+// --- Volume depth-pick WGSL ---
+// Preamble (structs, bindings, vertex shader, helpers) from volumeShaderLib.
+// Fragment exits on first non-transparent voxel and packs depth.
+export const volumeDepthPickFragment = /* wgsl */ `${packDepthWgsl}
 
 // The layers sampleSlice (wgpu/render.wgsl) composites on a plane over the
 // base and the overlay: a PAQD label with a non-zero eased alpha, or a painted
@@ -280,14 +283,7 @@ fn vertex_main(vert: VertexInput) -> VertexOutput {
   out.position = params.mvpMtx * vec4f(vert.position, 1.0);
   return out;
 }
-
-fn packDepth(d_in: f32) -> vec4f {
-  let d = clamp(d_in, 0.0, 1.0);
-  var enc = fract(vec3f(1.0, 255.0, 65025.0) * d);
-  enc -= enc.yzz * vec3f(1.0 / 255.0, 1.0 / 255.0, 0.0);
-  return vec4f(enc, 1.0);
-}
-
+${packDepthWgsl}
 @fragment
 fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
   // gl_FragCoord.z is in [0,1] for WebGPU. Map to [0.5,1.0] for unprojectScreen.

@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const gl1 = document.getElementById('gl1')
@@ -13,9 +14,6 @@ const widthSlider = document.getElementById('widthSlider')
 // 2D slices follow the volume's voxel plane. 'crosscut' cuts the mesh with
 // world-aligned planes, so its contour shifts as the slice moves;
 // 'crosscut2' cuts at the displayed voxel plane.
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
 // Line width applies only to the crosscut shaders.
 const updateWidthSlider = () => {
   const isCrosscut = (s) => s.startsWith('crosscut')
@@ -34,10 +32,6 @@ sliceShaderSelect.onchange = () => {
 widthSlider.oninput = () => {
   nv1.meshCrosscutWidth = Number(widthSlider.value)
 }
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-  webgpuCheck.checked = nv1.backend === 'webgpu'
-}
 aboutBtn.onclick = () => {
   window.alert(
     'The volume has a ~10 degree oblique voxel grid; the surface is in ' +
@@ -48,8 +42,10 @@ aboutBtn.onclick = () => {
   )
 }
 const nv1 = new NiiVue({ backgroundColor: [0, 0, 0.1, 1] })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').textContent = e.detail.string
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  location: document.getElementById('location'),
 })
 await nv1.attachToCanvas(gl1)
 webgpuCheck.checked = nv1.backend === 'webgpu'

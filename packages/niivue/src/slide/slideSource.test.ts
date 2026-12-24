@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'bun:test'
+import {
+  makeSlideLevel,
+  makeSlideManifest,
+  NO_SLIDE_HOST,
+} from '@/testing/slideFixtures'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -9,43 +14,26 @@ import {
   decodeTileBitmap,
   ManifestRangeSource,
   type SlideFetch,
-  type SlideSourceHost,
   tileDecoders,
 } from './slideSource'
 
 const LEN = 16
+const NO_HOST = NO_SLIDE_HOST
 
-const NO_HOST: SlideSourceHost = {
-  resolveUrl: (u) => u,
-  addWireBytes() {},
-  rangeHit() {},
-  rangeFallback() {},
-  pushRangeEvent() {},
-  updateRangeEvent() {},
-  channelInfoChanged() {},
-}
-
-function manifest(): NVSlideManifest {
-  return {
+const manifest = (): NVSlideManifest =>
+  makeSlideManifest({
     id: 'm',
-    width: 4,
-    height: 4,
     levels: [
-      {
-        index: 0,
-        width: 4,
-        height: 4,
-        tileWidth: 4,
-        tileHeight: 4,
+      makeSlideLevel({
         columns: 1,
         rows: 1,
+        tileWidth: 4,
         codec: 'raw-rgba',
         fileUrl: 'tiles.bin',
-        tiles: [{ x: 0, y: 0, width: 4, height: 4, offset: 100, length: LEN }],
-      },
+        tileExtra: () => ({ offset: 100, length: LEN }),
+      }),
     ],
-  } as NVSlideManifest
-}
+  })
 
 interface Call {
   url: string
@@ -238,14 +226,21 @@ describe('ManifestRangeSource transport', () => {
     expect(cancelled).toBe(true)
   })
 
-  test('a stated Content-Length over the cap is refused unread', async () => {
-    const { read } = source([
-      () =>
-        new Response('x', {
-          headers: { 'content-length': String(65 << 20) },
-        }),
-    ])
-    await expect(read()).rejects.toThrow('Reply over')
+  test('a 200 stating a length over the cap is cancelled, asked again once, then refused', async () => {
+    let cancelled = 0
+    const huge = () =>
+      new Response(new ReadableStream({ cancel: () => void cancelled++ }), {
+        headers: { 'content-length': String(65 << 20) },
+      })
+    const ok = source([huge, ranged(LEN)])
+    expect((await ok.read()).byteLength).toBe(LEN)
+    expect(ok.calls.map((c) => c.init?.cache)).toEqual([undefined, 'no-store'])
+    expect(ok.counts).toEqual({ wire: LEN, hits: 1, fallbacks: 0 })
+    expect(cancelled).toBe(1)
+    const never = source([huge, huge])
+    await expect(never.read()).rejects.toThrow('Reply over')
+    expect(never.calls.length).toBe(2)
+    expect(cancelled).toBe(3)
   })
 
   test('a whole file that ends before the range is refused', async () => {

@@ -162,3 +162,11 @@ datasetSelect.onchange = async () => {
 // Apply the initial broadcast and data from the default select values.
 broadcastSelect.onchange()
 await datasetSelect.onchange()
+document.getElementById('aboutBtn').onclick = () => {
+  window.alert(
+    'Two NiiVue instances, each on its own canvas. Broadcast links one pane ' +
+      'to the other: the camera, crosshair and clip planes follow, but ' +
+      'colormaps, windows and opacity stay per pane. Cells loads the Allen ' +
+      'hiPSC interphase atlas with independent channel controls per pane.',
+  )
+}

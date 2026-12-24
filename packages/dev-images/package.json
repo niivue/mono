@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./s3-fetch": "./src/s3Fetch.ts",
     "./vite-plugin": "./src/vite-plugin.ts"
   },
   "devDependencies": {

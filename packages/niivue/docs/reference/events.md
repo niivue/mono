@@ -167,7 +167,7 @@ Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in re
 | `index` | `number` | Index in the meshes array |
 
 #### `documentLoaded`
-Fired after `loadDocument()` completes. No detail payload — the loaded state is reflected in the model. By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
+Fired after `loadDocument()` completes. A load cancelled by a newer load resolves without firing it; if cancelled before the document replaces the scene, the old scene stays. No detail payload — the loaded state is reflected in the model. By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
 
 ```js
 nv.addEventListener('documentLoaded', () => {
@@ -216,7 +216,8 @@ nv.addEventListener('canvasResize', (e) => {
 
 #### `azimuthElevationChange`
 Fired when `azimuth` or `elevation` is set programmatically, or when the user
-rotates the 3D render view (mouse drag or the H/J/K/L keys).
+rotates the 3D render view (mouse drag, or the H/J/K/L keys with
+`isKeyboardShortcutEnabled`).
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -351,11 +352,13 @@ Fired on drawing lifecycle events and user strokes.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `action` | `'stroke' \| 'create' \| 'close' \| 'undo' \| 'load' \| 'update'` | What happened |
+| `action` | `'stroke' \| 'create' \| 'close' \| 'undo' \| 'redo' \| 'load' \| 'update'` | What happened |
+| `box` | `VoxelBox?` | Inclusive voxel box holding every changed voxel (strokes, fills, `updateRegion`, `undo`, `redo`); absent when any voxel may have changed |
 
 - `'create'` — `createEmptyDrawing()` was called
 - `'stroke'` — user completed a pen stroke (pointerup)
 - `'undo'` — `drawUndo()` restored a previous state
+- `'redo'` — `drawRedo()` restored a later state
 - `'close'` — `closeDrawing()` destroyed the drawing
 - `'load'` — `loadDrawing()` loaded a drawing from a volume
 - `'update'` — the drawing bitmap was updated programmatically (extension `ctx.drawing.update()`)

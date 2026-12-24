@@ -21,6 +21,7 @@ import cividis from './cividis.json'
 import cool from './cool.json'
 import copper from './copper.json'
 import copper2 from './copper2.json'
+import cortex from './cortex.json'
 import ct_airways from './ct_airways.json'
 import ct_artery from './ct_artery.json'
 import ct_bones from './ct_bones.json'
@@ -70,6 +71,7 @@ import roi_i256 from './roi_i256.json'
 import slicer3d from './slicer3d.json'
 import surface from './surface.json'
 import thermal from './thermal.json'
+import totalsegmentator from './totalsegmentator.json'
 import turbo from './turbo.json'
 import violet from './violet.json'
 import viridis from './viridis.json'
@@ -97,6 +99,7 @@ export const lutModules = {
   './cool.json': cool,
   './copper.json': copper,
   './copper2.json': copper2,
+  './cortex.json': cortex,
   './ct_airways.json': ct_airways,
   './ct_artery.json': ct_artery,
   './ct_bones.json': ct_bones,
@@ -146,6 +149,7 @@ export const lutModules = {
   './slicer3d.json': slicer3d,
   './surface.json': surface,
   './thermal.json': thermal,
+  './totalsegmentator.json': totalsegmentator,
   './turbo.json': turbo,
   './violet.json': violet,
   './viridis.json': viridis,

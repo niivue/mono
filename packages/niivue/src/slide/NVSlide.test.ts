@@ -10,6 +10,12 @@ import {
 import NVViewGL from '@/gl/NVViewGL'
 import { SlideRenderer } from '@/gl/slide'
 import { log } from '@/logger'
+import { waitFor } from '@/testing/headless'
+import {
+  makeSlideLevel,
+  makeSlideManifest,
+  NO_SLIDE_HOST,
+} from '@/testing/slideFixtures'
 import NVViewGPU from '@/wgpu/NVViewGPU'
 import type {
   NVChannel,
@@ -54,33 +60,18 @@ const TILE_H = 4
 const DECODED_TILE_BYTES = TILE_W * TILE_H * 4
 
 function makeManifest(tileCount: number): NVSlideManifest {
-  const tiles: NVSlideTileManifest[] = []
-  for (let x = 0; x < tileCount; x++) {
-    tiles.push({ x, y: 0, width: TILE_W, height: TILE_H, frame: x + 1 })
-  }
-  return {
-    id: 'test-slide',
-    name: 'Test slide',
-    width: TILE_W * tileCount,
-    height: TILE_H,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
+  return makeSlideManifest({
     levels: [
-      {
-        index: 0,
-        width: TILE_W * tileCount,
-        height: TILE_H,
-        downsample: 1,
-        tileWidth: TILE_W,
-        tileHeight: TILE_H,
+      makeSlideLevel({
         columns: tileCount,
         rows: 1,
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
         codec: 'image/jpeg',
-        tiles,
-      },
+        tileExtra: (x) => ({ frame: x + 1 }),
+      }),
     ],
-  }
+  })
 }
 
 // A tile source that resolves each fetch on a timer and records how many
@@ -119,14 +110,6 @@ afterEach(() => {
     NVSlide.registerTileDecoder('image/jpeg', originalJpegDecoder)
   }
 })
-
-async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now()
-  while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 2))
-  }
-}
 
 /** The tile key of level `i`, column `x`, row `y`. */
 const k = (slide: NVSlide, i: number, x: number, y: number) =>
@@ -264,6 +247,15 @@ describe('NVSlide screen<->slide projection', () => {
         expect(back.xCss).toBeCloseTo(xCss, 6)
         expect(back.yCss).toBeCloseTo(yCss, 6)
       }
+      // zoomBy keeps the point under the pointer (scaled in, clear of the clamp).
+      slide.maxScale = 5000
+      slide.viewport = { centerX: 24, centerY: 2, scale: 1400 }
+      const before = slide.screenToSlide(600, 100, screen)
+      slide.zoomBy(1.5, 600, 100, screen)
+      const after = slide.screenToSlide(600, 100, screen)
+      expect(slide.viewport.scale).toBe(2100)
+      expect(after.x).toBeCloseTo(before.x, 9)
+      expect(after.y).toBeCloseTo(before.y, 9)
       slide.dispose()
     })
   }
@@ -272,45 +264,30 @@ describe('NVSlide screen<->slide projection', () => {
 // A three-level pyramid over a 32 x 16 base, every level tiled 8 x 4:
 // L0 = 4 x 4 tiles, L1 = 2 x 2 tiles, L2 = 1 x 1 tile.
 function makePyramid(): NVSlideManifest {
-  const levels: NVSlideLevelManifest[] = []
-  for (const [index, downsample] of [
-    [0, 1],
-    [1, 2],
-    [2, 4],
-  ] as const) {
-    const width = 32 / downsample
-    const height = 16 / downsample
-    const columns = Math.ceil(width / TILE_W)
-    const rows = Math.ceil(height / TILE_H)
-    const tiles: NVSlideTileManifest[] = []
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        tiles.push({ x, y, width: TILE_W, height: TILE_H, frame: 1 })
-      }
-    }
-    levels.push({
-      index,
-      width,
-      height,
-      downsample,
-      tileWidth: TILE_W,
-      tileHeight: TILE_H,
-      columns,
-      rows,
-      codec: 'image/jpeg',
-      tiles,
-    })
-  }
-  return {
+  return makeSlideManifest({
     id: 'pyramid-slide',
     name: 'Pyramid slide',
-    width: 32,
-    height: 16,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
-    levels,
-  }
+    levels: [
+      [0, 1],
+      [1, 2],
+      [2, 4],
+    ].map(([index, downsample]) => {
+      const width = 32 / downsample
+      const height = 16 / downsample
+      return makeSlideLevel({
+        index,
+        downsample,
+        width,
+        height,
+        columns: Math.ceil(width / TILE_W),
+        rows: Math.ceil(height / TILE_H),
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
+        codec: 'image/jpeg',
+        tileExtra: () => ({ frame: 1 }),
+      })
+    }),
+  })
 }
 
 // Whole slide in view at 1:1, so every level's tiles cover the viewport.
@@ -646,42 +623,25 @@ describe('NVSlide load cancellation', () => {
   })
 })
 
-const NO_HOST: SlideSourceHost = {
-  resolveUrl: (url) => url,
-  addWireBytes() {},
-  rangeHit() {},
-  rangeFallback() {},
-  channelInfoChanged() {},
-  pushRangeEvent() {},
-  updateRangeEvent() {},
-}
+const NO_HOST = NO_SLIDE_HOST
 
 // A one-tile byte-range manifest for exercising ManifestRangeSource directly.
 function makeRangeManifest(): NVSlideManifest {
-  return {
+  return makeSlideManifest({
     id: 'range-slide',
     name: 'Range slide',
-    width: TILE_W,
-    height: TILE_H,
-    tileSize: TILE_W,
-    dtype: 'uint8',
-    channels: 'encoded-rgb',
     dataUrl: 'https://example.test/slide.bin',
     levels: [
-      {
-        index: 0,
-        width: TILE_W,
-        height: TILE_H,
-        downsample: 1,
+      makeSlideLevel({
         columns: 1,
         rows: 1,
+        tileWidth: TILE_W,
+        tileHeight: TILE_H,
         codec: 'image/jpeg',
-        tiles: [
-          { x: 0, y: 0, width: TILE_W, height: TILE_H, offset: 0, length: 16 },
-        ],
-      },
+        tileExtra: () => ({ offset: 0, length: 16 }),
+      }),
     ],
-  }
+  })
 }
 
 describe('ManifestRangeSource range telemetry', () => {
@@ -928,6 +888,19 @@ describe('NVSlide tile-cache budget', () => {
     slide.dispose()
   })
 
+  it('keeps a tile larger than the whole cache, so frames do not refetch it', async () => {
+    NVSlide.registerTileDecoder('image/jpeg', async () => fakeBitmap())
+    const slide = NVSlide.fromSource(new CountingSource(makeManifest(1)), {
+      maxCacheBytes: 1,
+    })
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const owner = wantAll(slide, level)
+    await waitFor(() => slide.stats.completed === 1)
+    owner.want([{ level, tile: level.tiles[0] as NVSlideTileManifest }])
+    expect(slide.stats.requested).toBe(1)
+    slide.dispose()
+  })
+
   it('charges full decoded tiles, not clipped edge extents', () => {
     // DICOM edge frames decode padded to the full tile: clipped to 1 px wide,
     // L0's 16 tiles would seem to need 256 B, but decode to 2048 B.
@@ -1160,6 +1133,26 @@ describe('NVSlide failed tiles', () => {
     render()
     expect(slide.stats.requested).toBe(2)
     clock.mockRestore()
+    error.mockRestore()
+    slide.dispose()
+  })
+
+  // A shared source whose owner is gone aborts every read.
+  it("retry another's abort once at once, then back off", async () => {
+    const source = new CountingSource(makeManifest(1))
+    source.fetchTileBytes = async () => {
+      throw new DOMException('aborted', 'AbortError')
+    }
+    const slide = NVSlide.fromSource(source)
+    const error = spyOn(console, 'error').mockImplementation(() => {})
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const tile = level.tiles[0] as NVSlideTileManifest
+    const owner = slide.createRequestOwner('view')
+    for (let i = 0; i < 5; i++) {
+      owner.want([{ level, tile }])
+      await new Promise((resolve) => setTimeout(resolve, 1))
+    }
+    expect([slide.stats.requested, slide.stats.failures]).toEqual([2, 1])
     error.mockRestore()
     slide.dispose()
   })
@@ -1620,6 +1613,11 @@ describe('NVSlide channels', () => {
     await loadLevel(slide, 2)
     expect(source.requested).toEqual([])
     expect(rgbaAt(slide, k(slide, 2, 0, 0))).toEqual([0, 0, 0, 255])
+    // Such loads finish inside one another: still one 'idle' for the four.
+    let idles = 0
+    slide.addEventListener('idle', () => idles++)
+    await loadLevel(slide, 1)
+    expect(idles).toBe(1)
     slide.dispose()
   })
 
@@ -2707,6 +2705,41 @@ describe('NVSlide events', () => {
     slide.dispose()
   })
 
+  it("cancelled reads leave their replacement's status and 'idle' alone", async () => {
+    const source = new GraySource(grayManifest(1))
+    const gates: Array<() => void> = []
+    source.fetchTileBytes = async (_level, tile, label, signal) => {
+      source.host?.pushRangeEvent({ label, status: 'pending' })
+      await new Promise<void>((open) => gates.push(open))
+      // As the TIFF and Zarr sources do; NVSlide reports the abort too.
+      if (signal?.aborted) source.host?.updateRangeEvent(label, 'aborted')
+      signal?.throwIfAborted()
+      source.host?.updateRangeEvent(label, 'hit')
+      return new Uint8Array(tile.width * tile.height * 2)
+    }
+    const slide = NVSlide.fromSource(source)
+    let idles = 0
+    slide.addEventListener('idle', () => idles++)
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const owner = wantAll(slide, level)
+    const again = [{ level, tile: level.tiles[0] as NVSlideTileManifest }]
+    for (let i = 0; i < 2; i++) {
+      owner.want([])
+      owner.want(again)
+    }
+    const statuses = () => slide.stats.lastRequests.map((e) => e.status)
+    gates[0]?.()
+    await waitFor(() => slide.stats.aborted === 1)
+    expect(statuses()).toEqual(['aborted', 'pending', 'pending'])
+    gates[2]?.()
+    await waitFor(() => slide.stats.completed === 1)
+    gates[1]?.() // settles after its replacement
+    await waitFor(() => slide.stats.aborted === 2)
+    expect(statuses()).toEqual(['aborted', 'aborted', 'hit'])
+    expect(idles).toBe(1)
+    slide.dispose()
+  })
+
   it("accessors emit 'change' when the value changes", () => {
     const slide = NVSlide.fromSource(new CountingSource(makeManifest(1)))
     let changes = 0
@@ -2795,33 +2828,23 @@ function grayManifest(
   level: Partial<NVSlideLevelManifest> = {},
   channelInfo?: NVSlideChannelInfo[],
 ): NVSlideManifest {
-  const tiles = []
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) tiles.push({ x, y, width: T, height: T })
-  return {
+  return makeSlideManifest({
     id: 'g',
     name: 'g',
-    width: T * n,
-    height: T * n,
-    tileSize: T,
     dtype: 'uint16',
     channels: 'gray',
     levels: [
-      {
-        index: 0,
-        width: T * n,
-        height: T * n,
-        downsample: 1,
+      makeSlideLevel({
         columns: n,
         rows: n,
+        tileWidth: T,
         codec: 'raw-gray',
         bitsStored: 16,
-        tiles,
         ...level,
-      },
+      }),
     ],
     ...(channelInfo ? { channelInfo } : {}),
-  }
+  })
 }
 
 type Fetch = {
@@ -3188,6 +3211,32 @@ const planeLevel = (slide: NVSlide, z: number): NVSlideLevelManifest => ({
 })
 
 describe('NVSlide planes', () => {
+  it("an 'idle' listener may want tiles on the owner that went idle", async () => {
+    const source = new GraySource(grayManifest(2))
+    source.gated = true
+    const slide = NVSlide.fromSource(source, { maxConcurrentLoads: 1 })
+    const level = slide.manifest.levels[0] as NVSlideLevelManifest
+    const [a, b] = level.tiles.map((tile) => ({
+      level,
+      tile: tile as NVSlideTileManifest,
+    }))
+    const owner = slide.createRequestOwner('view')
+    owner.want([a])
+    owner.want([]) // aborted, but its read has not settled
+    owner.want([a]) // so this one only queues
+    slide.addEventListener('idle', () => owner.want([b]), { once: true })
+    owner.want([])
+    expect(slide.pendingCount).toBe(1)
+    owner.want([])
+    expect(slide.pendingCount).toBe(0)
+    // A released owner takes no more work, not even from its own last 'idle'.
+    owner.want([b])
+    slide.addEventListener('idle', () => owner.want([a]), { once: true })
+    owner.release()
+    expect(slide.pendingCount).toBe(0)
+    slide.dispose()
+  })
+
   it('P1: after a switch resolves true, samples read the new plane and nothing drawn is z0', async () => {
     const { slide, source } = await planeSlide()
     let changes = 0
@@ -3342,6 +3391,33 @@ describe('NVSlide planes', () => {
     const keys = drawnKeys(slide)
     expect(keys.every((key) => key.startsWith('z1t0/'))).toBe(true)
     expect(keys.every((key) => slide.cachedTile(key))).toBe(true)
+    slide.dispose()
+  })
+
+  it('keeps held tiles resident while other loads fill the cache', async () => {
+    // Room for 8 tiles of 16-bit samples: the shown four and the held four.
+    const source = new GraySource(grayManifest(3))
+    const slide = NVSlide.fromSource(source, { maxCacheBytes: 8 * T * T * 2 })
+    slide.setViewport({ centerX: T, centerY: T, scale: 1 })
+    const draw = () => {
+      for (const t of slide.requestVisibleTiles(VIEW).tiles)
+        slide.cachedTile(t.key)
+    }
+    draw()
+    await waitFor(() => slide.pendingCount === 0)
+    source.gated = true
+    const switching = slide.setPlaneIndex({ z: 1, t: 0 })
+    await waitFor(() => source.of(1).length === 4)
+    source.release(3)
+    await waitFor(() => slide.pendingCount === 1)
+    source.gated = false
+    for (const x of [0, T, 2 * T]) {
+      draw()
+      await slide.loadSampleAt(x, 2 * T) // off view: evicts the oldest tile
+    }
+    source.release()
+    expect(await switching).toBe(true)
+    expect(drawnKeys(slide).every((key) => slide.cachedTile(key))).toBe(true)
     slide.dispose()
   })
 

@@ -1,5 +1,5 @@
 import NVViewGPU from '@/wgpu/NVViewGPU'
-import { singleBackendLifecycle } from './viewSingle'
+import { singleBackendLifecycle } from './viewLifecycle'
 
 export const {
   attachTo,

@@ -1,6 +1,11 @@
 import { buildLine, WgpuLineRenderer } from '@niivue/uikit'
 import { ubuntu } from '@/assets/fonts'
-import { colorLutWgsl, rgbWindowWgsl } from '@/slide/colorLutShader'
+import {
+  colorLutWgsl,
+  fusedColorWgsl,
+  fusedMode,
+  rgbWindowWgsl,
+} from '@/slide/colorLutShader'
 import type {
   NVSlide,
   NVSlideScreen,
@@ -8,35 +13,20 @@ import type {
 } from '@/slide/NVSlide'
 import {
   RGB_WINDOW_IDENTITY,
-  rawPoolBytes,
-  SlideBudgetRegistration,
   type SlideRendererOptions,
 } from '@/slide/slideFuse'
-import {
-  buildSlideOverlay,
-  type SlideOverlayContent,
-} from '@/slide/slideOverlay'
-import {
-  beginSlideFrame,
-  SlideFramePlan,
-  screenPixels,
-  writeRectNdc,
-  writeTileUv,
-} from '@/slide/slideTiles'
-import {
-  DEFAULT_TILE_TEXTURE_BYTES,
-  TileTextureCache,
-} from '@/slide/tileTextureCache'
-import type { OverlayFrame } from '@/view/NVOverlayHook'
+import { buildSlideOverlay } from '@/slide/slideOverlay'
+import { SlideRendererBase } from '@/slide/slideRendererBase'
+import { writeRectNdc, writeTileUv } from '@/slide/slideTiles'
 import { ColorLutTexturesGPU, colorLutLayout } from './colorLut'
 import { FontRenderer } from './font'
 import { alphaPipelineDesc, linearSampler } from './pipeline'
 import { SceneCapture } from './sceneCapture'
 import { TileFuserGPU } from './tileFuse'
-import { TileGutterGPU, type TileTextureGPU } from './tileGutter'
+import { TileGutterGPU } from './tileGutter'
 
 /** The slide shader, with or without the colour table (bind group 2) and RGB window. */
-const shaderCode = (lut: boolean, rgbWindow = false): string => /* wgsl */ `
+const shaderCode = (lut: boolean, rgbWindow: boolean): string => /* wgsl */ `
 struct SlideUniforms {
   rect: vec4f, // clip-space x0, y0, x1, y1
   uvRect: vec4f, // u0, v0 (top), u1, v1 (bottom)
@@ -46,9 +36,7 @@ struct SlideUniforms {
   isNearest: f32,
   placeholderColor: vec4f,
   gridColor: vec4f,
-  // A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-  // nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-  labelBlend: vec4f,
+  fused: vec4f, // x: fusedColor's mode
   rgbScale: vec4f,
   rgbOffset: vec4f,
 };
@@ -60,6 +48,7 @@ struct SlideUniforms {
 @group(1) @binding(1) var labelTex: texture_2d<f32>;
 ${colorLutWgsl(2, lut)}
 ${rgbWindowWgsl(rgbWindow)}
+${fusedColorWgsl}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
@@ -92,29 +81,24 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
     } else {
       base = textureSample(slideTex, linearSampler, texel / size);
     }
-    if (u.labelBlend.x != 0.0) {
-      let l = textureLoad(labelTex, clamp(vec2i(texel), vec2i(1), vec2i(size) - 2), 0).rgb;
-      base = vec4f(select(max(base.rgb, l), min(base.rgb + l, vec3f(1.0)), u.labelBlend.x == 2.0), base.a);
-    }
+    base = fusedColor(base, texel, vec2i(size), u32(u.fused.x));
     base = vec4f(applyColorLut(applyRgbWindow(base.rgb)), base.a);
   }
-  base.a = base.a * u.opacity;
   if (u.showGrid == 1.0) {
     // Quad-local: a cropped or flipped tile's grid still runs along its edges.
     let edge = min(min(in.local.x, 1.0 - in.local.x), min(in.local.y, 1.0 - in.local.y));
     let border = 1.0 - smoothstep(0.0, 0.018, edge);
-    base = mix(
-      base,
-      vec4f(u.gridColor.rgb, max(base.a, u.gridColor.a)),
-      border * u.gridColor.a,
-    );
+    // Over, in straight alpha, so a line keeps its colour across a hole.
+    let line = border * u.gridColor.a;
+    let a = line + base.a * (1.0 - line);
+    base = vec4f(mix(base.rgb, u.gridColor.rgb, select(0.0, line / a, a > 0.0)), a);
   }
-  return base;
+  return vec4f(base.rgb, base.a * u.opacity);
 }
 `
 
 // 8 vec4: rect, uvRect, (opacity, isPlaceholder, showGrid, isNearest), colours,
-// labelBlend, rgbScale, rgbOffset.
+// fused, rgbScale, rgbOffset.
 const UNIFORM_BYTES = 128
 // Quads the uniform buffer holds at first; it doubles when a frame needs more.
 const INITIAL_QUADS = 64
@@ -136,19 +120,16 @@ function writeQuadParams(
   data[o + 11] = isNearest ? 1 : 0
 }
 
-export class SlideRendererGPU {
-  /**
-   * Sample tiles with nearest-neighbour filtering instead of linear, so each
-   * source pixel shows as a crisp square when zoomed in.
-   */
-  isNearestInterpolation = false
+export class SlideRendererGPU extends SlideRendererBase<
+  GPUTexture,
+  TileGutterGPU,
+  TileFuserGPU
+> {
   private readonly _canvas: HTMLCanvasElement
   private readonly _device: GPUDevice
   private readonly _context: GPUCanvasContext
-  private readonly _pipeline: GPURenderPipeline
-  private readonly _lutPipeline: GPURenderPipeline
-  // RGB-windowed, without and with the table, made on first use.
-  private readonly _windowPipelines: (GPURenderPipeline | null)[] = [null, null]
+  // By colour table (1) and RGB window (2); the windowed ones made on first use.
+  private readonly _pipelines: GPURenderPipeline[] = []
   private readonly _lutLayout: GPUBindGroupLayout
   private readonly _uniformLayout: GPUBindGroupLayout
   private readonly _textureLayout: GPUBindGroupLayout
@@ -162,17 +143,6 @@ export class SlideRendererGPU {
   // canvas each frame; recreated when the canvas size changes.
   private _msaaTexture: GPUTexture | null = null
   private readonly _sceneCapture = new SceneCapture()
-  // Byte-budgeted: tile textures for scrolled-away regions are evicted each
-  // frame instead of accumulating for the life of the renderer. Eviction runs
-  // before beginFrame (see render), so a texture referenced by the frame just
-  // submitted is never destroyed while its commands are in flight.
-  private readonly _textures: TileTextureCache<TileTextureGPU>
-  private readonly _gutter = new TileGutterGPU()
-  private readonly _fuser: TileFuserGPU
-  private readonly _budget: SlideBudgetRegistration
-  private readonly _maxPoolBytes: number
-  private readonly _plan = new SlideFramePlan()
-  private readonly _planTextures: (TileTextureGPU | null)[] = []
   // Every quad's uniforms, one aligned slot each (dynamic offset), written
   // with one writeBuffer per frame; grown (with its bind group) on demand.
   private readonly _uniformStride: number
@@ -181,18 +151,6 @@ export class SlideRendererGPU {
   private _uniformGroup: GPUBindGroup | null = null
   // One bind group per texture, made the first time it is drawn.
   private readonly _textureGroups = new WeakMap<GPUTexture, GPUBindGroup>()
-  /**
-   * UIKit overlay hook: invoked at the end of every frame (appended to the open
-   * pass, before pass.end()) so a widget can draw over the slide. The slide pass
-   * has no depth attachment, so the frame's handle omits depthFormat; it reports
-   * the pass's sampleCount (4 with `antialias`, else 1). See view/NVOverlayHook.ts.
-   */
-  overlayDraw: ((frame: OverlayFrame) => void) | null = null
-  /**
-   * Rulers and selection drawn over the tiles with NiiVue's own line and font
-   * renderers, before `overlayDraw` (see `slideOverlayContent`).
-   */
-  overlay: SlideOverlayContent | null = null
   private readonly _lines = new WgpuLineRenderer()
   private readonly _font = new FontRenderer()
 
@@ -200,55 +158,74 @@ export class SlideRendererGPU {
     canvas: HTMLCanvasElement,
     device: GPUDevice,
     context: GPUCanvasContext,
-    pipeline: GPURenderPipeline,
-    lutPipeline: GPURenderPipeline,
-    uniformLayout: GPUBindGroupLayout,
-    textureLayout: GPUBindGroupLayout,
-    lutLayout: GPUBindGroupLayout,
-    sampler: GPUSampler,
-    placeholderTexture: GPUTexture,
     format: GPUTextureFormat,
-    sampleCount: number,
-    maxRawPoolBytes: number,
-    maxTileTextureBytes: number,
+    { antialias, ...options }: { antialias?: boolean } & SlideRendererOptions,
   ) {
-    this._maxPoolBytes = maxRawPoolBytes
-    this._fuser = new TileFuserGPU(maxRawPoolBytes)
-    this._gutter.device = device
-    this._fuser.device = device
-    this._budget = new SlideBudgetRegistration(
-      this,
-      maxRawPoolBytes,
-      maxTileTextureBytes,
-    )
-    this._textures = new TileTextureCache<TileTextureGPU>(
-      maxTileTextureBytes,
+    super(
+      new TileGutterGPU(),
+      (poolBytes) => new TileFuserGPU(poolBytes),
       (entry) => {
         entry.texture.destroy()
         entry.labels?.destroy()
       },
+      options,
     )
-    this._luts = new ColorLutTexturesGPU(device, lutLayout, sampler)
-    this._lutLayout = lutLayout
+    this._gutter.device = device
+    this._fuser.device = device
     this._canvas = canvas
     this._device = device
     this._context = context
-    this._pipeline = pipeline
-    this._lutPipeline = lutPipeline
-    this._uniformLayout = uniformLayout
-    this._textureLayout = textureLayout
+    this._format = format
+    this._sampleCount = antialias ? 4 : 1
+    const fragment = GPUShaderStage.FRAGMENT
+    this._uniformLayout = device.createBindGroupLayout({
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX | fragment,
+          buffer: {
+            type: 'uniform',
+            hasDynamicOffset: true,
+            minBindingSize: UNIFORM_BYTES,
+          },
+        },
+        { binding: 1, visibility: fragment, sampler: {} },
+        { binding: 2, visibility: fragment, sampler: {} },
+      ],
+    })
+    this._textureLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: fragment, texture: {} },
+        { binding: 1, visibility: fragment, texture: {} },
+      ],
+    })
+    this._lutLayout = colorLutLayout(device)
+    this._sampler = linearSampler(device)
+    this._luts = new ColorLutTexturesGPU(device, this._lutLayout, this._sampler)
+    this._pipeline(0)
+    this._pipeline(1)
+    this._placeholderTexture = device.createTexture({
+      size: [1, 1],
+      format: 'rgba8unorm',
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    })
+    device.queue.writeTexture(
+      { texture: this._placeholderTexture },
+      new Uint8Array([255, 255, 255, 255]),
+      { bytesPerRow: 4, rowsPerImage: 1 },
+      [1, 1],
+    )
     const align = device.limits.minUniformBufferOffsetAlignment
     this._uniformStride = Math.ceil(UNIFORM_BYTES / align) * align
-    this._sampler = sampler
     this._nearestSampler = device.createSampler({
       magFilter: 'nearest',
       minFilter: 'nearest',
       addressModeU: 'clamp-to-edge',
       addressModeV: 'clamp-to-edge',
     })
-    this._placeholderTexture = placeholderTexture
-    this._format = format
-    this._sampleCount = sampleCount
     this._ensureQuads(INITIAL_QUADS)
   }
 
@@ -262,7 +239,6 @@ export class SlideRendererGPU {
     options: { antialias?: boolean } & SlideRendererOptions = {},
   ): Promise<SlideRendererGPU | null> {
     if (!navigator.gpu) return null
-    const tileBytes = options.maxTileTextureBytes ?? DEFAULT_TILE_TEXTURE_BYTES
     const adapter = await navigator.gpu.requestAdapter()
     if (!adapter) return null
     const device = await adapter.requestDevice()
@@ -282,91 +258,26 @@ export class SlideRendererGPU {
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
       })
 
-      const sampler = linearSampler(device)
-      const fragment = GPUShaderStage.FRAGMENT
-      const uniformLayout = device.createBindGroupLayout({
-        entries: [
-          {
-            binding: 0,
-            visibility: GPUShaderStage.VERTEX | fragment,
-            buffer: {
-              type: 'uniform',
-              hasDynamicOffset: true,
-              minBindingSize: UNIFORM_BYTES,
-            },
-          },
-          { binding: 1, visibility: fragment, sampler: {} },
-          { binding: 2, visibility: fragment, sampler: {} },
-        ],
-      })
-      const textureLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: fragment, texture: {} },
-          { binding: 1, visibility: fragment, texture: {} },
-        ],
-      })
-      const lutLayout = colorLutLayout(device)
-      const msaaCount = options.antialias ? 4 : 1
-      const pipeline = device.createRenderPipeline(
-        alphaPipelineDesc(device, {
-          module: device.createShaderModule({ code: shaderCode(false) }),
-          bindGroupLayouts: [uniformLayout, textureLayout],
-          format,
-          msaaCount,
-        }),
-      )
-      const lutPipeline = device.createRenderPipeline(
-        alphaPipelineDesc(device, {
-          module: device.createShaderModule({ code: shaderCode(true) }),
-          bindGroupLayouts: [uniformLayout, textureLayout, lutLayout],
-          format,
-          msaaCount,
-        }),
-      )
-
-      const placeholderTexture = device.createTexture({
-        size: [1, 1],
-        format: 'rgba8unorm',
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-      })
-      device.queue.writeTexture(
-        { texture: placeholderTexture },
-        new Uint8Array([255, 255, 255, 255]),
-        { bytesPerRow: 4, rowsPerImage: 1 },
-        [1, 1],
-      )
-
       const renderer = new SlideRendererGPU(
         canvas,
         device,
         context,
-        pipeline,
-        lutPipeline,
-        uniformLayout,
-        textureLayout,
-        lutLayout,
-        sampler,
-        placeholderTexture,
         format,
-        msaaCount,
-        rawPoolBytes(options.maxRawPoolBytes, tileBytes),
-        tileBytes,
+        options,
       )
-      await renderer._initOverlay()
+      // The slide pass has no depth attachment; overlays match its sample count.
+      await renderer._font.init(
+        device,
+        format,
+        renderer._sampleCount,
+        ubuntu,
+        null,
+      )
       created = true
       return renderer
     } finally {
       if (!created) device.destroy()
     }
-  }
-
-  // The slide pass has no depth attachment; overlays match its sample count.
-  private async _initOverlay(): Promise<void> {
-    const device = this._device
-    await this._font.init(device, this._format, this._sampleCount, ubuntu, null)
   }
 
   private _drawOverlay(
@@ -409,24 +320,12 @@ export class SlideRendererGPU {
     this._budget.sync(slides)
     const placeholder = this._placeholderTexture
     if (!placeholder) return
-    const [dpr, width, height] = screenPixels(screen)
+    const [dpr, width, height] = this._prepareFrame(slides, screen)
     if (this._canvas.width !== width) this._canvas.width = width
     if (this._canvas.height !== height) this._canvas.height = height
     const nearest = this.isNearestInterpolation
     const plan = this._plan
     const textures = this._planTextures
-    // Fuses are submitted now, ahead of the frame.
-    beginSlideFrame(
-      plan,
-      slides,
-      screen,
-      this._textures,
-      this._fuser,
-      this._gutter,
-      this._maxPoolBytes,
-      nearest,
-      textures,
-    )
 
     // A background per slide plus at most every quad.
     this._ensureQuads(plan.slides.length + plan.quads.length)
@@ -446,7 +345,7 @@ export class SlideRendererGPU {
           view: msaa ?? canvasView,
           resolveTarget: msaa ? canvasView : undefined,
           loadOp: 'clear',
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          clearValue: [...this.clearColor, 1],
           storeOp: msaa ? 'discard' : 'store',
         },
       ],
@@ -463,13 +362,7 @@ export class SlideRendererGPU {
       // The plain pipeline unless the slide has a colour table or RGB window to apply.
       const lut = slide.displayColorLut
       const rgbWindow = slide.rgbWindow
-      pass.setPipeline(
-        rgbWindow
-          ? this._windowPipeline(Boolean(lut))
-          : lut
-            ? this._lutPipeline
-            : this._pipeline,
-      )
+      pass.setPipeline(this._pipeline((lut ? 1 : 0) | (rgbWindow ? 2 : 0)))
       if (lut) pass.setBindGroup(2, this._luts.group(lut))
       const b = slide.screenRectForSlide(screen)
       let o = quads * slot
@@ -480,7 +373,7 @@ export class SlideRendererGPU {
         data[o + 20] = 0
         draw(placeholder)
       }
-      const sum = slide.channelBlend === 'additive' ? 2 : 1
+      const additive = slide.channelBlend === 'additive'
       for (
         let q = plan.slideStart[s] as number;
         q < (plan.slideEnd[s] as number);
@@ -518,7 +411,7 @@ export class SlideRendererGPU {
         )
         data.set(slide.placeholderColor, o + 12)
         data.set(slide.gridColor, o + 16)
-        data[o + 20] = texture?.labels ? sum : 0
+        data[o + 20] = fusedMode(texture, additive)
         if (rgbWindow)
           data.set(
             texture?.fused === undefined ? rgbWindow : RGB_WINDOW_IDENTITY,
@@ -562,30 +455,32 @@ export class SlideRendererGPU {
     this._device.queue.submit([encoder.finish()])
   }
 
-  // Drop every cached tile texture without tearing down the renderer. Mirrors
-  // SlideRenderer.clearTextures (GL): frees a swapped-out slide's tiles now
-  // rather than when the byte budget evicts them.
-  clearTextures(): void {
-    this._textures.clear()
-    this._fuser.clear()
+  protected _clearLuts(): void {
     this._luts.clear()
   }
 
-  private _windowPipeline(lut: boolean): GPURenderPipeline {
+  // Variant `i` (see _pipelines), compiled on first use.
+  private _pipeline(i: number): GPURenderPipeline {
     const device = this._device
-    this._windowPipelines[lut ? 1 : 0] ??= device.createRenderPipeline(
-      alphaPipelineDesc(device, {
-        module: device.createShaderModule({ code: shaderCode(lut, true) }),
-        bindGroupLayouts: [
-          this._uniformLayout,
-          this._textureLayout,
-          ...(lut ? [this._lutLayout] : []),
-        ],
-        format: this._format,
-        msaaCount: this._sampleCount,
-      }),
-    )
-    return this._windowPipelines[lut ? 1 : 0] as GPURenderPipeline
+    const lut = (i & 1) !== 0
+    const pipeline =
+      this._pipelines[i] ??
+      device.createRenderPipeline(
+        alphaPipelineDesc(device, {
+          module: device.createShaderModule({
+            code: shaderCode(lut, (i & 2) !== 0),
+          }),
+          bindGroupLayouts: [
+            this._uniformLayout,
+            this._textureLayout,
+            ...(lut ? [this._lutLayout] : []),
+          ],
+          format: this._format,
+          msaaCount: this._sampleCount,
+        }),
+      )
+    this._pipelines[i] = pipeline
+    return pipeline
   }
 
   private _msaaView(width: number, height: number): GPUTextureView | null {

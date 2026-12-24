@@ -16,10 +16,8 @@ import { syntheticVolume } from './syntheticVolume'
 const setupMidStroke = `
   const { default: NiiVue, SLICE_TYPE } = await import('/src/index.ts')
   const synth = ${syntheticVolume}
-  const c = document.createElement('canvas')
-  c.width = 300; c.height = 300
-  c.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px'
-  document.body.appendChild(c)
+  let released = false
+  const { c, ev: rawEv } = window.__e2eHelpers.pointerRig(300, 300, () => { released = true })
 
   const nv = new NiiVue({ backend: 'webgl2', sliceType: SLICE_TYPE.AXIAL })
   await nv.attachToCanvas(c)
@@ -28,21 +26,9 @@ const setupMidStroke = `
   nv.drawIsEnabled = true
   nv.drawPenValue = 1
 
-  // Record capture release; jsdom-free real canvas still needs the stub because
-  // synthesized PointerEvents have no real capture target.
-  let released = false
-  c.setPointerCapture = () => {}
-  c.releasePointerCapture = () => { released = true }
-
   let drawingChanged = 0
   nv.addEventListener('drawingChanged', () => { drawingChanged++ })
-
-  const r = c.getBoundingClientRect()
-  const ev = (type, x, y, button) => c.dispatchEvent(new PointerEvent(type, {
-    pointerId: 1, bubbles: true, cancelable: true,
-    clientX: r.left + x, clientY: r.top + y,
-    button, buttons: 1, pointerType: 'mouse',
-  }))
+  const ev = (type, x, y, button) => rawEv(type, x, y, { button })
 
   // Paint a short stroke across the middle of the slice, pointer still down.
   ev('pointerdown', 140, 140, 0)

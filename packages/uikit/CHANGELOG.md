@@ -1,3 +1,71 @@
+## 1.0.0-rc.264 (2026-12-24)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.263 (2026-12-24)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.262 (2026-12-24)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.261 (2026-12-24)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.260 (2026-12-23)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.259 (2026-12-18)
+
+### Features
+
+- **uikit:** draw the bucket tool as a tipped pail pouring ink ([f0efc8ec1](https://github.com/niivue/mono/commit/f0efc8ec1))
+- **uikit:** add a paint bucket tool look; offer Fill in the palette demo ([e132f175b](https://github.com/niivue/mono/commit/e132f175b))
+
+### Fixes
+
+- **uikit:** keep the bucket puddle inside its slot and give the pail a full base border ([932d115fb](https://github.com/niivue/mono/commit/932d115fb))
+- **demo-uikit:** clearer Fill hint; keep a drawTool set since mount ([85b2a9143](https://github.com/niivue/mono/commit/85b2a9143))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.258 (2026-12-16)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.257 (2026-12-16)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
+## 1.0.0-rc.256 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **uikit:** split any palette section too wide for its row ([0bdafdbdc](https://github.com/niivue/mono/commit/0bdafdbdc))
+- **uikit:** wrap a tool row too wide for the palette ([459468db8](https://github.com/niivue/mono/commit/459468db8))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.255 (2026-12-14)
+
+This was a version bump only for uikit to align it with other projects, there were no code changes.
+
 ## 1.0.0-rc.254 (2026-12-09)
 
 ### Features

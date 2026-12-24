@@ -1,3 +1,4 @@
+import { concatBytes } from '@/codecs/NVGz'
 import type { VolumeSourceDescriptor } from '@/NVTypes'
 import type {
   NVSlideChannelInfo,
@@ -53,17 +54,6 @@ function signExtend(
   const shift = 32 - bits
   for (let i = 0; i < samples.length; i++)
     out[i] = ((samples[i] as number) << shift) >> shift
-  return out
-}
-
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const length = parts.reduce((sum, part) => sum + part.byteLength, 0)
-  const out = new Uint8Array(length)
-  let ptr = 0
-  for (const part of parts) {
-    out.set(part, ptr)
-    ptr += part.byteLength
-  }
   return out
 }
 
@@ -201,6 +191,7 @@ export interface SlideSourceHost {
   rangeHit(): void
   rangeFallback(): void
   pushRangeEvent(event: NVSlideRangeEvent): void
+  /** A tile read that throws may leave its event pending: the host closes it. */
   updateRangeEvent(label: string, status: NVSlideRangeStatus): void
   /**
    * A source states channel `index`'s window or storedToValue after open, only
@@ -219,8 +210,8 @@ export interface SlideSourceHost {
  * (`raw-rgba` or `raw-gray`, as TIFF and Zarr return). NVSlide owns decoding, caching, stats
  * and the viewport; a source varies by FORMAT. {@link ManifestRangeSource} (the
  * default) addresses tiles as byte ranges in a per-level file (dicom-wsi-range-v1
- * and the synthetic pyramid); `DziSource` (per-tile URLs) and
- * `TiffSlideSource` in `@niivue/nv-ext-tile/tiff` (geotiff) implement the same contract.
+ * and the synthetic pyramid); every file format's
+ * source (`@niivue/nv-ext-tile`) implements the same contract.
  */
 export interface SlideTileSource {
   readonly manifest: NVSlideManifest
@@ -399,7 +390,8 @@ export async function readCapped(
  * Default source: a byte-range manifest (dicom-wsi-range-v1 / synthetic pyramid).
  * Each tile is one or more byte fragments addressed into a per-level file (or the
  * manifest `dataUrl`), fetched with an HTTP Range request (206). A server
- * without Range support gets a whole-file fallback, refused past 64 MiB.
+ * without Range support gets a whole-file fallback; one past 64 MiB is asked
+ * for once more, then refused.
  */
 export class ManifestRangeSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
@@ -508,6 +500,15 @@ export class ManifestRangeSource implements SlideTileSource {
           throw new Error(`HTTP ${response.status}`)
         }
         if (response.status !== 206) {
+          // A CDN can answer the first Range read of an uncached file with all
+          // of it, then honour the next: ask again when it is too big to keep.
+          if (
+            !attempt &&
+            Number(response.headers.get('content-length')) > MAX_WHOLE_FILE
+          ) {
+            await response.body?.cancel()
+            continue
+          }
           const whole = await readCapped(response, MAX_WHOLE_FILE, abort)
           host.addWireBytes(whole.byteLength)
           if (whole.byteLength <= end)
@@ -574,7 +575,7 @@ export class ManifestRangeSource implements SlideTileSource {
 
   async fetchIccProfile(signal?: AbortSignal): Promise<Uint8Array | null> {
     const icc = this.manifest.iccProfile
-    if (!icc) return null
+    if (!icc?.url) return null
     const url = this.resolve(icc.url)
     const { offset, length } = icc
     if ((offset === undefined) !== (length === undefined))
@@ -644,7 +645,7 @@ export function assertSingleSlidePlane(manifest: NVSlideManifest): void {
 // grid is 379k tiles, so a hosted manifest past this is broken or hostile.
 export const MAX_SLIDE_GRID = 1 << 22
 
-export function assertSlideGrid(tiles: number, levelIndex: number): void {
+function assertSlideGrid(tiles: number, levelIndex: number): void {
   if (tiles > MAX_SLIDE_GRID)
     throw new Error(
       `Slide level ${levelIndex} has ${tiles} tiles, over the ${MAX_SLIDE_GRID} a level may hold`,

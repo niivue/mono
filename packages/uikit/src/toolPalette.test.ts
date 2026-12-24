@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { UIKitFontMetrics } from './text/font'
+import { HI_METRICS, testMetrics } from './testHelpers'
 import {
   buildToolPalette,
   glyphOn,
@@ -12,12 +12,7 @@ import {
   toolPaletteReach,
 } from './toolPalette'
 
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map(),
-}
+const METRICS = testMetrics('')
 
 const SPEC: ToolPaletteSpec = {
   x: 0,
@@ -25,7 +20,7 @@ const SPEC: ToolPaletteSpec = {
   actions: [{ id: 'undo', label: 'Undo', icon: 'undo', enabled: false }],
   tools: [
     { id: 'pen', label: 'Pen', look: 'pen' },
-    { id: 'fill', label: 'Fill', look: 'marker' },
+    { id: 'fill', label: 'Fill', look: 'bucket' },
     { id: 'wand', label: 'Wand', look: 'wand' },
     { id: 'eraser', label: 'Erase', look: 'eraser' },
   ],
@@ -116,6 +111,71 @@ describe('tool palette', () => {
     const action = layout.items.find((i) => i.kind === 'action')
     expect(tool?.y).toBe(100 - toolPaletteReach(STYLE, spec.tools))
     expect(action?.y).toBe(100 + STYLE.rowHeight)
+    // Actions wrapped to two rows: the pen still stands on top, not beside
+    // the second row where its tip would cover the first.
+    const actions = Array.from({ length: 5 }, (_, i) => ({
+      id: `a${i}`,
+      label: 'Undo',
+      icon: 'undo' as const,
+    }))
+    const wrapped = layoutToolPalette(
+      { ...spec, actions, tools: [spec.tools[0]] },
+      0,
+      100,
+      160,
+      STYLE,
+      METRICS,
+    )
+    const pen = wrapped.items.find((i) => i.kind === 'tool')
+    expect(pen?.y).toBe(100 - toolPaletteReach(STYLE, [spec.tools[0]]))
+  })
+
+  it('splits tools too many for one row into even rows on top', () => {
+    const tools = SPEC.tools.flatMap((t) =>
+      [0, 1].map((n) => ({ ...t, id: `${t.id}${n}` })),
+    )
+    const spec = { ...SPEC, tools, tool: 'pen0' }
+    const one = layoutToolPalette(
+      { ...spec, colors: [], widths: [], actions: [] },
+      0,
+      100,
+      1e9,
+      STYLE,
+      METRICS,
+    )
+    const layout = layoutToolPalette(
+      spec,
+      0,
+      100,
+      one.width - 1,
+      STYLE,
+      METRICS,
+    )
+    const reach = toolPaletteReach(STYLE, tools)
+    const toolYs = layout.items.filter((i) => i.kind === 'tool').map((i) => i.y)
+    // 8 tools as 4 + 4; the second row's tools stand up clear of the first.
+    expect(toolYs).toEqual([
+      ...Array(4).fill(100 - reach),
+      ...Array(4).fill(100 + STYLE.rowHeight),
+    ])
+    const action = layout.items.find((i) => i.kind === 'action')
+    expect(action?.y).toBe(100 + 2 * STYLE.rowHeight + reach)
+  })
+
+  it('keeps a mixed-width section on one row when it fits', () => {
+    const spec: ToolPaletteSpec = {
+      x: 0,
+      y: 0,
+      actions: [
+        { id: 'undo', label: 'Undo', icon: 'undo' },
+        { id: 'shapes', label: 'HHHHHHHH' },
+      ],
+      tools: [],
+      tool: '',
+    }
+    const one = layoutToolPalette(spec, 0, 0, 1e9, STYLE, HI_METRICS)
+    const fit = layoutToolPalette(spec, 0, 0, one.width, STYLE, HI_METRICS)
+    expect(fit.height).toBe(STYLE.rowHeight)
   })
 
   it('picks a key glyph that stands out on any ink', () => {

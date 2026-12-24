@@ -5,18 +5,18 @@ import {
   VOLUME_DEFAULTS,
 } from '@/NVConstants'
 import type { NVImage } from '@/NVTypes'
-import { drawingChunkUploads } from '@/view/NVDrawingTexture'
+import type { DrawingTextureStore } from '@/view/NVDrawingStore'
 import { NVRenderer } from '@/view/NVRenderer'
 import { drawnOpacity } from '@/view/NVVolumeVisibility'
 import { MAX_CHUNKS_PER_TILE } from '@/volume/ChunkStreamRenderer'
 import {
-  type ChunkPlan,
   type ChunkSampleTransform,
   identityChunkSampleTransform,
 } from '@/volume/chunking'
 import type { SliceInterpolation } from '@/volume/interpolation'
 import { alphaPipelineDesc } from './pipeline'
 import sliceShaderCode from './slice.wgsl?raw'
+import { applyGammaWgsl, paqdEaseAlphaWgsl } from './volumeShaderLib'
 
 const UNIFORM_ALIGNMENT = 256 // WebGPU minimum uniform buffer offset alignment
 // 2x mat4x4f (128) + scalars (44) + paqdUniforms vec4f (16, 16-aligned at 176)
@@ -39,10 +39,8 @@ export class SliceRenderer extends NVRenderer {
   bindLayout: GPUBindGroupLayout | null
   paramsBuffer: GPUBuffer | null
   placeholderOverlay: GPUTexture | null
-  drawingTexture: GPUTexture | null
-  // Per-chunk drawing textures, parallel to the active chunked volume's
-  // plan.chunks. Non-null only when the drawing layer is chunked.
-  drawingChunks: GPUTexture[] | null
+  private _drawingStore: DrawingTextureStore<GPUDevice, GPUTexture> | null =
+    null
   placeholderDrawing: GPUTexture | null
   placeholderPaqd: GPUTexture | null
   placeholderLut2D: GPUTexture | null
@@ -87,8 +85,6 @@ export class SliceRenderer extends NVRenderer {
     this.bindLayout = null
     this.paramsBuffer = null
     this.placeholderOverlay = null
-    this.drawingTexture = null
-    this.drawingChunks = null
     this.placeholderDrawing = null
     this.placeholderPaqd = null
     this.placeholderLut2D = null
@@ -213,7 +209,9 @@ export class SliceRenderer extends NVRenderer {
 
     // Create pipeline
     const pipelineDesc = alphaPipelineDesc(device, {
-      module: device.createShaderModule({ code: sliceShaderCode }),
+      module: device.createShaderModule({
+        code: `${applyGammaWgsl}\n${paqdEaseAlphaWgsl}\n${sliceShaderCode}`,
+      }),
       bindGroupLayouts: [this.bindLayout],
       format,
       msaaCount,
@@ -248,7 +246,9 @@ export class SliceRenderer extends NVRenderer {
   }
 
   /**
-   * Create or update the bind group with volume, overlay, and PAQD textures
+   * Create or update the bind group with volume, overlay, and PAQD textures.
+   * Chunks reuse the shared ones, so they are kept even with no volume texture
+   * (a streamed volume whose first chunk is not resident).
    */
   updateBindGroup(
     device: GPUDevice,
@@ -259,7 +259,6 @@ export class SliceRenderer extends NVRenderer {
   ): void {
     if (
       !this.isReady ||
-      !volumeTexture ||
       !this.bindLayout ||
       !this.paramsBuffer ||
       !this.samplerLinear ||
@@ -269,7 +268,7 @@ export class SliceRenderer extends NVRenderer {
 
     const overlay = overlayTexture || this.placeholderOverlay
     if (!overlay) return
-    const drawTex = this.drawingTexture || this.placeholderDrawing
+    const drawTex = this._drawingStore?.texture || this.placeholderDrawing
     if (!drawTex) return
     const paqdTex = paqdTexture || this.placeholderPaqd
     const lutTex = paqdLutTexture || this.placeholderLut2D
@@ -290,19 +289,20 @@ export class SliceRenderer extends NVRenderer {
     // shared textures are now stale.
     this._chunkBindGroups.clear()
 
-    const volView = volumeTexture.createView()
     const ovlView = overlay.createView()
     const drawView = drawTex.createView()
     const paqdView = paqdTex.createView()
     const lutView = lutTex.createView()
-    this.bindGroups = this._samplerVariants(
-      device,
-      volView,
-      ovlView,
-      drawView,
-      paqdView,
-      lutView,
-    )
+    this.bindGroups =
+      volumeTexture &&
+      this._samplerVariants(
+        device,
+        volumeTexture.createView(),
+        ovlView,
+        drawView,
+        paqdView,
+        lutView,
+      )
     this._bindTexVol = volumeTexture
     this._bindTexOverlay = overlay
     this._bindTexDraw = drawTex
@@ -396,103 +396,13 @@ export class SliceRenderer extends NVRenderer {
     )
   }
 
-  updateDrawingTexture(
-    device: GPUDevice,
-    rgba: Uint8Array,
-    dims: number[],
-    plan?: ChunkPlan,
-    dirtyChunks?: readonly number[],
+  setDrawingStore(
+    store: DrawingTextureStore<GPUDevice, GPUTexture> | null,
   ): void {
-    if (!this.isReady) return
-    if (plan) {
-      this._updateDrawingChunks(device, rgba, dims, plan, dirtyChunks)
-      return
-    }
-    // Non-chunked path: switching back from a chunked volume frees the
-    // per-chunk drawing textures so only one representation is live.
-    this._destroyDrawingChunks()
-    if (!this.drawingTexture) {
-      this.drawingTexture = device.createTexture({
-        size: dims,
-        format: 'rgba8unorm',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-        dimension: '3d',
-      })
-    }
-    device.queue.writeTexture(
-      { texture: this.drawingTexture },
-      rgba as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: dims[0] * 4, rowsPerImage: dims[1] },
-      dims,
-    )
+    this._drawingStore = store
   }
 
-  /**
-   * Build (or refresh) one rgba8unorm drawing texture per chunk. The drawing
-   * layer shares the background volume's ChunkPlan, so chunk indices and
-   * texDims line up with the volume chunks the slice loop iterates.
-   */
-  private _updateDrawingChunks(
-    device: GPUDevice,
-    rgba: Uint8Array,
-    dims: number[],
-    plan: ChunkPlan,
-    dirtyChunks?: readonly number[],
-  ): void {
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    const reuse =
-      this.drawingChunks !== null &&
-      this.drawingChunks.length === plan.chunks.length
-    if (!reuse) {
-      this._destroyDrawingChunks()
-      this.drawingChunks = []
-    }
-    const chunks = this.drawingChunks ?? []
-    for (const [i, bytes, [tx, ty, tz]] of drawingChunkUploads(
-      rgba,
-      dims,
-      plan,
-      reuse,
-      dirtyChunks,
-    )) {
-      let tex = reuse ? chunks[i] : null
-      if (!tex) {
-        tex = device.createTexture({
-          size: [tx, ty, tz],
-          format: 'rgba8unorm',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-          dimension: '3d',
-        })
-        chunks[i] = tex
-      }
-      device.queue.writeTexture(
-        { texture: tex },
-        bytes as Uint8Array<ArrayBuffer>,
-        { bytesPerRow: tx * 4, rowsPerImage: ty },
-        [tx, ty, tz],
-      )
-    }
-    this.drawingChunks = chunks
-    // New textures invalidate cached per-chunk bind groups (binding 4).
-    if (!reuse) this._chunkBindGroups.clear()
-  }
-
-  /** Release all per-chunk drawing textures from a previous build. */
-  private _destroyDrawingChunks(): void {
-    if (!this.drawingChunks) return
-    for (const tex of this.drawingChunks) tex.destroy()
-    this.drawingChunks = null
-  }
-
-  destroyDrawing(): void {
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    this._destroyDrawingChunks()
+  invalidateDrawingBindGroups(): void {
     this._chunkBindGroups.clear()
   }
 
@@ -521,6 +431,7 @@ export class SliceRenderer extends NVRenderer {
       drawRimWidth?: number
       isV1SliceShader?: boolean
       isChannelStack?: boolean
+      isOverlayLinear?: boolean
     },
     mvpMatrix: Float32Array,
     axCorSag: number,
@@ -558,10 +469,9 @@ export class SliceRenderer extends NVRenderer {
     // The volume still streams in the tiles below the cap.
     if (chunk && !chunk.useBaseSlot && tileIndex >= MAX_CHUNK_TILES) return
 
+    const drawChunks = this._drawingStore?.chunks ?? null
     const chunkDrawTex =
-      chunk && this.drawingChunks
-        ? this.drawingChunks[chunk.chunkIndex]
-        : undefined
+      chunk && drawChunks ? drawChunks[chunk.chunkIndex] : undefined
     const bindGroup = chunk
       ? this._chunkBindGroupFor(
           device,
@@ -636,7 +546,7 @@ export class SliceRenderer extends NVRenderer {
     uniformData[52] = ct.subSize[0]
     uniformData[53] = ct.subSize[1]
     uniformData[54] = ct.subSize[2]
-    intView[55] = md.isChannelStack ? 1 : 0 // i32 isChannelStack (pad lane)
+    intView[55] = md.isChannelStack ? (md.isOverlayLinear ? 2 : 1) : 0 // i32 isChannelStack (pad lane)
     uniformData[56] = ct.dataOrigin[0]
     uniformData[57] = ct.dataOrigin[1]
     uniformData[58] = ct.dataOrigin[2]
@@ -680,11 +590,7 @@ export class SliceRenderer extends NVRenderer {
       this.placeholderLut2D.destroy()
       this.placeholderLut2D = null
     }
-    if (this.drawingTexture) {
-      this.drawingTexture.destroy()
-      this.drawingTexture = null
-    }
-    this._destroyDrawingChunks()
+    this._drawingStore = null
     if (this.paramsBuffer) {
       this.paramsBuffer.destroy()
       this.paramsBuffer = null

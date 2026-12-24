@@ -271,19 +271,56 @@ export function buildSegDataset(
   toLab: (rgb: readonly number[]) => number[],
   source?: ReadonlyArray<Ds>,
 ): Ds | undefined {
-  const framesFor = typeof frames === 'function' ? frames : () => frames
+  const isCallback = typeof frames === 'function'
+  const framesFor = isCallback ? frames : () => frames
   const sorted = [...segments].sort((a, b) => a.value - b.value)
   let all: ReadonlyArray<FrameLabels> = []
+  let first: FrameLabels | undefined
   const perFrame: Ds[] = []
-  const bits: Uint8Array[] = []
+  const selected: { labels: Uint8Array; value: number }[] = []
+  const CHUNK_BYTES = 262144
+  const CHUNK_BITS = CHUNK_BYTES * 8
+  const chunks: Uint8Array[] = []
+  let frameCount = 0
+  let totalBits = 0
+  let n = 0
   sorted.forEach((s, i) => {
     all = framesFor(s)
+    if (!first && all[0]) {
+      first = all[0]
+      n = first.rows * first.cols
+    }
     all.forEach((f, k) => {
       if (!f.labels.includes(s.value)) return
-      const mask = new Uint8Array(f.labels.length)
-      for (let p = 0; p < mask.length; p++)
-        mask[p] = f.labels[p] === s.value ? 1 : 0
-      bits.push(mask)
+      if (isCallback) {
+        const labels = f.labels
+        const val = s.value
+        let ci = Math.floor(totalBits / CHUNK_BITS)
+        let bit = totalBits - ci * CHUNK_BITS
+        let p = 0
+        while (p < n) {
+          let chunk = chunks[ci]
+          if (!chunk) {
+            chunk = new Uint8Array(CHUNK_BYTES)
+            chunks[ci] = chunk
+          }
+          const run = Math.min(n - p, CHUNK_BITS - bit)
+          const pEnd = p + run
+          for (; p < pEnd; p++, bit++) {
+            if (labels[p] === val) {
+              chunk[bit >> 3] = (chunk[bit >> 3] as number) | (1 << (bit & 7))
+            }
+          }
+          if (bit === CHUNK_BITS) {
+            bit = 0
+            ci++
+          }
+        }
+        totalBits += n
+      } else {
+        selected.push({ labels: f.labels, value: s.value })
+      }
+      frameCount++
       perFrame.push({
         FrameContentSequence: { DimensionIndexValues: [i + 1, k + 1] },
         PlanePositionSequence: { ImagePositionPatient: f.ipp },
@@ -302,18 +339,40 @@ export function buildSegDataset(
       })
     })
   })
-  const first = all[0]
-  if (!first || !bits.length) return undefined
-  const n = first.rows * first.cols
+  if (!first || !frameCount) return undefined
   // Frames pack contiguously, first pixel in the low bit (PS3.5 8.1.1).
-  const packed = new Uint8Array(Math.ceil((bits.length * n) / 8))
-  bits.forEach((mask, f) => {
-    for (let p = 0; p < n; p++)
-      if (mask[p]) {
-        const b = f * n + p
-        packed[b >> 3] = (packed[b >> 3] as number) | (1 << (b & 7))
+  const packedBytes = Math.ceil((frameCount * n) / 8)
+  let packed: Uint8Array
+  if (isCallback) {
+    packed = new Uint8Array(packedBytes)
+    let off = 0
+    for (let c = 0; c < chunks.length && off < packedBytes; c++) {
+      const chunk = chunks[c] as Uint8Array
+      const take = Math.min(chunk.length, packedBytes - off)
+      packed.set(take === chunk.length ? chunk : chunk.subarray(0, take), off)
+      off += take
+    }
+  } else {
+    packed = new Uint8Array(packedBytes)
+    let bitBase = 0
+    for (let f = 0; f < selected.length; f++) {
+      const { labels, value } = selected[f] as {
+        labels: Uint8Array
+        value: number
       }
-  })
+      // Split bitBase into byte + bit offset so the byte index stays exact past 2^31 bits (256 MiB).
+      const byteBase = Math.floor(bitBase / 8)
+      const bitRem = bitBase & 7
+      for (let p = 0; p < n; p++) {
+        if (labels[p] === value) {
+          const b = bitRem + p
+          const idx = byteBase + (b >>> 3)
+          packed[idx] = (packed[idx] as number) | (1 << (b & 7))
+        }
+      }
+      bitBase += n
+    }
+  }
   const dimOrg = newUid()
   const step = sliceStep(all)
   const ds: Ds = {
@@ -333,7 +392,7 @@ export function buildSegDataset(
     PixelRepresentation: 0,
     LossyImageCompression: '00',
     SegmentationType: 'BINARY',
-    NumberOfFrames: bits.length,
+    NumberOfFrames: frameCount,
     DimensionOrganizationSequence: { DimensionOrganizationUID: dimOrg },
     DimensionIndexSequence: [
       {

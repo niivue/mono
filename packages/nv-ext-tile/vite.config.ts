@@ -28,12 +28,16 @@ export const entry = {
   tiff: 'src/tiff.ts',
   dicom: 'src/dicom.ts',
   zarr: 'src/zarr.ts',
+  url: 'src/url.ts',
   open: 'src/open.ts',
 }
 
 export default defineConfig({
   plugins: [
-    dts({ tsconfigPath: './tsconfig.json', exclude: ['src/**/*.test.ts'] }),
+    dts({
+      tsconfigPath: './tsconfig.json',
+      exclude: ['src/**/*.test.ts', 'src/**/*.testWorker.ts', 'src/testing/**'],
+    }),
   ],
   worker,
   build: {
@@ -48,6 +52,7 @@ export default defineConfig({
         '@niivue/niivue',
         '@niivue/dcm2niix',
         '@niivue/geotiff-rs',
+        /^@niivue\/nv-ext-microscopy(\/|$)/,
         /^@niivue\/zarrita-rs(\/|$)/,
       ],
     },

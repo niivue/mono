@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { NVImage } from '@/NVTypes'
+import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
 import { markVolumeDataChanged } from '@/volume/dataVersion'
 import { computeModulationData } from '@/volume/modulation'
 import { prepareRGBAData, rgbaTextureKey } from './NVOrient'
@@ -7,23 +8,19 @@ import { prepareRGBAData, rgbaTextureKey } from './NVOrient'
 const DT_RGB24 = 128
 const DT_RGBA32 = 2304
 
-// A 2x2x1 color volume already in RAS order. Only the fields
-// prepareRGBAData / rgbaTextureKey read matter, so a structural cast keeps the
-// fixture small instead of building a full NVImage.
-function makeVol(overrides: Record<string, unknown> = {}): NVImage {
-  return {
-    hdr: { datatypeCode: DT_RGBA32 },
-    img: Uint8Array.from([
-      10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
-    ]),
-    dims: [3, 2, 2, 1],
-    dimsRAS: [3, 2, 2, 1],
-    img2RASstart: [0, 0, 0],
-    img2RASstep: [1, 2, 4],
-    _modulationData: null,
-    ...overrides,
-  } as unknown as NVImage
-}
+// A 2x2x1 color volume already in RAS order.
+const makeVol = (overrides: Record<string, unknown> = {}): NVImage =>
+  makeMockVolume(
+    {
+      hdr: makeNiftiHeader({ datatypeCode: DT_RGBA32 }),
+      img: Uint8Array.from([
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
+      ]),
+      _modulationData: null,
+      ...overrides,
+    } as Partial<NVImage>,
+    [2, 2, 1],
+  )
 
 describe('rgbaTextureKey', () => {
   test('is stable while nothing changes', () => {
@@ -134,5 +131,20 @@ describe('prepareRGBAData', () => {
     const { rgbaData } = prepareRGBAData(vol)
     expect(rgbaData.length).toBe(16)
     expect(Array.from(rgbaData.subarray(0, 3))).toEqual([2, 2, 2])
+  })
+
+  test('the window turns RGB brightness into alpha', () => {
+    const rgb = makeVol({
+      calMin: 100,
+      calMax: 200,
+      img: new Uint8Array([90, 0, 0, 0, 150, 0, 0, 10, 250, 0, 0, 0]),
+      hdr: { datatypeCode: DT_RGB24 },
+    })
+    const alphas = (vol: NVImage) =>
+      [3, 7, 11].map((i) => prepareRGBAData(vol).rgbaData[i])
+    expect(alphas(rgb)).toEqual([0, 127, 255])
+    const key = rgbaTextureKey(rgb)
+    rgb.calMin = 0
+    expect(rgbaTextureKey(rgb)).not.toBe(key)
   })
 })

@@ -32,24 +32,40 @@ const BOX_ARG = z.strictObject({
 const OUTLINE_ARG = z.strictObject({
   corners: z
     .array(triple('A corner, in world units.'))
-    .length(4)
-    .describe('The four corners in order around the rectangle.'),
+    .min(3)
+    .describe('Three or more corners in order around the flat convex polygon.'),
   color: rgba('The edge colour. The crosshair colour otherwise.').optional(),
   width: z
     .number()
     .positive()
     .optional()
     .describe('The edge width in pixels on 2D slices. 2 otherwise.'),
+  is_slice_visible: z
+    .boolean()
+    .optional()
+    .describe(
+      'false draws it on the 3D render only, not on 2D slices. true otherwise.',
+    ),
 })
 
 export const MARK_SCHEMAS = {
   edit_drawing: {
     ...TAB_ARG,
     action: z
-      .enum(['create', 'load', 'undo', 'close', 'svg', 'fill'])
+      .enum([
+        'create',
+        'load',
+        'undo',
+        'redo',
+        'close',
+        'svg',
+        'fill',
+        'bucket',
+      ])
       .describe(
         'create an empty drawing over the base volume, load one from a url, undo the last stroke, ' +
-          'close the drawing, trace it as svg, or fill a shape in it with the pen value.',
+          'redo it, close the drawing, trace it as svg, fill a shape in it with the pen value, or ' +
+          'bucket-fill the region of the label at start_mm with the pen value.',
       ),
     shape: z
       .enum(['rectangle', 'circle', 'sphere'])
@@ -58,7 +74,9 @@ export const MARK_SCHEMAS = {
         'For fill: a rectangle (start_mm and end_mm are opposite corners), or a circle or sphere ' +
           '(start_mm is the centre, end_mm a point on the edge).',
       ),
-    start_mm: triple('For fill: the first point, in world units.').optional(),
+    start_mm: triple(
+      'For fill: the first point; for bucket, the seed. In world units.',
+    ).optional(),
     end_mm: triple('For fill: the second point, in world units.').optional(),
     url: z
       .string()
@@ -67,7 +85,7 @@ export const MARK_SCHEMAS = {
       .describe('For load: where the drawing is.'),
     slice: SLICE_ARG.describe(
       'The slice orientation: for svg, the one shown otherwise; for fill, the plane of a ' +
-        'rectangle or circle, axial otherwise.',
+        'rectangle or circle, axial otherwise; for bucket, the plane to stay in, 3D otherwise.',
     ),
     slice_index: z
       .number()
@@ -164,7 +182,7 @@ export const MARK_SCHEMAS = {
           'of at least three [x, y] points in world units on the slice plane (axial x and y, coronal x ' +
           'and z, sagittal y and z), or {outer, holes} with such lists. A text note needs no ' +
           "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane. " +
-          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace given new polygons keeps them; given the stored ones or none, it keeps the stored polygons if the shape is unchanged and outlines it afresh if the shape changed.',
+          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace given new polygons keeps them; given the stored ones or none, it keeps the stored polygons if the shape is unchanged and outlines it afresh if the shape changed. A bezier (shape.nodes: anchors with in and out handles, as list_annotations gives them) is not outlined here: give its polygons, start and end (its bounding box) with the nodes to keep its handles editable.',
       ),
     json: z
       .string()
@@ -283,9 +301,10 @@ export function registerMarkTools(
     title: 'Edit the drawing',
     description:
       'Works on the voxel drawing over the base volume: creates an empty one, loads one from an ' +
-      'address, undoes the last stroke, closes it, traces a slice of it as SVG, or fills a ' +
+      'address, undoes or redoes the last stroke, closes it, traces a slice of it as SVG, fills a ' +
       'rectangle, circle or sphere with the pen value as one undo step (a rectangle or circle in ' +
-      'the axial plane unless slice says otherwise). Freehand strokes are made by hand on the ' +
+      'the axial plane unless slice says otherwise), or bucket-fills the connected region sharing ' +
+      "the seed voxel's label (empty voxels up to any label) with the pen value. Freehand strokes are made by hand on the " +
       'page; the pen settings are in set_options.',
     inputSchema: MARK_SCHEMAS.edit_drawing,
   })
@@ -356,10 +375,10 @@ export function registerMarkTools(
   })
 
   registerSimple(server, context, 'set_plane_outlines', {
-    title: 'Outline rectangles in the scene',
+    title: 'Outline flat polygons in the scene',
     description:
-      'Outlines rectangles given by four corners in world units: on a 2D slice a rectangle ' +
-      'lies in as the whole rectangle, on one that cuts it as the crossing segment, on one ' +
+      'Outlines flat convex polygons (often rectangles) given by three or more corners in ' +
+      'world units: on a 2D slice a polygon lies in as the whole polygon, on one that cuts it as the crossing segment, on one ' +
       'it misses not at all; on the 3D render as a thin frame. They are not saved with the ' +
       'document. Reports how many are shown.',
     inputSchema: MARK_SCHEMAS.set_plane_outlines,

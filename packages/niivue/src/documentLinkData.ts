@@ -1,6 +1,6 @@
 // Pure helpers deciding how a document persists volume data: embed the bytes
 // (self-contained) or link by URL (the loader refetches on open). See
-// NVDocument.serialize (`SerializeOptions.linkData`) and reconstructVolume (the
+// NVDocument.serialize (`SerializeOptions.linkData`) and prepareVolume (the
 // `else if (v.url)` refetch branch).
 //
 // INVARIANT: linking assumes the URL's content is immutable and matches the
@@ -19,6 +19,14 @@ export function isLinkableUrl(url: string | undefined): boolean {
   if (!url) return false
   const u = url.trim()
   return u !== '' && !u.startsWith('blob:') && !u.startsWith('data:')
+}
+
+/** The absolute URL a fetch of `url` resolves to now (the page's base URL). */
+export function fetchedHref(url: string): string | undefined {
+  if (!isLinkableUrl(url)) return undefined // no second copy of a data: url
+  return typeof document === 'undefined'
+    ? url
+    : new URL(url, document.baseURI).href
 }
 
 /**

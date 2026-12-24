@@ -20,19 +20,53 @@ export async function compress(data: Uint8Array): Promise<Uint8Array> {
   return result
 }
 
+/** Concatenate byte chunks. */
+export function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  if (chunks.length === 1) return chunks[0]
+  let total = 0
+  for (const chunk of chunks) total += chunk.byteLength
+  const result = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return result
+}
+
+/** Inflate into a standalone ArrayBuffer (slices only when view is partial). */
+export async function decompressToArrayBuffer(
+  data: Uint8Array,
+  maxBytes = Infinity,
+  format?: CompressionFormat,
+): Promise<ArrayBuffer> {
+  const raw = await decompress(data, maxBytes, format)
+  if (raw.byteOffset === 0 && raw.byteLength === raw.buffer.byteLength)
+    return raw.buffer as ArrayBuffer
+  return raw.buffer.slice(
+    raw.byteOffset,
+    raw.byteOffset + raw.byteLength,
+  ) as ArrayBuffer
+}
+
 /** Decompress if gzip, otherwise return as-is. */
 export async function maybeDecompress(
-  buffer: ArrayBuffer | ArrayBufferLike,
+  buffer: ArrayBuffer | ArrayBufferLike | Uint8Array,
   maxBytes = Infinity,
 ): Promise<ArrayBuffer> {
-  const bytes = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength))
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const raw = await decompress(new Uint8Array(buffer), maxBytes)
-    if (raw.byteOffset === 0 && raw.byteLength === raw.buffer.byteLength)
-      return raw.buffer as ArrayBuffer
-    return raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
+  const view = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+  if (view.byteLength >= 2 && view[0] === 0x1f && view[1] === 0x8b) {
+    return decompressToArrayBuffer(view, maxBytes)
+  }
+  if (buffer instanceof Uint8Array) {
+    if (
+      buffer.byteOffset === 0 &&
+      buffer.byteLength === buffer.buffer.byteLength
+    )
+      return buffer.buffer as ArrayBuffer
+    return buffer.buffer.slice(
+      buffer.byteOffset,
+      buffer.byteOffset + buffer.byteLength,
     ) as ArrayBuffer
   }
   return buffer as ArrayBuffer
@@ -46,9 +80,11 @@ export async function maybeDecompress(
 export async function decompress(
   data: Uint8Array,
   maxBytes = Infinity,
+  format?: CompressionFormat,
 ): Promise<Uint8Array> {
-  const format =
-    data[0] === 31 && data[1] === 139 && data[2] === 8
+  const fmt: CompressionFormat =
+    format ??
+    (data[0] === 31 && data[1] === 139 && data[2] === 8
       ? 'gzip'
       : data[0] === 120 &&
           (data[1] === 1 ||
@@ -56,7 +92,7 @@ export async function decompress(
             data[1] === 156 ||
             data[1] === 218)
         ? 'deflate'
-        : 'deflate-raw'
+        : 'deflate-raw')
   // Feed bounded input slices so the decompressor, which inflates a whole write
   // before the reader sees any of it, overshoots the cap by at most a slice or
   // two of inflation (deflate peaks near 1032:1). Uncapped: one slice.
@@ -75,7 +111,7 @@ export async function decompress(
     },
     { highWaterMark: 0 },
   )
-    .pipeThrough(new DecompressionStream(format))
+    .pipeThrough(new DecompressionStream(fmt))
     .getReader()
   const chunks: Uint8Array[] = []
   let total = 0
@@ -89,12 +125,5 @@ export async function decompress(
     }
     chunks.push(value)
   }
-  if (chunks.length === 1) return chunks[0]
-  const result = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    result.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return result
+  return concatBytes(chunks)
 }

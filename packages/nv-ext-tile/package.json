@@ -1,8 +1,8 @@
 {
   "name": "@niivue/nv-ext-tile",
-  "version": "1.0.0-rc.190",
+  "version": "1.0.0-rc.249",
   "type": "module",
-  "description": "Tiled and chunked image formats for NiiVue: pyramidal TIFF/OME-TIFF/SVS by HTTP Range (/tiff), DICOM-WSI folders and hosted manifests (/dicom), and OME-Zarr volumes (/zarr)",
+  "description": "Tiled and chunked image formats for NiiVue: pyramidal TIFF/OME-TIFF/SVS by HTTP Range (/tiff), DICOM-WSI folders and hosted manifests (/dicom), OME-Zarr volumes (/zarr), Deep Zoom and IIIF images (/url), and Olympus VSI, 3DHISTECH MRXS and Zeiss CZI slides and FITS astronomy images (/open)",
   "exports": {
     "./tiff": {
       "types": "./dist/tiff.d.ts",
@@ -15,6 +15,10 @@
     "./zarr": {
       "types": "./dist/zarr.d.ts",
       "import": "./dist/zarr.js"
+    },
+    "./url": {
+      "types": "./dist/url.d.ts",
+      "import": "./dist/url.js"
     },
     "./open": {
       "types": "./dist/open.d.ts",
@@ -35,11 +39,13 @@
     }
   },
   "dependencies": {
-    "@niivue/geotiff-rs": "3.1.0-rc.0",
-    "@niivue/zarrita-rs": "0.7.5-rc.1"
+    "@niivue/geotiff-rs": "3.1.0-rc.3",
+    "@niivue/nv-ext-microscopy": "workspace:^",
+    "@niivue/zarrita-rs": "0.7.5-rc.2"
   },
   "devDependencies": {
     "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dev-tooling": "workspace:*",
     "@niivue/niivue": "workspace:*",
     "@playwright/test": "1.64.1",
     "@types/bun": "^1.4.0",

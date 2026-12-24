@@ -135,6 +135,51 @@ export const defaultViewerOptions: Partial<NiiVueOptions> = {
   secondaryDragMode: DRAG_MODE.pan,
 }
 
+/** Volume options diffed by the declarative nv-react / nv-web-component viewers. */
+export type VolumeVisualProps = Pick<
+  ImageFromUrlOptions,
+  'colormap' | 'calMin' | 'calMax' | 'opacity'
+>
+
+export const volumeKey = (opts: ImageFromUrlOptions): string =>
+  typeof opts.url === 'string' ? opts.url : opts.url.name
+
+export const volumeIndexByKey = (
+  volumes: Pick<NVImage, 'url' | 'name'>[],
+  key: string,
+): number =>
+  volumes.findIndex((volume) => volume.url === key || volume.name === key)
+
+export const extractVisualProps = (
+  opts: ImageFromUrlOptions,
+): VolumeVisualProps => ({
+  colormap: opts.colormap,
+  calMin: opts.calMin,
+  calMax: opts.calMax,
+  opacity: opts.opacity,
+})
+
+/** Props of `next` that are defined and differ from `prev`. */
+export const volumeVisualUpdates = (
+  next: VolumeVisualProps,
+  prev: VolumeVisualProps,
+): VolumeVisualProps => {
+  const updates: VolumeVisualProps = {}
+  if (next.colormap !== undefined && next.colormap !== prev.colormap) {
+    updates.colormap = next.colormap
+  }
+  if (next.calMin !== undefined && next.calMin !== prev.calMin) {
+    updates.calMin = next.calMin
+  }
+  if (next.calMax !== undefined && next.calMax !== prev.calMax) {
+    updates.calMax = next.calMax
+  }
+  if (next.opacity !== undefined && next.opacity !== prev.opacity) {
+    updates.opacity = next.opacity
+  }
+  return updates
+}
+
 /**
  * An NvSceneController is a declarative representation of what we want to render with Niivue.
  *
@@ -420,7 +465,16 @@ export class NvSceneController {
   }
 
   async loadVolume(index: number, opts: ImageFromUrlOptions): Promise<NVImage> {
-    const viewer = this.viewers[index]
+    return this.loadVolumeInto(this.viewers[index], index, opts)
+  }
+
+  /** loadVolume into the viewer that was at `index` when `ticket` was taken. */
+  private async loadVolumeInto(
+    viewer: ViewerSlot | undefined,
+    index: number,
+    opts: ImageFromUrlOptions,
+    ticket = viewer?.niivue._volumeTickets,
+  ): Promise<NVImage> {
     if (!viewer) throw new Error(`No viewer at index ${index}`)
 
     this.incrementLoading(viewer.id)
@@ -430,10 +484,9 @@ export class NvSceneController {
           `Viewer at index ${index} was removed before it was ready`,
         )
       }
-      await viewer.niivue.addVolume(opts)
-      const vols = viewer.niivue.volumes
-      const image = vols[vols.length - 1]
-      if (!image) throw new Error('Volume was not added')
+      const image = await viewer.niivue._addVolume(opts, ticket)
+      if (!image || !viewer.niivue.volumes.includes(image))
+        throw new Error('Volume was not added: a newer load superseded it')
       // The viewer may have moved or been removed while the volume loaded.
       const currentIndex = this.viewers.indexOf(viewer)
       if (currentIndex >= 0) this.emit('volumeAdded', currentIndex, opts, image)
@@ -442,10 +495,10 @@ export class NvSceneController {
       }
       return image
     } catch (err) {
-      // Once removed, index may name another viewer.
+      // A removed viewer reports nothing.
       if (this.viewersById.get(viewer.id) === viewer) {
         this.addError(viewer.id, err)
-        this.emit('error', index, err)
+        this.emit('error', this.viewers.indexOf(viewer), err)
       }
       throw err
     } finally {
@@ -458,8 +511,12 @@ export class NvSceneController {
     opts: ImageFromUrlOptions[],
   ): Promise<NVImage[]> {
     const results: NVImage[] = []
+    // One viewer and ticket for all: removing a viewer shifts the indices, and
+    // a load called meanwhile drops the rest.
+    const viewer = this.viewers[index]
+    const ticket = viewer?.niivue._volumeTickets
     for (const o of opts) {
-      results.push(await this.loadVolume(index, o))
+      results.push(await this.loadVolumeInto(viewer, index, o, ticket))
     }
     return results
   }
@@ -469,12 +526,11 @@ export class NvSceneController {
     if (!viewer) return
     if (!(await this.waitForViewerReady(viewer))) return
     const nv = viewer.niivue
-    const volIdx = nv.volumes.findIndex(
-      (v: NVImage) => v.url === url || v.name === url,
-    )
+    const volIdx = volumeIndexByKey(nv.volumes, url)
     if (volIdx >= 0) {
       await nv.removeVolume(volIdx)
-      this.emit('volumeRemoved', index, url)
+      const currentIndex = this.viewers.indexOf(viewer)
+      if (currentIndex >= 0) this.emit('volumeRemoved', currentIndex, url)
       if (this.broadcasting) {
         this.rewireBroadcasting()
       }
@@ -485,20 +541,23 @@ export class NvSceneController {
   // --- Colormap / intensity / opacity ---
 
   /**
-   * Look up the Niivue instance and NVImage at the given viewer and volume indices.
-   * Returns undefined if either index is out of bounds.
+   * Update a volume, then hand `emit` the viewer's index at that moment: it
+   * shifts, or is gone, if a viewer was removed meanwhile.
    */
-  private async findVolume(
+  private async setVolumeAt(
     viewerIndex: number,
     volumeIndex: number,
-  ): Promise<{ nv: NiiVue; vol: NVImage; volumeIndex: number } | undefined> {
+    update: Parameters<NiiVue['setVolume']>[1],
+    emit: (viewerIndex: number) => void,
+  ): Promise<void> {
     const viewer = this.viewers[viewerIndex]
-    if (!viewer) return undefined
-    if (!(await this.waitForViewerReady(viewer))) return undefined
-    const nv = viewer.niivue
-    const vol = nv.volumes[volumeIndex] as NVImage | undefined
-    if (!vol) return undefined
-    return { nv, vol, volumeIndex }
+    if (!viewer || !(await this.waitForViewerReady(viewer))) return
+    if (!viewer.niivue.volumes[volumeIndex]) return
+    await viewer.niivue.setVolume(volumeIndex, update)
+    const index = this.viewers.indexOf(viewer)
+    if (index < 0) return
+    emit(index)
+    this.notify()
   }
 
   /** Set the colormap for a volume at the given viewer and volume index. */
@@ -507,11 +566,9 @@ export class NvSceneController {
     volumeIndex: number,
     colormap: string,
   ): Promise<void> {
-    const found = await this.findVolume(viewerIndex, volumeIndex)
-    if (!found) return
-    await found.nv.setVolume(found.volumeIndex, { colormap })
-    this.emit('colormapChanged', viewerIndex, volumeIndex, colormap)
-    this.notify()
+    await this.setVolumeAt(viewerIndex, volumeIndex, { colormap }, (i) =>
+      this.emit('colormapChanged', i, volumeIndex, colormap),
+    )
   }
 
   /** Set the intensity range (calMin / calMax) for a volume at the given viewer and volume index. */
@@ -521,11 +578,9 @@ export class NvSceneController {
     calMin: number,
     calMax: number,
   ): Promise<void> {
-    const found = await this.findVolume(viewerIndex, volumeIndex)
-    if (!found) return
-    await found.nv.setVolume(found.volumeIndex, { calMin, calMax })
-    this.emit('intensityChanged', viewerIndex, volumeIndex, calMin, calMax)
-    this.notify()
+    await this.setVolumeAt(viewerIndex, volumeIndex, { calMin, calMax }, (i) =>
+      this.emit('intensityChanged', i, volumeIndex, calMin, calMax),
+    )
   }
 
   /** Set the opacity for a volume at the given viewer and volume index. */
@@ -534,11 +589,9 @@ export class NvSceneController {
     volumeIndex: number,
     opacity: number,
   ): Promise<void> {
-    const found = await this.findVolume(viewerIndex, volumeIndex)
-    if (!found) return
-    await found.nv.setVolume(found.volumeIndex, { opacity })
-    this.emit('opacityChanged', viewerIndex, volumeIndex, opacity)
-    this.notify()
+    await this.setVolumeAt(viewerIndex, volumeIndex, { opacity }, (i) =>
+      this.emit('opacityChanged', i, volumeIndex, opacity),
+    )
   }
 
   private incrementLoading(id: string): void {

@@ -52,11 +52,13 @@ directions. Pinned by `bothEndsOfTheRangeAreReachable` in `NVTransforms.test.ts`
 
 ## Drag modes
 
-Configurable drag interactions on 2D slices. `interaction.primaryDragMode` (default: `crosshair`) for left-button, `interaction.secondaryDragMode` (default: `contrast`) for right-button. 3D tile: left=rotate, right=clip plane. Module: `control/dragModes.ts`.
+Configurable drag interactions on 2D slices. `interaction.primaryDragMode` (default: `crosshair`) for left-button, `interaction.secondaryDragMode` (default: `contrast`) for right-button. 3D tile: left follows `interaction.renderDragMode` (default `'match'`: `pan` pans, `slicer3D` zooms, else rotate; `'rotate'`/`'pan'`/`'zoom'` fix it), right=clip plane. Module: `control/dragModes.ts`.
 
 `DRAG_MODE` enum: `none`(0), `contrast`(1), `measurement`(2), `pan`(3), `slicer3D`(4), `callbackOnly`(5), `roiSelection`(6), `angle`(7), `crosshair`(8), `windowing`(9), `crosshairPan`(10), `slice`(11) (vertical drag steps slices through `dragModes.stepSlice`, the wheel's path; one step per `sliceDragCssPx`, the drag start advancing by what was consumed so slow drags add up).
 
 `crosshairPan` is a single-button touch/trackpad mode: press and release without moving more than `crosshairPanThresholdCssPx` (4 CSS px, scaled to canvas pixels) places the crosshair at the release point like `crosshair`; moving further pans like `pan`, and the gesture then stays a pan. A `pointercancel` never places the crosshair.
+
+`roiSelection` is a zoom box on 2D volume tiles, as on NVSlide (`dragModes.zoomToBox`): the box is clipped to the tile the drag started on, and a release whose box is under the crosshair-pan threshold on either axis, or a `pointercancel`, does nothing. Otherwise the crosshair moves to the box centre and the shared pan centres it in that tile at a zoom that fits the box, capped where the finer screen axis shows one native voxel (the volume's own grid, the finest level of a streamed volume) per canvas pixel (at `ZOOM_2D_MAX` with no volume grid, e.g. meshes only), and never lower than the current zoom. That cap can pass `ZOOM_2D_MAX`; `clampZoom2D` lets the wheel, pinch and `slicer3D` move such a zoom back but not further out. `dragRelease` still fires first. Either drag mode being `roiSelection` makes the wheel zoom, as `pan` does.
 
 Public enum exports from the package root (alongside `DRAG_MODE`): `SLICE_TYPE` (axial/coronal/sagittal/multiplanar/render/none — `none` skips the spatial pass so a signal graph fills the canvas, see "signal mode" in `signals.md`), `MULTIPLANAR_TYPE` (auto/column/grid/row), `SHOW_RENDER`, and `NiiDataType`.
 
@@ -64,7 +66,7 @@ Public enum exports from the package root (alongside `DRAG_MODE`): `SLICE_TYPE` 
 
 **Slide viewer shell.** `createSlideView(canvas, opts)` (`src/slide/slideView.ts`) owns one standalone slide pane: renderer (WebGPU then WebGL2, or the reverse with `backend: 'webgl2'`), the rAF loop (plus a 100 ms timer, as rAF pauses in a hidden tab), resize (ResizeObserver) and pixel-ratio watch, fit on the first sized frame and again on resizes until the viewport moves, the controller and its overlay, composable `addOverlay` (UIKit) and `addRenderListener`, and one idempotent `destroy`. `controllerOverlay: false` leaves the rulers to the host. A WebGL2 start that gets no context after a WebGPU attempt retries once on a cloned canvas (`view.canvas`), and puts the original back if that fails too. It owns the slide (`setSlide` and `destroy` dispose the one they release) and its renderer, but not the canvas. It holds no format policy or app state. Backend factories are bound per entry (`slideViewWebGL2.ts`, `slideViewWebGPU.ts`, `slideViewBoth.ts`, as `control/view*.ts`), so `createSlideView` is the fourth sanctioned line where the two backend entries differ. `linkSlideViews` syncs viewports in mm when every slide states `pixelSpacingMM`, else as fractions of each slide, with echo suppression; `attachSlideLens` (also `slide/slideView.ts`) shows a second linked view through a pointer-following circle. UIKit's `attachSlidePlaneControl` (`uikit/src/slideView.ts`) adds z/t sliders over the plane contract (`planes`, async `setPlaneIndex`), hidden for a fixed source. `formatSlideSample` and `slideStatsSummary` are the readout and HUD text. UIKit adds `attachSlideMinimap`, `attachSlideHud` and `attachSlideChannelPanel`.
 
-**NVSlide request owners and planes.** Every tile load belongs to request owners (`slide.createRequestOwner(kind)`: `readout`, `view`, `plane3d`, `thumbnail`, `prefetch`, ranked 0, 1, 1, 2, 3); `owner.want(tiles, focus)` replaces its set each frame and `release()` drops it. A load is shared by its owners and cancelled (dequeued, or aborted in flight) when the last leaves; the queue serves (rank, distance to focus, age) with every 4th dequeue the oldest non-view load (`slide/slideLoadQueue.ts`). `requestTile` is gone. The 2D view, its coarse coverage (`prefetch`), thumbnails, the 3D plane (`SlidePlaneState.owner`, released by `releaseSlidePlane`) and `loadSampleAt` each own their loads; `_wanted` stays within tile capacity. LOD is one rule for 2D and 3D (`slideLod.pickLevel`, 1.1 hysteresis). Tile keys are `z<z>t<t>/L<i>/<x>/<y>`, produced only by `slide.tileKey`; `setPlaneIndex` is async, holds the old plane until the new plane's visible tiles are resident, then switches whole. Events: `tileerror`, `levelchange`, `idle`, `planechange`, `change`.
+**NVSlide request owners and planes.** Every tile load belongs to request owners (`slide.createRequestOwner(kind)`: `readout`, `view`, `plane3d`, `thumbnail`, `prefetch`, ranked 0, 1, 1, 2, 3); `owner.want(tiles, focus)` replaces its set each frame and `release()` drops it. A load is shared by its owners and cancelled (dequeued, or aborted in flight) when the last leaves; the queue serves (rank, distance to focus, age) with every 4th dequeue the oldest non-view load (`slide/slideLoadQueue.ts`). `requestTile` is gone. The 2D view, its coarse coverage (`prefetch`), thumbnails, the 3D plane (`SlidePlaneState.owner`, released by `releaseSlidePlane`) and `loadSampleAt` each own their loads; the wanted tiles stay within tile capacity. LOD is one rule for 2D and 3D (`slideLod.pickLevel`, 1.1 hysteresis). Tile keys are `z<z>t<t>/L<i>/<x>/<y>`, produced only by `slide.tileKey`; `setPlaneIndex` is async, holds the old plane until the new plane's visible tiles are resident, then switches whole. Events: `tileerror`, `levelchange`, `idle`, `planechange`, `change`.
 
 **NVSlide pixel readout.** `slide.sampleAt(x, y, {level?})` (base-level pixels, as `screenToSlide` returns) is synchronous and cache-only: it reads the finest resident tile (or level `index` `level`) through `_cache.peek`, never fetches, and leaves the LRU order and `cacheHits` alone, so hover can call it. `loadSampleAt(x, y, {level?, signal?})` fetches that level's covering tile (default 0) first through a one-shot `readout` request owner; `signal` stops the wait and cancels the load unless another owner wants it. Both return one `NVSlideSample` per channel: `stored` is the cached sample (before window, MONOCHROME1 inversion and ICC; bitmap-only RGB tiles are read back 1x1), `value` maps it through `NVSlideChannelInfo.storedToValue` when the source quantized it, and `exact` means level 0 and not quantized. `missing` is `outside`, `hole`, `uncached` or `hidden` (hidden channels are never fetched). Scalar tiles are read from `samples` only, so the readout survives dropping their RGBA bitmaps (#159). On a slide plane, `createOnLocationChange` passes `nv.slideSampleAt()` (the crosshair projected orthogonally onto the plane by `worldToSlidePixel`, so a crosshair off the plane's depth still reads the pixel under it) to `buildLocationMessage` as `NiiVueLocation.slide`; a scene with only a slide plane emits too. The plane's `change` listener re-emits only when those samples (level, stored, missing) differ from the last emitted ones, about once per level, never per tile. `NVSlideController.onHover(point | null)` fires on a gesture-less `pointermove`, at most once per frame (rAF, latest point; a high-rate mouse fires several moves per frame), and with null at once on `pointerleave`, cancelling a pending frame; the app calls `sampleAt`. nv-mcp reads it through `View.slideSampleAt` / `loadSlideSampleAt` (`where_am_i.slide`, `sample_slide`).
 
@@ -110,6 +112,30 @@ bounds, and `global3d` tiles get none (their camera is perspective, owner
 decision).
 
 **`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds; aligned mm with a `frame`), `frame` (image-space slices only), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
+
+### Zoom growth (`growZoomedTiles`, always on above zoom 1)
+
+Above 2D zoom 1, a letterboxed single tile and the slice tiles of row, column,
+grid and hero layouts grow into a per-tile cell (pane edges on free sides, never
+a neighbour) as far as the zoomed data reaches; the window widens by the same px,
+so the world-to-canvas mapping is unchanged. Mosaic, custom and render tiles do not
+grow. Growth follows the zoom, not the pan.
+
+- **Windows are no longer shared per axis or centred on the extents**: a tile
+  grows on its free side only. Follow uses the intersection (`everyTileWindowMM`);
+  anything reading a window centre must use `tileAtZoom(tile, 1)` (nv-ohif
+  `viewportSync.frameOf`).
+- **`view.screenSlices` is laid out at the last rendered zoom.** Code that changes
+  the zoom and reads tiles in the same turn must use `tileAtZoom(tile, zoom)`
+  (`panToShow`, `zoomToBox`). It follows a WeakMap keyed by tile, so
+  `cloneSliceTile` (`getScreenTiles`) and its own results carry the geometry.
+- **`zoomToBox` bisects** for the largest zoom whose scaled box fits the tile laid
+  out at that zoom (size per unit zoom never increases, so the fits are one
+  interval), up to the native cap.
+- **Zero-size tiles do not grow** (a planar mesh gives a 0 px tile; growth there
+  was NaN and stopped WebGPU).
+- Pinned by `zoom growth` in `view/NVSliceLayout.test.ts` (every point keeps its
+  pixel). `examples/layout.html` sets `isSingleViewFillCanvas: false` to show it.
 
 ### Single-slice canvas fill (`isSingleViewFillCanvas`, default **true**)
 
@@ -161,4 +187,5 @@ render, mosaic, hero, custom layouts.
 
 - **`sliceMM`**: Uses `getSliceTexFracAtMM()` instead of crosshair-based `getSliceTexFrac()`.
 - **Crosshairs/orient cube suppressed** on mosaic tiles.
+- **Past the volume edge** (depth more than 0.01 voxel outside): the slice shaders discard, `snapToShownSlice` leaves the pick unsnapped (`slicePointer` null) and pointerdown paints nothing.
 - **Rotation-stable framing**: Mosaic render tiles pass `origin` to `calculateMvpMatrix2D`.

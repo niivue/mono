@@ -98,6 +98,80 @@ the same numbers as `e.detail.sliceType`.
   shared faces, 18 to add shared edges, 26 to add shared corners. 6 cannot
   slip through diagonal gaps; 26 follows thin diagonal structures.
 
+## Filling fast on a large volume
+
+`magicWand` copies the whole drawing and the whole image to its worker and
+back, and `dr.update()` redraws the whole drawing, so on a volume of a
+hundred million voxels every fill takes a large fraction of a second however
+small the region. A wand that stays on one slice or has a `maxDistanceMM`
+cannot reach past a box around its seed. `magicWandRegion` works on that box
+alone and paints the same voxels:
+
+```js
+import { magicWandRegion } from '@niivue/nv-ext-drawing'
+
+const options = { tolerance: 20, is2D: true, sliceAxis: e.detail.sliceType, maxDistanceMM: 30 }
+const region = await magicWandRegion(
+  e.detail.voxel, dr.bitmap, dr.dims,
+  (box) => bg.imgRASRegion(box),
+  options,
+  dr.voxelSizeMM,
+)
+if (region) {
+  dr.pushUndo()
+  dr.updateRegion(region.box, region.voxels)
+}
+```
+
+It resolves with the `box` it worked in, the drawing inside it after the fill
+(`voxels`) and before (`before`), and the same `result` as `magicWand`, or
+with `null` when the seed is outside the volume. It does not write to the
+drawing: `dr.updateRegion()` does, and redraws only the box.
+
+The image can be `bg.imgRAS`, as for `magicWand`, or a function that returns
+the image for a box. `bg.imgRASRegion` reads the box straight from the
+volume, while `bg.imgRAS` first makes a copy of the whole image unless it is
+already stored as 32-bit floats in RAS order.
+
+With no `maxDistanceMM` and `is2D` off, the box is the whole volume and
+nothing is saved.
+
+Because a fill is this cheap, the region can be previewed under the pointer
+without `SharedArrayBuffer`. Keep the last preview's `box` and `before`, and
+write `before` back to remove it:
+
+```js
+let preview = null // { box, before } of the preview in the drawing
+let gen = 0 // bumped to drop a preview still in flight
+const clearPreview = () => {
+  if (preview) dr.updateRegion(preview.box, preview.before)
+  preview = null
+}
+ctx.on('slicePointerMove', async (e) => {
+  const g = ++gen
+  clearPreview() // each preview starts from the drawing without one
+  const region = await magicWandRegion(
+    e.detail.voxel, dr.bitmap, dr.dims, (box) => bg.imgRASRegion(box),
+    options, dr.voxelSizeMM,
+  )
+  if (!region || g !== gen) return
+  dr.updateRegion(region.box, region.voxels)
+  preview = region
+})
+ctx.on('slicePointerLeave', () => {
+  ++gen
+  clearPreview()
+})
+ctx.on('slicePointerUp', () => {
+  if (!preview) return
+  const kept = preview
+  ++gen
+  clearPreview() // undo should return to the drawing before the click
+  dr.pushUndo()
+  dr.updateRegion(kept.box, kept.voxels)
+})
+```
+
 ## Erasing or recoloring a drawn region
 
 `magicWandFromBitmap` ignores the image and works on the drawing itself. It
@@ -117,9 +191,11 @@ Pass 18 or 26 as a fifth argument to change the connectivity.
 
 ## Previewing the region under the pointer
 
-To show the region before the user clicks, use `MagicWandShared`. The page
-and the worker share its working buffer, `wand.bitmap`, so running the wand
-on every pointer move sends nothing to the worker and back.
+To show the region before the user clicks, a wand with a limited reach can
+use `magicWandRegion`, as above. For a wand with no such limit, use
+`MagicWandShared`. The page and the worker share its working buffer,
+`wand.bitmap`, so running the wand on every pointer move sends nothing to
+the worker and back.
 
 This needs `SharedArrayBuffer`, which browsers only allow on a
 cross-origin isolated page. Your server must send these two headers:

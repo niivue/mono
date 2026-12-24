@@ -62,8 +62,8 @@ export async function read(buffer: ArrayBuffer): Promise<MZ3> {
   if (!line.includes('xml version')) {
     log.warn('Not a X3D image')
   }
-  let positions: number[] = []
-  let indices: number[] = []
+  const positions: number[] = []
+  const indices: number[] = []
   const colors: number[] = []
   let color: number[] = []
   let translation: vec4 = [0, 0, 0, 0]
@@ -82,7 +82,9 @@ export async function read(buffer: ArrayBuffer): Promise<MZ3> {
     for (let i = 0; i < addIndices.length; i++) {
       indices.push(addIndices[i] + idx0)
     }
-    positions = positions.concat(addPositions)
+    for (let i = 0; i < addPositions.length; i++) {
+      positions.push(addPositions[i])
+    }
     const npt = Math.floor(addPositions.length / 3)
     if (addColors && addColors.length === npt * 3) {
       for (let i = 0; i < addColors.length; i += 3) {
@@ -214,7 +216,9 @@ export async function read(buffer: ArrayBuffer): Promise<MZ3> {
         const idx0 = Math.floor(positions.length / 3)
         let j = 2
         if (height === -7) {
-          indices = indices.concat(coordIndex.map((v) => v + idx0))
+          for (let i = 0; i < coordIndex.length; i++) {
+            indices.push(coordIndex[i] + idx0)
+          }
         } else if (height === -2) {
           let triStart = 0
           while (j < coordIndex.length) {
@@ -240,7 +244,9 @@ export async function read(buffer: ArrayBuffer): Promise<MZ3> {
             }
           }
         }
-        positions = positions.concat(point)
+        for (let i = 0; i < point.length; i++) {
+          positions.push(point[i])
+        }
         const npt = Math.floor(point.length / 3)
         if (color.length === npt * 3) {
           for (let i = 0; i < npt; i++) {

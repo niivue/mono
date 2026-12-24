@@ -1,0 +1,148 @@
+---
+title: nv-ext-em
+description: "Open electron microscopy files in NiiVue: protein maps in MRC or CCP4, Gatan DM3 and DM4 images, and folders of slices stacked into one volume."
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+`@niivue/nv-ext-em` teaches NiiVue to open files from electron microscopes:
+
+- **MRC and CCP4 maps** (`.mrc`, `.map`, `.ccp4`, `.rec`), the format of
+  the protein maps in [EMDB](https://www.ebi.ac.uk/emdb/), gzipped or not.
+- **Image series** in the same format (`.mrcs`, `.st`, `.ali`).
+- **Gatan images** (`.dm3`, `.dm4`).
+- **Folders of slices**, one TIFF or DM file each, stacked into a volume.
+
+Sizes come from the file, in micrometers. For a scale bar on something as
+small as a protein, set `nv.rulerUnits = 'nm'`. A file that states no pixel
+size opens with a warning in the console, and its lengths count pixels, though
+NiiVue labels them mm. For pixel labels, hide the ruler and set
+`nv.annotationCalibration = { scale: 1, lengthUnit: 'px', areaUnit: 'px²' }`;
+set it to `null` for the next calibrated file.
+[Try the demo](https://niivue.com/demo-ext-em/index.html).
+
+## Install
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm" icon="seti:npm">
+
+```bash
+npm install @niivue/nv-ext-em@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="pnpm" icon="pnpm">
+
+```bash
+pnpm add @niivue/nv-ext-em@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="Yarn" icon="seti:yarn">
+
+```bash
+yarn add @niivue/nv-ext-em@next @niivue/niivue@next
+```
+
+  </TabItem>
+  <TabItem label="Bun" icon="bun">
+
+```bash
+bun add @niivue/nv-ext-em@next @niivue/niivue@next
+```
+
+  </TabItem>
+</Tabs>
+
+You install NiiVue alongside the extension.
+
+## Your first map
+
+```js
+import NiiVue from '@niivue/niivue'
+import { registerEmLoaders } from '@niivue/nv-ext-em'
+
+const nv = new NiiVue({
+  isOrientationTextVisible: false,
+  isOrientCubeVisible: false,
+})
+registerEmLoaders(nv)
+
+await nv.attachTo('gl1')
+await nv.loadVolumes([
+  {
+    url: 'https://files.wwpdb.org/pub/emdb/structures/EMD-2225/map/emd_2225.map.gz',
+  },
+])
+```
+
+Register once. From then on a link, a picked file or a dropped file with one
+of these extensions opens like any other image, in every viewer on the page.
+The two settings turn off the left/right letters and the orientation cube,
+which mean nothing on a protein.
+
+## Stacking slices
+
+Volume microscopy often arrives as a folder with one image per slice. Put
+them together with `stackSlices`:
+
+```js
+import { naturalOrder, stackSlices } from '@niivue/nv-ext-em'
+
+const file = await stackSlices(naturalOrder(fileInput.files), {
+  spacingUm: [0.005, 0.005, 0.008], // pixel width, pixel height, slice spacing
+})
+await nv.loadVolumes([{ url: file }])
+```
+
+You give the spacing, in micrometers, because slice files rarely say it.
+Links work as well as files; a list of only links downloads six at a time.
+
+The order of the list is the order of the slices, each one deeper than the
+last. If yours run the other way, reverse the list: the wrong direction
+shows a mirror image of the structure. `naturalOrder` sorts by name with
+`z2` before `z10`.
+
+The slices must already be aligned and all the same size. Pixel sizes must
+agree where the files state them. If a number is
+missing from the names, `stackSlices` stops and names the gap, since
+everything after it would sit at the wrong depth.
+
+A stack can hold up to 1.9 GB of pixels. Convert anything larger to
+OME-Zarr and stream it with [nv-ext-tile](/packages/nv-ext-tile/).
+
+## Drawing a surface
+
+Protein maps are usually drawn as a surface at a chosen density. Make one
+with [niimath](https://github.com/niivue/niivue-niimath):
+
+```js
+import { Niimath } from '@niivue/niimath'
+import { emImageToNifti, inflateMrc, readMrc } from '@niivue/nv-ext-em'
+
+const response = await fetch(url)
+const map = readMrc(await inflateMrc(await response.arrayBuffer()))
+
+const niimath = new Niimath()
+await niimath.init()
+const surface = await niimath
+  .image(new File([emImageToNifti(map)], 'map.nii'))
+  .mesh({ i: 0.0005, l: 0, r: 0.25 })
+  .run('surface.mz3')
+
+await nv.loadMeshes([{ url: surface, sliceShaderType: 'crosscut2' }])
+```
+
+`i` is the density to draw at; each EMDB entry lists its authors' choice.
+`l: 0` keeps every piece instead of only the largest, and `r: 0.25` keeps a
+quarter of the triangles. `crosscut2` draws the surface as an outline on the
+slices, so you can see that it fits.
+
+## What does not open
+
+- Complex and color images, 4-bit MRC files, spectra, MRC stacks of volumes, and maps with a skewed unit cell.
+- Images over 32,767 pixels along any axis.
+- A Gatan file with several images opens the first. Read another with
+  `readDm(buffer, 1)`, then pass it through `emImageToNifti`.
+- An `.mrc` file whose header marks separate images opens as a volume, with a
+  warning in the console. `readMrc(buffer, 'frames')` reads it as a series.

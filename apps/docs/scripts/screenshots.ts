@@ -8,12 +8,12 @@
 // unpublished examples. Give the server root
 // (DOCS_EXAMPLES_BASE=http://localhost:5273/), not /examples/: page paths
 // already start with examples/, and a doubled one captures a blank 404.
-// Each thumbnail is the page's largest canvas, scaled down in the browser
-// and saved as WebP.
+// Each thumbnail is the page's largest canvas, scaled down and saved as WebP.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
+import sharp from 'sharp'
 import { buildGraph, collectGallery } from '../src/lib/gallery'
 
 const WIDTH = 480
@@ -43,7 +43,58 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#applyBtn') // the options dialog, left at its defaults
     return undefined
   },
-  // Default is a synthetic shard under the stats panel; show a streamed
+  // The finer of the protein surfaces, which fills the middle of the 3D view.
+  'demo-ext-em': async (page) => {
+    await page.selectOption('#data', 'emd-3061')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('emd_3061.map.gz: surface'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.selectOption('#sliceType', '4')
+    const r = await canvasBox(page)
+    return {
+      x: r.x + r.width / 2 - 200,
+      y: r.y + r.height / 2 - 150,
+      width: 400,
+      height: 300,
+    }
+  },
+  'demo-ext-microscopy': async (page) => {
+    await page.selectOption('#source', 'fluocells')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('fluocells.nd2: 1430'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.click('#channels summary') // fold the panel over the image
+    const r = await canvasBox(page)
+    return { x: r.x + 60, y: r.y + 20, width: 800, height: 600 }
+  },
+  'demo-ext-microscopy-slide2D': async (page) => {
+    await page.selectOption('#source', 'he-stain')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('he-stain.nd2: 2880'),
+      null,
+      { timeout: 120000 },
+    )
+    await page.click('#channels summary') // fold the panel over the image
+    const r = await canvasBox(page)
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200)
+    await page.waitForTimeout(1500)
+    return { x: r.x + r.width - 640, y: r.y, width: 640, height: 480 }
+  },
+  // Default is the T1 brain under the stats panel; show a streamed
   // OME-Zarr render with its brick grid instead.
   'demo-ext-tile-range': async (page) => {
     await page.selectOption('#source', 'calyptratus')
@@ -56,20 +107,16 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.selectOption('#sliceType', '2') // a single sagittal slice
     return undefined
   },
-  'demo-ext-drawing-magic-wand': async (page) => {
-    await page.selectOption('#sliceType', '0') // one axial slice
-    await page.waitForTimeout(500)
-    const r = await canvasBox(page)
-    // The default tolerance floods the whole brain; a tight one stays in
-    // the white matter around the seed (left frontal).
-    await page.locator('#toleranceSlider').fill('12')
-    await page.mouse.click(r.x + r.width * 0.45, r.y + r.height * 0.3)
-    return undefined
-  },
   'demo-ext-drawing-drawing': async (page) => {
-    await page.selectOption('#sliceType', '0')
-    await page.click('#enableDrawBtn')
-    await page.check('#penFilled')
+    // Layout is in the View menu, which must be open to pick it.
+    const layout = async (value: string) => {
+      await page.click('#viewMenu summary')
+      await page.selectOption('#sliceType', value)
+      await page.click('#viewMenu summary')
+    }
+    await layout('0')
+    await page.selectOption('#toolSelect', 'pen')
+    await page.check('#filledCheck')
     await page.waitForTimeout(500)
     const r = await canvasBox(page)
     const loop = async (cx: number, cy: number, rad: number) => {
@@ -91,7 +138,7 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100)
     await loop(0.46, 0.45, 0.09)
     await page.click('#interpolateBtn')
-    await page.selectOption('#sliceType', '3') // A+C+S+R shows the filled run
+    await layout('3') // A+C+S+R shows the filled run
     return undefined
   },
   'demo-nv-web-component': async (page) => {
@@ -99,12 +146,6 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#loadSceneBtn')
     // Its canvases are in shadow roots, so the whole page is captured.
     await page.evaluate(() => window.scrollTo(0, 0))
-    return undefined
-  },
-  // Just the slide: no stats panels, range log or tile grid.
-  slides: async (page) => {
-    await page.click('#hudToggle')
-    await page.uncheck('#showGrid')
     return undefined
   },
   // Fetches and decodes ~70 MB of NRRD before its first frame.
@@ -130,6 +171,23 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     const r = await canvasBox(page)
     return { x: r.x + r.width - 600, y: r.y, width: 600, height: 450 }
   },
+  // Electrode grids on a CT skull: low gradient opacity plus silhouette keep
+  // both bright; frame the head.
+  'vox-gradopacity': async (page) => {
+    await page.waitForFunction('window.nv1')
+    await page.selectOption('#volumeSelect', 'ct_electrodes')
+    await page.waitForFunction(
+      "nv1.volumes[0]?.name.includes('CT_Electrodes')",
+      null,
+      { timeout: LOAD_TIMEOUT_MS },
+    )
+    await page.locator('#opacitySlider').fill('30')
+    await page.locator('#silhouetteSlider').fill('50')
+    await page.locator('#gradSlider').fill('90')
+    await page.uncheck('#clipCheck')
+    const r = await canvasBox(page)
+    return { x: r.x + r.width / 2 - 320, y: r.y + 95, width: 640, height: 480 }
+  },
   // A short renderer-only run; it ends on the opaque brain mesh.
   benchmark: async (page) => {
     await page.fill('#frameCount', '30')
@@ -150,8 +208,6 @@ const SLOW: Record<string, number> = {
   // Path-traced: give the progressive render time to converge.
   'cinematic-mr-siam': 10000,
   'cinematic-mr-mni152-tract': 10000,
-  // The DICOM-WSI slide streams its tiles from the network.
-  slides: 8000,
   'vox-block-pick': 8000,
   'demo-ext-tile-range': 15000,
 }
@@ -196,24 +252,6 @@ async function capture(
   return el ? el.screenshot() : page.screenshot()
 }
 
-// Scale the PNG down and encode it as WebP with the browser's own encoder.
-async function toWebp(page: Page, png: Buffer): Promise<Buffer> {
-  const dataUrl = await page.evaluate(
-    async ({ b64, width }) => {
-      const img = new Image()
-      img.src = `data:image/png;base64,${b64}`
-      await img.decode()
-      const c = document.createElement('canvas')
-      c.width = Math.min(width, img.width)
-      c.height = Math.round((img.height * c.width) / img.width)
-      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
-      return c.toDataURL('image/webp', 0.8)
-    },
-    { b64: png.toString('base64'), width: WIDTH },
-  )
-  return Buffer.from(dataUrl.split(',')[1], 'base64')
-}
-
 mkdirSync(outDir, { recursive: true })
 const browser = await chromium.launch({
   args: [
@@ -227,7 +265,6 @@ const context = await browser.newContext({
   viewport: { width: 1000, height: 750 },
   deviceScaleFactor: 1,
 })
-const encoder = await context.newPage()
 const failed: string[] = []
 for (const example of examples) {
   const page = await context.newPage()
@@ -238,7 +275,10 @@ for (const example of examples) {
       SLOW[example.slug] ?? SETTLE_MS,
       PREPARE[example.slug],
     )
-    const webp = await toWebp(encoder, png)
+    const webp = await sharp(png)
+      .resize({ width: WIDTH, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer()
     writeFileSync(path.join(outDir, `${example.slug}.webp`), webp)
     console.log(`${example.slug} ${(webp.length / 1024).toFixed(0)} KB`)
   } catch (err) {

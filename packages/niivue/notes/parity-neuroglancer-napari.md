@@ -60,7 +60,7 @@ choice rather than oversight.
 | DICOM-WSI | present | poc: `NVSlide` streams a `dicom-wsi-range-v1` manifest via HTTP range (CPTAC-BRCA fixture). PR#42: server-decoded. Documented in `notes/dicom-wsi.md`. |
 | NIfTI / NRRD / mesh formats | present | Core readers (`volume/readers/`, `mesh/`). |
 | Neuroglancer Precomputed | present | `precomputedStore` (`@niivue/nv-ext-tile/zarr`): raw images (any channel count) and uint8 jpeg (1 or 3 channels), unsharded or sharded, as OME-Zarr v2; volumes and slides (`precomputed://` in `openSlide`). Gaps: png, compressed_segmentation, uint64. |
-| DeepZoom (DZI) | missing | No adapter (the "deep-zoom" UX in demos is OSD-style navigation, not the DZI tile format). |
+| DeepZoom (DZI) | present | `DziSource` (`@niivue/nv-ext-tile/url`). |
 
 ## 3. Layer & transform model (the Napari axis)
 
@@ -90,7 +90,7 @@ piece is promoting it (and meshes/volumes) into one layer abstraction.
 | Axis-aligned clip box | missing | Deferred (see `apps/iiif-volumetric-demo` TODO). |
 | Colormaps + window/contrast | present | Many colormaps + calMin/calMax; no named-preset system. Contrast drag also works on streamed volumes (samples resident bricks via `voxelValue`); any window, colormap or label-visibility change (`setVolume`, drag) reaches the streamed handle and coarse floor at the next update pass; floor writes (installs, queued frame floors) are numbered when requested, and a superseded one neither reaches the GPU nor is recorded; a floor window change marks a re-bake pending, run at the next update pass once no install is in flight (a finished install triggers it), and skipped by the renderer when the floor already has that window. |
 | WebGL2 / WebGPU parity for tile + chunk rendering | present | Both backends implement the chunk path; `NVSlide` ships `SlideRenderer` + `SlideRendererGPU`. |
-| Streaming diagnostics (requests, 206/fallback, cache hits, wire bytes, failures) | present (poc) | `NVSlide` stats surfaced in `examples/slides.html`; volume side exposes `chunkStreamStats()`. |
+| Streaming diagnostics (requests, 206/fallback, cache hits, wire bytes, failures) | present (poc) | `NVSlide` stats surfaced in `apps/demo-ext-tile/index.html`; volume side exposes `chunkStreamStats()`. |
 
 ---
 

@@ -1,21 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import type { NVImage } from '@/NVTypes'
+import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
 import {
   type DescriptivesOptions,
   regionDescriptives,
 } from './regionDescriptives'
 
 // A 4x1x1 volume already in RAS order, so getImageDataRAS reads img as is.
-function volume(img: number[], slope = 1, inter = 0): NVImage {
-  return {
-    img: new Float32Array(img),
-    dimsRAS: [3, img.length, 1, 1],
-    pixDimsRAS: [3, 1, 1, 1],
-    img2RASstep: [1, img.length, img.length],
-    img2RASstart: [0, 0, 0],
-    hdr: { scl_slope: slope, scl_inter: inter },
-  } as unknown as NVImage
-}
+const volume = (img: number[], slope = 1, inter = 0): NVImage =>
+  makeMockVolume(
+    {
+      img: new Float32Array(img),
+      hdr: makeNiftiHeader({ scl_slope: slope, scl_inter: inter }),
+    },
+    [img.length, 1, 1],
+  )
 
 function descriptives(volumes: NVImage[], options: DescriptivesOptions) {
   return regionDescriptives(volumes, () => null, options)
@@ -221,6 +220,51 @@ describe('regionDescriptives masks on another grid (#337)', () => {
 
   test('refuses grids that differ when an affine is missing', () => {
     expect(descriptives([map2mm, volume([1, 1])], { masks: [1] })).toBeNull()
+  })
+
+  test('preserves half-voxel rounding order when resampling a sheared mask', () => {
+    const target = {
+      img: Int16Array.from({ length: 10 }, (_, i) => i + 1),
+      dimsRAS: [3, 2, 5, 1],
+      pixDimsRAS: [1, 1, 1, 1],
+      img2RASstep: [1, 2, 10],
+      img2RASstart: [0, 0, 0],
+      matRAS: [
+        1,
+        -Math.cos(Math.PI / 2),
+        0,
+        2.5,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+      ],
+      hdr: { scl_slope: 1, scl_inter: 0 },
+    }
+    const maskImg = new Uint8Array(25)
+    maskImg[4 * 5 + 4] = 1
+    const maskVol = {
+      img: maskImg,
+      dimsRAS: [3, 5, 5, 1],
+      pixDimsRAS: [1, 1, 1, 1],
+      img2RASstep: [1, 5, 25],
+      img2RASstart: [0, 0, 0],
+      matRAS: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      hdr: { scl_slope: 1, scl_inter: 0 },
+    }
+    const stats = descriptives([target as never, maskVol as never], {
+      masks: [1],
+    })
+    expect(stats?.nVox).toBe(1)
+    expect(stats?.mean).toBe(10)
   })
 })
 

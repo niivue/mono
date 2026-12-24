@@ -10,6 +10,9 @@
     <style>
       /* Laid out like the 3D Cell Viewer on imsc.allencell.org: stages and
          structures down the left, a toolbar over one large render. */
+      :root {
+        color-scheme: dark; /* the shared status bar follows the dark page */
+      }
       body {
         height: 100vh;
         background: #1d1d1d;
@@ -224,9 +227,7 @@
         border-color: #aaa;
         color: #fff;
       }
-      #status,
-      #note,
-      #location {
+      #note {
         font-size: 0.8rem;
         color: #aaa;
         min-height: 1em;
@@ -350,8 +351,7 @@
           <canvas id="gl1"></canvas>
         </main>
         <div id="note">&nbsp;</div>
-        <div id="status">&nbsp;</div>
-        <div id="location">&nbsp;</div>
+        <footer id="status">&nbsp;</footer>
       </div>
     </div>
     <script type="module" src="./allen.imsc.js"></script>

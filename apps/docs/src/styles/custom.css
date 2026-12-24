@@ -149,6 +149,16 @@
   border-top: 1px solid var(--nv-viewer-line);
 }
 
+/* An accent link without the underline until hover (home page and hero). */
+.text-link {
+  color: var(--sl-color-text-accent);
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}
+
 /* Phones: Starlight keeps desktop-like sizes and spacing below 50em (35px
    titles, 1.75 line height, 24px panel padding), so a small screen shows
    little text per view. Tighten them; unlayered rules beat Starlight's

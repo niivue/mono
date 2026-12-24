@@ -9,8 +9,8 @@ import { test } from './sharedPage'
 // channels and each sample type, after a W/L change, a blend change and a
 // hidden channel, with and without the raw-layer pool, MONOCHROME1, full-range
 // 16-bit windows, exact rounding ties (127.5 rounds up, as Math.round) and NaN
-// float samples (level 0). A 21 x 11 slide of 16 x 8 tiles has ragged 5 x 3
-// edge tiles (rows not 4-byte aligned).
+// float samples (the background where every channel is missing). A 21 x 11 slide
+// of 16 x 8 tiles has ragged 5 x 3 edge tiles (rows not 4-byte aligned).
 //
 // WebGPU is skipped when the runner has no adapter.
 
@@ -51,12 +51,12 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       page,
     }) => {
       const result = await page.evaluate(`(async () => {
+        const h = window.__e2eHelpers
         if ('${backend}' === 'webgpu') {
-          if (!navigator.gpu) return { skip: 'no navigator.gpu' }
-          const adapter = await navigator.gpu.requestAdapter().catch(() => null)
-          if (!adapter) return { skip: 'no WebGPU adapter' }
+          const skip = await h.requireWebGPU()
+          if (skip) return { skip }
         }
-        const { NVSlide, SlideRenderer, SlideRendererGPU } = await import('/src/index.ts')
+        const { NVSlide } = await import('/src/index.ts')
         const { fusePlan, fuseSamples } = await import('/src/slide/slideFuse.ts')
         const K = ${K}, type = '${type}', W = 21, H = 11, TW = 16, TH = 8
         const options = ${pool === undefined ? '{}' : `{ maxRawPoolBytes: ${pool} }`}
@@ -71,7 +71,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
           const v = span[0] + rand() * (span[1] - span[0])
           return type === 'f32' ? v : Math.round(v)
         }
-        // NaN, common float32 background, is level 0 as in fuseSamples.
+        // A quarter missing per channel, so some pixels are missing in all.
         const sample = () => (type === 'f32' && rand() < 0.25 ? NaN : value())
         const colormaps = ['gray', 'red', 'green', 'blue', 'warm', 'cool']
         // Channel 0 keeps the stored range (NaN bounds); the others get windows.
@@ -113,32 +113,18 @@ for (const backend of ['webgl2', 'webgpu'] as const)
             return { samples, width: tile.width, height: tile.height, bitsStored: bits, planes: channels.length }
           },
         })
-        const canvas = document.createElement('canvas')
-        canvas.width = W
-        canvas.height = H
-        canvas.style.width = W + 'px'
-        canvas.style.height = H + 'px'
-        document.body.appendChild(canvas)
+        slide.backgroundColor = [0.2, 0.4, 0.8, 1]
+        const canvas = h.makeCanvas(W, H)
         const screen = { widthCss: W, heightCss: H, devicePixelRatio: 1 }
         slide.setViewport({ centerX: W / 2, centerY: H / 2, scale: 1 })
-        let renderer, draw
-        if ('${backend}' === 'webgpu') {
-          renderer = await SlideRendererGPU.create(canvas, options)
-          if (!renderer) return { skip: 'SlideRendererGPU unavailable' }
-          draw = () => renderer.render([slide], screen)
-        } else {
-          const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
-          renderer = new SlideRenderer(options)
-          renderer.init(gl)
-          draw = () => renderer.render([slide], screen)
-        }
+        const created = await h.createSlideRenderer('${backend}', canvas, options)
+        if (!created) return { skip: 'SlideRendererGPU unavailable' }
+        const { renderer } = created
+        const draw = () => renderer.render([slide], screen)
         // One screen pixel per texel centre.
         renderer.isNearestInterpolation = true
         const keys = tiles.map((t) => slide.tileKey(slide.manifest.levels[0], t))
-        for (let i = 0; i < 100 && keys.some((k) => !slide.cachedTile(k)); i++) {
-          slide.requestVisibleTiles(screen)
-          await new Promise((res) => setTimeout(res, 20))
-        }
+        await h.waitUntil(() => keys.every((k) => slide.cachedTile(k)), () => slide.requestVisibleTiles(screen))
         const device = renderer._device
         // The CPU reference of every pixel under the current channels.
         const expected = () => {
@@ -148,6 +134,8 @@ for (const backend of ['webgl2', 'webgpu'] as const)
             const s = entry.samples
             const plan = fusePlan(slide.channels, slide.channelBlend, entry)
             const rgba = fuseSamples(s.samples, s.width * s.height, plan)
+            for (let i = 0; i < rgba.length; i += 4)
+              if (!rgba[i + 3]) rgba.set([51, 102, 204, 255], i)
             for (let y = 0; y < s.height; y++)
               out.set(rgba.subarray(y * s.width * 4, (y + 1) * s.width * 4), ((t.y * TH + y) * W + t.x * TW) * 4)
           }
@@ -157,12 +145,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         const compare = async (name) => {
           device?.pushErrorScope('validation')
           draw()
-          const c = document.createElement('canvas')
-          c.width = W
-          c.height = H
-          const ctx = c.getContext('2d')
-          ctx.drawImage(canvas, 0, 0)
-          const got = ctx.getImageData(0, 0, W, H).data
+          const got = h.readPixels(canvas, W, H)
           const error = await device?.popErrorScope()
           const want = expected()
           let worst = 0, bad = 0, first = null
@@ -217,3 +200,61 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       else expect(r.poolBytes).toBeGreaterThan(0)
     })
   }
+
+// Filtered beside a hole, a tile keeps its colour: a white tile with a missing
+// pixel over a white background is white throughout, with no dark fringe.
+for (const backend of ['webgl2', 'webgpu'] as const)
+  test(`no fringe around a missing pixel, labelled or not (${backend})`, async ({
+    page,
+  }) => {
+    const result = await page.evaluate(`(async () => {
+      const h = window.__e2eHelpers
+      if ('${backend}' === 'webgpu') {
+        const skip = await h.requireWebGPU()
+        if (skip) return { skip }
+      }
+      const { NVSlide } = await import('/src/index.ts')
+      const T = 8, W = 64
+      // White, then a label on the lower half and just above the hole.
+      const samples = new Float32Array(2 * T * T).fill(1, 0, T * T)
+      samples[3 * T + 3] = NaN
+      samples.fill(1, T * T + 4 * T)
+      samples[T * T + 2 * T + 3] = 1
+      const slide = NVSlide.fromSource({
+        manifest: { id: 'hole', name: 'hole', width: T, height: T, dtype: 'f32', channels: 'planar',
+          channelInfo: [{ name: 'c', colormap: 'gray', window: { calMin: 0, calMax: 1 }, active: true },
+            { name: 'l', kind: 'label', active: true }],
+          levels: [{ index: 0, width: T, height: T, downsample: 1, tileWidth: T, tileHeight: T,
+            columns: 1, rows: 1, bitsStored: 32, tiles: [{ x: 0, y: 0, width: T, height: T }] }] },
+        bind() {},
+        fetchTileBytes: async () => { throw new Error('samples only') },
+        fetchTileSamples: async () => ({ samples, width: T, height: T, bitsStored: 32, planes: 2 }),
+      })
+      slide.setViewport({ centerX: T / 2, centerY: T / 2, scale: W / T })
+      const canvas = h.makeCanvas(W, W)
+      const screen = { widthCss: W, heightCss: W, devicePixelRatio: 1 }
+      const created = await h.createSlideRenderer('${backend}', canvas, {})
+      if (!created) return { skip: 'SlideRendererGPU unavailable' }
+      const { renderer } = created
+      const key = slide.tileKey(slide.manifest.levels[0], slide.manifest.levels[0].tiles[0])
+      await h.waitUntil(() => slide.cachedTile(key), () => slide.requestVisibleTiles(screen))
+      const darkest = (background) => {
+        slide.backgroundColor = background
+        renderer.render([slide], screen)
+        const px = h.readPixels(canvas, W, W)
+        let min = 255
+        for (let i = 0; i < px.length; i += 4) min = Math.min(min, px[i])
+        return min
+      }
+      const white = darkest([1, 1, 1, 1]), black = darkest([0, 0, 0, 1])
+      renderer.destroy()
+      canvas.remove()
+      slide.dispose()
+      return { white, black }
+    })()`)
+    const r = result as { skip?: string; white: number; black: number }
+    test.skip(Boolean(r.skip), r.skip)
+    expect(r.white).toBeGreaterThanOrEqual(254)
+    // The hole shows: 1/16 texel off its centre per axis, 1 - (15/16)^2 is tile.
+    expect(Math.abs(r.black - 31)).toBeLessThanOrEqual(1)
+  })

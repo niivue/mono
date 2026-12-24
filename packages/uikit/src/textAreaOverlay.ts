@@ -159,10 +159,6 @@ export class UIKitTextAreaOverlay extends UIKitFieldOverlay<
     this.update(id, patch)
   }
 
-  setEnabled(id: string, enabled: boolean): void {
-    this.updateTextArea(id, { enabled })
-  }
-
   /** Index of the first row an area shows. */
   getFirstRow(id: string): number | undefined {
     return this.entries.get(id)?.firstRow

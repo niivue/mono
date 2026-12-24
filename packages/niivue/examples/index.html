@@ -144,24 +144,20 @@
           <li><a href="./vox.4d.html" target="_blank" rel="noopener noreferrer">4D timeseries</a></li>
           <li><a href="./vox.thumbnail.html" target="_blank" rel="noopener noreferrer">Thumbnail</a></li>
           <li><a href="./vox.gestures.html" target="_blank" rel="noopener noreferrer">Gestures</a></li>
-          <li><a href="./vox.modulate.html" target="_blank" rel="noopener noreferrer">Modulate DTI V1 (FSL)</a></li>
-          <li><a href="./vox.modulate.afni.html" target="_blank" rel="noopener noreferrer">Modulate DTI V1 (AFNI)</a></li>
+          <li><a href="./vox.modulate.html" target="_blank" rel="noopener noreferrer">Modulate DTI V1 (FSL or AFNI)</a></li>
           <li><a href="./vox.modulate.scalar.html" target="_blank" rel="noopener noreferrer">Modulate scalar overlay by mask</a></li>
           <li><a href="./vox.mask.html" target="_blank" rel="noopener noreferrer">Background as overlay mask</a></li>
           <li><a href="./vox.window.html" target="_blank" rel="noopener noreferrer">Intensity window (min/max sliders)</a></li>
           <li><a href="./vox.interp.html" target="_blank" rel="noopener noreferrer">Interpolation A/B (linear vs cubic B-spline)</a></li>
           <li><a href="./vox.blobgrad.html" target="_blank" rel="noopener noreferrer">Layer gradient A/B (linked instances, draggable seam)</a></li>
           <li><a href="./vox.gradopacity.html" target="_blank" rel="noopener noreferrer">Gradient opacity and silhouette</a></li>
-          <li><a href="./vox.gradopacity.explode.html" target="_blank" rel="noopener noreferrer">Gradient opacity and silhouette on exploded blocks</a></li>
           <li><a href="./vox.draw.html" target="_blank" rel="noopener noreferrer">Drawing</a></li>
           <li><a href="./vox.draw.explode.html" target="_blank" rel="noopener noreferrer">Drawing on exploded blocks (2D + 3D)</a></li>
           <li><a href="./vox.block.pick.html" target="_blank" rel="noopener noreferrer">Pick an exploded block (side-by-side, anatomical coords)</a></li>
           <li><a href="../demo-ext-tile/vox.block.pick.zarr.html" target="_blank" rel="noopener noreferrer">Pick an exploded block from a streamed OME-Zarr (multi-LOD re-stream)</a></li>
-          <li><a href="./vox.tiled.html" target="_blank" rel="noopener noreferrer">Tiled (oversized) volumes</a></li>
           <li><a href="./annotations.html" target="_blank" rel="noopener noreferrer">Vector Annotations</a></li>
           <li><a href="./vox.reorder.html" target="_blank" rel="noopener noreferrer">Volume Reorder</a></li>
           <li><a href="./vox.events.html" target="_blank" rel="noopener noreferrer">Events (EventTarget)</a></li>
-          <li><a href="./vox.torso.html" target="_blank" rel="noopener noreferrer">Torso</a></li>
           <li><a href="./allen.ccf.html" target="_blank" rel="noopener noreferrer">Allen mouse CCFv3 atlas (template + annotation, ontology labels)</a></li>
           <li><a href="./allen.imsc.html" target="_blank" rel="noopener noreferrer">Allen Integrated Mitotic Stem Cell gallery (3D stages + 75 cells, clip box)</a></li>
           <li><a href="./ome.tiff.html" target="_blank" rel="noopener noreferrer">OME-TIFF / ImageJ / plain TIFF stacks</a></li>
@@ -172,9 +168,9 @@
         <section class="card">
         <h1>Streaming</h1>
         <ul>
-          <li><a href="./slides.html" target="_blank" rel="noopener noreferrer">Whole-slide tiles (NVSlide, HTTP range)</a></li>
           <li><a href="./slide3d.html" target="_blank" rel="noopener noreferrer">Slide in 3D (NVSlide registered in MNI152)</a></li>
-          <li><a href="../demo-ext-tile/range.html" target="_blank" rel="noopener noreferrer">Chunk streaming (HTTP range + OME-Zarr)</a></li>
+          <li><a href="../demo-ext-tile/range.html" target="_blank" rel="noopener noreferrer">Tiled volumes (HTTP range + OME-Zarr)</a></li>
+          <li><a href="../demo-ext-tile/index.html" target="_blank" rel="noopener noreferrer">Whole-slide tiles (NVSlide tools, HTTP range)</a></li>
           <li><a href="../dandi-demo/index.html" target="_blank" rel="noopener noreferrer">DANDI Archive (one OME-Zarr, volume + deep zoom)</a></li>
         </ul>
         </section>
@@ -207,10 +203,9 @@
         <section class="card">
         <h1>Tract Scenes</h1>
         <ul>
-          <li><a href="./tract.html" target="_blank" rel="noopener noreferrer">Minimal</a></li>
+          <li><a href="./tract.html" target="_blank" rel="noopener noreferrer">Formats (TRK, TCK, TRX, DSI-Studio)</a></li>
           <li><a href="./tract.groups.html" target="_blank" rel="noopener noreferrer">Tract groups</a></li>
           <li><a href="./tract.tsf.html" target="_blank" rel="noopener noreferrer">MRtrix statistics</a></li>
-          <li><a href="./tract.dsi.html" target="_blank" rel="noopener noreferrer">DSI-Studio TinyTrack</a></li>
           <li><a href="./tract.oblique.html" target="_blank" rel="noopener noreferrer">Slab on oblique volume</a></li>
           <li><a href="./tract.trk.html" target="_blank" rel="noopener noreferrer">TrackVis with brain mesh</a></li>
           <li><a href="./cinematic.html?sample=mr-mni152-tract" target="_blank" rel="noopener noreferrer">Cinematic streamlines</a></li>
@@ -222,8 +217,7 @@
         <ul>
           <li><a href="./svs.html" target="_blank" rel="noopener noreferrer">Spectroscopy (SVS)</a></li>
           <li><a href="./mrsi.html" target="_blank" rel="noopener noreferrer">Spectroscopic imaging (MRSI)</a></li>
-          <li><a href="./physio.html" target="_blank" rel="noopener noreferrer">Physiology (cardiac/respiratory)</a></li>
-          <li><a href="./physio.bold.html" target="_blank" rel="noopener noreferrer">fMRI + physiology</a></li>
+          <li><a href="./physio.bold.html" target="_blank" rel="noopener noreferrer">Physiology (cardiac/respiratory, + fMRI)</a></li>
         </ul>
         </section>
 
@@ -256,7 +250,6 @@
         <section class="card">
         <h1>Performance</h1>
         <ul>
-          <li><a href="./perf.min.html" target="_blank" rel="noopener noreferrer">Minimal perf marks (CPU vs submit split)</a></li>
           <li><a href="./perf.interaction.html" target="_blank" rel="noopener noreferrer">Interaction perf metrics (live <code>perfFrame</code> events)</a></li>
           <li><a href="./benchmark.html" target="_blank" rel="noopener noreferrer">Benchmark suite</a></li>
         </ul>

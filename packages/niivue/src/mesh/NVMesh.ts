@@ -1,5 +1,6 @@
 import { vec3 } from 'gl-matrix'
 import { maybeDecompress } from '@/codecs/NVGz'
+import { fetchedHref } from '@/documentLinkData'
 import { log } from '@/logger'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -29,10 +30,12 @@ import {
   defaultTractOptions,
   getTractReader,
   isTractExtension,
+  recolorTract as recolorTractData,
   tessellate,
   tractExtensions,
 } from './tracts'
 import { loadTractScalars } from './tracts/scalars'
+import { packColor, packRGBA8 } from './vertexFormat'
 import * as meshWriters from './writers'
 import { writeMesh } from './writers'
 
@@ -110,6 +113,14 @@ export function createMesh(
 }
 
 export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
+  // Resolved before the fetch starts, so a route change mid-load cannot move it.
+  const href = typeof mesh.url === 'string' ? fetchedHref(mesh.url) : undefined
+  const loaded = await loadMeshData(mesh)
+  loaded._fetchedUrl = href
+  return loaded
+}
+
+async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   const ext = NVLoader.getFileExt(mesh.url)
 
   // Dispatch to tract loading
@@ -178,20 +189,16 @@ export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   if (meshData.colors) {
     // Pack per-vertex colors from mesh file
     for (let i = 0; i < numVerts; i++) {
-      const r = Math.round(meshData.colors[i * 3] * 255)
-      const g = Math.round(meshData.colors[i * 3 + 1] * 255)
-      const b = Math.round(meshData.colors[i * 3 + 2] * 255)
-      packedColors[i] = (a << 24) | (b << 16) | (g << 8) | r
+      packedColors[i] = packRGBA8(
+        Math.round(meshData.colors[i * 3] * 255),
+        Math.round(meshData.colors[i * 3 + 1] * 255),
+        Math.round(meshData.colors[i * 3 + 2] * 255),
+        a,
+      )
     }
     perVertexColors = packedColors.slice()
   } else {
-    // Fill with uniform color from options
-    const packed =
-      (a << 24) |
-      (Math.round(color[2] * 255) << 16) |
-      (Math.round(color[1] * 255) << 8) |
-      Math.round(color[0] * 255)
-    packedColors.fill(packed)
+    packedColors.fill(packColor(color))
   }
 
   // Build layers from reader scalars and/or user-provided layer options
@@ -385,13 +392,14 @@ export function meshExtents(positions: Float32Array): {
   return { extentsMin, extentsMax }
 }
 
-/**
- * Re-tessellate a tract mesh with updated options.
- * Mutates the mesh's derived GPU-ready arrays in place.
- */
-export function retessellateTract(mesh: NVMeshType): void {
-  if (mesh.kind !== 'tract' || !mesh.trx || !mesh.tractOptions) return
-  const result = tessellate(mesh.trx, mesh.tractOptions)
+function applyMeshGeometry(
+  mesh: NVMeshType,
+  result: {
+    positions: Float32Array
+    indices: Uint32Array
+    colors: Uint32Array
+  },
+): void {
   mesh.positions = result.positions
   mesh.indices = result.indices
   mesh.colors = result.colors
@@ -401,17 +409,35 @@ export function retessellateTract(mesh: NVMeshType): void {
 }
 
 /**
+ * Re-tessellate a tract mesh with updated options.
+ * Mutates the mesh's derived GPU-ready arrays in place.
+ */
+export function retessellateTract(mesh: NVMeshType): void {
+  if (mesh.kind !== 'tract' || !mesh.trx || !mesh.tractOptions) return
+  applyMeshGeometry(mesh, tessellate(mesh.trx, mesh.tractOptions))
+}
+
+/**
+ * Recompute only vertex colors for a tract mesh without re-tessellating
+ * cylinder geometry. Falls back to full retessellation if vertex counts differ.
+ */
+export function recolorTract(mesh: NVMeshType): void {
+  if (mesh.kind !== 'tract' || !mesh.trx || !mesh.tractOptions) return
+  if (
+    mesh.colors &&
+    recolorTractData(mesh.trx, mesh.tractOptions, mesh.colors)
+  ) {
+    return
+  }
+  applyMeshGeometry(mesh, tessellate(mesh.trx, mesh.tractOptions))
+}
+
+/**
  * Re-extrude a connectome mesh with updated options.
  * Mutates the mesh's derived GPU-ready arrays in place.
  */
 export function reextrudeConnectome(mesh: NVMeshType): void {
   if (mesh.kind !== 'connectome' || !mesh.jcon || !mesh.connectomeOptions)
     return
-  const result = extrude(mesh.jcon, mesh.connectomeOptions)
-  mesh.positions = result.positions
-  mesh.indices = result.indices
-  mesh.colors = result.colors
-  const { extentsMin, extentsMax } = meshExtents(result.positions)
-  mesh.extentsMin = extentsMin
-  mesh.extentsMax = extentsMax
+  applyMeshGeometry(mesh, extrude(mesh.jcon, mesh.connectomeOptions))
 }

@@ -9,7 +9,7 @@
  * JPEG tiles, two holes) and reads the canvas: each tile shows its colour and each
  * hole shows the background, with no placeholder and no request for it.
  * Then opens a missing manifest by Custom URL and checks that the failure keeps
- * the Slide and Series menus and that the Series menu still opens a slide.
+ * the Source and Series menus and that the Series menu still opens a slide.
  * The minimap must draw top right, and a click on it must move the view.
  * Last, dropped loose files and a (fake-entry) folder must open as Custom files.
  */
@@ -58,6 +58,12 @@ try {
   })
   // No ?url= default slide: the page starts empty.
   await page.goto(`http://127.0.0.1:${port}/index.html?url=`)
+  // A checkbox of the View menu, which covers the canvas while open.
+  const setView = async (id, on) => {
+    await page.click('#viewMenu summary')
+    await page.setChecked(id, on)
+    await page.click('#viewMenu summary')
+  }
   await page.setInputFiles(
     '#files',
     readdirSync(FIXTURES).map((f) => join(FIXTURES, f)),
@@ -95,7 +101,7 @@ try {
       document.getElementById('hud').textContent,
     ),
   )
-  await page.uncheck('#hudToggle') // the HUD covers the top-left cell
+  await setView('#hudToggle', false) // the HUD covers the top-left cell
   const canvasShot = async () => {
     await page.waitForTimeout(300)
     return (await page.locator('#canvas').screenshot()).toString('base64')
@@ -134,7 +140,6 @@ try {
       },
       [a, b],
     )
-  const minimap = page.getByLabel('Minimap')
   // The channel panel (shown for an RGB slide too) sits over the canvas:
   // hidden for these screenshots, which look at the slide and the minimap.
   await page.evaluate(() => {
@@ -142,7 +147,7 @@ try {
   })
   const withMinimap = await canvasShot()
   // The minimap would widen the non-black box below.
-  await minimap.uncheck()
+  await setView('#minimap', false)
   // Sample each cell centre of the fitted 40 x 30 slide from a screenshot.
   const shot = await canvasShot()
   const map = await boxOf(withMinimap, shot)
@@ -155,8 +160,8 @@ try {
     const c = new OffscreenCanvas(img.width, img.height)
     const ctx = c.getContext('2d')
     ctx.drawImage(img, 0, 0)
-    // The slide is the non-black box: outside it the canvas is cleared to black,
-    // inside it the slide background (and the holes) are not.
+    // The slide is the box around the coloured tiles, which reach its corners or
+    // edges; the holes and the canvas around it are black.
     const px = ctx.getImageData(0, 0, img.width, img.height).data
     let [left, top, right, bottom] = [img.width, img.height, -1, -1]
     for (let y = 0; y < img.height; y++)
@@ -190,7 +195,7 @@ try {
     green = [30, 160, 40],
     blue = [40, 60, 220],
     yellow = [230, 200, 30]
-  const bg = [7, 16, 13] // SlideRenderer's default background: a hole shows it
+  const bg = [0, 0, 0] // View > Background: a hole shows it
   // DICOM row 0 at the top of the screen (displayYAxis 'down'), as OpenSlide shows it.
   const expected = [red, bg, green, bg, blue, yellow]
   cells.forEach((c, i) => {
@@ -201,7 +206,7 @@ try {
   // fitted 40 x 30 slide is past native resolution, so it cannot zoom in and
   // the pan clamp leaves it a small move: assert only that it moved.
   const fitted = await boxOf(shot)
-  await minimap.check()
+  await setView('#minimap', true)
   await page.waitForTimeout(300)
   await page.locator('#canvas').click({
     position: {
@@ -209,7 +214,7 @@ try {
       y: map.top + (map.bottom - map.top) * 0.15,
     },
   })
-  await minimap.uncheck()
+  await setView('#minimap', false)
   const moved = await boxOf(await canvasShot())
   if (moved.left === fitted.left && moved.top === fitted.top)
     fail(
@@ -224,7 +229,7 @@ try {
     /HTTP 404/.test(document.getElementById('status').textContent),
   )
   if ((await page.inputValue('#source')) !== 'local')
-    fail('failed open did not restore the Slide menu')
+    fail('failed open did not restore the Source menu')
   if (!(await page.locator('#series').isVisible()))
     fail('failed open hid the Series menu')
   const paths = await page
@@ -243,7 +248,7 @@ try {
       (await readFile(join(FIXTURES, name))).toString('base64'),
     ]),
   )
-  await page.check('#hudToggle')
+  await setView('#hudToggle', true)
   const highlighted = await page.evaluate((dropped) => {
     const dt = new DataTransfer()
     for (const [name, b64] of dropped)

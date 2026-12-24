@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import type { ClipboardBridge } from './host'
 import { UIKitNumberInputOverlay } from './numberInputOverlay'
-import type { UIKitFont, UIKitFontMetrics } from './text/font'
+import { fakeClipboard, key, testMetrics, type } from './testHelpers'
+import type { UIKitFont } from './text/font'
 
 // Editing and input handling never touch the GPU, so the overlay is exercised
 // headlessly with a stub font where every glyph is half an em wide.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([...'Hi0123456789.-e'].map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics('Hi0123456789.-e')
 const FONT: UIKitFont = { metrics: METRICS, image: {} as ImageBitmap }
 
 function make(clipboard?: ClipboardBridge) {
@@ -42,28 +33,8 @@ function make(clipboard?: ClipboardBridge) {
   return { overlay, inputs, changes, redraws: () => redraws }
 }
 
-function key(k: string, shiftKey = false) {
-  return { key: k, shiftKey, ctrlKey: false, altKey: false, metaKey: false }
-}
-
 function cmd(k: string) {
   return { ...key(k), metaKey: true }
-}
-
-/** A clipboard that remembers what was written and hands back `held` on read. */
-function fakeClipboard(held = '') {
-  const written: string[] = []
-  const clipboard: ClipboardBridge = {
-    write: (text) => {
-      written.push(text)
-    },
-    read: () => Promise.resolve(held),
-  }
-  return { clipboard, written }
-}
-
-function type(overlay: UIKitNumberInputOverlay, chars: string): void {
-  for (const ch of chars) overlay.keyDown(key(ch))
 }
 
 describe('UIKitNumberInputOverlay', () => {
@@ -173,7 +144,7 @@ describe('UIKitNumberInputOverlay', () => {
     expect(overlay.keyDown(key('ArrowUp'))).toBe(true)
     expect(overlay.getValue('n')).toBe(6)
     expect(overlay.getText('n')).toBe('6')
-    overlay.keyDown(key('ArrowUp', true))
+    overlay.keyDown(key('ArrowUp', { shiftKey: true }))
     expect(overlay.getValue('n')).toBe(10)
     overlay.keyDown(key('PageDown'))
     expect(overlay.getValue('n')).toBe(0)

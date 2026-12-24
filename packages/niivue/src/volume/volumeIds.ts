@@ -18,8 +18,8 @@ function requestedVolumeId(vol: Pick<NVImage, 'id' | 'name'>): string {
  */
 export function uniqueVolumeId(
   base: string,
-  volumes: readonly NVImage[],
-  self?: NVImage,
+  volumes: readonly { id?: string }[],
+  self?: { id?: string },
 ): string {
   const taken = new Set<string>()
   for (const v of volumes) {
@@ -38,9 +38,9 @@ export function uniqueVolumeId(
  */
 export function assignUniqueVolumeIds(
   added: readonly NVImage[],
-  existing: readonly NVImage[] = [],
+  existing: readonly { id?: string }[] = [],
 ): void {
-  const seen: NVImage[] = [...existing]
+  const seen: { id?: string }[] = [...existing]
   for (const vol of added) {
     vol.id = uniqueVolumeId(requestedVolumeId(vol), seen, vol)
     seen.push(vol)

@@ -1,5 +1,6 @@
 import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
+import type { NVImage } from '@/NVTypes'
 
 /** Per-frame volume renderer settings both backends read from the model. */
 export type VolumeFrameState = {
@@ -16,6 +17,8 @@ export type VolumeFrameState = {
   gamma: number
   lodBrightnessCompensation: number
   lodOpacityCompensation: number
+  opacityCorrection: number
+  syncFloorOwner(base: NVImage | undefined): void
 }
 
 /** Per-frame slice renderer settings shared with the 3D render. */
@@ -38,10 +41,11 @@ export function syncVolumeFrameState(
   // (entry creation, request, pump) so chunk uploaders can skip the gradient
   // pass when unlit. Matches the gradientAmount passed to the volume draw.
   vr.gradientAmount = md.volume.illumination
+  vr.syncFloorOwner(md.volumes[0])
   // Composite (OVER) vs maximum-intensity projection vs orthogonal slices, for
   // every volume pass this frame (base, overlay, PAQD, drawing, and the
   // independent hi-res overlay cube). CINEMATIC tiles skip the classic
-  // march; where it falls back (chunked volume) it draws COMPOSITE.
+  // march; where it falls back (streamed bricks) it draws COMPOSITE.
   const isCinematicMode =
     md.volume.renderMode === NVConstants.VOLUME_RENDER_MODE.CINEMATIC
   vr.renderMode = isCinematicMode
@@ -79,6 +83,7 @@ export function syncVolumeFrameState(
   // one sample per tile with no accumulation, so there is no aggregated alpha
   // to correct there.
   vr.lodOpacityCompensation = md.volume.lodOpacityCompensation
+  vr.opacityCorrection = md.volume.opacityCorrection
   // 2D slice tiles read the same two exponents so a slice and the 3D render
   // panel agree on brightness.
   sr.gamma = md.scene.gamma

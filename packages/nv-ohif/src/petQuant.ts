@@ -25,6 +25,7 @@ import type {
 } from './ohif-types'
 import { drawingOwned, holdOverlayPlanes } from './overlayPlanes'
 import {
+  allSegmentStats,
   boxAround,
   boxMax,
   type CtRange,
@@ -36,7 +37,6 @@ import {
   type Sampled,
   type SegmentStats,
   sampled,
-  segmentStats,
   slabCorners,
   spacing,
   thresholdBox,
@@ -566,12 +566,10 @@ export function tmtvStats(services: Services) {
   const m = pet && masks.get(pet.uid)
   const pt = pet && cornerstoneSampled(pet.vol, pet.ds)
   if (!pet || !m || !pt) return undefined
-  const present = new Set(m.label)
+  const byVal = allSegmentStats(m.label, pt)
   const segments: NamedStats[] = []
-  for (let v = 1; v < 256; v++) {
-    const s = present.has(v) ? segmentStats(m.label, pt, v) : undefined
-    if (s)
-      segments.push({ ...s, value: v, label: m.names[v] ?? `Segment ${v}` })
+  for (const [v, s] of byVal) {
+    segments.push({ ...s, value: v, label: m.names[v] ?? `Segment ${v}` })
   }
   // cornerstone's computeMetabolicStats merges segment 1 of every segmentation
   // (here: every segment): TMTV in mL, TLG = mL x mean.

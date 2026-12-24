@@ -125,7 +125,7 @@ affect whether annotations *render* — they always do."""
     """See {@link AnnotationConfig.mergedGroups}."""
     annotation_press_mode = traitlets.Enum(["auto", "add", "edit"], None, allow_none=True).tag(sync=True)
     """See {@link AnnotationConfig.pressMode}."""
-    annotation_tool = traitlets.Enum(["freehand", "ellipse", "rectangle", "line", "arrow", "measureEllipse", "measureRect", "measureLine", "circle", "measureCircle", "spline", "measureSpline", "livewire", "measureLivewire", "bidirectional", "measureBidirectional", "measurePoint", "measureAngle", "measureCobbAngle", "text"], None, allow_none=True).tag(sync=True)
+    annotation_tool = traitlets.Enum(["freehand", "ellipse", "rectangle", "line", "arrow", "measureEllipse", "measureRect", "measureLine", "circle", "measureCircle", "spline", "measureSpline", "bezier", "livewire", "measureLivewire", "bidirectional", "measureBidirectional", "measurePoint", "measureAngle", "measureCobbAngle", "text"], None, allow_none=True).tag(sync=True)
     azimuth = traitlets.Float(None, allow_none=True).tag(sync=True)
     background_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     clip_plane_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
@@ -157,7 +157,6 @@ never reads it, and loading a document without it clears it."""
     draw_click_to_segment_is_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_click_to_segment_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_colormap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
-    draw_is_click_to_segment = traitlets.Bool(None, allow_none=True).tag(sync=True)
     draw_is_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Enable the raster drawing tools (pen/eraser/fill/magic wand). Mutually
 exclusive with {@link annotationIsEnabled} in practice: with both on, raster
@@ -175,13 +174,15 @@ a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm)."""
     draw_rim_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
     draw_rim_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0."""
+    draw_tool = traitlets.Enum(["pen", "wand", "bucket"], None, allow_none=True).tag(sync=True)
+    """What a draw click does: see {@link DrawTool}."""
     elevation = traitlets.Float(None, allow_none=True).tag(sync=True)
     font_color = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, allow_none=True).tag(sync=True)
     font_min_size = traitlets.Float(None, allow_none=True).tag(sync=True)
     font_scale = traitlets.Float(None, allow_none=True).tag(sync=True)
     force_device_pixel_ratio = traitlets.Float(None, allow_none=True).tag(sync=True)
     gamma = traitlets.Float(None, allow_none=True).tag(sync=True)
-    """Display gamma for the 3D volume render. Applied to each sample's classified
+    """Display gamma for volumes, in slices and in 3D. Applied to the colormapped
 RGB, never to its alpha, so brightening the image does not change how much
 a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
 a strict no-op. Clamped to GAMMA_RANGE."""
@@ -198,6 +199,8 @@ overlapping traces are translucent so intersections are visible."""
     """Graph data-line thickness multiplier (relative to the DPI-scaled default,
 1). <1 thins lines so dense/overlapping traces separate; grid lines unchanged."""
     graph_normalize_values = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    graph_position = traitlets.Enum(["right", "multiplanar"], None, allow_none=True).tag(sync=True)
+    """The 4D or signal graph uses the right edge or replaces the multiplanar render tile."""
     graph_show_volume_timecourse = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Volume+physio association graph: whether the crosshair BOLD/volume
 time-course is shown as a series (default true). Set false to plot only the
@@ -213,6 +216,7 @@ cursor and selection handles are unaffected."""
     is_colorbar_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_cross_lines_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_drag_drop_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste."""
     is_dragging = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """True during an active pointer drag. Mirrored to `model._isDragging` so the
 view can pause expensive per-frame work (e.g. the chunked-volume upload
@@ -225,7 +229,12 @@ show their far side, as with `isRadiological`."""
     is_flipped_2d_vertical = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Mirror 2D slice tiles top-bottom on screen, after `rotation2D`. Drawn as
 the view from behind the slice, so meshes show their far side."""
+    is_frame_hot_key_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Step 4D frames with the left and right arrows while hovering the viewer."""
     is_graph_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    is_keyboard_shortcut_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)
+while hovering the viewer. Off by default so a host can own those keys."""
     is_legend_toggle_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Opt-in: clicking a legend entry's colour box hides or shows that label
 (the volume's or mesh layer's `hiddenLabels`); clicking its name still
@@ -295,6 +304,9 @@ draws only where `isOrientationTextVisible` (or a mosaic `L` tag) allows."""
     pan_2_dxyzmm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=4, maxlen=4, allow_none=True).tag(sync=True)
     placeholder_text = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     primary_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
+    render_drag_mode = traitlets.Enum(["match", "rotate", "pan", "zoom"], None, allow_none=True).tag(sync=True)
+    """Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;
+'rotate', 'pan' or 'zoom' fix it."""
     render_pan = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=2, maxlen=2, allow_none=True).tag(sync=True)
     render_pivot_mm = traitlets.List(trait=traitlets.Float(None, allow_none=True), default_value=None, minlen=3, maxlen=3, allow_none=True).tag(sync=True)
     """World-mm pivot the 3D render orbits/zooms about. Null = volume centre. Set
@@ -351,7 +363,7 @@ radiological axial slices and `S` for neurological ones; a single flip
 swaps them. On a sheared volume, image space (see `sliceAlignment`) skews
 the compass as it does the slice."""
     slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
-    slide_tool = traitlets.Enum(["pen", "eraser", "bucket", "filled", "wand", "vector"], None, allow_none=True).tag(sync=True)
+    slide_tool = traitlets.Enum(["pen", "wand", "bucket", "eraser", "filled", "vector"], None, allow_none=True).tag(sync=True)
     """Active slide drawing tool."""
     slide_wand_tolerance = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Magic-wand color tolerance (Euclidean RGB distance)."""
@@ -376,12 +388,12 @@ See `volumeSilhouette` for the companion rim effect."""
     volume_is_background_masking = traitlets.Bool(None, allow_none=True).tag(sync=True)
     volume_is_channel_stack = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Blend volumes[0] with the overlays as an equal channel instead of drawing
-it as an opaque base; the fused channels land on the canvas background.
+it as an opaque base; slices draw the fused channels on black.
 Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
-fluorescence-style fusion. Stacked channels keep their colormap's alpha
-ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
-channel's opacity sets how dense it looks. Ignored with a single volume,
-while volumes[0] is chunked, and in multi-instance mode. A hidden or
+fluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how
+colormap and opacity weigh in. Ignored with a single volume, while
+volumes[0] is chunked unless every volume is streamed, and in
+multi-instance mode. A hidden or
 opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
 atlas path rather than joining as a channel."""
     volume_is_colormap_alpha_on_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
@@ -451,6 +463,12 @@ tiles (one sample, no accumulation). Call `lodCompensation()` to see whether
 it applies and what each level gets. See
 VolumeRenderConfig.lodOpacityCompensation."""
     volume_matcap = traitlets.Unicode(None, allow_none=True).tag(sync=True)
+    volume_opacity_correction = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Scale of the background volume's step-size opacity correction in the 3D
+render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+high-resolution volume renders dark: rays then pass the dim rim of a surface
+instead of saturating in it. COMPOSITE and CINEMATIC only. See
+VolumeRenderConfig.opacityCorrection."""
     volume_outline_width = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Black outline around 2D overlay voxels above threshold (0 = off). Not
 drawn while an overlay has `isColormapAlphaKept`."""
@@ -619,6 +637,15 @@ and its volumes alive."""
         self.send({"cmd": "addImage", "args": _make_args(path_or_file, options)})
 
     def add_mesh(self, mesh: Any) -> None:
+        """Add a mesh.
+
+        A mesh load, document or destroy called after this, and
+        finished first, drops it.
+
+        Parameters
+        ----------
+        mesh : NVMesh | MeshFromUrlOptions
+        """
         self.send({"cmd": "addMesh", "args": _make_args(mesh)})
 
     def add_mesh_layer(self, mesh_index: Any, layer_opts: Any) -> None:
@@ -660,6 +687,15 @@ and its volumes alive."""
         self.send({"cmd": "addSignal", "args": _make_args(signal)})
 
     def add_volume(self, volume: Any) -> None:
+        """Add a volume.
+
+        A volume load, document or destroy called while this is
+        still loading drops it.
+
+        Parameters
+        ----------
+        volume : NVImage | ImageFromUrlOptions
+        """
         self.send({"cmd": "addVolume", "args": _make_args(volume)})
 
     async def animate_to(self, target: Any, options: Any = _UNSET) -> Any:
@@ -1025,9 +1061,31 @@ and its volumes alive."""
         before each edit; call it yourself before an edit made through the
         extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
         slice interpolation, ...) so that edit is undoable too. Push once per
-        committed edit, not per hover preview. No-op without a drawing.
+        committed edit, not per hover preview. No-op without a drawing. Write
+        the bitmap directly only with a `refreshDrawing()` before the next
+        snapshot: only voxels refreshed or marked dirty are re-encoded.
         """
         self.send({"cmd": "drawAddUndoBitmap", "args": []})
+
+    async def draw_bucket_fill(self, mm: Any, slice_type: Any = _UNSET) -> Any:
+        """Paint bucket at `mm`, as one undo step: fill the connected voxels sharing that voxel's label with `drawPenValue`.
+
+        An empty voxel fills up to any
+        label; a labelled one recolours its region (pen value 0 erases it). An
+        axial, coronal or sagittal `sliceType` keeps the fill in that plane
+        (4-connected); otherwise it grows in 3D (6-connected). Ignores
+        `drawIsFillOverwriting`. Returns the number of voxels filled.
+
+        Parameters
+        ----------
+        mm : ArrayLike<number>
+        slice_type : number | undefined
+
+        Returns
+        -------
+        number
+        """
+        return await self._request("drawBucketFill", _make_args(mm, slice_type))
 
     async def drawing_to_svg(self, slice_type: Any = _UNSET, slice_index: Any = _UNSET) -> Any:
         """Serialize one slice of the voxel drawing to a standalone SVG string (run-length `<rect>`s per label color, sized in voxels).
@@ -1047,6 +1105,11 @@ and its volumes alive."""
         string | null
         """
         return await self._request("drawingToSVG", _make_args(slice_type, slice_index))
+
+    def draw_redo(self) -> None:
+        """Step forward one drawing state (wraps from the newest to the oldest).
+        """
+        self.send({"cmd": "drawRedo", "args": []})
 
     def draw_scene(self, needs_sync: Any = _UNSET) -> None:
         self.send({"cmd": "drawScene", "args": _make_args(needs_sync)})
@@ -1075,6 +1138,11 @@ and its volumes alive."""
         return await self._request("drawShapeFill", _make_args(shape, start_mm, end_mm, slice_type))
 
     def draw_undo(self) -> None:
+        """Step back one drawing state.
+
+        The states form a ring of
+        `maxDrawUndoBitmaps`: undo past the oldest wraps to the newest.
+        """
         self.send({"cmd": "drawUndo", "args": []})
 
     def enforce_backend_availability(self) -> None:
@@ -1321,14 +1389,16 @@ and its volumes alive."""
 
         ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
         swapped for the current volumes. To reload/replace a streamed volume, the
-        caller removes the previous one first. Because the outgoing volume is still
-        the base while this runs, a reload should call
-        {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+        caller removes the previous one, before or after.
 
         Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
         also installed as the base coarse floor (see
-        {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-        resident show coarse detail instead of the scene background.
+        {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+        regions whose bricks are not yet resident show coarse detail instead of
+        the scene background. A floor the caller set stays until the caller clears it.
+
+        A load, document, removal or destroy that drops the volume before init
+        completes resolves this with a disposed handle.
 
         Parameters
         ----------
@@ -1369,9 +1439,14 @@ and its volumes alive."""
         and a streamed volume is skipped with a warning. A slide with a saved
         source and no hosted manifest is skipped when the resolver yields no
         source, and rebuilt from its embedded manifest when there is no resolver.
-        A
-        newer `loadDocument` supersedes this one: its pending source opens are
-        aborted and anything they would add is dropped.
+
+        Embedded and linked volumes and meshes load before the document replaces
+        the scene. A replacing load (document, volume, mesh or image) started
+        before then cancels it and leaves the scene as it was; afterwards a document
+        or volume load cancels only what is still to come (streamed volumes,
+        drawing, slide plane). A cancelled document emits no `documentLoaded`.
+        Volumes, meshes and signals added meanwhile join the document; a slide
+        plane set meanwhile wins over the document's.
         Restored slides are viewer-owned: clearing or replacing the plane, or
         destroying the viewer, disposes them. Reopen the document to reuse them.
 
@@ -1393,7 +1468,8 @@ and its volumes alive."""
         A drawing whose header has no spatial transform (qform and sform codes 0)
         is placed by index, so it must match the background's dims.
         Resolves false on failure, or when a later `loadDrawing`,
-        `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+        `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+        while this one is loading.
 
         Parameters
         ----------
@@ -1435,6 +1511,15 @@ and its volumes alive."""
         self.send({"cmd": "loadMatcap", "args": _make_args(matcap_name)})
 
     def load_meshes(self, meshes: Any) -> None:
+        """Replace the meshes.
+
+        A newer mesh load wins even if this one finishes
+        later; volume and signal loads are independent.
+
+        Parameters
+        ----------
+        meshes : MeshFromUrlOptions | MeshFromUrlOptions[]
+        """
         self.send({"cmd": "loadMeshes", "args": _make_args(meshes)})
 
     def load_signals(self, signals: Any) -> None:
@@ -1461,6 +1546,15 @@ and its volumes alive."""
         return await self._request("loadSlideSampleAt", _make_args(x, y))
 
     def load_volumes(self, volumes: Any) -> None:
+        """Replace the volumes.
+
+        A newer volume load wins even if this one finishes
+        later; mesh and signal loads are independent.
+
+        Parameters
+        ----------
+        volumes : NVImage | ImageFromUrlOptions | (NVImage | ImageFromUrlOptions)[]
+        """
         self.send({"cmd": "loadVolumes", "args": _make_args(volumes)})
 
     async def lod_compensation(self) -> Any:
@@ -1525,6 +1619,19 @@ and its volumes alive."""
         [number, number] | null
         """
         return await self._request("mm2renderNDC", _make_args(mm))
+
+    async def mm2vox(self, mm: Any) -> Any:
+        """World mm as a fractional RAS voxel of the base volume (null without one).
+
+        Parameters
+        ----------
+        mm : [number, number, number]
+
+        Returns
+        -------
+        [number, number, number] | null
+        """
+        return await self._request("mm2vox", _make_args(mm))
 
     async def mm_to_canvas(self, mm: Any) -> Any:
         """Project a world-mm point to canvas pixels on the best-matching 2D slice tile, using the MVP each tile cached on its last draw (so the result reflects the current pan/zoom exactly).
@@ -1615,6 +1722,19 @@ and its volumes alive."""
             Index of the volume to move
         """
         self.send({"cmd": "moveVolumeUp", "args": _make_args(volume_index)})
+
+    async def native_zoom_2d(self, tile_index: Any) -> Any:
+        """The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one native voxel per device pixel, where a zoom box stops; null if none.
+
+        Parameters
+        ----------
+        tile_index : number
+
+        Returns
+        -------
+        number | null
+        """
+        return await self._request("nativeZoom2D", _make_args(tile_index))
 
     async def pick_annotation(self, x: Any, y: Any, opts: Any = _UNSET) -> Any:
         """The annotation drawn under canvas point `x, y` (device px, as clientToCanvas returns): inside its outline, or within `tolerancePx` CSS px of an edge.

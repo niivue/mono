@@ -8,7 +8,12 @@
  * (6/18/26 neighbours), and optional maximum distance from the seed.
  */
 
-import type { DrawingDims, RASIndexMap } from './drawing'
+import {
+  type DrawingDims,
+  imgIndex,
+  type RASIndexMap,
+  rasIndex,
+} from './drawing'
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -105,27 +110,6 @@ export interface MagicWandResult {
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
-
-/** Flat index for RAS voxel (x,y,z). */
-function rasIdx(x: number, y: number, z: number, dims: DrawingDims): number {
-  return x + y * dims.dimX + z * dims.dimX * dims.dimY
-}
-
-/**
- * Flat index for RAS voxel (rx,ry,rz) in header-ordered image data.
- * When no map is provided, assumes header order === RAS order.
- */
-function imgIdx(
-  rx: number,
-  ry: number,
-  rz: number,
-  dims: DrawingDims,
-  rasMap?: RASIndexMap,
-): number {
-  if (!rasMap) return rasIdx(rx, ry, rz, dims)
-  const { img2RASstep: s, img2RASstart: o } = rasMap
-  return o[0] + rx * s[0] + o[1] + ry * s[1] + o[2] + rz * s[2]
-}
 
 /** Face-neighbour offsets (6-connectivity). */
 const FACE: [number, number, number][] = [
@@ -233,7 +217,7 @@ export function magicWand(
   }
 
   // --- Seed intensity & thresholds ---
-  const seedFlatImg = imgIdx(sx, sy, sz, dims, rasMap)
+  const seedFlatImg = imgIndex(sx, sy, sz, dims, rasMap)
   const seedIntensity = Number(imageData[seedFlatImg])
 
   let lo: number
@@ -318,24 +302,36 @@ export function magicWand(
   // --- Constrained axis for 2-D fill ---
   // sliceAxis: 0 = axial → constrain Z; 1 = coronal → constrain Y; 2 = sagittal → constrain X
   let constrainDim = -1 // -1 = no constraint
-  let constrainVal = -1
   if (is2D) {
-    if (sliceAxis === 0) {
-      constrainDim = 2
-      constrainVal = sz
-    } else if (sliceAxis === 1) {
-      constrainDim = 1
-      constrainVal = sy
-    } else if (sliceAxis === 2) {
-      constrainDim = 0
-      constrainVal = sx
-    }
+    if (sliceAxis === 0) constrainDim = 2
+    else if (sliceAxis === 1) constrainDim = 1
+    else if (sliceAxis === 2) constrainDim = 0
   }
 
   // --- BFS flood fill ---
-  // We use a visited array to avoid re-visiting voxels.
-  const visited = new Uint8Array(nVox)
-  const seedFlat = rasIdx(sx, sy, sz, dims)
+  // 1-bit visited bitset over the volume, or over the seed plane for 2-D:
+  // bit index = x*bx + y*by + z*bz, with the constrained axis' stride 0.
+  const dimXY = dimX * dimY
+  const seedFlat = sx + sy * dimX + sz * dimXY
+  let bx = 1
+  let by = dimX
+  let bz = dimXY
+  let nBits = nVox
+  if (constrainDim === 2) {
+    bz = 0
+    nBits = dimXY
+  } else if (constrainDim === 1) {
+    by = 0
+    bz = dimX
+    nBits = dimX * dimZ
+  } else if (constrainDim === 0) {
+    bx = 0
+    by = 1
+    bz = dimY
+    nBits = dimY * dimZ
+  }
+  const visited = new Uint32Array(Math.ceil(nBits / 32))
+  const seedBit = sx * bx + sy * by + sz * bz
 
   // Check seed itself
   if (seedIntensity < lo || seedIntensity > hi) {
@@ -348,45 +344,58 @@ export function magicWand(
     }
   }
 
-  // BFS queue stores flat RAS indices
-  const queue: number[] = [seedFlat]
-  visited[seedFlat] = 1
+  // Filter offsets once for 2D slice constraint instead of branching per neighbor.
+  const activeOffsets =
+    constrainDim >= 0 ? offsets.filter((o) => o[constrainDim] === 0) : offsets
+
+  // BFS by level over flat RAS indices: two frontiers, swapped per level, so
+  // memory tracks the widest level rather than every visited voxel (a cursor
+  // queue keeps them all), with no O(N^2) shift().
+  let frontier: number[] = [seedFlat]
+  let next: number[] = []
+  visited[Math.floor(seedBit / 32)] |= 1 << (seedBit & 31)
   let filledCount = 0
 
-  while (queue.length > 0) {
-    const idx = queue.shift() as number
-    // Decode flat → xyz
-    const iz = Math.floor(idx / (dimX * dimY))
-    const iy = Math.floor((idx - iz * dimX * dimY) / dimX)
-    const ix = idx - iz * dimX * dimY - iy * dimX
+  while (frontier.length > 0) {
+    for (let f = 0; f < frontier.length; f++) {
+      const idx = frontier[f]
+      const iz = Math.floor(idx / dimXY)
+      const rem = idx - iz * dimXY
+      const iy = Math.floor(rem / dimX)
+      const ix = rem - iy * dimX
 
-    // Paint this voxel
-    drawBitmap[idx] = penValue
-    filledCount++
+      // Paint this voxel
+      drawBitmap[idx] = penValue
+      filledCount++
 
-    // Explore neighbours
-    for (const [dx, dy, dz] of offsets) {
-      const nx = ix + dx
-      const ny = iy + dy
-      const nz = iz + dz
-      // Bounds check
-      if (nx < 0 || ny < 0 || nz < 0 || nx >= dimX || ny >= dimY || nz >= dimZ)
-        continue
-      // 2-D constraint
-      if (constrainDim >= 0) {
-        const coord = constrainDim === 0 ? nx : constrainDim === 1 ? ny : nz
-        if (coord !== constrainVal) continue
+      // Explore neighbours
+      for (let o = 0; o < activeOffsets.length; o++) {
+        const off = activeOffsets[o]
+        const nx = ix + off[0]
+        const ny = iy + off[1]
+        const nz = iz + off[2]
+        if (
+          nx < 0 ||
+          ny < 0 ||
+          nz < 0 ||
+          nx >= dimX ||
+          ny >= dimY ||
+          nz >= dimZ
+        )
+          continue
+        const nBit = nx * bx + ny * by + nz * bz
+        const word = Math.floor(nBit / 32)
+        const bit = 1 << (nBit & 31)
+        if ((visited[word] & bit) !== 0) continue
+        visited[word] |= bit
+        if (!withinDistance(nx, ny, nz)) continue
+        const nIntensity = Number(imageData[imgIndex(nx, ny, nz, dims, rasMap)])
+        if (nIntensity < lo || nIntensity > hi) continue
+        next.push(nx + ny * dimX + nz * dimXY)
       }
-      const nFlat = rasIdx(nx, ny, nz, dims)
-      if (visited[nFlat]) continue
-      visited[nFlat] = 1
-      // Distance constraint
-      if (!withinDistance(nx, ny, nz)) continue
-      // Intensity constraint
-      const nIntensity = Number(imageData[imgIdx(nx, ny, nz, dims, rasMap)])
-      if (nIntensity < lo || nIntensity > hi) continue
-      queue.push(nFlat)
     }
+    ;[frontier, next] = [next, frontier]
+    next.length = 0
   }
 
   return {
@@ -427,42 +436,57 @@ export function magicWandFromBitmap(
   if (sx < 0 || sy < 0 || sz < 0 || sx >= dimX || sy >= dimY || sz >= dimZ)
     return 0
 
-  const seedFlat = rasIdx(sx, sy, sz, dims)
+  const seedFlat = rasIndex(sx, sy, sz, dims)
   const seedColor = drawBitmap[seedFlat]
+  // Compare the byte the bitmap stores: painting on enqueue marks visited only
+  // if it differs from seedColor (257 or 1.5 would store 1 and never terminate).
+  newColor &= 255
 
   // Nothing to do if already the desired colour or seed is empty & we want to erase
   if (seedColor === newColor) return 0
   if (seedColor === 0) return 0
 
-  const nVox = dimX * dimY * dimZ
-  const visited = new Uint8Array(nVox)
+  const dimXY = dimX * dimY
   const offsets = getNeighbourOffsets(connectivity)
 
-  const queue: number[] = [seedFlat]
-  visited[seedFlat] = 1
-  let count = 0
+  // Painting newColor on enqueue marks visited voxels in-place (seedColor !== newColor),
+  // eliminating a full-volume visited array.
+  drawBitmap[seedFlat] = newColor
+  let frontier: number[] = [seedFlat]
+  let next: number[] = []
+  let count = 1
 
-  while (queue.length > 0) {
-    const idx = queue.shift() as number
-    drawBitmap[idx] = newColor
-    count++
+  while (frontier.length > 0) {
+    for (let f = 0; f < frontier.length; f++) {
+      const idx = frontier[f]
+      const iz = Math.floor(idx / dimXY)
+      const rem = idx - iz * dimXY
+      const iy = Math.floor(rem / dimX)
+      const ix = rem - iy * dimX
 
-    const iz = Math.floor(idx / (dimX * dimY))
-    const iy = Math.floor((idx - iz * dimX * dimY) / dimX)
-    const ix = idx - iz * dimX * dimY - iy * dimX
-
-    for (const [dx, dy, dz] of offsets) {
-      const nx = ix + dx
-      const ny = iy + dy
-      const nz = iz + dz
-      if (nx < 0 || ny < 0 || nz < 0 || nx >= dimX || ny >= dimY || nz >= dimZ)
-        continue
-      const nFlat = rasIdx(nx, ny, nz, dims)
-      if (visited[nFlat]) continue
-      visited[nFlat] = 1
-      if (drawBitmap[nFlat] !== seedColor) continue
-      queue.push(nFlat)
+      for (let o = 0; o < offsets.length; o++) {
+        const off = offsets[o]
+        const nx = ix + off[0]
+        const ny = iy + off[1]
+        const nz = iz + off[2]
+        if (
+          nx < 0 ||
+          ny < 0 ||
+          nz < 0 ||
+          nx >= dimX ||
+          ny >= dimY ||
+          nz >= dimZ
+        )
+          continue
+        const nFlat = nx + ny * dimX + nz * dimXY
+        if (drawBitmap[nFlat] !== seedColor) continue
+        drawBitmap[nFlat] = newColor
+        count++
+        next.push(nFlat)
+      }
     }
+    ;[frontier, next] = [next, frontier]
+    next.length = 0
   }
 
   return count

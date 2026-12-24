@@ -11,21 +11,35 @@
 //   - omezarr:   full upstream OME-Zarr stores read with zarrita, in either
 //                0.5 (zarr v3) or 0.4 (zarr v2) form -- see fetchStoreRoot
 
+import { renderCredit } from '@niivue/demo-kit/credit'
+import { isSlicesPlan, planSpec, syncPlanMenu } from '@niivue/demo-kit/plans'
+import {
+  el,
+  formatBytes,
+  hideFallback,
+  html,
+  makeDraggable,
+  showFallback,
+  urlParamSelect,
+} from '@niivue/demo-kit/ui'
 import NiiVue, {
   ByteLru,
   chunkVolumeGrid,
   createStreamingNVImage,
   SHOW_RENDER,
   SLICE_TYPE,
+  VOLUME_RENDER_MODE,
 } from '@niivue/niivue'
 import {
   n5Store,
+  omeZarrChannelOptions,
   omeZarrChunkedSource,
   openOmeZarr,
   parseOmeZarrAttrs,
   precomputedStore,
 } from '@niivue/nv-ext-tile/zarr'
 import * as zarr from '@niivue/zarrita-rs/inline'
+import { maskedRgbChunkedSource, rgbChunkedSource } from './rgbChunkedSource'
 
 // Resolved up front: without a WebGPU adapter NiiVue falls back to WebGL2,
 // which needs WebGL2's smaller streaming budget (DEFAULT_RESIDENCY_BYTES).
@@ -137,13 +151,8 @@ const SYNTHETIC_DEFAULT_WINDOW = { min: 24, max: 210 }
 // A store outside the Open SciVis bucket sets `base` (an absolute URL that the
 // store id is appended to) instead of resolving through the local mirror.
 //
-// `defaultWindow` is OPTIONAL. Omit it and core derives a 2%-98% window from the
-// coarse floor it builds anyway, which is what a store nobody has characterised
-// should get. The five that keep one keep it because the comment beside each
-// records a choice percentiles cannot make: putting calMin ABOVE a background
-// shoulder (air, resin, embedding medium) so the background clips to black and
-// the whole ramp is spent on tissue. A 2nd percentile sits inside those peaks,
-// not past them.
+// Without a preset window, use the store's OMERO display window. If neither
+// is available, core derives a 2%-98% window from the coarse floor.
 const HOA_BASE =
   'https://storage.googleapis.com/ucl-hip-ct-35a68e99feaae8932b1d44da0358940b/'
 const RFC4_BASE =
@@ -161,6 +170,16 @@ const hoaN5 = (id, name) => ({
 })
 
 const OMEZARR_STORES = {
+  visible_head: {
+    id: 'visible-human-head-294um-feathered.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Visible Human 2.0 head 294 µm (RGBA)',
+    levels: [2, 1, 0],
+    rgb: true,
+    mask: 'opacity',
+    defaultWindow: { min: 0, max: 255 },
+    renderMode: 'volume',
+  },
   richtmyer_meshkov: {
     id: 'richtmyer_meshkov.ome.zarr',
     name: 'Richtmyer-Meshkov OME-Zarr',
@@ -176,6 +195,41 @@ const OMEZARR_STORES = {
     defaultWindow: { min: 30, max: 110 },
     renderMode: 'mip',
   },
+  // A 250 um MPRAGE (sub-01, average of 4; Luesebrink et al.
+  // 2017, PMID 28291265; Dryad doi:10.5061/dryad.38s74, CC0) brain-extracted
+  // (brainchop-mindgrab), meninges and outer CSF removed, cropped, windowed to
+  // uint8, levels x1, x1/2, x1/3 (91 MB on data.niivue.com).
+  t1_250um: {
+    id: 'T1_250um_brain_PMID28291265_20261210.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'T1w brain 250 um OME-Zarr 0.6 (uint8)',
+    levels: [2, 1, 0],
+  },
+  // Maylandia zebra (cichlid) whole-body micro-CT, Callum Bucklow, Laboratory
+  // of Berta Verd; Nikon XT H 225 ST, University of Bristol XTM Facility.
+  // MorphoSource 000872934 (doi:10.17602/M2/M872934), CC BY 4.0. Converted at
+  // 15.24 um, air noise zeroed, Mitchell levels x1, x1/2, x1/5, x1/8, x1/13 (x1/13
+  // fits slices-384), affine by eye (dorsal superior, snout anterior). 3.3 GB on
+  // data.niivue.com.
+  maylandia_zebra: {
+    id: 'Maylandia_zebra_872934.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Maylandia zebra OME-Zarr 0.6 (uint8)',
+    levels: [4, 3, 2, 1, 0],
+    renderMode: 'mip',
+  },
+  // Ex vivo human brain, 7 T FLASH FA20 at 100 um (Edlow et al. 2019, OpenNeuro
+  // ds002179 sub-EXC004, doi:10.18112/openneuro.ds002179.v1.1.0, CC0): uint8,
+  // medium and container masked, cropped; levels x1, x1/2, x1/4.33 (fits
+  // slices-384). Voxels are not resampled: an oblique rigid affine (flirt to
+  // MNI152 plus manual tuning, ~15 deg from plumb) places it. 1.0 GB on
+  // data.niivue.com.
+  exc004_fa20: {
+    id: 'sub-EXC004_acq-FA20_FLASH_100um.ome.zarr',
+    base: 'https://data.niivue.com/',
+    name: 'Ex vivo brain 100 um OME-Zarr 0.6 (uint8)',
+    levels: [2, 1, 0],
+  },
   // The chameleon from DigiMorph's original 8-bit TIFF stack, as an OME-Zarr
   // 0.6 store whose multiscale affine maps it to RAS (voxel y to
   // superior, z to anterior). Not in the Open SciVis bucket: a local copy in
@@ -185,7 +239,7 @@ const OMEZARR_STORES = {
     name: 'Chameleon OME-Zarr (uint8)',
     levels: [3, 2, 1, 0],
     mirror:
-      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/bf85c82938b396e72ab104f37a4cc9ebdc6e9fbd/omezarr3d/',
+      'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3cca67418db4ce264ba4ac58710f976fdb178d30/omezarr3d/',
     // 0 outside the scan's field of view, 16-22 resin and air inside it,
     // tissue peaking at 96-111 (p95=102, p99.9=170 over the coarsest level).
     defaultWindow: { min: 40, max: 170 },
@@ -254,6 +308,24 @@ const OMEZARR_STORES = {
     base: HOA_HF_BASE,
     name: 'HOA Human Brain OME-Zarr 0.6 (uint16)',
     levels: [4, 3, 2, 1, 0],
+    colormap: 'cortex',
+  },
+  // The 202 um store contains the two coarsest levels of the 50.5 um scan.
+  hoa_brain_202um: {
+    id: 'HOA_brain_LADAF-2021-17_202um_20261211.ome.zarr',
+    metadataVersion: 2,
+    base: 'https://data.niivue.com/',
+    name: 'HOA human brain 202 um OME-Zarr 0.6 (uint8)',
+    levels: [1, 0],
+    colormap: 'cortex',
+  },
+  hoa_brain_50um: {
+    id: 'HOA_brain_LADAF-2021-17_50um_20261211.ome.zarr',
+    metadataVersion: 2,
+    base: 'https://data.niivue.com/',
+    name: 'HOA human brain 50.5 um OME-Zarr 0.6 (uint8)',
+    levels: [3, 2, 1, 0],
+    colormap: 'cortex',
   },
   // The same bucket's older scans are N5, read through n5Store. A 6.36 um zoom
   // (ROI-01) into another donor's heart, 3820x3820x9377: its first view streams
@@ -263,10 +335,13 @@ const OMEZARR_STORES = {
     'HOA Human Heart ROI N5 (uint16)',
   ),
   // Whole organs, 25-42 um: brain, heart, left kidney, spleen.
-  hoa_brain_n5: hoaN5(
-    'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
-    'HOA Human Brain N5 (uint16)',
-  ),
+  hoa_brain_n5: {
+    ...hoaN5(
+      'LADAF-2021-17/brain/42.4um_complete-organ_bm18',
+      'HOA Human Brain N5 (uint16)',
+    ),
+    colormap: 'cortex',
+  },
   hoa_heart_organ_n5: hoaN5(
     'S-20-28/heart/41.84um_complete-organ_bm18',
     'HOA Human Heart N5 (uint16)',
@@ -363,27 +438,33 @@ const ZARR_BYTE_CACHE_BYTES = 512 * 1024 * 1024
 // with the Plan control (`budgetPlan`, core `BUDGET_PLANS`). Do not confuse it
 // with the chunk plan, which is the brick list the octree pass produces FROM it:
 //
+//   slices      this demo's default: a steady whole-volume render floor;
+//               bricks follow the 2D slices at their zoom (see demo-kit plans.ts)
 //   focus       finest bricks at the crosshair, coarsening outward
 //   uniform     ignores the crosshair; the finest level that fits the WHOLE
-//               volume, for a static whole-volume picture (this demo's default,
-//               so a source opens showing all of itself rather than a detailed
-//               core in a coarse shell)
+//               volume, for a static whole-volume picture
 //   interactive same crosshair focus on a smaller brick budget, for smooth
 //               rotate/zoom
 //
 // The plan supplies the brick cap (< core MAX_CHUNKS_PER_TILE=1024); the budget
-// pass coarsens until the plan fits. This demo overrides only the VRAM budget,
-// which is a property of the machine rather than of the use case: it keeps
-// resident VRAM ~this regardless of the level the user picks. On WebGPU it stays
-// below DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU
-// budget is deliberately lower than this, so the LRU keeps the visible bricks
-// and evicts the rest. That includes the default unlit uniform plan: priced at
-// 4 B/voxel it can plan more than WebGL2 holds, and the bricks past residency
-// stay on the coarse floor (which ones follows the view as it rotates).
-const MULTILOD_BUDGET_BYTES = 2048 * 1024 * 1024
-// Start-up budget plan; ?plan=focus|interactive|uniform preselects one.
+// pass coarsens until the plan fits. demo-kit plans.ts sets only the VRAM budget,
+// a property of the machine rather than of the use case: it keeps resident VRAM
+// ~this regardless of the level the user picks. On WebGPU it stays below
+// DEFAULT_RESIDENCY_BYTES so no planned brick evicts; on WebGL2 the GPU budget
+// is deliberately lower than this, so the LRU keeps the visible bricks and
+// evicts the rest. That includes the unlit uniform plan: priced at 4 B/voxel it
+// can plan more than WebGL2 holds, and the bricks past residency stay on the
+// coarse floor (which ones follows the view as it rotates).
+
+// Start-up budget plan; ?plan=slices-256|slices-384|slices-512|focus|interactive|uniform
+// preselects one.
 const INITIAL_BUDGET_PLAN =
-  new URLSearchParams(location.search).get('plan') ?? 'uniform'
+  new URLSearchParams(location.search).get('plan') ?? 'slices-384'
+// Why the current source cannot use the slices plan ('' when it can).
+let slicesRefusal = ''
+// The plan last picked by the user (or ?plan=): a source that cannot use it
+// opens on focus, and the next one that can gets it back.
+let wantedPlan = INITIAL_BUDGET_PLAN
 // The core NVChunkedVolume handle for the active OME-Zarr source (null for
 // synthetic). Owns the focus-follow plan swaps; the demo drives its max-detail
 // cap from the Level control and nudges it to re-plan on zoom/layout changes.
@@ -405,18 +486,6 @@ function niftiDatatype(dtype) {
       return { code: 16, bits: 32, displayMin: 0, displayMax: 1 }
     default:
       return { code: 512, bits: 16, displayMin: 0, displayMax: 65535 }
-  }
-}
-
-// A toolbar <select> for a page setting held in the URL (?backend=): it shows
-// the value in effect and reloads with the new one, since a page builds its
-// renderer once.
-function urlParamSelect(select, name, value) {
-  select.value = value
-  select.onchange = () => {
-    const url = new URL(location.href)
-    url.searchParams.set(name, select.value)
-    location.href = url.href
   }
 }
 
@@ -473,9 +542,9 @@ function arrayMetadataPath(zarrVersion) {
 // parser handles both attribute layouts). v3 is tried first (every Open SciVis
 // store is v3), so a v2 store pays one extra 404 on the root object and
 // nothing after that.
-async function fetchStoreRoot(storeUrl) {
+async function fetchStoreRoot(storeUrl, metadataUrl) {
   try {
-    const meta = await fetchJson(`${storeUrl}/zarr.json`)
+    const meta = await fetchJson(metadataUrl)
     return {
       zarrVersion: ZARR_V3,
       info: parseOmeZarrAttrs(meta.attributes ?? meta),
@@ -509,7 +578,12 @@ async function probeStoreBase(storeDef, storeUrl) {
     const levels = storeDef.levels.filter((l) => info.datasets[l])
     return { zarrVersion: ZARR_V2, info, levels }
   }
-  const { zarrVersion, info } = await fetchStoreRoot(storeUrl)
+  // A window edit versions only the cached root header; shards keep their URLs.
+  const rootUrl = `${storeUrl}/zarr.json`
+  const metadataUrl = storeDef.metadataVersion
+    ? `${rootUrl}?v=${storeDef.metadataVersion}`
+    : rootUrl
+  const { zarrVersion, info } = await fetchStoreRoot(storeUrl, metadataUrl)
   const levels = []
   for (const candidate of storeDef.levels) {
     const ds = info.datasets[candidate]
@@ -525,7 +599,7 @@ async function probeStoreBase(storeDef, storeUrl) {
       // Unreachable level (offline, blocked); the remaining ones may still be.
     }
   }
-  return { zarrVersion, info, levels }
+  return { zarrVersion, info, levels, metadataUrl }
 }
 
 // Pick the base offering the FINEST detail, not merely the first that answers.
@@ -534,9 +608,18 @@ async function probeStoreBase(storeDef, storeUrl) {
 // to L2 and make L0 unreachable for exactly the stores where it matters most.
 // Ties go to the first candidate, so a fully-fetched local store still wins and
 // an offline session (upstream probes fail) falls back to whatever is on disk.
-async function resolveStore(storeDef) {
-  const cached = resolvedStores.get(storeDef.id)
-  if (cached) return cached
+// The promise is cached, so callers racing on one store (a quick source switch
+// at startup) share its probe.
+function resolveStore(storeDef) {
+  let resolved = resolvedStores.get(storeDef.id)
+  if (!resolved) {
+    resolved = probeStore(storeDef)
+    resolvedStores.set(storeDef.id, resolved)
+  }
+  return resolved
+}
+
+async function probeStore(storeDef) {
   // A store with its own `base` lives in exactly one place: fetch-omezarr.ts
   // only mirrors the Open SciVis bucket, so there is no local copy to prefer
   // and no scivis fallback that could hold it.
@@ -572,7 +655,6 @@ async function resolveStore(storeDef) {
     }
     if (probe.levels.length > best.levels.length) best = { url, ...probe }
   }
-  resolvedStores.set(storeDef.id, best)
   return best
 }
 
@@ -604,26 +686,23 @@ class TrackedByteCache extends ByteLru {
 
 // --- DOM elements -----------------------------------------------------------
 
-function el(id) {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node
-}
-
 const els = {
   source: el('source'),
+  credit: el('credit'),
   level: el('level'),
   plan: el('plan'),
   layout: el('layout'),
   renderMode: el('renderMode'),
   colormap: el('colormap'),
   window: el('window'),
-  zoom: el('zoom'),
-  zoomVal: el('zoomVal'),
+  resetView: el('resetView'),
+  yokeZoom: el('yokeZoom'),
   explode: el('explode'),
   explodeVal: el('explodeVal'),
   samples: el('samples'),
   samplesVal: el('samplesVal'),
+  opacity: el('opacity'),
+  opacityVal: el('opacityVal'),
   gamma: el('gamma'),
   gammaVal: el('gammaVal'),
   lodComp: el('lodComp'),
@@ -641,6 +720,7 @@ const els = {
   grid: el('grid'),
   crosshair: el('crosshair'),
   primaryDrag: el('primaryDrag'),
+  renderDrag: el('renderDrag'),
   secondaryDrag: el('secondaryDrag'),
   reload: el('reload'),
   canvas: el('nv-canvas'),
@@ -659,13 +739,23 @@ urlParamSelect(el('aaSelect'), 'aa', isAntiAlias ? 'on' : 'off')
 
 let nv = null
 let activeSource = null
+// The source the current 2D pan and zoom belong to.
+let viewSource = null
 let chunkPlan = null
 let stats = freshStats()
 let pollHandle = 0
 // Streaming badge state (see renderLoading). `since` is when the stream last
 // went from settled to busy, `until` is how long a finished badge lingers, and
 // `label` is the last text pushed into the aria-live region.
-const loadingState = { since: 0, until: 0, label: '', planEpoch: 0 }
+// `isPreparing`: a reload is opening its source (store probe, coarse floor)
+// before any block is requested; on a slow store that is many seconds.
+const loadingState = {
+  since: 0,
+  until: 0,
+  label: '',
+  planEpoch: 0,
+  isPreparing: false,
+}
 
 function freshStats() {
   return {
@@ -698,21 +788,6 @@ function relativeUrl(baseUrl, relative) {
   return new URL(relative, new URL(baseUrl, window.location.href)).toString()
 }
 
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function html(value) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function parseWindow(fallback) {
   const parts = els.window.value.split(',').map((part) => Number(part.trim()))
   const min = parts[0]
@@ -733,53 +808,6 @@ function currentStore() {
   return OMEZARR_STORES[els.source.value] ?? null
 }
 
-function showFallback(message) {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
-}
-
-function hideFallback() {
-  els.fallback.textContent = ''
-  els.fallback.setAttribute('aria-hidden', 'true')
-}
-
-// Let the user drag a floating panel (the HUD) out of the way of the volume.
-// Switches the element to left/top positioning and clamps it to the viewport.
-function makeDraggable(node) {
-  let dragging = null
-  node.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
-    const rect = node.getBoundingClientRect()
-    dragging = {
-      pointerId: event.pointerId,
-      offsetX: event.clientX - rect.left,
-      offsetY: event.clientY - rect.top,
-    }
-    node.setPointerCapture(event.pointerId)
-    node.classList.add('dragging')
-  })
-  node.addEventListener('pointermove', (event) => {
-    if (!dragging || dragging.pointerId !== event.pointerId) return
-    const width = node.offsetWidth
-    const height = node.offsetHeight
-    const maxX = Math.max(0, window.innerWidth - width)
-    const maxY = Math.max(0, window.innerHeight - height)
-    const x = Math.min(maxX, Math.max(0, event.clientX - dragging.offsetX))
-    const y = Math.min(maxY, Math.max(0, event.clientY - dragging.offsetY))
-    node.style.left = `${x}px`
-    node.style.top = `${y}px`
-    node.style.right = 'auto'
-    node.style.bottom = 'auto'
-  })
-  const end = (event) => {
-    if (!dragging || dragging.pointerId !== event.pointerId) return
-    dragging = null
-    node.classList.remove('dragging')
-  }
-  node.addEventListener('pointerup', end)
-  node.addEventListener('pointercancel', end)
-}
-
 // The store's available levels, coarsest-first, on whichever base won (see
 // resolveStore). Used to populate the Level control so the user can only pick
 // levels that actually exist.
@@ -797,6 +825,7 @@ async function refreshLevelControl() {
   // The synthetic shard is a single-level grid on the legacy streaming path, so
   // it has no octree for a budget plan to shape.
   els.plan.disabled = !store
+  syncPlanControls()
   if (!store) {
     els.level.replaceChildren(new Option('n/a', ''))
     els.level.disabled = true
@@ -808,6 +837,9 @@ async function refreshLevelControl() {
   } catch {
     levels = []
   }
+  // The source changed during the probe (at startup, before its listener is
+  // installed): set the controls for the one now selected instead.
+  if (currentStore() !== store) return refreshLevelControl()
   if (levels.length === 0) {
     els.level.replaceChildren(new Option('none', ''))
     els.level.disabled = true
@@ -837,20 +869,29 @@ function formatWindow(win) {
   return `${win.min},${win.max}`
 }
 
-// Render control values by name, for a source's renderMode and ?render=.
-const RENDER_MODES = { volume: '0', mip: '1', slices: '2' }
-const RENDER_PARAM =
-  RENDER_MODES[new URLSearchParams(location.search).get('render')]
+const RENDER_MODES = {
+  volume: VOLUME_RENDER_MODE.COMPOSITE,
+  mip: VOLUME_RENDER_MODE.MAXIMUM,
+  slices: VOLUME_RENDER_MODE.SLICES,
+  'cinematic-faster': VOLUME_RENDER_MODE.CINEMATIC,
+  'cinematic-better': VOLUME_RENDER_MODE.CINEMATIC,
+}
+const sourceRenderMode = () => currentStore()?.renderMode ?? 'cinematic-faster'
+let wantedRenderMode = sourceRenderMode()
 
-function setRenderModeForSelectedSource() {
-  els.renderMode.value = RENDER_MODES[currentStore()?.renderMode ?? 'volume']
+// The user's last pick, kept for sources with no colormap of their own.
+let userColormap = null
+
+function setColormapForSelectedSource() {
+  els.colormap.disabled = !!currentStore()?.rgb
+  els.window.disabled = els.colormap.disabled
+  els.colormap.value = currentStore()?.colormap ?? userColormap ?? 'gray'
 }
 
 function setDefaultWindowForSelectedSource() {
   const store = currentStore()
   const win = store ? store.defaultWindow : SYNTHETIC_DEFAULT_WINDOW
-  // Empty means "no opinion": the load passes no calMin/calMax, core derives
-  // one, and the reload writes what it chose back into the field.
+  // An empty field takes its window from the loaded volume.
   els.window.value = win ? formatWindow(win) : ''
 }
 
@@ -932,11 +973,13 @@ function chunkRequest(request) {
     : new Request(request, { cache: 'no-store' })
 }
 
-function createTrackedZarrFetch(serial) {
+function createTrackedZarrFetch(serial, rootUrl, metadataUrl) {
   const absent = new Set()
   const probing = new Map()
 
   return async (request) => {
+    if (metadataUrl && metadataUrl !== rootUrl && request.url === rootUrl)
+      request = new Request(metadataUrl, request)
     const absentKey = `${request.method || 'GET'} ${request.url}`
     if (absent.has(absentKey)) {
       if (isLiveSerial(serial)) stats.emptySkips++
@@ -1072,7 +1115,11 @@ async function loadSyntheticSource() {
 async function loadOmezarrSource(storeDef, serial) {
   // resolveStore already probed which configured levels resolve at the winning
   // base, so the open below touches only present arrays.
-  const { url: storeUrl, levels: presentLevels } = await resolveStore(storeDef)
+  const {
+    url: storeUrl,
+    levels: presentLevels,
+    metadataUrl,
+  } = await resolveStore(storeDef)
   if (presentLevels.length === 0) {
     // A `base` store is never mirrored locally, so pointing at fetch-omezarr.ts
     // would be a dead end -- it is upstream or offline.
@@ -1087,7 +1134,7 @@ async function loadOmezarrSource(storeDef, serial) {
   }
 
   const baseStore = new zarr.FetchStore(storeUrl, {
-    fetch: createTrackedZarrFetch(serial),
+    fetch: createTrackedZarrFetch(serial, `${storeUrl}/zarr.json`, metadataUrl),
   })
   const cached = zarr.withByteCaching(baseStore, {
     cache: new TrackedByteCache(ZARR_BYTE_CACHE_BYTES, serial),
@@ -1098,21 +1145,40 @@ async function loadOmezarrSource(storeDef, serial) {
   // Open every present level through the library: version-pinned opens, axis
   // classification, display-order dims and spacing. ignoreMissingLevels guards
   // the race where a probed level vanishes between probe and open.
+  if (storeDef.rgb) await import('./rgbJpegCodecs.js')
   const zsrc = await openOmeZarr(store, {
     levels: [...presentLevels].sort((a, b) => a - b),
     ignoreMissingLevels: true,
   })
   // The library ChunkedVolumeSource over the pyramid. Bricks arrive in display
   // space -- an `x y z` store (the HOA heart) is transposed per brick, so it
-  // now presents the same way as a `z y x` store -- with channel/timepoint
-  // pinned to the first.
-  const chunkSource = omeZarrChunkedSource(zsrc)
+  // now presents the same way as a `z y x` store.
+  let chunkSource = storeDef.rgb
+    ? rgbChunkedSource(zsrc)
+    : omeZarrChunkedSource(zsrc)
+  if (storeDef.mask) {
+    // Through the cached root, so the mask shares its byte budget and HUD counters.
+    const prefix = `/${storeDef.mask}`
+    const labels = {
+      get: (path, opts) => cached.get(prefix + path, opts),
+      getRange: (path, range, opts) =>
+        cached.getRange(prefix + path, range, opts),
+    }
+    const mask = await openOmeZarr(labels, {
+      levels: zsrc.levels.map((level) => level.datasetIndex),
+      zarrVersion: 3,
+    })
+    chunkSource = maskedRgbChunkedSource(
+      chunkSource,
+      omeZarrChunkedSource(mask),
+    )
+  }
 
   // Primary geometry = the finest present level (the common grid), in the
   // order the bricks arrive (a 0.6 affine can reorder the stored axes).
   const finest = zsrc.levels[0]
+  const { calMin, calMax } = omeZarrChannelOptions(zsrc, 0)
   const dtype = assertSupportedDtype(finest.dtype)
-  const dtypeInfo = niftiDatatype(dtype)
   const { shape, spacing } = chunkSource.levels[0]
   const chunkShape = displayChunkShape(zsrc, chunkSource.order)
   const chunkGrid = [
@@ -1127,17 +1193,17 @@ async function loadOmezarrSource(storeDef, serial) {
     name: `${storeDef.name} multi-LOD`,
     shape,
     spacing,
-    dtype,
-    datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
-    defaultWindow: storeDef.defaultWindow
-      ? { ...storeDef.defaultWindow }
-      : null,
+    dtype: storeDef.mask ? 'RGBA32' : storeDef.rgb ? 'RGB24' : dtype,
+    datatypeCode: chunkSource.datatypeCode,
+    defaultWindow:
+      storeDef.defaultWindow ??
+      (calMin === undefined ? null : { min: calMin, max: calMax }),
     chunkGrid,
     chunkShape,
     chunkCount: chunkGrid[0] * chunkGrid[1] * chunkGrid[2],
     sourceUrl: `${storeDef.id}/${finest.path}`,
     transportLabel: 'OME-Zarr multi-LOD octree',
+    attribution: zsrc.info.attribution,
     // All present levels, finest-first, as the library described them
     // ({datasetIndex, dims, spacingUm, path, ...}). The chunkSource dispatches
     // each brick to its own level; the coarse floor reads the last entry.
@@ -1300,7 +1366,9 @@ function createRangeChunkSource(source, decoded) {
 }
 
 // Current uniform explode scale from the slider (1 = no gap between bricks).
+// A slices plan's render draws the floor whole, so explode does not apply.
 function explodeScale() {
+  if (els.explode.disabled) return 1
   return Math.max(1, Number(els.explode.value) || 1)
 }
 
@@ -1381,46 +1449,18 @@ function volumeExtents(source) {
   }
 }
 
-// The focused sub-box at the current zoom: the central 1/zoom fraction of the
-// volume on each axis (the region the zoomed-in 2D views frame). At zoom 1 this
-// is the whole volume, so nothing is restricted.
-function focusRoi(source, zoom) {
-  const { min, max } = volumeExtents(source)
-  const roiMin = [0, 0, 0]
-  const roiMax = [0, 0, 0]
-  for (let a = 0; a < 3; a++) {
-    const centre = (min[a] + max[a]) / 2
-    const half = (max[a] - min[a]) / 2 / Math.max(1, zoom)
-    roiMin[a] = centre - half
-    roiMax[a] = centre + half
-  }
-  return { min: roiMin, max: roiMax }
-}
-
-function boxesIntersect(aMin, aMax, bMin, bMax) {
-  for (let a = 0; a < 3; a++) {
-    if (aMax[a] < bMin[a] || aMin[a] > bMax[a]) return false
-  }
-  return true
-}
-
-// One outline box per streamed chunk, in mm. When zoomed in, restrict to the
-// chunks intersecting the focus ROI so the outlines mark only the region under
-// inspection instead of covering the whole 3D render. When exploded, each box is
+// One outline box per streamed chunk, in mm. When exploded, each box is
 // shifted by the same per-brick offset the renderer applies (matching
 // ChunkExplode.chunkExplodeOffsetFrac) so the outlines track the exploded bricks.
-function computeBlockBoxes(source, plan, zoom, explode) {
+function computeBlockBoxes(source, plan, explode) {
   if (!source || !plan) return []
   const { min, max } = volumeExtents(source)
   const cs = source.shape
-  const roi = zoom > 1.01 ? focusRoi(source, zoom) : null
   const es = explode > 1.001 ? explode : 1
   const toMM = (voxel, axis) =>
     min[axis] + (voxel / cs[axis]) * (max[axis] - min[axis])
   const boxes = []
   for (const c of plan.chunks) {
-    // Unshifted (true volume-space) box drives the focus-ROI membership so
-    // restriction stays stable regardless of the explode spacing.
     const bMin = [
       toMM(c.voxelOrigin[0], 0),
       toMM(c.voxelOrigin[1], 1),
@@ -1431,7 +1471,6 @@ function computeBlockBoxes(source, plan, zoom, explode) {
       toMM(c.voxelOrigin[1] + c.voxelDims[1], 1),
       toMM(c.voxelOrigin[2] + c.voxelDims[2], 2),
     ]
-    if (roi && !boxesIntersect(bMin, bMax, roi.min, roi.max)) continue
     // Explode shift: offsetFrac = (centreFrac - 0.5) * (scale - 1) per axis.
     if (es > 1) {
       for (let a = 0; a < 3; a++) {
@@ -1452,76 +1491,154 @@ function computeBlockBoxes(source, plan, zoom, explode) {
   return boxes
 }
 
-// One octree-nudge path per zoom SOURCE. applyZoom (slider) sets pan2Dxyzmm /
-// scaleMultiplier, whose controller setters synchronously emit 'change'; this flag
-// tells the 'change' listener that the nudge was already issued here so a slider
-// drag does not ALSO refocus through the change path. Set only around applyZoom's
-// synchronous setter writes.
-let zoomNudgeInApplyZoom = false
+// --- zoom readout, reset, render yoke and slice fields of view --------------
 
-// Push the current zoom to the 2D pan/zoom and the 3D render scale, mark the
-// focus ROI in 3D, then refresh the (optionally restricted) block outlines.
-function applyZoom() {
-  if (!nv) return
-  const zoom = Number(els.zoom.value) || 1
-  els.zoomVal.textContent = `${zoom.toFixed(1)}x`
-  // Zoom the 3D render camera only where it is safe. The multi-LOD OME-Zarr plan
-  // (activeCv set) is focus-bounded, so magnifying the render keeps the finest
-  // bricks around the crosshair in view. The SYNTHETIC source (activeCv null)
-  // streams via the legacy frustum-culled single-level grid: magnifying the
-  // render camera pushes bricks out of the frustum so they are never requested
-  // and the volume renders mostly blank. Force scale 1 in the render view for
-  // that path; other layouts keep the zoom for both paths.
-  const inRender = Number(els.layout.value) === SLICE_TYPE.RENDER
-  // These setters emit 'change'; suppress the listener's refocus so the slider
-  // nudge routes only through this function's activeCv.refocus() below. The
-  // finally guarantees the flag clears even if a setter's draw throws, else the
-  // programmatic-zoom refocus path would be silently stuck off.
-  zoomNudgeInApplyZoom = true
-  try {
-    nv.pan2Dxyzmm = [0, 0, 0, zoom] // 2D multiplanar: zoom about the centre
-    nv.scaleMultiplier = inRender && !activeCv ? 1 : zoom
-  } finally {
-    zoomNudgeInApplyZoom = false
+const PLANE_NAMES = ['axial', 'coronal', 'sagittal']
+
+// The HUD's zoom row: the slice zoom against the native cap where a zoom box
+// stops (one finest-level voxel per device pixel; core nativeZoom2D), per plane
+// when anisotropic voxels make the caps differ, and the render's own zoom.
+function zoomSummary() {
+  if (!nv) return 'pending'
+  const caps = []
+  let hasRender = false
+  nv.getScreenTiles().forEach((tile, i) => {
+    if (tile.axCorSag === SLICE_TYPE.RENDER) hasRender = true
+    else {
+      const cap = nv.nativeZoom2D(i)
+      if (cap) caps.push({ name: PLANE_NAMES[tile.axCorSag] ?? 'slice', cap })
+    }
+  })
+  const parts = []
+  if (caps.length > 0) {
+    const lo = Math.min(...caps.map((c) => c.cap))
+    const hi = Math.max(...caps.map((c) => c.cap))
+    const max =
+      hi - lo <= 0.01 * hi
+        ? `${hi.toFixed(1)}x`
+        : caps.map((c) => `${c.name} ${c.cap.toFixed(1)}x`).join(', ')
+    parts.push(`slices ${nv.pan2Dxyzmm[3].toFixed(1)}x (max ${max})`)
   }
-  applyBlocks()
-  // Zoom/layout changes the focus radius (radius:'auto' reads nv zoom + sliceType),
-  // so nudge the core handle to re-plan and swap.
-  activeCv?.refocus()
+  if (hasRender) parts.push(`render ${nv.scaleMultiplier.toFixed(2)}x`)
+  return parts.join(' | ') || 'pending'
 }
 
-// Purely UI: reflect zoom changes from ANY source (slider drag, mouse wheel,
-// programmatic nv.scaleMultiplier / nv.pan2Dxyzmm) back into the slider + label
-// WITHOUT re-driving applyZoom (which would feed back) and WITHOUT nudging the
-// octree (each zoom source owns exactly one refocus path; see applyZoom, the
-// 'change' listener, and the canvas wheel listener in main). Reads the value
-// applyZoom pushes for the active layout: scaleMultiplier in the render view,
-// pan2Dxyzmm[3] in multiplanar -- EXCEPT the force-pinned synthetic render path.
-function syncZoomControl() {
+// Back to the unzoomed, unpanned slices; the render follows only when yoked.
+function resetView() {
   if (!nv) return
-  const inRender = Number(els.layout.value) === SLICE_TYPE.RENDER
-  // applyZoom force-pins scaleMultiplier to 1 in the render view for the SYNTHETIC
-  // path (activeCv null); reading it there would keep snapping the slider back to
-  // 1.0x and fight the user's drag. pan2Dxyzmm[3] carries the real dragged zoom on
-  // that path (applyZoom still writes it), so read that instead. Only the multi-LOD
-  // OME-Zarr render (activeCv set) actually zooms the render camera, so
-  // scaleMultiplier is authoritative there; multiplanar always reads pan2Dxyzmm[3].
-  // Do NOT collapse this to always read scaleMultiplier: on the synthetic render path
-  // scaleMultiplier is pinned to 1, and reading it reintroduces the snap-to-1.0x bug.
-  const zoom = inRender && activeCv ? nv.scaleMultiplier : nv.pan2Dxyzmm[3] || 1
-  // Live zoom (wheel/programmatic) can reach beyond the slider's [min,max]; clamp
-  // to the slider range (read from the element) before comparing/assigning, else
-  // an out-of-range value never equals els.zoom.value and the label keeps churning.
-  const sliderMin = Number(els.zoom.min)
-  const sliderMax = Number(els.zoom.max)
-  const rounded = Math.min(
-    sliderMax,
-    Math.max(sliderMin, Math.round(zoom * 10) / 10),
+  nv.pan2Dxyzmm = [0, 0, 0, 1]
+  if (nv.isYoked3DTo2DZoom) nv.scaleMultiplier = 1
+}
+
+// Core keeps the yoke (wheel, pinch, zoom box): turning it on matches the
+// render to the slices once; turning it off leaves both where they are. The
+// synthetic shard's legacy stream requests bricks by frustum, so a magnified
+// render would leave most unrequested: no yoke there, and the box keeps its
+// state for the next source.
+function applyYoke() {
+  if (!nv) return
+  const synthetic = activeSource?.kind === 'synthetic'
+  els.yokeZoom.disabled = synthetic
+  nv.isYoked3DTo2DZoom = els.yokeZoom.checked && !synthetic
+  if (synthetic) nv.scaleMultiplier = 1
+  else if (els.yokeZoom.checked) nv.scaleMultiplier = nv.pan2Dxyzmm[3]
+}
+
+const FOV_COLOR = [0.2, 0.9, 1, 1]
+
+// The world-mm corners of one 2D tile's view of its plane, clipped to the
+// volume, or null when the plane misses the data. A tile shows a voxel plane,
+// which an oblique affine tilts in world space, so the clip runs on the RAS
+// voxel grid (matRAS, row-major) and maps back. Picks just inside the tile and
+// extrapolates to its edges: a pick exactly on the far edge belongs to no tile.
+function fieldOfView(tile, vol) {
+  const [l, t, w, h] = tile.leftTopWidthHeight
+  if (w < 2 || h < 2) return null
+  const origin = nv.canvasToMM(l + 0.5, t + 0.5)
+  const right = nv.canvasToMM(l + w - 0.5, t + 0.5)
+  const down = nv.canvasToMM(l + 0.5, t + h - 0.5)
+  if (!origin || !right || !down) return null
+  const toMM = (v) => nv.vox2mm(v)
+  const o = nv.mm2vox(origin)
+  const u = nv.mm2vox(right).map((x, k) => (x - o[k]) / (w - 1))
+  const v = nv.mm2vox(down).map((x, k) => (x - o[k]) / (h - 1))
+  const at = (x, y) =>
+    o.map((ok, k) => ok + (x - 0.5) * u[k] + (y - 0.5) * v[k])
+  // Clip the tile's quad (ordered corners) to the voxel box, one face at a
+  // time (Sutherland-Hodgman).
+  let poly = [at(0, 0), at(w, 0), at(w, h), at(0, h)]
+  for (let k = 0; k < 3 && poly.length; k++) {
+    for (const [bound, sign] of [
+      [-0.5, 1],
+      [vol.dimsRAS[k + 1] - 0.5, -1],
+    ]) {
+      const inside = (c) => sign * (c[k] - bound) >= 0
+      const next = []
+      poly.forEach((c, n) => {
+        const prev = poly[(n + poly.length - 1) % poly.length]
+        if (inside(c) !== inside(prev)) {
+          const f = (bound - prev[k]) / (c[k] - prev[k])
+          next.push(prev.map((x, a) => x + f * (c[a] - x)))
+        }
+        if (inside(c)) next.push(c)
+      })
+      poly = next
+    }
+  }
+  // A corner on a face is emitted by both clips: drop the repeat.
+  poly = poly.filter(
+    (c, n) =>
+      Math.hypot(...c.map((x, k) => x - poly[(n + 1) % poly.length][k])) > 1e-6,
   )
-  if (Number(els.zoom.value) === rounded) return
-  // Assigning input.value does NOT fire 'input'/'change', so no applyZoom loop.
-  els.zoom.value = String(rounded)
-  els.zoomVal.textContent = `${rounded.toFixed(1)}x`
+  return poly.length < 3 ? null : poly.map(toMM)
+}
+
+// Each displayed slice's field of view, framed in blue on the 3D render only.
+// Only a layout with both slices and a render has anything to frame. Assigning
+// planeOutlines redraws, so only a real change reaches it.
+let fovKey = ''
+function updateFieldsOfView() {
+  if (!nv || !activeSource) return
+  const tiles = nv.getScreenTiles()
+  const hasRender = tiles.some((tile) => tile.axCorSag === SLICE_TYPE.RENDER)
+  const vol = nv.volumes[0]
+  const outlines =
+    hasRender && vol?.matRAS && vol.dimsRAS
+      ? tiles
+          .filter((tile) => tile.axCorSag !== SLICE_TYPE.RENDER)
+          .map((tile) => fieldOfView(tile, vol))
+          .filter(Boolean)
+          .map((cornersMM) => ({
+            cornersMM,
+            color: FOV_COLOR,
+            isSliceVisible: false,
+          }))
+      : []
+  const key = outlines
+    .map((o) =>
+      o.cornersMM
+        .flat()
+        .map((n) => n.toPrecision(6))
+        .join(),
+    )
+    .join('|')
+  if (key === fovKey) return
+  fovKey = key
+  nv.planeOutlines = outlines
+}
+
+// Tiles cache their projection when drawn, so re-frame after the redraw that a
+// view change queued (two frames: the change may land before that redraw is
+// queued). The HUD poll re-checks too, for anything that emits no event.
+let fovFrame = 0
+function scheduleFieldsOfView() {
+  if (fovFrame) return
+  fovFrame = requestAnimationFrame(() => {
+    fovFrame = requestAnimationFrame(() => {
+      fovFrame = 0
+      updateFieldsOfView()
+    })
+  })
 }
 
 // Show or hide every block visualization together, gated on the "grid" toggle:
@@ -1536,17 +1653,61 @@ function applySampleRate() {
   nv.volumeSampleRate = rate
 }
 
-// Display gamma for the 3D render. The exponent lands on each sample's
+function applyRenderMode() {
+  const option = els.renderMode.querySelector(`[value="${wantedRenderMode}"]`)
+  els.renderMode.value = option.disabled ? 'volume' : wantedRenderMode
+  const mode = RENDER_MODES[els.renderMode.value]
+  const cinematic = mode === VOLUME_RENDER_MODE.CINEMATIC
+  if (nv) {
+    const faster = els.renderMode.value === 'cinematic-faster'
+    if (cinematic && nv.volumeCinematic.isDeferredLighting !== faster)
+      nv.volumeCinematic = { isDeferredLighting: faster }
+    nv.volumeRenderMode = mode
+  }
+  for (const slider of [
+    els.samples,
+    els.illum,
+    els.gradOpacity,
+    els.silhouette,
+    els.lodOpacity,
+    els.interp,
+  ])
+    disableWhy(
+      slider,
+      cinematic
+        ? 'Not used by the cinematic mode, which has its own lighting and sampling'
+        : '',
+    )
+  disableWhy(
+    els.opacity,
+    mode === VOLUME_RENDER_MODE.COMPOSITE || cinematic
+      ? ''
+      : 'Only the volume and cinematic modes accumulate opacity along a ray',
+  )
+}
+
+// Disable a control while there is a reason, which is then the tooltip of its
+// label and itself; '' enables it and restores its own tooltip.
+function disableWhy(control, reason) {
+  const box = control.closest('.control')
+  box.dataset.help ??= box.title || control.title
+  control.removeAttribute('title') // it would hide the box's
+  control.disabled = reason !== ''
+  box.title = reason || box.dataset.help
+}
+
+function applyOpacity() {
+  const v = Number(els.opacity.value)
+  els.opacityVal.textContent = v.toFixed(2)
+  if (nv) nv.volumeOpacityCorrection = v
+}
+
+// Display gamma. The exponent lands on each sample's
 // classified RGB only, never on its alpha, so raising it brightens the image
 // without changing how much any sample occludes what is behind it. It also
 // closes most of the coarse-vs-fine LOD brightness gap: a mean-downsampled
 // brick attenuates the peaks it averaged over, so it classifies darker than the
 // fine data at the same place, and the gamma lifts it back.
-// VOLUME_RENDER_MODE values; the brick passes merge MIP with a max blend.
-function applyRenderMode() {
-  if (nv) nv.volumeRenderMode = Number(els.renderMode.value)
-}
-
 function applyGamma() {
   const g = Number(els.gamma.value) || 1
   els.gammaVal.textContent = g.toFixed(2)
@@ -1637,8 +1798,8 @@ function applySliceFilter() {
 // pass at all, which is what lets a fully exploded volume (every brick requested
 // every frame) stream without flooding the upload pump -- see syncExplode.
 //
-// Raising any of them off 0 flips the gate, and core's
-// `_refreshUnlitChunksForLighting` reacts by remapping the residency manager to
+// With the slices plan only the floor supplies 3D gradients. In the other
+// plans, raising any knob off 0 remaps the residency manager to
 // an empty set: every resident brick is evicted and re-streamed, this time with
 // its gradient built. That is a whole working set of re-uploads on one slider
 // step, and it is deliberately visible -- the loading badge fires and the HUD's
@@ -1689,18 +1850,9 @@ function applySilhouette() {
 function applyBlocks() {
   if (!nv) return
   const show = els.grid.checked
-  const zoom = Number(els.zoom.value) || 1
   nv.lodBoxes =
     show && activeSource && chunkPlan
-      ? computeBlockBoxes(activeSource, chunkPlan, zoom, appliedExplodeScale)
-      : null
-  nv.focusBox =
-    show && activeSource && zoom > 1.01
-      ? {
-          ...focusRoi(activeSource, zoom),
-          color: [1, 0.6, 0.1, 1],
-          thickness: 2,
-        }
+      ? computeBlockBoxes(activeSource, chunkPlan, appliedExplodeScale)
       : null
   els.chunkStrip.style.display = show ? 'grid' : 'none'
   nv.drawScene()
@@ -1730,6 +1882,8 @@ function applyCrosshair() {
     lo && hi ? (hi[0] - lo[0] + (hi[1] - lo[1]) + (hi[2] - lo[2])) / 3 : 0
   if (Number.isFinite(span) && span > 0) {
     nv.crosshairGap = span * CROSSHAIR_GAP_FRACTION
+    // Likewise a distance in mm; about the default's share of a human head.
+    nv.volumeCinematic = { aoRadiusMM: span * 0.02 }
   }
   nv.drawScene()
 }
@@ -1898,6 +2052,8 @@ function renderHud() {
     <div class="row"><span class="key">backend</span><span>${nv?.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span></div>
     <div class="row"><span class="key">source</span><span>${html(source.sourceUrl)}</span></div>
     <div class="row"><span class="key">shape</span><span>${source.shape.join(' x ')} ${source.dtype}</span></div>
+    <div class="row"><span class="key">zoom</span><span>${html(zoomSummary())}</span></div>
+    <div class="row"><span class="key">plan</span><span>${html(planSummary())}</span></div>
     <div class="row"><span class="key">viewer chunks</span><span>${gridDims.join(' x ')} @ ${planChunkShape.join(' x ')}</span></div>
     ${nativeRow}
     <div class="row"><span class="key">transport</span><span>${html(source.transportLabel)}</span></div>
@@ -1929,7 +2085,24 @@ const REFOCUS_WINDOW_MS = 600
 // bricks that take seconds to arrive, and the honest signal for that is a
 // progress badge rather than a viewport that appears to have stalled. Driven
 // off chunkStreamStats (authoritative residency) at the HUD's ~8 Hz poll.
+// Show "Preparing load" now: the HUD poll that normally draws it may not be
+// running yet (first load), and a source change awaits its metadata first.
+function showPreparing() {
+  loadingState.isPreparing = true
+  renderLoading()
+}
+
 function renderLoading() {
+  if (loadingState.isPreparing) {
+    els.loading.classList.add('busy')
+    if (loadingState.label !== 'Preparing load') {
+      loadingState.label = 'Preparing load'
+      els.loadingLabel.textContent = loadingState.label
+    }
+    els.loadingCount.textContent = ''
+    els.loadingFill.style.width = '0%'
+    return
+  }
   const stream = nv?.chunkStreamStats()
   const total = stream?.total ?? 0
   const outstanding = stream ? stream.inFlight + stream.pending : 0
@@ -2038,11 +2211,7 @@ function startHudPolling() {
         applyBlocks()
       }
     }
-    // Reconcile the slider/label with the live zoom from any source (wheel moves
-    // it with no 'change' event). syncZoomControl is UI-only and never nudges the
-    // octree, so the poll cannot perpetually re-fire refocus; the wheel's own
-    // replan is issued by the canvas wheel listener in main.
-    syncZoomControl()
+    updateFieldsOfView()
     renderHud()
     renderLoading()
     syncExplode()
@@ -2064,17 +2233,92 @@ function startHudPolling() {
 // the crosshair subscription if the focus changed, and re-plans -- no reload.
 // 'uniform' stops following the crosshair, so the Zoom control no longer
 // retargets the detail; that is the point of the plan, not a bug.
+// The plan the active handle last applied, and the latest switch request.
+// Switches run one after another, so each outcome lands in the order picked
+// and a failure restores the plan core last committed.
+let appliedPlan = ''
+let planRequest = 0
+let planChain = Promise.resolve()
+
 function applyBudgetPlan() {
-  activeCv?.setBudgetPlan(els.plan.value)
+  const value = els.plan.value
+  wantedPlan = value
+  syncPlanControls()
+  const cv = activeCv
+  if (!cv) return
+  const request = ++planRequest
+  planChain = planChain.then(async () => {
+    // Superseded before it started: the newer pick runs instead.
+    if (request !== planRequest || cv !== activeCv) return
+    try {
+      await cv.setBudgetPlan(planSpec(value))
+      if (cv !== activeCv) return
+      appliedPlan = value
+      if (request === planRequest) slicesRefusal = ''
+    } catch (err) {
+      if (request !== planRequest || cv !== activeCv) return
+      // Core refused (or could not read the slices floor) and kept the plan it
+      // had, so the menu goes back to it.
+      slicesRefusal = err instanceof Error ? err.message : String(err)
+      wantedPlan = appliedPlan
+      els.plan.value = appliedPlan
+    }
+    syncPlanControls()
+  })
+}
+
+// Explode spreads the 3D render's bricks; under slices it draws the floor alone,
+// the one whole volume cinematic can trace.
+function syncPlanControls() {
+  const isFloorOnly = isSlicesPlan(els.plan.value) && !els.plan.disabled
+  disableWhy(
+    els.explode,
+    isFloorOnly
+      ? 'Explode requires a tiled render plan (focus, uniform or interactive): a slices plan draws the 3D render as one whole volume, with no bricks to spread'
+      : '',
+  )
+  syncExplode()
+  const rgb = currentStore()?.rgb
+  els.renderMode.title = rgb
+    ? 'Cinematic rendering requires a scalar volume. This source uses RGB color.'
+    : ''
+  for (const option of els.renderMode.options) {
+    if (RENDER_MODES[option.value] === VOLUME_RENDER_MODE.CINEMATIC)
+      option.disabled =
+        !!rgb || !(isFloorOnly && activeCv && isSlicesPlan(appliedPlan))
+  }
+  applyRenderMode()
+}
+
+// Called before each OME-Zarr load, so an ineligible pick opens on focus.
+function syncSlicesOption(source) {
+  slicesRefusal = syncPlanMenu(
+    els.plan,
+    source.chunkSource.levels,
+    wantedPlan,
+    !NO_FLOOR,
+  )
+  syncPlanControls()
+}
+
+// The HUD's plan row: the floor the slices plan draws its render from, or why
+// the source could not use it.
+function planSummary() {
+  if (!activeCv) return 'n/a (single-level legacy path)'
+  const floor = activeCv.floor
+  if (isSlicesPlan(els.plan.value) && floor)
+    return `${els.plan.value}: render from floor L${floor.level} (${floor.dims.join(' x ')})`
+  return slicesRefusal ? `${els.plan.value} (${slicesRefusal})` : els.plan.value
 }
 
 function applyLayout() {
   if (!nv) return
   nv.sliceType = Number(els.layout.value)
-  // The render-camera zoom is layout-dependent (see applyZoom): switching to or
-  // from the render view must update scaleMultiplier and re-frame so the newly
-  // in-frustum blocks are requested (applyZoom -> applyBlocks -> drawScene).
-  applyZoom()
+  el('renderPanel').hidden = ![
+    SLICE_TYPE.MULTIPLANAR,
+    SLICE_TYPE.RENDER,
+  ].includes(nv.sliceType)
+  applyBlocks()
   renderHud()
 }
 
@@ -2124,7 +2368,7 @@ async function runReload(token, options) {
   // Superseded while queued in the chain: a newer reload owns the scene, so do
   // nothing (do not touch activeSource/activeCv/the volume list).
   if (token !== reloadToken) return
-  hideFallback()
+  hideFallback(els.fallback)
   stats = freshStats()
   // Hard-reset the badge: the outgoing source's linger must not carry a stale
   // "N / M blocks" over the new one's first frames.
@@ -2133,6 +2377,7 @@ async function runReload(token, options) {
   loadingState.label = ''
   loadingState.planEpoch = 0
   els.loading.classList.remove('busy')
+  showPreparing()
   // The fresh volume starts un-exploded; syncExplode re-applies the slider's
   // explode once this load settles.
   appliedExplodeScale = 1
@@ -2154,7 +2399,8 @@ async function runReload(token, options) {
       // OME-Zarr: hand the pyramid to the core crosshair-focused multi-LOD API.
       // It builds the streamed NVImage, the octree plan, the concurrency-bounded
       // per-level fetch dispatch, and follows the crosshair — all in core.
-      const win = parseWindow(activeSource.defaultWindow)
+      const enteredWindow = parseWindow(null)
+      const win = enteredWindow ?? activeSource.defaultWindow
       // Stop crosshair-follow on the outgoing handle; its NVImage stays in the
       // scene (captured as `stale`) until the new one is resident, so the render
       // never blanks between reloads.
@@ -2164,6 +2410,8 @@ async function runReload(token, options) {
       // The Level cap used for THIS load; re-read after the load to catch a
       // dropdown change made while the load was in flight (see below).
       const loadLevel = selectedLevelIndex(activeSource)
+      syncSlicesOption(activeSource)
+      const loadPlan = els.plan.value
       const cv = await nv.loadChunkedVolume(
         createZarrChunkedSource(activeSource),
         {
@@ -2178,11 +2426,9 @@ async function runReload(token, options) {
           // one suppresses that, which is what the characterised stores want.
           ...(win ? { calMin: win.min, calMax: win.max } : {}),
           colormap: els.colormap.value,
-          // Policy (where the detail goes, how many bricks it may cost) comes
-          // from the named plan; only the VRAM ceiling is pinned by the demo,
-          // and an individual option wins over the plan by design.
-          budgetPlan: els.plan.value,
-          budgetBytes: MULTILOD_BUDGET_BYTES,
+          // Policy and VRAM ceiling both come from planSpec: 2 GB for the named
+          // plans, a per-entry budget for each slices floor size.
+          budgetPlan: planSpec(els.plan.value),
           // deviceLimit is omitted: core now defaults it from the host's
           // maxTextureDimension3D, which this demo sets to 256 (see the NiiVue
           // construction) -- the same value the explicit option used to pass.
@@ -2204,7 +2450,10 @@ async function runReload(token, options) {
         return
       }
       activeCv = cv
-      if (!win) {
+      appliedPlan = loadPlan
+      syncPlanControls()
+      planRequest++
+      if (!enteredWindow) {
         // Percentiles land on long floats; the field is an editable control, so
         // show a readable number rather than 15 significant digits.
         const tidy = (value) => Number(value.toPrecision(6))
@@ -2221,6 +2470,8 @@ async function runReload(token, options) {
       // the cap now so the octree can't diverge from what the control shows.
       const nowLevel = selectedLevelIndex(activeSource)
       if (nowLevel !== loadLevel) activeCv.setMaxDetail(nowLevel)
+      // Likewise a Plan change made during the load.
+      if (els.plan.value !== loadPlan) void applyBudgetPlan()
     } else {
       // Synthetic: single-shard streamed volume on the legacy grid path.
       // loadVolumes REPLACES the scene, so it also clears any prior streamed
@@ -2232,38 +2483,57 @@ async function runReload(token, options) {
       if (token !== reloadToken) return
     }
 
+    // A new source has its own extents: drop the old one's pan and zoom. Keyed
+    // on the source, not the reload, since a settings reload can finish a switch.
+    // The credit follows the displayed volume, so a failed switch keeps the old one.
+    if (activeSource !== viewSource) {
+      resetView()
+      viewSource = activeSource
+      renderCredit(els.credit, activeSource.attribution)
+      applyYoke()
+    }
+    // Lays out the new volume and redraws the block outlines for its plan.
     applyLayout()
-    // loadVolumes resets the camera/zoom and drops any prior boxes; reapply the
-    // current zoom, focus ROI, and block outlines for the freshly loaded plan.
-    applyZoom()
     // The scene extents are only known now, and each source has its own scale, so
     // re-derive the crosshair size for the volume that just landed.
     applyCrosshair()
-    // loadChunkedVolume already installed the floor, but it ran while the
-    // outgoing volume was still the base (this reload is additive); re-apply now
-    // that the scene holds only the new one. The built floor is cached, so this
-    // costs no extra fetch. The synthetic path has no pyramid, so it clears.
-    if (activeSource.kind === 'omezarr' && activeCv) {
-      await activeCv.applyCoarseFloor()
-    } else {
-      await nv.setBaseCoarseFloor(null)
-    }
+    // The synthetic path has no pyramid: free the outgoing volume's floor.
+    if (activeSource.kind !== 'omezarr') await nv.setBaseCoarseFloor(null)
   } catch (err) {
     if (token !== reloadToken) return
-    showFallback(err instanceof Error ? err.message : String(err))
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
+  } finally {
+    if (token === reloadToken) loadingState.isPreparing = false
   }
 }
 
 async function main() {
   makeDraggable(els.hud)
+  const source = new URLSearchParams(location.search).get('source')
+  if (
+    Array.from(els.source.options).some((option) => option.value === source)
+  ) {
+    els.source.value = source
+  }
   // A ?plan= naming something the control does not offer leaves the markup's
   // default selected, which matches how core degrades an unknown plan name.
   els.plan.value = INITIAL_BUDGET_PLAN
-  if (!els.plan.value) els.plan.value = 'uniform'
-  setDefaultWindowForSelectedSource()
-  setRenderModeForSelectedSource()
-  if (RENDER_PARAM) els.renderMode.value = RENDER_PARAM
+  if (!els.plan.value) els.plan.value = 'slices-384'
+  wantedPlan = els.plan.value
+  showPreparing()
   await refreshLevelControl()
+  // A small screen starts with the panel shrunk: open, it covers the image.
+  if (matchMedia('(max-width: 900px)').matches) el('renderPanel').open = false
+  // After the probe: a source picked during it (no listener yet) gets its own
+  // defaults; ?render= still wins.
+  setDefaultWindowForSelectedSource()
+  setColormapForSelectedSource()
+  const render = new URLSearchParams(location.search).get('render')
+  wantedRenderMode = Object.hasOwn(RENDER_MODES, render)
+    ? render
+    : render === 'cinematic'
+      ? 'cinematic-better'
+      : sourceRenderMode()
 
   nv = new NiiVue({
     backend,
@@ -2278,6 +2548,9 @@ async function main() {
     maxChunkResidencyBytes: DEFAULT_RESIDENCY_BYTES,
   })
   await nv.attachToCanvas(els.canvas)
+  // Zoomed slices pan to keep the crosshair in view when it moves from
+  // outside them (a render double-click, the keyboard).
+  nv.isPanFollowingCrosshair = true
   // A WebGPU adapter whose device request fails inside attach leaves WebGL2
   // with WebGPU's residency budget; reload once so the budget matches.
   if (nv.backend !== backend) {
@@ -2290,11 +2563,14 @@ async function main() {
   // A "~" before a value marks a coarse-level read: the finest brick there is
   // not decoded yet.
   nv.addEventListener('locationChange', (e) => {
-    document.getElementById('location').textContent = e.detail.string
+    document.getElementById('location').textContent = viewSource?.storeDef?.rgb
+      ? `${e.detail.mm.map((mm) => mm.toFixed(1)).join(' × ')} mm`
+      : e.detail.string
   })
   // Browsers restore a range input's value across a reload, so push the slider's
   // current position into the fresh instance rather than assuming the default.
   applySampleRate()
+  applyOpacity()
   applyGamma()
   applyLodCompensation()
   applyLodOpacity()
@@ -2307,8 +2583,9 @@ async function main() {
 
   els.source.addEventListener('change', async () => {
     setDefaultWindowForSelectedSource()
-    setRenderModeForSelectedSource()
-    applyRenderMode()
+    setColormapForSelectedSource()
+    wantedRenderMode = sourceRenderMode()
+    showPreparing()
     await refreshLevelControl()
     void reloadVolume({ reloadSource: true })
   })
@@ -2321,8 +2598,12 @@ async function main() {
   })
   els.plan.addEventListener('change', applyBudgetPlan)
   els.layout.addEventListener('change', applyLayout)
-  els.renderMode.addEventListener('change', applyRenderMode)
+  els.renderMode.addEventListener('change', () => {
+    wantedRenderMode = els.renderMode.value
+    applyRenderMode()
+  })
   els.colormap.addEventListener('change', () => {
+    userColormap = els.colormap.value
     void reloadVolume()
   })
   els.window.addEventListener('change', () => {
@@ -2331,8 +2612,12 @@ async function main() {
   // Explode is a render-time per-brick offset, not a data change, so update it
   // live on the resident volume instead of re-streaming.
   els.explode.addEventListener('input', applyExplode)
-  els.zoom.addEventListener('input', applyZoom)
+  els.resetView.addEventListener('click', resetView)
+  els.yokeZoom.addEventListener('change', applyYoke)
+  // A reload restores the checkbox; push it into the fresh instance.
+  applyYoke()
   els.samples.addEventListener('input', applySampleRate)
+  els.opacity.addEventListener('input', applyOpacity)
   els.gamma.addEventListener('input', applyGamma)
   els.lodComp.addEventListener('input', applyLodCompensation)
   els.lodOpacity.addEventListener('input', applyLodOpacity)
@@ -2349,8 +2634,11 @@ async function main() {
   const applyDragModes = () => {
     nv.primaryDragMode = Number(els.primaryDrag.value)
     nv.secondaryDragMode = Number(els.secondaryDrag.value)
+    // Slices pan by default while the render keeps rotating (core renderDragMode).
+    nv.renderDragMode = els.renderDrag.value
   }
   els.primaryDrag.addEventListener('change', applyDragModes)
+  els.renderDrag.addEventListener('change', applyDragModes)
   els.secondaryDrag.addEventListener('change', applyDragModes)
   // A reload restores the selects; push them into the fresh instance.
   applyDragModes()
@@ -2361,16 +2649,28 @@ async function main() {
   // Crosshair-follow (finest bricks track the crosshair) is owned by the core
   // NVChunkedVolume — no demo-side locationChange wiring needed.
 
-  // PROGRAMMATIC zoom path: nv.scaleMultiplier / nv.pan2Dxyzmm setters emit
-  // 'change'. Sync the slider UI and nudge the octree to re-plan -- unless the
-  // change came from applyZoom (slider drag), which already issued its own single
-  // refocus and sets zoomNudgeInApplyZoom to suppress a duplicate here.
+  // Zoom and pan (wheel, pinch, zoom box, reset) emit 'change': nudge the
+  // octree to re-plan for the new view (slices re-plans itself on 2D changes
+  // and ignores the render zoom).
   nv.addEventListener('change', (e) => {
     const prop = e.detail?.property
     if (prop !== 'scaleMultiplier' && prop !== 'pan2Dxyzmm') return
-    syncZoomControl()
-    if (!zoomNudgeInApplyZoom) activeCv?.refocus()
+    // The render wheel and zoom drag bypass the yoke: hold the synthetic
+    // render at 1 too (see applyYoke). The setter re-emits with 1. Keyed on the
+    // displayed source: mid-switch, activeSource already names the next one.
+    if (
+      prop === 'scaleMultiplier' &&
+      e.detail.value !== 1 &&
+      viewSource?.kind === 'synthetic'
+    ) {
+      nv.scaleMultiplier = 1
+      return
+    }
+    if (!isSlicesPlan(els.plan.value)) activeCv?.refocus()
+    scheduleFieldsOfView()
   })
+  for (const event of ['locationChange', 'sliceTypeChange', 'canvasResize'])
+    nv.addEventListener(event, scheduleFieldsOfView)
 
   // A contrast drag (right button) re-windows the volume: show it in the field.
   nv.addEventListener('volumeUpdated', (e) => {
@@ -2382,19 +2682,6 @@ async function main() {
       max: tidy(changes.calMax),
     })
   })
-
-  // WHEEL zoom path: the wheel handler mutates the zoom on the model directly, so
-  // it emits no 'change' event -- the poll only syncs the slider UI from it. Issue
-  // the octree re-plan here (event-driven, so no perpetual re-fire); core debounces
-  // refocus, and a wheel that only steps the crosshair re-plans an unchanged zoom
-  // (cheap no-op). The poll reconciles the slider/label afterward.
-  els.canvas.addEventListener(
-    'wheel',
-    () => {
-      activeCv?.refocus()
-    },
-    { passive: true },
-  )
 
   await reloadVolume({ reloadSource: true })
   startHudPolling()
@@ -2447,5 +2734,5 @@ async function main() {
 }
 
 main().catch((err) => {
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

@@ -44,7 +44,7 @@ export class CompassRenderer extends NVRenderer {
   ): void {
     if (!this.isReady || !this._shader || compasses.length === 0) return
     this._shader.use(gl)
-    const { mvp, slice, toCamera, stage } = this._shader.uniforms
+    const { mvp, slice, light, stage } = this._shader.uniforms
     const pass = (value: number, depthFunc: number, hasColor: boolean) => {
       gl.uniform1i(stage, value)
       gl.depthFunc(depthFunc)
@@ -62,7 +62,7 @@ export class CompassRenderer extends NVRenderer {
       gl.viewport(origin[0] + x, origin[1] - y - h, w, h)
       gl.uniformMatrix4fv(mvp, false, uniforms, 0, 16)
       gl.uniform4fv(slice, uniforms, 16, 4)
-      gl.uniform4fv(toCamera, uniforms, 20, 4)
+      gl.uniform4fv(light, uniforms, 20, 4)
       pass(RESET, gl.ALWAYS, false)
       pass(SOLID, gl.LESS, true)
       // Depth first, so only the nearest hidden surface is blended

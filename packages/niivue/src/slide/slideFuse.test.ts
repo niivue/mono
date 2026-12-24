@@ -148,13 +148,45 @@ describe('fuseSamples', () => {
     expect(grey(rgba)).toEqual([255, 127, 57]) // 255 - round(155 * 255 / 200)
   })
 
-  it('windows int16 and float32 samples; NaN is black', () => {
+  it('windows int16 and float32 samples', () => {
     expect(
       grey(fuseSamples(new Int16Array([-100, 0, 100]), 3, plan(-100, 100))),
     ).toEqual([0, 128, 255])
     expect(
-      grey(fuseSamples(new Float32Array([0.25, Number.NaN, 2]), 3, plan(0, 1))),
+      grey(fuseSamples(new Float32Array([0.25, 0, 2]), 3, plan(0, 1))),
     ).toEqual([64, 0, 255])
+  })
+
+  it('a pixel missing (NaN) in every intensity channel is transparent', () => {
+    // Pixels: both channels, first only, second only, neither, neither + label.
+    const samples = Float32Array.of(
+      ...[1, 0, Number.NaN, Number.NaN, Number.NaN],
+      ...[1, Number.NaN, 0, Number.NaN, Number.NaN],
+      ...[0, 0, 0, 0, 1],
+    )
+    // Inverted, so level 0 is a bright colour that a missing sample must not add.
+    const layers = [
+      { plane: 0, calMin: 0, calMax: 1, colormap: 'red' },
+      { plane: 1, calMin: 0, calMax: 1, colormap: 'blue' },
+    ]
+    const table = labelTable([{ id: 1, rgba: [0, 255, 0, 255] }])
+    for (const additive of [false, true])
+      expect(
+        Array.from(
+          fuseSamples(samples, 5, {
+            layers,
+            labels: [{ plane: 2, table, selected: null }],
+            additive,
+            invert: true,
+          }),
+        ),
+      ).toEqual([
+        ...[0, 0, 0, 255],
+        ...[255, 0, 0, 255],
+        ...[0, 0, 255, 255],
+        ...[0, 0, 0, 0],
+        ...[0, 255, 0, 255],
+      ])
   })
 
   it('combines channels by max or saturating sum; none is opaque black', () => {
@@ -266,7 +298,7 @@ describe('fuseUniforms', () => {
         ).toBeLessThanOrEqual(1)
       })
     }
-    // The CPU reference keeps -max..max a real window, not NaN level 0.
+    // The CPU reference keeps -max..max a real window.
     const mid = fuseSamples(Float32Array.of(0), 1, {
       layers: [{ plane: 0, colormap: 'gray', calMin: -M, calMax: M }],
       labels: [],

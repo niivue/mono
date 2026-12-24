@@ -39,11 +39,15 @@ export type BakedTransferFunction = {
   material: Uint8Array
   /** R8, TF_W: the most opaque an intensity gets at any gradient. */
   maxAlpha: Uint8Array
+  /** R16UI, TF_W: inclusive count of bins <= x with maxAlpha > 0 (for O(1) block occupancy). */
+  maxAlphaPrefix: Uint16Array
   huMin: number
   huMax: number
   gMax: number
   shininess: number
   labelBlend: number
+  /** 1 / peak alpha of a map without `E`, whose cut faces need solidifying; else 0. */
+  cutSolid: number
 }
 
 function interpNodes(
@@ -105,15 +109,22 @@ export function bakeTransferFunction(
       maxAlpha[x] = Math.max(maxAlpha[x], Math.ceil(a))
     }
   }
+  const maxAlphaPrefix = new Uint16Array(TF_W)
+  for (let x = 0, sum = 0; x < TF_W; x++) {
+    if (maxAlpha[x] > 0) sum++
+    maxAlphaPrefix[x] = sum
+  }
   return {
     color,
     material,
     maxAlpha,
+    maxAlphaPrefix,
     huMin: huMin * scale,
     huMax: huMax * scale,
     gMax: gMax * scale,
     shininess: cmap.shininess ?? 40,
     labelBlend: cmap.labelBlend ?? 0,
+    cutSolid: cmap.E ? 0 : 255 / Math.max(...A, 1),
   }
 }
 
@@ -155,71 +166,134 @@ export function labelMaterials(
   return { materials, isVisible }
 }
 
+/** The rows (x runs) of `src` that hold a label. */
+function labelRows(src: Uint8Array, nx: number): Uint8Array {
+  const rowHasData = new Uint8Array(src.length / nx)
+  const isAligned = ((src.byteOffset | nx) & 3) === 0
+  const words = isAligned
+    ? new Uint32Array(src.buffer, src.byteOffset, src.length >>> 2)
+    : src
+  const n = isAligned ? nx >>> 2 : nx
+  for (let r = 0; r < rowHasData.length; r++) {
+    const end = (r + 1) * n
+    let i = r * n
+    // Skip 8 empty words per branch in sparse drawings.
+    for (; i + 8 <= end; i += 8) {
+      const a = words[i] | words[i + 1] | words[i + 2] | words[i + 3]
+      const b = words[i + 4] | words[i + 5] | words[i + 6] | words[i + 7]
+      if (a | b) break
+    }
+    while (i < end && !words[i]) i++
+    if (i < end) rowHasData[r] = 1
+  }
+  return rowHasData
+}
+
 /**
  * Material id per voxel: a visible label spreads one voxel (6-neighbours)
  * into unlabeled or hidden neighbours, so a structure's surface comes from
  * the intensity ramp across its partial-volume voxels rather than stopping at
- * the categorical label boundary. Hidden labels left over become HIDDEN_LABEL.
+ * the categorical label boundary. Hidden labels left over become HIDDEN_LABEL;
+ * labels missing from `isKnown` count as unlabeled. `zRange` (inclusive) spans
+ * every slice with a non-zero id.
  */
 export function dilateLabels(
   src: Uint8Array,
   dims: readonly [number, number, number],
   isVisible: Uint8Array,
-): Uint8Array {
+  isKnown?: Uint8Array,
+  rows = labelRows(src, dims[0]),
+): { ids: Uint8Array; zRange: [number, number] } {
   const [nx, ny, nz] = dims
-  const sz = nx * ny
-  const out = new Uint8Array(src.length)
-  // First visible neighbour wins; each test skips the face the voxel is on.
-  const spread = (i: number, x: number, y: number, z: number): number => {
-    if (x < nx - 1 && isVisible[src[i + 1]]) return src[i + 1]
-    if (x > 0 && isVisible[src[i - 1]]) return src[i - 1]
-    if (y < ny - 1 && isVisible[src[i + nx]]) return src[i + nx]
-    if (y > 0 && isVisible[src[i - nx]]) return src[i - nx]
-    if (z < nz - 1 && isVisible[src[i + sz]]) return src[i + sz]
-    if (z > 0 && isVisible[src[i - sz]]) return src[i - sz]
-    return 0
-  }
-  for (let z = 0, i = 0; z < nz; z++) {
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++, i++) {
-        const l = src[i]
-        if (isVisible[l]) {
-          out[i] = l
-          continue
+  const ids = new Uint8Array(src.length)
+  // What a label writes to its neighbours, and to its own voxel if not visible.
+  const vis = isVisible.map((v, k) => (v ? k : 0))
+  const cut = isVisible.map((_, k) =>
+    k && (!isKnown || isKnown[k]) ? HIDDEN_LABEL : 0,
+  )
+  for (let z = 0, r = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++, r++) {
+      // At a volume face the offset is 0: the voxel itself, known not visible.
+      const nextRow = y < ny - 1 ? 1 : 0
+      const prevRow = y > 0 ? 1 : 0
+      const upRow = z < nz - 1 ? ny : 0
+      const downRow = z > 0 ? ny : 0
+      if (
+        !(
+          rows[r] |
+          rows[r + nextRow] |
+          rows[r - prevRow] |
+          rows[r + upRow] |
+          rows[r - downRow]
+        )
+      )
+        continue
+      const next = nextRow * nx
+      const prev = prevRow * nx
+      const up = upRow * nx
+      const down = downRow * nx
+      const end = (r + 1) * nx
+      let left = 0
+      let l = src[r * nx]
+      for (let i = r * nx; i < end; i++) {
+        const right = i + 1 < end ? src[i + 1] : 0
+        if (vis[l]) ids[i] = l
+        else {
+          const n = src[i + next]
+          const p = src[i - prev]
+          const u = src[i + up]
+          const d = src[i - down]
+          // First visible neighbour wins.
+          if (l | right | left | n | p | u | d)
+            ids[i] =
+              vis[right] ||
+              vis[left] ||
+              vis[n] ||
+              vis[p] ||
+              vis[u] ||
+              vis[d] ||
+              cut[l]
         }
-        out[i] = spread(i, x, y, z) || (l === 0 ? 0 : HIDDEN_LABEL)
+        left = l
+        l = right
       }
     }
   }
-  return out
+  const zMin = Math.floor(rows.indexOf(1) / ny) - 1
+  const zMax = Math.floor(rows.lastIndexOf(1) / ny) + 1
+  return { ids, zRange: [Math.max(0, zMin), Math.min(nz - 1, zMax)] }
 }
 
 /**
- * A drawing's label ids. Its bitmap is already in RAS order, whatever its
- * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), become unlabeled:
- * as hidden labels they would cut holes in the anatomy. `ids` is null for an
- * empty drawing; `anyVisible` is set when a visible label has a voxel.
+ * What a drawing holds. Its bitmap is already in RAS order, whatever its
+ * header says. Ids `table` lacks, and 255 (HIDDEN_LABEL), are not `isKnown`:
+ * as hidden labels they would cut holes in the anatomy.
  */
-function drawingLabelIds(
+function scanDrawing(
   bitmap: Uint8Array,
+  nx: number,
   table: ColorMap,
   isVisible: Uint8Array,
-): { ids: Uint8Array | null; anyVisible: number } {
-  const remap = new Uint8Array(256)
+) {
+  const rows = labelRows(bitmap, nx)
+  const seen = new Uint8Array(256)
+  for (let r = 0; r < rows.length; r++) {
+    if (!rows[r]) continue
+    const end = (r + 1) * nx
+    for (let i = r * nx; i < end; i++) seen[bitmap[i]] = 1
+  }
+  const isKnown = new Uint8Array(256)
   for (let i = 0; i < table.R.length; i++) {
     const k = table.I?.[i] ?? i
-    if (k > 0 && k < HIDDEN_LABEL) remap[k] = k
+    if (k > 0 && k < HIDDEN_LABEL) isKnown[k] = 1
   }
-  const ids = new Uint8Array(bitmap.length)
-  let anyVisible = 0
-  let anyLabel = 0
-  for (let i = 0; i < bitmap.length; i++) {
-    const id = remap[bitmap[i]]
-    ids[i] = id
-    anyVisible |= isVisible[id]
-    anyLabel |= id
+  return {
+    rows,
+    isKnown,
+    anyLabel: seen.some((s, k) => s && isKnown[k]),
+    anyVisible: seen.some((s, k) => s && isVisible[k]),
+    has255: seen[HIDDEN_LABEL] === 1,
   }
-  return { ids: anyLabel ? ids : null, anyVisible }
 }
 
 /**
@@ -415,7 +489,7 @@ export function packMarchParams(p: {
   width: number
   height: number
   frame: number
-  options: CinematicOptions
+  options: CinematicFrameOptions
   tf: BakedTransferFunction
   clip: Float32Array
   labelInfo: readonly number[]
@@ -453,7 +527,13 @@ export function packMarchParams(p: {
   out.set(p.clip, 72)
   out.set(p.labelInfo, 124)
   out.set(p.overlayInfo, 128)
-  out.set([s.isStochasticLighting ? 1 : 0, 0, 0, 0], 132)
+  const opacity = s.opacityCorrection ?? 1
+  // A cut face stays solid while the volume thins (scaled with it, the noise
+  // behind would show again), then fades below 0.05 so that 0 is transparent.
+  const cutExtinction = 4 * Math.min(1, 20 * opacity)
+  // lighting.x: 0 = exact per-step, 1 = unbiased stochastic, 2 = 2-layer deferred.
+  const lightingMode = s.isDeferredLighting ? 2 : s.isStochasticLighting ? 1 : 0
+  out.set([lightingMode, opacity, tf.cutSolid, cutExtinction], 132)
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)
   return out
 }
@@ -463,10 +543,14 @@ export function packExtinctionParams(
   geometry: CinematicGeometry,
   tf: BakedTransferFunction,
   labelInfo: readonly number[],
+  opacityCorrection = 1,
 ): Float32Array {
   const out = new Float32Array(EXT_PARAM_FLOATS)
   out.set(geometry.gradToMM, 0)
-  out.set([tf.huMin, tf.huMax, tf.gMax, geometry.voxelMM], 16)
+  // Here tf.w is only the extinction's reference step: a longer one thins it.
+  // The floor keeps it finite at 0.
+  const refStep = geometry.voxelMM / Math.max(opacityCorrection, 1e-6)
+  out.set([tf.huMin, tf.huMax, tf.gMax, refStep], 16)
   out.set(labelInfo, 20)
   return out
 }
@@ -583,7 +667,7 @@ export function tileMarchParams(
   frame: number,
   geometry: CinematicGeometry,
   tf: BakedTransferFunction,
-  options: CinematicOptions,
+  options: CinematicFrameOptions,
   labelInfo: readonly number[],
   hasOverlay: boolean,
 ): Float32Array {
@@ -625,21 +709,75 @@ export function clipTint(color: ArrayLike<number>): number[] {
 export function findLabelVolume(volumes: readonly NVImage[]): NVImage | null {
   const base = volumes[0]
   if (!base?.dimsRAS || !base.frac2mm) return null
+  let offGrid: NVImage | null = null
   for (let i = 1; i < volumes.length; i++) {
     const v = volumes[i]
     // PAQD voxels are RGBA label/probability pairs, not label ids.
     if (!v.colormapLabel || isPaqd(v.hdr) || drawnOpacity(v) <= 0) continue
     if (!v.dimsRAS || !v.frac2mm) continue
-    const sameDims = [1, 2, 3].every(
-      (d) => v.dimsRAS?.[d] === base.dimsRAS?.[d],
-    )
-    const frac2mm = v.frac2mm
-    const sameMM = Array.from(base.frac2mm).every(
-      (x, k) => Math.abs(x - frac2mm[k]) < 1e-3,
-    )
-    if (sameDims && sameMM) return v
+    if (isOnGrid(v, base)) return v
+    offGrid ??= v
   }
-  return null
+  // Labels on another grid are resampled onto the base grid (resampleLabelIds).
+  return offGrid
+}
+
+/** `vol` shares `base`'s RAS voxel grid: its label ids upload as they are. */
+function isOnGrid(vol: NVImage, base: NVImage): boolean {
+  const f = vol.frac2mm
+  return (
+    !!f &&
+    !!base.frac2mm &&
+    [1, 2, 3].every((d) => vol.dimsRAS?.[d] === base.dimsRAS?.[d]) &&
+    Array.from(base.frac2mm).every((x, k) => Math.abs(x - f[k]) < 1e-3)
+  )
+}
+
+/**
+ * Nearest-neighbour label ids on the base grid: each base voxel centre takes
+ * the label voxel it falls in, 0 outside the label volume. Dims are RAS
+ * [x, y, z]; frac2mm maps texture coordinates (voxel i centre at (i + 0.5) / dim) to mm.
+ */
+export function resampleLabelIds(
+  ids: Uint8Array,
+  labelDims: readonly number[],
+  labelFrac2mm: mat4,
+  baseDims: readonly number[],
+  baseFrac2mm: mat4,
+): Uint8Array {
+  const [lx, ly, lz] = labelDims
+  const [bx, by, bz] = baseDims
+  const mm2frac = mat4.invert(mat4.create(), labelFrac2mm)
+  if (!mm2frac) return new Uint8Array(bx * by * bz)
+  // Base voxel (i, j, k) -> continuous label voxel: diag(labelDims) * mm2frac * frac2mm * ((ijk + 0.5) / baseDims).
+  const m = mat4.multiply(mat4.create(), mm2frac, baseFrac2mm)
+  const ld = [lx, ly, lz]
+  const col = (c: number, scale: number) =>
+    [0, 1, 2].map((r) => (m[c * 4 + r] * ld[r]) / scale)
+  const cx = col(0, bx)
+  const cy = col(1, by)
+  const cz = col(2, bz)
+  const o = [0, 1, 2].map(
+    (r) => m[12 + r] * ld[r] + (cx[r] + cy[r] + cz[r]) / 2,
+  )
+  const out = new Uint8Array(bx * by * bz)
+  let n = 0
+  for (let k = 0; k < bz; k++) {
+    for (let j = 0; j < by; j++) {
+      let px = o[0] + j * cy[0] + k * cz[0]
+      let py = o[1] + j * cy[1] + k * cz[1]
+      let pz = o[2] + j * cy[2] + k * cz[2]
+      for (let i = 0; i < bx; i++, n++, px += cx[0], py += cx[1], pz += cx[2]) {
+        const x = Math.floor(px)
+        const y = Math.floor(py)
+        const z = Math.floor(pz)
+        // The base reaches past the label volume's field of view: unlabeled there.
+        if (x >= 0 && x < lx && y >= 0 && y < ly && z >= 0 && z < lz)
+          out[n] = ids[x + lx * (y + ly * z)]
+      }
+    }
+  }
+  return out
 }
 
 /** The drawing as cinematic's labels. */
@@ -674,6 +812,14 @@ export function cinematicDrawing(
 export function hasScalarIntensity(vol: NVImage): boolean {
   const dt = vol.hdr?.datatypeCode
   return dt !== NiiDataType.DT_RGB24 && dt !== NiiDataType.DT_RGBA32
+}
+
+/** The settings plus what a frame takes from the scene. */
+export type CinematicFrameOptions = CinematicOptions & {
+  /** `volumeOpacityCorrection`, scaling the extinction. */
+  opacityCorrection?: number
+  /** Placement of the volume, when not its own: a streamed volume's floor. */
+  frac2mm?: mat4
 }
 
 /**
@@ -722,6 +868,8 @@ type CinematicIntensity = {
 type CinematicLabels = {
   /** Null when labels are off: bind a 1x1x1 zero texture. */
   ids: Uint8Array | null
+  /** Inclusive Z-slice span containing any non-zero voxels in `ids`; unset without. */
+  zRange?: [number, number]
   materials: Float32Array
   /** (labels on, unlabeled tissue scale, label colour blend, 0). */
   info: [number, number, number, number]
@@ -764,13 +912,20 @@ export class CinematicCpuCache {
   private _calibration: ((v: number) => number) | null = null
   private _labelBlend = 0
 
-  /** Label ids of `labelVol` in RAS order, or null when not 0..254. */
-  private _labelIds(labelVol: NVImage | null): Uint8Array | null {
+  /** Label ids of `labelVol` on `base`'s RAS grid, or null when not 0..254. */
+  private _labelIds(
+    labelVol: NVImage | null,
+    base: NVImage,
+  ): Uint8Array | null {
     const key = [
       labelVol,
       labelVol?._dataVersion ?? 0,
       labelVol?.frame4D,
       rasOrderKey(labelVol),
+      labelVol?.frac2mm,
+      base,
+      rasOrderKey(base),
+      base.frac2mm,
     ]
     if (sameKey(key, this._rawLabelKey)) return this._rawLabels
     this._rawLabelKey = key
@@ -793,18 +948,32 @@ export class CinematicCpuCache {
       }
       ids[i] = v
     }
-    this._rawLabels = ids
-    return ids
+    this._rawLabels =
+      isOnGrid(labelVol, base) ||
+      !labelVol.dimsRAS ||
+      !labelVol.frac2mm ||
+      !base.dimsRAS ||
+      !base.frac2mm
+        ? ids
+        : resampleLabelIds(
+            ids,
+            labelVol.dimsRAS.slice(1, 4),
+            labelVol.frac2mm,
+            base.dimsRAS.slice(1, 4),
+            base.frac2mm,
+          )
+    return this._rawLabels
   }
 
   /** Null when `vol` has no voxel data (nothing to draw). */
   update(
     vol: NVImage,
     labelVol: NVImage | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     drawing: CinematicDrawing | null = null,
   ): CinematicUpdate | null {
-    if (!vol.dimsRAS || !vol.frac2mm) return null
+    const frac2mm = options.frac2mm ?? vol.frac2mm
+    if (!vol.dimsRAS || !frac2mm) return null
     const labelCmap = labelVol?.colormap
       ? lookupColorMap(labelVol.colormap)
       : null
@@ -824,6 +993,9 @@ export class CinematicCpuCache {
       labelVol?._dataVersion ?? 0,
       labelVol?.frame4D,
       rasOrderKey(labelVol),
+      // Calibration reads the resampled ids, which either placement moves.
+      labelCmap?.normalize ? labelVol?.frac2mm : null,
+      labelCmap?.normalize ? vol.frac2mm : null,
       labelCmap?.normalize,
     ]
     if (!sameKey(intensityKey, this._intensityKey)) {
@@ -841,7 +1013,7 @@ export class CinematicCpuCache {
         vol.hdr?.scl_inter ?? 0,
       )
       sanitizeIntensities(img)
-      const ids = this._labelIds(labelVol)
+      const ids = this._labelIds(labelVol, vol)
       this._calibration =
         ids && labelCmap?.normalize
           ? calibrationMap(img, ids, labelCmap.normalize)
@@ -852,8 +1024,8 @@ export class CinematicCpuCache {
       if (this._scale !== 1) {
         for (let i = 0; i < img.length; i++) img[i] *= this._scale
       }
-      this._geometry = cinematicGeometry(vol.frac2mm, dims)
-      this._geometryFrac2mm = vol.frac2mm
+      this._geometry = cinematicGeometry(frac2mm, dims)
+      this._geometryFrac2mm = frac2mm
       out.intensity = {
         values: halfFloatBits(img),
         geometry: this._geometry,
@@ -861,9 +1033,9 @@ export class CinematicCpuCache {
       // Window (calibration) and label ids (grid) follow the intensities.
       this._tfKey = []
       this._labelKey = []
-    } else if (this._geometry && vol.frac2mm !== this._geometryFrac2mm) {
-      this._geometry = cinematicGeometry(vol.frac2mm, this._geometry.dims)
-      this._geometryFrac2mm = vol.frac2mm
+    } else if (this._geometry && frac2mm !== this._geometryFrac2mm) {
+      this._geometry = cinematicGeometry(frac2mm, this._geometry.dims)
+      this._geometryFrac2mm = frac2mm
       out.geometry = this._geometry
     }
     const own = options.colormap ? lookupColorMap(options.colormap) : null
@@ -910,6 +1082,9 @@ export class CinematicCpuCache {
           colormapKey(layerName),
           labelVol?.hiddenLabels?.join(),
           labelVol?.selectedLabels?.join(),
+          // Either placement moves an off-grid label volume's resampled ids.
+          labelVol?.frac2mm,
+          vol.frac2mm,
         ]
     if (!sameKey(labelKey, this._labelKey)) {
       this._labelKey = labelKey
@@ -925,29 +1100,36 @@ export class CinematicCpuCache {
             )
           : null
       let ids: Uint8Array | null = null
+      let scan: ReturnType<typeof scanDrawing> | undefined
       if (table && layerCmap && drawn) {
         const bitmap = getDrawingBitmap(drawn.vol)
-        const drawnIds = drawingLabelIds(bitmap, layerCmap, table.isVisible)
-        if (bitmap.includes(HIDDEN_LABEL)) {
+        scan = scanDrawing(bitmap, vol.dimsRAS[1], layerCmap, table.isVisible)
+        if (scan.has255) {
           this.labelProblem =
             'drawing label 255 is not drawn (cinematic draws 1-254)'
         }
         // In mode 'only' a drawing of hidden labels alone would blank the
         // anatomy. Not drawing it at all outranks the 255 warning.
-        if (drawnIds.anyVisible || options.labelMode !== 'only') {
-          ids = drawnIds.ids
-        } else if (drawnIds.ids) {
+        if (scan.anyVisible || options.labelMode !== 'only') {
+          if (scan.anyLabel) ids = bitmap
+        } else if (scan.anyLabel) {
           this.labelProblem =
             "the drawing is not drawn: label mode 'only' with all its labels hidden"
         }
       } else if (table) {
-        ids = this._labelIds(labelVol)
+        ids = this._labelIds(labelVol, vol)
         this.labelProblem = this._rawLabelProblem
       }
       if (ids && table && this._geometry) {
         const { materials, isVisible } = table
         out.labels = {
-          ids: dilateLabels(ids, this._geometry.dims, isVisible),
+          ...dilateLabels(
+            ids,
+            this._geometry.dims,
+            isVisible,
+            scan?.isKnown,
+            scan?.rows,
+          ),
           materials,
           info: [1, unlabeledScale, this._labelBlend, 0],
         }

@@ -37,6 +37,25 @@ async function heldTo(
   })
 }
 
+/** A read without the caller's fetch or any credentials. */
+export const plainFetch: SlideFetch = (url, init) =>
+  globalThis.fetch(url, { ...init, credentials: 'omit' })
+
+/**
+ * `slideFetch(f)` for `url`'s origin. `f` may add credentials, so what an
+ * untrusted document there names on another origin gets a plain fetch.
+ */
+export function originFetch(
+  f: SlideFetch | undefined,
+  url: string,
+): SlideFetch {
+  const own = slideFetch(f)
+  if (!f) return own
+  const { origin } = new URL(url)
+  return (u, init) =>
+    new URL(u).origin === origin ? own(u, init) : plainFetch(u, init)
+}
+
 /** Aborts when any given signal does; undefined when none is given. */
 export function anySignal(
   ...signals: [...(AbortSignal | null | undefined)[], AbortSignal]
@@ -59,8 +78,8 @@ export type RangeReplyError =
  * Why `response` cannot answer a read sent with Range header `range` (null:
  * not ranged), else null.
  * - 'whole-file': a 200 to a ranged read, i.e. the server ignored Range and
- *   sends the whole file. Both callers refuse it: no source wants a multi-GB
- *   slide or a whole shard per read.
+ *   sends the whole file. Callers refuse it (TIFF after one retry): no source
+ *   wants a multi-GB slide or a whole shard per read.
  * - 'misplaced': Content-Range starts elsewhere than the requested `bytes=N-`.
  *   Content-Range is absent cross-origin unless the server exposes it; then
  *   the reply is trusted.
@@ -71,7 +90,7 @@ export function rangeReplyError(
 ): RangeReplyError | null {
   if (range === null) return null
   if (response.status === 200) return { kind: 'whole-file' }
-  const got = /^bytes (\d+)-/.exec(
+  const got = /^bytes (\d+)-/i.exec(
     response.headers.get('Content-Range') ?? '',
   )?.[1]
   const want = /^bytes=(\d+)-/.exec(range)?.[1]
@@ -102,4 +121,34 @@ export async function readOk(
   if (!response.ok)
     await refuseReply(response, `${what} HTTP ${response.status}`)
   return readCapped(response, max)
+}
+
+/** Gzipped `body` inflated, at most `max` bytes; a truncated stream throws. */
+export const gunzip = (
+  body: Uint8Array | Blob,
+  max: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> =>
+  readCapped(
+    new Response(
+      new Blob([body as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip')),
+    ),
+    max,
+    signal,
+  ).catch((error) => {
+    // Browsers say "Failed to fetch".
+    throw error instanceof TypeError
+      ? new Error('cannot inflate: damaged, or gzip of several members')
+      : error
+  })
+
+export async function readJson(
+  url: string,
+  fetch: SlideFetch,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const body = await readOk(await fetch(url, { signal }), `${url}:`)
+  return JSON.parse(new TextDecoder().decode(body))
 }

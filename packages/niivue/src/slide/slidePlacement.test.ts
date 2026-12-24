@@ -25,39 +25,36 @@ import {
   EDGE_RIGHT,
   EDGE_TOP,
 } from '@/slide/tileGutter'
+import { makeSlideLevel, makeSlideManifest } from '@/testing/slideFixtures'
 
 // A storage level of `width` x `height` px in `tile` px tiles (edge tiles clipped).
-function storageLevel(
+const storageLevel = (
   width: number,
   height: number,
   tile: number,
   downsample = 1,
-): NVSlideLevelManifest {
-  const columns = Math.ceil(width / tile)
-  const rows = Math.ceil(height / tile)
-  const tiles: NVSlideTileManifest[] = []
-  for (let y = 0; y < rows; y++)
-    for (let x = 0; x < columns; x++)
-      tiles.push({
-        x,
-        y,
-        width: Math.min(tile, width - x * tile),
-        height: Math.min(tile, height - y * tile),
-      })
-  return {
-    ...{ index: 0, width, height, downsample, columns, rows },
-    ...{ tileWidth: tile, tileHeight: tile, tiles },
-  }
-}
+): NVSlideLevelManifest =>
+  makeSlideLevel({
+    width,
+    height,
+    downsample,
+    columns: Math.ceil(width / tile),
+    rows: Math.ceil(height / tile),
+    tileWidth: tile,
+  })
 
 const manifestOf = (
   level: NVSlideLevelManifest,
   width: number,
   height: number,
-): NVSlideManifest => ({
-  ...{ id: 'placed', name: 'placed', width, height },
-  ...{ dtype: 'uint8', channels: 'encoded-rgb', levels: [level] },
-})
+): NVSlideManifest =>
+  makeSlideManifest({
+    id: 'placed',
+    name: 'placed',
+    width,
+    height,
+    levels: [level],
+  })
 
 interface AxisPiece {
   t: number

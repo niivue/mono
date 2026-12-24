@@ -131,20 +131,8 @@ const colormapChoices = (view: View, continuous: boolean) =>
     ? view.colormapNames('continuous')
     : view.colormaps && [...view.colormaps]
 
-/** The volume properties a control can bind, by the names `set_volume` takes. */
-const VOLUME_PROPS: Record<
-  string,
-  {
-    field: keyof VolumeUpdate & keyof ShownVolume
-    shape: Shape
-    range?: (volume: ShownVolume) => {
-      min?: number
-      max?: number
-      step?: number
-    }
-    colormaps?: true
-  }
-> = {
+/** The properties volumes and mesh layers share, by the same names, in the order capabilities lists them. */
+const COLORMAP_PROPS = {
   opacity: {
     field: 'opacity',
     shape: 'number',
@@ -160,6 +148,23 @@ const VOLUME_PROPS: Record<
   cal_max: { field: 'calMax', shape: 'number', range: intensityRange },
   cal_min_neg: { field: 'calMinNeg', shape: 'number', range: intensityRange },
   cal_max_neg: { field: 'calMaxNeg', shape: 'number', range: intensityRange },
+} as const
+
+/** The volume properties a control can bind, by the names `set_volume` takes. */
+const VOLUME_PROPS: Record<
+  string,
+  {
+    field: keyof VolumeUpdate & keyof ShownVolume
+    shape: Shape
+    range?: (volume: ShownVolume) => {
+      min?: number
+      max?: number
+      step?: number
+    }
+    colormaps?: true
+  }
+> = {
+  ...COLORMAP_PROPS,
   frame: {
     field: 'frame4D',
     shape: 'number',
@@ -190,34 +195,35 @@ const VOLUME_PROPS: Record<
   },
 }
 
-/** The volume a `volume.<index>` bind was made for, and whether it is still at that index. */
-interface BoundVolume {
-  volume: ShownVolume
-  /** The bound volume while it is still at its index, otherwise undefined. */
-  current(): ShownVolume | undefined
-  /** Throws in words unless the bound volume is still at its index. */
+/** The volume or mesh a bind was made for, and whether it is still at its index. */
+interface BoundItem<T> {
+  item: T
+  /** The bound item while it is still at its index, otherwise undefined. */
+  current(): T | undefined
+  /** Throws in words unless the bound item is still at its index. */
   gone(): void
 }
 
 /**
- * The bind names an index, so a volume removed, reordered, or loaded again in
- * its place would take writes meant for this one. NiiVue changes a volume in
- * place, so the object itself says whether it is still the one bound.
+ * The bind names an index, so an item removed, reordered, or loaded again in
+ * its place would take writes meant for this one. NiiVue changes a volume or
+ * mesh in place, so the object itself says whether it is still the one bound.
  */
-function boundVolume(
-  view: View,
+function boundAt<T extends { name?: string }>(
+  at: () => T | undefined,
+  item: T,
+  kind: 'Volume' | 'Mesh',
   index: number,
-  volume: ShownVolume,
-): BoundVolume {
+): BoundItem<T> {
   return {
-    volume,
-    current: () => (view.volumes[index] === volume ? volume : undefined),
+    item,
+    current: () => (at() === item ? item : undefined),
     gone: () => {
-      const now = view.volumes[index]
-      if (!now) throw new Error(`Volume ${index} is no longer loaded.`)
-      if (now !== volume)
+      const now = at()
+      if (!now) throw new Error(`${kind} ${index} is no longer loaded.`)
+      if (now !== item)
         throw new Error(
-          `Volume ${index} is now ${now.name ?? 'another volume'}, not the one this control was bound to. Bind it again.`,
+          `${kind} ${index} is now ${now.name ?? `another ${kind.toLowerCase()}`}, not the one this control was bound to. Bind it again.`,
         )
     },
   }
@@ -238,7 +244,7 @@ function spreadTarget(
   bind: string,
   view: View,
   index: number,
-  bound: BoundVolume,
+  bound: BoundItem<ShownVolume>,
 ): Target {
   requireSpread(view)
   return {
@@ -258,7 +264,7 @@ function spreadTarget(
       const spread = value as number
       if (!(spread >= 1))
         throw new Error(`${bind} is 1 (the bricks touching) or more.`)
-      const volume = bound.volume
+      const volume = bound.item
       const claim = claimSpread(volume)
       if (await spreadVolume(view, index, volume, spread, claim))
         view.drawScene()
@@ -349,21 +355,7 @@ const LAYER_PROPS: Record<
     colormaps?: true
   }
 > = {
-  opacity: {
-    field: 'opacity',
-    shape: 'number',
-    range: () => ({ min: 0, max: 1, step: 0.01 }),
-  },
-  colormap: { field: 'colormap', shape: 'string', colormaps: true },
-  colormap_negative: {
-    field: 'colormapNegative',
-    shape: 'string',
-    colormaps: true,
-  },
-  cal_min: { field: 'calMin', shape: 'number', range: intensityRange },
-  cal_max: { field: 'calMax', shape: 'number', range: intensityRange },
-  cal_min_neg: { field: 'calMinNeg', shape: 'number', range: intensityRange },
-  cal_max_neg: { field: 'calMaxNeg', shape: 'number', range: intensityRange },
+  ...COLORMAP_PROPS,
   invert: { field: 'isColormapInverted', shape: 'boolean' },
   colorbar: { field: 'isColorbarVisible', shape: 'boolean' },
   transparent_below_cal_min: {
@@ -569,7 +561,7 @@ export function resolveBinding(
       throw new Error(
         `There is no volume ${index}: ${view.volumes.length} ${view.volumes.length === 1 ? 'is' : 'are'} loaded.`,
       )
-    const bound = boundVolume(view, index, volume)
+    const bound = boundAt(() => view.volumes[index], volume, 'Volume', index)
     if (prop === 'spread') return spreadTarget(bind, view, index, bound)
     if (!view.setVolume)
       throw new Error("This page's NiiVue cannot change a volume's properties.")
@@ -732,18 +724,12 @@ function meshTarget(bind: string, view: View): Target {
     throw new Error(
       `There is no mesh ${index}: ${meshes.length} ${meshes.length === 1 ? 'is' : 'are'} loaded.`,
     )
-  // The bind names an index, so a mesh removed, or loaded again in its
-  // place, would take writes meant for this one. NiiVue changes a mesh in
-  // place, so the object itself says whether it is still the one bound.
-  const current = () => (view.meshes?.[index] === mesh ? mesh : undefined)
-  const gone = () => {
-    const now = view.meshes?.[index]
-    if (!now) throw new Error(`Mesh ${index} is no longer loaded.`)
-    if (now !== mesh)
-      throw new Error(
-        `Mesh ${index} is now ${now.name ?? 'another mesh'}, not the one this control was bound to. Bind it again.`,
-      )
-  }
+  const { current, gone } = boundAt(
+    () => view.meshes?.[index],
+    mesh,
+    'Mesh',
+    index,
+  )
 
   if (isLayer && layerAt !== undefined)
     return layerTarget({

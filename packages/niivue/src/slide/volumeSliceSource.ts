@@ -34,7 +34,11 @@
 
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import type { Vec3i } from '@/volume/chunking'
-import { getBitsPerVoxel, getTypedArrayConstructor } from '@/volume/utils'
+import {
+  getBitsPerVoxel,
+  getTypedArrayConstructor,
+  toAlignedVoxelView,
+} from '@/volume/utils'
 import type {
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -44,6 +48,7 @@ import type {
   NVSlideYAxis,
 } from './NVSlide'
 import type { SlideSourceHost, SlideTileSource } from './slideSource'
+import { buildTileGrid } from './slideTiles'
 
 /** The display axis held FIXED by the plane (its normal). */
 export type VolumeSliceAxis = 'x' | 'y' | 'z'
@@ -186,19 +191,7 @@ export class VolumeSliceSource implements SlideTileSource {
             `(${level.shape.join(' x ')})`,
         )
       }
-      const columns = Math.ceil(width / tileSize)
-      const rows = Math.ceil(height / tileSize)
-      const tiles: NVSlideTileManifest[] = []
-      for (let row = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++) {
-          tiles.push({
-            x: column,
-            y: row,
-            width: Math.min(tileSize, width - column * tileSize),
-            height: Math.min(tileSize, height - row * tileSize),
-          })
-        }
-      }
+      const { columns, rows, tiles } = buildTileGrid(width, height, tileSize)
       manifestLevels.push({
         index: levelIndex,
         width,
@@ -334,27 +327,15 @@ export class VolumeSliceSource implements SlideTileSource {
     // NVSlide's label for the tile, so its abort lands on this event.
     const label = `L${level.index}/${tile.x}/${tile.y}`
     this.host?.pushRangeEvent({ label, status: 'pending' })
-    let voxels: Uint8Array
-    try {
-      voxels = await this.volume.fetchChunk({
-        levelIndex: level.index,
-        texOrigin,
-        texDims,
-        bytesPerVoxel: this.bytesPerVoxel,
-        signal,
-      })
-    } catch (error) {
-      this.host?.updateRangeEvent(label, signal?.aborted ? 'aborted' : 'failed')
-      throw error
-    }
-    // The viewport may have moved while the fetch was resolving. If our signal
-    // aborted in that window, this late-resolving read is stale: do no wire
-    // accounting and do not mark 'hit'. Classify it as an abort (matching the
-    // catch path) so NVSlide does not count a load NVSlide already treats as
-    // aborted.
-    if (signal?.aborted) {
-      this.host?.updateRangeEvent(label, 'aborted')
-    }
+    // If this throws, NVSlide marks the event failed or aborted.
+    const voxels = await this.volume.fetchChunk({
+      levelIndex: level.index,
+      texOrigin,
+      texDims,
+      bytesPerVoxel: this.bytesPerVoxel,
+      signal,
+    })
+    // Aborted while the fetch was resolving: a stale read counts no wire bytes.
     signal?.throwIfAborted()
     // Voxel bytes READ, not necessarily bytes on the wire: the volume source
     // owns the transport (and may serve this region from its own cache).
@@ -395,15 +376,6 @@ export class VolumeSliceSource implements SlideTileSource {
         `VolumeSliceSource: datatype ${this.volume.datatypeCode} has no scalar voxels`,
       )
     }
-    // A view needs its element alignment; copy when the region is a slice of a
-    // larger buffer that does not start on one.
-    const aligned =
-      voxels.byteOffset % this.bytesPerVoxel === 0 ? voxels : voxels.slice()
-    const values = new Ctor(
-      aligned.buffer as ArrayBuffer,
-      aligned.byteOffset,
-      count,
-    )
-    return values
+    return toAlignedVoxelView(voxels, Ctor, count)
   }
 }

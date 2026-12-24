@@ -1,5 +1,6 @@
 import type { TextLabelLayout } from '@niivue/uikit'
 import type { mat4, vec2, vec3, vec4 } from 'gl-matrix'
+import type { ColorTable } from '@/cmap/colorTable'
 import type { LogLevel } from '@/logger'
 import type {
   OVERLAY_ALPHA_BLEND,
@@ -152,6 +153,8 @@ export type NVImage = {
   originalAffine?: number[][]
   /** The loaded transform codes, qform fields and qfac, for resetVolumeAffine */
   originalForms?: TransformFields
+  /** Loaded voxel sizes, `hdr.pixDims[1..3]`, restored by resetVolumeAffine. */
+  originalPixDims?: number[]
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number
@@ -288,6 +291,16 @@ export type NVImage = {
   chunkPlan?: ChunkPlan
   /** Optional source-backed chunk loader for volumes whose full voxel array is not resident in browser memory. */
   chunkSource?: VolumeChunkSource
+  /** @internal Shared by a streamed volume, its copies and its automatic floor. */
+  floorOwner?: object
+  /** @internal Until the promise it returns settles, queued bricks are not read. */
+  chunkHold?: () => Promise<unknown> | null
+  /** @internal Told of a brick drawn again from bytes `loader` decoded, without a `chunkSource` read. */
+  chunkReused?: (
+    region: string,
+    bytes: Uint8Array,
+    loader: VolumeChunkSource,
+  ) => void
   /** Optional draw-time spacing for chunked 3D rendering. Sampling remains in original voxel coordinates. */
   chunkExplode?: VolumeChunkExplode
   /**
@@ -298,6 +311,11 @@ export type NVImage = {
    * them (see `NiiVue.setVolumeBrickOpacity`). Read every frame.
    */
   chunkBrickOpacity?: ArrayLike<number>
+  /**
+   * Draw the 3D render from the coarse floor alone, never the bricks (2D slices
+   * still draw them). Set by the `'slices'` placement. Read every frame.
+   */
+  chunkIsRenderFloorOnly?: boolean
   /**
    * Optional CPU value lookup in world mm, used by the 3D depth-pick to find the
    * first visible voxel along the view ray for a chunked/streamed volume (which
@@ -371,6 +389,14 @@ export type NVImage = {
    * allowlist, so this is never written to a saved document.
    */
   _sourceFile?: File
+  /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
+  _fetchedUrl?: string
+  /** @internal The label table the file carries, drawn unless a colormap is given. Runtime-only. */
+  _labelTable?: ColorTable
+  /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
+  _autoColormap?: string
+  /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
+  _edited?: boolean
   /**
    * @internal Original `urlImageData` paired payload for detached-header
    * formats (AFNI `.HEAD`+`.BRIK`, NRRD `.nhdr`+`.raw`, MRtrix detached `.mif`,
@@ -401,6 +427,12 @@ export type ColorMap = {
   min?: number
   max?: number
   labels?: string[]
+  /**
+   * Label table: the coded concept of each entry, `<scheme>:<code>` with an
+   * optional `/<scheme>:<modifier>` (e.g. SNOMED `SCT:64033007/SCT:7771000`,
+   * left kidney), so a DICOM SEG segment can find its entry by code. Shares `I`.
+   */
+  codes?: string[]
   // Optional cinematic keys (VOLUME_RENDER_MODE.CINEMATIC); arrays share `I`.
   /** Alpha at high gradient (surfaces), 0-255; `A` is then the interior alpha. */
   E?: number[]
@@ -510,13 +542,14 @@ export type NVMeshLayer = {
   /**
    * Remove the triangles of `hiddenLabels`, as hidden voxels vanish; false
    * shows the mesh colour beneath instead. A triangle takes the label most of
-   * its vertices share (its first vertex's when all differ). Default: true.
+   * its vertices share (its first vertex's when all differ). Default: true
+   * (false for FreeSurfer `.label` label layers).
    */
   isHiddenLabelCulled?: boolean
   /** Outline width (0 = filled, >0 = outline only) */
   outlineWidth: number
-  /** Source URL or filename */
-  url?: string
+  /** Source URL or filename; a list for FreeSurfer labels bound into one layer */
+  url?: string | string[]
   /** Display name */
   name?: string
 }
@@ -677,6 +710,9 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
+  /** @internal See NVImage `_fetchedUrl` and `_edited`. Runtime-only. */
+  _fetchedUrl?: string
+  _edited?: boolean
   /** Display name */
   name?: string
   // --- Source data (exactly one is non-null, determined by kind) ---
@@ -744,13 +780,13 @@ export type SceneConfig = {
   // shifts the volume half the viewport right and up. Ignored in 2D / mosaic.
   renderPan: vec2
   /**
-   * Display gamma for the 3D volume render: each sample's classified RGB is
+   * Display gamma for volumes, in slices and in 3D: each colormapped RGB is
    * raised to 1/gamma, so values above 1 brighten and below 1 darken (1 is a
    * strict no-op). Alpha is deliberately untouched -- gamma is a brightness
    * control, and raising alpha with it would change how much each sample
    * occludes what is behind it, flattening the image instead of brightening it.
    * It also narrows the gap between a coarse LOD brick and a fine one, since
-   * mean-downsampled data classifies darker. 2D slices are unaffected.
+   * mean-downsampled data classifies darker.
    */
   gamma: number
   backgroundColor: [number, number, number, number]
@@ -877,6 +913,7 @@ export type UIConfig = {
    * every segment falls back to `crosshairColor`.
    */
   crosshairColorPerAxis: number[][]
+  /** Gap at the crosshair's centre in world units, at most a tenth of the scene's longest side. */
   crosshairGap: number
   /**
    * Crosshair thickness in canvas pixels, on 2D slice tiles, on the 3D render
@@ -935,14 +972,19 @@ export type VolumeRenderConfig = {
   /**
    * Treat every volume as an equal channel, as fluorescence viewers do:
    * volumes[0] joins the overlay blend instead of being drawn as an opaque
-   * base, and the fused result lands on the canvas background. Pair it with
+   * base, and slices draw the fused result on black. Pair it with
    * OVERLAY_COLOR_BLEND.MAX for Vol-E style fusion. volumes[0] still sets the
    * render grid. Over a chunked base it applies only when every volume is
    * streamed (a `chunkSource` on the base grid): each base chunk then fuses
    * the drawn channels' bricks, each weighted by its opacity. An
    * oversized in-memory base ignores it.
-   * Stacked channels keep their colormap's alpha ramp; in 3D each channel's
-   * opacity sets how dense it looks.
+   * With MAX or ADDITIVE colour blending, 2D slices draw a channel whose
+   * colormap ramps up from black (green, gray) linearly: windowed intensity
+   * times opacity. Other colormaps are also weighted by their alpha. In 3D the
+   * colormap's alpha ramp and the opacity set how dense a channel looks.
+   * Such a whole-volume stack holds one RGBA8 volume (512 MB at 512^3) for
+   * slices and another for 3D, each only while a tile draws it: switching
+   * between them keeps the last frame until the other is blended.
    */
   isChannelStack: boolean
   isNearestInterpolation: boolean
@@ -1050,6 +1092,20 @@ export type VolumeRenderConfig = {
    */
   lodOpacityCompensation: number
   /**
+   * Scales the 3D render's step-size opacity correction for the background
+   * volume and any streamed overlay, [0, 1]; 1 (the default) is the full correction. A sample's alpha
+   * becomes `1 - (1 - alpha)^(step in voxels * opacityCorrection)`.
+   *
+   * Lower it when a high-resolution volume renders DARK. Opacity builds up per
+   * voxel, so with small voxels a ray saturates inside the dim partial-volume
+   * rim of a surface; a lower value lets it reach the brighter voxels behind.
+   * At 0 COMPOSITE draws only fully opaque (alpha 1) colormap entries and
+   * CINEMATIC draws none of the background volume (a separate overlay still
+   * draws). COMPOSITE and CINEMATIC only: MAXIMUM
+   * and SLICES accumulate no opacity along the ray, nor do 2D slices.
+   */
+  opacityCorrection: number
+  /**
    * Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
    * ray-march. 0 (the default) is a no-op; raising it toward 1 progressively
    * suppresses homogeneous interior while leaving edges intact, because each
@@ -1091,7 +1147,7 @@ export type VolumeRenderConfig = {
  * Angles in degrees, distances in mm. The transfer function is the background
  * volume's colormap (with the optional cinematic keys `E`, `S`, `gradient`,
  * `gMax`, `shininess`, `labelBlend`) mapped across its calMin..calMax, or
- * `colormap`; a label volume on the same grid, or the drawing, supplies per-label materials (label-table keys `S`,
+ * `colormap`; a label volume (resampled when on another grid), or the drawing, supplies per-label materials (label-table keys `S`,
  * `surface`, `lo`, `hi`, `normalize`).
  */
 export type CinematicOptions = {
@@ -1136,6 +1192,14 @@ export type CinematicOptions = {
    * 2.5x faster per frame, noisier per frame, same converged image.
    */
   isStochasticLighting: boolean
+  /**
+   * Approximate shadow and ambient occlusion from up to two depth-clustered
+   * surface layers per ray after the march loop, with blue-noise sampling and
+   * adaptive stepping: about 4-13x faster and clean from frame 1, with a slight
+   * lighting approximation on multi-layer translucent scenes. Overrides
+   * `isStochasticLighting` when true.
+   */
+  isDeferredLighting: boolean
 }
 
 /**
@@ -1222,17 +1286,22 @@ export type DrawConfig = {
   /** Rim width in device pixels (drawn only while rimOpacity >= 0). Default 1. */
   rimWidth: number
   colormap: string
-  // Click-to-segment ("magic wand"): when on, a draw click grows a 3D region of
-  // intensity-similar voxels from the seed instead of painting a pen stroke.
-  isClickToSegment: boolean
+  tool: DrawTool
   // Magic-wand intensity tolerance as a fraction (0..1) of the active volume's
   // display window (calMax - calMin); converted to raw sample units at use.
   clickToSegmentTolerance: number
-  // When true, a magic-wand click on a 2D slice grows only within that slice
-  // plane (2D-connected) instead of the whole connected 3D structure. The 3D
-  // exploded-block right-click is always a full 3D grow (it has no slice plane).
+  // When true, a wand or bucket click on a 2D slice grows only within that
+  // slice plane (2D-connected) instead of the whole connected 3D structure. The
+  // 3D exploded-block right-click is always a full 3D grow (it has no slice plane).
   clickToSegmentIs2D: boolean
 }
+
+/**
+ * What a draw click does: 'pen' paints a stroke, 'wand' (click-to-segment)
+ * grows a region of intensity-similar voxels, 'bucket' fills the connected
+ * region of voxels sharing the clicked voxel's label.
+ */
+export type DrawTool = 'pen' | 'wand' | 'bucket'
 
 /**
  * Anchor for the 2D wheel zoom: 'crosshair' (default) holds the crosshair
@@ -1242,6 +1311,14 @@ export type DrawConfig = {
  */
 export type WheelZoomAnchor = 'crosshair' | 'pointer'
 
+/**
+ * What a primary (left) drag does on a 3D render tile: 'match' (default)
+ * follows `primaryDragMode` (pan pans the render, slicer3D zooms it, any other
+ * mode rotates); 'rotate', 'pan' and 'zoom' fix it, so 2D slices can pan
+ * while the render still rotates.
+ */
+export type RenderDragMode = 'match' | 'rotate' | 'pan' | 'zoom'
+
 /** Interaction config: drag modes, mouse behavior */
 export type InteractionConfig = {
   primaryDragMode: number
@@ -1249,8 +1326,12 @@ export type InteractionConfig = {
   isSnapToVoxelCenters: boolean
   isYoked3DTo2DZoom: boolean
   wheelZoomAnchor: WheelZoomAnchor
+  renderDragMode: RenderDragMode
   // V key cycles sliceType (NiiVue 0.6 had this always on; opt-in here).
   isViewModeHotKeyEnabled: boolean
+  isFrameHotKeyEnabled: boolean
+  // A, C, H/J/K/L and Ctrl+U/D (0.6 had them always on; opt-in here, #992).
+  isKeyboardShortcutEnabled: boolean
   // See NiiVue.isLegendToggleEnabled.
   isLegendToggleEnabled: boolean
   // Opt-in: when the 2D views are zoomed in (pan2Dxyzmm[3] > 1) and the
@@ -1350,6 +1431,7 @@ export type NVViewOptions = {
 }
 
 export type GraphConfig = {
+  position?: 'right' | 'multiplanar'
   /** Whether to normalize values to 0..1 across all plotted frames */
   normalizeValues: boolean
   /** Whether vertical axis range is calMin..calMax (true) or data-driven (false) */
@@ -1423,7 +1505,7 @@ export type NiiVueOptions = {
    * volume's chunks exceed this budget, the least-recently-visible chunks are
    * evicted and stream back in on demand as the view changes. Unset leaves a
    * conservative default that fits comfortably below typical discrete-GPU
-   * memory.
+   * memory; a volume WebGL2 splits only for its size then keeps every chunk.
    */
   maxChunkResidencyBytes?: number
   /**
@@ -1516,6 +1598,8 @@ export type NiiVueOptions = {
   rulerLabelStyle?: RulerLabelStyle
   rulerFontSize?: number
   rulerUnits?: RulerUnits
+  /** Place the 4D or signal graph on the right (default) or in the multiplanar render tile. */
+  graphPosition?: 'right' | 'multiplanar'
   graphNormalizeValues?: boolean
   graphIsRangeCalMinMax?: boolean
   graphShowVolumeTimecourse?: boolean
@@ -1555,6 +1639,8 @@ export type NiiVueOptions = {
   volumeLodBrightnessCompensation?: number
   /** Per-level opacity compensation for coarse multi-LOD bricks in the 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.lodOpacityCompensation. */
   volumeLodOpacityCompensation?: number
+  /** Scale of the background's step-size opacity correction in the 3D render, [0, 1]; below 1 brightens dark high-resolution surfaces. See VolumeRenderConfig.opacityCorrection. */
+  volumeOpacityCorrection?: number
   /** Gradient-magnitude opacity modulation for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.gradientOpacity. */
   volumeGradientOpacity?: number
   /** Silhouette (Fresnel rim) enhancement for the background 3D ray-march, [0, 1]; 0 disables (default). See VolumeRenderConfig.silhouette. */
@@ -1584,7 +1670,13 @@ export type NiiVueOptions = {
   isYoked3DTo2DZoom?: boolean
   /** Anchor for the 2D wheel zoom. Default 'crosshair'. See InteractionConfig.wheelZoomAnchor. */
   wheelZoomAnchor?: WheelZoomAnchor
+  /** Primary drag on a 3D render tile. Default 'match'. See RenderDragMode. */
+  renderDragMode?: RenderDragMode
   isViewModeHotKeyEnabled?: boolean
+  /** Step through 4D frames with the left and right arrows. Default false. */
+  isFrameHotKeyEnabled?: boolean
+  /** Clip-plane (A, C) and crosshair or rotation (H/J/K/L, Ctrl+U/D) keys. Default false. */
+  isKeyboardShortcutEnabled?: boolean
   isPanFollowingCrosshair?: boolean
   /** Windowing drag gain. See InteractionConfig.windowingStep. */
   windowingStep?: [number, number]
@@ -1634,19 +1726,21 @@ export type DragOverlay = {
 }
 
 /**
- * A rectangle outlined in world space, e.g. the field of view of an NVSlide
- * pane on the volume it was cut from. Drawn as a frame in the 3D render. On a
- * 2D slice it lies in (within half the largest voxel size) it draws as the
- * whole rectangle, on a slice that cuts it as the crossing segment, and on a
+ * A flat convex polygon outlined in world space, e.g. the field of view of an
+ * NVSlide pane on the volume it was cut from. Drawn as a frame in the 3D
+ * render. On a 2D slice it lies in (within half the largest voxel size) it
+ * draws whole, on a slice that cuts it as the crossing segment, and on a
  * slice it misses not at all; clipped to the tile.
  */
 export type PlaneOutline = {
-  /** The four corners in world mm, in order around the rectangle. */
+  /** Three or more corners in world mm, in order around the polygon. */
   cornersMM: [number, number, number][]
   /** RGBA 0..1. Default: the crosshair colour. */
   color?: number[]
   /** Line width in canvas pixels on 2D slices. Default 2. */
   width?: number
+  /** False draws it on the 3D render only, not on 2D slices. Default true. */
+  isSliceVisible?: boolean
 }
 
 /**
@@ -1754,13 +1848,14 @@ export type ImageFromUrlOptions = {
    * used, whichever exists first.
    */
   urlImageData?: string | File
-  /** Display name for this volume */
+  /** Display name. Its extension selects the reader when the URL has no known volume suffix. */
   name?: string
   /**
    * Colormap name. A continuous colormap maps calMin..calMax onto a ramp; a
    * label colormap (one with a `labels` array) colours each integer ID and
-   * ignores the display window. Default 'Gray', or the generated 'Random'
-   * label palette for a NIFTI_INTENT_LABEL volume.
+   * ignores the display window. Default 'Gray', or for a NIFTI_INTENT_LABEL
+   * volume 'freesurfer' (a FreeSurfer segmentation) or the generated 'Random'
+   * label palette.
    */
   colormap?: string
   /** Colormap for negative intensities */
@@ -1784,17 +1879,14 @@ export type ImageFromUrlOptions = {
   /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
   isTransparentBelowCalMin?: boolean
   /**
-   * Maximum number of 4D frames to load (default: Infinity = load all). The
-   * optimized partial path reads only the header + first N frames; it covers a
-   * gzip NIfTI-1 (any source) and an uncompressed NIfTI-1 from a local `File`
-   * (other formats fall back to a full load). It is also the only way to open a
-   * 4D volume larger than the browser's ~2 GiB ArrayBuffer cap — such a volume
-   * auto-caps to as-many-frames-as-fit even without this option. Remaining frames
-   * can be loaded later via `loadDeferred4DVolumes()` (not yet supported for a
-   * dropped local `File` whose remaining frames exceed the cap). Note: the generic
-   * `loadImage()` still sniffs signal-vs-volume by reading the whole file unless
-   * `limitFrames4D` (or `asSignal: false`) makes the volume intent explicit; pass
-   * volumes through `loadVolumes([{ url, limitFrames4D }])` to skip the sniff.
+   * Maximum number of 4D frames to load (default: Infinity = load all). NIfTI,
+   * MGH/MGZ and AFNI, compressed or not, from a URL or local `File`, read only
+   * the header + first N frames (other formats, and an AFNI BRIK that is
+   * neither gzipped nor raw of known size, load whole, then truncate).
+   * Without it, a 4D volume larger than the browser's ~2 GiB ArrayBuffer cap
+   * auto-caps to as-many-frames-as-fit. Remaining frames can be loaded later
+   * via `loadDeferred4DVolumes()` (not yet supported for a dropped local `File`
+   * whose remaining frames exceed the cap).
    */
   limitFrames4D?: number
   /** Volume opacity 0-1 (default: 1) */
@@ -1834,8 +1926,11 @@ export type ImageFromUrlOptions = {
  * Options for loading a scalar overlay layer onto a mesh.
  */
 export type MeshLayerFromUrlOptions = {
-  /** URL or File pointing to the layer data */
-  url: string | File
+  /**
+   * URL or File pointing to the layer data. A list is FreeSurfer `.label`
+   * files bound into one label layer, like `mris_label2annot`.
+   */
+  url: string | File | (string | File)[]
   /** Display name for this layer */
   name?: string
   /** Colormap name (default: 'warm') */
@@ -1864,7 +1959,7 @@ export type MeshLayerFromUrlOptions = {
   isAdditiveBlend?: boolean
   /** Outline width */
   outlineWidth?: number
-  /** Remove hidden labels' triangles (see {@link NVMeshLayer.isHiddenLabelCulled}). Default: true. */
+  /** Remove hidden labels' triangles (see {@link NVMeshLayer.isHiddenLabelCulled}). Default: true (false for `.label`). */
   isHiddenLabelCulled?: boolean
 }
 
@@ -2097,6 +2192,8 @@ export type AnnotationTool =
   // Multi-click closed contours (Catmull-Rom spline through control points).
   | 'spline'
   | 'measureSpline'
+  // Click to place anchors, drag to pull their handles: a closed cubic Bézier.
+  | 'bezier'
   // Multi-click edge-snapping contours (intelligent scissors / live wire).
   | 'livewire'
   | 'measureLivewire'
@@ -2167,7 +2264,16 @@ export type VectorAnnotation = {
      * (measureAngle: start2 = end = vertex). */
     start2?: AnnotationPoint
     end2?: AnnotationPoint
+    /** A bezier's anchors and handles, in drawing order (closed). */
+    nodes?: BezierNode[]
   }
+}
+
+/** One anchor of a closed cubic Bézier path, with its two handles (slice-2D). */
+export type BezierNode = {
+  anchor: AnnotationPoint
+  in: AnnotationPoint
+  out: AnnotationPoint
 }
 
 /**
@@ -2261,7 +2367,8 @@ export type AnnotationConfig = {
   /**
    * A left press on a control point of any shown shape on a 2D slice drags it,
    * whatever the tool and even with annotation mode off, as cornerstone's
-   * handles: no selecting click first. Default false: a shape is selected
+   * handles: no selecting click first (a bezier's tangent handles only once
+   * selected, its anchors always). Default false: a shape is selected
    * first, and only in annotation mode.
    */
   isHandleGrab: boolean

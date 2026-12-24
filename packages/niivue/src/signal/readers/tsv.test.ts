@@ -1,14 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { devImagePath } from '@/testing/headless'
 import { parseSidecar } from '../sidecar'
 import { parseTsv } from './tsv'
-
-const SIGNALS_DIR = join(
-  import.meta.dir,
-  '../../../../dev-images/images/signals',
-)
 
 describe('parseTsv', () => {
   test('parsesPlainColumns', () => {
@@ -72,10 +67,10 @@ describe('parseTsv', () => {
 
 describe('tsv fixtures (real BIDS physio)', () => {
   function loadFixture(stem: string) {
-    const gz = readFileSync(join(SIGNALS_DIR, `${stem}.tsv.gz`))
+    const gz = readFileSync(devImagePath(`signals/${stem}.tsv.gz`))
     const text = new TextDecoder().decode(gunzipSync(gz))
     const json = JSON.parse(
-      readFileSync(join(SIGNALS_DIR, `${stem}.json`), 'utf8'),
+      readFileSync(devImagePath(`signals/${stem}.json`), 'utf8'),
     )
     return parseTsv(text, parseSidecar(json))
   }

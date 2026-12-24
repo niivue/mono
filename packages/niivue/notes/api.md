@@ -118,7 +118,12 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 `isColorbarVisible`, `isOrientCubeVisible`, `sliceCompassSize`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible`, `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`
 
 **Volume** (prefix `volume` -- delegate to `model.volume`):
-`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumePaqdUniforms`
+`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumeOpacityCorrection`, `volumePaqdUniforms`
+
+`volumeOpacityCorrection` (0 to 1, default 1) scales the step-size opacity
+correction of the background in the `COMPOSITE` and `CINEMATIC` modes. Lower it
+when a high-resolution volume renders dark: opacity builds up per voxel, so with
+small voxels rays saturate in the dim partial-volume rim of a surface.
 
 `volumeRenderMode` takes a `VOLUME_RENDER_MODE` and applies to the 3D render only:
 
@@ -140,7 +145,7 @@ calMin..calMax; the optional colormap keys `E` (edge alpha), `S` (specular),
 make it 2D (intensity x gradient), and `addColormap` keeps them.
 `volumeCinematic.colormap` names another one for this render alone, across its
 own `min`..`max` (else volume 0's window), so 2D slices keep volume 0's colormap and window. The first drawn
-label volume on volume 0's grid supplies per-label materials (`S`, `lo`/`hi`
+label volume on volume 0's grid (else the first on another grid, resampled onto it, nearest neighbour) supplies per-label materials (`S`, `lo`/`hi`
 surface ramp, `surface`, and `normalize` to calibrate uncalibrated intensities;
 calibrated volumes use the colormap's own `min`/`max`), and its `hiddenLabels`
 hide structures. With no overlay or label volume visible, the drawing is the
@@ -156,12 +161,17 @@ not cast anatomical shadows. A hidden background (`opacity: 0` or
 visible label volume (the labels draw, one warning), PAQD and streamed overlays
 (one warning), channel stacks, and a drawing with a visible overlay or label
 volume (one warning). Meshes and the crosshair composite by depth. A
-chunked background draws `COMPOSITE` (one warning). Memory:
-a duplicate r16float intensity texture, an rgba16float gradient and a half-res
-extinction texture. Both backends; WebGL2 needs `EXT_color_buffer_float` (else
-`COMPOSITE`, one warning). `volumeCinematic.isStochasticLighting` (default
-false) traces shadow and AO from one sample per ray per frame: about 2.5x
-faster per frame, noisier early frames, nearly the same converged image.
+streamed background is traced only under a `'slices'` budget plan, from its
+whole-volume floor, without overlays, labels or the drawing; otherwise it draws
+`COMPOSITE` (one warning). Memory: an rgba16float gradient+HU texture (the temporary r16float upload is
+freed after gradient prep) and a half-res extinction+occupancy texture. Both
+backends; WebGL2 needs `EXT_color_buffer_float` (else `COMPOSITE`, one
+warning). `volumeCinematic.isStochasticLighting` (default false) traces shadow
+and AO from separate unbiased ambient/direct samples per ray per frame (same
+converged image). `volumeCinematic.isDeferredLighting` (default false)
+approximates shadow and AO from up to two surface layers per ray after the
+march: 4-13x faster and clean from frame 1, with a slight lighting shift on
+multi-layer translucent scenes.
 `nv.cinematicFrameMs` reads the mean GPU ms per
 refinement frame (first 10 frames after a change; null without GPU timers).
 Demo: `examples/cinematic.html`.
@@ -178,7 +188,7 @@ nv.volumeCinematic = { shadow: 0.8, ao: 0.6, labelMode: 'only' } // merged
 `drawIsEnabled`, `drawPenValue`, `drawPenSize`, `drawIsFillOverwriting`, `drawOpacity`, `drawRimOpacity`, `drawColormap`
 
 **Interaction** (no prefix -- delegate to `model.interaction`):
-`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
+`primaryDragMode`, `secondaryDragMode`, `isSnapToVoxelCenters`, `isYoked3DTo2DZoom`, `isViewModeHotKeyEnabled`, `isKeyboardShortcutEnabled`, `isLegendToggleEnabled`, `wheelZoomAnchor`, `renderDragMode`, `isPanFollowingCrosshair` (`isDragDropEnabled` is a controller option, not saved in documents)
 
 **Annotation** (prefix `annotation` -- delegate to `model.annotation`):
 `annotationIsEnabled`, `annotationActiveLabel`, `annotationActiveGroup`, `annotationBrushRadius`, `annotationIsErasing`, `annotationIsVisibleIn3D`, `annotationStyle`, `annotationTool`
@@ -189,14 +199,14 @@ Use **property setters** for:
 - Any property that exists in a model group
 
 Use **methods** for:
-- Async operations (loading data): `loadVolumes()`, `loadMeshes()`
-- Actions (not state): `drawUndo()`, `drawAddUndoBitmap()`, `createEmptyDrawing()`, `destroy()`, `annotationUndo()`, `annotationRedo()`, `clearAnnotationHistory()`
+- Async operations (loading data): `loadVolumes()`, `loadMeshes()`. The newest load of each kind wins, whichever finishes first; volume, mesh and signal loads are independent; a document or `destroy()` supersedes all
+- Actions (not state): `drawUndo()`, `drawRedo()`, `drawBucketFill()`, `drawAddUndoBitmap()`, `createEmptyDrawing()`, `destroy()`, `annotationUndo()`, `annotationRedo()`, `clearAnnotationHistory()`
 - Annotation management: `addAnnotation()`, `removeAnnotation()`, `clearAnnotations()`
 - Multi-target operations (need to specify which item): `setVolume(idx, opts)`, `setFrame4D(id, frame)`
 - Special formats: `setClipPlane([depth, azimuth, elevation])`
 - String-to-number mapping: `setDragMode('contrast')`
 - IO: `saveDocument()`, `loadDocument()`, `saveBitmap()`, `getCanvasImage()` (sync `ImageData` of the region the instance draws; null if it cannot draw), `loadFiles(files, { add })` (what a canvas drop does: `.nvd` via `loadDocument`, `.json` sidecars paired by basename, else `addImage` / `loadImage`; per-file failures are logged)
-- Remote assets: `setFont(font)` / `setFontFromUrl({ atlas, metrics })`, `addColormap(name, cmap)` / `addColormapFromUrl(url, name?)` / `hasColormap(name)` / `colormapWindow(name)` / `colormapNames(kind?)`, `loadMatcap(nameOrUrl)`. `addColormapFromUrl` derives `name` from the filename (stripping `.json.gz`/`.gz`/`.json`) if omitted, and dispatches `colormapAdded` after registration. A colormap with a `labels` array (even empty) is a label table; `setVolume(i, { colormap })` selects either kind, so atlases need no separate call. The same holds for mesh layers: `addMeshLayer`, `setMeshLayerProperty` and `loadMeshes` layer options given a label table look colours up by ID (label 0 transparent). At load, a layer keeps the label table its file carried (a GIfTI or CIFTI label file) unless a label colormap replaces it. Changing the colormap later with `setMeshLayerProperty` to a different continuous one clears the table. A layer loaded from a label file still reports its default colormap (`warm`), so resending that name keeps the table; pass `colormapLabel: null` to clear it.
+- Remote assets: `setFont(font)` / `setFontFromUrl({ atlas, metrics })`, `addColormap(name, cmap)` / `addColormapFromUrl(url, name?)` / `hasColormap(name)` / `colormapWindow(name)` / `colormapNames(kind?)`, `loadMatcap(nameOrUrl)`. `addColormapFromUrl` derives `name` from the filename (stripping `.json.gz`/`.gz`/`.json`) if omitted, and dispatches `colormapAdded` after registration. A colormap with a `labels` array (even empty) is a label table (optional `codes`: one `<scheme>:<code>[/<scheme>:<modifier>]` per entry); `setVolume(i, { colormap })` selects either kind, so atlases need no separate call. The same holds for mesh layers: `addMeshLayer`, `setMeshLayerProperty` and `loadMeshes` layer options given a label table look colours up by ID (label 0 transparent). At load, a layer keeps the label table its file carried (a GIfTI or CIFTI label file) unless a label colormap replaces it. Changing the colormap later with `setMeshLayerProperty` to a different continuous one clears the table. A layer loaded from a label file still reports its default colormap (`warm`), so resending that name keeps the table; pass `colormapLabel: null` to clear it.
 
 ### Batch Updates for Per-Item Config
 Use the same option type for loading and updating:
@@ -325,7 +335,7 @@ Used by `addMeshLayer()` and `setMeshLayerProperty()`:
 - Display: `calMin`, `calMax`, `calMinNeg`, `calMaxNeg`, `colormap`, `colormapNegative`, `colormapType`
 - Behavior: `isTransparentBelowCalMin`, `isAdditiveBlend`, `isColormapInverted`, `opacity`
 - UI: `isColorbarVisible`, `outlineWidth`
-- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true; false shows the mesh colour beneath instead)
+- Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true, false for `.label` label layers; false shows the mesh colour beneath instead)
 
 ### Tract Options
 Used by `setTractOptions()`:

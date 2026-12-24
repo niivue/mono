@@ -84,7 +84,7 @@ const DRAG_NAMES = {
   pan: 'Pan',
   slicer3D: 'Zoom',
   callbackOnly: 'Nothing (app event)',
-  roiSelection: 'Selection box',
+  roiSelection: 'Zoom box',
   angle: 'Measure angle',
   crosshair: 'Move crosshair',
   windowing: 'Window/level (brightness)',
@@ -117,6 +117,8 @@ const TOOL_HINTS = {
   line: LINE,
   arrow: 'Press where the arrow points, then drag to the tail.',
   spline: CLICKS,
+  bezier:
+    'Click for a corner, drag for a curve; click the first point or double-click to close.',
   livewire: CLICKS + SNAP,
   bidirectional: BIDIR,
   text: 'Type the label text, then click a slice to place it.',
@@ -134,6 +136,7 @@ const TOOL_HINTS = {
 // Click to place suits two-point shapes and contours that close on a click
 // (interactions.ts): every tool but these.
 const NO_CLICK_PLACE = [
+  'bezier',
   'freehand',
   'text',
   'measurePoint',

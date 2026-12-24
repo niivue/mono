@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   type ChunkPlan,
+  chunkLimitForBytes,
   chunkLodDownsample,
   chunkOwnedTexBox,
   chunkSampleTransform,
@@ -1377,5 +1378,99 @@ describe('chunksToKeepResident', () => {
     expect(chunksToKeepResident(oldToNew, true, lit, newPlan, 16000)).toEqual(
       oldToNew,
     )
+  })
+})
+
+describe('chunkVolumeMultiLOD — slices placement', () => {
+  test('bricks follow the plane under the floor, prefetch is bounded, empty keeps one', () => {
+    const pyr: Vec3i[] = [
+      [64, 64, 64],
+      [32, 32, 32],
+      [16, 16, 16],
+    ]
+    // An axial plane on a brick face (z = 32), whole slice, wanting L0.
+    const axial = {
+      point: [0, 0, 32] as Vec3f,
+      normal: [0, 0, 1] as Vec3f,
+      min: [0, 0, 32] as Vec3f,
+      max: [64, 64, 32] as Vec3f,
+      level: 0,
+    }
+    const plan = (maxBricks: number, views = [axial]) =>
+      chunkVolumeMultiLOD(pyr, { center: [0, 0, 0], radius: 1 }, 256, {
+        cellEdge: 16,
+        haloSize: [0, 0, 0],
+        maxBricks,
+        slices: {
+          views,
+          floorLevel: 2,
+          precacheFraction: 0.25,
+          focus: [8, 8, 40],
+        },
+      }).chunks
+    const onPlane = (c: VolumeChunkDesc) => c.voxelOrigin[2] === 32
+    // 16 L0 bricks cover the plane, taking only the brick above the face
+    // (as chunksCrossingSlice samples); 8 more slots go to the slabs beside it.
+    const roomy = plan(24)
+    expect(roomy.filter(onPlane).length).toBe(16)
+    expect(roomy.every((c) => c.sourceLevel === 0)).toBe(true)
+    expect(roomy.length).toBe(24)
+    // The prefetch (slabs at z 16..32 and 48..64, equally far from z = 40)
+    // goes nearest the focus first: the bricks nearest (x, y) = (8, 8).
+    expect(
+      roomy
+        .filter((c) => !onPlane(c))
+        .every((c) => c.voxelOrigin[0] + c.voxelOrigin[1] <= 32),
+    ).toBe(true)
+    // Six visible slots cannot hold 16 L0 bricks: the view coarsens to L1
+    // (four 32-voxel bricks), never to the floor level.
+    const tight = plan(8)
+    expect(tight.filter((c) => c.voxelOrigin[2] === 32).length).toBe(4)
+    expect(tight.every((c) => c.sourceLevel === 1)).toBe(true)
+    expect(tight.length).toBeLessThanOrEqual(8)
+    // Too few slots for even L1: the nearest L1 bricks, not the floor brick.
+    const starved = plan(3)
+    expect(starved.length).toBe(3)
+    expect(starved.every((c) => c.sourceLevel === 1)).toBe(true)
+    // No drawn slice: one brick, the floor-level cell holding the focus.
+    const none = plan(24, [])
+    expect(none.length).toBe(1)
+    expect(none[0].sourceLevel).toBe(2)
+    expect(none[0].voxelOrigin[2]).toBeLessThanOrEqual(40)
+    // A detail cap coarser than the floor plans nothing: the one brick still
+    // matches the floor, not the cap.
+    const capped = chunkVolumeMultiLOD(
+      pyr,
+      { center: [0, 0, 0], radius: 1 },
+      256,
+      {
+        cellEdge: 16,
+        haloSize: [0, 0, 0],
+        maxBricks: 24,
+        minLevel: 2,
+        slices: {
+          views: [axial],
+          floorLevel: 1,
+          precacheFraction: 0.25,
+          focus: [8, 8, 40],
+        },
+      },
+    ).chunks
+    expect(capped.map((c) => c.sourceLevel)).toEqual([1])
+  })
+})
+
+describe('chunkLimitForBytes', () => {
+  test('splits a volume that fits every axis but not one texture', () => {
+    // A 1024x1440x256 tomogram: 1.5 GB as RGBA8 drew black on WebGL2.
+    const dims: Vec3i = [1024, 1440, 256]
+    const limit = chunkLimitForBytes(dims, 2048, 2 ** 30)
+    const { chunks } = chunkVolume(dims, limit, [3, 3, 3])
+    expect(chunks.length).toBe(2)
+    for (const { texDims } of chunks)
+      expect(texDims[0] * texDims[1] * texDims[2] * 4).toBeLessThanOrEqual(
+        2 ** 30,
+      )
+    expect(chunkLimitForBytes([512, 512, 512], 2048, 2 ** 30)).toBe(2048)
   })
 })

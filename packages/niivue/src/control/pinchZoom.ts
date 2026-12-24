@@ -33,11 +33,7 @@ export const yokedZoom2D = (
   scaleBefore: number,
   scaleAfter: number,
 ): number =>
-  clamp(
-    (zoom2D * scaleAfter) / scaleBefore,
-    NVTransforms.ZOOM_2D_MIN,
-    NVTransforms.ZOOM_2D_MAX,
-  )
+  NVTransforms.clampZoom2D((zoom2D * scaleAfter) / scaleBefore, zoom2D)
 
 /**
  * The camera once the fingers are `distance` apart: a 2D tile zooms about the
@@ -65,11 +61,7 @@ export function pinchCamera(
         }
       : { scaleMultiplier: scale }
   }
-  const zoom = clamp(
-    pinch.pan[3] * ratio,
-    NVTransforms.ZOOM_2D_MIN,
-    NVTransforms.ZOOM_2D_MAX,
-  )
+  const zoom = NVTransforms.clampZoom2D(pinch.pan[3] * ratio, pinch.pan[3])
   const pan = NVTransforms.zoomPan2DAbout(
     pinch.pan,
     zoom,

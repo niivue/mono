@@ -3,7 +3,7 @@ import type { NVDocumentVolume } from '@/NVDocument'
 import { urlVolumeOptions } from './documentVolumeOptions'
 
 // Guards the fix for URL-referenced document volumes losing their auto-computed
-// contrast window: reconstructVolume forwards only document-specified fields to
+// contrast window: prepareVolume forwards only document-specified fields to
 // addVolume, so an omitted calMin/calMax no longer clobbers what nii2volume
 // computes (which left the volume unrendered until a manual contrast reset).
 describe('urlVolumeOptions', () => {

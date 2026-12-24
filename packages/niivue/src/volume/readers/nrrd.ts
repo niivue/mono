@@ -1,10 +1,10 @@
-import { mat3, mat4, vec3 } from 'gl-matrix'
-import { decompress } from '@/codecs/NVGz'
+import { mat3, vec3 } from 'gl-matrix'
+import { decompressToArrayBuffer } from '@/codecs/NVGz'
 import { log } from '@/logger'
-import * as NVTransforms from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
 import {
+  affineColumnSpacing,
   isPlatformLittleEndian,
   nifti1Header,
   swapToNativeEndian,
@@ -33,7 +33,11 @@ export async function read(
     }
   }
   if (!headerText) {
-    throw new Error('NRRD: could not parse header')
+    // A detached header may end with the file, without a blank line.
+    headerText = new TextDecoder().decode(buffer)
+    if (!/^data ?file:/im.test(headerText)) {
+      throw new Error('NRRD: could not parse header')
+    }
   }
 
   const lines = headerText.split('\n')
@@ -44,6 +48,7 @@ export async function read(
   let isGz = false
   let isMicron = false
   let isDetached = false
+  let byteSkip = 0
   const mat33 = mat3.fromValues(NaN, 0, 0, 0, 1, 0, 0, 0, 1)
   const offset = vec3.fromValues(0, 0, 0)
   let rot33 = mat3.create()
@@ -60,7 +65,21 @@ export async function read(
 
     switch (key) {
       case 'data file':
+      case 'datafile':
         isDetached = true
+        break
+      case 'byte skip':
+      case 'byteskip':
+        if (!/^(-1|\d+)$/.test(value)) {
+          throw new Error(`NRRD: invalid byte skip ${value}`)
+        }
+        byteSkip = Number(value)
+        break
+      case 'line skip':
+      case 'lineskip':
+        if (!/^0+$/.test(value)) {
+          throw new Error(`NRRD: unsupported line skip ${value}`)
+        }
         break
       case 'encoding':
         if (value.includes('raw')) isGz = false
@@ -189,6 +208,10 @@ export async function read(
     }
   }
 
+  // The spec allows -1 (data at the end of the file) only for raw encoding.
+  if (byteSkip === -1 && isGz) {
+    throw new Error('NRRD: byte skip -1 requires raw encoding')
+  }
   if (!Number.isNaN(mat33[0])) {
     hdr.sform_code = 2
     if (isMicron) {
@@ -201,41 +224,17 @@ export async function read(
     if (rot33[4] < 0) offset[1] = -offset[1]
     if (rot33[8] < 0) offset[2] = -offset[2]
     mat3.multiply(mat33, rot33, mat33)
-    const mat = mat4.fromValues(
-      mat33[0],
-      mat33[3],
-      mat33[6],
-      offset[0],
-      mat33[1],
-      mat33[4],
-      mat33[7],
-      offset[1],
-      mat33[2],
-      mat33[5],
-      mat33[8],
-      offset[2],
-      0,
-      0,
-      0,
-      1,
-    )
-    const mm000 = NVTransforms.vox2mm(null, [0, 0, 0], mat)
-    const mm100 = NVTransforms.vox2mm(null, [1, 0, 0], mat)
-    const mm010 = NVTransforms.vox2mm(null, [0, 1, 0], mat)
-    const mm001 = NVTransforms.vox2mm(null, [0, 0, 1], mat)
-    vec3.subtract(mm100, mm100, mm000)
-    vec3.subtract(mm010, mm010, mm000)
-    vec3.subtract(mm001, mm001, mm000)
-    hdr.pixDims[0] = 1
-    hdr.pixDims[1] = vec3.length(mm100)
-    hdr.pixDims[2] = vec3.length(mm010)
-    hdr.pixDims[3] = vec3.length(mm001)
     hdr.affine = [
-      [mat[0], mat[1], mat[2], mat[3]],
-      [mat[4], mat[5], mat[6], mat[7]],
-      [mat[8], mat[9], mat[10], mat[11]],
+      [mat33[0], mat33[3], mat33[6], offset[0]],
+      [mat33[1], mat33[4], mat33[7], offset[1]],
+      [mat33[2], mat33[5], mat33[8], offset[2]],
       [0, 0, 0, 1],
     ]
+    const [sx, sy, sz] = affineColumnSpacing(hdr.affine)
+    hdr.pixDims[0] = 1
+    hdr.pixDims[1] = sx
+    hdr.pixDims[2] = sy
+    hdr.pixDims[3] = sz
   }
 
   const sourceBuffer = isDetached ? pairedImgData : buffer
@@ -248,11 +247,7 @@ export async function read(
   }
   let dataSection = sourceBuffer.slice(sourceOffset)
   if (isGz) {
-    const raw = await decompress(new Uint8Array(dataSection))
-    dataSection = raw.buffer.slice(
-      raw.byteOffset,
-      raw.byteOffset + raw.byteLength,
-    ) as ArrayBuffer
+    dataSection = await decompressToArrayBuffer(new Uint8Array(dataSection))
   }
 
   const nBytesPerVoxel = hdr.numBitsPerVoxel / 8
@@ -260,6 +255,10 @@ export async function read(
     .slice(1, hdr.dims[0] + 1)
     .reduce((acc, dim) => acc * Math.max(1, dim), 1)
   const expectedBytes = nVoxels * nBytesPerVoxel
+  // -1 means that the voxels are the last bytes of the file.
+  if (byteSkip) {
+    dataSection = dataSection.slice(byteSkip < 0 ? -expectedBytes : byteSkip)
+  }
   if (dataSection.byteLength < expectedBytes) {
     throw new Error(
       `NRRD: image data size mismatch (expected ${expectedBytes}, got ${dataSection.byteLength})`,

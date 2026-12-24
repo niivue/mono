@@ -1,7 +1,6 @@
-import * as nifti from 'nifti-reader-js'
-import { readFirstBytes, readWindow } from '@/codecs/NVGzStream'
+import type { ColorTable } from '@/cmap/colorTable'
+import { ByteStream } from '@/codecs/NVByteStream'
 import { log } from '@/logger'
-import * as NVTransforms from '@/math/NVTransforms'
 import { NiiDataType, NiiIntentCode } from '@/NVConstants'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -14,13 +13,19 @@ import type {
 import { isComplexDatatype } from '@/signal/mrs'
 import { isMrsiVolume, prepareMrsiVolume } from './mrsi'
 import { volumeReaderModules } from './readers/_registry'
+import * as afni from './readers/afni'
+import * as mgh from './readers/mgh'
+import * as nii from './readers/nii'
 import {
   calculateWorldExtents,
   calMinMax,
+  cloneNiftiHeader,
   complexRealPart,
   ensureValidNonZero,
   framesInImage,
+  initVolumeGeometry,
   resolveFrame4DCount,
+  swapToNativeEndian,
   toTypedViewOrU8,
   transformFields,
 } from './utils'
@@ -36,6 +41,8 @@ export { writeVolume }
 type VolumeReadResult = {
   hdr: NIFTI1 | NIFTI2
   img: ArrayBuffer | TypedVoxelArray
+  /** The label colour table the file carries. */
+  labelTable?: ColorTable
 }
 
 type VolumeReader = {
@@ -49,9 +56,35 @@ type VolumeReader = {
 
 const readerModules: Record<string, VolumeReader> = volumeReaderModules
 const readerByExt = NVLoader.buildExtensionMap(readerModules)
-export const builtinReaderExts = new Set(readerByExt.keys())
+const builtinReaders = new Map(readerByExt)
+/** False once `useLoader`/`registerExternalReader` replaced or added the
+ * reader `loadVolume` would use (NIfTI for an unknown format): the worker and
+ * the built-in stream know only the originals. */
+export function isBuiltinReader(ext: string): boolean {
+  const key = readerByExt.has(ext) ? ext : 'NII'
+  return readerByExt.get(key) === builtinReaders.get(key)
+}
 export function hasReader(ext: string): boolean {
   return readerByExt.has(ext)
+}
+
+/** A known URL suffix wins over the display name. Object URLs may supply
+ * a filename via `name` or OpenNeuro's `?filename=` parameter. */
+export function volumeFormat(url: string | File, name?: string) {
+  const ext = NVLoader.getFileExt(url)
+  if (typeof url !== 'string' || hasReader(ext)) return { ext, source: url }
+  if (name && name !== url) {
+    const named = NVLoader.getFileExt(name)
+    if (hasReader(named)) return { ext: named, source: name }
+  }
+  const path = url.split('#', 1)[0]
+  const query = path.indexOf('?')
+  if (query >= 0) {
+    const filename = new URLSearchParams(path.slice(query + 1)).get('filename')
+    const named = NVLoader.getFileExt(filename)
+    if (filename && hasReader(named)) return { ext: named, source: filename }
+  }
+  return { ext, source: url }
 }
 
 export function volumeExtensions(): string[] {
@@ -81,233 +114,117 @@ export function registerExternalReader(
  * this can only be opened partially — as many frames as fit.
  */
 const MAX_VOLUME_BYTES = 1_900_000_000 // ~1.77 GiB
-/**
- * Maximum acceptable `vox_offset` (header + extensions) for the partial-load path.
- * Bounds the header allocation against a malformed file advertising a huge
- * vox_offset, while staying generous enough not to reject a valid file with a large
- * NIfTI-1 extension (e.g. embedded DICOM/XML, which can run to a few MB). 16 MiB is
- * far above any real extension yet far below the image budget.
- */
-const MAX_HEADER_BYTES = 16 * 1024 * 1024 // 16 MiB
 
 /**
- * Max whole 4D frames that fit under {@link MAX_VOLUME_BYTES}, clamped to nTotal.
- * Returns 0 when not even one frame fits (e.g. a pathological header extension
- * whose vox_offset alone exceeds the cap) — the caller then declines the partial
- * path rather than loading a single frame that still blows the buffer.
+ * Read the first `limit` frames (dims 4-6) from the stream, which a header
+ * parse has left at the first voxel, in host byte order. dim4 of an RGB
+ * vector or MRSI volume is not time, so those read whole. Past the ~2 GiB ArrayBuffer cap, loads as many frames as fit.
  */
-function maxFramesUnderCap(
-  voxOffset: number,
-  nVox3D: number,
-  bpv: number,
-  nTotal: number,
-): number {
-  const perFrame = nVox3D * bpv
-  // Malformed header (0 voxels or 0 bits-per-voxel): decline so the caller falls
-  // back to the full reader (which surfaces the real error) instead of "succeeding"
-  // with a zero-byte image.
-  if (perFrame <= 0) return 0
-  const fit = Math.floor((MAX_VOLUME_BYTES - voxOffset) / perFrame)
-  return Math.max(0, Math.min(fit, nTotal))
-}
-
-/** Native gzip streaming is the engine of the gz partial path. Every modern browser
- * (and Bun/Node 18+) has it; feature-detect so a missing API degrades gracefully
- * (return null -> fall back to full load) instead of a ReferenceError. */
-const HAS_DECOMPRESSION_STREAM = typeof DecompressionStream !== 'undefined'
-
-/**
- * Fresh DECOMPRESSED (gunzipped) byte stream for a URL or File, re-callable for
- * each pass. Uses the browser-native `DecompressionStream`; decode errors surface
- * when the stream is read (so a non-gzip input lands in the caller's catch).
- * Returns null when `DecompressionStream` is unavailable.
- */
-async function gunzipStream(
-  src: string | File,
-): Promise<ReadableStream<Uint8Array> | null> {
-  if (!HAS_DECOMPRESSION_STREAM) return null
-  let raw: ReadableStream<Uint8Array> | null
-  if (typeof src === 'string') {
-    // `force-cache`: loadPartialNiftiGz may call this up to 3x for one URL (header,
-    // a header-extension re-read, then the frame data) and needs byte-identical
-    // responses each time; serving from cache guarantees that and avoids
-    // re-downloading the leading bytes. Trade-off: a server-side change won't be
-    // revalidated until the cache entry expires (acceptable for immutable volumes).
-    const r = await fetch(src, { cache: 'force-cache' })
-    raw = r.ok ? r.body : null
-  } else {
-    raw = src.stream()
-  }
-  // DecompressionStream's writable is typed `BufferSource` (wider than the
-  // source's `Uint8Array`), which trips pipeThrough's invariant type check; the
-  // cast is sound (we only ever write Uint8Array chunks).
-  return raw
-    ? raw.pipeThrough(
-        new DecompressionStream('gzip') as unknown as ReadableWritablePair<
-          Uint8Array,
-          Uint8Array
-        >,
-      )
-    : null
-}
-
-/**
- * Byte source for a partial NIfTI-1 read. `readHeader` returns the first `minBytes`
- * decompressed bytes (header parse); `readImage` returns EXACTLY the window
- * `[start, start + length)` (the image data after vox_offset) in a fresh, pre-sized
- * buffer at byteOffset 0 — so the caller never concatenates a whole prefix nor
- * slices the header off afterwards (those were the two big synchronous multi-GB
- * copies that froze the main thread). Either returns `null` if the source can't
- * supply the requested bytes.
- */
-type PartialSource = {
-  readHeader: (minBytes: number) => Promise<Uint8Array | null>
-  readImage: (start: number, length: number) => Promise<Uint8Array | null>
-}
-
-/**
- * Shared core for opening only the header + first N frames of a NIfTI-1, reading
- * bytes via a {@link PartialSource}. This is the only way to open a 4D volume whose
- * full extent exceeds V8's ~2 GiB ArrayBuffer cap (e.g. a 344x344x127x45 float32 PET
- * = 2.5 GiB). The ORIGINAL header is preserved (its dims still describe the full
- * extent), so `nii2volume` truncates cleanly and still reports "N of total" frames.
- *
- * Returns `{ hdr, img }` (img = the first N frames, starting at vox_offset) or
- * `null` to fall back to the normal full load — for any miss: NIfTI-2 or
- * byte-swapped header, all frames requested (a one-shot whole-file read is faster
- * than slicing for a complete read), or any read/decode error.
- */
-async function loadPartialNifti1(
-  source: PartialSource,
-  limitFrames4D: number,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer } | null> {
-  // `Infinity` is allowed: it means "as many frames as fit under the cap" (the
-  // >2 GiB fallback path). NaN / < 1 are rejected.
-  if (!(limitFrames4D >= 1)) return null
-  try {
-    // 1) Header: read just enough to parse the NIfTI-1 header (348 B + any
-    //    extensions, which end at vox_offset).
-    let head = await source.readHeader(352)
-    if (!head || head.length < 348) return null
-    // `readHeader` returns a fresh, exactly-sized buffer at byteOffset 0, so
-    // `head.buffer` IS the header bytes — both this DataView and the
-    // `nifti.readHeader(head.buffer)` below (which reads from byte 0) rely on that.
-    const dv = new DataView(head.buffer)
-    // Only NIfTI-1 little-endian (sizeof_hdr == 348); NIfTI-2 / byte-swapped
-    // headers fall back to the full load.
-    if (dv.getInt32(0, true) !== 348) return null
-    // vox_offset (float32 @ byte 108) marks where image data starts; if a header
-    // extension pushes it past the first read, read more. It is an integer byte
-    // count stored as float — floor it (and validate below) so a corrupt fractional
-    // value can't mis-align the image window or the slice math.
-    const voxOffset = Math.floor(dv.getFloat32(108, true))
-    // Sanity-check vox_offset BEFORE reading up to it: reject NaN/negative/sub-header
-    // values, and oversized extensions — MAX_HEADER_BYTES (16 MiB) bounds the header
-    // allocation so a malformed file advertising a huge vox_offset can't make the
-    // partial path allocate near the image budget (a memory-DoS for untrusted input).
-    if (!(voxOffset >= 348) || voxOffset > MAX_HEADER_BYTES) return null
-    if (voxOffset > head.length) {
-      head = await source.readHeader(voxOffset)
-      if (!head || head.length < voxOffset) return null
-    }
-    const hdr = nifti.readHeader(head.buffer as ArrayBuffer) as NIFTI1 | NIFTI2
-    if (!hdr) return null
-    // Partial loading treats dim4-6 as time frames. An RGB-vector volume uses
-    // dim4=3 as vector components (converted to RGBA8 by nii2volume), so a frame
-    // cap would truncate components before conversion — decline and full-load it.
-    // (These volumes are small, so the full load is never the >2 GiB problem.)
-    if (hdr.intent_code === NiiIntentCode.NIFTI_INTENT_RGB_VECTOR) return null
-    // 2) Frame budget. dims 4-6 give the total 4D frame count.
-    const dims = hdr.dims
-    const dim = (i: number): number => (dims[i] > 1 ? dims[i] : 1)
-    const nVox3D = dim(1) * dim(2) * dim(3)
-    const nTotal = dim(4) * dim(5) * dim(6)
-    const bpv = hdr.numBitsPerVoxel / 8
-    const requested = Math.max(1, Math.min(Math.floor(limitFrames4D), nTotal))
-    // Never exceed the ArrayBuffer cap, even when the caller asked for more (or
-    // for everything, via Infinity from the >2 GiB fallback path).
-    const safeFrames = maxFramesUnderCap(voxOffset, nVox3D, bpv, nTotal)
-    const nFrames = Math.min(requested, safeFrames)
-    // Not even one frame fits under the cap -> can't help; fall back (and let the
-    // full load surface the RangeError) rather than load a frame that overflows.
-    if (nFrames < 1) return null
-    // Want every frame and it all fits -> let the native full path handle it.
-    if (nFrames >= nTotal) return null
-    if (safeFrames < requested) {
-      // The ~2 GiB ArrayBuffer cap (not the caller) limited the load. That is
-      // data loss the user must always see, so bypass the level-gated logger.
-      const fullGiB = ((voxOffset + nTotal * nVox3D * bpv) / 2 ** 30).toFixed(2)
-      console.warn(
-        `NiiVue: 4D volume too large to load fully — ${fullGiB} GiB exceeds the browser's ~2 GiB ArrayBuffer limit. Loaded ${nFrames} of ${nTotal} frames.`,
-      )
-    }
-    // 3) Read ONLY the image window [vox_offset, vox_offset + imageBytes) straight
-    //    into one pre-sized buffer — no whole-prefix concat, no header-drop slice.
-    const imageBytes = nFrames * nVox3D * bpv
-    const data = await source.readImage(voxOffset, imageBytes)
-    if (!data || data.byteLength < imageBytes) return null // short -> fall back
-    log.debug(
-      `4D partial load: ${nFrames}/${nTotal} frames (~${Math.round(imageBytes / 1e6)} MB, not the full volume)`,
+async function readFrames(
+  bytes: ByteStream,
+  hdr: NIFTI1 | NIFTI2,
+  limit: number,
+  keepTail = 0,
+): Promise<{ img: ArrayBuffer; tail?: Uint8Array }> {
+  const dim = (i: number): number => (hdr.dims[i] > 1 ? hdr.dims[i] : 1)
+  const frameBytes = (dim(1) * dim(2) * dim(3) * hdr.numBitsPerVoxel) / 8
+  const nTotal = dim(4) * dim(5) * dim(6)
+  const isTime =
+    hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_RGB_VECTOR &&
+    !isMrsiVolume(hdr)
+  const requested =
+    isTime && Number.isFinite(limit)
+      ? Math.max(1, Math.min(Math.floor(limit), nTotal))
+      : nTotal
+  if (!(frameBytes > 0)) throw new Error('header describes no voxels')
+  const fit = Math.floor(MAX_VOLUME_BYTES / frameBytes)
+  if (fit < 1) throw new RangeError('NiiVue: one 3D frame exceeds 2 GiB')
+  const nFrames = Math.min(requested, fit)
+  // A cut spectrum or vector would convert to a wrong image.
+  if (!isTime && nFrames < nTotal)
+    throw new RangeError('NiiVue: vector or spectral volume exceeds 2 GiB')
+  if (nFrames < requested) {
+    // Data loss the user must always see, so bypass the level-gated logger.
+    console.warn(
+      `NiiVue: 4D volume too large to load fully — ${((nTotal * frameBytes) / 2 ** 30).toFixed(2)} GiB exceeds the browser's ~2 GiB ArrayBuffer limit. Loaded ${nFrames} of ${nTotal} frames.`,
     )
-    return { hdr, img: data.buffer as ArrayBuffer }
-  } catch (e) {
-    log.warn('4D partial load failed; falling back to full load', e)
-    return null
   }
+  const length = Math.floor(nFrames * frameBytes)
+  const img = await bytes.read(length)
+  // Short: the whole-file reader reports a truncated file.
+  if (img.length < length) throw new Error('stream ended before the frames')
+  let tail: Uint8Array | undefined
+  if (nFrames === nTotal) {
+    if (keepTail > 0) tail = await bytes.read(keepTail)
+    // A complete gzip load reads to the trailer so the CRC is checked.
+    if (bytes.gzip) while ((await bytes.read(1 << 16)).length) {}
+  }
+  log.debug(`streamed ${nFrames}/${nTotal} frames (${img.length} bytes)`)
+  swapToNativeEndian(hdr, img.buffer as ArrayBuffer)
+  return { img: img.buffer as ArrayBuffer, tail }
 }
 
-/**
- * Partial load for a gzip NIfTI-1: inflate via the native `DecompressionStream`,
- * read incrementally and cancel once enough bytes are in hand (which also aborts
- * the download). A fresh stream per read — gunzip is forward-only, so each read
- * re-inflates from the start (cheap: header reads are tiny; the image read skips the
- * ~352 header bytes and streams the rest straight into the pre-sized buffer).
- */
-function loadPartialNiftiGz(
-  src: string | File,
-  limitFrames4D: number,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer } | null> {
-  return loadPartialNifti1(
-    {
-      readHeader: async (minBytes) => {
-        const stream = await gunzipStream(src)
-        return stream ? readFirstBytes(stream, minBytes) : null
-      },
-      readImage: async (start, length) => {
-        const stream = await gunzipStream(src)
-        return stream ? readWindow(stream, start, length) : null
-      },
-    },
-    limitFrames4D,
-  )
+const mghHeader = async (bytes: ByteStream, name: string) =>
+  mgh.readHeader(await bytes.read(284), name)
+
+/** Streamed formats: header, then only the frames wanted, from one read of
+ * the source. AFNI's header is its own file; its BRIK holds just voxels (its
+ * vox_offset describes the NIfTI it would save as). */
+const streamHeaders: Record<
+  string,
+  (
+    bytes: ByteStream,
+    name: string,
+    head: string | File,
+  ) => Promise<NIFTI1 | NIFTI2 | null>
+> = {
+  NII: nii.readHeader,
+  MGH: mghHeader,
+  MGZ: mghHeader,
+  HEAD: async (bytes, _name, head) => {
+    const hdr = afni.readHeader(await NVLoader.fetchFile(head))
+    const d = hdr.dims
+    const raw =
+      (d[1] * d[2] * d[3] * Math.max(1, d[4]) * hdr.numBitsPerVoxel) / 8
+    // A BRIK may be raw, gzip, zlib or deflate; only gzip or an exact-length
+    // raw file is unambiguous (afni.read inflates the rest).
+    return bytes.gzip || bytes.size === raw ? hdr : null
+  },
 }
 
-/**
- * Partial load for an UNCOMPRESSED NIfTI-1 from a local `File`: `Blob.slice` reads
- * any byte range cheaply, so the image window is sliced directly — a >2 GiB file is
- * never read as one ArrayBuffer (which Chrome rejects with `NotReadableError`).
- * File-only — a remote URL would need HTTP range requests, and uncompressed multi-GB
- * volumes are virtually always local; remote callers should gzip or use
- * `limitFrames4D` on a `.nii.gz`.
- */
-function loadPartialNiftiFile(
-  src: string | File,
-  limitFrames4D: number,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer } | null> {
-  if (!(src instanceof File)) return Promise.resolve(null)
-  return loadPartialNifti1(
-    {
-      readHeader: async (minBytes) =>
-        new Uint8Array(await src.slice(0, minBytes).arrayBuffer()),
-      readImage: async (start, length) => {
-        const u8 = new Uint8Array(
-          await src.slice(start, start + length).arrayBuffer(),
-        )
-        return u8.byteLength >= length ? u8 : null
-      },
-    },
-    limitFrames4D,
-  )
+/** Null when the format does not stream or the stream fails: the caller then
+ * loads the whole file with the format's reader, which reports the error. */
+async function streamVolume(
+  ext: string,
+  url: string | File,
+  pairedImgData: string | File | null,
+  name: string,
+  limit: number,
+): Promise<VolumeReadResult | null> {
+  const headerOf = isBuiltinReader(ext) ? streamHeaders[ext] : undefined
+  const data = ext === 'HEAD' ? pairedImgData : url
+  if (!headerOf || !data) return null
+  let bytes: ByteStream | null = null
+  try {
+    bytes = await ByteStream.open(data)
+    const hdr = await headerOf(bytes, name, url)
+    if (!hdr) return null
+    const isMgh = headerOf === mghHeader
+    const { img, tail } = await readFrames(
+      bytes,
+      hdr,
+      limit,
+      isMgh ? mgh.MAX_TAIL_BYTES : 0,
+    )
+    return isMgh
+      ? { hdr, img, labelTable: mgh.settleLabels(hdr, img, tail) }
+      : { hdr, img }
+  } catch (e) {
+    log.debug(`streamed load failed; reading the whole file`, e)
+    return null
+  } finally {
+    await bytes?.close()
+  }
 }
 
 export async function loadVolume(
@@ -320,83 +237,32 @@ export async function loadVolume(
    * from `.vmr` — so a caller passing `{ url, name }` must have that name reach
    * the reader. Both `loadBridge` and the load worker forward it, so the two
    * paths agree; deriving it from `url` in only one of them is how they drift.
-   *
-   * It does NOT select the format. Reader dispatch and partial-loader
-   * eligibility both read `url` (see `ext`/`srcName` above), so a `name` whose
-   * extension disagrees with the URL changes what the reader is *told*, not
-   * which reader runs.
    */
   name?: string,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
-  // Partial fast path: a 4D NIfTI where only some frames are wanted. Avoids reading
-  // (and allocating) the whole volume; misses fall through to the full load below.
-  // `getFileExt` strips a URL's `?query`/`#fragment` (so `image.nii.gz#v1` routes as
-  // NII, engaging the fast path + oversize recovery), and strips `.gz` (nii.gz ->
-  // "NII"). `srcName` (for the `.gz` suffix check) does the same URL-only strip — a
-  // File's `.name` is left intact since it may legally contain `#`/`?`.
-  const ext = NVLoader.getFileExt(url)
-  const srcName = (
-    typeof url === 'string' ? url.split(/[?#]/)[0] : url.name
-  ).toLowerCase()
-  const isNifti = ext === 'NII'
-  const isGzNifti = isNifti && srcName.endsWith('.gz')
-  // An uncompressed >2 GiB `.nii` can't be read as one ArrayBuffer either (Chrome
-  // throws NotReadableError); for a local File we can Blob.slice the prefix. Remote
-  // uncompressed URLs have no partial path (would need HTTP range requests).
-  const isUncompressedNiftiFile =
-    isNifti && !srcName.endsWith('.gz') && url instanceof File
-  const partialLoad = isGzNifti
-    ? loadPartialNiftiGz
-    : isUncompressedNiftiFile
-      ? loadPartialNiftiFile
-      : null
-  if (partialLoad && Number.isFinite(limitFrames4D)) {
-    const partial = await partialLoad(url, limitFrames4D)
-    if (partial) return partial
+): Promise<VolumeReadResult> {
+  const { ext, source } = volumeFormat(url, name)
+  const readerName = source === url && name ? name : NVLoader.getName(source)
+  const streamed = await streamVolume(
+    ext,
+    url,
+    pairedImgData,
+    readerName,
+    limitFrames4D,
+  )
+  if (streamed) return streamed
+  const result = await NVLoader.fetchFile(url)
+  const pairedBuffer = pairedImgData
+    ? await NVLoader.fetchFile(pairedImgData)
+    : null
+  let reader = readerByExt.get(ext)
+  if (!reader || typeof reader.read !== 'function') {
+    log.warn(`Unsupported volume format "${ext}", falling back to NIfTI reader`)
+    reader = readerByExt.get('NII')
   }
-  try {
-    const result = await NVLoader.fetchFile(url)
-    const pairedBuffer = pairedImgData
-      ? await NVLoader.fetchFile(pairedImgData)
-      : null
-    const readerName = name ?? NVLoader.getName(url)
-    let reader = readerByExt.get(ext)
-    if (!reader || typeof reader.read !== 'function') {
-      log.warn(
-        `Unsupported volume format "${ext}", falling back to NIfTI reader`,
-      )
-      reader = readerByExt.get('NII')
-    }
-    if (!reader) {
-      throw new Error(`No volume reader available for extension ${ext}`)
-    }
-    return await reader.read(result, readerName, pairedBuffer)
-  } catch (e) {
-    // A whole 4D volume can exceed V8's ~2 GiB ArrayBuffer cap. A gz volume throws
-    // RangeError ("Array buffer allocation failed") while decompressing; an
-    // uncompressed >2 GiB File throws NotReadableError when Chrome can't read it as
-    // one ArrayBuffer. Either way — even without limitFrames4D, or on the graph
-    // "load deferred frames" re-fetch — retry loading as many frames as fit
-    // (partialLoad caps and emits the always-visible warning). Others propagate.
-    const isOversize =
-      e instanceof RangeError ||
-      (typeof DOMException !== 'undefined' &&
-        e instanceof DOMException &&
-        e.name === 'NotReadableError')
-    if (partialLoad && isOversize) {
-      const capped = await partialLoad(url, Infinity)
-      if (capped) return capped
-      // gz partial load needs DecompressionStream; without it a >2 GiB gz volume
-      // can't be opened at all. Surface a specific, always-visible reason rather
-      // than the opaque underlying RangeError.
-      if (isGzNifti && !HAS_DECOMPRESSION_STREAM) {
-        console.warn(
-          'NiiVue: cannot open this gzip volume — it exceeds the ~2 GiB ArrayBuffer limit and this runtime lacks DecompressionStream (needed to load it partially). Use a browser with DecompressionStream, or decompress the file.',
-        )
-      }
-    }
-    throw e
+  if (!reader) {
+    throw new Error(`No volume reader available for extension ${ext}`)
   }
+  return await reader.read(result, readerName, pairedBuffer)
 }
 
 /**
@@ -407,10 +273,16 @@ export async function loadVolume(
 export function convertFloat32RGBVector(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
+  isFlipX = false,
+  isFlipY = false,
+  isFlipZ = false,
 ): { hdr: NIFTI1 | NIFTI2; img: Uint8Array } {
   const nVox3D = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
   const slope = hdr.scl_slope
   const inter = hdr.scl_inter
+  const sx = isFlipX ? -slope : slope
+  const sy = isFlipY ? -slope : slope
+  const sz = isFlipZ ? -slope : slope
   let f32: Float32Array
   if (img instanceof ArrayBuffer) {
     f32 = new Float32Array(img)
@@ -419,49 +291,89 @@ export function convertFloat32RGBVector(
   } else {
     f32 = new Float32Array(img.buffer, img.byteOffset, img.byteLength / 4)
   }
-  // Apply slope/intercept and find max magnitude (skip NaN from tensor tools)
-  const calibrated = new Float32Array(nVox3D * 3)
+  const nVox3D2 = nVox3D * 2
+  const nVox3D3 = nVox3D * 3
+  const isIdentityCal = slope === 1 && inter === 0
+  // Pass 1: find max calibrated magnitude directly from f32 (NaN > mx is false)
   let mx = 1.0
-  for (let i = 0; i < nVox3D * 3; i++) {
-    const v = f32[i] * slope + inter
-    calibrated[i] = Number.isNaN(v) ? 0 : v
-    mx = Math.max(mx, Math.abs(calibrated[i]))
+  if (isIdentityCal) {
+    for (let i = 0; i < nVox3D3; i++) {
+      const a = Math.abs(f32[i])
+      if (a > mx) mx = a
+    }
+  } else if (inter === 0) {
+    const absSlope = Math.abs(slope)
+    for (let i = 0; i < nVox3D3; i++) {
+      const a = Math.abs(Math.fround(f32[i] * absSlope))
+      if (a > mx) mx = a
+    }
+  } else {
+    for (let i = 0; i < nVox3D; i++) {
+      const ax = Math.abs(Math.fround(f32[i] * sx + inter))
+      if (ax > mx) mx = ax
+      const ay = Math.abs(Math.fround(f32[i + nVox3D] * sy + inter))
+      if (ay > mx) mx = ay
+      const az = Math.abs(Math.fround(f32[i + nVox3D2] * sz + inter))
+      if (az > mx) mx = az
+    }
   }
   const colorSlope = 255 / mx
   const rgba = new Uint8Array(nVox3D * 4)
-  const nVox3D2 = nVox3D * 2
   // RGB = absolute magnitude scaled to 0-255
   // Alpha encodes sign polarity in 3 least-significant bits:
   //   bit 0 (1) = x positive, bit 1 (2) = y positive, bit 2 (4) = z positive
   //   alpha = 248 + xPos + yPos + zPos (or 0 if near-zero magnitude)
-  for (let i = 0; i < nVox3D; i++) {
-    const x = calibrated[i]
-    const y = calibrated[i + nVox3D]
-    const z = calibrated[i + nVox3D2]
-    const j = i * 4
-    rgba[j] = Math.abs(x * colorSlope)
-    rgba[j + 1] = Math.abs(y * colorSlope)
-    rgba[j + 2] = Math.abs(z * colorSlope)
-    if (Math.abs(x) + Math.abs(y) + Math.abs(z) < 0.1) {
-      rgba[j + 3] = 0
-    } else {
-      const xPos = x > 0 ? 1 : 0
-      const yPos = y > 0 ? 2 : 0
-      const zPos = z > 0 ? 4 : 0
-      rgba[j + 3] = 248 + xPos + yPos + zPos
+  if (isIdentityCal) {
+    for (let i = 0; i < nVox3D; i++) {
+      const x = f32[i] * sx || 0
+      const y = f32[i + nVox3D] * sy || 0
+      const z = f32[i + nVox3D2] * sz || 0
+      const ax = Math.abs(x)
+      const ay = Math.abs(y)
+      const az = Math.abs(z)
+      const j = i * 4
+      rgba[j] = ax * colorSlope
+      rgba[j + 1] = ay * colorSlope
+      rgba[j + 2] = az * colorSlope
+      if (ax + ay + az < 0.1) {
+        rgba[j + 3] = 0
+      } else {
+        const xPos = x > 0 ? 1 : 0
+        const yPos = y > 0 ? 2 : 0
+        const zPos = z > 0 ? 4 : 0
+        rgba[j + 3] = 248 + xPos + yPos + zPos
+      }
+    }
+  } else {
+    for (let i = 0; i < nVox3D; i++) {
+      const x = Math.fround(f32[i] * sx + inter) || 0
+      const y = Math.fround(f32[i + nVox3D] * sy + inter) || 0
+      const z = Math.fround(f32[i + nVox3D2] * sz + inter) || 0
+      const ax = Math.abs(x)
+      const ay = Math.abs(y)
+      const az = Math.abs(z)
+      const j = i * 4
+      rgba[j] = ax * colorSlope
+      rgba[j + 1] = ay * colorSlope
+      rgba[j + 2] = az * colorSlope
+      if (ax + ay + az < 0.1) {
+        rgba[j + 3] = 0
+      } else {
+        const xPos = x > 0 ? 1 : 0
+        const yPos = y > 0 ? 2 : 0
+        const zPos = z > 0 ? 4 : 0
+        rgba[j + 3] = 248 + xPos + yPos + zPos
+      }
     }
   }
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_RGBA32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_RGBA32,
+    numBitsPerVoxel: 32,
+    scl_slope: 1.0,
+    scl_inter: 0.0,
+  })
   newHdr.dims[0] = 3
   newHdr.dims[4] = 1
-  newHdr.scl_slope = 1.0
-  newHdr.scl_inter = 0.0
   log.info(
     `Converted RGB vector (intent 2003, dim4=3) to RGBA8 with sign-encoded alpha`,
   )
@@ -483,13 +395,10 @@ function convertFloat64ToFloat32(
         ? new Float64Array(img)
         : new Float64Array(img.buffer, img.byteOffset, img.byteLength / 8)
   const dst = Float32Array.from(src)
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+  })
   log.info('Converted DT_FLOAT64 volume to DT_FLOAT32 for GPU upload')
   return { hdr: newHdr, img: dst }
 }
@@ -503,13 +412,10 @@ function convertComplexToReal(
   img: ArrayBuffer | TypedVoxelArray,
 ): { hdr: NIFTI1 | NIFTI2; img: Float32Array } {
   const dst = complexRealPart(img, hdr.datatypeCode)
-  const newHdr = {
-    ...hdr,
-    dims: [...hdr.dims],
-    affine: hdr.affine.map((row) => [...row]),
-  }
-  newHdr.datatypeCode = NiiDataType.DT_FLOAT32
-  newHdr.numBitsPerVoxel = 32
+  const newHdr = cloneNiftiHeader(hdr, {
+    datatypeCode: NiiDataType.DT_FLOAT32,
+    numBitsPerVoxel: 32,
+  })
   log.info('Showing the real part of a complex volume')
   return { hdr: newHdr, img: dst }
 }
@@ -519,6 +425,7 @@ export function nii2volume(
   img: ArrayBuffer | TypedVoxelArray,
   name = '',
   limitFrames4D = Infinity,
+  labelTable?: ColorTable,
 ): NVImage {
   // Convert float32 RGB vector volumes (intent_code 2003, dim4=3) to RGBA8
   if (
@@ -591,9 +498,7 @@ export function nii2volume(
   if (nFrame4D < nTotalFrame4D) {
     const bytesPerVoxel = hdr.numBitsPerVoxel / 8
     const keepBytes = nVox3D * nFrame4D * bytesPerVoxel
-    // The partial loader already returns exactly nFrame4D frames, so only copy
-    // when img actually holds MORE (a full load capped by a finite limitFrames4D).
-    // Skipping the no-op slice avoids a redundant multi-GB copy on the recovery path.
+    // Streamed loads already hold exactly nFrame4D frames; copy only a whole-file load.
     if (img.byteLength > keepBytes) {
       if (img instanceof ArrayBuffer) {
         truncatedImg = img.slice(0, keepBytes)
@@ -613,6 +518,7 @@ export function nii2volume(
     hdr: hdr,
     originalAffine: hdr.affine.map((row) => [...row]),
     originalForms: transformFields(hdr),
+    originalPixDims: hdr.pixDims.slice(1, 4),
     dims: hdr.dims.slice(0, 4),
     nVox3D: nVox3D,
     extentsMin: extentsMin,
@@ -629,6 +535,7 @@ export function nii2volume(
     nFrame4D: nFrame4D,
     nTotalFrame4D: nTotalFrame4D,
     isLegendVisible: true,
+    ...(labelTable && { _labelTable: labelTable }),
   }
   const v1 = (hdr as unknown as { v1?: Float32Array }).v1
   if (v1) {
@@ -641,21 +548,6 @@ export function nii2volume(
     // scalar map (the complex data lives in `complexFID`). Setting it would make
     // locationTracking append a bogus "imaginary" component to the readout.
   }
-  NVTransforms.calculateRAS(volume)
-  if (!volume.pixDimsRAS || !volume.dimsRAS) {
-    throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
-  }
-  const dimsMM = [
-    volume.pixDimsRAS[1] * volume.dimsRAS[1],
-    volume.pixDimsRAS[2] * volume.dimsRAS[2],
-    volume.pixDimsRAS[3] * volume.dimsRAS[3],
-  ]
-  const longestAxis = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-  const volScale = [
-    dimsMM[0] / longestAxis,
-    dimsMM[1] / longestAxis,
-    dimsMM[2] / longestAxis,
-  ]
-  volume.volScale = volScale
+  initVolumeGeometry(volume)
   return volume
 }

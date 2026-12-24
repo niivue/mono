@@ -170,6 +170,67 @@ const TIFFS = {
   ),
 }
 
+// 5 x 4 x 3 volumes, voxel i = 4i + 1, in one JPEG-XL chunk written by Python's
+// imagecodecs: Zarr v3, the same chunk as v2, and uint16 and 4-bit (refused).
+const JXL = b64(
+  '/woYMEETAAiKWwIIAAEAUABLGIsVkkiEuLuQSYDPQHlPEVEsAAgAAQBYAEsYixWSSI24S9AEwgGaFxDMuYJVggYIAAUAZABLGIsVkliBaGeSORmYB4DNFyB43RWsPkEZ',
+)
+const jxlImage = {
+  multiscales: [
+    {
+      axes: ['z', 'y', 'x'].map((name) => ({ name, type: 'space' })),
+      datasets: [
+        {
+          path: '0',
+          coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }],
+        },
+      ],
+    },
+  ],
+}
+// imagecodecs omits `configuration` when every setting is a default.
+const jxlArray = (data_type, configuration) => ({
+  zarr_format: 3,
+  node_type: 'array',
+  shape: [3, 4, 5],
+  data_type,
+  chunk_grid: { name: 'regular', configuration: { chunk_shape: [3, 4, 5] } },
+  chunk_key_encoding: { name: 'default', configuration: { separator: '/' } },
+  fill_value: 0,
+  codecs: [{ name: 'imagecodecs_jpegxl', configuration }],
+  attributes: {},
+})
+const jxlRoot = {
+  zarr_format: 3,
+  node_type: 'group',
+  attributes: { ome: { version: '0.5', ...jxlImage } },
+}
+const JXL_STORES = {
+  'v3/zarr.json': jxlRoot,
+  'v3/0/zarr.json': jxlArray('uint8'),
+  'v3/0/c/0/0/0': JXL,
+  'v2/.zgroup': { zarr_format: 2 },
+  'v2/.zattrs': jxlImage,
+  'v2/0/.zarray': {
+    zarr_format: 2,
+    shape: [3, 4, 5],
+    chunks: [3, 4, 5],
+    dtype: '|u1',
+    fill_value: 0,
+    order: 'C',
+    filters: null,
+    dimension_separator: '.',
+    compressor: { id: 'imagecodecs_jpegxl', lossless: true },
+  },
+  'v2/0/0.0.0': JXL,
+  'u16/zarr.json': jxlRoot,
+  'u16/0/zarr.json': jxlArray('uint16'),
+  'u16/0/c/0/0/0': JXL,
+  'bits4/zarr.json': jxlRoot,
+  'bits4/0/zarr.json': jxlArray('uint8', { lossless: true, bitspersample: 4 }),
+  'bits4/0/c/0/0/0': JXL,
+}
+
 const IMPORTS = {
   '@niivue/niivue': './niivue/niivue.js',
   '@niivue/niivue/webgl2': './niivue/niivue.webgl2.js',
@@ -217,6 +278,20 @@ const PAGES = {
     const bytes = await source.fetchChunk({ levelIndex: 0, texOrigin: [0, 0, 0], texDims: level.shape, bytesPerVoxel: 1 })
     source.dispose?.()
     return { whole, streamed: [...bytes] }`),
+  // JPEG-XL chunks, on this thread (whole level) and on a chunk worker.
+  'zarr-jxl.html': page(`
+    const { loadOmeZarrVolumes, fetchOmeZarrChunkedSource } = await import('@niivue/nv-ext-tile/zarr')
+    const out = {}
+    for (const name of ['v3', 'v2', 'u16', 'bits4']) {
+      const url = new URL('./jxl/' + name, location.href).href
+      const whole = await loadOmeZarrVolumes(url).then(
+        async ([v]) => [...new Uint8Array(await v.url.arrayBuffer()).slice(-60)], String)
+      const source = await fetchOmeZarrChunkedSource(url)
+      const streamed = await source.fetchChunk({ levelIndex: 0, texOrigin: [0, 0, 0], texDims: source.levels[0].shape, bytesPerVoxel: name === 'u16' ? 2 : 1 }).then((b) => [...b], String)
+      source.dispose?.()
+      out[name] = { whole, streamed }
+    }
+    return out`),
   // A Zarr slide reads its tiles on the chunk workers; switching to z 1
   // reads that plane; dispose ends the workers.
   'zarr-slide.html': page(`
@@ -619,6 +694,11 @@ const server = createServer(async (req, res) => {
         )
     return res.writeHead(404).end()
   }
+  const jxl = rest.startsWith('jxl/') && JXL_STORES[rest.slice('jxl/'.length)]
+  if (jxl)
+    return res
+      .writeHead(200)
+      .end(Buffer.isBuffer(jxl) ? jxl : JSON.stringify(jxl))
   const tiff = TIFFS[rest.slice('tiff/'.length)]
   if (rest.startsWith('tiff/') && tiff) {
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
@@ -701,6 +781,33 @@ try {
             (i % 4),
       ),
     `zarr: whole level and streamed brick hold 0..23, y and z flipped ${JSON.stringify(zarr.result.streamed)}`,
+  )
+  const jxl = results['zarr-jxl.html']
+  // The whole level's file keeps the stored order; a streamed brick is flipped.
+  const stored = Array.from({ length: 60 }, (_, i) => 4 * i + 1)
+  const flipped = stored.map(
+    (_, i) =>
+      stored[
+        (2 - Math.floor(i / 20)) * 20 +
+          (3 - (Math.floor(i / 5) % 4)) * 5 +
+          (i % 5)
+      ],
+  )
+  const { v3, v2, u16, bits4 } = jxl.result
+  check(
+    [v3, v2].every(
+      (r) =>
+        String(r?.whole) === stored.join() &&
+        String(r?.streamed) === flipped.join(),
+    ) &&
+      [u16?.whole, u16?.streamed].every((e) =>
+        String(e).includes('uint16 are not supported'),
+      ) &&
+      [bits4?.whole, bits4?.streamed].every((e) =>
+        String(e).includes('4 bits per sample are not supported'),
+      ) &&
+      !jxl.logs.some((t) => t.includes('chunk worker failed')),
+    `zarr: JPEG-XL slices decode exactly on the page and a worker, uint16 and 4-bit are refused ${JSON.stringify(jxl.result)}`,
   )
   const zarrExt = zarr.requests.filter((u) => u.startsWith('ext/'))
   check(

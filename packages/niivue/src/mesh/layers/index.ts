@@ -1,6 +1,7 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import { meshReaderModules } from '@/mesh/readers/_registry'
+import { packColor, packRGBA8 } from '@/mesh/vertexFormat'
 import { COLORMAP_TYPE, NiiDataType } from '@/NVConstants'
 import * as NVLoader from '@/NVLoader'
 import type {
@@ -16,22 +17,17 @@ import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
 import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
+import { readLabels } from './readers/label'
+import type { LayerReadResult } from './types'
 
 // --- Layer readers ---
-
-type LayerReadResult = {
-  values: Float32Array
-  nFrame4D: number
-  colormapLabel?: LUT | null
-  colormapType?: number
-  isTransparentBelowCalMin?: boolean
-}
 
 type LayerReader = {
   extensions?: string[]
   read: (
     buffer: ArrayBuffer,
     nVert: number,
+    name: string,
   ) => LayerReadResult | Promise<LayerReadResult>
   isCurv?: (buffer: ArrayBuffer) => boolean
 }
@@ -232,10 +228,10 @@ async function readLayerFile(
 ): Promise<LayerReadResult> {
   ext = ext.toUpperCase()
 
-  // 1. Layer-only readers (CURV, SMP, STC)
+  // 1. Layer-only readers (ANNOT, CURV, LABEL, SMP, STC)
   const layerReader = layerReaderByExt.get(ext)
   if (layerReader) {
-    return await layerReader.read(buffer, nVert)
+    return await layerReader.read(buffer, nVert, name)
   }
 
   // 2. Mesh readers in scalar-only mode (MZ3, GII)
@@ -270,23 +266,40 @@ async function readLayerFile(
 
   // 4. Hail-Mary: try FreeSurfer curv detection
   if (curvReader?.isCurv?.(buffer)) {
-    return await curvReader.read(buffer, nVert)
+    return await curvReader.read(buffer, nVert, name)
   }
 
   throw new Error(`No layer reader available for extension "${ext}"`)
 }
 
+/** A URL's name without its query or fragment (a signed URL's token, say). */
+function displayName(url: string | File): string {
+  return typeof url === 'string' ? url.split(/[?#]/)[0] : url.name
+}
+
 /**
- * Fetch a layer file from URL and read its scalar data.
+ * Fetch a layer file from URL and read its scalar data. A list is FreeSurfer
+ * labels, bound into one label layer.
  */
 export async function loadLayerFromUrl(
-  url: string | File,
+  url: MeshLayerFromUrlOptions['url'],
   nVert: number,
   positions?: ArrayLike<number>,
 ): Promise<LayerReadResult> {
+  if (Array.isArray(url)) {
+    if (url.length === 0)
+      throw new Error('A label layer needs at least one url')
+    const files = await Promise.all(
+      url.map(async (u) => ({
+        buffer: await NVLoader.fetchFile(u),
+        name: displayName(u),
+      })),
+    )
+    return readLabels(files, nVert)
+  }
   const buffer = await NVLoader.fetchFile(url)
   const ext = NVLoader.getFileExt(url)
-  return readLayerFile(buffer, ext, nVert, NVLoader.getName(url), positions)
+  return readLayerFile(buffer, ext, nVert, displayName(url), positions)
 }
 
 /** RGBA offset into a 256-entry LUT for `frac` (clamped to 0..1). */
@@ -319,12 +332,7 @@ export function compositeLayers(
   if (perVertexColors) {
     target.set(perVertexColors)
   } else {
-    const packed =
-      (Math.round(color[3] * 255) << 24) |
-      (Math.round(color[2] * 255) << 16) |
-      (Math.round(color[1] * 255) << 8) |
-      Math.round(color[0] * 255)
-    target.fill(packed)
+    target.fill(packColor(color))
   }
 
   for (const layer of layers) {
@@ -340,6 +348,7 @@ export function compositeLayers(
     let lut: Uint8ClampedArray
     let lutNeg: Uint8ClampedArray | null = null
     const isLabel = layer.colormapLabel !== null
+    const offTableAlpha = NVCmaps.offTableAlpha(layer)
 
     if (isLabel) {
       // Use label colormap directly
@@ -387,12 +396,16 @@ export function compositeLayers(
         const labelMin = layer.colormapLabel?.min ?? 0
         const labelMax = layer.colormapLabel?.max ?? 0
         const labelIdx = Math.round(scalar)
-        if (labelIdx < labelMin || labelIdx > labelMax) continue
-        const lutOffset = (labelIdx - labelMin) * 4
-        lr = lut[lutOffset]
-        lg = lut[lutOffset + 1]
-        lb = lut[lutOffset + 2]
-        la = lut[lutOffset + 3]
+        if (labelIdx >= labelMin && labelIdx <= labelMax) {
+          const lutOffset = (labelIdx - labelMin) * 4
+          lr = lut[lutOffset]
+          lg = lut[lutOffset + 1]
+          lb = lut[lutOffset + 2]
+          la = lut[lutOffset + 3]
+        } else if (offTableAlpha && Number.isFinite(labelIdx)) {
+          ;[lr, lg, lb] = NVCmaps.idColor(labelIdx)
+          la = offTableAlpha
+        } else continue
         if (la === 0) continue // transparent label
         la = (la * opacity) / 255
       } else if (lutNeg && scalar < 0) {
@@ -461,7 +474,7 @@ export function compositeLayers(
       }
       da = Math.max(da, Math.round(la * 255))
 
-      target[i] = (da << 24) | (db << 16) | (dg << 8) | dr
+      target[i] = packRGBA8(dr, dg, db, da)
     }
   }
 }
@@ -477,7 +490,9 @@ export async function loadLayersFromOptions(
   const layers: NVMeshLayer[] = []
   for (const opts of layerOptions) {
     const result = await loadLayerFromUrl(opts.url, nVert, positions)
-    const urlString = typeof opts.url === 'string' ? opts.url : opts.url.name
+    const urlString = Array.isArray(opts.url)
+      ? opts.url.map(NVLoader.getName)
+      : NVLoader.getName(opts.url)
     const layer = createLayer(result.values, nVert, {
       nFrame4D: result.nFrame4D,
       colormapLabel: result.colormapLabel ?? null,
@@ -485,9 +500,9 @@ export async function loadLayersFromOptions(
       isTransparentBelowCalMin:
         opts.isTransparentBelowCalMin ?? result.isTransparentBelowCalMin,
       colormap: opts.colormap,
-      colormapNegative: opts.colormapNegative,
-      calMin: opts.calMin,
-      calMax: opts.calMax,
+      colormapNegative: opts.colormapNegative ?? result.colormapNegative,
+      calMin: opts.calMin ?? result.calMin,
+      calMax: opts.calMax ?? result.calMax,
       calMinNeg: opts.calMinNeg,
       calMaxNeg: opts.calMaxNeg,
       opacity: opts.opacity,
@@ -495,9 +510,13 @@ export async function loadLayersFromOptions(
       isColormapInverted: opts.isColormapInverted,
       isAdditiveBlend: opts.isAdditiveBlend,
       outlineWidth: opts.outlineWidth,
-      isHiddenLabelCulled: opts.isHiddenLabelCulled,
+      isHiddenLabelCulled:
+        opts.isHiddenLabelCulled ?? result.isHiddenLabelCulled,
       url: urlString,
-      name: opts.name ?? urlString,
+      // A linked document drops url but keeps name: no signed URL's token.
+      name:
+        opts.name ??
+        (Array.isArray(opts.url) ? 'labels' : displayName(opts.url)),
     })
     // A label colormap replaces a file's label table. A continuous one does
     // not: documents name the default 'warm' for a layer read with its own

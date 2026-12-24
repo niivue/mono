@@ -16,19 +16,22 @@
  * and the plane stacking in `tiffVolume.ts`. See `notes/ome-tiff-format.md`.
  */
 
-import { maybeDecompress } from '@/codecs/NVGz'
+import { log } from '@/logger'
 import type { ImageFromUrlOptions } from '@/NVTypes'
 import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
-import { parseTiff } from './tiff'
 import {
-  describeTiff,
+  checkTiffChannels,
+  openTiff,
   readTiffVolume,
   type TiffSource,
   type TiffVolume,
+  tiffChannelColor,
   tiffChannelCount,
   tiffChannelName,
   tiffPlaneIndices,
+  tiffTimepointCount,
+  tiffVolumeAffine,
 } from './tiffVolume'
 
 /** Options for {@link loadTiffVolumes}. */
@@ -38,16 +41,18 @@ export interface TiffLoadOptions {
    * Defaults to (and `'all'` means) every channel: TIFF has no inactive flag.
    */
   channels?: number[] | 'all'
-  /** Timepoint to load. Defaults to the first. */
+  /**
+   * Timepoint to show first. Defaults to the first. `setFrame4D` decodes the
+   * others on demand, every channel together.
+   */
   timepoint?: number
   /** Override the fetcher, e.g. to add credentials or a cache. */
   fetchImpl?: typeof fetch
 }
 
 /**
- * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`,
- * origin-centred like every microscopy channel loader (`tiffVolumeAffine` is
- * the same centred affine `channelVolumeFile` builds).
+ * Wrap an assembled channel as a NIfTI `File` ready for `loadVolumes`, placed
+ * by `tiffVolumeAffine`: origin-centred, row 0 at the top.
  */
 export function tiffChannelFile(volume: TiffVolume, name: string): File {
   return channelVolumeFile(
@@ -56,6 +61,7 @@ export function tiffChannelFile(volume: TiffVolume, name: string): File {
     volume.datatypeCode,
     volume.img,
     name,
+    tiffVolumeAffine(volume).flat(),
   )
 }
 
@@ -77,8 +83,7 @@ export async function fetchTiff(
       `TIFF: ${url} returned ${response.status} ${response.statusText}`,
     )
   }
-  const raw = await maybeDecompress(await response.arrayBuffer())
-  return describeTiff(parseTiff(raw))
+  return openTiff(await response.arrayBuffer())
 }
 
 /**
@@ -105,6 +110,7 @@ export async function tiffVolumesFrom(
   source: TiffSource,
   options: TiffLoadOptions = {},
 ): Promise<ImageFromUrlOptions[]> {
+  checkTiffChannels(source)
   const total = tiffChannelCount(source)
   const wanted =
     options.channels === 'all' || !options.channels
@@ -113,21 +119,52 @@ export async function tiffVolumesFrom(
   const timepoint = options.timepoint ?? 0
   // Plane lookup validates without decoding; channel 0 checks the timepoint
   // even when `wanted` is empty.
-  for (const channel of [0, ...wanted]) {
-    tiffPlaneIndices(source, { channel, timepoint })
-  }
+  const depths = [0, ...wanted].map(
+    (channel) => tiffPlaneIndices(source, { channel, timepoint }).length,
+  )
+  // A file cut off mid-stack holds more slices of some channels: volumes are
+  // centered, so uneven ones would not line up.
+  const slices = Math.min(...depths)
+  if (slices < Math.max(...depths))
+    log.warn(
+      `TIFF: file is cut off; showing the ${slices} slices all channels hold`,
+    )
 
   const colormaps = channelColormapsFor(
-    wanted.map((channel) => source.ome?.channels[channel]?.color),
+    wanted.map((channel) => tiffChannelColor(source, channel)),
   )
+  const count = tiffTimepointCount(source, wanted)
+  const group = {}
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {
-    const volume = await readTiffVolume(source, { channel, timepoint })
+    const volume = await readTiffVolume(source, {
+      channel,
+      timepoint,
+      slices,
+    })
+    const { dims, datatypeCode } = volume
     const name = tiffChannelName(source, channel)
     volumes.push({
       url: tiffChannelFile(volume, name),
       name,
       colormap: colormaps[order],
+      ...(count > 1 && {
+        frameSource: {
+          count,
+          frame: timepoint,
+          group,
+          load: async (t: number, signal: AbortSignal) => {
+            const selection = { channel, timepoint: t, signal }
+            const next = await readTiffVolume(source, selection)
+            if (
+              next.datatypeCode !== datatypeCode ||
+              next.dims.some((n, i) => n !== dims[i])
+            )
+              throw new Error(`TIFF: timepoint ${t} has a different layout`)
+            return next.img
+          },
+        },
+      }),
     })
   }
   return volumes

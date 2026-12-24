@@ -58,9 +58,10 @@ export enum DRAG_MODE {
  * (intensity x gradient) transfer function baked from the volume's colormap
  * or `cinematic.colormap`,
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
- * frames. A label volume on the same grid supplies per-label materials;
+ * frames. A label volume (resampled onto volume 0's grid when on another) supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
- * drawing supplies the labels. A chunked background falls back
+ * drawing supplies the labels. A streamed background is traced only under a
+ * `'slices'` budget plan, without overlays or labels, and otherwise falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
  * Applies to the 3D render only; a 2D slice draws one plane, where the modes
@@ -378,6 +379,13 @@ export function sliceTypeDim(sliceType: number): number {
   return 2
 }
 
+/** In-plane RAS axis pairs [h, v] indexed by AXIAL=0, CORONAL=1, SAGITTAL=2. */
+export const IN_PLANE_AXES: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [0, 2],
+  [1, 2],
+]
+
 /** Next view for the V hotkey: axial, coronal, sagittal, multiplanar, render, then wrap (as NiiVue 0.6). NONE restarts at axial. */
 export function nextSliceType(sliceType: number): number {
   return sliceType >= SLICE_TYPE.RENDER ? SLICE_TYPE.AXIAL : sliceType + 1
@@ -387,6 +395,7 @@ import type {
   AnnotationConfig,
   CinematicOptions,
   DrawConfig,
+  DrawTool,
   InteractionConfig,
   LayoutConfig,
   MeshRenderConfig,
@@ -474,6 +483,7 @@ export const UI_DEFAULTS: UIConfig = {
   rulerFontSize: 0,
   rulerUnits: 'auto',
   graph: {
+    position: 'right',
     normalizeValues: false,
     isRangeCalMinMax: false,
     showVolumeTimecourse: true,
@@ -505,6 +515,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   isOverlayOpacityCorrected: true,
   lodBrightnessCompensation: 0.08,
   lodOpacityCompensation: 0,
+  opacityCorrection: 1,
   gradientOpacity: 0,
   silhouette: 0,
   cinematic: {
@@ -525,6 +536,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
     labelMode: 'unlabeled',
     colormap: '',
     isStochasticLighting: false,
+    isDeferredLighting: false,
   },
 }
 
@@ -564,6 +576,7 @@ export function clampCinematicOptions(
   const d = VOLUME_DEFAULTS.cinematic
   const out = { ...d, ...o }
   out.isStochasticLighting = out.isStochasticLighting === true
+  out.isDeferredLighting = out.isDeferredLighting === true
   for (const k of Object.keys(CINEMATIC_MIN) as CinematicNumberKey[]) {
     const v = Number(out[k])
     out[k] = Number.isFinite(v)
@@ -660,7 +673,7 @@ export const DRAW_DEFAULTS: DrawConfig = {
   rimOpacity: -1,
   rimWidth: 1,
   colormap: 'Draw',
-  isClickToSegment: false,
+  tool: 'pen',
   clickToSegmentTolerance: 0.05,
   clickToSegmentIs2D: true,
   penShape: PEN_SHAPE.RECTANGLE,
@@ -670,6 +683,8 @@ export const DRAW_DEFAULTS: DrawConfig = {
 export function clampPenSize(v: number): number {
   return Number.isFinite(v) ? Math.max(1, Math.round(v)) : DRAW_DEFAULTS.penSize
 }
+
+export const DRAW_TOOLS: readonly DrawTool[] = ['pen', 'wand', 'bucket']
 
 export const RULER_UNITS: readonly RulerUnits[] = [
   'auto',
@@ -727,6 +742,11 @@ export function normalizeSettings(m: {
     LOD_OPACITY_RANGE,
     vd.lodOpacityCompensation,
   )
+  v.opacityCorrection = clampFinite(
+    v.opacityCorrection,
+    [0, 1],
+    vd.opacityCorrection,
+  )
   v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
   v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)
   // A document from another release may lack newer keys.
@@ -735,6 +755,7 @@ export function normalizeSettings(m: {
   mesh.crosscutWidth = clampCrosscutWidth(mesh.crosscutWidth)
   mesh.thicknessOn2D = normalizeThicknessOn2D(mesh.thicknessOn2D)
   draw.penSize = clampPenSize(draw.penSize)
+  if (!DRAW_TOOLS.includes(draw.tool)) draw.tool = DRAW_DEFAULTS.tool
   draw.opacity = clampFinite(draw.opacity, [0, 1], DRAW_DEFAULTS.opacity)
   draw.clickToSegmentTolerance = clampFinite(
     draw.clickToSegmentTolerance,
@@ -749,7 +770,10 @@ export const INTERACTION_DEFAULTS: InteractionConfig = {
   isSnapToVoxelCenters: false,
   isYoked3DTo2DZoom: false,
   wheelZoomAnchor: 'crosshair',
+  renderDragMode: 'match',
   isViewModeHotKeyEnabled: false,
+  isFrameHotKeyEnabled: false,
+  isKeyboardShortcutEnabled: false,
   isPanFollowingCrosshair: false,
   isLegendToggleEnabled: false,
   windowingStep: [0.005, 0.005],

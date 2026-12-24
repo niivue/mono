@@ -198,13 +198,16 @@ handles three kinds:
 internal events (`canvasResize`, `slicePointerMove`, `viewAttached`,
 `viewDestroyed`)
 that fire tens to hundreds of times per second during mount and
-flood the WebSocket. Event payloads are also passed through
+flood the WebSocket. Other events reach Python only while `nv.on` holds
+a callback for them (`_subscribed_events` trait); `locationChange`,
+`azimuthElevationChange` and `clipPlaneChange` also skip the read-only
+sync. Event payloads are also passed through
 `toJsonSafe` with size caps (`TJS_TYPED_MAX = 1024`,
 `TJS_ARRAY_MAX = 4096`) — events like `volumeLoaded` carry the full
 voxel buffer in their detail, and serializing 50 MB across the comm
 disconnects the kernel.
 
-Command responses use a separate `toResponseSafe` sanitizer with a
+Command responses run `toJsonSafe` in `response` mode, with a
 binary fallback: large typed arrays and `ArrayBuffer` results are
 encoded as `{"__ipyniivue_binary__": true, data: <base64>, byteLength,
 dtype}` instead of being truncated. Python's `_decode_js_value` in
@@ -317,7 +320,7 @@ auto-generated command methods or hand-written helpers in
 | --- | --- |
 | `volumes` | `add_volume_from_url`, `add_volume_from_path`, `add_volume_from_bytes`, `add_volume_from_array`, `load_volumes`, `remove_volume`, `remove_all_volumes`, `set_volume` |
 | `meshes` | `add_mesh_from_url`, `add_mesh_from_path`, `add_mesh_from_bytes`, `load_meshes`, `remove_mesh`, `remove_all_meshes`, `set_mesh` |
-| `drawingVolume` | `load_drawing`, `create_empty_drawing`, `close_drawing`, `draw_undo` |
+| `drawingVolume` | `load_drawing`, `create_empty_drawing`, `close_drawing`, `draw_undo`, `draw_redo` |
 | `annotations` | `add_annotation`, `remove_annotation`, `clear_annotations`, `get_annotations_json` |
 | `annotationStyle` | individual `annotation_*` reactive props |
 | `customLayout` | `set_custom_layout`, `clear_custom_layout` |

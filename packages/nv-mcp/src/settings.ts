@@ -117,6 +117,7 @@ export const ANNOTATION_TOOLS = [
   'measureCircle',
   'spline',
   'measureSpline',
+  'bezier',
   'livewire',
   'measureLivewire',
   'bidirectional',
@@ -177,9 +178,11 @@ export const SETTINGS: readonly Setting[] = [
     'The relative size of the compass on each 2D slice, such as 2; 0 hides it.',
     { min: 0 },
   ),
-  num('crosshairGap', 'The gap at the centre of the crosshair, in pixels.', {
-    min: 0,
-  }),
+  num(
+    'crosshairGap',
+    'The gap at the centre of the crosshair, in world units (usually mm); at most a tenth of the scene is used.',
+    { min: 0 },
+  ),
   color('fontColor', 'The colour of the text NiiVue draws.'),
   num('fontMinSize', 'The smallest size text is drawn at, in pixels.', {
     min: 0,
@@ -293,6 +296,14 @@ export const SETTINGS: readonly Setting[] = [
   bool('isDragDropEnabled', 'Whether files dropped on the canvas are loaded.'),
   bool('isViewModeHotKeyEnabled', 'Whether the V key cycles the view mode.'),
   bool(
+    'isFrameHotKeyEnabled',
+    'Whether left and right arrows step through 4D frames.',
+  ),
+  bool(
+    'isKeyboardShortcutEnabled',
+    'Whether the A and C clip-plane keys and the H/J/K/L and Ctrl+U/D crosshair keys work.',
+  ),
+  bool(
     'isLegendToggleEnabled',
     'Whether clicking a legend colour box hides or shows that label.',
   ),
@@ -349,6 +360,12 @@ export const SETTINGS: readonly Setting[] = [
     { values: ['crosshair', 'pointer'] },
   ),
   setting(
+    'renderDragMode',
+    'choice',
+    'What a primary drag does on the 3D render: match (follow primaryDragMode), rotate, pan or zoom.',
+    { values: ['match', 'rotate', 'pan', 'zoom'] },
+  ),
+  setting(
     'primaryDragMode',
     'enum',
     'What a primary-button drag does: pan, contrast (window), measurement, angle, crosshair, and so on.',
@@ -379,6 +396,9 @@ export const SETTINGS: readonly Setting[] = [
     max: 8,
   }),
   bool('graphNormalizeValues', 'Whether graph values are normalised.'),
+  setting('graphPosition', 'choice', 'Where the 4D or signal graph appears.', {
+    values: ['right', 'multiplanar'],
+  }),
   bool(
     'graphShowVolumeTimecourse',
     'Whether the graph shows the 4D timecourse at the crosshair.',
@@ -396,7 +416,10 @@ export const SETTINGS: readonly Setting[] = [
     },
   ),
   num('drawRimWidth', 'The width of that rim, in device pixels.', { min: 0 }),
-  int('drawPenValue', 'The label the pen draws; 0 erases.', { min: 0 }),
+  int('drawPenValue', 'The label the pen draws; 0 erases.', {
+    min: 0,
+    max: 255,
+  }),
   int('drawPenSize', 'The width of the pen, in voxels.', { min: 1 }),
   setting('drawPenShape', 'enum', 'The shape of the pen.', {
     values: PEN_SHAPES,
@@ -405,13 +428,15 @@ export const SETTINGS: readonly Setting[] = [
     'drawIsFillOverwriting',
     'Whether a fill replaces other labels it meets.',
   ),
-  bool(
-    'drawIsClickToSegment',
-    'Whether a click grows a region from the voxel clicked.',
+  setting(
+    'drawTool',
+    'choice',
+    'What a draw click does: paint a pen stroke, grow a region of similar intensity (wand), or fill the region of the clicked label (bucket).',
+    { values: ['pen', 'wand', 'bucket'] },
   ),
   bool(
     'drawClickToSegmentIs2D',
-    'Whether click-to-segment grows in the slice only.',
+    'Whether the wand and bucket grow in the clicked slice only.',
   ),
   num(
     'drawClickToSegmentTolerance',
@@ -543,6 +568,10 @@ export const SETTINGS: readonly Setting[] = [
           'isStochasticLighting',
           'Trace shadow and ambient occlusion from one sample per ray per frame: about 2.5x faster per frame, noisier per frame, same converged image.',
         ),
+        bool(
+          'isDeferredLighting',
+          'Trace shadow and ambient occlusion from up to two depth-clustered surface layers per ray after the march: about 4-13x faster and clean from frame 1, with a slight lighting approximation on multi-layer translucent scenes.',
+        ),
       ],
     },
   ),
@@ -622,6 +651,11 @@ export const SETTINGS: readonly Setting[] = [
   num(
     'volumeLodOpacityCompensation',
     'How much coarse levels of a chunked volume are made more opaque, 0 to 1; 0 is off.',
+    { min: 0, max: 1 },
+  ),
+  num(
+    'volumeOpacityCorrection',
+    "Scale of the render's step-size opacity correction, 0 to 1; 1 is full, lower brightens high-resolution volumes that render dark.",
     { min: 0, max: 1 },
   ),
   setting(

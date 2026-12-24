@@ -21,6 +21,7 @@ import {
 } from './livewireSlice'
 import { pointInRing } from './pointInRing'
 import {
+  bendPolygons,
   getControlPoints,
   hitTestControlPoint,
   isTwoLineShape,
@@ -32,12 +33,14 @@ import {
 import {
   bidirectionalShortAxis,
   dragCorners,
+  generateBezierFromNodes,
   generatePolygonFromPoints,
   generateShape,
   generateSplineFromPoints,
   isAnnotationErased,
   isBoxTool,
   isCircleTool,
+  shapeOutline,
 } from './shapes'
 import {
   annotationAnchorMM,
@@ -58,12 +61,14 @@ import {
 export {
   anchorOnLayer,
   annotationAnchorMM,
+  bendPolygons,
   bidirectionalShortAxis,
   clipperInflatePath,
   clipperSubtractBrush,
   computeAnnotationStats,
   dragCorners,
   extractLivewireSlice,
+  generateBezierFromNodes,
   generatePolygonFromPoints,
   generateShape,
   generateSplineFromPoints,
@@ -83,6 +88,7 @@ export {
   pointsBounds,
   resizePolygons,
   shapeAngle,
+  shapeOutline,
   slice2DToGrid,
   slice2DToMM,
   slice2DToMMOnPlane,

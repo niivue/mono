@@ -37,7 +37,7 @@ import { NiiDataType } from '@/NVConstants'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
 import { translatedAffine } from './ChunkExplode'
 import type { Vec3f, Vec3i } from './chunking'
-import { createNiftiArray } from './utils'
+import { affineColumnSpacing, createNiftiArray } from './utils'
 
 /** A sub-box of a parent volume, as a loadable NIfTI plus its placement. */
 export interface ExtractedSubVolume {
@@ -95,11 +95,8 @@ function applyAffine(
 
 /** Per-axis voxel size = the norm of each column of the rotation/scale block. */
 function affineSpacing(m: ArrayLike<number>): Vec3f {
-  return [
-    Math.hypot(m[0], m[4], m[8]) || 1,
-    Math.hypot(m[1], m[5], m[9]) || 1,
-    Math.hypot(m[2], m[6], m[10]) || 1,
-  ]
+  const [sx, sy, sz] = affineColumnSpacing(m)
+  return [sx || 1, sy || 1, sz || 1]
 }
 
 /** Clamp a box to `[0, dims)` and return null when nothing is left. */

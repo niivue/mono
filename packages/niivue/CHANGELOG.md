@@ -1,3 +1,819 @@
+## 1.0.0-rc.334 (2026-12-24)
+
+### Fixes
+
+- **niivue:** update voxel sizes when a move rescales a volume ([#1053](https://github.com/niivue/mono/pull/1053), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039), [#1041](https://github.com/niivue/mono/issues/1041))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.333 (2026-12-24)
+
+### Fixes
+
+- **niivue:** count TIFF timepoints over the requested channels ([#1041](https://github.com/niivue/mono/pull/1041), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1033](https://github.com/niivue/mono/issues/1033), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037), [#1039](https://github.com/niivue/mono/issues/1039))
+
+### Thank You
+
+- Chris Drake
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.332 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** open Opera Phenix, Yokogawa and ImageXpress plates ([#1039](https://github.com/niivue/mono/pull/1039), [#1033](https://github.com/niivue/mono/issues/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032), [#1034](https://github.com/niivue/mono/issues/1034), [#1035](https://github.com/niivue/mono/issues/1035), [#1037](https://github.com/niivue/mono/issues/1037))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.264
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.331 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Zeiss CZI slides, and read JPEG XR ([#1037](https://github.com/niivue/mono/pull/1037))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.263
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.330 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open 3DHISTECH MRXS slides from a folder ([#1034](https://github.com/niivue/mono/pull/1034))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.329 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides from a folder ([#1033](https://github.com/niivue/mono/pull/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.328 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.262
+
+## 1.0.0-rc.327 (2026-12-24)
+
+### Fixes
+
+- **niivue:** read detached NRRD headers without a trailing blank line ([#1052](https://github.com/niivue/mono/pull/1052))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.326 (2026-12-24)
+
+### Features
+
+- **nv-ext-microscopy:** read Zeiss CZI, Leica LIF and Olympus OIR stacks ([#1031](https://github.com/niivue/mono/pull/1031))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.261
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.325 (2026-12-23)
+
+### Fixes
+
+- **niivue:** a streamed stack chunk keeps its own blend reading ([#1051](https://github.com/niivue/mono/pull/1051))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.324 (2026-12-23)
+
+### Features
+
+- **niivue:** draw the color table an MGH/MGZ file carries ([#1049](https://github.com/niivue/mono/pull/1049))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.323 (2026-12-23)
+
+### Fixes
+
+- **niivue:** slide tiles no longer retry, recurse or prepare without end ([#1050](https://github.com/niivue/mono/pull/1050))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.322 (2026-12-23)
+
+### Performance
+
+- **niivue:** build only the channel-stack blend the tiles draw ([#1048](https://github.com/niivue/mono/pull/1048))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.321 (2026-12-23)
+
+### Fixes
+
+- **niivue:** voxel values decide whether FreeSurfer's table applies ([#1047](https://github.com/niivue/mono/pull/1047))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.320 (2026-12-23)
+
+### Fixes
+
+- **niivue:** give label IDs above 2,097,152 their own colors ([dcaa2b822](https://github.com/niivue/mono/commit/dcaa2b822))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.319 (2026-12-23)
+
+### Features
+
+- **nv-ext-microscopy:** read Nikon ND2 files ([da88e8561](https://github.com/niivue/mono/commit/da88e8561))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.260
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.318 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Fixes
+
+- **niivue:** refuse a TIFF timepoint that lacks the requested channel ([53eb24b09](https://github.com/niivue/mono/commit/53eb24b09))
+
+### Thank You
+
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.317 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-23)
+
+### Fixes
+
+- **niivue:** retry failed bricks one by one; keep a caller's overview ([7bb5552a3](https://github.com/niivue/mono/commit/7bb5552a3))
+
+### Performance
+
+- **niivue:** faster first view, panning and label strokes on large volumes ([944e421d4](https://github.com/niivue/mono/commit/944e421d4))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+- linked crosshair sync, OHIF first-load crosshair, EM menu, docs check ([9445ce5da](https://github.com/niivue/mono/commit/9445ce5da))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.314 (2026-12-22)
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.313 (2026-12-21)
+
+### Features
+
+- **niivue:** FreeSurfer segmentations default to FreeSurfer's color table ([#1007](https://github.com/niivue/mono/issues/1007))
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **niivue:** an empty label url list is an error, not a blank layer ([b661a58ab](https://github.com/niivue/mono/commit/b661a58ab))
+- **niivue:** match FreeSurfer label file names on the base name too ([651923a54](https://github.com/niivue/mono/commit/651923a54))
+- **niivue:** match FreeSurfer mask names on the base name, not the path ([7a1bf2f7b](https://github.com/niivue/mono/commit/7a1bf2f7b))
+- **niivue:** refuse FreeSurfer label rows with no finite value or a malformed vertex ([7177c4d0d](https://github.com/niivue/mono/commit/7177c4d0d))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.312 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Fixes
+
+- **niivue:** a non-finite ImageJ spacing reads as no spacing, as before ([4f9c91f3f](https://github.com/niivue/mono/commit/4f9c91f3f))
+- **niivue:** read two-sample ImageJ channels, and cap LSM channels at the image's samples ([065f19d8d](https://github.com/niivue/mono/commit/065f19d8d))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** distinct kidney cyst codes; document and expose label codes ([#1012](https://github.com/niivue/mono/issues/1012))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.310 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **niivue:** keep the footer readout whole on narrow screens ([f0219eafb](https://github.com/niivue/mono/commit/f0219eafb))
+- **niivue:** do not delete a cache-owned gradient twice on destroy ([ba3bd7c26](https://github.com/niivue/mono/commit/ba3bd7c26))
+- **niivue:** release a gradient built while a volume goes chunked ([434fc1a01](https://github.com/niivue/mono/commit/434fc1a01))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+- **niivue:** a superseded streamed restore removes only its own volume ([78ea33bf9](https://github.com/niivue/mono/commit/78ea33bf9))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.309 (2026-12-21)
+
+### Fixes
+
+- **niivue:** close the gaps in atomic document loading ([a925cbe21](https://github.com/niivue/mono/commit/a925cbe21))
+- **niivue:** put a cancelled document's colormaps back when it is aborted ([d330b119c](https://github.com/niivue/mono/commit/d330b119c))
+- **niivue:** load a document whole before it replaces the scene ([d08e7eef0](https://github.com/niivue/mono/commit/d08e7eef0))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.308 (2026-12-19)
+
+### Fixes
+
+- **niivue:** lighting skip threshold on raw alpha, independent of sample rate ([50aff2560](https://github.com/niivue/mono/commit/50aff2560))
+
+### Performance
+
+- **niivue:** skip layer lighting for samples that add almost nothing ([82cb9a9e6](https://github.com/niivue/mono/commit/82cb9a9e6))
+- **niivue:** stamp connectome templates; color-only tract updates ([99e4a321b](https://github.com/niivue/mono/commit/99e4a321b))
+- **niivue:** linear X3D accumulation and byte-scan VTK probe ([27c91c0af](https://github.com/niivue/mono/commit/27c91c0af))
+- **niivue:** reuse a scratch Float32Array for WebGPU render params ([0aeb476c6](https://github.com/niivue/mono/commit/0aeb476c6))
+- **niivue:** share the source volume and colormap across overlay chunks ([15d99aa44](https://github.com/niivue/mono/commit/15d99aa44))
+- **niivue:** mask WebGL2 overlays by background on the GPU ([6b2380bd2](https://github.com/niivue/mono/commit/6b2380bd2))
+- **niivue:** return a view of the AFNI .niml.tract vertex buffer ([6b81b4293](https://github.com/niivue/mono/commit/6b81b4293))
+- **niivue:** drop duplicate V1 frame copies in loadImgV1 ([48c2f9d7e](https://github.com/niivue/mono/commit/48c2f9d7e))
+- **niivue:** stream regionDescriptives with bitset masks and a pen LUT ([41d1603ee](https://github.com/niivue/mono/commit/41d1603ee))
+- **niivue:** bitset flood fill and magic wand without per-voxel allocation ([71d30ac57](https://github.com/niivue/mono/commit/71d30ac57))
+- **niivue:** fill pen strokes in place within their bounding box ([3a32510c4](https://github.com/niivue/mono/commit/3a32510c4))
+- **niivue:** skip the trilinear fetch when WebGPU cubic filtering is on ([3dddda1b1](https://github.com/niivue/mono/commit/3dddda1b1))
+- **niivue:** keep orient source textures across colormap changes ([1582864e3](https://github.com/niivue/mono/commit/1582864e3))
+- **niivue:** discard WebGPU MSAA color and depth after resolve ([1fe87b5bc](https://github.com/niivue/mono/commit/1fe87b5bc))
+- **niivue:** decode TIFF LZW with fixed typed-array tables ([383be6d5c](https://github.com/niivue/mono/commit/383be6d5c))
+- **niivue:** concatenate GIfTI scalar frames once ([10dfb5df6](https://github.com/niivue/mono/commit/10dfb5df6))
+- **niivue:** extract MZ3 label tables in O(V + K log K) ([81a4c6eac](https://github.com/niivue/mono/commit/81a4c6eac))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.307 (2026-12-19)
+
+### Features
+
+- **niivue:** cinematic labels from a label volume on another grid (nearest-neighbour resample onto the base grid) ([a136c9e3c](https://github.com/niivue/mono/commit/a136c9e3c))
+- **niivue:** bundled totalsegmentator label table with SNOMED codes and cinematic materials; bundled LUTs keep codes and cinematic keys ([10a826459](https://github.com/niivue/mono/commit/10a826459))
+
+### Fixes
+
+- **niivue:** totalsegmentator table uses TotalSegmentator v2 total IDs (was alphabetical) ([b6428bd4d](https://github.com/niivue/mono/commit/b6428bd4d))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.306 (2026-12-18)
+
+### Fixes
+
+- **niivue:** fewer, consistent example pages with a one-line status bar ([db8a8d273](https://github.com/niivue/mono/commit/db8a8d273))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.305 (2026-12-18)
+
+### Fixes
+
+- **niivue:** a volume loadImage cancels a pending document before it can apply ([a0437545a](https://github.com/niivue/mono/commit/a0437545a))
+- **niivue:** a signal loadImage joins a pending document; late signals keep their ids ([30d61452a](https://github.com/niivue/mono/commit/30d61452a))
+- **niivue:** keep a signal loaded during a document load instead of aborting the document ([37c92346f](https://github.com/niivue/mono/commit/37c92346f))
+- order overlapping loads and cap streamed reads ([3d3815def](https://github.com/niivue/mono/commit/3d3815def))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.304 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.259
+
+## 1.0.0-rc.303 (2026-12-18)
+
+### Fixes
+
+- **niivue:** merge the gradient opacity demos and polish their gallery card ([#1003](https://github.com/niivue/mono/pull/1003))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.302 (2026-12-18)
+
+### Fixes
+
+- **niivue:** image reader sets 32 bits per voxel for RGBA ([d987fb01e](https://github.com/niivue/mono/commit/d987fb01e))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.301 (2026-12-17)
+
+### Fixes
+
+- **niivue:** paint nothing on a mosaic tile past the volume edge ([034fa2d04](https://github.com/niivue/mono/commit/034fa2d04))
+- **niivue:** draw nothing on a mosaic tile past the volume edge ([cad257939](https://github.com/niivue/mono/commit/cad257939))
+- **niivue:** measure the out-of-volume snap slack in voxels ([cdc67ea18](https://github.com/niivue/mono/commit/cdc67ea18))
+- **niivue:** keep a crosshair on a volume face snapped into the volume ([5b4dd83f8](https://github.com/niivue/mono/commit/5b4dd83f8))
+- **niivue:** leave a pick on an out-of-volume mosaic tile unsnapped ([#1000](https://github.com/niivue/mono/issues/1000))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.300 (2026-12-17)
+
+### Features
+
+- **niivue:** copy the canvas as a PNG and a scene; paste a scene or files ([c936908c9](https://github.com/niivue/mono/commit/c936908c9))
+
+### Fixes
+
+- **niivue:** canvas copy/paste audit fixes and size cuts ([efec2c2d9](https://github.com/niivue/mono/commit/efec2c2d9))
+- **niivue:** count signal samples in the copy size precheck ([12f62571b](https://github.com/niivue/mono/commit/12f62571b))
+- **niivue:** count mesh layer values in the copy size precheck ([e8e589243](https://github.com/niivue/mono/commit/e8e589243))
+- **niivue:** count every embedded mesh and tract array before copying ([049edf063](https://github.com/niivue/mono/commit/049edf063))
+- **niivue:** copy links a mesh only when it was fetched from its url ([907830a2f](https://github.com/niivue/mono/commit/907830a2f))
+- **niivue:** copy links a volume only when it was fetched from its url ([14a022d04](https://github.com/niivue/mono/commit/14a022d04))
+- **niivue:** embed a volume whose image data the document cannot link ([1851f184a](https://github.com/niivue/mono/commit/1851f184a))
+- **niivue:** link a bare volume name on copy only when it was fetched ([3e9efc435](https://github.com/niivue/mono/commit/3e9efc435))
+- **niivue:** link a volume fetched by a bare relative name on copy ([d47e4a3ed](https://github.com/niivue/mono/commit/d47e4a3ed))
+- **niivue:** paste skips only a copied picture; count tracts before serializing ([9c76be6d5](https://github.com/niivue/mono/commit/9c76be6d5))
+- **niivue:** type the clipboard scene blob; cap the whole scene; skip pasted images ([ce01efe75](https://github.com/niivue/mono/commit/ce01efe75))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.299 (2026-12-17)
+
+### Features
+
+- **niivue:** paint bucket, drawRedo, and drawing pick and undo fixes ([#1000](https://github.com/niivue/mono/pull/1000))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.298 (2026-12-17)
+
+### Features
+
+- **demo-ext-drawing:** one drawing page with a Tool menu; vox.draw in the same design ([#996](https://github.com/niivue/mono/pull/996))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.297 (2026-12-17)
+
+### Fixes
+
+- **niivue:** size the slice compass on the unzoomed tile ([#990](https://github.com/niivue/mono/issues/990))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.296 (2026-12-17)
+
+### Features
+
+- **demo-ext-tile:** Visible Human RGBA range source with packed RGB coarse floors ([efd475fd4](https://github.com/niivue/mono/commit/efd475fd4))
+
+### Fixes
+
+- **niivue:** charge RGB24 floors 4 bytes per voxel when staging frames ([977112e41](https://github.com/niivue/mono/commit/977112e41))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.295 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.258
+
+## 1.0.0-rc.294 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.257
+
+## 1.0.0-rc.293 (2026-12-16)
+
+### Features
+
+- **niivue:** grow zoomed 2D slice tiles into free pane space ([bde270e26](https://github.com/niivue/mono/commit/bde270e26))
+
+### Fixes
+
+- **niivue:** pointer crosshair moves do not pan-follow ([5b988b466](https://github.com/niivue/mono/commit/5b988b466))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.292 (2026-12-16)
+
+### Fixes
+
+- honor refocus during first upload and default demos to fast cinematic rendering ([32bfed59b](https://github.com/niivue/mono/commit/32bfed59b))
+
+### Performance
+
+- **niivue:** optimize cinematic shaders and add deferred lighting mode ([73075a81a](https://github.com/niivue/mono/commit/73075a81a))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.291 (2026-12-16)
+
+### Features
+
+- **niivue:** support OpenNeuro 4D previews ([16e31443a](https://github.com/niivue/mono/commit/16e31443a))
+
+### Thank You
+
+- Taylor Hanayik @hanayik
+
+## 1.0.0-rc.290 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **niivue:** keep a moved pen curve intact and bend an erased one with its nodes ([1ded99dc4](https://github.com/niivue/mono/commit/1ded99dc4))
+- **niivue:** end a pen handle pull at the release point ([47aa3f8e3](https://github.com/niivue/mono/commit/47aa3f8e3))
+- **niivue:** judge an erased bezier against its nodes ([7aa265b83](https://github.com/niivue/mono/commit/7aa265b83))
+- **niivue:** clearAnnotations drops a half-placed contour ([c863fe036](https://github.com/niivue/mono/commit/c863fe036))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.256
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** bounded drawing update and region image read on the extension context ([570101e17](https://github.com/niivue/mono/commit/570101e17))
+
+### Fixes
+
+- **niivue:** undo and merge mark drawing-space boxes ([e55c1e927](https://github.com/niivue/mono/commit/e55c1e927))
+- **niivue:** undo after a reshaped background, and consecutive distant undos stay bounded ([249d31661](https://github.com/niivue/mono/commit/249d31661))
+- **niivue:** updateRegion stays bounded after the background changes shape ([0a291f737](https://github.com/niivue/mono/commit/0a291f737))
+- **niivue:** full drawing upload when edits and the drawing use different grids ([fdd06476a](https://github.com/niivue/mono/commit/fdd06476a))
+- **niivue,demo-ext-drawing:** drawing voxel size from the drawing; first unbounded hover waits for the shared worker ([4f2689c0b](https://github.com/niivue/mono/commit/4f2689c0b))
+- **niivue,demo-ext-drawing:** audit fixes for #983 (drawing dims, aliased updateRegion, full-grid upload copy, stroke timing) ([#983](https://github.com/niivue/mono/issues/983))
+
+### Performance
+
+- **niivue:** undo snapshots and restores cost the bricks an edit touched ([#984](https://github.com/niivue/mono/pull/984))
+- **niivue:** upload only a pen stroke's dirty box to an unchunked drawing texture ([78f502929](https://github.com/niivue/mono/commit/78f502929))
+- **niivue:** keep the drawing RGBA and convert only a pen stroke's dirty box ([62a40fa24](https://github.com/niivue/mono/commit/62a40fa24))
+
+### Thank You
+
+- neurolabusc
+- Paul Wighton
+
+## 1.0.0-rc.288 (2026-12-15)
+
+### Features
+
+- **niivue:** cortex colormap ([c338c617f](https://github.com/niivue/mono/commit/c338c617f))
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- keep the user's colormap on a source without one; correct opacityCorrection doc for CINEMATIC ([557b4a4ea](https://github.com/niivue/mono/commit/557b4a4ea))
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **niivue:** fade the cinematic cut face at near-zero opacity correction ([9f1484774](https://github.com/niivue/mono/commit/9f1484774))
+- **niivue:** solid cinematic cut faces for colormaps without an edge alpha ([ecbe15bff](https://github.com/niivue/mono/commit/ecbe15bff))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.287 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.286 (2026-12-14)
+
+### Features
+
+- **demo-ext-em:** electron microscopy demo and nv-ext-em docs ([a08feb081](https://github.com/niivue/mono/commit/a08feb081))
+- ⚠️  **niivue:** images right side up; int8 and large tomograms draw on both backends ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+
+### Fixes
+
+- **nv-ext-em:** a stacking error names the right slice; cancel does not wait for a deaf fetch ([c20ea8482](https://github.com/niivue/mono/commit/c20ea8482))
+- **nv-ext-em,nv-ext-tile,niivue:** audit fixes; slice and gesture menus in the EM demo ([aaa9279f7](https://github.com/niivue/mono/commit/aaa9279f7))
+- **niivue:** keep the crosshair on an image much thinner than a pixel ([4c31564d4](https://github.com/niivue/mono/commit/4c31564d4))
+
+### Breaking Changes
+
+- **niivue:** images right side up; int8 and large tomograms draw on both backends  ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+  TIFF, PNG, JPEG, BMP and GIF images were drawn upside down
+  and are now upright. Drawings and scenes saved on such images do not line up.
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.255
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.285 (2026-12-14)
+
+### Features
+
+- **nv-ext-tile:** open a z stack on its middle plane ([ff1460095](https://github.com/niivue/mono/commit/ff1460095))
+- **demo-ext-tile:** merge slides.html into index.html ([c88ebaff6](https://github.com/niivue/mono/commit/c88ebaff6))
+- **nv-ext-tile:** open IIIF images, manifests and collections ([2843d4d83](https://github.com/niivue/mono/commit/2843d4d83))
+- ⚠️  move DziSource from niivue to nv-ext-tile ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+
+### Fixes
+
+- keep range HUD cache stats live across reloads; clear speculative reads on overlay rebake ([04c61feb1](https://github.com/niivue/mono/commit/04c61feb1))
+- ⚠️  **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+- **niivue:** tell sub-nanometre planes apart; never fetch an empty ICC URL ([c22a6e933](https://github.com/niivue/mono/commit/c22a6e933))
+- **nv-ext-tile,niivue:** every TIFF plane keeps its credit; no series URL in a saved scene; sub-millisecond plane times ([4c8048b7d](https://github.com/niivue/mono/commit/4c8048b7d))
+- **nv-ext-tile:** keep a DICOMweb series' token out of saved scenes; a failed host retrieval still finds the ICC profile ([4764a1724](https://github.com/niivue/mono/commit/4764a1724))
+- **nv-ext-tile:** name JSON by its content, and reopen IIIF canvases safely ([5f5767787](https://github.com/niivue/mono/commit/5f5767787))
+- **niivue:** give the e2e dev server its own Vite dependency cache ([54e87dea2](https://github.com/niivue/mono/commit/54e87dea2))
+- **niivue:** store decoded bytes only from a take that owns a live read ([382cf7eb3](https://github.com/niivue/mono/commit/382cf7eb3))
+- **iiif-volumetric-demo:** invalidate reads on rebake, forward abort signals ([bb70b2097](https://github.com/niivue/mono/commit/bb70b2097))
+- **iiif-volumetric-demo:** let the renderer own fetched brick bytes ([d364d0394](https://github.com/niivue/mono/commit/d364d0394))
+
+### Breaking Changes
+
+- **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size  ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+  an OME-Zarr or Precomputed z stack that states no default plane opens on its middle plane, not plane 0 (since ff1460095).
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+- move DziSource from niivue to nv-ext-tile  ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+  @niivue/niivue no longer exports DziSource, buildDziManifest,
+  parseDziDescriptor or DziDescriptor; import them from @niivue/nv-ext-tile/url.
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.284 (2026-12-14)
+
+### Fixes
+
+- **niivue:** keep modulation past the chunk limit and on a short modulator frame ([07d9d6e84](https://github.com/niivue/mono/commit/07d9d6e84))
+- **niivue:** keep a shared canvas's sibling working after a failed attach ([1c0596cc9](https://github.com/niivue/mono/commit/1c0596cc9))
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **docs:** list a gallery page's transitive local sources ([f08b0455e](https://github.com/niivue/mono/commit/f08b0455e))
+- **niivue:** tear down a view that fails after init on attach ([cca326285](https://github.com/niivue/mono/commit/cca326285))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+- **niivue:** write location strings with textContent in examples ([0d9b7cfdf](https://github.com/niivue/mono/commit/0d9b7cfdf))
+- **niivue:** guard optional arrays in cloneNiftiHeader (C-V07) ([c878936d1](https://github.com/niivue/mono/commit/c878936d1))
+
+### Performance
+
+- **niivue:** split modulation RAS and MIF permute loops into functions, restore chunkRGBA loop ([492615967](https://github.com/niivue/mono/commit/492615967))
+- **niivue:** restore per-axis drawLine Bresenham loops ([b9f2fdf94](https://github.com/niivue/mono/commit/b9f2fdf94))
+- **niivue:** restore specialized loops for RGB24 reorient, drawing RAS swizzle and annotation voxel walk ([a27156c84](https://github.com/niivue/mono/commit/a27156c84))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.283 (2026-12-11)
+
+### Fixes
+
+- review follow-ups to #972 ([#972](https://github.com/niivue/mono/issues/972))
+- drop the floor cap; deviceLimit is the chunking option, not the GPU limit ([73fb084a](https://github.com/niivue/mono/commit/73fb084a))
+- review follow-ups from #963-#970 ([#963](https://github.com/niivue/mono/issues/963), [#970](https://github.com/niivue/mono/issues/970), [#964](https://github.com/niivue/mono/issues/964), [#965](https://github.com/niivue/mono/issues/965), [#966](https://github.com/niivue/mono/issues/966), [#969](https://github.com/niivue/mono/issues/969), [#968](https://github.com/niivue/mono/issues/968))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.282 (2026-12-10)
+
+### Fixes
+
+- **niivue:** treat a non-positive 'slices' budget as unbounded ([cd19524d](https://github.com/niivue/mono/commit/cd19524d))
+- **niivue:** slices plan review fixes ([91b0a4e6](https://github.com/niivue/mono/commit/91b0a4e6))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.281 (2026-12-10)
+
+### Features
+
+- **niivue:** 'slices' budget plan, a steady 3D render over streamed 2D slices ([58e4a097](https://github.com/niivue/mono/commit/58e4a097))
+- **niivue:** renderDragMode sets the render tile's left drag apart from the 2D mode ([d1886357](https://github.com/niivue/mono/commit/d1886357))
+- **niivue:** roiSelection zooms 2D volume slices; render-only plane outlines ([e42ddbf3](https://github.com/niivue/mono/commit/e42ddbf3))
+
+### Fixes
+
+- **niivue:** a fixed-focus 'slices' plan follows the crosshair's planes ([fa7f9be1](https://github.com/niivue/mono/commit/fa7f9be1))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
 ## 1.0.0-rc.280 (2026-12-09)
 
 ### Fixes

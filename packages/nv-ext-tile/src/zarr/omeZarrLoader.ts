@@ -36,6 +36,7 @@ import {
 import * as zarr from '@niivue/zarrita-rs/inline'
 import { rangeReplyError, refuseReply, slideFetch } from '../rangeFetch'
 import { copyStrided } from './copyStrided'
+import { registerJpegxl } from './jpegxlCodec'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
@@ -52,6 +53,7 @@ import {
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
 } from './omeZarr'
+import { ZIP_URL, zipStore } from './zipStore'
 
 /** Zarr dtypes this loader can hand to the NIfTI assembler. */
 const ZARR_TO_NIFTI: Record<string, number> = {
@@ -95,6 +97,8 @@ const BYTES_PER_ELEMENT: Record<string, number> = {
  * the lesson of the streaming demo's L0 incident.
  */
 const OME_ZARR_LEVEL_BUDGET_BYTES = 256 * 2 ** 20
+// Channel bytes omeZarrVolumesFrom may read at once (it reads up to 4).
+const OME_ZARR_IN_FLIGHT_BYTES = 32 * 2 ** 20
 
 /** One resolution level, described in display terms. */
 export interface OmeZarrLevel {
@@ -214,6 +218,7 @@ async function openStoreRoot(
   group: zarr.Group<zarr.Readable>
   openArray: (path: string) => Promise<zarr.Array<zarr.DataType, zarr.Readable>>
 }> {
+  registerJpegxl()
   const root = zarr.root(store)
   let node: zarr.Group<zarr.Readable> | zarr.Array<zarr.DataType, zarr.Readable>
   let version: 2 | 3 = known ?? 3
@@ -361,8 +366,9 @@ export const METADATA_KEY = /(zarr\.json|\.zarray|\.zattrs|\.zgroup)$/
 
 /**
  * `inner` (the global fetch when unset), telling `count` each response's byte
- * count (its Content-Length, else the body read); a HEAD (zarrita's shard-index probe) states the whole file's, so it
- * is not counted.
+ * count (its Content-Length, else the body read). A HEAD (a shard-index probe)
+ * states the whole file's, and a ranged 200 is the whole file, which
+ * omeZarrFetchStore cancels unread: neither is counted.
  */
 export function countingFetch(
   inner: ZarrFetch | undefined,
@@ -370,10 +376,23 @@ export function countingFetch(
 ): ZarrFetch {
   return async (url, init) => {
     const response = await slideFetch(inner)(url, init)
-    if (init?.method === 'HEAD') return response
+    if (
+      init?.method === 'HEAD' ||
+      (response.status === 200 && new Headers(init?.headers).has('range'))
+    )
+      return response
     const length = response.headers.get('content-length')
     if (length !== null || !response.body) {
       count(Number(length) || 0)
+      return response
+    }
+    // A suffix read is left unread: omeZarrFetchStore cancels one that is not the
+    // file's tail, so buffering it would download a whole shard to refuse it.
+    const suffix = /^bytes=-(\d+)$/.exec(
+      new Headers(init?.headers).get('range') ?? '',
+    )
+    if (suffix && response.status === 206) {
+      count(Number(suffix[1]))
       return response
     }
     // No Content-Length (chunked transfer): count the body itself.
@@ -395,6 +414,7 @@ const S3_HOST = /^https?:\/\/([^/]+\.)?s3[.-]([^/]*\.)?amazonaws\.com(\/|$)/
  * truncated 206 bodies to concurrent identical Range reads of a v3 shard;
  * whole-chunk reads (an unsharded store) and metadata keep the HTTP cache.
  * `anonymous` (no caller credentials) reads an S3 403 as a missing key.
+ * A `.ozx` or `.zip` URL is one archive holding the store ({@link zipStore}).
  */
 export function omeZarrFetchStore(
   url: string,
@@ -403,6 +423,7 @@ export function omeZarrFetchStore(
 ): zarr.AsyncReadable & {
   getRange: NonNullable<zarr.AsyncReadable['getRange']>
 } {
+  if (ZIP_URL.test(url)) return zipStore(url, fetchImpl)
   // zarrita needs an absolute URL; a page-relative one resolves against the page.
   const store = new zarr.FetchStore(
     new URL(url, globalThis.location?.href).href,
@@ -418,7 +439,7 @@ export function omeZarrFetchStore(
           ...(chunk && range ? { cache: 'no-store' } : {}),
         })
         // S3 answers a missing key 403 AccessDenied to anonymous readers when
-        // listing is off (a HEAD, sent before a suffix read, has no body). Other
+        // listing is off (a HEAD, sent when a suffix read falls back, has no body). Other
         // codes (an archived object's InvalidObjectState), credentialed 403s and
         // other hosts' (GCS included) throw, so they are not cached as absent.
         // Metadata too: an unknown version probes zarr.json.
@@ -436,6 +457,21 @@ export function omeZarrFetchStore(
         }
         // A server that ignores Range would send the whole file (a shard) per read.
         const refused = rangeReplyError(response, range)
+        // Some hosts answer `bytes=-N` whole or from the head, and a head can pass
+        // as a shard index. Accept only a 206 whose Content-Range ends the file
+        // (hidden cross-origin unless exposed); a 416 makes zarrita fall back to
+        // HEAD + range for this url.
+        const end = /^bytes \d+-(\d+)\/(\d+)$/i.exec(
+          response.headers.get('Content-Range') ?? '',
+        )
+        const isTail =
+          response.status === 206 &&
+          !!end &&
+          Number(end[1]) + 1 === Number(end[2])
+        if (range?.startsWith('bytes=-') && response.ok && !isTail) {
+          await response.body?.cancel()
+          return new Response(null, { status: 416 })
+        }
         if (refused)
           await refuseReply(
             response,
@@ -876,45 +912,72 @@ export async function omeZarrVolumesFrom(
     : null
   const group = typeof options.lazyTime === 'object' ? options.lazyTime : {}
   const units = omeZarrSceneUnits(source)
-  const volumes: ImageFromUrlOptions[] = []
-  for (const [orderIndex, channel] of wanted.entries()) {
-    const img = frames
-      ? await frames.load(channel, timepoint)
-      : await readFrame(channel, timepoint)
-    const display = channelDisplay(
-      source,
-      channel,
-      colormaps[orderIndex],
-      dtype,
-    )
-    const frameSource: VolumeFrameSource | undefined = frames
-      ? {
-          count: source.timepointCount,
-          frame: timepoint,
-          group,
-          load: async (t, signal) => {
-            const img = await frames.load(channel, t, signal)
-            if (!signal?.aborted) prefetch?.next(channel, t, img.byteLength)
-            return img
-          },
-          cancel: () => prefetch?.cancel(channel),
-        }
-      : undefined
-    volumes.push({
-      ...(labels ? { name: display.name, colormap: 'Random' } : display),
-      url: placedChannelFile(
-        source.levels[level].dims,
-        datatypeCode,
-        img,
-        display.name,
-        omeZarrVoxelToWorld(source, level),
-        units,
-      ),
-      // Only 'all' loads inactive channels; requested ones always show.
-      visible: options.channels !== 'all' || display.visible,
-      ...(frameSource ? { frameSource } : {}),
-    })
+  const volumes = new Array<ImageFromUrlOptions>(wanted.length)
+  // zarr.get already fetches a channel's chunks at once, so parallel channels
+  // only help small, latency-bound channels; cap the bytes held in flight.
+  const concurrency = Math.max(
+    1,
+    Math.min(
+      4,
+      wanted.length,
+      Math.floor(OME_ZARR_IN_FLIGHT_BYTES / source.levels[level].channelBytes),
+    ),
+  )
+  let nextIndex = 0
+  let failed = false
+  // One channel failing fails the load: stop the other channels' reads too.
+  const abort = new AbortController()
+  const worker = async (): Promise<void> => {
+    while (!failed && nextIndex < wanted.length) {
+      const orderIndex = nextIndex++
+      const channel = wanted[orderIndex] as number
+      const img = frames
+        ? await frames.load(channel, timepoint, abort.signal)
+        : await readFrame(channel, timepoint, abort.signal)
+      const display = channelDisplay(
+        source,
+        channel,
+        colormaps[orderIndex],
+        dtype,
+      )
+      const frameSource: VolumeFrameSource | undefined = frames
+        ? {
+            count: source.timepointCount,
+            frame: timepoint,
+            group,
+            load: async (t, signal) => {
+              const img = await frames.load(channel, t, signal)
+              if (!signal?.aborted) prefetch?.next(channel, t, img.byteLength)
+              return img
+            },
+            cancel: () => prefetch?.cancel(channel),
+          }
+        : undefined
+      volumes[orderIndex] = {
+        ...(labels ? { name: display.name, colormap: 'Random' } : display),
+        url: placedChannelFile(
+          source.levels[level].dims,
+          datatypeCode,
+          img,
+          display.name,
+          omeZarrVoxelToWorld(source, level),
+          units,
+        ),
+        // Only 'all' loads inactive channels; requested ones always show.
+        visible: options.channels !== 'all' || display.visible,
+        ...(frameSource ? { frameSource } : {}),
+      }
+    }
   }
+  await Promise.all(
+    Array.from({ length: concurrency }, () =>
+      worker().catch((err) => {
+        failed = true
+        abort.abort(err)
+        throw err
+      }),
+    ),
+  )
   return volumes
 }
 

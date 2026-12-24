@@ -3,6 +3,7 @@ import { mat4, vec4 } from 'gl-matrix'
 import NiiVue, { SLICE_TYPE } from '@/index'
 import { sliceTypeDim } from '@/NVConstants'
 import type { VectorAnnotation } from '@/NVTypes'
+import { makeAnnotation } from '@/testing/annotationFixtures'
 
 // A volume placed by `tex2mm`, crosshair at `cross` (mm).
 function tilted(tex2mm: mat4, cross = [0, 0, 0]): NiiVue {
@@ -17,16 +18,14 @@ function tilted(tex2mm: mat4, cross = [0, 0, 0]): NiiVue {
 // Tilted 30 degrees about x (texture = mm otherwise).
 const turned = () => mat4.fromXRotation(mat4.create(), Math.PI / 6)
 
-function ring(
+const ring = (
   id: string,
   anchorMM?: [number, number, number],
   sliceType: number = SLICE_TYPE.AXIAL,
   slicePosition = 0,
-) {
-  return {
+): VectorAnnotation =>
+  makeAnnotation({
     id,
-    label: 1,
-    group: 'g',
     sliceType,
     slicePosition,
     anchorMM,
@@ -45,8 +44,7 @@ function ring(
       strokeColor: [1, 0, 0, 1],
       strokeWidth: 2,
     },
-  } as VectorAnnotation
-}
+  })
 
 const texAt = (m: mat4, p: ArrayLike<number>) =>
   vec4.transformMat4(

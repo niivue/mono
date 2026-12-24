@@ -2,17 +2,22 @@ import NiiVue, {
   CHANNEL_COLORMAPS,
   CHANNEL_GRAY_COLORMAP,
   DRAG_MODE,
-  describeTiff,
   OVERLAY_COLOR_BLEND,
-  parseTiff,
+  openTiff,
   SHOW_RENDER,
   SLICE_TYPE,
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffPlaneIndices,
+  tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
-import { backendFromUrl, isAntiAlias } from './displayControls.js'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  isAntiAlias,
+} from './displayControls.js'
 import { omeXml, phantomChannels, writeTiff } from './ome.tiff.write.js'
 
 // OME-TIFF is the third of the microscopy containers this package reads (see
@@ -32,6 +37,9 @@ const secondaryDrag = document.getElementById('secondaryDrag')
 const clipCheck = document.getElementById('clipCheck')
 const nearestCheck = document.getElementById('nearestCheck')
 const blendSelect = document.getElementById('blend')
+const timeLabel = document.getElementById('timeLabel')
+const timeInput = document.getElementById('time')
+const timeValue = document.getElementById('timeValue')
 const channelList = document.getElementById('channelList')
 const statusLine = document.getElementById('status')
 
@@ -61,6 +69,29 @@ const SAMPLES = [
       'Cell Painting in 3D spheroids, BioImage Archive S-BIAD2254 (CC BY 4.0)',
     note: 'Bio-Formats output: big-endian, 16-bit, micrometre units and a channel colour.',
   },
+  {
+    label: 'Icy Cell bleach, 229 time points, 512 x 512 (53 MB)',
+    url: 'https://data.niivue.com/icy-samples/cell-bleach.zip',
+    credit:
+      'Stephane Dallongeville, Institut Pasteur: Icy "Cell bleach" sample, zenodo.org/records/4705064 (CC BY 4.0)',
+    note: 'One slice through time: drag Time to watch the nucleus fade and move. Each time point is decoded when shown.',
+  },
+  // Copies of ImageJ's and Fiji's File > Open Samples (imagej.net/ij/images,
+  // samples.fiji.sc).
+  ...[
+    ['ImageJ', 'Confocal Series', '2 channels, 25 slices (2.4 MB)'],
+    ['ImageJ', 'Organ of Corti', '4 channels, 15 slices (3 MB)'],
+    ['ImageJ', 'HeLa Cells', '48-bit RGB (1.4 MB)'],
+    ['ImageJ', 'T1 Head', 'MRI, 129 slices (2.6 MB)'],
+    ['Fiji', 'First-instar brain', 'fruit fly larva, RGB, 56 slices (6.6 MB)'],
+  ].map(([app, name, details]) => ({
+    label: `${app} ${name}, ${details}`,
+    url: `https://data.niivue.com/imagej-samples/${name.toLowerCase().replaceAll(' ', '-')}.zip`,
+    credit:
+      `${app} sample image "${name}"` +
+      (app === 'Fiji' ? ', provided by Albert Cardona' : ' (imagej.net)'),
+    note: 'A zipped TIFF saved by ImageJ, which keeps channels and voxel size in its own text block.',
+  })),
   {
     label: 'Synthetic phantom, 3 channels (generated here)',
     url: PHANTOM,
@@ -92,9 +123,10 @@ const nv1 = new NiiVue({
 })
 window.nv1 = nv1
 webgpuCheck.checked = nv1.backend === 'webgpu'
-webgpuCheck.onchange = async function () {
-  await nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: document.getElementById('colorBtn'),
+})
 secondaryDrag.onchange = () => {
   nv1.secondaryDragMode = Number(secondaryDrag.value)
 }
@@ -104,12 +136,6 @@ clipCheck.onchange = () => {
 nearestCheck.onchange = () => {
   nv1.volumeIsNearestInterpolation = nearestCheck.checked
 }
-document.getElementById('colorBtn').oninput = function () {
-  const [r, g, b] = [1, 3, 5].map(
-    (i) => parseInt(this.value.slice(i, i + 2), 16) / 255,
-  )
-  nv1.backgroundColor = [r, g, b, 1]
-}
 // max keeps each pixel's brightest channel; additive sums them.
 function applyBlend() {
   nv1.volumeOverlayColorBlend =
@@ -118,7 +144,19 @@ function applyBlend() {
       : OVERLAY_COLOR_BLEND.ADDITIVE
 }
 applyBlend()
-blendSelect.onchange = applyBlend
+blendSelect.onchange = () => {
+  applyBlend()
+  say(`Blend: ${blendSelect.selectedOptions[0].text}`)
+}
+
+// A contrast or windowing drag moves the window behind the channel's max box.
+nv1.addEventListener('volumeUpdated', (e) => {
+  const max = channelList.querySelector(
+    `input[data-channel="${shownChannels[e.detail.volumeIndex]}"]`,
+  )
+  if (max && max !== document.activeElement)
+    max.value = String(Math.round(e.detail.volume.calMax * 100) / 100)
+})
 
 // The status bar shows messages until a click on the image, then the voxel
 // under the crosshair; the next message takes it back.
@@ -148,10 +186,10 @@ document.getElementById('aboutBtn').onclick = () => {
       'metadata says how they fold into z, channel and time, and gives the ' +
       'voxel size and channel names and colours. NiiVue reads OME-XML and ' +
       'ImageJ hyperstack metadata (a plain stack is one channel), 8/16/32-bit ' +
-      'and float data, classic TIFF and BigTIFF, strips or tiles, and ' +
+      'and float data, classic TIFF and BigTIFF, zipped or not, strips or tiles, and ' +
       'uncompressed, PackBits, LZW or Deflate planes. Each channel becomes a ' +
       'volume: slices, a 3D render and a clip plane.\n\n' +
-      'Pick a sample, open your own .tif (or drop one on the image), or give ' +
+      'Pick a sample, open your own .tif or .zip (or drop one on the image), or give ' +
       'a URL. The status bar credits each sample; hover a menu entry for its ' +
       'format notes.',
   )
@@ -183,6 +221,33 @@ async function phantomBuffer() {
     compression: 'deflate',
   })
   return bytes.buffer
+}
+
+// --- Time ------------------------------------------------------------------------
+
+// All channels step together; a newer step supersedes one still decoding.
+timeInput.oninput = () => {
+  timeValue.textContent = timeInput.value
+  const id = nv1.volumes[0]?.id
+  if (id)
+    nv1.setFrame4D(id, timeInput.valueAsNumber).catch((err) => {
+      showTime(shownTime())
+      fail('Could not show the time point', err)
+    })
+}
+const shownTime = () => nv1.volumes[0]?.frameSource?.frame ?? 0
+function showTime(t) {
+  timeInput.value = timeValue.textContent = String(t)
+}
+nv1.addEventListener('frameChange', (e) => showTime(e.detail.frame))
+// The loaded channels' count: one file of a channel-split set holds all its own.
+function showTimes() {
+  const count = nv1.volumes[0]?.frameSource?.count ?? 1
+  timeLabel.hidden = count < 2
+  // With no channel ticked, keep the time point for the next load.
+  if (nv1.volumes.length) timeInput.max = String(count - 1)
+  // A lower max clamps the value.
+  timeValue.textContent = timeInput.value
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -295,17 +360,28 @@ function swapScene(mine, step) {
   return done
 }
 
+/** One file of a channel-split set describes channels whose planes it lacks. */
+function hasPlanes(src, channel) {
+  try {
+    return tiffPlaneIndices(src, { channel }).length > 0
+  } catch {
+    return false
+  }
+}
+
 async function open(label, readBuffer, credit, file = null) {
   const mine = ++opening
   const picked = imageSelect.value
   say(`Reading ${label}...`)
   try {
-    const next = describeTiff(parseTiff(await readBuffer()))
+    const next = await openTiff(await readBuffer())
     if (mine !== opening) return
-    // Decode every channel (all start ticked) and switch only with the scene,
-    // so a corrupt plane or failed upload leaves the old file, menu and
-    // channel list in place.
-    const channels = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    // Decode every channel held (all start ticked) and switch only with the
+    // scene, so a corrupt plane or failed upload leaves the old file, menu and
+    // channel list in place. With none held, ask for all: the error says why.
+    const all = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    const held = all.filter((c) => hasPlanes(next, c))
+    const channels = held.length ? held : all
     say('Decoding planes...')
     const volumes = channels.length
       ? await tiffVolumesFrom(next, { channels })
@@ -322,7 +398,7 @@ async function open(label, readBuffer, credit, file = null) {
         source = next
         sourceCredit = credit
         sourceSummary = describeSource(source)
-        showChannels()
+        showChannels(channels)
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -353,33 +429,44 @@ function selectedChannels() {
   )
 }
 
-function showChannels() {
+function showChannels(held) {
   channelList.replaceChildren()
   for (let c = 0; c < tiffChannelCount(source); c++) {
     const label = document.createElement('label')
     const box = Object.assign(document.createElement('input'), {
       type: 'checkbox',
       value: String(c),
-      checked: true,
+      checked: held.includes(c),
+      disabled: !held.includes(c),
     })
     box.onchange = () => loadSelected()
     const swatch = document.createElement('span')
     swatch.className = 'swatch'
     swatch.dataset.channel = String(c)
-    // The window maximum, in the file's units, once loaded.
-    const max = Object.assign(document.createElement('input'), {
-      type: 'number',
-      disabled: true,
-      title: 'Window maximum: lower is brighter',
-    })
-    max.dataset.channel = String(c)
-    max.oninput = () => {
+    // The window, in the file's units, once loaded.
+    const [min, max] = [
+      'Window minimum',
+      'Window maximum: lower is brighter',
+    ].map((title) =>
+      Object.assign(document.createElement('input'), {
+        type: 'number',
+        disabled: true,
+        title,
+      }),
+    )
+    // Only the edited end: the other box shows a rounded value.
+    const setEnd = (end, value) => {
       const at = shownChannels.indexOf(c)
-      const calMax = Number(max.value)
-      if (at >= 0 && Number.isFinite(calMax) && calMax > nv1.volumes[at].calMin)
-        nv1.setVolume(at, { calMax })
+      if (at < 0 || !Number.isFinite(value)) return
+      const window = [nv1.volumes[at].calMin, nv1.volumes[at].calMax]
+      window[end] = value
+      const [calMin, calMax] = window
+      if (calMax > calMin) nv1.setVolume(at, { calMin, calMax })
     }
-    label.append(box, swatch, tiffChannelName(source, c), max)
+    min.oninput = () => setEnd(0, min.valueAsNumber)
+    max.oninput = () => setEnd(1, max.valueAsNumber)
+    if (box.disabled) label.title = 'Not in this file'
+    label.append(box, swatch, tiffChannelName(source, c), min, max)
     channelList.append(label)
   }
 }
@@ -389,6 +476,16 @@ const CHANNEL_RGB = new Map(
   [...CHANNEL_COLORMAPS, CHANNEL_GRAY_COLORMAP].map((c) => [c.name, c.rgb]),
 )
 
+// Any window change, a contrast drag's too, but not while the user types.
+nv1.addEventListener('volumeUpdated', ({ detail: { volume, volumeIndex } }) => {
+  const row = channelList.children[shownChannels[volumeIndex]]
+  const inputs = [...(row?.querySelectorAll('input[type=number]') ?? [])]
+  if (!inputs.length || inputs.includes(document.activeElement)) return
+  const [min, max] = inputs
+  min.value = String(Number(volume.calMin.toPrecision(6)))
+  max.value = String(Number(volume.calMax.toPrecision(6)))
+})
+
 /**
  * Window each channel over its robust range, not the global one: a
  * fluorescence channel is mostly background with a few bright structures, so
@@ -397,17 +494,20 @@ const CHANNEL_RGB = new Map(
 function showLoaded(channels) {
   for (const row of channelList.querySelectorAll('label')) {
     const swatch = row.querySelector('.swatch')
-    const max = row.querySelector('input[type=number]')
-    const at = channels.indexOf(Number(max.dataset.channel))
+    const [min, max] = row.querySelectorAll('input[type=number]')
+    const at = channels.indexOf(Number(swatch.dataset.channel))
     const volume = nv1.volumes[at]
-    max.disabled = !volume
+    min.disabled = max.disabled = !volume
     const rgb = CHANNEL_RGB.get(volume?.colormap)
     swatch.style.background = volume && rgb ? `rgb(${rgb.join(',')})` : ''
     if (!volume) continue
-    const calMin = volume.robustMin ?? volume.globalMin
+    // An 8-bit RGB stack's window sets only its transparency in 3D.
+    const calMin =
+      volume.hdr.datatypeCode === 128
+        ? 80
+        : (volume.robustMin ?? volume.globalMin)
     const calMax = volume.robustMax ?? volume.globalMax
     nv1.setVolume(at, { calMin, calMax, opacity: 1 })
-    max.value = String(Math.round(calMax * 100) / 100)
   }
 }
 
@@ -423,13 +523,26 @@ async function loadSelected(opened = null) {
   try {
     const volumes =
       opened?.volumes ??
-      (channels.length ? await tiffVolumesFrom(loading, { channels }) : [])
+      (channels.length
+        ? await tiffVolumesFrom(loading, {
+            channels,
+            // A newly ticked channel can hold fewer time points.
+            timepoint: Math.min(
+              timeInput.valueAsNumber,
+              tiffTimepointCount(loading, channels) - 1,
+            ),
+          })
+        : [])
     const swapped = await swapScene(mine, async () => {
       await nv1.loadVolumes(volumes)
       opened?.commit()
       // A file opened meanwhile has its own rows: these channels are not theirs.
       shownChannels = loading === source ? channels : []
       showLoaded(shownChannels)
+      showTimes()
+      if (opened) showTime(shownTime())
+      // The slider moved while these channels decoded.
+      else if (shownTime() !== timeInput.valueAsNumber) timeInput.oninput()
       return true
     })
     if (!swapped || mine !== generation || volumes.length === 0) return swapped
@@ -438,14 +551,18 @@ async function loadSelected(opened = null) {
     // A single-plane file (one z, as most published 2D fields are) has nothing
     // to show in the other two planes, so give the whole canvas to the axial.
     nv1.sliceType = voxels[2] > 1 ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL
+    if (!opened) {
+      say(`Channels: ${volumes.map((v) => v.name).join(', ')}`)
+      return true
+    }
+    // Provenance once, on load; later messages report only what changed.
     const spacing = vol.pixDimsRAS
       .slice(1, 4)
       .map((v) => v.toFixed(3))
       .join(' x ')
     say(
-      `Showing ${volumes.map((v) => v.name).join(', ')} - ` +
-        `${voxels.join(' x ')} voxels, ${spacing} um (${sourceSummary})` +
-        `${sourceCredit ? `. ${sourceCredit}` : ''}`,
+      `${sourceCredit ? `${sourceCredit}. ` : ''}` +
+        `${voxels.join(' x ')} voxels, ${spacing} um (${sourceSummary})`,
     )
     return true
   } catch (err) {

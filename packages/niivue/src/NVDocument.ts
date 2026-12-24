@@ -32,7 +32,14 @@ import {
   sparsifyGroup,
 } from '@/documentSettings'
 import { documentSource, type NVDocumentSource } from '@/documentSources'
-import { urlVolumeOptions } from '@/documentVolumeOptions'
+import {
+  copyDefined,
+  MESH_DISPLAY_KEYS,
+  MESH_LAYER_DISPLAY_KEYS,
+  pickKeys,
+  urlVolumeOptions,
+  VOLUME_DISPLAY_KEYS,
+} from '@/documentVolumeOptions'
 import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { encodeRLE } from '@/drawing/rle'
 import { log } from '@/logger'
@@ -40,7 +47,7 @@ import * as NVMeshLayers from '@/mesh/layers'
 import { MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
-import type NVModel from '@/NVModel'
+import NVModel from '@/NVModel'
 import type {
   AnnotationConfig,
   ColorMap,
@@ -76,6 +83,7 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
+import { isPairedDataLinkable } from '@/volume/pairedImage'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -189,7 +197,7 @@ type NVDocumentTractData = {
  * Serialized mesh layer (scalar overlay) for NVD documents.
  */
 export type NVDocumentMeshLayer = {
-  url?: string
+  url?: string | string[]
   name?: string
   colormap?: string
   colormapNegative?: string
@@ -420,6 +428,16 @@ export interface SerializeOptions {
    * either. `saveDocument` picks `'json'` automatically for a `.json` filename.
    */
   format?: 'cbor' | 'json'
+  /** Throw a RangeError, before encoding, when embedded arrays exceed this many bytes. */
+  maxBytes?: number
+}
+
+function embeddedBytes(x: unknown): number {
+  if (ArrayBuffer.isView(x)) return x.byteLength
+  if (!x || typeof x !== 'object') return 0
+  let n = 0
+  for (const v of Object.values(x)) n += embeddedBytes(v)
+  return n
 }
 
 // Defaults for the SERIALIZED subset of scene fields (a sparse document omits
@@ -459,26 +477,14 @@ export function serialize(
     .map((v, _, kept) => {
       const vol: NVDocumentVolume = {
         url: isTransientStreamedVolume(v) ? undefined : v.url,
-        name: v.name,
-        id: v.id,
-        colormap: v.colormap,
-        colormapNegative: v.colormapNegative,
-        isColormapInverted: v.isColormapInverted,
-        isNearestInterpolation: v.isNearestInterpolation,
-        atlasOutline: v.atlasOutline,
-        isColormapAlphaKept: v.isColormapAlphaKept,
-        opacity: v.opacity,
-        calMin: v.calMin,
-        calMax: v.calMax,
-        calMinNeg: v.calMinNeg,
-        calMaxNeg: v.calMaxNeg,
-        colormapType: v.colormapType,
-        isTransparentBelowCalMin: v.isTransparentBelowCalMin,
-        modulateAlpha: v.modulateAlpha,
-        modulationImage: v.modulationImage,
-        isColorbarVisible: v.isColorbarVisible,
-        isLegendVisible: v.isLegendVisible,
-        frame4D: v.frame4D,
+        ...pickKeys(v, [
+          'name',
+          'id',
+          ...VOLUME_DISPLAY_KEYS,
+          'modulationImage',
+          'isLegendVisible',
+          'frame4D',
+        ]),
       }
       if (v.visible === false) vol.visible = false
       const source = documentSource(v, kept)
@@ -490,7 +496,14 @@ export function serialize(
       // and this volume has a fetchable URL (then the loader refetches it). A
       // linked volume with no usable URL still embeds so the document round-trips.
       if (v.hdr && v.img) {
-        const url = linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
+        // A document has no field for detached image data: link only when the
+        // loader finds it again beside the header (.HEAD+.BRIK).
+        const url = isPairedDataLinkable(
+          v._fetchedUrl ?? v.url,
+          v._urlImageData,
+        )
+          ? linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
+          : null
         if (url !== null) {
           // linked: bytes omitted, loader fetches from url
           vol.url = url
@@ -540,19 +553,10 @@ export function serialize(
   // Extract meshes with embedded data
   const meshes: NVDocumentMesh[] = model.meshes.map((m) => {
     const mesh: NVDocumentMesh = {
-      url: m.url,
-      name: m.name,
-      opacity: m.opacity,
-      shaderType: m.shaderType,
-      sliceShaderType: m.sliceShaderType,
-      color: m.color,
-      isColorbarVisible: m.isColorbarVisible,
-      isLegendVisible: m.isLegendVisible,
-      kind: m.kind,
+      ...pickKeys(m, [...MESH_DISPLAY_KEYS, 'isLegendVisible', 'kind']),
     }
     if (m.visible === false) mesh.visible = false
-    for (const key of MESH_MATERIAL_KEYS)
-      if (m[key] !== undefined) mesh[key] = m[key]
+    copyDefined(mesh, m, MESH_MATERIAL_KEYS)
 
     // Tracts always embed: scalars merged into `trx` at load from separate
     // TSF/TXT layer files are not recorded, so a URL reload would drop them.
@@ -632,22 +636,7 @@ export function serialize(
           // A linked mesh's layers omit url: older readers refetch every layer
           // url on the URL path, and an unreachable one would fail the mesh.
           url: isLinked ? undefined : layer.url,
-          name: layer.name,
-          colormap: layer.colormap,
-          colormapNegative: layer.colormapNegative,
-          calMin: layer.calMin,
-          calMax: layer.calMax,
-          calMinNeg: layer.calMinNeg,
-          calMaxNeg: layer.calMaxNeg,
-          opacity: layer.opacity,
-          isColorbarVisible: layer.isColorbarVisible,
-          isColormapInverted: layer.isColormapInverted,
-          colormapType: layer.colormapType,
-          isTransparentBelowCalMin: layer.isTransparentBelowCalMin,
-          isAdditiveBlend: layer.isAdditiveBlend,
-          nFrame4D: layer.nFrame4D,
-          frame4D: layer.frame4D,
-          outlineWidth: layer.outlineWidth,
+          ...pickKeys(layer, MESH_LAYER_DISPLAY_KEYS),
           data: typedArrayToBytes(layer.values),
         }
         // Serialize layer label colormap if present
@@ -760,7 +749,12 @@ export function serialize(
     .filter((v) => !isTransientStreamedVolume(v))
     .forEach((v, i) => {
       const shown = v.colormapLabel
-      if (!shown || !v.colormap || NVCmaps.isGeneratedLabelColormap(v.colormap))
+      if (
+        !shown ||
+        !v.colormap ||
+        (NVCmaps.isGeneratedLabelColormap(v.colormap) &&
+          !NVModel.showsOwnTable(v))
+      )
         return
       const legacy = (lut: LUT): LegacyLabelLut => ({
         lut: new Uint8Array(lut.lut.buffer, lut.lut.byteOffset, lut.lut.length),
@@ -779,6 +773,11 @@ export function serialize(
     })
   if (Object.keys(colormaps).length > 0) doc.colormaps = colormaps
 
+  const bytes = options?.maxBytes == null ? 0 : embeddedBytes(doc)
+  if (options?.maxBytes != null && bytes > options.maxBytes)
+    throw new RangeError(
+      `document embeds ${bytes} bytes, over ${options.maxBytes}`,
+    )
   if (options?.format === 'json') {
     return new TextEncoder().encode(encodeDocumentJSON(doc))
   }
@@ -825,6 +824,14 @@ export function deserialize(data: Uint8Array): NVDocumentData {
     return !!known && JSON.stringify(known) !== JSON.stringify(cm)
   })
   upgradeLegendFlags(doc)
+  // Before draw.tool, the wand was draw.isClickToSegment.
+  const draw = doc.draw as
+    | { isClickToSegment?: boolean; tool?: string }
+    | undefined
+  if (draw && 'isClickToSegment' in draw) {
+    if (draw.isClickToSegment) draw.tool ??= 'wand'
+    delete draw.isClickToSegment
+  }
 
   return doc
 }
@@ -849,38 +856,20 @@ export function applySettingsToModel(
   // The containers are optional (a document may omit `scene` entirely and
   // mean "every scene setting per the fill policy"), so default them here.
   const s = doc.scene ?? {}
-  // scalars
-  const scalar = <V>(key: string, docVal: V | undefined, def: V, cur: V): V =>
-    docVal !== undefined
-      ? docVal
-      : fillModeFor('scene', key, fill) === 'current'
-        ? cur
-        : def
-  model.scene.azimuth = scalar(
+  for (const key of [
     'azimuth',
-    s.azimuth,
-    sd.azimuth,
-    model.scene.azimuth,
-  )
-  model.scene.elevation = scalar(
     'elevation',
-    s.elevation,
-    sd.elevation,
-    model.scene.elevation,
-  )
-  model.scene.scaleMultiplier = scalar(
     'scaleMultiplier',
-    s.scaleMultiplier,
-    sd.scaleMultiplier,
-    model.scene.scaleMultiplier,
-  )
-  model.scene.gamma = scalar('gamma', s.gamma, sd.gamma, model.scene.gamma)
-  model.scene.isClipPlaneCutaway = scalar(
+    'gamma',
     'isClipPlaneCutaway',
-    s.isClipPlaneCutaway,
-    sd.isClipPlaneCutaway,
-    model.scene.isClipPlaneCutaway,
-  )
+  ] as const) {
+    const docVal = s[key]
+    if (docVal !== undefined) {
+      ;(model.scene as Record<string, unknown>)[key] = docVal
+    } else if (fillModeFor('scene', key, fill) !== 'current') {
+      ;(model.scene as Record<string, unknown>)[key] = sd[key]
+    }
+  }
   // vecs (mutate in place): omit + 'current' => leave; else write doc/default
   const fillVec = (
     key: string,
@@ -928,30 +917,27 @@ export function applySettingsToModel(
     model.scene.clipPlaneColor,
   )
 
-  // Config groups: fillGroup resolves every key (doc wins; omitted -> default or
-  // current per `fill`), so a document is a complete scene by default.
   const C = NVConstants
-  Object.assign(
-    model.layout,
-    fillGroup('layout', model.layout, C.LAYOUT_DEFAULTS, doc.layout, fill),
-  )
-  Object.assign(
-    model.ui,
-    fillGroup('ui', model.ui, C.UI_DEFAULTS, doc.ui, fill),
-  )
-  Object.assign(
-    model.volume,
-    fillGroup('volume', model.volume, C.VOLUME_DEFAULTS, doc.volume, fill),
-  )
-  Object.assign(
-    model.mesh,
-    fillGroup('mesh', model.mesh, C.MESH_DEFAULTS, doc.mesh, fill),
-  )
-  Object.assign(
-    model.draw,
-    fillGroup('draw', model.draw, C.DRAW_DEFAULTS, doc.draw, fill),
-  )
-  // A document bypasses the setters, so apply their clamps here.
+  const configGroups = [
+    ['layout', C.LAYOUT_DEFAULTS],
+    ['ui', C.UI_DEFAULTS],
+    ['volume', C.VOLUME_DEFAULTS],
+    ['mesh', C.MESH_DEFAULTS],
+    ['draw', C.DRAW_DEFAULTS],
+  ] as const
+  for (const [group, defaults] of configGroups) {
+    const target = model[group] as unknown as Record<string, unknown>
+    Object.assign(
+      target,
+      fillGroup(
+        group,
+        target,
+        defaults as unknown as Record<string, unknown>,
+        doc[group] as unknown as Record<string, unknown> | undefined,
+        fill,
+      ),
+    )
+  }
   C.normalizeSettings(model)
   Object.assign(
     model.interaction,
@@ -1023,14 +1009,12 @@ export function applyDocumentToModel(
 }
 
 /**
- * Reconstruct a volume from a document entry and add it to the model; returns
- * the added volume, or undefined when nothing was added.
+ * Load a volume from a document entry without adding it to a model; returns
+ * undefined when the entry holds nothing loadable (warned).
  */
-export async function reconstructVolume(
-  model: NVModel,
+export async function prepareVolume(
   v: NVDocumentVolume,
 ): Promise<NVImage | undefined> {
-  let vol: NVImage | undefined
   try {
     if (v.data) {
       if (!isEmbeddedImageComplete(v.data.hdr.dims, v.data.img)) {
@@ -1047,67 +1031,50 @@ export async function reconstructVolume(
         imgBuffer,
         v.name ?? 'volume',
       )
-      // Only override properties that are defined in the document
-      if (v.url !== undefined) base.url = v.url
-      if (v.colormap !== undefined) base.colormap = v.colormap
-      if (v.colormapNegative !== undefined)
-        base.colormapNegative = v.colormapNegative
-      if (v.isColormapInverted !== undefined)
-        base.isColormapInverted = v.isColormapInverted
-      if (v.isNearestInterpolation !== undefined)
-        base.isNearestInterpolation = v.isNearestInterpolation
-      if (v.atlasOutline !== undefined) base.atlasOutline = v.atlasOutline
-      if (v.isColormapAlphaKept !== undefined)
-        base.isColormapAlphaKept = v.isColormapAlphaKept
-      if (v.hiddenLabels !== undefined) base.hiddenLabels = v.hiddenLabels
-      if (v.selectedLabels !== undefined) base.selectedLabels = v.selectedLabels
-      if (v.opacity !== undefined) base.opacity = v.opacity
-      if (v.visible !== undefined) base.visible = v.visible
-      if (v.calMin !== undefined) base.calMin = v.calMin
-      if (v.calMax !== undefined) base.calMax = v.calMax
-      if (v.calMinNeg !== undefined) base.calMinNeg = v.calMinNeg
-      if (v.calMaxNeg !== undefined) base.calMaxNeg = v.calMaxNeg
-      if (v.colormapType !== undefined) base.colormapType = v.colormapType
-      if (v.isTransparentBelowCalMin !== undefined)
-        base.isTransparentBelowCalMin = v.isTransparentBelowCalMin
-      if (v.modulateAlpha !== undefined) base.modulateAlpha = v.modulateAlpha
-      if (v.isColorbarVisible !== undefined)
-        base.isColorbarVisible = v.isColorbarVisible
-      if (v.isLegendVisible !== undefined)
-        base.isLegendVisible = v.isLegendVisible
-      if (v.frame4D !== undefined) base.frame4D = v.frame4D
-      vol = await model.addVolume(base)
-    } else if (v.url) {
+      copyDefined(base, v, [
+        'url',
+        ...VOLUME_DISPLAY_KEYS,
+        'hiddenLabels',
+        'selectedLabels',
+        'visible',
+        'isLegendVisible',
+        'frame4D',
+      ])
+      return await NVModel.prepareVolume(base)
+    }
+    if (v.url) {
       // Load from URL. Forward only the fields the document actually specifies
       // (urlVolumeOptions drops undefined) so an omitted calMin/calMax doesn't
       // clobber the window nii2volume computes at load, mirroring the guarded
       // embedded branch above.
-      vol = await model.addVolume(urlVolumeOptions(v))
-    }
-    // Apply post-load properties to the just-added volume. An entry with
-    // neither data nor a URL adds nothing; its id and links must not land on
-    // the previous volume.
-    if (vol) {
-      // Restore the saved id so `modulationImage` / `attachedToId` links keep
-      // pointing at the same volume. addVolume derived one from the name, which
-      // differs when the saved scene held the same URL twice and its volumes
-      // were removed or reordered. Kept unique: a document saved with unique
-      // ids (every serialize) restores them exactly, since the scene is
-      // cleared first and each volume is renamed right after it is added.
-      if (v.id !== undefined && v.id !== vol.id)
-        vol.id = uniqueVolumeId(v.id, model.volumes, vol)
-      if (v.isLegendVisible !== undefined)
-        vol.isLegendVisible = v.isLegendVisible
-      if (v.frame4D !== undefined) vol.frame4D = v.frame4D
-      // The modulator link is just a volume-id string; resolution is deferred
-      // to render time (find-by-id), so it is safe even if the modulator volume
-      // is restored later in this loop.
-      if (v.modulationImage !== undefined)
-        vol.modulationImage = v.modulationImage
+      return await NVModel.prepareVolume(urlVolumeOptions(v))
     }
   } catch (err) {
     log.warn(`Failed to load volume ${v.name ?? v.url}:`, err)
   }
+  return undefined
+}
+
+/** Add a {@link prepareVolume} volume to the model with its saved id and links. */
+export function installVolume(
+  model: NVModel,
+  prepared: NVImage,
+  v: NVDocumentVolume,
+): NVImage {
+  const vol = model.addPreparedVolume(prepared)
+  // Restore the saved id so `modulationImage` / `attachedToId` links keep
+  // pointing at the same volume. addPreparedVolume derived one from the name, which
+  // differs when the saved scene held the same URL twice and its volumes
+  // were removed or reordered. Kept unique: serialize saves unique ids,
+  // and the commit has renamed any that clash with a volume it keeps.
+  if (v.id !== undefined && v.id !== vol.id)
+    vol.id = uniqueVolumeId(v.id, model.volumes, vol)
+  if (v.isLegendVisible !== undefined) vol.isLegendVisible = v.isLegendVisible
+  if (v.frame4D !== undefined) vol.frame4D = v.frame4D
+  // The modulator link is just a volume-id string; resolution is deferred
+  // to render time (find-by-id), so it is safe even if the modulator volume
+  // is restored later.
+  if (v.modulationImage !== undefined) vol.modulationImage = v.modulationImage
   return vol
 }
 
@@ -1120,25 +1087,11 @@ function embeddedMeshLayers(
   for (const docLayer of docLayers ?? []) {
     if (!docLayer.data) continue
     const values = new Float32Array(copyDocumentBytes(docLayer.data))
-    const layer = NVMeshLayers.createLayer(values, nVert, {
-      url: docLayer.url,
-      name: docLayer.name,
-      colormap: docLayer.colormap,
-      colormapNegative: docLayer.colormapNegative,
-      calMin: docLayer.calMin,
-      calMax: docLayer.calMax,
-      calMinNeg: docLayer.calMinNeg,
-      calMaxNeg: docLayer.calMaxNeg,
-      opacity: docLayer.opacity,
-      isColorbarVisible: docLayer.isColorbarVisible,
-      isColormapInverted: docLayer.isColormapInverted,
-      colormapType: docLayer.colormapType,
-      isTransparentBelowCalMin: docLayer.isTransparentBelowCalMin,
-      isAdditiveBlend: docLayer.isAdditiveBlend,
-      nFrame4D: docLayer.nFrame4D,
-      frame4D: docLayer.frame4D,
-      outlineWidth: docLayer.outlineWidth,
-    })
+    const layer = NVMeshLayers.createLayer(
+      values,
+      nVert,
+      pickKeys(docLayer, ['url', ...MESH_LAYER_DISPLAY_KEYS]),
+    )
     if (docLayer.colormapLabel) {
       layer.colormapLabel = {
         lut: new Uint8ClampedArray(
@@ -1159,10 +1112,10 @@ function embeddedMeshLayers(
 }
 
 /**
- * Reconstruct a mesh from a document entry and add it to the model.
+ * Load a mesh from a document entry without adding it to a model; null when
+ * it cannot load (warned).
  */
-export async function reconstructMesh(
-  model: NVModel,
+export async function prepareMesh(
   m: NVDocumentMesh,
 ): Promise<NVMeshModel | null> {
   try {
@@ -1187,17 +1140,11 @@ export async function reconstructMesh(
       const kind = m.kind ?? 'mesh'
       const meshOpts: Record<string, unknown> = {
         kind,
-        url: m.url,
-        name: m.name,
-        opacity: m.opacity,
-        visible: m.visible,
-        shaderType: m.shaderType,
-        sliceShaderType: m.sliceShaderType,
-        ambient: m.ambient,
-        specular: m.specular,
-        shininess: m.shininess,
-        color: m.color,
-        isColorbarVisible: m.isColorbarVisible,
+        ...pickKeys(m, [
+          ...MESH_DISPLAY_KEYS,
+          'visible',
+          ...MESH_MATERIAL_KEYS,
+        ]),
         // Unset after upgradeLegendFlags; keep createMesh's default.
         isLegendVisible: m.isLegendVisible ?? true,
         perVertexColors,
@@ -1253,32 +1200,25 @@ export async function reconstructMesh(
         meshOpts.connectomeOptions = m.connectomeOptions ?? null
       }
 
-      const mesh = NVMesh.createMesh(positions, indices, colors, meshOpts)
-      return await model.addMesh(mesh)
+      return NVMesh.createMesh(positions, indices, colors, meshOpts)
     } else if (m.url) {
       // Load from URL. A linked mesh (every layer carries its values, as
       // serialize writes them) gets exactly its saved layers, replacing any
       // scalars the file brings. Otherwise (a hand-written document) fetch the
       // URL-referenced layers; see selectUrlMeshLayers.
       const isSavedLayers = m.layers?.every((l) => l.data) ?? false
-      const mesh = await model.addMesh({
+      const mesh = await NVMesh.loadMesh({
+        ...pickKeys(m, [
+          ...MESH_DISPLAY_KEYS,
+          'visible',
+          ...MESH_MATERIAL_KEYS,
+        ]),
         url: m.url,
-        name: m.name,
-        opacity: m.opacity,
-        visible: m.visible,
-        shaderType: m.shaderType,
-        sliceShaderType: m.sliceShaderType,
-        ambient: m.ambient,
-        specular: m.specular,
-        shininess: m.shininess,
-        color: m.color,
-        isColorbarVisible: m.isColorbarVisible,
         isLegendVisible: m.isLegendVisible ?? true,
         layers: isSavedLayers ? undefined : selectUrlMeshLayers(m.layers),
         tractOptions: m.tractOptions,
         connectomeOptions: m.connectomeOptions,
       })
-      if (!mesh) return null
       // The tract and connectome loaders ignore these load options.
       if (m.visible !== undefined) mesh.visible = m.visible
       mesh.isLegendVisible = m.isLegendVisible ?? true

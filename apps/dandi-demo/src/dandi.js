@@ -23,6 +23,8 @@
 // finest level of a gigavoxel store is not. The tile size is aligned to the
 // store's own chunk grid so neighbouring tiles at least share decodes.
 
+import { isSlicesPlan, planSpec, syncPlanMenu } from '@niivue/demo-kit/plans'
+import { el, html, showFallback, urlParamSelect } from '@niivue/demo-kit/ui'
 import NiiVue, {
   createSlideView,
   DRAG_MODE,
@@ -190,7 +192,6 @@ const DATASETS = {
 
 // VRAM ceilings, the same split range.js uses: a WebGL2 context dies long before
 // a WebGPU one does, so the residency cap has to be much smaller there.
-const MULTILOD_BUDGET_BYTES = 2048 * 1024 * 1024
 const DEFAULT_RESIDENCY_BYTES =
   backend === 'webgpu' ? 8192 * 1024 * 1024 : 1280 * 1024 * 1024
 // Store-level byte cache shared by both panes (raw zarr chunk responses).
@@ -231,12 +232,6 @@ const VIEWS = {
   axial: SLICE_TYPE.AXIAL,
   coronal: SLICE_TYPE.CORONAL,
   sagittal: SLICE_TYPE.SAGITTAL,
-}
-
-function el(id) {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node
 }
 
 const els = {
@@ -285,12 +280,6 @@ function reloadWith(key, value, replace = false) {
   if (replace) location.replace(url.href)
   else location.href = url.href
 }
-// A toolbar <select> for a page setting held in the URL (copied from
-// examples/urlParamSelect.js; an app cannot import it).
-function urlParamSelect(select, name, value) {
-  select.value = value
-  select.onchange = () => reloadWith(name, select.value)
-}
 urlParamSelect(els.backendSelect, 'backend', backend)
 urlParamSelect(els.aaSelect, 'aa', isAntiAlias ? 'on' : 'off')
 
@@ -309,6 +298,13 @@ let planeTimer = 0
 // window from the coarse floor it builds anyway, so the demo reads the window
 // back off the volume instead of paying for a probe fetch of its own.
 let windowRange = null
+// The Plan menu's last pick, kept while a store that cannot use it shows focus,
+// why that store cannot, and the plan the volume runs.
+let wantedPlan = els.plan.value
+let planRefusal = ''
+let appliedPlan = ''
+// Switches run one after another, so each outcome lands in the order picked.
+let planChain = Promise.resolve()
 // The plane source behind `slide`, for the contrast box's intensity read.
 let sliceSource = null
 let crosshair = null
@@ -331,11 +327,6 @@ function formatValue(value) {
   if (magnitude === 0) return '0'
   if (magnitude < 0.01 || magnitude >= 1e5) return value.toExponential(2)
   return value.toFixed(magnitude < 1 ? 4 : 1)
-}
-
-function showFallback(message) {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
 }
 
 function clearFallback() {
@@ -430,6 +421,9 @@ async function loadVolumetric(def, token) {
   activeCv?.dispose()
   activeCv = null
   const stale = nv.volumes.map((volume) => volume.id)
+  planRefusal = syncPlanMenu(els.plan, chunkSource.levels, wantedPlan)
+  syncSwapControl()
+  const plan = els.plan.value
   const cv = await nv.loadChunkedVolume(chunkSource, {
     id: `${def.zarrId}#${token}`,
     name: def.label,
@@ -439,11 +433,9 @@ async function loadVolumetric(def, token) {
     ...(windowRange ? { calMin: windowRange[0], calMax: windowRange[1] } : {}),
     colormap: els.colormap.value,
     // The Plan and Swap menus pick the streaming strategy, so their trade-offs
-    // can be compared on one store; 'focus' (the default) refines around the
-    // crosshair the slide pane moves.
-    budgetPlan: els.plan.value,
+    // can be compared on one store.
+    budgetPlan: planSpec(plan),
     swapPolicy: els.swap.value,
-    budgetBytes: MULTILOD_BUDGET_BYTES,
     minLevel: Number(els.detail.value) || 0,
     coarseFloor: true,
   })
@@ -453,9 +445,47 @@ async function loadVolumetric(def, token) {
     return
   }
   activeCv = cv
+  appliedPlan = plan
+  if (els.plan.value !== plan) applyPlan() // picked during the load
   windowRange ??= [cv.volume.calMin, cv.volume.calMax]
   await removeVolumes(stale)
-  await activeCv.applyCoarseFloor()
+}
+
+function applyPlan() {
+  const cv = activeCv
+  const plan = els.plan.value
+  wantedPlan = plan
+  syncSwapControl()
+  if (!cv) return
+  planChain = planChain.then(async () => {
+    const isCurrent = () => cv === activeCv && plan === els.plan.value
+    if (!isCurrent()) return // the newer pick runs instead
+    try {
+      await cv.setBudgetPlan(planSpec(plan))
+      if (cv !== activeCv) return
+      appliedPlan = plan
+      if (isCurrent()) planRefusal = ''
+    } catch (err) {
+      if (!isCurrent()) return
+      // The slices floor could not be read: core kept the plan it had.
+      planRefusal = err instanceof Error ? err.message : String(err)
+      els.plan.value = wantedPlan = appliedPlan
+      syncSwapControl()
+    }
+  })
+}
+
+// Swap keeps replaced bricks in the 3D render, which slices draws from its floor.
+function syncSwapControl() {
+  els.swap.disabled = isSlicesPlan(els.plan.value)
+}
+
+function planSummary() {
+  const plan = els.plan.value
+  const floor = activeCv?.floor
+  if (isSlicesPlan(plan) && floor)
+    return `${plan}: 3D from L${floor.level} (${floor.dims.join(' x ')})`
+  return planRefusal ? `${plan} (${planRefusal})` : plan
 }
 
 // `nv.addVolume` stores a SHALLOW COPY of the NVImage it is handed
@@ -760,6 +790,7 @@ function updateVolumeHud() {
     <div class="row"><span class="key">finest</span><span>${dims.join(
       ' x ',
     )}</span></div>
+    <div class="row"><span class="key">plan</span><span>${html(planSummary())}</span></div>
     <div class="row"><span class="key">bricks</span><span>${
       stats ? `${stats.resident}/${stats.total} resident` : 'planning'
     }</span></div>
@@ -1004,7 +1035,7 @@ async function loadDataset() {
   } catch (err) {
     if (token !== loadToken) return
     console.error(err)
-    showFallback(err instanceof Error ? err.message : String(err))
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
     setBusy(els.volBusy, els.volBusyLabel, '', false)
     setBusy(els.slideBusy, els.slideBusyLabel, '', false)
   }
@@ -1192,9 +1223,7 @@ els.view.addEventListener('change', () => {
 els.detail.addEventListener('change', () => {
   activeCv?.setMaxDetail(Number(els.detail.value) || 0)
 })
-els.plan.addEventListener('change', () => {
-  void activeCv?.setBudgetPlan(els.plan.value)
-})
+els.plan.addEventListener('change', applyPlan)
 els.swap.addEventListener('change', () => {
   activeCv?.setSwapPolicy(els.swap.value)
 })
@@ -1289,5 +1318,5 @@ async function main() {
 
 main().catch((err) => {
   console.error(err)
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

@@ -80,8 +80,9 @@ export async function read(buffer: ArrayBufferLike): Promise<NVTractData> {
     if (readTag() !== '</tracts>') throw new Error('Unclosed NIML tracts')
   }
 
+  // A view, not a copy: the input bounds the allocation to a few % over nValues.
   return {
-    vertices: vertices.slice(0, nValues),
+    vertices: vertices.subarray(0, nValues),
     offsets,
     dpv: {},
     dps: { tract: bundleTags },

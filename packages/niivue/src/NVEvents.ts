@@ -56,7 +56,7 @@ export type ClipPlaneChangeDetail = { clipPlane: number[] }
 export type SliceTypeChangeDetail = { sliceType: number }
 export type PenValueChangedDetail = { penValue: number }
 export type DrawingChangedDetail = {
-  action: 'stroke' | 'create' | 'close' | 'undo' | 'load' | 'update'
+  action: 'stroke' | 'create' | 'close' | 'undo' | 'redo' | 'load' | 'update'
   /**
    * The inclusive RAS voxel box every voxel this change touched lies in, when
    * it is known (pen, fill and shape edits). Absent: any voxel may have changed.

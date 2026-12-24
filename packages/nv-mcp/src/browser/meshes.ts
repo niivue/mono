@@ -20,6 +20,7 @@ import {
   type Params,
   put,
   record,
+  strings,
   text,
   windowBound,
 } from './params'
@@ -34,6 +35,16 @@ import type {
   ShownMesh,
   ShownMeshLayer,
 } from './view'
+
+/**
+ * A layer's url: one address, or a list of FreeSurfer label addresses that
+ * NiiVue binds into one label layer.
+ */
+function layerUrl(params: Params): string | string[] | undefined {
+  return Array.isArray(params?.url)
+    ? strings(params, 'url')
+    : text(params, 'url')
+}
 
 /** A layer as the tools report it. */
 function describeLayer(layer: ShownMeshLayer, index: number) {
@@ -259,6 +270,21 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       )
     }
   }
+  /** The fields load_mesh and set_mesh both take, as NiiVue names them. */
+  const meshFields = (params: Params): MeshUpdate => {
+    const fields: MeshUpdate = {}
+    const opacity = number(params, 'opacity')
+    if (opacity !== undefined) fields.opacity = clamp(opacity, 0, 1)
+    put(fields, 'color', color(params, 'color'))
+    const shader = text(params, 'shader')
+    checkShader(shader)
+    put(fields, 'shaderType', shader)
+    put(fields, 'sliceShaderType', clearable(params, 'slice_shader'))
+    put(fields, 'visible', flag(params, 'visible'))
+    put(fields, 'isColorbarVisible', flag(params, 'colorbar'))
+    put(fields, 'isLegendVisible', flag(params, 'legend'))
+    return fields
+  }
 
   return {
     async load_mesh(params: Params) {
@@ -273,24 +299,15 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       const mesh: MeshToLoad = {
         url,
         name: text(params, 'name') ?? nameFromUrl(url),
+        ...meshFields(params),
       }
-      const opacity = number(params, 'opacity')
-      if (opacity !== undefined) mesh.opacity = clamp(opacity, 0, 1)
-      put(mesh, 'color', color(params, 'color'))
-      const shader = text(params, 'shader')
-      checkShader(shader)
-      put(mesh, 'shaderType', shader)
-      put(mesh, 'sliceShaderType', clearable(params, 'slice_shader'))
-      put(mesh, 'visible', flag(params, 'visible'))
-      put(mesh, 'isColorbarVisible', flag(params, 'colorbar'))
-      put(mesh, 'isLegendVisible', flag(params, 'legend'))
       const layers = params?.layers
       if (layers !== undefined && layers !== null) {
         if (!Array.isArray(layers)) throw new Error('layers must be a list.')
         mesh.layers = layers.map((layer, i) => {
           const fields = record({ layer }, 'layer') ?? {}
-          const at = text(fields, 'url')
-          if (!at) throw new Error(`Layer ${i} needs a url.`)
+          const at = layerUrl(fields)
+          if (!at?.length) throw new Error(`Layer ${i} needs a url.`)
           const made: MeshLayerToLoad = { url: at, ...layerFields(fields) }
           put(made, 'name', text(fields, 'name'))
           return made
@@ -331,17 +348,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       host.beforeAnswer?.()
       const index = meshIndex(params)
       const mesh = meshes()[index]
-      const update: MeshUpdate = {}
-      const opacity = number(params, 'opacity')
-      if (opacity !== undefined) update.opacity = clamp(opacity, 0, 1)
-      put(update, 'color', color(params, 'color'))
-      const shader = text(params, 'shader')
-      checkShader(shader)
-      put(update, 'shaderType', shader)
-      put(update, 'sliceShaderType', clearable(params, 'slice_shader'))
-      put(update, 'visible', flag(params, 'visible'))
-      put(update, 'isColorbarVisible', flag(params, 'colorbar'))
-      put(update, 'isLegendVisible', flag(params, 'legend'))
+      const update = meshFields(params)
       put(update, 'name', text(params, 'name'))
       const tract = options(record(params, 'tract'), 'tract', TRACT_OPTIONS)
       const connectome = options(
@@ -419,7 +426,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       let data: ArrayLike<number>
       if (source === 'url') {
         const like = isTyped(positions) ? positions : new Float32Array(0)
-        data = await fetchValues(params, 'url', like)
+        data = await fetchValues(params, 'url', like, positions.length)
       } else if (source === 'from_mesh') {
         const from =
           meshes()[pickIndex(meshes(), params?.from_mesh, 'from_mesh')]
@@ -479,10 +486,15 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       if (!view.addMeshLayer)
         throw new Error("This page's NiiVue cannot add a layer to a mesh.")
       const index = meshIndex(params)
-      const url = text(params, 'url')
-      if (!url) throw new Error('add_mesh_layer needs a url.')
+      const url = layerUrl(params)
+      if (!url?.length) throw new Error('add_mesh_layer needs a url.')
       const layer: MeshLayerToLoad = { url, ...layerFields(params) }
-      put(layer, 'name', text(params, 'name') ?? nameFromUrl(url))
+      put(
+        layer,
+        'name',
+        text(params, 'name') ??
+          (typeof url === 'string' ? nameFromUrl(url) : undefined),
+      )
       try {
         await view.addMeshLayer(index, layer)
       } catch (error) {

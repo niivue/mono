@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { PEN_SHAPE } from '@/NVConstants'
+import { PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 import {
+  bucketFill,
   clampToDimension,
   drawLine,
+  drawPenFilled,
   drawPoint,
   drawShapeFill,
   drawSphere,
@@ -11,7 +13,6 @@ import {
   getSliceIndices,
   isSamePoint,
   magicWand3D,
-  PEN_SLICE_TYPE,
   voxelIndex,
 } from './penTool'
 
@@ -116,7 +117,7 @@ describe('3D ball pen and shape fills', () => {
       ...{ x: 5, y: 5, z: 5, penValue: 1, drawBitmap: bmp, dims },
       penSize: 5,
       penShape: PEN_SHAPE.SPHERE,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       pixDims: [3, 1, 1, 2.5],
     })
     expect(bmp[idx(7, 5, 5)]).toBe(1)
@@ -133,7 +134,7 @@ describe('3D ball pen and shape fills', () => {
       const bmp = new Uint8Array(11 ** 3)
       drawShapeFill({
         ...{ shape, a: [5, 5, 5], b, penValue: 2, drawBitmap: bmp, dims },
-        sliceType: PEN_SLICE_TYPE.CORONAL,
+        sliceType: SLICE_TYPE.CORONAL,
         pixDims: [3, 1, 1, 2],
         penOverwrites: true,
       })
@@ -423,7 +424,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     const idx = voxelIndex(5, 3, 2, 10, 10)
     expect(bitmap[idx]).toBe(7)
@@ -440,7 +441,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 3,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // Center should be set
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1)
@@ -464,7 +465,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5, // radius 2.5
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.CIRCLE,
     })
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1) // centre
@@ -485,7 +486,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.RECTANGLE,
     })
     expect(bitmap[voxelIndex(7, 7, 5, 10, 10)]).toBe(1)
@@ -503,7 +504,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 5,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     expect(bitmap[voxelIndex(7, 7, 5, 10, 10)]).toBe(1)
   })
@@ -522,7 +523,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 2,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penShape: PEN_SHAPE.CIRCLE,
     })
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(1)
@@ -547,7 +548,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: false,
     })
     expect(bitmap[idx]).toBe(3) // unchanged
@@ -567,7 +568,7 @@ describe('drawPoint', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: false,
     })
     expect(bitmap[idx]).toBe(0)
@@ -588,7 +589,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // All voxels along x from 1 to 9 should be set (drawLine doesn't draw ptA itself)
     for (let x = 1; x <= 9; x++) {
@@ -606,7 +607,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // End point should be set
     expect(bitmap[voxelIndex(5, 5, 5, 10, 10)]).toBe(2)
@@ -628,7 +629,7 @@ describe('drawLine', () => {
       drawBitmap: bitmap,
       dims,
       penSize: 1,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
     })
     // No voxels should be set (Bresenham has zero distance)
     let setCount = 0
@@ -716,4 +717,87 @@ describe('getSliceIndices', () => {
   test('sagittal_returns_1_2', () => {
     expect(getSliceIndices(2)).toEqual([1, 2])
   })
+})
+
+// Scanline bucket: a run must be revisited from the row above (the inside of
+// a U opens upward), a diagonal wall must hold (4-connected), and `plane`
+// must keep the fill in one slice.
+test('bucketFill fills around a U, holds diagonal walls, recolours labels', () => {
+  const dims = [3, 5, 5, 2]
+  const bm = new Uint8Array(50)
+  for (const [x, y] of [
+    [1, 1],
+    [1, 2],
+    [1, 3],
+    [2, 3],
+    [3, 3],
+    [3, 2],
+    [3, 1],
+  ])
+    bm[x + y * 5] = 9
+  const fill2D = bucketFill(bm, dims, [0, 4, 0], 2, 2)
+  expect(fill2D.filled).toBe(18)
+  expect(bm[2 + 5]).toBe(2) // inside the U
+  expect(bm[25]).toBe(0) // the next slice
+  expect(bucketFill(bm, dims, [0, 0, 1], 3).filled).toBe(25) // 3D, bounded by label 2
+  expect(bucketFill(bm, dims, [1, 1, 0], 0).filled).toBe(7) // erase the U
+  const diag = new Uint8Array(9)
+  diag[2] = diag[4] = diag[6] = 9
+  expect(bucketFill(diag, [3, 3, 3, 1], [0, 0, 0], 1).filled).toBe(3)
+})
+
+test('bucketFill word-skip respects walls at every alignment and unaligned views', () => {
+  // Odd width (19) shifts row start across all 4 byte alignments; vertical
+  // walls at x = 9..12 (one per phase mod 4) must not be breached by u32 skips.
+  for (let wallX = 9; wallX <= 12; wallX++) {
+    const bm = new Uint8Array(19 * 5)
+    for (let y = 0; y < 5; y++) bm[wallX + y * 19] = 128
+    const r = bucketFill(bm, [3, 19, 5, 1], [wallX - 1, 2, 0], 4)
+    expect(r.filled).toBe(wallX * 5)
+    expect(r.min).toEqual([0, 0, 0])
+    expect(r.max).toEqual([wallX - 1, 4, 0])
+    expect(bm[wallX]).toBe(128)
+    expect(bm[wallX + 1]).toBe(0)
+  }
+  // Unaligned byteOffset falls back cleanly; penValue wrapping to target is a no-op.
+  const sub = new Uint8Array(new ArrayBuffer(40), 1, 35)
+  sub[3] = 7
+  expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 256).filled).toBe(0)
+  expect(bucketFill(sub, [3, 7, 5, 1], [0, 0, 0], 2).filled).toBe(34)
+})
+
+test('drawPenFilled fills bbox in-place across all planes, edges, and fillOverwrites=false', () => {
+  const dims = [3, 12, 10, 8]
+  const nv = 12 * 10 * 8
+  const square = (
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    slice: number,
+    plane: number,
+  ) => {
+    const pt = (u: number, v: number) =>
+      plane === 0 ? [u, v, slice] : plane === 1 ? [u, slice, v] : [slice, u, v]
+    return [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)]
+  }
+  for (const plane of [0, 1, 2]) {
+    const bm = new Uint8Array(nv)
+    // Sentinel on another slice must stay untouched.
+    bm[voxelIndex(1, 1, plane === 0 ? 7 : 0, 12, 10)] = 5
+    const r = drawPenFilled({
+      penFillPts: square(0, 0, 3, 3, 2, plane),
+      penAxCorSag: plane,
+      drawBitmap: bm,
+      dims,
+      penValue: 4,
+      fillOverwrites: true,
+      currentUndoBitmap: null,
+    })
+    expect(r.success).toBe(true)
+    expect(r.drawBitmap).toBe(bm)
+    const filled = bm.reduce((n, v) => n + (v === 4 ? 1 : 0), 0)
+    expect(filled).toBe(16)
+    expect(bm[voxelIndex(1, 1, plane === 0 ? 7 : 0, 12, 10)]).toBe(5)
+  }
 })

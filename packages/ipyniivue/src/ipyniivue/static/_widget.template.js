@@ -49,7 +49,6 @@ const PROPS_RW = [
   ["drawClickToSegmentIs2D", "draw_click_to_segment_is_2d"],
   ["drawClickToSegmentTolerance", "draw_click_to_segment_tolerance"],
   ["drawColormap", "draw_colormap"],
-  ["drawIsClickToSegment", "draw_is_click_to_segment"],
   ["drawIsEnabled", "draw_is_enabled"],
   ["drawIsFillOverwriting", "draw_is_fill_overwriting"],
   ["drawOpacity", "draw_opacity"],
@@ -58,6 +57,7 @@ const PROPS_RW = [
   ["drawPenValue", "draw_pen_value"],
   ["drawRimOpacity", "draw_rim_opacity"],
   ["drawRimWidth", "draw_rim_width"],
+  ["drawTool", "draw_tool"],
   ["elevation", "elevation"],
   ["fontColor", "font_color"],
   ["fontMinSize", "font_min_size"],
@@ -69,6 +69,7 @@ const PROPS_RW = [
   ["graphLineAlpha", "graph_line_alpha"],
   ["graphLineWidth", "graph_line_width"],
   ["graphNormalizeValues", "graph_normalize_values"],
+  ["graphPosition", "graph_position"],
   ["graphShowVolumeTimecourse", "graph_show_volume_timecourse"],
   ["heroFraction", "hero_fraction"],
   ["heroSliceType", "hero_slice_type"],
@@ -82,7 +83,9 @@ const PROPS_RW = [
   ["isEqualSize", "is_equal_size"],
   ["isFlipped2DHorizontal", "is_flipped_2d_horizontal"],
   ["isFlipped2DVertical", "is_flipped_2d_vertical"],
+  ["isFrameHotKeyEnabled", "is_frame_hot_key_enabled"],
   ["isGraphVisible", "is_graph_visible"],
+  ["isKeyboardShortcutEnabled", "is_keyboard_shortcut_enabled"],
   ["isLegendToggleEnabled", "is_legend_toggle_enabled"],
   ["isLegendVisible", "is_legend_visible"],
   ["isMeasureUnitsVisible", "is_measure_units_visible"],
@@ -111,6 +114,7 @@ const PROPS_RW = [
   ["pan2Dxyzmm", "pan_2_dxyzmm"],
   ["placeholderText", "placeholder_text"],
   ["primaryDragMode", "primary_drag_mode"],
+  ["renderDragMode", "render_drag_mode"],
   ["renderPan", "render_pan"],
   ["renderPivotMM", "render_pivot_mm"],
   ["rotation2D", "rotation_2d"],
@@ -147,6 +151,7 @@ const PROPS_RW = [
   ["volumeLodBrightnessCompensation", "volume_lod_brightness_compensation"],
   ["volumeLodOpacityCompensation", "volume_lod_opacity_compensation"],
   ["volumeMatcap", "volume_matcap"],
+  ["volumeOpacityCorrection", "volume_opacity_correction"],
   ["volumeOutlineWidth", "volume_outline_width"],
   ["volumeOverlayAlphaBlend", "volume_overlay_alpha_blend"],
   ["volumeOverlayColorBlend", "volume_overlay_color_blend"],
@@ -303,18 +308,21 @@ const deleteState = (model) => {
 const TJS_TYPED_MAX = 1024
 const TJS_ARRAY_MAX = 4096
 // `full` (trait sync, not events) keeps long arrays: an app's customData
-// is the user's own value, not a payload to trim.
-const toJsonSafe = (v, seen, full = false) => {
+// is the user's own value, not a payload to trim. `response` (command
+// results) ships large binary as base64 instead of dropping it.
+const toJsonSafe = (v, seen, full = false, response = false) => {
   if (v == null) return v
   const t = typeof v
   if (t === "function" || t === "symbol" || t === "undefined") return null
   if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
   if (ArrayBuffer.isView(v)) {
-    return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null
+    if (full || v.length <= TJS_TYPED_MAX) return Array.from(v)
+    return response ? toBinaryPayload(v) : null
   }
+  if (response && v instanceof ArrayBuffer) return toBinaryPayload(v)
   if (t !== "object") return v
   // DOM events keep their fields in prototype getters, which Object.keys skips.
-  if (typeof Event === "function" && v instanceof Event) {
+  if (!response && typeof Event === "function" && v instanceof Event) {
     const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v
     return { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType }
   }
@@ -323,10 +331,10 @@ const toJsonSafe = (v, seen, full = false) => {
   seen.add(v)
   if (Array.isArray(v)) {
     if (!full && v.length > TJS_ARRAY_MAX) return null
-    return v.map((x) => toJsonSafe(x, seen, full))
+    return v.map((x) => toJsonSafe(x, seen, full, response))
   }
   const out = {}
-  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full)
+  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full, response)
   return out
 }
 
@@ -358,28 +366,6 @@ const toBinaryPayload = (v) => {
     byteLength: bytes.byteLength,
     dtype: v.constructor && v.constructor.name ? v.constructor.name : "ArrayBuffer",
   }
-}
-const toResponseSafe = (v, seen) => {
-  if (v == null) return v
-  const t = typeof v
-  if (t === "function" || t === "symbol" || t === "undefined") return null
-  if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
-  if (ArrayBuffer.isView(v)) {
-    const length = typeof v.length === "number" ? v.length : Number.POSITIVE_INFINITY
-    return length <= TJS_TYPED_MAX ? Array.from(v) : toBinaryPayload(v)
-  }
-  if (v instanceof ArrayBuffer) return toBinaryPayload(v)
-  if (t !== "object") return v
-  seen ??= new WeakSet()
-  if (seen.has(v)) return null
-  seen.add(v)
-  if (Array.isArray(v)) {
-    if (v.length > TJS_ARRAY_MAX) return null
-    return v.map((x) => toResponseSafe(x, seen))
-  }
-  const out = {}
-  for (const k of Object.keys(v)) out[k] = toResponseSafe(v[k], seen)
-  return out
 }
 
 // `initialize` runs once per Python widget instance. This is the
@@ -512,52 +498,26 @@ async function initialize({ model }) {
     }
     // Buffer ingress: wrap bytes into a File and dispatch via NiiVue's
     // URL/File loader so the existing extension-based reader path runs.
-    if (msg.cmd === "__add_volume_from_bytes") {
+    const bytesLoader = msg.cmd === "__add_volume_from_bytes" ? ["volume.nii", "loadVolumes"]
+      : msg.cmd === "__add_mesh_from_bytes" ? ["mesh.mz3", "loadMeshes"] : null
+    if (bytesLoader) {
       const args = coerceCommandArgs(msg.args)
-      const name = args[0] || "volume.nii"
+      const name = args[0] || bytesLoader[0]
       const options = args[1] || {}
       try {
         if (!buffers || !buffers[0]) {
-          const errMsg = "no buffer attached to add_volume_from_bytes"
+          const errMsg = "no buffer attached to " + msg.cmd.slice(2)
           console.error("[ipyniivue]", errMsg)
           sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
           if (reqId !== null) respond(false, errMsg)
           return
         }
-        // buffers[0] is a Uint8Array from decodeInboxBuffer.
-        // Pass the underlying ArrayBuffer slice to File for browser
-        // compatibility (some Blob constructors are picky about views).
-        const dv = buffers[0]
-        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv
-        const file = new File([ab], name)
-        await state.nv.loadVolumes([Object.assign({}, options, { url: file, name: name })])
+        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.
+        const file = new File([buffers[0]], name)
+        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])
         if (reqId !== null) respond(true, null)
       } catch (err) {
-        console.error("[ipyniivue] __add_volume_from_bytes threw:", err)
-        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })
-        if (reqId !== null) respond(false, err)
-      }
-      return
-    }
-    if (msg.cmd === "__add_mesh_from_bytes") {
-      const args = coerceCommandArgs(msg.args)
-      const name = args[0] || "mesh.mz3"
-      const options = args[1] || {}
-      try {
-        if (!buffers || !buffers[0]) {
-          const errMsg = "no buffer attached to add_mesh_from_bytes"
-          console.error("[ipyniivue]", errMsg)
-          sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
-          if (reqId !== null) respond(false, errMsg)
-          return
-        }
-        const dv = buffers[0]
-        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv
-        const file = new File([ab], name)
-        await state.nv.loadMeshes([Object.assign({}, options, { url: file, name: name })])
-        if (reqId !== null) respond(true, null)
-      } catch (err) {
-        console.error("[ipyniivue] __add_mesh_from_bytes threw:", err)
+        console.error("[ipyniivue] " + msg.cmd + " threw:", err)
         sendToPython({ kind: "error", source: msg.cmd, message: String(err) })
         if (reqId !== null) respond(false, err)
       }
@@ -615,7 +575,7 @@ async function initialize({ model }) {
       syncReadOnlyProperties()
       if (reqId !== null) {
         let safe = null
-        try { safe = toResponseSafe(result ?? null) } catch {}
+        try { safe = toJsonSafe(result ?? null, undefined, false, true) } catch {}
         respond(true, safe)
       }
     }
@@ -770,25 +730,37 @@ async function initialize({ model }) {
 
   // NiiVue event listeners: JS-to-Python.
   const RW_PY_NAME = new Map(PROPS_RW)
+  const HIGH_FREQ_EVENTS = new Set(["locationChange", "azimuthElevationChange", "clipPlaneChange"])
+  const readSubscribed = () => { const v = model.get("_subscribed_events"); return Array.isArray(v) ? new Set(v) : null }
+  let subscribedEvents = readSubscribed()
+  const subHandler = () => { subscribedEvents = readSubscribed() }
+  model.on("change:_subscribed_events", subHandler)
   const evtListeners = []
   for (const eventName of EVENTS) {
     if (SKIP_EVENT_FORWARDING.has(eventName)) continue
+    const isHighFreq = HIGH_FREQ_EVENTS.has(eventName)
     const handler = (e) => {
-      let detail = null
-      try { detail = toJsonSafe(e && e.detail) } catch {}
       // The event can change read-only state (annotation undo top); sync it
-      // first so a Python handler reads the new values.
-      syncReadOnlyProperties()
+      // first so a Python handler reads the new values. Pointer-rate events
+      // skip it; mid-drag state (isAnnotationInProgress) waits for the next event.
+      if (!isHighFreq) syncReadOnlyProperties()
       // Mirror a viewer-side property change (document load, mouse) into
       // its trait; sendToPython's save_changes flushes it. fromViewer keeps
       // the observer from writing the JSON copy back into NiiVue.
       const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
+      let mirrored = false
       if (rw && !state.pending[e.detail.property]) {
         state.fromViewer = true
-        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}
+        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}
         state.fromViewer = false
       }
-      sendToPython({ kind: "event", name: eventName, detail })
+      if (subscribedEvents === null || subscribedEvents.has(eventName)) {
+        let detail = null
+        try { detail = toJsonSafe(e && e.detail) } catch {}
+        sendToPython({ kind: "event", name: eventName, detail })
+      } else if (mirrored) {
+        try { model.save_changes() } catch {}
+      }
     }
     state.nv.addEventListener(eventName, handler)
     evtListeners.push([eventName, handler])
@@ -797,6 +769,7 @@ async function initialize({ model }) {
   // Cleanup on widget disposal.
   return () => {
     model.off("change:_msg_inbox", inboxHandler)
+    model.off("change:_subscribed_events", subHandler)
     for (const [pyName, handler] of observers) {
       model.off("change:" + pyName, handler)
     }

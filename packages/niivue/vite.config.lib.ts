@@ -77,7 +77,7 @@ export default defineConfig({
       tsconfigPath: './tsconfig.json',
       // Keep dist/index.d.ts flat: src imports package.json from outside src.
       entryRoot: 'src',
-      exclude: ['**/*.test.ts'],
+      exclude: ['**/*.test.ts', 'src/testing/**'],
       pathsToAliases: true,
       beforeWriteFile(filePath, content) {
         // Rewrite any remaining @/ path aliases to relative paths

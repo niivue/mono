@@ -23,8 +23,8 @@ struct SliceUniforms {
     // compensation. 1 = exact no-op.
     invGamma: f32,
     chunkSubSize: vec3f,
-    // >0 = a channel stack: its fused channels draw on opaque black, in
-    // chunkSubSize's trailing pad lane (float 55).
+    // >0 = a channel stack: its fused channels draw on opaque black, 2 =
+    // their colour as is; in chunkSubSize's trailing pad lane (float 55).
     isChannelStack: i32,
     chunkDataOrigin: vec3f,
     drawRimWidth: f32,            // rim probe distance in pixels, chunkDataOrigin's pad lane (float 59)
@@ -89,13 +89,6 @@ fn vertex_main(@builtin(vertex_index) vIdx: u32) -> VertexOutput {
     return out;
 }
 
-// Display gamma for intensity-derived colour. Alpha is never touched, so
-// occlusion and thresholding are unchanged; e = 1 is an exact no-op.
-fn applyGamma(rgb: vec3f, e: f32) -> vec3f {
-    if (e == 1.0) { return rgb; }
-    return pow(max(rgb, vec3f(0.0)), vec3f(e));
-}
-
 // Overlay alpha of the voxel holding pos. The outline classifies whole voxels:
 // interpolated alpha reaches 1.0 only between supra-threshold voxel centres,
 // which is a zero-width line for a cluster one voxel wide.
@@ -104,22 +97,13 @@ fn overlayVoxelAlpha(pos: vec3f) -> f32 {
     return textureLoad(overlay, clamp(vec3i(pos * vec3f(dims)), vec3i(0), dims - 1), 0).a;
 }
 
-// PAQD easing function — piecewise linear alpha from primary probability.
-fn paqdEaseAlpha(alpha: f32, pu: vec4f) -> f32 {
-    let t0 = pu[0];
-    let t1 = 0.5 * (pu[0] + pu[1]);
-    let t2 = pu[1];
-    let y0 = 0.0;
-    let y1 = abs(pu[2]);
-    let y2 = abs(pu[3]);
-    if (alpha <= t0) { return y0; }
-    if (alpha <= t1) { return mix(y0, y1, (alpha - t0) / (t1 - t0)); }
-    if (alpha <= t2) { return mix(y1, y2, (alpha - t1) / (t2 - t1)); }
-    return y2;
-}
-
 @fragment
 fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
+    // Past the volume edge (mosaic tile): draw nothing, not the clamped edge slice.
+    let vox = in.texPos * u.volumeTexDimsFull;
+    if (any(vox < vec3f(-0.01)) || any(vox > u.volumeTexDimsFull + 0.01)) {
+        discard;
+    }
     // Map the full-volume texPos into this chunk's local texture (skips the
     // halo). Identity for non-chunked volumes.
     let volPos = (in.texPos - u.chunkSubOrigin) / u.chunkSubSize
@@ -163,7 +147,7 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
                 var xyzFlip = vec3f(f32((alpha & 1u) > 0u), f32((alpha & 2u) > 0u), f32((alpha & 4u) > 0u));
                 xyzFlip = xyzFlip * 2.0 - 1.0;
                 let v1dir = normalize(ocolor.rgb * xyzFlip);
-                var vxl = fract(in.texPos * u.volumeTexDimsFull) - 0.5;
+                var vxl = fract(vox) - 0.5;
                 vxl.x = -vxl.x;
                 var t = dot(vxl, v1dir);
                 var P = t * v1dir;
@@ -209,6 +193,8 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
                     if (na >= 1.0) { ocolor = vec4f(0.0, 0.0, 0.0, 1.0); }
                 }
             }
+            // 2: the fused colour is already linear, its alpha is for 3D
+            if (u.isChannelStack == 2) { ocolor.a = u.overlayOpacity; }
             let a = color.a + ocolor.a * (1.0 - color.a);
             if (a > 0.0) {
                 color = vec4f(mix(color.rgb, ocolor.rgb, ocolor.a / a), a);

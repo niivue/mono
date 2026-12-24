@@ -13,10 +13,7 @@
         height: 100%;
       }
       header {
-        display: flex;
         gap: 0.4rem 1rem;
-        align-items: center;
-        flex-wrap: wrap;
       }
       header select {
         max-width: min(24rem, calc(100vw - 2rem));
@@ -65,9 +62,9 @@
     </style>
   </head>
   <body>
-    <header>
+    <header class="nv-bar">
       <label>Image <select id="image"></select></label>
-      <input id="file" type="file" accept=".tif,.tiff,.lsm" hidden />
+      <input id="file" type="file" accept=".tif,.tiff,.lsm,.zip" hidden />
       <label title="What a right drag does; with pan/zoom the wheel zooms the slices">Right drag
         <select id="secondaryDrag">
           <option value="3" selected>pan/zoom</option>
@@ -76,6 +73,7 @@
           <option value="2">measurement</option>
         </select>
       </label>
+      <label id="timeLabel" hidden>Time <input type="range" id="time" min="0" value="0" /> <output id="timeValue" for="time">0</output></label>
       <label><input type="checkbox" id="clipCheck" /> Clip</label>
       <label title="Show each voxel as a block instead of blending neighbours"><input type="checkbox" id="nearestCheck" /> Nearest</label>
       <label title="Canvas background">Background <input type="color" id="colorBtn" value="#000000" /></label>

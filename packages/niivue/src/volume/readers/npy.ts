@@ -1,7 +1,11 @@
-import { Zip } from '@/codecs/NVZip'
+import { maybeUnzip } from '@/codecs/NVZip'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header } from '@/volume/utils'
+import {
+  isPlatformLittleEndian,
+  nifti1Header,
+  swapBytesInPlace,
+} from '@/volume/utils'
 
 export const extensions = ['npy', 'npz']
 export const type = 'nii'
@@ -50,18 +54,6 @@ function parseDtype(dtype: string): {
     throw new Error(`Unsupported NPY dtype: ${dtype}`)
   }
   return { endian, suffix, bytesPerElement, datatypeCode }
-}
-
-function byteSwapInPlace(buffer: ArrayBuffer, bytesPerElement: number): void {
-  if (bytesPerElement <= 1) return
-  const bytes = new Uint8Array(buffer)
-  for (let i = 0; i < bytes.length; i += bytesPerElement) {
-    for (let j = 0, k = bytesPerElement - 1; j < k; j++, k--) {
-      const tmp = bytes[i + j]
-      bytes[i + j] = bytes[i + k]
-      bytes[i + k] = tmp
-    }
-  }
 }
 
 function readNPYBuffer(buffer: ArrayBuffer): {
@@ -130,7 +122,7 @@ function readNPYBuffer(buffer: ArrayBuffer): {
   const dtype = dtypeMatch[1]
   const { endian, bytesPerElement, datatypeCode } = parseDtype(dtype)
 
-  const hostLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+  const hostLittleEndian = isPlatformLittleEndian()
   const sourceLittleEndian =
     endian === '<' || endian === '|' || (endian === '=' && hostLittleEndian)
 
@@ -143,8 +135,8 @@ function readNPYBuffer(buffer: ArrayBuffer): {
   }
 
   const dataBuffer = buffer.slice(dataStart, dataStart + expectedBytes)
-  if (sourceLittleEndian !== hostLittleEndian) {
-    byteSwapInPlace(dataBuffer, bytesPerElement)
+  if (sourceLittleEndian !== hostLittleEndian && bytesPerElement > 1) {
+    swapBytesInPlace(new Uint8Array(dataBuffer), bytesPerElement)
   }
 
   const width = shape[shape.length - 1]
@@ -179,28 +171,5 @@ export async function read(
   _name?: string,
   _pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
-  const dv = new DataView(buffer)
-  const magicBytes = [
-    dv.getUint8(0),
-    dv.getUint8(1),
-    dv.getUint8(2),
-    dv.getUint8(3),
-  ]
-  const zipMagic = [0x50, 0x4b, 0x03, 0x04]
-  const isZip = magicBytes.every((byte, i) => byte === zipMagic[i])
-  if (!isZip) {
-    return readNPYBuffer(buffer)
-  }
-  const zip = new Zip(buffer)
-  for (let i = 0; i < zip.entries.length; i++) {
-    const entry = zip.entries[i]
-    if (entry.fileName.toLowerCase().endsWith('.npy')) {
-      const data = await entry.extract?.()
-      if (!data) {
-        throw new Error('Failed to extract .npy entry from NPZ archive')
-      }
-      return readNPYBuffer(data.buffer as ArrayBuffer)
-    }
-  }
-  throw new Error('NPZ archive contains no .npy entries')
+  return readNPYBuffer(await maybeUnzip(buffer, /\.npy$/i))
 }

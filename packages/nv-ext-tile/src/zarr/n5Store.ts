@@ -48,6 +48,37 @@ const TIME_UNITS: Record<string, string> = {
 
 const encoder = new TextEncoder()
 export const json = (value: unknown) => encoder.encode(JSON.stringify(value))
+/** A v2 `.zarray` of raw chunks, one chunk unless `chunks` says otherwise. */
+export const zarray = (shape: number[], dtype: string, chunks = shape) =>
+  json({
+    zarr_format: 2,
+    shape,
+    chunks,
+    dtype,
+    compressor: null,
+    fill_value: 0,
+    order: 'C',
+    filters: null,
+  })
+/** An OME-Zarr 0.4 `.zattrs`: one scale per level, then `extra`. */
+export const zattrs = (
+  axes: unknown[],
+  scales: number[][],
+  extra: Record<string, unknown> = {},
+) =>
+  json({
+    multiscales: [
+      {
+        version: '0.4',
+        axes,
+        datasets: scales.map((scale, index) => ({
+          path: String(index),
+          coordinateTransformations: [{ type: 'scale', scale }],
+        })),
+      },
+    ],
+    ...extra,
+  })
 export const reversed = <T>(list: T[]) => [...list].reverse()
 const product = (list: number[], start = 1) =>
   list.reduce((p, s) => p * s, start)
@@ -176,23 +207,6 @@ export function n5Store(store: zarr.Readable): zarr.AsyncReadable {
     }
   }
 
-  // Fails at open for an unsupported dtype or codec.
-  const zarray = async (path: string) => {
-    const ds = await dataset(path)
-    return (
-      ds && {
-        zarr_format: 2,
-        shape: reversed(ds.dimensions),
-        chunks: reversed(ds.blockSize),
-        dtype: ds.dtype,
-        compressor: null,
-        fill_value: 0,
-        order: 'C',
-        filters: null,
-      }
-    )
-  }
-
   const block = async (path: string, key: string, options: unknown) => {
     const bytes = await store.get(
       `${path}/${key.split('.').reverse().join('/')}` as `/${string}`,
@@ -228,8 +242,12 @@ export function n5Store(store: zarr.Readable): zarr.AsyncReadable {
       if (key === '/.zgroup') return json({ zarr_format: 2 })
       if (key === '/.zattrs') return json(await rootAttrs())
       if (leaf === '.zarray') {
-        const meta = await zarray(path)
-        return meta && json(meta)
+        // Fails at open for an unsupported dtype or codec.
+        const ds = await dataset(path)
+        return (
+          ds &&
+          zarray(reversed(ds.dimensions), ds.dtype, reversed(ds.blockSize))
+        )
       }
       if (/^\d+(\.\d+)*$/.test(leaf)) return block(path, leaf, options)
       return undefined

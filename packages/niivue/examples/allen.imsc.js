@@ -52,9 +52,8 @@ const allStructures = document.getElementById('allStructures')
 const cellChannelsRow = document.getElementById('cellChannels')
 const grid = document.getElementById('grid')
 const noteLine = document.getElementById('note')
+// One status bar: messages, then the voxel under the crosshair.
 const statusLine = document.getElementById('status')
-// id="location" shadows window.location, so this one element is looked up.
-const footer = document.getElementById('location')
 
 const nv1 = new NiiVue({
   backend: webgpuCheck.checked ? 'webgpu' : 'webgl2',
@@ -77,7 +76,7 @@ const nv1 = new NiiVue({
 })
 window.nv1 = nv1
 nv1.addEventListener('locationChange', (e) => {
-  footer.textContent = e.detail.string
+  statusLine.textContent = e.detail.string
 })
 await nv1.attachToCanvas(gl1)
 
@@ -90,12 +89,12 @@ function say(message) {
  * A colormap per hex colour. Composite uses a baked ramp that draws like
  * Allen's 3D viewer: colour = tint * t^2 * brightness, opacity = density *
  * luminance(tint) * t^2, so a sample is as opaque as it is bright. Maximum and
- * Max project use the plain ramp of NiiVue's channel colormaps: the tint at
- * every level, alpha ramping from 0 (opaque black would hide the 3D render).
- * Slices composite colour by alpha on black, so the plain ramp reads linearly
- * there; the baked ramp's t^4 and low density leave slices dim, which is why
- * the Cell Gallery, which shows slices, starts on Maximum. Each colour keeps one name per ramp; a new density
- * or brightness re-registers that name, which NiiVue's colormap caches follow.
+ * Max project use a plain ramp: the tint at every level, alpha ramping from 0 (opaque black would hide the 3D render).
+ * Slices weight the plain ramp's constant tint by its alpha, so it reads
+ * linearly there; the baked ramp reads as t^2, dim at mid levels, which is why
+ * the Cell Gallery, which shows slices, starts on Maximum. Each colour
+ * keeps one name per ramp; a new density or brightness re-registers that name,
+ * which NiiVue's colormap caches follow.
  */
 const tints = new Map()
 function tint(hex) {

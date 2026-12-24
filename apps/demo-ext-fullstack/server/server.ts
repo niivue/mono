@@ -26,6 +26,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inferOutputName } from '../src/operators'
 import { niimathBinaryPath, niimathManifest } from './fetch-niimath'
 
 const PORT = Number(process.env.FULLSTACK_SERVER_PORT ?? 8087)
@@ -108,17 +109,6 @@ function json(body: unknown, init: ResponseInit = {}, req?: Request): Response {
       ...(init.headers ?? {}),
     },
   })
-}
-
-function inferOutputName(inputName: string): string {
-  const lower = inputName.toLowerCase()
-  let stem = inputName
-  if (lower.endsWith('.nii.gz')) stem = inputName.slice(0, -7)
-  else if (lower.endsWith('.nii')) stem = inputName.slice(0, -4)
-  // Idempotent: chained runs against an already-processed name don't keep
-  // appending `_processed`.
-  const suffix = stem.endsWith('_processed') ? '' : '_processed'
-  return `${stem}${suffix}.nii.gz`
 }
 
 function safeFilename(name: string): string {

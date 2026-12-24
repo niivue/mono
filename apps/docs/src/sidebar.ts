@@ -61,6 +61,8 @@ export const PACKAGES = [
   { dir: 'niivue-swift', label: 'NiiVueKit' },
   { dir: 'niivue-web-bridge', label: 'web-bridge' },
   { dir: 'nv-ext-tile', label: 'nv-ext-tile' },
+  { dir: 'nv-ext-em', label: 'nv-ext-em' },
+  { dir: 'nv-ext-microscopy', label: 'nv-ext-microscopy' },
   { dir: 'nv-ext-image-processing', label: 'nv-ext-image-processing' },
   { dir: 'nv-ext-drawing', label: 'nv-ext-drawing' },
   { dir: 'nv-ext-save-html', label: 'nv-ext-save-html' },
@@ -68,7 +70,12 @@ export const PACKAGES = [
   { dir: 'nv-ohif', label: 'nv-ohif' },
 ]
 
-export const UNLISTED_PACKAGES = ['niivue', 'dev-images']
+export const UNLISTED_PACKAGES = [
+  'niivue',
+  'dev-images',
+  'dev-tooling',
+  'demo-kit',
+]
 
 /** The whole sidebar, given the Packages section. */
 export function fullSidebar(packages: Sidebar[number]): Sidebar {

@@ -16,19 +16,11 @@ import {
   tmtvCsv,
 } from './petQuant'
 import { tmtvDataset } from './segCommands'
+import { nifti1 } from './testNifti'
 
 // 2x2x2 uint8 NIfTI-1, 1 mm voxels, every voxel `fill`.
-function nifti(fill = 5, name = 'pet.nii'): File {
-  const hdr = new DataView(new ArrayBuffer(352))
-  hdr.setInt32(0, 348, true)
-  for (const [i, d] of [3, 2, 2, 2].entries()) hdr.setInt16(40 + 2 * i, d, true)
-  hdr.setInt16(70, 2, true)
-  hdr.setInt16(72, 8, true)
-  hdr.setFloat32(108, 352, true)
-  for (const i of [1, 2, 3]) hdr.setFloat32(76 + 4 * i, 1, true)
-  hdr.setUint32(344, 0x00312b6e, true) // magic 'n+1'
-  return new File([hdr.buffer, new Uint8Array(8).fill(fill)], name)
-}
+const nifti = (fill = 5, name = 'pet.nii'): File =>
+  new File([nifti1([2, 2, 2], new Uint8Array(8).fill(fill))], name)
 
 // Audit 22.3: Add Segment / segment selection must retarget an armed brush;
 // an armed eraser keeps painting 0.

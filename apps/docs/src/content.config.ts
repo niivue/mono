@@ -28,11 +28,15 @@ const gallery = defineCollection({
       const watched = [examplesDir, pagesIndex, thumbsDir]
       const sync = async () => {
         const examples = collectGallery(repoRoot, buildGraph(repoRoot))
-        // Each listed demo app's page and src/, whose script the gallery
-        // shows. The examples folder is watched whole above.
-        for (const { source } of examples) {
+        // Each listed demo app's page, src/ and every file its listing shows.
+        // The examples folder is watched whole above.
+        for (const { source, files } of examples) {
           if (source.startsWith(EXAMPLES_DIR)) continue
-          for (const p of [source, path.join(path.dirname(source), 'src')]) {
+          for (const p of [
+            source,
+            path.join(path.dirname(source), 'src'),
+            ...files.map((f) => f.path),
+          ]) {
             const abs = path.join(repoRoot, p)
             if (!watched.includes(abs)) {
               watched.push(abs)
@@ -80,7 +84,9 @@ const gallery = defineCollection({
     summary: z.string(),
     page: z.string(),
     source: z.string(),
-    files: z.array(z.object({ name: z.string(), code: z.string() })),
+    files: z.array(
+      z.object({ name: z.string(), path: z.string(), code: z.string() }),
+    ),
     order: z.number(),
     image: z.string(),
   }),

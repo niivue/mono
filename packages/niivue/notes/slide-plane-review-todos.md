@@ -82,7 +82,7 @@ Nothing remaining is blocking.
 ## Drawing tools
 
 - [ ] Bound magic-wand reference construction. The current controller and
-  `slides.html` demo implementations request every tile in the selected pyramid
+  `demo-ext-tile/src/annotate.ts` implementations request every tile in the selected pyramid
   level for a single wand click. Limit this to a local window around the seed, or
   build the reference from already-resident tiles and schedule visible-nearby
   fetches incrementally.
@@ -129,11 +129,9 @@ Nothing remaining is blocking.
 
 - [x] Hamamatsu-2 does not load. **Handled (won't-fix now, documented).** Its instances are JPEG **TILED_FULL** (not a
   tiling issue), but `dicom-parser` throws `buffer overrun` parsing them — before
-  the pixel data element — so `scripts/fetch-openslide-dicom.ts` cannot build a
-  byte-range manifest. The preset is marked `unsupported` and the slides demo
-  option removed. To support it, work around or replace dicom-parser for these
-  files (e.g. scan for the pixel-data element + basic offset table directly
-  instead of a strict sequential parse), or pre-transcode the archive.
+  the pixel data element — so a byte-range manifest could not be built with it. Fixed:
+  manifests are built with nv-ext-tile's DICOM-WSI indexer
+  (`scripts/build-manifest.ts`), which reads Hamamatsu-2 (and TILED_SPARSE archives).
 
 ## SVG export
 
@@ -377,7 +375,7 @@ exception, `vox.min.webgpu.html`, correctly refuses to run when the harness remo
 `navigator.gpu`). Hand-exercised in a real browser: `vox.draw.explode` (2D pen, 3D
 block pen, Alt+right-drag rotates without painting, vector draw, SVG export, undo)
 on WebGL2 and WebGPU; `slide3d` vector SVG export (stroke colour survives
-`safeCssColor`); `vox.draw`, `vox.tiled`, `slides`, `vox.basic`.
+`safeCssColor`); `vox.draw`, `vox.tiled` (since retired), `slides`, `vox.basic`.
 
 Note (RESOLVED): `vox.draw.explode` looked broken for tens of seconds on WebGPU.
 The volume-load worker was failing `postMessage` on every load and falling back to
@@ -532,7 +530,7 @@ Most are demo-level UX; a couple touch core defaults.
 - [x] **Linked NVD documents (reference volumes by URL, don't embed).** DONE
   2026-07-07 (commit `56f2a21f`). `saveDocument`/`serializeDocument` take
   `{ linkData: true }`: a volume with a fetchable URL is serialized without its
-  bytes and the loader refetches it (`reconstructVolume` already had the URL-
+  bytes and the loader refetches it (`prepareVolume` already had the URL-
   fallback branch). Volumes with no linkable URL still embed (+warn) so the doc
   round-trips. serialize's 3rd arg is now `SerializeOptions` (`{ settings,
   linkData }`). Verified: linked mni152 doc ~1 KB vs ~11 MB, reload refetches.
@@ -543,7 +541,7 @@ Most are demo-level UX; a couple touch core defaults.
   round-trip stays browser-verified (needs NiiVue's import.meta.glob graph + GPU).
   Follow-up (not done): **meshes still always embed** — the mesh URL-restore path
   doesn't reapply overlay layers / tract/connectome options, so linking a mesh
-  would silently drop that state; needs `reconstructMesh`'s `else if (m.url)`
+  would silently drop that state; needs `prepareMesh`'s `else if (m.url)`
   branch extended to reapply layers + tract/connectome options first.
 - Slide-plane review items (renderer cache lifecycle, memory budget, `.nvd`
   restore contract, magic-wand reference bounding) — see the top of this doc;

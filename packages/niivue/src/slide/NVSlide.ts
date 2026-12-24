@@ -288,6 +288,7 @@ export interface NVSlideTileManifest {
   y: number
   width: number
   height: number
+  /** 1-based DICOM frame number within the tile's instance; informational (tiles are read by offset/length). */
   frame?: number
   offset?: number
   length?: number
@@ -355,7 +356,7 @@ export interface NVSlideLevelManifest {
  * yet, so slide colour is not colour-managed.
  */
 export interface NVSlideIccProfile {
-  /** Resolved like a level's `fileUrl`, or absolute (e.g. DICOMweb bulk data). */
+  /** Resolved like a level's `fileUrl`; empty when only the source can fetch it (DICOMweb). */
   url: string
   /** Byte range of the profile within `url`; absent when `url` is just the profile. */
   offset?: number
@@ -405,7 +406,8 @@ export interface NVSlideManifest {
   pixelSpacingMM?: readonly [number, number]
   /** DICOM-WSI: the optical path's ICC profile, (0048,0105) > (0028,2000). */
   iccProfile?: NVSlideIccProfile
-  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes (DICOM-WSI: (0048,0015)). */
+  /** Default {@link NVSlideOptions.backgroundColor}, shown in holes and where
+   * every channel is missing (NaN); DICOM-WSI (0048,0015). */
   backgroundColor?: NVSlideColor
   /**
    * The sample channels a {@link SlideTileSource.fetchTileSamples} source
@@ -606,6 +608,9 @@ const DEFAULT_MAX_CONCURRENT_TILE_LOADS = 12
 // Failed-tile retries due within one tick share a timer and a change event.
 const RETRY_TICK = 250 // ms
 
+// A tile's own event label (_runLoad); sources add a suffix for a channel or byte range.
+const TILE_LABEL = /^L\d+\/\d+\/\d+( f\d+)?$/
+
 /**
  * Coerce the caller's tile concurrency cap to a finite positive integer.
  *
@@ -719,6 +724,7 @@ export class NVSlide extends EventTarget {
     string,
     { retryAt: number; delay: number }
   >()
+  private _isDraining = false
   private readonly _retryTimers = new Map<
     number,
     ReturnType<typeof setTimeout>
@@ -735,8 +741,6 @@ export class NVSlide extends EventTarget {
   // want it and cancelled when the last leaves (contracts section 4).
   private readonly _loads = new Map<string, TileLoad>()
   private readonly _loadQueue = new TileLoadQueue()
-  // How many owners want each key, resident or not: bounded by their caps.
-  private readonly _wanted = new Map<string, number>()
   private readonly _owners = new Set<OwnerState>()
   private readonly _viewOwner: NVSlideRequestOwner
   // The 2D view's coarse coverage, at prefetch rank (ENG-03).
@@ -870,7 +874,11 @@ export class NVSlide extends EventTarget {
         this.stats.fullFileFallbacks++
       },
       pushRangeEvent: (event) => this.pushRangeEvent(event),
-      updateRangeEvent: (label, status) => this.updateRangeEvent(label, status),
+      updateRangeEvent: (label, status) => {
+        // _runLoad closes a tile's own event: a second report would close a retry's.
+        if (status !== 'aborted' || !TILE_LABEL.test(label))
+          this.updateRangeEvent(label, status)
+      },
       channelInfoChanged: (index, patch) =>
         this._channelInfoChanged(index, patch),
     })
@@ -934,7 +942,7 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
-  /** Shown under the tiles and in holes. Setting it emits 'change'. */
+  /** Shown under the tiles, in holes and at missing (NaN) pixels. Setting it emits 'change'. */
   get backgroundColor(): NVSlideColor {
     return this._backgroundColor
   }
@@ -1276,6 +1284,7 @@ export class NVSlide extends EventTarget {
         `NVSlide has planes z < ${axes.z}, t < ${axes.t}, got {z: ${p.z}, t: ${p.t}}`,
       )
     opts.signal?.throwIfAborted()
+    if (this._disposed) return false
     const req = ++this._planeReq
     this._planeAbort?.abort()
     this._planeAbort = null
@@ -1394,26 +1403,33 @@ export class NVSlide extends EventTarget {
     const hold = this.createRequestOwner('view')
     this._holdOwner = hold
     hold.want(tiles, focus)
-    await new Promise<void>((resolve) => {
+    await this._waitUntilSettled(signal, () => {
+      // get, not peek: the shown plane's tiles are touched every frame, so
+      // held tiles stay most recent or they would be evicted first.
+      for (const t of tiles) this._cache.get(t.key)
+      return (
+        hold === this._holdOwner &&
+        tiles.some((t) => {
+          const entry = this._cache.peek(t.key)
+          return this._loads.has(t.key) && (!entry || this._stale(entry))
+        })
+      )
+    })
+  }
+
+  private _waitUntilSettled(
+    signal: AbortSignal | undefined,
+    isPending: () => boolean,
+  ): Promise<void> {
+    return new Promise<void>((resolve) => {
       const settle = () => {
-        // get, not peek: the shown plane's tiles are touched every frame, so
-        // held tiles stay most recent or they would be evicted first.
-        for (const t of tiles) this._cache.get(t.key)
-        if (
-          !signal.aborted &&
-          hold === this._holdOwner &&
-          tiles.some((t) => {
-            const entry = this._cache.peek(t.key)
-            return this._loads.has(t.key) && (!entry || this._stale(entry))
-          })
-        )
-          return
+        if (!signal?.aborted && isPending()) return
         this.removeEventListener('change', settle)
-        signal.removeEventListener('abort', settle)
+        signal?.removeEventListener('abort', settle)
         resolve()
       }
       this.addEventListener('change', settle)
-      signal.addEventListener('abort', settle)
+      signal?.addEventListener('abort', settle)
       settle()
     })
   }
@@ -1429,6 +1445,7 @@ export class NVSlide extends EventTarget {
     this._visibleMemo = null
     // Loads of other planes are no longer wanted by anyone (P3, P4).
     const prefix = `z${p.z}t${p.t}/`
+    const wasLoading = this._loads.size > 0
     for (const load of [...this._loads.values()])
       if (!load.key.startsWith(prefix)) {
         load.owners.clear()
@@ -1438,6 +1455,7 @@ export class NVSlide extends EventTarget {
     this._thumbs.clear()
     for (const o of this._thumbOwners.values()) o.release()
     this._thumbOwners.clear()
+    if (wasLoading) this._settleIfIdle()
     this.dispatchEvent(new Event('planechange'))
     this._emitChange()
   }
@@ -1541,15 +1559,22 @@ export class NVSlide extends EventTarget {
     this._emitChange()
   }
 
+  private _viewBounds(screen: NVSlideScreen) {
+    const halfW = screen.widthCss / (2 * this.viewport.scale)
+    const halfH = screen.heightCss / (2 * this.viewport.scale)
+    return {
+      left: this.viewport.centerX - halfW,
+      top: this.viewport.centerY - halfH,
+      bottom: this.viewport.centerY + halfH,
+    }
+  }
+
   screenToSlide(
     xCss: number,
     yCss: number,
     screen: NVSlideScreen,
   ): { x: number; y: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const y = this.isYAxisUp()
       ? this.viewport.centerY -
         (yCss - screen.heightCss / 2) / this.viewport.scale
@@ -1571,10 +1596,7 @@ export class NVSlide extends EventTarget {
     sy: number,
     screen: NVSlideScreen,
   ): { xCss: number; yCss: number } {
-    const left =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const top =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
+    const { left, top } = this._viewBounds(screen)
     const xCss = (sx - left) * this.viewport.scale
     const yCss = this.isYAxisUp()
       ? screen.heightCss / 2 -
@@ -1592,12 +1614,9 @@ export class NVSlide extends EventTarget {
     const before = this.screenToSlide(anchorXCss, anchorYCss, screen)
     this.viewport.scale *= factor
     this.clampViewport(screen)
-    const left = before.x - anchorXCss / this.viewport.scale
-    const top = before.y - anchorYCss / this.viewport.scale
-    this.viewport.centerX = left + screen.widthCss / (2 * this.viewport.scale)
-    this.viewport.centerY = this.isYAxisUp()
-      ? before.y + (anchorYCss - screen.heightCss / 2) / this.viewport.scale
-      : top + screen.heightCss / (2 * this.viewport.scale)
+    const after = this.screenToSlide(anchorXCss, anchorYCss, screen)
+    this.viewport.centerX += before.x - after.x
+    this.viewport.centerY += before.y - after.y
     this.clampViewport(screen)
     this._emitChange()
   }
@@ -1613,17 +1632,12 @@ export class NVSlide extends EventTarget {
   screenRectForSlide(screen: NVSlideScreen): NVSlideScreenRect {
     const dpr = screen.devicePixelRatio ?? 1
     const screenScale = this.viewport.scale * dpr
-    const viewLeft =
-      this.viewport.centerX - screen.widthCss / (2 * this.viewport.scale)
-    const viewTop =
-      this.viewport.centerY - screen.heightCss / (2 * this.viewport.scale)
-    const viewBottom =
-      this.viewport.centerY + screen.heightCss / (2 * this.viewport.scale)
+    const { left, top, bottom } = this._viewBounds(screen)
     return {
-      x: -viewLeft * screenScale,
+      x: -left * screenScale,
       y: this.isYAxisUp()
-        ? (viewBottom - this.manifest.height) * screenScale
-        : -viewTop * screenScale,
+        ? (bottom - this.manifest.height) * screenScale
+        : -top * screenScale,
       width: this.manifest.width * screenScale,
       height: this.manifest.height * screenScale,
     }
@@ -1655,7 +1669,8 @@ export class NVSlide extends EventTarget {
     let level = requested
     for (
       let pos = levels.indexOf(level) + 1;
-      pos < levels.length && !this.fitsCache(level, screen);
+      pos < levels.length &&
+      this.tileSpan(level, screen).count > this._capacity(level).tiles;
       pos++
     )
       level = levels[pos] as NVSlideLevelManifest
@@ -1673,7 +1688,18 @@ export class NVSlide extends EventTarget {
     const fallback =
       memo?.tiles === tiles && memo.version === version
         ? memo.fallback
-        : this.fallbackTiles(level, tiles, screen)
+        : fallbackTiles(
+            this,
+            level,
+            tiles,
+            (k) => this._cache.has(k),
+            (l) => {
+              const span = this.tileSpan(l, screen)
+              return span.count > MAX_VISIBLE_TILES
+                ? null
+                : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
+            },
+          )
     const limited = level !== requested || !fits
     if (
       memo?.tiles === tiles &&
@@ -1710,13 +1736,6 @@ export class NVSlide extends EventTarget {
       visible,
     }
     return visible
-  }
-
-  private fitsCache(
-    level: NVSlideLevelManifest,
-    screen: NVSlideScreen,
-  ): boolean {
-    return this.tileSpan(level, screen).count <= this._capacity(level).tiles
   }
 
   private _capacity(level: NVSlideLevelManifest) {
@@ -1779,19 +1798,6 @@ export class NVSlide extends EventTarget {
     this._budget = { tileBytes, rawPoolBytes: tileBytes - scalarBytes }
   }
 
-  private fallbackTiles(
-    target: NVSlideLevelManifest,
-    tiles: readonly NVSlideVisibleTile[],
-    screen: NVSlideScreen,
-  ): NVSlideVisibleTile[] {
-    return fallbackTiles(this, target, tiles, this._cache, (l) => {
-      const span = this.tileSpan(l, screen)
-      return span.count > MAX_VISIBLE_TILES
-        ? null
-        : this.tilesForLevel(l, screen, MAX_VISIBLE_TILES, span)
-    })
-  }
-
   // One span per level per view (ENG-04): visibleTiles, its capacity checks,
   // the walk, the fallback layer and coverage all ask for the same spans.
   private tileSpan(level: NVSlideLevelManifest, screen: NVSlideScreen) {
@@ -1823,7 +1829,7 @@ export class NVSlide extends EventTarget {
 
   // Grid or placed (SRC-20), decided per level, before any per-tile loop.
   private _spanOf(level: NVSlideLevelManifest, screen: NVSlideScreen) {
-    const ix = this._placement(level)
+    const ix = this.placementIndex(level)
     return ix
       ? placedSpan(this.manifest, this.viewport, ix, screen).span
       : tileSpan(this.manifest, this.viewport, level, screen)
@@ -1835,7 +1841,7 @@ export class NVSlide extends EventTarget {
     limit = MAX_VISIBLE_TILES,
     span = this.tileSpan(level, screen),
   ): NVSlideVisibleTile[] {
-    const ix = this._placement(level)
+    const ix = this.placementIndex(level)
     return ix
       ? placedTiles(this, ix, screen, limit)
       : tilesForLevel(this, level, screen, limit, span)
@@ -1847,10 +1853,6 @@ export class NVSlide extends EventTarget {
    * @internal
    */
   placementIndex(level: NVSlideLevelManifest): PlacementIndex | null {
-    return this._placement(level)
-  }
-
-  private _placement(level: NVSlideLevelManifest): PlacementIndex | null {
     if (!level.placement) return null
     let ix = this._placements.get(level)
     if (ix === undefined) {
@@ -1866,7 +1868,7 @@ export class NVSlide extends EventTarget {
    * @internal Gutter plumbing.
    */
   tileEdges(level: NVSlideLevelManifest, col: number, row: number): number {
-    const ix = this._placement(level)
+    const ix = this.placementIndex(level)
     return ix ? (ix.edges[row * level.columns + col] as number) : EDGE_ALL
   }
 
@@ -1923,7 +1925,9 @@ export class NVSlide extends EventTarget {
     for (let pos = levels.indexOf(level) + 1; pos < levels.length; pos++) {
       const coarse = levels[pos] as NVSlideLevelManifest
       const tileBytes =
-        this.levelTileWidth(coarse) * this.levelTileHeight(coarse) * 4
+        levelTileWidth(this.manifest, coarse) *
+        levelTileHeight(this.manifest, coarse) *
+        4
       const limit = Math.min(
         COVER_TILES,
         Math.floor(this._cache.maxBytes / 8 / tileBytes),
@@ -1956,8 +1960,9 @@ export class NVSlide extends EventTarget {
       },
       release: () => {
         if (o.released) return
-        this._want(o, [])
+        // First: the 'idle' this may fire must not add work to the owner.
         o.released = true
+        this._want(o, [])
         this._owners.delete(o)
       },
     }
@@ -1981,17 +1986,16 @@ export class NVSlide extends EventTarget {
     const now = performance.now()
     const view = o.kind === 'view'
     let started = false
+    let cancelled = false
     for (const wanted of tiles) {
       const { level, tile } = wanted
       const key = wanted.key ?? this.tileKey(level, tile)
       if (next.has(key)) continue
       next.set(key, wanted)
-      const fresh = !o.keys.has(key)
-      if (fresh) this._wanted.set(key, (this._wanted.get(key) ?? 0) + 1)
       const entry = this._cache.peek(key)
       if (entry && !this._stale(entry)) {
         // The one place a load is avoided: counted once per owner and tile.
-        if (fresh) this.stats.cacheHits++
+        if (!o.keys.has(key)) this.stats.cacheHits++
         continue
       }
       let load = this._loads.get(key)
@@ -2033,13 +2037,12 @@ export class NVSlide extends EventTarget {
     }
     for (const key of o.keys.keys()) {
       if (next.has(key)) continue
-      const n = (this._wanted.get(key) ?? 1) - 1
-      if (n > 0) this._wanted.set(key, n)
-      else this._wanted.delete(key)
       const load = this._loads.get(key)
       if (!load?.owners.delete(o)) continue
-      if (load.owners.size === 0) this._cancel(load)
-      else {
+      if (load.owners.size === 0) {
+        this._cancel(load)
+        cancelled = true
+      } else {
         // The best rank may have left: the rest order it, nearest focus first.
         load.rank = load.dist = Number.POSITIVE_INFINITY
         load.viewOnly = true
@@ -2064,7 +2067,7 @@ export class NVSlide extends EventTarget {
     if (started) {
       this._emitChange()
       this._drainLoadQueue()
-    }
+    } else if (cancelled) this._settleIfIdle() // last: a listener may call want()
   }
 
   // Squared base-px distance from a tile's centre to `focus`.
@@ -2075,10 +2078,12 @@ export class NVSlide extends EventTarget {
   ): number {
     const { width, height } = this.manifest
     const dx =
-      ((tile.x + 0.5) * this.levelTileWidth(level) * width) / level.width -
+      ((tile.x + 0.5) * levelTileWidth(this.manifest, level) * width) /
+        level.width -
       focus.x
     const dy =
-      ((tile.y + 0.5) * this.levelTileHeight(level) * height) / level.height -
+      ((tile.y + 0.5) * levelTileHeight(this.manifest, level) * height) /
+        level.height -
       focus.y
     return dx * dx + dy * dy
   }
@@ -2093,7 +2098,6 @@ export class NVSlide extends EventTarget {
     this._loadQueue.remove(load)
     this._loads.delete(load.key)
     this.stats.aborted++
-    this._settleIfIdle()
   }
 
   /**
@@ -2109,11 +2113,11 @@ export class NVSlide extends EventTarget {
    * Level `level` (default the coarsest) composited on the CPU from its
    * resident tiles, rows as stored, scaled to fit `maxPx` a side, for a minimap
    * or a colour reference. Missing tiles are requested (thumbnail rank, at most
-   * the 64 nearest the level centre) and left black. Colours as drawn, through
-   * {@link displayColorLut}. The same bitmap is returned until a tile arrives
-   * or leaves, or the channels or colour table change; the slide
-   * closes it then and on dispose, so draw it at once. Null without
-   * OffscreenCanvas or before any tile is resident.
+   * the 64 nearest the level centre) and left transparent, as are missing (NaN)
+   * pixels. Colours as drawn, through {@link displayColorLut}. The same bitmap
+   * is returned until a tile arrives or leaves, or the channels or colour table
+   * change; the slide closes it then and on dispose, so draw it at once. Null
+   * without OffscreenCanvas or before any tile is resident.
    */
   thumbnailBitmap(
     level = this.manifest.levels.at(-1),
@@ -2151,13 +2155,13 @@ export class NVSlide extends EventTarget {
     if (!entries.some(Boolean)) return null
     const bitmap = composeThumbnail(
       // An invalid placement draws as the grid, as everywhere else.
-      level.placement && !this._placement(level)
+      level.placement && !this.placementIndex(level)
         ? { ...level, placement: undefined }
         : level,
       entries,
       maxPx,
-      this.levelTileWidth(level),
-      this.levelTileHeight(level),
+      levelTileWidth(this.manifest, level),
+      levelTileHeight(this.manifest, level),
       this._channels,
       this.channelBlend,
       this.manifest.channelInfo,
@@ -2235,23 +2239,10 @@ export class NVSlide extends EventTarget {
     // A one-shot readout owner: rank 0, no retry; released when settled.
     const owner = this.createRequestOwner('readout')
     if (!signal?.aborted) owner.want([{ level, tile: hit.tile }])
-    await new Promise<void>((resolve) => {
-      const settle = () => {
-        const entry = this._cache.peek(key)
-        // A stale resident tile is being refetched: wait for it too.
-        if (
-          !signal?.aborted &&
-          this._loads.has(key) &&
-          (!entry || this._stale(entry))
-        )
-          return
-        resolve()
-        this.removeEventListener('change', settle)
-        signal?.removeEventListener('abort', settle)
-      }
-      this.addEventListener('change', settle)
-      signal?.addEventListener('abort', settle)
-      settle()
+    await this._waitUntilSettled(signal, () => {
+      const entry = this._cache.peek(key)
+      // A stale resident tile is being refetched: wait for it too.
+      return this._loads.has(key) && (!entry || this._stale(entry))
     })
     owner.release()
     return this.sampleAt(x, y, { level: index })
@@ -2259,13 +2250,13 @@ export class NVSlide extends EventTarget {
 
   // The tile of `level` under base pixel x, y and the pixel in it; null for a hole.
   private _tileUnder(level: NVSlideLevelManifest, x: number, y: number) {
-    const ix = this._placement(level)
+    const ix = this.placementIndex(level)
     if (ix) return pieceAt(ix, x / ix.dsX, y / ix.dsY)
     const lx = Math.floor((x * level.width) / this.manifest.width)
     const ly = Math.floor((y * level.height) / this.manifest.height)
-    const tw = this.levelTileWidth(level)
-    const th = this.levelTileHeight(level)
-    const tile = this.tileAt(level, Math.floor(lx / tw), Math.floor(ly / th))
+    const tw = levelTileWidth(this.manifest, level)
+    const th = levelTileHeight(this.manifest, level)
+    const tile = tileAt(level, Math.floor(lx / tw), Math.floor(ly / th))
     return tile && { tile, px: lx - tile.x * tw, py: ly - tile.y * th }
   }
 
@@ -2361,7 +2352,6 @@ export class NVSlide extends EventTarget {
     this._loadQueue.clear()
     for (const load of this._loads.values()) load.controller?.abort()
     this._loads.clear()
-    this._wanted.clear()
     for (const timer of this._retryTimers.values()) clearTimeout(timer)
     this._retryTimers.clear()
     this._failed.clear()
@@ -2372,18 +2362,6 @@ export class NVSlide extends EventTarget {
       // Last: its change event finds nothing pending, so waiting loadSampleAt calls settle.
       this.clearCache()
     }
-  }
-
-  private levelTileWidth(level: NVSlideLevelManifest): number {
-    return levelTileWidth(this.manifest, level)
-  }
-
-  private levelTileHeight(level: NVSlideLevelManifest): number {
-    return levelTileHeight(this.manifest, level)
-  }
-
-  private tileAt(level: NVSlideLevelManifest, x: number, y: number) {
-    return tileAt(level, x, y)
   }
 
   /**
@@ -2518,18 +2496,24 @@ export class NVSlide extends EventTarget {
       this.stats.completed++
       this._failed.delete(key)
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) {
-        // An abort is not a failure: nothing was wrong with the tile.
+      const isFirstForeign = isAbortError(err) && !this._failed.has(key)
+      if (signal.aborted || isFirstForeign) {
+        // An abort is not a failure: nothing was wrong with the tile. One that
+        // is not ours (a shard index read shared with a cancelled tile) may be
+        // retried at once; the next in a row backs off as a failure does.
+        if (!signal.aborted) this._failed.set(key, { retryAt: 0, delay: 500 })
         this.stats.aborted++
         this.updateRangeEvent(label, 'aborted')
       } else this._loadFailed(load, label, err)
     } finally {
       this._activeLoads--
-      if (this._loads.get(key) === load) this._loads.delete(key)
+      // Replaced or already dropped: 'idle' is not this load's to announce.
+      const current = this._loads.get(key) === load
+      if (current) this._loads.delete(key)
       // dispose() already sent the last change (clearCache).
       if (!this._disposed) this._emitChange()
+      if (current) this._settleIfIdle()
       this._drainLoadQueue()
-      this._settleIfIdle()
     }
   }
 
@@ -2566,11 +2550,16 @@ export class NVSlide extends EventTarget {
   }
 
   private _drainLoadQueue(): void {
+    // A load that ends synchronously (every channel hidden) calls back here:
+    // the loop below takes the next one, or a big view overflows the stack.
+    if (this._isDraining) return
+    this._isDraining = true
     while (this._activeLoads < this._maxConcurrentLoads && !this._disposed) {
       const load = this._loadQueue.next()
-      if (!load) return
+      if (!load) break
       void this._runLoad(load)
     }
+    this._isDraining = false
   }
 
   // 'idle' once nothing is queued or loading (after something was).
@@ -2587,14 +2576,16 @@ export class NVSlide extends EventTarget {
   }
 
   private updateRangeEvent(label: string, status: NVSlideRangeStatus): void {
-    const existing = this.stats.lastRequests.findLast(
-      (event) => event.label === label,
-    )
-    if (existing) {
-      existing.status = status
-    } else {
-      this.pushRangeEvent({ label, status })
+    const log = this.stats.lastRequests
+    if (status === 'aborted') {
+      // May settle after a newer read of the tile: close the oldest open event.
+      const open = log.find((e) => e.label === label && e.status === 'pending')
+      if (open) open.status = status
+      return
     }
+    const existing = log.findLast((event) => event.label === label)
+    if (existing) existing.status = status
+    else this.pushRangeEvent({ label, status })
   }
 
   private _emitChange(): void {

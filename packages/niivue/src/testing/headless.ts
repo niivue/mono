@@ -1,10 +1,28 @@
 // Helpers for bun tests that drive a real NiiVue controller with no canvas
 // attached (see scripts/bunTestPreload.ts for the browser stand-ins).
 import { spyOn } from 'bun:test'
+import { readFileSync } from 'node:fs'
 
 /** A `file://` URL for a file under packages/dev-images/images. */
 export function devImageUrl(path: string): string {
   return new URL(`../../../dev-images/images/${path}`, import.meta.url).href
+}
+
+/** Filesystem path for a file (or root when omitted) under packages/dev-images/images. */
+export function devImagePath(path = ''): string {
+  return new URL(
+    path ? `../../../dev-images/images/${path}` : '../../../dev-images/images',
+    import.meta.url,
+  ).pathname
+}
+
+/** Read a dev-images file into a standalone ArrayBuffer. */
+export function readDevImageBuffer(path: string): ArrayBuffer {
+  const buf = readFileSync(devImagePath(path))
+  return buf.buffer.slice(
+    buf.byteOffset,
+    buf.byteOffset + buf.byteLength,
+  ) as ArrayBuffer
 }
 
 /** A document file for `loadDocument`, from serialized bytes or JSON text. */
@@ -22,6 +40,18 @@ export function documentFile(
 /** Parse the JSON form of a document (`serializeDocument({ format: 'json' })`). */
 export function parseJsonDocument(bytes: Uint8Array): Record<string, unknown> {
   return JSON.parse(new TextDecoder().decode(bytes))
+}
+
+/** Poll `check` every 2 ms until true or `timeoutMs` elapses. */
+export async function waitFor(
+  check: () => boolean,
+  timeoutMs = 2000,
+): Promise<void> {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out')
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
 }
 
 /** The message a promise rejects with, or '' when it resolves. */

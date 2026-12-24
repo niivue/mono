@@ -740,17 +740,37 @@ const SCENES: Scene[] = [
         { url: p.nifti({ name: 'ball.nii', dims: [32, 32, 32], img: ball }) },
       ])
       const vol = nv.volumes[0]
-      vol.chunkPlan = lib.chunkVolumeGrid(
+      const initial = lib.chunkVolumeGrid(
+        [32, 32, 32],
+        [1, 1, 1],
+        4096,
+        [3, 3, 3],
+      ) as Plan
+      const focused = lib.chunkVolumeGrid(
         [32, 32, 32],
         [2, 2, 2],
         4096,
         [3, 3, 3],
-      ) as typeof vol.chunkPlan
+      ) as Plan
+      const { extractChunkBytes, volumeCacheKey } = await import(
+        '/src/volume/orientChunked.ts'
+      )
+      vol.chunkPlan = initial
+      vol.chunkSource = async ({ plan, desc }) => {
+        // Refocus during the first brick read, before its GPU entry exists.
+        if (plan === initial) await nv.swapVolumeChunkPlan(vol.id, focused)
+        return extractChunkBytes(
+          ball,
+          plan.volumeDims,
+          1,
+          desc.texOrigin,
+          desc.texDims,
+        )
+      }
       await nv.updateGLVolume()
       await settle()
       check(nv.chunkStreamStats()?.resident === 8, 'every brick resident')
       // Control: the swap on its own keeps the entry and every brick.
-      const { volumeCacheKey } = await import('/src/volume/orientChunked.ts')
       const cache = view().volumeRenderer._texCache
       const before = cache.get(volumeCacheKey(vol))
       const quiet = lib.chunkVolumeGrid(

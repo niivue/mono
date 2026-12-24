@@ -1,4 +1,5 @@
 import * as NVCmaps from '@/cmap/NVCmaps'
+import { packRGBA8 } from '@/mesh/vertexFormat'
 import * as NVLoader from '@/NVLoader'
 import type { NVTractData, NVTractOptions, TractScalarMeta } from '@/NVTypes'
 import { tractReaderModules } from './readers/_registry'
@@ -8,19 +9,12 @@ type TractReader = {
   read: (buffer: ArrayBufferLike) => Promise<NVTractData>
 }
 
-const readerByExt = NVLoader.buildExtensionMap<TractReader>(tractReaderModules)
+const registry =
+  NVLoader.createExtensionRegistry<TractReader>(tractReaderModules)
 
-export function tractExtensions(): string[] {
-  return Array.from(readerByExt.keys()).sort()
-}
-
-export function isTractExtension(ext: string): boolean {
-  return readerByExt.has(ext.toUpperCase())
-}
-
-export function getTractReader(ext: string): TractReader | undefined {
-  return readerByExt.get(ext.toUpperCase())
-}
+export const tractExtensions = registry.extensions
+export const isTractExtension = registry.has
+export const getTractReader = registry.get
 
 /** Compute global_min/global_max for a scalar array. */
 function computeScalarMeta(arr: Float32Array | Int32Array): TractScalarMeta {
@@ -92,6 +86,28 @@ export function tessellate(
   data: NVTractData,
   options: NVTractOptions,
 ): TessellationResult {
+  return buildTract(data, options, null) as TessellationResult
+}
+
+/**
+ * Rewrite the vertex colors of a mesh tessellated with the same geometry
+ * options, skipping positions and indices. Returns false when the ring vertex
+ * count differs (caller should retessellate).
+ */
+export function recolorTract(
+  data: NVTractData,
+  options: NVTractOptions,
+  colors: Uint32Array,
+): boolean {
+  return buildTract(data, options, colors) !== null
+}
+
+/** Shared by tessellate and recolorTract so the two cannot diverge. */
+function buildTract(
+  data: NVTractData,
+  options: NVTractOptions,
+  colorsOnly: Uint32Array | null,
+): TessellationResult | null {
   cachedLuts = null // invalidate LUT cache for fresh options
 
   // Auto-compute cal_min/cal_max from scalar data when both are 0.
@@ -135,8 +151,7 @@ export function tessellate(
     for (const [groupName, rgba] of Object.entries(groupColors)) {
       if (!Object.hasOwn(data.groups, groupName)) continue
       const members = data.groups[groupName]
-      const packed =
-        (rgba[3] << 24) | (rgba[2] << 16) | (rgba[1] << 8) | rgba[0]
+      const packed = packRGBA8(rgba[0], rgba[1], rgba[2], rgba[3])
       for (let i = 0; i < members.length; i++) {
         groupColorMap.set(members[i], packed)
       }
@@ -185,6 +200,29 @@ export function tessellate(
     }
   }
 
+  const v1 = new Float32Array(3)
+  if (colorsOnly) {
+    if (totalLineVerts * fiberSides !== colorsOnly.length) return null
+    let vertOffset = 0
+    for (const s of eligible) {
+      const start = offsets[s]
+      const nPts = offsets[s + 1] - start
+      for (let p = 0; p < nPts; p++) {
+        unitTangent(vertices, start + p, p, nPts, v1)
+        const rgba32 = groupColorMap
+          ? (groupColorMap.get(s) as number)
+          : computeVertexColor(data, options, s, start + p, start, v1)
+        colorsOnly.fill(rgba32, vertOffset, vertOffset + fiberSides)
+        vertOffset += fiberSides
+      }
+    }
+    return {
+      positions: new Float32Array(0),
+      indices: new Uint32Array(0),
+      colors: colorsOnly,
+    }
+  }
+
   if (totalLineVerts === 0) {
     return {
       positions: new Float32Array(0),
@@ -218,7 +256,6 @@ export function tessellate(
   }
 
   // Reusable vectors
-  const v1 = new Float32Array(3)
   const v2 = new Float32Array(3)
   const v3 = new Float32Array(3)
   const prevV2 = new Float32Array(3)
@@ -239,31 +276,8 @@ export function tessellate(
       const cy = vertices[ci * 3 + 1]
       const cz = vertices[ci * 3 + 2]
 
-      // Compute tangent (v1) — forward difference for first, backward for last, central otherwise
-      if (p === 0) {
-        const ni = ci + 1
-        v1[0] = vertices[ni * 3] - cx
-        v1[1] = vertices[ni * 3 + 1] - cy
-        v1[2] = vertices[ni * 3 + 2] - cz
-      } else if (p === nPts - 1) {
-        const pi = ci - 1
-        v1[0] = cx - vertices[pi * 3]
-        v1[1] = cy - vertices[pi * 3 + 1]
-        v1[2] = cz - vertices[pi * 3 + 2]
-      } else {
-        const ni = ci + 1
-        const pi = ci - 1
-        v1[0] = vertices[ni * 3] - vertices[pi * 3]
-        v1[1] = vertices[ni * 3 + 1] - vertices[pi * 3 + 1]
-        v1[2] = vertices[ni * 3 + 2] - vertices[pi * 3 + 2]
-      }
-      // Normalize v1
-      let len = Math.sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2])
-      if (len > 0) {
-        v1[0] /= len
-        v1[1] /= len
-        v1[2] /= len
-      }
+      unitTangent(vertices, ci, p, nPts, v1)
+      let len = 0
 
       // Compute perpendicular frame (anti-twist Frenet approach)
       if (p > 0) {
@@ -351,6 +365,31 @@ export function tessellate(
   return { positions, indices, colors }
 }
 
+/**
+ * Unit tangent at centerline point ci (index p of nPts): forward difference
+ * for the first point, backward for the last, central otherwise. Zero-length
+ * tangents stay zero.
+ */
+function unitTangent(
+  vertices: Float32Array,
+  ci: number,
+  p: number,
+  nPts: number,
+  v1: Float32Array,
+): void {
+  const ni = p === nPts - 1 ? ci : ci + 1
+  const pi = p === 0 ? ci : ci - 1
+  v1[0] = vertices[ni * 3] - vertices[pi * 3]
+  v1[1] = vertices[ni * 3 + 1] - vertices[pi * 3 + 1]
+  v1[2] = vertices[ni * 3 + 2] - vertices[pi * 3 + 2]
+  const len = Math.sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2])
+  if (len > 0) {
+    v1[0] /= len
+    v1[1] /= len
+    v1[2] /= len
+  }
+}
+
 /** Cached LUT state to avoid re-building every vertex. */
 type CachedLuts = {
   colorBy: string
@@ -422,10 +461,12 @@ function computeVertexColor(
 ): number {
   // Local direction-based coloring: RGB = |tangent|
   if (options.colorBy === '' || options.colorBy === 'local') {
-    const r = Math.round(Math.abs(tangent[0]) * 255)
-    const g = Math.round(Math.abs(tangent[1]) * 255)
-    const b = Math.round(Math.abs(tangent[2]) * 255)
-    return (255 << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(
+      Math.round(Math.abs(tangent[0]) * 255),
+      Math.round(Math.abs(tangent[1]) * 255),
+      Math.round(Math.abs(tangent[2]) * 255),
+      255,
+    )
   }
 
   // Global direction: color from start-to-end direction, uniform per streamline
@@ -443,16 +484,18 @@ function computeVertexColor(
       dy /= len
       dz /= len
     }
-    const r = Math.round(Math.abs(dx) * 255)
-    const g = Math.round(Math.abs(dy) * 255)
-    const b = Math.round(Math.abs(dz) * 255)
-    return (255 << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(
+      Math.round(Math.abs(dx) * 255),
+      Math.round(Math.abs(dy) * 255),
+      Math.round(Math.abs(dz) * 255),
+      255,
+    )
   }
 
   // Fixed color: use options.fixedColor for all vertices
   if (options.colorBy === 'fixed') {
     const [r, g, b, a] = options.fixedColor
-    return (a << 24) | (b << 16) | (g << 8) | r
+    return packRGBA8(r, g, b, a)
   }
 
   // Scalar coloring
@@ -480,9 +523,10 @@ function computeVertexColor(
   const nColors = activeLut.length / 4
   const idx = Math.min(nColors - 1, Math.floor(f * (nColors - 1))) * 4
 
-  const r = activeLut[idx]
-  const g = activeLut[idx + 1]
-  const b = activeLut[idx + 2]
-  const a = activeLut[idx + 3]
-  return (a << 24) | (b << 16) | (g << 8) | r
+  return packRGBA8(
+    activeLut[idx],
+    activeLut[idx + 1],
+    activeLut[idx + 2],
+    activeLut[idx + 3],
+  )
 }

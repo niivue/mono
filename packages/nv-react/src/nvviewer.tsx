@@ -4,29 +4,18 @@ import type {
   NVImage,
 } from '@niivue/niivue'
 import NiiVue, { SLICE_TYPE } from '@niivue/niivue'
-import { defaultViewerOptions } from '@niivue/niivue/scene'
+import {
+  defaultViewerOptions,
+  extractVisualProps,
+  type VolumeVisualProps,
+  volumeIndexByKey,
+  volumeKey,
+  volumeVisualUpdates,
+} from '@niivue/niivue/scene'
 import type { CSSProperties } from 'react'
 import { useEffect, useRef } from 'react'
 import type { OptionValues } from './nvviewer-options'
 import { applyLiveOptions, signature, splitOptions } from './nvviewer-options'
-
-/** Tracked visual properties for a loaded volume */
-interface VolumeVisualProps {
-  colormap?: string
-  calMin?: number
-  calMax?: number
-  opacity?: number
-}
-
-/** Extract the diffable visual properties from volume options */
-function extractVisualProps(opts: ImageFromUrlOptions): VolumeVisualProps {
-  return {
-    colormap: opts.colormap,
-    calMin: opts.calMin,
-    calMax: opts.calMax,
-    opacity: opts.opacity,
-  }
-}
 
 export interface NvViewerProps {
   volumes?: ImageFromUrlOptions[]
@@ -158,19 +147,13 @@ export const NvViewer = ({
     const nv = nvRef.current
     if (!nv) return
 
-    const desiredUrls = new Set(
-      (volumes ?? []).map((v) =>
-        typeof v.url === 'string' ? v.url : v.url.name,
-      ),
-    )
+    const desiredUrls = new Set((volumes ?? []).map(volumeKey))
     const currentVolumes = loadedVolumesRef.current
 
     // Remove volumes no longer in the list
     for (const url of currentVolumes.keys()) {
       if (!desiredUrls.has(url)) {
-        const volIdx = nv.volumes.findIndex(
-          (v: NVImage) => v.url === url || v.name === url,
-        )
+        const volIdx = volumeIndexByKey(nv.volumes, url)
         if (volIdx >= 0) {
           nv.removeVolume(volIdx).catch((err: unknown) => {
             onErrorRef.current?.(err)
@@ -181,7 +164,7 @@ export const NvViewer = ({
     }
 
     for (const opts of volumes ?? []) {
-      const urlKey = typeof opts.url === 'string' ? opts.url : opts.url.name
+      const urlKey = volumeKey(opts)
       if (!currentVolumes.has(urlKey)) {
         // Add new volumes
         const props = extractVisualProps(opts)
@@ -198,25 +181,10 @@ export const NvViewer = ({
         const prev = currentVolumes.get(urlKey) as VolumeVisualProps
         const next = extractVisualProps(opts)
 
-        const volIdx = nv.volumes.findIndex(
-          (v: NVImage) => v.url === urlKey || v.name === urlKey,
-        )
+        const volIdx = volumeIndexByKey(nv.volumes, urlKey)
         if (volIdx < 0) continue
 
-        const updates: Record<string, unknown> = {}
-        if (next.colormap !== undefined && next.colormap !== prev.colormap) {
-          updates.colormap = next.colormap
-        }
-        if (next.calMin !== undefined && next.calMin !== prev.calMin) {
-          updates.calMin = next.calMin
-        }
-        if (next.calMax !== undefined && next.calMax !== prev.calMax) {
-          updates.calMax = next.calMax
-        }
-        if (next.opacity !== undefined && next.opacity !== prev.opacity) {
-          updates.opacity = next.opacity
-        }
-
+        const updates = volumeVisualUpdates(next, prev)
         if (Object.keys(updates).length > 0) {
           // A queued GPU update can reject (#467).
           nv.setVolume(volIdx, updates).catch((err: unknown) => {

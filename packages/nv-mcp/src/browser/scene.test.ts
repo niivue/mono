@@ -1,7 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test'
 
 import { clipNormal, PLANE_ANGLES, PLANE_NONE, viewDirection } from '../planes'
-import { href } from '../testing/fake-page'
+import { atlas, href, near } from '../testing/fake-page'
+import { baseView } from '../testing/fake-view'
 import { nameFromUrl } from './params'
 import {
   coreHandlers,
@@ -11,8 +12,6 @@ import {
   viewState,
 } from './scene'
 import type {
-  AtlasLike,
-  AtlasRegion,
   NiiVueHost,
   ShownVolume,
   View,
@@ -42,85 +41,24 @@ const shown = (volume: VolumeToLoad): ShownVolume => ({
  */
 function fakeView(overrides: Partial<View> = {}): View {
   const volumes = () => view.volumes as ShownVolume[]
-  const view: View = {
-    canvas: null,
+  const view = baseView({
     volumes: [{ name: 'mni152.nii.gz' }],
-    azimuth: 110,
-    elevation: 15,
-    crosshairPos: new Float32Array([0.5, 0.5, 0.5]),
-    getCrosshairPos: () =>
-      Array.from(view.crosshairPos).map((f) => (f - 0.5) * 200),
-    getClipPlaneDepthAziElev: mock(
-      () => [PLANE_NONE, 0, 0] as [number, number, number],
-    ),
-    setClipPlane: mock(),
     loadVolumes: mock(async (next: VolumeToLoad[]) => {
       volumes().splice(0, volumes().length, ...next.map(shown))
     }),
     addVolume: mock(async (volume: VolumeToLoad) => {
       volumes().push(shown(volume))
     }),
-    drawScene: mock(),
-    model: {
-      mm2scene: (mm) => mm.map((v) => v / 200 + 0.5),
-      scene2mm: (frac) => frac.map((f) => (f - 0.5) * 200),
-    },
     ...overrides,
-  }
+  })
   return view
 }
-
-const REGIONS: AtlasRegion[] = [
-  {
-    label: 'Insula_L',
-    name: 'left insula',
-    centroid: [-36, 6, 2],
-    voxels: 100,
-    value: 29,
-  },
-  {
-    label: 'Insula_R',
-    name: 'right insula',
-    centroid: [38, 6, 2],
-    voxels: 100,
-    value: 30,
-  },
-  {
-    label: 'Precentral_L',
-    name: 'left precentral gyrus',
-    centroid: [-40, -6, 50],
-    voxels: 300,
-    value: 1,
-  },
-  {
-    label: 'Hippocampus_L',
-    name: 'left hippocampus',
-    centroid: [-24, -20, -14],
-    voxels: 200,
-    value: 37,
-  },
-]
-
-/** Each region owns the 10 mm around its centroid, except the hippocampus, whose centroid is outside it. */
-const fakeAtlas = (): AtlasLike => ({
-  regions: () => REGIONS,
-  regionAt: (mm) => REGIONS.find((r) => near(r.centroid, mm))?.name ?? null,
-  valueAt: (mm) => {
-    const region = REGIONS.find((r) => near(r.centroid, mm))
-    if (!region) return 0
-    return region.label === 'Hippocampus_L' ? 0 : region.value
-  },
-  nearestIn: (value, mm) => (value === 37 ? [mm[0], mm[1] - 6, mm[2]] : null),
-})
 
 /** Rounded, with -0 tidied, so two directions compare as numbers. */
 const tidy = (v: readonly number[]) => v.map((n) => +n.toFixed(6) + 0)
 
-const near = (a: readonly number[], b: readonly number[]) =>
-  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 10
-
 function host(view = fakeView(), extra: Partial<NiiVueHost> = {}): NiiVueHost {
-  return { view, atlas: async () => fakeAtlas(), ...extra }
+  return { view, atlas: async () => atlas, ...extra }
 }
 
 describe('sceneState', () => {
@@ -1737,6 +1675,13 @@ describe('transform_volume', () => {
       'bold_mask.nii.gz',
     ])
     expect(view.removeVolume).not.toHaveBeenCalled()
+    // A newer load superseded the add: NiiVue resolves, having added nothing.
+    view.addVolume = mock(async () => {})
+    await expect(
+      transform_volume({ volume: 'mask', name: 'smooth', replace: true }),
+    ).rejects.toThrow('The smooth result was not added')
+    expect(view.volumes).toHaveLength(3)
+    expect(view.removeVolume).not.toHaveBeenCalled()
     await expect(
       coreHandlers(
         host(Object.assign(stackView(), { removeVolume: undefined })),
@@ -1927,6 +1872,19 @@ describe('load_ome_zarr', () => {
 })
 
 describe('load_volume', () => {
+  it('forwards the filename and 4D preview limit', async () => {
+    const view = fakeView()
+    const url = 'https://x/objects/abc'
+    await coreHandlers(host(view)).load_volume({
+      url,
+      name: 'bold.nii',
+      limit_frames_4d: 5,
+    })
+    expect(view.loadVolumes).toHaveBeenCalledWith([
+      { url, name: 'bold.nii', limitFrames4D: 5 },
+    ])
+  })
+
   it('loads by url with a name and colormap, guesses MNI from the name, and reports the extent', async () => {
     const view = fakeView()
     const loaded = mock()
@@ -1937,7 +1895,6 @@ describe('load_volume', () => {
       {
         url: 'https://x/y/MNI152_T1.nii.gz?x=1',
         name: 'MNI152_T1.nii.gz',
-        colormap: 'gray',
       },
     ])
     expect(loaded).toHaveBeenCalledWith({
@@ -2371,7 +2328,7 @@ describe('add_overlay', () => {
       await add(volume)
     })
     const handlers = coreHandlers(host(view))
-    await handlers.load_volume({ url: 'http://h/t1.nii.gz' })
+    await handlers.load_volume({ url: 'http://h/t1.nii.gz', colormap: 'gray' })
     await expect(
       handlers.add_overlay({ url: 'http://h/missing.nii.gz' }),
     ).rejects.toThrow(/could not be loaded: 404/)
@@ -2764,18 +2721,35 @@ describe('update_volume_data', () => {
     expect(view.recalculateCalMinMax).not.toHaveBeenCalled()
   })
 
-  it('fetches raw values in the volume datatype, gzipped or not', async () => {
+  it('fetches raw values in the volume datatype, gzipped or not, capped at the volume size', async () => {
     const view = liveView()
     const { update_volume_data } = coreHandlers(host(view))
     const raw = new Int16Array([10, 20, 30, 40]).buffer
     const zipped = await new Response(
       new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer()
+    // gzip's optional file name (FLG.FNAME) makes a valid stream longer than the data.
+    const z = new Uint8Array(zipped)
+    const named = new Uint8Array([
+      ...z.subarray(0, 3),
+      0x08,
+      ...z.subarray(4, 10),
+      ...new TextEncoder().encode(`${'n'.repeat(200)}\0`),
+      ...z.subarray(10),
+    ]).buffer
+    const bomb = await new Response(
+      new Blob([new Uint8Array(1 << 20)])
+        .stream()
+        .pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer()
     const realFetch = globalThis.fetch
     const bodies: Record<string, ArrayBuffer | null> = {
       'raw.bin': raw,
       'raw.bin.gz': zipped,
       'odd.bin': new Uint8Array(3).buffer,
+      'named.bin.gz': named,
+      'long.bin': new Int16Array(9).buffer, // 8 values: every frame
+      'bomb.bin.gz': bomb,
       'gone.bin': null,
     }
     globalThis.fetch = mock(async (address: string | URL | Request) => {
@@ -2785,7 +2759,7 @@ describe('update_volume_data', () => {
         : new Response(null, { status: 404, statusText: 'Not Found' })
     }) as unknown as typeof fetch
     try {
-      for (const url of ['raw.bin', 'raw.bin.gz']) {
+      for (const url of ['raw.bin', 'raw.bin.gz', 'named.bin.gz']) {
         expect(await update_volume_data({ volume: 1, url })).toMatchObject({
           wrote: 4,
         })
@@ -2799,11 +2773,16 @@ describe('update_volume_data', () => {
       ).rejects.toThrow(
         'The values at odd.bin are 3 bytes, not a whole number of Int16 values of 2 bytes each.',
       )
+      for (const url of ['long.bin', 'bomb.bin.gz'])
+        await expect(update_volume_data({ volume: 1, url })).rejects.toThrow(
+          'bytes expected',
+        )
       await expect(
         update_volume_data({ volume: 1, url: 'gone.bin' }),
       ).rejects.toThrow(
         'The values at gone.bin could not be fetched: 404 Not Found',
       )
+      expect(view.updateVolumeData).toHaveBeenCalledTimes(3) // none on failure
     } finally {
       globalThis.fetch = realFetch
     }

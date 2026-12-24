@@ -224,7 +224,7 @@ describe('ZarrSlideSource (synthetic)', () => {
     expect(modes.get('/s.zarr/0/c/0/0')).toBe('default')
   })
 
-  test('the channel option shows one grey channel; z defaults to 0; uint16 windows to the data range', async () => {
+  test('the channel option shows one grey channel; z defaults to 0 of 2; uint16 windows to the data range', async () => {
     const store = await writeImage(
       {
         multiscales: multiscale(['c', 'z', 'y', 'x'], 1),
@@ -288,6 +288,9 @@ describe('ZarrSlideSource (synthetic)', () => {
     expect(u16((await tileBytes(source, l1))[0] ?? new Uint8Array())[0]).toBe(
       11,
     )
+    // None stated: the middle one.
+    const middle = await ZarrSlideSource.fromStore(store)
+    expect(middle.manifest.levels[0].plane).toEqual({ z: 2, t: 0 })
   })
 
   test('an explicit channel shows even when omero marks it inactive', async () => {
@@ -583,9 +586,9 @@ test('the data range samples a bounded grid of chunks, not the whole image', asy
   }
   const source = await ZarrSlideSource.fromStore(spy)
   // Chunk 0 is 512 wide, under the span cap, so it is read whole: 2048
-  // samples, 1536 at 50. 2-98%: 41 per end, the top 41 being 571..611; values
-  // snap to 1/1000 of 50..611 (bin 929).
-  expect(source.window).toEqual({ calMin: 50, calMax: bin(929, 50, 611) })
+  // samples, 1536 at 50. 2-98%: 40 per end (2% rounded down), the top 40 being
+  // 572..611; values snap to 1/1000 of 50..611 (bin 930).
+  expect(source.window).toEqual({ calMin: 50, calMax: bin(930, 50, 611) })
   expect(read.filter((k) => k.includes('/c/')).sort()).toEqual([
     '/0/c/0/0',
     '/0/c/0/10',
@@ -1594,4 +1597,33 @@ describe('ZarrSlideSource lane B', () => {
     expect(s?.planes).toBe(1)
     expect(source.manifest.channelInfo?.[4]?.storedToValue).toBeDefined()
   })
+})
+
+test('a cancelled pooled read that lands late does not report hit', async () => {
+  const statuses: string[] = []
+  let land: (block: object) => void = () => {}
+  const source = Object.assign(Object.create(ZarrSlideSource.prototype), {
+    closed: new AbortController(),
+    arrays: [{ chunks: [1] }],
+    cDim: 0,
+    pool: {},
+    host: {
+      pushRangeEvent: () => {},
+      updateRangeEvent: (_: string, status: string) => statuses.push(status),
+    },
+    readOnPool: () => new Promise((resolve) => (land = resolve)),
+  })
+  const cancel = new AbortController()
+  const late = source.read(
+    { index: 0 },
+    { x: 0, y: 0 },
+    0,
+    1,
+    '0/0/0 c0',
+    cancel.signal,
+  )
+  cancel.abort()
+  land({ data: new Uint8Array([1]), stride: [1] })
+  await expect(late).rejects.toThrow()
+  expect(statuses).not.toContain('hit')
 })

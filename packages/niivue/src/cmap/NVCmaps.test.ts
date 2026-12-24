@@ -8,6 +8,7 @@ import {
   colormapKey,
   colormapNames,
   customColormaps,
+  drawingColorMap,
   drawingColormapNames,
   grownLabelLut,
   invertLut,
@@ -99,7 +100,8 @@ describe('bundled colormaps', () => {
     expectByteValues(G)
     expectByteValues(B)
     expectByteValues(A)
-    expectByteValues(I)
+    // A label table's IDs may pass 255 (FreeSurfer's cortical 1000s+).
+    if (!isLabel) expectByteValues(I)
     expect(I[0]).toBe(0)
     // A ramp spans the whole 256-entry LUT; a label table lists its own IDs.
     if (!isLabel) {
@@ -378,6 +380,10 @@ describe('colormap kinds', () => {
     expect(isDrawingColormap('kindRamp')).toBe(false)
     expect(drawingColormapNames()).toContain('KindAtlas')
     expect(drawingColormapNames()).not.toContain('KindWide')
+    // A table past 255 with lower IDs draws those (FreeSurfer's subcortical).
+    const fs = drawingColorMap('freesurfer')
+    expect(Math.max(...(fs.I as number[]))).toBeLessThanOrEqual(255)
+    expect(fs.labels?.[(fs.I as number[]).indexOf(17)]).toBe('Left-Hippocampus')
   })
 
   test('aLabelTableSpanIsCappedSoAFewEntriesCannotAskForGigabytes', () => {
@@ -407,7 +413,7 @@ describe('colormap kinds', () => {
     const n = 2_000_000 // past Bun's argument limit (V8 throws near 120k)
     const ids = Array.from({ length: n }, (_, i) => i)
     addColormap('kindDense', { R: ids, G: ids, B: ids, labels: [] })
-    expect(drawingColormapNames()).not.toContain('KindDense')
+    expect(drawingColormapNames()).toContain('KindDense') // draws IDs 0..255
     // The registry outlives this file under bun test, and a document embeds
     // every runtime colormap: shrink the table so later files do not
     // serialize 2M entries.

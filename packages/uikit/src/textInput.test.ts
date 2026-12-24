@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { UIKitFontMetrics } from './text/font'
+import { testMetrics } from './testHelpers'
 import { textEditState } from './textEdit'
 import {
   buildTextInput,
@@ -11,17 +11,7 @@ import {
 } from './textInput'
 
 // A stub font where every glyph is half an em wide and the cap height 0.7 em.
-const GLYPH = {
-  plane: [0.05, 0, 0.4, 0.7] as [number, number, number, number],
-  uv: [0, 0, 1, 1] as [number, number, number, number],
-  xadv: 0.5,
-}
-const METRICS: UIKitFontMetrics = {
-  distanceRange: 2,
-  size: 50,
-  textureSize: [64, 64],
-  glyphs: new Map([...'Hiabcdefgh '].map((ch) => [ch, GLYPH])),
-}
+const METRICS = testMetrics('Hiabcdefgh ')
 const STYLE = DEFAULT_TEXT_INPUT_STYLE
 
 /** Rect data is Float32, so colors compare within a tolerance. */

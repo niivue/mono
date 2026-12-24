@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-    <title>NiiVue fMRI + Physiology</title>
+    <title>NiiVue Physiology (+ fMRI)</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/niivue.css" />
   </head>
@@ -28,11 +28,13 @@
       <button type="button" id="headerBtn">Header</button>
       &nbsp;
       <label for="fmriCheck">fMRI</label>
-      <input type="checkbox" id="fmriCheck" checked />
+      <input type="checkbox" id="fmriCheck" />
       <label for="respCheck">Respiratory</label>
       <input type="checkbox" id="respCheck" checked />
       <label for="cardCheck">Cardiac</label>
       <input type="checkbox" id="cardCheck" checked />
+      <label for="legendCheck">Legend</label>
+      <input type="checkbox" id="legendCheck" checked />
       &nbsp;
       <label for="lineSize">Line</label>
       <select id="lineSize">
@@ -57,7 +59,7 @@
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
-    <footer id="location">NiiVue::fMRI+Physio&nbsp;</footer>
+    <footer id="location">NiiVue::Physiology&nbsp;</footer>
     <script type="module" src="physio.bold.js"></script>
   </body>
 </html>

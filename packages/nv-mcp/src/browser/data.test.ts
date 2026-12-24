@@ -104,6 +104,15 @@ describe('the data palette', () => {
     expect(() => add_data({ id: 'x', tool: 'load_mesh', args: {} })).toThrow(
       'needs a url',
     )
+    // Only add_mesh_layer takes a list of label urls.
+    expect(() =>
+      add_data({ id: 'x', tool: 'load_mesh', args: { url: ['a', 'b'] } }),
+    ).toThrow('needs a url')
+    add_data({
+      id: 'labels',
+      tool: 'add_mesh_layer',
+      args: { url: ['lh.V1.label', 'lh.V2.label'] },
+    })
     expect(() =>
       add_data({ id: 'mni', tool: 'load_volume', args: { url: 'b' } }),
     ).toThrow('already data called "mni"')

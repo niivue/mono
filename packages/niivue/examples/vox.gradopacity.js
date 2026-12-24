@@ -24,10 +24,9 @@
 // quantisation, and 0 is a no-op by construction (pow(m, 0) == 1). Both shaders
 // still branch on > 0 so the untouched default costs nothing.
 //
-// Defaults here mirror the upstream demo (demos/features/gradient.opacity.html):
-// mni152, clip plane [0.35, 290, 0], illumination 0.7, gradient opacity 0.7. Its
-// sliders are 0..1 for gradient opacity and 0..0.95 for silhouette; the setters
-// clamp to [0,1] either way.
+// Upstream demo: demos/features/gradient.opacity.html (mni152, clip plane
+// [0.35, 290, 0]). Defaults here favour contrast: gradient opacity 0.3,
+// silhouette 0.6, illumination 0.3. The setters clamp to [0,1].
 //
 // BACKEND PARITY NOTE. Both backends build the gradient texture with the SAME
 // estimator, so the two produce the same image -- verified bit-for-bit by
@@ -56,88 +55,131 @@
 //
 // The shared constants live in src/view/NVGradient.ts; sobel.wgsl takes them as
 // pipeline-overridable constants and gl/gradient.ts interpolates the same
-// values into its GLSL, so the two encodings cannot drift. Toggle WebGPU (or
+// values into its GLSL, so the two encodings cannot drift. Switch Backend (or
 // ?backend=webgl2) to compare.
+//
+// GRID AND EXPLODE. Grid None is the single-texture path: one volume texture,
+// one gradient texture. A grid forces the volume into bricks, each with its own
+// gradient texture that the ray-march walks as a separate cube: a second,
+// structurally different implementation of the same three features. Explode
+// then pulls the bricks apart (a render-time offset, not a data change), so the
+// interior these features act on is visible without a clip plane's flat
+// artificial face.
+//
+// The halo is the load-bearing detail. A brick boundary is not an edge in the
+// data, but an estimator that sees one brick would clamp at its last voxel and
+// report a large gradient: every cut face would light up and rim. So each
+// brick's gradient is built over a 3-voxel halo of its neighbours and never
+// sees the cut (pass halo: [0, 0, 0] to setVolumeChunkGrid to watch it fail).
+// The chunked path also skips the gradient build while illumination, gradient
+// opacity and silhouette are all 0 and fills it in on the next frame after one
+// moves: drag all three to 0 and back, and the image must return unchanged.
 
 import { cortex, shiny } from '../src/assets/matcaps'
 import NiiVue from '../src/index.ts'
 import { SHOW_RENDER } from '../src/NVConstants.ts'
+import { applyChunkExplode } from './chunkExplodeControls.js'
+import {
+  backendFromUrl,
+  bindCommonControls,
+  bindVolumeSelect,
+  isWebKit,
+} from './displayControls.js'
+import { bindGradOpacityControls } from './gradOpacityControls.js'
 
+const backend = document.getElementById('backend')
 const clipCheck = document.getElementById('clipCheck')
-const colorBtn = document.getElementById('colorBtn')
+const explode = document.getElementById('explode')
+const explodeVal = document.getElementById('explodeVal')
 const gl1 = document.getElementById('gl1')
 const gradSlider = document.getElementById('gradSlider')
+const gridSelect = document.getElementById('gridSelect')
 const matcapSelect = document.getElementById('matcapSelect')
 const opacitySlider = document.getElementById('opacitySlider')
 const silhouetteSlider = document.getElementById('silhouetteSlider')
 const volumeSelect = document.getElementById('volumeSelect')
-const webgpuCheck = document.getElementById('webgpuCheck')
 
-// mni152 and chris_t1 are MR (a skull-stripped brain and a whole head). The
-// cryosection (visiblehuman) and CT (torso) are the interesting silhouette
+// mni152 and the chris_* volumes are MR (chris_t1 a whole head). The
+// cryosection (visiblehuman) and the CTs are the interesting silhouette
 // cases: their air/tissue and tissue/bone steps are much sharper than MR's.
 const VOLUMES = {
   mni152: { url: '/volumes/mni152.nii.gz' },
   chris_t1: { url: '/volumes/chris_t1.nii.gz' },
-  visiblehuman: { url: '/volumes/visiblehuman.nii.gz' },
   torso: { url: '/volumes/torso.nii.gz' },
+  ct_abdo: { url: 'https://data.niivue.com/CT_Abdo.nii.gz' },
+  ct_electrodes: { url: 'https://data.niivue.com/CT_Electrodes.nii.gz' },
+  ct_philips: { url: 'https://data.niivue.com/CT_Philips.nii.gz' },
+  iguana: { url: 'https://data.niivue.com/Iguana.nii.gz' },
+  chris_t2: { url: 'https://data.niivue.com/chris_t2.nii.gz' },
+  chris_mra: { url: 'https://data.niivue.com/chris_MRA.nii.gz' },
+  visiblehuman: { url: 'https://data.niivue.com/visiblehuman.nii.gz' },
 }
 
-// Repo convention: ?backend=webgl2 preselects the fallback so the same page can
-// be verified on either backend from the URL.
-if (new URLSearchParams(location.search).get('backend') === 'webgl2') {
-  webgpuCheck.checked = false
+function applyExplode() {
+  if (explode.disabled) explodeVal.textContent = 'off'
+  else applyChunkExplode(nv1, explode, explodeVal)
+  nv1.drawScene()
 }
+
+// Grid 0 returns a tiled volume to one texture (and clears any explode); an
+// untiled one needs no reload.
+async function applyGrid() {
+  const n = parseInt(gridSelect.value, 10)
+  explode.disabled = n === 0
+  // Before the first load: that load applies the grid.
+  if (!nv1.volumes[0]) return
+  if (n || nv1.volumes[0].chunkPlan)
+    await nv1.setVolumeChunkGrid(0, n ? [n, n, n] : null)
+  applyExplode()
+}
+
+// ?grid=3 opens tiled (the retired vox.gradopacity.explode.html redirects here).
+gridSelect.value = new URLSearchParams(location.search).get('grid') ?? '0'
+if (!gridSelect.value) gridSelect.value = '0' // not an option
+const initialBackend = backendFromUrl()
+backend.value = initialBackend
 
 const nv1 = new NiiVue({
-  backend: webgpuCheck.checked ? 'webgpu' : 'webgl2',
+  backend: initialBackend,
+  isAntiAlias: !isWebKit,
   matcaps: { Cortex: cortex, Shiny: shiny },
   showRender: SHOW_RENDER.ALWAYS,
 })
-nv1.addEventListener('locationChange', (e) => {
-  document.getElementById('location').innerHTML =
-    `&nbsp;&nbsp;${e.detail.string}`
+bindCommonControls(nv1, {
+  backgroundColor: document.getElementById('colorBtn'),
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
 })
 await nv1.attachToCanvas(gl1)
+// The menu shows the backend in use: WebGPU init can fall back to WebGL2.
+backend.value = nv1.backend
 
-opacitySlider.oninput = function () {
-  nv1.volumeGradientOpacity = Number(this.value) / 100
-}
-silhouetteSlider.oninput = function () {
-  nv1.volumeSilhouette = Number(this.value) / 100
-}
-gradSlider.oninput = function () {
-  nv1.volumeIllumination = Number(this.value) / 100
-  matcapSelect.disabled = Number(this.value) < 1
-}
-matcapSelect.onchange = async function () {
-  await nv1.loadMatcap(this.value)
-}
-// A depth of 2 is the "no clip" sentinel (the shaders read clipPlane.a > 1 as
-// off). 0.35/290/0 is upstream's plane: it opens the left hemisphere, which is
-// where the interior suppression is easiest to read.
-clipCheck.onclick = function () {
-  nv1.setClipPlane([this.checked ? 0.35 : 2, 290, 0])
-}
-volumeSelect.onchange = async function () {
-  await nv1.loadVolumes([VOLUMES[this.value]])
-}
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-colorBtn.oninput = function () {
-  const hex = this.value
-  const chan = (i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255
-  nv1.backgroundColor = [chan(0), chan(1), chan(2), 1]
+const applyGradControls = bindGradOpacityControls(nv1, {
+  opacitySlider,
+  silhouetteSlider,
+  gradSlider,
+  matcapSelect,
+  clipCheck,
+})
+explode.oninput = applyExplode
+gridSelect.onchange = applyGrid
+backend.onchange = async function () {
+  await nv1.reinitializeView({ backend: this.value })
+  backend.value = nv1.backend
+  // Grid, explode and gradient settings live in the model: the rebuilt view
+  // re-tiles from its chunkPlan.
+  nv1.drawScene()
 }
 
 nv1.sliceType = 4
-await nv1.loadVolumes([VOLUMES[volumeSelect.value]])
+await bindVolumeSelect(volumeSelect, async (v) => {
+  await nv1.loadVolumes([VOLUMES[v]])
+  // A new volume carries no chunkPlan: re-tile and re-apply the offset. The
+  // volume is loaded by now, so a re-tile failure must not revert the menu.
+  await applyGrid().catch(console.error)
+})
 await nv1.loadMatcap(matcapSelect.value)
-opacitySlider.oninput()
-silhouetteSlider.oninput()
-gradSlider.oninput()
-clipCheck.onclick()
+applyGradControls()
 // Explicit: assigning a property the value it already holds is a no-op, so the
 // first frame can otherwise land before the volume is uploaded.
 nv1.drawScene()

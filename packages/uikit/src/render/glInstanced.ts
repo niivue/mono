@@ -29,7 +29,7 @@ const programs = new WeakMap<
   Map<string, GlInstancedProgram>
 >()
 
-class GlInstancedRenderer<T extends { data: Float32Array }> {
+export class GlInstancedRenderer<T extends { data: Float32Array }> {
   // Reused instance-data scratch, grown as needed, to avoid a per-frame alloc.
   private scratch = new Float32Array(0)
 

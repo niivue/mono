@@ -1,4 +1,5 @@
 import NiiVue from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const autoCalCheck = document.getElementById('autoCalCheck')
 const colorBtn = document.getElementById('colorBtn')
@@ -7,6 +8,7 @@ const dprSelect = document.getElementById('dprSelect')
 const fixedRangeCheck = document.getElementById('fixedRangeCheck')
 const gl1 = document.getElementById('gl1')
 const graphCheck = document.getElementById('graphCheck')
+const graphTile = document.getElementById('graphTile')
 const loadAllBtn = document.getElementById('loadAllBtn')
 const nextFrame = document.getElementById('nextFrame')
 const normalCheck = document.getElementById('normalCheck')
@@ -16,6 +18,9 @@ const webgpuCheck = document.getElementById('webgpuCheck')
 
 graphCheck.onclick = function () {
   nv1.isGraphVisible = this.checked
+}
+graphTile.onchange = function () {
+  nv1.graphPosition = this.checked ? 'multiplanar' : 'right'
 }
 normalCheck.onclick = function () {
   nv1.graphNormalizeValues = this.checked
@@ -30,14 +35,6 @@ autoCalCheck.onchange = function () {
     if (vol) nv1.recalculateCalMinMax(0, vol.frame4D ?? 0)
   }
 }
-colorBtn.addEventListener('input', (event) => {
-  const input = event.target
-  const hex = input.value
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  nv1.backgroundColor = [r, g, b, 1.0]
-})
 colorbarCheck.onclick = function () {
   nv1.isColorbarVisible = this.checked
 }
@@ -45,12 +42,6 @@ dprSelect.onchange = async () => {
   let v = dprSelect.value.trim()
   if (v.toLowerCase() === 'auto') v = '-1'
   nv1.devicePixelRatio = parseFloat(v)
-}
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
 }
 prevFrame.onclick = () => {
   let currentVol = nv1.getFrame4D(nv1.volumes[0].id)
@@ -69,11 +60,9 @@ loadAllBtn.onclick = async () => {
     await nv1.loadDeferred4DVolumes(vol.id)
     loadAllBtn.textContent = `Loaded all ${vol.nFrame4D} frames`
   } else {
-    window.alert(`All ${vol.nFrame4D} frames are loaded.`)
+    document.getElementById('location').textContent =
+      `\u00a0\u00a0All ${vol.nFrame4D} frames are loaded.`
   }
-}
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
 }
 function handleFrameChange(_volume, frame) {
   if (autoCalCheck.checked) {
@@ -83,8 +72,15 @@ function handleFrameChange(_volume, frame) {
 const nv1 = new NiiVue({
   backgroundColor: [0.1, 0.1, 0.1, 1],
   isGraphVisible: true,
+  isFrameHotKeyEnabled: true,
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  sliceType,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
+})
 nv1.addEventListener('frameChange', (e) =>
   handleFrameChange(e.detail.volume, e.detail.frame),
 )

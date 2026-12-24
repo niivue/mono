@@ -16,6 +16,21 @@ async function viewer(affine = IDENTITY): Promise<NiiVue> {
   return nv
 }
 
+/** A File whose reads wait for `gate`; volumes are read by slice. */
+function slowFile(bytes: BlobPart, gate: Promise<void>): File {
+  class SlowBlob extends Blob {
+    override async arrayBuffer() {
+      await gate
+      return super.arrayBuffer()
+    }
+  }
+  return new (class extends File {
+    override slice(start?: number, end?: number) {
+      return new SlowBlob([super.slice(start, end)])
+    }
+  })([bytes], 'slow.nii')
+}
+
 test('equalDimsFlippedAffine_remapsByPosition', async () => {
   const nv = await viewer()
   expect(await nv.loadDrawing(nii(FLIP_X, firstVoxel()))).toBe(true)
@@ -49,18 +64,15 @@ test('noSpatialTransformOtherDims_refused', async () => {
   expect(nv.drawingVolume).toBeNull()
 })
 
-test('closeWhileFileIsRead_pendingLoadInstallsNothing', async () => {
+test.each([
+  'closeDrawing',
+  'destroy',
+] as const)('%sWhileFileIsRead_pendingLoadInstallsNothing', async (end) => {
   const nv = await viewer()
   let release = () => {}
   const gate = new Promise<void>((r) => {
     release = r
   })
-  class SlowFile extends File {
-    override async arrayBuffer() {
-      await gate
-      return super.arrayBuffer()
-    }
-  }
   const bytes = createNiftiArray(
     [3, 2, 2],
     [1, 1, 1],
@@ -68,8 +80,8 @@ test('closeWhileFileIsRead_pendingLoadInstallsNothing', async () => {
     2,
     firstVoxel(),
   )
-  const pending = nv.loadDrawing(new SlowFile([bytes], 'slow.nii'))
-  nv.closeDrawing() // the pane moved on
+  const pending = nv.loadDrawing(slowFile(bytes, gate))
+  nv[end]() // the pane moved on
   release()
   expect(await pending).toBe(false)
   expect(nv.drawingVolume).toBeNull()
@@ -84,12 +96,6 @@ test('cancelDrawingLoadWhileFileIsRead_keepsTheCurrentDrawing', async () => {
   const gate = new Promise<void>((r) => {
     release = r
   })
-  class SlowFile extends File {
-    override async arrayBuffer() {
-      await gate
-      return super.arrayBuffer()
-    }
-  }
   const bytes = createNiftiArray(
     [3, 2, 2],
     [1, 1, 1],
@@ -98,7 +104,7 @@ test('cancelDrawingLoadWhileFileIsRead_keepsTheCurrentDrawing', async () => {
     firstVoxel(),
   )
   const generation = nv.drawingGeneration
-  const pending = nv.loadDrawing(new SlowFile([bytes], 'slow.nii'))
+  const pending = nv.loadDrawing(slowFile(bytes, gate))
   expect(nv.drawingGeneration).toBe(generation + 1)
   nv.cancelDrawingLoad()
   release()
@@ -112,12 +118,6 @@ test('newBackgroundWhileFileIsRead_pendingLoadInstallsNothing', async () => {
   const gate = new Promise<void>((r) => {
     release = r
   })
-  class SlowFile extends File {
-    override async arrayBuffer() {
-      await gate
-      return super.arrayBuffer()
-    }
-  }
   const bytes = createNiftiArray(
     [3, 2, 2],
     [1, 1, 1],
@@ -125,7 +125,7 @@ test('newBackgroundWhileFileIsRead_pendingLoadInstallsNothing', async () => {
     2,
     firstVoxel(),
   )
-  const pending = nv.loadDrawing(new SlowFile([bytes], 'slow.nii'))
+  const pending = nv.loadDrawing(slowFile(bytes, gate))
   await nv.loadVolumes([{ url: nii(IDENTITY, new Uint8Array(12), 'c.nii') }])
   release()
   expect(await pending).toBe(false)

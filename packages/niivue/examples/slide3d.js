@@ -16,7 +16,7 @@ import NiiVue, {
   SLICE_TYPE,
 } from '../src/index.ts'
 import { backendFromUrl, isAntiAlias, watchRetina } from './displayControls.js'
-import { urlParamSelect } from './urlParamSelect.js'
+import { urlParamSelect } from './ui.js'
 
 // Approximate MNI152 world extents (mm) for placing the slide plane.
 const MNI = { xmin: -90, xmax: 90, ymin: -126, ymax: 90, zmin: -72, zmax: 108 }
@@ -219,7 +219,7 @@ async function main() {
     const s = slide.stats
     const lodLabel =
       lodSel.value === 'auto' ? 'LOD auto' : `LOD pinned L${lodSel.value}`
-    hud.textContent = `${slide.manifest.name}\nMNI152 + slide plane · ${label} · ${lodLabel}\ntiles ${s.completed}/${s.requested} · ${(s.wireBytes / 1024).toFixed(0)} KB\ndraw mode ${drawMode ? 'ON' : 'off'} (d toggle · u undo · c clear)`
+    hud.textContent = `${slide.manifest.name} · ${label} · ${lodLabel} · tiles ${s.completed}/${s.requested} · ${(s.wireBytes / 1024).toFixed(0)} KB · draw ${drawMode ? 'on' : 'off'}`
   }
   slide.addEventListener('change', updateHud)
   updateHud()

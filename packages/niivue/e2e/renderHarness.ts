@@ -82,6 +82,8 @@ type Phantoms = {
   oblique: () => File
   /** Same grid: the ellipsoid split into octants labelled 1..8 (uint8). */
   labels: () => File
+  /** Eight-label octants LUT matching `labels()`. */
+  octantsColormap: () => Record<string, unknown>
   /** Same grid: 1 inside a smaller ellipsoid, 0 outside (uint8). */
   mask: () => File
   /** Same grid: float32 rising from 0 at y = 0 to 1 at y = 31. */
@@ -437,6 +439,14 @@ async function renderScene(
       )
     },
     sphereLayer: () => new File([layerGifti], 'sphere.func.gii'),
+    octantsColormap: () => ({
+      R: [0, 230, 0, 0, 230, 230, 0, 255, 128],
+      G: [0, 25, 200, 0, 230, 0, 230, 128, 128],
+      B: [0, 75, 0, 230, 0, 230, 230, 0, 255],
+      A: [0, 255, 255, 255, 255, 255, 255, 255, 255],
+      I: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+      labels: ['', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+    }),
     drawingBitmap: () => new Uint8Array(drawingImg),
     labelHalves: (frames = 1) => {
       const n = 32 * 32 * 4

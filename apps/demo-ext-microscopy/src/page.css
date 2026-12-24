@@ -1,0 +1,173 @@
+@import "@niivue/demo-kit/styles/niivue.css";
+
+/* A fixed height: the view takes what the bars leave. */
+body {
+  height: 100%;
+}
+header :is(label, #time):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+header select {
+  min-width: 0;
+  max-width: 22rem;
+  text-overflow: ellipsis;
+}
+#tool {
+  width: 150px;
+  font-weight: 600;
+}
+#timepoint {
+  width: 9rem;
+}
+#timeText {
+  min-width: 5.5em;
+  font-variant-numeric: tabular-nums;
+}
+#play {
+  width: 4rem;
+}
+#viewMenu {
+  position: relative;
+  margin-left: auto;
+}
+#viewMenu summary,
+#channels summary {
+  cursor: pointer;
+}
+#viewMenu .menu {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  padding: 8px 10px;
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+}
+/* Overlays on the canvas stay dark in either theme. */
+main {
+  min-height: 0;
+  color-scheme: dark;
+}
+main.drop {
+  outline: 3px dashed #74d4cf;
+  outline-offset: -3px;
+}
+/* Over the 3D view, clear of the slices and the scale bar. */
+#channels {
+  position: absolute;
+  bottom: 2.5rem;
+  right: 0.75rem;
+  max-width: calc(100% - 1.5rem);
+  max-height: calc(100% - 3.25rem);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 0.25rem 0.5rem;
+  background: rgba(5, 8, 8, 0.85);
+  color: #e6ecea;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+#channelList label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+#channelList > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+#channelList input[type="number"] {
+  width: 5rem;
+}
+#channels fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+/* The summary names the panel; the legend stays for screen readers. */
+#channels legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#planes:not([hidden]) {
+  display: inline-flex;
+  gap: 12px;
+}
+/* Fixed height and truncated lines, so hover text never resizes the view. */
+footer {
+  flex: none;
+  box-sizing: border-box;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+footer > span:not(#spinner) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#status {
+  flex-shrink: 0.5;
+}
+#status.error {
+  color: light-dark(#b3261e, #ef8d78);
+}
+#credit {
+  margin-left: auto;
+}
+#credit a {
+  color: inherit;
+}
+#spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--nv-border);
+  border-top-color: var(--nv-accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #spinner {
+    animation-duration: 4s;
+  }
+}
+dialog {
+  background: var(--nv-surface);
+  color: inherit;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  width: min(36rem, 90vw);
+}
+dialog input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+}
+dialog p {
+  margin: 0;
+  text-align: end;
+}

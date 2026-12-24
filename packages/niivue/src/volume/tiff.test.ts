@@ -432,6 +432,38 @@ describe('decodeLzw', () => {
       Array.from(data),
     )
   })
+
+  test('handles next-code KwKwK, CLEAR reset, truncation, and undefined codes', () => {
+    const pack9 = (codes: number[]): Uint8Array => {
+      const bits: number[] = []
+      for (const code of codes) {
+        for (let i = 8; i >= 0; i--) bits.push((code >> i) & 1)
+      }
+      while (bits.length % 8 !== 0) bits.push(0)
+      const buf = new Uint8Array(bits.length / 8)
+      bits.forEach((b, i) => {
+        if (b) buf[i >> 3] |= 1 << (7 - (i & 7))
+      })
+      return buf
+    }
+    // CLEAR, 'A', 'A' (adds 258="AA"), 259 (KwKwK -> "AA"), CLEAR, 'B', 258 (KwKwK -> "BB"), EOI
+    const stream = pack9([256, 65, 65, 259, 256, 66, 258, 257])
+    expect(Array.from(decodeLzw(stream, 7))).toEqual([
+      65, 65, 65, 65, 66, 66, 66,
+    ])
+    // Mid-entry truncation inside a nonuniform phrase: 'A', 'B' (258="AB"), 258 ("AB") -> clip to 3 bytes = "ABA"
+    expect(Array.from(decodeLzw(pack9([256, 65, 66, 258, 257]), 3))).toEqual([
+      65, 66, 65,
+    ])
+    // Undefined start code throws
+    expect(() => decodeLzw(pack9([256, 300, 257]), 4)).toThrow(
+      'TIFF: LZW stream starts with an undefined code',
+    )
+    // Mid-stream code > nextCode followed by EOI preserves base expansion
+    expect(Array.from(decodeLzw(pack9([256, 65, 300, 257]), 4))).toEqual([
+      65, 65, 65, 0,
+    ])
+  })
 })
 
 describe('tiffResolutionMm', () => {

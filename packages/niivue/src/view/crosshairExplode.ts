@@ -4,7 +4,7 @@
 import { type mat4, vec3, vec4 } from 'gl-matrix'
 import type NVModel from '@/NVModel'
 import type { NVImage } from '@/NVTypes'
-import { explodeOffsetMMAtFrac } from '@/volume/ChunkExplode'
+import { explodeOffsetMMAtFrac, renderedExplode } from '@/volume/ChunkExplode'
 
 const _crossSrc = vec4.fromValues(0, 0, 0, 1)
 const _crossTex = vec4.create()
@@ -27,17 +27,17 @@ export function crosshairExplodeOffset(
   crosshairMM: ArrayLike<number>,
   mm2tex: mat4 | null,
 ): [number, number, number] {
-  if (volume?.chunkPlan && volume?.chunkExplode && volume?.matRAS && mm2tex) {
+  const explode = volume && renderedExplode(volume)
+  if (volume?.chunkPlan && explode && volume.matRAS && mm2tex) {
     _crossSrc[0] = crosshairMM[0]
     _crossSrc[1] = crosshairMM[1]
     _crossSrc[2] = crosshairMM[2]
     vec4.transformMat4(_crossTex, _crossSrc, mm2tex)
-    return explodeOffsetMMAtFrac(
-      volume.chunkPlan,
-      volume.chunkExplode,
-      volume.matRAS,
-      [_crossTex[0], _crossTex[1], _crossTex[2]],
-    )
+    return explodeOffsetMMAtFrac(volume.chunkPlan, explode, volume.matRAS, [
+      _crossTex[0],
+      _crossTex[1],
+      _crossTex[2],
+    ])
   }
   return [0, 0, 0]
 }
@@ -51,7 +51,7 @@ export function crosshairExplodeOffsetForModel(
   model: NVModel,
 ): [number, number, number] {
   const volume = model.volumes[0]
-  if (!volume?.chunkPlan || !volume?.chunkExplode) return [0, 0, 0]
+  if (!volume?.chunkPlan || !renderedExplode(volume)) return [0, 0, 0]
   return crosshairExplodeOffset(
     volume,
     model.scene2mm(model.scene.crosshairPos),

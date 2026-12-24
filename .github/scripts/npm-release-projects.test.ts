@@ -27,7 +27,13 @@ describe('npm release projects', () => {
     for (const project of ['niivue', 'uikit', ...nvExtensions]) {
       expect(projects.has(project)).toBe(true)
     }
-    for (const project of ['niivue-web-bridge', 'dev-images', 'ipyniivue']) {
+    for (const project of [
+      'niivue-web-bridge',
+      'dev-images',
+      'dev-tooling',
+      'demo-kit',
+      'ipyniivue',
+    ]) {
       expect(projects.has(project)).toBe(false)
     }
     expect(new Set(findPublishablePackageProjects())).toEqual(projects)

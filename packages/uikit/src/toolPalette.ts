@@ -13,19 +13,21 @@ import { capHeight, measureWidth, type RGBA } from './text/layout'
 import type { UIKitTextItem } from './textOverlay'
 
 /**
- * How a tool is drawn: a fine pen, a broad marker, a wand or an eraser standing
- * up from the tray, or a flat key showing a shape.
+ * How a tool is drawn: a fine pen, a broad marker, a wand, a paint bucket or an
+ * eraser standing up from the tray, or a flat key showing a shape.
  */
 export type ToolLook =
   | 'pen'
   | 'marker'
   | 'wand'
+  | 'bucket'
   | 'eraser'
   | 'freehand'
   | 'rectangle'
   | 'ellipse'
   | 'arrow'
   | 'spline'
+  | 'bezier'
   | 'livewire'
   | 'text'
 
@@ -198,6 +200,7 @@ const KEY_LOOKS: ReadonlySet<ToolLook> = new Set([
   'ellipse',
   'arrow',
   'spline',
+  'bezier',
   'livewire',
   'text',
 ])
@@ -245,13 +248,6 @@ export function layoutToolPalette(
       enabled: action.enabled !== false,
       width: actionWidth(action),
     })),
-    spec.tools.map(({ id }, index) => ({
-      kind: 'tool',
-      index,
-      id,
-      enabled: true,
-      width: style.toolSlot,
-    })),
     (spec.colors ?? []).map(({ id }, index) => ({
       kind: 'color',
       index,
@@ -276,24 +272,60 @@ export function layoutToolPalette(
       Math.max(0, row.length - 1) * (2 * style.sectionGap + style.borderWidth)
     )
   }
-  // Whole sections wrap: one that doesn't fit starts the next row. Tools stay
-  // on the first row, since they stand up over the row above: tools that don't
-  // fit beside the actions take the first row alone, the actions below them.
-  const rows: Part[][][] = [[]]
-  for (const section of sections) {
-    if (!section.length) continue
-    const row = rows[rows.length - 1]
-    if (!row.length || rowWidth([...row, section]) <= maxWidth)
-      row.push(section)
-    else if (section[0].kind === 'tool') rows.unshift([section])
+  const tools: Part[] = spec.tools.map(({ id }, index) => ({
+    kind: 'tool',
+    index,
+    id,
+    enabled: true,
+    width: style.toolSlot,
+  }))
+  // A section too wide for one row splits into even rows.
+  const split = (parts: Part[]): Part[][] => {
+    if (rowWidth([parts]) <= maxWidth) return [parts]
+    const slot = Math.max(...parts.map((part) => part.width))
+    const perRow = Math.max(
+      1,
+      Math.floor(
+        (maxWidth - 2 * style.padding + style.gap) / (slot + style.gap),
+      ),
+    )
+    const count = Math.ceil(parts.length / perRow)
+    const chunk = Math.ceil(parts.length / count)
+    return Array.from({ length: count }, (_, r) =>
+      parts.slice(r * chunk, (r + 1) * chunk),
+    )
+  }
+  // Tools too many for one row take their rows on top.
+  const toolChunks = tools.length ? split(tools) : []
+  if (toolChunks.length === 1) sections.splice(1, 0, tools)
+  const sectionChunks = sections.flatMap((section) =>
+    section.length ? split(section) : [],
+  )
+  // Whole sections wrap: one that doesn't fit starts the next row. Tools
+  // stand up over the row above, so they share only an unwrapped first row:
+  // otherwise they take a row of their own on top.
+  const rows: Part[][][] = []
+  for (const section of sectionChunks) {
+    const row = rows.at(-1)
+    const fits = !!row && rowWidth([...row, section]) <= maxWidth
+    if (section[0].kind === 'tool') {
+      if (rows.length === 1 && fits) row?.push(section)
+      else rows.unshift([section])
+    } else if (fits) row?.push(section)
     else rows.push([section])
   }
+  if (toolChunks.length > 1) rows.unshift(...toolChunks.map((c) => [c]))
+  if (!rows.length) rows.push([])
   const width = Math.max(...rows.map(rowWidth))
+  let rowTop = y
 
   const items: ToolPaletteItem[] = []
   const dividers: { x: number; y: number }[] = []
   rows.forEach((row, r) => {
-    const rowY = y + r * style.rowHeight
+    // A tool row below another leaves room for its tools to stand up.
+    if (r > 0 && row[0][0].kind === 'tool') rowTop += reach
+    const rowY = rowTop
+    rowTop += style.rowHeight
     let cursor = x + style.padding
     row.forEach((section, s) => {
       if (s > 0) {
@@ -326,7 +358,7 @@ export function layoutToolPalette(
     x,
     y,
     width,
-    height: rows.length * style.rowHeight,
+    height: rowTop - y,
     items,
     dividers,
   }
@@ -654,6 +686,78 @@ function buildTool(
       const dy = Math.sin(a) * (k % 2 ? r * 0.7 : r)
       lines.push(buildLine(cx - dx, cy - dy, cx + dx, cy + dy, 2 * u, ink))
     }
+  } else if (look === 'bucket') {
+    // A pail under a wire handle, tipped to the right, pouring a stream of ink.
+    const [bx, by] = [cx - 9 * u, top + 36 * u]
+    const [mx, my] = [cx + 3 * u, top + 14 * u]
+    const len = Math.hypot(mx - bx, my - by)
+    const [ax, ay] = [(mx - bx) / len, (my - by) / len]
+    const [px, py] = [-ay, ax]
+    const r = 13 * u
+    const at = (a: number): [number, number] => [
+      mx + r * (Math.cos(a) * px + Math.sin(a) * ax),
+      my + r * (Math.cos(a) * py + Math.sin(a) * ay),
+    ]
+    for (let k = 0; k < 12; k++) {
+      const [a0, a1] = [(k * Math.PI) / 12, ((k + 1) * Math.PI) / 12]
+      lines.push(buildLine(...at(a0), ...at(a1), 2 * u, style.barrelEdge))
+    }
+    // The tapered body: strokes across the axis, widening from base to mouth.
+    const steps = 12
+    for (const [grow, color] of [
+      [style.borderWidth, style.barrelEdge],
+      [0, style.barrel],
+    ] as const) {
+      for (let k = 0; k < steps; k++) {
+        const f = (k + 0.5) / steps
+        const h = (8 + 4 * f) * u + grow
+        const [sx, sy] = [bx + (mx - bx) * f, by + (my - by) * f]
+        lines.push(
+          buildLine(
+            sx - px * h,
+            sy - py * h,
+            sx + px * h,
+            sy + py * h,
+            // The edge stroke grows at both ends so the base gets a full border.
+            len / steps + 0.5 + 2 * grow,
+            color,
+          ),
+        )
+      }
+    }
+    const half = 12 * u
+    const [lx, ly] = [mx + px * half, my + py * half]
+    lines.push(
+      buildLine(
+        mx - px * (half + u),
+        my - py * (half + u),
+        lx + px * u,
+        ly + py * u,
+        4 * u,
+        ink,
+      ),
+    )
+    // The stream arcs out of the lip and falls.
+    const n = 8
+    const drop = foot - ly - 2 * u
+    let [qx, qy] = [lx, ly]
+    for (let k = 1; k <= n; k++) {
+      const f = k / n
+      const [nx, ny] = [lx + 3 * u * Math.sqrt(f), ly + drop * f]
+      lines.push(buildLine(qx, qy, nx, ny, (4 - f) * u, ink))
+      ;[qx, qy] = [nx, ny]
+    }
+    rects.push(
+      buildRect({
+        // Ends short of the slot's right edge, so it never reaches a neighbour.
+        x: qx - 7 * u,
+        y: foot - 4 * u,
+        width: 9 * u,
+        height: 4 * u,
+        radius: 2 * u,
+        fill: ink,
+      }),
+    )
   } else {
     // Eraser: a soft block, rounded at the end that erases.
     barrel(top, style.eraser, 8 * u)
@@ -782,6 +886,21 @@ function shapeGlyph(
     )
     dot(cx - r, cy + r * 0.6)
     dot(cx + r, cy - r * 0.6)
+  } else if (look === 'bezier') {
+    // A curve over its anchor, with the anchor's handle drawn through it.
+    path(
+      sample((s) => [
+        cx - r + 2 * r * s,
+        cy + r * 0.5 - r * Math.sin(s * Math.PI),
+      ]),
+    )
+    path([
+      [cx - r * 0.8, cy - r * 0.5],
+      [cx + r * 0.8, cy - r * 0.5],
+    ])
+    dot(cx - r * 0.8, cy - r * 0.5)
+    dot(cx, cy - r * 0.5)
+    dot(cx + r * 0.8, cy - r * 0.5)
   } else {
     // Livewire: a jagged edge-hugging trace between seed points.
     const points: [number, number][] = [

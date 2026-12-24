@@ -7,12 +7,13 @@ import {
 } from '@/control/cameraEvents'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
-import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
+import { DRAG_MODE, NiiDataType, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControlBase'
 import type { DragReleaseInfo, VectorAnnotation } from '@/NVTypes'
 import { computeTolerance } from '@/view/NVAnnotation'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
+import { tileFootprint } from './tileFootprint'
 
 /**
  * Movement (in CSS pixels) a `crosshairPan` gesture must reach (>=) before it
@@ -198,6 +199,11 @@ function calculateNewRange(
   // contrast reflects the visible volume, not always frame 0.
   const frameOffset = (vol.frame4D ?? 0) * vol.nVox3D
 
+  // An RGB window acts on max(R, G, B); RGBA has its own alpha and no window.
+  const dt = vol.hdr.datatypeCode
+  if (dt === NiiDataType.DT_RGBA32) return null
+  const isRgb = dt === NiiDataType.DT_RGB24
+
   let lo = Number.MAX_VALUE
   let hi = -Number.MAX_VALUE
   for (let z = zMin; z <= zMax; z++) {
@@ -207,7 +213,13 @@ function calculateNewRange(
       for (let x = xMin; x <= xMax; x++) {
         const idx = frameOffset + yzi + start[0] + x * step[0]
         if (idx >= 0 && idx < imgData.length) {
-          const raw = imgData[idx]
+          const raw = isRgb
+            ? Math.max(
+                imgData[idx * 3],
+                imgData[idx * 3 + 1],
+                imgData[idx * 3 + 2],
+              )
+            : imgData[idx]
           if (raw < lo) lo = raw
           if (raw > hi) hi = raw
         }
@@ -215,6 +227,7 @@ function calculateNewRange(
     }
   }
   if (lo >= hi) return null
+  if (isRgb) return { calMin: lo, calMax: hi }
   // A negative slope maps the raw max to the scaled min.
   const a = lo * slope + inter
   const b = hi * slope + inter
@@ -226,7 +239,11 @@ function buildDragReleaseInfo(ctrl: NiiVue): DragReleaseInfo | null {
   const span = dragSpanMM(ctrl)
   const tileHit = ctrl.activeTileHit
   if (!span || !tileHit) return null
-  const [startMM, endMM] = span
+  // On the slice the tile shows, so a shape fill lands on it.
+  const tile = ctrl.view?.screenSlices[tileHit.tileIndex]
+  const [startMM, endMM] = span.map((mm) =>
+    NVSliceLayout.snapToShownSlice(ctrl.model, tile, tileHit.sliceType, mm),
+  )
 
   const vol = ctrl.model.getVolumes()[0]
   let voxStart: [number, number, number] = [0, 0, 0]
@@ -268,11 +285,12 @@ export function updateDragOverlay(ctrl: NiiVue): void {
   const [ex, ey] = ctrl.dragEndXY
   const ui = ctrl.model.ui
 
-  if (
-    mode === DRAG_MODE.contrast ||
-    mode === DRAG_MODE.callbackOnly ||
-    mode === DRAG_MODE.roiSelection
-  ) {
+  if (mode === DRAG_MODE.roiSelection) {
+    const box = zoomBoxPx(ctrl)
+    ctrl.model._dragOverlay = box
+      ? { rect: { ltwh: box, color: ui.selectionBoxColor } }
+      : null
+  } else if (mode === DRAG_MODE.contrast || mode === DRAG_MODE.callbackOnly) {
     const x = Math.min(sx, ex)
     const y = Math.min(sy, ey)
     const w = Math.abs(ex - sx)
@@ -327,8 +345,11 @@ export function updateDragOverlay(ctrl: NiiVue): void {
   }
 }
 
-/** Handle drag release: perform mode-specific action and fire callback. */
-export function handleDragRelease(ctrl: NiiVue): void {
+/**
+ * Handle drag release: perform mode-specific action and fire callback.
+ * `isCancelled` (pointercancel) still reports the drag but skips the zoom box.
+ */
+export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
   const mode = ctrl._activeDragMode
 
   // Crosshair-pan: a release that never crossed the drag threshold is a click
@@ -348,7 +369,7 @@ export function handleDragRelease(ctrl: NiiVue): void {
     )
   ) {
     const mm = screenSlicePickAt(ctrl, ctrl.dragEndXY[0], ctrl.dragEndXY[1])
-    if (mm) ctrl.setCrosshairPos(mm)
+    if (mm) ctrl._setCrosshairPos(mm, NaN, false)
   }
 
   // Angle: drag the first arm to the vertex, then the second arm follows the
@@ -419,14 +440,7 @@ export function handleDragRelease(ctrl: NiiVue): void {
         if (vol) {
           vol.calMin = range.calMin
           vol.calMax = range.calMax
-          ctrl.emit('volumeUpdated', {
-            volumeIndex: 0,
-            volume: vol,
-            changes: { calMin: range.calMin, calMax: range.calMax },
-          })
-          ctrl
-            ._updateGLChanged()
-            .catch((e) => log.error('contrast drag failed', e))
+          emitContrastUpdate(ctrl, vol)
         }
       }
     }
@@ -444,17 +458,131 @@ export function handleDragRelease(ctrl: NiiVue): void {
 
   fireDragRelease(ctrl)
 
-  // ROI selection: keep the overlay visible after release
-  if (mode === DRAG_MODE.roiSelection) {
-    ctrl._activeDragMode = DRAG_MODE.none
-    ctrl.isDragging = false
-    ctrl.activeTileHit = null
-    // Don't clear _dragOverlay — leave selection box visible
-    ctrl.drawScene()
-    return
-  }
+  if (mode === DRAG_MODE.roiSelection && !isCancelled) zoomToBox(ctrl)
 
   clearDragState(ctrl)
+}
+
+/**
+ * The zoom box in canvas px `[left, top, width, height]`, clipped to the tile
+ * the drag started on, or null when that tile is gone.
+ */
+function zoomBoxPx(ctrl: NiiVue): [number, number, number, number] | null {
+  const hit = ctrl.activeTileHit
+  const ltwh = hit && ctrl.view?.screenSlices[hit.tileIndex]?.leftTopWidthHeight
+  if (!ltwh) return null
+  const [l, t, w, h] = ltwh
+  const [sx, sy] = ctrl.dragStartXY
+  const [ex, ey] = ctrl.dragEndXY
+  const clampX = (x: number) => Math.min(l + w, Math.max(l, x))
+  const clampY = (y: number) => Math.min(t + h, Math.max(t, y))
+  const x0 = clampX(Math.min(sx, ex))
+  const y0 = clampY(Math.min(sy, ey))
+  return [x0, y0, clampX(Math.max(sx, ex)) - x0, clampY(Math.max(sy, ey)) - y0]
+}
+
+/**
+ * The 2D zoom at which slice tile `tileIndex` shows one native voxel per
+ * canvas (effective device) pixel on its finer screen axis: where a zoom box
+ * stops. Native is each volume's own grid, which for a streamed volume is its
+ * finest level, whatever coarser floor or bricks are resident. Null for a
+ * render tile, before the tile's first draw, or without a volume.
+ */
+export function nativeZoom2D(ctrl: NiiVue, tileIndex: number): number | null {
+  const footprint = tileFootprint(ctrl, tileIndex)
+  if (!footprint) return null
+  const steps = [footprint.right, footprint.down]
+  let voxels = 0
+  for (const vol of ctrl.model.getVolumes()) {
+    if (!vol.matRAS) continue
+    const origin = NVTransforms.mm2vox(vol, [0, 0, 0], true)
+    for (const step of steps) {
+      const v = NVTransforms.mm2vox(vol, step, true)
+      voxels = Math.max(
+        voxels,
+        Math.hypot(v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]),
+      )
+    }
+  }
+  return voxels > 0 ? ctrl.model.scene.pan2Dxyzmm[3] * voxels : null
+}
+
+/**
+ * Zoom the 2D views to a released `roiSelection` box, as NVSlide's: centre it
+ * in its tile, fit it, never zoom out and stop at {@link nativeZoom2D}.
+ */
+function zoomToBox(ctrl: NiiVue): void {
+  const box = zoomBoxPx(ctrl)
+  const hit = ctrl.activeTileHit
+  const tile = hit && ctrl.view?.screenSlices[hit.tileIndex]
+  if (!box || !tile) return
+  const [bx, by, bw, bh] = box
+  if (Math.min(bw, bh) < crosshairPanThresholdPx(ctrl)) return
+  const centre = screenSlicePickAt(ctrl, bx + bw / 2, by + bh / 2)
+  if (!centre) return
+  const scene = ctrl.model.scene
+  const zoom = scene.pan2Dxyzmm[3]
+  // No volume grid (a mesh-only scene): stop at the wheel's ceiling instead.
+  const cap = nativeZoom2D(ctrl, hit.tileIndex) ?? NVTransforms.ZOOM_2D_MAX
+  // A zoomed tile grows, so the box must fit the tile that zoom lays out. A
+  // tile's size per unit zoom never increases, so the zooms that fit end at
+  // one limit: bisect for it.
+  const fits = (z: number) => {
+    const [, , w, h] = NVSliceLayout.tileAtZoom(tile, z)
+      .leftTopWidthHeight as number[]
+    // A box spanning the tile grows exactly as fast: allow float rounding.
+    return (bw * z) / zoom <= w + 0.01 && (bh * z) / zoom <= h + 0.01
+  }
+  let next = Math.max(zoom, cap)
+  if (!fits(next)) {
+    let lo = zoom
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + next) / 2
+      if (fits(mid)) lo = mid
+      else next = mid
+    }
+    next = lo
+  }
+  const [l, t, w, h] = NVSliceLayout.tileAtZoom(tile, next)
+    .leftTopWidthHeight as number[]
+  const tileCentre = pickOffTile(tile, l + w / 2, t + h / 2)
+  if (!tileCentre) return
+  // From the pan the picks were made under: moving the crosshair can pan
+  // (isPanFollowingCrosshair).
+  const pan = NVTransforms.zoomPan2DAbout(
+    scene.pan2Dxyzmm,
+    next,
+    centre,
+    ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
+  )
+  ctrl.setCrosshairPos(centre)
+  // Then drag the box centre to the tile centre, in mm at the new zoom.
+  const k = zoom / next
+  for (let i = 0; i < 3; i++)
+    scene.pan2Dxyzmm[i] = pan[i] + (tileCentre[i] - centre[i]) * k
+  scene.pan2Dxyzmm[3] = next
+  syncYokedZoom3D(ctrl, next)
+  emitPan2DChange(ctrl)
+}
+
+/**
+ * The world point at canvas (x, y) on `tile`'s rendered plane, unclamped: the
+ * tile a zoom grows into can reach past the current rect.
+ */
+function pickOffTile(
+  tile: NVSliceLayout.SliceTile,
+  x: number,
+  y: number,
+): [number, number, number] | null {
+  const [l, t, w, h] = tile.leftTopWidthHeight as number[]
+  if (!tile.mvpMatrix || !tile.planeNormal || !tile.planePoint) return null
+  return NVTransforms.intersectPlane(
+    (x - l) / w,
+    (y - t) / h,
+    tile.mvpMatrix,
+    tile.planeNormal,
+    tile.planePoint,
+  )
 }
 
 /** Fire the dragRelease event. */
@@ -494,14 +622,10 @@ export function dragForSlicer3D(ctrl: NiiVue): void {
   if (!saved) return
 
   const dy = ctrl.dragEndXY[1] - ctrl.dragStartXY[1]
-  let zoom = saved[3] + dy * 0.01
-  zoom = Math.max(0.1, Math.min(10.0, zoom))
+  const zoom = NVTransforms.clampZoom2D(saved[3] + dy * 0.01, saved[3])
   const zoomChange = ctrl.model.scene.pan2Dxyzmm[3] - zoom
   ctrl.model.scene.pan2Dxyzmm[3] = zoom
-  if (ctrl.model.interaction.isYoked3DTo2DZoom) {
-    ctrl.model.scene.scaleMultiplier = zoom
-    emitScaleMultiplierChange(ctrl)
-  }
+  syncYokedZoom3D(ctrl, zoom)
 
   const mm = ctrl.model.scene2mm(ctrl.model.scene.crosshairPos)
   ctrl.model.scene.pan2Dxyzmm[0] += zoomChange * mm[0]
@@ -537,6 +661,19 @@ export function dragForWindowing(
     vol.calMin = newCenter - newWidth * 0.5
     vol.calMax = newCenter + newWidth * 0.5
   }
+  emitContrastUpdate(ctrl, vol)
+}
+
+function syncYokedZoom3D(ctrl: NiiVue, zoom: number): void {
+  if (!ctrl.model.interaction.isYoked3DTo2DZoom) return
+  ctrl.model.scene.scaleMultiplier = zoom
+  emitScaleMultiplierChange(ctrl)
+}
+
+function emitContrastUpdate(
+  ctrl: NiiVue,
+  vol: NonNullable<ReturnType<NiiVue['model']['getVolumes']>[number]>,
+): void {
   ctrl.emit('volumeUpdated', {
     volumeIndex: 0,
     volume: vol,
@@ -584,14 +721,7 @@ function commitMeasure(
   mm: [number, number, number][],
   sliceType: number,
 ): void {
-  const cfg = ctrl.model.annotation
-  const ann = Annotation.measureAnnotation(
-    mm,
-    sliceType,
-    cfg.style,
-    cfg.activeLabel,
-    cfg.activeGroup,
-  )
+  const ann = measurePreview(ctrl, mm, sliceType)
   if (ann) ctrl._commitAnnotation(ann)
 }
 

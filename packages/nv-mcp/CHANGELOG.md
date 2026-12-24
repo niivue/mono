@@ -1,3 +1,491 @@
+## 1.0.0-rc.336 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.334
+
+## 1.0.0-rc.335 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.333
+
+## 1.0.0-rc.334 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.332
+- Updated uikit to 1.0.0-rc.264
+
+## 1.0.0-rc.333 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.331
+- Updated uikit to 1.0.0-rc.263
+
+## 1.0.0-rc.332 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.330
+
+## 1.0.0-rc.331 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.329
+
+## 1.0.0-rc.330 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.328
+- Updated uikit to 1.0.0-rc.262
+
+## 1.0.0-rc.329 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.327
+
+## 1.0.0-rc.328 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.326
+- Updated uikit to 1.0.0-rc.261
+
+## 1.0.0-rc.327 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+
+## 1.0.0-rc.326 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+
+## 1.0.0-rc.325 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+
+## 1.0.0-rc.324 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+
+## 1.0.0-rc.323 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+
+## 1.0.0-rc.322 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+
+## 1.0.0-rc.321 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+- Updated uikit to 1.0.0-rc.260
+
+## 1.0.0-rc.320 (2026-12-23)
+
+### Features
+
+- **niivue:** show any timepoint of a TIFF series ([28f7423c0](https://github.com/niivue/mono/commit/28f7423c0))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.318
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.319 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.317
+
+## 1.0.0-rc.318 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.317 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.316 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+## 1.0.0-rc.315 (2026-12-22)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+## 1.0.0-rc.314 (2026-12-21)
+
+### Features
+
+- **niivue:** single .label with values loads as a statistical map ([7be7f44aa](https://github.com/niivue/mono/commit/7be7f44aa))
+- **niivue:** FreeSurfer .label mesh layers, bound like mris_label2annot ([#1008](https://github.com/niivue/mono/issues/1008))
+
+### Fixes
+
+- **nv-mcp:** load_volume sends no colormap unless asked ([1ec820eb5](https://github.com/niivue/mono/commit/1ec820eb5))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.313 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+- open ImageJ and Fiji TIFFs, and window RGB transparency ([66df29304](https://github.com/niivue/mono/commit/66df29304))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.312 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** distinct kidney cyst codes; document and expose label codes ([#1012](https://github.com/niivue/mono/issues/1012))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.311 (2026-12-21)
+
+### Fixes
+
+- **niivue,nv-mcp:** rank a slow volume add by when it was asked for ([2d3ce8edc](https://github.com/niivue/mono/commit/2d3ce8edc))
+- **nv-mcp,niivue:** report a volume add a newer load dropped ([1e4f8252e](https://github.com/niivue/mono/commit/1e4f8252e))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- neurolabusc
+
+## 1.0.0-rc.310 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.309
+
+## 1.0.0-rc.309 (2026-12-19)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+## 1.0.0-rc.308 (2026-12-19)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.307
+
+## 1.0.0-rc.307 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.306
+
+## 1.0.0-rc.306 (2026-12-18)
+
+### Fixes
+
+- order overlapping loads and cap streamed reads ([3d3815def](https://github.com/niivue/mono/commit/3d3815def))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.305
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.305 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.304
+- Updated uikit to 1.0.0-rc.259
+
+## 1.0.0-rc.304 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.303
+
+## 1.0.0-rc.303 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.302
+
+## 1.0.0-rc.302 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.301
+
+## 1.0.0-rc.301 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.300
+
+## 1.0.0-rc.300 (2026-12-17)
+
+### Features
+
+- **niivue:** paint bucket, drawRedo, and drawing pick and undo fixes ([#1000](https://github.com/niivue/mono/pull/1000))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.299
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.299 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.298
+
+## 1.0.0-rc.298 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.297
+
+## 1.0.0-rc.297 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.296
+
+## 1.0.0-rc.296 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.295
+- Updated uikit to 1.0.0-rc.258
+
+## 1.0.0-rc.295 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.294
+- Updated uikit to 1.0.0-rc.257
+
+## 1.0.0-rc.294 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+
+## 1.0.0-rc.293 (2026-12-16)
+
+### Performance
+
+- **niivue:** optimize cinematic shaders and add deferred lighting mode ([73075a81a](https://github.com/niivue/mono/commit/73075a81a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.292 (2026-12-16)
+
+### Features
+
+- **niivue:** support OpenNeuro 4D previews ([16e31443a](https://github.com/niivue/mono/commit/16e31443a))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+### Thank You
+
+- Taylor Hanayik @hanayik
+
+## 1.0.0-rc.291 (2026-12-15)
+
+### Features
+
+- **annotation:** bezier pen tool ([135785e36](https://github.com/niivue/mono/commit/135785e36))
+
+### Fixes
+
+- **annotation:** pen audit fixes ([4e8118eda](https://github.com/niivue/mono/commit/4e8118eda))
+- **annotation:** pen review fixes ([d562dea8a](https://github.com/niivue/mono/commit/d562dea8a))
+- **niivue:** judge an erased bezier against its nodes ([7aa265b83](https://github.com/niivue/mono/commit/7aa265b83))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+- Updated uikit to 1.0.0-rc.256
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.290 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+
+## 1.0.0-rc.289 (2026-12-15)
+
+### Features
+
+- **niivue:** opacity correction setting; cinematic render of streamed volumes ([e83327ddc](https://github.com/niivue/mono/commit/e83327ddc))
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.288 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
+## 1.0.0-rc.287 (2026-12-14)
+
+### Features
+
+- ⚠️  **niivue:** images right side up; int8 and large tomograms draw on both backends ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+
+### Breaking Changes
+
+- **niivue:** images right side up; int8 and large tomograms draw on both backends  ([77f6980b1](https://github.com/niivue/mono/commit/77f6980b1))
+  TIFF, PNG, JPEG, BMP and GIF images were drawn upside down
+  and are now upright. Drawings and scenes saved on such images do not line up.
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.286
+- Updated uikit to 1.0.0-rc.255
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.286 (2026-12-14)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.285
+
+## 1.0.0-rc.285 (2026-12-14)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.284
+
+## 1.0.0-rc.284 (2026-12-11)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.283
+
+## 1.0.0-rc.283 (2026-12-10)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.282
+
+## 1.0.0-rc.282 (2026-12-10)
+
+### Features
+
+- **niivue:** renderDragMode sets the render tile's left drag apart from the 2D mode ([d1886357](https://github.com/niivue/mono/commit/d1886357))
+- **niivue:** roiSelection zooms 2D volume slices; render-only plane outlines ([e42ddbf3](https://github.com/niivue/mono/commit/e42ddbf3))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.281
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.281 (2026-12-09)
 
 ### Updated Dependencies

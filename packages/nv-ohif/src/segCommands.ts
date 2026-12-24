@@ -207,7 +207,7 @@ export async function niivueSegmentationDataset(
   )?.SegmentSequence
   try {
     return buildSegDataset(
-      framesFor,
+      flat ?? framesFor,
       segments,
       h,
       toLab,

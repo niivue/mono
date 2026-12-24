@@ -159,7 +159,7 @@ bunx nx lint niivue         # Biome; noUndeclaredVariables is on for examples/**
 `examples/tsconfig.json` checks the JS with `strict` off. `examples/demo-dom.d.ts`
 types DOM lookups as `any` and declares the debug handles pages put on
 `window` (`nv1`, `__bench`, ...), so only NiiVue API misuse is reported.
-`*.min.js` is listed explicitly: TS skips it in wildcards. Limits: misuse
+A `*.min.js` script must be listed explicitly: TS skips it in wildcards. Limits: misuse
 through untyped helper params is not caught; asset URLs built at runtime
 (`${...}`, bare file tables) are skipped; ids are checked only for literal
 `getElementById` calls in a page's own `<script src>`; errors raised only at

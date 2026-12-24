@@ -647,3 +647,63 @@ test('a segment hidden only in a mirror is hidden there only', () => {
   ).toEqual([1, 0])
   for (const v of shapes.keys()) unregisterNiivue(v)
 })
+
+test('oblique half-layer overlap groups and counts identically to exported bitmap', () => {
+  const { servicesManager, extensionManager } = ohifHarness()
+  const f = Math.fround
+  const matRAS = [1, 0, 0, 0, 0, 1, 0, 0, f(0.2), 0, f(0.8), 0, 0, 0, 0, 1]
+  const annotations: VectorAnnotation[] = []
+  const nv = Object.assign(fakePane(), {
+    annotations,
+    volumes: [
+      {
+        dimsRAS: [3, 16, 16, 16],
+        pixDimsRAS: [1, 1, 1, 1],
+        img2RASstep: [1, 16, 256],
+        img2RASstart: [0, 0, 0],
+        matRAS,
+      },
+    ],
+  }) as unknown as NiiVue
+  registerNiivue('obliqueHalf', nv)
+  updateNiivueViewport('obliqueHalf', {
+    displaySets: [{ displaySetInstanceUID: 'obliqueHalf' }] as never,
+  })
+  const id = createContourSegmentation(
+    getNiivueEntry('obliqueHalf') as never,
+    { servicesManager, extensionManager } as never,
+  ) as string
+  const rect = (x0: number, y0: number) => [
+    { x: x0, y: y0 },
+    { x: x0 + 6, y: y0 },
+    { x: x0 + 6, y: y0 + 6 },
+    { x: x0, y: y0 + 6 },
+  ]
+  const zA = f(3 * f(0.2) + 7.5 * f(0.8))
+  const zB = f(4 * f(0.2) + 7.5 * f(0.8))
+  annotations.push(
+    {
+      id: 'a',
+      group: contourGroup(id),
+      label: 1,
+      sliceType: 0,
+      slicePosition: zA,
+      anchorMM: [3, 2, zA],
+      polygons: [{ outer: rect(3, 2), holes: [] }],
+    } as unknown as VectorAnnotation,
+    {
+      id: 'b',
+      group: contourGroup(id),
+      label: 1,
+      sliceType: 0,
+      slicePosition: zB,
+      polygons: [{ outer: rect(4, 2), holes: [] }],
+    } as unknown as VectorAnnotation,
+  )
+  const pane = contourPane(id)
+  const bm = pane?.bitmap(1)
+  const pop = bm ? bm.reduce((n, v) => n + (v === 1 ? 1 : 0), 0) : 0
+  expect(pop).toBe(42)
+  expect(pane?.rows()[0]?.count).toBe(42)
+  unregisterNiivue('obliqueHalf')
+})

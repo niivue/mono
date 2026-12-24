@@ -4,8 +4,8 @@
  *
  * By default the volume is centred on the origin so every channel (and every
  * pyramid level) of a dataset shares one world position regardless of which
- * subset was loaded (Allen atlas, OME-TIFF). OME-Zarr passes its own affine to
- * match its streamed volumes.
+ * subset was loaded (Allen atlas). OME-TIFF and OME-Zarr pass their own affine;
+ * OME-Zarr's matches its streamed volumes.
  */
 
 import type { TypedVoxelArray } from '@/NVTypes'

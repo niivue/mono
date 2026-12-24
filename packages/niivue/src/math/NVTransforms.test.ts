@@ -1151,6 +1151,9 @@ describe('stepZoom2D', () => {
   test('clampsRatherThanRunningPastTheRange', () => {
     expect(stepZoom2D(ZOOM_2D_MAX, 1)).toBe(ZOOM_2D_MAX)
     expect(stepZoom2D(ZOOM_2D_MIN, -1)).toBe(ZOOM_2D_MIN)
+    // A zoom box can pass the max: zooming in holds it, zooming out steps down.
+    expect(stepZoom2D(20, 1)).toBe(20)
+    expect(stepZoom2D(20, -1)).toBe(18)
   })
 
   test('noDirectionIsANoOp', () => {

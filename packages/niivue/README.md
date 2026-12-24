@@ -70,7 +70,7 @@ in production is one well-predicted branch per call site. See
 
 ### Development Workflows
 
-- **`bun run dev`** — Serves the `examples/` pages from source with hot reloading at `localhost:5273`. The pages `import '../src/index.ts'` directly, so dev and the deployed build run the same files. On-demand sample data (DICOM-WSI) is downloaded into `public/` if missing.
+- **`bun run dev`** — Serves the `examples/` pages from source with hot reloading at `localhost:5273`. The pages `import '../src/index.ts'` directly, so dev and the deployed build run the same files.
 - **`bun run demo`** — Builds the examples site to `dist-examples/` and serves it with `vite preview`. Use this to test the actual built output or before deploying to GitHub Pages.
 
 ## Usage
@@ -315,10 +315,10 @@ nv.setSignal(0, { annotations: [/* replace the full set */] })
 
 See `examples/svs.html` (spectroscopy, with NAA/Cr/Cho annotations and a scene
 selector pairing the spectrum with the participant's T2w and an outline-shaded
-"voxel" marker at the sampling location), `examples/physio.html` (physio), and
-`examples/physio.bold.html` (a task-fMRI run with per-trace fMRI/respiratory/
-cardiac toggles, on-graph pan/zoom, and a volume+physio association graph) for
-interactive demos.
+"voxel" marker at the sampling location), and
+`examples/physio.bold.html` (cardiac and respiratory traces alone, or with
+their task-fMRI run: per-trace toggles, on-graph pan/zoom, and a volume+physio
+association graph) for interactive demos.
 
 #### Spatial spectroscopic imaging (MRSI/CSI)
 
@@ -353,6 +353,12 @@ const nv = new NiiVue({
 ### Migration (rc)
 
 `DecodedChunkStats` (`ChunkStreamDetail.decoded`) is now `ByteLruStats`, which adds `evictedBytes`. `ByteLru<K, V>`, the byte-bounded LRU behind the decoded-chunk tier and the slide tile cache, is exported, and replaces nv-ext-tile's `ByteLruCache`.
+
+`DziSource` moved to `@niivue/nv-ext-tile/url`; `buildDziManifest`, `parseDziDescriptor` and `DziDescriptor` are no longer exported.
+
+`readFirstBytes` and `readWindow` are replaced by `ByteStream` (`ByteStream.open(urlOrBlob)`, then `read`, `readInto` and `close`), which detects gzip by its magic bytes.
+
+TIFF, PNG, JPEG, BMP and GIF images open with row 0 at the top (a half turn about x, not a mirror). Drawings and scenes saved on them with an earlier rc no longer line up.
 
 Unused slide and streaming options were removed:
 

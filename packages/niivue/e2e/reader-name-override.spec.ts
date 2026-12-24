@@ -55,6 +55,25 @@ test('a caller-supplied name reaches the reader', async ({ page }) => {
   expect(bits.asVmr).toBe(8)
 })
 
+test('the worker uses the decoded object filename for V16 data', async ({
+  page,
+}) => {
+  const body = Buffer.alloc(4096)
+  for (const offset of [0, 2, 4, 6]) body.writeUInt16LE(4, offset)
+  await page.route('**/objects/v16?*', (route) => route.fulfill({ body }))
+  const bits = await page.evaluate(`(async () => {
+    const { default: NiiVue } = await import('/src/index.ts')
+    const nv = new NiiVue()
+    const url = '/objects/v16?filename=scan%2Ev16&version=1'
+    const read = async (name) => {
+      await nv.loadVolumes([{ url, name }])
+      return nv.volumes[0].hdr.numBitsPerVoxel
+    }
+    return [await read(), await read('display label')]
+  })()`)
+  expect(bits).toEqual([16, 16])
+})
+
 // An ordinary loader failure — a bad file — must NOT be retried on the main
 // thread. The worker reports payload errors through the same rejection channel
 // as infrastructure failure, and loadBridge used to retry all of them, so a

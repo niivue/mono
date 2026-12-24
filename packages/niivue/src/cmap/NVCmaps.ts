@@ -1,6 +1,7 @@
 import { log } from '@/logger'
 import { DRAW_DEFAULTS } from '@/NVConstants'
 import type { ColorMap, LUT } from '@/NVTypes'
+import { type ColorTable, MAX_LABEL_IDS } from './colorTable'
 import { lutModules } from './luts/_registry'
 
 export function makeLut(
@@ -100,15 +101,16 @@ export function makeLabelLut(
   }
   if (cm.labels) {
     const nL = cm.labels.length
-    if (nL === nLabelsDense) {
-      // Copy to decouple the returned LUT from the caller's array; callers
-      // that mutate their input should not mutate the cached LUT.
-      cmap.labels = cm.labels.slice()
-    } else if (nL === nLabels) {
+    // One name per entry goes by ID: entries can come in any order.
+    if (nL === nLabels) {
       cmap.labels = Array(nLabelsDense).fill('?')
       for (let i = 0; i < nLabels; i++) {
         cmap.labels[idxs[i] - mnIdx] = cm.labels[i]
       }
+    } else if (nL === nLabelsDense) {
+      // Copy to decouple the returned LUT from the caller's array; callers
+      // that mutate their input should not mutate the cached LUT.
+      cmap.labels = cm.labels.slice()
     }
   }
   return cmap
@@ -122,6 +124,7 @@ export type LutDef = {
   A: number[]
   I: number[]
   labels?: string[]
+  codes?: string[]
   // Suggested display window, e.g. the Hounsfield range a CT colormap targets.
   min?: number
   max?: number
@@ -155,7 +158,7 @@ function buildLutIndex(): Map<string, LutDef> {
     const mod = modules[path]
     // derive a friendly name from filename: './cividis.json' -> 'Cividis'
     const base = path.replace(/^.*\/([^/]+)\.json$/i, '$1')
-    const name = base.charAt(0).toUpperCase() + base.slice(1)
+    const name = canonicalName(base)
     // Guard: expect R,G,B,A,I arrays of numbers
     if (
       mod &&
@@ -176,15 +179,13 @@ function buildLutIndex(): Map<string, LutDef> {
       if (Array.isArray(mod.labels)) {
         entry.labels = (mod.labels as string[]).slice()
       }
-      // Some LUTs carry min = max = 0, which means "no window".
-      if (
-        typeof mod.min === 'number' &&
-        typeof mod.max === 'number' &&
-        mod.min < mod.max
-      ) {
-        entry.min = mod.min
-        entry.max = mod.max
-      }
+      if (Array.isArray(mod.codes))
+        entry.codes = (mod.codes as string[]).slice()
+      // Bundled label tables may carry cinematic materials, as addColormap keeps them.
+      for (const key of CINEMATIC_KEYS)
+        if (mod[key] !== undefined)
+          Object.assign(entry, { [key]: structuredClone(mod[key]) })
+      applyWindow(entry, mod)
       map.set(name, entry)
     } else {
       // skip malformed JSON but keep dev-visible warning
@@ -212,6 +213,17 @@ type HiddenLabelSource = {
 
 /** Alpha scale of labels outside a non-empty `selectedLabels`. */
 const UNSELECTED_ALPHA = 0.25
+
+/**
+ * Alpha (0..255) of label IDs outside a volume's or layer's table: the
+ * generated palette still colours them ({@link idColor}). 0 for a fixed table.
+ */
+export function offTableAlpha(
+  vol: HiddenLabelSource & { colormap?: string },
+): number {
+  if (!vol.colormapLabel || !isGeneratedLabelColormap(vol.colormap)) return 0
+  return vol.selectedLabels?.length ? Math.round(255 * UNSELECTED_ALPHA) : 255
+}
 
 const _shownLabelLuts = new WeakMap<
   HiddenLabelSource,
@@ -275,7 +287,7 @@ function kindOf(def: LutDef): ColormapKind {
 /** Whether `name` resolves to a label colormap. Unknown names are not. */
 export function isLabelColormap(name?: string): boolean {
   if (!name) return false
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   return !!def && kindOf(def) === 'label'
 }
 
@@ -283,13 +295,31 @@ function canonicalName(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
+/** Copy a valid display window (`min < max`) onto a LUT entry; min === max means no window. */
+function applyWindow(
+  entry: LutDef,
+  src: { min?: unknown; max?: unknown },
+): void {
+  if (
+    typeof src.min === 'number' &&
+    typeof src.max === 'number' &&
+    src.min < src.max
+  ) {
+    entry.min = src.min
+    entry.max = src.max
+  }
+}
+
 /**
  * Colour for a label ID in the generated `Random` palette: a 32-bit integer
  * hash, so the same ID gets the same colour in every volume and session.
- * Channels stay in 64..255 so no label reads as background black.
+ * Channels stay in 64..255 so no label reads as background black. The orient
+ * shaders repeat it.
  */
-function idColor(id: number): [number, number, number] {
-  let h = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b)
+export function idColor(id: number): [number, number, number] {
+  // The shaders hold IDs as floats: UINT32_MAX rounds past 32 bits.
+  const bounded = Math.max(-2147483648, Math.min(id, 4294967040))
+  let h = Math.imul(bounded ^ 0x9e3779b9, 0x85ebca6b)
   h ^= h >>> 13
   h = Math.imul(h, 0xc2b2ae35)
   h ^= h >>> 16
@@ -299,10 +329,6 @@ function idColor(id: number): [number, number, number] {
     64 + (((h >>> 16) & 0xff) % 192),
   ]
 }
-
-// ponytail: caps the generated palette at what one LUT texture holds on the
-// default WebGPU limit (256 wide x 8192 rows); wider ID ranges clamp.
-const MAX_GENERATED_LABELS = 256 * 8192
 
 /** The generated palette over IDs lo..hi; ID 0 is transparent. */
 function randomLabels(lo: number, hi: number): LutDef {
@@ -345,21 +371,21 @@ export function labelLutFor(
 ): LUT | null {
   if (!name) return null
   const canonical = canonicalName(name)
-  const def = buildLutIndex().get(canonical)
+  const def = definition(canonical)
   if (!def || kindOf(def) !== 'label') return null
   if (isGeneratedLabelColormap(canonical)) {
     // A non-finite end (an all-NaN frame, an infinite fill value) is ignored.
     const finite = (v: number) => (Number.isFinite(v) ? v : 0)
     let lo = Math.floor(Math.min(finite(range[0]), 0))
     let hi = Math.ceil(Math.max(finite(range[1]), 255))
-    if (hi - lo + 1 > MAX_GENERATED_LABELS) {
+    if (hi - lo + 1 > MAX_LABEL_IDS) {
       log.warn(
-        `Random: label range ${lo}..${hi} exceeds ${MAX_GENERATED_LABELS} IDs; IDs outside the kept span share its end colours.`,
+        `Random: label range ${lo}..${hi} exceeds ${MAX_LABEL_IDS} IDs; IDs outside the kept span cannot be hidden or selected one by one.`,
       )
       // Drop the far negative IDs first (often a fill value), then the high
       // ones, so 0..255 always keeps its colours.
-      lo = Math.max(lo, hi - MAX_GENERATED_LABELS + 1)
-      if (lo > 0) [lo, hi] = [0, MAX_GENERATED_LABELS - 1]
+      lo = Math.max(lo, hi - MAX_LABEL_IDS + 1)
+      if (lo > 0) [lo, hi] = [0, MAX_LABEL_IDS - 1]
     }
     return makeLabelLut(randomLabels(lo, hi) as unknown as ColorMap)
   }
@@ -390,6 +416,44 @@ export function finiteLabelRange(
   return m < 0 ? [hi * m + b, lo * m + b] : [lo * m + b, hi * m + b]
 }
 
+const _fileLuts = new WeakMap<ColorTable, LUT>()
+
+/** The label LUT of a table a volume file carries; the same object every time. */
+export function fileLabelLut(table: ColorTable): LUT {
+  let lut = _fileLuts.get(table)
+  if (!lut) {
+    const { I, R, G, B, T, labels } = table
+    // samseg writes 255 (invisible) for most structures, so a full transparency
+    // means none was set. Background never covers the volume below.
+    const A = T.map((t, k) => (I[k] === 0 ? 0 : t === 255 ? 255 : 255 - t))
+    lut = makeLabelLut({ I, R, G, B, A, labels })
+    _fileLuts.set(table, lut)
+  }
+  return lut
+}
+
+/** Whether every calibrated value of `img` is one of `ids`. */
+export function hasEveryId(
+  ids: readonly number[],
+  img: ArrayLike<number>,
+  slope: number,
+  inter: number,
+): boolean {
+  const listed = new Uint8Array(Math.max(0, idSpan(ids)[1]) + 1)
+  for (const id of ids) listed[id] = 1
+  const m = slope || 1
+  const b = inter || 0
+  // A fraction, a negative or an ID past the end reads undefined.
+  if (m === 1 && b === 0) {
+    for (let i = 0; i < img.length; i++) if (!listed[img[i]]) return false
+  } else {
+    // Rounded as the legend does: a float32 slope is rarely exact.
+    for (let i = 0; i < img.length; i++)
+      if (!listed[Math.round(img[i] * m + b)]) return false
+  }
+  return true
+}
+
 /**
  * The generated palette's `lut` widened to cover `range` (it never shrinks),
  * or null when it already covers it or `name` is not the generated palette:
@@ -404,7 +468,7 @@ export function grownLabelLut(
   const min = lut.min ?? 0
   const max = lut.max ?? 0
   // A capped palette already spans as many IDs as it can.
-  if (max - min + 1 >= MAX_GENERATED_LABELS) return null
+  if (max - min + 1 >= MAX_LABEL_IDS) return null
   const [lo, hi] = range
   if (!(lo < min || hi > max)) return null
   return labelLutFor(name, [Math.min(lo, min), Math.max(hi, max)])
@@ -433,8 +497,8 @@ export function customColormaps(): Record<string, ColorMap> {
  * LUT fills the full range instead of collapsing to the first N slots).
  *
  * A `labels` array (empty is fine) makes it a label table: `I` then defaults
- * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max) and the
- * cinematic keys (CINEMATIC_KEYS) are kept.
+ * to 0..n-1 and a single entry is allowed. `min`/`max` (min < max), `codes`
+ * and the cinematic keys (CINEMATIC_KEYS) are kept.
  *
  * @returns The canonical name under which the colormap was stored, so
  *   callers can emit events or round-trip the value without re-applying
@@ -453,6 +517,47 @@ export function addColormap(
   buildLutIndex().set(canonical, entry)
   _revisions.set(canonical, (_revisions.get(canonical) ?? 0) + 1)
   return canonical
+}
+
+// Definitions only a loading document sees; no list or saved document has them.
+const _aliases = new Map<string, LutDef>()
+let _aliasCount = 0
+
+function definition(name: string): LutDef | undefined {
+  return _aliases.get(name) ?? buildLutIndex().get(name)
+}
+
+/**
+ * Private names for a loading document's colormaps, so its items can resolve
+ * them before it replaces the scene without other viewers seeing them.
+ */
+export function aliasColormaps(colormaps: Record<string, ColorMap>): {
+  alias: (name: string) => string
+  unalias: (name: string) => string
+  release: () => void
+} {
+  const prefix = `\0${++_aliasCount} `
+  const defs = new Map(
+    Object.entries(colormaps).map(([name, cmap]) => [
+      canonicalName(name),
+      colormapEntry(name, cmap),
+    ]),
+  )
+  const used = new Set<string>()
+  return {
+    alias: (name) => {
+      const def = defs.get(canonicalName(name))
+      if (!def) return name
+      _aliases.set(prefix + name, def)
+      used.add(prefix + name)
+      return prefix + name
+    },
+    unalias: (name) =>
+      name.startsWith(prefix) ? name.slice(prefix.length) : name,
+    release: () => {
+      for (const name of used) _aliases.delete(name)
+    },
+  }
 }
 
 /** `addColormap`'s checks and stored entry, without registering it. */
@@ -504,22 +609,15 @@ export function colormapEntry(
       throw new Error(`addColormap('${name}'): label IDs in I must be integers`)
     const [lo, hi] = idSpan(I)
     // Negated so an all-NaN `I` (lo > hi) is rejected too.
-    if (!(hi - lo + 1 <= MAX_GENERATED_LABELS && hi >= lo))
+    if (!(hi - lo + 1 <= MAX_LABEL_IDS && hi >= lo))
       throw new Error(
-        `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_GENERATED_LABELS}`,
+        `addColormap('${name}'): label IDs ${lo}..${hi} span more than ${MAX_LABEL_IDS}`,
       )
   }
   const entry: LutDef = { R, G, B, A, I }
   if (Array.isArray(cmap.labels)) entry.labels = cmap.labels.slice()
-  // Same rule as bundled LUTs: min = max means "no window".
-  if (
-    typeof cmap.min === 'number' &&
-    typeof cmap.max === 'number' &&
-    cmap.min < cmap.max
-  ) {
-    entry.min = cmap.min
-    entry.max = cmap.max
-  }
+  if (Array.isArray(cmap.codes)) entry.codes = cmap.codes.slice()
+  applyWindow(entry, cmap)
   for (const key of CINEMATIC_KEYS) {
     if (cmap[key] !== undefined) {
       Object.assign(entry, { [key]: structuredClone(cmap[key]) })
@@ -539,19 +637,18 @@ const _revisions = new Map<string, number>()
  */
 export function colormapKey(name?: string): string {
   if (!name) return ''
-  const canonical = name.charAt(0).toUpperCase() + name.slice(1)
-  return `${name}#${_revisions.get(canonical) ?? 0}`
+  return `${name}#${_revisions.get(canonicalName(name)) ?? 0}`
 }
 
 // The default drawing colormap is always usable: shadowed by a table a
 // drawing cannot use, it shows the bundled one (drawingColorMap).
 const DEFAULT_DRAW = canonicalName(DRAW_DEFAULTS.colormap)
 
-/** Whether a drawing can use `name`: the default, or a label colormap with IDs 0..255. */
+/** Whether a drawing can use `name`: the default, or a label colormap with IDs in 0..255 (see drawingDef). */
 export function isDrawingColormap(name: string): boolean {
   const canonical = canonicalName(name)
   const def = buildLutIndex().get(canonical)
-  return canonical === DEFAULT_DRAW || (!!def && isDrawingDef(def))
+  return canonical === DEFAULT_DRAW || (!!def && !!drawingDef(def))
 }
 
 /**
@@ -560,24 +657,44 @@ export function isDrawingColormap(name: string): boolean {
  */
 export function drawingColorMap(name: string): ColorMap {
   const def = buildLutIndex().get(canonicalName(name))
-  return (def && isDrawingDef(def) ? def : _bundledDraw) as unknown as ColorMap
+  return ((def && drawingDef(def)) ?? _bundledDraw) as unknown as ColorMap
 }
 
-function isDrawingDef(def: LutDef): boolean {
-  return kindOf(def) === 'label' && def.I.every((i) => i >= 0 && i <= 255)
+/**
+ * The part of a label table a drawing (an 8-bit bitmap) can show: the table
+ * itself when its IDs are 0..255, else its entries with those IDs, so
+ * FreeSurfer's table (cortical IDs in the 1000s) still draws its subcortical
+ * labels. Null for a continuous table, negative IDs, or no nonzero ID left.
+ */
+const _drawingDefs = new WeakMap<LutDef, LutDef | null>()
+function drawingDef(def: LutDef): LutDef | null {
+  if (kindOf(def) !== 'label' || def.I.some((i) => i < 0)) return null
+  if (def.I.every((i) => i <= 255)) return def
+  let cut = _drawingDefs.get(def)
+  if (cut === undefined) {
+    const keep = def.I.map((i) => i <= 255)
+    const n = def.I.length
+    cut = { ...def }
+    for (const [k, v] of Object.entries(def))
+      if (Array.isArray(v) && v.length === n)
+        (cut as Record<string, unknown>)[k] = v.filter((_, j) => keep[j])
+    if (!cut.I.some((i) => i > 0)) cut = null
+    _drawingDefs.set(def, cut)
+  }
+  return cut
 }
 
 /** Label colormaps a drawing can use: its bitmap holds IDs 0..255. */
 export function drawingColormapNames(): string[] {
   const map = buildLutIndex()
   return Array.from(map.entries())
-    .filter(([name, def]) => name === DEFAULT_DRAW || isDrawingDef(def))
+    .filter(([name, def]) => name === DEFAULT_DRAW || !!drawingDef(def))
     .map(([name]) => name)
     .sort()
 }
 
 export function lookupColorMap(name: string): ColorMap | null {
-  const def = buildLutIndex().get(canonicalName(name))
+  const def = definition(canonicalName(name))
   if (!def) return null
   return def as unknown as ColorMap
 }
@@ -654,13 +771,12 @@ export function lutrgba8(lutName?: string, invert = false): Uint8ClampedArray {
 }
 
 function buildLutRgba8(lutName?: string): Uint8ClampedArray {
-  const map = buildLutIndex()
   if (!lutName) {
     // unknown -> gray fallback
     return makeLut([0, 255], [0, 255], [0, 255], [0, 128], [0, 255])
   }
-  const canonical = lutName.charAt(0).toUpperCase() + lutName.slice(1)
-  const def = map.get(canonical)
+  const canonical = canonicalName(lutName)
+  const def = definition(canonical)
   if (!def) {
     if (canonical !== 'Gray') {
       log.warn(`Unknown colormap "${lutName}", using Gray fallback`)

@@ -26,6 +26,7 @@ import {
   setCanvasViewport,
 } from '@/control/canvasRegistry'
 import { ChunkStreamEmitter } from '@/control/chunkStreamEvents'
+import { nativeZoom2D } from '@/control/dragModes'
 import { applyInstances } from '@/control/instances'
 import {
   clientToBoundsPixel,
@@ -42,11 +43,15 @@ import type {
   ViewLifecycle,
 } from '@/control/viewLifecycle'
 import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
+import { renameColormaps } from '@/documentColormaps'
 import {
+  changePropertyName,
+  type SettingsGroupName,
   type SettingsSnapshot,
   settingsChangeEvents,
   snapshotSettings,
 } from '@/documentEvents'
+import { isTransientStreamedVolume } from '@/documentLinkData'
 import { type DocumentUrlResolver, resolveLinkedEntry } from '@/documentLinks'
 import { defaultMatcap, matcapFromName } from '@/documentMatcap'
 import type { SettingsFillPolicy, SettingsSavePolicy } from '@/documentSettings'
@@ -55,22 +60,28 @@ import {
   bareUrl,
   checkedSource,
   type DocumentSourceResolver,
+  dispose as disposeSource,
   openSlideSource,
+  openStreamedSource,
   restoreStreamedVolume,
   type SourceRestore,
   savedDescriptor,
 } from '@/documentSources'
 import {
-  addUndoBitmap,
-  clearAllUndoBitmaps,
   createDrawingVolume,
   getDrawingBitmap,
   validateDrawingDimensions,
 } from '@/drawing/drawingManager'
 import { drawingSliceToSVG } from '@/drawing/drawingSvg'
-import { clampToDimension, drawShapeFill } from '@/drawing/penTool'
+import { bucketFill, clampToDimension, drawShapeFill } from '@/drawing/penTool'
 import { decodeRLE, encodeRLE } from '@/drawing/rle'
-import { drawUndo, setDrawingBitmap } from '@/drawing/undo'
+import {
+  applyDrawUndo,
+  type DrawUndoDirty,
+  type DrawUndoEntry,
+  emptyDrawUndo,
+  encodeDrawUndo,
+} from '@/drawing/undoBricks'
 import { clampVoxelBox, growVoxelBox, type VoxelBox } from '@/drawing/voxelBox'
 import { NVExtensionContext } from '@/extension/context'
 import { type LogLevel, log } from '@/logger'
@@ -80,6 +91,7 @@ import * as NVMeshLayers from '@/mesh/layers'
 import { invalidMaterialKeys, MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import { clearMeshClusters } from '@/mesh/triangleClusters'
+import { packColor } from '@/mesh/vertexFormat'
 import type { WriteOptions } from '@/mesh/writers'
 import {
   clampCinematicOptions,
@@ -97,6 +109,7 @@ import {
   lodGammaExponent,
   lodOpacityScale,
   MESH_DEFAULTS,
+  NiiIntentCode,
   NUM_CLIP_PLANE,
   normalizeInset,
   normalizeRotation2D,
@@ -137,10 +150,12 @@ import type {
   AnnotationStyle,
   AnnotationTool,
   BackendType,
+  BezierNode,
   CanvasViewport,
   CinematicOptions,
   ColorMap,
   CustomLayoutTile,
+  DrawTool,
   FocusBox,
   ImageFromUrlOptions,
   LodCompensationLevel,
@@ -164,6 +179,8 @@ import type {
   NVTractOptions,
   OrientationTextPosition,
   PlaneOutline,
+  PolygonWithHoles,
+  RenderDragMode,
   Rotation2D,
   RulerLabelStyle,
   RulerUnits,
@@ -180,7 +197,7 @@ import type {
   VolumeUpdate,
   WheelZoomAnchor,
 } from '@/NVTypes'
-import { niftiBufferIsSignal } from '@/signal/detect'
+import { niftiIsSignal } from '@/signal/detect'
 import type { SignalFromUrlOptions } from '@/signal/NVSignal'
 import * as NVSignal from '@/signal/NVSignal'
 import { defaultSignalDisplay } from '@/signal/processing'
@@ -209,7 +226,11 @@ import { SlideVectorLayer } from '@/slide/slideVector'
 import { crosshairExplodeOffset } from '@/view/crosshairExplode'
 import { type MeshRebuild, mergeMeshRebuild } from '@/view/meshGpuSync'
 import { computeTolerance } from '@/view/NVAnnotation'
-import { drawingBitmapToRGBA, drawingLut } from '@/view/NVDrawingTexture'
+import {
+  drawingBitmapToRGBA,
+  drawingBitmapToRGBAInto,
+  drawingLut,
+} from '@/view/NVDrawingTexture'
 import { getFontMetrics } from '@/view/NVFont'
 import {
   type GraphData,
@@ -237,7 +258,11 @@ import {
 } from '@/view/NVSliceLayout'
 import type { UpdateBindGroupsOptions } from '@/view/volumeUpdateScope'
 import type { ExplodedBlockFace } from '@/volume/ChunkExplode'
-import { chunkIndexAtFrac, explodedChunkCornersMM } from '@/volume/ChunkExplode'
+import {
+  chunkIndexAtFrac,
+  explodedChunkCornersMM,
+  renderedExplode,
+} from '@/volume/ChunkExplode'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { chunksOverlappingVoxelBox } from '@/volume/ChunkVisibility'
 import {
@@ -276,6 +301,7 @@ import type {
 } from '@/volume/transforms'
 import * as NVVolumeTransforms from '@/volume/transforms'
 import {
+  affineColumnSpacing,
   calculateWorldExtents,
   calMinMaxFrame,
   frameHistogram,
@@ -287,7 +313,7 @@ import {
   volumeTR,
   warnMixedUnits,
 } from '@/volume/utils'
-import { assignUniqueVolumeIds } from '@/volume/volumeIds'
+import { assignUniqueVolumeIds, uniqueVolumeId } from '@/volume/volumeIds'
 import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
 import { version } from '../package.json'
 
@@ -345,6 +371,9 @@ type ViewBackend = {
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
   updateAffineOverlays?: () => Promise<boolean>
+  /** False: a stack blend the layout needs is being built or queued. */
+  ensureStackBlends?: () => boolean
+  onStackBlendMissing?: (() => void) | null
   setCoarseFloor?: (coarseVol: NVImage | null) => Promise<void>
   swapChunkedVolumePlan?: (
     vol: NVImage,
@@ -364,6 +393,7 @@ type ViewBackend = {
     dims: number[],
     plan?: ChunkPlan,
     dirtyChunks?: readonly number[],
+    dirtyBox?: VoxelBox,
   ) => void
   clearDrawing: () => void
   destroy: () => void
@@ -427,6 +457,8 @@ const DEFAULT_MATCAPS: Record<string, string> = { cortex }
  * it re-streams, so an uncapped retry would loop forever.
  */
 const MAX_CONTEXT_LOSS_RECOVERIES = 2
+// Web custom clipboard format (Chromium); the `web ` prefix is required.
+const CLIPBOARD_SCENE_TYPE = 'web application/x-niivue-document'
 
 type EventHandler = ((e: Event) => void) | ((e: Event) => Promise<void>)
 
@@ -509,7 +541,7 @@ function assertCustomLayout(v: CustomLayoutTile[] | null | undefined): void {
 function assertDrawColormap(v: string): void {
   if (!NVCmaps.isDrawingColormap(v))
     throw new Error(
-      `drawColormap: '${v}' is not a label colormap with IDs 0..255`,
+      `drawColormap: '${v}' is not a label colormap with IDs in 1..255`,
     )
 }
 
@@ -525,6 +557,16 @@ interface NVQueuedFloor {
   /** Its `_floorWrites` number, taken when queued (kept across retries). */
   write: number
 }
+
+type Deferred<T> = { items: T[]; seq: number } | null
+
+/** A document volume loaded but not yet in the scene; null when skipped. */
+type PreparedDocumentVolume = {
+  entry: NVDocument.NVDocumentVolume
+  image?: NVImage
+  /** Its source, when streamed: it then has no `image`. */
+  stream?: ChunkedVolumeSource
+} | null
 
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
@@ -569,6 +611,14 @@ export default class NiiVue extends EventTarget {
   /** View hook: both backends call this once per drawn frame (see
    *  `ChunkStreamEmitter`). Bound so `_wireViewHooks` can re-point it at a
    *  recreated view, like `overlayDraw` and `onContextLost`. */
+  // Under the update lock, so a burst of layout changes coalesces and the last
+  // one is built. The overlay pass alone: volumes[1] is always in it.
+  private _onStackBlendMissing = (): void => {
+    this._updateGL('none', this.model.volumes.slice(1, 2)).catch((e) =>
+      log.error('stack blend failed', e),
+    )
+  }
+
   private _onChunkStream = (
     counts: ChunkStreamCounts,
     settled: boolean,
@@ -639,6 +689,32 @@ export default class NiiVue extends EventTarget {
   /** Set once `destroy()` runs, so an in-flight async op (e.g. a deferred reload)
    *  can detect a torn-down controller and not mutate/upload against it. */
   private _destroyed = false
+  private _sceneSeq = 0 // a paste loads only if no newer scene load started
+  /** Per kind. `volumes` is the newest claimed ticket: a loadImage takes one
+   * at its call and claims it once the file proves a volume, not a signal.
+   * `scene` moves only on a whole-scene replace (document, destroy). */
+  private _loadSeq = { volumes: 0, meshes: 0, scene: 0 }
+  /** @internal Read when an add is asked for, to pass to {@link _addVolume}. */
+  _volumeTickets = 0
+  /** The spectrum a plain NIfTI-MRS load attached (#992) and its volume. */
+  private _autoMrsi: { signal: NVSignalType; volume: NVImage } | null = null
+  /** An automatic spectrum turned the graph on; it goes off with the last signal. */
+  private _autoShowedGraph = false
+  /** The host set isGraphVisible (option or setter): automatic spectra leave it. */
+  private _isGraphVisibleSet = false
+
+  /** `scene`: a document (a pasted scene included) or destroy replaces all. */
+  private _supersedeScene(
+    kind: 'volumes' | 'meshes' | 'scene' | 'none' = 'scene',
+  ): void {
+    this._sceneSeq++
+    if (kind === 'scene') this._loadSeq.scene++
+    if (kind === 'volumes' || kind === 'scene')
+      this._loadSeq.volumes = ++this._volumeTickets
+    if (kind === 'meshes' || kind === 'scene') this._loadSeq.meshes++
+    this._documentLoad?.abort()
+    if (kind === 'scene') this._documentTail?.abort()
+  }
   /** Holds the page workers while attached (see _holdPageWorkers). */
   private _holdsPageWorkers = false
   private _attachesPending = 0
@@ -655,6 +731,8 @@ export default class NiiVue extends EventTarget {
   _baseCoarseFloorSets = 0
   /** A {@link _setBaseCoarseFloor} still reaching the view. */
   private _floorInstall: Promise<void> | null = null
+  /** @internal The floor that install brings. */
+  _installingFloor: NVImage | null = null
   /**
    * Floor writes (explicit installs, queued frame floors), numbered when
    * requested: one a newer request superseded neither reaches the GPU nor is
@@ -720,8 +798,10 @@ export default class NiiVue extends EventTarget {
   get isDestroyed(): boolean {
     return this._destroyed
   }
-  private _deferredVolumes: Array<ImageFromUrlOptions | NVImage> | null = null
-  private _deferredMeshes: MeshFromUrlOptions[] | null = null
+  /** Loads held while the thumbnail shows, with the ticket each was called
+   * under, so a newer request or document still wins after the replay. */
+  private _deferredVolumes: Deferred<ImageFromUrlOptions | NVImage> = null
+  private _deferredMeshes: Deferred<MeshFromUrlOptions> = null
   private _viewLifecycle: ViewLifecycle
   private _distributionBackend: DistributionBackend
   // Drawing transient state (controller-owned, not serialized)
@@ -755,6 +835,9 @@ export default class NiiVue extends EventTarget {
   // The palette (colormapKey) and opacity the drawing texture was last built
   // with: a pen stroke's dirty box may narrow the upload only while unchanged.
   _drawUploadedKey = ''
+  // The drawing as RGBA, kept between flushes so a pen stroke converts only its
+  // dirty box. Reallocated when the drawing's size changes, dropped on close.
+  _drawRgba: Uint8Array | null = null
   _drawingDirty = false
   // Inclusive voxel AABB of pen strokes since the last drawing flush. When set
   // on a chunked background, only the chunks overlapping it are re-uploaded;
@@ -770,9 +853,17 @@ export default class NiiVue extends EventTarget {
   drawPenAutoClose = false
   drawPenFilled = false
   // Undo state (controller-owned — not persisted in documents)
-  drawUndoBitmaps: Uint8Array[] = []
+  drawUndoBitmaps: DrawUndoEntry[] = []
+  // The entry undo/redo stands on, and the newest entry (an edit drops the
+  // entries between them).
   currentDrawUndoBitmap = -1
+  _drawUndoHead = -1
   maxDrawUndoBitmaps = 8
+  private _drawUndoCap = 8
+  // The last entry pushed or restored; the drawing equals it outside
+  // _drawUndoDirty, so the next snapshot or undo touches only those bricks.
+  _drawUndoBase: DrawUndoEntry | null = null
+  _drawUndoDirty: DrawUndoDirty = null
   // Drag mode state (controller-owned, not serialized)
   dragStartXY: [number, number] = [0, 0]
   dragEndXY: [number, number] = [0, 0]
@@ -826,6 +917,10 @@ export default class NiiVue extends EventTarget {
   _annotationPolySliceType = 0
   _annotationPolySlicePosition = 0
   _annotationPolyAnchorMM: [number, number, number] = [0, 0, 0]
+  /** A bezier contour's out handles, one per placed anchor (slice-2D). */
+  _bezierHandles: AnnotationPoint[] = []
+  /** The press that placed the last bezier anchor is pulling its handle. */
+  _isBezierPull = false
   // Live-wire (intelligent scissors) state: the current slice's cost grid, the
   // Dijkstra predecessor field from the last committed seed, and that seed in
   // grid pixels. Rebuilt when a contour starts / each seed is committed.
@@ -862,6 +957,8 @@ export default class NiiVue extends EventTarget {
     toMM?: [number, number, number]
     /** clearAnnotationHistory ran mid-drag: the release records no step. */
     isHistoryCleared?: boolean
+    /** An erased bezier's polygons bent to new nodes (built on the first move). */
+    bend?: (to: readonly BezierNode[]) => PolygonWithHoles[]
   } | null = null
   // Sync/broadcast state
   private _syncTargets: NiiVue[] = []
@@ -869,8 +966,9 @@ export default class NiiVue extends EventTarget {
   private _syncDirty = false
   // What _sync last sent each target: a redraw for another reason (a cine
   // frame, a load) must not push stale values over a peer's newer move. Per
-  // target, so a receipt suppresses only the echo to its sender and a newly
-  // linked target still gets a full first sync.
+  // target, so a receipt suppresses only the echo to those that hold the value
+  // too (its sender and the sender's other targets) and a newly linked target
+  // still gets a full first sync.
   private _syncSent = new WeakMap<NiiVue, Partial<SyncedState>>()
   private _rafId: number | null = null
   // The transition animateTo is running, if any
@@ -884,6 +982,7 @@ export default class NiiVue extends EventTarget {
     distributionBackend: DistributionBackend = 'both',
   ) {
     super()
+    this._isGraphVisibleSet = options.isGraphVisible !== undefined
     // Set log level early, before any other initialization that might log
     log.setLogLevel(options.logLevel ?? 'info')
     this.activeClipPlaneIndex = 0
@@ -1000,8 +1099,12 @@ export default class NiiVue extends EventTarget {
     type: K,
     ...args: NVEventMap[K] extends undefined ? [] : [detail: NVEventMap[K]]
   ): void {
-    if (args.length === 0) this.dispatchEvent(new Event(type))
-    else this.dispatchEvent(new CustomEvent(type, { detail: args[0] }))
+    const event =
+      args.length === 0
+        ? new Event(type)
+        : new CustomEvent(type, { detail: args[0] })
+    if (this._heldEvents) this._heldEvents.push(event)
+    else this.dispatchEvent(event)
   }
 
   /**
@@ -1251,6 +1354,14 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * The 2D zoom (`pan2Dxyzmm[3]`) at which slice tile `tileIndex` shows one
+   * native voxel per device pixel, where a zoom box stops; null if none.
+   */
+  nativeZoom2D(tileIndex: number): number | null {
+    return nativeZoom2D(this, tileIndex)
+  }
+
+  /**
    * Project a world-mm point to canvas pixels on the best-matching 2D slice
    * tile, using the MVP each tile cached on its last draw (so the result
    * reflects the current pan/zoom exactly). Intended for positioning external
@@ -1294,8 +1405,46 @@ export default class NiiVue extends EventTarget {
     return tiles.map(cloneSliceTile)
   }
 
+  private _set<G extends SettingsGroupName, K extends keyof NVModel[G]>(
+    group: G,
+    key: K,
+    value: NVModel[G][K],
+    redraw: 'draw' | 'resize' | 'gl' | 'none' = 'draw',
+  ): void {
+    this.model[group][key] = value
+    const property = changePropertyName(group, key as string)
+    this.emit('change', { property, value })
+    if (redraw === 'draw') this.drawScene()
+    else if (redraw === 'resize') this.resize()
+    else if (redraw === 'gl') {
+      this._updateGLChanged().catch((e) => log.error(`${property} failed`, e))
+    }
+  }
+
+  private _setGraph<K extends keyof NVModel['ui']['graph']>(
+    key: K,
+    value: NVModel['ui']['graph'][K],
+  ): void {
+    this.model.ui.graph[key] = value
+    this.emit('change', { property: changePropertyName('graph', key), value })
+    this.drawScene()
+  }
+
+  private _setClamped<G extends SettingsGroupName, K extends keyof NVModel[G]>(
+    group: G,
+    key: K,
+    value: number,
+    range: readonly [number, number],
+    fallback: number,
+    redraw: 'draw' | 'none' = 'draw',
+  ): number {
+    const val = clampFinite(value, range, fallback)
+    this._set(group, key, val as NVModel[G][K], redraw)
+    return val
+  }
+
   /**
-   * Display gamma for the 3D volume render. Applied to each sample's classified
+   * Display gamma for volumes, in slices and in 3D. Applied to the colormapped
    * RGB, never to its alpha, so brightening the image does not change how much
    * a ray occludes. Values above 1 brighten, below 1 darken; 1 (the default) is
    * a strict no-op. Clamped to GAMMA_RANGE.
@@ -1304,45 +1453,35 @@ export default class NiiVue extends EventTarget {
     return this.model.scene.gamma
   }
   set gamma(v: number) {
-    this.model.scene.gamma = clampFinite(v, GAMMA_RANGE, 1)
-    this.emit('change', { property: 'gamma', value: this.model.scene.gamma })
-    this.drawScene()
+    this._setClamped('scene', 'gamma', v, GAMMA_RANGE, 1)
   }
 
   get backgroundColor(): [number, number, number, number] {
     return this.model.scene.backgroundColor
   }
   set backgroundColor(v: [number, number, number, number]) {
-    this.model.scene.backgroundColor = v
-    this.emit('change', { property: 'backgroundColor', value: v })
-    this.drawScene()
+    this._set('scene', 'backgroundColor', v)
   }
 
   get clipPlaneColor(): number[] {
     return this.model.scene.clipPlaneColor
   }
   set clipPlaneColor(v: number[]) {
-    this.model.scene.clipPlaneColor = v
-    this.emit('change', { property: 'clipPlaneColor', value: v })
-    this.drawScene()
+    this._set('scene', 'clipPlaneColor', v)
   }
 
   get isClipPlaneCutaway(): boolean {
     return this.model.scene.isClipPlaneCutaway
   }
   set isClipPlaneCutaway(v: boolean) {
-    this.model.scene.isClipPlaneCutaway = v
-    this.emit('change', { property: 'isClipPlaneCutaway', value: v })
-    this.drawScene()
+    this._set('scene', 'isClipPlaneCutaway', v)
   }
 
   get clipPlaneOverlay(): boolean {
     return this.model.scene.clipPlaneOverlay
   }
   set clipPlaneOverlay(v: boolean) {
-    this.model.scene.clipPlaneOverlay = v
-    this.emit('change', { property: 'clipPlaneOverlay', value: v })
-    this.drawScene()
+    this._set('scene', 'clipPlaneOverlay', v)
   }
 
   // --- Layout Properties ---
@@ -1361,72 +1500,56 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.mosaicString
   }
   set mosaicString(v: string) {
-    this.model.layout.mosaicString = v
-    this.emit('change', { property: 'mosaicString', value: v })
-    this.drawScene()
+    this._set('layout', 'mosaicString', v)
   }
 
   get showRender(): number {
     return this.model.layout.showRender
   }
   set showRender(v: number) {
-    this.model.layout.showRender = v
-    this.emit('change', { property: 'showRender', value: v })
-    this.drawScene()
+    this._set('layout', 'showRender', v)
   }
 
   get multiplanarType(): number {
     return this.model.layout.multiplanarType
   }
   set multiplanarType(v: number) {
-    this.model.layout.multiplanarType = v
-    this.emit('change', { property: 'multiplanarType', value: v })
-    this.drawScene()
+    this._set('layout', 'multiplanarType', v)
   }
 
   get heroFraction(): number {
     return this.model.layout.heroFraction
   }
   set heroFraction(v: number) {
-    this.model.layout.heroFraction = v
-    this.emit('change', { property: 'heroFraction', value: v })
-    this.drawScene()
+    this._set('layout', 'heroFraction', v)
   }
 
   get heroSliceType(): number {
     return this.model.layout.heroSliceType
   }
   set heroSliceType(v: number) {
-    this.model.layout.heroSliceType = v
-    this.emit('change', { property: 'heroSliceType', value: v })
-    this.drawScene()
+    this._set('layout', 'heroSliceType', v)
   }
 
   get isEqualSize(): boolean {
     return this.model.layout.isEqualSize
   }
   set isEqualSize(v: boolean) {
-    this.model.layout.isEqualSize = v
-    this.emit('change', { property: 'isEqualSize', value: v })
-    this.drawScene()
+    this._set('layout', 'isEqualSize', v)
   }
 
   get isMosaicCentered(): boolean {
     return this.model.layout.isMosaicCentered
   }
   set isMosaicCentered(v: boolean) {
-    this.model.layout.isMosaicCentered = v
-    this.emit('change', { property: 'isMosaicCentered', value: v })
-    this.drawScene()
+    this._set('layout', 'isMosaicCentered', v)
   }
 
   get tileMargin(): number {
     return this.model.layout.margin
   }
   set tileMargin(v: number) {
-    this.model.layout.margin = v
-    this.emit('change', { property: 'tileMargin', value: v })
-    this.drawScene()
+    this._set('layout', 'margin', v)
   }
 
   /**
@@ -1459,9 +1582,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isRadiological
   }
   set isRadiological(v: boolean) {
-    this.model.layout.isRadiological = v
-    this.emit('change', { property: 'isRadiological', value: v })
-    this.drawScene()
+    this._set('layout', 'isRadiological', v)
   }
 
   /**
@@ -1478,10 +1599,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isSagittalNoseLeft
   }
   set isSagittalNoseLeft(v: boolean | null) {
-    const value = v ?? null
-    this.model.layout.isSagittalNoseLeft = value
-    this.emit('change', { property: 'isSagittalNoseLeft', value })
-    this.drawScene()
+    this._set('layout', 'isSagittalNoseLeft', v ?? null)
   }
 
   /**
@@ -1526,10 +1644,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.rotation2D
   }
   set rotation2D(v: number) {
-    const value = normalizeRotation2D(v)
-    this.model.layout.rotation2D = value
-    this.emit('change', { property: 'rotation2D', value })
-    this.drawScene()
+    this._set('layout', 'rotation2D', normalizeRotation2D(v))
   }
 
   /**
@@ -1543,9 +1658,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isFlipped2DHorizontal
   }
   set isFlipped2DHorizontal(v: boolean) {
-    this.model.layout.isFlipped2DHorizontal = v
-    this.emit('change', { property: 'isFlipped2DHorizontal', value: v })
-    this.drawScene()
+    this._set('layout', 'isFlipped2DHorizontal', v)
   }
 
   /**
@@ -1558,9 +1671,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isFlipped2DVertical
   }
   set isFlipped2DVertical(v: boolean) {
-    this.model.layout.isFlipped2DVertical = v
-    this.emit('change', { property: 'isFlipped2DVertical', value: v })
-    this.drawScene()
+    this._set('layout', 'isFlipped2DVertical', v)
   }
 
   /**
@@ -1599,9 +1710,7 @@ export default class NiiVue extends EventTarget {
     return this.model.layout.isSingleViewFillCanvas
   }
   set isSingleViewFillCanvas(v: boolean) {
-    this.model.layout.isSingleViewFillCanvas = v
-    this.emit('change', { property: 'isSingleViewFillCanvas', value: v })
-    this.drawScene()
+    this._set('layout', 'isSingleViewFillCanvas', v)
   }
 
   /**
@@ -1625,9 +1734,7 @@ export default class NiiVue extends EventTarget {
   }
   set customLayout(v: CustomLayoutTile[] | null) {
     assertCustomLayout(v)
-    this.model.layout.customLayout = v
-    this.emit('change', { property: 'customLayout', value: v })
-    this.drawScene()
+    this._set('layout', 'customLayout', v)
   }
 
   /** Clear any custom layout and revert to built-in layout modes. */
@@ -1641,9 +1748,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isColorbarVisible
   }
   set isColorbarVisible(v: boolean) {
-    this.model.ui.isColorbarVisible = v
-    this.emit('change', { property: 'isColorbarVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isColorbarVisible', v)
   }
 
   /**
@@ -1657,9 +1762,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isOrientCubeVisible
   }
   set isOrientCubeVisible(v: boolean) {
-    this.model.ui.isOrientCubeVisible = v
-    this.emit('change', { property: 'isOrientCubeVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isOrientCubeVisible', v)
   }
 
   /**
@@ -1684,18 +1787,14 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.sliceCompassSize
   }
   set sliceCompassSize(v: number) {
-    this.model.ui.sliceCompassSize = v
-    this.emit('change', { property: 'sliceCompassSize', value: v })
-    this.drawScene()
+    this._set('ui', 'sliceCompassSize', v)
   }
 
   get isOrientationTextVisible(): boolean {
     return this.model.ui.isOrientationTextVisible
   }
   set isOrientationTextVisible(v: boolean) {
-    this.model.ui.isOrientationTextVisible = v
-    this.emit('change', { property: 'isOrientationTextVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isOrientationTextVisible', v)
   }
 
   /**
@@ -1714,63 +1813,51 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.orientationTextPosition
   }
   set orientationTextPosition(v: OrientationTextPosition) {
-    this.model.ui.orientationTextPosition = v
-    this.emit('change', { property: 'orientationTextPosition', value: v })
-    this.drawScene()
+    this._set('ui', 'orientationTextPosition', v)
   }
 
   get is3DCrosshairVisible(): boolean {
     return this.model.ui.is3DCrosshairVisible
   }
   set is3DCrosshairVisible(v: boolean) {
-    this.model.ui.is3DCrosshairVisible = v
-    this.emit('change', { property: 'is3DCrosshairVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'is3DCrosshairVisible', v)
   }
 
   get isGraphVisible(): boolean {
     return this.model.ui.isGraphVisible
   }
   set isGraphVisible(v: boolean) {
-    this.model.ui.isGraphVisible = v
-    this.emit('change', { property: 'isGraphVisible', value: v })
-    this.drawScene()
+    this._isGraphVisibleSet = true
+    this._autoShowedGraph = false
+    this._set('ui', 'isGraphVisible', v)
   }
 
   get isRulerVisible(): boolean {
     return this.model.ui.isRulerVisible
   }
   set isRulerVisible(v: boolean) {
-    this.model.ui.isRulerVisible = v
-    this.emit('change', { property: 'isRulerVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isRulerVisible', v)
   }
 
   get isCrossLinesVisible(): boolean {
     return this.model.ui.isCrossLinesVisible
   }
   set isCrossLinesVisible(v: boolean) {
-    this.model.ui.isCrossLinesVisible = v
-    this.emit('change', { property: 'isCrossLinesVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isCrossLinesVisible', v)
   }
 
   get isLegendVisible(): boolean {
     return this.model.ui.isLegendVisible
   }
   set isLegendVisible(v: boolean) {
-    this.model.ui.isLegendVisible = v
-    this.emit('change', { property: 'isLegendVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isLegendVisible', v)
   }
 
   get isMeasureUnitsVisible(): boolean {
     return this.model.ui.isMeasureUnitsVisible
   }
   set isMeasureUnitsVisible(v: boolean) {
-    this.model.ui.isMeasureUnitsVisible = v
-    this.emit('change', { property: 'isMeasureUnitsVisible', value: v })
-    this.drawScene()
+    this._set('ui', 'isMeasureUnitsVisible', v)
   }
 
   /**
@@ -1782,9 +1869,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.isAnnotationDrawn
   }
   set isAnnotationDrawn(v: boolean) {
-    this.model.ui.isAnnotationDrawn = v
-    this.emit('change', { property: 'isAnnotationDrawn', value: v })
-    this.drawScene()
+    this._set('ui', 'isAnnotationDrawn', v)
   }
 
   get isThumbnailVisible(): boolean {
@@ -1805,9 +1890,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.thumbnailUrl
   }
   set thumbnailUrl(v: string) {
-    this.model.ui.thumbnailUrl = v
-    this.emit('change', { property: 'thumbnailUrl', value: v })
-    this.drawScene()
+    this._set('ui', 'thumbnailUrl', v)
   }
 
   /**
@@ -1827,25 +1910,23 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.placeholderText
   }
   set placeholderText(v: string) {
-    this.model.ui.placeholderText = v
-    this.emit('change', { property: 'placeholderText', value: v })
-    this.drawScene()
+    this._set('ui', 'placeholderText', v)
   }
 
   get crosshairColor(): number[] {
     return this.model.ui.crosshairColor
   }
   set crosshairColor(v: number[]) {
-    this.model.ui.crosshairColor = v
-    this.emit('change', { property: 'crosshairColor', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairColor', v)
   }
 
   /**
-   * Rectangles outlined in world mm, e.g. an NVSlide pane's field of view:
-   * a frame in the 3D render; on a 2D slice, the whole rectangle where it lies
-   * in the slice, the crossing segment where the slice cuts it, nothing where
-   * it misses. An outline needs four finite corners; one without is dropped.
+   * Flat convex polygons (often rectangles) outlined in world mm, e.g. an
+   * NVSlide pane's field of view: a frame in the 3D render; on a 2D slice, the
+   * whole polygon where it lies in the slice, the crossing segment where the
+   * slice cuts it, nothing where it misses (`isSliceVisible: false` keeps it to
+   * the 3D render). An outline needs three or more finite corners; one without
+   * is dropped.
    */
   get planeOutlines(): PlaneOutline[] {
     return this.model.planeOutlines
@@ -1853,7 +1934,7 @@ export default class NiiVue extends EventTarget {
   set planeOutlines(v: PlaneOutline[]) {
     this.model.planeOutlines = v.filter(
       (o) =>
-        o.cornersMM.length === 4 &&
+        o.cornersMM.length >= 3 &&
         o.cornersMM.every((c) => c.length === 3 && c.every(Number.isFinite)),
     )
     this.emit('change', {
@@ -1873,82 +1954,64 @@ export default class NiiVue extends EventTarget {
    * Set to `[]` to fall back to the single {@link crosshairColor} for all axes.
    */
   set crosshairColorPerAxis(v: number[][]) {
-    this.model.ui.crosshairColorPerAxis = v
-    this.emit('change', { property: 'crosshairColorPerAxis', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairColorPerAxis', v)
   }
 
   get crosshairGap(): number {
     return this.model.ui.crosshairGap
   }
   set crosshairGap(v: number) {
-    this.model.ui.crosshairGap = v
-    this.emit('change', { property: 'crosshairGap', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairGap', v)
   }
 
   get crosshairWidth(): number {
     return this.model.ui.crosshairWidth
   }
   set crosshairWidth(v: number) {
-    this.model.ui.crosshairWidth = v
-    this.emit('change', { property: 'crosshairWidth', value: v })
-    this.drawScene()
+    this._set('ui', 'crosshairWidth', v)
   }
 
   get fontColor(): number[] {
     return this.model.ui.fontColor
   }
   set fontColor(v: number[]) {
-    this.model.ui.fontColor = v
-    this.emit('change', { property: 'fontColor', value: v })
-    this.drawScene()
+    this._set('ui', 'fontColor', v)
   }
 
   get fontScale(): number {
     return this.model.ui.fontScale
   }
   set fontScale(v: number) {
-    this.model.ui.fontScale = v
-    this.emit('change', { property: 'fontScale', value: v })
     // The views size their font in resize(); a redraw alone keeps the old size (#377).
-    this.resize()
+    this._set('ui', 'fontScale', v, 'resize')
   }
 
   get fontMinSize(): number {
     return this.model.ui.fontMinSize
   }
   set fontMinSize(v: number) {
-    this.model.ui.fontMinSize = v
-    this.emit('change', { property: 'fontMinSize', value: v })
-    this.resize()
+    this._set('ui', 'fontMinSize', v, 'resize')
   }
 
   get selectionBoxColor(): number[] {
     return this.model.ui.selectionBoxColor
   }
   set selectionBoxColor(v: number[]) {
-    this.model.ui.selectionBoxColor = v
-    this.emit('change', { property: 'selectionBoxColor', value: v })
-    this.drawScene()
+    this._set('ui', 'selectionBoxColor', v)
   }
 
   get measureLineColor(): number[] {
     return this.model.ui.measureLineColor
   }
   set measureLineColor(v: number[]) {
-    this.model.ui.measureLineColor = v
-    this.emit('change', { property: 'measureLineColor', value: v })
-    this.drawScene()
+    this._set('ui', 'measureLineColor', v)
   }
 
   get measureTextColor(): number[] {
     return this.model.ui.measureTextColor
   }
   set measureTextColor(v: number[]) {
-    this.model.ui.measureTextColor = v
-    this.emit('change', { property: 'measureTextColor', value: v })
-    this.drawScene()
+    this._set('ui', 'measureTextColor', v)
   }
 
   /**
@@ -2022,40 +2085,28 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerWidth
   }
   set rulerWidth(v: number) {
-    const val = clampRulerSize('rulerWidth', v)
-    this.model.ui.rulerWidth = val
-    this.emit('change', { property: 'rulerWidth', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerWidth', clampRulerSize('rulerWidth', v))
   }
 
   get rulerTickWidth(): number {
     return this.model.ui.rulerTickWidth
   }
   set rulerTickWidth(v: number) {
-    const val = clampRulerSize('rulerTickWidth', v)
-    this.model.ui.rulerTickWidth = val
-    this.emit('change', { property: 'rulerTickWidth', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickWidth', clampRulerSize('rulerTickWidth', v))
   }
 
   get rulerTickLength(): number {
     return this.model.ui.rulerTickLength
   }
   set rulerTickLength(v: number) {
-    const val = clampRulerSize('rulerTickLength', v)
-    this.model.ui.rulerTickLength = val
-    this.emit('change', { property: 'rulerTickLength', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickLength', clampRulerSize('rulerTickLength', v))
   }
 
   get rulerTickGap(): number {
     return this.model.ui.rulerTickGap
   }
   set rulerTickGap(v: number) {
-    const val = clampRulerSize('rulerTickGap', v)
-    this.model.ui.rulerTickGap = val
-    this.emit('change', { property: 'rulerTickGap', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerTickGap', clampRulerSize('rulerTickGap', v))
   }
 
   /**
@@ -2068,9 +2119,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerLabelStyle
   }
   set rulerLabelStyle(v: RulerLabelStyle) {
-    this.model.ui.rulerLabelStyle = v
-    this.emit('change', { property: 'rulerLabelStyle', value: v })
-    this.drawScene()
+    this._set('ui', 'rulerLabelStyle', v)
   }
 
   /** Ruler length-label size in CSS pixels (tick numbers half); 0 follows the UI font. */
@@ -2078,10 +2127,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.rulerFontSize
   }
   set rulerFontSize(v: number) {
-    const val = clampRulerSize('rulerFontSize', v)
-    this.model.ui.rulerFontSize = val
-    this.emit('change', { property: 'rulerFontSize', value: val })
-    this.drawScene()
+    this._set('ui', 'rulerFontSize', clampRulerSize('rulerFontSize', v))
   }
 
   /**
@@ -2097,18 +2143,22 @@ export default class NiiVue extends EventTarget {
       log.warn(`rulerUnits: unknown unit '${v}'`)
       return
     }
-    this.model.ui.rulerUnits = v
-    this.emit('change', { property: 'rulerUnits', value: v })
-    this.drawScene()
+    this._set('ui', 'rulerUnits', v)
+  }
+
+  /** The 4D or signal graph uses the right edge or replaces the multiplanar render tile. */
+  get graphPosition(): 'right' | 'multiplanar' {
+    return this.model.ui.graph.position ?? 'right'
+  }
+  set graphPosition(v: 'right' | 'multiplanar') {
+    this._setGraph('position', v)
   }
 
   get graphNormalizeValues(): boolean {
     return this.model.ui.graph.normalizeValues
   }
   set graphNormalizeValues(v: boolean) {
-    this.model.ui.graph.normalizeValues = v
-    this.emit('change', { property: 'graphNormalizeValues', value: v })
-    this.drawScene()
+    this._setGraph('normalizeValues', v)
   }
 
   /**
@@ -2136,12 +2186,7 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineWidth ?? 1
   }
   set graphLineWidth(v: number) {
-    // Clamp to a finite, sane range so NaN/Infinity/negatives can't reach the
-    // line buffer as an infinite/NaN thickness.
-    const clamped = clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1)
-    this.model.ui.graph.lineWidth = clamped
-    this.emit('change', { property: 'graphLineWidth', value: clamped })
-    this.drawScene()
+    this._setGraph('lineWidth', clampFinite(v, GRAPH_LINE_WIDTH_RANGE, 1))
   }
 
   /**
@@ -2152,19 +2197,14 @@ export default class NiiVue extends EventTarget {
     return this.model.ui.graph.lineAlpha ?? 1
   }
   set graphLineAlpha(v: number) {
-    const clamped = clampFinite(v, [0, 1], 1)
-    this.model.ui.graph.lineAlpha = clamped
-    this.emit('change', { property: 'graphLineAlpha', value: clamped })
-    this.drawScene()
+    this._setGraph('lineAlpha', clampFinite(v, [0, 1], 1))
   }
 
   get graphIsRangeCalMinMax(): boolean {
     return this.model.ui.graph.isRangeCalMinMax
   }
   set graphIsRangeCalMinMax(v: boolean) {
-    this.model.ui.graph.isRangeCalMinMax = v
-    this.emit('change', { property: 'graphIsRangeCalMinMax', value: v })
-    this.drawScene()
+    this._setGraph('isRangeCalMinMax', v)
   }
 
   // --- Volume Properties ---
@@ -2173,18 +2213,14 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.illumination
   }
   set volumeIllumination(v: number) {
-    this.model.volume.illumination = v
-    this.emit('change', { property: 'volumeIllumination', value: v })
-    this.drawScene()
+    this._set('volume', 'illumination', v)
   }
 
   get volumeTransmittanceCutoff(): number {
     return this.model.volume.transmittanceCutoff
   }
   set volumeTransmittanceCutoff(v: number) {
-    this.model.volume.transmittanceCutoff = v
-    this.emit('change', { property: 'volumeTransmittanceCutoff', value: v })
-    this.drawScene()
+    this._set('volume', 'transmittanceCutoff', v)
   }
 
   /**
@@ -2207,10 +2243,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.renderMode
   }
   set volumeRenderMode(v: number) {
-    const mode = normalizeVolumeRenderMode(v)
-    this.model.volume.renderMode = mode
-    this.emit('change', { property: 'volumeRenderMode', value: mode })
-    this.drawScene()
+    this._set('volume', 'renderMode', normalizeVolumeRenderMode(v))
   }
 
   /**
@@ -2226,9 +2259,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.layerGradientMode
   }
   set volumeLayerGradientMode(v: number) {
-    this.model.volume.layerGradientMode = v
-    this.emit('change', { property: 'volumeLayerGradientMode', value: v })
-    this.drawScene()
+    this._set('volume', 'layerGradientMode', v)
   }
 
   /** See VolumeRenderConfig.isOverlayOpacityCorrected. */
@@ -2236,12 +2267,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isOverlayOpacityCorrected
   }
   set volumeIsOverlayOpacityCorrected(v: boolean) {
-    this.model.volume.isOverlayOpacityCorrected = v
-    this.emit('change', {
-      property: 'volumeIsOverlayOpacityCorrected',
-      value: v,
-    })
-    this.drawScene()
+    this._set('volume', 'isOverlayOpacityCorrected', v)
   }
 
   /**
@@ -2254,12 +2280,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.sampleRate
   }
   set volumeSampleRate(v: number) {
-    this.model.volume.sampleRate = clampSampleRate(v)
-    this.emit('change', {
-      property: 'volumeSampleRate',
-      value: this.model.volume.sampleRate,
-    })
-    this.drawScene()
+    this._set('volume', 'sampleRate', clampSampleRate(v))
   }
 
   /**
@@ -2331,20 +2352,14 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.lodBrightnessCompensation
   }
   set volumeLodBrightnessCompensation(v: number) {
-    this.model.volume.lodBrightnessCompensation = clampFinite(
+    const val = this._setClamped(
+      'volume',
+      'lodBrightnessCompensation',
       v,
       LOD_BRIGHTNESS_RANGE,
       VOLUME_DEFAULTS.lodBrightnessCompensation,
     )
-    this._warnIfLodCompensationInert(
-      'volumeLodBrightnessCompensation',
-      this.model.volume.lodBrightnessCompensation,
-    )
-    this.emit('change', {
-      property: 'volumeLodBrightnessCompensation',
-      value: this.model.volume.lodBrightnessCompensation,
-    })
-    this.drawScene()
+    this._warnIfLodCompensationInert('volumeLodBrightnessCompensation', val)
   }
 
   /**
@@ -2372,20 +2387,34 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.lodOpacityCompensation
   }
   set volumeLodOpacityCompensation(v: number) {
-    this.model.volume.lodOpacityCompensation = clampFinite(
+    const val = this._setClamped(
+      'volume',
+      'lodOpacityCompensation',
       v,
       LOD_OPACITY_RANGE,
       VOLUME_DEFAULTS.lodOpacityCompensation,
     )
-    this._warnIfLodCompensationInert(
-      'volumeLodOpacityCompensation',
-      this.model.volume.lodOpacityCompensation,
+    this._warnIfLodCompensationInert('volumeLodOpacityCompensation', val)
+  }
+
+  /**
+   * Scale of the background volume's step-size opacity correction in the 3D
+   * render, [0, 1]; 1 (the default) is the full correction. Lower it when a
+   * high-resolution volume renders dark: rays then pass the dim rim of a surface
+   * instead of saturating in it. COMPOSITE and CINEMATIC only. See
+   * VolumeRenderConfig.opacityCorrection.
+   */
+  get volumeOpacityCorrection(): number {
+    return this.model.volume.opacityCorrection
+  }
+  set volumeOpacityCorrection(v: number) {
+    this._setClamped(
+      'volume',
+      'opacityCorrection',
+      v,
+      [0, 1],
+      VOLUME_DEFAULTS.opacityCorrection,
     )
-    this.emit('change', {
-      property: 'volumeLodOpacityCompensation',
-      value: this.model.volume.lodOpacityCompensation,
-    })
-    this.drawScene()
   }
 
   /**
@@ -2406,16 +2435,13 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.gradientOpacity
   }
   set volumeGradientOpacity(v: number) {
-    this.model.volume.gradientOpacity = clampFinite(
+    this._setClamped(
+      'volume',
+      'gradientOpacity',
       v,
       [0, 1],
       VOLUME_DEFAULTS.gradientOpacity,
     )
-    this.emit('change', {
-      property: 'volumeGradientOpacity',
-      value: this.model.volume.gradientOpacity,
-    })
-    this.drawScene()
   }
 
   /**
@@ -2432,16 +2458,13 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.silhouette
   }
   set volumeSilhouette(v: number) {
-    this.model.volume.silhouette = clampFinite(
+    this._setClamped(
+      'volume',
+      'silhouette',
       v,
       [0, 1],
       VOLUME_DEFAULTS.silhouette,
     )
-    this.emit('change', {
-      property: 'volumeSilhouette',
-      value: this.model.volume.silhouette,
-    })
-    this.drawScene()
   }
 
   /**
@@ -2454,15 +2477,11 @@ export default class NiiVue extends EventTarget {
   }
   set volumeCinematic(v: Partial<CinematicOptions>) {
     // Replace, never mutate: the initial object may be shared with a document.
-    this.model.volume.cinematic = clampCinematicOptions({
-      ...this.model.volume.cinematic,
-      ...v,
-    })
-    this.emit('change', {
-      property: 'volumeCinematic',
-      value: this.model.volume.cinematic,
-    })
-    this.drawScene()
+    this._set(
+      'volume',
+      'cinematic',
+      clampCinematicOptions({ ...this.model.volume.cinematic, ...v }),
+    )
   }
 
   /**
@@ -2483,39 +2502,28 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.outlineWidth
   }
   set volumeOutlineWidth(v: number) {
-    this.model.volume.outlineWidth = v
-    this.emit('change', { property: 'volumeOutlineWidth', value: v })
-    this.drawScene()
+    this._set('volume', 'outlineWidth', v)
   }
 
   get volumeAlphaShader(): number {
     return this.model.volume.alphaShader
   }
   set volumeAlphaShader(v: number) {
-    this.model.volume.alphaShader = v
-    this.emit('change', { property: 'volumeAlphaShader', value: v })
-    this.drawScene()
+    this._set('volume', 'alphaShader', v)
   }
 
   get volumeIsBackgroundMasking(): boolean {
     return this.model.volume.isBackgroundMasking
   }
   set volumeIsBackgroundMasking(v: boolean) {
-    this.model.volume.isBackgroundMasking = v
-    this.emit('change', { property: 'volumeIsBackgroundMasking', value: v })
-    // The mask is applied while the overlays are baked, so rebuild them.
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeIsBackgroundMasking failed', e),
-    )
+    this._set('volume', 'isBackgroundMasking', v, 'gl')
   }
 
   get volumeIsAlphaClipDark(): boolean {
     return this.model.volume.isAlphaClipDark
   }
   set volumeIsAlphaClipDark(v: boolean) {
-    this.model.volume.isAlphaClipDark = v
-    this.emit('change', { property: 'volumeIsAlphaClipDark', value: v })
-    this.drawScene()
+    this._set('volume', 'isAlphaClipDark', v)
   }
 
   /**
@@ -2530,9 +2538,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isColormapAlphaOn2D
   }
   set volumeIsColormapAlphaOn2D(v: boolean) {
-    this.model.volume.isColormapAlphaOn2D = v
-    this.emit('change', { property: 'volumeIsColormapAlphaOn2D', value: v })
-    this.drawScene()
+    this._set('volume', 'isColormapAlphaOn2D', v)
   }
 
   /**
@@ -2576,9 +2582,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isNearestInterpolation
   }
   set volumeIsNearestInterpolation(v: boolean) {
-    this.model.volume.isNearestInterpolation = v
-    this.emit('change', { property: 'volumeIsNearestInterpolation', value: v })
-    this.drawScene()
+    this._set('volume', 'isNearestInterpolation', v)
   }
 
   /**
@@ -2591,21 +2595,17 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.overlayAlphaBlend
   }
   set volumeOverlayAlphaBlend(v: OVERLAY_ALPHA_BLEND) {
-    this.model.volume.overlayAlphaBlend = v
-    this.emit('change', { property: 'volumeOverlayAlphaBlend', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeOverlayAlphaBlend failed', e),
-    )
+    this._set('volume', 'overlayAlphaBlend', v, 'gl')
   }
 
   /**
    * Blend volumes[0] with the overlays as an equal channel instead of drawing
-   * it as an opaque base; the fused channels land on the canvas background.
+   * it as an opaque base; slices draw the fused channels on black.
    * Pair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for
-   * fluorescence-style fusion. Stacked channels keep their colormap's alpha
-   * ramp, where an overlay is otherwise fully opaque above calMin; in 3D each
-   * channel's opacity sets how dense it looks. Ignored with a single volume,
-   * while volumes[0] is chunked, and in multi-instance mode. A hidden or
+   * fluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how
+   * colormap and opacity weigh in. Ignored with a single volume, while
+   * volumes[0] is chunked unless every volume is streamed, and in
+   * multi-instance mode. A hidden or
    * opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
    * atlas path rather than joining as a channel.
    */
@@ -2613,11 +2613,7 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.isChannelStack
   }
   set volumeIsChannelStack(v: boolean) {
-    this.model.volume.isChannelStack = v
-    this.emit('change', { property: 'volumeIsChannelStack', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeIsChannelStack failed', e),
-    )
+    this._set('volume', 'isChannelStack', v, 'gl')
   }
   /**
    * How overlapping overlays combine colour: `OVERLAY_COLOR_BLEND.ADDITIVE`
@@ -2630,41 +2626,28 @@ export default class NiiVue extends EventTarget {
     return this.model.volume.overlayColorBlend
   }
   set volumeOverlayColorBlend(v: OVERLAY_COLOR_BLEND) {
-    this.model.volume.overlayColorBlend = v
-    this.emit('change', { property: 'volumeOverlayColorBlend', value: v })
-    this._updateGLChanged().catch((e) =>
-      log.error('volumeOverlayColorBlend failed', e),
-    )
+    this._set('volume', 'overlayColorBlend', v, 'gl')
   }
 
   get volumeIsV1SliceShader(): boolean {
     return this.model.volume.isV1SliceShader
   }
   set volumeIsV1SliceShader(v: boolean) {
-    this.model.volume.isV1SliceShader = v
-    this.emit('change', { property: 'volumeIsV1SliceShader', value: v })
-    this.drawScene()
+    this._set('volume', 'isV1SliceShader', v)
   }
 
   get volumeMatcap(): string {
     return this.model.volume.matcap
   }
   set volumeMatcap(v: string) {
-    // A matcap name resolves to its URL, as in the constructor and documents.
-    const url = matcapFromName(v, this.opts.matcaps)
-    this.model.volume.matcap = url
-    this.emit('change', { property: 'volumeMatcap', value: url })
-    // The renderer loads the matcap texture in a GPU update, not on draw.
-    this._updateGLChanged().catch((e) => log.error('volumeMatcap failed', e))
+    this._set('volume', 'matcap', matcapFromName(v, this.opts.matcaps), 'gl')
   }
 
   get volumePaqdUniforms(): [number, number, number, number] {
     return this.model.volume.paqdUniforms
   }
   set volumePaqdUniforms(v: [number, number, number, number]) {
-    this.model.volume.paqdUniforms = v
-    this.emit('change', { property: 'volumePaqdUniforms', value: v })
-    this.drawScene()
+    this._set('volume', 'paqdUniforms', v)
   }
 
   // --- Mesh Properties ---
@@ -2673,10 +2656,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.xRay
   }
   set meshXRay(v: number) {
-    const clamped = clampFinite(v, [0, 1], MESH_DEFAULTS.xRay)
-    this.model.mesh.xRay = clamped
-    this.emit('change', { property: 'meshXRay', value: clamped })
-    this.drawScene()
+    this._setClamped('mesh', 'xRay', v, [0, 1], MESH_DEFAULTS.xRay)
   }
 
   /**
@@ -2688,10 +2668,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.thicknessOn2D
   }
   set meshThicknessOn2D(v: number) {
-    const val = normalizeThicknessOn2D(v)
-    this.model.mesh.thicknessOn2D = val
-    this.emit('change', { property: 'meshThicknessOn2D', value: val })
-    this.drawScene()
+    this._set('mesh', 'thicknessOn2D', normalizeThicknessOn2D(v))
   }
 
   /** Line width, in device pixels, of the `crosscut` and `crosscut2` mesh shaders. */
@@ -2699,10 +2676,7 @@ export default class NiiVue extends EventTarget {
     return this.model.mesh.crosscutWidth
   }
   set meshCrosscutWidth(v: number) {
-    const val = clampCrosscutWidth(v)
-    this.model.mesh.crosscutWidth = val
-    this.emit('change', { property: 'meshCrosscutWidth', value: val })
-    this.drawScene()
+    this._set('mesh', 'crosscutWidth', clampCrosscutWidth(v))
   }
 
   // --- Draw Properties ---
@@ -2736,9 +2710,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.penSize
   }
   set drawPenSize(v: number) {
-    const val = clampPenSize(v)
-    this.model.draw.penSize = val
-    this.emit('change', { property: 'drawPenSize', value: val })
+    this._set('draw', 'penSize', clampPenSize(v), 'none')
   }
 
   get drawPenShape(): PEN_SHAPE {
@@ -2750,44 +2722,43 @@ export default class NiiVue extends EventTarget {
    * a 3D ball across slices (`PEN_SHAPE.SPHERE`, round in mm).
    */
   set drawPenShape(v: PEN_SHAPE) {
-    this.model.draw.penShape = v
-    this.emit('change', { property: 'drawPenShape', value: v })
+    this._set('draw', 'penShape', v, 'none')
   }
 
   get drawIsFillOverwriting(): boolean {
     return this.model.draw.isFillOverwriting
   }
   set drawIsFillOverwriting(v: boolean) {
-    this.model.draw.isFillOverwriting = v
-    this.emit('change', { property: 'drawIsFillOverwriting', value: v })
+    this._set('draw', 'isFillOverwriting', v, 'none')
   }
 
-  get drawIsClickToSegment(): boolean {
-    return this.model.draw.isClickToSegment
+  get drawTool(): DrawTool {
+    return this.model.draw.tool
   }
-  set drawIsClickToSegment(v: boolean) {
-    this.model.draw.isClickToSegment = v
-    this.emit('change', { property: 'drawIsClickToSegment', value: v })
+  /** What a draw click does: see {@link DrawTool}. */
+  set drawTool(v: DrawTool) {
+    this._set('draw', 'tool', v, 'none')
   }
 
   get drawClickToSegmentTolerance(): number {
     return this.model.draw.clickToSegmentTolerance
   }
   set drawClickToSegmentTolerance(v: number) {
-    const val = clampFinite(v, [0, 1], DRAW_DEFAULTS.clickToSegmentTolerance)
-    this.model.draw.clickToSegmentTolerance = val
-    this.emit('change', {
-      property: 'drawClickToSegmentTolerance',
-      value: val,
-    })
+    this._setClamped(
+      'draw',
+      'clickToSegmentTolerance',
+      v,
+      [0, 1],
+      DRAW_DEFAULTS.clickToSegmentTolerance,
+      'none',
+    )
   }
 
   get drawClickToSegmentIs2D(): boolean {
     return this.model.draw.clickToSegmentIs2D
   }
   set drawClickToSegmentIs2D(v: boolean) {
-    this.model.draw.clickToSegmentIs2D = v
-    this.emit('change', { property: 'drawClickToSegmentIs2D', value: v })
+    this._set('draw', 'clickToSegmentIs2D', v, 'none')
   }
 
   get drawOpacity(): number {
@@ -2808,9 +2779,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.rimOpacity
   }
   set drawRimOpacity(v: number) {
-    this.model.draw.rimOpacity = v
-    this.emit('change', { property: 'drawRimOpacity', value: v })
-    this.drawScene()
+    this._set('draw', 'rimOpacity', v)
   }
 
   /** Drawing rim width in device pixels (default 1); shown while {@link drawRimOpacity} >= 0. */
@@ -2818,9 +2787,7 @@ export default class NiiVue extends EventTarget {
     return this.model.draw.rimWidth
   }
   set drawRimWidth(v: number) {
-    this.model.draw.rimWidth = v
-    this.emit('change', { property: 'drawRimWidth', value: v })
-    this.drawScene()
+    this._set('draw', 'rimWidth', v)
   }
 
   get drawColormap(): string {
@@ -2878,12 +2845,8 @@ export default class NiiVue extends EventTarget {
     this._drawingGeneration++
     this.model.drawingVolume = vol
     this.model.draw.isEnabled = true
-    const cleared = clearAllUndoBitmaps(
-      this.drawUndoBitmaps,
-      this.maxDrawUndoBitmaps,
-    )
-    this.drawUndoBitmaps = cleared.drawUndoBitmaps
-    this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
+    this._clearDrawUndo()
+    this._drawUndoBase = null
     this._drawLut = null
     this.refreshDrawing()
   }
@@ -2894,24 +2857,21 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.primaryDragMode
   }
   set primaryDragMode(v: number) {
-    this.model.interaction.primaryDragMode = v
-    this.emit('change', { property: 'primaryDragMode', value: v })
+    this._set('interaction', 'primaryDragMode', v, 'none')
   }
 
   get secondaryDragMode(): number {
     return this.model.interaction.secondaryDragMode
   }
   set secondaryDragMode(v: number) {
-    this.model.interaction.secondaryDragMode = v
-    this.emit('change', { property: 'secondaryDragMode', value: v })
+    this._set('interaction', 'secondaryDragMode', v, 'none')
   }
 
   get isSnapToVoxelCenters(): boolean {
     return this.model.interaction.isSnapToVoxelCenters
   }
   set isSnapToVoxelCenters(v: boolean) {
-    this.model.interaction.isSnapToVoxelCenters = v
-    this.emit('change', { property: 'isSnapToVoxelCenters', value: v })
+    this._set('interaction', 'isSnapToVoxelCenters', v, 'none')
   }
 
   /**
@@ -2922,8 +2882,7 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.isYoked3DTo2DZoom
   }
   set isYoked3DTo2DZoom(v: boolean) {
-    this.model.interaction.isYoked3DTo2DZoom = v
-    this.emit('change', { property: 'isYoked3DTo2DZoom', value: v })
+    this._set('interaction', 'isYoked3DTo2DZoom', v, 'none')
   }
 
   /**
@@ -2935,16 +2894,44 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.wheelZoomAnchor
   }
   set wheelZoomAnchor(v: WheelZoomAnchor) {
-    this.model.interaction.wheelZoomAnchor = v
-    this.emit('change', { property: 'wheelZoomAnchor', value: v })
+    this._set('interaction', 'wheelZoomAnchor', v, 'none')
+  }
+
+  /**
+   * Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;
+   * 'rotate', 'pan' or 'zoom' fix it.
+   */
+  get renderDragMode(): RenderDragMode {
+    return this.model.interaction.renderDragMode
+  }
+  set renderDragMode(v: RenderDragMode) {
+    this._set('interaction', 'renderDragMode', v, 'none')
   }
 
   get isViewModeHotKeyEnabled(): boolean {
     return this.model.interaction.isViewModeHotKeyEnabled
   }
   set isViewModeHotKeyEnabled(v: boolean) {
-    this.model.interaction.isViewModeHotKeyEnabled = v
-    this.emit('change', { property: 'isViewModeHotKeyEnabled', value: v })
+    this._set('interaction', 'isViewModeHotKeyEnabled', v, 'none')
+  }
+
+  /** Step 4D frames with the left and right arrows while hovering the viewer. */
+  get isFrameHotKeyEnabled(): boolean {
+    return this.model.interaction.isFrameHotKeyEnabled
+  }
+  set isFrameHotKeyEnabled(v: boolean) {
+    this._set('interaction', 'isFrameHotKeyEnabled', v, 'none')
+  }
+
+  /**
+   * Clip-plane keys (A, C) and crosshair or rotation keys (H/J/K/L, Ctrl+U/D)
+   * while hovering the viewer. Off by default so a host can own those keys.
+   */
+  get isKeyboardShortcutEnabled(): boolean {
+    return this.model.interaction.isKeyboardShortcutEnabled
+  }
+  set isKeyboardShortcutEnabled(v: boolean) {
+    this._set('interaction', 'isKeyboardShortcutEnabled', v, 'none')
   }
 
   /**
@@ -2959,8 +2946,7 @@ export default class NiiVue extends EventTarget {
     return this.model.interaction.isLegendToggleEnabled
   }
   set isLegendToggleEnabled(v: boolean) {
-    this.model.interaction.isLegendToggleEnabled = v
-    this.emit('change', { property: 'isLegendToggleEnabled', value: v })
+    this._set('interaction', 'isLegendToggleEnabled', v, 'none')
   }
 
   get isPanFollowingCrosshair(): boolean {
@@ -2986,8 +2972,7 @@ export default class NiiVue extends EventTarget {
   }
   /** Windowing drag gain; see {@link InteractionConfig.windowingStep}. */
   set windowingStep(v: [number, number]) {
-    this.model.interaction.windowingStep = v
-    this.emit('change', { property: 'windowingStep', value: v })
+    this._set('interaction', 'windowingStep', v, 'none')
   }
 
   get isWindowingUpperBoundOnly(): boolean {
@@ -2995,8 +2980,7 @@ export default class NiiVue extends EventTarget {
   }
   /** See {@link InteractionConfig.isWindowingUpperBoundOnly}. */
   set isWindowingUpperBoundOnly(v: boolean) {
-    this.model.interaction.isWindowingUpperBoundOnly = v
-    this.emit('change', { property: 'isWindowingUpperBoundOnly', value: v })
+    this._set('interaction', 'isWindowingUpperBoundOnly', v, 'none')
   }
 
   // --- Annotation Properties ---
@@ -3024,24 +3008,21 @@ export default class NiiVue extends EventTarget {
     return this.model.annotation.activeLabel
   }
   set annotationActiveLabel(v: number) {
-    this.model.annotation.activeLabel = v
-    this.emit('change', { property: 'annotationActiveLabel', value: v })
+    this._set('annotation', 'activeLabel', v, 'none')
   }
 
   get annotationActiveGroup(): string {
     return this.model.annotation.activeGroup
   }
   set annotationActiveGroup(v: string) {
-    this.model.annotation.activeGroup = v
-    this.emit('change', { property: 'annotationActiveGroup', value: v })
+    this._set('annotation', 'activeGroup', v, 'none')
   }
 
   get annotationBrushRadius(): number {
     return this.model.annotation.brushRadius
   }
   set annotationBrushRadius(v: number) {
-    this.model.annotation.brushRadius = v
-    this.emit('change', { property: 'annotationBrushRadius', value: v })
+    this._set('annotation', 'brushRadius', v, 'none')
   }
 
   get annotationIsClickToPlace(): boolean {
@@ -3091,8 +3072,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.mergedGroups}. */
   set annotationMergedGroups(v: string[] | null) {
-    this.model.annotation.mergedGroups = v
-    this.emit('change', { property: 'annotationMergedGroups', value: v })
+    this._set('annotation', 'mergedGroups', v, 'none')
   }
 
   get annotationIsHandleGrab(): boolean {
@@ -3101,8 +3081,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.isHandleGrab}. */
   set annotationIsHandleGrab(v: boolean) {
-    this.model.annotation.isHandleGrab = v
-    this.emit('change', { property: 'annotationIsHandleGrab', value: v })
+    this._set('annotation', 'isHandleGrab', v, 'none')
   }
 
   get annotationPressMode(): AnnotationPressMode {
@@ -3136,8 +3115,7 @@ export default class NiiVue extends EventTarget {
 
   /** See {@link AnnotationConfig.isAreaGeometric}. Applies to ROIs measured from now on. */
   set annotationAreaIsGeometric(v: boolean) {
-    this.model.annotation.isAreaGeometric = v
-    this.emit('change', { property: 'annotationAreaIsGeometric', value: v })
+    this._set('annotation', 'isAreaGeometric', v, 'none')
   }
 
   get annotationIsErasing(): boolean {
@@ -3158,18 +3136,14 @@ export default class NiiVue extends EventTarget {
     return this.model.annotation.isVisibleIn3D
   }
   set annotationIsVisibleIn3D(v: boolean) {
-    this.model.annotation.isVisibleIn3D = v
-    this.emit('change', { property: 'annotationIsVisibleIn3D', value: v })
-    this.drawScene()
+    this._set('annotation', 'isVisibleIn3D', v)
   }
 
   get annotationStyle(): AnnotationStyle {
     return this.model.annotation.style
   }
   set annotationStyle(v: AnnotationStyle) {
-    this.model.annotation.style = v
-    this.emit('change', { property: 'annotationStyle', value: v })
-    this.drawScene()
+    this._set('annotation', 'style', v)
   }
 
   get annotationTool(): AnnotationTool {
@@ -3226,6 +3200,8 @@ export default class NiiVue extends EventTarget {
     // A resize or move would write into the old annotation: put it back.
     this._revertEditDrag()
     this._annotationPolyPoints = null
+    this._bezierHandles = []
+    this._isBezierPull = false
     this.model._annotationPreview = null
     this._livewireSlice = null
     this._livewireField = null
@@ -3265,6 +3241,7 @@ export default class NiiVue extends EventTarget {
       this._annotationShapeStart !== null ||
       this._annotationBrushPath.length > 0 ||
       this._annotation3DActive ||
+      this._isBezierPull ||
       this._editDrag !== null
     )
   }
@@ -3467,6 +3444,9 @@ export default class NiiVue extends EventTarget {
   }
 
   clearAnnotations(): void {
+    // A half-placed contour or held stroke (an eraser's preview) belongs to
+    // the cleared annotations.
+    this._abandonForNewScene()
     const removed = this.model.annotations.map((a) => a.id)
     this.model.annotations.length = 0
     this._annotationUndoStack.clear()
@@ -3559,28 +3539,23 @@ export default class NiiVue extends EventTarget {
     if (this._editDrag) this._editDrag.isHistoryCleared = true
   }
 
-  annotationUndo(): void {
+  private _stepAnnotationHistory(dir: 'undo' | 'redo'): void {
     this._cancelEditDrag()
-    const restored = this._annotationUndoStack.undo(this.model.annotations)
-    if (restored) {
-      const delta = annotationDelta(this.model.annotations, restored)
-      this.model.annotations = restored
-      this._reselectAfterRestore(restored)
-      this.emit('annotationChanged', { action: 'undo', ...delta })
-      this.drawScene()
-    }
+    const restored = this._annotationUndoStack[dir](this.model.annotations)
+    if (!restored) return
+    const delta = annotationDelta(this.model.annotations, restored)
+    this.model.annotations = restored
+    this._reselectAfterRestore(restored)
+    this.emit('annotationChanged', { action: dir, ...delta })
+    this.drawScene()
+  }
+
+  annotationUndo(): void {
+    this._stepAnnotationHistory('undo')
   }
 
   annotationRedo(): void {
-    this._cancelEditDrag()
-    const restored = this._annotationUndoStack.redo(this.model.annotations)
-    if (restored) {
-      const delta = annotationDelta(this.model.annotations, restored)
-      this.model.annotations = restored
-      this._reselectAfterRestore(restored)
-      this.emit('annotationChanged', { action: 'redo', ...delta })
-      this.drawScene()
-    }
+    this._stepAnnotationHistory('redo')
   }
 
   getAnnotationsJSON(): string {
@@ -3749,6 +3724,14 @@ export default class NiiVue extends EventTarget {
    * not hold it. A failed update is not reported here.
    */
   async whenUpdatesSettle(): Promise<void> {
+    await this._currentUpdatesSettle()
+    // Those updates may have begun before a layout change that needs another
+    // stack blend.
+    if (!this._destroyed && this.view?.ensureStackBlends?.() === false)
+      await this._currentUpdatesSettle()
+  }
+
+  private async _currentUpdatesSettle(): Promise<void> {
     if (!this._updating || this._destroyed) return
     // Queued changes ride the next follow-up: settle with that pass.
     if (this._pendingUpdate)
@@ -3818,11 +3801,13 @@ export default class NiiVue extends EventTarget {
     // A window set on a scene volume (setVolume, contrast drag, UIKit) reaches
     // its streamed handle and coarse floor here, whichever path set it.
     // A floor queued by a frame switch lands in this pass, with its bricks.
-    const floor = this._queuedCoarseFloor
-    this._queuedCoarseFloor = null
+    // So does one a volume queues on becoming the base (_syncDisplay).
+    let floor: NVQueuedFloor | null = null
     try {
       for (const c of this._chunkedVolumes)
         if (c._syncDisplay()) this._floorRebakePending = true
+      floor = this._queuedCoarseFloor
+      this._queuedCoarseFloor = null
       // Re-baking in place is not an install: no set count, no onInstall, and
       // a floor cleared since (null base) stays cleared. While an explicit
       // install is in flight the re-bake stays pending (_setBaseCoarseFloor
@@ -4162,6 +4147,7 @@ export default class NiiVue extends EventTarget {
     return this.opts.isAntiAlias ?? true
   }
 
+  /** Whether dropped files load, and Cmd/Ctrl+C and Cmd/Ctrl+V over the canvas copy and paste. */
   get isDragDropEnabled(): boolean {
     return this.opts.isDragDropEnabled ?? true
   }
@@ -4324,8 +4310,9 @@ export default class NiiVue extends EventTarget {
     const meshes = this._deferredMeshes
     this._deferredVolumes = null
     this._deferredMeshes = null
-    if (vols) await this.loadVolumes(vols)
-    if (meshes) await this.loadMeshes(meshes)
+    // Replayed under their own tickets: no new claim, no document abort.
+    if (vols) await this._replaceVolumes(vols.items, vols.seq)
+    if (meshes) await this._replaceMeshes(meshes.items, meshes.seq)
     if (!vols && !meshes) this.drawScene()
   }
 
@@ -4354,28 +4341,70 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
+  /** Add a volume. A volume load, document or destroy called while this is
+   * still loading drops it. */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
-    const added = await this.model.addVolume(volume)
+    await this._addVolume(volume)
+    return this
+  }
+
+  /** @internal For slow work whose result is then added: call before it, and the
+   * returned check tells whether a newer load has superseded it, as addVolume's. */
+  _claimVolumeAdd(): () => boolean {
+    const ticket = this._volumeTickets
+    return () => this._loadSeq.volumes <= ticket
+  }
+
+  /** @internal addVolume, giving the image added, or null when it was dropped:
+   * by a newer load, or because `isWanted` is false once it is ready. */
+  async _addVolume(
+    volume: ImageFromUrlOptions | NVImage,
+    ticket = this._volumeTickets,
+    isWanted = () => true,
+  ): Promise<NVImage | null> {
+    const prepared = await NVModel.prepareVolume(volume)
+    // Dropped only by a replace called after this add.
+    if (this._loadSeq.volumes > ticket || !isWanted()) return null
+    const added = this.model.addPreparedVolume(prepared)
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
     const pending = group && this._frameRequests.get(group)
     if (pending && !pending.members.includes(added)) pending.members.push(added)
     this.emit('volumeLoaded', { volume: added })
+    this._syncAutoMrsi([added])
     await this._updateGLChanged()
-    return this
+    return added
   }
 
+  /** Replace the volumes. A newer volume load wins even if this one finishes
+   * later; mesh and signal loads are independent. */
   async loadVolumes(
     volumes:
       | ImageFromUrlOptions
       | NVImage
       | Array<ImageFromUrlOptions | NVImage>,
   ): Promise<this> {
-    // A new scene supersedes a document still restoring.
-    this._documentLoad?.abort()
+    // A new scene supersedes a document still restoring or a pending paste.
+    this._supersedeScene('volumes')
+    return this._replaceVolumes(volumes, this._loadSeq.volumes)
+  }
+
+  /** loadVolumes under a volume ticket, which a newer claim supersedes. */
+  private async _replaceVolumes(
+    volumes:
+      | ImageFromUrlOptions
+      | NVImage
+      | Array<ImageFromUrlOptions | NVImage>,
+    seq: number,
+  ): Promise<this> {
+    if (seq < this._loadSeq.volumes) return this
+    this._loadSeq.volumes = seq
+    // A committed document keeps what it applied; its volumes, drawing and
+    // slide plane still to come yield to these.
+    this._documentTail?.abort()
     if (!Array.isArray(volumes)) volumes = [volumes]
     if (this.model.ui.isThumbnailVisible) {
-      this._deferredVolumes = volumes
+      this._deferredVolumes = { items: volumes, seq }
       return this
     }
     // Fetch + parse new volumes in parallel — the old volumes stay rendered
@@ -4383,6 +4412,8 @@ export default class NiiVue extends EventTarget {
     const loaded = await Promise.all(
       volumes.map((v) => NVModel.prepareVolume(v)),
     )
+    // A newer load started meanwhile: it owns the scene, whichever finishes first.
+    if (seq !== this._loadSeq.volumes) return this
     // The new set replaces the old one, so ids only need to be unique within it
     // (the same URL listed twice gets `<id>` and `<id>-2`).
     assignUniqueVolumeIds(loaded)
@@ -4408,6 +4439,7 @@ export default class NiiVue extends EventTarget {
     for (const vol of loaded) {
       this.emit('volumeLoaded', { volume: vol })
     }
+    this._syncAutoMrsi(loaded)
     await this._updateGLChanged()
     // New bind groups are live; the old GPU textures are no longer referenced.
     for (const vol of previous) {
@@ -4417,8 +4449,14 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /** Add a mesh. A mesh load, document or destroy called after this, and
+   * finished first, drops it. */
   async addMesh(mesh: MeshFromUrlOptions | NVMeshType): Promise<this> {
-    const added = await this.model.addMesh(mesh)
+    const seq = this._loadSeq.meshes
+    const added = await this.model.addMesh(
+      mesh,
+      () => seq === this._loadSeq.meshes,
+    )
     // The model logs a mesh it cannot read and adds nothing. Counting meshes
     // instead would misread a removal or another add made during the load.
     if (!added) return this
@@ -4427,18 +4465,32 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /** Replace the meshes. A newer mesh load wins even if this one finishes
+   * later; volume and signal loads are independent. */
   async loadMeshes(
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(meshes)) meshes = [meshes]
+    this._supersedeScene('meshes')
+    return this._replaceMeshes(meshes, this._loadSeq.meshes)
+  }
+
+  /** loadMeshes under a mesh sequence number, which a newer load supersedes. */
+  private async _replaceMeshes(
+    meshes: MeshFromUrlOptions[],
+    seq: number,
+  ): Promise<this> {
+    if (seq !== this._loadSeq.meshes) return this
     if (this.model.ui.isThumbnailVisible) {
-      this._deferredMeshes = meshes
+      this._deferredMeshes = { items: meshes, seq }
       return this
     }
     await this.removeAllMeshes()
     // Load all meshes in parallel, then add in original order
     const loaded = await Promise.all(meshes.map((m) => NVMesh.loadMesh(m)))
     for (const m of loaded) {
+      // Superseded, as in loadVolumes; also by a meshLoaded listener.
+      if (seq !== this._loadSeq.meshes) return this
       const added = await this.model.addMesh(m)
       if (added) this.emit('meshLoaded', { mesh: added })
     }
@@ -4452,7 +4504,9 @@ export default class NiiVue extends EventTarget {
 
   /** Add a pre-built signal or load one from a URL/File. */
   async addSignal(signal: SignalFromUrlOptions | NVSignalType): Promise<this> {
+    const scene = this._loadSeq.scene
     const sig = 'raw' in signal ? signal : await NVSignal.loadSignal(signal)
+    if (scene !== this._loadSeq.scene) return this // a document replaced it
     this.model.addSignal(sig)
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
@@ -4464,7 +4518,9 @@ export default class NiiVue extends EventTarget {
     signals: SignalFromUrlOptions | SignalFromUrlOptions[],
   ): Promise<this> {
     if (!Array.isArray(signals)) signals = [signals]
+    const scene = this._loadSeq.scene
     const loaded = await Promise.all(signals.map((s) => NVSignal.loadSignal(s)))
+    if (scene !== this._loadSeq.scene) return this // a document replaced it
     for (const sig of loaded) {
       this.model.addSignal(sig)
       this.emit('signalLoaded', { signal: sig })
@@ -4491,13 +4547,45 @@ export default class NiiVue extends EventTarget {
       annotations?: SignalAnnotation[]
     } = {},
   ): this {
+    this._addMrsiSignal(volumeId, opts)
+    return this
+  }
+
+  /** @internal addMrsiSignal, giving the signal added. */
+  _addMrsiSignal(
+    volumeId: string,
+    opts: Parameters<NiiVue['addMrsiSignal']>[1] = {},
+  ): NVSignalType {
     const vol = this.model.volumes.find((v) => v.id === volumeId)
     if (!vol?.complexFID || !vol.mrsMeta) {
       throw new Error(
         `addMrsiSignal: "${volumeId}" is not a loaded complex MRSI volume`,
       )
     }
-    const m = vol.mrsMeta
+    // An explicit spectrum for this volume replaces the automatic one, keeping
+    // the graph it showed (no release while the swap leaves no signal).
+    const auto = this._autoMrsi
+    if (auto?.volume === vol) {
+      this._autoMrsi = null
+      const index = this.model.signals.indexOf(auto.signal)
+      const removed = this.model.removeSignal(index)
+      if (removed) this.emit('signalRemoved', { signal: removed, index })
+    }
+    return this._attachMrsi(vol, opts, false)
+  }
+
+  /** Add the crosshair spectrum of MRSI `vol`, owning it before listeners run. */
+  private _attachMrsi(
+    vol: NVImage,
+    opts: {
+      name?: string
+      display?: Partial<NVSignalDisplay>
+      annotations?: SignalAnnotation[]
+    },
+    isAuto: boolean,
+  ): NVSignalType {
+    const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
+    const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
     const sig: NVSignalType = {
       id: name,
@@ -4525,15 +4613,70 @@ export default class NiiVue extends EventTarget {
       annotations: opts.annotations?.map(NVSignal.cloneAnnotation) ?? [],
     }
     this.model.addSignal(sig)
+    if (isAuto) this._autoMrsi = { signal: sig, volume: vol }
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
-    return this
+    return sig
+  }
+
+  /**
+   * Retire the automatic spectrum once its volume or signal is gone, then give
+   * the first NIfTI-MRS volume among `added` one when no signal is loaded
+   * (#992). Runs after a load commits; a superseded load never reaches it.
+   */
+  private _syncAutoMrsi(added: NVImage[]): void {
+    const auto = this._autoMrsi
+    if (
+      auto &&
+      !(
+        this.model.volumes.includes(auto.volume) &&
+        this.model.signals.includes(auto.signal)
+      )
+    ) {
+      this._autoMrsi = null
+      this.removeSignal(this.model.signals.indexOf(auto.signal))
+      this._releaseAutoGraph()
+    }
+    if (this._autoMrsi || this.model.signals.length) return
+    // A volumeLoaded listener may already have removed it.
+    const vol = added.find(
+      (v) =>
+        v.complexFID && v.mrsMeta && v.id && this.model.volumes.includes(v),
+    )
+    if (!vol) return
+    this._attachMrsi(vol, {}, true)
+    // A signalLoaded listener may have removed it or swapped in its own.
+    // Cast: TS keeps the null narrowing from above across the listener calls.
+    const owned = this._autoMrsi as { signal: NVSignalType } | null
+    if (owned && !this.model.signals.includes(owned.signal))
+      this._autoMrsi = null
+    const hasSpectrum = this.model.signals.some(
+      (sig) => sig.followsCrosshair && sig.attachedToId === vol.id,
+    )
+    // Owned first, so a change listener's own addMrsiSignal replaces it; _set,
+    // not the setter, announces it without making it the host's.
+    if (
+      hasSpectrum &&
+      !this._isGraphVisibleSet &&
+      !this.model.ui.isGraphVisible
+    ) {
+      this._autoShowedGraph = true
+      this._set('ui', 'isGraphVisible', true)
+    }
+  }
+
+  /** Turn off a graph an automatic spectrum turned on, once no signal is left. */
+  private _releaseAutoGraph(): void {
+    if (!this._autoShowedGraph || this.model.signals.length) return
+    this._autoShowedGraph = false
+    if (!this._isGraphVisibleSet) this._set('ui', 'isGraphVisible', false)
   }
 
   removeSignal(index: number): this {
     const removed = this.model.removeSignal(index)
     if (removed) {
       this.emit('signalRemoved', { signal: removed, index })
+      this._releaseAutoGraph()
       this.drawScene()
     }
     return this
@@ -4544,6 +4687,7 @@ export default class NiiVue extends EventTarget {
       const removed = this.model.removeSignal(i)
       if (removed) this.emit('signalRemoved', { signal: removed, index: i })
     }
+    this._releaseAutoGraph()
     this.drawScene()
     return this
   }
@@ -4831,7 +4975,8 @@ export default class NiiVue extends EventTarget {
     pathOrFile: string | File,
     options: Record<string, unknown> = {},
   ): Promise<void> {
-    this._documentLoad?.abort()
+    // The kind is known only after dispatch, which claims it.
+    this._sceneSeq++
     await this._dispatchImage(pathOrFile, options, true)
   }
 
@@ -4853,6 +4998,8 @@ export default class NiiVue extends EventTarget {
     // cannot fetch a sibling .json it was not given.
     const sidecars = new Map<string, ReturnType<typeof parseSidecar>>()
     const pointsets = new Set<File>()
+    // A load or document started elsewhere meanwhile ends the batch.
+    let scene = this._sceneSeq
     for (const f of files) {
       if (f.name.toLowerCase().endsWith('.json')) {
         try {
@@ -4867,16 +5014,16 @@ export default class NiiVue extends EventTarget {
     for (const file of files) {
       const lower = file.name.toLowerCase()
       if (lower.endsWith('.json') && !pointsets.has(file)) continue
+      if (scene !== this._sceneSeq) return
       try {
-        if (lower.endsWith('.nvd')) {
-          await this.loadDocument(file)
-          continue
-        }
         const sidecar = sidecars.get(siblingJsonUrl(lower))
-        const options = sidecar ? { sidecar } : {}
-        await (add
-          ? this.addImage(file, options)
-          : this.loadImage(file, options))
+        const load = lower.endsWith('.nvd')
+          ? this.loadDocument(file)
+          : add
+            ? this.addImage(file, sidecar ? { sidecar } : {})
+            : this.loadImage(file, sidecar ? { sidecar } : {})
+        scene = this._sceneSeq // its own supersede, taken synchronously
+        await load
       } catch (err) {
         log.error('Failed to load file:', file.name, err)
       }
@@ -4890,7 +5037,7 @@ export default class NiiVue extends EventTarget {
    * - Mesh extensions go to meshes.
    * - NIfTI is ambiguous: unless `asSignal: false`, its header dims are sniffed
    *   (signal only when it has no spatial extent: dim1-3 == 1, dim4 > 1). MRS
-   *   sidecar/header fields do NOT affect routing. See {@link niftiBufferIsSignal}.
+   *   sidecar/header fields do NOT affect routing. See {@link niftiIsSignal}.
    * - Everything else is a volume.
    *
    * `replace` selects load-semantics (replace existing volumes/meshes) vs
@@ -4915,7 +5062,11 @@ export default class NiiVue extends EventTarget {
       (e) => !volumeExts.includes(e) && !meshExts.includes(e),
     )
 
-    if (asSignal === true || signalOnly.includes(ext)) {
+    const knownSignal = asSignal === true || signalOnly.includes(ext)
+    // A pending document applies whole or not at all: anything but a known
+    // signal (a .nii is known only after its header read) cancels it now.
+    if (replace && !knownSignal) this._documentLoad?.abort()
+    if (knownSignal) {
       await this.loadSignals([{ url: pathOrFile, sidecar }])
       return
     }
@@ -4925,9 +5076,12 @@ export default class NiiVue extends EventTarget {
       return
     }
     // `limitFrames4D` is a volume-only option, so setting it is explicit volume
-    // intent — skip the sniff (which would read/decompress the whole file before
-    // the partial loader ever streams just the requested frames).
+    // intent — skip the sniff's extra header read.
     const wantsPartial = Number.isFinite(rest.limitFrames4D as number)
+    // Taken before any await: replacing loads rank by call order, not by
+    // which header read returns first.
+    const ticket = ++this._volumeTickets
+    const scene = this._loadSeq.scene
     if (
       (ext === 'NII' || ext === 'NII.GZ') &&
       asSignal !== false &&
@@ -4937,36 +5091,20 @@ export default class NiiVue extends EventTarget {
       // signal. Spatial spectroscopy (MRSI/CSI) stays on the volume path even
       // when it carries MRS fields, since the 1-D signal model cannot represent
       // its spatial dimensions.
-      let buffer: ArrayBuffer | null = null
-      try {
-        buffer = await NVLoader.fetchFile(pathOrFile)
-      } catch (e) {
-        // A >2 GiB file can't be read whole for sniffing (NotReadableError for an
-        // uncompressed File, RangeError when decompressing). A 1-D signal is always
-        // tiny (dim1-3==1), so such a file is NEVER a signal — skip the sniff and
-        // let the volume path partial-load it. Other errors propagate.
-        if (
-          !(
-            e instanceof RangeError ||
-            (typeof DOMException !== 'undefined' &&
-              e instanceof DOMException &&
-              e.name === 'NotReadableError')
-          )
-        ) {
-          throw e
-        }
-      }
-      if (buffer && niftiBufferIsSignal(buffer)) {
+      if (await niftiIsSignal(pathOrFile)) {
         let meta = sidecar
         if (!meta && typeof pathOrFile === 'string') {
           meta = await fetchSidecar(pathOrFile)
         }
+        if (scene !== this._loadSeq.scene) return // a document replaced it
         await this.loadSignals([{ url: pathOrFile, sidecar: meta }])
         return
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
-    await (replace ? this.loadVolumes([volOpts]) : this.addVolume(volOpts))
+    await (replace
+      ? this._replaceVolumes([volOpts], ticket)
+      : this._addVolume(volOpts, ticket))
   }
 
   async removeMesh(meshIndex: number): Promise<void> {
@@ -4982,8 +5120,17 @@ export default class NiiVue extends EventTarget {
   }
 
   async removeAllVolumes(): Promise<void> {
-    const vols = [...this.model.getVolumes()]
-    await this.model.removeAllVolumes()
+    this._clearVolumes()
+    await this._updateGLChanged()
+  }
+
+  /** removeAllVolumes without the GPU update; synchronous. */
+  private _clearVolumes(keep: NVImage[] = []): void {
+    const vols = this.model.getVolumes().filter((v) => !keep.includes(v))
+    this.model.volumes = [...vols]
+    // Its body has no await: the clear completes before this returns.
+    void this.model.removeAllVolumes()
+    this.model.volumes = [...keep]
     this._abortOrphanedFrameRequests(vols)
     this._abandonForNewScene()
     // One event per volume, after the removal, in reverse index order (so
@@ -4991,7 +5138,7 @@ export default class NiiVue extends EventTarget {
     for (let i = vols.length - 1; i >= 0; i--) {
       this.emit('volumeRemoved', { volume: vols[i], index: i })
     }
-    await this._updateGLChanged()
+    this._syncAutoMrsi([])
   }
 
   /**
@@ -5012,16 +5159,24 @@ export default class NiiVue extends EventTarget {
     // carries the removed volume and its former index; the collection no
     // longer holds it.
     this.emit('volumeRemoved', { volume, index: volumeIndex })
+    this._syncAutoMrsi([])
     await this._updateGLChanged()
   }
 
   async removeAllMeshes(): Promise<void> {
-    const meshes = [...this.model.getMeshes()]
+    this._clearMeshes()
+    await this._updateGLMeshes()
+  }
+
+  /** removeAllMeshes without the GPU update. */
+  private _clearMeshes(keep: NVMeshType[] = []): void {
+    const meshes = this.model.getMeshes().filter((m) => !keep.includes(m))
+    this.model.meshes = meshes
     this.model.removeAllMeshes()
+    this.model.meshes = [...keep]
     for (let i = meshes.length - 1; i >= 0; i--) {
       this.emit('meshRemoved', { mesh: meshes[i], index: i })
     }
-    await this._updateGLMeshes()
   }
 
   /**
@@ -5160,6 +5315,7 @@ export default class NiiVue extends EventTarget {
         return
       }
     }
+    vol._edited = true
     markVolumeDataChanged(vol)
     NVModel.growLabelRange(vol)
     await this._updateGL('none', [vol])
@@ -5277,28 +5433,31 @@ export default class NiiVue extends EventTarget {
     )
   }
 
+  private async _applyVolumeAffine(
+    volumeIndex: number,
+    nextAffine: (volume: NVImage) => number[][],
+  ): Promise<void> {
+    const volume = this._getVolumeOrThrow(volumeIndex)
+    this._setVolumeAffine(volume, nextAffine(volume))
+    this._emitVolumeAffineUpdate(volumeIndex, volume)
+    await this.updateVolumeAffineOnly()
+  }
+
   async setVolumeAffine(
     volumeIndex: number,
     affine: number[][],
   ): Promise<void> {
-    const volume = this._getVolumeOrThrow(volumeIndex)
-    this._setVolumeAffine(volume, affine)
-    this._emitVolumeAffineUpdate(volumeIndex, volume)
-    await this.updateVolumeAffineOnly()
+    await this._applyVolumeAffine(volumeIndex, () => affine)
   }
 
   async applyVolumeTransform(
     volumeIndex: number,
     transform: AffineTransform,
   ): Promise<void> {
-    const volume = this._getVolumeOrThrow(volumeIndex)
     const transformMatrix = NVTransforms.createAffineTransformMatrix(transform)
-    this._setVolumeAffine(
-      volume,
+    await this._applyVolumeAffine(volumeIndex, (volume) =>
       NVTransforms.multiplyAffine(volume.hdr.affine, transformMatrix),
     )
-    this._emitVolumeAffineUpdate(volumeIndex, volume)
-    await this.updateVolumeAffineOnly()
   }
 
   async resetVolumeAffine(volumeIndex: number): Promise<void> {
@@ -5429,7 +5588,7 @@ export default class NiiVue extends EventTarget {
     return explodedChunkCornersMM(
       volume.chunkPlan,
       volume.matRAS,
-      volume.chunkExplode,
+      renderedExplode(volume),
       index,
     )
   }
@@ -5488,7 +5647,7 @@ export default class NiiVue extends EventTarget {
    */
   explodedMM(mm: [number, number, number]): [number, number, number] {
     const volume = this.model.volumes[0]
-    if (!volume?.chunkPlan || !volume.chunkExplode) return mm
+    if (!volume?.chunkPlan || !renderedExplode(volume)) return mm
     const off = crosshairExplodeOffset(volume, mm, this.model.mm2tex)
     return [mm[0] + off[0], mm[1] + off[1], mm[2] + off[2]]
   }
@@ -5521,12 +5680,20 @@ export default class NiiVue extends EventTarget {
     })
   }
 
+  /**
+   * Voxel sizes follow the affine relative to the loaded pose, statelessly: a
+   * column whose norm matches its loaded norm keeps the loaded pixdim exactly
+   * (rigid moves and reset are bit-identical, even when a file's pixdim
+   * disagrees with its sform); otherwise the loaded pixdim scales by the norm
+   * ratio, so many small steps cannot drift. Ratios make units irrelevant.
+   */
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
+    volume._edited = true // a copy must embed the moved volume
+    const next = NVTransforms.copyAffine(affine) // validates before pixDims change
     const moved = volume.hdr.affine.some((row, i) =>
       row.some((value, j) => value !== affine[i][j]),
     )
-    volume.hdr.affine = NVTransforms.copyAffine(affine)
     if (moved) {
       // The qform still holds the loaded position. Rebuild it from the new
       // affine with the sform's code, as MRIcroGL and dcm2niix write it, so
@@ -5544,6 +5711,23 @@ export default class NiiVue extends EventTarget {
         volume.hdr.qform_code = volume.hdr.sform_code
       } else volume.hdr.qform_code = 0
     }
+    const { originalAffine, originalPixDims } = volume
+    if (originalAffine && originalPixDims) {
+      volume.hdr.pixDims = [...volume.hdr.pixDims] // a header copy may share it
+      const origNorms = affineColumnSpacing(originalAffine)
+      const newNorms = affineColumnSpacing(next)
+      for (let j = 0; j < 3; j++) {
+        // a degenerate column (loaded or new) has no voxel size to give
+        if (!(origNorms[j] > 0 && newNorms[j] > 0)) continue
+        const ratio = newNorms[j] / origNorms[j]
+        // 1e-4: float32 round-off of a stored affine is not a rescale
+        volume.hdr.pixDims[j + 1] =
+          Math.abs(ratio - 1) <= 1e-4
+            ? originalPixDims[j]
+            : originalPixDims[j] * ratio
+      }
+    }
+    volume.hdr.affine = next
     NVTransforms.calculateRAS(volume)
     if (!volume.pixDimsRAS || !volume.dimsRAS) {
       throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
@@ -5615,6 +5799,7 @@ export default class NiiVue extends EventTarget {
       }
       m.positions.set(positions)
     }
+    m._edited = true
     m._positionsVersion = (m._positionsVersion ?? 0) + 1
     if (this.view?.updateMeshVertices(m)) {
       this.drawScene()
@@ -5625,6 +5810,37 @@ export default class NiiVue extends EventTarget {
     this._updateGLMeshes().catch((e) =>
       log.error('updateMeshPositions failed', e),
     )
+  }
+
+  private _validateMeshShader(name: string, label: string): string | null {
+    const normalized = name.toLowerCase()
+    const validShaders = this.view?.getAvailableShaders() ?? []
+    if (!validShaders.includes(normalized)) {
+      log.warn(
+        `Invalid ${label} type: ${normalized}. Expected one of: ${validShaders.join(', ')}`,
+      )
+      return null
+    }
+    return normalized
+  }
+
+  private async _commitMeshLayerChange(
+    meshIndex: number,
+    m: NVMeshType,
+  ): Promise<void> {
+    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
+    markMeshDataChanged(m)
+    // Layer state is structural (not a MeshUpdate option diff); the mesh
+    // reference lets listeners re-read mesh.layers.
+    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
+    await this._updateGLMeshes()
+  }
+
+  private async _commitMeshGeometry(m: NVMeshType): Promise<void> {
+    // new geometry changes the mesh bounds, so refit the scene to them
+    this.model._setupPivot3D()
+    markMeshDataChanged(m)
+    await this._updateGLMeshes()
   }
 
   /**
@@ -5653,14 +5869,9 @@ export default class NiiVue extends EventTarget {
       delete options.rgba255
     }
     if (options.shaderType) {
-      options.shaderType = options.shaderType.toLowerCase()
-      const validShaders = this.view?.getAvailableShaders() ?? []
-      if (!validShaders.includes(options.shaderType)) {
-        log.warn(
-          `Invalid shader type: ${options.shaderType}. Expected one of: ${validShaders.join(', ')}`,
-        )
-        return
-      }
+      const valid = this._validateMeshShader(options.shaderType, 'shader')
+      if (!valid) return
+      options.shaderType = valid
     }
     const badMaterial = invalidMaterialKeys(options)
     if (badMaterial.length > 0) {
@@ -5672,14 +5883,12 @@ export default class NiiVue extends EventTarget {
     // sliceShaderType '' means "inherit shaderType" (yoked); only a non-empty
     // value is validated against the available shaders.
     if (options.sliceShaderType) {
-      options.sliceShaderType = options.sliceShaderType.toLowerCase()
-      const validShaders = this.view?.getAvailableShaders() ?? []
-      if (!validShaders.includes(options.sliceShaderType)) {
-        log.warn(
-          `Invalid slice shader type: ${options.sliceShaderType}. Expected one of: ${validShaders.join(', ')}`,
-        )
-        return
-      }
+      const valid = this._validateMeshShader(
+        options.sliceShaderType,
+        'slice shader',
+      )
+      if (!valid) return
+      options.sliceShaderType = valid
     }
     // If color changed on a mesh without per-vertex file colors, recomposite
     if (options.color && !meshes[meshIndex].perVertexColors) {
@@ -5687,13 +5896,7 @@ export default class NiiVue extends EventTarget {
       if (m.layers.length > 0) {
         NVMeshLayers.compositeLayers(null, options.color, m.layers, m.colors)
       } else {
-        const [r, g, b, a] = options.color
-        const packed =
-          (Math.round(a * 255) << 24) |
-          (Math.round(b * 255) << 16) |
-          (Math.round(g * 255) << 8) |
-          Math.round(r * 255)
-        m.colors.fill(packed)
+        m.colors.fill(packColor(options.color))
       }
     }
     Object.assign(meshes[meshIndex], options)
@@ -5737,13 +5940,11 @@ export default class NiiVue extends EventTarget {
       [layerOpts],
       m.positions,
     )
+    // The mesh may have moved, or gone, during the load.
+    const index = this.model.getMeshes().indexOf(m)
+    if (index < 0) return this
     m.layers.push(newLayer)
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(index, m)
     return this
   }
 
@@ -5756,12 +5957,7 @@ export default class NiiVue extends EventTarget {
     const m = meshes[meshIndex]
     if (!this._checkBounds(m.layers, layerIndex, 'Layer')) return this
     m.layers.splice(layerIndex, 1)
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(meshIndex, m)
     return this
   }
 
@@ -5792,12 +5988,7 @@ export default class NiiVue extends EventTarget {
       options.colormapLabel === undefined
     )
       NVMeshLayers.applyLayerColormap(m.layers[layerIndex])
-    NVMeshLayers.compositeLayers(m.perVertexColors, m.color, m.layers, m.colors)
-    markMeshDataChanged(m)
-    // Layer state is structural (not a MeshUpdate option diff); the mesh
-    // reference lets listeners re-read mesh.layers.
-    this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._commitMeshLayerChange(meshIndex, m)
   }
 
   /**
@@ -5854,11 +6045,19 @@ export default class NiiVue extends EventTarget {
       const cb = m.tractOptions.colorBy
       m.isColorbarVisible = cb.startsWith('dpv:') || cb.startsWith('dps:')
     }
-    NVMesh.retessellateTract(m)
-    // new geometry changes the mesh bounds, so refit the scene to them
-    this.model._setupPivot3D()
-    markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    const needsGeometry =
+      'fiberRadius' in options ||
+      'fiberSides' in options ||
+      'minLength' in options ||
+      'decimation' in options ||
+      'visibleGroups' in options ||
+      'groupColors' in options
+    if (needsGeometry) {
+      NVMesh.retessellateTract(m)
+    } else {
+      NVMesh.recolorTract(m)
+    }
+    await this._commitMeshGeometry(m)
   }
 
   /**
@@ -5892,10 +6091,7 @@ export default class NiiVue extends EventTarget {
     }
     Object.assign(m.connectomeOptions, options)
     NVMesh.reextrudeConnectome(m)
-    // new geometry changes the mesh bounds, so refit the scene to them
-    this.model._setupPivot3D()
-    markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    await this._commitMeshGeometry(m)
   }
 
   /**
@@ -5951,23 +6147,29 @@ export default class NiiVue extends EventTarget {
    * the volumes it switches: it belongs to them, not to the group object, which
    * a replacement scene may reuse.
    */
-  /** The running loadDocument, aborted by the next. */
+  /** The running loadDocument until its commit, aborted by the next load. */
   private _documentLoad: AbortController | null = null
+  /** Its part after the commit, aborted by a scene or volume load. */
+  private _documentTail: AbortController | null = null
   // Bumped by setSlidePlane/clearSlidePlane so a pending document restore yields.
   private _slidePlaneGen = 0
 
-  private _frameRequests = new Map<
+  /** Pending frame switch per source group; `frame` is its target. */
+  _frameRequests = new Map<
     object,
-    { ctl: AbortController; members: NVImage[] }
+    { ctl: AbortController; members: NVImage[]; frame: number }
   >()
 
   /**
    * Abort every frame fetch none of whose volumes is still loaded, and cancel
    * the background work (prefetch) of the `removed` volumes' frame sources.
+   * Streamed volumes a document opened are disposed once removed.
    */
   private _abortOrphanedFrameRequests(removed: readonly NVImage[] = []): void {
     for (const v of removed)
       if (!this.volumes.includes(v)) v.frameSource?.cancel?.()
+    for (const c of this._chunkedVolumes)
+      if (c._isDocumentOwned && !c.inScene()) c.dispose()
     for (const [group, request] of this._frameRequests) {
       if (request.members.some((v) => this.volumes.includes(v))) continue
       request.ctl.abort()
@@ -5999,7 +6201,7 @@ export default class NiiVue extends EventTarget {
     this._frameRequests.get(source.group)?.ctl.abort()
     if (members.every((v) => v.frameSource?.frame === t)) return
     const request = new AbortController()
-    const pending = { ctl: request, members }
+    const pending = { ctl: request, members, frame: t }
     this._frameRequests.set(source.group, pending)
     const frames = new Map<NVImage, ArrayLike<number>>()
     try {
@@ -6029,6 +6231,7 @@ export default class NiiVue extends EventTarget {
         const clamped = clampFrame(members)
         if (clamped !== t) {
           t = clamped
+          pending.frame = t
           frames.clear()
         }
       }
@@ -6153,7 +6356,9 @@ export default class NiiVue extends EventTarget {
 
   /** The streamed-volume handle that owns `vol`, if any. */
   private _chunkedOf(vol: NVImage): NVChunkedVolume | undefined {
-    for (const c of this._chunkedVolumes) if (c.id === vol.id) return c
+    // By source: a replacement may reuse the id.
+    for (const c of this._chunkedVolumes)
+      if (c.volume.chunkSource === vol.chunkSource) return c
     return undefined
   }
 
@@ -6231,7 +6436,8 @@ export default class NiiVue extends EventTarget {
       return // Already fully loaded
     }
     // A dropped File has no URL to re-fetch — re-open the retained File instead.
-    const src = vol._sourceFile ?? vol.url
+    // The resolved URL keeps the header beside its absolute `_urlImageData`.
+    const src = vol._sourceFile ?? vol._fetchedUrl ?? vol.url
     if (!src) {
       log.warn('loadDeferred4DVolumes: no source (url or File) for re-fetch')
       return
@@ -6269,6 +6475,7 @@ export default class NiiVue extends EventTarget {
         nii.img,
         vol.name ?? '',
         Number.POSITIVE_INFINITY,
+        nii.labelTable,
       )
       const loadedFrames = rebuilt.nFrame4D ?? 1
       // The controller may have been destroyed, the volume removed, or the document
@@ -6294,11 +6501,20 @@ export default class NiiVue extends EventTarget {
         robustMax: vol.robustMax,
         globalMin: vol.globalMin,
         globalMax: vol.globalMax,
+        colormap: vol.colormap,
+        colormapLabel: vol.colormapLabel,
+        _autoColormap: vol._autoColormap,
+        _labelTable: vol._labelTable,
       }
       // Adopt the reconstructed image + header + stats (NOT display state like
       // colormap/opacity, nor frame4D — the user may be parked on a frame).
       vol.img = rebuilt.img
+      // The file's header has the loaded pose: keep the current one.
+      rebuilt.hdr.affine = vol.hdr.affine
+      rebuilt.hdr.pixDims.splice(1, 3, ...vol.hdr.pixDims.slice(1, 4))
       vol.hdr = rebuilt.hdr
+      vol._labelTable = rebuilt._labelTable
+      NVModel.settleTableHint(vol)
       vol.nVox3D = rebuilt.nVox3D
       // The re-fetch may have been capped by the ~2 GiB ArrayBuffer limit, so use
       // the frames actually reconstructed — not the header total.
@@ -6321,7 +6537,16 @@ export default class NiiVue extends EventTarget {
       vol.robustMax = rebuilt.robustMax
       vol.globalMin = rebuilt.globalMin
       vol.globalMax = rebuilt.globalMax
-      NVModel.growLabelRange(vol)
+      // The new frames can hold IDs or fractions that rule out the table picked,
+      // and the file's own table follows them.
+      if (
+        vol._autoColormap === vol.colormap &&
+        (vol.colormapLabel ||
+          vol.hdr.intent_code === NiiIntentCode.NIFTI_INTENT_LABEL)
+      ) {
+        vol.colormap = NVModel.volumeDefaults.colormap
+        NVModel.applyColormap(vol)
+      } else NVModel.growLabelRange(vol)
       try {
         await this._updateGLChanged()
       } catch (e) {
@@ -6341,6 +6566,14 @@ export default class NiiVue extends EventTarget {
     if (!vol?.matRAS) return null
     const mm = NVTransforms.vox2mm(null, vox, vol.matRAS)
     return [mm[0], mm[1], mm[2]]
+  }
+
+  /** World mm as a fractional RAS voxel of the base volume (null without one). */
+  mm2vox(mm: [number, number, number]): [number, number, number] | null {
+    const vol = this.volumes[0]
+    if (!vol?.matRAS) return null
+    const vox = NVTransforms.mm2vox(vol, mm, true)
+    return [vox[0], vox[1], vox[2]]
   }
 
   /**
@@ -6436,8 +6669,15 @@ export default class NiiVue extends EventTarget {
    * `setCrosshairPos`, reporting the view that placed it as the
    * `locationChange` `axCorSag` (a 3D render depth pick passes
    * `SLICE_TYPE.RENDER`, so a listener can tell it from a slice click).
+   * Pointer paths pass `followPan = false`: the point is already under the
+   * pointer, and tiles grown into free pane space show different spans of a
+   * shared axis, so following would pan the image out from under it.
    */
-  _setCrosshairPos(pos: [number, number, number], axCorSag = NaN): void {
+  _setCrosshairPos(
+    pos: [number, number, number],
+    axCorSag = NaN,
+    followPan = true,
+  ): void {
     let mm: [number, number, number] = pos
     // Snap to voxel centers if enabled and volumes are loaded
     if (
@@ -6476,7 +6716,7 @@ export default class NiiVue extends EventTarget {
       }
     }
     this.model.scene.crosshairPos = frac
-    applyPanFollowsCrosshair(this)
+    if (followPan) applyPanFollowsCrosshair(this)
     this.createOnLocationChange(axCorSag)
     this.drawScene()
   }
@@ -6749,6 +6989,7 @@ export default class NiiVue extends EventTarget {
     this._queuedCoarseFloor = null
     const install = this._installCoarseFloor(coarseVol, write, onInstall)
     this._floorInstall = install
+    this._installingFloor = coarseVol
     let failed = false
     try {
       await install
@@ -6761,7 +7002,10 @@ export default class NiiVue extends EventTarget {
         this._queuedCoarseFloor ??= { ...this._floorOwed, write }
       throw err
     } finally {
-      if (this._floorInstall === install) this._floorInstall = null
+      if (this._floorInstall === install) {
+        this._floorInstall = null
+        this._installingFloor = null
+      }
       // Run what waited on this install once it no longer counts as in flight:
       // the restored frame floor, or a re-bake for a window change made during
       // it (it may have kept its cached bake; the renderer skips a matching
@@ -6844,14 +7088,16 @@ export default class NiiVue extends EventTarget {
    *
    * ADDITIVE: the streamed volume is ADDED to the scene (via `addVolume`), not
    * swapped for the current volumes. To reload/replace a streamed volume, the
-   * caller removes the previous one first. Because the outgoing volume is still
-   * the base while this runs, a reload should call
-   * {@link NVChunkedVolume.applyCoarseFloor} once it has removed it.
+   * caller removes the previous one, before or after.
    *
    * Unless the `coarseFloor` option turns it off, the coarsest pyramid level is
    * also installed as the base coarse floor (see
-   * {@link NiiVue.setBaseCoarseFloor}), so regions whose bricks are not yet
-   * resident show coarse detail instead of the scene background.
+   * {@link NiiVue.setBaseCoarseFloor}) while the volume is the base, so
+   * regions whose bricks are not yet resident show coarse detail instead of
+   * the scene background. A floor the caller set stays until the caller clears it.
+   *
+   * A load, document, removal or destroy that drops the volume before init
+   * completes resolves this with a disposed handle.
    */
   async loadChunkedVolume(
     source: ChunkedVolumeSource,
@@ -7321,7 +7567,7 @@ export default class NiiVue extends EventTarget {
     const overwrite = this.model.draw.isFillOverwriting
     if (begin) dr.beginStroke() // snapshot for undo (all raster tools)
     if (tool === 'bucket') {
-      if (begin) dr.bucketFill(rx, ry, penValue, overwrite)
+      if (begin) dr.bucketFill(rx, ry, penValue)
     } else if (tool === 'wand') {
       if (begin) {
         const ref = this._buildSlideWandReference()
@@ -7572,6 +7818,13 @@ export default class NiiVue extends EventTarget {
       this._chunkStreamWiredView = view
     }
     view.onChunkStream = this._onChunkStream
+    view.onStackBlendMissing = this._onStackBlendMissing
+  }
+
+  /** Drop the chunk-stream wiring of a view being torn down. */
+  _unwireViewHooks(): void {
+    this._chunkStreamEmitter.reset()
+    this._chunkStreamWiredView = null
   }
 
   drawScene(needsSync = true): void {
@@ -7793,6 +8046,8 @@ export default class NiiVue extends EventTarget {
     filename = 'myBitmap.png',
     quality = 0.92,
   ): Promise<boolean> {
+    if (this._updating || this.view?.ensureStackBlends?.() === false)
+      await this.whenUpdatesSettle()
     const exportCanvas = this._captureCanvas()?.canvas
     if (!exportCanvas) return false
 
@@ -7821,6 +8076,101 @@ export default class NiiVue extends EventTarget {
 
     NVDocument.downloadBlob(blob, outputName)
     return true
+  }
+
+  /**
+   * Copy this view as a PNG and, in Chromium, as a scene a NiiVue canvas
+   * pastes. The scene links unedited volumes and meshes fetched from a URL
+   * (written in full, query token included), embeds the rest, and is left out
+   * over 64 MB. Call from a user gesture. Resolves false with no clipboard or
+   * frame; rejects when the browser refuses the write.
+   * @example canvas.addEventListener('dblclick', () => nv1.copyToClipboard())
+   */
+  async copyToClipboard(): Promise<boolean> {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write)
+      return false
+    const exportCanvas = this._captureCanvas()?.canvas
+    if (!exportCanvas) return false
+    // Blob promises, not blobs: awaiting before write() spends the user gesture.
+    const items: Record<string, Promise<Blob>> = {
+      'image/png': new Promise((resolve, reject) =>
+        exportCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))),
+          'image/png',
+        ),
+      ),
+    }
+    // Link an unedited volume or mesh to the absolute URL it was fetched from;
+    // one url shared by entries from different sources embeds.
+    const links = new Map<string, string | null>()
+    const mark = (key: string, href: string | undefined) =>
+      links.set(
+        key,
+        links.has(key) && links.get(key) !== href ? null : (href ?? null),
+      )
+    const vols = this.model.getVolumes()
+    for (const v of vols)
+      if (v.url) mark(`volume:${v.url}`, v._edited ? undefined : v._fetchedUrl)
+    for (const m of this.model.meshes)
+      if (m.url) mark(`mesh:${m.url}`, m._edited ? undefined : m._fetchedUrl)
+    const linkUrl = (url: string, kind: 'volume' | 'mesh') =>
+      links.get(`${kind}:${url}`) ?? null
+    const cap = 64 * 1024 * 1024
+    // A streamed volume needs its source to restore: a pasted scene would lose it.
+    if (
+      ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE) &&
+      !vols.some(isTransientStreamedVolume)
+    ) {
+      let scene: Uint8Array | null = null
+      try {
+        scene = this.serializeDocument({
+          linkData: true,
+          linkUrl,
+          maxBytes: cap,
+        })
+      } catch (err) {
+        log.debug('copyToClipboard: scene left out', err)
+      }
+      if (scene && scene.byteLength <= cap)
+        items[CLIPBOARD_SCENE_TYPE] = NVGz.compress(scene).then(
+          // Chromium rejects the whole item when a blob's type differs from its key.
+          (gz) =>
+            new Blob([gz as Uint8Array<ArrayBuffer>], {
+              type: CLIPBOARD_SCENE_TYPE,
+            }),
+        )
+    }
+    await navigator.clipboard.write([new ClipboardItem(items)])
+    return true
+  }
+
+  /**
+   * Paste a scene copied by {@link copyToClipboard} (replacing this one), else
+   * load `files` (a paste event's `clipboardData.files`) as a drop does,
+   * skipping the browser's copied `image.png`. May prompt for clipboard access.
+   */
+  async pasteFromClipboard(files: readonly File[] = []): Promise<void> {
+    const seq = ++this._sceneSeq
+    let blob: Blob | undefined
+    try {
+      if (ClipboardItem.supports?.(CLIPBOARD_SCENE_TYPE))
+        for (const item of await navigator.clipboard.read())
+          if (item.types.includes(CLIPBOARD_SCENE_TYPE)) {
+            blob = await item.getType(CLIPBOARD_SCENE_TYPE)
+            break
+          }
+    } catch (err) {
+      // No clipboard API or permission denied: the files need neither.
+      log.debug('pasteFromClipboard: no clipboard scene', err)
+    }
+    // A later paste or document, or destroy(), overtook a slow clipboard read.
+    if (seq !== this._sceneSeq) return
+    if (blob) return this.loadDocument(new File([blob], 'clipboard.nvd'))
+    // shortcut: a file manager PNG named image.png is skipped too; paste by drop then.
+    const data = files.filter(
+      (f) => !(f.name === 'image.png' && f.type === 'image/png'),
+    )
+    if (data.length > 0) await this.loadFiles(data)
   }
 
   get volumeWriteExtensions(): string[] {
@@ -7866,6 +8216,14 @@ export default class NiiVue extends EventTarget {
       hdr.scl_inter = 0.0
       hdr.cal_max = 0
       hdr.cal_min = 0
+      // The header is the background's: a drawing over an aseg must not
+      // reload with FreeSurfer's names unless it was drawn with them, and
+      // one drawn with them over an intensity image needs the label intent.
+      hdr.intent_name = ''
+      if (this.drawColormap.toLowerCase() === 'freesurfer') {
+        hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
+        hdr.intent_name = 'freesurfer'
+      }
       // Reorient drawing from RAS to native voxel order
       const nativeDrawing = reorientDrawingToNative(
         volume,
@@ -8060,6 +8418,18 @@ export default class NiiVue extends EventTarget {
     this._syncSent = new WeakMap()
   }
 
+  /** Record that `peer` holds the fields of `state`, limited to those in `shared`. */
+  private _markSent(
+    peer: NiiVue,
+    state: Partial<SyncedState>,
+    shared: Partial<SyncedState>,
+  ): void {
+    const sent = { ...this._syncSent.get(peer) }
+    for (const k of ['view3d', 'crosshair', 'pan'] as const)
+      if (state[k] && shared[k]) sent[k] = state[k]
+    this._syncSent.set(peer, sent)
+  }
+
   private _sync(): void {
     if (!this._syncDirty || this._syncTargets.length === 0) return
     this._syncDirty = false
@@ -8072,6 +8442,11 @@ export default class NiiVue extends EventTarget {
     const { extentsMin: lo, extentsMax: hi } = this.model
     const crosshairTol =
       1e-6 * Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    const sentKeys: (keyof SyncedState)[] = []
+    if (opts['3d']) sentKeys.push('view3d')
+    if (opts['2d'] || opts.crosshair) sentKeys.push('crosshair')
+    if (opts['2d']) sentKeys.push('pan')
+    const holders = new Map<NiiVue, Partial<SyncedState>>([[this, now]])
     for (const target of this._syncTargets) {
       if (target === this) continue
       const sent = this._syncSent.get(target)
@@ -8086,15 +8461,10 @@ export default class NiiVue extends EventTarget {
           )
         )
       }
-      // Within tolerance the last sent crosshair stays, so a slow drag adds up.
-      this._syncSent.set(
-        target,
-        moved('crosshair')
-          ? now
-          : { ...now, crosshair: sent?.crosshair ?? now.crosshair },
-      )
       const dst = target.model.scene
       let changed = false
+      let panSynced = false
+      let sliceTypeSynced = false
       if (opts['3d'] && moved('view3d')) {
         if (
           dst.azimuth !== src.azimuth ||
@@ -8131,6 +8501,7 @@ export default class NiiVue extends EventTarget {
             dp[3] !== sp[3]
           ) {
             dst.pan2Dxyzmm = vec4.clone(sp)
+            panSynced = true
             changed = true
           }
         }
@@ -8159,6 +8530,7 @@ export default class NiiVue extends EventTarget {
         target.model.layout.sliceType !== this.model.layout.sliceType
       ) {
         target.model.layout.sliceType = this.model.layout.sliceType
+        sliceTypeSynced = true
         changed = true
       }
       if (opts.calMin && this.volumes.length > 0 && target.volumes.length > 0) {
@@ -8187,20 +8559,37 @@ export default class NiiVue extends EventTarget {
           changed = true
         }
       }
+      // What the target received is not its own move: it must not echo it
+      // back, converted through its own grid, over the move it came from.
+      // Only the fields these options send: another pending change of the
+      // target's own (a pan, with crosshair-only sync) still goes out.
+      const keys = sentKeys.filter(moved)
+      if (keys.length) {
+        const state = syncedState(target)
+        const got: Partial<SyncedState> = {}
+        for (const k of keys) got[k] = state[k]
+        // The others that received it hold it too. Unrecorded, the target's
+        // next redraw would send it over a newer move of theirs, and its own
+        // move back to what it last sent them would look like none. A field
+        // within tolerance stays as last sent, so a slow drag adds up.
+        for (const [peer, theirs] of holders) {
+          target._markSent(peer, got, theirs)
+          peer._markSent(target, theirs, got)
+        }
+        holders.set(target, got)
+      }
       if (changed) {
-        // What the target received is not its own move: it must not echo it
-        // back, converted through its own grid, over the move it came from.
-        // Only the fields these options send: another pending change of the
-        // target's own (a pan, with crosshair-only sync) still goes out.
-        const got = syncedState(target)
-        const back = { ...target._syncSent.get(this) }
-        const keys = [
-          opts['3d'] && 'view3d',
-          (opts['2d'] || opts.crosshair) && 'crosshair',
-          opts['2d'] && 'pan',
-        ] as const
-        for (const k of keys) if (k && moved(k)) back[k] = got[k]
-        target._syncSent.set(this, back)
+        // Listeners (a 'slices' plan) re-plan on these, as the setters emit.
+        if (panSynced)
+          target.emit('change', {
+            property: 'pan2Dxyzmm',
+            value: dst.pan2Dxyzmm,
+          })
+        if (sliceTypeSynced) {
+          const sliceType = target.model.layout.sliceType
+          target.emit('sliceTypeChange', { sliceType })
+          target.emit('change', { property: 'sliceType', value: sliceType })
+        }
         target.drawScene(false)
         target.createOnLocationChange()
       }
@@ -8211,6 +8600,39 @@ export default class NiiVue extends EventTarget {
 
   get drawingColormaps(): string[] {
     return NVCmaps.drawingColormapNames()
+  }
+
+  private _installDrawing(
+    dv: ReturnType<typeof createDrawingVolume>,
+    action: 'create' | 'load',
+    opts?: { emitFirst?: boolean },
+  ): void {
+    this.model.drawingVolume = dv
+    this._clearDrawUndo()
+    this.model.draw.isEnabled = true
+    this._drawLut = null
+    // Seed the undo base so the first snapshot encodes only what is edited.
+    // A new drawing is empty; a loaded one pays its encode here, not at
+    // pen-down. The install's own refresh changes no voxel: keep bricks clean.
+    const d = dv.dimsRAS as number[]
+    const dims = [d[1], d[2], d[3]] as const
+    this._drawUndoBase =
+      action === 'create'
+        ? emptyDrawUndo(dims)
+        : encodeDrawUndo(getDrawingBitmap(dv), dims, null, 'all')
+    this._drawUndoDirty = null
+    const refresh = () => {
+      const dirty = this._drawUndoDirty
+      this.refreshDrawing()
+      this._drawUndoDirty = dirty
+    }
+    if (opts?.emitFirst) {
+      this._emitDrawingChanged(action)
+      refresh()
+    } else {
+      refresh()
+      this._emitDrawingChanged(action)
+    }
   }
 
   createEmptyDrawing(): void {
@@ -8224,17 +8646,9 @@ export default class NiiVue extends EventTarget {
       log.warn('createEmptyDrawing: background volume has no dimsRAS')
       return
     }
-    this.model.drawingVolume = createDrawingVolume(volumes[0])
-    const cleared = clearAllUndoBitmaps(
-      this.drawUndoBitmaps,
-      this.maxDrawUndoBitmaps,
-    )
-    this.drawUndoBitmaps = cleared.drawUndoBitmaps
-    this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
-    this.model.draw.isEnabled = true
-    this._drawLut = null
-    this._emitDrawingChanged('create')
-    this.refreshDrawing()
+    this._installDrawing(createDrawingVolume(volumes[0]), 'create', {
+      emitFirst: true,
+    })
   }
 
   /**
@@ -8256,11 +8670,13 @@ export default class NiiVue extends EventTarget {
     this.model.drawingVolume = null
     this.model.draw.isEnabled = false
     this.drawUndoBitmaps = []
-    this.currentDrawUndoBitmap = -1
+    this.currentDrawUndoBitmap = this._drawUndoHead = -1
+    this._drawUndoBase = null
     this._drawPenLocation = [NaN, NaN, NaN]
     this._drawPenAxCorSag = -1
     this._drawPenFillPts = []
     this._drawLut = null
+    this._drawRgba = null
     this.view?.clearDrawing()
     this._emitDrawingChanged('close')
     this.drawScene()
@@ -8272,33 +8688,83 @@ export default class NiiVue extends EventTarget {
    * before each edit; call it yourself before an edit made through the
    * extension context (`ctx.drawing.update(bitmap)`: an extension's wand,
    * slice interpolation, ...) so that edit is undoable too. Push once per
-   * committed edit, not per hover preview. No-op without a drawing.
+   * committed edit, not per hover preview. No-op without a drawing. Write
+   * the bitmap directly only with a `refreshDrawing()` before the next
+   * snapshot: only voxels refreshed or marked dirty are re-encoded.
    * @example nv1.drawAddUndoBitmap(); ctx.drawing.update(bitmap)
    */
   drawAddUndoBitmap(): void {
-    const drawingVol = this.model.drawingVolume
-    if (!drawingVol) return
-    const undoResult = addUndoBitmap({
-      drawBitmap: getDrawingBitmap(drawingVol),
-      drawUndoBitmaps: this.drawUndoBitmaps,
-      currentDrawUndoBitmap: this.currentDrawUndoBitmap,
-      maxDrawUndoBitmaps: this.maxDrawUndoBitmaps,
-      drawFillOverwrites: this.model.draw.isFillOverwriting,
-    })
-    this.drawUndoBitmaps = undoResult.drawUndoBitmaps
-    this.currentDrawUndoBitmap = undoResult.currentDrawUndoBitmap
-    if (undoResult.drawBitmap)
-      setDrawingBitmap(drawingVol, undoResult.drawBitmap)
-    // Non-overwriting mode restores the prior snapshot's voxels anywhere, so
-    // the next upload and drawingChanged must cover the whole drawing.
-    if (undoResult.needsRefresh) {
-      const d = drawingVol.dimsRAS as number[]
-      const all = (): VoxelBox => ({
-        min: [0, 0, 0],
-        max: [d[1] - 1, d[2] - 1, d[3] - 1],
-      })
-      this._drawDirtyBox = all()
-      this._drawChangeBox = all()
+    const entry = this._drawUndoSnapshot()
+    if (entry) this._storeDrawUndo(entry)
+  }
+
+  // The drawing as an undo entry, or null when it equals the current entry:
+  // nothing written since, or only writes that changed no brick (a wand
+  // preview put in and taken out).
+  private _drawUndoSnapshot(): DrawUndoEntry | null {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    if (!dv || !d) return null
+    const shown = this.drawUndoBitmaps[this.currentDrawUndoBitmap]
+    const isAtShown = shown !== undefined && shown === this._drawUndoBase
+    if (isAtShown && this._drawUndoDirty === null) return null
+    const entry = encodeDrawUndo(
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+    )
+    if (!isAtShown || entry.some((b, i) => b !== shown[i])) return entry
+    this._drawUndoDirty = null
+    return null
+  }
+
+  // An empty ring of `maxDrawUndoBitmaps` slots, fixed until the next clear
+  // (a new or loaded drawing). At least 2: one slot holds the latest state.
+  private _clearDrawUndo(): void {
+    const cap = Math.max(2, Math.round(this.maxDrawUndoBitmaps) || 8)
+    this._drawUndoCap = cap
+    this.drawUndoBitmaps = Array.from({ length: cap }, () => [])
+    this.currentDrawUndoBitmap = this._drawUndoHead = cap
+  }
+
+  // Drop the redo states ahead of the current entry (an edit abandons them),
+  // then append `entry` as the newest.
+  private _storeDrawUndo(entry: DrawUndoEntry): void {
+    const max = this._drawUndoCap
+    const entries = this.drawUndoBitmaps
+    let cur = this.currentDrawUndoBitmap
+    for (let j = cur; j !== this._drawUndoHead; ) {
+      j = (j + 1) % max
+      entries[j] = []
+    }
+    cur = cur + 1 < max ? cur + 1 : 0
+    entries[cur] = entry
+    this._drawUndoBase = entry
+    this._drawUndoDirty = null
+    this.currentDrawUndoBitmap = this._drawUndoHead = cur
+  }
+
+  /**
+   * Copy the current undo entry's labels back over voxels an edit since
+   * overwrote (a non-overwriting pen fill), reading only the bricks it touched.
+   */
+  _mergeDrawUndoLabels(): void {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const entry = this.drawUndoBitmaps[this.currentDrawUndoBitmap]
+    if (!dv || !d || !entry?.length) return
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      true,
+    )
+    if (box) {
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
     }
   }
 
@@ -8347,19 +8813,109 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
-  drawUndo(): void {
-    if (!this.model.drawingVolume) return
-    const result = drawUndo({
-      drawUndoBitmaps: this.drawUndoBitmaps,
-      currentDrawUndoBitmap: this.currentDrawUndoBitmap,
-      drawBitmap: getDrawingBitmap(this.model.drawingVolume),
-    })
-    if (result) {
-      setDrawingBitmap(this.model.drawingVolume, result.drawBitmap)
-      this.currentDrawUndoBitmap = result.currentDrawUndoBitmap
-      this._emitDrawingChanged('undo')
+  /**
+   * Paint bucket at `mm`, as one undo step: fill the connected voxels sharing
+   * that voxel's label with `drawPenValue`. An empty voxel fills up to any
+   * label; a labelled one recolours its region (pen value 0 erases it). An
+   * axial, coronal or sagittal `sliceType` keeps the fill in that plane
+   * (4-connected); otherwise it grows in 3D (6-connected). Ignores
+   * `drawIsFillOverwriting`. Returns the number of voxels filled.
+   * @example nv1.drawBucketFill([0, 0, 0], SLICE_TYPE.AXIAL)
+   */
+  drawBucketFill(mm: ArrayLike<number>, sliceType?: number): number {
+    const vol = this.model.getVolumes()[0]
+    if (!vol?.matRAS) return 0
+    const v = NVTransforms.mm2vox(vol, mm)
+    const inPlane = sliceType !== undefined && sliceType >= 0 && sliceType <= 2
+    return this._drawBucketFillVoxel(
+      [v[0], v[1], v[2]],
+      inPlane ? sliceTypeDim(sliceType) : undefined,
+    )
+  }
+
+  /** `drawBucketFill` at a RAS voxel; `plane` is the axis held fixed. */
+  _drawBucketFillVoxel(
+    voxel: [number, number, number],
+    plane?: number,
+  ): number {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    if (!dv || !d) return 0
+    const before = this._drawUndoSnapshot()
+    const r = bucketFill(
+      getDrawingBitmap(dv),
+      d,
+      voxel,
+      this.model.draw.penValue,
+      plane,
+    )
+    if (r.filled > 0) {
+      if (before) this._storeDrawUndo(before)
+      this._markDrawDirtyVoxel(...r.min)
+      this._markDrawDirtyVoxel(...r.max)
       this.refreshDrawing()
+      this._emitDrawingChanged('stroke', true)
     }
+    return r.filled
+  }
+
+  /**
+   * Step back one drawing state. The states form a ring of
+   * `maxDrawUndoBitmaps`: undo past the oldest wraps to the newest.
+   */
+  drawUndo(): void {
+    this._drawUndoStep(-1)
+  }
+
+  /** Step forward one drawing state (wraps from the newest to the oldest). */
+  drawRedo(): void {
+    this._drawUndoStep(1)
+  }
+
+  private _drawUndoStep(dir: 1 | -1): void {
+    const dv = this.model.drawingVolume
+    const d = dv?.dimsRAS
+    const max = this._drawUndoCap
+    if (!dv || !d || !this.drawUndoBitmaps[this.currentDrawUndoBitmap]?.length)
+      return
+    const latest = this._drawUndoSnapshot()
+    if (latest) {
+      // Edited since: nothing ahead to redo. Store the latest state first, so
+      // redo and the wrap can return to it.
+      if (dir > 0) return
+      this._storeDrawUndo(latest)
+    }
+    // The next stored state, skipping empty slots.
+    const from = this.currentDrawUndoBitmap
+    let i = from
+    do i = (i + dir + max) % max
+    while (i !== from && !this.drawUndoBitmaps[i]?.length)
+    if (i === from) return
+    const entry = this.drawUndoBitmaps[i]
+    const box = applyDrawUndo(
+      entry,
+      getDrawingBitmap(dv),
+      [d[1], d[2], d[3]],
+      this._drawUndoBase,
+      this._drawUndoDirty,
+      false,
+    )
+    this.currentDrawUndoBitmap = i
+    // Marks only the upload and event: the drawing now equals the entry, so
+    // no brick is dirty (a box grown over consecutive distant undos would be).
+    if (box) {
+      this._markDrawDirtyVoxel(...box.min)
+      this._markDrawDirtyVoxel(...box.max)
+    }
+    this._drawUndoBase = entry
+    this._drawUndoDirty = null
+    const action = dir < 0 ? 'undo' : 'redo'
+    if (!box) {
+      this._emitDrawingChanged(action)
+      return
+    }
+    this._emitDrawingChanged(action, true)
+    this.refreshDrawing()
   }
 
   /**
@@ -8372,9 +8928,10 @@ export default class NiiVue extends EventTarget {
     const drawing = this.model.drawingVolume
     const isMarked = this._drawStrokeMarked
     this._drawStrokeMarked = false
+    // A refresh no stroke marked (clear, an extension's update) may change any
+    // voxel: upload and snapshot everything, whatever strokes follow.
+    if (!isMarked) this._drawUndoDirty = 'all'
     if (!drawing || !this.view) return
-    // A refresh no stroke marked (undo, clear, an extension's update) may
-    // change any voxel: upload everything, whatever strokes follow.
     if (!isMarked) this._drawDirtyBox = null
     markVolumeDataChanged(drawing)
     this._drawingDirty = true
@@ -8390,6 +8947,17 @@ export default class NiiVue extends EventTarget {
    * refresh, or the next refresh is treated as bounded.
    */
   markDrawDirty(x: number, y: number, z: number, radius = 0): void {
+    // Edits index the drawing with the background's grid; on another grid a
+    // box does not locate them. Leave the refresh unmarked: a full upload and
+    // a drawingChanged without a box.
+    const dims = this.model.drawingVolume?.dimsRAS
+    const back = this.model.getVolumes()[0]?.dimsRAS
+    if (dims && back && !validateDrawingDimensions(dims, back)) return
+    this._markDrawDirtyVoxel(x, y, z, radius)
+  }
+
+  /** `markDrawDirty` for a voxel already in the drawing's own grid. */
+  _markDrawDirtyVoxel(x: number, y: number, z: number, radius = 0): void {
     const r = Math.max(0, Math.ceil(radius))
     // The pen clamps an off-volume point to the edge, so grow the box from there.
     const dims = this.model.drawingVolume?.dimsRAS
@@ -8403,6 +8971,8 @@ export default class NiiVue extends EventTarget {
       this._drawDirtyBox = growVoxelBox(this._drawDirtyBox, x, y, z, r)
     this._drawStrokeMarked = true
     this._drawChangeBox = growVoxelBox(this._drawChangeBox, x, y, z, r)
+    if (this._drawUndoDirty !== 'all')
+      this._drawUndoDirty = growVoxelBox(this._drawUndoDirty, x, y, z, r)
   }
 
   /**
@@ -8431,39 +9001,58 @@ export default class NiiVue extends EventTarget {
     if (!dims) return
     // Build or reuse cached label LUT
     const lut = drawingLut(this, this.model.draw.colormap)
-    const rgba = drawingBitmapToRGBA(
-      getDrawingBitmap(this.model.drawingVolume),
-      lut.lut,
-      lut.min ?? 0,
-      this.model.draw.opacity,
-    )
+    const bitmap = getDrawingBitmap(this.model.drawingVolume)
+    const volDims: [number, number, number] = [dims[1], dims[2], dims[3]]
+    // A pen stroke recorded a dirty box: only those voxels changed, so only
+    // they are converted and uploaded (the box into a single drawing texture,
+    // the chunks it touches into per-chunk ones). A null box
+    // (undo/clear/first build), a new palette or opacity (both baked into the
+    // rgba) or a drawing of another size converts and uploads everything.
+    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
+    const isSamePalette = uploadKey === this._drawUploadedKey
+    this._drawUploadedKey = uploadKey
+    const isReused = this._drawRgba?.length === bitmap.length * 4
+    const rgba =
+      isReused && this._drawRgba
+        ? this._drawRgba
+        : new Uint8Array(bitmap.length * 4)
+    this._drawRgba = rgba
+    const dirtyBox =
+      isReused && isSamePalette && this._drawDirtyBox
+        ? this._drawDirtyBox
+        : null
+    // The box may reach past the volume by the pen radius; off it entirely,
+    // there is nothing to convert.
+    const convertBox = dirtyBox ? clampVoxelBox(dirtyBox, volDims) : null
+    if (!dirtyBox || convertBox) {
+      drawingBitmapToRGBAInto(
+        bitmap,
+        rgba,
+        lut.lut,
+        lut.min ?? 0,
+        this.model.draw.opacity,
+        volDims,
+        convertBox,
+      )
+    }
     // The drawing layer shares the background volume's ChunkPlan (1-voxel
     // halo) so chunk indices and texDims line up. Passing it switches both
     // renderers to per-chunk drawing textures for oversized volumes.
     const plan = this.model.volumes[0]?.chunkPlan
-    // Incremental upload: if a pen stroke recorded a dirty box, refresh only the
-    // chunks it touched (halo-inclusive). A null box (undo/clear/first build)
-    // or a new palette or opacity (both baked into the rgba) uploads every
-    // chunk. NOTE: the rgba above is still built from the whole bitmap — a
-    // fully chunked drawing bitmap is Phase 2.
-    const uploadKey = `${this._drawLutKey}@${this.model.draw.opacity}`
-    const isSamePalette = uploadKey === this._drawUploadedKey
-    this._drawUploadedKey = uploadKey
+    // Incremental upload: refresh only the chunks the dirty box touched
+    // (halo-inclusive).
     const dirtyChunks =
-      plan && this._drawDirtyBox && isSamePalette
-        ? chunksOverlappingVoxelBox(
-            plan,
-            this._drawDirtyBox.min,
-            this._drawDirtyBox.max,
-          )
+      plan && dirtyBox
+        ? chunksOverlappingVoxelBox(plan, dirtyBox.min, dirtyBox.max)
         : undefined
     this._drawDirtyBox = null
     this._drawStrokeMarked = false
     this.view.refreshDrawing(
       rgba,
-      [dims[1], dims[2], dims[3]],
+      volDims,
       plan,
       dirtyChunks,
+      convertBox ?? undefined,
     )
   }
 
@@ -8481,7 +9070,8 @@ export default class NiiVue extends EventTarget {
    * A drawing whose header has no spatial transform (qform and sform codes 0)
    * is placed by index, so it must match the background's dims.
    * Resolves false on failure, or when a later `loadDrawing`,
-   * `createEmptyDrawing` or `closeDrawing` lands while this one is loading.
+   * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
+   * while this one is loading.
    */
   async loadDrawing(
     source: string | File | ImageFromUrlOptions,
@@ -8560,18 +9150,7 @@ export default class NiiVue extends EventTarget {
       }
       const dv = createDrawingVolume(back)
       dv.img = drawImg
-      this.model.drawingVolume = dv
-      // Initialize undo
-      const cleared = clearAllUndoBitmaps(
-        this.drawUndoBitmaps,
-        this.maxDrawUndoBitmaps,
-      )
-      this.drawUndoBitmaps = cleared.drawUndoBitmaps
-      this.currentDrawUndoBitmap = cleared.currentDrawUndoBitmap
-      this.model.draw.isEnabled = true
-      this._drawLut = null
-      this.refreshDrawing()
-      this._emitDrawingChanged('load')
+      this._installDrawing(dv, 'load')
       return true
     } catch (err) {
       log.warn('loadDrawing failed:', err)
@@ -8605,7 +9184,8 @@ export default class NiiVue extends EventTarget {
   }
 
   destroy(): void {
-    this._documentLoad?.abort()
+    this._supersedeScene()
+    this.cancelDrawingLoad()
     // A second call would reach renderers whose GPU device is already gone.
     if (this._destroyed) return
     this._destroyed = true
@@ -8631,8 +9211,7 @@ export default class NiiVue extends EventTarget {
       this._dprMediaQuery = null
     }
     if (this.view) this.view.destroy()
-    this._chunkStreamEmitter.reset()
-    this._chunkStreamWiredView = null
+    this._unwireViewHooks()
     // Release any settle waiter now: no frame will follow.
     for (const waiter of this._chunkFrameWaiters) waiter(true)
     // Nor will a queued GPU update run.
@@ -8750,7 +9329,11 @@ export default class NiiVue extends EventTarget {
     const canonical = NVCmaps.addColormap(name, cmap)
     const def = NVCmaps.lookupColorMap(canonical)
     for (const vol of this.model.getVolumes()) {
-      if (vol.colormap && NVCmaps.lookupColorMap(vol.colormap) === def)
+      if (
+        vol.colormap &&
+        NVCmaps.lookupColorMap(vol.colormap) === def &&
+        !NVModel.showsOwnTable(vol)
+      )
         NVModel.applyColormap(vol, vol.colormap)
     }
     // A layer using this name took its LUT from it when either the old or the
@@ -8883,6 +9466,7 @@ export default class NiiVue extends EventTarget {
         linkData: options?.linkData,
         linkUrl: options?.linkUrl,
         format: options?.format,
+        maxBytes: options?.maxBytes,
       },
       this.opts.matcaps,
     )
@@ -8948,7 +9532,11 @@ export default class NiiVue extends EventTarget {
     // Without a resolver (nv-mcp, older hosts) the embedded manifest is used as
     // before saved sources: it restores slides opened from a hosted manifest.
     if (sp.source && restore.resolve) {
-      const src = await openSlideSource(restore, sp.source)
+      const src = await openSlideSource(
+        restore,
+        sp.source,
+        sp.manifest?.attribution,
+      )
       if (signal.aborted || this._slidePlaneGen !== slideGen)
         return src?.dispose?.()
       if (src) {
@@ -9149,9 +9737,14 @@ export default class NiiVue extends EventTarget {
    * and a streamed volume is skipped with a warning. A slide with a saved
    * source and no hosted manifest is skipped when the resolver yields no
    * source, and rebuilt from its embedded manifest when there is no resolver.
-   * A
-   * newer `loadDocument` supersedes this one: its pending source opens are
-   * aborted and anything they would add is dropped.
+   *
+   * Embedded and linked volumes and meshes load before the document replaces
+   * the scene. A replacing load (document, volume, mesh or image) started
+   * before then cancels it and leaves the scene as it was; afterwards a document
+   * or volume load cancels only what is still to come (streamed volumes,
+   * drawing, slide plane). A cancelled document emits no `documentLoaded`.
+   * Volumes, meshes and signals added meanwhile join the document; a slide
+   * plane set meanwhile wins over the document's.
    * Restored slides are viewer-owned: clearing or replacing the plane, or
    * destroying the viewer, disposes them. Reopen the document to reuse them.
    */
@@ -9164,14 +9757,31 @@ export default class NiiVue extends EventTarget {
     },
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
-    this._documentLoad?.abort()
+    this._supersedeScene()
+    // Items added while this document loads join it; earlier ones it replaces.
+    const atStart = {
+      signals: new Set(this.model.signals),
+      volumes: new Set(this.model.volumes),
+      meshes: new Set(this.model.meshes),
+      slideGen: this._slidePlaneGen,
+    }
     const load = new AbortController()
     this._documentLoad = load
     const restore: SourceRestore = {
       resolve: options?.resolveSource,
       signal: load.signal,
       groups: new Map(),
+      pending: new Map(),
     }
+    // Volumes installed after the commit. Their ids stay reserved until then: a
+    // volume added meanwhile must not take one that a saved link names.
+    const reserved: NVModel['reservedVolumes'] = []
+    const releasePending = () => {
+      for (const src of restore.pending.values()) disposeSource(src)
+      restore.pending.clear()
+      reserved.length = 0
+    }
+    load.signal.addEventListener('abort', releasePending)
     // Fetch the document file
     const buffer = await NVLoader.fetchFile(source)
     // Superseded by a newer loadDocument: leave the scene to it.
@@ -9198,12 +9808,9 @@ export default class NiiVue extends EventTarget {
     for (const v of doc.volumes ?? [])
       if (v.source !== undefined)
         v.source = checkedSource(v.source, v.name ?? '')
-    // Colormaps first: volumes resolve their colormap names while rebuilding.
-    // All are checked before any is registered, so a malformed one rejects
-    // the document without recoloring the live scene.
-    const colormaps = Object.entries(doc.colormaps ?? {})
-    for (const [name, cmap] of colormaps) NVCmaps.colormapEntry(name, cmap)
-    for (const [name, cmap] of colormaps) this.addColormap(name, cmap)
+    // Checked before anything loads: a malformed colormap rejects the document.
+    // Its items load under private names; the commit registers the real ones.
+    const names = NVCmaps.aliasColormaps(doc.colormaps ?? {})
     // An invalid layout falls back to the default rather than reject the
     // scene; drawColormap likewise, after applyDocumentToModel below.
     try {
@@ -9213,13 +9820,142 @@ export default class NiiVue extends EventTarget {
       if (doc.layout) doc.layout.customLayout = null
     }
 
-    // Clear existing data (releases GPU resources)
-    this.closeDrawing()
-    this.clearSlidePlane()
-    const slideGen = this._slidePlaneGen
-    await this.removeAllVolumes()
-    await this.removeAllMeshes()
+    // Load every item before touching the scene, so a load that supersedes
+    // this one before the commit below leaves the current scene untouched.
+    // Volumes load in order: a resolver's frame groups follow it.
+    const volumes: PreparedDocumentVolume[] = []
+    let meshes: NVMeshType[]
+    try {
+      for (const v of doc.volumes ?? []) {
+        const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
+        const saved = entry?.source
+        if (!entry) volumes.push(null)
+        // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
+        else if (saved && !entry.data && !entry.url) {
+          const stream = await openStreamedSource(
+            { ...entry, source: saved },
+            restore,
+          )
+          volumes.push(stream ? { entry, stream } : null)
+        } else {
+          renameColormaps(entry, names.alias)
+          const image = await NVDocument.prepareVolume(entry)
+          if (image) renameColormaps(image, names.unalias)
+          if (image && saved) await attachFrameSource(image, saved, restore)
+          volumes.push(image ? { entry, image } : null)
+        }
+        if (load.signal.aborted) return
+      }
+      meshes = (
+        await Promise.all(
+          (doc.meshes ?? []).map(async (m) => {
+            const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
+            if (!entry) return null
+            renameColormaps(entry, names.alias)
+            const mesh = await NVDocument.prepareMesh(entry)
+            if (mesh) renameColormaps(mesh, names.unalias)
+            return mesh
+          }),
+        )
+      ).filter((m) => m !== null)
+    } catch (err) {
+      load.abort()
+      throw err
+    } finally {
+      names.release()
+    }
     if (load.signal.aborted) return
+
+    // Commit: replace the scene synchronously, so no other load interleaves.
+    // From here a mesh or image load no longer cancels it.
+    this._documentLoad = null
+    this._documentTail = load
+    try {
+      const firstStream = volumes.findIndex((p) => p?.stream)
+      const rest = firstStream < 0 ? [] : volumes.splice(firstStream)
+      // A listener may start another load, so none runs until the scene is whole.
+      const held: Event[] = []
+      this._heldEvents = held
+      let committed: { installed: (NVImage | null)[]; slideGen: number }
+      try {
+        committed = this._commitDocument(doc, restore, {
+          volumes,
+          rest,
+          meshes,
+          atStart,
+          fill: options?.fill ?? this._settingsFillPolicy,
+        })
+        // After the commit, which may rename them.
+        reserved.push(...rest.flatMap((p) => (p ? { id: p.entry.id } : [])))
+        this.model.reservedVolumes = reserved
+      } finally {
+        // Includes events the listeners emit, so the order holds.
+        for (const event of held) this.dispatchEvent(event)
+        this._heldEvents = null
+      }
+      await this._finishDocument(doc, load, restore, {
+        rest,
+        ...committed,
+        resolveUrl,
+      })
+    } finally {
+      releasePending()
+      if (this._documentTail === load) this._documentTail = null
+    }
+  }
+
+  /** Events emitted while a document commits; null otherwise. */
+  private _heldEvents: Event[] | null = null
+
+  /** The synchronous part of loadDocument: the scene becomes the document's. */
+  private _commitDocument(
+    doc: NVDocument.NVDocumentData,
+    restore: SourceRestore,
+    prepared: {
+      volumes: PreparedDocumentVolume[]
+      rest: PreparedDocumentVolume[]
+      meshes: NVMeshType[]
+      atStart: {
+        signals: Set<NVSignalType>
+        volumes: Set<NVImage>
+        meshes: Set<NVMeshType>
+        slideGen: number
+      }
+      fill: SettingsFillPolicy | undefined
+    },
+  ): { installed: (NVImage | null)[]; slideGen: number } {
+    const { volumes, rest, meshes, atStart, fill } = prepared
+    // It would write its own camera over the document's.
+    this._animation?.stop('superseded')
+    this.closeDrawing()
+    // A slide plane set since the load began wins over the document's.
+    let slideGen = atStart.slideGen
+    if (slideGen === this._slidePlaneGen || !this._slidePlane) {
+      this.clearSlidePlane()
+      slideGen = this._slidePlaneGen
+    }
+    const lateVolumes = this.model.volumes.filter(
+      (v) => !atStart.volumes.has(v),
+    )
+    const lateMeshes = this.model.meshes.filter((m) => !atStart.meshes.has(m))
+    this._clearVolumes(lateVolumes)
+    this._clearMeshes(lateMeshes)
+    for (const [name, cmap] of Object.entries(doc.colormaps ?? {}))
+      this.addColormap(name, cmap)
+    // Late volumes keep their ids; a document volume that clashes is renamed,
+    // with the links to it.
+    const entries = [...volumes, ...rest].flatMap((p) => p?.entry ?? [])
+    const saved = doc.volumes ?? []
+    const renamed = new Map<string | undefined, string>()
+    for (const { id } of saved)
+      if (id !== undefined && lateVolumes.some((v) => v.id === id))
+        renamed.set(id, uniqueVolumeId(id, [...lateVolumes, ...saved]))
+    if (renamed.size) {
+      for (const e of entries) {
+        e.id = renamed.get(e.id) ?? e.id
+        e.modulationImage = renamed.get(e.modulationImage) ?? e.modulationImage
+      }
+    }
     // Loads deferred behind an earlier thumbnail would replace the document.
     this._deferredVolumes = null
     this._deferredMeshes = null
@@ -9240,11 +9976,17 @@ export default class NiiVue extends EventTarget {
     const signalsBefore = [...this.model.signals]
     const annotationsBefore = this.model.annotations.map((a) => a.id)
     const customDataBefore = this.model.customData
-    NVDocument.applyDocumentToModel(
-      this.model,
-      doc,
-      options?.fill ?? this._settingsFillPolicy,
-    )
+    NVDocument.applyDocumentToModel(this.model, doc, fill)
+    // Shown once it loads (_finishDocument): set, it would defer other loads.
+    this.model.ui.isThumbnailVisible = false
+    // Late signals were announced already: they keep their ids and are not
+    // announced again; a document signal that clashes is renamed instead.
+    const lateSignals = signalsBefore.filter((s) => !atStart.signals.has(s))
+    const docSignals = this.model.signals.splice(0)
+    for (const s of docSignals)
+      s.attachedToId = renamed.get(s.attachedToId) ?? s.attachedToId
+    for (const s of [...lateSignals, ...docSignals]) this.model.addSignal(s)
+    this.model.signals.push(...this.model.signals.splice(0, lateSignals.length))
     // Checked once resolved, so a filled default counts too; after the clear,
     // so it must not throw. Older documents saved 'gray'. One may embed a
     // 'Draw', which keeps that name for its volumes while the drawing shows
@@ -9252,11 +9994,12 @@ export default class NiiVue extends EventTarget {
     const drawCmap: unknown = this.model.draw.colormap
     if (typeof drawCmap !== 'string' || !NVCmaps.isDrawingColormap(drawCmap)) {
       log.warn(
-        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs 0..255; using the default`,
+        `loadDocument: drawColormap ${JSON.stringify(drawCmap)} is not a label colormap with IDs in 1..255; using the default`,
       )
       this.model.draw.colormap = DRAW_DEFAULTS.colormap
     }
     for (let i = 0; i < signalsBefore.length; i++) {
+      if (lateSignals.includes(signalsBefore[i])) continue
       this.emit('signalRemoved', { signal: signalsBefore[i], index: i })
     }
     this.emit('annotationChanged', {
@@ -9281,133 +10024,140 @@ export default class NiiVue extends EventTarget {
       })
     }
 
-    // Restore thumbnail if present in document
-    const thumbnailUrl = this.model.ui.thumbnailUrl
-      ? resolveUrl
-        ? resolveUrl(this.model.ui.thumbnailUrl, 'thumbnail')
-        : this.model.ui.thumbnailUrl
-      : null
-    if (thumbnailUrl) {
-      this.model.ui.thumbnailUrl = thumbnailUrl
-      this.opts.thumbnail = thumbnailUrl
-      this.model.ui.isThumbnailVisible = true
-      // A thumbnail is decoration: one that cannot load (relative path,
-      // offline, blocked) must not cost the document its data.
-      try {
-        if (this.view) await this.view.loadThumbnail(thumbnailUrl)
-        if (load.signal.aborted) return
-      } catch (err) {
-        log.warn(`loadDocument: thumbnail not loaded: ${err}`)
-        this.model.ui.isThumbnailVisible = false
-      }
-    } else if (this.model.ui.thumbnailUrl) {
-      // Refused by resolveUrl: never requested, never shown.
-      this.model.ui.isThumbnailVisible = false
-    }
-
-    // Reconstruct volumes SEQUENTIALLY so document order is preserved —
-    // addVolume pushes when its async prepare resolves, so a parallel map would
-    // let a fast-loading volume land in the wrong slot (volume order defines
-    // background vs overlays, and modulator/drawing links depend on it).
-    // Reconstruction goes through the model (one GPU update for the whole
-    // load, below), so emit the events the controller's addVolume/addMesh/
+    // Volumes up to the first streamed one install now; that one loads
+    // asynchronously, so it and the rest install in order after the commit.
+    // Reconstruction goes through the model (_finishDocument updates the
+    // GPU), so emit the events the controller's addVolume/addMesh/
     // addSignal would have: each after its item is in the collection.
-    let isBackgroundSkipped = false
-    for (const [i, v] of (doc.volumes ?? []).entries()) {
-      const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
-      if (!entry) {
-        if (i === 0) isBackgroundSkipped = true
-        continue
-      }
-      const saved = entry.source
-      // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
-      if (saved && !entry.data && !entry.url) {
-        // Added (and announced) through addVolume, like loadChunkedVolume.
-        const restored = await restoreStreamedVolume(
-          this,
-          { ...entry, source: saved },
-          restore,
-        )
-        if (load.signal.aborted) return
-        if (!restored && i === 0) isBackgroundSkipped = true
-        continue
-      }
-      const volume = await NVDocument.reconstructVolume(this.model, entry)
-      if (volume && saved) await attachFrameSource(volume, saved, restore)
-      if (load.signal.aborted) {
-        // A newer document cleared the scene; this volume is not part of it.
-        const at = volume ? this.model.volumes.indexOf(volume) : -1
-        if (at >= 0) this.model.volumes.splice(at, 1)
-        return
-      }
-      if (volume) this.emit('volumeLoaded', { volume })
-      else if (i === 0) isBackgroundSkipped = true
-    }
-    // Meshes have no background/overlay ordering role; load them in parallel.
-    const meshesBefore = this.model.meshes.length
-    const added = await Promise.all(
-      (doc.meshes ?? []).map((m) => {
-        const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
-        return entry ? NVDocument.reconstructMesh(this.model, entry) : undefined
-      }),
+    const installed = volumes.map((p) =>
+      this._installDocumentVolume(p, restore),
     )
-    if (load.signal.aborted) {
-      // A newer document cleared the scene; these meshes are not part of it.
-      this.model.meshes = this.model.meshes.filter((m) => !added.includes(m))
-      return
-    }
-    // Parallel loads append as they finish; restore the document's order.
-    const loaded = this.model.meshes.slice(meshesBefore)
-    this.model.meshes = [
-      ...this.model.meshes.slice(0, meshesBefore),
-      ...loaded
-        .filter((m) => added.includes(m))
-        .sort((a, b) => added.indexOf(a) - added.indexOf(b)),
-      ...loaded.filter((m) => !added.includes(m)),
-    ]
-    for (const mesh of this.model.meshes.slice(meshesBefore)) {
-      this.emit('meshLoaded', { mesh })
-    }
-    for (const signal of this.model.signals) {
-      this.emit('signalLoaded', { signal })
-    }
+    // Late volumes keep their ids and stack after those installed here.
+    this.model.volumes.push(...this.model.volumes.splice(0, lateVolumes.length))
+    this.model.meshes = [...meshes, ...lateMeshes]
+    this.model._setupPivot3D()
+    for (const mesh of meshes) this.emit('meshLoaded', { mesh })
+    for (const signal of docSignals) this.emit('signalLoaded', { signal })
+    // The document owns its graph (#992). Only the spectrum of a volume added
+    // meanwhile is still automatic: _clearVolumes retired any other.
+    this._autoShowedGraph = false
+    this._isGraphVisibleSet = true
+    return { installed, slideGen }
+  }
 
-    // Update GPU resources and render
+  private _installDocumentVolume(
+    p: PreparedDocumentVolume,
+    restore: SourceRestore,
+  ): NVImage | null {
+    if (!p?.image) return null
+    restore.pending.delete(p.image)
+    const volume = NVDocument.installVolume(this.model, p.image, p.entry)
+    this.emit('volumeLoaded', { volume })
+    return volume
+  }
+
+  /**
+   * The part of loadDocument after its commit: the thumbnail, streamed
+   * volumes, GPU upload, drawing and slide plane. A scene or volume load
+   * cancels it.
+   */
+  private async _finishDocument(
+    doc: NVDocument.NVDocumentData,
+    load: AbortController,
+    restore: SourceRestore,
+    tail: {
+      rest: PreparedDocumentVolume[]
+      installed: (NVImage | null)[]
+      slideGen: number
+      resolveUrl?: DocumentUrlResolver
+    },
+  ): Promise<void> {
+    const { rest, installed, resolveUrl } = tail
+    const reserved = this.model.reservedVolumes
+    // The commit replaced the scene on the CPU; the view must not keep the
+    // old scene's released resources across the awaits below.
     await this._updateGLChanged()
     if (load.signal.aborted) return
     // A document's fontScale/fontMinSize take effect at resize (#377).
     this.resize()
+    // Restore thumbnail if present in document
+    const savedThumbnail = this.model.ui.thumbnailUrl
+    // A thumbnail is decoration: one that cannot load (relative path,
+    // offline, blocked) must not cost the document its data.
+    try {
+      const thumbnailUrl =
+        savedThumbnail && resolveUrl
+          ? resolveUrl(savedThumbnail, 'thumbnail')
+          : savedThumbnail
+      if (thumbnailUrl) {
+        this.model.ui.thumbnailUrl = thumbnailUrl
+        this.opts.thumbnail = thumbnailUrl
+        this.isThumbnailVisible = true
+        if (this.view) await this.view.loadThumbnail(thumbnailUrl)
+        this.drawScene()
+      }
+    } catch (err) {
+      log.warn(`loadDocument: thumbnail not loaded: ${err}`)
+      // The setter replays loads deferred behind it; a newer document's own
+      // thumbnail is not ours to hide.
+      if (this._documentTail === load) this.isThumbnailVisible = false
+    }
+
+    for (const p of rest) {
+      if (load.signal.aborted) return
+      if (!p?.stream) {
+        if (p) reserved.shift()
+        installed.push(this._installDocumentVolume(p, restore))
+        continue
+      }
+      restore.pending.delete(p.stream)
+      // Added (and announced) through addVolume, like loadChunkedVolume.
+      const { entry } = p
+      const saved = entry.source as NonNullable<typeof entry.source>
+      installed.push(
+        await restoreStreamedVolume(
+          this,
+          { ...entry, source: saved },
+          p.stream,
+          restore,
+          reserved[0],
+        ),
+      )
+      reserved.shift()
+    }
+    if (rest.length) await this._updateGLChanged()
+    if (load.signal.aborted) return
 
     // Restore drawing from RLE-encoded bitmap in document. It is drawn on the
-    // document's first volume; if resolveUrl skipped that one, volumes[0] is
-    // some other volume and the drawing has nowhere to go.
-    if (isBackgroundSkipped && doc.drawingBitmapRLE) {
-      log.warn('loadDocument: first volume skipped; its drawing is not loaded')
-    } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength) {
-      const back = this.model.getVolumes()[0]
-      if (back) {
-        const dv = createDrawingVolume(back)
-        // Check the claimed length before decodeRLE allocates it.
-        if (doc.drawingBitmapLength !== dv.nVox3D) {
-          log.warn(
-            `loadDocument: drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`,
-          )
-        } else {
-          dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
-        }
-        this._drawingGeneration++ // a loadDrawing still reading loses to this
-        this.model.drawingVolume = dv
-        this.model.draw.isEnabled = true
-        this._drawLut = null
-        this.refreshDrawing()
-        this._emitDrawingChanged('load')
+    // document's first volume; if that one was skipped, or is no longer the
+    // background, there is nowhere for it to go.
+    const back = installed[0]
+    if (doc.drawingBitmapRLE && (!back || this.volumes[0] !== back)) {
+      log.warn(
+        'loadDocument: drawing is not loaded: its volume is not the background',
+      )
+    } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength && back) {
+      const dv = createDrawingVolume(back)
+      // Check the claimed length before decodeRLE allocates it.
+      if (doc.drawingBitmapLength !== dv.nVox3D) {
+        log.warn(
+          `loadDocument: drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`,
+        )
+      } else {
+        dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
       }
+      this._drawingGeneration++ // a loadDrawing still reading loses to this
+      this._installDrawing(dv, 'load')
     }
 
     // Restore a registered slide plane + its slide-space drawing (v8+).
     if (doc.slidePlane) {
       try {
-        await this._restoreSlidePlaneFromDoc(doc.slidePlane, restore, slideGen)
+        await this._restoreSlidePlaneFromDoc(
+          doc.slidePlane,
+          restore,
+          tail.slideGen,
+        )
         if (load.signal.aborted) return
       } catch (err) {
         if (load.signal.aborted) return

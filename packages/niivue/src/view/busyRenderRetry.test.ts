@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
+import { installCanvasGlobals } from '@/testing/viewMocks'
 
-globalThis.HTMLCanvasElement ??= class {} as unknown as typeof HTMLCanvasElement
+installCanvasGlobals()
 const { default: NVViewGL } = await import('@/gl/NVViewGL')
 const { default: NVViewGPU } = await import('@/wgpu/NVViewGPU')
 
@@ -54,11 +55,13 @@ for (const [name, View] of [
   test(`${name} drains a stream with one frame in flight, then stops`, async () => {
     const queued = captureRaf()
     let remaining = 5
+    let waiting = { held: 0, holds: [] as Promise<unknown>[], retrying: 0 }
     const renderer = {
       fadeActive: false,
       pumpChunkUploads: async () =>
         remaining > 0 ? (remaining--, true) : false,
       chunkStreamCounts: () => ({ pending: remaining, inFlight: 0 }),
+      waitingUploads: () => waiting,
     }
     const view = Object.assign(Object.create(View.prototype), {
       volumeRenderer: renderer,
@@ -84,5 +87,28 @@ for (const [name, View] of [
     expect(remaining).toBe(0)
     expect(queued.length).toBe(0)
     expect(frames).toBeLessThan(10)
+    // Held uploads sleep until the hold ends.
+    let release = () => {}
+    const hold = new Promise<void>((r) => {
+      release = r
+    })
+    remaining = 1
+    waiting = { held: 1, holds: [hold], retrying: 0 }
+    renderer.pumpChunkUploads = async () => false
+    view.render()
+    await settle()
+    expect(queued.length).toBe(0)
+    release()
+    await settle()
+    expect(queued.length).toBe(1)
+    queued.length = 0
+    view._renderScheduled = false
+    // A failed brick is asked for again later, not on the next frame.
+    waiting = { held: 0, holds: [], retrying: 1 }
+    view.render()
+    await settle()
+    expect(queued.length).toBe(0)
+    expect(view._retryTimer).toBeTruthy()
+    clearTimeout(view._retryTimer)
   })
 }

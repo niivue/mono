@@ -9,12 +9,17 @@
  * default `PhysicalSize` unit. See `notes/ome-tiff-format.md`.
  */
 
+import { maybeDecompress } from '@/codecs/NVGz'
+import { maybeUnzip } from '@/codecs/NVZip'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { TypedVoxelArray } from '@/NVTypes'
+import { CHANNEL_GRAY_COLORMAP } from './channelColormaps'
+import { centeredAffine } from './channelVolumeFile'
 import {
   LSM_INFO_TAG,
   NEW_SUBFILE_TYPE,
+  parseTiff,
   readTiffImage,
   SAMPLE_FORMAT,
   TIFF_TAG,
@@ -30,6 +35,7 @@ import {
   type OmeTiffInfo,
   omeChannelName,
   omeEffectiveSizeC,
+  omePlaneChannel,
   omePlaneCount,
   omePlaneIndex,
   parseImageJDescription,
@@ -54,6 +60,10 @@ export interface TiffVolumeSelection {
   channel?: number
   /** Timepoint index, below the file's timepoint count. Defaults to 0. */
   timepoint?: number
+  /** Read only the first `slices`. Defaults to all the file holds. */
+  slices?: number
+  /** Stops a read between planes. */
+  signal?: AbortSignal
 }
 
 /** One assembled volume, ready to become a NIfTI. */
@@ -78,20 +88,97 @@ export function describeTiff(tiff: TiffFile): TiffSource {
   }
 }
 
+/**
+ * Parse a TIFF file's bytes, gzipped or zipped (ImageJ saves zipped stacks; the
+ * archive's first TIFF is read), without decoding pixels.
+ */
+export async function openTiff(buffer: ArrayBuffer): Promise<TiffSource> {
+  const raw = await maybeUnzip(await maybeDecompress(buffer), /\.(tiff?|lsm)$/i)
+  return describeTiff(parseTiff(raw))
+}
+
+const RGB_CHANNELS = [
+  { name: 'Red', color: [255, 0, 0] },
+  { name: 'Green', color: [0, 255, 0] },
+  { name: 'Blue', color: [0, 0, 255] },
+]
+
+/**
+ * Channels stored as the samples of each plane: an LSM's, RGB too deep for an
+ * 8-bit colour volume, or as many as ImageJ says. Empty when a plane holds one.
+ */
+function sampleChannels(
+  source: TiffSource,
+): { name?: string; color?: number[] }[] {
+  const ifd = source.tiff.ifds[0]
+  const samples = tagValue(ifd, TIFF_TAG.samplesPerPixel) ?? 1
+  // A corrupt LSM block can claim more channels than the image holds.
+  if (source.lsm) return Array(Math.min(source.lsm.channels, samples)).fill({})
+  const isDeep = tagValue(ifd, TIFF_TAG.bitsPerSample) !== 8
+  if (source.ome || samples < 2 || !isDeep) return []
+  // PhotometricInterpretation 2 is RGB; a fourth sample is alpha.
+  if (tagValue(ifd, TIFF_TAG.photometric) === 2) return RGB_CHANNELS
+  return source.imagej?.channels === samples ? Array(samples).fill({}) : []
+}
+
+/** A channel's stated colour; white for a lone channel that states none. */
+export function tiffChannelColor(
+  source: TiffSource,
+  channel: number,
+): readonly number[] | null {
+  const stated = (source.ome?.channels ?? sampleChannels(source))[channel]
+  if (stated?.color) return stated.color
+  return tiffChannelCount(source) === 1 ? CHANNEL_GRAY_COLORMAP.rgb : null
+}
+
 /** Number of channels the file describes. */
 export function tiffChannelCount(source: TiffSource): number {
   if (source.ome) {
     return omeEffectiveSizeC(source.ome)
   }
-  return source.lsm?.channels ?? source.imagej?.channels ?? 1
+  return sampleChannels(source).length || (source.imagej?.channels ?? 1)
 }
 
-/** Number of timepoints the file describes. */
-export function tiffTimepointCount(source: TiffSource): number {
-  if (source.ome) {
-    return source.ome.sizeT
+/**
+ * Number of timepoints the file holds whole for `channels` (default all), at
+ * least 1. A recording stopped early, or one file of a multi-file OME-TIFF,
+ * describes more.
+ */
+export function tiffTimepointCount(
+  source: TiffSource,
+  channels?: readonly number[],
+): number {
+  const { ome, imagej, lsm } = source
+  if (!ome) {
+    if (lsm) return lsm.frames
+    if (!imagej || imagej.frames < 2) return 1
+    const { step, slices } = imagejPlanes(source, imagej)
+    const held = Math.floor(source.tiff.ifds.length / (step * slices))
+    return Math.max(1, Math.min(imagej.frames, held))
   }
-  return source.lsm?.frames ?? source.imagej?.frames ?? 1
+  // A file of a set split by channel holds every timepoint of its own.
+  const wanted = channels?.length ? channels : [omeEffectiveSizeC(ome) - 1]
+  const lastPlane = (t: number) =>
+    Math.max(...wanted.map((c) => omePlaneIndex(ome, ome.sizeZ - 1, c, t)))
+  const step = lastPlane(1) - lastPlane(0)
+  const held = Math.ceil((source.tiff.ifds.length - lastPlane(0)) / step)
+  return Math.max(1, Math.min(ome.sizeT, held))
+}
+
+/** An ImageJ hyperstack's IFDs from one slice to the next, and its slices. */
+function imagejPlanes(source: TiffSource, imagej: ImageJStackInfo) {
+  // Channels held as samples share one IFD per z and time.
+  const isSampled = sampleChannels(source).length > 0
+  // ImageJ omits `slices` when there is one z per channel and frame, but
+  // `images` still counts every plane.
+  const images =
+    imagej.images > 0 && !isSampled ? imagej.images : source.tiff.ifds.length
+  const step = isSampled ? 1 : imagej.channels
+  const slices =
+    imagej.slices > 0
+      ? imagej.slices
+      : Math.max(1, Math.floor(images / (step * imagej.frames)))
+  return { step, slices, isSampled }
 }
 
 /** Human-readable name for a channel. */
@@ -99,7 +186,31 @@ export function tiffChannelName(source: TiffSource, channel: number): string {
   if (source.ome) {
     return omeChannelName(source.ome, channel)
   }
-  return tiffChannelCount(source) > 1 ? `Channel ${channel}` : 'TIFF'
+  return (
+    sampleChannels(source)[channel]?.name ??
+    (tiffChannelCount(source) > 1 ? `Channel ${channel}` : 'TIFF')
+  )
+}
+
+/**
+ * Throws when the file states other channels than the plane order gives them:
+ * one of a set split by channel would show under another channel's name.
+ */
+export function checkTiffChannels({ ome, tiff }: TiffSource): void {
+  // With several samples per channel, writers differ in what FirstC counts.
+  if (!ome?.tiffData || omeEffectiveSizeC(ome) !== ome.sizeC) return
+  for (const { ifd, z, c, t, count } of ome.tiffData) {
+    const first = omePlaneIndex(ome, z, c, t)
+    const end = Math.min(count, tiff.ifds.length - ifd)
+    for (let i = 0; i < end; i++) {
+      const held = omePlaneChannel(ome, first + i)
+      const expected = omePlaneChannel(ome, ifd + i)
+      if (held !== expected)
+        throw new Error(
+          `OME-TIFF: plane ${ifd + i} holds ${omeChannelName(ome, held)} where ${omeChannelName(ome, expected)} is expected; files of a set split by channel are not joined`,
+        )
+    }
+  }
 }
 
 /**
@@ -118,7 +229,7 @@ export function tiffPlaneIndices(
   // Every branch below picks planes by these; a plain TIFF has one of each.
   for (const [name, value, count] of [
     ['channel', channel, tiffChannelCount(source)],
-    ['timepoint', timepoint, tiffTimepointCount(source)],
+    ['timepoint', timepoint, tiffTimepointCount(source, [channel])],
   ] as const) {
     if (!Number.isInteger(value) || value < 0 || value >= count) {
       throw new Error(
@@ -168,25 +279,23 @@ export function tiffPlaneIndices(
   }
   const imagej = source.imagej
   // A contiguous ImageJ file (over 4 GB) writes only its first IFD.
-  if (imagej && nIfds === 1 && imagej.images > 1) {
+  if (
+    imagej &&
+    nIfds === 1 &&
+    imagej.images > (sampleChannels(source).length || 1)
+  ) {
     throw new Error(
       `TIFF: ImageJ stack has ${imagej.images} images in one directory; contiguous stacks are not supported`,
     )
   }
   if (imagej && (imagej.channels > 1 || imagej.frames > 1)) {
-    // ImageJ omits `slices` when there is one z per channel and frame, but
-    // `images` still counts every plane.
-    const images = imagej.images > 0 ? imagej.images : nIfds
-    const slices =
-      imagej.slices > 0
-        ? imagej.slices
-        : Math.max(1, Math.floor(images / (imagej.channels * imagej.frames)))
+    const { step, slices, isSampled } = imagejPlanes(source, imagej)
     // ImageJ hyperstacks are XYCZT: channel varies fastest. A truncated file
     // yields the planes it has.
-    const first = channel + timepoint * imagej.channels * slices
+    const first = (isSampled ? 0 : channel) + timepoint * step * slices
     const indices = Array.from(
       { length: slices },
-      (_unused, z) => first + z * imagej.channels,
+      (_unused, z) => first + z * step,
     ).filter((i) => i < nIfds)
     if (indices.length === 0) {
       throw new Error(
@@ -222,10 +331,10 @@ function scalarDatatype(image: TiffImage): { code: number; bits: number } {
  * Voxel size in micrometres.
  *
  * OME physical sizes win. Otherwise the in-plane size comes from the
- * `XResolution`/`YResolution` tags (only meaningful when `ResolutionUnit` is a
- * real length) and the z step from an ImageJ `spacing` field. Any axis still
- * unknown falls back to the in-plane size rather than to 1, so a stack of
- * sub-micron pixels does not render as a stack of 1 um slabs.
+ * `XResolution`/`YResolution` tags (in `ResolutionUnit`, or in ImageJ's own
+ * `unit` when that tag states none) and the z step from an ImageJ `spacing`
+ * field. Any axis still unknown falls back to the in-plane size rather than to
+ * 1, so a stack of sub-micron pixels does not render as a stack of 1 um slabs.
  */
 function resolveSpacing(
   source: TiffSource,
@@ -236,7 +345,8 @@ function resolveSpacing(
   let y = stated?.[1] ?? 0
   let z = stated?.[2] ?? 0
   if (x === 0 || y === 0) {
-    const resolution = tiffResolutionMm(source.tiff.ifds[0])
+    const imagejMm = (source.imagej?.unitUm ?? 0) / 1000
+    const resolution = tiffResolutionMm(source.tiff.ifds[0], imagejMm)
     if (resolution) {
       // `tiffResolutionMm` reports mm; this module works in micrometres.
       if (x === 0) x = resolution.x * 1000
@@ -259,34 +369,40 @@ function resolveSpacing(
 /**
  * Assemble the selected planes into a single volume.
  *
- * A plane with 3 or 4 8-bit samples becomes an RGBA volume (matching the 2-D
- * image reader); anything else uses sample 0, because a multi-sample
- * scientific plane is a channel stack, not a colour.
+ * A plane with 3 or more 8-bit samples becomes an RGB24 or RGBA volume;
+ * otherwise one sample is read: the selected channel's when the samples are
+ * channels, else the first.
  */
 export async function readTiffVolume(
   source: TiffSource,
   selection: TiffVolumeSelection = {},
 ): Promise<TiffVolume> {
-  const planes = tiffPlaneIndices(source, selection)
+  const planes = tiffPlaneIndices(source, selection).slice(0, selection.slices)
   const first = await readTiffImage(source.tiff, planes[0])
   const { width, height, samplesPerPixel } = first
-  // An LSM stores its channels as samples: pick one, never composite RGB.
-  const sample = source.lsm ? (selection.channel ?? 0) : 0
+  const sample = sampleChannels(source).length ? (selection.channel ?? 0) : 0
+  // Channels are counted in the file's first image; a later one can hold fewer.
+  if (sample >= samplesPerPixel)
+    throw new Error(`TIFF: plane ${planes[0]} has no channel ${sample}`)
   const isRgb = !source.lsm && samplesPerPixel >= 3 && first.bitsPerSample === 8
   const voxels = width * height
   const nz = planes.length
 
-  const datatype = isRgb
-    ? { code: NiiDataType.DT_RGBA32, bits: 32 }
-    : scalarDatatype(first)
-  const componentsOut = isRgb ? 4 : 1
+  // RGB24, not opaque RGBA, so calMin..calMax can set its transparency in 3D.
+  const componentsOut = isRgb ? Math.min(samplesPerPixel, 4) : 1
+  const datatype = !isRgb
+    ? scalarDatatype(first)
+    : componentsOut === 3
+      ? { code: NiiDataType.DT_RGB24, bits: 24 }
+      : { code: NiiDataType.DT_RGBA32, bits: 32 }
   const img = isRgb
-    ? new Uint8Array(voxels * nz * 4)
+    ? new Uint8Array(voxels * nz * componentsOut)
     : new (first.data.constructor as new (n: number) => TypedVoxelArray)(
         voxels * nz,
       )
 
   for (let z = 0; z < nz; z++) {
+    selection.signal?.throwIfAborted()
     const image = z === 0 ? first : await readTiffImage(source.tiff, planes[z])
     if (image.width !== width || image.height !== height) {
       throw new Error(
@@ -304,14 +420,19 @@ export async function readTiffVolume(
     if (isRgb) {
       const out = img as Uint8Array
       const src = image.data
-      const hasAlpha = samplesPerPixel >= 4
-      for (let i = 0; i < voxels; i++) {
-        const from = i * samplesPerPixel
-        const to = base + i * 4
-        out[to] = src[from]
-        out[to + 1] = src[from + 1]
-        out[to + 2] = src[from + 2]
-        out[to + 3] = hasAlpha ? src[from + 3] : 255
+      if (samplesPerPixel === componentsOut) {
+        out.set(src as Uint8Array, base)
+      } else {
+        for (
+          let i = 0, from = 0, to = base;
+          i < voxels;
+          i++, from += samplesPerPixel, to += 4
+        ) {
+          out[to] = src[from]
+          out[to + 1] = src[from + 1]
+          out[to + 2] = src[from + 2]
+          out[to + 3] = src[from + 3]
+        }
       }
     } else if (samplesPerPixel === 1) {
       img.set(image.data as never, base)
@@ -333,20 +454,20 @@ export async function readTiffVolume(
 }
 
 /**
- * A centred affine for a TIFF volume.
+ * A centred affine for a TIFF volume: the origin-centred grid turned 180
+ * degrees about x, so row 0 is at the top as in an image viewer.
  *
- * Centring on the origin means every channel of one dataset shares a world
- * position regardless of which subset was loaded, matching the Allen loader.
+ * The slice axis turns with the rows; turning rows alone would mirror the
+ * structure. OME-Zarr stores without an orientation are placed the same way.
+ * Centring means every channel of one dataset shares a world position
+ * regardless of which subset was loaded.
  */
-export function tiffVolumeAffine(volume: TiffVolume): number[][] {
+export function tiffVolumeAffine(
+  volume: Pick<TiffVolume, 'dims' | 'spacingUm'>,
+): number[][] {
   const [sx, sy, sz] = volume.spacingUm
-  const [nx, ny, nz] = volume.dims
-  return [
-    [sx, 0, 0, -(nx - 1) * 0.5 * sx],
-    [0, sy, 0, -(ny - 1) * 0.5 * sy],
-    [0, 0, sz, -(nz - 1) * 0.5 * sz],
-    [0, 0, 0, 1],
-  ]
+  const a = centeredAffine(volume.dims, [sx, -sy, -sz])
+  return [a.slice(0, 4), a.slice(4, 8), a.slice(8, 12), a.slice(12, 16)]
 }
 
 /** True when the container advertises tiles, which pyramidal slides use. */

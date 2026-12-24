@@ -1,9 +1,15 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { mat4 } from 'gl-matrix'
+import { ZOOM_2D_MAX } from '@/math/NVTransforms'
 import { DRAG_MODE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type NiiVueGPU from '@/NVControlBase'
 import type { VectorAnnotation } from '@/NVTypes'
+import {
+  makePointerCanvas,
+  makePointerEvent,
+  withMockWindow,
+} from '@/testing/pointerRig'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import {
   crosshairPanThresholdCssPx,
@@ -33,7 +39,14 @@ type FakeCtrlOptions = {
  */
 function fakeCtrl(opts: FakeCtrlOptions = {}) {
   const emit = mock((_type: string, _detail?: unknown) => {})
-  const setCrosshairPos = mock((_mm: [number, number, number]) => {})
+  // Records both setCrosshairPos and the pointer paths' _setCrosshairPos.
+  const setCrosshairPos = mock(
+    (
+      _mm: [number, number, number],
+      _axCorSag?: number,
+      _followPan?: boolean,
+    ) => {},
+  )
   const drawScene = mock(() => {})
   const committed: VectorAnnotation[] = []
   const tile = {
@@ -75,6 +88,7 @@ function fakeCtrl(opts: FakeCtrlOptions = {}) {
     _crosshairPanDidDrag: false,
     emit,
     setCrosshairPos,
+    _setCrosshairPos: setCrosshairPos,
     drawScene,
     _commitAnnotation: (ann: VectorAnnotation) => committed.push(ann),
   }
@@ -182,6 +196,8 @@ describe('handleDragRelease for crosshairPan', () => {
     raw.dragEndXY = [11, 10]
     handleDragRelease(ctrl)
     expect(setCrosshairPos).toHaveBeenCalledTimes(1)
+    // The clicked point is under the pointer: pan-follow must not move it.
+    expect(setCrosshairPos.mock.calls[0][2]).toBe(false)
     expect(raw._activeDragMode).toBe(DRAG_MODE.none)
     expect(raw._pan2DxyzmmAtDragStart).toBeNull()
     expect(raw._crosshairPanDidDrag).toBe(false)
@@ -259,6 +275,46 @@ describe('handleDragRelease for measurement', () => {
     expect(committed[0]?.shape?.type).toBe('measureLine')
     expect(committed[0]?.stats?.length).toBeCloseTo(1)
   })
+})
+
+test('zoom box: centres the crosshair, fits up to native voxels, never zooms out', () => {
+  // 100 px tile spanning [-1, 1] mm: 0.02 mm per canvas px. The box centre
+  // (70, 30) px is (0.4, 0.4) mm; the box fits at 5x.
+  const release = (voxelMM: number | null, isCancelled = false, zoom = 1) => {
+    const { ctrl, raw, setCrosshairPos } = fakeCtrl({ withView: true })
+    raw.model.scene.pan2Dxyzmm = [0, 0, 0, zoom]
+    Object.assign(raw.model, {
+      extentsMin: [-1, -1, -1],
+      extentsMax: [1, 1, 1],
+      interaction: { isYoked3DTo2DZoom: false },
+      getVolumes: () =>
+        voxelMM === null
+          ? []
+          : [
+              {
+                matRAS: mat4.fromScaling(mat4.create(), [voxelMM, voxelMM, 1]),
+              },
+            ],
+    })
+    raw._activeDragMode = DRAG_MODE.roiSelection
+    raw.dragStartXY = [60, 20]
+    raw.dragEndXY = [80, 40]
+    handleDragRelease(ctrl, isCancelled)
+    return { pan: Array.from(raw.model.scene.pan2Dxyzmm), setCrosshairPos }
+  }
+  const expectPan = (pan: number[], want: number[]) => {
+    for (const [i, v] of want.entries()) expect(pan[i]).toBeCloseTo(v)
+  }
+  // 4 native voxels per px caps the 5x fit at 4x; the centre lands mid-tile.
+  const capped = release(0.005)
+  expect(capped.setCrosshairPos.mock.calls[0]?.[0]?.[0]).toBeCloseTo(0.4)
+  expectPan(capped.pan, [-0.4, -0.4, 0, 4])
+  // Already past native resolution: recentre only.
+  expectPan(release(0.04).pan, [-0.4, -0.4, 0, 1])
+  // A cancelled drag (pointercancel) changes nothing.
+  expectPan(release(0.005, true).pan, [0, 0, 0, 1])
+  // No volume grid (mesh only): the 45x fit stops at ZOOM_2D_MAX.
+  expect(release(null, false, 9).pan[3]).toBe(ZOOM_2D_MAX)
 })
 
 describe('handleDragRelease for angle', () => {
@@ -408,53 +464,23 @@ describe('a drag measurement through the real commit', () => {
     })
     expect(ann?.stats?.length).toBeCloseTo(0.2, 6)
     if (!nv) throw new Error('no controller')
+    const ctrl = nv
     // The end handle drags through the same shape rule as the drag.
-    nv.canvas = {
-      width: 100,
-      height: 100,
-      style: {},
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      releasePointerCapture() {},
-    } as never
-    ;(nv.view as unknown as { hitTest: () => unknown }).hitTest = () => ({
+    ctrl.canvas = makePointerCanvas(100, 100)
+    ;(ctrl.view as unknown as { hitTest: () => unknown }).hitTest = () => ({
       tileIndex: 0,
       isRender: false,
       sliceType: 0,
     })
-    nv.model.annotation.isHandleGrab = true
-    const g = globalThis as { window?: unknown }
-    const prior = g.window
-    g.window = {
-      devicePixelRatio: 1,
-      addEventListener() {},
-      removeEventListener() {},
-    }
-    initInteraction(nv)
-    const at = (x: number) =>
-      ({
-        button: 0,
-        buttons: 1,
-        pointerType: 'mouse',
-        pointerId: 1,
-        detail: 1,
-        clientX: x,
-        clientY: 10,
-        shiftKey: false,
-        preventDefault() {},
-      }) as never
-    nv._eventListeners.pointerdown?.(at(20))
-    nv._eventListeners.pointermove?.(at(21))
-    nv._eventListeners.pointerup?.(at(21))
-    g.window = prior
-    expect(nv.annotations[0]?.stats?.length).toBeCloseTo(0.22, 6)
+    ctrl.model.annotation.isHandleGrab = true
+    withMockWindow(() => {
+      initInteraction(ctrl)
+      const at = (clientX: number) => makePointerEvent({ clientX, clientY: 10 })
+      ctrl._eventListeners.pointerdown?.(at(20))
+      ctrl._eventListeners.pointermove?.(at(21))
+      ctrl._eventListeners.pointerup?.(at(21))
+    })
+    expect(ctrl.annotations[0]?.stats?.length).toBeCloseTo(0.22, 6)
   })
 
   test('a drag on a 60 degree tilted slice keeps its world length', () => {

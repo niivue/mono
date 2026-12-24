@@ -27,7 +27,7 @@ nv.drawIsEnabled = false // look around without painting
 
 `loadDrawing(url or File)` opens an existing label image as the drawing
 instead (a uint8 image on another grid loads if its voxel centres land on
-the background's, within 1e-3 voxel: axis order, flips and integer offsets
+the background's, within 0.05 voxel: axis order, flips and integer offsets
 only; one with no spatial transform is placed by index), and `closeDrawing()` discards the drawing and turns drawing off.
 
 ## The pen
@@ -61,24 +61,36 @@ image. `drawRimOpacity` gives the edge of each region its own opacity, so a
 low `drawOpacity` with a rim of 1 shows outlined regions; the default of -1
 turns the rim off. `drawRimWidth` sets the rim's width in device pixels
 (default 1). `drawColormap` picks the
-label colors: any label colormap whose codes fit in 0 to 255.
+label colors: any label colormap with codes from 1 to 255 and none
+negative; a drawing shows its entries with codes 0 to 255.
 `nv.drawingColormaps` lists the names you can use.
 
 ## Undo
 
 Every stroke, fill and magic-wand click saves an undo step. `drawUndo()` steps
-back one. If you change the drawing yourself (for example from an
-extension), call `drawAddUndoBitmap()` first so that change can be undone
+back one and `drawRedo()` forward one. The steps form a ring of
+`maxDrawUndoBitmaps` states (read when a drawing is created or loaded): undo
+past the oldest wraps to the newest. A new
+edit after an undo drops the states ahead of it. If you change the drawing
+yourself (for example from an extension), call `drawAddUndoBitmap()` first so that change can be undone
 too.
 
 ## Magic wand
 
-Set `drawIsClickToSegment = true` and a click grows a region of similar
+Set `drawTool = 'wand'` and a click grows a region of similar
 intensity from the clicked voxel, painting it with the current pen value.
 `drawClickToSegmentTolerance` sets how similar the voxels must be, and
 `drawClickToSegmentIs2D` (on by default) keeps the region on the clicked
 slice. A `clickToSegment` event reports the voxel count and volume of each
 fill.
+
+## Paint bucket
+
+Set `drawTool = 'bucket'` and a click fills the connected voxels that share
+the clicked voxel's label with the pen value: an empty voxel fills up to any
+drawn label, a labelled one recolours its region (pen value 0 erases it).
+`drawClickToSegmentIs2D` keeps the fill on the clicked slice.
+`drawBucketFill(mm, sliceType)` does the same from code.
 
 ## Saving
 
@@ -105,14 +117,17 @@ and `annotationsToSVG()` exports them. Turn it on with `annotationIsEnabled`
 and pick a shape with `annotationTool`. An arrow's tip is where the drag
 began. Use one layer at a time: while
 `drawIsEnabled` is on, the voxel pen takes the pointer and annotation editing
-does nothing. Spline and livewire contours are placed one click at a time and
-closed with a double-click on a 2D slice. While a contour is open, a
+does nothing. Spline, livewire and bezier (pen) contours are placed one click
+at a time and closed with a double-click on a 2D slice; a bezier also closes on
+a click at its first anchor, and a drag while placing an anchor pulls its
+handles. While a contour is open, a
 double-click on the 3D render is ignored and one on a graph keeps its graph
 action. A bidirectional measurement
 is one drag along its long axis, with a perpendicular short axis two thirds
 as long through its middle; drag their handles to adjust them. With `annotationIsHandleGrab` on (default off), a press on a control
 point of any shown shape drags it, whatever the tool and even with
-annotation mode off, with no selecting click first. `annotationPressMode`
+annotation mode off, with no selecting click first; a bezier's handles grab
+only once it is selected, its anchors always. `annotationPressMode`
 sets what a press on a 2D slice does: `'auto'` (default) selects or reshapes
 a shape under it and draws elsewhere, `'add'` always draws, so a shape can
 start inside another, and `'edit'` never draws: a press selects or reshapes

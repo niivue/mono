@@ -47,7 +47,12 @@ function sliceGeom(sliceType: SliceType, dims: DrawingDims) {
 }
 
 /** Flat index for RAS voxel (x,y,z) in a RAS-ordered array (like drawBitmap). */
-function rasIndex(x: number, y: number, z: number, dims: DrawingDims): number {
+export function rasIndex(
+  x: number,
+  y: number,
+  z: number,
+  dims: DrawingDims,
+): number {
   return x + y * dims.dimX + z * dims.dimX * dims.dimY
 }
 
@@ -55,7 +60,7 @@ function rasIndex(x: number, y: number, z: number, dims: DrawingDims): number {
  * Flat index for RAS voxel (rx,ry,rz) in a header-ordered array (like back.img).
  * When no RAS map is provided, assumes header order = RAS order.
  */
-function imgIndex(
+export function imgIndex(
   rx: number,
   ry: number,
   rz: number,
@@ -222,22 +227,70 @@ export function findBoundarySlices(
   drawBitmap: Uint8Array,
   dims: DrawingDims,
 ): { first: number; last: number } | null {
-  const { depth } = sliceGeom(sliceType, dims)
+  const { dimX, dimY, dimZ } = dims
+  const dimXY = dimX * dimY
   let first = -1
   let last = -1
 
-  for (let s = 0; s < depth; s++) {
-    const slice = extractSlice(s, sliceType, drawBitmap, dims)
-    let hasData = false
-    for (let i = 0; i < slice.length; i++) {
-      if (slice[i] > 0) {
-        hasData = true
-        break
+  if (sliceType === SLICE_TYPE.AXIAL) {
+    for (let z = 0; z < dimZ; z++) {
+      const start = z * dimXY
+      const end = start + dimXY
+      for (let idx = start; idx < end; idx++) {
+        if (drawBitmap[idx] > 0) {
+          if (first === -1) first = z
+          last = z
+          break
+        }
       }
     }
-    if (hasData) {
-      if (first === -1) first = s
-      last = s
+  } else if (sliceType === SLICE_TYPE.CORONAL) {
+    let minY = dimY
+    let maxY = -1
+    for (let z = 0; z < dimZ; z++) {
+      const zOff = z * dimXY
+      for (let y = 0; y < dimY; y++) {
+        if (y >= minY && y <= maxY) continue
+        const row = zOff + y * dimX
+        for (let x = 0; x < dimX; x++) {
+          if (drawBitmap[row + x] > 0) {
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            break
+          }
+        }
+      }
+    }
+    if (maxY >= 0) {
+      first = minY
+      last = maxY
+    }
+  } else {
+    let minX = dimX
+    let maxX = -1
+    for (let z = 0; z < dimZ; z++) {
+      const zOff = z * dimXY
+      for (let y = 0; y < dimY; y++) {
+        const row = zOff + y * dimX
+        // Only x outside the known [minX, maxX] can widen the range.
+        for (let x = 0; x < minX; x++) {
+          if (drawBitmap[row + x] > 0) {
+            minX = x
+            break
+          }
+        }
+        const xStop = Math.max(maxX, minX - 1)
+        for (let x = dimX - 1; x > xStop; x--) {
+          if (drawBitmap[row + x] > 0) {
+            maxX = x
+            break
+          }
+        }
+      }
+    }
+    if (maxX >= 0) {
+      first = minX
+      last = maxX
     }
   }
 
@@ -288,32 +341,82 @@ export function interpolateMaskSlices(
       throw new Error(`Slice indices out of bounds [0, ${maxSliceIdx}]`)
   }
 
-  // Scan for per-color slice ranges
-  const colorRanges = new Map<number, { min: number; max: number }>()
-  for (let s = 0; s <= maxSliceIdx; s++) {
-    const slice = extractSlice(s, sliceType, drawBitmap, dims)
-    for (let i = 0; i < slice.length; i++) {
-      const c = slice[i]
-      if (c > 0) {
-        const r = colorRanges.get(c)
-        if (!r) colorRanges.set(c, { min: s, max: s })
-        else {
-          r.min = Math.min(r.min, s)
-          r.max = Math.max(r.max, s)
+  // Scan drawBitmap linearly in z->y->x order for per-color slice ranges (0 allocations)
+  const { dimX, dimY, dimZ } = dims
+  const dimXY = dimX * dimY
+  const minSlice = new Int32Array(256).fill(maxSliceIdx + 1)
+  const maxSlice = new Int32Array(256).fill(-1)
+  if (sliceType === SLICE_TYPE.AXIAL) {
+    for (let z = 0; z < dimZ; z++) {
+      const start = z * dimXY
+      const end = start + dimXY
+      for (let idx = start; idx < end; idx++) {
+        const c = drawBitmap[idx]
+        if (c > 0) {
+          if (z < minSlice[c]) minSlice[c] = z
+          if (z > maxSlice[c]) maxSlice[c] = z
+        }
+      }
+    }
+  } else if (sliceType === SLICE_TYPE.CORONAL) {
+    for (let z = 0; z < dimZ; z++) {
+      const zOff = z * dimXY
+      for (let y = 0; y < dimY; y++) {
+        const row = zOff + y * dimX
+        for (let x = 0; x < dimX; x++) {
+          const c = drawBitmap[row + x]
+          if (c > 0) {
+            if (y < minSlice[c]) minSlice[c] = y
+            if (y > maxSlice[c]) maxSlice[c] = y
+          }
+        }
+      }
+    }
+  } else {
+    for (let z = 0; z < dimZ; z++) {
+      const zOff = z * dimXY
+      for (let y = 0; y < dimY; y++) {
+        const row = zOff + y * dimX
+        for (let x = 0; x < dimX; x++) {
+          const c = drawBitmap[row + x]
+          if (c > 0) {
+            if (x < minSlice[c]) minSlice[c] = x
+            if (x > maxSlice[c]) maxSlice[c] = x
+          }
         }
       }
     }
   }
 
-  for (const [color, range] of colorRanges) {
+  // Colors write into the same bitmap in turn, so overlapping ranges depend on
+  // order: keep first-seen order (by first slice, then in-slice raster order).
+  const firstSlices = [...new Set(minSlice.filter((s) => s <= maxSliceIdx))]
+  // Typed list: a number[] here made calls 2-6 ~4x slower in Bun at 256^3.
+  const order = new Uint8Array(255)
+  const queued = new Uint8Array(256)
+  let nColors = 0
+  for (const s of firstSlices.sort((a, b) => a - b)) {
+    const slice = extractSlice(s, sliceType, drawBitmap, dims)
+    for (let i = 0; i < slice.length; i++) {
+      const c = slice[i]
+      if (c > 0 && minSlice[c] === s && !queued[c]) {
+        queued[c] = 1
+        order[nColors++] = c
+      }
+    }
+  }
+
+  const interp = new Float32Array(w * h)
+  for (let k = 0; k < nColors; k++) {
+    const color = order[k]
     const lo =
       sliceIndexLow !== undefined
-        ? Math.max(sliceIndexLow, range.min)
-        : range.min
+        ? Math.max(sliceIndexLow, minSlice[color])
+        : minSlice[color]
     const hi =
       sliceIndexHigh !== undefined
-        ? Math.min(sliceIndexHigh, range.max)
-        : range.max
+        ? Math.min(sliceIndexHigh, maxSlice[color])
+        : maxSlice[color]
     if (lo >= hi || hi - lo < 2) continue
 
     const sliceLo = extractSlice(lo, sliceType, drawBitmap, dims)
@@ -341,7 +444,7 @@ export function interpolateMaskSlices(
       : null
 
     for (let z = lo + 1; z < hi; z++) {
-      const interp = new Float32Array(w * h)
+      interp.fill(0)
       const baseFracHi = (z - lo) / (hi - lo)
       const baseFracLo = 1 - baseFracHi
 

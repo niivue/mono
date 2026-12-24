@@ -41,6 +41,7 @@ export interface LabelTable {
 
 /** A volume as `View.loadVolumes` and `View.addVolume` take it: NiiVue's `ImageFromUrlOptions`, in part. */
 export interface VolumeToLoad {
+  limitFrames4D?: number
   /** An address, or a `File` such as the TIFF and OME-Zarr loaders build. */
   url: string | File
   name?: string
@@ -156,7 +157,7 @@ export interface ShownVolume {
 /** A mesh's overlay layer as NiiVue keeps it: `NVMeshLayer`, in the part the tools read. */
 export interface ShownMeshLayer {
   name?: string
-  url?: string
+  url?: string | string[]
   colormap?: string
   colormapNegative?: string
   opacity?: number
@@ -226,7 +227,8 @@ export type MeshUpdate = Omit<MeshToLoad, 'url' | 'layers'>
 
 /** A layer as `View.addMeshLayer` takes it: NiiVue's `MeshLayerFromUrlOptions`, in part. */
 export interface MeshLayerToLoad {
-  url: string
+  /** A list is FreeSurfer labels, bound into one label layer. */
+  url: string | string[]
   name?: string
   colormap?: string
   colormapNegative?: string
@@ -318,11 +320,12 @@ export interface FocusBox {
   thickness: number
 }
 
-/** A rectangle NiiVue outlines: four corners in mm, colour 0 to 1, edges in pixels. */
+/** A flat convex polygon NiiVue outlines: three or more corners in mm, colour 0 to 1, edges in pixels. */
 export interface PlaneOutline {
   cornersMM: [number, number, number][]
   color?: number[]
   width?: number
+  isSliceVisible?: boolean
 }
 
 /** A vector annotation as NiiVue keeps it: `VectorAnnotation`. Passed through as JSON. */
@@ -471,6 +474,7 @@ export interface ColormapToAdd {
   A?: number[]
   I?: number[]
   labels?: string[]
+  codes?: string[]
 }
 
 /** What a document's settings do on save or load. */
@@ -541,6 +545,8 @@ export interface View {
   loadVolumes(volumes: VolumeToLoad[]): Promise<unknown>
   /** Adds one volume over those on show, keeping them: one to fetch, or one a transform made. */
   addVolume(volume: VolumeToLoad | TransformedVolume): Promise<unknown>
+  /** @internal Called before slow work whose result is then added; the check it gives is false once a newer load supersedes that. */
+  _claimVolumeAdd?(): () => boolean
   /** Fetches a volume without adding it, for `addVolume` to take later. */
   prepareVolume?(
     volume: VolumeToLoad,
@@ -777,6 +783,8 @@ export interface View {
   // The drawing.
   createEmptyDrawing?(): unknown
   drawUndo?(): unknown
+  drawRedo?(): unknown
+  drawBucketFill?(mm: ArrayLike<number>, sliceType?: number): number
   closeDrawing?(): unknown
   loadDrawing?(url: string): Promise<boolean>
   saveDrawing?(filename?: string): Promise<unknown>

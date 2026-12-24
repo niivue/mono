@@ -29,10 +29,7 @@ import type {
 } from '@/NVTypes'
 import { BACK_PADDING, type GlyphBatch } from '@/view/NVFont'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
-import {
-  chunkExplodeEnabled,
-  explodeOffsetMMAtFrac,
-} from '@/volume/ChunkExplode'
+import { explodeOffsetMMAtFrac, renderedExplode } from '@/volume/ChunkExplode'
 import { sceneUnit } from '@/volume/utils'
 import type { NVFontRenderer } from './NVFontRenderer'
 import type { BuildLineFn } from './NVLine'
@@ -260,14 +257,12 @@ export function buildAnnotation3DRenderData(
   // so the vector geometry tracks its block as the volume explodes — the same
   // per-block offset the volume shader and the 3D crosshair use.
   const bgVol = model.volumes[0]
+  const explode = bgVol && renderedExplode(bgVol)
   const explodePlan =
-    bgVol?.chunkPlan &&
-    bgVol.matRAS &&
-    mm2tex &&
-    chunkExplodeEnabled(bgVol.chunkExplode)
+    bgVol?.chunkPlan && bgVol.matRAS && mm2tex && explode
       ? {
           plan: bgVol.chunkPlan,
-          explode: bgVol.chunkExplode,
+          explode,
           matRAS: bgVol.matRAS,
         }
       : null

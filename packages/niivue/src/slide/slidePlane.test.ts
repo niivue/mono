@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { waitFor } from '@/testing/headless'
+import { makeSlideLevel, makeSlideManifest } from '@/testing/slideFixtures'
 
 import {
   NVSlide,
@@ -26,14 +28,6 @@ import type { SlideTileSource } from './slideSource'
 const resolveFrame = (...a: Parameters<typeof resolveSlidePlaneTiles>) => {
   beginSlidePlaneFrame(a[0])
   return resolveSlidePlaneTiles(...a)
-}
-
-async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now()
-  while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 2))
-  }
 }
 
 // Column-major 4x4 identity: clip == world, so ndc == world (w = 1).
@@ -66,16 +60,14 @@ function makeSlide(
   height: number,
   options: { maxCacheBytes?: number; maxConcurrentLoads?: number } = {},
 ) {
-  const manifest: NVSlideManifest = {
+  const manifest = makeSlideManifest({
     id: 'plane',
     name: 'plane',
     width,
     height,
-    tileSize: 256,
-    dtype: 'uint8',
     channels: 'gray',
     levels,
-  }
+  })
   const source = new PlaneSource(manifest)
   const slide = NVSlide.fromSource(source, options)
   const fetched = () =>
@@ -83,32 +75,21 @@ function makeSlide(
   return { slide, source, fetched }
 }
 
-function pyramidLevel(
+const pyramidLevel = (
   index: number,
   downsample: number,
-  cols: number,
+  columns: number,
   rows: number,
-): NVSlideLevelManifest {
-  const tiles = []
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      tiles.push({ x, y, width: 256, height: 256 })
-    }
-  }
-  return {
+): NVSlideLevelManifest =>
+  makeSlideLevel({
     index,
-    width: cols * 256,
-    height: rows * 256,
     downsample,
-    tileWidth: 256,
-    tileHeight: 256,
-    columns: cols,
+    columns,
     rows,
+    tileWidth: 256,
     codec: 'raw-gray',
     bitsStored: 8,
-    tiles,
-  }
-}
+  })
 
 function level(): NVSlideLevelManifest {
   // 2x1 tiles, 256px tiles, downsample 1 (level 0), 512x256 image.
@@ -363,8 +344,11 @@ describe('resolveSlidePlaneTiles', () => {
       tileBytes: 128 * 1024 * 1024,
       rawPoolBytes: 32 * 1024 * 1024,
     }).tiles
-    const wanted = (slide as unknown as { _wanted: Map<string, number> })
-      ._wanted
+    const owners = (
+      slide as unknown as { _owners: Set<{ keys: Map<string, unknown> }> }
+    )._owners
+    const wanted = () =>
+      new Set([...owners].flatMap((o) => [...o.keys.keys()])).size
     const state = planeState(slide)
     let max = 0
     for (let i = 0; i < 1000; i++) {
@@ -374,11 +358,11 @@ describe('resolveSlidePlaneTiles', () => {
       mvp[12] = -s * (-0.9 + (1.8 * i) / 999)
       mvp[13] = -s * 0.9 * Math.sin(i / 50)
       resolveFrame(state, mvp, 1024, 1024)
-      max = Math.max(max, wanted.size)
+      max = Math.max(max, wanted())
       if (i % 25 === 0) await new Promise((r) => setTimeout(r, 0))
     }
     releaseSlidePlane(state)
-    expect(wanted.size).toBe(0)
+    expect(wanted()).toBe(0)
     await waitFor(() => slide.pendingCount === 0) // aborts land as loads settle
     slide.dispose()
     return { max, cap }
@@ -402,7 +386,7 @@ describe('resolveSlidePlaneTiles', () => {
   })
 
   // R4: coverage fits in what the targets leave of planeCapacity.
-  test('R4: 1000 3D-only pan frames keep _wanted within tileCapacity', async () => {
+  test('R4: 1000 3D-only pan frames want at most tileCapacity tiles', async () => {
     const { max, cap } = await panFrames()
     expect(max).toBeLessThanOrEqual(cap)
   })

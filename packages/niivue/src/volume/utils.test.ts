@@ -4,6 +4,10 @@ import { calculateRAS, vox2mm } from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTIHeader, NVImage } from '@/NVTypes'
 import {
+  makeNiftiHeader as makeMinimalHeader,
+  makeMockVolume as makeMinimalVolume,
+} from '@/testing/volumeFixtures'
+import {
   buildPaqdLut256,
   calMinMax,
   createNiftiArray,
@@ -32,78 +36,6 @@ import {
   voxelSizeMM,
   warnMixedUnits,
 } from './utils'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function makeMinimalHeader(overrides: Partial<NIFTIHeader> = {}): NIFTIHeader {
-  return {
-    littleEndian: true,
-    dim_info: 0,
-    dims: [3, 4, 4, 4, 1, 1, 1, 1],
-    pixDims: [1, 1, 1, 1, 1, 0, 0, 0],
-    intent_p1: 0,
-    intent_p2: 0,
-    intent_p3: 0,
-    intent_code: 0,
-    datatypeCode: NiiDataType.DT_FLOAT32,
-    numBitsPerVoxel: 32,
-    slice_start: 0,
-    vox_offset: 352,
-    scl_slope: 1,
-    scl_inter: 0,
-    slice_end: 0,
-    slice_code: 0,
-    xyzt_units: 10,
-    cal_max: 0,
-    cal_min: 0,
-    slice_duration: 0,
-    toffset: 0,
-    description: '',
-    aux_file: '',
-    qform_code: 0,
-    sform_code: 1,
-    quatern_b: 0,
-    quatern_c: 0,
-    quatern_d: 0,
-    qoffset_x: 0,
-    qoffset_y: 0,
-    qoffset_z: 0,
-    affine: [
-      [1, 0, 0, 0],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1],
-    ],
-    intent_name: '',
-    magic: 'n+1',
-    ...overrides,
-  }
-}
-
-function makeMinimalVolume(overrides: Partial<NVImage> = {}): NVImage {
-  return {
-    name: 'test',
-    hdr: makeMinimalHeader(),
-    img: new Float32Array(64),
-    dims: [3, 4, 4, 4],
-    nVox3D: 64,
-    extentsMin: [0, 0, 0] as unknown as import('gl-matrix').vec3,
-    extentsMax: [4, 4, 4] as unknown as import('gl-matrix').vec3,
-    calMin: 0,
-    calMax: 1,
-    robustMin: 0,
-    robustMax: 1,
-    globalMin: 0,
-    globalMax: 1,
-    dimsRAS: [3, 4, 4, 4],
-    img2RASstep: [1, 4, 16],
-    img2RASstart: [0, 0, 0],
-    permRAS: [1, 2, 3],
-    ...overrides,
-  } as NVImage
-}
 
 // ---------------------------------------------------------------------------
 // temporalUnitScale / volumeTR
@@ -296,6 +228,26 @@ describe('robustMinMax', () => {
     expect(robustMinMax(img)).toEqual(calMinMax(hdr, img))
   })
 
+  test('resolvesDataSqueezedIntoOneBinBySparseExtremes', () => {
+    // #992: one 9999 puts every other value in the first bin.
+    const img = Float32Array.from([
+      ...Array(49).fill(1),
+      ...Array(50).fill(2),
+      9999,
+    ])
+    const [lo, hi, mn, mx] = robustMinMax(img) as number[]
+    expect([mn, mx]).toEqual([1, 9999])
+    expect(lo).toBeCloseTo(1, 1)
+    expect(hi).toBeCloseTo(2, 1)
+    // A true tie still shows the full range, as before.
+    const tie = Float32Array.from([...Array(99).fill(1), 2])
+    expect(robustMinMax(tie)).toEqual([1, 2, 1, 2])
+    // Zeros do not shrink the tail: a masked map still drops a lone 9999.
+    const ramp = Array.from({ length: 98 }, (_, i) => i + 1)
+    const masked = Float32Array.from([...Array(151).fill(0), ...ramp, 9999])
+    expect((robustMinMax(masked) as number[])[1]).toBeLessThan(100)
+  })
+
   test('nullWithoutFiniteValues', () => {
     expect(robustMinMax(Float32Array.from([Number.NaN]))).toBeNull()
   })
@@ -332,9 +284,11 @@ describe('hdrToArrayBuffer', () => {
       [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       NiiDataType.DT_UINT8,
     )
+    hdr.intent_name = 'freesurfer' // picks the label table on reload
     const buf = hdrToArrayBuffer(hdr)
     const view = new DataView(buf.buffer)
     expect(view.getInt32(0, true)).toBe(348)
+    expect(new TextDecoder().decode(buf.subarray(328, 338))).toBe('freesurfer')
   })
 })
 
@@ -407,6 +361,16 @@ describe('getVoxelValue', () => {
     const val = getVoxelValue(vol, 0, 0, 0)
     // 10 * 2 + 5 = 25
     expect(val).toBe(25)
+  })
+
+  test('packed RGB reads its own three bytes', () => {
+    const img = new Uint8Array(64 * 3)
+    img.set([9, 9, 9, 100, 100, 100], 0)
+    const vol = makeMinimalVolume({
+      img,
+      hdr: makeMinimalHeader({ datatypeCode: NiiDataType.DT_RGB24 }),
+    })
+    expect(getVoxelValue(vol, 1, 0, 0)).toBeCloseTo(100)
   })
 
   test('outOfBounds_returnsZero', () => {

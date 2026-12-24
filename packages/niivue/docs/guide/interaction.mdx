@@ -27,7 +27,7 @@ sets the right button. Both take a `DRAG_MODE` value:
 | `slice` | a vertical drag steps through slices like the wheel (one slice per 4 CSS px) |
 | `measurement` | drag to draw a distance measurement (a click draws none) |
 | `angle` | drag the first arm to the vertex, then click to place the second arm, which follows the pointer with a live reading; Escape cancels |
-| `roiSelection` | draws a selection box that stays on screen |
+| `roiSelection` | zoom box (2D volume tiles): on release the crosshair moves to the box centre and the slices zoom to fit the box, never past one native voxel per device pixel and never out |
 | `slicer3D` | pans and zooms the slice; as the primary mode a vertical drag on a 3D render tile zooms it |
 | `callbackOnly` | draws a box and only fires `dragRelease`, for your own handling |
 | `none` | nothing |
@@ -61,13 +61,18 @@ shape labels then draw outlined and unboxed too, at `rulerFontSize`).
 the default, follows the UI font).
 
 Drag modes apply to 2D slices. In the 3D render, a left drag rotates the
-view, a right drag turns the active clip plane, and a double-click moves the
-crosshair to the surface under the pointer.
+view (or pans it when the primary mode is `pan`, and zooms it when it is
+`slicer3D`), a right drag turns the active clip plane, and a double-click
+moves the crosshair to the surface under the pointer. Set `renderDragMode` to
+`'rotate'`, `'pan'` or `'zoom'` to fix the render's left drag apart from the
+2D mode, for example to pan slices while the render still rotates; the
+default `'match'` follows `primaryDragMode`. With `isYoked3DTo2DZoom`, a render
+zoom drag zooms the slices too.
 
 ## Wheel and touch
 
 On a 2D slice, the scroll wheel steps through slices. If either drag mode is
-`pan`, the wheel zooms instead, anchored at the crosshair (set
+`pan` or `roiSelection`, the wheel zooms instead, anchored at the crosshair (set
 `wheelZoomAnchor = 'pointer'` to zoom about the pointer). Over the render, the
 wheel moves the active clip plane (see [Clip planes](/guide/clip-planes/)). On a
 touch screen, a two-finger pinch zooms.
@@ -78,15 +83,18 @@ ported, so you cannot remap buttons or gestures beyond the two drag modes.
 ## Keyboard
 
 Keys act on the viewer under the pointer, and are ignored while focus is in a
-text field or select.
+text field or select. Each group is off by default, so a page can use the keys
+itself: `isKeyboardShortcutEnabled` turns on the clip-plane and crosshair keys,
+`isFrameHotKeyEnabled` the arrows and `isViewModeHotKeyEnabled` V.
 
 | Key | Action |
 |-----|--------|
-| `H` / `L` | move the crosshair left or right (in the render, rotate) |
+| `H` / `L` | move the crosshair left or right (in the render, rotate), with `isKeyboardShortcutEnabled` |
 | `J` / `K` | move the crosshair posterior or anterior (in the render, tilt) |
 | `Ctrl+U` / `Ctrl+D` | move the crosshair up or down a slice |
+| Left / right arrow | previous / next 4D frame when `isFrameHotKeyEnabled` is true (off by default) |
 | `V` | cycle the slice type when `isViewModeHotKeyEnabled` is true; otherwise log the NiiVue package version to the console (also `nv.version`) |
-| `C` / `A` | cycle the clip plane direction / choose the active clip plane |
+| `C` / `A` | cycle the clip plane direction / choose the active clip plane, with `isKeyboardShortcutEnabled` |
 | `Escape` | cancel a contour or measurement in progress |
 
 `moveCrosshairInVox(dx, dy, dz)` does the same stepping from your own

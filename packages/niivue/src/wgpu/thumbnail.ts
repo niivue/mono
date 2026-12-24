@@ -65,6 +65,7 @@ export class ThumbnailRenderer extends NVRenderer {
   private _bindGroup: GPUBindGroup | null = null
   private _texWidth = 0
   private _texHeight = 0
+  private _loads = 0
 
   async init(
     device: GPUDevice,
@@ -103,7 +104,10 @@ export class ThumbnailRenderer extends NVRenderer {
       this._texture.destroy()
       this._texture = null
     }
-    this._texture = await wgpu.bitmap2texture(device, url)
+    const load = ++this._loads
+    const texture = await wgpu.bitmap2texture(device, url)
+    if (load !== this._loads) return texture.destroy() // a newer load or destroy() won
+    this._texture = texture
     this._texWidth = this._texture.width
     this._texHeight = this._texture.height
     this._bindGroup = device.createBindGroup({
@@ -142,6 +146,7 @@ export class ThumbnailRenderer extends NVRenderer {
   }
 
   destroy(): void {
+    this._loads++
     if (this._texture) {
       this._texture.destroy()
       this._texture = null

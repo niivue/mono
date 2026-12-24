@@ -1,0 +1,16 @@
+{
+  "name": "@niivue/demo-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./credit": "./src/credit.ts",
+    "./plans": "./src/plans.ts",
+    "./ui": "./src/ui.ts",
+    "./styles/niivue.css": "./styles/niivue.css",
+    "./styles/streaming-shell.css": "./styles/streaming-shell.css"
+  },
+  "devDependencies": {
+    "@niivue/niivue": "workspace:*"
+  }
+}

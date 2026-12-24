@@ -60,6 +60,14 @@ const NON_SERIALIZABLE_METHODS = new Map<string, string>([
     'argument is not JSON-serializable (browser File objects; use add_volume / add_mesh with a URL or bytes)',
   ],
   [
+    'copyToClipboard',
+    'needs a user gesture in the page (Cmd/Ctrl+C over the canvas)',
+  ],
+  [
+    'pasteFromClipboard',
+    'argument is not JSON-serializable (browser File objects) and the clipboard read needs a user gesture',
+  ],
+  [
     'getScreenTiles',
     'return value is not JSON-serializable (SliceTile geometry is gl-matrix Float32Array data; use hitTest, mmToCanvas and canvasToMM instead)',
   ],
@@ -456,12 +464,13 @@ for (const member of cls.getMembers()) {
 const properties: PropertyDescriptor[] = []
 const readonlyProperties: PropertyDescriptor[] = []
 
-// Reactive (paired) and read-only properties
-for (const [name, getter] of getters) {
+// Reactive (paired), read-only, and setter-only (rare; write-only reactive)
+for (const name of new Set([...getters.keys(), ...setters.keys()])) {
+  const getter = getters.get(name)
   const setter = setters.get(name)
   const tsTypeNode = setter
     ? setter.getParameters()[0]?.getType()
-    : getter.getReturnType()
+    : getter?.getReturnType()
   if (!tsTypeNode) {
     skippedProperties.push({
       jsName: name,
@@ -483,44 +492,13 @@ for (const [name, getter] of getters) {
     pyName: snakeCase(name),
     tsType: cls.tsText,
     pyTraitlet: cls.traitlet,
-    hasGetter: true,
+    hasGetter: !!getter,
     hasSetter: !!setter,
     // NiiVue documents most accessors on the getter.
-    doc: (setter && extractDoc(setter)) ?? extractDoc(getter),
+    doc: (setter && extractDoc(setter)) ?? (getter ? extractDoc(getter) : null),
   }
   if (setter) properties.push(desc)
   else readonlyProperties.push(desc)
-}
-
-// Setter-only (rare; treat as write-only reactive)
-for (const [name, setter] of setters) {
-  if (getters.has(name)) continue
-  const tsTypeNode = setter.getParameters()[0]?.getType()
-  if (!tsTypeNode) {
-    skippedProperties.push({
-      jsName: name,
-      reason: 'could not resolve type',
-    })
-    continue
-  }
-  const cls = classifyType(tsTypeNode)
-  if (!cls.ok) {
-    skippedProperties.push({
-      jsName: name,
-      tsType: cls.tsText,
-      reason: cls.reason,
-    })
-    continue
-  }
-  properties.push({
-    jsName: name,
-    pyName: snakeCase(name),
-    tsType: cls.tsText,
-    pyTraitlet: cls.traitlet,
-    hasGetter: false,
-    hasSetter: true,
-    doc: extractDoc(setter),
-  })
 }
 
 // Methods
@@ -1369,8 +1347,13 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     "// `full` (trait sync, not events) keeps long arrays: an app's customData",
   )
-  lines.push("// is the user's own value, not a payload to trim.")
-  lines.push('const toJsonSafe = (v, seen, full = false) => {')
+  lines.push(
+    "// is the user's own value, not a payload to trim. `response` (command",
+  )
+  lines.push('// results) ships large binary as base64 instead of dropping it.')
+  lines.push(
+    'const toJsonSafe = (v, seen, full = false, response = false) => {',
+  )
   lines.push('  if (v == null) return v')
   lines.push('  const t = typeof v')
   lines.push(
@@ -1380,15 +1363,19 @@ function emitJs(api: ApiDescriptor): string {
     '  if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)',
   )
   lines.push('  if (ArrayBuffer.isView(v)) {')
-  lines.push(
-    '    return full || v.length <= TJS_TYPED_MAX ? Array.from(v) : null',
-  )
+  lines.push('    if (full || v.length <= TJS_TYPED_MAX) return Array.from(v)')
+  lines.push('    return response ? toBinaryPayload(v) : null')
   lines.push('  }')
+  lines.push(
+    '  if (response && v instanceof ArrayBuffer) return toBinaryPayload(v)',
+  )
   lines.push('  if (t !== "object") return v')
   lines.push(
     '  // DOM events keep their fields in prototype getters, which Object.keys skips.',
   )
-  lines.push('  if (typeof Event === "function" && v instanceof Event) {')
+  lines.push(
+    '  if (!response && typeof Event === "function" && v instanceof Event) {',
+  )
   lines.push(
     '    const { type, button, buttons, shiftKey, ctrlKey, altKey, metaKey, clientX, clientY, pointerType } = v',
   )
@@ -1401,11 +1388,11 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  seen.add(v)')
   lines.push('  if (Array.isArray(v)) {')
   lines.push('    if (!full && v.length > TJS_ARRAY_MAX) return null')
-  lines.push('    return v.map((x) => toJsonSafe(x, seen, full))')
+  lines.push('    return v.map((x) => toJsonSafe(x, seen, full, response))')
   lines.push('  }')
   lines.push('  const out = {}')
   lines.push(
-    '  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full)',
+    '  for (const k of Object.keys(v)) out[k] = toJsonSafe(v[k], seen, full, response)',
   )
   lines.push('  return out')
   lines.push('}')
@@ -1442,38 +1429,6 @@ function emitJs(api: ApiDescriptor): string {
     '    dtype: v.constructor && v.constructor.name ? v.constructor.name : "ArrayBuffer",',
   )
   lines.push('  }')
-  lines.push('}')
-  lines.push('const toResponseSafe = (v, seen) => {')
-  lines.push('  if (v == null) return v')
-  lines.push('  const t = typeof v')
-  lines.push(
-    '  if (t === "function" || t === "symbol" || t === "undefined") return null',
-  )
-  lines.push(
-    '  if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)',
-  )
-  lines.push('  if (ArrayBuffer.isView(v)) {')
-  lines.push(
-    '    const length = typeof v.length === "number" ? v.length : Number.POSITIVE_INFINITY',
-  )
-  lines.push(
-    '    return length <= TJS_TYPED_MAX ? Array.from(v) : toBinaryPayload(v)',
-  )
-  lines.push('  }')
-  lines.push('  if (v instanceof ArrayBuffer) return toBinaryPayload(v)')
-  lines.push('  if (t !== "object") return v')
-  lines.push('  seen ??= new WeakSet()')
-  lines.push('  if (seen.has(v)) return null')
-  lines.push('  seen.add(v)')
-  lines.push('  if (Array.isArray(v)) {')
-  lines.push('    if (v.length > TJS_ARRAY_MAX) return null')
-  lines.push('    return v.map((x) => toResponseSafe(x, seen))')
-  lines.push('  }')
-  lines.push('  const out = {}')
-  lines.push(
-    '  for (const k of Object.keys(v)) out[k] = toResponseSafe(v[k], seen)',
-  )
-  lines.push('  return out')
   lines.push('}')
   lines.push('')
   lines.push(
@@ -1659,14 +1614,20 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '    // URL/File loader so the existing extension-based reader path runs.',
   )
-  lines.push('    if (msg.cmd === "__add_volume_from_bytes") {')
+  lines.push(
+    '    const bytesLoader = msg.cmd === "__add_volume_from_bytes" ? ["volume.nii", "loadVolumes"]',
+  )
+  lines.push(
+    '      : msg.cmd === "__add_mesh_from_bytes" ? ["mesh.mz3", "loadMeshes"] : null',
+  )
+  lines.push('    if (bytesLoader) {')
   lines.push('      const args = coerceCommandArgs(msg.args)')
-  lines.push('      const name = args[0] || "volume.nii"')
+  lines.push('      const name = args[0] || bytesLoader[0]')
   lines.push('      const options = args[1] || {}')
   lines.push('      try {')
   lines.push('        if (!buffers || !buffers[0]) {')
   lines.push(
-    '          const errMsg = "no buffer attached to add_volume_from_bytes"',
+    '          const errMsg = "no buffer attached to " + msg.cmd.slice(2)',
   )
   lines.push('          console.error("[ipyniivue]", errMsg)')
   lines.push(
@@ -1675,62 +1636,16 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('          if (reqId !== null) respond(false, errMsg)')
   lines.push('          return')
   lines.push('        }')
-  lines.push('        // buffers[0] is a Uint8Array from decodeInboxBuffer.')
   lines.push(
-    '        // Pass the underlying ArrayBuffer slice to File for browser',
+    '        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.',
   )
+  lines.push('        const file = new File([buffers[0]], name)')
   lines.push(
-    '        // compatibility (some Blob constructors are picky about views).',
-  )
-  lines.push('        const dv = buffers[0]')
-  lines.push(
-    '        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv',
-  )
-  lines.push('        const file = new File([ab], name)')
-  lines.push(
-    '        await state.nv.loadVolumes([Object.assign({}, options, { url: file, name: name })])',
+    '        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])',
   )
   lines.push('        if (reqId !== null) respond(true, null)')
   lines.push('      } catch (err) {')
-  lines.push(
-    '        console.error("[ipyniivue] __add_volume_from_bytes threw:", err)',
-  )
-  lines.push(
-    '        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })',
-  )
-  lines.push('        if (reqId !== null) respond(false, err)')
-  lines.push('      }')
-  lines.push('      return')
-  lines.push('    }')
-  lines.push('    if (msg.cmd === "__add_mesh_from_bytes") {')
-  lines.push('      const args = coerceCommandArgs(msg.args)')
-  lines.push('      const name = args[0] || "mesh.mz3"')
-  lines.push('      const options = args[1] || {}')
-  lines.push('      try {')
-  lines.push('        if (!buffers || !buffers[0]) {')
-  lines.push(
-    '          const errMsg = "no buffer attached to add_mesh_from_bytes"',
-  )
-  lines.push('          console.error("[ipyniivue]", errMsg)')
-  lines.push(
-    '          sendToPython({ kind: "error", source: msg.cmd, message: errMsg })',
-  )
-  lines.push('          if (reqId !== null) respond(false, errMsg)')
-  lines.push('          return')
-  lines.push('        }')
-  lines.push('        const dv = buffers[0]')
-  lines.push(
-    '        const ab = dv.buffer ? dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength) : dv',
-  )
-  lines.push('        const file = new File([ab], name)')
-  lines.push(
-    '        await state.nv.loadMeshes([Object.assign({}, options, { url: file, name: name })])',
-  )
-  lines.push('        if (reqId !== null) respond(true, null)')
-  lines.push('      } catch (err) {')
-  lines.push(
-    '        console.error("[ipyniivue] __add_mesh_from_bytes threw:", err)',
-  )
+  lines.push('        console.error("[ipyniivue] " + msg.cmd + " threw:", err)')
   lines.push(
     '        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })',
   )
@@ -1818,7 +1733,9 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      syncReadOnlyProperties()')
   lines.push('      if (reqId !== null) {')
   lines.push('        let safe = null')
-  lines.push('        try { safe = toResponseSafe(result ?? null) } catch {}')
+  lines.push(
+    '        try { safe = toJsonSafe(result ?? null, undefined, false, true) } catch {}',
+  )
   lines.push('        respond(true, safe)')
   lines.push('      }')
   lines.push('    }')
@@ -2021,17 +1938,32 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('')
   lines.push('  // NiiVue event listeners: JS-to-Python.')
   lines.push('  const RW_PY_NAME = new Map(PROPS_RW)')
+  lines.push(
+    '  const HIGH_FREQ_EVENTS = new Set(["locationChange", "azimuthElevationChange", "clipPlaneChange"])',
+  )
+  lines.push(
+    '  const readSubscribed = () => { const v = model.get("_subscribed_events"); return Array.isArray(v) ? new Set(v) : null }',
+  )
+  lines.push('  let subscribedEvents = readSubscribed()')
+  lines.push(
+    '  const subHandler = () => { subscribedEvents = readSubscribed() }',
+  )
+  lines.push('  model.on("change:_subscribed_events", subHandler)')
   lines.push('  const evtListeners = []')
   lines.push('  for (const eventName of EVENTS) {')
   lines.push('    if (SKIP_EVENT_FORWARDING.has(eventName)) continue')
+  lines.push('    const isHighFreq = HIGH_FREQ_EVENTS.has(eventName)')
   lines.push('    const handler = (e) => {')
-  lines.push('      let detail = null')
-  lines.push('      try { detail = toJsonSafe(e && e.detail) } catch {}')
   lines.push(
     '      // The event can change read-only state (annotation undo top); sync it',
   )
-  lines.push('      // first so a Python handler reads the new values.')
-  lines.push('      syncReadOnlyProperties()')
+  lines.push(
+    '      // first so a Python handler reads the new values. Pointer-rate events',
+  )
+  lines.push(
+    '      // skip it; mid-drag state (isAnnotationInProgress) waits for the next event.',
+  )
+  lines.push('      if (!isHighFreq) syncReadOnlyProperties()')
   lines.push(
     '      // Mirror a viewer-side property change (document load, mouse) into',
   )
@@ -2044,14 +1976,23 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
   )
+  lines.push('      let mirrored = false')
   lines.push('      if (rw && !state.pending[e.detail.property]) {')
   lines.push('        state.fromViewer = true')
   lines.push(
-    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null) } catch {}',
+    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}',
   )
   lines.push('        state.fromViewer = false')
   lines.push('      }')
-  lines.push('      sendToPython({ kind: "event", name: eventName, detail })')
+  lines.push(
+    '      if (subscribedEvents === null || subscribedEvents.has(eventName)) {',
+  )
+  lines.push('        let detail = null')
+  lines.push('        try { detail = toJsonSafe(e && e.detail) } catch {}')
+  lines.push('        sendToPython({ kind: "event", name: eventName, detail })')
+  lines.push('      } else if (mirrored) {')
+  lines.push('        try { model.save_changes() } catch {}')
+  lines.push('      }')
   lines.push('    }')
   lines.push('    state.nv.addEventListener(eventName, handler)')
   lines.push('    evtListeners.push([eventName, handler])')
@@ -2060,6 +2001,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // Cleanup on widget disposal.')
   lines.push('  return () => {')
   lines.push('    model.off("change:_msg_inbox", inboxHandler)')
+  lines.push('    model.off("change:_subscribed_events", subHandler)')
   lines.push('    for (const [pyName, handler] of observers) {')
   lines.push('      model.off("change:" + pyName, handler)')
   lines.push('    }')

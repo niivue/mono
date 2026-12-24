@@ -1,12 +1,12 @@
 import {
+  bucketFill,
   drawLine,
   drawPenFilled,
   drawPoint,
-  PEN_SLICE_TYPE,
 } from '@/drawing/penTool'
 import { encodeRLE } from '@/drawing/rle'
 import { drawUndo } from '@/drawing/undo'
-import { PEN_SHAPE } from '@/NVConstants'
+import { PEN_SHAPE, SLICE_TYPE } from '@/NVConstants'
 
 // A drawing surface in *slide* space: a 2D label raster covering the whole slide
 // extent. It is intentionally a thin holder over the existing voxel-drawing
@@ -14,7 +14,7 @@ import { PEN_SHAPE } from '@/NVConstants'
 // `[W, H, 1]` volume, drawPoint/drawLine/drawPenFilled and the RLE undo
 // stack (encodeRLE snapshot + drawUndo) all apply unchanged, so every drawing
 // function stays compatible. Bucket fill is a seeded flood over the raster. (Snapshots are taken directly via the RLE codec
-// rather than drawingManager.addUndoBitmap, to avoid coupling slide drawing to
+// rather than the controller undo ring, to avoid coupling slide drawing to
 // the volume NVImage; the codec and drawUndo are the same as the volume path.)
 // The annotation lives in slide pixels (not the base volume), so it stays glued
 // to the slide as the plane pans / zooms / changes LOD.
@@ -116,7 +116,7 @@ export class SlideDrawing {
       drawBitmap: this.img,
       dims: this.dims(),
       penSize,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: overwrite,
     })
     this.version++
@@ -141,7 +141,7 @@ export class SlideDrawing {
       drawBitmap: this.img,
       dims: this.dims(),
       penSize,
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       penOverwrites: overwrite,
     })
     this.version++
@@ -155,42 +155,15 @@ export class SlideDrawing {
     return py * this.width + px
   }
 
-  /**
-   * Bucket fill: flood the connected region of pixels sharing the seed's value
-   * (4-connected) with `penValue`. Drawn strokes of a different value bound the
-   * fill. With `overwrite` false, only fills into empty (0) regions.
-   */
-  bucketFill(x: number, y: number, penValue: number, overwrite: boolean): void {
-    const seed = this.pixelIndex(x, y)
-    if (seed < 0) return
-    const w = this.width
-    const img = this.img
-    const target = img[seed]
-    if (target === penValue) return
-    if (!overwrite && penValue !== 0 && target !== 0) return
-    const stack = [seed]
-    img[seed] = penValue
-    while (stack.length > 0) {
-      const idx = stack.pop() as number
-      const ix = idx % w
-      if (ix > 0 && img[idx - 1] === target) {
-        img[idx - 1] = penValue
-        stack.push(idx - 1)
-      }
-      if (ix < w - 1 && img[idx + 1] === target) {
-        img[idx + 1] = penValue
-        stack.push(idx + 1)
-      }
-      if (idx - w >= 0 && img[idx - w] === target) {
-        img[idx - w] = penValue
-        stack.push(idx - w)
-      }
-      if (idx + w < img.length && img[idx + w] === target) {
-        img[idx + w] = penValue
-        stack.push(idx + w)
-      }
-    }
-    this.version++
+  /** Bucket fill (see `bucketFill`): recolour the seed pixel's 4-connected region. */
+  bucketFill(x: number, y: number, penValue: number): void {
+    const r = bucketFill(
+      this.img,
+      this.dims(),
+      [Math.round(x), Math.round(y), 0],
+      penValue,
+    )
+    if (r.filled > 0) this.version++
   }
 
   /**
@@ -206,7 +179,7 @@ export class SlideDrawing {
     if (points.length < 2) return false
     const r = drawPenFilled({
       penFillPts: points.map(([x, y]) => [x, y, 0]),
-      penAxCorSag: PEN_SLICE_TYPE.AXIAL,
+      penAxCorSag: SLICE_TYPE.AXIAL,
       drawBitmap: this.img,
       dims: this.dims(),
       penValue,

@@ -1,3 +1,10 @@
+import {
+  el,
+  formatBytes,
+  hideFallback,
+  html,
+  showFallback,
+} from '@niivue/demo-kit/ui'
 import NiiVue, {
   ByteLru,
   type ChunkPlan,
@@ -12,6 +19,7 @@ import {
   buildLogicalVolume,
   niftiDatatype,
   type Shape3,
+  streamingGridDims,
 } from './logical-volume'
 import { installNav, markBackendInUse } from './nav'
 
@@ -85,7 +93,6 @@ interface LoadedSourceBase {
   spacing: Shape3
   dtype: SupportedDtype
   datatypeCode: number
-  numBitsPerVoxel: number
   defaultWindow: DisplayWindow
   chunkGrid: Shape3
   chunkShape: Shape3
@@ -124,11 +131,15 @@ interface RangeStats {
   lastRequests: string[]
 }
 
-// The core ByteLru with the HUD's hit and byte counters on top.
+// The core ByteLru with the HUD's hit and byte counters on top. Reads the live
+// `stats`: a reload replaces it but keeps this cache.
 class TrackedByteCache extends ByteLru<string, Uint8Array | undefined> {
   override has(key: string): boolean {
     const hit = super.has(key)
-    if (hit) stats.cacheHits++
+    if (hit) {
+      stats.cacheHits++
+      stats.cacheBytes = this.totalBytes
+    }
     return hit
   }
 
@@ -136,12 +147,6 @@ class TrackedByteCache extends ByteLru<string, Uint8Array | undefined> {
     super.set(key, value)
     stats.cacheBytes = this.totalBytes
   }
-}
-
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing #${id}`)
-  return node as T
 }
 
 const els = {
@@ -163,6 +168,7 @@ let activeSource: LoadedSource | null = null
 let chunkPlan: ChunkPlan | null = null
 let stats: RangeStats = freshStats()
 let pollHandle = 0
+let reloadEpoch = 0
 
 function assetUrl(path: string): string {
   const base = import.meta.env.BASE_URL || '/'
@@ -191,21 +197,6 @@ function relativeUrl(baseUrl: string, relative: string): string {
   return new URL(relative, new URL(baseUrl, window.location.href)).toString()
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function html(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function parseWindow(fallback: DisplayWindow): DisplayWindow {
   const parts = els.window.value.split(',').map((part) => Number(part.trim()))
   const min = parts[0]
@@ -223,16 +214,6 @@ function parseWindow(fallback: DisplayWindow): DisplayWindow {
 
 function currentSourceKind(): SourceKind {
   return els.source.value === 'omezarr' ? 'omezarr' : 'synthetic'
-}
-
-function showFallback(message: string): void {
-  els.fallback.textContent = message
-  els.fallback.setAttribute('aria-hidden', 'false')
-}
-
-function hideFallback(): void {
-  els.fallback.textContent = ''
-  els.fallback.setAttribute('aria-hidden', 'true')
 }
 
 function syncSourceControls(): void {
@@ -288,49 +269,54 @@ async function fetchByteRange(
   url: string,
   start: number,
   length: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  const s = stats
   const end = start + length - 1
   const res = await fetch(url, {
     headers: { Range: `bytes=${start}-${end}` },
+    signal,
   })
   if (!res.ok) {
-    stats.failures++
+    s.failures++
     throw new Error(`GET ${url} range ${start}-${end} -> ${res.status}`)
   }
 
   const bytes = new Uint8Array(await res.arrayBuffer())
-  stats.wireBytes += bytes.byteLength
+  s.wireBytes += bytes.byteLength
 
   if (res.status === 206) {
-    stats.rangeHits++
+    s.rangeHits++
     if (bytes.byteLength !== length) {
-      stats.failures++
+      s.failures++
       throw new Error(
         `range ${start}-${end} returned ${bytes.byteLength}B, expected ${length}B`,
       )
     }
-    recordRequest(`206 ${start}-${end}`)
+    recordRequest(s, `206 ${start}-${end}`)
     return bytes
   }
 
-  stats.fullFileFallbacks++
+  s.fullFileFallbacks++
   if (bytes.byteLength < end + 1) {
-    stats.failures++
+    s.failures++
     throw new Error(
       `full response had ${bytes.byteLength}B, cannot slice ${start}-${end}`,
     )
   }
-  recordRequest(`200 ${start}-${end}`)
+  recordRequest(s, `200 ${start}-${end}`)
   return bytes.slice(start, end + 1)
 }
 
-function recordRequest(label: string): void {
-  stats.lastRequests.unshift(label)
-  if (stats.lastRequests.length > 5) stats.lastRequests.pop()
+function recordRequest(s: RangeStats, label: string): void {
+  s.lastRequests.unshift(label)
+  if (s.lastRequests.length > 5) s.lastRequests.pop()
 }
 
 function createTrackedZarrFetch(): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
+    // Attribute the request to the selection that made it.
+    const s = stats
     const response = await fetch(request)
     const method = request.method || 'GET'
     const url = new URL(response.url || request.url)
@@ -343,22 +329,23 @@ function createTrackedZarrFetch(): (request: Request) => Promise<Response> {
       Number.isFinite(contentLength) &&
       contentLength > 0
     ) {
-      stats.wireBytes += contentLength
+      s.wireBytes += contentLength
     }
     if (response.status === 206) {
-      stats.rangeHits++
+      s.rangeHits++
     } else if (response.status === 200 && method !== 'HEAD') {
       if (pathname.includes('/c/')) {
-        stats.chunkObjectHits++
+        s.chunkObjectHits++
       } else {
-        stats.metadataHits++
+        s.metadataHits++
       }
     }
     if (!response.ok && response.status !== 404) {
-      stats.failures++
+      s.failures++
     }
 
     recordRequest(
+      s,
       `${response.status}${range ? ` ${range.replace(/^bytes=/, '')}` : ''} ${shortZarrPath(pathname)}`,
     )
     renderHud()
@@ -417,7 +404,6 @@ async function loadSyntheticSource(): Promise<RangeSource> {
     spacing: manifest.spacing,
     dtype: manifest.dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: { min: 24, max: 210 },
     chunkGrid: manifest.chunkGrid,
     chunkShape: manifest.chunkShape,
@@ -471,7 +457,6 @@ async function loadOmezarrSource(): Promise<OmezarrSource> {
     spacing: scaleFromDataset(dataset),
     dtype,
     datatypeCode: dtypeInfo.code,
-    numBitsPerVoxel: dtypeInfo.bits,
     defaultWindow: OMEZARR_DEFAULT_WINDOW,
     chunkGrid,
     chunkShape,
@@ -492,7 +477,11 @@ async function loadActiveSource(): Promise<LoadedSource> {
 
 function createChunkPlan(source: LoadedSource): ChunkPlan {
   if (source.kind === 'omezarr' && source.chunkCount > MAX_CHUNKS_PER_TILE) {
-    const grid = estimateStreamingGrid(source.shape)
+    const grid = streamingGridDims(
+      source.shape,
+      STREAMING_CHUNK_EDGE,
+      STREAMING_CHUNK_HALO,
+    )
     return chunkVolumeGrid(
       source.shape,
       grid,
@@ -514,29 +503,9 @@ function createChunkPlan(source: LoadedSource): ChunkPlan {
   return plan
 }
 
-function estimateStreamingGrid(shape: Shape3): Shape3 {
-  return [
-    Math.ceil(
-      shape[0] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[0]),
-    ),
-    Math.ceil(
-      shape[1] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[1]),
-    ),
-    Math.ceil(
-      shape[2] /
-        Math.max(1, STREAMING_CHUNK_EDGE - 2 * STREAMING_CHUNK_HALO[2]),
-    ),
-  ]
-}
-
 function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
-  const cache = new Map<number, Promise<Uint8Array>>()
   return (request) => {
-    const cached = cache.get(request.chunkIndex)
-    if (cached) return cached
-
+    const s = stats
     const desc = request.desc
     const requestedBytes =
       desc.texDims[0] *
@@ -549,42 +518,41 @@ function createRangeChunkSource(source: RangeSource): VolumeChunkSource {
       )
     }
 
-    stats.requested.add(request.chunkIndex)
+    s.requested.add(request.chunkIndex)
     const start = request.chunkIndex * source.chunkBytes
-    const next = fetchByteRange(source.dataUrl, start, source.chunkBytes).then(
-      (bytes) => {
-        stats.completed.add(request.chunkIndex)
-        stats.decodedBytes += bytes.byteLength
-        renderHud()
-        return bytes
-      },
-    )
-    cache.set(request.chunkIndex, next)
+    const next = fetchByteRange(
+      source.dataUrl,
+      start,
+      source.chunkBytes,
+      request.signal,
+    ).then((bytes) => {
+      s.completed.add(request.chunkIndex)
+      s.decodedBytes += bytes.byteLength
+      renderHud()
+      return bytes
+    })
     renderHud()
     return next
   }
 }
 
 function createOmezarrChunkSource(source: OmezarrSource): VolumeChunkSource {
-  const cache = new Map<number, Promise<Uint8Array>>()
   return (request) => {
-    const cached = cache.get(request.chunkIndex)
-    if (cached) return cached
-
-    stats.requested.add(request.chunkIndex)
+    const s = stats
+    s.requested.add(request.chunkIndex)
     const next = fetchOmezarrChunk(source, request)
       .then((bytes) => {
-        stats.completed.add(request.chunkIndex)
-        stats.decodedBytes += bytes.byteLength
+        s.completed.add(request.chunkIndex)
+        s.decodedBytes += bytes.byteLength
         renderHud()
         return bytes
       })
       .catch((err: unknown) => {
-        stats.failures++
+        // A cancelled speculative read is the renderer's choice, not a failure.
+        if (!request.signal?.aborted) s.failures++
         renderHud()
         throw err
       })
-    cache.set(request.chunkIndex, next)
     renderHud()
     return next
   }
@@ -602,7 +570,9 @@ async function fetchOmezarrChunk(
   selection.push(zarr.slice(y0, y0 + sy))
   selection.push(zarr.slice(x0, x0 + sx))
 
-  const view = await zarr.get(source.array, selection)
+  const view = await zarr.get(source.array, selection, {
+    signal: request.signal,
+  })
   const bytes = bytesFromZarrView(view)
   const expectedBytes = sx * sy * sz * request.bytesPerVoxel
   if (bytes.byteLength !== expectedBytes) {
@@ -641,7 +611,6 @@ function createStreamingVolume(source: LoadedSource): NVImage {
     shape: source.shape,
     spacing: source.spacing,
     datatypeCode: source.datatypeCode,
-    numBitsPerVoxel: source.numBitsPerVoxel,
     calMin: win.min,
     calMax: win.max,
     colormap: els.colormap.value,
@@ -754,13 +723,17 @@ async function reloadVolume(
   options: { reloadSource?: boolean } = {},
 ): Promise<void> {
   if (!nv) return
-  hideFallback()
+  // Latest selection wins: a reload superseded while awaiting must not
+  // install its source, start a viewer load or report its error.
+  const epoch = ++reloadEpoch
+  hideFallback(els.fallback)
   stats = freshStats()
   try {
     if (options.reloadSource || !activeSource) {
       activeSource = null
       chunkPlan = null
       const source = await loadActiveSource()
+      if (epoch !== reloadEpoch) return
       activeSource = source
       chunkPlan = createChunkPlan(source)
     }
@@ -768,9 +741,11 @@ async function reloadVolume(
       throw new Error('No active source selected')
     }
     await nv.loadVolumes([createStreamingVolume(activeSource)])
+    if (epoch !== reloadEpoch) return
     applyLayout()
   } catch (err) {
-    showFallback(err instanceof Error ? err.message : String(err))
+    if (epoch !== reloadEpoch) return
+    showFallback(els.fallback, err instanceof Error ? err.message : String(err))
   }
 }
 
@@ -819,5 +794,5 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  showFallback(err instanceof Error ? err.message : String(err))
+  showFallback(els.fallback, err instanceof Error ? err.message : String(err))
 })

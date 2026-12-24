@@ -87,6 +87,10 @@ export async function loadTractScalars(
   const nStreamlines = tractData.offsets.length - 1
 
   for (const layer of layers) {
+    if (Array.isArray(layer.url)) {
+      log.warn('A list of labels is a surface layer; a tract cannot take it')
+      continue
+    }
     const ext = NVLoader.getFileExt(layer.url).toUpperCase()
     const buffer = await NVLoader.fetchFile(layer.url)
     const fullName = NVLoader.getName(layer.url)

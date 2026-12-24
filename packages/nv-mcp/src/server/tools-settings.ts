@@ -75,6 +75,12 @@ export const SETTING_SCHEMAS = {
       .describe(
         'A name per entry, making the colormap a label table; an empty list makes a label table without names.',
       ),
+    codes: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "A label table's coded concept per entry, as <scheme>:<code> with an optional /<scheme>:<modifier> (SNOMED SCT:64033007/SCT:7771000 is the left kidney).",
+      ),
   },
   set_font: {
     ...TAB_ARG,

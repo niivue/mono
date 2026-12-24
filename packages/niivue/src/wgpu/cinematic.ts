@@ -1,10 +1,8 @@
-import type { CinematicOptions, NVImage } from '@/NVTypes'
+import type { NVImage } from '@/NVTypes'
 import {
   type BakedTransferFunction,
-  CinematicCpuCache,
   type CinematicDrawing,
-  CinematicFrameTimer,
-  type CinematicGeometry,
+  type CinematicFrameOptions,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -14,10 +12,12 @@ import {
   packExtinctionParams,
   TF_H,
   TF_W,
-  tileKey,
   tileMarchParams,
 } from '@/view/NVCinematic'
-import { NVRenderer } from '@/view/NVRenderer'
+import {
+  type CinematicTileStateBase,
+  NVCinematicRendererBase,
+} from '@/view/NVCinematicRendererBase'
 import marchWGSL from './cinematic.wgsl?raw'
 import commonWGSL from './cinematicCommon.wgsl?raw'
 import displayWGSL from './cinematicDisplay.wgsl?raw'
@@ -26,58 +26,32 @@ import extinctionWGSL from './cinematicExtinction.wgsl?raw'
 import gradientWGSL from './cinematicGradient.wgsl?raw'
 
 /** Per-tile accumulation, keyed by tile index. */
-type TileState = {
-  width: number
-  height: number
+interface TileState extends CinematicTileStateBase {
   accum: GPUBuffer
   depth: GPUBuffer
   params: GPUBuffer
   display: GPUBuffer
   marchBindGroup: GPUBindGroup | null
+  marchMode: number
   displayBindGroup: GPUBindGroup
-  /** Frames accumulated since the last reset. */
-  frame: number
-  /** Everything that resets the accumulation (camera, size, scene, options). */
-  key: string
-  maxFrames: number
-  usedThisFrame: boolean
 }
 
 // Tiles timed per frame; more render tiles (mosaics) go untimed.
 const TIMED_TILES = 8
 
-export class CinematicRenderer extends NVRenderer {
+export class CinematicRenderer extends NVCinematicRendererBase<
+  GPUTexture,
+  TileState
+> {
   private device: GPUDevice | null = null
-  private cpu = new CinematicCpuCache()
   private sampler: GPUSampler | null = null
-  private marchPipeline: GPUComputePipeline | null = null
+  private marchModule: GPUShaderModule | null = null
+  private marchPipelines: (GPUComputePipeline | null)[] = [null, null, null]
   private extinctionPipeline: GPUComputePipeline | null = null
   private downsamplePipeline: GPUComputePipeline | null = null
   private gradientPipeline: GPUComputePipeline | null = null
   private displayPipeline: GPURenderPipeline | null = null
   private extParams: GPUBuffer | null = null
-  private huTex: GPUTexture | null = null
-  private gradTex: GPUTexture | null = null
-  private extTex: GPUTexture | null = null
-  private matIdTex: GPUTexture | null = null
-  private matTable: GPUTexture | null = null
-  private tfColor: GPUTexture | null = null
-  private tfMat: GPUTexture | null = null
-  private tfMaxA: GPUTexture | null = null
-  private geometry: CinematicGeometry | null = null
-  private tf: BakedTransferFunction | null = null
-  private labelInfo: [number, number, number, number] = [0, 1, 0, 0]
-  private needsGradient = false
-  private needsExtinction = false
-  private tiles = new Map<number, TileState>()
-  private preparedThisFrame = false
-  private options: CinematicOptions | null = null
-  private optionsKey = ''
-  // Borrowed from the standard renderer; it owns the texture and its updates.
-  private overlayTex: GPUTexture | null = null
-  private overlayVersion = -1
-  private timer = new CinematicFrameTimer()
-  private isRefining = false
   // Timestamp queries (when the device has 'timestamp-query'): one pair per
   // timed tile; the read buffer is reused once its last map settles.
   private querySet: GPUQuerySet | null = null
@@ -85,23 +59,6 @@ export class CinematicRenderer extends NVRenderer {
   private queryRead: GPUBuffer | null = null
   private timedTiles = 0
   private isQueryMapped = false
-
-  /** Label problem reported by the CPU cache (e.g. values above 254). */
-  get labelProblem(): string {
-    return this.cpu.labelProblem
-  }
-
-  /** Whether the last prepare left labels on. */
-  get hasLabels(): boolean {
-    return this.labelInfo[0] > 0.5
-  }
-
-  /** Mean GPU ms per refinement frame, or null (see CinematicFrameTimer). */
-  get frameMs(): number | null {
-    return this.timer.meanMs(this.isRefining)
-  }
-
-  private initTried = false
 
   /**
    * Builds the renderer on first use, once: most views never enter CINEMATIC,
@@ -138,7 +95,11 @@ export class CinematicRenderer extends NVRenderer {
           entryPoint: 'main',
         },
       })
-    this.marchPipeline = compute(commonWGSL + marchWGSL)
+    this.marchModule = device.createShaderModule({
+      code: commonWGSL + marchWGSL,
+    })
+    this.marchPipelines = [null, null, null]
+    this.marchPipelines[0] = this._marchPipeline(0)
     this.extinctionPipeline = compute(commonWGSL + extinctionWGSL)
     this.downsamplePipeline = compute(downsampleWGSL)
     this.gradientPipeline = compute(gradientWGSL)
@@ -165,7 +126,7 @@ export class CinematicRenderer extends NVRenderer {
       size: EXT_PARAM_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
+    this._clearMaterialIds()
     if (device.features.has('timestamp-query')) {
       this.querySet = device.createQuerySet({
         type: 'timestamp',
@@ -205,31 +166,82 @@ export class CinematicRenderer extends NVRenderer {
     })
   }
 
-  private _uploadMaterialIds(
-    ids: Uint8Array,
+  protected _deleteTexture(tex: GPUTexture | null): void {
+    tex?.destroy()
+  }
+
+  protected _onOverlayChanged(): void {
+    for (const tile of this.tiles.values()) tile.marchBindGroup = null
+  }
+
+  protected _uploadIntensity(
+    values: Uint16Array,
     dims: readonly number[],
-  ): GPUTexture {
-    const tex = this._texture3D(
+  ): void {
+    const device = this.device as GPUDevice
+    this.huTex = this._texture3D(
+      dims,
+      'r16float',
+      GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    )
+    device.queue.writeTexture(
+      { texture: this.huTex },
+      values as Uint16Array<ArrayBuffer>,
+      { bytesPerRow: dims[0] * 2, rowsPerImage: dims[1] },
+      [dims[0], dims[1], dims[2]],
+    )
+    this.gradTex = this._texture3D(
+      dims,
+      'rgba16float',
+      GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
+    )
+  }
+
+  protected _createMaterialIds(dims: readonly number[]): GPUTexture {
+    return this._texture3D(
       dims,
       'r8uint',
       GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     )
-    this.device?.queue.writeTexture(
-      { texture: tex },
-      ids as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: dims[0], rowsPerImage: dims[1] },
-      [dims[0], dims[1], dims[2]],
-    )
-    return tex
   }
 
-  private _uploadTF(tf: BakedTransferFunction): void {
+  protected _writeMaterialIds(
+    ids: Uint8Array,
+    dims: readonly number[],
+    zMin: number,
+    zMax: number,
+  ): void {
+    if (!this.matIdTex) return
+    this.device?.queue.writeTexture(
+      { texture: this.matIdTex, origin: [0, 0, zMin] },
+      ids as Uint8Array<ArrayBuffer>,
+      {
+        offset: zMin * dims[0] * dims[1],
+        bytesPerRow: dims[0],
+        rowsPerImage: dims[1],
+      },
+      [dims[0], dims[1], zMax - zMin + 1],
+    )
+  }
+
+  protected _uploadMaterialTable(materials: Float32Array): void {
+    if (this.matTable && this.device) {
+      this.device.queue.writeTexture(
+        { texture: this.matTable },
+        materials as Float32Array<ArrayBuffer>,
+        { bytesPerRow: MATERIAL_TEXELS * 16 },
+        [MATERIAL_TEXELS, 1],
+      )
+    }
+  }
+
+  protected _uploadTF(tf: BakedTransferFunction): void {
     const device = this.device
     if (!device) return
     const make = (
-      data: Uint8Array,
+      data: ArrayBufferView,
       format: GPUTextureFormat,
-      channels: number,
+      bytesPerTexel: number,
       h: number,
     ): GPUTexture => {
       const tex = device.createTexture({
@@ -240,7 +252,7 @@ export class CinematicRenderer extends NVRenderer {
       device.queue.writeTexture(
         { texture: tex },
         data as Uint8Array<ArrayBuffer>,
-        { bytesPerRow: TF_W * channels },
+        { bytesPerRow: TF_W * bytesPerTexel },
         [TF_W, h],
       )
       return tex
@@ -248,7 +260,7 @@ export class CinematicRenderer extends NVRenderer {
     for (const t of [this.tfColor, this.tfMat, this.tfMaxA]) t?.destroy()
     this.tfColor = make(tf.color, 'rgba8unorm', 4, TF_H)
     this.tfMat = make(tf.material, 'rg8unorm', 2, TF_H)
-    this.tfMaxA = make(tf.maxAlpha, 'r8unorm', 1, 1)
+    this.tfMaxA = make(tf.maxAlphaPrefix, 'r16uint', 2, 1)
     this.tf = tf
   }
 
@@ -262,81 +274,25 @@ export class CinematicRenderer extends NVRenderer {
     vol: NVImage,
     labelVol: NVImage | null,
     drawing: CinematicDrawing | null,
-    options: CinematicOptions,
+    options: CinematicFrameOptions,
     overlayTex: GPUTexture | null,
     overlayVersion: number,
   ): boolean {
-    this.preparedThisFrame = true
-    const device = this.device
-    if (!device || !this.isReady) return false
+    if (!this.device) {
+      this.preparedThisFrame = true
+      return false
+    }
     if (
-      overlayTex !== this.overlayTex ||
-      (overlayTex && overlayVersion !== this.overlayVersion)
-    ) {
-      this.overlayTex = overlayTex
-      this.overlayVersion = overlayVersion
-      for (const tile of this.tiles.values()) {
-        tile.key = ''
-        tile.marchBindGroup = null
-      }
-    }
-    const update = this.cpu.update(vol, labelVol, options, drawing)
-    if (!update) return false
-    if (update.intensity) {
-      const { values, geometry } = update.intensity
-      const dims = geometry.dims
-      this.huTex?.destroy()
-      this.gradTex?.destroy()
-      this.huTex = this._texture3D(
-        dims,
-        'r16float',
-        GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      !this._prepareScene(
+        vol,
+        labelVol,
+        drawing,
+        options,
+        overlayTex,
+        overlayVersion,
       )
-      device.queue.writeTexture(
-        { texture: this.huTex },
-        values as Uint16Array<ArrayBuffer>,
-        { bytesPerRow: dims[0] * 2, rowsPerImage: dims[1] },
-        [dims[0], dims[1], dims[2]],
-      )
-      this.gradTex = this._texture3D(
-        dims,
-        'rgba16float',
-        GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
-      )
-      this.geometry = geometry
-      this.needsGradient = true
-      this.needsExtinction = true
-    }
-    if (update.geometry) {
-      // Extinction is per mm; the gradient texture is per voxel, so it stays.
-      this.geometry = update.geometry
-      this.needsExtinction = true
-    }
-    if (update.tf) {
-      this._uploadTF(update.tf)
-      this.needsExtinction = true
-    }
-    if (update.labels) {
-      const { ids, materials, info } = update.labels
-      this.matIdTex?.destroy()
-      this.matIdTex =
-        ids && this.geometry
-          ? this._uploadMaterialIds(ids, this.geometry.dims)
-          : this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
-      if (this.matTable) {
-        device.queue.writeTexture(
-          { texture: this.matTable },
-          materials as Float32Array<ArrayBuffer>,
-          { bytesPerRow: MATERIAL_TEXELS * 16 },
-          [MATERIAL_TEXELS, 1],
-        )
-      }
-      this.labelInfo = info
-      this.needsExtinction = true
-    }
-    if (!this.huTex || !this.gradTex || !this.tf || !this.geometry) return false
-    this.options = options
-    this.optionsKey = `${update.version}|${JSON.stringify(options)}`
+    )
+      return false
     if (this.needsGradient) this._encodeGradient(encoder)
     if (this.needsExtinction) this._encodeExtinction(encoder)
     return true
@@ -393,7 +349,7 @@ export class CinematicRenderer extends NVRenderer {
     const tf = this.tf
     if (!device || !geo || !tf || !this.extinctionPipeline) return
     if (!this.downsamplePipeline || !this.extParams || !this.sampler) return
-    if (!this.huTex || !this.gradTex || !this.tfColor) return
+    if (!this.gradTex || !this.tfColor || !this.tfMaxA) return
     if (!this.matIdTex || !this.matTable) return
     const size = geo.dims.map((n) => Math.ceil(n / 2))
     const mips = Math.floor(Math.log2(Math.max(...size))) + 1
@@ -414,13 +370,14 @@ export class CinematicRenderer extends NVRenderer {
         geo,
         tf,
         this.labelInfo,
+        this.options?.opacityCorrection,
       ) as Float32Array<ArrayBuffer>,
     )
     const passes: [GPUComputePipeline, GPUBindGroupEntry[], number[]][] = [
       [
         this.extinctionPipeline,
         [
-          { binding: 0, resource: this.huTex.createView() },
+          { binding: 0, resource: this.tfMaxA.createView() },
           { binding: 1, resource: this.gradTex.createView() },
           { binding: 2, resource: this.tfColor.createView() },
           { binding: 3, resource: this.sampler },
@@ -447,14 +404,10 @@ export class CinematicRenderer extends NVRenderer {
     for (const tile of this.tiles.values()) tile.marchBindGroup = null
   }
 
-  // Accumulation, first-hit depth and uniforms of one tile, sized to it.
-  private _tile(index: number, width: number, height: number): TileState {
+  protected _createTile(width: number, height: number): TileState {
     const device = this.device
     if (!device || !this.displayPipeline)
       throw new Error('cinematic: not ready')
-    const old = this.tiles.get(index)
-    if (old && old.width === width && old.height === height) return old
-    if (old) this._freeTile(old)
     const storage = (bytesPerPixel: number): GPUBuffer =>
       device.createBuffer({
         size: width * height * bytesPerPixel,
@@ -468,7 +421,7 @@ export class CinematicRenderer extends NVRenderer {
     const accum = storage(16)
     const depth = storage(4)
     const display = uniform(DISPLAY_PARAM_FLOATS * 4)
-    const tile: TileState = {
+    return {
       width,
       height,
       accum,
@@ -476,6 +429,7 @@ export class CinematicRenderer extends NVRenderer {
       params: uniform(MARCH_PARAM_FLOATS * 4),
       display,
       marchBindGroup: null,
+      marchMode: -1,
       displayBindGroup: device.createBindGroup({
         layout: this.displayPipeline.getBindGroupLayout(0),
         entries: [
@@ -489,41 +443,60 @@ export class CinematicRenderer extends NVRenderer {
       maxFrames: 1,
       usedThisFrame: false,
     }
-    this.tiles.set(index, tile)
-    return tile
   }
 
-  private _freeTile(tile: TileState): void {
+  protected _freeTile(tile: TileState): void {
     tile.accum.destroy()
     tile.depth.destroy()
     tile.params.destroy()
     tile.display.destroy()
   }
 
-  private _marchBindGroup(tile: TileState): GPUBindGroup | null {
-    if (tile.marchBindGroup) return tile.marchBindGroup
+  private _marchPipeline(mode: number): GPUComputePipeline | null {
+    const existing = this.marchPipelines[mode]
+    if (existing) return existing
+    if (!this.device || !this.marchModule) return null
+    const pipe = this.device.createComputePipeline({
+      layout: 'auto',
+      compute: {
+        module: this.marchModule,
+        entryPoint: 'main',
+        constants: { LIGHT_MODE: mode },
+      },
+    })
+    this.marchPipelines[mode] = pipe
+    return pipe
+  }
+
+  private _marchBindGroup(
+    tile: TileState,
+    mode: number,
+    pipeline: GPUComputePipeline,
+  ): GPUBindGroup | null {
+    if (tile.marchBindGroup && tile.marchMode === mode)
+      return tile.marchBindGroup
     const device = this.device
-    if (!device || !this.marchPipeline || !this.sampler) return null
-    if (!this.huTex || !this.gradTex || !this.extTex || !this.matIdTex)
-      return null
-    if (!this.tfColor || !this.tfMat || !this.tfMaxA || !this.matTable)
-      return null
+    if (!device || !this.sampler) return null
+    if (!this.gradTex || !this.extTex || !this.matIdTex) return null
+    if (!this.tfColor || !this.tfMat || !this.matTable) return null
+    tile.marchMode = mode
     tile.marchBindGroup = device.createBindGroup({
-      layout: this.marchPipeline.getBindGroupLayout(0),
+      layout: pipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: this.huTex.createView() },
         { binding: 1, resource: this.gradTex.createView() },
         { binding: 2, resource: this.sampler },
         { binding: 3, resource: this.tfColor.createView() },
         { binding: 4, resource: this.tfMat.createView() },
-        { binding: 5, resource: this.tfMaxA.createView() },
         { binding: 6, resource: { buffer: tile.params } },
         { binding: 7, resource: { buffer: tile.accum } },
         { binding: 8, resource: this.extTex.createView() },
         { binding: 9, resource: this.matIdTex.createView() },
         { binding: 10, resource: this.matTable.createView() },
         { binding: 11, resource: { buffer: tile.depth } },
-        { binding: 12, resource: (this.overlayTex ?? this.huTex).createView() },
+        {
+          binding: 12,
+          resource: (this.overlayTex ?? this.gradTex).createView(),
+        },
       ],
     })
     return tile.marchBindGroup
@@ -542,18 +515,16 @@ export class CinematicRenderer extends NVRenderer {
     const device = this.device
     const options = this.options
     if (!device || !options || !this.geometry || !this.tf) return
-    if (!this.marchPipeline || !this.displayPipeline) return
-    const width = Math.max(1, Math.round(t.rect[2]))
-    const height = Math.max(1, Math.round(t.rect[3]))
-    const tile = this._tile(t.index, width, height)
-    tile.usedThisFrame = true
-    const key = tileKey(this.optionsKey, t)
-    if (key !== tile.key) {
-      tile.key = key
-      tile.frame = 0
-    }
-    tile.maxFrames = Math.max(1, Math.round(options.maxFrames))
-    const bindGroup = this._marchBindGroup(tile)
+    if (!this.displayPipeline) return
+    const mode = options.isDeferredLighting
+      ? 2
+      : options.isStochasticLighting
+        ? 1
+        : 0
+    const pipeline = this._marchPipeline(mode)
+    if (!pipeline) return
+    const { tile, width, height } = this._acquireTile(t, options)
+    const bindGroup = this._marchBindGroup(tile, mode, pipeline)
     if (tile.frame < tile.maxFrames && bindGroup) {
       const params = tileMarchParams(
         t,
@@ -585,7 +556,7 @@ export class CinematicRenderer extends NVRenderer {
             }
           : undefined,
       )
-      cp.setPipeline(this.marchPipeline)
+      cp.setPipeline(pipeline)
       cp.setBindGroup(0, bindGroup)
       cp.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
       cp.end()
@@ -623,35 +594,13 @@ export class CinematicRenderer extends NVRenderer {
     pass.draw(3)
   }
 
-  /** Before the tile loop. */
-  beginFrame(): void {
-    this.preparedThisFrame = false
-    for (const tile of this.tiles.values()) tile.usedThisFrame = false
-  }
-
-  /**
-   * After the tile loop: frees tiles not drawn this frame (and every volume
-   * resource when none was, e.g. after leaving CINEMATIC) and reports whether
-   * a drawn tile still refines, so the view schedules another frame.
-   */
-  endFrame(): boolean {
-    let refining = false
-    for (const [index, tile] of this.tiles) {
-      if (!tile.usedThisFrame) {
-        this._freeTile(tile)
-        this.tiles.delete(index)
-      } else if (tile.frame < tile.maxFrames) {
-        refining = true
-      }
+  protected _onEndFrame(): void {
+    // Once the gradient pass has been submitted, HU lives in gradTex.w.
+    if (!this.needsGradient && this.huTex) {
+      this.huTex.destroy()
+      this.huTex = null
     }
-    // Keep the scene's textures while cinematic stays active even with no 3D
-    // tile on screen (2D-only layout, hidden background); free them when the
-    // view stops calling prepare.
-    if (this.tiles.size === 0 && !this.preparedThisFrame && this.huTex)
-      this._freeVolume()
-    this.isRefining = refining
     this._readTimestamps()
-    return refining
   }
 
   // Called after submit: maps the pairs this frame's marches wrote.
@@ -677,30 +626,6 @@ export class CinematicRenderer extends NVRenderer {
       })
   }
 
-  // The scene's GPU copies (intensity, gradient, extinction, labels, TF).
-  private _freeVolume(): void {
-    for (const t of [
-      this.huTex,
-      this.gradTex,
-      this.extTex,
-      this.tfColor,
-      this.tfMat,
-      this.tfMaxA,
-    ])
-      t?.destroy()
-    this.huTex = this.gradTex = this.extTex = null
-    this.tfColor = this.tfMat = this.tfMaxA = null
-    this.geometry = null
-    this.overlayTex = null
-    this.overlayVersion = -1
-    this.tf = null
-    this.cpu = new CinematicCpuCache()
-    // Full-volume size; the fresh cache re-emits labels on re-entry.
-    this.matIdTex?.destroy()
-    this.matIdTex = this._uploadMaterialIds(new Uint8Array(1), [1, 1, 1])
-    this.labelInfo = [0, 1, 0, 0]
-  }
-
   destroy(): void {
     // Never built (see ensure), or already destroyed.
     if (!this.device) return
@@ -716,6 +641,8 @@ export class CinematicRenderer extends NVRenderer {
     this.querySet = this.queryResolve = this.queryRead = null
     this.matIdTex = this.matTable = null
     this.extParams = null
+    this.marchModule = null
+    this.marchPipelines = [null, null, null]
     this.device = null
     this.isReady = false
   }

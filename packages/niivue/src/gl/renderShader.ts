@@ -246,16 +246,6 @@ vec3 layerShade(sampler3D tex, vec3 p, float amount) {
   return mix(vec3(1.0), mc_rgb, amount);
 }
 
-// Display gamma on a classified colour. ALPHA IS DELIBERATELY UNTOUCHED: gamma
-// is a brightness control, and raising alpha with it would change how much each
-// sample occludes what is behind it (the ray would saturate sooner and the image
-// would get flatter, not brighter). Mirrors applyGamma in wgpu/volumeShaderLib.ts
-// -- keep the two in step.
-vec3 applyGamma(vec3 rgb, float e) {
-  if (e == 1.0) { return rgb; }
-  return pow(max(rgb, vec3(0.0)), vec3(e));
-}
-
 // Tricubic B-spline reconstruction in 8 hardware-trilinear fetches
 // (Sigg & Hadwiger, GPU Gems 2 ch. 20; Ruijters & Thevenaz formulation). The
 // 4x4x4 kernel has non-negative weights only, so each opposed pair of taps
@@ -332,7 +322,7 @@ vec4 mipPremultiplied(vec3 rgb, float a) {
 // surface shading: a translucent stack (e.g. many microscopy channels) needs
 // each sample lit, not just the first hit. 0 leaves the layer unshaded, which
 // is both the default and the drawing pass's behaviour (it shades at first hit
-// after this returns).
+// after this returns). A sample adding under 0.002 alpha skips the lighting.
 // mip replaces OVER-compositing with a component-wise max on the premultiplied
 // sample — maximum-intensity projection. Early termination is skipped in that
 // mode since the whole ray must be marched to find the maximum.
@@ -390,7 +380,8 @@ RayResult rayMarchPass(
             }
             result.farthest = samplePos.a;
             vec3 rgb = applyGamma(colorSample.rgb, gammaExp);
-            if (shadeAmount > 0.0) {
+            // Raw alpha, not step-corrected: keeps the unlit share per unit depth independent of sample rate.
+            if (shadeAmount > 0.0 && (mip || (1.0 - result.color.a) * colorSample.a > 0.002)) {
                 // colorSample.rgb is straight (non-premultiplied) here, so
                 // clamping the lit colour to 1.0 keeps the premultiplied
                 // product below alpha once it is multiplied in.
@@ -866,7 +857,7 @@ void main() {
           // in an OVER accumulation. A max projection reads each sample
           // independently, so correcting it would brighten coarse bricks
           // instead of matching them.
-          float correctedA = mip ? colorSample.a : stepCorrectAlpha(colorSample.a, max(slab * refPerLen * lodOpacityScale, 1e-3));
+          float correctedA = mip ? colorSample.a : stepCorrectAlpha(colorSample.a, max(slab * refPerLen, 1e-3) * lodOpacityScale);
           // Gradient opacity: scale alpha by the gradient magnitude raised to
           // gradientOpacity*8. This is the analytic form of the old niivue's
           // 192-entry LUT, which held exactly pow(i/191, opacity*8) -- so there

@@ -36,7 +36,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `loadFromUrl/File/ArrayBuffer` generic loaders | ✅ | Via `useLoader` plugin system |
 | DICOM loading | ✅ | Convert in the browser with `@niivue/dcm2niix` (WASM), then load the NIfTI |
 | `loadDeferred4DVolumes()` | ✅ | |
-| Partial 4D load (`limitFrames4D` option) | ✅ | Reads only header + first N frames: a gzip NIfTI-1 via `DecompressionStream` (no fflate), or an uncompressed `.nii` `File` via `Blob.slice`; the only way to open a 4D volume larger than V8's ~2 GiB `ArrayBuffer` cap. Auto-caps to as-many-frames-as-fit on `RangeError`/`NotReadableError` even without the option |
+| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads as many frames as fit under V8's ~2 GiB `ArrayBuffer` cap. |
 | `getZarrVolume()` / Zarr format | ✅ | `@niivue/nv-ext-tile/zarr`: OME-Zarr multiscale stores via `loadOmeZarrVolumes` / `fetchOmeZarr` (whole level) and `streamOmeZarr` / `fetchOmeZarrChunkedSource` (streamed chunks); see `packages/nv-ext-tile/notes/ome-zarr-format.md` |
 | `NVImage` static loaders (`loadFromUrl/File/Base64`) | ✅ | Through the controller: `loadVolumes`/`addVolume` take a URL or `File` (`loadFiles` for dropped files). `NVImage` is plain data, not a class |
 
@@ -74,7 +74,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Import classic-NiiVue (legacy) JSON `.nvd` | ✅ via converter | Offline converter (`bun run convert:legacy <in> <out.nvd\|.json>`, `documentLegacy.ts`): maps the classic `opts`/`sceneData`/`imageOptionsArray`/`meshesString` to our format, LINKING volumes/meshes by their URL (embedded base64 blobs are not decoded — the URLs must be reachable). Not a runtime loader; a one-shot translation to a new-format document. |
 | Sparse SETTINGS (omit defaults; fill on load) | ✅ (new) | v9: `serialize()` omits any setting equal to its default (all 8 config groups). On load a specified setting always wins; an omitted setting is filled per a **fill policy** — DEFAULT resets it to its built-in default (a document is a complete scene), `'current'` keeps the instance value. Save control: `nv.settingsSavePolicy` (`neverSave`/`alwaysSave`); load control: `nv.settingsFillPolicy` / `loadDocument(src, { fill })` (group or `'group.key'`). Crosshair persistence = `{ 'scene.crosshairPos': 'current' }`. `documentSettings.ts` (`sparsifyGroup`/`fillGroup`). A mono addition. |
 | Sparse / dataless document (link volumes and meshes by URL) | ✅ | `serializeDocument({ linkData: true })` (or `saveDocument(name, { linkData: true })`) emits a document that references each volume and mesh by `url` instead of embedding its bytes; one with no linkable URL (drag-drop, `blob:`/`data:`) still embeds so it always round-trips. `linkUrl` rewrites each linked URL (e.g. to a bundle id that `loadDocument`'s `resolveUrl` maps back) or returns `null` to embed. A linked mesh keeps its layer values and connectome options embedded; tracts always embed (scalars merged from separate TSF/TXT files at load are not recorded). Verified: a linked mni152 doc is ~1 KB vs ~11 MB embedded. |
-| Hydrate linked volumes on load | ✅ | `reconstructVolume`'s `else if (v.url)` branch fetches from the URL when embedded `data` is absent (pre-existing), so a linked document rehydrates on open — verified end-to-end with `linkData` saves. |
+| Hydrate linked volumes on load | ✅ | `prepareVolume`'s `else if (v.url)` branch fetches from the URL when embedded `data` is absent (pre-existing), so a linked document rehydrates on open — verified end-to-end with `linkData` saves. |
 
 ## 6. Volume Management
 
@@ -186,7 +186,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | MatCap texture | ✅ | `loadMatcap()` / `volumeMatcap`. A document saves a matcap from `opts.matcaps` by name and resolves it against the loading instance's `matcaps` (an older saved path to a built-in in `assets/matcaps/` by its file name; an unknown bare name loads as the instance default; any other URL is kept). A document that sets no matcap leaves the current one. An image that fails to load draws the default matcap, then white, instead of blanking the volume |
 | Maximum-intensity projection | ✅ | `volumeRenderMode = VOLUME_RENDER_MODE.MAXIMUM` (both backends). Not the old `setAdditiveBlend` API — the ray-march combines samples with a component-wise max instead of OVER, and it applies to every volume pass (base, overlay, PAQD, drawing) |
 | Orthogonal slices in the 3D render | ✅ | `volumeRenderMode = VOLUME_RENDER_MODE.SLICES` (both backends). The old package reached the same view through a negative `setVolumeRenderIllumination` (`fragRenderSliceShader`, niivue issue 679); this is an explicit enum member. Two deliberate differences: the up-to-three plane hits are COMPOSITED front to back rather than only the nearest one being drawn, and overlays, PAQD and the drawing are sampled ON the planes rather than ray-marched volumetrically over them — which is what keeps it at three samples per ray with layers loaded. Whether a plane is a solid slab or a cutout follows `volumeIsAlphaClipDark`, exactly as the 2D tiles do: off (the default) air is painted and the nearest plane wins, which is what 0.6 always drew; on, only tissue is drawn and the planes behind show through. Clip planes are ignored, as in 0.6. Demo: `examples/rendermode.html`. Follow-ups: overlay outlines, drawing rim opacity, V1 fiber lines, `volumeIsColormapAlphaOn2D`, tricubic sampling on the planes |
-| Cinematic rendering | ✅ | New, no old-package equivalent: `volumeRenderMode = VOLUME_RENDER_MODE.CINEMATIC` with `volumeCinematic` settings (both backends; WebGL2 needs `EXT_color_buffer_float`, else COMPOSITE with one warning). Progressive path tracing (2D transfer function from the volume's colormap or `volumeCinematic.colormap`, soft shadows, ambient occlusion (optional `isStochasticLighting`: one shadow/AO sample per ray per frame), label materials from a same-grid label volume or the drawing, or standard statistical overlays: classic overlay texture, colormaps/thresholds/opacity, depth-aware unlit march, `clipPlaneOverlay`, gamma, per-voxel opacity correction; drawn even when the background is hidden; a negative `clipPlaneColor` alpha tints the cut face, a positive one, the classic translucent sheet, is not drawn); meshes composite by depth. Not drawn: overlays mixed with a label volume, PAQD and streamed overlays, channel stacks, and a drawing with a visible overlay or label volume (one warning; 2D tiles still show it); chunked and RGB/RGBA backgrounds fall back to COMPOSITE. Demo: `examples/cinematic.html` |
+| Cinematic rendering | ✅ | New, no old-package equivalent: `volumeRenderMode = VOLUME_RENDER_MODE.CINEMATIC` with `volumeCinematic` settings (both backends; WebGL2 needs `EXT_color_buffer_float`, else COMPOSITE with one warning). Progressive path tracing (2D transfer function from the volume's colormap or `volumeCinematic.colormap`, soft shadows, ambient occlusion (optional `isStochasticLighting`: one shadow/AO sample per ray per frame), label materials from a same-grid label volume or the drawing, or standard statistical overlays: classic overlay texture, colormaps/thresholds/opacity, depth-aware unlit march, `clipPlaneOverlay`, gamma, per-voxel opacity correction; drawn even when the background is hidden; a negative `clipPlaneColor` alpha tints the cut face, a positive one, the classic translucent sheet, is not drawn); meshes composite by depth. Not drawn: overlays mixed with a label volume, PAQD and streamed overlays, channel stacks, and a drawing with a visible overlay or label volume (one warning; 2D tiles still show it); a streamed background is traced only under a `'slices'` budget plan (its whole-volume floor, without overlays), else it and RGB/RGBA backgrounds fall back to COMPOSITE. Demo: `examples/cinematic.html` |
 | Gamma correction | ✅ | `gamma` property (both backends), applied to the 3D ray-march AND the 2D slice tiles. Scope differs from the old package: the shaders raise the classified RGB to `1/gamma` at draw time (alpha untouched, so `gamma > 1` brightens) instead of baking the exponent into the colormap LUT, so a slider retunes a streaming volume with no re-upload. It reaches intensity-derived layers only (background + colormapped overlay); categorical label colour (the drawing layer, PAQD) and V1 fiber directions are left alone |
 | Volume alpha shader | ✅ | `volumeAlphaShader` |
 
@@ -197,7 +197,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Clip plane color | ✅ | `clipPlaneColor` property |
 | Clip plane cutaway | ✅ | `isClipPlaneCutaway` property |
 | `setClipPlane` / `setClipPlanes` (up to 6) | ✅ | `setClipPlane`, `setClipPlanes`, `setClipPlaneDepthAziElev` |
-| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable) |
+| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable). The keys, and H/J/K/L and Ctrl+U/D, need `isKeyboardShortcutEnabled` (off by default; 0.x was on) |
 
 ## 14. Drawing & Segmentation
 
@@ -209,19 +209,20 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Create empty drawing | ✅ | Via `drawingVolume` setter |
 | Load drawing | ✅ | `loadDrawing()` |
 | Close/discard drawing | ✅ | `closeDrawing()` |
-| Draw undo | ✅ | `drawUndoBitmaps` mechanism |
+| Draw undo | ✅ | `drawUndoBitmaps` ring; `drawRedo()` steps forward through it (new) |
+| Paint bucket | ✅ (new) | `drawTool = 'bucket'` / `drawBucketFill(mm, sliceType)`: scanline fill of the clicked label's connected region, 2D or 3D |
 | Save drawing | ✅ | `saveDrawing()` |
 | `drawGrowCut()` — GPU grow-cut segmentation | Not planned | Not planned for 1.0 (scope decision) |
 | `drawOtsu()` — Otsu thresholding | ✅ | `@niivue/nv-ext-image-processing` exports `otsu`; API is a volume transform rather than legacy drawing method |
 | `drawingBinaryDilationWithSeed()` | Not planned | Not planned for 1.0 (scope decision) |
 | `findDrawingBoundarySlices()` | ✅ | `@niivue/nv-ext-drawing` package |
 | `interpolateMaskSlices()` | ✅ | `@niivue/nv-ext-drawing` package |
-| Click-to-segment (magic wand) | ✅ | Built into the core drawing (`drawIsClickToSegment` + `drawClickToSegmentTolerance`): a 2D-slice click or a 3D exploded-block right-click grows a region of intensity-similar voxels (`magicWand3D`). Grows the whole connected 3D structure by default; `drawClickToSegmentIs2D` confines a slice click to its plane (the block right-click is always 3D). Also available worker-side via `@niivue/nv-ext-drawing` (`magicWand`, `magicWandFromBitmap`, `MagicWandShared`) |
+| Click-to-segment (magic wand) | ✅ | Built into the core drawing (`drawTool = 'wand'` + `drawClickToSegmentTolerance`): a 2D-slice click or a 3D exploded-block right-click grows a region of intensity-similar voxels (`magicWand3D`). `drawClickToSegmentIs2D` (default on) confines a slice click to its plane; off grows the whole connected 3D structure (the block right-click is always 3D). Also available worker-side via `@niivue/nv-ext-drawing` (`magicWand`, `magicWandFromBitmap`, `MagicWandShared`) |
 | Draw rim opacity | ✅ | `drawRimOpacity` |
 | 2D slice drawing methods (pen point, drag stroke, filled polygon, eraser) | ✅ | Left-drag on any slice; `drawPenFilled` flood-fills a closed loop |
 | 3D drawing on exploded blocks (render tile) | ✅ | New in the rewrite (old NiiVue drew on 2D slices only): right-button pen/eraser stroke, 3D flood fill, and magic-wand click-to-segment directly on exploded chunked blocks, on both backends. Demo `vox.draw.explode.html` |
 | Export drawing slice as SVG | ✅ | `drawingToSVG(sliceType?, sliceIndex?)` traces the current slice's painted voxels into run-length `<rect>`s per label color (sized in voxels). Mirrors the slide vector layer's `toSVG` for volume drawings |
-| Vector annotation drawing + SVG export | ✅ | The core annotation layer draws freehand vector polygons on slices (`annotationTool`, `annotationIsEnabled`); `annotationsToSVG(sliceType?, slicePosition?)` serializes them to `<path>`s in slice mm coordinates. Shapes can also be drawn **directly on the 3D exploded blocks** (right-drag on the render picks block points, fit to the best plane) and render explode-aware. The `vox.draw` / `vox.draw.explode` demos expose this as a "Vector (SVG)" pen mode |
+| Vector annotation drawing + SVG export | ✅ | The core annotation layer draws freehand vector polygons on slices (`annotationTool`, `annotationIsEnabled`); `annotationsToSVG(sliceType?, slicePosition?)` serializes them to `<path>`s in slice mm coordinates. Shapes can also be drawn **directly on the 3D exploded blocks** (right-drag on the render picks block points, fit to the best plane) and render explode-aware. Demos: `annotations.html` (vector tools); `vox.draw.explode.html` ("Vector (SVG)" tool with SVG export) |
 
 ## 15. Image Processing
 
@@ -268,9 +269,9 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| `setFrame4D(vol, frame)` | ✅ | |
-| Graph display for 4D | ✅ | `isGraphVisible`, `graphNormalizeValues`, `graphIsRangeCalMinMax` |
-| Large/partial 4D volumes (>2 GiB) | ✅ | `limitFrames4D` + auto-cap under V8's ~2 GiB ArrayBuffer limit; streaming gz / `Blob.slice` partial read; deferred-frame reload via `loadDeferred4DVolumes`. See §2 |
+| `setFrame4D(vol, frame)` | ✅ | `isFrameHotKeyEnabled` enables left/right arrow stepping |
+| Graph display for 4D | ✅ | `isGraphVisible`, `graphPosition` (right or multiplanar tile), `graphNormalizeValues`, `graphIsRangeCalMinMax` |
+| Large/partial 4D volumes (>2 GiB) | ✅ | `limitFrames4D` supports local and remote NIfTI, MGH/MGZ and AFNI files, gzipped or not. Use `loadDeferred4DVolumes` to fetch the rest when they fit. See §2 |
 
 ## 20. Synchronization
 
@@ -355,10 +356,10 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Voxel-based atlas labels | ✅ | A label `colormap` |
+| Voxel-based atlas labels | ✅ | A label `colormap`. FreeSurfer segmentations (aseg, aparc+aseg, wmparc, synthseg) default to the full `freesurfer` table with names; the legend lists labels present. Demo: `examples/freesurfer.clip.html` |
 | PAQD probabilistic atlas | ✅ | `volumePaqdUniforms` |
 | Allen mouse CCFv3 atlas (NRRD template + annotation) | ✅ | Example-level, not public API: `src/volume/ccf.ts` supplies the unstated micrometre unit and PIR axes, remaps sparse uint32 IDs to compact uint16 before display, and builds the ontology colormap (labels carry acronym, name, Allen ID). Demo `examples/allen.ccf.html`. Not the Vol-E JSON+PNG loader (section 31) |
-| Mesh-based atlases | ✅ | GIfTI, MZ3 and FreeSurfer `.annot` label tables load as layers (`colormapLabel`) |
+| Mesh-based atlases | ✅ | GIfTI, MZ3, FreeSurfer `.annot` and `.label` load as label layers (`colormapLabel`); a single `.label` with values loads as a statistical map |
 | `addLabel()` | ✅ | `@niivue/uikit`'s `UIKitPointLabelOverlay`: a text label with a leader line to a world-mm point on the render tile (`mmToRenderCanvas()` / `explodedMM()`). No labels in core |
 
 ## 28. Plugin System
@@ -375,7 +376,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
+| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
 | `getValue()` / `getValues()` / `getVolumeData()` / `setVolumeData()` | ⚠️ | Read `volume.img` (plain data); write with `updateVolumeData`. No `getValue`/`getValues` helpers |
 | `getImageMetadata()` / `hdr` / `dims` | ✅ | Plain fields: `hdr`, `dimsRAS`, `pixDimsRAS` |
 | `calMinMax()` / `calculateRAS()` | ✅ | Internal utilities in `volume/utils.ts` |
@@ -416,6 +417,8 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | NPY/NPZ | ✅ |
 | Allen JSON+PNG atlas (Vol-E; CCF display: section 27) | ✅ |
 | Zarr (OME-Zarr, extension: `@niivue/nv-ext-tile/zarr`, no longer exported from `@niivue/niivue`) | ✅ |
+| MRC/CCP4, Gatan DM3/DM4 (extension: `@niivue/nv-ext-em`) | ✅ |
+| Nikon ND2, Zeiss CZI, Leica LIF/LOF, Olympus OIR, multi-well plates (extension: `@niivue/nv-ext-microscopy`) | ✅ |
 | DICOM (extension) | ✅ |
 | MINC (plugin) | Not planned |
 | TIFF / OME-TIFF / ImageJ stack / Zeiss LSM | ✅ |
@@ -448,7 +451,8 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | GIfTI overlay | ✅ |
 | CIfTI-2 | Not planned |
 | MZ3 overlay | ✅ |
-| FreeSurfer ANNOT | ✅ |
+| FreeSurfer ANNOT | ✅ Demo: `examples/mesh.atlas.html` |
+| FreeSurfer LABEL | ✅ New: not in 0.6. One label with values is a statistical map; without, a region. A `url` list binds labels into one label layer (`mris_label2annot`). Demo: `examples/mesh.atlas.html` |
 | Voxel volume (NIfTI, MGH, ...) sampled at vertices | ✅ when its voxels form a 3D grid, not one per vertex: each vertex takes the neighbouring voxel farthest from zero, as 0.6; every frame. Demo: `examples/mesh.layers.html` |
 
 ### Tractography
@@ -507,7 +511,7 @@ line plots. Source in `src/signal/`; architecture documented in `AGENTS.md`.
 | Graph rendering (`NVGraph` signal mode) | ✅ | Multi-color series, legend (capped), reversible/windowed x-axis, full-canvas when signal-only, dense-series decimation, derived-plot cache; on-graph pan/zoom buttons with wheel/frame follow (`graphZoom`/`graphPan`), relative line width/opacity (`graphLineWidth`/`graphLineAlpha`), and a missing-data rug for NaN gaps |
 | Annotations (`SignalAnnotation`) | ✅ | Data-space text labels (`{text,x,y,color?}`) that pan/zoom with the window and hide when out of range; `y` of `±Infinity` pins to plot bottom/top; set via load options or `setSignal`, persisted in NVD. Render on the signal graph only (not the volume+physio association view) |
 | Persistence (NVD) | ✅ | Document version 11 (`NVConstants.NVD_DOCUMENT_VERSION`); v10 and older documents are converted on load |
-| Demos | ✅ | `examples/svs.html`, `examples/physio.html`, `examples/physio.bold.html` |
+| Demos | ✅ | `examples/svs.html`, `examples/physio.bold.html` |
 | Volume + physio association | ✅ | `collectAssociatedTimeGraphData`: BOLD time-course + attached physio on a shared Time(s) axis at native rates, clamped to the imaging window, normalized, with a current-frame marker (`attachToId`); per-trace show/hide — BOLD via `graphShowVolumeTimecourse`, physio via `setSignal` `selectedColumns` |
 
 ---
@@ -525,7 +529,7 @@ at `examples/mrsi.html`. Ports algorithms from fsleyes-plugin-mrs (BSD-3) — se
 |---------|--------|-------|
 | Complex MRSI volume load | ✅ | `isMrsiVolume`/`prepareMrsiVolume` in `volume/mrsi.ts`: complex spatial 4-D NIfTI **with NIfTI-MRS ecode-44 metadata** retains raw FID + spectral metadata (`NVImage.complexFID`/`mrsMeta`) and shows a derived total-signal map (GPU never sees the complex buffer). The MRS-metadata gate prevents non-MRS complex 4-D volumes from being rewritten. Geometry is clamped to the bytes present (truncation-safe). The derived scalar overlay does NOT set `isImaginary` (the readout treats it as a plain scalar) |
 | Shared complex/ecode-44 decode | ✅ | `signal/mrs.ts` (`isComplexDatatype`/`decodeComplexFID`/`mrsFromHeaderExtensions`) used by both signal (SVS) and volume (MRSI) paths |
-| Crosshair-voxel spectrum | ✅ | `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
+| Crosshair-voxel spectrum | ✅ | A plain MRSI load attaches it (#992); `addMrsiSignal(volumeId)` + `NVSignal.followsCrosshair`: the graph extracts the crosshair voxel's FID (`extractVoxelFid`) and re-derives the spectrum on every crosshair move. When the FID can't be resolved (volume removed / off-grid / NVD reload without the buffer) the signal is dropped from the graph rather than drawing a fake flat placeholder |
 | NVD persistence of MRSI | ⚠ partial | `followsCrosshair` signals serialize, but the volume's `complexFID` is NOT written to NVD (only the derived scalar `img`). On reload the crosshair spectrum is unavailable (graph drops it, no fake line) until the MRSI volume is re-added. Persisting the 18 MiB complex buffer is deferred by design |
 | Sampled-voxel marker | ✅ | `MrsScene.enableVoxelSnap`: crosshair snaps to the MRSI voxel-grid centre (`context.mrs.voxelCenterMm`) within the slab, marking the coarse cell being read; free over the surrounding anatomy |
 | FSL-MRS spectral transforms | ✅ | `halveFirstPoint`, `apodize` (exp line-broadening), `phaseCorrection` (0/1-order); off by default so the `svs.html` baseline is unchanged; parity-tested vs fsleyes |
@@ -549,26 +553,26 @@ per-backend. Design: `notes/tiled-volumes.md`. Demo: `apps/iiif-volumetric-demo`
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Chunked single-level volume | ✅ | `chunkVolume`/`chunkVolumeGrid`: tile to fit the device limit, 1-voxel halo for seam-free trilinear. 3D ray-march + 2D slice, both backends |
+| Chunked single-level volume | ✅ | `chunkVolume`/`chunkVolumeGrid`: tile to fit the device limit (on WebGL2 also 1 GiB per texture), 1-voxel halo for seam-free trilinear. 3D ray-march + 2D slice, both backends |
 | Chunk streaming + LRU residency | ✅ | `ChunkResidencyManager` (index-keyed, byte-budgeted, frustum/slice working set); per-frame upload pump; coarse-floor cross-fade so the view never blanks |
 | Per-brick multi-LOD plan | ✅ | `chunkVolumeMultiLOD`: heterogeneous `ChunkPlan` with per-brick `sourceLevel`; common-grid (placement) vs level-grid (texture) coordinate split |
 | 2:1 balanced octree | ✅ | Scale-relative refinement (`detail`) + explicit balance post-pass: face-adjacent bricks differ by ≤1 level. Budget pass shrinks `detail`, then raises a floor, then respects `maxBricks` (< `MAX_CHUNKS_PER_TILE`) |
 | Per-brick ray step + opacity correction | ✅ | `rayStepTexVox` uniform + `1 − pow(1−a, stepRatio)`; coarse bricks step at their own density without rendering dimmer. Both backends (`render.wgsl` / `renderShader.ts`) |
 | Per-level LOD brightness/opacity compensation | ✅ | `lodGammaExponent` (colour, default `0.08` per level) folds into the display-gamma exponent per brick; `lodOpacityScale` (alpha, default `0` — measured worse on dense structure) scales the step-size opacity exponent. Both backends; colour also on 2D slice tiles, opacity is ray-march only. Neither applies in `VOLUME_RENDER_MODE.SLICES`, which takes one sample per plane whatever the level. `lodCompensation()` reports whether either applies, why not, and the exact per-level numbers |
 | Mixed-size back-to-front order | ✅ | `chunksBackToFront` BSP clean-plane recursive sort — exact compositing order for mixed brick sizes at any angle (`depthFunc ALWAYS` relies on it); a pairwise comparator left rare mis-ordered opaque bricks as stray bright blocks |
-| In-place plan swap (refocus) | ✅ | `swapChunkedVolumePlan` + residency `remap`: unchanged bricks keep their GPU textures; only changed bricks re-fetch. `swapPolicy: 'keepUntilCovered'` draws replaced bricks until their replacements are resident (3D render only; drawn without overlay/drawing/PAQD layers, like the coarse floor); see `notes/budget-plans.md` |
+| In-place plan swap (refocus) | ✅ | `swapChunkedVolumePlan` + residency `remap`: unchanged bricks keep their GPU textures; only changed bricks stream, from the decoded tier if it still holds them. `swapPolicy: 'keepUntilCovered'` draws replaced bricks until their replacements are resident (3D render only; drawn without overlay/drawing/PAQD layers, like the coarse floor); see `notes/budget-plans.md` |
 | Focus box / per-brick LOD boxes | ✅ | `nv.focusBox` (single AABB) and `nv.lodBoxes` (set, e.g. coloured per level) drawn on 3D render tiles, both backends |
 | Cross-LOD blending (geomorph) | ⛔ Deferred | Different-level boundaries show a one-level brightness/blockiness step; smooth fade between a brick's level and the next coarser is the real fix (needs a 2nd texture bound per brick, both shaders) |
-| Streamed channel-stack opacity | ✅ | #761. Per-channel `opacity` on a chunked channel stack, matching whole volumes (both backends) |
+| Streamed channel-stack opacity | ✅ | #761. Per-channel `opacity` on a chunked channel stack, matching whole volumes in slices (both backends; 3D colours can differ) |
 | Lazy-frame prefetch lifetime | ✅ | #761. `VolumeFrameSource.cancel()` stops an OME-Zarr `lazyTime` prefetch when its volume leaves the viewer |
 
 ## 37. Whole-slide images (`NVSlide`, new in the rewrite)
 
-No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
+No old-package equivalent. Formats via `@niivue/nv-ext-tile` (`/tiff`, `/dicom`, `/zarr`, `/url`, `/open`); demo `apps/demo-ext-tile`. Close-out PRs that change no feature (tests, CI, demo UI, refactors: #756, #763-#766, #768, #769) are not listed.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
+| Pyramidal TIFF/SVS/OME-TIFF, DICOM-WSI (files, hosted manifest, DICOMweb), 2D OME-Zarr, DZI, IIIF (Image API, manifests), Olympus VSI, 3DHISTECH MRXS, Zeiss CZI, FITS | ✅ | Both backends; per-channel colour, window and visibility, slide-wide channel blend; ICC; label colormaps |
 | One opener (`@niivue/nv-ext-tile/open`) in the demo | ✅ | #759. Also fixes associated images from repeated file names |
 | Vendor tile placement on by default (Ventana, Trestle, Leica; iScan padded levels) | ✅ | #762 |
 | DICOM `ImageOrientationSlide` | ✅ | #760 |

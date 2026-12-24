@@ -1,12 +1,14 @@
 import type NiiVue from '@niivue/niivue'
 import type { VolumeUpdatedDetail } from '@niivue/niivue'
-import { getNiivueEntry } from './niivueRegistry'
+import { tileAtZoom } from '@niivue/niivue'
+import { centerCrosshair } from './commands'
+import { getNiivueEntry, updateNiivueViewport } from './niivueRegistry'
 
 // OHIF hanging protocols link viewports through sync groups. NiiVue panes
-// sharing a camera or VOI group share the crosshair (in mm,
-// core broadcastTo). A VOI group also carries the window, as cornerstone's
-// voi synchronizer: from a source pane to target panes, onto the volume
-// showing the same display set there (base or overlay). TMTV relies on both:
+// linked by camera or VOI groups, directly or through others, share the
+// crosshair (in mm, core broadcastTo). A VOI group also carries the window, as
+// cornerstone's voi synchronizer: from a source pane to target panes, onto the
+// volume showing the same display set there (base or overlay). TMTV relies on both:
 // a PT pane windows the fusion pane's PT overlay, never its CT base. A
 // cameraPosition group also carries 2D pan/zoom (pan2Dxyzmm, in mm), as
 // cornerstone's camera synchronizer (4D: one group per orientation).
@@ -24,7 +26,10 @@ type Role = {
   target: boolean
 }
 
-const members = new Map<string, { nv: NiiVue; groups: Map<string, Role> }>()
+const members = new Map<
+  string,
+  { nv: NiiVue; groups: Map<string, Role>; targets: NiiVue[] }
+>()
 // OHIF's ImageSliceSync (toggleSynchronizer type imageSlice): every
 // reconstructable pane shares the crosshair, so stacks show the same position.
 let isSliceSync = false
@@ -52,13 +57,15 @@ function linkedTargets(viewportId: string, kind: 'voi' | 'camera') {
 // A pane's 2D camera frame on its `axCorSag` tile (first 2D tile when
 // undefined): world axes of screen U, V (as core's slicePanUV), their unzoomed
 // centres (mm) and unzoomed mm per screen px (geometric mean: rotation-invariant).
+// Read at zoom 1: a zoomed tile can grow on one side, which moves its centre.
 function frameOf(nv: NiiVue, axCorSag?: number) {
-  const t = nv.view?.screenSlices.find(
+  const rendered = nv.view?.screenSlices.find(
     (t) =>
       t.space !== 'global3d' &&
       t.axCorSag <= 2 &&
       t.axCorSag === (axCorSag ?? t.axCorSag),
   )
+  const t = rendered && tileAtZoom(rendered, 1)
   const [u0 = 0, v0 = 0] = t?.screen?.mnMM ?? []
   const [u1 = 0, v1 = 0] = t?.screen?.mxMM ?? []
   const [, , w = 0, h = 0] = t?.leftTopWidthHeight ?? []
@@ -105,20 +112,92 @@ function copyCamera(viewportId: string, nv: NiiVue): void {
   }
 }
 
+// Members sharing the crosshair with `id`, directly or through others.
+function crosshairNetwork(id: string) {
+  const isLinked = (a: string, b: string) =>
+    (isSliceSync && isReconstructable(a) && isReconstructable(b)) ||
+    [...(members.get(a)?.groups ?? [])].some(
+      ([g, r]) => r.crosshair && members.get(b)?.groups.get(g)?.crosshair,
+    )
+  const reached = new Set([id])
+  for (const at of reached)
+    for (const other of members.keys())
+      if (isLinked(at, other)) reached.add(other)
+  return [...members].filter(([other]) => other !== id && reached.has(other))
+}
+
+/**
+ * Run `load`, which replaces the pane's volumes with a new series, and place its
+ * crosshair. The first linked pane in layout order (OHIF renders them in it)
+ * decides, whichever loads first: a pane takes the position of an earlier one
+ * that has loaded, else it centres, and the linked panes follow. Placed at the
+ * event, before a frame can broadcast the position the swap left (see
+ * keepCrosshair).
+ */
+export async function placeCrosshairOnLoad<T>(
+  viewportId: string,
+  nv: NiiVue,
+  load: () => Promise<T>,
+): Promise<T> {
+  const onLoaded = (e: Event) => {
+    const { volume } = (e as CustomEvent<{ volume: unknown }>).detail
+    if (volume === nv.volumes[0]) placeCrosshair(viewportId, nv)
+  }
+  nv.addEventListener('volumeLoaded', onLoaded)
+  try {
+    return await load()
+  } finally {
+    nv.removeEventListener('volumeLoaded', onLoaded)
+  }
+}
+
+function placeCrosshair(viewportId: string, nv: NiiVue): void {
+  rewire() // It has a volume now, so it may broadcast.
+  const linked = crosshairNetwork(viewportId)
+  const [first] = linked
+    .filter(
+      ([id, peer]) =>
+        peer.nv.volumes.length > 0 &&
+        getNiivueEntry(id)?.crosshairPlaced &&
+        isBefore(peer.nv, nv),
+    )
+    .sort(([, a], [, b]) => (isBefore(a.nv, b.nv) ? -1 : 1))
+  // Not setCrosshairPos: see keepCrosshair.
+  if (first) nv.crosshairPos = nv.model.mm2scene(first[1].nv.getCrosshairPos())
+  else {
+    centerCrosshair(nv)
+    // Not left to the broadcast: a peer's frame still to come would send its own
+    // position first, and this pane's would never go out.
+    const mm = nv.getCrosshairPos()
+    for (const [, { nv: peer }] of linked)
+      if (peer.volumes.length > 0) peer.crosshairPos = peer.model.mm2scene(mm)
+  }
+  updateNiivueViewport(viewportId, { crosshairPlaced: true })
+}
+
+const isBefore = (a: NiiVue, b: NiiVue): boolean =>
+  !!a.canvas &&
+  !!b.canvas &&
+  !!(
+    a.canvas.compareDocumentPosition(b.canvas) &
+    a.canvas.DOCUMENT_POSITION_FOLLOWING
+  )
+
 function rewire(): void {
-  for (const [id, { nv, groups }] of members) {
-    const peers = [...members]
-      .filter(
-        ([other, m]) =>
-          other !== id &&
-          ((isSliceSync && isReconstructable(id) && isReconstructable(other)) ||
-            [...m.groups].some(
-              ([g, r]) => r.crosshair && groups.get(g)?.crosshair,
-            )),
-      )
-      .map(([, m]) => m.nv)
-    if (peers.length) nv.broadcastTo(peers, { crosshair: true })
-    else nv.broadcastTo()
+  for (const [id, member] of members) {
+    const { nv, targets } = member
+    // An empty pane has no position to send.
+    const peers = nv.volumes.length
+      ? crosshairNetwork(id).map(([, m]) => m.nv)
+      : []
+    // Wiring a pane again drops a move it has yet to send.
+    if (
+      peers.length === targets.length &&
+      peers.every((p, i) => p === targets[i])
+    )
+      continue
+    member.targets = peers
+    nv.broadcastTo(peers, { crosshair: true })
   }
 }
 
@@ -184,7 +263,7 @@ export function joinSyncGroups(
     })
   }
   // Panes without groups still join: ImageSliceSync links them.
-  members.set(viewportId, { nv, groups })
+  members.set(viewportId, { nv, groups, targets: [] })
   const onVolumeUpdated = (e: Event) =>
     copyWindow(viewportId, (e as CustomEvent<VolumeUpdatedDetail>).detail)
   const onChange = (e: Event) => {
@@ -194,12 +273,18 @@ export function joinSyncGroups(
     )
       copyCamera(viewportId, nv)
   }
+  // An emptied pane (no display set, WSI, unsupported) stops broadcasting.
+  const onVolumeRemoved = () => {
+    if (nv.volumes.length === 0) rewire()
+  }
   nv.addEventListener('volumeUpdated', onVolumeUpdated)
   nv.addEventListener('change', onChange)
+  nv.addEventListener('volumeRemoved', onVolumeRemoved)
   rewire()
   return () => {
     nv.removeEventListener('volumeUpdated', onVolumeUpdated)
     nv.removeEventListener('change', onChange)
+    nv.removeEventListener('volumeRemoved', onVolumeRemoved)
     if (members.get(viewportId)?.nv !== nv) return
     members.delete(viewportId)
     nv.broadcastTo()

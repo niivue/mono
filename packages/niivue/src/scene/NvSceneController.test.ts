@@ -25,7 +25,8 @@ type Mocked = ReturnType<typeof mock>
 
 interface MockNiiVue {
   attachToCanvas: Mocked
-  addVolume: Mocked
+  _addVolume: Mocked
+  _volumeTickets: number
   removeVolume: Mocked
   broadcastTo: Mocked
   setVolume: Mocked
@@ -56,7 +57,8 @@ function FakeNiiVue(): MockNiiVue {
     attachToCanvas: mock(
       () => attachToCanvasResults.shift() ?? Promise.resolve(),
     ),
-    addVolume: mock((opts: { url: string }) => {
+    _volumeTickets: 0,
+    _addVolume: mock((opts: { url: string }) => {
       const vol = { url: opts.url, name: opts.url }
       nv.volumes.push(vol)
       return Promise.resolve(vol)
@@ -802,7 +804,7 @@ describe('NvSceneController', () => {
     test('loadVolume increments and decrements loading count', async () => {
       const nv = mockInstances[mockInstances.length - 1]!
       let resolveVolume: ((v: unknown) => void) | undefined
-      nv.addVolume = mock(
+      nv._addVolume = mock(
         () =>
           new Promise((resolve) => {
             resolveVolume = (v: unknown) => {
@@ -833,7 +835,7 @@ describe('NvSceneController', () => {
 
     test('loadVolume emits error on failure and records it', async () => {
       const nv = mockInstances[mockInstances.length - 1]!
-      nv.addVolume = mock(() => Promise.reject(new Error('load failed')))
+      nv._addVolume = mock(() => Promise.reject(new Error('load failed')))
 
       const errorCb = mock((_index: number, _err: unknown) => {})
       controller.on('error', errorCb)
@@ -1167,15 +1169,16 @@ describe('NvSceneController', () => {
       const viewerReady = controller.addViewer()
 
       const loadPromise = controller.loadVolume(0, { url: 'brain.nii.gz' })
-      expect(mockInstances[0]?.addVolume).not.toHaveBeenCalled()
+      expect(mockInstances[0]?._addVolume).not.toHaveBeenCalled()
 
       attach.resolve()
       await viewerReady
       await loadPromise
 
-      expect(mockInstances[0]?.addVolume).toHaveBeenCalledWith({
-        url: 'brain.nii.gz',
-      })
+      expect(mockInstances[0]?._addVolume).toHaveBeenCalledWith(
+        { url: 'brain.nii.gz' },
+        0,
+      )
     })
 
     test('preserves slice layout requested while attachment is pending', async () => {
@@ -1253,7 +1256,7 @@ describe('NvSceneController', () => {
       await addPromise
 
       await expect(loadPromise).rejects.toThrow('removed before it was ready')
-      expect(mockInstances[0]?.addVolume).not.toHaveBeenCalled()
+      expect(mockInstances[0]?._addVolume).not.toHaveBeenCalled()
     })
 
     test('a failed attachment under a pending load reports one error, for that viewer', async () => {
@@ -1278,13 +1281,13 @@ describe('NvSceneController', () => {
       })
       const addPromise = controller.addViewer().catch(() => undefined)
       await flushPromises()
-      expect(mockInstances[0]?.addVolume).not.toHaveBeenCalled()
+      expect(mockInstances[0]?._addVolume).not.toHaveBeenCalled()
 
       attach.reject(new Error('attach failed'))
       await addPromise
 
       await expect(loadPromise).rejects.toThrow('removed before it was ready')
-      expect(mockInstances[0]?.addVolume).not.toHaveBeenCalled()
+      expect(mockInstances[0]?._addVolume).not.toHaveBeenCalled()
     })
 
     test('attachment finishing after removal leaves the viewer alone', async () => {
@@ -1322,12 +1325,13 @@ describe('NvSceneController', () => {
       controller.on('volumeAdded', (index) => added.push(index))
       const finishers: (() => void)[] = []
       for (const nv of mockInstances) {
-        nv.addVolume.mockImplementation(
+        nv._addVolume.mockImplementation(
           (opts: { url: string }) =>
             new Promise((res) => {
               finishers.push(() => {
-                nv.volumes.push({ url: opts.url })
-                res(undefined)
+                const vol = { url: opts.url }
+                nv.volumes.push(vol)
+                res(vol)
               })
             }),
         )
@@ -1341,6 +1345,37 @@ describe('NvSceneController', () => {
       await Promise.all([removedLoad, keptLoad])
 
       expect(added).toEqual([0])
+    })
+
+    test('volume changes report the current index, or nothing once the viewer is removed', async () => {
+      controller.setLayout('1x2')
+      const seen: [string, number][] = []
+      controller.on('opacityChanged', (i) => seen.push(['opacity', i]))
+      controller.on('volumeRemoved', (i) => seen.push(['removed', i]))
+      for (const nv of mockInstances) nv.volumes.push({ url: 'a.nii' })
+      const pending = [0, 1].flatMap((i) => [
+        controller.setOpacity(i, 0, 0.5),
+        controller.removeVolume(i, 'a.nii'),
+      ])
+      controller.removeViewer(0)
+      await Promise.all(pending)
+
+      expect(seen.sort()).toEqual([
+        ['opacity', 0],
+        ['removed', 0],
+      ])
+    })
+
+    test('a listener that removes a viewer shifts the index of the next change', async () => {
+      controller.setLayout('1x2')
+      const seen: number[] = []
+      controller.on('opacityChanged', (i) => {
+        seen.push(i)
+        if (seen.length === 1) controller.removeViewer(0)
+      })
+      for (const nv of mockInstances) nv.volumes.push({ url: 'a.nii' })
+      await Promise.all([0, 1].map((i) => controller.setOpacity(i, 0, 0.5)))
+      expect(seen).toEqual([0, 0])
     })
 
     test('removeViewer while broadcasting notifies once', () => {

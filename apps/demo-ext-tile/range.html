@@ -3,30 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NiiVue Chunk Streaming (HTTP range + OME-Zarr)</title>
+    <title>NiiVue - tiled volume demo</title>
     <link rel="icon" href="data:," />
     <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
+      @import '@niivue/demo-kit/styles/streaming-shell.css';
+
       :root {
-        color-scheme: dark;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-        --bg: #090b0b;
-        --panel: #111514;
-        --line: #26302d;
-        --muted: #91a099;
-        --text: #edf4f1;
+        --bg: var(--nv-page);
+        --muted: var(--nv-text-muted);
+        --text: var(--nv-text);
         --cyan: #7ad7d1;
         --green: #9cdc85;
         --amber: #e2b85f;
         --red: #ef8f7b;
-      }
-
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        background: var(--bg);
-        color: var(--text);
-        overflow: hidden;
       }
 
       body {
@@ -35,97 +25,85 @@
       }
 
       footer {
-        padding: 6px 16px;
-        border-top: 1px solid var(--line);
-        color: var(--muted);
+        display: flex;
+        gap: 24px;
         font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
         white-space: nowrap;
+        /* A grid item: without this a long credit widens the page past the viewport. */
+        min-width: 0;
+      }
+
+      footer > span {
         overflow: hidden;
         text-overflow: ellipsis;
       }
 
-      header {
-        min-height: 44px;
-        padding: 8px 16px;
-        border-bottom: 1px solid var(--line);
-        background: color-mix(in srgb, var(--panel) 94%, #22483d);
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px 14px;
+      /* The location keeps its width; the source's credit takes what is left. */
+      #credit {
+        flex: 1;
+        text-align: right;
       }
 
-      header h1 {
-        margin: 0;
-        font-size: 0.95rem;
-        font-weight: 560;
-        white-space: nowrap;
+      #credit a {
+        color: inherit;
       }
 
       header .control {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        color: var(--muted);
-        font-size: 0.78rem;
-      }
-
-      header select,
-      header input {
-        background: #171d1b;
-        border: 1px solid #2f3a36;
-        color: var(--text);
-        border-radius: 4px;
-        font-size: 0.78rem;
-      }
-
-      header select {
-        padding: 3px 8px;
-      }
-
-      header select:disabled {
-        opacity: 0.5;
       }
 
       header input[type='text'] {
         width: 92px;
-        padding: 3px 7px;
         font-family: ui-monospace, monospace;
-      }
-
-      header input[type='checkbox'] {
-        margin: 0 3px 0 0;
-      }
-
-      header button {
-        background: #17201d;
-        border: 1px solid #34423d;
-        color: var(--text);
-        padding: 3px 9px;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 0.78rem;
-      }
-
-      header button:hover {
-        border-color: var(--cyan);
       }
 
       header .backend {
         margin-left: auto;
       }
 
+      /* Overlays on the canvas stay dark in either theme. */
       main {
-        position: relative;
         min-height: 0;
+        color-scheme: dark;
       }
 
-      canvas {
+      main div {
         display: block;
-        width: 100%;
-        height: 100%;
-        background: #000;
-        outline: none;
+      }
+
+      /* Clear of the HUD (left) and, below, of the loading badge. */
+      #renderPanel {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        z-index: 1;
+        box-sizing: border-box;
+        max-height: calc(100% - 84px);
+        overflow-y: auto;
+        padding: 6px 10px;
+        color: var(--nv-text);
+        background: var(--nv-surface);
+        border: 1px solid var(--nv-border);
+        border-radius: var(--nv-radius);
+      }
+
+      #renderPanel summary {
+        cursor: pointer;
+      }
+
+      #renderPanel .controls {
+        display: grid;
+        gap: 4px;
+        margin-top: 6px;
+      }
+
+      #renderPanel .control {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
       }
 
       .hud {
@@ -151,12 +129,6 @@
         cursor: grabbing;
       }
 
-      .hud .title {
-        color: var(--text);
-        font-weight: 700;
-        margin-bottom: 4px;
-      }
-
       .hud .row {
         display: flex;
         justify-content: space-between;
@@ -164,22 +136,6 @@
         border-top: 1px solid rgba(145, 160, 153, 0.14);
         padding-top: 3px;
         margin-top: 3px;
-      }
-
-      .hud .key {
-        color: var(--muted);
-      }
-
-      .hud .ok {
-        color: var(--green);
-      }
-
-      .hud .warn {
-        color: var(--amber);
-      }
-
-      .hud .bad {
-        color: var(--red);
       }
 
       .strip {
@@ -301,37 +257,16 @@
         }
       }
 
-      .fallback {
-        position: absolute;
-        inset: 0;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: #101412;
-        color: var(--muted);
-        text-align: center;
-        font-size: 0.9rem;
-      }
-
-      .fallback[aria-hidden='false'] {
-        display: flex;
-      }
-
       @media (max-width: 900px) {
         /* Narrow: a grid of label-over-control tiles, so a label sits on its
            control instead of at the far end of a full-width row. */
-        header {
+        header.nv-bar {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
           align-items: end;
           gap: 8px 12px;
           max-height: 38vh;
           overflow-y: auto;
-        }
-
-        header h1 {
-          grid-column: 1 / -1;
         }
 
         header .control {
@@ -366,6 +301,7 @@
         }
 
         .hud {
+          top: 52px; /* below the shrunk render panel */
           right: 12px;
           width: auto;
           font-size: 0.66rem;
@@ -396,20 +332,25 @@
     </style>
   </head>
   <body>
-    <header>
-      <h1>NiiVue Chunk Streaming</h1>
+    <header class="nv-bar">
       <span class="control">
         <label for="source">Source</label>
         <select id="source">
-          <option value="synthetic" selected>synthetic range shard</option>
+          <option value="hoa_brain_202um" selected>HOA human brain 202 um OME-Zarr 0.6 (uint8)</option>
+          <option value="visible_head">Visible Human 2.0 head 294 µm (RGBA)</option>
+          <option value="t1_250um">T1w brain 250 um OME-Zarr 0.6 (uint8)</option>
+          <option value="synthetic">synthetic range shard</option>
           <option value="richtmyer_meshkov">richtmyer-meshkov OME-Zarr</option>
           <option value="calyptratus">chameleon OME-Zarr (uint8)</option>
           <option value="stagbeetle">stag beetle OME-Zarr (uint8)</option>
           <option value="pawpaw">pawpawsaurus OME-Zarr (uint8)</option>
           <option value="kingsnake">kingsnake OME-Zarr (uint8)</option>
+          <option value="maylandia_zebra">Maylandia zebra OME-Zarr 0.6 (uint8)</option>
+          <option value="exc004_fa20">Ex vivo brain 100 um OME-Zarr 0.6 (uint8)</option>
           <option value="hoa_heart">HOA human heart OME-Zarr 0.4 (uint16)</option>
           <option value="hoa_heart_s2028">HOA human heart OME-Zarr 0.6 (uint16)</option>
           <option value="hoa_brain_ladaf202117">HOA human brain OME-Zarr 0.6 (uint16)</option>
+          <option value="hoa_brain_50um">HOA human brain 50.5 um OME-Zarr 0.6 (uint8)</option>
           <option value="hoa_heart_n5">HOA human heart ROI N5 (uint16)</option>
           <option value="hoa_brain_n5">HOA human brain N5 (uint16)</option>
           <option value="hoa_heart_organ_n5">HOA human heart N5 (uint16)</option>
@@ -430,37 +371,30 @@
       <span class="control">
         <label for="plan">Plan</label>
         <select id="plan"
-          title="Budget plan: the policy that shapes the octree. focus = finest at the crosshair; uniform = finest level that fits the whole volume, ignores the crosshair; interactive = a smaller brick budget for smooth rotate/zoom.">
+          title="Budget plan: where the bricks go. slices = the 3D render draws one whole-volume floor (largest edge at most 256, 384 or 512) and never flickers, the 2D slices stream at their zoom; each reserves a GPU budget for its floor (up to 8 bytes per voxel: 128 MB at 256 cubed, 432 MB at 384, 1 GB at 512) plus bricks; focus = finest at the crosshair; uniform = finest level that fits the whole volume, ignores the crosshair; interactive = a smaller brick budget for smooth rotate/zoom.">
+          <option value="slices-256">slices, 256 render, 192 MB GPU</option>
+          <option value="slices-384" selected>slices, 384 render, 640 MB GPU</option>
+          <option value="slices-512">slices, 512 render, 1.5 GB GPU</option>
           <option value="focus">focus (crosshair)</option>
-          <option value="uniform" selected>uniform (whole volume)</option>
+          <option value="uniform">uniform (whole volume)</option>
           <option value="interactive">interactive (fewer bricks)</option>
         </select>
       </span>
       <span class="control">
-        <label for="layout">Layout</label>
+        <label for="layout">View</label>
         <select id="layout">
-          <option value="3" selected>multiplanar</option>
-          <option value="4">render</option>
-          <option value="0">axial</option>
-          <option value="1">coronal</option>
-          <option value="2">sagittal</option>
-        </select>
-      </span>
-      <span
-        class="control"
-        title="How the 3D tile draws the volume: a lit composite, the brightest voxel along each ray (maximum intensity projection), or the three crosshair planes"
-      >
-        <label for="renderMode">Render</label>
-        <select id="renderMode">
-          <option value="0" selected>volume</option>
-          <option value="1">maximum (MIP)</option>
-          <option value="2">slices</option>
+          <option value="0">Axial</option>
+          <option value="1">Coronal</option>
+          <option value="2">Sagittal</option>
+          <option value="4">Render</option>
+          <option value="3" selected>A+C+S+R</option>
         </select>
       </span>
       <span class="control">
         <label for="colormap">Colormap</label>
         <select id="colormap">
           <option value="gray" selected>gray</option>
+          <option value="cortex">cortex</option>
           <option value="viridis">viridis</option>
           <option value="hot">hot</option>
           <option value="plasma">plasma</option>
@@ -472,58 +406,12 @@
         <input id="window" type="text" value="24,210" />
       </span>
       <span class="control">
-        <label for="zoom">Zoom <span id="zoomVal">1.0x</span></label>
-        <input id="zoom" type="range" min="1" max="8" step="0.1" value="1"
-          title="Zoom the 2D views and restrict the 3D block outlines to the focused region" />
-      </span>
-      <span class="control">
-        <label for="explode">explode <span id="explodeVal">1.00x</span></label>
-        <input id="explode" type="range" min="1" max="3" step="0.05" value="1"
-          title="Uniformly spread the chunk bricks apart in x, y and z (1.00x = no gap)" />
-      </span>
-      <span class="control"
-        title="3D render quality: how many samples each viewing ray takes per voxel it crosses. Higher gives a smoother, more accurate render but draws proportionally slower. It does not remove the concentric ringing, which is in the data">
-        <label for="samples">samples <span id="samplesVal">2.0</span></label>
-        <input id="samples" type="range" min="1" max="4" step="0.5" value="2" />
-      </span>
-      <span class="control">
         <label for="gamma">gamma <span id="gammaVal">1.00</span></label>
         <input id="gamma" type="range" min="0.5" max="3" step="0.05" value="1"
-          title="Display gamma for the 3D render. Raises each sample's classified RGB to 1/gamma, so above 1 brightens. Alpha is untouched, so occlusion is unchanged. It also narrows the gap between a coarse LOD brick and a fine one, since mean-downsampled data classifies darker" />
+          title="Display gamma of the slices and the 3D render: above 1 brightens the mid-tones. Opacity is untouched" />
       </span>
-      <span class="control"
-        title="Brightens bricks drawn from a coarser pyramid level, which render darker than the fine data they stand in for. Each level coarser than L0 gets one fixed step. Visible as a seam where fine and coarse bricks meet (the focus plan, or while bricks stream in); in the uniform plan every brick shares one level, so it only shifts overall brightness. 0 disables">
-        <label for="lodComp">LOD comp <span id="lodCompVal">0.080</span></label>
-        <input id="lodComp" type="range" min="0" max="0.2" step="0.005" value="0.08" />
-      </span>
-      <span class="control"
-        title="Makes bricks from a coarser pyramid level more opaque, for when they look too see-through rather than too dark. Off by default: on dense structure it makes the render worse. Try LOD comp first">
-        <label for="lodOpacity">LOD opacity <span id="lodOpacityVal">0.00</span></label>
-        <input id="lodOpacity" type="range" min="0" max="0.5" step="0.01" value="0" />
-      </span>
-      <span class="control">
-        <label for="interp">Interp</label>
-        <select id="interp"
-          title="Texture reconstruction in the 3D fine march. linear = hardware trilinear (C0: leaves a blocky texel staircase along band edges). cubic B-spline = 8-tap C2 reconstruction (smooth, ~1.9x fragment cost). Opt-in; linear is the default. vox.interp.html has the side-by-side A/B, a benchmark and a figure export">
-          <option value="linear" selected>linear</option>
-          <option value="cubic">cubic B-spline</option>
-        </select>
-      </span>
-      <span class="control">
-        <label for="illum">illum <span id="illumVal">0.00</span></label>
-        <input id="illum" type="range" min="0" max="1" step="0.05" value="0"
-          title="3D RENDER ONLY -- set Layout to `render` to see any of the three lighting sliders. Matcap illumination, lit from the precomputed gradient texture. 0 leaves the stream UNLIT, which is the interesting default here: an unlit brick skips its gradient pass entirely, so bricks arrive faster and explode does not flood the pipeline. Raising it off 0 turns the gradient on for every brick, which evicts and re-streams the whole working set once (watch requested/completed and the cache row). Moving it within the non-zero range after that is free" />
-      </span>
-      <span class="control">
-        <label for="gradOpacity">grad opacity <span id="gradOpacityVal">0.00</span></label>
-        <input id="gradOpacity" type="range" min="0" max="1" step="0.05" value="0"
-          title="3D render only. Suppress homogeneous interior by the gradient magnitude (alpha *= magnitude ^ 8c), so the volume reads as a set of surfaces rather than a fog. Needs the same gradient texture as illum. It is also the most expensive setting on this page: emptying the interior stops rays terminating early, so every ray marches the full depth. Measured on mni152, 2.9 -> 13.4 ms per frame on WebGL2" />
-      </span>
-      <span class="control">
-        <label for="silhouette">silhouette <span id="silhouetteVal">0.00</span></label>
-        <input id="silhouette" type="range" min="0" max="0.95" step="0.05" value="0"
-          title="3D render only. Fade material whose gradient normal faces the camera, leaving the rim where the surface turns away (the Fresnel term of a non-photorealistic volume render). Needs the same gradient texture as illum. On exploded bricks this is the one to watch for halo correctness: with a halo the cut faces stay unlit and a brick's rim follows the specimen; the default synthetic shard source has halo 0, so its rims outline the brick boxes instead -- switch to an OME-Zarr source for the positive case" />
-      </span>
+      <button id="resetView" type="button"
+        title="Return the slices to zoom 1 and no pan (and the render too, when yoked)">reset view</button>
       <span class="control">
         <label for="grid" title="Outline each drawn brick (its color marks its pyramid level)">
           <input id="grid" type="checkbox" />
@@ -540,9 +428,10 @@
       <span class="control">
         <label for="primaryDrag" title="What a left drag does on the 2D slices (NiiVue's primary drag mode)">left drag</label>
         <select id="primaryDrag">
-          <option value="10">crosshairPan</option>
-          <option value="8" selected>crosshair</option>
+          <option value="10" selected>crosshairPan</option>
+          <option value="8">crosshair</option>
           <option value="3">pan</option>
+          <option value="6">zoom box</option>
           <option value="9">windowing</option>
           <option value="1">contrast</option>
           <option value="2">measurement</option>
@@ -555,14 +444,15 @@
           <option value="10">crosshairPan</option>
           <option value="8">crosshair</option>
           <option value="3">pan</option>
+          <option value="6" selected>zoom box</option>
           <option value="9">windowing</option>
-          <option value="1" selected>contrast</option>
+          <option value="1">contrast</option>
           <option value="2">measurement</option>
           <option value="0">none</option>
         </select>
       </span>
       <button id="reload" type="button">reload</button>
-      <button id="hudToggle" type="button" aria-pressed="true" title="Show or hide the overlay panels (I)">HUD: on</button>
+      <button id="hudToggle" type="button" aria-pressed="true" title="Show or hide the streaming statistics (I)">HUD: on</button>
       <span class="control backend">
         <label for="backendSelect">Backend</label>
         <select id="backendSelect">
@@ -588,6 +478,88 @@
     <main>
       <canvas id="nv-canvas" aria-label="Client-side HTTP Range volume"></canvas>
       <div class="hud" id="hud">Loading...</div>
+      <details id="renderPanel" open>
+        <summary title="How the 3D tile draws the volume; click to shrink or grow">Render</summary>
+        <div class="controls">
+          <span
+            class="control"
+            title="How the 3D tile draws the volume: a lit composite, the brightest voxel along each ray (maximum intensity projection), the three crosshair planes, or a path-traced (cinematic) view"
+          >
+            <label for="renderMode">Mode</label>
+            <select id="renderMode">
+              <option value="volume">volume</option>
+              <option value="mip">maximum (MIP)</option>
+              <option value="slices">slices</option>
+              <option value="cinematic-faster" selected title="Use deferred lighting for faster rendering">cinematic faster</option>
+              <option value="cinematic-better" title="Trace lighting along each ray for more accurate shadows in translucent tissue">cinematic better</option>
+            </select>
+          </span>
+          <span class="control">
+            <label for="interp">Interp</label>
+            <select id="interp"
+              title="Texture reconstruction in the 3D fine march. linear = hardware trilinear (C0: leaves a blocky texel staircase along band edges). cubic B-spline = 8-tap C2 reconstruction (smooth, ~1.9x fragment cost). Opt-in; linear is the default. vox.interp.html has the side-by-side A/B, a benchmark and a figure export">
+              <option value="linear" selected>linear</option>
+              <option value="cubic">cubic B-spline</option>
+            </select>
+          </span>
+          <span class="control"
+            title="3D render quality: how many samples each viewing ray takes per voxel it crosses. Higher gives a smoother, more accurate render but draws proportionally slower. It does not remove the concentric ringing, which is in the data">
+            <label for="samples">samples <span id="samplesVal">2.0</span></label>
+            <input id="samples" type="range" min="1" max="4" step="0.5" value="2" />
+          </span>
+          <span class="control">
+            <label for="opacity">opacity <span id="opacityVal">1.00</span></label>
+            <input id="opacity" type="range" min="0" max="1" step="0.01" value="1"
+              title="Scales how quickly opacity builds up along each viewing ray (the step-size opacity correction). Lower it when a high-resolution volume renders dark: rays then pass the dim partial-volume rim of a surface instead of stopping in it. 1 is the full correction; 0 is transparent. Volume and cinematic modes only" />
+          </span>
+          <span class="control">
+            <label for="illum">illum <span id="illumVal">0.00</span></label>
+            <input id="illum" type="range" min="0" max="1" step="0.05" value="0"
+              title="3D render only, like the next two sliders. Matcap illumination, lit from the precomputed gradient texture. 0 leaves the stream UNLIT, which is the interesting default here: an unlit brick skips its gradient pass entirely, so bricks arrive faster and explode does not flood the pipeline. Raising it off 0 turns the gradient on for every brick, which evicts and re-streams the whole working set once (watch requested/completed and the cache row). Moving it within the non-zero range after that is free" />
+          </span>
+          <span class="control">
+            <label for="gradOpacity">grad opacity <span id="gradOpacityVal">0.00</span></label>
+            <input id="gradOpacity" type="range" min="0" max="1" step="0.05" value="0"
+              title="3D render only. Suppress homogeneous interior by the gradient magnitude (alpha *= magnitude ^ 8c), so the volume reads as a set of surfaces rather than a fog. Needs the same gradient texture as illum. It is also the most expensive setting on this page: emptying the interior stops rays terminating early, so every ray marches the full depth. Measured on mni152, 2.9 -> 13.4 ms per frame on WebGL2" />
+          </span>
+          <span class="control">
+            <label for="silhouette">silhouette <span id="silhouetteVal">0.00</span></label>
+            <input id="silhouette" type="range" min="0" max="0.95" step="0.05" value="0"
+              title="3D render only. Fade material whose gradient normal faces the camera, leaving the rim where the surface turns away (the Fresnel term of a non-photorealistic volume render). Needs the same gradient texture as illum. On exploded bricks this is the one to watch for halo correctness: with a halo the cut faces stay unlit and a brick's rim follows the specimen; the default synthetic shard source has halo 0, so its rims outline the brick boxes instead -- switch to an OME-Zarr source for the positive case" />
+          </span>
+          <span class="control"
+            title="Brightens bricks drawn from a coarser pyramid level, which render darker than the fine data they stand in for. Each level coarser than L0 gets one fixed step. Visible as a seam where fine and coarse bricks meet (the focus plan, or while bricks stream in); in the uniform plan every brick shares one level, so it only shifts overall brightness. 0 disables">
+            <label for="lodComp">LOD comp <span id="lodCompVal">0.080</span></label>
+            <input id="lodComp" type="range" min="0" max="0.2" step="0.005" value="0.08" />
+          </span>
+          <span class="control"
+            title="Makes bricks from a coarser pyramid level more opaque, for when they look too see-through rather than too dark. Off by default: on dense structure it makes the render worse. Try LOD comp first">
+            <label for="lodOpacity">LOD opacity <span id="lodOpacityVal">0.00</span></label>
+            <input id="lodOpacity" type="range" min="0" max="0.5" step="0.01" value="0" />
+          </span>
+          <span class="control">
+            <label for="explode">explode <span id="explodeVal">1.00x</span></label>
+            <input id="explode" type="range" min="1" max="3" step="0.05" value="1"
+              title="Uniformly spread the chunk bricks apart in x, y and z (1.00x = no gap)" />
+          </span>
+          <span class="control">
+            <label for="renderDrag" title="What a left drag does on the 3D render: rotate it, or follow the left drag of the 2D slices (pan pans the render), or pan / zoom it">render drag</label>
+            <select id="renderDrag">
+              <option value="rotate" selected>rotate</option>
+              <option value="match">as left drag</option>
+              <option value="pan">pan</option>
+              <option value="zoom">zoom</option>
+            </select>
+          </span>
+          <span class="control">
+            <label for="yokeZoom"
+              title="Zoom the 3D render with the slices; otherwise each keeps its own zoom">
+              <input id="yokeZoom" type="checkbox" />
+              yoke render zoom
+            </label>
+          </span>
+        </div>
+      </details>
       <div class="strip" id="chunkStrip" aria-hidden="true"></div>
       <div class="loading" id="loading" role="status" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>
@@ -601,7 +573,10 @@
       </div>
       <div class="fallback" id="fallback" aria-hidden="true"></div>
     </main>
-    <footer id="location">&nbsp;</footer>
+    <footer>
+      <span id="location">&nbsp;</span>
+      <span id="credit"></span>
+    </footer>
     <script>
       {
         const toggle = document.getElementById('hudToggle')

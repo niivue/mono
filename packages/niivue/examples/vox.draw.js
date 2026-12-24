@@ -1,241 +1,178 @@
-import NiiVue from '../src/index.ts'
+import NiiVue, { DRAG_MODE, PEN_SHAPE, SHOW_RENDER } from '../src/index.ts'
+import { bindCommonControls, isAntiAlias } from './displayControls.js'
 
-const anteriorBtn = document.getElementById('anteriorBtn')
-const antiAliasCheck = document.getElementById('antiAliasCheck')
-const closeBtn = document.getElementById('closeBtn')
-const gl1 = document.getElementById('gl1')
-const inferiorBtn = document.getElementById('inferiorBtn')
-const leftBtn = document.getElementById('leftBtn')
-const loadBtn = document.getElementById('loadBtn')
-const loadFile = document.getElementById('loadFile')
-const opacitySlider = document.getElementById('opacitySlider')
-const overwriteCheck = document.getElementById('overwriteCheck')
-const penSize = document.getElementById('penSize')
-const penValue = document.getElementById('penValue')
-const posteriorBtn = document.getElementById('posteriorBtn')
-const rightBtn = document.getElementById('rightBtn')
-const rimCheck = document.getElementById('rimCheck')
-const saveBtn = document.getElementById('saveBtn')
-const segmentCheck = document.getElementById('segmentCheck')
-const sliceType = document.getElementById('sliceType')
-const statsBtn = document.getElementById('statsBtn')
-const superiorBtn = document.getElementById('superiorBtn')
-const svgBtn = document.getElementById('svgBtn')
-const undoBtn = document.getElementById('undoBtn')
-const webgpuCheck = document.getElementById('webgpuCheck')
-
-let isDrawing = false
-
-function setDrawingUI(enabled) {
-  isDrawing = enabled
-  undoBtn.disabled = !enabled
-  saveBtn.disabled = !enabled
-  closeBtn.disabled = !enabled
-  statsBtn.disabled = !enabled
+// Bitmap drawing with the core API only; demo-ext-drawing adds interpolation
+// and the extension's previewing magic wand.
+const $ = (id) => document.getElementById(id)
+const toolSelect = $('toolSelect')
+const penColor = $('penColor')
+const filledCheck = $('filledCheck')
+const overwriteCheck = $('overwriteCheck')
+const penShape = $('penShape')
+const penSize = $('penSize')
+const toleranceSlider = $('toleranceSlider')
+const is2DCb = $('is2DCb')
+const antiAliasCheck = $('antiAliasCheck')
+const status = $('status')
+const canvas = $('gl1')
+const report = (text) => {
+  status.textContent = text
 }
 
-function report(text) {
-  document.getElementById('report').textContent = text
+const nv1 = new NiiVue({ isAntiAlias, showRender: SHOW_RENDER.ALWAYS })
+const ctx = nv1.createExtensionContext()
+bindCommonControls(nv1, {
+  backend: $('webgpuCheck'),
+  sliceType: $('sliceType'),
+  location: $('location'),
+})
+await nv1.attachToCanvas(canvas)
+$('webgpuCheck').checked = nv1.backend === 'webgpu'
+await nv1.loadVolumes({ url: '/volumes/mni152.nii.gz' })
+await nv1.loadDrawing('/volumes/drawing.nii.gz')
+
+// --- Tool menu: the one control deciding what a left drag does ---
+const HINTS = {
+  erase: 'Drag to erase.',
+  pen: 'Drag to draw.',
+  rect: 'Drag a box to fill it.',
+  circle: 'Drag from center to edge to fill a circle.',
+  wand: 'Click to fill a region of similar intensity.',
+  bucket: 'Click to fill the region around a voxel (bounded by other colors).',
+  'nav:2': 'Drag to measure a length.',
+  'nav:7': 'Drag one arm, then click to place the second.',
 }
+const SHAPES = { rect: PEN_SHAPE.RECTANGLE, circle: PEN_SHAPE.CIRCLE }
 
-function ensureDrawing() {
-  if (!isDrawing) {
-    nv1.createEmptyDrawing()
-    setDrawingUI(true)
-  }
+function applyTool() {
+  const tool = toolSelect.value
+  const shape = tool in SHAPES
+  const brush = tool === 'pen' || tool === 'erase'
+  const region = tool === 'wand' || tool === 'bucket'
+  const colored = tool === 'pen' || shape || region
+  if (tool !== 'nav:8' && !nv1.drawingVolume) nv1.createEmptyDrawing()
+  // Shapes fill on dragRelease (below); wand and bucket are clicks with the pen on.
+  if (tool.startsWith('nav:')) nv1.primaryDragMode = Number(tool.slice(4))
+  else if (shape) nv1.primaryDragMode = DRAG_MODE.callbackOnly
+  nv1.drawIsEnabled = brush || region
+  nv1.drawTool = region ? tool : 'pen'
+  nv1.drawPenValue = tool === 'erase' ? 0 : Number(penColor.value)
+  setFilled()
+  penColor.disabled = !colored
+  overwriteCheck.disabled = !colored || region
+  filledCheck.disabled = tool !== 'pen'
+  is2DCb.disabled = !region
+  penSize.disabled = penShape.disabled = !brush
+  const wandMenu = $('wandMenu')
+  wandMenu.classList.toggle('off', tool !== 'wand')
+  wandMenu.inert = tool !== 'wand'
+  if (tool !== 'wand') wandMenu.open = false
+  report(HINTS[tool] ?? 'Drag to navigate.')
 }
+toolSelect.onchange = applyTool
 
-penValue.onchange = function () {
-  const val = parseInt(this.value, 10)
-  // Vector (SVG) mode: draw freehand vector polygons (annotation layer) instead
-  // of painting the raster, and enable the SVG export. Mirrors the slide demos'
-  // "Vector (SVG)" tool.
-  const vector = val === 10
-  nv1.annotationIsEnabled = vector
-  svgBtn.disabled = !vector
-  if (vector) {
-    nv1.drawIsEnabled = false // let the annotation layer handle the click
-    nv1.annotationTool = 'freehand'
-    nv1.annotationBrushRadius = 1 // <=1 => closed-polygon mode
-    return
-  }
-  if (val < 0) {
-    // "Off" selected — disable pen but keep drawing visible
-    nv1.drawIsEnabled = false
-    return
-  }
-  ensureDrawing()
-  nv1.drawIsEnabled = true
-  if (val >= 4) {
-    // Filled: values 4,5,6 map to pen colors 1,2,3
-    nv1.drawPenValue = val - 3
-    nv1.drawPenAutoClose = true
-    nv1.drawPenFilled = true
-  } else {
-    // Outline or erase: values 0,1,2,3
-    nv1.drawPenValue = val
-    nv1.drawPenAutoClose = false
-    nv1.drawPenFilled = false
-  }
-}
-
-svgBtn.onclick = () => {
-  const svg = nv1.annotationsToSVG()
-  if (!svg) {
-    alert('Draw a vector shape first (Pen -> Vector (SVG)).')
-    return
-  }
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'annotations.svg'
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-penSize.oninput = function () {
-  nv1.drawPenSize = parseInt(this.value, 10)
-}
-
-opacitySlider.oninput = function () {
-  nv1.drawOpacity = this.value * 0.01
-}
-
-undoBtn.onclick = () => {
-  // In Vector (SVG) mode, undo the vector annotation; otherwise the raster stroke.
-  if (penValue.value === '10') nv1.annotationUndo()
-  else nv1.drawUndo()
-}
-
-saveBtn.onclick = () => {
-  nv1.saveDrawing('drawing.nii.gz')
-}
-
-closeBtn.onclick = () => {
-  if (isDrawing) {
-    nv1.closeDrawing()
-    setDrawingUI(false)
-    penValue.value = '-1'
-  }
-}
-
-loadBtn.onclick = () => {
-  if (isDrawing) {
-    alert('A drawing is already open. Please close it before loading another.')
-    return
-  }
-  loadFile.click()
-}
-
-async function openDrawing(source) {
-  const ok = await nv1.loadDrawing(source)
-  if (ok) {
-    setDrawingUI(true)
-    penValue.value = '1'
-    nv1.drawPenValue = 1
-    nv1.drawPenAutoClose = false
-    nv1.drawPenFilled = false
-  }
-  return ok
-}
-
-loadFile.onchange = async function () {
-  const file = loadFile.files?.[0]
-  if (!file) return
-  const name = file.name.toLowerCase()
-  if (!name.endsWith('.nii') && !name.endsWith('.nii.gz')) {
-    alert(`Unsupported file: ${file.name}\nExpected .nii or .nii.gz`)
-    this.value = ''
-    return
-  }
-  const ok = await openDrawing(file)
-  if (!ok) {
-    alert(
-      `Could not load ${file.name} as a drawing.\nCheck the browser console for details.`,
-    )
-  }
-  this.value = ''
-}
-
-sliceType.onchange = () => {
-  nv1.sliceType = parseInt(sliceType.value, 10)
-}
-
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
-}
-
-antiAliasCheck.onchange = async () => {
-  await nv1.reinitializeView({ isAntiAlias: antiAliasCheck.checked })
-}
-
-leftBtn.onclick = () => nv1.moveCrosshairInVox(-1, 0, 0)
-rightBtn.onclick = () => nv1.moveCrosshairInVox(1, 0, 0)
-posteriorBtn.onclick = () => nv1.moveCrosshairInVox(0, -1, 0)
-anteriorBtn.onclick = () => nv1.moveCrosshairInVox(0, 1, 0)
-inferiorBtn.onclick = () => nv1.moveCrosshairInVox(0, 0, -1)
-superiorBtn.onclick = () => nv1.moveCrosshairInVox(0, 0, 1)
-
-segmentCheck.onchange = function () {
-  // The magic wand paints into the drawing, so it needs one open and a pen
-  // colour selected — "Off" would swallow the click.
-  if (this.checked) {
-    ensureDrawing()
-    if (parseInt(penValue.value, 10) < 1) {
-      penValue.value = '1'
-      penValue.onchange()
-    }
-  }
-  nv1.drawIsClickToSegment = this.checked
-  report(
-    this.checked ? 'Click a voxel to grow a region of similar intensity.' : ' ',
-  )
-}
-
-statsBtn.onclick = () => {
-  // Measure the background volume, counting only voxels the drawing covers.
-  const roi = nv1.getDescriptives({ volumeIndex: 0, isDrawingMask: true })
-  if (!roi) {
-    report('No drawing to measure.')
-    return
-  }
-  report(
-    `Drawn region: ${roi.nVox} voxels, ${roi.volumeML.toFixed(2)} mL | ` +
-      `mean ${roi.mean.toFixed(1)} +/- ${roi.stdev.toFixed(1)} | ` +
-      `range ${roi.min.toFixed(1)}..${roi.max.toFixed(1)}`,
-  )
-}
-
-overwriteCheck.onchange = function () {
-  nv1.drawIsFillOverwriting = this.checked
-}
-
-rimCheck.onchange = function () {
-  nv1.drawRimOpacity = this.checked ? 1 : -1
-}
-
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
-// WebKit (Safari, and every iOS browser) runs WebGPU about 4x slower with
-// anti-aliasing on (#381), so it defaults off there and on elsewhere (as slides.js).
-const isWebKit =
-  /AppleWebKit/.test(navigator.userAgent) &&
-  !/Chrome|Chromium|Edg\//.test(navigator.userAgent) // iOS Edge (EdgiOS) is WebKit
-antiAliasCheck.checked = !isWebKit
-const nv1 = new NiiVue({ isAntiAlias: antiAliasCheck.checked })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+let button = 0
+// On the container: a renderer switch replaces the canvas.
+$('canvas-container').addEventListener('pointerdown', (e) => {
+  button = e.button
+})
+nv1.addEventListener('dragRelease', (e) => {
+  const shape = SHAPES[toolSelect.value]
+  const info = e.detail
+  if (shape === undefined || button !== 0 || !info.mmLength) return
+  nv1.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
+})
 nv1.addEventListener('clickToSegment', (e) => {
   const d = e.detail
   report(
-    `Segmented ${d.voxelCount} voxels (${d.mL.toFixed(2)} mL) ` +
-      `from voxel ${d.seed.join(', ')}${d.hitCap ? ' - stopped at the voxel cap' : ''}`,
+    `Filled ${d.voxelCount} voxels (${d.mL.toFixed(2)} mL)${d.hitCap ? ', stopped at the voxel cap' : ''}`,
   )
 })
-await nv1.attachToCanvas(gl1)
-rimCheck.onchange()
-sliceType.onchange()
-await nv1.loadVolumes({ url: '/volumes/mni152.nii.gz' })
-nv1.drawOpacity = 0.3
-await openDrawing('/volumes/drawing.nii.gz')
+
+penColor.onchange = () => {
+  if (toolSelect.value !== 'erase') nv1.drawPenValue = Number(penColor.value)
+}
+// Only the pen fills: the eraser would close and clear its stroke.
+function setFilled() {
+  nv1.drawPenFilled = nv1.drawPenAutoClose =
+    toolSelect.value === 'pen' && filledCheck.checked
+}
+filledCheck.onchange = setFilled
+overwriteCheck.onchange = () => {
+  nv1.drawIsFillOverwriting = overwriteCheck.checked
+}
+penShape.onchange = () => {
+  nv1.drawPenShape = Number(penShape.value)
+}
+penSize.oninput = () => {
+  nv1.drawPenSize = Number(penSize.value)
+  $('penSizeVal').textContent = penSize.value
+}
+toleranceSlider.oninput = () => {
+  nv1.drawClickToSegmentTolerance = Number(toleranceSlider.value) / 100
+  $('toleranceVal').textContent = nv1.drawClickToSegmentTolerance.toFixed(2)
+}
+is2DCb.onchange = () => {
+  nv1.drawClickToSegmentIs2D = is2DCb.checked
+}
+
+// --- Undo, Redo, Clear, Open, Save, Stats ---
+$('undoBtn').onclick = () => nv1.drawUndo()
+$('redoBtn').onclick = () => nv1.drawRedo()
+$('clearBtn').onclick = () => {
+  const dr = ctx.drawing
+  if (!dr) return
+  dr.pushUndo()
+  dr.update(new Uint8Array(dr.bitmap.length))
+  report('Cleared (Undo brings it back).')
+}
+const openFile = $('openFile')
+$('openBtn').onclick = () => openFile.click()
+openFile.onchange = async () => {
+  const file = openFile.files?.[0]
+  openFile.value = ''
+  if (!file) return
+  const ok = await nv1.loadDrawing(file)
+  applyTool() // loading turns the pen on whatever the tool
+  report(
+    ok ? `Opened ${file.name}` : `${file.name} does not match this volume.`,
+  )
+}
+$('saveBtn').onclick = () => nv1.saveDrawing('drawing.nii.gz')
+$('statsBtn').onclick = () => {
+  const roi = nv1.drawingVolume
+    ? nv1.getDescriptives({ volumeIndex: 0, isDrawingMask: true })
+    : null
+  report(
+    roi?.nVox
+      ? `${roi.nVox} voxels, ${roi.volumeML.toFixed(2)} mL, mean ${roi.mean.toFixed(1)} ± ${roi.stdev.toFixed(1)}, range ${roi.min.toFixed(0)}–${roi.max.toFixed(0)}`
+      : 'Nothing drawn.',
+  )
+}
+
+// --- View menu ---
+antiAliasCheck.checked = nv1.isAntiAlias
+antiAliasCheck.onchange = async () => {
+  await nv1.reinitializeView({ isAntiAlias: antiAliasCheck.checked })
+  antiAliasCheck.checked = nv1.isAntiAlias
+}
+$('opacitySlider').oninput = (e) => {
+  nv1.drawOpacity = Number(e.target.value) / 100
+}
+$('rimCheck').onchange = (e) => {
+  nv1.drawRimOpacity = e.target.checked ? 1 : -1
+}
+for (const btn of document.querySelectorAll('[data-nudge]')) {
+  const [i, j, k] = btn.dataset.nudge.split(',').map(Number)
+  btn.onclick = () => nv1.moveCrosshairInVox(i, j, k)
+}
+
+// Start from what the controls show.
+nv1.drawOpacity = Number($('opacitySlider').value) / 100
+nv1.drawRimOpacity = $('rimCheck').checked ? 1 : -1
+nv1.drawIsFillOverwriting = overwriteCheck.checked
+nv1.drawPenShape = Number(penShape.value)
+nv1.drawPenSize = Number(penSize.value)
+nv1.drawClickToSegmentTolerance = Number(toleranceSlider.value) / 100
+nv1.drawClickToSegmentIs2D = is2DCb.checked
+applyTool()

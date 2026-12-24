@@ -1,4 +1,5 @@
-import NiiVue from '../src/index.ts'
+import NiiVue, { DRAG_MODE } from '../src/index.ts'
+import { bindCommonControls } from './displayControls.js'
 
 const colorBtn = document.getElementById('colorBtn')
 const darkCheck = document.getElementById('darkCheck')
@@ -12,23 +13,16 @@ const mosaicBtn = document.getElementById('mosaicBtn')
 const mosaicStr = document.getElementById('mosaicStr')
 const multiplanarType = document.getElementById('multiplanarType')
 const orientText = document.getElementById('orientText')
+const primaryDrag = document.getElementById('primaryDrag')
 const radioCheck = document.getElementById('radioCheck')
 const rotCCW = document.getElementById('rotCCW')
 const rotCW = document.getElementById('rotCW')
 const rulerCheck = document.getElementById('rulerCheck')
 const sagNose = document.getElementById('sagNose')
+const secondaryDrag = document.getElementById('secondaryDrag')
 const sizeCheck = document.getElementById('sizeCheck')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
-
-colorBtn.addEventListener('input', (event) => {
-  const input = event.target
-  const hex = input.value
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  nv1.backgroundColor = [r, g, b, 1.0]
-})
 
 marginSlide.oninput = function () {
   nv1.tileMargin = this.value * 2
@@ -44,10 +38,6 @@ sizeCheck.onclick = function () {
 
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
-}
-
-webgpuCheck.onclick = function () {
-  nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })
 }
 
 function updateMultiplanarEnabled() {
@@ -120,6 +110,12 @@ flipV.onclick = () => nv1.flip2D('vertical')
 orientText.onchange = function () {
   nv1.orientationTextPosition = this.value
 }
+primaryDrag.onchange = function () {
+  nv1.primaryDragMode = parseInt(this.value, 10)
+}
+secondaryDrag.onchange = function () {
+  nv1.secondaryDragMode = parseInt(this.value, 10)
+}
 rulerCheck.onclick = function () {
   nv1.isRulerVisible = this.checked
 }
@@ -127,15 +123,19 @@ forceRenderCheck.onclick = function () {
   nv1.showRender = Number(this.checked)
 }
 
-function handleLocationChange(data) {
-  document.getElementById('location').innerHTML = `&nbsp;&nbsp;${data.string}`
-}
-
 const nv1 = new NiiVue({
   isColorbarVisible: true,
+  // Letterboxed, a single slice grows into the free space only as it zooms.
+  isSingleViewFillCanvas: false,
+  secondaryDragMode: DRAG_MODE.pan,
   backgroundColor: [0.2, 0.2, 0.2, 1],
 })
-nv1.addEventListener('locationChange', (e) => handleLocationChange(e.detail))
+bindCommonControls(nv1, {
+  backend: webgpuCheck,
+  backgroundColor: colorBtn,
+  location: document.getElementById('location'),
+  locationPrefix: '\u00a0\u00a0',
+})
 await nv1.attachToCanvas(gl1)
 const volumeList = [{ url: '/volumes/mni152.nii.gz' }]
 await nv1.loadVolumes(volumeList)

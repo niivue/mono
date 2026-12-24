@@ -278,7 +278,7 @@ const ZOOM_2D_SNAP = 0.1
 
 /**
  * One wheel notch of 2D zoom: 10% of the current zoom, snapped to a tenth and
- * clamped to `[ZOOM_2D_MIN, ZOOM_2D_MAX]`.
+ * clamped by {@link clampZoom2D}.
  *
  * The snap is what makes the zoom land on readable values, but on its own it
  * also swallows the whole low end: 10% of 0.5 is 0.05, which rounds straight
@@ -300,7 +300,19 @@ export function stepZoom2D(zoom: number, direction: number): number {
   if (Math.abs(next - zoom) < ZOOM_2D_SNAP / 2) {
     next = Math.round((zoom + ZOOM_2D_SNAP * dir) * 10) / 10
   }
-  return Math.max(ZOOM_2D_MIN, Math.min(ZOOM_2D_MAX, next))
+  return clampZoom2D(next, zoom)
+}
+
+/**
+ * A 2D zoom within `[ZOOM_2D_MIN, ZOOM_2D_MAX]`. A zoom already outside (a
+ * zoom box can go past the max, to native resolution) may move back but not
+ * further out, so a wheel notch or pinch never snaps it into range.
+ */
+export function clampZoom2D(zoom: number, zoomBefore: number): number {
+  return Math.max(
+    Math.min(ZOOM_2D_MIN, zoomBefore),
+    Math.min(Math.max(ZOOM_2D_MAX, zoomBefore), zoom),
+  )
 }
 
 /** How far one wheel notch moves a clip plane, in plane-depth units. */
@@ -571,8 +583,12 @@ export function calculateMvpMatrix2D(
     bottom -= pan[1]
     top -= pan[1]
   }
-  // Scale for depth based on Z extent
-  const scale = 2 * Math.max(Math.abs(mn[2]), Math.abs(mx[2]))
+  // Scale for depth based on Z extent, but never so small that the camera sits
+  // inside the crosshair: a single micrograph is far thinner than one pixel.
+  const scale = Math.max(
+    2 * Math.max(Math.abs(mn[2]), Math.abs(mx[2])),
+    0.01 * Math.max(mx[0] - mn[0], mx[1] - mn[1]),
+  )
   // Build model matrix: push to -Z, then rotate for slice orientation
   const modelMatrix = mat4.create()
   const translateVec3 = vec3.fromValues(0, 0, -scale * 1.8)
@@ -608,10 +624,19 @@ export function calculateMvpMatrix2D(
       projectionMatrix[i + 1] = c * y - s * x
     }
   }
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
+}
+
+const _invModel = mat4.create()
+
+function finalizeMvp(
+  projectionMatrix: mat4,
+  modelMatrix: mat4,
+  obliqueRAS?: mat4,
+): [mat4, mat4, mat4, vec3] {
+  mat4.invert(_invModel, modelMatrix)
   const normalMatrix = mat4.create()
-  mat4.transpose(normalMatrix, iModelMatrix)
+  mat4.transpose(normalMatrix, _invModel)
   const mvpMatrix = mat4.create()
   mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
   const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
@@ -661,9 +686,7 @@ export function calculateMvpMatrix(
   obliqueRAS?: mat4,
   renderPan?: ArrayLike<number>,
 ) {
-  const mvpMatrix = mat4.create()
   const modelMatrix = mat4.create()
-  const normalMatrix = mat4.create()
   const projectionMatrix = mat4.create()
   const whratio = ltwh[2] / ltwh[3]
   // True orthographic zoom: ONLY the frustum extent (left/right/top/bottom)
@@ -695,12 +718,7 @@ export function calculateMvpMatrix(
   mat4.rotateX(modelMatrix, modelMatrix, deg2rad(elevation - 90))
   mat4.rotateZ(modelMatrix, modelMatrix, deg2rad(azimuth))
   mat4.translate(modelMatrix, modelMatrix, [-origin[0], -origin[1], -origin[2]])
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
-  mat4.transpose(normalMatrix, iModelMatrix)
-  mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
-  const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
-  return [mvpMatrix, modelMatrix, normalMatrix, rayDir]
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
 }
 
 export function calculateGlobalVolumeMvp(
@@ -781,14 +799,7 @@ export function calculateGlobalVolumeMvp(
 
   const modelMatrix = mat4.create()
   mat4.multiply(modelMatrix, viewMatrix, modelWorld)
-  const normalMatrix = mat4.create()
-  const iModelMatrix = mat4.create()
-  mat4.invert(iModelMatrix, modelMatrix)
-  mat4.transpose(normalMatrix, iModelMatrix)
-  const mvpMatrix = mat4.create()
-  mat4.multiply(mvpMatrix, projectionMatrix, modelMatrix)
-  const rayDir = calculateRayDirection(modelMatrix, obliqueRAS)
-  return [mvpMatrix, modelMatrix, normalMatrix, rayDir]
+  return finalizeMvp(projectionMatrix, modelMatrix, obliqueRAS)
 }
 
 // Unproject a screen point (in normalized tile coordinates) + depth back to mm-space

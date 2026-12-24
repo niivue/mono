@@ -138,6 +138,8 @@ const FEATURES: Record<string, ReadonlyArray<keyof View>> = {
   drawing: [
     'createEmptyDrawing',
     'drawUndo',
+    'drawRedo',
+    'drawBucketFill',
     'closeDrawing',
     'loadDrawing',
     'saveDrawing',
@@ -354,10 +356,12 @@ export function settingHandlers(
       const A = numbers(params, 'A')
       const I = numbers(params, 'I')
       const labels = strings(params, 'labels')
+      const codes = strings(params, 'codes')
       for (const [key, list] of [
         ['A', A],
         ['I', I],
         ['labels', labels],
+        ['codes', codes],
       ] as const) {
         // An empty labels list is allowed: it marks a label map without names.
         if (
@@ -370,6 +374,7 @@ export function settingHandlers(
       if (A) colormap.A = A
       if (I) colormap.I = I
       if (labels) colormap.labels = labels
+      if (codes) colormap.codes = codes
       const added = view.addColormap(name, colormap)
       return {
         name: added,

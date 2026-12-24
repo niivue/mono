@@ -9,7 +9,6 @@
   },
   "include": [
     "*.js",
-    "*.min.js",
     "cinematic/*.js",
     "../src/vite-env.d.ts",
     "demo-dom.d.ts"

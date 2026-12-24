@@ -1,4 +1,8 @@
-import { colorLutGlsl, rgbWindowGlsl } from '@/slide/colorLutShader'
+import {
+  colorLutGlsl,
+  fusedColorGlsl,
+  rgbWindowGlsl,
+} from '@/slide/colorLutShader'
 
 // One static unit quad (corner 0 or 1 per axis); the rect and UVs are
 // uniforms. A bvec mix selects exactly, so corners land where the CPU put them.
@@ -26,10 +30,7 @@ export const slideFragShader = (
 precision highp float;
 
 uniform sampler2D slideTexture;
-// A mixed fused tile's label channels (slideFuse.ts fuseTarget), combined
-// nearest with the intensity: 0 none, 1 max, 2 saturating sum.
-uniform sampler2D labelTexture;
-uniform int labelBlend;
+${fusedColorGlsl}
 ${colorLutGlsl(lut)}
 ${rgbWindowGlsl(rgbWindow)}
 uniform float opacity;
@@ -52,20 +53,18 @@ void main(void) {
     // Nearest skips the gutter copies, yet an edge sample (uv at 0 or 1, or
     // past it under MSAA) would read the gutter: clamp to the edge texels.
     if (isNearest == 1) texel = clamp(texel, vec2(1.5), size - 1.5);
-    base = texture(slideTexture, texel / size);
-    if (labelBlend != 0) {
-      vec3 l = texelFetch(labelTexture, clamp(ivec2(texel), ivec2(1), ivec2(size) - 2), 0).rgb;
-      base.rgb = labelBlend == 2 ? min(base.rgb + l, 1.0) : max(base.rgb, l);
-    }
+    base = fusedColor(texture(slideTexture, texel / size), texel, ivec2(size));
     base.rgb = applyColorLut(applyRgbWindow(base.rgb));
   }
-  base.a *= opacity;
   if (showGrid == 1) {
     // Quad-local: a cropped or flipped tile's grid still runs along its edges.
     float edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
     float border = 1.0 - smoothstep(0.0, 0.018, edge);
-    base = mix(base, vec4(gridColor.rgb, max(base.a, gridColor.a)), border * gridColor.a);
+    // Over, in straight alpha, so a line keeps its colour across a hole.
+    float line = border * gridColor.a;
+    float a = line + base.a * (1.0 - line);
+    base = vec4(mix(base.rgb, gridColor.rgb, a > 0.0 ? line / a : 0.0), a);
   }
-  color = base;
+  color = vec4(base.rgb, base.a * opacity);
 }
 `

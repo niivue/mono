@@ -1,10 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import * as nifti from 'nifti-reader-js'
+import { computeAnnotationStats } from './annotation/stats'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
+import { SLICE_TYPE } from './NVConstants'
 import NVControlBase from './NVControlBase'
 import * as NVDocument from './NVDocument'
-import type { NVMesh as NVMeshType } from './NVTypes'
+import type { NVImage, NVMesh as NVMeshType } from './NVTypes'
+import { makeAnnotation, rectRing } from './testing/annotationFixtures'
 import { documentFile } from './testing/headless'
 import { createNiftiArray } from './volume/utils'
 import { NVWorker } from './workers/NVWorker'
@@ -152,6 +155,40 @@ describe('broadcastTo', () => {
     expect(a.model.scene.crosshairPos).toBe(moved)
   })
 
+  // B and C both received A's move, so each knows the other has it.
+  test('three linked viewers follow a move back and keep a newer one', () => {
+    const [a, b, c] = [peer(), peer(), peer()]
+    const all = [a, b, c]
+    for (const nv of all)
+      nv.broadcastTo(
+        all.filter((other) => other !== nv),
+        { crosshair: true },
+      )
+    for (const nv of all) sync(nv)
+    const move = (nv: NiiVue, z: number) => {
+      nv.model.scene.crosshairPos = [0.5, 0.5, z]
+    }
+    const z = () => all.map((nv) => nv.model.scene.crosshairPos[2])
+    for (const [x, y] of [
+      [b, c],
+      [c, b],
+    ]) {
+      // X last sent Y 0.5: back there from A's 0.75 is a move all the same.
+      move(a, 0.75)
+      sync(a)
+      move(x, 0.5)
+      sync(x)
+      expect(z()).toEqual([0.5, 0.5, 0.5])
+      // X's redraw does not send A's move over Y's newer one.
+      move(a, 0.75)
+      sync(a)
+      move(y, 0.5)
+      sync(x)
+      sync(y)
+      expect(z()).toEqual([0.5, 0.5, 0.5])
+    }
+  })
+
   // A resized scene box (an overlay added) keeps the crosshair's mm, but the
   // float32 round trip shifts it by ~1e-5 mm: that is not a move to send over
   // a newer one in the other pane.
@@ -208,9 +245,25 @@ describe('broadcastTo', () => {
     // A's own pan changes too, but crosshair-only sync does not send it.
     a.model.scene.pan2Dxyzmm = new Float32Array([0, 20, 0, 1])
     a.model.scene.crosshairPos = [0.5, 0.5, 0.6]
+    // A synced pan is announced, as the setter does ('slices' plans re-plan).
+    const seen: string[] = []
+    c.addEventListener('change', (e) => seen.push(e.detail.property))
     sync(a)
     sync(b)
     expect(c.model.scene.pan2Dxyzmm[1]).toBe(10)
+    expect(seen).toContain('pan2Dxyzmm')
+  })
+
+  test('a synced sliceType is announced, as the setter does', () => {
+    const a = peer()
+    const b = peer()
+    a.broadcastTo(b, { sliceType: true })
+    const seen: unknown[] = []
+    b.addEventListener('sliceTypeChange', (e) => seen.push(e.detail.sliceType))
+    a.model.layout.sliceType = SLICE_TYPE.CORONAL
+    sync(a)
+    expect(b.model.layout.sliceType).toBe(SLICE_TYPE.CORONAL)
+    expect(seen).toEqual([SLICE_TYPE.CORONAL])
   })
 
   // An affine change moves the crosshair in mm without changing its fraction.
@@ -378,4 +431,74 @@ test('an old document carrying interaction.isDragDropEnabled leaves the controll
   await nv.loadDocument(documentFile(JSON.stringify(old), 'old.nvd'))
   expect(nv.isDragDropEnabled).toBe(true)
   expect(nv.model.interaction).not.toHaveProperty('isDragDropEnabled')
+})
+
+describe('a volume move keeps its voxel sizes in step', () => {
+  // 4x4x1 axial grid; pixdim 0.5 disagrees with the 1 mm sform on purpose.
+  const load = async (pixDims: number[]) => {
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const nii = createNiftiArray(
+      [4, 4, 1],
+      pixDims,
+      identity,
+      2,
+      new Uint8Array(16),
+    )
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: new File([nii], 'grid.nii') }])
+    return { nv, vol: nv.volumes[0] }
+  }
+  const area = (vol: NVImage) =>
+    computeAnnotationStats(
+      makeAnnotation({
+        polygons: [{ outer: rectRing(-100, -100, 200), holes: [] }],
+        shape: { type: 'freehand', start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
+      }),
+      vol,
+    )?.area
+
+  test('a rescale updates pixdim, its RAS copy and area; reset restores them', async () => {
+    const { nv, vol } = await load([1, 1, 1])
+    expect(area(vol)).toBe(16)
+    await nv.applyVolumeTransform(0, {
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [2, 1, 1],
+    })
+    expect(vol.hdr.pixDims.slice(1, 4)).toEqual([2, 1, 1])
+    expect(vol.pixDimsRAS?.slice(1, 4)).toEqual([2, 1, 1])
+    expect(area(vol)).toBe(32)
+    await nv.resetVolumeAffine(0)
+    expect(vol.hdr.pixDims.slice(1, 4)).toEqual([1, 1, 1])
+    expect(area(vol)).toBe(16)
+  })
+
+  test('small scale steps add up to a pixdim change', async () => {
+    const { nv, vol } = await load([1, 1, 1])
+    for (let i = 0; i < 20; i++)
+      await nv.applyVolumeTransform(0, {
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1.00002, 1, 1],
+      })
+    expect(vol.hdr.pixDims[1]).toBeCloseTo(1.00002 ** 20, 5)
+  })
+
+  test('a rigid move keeps a disagreeing pixdim bit-identical, reset restores it', async () => {
+    const { nv, vol } = await load([0.5, 0.5, 0.5])
+    const before = [...vol.hdr.pixDims]
+    await nv.applyVolumeTransform(0, {
+      translation: [3, -2, 7],
+      rotation: [30, 20, 10],
+      scale: [1, 1, 1],
+    })
+    expect(vol.hdr.pixDims).toEqual(before)
+    await nv.applyVolumeTransform(0, {
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [3, 1, 1],
+    })
+    await nv.resetVolumeAffine(0)
+    expect(vol.hdr.pixDims).toEqual(before)
+  })
 })

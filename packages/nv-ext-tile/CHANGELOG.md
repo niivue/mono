@@ -1,3 +1,640 @@
+## 1.0.0-rc.249 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.334
+- Updated nv-ext-microscopy to 1.0.0-rc.16
+
+## 1.0.0-rc.248 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.333
+- Updated nv-ext-microscopy to 1.0.0-rc.15
+
+## 1.0.0-rc.247 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.332
+- Updated nv-ext-microscopy to 1.0.0-rc.14
+
+## 1.0.0-rc.246 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Zeiss CZI slides, and read JPEG XR ([#1037](https://github.com/niivue/mono/pull/1037))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.331
+- Updated nv-ext-microscopy to 1.0.0-rc.13
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.245 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** read fluorescence MRXS slides, and PNG and BMP tiles ([#1035](https://github.com/niivue/mono/pull/1035))
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.244 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open 3DHISTECH MRXS slides from a folder ([#1034](https://github.com/niivue/mono/pull/1034))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.330
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Claude Opus 5.5
+
+## 1.0.0-rc.243 (2026-12-24)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides from a folder ([#1033](https://github.com/niivue/mono/pull/1033), [#1047](https://github.com/niivue/mono/issues/1047), [#1048](https://github.com/niivue/mono/issues/1048), [#1050](https://github.com/niivue/mono/issues/1050), [#1049](https://github.com/niivue/mono/issues/1049), [#1051](https://github.com/niivue/mono/issues/1051), [#1031](https://github.com/niivue/mono/issues/1031), [#1052](https://github.com/niivue/mono/issues/1052), [#1032](https://github.com/niivue/mono/issues/1032))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.329
+
+### Thank You
+
+- Chris Drake
+- Chris Rorden
+- Christopher Drake
+- Claude Opus 5.5
+- Claude Opus 5.6
+- Steffen Bollmann @stebo85
+
+## 1.0.0-rc.242 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.328
+
+## 1.0.0-rc.241 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.327
+
+## 1.0.0-rc.240 (2026-12-24)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.326
+
+## 1.0.0-rc.239 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.325
+
+## 1.0.0-rc.238 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.324
+
+## 1.0.0-rc.237 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.323
+
+## 1.0.0-rc.236 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.322
+
+## 1.0.0-rc.235 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.321
+
+## 1.0.0-rc.234 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.320
+
+## 1.0.0-rc.233 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.319
+
+## 1.0.0-rc.232 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.318
+
+## 1.0.0-rc.231 (2026-12-23)
+
+### Features
+
+- open QPTIFF channels, and draw channel stacks linearly ([40ea18686](https://github.com/niivue/mono/commit/40ea18686))
+
+### Fixes
+
+- **nv-ext-tile:** reject mismatched QPTIFF channels when NewSubfileType is absent ([d1858398c](https://github.com/niivue/mono/commit/d1858398c))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.317
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.230 (2026-12-23)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.316
+
+## 1.0.0-rc.229 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** open zipped OME-Zarr stores (.ozx, .zip) ([de9d59b44](https://github.com/niivue/mono/commit/de9d59b44))
+
+### Fixes
+
+- **nv-ext-tile:** refuse a ZIP entry whose local header moves its data past the entry ([a76bc52ca](https://github.com/niivue/mono/commit/a76bc52ca))
+- **nv-ext-tile:** stop ZIP directory discovery when the last reader aborts ([a4557004c](https://github.com/niivue/mono/commit/a4557004c))
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.228 (2026-12-22)
+
+### Fixes
+
+- **niivue:** parse XML attributes without regex lookbehind ([dde221d77](https://github.com/niivue/mono/commit/dde221d77))
+- **niivue:** LSM rules follow tifffile; linear-time OME-XML parsing ([ee06ff395](https://github.com/niivue/mono/commit/ee06ff395))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.315
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.227 (2026-12-22)
+
+### Features
+
+- **nv-ext-tile:** read JPEG-XL OME-Zarr chunks in browsers that decode them ([a033bb2ff](https://github.com/niivue/mono/commit/a033bb2ff))
+
+### Fixes
+
+- **niivue:** late loads yield to newer scenes, and retry whole-file range replies ([13fcd0c92](https://github.com/niivue/mono/commit/13fcd0c92))
+- **niivue:** show the slide background at missing (NaN) pixels ([f8bf8074d](https://github.com/niivue/mono/commit/f8bf8074d))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.314
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.226 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** late NDPI and pooled Zarr reads check the signal before reporting hit ([c5ec6cef7](https://github.com/niivue/mono/commit/c5ec6cef7))
+- **nv-ext-tile:** a cancelled tile read that lands late does not mark its replacement hit ([314e298b9](https://github.com/niivue/mono/commit/314e298b9))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.313
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.225 (2026-12-21)
+
+### Features
+
+- ⚠️  **niivue:** #992 freeze defaults ([#992](https://github.com/niivue/mono/issues/992))
+
+### Breaking Changes
+
+- **niivue:** #992 freeze defaults  ([#992](https://github.com/niivue/mono/issues/992))
+  clip-plane and crosshair/rotation keys are off by default;
+  set isKeyboardShortcutEnabled to restore them.
+  Claude-Session: https://claude.ai/code/session_01F6ttnTAh6j1YsjrQcSMn5X
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.312
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.224 (2026-12-21)
+
+### Fixes
+
+- **nv-ext-tile:** abort the other OME-Zarr channel reads when one fails ([#1011](https://github.com/niivue/mono/issues/1011))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.311
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.223 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.310
+
+## 1.0.0-rc.222 (2026-12-21)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.309
+
+## 1.0.0-rc.221 (2026-12-19)
+
+### Performance
+
+- **nv-ext-tile, nv-ext-save-html:** parallel small OME-Zarr channels; chunked HTML export ([e28847ff1](https://github.com/niivue/mono/commit/e28847ff1))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.308
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.220 (2026-12-19)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.307
+
+## 1.0.0-rc.219 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.306
+
+## 1.0.0-rc.218 (2026-12-18)
+
+### Fixes
+
+- order overlapping loads and cap streamed reads ([3d3815def](https://github.com/niivue/mono/commit/3d3815def))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.305
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.217 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.304
+
+## 1.0.0-rc.216 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.303
+
+## 1.0.0-rc.215 (2026-12-18)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.302
+
+## 1.0.0-rc.214 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.301
+
+## 1.0.0-rc.213 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.300
+
+## 1.0.0-rc.212 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.299
+
+## 1.0.0-rc.211 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.298
+
+## 1.0.0-rc.210 (2026-12-17)
+
+### Fixes
+
+- **nv-ext-tile:** clear only an EOF probe's 416 from lastError ([de27f1f31](https://github.com/niivue/mono/commit/de27f1f31))
+- **nv-ext-tile:** abort linked reads of a failed open; name an empty 206 ([9206b45e0](https://github.com/niivue/mono/commit/9206b45e0))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.297
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+
+## 1.0.0-rc.209 (2026-12-17)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.296
+
+## 1.0.0-rc.208 (2026-12-17)
+
+### Fixes
+
+- **nv-ext-tile:** count only a 206 suffix reply as its requested length ([35406bef7](https://github.com/niivue/mono/commit/35406bef7))
+- **nv-ext-tile:** leave a suffix read unbuffered so a refused one is not downloaded ([fb6e446fa](https://github.com/niivue/mono/commit/fb6e446fa))
+- **nv-ext-tile:** accept a suffix read only from a visible file tail ([942e80cd6](https://github.com/niivue/mono/commit/942e80cd6))
+- **nv-ext-tile:** fall back when a host mishandles suffix ranges ([be6869d32](https://github.com/niivue/mono/commit/be6869d32))
+
+### Thank You
+
+- Chris Drake
+- Claude
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.207 (2026-12-16)
+
+### Fixes
+
+- **nv-ext-tile:** geotiff-rs rc.2, resume capped HTTP range replies ([6b3140883](https://github.com/niivue/mono/commit/6b3140883))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.295
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.206 (2026-12-16)
+
+### Features
+
+- **nv-ext-tile:** geotiff-rs rc.1, 16-bit JPEG 2000 and multi-file OME-TIFF ([24cf5e0b7](https://github.com/niivue/mono/commit/24cf5e0b7))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.294
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.205 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.293
+
+## 1.0.0-rc.204 (2026-12-16)
+
+### Fixes
+
+- **nv-ext-tile:** no FITS follow-up read starts past the end ([d2767a201](https://github.com/niivue/mono/commit/d2767a201))
+- **nv-ext-tile:** read on when a FITS range reply hides Content-Range ([2bd18dbc2](https://github.com/niivue/mono/commit/2bd18dbc2))
+
+### Thank You
+
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.203 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.292
+
+## 1.0.0-rc.202 (2026-12-16)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.291
+
+## 1.0.0-rc.201 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.290
+
+## 1.0.0-rc.200 (2026-12-15)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.289
+
+## 1.0.0-rc.199 (2026-12-15)
+
+### Fixes
+
+- **niivue:** audit fixes for opacity correction, plan switching and docs ([aecc39315](https://github.com/niivue/mono/commit/aecc39315))
+- **nv-ext-tile:** open 16-bit JPEG 2000 TIFF (10x Genomics Xenium) ([5093e165b](https://github.com/niivue/mono/commit/5093e165b))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.288
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.198 (2026-12-15)
+
+### Features
+
+- **nv-ext-tile:** open FITS astronomy images ([3619e634a](https://github.com/niivue/mono/commit/3619e634a))
+
+### Fixes
+
+- **nv-ext-tile:** ask again when a server caps a FITS range reply ([227379f21](https://github.com/niivue/mono/commit/227379f21))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.287
+
+### Thank You
+
+- Chris Drake
+- Claude Opus 5.5
+- neurolabusc
+
+## 1.0.0-rc.197 (2026-12-14)
+
+### Fixes
+
+- **nv-ext-em:** a stacking error names the right slice; cancel does not wait for a deaf fetch ([c20ea8482](https://github.com/niivue/mono/commit/c20ea8482))
+- **nv-ext-em,nv-ext-tile,niivue:** audit fixes; slice and gesture menus in the EM demo ([aaa9279f7](https://github.com/niivue/mono/commit/aaa9279f7))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.286
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.196 (2026-12-14)
+
+### Features
+
+- **nv-ext-tile,demo-ext-tile:** DICOMweb series in openSlide; list a BioImage Archive stack and an OHIF server slide ([f1444baf5](https://github.com/niivue/mono/commit/f1444baf5))
+- **nv-ext-tile:** open a z stack on its middle plane ([ff1460095](https://github.com/niivue/mono/commit/ff1460095))
+- **nv-ext-tile:** open IIIF images, manifests and collections ([2843d4d83](https://github.com/niivue/mono/commit/2843d4d83))
+- ⚠️  move DziSource from niivue to nv-ext-tile ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+
+### Fixes
+
+- ⚠️  **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+- **niivue:** tell sub-nanometre planes apart; never fetch an empty ICC URL ([c22a6e933](https://github.com/niivue/mono/commit/c22a6e933))
+- **nv-ext-tile,niivue:** every TIFF plane keeps its credit; no series URL in a saved scene; sub-millisecond plane times ([4c8048b7d](https://github.com/niivue/mono/commit/4c8048b7d))
+- **nv-ext-tile:** keep a DICOMweb series' token out of saved scenes; a failed host retrieval still finds the ICC profile ([4764a1724](https://github.com/niivue/mono/commit/4764a1724))
+- **nv-ext-tile:** a reopened slide keeps its credit in every format; index a DICOMweb series once ([298646b51](https://github.com/niivue/mono/commit/298646b51))
+- **nv-ext-tile,demo-ext-tile:** keep collection lists usable, cap the DZI tile size ([a94bd0f40](https://github.com/niivue/mono/commit/a94bd0f40))
+- **nv-ext-tile:** state a credit once when a IIIF server repeats it ([466c7467d](https://github.com/niivue/mono/commit/466c7467d))
+- **nv-ext-tile:** name JSON by its content, and reopen IIIF canvases safely ([5f5767787](https://github.com/niivue/mono/commit/5f5767787))
+- **nv-ext-tile:** read IIIF images from static and tile-less servers ([f504c95b9](https://github.com/niivue/mono/commit/f504c95b9))
+
+### Breaking Changes
+
+- **nv-ext-tile:** skip a IIIF canvas of several images; ask for a one-tile image by its canonical size  ([299da107e](https://github.com/niivue/mono/commit/299da107e))
+  an OME-Zarr or Precomputed z stack that states no default plane opens on its middle plane, not plane 0 (since ff1460095).
+  Claude-Session: https://claude.ai/code/session_01F6ttnUbxRKP2hmVSPHAihc
+- move DziSource from niivue to nv-ext-tile  ([520e7a1e4](https://github.com/niivue/mono/commit/520e7a1e4))
+  @niivue/niivue no longer exports DziSource, buildDziManifest,
+  parseDziDescriptor or DziDescriptor; import them from @niivue/nv-ext-tile/url.
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.285
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.195 (2026-12-14)
+
+### Fixes
+
+- **build:** hash dev-tooling's checkStandalone.ts in standalone builds ([2bb8bf469](https://github.com/niivue/mono/commit/2bb8bf469))
+- **niivue:** document 1-based frames in the dicom-wsi-range-v1 contract ([8931fbaad](https://github.com/niivue/mono/commit/8931fbaad))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.284
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.194 (2026-12-11)
+
+### Fixes
+
+- review follow-ups to #972 ([#972](https://github.com/niivue/mono/issues/972))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.283
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.193 (2026-12-10)
+
+### Fixes
+
+- **niivue:** slices plan review fixes ([91b0a4e6](https://github.com/niivue/mono/commit/91b0a4e6))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.282
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.192 (2026-12-10)
+
+### Features
+
+- **demo-ext-tile:** range.html T1 default, zebra and ex vivo sources, store credits ([1810427e](https://github.com/niivue/mono/commit/1810427e))
+
+### Thank You
+
+- neurolabusc
+
+## 1.0.0-rc.191 (2026-12-10)
+
+### Features
+
+- **niivue:** 'slices' budget plan, a steady 3D render over streamed 2D slices ([58e4a097](https://github.com/niivue/mono/commit/58e4a097))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.281
+
+### Thank You
+
+- neurolabusc
+
 ## 1.0.0-rc.190 (2026-12-09)
 
 ### Updated Dependencies

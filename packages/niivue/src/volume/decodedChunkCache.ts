@@ -38,8 +38,9 @@
  * last), so dropping from the old end keeps precisely the frontier the view is
  * about to cross back over.
  *
- * The tier is a `ByteLru<number, Uint8Array>` keyed by chunk index in the
- * current plan, one per chunked volume (`remap` follows a plan swap).
+ * The tier is a `ByteLru<string, Uint8Array>` keyed by source region, one
+ * per chunked volume, so a brick a plan swap drops stays until the budget
+ * evicts it, and panning back finds it.
  */
 
 /**

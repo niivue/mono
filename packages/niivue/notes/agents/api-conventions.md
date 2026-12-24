@@ -69,7 +69,7 @@ Options and documents pass through `normalizeSettings` (`NVConstants.ts`), which
 Use **property setters** for single-value global config (`nv1.azimuth = 110`).
 
 Use **methods** for:
-- Async operations: `loadVolumes()`, `loadMeshes()`
+- Async operations: `loadVolumes()`, `loadMeshes()` (the newest load of each kind wins, whichever finishes first; volumes, meshes and signals do not supersede each other; a document or `destroy()` supersedes all)
 - Actions: `drawUndo()`, `createEmptyDrawing()`, `destroy()`
 - Multi-target: `setVolume(idx, opts)`, `setFrame4D(id, frame)`
 - Special formats: `setClipPlane([depth, azimuth, elevation])`

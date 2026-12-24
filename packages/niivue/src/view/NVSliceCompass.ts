@@ -4,15 +4,15 @@ import { RING_RADIUS } from '@/mesh/compass'
 import { SLICE_TYPE } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import { HIDDEN_ARM_ALPHA } from './NVCrosshair'
-import { type SliceTile, tilePanUV } from './NVSliceLayout'
+import { type SliceTile, tileAtZoom, tilePanUV } from './NVSliceLayout'
 
 /** Tiles with a shorter side than this many CSS px get no compass. */
 const MIN_TILE_SIDE = 120
 
 /**
  * A compass to draw: its tile's rect (canvas px, y down) and its uniforms:
- * mat4 mvp; vec4 slice normal toward the camera, hidden opacity; vec4 direction
- * to the camera, unused.
+ * mat4 mvp; vec4 slice normal toward the camera, hidden opacity; vec4 studio light
+ * in model space, w unused.
  */
 export type SliceCompass = {
   rect: number[]
@@ -38,8 +38,11 @@ export function sliceCompasses(
 ): SliceCompass[] {
   const size = model.ui.sliceCompassSize
   if (!(size > 0)) return []
-  const sideOf = ({ leftTopWidthHeight: r }: SliceTile) =>
-    r ? Math.min(r[2], r[3]) : 0
+  // Sized on the unzoomed tile, so the compass does not grow as a tile grows with zoom.
+  const sideOf = (tile: SliceTile) => {
+    const r = tileAtZoom(tile, 1).leftTopWidthHeight
+    return r ? Math.min(r[2], r[3]) : 0
+  }
   const shown = tiles.filter(
     (tile) =>
       tile.axCorSag <= SLICE_TYPE.SAGITTAL &&
@@ -84,7 +87,11 @@ export function sliceCompasses(
     const sign = vec3.dot(planeNormal, toCamera) < 0 ? -1 : 1
     uniforms.set(vec3.scale(vec3.create(), planeNormal, sign), 16)
     uniforms[19] = HIDDEN_ARM_ALPHA
-    uniforms.set(toCamera, 20)
+    // The mesh studio light, 25 degrees above the viewer, in model space
+    const up = vec3.fromValues(inverse[4], inverse[5], inverse[6])
+    vec3.scale(up, vec3.normalize(up, up), 0.422618)
+    const light = vec3.scaleAndAdd(up, up, toCamera, 0.906308)
+    uniforms.set(vec3.normalize(light, light), 20)
     return [{ rect, uniforms }]
   })
 }

@@ -192,6 +192,25 @@ final class NiiVueModelTests: XCTestCase {
         XCTAssertEqual(h.model.currentBackend, .webgl2)
     }
 
+    // MARK: allow-list parity
+
+    /// The default cells must match web-bridge's DEFAULT_PROP_ALLOWLIST, or a
+    /// prop added on one side silently never syncs.
+    func testDefaultCellsMatchJSAllowlist() throws {
+        let allowlistURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("niivue-web-bridge/src/prop-allowlist.ts")
+        let source = try String(contentsOf: allowlistURL, encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #"^  (\w+): \{ kind:"#, options: .anchorsMatchLines)
+        let jsPaths = Set(regex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap {
+            Range($0.range(at: 1), in: source).map { String(source[$0]) }
+        })
+        let model = NiiVueModel(bridge: Bridge(config: .default))
+        let swiftPaths = Set(Mirror(reflecting: model).children.compactMap { ($0.value as? any AnyPropCell)?.path })
+        XCTAssertFalse(jsPaths.isEmpty)
+        XCTAssertEqual(swiftPaths, jsPaths)
+    }
+
     // MARK: extraCells
 
     func testExtraCellReceivesInboundPropChange() async throws {

@@ -5,6 +5,7 @@
  * The context class itself lives in `./context.ts`.
  */
 
+import type { VoxelBox } from '@/drawing/voxelBox'
 import type { NVEventMap } from '@/NVEvents'
 import type {
   MrsVolumeMeta,
@@ -27,6 +28,8 @@ export interface DrawingDims {
   dimY: number
   dimZ: number
 }
+
+export type { VoxelBox }
 
 // ============================================================
 // Slice pointer events (high-level, pre-computed)
@@ -98,6 +101,18 @@ export interface BackgroundVolumeAccess {
    * Returns null if no image data is available.
    */
   readonly imgRAS: Float32Array | null
+
+  /**
+   * The part of `imgRAS` inside `box` (inclusive RAS voxel indices): a
+   * Float32Array of the box's size, x fastest, read straight from the volume.
+   * An edit confined to a small region of a large volume (a magic wand with a
+   * maximum distance) needs only this, and unless the volume is already
+   * Float32 in RAS order `imgRAS` allocates a whole-volume copy.
+   *
+   * Values are **raw**, as in `imgRAS`. Returns null if no image data is
+   * available; throws a RangeError when `box` is not inside the volume.
+   */
+  imgRASRegion(box: VoxelBox): Float32Array | null
 }
 
 /**
@@ -159,9 +174,20 @@ export interface DrawingAccess {
   update(bitmap: Uint8Array): void
 
   /**
+   * Copy `voxels` into the part of the drawing inside `box` (inclusive RAS
+   * voxel indices) and refresh the display. `voxels` holds the box's voxels,
+   * x fastest (`box` size in x * y * z values). Unlike `update()`, only the
+   * box is converted and uploaded, and `drawingChanged` reports the box, so
+   * the cost follows the edit rather than the volume. Does not touch the undo
+   * stack. Throws a RangeError when `box` is not inside the drawing or
+   * `voxels` is not the box's size.
+   */
+  updateRegion(box: VoxelBox, voxels: Uint8Array): void
+
+  /**
    * Push the current bitmap onto the undo stack so the next `drawUndo()`
-   * restores it. Call once before a committed `update()` (not before every
-   * hover preview). Equivalent to `nv.drawAddUndoBitmap()`.
+   * restores it. Call once before a committed `update()` or `updateRegion()`
+   * (not before every hover preview). Equivalent to `nv.drawAddUndoBitmap()`.
    */
   pushUndo(): void
 

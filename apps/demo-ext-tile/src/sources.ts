@@ -128,15 +128,29 @@ const jwstCredit = (title: string, program: string): NVSlideAttribution => ({
   url: 'https://archive.stsci.edu/publishing/data-use',
   credit: 'NASA, ESA, CSA, STScI; MAST archive',
 })
-// Each hosted .vsi and its scans' folders; the reader finds them by name, so the
-// original names are kept.
-const VSI = 'https://data.niivue.com/streaming/vsi/'
-const VSI_STACKS: Record<string, number[]> = {
-  Image_00: [1, 10000, 10002],
-  'OS-1': [1, 10001],
+// Slides kept as a file and a folder: the files of each that the reader needs. It
+// finds them by name, so the original names are kept.
+const STREAMING = 'https://data.niivue.com/streaming/'
+const ets = (stack: number) => `stack${stack}/frame_t.ets`
+const dat = (n: number) => `Data${String(n).padStart(4, '0')}.dat`
+const FOLDER_SLIDES: Record<string, { folder: string; files: string[] }> = {
+  [`${STREAMING}vsi/Image_00.vsi`]: {
+    folder: '_Image_00_',
+    files: [1, 10000, 10002].map(ets),
+  },
+  [`${STREAMING}vsi/OS-1.vsi`]: {
+    folder: '_OS-1_',
+    files: [1, 10001].map(ets),
+  },
+  [`${STREAMING}mrxs/CMU-1.mrxs`]: {
+    folder: 'CMU-1',
+    files: [
+      'Slidedat.ini',
+      'Index.dat',
+      ...[4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19].map(dat),
+    ],
+  },
 }
-const vsiOption = (name: string, label: string, credit: NVSlideAttribution) =>
-  credited(new Option(label, `${VSI}${name}.vsi`), credit)
 export const sourceGroups = [
   group('TIFF / SVS', [
     tiffOption(
@@ -172,16 +186,27 @@ export const sourceGroups = [
     ),
   ]),
   group('Olympus VSI', [
-    vsiOption('Image_00', 'Mouse liver and intestine (204 MB)', {
-      title: 'Mouse liver and small intestine, H&E',
-      credit: 'Agnès Hautier et al., EPFL',
-      license: 'CC BY 4.0',
-      url: 'https://doi.org/10.5281/zenodo.12072433',
-    }),
-    vsiOption(
-      'OS-1',
-      'OS-1.vsi (522 MB, JPEG 2000)',
+    credited(
+      new Option(
+        'Mouse liver and intestine (204 MB)',
+        `${STREAMING}vsi/Image_00.vsi`,
+      ),
+      {
+        title: 'Mouse liver and small intestine, H&E',
+        credit: 'Agnès Hautier et al., EPFL',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.5281/zenodo.12072433',
+      },
+    ),
+    credited(
+      new Option('OS-1.vsi (522 MB, JPEG 2000)', `${STREAMING}vsi/OS-1.vsi`),
       openslideCredit('Olympus/OS-1.zip'),
+    ),
+  ]),
+  group('3DHISTECH MIRAX', [
+    credited(
+      new Option('CMU-1.mrxs (565 MB)', `${STREAMING}mrxs/CMU-1.mrxs`),
+      openslideCredit('Mirax/CMU-1.zip'),
     ),
   ]),
   group('DICOM-WSI', [
@@ -425,43 +450,53 @@ export const sourceGroups = [
 
 /**
  * A hosted file standing in for one of a picked folder, each slice a Range
- * read: `openSlide` takes a .vsi with its folder, not by URL.
+ * read: `openSlide` takes a .vsi or .mrxs with its folder, not by URL.
  */
-async function hostedFile(path: string, signal?: AbortSignal): Promise<File> {
-  const url = VSI + path
+async function hostedFile(
+  root: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<File> {
+  const url = root + path
   const head = await fetch(url, { method: 'HEAD', signal })
   if (!head.ok) throw new Error(`${url}: HTTP ${head.status}`)
-  const slice = (from = 0, to = 0) => ({
-    async arrayBuffer() {
-      const reply = await fetch(url, {
-        headers: { Range: `bytes=${from}-${to - 1}` },
-        signal,
-      })
-      if (reply.status === 206) return reply.arrayBuffer()
-      await reply.body?.cancel() // a 200 is the whole file
-      throw new Error(`${url}: HTTP ${reply.status} to a Range read`)
-    },
-  })
+  const size = Number(head.headers.get('Content-Length'))
+  const read = async (from = 0, to = size) => {
+    const reply = await fetch(url, {
+      headers: { Range: `bytes=${from}-${to - 1}` },
+      signal,
+      cache: 'no-store', // Chromium's cache can cut a Range reply short
+    })
+    if (reply.status === 206) return reply
+    await reply.body?.cancel() // a 200 is the whole file
+    throw new Error(`${url}: HTTP ${reply.status} to a Range read`)
+  }
   return Object.defineProperties(new File([], path.split('/').pop() ?? path), {
     webkitRelativePath: { value: path },
-    size: { value: Number(head.headers.get('Content-Length')) },
-    slice: { value: slice },
+    size: { value: size },
+    text: { value: async () => (await read()).text() },
+    slice: {
+      value: (from?: number, to?: number) => ({
+        arrayBuffer: async () => (await read(from, to)).arrayBuffer(),
+      }),
+    },
   })
 }
 
 /** The slides at a URL: one, but for a VSI, a DICOMweb series or a IIIF manifest or collection. */
 export async function listUrl(url: string, options: OpenSlideOptions) {
-  const name = url.startsWith(VSI) ? url.slice(VSI.length, -4) : ''
-  const stacks = VSI_STACKS[name]
-  const paths = stacks?.map((n) => `_${name}_/stack${n}/frame_t.ets`)
-  const input = paths
+  const hosted = FOLDER_SLIDES[url]
+  const name = url.split('/').pop() ?? ''
+  const input = hosted
     ? await Promise.all(
-        [`${name}.vsi`, ...paths].map((p) => hostedFile(p, options.signal)),
+        [name, ...hosted.files.map((f) => `${hosted.folder}/${f}`)].map((p) =>
+          hostedFile(url.slice(0, -name.length), p, options.signal),
+        ),
       )
     : url
   const opened = await openSlide(input, options)
   // The first candidate opens by itself: never the label, when the scans failed.
-  if (paths && opened.candidates.every((c) => c.isLabel))
+  if (hosted && opened.candidates.every((c) => c.isLabel))
     throw new Error(opened.skipped?.[0]?.reason ?? `${url}: no scan`)
   const [first] = opened.candidates
   // The candidate reads `options` when it opens.

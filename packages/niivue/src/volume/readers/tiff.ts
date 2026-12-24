@@ -28,7 +28,7 @@ export async function read(
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   const source = await openTiff(buffer)
   const channels = tiffChannelCount(source)
-  const timepoints = tiffTimepointCount(source)
+  const timepoints = tiffTimepointCount(source, [0])
   if (channels > 1) {
     log.warn(
       `TIFF has ${channels} channels; loading channel 0 only. Use loadTiffVolumes to load them all.`,

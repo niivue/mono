@@ -21,6 +21,7 @@ import type { ImageFromUrlOptions } from '@/NVTypes'
 import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
 import {
+  checkTiffChannels,
   openTiff,
   readTiffVolume,
   type TiffSource,
@@ -109,6 +110,7 @@ export async function tiffVolumesFrom(
   source: TiffSource,
   options: TiffLoadOptions = {},
 ): Promise<ImageFromUrlOptions[]> {
+  checkTiffChannels(source)
   const total = tiffChannelCount(source)
   const wanted =
     options.channels === 'all' || !options.channels
@@ -131,7 +133,7 @@ export async function tiffVolumesFrom(
   const colormaps = channelColormapsFor(
     wanted.map((channel) => tiffChannelColor(source, channel)),
   )
-  const count = tiffTimepointCount(source)
+  const count = tiffTimepointCount(source, wanted)
   const group = {}
   const volumes: ImageFromUrlOptions[] = []
   for (const [order, channel] of wanted.entries()) {

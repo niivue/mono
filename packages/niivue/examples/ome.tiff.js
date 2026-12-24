@@ -9,6 +9,7 @@ import NiiVue, {
   tiffChannelCount,
   tiffChannelName,
   tiffIsTiled,
+  tiffPlaneIndices,
   tiffTimepointCount,
   tiffVolumesFrom,
 } from '../src/index.ts'
@@ -239,11 +240,14 @@ function showTime(t) {
   timeInput.value = timeValue.textContent = String(t)
 }
 nv1.addEventListener('frameChange', (e) => showTime(e.detail.frame))
+// The loaded channels' count: one file of a channel-split set holds all its own.
 function showTimes() {
-  const count = tiffTimepointCount(source)
+  const count = nv1.volumes[0]?.frameSource?.count ?? 1
   timeLabel.hidden = count < 2
-  timeInput.max = String(count - 1)
-  showTime(shownTime())
+  // With no channel ticked, keep the time point for the next load.
+  if (nv1.volumes.length) timeInput.max = String(count - 1)
+  // A lower max clamps the value.
+  timeValue.textContent = timeInput.value
 }
 
 // --- Image menu: samples, then a custom URL or a local file ------------------------
@@ -356,6 +360,15 @@ function swapScene(mine, step) {
   return done
 }
 
+/** One file of a channel-split set describes channels whose planes it lacks. */
+function hasPlanes(src, channel) {
+  try {
+    return tiffPlaneIndices(src, { channel }).length > 0
+  } catch {
+    return false
+  }
+}
+
 async function open(label, readBuffer, credit, file = null) {
   const mine = ++opening
   const picked = imageSelect.value
@@ -363,10 +376,12 @@ async function open(label, readBuffer, credit, file = null) {
   try {
     const next = await openTiff(await readBuffer())
     if (mine !== opening) return
-    // Decode every channel (all start ticked) and switch only with the scene,
-    // so a corrupt plane or failed upload leaves the old file, menu and
-    // channel list in place.
-    const channels = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    // Decode every channel held (all start ticked) and switch only with the
+    // scene, so a corrupt plane or failed upload leaves the old file, menu and
+    // channel list in place. With none held, ask for all: the error says why.
+    const all = Array.from({ length: tiffChannelCount(next) }, (_, c) => c)
+    const held = all.filter((c) => hasPlanes(next, c))
+    const channels = held.length ? held : all
     say('Decoding planes...')
     const volumes = channels.length
       ? await tiffVolumesFrom(next, { channels })
@@ -383,8 +398,7 @@ async function open(label, readBuffer, credit, file = null) {
         source = next
         sourceCredit = credit
         sourceSummary = describeSource(source)
-        showChannels()
-        showTimes()
+        showChannels(channels)
       },
     })
     if (!shown && mine === opening) restoreMenu()
@@ -415,14 +429,15 @@ function selectedChannels() {
   )
 }
 
-function showChannels() {
+function showChannels(held) {
   channelList.replaceChildren()
   for (let c = 0; c < tiffChannelCount(source); c++) {
     const label = document.createElement('label')
     const box = Object.assign(document.createElement('input'), {
       type: 'checkbox',
       value: String(c),
-      checked: true,
+      checked: held.includes(c),
+      disabled: !held.includes(c),
     })
     box.onchange = () => loadSelected()
     const swatch = document.createElement('span')
@@ -450,6 +465,7 @@ function showChannels() {
     }
     min.oninput = () => setEnd(0, min.valueAsNumber)
     max.oninput = () => setEnd(1, max.valueAsNumber)
+    if (box.disabled) label.title = 'Not in this file'
     label.append(box, swatch, tiffChannelName(source, c), min, max)
     channelList.append(label)
   }
@@ -510,7 +526,11 @@ async function loadSelected(opened = null) {
       (channels.length
         ? await tiffVolumesFrom(loading, {
             channels,
-            timepoint: timeInput.valueAsNumber,
+            // A newly ticked channel can hold fewer time points.
+            timepoint: Math.min(
+              timeInput.valueAsNumber,
+              tiffTimepointCount(loading, channels) - 1,
+            ),
           })
         : [])
     const swapped = await swapScene(mine, async () => {
@@ -519,9 +539,10 @@ async function loadSelected(opened = null) {
       // A file opened meanwhile has its own rows: these channels are not theirs.
       shownChannels = loading === source ? channels : []
       showLoaded(shownChannels)
+      showTimes()
+      if (opened) showTime(shownTime())
       // The slider moved while these channels decoded.
-      if (!opened && shownTime() !== timeInput.valueAsNumber)
-        timeInput.oninput()
+      else if (shownTime() !== timeInput.valueAsNumber) timeInput.oninput()
       return true
     })
     if (!swapped || mine !== generation || volumes.length === 0) return swapped

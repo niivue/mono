@@ -134,7 +134,8 @@ await nv.loadVolumes(channels)
 `channels` defaults to (and `'all'` means) every channel, matching
 `loadOmeZarrVolumes`; `timepoint` defaults to 0, and `setFrame4D` shows the
 others, each decoded on demand (`frameSource`). Out-of-range indices throw
-before any decode. nv-mcp's `load_tiff` tool drives this.
+before any decode. nv-mcp's `load_tiff` tool drives this. With more than one
+timepoint, the downloaded file stays in memory while its volumes are loaded.
 
 The file is fetched and its directories parsed once; each channel then decodes
 only its own planes. `fetchTiff(url)` exposes that parse on its own, so a
@@ -152,10 +153,12 @@ palette entry when the file states none. A lone channel with no colour is gray.
 
 - **Only the first `<Image>`** of an OME-XML document is described. Multi-scene
   files and the sub-resolution levels of a pyramidal OME-TIFF both need the
-  `<TiffData>` IFD map, which is not parsed.
+  `<TiffData>` IFD map, which only checks the channels (next item).
 - **Companion files are not followed.** A multi-file OME-TIFF set names its
   siblings in `<TiffData>`; only this file's IFDs are read, and a warning is
   logged when the metadata describes more planes than the file holds.
+  `loadTiffVolumes` refuses a file whose `<TiffData>` states other channels than
+  its plane order gives, such as the second file of a set split by channel.
 - **A plane with 3 or more 8-bit samples becomes an RGB24 or RGBA volume** (the
   first four samples). RGB24's transparency is its brightness, max(R, G, B),
   windowed by `calMin` and `calMax`; RGBA keeps the file's alpha. Deeper RGB

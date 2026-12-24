@@ -44,6 +44,17 @@ export interface OmeTiffInfo {
   /** Voxel spacing in micrometres. Zero for an axis the file does not state. */
   spacingUm: [number, number, number]
   channels: OmeChannel[]
+  /** The `<TiffData>` runs of this file. */
+  tiffData?: OmeTiffData[]
+}
+
+/** `count` planes from IFD `ifd` on, the first at (z, c, t). */
+export interface OmeTiffData {
+  ifd: number
+  z: number
+  c: number
+  t: number
+  count: number
 }
 
 /** An ImageJ `ImageDescription` block. */
@@ -250,8 +261,8 @@ const DIMENSION_ORDERS = new Set([
  *
  * Only the FIRST `<Image>` is described. Multi-image (multi-scene) OME-TIFFs
  * and the sub-resolution levels of a pyramidal OME-TIFF are out of scope: both
- * need the `<TiffData>` IFD map, and neither is used by the datasets this
- * targets.
+ * need the `<TiffData>` IFD map, which here only checks the channels, and
+ * neither is used by the datasets this targets.
  */
 export function parseOmeXml(xml: string | undefined): OmeTiffInfo | null {
   if (!xml || !/<(?:\w+:)?OME[\s>]/.test(xml)) {
@@ -307,7 +318,33 @@ export function parseOmeXml(xml: string | undefined): OmeTiffInfo | null {
       omeLengthToMicrons(Number(attrs.PhysicalSizeZ), attrs.PhysicalSizeZUnit),
     ],
     channels,
+    tiffData: parseTiffData(xml, imageXml),
   }
+}
+
+/** The runs of this file: a set lists its siblings' too, told apart by UUID. */
+function parseTiffData(xml: string, imageXml: string): OmeTiffData[] {
+  const self = firstElement(xml, 'OME')?.attrs.UUID
+  const runs = imageXml
+    .split(/<(?:\w+:)?TiffData\b/)
+    .slice(1)
+    .map((block) => {
+      const start = block.slice(0, block.indexOf('>'))
+      const body = start.endsWith('/') ? '' : block.split('</')[0]
+      return {
+        attrs: parseAttributes(start),
+        uuid: /<(?:\w+:)?UUID\b[^<>]*>([^<]*)/.exec(body)?.[1].trim(),
+      }
+    })
+  const own = runs.filter(({ uuid }) => !uuid || !self || uuid === self)
+  return (own.length ? own : runs).map(({ attrs }) => ({
+    // The schema's defaults; no PlaneCount: one plane with an IFD, else all.
+    ifd: Number(attrs.IFD ?? 0),
+    z: Number(attrs.FirstZ ?? 0),
+    c: Number(attrs.FirstC ?? 0),
+    t: Number(attrs.FirstT ?? 0),
+    count: Number(attrs.PlaneCount ?? (attrs.IFD ? 1 : Infinity)),
+  }))
 }
 
 /**
@@ -368,6 +405,13 @@ export function omePlaneIndex(
     stride *= sizes[axis]
   }
   return index
+}
+
+/** Channel of the plane at `index`: the inverse of `omePlaneIndex`. */
+export function omePlaneChannel(info: OmeTiffInfo, index: number): number {
+  const sizeC = omeEffectiveSizeC(info)
+  const stride = omePlaneIndex(info, 0, 1, 0)
+  return Math.floor(index / stride) % sizeC
 }
 
 /** Total number of planes the OME metadata describes. */

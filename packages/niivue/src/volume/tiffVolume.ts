@@ -35,6 +35,7 @@ import {
   type OmeTiffInfo,
   omeChannelName,
   omeEffectiveSizeC,
+  omePlaneChannel,
   omePlaneCount,
   omePlaneIndex,
   parseImageJDescription,
@@ -139,10 +140,14 @@ export function tiffChannelCount(source: TiffSource): number {
 }
 
 /**
- * Number of timepoints the file holds whole, at least 1. A recording stopped
- * early, or one file of a multi-file OME-TIFF, describes more.
+ * Number of timepoints the file holds whole for `channels` (default all), at
+ * least 1. A recording stopped early, or one file of a multi-file OME-TIFF,
+ * describes more.
  */
-export function tiffTimepointCount(source: TiffSource): number {
+export function tiffTimepointCount(
+  source: TiffSource,
+  channels?: readonly number[],
+): number {
   const { ome, imagej, lsm } = source
   if (!ome) {
     if (lsm) return lsm.frames
@@ -151,8 +156,10 @@ export function tiffTimepointCount(source: TiffSource): number {
     const held = Math.floor(source.tiff.ifds.length / (step * slices))
     return Math.max(1, Math.min(imagej.frames, held))
   }
+  // A file of a set split by channel holds every timepoint of its own.
+  const wanted = channels?.length ? channels : [omeEffectiveSizeC(ome) - 1]
   const lastPlane = (t: number) =>
-    omePlaneIndex(ome, ome.sizeZ - 1, omeEffectiveSizeC(ome) - 1, t)
+    Math.max(...wanted.map((c) => omePlaneIndex(ome, ome.sizeZ - 1, c, t)))
   const step = lastPlane(1) - lastPlane(0)
   const held = Math.ceil((source.tiff.ifds.length - lastPlane(0)) / step)
   return Math.max(1, Math.min(ome.sizeT, held))
@@ -186,6 +193,27 @@ export function tiffChannelName(source: TiffSource, channel: number): string {
 }
 
 /**
+ * Throws when the file states other channels than the plane order gives them:
+ * one of a set split by channel would show under another channel's name.
+ */
+export function checkTiffChannels({ ome, tiff }: TiffSource): void {
+  // With several samples per channel, writers differ in what FirstC counts.
+  if (!ome?.tiffData || omeEffectiveSizeC(ome) !== ome.sizeC) return
+  for (const { ifd, z, c, t, count } of ome.tiffData) {
+    const first = omePlaneIndex(ome, z, c, t)
+    const end = Math.min(count, tiff.ifds.length - ifd)
+    for (let i = 0; i < end; i++) {
+      const held = omePlaneChannel(ome, first + i)
+      const expected = omePlaneChannel(ome, ifd + i)
+      if (held !== expected)
+        throw new Error(
+          `OME-TIFF: plane ${ifd + i} holds ${omeChannelName(ome, held)} where ${omeChannelName(ome, expected)} is expected; files of a set split by channel are not joined`,
+        )
+    }
+  }
+}
+
+/**
  * IFD indices, in z order, for one (channel, timepoint) of the file.
  *
  * OME states its own `DimensionOrder`. An ImageJ hyperstack is always written
@@ -201,7 +229,7 @@ export function tiffPlaneIndices(
   // Every branch below picks planes by these; a plain TIFF has one of each.
   for (const [name, value, count] of [
     ['channel', channel, tiffChannelCount(source)],
-    ['timepoint', timepoint, tiffTimepointCount(source)],
+    ['timepoint', timepoint, tiffTimepointCount(source, [channel])],
   ] as const) {
     if (!Number.isInteger(value) || value < 0 || value >= count) {
       throw new Error(

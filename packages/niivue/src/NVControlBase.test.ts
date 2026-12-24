@@ -1,10 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { computeAnnotationStats } from './annotation/stats'
 import NiiVue from './index'
 import * as NVMesh from './mesh/NVMesh'
 import { SLICE_TYPE } from './NVConstants'
 import NVControlBase from './NVControlBase'
 import * as NVDocument from './NVDocument'
-import type { NVMesh as NVMeshType } from './NVTypes'
+import type { NVImage, NVMesh as NVMeshType } from './NVTypes'
+import { makeAnnotation, rectRing } from './testing/annotationFixtures'
 import { documentFile } from './testing/headless'
 import { createNiftiArray } from './volume/utils'
 import { NVWorker } from './workers/NVWorker'
@@ -308,4 +310,74 @@ test('an old document carrying interaction.isDragDropEnabled leaves the controll
   await nv.loadDocument(documentFile(JSON.stringify(old), 'old.nvd'))
   expect(nv.isDragDropEnabled).toBe(true)
   expect(nv.model.interaction).not.toHaveProperty('isDragDropEnabled')
+})
+
+describe('a volume move keeps its voxel sizes in step', () => {
+  // 4x4x1 axial grid; pixdim 0.5 disagrees with the 1 mm sform on purpose.
+  const load = async (pixDims: number[]) => {
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const nii = createNiftiArray(
+      [4, 4, 1],
+      pixDims,
+      identity,
+      2,
+      new Uint8Array(16),
+    )
+    const nv = new NiiVue()
+    await nv.loadVolumes([{ url: new File([nii], 'grid.nii') }])
+    return { nv, vol: nv.volumes[0] }
+  }
+  const area = (vol: NVImage) =>
+    computeAnnotationStats(
+      makeAnnotation({
+        polygons: [{ outer: rectRing(-100, -100, 200), holes: [] }],
+        shape: { type: 'freehand', start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
+      }),
+      vol,
+    )?.area
+
+  test('a rescale updates pixdim, its RAS copy and area; reset restores them', async () => {
+    const { nv, vol } = await load([1, 1, 1])
+    expect(area(vol)).toBe(16)
+    await nv.applyVolumeTransform(0, {
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [2, 1, 1],
+    })
+    expect(vol.hdr.pixDims.slice(1, 4)).toEqual([2, 1, 1])
+    expect(vol.pixDimsRAS?.slice(1, 4)).toEqual([2, 1, 1])
+    expect(area(vol)).toBe(32)
+    await nv.resetVolumeAffine(0)
+    expect(vol.hdr.pixDims.slice(1, 4)).toEqual([1, 1, 1])
+    expect(area(vol)).toBe(16)
+  })
+
+  test('small scale steps add up to a pixdim change', async () => {
+    const { nv, vol } = await load([1, 1, 1])
+    for (let i = 0; i < 20; i++)
+      await nv.applyVolumeTransform(0, {
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1.00002, 1, 1],
+      })
+    expect(vol.hdr.pixDims[1]).toBeCloseTo(1.00002 ** 20, 5)
+  })
+
+  test('a rigid move keeps a disagreeing pixdim bit-identical, reset restores it', async () => {
+    const { nv, vol } = await load([0.5, 0.5, 0.5])
+    const before = [...vol.hdr.pixDims]
+    await nv.applyVolumeTransform(0, {
+      translation: [3, -2, 7],
+      rotation: [30, 20, 10],
+      scale: [1, 1, 1],
+    })
+    expect(vol.hdr.pixDims).toEqual(before)
+    await nv.applyVolumeTransform(0, {
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [3, 1, 1],
+    })
+    await nv.resetVolumeAffine(0)
+    expect(vol.hdr.pixDims).toEqual(before)
+  })
 })

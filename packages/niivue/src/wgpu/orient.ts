@@ -675,44 +675,54 @@ export async function volume2Texture(
       dimension: '3d',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
-  if (!shared) {
-    writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+  let uniformBuffer: GPUBuffer | undefined
+  let modTexture = sharedModTexture
+  let outputTexture: GPUTexture | undefined
+  let cmap = shared?.cmap
+  try {
+    if (!shared) {
+      writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+    }
+    uniformBuffer = device.createBuffer({
+      size: ORIENT_UNIFORM_SIZE,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })
+    modTexture ??= createModTexture(device, mod)
+    outputTexture = createOrientOutputTexture(device, dimsOut)
+    writeOrientUniforms(
+      device,
+      uniformBuffer,
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      keepColormapAlpha,
+    )
+    cmap ??= await createColormapResources(device, nvimage)
+    const bindGroup = createOrientBindGroup(device, cached.layout, {
+      uniformBuffer,
+      sourceTexture,
+      outputTexture,
+      modTexture,
+      ...cmap,
+    })
+    dispatchCompute3D(device, cached.pipeline, bindGroup, dimsOut)
+    // Shared chunk resources skip the wait: WebGPU defers destroy() until
+    // submitted work using the resource completes.
+    if (!shared) await device.queue.onSubmittedWorkDone()
+    return outputTexture
+  } catch (err) {
+    outputTexture?.destroy()
+    throw err
+  } finally {
+    if (!shared) {
+      sourceTexture.destroy()
+      cmap?.colormapTexture.destroy()
+      if (cmap?.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
+    }
+    if (!sharedModTexture) modTexture?.destroy()
+    uniformBuffer?.destroy()
   }
-  const uniformBuffer = device.createBuffer({
-    size: ORIENT_UNIFORM_SIZE,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  })
-  writeOrientUniforms(
-    device,
-    uniformBuffer,
-    nvimage,
-    mtx,
-    overlayOpacity,
-    mod,
-    keepColormapAlpha,
-  )
-  const modTexture = sharedModTexture ?? createModTexture(device, mod)
-  const outputTexture = createOrientOutputTexture(device, dimsOut)
-  const cmap = shared?.cmap ?? (await createColormapResources(device, nvimage))
-  const bindGroup = createOrientBindGroup(device, cached.layout, {
-    uniformBuffer,
-    sourceTexture,
-    outputTexture,
-    modTexture,
-    ...cmap,
-  })
-  dispatchCompute3D(device, cached.pipeline, bindGroup, dimsOut)
-  // Shared chunk resources skip the wait: WebGPU defers destroy() until
-  // submitted work using the resource completes.
-  if (!shared) {
-    await device.queue.onSubmittedWorkDone()
-    sourceTexture.destroy()
-    cmap.colormapTexture.destroy()
-    if (cmap.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
-  }
-  if (!sharedModTexture) modTexture.destroy()
-  uniformBuffer.destroy()
-  return outputTexture
 }
 
 /**
@@ -780,6 +790,9 @@ export async function overlay2TextureChunked(
         ),
       )
     }
+  } catch (err) {
+    for (const tex of out) tex.destroy()
+    throw err
   } finally {
     source?.destroy()
     if (cmap) {

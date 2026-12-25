@@ -340,7 +340,7 @@ are exported from the package.
 | `volumeRemoved` / `meshRemoved` | `{volume, index}` / `{mesh, index}` | |
 | `volumeUpdated` / `meshUpdated` | `{index, …, changes}` | After `setVolume` / `setMesh` |
 | `volumeOrderChanged` | `{volumes}` | After reorder |
-| `documentLoaded` | `undefined` | |
+| `documentLoaded` | `{errors}` | After `loadDocument()` finishes; `errors` lists any scene items that failed to load |
 | `viewAttached` / `viewDestroyed` | attach detail / none | |
 | `canvasResize` | `{width, height}` | |
 | `azimuthElevationChange` | `{azimuth, elevation}` | |

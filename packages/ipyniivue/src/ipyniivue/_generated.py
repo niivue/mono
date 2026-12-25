@@ -639,8 +639,9 @@ and its volumes alive."""
     def add_mesh(self, mesh: Any) -> None:
         """Add a mesh.
 
-        A mesh load, document or destroy called after this, and
-        finished first, drops it.
+        Rejects if it cannot be read (even if superseded while
+        loading, matching `addVolume`); a mesh load, document or destroy called
+        after this, and finished first, drops a mesh that loads cleanly.
 
         Parameters
         ----------
@@ -1446,7 +1447,9 @@ and its volumes alive."""
         or volume load cancels only what is still to come (streamed volumes,
         drawing, slide plane). A cancelled document emits no `documentLoaded`.
         Volumes, meshes and signals added meanwhile join the document; a slide
-        plane set meanwhile wins over the document's.
+        plane set meanwhile wins over the document's. Items that fail to load are
+        skipped so the rest of the document still opens, and reported in
+        `documentLoaded`'s `detail.errors`.
         Restored slides are viewer-owned: clearing or replacing the plane, or
         destroying the viewer, disposes them. Reopen the document to reuse them.
 

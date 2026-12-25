@@ -971,6 +971,11 @@ export function applyDocumentToModel(
   model: NVModel,
   doc: NVDocumentData,
   fill?: SettingsFillPolicy,
+  onSignalError?: (
+    index: number,
+    signal: SerializedSignal,
+    error: unknown,
+  ) => void,
 ): void {
   applySettingsToModel(model, doc, fill)
 
@@ -993,11 +998,15 @@ export function applyDocumentToModel(
   // the new signal set). Reset the cursor AND the zoom/pan window so a window
   // from the previous scene isn't clamped onto the restored graph.
   model.signals = []
-  for (const sig of Array.isArray(doc.signals) ? doc.signals : []) {
+  for (const [index, sig] of (Array.isArray(doc.signals)
+    ? doc.signals
+    : []
+  ).entries()) {
     try {
       model.addSignal(reconstructSignal(sig))
     } catch (err) {
       log.warn('Failed to load signal:', err)
+      onSignalError?.(index, sig, err)
     }
   }
   model.signalCursorX = null
@@ -1009,12 +1018,13 @@ export function applyDocumentToModel(
 }
 
 /**
- * Load a volume from a document entry without adding it to a model; returns
- * undefined when the entry holds nothing loadable (warned).
+ * Load a volume from a document entry without adding it to a model; throws
+ * when the entry holds neither data nor a url or cannot be read.
  */
 export async function prepareVolume(
   v: NVDocumentVolume,
-): Promise<NVImage | undefined> {
+  signal?: AbortSignal,
+): Promise<NVImage> {
   try {
     if (v.data) {
       if (!isEmbeddedImageComplete(v.data.hdr.dims, v.data.img)) {
@@ -1049,10 +1059,12 @@ export async function prepareVolume(
       // embedded branch above.
       return await NVModel.prepareVolume(urlVolumeOptions(v))
     }
+    throw new Error('entry has neither data nor a url')
   } catch (err) {
-    log.warn(`Failed to load volume ${v.name ?? v.url}:`, err)
+    if (!signal?.aborted)
+      log.warn(`Failed to load volume ${v.name ?? v.url}:`, err)
+    throw err
   }
-  return undefined
 }
 
 /** Add a {@link prepareVolume} volume to the model with its saved id and links. */
@@ -1112,12 +1124,13 @@ function embeddedMeshLayers(
 }
 
 /**
- * Load a mesh from a document entry without adding it to a model; null when
- * it cannot load (warned).
+ * Load a mesh from a document entry without adding it to a model; throws when
+ * the entry holds neither data nor a url or cannot be read.
  */
 export async function prepareMesh(
   m: NVDocumentMesh,
-): Promise<NVMeshModel | null> {
+  signal?: AbortSignal,
+): Promise<NVMeshModel> {
   try {
     if (m.data) {
       // Reconstruct mesh from embedded data
@@ -1233,10 +1246,12 @@ export async function prepareMesh(
       }
       return mesh
     }
+    throw new Error('entry has neither data nor a url')
   } catch (err) {
-    log.warn(`Failed to load mesh ${m.name ?? m.url}:`, err)
+    if (!signal?.aborted)
+      log.warn(`Failed to load mesh ${m.name ?? m.url}:`, err)
+    throw err
   }
-  return null
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {

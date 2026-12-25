@@ -1204,8 +1204,8 @@ export default class NVModel {
     this._setupPivot3D()
   }
 
-  /** Adds a mesh, loading it first from a URL. Returns null when it cannot be
-   * read, or once loaded when `isCurrent` says it went stale. */
+  /** Adds a mesh, loading it first from a URL. Rejects if it cannot be read;
+   * returns null once loaded when `isCurrent` says it went stale. */
   async addMesh(
     mesh: MeshFromUrlOptions | NVMeshType,
     isCurrent = () => true,
@@ -1218,16 +1218,9 @@ export default class NVModel {
     }
 
     // Otherwise treat as MeshFromUrlOptions and load from URL
-    let added: NVMeshType | null = null
-    try {
-      added = await NVMesh.loadMesh(mesh as MeshFromUrlOptions)
-      if (!isCurrent()) return null
-      this.meshes.push(added)
-    } catch (e) {
-      const opts = mesh as MeshFromUrlOptions
-      const urlString = typeof opts.url === 'string' ? opts.url : opts.url.name
-      log.error(`Failed to load mesh: ${urlString}`, e)
-    }
+    const added = await NVMesh.loadMesh(mesh as MeshFromUrlOptions)
+    if (!isCurrent()) return null
+    this.meshes.push(added)
     this._setupPivot3D()
     return added
   }

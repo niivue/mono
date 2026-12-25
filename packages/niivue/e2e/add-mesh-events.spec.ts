@@ -1,9 +1,9 @@
 import { expect } from '@playwright/test'
 import { test } from './sharedPage'
 
-// addMesh emits meshLoaded for the mesh it added, and only when it added one.
-// The model logs a mesh it cannot read and adds nothing; a removal made while
-// a load is in flight must not hide the mesh that load adds.
+// addMesh emits meshLoaded for the mesh it added, rejects when a mesh cannot
+// be read, and adds nothing; a removal made while a load is in flight must not
+// hide the mesh that load adds.
 
 const MESH_A = '/meshes/scalp.mz3'
 const MESH_B = '/meshes/cortex_5124.mz3'
@@ -22,9 +22,18 @@ test('addMesh emits meshLoaded only for a mesh it added', async ({ page }) => {
     const loaded = []
     nv.addEventListener('meshLoaded', (e) => loaded.push(e.detail.mesh))
 
-    // A mesh that cannot be read adds nothing and says nothing.
-    await nv.addMesh({ url: '/meshes/does-not-exist.mz3' })
-    const afterFailure = { events: loaded.length, meshes: nv.meshes.length }
+    // A mesh that cannot be read rejects, adds nothing and emits nothing.
+    let rejected = false
+    try {
+      await nv.addMesh({ url: '/meshes/does-not-exist.mz3' })
+    } catch {
+      rejected = true
+    }
+    const afterFailure = {
+      rejected,
+      events: loaded.length,
+      meshes: nv.meshes.length,
+    }
 
     // A removal while a load is in flight leaves the count where it started.
     await nv.addMesh({ url: '${MESH_B}' })
@@ -44,7 +53,7 @@ test('addMesh emits meshLoaded only for a mesh it added', async ({ page }) => {
   })()`)
 
   expect(result).toEqual({
-    afterFailure: { events: 0, meshes: 0 },
+    afterFailure: { rejected: true, events: 0, meshes: 0 },
     raced: { events: 1, isAdded: true, meshes: 1, uploaded: true },
   })
 })

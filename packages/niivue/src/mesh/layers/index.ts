@@ -272,9 +272,9 @@ async function readLayerFile(
   throw new Error(`No layer reader available for extension "${ext}"`)
 }
 
-/** A URL's name without its query or fragment (a signed URL's token, say). */
+/** A URL's name without its query, fragment or credentials. */
 function displayName(url: string | File): string {
-  return typeof url === 'string' ? url.split(/[?#]/)[0] : url.name
+  return typeof url === 'string' ? NVLoader.bareUrl(url) : url.name
 }
 
 /**
@@ -489,7 +489,21 @@ export async function loadLayersFromOptions(
   const nVert = positions.length / 3
   const layers: NVMeshLayer[] = []
   for (const opts of layerOptions) {
-    const result = await loadLayerFromUrl(opts.url, nVert, positions)
+    const layerName =
+      opts.name ?? (Array.isArray(opts.url) ? 'labels' : displayName(opts.url))
+    let result: LayerReadResult
+    try {
+      result = await loadLayerFromUrl(opts.url, nVert, positions)
+    } catch (err) {
+      let reason = 'Unknown error'
+      if (err instanceof Error) reason = err.message
+      else {
+        try {
+          reason = String(err)
+        } catch {}
+      }
+      throw new Error(`layer "${layerName}": ${reason}`, { cause: err })
+    }
     const urlString = Array.isArray(opts.url)
       ? opts.url.map(NVLoader.getName)
       : NVLoader.getName(opts.url)
@@ -514,9 +528,7 @@ export async function loadLayersFromOptions(
         opts.isHiddenLabelCulled ?? result.isHiddenLabelCulled,
       url: urlString,
       // A linked document drops url but keeps name: no signed URL's token.
-      name:
-        opts.name ??
-        (Array.isArray(opts.url) ? 'labels' : displayName(opts.url)),
+      name: layerName,
     })
     // A label colormap replaces a file's label table. A continuous one does
     // not: documents name the default 'warm' for a layer read with its own

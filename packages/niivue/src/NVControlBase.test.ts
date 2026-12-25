@@ -39,14 +39,12 @@ describe('NVControlBase under bun test', () => {
     expect(NVWorker.isSupported()).toBe(false)
   })
 
-  test('loadMeshes emits meshLoaded only for meshes the model accepts', async () => {
-    // A loaded mesh without positions makes model.addMesh retry it as a URL
-    // load, which throws, so the model logs it and returns null.
+  test('loadMeshes rejects on unreadable meshes and emits meshLoaded only for meshes the model accepts', async () => {
     const load = spyOn(NVMesh, 'loadMesh').mockImplementation(async (opts) => {
-      if ('positions' in opts) throw new Error('unreadable')
+      if (opts.url === 'bad') throw new Error('unreadable')
       return {
         url: opts.url,
-        positions: opts.url === 'bad' ? null : new Float32Array(3),
+        positions: new Float32Array(3),
         extentsMin: [0, 0, 0],
         extentsMax: [1, 1, 1],
       } as unknown as NVMeshType
@@ -55,14 +53,35 @@ describe('NVControlBase under bun test', () => {
     const emitted: NVMeshType[] = []
     nv.addEventListener('meshLoaded', (e) => emitted.push(e.detail.mesh))
     try {
-      await nv.loadMeshes([{ url: 'a' }, { url: 'bad' }, { url: 'b' }])
+      // A read failure during Promise.all rejects before any mesh is added.
+      await expect(
+        nv.loadMeshes([{ url: 'a' }, { url: 'bad' }, { url: 'b' }]),
+      ).rejects.toThrow('unreadable')
+      expect(emitted).toEqual([])
+      expect(nv.meshes).toEqual([])
+
+      // When all meshes load, meshLoaded fires with the exact added objects;
+      // a null return from model.addMesh (superseded) emits nothing.
+      const addSpy = spyOn(nv.model, 'addMesh').mockImplementation(
+        async (m) => {
+          if ('url' in m && m.url === 'skip') return null
+          const mesh = m as NVMeshType
+          nv.model.meshes.push(mesh)
+          return mesh
+        },
+      )
+      try {
+        await nv.loadMeshes([{ url: 'a' }, { url: 'skip' }, { url: 'b' }])
+      } finally {
+        addSpy.mockRestore()
+      }
+      const [a, b] = nv.model.getMeshes()
+      expect(emitted.map((m) => m.url)).toEqual(['a', 'b'])
+      expect(emitted[0]).toBe(a)
+      expect(emitted[1]).toBe(b)
     } finally {
       load.mockRestore()
     }
-    const [a, b] = nv.model.getMeshes()
-    expect(emitted.map((m) => m.url)).toEqual(['a', 'b'])
-    expect(emitted[0]).toBe(a)
-    expect(emitted[1]).toBe(b)
   })
 })
 

@@ -20,6 +20,30 @@ import type { FrameReport } from '@/view/NVPerfMarks'
 export type FrameChangeDetail = { volume: NVImage; frame: number }
 export type VolumeLoadedDetail = { volume: NVImage }
 export type MeshLoadedDetail = { mesh: NVMesh }
+export type DocumentLoadErrorKind =
+  | 'volume'
+  | 'mesh'
+  | 'signal'
+  | 'drawing'
+  | 'slidePlane'
+/** An item a `loadDocument()` call could not restore. */
+export type DocumentLoadError = {
+  kind: DocumentLoadErrorKind
+  /** Zero-based index in the document's list, for volumes, meshes and signals. */
+  index?: number
+  /** Entry name from the document, when set. */
+  name?: string
+  /** Entry URL from the document, when set. */
+  url?: string
+  /** Human-readable reason the item failed to load. */
+  message: string
+  /** Underlying thrown error or failure value. */
+  error: unknown
+}
+export type DocumentLoadedDetail = {
+  /** Scene items the document could not restore (empty when all loaded). */
+  errors: DocumentLoadError[]
+}
 export type VolumeRemovedDetail = { volume: NVImage; index: number }
 export type MeshRemovedDetail = { mesh: NVMesh; index: number }
 export type SignalLoadedDetail = { signal: NVSignal }
@@ -212,7 +236,7 @@ export interface NVEventMap {
   signalRemoved: SignalRemovedDetail
   signalLocationChange: SignalLocationDetail
   graphRangeChange: GraphRangeChangeDetail
-  documentLoaded: undefined
+  documentLoaded: DocumentLoadedDetail
 
   // View lifecycle
   viewAttached: ViewAttachedDetail

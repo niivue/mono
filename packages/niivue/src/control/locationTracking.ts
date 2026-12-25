@@ -169,6 +169,7 @@ export function buildLocationMessage(
   const vox = ctx.model.scene2vox(frac)
   const msg: NiiVueLocation = {
     mm: [mm[0], mm[1], mm[2]],
+    unit,
     axCorSag,
     vox: [vox[0], vox[1], vox[2]],
     frac: [frac[0], frac[1], frac[2]],

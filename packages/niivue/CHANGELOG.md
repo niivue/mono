@@ -1,3 +1,14 @@
+## 1.0.0-rc.336 (2026-12-25)
+
+### Fixes
+
+- **niivue:** scale ECAT voxel values by the calibration factor ([#1057](https://github.com/niivue/mono/pull/1057))
+
+### Thank You
+
+- Claude Opus 5.6
+- Korbinian Eckstein @korbinian90
+
 ## 1.0.0-rc.335 (2026-12-24)
 
 ### Fixes

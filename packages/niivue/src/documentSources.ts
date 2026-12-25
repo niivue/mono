@@ -1,6 +1,7 @@
 import { log } from '@/logger'
 import type NiiVue from '@/NVControlBase'
 import type { NVDocumentVolume } from '@/NVDocument'
+import { bareName, bareUrl } from '@/NVLoader'
 import type {
   NVImage,
   VolumeFrameSource,
@@ -92,25 +93,6 @@ export function isCredentialParam(name: string): boolean {
   )
 }
 
-/** `url` without query, fragment, user info or a `;jsessionid=` path param. */
-export function bareUrl(url: string): string {
-  let bare: string
-  try {
-    const u = new URL(url)
-    u.username = ''
-    u.password = ''
-    u.search = ''
-    u.hash = ''
-    bare = u.href
-  } catch {
-    // Not absolute: still drop user info, protocol-relative (`//u:p@h`) too.
-    bare = url
-      .split(/[?#]/)[0]
-      .replace(/^((?:[a-z][a-z0-9+.-]*:)?\/\/)[^/@]*@/i, '$1')
-  }
-  return bare.replace(/;jsessionid=[^/]*/gi, '')
-}
-
 /** A descriptor safe to save: bare URL, primitive non-credential params. */
 export function savedDescriptor(
   d: VolumeSourceDescriptor,
@@ -191,8 +173,8 @@ async function open(
   plane: { slide: boolean; attribution?: NVSlideAttribution } = {
     slide: false,
   },
-): Promise<DocumentSource | null> {
-  if (!restore.resolve) return null
+): Promise<{ src: DocumentSource | null; hasError: boolean; error?: unknown }> {
+  if (!restore.resolve) return { src: null, hasError: false }
   const { signal } = restore
   try {
     const opening = Promise.resolve(
@@ -209,13 +191,15 @@ async function open(
     if (signal.aborted) {
       // Whatever it opens late is ours to release.
       void opening.then(dispose, () => {})
-      return null
+      return { src: null, hasError: false }
     }
-    return src ?? null
-  } catch (err) {
-    if (!signal.aborted)
-      log.warn(`loadDocument: source of "${name}" unavailable`, err)
-    return null
+    return { src: src ?? null, hasError: false }
+  } catch (error) {
+    if (!signal.aborted) {
+      log.warn(`loadDocument: source of "${name}" unavailable`, error)
+      return { src: null, hasError: true, error }
+    }
+    return { src: null, hasError: false }
   }
 }
 
@@ -273,8 +257,8 @@ export async function attachFrameSource(
   s: NVDocumentSource,
   restore: SourceRestore,
 ): Promise<void> {
-  const name = vol.name ?? 'volume'
-  const src = await open(restore, s.descriptor, false, name)
+  const name = bareName(vol)
+  const { src } = await open(restore, s.descriptor, false, name)
   if (!src) return
   if (!('load' in src)) {
     log.warn(`loadDocument: source of "${name}" is not a frame source`)
@@ -316,15 +300,27 @@ export async function attachFrameSource(
 export async function openStreamedSource(
   v: NVDocumentVolume & { source: NVDocumentSource },
   restore: SourceRestore,
+  onError?: (err: unknown) => void,
 ): Promise<ChunkedVolumeSource | null> {
-  const name = v.name ?? v.source.descriptor.url
-  const src = await open(restore, v.source.descriptor, true, name)
+  const name = bareName({ name: v.name, url: v.source.descriptor.url })
+  const { src, hasError, error } = await open(
+    restore,
+    v.source.descriptor,
+    true,
+    name,
+  )
   if (!src || !('fetchChunk' in src)) {
     dispose(src)
-    if (!restore.signal.aborted)
+    if (!restore.signal.aborted) {
       log.warn(
         `loadDocument: streamed volume "${name}" not restored: no source`,
       )
+      onError?.(
+        hasError
+          ? error
+          : new Error(`streamed volume "${name}" not restored: no source`),
+      )
+    }
     return null
   }
   restore.pending.set(src, src)
@@ -343,8 +339,9 @@ export async function restoreStreamedVolume(
   src: ChunkedVolumeSource,
   restore: SourceRestore,
   reservation: Pick<NVImage, 'chunkSource'>,
+  onError?: (err: unknown) => void,
 ): Promise<NVImage | null> {
-  const name = v.name ?? v.source.descriptor.url
+  const name = bareName({ name: v.name, url: v.source.descriptor.url })
   let chunked: NVChunkedVolume
   try {
     chunked = new NVChunkedVolume(nv, src, {
@@ -365,7 +362,10 @@ export async function restoreStreamedVolume(
   } catch (err) {
     // One volume that cannot open must not cost the document the rest.
     src.dispose?.()
-    log.warn(`loadDocument: streamed volume "${name}" not restored`, err)
+    if (!restore.signal.aborted) {
+      log.warn(`loadDocument: streamed volume "${name}" not restored`, err)
+      onError?.(err)
+    }
     return null
   }
   // By source: a newer load may reuse the id.
@@ -395,22 +395,36 @@ export async function openSlideSource(
   restore: SourceRestore,
   descriptor: VolumeSourceDescriptor,
   attribution?: NVSlideAttribution,
+  onError?: (err: unknown) => void,
 ): Promise<SlideTileSource | null> {
   // Untrusted document data, handed to host code.
   if (
     typeof descriptor.kind !== 'string' ||
     typeof descriptor.url !== 'string'
   ) {
-    log.warn('loadDocument: slide plane has a malformed source; ignored')
+    const message = 'slide plane has a malformed source; ignored'
+    log.warn(`loadDocument: ${message}`)
+    onError?.(new Error(message))
     return null
   }
-  const src = await open(restore, descriptor, false, descriptor.url, {
-    slide: true,
-    attribution,
-  })
+  const cleanUrl = bareUrl(descriptor.url)
+  const { src, hasError, error } = await open(
+    restore,
+    descriptor,
+    false,
+    cleanUrl,
+    {
+      slide: true,
+      attribution,
+    },
+  )
   if (src && 'fetchTileBytes' in src) return src
   dispose(src)
-  if (!restore.signal.aborted)
-    log.warn(`loadDocument: slide source ${descriptor.url} unavailable`)
+  if (!restore.signal.aborted) {
+    log.warn(`loadDocument: slide source ${cleanUrl} unavailable`)
+    onError?.(
+      hasError ? error : new Error(`slide source ${cleanUrl} unavailable`),
+    )
+  }
   return null
 }

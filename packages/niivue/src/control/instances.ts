@@ -18,7 +18,7 @@ export async function applyInstances(
   const wasOn = Boolean(ctrl.opts.instances)
   ctrl.opts.instances = instances ?? undefined
   if (!ctrl.view) return
-  if (wasOn !== Boolean(ctrl.opts.instances)) await ctrl.updateGLVolume()
+  if (wasOn !== Boolean(ctrl.opts.instances)) await ctrl._updateGLChanged()
   ctrl.updateTilesFromInstances()
   ctrl.drawScene()
 }

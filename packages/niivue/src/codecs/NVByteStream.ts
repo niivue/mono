@@ -6,6 +6,7 @@
  * An uncompressed Blob is read by `slice`, so it can exceed 2 GiB.
  */
 
+import { bareUrl } from '@/NVLoader'
 import { concatBytes } from './NVGz'
 
 const isGzip = (b: Uint8Array): boolean => b[0] === 0x1f && b[1] === 0x8b
@@ -55,7 +56,7 @@ export class ByteStream {
     if (!response.ok || !response.body) {
       await response.body?.cancel()
       throw new Error(
-        `fetchVolume failed to load ${src}: ${response.status} ${response.statusText}`,
+        `fetchVolume failed to load ${bareUrl(src)}: ${response.status} ${response.statusText}`,
       )
     }
     const length = response.headers.get('content-length')

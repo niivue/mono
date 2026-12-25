@@ -639,8 +639,10 @@ and its volumes alive."""
     def add_mesh(self, mesh: Any) -> None:
         """Add a mesh.
 
-        A mesh load, document or destroy called after this, and
-        finished first, drops it.
+        Rejects if it cannot be read (even if superseded while
+        loading, matching `addVolume`); a mesh load, document or destroy called
+        after this, and finished first, drops a mesh that loads cleanly. A mesh too
+        large for the GPU is removed again, and rejects.
 
         Parameters
         ----------
@@ -1446,7 +1448,9 @@ and its volumes alive."""
         or volume load cancels only what is still to come (streamed volumes,
         drawing, slide plane). A cancelled document emits no `documentLoaded`.
         Volumes, meshes and signals added meanwhile join the document; a slide
-        plane set meanwhile wins over the document's.
+        plane set meanwhile wins over the document's. Items that fail to load are
+        skipped so the rest of the document still opens, and reported in
+        `documentLoaded`'s `detail.errors`.
         Restored slides are viewer-owned: clearing or replacing the plane, or
         destroying the viewer, disposes them. Reopen the document to reuse them.
 
@@ -1514,7 +1518,8 @@ and its volumes alive."""
         """Replace the meshes.
 
         A newer mesh load wins even if this one finishes
-        later; volume and signal loads are independent.
+        later; volume and signal loads are independent. A mesh too large for the
+        GPU is removed again, and rejects; the others stay.
 
         Parameters
         ----------
@@ -2244,7 +2249,8 @@ and its volumes alive."""
         when an option changes its vertex data (e.g. `color`); `opacity`,
         `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
         just redraw. Meshes must not share their data
-        arrays (see {@link updateGLVolume}).
+        arrays (see {@link updateGLVolume}). Rejects when the edit makes the mesh
+        too large for the GPU; it stays loaded but is not drawn.
 
         Parameters
         ----------
@@ -2644,7 +2650,7 @@ and its volumes alive."""
         path). Distinct meshes must not share their `positions`, `indices` or
         `colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through
         setMesh writes the shared array but re-uploads only that mesh, leaving the
-        other stale on screen.
+        other stale on screen. Rejects when a mesh does not fit on the GPU.
         """
         self.send({"cmd": "updateGLVolume", "args": []})
 

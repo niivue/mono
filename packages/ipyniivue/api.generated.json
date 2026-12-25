@@ -2092,7 +2092,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Add a mesh. A mesh load, document or destroy called after this, and\nfinished first, drops it.",
+      "doc": "Add a mesh. Rejects if it cannot be read (even if superseded while\nloading, matching `addVolume`); a mesh load, document or destroy called\nafter this, and finished first, drops a mesh that loads cleanly. A mesh too\nlarge for the GPU is removed again, and rejects.",
       "returnsDoc": null
     },
     {
@@ -3124,7 +3124,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\n\nEmbedded and linked volumes and meshes load before the document replaces\nthe scene. A replacing load (document, volume, mesh or image) started\nbefore then cancels it and leaves the scene as it was; afterwards a document\nor volume load cancels only what is still to come (streamed volumes,\ndrawing, slide plane). A cancelled document emits no `documentLoaded`.\nVolumes, meshes and signals added meanwhile join the document; a slide\nplane set meanwhile wins over the document's.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
+      "doc": "`options.resolveUrl` sees every URL the document would load before it is\nfetched: each linked volume and mesh (saved by URL with no embedded data,\nsee `SerializeOptions.linkData`) and the thumbnail. It returns the URL to\nfetch instead, or `null` to skip that item. A caller can resolve links\nagainst where the document lives rather than the page, or refuse some.\nSkipping the document's first volume also skips its drawing, which belongs\nto that volume's grid.\n\n`options.resolveSource` reopens a lazy or streamed volume's saved source\ndescriptor, or the slide plane's (`slide: true`), with the host's\ncredentials (see {@link DocumentSourceResolver}). Without it, or when it\nyields no source, a lazy volume shows its embedded frame as a static volume\nand a streamed volume is skipped with a warning. A slide with a saved\nsource and no hosted manifest is skipped when the resolver yields no\nsource, and rebuilt from its embedded manifest when there is no resolver.\n\nEmbedded and linked volumes and meshes load before the document replaces\nthe scene. A replacing load (document, volume, mesh or image) started\nbefore then cancels it and leaves the scene as it was; afterwards a document\nor volume load cancels only what is still to come (streamed volumes,\ndrawing, slide plane). A cancelled document emits no `documentLoaded`.\nVolumes, meshes and signals added meanwhile join the document; a slide\nplane set meanwhile wins over the document's. Items that fail to load are\nskipped so the rest of the document still opens, and reported in\n`documentLoaded`'s `detail.errors`.\nRestored slides are viewer-owned: clearing or replacing the plane, or\ndestroying the viewer, disposes them. Reopen the document to reuse them.",
       "returnsDoc": null
     },
     {
@@ -3233,7 +3233,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent.",
+      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent. A mesh too large for the\nGPU is removed again, and rejects; the others stay.",
       "returnsDoc": null
     },
     {
@@ -4430,7 +4430,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "Update display properties of a loaded mesh.\nAccepts any subset of mesh display options (opacity, shaderType, color, etc.)\nand triggers a single GPU update. Only this mesh is re-uploaded, and only\nwhen an option changes its vertex data (e.g. `color`); `opacity`,\n`visible`, `name` and the material (`ambient`, `specular`, `shininess`)\njust redraw. Meshes must not share their data\narrays (see {@link updateGLVolume}).",
+      "doc": "Update display properties of a loaded mesh.\nAccepts any subset of mesh display options (opacity, shaderType, color, etc.)\nand triggers a single GPU update. Only this mesh is re-uploaded, and only\nwhen an option changes its vertex data (e.g. `color`); `opacity`,\n`visible`, `name` and the material (`ambient`, `specular`, `shininess`)\njust redraw. Meshes must not share their data\narrays (see {@link updateGLVolume}). Rejects when the edit makes the mesh\ntoo large for the GPU; it stays loaded but is not drawn.",
       "returnsDoc": null
     },
     {
@@ -5010,7 +5010,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "Promise<void>",
-      "doc": "Rebuild every GPU resource from the model, re-uploading every mesh. The\nsetters (setVolume, setMesh, addMesh, ...) already rebuild only what they\nchanged; call this after editing loaded data in place yourself (e.g. a\nmesh's `colors`): a setter does not notice such an edit. Cached volume\ntextures are reused unless something they were built from changed; after\nediting a volume's `img` in place, set its `isDirty` first so its voxels\nare re-uploaded (see {@link updateVolumeData} for the faster, scoped\npath). Distinct meshes must not share their `positions`, `indices` or\n`colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through\nsetMesh writes the shared array but re-uploads only that mesh, leaving the\nother stale on screen.",
+      "doc": "Rebuild every GPU resource from the model, re-uploading every mesh. The\nsetters (setVolume, setMesh, addMesh, ...) already rebuild only what they\nchanged; call this after editing loaded data in place yourself (e.g. a\nmesh's `colors`): a setter does not notice such an edit. Cached volume\ntextures are reused unless something they were built from changed; after\nediting a volume's `img` in place, set its `isDirty` first so its voxels\nare re-uploaded (see {@link updateVolumeData} for the faster, scoped\npath). Distinct meshes must not share their `positions`, `indices` or\n`colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through\nsetMesh writes the shared array but re-uploads only that mesh, leaving the\nother stale on screen. Rejects when a mesh does not fit on the GPU.",
       "returnsDoc": null
     },
     {
@@ -5208,7 +5208,7 @@
     {
       "jsName": "documentLoaded",
       "pyName": "document_loaded",
-      "detailType": "undefined",
+      "detailType": "DocumentLoadedDetail",
       "doc": null
     },
     {

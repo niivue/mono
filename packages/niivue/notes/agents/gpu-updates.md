@@ -15,7 +15,7 @@ in step.
   through `planMeshSync`: new meshes are uploaded, removed ones freed, and a
   kept mesh is re-uploaded only when its `uploadStamp` (the `positions`,
   `indices` and `colors` arrays plus `mesh._dataVersion` and
-  `mesh._positionsVersion`, recorded at upload) no longer matches; `'none'` skips meshes. Kept meshes still pick up
+  `mesh._positionsVersion`, recorded at upload) no longer matches; a mesh the GPU refused (`meshUploadErrors`) is retried only once its stamp changes, or by `'all'`; `'none'` skips meshes. Kept meshes still pick up
   `shaderType` / `sliceShaderType`, which are draw-time state. Packing a mesh
   (normals + interleave, `packMeshVertices`) is the expensive part: ~0.2 s per
   4M vertices, which every setter used to pay for every mesh.

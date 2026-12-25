@@ -48,6 +48,11 @@ nv.addEventListener('locationChange', (evt) => {
 })
 
 nv.addEventListener('documentLoaded', (evt) => {
+  // evt is CustomEvent<DocumentLoadedDetail> — check evt.detail.errors for failed items
+  if (evt.detail.errors.length > 0) console.warn(evt.detail.errors)
+})
+
+nv.addEventListener('viewDestroyed', (evt) => {
   // evt is Event (no detail) — events with undefined payload use plain Event
 })
 ```
@@ -144,7 +149,7 @@ Fired after a volume is successfully added (via `addVolume()` or `loadVolumes()`
 | `volume` | `NVImage` | The newly loaded volume |
 
 #### `meshLoaded`
-Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; a mesh the model cannot read is logged and fires nothing. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
+Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; an unreadable mesh rejects (even if superseded while loading, matching `addVolume`) instead of firing, and an `addMesh()` whose mesh loads cleanly after a newer load superseded it resolves without firing. A mesh too large for the GPU fires this, then `meshRemoved`, and the load rejects. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -159,7 +164,7 @@ Fired after a volume is removed — by `removeVolume(index)`, or once per volume
 | `index` | `number` | Index in the volumes array |
 
 #### `meshRemoved`
-Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in reverse order by `removeAllMeshes()`. The mesh is no longer in `nv.meshes`; `detail` carries it and its former index.
+Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in reverse order by `removeAllMeshes()`, or when a mesh just loaded is too large for the GPU. The mesh is no longer in `nv.meshes`; `detail` carries it and its former index.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -167,11 +172,15 @@ Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in re
 | `index` | `number` | Index in the meshes array |
 
 #### `documentLoaded`
-Fired after `loadDocument()` completes. A load cancelled by a newer load resolves without firing it; if cancelled before the document replaces the scene, the old scene stays. No detail payload — the loaded state is reflected in the model. By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
+Fired after `loadDocument()` completes. A load cancelled by a newer load resolves without firing it; if cancelled before the document replaces the scene, the old scene stays. Scene items that fail to load are skipped so the rest of the document still opens, and listed in `detail.errors` in document order by kind (`volume`, `mesh`, `signal`, `drawing`, `slidePlane`) then index (empty when every item loaded). Entries intentionally skipped by `resolveUrl` returning `null`, decorative thumbnails, invalid settings that fall back to defaults, lazy volumes that fall back to their embedded frame, and slide channel/blend fallbacks are not reported in `errors` (they remain warning-only). By then any half-drawn annotation, the annotation selection, and the `annotationUndo()` history from the previous scene have been cleared.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `errors` | `DocumentLoadError[]` | Scene items (`volume`, `mesh`, `signal`, `drawing`, `slidePlane`) that could not be restored, each with `{ kind, index?, name?, url?, message, error }`; URLs and messages strip credentials and query strings |
 
 ```js
-nv.addEventListener('documentLoaded', () => {
-  console.log(`Loaded ${nv.volumes.length} volumes`)
+nv.addEventListener('documentLoaded', (e) => {
+  console.log(`Loaded ${nv.volumes.length} volumes, ${e.detail.errors.length} errors`)
 })
 ```
 
@@ -468,7 +477,7 @@ Key differences:
 - Event data is in `e.detail` (standard `CustomEvent` pattern)
 - Listeners can be added/removed at any time, not just at construction
 - Multiple listeners per event are supported
-- Events with no payload (e.g. `documentLoaded`, `viewDestroyed`) use plain `Event` instead of `CustomEvent`
+- Events with no payload (e.g. `viewDestroyed`, `slicePointerLeave`) use plain `Event` instead of `CustomEvent`
 
 ## Exported Types
 
@@ -499,6 +508,9 @@ import type {
   AnnotationRemovedDetail,
   AnnotationChangedDetail,
   ColormapAddedDetail,
+  DocumentLoadedDetail,
+  DocumentLoadError,
+  DocumentLoadErrorKind,
   ChunkStreamDetail,
   ByteLruStats,
 } from '@niivue/niivue'

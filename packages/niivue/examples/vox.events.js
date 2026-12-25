@@ -71,6 +71,8 @@ function formatDetail(name, detail) {
     case 'meshLoaded':
     case 'meshRemoved':
       return detail.mesh?.name || ''
+    case 'documentLoaded':
+      return detail.errors?.length ? `${detail.errors.length} error(s)` : ''
     case 'viewAttached':
       return detail.backend
     case 'canvasResize':

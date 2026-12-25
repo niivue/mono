@@ -71,24 +71,19 @@ export function captureWarnings(): {
   messages: string[]
   restore: () => void
 } {
-  return captureConsole('warn')
-}
-
-/** As `captureWarnings`, for `console.error` (NiiVue's `log.error`). */
-export function captureErrors(): {
-  messages: string[]
-  restore: () => void
-} {
-  return captureConsole('error')
-}
-
-function captureConsole(method: 'warn' | 'error'): {
-  messages: string[]
-  restore: () => void
-} {
   const messages: string[] = []
-  const spy = spyOn(console, method).mockImplementation((...args) => {
-    messages.push(args.map(String).join(' '))
+  const spy = spyOn(console, 'warn').mockImplementation((...args) => {
+    messages.push(
+      args
+        .map((a) => {
+          try {
+            return String(a)
+          } catch {
+            return '[object]'
+          }
+        })
+        .join(' '),
+    )
   })
   return { messages, restore: () => spy.mockRestore() }
 }

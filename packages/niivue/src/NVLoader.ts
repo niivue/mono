@@ -6,6 +6,34 @@ export function getName(
   return ''
 }
 
+/** `url` without query, fragment, user info or a `;jsessionid=` path param. */
+export function bareUrl(url: string): string {
+  let bare: string
+  try {
+    const u = new URL(url)
+    u.username = ''
+    u.password = ''
+    u.search = ''
+    u.hash = ''
+    bare = u.href
+  } catch {
+    // Not absolute: still drop user info, protocol-relative (`//u:p@h`) too.
+    bare = url
+      .split(/[?#]/)[0]
+      .replace(/^((?:[a-z][a-z0-9+.-]*:)?\/\/)[^/@]*@/i, '$1')
+  }
+  return bare.replace(/;jsessionid=[^/]*/gi, '')
+}
+
+/** An item's name for a message. One loaded without a name has its URL, which
+ * may be signed and relative, and outlives a rewritten link. */
+export function bareName(item: { name?: string; url?: string }): string {
+  const name = item.name ?? item.url ?? ''
+  return /^([a-z][a-z0-9+.-]*:)?\/\/|\?\S*=|;jsessionid=/i.test(name)
+    ? bareUrl(name)
+    : name
+}
+
 /**
  * Opt an HTMLImageElement into CORS-clean loading. Call BEFORE setting
  * `img.src`. Required for any image that will later be uploaded to a GPU
@@ -178,7 +206,7 @@ export async function fetchFile(input: string | File): Promise<ArrayBuffer> {
     const resp = await fetch(input)
     if (!resp.ok) {
       throw new Error(
-        `fetchVolume failed to load ${input}: ${resp.status} ${resp.statusText}`,
+        `fetchVolume failed to load ${bareUrl(input)}: ${resp.status} ${resp.statusText}`,
       )
     }
     buf = await resp.arrayBuffer()

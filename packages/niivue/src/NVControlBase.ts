@@ -57,7 +57,6 @@ import { defaultMatcap, matcapFromName } from '@/documentMatcap'
 import type { SettingsFillPolicy, SettingsSavePolicy } from '@/documentSettings'
 import {
   attachFrameSource,
-  bareUrl,
   checkedSource,
   type DocumentSourceResolver,
   dispose as disposeSource,
@@ -130,6 +129,8 @@ import * as NVDocument from '@/NVDocument'
 import type {
   ChunkStreamCounts,
   ChunkStreamDetail,
+  DocumentLoadError,
+  DocumentLoadErrorKind,
   DrawingChangedDetail,
   GraphRangeChangeDetail,
   NVEventListener,
@@ -371,6 +372,7 @@ type ViewBackend = {
   readonly fontRenderer: { readonly metrics: UIKitFontMetrics | null }
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
+  readonly meshUploadErrors: WeakMap<NVMeshType, { error: RangeError }>
   updateAffineOverlays?: () => Promise<boolean>
   /** False: a stack blend the layout needs is being built or queued. */
   ensureStackBlends?: () => boolean
@@ -563,11 +565,74 @@ type Deferred<T> = { items: T[]; seq: number } | null
 
 /** A document volume loaded but not yet in the scene; null when skipped. */
 type PreparedDocumentVolume = {
+  index: number
   entry: NVDocument.NVDocumentVolume
   image?: NVImage
   /** Its source, when streamed: it then has no `image`. */
   stream?: ChunkedVolumeSource
 } | null
+
+const DOCUMENT_ERROR_ORDER: Record<DocumentLoadErrorKind, number> = {
+  volume: 0,
+  mesh: 1,
+  signal: 2,
+  drawing: 3,
+  slidePlane: 4,
+}
+
+function compareDocumentLoadErrors(
+  a: DocumentLoadError,
+  b: DocumentLoadError,
+): number {
+  const byKind = DOCUMENT_ERROR_ORDER[a.kind] - DOCUMENT_ERROR_ORDER[b.kind]
+  if (byKind !== 0) return byKind
+  return (a.index ?? 0) - (b.index ?? 0)
+}
+
+function safeErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  try {
+    return String(error)
+  } catch {
+    return 'Unknown error'
+  }
+}
+
+/** A document entry, as its load error names it. */
+type DocumentEntryMeta = {
+  index?: number
+  name?: unknown
+  url?: unknown
+  resolvedUrl?: unknown
+}
+
+function documentLoadError(
+  kind: DocumentLoadErrorKind,
+  error: unknown,
+  meta: DocumentEntryMeta = {},
+): DocumentLoadError {
+  let message = safeErrorMessage(error)
+  if (typeof meta.resolvedUrl === 'string') {
+    const clean = NVLoader.bareUrl(meta.resolvedUrl)
+    if (clean !== meta.resolvedUrl) {
+      message = message.replaceAll(meta.resolvedUrl, clean)
+    }
+  }
+  const rawUrl = typeof meta.url === 'string' ? meta.url : undefined
+  const url = rawUrl === undefined ? undefined : NVLoader.bareUrl(rawUrl)
+  const name =
+    typeof meta.name === 'string'
+      ? NVLoader.bareName({ name: meta.name })
+      : undefined
+  return {
+    kind,
+    ...(meta.index !== undefined ? { index: meta.index } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(url !== undefined ? { url } : {}),
+    message,
+    error,
+  }
+}
 
 export default class NiiVue extends EventTarget {
   activeClipPlaneIndex: number
@@ -3708,11 +3773,12 @@ export default class NiiVue extends EventTarget {
    * path). Distinct meshes must not share their `positions`, `indices` or
    * `colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through
    * setMesh writes the shared array but re-uploads only that mesh, leaving the
-   * other stale on screen.
+   * other stale on screen. Rejects when a mesh does not fit on the GPU.
    */
   async updateGLVolume() {
     for (const mesh of this.model.getMeshes()) clearMeshClusters(mesh)
     await this._updateGL('all')
+    this._checkMeshUploads(this.model.meshes)
   }
 
   /**
@@ -3760,10 +3826,36 @@ export default class NiiVue extends EventTarget {
   /**
    * Rebuild GPU resources after a mesh setter: upload new or edited meshes,
    * free removed ones and rebuild the colorbars (mesh layers and connectomes
-   * add colorbars). Volume textures are left alone.
+   * add colorbars). Volume textures are left alone. Rejects when `edited`
+   * does not fit on the GPU.
    */
-  private async _updateGLMeshes(): Promise<void> {
+  private async _updateGLMeshes(edited?: NVMeshType): Promise<void> {
     await this._updateGL('changed', [], true)
+    if (edited) this._checkMeshUploads([edited])
+  }
+
+  /** Throw why the first of `meshes` that has no GPU buffers was refused. */
+  private _checkMeshUploads(meshes: readonly NVMeshType[]): void {
+    for (const m of meshes) {
+      const failed = this.view?.meshUploadErrors.get(m)
+      if (failed) throw failed.error
+    }
+  }
+
+  /** Remove those of `meshes` the GPU could not take, and say why. */
+  private async _removeFailedMeshes(
+    meshes: readonly NVMeshType[],
+  ): Promise<{ mesh: NVMeshType; error: Error }[]> {
+    const errors = this.view?.meshUploadErrors
+    const failed: { mesh: NVMeshType; error: Error }[] = []
+    for (const mesh of meshes) {
+      const error = errors?.get(mesh)?.error
+      const index = this.model.meshes.indexOf(mesh)
+      if (!error || index < 0) continue
+      await this.removeMesh(index)
+      failed.push({ mesh, error })
+    }
+    return failed
   }
 
   /**
@@ -4450,24 +4542,30 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
-  /** Add a mesh. A mesh load, document or destroy called after this, and
-   * finished first, drops it. */
+  /** Add a mesh. Rejects if it cannot be read (even if superseded while
+   * loading, matching `addVolume`); a mesh load, document or destroy called
+   * after this, and finished first, drops a mesh that loads cleanly. A mesh too
+   * large for the GPU is removed again, and rejects. */
   async addMesh(mesh: MeshFromUrlOptions | NVMeshType): Promise<this> {
     const seq = this._loadSeq.meshes
     const added = await this.model.addMesh(
       mesh,
       () => seq === this._loadSeq.meshes,
     )
-    // The model logs a mesh it cannot read and adds nothing. Counting meshes
-    // instead would misread a removal or another add made during the load.
+    // Null means a newer mesh load, document or destroy superseded this add.
     if (!added) return this
+    // A mesh object refused before may fit now.
+    this.view?.meshUploadErrors.delete(added)
     this.emit('meshLoaded', { mesh: added })
     await this._updateGLMeshes()
+    const [failed] = await this._removeFailedMeshes([added])
+    if (failed) throw failed.error
     return this
   }
 
   /** Replace the meshes. A newer mesh load wins even if this one finishes
-   * later; volume and signal loads are independent. */
+   * later; volume and signal loads are independent. A mesh too large for the
+   * GPU is removed again, and rejects; the others stay. */
   async loadMeshes(
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
@@ -4496,6 +4594,8 @@ export default class NiiVue extends EventTarget {
       if (added) this.emit('meshLoaded', { mesh: added })
     }
     await this._updateGLMeshes()
+    const [failed] = await this._removeFailedMeshes(loaded)
+    if (failed) throw failed.error
     return this
   }
 
@@ -5517,7 +5617,7 @@ export default class NiiVue extends EventTarget {
       )
     }
     volume.chunkBrickOpacity = undefined
-    await this.updateGLVolume()
+    await this._updateGLChanged()
     await this.whenChunkStreamSettles()
   }
 
@@ -5857,14 +5957,14 @@ export default class NiiVue extends EventTarget {
     // Layer state is structural (not a MeshUpdate option diff); the mesh
     // reference lets listeners re-read mesh.layers.
     this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(m)
   }
 
   private async _commitMeshGeometry(m: NVMeshType): Promise<void> {
     // new geometry changes the mesh bounds, so refit the scene to them
     this.model._setupPivot3D()
     markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(m)
   }
 
   /**
@@ -5874,7 +5974,8 @@ export default class NiiVue extends EventTarget {
    * when an option changes its vertex data (e.g. `color`); `opacity`,
    * `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
    * just redraw. Meshes must not share their data
-   * arrays (see {@link updateGLVolume}).
+   * arrays (see {@link updateGLVolume}). Rejects when the edit makes the mesh
+   * too large for the GPU; it stays loaded but is not drawn.
    *
    * @example
    * await nv1.setMesh(0, { shaderType: 'toon', opacity: 0.5 })
@@ -5939,7 +6040,7 @@ export default class NiiVue extends EventTarget {
       this.drawScene()
       return
     }
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(meshes[meshIndex])
   }
 
   /**
@@ -9523,7 +9624,7 @@ export default class NiiVue extends EventTarget {
       // A source's URL is saved bare, as its descriptor is: it may be signed.
       manifestUrl:
         (slide.sourceDescriptor
-          ? bareUrl(slide.manifestUrl)
+          ? NVLoader.bareUrl(slide.manifestUrl)
           : slide.manifestUrl) || undefined,
       source: slide.sourceDescriptor
         ? savedDescriptor(slide.sourceDescriptor)
@@ -9553,16 +9654,23 @@ export default class NiiVue extends EventTarget {
     sp: NVDocument.NVDocumentSlidePlane,
     restore: SourceRestore,
     slideGen: number,
+    onError?: (err: unknown) => void,
   ): Promise<void> {
     const { signal } = restore
     let slide: NVSlide | undefined
     // Without a resolver (nv-mcp, older hosts) the embedded manifest is used as
     // before saved sources: it restores slides opened from a hosted manifest.
     if (sp.source && restore.resolve) {
+      let sourceError: unknown
+      let hasSourceError = false
       const src = await openSlideSource(
         restore,
         sp.source,
         sp.manifest?.attribution,
+        (err) => {
+          sourceError = err
+          hasSourceError = true
+        },
       )
       if (signal.aborted || this._slidePlaneGen !== slideGen)
         return src?.dispose?.()
@@ -9575,7 +9683,10 @@ export default class NiiVue extends EventTarget {
         }
       }
       // The embedded manifest of a TIFF, Zarr or DICOM source has no ranges.
-      else if (!sp.manifestUrl) return
+      else if (!sp.manifestUrl) {
+        if (hasSourceError) onError?.(sourceError)
+        return
+      }
     }
     slide ??= sp.manifestUrl
       ? await NVSlide.fromManifestUrl(sp.manifestUrl, {}, signal)
@@ -9601,10 +9712,12 @@ export default class NiiVue extends EventTarget {
     const sameSize =
       slide.manifest.width === saved.width &&
       slide.manifest.height === saved.height
-    if (!sameSize)
-      log.warn(
-        `loadDocument: slide is ${slide.manifest.width}x${slide.manifest.height}, saved ${saved.width}x${saved.height}; annotations not restored`,
-      )
+    if (!sameSize) {
+      const message = `slide is ${slide.manifest.width}x${slide.manifest.height}, saved ${saved.width}x${saved.height}; annotations not restored`
+      log.warn(`loadDocument: ${message}`)
+      if (sp.drawingRLE || sp.vectorShapes?.length)
+        onError?.(new Error(message))
+    }
     // Untrusted settings: any throw before attaching disposes the slide.
     try {
       // Before setSlidePlane primes tiles, so hidden channels are not fetched.
@@ -9643,29 +9756,30 @@ export default class NiiVue extends EventTarget {
       return
     }
     if (!sameSize) return
-    if (
-      sp.drawingRLE &&
-      sp.drawingWidth &&
-      sp.drawingHeight &&
-      !isSlideDrawingSizeValid(sp.drawingWidth, sp.drawingHeight)
-    ) {
-      log.warn(
-        `loadDocument: slide drawing size ${sp.drawingWidth}x${sp.drawingHeight} is not valid; drawing not loaded`,
-      )
-    } else if (sp.drawingRLE && sp.drawingWidth && sp.drawingHeight) {
-      const drawing = new SlideDrawing(sp.drawingWidth, sp.drawingHeight)
-      const decoded = decodeRLE(
-        sp.drawingRLE,
-        sp.drawingWidth * sp.drawingHeight,
-      )
-      if (decoded.length === drawing.img.length) {
-        drawing.img.set(decoded)
+    if (sp.drawingRLE) {
+      if (
+        !sp.drawingWidth ||
+        !sp.drawingHeight ||
+        !isSlideDrawingSizeValid(sp.drawingWidth, sp.drawingHeight)
+      ) {
+        const message = `slide drawing size ${sp.drawingWidth}x${sp.drawingHeight} is not valid; drawing not loaded`
+        log.warn(`loadDocument: ${message}`)
+        onError?.(new Error(message))
       } else {
-        log.warn(
-          `loadDocument: slide drawing length ${decoded.length} != ${drawing.img.length}`,
+        const drawing = new SlideDrawing(sp.drawingWidth, sp.drawingHeight)
+        const decoded = decodeRLE(
+          sp.drawingRLE,
+          sp.drawingWidth * sp.drawingHeight,
         )
+        if (decoded.length === drawing.img.length) {
+          drawing.img.set(decoded)
+          this._attachSlideDrawing(drawing)
+        } else {
+          const message = `slide drawing length ${decoded.length} != ${drawing.img.length}`
+          log.warn(`loadDocument: ${message}`)
+          onError?.(new Error(message))
+        }
       }
-      this._attachSlideDrawing(drawing)
     }
     // Restore vector annotations (setSlidePlane created a fresh, empty layer).
     if (sp.vectorShapes && sp.vectorShapes.length > 0 && this._slideVector) {
@@ -9771,7 +9885,9 @@ export default class NiiVue extends EventTarget {
    * or volume load cancels only what is still to come (streamed volumes,
    * drawing, slide plane). A cancelled document emits no `documentLoaded`.
    * Volumes, meshes and signals added meanwhile join the document; a slide
-   * plane set meanwhile wins over the document's.
+   * plane set meanwhile wins over the document's. Items that fail to load are
+   * skipped so the rest of the document still opens, and reported in
+   * `documentLoaded`'s `detail.errors`.
    * Restored slides are viewer-owned: clearing or replacing the plane, or
    * destroying the viewer, disposes them. Reopen the document to reuse them.
    */
@@ -9832,9 +9948,13 @@ export default class NiiVue extends EventTarget {
       )
         throw new Error(`loadDocument: ${key} is not a list of objects`)
     }
-    for (const v of doc.volumes ?? [])
-      if (v.source !== undefined)
-        v.source = checkedSource(v.source, v.name ?? '')
+    const malformedSources = new Set<number>()
+    for (const [index, v] of (doc.volumes ?? []).entries()) {
+      if (v.source !== undefined) {
+        v.source = checkedSource(v.source, NVLoader.bareName(v))
+        if (v.source === undefined) malformedSources.add(index)
+      }
+    }
     // Checked before anything loads: a malformed colormap rejects the document.
     // Its items load under private names; the commit registers the real ones.
     const names = NVCmaps.aliasColormaps(doc.colormaps ?? {})
@@ -9851,40 +9971,91 @@ export default class NiiVue extends EventTarget {
     // this one before the commit below leaves the current scene untouched.
     // Volumes load in order: a resolver's frame groups follow it.
     const volumes: PreparedDocumentVolume[] = []
+    const errors: DocumentLoadError[] = []
+    let backgroundSkipped = false
     let meshes: NVMeshType[]
+    const meshEntries = new Map<NVMeshType, DocumentEntryMeta>()
     try {
-      for (const v of doc.volumes ?? []) {
+      for (const [index, v] of (doc.volumes ?? []).entries()) {
         const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
         const saved = entry?.source
-        if (!entry) volumes.push(null)
+        if (!entry) {
+          if (index === 0) backgroundSkipped = true
+          volumes.push(null)
+        }
         // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
         else if (saved && !entry.data && !entry.url) {
           const stream = await openStreamedSource(
             { ...entry, source: saved },
             restore,
+            (err) => {
+              errors.push(
+                documentLoadError('volume', err, {
+                  index,
+                  name: v.name,
+                  url: saved.descriptor.url,
+                }),
+              )
+            },
           )
-          volumes.push(stream ? { entry, stream } : null)
+          volumes.push(stream ? { index, entry, stream } : null)
+        } else if (malformedSources.has(index) && !entry.data && !entry.url) {
+          errors.push(
+            documentLoadError('volume', new Error('malformed source'), {
+              index,
+              name: v.name,
+              url: v.url,
+            }),
+          )
+          volumes.push(null)
         } else {
           renameColormaps(entry, names.alias)
-          const image = await NVDocument.prepareVolume(entry)
-          if (image) renameColormaps(image, names.unalias)
-          if (image && saved) await attachFrameSource(image, saved, restore)
-          volumes.push(image ? { entry, image } : null)
+          try {
+            const image = await NVDocument.prepareVolume(entry, load.signal)
+            renameColormaps(image, names.unalias)
+            if (saved) await attachFrameSource(image, saved, restore)
+            volumes.push({ index, entry, image })
+          } catch (err) {
+            if (load.signal.aborted) return
+            errors.push(
+              documentLoadError('volume', err, {
+                index,
+                name: v.name,
+                url: v.url,
+                resolvedUrl: entry.url,
+              }),
+            )
+            volumes.push(null)
+          }
         }
         if (load.signal.aborted) return
       }
+      const meshErrors: Array<DocumentLoadError | undefined> = []
       meshes = (
         await Promise.all(
-          (doc.meshes ?? []).map(async (m) => {
+          (doc.meshes ?? []).map(async (m, index) => {
             const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
             if (!entry) return null
             renameColormaps(entry, names.alias)
-            const mesh = await NVDocument.prepareMesh(entry)
-            if (mesh) renameColormaps(mesh, names.unalias)
-            return mesh
+            try {
+              const mesh = await NVDocument.prepareMesh(entry, load.signal)
+              renameColormaps(mesh, names.unalias)
+              meshEntries.set(mesh, { index, name: m.name, url: m.url })
+              return mesh
+            } catch (err) {
+              if (load.signal.aborted) return null
+              meshErrors[index] = documentLoadError('mesh', err, {
+                index,
+                name: m.name,
+                url: m.url,
+                resolvedUrl: entry.url,
+              })
+              return null
+            }
           }),
         )
       ).filter((m) => m !== null)
+      for (const err of meshErrors) if (err) errors.push(err)
     } catch (err) {
       load.abort()
       throw err
@@ -9909,6 +10080,7 @@ export default class NiiVue extends EventTarget {
           volumes,
           rest,
           meshes,
+          errors,
           atStart,
           fill: options?.fill ?? this._settingsFillPolicy,
         })
@@ -9922,6 +10094,9 @@ export default class NiiVue extends EventTarget {
       }
       await this._finishDocument(doc, load, restore, {
         rest,
+        errors,
+        meshEntries,
+        backgroundSkipped,
         ...committed,
         resolveUrl,
       })
@@ -9942,6 +10117,7 @@ export default class NiiVue extends EventTarget {
       volumes: PreparedDocumentVolume[]
       rest: PreparedDocumentVolume[]
       meshes: NVMeshType[]
+      errors: DocumentLoadError[]
       atStart: {
         signals: Set<NVSignalType>
         volumes: Set<NVImage>
@@ -9951,7 +10127,7 @@ export default class NiiVue extends EventTarget {
       fill: SettingsFillPolicy | undefined
     },
   ): { installed: (NVImage | null)[]; slideGen: number } {
-    const { volumes, rest, meshes, atStart, fill } = prepared
+    const { volumes, rest, meshes, errors, atStart, fill } = prepared
     // It would write its own camera over the document's.
     this._animation?.stop('superseded')
     this.closeDrawing()
@@ -10003,7 +10179,14 @@ export default class NiiVue extends EventTarget {
     const signalsBefore = [...this.model.signals]
     const annotationsBefore = this.model.annotations.map((a) => a.id)
     const customDataBefore = this.model.customData
-    NVDocument.applyDocumentToModel(this.model, doc, fill)
+    NVDocument.applyDocumentToModel(this.model, doc, fill, (index, sig, err) =>
+      errors.push(
+        documentLoadError('signal', err, {
+          index,
+          name: typeof sig?.name === 'string' ? sig.name : undefined,
+        }),
+      ),
+    )
     // Shown once it loads (_finishDocument): set, it would defer other loads.
     this.model.ui.isThumbnailVisible = false
     // Late signals were announced already: they keep their ids and are not
@@ -10094,16 +10277,28 @@ export default class NiiVue extends EventTarget {
     restore: SourceRestore,
     tail: {
       rest: PreparedDocumentVolume[]
+      errors: DocumentLoadError[]
+      meshEntries: ReadonlyMap<NVMeshType, DocumentEntryMeta>
+      backgroundSkipped: boolean
       installed: (NVImage | null)[]
       slideGen: number
       resolveUrl?: DocumentUrlResolver
     },
   ): Promise<void> {
-    const { rest, installed, resolveUrl } = tail
+    const {
+      rest,
+      errors,
+      meshEntries,
+      backgroundSkipped,
+      installed,
+      resolveUrl,
+    } = tail
     const reserved = this.model.reservedVolumes
     // The commit replaced the scene on the CPU; the view must not keep the
     // old scene's released resources across the awaits below.
     await this._updateGLChanged()
+    for (const f of await this._removeFailedMeshes([...meshEntries.keys()]))
+      errors.push(documentLoadError('mesh', f.error, meshEntries.get(f.mesh)))
     if (load.signal.aborted) return
     // A document's fontScale/fontMinSize take effect at resize (#377).
     this.resize()
@@ -10148,6 +10343,15 @@ export default class NiiVue extends EventTarget {
           p.stream,
           restore,
           reserved[0],
+          (err) => {
+            errors.push(
+              documentLoadError('volume', err, {
+                index: p.index,
+                name: entry.name,
+                url: saved.descriptor.url,
+              }),
+            )
+          },
         ),
       )
       reserved.shift()
@@ -10160,39 +10364,50 @@ export default class NiiVue extends EventTarget {
     // background, there is nowhere for it to go.
     const back = installed[0]
     if (doc.drawingBitmapRLE && (!back || this.volumes[0] !== back)) {
-      log.warn(
-        'loadDocument: drawing is not loaded: its volume is not the background',
-      )
+      const message = 'drawing is not loaded: its volume is not the background'
+      log.warn(`loadDocument: ${message}`)
+      if (!backgroundSkipped)
+        errors.push(documentLoadError('drawing', new Error(message)))
     } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength && back) {
       const dv = createDrawingVolume(back)
       // Check the claimed length before decodeRLE allocates it.
       if (doc.drawingBitmapLength !== dv.nVox3D) {
-        log.warn(
-          `loadDocument: drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`,
-        )
+        const message = `drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`
+        log.warn(`loadDocument: ${message}`)
+        errors.push(documentLoadError('drawing', new Error(message)))
       } else {
         dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
+        this._drawingGeneration++ // a loadDrawing still reading loses to this
+        this._installDrawing(dv, 'load')
+        if (load.signal.aborted) return
       }
-      this._drawingGeneration++ // a loadDrawing still reading loses to this
-      this._installDrawing(dv, 'load')
     }
 
     // Restore a registered slide plane + its slide-space drawing (v8+).
     if (doc.slidePlane) {
+      const sp = doc.slidePlane
+      const slideMeta = {
+        name: sp.manifest?.name,
+        url: sp.manifestUrl ?? sp.source?.url,
+      }
       try {
         await this._restoreSlidePlaneFromDoc(
-          doc.slidePlane,
+          sp,
           restore,
           tail.slideGen,
+          (err) => errors.push(documentLoadError('slidePlane', err, slideMeta)),
         )
         if (load.signal.aborted) return
       } catch (err) {
         if (load.signal.aborted) return
         log.warn(
-          `loadDocument: failed to restore slide plane: ${err instanceof Error ? err.message : err}`,
+          `loadDocument: failed to restore slide plane: ${safeErrorMessage(err)}`,
         )
+        errors.push(documentLoadError('slidePlane', err, slideMeta))
       }
     }
-    this.emit('documentLoaded')
+    if (load.signal.aborted) return
+    errors.sort(compareDocumentLoadErrors)
+    this.emit('documentLoaded', { errors })
   }
 }

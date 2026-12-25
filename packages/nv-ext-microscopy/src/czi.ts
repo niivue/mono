@@ -217,6 +217,30 @@ export const spacingUm = (metadata: XmlNode | undefined) =>
     return Number(textAt(distance, 'Value')) * 1e6 // meters
   })
 
+/** The recorded name and color of channel `c`. */
+export function channelLabel(metadata: XmlNode | undefined, c: number) {
+  const document = nodesAt(metadata, 'ImageDocument', 'Metadata')[0]
+  const recorded = nodesAt(
+    document,
+    ...['Information', 'Image', 'Dimensions', 'Channels', 'Channel'],
+  )[c]
+  const shown = nodesAt(document, 'DisplaySetting', 'Channels', 'Channel')
+  const id = recorded?.attributes.Id
+  const display = id ? shown.find((n) => n.attributes.Id === id) : shown[c]
+  const color = textAt(recorded, 'Color') || textAt(display, 'Color')
+  // #AARRGGBB or #RRGGBB
+  const rgb = Number.parseInt(color.slice(-6), 16)
+  return {
+    name:
+      display?.attributes.Name ||
+      recorded?.attributes.Name ||
+      `Channel ${c + 1}`,
+    color: Number.isNaN(rgb)
+      ? null
+      : ([rgb >> 16, (rgb >> 8) & 255, rgb & 255] as [number, number, number]),
+  }
+}
+
 function openScene(
   file: Blob,
   entries: CziBlock[],
@@ -264,29 +288,10 @@ function openScene(
     types.set(c, entry.pixelType)
   }
 
-  const document = nodesAt(metadata, 'ImageDocument', 'Metadata')[0]
-  const recorded = nodesAt(
-    document,
-    ...['Information', 'Image', 'Dimensions', 'Channels', 'Channel'],
-  )
-  const shown = nodesAt(document, 'DisplaySetting', 'Channels', 'Channel')
-  const channels = channelIds.map((c): MicroscopyImage['channels'][number] => {
-    const id = recorded[c]?.attributes.Id
-    const display = id ? shown.find((n) => n.attributes.Id === id) : shown[c]
-    const color = textAt(recorded[c], 'Color') || textAt(display, 'Color')
-    // #AARRGGBB or #RRGGBB
-    const rgb = Number.parseInt(color.slice(-6), 16)
-    return {
-      name:
-        display?.attributes.Name ||
-        recorded[c]?.attributes.Name ||
-        `Channel ${c + 1}`,
-      color: Number.isNaN(rgb)
-        ? null
-        : [rgb >> 16, (rgb >> 8) & 255, rgb & 255],
-      datatypeCode: PIXELS[types.get(c) ?? 0].code,
-    }
-  })
+  const channels = channelIds.map((c) => ({
+    ...channelLabel(metadata, c),
+    datatypeCode: PIXELS[types.get(c) ?? 0].code,
+  }))
 
   const [sx, sy, sz] = spacingUm(metadata)
   return stackOf(

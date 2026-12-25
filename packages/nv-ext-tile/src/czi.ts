@@ -7,31 +7,39 @@ import {
   type NVSlideManifest,
   type NVSlidePlacedPiece,
   type NVSlideTileManifest,
+  type NVSlideTileSamples,
   type SlideTileSource,
   settleBy,
 } from '@niivue/niivue'
 import {
   type CziBlock,
+  channelLabel,
   checkEntry,
   readCzi,
   readPixels,
   spacingUm,
 } from '@niivue/nv-ext-microscopy/czi'
+import { MAX_DEFAULT_VISIBLE, storedWindow } from './channelDisplay'
 import { FileTileSource, filePath } from './fileTiles'
+import { sampleLevel } from './levelSample'
 import { anySignal } from './rangeFetch'
 import { MAX_TILE } from './urlTiles'
 
+const GRAY8 = 0
+const GRAY16 = 1
 const BGR24 = 3
 // Camera tiles hold some 5 million pixels: whole, few fit the tile cache.
 const MAX_PART = 1024
 // A coarsest level up to this size is quick to show whole.
 const OVERVIEW = 2048
-// Decoded blocks kept for their other parts: a large view at full size shows 12 to 16.
+// Decoded blocks kept for their other parts, per channel up to three:
+// a large view at full size shows 12 to 16.
 const KEPT_BLOCKS = 12
 
-/** What a level's tiles are cut from: `rows` rows of tiles from each block. */
+/** What a level's tiles are cut from: `rows` rows of tiles from each place. */
 interface LevelBlocks {
-  blocks: readonly CziBlock[]
+  /** The blocks at each place, by channel. */
+  places: readonly CziBlock[][]
   rows: number
   /** Pixels averaged along each side, for a level the file lacks. */
   shrink: number
@@ -63,8 +71,38 @@ function shrinkRgb(from: Uint8Array, width: number, height: number, n: number) {
   return to
 }
 
+/** As `shrinkRgb`, for one channel. */
+function shrinkGray(
+  from: Uint8Array | Uint16Array,
+  width: number,
+  height: number,
+  n: number,
+) {
+  const w = Math.ceil(width / n)
+  const h = Math.ceil(height / n)
+  const to =
+    from instanceof Uint16Array ? new Uint16Array(w * h) : new Uint8Array(w * h)
+  for (let y = 0, o = 0; y < h; y++) {
+    const y0 = y * n
+    const y1 = Math.min(y0 + n, height)
+    for (let x0 = 0; x0 < width; x0 += n, o++) {
+      const x1 = Math.min(x0 + n, width)
+      let sum = 0
+      for (let row = y0; row < y1; row++)
+        for (let i = row * width + x0, end = row * width + x1; i < end; i++)
+          sum += from[i] as number
+      to[o] = Math.round(sum / ((y1 - y0) * (x1 - x0)))
+    }
+  }
+  return to
+}
+
 class CziSource extends FileTileSource {
-  private readonly decoded = new Map<string, Promise<Uint8Array>>()
+  private readonly decoded = new Map<
+    string,
+    Promise<Uint8Array | Uint16Array>
+  >()
+  private readonly kept: number
 
   constructor(
     manifest: NVSlideManifest,
@@ -72,9 +110,10 @@ class CziSource extends FileTileSource {
     private readonly stored: readonly LevelBlocks[],
   ) {
     super(manifest, new Map())
+    this.kept = KEPT_BLOCKS * Math.min(3, manifest.channelInfo?.length ?? 1)
   }
 
-  private readBlock(block: CziBlock, shrink: number): Promise<Uint8Array> {
+  private readBlock(block: CziBlock, shrink: number) {
     const key = `${block.position}/${shrink}`
     const pixels =
       this.decoded.get(key) ??
@@ -84,41 +123,66 @@ class CziSource extends FileTileSource {
         (n) => this.host?.addWireBytes(n),
         this.closed.signal,
       ).then((buffer) => {
-        const rgb = new Uint8Array(buffer)
         const { X, Y } = block.dims
-        return shrink === 1 ? rgb : shrinkRgb(rgb, X.stored, Y.stored, shrink)
+        if (block.pixelType === BGR24) {
+          const rgb = new Uint8Array(buffer)
+          return shrink === 1 ? rgb : shrinkRgb(rgb, X.stored, Y.stored, shrink)
+        }
+        const gray =
+          block.pixelType === GRAY16
+            ? new Uint16Array(buffer)
+            : new Uint8Array(buffer)
+        return shrink === 1
+          ? gray
+          : shrinkGray(gray, X.stored, Y.stored, shrink)
       })
     this.decoded.delete(key)
     this.decoded.set(key, pixels) // the most recent is last
     pixels.catch(() => this.decoded.delete(key))
     for (const oldest of this.decoded.keys()) {
-      if (this.decoded.size <= KEPT_BLOCKS) break
+      if (this.decoded.size <= this.kept) break
       this.decoded.delete(oldest)
     }
     return pixels
   }
 
-  async fetchTileBytes(
+  /** Copies a tile of `channel`, `samples` per pixel, into `to` from `at`. */
+  protected async copyTile(
     level: NVSlideLevelManifest,
     { x, y, width, height }: NVSlideTileManifest,
-    _label: string,
+    channel: number,
+    samples: number,
+    to: Uint8Array | Uint16Array,
+    at: number,
     signal?: AbortSignal,
-  ): Promise<Uint8Array> {
-    const { blocks, rows, shrink } = this.stored[level.index] as LevelBlocks
-    const block = blocks[Math.floor(y / rows)] as CziBlock
+  ): Promise<void> {
+    const { places, rows, shrink } = this.stored[level.index] as LevelBlocks
+    const block = places[Math.floor(y / rows)]?.[channel] as CziBlock
     const pixels = await settleBy(
       anySignal(signal, this.closed.signal),
       this.readBlock(block, shrink),
     )
-    const stride = Math.ceil(block.dims.X.stored / shrink) * 3
+    const stride = Math.ceil(block.dims.X.stored / shrink) * samples
     const from =
       (y % rows) * (level.tileHeight ?? 0) * stride +
-      x * (level.tileWidth ?? 0) * 3
-    const part = new Uint8Array(width * height * 3)
+      x * (level.tileWidth ?? 0) * samples
     for (let row = 0; row < height; row++) {
-      const at = from + row * stride
-      part.set(pixels.subarray(at, at + width * 3), row * width * 3)
+      const start = from + row * stride
+      to.set(
+        pixels.subarray(start, start + width * samples),
+        at + row * width * samples,
+      )
     }
+  }
+
+  async fetchTileBytes(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    _label: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    const part = new Uint8Array(tile.width * tile.height * 3)
+    await this.copyTile(level, tile, 0, 3, part, 0, signal)
     return part
   }
 
@@ -128,27 +192,142 @@ class CziSource extends FileTileSource {
   }
 }
 
+/** Fluorescence tiles: a plane of native samples for each channel. */
+class CziGraySource extends CziSource {
+  private readonly windows: (Promise<void> | undefined)[] = []
+
+  private async readPlanes(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    channels: readonly number[],
+    signal?: AbortSignal,
+  ) {
+    const size = tile.width * tile.height
+    // An 8-bit channel beside a 16-bit one is widened, its values as stored.
+    const samples = new (level.bitsStored === 8 ? Uint8Array : Uint16Array)(
+      size * channels.length,
+    )
+    await Promise.all(
+      channels.map((c, plane) =>
+        this.copyTile(level, tile, c, 1, samples, plane * size, signal),
+      ),
+    )
+    return samples
+  }
+
+  /** States channel `c`'s window, measured once on the coarsest level. */
+  private windowReady(c: number): Promise<void> {
+    const level = this.manifest.levels.at(-1) as NVSlideLevelManifest
+    const { width, height, columns, tileWidth = 1, tileHeight = 1 } = level
+    this.windows[c] ??= sampleLevel(
+      width,
+      height,
+      tileWidth,
+      tileHeight,
+      async ([y], [x]) => {
+        const tile = level.tiles[(y / tileHeight) * columns + x / tileWidth]
+        return tile ? this.readPlanes(level, tile, [c]) : []
+      },
+    )
+      .then(([low, high]) => {
+        this.closed.signal.throwIfAborted()
+        const bits = level.bitsStored === 8 ? 8 : 16
+        const window = storedWindow(null, low, high, bits)
+        this.host?.channelInfoChanged(c, { window })
+      })
+      .catch((error) => {
+        this.windows[c] = undefined // a failed read may work later
+        throw error
+      })
+    return this.windows[c]
+  }
+
+  async fetchTileSamples(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    channels: readonly number[],
+    signal?: AbortSignal,
+  ): Promise<NVSlideTileSamples> {
+    await settleBy(
+      anySignal(signal, this.closed.signal),
+      Promise.all(channels.map((c) => this.windowReady(c))),
+    )
+    return {
+      samples: await this.readPlanes(level, tile, channels, signal),
+      width: tile.width,
+      height: tile.height,
+      bitsStored: level.bitsStored ?? 16,
+      planes: channels.length,
+    }
+  }
+
+  /** The first channel, as NVSlide reads a source's bytes. */
+  async fetchTileBytes(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    _label: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    const { buffer } = await this.readPlanes(level, tile, [0], signal)
+    return new Uint8Array(buffer)
+  }
+}
+
 // Not Math.max(...): a slide has more tiles than a call takes arguments.
 const largest = (list: CziBlock[], of: (block: CziBlock) => number) =>
   list.reduce((most, block) => Math.max(most, of(block)), -Infinity)
 
-/** The size and levels of a scene, and what each level is cut from. */
+const channelOf = ({ dims: { C } }: CziBlock) => C?.start ?? 0
+
+/** A level's blocks by place, then channel: all channels share a place's tile. */
+function byPlace(blocks: CziBlock[], channels: readonly number[]) {
+  // Later tiles are drawn over earlier ones: ZEN puts a higher M on top.
+  blocks.sort((a, b) => (a.dims.M?.start ?? 0) - (b.dims.M?.start ?? 0))
+  if (channels.length === 1) return blocks.map((block) => [block])
+  const places = new Map<string, CziBlock[]>()
+  const uneven = new Error('its channels do not cover the same tiles')
+  for (const block of blocks) {
+    const { M, X, Y } = block.dims
+    const key = [M?.start, ...Object.values(X), ...Object.values(Y)].join()
+    const place = places.get(key) ?? []
+    const c = channels.indexOf(channelOf(block))
+    if (place[c]) throw uneven
+    place[c] = block
+    places.set(key, place)
+  }
+  if (places.size * channels.length !== blocks.length) throw uneven
+  return [...places.values()]
+}
+
+const AXES: Record<string, string> = {
+  Z: 'focal planes',
+  T: 'time points',
+  C: 'channels',
+}
+
+/** The size, channels and levels of a scene, and what each level is cut from. */
 function layOut(entries: readonly CziBlock[]) {
+  const isColor = entries[0]?.pixelType === BGR24
+  const types = isColor ? [BGR24] : [GRAY8, GRAY16]
+  const bitsStored = entries.some((e) => e.pixelType === GRAY16) ? 16 : 8
   const byRatio = new Map<number, CziBlock[]>()
   for (const entry of entries) {
     checkEntry(entry)
-    const { X, Y, ...others } = entry.dims
-    if (
-      entry.pixelType !== BGR24 ||
-      Object.entries(others).some(
-        ([dim, { start, size }]) =>
-          !'SM'.includes(dim) &&
-          (size !== 1 || start !== (entries[0]?.dims[dim]?.start ?? 0)),
-      )
-    )
+    if (!types.includes(entry.pixelType))
       throw new Error(
-        'only 8-bit color slides with one focal plane are supported (nv-ext-microscopy opens stacks)',
+        'only 8-bit color and 8- or 16-bit gray slides are supported',
       )
+    const { X, Y, ...others } = entry.dims
+    for (const [dim, { start, size }] of Object.entries(others))
+      if (
+        !'SM'.includes(dim) &&
+        (size !== 1 ||
+          ((isColor || dim !== 'C') &&
+            start !== (entries[0]?.dims[dim]?.start ?? 0)))
+      )
+        throw new Error(
+          `it has several ${AXES[dim] ?? `images along ${dim}`}, and only slides with one are supported (nv-ext-microscopy opens stacks of a single tile)`,
+        )
     if (
       !(X.stored > 0 && Y.stored > 0) ||
       X.size < X.stored ||
@@ -173,10 +352,13 @@ function layOut(entries: readonly CziBlock[]) {
     return { from, size: to - from }
   }
   const [x, y] = [edge('X'), edge('Y')]
+  const channels = [...new Set(entries.map(channelOf))].sort((a, b) => a - b)
 
   const levels: NVSlideLevelManifest[] = []
   const stored: LevelBlocks[] = []
-  const addLevel = (blocks: CziBlock[], ratio: number, shrink: number) => {
+  const addLevel = (all: CziBlock[], ratio: number, shrink: number) => {
+    const places = byPlace(all, channels)
+    const blocks = places.map((place) => place[0] as CziBlock)
     const downsample = ratio * shrink
     const width = x.size / downsample
     const height = y.size / downsample
@@ -237,17 +419,17 @@ function layOut(entries: readonly CziBlock[]) {
       tileHeight,
       columns,
       rows: blocks.length * rows,
-      codec: 'raw-rgb',
+      ...(isColor
+        ? { codec: 'raw-rgb' as const }
+        : { codec: 'raw-gray' as const, bitsStored }),
       tiles,
       placement: { width, height, pieces },
     })
-    stored.push({ blocks, rows, shrink })
+    stored.push({ places, rows, shrink })
   }
 
   let coarsest = { ratio: 1, blocks: full }
   for (const [ratio, blocks] of [...byRatio].sort(([a], [b]) => a - b)) {
-    // Later tiles are drawn over earlier ones: ZEN puts a higher M on top.
-    blocks.sort((a, b) => (a.dims.M?.start ?? 0) - (b.dims.M?.start ?? 0))
     addLevel(blocks, ratio, 1)
     coarsest = { ratio, blocks }
   }
@@ -258,7 +440,8 @@ function layOut(entries: readonly CziBlock[]) {
     shrink *= 2
   )
     addLevel(blocks, ratio, shrink)
-  return { width: x.size, height: y.size, levels, stored }
+  const size = { width: x.size, height: y.size }
+  return { size, levels, stored, channels: isColor ? null : channels }
 }
 
 /** The slides of `file`, one per scene. */
@@ -275,23 +458,31 @@ export async function listCzi(file: File) {
   for (const [i, { name, entries }] of scenes.entries()) {
     const label = name ? `${name}, ${file.name}` : file.name
     try {
-      const { stored, ...size } = layOut(entries)
+      const { size, levels, stored, channels } = layOut(entries)
+      const channelInfo = channels?.map((c, i) => {
+        const { name, color } = channelLabel(metadata, c)
+        const active = i < MAX_DEFAULT_VISIBLE
+        return { name, ...(color && { rgb: color }), active }
+      })
       const manifest: NVSlideManifest = {
         id: `${filePath(file)}#${i}`,
         name: label,
         format: 'czi',
         ...size,
+        levels,
         displayYAxis: 'down',
-        tileSize: size.levels[0]?.tileWidth,
-        dtype: 'uint8',
-        channels: 'encoded-rgb',
+        tileSize: levels[0]?.tileWidth,
+        dtype: levels[0]?.bitsStored === 16 ? 'uint16' : 'uint8',
+        channels: channelInfo ? 'gray' : 'encoded-rgb',
+        ...(channelInfo && { channelInfo }),
         ...(mmX > 0 && mmY > 0 ? { pixelSpacingMM: [mmX, mmY] } : {}),
-        backgroundColor: [1, 1, 1, 1],
+        backgroundColor: channelInfo ? [0, 0, 0, 1] : [1, 1, 1, 1],
       }
       slides.push({
         label,
         isLabel: false,
-        open: () => new CziSource(manifest, file, stored),
+        open: () =>
+          new (channels ? CziGraySource : CziSource)(manifest, file, stored),
       })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)

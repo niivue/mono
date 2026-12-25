@@ -48,7 +48,8 @@ test('each scene of a CZI file is a slide of overlapping tiles', async () => {
           stored: [4, 2],
           isPyramid: true,
         }),
-        { at: { S: 2 }, pixels: [1, 2, 3, 4] },
+        { at: { S: 2, Z: 0 }, pixels: [1, 2, 3, 4] },
+        { at: { S: 2, Z: 1 }, pixels: [1, 2, 3, 4] },
       ]),
     ],
     'a.czi',
@@ -56,7 +57,7 @@ test('each scene of a CZI file is a slide of overlapping tiles', async () => {
   const { kind, candidates, skipped } = await openSlide(file)
   expect(kind).toBe('czi')
   expect(candidates.map((c) => c.label)).toEqual(['A1, a.czi', 'B&2, a.czi'])
-  expect(skipped?.[0]?.reason).toContain('8-bit color')
+  expect(skipped?.[0]?.reason).toContain('focal planes')
 
   const first = await candidates[0]?.open()
   const second = await candidates[1]?.open()
@@ -118,4 +119,62 @@ test('a block shrunk unevenly in x and y is refused', async () => {
   const { candidates, skipped } = await openSlide(file)
   expect(candidates).toHaveLength(0)
   expect(skipped?.[0]?.reason).toContain('unevenly')
+})
+
+/** A 16-bit block whose values count up from `first` along each row. */
+const gray = (at: Block['at'], first: number, width = 1500): Block => ({
+  at,
+  size: [width, 2],
+  pixels: Array.from({ length: width * 2 }, (_, i) => first + (i % width)),
+})
+
+test('the channels of a fluorescence mosaic stay apart, on made levels too', async () => {
+  const file = new File(
+    [
+      czi([
+        gray({ C: 1, X: 1400, M: 1 }, 40000),
+        gray({ C: 0, X: 1400, M: 1 }, 20000),
+        gray({ C: 0, X: 0, M: 0 }, 10000),
+        gray({ C: 1, X: 0, M: 0 }, 30000),
+      ]),
+    ],
+    'a.czi',
+  )
+  const source = await (await openSlide(file)).candidates[0]?.open()
+  if (!source?.fetchTileSamples) throw new Error('not opened')
+  const { manifest } = source
+  expect(manifest).toMatchObject({ width: 2900, height: 2, dtype: 'uint16' })
+  expect(manifest.channelInfo).toEqual([
+    { name: 'DAPI', rgb: [0, 0, 255], active: true },
+    { name: 'GFP', rgb: [0, 255, 51], active: true },
+  ])
+  // The second tile's first part, its channels asked for in another order.
+  const firsts = async (index: number, channels: number[]) => {
+    const level = manifest.levels[index]
+    const tile = level?.tiles[level.columns]
+    if (!level || !tile) throw new Error('no tile')
+    const tiles = await source.fetchTileSamples?.(level, tile, channels)
+    const size = tile.width * tile.height
+    return channels.map((_, plane) => tiles?.samples[plane * size + 5])
+  }
+  expect(await firsts(0, [1, 0])).toEqual([40005, 20005])
+  expect(await firsts(0, [1])).toEqual([40005])
+  // Columns 10 and 11, averaged.
+  expect(await firsts(1, [1, 0])).toEqual([40011, 20011])
+})
+
+test('a mosaic lacking a tile of one channel is refused', async () => {
+  const file = new File(
+    [
+      czi([
+        gray({ C: 0, X: 0, M: 0 }, 0, 2),
+        gray({ C: 1, X: 0, M: 0 }, 0, 2),
+        gray({ C: 0, X: 2, M: 1 }, 0, 2),
+      ]),
+    ],
+    'a.czi',
+  )
+  const { candidates, skipped } = await openSlide(file)
+  expect(candidates).toHaveLength(0)
+  expect(skipped?.[0]?.reason).toContain('same tiles')
 })

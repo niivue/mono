@@ -18,6 +18,7 @@ only the readers it needs. Look for your kind of data:
 | [Light microscopy](#light-microscopy) stacks and plates | [`@niivue/nv-ext-microscopy`](/packages/nv-ext-microscopy/) | `loadMicroscopyVolumes`, then `loadVolumes` |
 | [Slides](#slides-and-other-huge-2d-images) and other huge 2D images | [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/) | `openSlide`, then `createSlideView` |
 | [Huge volumes](#huge-volumes) | [`@niivue/nv-ext-tile`](/packages/nv-ext-tile/) | `loadOmeZarrVolumes` or `streamOmeZarr` |
+| [GLB meshes and MINC volumes](#plugin-loaders) | `glb-loader` or `minc-loader` | `useLoader`, then `loadMeshes` or `loadVolumes` |
 
 NiiVue picks the reader from the file extension. If a URL has none, give the
 file's name in the `name` option. [Loading images](/guide/loading/) explains
@@ -220,11 +221,27 @@ await nv.loadVolumes([
 | Picture | `.png` `.jpg` |
 | Web page | `.html`, with [`@niivue/nv-ext-save-html`](/packages/nv-ext-save-html/) |
 
+## Plugin loaders
+
+A plugin loader converts a file into a format NiiVue already reads. Register
+the converter with `nv.useLoader` before calling `loadMeshes` or `loadVolumes`.
+
+| Format | Plugin | Converts to |
+|---|---|---|
+| Binary glTF (`.glb`) | [glb-loader](https://github.com/niivue/glb-loader) | MZ3 mesh |
+| MINC 1 and 2 (`.mnc`) | [minc-loader](https://github.com/niivue/minc-loader) | NIfTI volume |
+
+```js
+nv.useLoader(glb2mz3, 'glb', 'mz3')
+nv.useLoader(mnc2nii, 'mnc', 'nii')
+```
+
 ## Not supported
 
-NiiVue does not read MINC, MagicaVoxel VOX or CIFTI-2 files. You can teach it a
-format with `useLoader`: give it a function that turns your file into NIfTI
-(or MZ3, for a mesh).
+NiiVue has no built-in reader for MagicaVoxel VOX or CIFTI-2 files. You can
+write your own [plugin loader](#plugin-loaders) for these or other formats.
+Your function takes the file's bytes and returns NIfTI bytes for a volume
+or MZ3 bytes for a mesh.
 
 ```js
 nv.useLoader((buffer) => convertToNifti(buffer), 'xyz', 'nii')

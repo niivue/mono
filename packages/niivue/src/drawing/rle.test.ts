@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { decodeRLE, encodeRLE } from './rle'
+import { decodeRLE, encodeRLE, rleLength } from './rle'
 
 describe('encodeRLE', () => {
   test('emptyInput_returnsEmptyArray', () => {
@@ -43,6 +43,16 @@ describe('encodeRLE', () => {
     const decoded = decodeRLE(encoded, 200)
     expect(decoded).toEqual(input)
   })
+})
+
+test('rleLength counts what decodeRLE writes, and refuses a cut stream', () => {
+  // Runs past 129 and literals past 128: every packet the encoder emits.
+  const input = new Uint8Array(600).fill(7)
+  for (let i = 200; i < 500; i++) input[i] = i & 0xff
+  const encoded = encodeRLE(input)
+  expect(rleLength(encoded)).toBe(600)
+  expect(rleLength(encoded.subarray(0, -1))).toBe(-1) // a run without its value
+  expect(rleLength(new Uint8Array([3, 1, 2]))).toBe(-1) // 2 of 4 literals
 })
 
 describe('decodeRLE roundtrip', () => {

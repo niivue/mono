@@ -56,6 +56,24 @@ export function encodeRLE(data: Uint8Array): Uint8Array {
   return r.slice(0, rp)
 }
 
+/**
+ * Bytes `rle` decodes to, or -1 if it is not bytes or ends inside a packet.
+ * decodeRLE pads or drops to the length asked for, and reads another array's
+ * raw buffer, so check untrusted data against this first.
+ */
+export function rleLength(rle: unknown): number {
+  if (!(rle instanceof Uint8Array)) return -1
+  let rp = 0
+  let length = 0
+  while (rp < rle.length) {
+    const hdr = rle[rp]
+    // As decodeRLE's signed header: >= 128 is a run, else literals.
+    rp += hdr > 127 ? 2 : hdr + 2
+    length += hdr > 127 ? 257 - hdr : hdr + 1
+  }
+  return rp === rle.length ? length : -1
+}
+
 export function decodeRLE(rle: Uint8Array, decodedlen: number): Uint8Array {
   // Honour the view's byteOffset/byteLength: when `rle` is a subarray of a
   // larger buffer (e.g. a byte string decoded by CBOR inside a bigger object),

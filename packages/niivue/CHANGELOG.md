@@ -1,3 +1,13 @@
+## 1.0.0-rc.343 (2026-12-25)
+
+### Fixes
+
+- **niivue:** resample RGB/RGBA overlays onto the background grid ([#1065](https://github.com/niivue/mono/pull/1065))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.342 (2026-12-25)
 
 ### Fixes

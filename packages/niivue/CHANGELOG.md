@@ -1,3 +1,13 @@
+## 1.0.0-rc.342 (2026-12-25)
+
+### Fixes
+
+- **niivue:** free overlay textures when a chunked orient pass fails ([#1064](https://github.com/niivue/mono/pull/1064))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.341 (2026-12-25)
 
 ### Features

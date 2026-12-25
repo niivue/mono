@@ -376,7 +376,7 @@
     },
     "packages/nv-ext-tile": {
       "name": "@niivue/nv-ext-tile",
-      "version": "1.0.0-rc.261",
+      "version": "1.0.0-rc.262",
       "dependencies": {
         "@niivue/geotiff-rs": "3.1.0-rc.3",
         "@niivue/nv-ext-microscopy": "workspace:^",
@@ -426,7 +426,7 @@
     },
     "packages/nv-ohif": {
       "name": "@niivue/nv-ohif",
-      "version": "1.0.0-rc.395",
+      "version": "1.0.0-rc.396",
       "dependencies": {
         "@niivue/dcm2niix": "^1.4.20261122-rc.1",
         "@niivue/nv-ext-tile": "workspace:^",

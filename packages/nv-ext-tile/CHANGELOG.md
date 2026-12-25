@@ -1,3 +1,13 @@
+## 1.0.0-rc.262 (2026-12-25)
+
+### Fixes
+
+- **nv-ext-tile:** open every channel of a Leica SCN fluorescence slide ([#1070](https://github.com/niivue/mono/pull/1070))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.261 (2026-12-25)
 
 ### Features

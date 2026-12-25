@@ -59,7 +59,7 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 
 | Maker | Index | Opens from |
 | --- | --- | --- |
-| Opera Phenix | `Images/Index.idx.xml` | folder, URL |
+| Opera Phenix | `Images/Index.idx.xml`, or `Index.xml` from Harmony 6 and 7 | folder, URL |
 | Yokogawa | `MeasurementData.mlf`, with `MeasurementDetail.mrf` beside it | folder, URL |
 | ImageXpress | `.HTD` | folder |
 
@@ -67,7 +67,7 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 - A field lists every plane the index promises. If one is missing, its `status` is `unavailable`, `problems` names the file and `images` is empty: never a shorter stack. By URL a field is `unverified` until read; if a file then proves missing, `images` stays, to try again.
 - Channels recorded with different slices, time points or pixel sizes are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
 - Pixels are shown as recorded: no flat-field correction, and fields are not stitched.
-- 16-bit TIFFs only. Harmony's newer `Index.xml` is not read.
+- 16-bit TIFFs only.
 
 `plate.html` in `apps/demo-ext-tile` is a complete viewer.
 

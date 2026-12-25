@@ -70,7 +70,8 @@ export async function loadMicroscopyVolumes(
  * The wells and fields of a multi-well plate, from its index: Opera Phenix,
  * Yokogawa or ImageXpress (which states sizes only in its TIFFs: one or two
  * per channel are opened). Give it the files of the plate's folder or,
- * for the first two, the URL of `Index.idx.xml` or `MeasurementData.mlf`. Then
+ * for the first two, the URL of `Index.idx.xml` (`Index.xml` from Harmony 6
+ * and 7) or `MeasurementData.mlf`. Then
  * `loadMicroscopyVolumes(field.images, { image })`.
  */
 export async function openPlate(

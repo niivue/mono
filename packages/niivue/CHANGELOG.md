@@ -1,3 +1,13 @@
+## 1.0.0-rc.341 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Harmony 6 and 7 Opera Phenix plates ([#1063](https://github.com/niivue/mono/pull/1063))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.340 (2026-12-25)
 
 ### Fixes

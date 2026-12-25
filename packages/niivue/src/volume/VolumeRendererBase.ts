@@ -33,6 +33,7 @@ import {
 import {
   isRgbaDatatype,
   preparePaqdOverlayData,
+  rgbaOverlayMatrix,
 } from '@/view/NVRenderVolumeData'
 import { isVolumeDrawn } from '@/view/NVVolumeVisibility'
 import type { RgbaGrid } from '@/view/planeVisibility'
@@ -939,7 +940,11 @@ export abstract class VolumeRendererBase<
     } else {
       const vol = inMem[0]
       this._deleteNonCachedOverlayTexture(ctx)
-      if (inMem.length === 1 && isRgbaDatatype(vol.hdr.datatypeCode)) {
+      if (
+        inMem.length === 1 &&
+        isRgbaDatatype(vol.hdr.datatypeCode) &&
+        !rgbaOverlayMatrix(baseVol, vol)
+      ) {
         this._destroyOverlayOrientCaches(ctx)
         this.overlayRgbaCache = this._prepareRgbaCache(
           ctx,
@@ -1043,7 +1048,9 @@ export abstract class VolumeRendererBase<
       this._destroyOverlayOrientCaches(ctx)
       throw err
     } finally {
-      for (const t of temps) this._deleteTexture(ctx, t)
+      // A single colour overlay is drawn from its temporary.
+      for (const t of temps)
+        if (t !== this.overlayTexture) this._deleteTexture(ctx, t)
     }
   }
 

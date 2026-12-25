@@ -1,3 +1,13 @@
+## 1.0.0-rc.340 (2026-12-25)
+
+### Fixes
+
+- **niivue:** refuse CIFTI-2 files as mesh layers ([#1062](https://github.com/niivue/mono/pull/1062), [#1042](https://github.com/niivue/mono/issues/1042))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.339 (2026-12-25)
 
 ### Features

@@ -105,7 +105,7 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const left = nv.meshes.length
 
       delete target[key]
-      const readd = await why(nv.addMesh(held))
+      const retried = await why(nv.addMesh(held))
       refuse()
       await why(nv.setMesh(0, { color: [1, 0, 0, 1] }))
       delete target[key]
@@ -115,11 +115,11 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       const again = await why(nv.setMesh(0, { color: [0, 1, 0, 1] }))
       const drawn = !!view._getMeshGpu(nv.meshes[0])
       nv.destroy()
-      return { backend: nv.backend, readd, add, edit, rebuild, inDocument, left, uploadsForOther, again, drawn }
+      return { backend: nv.backend, retried, add, edit, rebuild, inDocument, left, uploadsForOther, again, drawn }
     })()`)
     expect(result).toEqual({
       backend,
-      readd: 'ok',
+      retried: 'ok',
       add: 'RangeError',
       edit: 'RangeError',
       rebuild: 'RangeError',

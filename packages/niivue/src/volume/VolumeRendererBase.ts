@@ -472,15 +472,22 @@ export abstract class VolumeRendererBase<
       } else {
         this._destroyRgbaCache(ctx, this.volumeRgbaCache)
         this.volumeRgbaCache = null
-        this.volumeOrientCache = await this._prepareOrientCache(
-          ctx,
-          vol,
-          vol,
-          mtx as Float32Array,
-          0,
-          this.volumeOrientCache,
-          modParams,
-        )
+        try {
+          this.volumeOrientCache = await this._prepareOrientCache(
+            ctx,
+            vol,
+            vol,
+            mtx as Float32Array,
+            0,
+            this.volumeOrientCache,
+            modParams,
+          )
+        } catch (err) {
+          // A failed replacement has already freed its old cache: never reuse it.
+          this._destroyOrientCache(ctx, this.volumeOrientCache)
+          this.volumeOrientCache = null
+          throw err
+        }
         this.volumeTexture = this.volumeOrientCache.outputTexture
       }
       this._afterVolumeOrient(ctx)
@@ -963,77 +970,88 @@ export abstract class VolumeRendererBase<
     const caches = this.overlayOrientCaches
     for (const c of caches.splice(vols.length)) this._destroyOrientCache(ctx, c)
     const temps: TTex[] = []
-    const textures: TTex[] = []
-    for (const [i, vol] of vols.entries()) {
-      const mtx = NVTransforms.calculateOverlayTransformMatrix(
-        baseVol,
-        vol,
-      ) as Float32Array
-      const mod = buildModulationParams(vol, baseVol, [baseVol, ...overlayVols])
-      if (
-        isRgbaDatatype(vol.hdr.datatypeCode) ||
-        (vols.length > 1 &&
-          (this.overlayKeepsColormapAlpha || !this.keepOverlayOrientCaches))
-      ) {
-        this._destroyOrientCache(ctx, caches[i] ?? null)
-        caches[i] = null
-        const t = await this._orientOneShot(
+    try {
+      const textures: TTex[] = []
+      for (const [i, vol] of vols.entries()) {
+        const mtx = NVTransforms.calculateOverlayTransformMatrix(
+          baseVol,
+          vol,
+        ) as Float32Array
+        const mod = buildModulationParams(vol, baseVol, [
+          baseVol,
+          ...overlayVols,
+        ])
+        if (
+          isRgbaDatatype(vol.hdr.datatypeCode) ||
+          (vols.length > 1 &&
+            (this.overlayKeepsColormapAlpha || !this.keepOverlayOrientCaches))
+        ) {
+          this._destroyOrientCache(ctx, caches[i] ?? null)
+          caches[i] = null
+          const t = await this._orientOneShot(
+            ctx,
+            vol,
+            baseVol,
+            mtx,
+            vol.opacity ?? 1,
+            undefined,
+            mod,
+            null,
+            this.overlayKeepsColormapAlpha,
+          )
+          temps.push(t)
+          textures.push(t)
+          continue
+        }
+        const cache = await this._prepareOrientCache(
           ctx,
           vol,
           baseVol,
           mtx,
           vol.opacity ?? 1,
-          undefined,
+          caches[i] ?? null,
           mod,
-          null,
           this.overlayKeepsColormapAlpha,
         )
-        temps.push(t)
-        textures.push(t)
-        continue
+        caches[i] = cache
+        textures.push(cache.outputTexture)
       }
-      const cache = await this._prepareOrientCache(
-        ctx,
-        vol,
-        baseVol,
-        mtx,
-        vol.opacity ?? 1,
-        caches[i] ?? null,
-        mod,
-        this.overlayKeepsColormapAlpha,
-      )
-      caches[i] = cache
-      textures.push(cache.outputTexture)
+      this._afterVolumeOrient(ctx)
+      const colorWeights = this.overlayKeepsColormapAlpha
+        ? stackColorWeights(vols, this.overlayColorBlend)
+        : undefined
+      const want = this.wantedStackBlends
+      this.isOverlayLinear = !!colorWeights && want.slice
+      const [, w, h, d] = baseVol.dimsRAS as number[]
+      const blend = (cw?: number[]) =>
+        this._blendOverlays(
+          ctx,
+          textures,
+          [w, h, d],
+          this.overlayAlphaBlend,
+          this.overlayColorBlend,
+          undefined,
+          cw,
+        )
+      // Each is a whole RGBA8 volume, so only those the view draws.
+      if (colorWeights && want.slice)
+        this._linearOverlayTexture = await blend(colorWeights)
+      if (vols.length === 1) this.overlayTexture = textures[0]
+      else if (!colorWeights || want.render) this.overlayTexture = await blend()
+      if (colorWeights)
+        this._builtStackBlends = {
+          render: this.overlayTexture !== null,
+          slice: want.slice,
+        }
+    } catch (err) {
+      // A failed replacement has already freed its old cache: never reuse it.
+      this._destroyOverlayOrientCaches(ctx)
+      throw err
+    } finally {
+      // A single colour overlay is drawn from its temporary.
+      for (const t of temps)
+        if (t !== this.overlayTexture) this._deleteTexture(ctx, t)
     }
-    this._afterVolumeOrient(ctx)
-    const colorWeights = this.overlayKeepsColormapAlpha
-      ? stackColorWeights(vols, this.overlayColorBlend)
-      : undefined
-    const want = this.wantedStackBlends
-    this.isOverlayLinear = !!colorWeights && want.slice
-    const [, w, h, d] = baseVol.dimsRAS as number[]
-    const blend = (cw?: number[]) =>
-      this._blendOverlays(
-        ctx,
-        textures,
-        [w, h, d],
-        this.overlayAlphaBlend,
-        this.overlayColorBlend,
-        undefined,
-        cw,
-      )
-    // Each is a whole RGBA8 volume, so only those the view draws.
-    if (colorWeights && want.slice)
-      this._linearOverlayTexture = await blend(colorWeights)
-    if (vols.length === 1) this.overlayTexture = textures[0]
-    else if (!colorWeights || want.render) this.overlayTexture = await blend()
-    if (colorWeights)
-      this._builtStackBlends = {
-        render: this.overlayTexture !== null,
-        slice: want.slice,
-      }
-    for (const t of temps)
-      if (t !== this.overlayTexture) this._deleteTexture(ctx, t)
   }
 
   protected _destroyOverlayOrientCaches(ctx: TCtx): void {
@@ -1271,18 +1289,18 @@ export abstract class VolumeRendererBase<
     const safeMods = mods.map((mod) =>
       filterSupportedModulation(mod, limit, this._backendLabel),
     )
-    const sharedModTextures = safeMods.map((mod) =>
-      mod ? this._createModTex(ctx, mod) : null,
-    )
+    const sharedModTextures: (TTex | null)[] = []
     const [dx, dy, dz] = plan.volumeDims
     const finals: TTex[] = []
+    const layers: TTex[] = []
     try {
+      for (const mod of safeMods)
+        sharedModTextures.push(mod ? this._createModTex(ctx, mod) : null)
       for (const desc of plan.chunks) {
         const dims = desc.texDims
         const [ox, oy, oz] = desc.texOrigin
         const scale = [dims[0] / dx, dims[1] / dy, dims[2] / dz]
         const offset = [ox / dx, oy / dy, oz / dz]
-        const layers: TTex[] = []
         for (let i = 0; i < supported.length; i++) {
           const chunkMtx = chunkOverlayMatrix(mtxs[i], scale, offset)
           layers.push(
@@ -1308,7 +1326,12 @@ export abstract class VolumeRendererBase<
           ),
         )
         for (const tex of layers) this._deleteTexture(ctx, tex)
+        layers.length = 0
       }
+    } catch (err) {
+      for (const tex of layers) this._deleteTexture(ctx, tex)
+      for (const tex of finals) this._deleteTexture(ctx, tex)
+      throw err
     } finally {
       for (const texture of sharedModTextures) {
         if (texture) this._deleteTexture(ctx, texture)

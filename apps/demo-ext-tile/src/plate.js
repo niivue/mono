@@ -481,7 +481,7 @@ plateSelect.onchange = async () => {
     plateSelect.value = shown
     url = window
       .prompt(
-        'URL of a MeasurementData.mlf or Index.idx.xml (the host must send CORS)',
+        'URL of a MeasurementData.mlf, Index.idx.xml or Harmony Index.xml (the host must send CORS)',
       )
       ?.trim()
     if (!url) return

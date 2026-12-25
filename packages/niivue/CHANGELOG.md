@@ -1,3 +1,53 @@
+## 1.0.0-rc.342 (2026-12-25)
+
+### Fixes
+
+- **niivue:** free overlay textures when a chunked orient pass fails ([#1064](https://github.com/niivue/mono/pull/1064))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.341 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Harmony 6 and 7 Opera Phenix plates ([#1063](https://github.com/niivue/mono/pull/1063))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.340 (2026-12-25)
+
+### Fixes
+
+- **niivue:** refuse CIFTI-2 files as mesh layers ([#1062](https://github.com/niivue/mono/pull/1062), [#1042](https://github.com/niivue/mono/issues/1042))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.339 (2026-12-25)
+
+### Features
+
+- **niivue:** draw the slide minimap from the level nearest its size ([#1055](https://github.com/niivue/mono/pull/1055))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.338 (2026-12-25)
+
+### Features
+
+- **niivue:** include spatial unit in locationChange event ([#1072](https://github.com/niivue/mono/pull/1072))
+
+### Thank You
+
+- MD Siam Shahariar Khan @Siamkhan121
+
 ## 1.0.0-rc.337 (2026-12-25)
 
 ### Fixes

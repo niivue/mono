@@ -2136,6 +2136,7 @@ export type NiiVueLocationValue = {
 export type NiiVueLocation = {
   /** World position in scene units: micrometers on a micrometer volume. */
   mm: number[]
+  unit: string
   axCorSag: number
   vox: number[]
   frac: number[]

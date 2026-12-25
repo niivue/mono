@@ -1,3 +1,13 @@
+## 1.0.0-rc.338 (2026-12-25)
+
+### Features
+
+- **niivue:** include spatial unit in locationChange event ([#1072](https://github.com/niivue/mono/pull/1072))
+
+### Thank You
+
+- MD Siam Shahariar Khan @Siamkhan121
+
 ## 1.0.0-rc.337 (2026-12-25)
 
 ### Fixes

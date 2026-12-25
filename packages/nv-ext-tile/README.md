@@ -320,6 +320,24 @@ To share one source (a volume and a slide), open it with `fetchOmeZarrChunkedSou
 
 **Neuroglancer Precomputed.** `precomputedStore(store)` reads a Precomputed image volume (`info` at the root; raw (u)int8 to (u)int32 and float32, or uint8 `jpeg` with 1 or 3 channels; unsharded or `neuroglancer_uint64_sharded_v1` with identity or murmurhash3 hashing) as OME-Zarr v2 in the same way, one dataset per scale `key`. More than one channel adds a leading `c` axis, so 3 uint8 channels open as an RGB slide. Sharded scales read byte ranges, so the store needs `getRange` (`FetchStore` and the byte cache have it). Unsharded gzip comes as HTTP `Content-Encoding`, which `fetch` inflates; an unsharded raw chunk stored gzipped without that header is inflated here when it inflates to the chunk size (or is the wrong size itself). Inflation stops at the chunk size for raw chunks, 64 MiB otherwise (sharded chunks and minishard indexes too). A 403 from S3 reads as a missing key only for anonymous reads (no `fetch` option) whose error is `AccessDenied` (or a bodiless HEAD), as S3 answers a missing key that way when listing is off. `png`, `compressed_segmentation` and uint64 fail at open. `info` states no anatomy, so the axes take the default turn unless the second argument gives x, y and z an RFC-4 direction (`precomputedStore(store, ['left-to-right', 'posterior-to-anterior', 'inferior-to-superior'])` for RAS voxels such as BigBrain). As with N5, the URL entry points take it as `adapter`; `openSlide` opens `precomputed://<url>` this way, each z slice a focal plane. Every scale must cover the finest scale's extent (ordinary 2x downsampling): a cropped level is placed by its shape, not its `voxel_offset`.
 
+**Plates.** `openOmeZarrPlate(source)` lists the wells and fields of a multi-well plate (NGFF 0.4 and 0.5) in the `Plate` shape of [`@niivue/nv-ext-microscopy`](../nv-ext-microscopy#multi-well-plates), from a URL, a zipped store (URL or `File`) or the files of its folder:
+
+```ts
+import { loadMicroscopyVolumes } from '@niivue/nv-ext-microscopy'
+import { openOmeZarrPlate } from '@niivue/nv-ext-tile/zarr'
+
+const plate = await openOmeZarrPlate(plateUrl)
+const field = plate.wells[0].fields[0]
+await field.open() // reads the field's metadata: `images` is empty before
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+- Opening reads the plate's metadata and one small file per well, no pixels.
+- A field the store lacks becomes `unavailable` when opened, and `problems` names the file. An absent chunk is not reported: Zarr defines it as the fill value.
+- `plate.problems` lists contradictions, such as a well listed twice or a `field_count` the wells do not match. Fields come only from each well's own list.
+- One image per field, named by its resolution: the finest level of 256 MiB or less per channel, or the coarsest when none is that small. Check `dims` before loading a store with a single level. Without a unit on every axis longer than one slice it is uncalibrated.
+- Labels are neither fields nor channels; open one by its own URL with `loadOmeZarrVolumes`. NGFF states no field positions, so `position` is null.
+
 For a 2D image (one y/x plane per level), `ZarrSlideSource` streams chunks into `NVSlide` as tiles instead:
 
 ```ts

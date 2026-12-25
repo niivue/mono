@@ -111,6 +111,38 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
     }
   })
 
+  test('a thumbnail past its budget leaves the view its place in the cache', async () => {
+    const columns = 100
+    const level: NVSlideLevelManifest = {
+      ...{ index: 0, width: 16 * columns, height: 16, columns, rows: 1 },
+      ...{ tileWidth: 16, tileHeight: 16, downsample: 1 },
+      tiles: Array.from({ length: columns }, (_, x) => ({
+        ...{ x, y: 0, width: 16, height: 16 },
+      })),
+    }
+    const slide = placedSlide(PIECES, [level], 12000)
+    const key = (x: number) => slide.tileKey(level, { x, y: 0 })
+    const saved = globalThis.OffscreenCanvas
+    globalThis.OffscreenCanvas = class {
+      getContext() {
+        return null
+      }
+    } as unknown as typeof OffscreenCanvas
+    try {
+      for (let x = 0; x < columns; x++) {
+        await slide.loadSampleAt(((x + 0.5) * 44) / columns, 8)
+        // A frame: the renderer draws the view's tile, then the minimap.
+        expect(slide.cachedTile(key(0))).not.toBeNull()
+        slide.thumbnailBitmap(undefined, 160)
+      }
+      expect(slide.cachedTile(key(1))).toBeNull() // the cache did overflow
+      expect(slide.cachedTile(key(50))).not.toBeNull() // the thumbnail's own
+    } finally {
+      globalThis.OffscreenCanvas = saved
+      slide.dispose()
+    }
+  })
+
   test('readout follows the placement (PL2): x 13 is frame 1 col 13, x 14 frame 2 col 2', async () => {
     const slide = placedSlide()
     const at = async (x: number) =>

@@ -2184,17 +2184,21 @@ export class NVSlide extends EventTarget {
     }
     const placed = !!this.placementIndex(level)
     const tiles = thumbnailTiles(level, placed)
-    owner.want(
-      isPicked ? tiles.slice(0, this._thumbnailBudget(level)) : tiles,
-      {
-        x: this.manifest.width / 2,
-        y: this.manifest.height / 2,
-      },
-    )
-    // get, not peek: a thumbnail drawn each frame keeps its tiles from eviction.
-    const entries = level.tiles.map((tile) =>
-      tile ? this._cache.get(this.tileKey(level, tile)) : undefined,
-    )
+    const wanted = isPicked
+      ? tiles.slice(0, this._thumbnailBudget(level))
+      : tiles
+    owner.want(wanted, {
+      x: this.manifest.width / 2,
+      y: this.manifest.height / 2,
+    })
+    // get keeps the wanted tiles from eviction, drawn each frame. The others
+    // only peek: refreshed too, they would push out the view's.
+    const kept = new Set(wanted.map(({ tile }) => tile))
+    const entries = level.tiles.map((tile) => {
+      if (!tile) return undefined
+      const k = this.tileKey(level, tile)
+      return kept.has(tile) ? this._cache.get(k) : this._cache.peek(k)
+    })
     const ids = entries.map((e) => e?.id ?? 0)
     const memo = this._thumbs.get(key)
     const lut = this.displayColorLut

@@ -215,12 +215,12 @@ shown above.
 
 ## Images with several channels
 
-Fluorescence images in OME-TIFF, QPTIFF, Zeiss CZI and OME-Zarr often have many channels. They
-open blended together, using the channel names and colours stored in the
-file. The contrast comes from a quick look at a low-resolution copy, unless an
-OME-Zarr image gives its own. When the file does not say which
-channels to show, the first four are shown. Hidden channels are not
-downloaded until you show them.
+Fluorescence images in OME-TIFF, QPTIFF, Leica SCN, Zeiss CZI and OME-Zarr often
+have many channels. They open blended together, using the channel names and
+colours stored in the file. The contrast comes from a quick look at a
+low-resolution copy, unless an OME-Zarr image gives its own. When the file does
+not say which channels to show, the first four are shown. Hidden channels are
+not downloaded until you show them.
 
 Three 8-bit channels in an OME-Zarr image are shown as an ordinary colour
 picture, and a one-channel OME-Zarr image is shown in grey.
@@ -251,7 +251,8 @@ Besides standard pyramidal TIFF, these open as you would expect: Philips
 TIFF, Hamamatsu NDPI (up to 4 GiB) and Argos z-stacks. Ventana BIF tile
 joints, Trestle overlaps and Leica SCN regions open placed as the scanner
 laid them out; pass `tiff: { placement: false }` to `openSlide` for the grid
-of tiles stored in the file.
+of tiles stored in the file. A Leica SCN file opens on its first focal plane, and
+a fluorescence one on its first scanned region; the console says what is left out.
 
 ## Opening one format directly
 

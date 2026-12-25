@@ -1459,6 +1459,55 @@ test('QPTIFF: each channel is a pyramid of its own pages', async () => {
   expect(beside.manifest.levels).toHaveLength(1)
 })
 
+test('Leica SCN fluorescence: channels by index, not file order; hidden planes and regions warn', async () => {
+  const dim = (r: number, c: number, z: number, ifd: number) =>
+    `<dimension r="${r}" c="${c}" z="${z}" ifd="${ifd}" />`
+  // 40x32 at 500 nm; indices start at 1, and the last channel's pages and label
+  // come first, each r 1 before r 0.
+  const image = (dims: string, x: number) =>
+    `<image><pixels sizeX="40" sizeY="32">${dims}</pixels><view sizeX="20000" sizeY="16000" offsetX="${x}" offsetY="0" /><illuminationSource>fluorescence</illuminationSource><channel index="2" name="L5 &amp; Empty" rgb="#00ff40" /><channel index="1" name="405|Empty" rgb="#0000ff" /></image>`
+  const macro =
+    '<image><pixels sizeX="48" sizeY="48"><dimension r="0" ifd="0" /></pixels><view sizeX="100000" sizeY="100000" offsetX="0" offsetY="0" /><illuminationSource>fluorescence</illuminationSource></image>'
+  const dims =
+    dim(1, 2, 0, 1) + dim(0, 2, 0, 2) + dim(1, 1, 0, 3) + dim(0, 1, 0, 4)
+  const file = (body: string) =>
+    writeTiff([
+      {
+        ...rawLevel(0, 48, 48, 16),
+        ascii: {
+          270: `<scn><collection sizeX="100000" sizeY="100000">${macro}${body}</collection></scn>`,
+        },
+      },
+      grayLevel(1, 1, 20, 16),
+      grayLevel(1, 0, 40, 32),
+      grayLevel(0, 1, 20, 16),
+      grayLevel(0, 0, 40, 32),
+    ])
+  const warn = console.warn
+  const warned: unknown[] = []
+  console.warn = (m: unknown) => warned.push(m)
+  try {
+    const { source } = await open(file(image(dims, 1000)))
+    const m = source.manifest
+    expect(m.levels.map((l) => l.width)).toEqual([40, 20])
+    expect(m.pixelSpacingMM).toEqual([0.0005, 0.0005])
+    expect(m.channelInfo?.map((c) => [c.name, c.rgb])).toEqual([
+      ['405|Empty', [0, 0, 255]],
+      ['L5 & Empty', [0, 255, 64]],
+    ])
+    expect(await planeIds(source, [0, 1])).toEqual([0, 1000])
+    expect(await planeIds(source, [0, 1], 1)).toEqual([100, 1100])
+    expect(warned).toEqual([])
+    await open(file(image(dims + dim(0, 1, 1, 9), 1000) + image(dims, 30000)))
+    expect(warned).toEqual([
+      'Leica SCN: showing the first of 2 focal planes',
+      'Leica SCN: 1 of 2 regions not shown',
+    ])
+  } finally {
+    console.warn = warn
+  }
+})
+
 // A grey 1-sample pyramid (grayLevel id 0): 40x32 and 20x16, 16 px tiles.
 const grayPyramid = (dtype: object = {}) => [
   grayLevel(0, 0, 40, 32, dtype),

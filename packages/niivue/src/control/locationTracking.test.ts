@@ -82,4 +82,5 @@ test('a PAQD readout names labels from the table minimum', () => {
     0,
   )
   expect(msg?.string).toContain('two (80%) one (20%)')
+  expect(msg?.unit).toBe('mm')
 })

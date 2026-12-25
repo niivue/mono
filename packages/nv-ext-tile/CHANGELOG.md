@@ -1,3 +1,18 @@
+## 1.0.0-rc.261 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open ZEN tile sets saved as one CZI per tile ([#1074](https://github.com/niivue/mono/pull/1074))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.346
+- Updated nv-ext-microscopy to 1.0.0-rc.28
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.260 (2026-12-25)
 
 ### Features

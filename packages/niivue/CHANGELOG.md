@@ -1,3 +1,13 @@
+## 1.0.0-rc.346 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open ZEN tile sets saved as one CZI per tile ([#1074](https://github.com/niivue/mono/pull/1074))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.345 (2026-12-25)
 
 ### Features

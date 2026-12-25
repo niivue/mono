@@ -1,3 +1,18 @@
+## 1.0.0-rc.260 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open fluorescence Zeiss CZI slides ([#1067](https://github.com/niivue/mono/pull/1067))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.345
+- Updated nv-ext-microscopy to 1.0.0-rc.27
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.259 (2026-12-25)
 
 ### Updated Dependencies

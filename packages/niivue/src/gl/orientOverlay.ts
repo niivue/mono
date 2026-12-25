@@ -1069,6 +1069,9 @@ function runOneShotOrient(
       outline,
     )
     return res.outputTexture
+  } catch (err) {
+    gl.deleteTexture(res.outputTexture)
+    throw err
   } finally {
     gl.deleteTexture(res.inputTexture)
     gl.deleteTexture(res.colormapTexture)
@@ -1188,6 +1191,7 @@ export function overlay2TextureChunked(
       const offset = [ox / dx, oy / dy, oz / dz]
       const outputTexture =
         i === 0 ? res.outputTexture : createRGBATexture(gl, desc.texDims)
+      out.push(outputTexture)
       runOrientPass(
         gl,
         {
@@ -1203,8 +1207,10 @@ export function overlay2TextureChunked(
         false,
         true,
       )
-      out.push(outputTexture)
     }
+  } catch (err) {
+    for (const tex of out) gl.deleteTexture(tex)
+    throw err
   } finally {
     if (res) {
       gl.deleteTexture(res.inputTexture)

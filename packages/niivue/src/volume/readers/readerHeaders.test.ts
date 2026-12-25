@@ -78,7 +78,8 @@ function ecatFile(
   dv.setInt32(0, 1296127058)
   dv.setInt16(50, 7)
   dv.setFloat32(144, calibration)
-  dv.setInt32(512, 31)
+  dv.setInt32(512, 30) // one of 31 entries used
+  dv.setInt32(524, 1)
   dv.setInt32(532, 3) // first volume at block 3, subheader in block 2
   dv.setUint16(1024, type)
   ;[4, 3, 2].forEach((v, i) => {
@@ -382,6 +383,47 @@ describe('volume reader headers', () => {
     expect([...new Float32Array(img as ArrayBuffer)]).toEqual(
       ramp(24).map((i) => voxel(i) * scale),
     )
+  })
+
+  test('ecat frames past the 31 of the first directory', () => {
+    const dv = new DataView(new ArrayBuffer(67 * 512))
+    const directory = (block: number, header: number[], frames: number[]) => {
+      const at = (block - 1) * 512
+      header.forEach((v, i) => {
+        dv.setInt32(at + i * 4, v)
+      })
+      frames.forEach((v, i) => {
+        dv.setInt32(at + 20 + i * 16, v)
+      })
+    }
+    const blocks = ramp(31).map((i) => 3 + 2 * i)
+    dv.setInt32(0, 1296127058)
+    dv.setInt16(50, 7)
+    dv.setFloat32(144, 20)
+    directory(2, [0, 65, 0, 31], blocks)
+    directory(65, [30, 2, 2, 1], [66])
+    ;[...blocks, 66].forEach((block, i) => {
+      const at = (block - 1) * 512
+      ;[6, 0, 1, 1, 1].forEach((v, j) => {
+        dv.setUint16(at + j * 2, v)
+      })
+      dv.setFloat32(at + 26, i % 2 ? 0.125 : 0.5)
+      dv.setInt16(at + 512, 100)
+    })
+    const values = ramp(32).map((i) => (i % 2 ? 250 : 1000))
+    const read = () => {
+      const { hdr, img } = ecat.read(dv.buffer as ArrayBuffer)
+      return [hdr.dims[4], ...new Float32Array(img as ArrayBuffer)]
+    }
+    expect(read()).toEqual([32, ...values])
+    dv.setInt32(516, 2) // a full directory can be the last
+    expect(read()).toEqual([31, ...values.slice(0, 31)])
+    // A directory with room left still links on; its spare entry is stale.
+    directory(2, [1, 65, 0, 30], blocks)
+    directory(65, [29, 2, 2, 2], [blocks[30], 66])
+    expect(read()).toEqual([32, ...values])
+    dv.setInt32(64 * 512 + 4, 65) // links to itself
+    expect(read).toThrow('directory is damaged')
   })
 
   // ITK ends a detached header with the `data file` line, without a blank line

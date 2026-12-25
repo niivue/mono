@@ -22,26 +22,22 @@ export function read(
   // Unset (0) in files without a calibration.
   const calibration = reader.getFloat32(144, false) || 1
 
-  let pos = 512
-  let vols = 0
+  // A directory lists up to 31 frames and links to the next by block number,
+  // counted from 1. The last links back to the first, in block 2.
+  let block = 2
+  const visited = new Set<number>()
   const frame_duration: number[] = []
-  let rawImg = new Float32Array()
+  const frames: Float32Array[] = []
   while (true) {
-    const hdr0 = reader.getInt32(pos, false)
-    const hdr3 = reader.getInt32(pos + 12, false)
-    if (hdr0 + hdr3 !== 31) {
-      break
+    const pos = (block - 1) * 512
+    const free = reader.getInt32(pos, false)
+    const used = reader.getInt32(pos + 12, false)
+    if (free < 0 || used < 0 || free + used !== 31 || visited.has(block)) {
+      throw new Error('ECAT frame directory is damaged')
     }
-    let lpos = pos + 20
-    let r = 0
-    let voloffset = 0
-    while (r < 31) {
-      voloffset = reader.getInt32(lpos, false)
-      lpos += 16
-      if (voloffset === 0) {
-        break
-      }
-      r++
+    visited.add(block)
+    for (let r = 0; r < used; r++) {
+      const voloffset = reader.getInt32(pos + 20 + r * 16, false)
       let ipos = voloffset * 512
       const spos = ipos - 512
       const data_type = reader.getUint16(spos, false)
@@ -74,16 +70,19 @@ export function read(
       } else {
         log.warn(`Unknown ECAT data type ${data_type}`)
       }
-      const prevImg = rawImg.slice(0)
-      rawImg = new Float32Array(prevImg.length + newImg.length)
-      rawImg.set(prevImg)
-      rawImg.set(newImg, prevImg.length)
-      vols++
+      frames.push(newImg)
     }
-    if (voloffset === 0) break
-    pos += 512
+    block = reader.getInt32(pos + 4, false)
+    if (block >= 0 && block <= 2) break
   }
 
+  const vols = frames.length
+  const rawImg = new Float32Array(frames.reduce((n, f) => n + f.length, 0))
+  let at = 0
+  for (const frame of frames) {
+    rawImg.set(frame, at)
+    at += frame.length
+  }
   hdr.dims[4] = vols
   hdr.pixDims[4] = frame_duration[0]
   if (vols > 1) {
@@ -104,5 +103,5 @@ export function read(
   hdr.numBitsPerVoxel = 32
   hdr.datatypeCode = NiiDataType.DT_FLOAT32
 
-  return { hdr, img: rawImg.buffer as ArrayBuffer }
+  return { hdr, img: rawImg.buffer }
 }

@@ -675,6 +675,7 @@ addSegButton.onclick = async () => {
     const added = shownSeg()
     if (added && nv1.getFrame4D(added.id) !== nv1.getFrame4D(raw.id))
       await nv1.setFrame4D(added.id, nv1.getFrame4D(raw.id))
+    if (superseded()) return
     say(
       `Added segmentation ${volume.name}` +
         (match >= 0 ? '' : ' (no level matches the channels grid)') +

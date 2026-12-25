@@ -51,7 +51,7 @@ const OPENSLIDE_CREDITS: Record<string, NVSlideAttribution> = {
   'Olympus/OS-1.zip': { license: FREE },
   'Mirax/Mirax2-Fluorescence-1.zip': { credit: 'Yves Sucaet', license: FREE },
   'Leica/Leica-1.scn': { credit: 'Yves Sucaet', license: FREE },
-  'Leica/Leica-Fluorescence-1.scn': { license: FREE },
+  'Leica/Leica-Fluorescence-1.scn': { credit: 'Yves Sucaet', license: FREE },
   'Ventana/Ventana-1.bif': { credit: 'PathAI' },
   'DICOM/3DHISTECH-1.zip': { credit: '3DHISTECH' },
   'DICOM/3DHISTECH-2.zip': { credit: 'Dr. Mario Kreutzfeldt' },
@@ -361,6 +361,7 @@ export const sourceGroups = [
         title: 'Multicolor mouse brain, ChroMS microscopy, idr0048',
         citation:
           'Abdeladim, L., et al. (2019). Nature Communications. Image Data Resource. https://doi.org/10.17867/10000142',
+        // As IDR's study page states; its DataCite record says CC BY.
         license: 'CC BY-NC 4.0',
         url: 'https://doi.org/10.1038/s41467-019-09552-9',
       },

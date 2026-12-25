@@ -818,8 +818,8 @@ and its volumes alive."""
         convention and the CSS-pixel/devicePixelRatio conversion.
 
         Returns null when the point misses every tile, lands on a 3D render tile,
-        or no volume is loaded. World coordinates are scene units as loaded:
-        micrometers on a micrometer volume (`xyzt_units` MICRON), not converted.
+        or no volume is loaded. World coordinates are in the scene's
+        unit: that of the first volume that states one (`xyzt_units`), else mm.
 
         Parameters
         ----------
@@ -1194,8 +1194,8 @@ and its volumes alive."""
         """Crosshair position in **RAS world millimetres** (x = right, y = anterior, z = superior), converted from the scene-fraction {@link crosshairPos}.
 
         Pairs with {@link setCrosshairPos}, which takes the same units.
-        World coordinates are scene units as loaded: micrometers on a micrometer
-        volume (`xyzt_units` MICRON, e.g. OME-TIFF/OME-Zarr), not converted.
+        World coordinates are in the scene's unit: that of the first volume that
+        states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
 
         Returns
         -------
@@ -2149,8 +2149,8 @@ and its volumes alive."""
 
         Replaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm
         directly. To set a fraction instead, assign {@link crosshairPos}.
-        World coordinates are scene units as loaded: micrometers on a micrometer
-        volume (`xyzt_units` MICRON, e.g. OME-TIFF/OME-Zarr), not converted.
+        World coordinates are in the scene's unit: that of the first volume that
+        states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
 
         Parameters
         ----------

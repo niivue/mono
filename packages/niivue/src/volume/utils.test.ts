@@ -1,5 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test'
-import { log } from '@/logger'
+import { describe, expect, test } from 'bun:test'
 import { calculateRAS, vox2mm } from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTIHeader, NVImage } from '@/NVTypes'
@@ -34,7 +33,6 @@ import {
   toTypedViewOrU8,
   volumeTR,
   voxelSizeMM,
-  warnMixedUnits,
 } from './utils'
 
 // ---------------------------------------------------------------------------
@@ -285,10 +283,12 @@ describe('hdrToArrayBuffer', () => {
       NiiDataType.DT_UINT8,
     )
     hdr.intent_name = 'freesurfer' // picks the label table on reload
+    hdr.xyzt_units = 0
     const buf = hdrToArrayBuffer(hdr)
     const view = new DataView(buf.buffer)
     expect(view.getInt32(0, true)).toBe(348)
     expect(new TextDecoder().decode(buf.subarray(328, 338))).toBe('freesurfer')
+    expect(buf[123]).toBe(0) // unknown stays unknown
   })
 })
 
@@ -877,19 +877,6 @@ describe('voxelSizeMM', () => {
     const hdr = { xyzt_units: 10 }
     expect(voxelSizeMM({ pixDimsRAS: [3, 2, 2, 3], hdr })).toEqual([2, 2, 3])
     expect(voxelSizeMM({ hdr })).toBeNull()
-  })
-})
-
-describe('warnMixedUnits', () => {
-  test('warns only for volumes whose units differ from the base', () => {
-    const warn = spyOn(log, 'warn').mockImplementation(() => {})
-    const mm = { name: 'mm', hdr: { xyzt_units: 10 } }
-    const um = { name: 'um', hdr: { xyzt_units: 11 } }
-    warnMixedUnits(mm, [mm, um])
-    warnMixedUnits(undefined, [um])
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(String(warn.mock.calls[0]?.[0])).toContain("'um' is in µm")
-    warn.mockRestore()
   })
 })
 

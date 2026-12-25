@@ -33,6 +33,7 @@ import {
   tiffTimepointCount,
   tiffVolumeAffine,
 } from './tiffVolume'
+import { NIFTI_UNITS_MICRON, withSpatialUnits } from './utils'
 
 /** Options for {@link loadTiffVolumes}. */
 export interface TiffLoadOptions {
@@ -62,6 +63,7 @@ export function tiffChannelFile(volume: TiffVolume, name: string): File {
     volume.img,
     name,
     tiffVolumeAffine(volume).flat(),
+    withSpatialUnits(10, volume.isCalibrated ? NIFTI_UNITS_MICRON : 0),
   )
 }
 

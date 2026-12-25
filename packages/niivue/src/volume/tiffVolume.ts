@@ -75,6 +75,8 @@ export interface TiffVolume {
   dims: [number, number, number]
   /** Voxel size in micrometres. */
   spacingUm: [number, number, number]
+  /** False when the file gives no pixel size: `spacingUm` is then a stand-in. */
+  isCalibrated: boolean
   datatypeCode: number
   bitsPerVoxel: number
   img: TypedVoxelArray
@@ -351,7 +353,7 @@ function scalarDatatype(image: TiffImage): { code: number; bits: number } {
 function resolveSpacing(
   source: TiffSource,
   planeCount: number,
-): [number, number, number] {
+): Pick<TiffVolume, 'spacingUm' | 'isCalibrated'> {
   const stated = source.ome?.spacingUm ?? source.lsm?.spacingUm
   let x = stated?.[0] ?? 0
   let y = stated?.[1] ?? 0
@@ -368,14 +370,15 @@ function resolveSpacing(
   if (z === 0 && source.imagej) {
     z = source.imagej.spacingUm
   }
-  if (x === 0 && y === 0) {
+  const isCalibrated = x > 0 || y > 0
+  if (!isCalibrated) {
     x = 1
     y = 1
   }
   if (x === 0) x = y
   if (y === 0) y = x
   if (z === 0) z = planeCount > 1 ? Math.max(x, y) : x
-  return [x, y, z]
+  return { spacingUm: [x, y, z], isCalibrated }
 }
 
 /**
@@ -458,7 +461,7 @@ export async function readTiffVolume(
   return {
     name: source.ome?.imageName ?? 'TIFF',
     dims: [width, height, nz],
-    spacingUm: resolveSpacing(source, nz),
+    ...resolveSpacing(source, nz),
     datatypeCode: datatype.code,
     bitsPerVoxel: datatype.bits,
     img,

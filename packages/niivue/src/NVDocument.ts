@@ -85,6 +85,7 @@ import type {
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
 import { isPairedDataLinkable } from '@/volume/pairedImage'
+import { convertSpatialUnits, spatialCode } from '@/volume/utils'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -159,6 +160,9 @@ export type NVDocumentVolume = {
   /** Written only when true. Absent, the volume counts as oriented whatever
    * its file says, so older documents open as they were saved. */
   isOrientationUnknown?: boolean
+  /** NIfTI spatial code (1 m, 2 mm, 3 um) the volume had in the scene. Written
+   * when its header is not embedded: the file or source may state another. */
+  spatialUnit?: number
   frame4D?: number
   /**
    * Lazy or streamed source (no version bump: an older reader keeps the
@@ -552,6 +556,8 @@ export function serialize(
         }
       }
 
+      const unit = spatialCode(v.hdr.xyzt_units)
+      if (!vol.data && unit) vol.spatialUnit = unit
       return vol
     })
 
@@ -1077,6 +1083,7 @@ export function installVolume(
   prepared: NVImage,
   v: NVDocumentVolume,
 ): NVImage {
+  convertSpatialUnits(prepared, v.spatialUnit ?? 0)
   const vol = model.addPreparedVolume(prepared)
   // Restore the saved id so `modulationImage` / `attachedToId` links keep
   // pointing at the same volume. addPreparedVolume derived one from the name, which

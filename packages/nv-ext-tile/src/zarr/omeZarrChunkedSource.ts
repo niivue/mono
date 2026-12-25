@@ -359,7 +359,7 @@ export function omeZarrChunkedSource(
   checkOmeZarrIndex('channel', channel, source.channelCount)
   const timepoint = options.timepoint ?? 0
   checkOmeZarrIndex('timepoint', timepoint, source.timepointCount)
-  const units = omeZarrSceneUnits(source)
+  const units = omeZarrSceneUnits(source, options.storedOrder)
   const shown = omeZarrPresentation(source, options.storedOrder, units.perUm)
   const { perm, affine } = shown
   // A scanner affine may scale as well as rotate: spacing follows its columns.

@@ -68,6 +68,7 @@ export const type = 'nii'
 /** Header from the .HEAD text; the .BRIK holds only voxels. */
 export function readHeader(dataBuffer: ArrayBuffer): NIFTI1 {
   const hdr = new nifti.NIFTI1() as NIFTI1
+  hdr.xyzt_units = 10 // mm, seconds
   // Host order unless BYTEORDER_STRING says otherwise.
   hdr.littleEndian = isPlatformLittleEndian()
   hdr.dims[0] = 3

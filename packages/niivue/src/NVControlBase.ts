@@ -303,6 +303,7 @@ import type {
 import * as NVVolumeTransforms from '@/volume/transforms'
 import {
   affineColumnSpacing,
+  affineInUnitOf,
   calculateWorldExtents,
   calMinMaxFrame,
   frameHistogram,
@@ -311,9 +312,10 @@ import {
   reorientDrawingToNative,
   reorientDrawingToRAS,
   shownFrame,
+  spatialCode,
   transformFields,
+  unifySpatialUnits,
   volumeTR,
-  warnMixedUnits,
 } from '@/volume/utils'
 import { assignUniqueVolumeIds, uniqueVolumeId } from '@/volume/volumeIds'
 import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
@@ -571,6 +573,16 @@ type PreparedDocumentVolume = {
   /** Its source, when streamed: it then has no `image`. */
   stream?: ChunkedVolumeSource
 } | null
+
+/** The spatial code of a document's first volume that states a unit, or 0. */
+function documentSpatialUnit(volumes: PreparedDocumentVolume[]): number {
+  for (const p of volumes) {
+    const xyzt = p?.image?.hdr.xyzt_units ?? p?.stream?.xyztUnits ?? 10
+    const code = p && (p.entry.spatialUnit ?? spatialCode(xyzt))
+    if (code) return code
+  }
+  return 0
+}
 
 const DOCUMENT_ERROR_ORDER: Record<DocumentLoadErrorKind, number> = {
   volume: 0,
@@ -1405,8 +1417,8 @@ export default class NiiVue extends EventTarget {
    * convention and the CSS-pixel/devicePixelRatio conversion.
    *
    * Returns null when the point misses every tile, lands on a 3D render tile,
-   * or no volume is loaded. World coordinates are scene units as loaded:
-   * micrometers on a micrometer volume (`xyzt_units` MICRON), not converted.
+   * or no volume is loaded. World coordinates are in the scene's
+   * unit: that of the first volume that states one (`xyzt_units`), else mm.
    */
   canvasToMM(
     canvasX: number,
@@ -4510,7 +4522,7 @@ export default class NiiVue extends EventTarget {
     // The new set replaces the old one, so ids only need to be unique within it
     // (the same URL listed twice gets `<id>` and `<id>-2`).
     assignUniqueVolumeIds(loaded)
-    warnMixedUnits(loaded[0], loaded.slice(1))
+    unifySpatialUnits(loaded)
     // Atomic swap: keep refs to the old volumes so we can release their GPU
     // resources AFTER the new bind groups are live. Replace the model's
     // volume array in place — the view's bind groups still point at the old
@@ -6637,6 +6649,7 @@ export default class NiiVue extends EventTarget {
       // The file's header has the loaded pose: keep the current one.
       rebuilt.hdr.affine = vol.hdr.affine
       rebuilt.hdr.pixDims.splice(1, 3, ...vol.hdr.pixDims.slice(1, 4))
+      rebuilt.hdr.xyzt_units = vol.hdr.xyzt_units
       const { pixDims: _, qfac, ...forms } = transformFields(vol.hdr)
       Object.assign(rebuilt.hdr, forms)
       rebuilt.hdr.pixDims[0] = qfac
@@ -6725,8 +6738,8 @@ export default class NiiVue extends EventTarget {
    * Crosshair position in **RAS world millimetres** (x = right, y = anterior,
    * z = superior), converted from the scene-fraction {@link crosshairPos}.
    * Pairs with {@link setCrosshairPos}, which takes the same units.
-   * World coordinates are scene units as loaded: micrometers on a micrometer
-   * volume (`xyzt_units` MICRON, e.g. OME-TIFF/OME-Zarr), not converted.
+   * World coordinates are in the scene's unit: that of the first volume that
+   * states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
    * @example const [x, y, z] = nv1.getCrosshairPos() // mm
    */
   getCrosshairPos(): [number, number, number] {
@@ -6744,8 +6757,8 @@ export default class NiiVue extends EventTarget {
    *
    * Replaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm
    * directly. To set a fraction instead, assign {@link crosshairPos}.
-   * World coordinates are scene units as loaded: micrometers on a micrometer
-   * volume (`xyzt_units` MICRON, e.g. OME-TIFF/OME-Zarr), not converted.
+   * World coordinates are in the scene's unit: that of the first volume that
+   * states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
    * @param pos - [x, y, z] in world mm
    * @example nv1.setCrosshairPos([0, -18, 12]) // mm
    */
@@ -9266,12 +9279,12 @@ export default class NiiVue extends EventTarget {
         )
         return false
       }
+      const affine = affineInUnitOf(nii, back)
       const isSame =
-        sameDims &&
-        (!hasTransform || isSameGrid(nii.hdr.affine, back.hdr.affine, nd))
+        sameDims && (!hasTransform || isSameGrid(affine, back.hdr.affine, nd))
       const drawImg = isSame
         ? reorientDrawingToRAS(back, imgData)
-        : remapDrawingToRAS(back, imgData, nd, nii.hdr.affine)
+        : remapDrawingToRAS(back, imgData, nd, affine)
       if (typeof drawImg === 'string') {
         const bd = back.hdr.dims
         log.warn(
@@ -10073,6 +10086,7 @@ export default class NiiVue extends EventTarget {
     this._documentTail = load
     try {
       const firstStream = volumes.findIndex((p) => p?.stream)
+      const spatialUnit = documentSpatialUnit(volumes)
       const rest = firstStream < 0 ? [] : volumes.splice(firstStream)
       // A listener may start another load, so none runs until the scene is whole.
       const held: Event[] = []
@@ -10082,13 +10096,16 @@ export default class NiiVue extends EventTarget {
         committed = this._commitDocument(doc, restore, {
           volumes,
           rest,
+          spatialUnit,
           meshes,
           errors,
           atStart,
           fill: options?.fill ?? this._settingsFillPolicy,
         })
         // After the commit, which may rename them.
-        reserved.push(...rest.flatMap((p) => (p ? { id: p.entry.id } : [])))
+        reserved.push(
+          ...rest.flatMap((p) => (p ? { id: p.entry.id, spatialUnit } : [])),
+        )
         this.model.reservedVolumes = reserved
       } finally {
         // Includes events the listeners emit, so the order holds.
@@ -10119,6 +10136,7 @@ export default class NiiVue extends EventTarget {
     prepared: {
       volumes: PreparedDocumentVolume[]
       rest: PreparedDocumentVolume[]
+      spatialUnit: number
       meshes: NVMeshType[]
       errors: DocumentLoadError[]
       atStart: {
@@ -10130,7 +10148,8 @@ export default class NiiVue extends EventTarget {
       fill: SettingsFillPolicy | undefined
     },
   ): { installed: (NVImage | null)[]; slideGen: number } {
-    const { volumes, rest, meshes, errors, atStart, fill } = prepared
+    const { volumes, rest, spatialUnit, meshes, errors, atStart, fill } =
+      prepared
     // It would write its own camera over the document's.
     this._animation?.stop('superseded')
     this.closeDrawing()
@@ -10242,6 +10261,8 @@ export default class NiiVue extends EventTarget {
     // Reconstruction goes through the model (_finishDocument updates the
     // GPU), so emit the events the controller's addVolume/addMesh/
     // addSignal would have: each after its item is in the collection.
+    // Late volumes take the document's unit: its annotations and pan are in it.
+    unifySpatialUnits(lateVolumes, spatialUnit)
     const installed = volumes.map((p) =>
       this._installDocumentVolume(p, restore),
     )

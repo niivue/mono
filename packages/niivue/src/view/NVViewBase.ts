@@ -961,6 +961,7 @@ export abstract class NVViewBase<
       volumes,
       md.volume.isNearestInterpolation,
     )
+    const isOriented = !volumes[0]?.isOrientationUnknown
     const screenSlices = frame.screenSlices
     this.screenSlices = screenSlices
     const ann3DData = mergeRenderData(
@@ -1350,6 +1351,7 @@ export abstract class NVViewBase<
         tile.space !== 'global3d' &&
         tile.axCorSag === NVConstants.SLICE_TYPE.RENDER &&
         tile.renderOrientation === undefined &&
+        isOriented &&
         md.ui.isOrientCubeVisible &&
         this._canDrawOrientCube()
       ) {
@@ -1360,6 +1362,7 @@ export abstract class NVViewBase<
       }
       // Orientation labels
       if (
+        isOriented &&
         tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER &&
         (tile.showLabels ?? md.ui.isOrientationTextVisible)
       ) {
@@ -1387,7 +1390,9 @@ export abstract class NVViewBase<
     }
     this._drawCompasses(
       pass,
-      sliceCompasses(md, screenSlices, this._dpr, this._isWebGPU),
+      isOriented
+        ? sliceCompasses(md, screenSlices, this._dpr, this._isWebGPU)
+        : [],
     )
     this._setFullViewport(pass)
     if (md.ui.isColorbarVisible) {

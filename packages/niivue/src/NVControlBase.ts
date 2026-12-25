@@ -8434,6 +8434,9 @@ export default class NiiVue extends EventTarget {
           hdr,
           img,
           volume.name ? `${volume.name}_${name}` : name,
+          Infinity,
+          undefined,
+          volume.isOrientationUnknown,
         )
       }
     }

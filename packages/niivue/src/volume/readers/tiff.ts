@@ -25,7 +25,11 @@ export async function read(
   buffer: ArrayBuffer,
   _name?: string,
   _pairedImgData: ArrayBuffer | null = null,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+): Promise<{
+  hdr: NIFTI1 | NIFTI2
+  img: ArrayBuffer | TypedVoxelArray
+  isOrientationUnknown: true
+}> {
   const source = await openTiff(buffer)
   const channels = tiffChannelCount(source)
   const timepoints = tiffTimepointCount(source, [0])
@@ -59,5 +63,5 @@ export async function read(
   hdr.datatypeCode = volume.datatypeCode
   hdr.numBitsPerVoxel = volume.bitsPerVoxel
   hdr.description = volume.name.slice(0, 80)
-  return { hdr, img: volume.img }
+  return { hdr, img: volume.img, isOrientationUnknown: true }
 }

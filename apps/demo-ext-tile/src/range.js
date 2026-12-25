@@ -1238,6 +1238,7 @@ function createZarrChunkedSource(source) {
     levels: base.levels,
     affine: base.affine,
     xyztUnits: base.xyztUnits,
+    isOrientationUnknown: base.isOrientationUnknown,
     async fetchChunk(req) {
       const key = `${req.levelIndex}|${req.texOrigin.join(',')}|${req.texDims.join(',')}`
       // Record every live-serial fetch. The strip keys cells by brickKey and lights a

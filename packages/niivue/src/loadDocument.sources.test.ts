@@ -323,7 +323,8 @@ test('a streamed volume that fails to open is skipped; the rest of the document 
 
 test('restore keeps every saved display field of a streamed volume', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
-  await nv.loadChunkedVolume(chunkedSource({ revision: 'r1' }), {
+  const unoriented = { ...chunkedSource(), isOrientationUnknown: true }
+  await nv.loadChunkedVolume(unoriented, {
     coarseFloor: false,
     descriptor: DESCRIPTOR,
     calMin: 5,
@@ -348,7 +349,8 @@ test('restore keeps every saved display field of a streamed volume', async () =>
     v.colormapType,
     v.isLegendVisible,
     v.visible,
-  ]).toEqual([true, true, 1, false, false])
+    v.isOrientationUnknown,
+  ]).toEqual([true, true, 1, false, false, true])
 })
 
 test('loadVolumes supersedes a document still restoring', async () => {

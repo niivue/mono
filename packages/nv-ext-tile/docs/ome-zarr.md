@@ -197,6 +197,8 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
 - Without an affine, axes that state an RFC-4 anatomical direction
   (left/right, anterior/posterior, inferior/superior) are placed on RAS;
   otherwise row 0 shows at the top of an axial view and slice 0 is superior.
+  Unless every spatial axis states one, no orientation letters, compass or
+  cube are drawn while the image is the background.
 - A 0.6 `affine` places and orients the volume, its x, y, z read as RAS+.
   Streaming refuses one near 45 degrees oblique; loading a whole level
   takes any angle.

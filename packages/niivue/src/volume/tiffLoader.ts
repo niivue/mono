@@ -148,6 +148,7 @@ export async function tiffVolumesFrom(
       url: tiffChannelFile(volume, name),
       name,
       colormap: colormaps[order],
+      isOrientationUnknown: true,
       ...(count > 1 && {
         frameSource: {
           count,

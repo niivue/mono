@@ -110,6 +110,7 @@ export async function volumesFrom(
         units,
       ),
       name,
+      isOrientationUnknown: true,
       // An opaque color image would hide the ones before it.
       ...(datatypeCode === NiiDataType.DT_RGB24
         ? { visible: order === 0 }

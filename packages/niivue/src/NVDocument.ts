@@ -156,6 +156,9 @@ export type NVDocumentVolume = {
   modulationImage?: string
   isColorbarVisible?: boolean
   isLegendVisible?: boolean
+  /** Written only when true. Absent, the volume counts as oriented whatever
+   * its file says, so older documents open as they were saved. */
+  isOrientationUnknown?: boolean
   frame4D?: number
   /**
    * Lazy or streamed source (no version bump: an older reader keeps the
@@ -488,6 +491,7 @@ export function serialize(
         ]),
       }
       if (v.visible === false) vol.visible = false
+      if (v.isOrientationUnknown) vol.isOrientationUnknown = true
       const source = documentSource(v, kept)
       if (source) vol.source = source
       if (v.hiddenLabels?.length) vol.hiddenLabels = [...v.hiddenLabels]
@@ -1082,6 +1086,7 @@ export function installVolume(
   if (v.id !== undefined && v.id !== vol.id)
     vol.id = uniqueVolumeId(v.id, model.volumes, vol)
   if (v.isLegendVisible !== undefined) vol.isLegendVisible = v.isLegendVisible
+  vol.isOrientationUnknown = v.isOrientationUnknown
   if (v.frame4D !== undefined) vol.frame4D = v.frame4D
   // The modulator link is just a volume-id string; resolution is deferred
   // to render time (find-by-id), so it is safe even if the modulator volume

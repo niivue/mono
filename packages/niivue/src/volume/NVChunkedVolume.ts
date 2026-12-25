@@ -752,6 +752,7 @@ export class NVChunkedVolume {
     // Registered once the volume exists: createStreamingNVImage may throw (an
     // unsupported affine), and the host walks every handle's `volume`.
     host._registerChunkedVolume(this)
+    this.volume.isOrientationUnknown = source.isOrientationUnknown
     this.volume.chunkPlan = this.plan
     this.volume.pickSampler = this.buildPickSampler()
     this.read = createSourceRegionReader(source, {

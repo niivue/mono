@@ -31,6 +31,7 @@ describe('tiffVolumesFrom', () => {
     // The stated colour wins for channel 0; unstated channels take the
     // palette entry for their position.
     expect(volumes.map((v) => v.colormap)).toEqual(['blue', 'violet', 'cyan'])
+    expect(volumes.every((v) => v.isOrientationUnknown)).toBe(true)
   })
 
   test('colormap order follows the requested list, not the file', async () => {

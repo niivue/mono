@@ -675,6 +675,22 @@ function anatomicalAxes(
 }
 
 /**
+ * Whether the store places every spatial axis anatomically: by a 0.6 affine, or
+ * by an RFC-4 direction with a RAS reading on each axis, no two on one RAS axis.
+ */
+export function isOmeZarrOriented({
+  info,
+  axes,
+  indices,
+}: Pick<OmeZarrSource, 'info' | 'axes' | 'indices'>): boolean {
+  if (info.affine) return true
+  const worlds = indices.spatial.map(
+    (a): number | undefined => RAS_TERMS[axes[a].orientation ?? '']?.[0],
+  )
+  return !worlds.includes(undefined) && new Set(worlds).size === worlds.length
+}
+
+/**
  * `levels[levelIndex]` voxel [x, y, z] (display order) -> world micrometres, as 3 rows
  * of 4, from the store's 0.6 affine ({@link OmeZarrInfo.affine}), with the
  * level's scale and translation folded in. Without an affine, intrinsic axes
@@ -912,6 +928,7 @@ export async function omeZarrVolumesFrom(
     : null
   const group = typeof options.lazyTime === 'object' ? options.lazyTime : {}
   const units = omeZarrSceneUnits(source)
+  const isOrientationUnknown = !isOmeZarrOriented(source)
   const volumes = new Array<ImageFromUrlOptions>(wanted.length)
   // zarr.get already fetches a channel's chunks at once, so parallel channels
   // only help small, latency-bound channels; cap the bytes held in flight.
@@ -965,6 +982,7 @@ export async function omeZarrVolumesFrom(
         ),
         // Only 'all' loads inactive channels; requested ones always show.
         visible: options.channels !== 'all' || display.visible,
+        isOrientationUnknown,
         ...(frameSource ? { frameSource } : {}),
       }
     }

@@ -171,8 +171,7 @@ const FORMATS: [
   open: (files: PlateFiles) => Promise<PlateIndex>,
 ][] = [
   [
-    // Not Harmony 5's `Index.xml`, another format, often beside this one.
-    /^index\.idx\.xml$/i,
+    /^index(\.idx)?\.xml$/i,
     async (files) => (await import('./phenix')).indexPhenix(files),
   ],
   [
@@ -184,6 +183,11 @@ const FORMATS: [
     async (files) => (await import('./imagexpress')).indexImageXpress(files),
   ],
 ]
+
+/** Harmony 6 and 7 name their index so, but so may any other program. */
+export const isGenericName = (name: string) => /^index\.xml$/i.test(name)
+export const isHarmony = (head: string) =>
+  /<EvaluationInputData\b[^>]*\sxmlns="[^"]*\/HarmonyV\d+"/.test(head)
 
 const formatOf = (name: string) => FORMATS.find(([is]) => is.test(name))
 
@@ -200,17 +204,26 @@ export async function readPlate(
   const all = [...source]
   // ImageXpress repeats its index in every subfolder: the outermost counts.
   // The shortest name first also passes over the `._` files macOS leaves.
+  // `Index.xml` comes last: Harmony 5's is another format, beside the real one.
   const folderOf = (file: File) => pathOf(file).slice(0, -file.name.length)
   const outermost: File[] = []
   for (const file of all
     .filter((f) => formatOf(f.name))
-    .sort((a, b) => pathOf(a).length - pathOf(b).length))
-    if (!outermost.some((o) => folderOf(file).startsWith(folderOf(o))))
+    .sort(
+      (a, b) =>
+        folderOf(a).length - folderOf(b).length ||
+        Number(isGenericName(a.name)) - Number(isGenericName(b.name)) ||
+        a.name.length - b.name.length,
+    ))
+    if (
+      !outermost.some((o) => folderOf(file).startsWith(folderOf(o))) &&
+      (!isGenericName(file.name) || isHarmony(await file.slice(0, 1024).text()))
+    )
       outermost.push(file)
   const [index, other] = outermost
   if (!index)
     throw new Error(
-      'No plate here: an Opera Phenix Index.idx.xml, a Yokogawa MeasurementData.mlf or an ImageXpress .HTD file is needed',
+      'No plate here: an Opera Phenix Index.idx.xml or Index.xml, a Yokogawa MeasurementData.mlf or an ImageXpress .HTD file is needed',
     )
   if (other)
     throw new Error(

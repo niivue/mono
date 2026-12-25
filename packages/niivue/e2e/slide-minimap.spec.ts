@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { webgpuUse } from './launchOptions'
 import { test } from './sharedPage'
 
-// The UIKit slide minimap draws NVSlide.thumbnailBitmap: the coarsest level
+// The UIKit slide minimap draws NVSlide.thumbnailBitmap: the level nearest its size
 // composited on the CPU, scalar tiles through their channels (#159 dropped the
 // per-tile bitmaps it used to copy). A two-channel slide (red 200, green 100,
 // max) must show (200, 100, 0) in the minimap, and (200, 0, 0) once green is
@@ -66,8 +66,10 @@ for (const backend of ['webgl2', 'webgpu'] as const)
         const x = Math.round(image.x + image.width / 2), y = Math.round(image.y + image.height / 2)
         return h.readPixel(canvas, x, y, W, H).slice(0, 3)
       }
-      // The minimap requests the coarsest tile itself.
-      await h.waitUntil(() => Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[1], { x: 0, y: 0 }))), draw)
+      // The minimap requests the tiles itself: level 0's (32 px), nearer its 64 px.
+      const resident = (l, x) => Boolean(slide.cachedTile(slide.tileKey(slide.manifest.levels[l], { x, y: 0 })))
+      await h.waitUntil(() => resident(0, 0) && resident(0, 1), draw)
+      const isCoarsestUnused = !resident(1, 0)
       const both = centre()
       slide.setChannel(1, { visible: false })
       // A channel change recomposes at most every 100 ms (window/level drags):
@@ -78,10 +80,16 @@ for (const backend of ['webgl2', 'webgpu'] as const)
       renderer.destroy()
       canvas.remove()
       slide.dispose()
-      return { both, red }
+      return { both, red, isCoarsestUnused }
     })()`)
-    const r = result as { skip?: string; both: number[]; red: number[] }
+    const r = result as {
+      skip?: string
+      both: number[]
+      red: number[]
+      isCoarsestUnused: boolean
+    }
     test.skip(Boolean(r.skip), r.skip)
+    expect(r.isCoarsestUnused).toBe(true)
     expect(r.both).toEqual([200, 100, 0])
     expect(r.red).toEqual([200, 0, 0])
   })

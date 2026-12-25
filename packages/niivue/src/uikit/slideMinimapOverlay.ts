@@ -1,8 +1,8 @@
-// A whole-slide minimap for an NVSlide: a thumbnail built from the slide's
-// coarsest pyramid level in a canvas corner, with a box marking what the
+// A whole-slide minimap for an NVSlide: a thumbnail built from the pyramid
+// level nearest its size in a canvas corner, with a box marking what the
 // viewport shows. Pressing or dragging on it recenters the viewport there.
 //
-// NVSlide.thumbnailBitmap composites the coarsest level on the CPU (scalar
+// NVSlide.thumbnailBitmap composites that level on the CPU (scalar
 // tiles through their channels) at about the size drawn, copied here into one
 // canvas at exactly the drawn size when it changes, so the GPU side is a
 // single 1:1 textured quad (the GPU never minifies it; the CPU composite
@@ -21,6 +21,7 @@ import {
   UIKitRectOverlay,
 } from '@niivue/uikit'
 import type { NVSlide } from '@/index'
+import { showsLabelsOnly } from '@/slide/slideChannels'
 import {
   layoutSlideMinimap,
   type MinimapCorner,
@@ -37,7 +38,8 @@ export type UIKitMinimapSlide = Pick<
   | 'setViewport'
   | 'thumbnailBitmap'
   | 'displayGeneration'
->
+> &
+  Partial<Pick<NVSlide, 'channels'>>
 
 export interface UIKitSlideMinimapOptions {
   /** Default 'bottom-right'. */
@@ -116,7 +118,7 @@ export class UIKitSlideMinimapOverlay implements UIKitInteractive {
     this.layer = layer
   }
 
-  /** Redraw the thumbnail when the slide's coarsest-level composite changed. */
+  /** Redraw the thumbnail when the slide's composite changed. */
   private updateThumbnail(width: number, height: number): void {
     const generation = this.slide.displayGeneration
     if (generation !== this.drawnGeneration) {
@@ -137,7 +139,7 @@ export class UIKitSlideMinimapOverlay implements UIKitInteractive {
       Math.min(MAX_THUMBNAIL_PX, Math.max(w, h)),
     )
     if (!bitmap) {
-      // Every coarse tile evicted: the old picture stays only while it still
+      // Every tile of it evicted: the old picture stays only while it still
       // shows the current channels, never a stale window or colour.
       if (generation !== this.drawnGeneration) this.stale = true
       return
@@ -156,6 +158,10 @@ export class UIKitSlideMinimapOverlay implements UIKitInteractive {
     const ctx = this.thumbnail.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
     ctx.imageSmoothingQuality = 'high'
+    ctx.imageSmoothingEnabled = !showsLabelsOnly(
+      this.slide.channels ?? [],
+      this.slide.manifest.channelInfo,
+    )
     ctx.clearRect(0, 0, w, h)
     if (this.slide.isYAxisUp()) {
       // y-up rows are stored bottom-up.

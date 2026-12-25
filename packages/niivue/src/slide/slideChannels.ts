@@ -129,3 +129,14 @@ export function readPixels(
   ctx.drawImage(bitmap, sx, sy, width, height, 0, 0, width, height)
   return ctx.getImageData(0, 0, width, height).data
 }
+
+/** Whether label channels alone are shown: IDs, never to be blended. */
+export function showsLabelsOnly(
+  channels: readonly Readonly<NVChannel>[],
+  info?: readonly NVSlideChannelInfo[],
+): boolean {
+  return (
+    channels.some((c) => c.visible) &&
+    channels.every((c, i) => !c.visible || info?.[i]?.kind === 'label')
+  )
+}

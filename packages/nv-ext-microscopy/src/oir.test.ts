@@ -9,6 +9,7 @@ function oir(
   planes: [name: string, pixels: number[]][],
   slices: number,
   times = 0,
+  waves = 0,
 ): Blob {
   const parts: Buffer[] = [Buffer.alloc(96)]
   const offsets: number[] = []
@@ -37,6 +38,7 @@ function oir(
       <p:axis enable="true" paramEnable="true"><p:axis>ZSTACK</p:axis><p:maxSize>${slices}</p:maxSize></p:axis>
       <p:axis enable="true" paramEnable="false"><p:axis>ZSTACK</p:axis><p:maxSize>21</p:maxSize></p:axis>
       <p:axis enable="${times > 0}"><p:axis>TIMELAPSE</p:axis><p:maxSize>${times || 10}</p:maxSize></p:axis>
+      <p:axis enable="${waves > 0}"><p:axis>LAMBDA</p:axis><p:startPosition>420.0</p:startPosition><p:step>50.0</p:step><p:maxSize>${waves}</p:maxSize></p:axis>
       </lsmimage:imageProperties>`,
     ),
   )
@@ -80,6 +82,31 @@ test('planes are put together from their blocks', async () => {
   ])
 })
 
+test('each wavelength of a lambda scan is a channel', async () => {
+  const planes: [string, number[]][] = [
+    [`l001_0_1_${RED}`, [3, 4]],
+    [`l001_0_1_${GREEN}`, [1, 2]],
+    [`l002_0_1_${GREEN}`, [5, 6]],
+    [`l002_0_1_${RED}`, [7, 8]],
+  ]
+  const [scan] = await openMicroscopy(oir(planes, 1, 0, 2))
+  expect(scan.channels.map((c) => c.name)).toEqual([
+    'CH1 420 nm',
+    'CH2 420 nm',
+    'CH1 470 nm',
+    'CH2 470 nm',
+  ])
+  expect((await scan.read(0, [0, 1, 2, 3])).map((v) => [...v])).toEqual([
+    [1, 2],
+    [3, 4],
+    [5, 6],
+    [7, 8],
+  ])
+  await expect(
+    openMicroscopy(oir(planes.slice(0, 3), 1, 0, 2)),
+  ).rejects.toThrow('3 of 4 planes')
+})
+
 test('a line scan has a row per time point, more than its frame height', async () => {
   const lines = (pixels: number[]) =>
     openMicroscopy(oir([[`t001_0_1_${GREEN}`, pixels]], 1, 3))
@@ -89,8 +116,19 @@ test('a line scan has a row per time point, more than its frame height', async (
   await expect(lines([1, 2, 3, 4])).rejects.toThrow('1 of 3 planes')
 })
 
-test('a recording that goes on in other files is refused', async () => {
-  await expect(
-    openMicroscopy(oir([[`z001_0_1_${GREEN}`, [1, 2]]], 2)),
-  ).rejects.toThrow('1 of 2 planes')
+test('a recording goes on in the files beside it, or is refused', async () => {
+  const part = (name: string, z: number) =>
+    new File([oir([[`z00${z}_0_1_${GREEN}`, [z, 9]]], 3)], name)
+  const [main, second, third] = [
+    part('a.oir', 1),
+    part('a_00001', 2),
+    part('a_00002', 3),
+  ]
+  const other = part('ba_00001', 2)
+  const [image] = await openMicroscopy(main, [third, other, second, main])
+  expect([...(await image.read(0, [0]))[0]]).toEqual([1, 9, 2, 9, 3, 9])
+  await expect(openMicroscopy(main)).rejects.toThrow('1 of 3 planes')
+  await expect(openMicroscopy(main, [main, third, other])).rejects.toThrow(
+    '1 of 3 planes',
+  )
 })

@@ -654,6 +654,76 @@ const SCENES: Scene[] = [
     ],
   },
   {
+    // An RGB overlay off the background's grid is resampled onto it, so a
+    // moved affine shows and a blend with a second overlay lines up.
+    name: 'rgb-overlay',
+    options: { sliceType: 0 },
+    setup: async ({ nv, p }) => {
+      await nv.loadVolumes([{ url: p.anatomy() }, { url: p.rgb() }])
+    },
+    steps: [
+      {
+        name: 'moved',
+        run: async ({ nv }) => {
+          await nv.applyVolumeTransform(1, {
+            translation: [6, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          })
+        },
+      },
+      {
+        // The same voxels halved along x, stored right to left.
+        name: 'other-grid',
+        sameAs: 'rgb-overlay--moved',
+        run: async ({ nv, p }) => {
+          const rgb = nv.volumes[1].img as Img
+          const img = new Uint8Array(rgb.length * 2)
+          for (let i = 0; i < img.length / 3; i++) {
+            const x = (63 - (i % 64)) >> 1
+            const from = 3 * (x + 32 * Math.floor(i / 64))
+            img.set(rgb.subarray(from, from + 3), 3 * i)
+          }
+          const url = p.nifti({
+            name: 'halved.nii',
+            dims: [64, 32, 32],
+            mm: [0.5, 1, 1],
+            datatype: 128,
+            img,
+            affine: [-0.5, 0, 0, 21.25, 0, 1, 0, -16, 0, 0, 1, -16, 0, 0, 0, 1],
+          })
+          await nv.loadVolumes([{ url: p.anatomy() }, { url }])
+        },
+      },
+      {
+        name: 'second-overlay',
+        run: async ({ nv, p }) => {
+          await nv.addVolume({
+            url: p.mask(),
+            colormap: 'red',
+            calMin: 0,
+            calMax: 1,
+          })
+        },
+      },
+      {
+        name: 'returned',
+        sameAs: 'rgb-overlay',
+        run: async ({ nv, p }) => {
+          await nv.loadVolumes([{ url: p.anatomy() }, { url: p.rgb() }])
+          const move = (x: number) =>
+            nv.applyVolumeTransform(1, {
+              translation: [x, 0, 0],
+              rotation: [0, 0, 0],
+              scale: [1, 1, 1],
+            })
+          await move(6)
+          await move(-6)
+        },
+      },
+    ],
+  },
+  {
     // A 4D RGB volume shows the selected frame (prepareRGBAData once read
     // frame 0 always): frame 1 is blank, then written, then cleared.
     name: 'rgb-4d',

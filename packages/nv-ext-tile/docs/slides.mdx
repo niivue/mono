@@ -57,7 +57,8 @@ TIFF, FITS, Olympus VSI, 3DHISTECH MRXS, Zeiss CZI and DICOM whole-slide files c
 DICOM files can hold several slides, so the next section matters here. A
 `.vsi` file keeps its tiles in a folder beside it, named like `_Name_`: pick or
 drop the folder that holds both. A `.mrxs` file needs the folder of the same
-name beside it. A local
+name beside it. A Zeiss mosaic that ZEN saved as several files (`name.czi`,
+`name(1).czi`, ...) opens as one slide: select them all. A local
 OME-Zarr folder or Deep Zoom image cannot be opened this way; serve it and
 open it by URL.
 
@@ -214,15 +215,15 @@ shown above.
 
 ## Images with several channels
 
-Fluorescence images in OME-TIFF, QPTIFF, Leica SCN and OME-Zarr often have many
-channels. They open blended together, using the channel names and colours stored in the
-file. The contrast comes from the file when it gives one, or else from a
-quick look at a low-resolution copy. When the file does not say which
-channels to show, the first four are shown. Hidden channels are not
-downloaded until you show them.
+Fluorescence images in OME-TIFF, QPTIFF, Leica SCN, Zeiss CZI and OME-Zarr often
+have many channels. They open blended together, using the channel names and
+colours stored in the file. The contrast comes from a quick look at a
+low-resolution copy, unless an OME-Zarr image gives its own. When the file does
+not say which channels to show, the first four are shown. Hidden channels are
+not downloaded until you show them.
 
 Three 8-bit channels in an OME-Zarr image are shown as an ordinary colour
-picture, and a one-channel image is shown in grey.
+picture, and a one-channel OME-Zarr image is shown in grey.
 
 For ready-made controls, such as a channel panel, a focal-plane slider and
 a minimap, see [UIKit](/packages/uikit/).

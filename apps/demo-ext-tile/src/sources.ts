@@ -160,13 +160,21 @@ const placenta = (folder: string) =>
     ],
   )
 // Zeiss CZI: one file, but not opened by URL either.
-const KIDNEY = 'https://data.niivue.com/microscopy/mouse-kidney'
+const MICROSCOPY = 'https://data.niivue.com/microscopy/'
+const KIDNEY = `${MICROSCOPY}mouse-kidney`
 const ONE_FILE = { folder: '', files: [] }
 const kidneyOption = (path: string, original: string, note: string) =>
   credited(
     new Option(`Mouse kidney, ${note}`, KIDNEY + path),
     openslideCredit(`Zeiss/${original}`),
   )
+const zeissOption = (name: string, title: string, size: string) =>
+  credited(new Option(`${title} (${size})`, `${MICROSCOPY}${name}.czi`), {
+    title,
+    credit: 'ZEISS, Sebastian Rhode',
+    license: 'GPL-3.0',
+    url: 'https://github.com/zeissmicroscopy/ZEN_API_Python_CZI_workshop',
+  })
 const FOLDER_SLIDES: Record<
   string,
   {
@@ -206,6 +214,8 @@ const FOLDER_SLIDES: Record<
   [`${KIDNEY}-jpegxr.czi`]: ONE_FILE,
   [`${KIDNEY}-20x-jpegxr.czi`]: ONE_FILE,
   [`${KIDNEY}-flat-jpegxr.czi`]: ONE_FILE,
+  [`${MICROSCOPY}brain-sections-dapi.czi`]: ONE_FILE,
+  [`${MICROSCOPY}cells-dapi-phase.czi`]: ONE_FILE,
 }
 const placentaOption = (name: string, format: string) =>
   credited(new Option(`Placenta, ${format}`, `${STREAMING}mrxs/${name}.mrxs`), {
@@ -271,6 +281,8 @@ export const sourceGroups = [
     kidneyOption('-jpegxr.czi', 'Zeiss-5-JXR.czi', 'JPEG XR (69 MB)'),
     kidneyOption('-20x-jpegxr.czi', 'Zeiss-5-Cropped.czi', '20x (80 MB)'),
     kidneyOption('-flat-jpegxr.czi', 'Zeiss-5-Flat.czi', 'no pyramid (52 MB)'),
+    zeissOption('brain-sections-dapi', 'Brain sections, DAPI', '82 MB'),
+    zeissOption('cells-dapi-phase', 'Cells, DAPI and phase', '32 MB'),
   ]),
   group('3DHISTECH MIRAX', [
     credited(

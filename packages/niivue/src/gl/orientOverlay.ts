@@ -818,68 +818,71 @@ function runOrientPass(
   outline: boolean,
 ): void {
   const saved = saveOffscreenState(gl)
-  gl.useProgram(res.program)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, res.inputTexture)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, res.colormapTexture)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, res.negColormapTexture)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, res.framebuffer)
-  gl.viewport(0, 0, res.dimsOut[0], res.dimsOut[1])
-  setOffscreenPassState(gl, res.vao)
-  const uniforms = res.uniforms
-  if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
-  if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
-  if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
-  const u = buildOrientUniforms(nvimage, overlayOpacity)
-  if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
-  if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
-  if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
-  if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
-  if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
-  if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
-  if (uniforms.isAlphaThreshold)
-    gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
-  if (uniforms.isColorbarFromZero)
-    gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
-  if (uniforms.overlayOpacity)
-    gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
-  if (uniforms.keepColormapAlpha)
-    gl.uniform1i(
-      uniforms.keepColormapAlpha,
-      keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
-    )
-  if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
-  if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
-  if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
-  if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
-  if (uniforms.offTableAlpha)
-    gl.uniform1f(uniforms.offTableAlpha, u.offTableAlpha)
-  if (uniforms.atlasOutline)
-    gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
-  bindModulation(gl, uniforms, res.modTexture, mod)
-  for (let z = 0; z < res.dimsOut[2]; z++) {
-    if (uniforms.coordZ)
-      gl.uniform1f(uniforms.coordZ, (z + 0.5) / res.dimsOut[2])
-    gl.framebufferTextureLayer(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      res.outputTexture,
-      0,
-      z,
-    )
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  try {
+    gl.useProgram(res.program)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_3D, res.inputTexture)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, res.colormapTexture)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, res.negColormapTexture)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res.framebuffer)
+    gl.viewport(0, 0, res.dimsOut[0], res.dimsOut[1])
+    setOffscreenPassState(gl, res.vao)
+    const uniforms = res.uniforms
+    if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
+    if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
+    if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
+    const u = buildOrientUniforms(nvimage, overlayOpacity)
+    if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
+    if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
+    if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
+    if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
+    if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
+    if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
+    if (uniforms.isAlphaThreshold)
+      gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
+    if (uniforms.isColorbarFromZero)
+      gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
+    if (uniforms.overlayOpacity)
+      gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
+    if (uniforms.keepColormapAlpha)
+      gl.uniform1i(
+        uniforms.keepColormapAlpha,
+        keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
+      )
+    if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
+    if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
+    if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
+    if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
+    if (uniforms.offTableAlpha)
+      gl.uniform1f(uniforms.offTableAlpha, u.offTableAlpha)
+    if (uniforms.atlasOutline)
+      gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
+    bindModulation(gl, uniforms, res.modTexture, mod)
+    for (let z = 0; z < res.dimsOut[2]; z++) {
+      if (uniforms.coordZ)
+        gl.uniform1f(uniforms.coordZ, (z + 0.5) / res.dimsOut[2])
+      gl.framebufferTextureLayer(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        res.outputTexture,
+        0,
+        z,
+      )
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+  } finally {
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    restoreOffscreenState(gl, saved)
   }
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  restoreOffscreenState(gl, saved)
 }
 
 function createPassResources(
@@ -897,33 +900,38 @@ function createPassResources(
   const colormapTexture = gl.createTexture()
   const negColormapTexture = gl.createTexture()
   const framebuffer = gl.createFramebuffer()
-  if (
-    !inputTexture ||
-    !colormapTexture ||
-    !negColormapTexture ||
-    !framebuffer
-  ) {
+  let outputTexture: WebGLTexture | undefined
+  try {
+    if (
+      !inputTexture ||
+      !colormapTexture ||
+      !negColormapTexture ||
+      !framebuffer
+    )
+      throw new Error('orientOverlay: failed to create GL resources')
+    outputTexture = createRGBATexture(gl, dimsOut)
+    initInputTexture(gl, inputTexture, texConfig, dimsIn, inputData)
+    uploadColormapTextures(gl, nvimage, colormapTexture, negColormapTexture)
+    return {
+      program,
+      uniforms,
+      vao,
+      vbo,
+      inputTexture,
+      colormapTexture,
+      negColormapTexture,
+      outputTexture,
+      framebuffer,
+    }
+  } catch (err) {
+    if (outputTexture) gl.deleteTexture(outputTexture)
     gl.deleteTexture(inputTexture)
     gl.deleteTexture(colormapTexture)
     gl.deleteTexture(negColormapTexture)
     gl.deleteFramebuffer(framebuffer)
     gl.deleteBuffer(vbo)
     gl.deleteVertexArray(vao)
-    throw new Error('orientOverlay: failed to create GL resources')
-  }
-  const outputTexture = createRGBATexture(gl, dimsOut)
-  initInputTexture(gl, inputTexture, texConfig, dimsIn, inputData)
-  uploadColormapTextures(gl, nvimage, colormapTexture, negColormapTexture)
-  return {
-    program,
-    uniforms,
-    vao,
-    vbo,
-    inputTexture,
-    colormapTexture,
-    negColormapTexture,
-    outputTexture,
-    framebuffer,
+    throw err
   }
 }
 

@@ -675,17 +675,20 @@ export async function volume2Texture(
       dimension: '3d',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
-  if (!shared) {
-    writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
-  }
-  const uniformBuffer = device.createBuffer({
-    size: ORIENT_UNIFORM_SIZE,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  })
-  const modTexture = sharedModTexture ?? createModTexture(device, mod)
-  const outputTexture = createOrientOutputTexture(device, dimsOut)
+  let uniformBuffer: GPUBuffer | undefined
+  let modTexture = sharedModTexture
+  let outputTexture: GPUTexture | undefined
   let cmap = shared?.cmap
   try {
+    if (!shared) {
+      writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+    }
+    uniformBuffer = device.createBuffer({
+      size: ORIENT_UNIFORM_SIZE,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })
+    modTexture ??= createModTexture(device, mod)
+    outputTexture = createOrientOutputTexture(device, dimsOut)
     writeOrientUniforms(
       device,
       uniformBuffer,
@@ -709,7 +712,7 @@ export async function volume2Texture(
     if (!shared) await device.queue.onSubmittedWorkDone()
     return outputTexture
   } catch (err) {
-    outputTexture.destroy()
+    outputTexture?.destroy()
     throw err
   } finally {
     if (!shared) {
@@ -717,8 +720,8 @@ export async function volume2Texture(
       cmap?.colormapTexture.destroy()
       if (cmap?.hasNegativeColormap) cmap.negativeColormapTexture.destroy()
     }
-    if (!sharedModTexture) modTexture.destroy()
-    uniformBuffer.destroy()
+    if (!sharedModTexture) modTexture?.destroy()
+    uniformBuffer?.destroy()
   }
 }
 

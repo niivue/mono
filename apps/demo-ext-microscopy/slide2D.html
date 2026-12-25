@@ -10,7 +10,8 @@
   <body>
     <header class="nv-bar">
       <label>Source <select id="source" autocomplete="off"></select></label>
-      <input id="file" type="file" accept=".nd2,.czi,.lif,.lof,.oir" hidden />
+      <!-- No `accept`: it would gray out the files a long OIR recording goes on in, which have no extension. -->
+      <input id="file" type="file" multiple hidden />
       <label id="seriesLabel" title="The images of this file: positions, scenes or series" hidden>Series <select id="series" autocomplete="off"></select></label>
       <select id="tool" aria-label="Tool" title="What a left drag does" autocomplete="off">
         <optgroup label="Navigate">

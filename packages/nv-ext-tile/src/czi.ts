@@ -215,31 +215,45 @@ class CziGraySource extends CziSource {
     return samples
   }
 
-  /** States channel `c`'s window, measured once on the coarsest level. */
+  /** States channel `c`'s window, measured once. */
   private windowReady(c: number): Promise<void> {
-    const level = this.manifest.levels.at(-1) as NVSlideLevelManifest
-    const { width, height, columns, tileWidth = 1, tileHeight = 1 } = level
-    this.windows[c] ??= sampleLevel(
-      width,
-      height,
-      tileWidth,
-      tileHeight,
-      async ([y], [x]) => {
-        const tile = level.tiles[(y / tileHeight) * columns + x / tileWidth]
-        return tile ? this.readPlanes(level, tile, [c]) : []
-      },
-    )
-      .then(([low, high]) => {
-        this.closed.signal.throwIfAborted()
-        const bits = level.bitsStored === 8 ? 8 : 16
-        const window = storedWindow(null, low, high, bits)
-        this.host?.channelInfoChanged(c, { window })
-      })
-      .catch((error) => {
-        this.windows[c] = undefined // a failed read may work later
-        throw error
-      })
+    this.windows[c] ??= this.measureWindow(c).catch((error) => {
+      this.windows[c] = undefined // a failed read may work later
+      throw error
+    })
     return this.windows[c]
+  }
+
+  /**
+   * Measures the coarsest level without its unreadable tiles, or a finer one
+   * if none can be read: a damaged tile must not hide the others.
+   */
+  private async measureWindow(c: number): Promise<void> {
+    let failure: unknown
+    for (const level of [...this.manifest.levels].reverse()) {
+      const { width, height, columns, tileWidth = 1, tileHeight = 1 } = level
+      const [low, high] = await sampleLevel(
+        width,
+        height,
+        tileWidth,
+        tileHeight,
+        async ([y], [x]) => {
+          const tile = level.tiles[(y / tileHeight) * columns + x / tileWidth]
+          if (!tile) return []
+          return this.readPlanes(level, tile, [c]).catch((error) => {
+            failure = error
+            return []
+          })
+        },
+      )
+      this.closed.signal.throwIfAborted()
+      if (low > high) continue
+      const bits = level.bitsStored === 8 ? 8 : 16
+      const window = storedWindow(null, low, high, bits)
+      this.host?.channelInfoChanged(c, { window })
+      return
+    }
+    throw failure
   }
 
   async fetchTileSamples(
@@ -261,7 +275,7 @@ class CziGraySource extends CziSource {
     }
   }
 
-  /** The first channel, as NVSlide reads a source's bytes. */
+  /** The first channel; NVSlide itself calls `fetchTileSamples`. */
   async fetchTileBytes(
     level: NVSlideLevelManifest,
     tile: NVSlideTileManifest,

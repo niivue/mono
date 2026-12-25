@@ -1,3 +1,13 @@
+## 1.0.0-rc.339 (2026-12-25)
+
+### Features
+
+- **niivue:** draw the slide minimap from the level nearest its size ([#1055](https://github.com/niivue/mono/pull/1055))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.338 (2026-12-25)
 
 ### Features

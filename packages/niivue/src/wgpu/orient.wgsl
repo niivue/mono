@@ -19,6 +19,9 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
 
+// Copy RGBA8 voxels as they are instead of colormapping a scalar.
+override IS_RGBA : bool = false;
+
 // The host replaces "texture_3d<u32>" with "texture_3d<f32>" or "texture_3d<i32>"
 @group(0) @binding(1) var scalarTex : texture_3d<u32>;
 @group(0) @binding(2) var colorMap  : texture_2d<f32>;
@@ -74,6 +77,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
 
   // Fetch scalar and cast to f32
   let texel = textureLoad(scalarTex, texelCoord, 0);
+  if (IS_RGBA) {
+    textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(texel));
+    return;
+  }
   let val = f32(texel.r);
 
   // Calibration: calibrated = raw * slope + intercept

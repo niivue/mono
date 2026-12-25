@@ -91,6 +91,24 @@ await nv.loadVolumes(await loadMicroscopyVolumes(images, { image: 2 }))
 
 Without `image` you get the first.
 
+## Open a long Olympus recording
+
+Olympus software splits a long recording: `name.oir` goes on in `name_00001`,
+`name_00002` and so on, which have no extension. Pass the files of the folder
+too, and the rest is found by name:
+
+```js
+// <input type="file" multiple>
+const files = [...fileInput.files]
+const images = await openMicroscopy(
+  files.find((f) => f.name.endsWith('.oir')),
+  files,
+)
+```
+
+Without them the recording does not open, and the error says how many planes
+are there. A link opens only a recording kept in one file.
+
 ## Move through time
 
 ```js
@@ -119,7 +137,7 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 ```
 
 An Opera Phenix or Yokogawa plate also opens from a link to its index,
-`Index.idx.xml` or `MeasurementData.mlf`.
+`Index.idx.xml` (`Index.xml` from Harmony 6 and 7) or `MeasurementData.mlf`.
 
 A field with a missing picture is marked `unavailable`, and `field.problems`
 names the file. When some channels have more slices than others, slices
@@ -134,11 +152,10 @@ not joined. [Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/p
   its lengths count pixels.
 - Slices keep the order they were recorded in. The file does not reliably say
   whether that was up or down, so depth may be mirrored.
-- A Leica lambda scan gives one channel per wavelength, named like `520 nm`.
+- A Leica or Olympus lambda scan gives one channel per wavelength, named like `520 nm`.
   Pass `channels` to choose a few.
 - The tiles of a Leica tile scan are separate images. Save the merged image in
   the Leica software to see them as one.
 - Some files do not open, and the error says why: mosaics from Zeiss
   (whole slides open with [`nv-ext-tile`](/packages/nv-ext-tile/slides/)), later Nikon files saved with lossy compression,
-  Olympus lambda scans and recordings stopped early or split
-  over several files, and 16-bit color from any of them.
+  Olympus recordings stopped early or missing a file, and 16-bit color from any of them.

@@ -26,6 +26,7 @@ NiiVue reads GIfTI, FreeSurfer, MZ3, OBJ and
 [many other mesh formats](/guide/formats/#meshes). The loaded meshes are in `nv.meshes`, and the formats NiiVue
 can read and write are listed by `nv.meshExtensions` and
 `nv.meshWriteExtensions`. `saveMesh(index, 'name.mz3')` downloads a mesh.
+A mesh too large for the GPU is removed again and its load rejects.
 
 Per-mesh options:
 

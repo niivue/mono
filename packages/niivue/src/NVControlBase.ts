@@ -372,6 +372,7 @@ type ViewBackend = {
   readonly fontRenderer: { readonly metrics: UIKitFontMetrics | null }
   updateBindGroups: (opts?: UpdateBindGroupsOptions) => Promise<void>
   updateMeshVertices: (mesh: NVMeshType) => boolean
+  readonly meshUploadErrors: WeakMap<NVMeshType, { error: RangeError }>
   updateAffineOverlays?: () => Promise<boolean>
   /** False: a stack blend the layout needs is being built or queued. */
   ensureStackBlends?: () => boolean
@@ -597,15 +598,18 @@ function safeErrorMessage(error: unknown): string {
   }
 }
 
+/** A document entry, as its load error names it. */
+type DocumentEntryMeta = {
+  index?: number
+  name?: unknown
+  url?: unknown
+  resolvedUrl?: unknown
+}
+
 function documentLoadError(
   kind: DocumentLoadErrorKind,
   error: unknown,
-  meta: {
-    index?: number
-    name?: unknown
-    url?: unknown
-    resolvedUrl?: unknown
-  } = {},
+  meta: DocumentEntryMeta = {},
 ): DocumentLoadError {
   let message = safeErrorMessage(error)
   if (typeof meta.resolvedUrl === 'string') {
@@ -614,9 +618,12 @@ function documentLoadError(
       message = message.replaceAll(meta.resolvedUrl, clean)
     }
   }
-  const name = typeof meta.name === 'string' ? meta.name : undefined
-  const url =
-    typeof meta.url === 'string' ? NVLoader.bareUrl(meta.url) : undefined
+  const rawUrl = typeof meta.url === 'string' ? meta.url : undefined
+  const url = rawUrl === undefined ? undefined : NVLoader.bareUrl(rawUrl)
+  const name =
+    typeof meta.name === 'string'
+      ? NVLoader.bareName({ name: meta.name })
+      : undefined
   return {
     kind,
     ...(meta.index !== undefined ? { index: meta.index } : {}),
@@ -3766,11 +3773,12 @@ export default class NiiVue extends EventTarget {
    * path). Distinct meshes must not share their `positions`, `indices` or
    * `colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through
    * setMesh writes the shared array but re-uploads only that mesh, leaving the
-   * other stale on screen.
+   * other stale on screen. Rejects when a mesh does not fit on the GPU.
    */
   async updateGLVolume() {
     for (const mesh of this.model.getMeshes()) clearMeshClusters(mesh)
     await this._updateGL('all')
+    this._checkMeshUploads(this.model.meshes)
   }
 
   /**
@@ -3818,10 +3826,36 @@ export default class NiiVue extends EventTarget {
   /**
    * Rebuild GPU resources after a mesh setter: upload new or edited meshes,
    * free removed ones and rebuild the colorbars (mesh layers and connectomes
-   * add colorbars). Volume textures are left alone.
+   * add colorbars). Volume textures are left alone. Rejects when `edited`
+   * does not fit on the GPU.
    */
-  private async _updateGLMeshes(): Promise<void> {
+  private async _updateGLMeshes(edited?: NVMeshType): Promise<void> {
     await this._updateGL('changed', [], true)
+    if (edited) this._checkMeshUploads([edited])
+  }
+
+  /** Throw why the first of `meshes` that has no GPU buffers was refused. */
+  private _checkMeshUploads(meshes: readonly NVMeshType[]): void {
+    for (const m of meshes) {
+      const failed = this.view?.meshUploadErrors.get(m)
+      if (failed) throw failed.error
+    }
+  }
+
+  /** Remove those of `meshes` the GPU could not take, and say why. */
+  private async _removeFailedMeshes(
+    meshes: readonly NVMeshType[],
+  ): Promise<{ mesh: NVMeshType; error: Error }[]> {
+    const errors = this.view?.meshUploadErrors
+    const failed: { mesh: NVMeshType; error: Error }[] = []
+    for (const mesh of meshes) {
+      const error = errors?.get(mesh)?.error
+      const index = this.model.meshes.indexOf(mesh)
+      if (!error || index < 0) continue
+      await this.removeMesh(index)
+      failed.push({ mesh, error })
+    }
+    return failed
   }
 
   /**
@@ -4510,7 +4544,8 @@ export default class NiiVue extends EventTarget {
 
   /** Add a mesh. Rejects if it cannot be read (even if superseded while
    * loading, matching `addVolume`); a mesh load, document or destroy called
-   * after this, and finished first, drops a mesh that loads cleanly. */
+   * after this, and finished first, drops a mesh that loads cleanly. A mesh too
+   * large for the GPU is removed again, and rejects. */
   async addMesh(mesh: MeshFromUrlOptions | NVMeshType): Promise<this> {
     const seq = this._loadSeq.meshes
     const added = await this.model.addMesh(
@@ -4519,13 +4554,18 @@ export default class NiiVue extends EventTarget {
     )
     // Null means a newer mesh load, document or destroy superseded this add.
     if (!added) return this
+    // A mesh object refused before may fit now.
+    this.view?.meshUploadErrors.delete(added)
     this.emit('meshLoaded', { mesh: added })
     await this._updateGLMeshes()
+    const [failed] = await this._removeFailedMeshes([added])
+    if (failed) throw failed.error
     return this
   }
 
   /** Replace the meshes. A newer mesh load wins even if this one finishes
-   * later; volume and signal loads are independent. */
+   * later; volume and signal loads are independent. A mesh too large for the
+   * GPU is removed again, and rejects; the others stay. */
   async loadMeshes(
     meshes: MeshFromUrlOptions | MeshFromUrlOptions[],
   ): Promise<this> {
@@ -4554,6 +4594,8 @@ export default class NiiVue extends EventTarget {
       if (added) this.emit('meshLoaded', { mesh: added })
     }
     await this._updateGLMeshes()
+    const [failed] = await this._removeFailedMeshes(loaded)
+    if (failed) throw failed.error
     return this
   }
 
@@ -5575,7 +5617,7 @@ export default class NiiVue extends EventTarget {
       )
     }
     volume.chunkBrickOpacity = undefined
-    await this.updateGLVolume()
+    await this._updateGLChanged()
     await this.whenChunkStreamSettles()
   }
 
@@ -5915,14 +5957,14 @@ export default class NiiVue extends EventTarget {
     // Layer state is structural (not a MeshUpdate option diff); the mesh
     // reference lets listeners re-read mesh.layers.
     this.emit('meshUpdated', { meshIndex, mesh: m, changes: {} })
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(m)
   }
 
   private async _commitMeshGeometry(m: NVMeshType): Promise<void> {
     // new geometry changes the mesh bounds, so refit the scene to them
     this.model._setupPivot3D()
     markMeshDataChanged(m)
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(m)
   }
 
   /**
@@ -5932,7 +5974,8 @@ export default class NiiVue extends EventTarget {
    * when an option changes its vertex data (e.g. `color`); `opacity`,
    * `visible`, `name` and the material (`ambient`, `specular`, `shininess`)
    * just redraw. Meshes must not share their data
-   * arrays (see {@link updateGLVolume}).
+   * arrays (see {@link updateGLVolume}). Rejects when the edit makes the mesh
+   * too large for the GPU; it stays loaded but is not drawn.
    *
    * @example
    * await nv1.setMesh(0, { shaderType: 'toon', opacity: 0.5 })
@@ -5997,7 +6040,7 @@ export default class NiiVue extends EventTarget {
       this.drawScene()
       return
     }
-    await this._updateGLMeshes()
+    await this._updateGLMeshes(meshes[meshIndex])
   }
 
   /**
@@ -9908,7 +9951,7 @@ export default class NiiVue extends EventTarget {
     const malformedSources = new Set<number>()
     for (const [index, v] of (doc.volumes ?? []).entries()) {
       if (v.source !== undefined) {
-        v.source = checkedSource(v.source, v.name ?? '')
+        v.source = checkedSource(v.source, NVLoader.bareName(v))
         if (v.source === undefined) malformedSources.add(index)
       }
     }
@@ -9931,6 +9974,7 @@ export default class NiiVue extends EventTarget {
     const errors: DocumentLoadError[] = []
     let backgroundSkipped = false
     let meshes: NVMeshType[]
+    const meshEntries = new Map<NVMeshType, DocumentEntryMeta>()
     try {
       for (const [index, v] of (doc.volumes ?? []).entries()) {
         const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
@@ -9996,6 +10040,7 @@ export default class NiiVue extends EventTarget {
             try {
               const mesh = await NVDocument.prepareMesh(entry, load.signal)
               renameColormaps(mesh, names.unalias)
+              meshEntries.set(mesh, { index, name: m.name, url: m.url })
               return mesh
             } catch (err) {
               if (load.signal.aborted) return null
@@ -10050,6 +10095,7 @@ export default class NiiVue extends EventTarget {
       await this._finishDocument(doc, load, restore, {
         rest,
         errors,
+        meshEntries,
         backgroundSkipped,
         ...committed,
         resolveUrl,
@@ -10232,17 +10278,27 @@ export default class NiiVue extends EventTarget {
     tail: {
       rest: PreparedDocumentVolume[]
       errors: DocumentLoadError[]
+      meshEntries: ReadonlyMap<NVMeshType, DocumentEntryMeta>
       backgroundSkipped: boolean
       installed: (NVImage | null)[]
       slideGen: number
       resolveUrl?: DocumentUrlResolver
     },
   ): Promise<void> {
-    const { rest, errors, backgroundSkipped, installed, resolveUrl } = tail
+    const {
+      rest,
+      errors,
+      meshEntries,
+      backgroundSkipped,
+      installed,
+      resolveUrl,
+    } = tail
     const reserved = this.model.reservedVolumes
     // The commit replaced the scene on the CPU; the view must not keep the
     // old scene's released resources across the awaits below.
     await this._updateGLChanged()
+    for (const f of await this._removeFailedMeshes([...meshEntries.keys()]))
+      errors.push(documentLoadError('mesh', f.error, meshEntries.get(f.mesh)))
     if (load.signal.aborted) return
     // A document's fontScale/fontMinSize take effect at resize (#377).
     this.resize()

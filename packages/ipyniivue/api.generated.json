@@ -2092,7 +2092,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Add a mesh. Rejects if it cannot be read (even if superseded while\nloading, matching `addVolume`); a mesh load, document or destroy called\nafter this, and finished first, drops a mesh that loads cleanly.",
+      "doc": "Add a mesh. Rejects if it cannot be read (even if superseded while\nloading, matching `addVolume`); a mesh load, document or destroy called\nafter this, and finished first, drops a mesh that loads cleanly. A mesh too\nlarge for the GPU is removed again, and rejects.",
       "returnsDoc": null
     },
     {
@@ -3233,7 +3233,7 @@
         }
       ],
       "returns": "Promise<this>",
-      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent.",
+      "doc": "Replace the meshes. A newer mesh load wins even if this one finishes\nlater; volume and signal loads are independent. A mesh too large for the\nGPU is removed again, and rejects; the others stay.",
       "returnsDoc": null
     },
     {
@@ -4430,7 +4430,7 @@
         }
       ],
       "returns": "Promise<void>",
-      "doc": "Update display properties of a loaded mesh.\nAccepts any subset of mesh display options (opacity, shaderType, color, etc.)\nand triggers a single GPU update. Only this mesh is re-uploaded, and only\nwhen an option changes its vertex data (e.g. `color`); `opacity`,\n`visible`, `name` and the material (`ambient`, `specular`, `shininess`)\njust redraw. Meshes must not share their data\narrays (see {@link updateGLVolume}).",
+      "doc": "Update display properties of a loaded mesh.\nAccepts any subset of mesh display options (opacity, shaderType, color, etc.)\nand triggers a single GPU update. Only this mesh is re-uploaded, and only\nwhen an option changes its vertex data (e.g. `color`); `opacity`,\n`visible`, `name` and the material (`ambient`, `specular`, `shininess`)\njust redraw. Meshes must not share their data\narrays (see {@link updateGLVolume}). Rejects when the edit makes the mesh\ntoo large for the GPU; it stays loaded but is not drawn.",
       "returnsDoc": null
     },
     {
@@ -5010,7 +5010,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "Promise<void>",
-      "doc": "Rebuild every GPU resource from the model, re-uploading every mesh. The\nsetters (setVolume, setMesh, addMesh, ...) already rebuild only what they\nchanged; call this after editing loaded data in place yourself (e.g. a\nmesh's `colors`): a setter does not notice such an edit. Cached volume\ntextures are reused unless something they were built from changed; after\nediting a volume's `img` in place, set its `isDirty` first so its voxels\nare re-uploaded (see {@link updateVolumeData} for the faster, scoped\npath). Distinct meshes must not share their `positions`, `indices` or\n`colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through\nsetMesh writes the shared array but re-uploads only that mesh, leaving the\nother stale on screen.",
+      "doc": "Rebuild every GPU resource from the model, re-uploading every mesh. The\nsetters (setVolume, setMesh, addMesh, ...) already rebuild only what they\nchanged; call this after editing loaded data in place yourself (e.g. a\nmesh's `colors`): a setter does not notice such an edit. Cached volume\ntextures are reused unless something they were built from changed; after\nediting a volume's `img` in place, set its `isDirty` first so its voxels\nare re-uploaded (see {@link updateVolumeData} for the faster, scoped\npath). Distinct meshes must not share their `positions`, `indices` or\n`colors` arrays (e.g. a `{ ...mesh }` copy): recolouring one through\nsetMesh writes the shared array but re-uploads only that mesh, leaving the\nother stale on screen. Rejects when a mesh does not fit on the GPU.",
       "returnsDoc": null
     },
     {

@@ -8,6 +8,15 @@ import type { NVMesh } from '@/NVTypes'
 /** position(12) + normal(12) + color(4) */
 export const BYTES_PER_VERTEX = 28
 
+/** A RangeError, as when packing the vertices runs out of memory. */
+export function meshTooLarge(m: NVMesh): RangeError {
+  const bytes =
+    (m.positions.length / 3) * BYTES_PER_VERTEX + m.indices.length * 4
+  return new RangeError(
+    `Mesh needs ${Math.round(bytes / 2 ** 20)} MB on the GPU`,
+  )
+}
+
 /** Pack 0..255 RGBA bytes as little-endian unorm8x4 Uint32 (R in lowest byte). */
 export function packRGBA8(r: number, g: number, b: number, a: number): number {
   return (a << 24) | (b << 16) | (g << 8) | r

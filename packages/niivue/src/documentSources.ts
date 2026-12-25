@@ -1,7 +1,7 @@
 import { log } from '@/logger'
 import type NiiVue from '@/NVControlBase'
 import type { NVDocumentVolume } from '@/NVDocument'
-import { bareUrl } from '@/NVLoader'
+import { bareName, bareUrl } from '@/NVLoader'
 import type {
   NVImage,
   VolumeFrameSource,
@@ -257,7 +257,7 @@ export async function attachFrameSource(
   s: NVDocumentSource,
   restore: SourceRestore,
 ): Promise<void> {
-  const name = vol.name ?? 'volume'
+  const name = bareName(vol)
   const { src } = await open(restore, s.descriptor, false, name)
   if (!src) return
   if (!('load' in src)) {
@@ -302,7 +302,7 @@ export async function openStreamedSource(
   restore: SourceRestore,
   onError?: (err: unknown) => void,
 ): Promise<ChunkedVolumeSource | null> {
-  const name = v.name ?? bareUrl(v.source.descriptor.url)
+  const name = bareName({ name: v.name, url: v.source.descriptor.url })
   const { src, hasError, error } = await open(
     restore,
     v.source.descriptor,
@@ -341,7 +341,7 @@ export async function restoreStreamedVolume(
   reservation: Pick<NVImage, 'chunkSource'>,
   onError?: (err: unknown) => void,
 ): Promise<NVImage | null> {
-  const name = v.name ?? bareUrl(v.source.descriptor.url)
+  const name = bareName({ name: v.name, url: v.source.descriptor.url })
   let chunked: NVChunkedVolume
   try {
     chunked = new NVChunkedVolume(nv, src, {

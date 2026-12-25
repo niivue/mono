@@ -10,6 +10,7 @@ import {
 } from '@/mesh/triangleClusters'
 import {
   BYTES_PER_VERTEX,
+  meshTooLarge,
   packMeshVertices,
   stagingForMesh,
   VERTEX_BUFFER_LAYOUT,
@@ -41,6 +42,11 @@ export function uploadMeshGPU(
   options: Record<string, unknown> = {},
 ): WebGPUMeshGPU & { shaderType?: string } {
   const { shaderType = 'phong' } = options as { shaderType?: string }
+  const indices = shownIndices(meshData)
+  // Over the limit, createBuffer reports its error later, to no caller.
+  const vertexBytes = (meshData.positions.length / 3) * BYTES_PER_VERTEX
+  if (Math.max(vertexBytes, indices.byteLength) > device.limits.maxBufferSize)
+    throw meshTooLarge(meshData)
   const vertexData = packMeshVertices(meshData)
   const vertexBuffer = device.createBuffer({
     size: vertexData.byteLength,
@@ -51,7 +57,6 @@ export function uploadMeshGPU(
   })
   new Uint8Array(vertexBuffer.getMappedRange()).set(new Uint8Array(vertexData))
   vertexBuffer.unmap()
-  const indices = shownIndices(meshData)
   const indexBuffer = device.createBuffer({
     size: indices.byteLength,
     usage: GPUBufferUsage.INDEX,

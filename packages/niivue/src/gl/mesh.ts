@@ -10,6 +10,7 @@ import {
 } from '@/mesh/triangleClusters'
 import {
   BYTES_PER_VERTEX,
+  meshTooLarge,
   packMeshVertices,
   stagingForMesh,
   VERTEX_OFFSET,
@@ -111,12 +112,31 @@ export function setVertexAttribs(
   )
 }
 
+/** Throw if the bound buffer is empty, as a failed bufferData leaves it. */
+function checkStored(
+  gl: WebGL2RenderingContext,
+  target: number,
+  bytes: number,
+  meshData: NVMesh,
+  gpu: WebGLMeshGPU,
+): void {
+  if (
+    gl.getBufferParameter(target, gl.BUFFER_SIZE) === bytes ||
+    gl.isContextLost()
+  )
+    return
+  gl.bindVertexArray(null)
+  destroyMeshGpu(gl, gpu)
+  throw meshTooLarge(meshData)
+}
+
 function createMeshGpu(
   gl: WebGL2RenderingContext,
   meshData: NVMesh,
   shaderType: string,
 ): WebGLMeshGPU {
   const vertexData = packMeshVertices(meshData)
+  const indices = shownIndices(meshData)
   // Create VAO
   const vao = gl.createVertexArray()
   if (!vao) {
@@ -131,6 +151,14 @@ function createMeshGpu(
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
   gl.bufferData(gl.ARRAY_BUFFER, vertexData, gl.STATIC_DRAW)
+  const gpu: WebGLMeshGPU = {
+    vao,
+    vertexBuffer,
+    indexBuffer: null,
+    indexCount: 0,
+    vertexBytes: vertexData.byteLength,
+  }
+  checkStored(gl, gl.ARRAY_BUFFER, vertexData.byteLength, meshData, gpu)
   // Get attribute locations from the selected shader (all shaders share same vertex layout)
   const cache = _contextCache.get(gl)
   if (!cache) throw new Error('mesh.init() not called for this context')
@@ -153,16 +181,12 @@ function createMeshGpu(
     throw new Error('Failed to create mesh index buffer')
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
-  const indices = shownIndices(meshData)
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+  gpu.indexBuffer = indexBuffer
+  gpu.indexCount = indices.length
+  checkStored(gl, gl.ELEMENT_ARRAY_BUFFER, indices.byteLength, meshData, gpu)
   gl.bindVertexArray(null)
-  return {
-    vao,
-    vertexBuffer,
-    indexBuffer,
-    indexCount: indices.length,
-    vertexBytes: vertexData.byteLength,
-  }
+  return gpu
 }
 
 export function uploadMeshGPU(

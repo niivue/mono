@@ -47,6 +47,7 @@ import * as NVMeshLayers from '@/mesh/layers'
 import { MESH_MATERIAL_KEYS } from '@/mesh/meshMaterial'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
+import { bareName } from '@/NVLoader'
 import NVModel from '@/NVModel'
 import type {
   AnnotationConfig,
@@ -1061,8 +1062,7 @@ export async function prepareVolume(
     }
     throw new Error('entry has neither data nor a url')
   } catch (err) {
-    if (!signal?.aborted)
-      log.warn(`Failed to load volume ${v.name ?? v.url}:`, err)
+    if (!signal?.aborted) log.warn(`Failed to load volume ${bareName(v)}:`, err)
     throw err
   }
 }
@@ -1248,8 +1248,7 @@ export async function prepareMesh(
     }
     throw new Error('entry has neither data nor a url')
   } catch (err) {
-    if (!signal?.aborted)
-      log.warn(`Failed to load mesh ${m.name ?? m.url}:`, err)
+    if (!signal?.aborted) log.warn(`Failed to load mesh ${bareName(m)}:`, err)
     throw err
   }
 }

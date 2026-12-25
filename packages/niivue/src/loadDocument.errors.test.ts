@@ -83,7 +83,9 @@ test('loadDocument reports an unreadable mesh and a surface with an unreadable l
         {
           url: goodMeshUrl,
           name: 'surface-with-bad-layer.mz3',
-          layers: [{ url: brokenLayerUrl, name: 'broken.func.gii' }],
+          layers: [
+            { url: brokenLayerUrl, name: '/broken.func.gii?sig=SECRET' },
+          ],
         },
       ],
     }
@@ -109,12 +111,13 @@ test('loadDocument reports an unreadable mesh and a surface with an unreadable l
       name: 'surface-with-bad-layer.mz3',
       url: goodMeshUrl,
     })
-    expect(errors[1].message).toContain('layer "broken.func.gii"')
+    expect(errors[1].message).toContain('layer "/broken.func.gii"')
     expect(errors[1].message).toContain('readGII')
     expect(errors[1].error).toBeInstanceOf(Error)
     expect(warnings.messages.join('\n')).toContain(
       'Failed to load mesh broken.surf.gii',
     )
+    expect(warnings.messages.join('\n')).not.toContain('SECRET')
   } finally {
     server.stop(true)
     nv.destroy()
@@ -130,19 +133,32 @@ test('loadDocument strips signed-URL credentials from error messages and urls', 
   const nv = new NiiVue({ backend: 'webgl2' })
   const events = collectDocumentLoaded(nv)
   try {
+    // A mesh loaded without a name is saved with its URL as the name, which
+    // stays when linkUrl rewrites the link.
+    const signed = '/m.mz3?X-Amz-Signature=TOPSECRET'
     const doc = {
       version: 11,
-      volumes: [{ url: 'vol-id.nii.gz', name: 'vol-id.nii.gz' }],
-      meshes: [{ url: 'mesh-id.mz3', name: 'mesh-id.mz3' }],
+      volumes: [
+        { url: 'vol-id.nii.gz', name: 'vol-id.nii.gz' },
+        { name: signed, source: { descriptor: { kind: 'x', url: signed } } },
+      ],
+      meshes: [
+        { url: 'mesh-id.mz3', name: 'mesh-id.mz3' },
+        { url: 'rewritten.mz3', name: signed },
+        { url: 'rewritten.mz3', name: '/s;jsessionid=TOPSECRET/m.mz3' },
+      ],
     }
     await nv.loadDocument(documentFile(JSON.stringify(doc), 'signed.json'), {
       resolveUrl: (id) =>
         new URL(`/${id}?X-Amz-Signature=TOPSECRET`, server.url).href,
+      resolveSource: () => null,
     })
     expect(events).toHaveLength(1)
-    expect(events[0].errors).toHaveLength(2)
+    expect(warnings.messages.join()).not.toContain('TOPSECRET')
+    expect(events[0].errors).toHaveLength(5)
     for (const err of events[0].errors) {
-      expect(err.message).toContain('403')
+      expect(err.name ?? '').not.toContain('TOPSECRET')
+      expect(err.message).toMatch(/403|no source/)
       expect(err.message).not.toContain('TOPSECRET')
       expect(err.url).not.toContain('TOPSECRET')
       expect((err.error as Error).message).not.toContain('TOPSECRET')

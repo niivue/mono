@@ -25,6 +25,15 @@ export function bareUrl(url: string): string {
   return bare.replace(/;jsessionid=[^/]*/gi, '')
 }
 
+/** An item's name for a message. One loaded without a name has its URL, which
+ * may be signed and relative, and outlives a rewritten link. */
+export function bareName(item: { name?: string; url?: string }): string {
+  const name = item.name ?? item.url ?? ''
+  return /^([a-z][a-z0-9+.-]*:)?\/\/|\?\S*=|;jsessionid=/i.test(name)
+    ? bareUrl(name)
+    : name
+}
+
 /**
  * Opt an HTMLImageElement into CORS-clean loading. Call BEFORE setting
  * `img.src`. Required for any image that will later be uploaded to a GPU

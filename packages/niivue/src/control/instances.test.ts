@@ -13,7 +13,7 @@ function fakeCtrl(instances?: NVInstance[]) {
   const ctrl = {
     opts: { instances },
     view: {},
-    updateGLVolume: mock(async () => {
+    _updateGLChanged: mock(async () => {
       order.push('rebuild')
     }),
     updateTilesFromInstances: mock(() => {

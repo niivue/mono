@@ -9,6 +9,7 @@ import * as NVShapes from '@/mesh/NVShapes'
 import { packVertices } from '@/mesh/vertexFormat'
 import * as NVConstants from '@/NVConstants'
 import type { ChunkStreamCounts, ChunkStreamDetail } from '@/NVEvents'
+import { bareName } from '@/NVLoader'
 import type NVModel from '@/NVModel'
 import type { NVImage, NVMesh, NVViewOptions, ViewHitTest } from '@/NVTypes'
 import {
@@ -19,6 +20,7 @@ import {
 } from '@/slide/slidePlane'
 import type { ChunkStackFuse, StackBlends } from '@/view/chunkStackFuse'
 import {
+  isMeshUploadCurrent,
   type MeshRebuild,
   type MeshUploadStamp,
   meshUploadStamp,
@@ -240,6 +242,11 @@ export abstract class NVViewBase<
   protected _drawingPickGrid: RgbaGrid | null = null
   protected _slidePlane: SlidePlaneState | null = null
   meshResources: Map<NVMesh, TMeshGpu>
+  /** Meshes the GPU could not take, and the vertex data that failed. */
+  readonly meshUploadErrors = new WeakMap<
+    NVMesh,
+    { error: RangeError; uploadStamp: MeshUploadStamp }
+  >()
   protected _boundsWidth = 0
   protected _boundsHeight = 0
   protected _boundsOffsetX = 0
@@ -1528,11 +1535,23 @@ export abstract class NVViewBase<
         continue
       }
       upload.delete(m)
+      const failed = this.meshUploadErrors.get(m)
+      if (mode === 'changed' && isMeshUploadCurrent(failed?.uploadStamp, m))
+        continue // unchanged, it would fail again
       const uploadStamp = meshUploadStamp(m)
-      this.meshResources.set(
-        m,
-        this._uploadMeshGpu(dev, m, shaderType, sliceShaderType, uploadStamp),
-      )
+      // One mesh that does not fit must not cost the others their upload.
+      try {
+        this.meshResources.set(
+          m,
+          this._uploadMeshGpu(dev, m, shaderType, sliceShaderType, uploadStamp),
+        )
+        this.meshUploadErrors.delete(m)
+      } catch (error) {
+        // Anything else (a lost context, say) is not the mesh's fault.
+        if (!(error instanceof RangeError)) throw error
+        log.error(`Failed to upload mesh ${bareName(m)}:`, error)
+        this.meshUploadErrors.set(m, { error, uploadStamp })
+      }
     }
   }
 

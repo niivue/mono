@@ -502,7 +502,8 @@ export async function loadLayersFromOptions(
           reason = String(err)
         } catch {}
       }
-      throw new Error(`layer "${layerName}": ${reason}`, { cause: err })
+      const name = NVLoader.bareName({ name: layerName })
+      throw new Error(`layer "${name}": ${reason}`, { cause: err })
     }
     const urlString = Array.isArray(opts.url)
       ? opts.url.map(NVLoader.getName)

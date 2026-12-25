@@ -149,7 +149,7 @@ Fired after a volume is successfully added (via `addVolume()` or `loadVolumes()`
 | `volume` | `NVImage` | The newly loaded volume |
 
 #### `meshLoaded`
-Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; an unreadable mesh rejects (even if superseded while loading, matching `addVolume`) instead of firing, and an `addMesh()` whose mesh loads cleanly after a newer load superseded it resolves without firing. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
+Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; an unreadable mesh rejects (even if superseded while loading, matching `addVolume`) instead of firing, and an `addMesh()` whose mesh loads cleanly after a newer load superseded it resolves without firing. A mesh too large for the GPU fires this, then `meshRemoved`, and the load rejects. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -164,7 +164,7 @@ Fired after a volume is removed — by `removeVolume(index)`, or once per volume
 | `index` | `number` | Index in the volumes array |
 
 #### `meshRemoved`
-Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in reverse order by `removeAllMeshes()`. The mesh is no longer in `nv.meshes`; `detail` carries it and its former index.
+Fired after a mesh is removed — by `removeMesh(index)`, or once per mesh in reverse order by `removeAllMeshes()`, or when a mesh just loaded is too large for the GPU. The mesh is no longer in `nv.meshes`; `detail` carries it and its former index.
 
 | Field | Type | Description |
 |-------|------|-------------|

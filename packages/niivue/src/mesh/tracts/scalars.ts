@@ -114,11 +114,13 @@ export async function loadTractScalars(
       tractData.dps[name] = readTXT(buffer, nStreamlines)
       log.debug(`Loaded tract dps "${name}" from TXT: ${nStreamlines} values`)
     } else {
-      const vol = await readVolumeScalars(buffer, ext, fullName)
+      const label =
+        typeof layer.url === 'string' ? NVLoader.bareUrl(fullName) : fullName
+      const vol = await readVolumeScalars(buffer, ext, label)
       const sampled =
-        vol && sampleVolumeScalars(vol, tractData.vertices, 1, fullName)
+        vol && sampleVolumeScalars(vol, tractData.vertices, 1, label)
       if (!sampled) {
-        log.warn(`Tract layers take TSF, TXT or a 3D volume: ${fullName}`)
+        log.warn(`Tract layers take TSF, TXT or a 3D volume: ${label}`)
         continue
       }
       tractData.dpv[name] = sampled

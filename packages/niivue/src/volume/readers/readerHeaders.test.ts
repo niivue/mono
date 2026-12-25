@@ -68,6 +68,34 @@ function summary(out: {
 
 type ReadResult = { hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }
 
+function ecatFile(
+  calibration = 0,
+  type = 6,
+  voxel: (i: number) => number = (i) => i,
+): ArrayBuffer {
+  const buf = new ArrayBuffer(1536 + 96)
+  const dv = new DataView(buf)
+  dv.setInt32(0, 1296127058)
+  dv.setInt16(50, 7)
+  dv.setFloat32(144, calibration)
+  dv.setInt32(512, 31)
+  dv.setInt32(532, 3) // first volume at block 3, subheader in block 2
+  dv.setUint16(1024, type)
+  ;[4, 3, 2].forEach((v, i) => {
+    dv.setUint16(1024 + 4 + i * 2, v)
+  })
+  dv.setFloat32(1024 + 26, 2)
+  ;[0.125, 0.25, 0.5].forEach((v, i) => {
+    dv.setFloat32(1024 + 34 + i * 4, v)
+  })
+  dv.setUint32(1024 + 46, 5000)
+  for (let i = 0; i < 24; i++) {
+    if (type === 7) dv.setInt32(1536 + i * 4, voxel(i))
+    else dv.setInt16(1536 + i * 2, voxel(i))
+  }
+  return buf
+}
+
 const fixtures: Record<string, () => Promise<ReadResult>> = {
   fib: async () => {
     const buf = concat(
@@ -105,25 +133,7 @@ const fixtures: Record<string, () => Promise<ReadResult>> = {
     })
     return vmr.read(buf, 'a.vmr')
   },
-  ecat: async () => {
-    const buf = new ArrayBuffer(1536 + 48)
-    const dv = new DataView(buf)
-    dv.setInt32(0, 1296127058)
-    dv.setInt16(50, 7)
-    dv.setInt32(512, 31)
-    dv.setInt32(532, 3) // first volume at block 3, subheader in block 2
-    dv.setUint16(1024, 6)
-    ;[4, 3, 2].forEach((v, i) => {
-      dv.setUint16(1024 + 4 + i * 2, v)
-    })
-    dv.setFloat32(1024 + 26, 2)
-    ;[0.125, 0.25, 0.5].forEach((v, i) => {
-      dv.setFloat32(1024 + 34 + i * 4, v)
-    })
-    dv.setUint32(1024 + 46, 5000)
-    for (let i = 0; i < 24; i++) dv.setUint16(1536 + i * 2, i)
-    return ecat.read(buf)
-  },
+  ecat: async () => ecat.read(ecatFile()),
   npy: async () => {
     const text =
       "{'descr': '<i2', 'fortran_order': False, 'shape': (2, 3, 4), }"
@@ -361,6 +371,19 @@ describe('volume reader headers', () => {
       expect(summary(await load())).toEqual(expected[name])
     })
   }
+  // The fixture's frame scale factor is 2.
+  test.each([
+    [6, 20, 40],
+    [7, 20, 40],
+    [6, 0, 2], // no calibration in the file
+  ])('ecat type %d with calibration %d', (type, calibration, scale) => {
+    const voxel = (i: number): number => i - 12
+    const { img } = ecat.read(ecatFile(calibration, type, voxel))
+    expect([...new Float32Array(img as ArrayBuffer)]).toEqual(
+      ramp(24).map((i) => voxel(i) * scale),
+    )
+  })
+
   // ITK ends a detached header with the `data file` line, without a blank line
   // and possibly without a newline.
   const nhdr = (...fields: string[]): ArrayBuffer =>

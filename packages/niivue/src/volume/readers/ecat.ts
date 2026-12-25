@@ -19,6 +19,8 @@ export function read(
   if (signature !== 1296127058 || filetype < 1 || filetype > 14) {
     throw new Error('Not a valid ECAT file')
   }
+  // Unset (0) in files without a calibration.
+  const calibration = reader.getFloat32(144, false) || 1
 
   let pos = 512
   let vols = 0
@@ -46,7 +48,7 @@ export function read(
       hdr.dims[1] = reader.getUint16(spos + 4, false)
       hdr.dims[2] = reader.getUint16(spos + 6, false)
       hdr.dims[3] = reader.getUint16(spos + 8, false)
-      const scale_factor = reader.getFloat32(spos + 26, false)
+      const scale = reader.getFloat32(spos + 26, false) * calibration
       hdr.pixDims[1] = reader.getFloat32(spos + 34, false) * 10.0
       hdr.pixDims[2] = reader.getFloat32(spos + 38, false) * 10.0
       hdr.pixDims[3] = reader.getFloat32(spos + 42, false) * 10.0
@@ -56,17 +58,17 @@ export function read(
       const newImg = new Float32Array(nvox3D)
       if (data_type === 1) {
         for (let i = 0; i < nvox3D; i++) {
-          newImg[i] = reader.getUint8(ipos) * scale_factor
+          newImg[i] = reader.getUint8(ipos) * scale
           ipos++
         }
       } else if (data_type === 6) {
         for (let i = 0; i < nvox3D; i++) {
-          newImg[i] = reader.getUint16(ipos, false) * scale_factor
+          newImg[i] = reader.getInt16(ipos, false) * scale
           ipos += 2
         }
       } else if (data_type === 7) {
         for (let i = 0; i < nvox3D; i++) {
-          newImg[i] = reader.getUint32(ipos, false) * scale_factor
+          newImg[i] = reader.getInt32(ipos, false) * scale
           ipos += 4
         }
       } else {

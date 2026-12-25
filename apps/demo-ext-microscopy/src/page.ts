@@ -29,7 +29,7 @@ export interface Opened {
 }
 let shown: Opened | null = null
 let shownImage = 0
-let localFile: File | null = null
+let localFiles: File[] = []
 /** Puts an image on screen and returns its status text. Set by `start`. */
 let show: (file: Opened, index: number, signal: AbortSignal) => Promise<string>
 
@@ -147,12 +147,15 @@ function openUrl(value: string) {
     return text
   })
 }
-function openFile(file: File) {
+/** Opens one recording: `files` can hold the rest of a long OIR one too. */
+function openFiles(files: File[]) {
+  const file = files.find((f) => !/_\d{5}$/.test(f.name)) ?? files[0]
+  if (!file) return
   return run(file.name, async (signal) => {
-    const images = await openMicroscopy(file)
+    const images = await openMicroscopy(file, files)
     const opened = { value: 'local', name: file.name, images, hidden: [] }
     const text = await showImage(opened, 0, signal)
-    localFile = file
+    localFiles = files
     listCustom('local', file.name)
     return text
   })
@@ -168,7 +171,7 @@ source.onchange = () => {
     urlDialog.showModal()
     return
   }
-  if (value === 'local' && localFile) void openFile(localFile)
+  if (value === 'local') void openFiles(localFiles)
   else void openUrl(value)
 }
 urlDialog.onclose = () => {
@@ -182,8 +185,7 @@ series.onchange = () => {
 }
 cancel.onclick = () => job.abort()
 picker.onchange = () => {
-  const file = picker.files?.[0]
-  if (file) void openFile(file)
+  void openFiles([...(picker.files ?? [])])
   picker.value = ''
 }
 const main = document.querySelector('main') as HTMLElement
@@ -197,8 +199,7 @@ document.addEventListener('dragleave', (e) => {
 document.addEventListener('drop', (e) => {
   e.preventDefault()
   main.classList.remove('drop')
-  const file = e.dataTransfer?.files[0]
-  if (file) void openFile(file)
+  void openFiles([...(e.dataTransfer?.files ?? [])])
 })
 
 /** Lists `datasets` and opens the one `?data=` names, else the first. */

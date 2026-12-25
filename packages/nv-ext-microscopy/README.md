@@ -20,6 +20,7 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 
 - `image` defaults to 0, the first one in the file. Positions, scenes, series and the tiles of a Leica tile scan are separate images, never joined.
 - One volume per channel, with the file's name and nearest color ramp. Color cameras give RGB24 volumes, visible only when first in the list so they do not cover the others.
+- A long OIR recording goes on in files without an extension (`name.oir`, `name_00001`, ...). Give those too: `openMicroscopy(file, folderInput.files)`. Not by URL.
 - An image that cannot be read is left out with a console warning; when none can, `openMicroscopy` throws the reason.
 
 | Format | Reads | Refuses |
@@ -27,7 +28,7 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 | ND2 | every version, uncompressed, zlib or JPEG 2000 (before 2009), 8-bit color | lossy compression, custom loops |
 | CZI | uncompressed, Zstandard or JPEG XR, scenes, 8-bit color | mosaics (slides open with `@niivue/nv-ext-tile/open`), several views, angles or phases, files split in parts |
 | LIF, LOF | series, tiles, lambda scans (a channel per wavelength), any axis order, 8-bit color | rotation and other axes, XLEF projects; FLIM data is not listed |
-| OIR | one file | lambda scans, recordings stopped early or that go on in more files |
+| OIR | lambda scans (a channel per wavelength), local recordings split over several files | recordings stopped early or with a file missing |
 
 - Slices keep the order they were recorded in. The file does not reliably say which end is the top, so a stack may be mirrored in depth.
 - ND2 files from before 2009 need the optional peer dependency `@niivue/dcm2niix`, which decodes JPEG 2000 planes up to 2048 pixels per side.

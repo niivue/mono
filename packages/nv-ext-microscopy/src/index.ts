@@ -24,9 +24,14 @@ export type {
 /**
  * List the images in an ND2, CZI, LIF, LOF or OIR file (a URL, or a local file,
  * which is read in parts) without reading pixels.
+ *
+ * A long OIR recording goes on in files without an extension: `name.oir`, then
+ * `name_00001`, `name_00002`... Pass the local files of its folder as `beside`
+ * to find them.
  */
 export async function openMicroscopy(
   source: string | Blob,
+  beside?: Iterable<File>,
 ): Promise<MicroscopyImage[]> {
   let file = source
   if (typeof file === 'string') {
@@ -40,7 +45,8 @@ export async function openMicroscopy(
   // One chunk per format, loaded when a file needs it.
   if (magic.startsWith('ZISRAWFILE'))
     return (await import('./czi')).openCzi(file)
-  if (magic === 'OLYMPUSRAWFORMAT') return (await import('./oir')).openOir(file)
+  if (magic === 'OLYMPUSRAWFORMAT')
+    return (await import('./oir')).openOir(file, beside)
   if (magic.startsWith('p\0\0\0') && magic[8] === '*')
     return (await import('./lif')).openLif(file)
   if (magic.startsWith('\xda\xce\xbe\x0a') || magic.startsWith('\0\0\0\x0c'))

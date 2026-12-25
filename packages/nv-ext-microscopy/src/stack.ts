@@ -5,6 +5,8 @@ import {
 } from '@niivue/niivue'
 import type { MicroscopyImage } from './volumes'
 
+export const pathOf = (file: File) => file.webkitRelativePath || file.name
+
 export async function readBytes(file: Blob, from: number, length: number) {
   // A damaged length would otherwise read all the rest first.
   const buffer =

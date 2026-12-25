@@ -1,9 +1,9 @@
 /**
  * Olympus / Evident OIR: raw planes, each in one or more blocks, for one
- * channel, slice and time point. Layout from Python `oirfile` (BSD-3).
+ * detector, wavelength, slice and time point. Layout from Python `oirfile` (BSD-3).
  */
 import { NiiDataType } from '@niivue/niivue'
-import { type Plane, readBytes, stackOf } from './stack'
+import { type Plane, pathOf, readBytes, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesNamed, parseXml, textAt, type XmlNode } from './xml'
 
@@ -52,7 +52,21 @@ function readColors(block: ArrayBuffer) {
 const numberOf = (node: XmlNode | undefined, tag: string) =>
   Number(nodesNamed(node, tag)[0]?.text)
 
-export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
+/** The files a long recording `name.oir` goes on in: `name_00001`, `name_00002`... */
+function continuationsOf(file: Blob, beside: Iterable<File>): File[] {
+  if (!(file instanceof File)) return []
+  const byPath = new Map([...beside].map((f) => [pathOf(f), f]))
+  const stem = pathOf(file).replace(/\.oir$/i, '')
+  const found: File[] = []
+  for (;;) {
+    const part = String(found.length + 1).padStart(5, '0')
+    const next = byPath.get(`${stem}_${part}`)
+    if (!next) return found
+    found.push(next)
+  }
+}
+
+async function readBlocks(file: Blob) {
   const header = new DataView(await readBytes(file, 0, 48))
   const size = Number(header.getBigUint64(32, true))
   const indexAt = Number(header.getBigUint64(40, true))
@@ -67,12 +81,13 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
   }
 
   // A name of about 60 bytes comes in the same read as its header.
-  const blocks = await Promise.all(
+  return Promise.all(
     offsets.map(async (offset) => {
       const bytes = await file.slice(offset, offset + 256).arrayBuffer()
       const view = new DataView(bytes)
       const type = view.getUint32(4, true)
       return {
+        file,
         at: offset + 8,
         length: view.getUint32(0, true),
         type,
@@ -83,10 +98,20 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
       }
     }),
   )
+}
+
+export async function openOir(
+  file: Blob,
+  beside: Iterable<File> = [],
+): Promise<MicroscopyImage[]> {
+  // The first file describes the whole recording.
+  const blocks = (
+    await Promise.all([file, ...continuationsOf(file, beside)].map(readBlocks))
+  ).flat()
 
   const readDocument = async (type: number, prefix: string) => {
-    for (const { at, length } of blocks.filter((b) => b.type === type)) {
-      const block = await readBytes(file, at, length)
+    for (const b of blocks.filter((b) => b.type === type)) {
+      const block = await readBytes(b.file, b.at, b.length)
       const node = findDocument(block, prefix)
       if (node) return { node, block }
     }
@@ -105,10 +130,10 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
   if (!datatypeCode)
     throw new Error(`OIR: ${depth} bytes per sample is not supported`)
 
-  // Named like z001t001_0_1_<channel id>_<part>; a name precedes its pixels.
+  // Named like l001z001t001_0_1_<detector id>_<part>; a name precedes its pixels.
   const parts = new Map<
     string,
-    { t: number; z: number; id: string; blocks: typeof blocks }
+    { t: number; z: number; l: number; id: string; blocks: typeof blocks }
   >()
   for (const [i, { name }] of blocks.entries()) {
     const pixels = blocks[i + 1]
@@ -117,9 +142,9 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
     if (!place) continue
     const on = (axis: string) =>
       Number(new RegExp(`${axis}(\\d+)`).exec(place[1])?.[1] ?? 0)
-    if (on('l') > 1) throw new Error('OIR: lambda scans are not supported')
-    const plane = { t: on('t'), z: on('z'), id: place[2], blocks: [pixels] }
-    const key = `${plane.t} ${plane.z} ${plane.id}`
+    const [t, z, l, id] = [on('t'), on('z'), on('l'), place[2]]
+    const plane = { t, z, l, id, blocks: [pixels] }
+    const key = `${t} ${z} ${l} ${id}`
     const held = parts.get(key)
     if (held) held.blocks.push(pixels)
     else parts.set(key, plane)
@@ -138,20 +163,14 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
     )
   const ids = [...used].sort().sort((a, b) => orderOf(a) - orderOf(b))
 
-  // A long recording goes on in files beside this one.
   const stated = nodesNamed(scan, 'axis').filter(
     ({ attributes: { enable, paramEnable } }) =>
       enable === 'true' && paramEnable !== 'false',
   )
+  const axisNamed = (axis: string) =>
+    stated.find((n) => textAt(n, 'axis') === axis)
   const count = (axis: string) =>
-    Number(
-      textAt(
-        stated.find((n) => textAt(n, 'axis') === axis),
-        'maxSize',
-      ),
-    ) || 1
-  if (count('LAMBDA') > 1)
-    throw new Error('OIR: lambda scans are not supported')
+    Number(textAt(axisNamed(axis), 'maxSize')) || 1
   // One line scanned over and over: the rows are the time points, and there can
   // be more of them than the frame height says.
   const lines = count('TIMELAPSE')
@@ -164,16 +183,24 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
           lines * width * depth,
     )
   const height = isLineScan ? lines : frameHeight
-  const expected = count('ZSTACK') * (isLineScan ? 1 : lines) * ids.length
+  const expected =
+    count('ZSTACK') * count('LAMBDA') * (isLineScan ? 1 : lines) * ids.length
   if (planes.length < expected)
     throw new Error(
-      `OIR: holds ${planes.length} of ${expected} planes: it was stopped early or goes on in other files, not supported`,
+      `OIR: holds ${planes.length} of ${expected} planes: it was stopped early, or files it goes on in (name_00001...) are missing`,
     )
 
   const length = nodesNamed(described[0] ?? scan, 'length')[0]
   const [sx, sy, sz] = ['x', 'y', 'z'].map((axis) =>
     Number(textAt(length, axis)),
   )
+  // Each wavelength of a lambda scan is a channel.
+  const lambda = axisNamed('LAMBDA')
+  const [firstNm, stepNm] = ['startPosition', 'step'].map((tag) =>
+    Number(textAt(lambda, tag)),
+  )
+  const waves = [...new Set(planes.map((p) => p.l))].sort((a, b) => a - b)
+  const isLambdaScan = waves.length > 1
   const colors = settings && readColors(settings.block)
   const planeBytes = width * height * depth
   return [
@@ -181,7 +208,7 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
       planes.map(
         (plane): Plane => ({
           t: plane.t,
-          c: ids.indexOf(plane.id),
+          c: waves.indexOf(plane.l) * ids.length + ids.indexOf(plane.id),
           z: plane.z,
           async read() {
             // Before reading: a damaged index can list a block many times.
@@ -190,7 +217,7 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
               throw new Error('OIR: a plane has an unexpected size')
             return new Blob(
               await Promise.all(
-                plane.blocks.map((b) => readBytes(file, b.at, b.length)),
+                plane.blocks.map((b) => readBytes(b.file, b.at, b.length)),
               ),
             ).arrayBuffer()
           },
@@ -201,15 +228,27 @@ export async function openOir(file: Blob): Promise<MicroscopyImage[]> {
         size: [width, height],
         spacingUm:
           sx > 0 && sy > 0 && !isLineScan ? [sx, sy, sz > 0 ? sz : sx] : null,
-        channels: ids.map((id, c) => ({
-          name:
-            described
-              .filter((n) => n.attributes.id === id)
-              .map((n) => textAt(n, 'name'))
-              .find(Boolean) ?? `Channel ${c + 1}`,
-          color: colors?.get(id) ?? null,
-          datatypeCode,
-        })),
+        channels: waves.flatMap((l) =>
+          ids.map((id, c) => {
+            const detector =
+              described
+                .filter((n) => n.attributes.id === id)
+                .map((n) => textAt(n, 'name'))
+                .find(Boolean) ?? `Channel ${c + 1}`
+            const wave = stepNm
+              ? `${Math.round(firstNm + (l - 1) * stepNm)} nm`
+              : `wavelength ${l}`
+            return {
+              name: !isLambdaScan
+                ? detector
+                : ids.length > 1
+                  ? `${detector} ${wave}`
+                  : wave,
+              color: colors?.get(id) ?? null,
+              datatypeCode,
+            }
+          }),
+        ),
       },
     ),
   ]

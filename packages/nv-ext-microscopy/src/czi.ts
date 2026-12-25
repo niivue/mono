@@ -319,7 +319,7 @@ export interface CziFile {
   scenes: { name: string; entries: CziBlock[] }[]
   metadata: XmlNode | undefined
   filePart: number
-  /** The tiles of a mosaic that ZEN split, of which this file holds some. */
+  /** Tiles in the whole mosaic, when this file holds only some. */
   partOf?: number
 }
 

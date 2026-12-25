@@ -427,6 +427,9 @@ export async function openSlide(
       others.push({ c: tiffCandidate(file, files, options), rank })
     if (kind !== 'tiff') dicomAt.push(rank)
   }
+  // A kept candidate holds `cziCall` in some engines: free every file's index.
+  cziCall.reads.clear()
+  cziCall.parts.clear()
   const own = kinds.find(isListed)
   const note = own ? { skipped } : {}
   const otherKind =
@@ -491,7 +494,7 @@ export async function openSlide(
   }
 }
 
-/** The scans of a .vsi file or the slide of a .mrxs, whose tiles are among `files`, or the scenes of a .czi, which may be one tile of a mosaic in `files`. */
+/** The scans of a .vsi file or the slide of a .mrxs, whose tiles are among `files`, or the scenes of a .czi, which may be part of a mosaic in `files`. */
 async function listFolderSlides(
   kind: 'vsi' | 'mrxs' | 'czi',
   file: File,

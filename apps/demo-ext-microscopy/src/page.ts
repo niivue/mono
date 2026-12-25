@@ -149,7 +149,10 @@ function openUrl(value: string) {
 }
 /** Opens one recording: `files` can hold the rest of a long OIR one too. */
 function openFiles(files: File[]) {
-  const file = files.find((f) => !/_\d{5}$/.test(f.name)) ?? files[0]
+  const names = new Set(files.map((f) => f.name))
+  const goesOn = (f: File) =>
+    names.has(`${f.name.replace(/\.oir$/i, '')}_00001`)
+  const file = files.find(goesOn) ?? files[0]
   if (!file) return
   return run(file.name, async (signal) => {
     const images = await openMicroscopy(file, files)

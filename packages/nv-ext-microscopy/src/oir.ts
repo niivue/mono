@@ -171,23 +171,25 @@ export async function openOir(
     stated.find((n) => textAt(n, 'axis') === axis)
   const count = (axis: string) =>
     Number(textAt(axisNamed(axis), 'maxSize')) || 1
+  const bytesOf = (plane: (typeof planes)[number]) =>
+    plane.blocks.reduce((sum, b) => sum + b.length, 0)
   // One line scanned over and over: the rows are the time points, and there can
   // be more of them than the frame height says.
   const lines = count('TIMELAPSE')
   const isLineScan =
     lines > 1 &&
     planes.every(
-      (p) =>
-        p.t === planes[0].t &&
-        p.blocks.reduce((sum, b) => sum + b.length, 0) ===
-          lines * width * depth,
+      (p) => p.t === planes[0].t && bytesOf(p) === lines * width * depth,
     )
   const height = isLineScan ? lines : frameHeight
   const expected =
     count('ZSTACK') * count('LAMBDA') * (isLineScan ? 1 : lines) * ids.length
-  if (planes.length < expected)
+  const planeBytes = width * height * depth
+  // The last one can go on in a missing file.
+  const whole = planes.filter((p) => bytesOf(p) >= planeBytes).length
+  if (whole < expected)
     throw new Error(
-      `OIR: holds ${planes.length} of ${expected} planes: it was stopped early, or files it goes on in (name_00001...) are missing`,
+      `OIR: holds ${whole} of ${expected} planes: it was stopped early, or files it goes on in (name_00001...) are missing`,
     )
 
   const length = nodesNamed(described[0] ?? scan, 'length')[0]
@@ -202,7 +204,6 @@ export async function openOir(
   const waves = [...new Set(planes.map((p) => p.l))].sort((a, b) => a - b)
   const isLambdaScan = waves.length > 1
   const colors = settings && readColors(settings.block)
-  const planeBytes = width * height * depth
   return [
     stackOf(
       planes.map(
@@ -212,8 +213,7 @@ export async function openOir(
           z: plane.z,
           async read() {
             // Before reading: a damaged index can list a block many times.
-            const held = plane.blocks.reduce((sum, b) => sum + b.length, 0)
-            if (held !== planeBytes)
+            if (bytesOf(plane) !== planeBytes)
               throw new Error('OIR: a plane has an unexpected size')
             return new Blob(
               await Promise.all(

@@ -1,3 +1,17 @@
+## 1.0.0-rc.26 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Olympus OIR lambda scans and split recordings ([#1066](https://github.com/niivue/mono/pull/1066))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.344
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.25 (2026-12-25)
 
 ### Updated Dependencies

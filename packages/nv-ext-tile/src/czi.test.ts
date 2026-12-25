@@ -178,3 +178,39 @@ test('a mosaic lacking a tile of one channel is refused', async () => {
   expect(candidates).toHaveLength(0)
   expect(skipped?.[0]?.reason).toContain('same tiles')
 })
+
+test('the files of a split mosaic are one slide, or say what is amiss', async () => {
+  const part = (name: string, M: number, sizeM = 3) =>
+    new File([czi([gray({ X: 2 * M, M }, 1000 * (M + 1), 2)], sizeM)], name)
+  const whole = new File([czi([gray({ X: 0, M: 0 }, 7, 2)], 1)], 'a(9).czi')
+  const set = [part('a(2).czi', 2), part('a.czi', 0), part('a (1).czi', 1)]
+
+  const { candidates, skipped } = await openSlide([whole, ...set])
+  expect(candidates.map((c) => c.label)).toEqual(['a(9).czi', 'a.czi'])
+  expect(skipped).toEqual([])
+  const source = await candidates[1]?.open()
+  if (!source?.fetchTileSamples) throw new Error('not opened')
+  const [level] = source.manifest.levels
+  expect(source.manifest).toMatchObject({ width: 6, height: 2 })
+  expect(level?.placement?.pieces.map((p) => p.dx)).toEqual([0, 2, 4])
+  // The blocks lie at the same offset, each in its own file.
+  const firsts: (number | undefined)[] = []
+  for (const tile of level?.tiles ?? [])
+    if (level && tile)
+      firsts.push((await source.fetchTileSamples(level, tile, [0])).samples[0])
+  expect(firsts).toEqual([1000, 2000, 3000])
+
+  const reasons = async (...files: File[]) => {
+    const opened = await openSlide(files)
+    expect(opened.candidates).toHaveLength(0)
+    return opened.skipped?.map((s) => s.reason).join()
+  }
+  expect(await reasons(...set.slice(0, 2))).toContain('missing M=1')
+  expect(await reasons(...set, part('a(3).czi', 1))).toContain(
+    'a (1).czi and a(3).czi both hold mosaic tile M=1',
+  )
+  expect(await reasons(part('a(1).czi', 1, 4), part('a.czi', 0))).toContain(
+    'a.czi and a(1).czi differ in number of mosaic tiles',
+  )
+  await expect(openSlide(part('a.czi', 0))).rejects.toThrow('holds 1 of 3')
+})

@@ -13,9 +13,12 @@ import {
 } from '@niivue/niivue'
 import {
   type CziBlock,
+  type CziFile,
   channelLabel,
   checkEntry,
-  readCzi,
+  checkWhole,
+  joinParts,
+  readCziPart,
   readPixels,
   spacingUm,
 } from '@niivue/nv-ext-microscopy/czi'
@@ -106,19 +109,17 @@ class CziSource extends FileTileSource {
 
   constructor(
     manifest: NVSlideManifest,
-    private readonly file: File,
     private readonly stored: readonly LevelBlocks[],
   ) {
     super(manifest, new Map())
     this.kept = KEPT_BLOCKS * Math.min(3, manifest.channelInfo?.length ?? 1)
   }
 
-  private readBlock(block: CziBlock, shrink: number) {
-    const key = `${block.position}/${shrink}`
+  private readBlock(block: CziBlock, shrink: number, key: string) {
     const pixels =
       this.decoded.get(key) ??
       readPixels(
-        this.file,
+        block.file,
         block,
         (n) => this.host?.addWireBytes(n),
         this.closed.signal,
@@ -157,10 +158,11 @@ class CziSource extends FileTileSource {
     signal?: AbortSignal,
   ): Promise<void> {
     const { places, rows, shrink } = this.stored[level.index] as LevelBlocks
-    const block = places[Math.floor(y / rows)]?.[channel] as CziBlock
+    const place = Math.floor(y / rows)
+    const block = places[place]?.[channel] as CziBlock
     const pixels = await settleBy(
       anySignal(signal, this.closed.signal),
-      this.readBlock(block, shrink),
+      this.readBlock(block, shrink, `${level.index}/${place}/${channel}`),
     )
     const stride = Math.ceil(block.dims.X.stored / shrink) * samples
     const from =
@@ -458,9 +460,84 @@ function layOut(entries: readonly CziBlock[]) {
   return { size, levels, stored, channels: isColor ? null : channels }
 }
 
-/** The slides of `file`, one per scene. */
-export async function listCzi(file: File) {
-  const { scenes, metadata } = await readCzi(file)
+interface CziPart {
+  file: File
+  name: string
+  czi: CziFile
+}
+
+/** One `openSlide` call's CZI files: each read once, each set grouped once. */
+export interface CziCall {
+  reads: Map<File, Promise<CziFile>>
+  /** All files by set name, made when the first part of a mosaic is met. */
+  named?: Map<string, { file: File; n: number }[]>
+  parts: Map<string, Promise<CziPart[]>>
+}
+
+function readOnce(file: File, { reads }: CziCall) {
+  const read = reads.get(file) ?? readCziPart(file)
+  reads.set(file, read)
+  return read
+}
+
+/** ZEN names the files of a set `name.czi`, `name(1).czi`, `name(2).czi`... */
+function setName(file: File) {
+  const [, name, n = '0'] =
+    /^(.*?)(?: ?\((\d+)\))?\.czi$/i.exec(filePath(file)) ?? []
+  return { name, n: Number(n) }
+}
+
+function byName(files: readonly File[]) {
+  const named = new Map<string, { file: File; n: number }[]>()
+  for (const file of files) {
+    const { name, n } = setName(file)
+    if (!name) continue
+    const set = named.get(name)
+    if (set) set.push({ file, n })
+    else named.set(name, [{ file, n }])
+  }
+  return named
+}
+
+/** The parts of split mosaics among `files` with this set name, in order. */
+function partsNamed(name: string, files: readonly File[], call: CziCall) {
+  call.named ??= byName(files)
+  const made = call.parts.get(name)
+  if (made) return made
+  const set = call.named.get(name) ?? []
+  const parts = Promise.all(
+    set
+      .sort((a, b) => a.n - b.n)
+      .map(async ({ file }) => {
+        // An unreadable file is reported in its own turn.
+        const czi = await readOnce(file, call).catch(() => null)
+        return czi?.partOf ? [{ file, name: file.name, czi }] : []
+      }),
+  ).then((list) => list.flat())
+  call.parts.set(name, parts)
+  return parts
+}
+
+/**
+ * The slides of `file`, one per scene. A mosaic that ZEN saved as several of
+ * `files` is one slide, listed for the first of them.
+ */
+export async function listCzi(
+  file: File,
+  files: readonly File[],
+  call: CziCall,
+) {
+  let czi = await readOnce(file, call)
+  let { name: fileName } = file
+  if (czi.partOf) {
+    const { name } = setName(file)
+    const parts = name ? await partsNamed(name, files, call) : []
+    if (parts.length < 2) checkWhole(czi)
+    if (parts[0]?.file !== file) return { slides: [], skipped: [] }
+    czi = joinParts(parts)
+    fileName = `${name?.split('/').pop()}.czi`
+  }
+  const { scenes, metadata } = czi
   const mm = spacingUm(metadata).map((um) => um / 1000)
   const [mmX = 0, mmY = 0] = mm
   const slides: {
@@ -470,7 +547,7 @@ export async function listCzi(file: File) {
   }[] = []
   const skipped: { label: string; reason: string }[] = []
   for (const [i, { name, entries }] of scenes.entries()) {
-    const label = name ? `${name}, ${file.name}` : file.name
+    const label = name ? `${name}, ${fileName}` : fileName
     try {
       const { size, levels, stored, channels } = layOut(entries)
       const channelInfo = channels?.map((c, i) => {
@@ -496,7 +573,7 @@ export async function listCzi(file: File) {
         label,
         isLabel: false,
         open: () =>
-          new (channels ? CziGraySource : CziSource)(manifest, file, stored),
+          new (channels ? CziGraySource : CziSource)(manifest, stored),
       })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)

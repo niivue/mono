@@ -11,6 +11,7 @@ import {
   type SlideTileSource,
 } from '@niivue/niivue'
 import { cleanAttribution } from './attribution'
+import type { CziCall } from './czi'
 import type { SlideIndex, SlideIndexSlide } from './dicomIndex'
 import type { DicomJsonSlide } from './dicomJson'
 import { filePath, mrxsFolder } from './fileTiles'
@@ -399,13 +400,14 @@ export async function openSlide(
   const others: { c: SlideCandidate; rank: number }[] = []
   const skipped: NonNullable<OpenedSlides['skipped']> = []
   const dicomAt: number[] = []
+  const cziCall: CziCall = { reads: new Map(), parts: new Map() }
   for (const [rank, file] of files.entries()) {
     const kind = kinds[rank]
     if (isListed(kind)) {
       try {
         const listed = await (kind === 'fits'
           ? listFits(file, options)
-          : listFolderSlides(kind, file, given, options))
+          : listFolderSlides(kind, file, given, options, cziCall))
         others.push(...listed.candidates.map((c) => ({ c, rank })))
         skipped.push(...listed.skipped)
       } catch (err) {
@@ -489,19 +491,20 @@ export async function openSlide(
   }
 }
 
-/** The scans of a .vsi file or the slide of a .mrxs, whose tiles are among `files`, or the scenes of a .czi. */
+/** The scans of a .vsi file or the slide of a .mrxs, whose tiles are among `files`, or the scenes of a .czi, which may be one tile of a mosaic in `files`. */
 async function listFolderSlides(
   kind: 'vsi' | 'mrxs' | 'czi',
   file: File,
   files: readonly File[],
   options: OpenSlideOptions,
+  cziCall: CziCall,
 ): Promise<Required<Pick<OpenedSlides, 'candidates' | 'skipped'>>> {
   const { slides, skipped } =
     kind === 'vsi'
       ? await (await import('./vsi')).listVsi(file, files)
       : kind === 'mrxs'
         ? await (await import('./mrxs')).listMrxs(file, files)
-        : await (await import('./czi')).listCzi(file)
+        : await (await import('./czi')).listCzi(file, files, cziCall)
   return {
     candidates: slides.map(({ label, isLabel, open }) => ({
       kind,

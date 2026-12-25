@@ -84,7 +84,8 @@ frame, so a statistical map can be painted onto a surface in the same space. Of 
 8 voxels around a vertex, the one farthest from zero wins, so peaks and
 label values survive; NaN voxels (outside an SPM mask, say) are skipped.
 Vertices outside the volume, or with only NaN around them, read 0. An RGB
-volume is refused: it has no scalar per voxel.
+volume is refused: it has no scalar per voxel. So is a CIFTI-2 file (`.dscalar.nii`):
+convert it to GIfTI first, for example with `wb_command -cifti-separate`.
 
 Layer options mirror volume overlays: `colormap`, `calMin`, `calMax`,
 `opacity`, `isColorbarVisible`, `isColormapInverted`, `isAdditiveBlend` and

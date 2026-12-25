@@ -10,6 +10,7 @@ import {
   prepareRGBAData,
   prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
+import { isRgbaDatatype, rgbaOverlayMatrix } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan } from '@/volume/chunking'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
@@ -113,7 +114,7 @@ export function ensureOrientPipeline(
   }
   let shaderSource = orientWGSL
   let sampleType: GPUTextureSampleType = 'uint'
-  if (pipelineType === 'float') {
+  if (pipelineType === 'float' || pipelineType === 'rgba') {
     shaderSource = shaderSource.replaceAll('texture_3d<u32>', 'texture_3d<f32>')
     sampleType = 'unfilterable-float'
   } else if (pipelineType === 'sint') {
@@ -162,7 +163,11 @@ export function ensureOrientPipeline(
   })
   const pipeline = device.createComputePipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-    compute: { module, entryPoint: 'main' },
+    compute: {
+      module,
+      entryPoint: 'main',
+      constants: { IS_RGBA: pipelineType === 'rgba' ? 1 : 0 },
+    },
   })
   perDevice[pipelineType] = { pipeline, layout }
   return perDevice[pipelineType]
@@ -247,11 +252,19 @@ export function destroyRGBATextureCache(cache: RGBATextureCache | null): void {
   cache?.texture.destroy()
 }
 
-export function getTextureFormat(dt: number): {
+type SourceTextureFormat = {
   format: GPUTextureFormat
   pipelineType: string
   bytesPerVoxel: number
-} {
+}
+
+const RGBA_TEXTURE_FORMAT: SourceTextureFormat = {
+  format: 'rgba8unorm',
+  pipelineType: 'rgba',
+  bytesPerVoxel: 4,
+}
+
+export function getTextureFormat(dt: number): SourceTextureFormat {
   if (dt === 2)
     return { format: 'r8uint', pipelineType: 'uint', bytesPerVoxel: 1 }
   if (dt === 256)
@@ -654,11 +667,21 @@ export async function volume2Texture(
     throw new Error('overlay2Texture: missing image data')
   }
   const dt = nvimage.hdr.datatypeCode
-  if (dt === 2304 || dt === 128) {
-    return rgba2Texture(device, nvimage)
+  let rgba: ReturnType<typeof prepareRGBAData> | undefined
+  if (isRgbaDatatype(dt)) {
+    const rgbaMtx = rgbaOverlayMatrix(nvimageTarget, nvimage)
+    if (!rgbaMtx) return rgba2Texture(device, nvimage)
+    rgba = prepareRGBAData(nvimage)
+    mtx = rgbaMtx
   }
-  const { format, pipelineType, bytesPerVoxel } = getTextureFormat(dt)
-  const dimsIn = [nvimage.dims[1], nvimage.dims[2], nvimage.dims[3]]
+  const { format, pipelineType, bytesPerVoxel } = rgba
+    ? RGBA_TEXTURE_FORMAT
+    : getTextureFormat(dt)
+  const dimsIn = rgba?.texDims ?? [
+    nvimage.dims[1],
+    nvimage.dims[2],
+    nvimage.dims[3],
+  ]
   const dimsOut = outDimsOverride
     ? [outDimsOverride[0], outDimsOverride[1], outDimsOverride[2]]
     : [
@@ -675,7 +698,9 @@ export async function volume2Texture(
       dimension: '3d',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
-  if (!shared) {
+  if (rgba) {
+    writeRGBATexture(device, sourceTexture, rgba.rgbaData, dimsIn)
+  } else if (!shared) {
     writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
   }
   const uniformBuffer = device.createBuffer({

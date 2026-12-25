@@ -19,6 +19,7 @@ import {
   prepareRGBAData,
   prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
+import { isRgbaDatatype, rgbaOverlayMatrix } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan } from '@/volume/chunking'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
@@ -39,6 +40,8 @@ type ShaderPrograms = {
   uint: WebGLProgram
   sint: WebGLProgram
   float: WebGLProgram
+  /** Resamples RGBA8 voxels; linked on first use. */
+  rgba?: WebGLProgram
 }
 
 const _programCache = new WeakMap<WebGL2RenderingContext, ShaderPrograms>()
@@ -168,6 +171,9 @@ const fragShaderPrefixF = `#version 300 es
 uniform highp sampler3D intensityVol;
 `
 
+const fragShaderPrefixRGBA = `${fragShaderPrefixF}#define IS_RGBA
+`
+
 const fragShaderBody = `
 precision highp int;
 precision highp float;
@@ -222,6 +228,10 @@ void main(void) {
         FragColor = vec4(0.0, 0.0, 0.0, 0.0);
         return;
     }
+#ifdef IS_RGBA
+    FragColor = texture(intensityVol, vx.xyz);
+    return;
+#endif
     // Sample input volume and apply calibration: calibrated = raw * slope + intercept
     float raw = float(texture(intensityVol, vx.xyz).r);
     float f = (scl_slope * raw) + scl_inter;
@@ -516,6 +526,14 @@ type TextureConfig = {
   shaderType: keyof ShaderPrograms
   TypedArray: TypedArrayCtor
   convertTo?: typeof Float32Array
+}
+
+const RGBA_TEXTURE_CONFIG: TextureConfig = {
+  internalFormat: 'RGBA8',
+  format: 'RGBA',
+  type: 'UNSIGNED_BYTE',
+  shaderType: 'rgba',
+  TypedArray: Uint8Array,
 }
 
 function getTextureConfig(datatypeCode: number): TextureConfig {
@@ -890,7 +908,14 @@ function createPassResources(
   inputData: ArrayBufferView,
   nvimage: NVImage,
 ) {
-  const program = getOrCreatePrograms(gl)[texConfig.shaderType]
+  const programs = getOrCreatePrograms(gl)
+  if (texConfig.shaderType === 'rgba')
+    programs.rgba ??= linkProgram(
+      gl,
+      vertShader,
+      fragShaderPrefixRGBA + fragShaderBody,
+    )
+  const program = programs[texConfig.shaderType] as WebGLProgram
   const uniforms = getUniformLocations(gl, program)
   const { vao, vbo } = createUnitQuad(gl)
   const inputTexture = gl.createTexture()
@@ -1095,11 +1120,27 @@ export function overlay2Texture(
   keepColormapAlpha = false,
 ): WebGLTexture {
   mod = supportedModulation(gl, mod)
-  if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
-    return rgba2Texture(gl, nvimage)
-  }
   if (!nvimageTarget.dimsRAS) {
     throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
+  }
+  if (isRgbaDatatype(nvimage.hdr.datatypeCode)) {
+    const rgbaMtx = rgbaOverlayMatrix(nvimageTarget, nvimage)
+    if (!rgbaMtx) return rgba2Texture(gl, nvimage)
+    const { rgbaData, texDims } = prepareRGBAData(nvimage)
+    return runOneShotOrient(
+      gl,
+      RGBA_TEXTURE_CONFIG,
+      texDims,
+      nvimageTarget.dimsRAS.slice(1, 4),
+      rgbaData,
+      nvimage,
+      rgbaMtx,
+      1,
+      null,
+      null,
+      false,
+      false,
+    )
   }
   const dimsIn = [
     nvimage.hdr.dims[1] ?? 0,

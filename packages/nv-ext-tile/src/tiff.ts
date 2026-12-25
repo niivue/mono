@@ -56,7 +56,11 @@ import {
 } from './rangeFetch'
 import { tiffPixelSpacingMM } from './tiffSpacing'
 import { ARGOS_TAG, argosStack } from './vendor/argos'
-import { leicaComposition, leicaRegions } from './vendor/leica'
+import {
+  type LeicaRegion,
+  leicaComposition,
+  leicaRegions,
+} from './vendor/leica'
 import {
   NDPI_MCU_STARTS,
   NDPI_SOURCELENS,
@@ -490,6 +494,41 @@ async function qptiffOpened(
   }
 }
 
+/**
+ * A fluorescence Leica SCN's first scanned region, a grey pyramid per channel.
+ * Null for RGB pages, which open as a plain pyramid.
+ */
+async function leicaFluorescence(
+  tiff: GeoTIFF,
+  first: GeoTIFFImage,
+  { channels }: LeicaRegion,
+  pool: Pool | undefined,
+  signal?: AbortSignal,
+): Promise<TiffOpened | null> {
+  const images = await chainImages(tiff, first, MAX_PLANE_IFD)
+  const pyramids = channels.map(({ ifds }, c) =>
+    pyramidLevels(
+      ifds.map((ifd) => {
+        const img = images[ifd]
+        if (!img) throw new Error(`Leica SCN: channel ${c} has no IFD ${ifd}`)
+        return img
+      }),
+    ),
+  )
+  if (pyramids[0]?.[0]?.img.getSamplesPerPixel() !== 1) return null
+  // The level manifest and the sample reads take channel 0's type and layout.
+  const other = planeShape(pyramids).findIndex((s, _, all) => s !== all[0])
+  if (other > 0)
+    throw new Error(
+      `Leica SCN: channel ${other}'s pages differ from channel 0's`,
+    )
+  return {
+    pyramids,
+    channels: await grayChannels(pyramids, channels, pool, signal),
+    plane: { z: 0, t: 0 },
+  }
+}
+
 type Dim = 'C' | 'Z' | 'T'
 
 // The first Image's Pixels in OME-XML: plane counts, order and channels.
@@ -644,7 +683,7 @@ function sampleKind(img: GeoTIFFImage): SampleKind {
 }
 
 // Grey samples: one channel served as raw-gray tiles, or several (multi-channel
-// OME-TIFF or QPTIFF) served as sample planes through fetchTileSamples.
+// OME-TIFF, QPTIFF or Leica SCN) served as sample planes through fetchTileSamples.
 interface TiffChannels {
   kind: SampleKind
   info: NVSlideChannelInfo[]
@@ -664,6 +703,8 @@ interface TiffOpened {
   placement?: VendorPlacement
   placementReport?: TiffPlacementReport
   pixelSpacingMM?: [number, number]
+  /** The Leica region opened (index in leicaRegions), when known at open. */
+  leicaRegion?: number
 }
 
 /** What placement resolved: a grid fallback's warning, or Ventana's per-seam residuals. */
@@ -756,6 +797,29 @@ async function openTiff(
   if (description.includes(QPTIFF_ROOT)) {
     const opened = await qptiffOpened(tiff, first, pool, signal)
     if (opened) return opened
+  }
+  const leica = leicaRegions(description)
+  if (leica) {
+    checkIndex('z', z, 1)
+    checkIndex('t', t, 1)
+    const planes = Math.max(...leica.map((r) => r.planes))
+    if (planes > 1)
+      console.warn(`Leica SCN: showing the first of ${planes} focal planes`)
+    const fluorescence = leica.filter((r) => !r.brightfield)
+    const unmixed = fluorescence.length === leica.length
+    // Only brightfield regions compose; anything else shows one region.
+    const hidden =
+      unmixed || options.placement === false
+        ? leica.length - 1
+        : fluorescence.length
+    if (hidden)
+      console.warn(`Leica SCN: ${hidden} of ${leica.length} regions not shown`)
+    const [region] = fluorescence
+    const opened =
+      region && unmixed
+        ? await leicaFluorescence(tiff, first, region, pool, signal)
+        : null
+    if (opened) return { ...opened, leicaRegion: 0 }
   }
   let ome = /<(?:\w+:)?OME\b/.test(description)
     ? omePixels(description, first.getSamplesPerPixel())
@@ -881,7 +945,7 @@ async function openTiff(
 
 /**
  * A one-sample (grey) slide's channels: one for a WhiteIsZero/BlackIsZero
- * image, one per plane of a multi-channel OME-TIFF or QPTIFF; null for RGB or palette.
+ * image, one per plane of a multi-channel OME-TIFF, QPTIFF or Leica SCN; null for RGB or palette.
  * Visible channels get their window here; hidden ones on first show.
  */
 async function grayChannels(
@@ -901,7 +965,7 @@ async function grayChannels(
   // One channel at a time bounds open's reads in flight and sample memory.
   for (const [c, levels] of pyramids.entries()) {
     const { name, rgb } = labels?.[c] ?? {}
-    // Neither OME-XML nor QPTIFF has omero's `active`: every channel is, the first few visible.
+    // OME-XML, QPTIFF and Leica SCN lack omero's `active`: every channel is, the first few visible.
     const active = c < MAX_DEFAULT_VISIBLE
     const channel: NVSlideChannelInfo = {
       name: name ?? (pyramids.length === 1 ? 'gray' : `Channel ${c + 1}`),
@@ -1544,15 +1608,19 @@ async function pixelSpacingOf(
   if (description === null) return undefined
   // The Leica region whose image is level 0; a composed level has none.
   const level0 = opened.pyramids[0]?.[0]
-  const regions = level0?.regions ? null : leicaRegions(description)
+  const known = opened.leicaRegion
+  const regions =
+    level0?.regions || known !== undefined ? null : leicaRegions(description)
   const chain = regions
     ? (await chainImages(tiff, await tiff.getImage(0))).map(
         (img) => img.fileDirectory,
       )
     : []
-  const at = (regions ?? []).findIndex(
-    (r) => chain[r.ifds[0] ?? -1] === level0?.img.fileDirectory,
-  )
+  const at =
+    known ??
+    (regions ?? []).findIndex(
+      (r) => chain[r.ifds[0] ?? -1] === level0?.img.fileDirectory,
+    )
   const opened0 = at < 0 ? {} : { leicaRegion: at }
   // Each source is read only when the ones before it do not settle it; a
   // failed read is null, which tiffSpacing.ts treats as no spacing from it.
@@ -1694,7 +1762,7 @@ function fileName(url: string): string {
  * - A one-sample grey image (BlackIsZero/WhiteIsZero) is raw-gray samples with
  *   one `manifest.channelInfo` entry: u8/u16/i16/f32 native, wider types
  *   quantized to uint16 (`storedToValue`).
- * - A multi-channel OME-TIFF or QPTIFF states one entry per channel and serves the visible
+ * - A multi-channel OME-TIFF, QPTIFF or Leica SCN states one entry per channel and serves the visible
  *   ones through `fetchTileSamples`, as ZarrSlideSource; a hidden channel's
  *   window is read when it is first shown.
  * - An OME-TIFF with several z or t planes is `SlidePlaneCapable`.
@@ -1706,7 +1774,7 @@ function fileName(url: string): string {
  */
 export class TiffSlideSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
-  /** Set only for a multi-channel OME-TIFF or QPTIFF: NVSlide composites its channels. */
+  /** Set only for a multi-channel OME-TIFF, QPTIFF or Leica SCN: NVSlide composites its channels. */
   readonly fetchTileSamples?: SlideTileSource['fetchTileSamples']
   /** An OME-TIFF z/t stack's planes (`SlidePlaneCapable`); unset otherwise. */
   readonly planes?: NVSlidePlaneAxes

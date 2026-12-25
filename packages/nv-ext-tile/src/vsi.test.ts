@@ -95,7 +95,7 @@ test('a .vsi lists the scans its folder holds, and why others do not open', asyn
   ])
   const { kind, candidates, skipped } = await openSlide([
     file('a/S.vsi', Buffer.concat([Buffer.from('II*\0\0\0\0\0'), metadata])),
-    file('a/_S_/stack1/frame_t.ets', ets(5, [[0, 0, 0]])),
+    file('a/_S_/stack1/frame_t.ets', ets(4, [[0, 0, 0]])),
     // Another slide's folder has the same file names.
     file('b/_S_/stack10001/frame_t.ets', ets(5, [[0, 0, 0]])),
     file('a/_S_/stack10001/frame_t.ets', tiles),
@@ -110,7 +110,7 @@ test('a .vsi lists the scans its folder holds, and why others do not open', asyn
   ])
   expect(skipped?.map((s) => s.reason)).toEqual([
     '_S_/stack10002/frame_t.ets is missing: open the whole folder',
-    'lossless JPEG is not supported',
+    'compression 4 is not supported',
     'it has no tiles',
   ])
 

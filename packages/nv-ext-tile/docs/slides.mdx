@@ -126,9 +126,9 @@ cutout service needs your own resolver to open again.
 ## JPEG 2000 tiles
 
 Some Aperio SVS files and DICOM slides, and 10x Genomics Xenium images, store
-their tiles as JPEG 2000, and some DICOM slides use JPEG-LS. Browsers cannot
-decode either, so these tiles fail to load until you add decoders from
-`@niivue/dcm2niix`:
+their tiles as JPEG 2000. Some DICOM slides use JPEG-LS, and some Olympus VSI
+scans use lossless JPEG. Browsers cannot decode these, so the tiles fail to
+load until you add decoders from `@niivue/dcm2niix`:
 
 <Tabs syncKey="pkg">
   <TabItem label="npm" icon="seti:npm">
@@ -161,7 +161,7 @@ bun add @niivue/dcm2niix@rc
   </TabItem>
 </Tabs>
 
-The package needs dcm2niix 1.4.20261105-rc.3 or newer. Then register the
+The package needs dcm2niix 1.4.20261225-rc.0 or newer. Then register the
 decoders once, before you open any slide:
 
 ```ts

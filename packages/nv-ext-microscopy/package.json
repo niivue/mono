@@ -24,7 +24,7 @@
     "zstddec": "^0.2.0"
   },
   "peerDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/niivue": "workspace:^"
   },
   "peerDependenciesMeta": {
@@ -33,7 +33,7 @@
     }
   },
   "devDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/niivue": "workspace:*",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",

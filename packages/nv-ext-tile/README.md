@@ -50,7 +50,7 @@ const slide = first ? NVSlide.fromSource(await first.open()) : null
 
 ## CZI
 
-`openSlide` reads Zeiss CZI slides, each scene a candidate: 8-bit color, uncompressed, Zstandard or JPEG XR. The camera's overlapping tiles are placed as recorded (`level.placement`) and cut into parts of up to 1024 px. A file saved without a pyramid gets one made from its tiles, so its first view reads the whole scene. Fluorescence, 16-bit color and several focal planes are in `skipped`; stacks open with [`@niivue/nv-ext-microscopy`](../nv-ext-microscopy), which also holds the reader and the JPEG XR decoder. The label and preview photos are not offered. Not by URL.
+`openSlide` reads Zeiss CZI slides, each scene a candidate: 8-bit color, or fluorescence in 8- or 16-bit gray; uncompressed, Zstandard or JPEG XR. A fluorescence channel keeps its stored values and has its recorded name and color; its window is measured on a sample of the coarsest level before its first tile is drawn. The camera's overlapping tiles are placed as recorded (`level.placement`) and cut into parts of up to 1024 px. A file saved without a pyramid gets one made from its tiles, so its first view reads the whole scene. 16-bit color, several focal planes or time points, and channels that do not cover the same tiles are in `skipped` with the reason; stacks of a single tile open with [`@niivue/nv-ext-microscopy`](../nv-ext-microscopy), which also holds the reader and the JPEG XR decoder. The label and preview photos are not offered. Not by URL.
 
 ## FITS
 

@@ -26,7 +26,7 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 | Format | Reads | Refuses |
 | --- | --- | --- |
 | ND2 | every version, uncompressed, zlib or JPEG 2000 (before 2009), 8-bit color | lossy compression, custom loops |
-| CZI | uncompressed, Zstandard or JPEG XR, scenes, 8-bit color | mosaics (slides open with `@niivue/nv-ext-tile/open`), several views, angles or phases, files split in parts |
+| CZI | uncompressed, Zstandard or JPEG XR, scenes, 8-bit color | mosaics (with one focal plane and time point, they open with `@niivue/nv-ext-tile/open`), several views, angles or phases, files split in parts |
 | LIF, LOF | series, tiles, lambda scans (a channel per wavelength), any axis order, 8-bit color | rotation and other axes, XLEF projects; FLIM data is not listed |
 | OIR | lambda scans (a channel per wavelength), local recordings split over several files | recordings stopped early or with a file missing |
 

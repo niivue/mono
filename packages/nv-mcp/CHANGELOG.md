@@ -1,3 +1,18 @@
+## 1.0.0-rc.339 (2026-12-25)
+
+### Fixes
+
+- **niivue:** reject unreadable meshes in addMesh and report document load errors ([#1060](https://github.com/niivue/mono/pull/1060), [#1043](https://github.com/niivue/mono/issues/1043))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.337
+
+### Thank You
+
+- neurolabusc
+- Steffen Bollmann @stebo85
+
 ## 1.0.0-rc.338 (2026-12-25)
 
 ### Updated Dependencies

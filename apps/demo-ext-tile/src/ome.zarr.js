@@ -63,6 +63,9 @@ const timestamp = document.getElementById('timestamp')
 const IDR =
   'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/26ac8f743a7654a60241945e0cfa968d08e6f7da/omezarr3d/'
 
+// IDR's own server.
+const IDR_LIVE = 'https://livingobjects.ebi.ac.uk/idr/zarr/'
+
 // Allen's nuc-morph colony 20200323_06_medium, copied with permission to
 // Hugging Face (pinned commit) for bandwidth: all 570 timepoints, pyramid
 // levels 2-4. Full resolution stays at the source, allencell.s3.amazonaws.com
@@ -97,6 +100,14 @@ const SAMPLES = [
     note:
       'NGFF 0.4 tczyx uint16, EGFP and bright-field, with its 3D nuclear ' +
       'segmentation in the same time group.',
+  },
+  {
+    label: 'IDR: dividing HeLa cell, 3 channels + labels, 40 timepoints',
+    url: `${IDR_LIVE}v0.4/idr0052A/5514375.zarr`,
+    seg: `${IDR_LIVE}v0.4/idr0052A/5514375.zarr/labels/Chromosomes`,
+    credit:
+      'Image Data Resource idr0052 (Walther et al., CC BY 4.0), doi.org/10.17867/10000123',
+    note: 'Read from IDR itself, with the chromosome labels stored in it.',
   },
   {
     label: 'IDR: 50-channel imaging mass cytometry, 464 x 494 (92 MB full)',
@@ -666,7 +677,8 @@ addSegButton.onclick = async () => {
       await nv1.setFrame4D(added.id, nv1.getFrame4D(raw.id))
     say(
       `Added segmentation ${volume.name}` +
-        (match >= 0 ? '' : ' (no level matches the channels grid)'),
+        (match >= 0 ? '' : ' (no level matches the channels grid)') +
+        creditFor(shownUrl),
     )
   } catch (err) {
     if (superseded()) return

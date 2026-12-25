@@ -505,7 +505,15 @@ async function leicaFluorescence(
   pool: Pool | undefined,
   signal?: AbortSignal,
 ): Promise<TiffOpened | null> {
-  const images = await chainImages(tiff, first, MAX_PLANE_IFD)
+  // Each page walked is a read: stop at the last one a channel uses.
+  let last = 0
+  for (const { ifds } of channels)
+    for (const ifd of ifds) last = Math.max(last, ifd)
+  const images = await chainImages(
+    tiff,
+    first,
+    Math.min(last + 1, MAX_PLANE_IFD),
+  )
   const pyramids = channels.map(({ ifds }, c) =>
     pyramidLevels(
       ifds.map((ifd) => {
@@ -703,8 +711,6 @@ interface TiffOpened {
   placement?: VendorPlacement
   placementReport?: TiffPlacementReport
   pixelSpacingMM?: [number, number]
-  /** The Leica region opened (index in leicaRegions), when known at open. */
-  leicaRegion?: number
 }
 
 /** What placement resolved: a grid fallback's warning, or Ventana's per-seam residuals. */
@@ -802,11 +808,14 @@ async function openTiff(
   if (leica) {
     checkIndex('z', z, 1)
     checkIndex('t', t, 1)
-    const planes = Math.max(...leica.map((r) => r.planes))
-    if (planes > 1)
-      console.warn(`Leica SCN: showing the first of ${planes} focal planes`)
     const fluorescence = leica.filter((r) => !r.brightfield)
     const unmixed = fluorescence.length === leica.length
+    const shown = unmixed
+      ? fluorescence.slice(0, 1)
+      : leica.filter((r) => r.brightfield)
+    const planes = Math.max(...shown.map((r) => r.planes))
+    if (planes > 1)
+      console.warn(`Leica SCN: showing the first of ${planes} focal planes`)
     // Only brightfield regions compose; anything else shows one region.
     const hidden =
       unmixed || options.placement === false
@@ -819,7 +828,10 @@ async function openTiff(
       region && unmixed
         ? await leicaFluorescence(tiff, first, region, pool, signal)
         : null
-    if (opened) return { ...opened, leicaRegion: 0 }
+    if (opened) {
+      const pixelSpacingMM = tiffPixelSpacingMM({ description, leicaRegion: 0 })
+      return { ...opened, pixelSpacingMM }
+    }
   }
   let ome = /<(?:\w+:)?OME\b/.test(description)
     ? omePixels(description, first.getSamplesPerPixel())
@@ -1608,19 +1620,15 @@ async function pixelSpacingOf(
   if (description === null) return undefined
   // The Leica region whose image is level 0; a composed level has none.
   const level0 = opened.pyramids[0]?.[0]
-  const known = opened.leicaRegion
-  const regions =
-    level0?.regions || known !== undefined ? null : leicaRegions(description)
+  const regions = level0?.regions ? null : leicaRegions(description)
   const chain = regions
     ? (await chainImages(tiff, await tiff.getImage(0))).map(
         (img) => img.fileDirectory,
       )
     : []
-  const at =
-    known ??
-    (regions ?? []).findIndex(
-      (r) => chain[r.ifds[0] ?? -1] === level0?.img.fileDirectory,
-    )
+  const at = (regions ?? []).findIndex(
+    (r) => chain[r.ifds[0] ?? -1] === level0?.img.fileDirectory,
+  )
   const opened0 = at < 0 ? {} : { leicaRegion: at }
   // Each source is read only when the ones before it do not settle it; a
   // failed read is null, which tiffSpacing.ts treats as no spacing from it.
@@ -1878,7 +1886,7 @@ export class TiffSlideSource implements SlideTileSource {
         options.signal,
       ).catch(fail)
       opened = await openTiff(tiff, options, linked, options.signal).catch(fail)
-      opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened).catch(fail)
+      opened.pixelSpacingMM ??= await pixelSpacingOf(tiff, opened).catch(fail)
       options.signal?.throwIfAborted()
     } catch (error) {
       opening.abort()
@@ -1913,7 +1921,7 @@ export class TiffSlideSource implements SlideTileSource {
     const linked = new LinkedFiles(options.openLinked)
     try {
       const opened = await openTiff(tiff, options, linked, options.signal)
-      opened.pixelSpacingMM = await pixelSpacingOf(tiff, opened)
+      opened.pixelSpacingMM ??= await pixelSpacingOf(tiff, opened)
       options.signal?.throwIfAborted()
       return new TiffSlideSource(
         tiff,

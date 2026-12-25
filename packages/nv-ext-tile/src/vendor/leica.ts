@@ -78,13 +78,14 @@ export function leicaRegions(xml: string): LeicaRegion[] | null {
     const dims = all
       .filter((d) => (d.z ?? '0') === '0')
       .sort((a, b) => Number(a.r) - Number(b.r))
+    const channels = leicaChannels(body, dims)
     regions.push({
-      ifds: dims.filter((d) => (d.c ?? '0') === '0').map((d) => Number(d.ifd)),
+      ifds: channels[0]?.ifds ?? [],
       width: Number(p.sizeX),
       height: Number(p.sizeY),
       view: v,
       brightfield: !/<illuminationSource>\s*fluorescence/.test(body),
-      channels: leicaChannels(body, dims),
+      channels,
       planes: new Set(all.map((d) => d.z ?? '0')).size,
     })
   }

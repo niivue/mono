@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-ext-tile",
-  "version": "1.0.0-rc.271",
+  "version": "1.0.0-rc.272",
   "type": "module",
   "description": "Tiled and chunked image formats for NiiVue: pyramidal TIFF/OME-TIFF/SVS by HTTP Range (/tiff), DICOM-WSI folders and hosted manifests (/dicom), OME-Zarr volumes (/zarr), Deep Zoom and IIIF images (/url), and Olympus VSI, 3DHISTECH MRXS and Zeiss CZI slides and FITS astronomy images (/open)",
   "exports": {

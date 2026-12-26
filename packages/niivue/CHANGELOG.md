@@ -1,3 +1,13 @@
+## 1.0.0-rc.355 (2026-12-26)
+
+### Fixes
+
+- **niivue:** draw in-memory overlays correctly on streamed multi-resolution volumes ([#1082](https://github.com/niivue/mono/pull/1082))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.354 (2026-12-26)
 
 ### Fixes

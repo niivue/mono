@@ -222,12 +222,13 @@ function openImage(
   const isSparse = inner.inc > 8 * rowBytes
   const perRead = isSparse ? 1 : inner.count
   const readSize = (perRead - 1) * inner.inc + rowBytes
-  /** Stored as it is wanted. */
+  /** Stored as it is wanted; Chromium cannot read 4 GB at once. */
   const isWhole =
     !isColor &&
     step === 1 &&
     rows.inc === rowBytes &&
-    slices.inc === rows.count * rowBytes
+    slices.inc === rows.count * rowBytes &&
+    z.count * z.inc < 2 ** 31
 
   return Array.from({ length: tile.count }, (_, m) => ({
     name: tile.count > 1 ? `${name}, tile ${m + 1}` : name,
@@ -235,17 +236,13 @@ function openImage(
     spacingUm: sx ? [sx, sy, micrometers(z) || sx] : null,
     timepoints: time.count,
     channels: channels.map(({ inc: _, ...channel }) => channel),
-    async read(t, wanted, signal) {
-      const out: TypedVoxelArray[] = []
-      for (const { datatypeCode, inc } of wanted.map((c) => channels[c])) {
+    read(t, wanted, signal) {
+      const readChannel = async (c: number): Promise<TypedVoxelArray> => {
+        const { datatypeCode, inc } = channels[c]
         const make = arrayOf(datatypeCode)
         const from = block.at + m * tile.inc + t * time.inc + inc
-        if (isWhole) {
-          signal?.throwIfAborted()
-          out.push(new make(await readBytes(file, from, z.count * z.inc)))
-          signal?.throwIfAborted()
-          continue
-        }
+        if (isWhole)
+          return new make(await readBytes(file, from, z.count * z.inc))
         const voxels = new make(x.count * y.count * z.count * components)
         for (let o = 0; o < outer.count; o++) {
           const at = from + o * outer.inc
@@ -272,9 +269,9 @@ function openImage(
               red,
             )
         }
-        out.push(voxels)
+        return voxels
       }
-      return out
+      return mapPool(wanted, 1, readChannel, signal)
     },
   }))
 }

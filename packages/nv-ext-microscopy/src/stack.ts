@@ -85,6 +85,8 @@ export function copyPixels(
   height: number,
   red?: 0 | 2,
 ) {
+  if (red === undefined && step !== 1 && toRow === width)
+    return copyOne(from, first, step, row, to, at, width, height)
   for (let y = 0; y < height; y++) {
     const start = first + y * row
     let o = at + y * toRow
@@ -101,8 +103,27 @@ export function copyPixels(
         to[o + 2] = from[i + 2]
       }
     else if (step === 1) to.set(from.subarray(start, start + width), o)
-    else for (let x = 0, i = start; x < width; x++, i += step) to[o++] = from[i]
+    else copyOne(from, start, step, 0, to, o, width, 1)
   }
+}
+
+/**
+ * Chromium is a tenth slower with this loop inside `copyPixels`, a ninth
+ * parameter, or `first + y * row`.
+ */
+function copyOne(
+  from: TypedVoxelArray,
+  first: number,
+  step: number,
+  row: number,
+  to: TypedVoxelArray,
+  at: number,
+  width: number,
+  height: number,
+) {
+  for (let y = 0, o = at; y < height; y++)
+    for (let x = 0, i = y * row + first; x < width; x++, i += step)
+      to[o++] = from[i]
 }
 
 /**

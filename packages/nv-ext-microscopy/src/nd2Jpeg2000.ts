@@ -4,10 +4,9 @@
  * `nd2` (BSD-3).
  */
 import type { DecodedFrameSamples, FrameDecoder } from '@niivue/dcm2niix'
-import { NiiDataType } from '@niivue/niivue'
 import { type ClxTree, getNumber, getTree, parseClx } from './clx'
 import { imagesOf, readChannels, readFooter } from './nd2'
-import { groupBy, readBytes } from './stack'
+import { DATATYPES, groupBy, readBytes } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 const MAP_SIGNATURE = 'LABORATORY IMAGING ND BOX MAP 00'
@@ -80,7 +79,10 @@ async function decode(
 async function readBoxMap(file: Blob) {
   const length = await readFooter(file, MAP_SIGNATURE)
   const map = new DataView(await readBytes(file, file.size - length, length))
-  const boxes = Array.from({ length: map.getUint32(0) }, (_, i) => {
+  const count = map.getUint32(0)
+  // Else a damaged count reserves gigabytes.
+  if (4 + 16 * count + 40 > length) throw new Error('ND2: damaged box map')
+  const boxes = Array.from({ length: count }, (_, i) => {
     const at = 4 + i * 16
     const [type, label] = [at, at + 4].map((from) =>
       latin1.decode(new Uint8Array(map.buffer, from, 4)),
@@ -132,7 +134,7 @@ export async function openOldNd2(file: Blob): Promise<MicroscopyImage[]> {
   const count = Math.floor(planes.length / channels.length)
   return imagesOf(experiment, picture, channels, {
     size: [width, height],
-    datatypeCode: bits === 8 ? NiiDataType.DT_UINT8 : NiiDataType.DT_UINT16,
+    datatypeCode: DATATYPES[bits / 8],
     count,
     parallel: 2,
     has: (index) => index >= 0 && index < count,

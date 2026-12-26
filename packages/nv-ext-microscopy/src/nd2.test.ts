@@ -232,6 +232,13 @@ describe('ND2', () => {
     }
   })
 
+  test('a JPEG 2000 box count past its map is refused before it is used', async () => {
+    const bytes = new Uint8Array(await oldNd2(['AIM1', []]).arrayBuffer())
+    const length = new DataView(bytes.buffer).getUint32(bytes.length - 8, true)
+    bytes[bytes.length - length + 3]++
+    await expect(openMicroscopy(new Blob([bytes]))).rejects.toThrow('box map')
+  })
+
   test('3.x: times, then positions, then slices; the unfinished time is not offered', async () => {
     const positions = loop(
       2,

@@ -52,6 +52,7 @@ import {
   omeZarrSpatialOrder,
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
+  RAS_TERMS,
 } from './omeZarr'
 import { ZIP_URL, zipStore } from './zipStore'
 
@@ -622,18 +623,6 @@ export function defaultOmeZarrLevel(
   return source.levels.length - 1
 }
 
-// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
-// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
-// RAS reading, so those axes take the default turn.
-const RAS_TERMS: Record<string, readonly [number, number]> = {
-  'left-to-right': [0, 1],
-  'right-to-left': [0, -1],
-  'posterior-to-anterior': [1, 1],
-  'anterior-to-posterior': [1, -1],
-  'inferior-to-superior': [2, 1],
-  'superior-to-inferior': [2, -1],
-}
-
 // Image axes (row 0 at the top, z into the screen) turned 180 degrees about x,
 // diag(1, -1, -1), so row 0 is at the top of an axial view. A turn, not a y
 // mirror: handedness is kept.
@@ -672,6 +661,22 @@ function anatomicalAxes(
   const det = parity * axes.reduce((p, [, s]) => p * s, 1)
   if (det < 0) axes[last] = [axes[last][0], -axes[last][1]]
   return axes
+}
+
+/**
+ * Whether the store places every spatial axis anatomically: by a 0.6 affine, or
+ * by an RFC-4 direction with a RAS reading on each axis, no two on one RAS axis.
+ */
+export function isOmeZarrOriented({
+  info,
+  axes,
+  indices,
+}: Pick<OmeZarrSource, 'info' | 'axes' | 'indices'>): boolean {
+  if (info.affine) return true
+  const worlds = indices.spatial.map(
+    (a): number | undefined => RAS_TERMS[axes[a].orientation ?? '']?.[0],
+  )
+  return !worlds.includes(undefined) && new Set(worlds).size === worlds.length
 }
 
 /**
@@ -917,6 +922,7 @@ export async function omeZarrVolumesFrom(
     : null
   const group = typeof options.lazyTime === 'object' ? options.lazyTime : {}
   const units = omeZarrSceneUnits(source)
+  const isOrientationUnknown = !isOmeZarrOriented(source)
   const volumes = new Array<ImageFromUrlOptions>(wanted.length)
   // zarr.get already fetches a channel's chunks at once, so parallel channels
   // only help small, latency-bound channels; cap the bytes held in flight.
@@ -970,6 +976,7 @@ export async function omeZarrVolumesFrom(
         ),
         // Only 'all' loads inactive channels; requested ones always show.
         visible: options.channels !== 'all' || display.visible,
+        isOrientationUnknown,
         ...(frameSource ? { frameSource } : {}),
       }
     }

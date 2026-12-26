@@ -238,6 +238,7 @@ describe('omeZarrChunkedSource', () => {
       'inferior-to-superior',
       'right-to-left',
     )
+    expect(source.isOrientationUnknown).toBe(false)
     // Stored z runs A to P and y I to S: shown y is stored z, shown z stored y.
     expect(source.order).toEqual({ x: 2, y: 0, z: 1 })
     // biome-ignore format: 4x4 matrix
@@ -264,6 +265,7 @@ describe('omeZarrChunkedSource', () => {
     coronal.set('/0/0.0', new Uint8Array(new Uint16Array([1, 2, 3, 4]).buffer))
     const slab = omeZarrChunkedSource(await openOmeZarr(coronal))
     expect(slab.levels[0].shape).toEqual([2, 1, 2])
+    expect(slab.isOrientationUnknown).toBe(false)
     const read = await slab.fetchChunk({
       levelIndex: 0,
       texOrigin: [0, 0, 0],
@@ -278,6 +280,7 @@ describe('omeZarrChunkedSource', () => {
       'dorsal-to-ventral',
       'right-to-left',
     )
+    expect(mouse.isOrientationUnknown).toBe(true) // two axes are guesses
     // biome-ignore format: 4x4 matrix
     expect(mouse.affine).toEqual([
       0.5, 0, 0, -1.5,

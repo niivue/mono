@@ -45,6 +45,7 @@ import {
 } from './omeZarr'
 import {
   countingFetch,
+  isOmeZarrOriented,
   METADATA_KEY,
   type OmeZarrLoadOptions,
   type OmeZarrSource,
@@ -379,6 +380,7 @@ export function omeZarrChunkedSource(
     datatypeCode,
     xyztUnits: units.xyztUnits,
     affine,
+    isOrientationUnknown: options.storedOrder || !isOmeZarrOriented(source),
     levels: source.levels.map((level) => ({
       level: level.datasetIndex,
       shape: perm.map((p) => level.dims[p]) as [number, number, number],

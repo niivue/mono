@@ -375,6 +375,7 @@ describe('ND2', () => {
     await expect(image.read(1, [0])).rejects.toThrow('cut short')
     const [volume] = await loadMicroscopyVolumes([image])
     expect([volume.name, volume.colormap]).toEqual(['GFP & co', 'red'])
+    expect(volume.isOrientationUnknown).toBe(true)
     const nifti = await (volume.url as File).arrayBuffer()
     expect([...new Uint16Array(nifti, 352)]).toEqual([
       0, 1000, 256, 2000, 1, 1000, 257, 2000,

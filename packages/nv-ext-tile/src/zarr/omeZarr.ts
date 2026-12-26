@@ -103,9 +103,10 @@ export interface OmeZarrInfo {
   attribution: OmeZarrAttribution | null
   /**
    * 0.6 multiscale `affine` from the intrinsic coordinate system to one whose
-   * spatial axes are named x, y, z, read as RAS+ (NIfTI scanner space, a
-   * NiiVue convention). Rows world [x, y, z], columns intrinsic [x, y, z, 1],
-   * both in micrometres. Null when the store states none.
+   * spatial axes are named x, y, z, turned to RAS+ by the RFC-4 directions all
+   * three state, else read as RAS+ (NIfTI scanner space, a NiiVue convention).
+   * Rows world [x, y, z], columns intrinsic [x, y, z, 1], both in micrometres.
+   * Null when the store states none.
    */
   affine: number[][] | null
 }
@@ -420,6 +421,18 @@ function systemName(ref: unknown): unknown {
   return typeof ref === 'string' ? ref : asObject(ref)?.name
 }
 
+// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
+// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
+// RAS reading, so those axes take the default turn.
+export const RAS_TERMS: Record<string, readonly [number, number]> = {
+  'left-to-right': [0, 1],
+  'right-to-left': [0, -1],
+  'posterior-to-anterior': [1, 1],
+  'anterior-to-posterior': [1, -1],
+  'inferior-to-superior': [2, 1],
+  'superior-to-inferior': [2, -1],
+}
+
 /**
  * The first multiscale `affine` from `intrinsic` to a system with x, y, z
  * axes, as rows world [x, y, z] by columns intrinsic [x, y, z, 1], in
@@ -467,7 +480,7 @@ function parseWorldAffine(
       )
       continue
     }
-    return worldRows.map((r) => {
+    const world = worldRows.map((r) => {
       const row = rows[r] as number[]
       const out = omeAxisMicrons(output.axes[r])
       return [
@@ -475,6 +488,17 @@ function parseWorldAffine(
         row[n] * out,
       ]
     })
+    // Directions on the output axes say what its x, y, z mean, such as LPS.
+    const terms = worldRows.flatMap((r) => {
+      const term = RAS_TERMS[output.axes[r].orientation ?? '']
+      return term ? [term] : []
+    })
+    if (new Set(terms.map(([w]) => w)).size < 3) return world
+    const ras: number[][] = []
+    terms.forEach(([w, sign], i) => {
+      ras[w] = world[i].map((v) => v * sign)
+    })
+    return ras
   }
   return null
 }

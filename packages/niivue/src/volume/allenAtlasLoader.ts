@@ -180,6 +180,7 @@ export async function loadAllenAtlasVolumes(
           url: allenAtlasChannelFile(info, img, name),
           name,
           colormap: colormaps[request.order],
+          isOrientationUnknown: true,
         }
       }
     }),

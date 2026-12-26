@@ -326,6 +326,7 @@ function cropSource(base, displayOrigin, commonDims) {
   return {
     datatypeCode: base.datatypeCode,
     xyztUnits: base.xyztUnits,
+    isOrientationUnknown: base.isOrientationUnknown,
     levels: kept.map((e) => ({
       level: levels[e.index].level,
       shape: e.shape,

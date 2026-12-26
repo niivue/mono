@@ -1,3 +1,17 @@
+## 1.0.0-rc.31 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open OME-Zarr multi-well plates ([#1075](https://github.com/niivue/mono/pull/1075))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.349
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.30 (2026-12-26)
 
 ### Updated Dependencies

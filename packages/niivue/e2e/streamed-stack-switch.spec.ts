@@ -124,6 +124,66 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     })
 }
 
+// Both grids have two bricks, so only the plan tells their overlays apart.
+for (const backend of ['webgl2', 'webgpu'] as const)
+  test(`an overlay stays in place when a plan swap overlaps its update (${backend})`, async ({
+    page,
+  }) => {
+    const result = (await page.evaluate(
+      mount(
+        backend,
+        `
+      const { chunkVolumeGrid } = await import('/src/volume/chunking.ts')
+      const nifti = (name, value) => {
+        const raw = new Uint8Array(352 + 32 ** 3)
+        const dv = new DataView(raw.buffer)
+        dv.setInt32(0, 348, true)
+        ;[3, 32, 32, 32, 1, 1, 1, 1].forEach((d, i) => dv.setInt16(40 + i * 2, d, true))
+        dv.setInt16(70, 2, true)
+        dv.setInt16(72, 8, true)
+        for (let i = 0; i < 8; i++) dv.setFloat32(76 + i * 4, 1, true)
+        dv.setFloat32(108, 352, true)
+        raw.set(new TextEncoder().encode('n+1\\0'), 344)
+        for (let i = 0; i < 32 ** 3; i++) raw[352 + i] = value(i % 32)
+        return new File([raw], name)
+      }
+      nv.crosshairWidth = 0
+      await nv.loadVolumes([
+        { url: nifti('base.nii', () => 100), calMin: 0, calMax: 255 },
+        { url: nifti('half.nii', (x) => (x < 16 ? 0 : 200)), colormap: 'red', calMin: 0, calMax: 255 },
+      ])
+      const grid = (g) => chunkVolumeGrid([32, 32, 32], g, 4096, [3, 3, 3])
+      const base = nv.volumes[0]
+      await nv.swapVolumeChunkPlan(base.id, grid([2, 1, 1]))
+      await nv.updateGLVolume()
+      await nv.whenChunkStreamSettles()
+      // Land the swap inside the opacity change's reslice.
+      const renderer = nv.view.volumeRenderer
+      const reslice = renderer._orientOverlayChunked
+      let swap
+      renderer._orientOverlayChunked = async function (...args) {
+        delete renderer._orientOverlayChunked
+        const plan = grid([1, 2, 1])
+        swap = nv.swapVolumeChunkPlan(base.id, plan)
+        while (renderer._activeChunked.plan !== plan) await new Promise((r) => setTimeout(r))
+        return reslice.apply(this, args)
+      }
+      await nv.setVolume(1, { opacity: 0.6 })
+      await swap
+      await nv.whenChunkStreamSettles()
+      const { data, width } = nv.getCanvasImage()
+      // Red over green, in each quarter of the slice.
+      return { red: [[40, 40], [40, 88], [88, 40], [88, 88]].map(([x, y]) => {
+        const k = 4 * (y * width + x)
+        return data[k] - data[k + 1] > 20
+      }) }
+    `,
+      ),
+    )) as { skip?: string; red: boolean[] }
+    test.skip(!!result.skip, result.skip)
+    expect(result.red).toEqual([false, false, true, true])
+  })
+
 // Each GPU fuse against the CPU blendOverlayData, over every alpha x colour
 // mode: the largest per-channel difference.
 for (const backend of ['webgl2', 'webgpu'] as const)

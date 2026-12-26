@@ -8,7 +8,12 @@ import { colormapKey, shownLabelLut } from '@/cmap/NVCmaps'
 import type { NVImage } from '@/NVTypes'
 import { rgbaTextureKey } from '@/view/NVOrient'
 import { isRgbaDatatype } from '@/view/NVRenderVolumeData'
-import type { ChunkPlan, Vec3i, VolumeChunkDesc } from '@/volume/chunking'
+import {
+  type ChunkPlan,
+  chunkTexBox,
+  type Vec3i,
+  type VolumeChunkDesc,
+} from '@/volume/chunking'
 import { objectId } from '@/volume/dataVersion'
 import type { ModulationTextureParams } from '@/volume/modulation'
 import { expandRgbToRgba, rgbToRgba } from '@/volume/utils'
@@ -271,7 +276,7 @@ export function chunkModulationParams(
  * {@link chunkModulationParams} for one brick of a plan. The chunk uploaders
  * orient each brick with an identity matrix, so their output grid IS the
  * brick's texture (`texDims`, halo included, at `texOrigin`), and the lift to
- * the full volume is that box as a fraction of `plan.volumeDims`.
+ * the full volume is that box as a fraction of it (`chunkTexBox`).
  */
 export function chunkModulationForDesc(
   mod: ModulationTextureParams | null,
@@ -279,12 +284,6 @@ export function chunkModulationForDesc(
   plan: ChunkPlan,
 ): ModulationTextureParams | null {
   if (!mod) return null
-  const [dx, dy, dz] = plan.volumeDims
-  const [tx, ty, tz] = desc.texDims
-  const [ox, oy, oz] = desc.texOrigin
-  return chunkModulationParams(
-    mod,
-    [tx / dx, ty / dy, tz / dz],
-    [ox / dx, oy / dy, oz / dz],
-  )
+  const { scale, offset } = chunkTexBox(plan, desc)
+  return chunkModulationParams(mod, scale, offset)
 }

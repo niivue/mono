@@ -20,7 +20,7 @@ import {
   prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
 import { isRgbaDatatype, rgbaOverlayMatrix } from '@/view/NVRenderVolumeData'
-import type { ChunkPlan } from '@/volume/chunking'
+import { type ChunkPlan, chunkTexBox } from '@/volume/chunking'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
   chunkModulationParams,
@@ -1202,7 +1202,6 @@ export function overlay2TextureChunked(
   mod: ModulationTextureParams | null = null,
 ): WebGLTexture[] {
   mod = supportedModulation(gl, mod)
-  const [dx, dy, dz] = plan.volumeDims
   const out: WebGLTexture[] = []
   if (plan.chunks.length === 0) return out
   if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
@@ -1234,10 +1233,7 @@ export function overlay2TextureChunked(
     )
     for (let i = 0; i < plan.chunks.length; i++) {
       const desc = plan.chunks[i]
-      const [ox, oy, oz] = desc.texOrigin
-      const [sx, sy, sz] = desc.texDims
-      const scale = [sx / dx, sy / dy, sz / dz]
-      const offset = [ox / dx, oy / dy, oz / dz]
+      const { scale, offset } = chunkTexBox(plan, desc)
       const outputTexture =
         i === 0 ? res.outputTexture : createRGBATexture(gl, desc.texDims)
       out.push(outputTexture)

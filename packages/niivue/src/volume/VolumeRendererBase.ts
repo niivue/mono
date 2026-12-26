@@ -57,6 +57,7 @@ import {
   type ChunkSampleTransform,
   chunkLimitForBytes,
   chunkSampleTransform,
+  chunkTexBox,
   chunkVolume,
   dimsDownsample,
   identityChunkSampleTransform,
@@ -151,6 +152,8 @@ export abstract class VolumeRendererBase<
   /** Those a colour-weighted stack holds; null: one texture serves every view. */
   protected _builtStackBlends: StackBlends | null = null
   overlayChunks: TTex[] | null = null
+  /** The plan `overlayChunks` was resliced for; no other may draw it. */
+  overlayChunksPlan: ChunkPlan | null = null
   paqdTexture: TTex | null = null
   paqdChunks: TTex[] | null = null
   paqdLutTexture: TTex | null = null
@@ -1281,6 +1284,7 @@ export abstract class VolumeRendererBase<
         supported[0].opacity ?? 1,
         mods[0],
       )
+      this.overlayChunksPlan = plan
       this._invalidateBindGroupCache()
       return
     }
@@ -1290,7 +1294,6 @@ export abstract class VolumeRendererBase<
       filterSupportedModulation(mod, limit, this._backendLabel),
     )
     const sharedModTextures: (TTex | null)[] = []
-    const [dx, dy, dz] = plan.volumeDims
     const finals: TTex[] = []
     const layers: TTex[] = []
     try {
@@ -1298,9 +1301,7 @@ export abstract class VolumeRendererBase<
         sharedModTextures.push(mod ? this._createModTex(ctx, mod) : null)
       for (const desc of plan.chunks) {
         const dims = desc.texDims
-        const [ox, oy, oz] = desc.texOrigin
-        const scale = [dims[0] / dx, dims[1] / dy, dims[2] / dz]
-        const offset = [ox / dx, oy / dy, oz / dz]
+        const { scale, offset } = chunkTexBox(plan, desc)
         for (let i = 0; i < supported.length; i++) {
           const chunkMtx = chunkOverlayMatrix(mtxs[i], scale, offset)
           layers.push(
@@ -1338,6 +1339,7 @@ export abstract class VolumeRendererBase<
       }
     }
     this.overlayChunks = finals
+    this.overlayChunksPlan = plan
     this._invalidateBindGroupCache()
   }
 
@@ -1345,6 +1347,7 @@ export abstract class VolumeRendererBase<
     if (!this.overlayChunks) return
     for (const tex of this.overlayChunks) this._deleteTexture(ctx, tex)
     this.overlayChunks = null
+    this.overlayChunksPlan = null
   }
 
   clearPaqd(ctx?: TCtx): void {
@@ -1472,9 +1475,7 @@ export abstract class VolumeRendererBase<
         ? this.drawingChunks
         : null
     const overlayChunks =
-      !overlayMode &&
-      this.overlayChunks &&
-      this.overlayChunks.length === chunkCount
+      !overlayMode && this.overlayChunksPlan === entry.plan
         ? this.overlayChunks
         : null
     const paqdChunks =

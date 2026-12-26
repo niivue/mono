@@ -1,3 +1,13 @@
+## 1.0.0-rc.348 (2026-12-26)
+
+### Features
+
+- **demo-ext-tile:** add CZI fluorescence, Harmony 7, spectral LSM and OIR lambda examples ([#1077](https://github.com/niivue/mono/pull/1077))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.347 (2026-12-26)
 
 ### Fixes

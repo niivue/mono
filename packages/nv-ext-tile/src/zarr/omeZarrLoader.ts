@@ -52,6 +52,7 @@ import {
   omeZarrSpatialOrder,
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
+  RAS_TERMS,
 } from './omeZarr'
 import { ZIP_URL, zipStore } from './zipStore'
 
@@ -620,18 +621,6 @@ export function defaultOmeZarrLevel(
     }
   }
   return source.levels.length - 1
-}
-
-// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
-// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
-// RAS reading, so those axes take the default turn.
-const RAS_TERMS: Record<string, readonly [number, number]> = {
-  'left-to-right': [0, 1],
-  'right-to-left': [0, -1],
-  'posterior-to-anterior': [1, 1],
-  'anterior-to-posterior': [1, -1],
-  'inferior-to-superior': [2, 1],
-  'superior-to-inferior': [2, -1],
 }
 
 // Image axes (row 0 at the top, z into the screen) turned 180 degrees about x,

@@ -60,10 +60,7 @@ You install NiiVue alongside the extension.
 import NiiVue from '@niivue/niivue'
 import { loadMicroscopyVolumes } from '@niivue/nv-ext-microscopy'
 
-const nv = new NiiVue({
-  isOrientationTextVisible: false,
-  isOrientCubeVisible: false,
-})
+const nv = new NiiVue()
 await nv.attachTo('gl1')
 await nv.loadVolumes(await loadMicroscopyVolumes(fileInput.files[0]))
 ```

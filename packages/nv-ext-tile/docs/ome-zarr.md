@@ -220,7 +220,8 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
   otherwise row 0 shows at the top of an axial view and slice 0 is superior.
   Unless every spatial axis states one, no orientation letters, compass or
   cube are drawn while the image is the background.
-- A 0.6 `affine` places and orients the volume, its x, y, z read as RAS+.
+- A 0.6 `affine` places and orients the volume. Its x, y, z are read as RAS+
+  unless all three state an anatomical direction, such as LPS.
   Streaming refuses one near 45 degrees oblique; loading a whole level
   takes any angle.
 

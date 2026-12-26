@@ -1,3 +1,13 @@
+## 1.0.0-rc.351 (2026-12-26)
+
+### Fixes
+
+- **niivue:** convert volumes to the scene's spatial unit ([#1078](https://github.com/niivue/mono/pull/1078))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.350 (2026-12-26)
 
 ### Features

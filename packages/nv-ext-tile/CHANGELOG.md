@@ -1,3 +1,18 @@
+## 1.0.0-rc.267 (2026-12-26)
+
+### Fixes
+
+- **niivue:** convert volumes to the scene's spatial unit ([#1078](https://github.com/niivue/mono/pull/1078))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.351
+- Updated nv-ext-microscopy to 1.0.0-rc.33
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.266 (2026-12-26)
 
 ### Features

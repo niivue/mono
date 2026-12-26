@@ -46,8 +46,14 @@ the background grid and drawn on top of it.
 To append one volume without replacing the rest, use `addVolume`:
 
 ```js
-await nv.addVolume({ url: '/volumes/spmMotor.nii.gz', colormap: 'warm' })
+const overlay = await nv.addVolume({
+  url: '/volumes/spmMotor.nii.gz',
+  colormap: 'warm',
+})
 ```
+
+It resolves with the volume it added, or `null` if a newer load replaced the
+scene first. `nv.volumes.indexOf(overlay)` gives the index `setVolume` takes.
 
 [Overlays and thresholds](/guide/overlays/) covers statistical maps in depth.
 

@@ -2091,9 +2091,9 @@
           "doc": null
         }
       ],
-      "returns": "Promise<this>",
+      "returns": "Promise<NVMesh | null>",
       "doc": "Add a mesh. Rejects if it cannot be read (even if superseded while\nloading, matching `addVolume`); a mesh load, document or destroy called\nafter this, and finished first, drops a mesh that loads cleanly. A mesh too\nlarge for the GPU is removed again, and rejects.",
-      "returnsDoc": null
+      "returnsDoc": "the mesh added, or null if dropped."
     },
     {
       "jsName": "addMeshLayer",
@@ -2114,9 +2114,9 @@
           "doc": null
         }
       ],
-      "returns": "Promise<this>",
+      "returns": "Promise<NVMeshLayer | null>",
       "doc": "Add a scalar overlay layer to a mesh.\n\nA voxel volume whose voxels are not one per vertex is sampled at each\nvertex (the neighbouring voxel farthest from zero); it must share the\nmesh's space.",
-      "returnsDoc": null
+      "returnsDoc": "the layer added, or null if there is no such mesh or it was removed\nwhile the layer loaded."
     },
     {
       "jsName": "addMrsiSignal",
@@ -2154,9 +2154,9 @@
           "doc": null
         }
       ],
-      "returns": "Promise<this>",
+      "returns": "Promise<NVSignal | null>",
       "doc": "Add a pre-built signal or load one from a URL/File.",
-      "returnsDoc": null
+      "returnsDoc": "the signal added, or null if a document or destroy called while it\nwas loading dropped it."
     },
     {
       "jsName": "addVolume",
@@ -2171,9 +2171,9 @@
           "doc": null
         }
       ],
-      "returns": "Promise<this>",
-      "doc": "Add a volume. A volume load, document or destroy called while this is\nstill loading drops it.",
-      "returnsDoc": null
+      "returns": "Promise<NVImage | null>",
+      "doc": "Add a volume. A volume load, document or destroy called while this is still\nloading drops it.",
+      "returnsDoc": "the image added (a copy of an `NVImage` given), or null if dropped."
     },
     {
       "jsName": "animateTo",

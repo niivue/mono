@@ -39,11 +39,10 @@ function signalView(overrides: Partial<View> = {}) {
   }
   return baseView({
     signals,
-    loadSignals: mock(async (next: SignalToLoad[]) => {
-      signals.push(...next.map(shown))
-    }),
     addSignal: mock(async (signal: SignalToLoad) => {
-      signals.push(shown(signal))
+      const added = shown(signal)
+      signals.push(added)
+      return added
     }),
     removeSignal: mock((index: number) => {
       signals.splice(index, 1)
@@ -223,9 +222,10 @@ describe('load_signal', () => {
       url: 'https://x/a.tsv',
       replace: true,
     })) as { signals: unknown[] }
-    expect(view.loadSignals).toHaveBeenCalledWith([
-      { url: 'https://x/a.tsv', name: 'a.tsv' },
-    ])
+    expect(view.addSignal).toHaveBeenCalledWith({
+      url: 'https://x/a.tsv',
+      name: 'a.tsv',
+    })
     expect(view.removeSignal).toHaveBeenCalledWith(0)
     expect(view.removeAllSignals).not.toHaveBeenCalled()
     expect(got.signals).toEqual([expect.objectContaining({ name: 'a.tsv' })])
@@ -249,9 +249,9 @@ describe('load_signal', () => {
     )
   })
 
-  it('keeps the signals it has when a replacement fails to load', async () => {
+  it('keeps the signals it has when a replacement fails to load or is dropped', async () => {
     const view = signalView({
-      loadSignals: mock(async () => {
+      addSignal: mock(async () => {
         await Promise.resolve()
         throw new Error('bad tsv')
       }),
@@ -262,6 +262,11 @@ describe('load_signal', () => {
     ).rejects.toThrow(
       'The signal at https://x/b.tsv could not be loaded: bad tsv',
     )
+    // A document opened during the load: its signals must stay.
+    view.addSignal = mock(async () => null)
+    await expect(
+      load_signal({ url: 'https://x/b.tsv', replace: true }),
+    ).rejects.toThrow('a newer load superseded it')
     expect(view.signals).toEqual([
       expect.objectContaining({ name: 'pulse.tsv' }),
     ])

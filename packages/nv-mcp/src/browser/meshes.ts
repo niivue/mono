@@ -244,11 +244,6 @@ export function meshHandlers(host: NiiVueHost): Handlers {
     view.meshExtensions?.length
       ? ` NiiVue reads meshes as ${view.meshExtensions.join(', ')}.`
       : ''
-  /** The error for a mesh that was not added without rejecting. */
-  const unread = (url: string) =>
-    new Error(
-      `The mesh at ${url} could not be loaded: NiiVue could not read it (the browser console says why).${meshFormats()}`,
-    )
   const meshIndex = (params: Params) =>
     pickIndex(meshes(), params?.mesh, 'mesh', 0)
   const layerIndex = (mesh: ShownMesh, params: Params) => {
@@ -316,22 +311,25 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       // NiiVue's loadMeshes clears the scene before it fetches, so a
       // replacement adds first and drops the prior meshes only once the
       // new one is in: a failed load leaves the scene as it was.
-      const prior = view.meshes.length
+      const prior = replace ? [...view.meshes] : []
+      let added: ShownMesh | null
       try {
-        await view.addMesh(mesh)
+        added = await view.addMesh(mesh)
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(
           `The mesh at ${url} could not be loaded: ${why}${meshFormats()}`,
         )
       }
-      // Older NiiVue versions log an unreadable mesh and add nothing; current
-      // NiiVue only resolves without adding when a newer load superseded it.
-      if (view.meshes.length === prior) throw unread(url)
-      if (replace)
-        for (let i = prior - 1; i >= 0; i--) await view.removeMesh?.(i)
+      const superseded = `The mesh at ${url} could not be loaded: a newer load superseded it.`
+      if (!added || !view.meshes.includes(added)) throw new Error(superseded)
+      for (const old of prior) {
+        const at = view.meshes.indexOf(old)
+        if (at >= 0) await view.removeMesh?.(at)
+      }
       view.drawScene()
-      const index = view.meshes.length - 1
+      const index = view.meshes.indexOf(added)
+      if (index < 0) throw new Error(superseded)
       return {
         mesh: describeMesh(view.meshes[index], index),
         meshes: meshesShown(),
@@ -487,7 +485,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
       host.beforeAnswer?.()
       if (!view.addMeshLayer)
         throw new Error("This page's NiiVue cannot add a layer to a mesh.")
-      const index = meshIndex(params)
+      const mesh = meshes()[meshIndex(params)]
       const url = layerUrl(params)
       if (!url?.length) throw new Error('add_mesh_layer needs a url.')
       const layer: MeshLayerToLoad = { url, ...layerFields(params) }
@@ -497,14 +495,24 @@ export function meshHandlers(host: NiiVueHost): Handlers {
         text(params, 'name') ??
           (typeof url === 'string' ? nameFromUrl(url) : undefined),
       )
+      let added: ShownMeshLayer | null
       try {
-        await view.addMeshLayer(index, layer)
+        added = await view.addMeshLayer(meshes().indexOf(mesh), layer)
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The layer at ${url} could not be loaded: ${why}`)
       }
+      const index = meshes().indexOf(mesh)
+      const at = added ? (mesh.layers ?? []).indexOf(added) : -1
+      if (index < 0 || at < 0)
+        throw new Error(
+          `The layer at ${url} was not added: it or its mesh was removed.`,
+        )
       view.drawScene()
-      return { mesh: describeMesh(meshes()[index], index) }
+      return {
+        layer: at,
+        mesh: describeMesh(mesh, index),
+      }
     },
 
     async set_mesh_layer(params: Params) {

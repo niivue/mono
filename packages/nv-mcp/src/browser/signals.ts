@@ -159,7 +159,7 @@ export function signalHandlers(host: NiiVueHost): Handlers {
       const url = text(params, 'url')
       if (!url) throw new Error('load_signal needs a url.')
       const replace = flag(params, 'replace') ?? false
-      if ((replace ? !view.loadSignals : !view.addSignal) || !view.signals)
+      if (!view.addSignal || !view.signals)
         throw new Error("This page's NiiVue cannot load a signal.")
       if (replace && !view.removeSignal)
         throw new Error("This page's NiiVue cannot replace its signals.")
@@ -172,22 +172,27 @@ export function signalHandlers(host: NiiVueHost): Handlers {
       if (display) signal.display = displayFields(display)
       put(signal, 'attachToId', attachTo(params))
       put(signal, 'annotations', annotationList(params))
-      // NiiVue's loadSignals appends and resets the graph window, so a
-      // replacement goes through it and drops the prior signals only once
-      // the new one is in: a failed load leaves the graph as it was.
-      const prior = view.signals.length
+      // A replacement drops the prior signals only once the new one is in, so
+      // a failed load leaves the graph as it was. Removing them resets the
+      // graph window.
+      const prior = replace ? [...view.signals] : []
+      let added: ShownSignal | null
       try {
-        if (replace) await view.loadSignals?.([signal])
-        else await view.addSignal?.(signal)
+        added = await view.addSignal(signal)
+        if (!added || !view.signals.includes(added))
+          throw new Error('a newer load superseded it')
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The signal at ${url} could not be loaded: ${why}`)
       }
-      if (replace) for (let i = prior - 1; i >= 0; i--) view.removeSignal?.(i)
+      for (const old of prior) {
+        const at = view.signals.indexOf(old)
+        if (at >= 0) view.removeSignal?.(at)
+      }
       // A signal is loaded to be seen, so a hidden graph is shown.
       if (graphHidden()) view.isGraphVisible = true
       view.drawScene()
-      const index = view.signals.length - 1
+      const index = view.signals.indexOf(added)
       return {
         signal: describeSignal(view.signals[index], index),
         signals: signalsShown(),

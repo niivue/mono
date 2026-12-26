@@ -23,7 +23,7 @@ export function baseView(overrides: Partial<View> = {}): View {
     ),
     setClipPlane: mock(),
     loadVolumes: mock(async () => {}),
-    addVolume: mock(async () => {}),
+    addVolume: mock(async () => null),
     drawScene: mock(),
     model: {
       mm2scene: (mm) => mm.map((v) => v / 200 + 0.5),

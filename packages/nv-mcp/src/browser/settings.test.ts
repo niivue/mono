@@ -239,7 +239,7 @@ describe('capabilities', () => {
       version: '1.2.3',
       setVolume: mock(),
       meshes: [],
-      addMesh: mock(async () => {}),
+      addMesh: mock(async () => null),
       colormaps: ['gray', 'hot'],
       drawingColormaps: ['$slicer3d'],
       meshShaders: ['Phong', 'Matte'],

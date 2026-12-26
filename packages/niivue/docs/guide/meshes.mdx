@@ -19,8 +19,13 @@ loaded. `addMesh` adds one more without removing the others, and
 await nv.loadMeshes([
   { url: '/meshes/BrainMesh_ICBM152.lh.mz3', color: [1, 0.7, 0.7, 1] },
 ])
-await nv.addMesh({ url: '/meshes/CIT168.mz3', opacity: 0.5 })
+const nuclei = await nv.addMesh({ url: '/meshes/CIT168.mz3', opacity: 0.5 })
 ```
+
+`addMesh` resolves with the mesh it added, or `null` if a newer load replaced
+the meshes first. Find its current index with `nv.meshes.indexOf(nuclei)`, as
+in [Adding meshes](/gallery/mesh-add/). `addMeshLayer` likewise resolves with
+its layer, and `addSignal` with its signal.
 
 NiiVue reads GIfTI, FreeSurfer, MZ3, OBJ and
 [many other mesh formats](/guide/formats/#meshes). The loaded meshes are in `nv.meshes`, and the formats NiiVue

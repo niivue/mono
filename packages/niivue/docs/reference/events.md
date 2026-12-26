@@ -150,7 +150,7 @@ Fired after a volume is successfully added (via `addVolume()` or `loadVolumes()`
 | `volume` | `NVImage` | The newly loaded volume |
 
 #### `meshLoaded`
-Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; an unreadable mesh rejects (even if superseded while loading, matching `addVolume`) instead of firing, and an `addMesh()` whose mesh loads cleanly after a newer load superseded it resolves without firing. A mesh too large for the GPU fires this, then `meshRemoved`, and the load rejects. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
+Fired after a mesh is successfully added (via `addMesh()` or `loadMeshes()`). Fires once per mesh added; an unreadable mesh rejects (even if superseded while loading, matching `addVolume`) instead of firing, and an `addMesh()` whose mesh loads cleanly after a newer load superseded it resolves with `null` without firing. A mesh too large for the GPU fires this, then `meshRemoved`, and the load rejects. `detail.mesh` is the added mesh, not the last entry of `nv.meshes`.
 
 | Field | Type | Description |
 |-------|------|-------------|

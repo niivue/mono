@@ -691,8 +691,8 @@ and its volumes alive."""
     def add_volume(self, volume: Any) -> None:
         """Add a volume.
 
-        A volume load, document or destroy called while this is
-        still loading drops it.
+        A volume load, document or destroy called while this is still
+        loading drops it.
 
         Parameters
         ----------

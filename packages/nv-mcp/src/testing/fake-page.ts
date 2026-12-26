@@ -133,11 +133,14 @@ export function fakePage(options: FakePageOptions): FakePage {
     },
     addVolume: async (volume) => {
       if (!('url' in volume)) {
-        volumes.push({ name: volume.name ?? 'transformed' })
-        return
+        const added: ShownVolume = { name: volume.name ?? 'transformed' }
+        volumes.push(added)
+        return added
       }
       await fetching(volume)
-      volumes.push(shown(volume))
+      const added = shown(volume)
+      volumes.push(added)
+      return added
     },
     setVolume: async (index: number, update: VolumeUpdate) => {
       Object.assign(volumes[index], update)

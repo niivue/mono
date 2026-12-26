@@ -47,7 +47,9 @@ function fakeView(overrides: Partial<View> = {}): View {
       volumes().splice(0, volumes().length, ...next.map(shown))
     }),
     addVolume: mock(async (volume: VolumeToLoad) => {
-      volumes().push(shown(volume))
+      const added = shown(volume)
+      volumes().push(added)
+      return added
     }),
     ...overrides,
   })
@@ -1676,7 +1678,7 @@ describe('transform_volume', () => {
     ])
     expect(view.removeVolume).not.toHaveBeenCalled()
     // A newer load superseded the add: NiiVue resolves, having added nothing.
-    view.addVolume = mock(async () => {})
+    view.addVolume = mock(async () => null)
     await expect(
       transform_volume({ volume: 'mask', name: 'smooth', replace: true }),
     ).rejects.toThrow('The smooth result was not added')
@@ -2082,17 +2084,25 @@ describe('add_overlay', () => {
     view.getCrosshairPos = () =>
       view.model.scene2mm(Array.from(view.crosshairPos))
     view.addVolume = mock(async (volume: VolumeToLoad) => {
-      ;(view.volumes as ShownVolume[]).push(shown(volume))
+      const added = shown(volume)
+      ;(view.volumes as ShownVolume[]).push(added)
       // A bigger box: the scene is 400 mm across now, so the fraction that
       // was 50 mm up would be 100 mm up.
       view.model = {
         mm2scene: (mm) => mm.map((v) => v / 400 + 0.5),
         scene2mm: (frac) => frac.map((f) => (f - 0.5) * 400),
       }
+      return added
     })
+    // A page listener may reorder the stack as the crosshair moves.
+    view.drawScene = () => (view.volumes as ShownVolume[]).reverse()
     const result = (await coreHandlers(host(view)).add_overlay({
       url: 'http://h/zstat.nii.gz',
-    })) as { crosshair: { mm: number[] } }
+    })) as {
+      volume: { index: number; name: string }
+      crosshair: { mm: number[] }
+    }
+    expect(result.volume).toMatchObject({ index: 0, name: 'zstat.nii.gz' })
     expect(result.crosshair.mm).toEqual([0, 0, 50])
     expect(Array.from(view.crosshairPos)).toEqual([0.5, 0.5, 0.625])
   })
@@ -2204,7 +2214,9 @@ describe('add_overlay', () => {
     })
     view.addVolume = mock(async (volume: VolumeToLoad) => {
       failsToLoad(volume)
-      ;(view.volumes as ShownVolume[]).push(shown(volume))
+      const added = shown(volume)
+      ;(view.volumes as ShownVolume[]).push(added)
+      return added
     })
     const realFetch = globalThis.fetch
     let red = 255
@@ -2325,7 +2337,7 @@ describe('add_overlay', () => {
     const add = view.addVolume
     view.addVolume = mock(async (volume: VolumeToLoad) => {
       if (href(volume).includes('missing')) throw new Error('404')
-      await add(volume)
+      return add(volume)
     })
     const handlers = coreHandlers(host(view))
     await handlers.load_volume({ url: 'http://h/t1.nii.gz', colormap: 'gray' })

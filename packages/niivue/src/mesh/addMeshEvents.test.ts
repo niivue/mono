@@ -39,7 +39,7 @@ test('addMesh rejects on unreadable meshes and emits meshLoaded only for a mesh 
   loaded.length = 0
   const adding = nv.addMesh({ url: MESH })
   await nv.removeMesh(0)
-  await adding
+  expect(await adding).toBe(nv.meshes[0])
   expect(nv.meshes).toHaveLength(1)
   expect(loaded).toHaveLength(1)
   expect(loaded[0]).toBe(nv.meshes[0])
@@ -76,7 +76,7 @@ test('addMesh distinguishes a failed read (rejects) from a superseded add (resol
     await nv.loadMeshes([])
     release()
     // Superseded add resolves cleanly without adding or emitting meshLoaded.
-    expect(await rejectionMessage(adding)).toBe('')
+    expect(await adding).toBeNull()
     expect(nv.meshes).toHaveLength(0)
     expect(loaded).toHaveLength(0)
   } finally {

@@ -4431,11 +4431,15 @@ export default class NiiVue extends EventTarget {
     return NVModel.prepareVolume(volume)
   }
 
-  /** Add a volume. A volume load, document or destroy called while this is
-   * still loading drops it. */
-  async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<this> {
-    await this._addVolume(volume)
-    return this
+  /**
+   * Add a volume. A volume load, document or destroy called while this is still
+   * loading drops it.
+   * @returns the image added (a copy of an `NVImage` given), or null if dropped.
+   */
+  async addVolume(
+    volume: ImageFromUrlOptions | NVImage,
+  ): Promise<NVImage | null> {
+    return this._addVolume(volume)
   }
 
   /** @internal For slow work whose result is then added: call before it, and the
@@ -4539,25 +4543,30 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
-  /** Add a mesh. Rejects if it cannot be read (even if superseded while
+  /**
+   * Add a mesh. Rejects if it cannot be read (even if superseded while
    * loading, matching `addVolume`); a mesh load, document or destroy called
    * after this, and finished first, drops a mesh that loads cleanly. A mesh too
-   * large for the GPU is removed again, and rejects. */
-  async addMesh(mesh: MeshFromUrlOptions | NVMeshType): Promise<this> {
+   * large for the GPU is removed again, and rejects.
+   * @returns the mesh added, or null if dropped.
+   */
+  async addMesh(
+    mesh: MeshFromUrlOptions | NVMeshType,
+  ): Promise<NVMeshType | null> {
     const seq = this._loadSeq.meshes
     const added = await this.model.addMesh(
       mesh,
       () => seq === this._loadSeq.meshes,
     )
     // Null means a newer mesh load, document or destroy superseded this add.
-    if (!added) return this
+    if (!added) return null
     // A mesh object refused before may fit now.
     this.view?.meshUploadErrors.delete(added)
     this.emit('meshLoaded', { mesh: added })
     await this._updateGLMeshes()
     const [failed] = await this._removeFailedMeshes([added])
     if (failed) throw failed.error
-    return this
+    return added
   }
 
   /** Replace the meshes. A newer mesh load wins even if this one finishes
@@ -4600,15 +4609,21 @@ export default class NiiVue extends EventTarget {
     return this.model.signals
   }
 
-  /** Add a pre-built signal or load one from a URL/File. */
-  async addSignal(signal: SignalFromUrlOptions | NVSignalType): Promise<this> {
+  /**
+   * Add a pre-built signal or load one from a URL/File.
+   * @returns the signal added, or null if a document or destroy called while it
+   * was loading dropped it.
+   */
+  async addSignal(
+    signal: SignalFromUrlOptions | NVSignalType,
+  ): Promise<NVSignalType | null> {
     const scene = this._loadSeq.scene
     const sig = 'raw' in signal ? signal : await NVSignal.loadSignal(signal)
-    if (scene !== this._loadSeq.scene) return this // a document replaced it
+    if (scene !== this._loadSeq.scene) return null
     this.model.addSignal(sig)
     this.emit('signalLoaded', { signal: sig })
     this.drawScene()
-    return this
+    return sig
   }
 
   /** Load one or more signals (physio TSV or NIfTI/NIfTI-MRS). */
@@ -6047,15 +6062,18 @@ export default class NiiVue extends EventTarget {
    * vertex (the neighbouring voxel farthest from zero); it must share the
    * mesh's space.
    *
+   * @returns the layer added, or null if there is no such mesh or it was removed
+   * while the layer loaded.
+   *
    * @example
    * await nv1.addMeshLayer(0, { url: 'brain.curv', colormap: 'gray', calMin: 0.3, calMax: 0.5 })
    */
   async addMeshLayer(
     meshIndex: number,
     layerOpts: MeshLayerFromUrlOptions,
-  ): Promise<this> {
+  ): Promise<NVMeshLayer | null> {
     const meshes = this.model.getMeshes()
-    if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return this
+    if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return null
     const m = meshes[meshIndex]
     // Same option mapping and colormap rule as loadMeshes({ layers }).
     const [newLayer] = await NVMeshLayers.loadLayersFromOptions(
@@ -6064,10 +6082,10 @@ export default class NiiVue extends EventTarget {
     )
     // The mesh may have moved, or gone, during the load.
     const index = this.model.getMeshes().indexOf(m)
-    if (index < 0) return this
+    if (index < 0) return null
     m.layers.push(newLayer)
     await this._commitMeshLayerChange(index, m)
-    return this
+    return newLayer
   }
 
   /**

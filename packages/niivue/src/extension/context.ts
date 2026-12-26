@@ -322,8 +322,9 @@ export class NVExtensionContext {
 
   // ── Actions ───────────────────────────────────────────────
 
-  async addVolume(vol: NVImage): Promise<void> {
-    await this.nv.addVolume(vol)
+  /** Resolves as `NiiVue.addVolume` does: the image added, or null if dropped. */
+  async addVolume(vol: NVImage): Promise<NVImage | null> {
+    return this.nv.addVolume(vol)
   }
 
   async removeAllVolumes(): Promise<void> {

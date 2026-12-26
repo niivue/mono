@@ -1,3 +1,13 @@
+## 1.0.0-rc.350 (2026-12-26)
+
+### Features
+
+- **niivue:** hide orientation labels on images that record no orientation ([#1068](https://github.com/niivue/mono/pull/1068))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.349 (2026-12-26)
 
 ### Features

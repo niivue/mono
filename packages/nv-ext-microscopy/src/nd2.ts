@@ -2,11 +2,7 @@
  * Nikon ND2, versions 2.0 to 3.0: raw or zlib frames of one position, time
  * point and slice, every channel interleaved. Layout from Python `nd2` (BSD-3).
  */
-import {
-  getTypedArrayConstructor,
-  NiiDataType,
-  type TypedVoxelArray,
-} from '@niivue/niivue'
+import { NiiDataType, type TypedVoxelArray } from '@niivue/niivue'
 import {
   branches,
   type ClxTree,
@@ -16,7 +12,7 @@ import {
   isTree,
   parseClx,
 } from './clx'
-import { readBytes } from './stack'
+import { arrayOf, copyPixels, DATATYPES, mapPool, readBytes } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 const CHUNK_MAGIC = 0x0abeceda
@@ -66,12 +62,17 @@ async function readChunk(
   return readBytes(file, from, length ?? held)
 }
 
+/** The number after `signature`, which ends a whole file. */
+export async function readFooter(file: Blob, signature: string) {
+  const footer = await readBytes(file, Math.max(0, file.size - 40), 40)
+  if (ascii.decode(new Uint8Array(footer, 0, 32)) !== signature)
+    throw new Error('ND2: no chunk map, the file is incomplete')
+  return Number(new DataView(footer).getBigUint64(32, true))
+}
+
 /** Where each chunk starts: frames by number, the rest by name. */
 async function readChunkMap(file: Blob) {
-  const footer = await readBytes(file, Math.max(0, file.size - 40), 40)
-  if (ascii.decode(new Uint8Array(footer, 0, 32)) !== MAP_SIGNATURE)
-    throw new Error('ND2: no chunk map, the file is incomplete')
-  const at = Number(new DataView(footer).getBigUint64(32, true))
+  const at = await readFooter(file, MAP_SIGNATURE)
   const bytes = new Uint8Array(await readChunk(file, at))
   const view = new DataView(bytes.buffer)
   const frames = new Map<number, number>()
@@ -219,13 +220,9 @@ export function readChannels(picture: ClxTree, samples: number): Channel[] {
     const plane = described[i]
     const name = get(plane, 'sDescription')
     const color = getNumber(plane, 'uiColor')
-    const channel = {
+    const channel: Channel = {
       name: typeof name === 'string' && name ? name : `Channel ${i + 1}`,
-      color: [color & 255, (color >> 8) & 255, (color >> 16) & 255] as [
-        number,
-        number,
-        number,
-      ],
+      color: [color & 255, (color >> 8) & 255, (color >> 16) & 255],
       samples: getNumber(plane, 'uiCompCount') || samples / count,
       first,
     }
@@ -240,18 +237,14 @@ export function readChannels(picture: ClxTree, samples: number): Channel[] {
   return channels
 }
 
-const ARRAYS = {
-  8: { make: Uint8Array, code: NiiDataType.DT_UINT8 },
-  16: { make: Uint16Array, code: NiiDataType.DT_UINT16 },
-  32: { make: Float32Array, code: NiiDataType.DT_FLOAT32 },
-}
-
 /** The frames of a file: every channel of one position, time point and slice. */
 export interface FrameStore {
   size: [number, number]
   /** Of a single sample. */
   datatypeCode: number
   count: number
+  /** Slices read at once. */
+  parallel: number
   has(index: number): boolean
   /** Put the pixels of each of `wanted` in `out`, as its nth slice, color as RGB. */
   read(
@@ -323,15 +316,17 @@ export function imagesOf(
         )
         if (!indices.every(frames.has))
           throw new Error(`ND2: time point ${t} is incomplete`)
-        const make = getTypedArrayConstructor(frames.datatypeCode) ?? Uint8Array
+        const make = arrayOf(frames.datatypeCode)
         const chosen = wanted.map((c) => channels[c])
         const out = chosen.map(
           (c): TypedVoxelArray => new make(width * height * depth * c.samples),
         )
-        for (const [slice, index] of indices.entries()) {
-          signal?.throwIfAborted()
-          await frames.read(index, chosen, out, slice)
-        }
+        await mapPool(
+          indices,
+          frames.parallel,
+          (index, slice) => frames.read(index, chosen, out, slice),
+          signal,
+        )
         return out
       },
     }),
@@ -378,13 +373,13 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
   const bits = getNumber(attributes, 'uiBpcInMemory')
   if (!width || !height || !samples)
     throw new Error('ND2: the image size is missing')
-  if (bits !== 8 && bits !== 16 && bits !== 32)
+  const datatypeCode = DATATYPES[bits / 8]
+  if (!datatypeCode)
     throw new Error(`ND2: ${bits}-bit samples are not supported`)
   const compression = get(attributes, 'eCompression')
   if (compression === 1)
     throw new Error('ND2: lossy compression is not supported')
   const isZlib = compression === 0
-  const { make, code } = ARRAYS[bits]
   const channels = readChannels(picture, samples)
   // Rows can be padded.
   const rowSamples =
@@ -395,13 +390,14 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
 
   return imagesOf(experiment, picture, channels, {
     size: [width, height],
-    datatypeCode: code,
+    datatypeCode,
     count: frames.size,
+    parallel: isZlib ? 4 : 1,
     has: (index) => frames.has(index),
     async read(index, wanted, out, slice) {
       // The 8 bytes before the pixels are the time of the frame.
       const offset = frames.get(index) ?? 0
-      const frame = new make(
+      const frame = new (arrayOf(datatypeCode))(
         isZlib
           ? await inflate(
               await readChunk(file, offset, 8),
@@ -412,42 +408,19 @@ export async function openNd2(file: Blob): Promise<MicroscopyImage[]> {
       )
       if (frame.byteLength < frameBytes)
         throw new Error('ND2: a frame is cut short')
-      for (const [i, { samples: size, first }] of wanted.entries()) {
-        const copy = size === 3 ? copyBgr : samples === 1 ? copyRows : copyOne
-        const at = slice * width * height * size
-        copy(frame, first, samples, rowSamples, out[i], at, width, height)
-      }
+      for (const [i, { samples: size, first }] of wanted.entries())
+        copyPixels(
+          frame,
+          first,
+          samples,
+          rowSamples,
+          out[i],
+          slice * width * height * size,
+          width * size,
+          width,
+          height,
+          size === 3 ? 2 : undefined,
+        )
     },
   })
-}
-
-type Copy = (
-  from: TypedVoxelArray,
-  first: number,
-  step: number,
-  row: number,
-  to: TypedVoxelArray,
-  at: number,
-  width: number,
-  height: number,
-) => void
-
-const copyRows: Copy = (from, _first, _step, row, to, at, width, height) => {
-  for (let y = 0; y < height; y++)
-    to.set(from.subarray(y * row, y * row + width), at + y * width)
-}
-
-const copyOne: Copy = (from, first, step, row, to, at, width, height) => {
-  for (let y = 0, o = at; y < height; y++)
-    for (let x = 0, i = y * row + first; x < width; x++, i += step)
-      to[o++] = from[i]
-}
-
-const copyBgr: Copy = (from, first, step, row, to, at, width, height) => {
-  for (let y = 0, o = at; y < height; y++)
-    for (let x = 0, i = y * row + first; x < width; x++, i += step, o += 3) {
-      to[o] = from[i + 2]
-      to[o + 1] = from[i + 1]
-      to[o + 2] = from[i]
-    }
 }

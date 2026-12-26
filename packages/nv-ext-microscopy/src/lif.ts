@@ -2,12 +2,8 @@
  * Leica LIF and LOF: raw samples whose XML gives the byte step of every axis
  * and channel. Layout from Python `liffile` (BSD-3).
  */
-import {
-  getTypedArrayConstructor,
-  NiiDataType,
-  type TypedVoxelArray,
-} from '@niivue/niivue'
-import { openEach, readBytes } from './stack'
+import { NiiDataType, type TypedVoxelArray } from '@niivue/niivue'
+import { arrayOf, copyPixels, mapPool, openEach, readBytes } from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
 
@@ -47,17 +43,15 @@ interface Block {
 }
 
 async function readBlocks(file: Blob, cursor: Cursor, version: number) {
-  const isWide = version === 2
+  const wide = version === 2 ? 4 : 0 // longer sizes
   const blocks = new Map<string, Block>()
   while (cursor.at < file.size) {
     try {
-      const view = isWide
-        ? await cursor.read(22, 8, 17)
-        : await cursor.read(18, 8, 13)
-      const size = isWide
+      const view = await cursor.read(18 + wide, 8, 13 + wide)
+      const size = wide
         ? Number(view.getBigUint64(9, true))
         : view.getUint32(9, true)
-      const id = await cursor.text(view.getUint32(isWide ? 18 : 14, true))
+      const id = await cursor.text(view.getUint32(14 + wide, true))
       blocks.set(id, { at: cursor.at, size })
       cursor.at += size
     } catch {
@@ -132,12 +126,7 @@ function openImage(
           dimensions.findIndex((e) => e.id === d.id && e.count > 1) !== i)),
   )
   if (other) throw new Error(`LIF: ${name}: axis ${other.id} is not supported`)
-  const [x, y, z, time] = [axis(X), axis(Y), axis(Z), axis(TIME)]
-  const [emission, excitation, tile] = [
-    axis(EMISSION),
-    axis(EXCITATION),
-    axis(TILE),
-  ]
+  const [x, y, z, time, emission, excitation, tile] = known.map(axis)
 
   const described = nodesAt(about, 'Channels', 'ChannelDescription').map(
     (node) => ({
@@ -181,7 +170,7 @@ function openImage(
     described.every((c, i) => c.inc === described[0].inc + i * bytes)
   if (isColor && bytes > 1)
     throw new Error(`LIF: ${name}: 16-bit color is not supported`)
-  const [red, blue] = tags === '321' ? [2, 0] : [0, 2]
+  const red = isColor ? (tags === '321' ? 2 : 0) : undefined
   const components = isColor ? 3 : 1
 
   // Each wavelength of a lambda scan is a channel.
@@ -231,10 +220,15 @@ function openImage(
   const step = x.inc / bytes
   // Rows far apart, with time between them say, are read one by one.
   const isSparse = inner.inc > 8 * rowBytes
-  const reads = isSparse ? inner.count : 1
-  const readSize = isSparse
-    ? rowBytes
-    : (inner.count - 1) * inner.inc + rowBytes
+  const perRead = isSparse ? 1 : inner.count
+  const readSize = (perRead - 1) * inner.inc + rowBytes
+  /** Stored as it is wanted; Chromium cannot read 4 GB at once. */
+  const isWhole =
+    !isColor &&
+    step === 1 &&
+    rows.inc === rowBytes &&
+    slices.inc === rows.count * rowBytes &&
+    z.count * z.inc < 2 ** 31
 
   return Array.from({ length: tile.count }, (_, m) => ({
     name: tile.count > 1 ? `${name}, tile ${m + 1}` : name,
@@ -242,46 +236,42 @@ function openImage(
     spacingUm: sx ? [sx, sy, micrometers(z) || sx] : null,
     timepoints: time.count,
     channels: channels.map(({ inc: _, ...channel }) => channel),
-    async read(t, wanted, signal) {
-      const out: TypedVoxelArray[] = []
-      for (const { datatypeCode, inc } of wanted.map((c) => channels[c])) {
-        const make = getTypedArrayConstructor(datatypeCode) ?? Uint8Array
-        const voxels = new make(x.count * y.count * z.count * components)
+    read(t, wanted, signal) {
+      const readChannel = async (c: number): Promise<TypedVoxelArray> => {
+        const { datatypeCode, inc } = channels[c]
+        const make = arrayOf(datatypeCode)
         const from = block.at + m * tile.inc + t * time.inc + inc
+        if (isWhole)
+          return new make(await readBytes(file, from, z.count * z.inc))
+        const voxels = new make(x.count * y.count * z.count * components)
         for (let o = 0; o < outer.count; o++) {
-          signal?.throwIfAborted()
           const at = from + o * outer.inc
-          const chunks = await Promise.all(
+          const chunks = await mapPool(
             Array.from(
-              { length: reads },
-              async (_, i) =>
-                new make(await readBytes(file, at + i * inner.inc, readSize)),
+              { length: inner.count / perRead },
+              (_, i) => at + i * inner.inc,
             ),
+            8,
+            async (start) => new make(await readBytes(file, start, readSize)),
+            signal,
           )
-          for (let i = 0; i < inner.count; i++) {
-            const held = isSparse ? chunks[i] : chunks[0]
-            const row = isSparse ? 0 : (i * inner.inc) / bytes
-            const to = o * outer.to + i * inner.to
-            if (isColor)
-              for (
-                let v = 0, s = row, d = to * 3;
-                v < x.count;
-                v++, s += step
-              ) {
-                voxels[d++] = held[s + red]
-                voxels[d++] = held[s + 1]
-                voxels[d++] = held[s + blue]
-              }
-            else if (step === 1)
-              voxels.set(held.subarray(row, row + x.count), to)
-            else
-              for (let v = 0, s = row; v < x.count; v++, s += step)
-                voxels[to + v] = held[s]
-          }
+          for (const [i, held] of chunks.entries())
+            copyPixels(
+              held,
+              0,
+              step,
+              inner.inc / bytes,
+              voxels,
+              (o * outer.to + i * inner.to) * components,
+              inner.to * components,
+              x.count,
+              perRead,
+              red,
+            )
         }
-        out.push(voxels)
+        return voxels
       }
-      return out
+      return mapPool(wanted, 1, readChannel, signal)
     },
   }))
 }

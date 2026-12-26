@@ -75,6 +75,16 @@ test('samples are found by the byte steps the XML states', async () => {
         ]),
         8,
       ],
+      [
+        // One channel in one piece, Y slowest.
+        'gray',
+        image(channel(0, 'Gray'), [
+          [1, 2, 1],
+          [3, 2, 2],
+          [2, 2, 4],
+        ]),
+        8,
+      ],
       // Two Z axes: neither may be dropped.
       [
         'nested',
@@ -102,8 +112,9 @@ test('samples are found by the byte steps the XML states', async () => {
     ['Folder/xzy', 2, 2, 2],
     ['Folder/scan, tile 1', 2, 1, 1],
     ['Folder/scan, tile 2', 2, 1, 1],
+    ['Folder/gray', 2, 2, 2],
   ])
-  const [xzy, , tile] = images
+  const [xzy, , tile, gray] = images
   expect(xzy.spacingUm?.map(Math.round)).toEqual([1, 2, 3])
   expect(xzy.channels.map((c) => [c.name, ...(c.color ?? [])])).toEqual([
     ['ALEXA 546', 255, 0, 0],
@@ -112,6 +123,7 @@ test('samples are found by the byte steps the XML states', async () => {
   expect((await xzy.read(0, [1])).map((v) => [...v])).toEqual([
     [1, 3, 9, 11, 5, 7, 13, 15],
   ])
+  expect([...(await gray.read(0, [0]))[0]]).toEqual([0, 1, 4, 5, 2, 3, 6, 7])
   expect(tile.channels.map((c) => c.name)).toEqual(['400 nm', '410 nm'])
   expect((await tile.read(0, [0, 1])).map((v) => [...v])).toEqual([
     [4, 5],
@@ -131,6 +143,24 @@ test('a time point is read without the ones between its rows', async () => {
   expect([...(await xty.read(3, [0]))[0]]).toEqual([6, 7, 86, 87, 166, 167])
   const bytes = slice.mock.calls.map(([from = 0, to = 0]) => to - from)
   expect(bytes).toEqual([2, 2, 2])
+})
+
+test('a stack in one piece is one read, which can be cancelled', async () => {
+  const axes = [
+    [1, 2, 1],
+    [2, 2, 2],
+    [3, 2, 4],
+  ]
+  const file = lif([['xyz', image(channel(0, 'Gray'), axes), 8]])
+  const [xyz] = await openMicroscopy(file)
+  const slice = spyOn(file, 'slice')
+  expect([...(await xyz.read(0, [0]))[0]]).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+  const stop = new AbortController()
+  const stopped = xyz.read(0, [0], stop.signal)
+  stop.abort()
+  await expect(stopped).rejects.toThrow('abort')
+  await expect(xyz.read(0, [0], stop.signal)).rejects.toThrow('abort')
+  expect(slice).toHaveBeenCalledTimes(2)
 })
 
 test('a LOF file describes its pixels after them', async () => {

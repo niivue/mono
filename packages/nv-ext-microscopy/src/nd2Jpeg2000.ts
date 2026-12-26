@@ -4,10 +4,9 @@
  * `nd2` (BSD-3).
  */
 import type { DecodedFrameSamples, FrameDecoder } from '@niivue/dcm2niix'
-import { NiiDataType } from '@niivue/niivue'
 import { type ClxTree, getNumber, getTree, parseClx } from './clx'
-import { imagesOf, readChannels } from './nd2'
-import { readBytes } from './stack'
+import { imagesOf, readChannels, readFooter } from './nd2'
+import { DATATYPES, groupBy, readBytes } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 const MAP_SIGNATURE = 'LABORATORY IMAGING ND BOX MAP 00'
@@ -78,24 +77,20 @@ async function decode(
 
 /** Where each box starts, by Nikon's label; pixels by their JPEG 2000 type. */
 async function readBoxMap(file: Blob) {
-  const footer = await readBytes(file, Math.max(0, file.size - 40), 40)
-  if (latin1.decode(new Uint8Array(footer, 0, 32)) !== MAP_SIGNATURE)
-    throw new Error('ND2: no box map, the file is incomplete')
-  const length = Number(new DataView(footer).getBigUint64(32, true))
+  const length = await readFooter(file, MAP_SIGNATURE)
   const map = new DataView(await readBytes(file, file.size - length, length))
-  const boxes = new Map<string, number[]>()
   const count = map.getUint32(0)
-  for (let i = 0, at = 4; i < count; i++, at += 16) {
-    const label = (from: number) =>
-      latin1.decode(new Uint8Array(map.buffer, from, 4))
-    const type = label(at)
-    const key = type.startsWith('jp2') ? type : label(at + 4)
+  // Else a damaged count reserves gigabytes.
+  if (4 + 16 * count + 40 > length) throw new Error('ND2: damaged box map')
+  const boxes = Array.from({ length: count }, (_, i) => {
+    const at = 4 + i * 16
+    const [type, label] = [at, at + 4].map((from) =>
+      latin1.decode(new Uint8Array(map.buffer, from, 4)),
+    )
     const offset = Number(map.getBigUint64(at + 8, true))
-    const held = boxes.get(key)
-    if (held) held.push(offset)
-    else boxes.set(key, [offset])
-  }
-  return boxes
+    return { name: type.startsWith('jp2') ? type : label, offset }
+  })
+  return groupBy(boxes, (box) => box.name)
 }
 
 async function readBox(file: Blob, offset: number) {
@@ -107,12 +102,14 @@ async function readBox(file: Blob, offset: number) {
 export async function openOldNd2(file: Blob): Promise<MicroscopyImage[]> {
   const boxes = await readBoxMap(file)
   const metadata = async (...names: string[]): Promise<ClxTree> => {
-    const offset = names.map((name) => boxes.get(name)?.[0]).find(Boolean)
+    const offset = names
+      .map((name) => boxes.get(name)?.[0].offset)
+      .find(Boolean)
     if (!offset) return []
     return parseClx(new Uint8Array(await readBox(file, offset)))
   }
   const [header, experiment, picture] = await Promise.all([
-    readBox(file, boxes.get('jp2h')?.[0] ?? file.size),
+    readBox(file, boxes.get('jp2h')?.[0].offset ?? file.size),
     metadata('AIM1', 'AIMD'),
     metadata('VIMD'),
   ])
@@ -137,14 +134,15 @@ export async function openOldNd2(file: Blob): Promise<MicroscopyImage[]> {
   const count = Math.floor(planes.length / channels.length)
   return imagesOf(experiment, picture, channels, {
     size: [width, height],
-    datatypeCode: bits === 8 ? NiiDataType.DT_UINT8 : NiiDataType.DT_UINT16,
+    datatypeCode: DATATYPES[bits / 8],
     count,
+    parallel: 2,
     has: (index) => index >= 0 && index < count,
     async read(index, wanted, out, slice) {
       await Promise.all(
         wanted.map(async (channel, i) => {
           const at = index * channels.length + channels.indexOf(channel)
-          const plane = await decode(await readBox(file, planes[at]))
+          const plane = await decode(await readBox(file, planes[at].offset))
           const { samples } = plane
           if (
             plane.width !== width ||

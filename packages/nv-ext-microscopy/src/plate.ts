@@ -1,5 +1,5 @@
 import { NiiDataType, parseTiff, readTiffImage } from '@niivue/niivue'
-import { type Plane, pathOf, stackOf } from './stack'
+import { groupBy, type Plane, pathOf, rangeOf, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 export interface Plate {
@@ -105,6 +105,9 @@ export async function scan(
     }
   }
 }
+
+/** A slice or time number: NaN when blank, which `Number` takes for 0. */
+export const indexOf = (text = '') => Number(text.trim() || Number.NaN)
 
 /** Null when the index states no place, or not a whole one. */
 export function placeOf(x: string, y: string): [number, number] | null {
@@ -237,17 +240,6 @@ export const wellName = (row: number, column: number) =>
   String.fromCharCode(65 + (row % 26)) +
   String(column + 1).padStart(2, '0')
 
-export const groupBy = <T, K>(items: Iterable<T>, keyOf: (item: T) => K) => {
-  const groups = new Map<K, T[]>()
-  for (const item of items) {
-    const key = keyOf(item)
-    const group = groups.get(key)
-    if (group) group.push(item)
-    else groups.set(key, [item])
-  }
-  return groups
-}
-
 function plateOf(index: PlateIndex, files: PlateFiles): Plate {
   const { name, rows, columns, planes } = index
   if (!(rows > 0 && rows <= 52 && columns > 0 && columns <= 99))
@@ -274,9 +266,6 @@ function plateOf(index: PlateIndex, files: PlateFiles): Plate {
   return { name, rows, columns, wells }
 }
 
-const distinct = (values: number[]) =>
-  [...new Set(values)].sort((a, b) => a - b)
-
 function fieldOf(
   field: number,
   planes: PlatePlane[],
@@ -294,22 +283,20 @@ function fieldOf(
   const byLayout = groupBy(
     groupBy(planes, (p) => p.channel),
     ([id, own]) => {
-      const zs = distinct(own.map((p) => p.z))
-      const ts = distinct(own.map((p) => p.t))
+      const z = rangeOf(own.map((p) => p.z))
+      const t = rangeOf(own.map((p) => p.t))
       // Two channels can have as many slices, further apart.
       const step = own.length > 1 ? stepOf(own).toFixed(2) : ''
-      const isWhole = (n: number[]) => n[n.length - 1] - n[0] + 1 === n.length
       if (
         !problems.length &&
-        (!isWhole(zs) ||
-          !isWhole(ts) ||
-          own.length !== zs.length * ts.length ||
+        (own.length !== z.count * t.count ||
+          !own.every((p) => Number.isInteger(p.z) && Number.isInteger(p.t)) ||
           new Set(own.map((p) => `${p.z} ${p.t}`)).size !== own.length)
       )
         problems.push(`${channels.get(id)?.name}: some slices are not recorded`)
       const { size, pixelUm } = channels.get(id) ?? {}
       const pixel = pixelUm?.map((um) => um.toPrecision(6))
-      return `${size} ${pixel} ${zs} ${ts} ${step}`
+      return `${size} ${pixel} ${z.first} ${z.count} ${t.first} ${t.count} ${step}`
     },
   )
   const missing = new Map<string, string>()

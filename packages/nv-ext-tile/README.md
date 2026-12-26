@@ -42,7 +42,7 @@ const slide = first ? NVSlide.fromSource(await first.open()) : null
 
 ## VSI
 
-`openSlide` reads Olympus / Evident cellSens slides from their folder: `Name.vsi` with `_Name_/stack<N>/frame_t.ets` beside it. Each scan is a candidate, largest first: slides and the overview, then the label photo. That can name the patient, so its candidate has `isLabel`: show it only when the user picks it. 8-bit color as JPEG, or JPEG 2000 after `registerDcm2niixDecoders()`. Lossless JPEG, fluorescence and several focal planes are in `skipped`, as are scans whose tiles were not given. By URL a `.vsi` is refused. There is no public specification: the layout comes from sample files.
+`openSlide` reads Olympus / Evident cellSens slides from their folder: `Name.vsi` with `_Name_/stack<N>/frame_t.ets` beside it. Each scan is a candidate, largest first: slides and the overview, then the label photo. That can name the patient, so its candidate has `isLabel`: show it only when the user picks it. 8-bit color as JPEG, or JPEG 2000 and lossless JPEG after `registerDcm2niixDecoders()`. Fluorescence and several focal planes are in `skipped`, as are scans whose tiles were not given. By URL a `.vsi` is refused. There is no public specification: the layout comes from sample files.
 
 ## MRXS
 
@@ -217,7 +217,7 @@ const slide = NVSlide.fromSource(new DicomWsiSource(index.slides[0], files, { at
 - `dispose()` (or disposing the slide that owns the source) rejects reads in flight and
   later with AbortError; the files are the caller's. `attribution` becomes
   `manifest.attribution` (text fields, `url` only when http(s)).
-- **ICC colour management.** `DicomWsiSource`, `DicomWebWsiSource` and `TiffSlideSource` serve the slide's ICC profile (the optical path's (0028,2000), or TIFF tag 34675). `registerDcm2niixDecoders` also registers @niivue/dcm2niix's LittleCMS as NVSlide's ICC transform (unless the host registered one), so a slide with a profile is shown in sRGB unless `colorManagement` is off. Call it before opening slides: a slide bakes its profile when it is created. This needs @niivue/dcm2niix 1.4.20261105-rc.3 or later (`iccLut`), the peer floor. `fetchIccProfile(signal)` stops waiting on abort; disposing the source (or the slide that owns it) cancels the read.
+- **ICC colour management.** `DicomWsiSource`, `DicomWebWsiSource` and `TiffSlideSource` serve the slide's ICC profile (the optical path's (0028,2000), or TIFF tag 34675). `registerDcm2niixDecoders` also registers @niivue/dcm2niix's LittleCMS as NVSlide's ICC transform (unless the host registered one), so a slide with a profile is shown in sRGB unless `colorManagement` is off. Call it before opening slides: a slide bakes its profile when it is created. This needs @niivue/dcm2niix (`iccLut`). `fetchIccProfile(signal)` stops waiting on abort; disposing the source (or the slide that owns it) cancels the read.
 - `DicomWsiSource` reads one tile at a time and checks each compressed frame's item tag, so a file
   that changed since indexing fails rather than decoding garbage.
 - Supported transfer syntaxes: native Explicit VR Little Endian (unsigned 8/16-bit monochrome and interleaved 8-bit RGB),

@@ -7,7 +7,7 @@
     "build": "bun ../../packages/dev-images/scripts/generate-range-poc-fixture.ts public/range-poc && bun ../../packages/dev-images/scripts/generate-tile-range-poc-fixture.ts public/tile-range-poc && bunx --bun vite build"
   },
   "dependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/demo-kit": "workspace:*",
     "@niivue/geotiff-rs": "3.1.0-rc.3",
     "@niivue/niivue": "workspace:*",

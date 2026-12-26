@@ -113,7 +113,7 @@ export const sharedDcm2niixDecoders = (): Dcm2niixDecoders =>
   (shared ??= createDcm2niixDecoders())
 
 /**
- * Register JPEG 2000 and JPEG-LS tile decoders for NVSlide, backed by dcm2niix's
+ * Register JPEG 2000, JPEG-LS and lossless JPEG tile decoders for NVSlide, backed by dcm2niix's
  * WASM worker pool (loaded on the first such tile), and its LittleCMS ICC
  * transform, so slides with a profile are colour-managed. A decoder or ICC
  * transform the host already registered wins. Call it before opening slides.
@@ -121,7 +121,11 @@ export const sharedDcm2niixDecoders = (): Dcm2niixDecoders =>
  */
 export function registerDcm2niixDecoders(): void {
   const { decodeTile, bakeProfile } = sharedDcm2niixDecoders()
-  for (const codec of ['image/jp2', 'image/jls'] as const)
+  for (const codec of [
+    'image/jp2',
+    'image/jls',
+    'image/jpeg-lossless',
+  ] as const)
     if (!NVSlide.tileDecoder(codec))
       NVSlide.registerTileDecoder(codec, decodeTile)
   if (!NVSlide.iccTransform()) NVSlide.registerIccTransform(bakeProfile)

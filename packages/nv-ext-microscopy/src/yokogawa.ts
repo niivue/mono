@@ -1,11 +1,13 @@
+import { decodeXmlEntities } from '@niivue/niivue'
 import {
   emissionColor,
+  indexOf,
   type PlateFiles,
   type PlateIndex,
   placeOf,
   scan,
 } from './plate'
-import { attributesOf, nodesNamed, parseXml, unescapeXml } from './xml'
+import { attributesOf, nodesNamed, parseXml } from './xml'
 
 /**
  * Yokogawa CellVoyager: `MeasurementData.mlf` lists each TIFF,
@@ -33,24 +35,22 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
     planes: [],
   }
   for (const { attributes } of nodesNamed(about, 'MeasurementChannel')) {
-    const id = Number(attributes['bts:Ch'])
+    const number = (name: string) => Number(attributes[`bts:${name}`])
+    const id = number('Ch')
     // The filter is named only in that of the shading image: SC_BP525-50_...
     const [, center, width] =
       /BP(\d+)[-/](\d+)/.exec(
         attributes['bts:ShadingCorrectionSource'] ?? '',
       ) ?? []
     const pixel = [
-      Number(attributes['bts:HorizontalPixelDimension']),
-      Number(attributes['bts:VerticalPixelDimension']),
+      number('HorizontalPixelDimension'),
+      number('VerticalPixelDimension'),
     ] as [number, number]
     index.channels.set(id, {
       name: `Channel ${id}${center ? ` (${center}/${width} nm)` : ''}`,
       color: emissionColor(Number(center)),
       isBrightfield: false,
-      size: [
-        Number(attributes['bts:HorizontalPixels']),
-        Number(attributes['bts:VerticalPixels']),
-      ],
+      size: [number('HorizontalPixels'), number('VerticalPixels')],
       pixelUm: pixel.every((n) => n > 0) ? pixel : null,
     })
   }
@@ -80,9 +80,9 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
         column: number('Column') - 1,
         field: number('FieldIndex'),
         channel: id,
-        z: number('ZIndex'),
-        t: number('TimePoint'),
-        file: unescapeXml(text.trim()),
+        z: indexOf(of['bts:ZIndex']),
+        t: indexOf(of['bts:TimePoint']),
+        file: decodeXmlEntities(text.trim()),
         zUm: number('Z'),
         position: placeOf(of['bts:X'], of['bts:Y']),
         ...(type !== 'IMG' && { problem: `recorded as "${type}"` }),

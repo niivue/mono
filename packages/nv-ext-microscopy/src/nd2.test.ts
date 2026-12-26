@@ -281,6 +281,10 @@ describe('ND2', () => {
     expect([...(await voxels(gray.url))]).toEqual([
       6, 106, 6, 106, 7, 107, 7, 107,
     ])
+    const stop = new AbortController()
+    const stopped = images[0].read(0, [0], stop.signal)
+    stop.abort()
+    await expect(stopped).rejects.toThrow('abort')
     expect([...(await voxels(color.url)).slice(0, 6)]).toEqual([
       3, 2, 1, 6, 5, 4,
     ])

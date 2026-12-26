@@ -1,13 +1,16 @@
-import { parseTiff, tiffImageDescription } from '@niivue/niivue'
+import {
+  decodeXmlEntities,
+  parseTiff,
+  tiffImageDescription,
+} from '@niivue/niivue'
 import {
   emissionColor,
-  groupBy,
   type PlateFiles,
   type PlateIndex,
   type PlatePlane,
   wellName,
 } from './plate'
-import { unescapeXml } from './xml'
+import { groupBy } from './stack'
 
 /** Size and calibration are only in the TIFFs. */
 async function describe(files: PlateFiles, file: string) {
@@ -18,7 +21,7 @@ async function describe(files: PlateFiles, file: string) {
   for (const [, id, value] of text.matchAll(
     /<prop id="([^"]*)"[^>]*\bvalue="([^"]*)"/g,
   ))
-    about[id] = unescapeXml(value)
+    about[id] = decodeXmlEntities(value)
   return { size: [tag(256), tag(257)] as [number, number], about }
 }
 

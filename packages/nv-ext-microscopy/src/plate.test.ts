@@ -56,11 +56,12 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
         <PlateColumns>24</PlateColumns><Well id="0203" /></Plate></Plates>
         <Wells><Well><Image id="x" /></Well></Wells><Images>
         ${[1, 2, 3].flatMap((f) => [2, 1, 3].map((z) => phenixImage(f, z, f === 3 && z === 3 ? 'Error' : 'Ok'))).join('')}
-        ${phenixImage(4, 1)}${phenixImage(4, 3)}</Images></EvaluationInputData>`,
+        ${phenixImage(4, 1)}${phenixImage(4, 3)}
+        ${phenixImage(5, 1)}${phenixImage(5, 2).replace('<PlaneID>2<', '<PlaneID> <')}</Images></EvaluationInputData>`,
       'Images/._Index.idx.xml': 'left by macOS',
       'Images/Index.xml': '<EvaluationInputData xmlns="a/HarmonyV5">not read',
       ...Object.fromEntries(
-        [1, 2, 3, 4].flatMap((f) =>
+        [1, 2, 3, 4, 5].flatMap((f) =>
           [1, 2, 3]
             .filter((z) => f !== 2 || z !== 3)
             .map((z) => [`Images/f${f}z${z}.tiff`, tiff(f * 10 + z)]),
@@ -72,7 +73,7 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
   expect(plate.wells.map((w) => [w.name, w.row, w.column])).toEqual([
     ['B03', 1, 2],
   ])
-  const [whole, missing, failed, gap] = plate.wells[0].fields
+  const [whole, missing, failed, gap, blank] = plate.wells[0].fields
   expect(whole.status).toBe('available')
   expect(whole.position).toEqual([-1000, 2000])
   const [image] = whole.images
@@ -83,7 +84,7 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
     11, 11, 12, 12, 13, 13,
   ])
   // Never a shorter stack, nor a blank slice.
-  for (const field of [missing, failed, gap]) {
+  for (const field of [missing, failed, gap, blank]) {
     expect(field.status).toBe('unavailable')
     expect(field.images).toEqual([])
   }
@@ -184,9 +185,16 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
   const channel = (ch: number, source: string) =>
     `<bts:MeasurementChannel bts:Ch="${ch}" bts:HorizontalPixelDimension="0.65" bts:VerticalPixelDimension="0.65"
       bts:HorizontalPixels="2" bts:VerticalPixels="1" bts:ShadingCorrectionSource="${source}" />`
+  // Two times of two slices, one of which lacks its number.
+  const later = [1, 2].map((z) => record(1, z, '2D')).join('')
+  const unnumbered =
+    later.replace('bts:ZIndex="2"', '') +
+    later.replaceAll('TimePoint="1"', 'TimePoint="2"')
   const server: Record<string, string | Uint8Array<ArrayBuffer>> = {
     'MeasurementData.mlf': `<bts:MeasurementData>${record(1, 1, '2D')}${record(2, 1, '2D')}
       ${[1, 2, 3].map((z) => record(3, z, 'BF3D')).join('')}
+      ${unnumbered.replaceAll('FieldIndex="1"', 'FieldIndex="2"')}
+      ${later.replace('ZIndex="2"', 'ZIndex=""').replaceAll('FieldIndex="1"', 'FieldIndex="3"')}
       <bts:MeasurementRecord bts:Type="ERR" bts:Column="2" bts:Row="1" bts:TimePoint="1" bts:FieldIndex="1" bts:ZIndex="1">no focus</bts:MeasurementRecord></bts:MeasurementData>`,
     'MeasurementDetail.mrf': `\uFEFF<?xml version="1.0"?><bts:MeasurementDetail bts:ColumnCount="24" bts:RowCount="16">
       <bts:MeasurementSamplePlate bts:Name="P2" />${(channel(1, 'SC_BP445-45_20x.tif') + channel(2, '')).replaceAll('bts:VerticalPixelDimension="0.65"', '')}${channel(3, '')}</bts:MeasurementDetail>`,
@@ -212,7 +220,11 @@ test('Yokogawa by URL: an image per z layout, read when asked', async () => {
   expect(plate.wells[1].fields[0].problems).toEqual([
     'no focus: recorded as "ERR"',
   ])
-  const [field] = plate.wells[0].fields
+  const [field, ...damaged] = plate.wells[0].fields
+  expect(damaged.map((f) => [f.status, f.images])).toEqual([
+    ['unavailable', []],
+    ['unavailable', []],
+  ])
   expect(field.status).toBe('unverified')
   expect(field.images.map((i) => [i.name, i.channels.length, i.dims])).toEqual([
     ['Fluorescence', 2, [2, 1, 1]],

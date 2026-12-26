@@ -2,22 +2,24 @@
  * Olympus / Evident OIR: raw planes, each in one or more blocks, for one
  * detector, wavelength, slice and time point. Layout from Python `oirfile` (BSD-3).
  */
-import { NiiDataType } from '@niivue/niivue'
-import { type Plane, pathOf, readBytes, stackOf } from './stack'
+import {
+  DATATYPES,
+  distinct,
+  groupBy,
+  mapPool,
+  type Plane,
+  pathOf,
+  readBytes,
+  stackOf,
+} from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesNamed, parseXml, textAt, type XmlNode } from './xml'
 
+const latin1 = new TextDecoder('latin1')
 const METADATA = 0
 const FRAME_PROPERTIES = 1
 const NAME = 3
 const PIXELS = 4
-const latin1 = new TextDecoder('latin1')
-
-const DATATYPES: Record<number, number> = {
-  1: NiiDataType.DT_UINT8,
-  2: NiiDataType.DT_UINT16,
-  4: NiiDataType.DT_FLOAT32,
-}
 
 /** The first document in `block` whose root has the namespace `prefix`. */
 function findDocument(block: ArrayBuffer, prefix: string): XmlNode | undefined {
@@ -80,24 +82,34 @@ async function readBlocks(file: Blob) {
     offsets.push(offset)
   }
 
-  // A name of about 60 bytes comes in the same read as its header.
-  return Promise.all(
-    offsets.map(async (offset) => {
-      const bytes = await file.slice(offset, offset + 256).arrayBuffer()
-      const view = new DataView(bytes)
+  // A name of about 60 bytes sits just before its pixels: one read has both headers.
+  const groups: number[][] = []
+  for (const offset of offsets) {
+    const group = groups.at(-1)
+    if (group && offset >= group[0] && offset - group[0] <= 256)
+      group.push(offset)
+    else groups.push([offset])
+  }
+  const heads = mapPool(groups, 32, async (group) => {
+    const bytes = await file.slice(group[0], group[0] + 512).arrayBuffer()
+    return group.map((offset) => {
+      const from = offset - group[0]
+      const view = new DataView(bytes, from)
       const type = view.getUint32(4, true)
+      const name =
+        type === NAME
+          ? new Uint8Array(bytes, from + 20, view.getUint32(16, true))
+          : undefined
       return {
         file,
         at: offset + 8,
         length: view.getUint32(0, true),
         type,
-        name:
-          type === NAME
-            ? latin1.decode(new Uint8Array(bytes, 20, view.getUint32(16, true)))
-            : '',
+        name: latin1.decode(name),
       }
-    }),
-  )
+    })
+  })
+  return (await heads).flat()
 }
 
 export async function openOir(
@@ -131,25 +143,18 @@ export async function openOir(
     throw new Error(`OIR: ${depth} bytes per sample is not supported`)
 
   // Named like l001z001t001_0_1_<detector id>_<part>; a name precedes its pixels.
-  const parts = new Map<
-    string,
-    { t: number; z: number; l: number; id: string; blocks: typeof blocks }
-  >()
-  for (const [i, { name }] of blocks.entries()) {
+  const strips = blocks.flatMap(({ name }, i) => {
     const pixels = blocks[i + 1]
-    if (!name || name.startsWith('REF_') || pixels?.type !== PIXELS) continue
+    if (!name || name.startsWith('REF_') || pixels?.type !== PIXELS) return []
     const place = /^(.*?)(?:_\d+_\d+)?_([\da-f-]+)_\d+$/.exec(name)
-    if (!place) continue
+    if (!place) return []
     const on = (axis: string) =>
       Number(new RegExp(`${axis}(\\d+)`).exec(place[1])?.[1] ?? 0)
-    const [t, z, l, id] = [on('t'), on('z'), on('l'), place[2]]
-    const plane = { t, z, l, id, blocks: [pixels] }
-    const key = `${t} ${z} ${l} ${id}`
-    const held = parts.get(key)
-    if (held) held.blocks.push(pixels)
-    else parts.set(key, plane)
-  }
-  const planes = [...parts.values()]
+    return [{ t: on('t'), z: on('z'), l: on('l'), id: place[2], pixels }]
+  })
+  const planes = [
+    ...groupBy(strips, (s) => `${s.t} ${s.z} ${s.l} ${s.id}`).values(),
+  ].map((own) => ({ ...own[0], blocks: own.map((s) => s.pixels) }))
   if (!planes.length) throw new Error('OIR: the file holds no image')
 
   // The settings list channels that were not recorded too.
@@ -201,7 +206,7 @@ export async function openOir(
   const [firstNm, stepNm] = ['startPosition', 'step'].map((tag) =>
     Number(textAt(lambda, tag)),
   )
-  const waves = [...new Set(planes.map((p) => p.l))].sort((a, b) => a - b)
+  const waves = distinct(planes.map((p) => p.l))
   const isLambdaScan = waves.length > 1
   const colors = settings && readColors(settings.block)
   return [
@@ -215,11 +220,20 @@ export async function openOir(
             // Before reading: a damaged index can list a block many times.
             if (bytesOf(plane) !== planeBytes)
               throw new Error('OIR: a plane has an unexpected size')
-            return new Blob(
-              await Promise.all(
-                plane.blocks.map((b) => readBytes(b.file, b.at, b.length)),
-              ),
-            ).arrayBuffer()
+            const { blocks } = plane
+            const from = Math.min(...blocks.map((b) => b.at))
+            const size = Math.max(...blocks.map((b) => b.at + b.length)) - from
+            // Strips with only their names between them: one read.
+            const near =
+              size < 2 * planeBytes &&
+              blocks.every((b) => b.file === blocks[0].file) &&
+              (await readBytes(blocks[0].file, from, size))
+            const strips = blocks.map((b) =>
+              near
+                ? new Uint8Array(near, b.at - from, b.length)
+                : readBytes(b.file, b.at, b.length),
+            )
+            return new Blob(await Promise.all(strips)).arrayBuffer()
           },
         }),
       ),

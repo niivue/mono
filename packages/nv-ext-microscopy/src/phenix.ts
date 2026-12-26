@@ -1,5 +1,7 @@
+import { decodeXmlEntities } from '@niivue/niivue'
 import {
   emissionColor,
+  indexOf,
   isGenericName,
   isHarmony,
   type PlateFiles,
@@ -7,37 +9,16 @@ import {
   placeOf,
   scan,
 } from './plate'
-import { unescapeXml } from './xml'
 
-/** `parseXml` would build a million nodes: the index of a full plate is 50 MB. */
-const reader = (tag: string) => {
-  const pattern = new RegExp(`<${tag}\\b[^>]*>([^<]*)<`)
-  return (xml: string) => pattern.exec(xml)?.[1].trim() ?? ''
-}
-const field = {
-  url: reader('URL'),
-  state: reader('State'),
-  row: reader('Row'),
-  column: reader('Col'),
-  field: reader('FieldID'),
-  plane: reader('PlaneID'),
-  time: reader('TimepointID'),
-  channel: reader('ChannelID'),
-  channelName: reader('ChannelName'),
-  channelType: reader('ChannelType'),
-  emission: reader('MainEmissionWavelength'),
-  width: reader('ImageSizeX'),
-  height: reader('ImageSizeY'),
-  pixelWidth: reader('ImageResolutionX'),
-  pixelHeight: reader('ImageResolutionY'),
-  x: reader('PositionX'),
-  y: reader('PositionY'),
-  z: reader('PositionZ'),
-}
-const plate = {
-  name: reader('Name'),
-  rows: reader('PlateRows'),
-  columns: reader('PlateColumns'),
+const patterns = new Map<string, RegExp>()
+/**
+ * The text of the first `tag` in `xml`. `parseXml` would build a million nodes:
+ * the index of a full plate is 50 MB.
+ */
+function read(xml: string, tag: string) {
+  const pattern = patterns.get(tag) ?? new RegExp(`<${tag}\\b[^>]*>([^<]*)<`)
+  patterns.set(tag, pattern)
+  return pattern.exec(xml)?.[1].trim() ?? ''
 }
 
 /**
@@ -76,52 +57,51 @@ export async function indexPhenix(files: PlateFiles): Promise<PlateIndex> {
     throw new Error(`${files.name} is cut short or not from an Opera Phenix`)
   const head = xml.slice(0, xml.indexOf('<Well'))
   const index: PlateIndex = {
-    name: unescapeXml(plate.name(head)),
-    rows: Number(plate.rows(head)),
-    columns: Number(plate.columns(head)),
+    name: decodeXmlEntities(read(head, 'Name')),
+    rows: Number(read(head, 'PlateRows')),
+    columns: Number(read(head, 'PlateColumns')),
     channels: new Map(),
     planes: [],
   }
   const maps = channelMaps(xml)
   await scan(xml, IMAGE, ([image]) => {
-    const channel = Number(field.channel(image))
+    const channel = Number(read(image, 'ChannelID'))
     if (!index.channels.has(channel)) {
       // The image first: what it says itself counts.
       const about = image + (maps.get(channel) ?? '')
-      const size: [number, number] = [
-        Number(field.width(about)),
-        Number(field.height(about)),
+      const pair = (tag: string, scale = 1): [number, number] => [
+        Number(read(about, `${tag}X`)) * scale,
+        Number(read(about, `${tag}Y`)) * scale,
       ]
-      const pixel: [number, number] = [
-        Number(field.pixelWidth(about)) * 1e6,
-        Number(field.pixelHeight(about)) * 1e6,
-      ]
-      if (![...size, ...pixel].every((n) => n > 0) || !field.url(image))
+      const size = pair('ImageSize')
+      const pixel = pair('ImageResolution', 1e6)
+      if (![...size, ...pixel].every((n) => n > 0) || !read(image, 'URL'))
         throw new Error(
           'This version of the Opera Phenix index is not supported',
         )
-      const isBrightfield = field.channelType(about) === 'Brightfield'
+      const isBrightfield = read(about, 'ChannelType') === 'Brightfield'
       index.channels.set(channel, {
-        name: unescapeXml(field.channelName(about)) || `Channel ${channel}`,
+        name:
+          decodeXmlEntities(read(about, 'ChannelName')) || `Channel ${channel}`,
         color: isBrightfield
           ? [255, 255, 255]
-          : emissionColor(Number(field.emission(about))),
+          : emissionColor(Number(read(about, 'MainEmissionWavelength'))),
         isBrightfield,
         size,
         pixelUm: pixel,
       })
     }
-    const state = field.state(image)
-    const place = placeOf(field.x(image), field.y(image))
+    const state = read(image, 'State')
+    const place = placeOf(read(image, 'PositionX'), read(image, 'PositionY'))
     index.planes.push({
-      row: Number(field.row(image)) - 1,
-      column: Number(field.column(image)) - 1,
-      field: Number(field.field(image)),
+      row: Number(read(image, 'Row')) - 1,
+      column: Number(read(image, 'Col')) - 1,
+      field: Number(read(image, 'FieldID')),
       channel,
-      z: Number(field.plane(image)),
-      t: Number(field.time(image)),
-      file: unescapeXml(field.url(image)),
-      zUm: Number(field.z(image)) * 1e6,
+      z: indexOf(read(image, 'PlaneID')),
+      t: indexOf(read(image, 'TimepointID')),
+      file: decodeXmlEntities(read(image, 'URL')),
+      zUm: Number(read(image, 'PositionZ')) * 1e6,
       position: place && [place[0] * 1e6, place[1] * 1e6],
       ...(state !== 'Ok' && { problem: `recorded as "${state}"` }),
     })

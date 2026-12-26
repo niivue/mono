@@ -7,7 +7,7 @@
 import { NiiDataType } from '@niivue/niivue'
 import type { ZSTDDecoder } from 'zstddec'
 import { decodeJxr } from './jxr'
-import { openEach, type Plane, readBytes, stackOf } from './stack'
+import { distinct, openEach, type Plane, readBytes, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
 
@@ -21,13 +21,14 @@ async function readSegment(
   id: string,
   length?: number,
 ) {
-  const header = await readBytes(file, offset, SEGMENT_HEADER)
+  const header = await readBytes(file, offset, SEGMENT_HEADER + (length ?? 0))
   if (latin1.decode(new Uint8Array(header, 0, 16)).replace(/\0+$/, '') !== id)
     throw new Error(`CZI: no ${id} at ${offset}, the file is incomplete`)
+  if (length) return new DataView(header, SEGMENT_HEADER)
   const view = new DataView(header)
   const used = view.getBigInt64(24, true) || view.getBigInt64(16, true)
   return new DataView(
-    await readBytes(file, offset + SEGMENT_HEADER, length ?? Number(used)),
+    await readBytes(file, offset + SEGMENT_HEADER, Number(used)),
   )
 }
 
@@ -105,7 +106,7 @@ async function decodeZstd(data: Uint8Array, size: number) {
     })
   const pixels = (await zstd).decode(data, size)
   if (pixels.length !== size) throw new Error('CZI: damaged Zstandard pixels')
-  return pixels
+  return pixels as Uint8Array<ArrayBuffer>
 }
 
 /** Low bytes, then high bytes, back to 16-bit samples. */
@@ -147,7 +148,7 @@ export async function decodeBlock(
   if (isSplit && sampleBytes !== 2)
     throw new Error(`CZI: ${sampleBytes}-byte samples split into bytes`)
   const pixels = await decodeZstd(data.subarray(header), size)
-  return isSplit ? joinBytes(pixels) : new Uint8Array(pixels)
+  return isSplit ? joinBytes(pixels) : pixels
 }
 
 /** The stored pixels of `entry`; color is RGB. `onRead` gets their size in the file. */
@@ -279,9 +280,7 @@ function openScene(
 
   const list = [...planes.values()]
   const { X, Y } = list[0].dims
-  const channelIds = [...new Set(list.map((e) => start(e, 'C')))].sort(
-    (a, b) => a - b,
-  )
+  const channelIds = distinct(list.map((e) => start(e, 'C')))
   const types = new Map<number, number>()
   for (const entry of list) {
     const c = start(entry, 'C')
@@ -302,7 +301,7 @@ function openScene(
         t: start(entry, 'T'),
         c: channelIds.indexOf(start(entry, 'C')),
         z: start(entry, 'Z'),
-        read: () => readPixels(file, entry),
+        read: (signal) => readPixels(file, entry, undefined, signal),
       }),
     ),
     {
@@ -350,9 +349,9 @@ export async function readCziPart(file: Blob): Promise<CziFile> {
   // -1: in every scene.
   const sceneOf = ({ dims: { S } }: CziBlock) =>
     S && S.start >= 0 ? S.start : undefined
-  const scenes = [...new Set(entries.map(sceneOf))]
-    .filter((scene) => scene !== undefined)
-    .sort((a, b) => a - b)
+  const scenes = distinct(
+    entries.map(sceneOf).filter((scene) => scene !== undefined),
+  )
   // ZEN may save each tile of a mosaic as a file of its own, still part 0.
   const [image] = nodesAt(
     metadata,
@@ -392,7 +391,7 @@ export function checkWhole({ scenes, partOf }: CziFile) {
 const traits = ({ scenes, metadata, filePart, partOf }: CziFile) => {
   const { entries } = scenes[0]
   const each = (of: (entry: CziBlock) => number) =>
-    [...new Set(entries.map(of))].sort((a, b) => a - b).join()
+    distinct(entries.map(of)).join()
   const document = ['ImageDocument', 'Metadata', 'Information', 'Document']
   return {
     'number of mosaic tiles': partOf,

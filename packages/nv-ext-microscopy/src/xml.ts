@@ -1,3 +1,5 @@
+import { decodeXmlEntities } from '@niivue/niivue'
+
 /** An element of the XML in a microscope file; tags lose their namespace. */
 export interface XmlNode {
   tag: string
@@ -5,20 +7,6 @@ export interface XmlNode {
   children: XmlNode[]
   text: string
 }
-
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-}
-export const unescapeXml = (text: string) =>
-  text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) =>
-    name
-      ? (ENTITIES[name] ?? whole)
-      : String.fromCodePoint(dec ? Number(dec) : Number.parseInt(hex, 16)),
-  )
 
 /** The attributes in the text of an opening tag, namespaces kept. */
 export function attributesOf(tag: string): Record<string, string> {
@@ -28,7 +16,7 @@ export function attributesOf(tag: string): Record<string, string> {
     /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g,
   )) {
     const value = double ?? single
-    if (value !== undefined) attributes[key] = unescapeXml(value)
+    if (value !== undefined) attributes[key] = decodeXmlEntities(value)
   }
   return attributes
 }
@@ -48,7 +36,7 @@ export function parseXml(source: string): XmlNode {
     tokens,
   )) {
     const parent = open[open.length - 1]
-    if (raw || text) parent.text += raw ?? unescapeXml(text)
+    if (raw || text) parent.text += raw ?? decodeXmlEntities(text)
     if (!name) continue
     if (close) {
       if (open.length > 1) open.pop()

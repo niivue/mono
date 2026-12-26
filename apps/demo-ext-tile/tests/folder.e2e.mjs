@@ -58,6 +58,8 @@ try {
   })
   // No ?url= default slide: the page starts empty.
   await page.goto(`http://127.0.0.1:${port}/index.html?url=`)
+  // The page fills this menu once it listens for files, after its GPU starts.
+  await page.waitForSelector('#source option', { state: 'attached' })
   // A checkbox of the View menu, which covers the canvas while open.
   const setView = async (id, on) => {
     await page.click('#viewMenu summary')

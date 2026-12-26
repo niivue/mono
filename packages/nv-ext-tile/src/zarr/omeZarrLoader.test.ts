@@ -301,6 +301,7 @@ describe('omeZarrVolumesFrom', () => {
     expect(volumes[0].colormap).toBe('green')
     expect(volumes[0].calMin).toBe(0)
     expect(volumes[0].calMax).toBe(1500)
+    expect(volumes[0].isOrientationUnknown).toBe(true)
     expect(volumes[1].name).toBe('membrane')
     expect(volumes[1].calMin).toBe(100)
 
@@ -381,7 +382,7 @@ describe('omeZarrVolumesFrom', () => {
   test('omeZarrChannelOptions matches the loaded volumes', async () => {
     const source = await openOmeZarr(makeTczyxStore())
     const volumes = await omeZarrVolumesFrom(source, { channels: [1] })
-    const { url: _url, ...loaded } = volumes[0]
+    const { url: _url, isOrientationUnknown: _unknown, ...loaded } = volumes[0]
     expect(omeZarrChannelOptions(source, 1, [1])).toEqual(loaded as never)
     expect(omeZarrChannelOptions(source, 1)).toEqual({
       name: 'membrane',

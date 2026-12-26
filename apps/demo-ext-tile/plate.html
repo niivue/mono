@@ -41,6 +41,9 @@
       #side .cell.available { background: #2f7fd0; border-color: #2f7fd0; color: #fff; }
       #side .cell.unavailable { border-style: dotted; opacity: 0.45; }
       #side .cell[aria-pressed='true'] { outline: 2px solid #f0a020; outline-offset: 1px; opacity: 1; }
+      #problems { margin: 0.35rem 0 0; }
+      #problems:empty { display: none; }
+      #controls { min-width: 0; margin: 0; padding: 0; border: 0; }
       #fields { position: relative; }
       #fields.placed { height: 11rem; }
       #fields.placed .cell { position: absolute; }
@@ -55,7 +58,7 @@
   <body>
     <header class="nv-bar">
       <label>Plate <select id="plate"></select></label>
-      <button id="folderBtn" type="button" title="The folder a microscope saved. Nothing is uploaded; you can also drop it on the page.">Open folder...</button>
+      <button id="folderBtn" type="button" title="The folder a microscope saved, or an OME-Zarr plate's. Nothing is uploaded; you can also drop it on the page.">Open folder...</button>
       <input id="folder" type="file" webkitdirectory hidden />
       <label>View
         <select id="view">
@@ -70,12 +73,15 @@
       <div id="side">
         <h2 id="plateName">Plate</h2>
         <div id="wells" role="group" aria-labelledby="plateName"></div>
+        <p id="problems"></p>
         <h2 id="wellName">Fields</h2>
         <div id="fields" role="group" aria-labelledby="wellName"></div>
-        <label id="imageRow" hidden>Image <select id="image"></select></label>
-        <label id="timeRow" hidden>Time <input id="time" type="range" min="0" value="0" /></label>
-        <h2>Channels</h2>
-        <div id="channels"></div>
+        <fieldset id="controls">
+          <label id="imageRow" hidden>Image <select id="image"></select></label>
+          <label id="timeRow" hidden>Time <input id="time" type="range" min="0" value="0" /></label>
+          <h2>Channels</h2>
+          <div id="channels"></div>
+        </fieldset>
       </div>
       <main><canvas id="gl1"></canvas></main>
     </div>

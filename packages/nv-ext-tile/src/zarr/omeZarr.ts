@@ -103,11 +103,14 @@ export interface OmeZarrInfo {
   attribution: OmeZarrAttribution | null
   /**
    * 0.6 multiscale `affine` from the intrinsic coordinate system to one whose
-   * spatial axes are named x, y, z, read as RAS+ (NIfTI scanner space, a
-   * NiiVue convention). Rows world [x, y, z], columns intrinsic [x, y, z, 1],
-   * both in micrometres. Null when the store states none.
+   * spatial axes are named x, y, z, turned to RAS+ by the RFC-4 directions all
+   * three state, else read as RAS+ (NIfTI scanner space, a NiiVue convention).
+   * Rows world [x, y, z], columns intrinsic [x, y, z, 1], both in micrometres.
+   * Null when the store states none.
    */
   affine: number[][] | null
+  /** Whether the axes `affine` maps to state a known length unit. */
+  isAffineCalibrated: boolean
 }
 
 /** Credit for a store; the shape of `NVSlideAttribution`. */
@@ -384,13 +387,12 @@ export function parseOmeZarrAttrs(attrs: unknown): OmeZarrInfo {
     isLabel: asObject(ome?.['image-label']) !== null,
     labelColors: parseLabelColors(asObject(ome?.['image-label'])),
     attribution: parseAttribution(rootAttrs?.attribution),
-    affine: intrinsic
-      ? parseWorldAffine(
-          multiscale.coordinateTransformations,
-          intrinsic,
-          systems,
-        )
-      : null,
+    ...((intrinsic &&
+      parseWorldAffine(
+        multiscale.coordinateTransformations,
+        intrinsic,
+        systems,
+      )) ?? { affine: null, isAffineCalibrated: false }),
   }
 }
 
@@ -410,6 +412,11 @@ function parseCoordinateSystem(entry: unknown): CoordinateSystem | null {
     : null
 }
 
+/** Whether `axis` states a length unit that {@link omeAxisMicrons} knows. */
+export function hasLengthUnit(axis: OmeZarrAxis): boolean {
+  return !!axis.unit && omeLengthToMicrons(1, axis.unit) > 0
+}
+
 /** Micrometres per unit of `axis` (1 when unstated or unknown). */
 export function omeAxisMicrons(axis: OmeZarrAxis): number {
   return omeLengthToMicrons(1, axis.unit ?? undefined) || 1
@@ -418,6 +425,18 @@ export function omeAxisMicrons(axis: OmeZarrAxis): number {
 /** A 0.6 `input`/`output` reference: `{ name }`, or a bare name. */
 function systemName(ref: unknown): unknown {
   return typeof ref === 'string' ? ref : asObject(ref)?.name
+}
+
+// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
+// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
+// RAS reading, so those axes take the default turn.
+export const RAS_TERMS: Record<string, readonly [number, number]> = {
+  'left-to-right': [0, 1],
+  'right-to-left': [0, -1],
+  'posterior-to-anterior': [1, 1],
+  'anterior-to-posterior': [1, -1],
+  'inferior-to-superior': [2, 1],
+  'superior-to-inferior': [2, -1],
 }
 
 /**
@@ -433,7 +452,7 @@ function parseWorldAffine(
   list: unknown,
   intrinsic: CoordinateSystem,
   systems: CoordinateSystem[],
-): number[][] | null {
+): Pick<OmeZarrInfo, 'affine' | 'isAffineCalibrated'> | null {
   const { spatial } = omeZarrAxisIndices(intrinsic.axes)
   if (spatial.length !== 3) return null
   const order = omeZarrSpatialOrder(intrinsic.axes, spatial)
@@ -467,7 +486,7 @@ function parseWorldAffine(
       )
       continue
     }
-    return worldRows.map((r) => {
+    const world = worldRows.map((r) => {
       const row = rows[r] as number[]
       const out = omeAxisMicrons(output.axes[r])
       return [
@@ -475,6 +494,21 @@ function parseWorldAffine(
         row[n] * out,
       ]
     })
+    // Directions on the output axes say what its x, y, z mean, such as LPS.
+    const terms = worldRows.flatMap((r) => {
+      const term = RAS_TERMS[output.axes[r].orientation ?? '']
+      return term ? [term] : []
+    })
+    const affine: number[][] = []
+    if (new Set(terms.map(([w]) => w)).size < 3) affine.push(...world)
+    else
+      terms.forEach(([w, sign], i) => {
+        affine[w] = world[i].map((v) => v * sign)
+      })
+    return {
+      affine,
+      isAffineCalibrated: worldRows.some((r) => hasLengthUnit(output.axes[r])),
+    }
   }
   return null
 }

@@ -130,6 +130,7 @@ function setCcfAffine(hdr: NIFTI1 | NIFTI2): void {
   ]
   hdr.pixDims = [1, mm[0], mm[1], mm[2], ...hdr.pixDims.slice(4)]
   hdr.sform_code = 2
+  hdr.xyzt_units = 10 // mm, seconds
 }
 
 /**

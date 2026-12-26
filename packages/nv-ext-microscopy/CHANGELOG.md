@@ -1,3 +1,135 @@
+## 1.0.0-rc.33 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.351
+
+## 1.0.0-rc.32 (2026-12-26)
+
+### Features
+
+- **niivue:** hide orientation labels on images that record no orientation ([#1068](https://github.com/niivue/mono/pull/1068))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.350
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.31 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open OME-Zarr multi-well plates ([#1075](https://github.com/niivue/mono/pull/1075))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.349
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.30 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.348
+
+## 1.0.0-rc.29 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.347
+
+## 1.0.0-rc.28 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open ZEN tile sets saved as one CZI per tile ([#1074](https://github.com/niivue/mono/pull/1074))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.346
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.27 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open fluorescence Zeiss CZI slides ([#1067](https://github.com/niivue/mono/pull/1067))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.345
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.26 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Olympus OIR lambda scans and split recordings ([#1066](https://github.com/niivue/mono/pull/1066))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.344
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.25 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.343
+
+## 1.0.0-rc.24 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.342
+
+## 1.0.0-rc.23 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Harmony 6 and 7 Opera Phenix plates ([#1063](https://github.com/niivue/mono/pull/1063))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.341
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.22 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.340
+
+## 1.0.0-rc.21 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.339
+
+## 1.0.0-rc.20 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.338
+
 ## 1.0.0-rc.19 (2026-12-25)
 
 ### Updated Dependencies

@@ -131,12 +131,8 @@ function shown(value: string, credit?: NVSlideAttribution) {
   dataMenu.value = value
   params.set('data', value) // for a reload with the other backend
   history.replaceState(null, '', `?${params}`)
-  const { name, hdr } = nv.volumes[0]
-  const { dims, pixDims, xyzt_units } = hdr
-  // NiiVue gives a TIFF that states no pixel size 1 µm pixels.
-  isCalibrated =
-    (xyzt_units & 7) !== 0 &&
-    !(/\.tiff?(\.gz)?$/i.test(name) && pixDims[1] === 1 && pixDims[2] === 1)
+  const { dims, pixDims, xyzt_units } = nv.volumes[0].hdr
+  isCalibrated = (xyzt_units & 7) !== 0
   // The automatic ruler starts at 1 µm, too long for a view under 2 µm.
   const isTiny = isCalibrated && dims[1] * pixDims[1] < 2
   nv.isRulerVisible = isCalibrated

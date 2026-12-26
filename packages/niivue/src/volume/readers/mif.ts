@@ -25,6 +25,7 @@ export async function read(
   pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   const hdr = nifti1Header([1, 1, 1, 1, 1, 1, 1, 1])
+  hdr.xyzt_units = 10 // mm, seconds
 
   if (buffer.byteLength < 20) {
     throw new Error(`File too small to be MIF: bytes = ${buffer.byteLength}`)

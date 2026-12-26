@@ -39,6 +39,7 @@ import {
   omePlaneCount,
   omePlaneIndex,
   parseImageJDescription,
+  parseLsmChannelNames,
   parseLsmInfo,
   parseOmeXml,
 } from './tiffMetadata'
@@ -52,6 +53,8 @@ export interface TiffSource {
   imagej: ImageJStackInfo | null
   /** Zeiss LSM block, or null when absent. Channels are samples of each IFD. */
   lsm?: LsmInfo | null
+  /** The LSM's channel names, undefined where it records none. */
+  lsmChannelNames?: (string | undefined)[]
 }
 
 /** Which sub-volume of a multi-channel, multi-timepoint TIFF to build. */
@@ -72,6 +75,8 @@ export interface TiffVolume {
   dims: [number, number, number]
   /** Voxel size in micrometres. */
   spacingUm: [number, number, number]
+  /** False when the file gives no pixel size: `spacingUm` is then a stand-in. */
+  isCalibrated: boolean
   datatypeCode: number
   bitsPerVoxel: number
   img: TypedVoxelArray
@@ -80,11 +85,16 @@ export interface TiffVolume {
 /** Read the container and any metadata block its first IFD carries. */
 export function describeTiff(tiff: TiffFile): TiffSource {
   const description = tiffImageDescription(tiff)
+  const lsmBlock = tiff.ifds[0]?.tags.get(LSM_INFO_TAG)?.values
+  const lsm = parseLsmInfo(lsmBlock)
   return {
     tiff,
     ome: parseOmeXml(description),
     imagej: parseImageJDescription(description),
-    lsm: parseLsmInfo(tiff.ifds[0]?.tags.get(LSM_INFO_TAG)?.values),
+    lsm,
+    lsmChannelNames: lsm
+      ? parseLsmChannelNames(lsmBlock, tiff.bytes, lsm.channels)
+      : undefined,
   }
 }
 
@@ -113,7 +123,11 @@ function sampleChannels(
   const ifd = source.tiff.ifds[0]
   const samples = tagValue(ifd, TIFF_TAG.samplesPerPixel) ?? 1
   // A corrupt LSM block can claim more channels than the image holds.
-  if (source.lsm) return Array(Math.min(source.lsm.channels, samples)).fill({})
+  if (source.lsm)
+    return Array.from(
+      { length: Math.min(source.lsm.channels, samples) },
+      (_unused, c) => ({ name: source.lsmChannelNames?.[c] }),
+    )
   const isDeep = tagValue(ifd, TIFF_TAG.bitsPerSample) !== 8
   if (source.ome || samples < 2 || !isDeep) return []
   // PhotometricInterpretation 2 is RGB; a fourth sample is alpha.
@@ -339,7 +353,7 @@ function scalarDatatype(image: TiffImage): { code: number; bits: number } {
 function resolveSpacing(
   source: TiffSource,
   planeCount: number,
-): [number, number, number] {
+): Pick<TiffVolume, 'spacingUm' | 'isCalibrated'> {
   const stated = source.ome?.spacingUm ?? source.lsm?.spacingUm
   let x = stated?.[0] ?? 0
   let y = stated?.[1] ?? 0
@@ -356,14 +370,15 @@ function resolveSpacing(
   if (z === 0 && source.imagej) {
     z = source.imagej.spacingUm
   }
-  if (x === 0 && y === 0) {
+  const isCalibrated = x > 0 || y > 0
+  if (!isCalibrated) {
     x = 1
     y = 1
   }
   if (x === 0) x = y
   if (y === 0) y = x
   if (z === 0) z = planeCount > 1 ? Math.max(x, y) : x
-  return [x, y, z]
+  return { spacingUm: [x, y, z], isCalibrated }
 }
 
 /**
@@ -446,7 +461,7 @@ export async function readTiffVolume(
   return {
     name: source.ome?.imageName ?? 'TIFF',
     dims: [width, height, nz],
-    spacingUm: resolveSpacing(source, nz),
+    ...resolveSpacing(source, nz),
     datatypeCode: datatype.code,
     bitsPerVoxel: datatype.bits,
     img,

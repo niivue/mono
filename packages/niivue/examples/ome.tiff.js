@@ -93,6 +93,13 @@ const SAMPLES = [
     note: 'A zipped TIFF saved by ImageJ, which keeps channels and voxel size in its own text block.',
   })),
   {
+    label: 'Zeiss LSM: cells with five dyes, 28 wavelengths (2.9 MB)',
+    url: 'https://data.niivue.com/microscopy/cells-spectral.lsm',
+    credit:
+      'Leonel Malacrida, Alexander Vallmitjana, Florencia Irigoin, Paola Lepanto: doi.org/10.5281/zenodo.14860228 (CC BY 4.0)',
+    note: 'A spectral scan: each channel is an emission band, named by its centre wavelength.',
+  },
+  {
     label: 'Synthetic phantom, 3 channels (generated here)',
     url: PHANTOM,
     credit: 'Synthetic phantom written by this page (OME-XML, Deflate)',

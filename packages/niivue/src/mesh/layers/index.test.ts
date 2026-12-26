@@ -61,6 +61,21 @@ describe('loadLayerFromUrl', () => {
     expect(Array.from(layer.values)).toEqual([0, 1, 1, 0, 10, 11, 11, 0])
   })
 
+  test('refusesACiftiFile', async () => {
+    const nii = niftiBytes({
+      dims: [10, 1, 1],
+      datatype: 'float32',
+      voxel: (i) => i,
+    })
+    new DataView(nii.buffer).setInt16(68, 3006, true) // intent_code: dense scalars
+    await expect(
+      loadLayersFromOptions(
+        [{ url: new File([nii], 'lh.dscalar.nii') }],
+        new Float32Array(12 * 3),
+      ),
+    ).rejects.toThrow('CIFTI-2')
+  })
+
   test('doesNotSampleAPerVertexFileOfTheWrongLength', async () => {
     const nii = niftiBytes({
       dims: [10, 1, 1],

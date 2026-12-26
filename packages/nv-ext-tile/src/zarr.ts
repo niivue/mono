@@ -43,6 +43,12 @@ export {
   type ZarrFetch,
 } from './zarr/omeZarrLoader'
 export {
+  type OmeZarrPlate,
+  type OmeZarrPlateField,
+  type OmeZarrPlateWell,
+  openOmeZarrPlate,
+} from './zarr/omeZarrPlate'
+export {
   clearPersistentByteCaches,
   openCacheStorageBacking,
   openPersistentByteCache,

@@ -34,6 +34,8 @@ export async function read(
 
   let line = readStr()
   const hdr = nifti1Header([1, 1, 1, 1, 1, 1, 1, 1])
+  hdr.xyzt_units = 10 // mm, seconds, unless DistanceUnits says otherwise
+  let isCm = false
   hdr.littleEndian = true
   let isGz = false
   let isDetached = false
@@ -43,16 +45,20 @@ export async function read(
   let offsetRank = -1
 
   while (line !== '') {
-    let items = line.split(' ')
-    if (items.length > 2) items = items.slice(2)
     // Exact key: `CompressedData` is a prefix of `CompressedDataSize`.
     const eq = line.indexOf('=')
     const key = line.slice(0, eq).trim()
+    const value = line.slice(eq + 1).trim()
+    const items = value.split(/\s+/)
     // MetaIO reads a boolean as true when it starts with T, t or 1.
-    const isTrue = /^[Tt1]/.test(line.slice(eq + 1).trim())
+    const isTrue = /^[Tt1]/.test(value)
     if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
       hdr.littleEndian = !isTrue
     if (key === 'CompressedData') isGz = isTrue
+    if (key === 'DistanceUnits') {
+      if (value === 'um') hdr.xyzt_units = 11 // microns, seconds
+      isCm = value === 'cm'
+    }
     const matRank = MATRIX_KEYS.indexOf(key)
     if (matRank >= 0 && matRank >= matrixRank) {
       matrixRank = matRank
@@ -126,6 +132,11 @@ export async function read(
     line = readStr()
   }
 
+  // NIfTI has no code for cm.
+  if (isCm) {
+    vec3.scale(offset, offset, 10)
+    for (let d = 1; d <= 3; d++) hdr.pixDims[d] *= 10
+  }
   const mmMat = mat3.fromValues(
     hdr.pixDims[1],
     0,

@@ -594,9 +594,12 @@ const MiB = 1024 * 1024
 const DEFAULT_THUMBNAIL_PX = 1024
 // The thumbnail owner wants at most this many tiles, nearest the level centre.
 const THUMBNAIL_TILES = 64
+// A level this near the size asked for will do: about 1/sqrt(2), so the nearer
+// of two levels a factor 2 apart.
+const THUMBNAIL_FIT = 0.7
 // Coarse coverage: at most this many tiles of one coarser level.
 const COVER_TILES = 16
-// Thumbnails kept: the minimap's and the wand's, which ask for different levels.
+// Thumbnails kept: the minimap's and the wand's, which ask for different sizes.
 const MAX_THUMBNAILS = 2
 let tileSerial = 0
 const DEFAULT_TARGET_SCREEN_PIXELS_PER_TILE_PIXEL = 0.75
@@ -666,15 +669,48 @@ const thumbnailMemo = new WeakMap<
   { level: NVSlideLevelManifest; tile: NVSlideTileManifest }[]
 >()
 
-// The level's present tiles nearest its centre, at most THUMBNAIL_TILES.
-function thumbnailTiles(level: NVSlideLevelManifest) {
+// The grid slots of the tiles `level` draws (`placed`: those its pieces use),
+// ending once there are more than `limit`.
+function drawnSlots(
+  level: NVSlideLevelManifest,
+  placed: boolean,
+  limit = Number.POSITIVE_INFINITY,
+): Set<number> {
+  const slots = new Set<number>()
+  const pieces = placed && level.placement?.pieces
+  const count = (pieces || level.tiles).length
+  for (let i = 0; i < count && slots.size <= limit; i++) {
+    const slot = pieces ? (pieces[i] as NVSlidePlacedPiece).tile : i
+    if (level.tiles[slot]) slots.add(slot)
+  }
+  return slots
+}
+
+const drawnCountMemo = new WeakMap<NVSlideLevelManifest, number>()
+
+// How many tiles `level` draws, THUMBNAIL_TILES + 1 standing for more. Its
+// placement is taken as valid: checking it would index every level of a deep
+// pyramid.
+function drawnCount(level: NVSlideLevelManifest): number {
+  let count = drawnCountMemo.get(level)
+  if (count === undefined) {
+    count = drawnSlots(level, !!level.placement, THUMBNAIL_TILES).size
+    drawnCountMemo.set(level, count)
+  }
+  return count
+}
+
+// The tiles `level` draws nearest its centre, at most THUMBNAIL_TILES.
+function thumbnailTiles(level: NVSlideLevelManifest, placed: boolean) {
   let list = thumbnailMemo.get(level)
   if (!list) {
     const cx = (level.columns - 1) / 2
     const cy = (level.rows - 1) / 2
     const d = (t: NVSlideTileManifest) => (t.x - cx) ** 2 + (t.y - cy) ** 2
-    list = level.tiles
-      .filter((t): t is NVSlideTileManifest => !!t)
+    list = Array.from(
+      drawnSlots(level, placed),
+      (i) => level.tiles[i] as NVSlideTileManifest,
+    )
       .sort((a, b) => d(a) - d(b))
       .slice(0, THUMBNAIL_TILES)
       .map((tile) => ({ level, tile }))
@@ -2114,21 +2150,29 @@ export class NVSlide extends EventTarget {
   }
 
   /**
-   * Level `level` (default the coarsest) composited on the CPU from its
-   * resident tiles, rows as stored, scaled to fit `maxPx` a side, for a minimap
+   * Level `level` composited on the CPU from its resident tiles, rows as
+   * stored, scaled to fit `maxPx` (default 1024) a side, for a minimap
    * or a colour reference. Missing tiles are requested (thumbnail rank, at most
    * the 64 nearest the level centre) and left transparent, as are missing (NaN)
    * pixels. Colours as drawn, through {@link displayColorLut}. The same bitmap
    * is returned until a tile arrives or leaves, or the channels or colour table
    * change; the slide closes it then and on dispose, so draw it at once. Null
    * without OffscreenCanvas or before any tile is resident.
+   * Without a `level`: the coarsest that reaches about 70% of `maxPx`, of those
+   * needing at most 64 tiles and a quarter of the cache, else the finest of
+   * them. With none, as many of the coarsest's middle tiles as that allows.
+   * Without `maxPx` either: the coarsest.
    */
   thumbnailBitmap(
-    level = this.manifest.levels.at(-1),
-    maxPx = DEFAULT_THUMBNAIL_PX,
+    level?: NVSlideLevelManifest,
+    maxPx?: number,
   ): ImageBitmap | null {
+    const isPicked = !level && !!maxPx
+    level ??= maxPx ? this._thumbnailLevel(maxPx) : this.manifest.levels.at(-1)
+    maxPx ??= DEFAULT_THUMBNAIL_PX
     if (!level || typeof OffscreenCanvas === 'undefined') return null
-    const key = `${this.tileKey(level, { x: 0, y: 0 })}/${maxPx}`
+    // Apart: a picked call may want fewer of the level's tiles.
+    const key = `${this.tileKey(level, { x: 0, y: 0 })}/${maxPx}${isPicked ? '/auto' : ''}`
     let owner = this._thumbOwners.get(key)
     if (!owner) {
       owner = this.createRequestOwner('thumbnail')
@@ -2139,14 +2183,23 @@ export class NVSlide extends EventTarget {
         this._thumbOwners.delete(old)
       }
     }
-    owner.want(thumbnailTiles(level), {
+    const placed = !!this.placementIndex(level)
+    const tiles = thumbnailTiles(level, placed)
+    const wanted = isPicked
+      ? tiles.slice(0, this._thumbnailBudget(level))
+      : tiles
+    owner.want(wanted, {
       x: this.manifest.width / 2,
       y: this.manifest.height / 2,
     })
-    // get, not peek: a thumbnail drawn each frame keeps its tiles from eviction.
-    const entries = level.tiles.map((tile) =>
-      tile ? this._cache.get(this.tileKey(level, tile)) : undefined,
-    )
+    // get keeps the wanted tiles from eviction, drawn each frame. The others
+    // only peek: refreshed too, they would push out the view's.
+    const kept = new Set(wanted.map(({ tile }) => tile))
+    const entries = level.tiles.map((tile) => {
+      if (!tile) return undefined
+      const k = this.tileKey(level, tile)
+      return kept.has(tile) ? this._cache.get(k) : this._cache.peek(k)
+    })
     const ids = entries.map((e) => e?.id ?? 0)
     const memo = this._thumbs.get(key)
     const lut = this.displayColorLut
@@ -2159,9 +2212,7 @@ export class NVSlide extends EventTarget {
     if (!entries.some(Boolean)) return null
     const bitmap = composeThumbnail(
       // An invalid placement draws as the grid, as everywhere else.
-      level.placement && !this.placementIndex(level)
-        ? { ...level, placement: undefined }
-        : level,
+      level.placement && !placed ? { ...level, placement: undefined } : level,
       entries,
       maxPx,
       levelTileWidth(this.manifest, level),
@@ -2183,6 +2234,31 @@ export class NVSlide extends EventTarget {
       this._thumbs.delete(old)
     }
     return bitmap
+  }
+
+  // Tiles of `level` a picked thumbnail may want: a third of the view's
+  // capacity, the quarter of the cache tileCapacity leaves the other owners.
+  // More would evict the view's tiles, and each reload the thumbnail's.
+  private _thumbnailBudget(level: NVSlideLevelManifest): number {
+    const share = Math.floor(this._capacity(level).tiles / 3)
+    return Math.min(THUMBNAIL_TILES, share)
+  }
+
+  // Coarsest to finest, of the levels whose tiles all fit the budget: the first
+  // that fits `maxPx`, else the finest. With none, the coarsest.
+  private _thumbnailLevel(maxPx: number): NVSlideLevelManifest | undefined {
+    const levels = this.manifest.levels.toReversed()
+    let best = levels[0]
+    for (const level of levels) {
+      const count = drawnCount(level)
+      // On, not out: a finer level of larger tiles can need fewer.
+      if (!count || count > this._thumbnailBudget(level)) continue
+      best = level
+      const { width, height } =
+        (this.placementIndex(level) && level.placement) || level
+      if (Math.max(width, height) >= maxPx * THUMBNAIL_FIT) break
+    }
+    return best
   }
 
   /**

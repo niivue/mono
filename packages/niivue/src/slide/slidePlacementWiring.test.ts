@@ -18,7 +18,11 @@ const PIECES: NVSlidePlacedPiece[] = [
   { tile: 2, sx: 0, sy: 0, sw: 16, sh: 16, dx: 28, dy: 0 },
 ]
 
-function placedSlide(pieces = PIECES): NVSlide {
+function placedSlide(
+  pieces = PIECES,
+  levels?: NVSlideLevelManifest[],
+  maxCacheBytes?: number,
+): NVSlide {
   const level: NVSlideLevelManifest = {
     ...{ index: 0, width: 48, height: 16, downsample: 1, columns: 3, rows: 1 },
     ...{ tileWidth: 16, tileHeight: 16 },
@@ -27,7 +31,7 @@ function placedSlide(pieces = PIECES): NVSlide {
   }
   const manifest: NVSlideManifest = {
     ...{ id: 'placed', name: 'placed', width: 44, height: 16 },
-    ...{ dtype: 'uint8', channels: 'gray', levels: [level] },
+    ...{ dtype: 'uint8', channels: 'gray', levels: levels ?? [level] },
     channelInfo: [{ name: 'c0', active: true }],
   }
   const source: SlideTileSource = {
@@ -40,7 +44,7 @@ function placedSlide(pieces = PIECES): NVSlide {
       return { samples, width: 16, height: 16, bitsStored: 8, planes: 1 }
     },
   }
-  return NVSlide.fromSource(source)
+  return NVSlide.fromSource(source, { maxCacheBytes })
 }
 
 const screen = { widthCss: 44, heightCss: 16, devicePixelRatio: 1 }
@@ -59,6 +63,84 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
       [2, 28, 16, 0],
     ])
     slide.dispose()
+  })
+
+  test('a sized thumbnail picks its level by placed extent and drawn tiles', () => {
+    // As MIRAX: a sparse glass-wide grid, whose size or stored tiles would
+    // mislead. Every level stores one tile more than it draws.
+    const level = (index: number, drawn: number): NVSlideLevelManifest => ({
+      ...{ index, width: 3200, height: 16, columns: 200, rows: 1 },
+      ...{ tileWidth: 16, tileHeight: 16, downsample: 70 / drawn },
+      tiles: Array.from({ length: 200 }, (_, x) =>
+        x <= drawn ? { x, y: 0, width: 16, height: 16 } : null,
+      ),
+      placement: {
+        ...{ width: 16 * drawn, height: 16 },
+        pieces: Array.from({ length: drawn }, (_, tile) => ({
+          ...{ tile, sx: 0, sy: 0, sw: 16, sh: 16, dx: 16 * tile, dy: 0 },
+        })),
+      },
+    })
+    const levels = [level(0, 70), level(1, 8), level(2, 1)]
+    const slide = placedSlide(PIECES, levels)
+    // Room for 23 tiles, 17 of them the view's: 8 more would evict those.
+    const small = placedSlide(PIECES, levels, 12000)
+    const want = spyOn(slide, 'tileKey')
+    const saved = globalThis.OffscreenCanvas
+    globalThis.OffscreenCanvas = class {} as unknown as typeof OffscreenCanvas
+    const picked = (maxPx?: number) => {
+      want.mockClear()
+      const before = slide.stats.requested
+      slide.thumbnailBitmap(undefined, maxPx)
+      return [want.mock.calls[0]?.[0].index, slide.stats.requested - before]
+    }
+    try {
+      expect(picked()).toEqual([2, 1])
+      expect(picked(160)).toEqual([1, 8]) // 128 px, near enough
+      expect(picked(1000)).toEqual([1, 0]) // level 0 draws 70 tiles: too many
+      // Levels may differ in tile size: past a level of too many tiles, a finer
+      // one can be whole.
+      slide.manifest.levels.push(level(3, 70))
+      expect(picked(160)).toEqual([1, 0])
+      small.thumbnailBitmap(undefined, 160)
+      expect(small.stats.requested).toBe(1) // level 2's
+    } finally {
+      globalThis.OffscreenCanvas = saved
+      slide.dispose()
+      small.dispose()
+    }
+  })
+
+  test('a thumbnail past its budget leaves the view its place in the cache', async () => {
+    const columns = 100
+    const level: NVSlideLevelManifest = {
+      ...{ index: 0, width: 16 * columns, height: 16, columns, rows: 1 },
+      ...{ tileWidth: 16, tileHeight: 16, downsample: 1 },
+      tiles: Array.from({ length: columns }, (_, x) => ({
+        ...{ x, y: 0, width: 16, height: 16 },
+      })),
+    }
+    const slide = placedSlide(PIECES, [level], 12000)
+    const key = (x: number) => slide.tileKey(level, { x, y: 0 })
+    const saved = globalThis.OffscreenCanvas
+    globalThis.OffscreenCanvas = class {
+      getContext() {
+        return null
+      }
+    } as unknown as typeof OffscreenCanvas
+    try {
+      for (let x = 0; x < columns; x++) {
+        await slide.loadSampleAt(((x + 0.5) * 44) / columns, 8)
+        // A frame: the renderer draws the view's tile, then the minimap.
+        expect(slide.cachedTile(key(0))).not.toBeNull()
+        slide.thumbnailBitmap(undefined, 160)
+      }
+      expect(slide.cachedTile(key(1))).toBeNull() // the cache did overflow
+      expect(slide.cachedTile(key(50))).not.toBeNull() // the thumbnail's own
+    } finally {
+      globalThis.OffscreenCanvas = saved
+      slide.dispose()
+    }
   })
 
   test('readout follows the placement (PL2): x 13 is frame 1 col 13, x 14 frame 2 col 2', async () => {

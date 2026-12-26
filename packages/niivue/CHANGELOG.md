@@ -1,3 +1,13 @@
+## 1.0.0-rc.354 (2026-12-26)
+
+### Fixes
+
+- **niivue:** report malformed drawings and redact source URLs in document errors ([#1079](https://github.com/niivue/mono/pull/1079))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.353 (2026-12-26)
 
 ### Fixes

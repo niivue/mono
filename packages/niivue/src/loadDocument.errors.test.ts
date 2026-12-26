@@ -326,20 +326,45 @@ test('skipping volume 0 via resolveUrl does not report a drawing error; a mismat
     nvSkip.destroy()
   }
 
-  embeddedDoc.drawingBitmapLength = 999_999
-  const nvBadDraw = new NiiVue({ backend: 'webgl2' })
-  const drawEvents = collectDocumentLoaded(nvBadDraw)
-  try {
-    await nvBadDraw.loadDocument(
-      documentFile(JSON.stringify(embeddedDoc), 'bad-draw.json'),
-    )
-    expect(nvBadDraw.volumes).toHaveLength(1)
-    expect(nvBadDraw.drawingVolume).toBeNull()
-    expect(drawEvents).toHaveLength(1)
-    expect(drawEvents[0].errors.map((e) => e.kind)).toEqual(['drawing'])
-    expect(drawEvents[0].errors[0].message).toContain('drawing length')
-  } finally {
-    nvBadDraw.destroy()
+  const { drawingBitmapRLE: rle } = embeddedDoc as {
+    drawingBitmapRLE: { b64: string }
+  }
+  const wideRuns = Buffer.from(
+    Uint16Array.from(Buffer.from(rle.b64, 'base64')).buffer,
+  )
+  for (const [bad, message] of [
+    [{ drawingBitmapLength: 999_999 }, 'drawing length'],
+    [{ drawingBitmapLength: 0 }, 'drawing length'],
+    // Elements that count up to the volume, but are not bytes.
+    [
+      {
+        drawingBitmapRLE: {
+          $ta: 'Uint16Array',
+          b64: wideRuns.toString('base64'),
+        },
+      },
+      'does not fill',
+    ],
+    // Two voxels, for a whole volume.
+    [{ drawingBitmapRLE: { $ta: 'Uint8Array', b64: '/wE=' } }, 'does not fill'],
+  ] as const) {
+    const nvBadDraw = new NiiVue({ backend: 'webgl2' })
+    const drawEvents = collectDocumentLoaded(nvBadDraw)
+    try {
+      await nvBadDraw.loadDocument(
+        documentFile(
+          JSON.stringify({ ...embeddedDoc, ...bad }),
+          'bad-draw.json',
+        ),
+      )
+      expect(nvBadDraw.volumes).toHaveLength(1)
+      expect(nvBadDraw.drawingVolume).toBeNull()
+      expect(drawEvents).toHaveLength(1)
+      expect(drawEvents[0].errors.map((e) => e.kind)).toEqual(['drawing'])
+      expect(drawEvents[0].errors[0].message).toContain(message)
+    } finally {
+      nvBadDraw.destroy()
+    }
   }
 })
 
@@ -454,6 +479,7 @@ test('loadDocument handles non-string urls, strips signed source urls, and repor
       version: 11,
       volumes: [
         {
+          name: '/s.zarr#access_token=SECRET_NAME',
           source: {
             descriptor: {
               kind: 'zarr',
@@ -485,16 +511,28 @@ test('loadDocument handles non-string urls, strips signed source urls, and repor
       documentFile(JSON.stringify(signedSourceDoc), 'signed-sources.json'),
       { resolveSource: () => null },
     )
-    expect(events).toHaveLength(1)
-    expect(events[0].errors.map((e) => e.kind)).toEqual([
-      'volume',
-      'slidePlane',
-    ])
-    for (const err of events[0].errors) {
-      expect(err.message).not.toContain('SECRET_')
-      expect(err.url).not.toContain('SECRET_')
-    }
+    await nv.loadDocument(
+      documentFile(JSON.stringify(signedSourceDoc), 'signed-sources.json'),
+      {
+        resolveSource: ({ url }) => {
+          // The saved URL, and one the host signed itself.
+          throw new Error(
+            `cannot open ${url} (https://u:SECRET_PW@cdn.org/s?sig=SECRET_HOST)`,
+          )
+        },
+      },
+    )
+    expect(warnings.messages.join('\n')).toContain('cannot open https://')
     expect(warnings.messages.join('\n')).not.toContain('SECRET_')
+    expect(events).toHaveLength(2)
+    for (const { errors } of events) {
+      expect(errors.map((e) => e.kind)).toEqual(['volume', 'slidePlane'])
+      for (const err of errors) {
+        expect(err.message).not.toContain('SECRET_')
+        expect(err.url).not.toContain('SECRET_')
+        expect(err.name).not.toContain('SECRET_')
+      }
+    }
 
     events.length = 0
     const zeroSlideDrawDoc = {
@@ -535,6 +573,14 @@ test('loadDocument handles non-string urls, strips signed source urls, and repor
     expect(events).toHaveLength(1)
     expect(events[0].errors.map((e) => e.kind)).toEqual(['slidePlane'])
     expect(events[0].errors[0].message).toContain('not valid')
+
+    events.length = 0
+    zeroSlideDrawDoc.slidePlane.drawingWidth = 256 // one pixel of 256x256
+    await nv.loadDocument(
+      documentFile(JSON.stringify(zeroSlideDrawDoc), 'cut-slide-draw.json'),
+    )
+    expect(events[0].errors.map((e) => e.kind)).toEqual(['slidePlane'])
+    expect(events[0].errors[0].message).toContain('does not fill')
   } finally {
     nv.destroy()
   }

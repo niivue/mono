@@ -1,7 +1,7 @@
 import { log } from '@/logger'
 import type NiiVue from '@/NVControlBase'
 import type { NVDocumentVolume } from '@/NVDocument'
-import { bareName, bareUrl } from '@/NVLoader'
+import { bareName, bareUrl, safeErrorMessage } from '@/NVLoader'
 import type {
   NVImage,
   VolumeFrameSource,
@@ -196,7 +196,10 @@ async function open(
     return { src: src ?? null, hasError: false }
   } catch (error) {
     if (!signal.aborted) {
-      log.warn(`loadDocument: source of "${name}" unavailable`, error)
+      log.warn(
+        `loadDocument: source of "${name}" unavailable`,
+        safeErrorMessage(error, descriptor.url),
+      )
       return { src: null, hasError: true, error }
     }
     return { src: null, hasError: false }
@@ -273,7 +276,10 @@ export async function attachFrameSource(
       markVolumeDataChanged(vol)
     } catch (err) {
       if (!restore.signal.aborted)
-        log.warn(`loadDocument: "${name}" keeps its saved frame`, err)
+        log.warn(
+          `loadDocument: "${name}" keeps its saved frame`,
+          safeErrorMessage(err, s.descriptor.url),
+        )
     }
   }
   if (restore.signal.aborted) return
@@ -364,7 +370,10 @@ export async function restoreStreamedVolume(
     // One volume that cannot open must not cost the document the rest.
     src.dispose?.()
     if (!restore.signal.aborted) {
-      log.warn(`loadDocument: streamed volume "${name}" not restored`, err)
+      log.warn(
+        `loadDocument: streamed volume "${name}" not restored`,
+        safeErrorMessage(err, v.source.descriptor.url),
+      )
       onError?.(err)
     }
     return null

@@ -29,9 +29,31 @@ export function bareUrl(url: string): string {
  * may be signed and relative, and outlives a rewritten link. */
 export function bareName(item: { name?: string; url?: string }): string {
   const name = item.name ?? item.url ?? ''
-  return /^([a-z][a-z0-9+.-]*:)?\/\/|\?\S*=|;jsessionid=/i.test(name)
+  return /^([a-z][a-z0-9+.-]*:)?\/\/|[?#]\S*=|;jsessionid=/i.test(name)
     ? bareUrl(name)
     : name
+}
+
+/** `error`'s message with every URL in it bare: `urls`, those it may quote
+ * (one can hold spaces), then any other, such as one a host signed itself. */
+export function safeErrorMessage(error: unknown, ...urls: unknown[]): string {
+  let message: string
+  try {
+    message = String(error instanceof Error ? error.message : error)
+  } catch {
+    return 'Unknown error'
+  }
+  // Longest first: one URL may be the start of the other.
+  const known = urls
+    .filter((u) => typeof u === 'string')
+    .sort((a, b) => b.length - a.length)
+  for (const u of known) {
+    const clean = bareUrl(u)
+    if (clean !== u) message = message.replaceAll(u, clean)
+  }
+  return message
+    .replace(/[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"<>]+/gi, bareUrl)
+    .replace(/[^\s"<>]+/g, (word) => bareName({ name: word }))
 }
 
 /**

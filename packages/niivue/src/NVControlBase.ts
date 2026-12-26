@@ -73,7 +73,7 @@ import {
 } from '@/drawing/drawingManager'
 import { drawingSliceToSVG } from '@/drawing/drawingSvg'
 import { bucketFill, clampToDimension, drawShapeFill } from '@/drawing/penTool'
-import { decodeRLE, encodeRLE } from '@/drawing/rle'
+import { decodeRLE, encodeRLE, rleLength } from '@/drawing/rle'
 import {
   applyDrawUndo,
   type DrawUndoDirty,
@@ -601,15 +601,6 @@ function compareDocumentLoadErrors(
   return (a.index ?? 0) - (b.index ?? 0)
 }
 
-function safeErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  try {
-    return String(error)
-  } catch {
-    return 'Unknown error'
-  }
-}
-
 /** A document entry, as its load error names it. */
 type DocumentEntryMeta = {
   index?: number
@@ -623,13 +614,7 @@ function documentLoadError(
   error: unknown,
   meta: DocumentEntryMeta = {},
 ): DocumentLoadError {
-  let message = safeErrorMessage(error)
-  if (typeof meta.resolvedUrl === 'string') {
-    const clean = NVLoader.bareUrl(meta.resolvedUrl)
-    if (clean !== meta.resolvedUrl) {
-      message = message.replaceAll(meta.resolvedUrl, clean)
-    }
-  }
+  const message = NVLoader.safeErrorMessage(error, meta.url, meta.resolvedUrl)
   const rawUrl = typeof meta.url === 'string' ? meta.url : undefined
   const url = rawUrl === undefined ? undefined : NVLoader.bareUrl(rawUrl)
   const name =
@@ -9716,7 +9701,7 @@ export default class NiiVue extends EventTarget {
         if (!signal.aborted)
           log.warn(
             `loadDocument: slide plane z ${plane.z}, t ${plane.t} not restored`,
-            err,
+            NVLoader.safeErrorMessage(err, sp.manifestUrl, sp.source?.url),
           )
       })
     // A caller's setSlidePlane/clearSlidePlane since the load began wins.
@@ -9781,20 +9766,17 @@ export default class NiiVue extends EventTarget {
         const message = `slide drawing size ${sp.drawingWidth}x${sp.drawingHeight} is not valid; drawing not loaded`
         log.warn(`loadDocument: ${message}`)
         onError?.(new Error(message))
+      } else if (
+        rleLength(sp.drawingRLE) !==
+        sp.drawingWidth * sp.drawingHeight
+      ) {
+        const message = `slide drawing data does not fill ${sp.drawingWidth}x${sp.drawingHeight}; drawing not loaded`
+        log.warn(`loadDocument: ${message}`)
+        onError?.(new Error(message))
       } else {
         const drawing = new SlideDrawing(sp.drawingWidth, sp.drawingHeight)
-        const decoded = decodeRLE(
-          sp.drawingRLE,
-          sp.drawingWidth * sp.drawingHeight,
-        )
-        if (decoded.length === drawing.img.length) {
-          drawing.img.set(decoded)
-          this._attachSlideDrawing(drawing)
-        } else {
-          const message = `slide drawing length ${decoded.length} != ${drawing.img.length}`
-          log.warn(`loadDocument: ${message}`)
-          onError?.(new Error(message))
-        }
+        drawing.img.set(decodeRLE(sp.drawingRLE, drawing.img.length))
+        this._attachSlideDrawing(drawing)
       }
     }
     // Restore vector annotations (setSlidePlane created a fresh, empty layer).
@@ -10392,11 +10374,15 @@ export default class NiiVue extends EventTarget {
       log.warn(`loadDocument: ${message}`)
       if (!backgroundSkipped)
         errors.push(documentLoadError('drawing', new Error(message)))
-    } else if (doc.drawingBitmapRLE && doc.drawingBitmapLength && back) {
+    } else if (doc.drawingBitmapRLE && back) {
       const dv = createDrawingVolume(back)
       // Check the claimed length before decodeRLE allocates it.
       if (doc.drawingBitmapLength !== dv.nVox3D) {
         const message = `drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`
+        log.warn(`loadDocument: ${message}`)
+        errors.push(documentLoadError('drawing', new Error(message)))
+      } else if (rleLength(doc.drawingBitmapRLE) !== dv.nVox3D) {
+        const message = `drawing data does not fill its volume's ${dv.nVox3D} voxels`
         log.warn(`loadDocument: ${message}`)
         errors.push(documentLoadError('drawing', new Error(message)))
       } else {
@@ -10413,6 +10399,7 @@ export default class NiiVue extends EventTarget {
       const slideMeta = {
         name: sp.manifest?.name,
         url: sp.manifestUrl ?? sp.source?.url,
+        resolvedUrl: sp.source?.url,
       }
       try {
         await this._restoreSlidePlaneFromDoc(
@@ -10424,10 +10411,11 @@ export default class NiiVue extends EventTarget {
         if (load.signal.aborted) return
       } catch (err) {
         if (load.signal.aborted) return
+        const failure = documentLoadError('slidePlane', err, slideMeta)
         log.warn(
-          `loadDocument: failed to restore slide plane: ${safeErrorMessage(err)}`,
+          `loadDocument: failed to restore slide plane: ${failure.message}`,
         )
-        errors.push(documentLoadError('slidePlane', err, slideMeta))
+        errors.push(failure)
       }
     }
     if (load.signal.aborted) return

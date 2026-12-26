@@ -1,3 +1,20 @@
+## 1.0.0-rc.402 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides stored as lossless JPEG ([#1071](https://github.com/niivue/mono/pull/1071))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.352
+- Updated nv-ext-drawing to 1.0.0-rc.354
+- Updated nv-ext-tile to 1.0.0-rc.268
+- Updated uikit to 1.0.0-rc.265
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.401 (2026-12-26)
 
 ### Updated Dependencies

@@ -56,6 +56,12 @@ const SAMPLES = [
     credit: JUMP,
   },
   {
+    label: 'Opera Phenix, Harmony 7, 16 fields of one well (4 MB a field)',
+    url: 'https://data.niivue.com/microscopy/harmony7/Images/Index.xml',
+    credit:
+      'Sophia Mädler, Niklas Schmacke, scPortrait (CC BY 4.0), doi.org/10.5281/zenodo.14193689',
+  },
+  {
     label: 'ImageXpress, 6 wells (42 MB a field)',
     url: `${IMAGEXPRESS}.HTD`,
     credit: 'OASIS, Cell Painting Gallery (CC0), slice 20 of 41',

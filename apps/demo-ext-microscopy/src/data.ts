@@ -10,7 +10,7 @@ export interface Dataset {
   url: string
   /** One plane, so also on slide2D.html. */
   is2D?: true
-  /** Channels to start hidden: transmitted light, or a blank camera image. */
+  /** Channels to start hidden: transmitted light, a blank image, or mostly noise. */
   hidden?: number[]
   credit: NVSlideAttribution
 }
@@ -58,6 +58,18 @@ export const DATASETS: Dataset[] = [
     url: `${BASE}chloroplasts-3d.oir`,
     hidden: [3],
     credit: { title: 'Chloroplasts', ...DELAWARE },
+  },
+  {
+    id: 'lambda',
+    label: 'OIR: lambda scan, 5 wavelengths, 3 time points (36 MB)',
+    url: `${BASE}cells-lambda.oir`,
+    hidden: [3, 4],
+    credit: {
+      title: 'DAPI and mCherry, lambda scan',
+      license: 'https://creativecommons.org/licenses/by/4.0/',
+      credit: 'Nicolas Chiaruttini',
+      url: 'https://doi.org/10.5281/zenodo.12773657',
+    },
   },
   {
     id: 'fluocells',

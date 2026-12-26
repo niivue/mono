@@ -132,7 +132,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
     clipPlanes: Float32Array | number[],
     isClipPlaneCutaway: boolean,
   ): void
-  overlayChunks: TTex[] | null
+  readonly overlayChunksPlan: ChunkPlan | null
   getOverlayChunkedVolume(): NVImage | null
   requestOverlayChunksInFrustum(
     mvpMatrix: Float32Array,
@@ -235,6 +235,7 @@ export abstract class NVViewBase<
   legendLayout: NVLegend.LegendLayout | null
   graphLayout: NVGraph.GraphLayout | null
   isBusy: boolean
+  private _overlayWrites: Promise<void> = Promise.resolve()
   protected _renderScheduled = false
   private _retryTimer: ReturnType<typeof setTimeout> | null = null
   protected _cinematicWarned = new Set<string>()
@@ -678,11 +679,20 @@ export abstract class NVViewBase<
       keepUntilCovered,
     )
     // A resliced overlay has one texture per brick of the plan just replaced.
-    const vols = this.model.getVolumes()
-    if (vol === vols[0] && this.volumeRenderer.overlayChunks) {
+    await this._queueOverlayWrite(async () => {
+      const vols = this.model.getVolumes()
+      const resliced = this.volumeRenderer.overlayChunksPlan
+      if (vol !== vols[0] || !resliced || resliced === vol.chunkPlan) return
       await this._updateOverlayStack(dev, vols)
       this._afterVolumeBindings(dev)
-    }
+    })
+  }
+
+  /** One overlay write at a time: a plan swap can land inside a volume update. */
+  private _queueOverlayWrite(write: () => Promise<void> | void): Promise<void> {
+    const done = this._overlayWrites.then(write)
+    this._overlayWrites = done.catch(() => undefined)
+    return done
   }
 
   protected async _updateOverlayStack(
@@ -788,9 +798,12 @@ export abstract class NVViewBase<
       }
       this.volumeRenderer.pruneVolumeCache(new Set(vols.map(volumeCacheKey)))
       if (vols.length > 1 && !this.options.instances) {
-        if (scope.overlays) await this._updateOverlayStack(dev, vols)
+        if (scope.overlays)
+          await this._queueOverlayWrite(() =>
+            this._updateOverlayStack(dev, vols),
+          )
       } else {
-        this._clearOverlay(dev)
+        await this._queueOverlayWrite(() => this._clearOverlay(dev))
       }
       this._afterVolumeBindings(dev)
       this._rebuildMeshResources(opts.meshes ?? 'all')

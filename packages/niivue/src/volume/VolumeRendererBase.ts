@@ -152,6 +152,8 @@ export abstract class VolumeRendererBase<
   /** Those a colour-weighted stack holds; null: one texture serves every view. */
   protected _builtStackBlends: StackBlends | null = null
   overlayChunks: TTex[] | null = null
+  /** The plan `overlayChunks` was resliced for; no other may draw it. */
+  overlayChunksPlan: ChunkPlan | null = null
   paqdTexture: TTex | null = null
   paqdChunks: TTex[] | null = null
   paqdLutTexture: TTex | null = null
@@ -1273,7 +1275,7 @@ export abstract class VolumeRendererBase<
     )
 
     if (supported.length === 1) {
-      const chunks = await this._orientOverlayChunked(
+      this.overlayChunks = await this._orientOverlayChunked(
         ctx,
         supported[0],
         baseVol,
@@ -1282,9 +1284,7 @@ export abstract class VolumeRendererBase<
         supported[0].opacity ?? 1,
         mods[0],
       )
-      // A plan swap and a volume update can overlap across the await.
-      this._destroyOverlayChunks(ctx)
-      this.overlayChunks = chunks
+      this.overlayChunksPlan = plan
       this._invalidateBindGroupCache()
       return
     }
@@ -1338,8 +1338,8 @@ export abstract class VolumeRendererBase<
         if (texture) this._deleteTexture(ctx, texture)
       }
     }
-    this._destroyOverlayChunks(ctx)
     this.overlayChunks = finals
+    this.overlayChunksPlan = plan
     this._invalidateBindGroupCache()
   }
 
@@ -1347,6 +1347,7 @@ export abstract class VolumeRendererBase<
     if (!this.overlayChunks) return
     for (const tex of this.overlayChunks) this._deleteTexture(ctx, tex)
     this.overlayChunks = null
+    this.overlayChunksPlan = null
   }
 
   clearPaqd(ctx?: TCtx): void {
@@ -1474,9 +1475,7 @@ export abstract class VolumeRendererBase<
         ? this.drawingChunks
         : null
     const overlayChunks =
-      !overlayMode &&
-      this.overlayChunks &&
-      this.overlayChunks.length === chunkCount
+      !overlayMode && this.overlayChunksPlan === entry.plan
         ? this.overlayChunks
         : null
     const paqdChunks =

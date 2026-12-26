@@ -251,6 +251,7 @@ export abstract class ChunkStreamRenderer<
   // Renderer state the shared code reads; each backend declares and sets it.
   abstract placeholderOverlay: TTex | null
   abstract overlayChunks: TTex[] | null
+  abstract overlayChunksPlan: ChunkPlan | null
   abstract paqdChunks: TTex[] | null
   abstract coarseFloorGradientTexture: TTex | null
   abstract get coarseFloorTexture(): TTex | null
@@ -469,7 +470,7 @@ export abstract class ChunkStreamRenderer<
       // in); otherwise the whole-reslice overlayChunks apply.
       overlayChunks:
         this._combinedOverlaySliceChunks(chunkCount) ??
-        (this.overlayChunks && this.overlayChunks.length === chunkCount
+        (this.overlayChunksPlan === this._activeChunked.plan
           ? this.overlayChunks
           : null),
       stackFuse: this._stackFuse,

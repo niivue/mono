@@ -145,8 +145,8 @@ part of the root entry.
   the slide's `planes` and async `setPlaneIndex`, hidden for a fixed source).
   The panels are DOM form controls, not canvas widgets: canvas widgets take
   focus only by pointer, and these must work from the keyboard.
-- `UIKitSlideMinimapOverlay`: an NVSlide minimap, the coarsest level as a
-  corner thumbnail with the viewport boxed; press or drag to recenter.
+- `UIKitSlideMinimapOverlay`: an NVSlide minimap, the level nearest its size as
+  a corner thumbnail with the viewport boxed; press or drag to recenter.
 - `UIKitDrawingSlices`: per-slice painted counts from `drawingChanged`
   (rescanning only the event's `box`), as slider `marks`:
 

@@ -185,7 +185,8 @@ export async function read(
         break
       }
       case 'space units':
-        if (value.includes('microns')) isMicron = true
+        if (/micron|micromet(er|re)|"[uµμ]m"/.test(value)) isMicron = true
+        else if (value.includes('"mm"')) hdr.xyzt_units = 10 // mm, seconds
         break
       case 'space':
         if (
@@ -223,6 +224,7 @@ export async function read(
       offset[0] *= 0.001
       offset[1] *= 0.001
       offset[2] *= 0.001
+      hdr.xyzt_units = 10 // mm, seconds
     }
     if (rot33[0] < 0) offset[0] = -offset[0]
     if (rot33[4] < 0) offset[1] = -offset[1]

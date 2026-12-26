@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { storedZip } from '@/codecs/zipBuilder'
 import { NiiDataType } from '@/NVConstants'
 import { channelColormapFor, channelColormapsFor } from './channelColormaps'
+import { read } from './readers/tiff'
 import { parseTiff, TIFF_TAG } from './tiff'
 import {
   baseEntries,
@@ -190,9 +191,9 @@ describe('readTiffVolume', () => {
   })
 
   test('falls back to isotropic spacing when the file states none', async () => {
-    const source = describeTiff(parseTiff(stackTiff(3)))
-    const volume = await readTiffVolume(source)
-    expect(volume.spacingUm).toEqual([1, 1, 1])
+    const { hdr } = await read(stackTiff(3))
+    expect(hdr.pixDims.slice(1, 4)).toEqual([1, 1, 1])
+    expect(hdr.xyzt_units).toBe(0) // these are pixels, not um
   })
 
   test('builds a centred affine with row 0 at the top, not mirrored', async () => {

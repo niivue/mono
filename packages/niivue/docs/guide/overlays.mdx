@@ -15,6 +15,17 @@ threshold:
 
 <Demo name="overlays" />
 
+## Mixed units
+
+A volume's file or format can state its positions in mm, µm or metres. One added
+to a scene in another unit is converted to it, so 1,000 µm lies on 1 mm whichever
+loads first. The scene's unit is the first volume's that states one, normally the
+background's, and stays when that volume is removed. The converted volume's
+affine, voxel size and header, also when saved, are in the scene's unit.
+
+A volume whose header states no unit keeps its numbers and takes the scene's
+unit as its label. A mesh, whose format has no unit, also keeps its numbers.
+
 ## Positive and negative thresholds
 
 For an overlay, `calMin` is the threshold: voxels below it are transparent.

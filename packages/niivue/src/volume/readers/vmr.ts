@@ -37,6 +37,7 @@ function readVMR(buffer: ArrayBuffer): { hdr: NIFTI1; img: ArrayBuffer } {
   const hdr = nifti1Header([3, 1, 1, 1, 0, 0, 0, 0])
   const reader = new DataView(buffer)
   const version = reader.getUint16(0, true)
+  hdr.xyzt_units = 10 // mm, seconds
   if (version !== 4) {
     log.warn('Not a valid version 4 VMR image')
   }

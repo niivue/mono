@@ -109,6 +109,8 @@ export interface OmeZarrInfo {
    * Null when the store states none.
    */
   affine: number[][] | null
+  /** Whether the axes `affine` maps to state a known length unit. */
+  isAffineCalibrated: boolean
 }
 
 /** Credit for a store; the shape of `NVSlideAttribution`. */
@@ -385,13 +387,12 @@ export function parseOmeZarrAttrs(attrs: unknown): OmeZarrInfo {
     isLabel: asObject(ome?.['image-label']) !== null,
     labelColors: parseLabelColors(asObject(ome?.['image-label'])),
     attribution: parseAttribution(rootAttrs?.attribution),
-    affine: intrinsic
-      ? parseWorldAffine(
-          multiscale.coordinateTransformations,
-          intrinsic,
-          systems,
-        )
-      : null,
+    ...((intrinsic &&
+      parseWorldAffine(
+        multiscale.coordinateTransformations,
+        intrinsic,
+        systems,
+      )) ?? { affine: null, isAffineCalibrated: false }),
   }
 }
 
@@ -409,6 +410,11 @@ function parseCoordinateSystem(entry: unknown): CoordinateSystem | null {
   return axes.every((axis): axis is OmeZarrAxis => axis !== null)
     ? { name: obj.name, axes }
     : null
+}
+
+/** Whether `axis` states a length unit that {@link omeAxisMicrons} knows. */
+export function hasLengthUnit(axis: OmeZarrAxis): boolean {
+  return !!axis.unit && omeLengthToMicrons(1, axis.unit) > 0
 }
 
 /** Micrometres per unit of `axis` (1 when unstated or unknown). */
@@ -446,7 +452,7 @@ function parseWorldAffine(
   list: unknown,
   intrinsic: CoordinateSystem,
   systems: CoordinateSystem[],
-): number[][] | null {
+): Pick<OmeZarrInfo, 'affine' | 'isAffineCalibrated'> | null {
   const { spatial } = omeZarrAxisIndices(intrinsic.axes)
   if (spatial.length !== 3) return null
   const order = omeZarrSpatialOrder(intrinsic.axes, spatial)
@@ -493,12 +499,16 @@ function parseWorldAffine(
       const term = RAS_TERMS[output.axes[r].orientation ?? '']
       return term ? [term] : []
     })
-    if (new Set(terms.map(([w]) => w)).size < 3) return world
-    const ras: number[][] = []
-    terms.forEach(([w, sign], i) => {
-      ras[w] = world[i].map((v) => v * sign)
-    })
-    return ras
+    const affine: number[][] = []
+    if (new Set(terms.map(([w]) => w)).size < 3) affine.push(...world)
+    else
+      terms.forEach(([w, sign], i) => {
+        affine[w] = world[i].map((v) => v * sign)
+      })
+    return {
+      affine,
+      isAffineCalibrated: worldRows.some((r) => hasLengthUnit(output.axes[r])),
+    }
   }
   return null
 }

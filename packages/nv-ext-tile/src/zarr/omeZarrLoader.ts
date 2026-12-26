@@ -40,6 +40,7 @@ import { registerJpegxl } from './jpegxlCodec'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
+  hasLengthUnit,
   type OmeZarrAxis,
   type OmeZarrAxisIndices,
   type OmeZarrInfo,
@@ -732,19 +733,28 @@ export function omeZarrVoxelToWorld(
 
 /**
  * Scene units handed to core for a store: millimetres when every spatial axis
- * is in millimetres or larger (CT specimens), else micrometres (microscopy).
- * `perUm` converts this module's micrometres to them.
+ * is in millimetres or larger (CT specimens), else micrometres (microscopy),
+ * left unstated when no spatial axis, or none an affine maps to, has a known
+ * length unit. `perUm` converts this module's micrometres to them. A
+ * `storedOrder` load ignores the affine.
  */
-export function omeZarrSceneUnits(source: OmeZarrSource): {
+export function omeZarrSceneUnits(
+  source: OmeZarrSource,
+  storedOrder = false,
+): {
   xyztUnits: number
   perUm: number
 } {
-  const mm = source.indices.spatial.every(
-    (a) => omeAxisMicrons(source.axes[a]) >= 1000,
-  )
-  return mm
-    ? { xyztUnits: 10, perUm: 1e-3 } // mm + sec
-    : { xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), perUm: 1 }
+  const axes = source.indices.spatial.map((a) => source.axes[a])
+  const { affine, isAffineCalibrated } = source.info
+  const isStated =
+    affine && !storedOrder ? isAffineCalibrated : axes.some(hasLengthUnit)
+  if (isStated && axes.every((axis) => omeAxisMicrons(axis) >= 1000))
+    return { xyztUnits: 10, perUm: 1e-3 } // mm + sec
+  return {
+    xyztUnits: withSpatialUnits(10, isStated ? NIFTI_UNITS_MICRON : 0),
+    perUm: 1,
+  }
 }
 
 /**

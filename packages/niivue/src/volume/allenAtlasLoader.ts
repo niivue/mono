@@ -28,6 +28,7 @@ import { channelColormapsFor } from './channelColormaps'
 import { channelVolumeFile } from './channelVolumeFile'
 import { type DecodedImage, decodeImageRGBA } from './imageDecode'
 import { omeLengthToMicrons } from './tiffMetadata'
+import { NIFTI_UNITS_MICRON, withSpatialUnits } from './utils'
 
 /**
  * Assemble one deinterleaved channel into a NIfTI `File`, origin-centred like
@@ -38,17 +39,22 @@ export function allenAtlasChannelFile(
   img: Uint8Array,
   name: string,
 ): File {
-  // channelVolumeFile labels spacing as micrometres; the sidecar may not be.
-  // An unrecognised unit keeps the stated numbers (warned by the converter).
-  const spacing = allenAtlasSpacing(info).map(
-    (v) => omeLengthToMicrons(v, info.spacingUnit) || v,
-  ) as [number, number, number]
+  // An unrecognised unit keeps the stated numbers (warned by the converter)
+  // and leaves the header's unit blank.
+  const um = omeLengthToMicrons(1, info.spacingUnit)
+  const spacing = allenAtlasSpacing(info).map((v) => v * (um || 1)) as [
+    number,
+    number,
+    number,
+  ]
   return channelVolumeFile(
     allenAtlasVolumeDims(info),
     spacing,
     NiiDataType.DT_UINT8,
     img,
     name,
+    undefined,
+    withSpatialUnits(10, um ? NIFTI_UNITS_MICRON : 0),
   )
 }
 

@@ -106,6 +106,8 @@ Precedence, per axis:
 4. Anything still unknown falls back to the in-plane size rather than to 1, so a
    stack of sub-micron pixels does not render as a stack of 1 um slabs.
 
+A file with no in-plane size gets 1 per pixel and no spatial unit in its header.
+
 ## Row 0 is at the top
 
 Voxels keep file order; `tiffVolumeAffine` turns the grid 180 degrees about x

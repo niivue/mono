@@ -18,7 +18,7 @@ await nv.attachToCanvas(document.getElementById('gl'))
 // Listen for crosshair navigation
 nv.addEventListener('locationChange', (e) => {
   console.log(e.detail.string) // human-readable location
-  console.log(e.detail.mm)     // [x, y, z] in mm
+  console.log(e.detail.mm, e.detail.unit) // [x, y, z] and its unit
   console.log(e.detail.values) // per-volume intensity values
 })
 
@@ -84,7 +84,8 @@ Fired when the crosshair position changes (user click, keyboard navigation, or p
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `mm` | `[number, number, number]` | Position in mm |
+| `mm` | `[number, number, number]` | World coordinates in the scene unit given by `unit` |
+| `unit` | `string` | Spatial unit of the base volume (`mm`, `µm` or `m`). Defaults to `mm` when the unit is unknown or no volume is loaded |
 | `vox` | `[number, number, number]` | Rounded voxel indices |
 | `frac` | `[number, number, number]` | Scene fraction [0..1] |
 | `xy` | `[number, number]` | Mouse position on canvas |

@@ -75,7 +75,8 @@ const STORED = { storedOrder: true }
 
 describe('omeZarrChunkedSource', () => {
   test('describes levels in display terms with dataset indices', async () => {
-    const source = omeZarrChunkedSource(await openOmeZarr(makeTczyxStore()))
+    const opened = await openOmeZarr(makeTczyxStore())
+    const source = omeZarrChunkedSource(opened)
     expect(source.datatypeCode).toBe(512) // DT_UINT16
     expect(source.levels).toEqual([
       { level: 0, shape: [4, 3, 2], spacing: [1, 1, 1] },
@@ -83,6 +84,8 @@ describe('omeZarrChunkedSource', () => {
     ])
     expect(source.zarr.channelCount).toBe(2)
     expect(source.xyztUnits).toBe(3 | 8) // um + sec
+    for (const axis of opened.axes) axis.unit = null
+    expect(omeZarrChunkedSource(opened).xyztUnits).toBe(8) // unstated + sec
   })
 
   test('reads an interior brick across chunk boundaries', async () => {
@@ -369,6 +372,15 @@ describe('omeZarrChunkedSource', () => {
       0, 0, 1, 0,
       0, 0, 0, 1,
     ])
+    // Without units the affine's numbers stay as they are.
+    const attrs = new TextDecoder().decode(store.get('/.zattrs'))
+    store.set(
+      '/.zattrs',
+      new TextEncoder().encode(attrs.replaceAll('"millimeter"', 'null')),
+    )
+    const unitless = omeZarrChunkedSource(await openOmeZarr(store))
+    expect(unitless.xyztUnits).toBe(8)
+    expect(unitless.affine).toEqual(source.affine)
     // Runs one voxel past x, so the flipped clamp is exercised too.
     const out = voxels(
       await source.fetchChunk({

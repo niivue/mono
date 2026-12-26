@@ -12,6 +12,7 @@ export function read(
   _pairedImgData: ArrayBuffer | null = null,
 ): { hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray } {
   const hdr = nifti1Header([3, 1, 1, 1, 0, 0, 0, 0])
+  hdr.xyzt_units = 10 // mm, seconds
   const reader = new DataView(buffer)
 
   const signature = reader.getInt32(0, false)

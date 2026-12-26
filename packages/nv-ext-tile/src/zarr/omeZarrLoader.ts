@@ -836,6 +836,38 @@ export function omeZarrBlockToDisplay(
   return { img, dims: [nx, ny, nz] }
 }
 
+/** One channel of `levels[level]` at timepoint `t`, x fastest. */
+export async function readOmeZarrFrame(
+  { arrays, indices, order }: OmeZarrSource,
+  level: number,
+  channel: number,
+  t: number,
+  signal?: AbortSignal,
+): Promise<TypedVoxelArray> {
+  const array = arrays[level]
+  // Spatial axes stay whole (null); time and channel pin to one index; any
+  // other axis the file declares is pinned to its first entry.
+  const selection = array.shape.map((_extent, axis) => {
+    if (axis === indices.channel) {
+      return channel
+    }
+    if (axis === indices.time) {
+      return t
+    }
+    return indices.spatial.includes(axis) ? null : 0
+  })
+  const block = await zarr.get(array, selection, { signal })
+  if (typeof block !== 'object' || block === null || !('data' in block)) {
+    throw new Error('OME-Zarr: reading a level returned no block')
+  }
+  return omeZarrBlockToDisplay(
+    block.data as TypedVoxelArray,
+    block.shape,
+    block.stride,
+    order,
+  ).img
+}
+
 /**
  * Build the per-channel load options from an already-opened store.
  *
@@ -862,40 +894,13 @@ export async function omeZarrVolumesFrom(
   // Validate up front so a bad index fails before any chunk is fetched.
   for (const channel of wanted) checkOmeZarrIndex('channel', channel, total)
 
-  const { indices, order } = source
-  const array = source.arrays[level]
   const dtype = source.levels[level].dtype
   const labels = options.labels ?? source.info.isLabel
   const colormaps = channelColormapsFor(
     wanted.map((channel) => source.info.channels[channel]?.color),
   )
-  // Spatial axes stay whole (null); time and channel pin to one index; any
-  // other axis the file declares is pinned to its first entry.
-  const readFrame = async (
-    channel: number,
-    t: number,
-    signal?: AbortSignal,
-  ): Promise<TypedVoxelArray> => {
-    const selection = array.shape.map((_extent, axis) => {
-      if (axis === indices.channel) {
-        return channel
-      }
-      if (axis === indices.time) {
-        return t
-      }
-      return indices.spatial.includes(axis) ? null : 0
-    })
-    const block = await zarr.get(array, selection, { signal })
-    if (typeof block !== 'object' || block === null || !('data' in block)) {
-      throw new Error('OME-Zarr: reading a level returned no block')
-    }
-    return omeZarrBlockToDisplay(
-      block.data as TypedVoxelArray,
-      block.shape,
-      block.stride,
-      order,
-    ).img
-  }
+  const readFrame = (channel: number, t: number, signal?: AbortSignal) =>
+    readOmeZarrFrame(source, level, channel, t, signal)
   const frames = options.lazyTime
     ? omeZarrFrameCache(
         options.frameCacheBytes ?? OME_ZARR_FRAME_CACHE_BYTES,

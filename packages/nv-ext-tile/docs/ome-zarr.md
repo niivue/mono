@@ -107,6 +107,27 @@ await nv.loadVolumes([
 Saving the scene as a document keeps the frame on screen as an ordinary
 volume.
 
+## Multi-well plates
+
+`openOmeZarrPlate` lists the wells of a plate and the places imaged in each
+(its fields). Image data is fetched only for the field you load:
+
+```js
+import { loadMicroscopyVolumes } from '@niivue/nv-ext-microscopy'
+import { openOmeZarrPlate } from '@niivue/nv-ext-tile/zarr'
+
+const plate = await openOmeZarrPlate('https://example.org/plate.zarr')
+const well = plate.wells.find((w) => w.name === 'B03')
+const field = well.fields[0]
+await field.open() // finds its channels, size and time points
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+It also takes the files of a plate's folder, or a zipped plate. A field missing
+from the store is marked `unavailable`, and `plate.problems` lists anything the
+plate's description gets wrong, such as a well listed twice.
+[Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).
+
 ## Segmentations and labels
 
 A store marked as a label image (it has `image-label` metadata) loads with

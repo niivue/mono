@@ -68,6 +68,7 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 - Channels recorded with different slices, time points or pixel sizes are separate `images` of the field (Yokogawa: Fluorescence and Brightfield).
 - Pixels are shown as recorded: no flat-field correction, and fields are not stitched.
 - 16-bit TIFFs only.
+- OME-Zarr plates: `openOmeZarrPlate` of [`@niivue/nv-ext-tile/zarr`](../nv-ext-tile#ome-zarr) returns the same shape.
 
 `plate.html` in `apps/demo-ext-tile` is a complete viewer.
 

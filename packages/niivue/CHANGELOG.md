@@ -1,3 +1,13 @@
+## 1.0.0-rc.347 (2026-12-26)
+
+### Fixes
+
+- **niivue:** show the channel names a Zeiss LSM records ([#1069](https://github.com/niivue/mono/pull/1069))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.346 (2026-12-25)
 
 ### Features

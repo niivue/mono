@@ -342,7 +342,7 @@
     },
     "packages/nv-ext-microscopy": {
       "name": "@niivue/nv-ext-microscopy",
-      "version": "1.0.0-rc.36",
+      "version": "1.0.0-rc.37",
       "dependencies": {
         "zstddec": "^0.2.0",
       },
@@ -376,7 +376,7 @@
     },
     "packages/nv-ext-tile": {
       "name": "@niivue/nv-ext-tile",
-      "version": "1.0.0-rc.270",
+      "version": "1.0.0-rc.271",
       "dependencies": {
         "@niivue/geotiff-rs": "3.1.0-rc.3",
         "@niivue/nv-ext-microscopy": "workspace:^",
@@ -426,7 +426,7 @@
     },
     "packages/nv-ohif": {
       "name": "@niivue/nv-ohif",
-      "version": "1.0.0-rc.404",
+      "version": "1.0.0-rc.405",
       "dependencies": {
         "@niivue/dcm2niix": "^1.4.20261225-rc.0",
         "@niivue/nv-ext-tile": "workspace:^",

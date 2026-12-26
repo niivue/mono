@@ -1,3 +1,9 @@
+## 1.0.0-rc.271 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated nv-ext-microscopy to 1.0.0-rc.37
+
 ## 1.0.0-rc.270 (2026-12-26)
 
 ### Updated Dependencies

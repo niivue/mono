@@ -1,3 +1,13 @@
+## 1.0.0-rc.37 (2026-12-26)
+
+### Performance
+
+- **nv-ext-microscopy:** faster OIR, ND2 and LIF reads ([#1081](https://github.com/niivue/mono/pull/1081))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.36 (2026-12-26)
 
 ### Updated Dependencies

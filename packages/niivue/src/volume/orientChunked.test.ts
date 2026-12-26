@@ -606,6 +606,21 @@ describe('chunkModulationForDesc', () => {
     expect(out.mtx[5]).toBeCloseTo(2 * (ty / dy))
     expect(out.mtx[10]).toBeCloseTo(1 * (tz / dz))
   })
+
+  test('a coarse brick lifts by its own level grid', () => {
+    // One level-1 brick holds the whole 40x60x80 volume in 20x30x40 voxels.
+    const coarse = {
+      ...chunkVolumeGrid([20, 30, 40], [1, 1, 1], 4096),
+      volumeDims: [40, 60, 80] as Vec3i,
+      levelDims: [
+        [40, 60, 80],
+        [20, 30, 40],
+      ] as Vec3i[],
+    }
+    const desc = { ...coarse.chunks[0], sourceLevel: 1 }
+    const out = chunkModulationForDesc(mod, desc, coarse)
+    expect(Array.from(out?.mtx ?? [])).toEqual(Array.from(mod.mtx))
+  })
 })
 
 describe('coarseFloorKey', () => {

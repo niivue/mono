@@ -57,6 +57,7 @@ import {
   type ChunkSampleTransform,
   chunkLimitForBytes,
   chunkSampleTransform,
+  chunkTexBox,
   chunkVolume,
   dimsDownsample,
   identityChunkSampleTransform,
@@ -1272,7 +1273,7 @@ export abstract class VolumeRendererBase<
     )
 
     if (supported.length === 1) {
-      this.overlayChunks = await this._orientOverlayChunked(
+      const chunks = await this._orientOverlayChunked(
         ctx,
         supported[0],
         baseVol,
@@ -1281,6 +1282,9 @@ export abstract class VolumeRendererBase<
         supported[0].opacity ?? 1,
         mods[0],
       )
+      // A plan swap and a volume update can overlap across the await.
+      this._destroyOverlayChunks(ctx)
+      this.overlayChunks = chunks
       this._invalidateBindGroupCache()
       return
     }
@@ -1290,7 +1294,6 @@ export abstract class VolumeRendererBase<
       filterSupportedModulation(mod, limit, this._backendLabel),
     )
     const sharedModTextures: (TTex | null)[] = []
-    const [dx, dy, dz] = plan.volumeDims
     const finals: TTex[] = []
     const layers: TTex[] = []
     try {
@@ -1298,9 +1301,7 @@ export abstract class VolumeRendererBase<
         sharedModTextures.push(mod ? this._createModTex(ctx, mod) : null)
       for (const desc of plan.chunks) {
         const dims = desc.texDims
-        const [ox, oy, oz] = desc.texOrigin
-        const scale = [dims[0] / dx, dims[1] / dy, dims[2] / dz]
-        const offset = [ox / dx, oy / dy, oz / dz]
+        const { scale, offset } = chunkTexBox(plan, desc)
         for (let i = 0; i < supported.length; i++) {
           const chunkMtx = chunkOverlayMatrix(mtxs[i], scale, offset)
           layers.push(
@@ -1337,6 +1338,7 @@ export abstract class VolumeRendererBase<
         if (texture) this._deleteTexture(ctx, texture)
       }
     }
+    this._destroyOverlayChunks(ctx)
     this.overlayChunks = finals
     this._invalidateBindGroupCache()
   }

@@ -504,6 +504,24 @@ export interface ChunkSampleTransform {
   cubicSafe?: boolean
 }
 
+/**
+ * A brick's whole texture (halo included) as a fraction of the volume. Divides
+ * by the dims of the brick's own level, which `texOrigin`/`texDims` count in.
+ */
+export function chunkTexBox(
+  plan: ChunkPlan,
+  desc: VolumeChunkDesc,
+): { scale: Vec3f; offset: Vec3f } {
+  const [dx, dy, dz] =
+    plan.levelDims?.[desc.sourceLevel ?? 0] ?? plan.volumeDims
+  const [tx, ty, tz] = desc.texDims
+  const [ox, oy, oz] = desc.texOrigin
+  return {
+    scale: [tx / dx, ty / dy, tz / dz],
+    offset: [ox / dx, oy / dy, oz / dz],
+  }
+}
+
 /** Build the sampling transform for a single chunk of a plan. */
 export function chunkSampleTransform(
   plan: ChunkPlan,

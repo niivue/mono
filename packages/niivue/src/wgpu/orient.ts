@@ -11,7 +11,7 @@ import {
   prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
 import { isRgbaDatatype, rgbaOverlayMatrix } from '@/view/NVRenderVolumeData'
-import type { ChunkPlan } from '@/volume/chunking'
+import { type ChunkPlan, chunkTexBox } from '@/volume/chunking'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
   chunkModulationParams,
@@ -774,7 +774,6 @@ export async function overlay2TextureChunked(
   mod: ModulationTextureParams | null = null,
 ): Promise<GPUTexture[]> {
   mod = supportedModulation(device, mod)
-  const [dx, dy, dz] = plan.volumeDims
   const out: GPUTexture[] = []
   const dt = nvimage.hdr.datatypeCode
   const isRgba = dt === 2304 || dt === 128
@@ -796,10 +795,7 @@ export async function overlay2TextureChunked(
     }
     const shared = source && cmap ? { source, cmap } : undefined
     for (const desc of plan.chunks) {
-      const [ox, oy, oz] = desc.texOrigin
-      const [sx, sy, sz] = desc.texDims
-      const scale = [sx / dx, sy / dy, sz / dz]
-      const offset = [ox / dx, oy / dy, oz / dz]
+      const { scale, offset } = chunkTexBox(plan, desc)
       out.push(
         await volume2Texture(
           device,

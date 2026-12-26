@@ -132,6 +132,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
     clipPlanes: Float32Array | number[],
     isClipPlaneCutaway: boolean,
   ): void
+  overlayChunks: TTex[] | null
   getOverlayChunkedVolume(): NVImage | null
   requestOverlayChunksInFrustum(
     mvpMatrix: Float32Array,
@@ -676,6 +677,12 @@ export abstract class NVViewBase<
       plan,
       keepUntilCovered,
     )
+    // A resliced overlay has one texture per brick of the plan just replaced.
+    const vols = this.model.getVolumes()
+    if (vol === vols[0] && this.volumeRenderer.overlayChunks) {
+      await this._updateOverlayStack(dev, vols)
+      this._afterVolumeBindings(dev)
+    }
   }
 
   protected async _updateOverlayStack(

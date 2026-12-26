@@ -1,3 +1,13 @@
+## 1.0.0-rc.353 (2026-12-26)
+
+### Fixes
+
+- **niivue:** read every frame of an ECAT file with more than 31 ([#1073](https://github.com/niivue/mono/pull/1073))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.352 (2026-12-26)
 
 ### Features

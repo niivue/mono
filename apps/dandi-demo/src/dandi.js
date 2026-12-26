@@ -527,7 +527,7 @@ function rebuildSlide({ keepViewport = true } = {}) {
   if (!keepViewport) slideView?.controller?.clearMeasurements()
   const [u, v] = PLANE_AXES[axis]
   const spacing = chunkSource.levels[0].spacing
-  const mmPerUnit = (chunkSource.xyztUnits & 7) === 3 ? 1e-3 : 1
+  const mmPerUnit = (chunkSource.xyztUnits & 7) === 2 ? 1 : 1e-3
   const source = new VolumeSliceSource(chunkSource, {
     axis,
     index: planeIndex,

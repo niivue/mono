@@ -43,10 +43,12 @@ import {
 } from './chunking'
 import { createStreamingNVImage } from './streamingVolume'
 import {
+  convertSpatialUnits,
   expandRgbToRgba,
   getBitsPerVoxel,
   getTypedArrayConstructor,
   robustDisplayWindow,
+  spatialCode,
   toAlignedVoxelView,
   voxelIntensity,
 } from './utils'
@@ -752,6 +754,7 @@ export class NVChunkedVolume {
     // Registered once the volume exists: createStreamingNVImage may throw (an
     // unsupported affine), and the host walks every handle's `volume`.
     host._registerChunkedVolume(this)
+    this.volume.isOrientationUnknown = source.isOrientationUnknown
     this.volume.chunkPlan = this.plan
     this.volume.pickSampler = this.buildPickSampler()
     this.read = createSourceRegionReader(source, {
@@ -1156,6 +1159,8 @@ export class NVChunkedVolume {
       isColormapInverted: scene.isColormapInverted,
     }
     Object.assign(this.volume, display)
+    // Joining a scene in another spatial unit converts the scene's copy only.
+    convertSpatialUnits(this.volume, spatialCode(scene.hdr.xyzt_units))
     const floor = this.floorVolume
     if (!floor) return false
     Object.assign(floor, display)

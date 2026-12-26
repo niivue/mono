@@ -43,6 +43,8 @@ type VolumeReadResult = {
   img: ArrayBuffer | TypedVoxelArray
   /** The label colour table the file carries. */
   labelTable?: ColorTable
+  /** The format records no anatomical orientation. */
+  isOrientationUnknown?: boolean
 }
 
 type VolumeReader = {
@@ -426,6 +428,7 @@ export function nii2volume(
   name = '',
   limitFrames4D = Infinity,
   labelTable?: ColorTable,
+  isOrientationUnknown?: boolean,
 ): NVImage {
   // Convert float32 RGB vector volumes (intent_code 2003, dim4=3) to RGBA8
   if (
@@ -535,6 +538,7 @@ export function nii2volume(
     nTotalFrame4D: nTotalFrame4D,
     isLegendVisible: true,
     ...(labelTable && { _labelTable: labelTable }),
+    ...(isOrientationUnknown && { isOrientationUnknown }),
   }
   const v1 = (hdr as unknown as { v1?: Float32Array }).v1
   if (v1) {

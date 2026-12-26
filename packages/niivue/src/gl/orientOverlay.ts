@@ -19,6 +19,7 @@ import {
   prepareRGBAData,
   prepareRGBATextureCacheBase,
 } from '@/view/NVOrient'
+import { isRgbaDatatype, rgbaOverlayMatrix } from '@/view/NVRenderVolumeData'
 import type { ChunkPlan } from '@/volume/chunking'
 import { IDENTITY_MTX, type ModulationTextureParams } from '@/volume/modulation'
 import {
@@ -39,6 +40,8 @@ type ShaderPrograms = {
   uint: WebGLProgram
   sint: WebGLProgram
   float: WebGLProgram
+  /** Resamples RGBA8 voxels; linked on first use. */
+  rgba?: WebGLProgram
 }
 
 const _programCache = new WeakMap<WebGL2RenderingContext, ShaderPrograms>()
@@ -168,6 +171,9 @@ const fragShaderPrefixF = `#version 300 es
 uniform highp sampler3D intensityVol;
 `
 
+const fragShaderPrefixRGBA = `${fragShaderPrefixF}#define IS_RGBA
+`
+
 const fragShaderBody = `
 precision highp int;
 precision highp float;
@@ -222,6 +228,10 @@ void main(void) {
         FragColor = vec4(0.0, 0.0, 0.0, 0.0);
         return;
     }
+#ifdef IS_RGBA
+    FragColor = texture(intensityVol, vx.xyz);
+    return;
+#endif
     // Sample input volume and apply calibration: calibrated = raw * slope + intercept
     float raw = float(texture(intensityVol, vx.xyz).r);
     float f = (scl_slope * raw) + scl_inter;
@@ -516,6 +526,14 @@ type TextureConfig = {
   shaderType: keyof ShaderPrograms
   TypedArray: TypedArrayCtor
   convertTo?: typeof Float32Array
+}
+
+const RGBA_TEXTURE_CONFIG: TextureConfig = {
+  internalFormat: 'RGBA8',
+  format: 'RGBA',
+  type: 'UNSIGNED_BYTE',
+  shaderType: 'rgba',
+  TypedArray: Uint8Array,
 }
 
 function getTextureConfig(datatypeCode: number): TextureConfig {
@@ -818,68 +836,71 @@ function runOrientPass(
   outline: boolean,
 ): void {
   const saved = saveOffscreenState(gl)
-  gl.useProgram(res.program)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, res.inputTexture)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, res.colormapTexture)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, res.negColormapTexture)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, res.framebuffer)
-  gl.viewport(0, 0, res.dimsOut[0], res.dimsOut[1])
-  setOffscreenPassState(gl, res.vao)
-  const uniforms = res.uniforms
-  if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
-  if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
-  if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
-  const u = buildOrientUniforms(nvimage, overlayOpacity)
-  if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
-  if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
-  if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
-  if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
-  if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
-  if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
-  if (uniforms.isAlphaThreshold)
-    gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
-  if (uniforms.isColorbarFromZero)
-    gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
-  if (uniforms.overlayOpacity)
-    gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
-  if (uniforms.keepColormapAlpha)
-    gl.uniform1i(
-      uniforms.keepColormapAlpha,
-      keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
-    )
-  if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
-  if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
-  if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
-  if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
-  if (uniforms.offTableAlpha)
-    gl.uniform1f(uniforms.offTableAlpha, u.offTableAlpha)
-  if (uniforms.atlasOutline)
-    gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
-  bindModulation(gl, uniforms, res.modTexture, mod)
-  for (let z = 0; z < res.dimsOut[2]; z++) {
-    if (uniforms.coordZ)
-      gl.uniform1f(uniforms.coordZ, (z + 0.5) / res.dimsOut[2])
-    gl.framebufferTextureLayer(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      res.outputTexture,
-      0,
-      z,
-    )
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  try {
+    gl.useProgram(res.program)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_3D, res.inputTexture)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, res.colormapTexture)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, res.negColormapTexture)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res.framebuffer)
+    gl.viewport(0, 0, res.dimsOut[0], res.dimsOut[1])
+    setOffscreenPassState(gl, res.vao)
+    const uniforms = res.uniforms
+    if (uniforms.intensityVol) gl.uniform1i(uniforms.intensityVol, 0)
+    if (uniforms.colormap) gl.uniform1i(uniforms.colormap, 1)
+    if (uniforms.colormapNeg) gl.uniform1i(uniforms.colormapNeg, 2)
+    const u = buildOrientUniforms(nvimage, overlayOpacity)
+    if (uniforms.scl_slope) gl.uniform1f(uniforms.scl_slope, u.slope)
+    if (uniforms.scl_inter) gl.uniform1f(uniforms.scl_inter, u.intercept)
+    if (uniforms.cal_min) gl.uniform1f(uniforms.cal_min, u.calMin)
+    if (uniforms.cal_max) gl.uniform1f(uniforms.cal_max, u.calMax)
+    if (uniforms.cal_minNeg) gl.uniform1f(uniforms.cal_minNeg, u.mnNeg)
+    if (uniforms.cal_maxNeg) gl.uniform1f(uniforms.cal_maxNeg, u.mxNeg)
+    if (uniforms.isAlphaThreshold)
+      gl.uniform1i(uniforms.isAlphaThreshold, u.isAlphaThreshold)
+    if (uniforms.isColorbarFromZero)
+      gl.uniform1i(uniforms.isColorbarFromZero, u.isColorbarFromZero)
+    if (uniforms.overlayOpacity)
+      gl.uniform1f(uniforms.overlayOpacity, u.overlayOpacity)
+    if (uniforms.keepColormapAlpha)
+      gl.uniform1i(
+        uniforms.keepColormapAlpha,
+        keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
+      )
+    if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
+    if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
+    if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
+    if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
+    if (uniforms.offTableAlpha)
+      gl.uniform1f(uniforms.offTableAlpha, u.offTableAlpha)
+    if (uniforms.atlasOutline)
+      gl.uniform1f(uniforms.atlasOutline, outline ? u.atlasOutline : 0)
+    bindModulation(gl, uniforms, res.modTexture, mod)
+    for (let z = 0; z < res.dimsOut[2]; z++) {
+      if (uniforms.coordZ)
+        gl.uniform1f(uniforms.coordZ, (z + 0.5) / res.dimsOut[2])
+      gl.framebufferTextureLayer(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        res.outputTexture,
+        0,
+        z,
+      )
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+  } finally {
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
+    gl.bindTexture(gl.TEXTURE_3D, null)
+    restoreOffscreenState(gl, saved)
   }
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(gl.TEXTURE_2D, null)
-  gl.activeTexture(gl.TEXTURE0 + MODULATION_TEXTURE_UNIT)
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  restoreOffscreenState(gl, saved)
 }
 
 function createPassResources(
@@ -890,40 +911,52 @@ function createPassResources(
   inputData: ArrayBufferView,
   nvimage: NVImage,
 ) {
-  const program = getOrCreatePrograms(gl)[texConfig.shaderType]
+  const programs = getOrCreatePrograms(gl)
+  if (texConfig.shaderType === 'rgba')
+    programs.rgba ??= linkProgram(
+      gl,
+      vertShader,
+      fragShaderPrefixRGBA + fragShaderBody,
+    )
+  const program = programs[texConfig.shaderType] as WebGLProgram
   const uniforms = getUniformLocations(gl, program)
   const { vao, vbo } = createUnitQuad(gl)
   const inputTexture = gl.createTexture()
   const colormapTexture = gl.createTexture()
   const negColormapTexture = gl.createTexture()
   const framebuffer = gl.createFramebuffer()
-  if (
-    !inputTexture ||
-    !colormapTexture ||
-    !negColormapTexture ||
-    !framebuffer
-  ) {
+  let outputTexture: WebGLTexture | undefined
+  try {
+    if (
+      !inputTexture ||
+      !colormapTexture ||
+      !negColormapTexture ||
+      !framebuffer
+    )
+      throw new Error('orientOverlay: failed to create GL resources')
+    outputTexture = createRGBATexture(gl, dimsOut)
+    initInputTexture(gl, inputTexture, texConfig, dimsIn, inputData)
+    uploadColormapTextures(gl, nvimage, colormapTexture, negColormapTexture)
+    return {
+      program,
+      uniforms,
+      vao,
+      vbo,
+      inputTexture,
+      colormapTexture,
+      negColormapTexture,
+      outputTexture,
+      framebuffer,
+    }
+  } catch (err) {
+    if (outputTexture) gl.deleteTexture(outputTexture)
     gl.deleteTexture(inputTexture)
     gl.deleteTexture(colormapTexture)
     gl.deleteTexture(negColormapTexture)
     gl.deleteFramebuffer(framebuffer)
     gl.deleteBuffer(vbo)
     gl.deleteVertexArray(vao)
-    throw new Error('orientOverlay: failed to create GL resources')
-  }
-  const outputTexture = createRGBATexture(gl, dimsOut)
-  initInputTexture(gl, inputTexture, texConfig, dimsIn, inputData)
-  uploadColormapTextures(gl, nvimage, colormapTexture, negColormapTexture)
-  return {
-    program,
-    uniforms,
-    vao,
-    vbo,
-    inputTexture,
-    colormapTexture,
-    negColormapTexture,
-    outputTexture,
-    framebuffer,
+    throw err
   }
 }
 
@@ -1069,6 +1102,9 @@ function runOneShotOrient(
       outline,
     )
     return res.outputTexture
+  } catch (err) {
+    gl.deleteTexture(res.outputTexture)
+    throw err
   } finally {
     gl.deleteTexture(res.inputTexture)
     gl.deleteTexture(res.colormapTexture)
@@ -1095,11 +1131,27 @@ export function overlay2Texture(
   keepColormapAlpha = false,
 ): WebGLTexture {
   mod = supportedModulation(gl, mod)
-  if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
-    return rgba2Texture(gl, nvimage)
-  }
   if (!nvimageTarget.dimsRAS) {
     throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
+  }
+  if (isRgbaDatatype(nvimage.hdr.datatypeCode)) {
+    const rgbaMtx = rgbaOverlayMatrix(nvimageTarget, nvimage)
+    if (!rgbaMtx) return rgba2Texture(gl, nvimage)
+    const { rgbaData, texDims } = prepareRGBAData(nvimage)
+    return runOneShotOrient(
+      gl,
+      RGBA_TEXTURE_CONFIG,
+      texDims,
+      nvimageTarget.dimsRAS.slice(1, 4),
+      rgbaData,
+      nvimage,
+      rgbaMtx,
+      1,
+      null,
+      null,
+      false,
+      false,
+    )
   }
   const dimsIn = [
     nvimage.hdr.dims[1] ?? 0,
@@ -1188,6 +1240,7 @@ export function overlay2TextureChunked(
       const offset = [ox / dx, oy / dy, oz / dz]
       const outputTexture =
         i === 0 ? res.outputTexture : createRGBATexture(gl, desc.texDims)
+      out.push(outputTexture)
       runOrientPass(
         gl,
         {
@@ -1203,8 +1256,10 @@ export function overlay2TextureChunked(
         false,
         true,
       )
-      out.push(outputTexture)
     }
+  } catch (err) {
+    for (const tex of out) gl.deleteTexture(tex)
+    throw err
   } finally {
     if (res) {
       gl.deleteTexture(res.inputTexture)

@@ -3,6 +3,7 @@
 // The macro image's view spans the whole collection; the main (scanned)
 // regions are the others. Spec: scratch/vendor/leica-spec.md.
 import type { NVSlidePlacedPiece } from '@niivue/niivue'
+import { decodeXmlEntities } from '@niivue/niivue'
 import { attrs, closedXml, tagsOf, type VendorPlacement } from './placement'
 
 export interface LeicaRegion {
@@ -13,6 +14,40 @@ export interface LeicaRegion {
   /** View origin and size in nm. */
   view: { x: number; y: number; width: number; height: number }
   brightfield: boolean
+  /** z=0 IFDs of each channel, with its recorded name and colour. */
+  channels: {
+    ifds: number[]
+    name?: string
+    rgb?: [number, number, number]
+  }[]
+  /** Focal planes stored; only z=0 is read. */
+  planes: number
+}
+
+// By index: neither the channels nor the dimensions need be in order.
+function leicaChannels(
+  body: string,
+  dims: Record<string, string>[],
+): LeicaRegion['channels'] {
+  const labels = new Map(tagsOf(body, 'channel').map((c) => [c.index, c]))
+  const ifds = new Map<string, number[]>()
+  for (const { c = '0', ifd } of dims) {
+    const own = ifds.get(c)
+    if (own) own.push(Number(ifd))
+    else ifds.set(c, [Number(ifd)])
+  }
+  return [...ifds]
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([c, ifds]) => {
+      const { name, rgb } = labels.get(c) ?? {}
+      const hex = /^#([\da-f]{6})$/i.exec(rgb ?? '')?.[1]
+      const n = Number.parseInt(hex ?? '', 16)
+      return {
+        ifds,
+        ...(name ? { name: decodeXmlEntities(name) } : {}),
+        ...(hex ? { rgb: [n >> 16, (n >> 8) & 255, n & 255] } : {}),
+      }
+    })
 }
 
 /** The main regions of an SCN collection in XML order, or null when it is not one. */
@@ -39,15 +74,19 @@ export function leicaRegions(xml: string): LeicaRegion[] | null {
     // The macro covers the collection.
     if (v.x === 0 && v.y === 0 && v.width === cw && v.height === ch) continue
     // Only z=0 (Leica writes one dimension per resolution, plane and channel).
-    const dims = tagsOf(body, 'dimension')
-      .filter((d) => (d.z ?? '0') === '0' && (d.c ?? '0') === '0')
+    const all = tagsOf(body, 'dimension')
+    const dims = all
+      .filter((d) => (d.z ?? '0') === '0')
       .sort((a, b) => Number(a.r) - Number(b.r))
+    const channels = leicaChannels(body, dims)
     regions.push({
-      ifds: dims.map((d) => Number(d.ifd)),
+      ifds: channels[0]?.ifds ?? [],
       width: Number(p.sizeX),
       height: Number(p.sizeY),
       view: v,
       brightfield: !/<illuminationSource>\s*fluorescence/.test(body),
+      channels,
+      planes: new Set(all.map((d) => d.z ?? '0')).size,
     })
   }
   return regions.length ? regions : null

@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-ext-tile",
-  "version": "1.0.0-rc.252",
+  "version": "1.0.0-rc.267",
   "type": "module",
   "description": "Tiled and chunked image formats for NiiVue: pyramidal TIFF/OME-TIFF/SVS by HTTP Range (/tiff), DICOM-WSI folders and hosted manifests (/dicom), OME-Zarr volumes (/zarr), Deep Zoom and IIIF images (/url), and Olympus VSI, 3DHISTECH MRXS and Zeiss CZI slides and FITS astronomy images (/open)",
   "exports": {
@@ -30,7 +30,7 @@
   ],
   "comment:niivue-peer": "workspace:^, not workspace:* (which bun publish pins to the exact rc): published as ^<core version at publish>, so one release accepts later niivue rcs and 1.x, and the floor never predates an API this package uses.",
   "peerDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/niivue": "workspace:^"
   },
   "peerDependenciesMeta": {
@@ -44,7 +44,7 @@
     "@niivue/zarrita-rs": "0.7.5-rc.2"
   },
   "devDependencies": {
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/dev-tooling": "workspace:*",
     "@niivue/niivue": "workspace:*",
     "@playwright/test": "1.64.1",

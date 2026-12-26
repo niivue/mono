@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { compress } from '@/codecs/NVGz'
 import NiiVue, { SLICE_TYPE, VOLUME_RENDER_MODE } from '@/index'
 import { defaultSignalDisplay } from '@/signal/processing'
-import { devImageUrl, documentFile } from '@/testing/headless'
+import { devImageUrl, documentFile, serveDevImages } from '@/testing/headless'
+import { buildMultiIfd } from '@/volume/tiffBuilders'
 
 // NVDocument save/reload through a real controller, with no canvas attached:
 //   - linkData: reference volumes by URL instead of embedding their bytes.
@@ -731,4 +732,27 @@ test('customData: saved in CBOR and JSON documents; a document without it clears
   await nv.loadDocument(documentFile(new NiiVue().serializeDocument(), 'b.nvd'))
   expect(nv.customData).toBeUndefined()
   expect(changed).toEqual([undefined])
+})
+
+test('an unknown orientation survives documents; one saved without the mark opens oriented', async () => {
+  const server = serveDevImages({
+    '/a.tif': new Uint8Array(buildMultiIfd(1, '', 2, 2)),
+  })
+  try {
+    const nv = new NiiVue({ backend: 'webgl2' })
+    await nv.loadVolumes([{ url: server.url('/a.tif') }, { url: SPHERE }])
+    const reopened = async (linkData: boolean) => {
+      const back = new NiiVue({ backend: 'webgl2' })
+      const bytes = nv.serializeDocument({ linkData })
+      await back.loadDocument(documentFile(bytes, 'a.nvd'))
+      return back.volumes.map((v) => !!v.isOrientationUnknown)
+    }
+    expect(await reopened(false)).toEqual([true, false])
+    expect(await reopened(true)).toEqual([true, false])
+    // As an older document: the linked file is still a TIFF.
+    await nv.setVolume(0, { isOrientationUnknown: false })
+    expect(await reopened(true)).toEqual([false, false])
+  } finally {
+    server.stop()
+  }
 })

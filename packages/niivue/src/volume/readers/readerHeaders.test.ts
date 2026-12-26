@@ -448,6 +448,20 @@ describe('volume reader headers', () => {
     expect(new Uint8Array(img as ArrayBuffer)).toEqual(voxels)
   })
 
+  test('nrrd in microns is converted to mm and says so', async () => {
+    const fields = [
+      'space: right-anterior-superior',
+      'space directions: (1000,0,0) (0,1000,0) (0,0,1000)',
+      'space units: "microns" "microns" "microns"',
+    ]
+    const { hdr } = await nrrd.read(
+      nhdr(...fields),
+      'a.nhdr',
+      enc.encode('x'.repeat(24)).buffer as ArrayBuffer,
+    )
+    expect([hdr.pixDims[1], hdr.xyzt_units]).toEqual([1, 10])
+  })
+
   test('nrrd attached header with CRLF line endings', async () => {
     const out = await readNrrd('\r\n')
     // Ten line breaks, each a byte longer.
@@ -496,6 +510,21 @@ describe('volume reader headers', () => {
   test('mha without TransformMatrix is axis-aligned', async () => {
     const { hdr } = await readMha(false)
     expect(hdr.affine).toEqual((await readMha(true)).hdr.affine)
+  })
+
+  test.each([
+    ['um', 11, 1, -10],
+    ['cm', 10, 10, -100],
+  ])('mha in %s', async (unit, xyzt, spacing, originX) => {
+    const { hdr } = await readMhaSpatial([
+      `DistanceUnits=${unit}`, // MetaIO needs no spaces
+      'Offset =  10 20  30',
+    ])
+    expect([hdr.xyzt_units, hdr.pixDims[1], hdr.affine[0][3]]).toEqual([
+      xyzt,
+      spacing,
+      originX,
+    ])
   })
 
   // MetaIO aliases and their precedence (metaObject.cxx M_Read), whatever the line order.

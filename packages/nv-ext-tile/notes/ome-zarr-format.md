@@ -107,8 +107,8 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
 - NGFF 0.6 (released 2026-09): axes from the intrinsic coordinate system, `sequence`
   transforms expanded. A multiscale `affine` from intrinsic to a system whose
   spatial axes are named `x`, `y`, `z` places the volume: those axes are read
-  as RAS+ (NIfTI scanner space), a NiiVue convention since 0.6 states no
-  anatomical orientation; RFC-4 orientations are not read with an affine. Each level's `translation` then counts. Coefficients are
+  as RAS+ (NIfTI scanner space), a NiiVue convention, unless all three state an
+  RFC-4 orientation (LPS, say), which then turns the affine to RAS+. Each level's `translation` then counts. Coefficients are
   converted to micrometres by each axis unit; intrinsic x, y, z are matched by
   name, else by position. The homogeneous (M+1)x(N+1) form is accepted. An
   affine whose time or channel terms move the volume is skipped with a

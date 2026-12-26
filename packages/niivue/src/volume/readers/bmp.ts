@@ -10,7 +10,11 @@ export async function read(
   buffer: ArrayBuffer,
   _name?: string,
   _pairedImgData: ArrayBuffer | null = null,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+): Promise<{
+  hdr: NIFTI1 | NIFTI2
+  img: ArrayBuffer | TypedVoxelArray
+  isOrientationUnknown: true
+}> {
   const imageData = await decodeImageRGBA(buffer)
   const { width, height, data } = imageData
   const hdr = new nifti.NIFTI1() as NIFTI1
@@ -39,7 +43,11 @@ export async function read(
     for (let i = 0, j = 0; i < data.length; i += 4, j++) {
       grayscaleData[j] = data[i]
     }
-    return { hdr, img: grayscaleData }
+    return { hdr, img: grayscaleData, isOrientationUnknown: true }
   }
-  return { hdr, img: data.buffer as ArrayBuffer }
+  return {
+    hdr,
+    img: data.buffer as ArrayBuffer,
+    isOrientationUnknown: true,
+  }
 }

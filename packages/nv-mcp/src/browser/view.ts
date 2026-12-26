@@ -1080,8 +1080,8 @@ export type Handler = (params: Record<string, unknown>) => unknown
 export type Handlers = Record<string, Handler>
 
 /**
- * The unit of the scene's world coordinates: NiiVue keeps them as loaded, so a
- * micrometre volume answers in micrometres (NIfTI xyzt_units, low 3 bits).
+ * The unit of the scene's world coordinates: that of the first volume that
+ * states one, which all volumes share (NIfTI xyzt_units, low 3 bits).
  */
 export function worldUnit(view: Pick<View, 'volumes'>): 'mm' | 'um' | 'm' {
   const code = (view.volumes[0]?.hdr?.xyzt_units ?? 0) & 7

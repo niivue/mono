@@ -42,8 +42,8 @@ import { resolvePairedImage } from '@/volume/pairedImage'
 import {
   extractVoxelFid,
   getVoxelValue,
+  unifySpatialUnits,
   volumeTR,
-  warnMixedUnits,
 } from '@/volume/utils'
 import { assignUniqueVolumeIds } from '@/volume/volumeIds'
 
@@ -102,7 +102,10 @@ export default class NVModel {
   volumes: NVImage[]
   /** Volumes a document has yet to install; added ones avoid their ids. A
    * stream is known by its `chunkSource`, and takes its own. */
-  reservedVolumes: Pick<NVImage, 'id' | 'chunkSource'>[] = []
+  reservedVolumes: (Pick<NVImage, 'id' | 'chunkSource'> & {
+    /** The spatial unit its document was saved in. */
+    spatialUnit?: number
+  })[] = []
   signals: NVSignal[]
   /** x-axis value of the signal graph cursor (null = no selection) */
   signalCursorX: number | null
@@ -1493,9 +1496,9 @@ export default class NVModel {
    * `name` is left as given. Resolved after the async prepare, so concurrent
    * adds cannot both claim a free id.
    *
-   * Labels (scale ruler, measurements) use the base volume's `xyzt_units`;
-   * mixing units across layers (e.g. a um overlay on a mm base) is
-   * unsupported and logs a warning.
+   * A volume in another spatial unit than the scene's (`xyzt_units`, e.g. a um
+   * overlay on a mm base) is converted to it, header included; one that states
+   * no unit is labelled with it.
    */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<NVImage> {
     return this.addPreparedVolume(await NVModel.prepareVolume(volume))
@@ -1508,8 +1511,12 @@ export default class NVModel {
       (r) => !chunkSource || r.chunkSource !== chunkSource,
     )
     assignUniqueVolumeIds([prepared], [...this.volumes, ...reserved])
-    warnMixedUnits(this.volumes[0], [prepared])
     this.volumes.push(prepared)
+    const { drawingVolume } = this
+    unifySpatialUnits(
+      drawingVolume ? [...this.volumes, drawingVolume] : this.volumes,
+      this.reservedVolumes[0]?.spatialUnit,
+    )
     this._setupPivot3D()
     this.invalidateGraphCache()
     return prepared

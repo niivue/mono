@@ -104,6 +104,7 @@ export function parseVsi(view: DataView): VsiScan[] {
 const CODECS: Record<number, NVSlideLevelManifest['codec']> = {
   2: 'image/jpeg',
   3: 'image/jp2',
+  5: 'image/jpeg-lossless',
 }
 
 /** The pyramid in an .ets file. A tile the scanner left out is a hole. */
@@ -128,12 +129,7 @@ async function readPyramid(
   if (axes !== 4 || sampleType !== 2 || samples !== 3)
     throw new Error('only 8-bit color slides are supported')
   const codec = CODECS[compression]
-  if (!codec)
-    throw new Error(
-      compression === 5
-        ? 'lossless JPEG is not supported'
-        : `compression ${compression} is not supported`,
-    )
+  if (!codec) throw new Error(`compression ${compression} is not supported`)
   if (
     !(width > 0 && height > 0 && tileWidth > 0 && tileHeight > 0) ||
     Math.max(tileWidth, tileHeight) > MAX_TILE ||

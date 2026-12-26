@@ -1,7 +1,7 @@
 /**
  * Zeiss CZI files: raw, Zstandard or JPEG XR blocks of pixels, grouped in
  * scenes. `openCzi` reads stacks, one block per channel, slice and time point;
- * nv-ext-tile reads slides with `readCzi` and `readPixels`. Layout from Python
+ * nv-ext-tile reads slides with `readCziPart` and `readPixels`. Layout from Python
  * `czifile` and `imagecodecs` (BSD-3).
  */
 import { NiiDataType } from '@niivue/niivue'
@@ -33,6 +33,7 @@ async function readSegment(
 
 /** One stored block of pixels. */
 export interface CziBlock {
+  file: Blob
   pixelType: number
   compression: number
   isPyramid: boolean
@@ -42,7 +43,7 @@ export interface CziBlock {
   dims: Record<string, { start: number; size: number; stored: number }>
 }
 
-function readEntries(directory: DataView): CziBlock[] {
+function readEntries(file: Blob, directory: DataView): CziBlock[] {
   const entries: CziBlock[] = []
   const count = directory.getInt32(0, true)
   for (let i = 0, at = 128; i < count; i++) {
@@ -53,6 +54,7 @@ function readEntries(directory: DataView): CziBlock[] {
     if (text(at, 2) !== 'DV')
       throw new Error('CZI: the subblock directory is damaged')
     const entry: CziBlock = {
+      file,
       pixelType: directory.getInt32(at + 2, true),
       position: Number(directory.getBigInt64(at + 6, true)),
       filePart: directory.getInt32(at + 14, true),
@@ -217,6 +219,30 @@ export const spacingUm = (metadata: XmlNode | undefined) =>
     return Number(textAt(distance, 'Value')) * 1e6 // meters
   })
 
+/** The recorded name and color of channel `c`. */
+export function channelLabel(metadata: XmlNode | undefined, c: number) {
+  const document = nodesAt(metadata, 'ImageDocument', 'Metadata')[0]
+  const recorded = nodesAt(
+    document,
+    ...['Information', 'Image', 'Dimensions', 'Channels', 'Channel'],
+  )[c]
+  const shown = nodesAt(document, 'DisplaySetting', 'Channels', 'Channel')
+  const id = recorded?.attributes.Id
+  const display = id ? shown.find((n) => n.attributes.Id === id) : shown[c]
+  const color = textAt(recorded, 'Color') || textAt(display, 'Color')
+  // #AARRGGBB or #RRGGBB
+  const rgb = Number.parseInt(color.slice(-6), 16)
+  return {
+    name:
+      display?.attributes.Name ||
+      recorded?.attributes.Name ||
+      `Channel ${c + 1}`,
+    color: Number.isNaN(rgb)
+      ? null
+      : ([rgb >> 16, (rgb >> 8) & 255, rgb & 255] as [number, number, number]),
+  }
+}
+
 function openScene(
   file: Blob,
   entries: CziBlock[],
@@ -264,29 +290,10 @@ function openScene(
     types.set(c, entry.pixelType)
   }
 
-  const document = nodesAt(metadata, 'ImageDocument', 'Metadata')[0]
-  const recorded = nodesAt(
-    document,
-    ...['Information', 'Image', 'Dimensions', 'Channels', 'Channel'],
-  )
-  const shown = nodesAt(document, 'DisplaySetting', 'Channels', 'Channel')
-  const channels = channelIds.map((c): MicroscopyImage['channels'][number] => {
-    const id = recorded[c]?.attributes.Id
-    const display = id ? shown.find((n) => n.attributes.Id === id) : shown[c]
-    const color = textAt(recorded[c], 'Color') || textAt(display, 'Color')
-    // #AARRGGBB or #RRGGBB
-    const rgb = Number.parseInt(color.slice(-6), 16)
-    return {
-      name:
-        display?.attributes.Name ||
-        recorded[c]?.attributes.Name ||
-        `Channel ${c + 1}`,
-      color: Number.isNaN(rgb)
-        ? null
-        : [rgb >> 16, (rgb >> 8) & 255, rgb & 255],
-      datatypeCode: PIXELS[types.get(c) ?? 0].code,
-    }
-  })
+  const channels = channelIds.map((c) => ({
+    ...channelLabel(metadata, c),
+    datatypeCode: PIXELS[types.get(c) ?? 0].code,
+  }))
 
   const [sx, sy, sz] = spacingUm(metadata)
   return stackOf(
@@ -311,9 +318,13 @@ export interface CziFile {
   /** `name` is empty in a file of one scene. */
   scenes: { name: string; entries: CziBlock[] }[]
   metadata: XmlNode | undefined
+  filePart: number
+  /** Tiles in the whole mosaic, when this file holds only some. */
+  partOf?: number
 }
 
-export async function readCzi(file: Blob): Promise<CziFile> {
+/** `file`, whole or part of a mosaic. */
+export async function readCziPart(file: Blob): Promise<CziFile> {
   const header = await readSegment(file, 0, 'ZISRAWFILE', 80)
   const filePart = header.getInt32(48, true)
   const directoryAt = Number(header.getBigInt64(52, true))
@@ -332,7 +343,7 @@ export async function readCzi(file: Blob): Promise<CziFile> {
         )
       : undefined,
   ])
-  const entries = readEntries(directory)
+  const entries = readEntries(file, directory)
   if (entries.some((e) => e.filePart && e.filePart !== filePart))
     throw new Error('CZI: images split over several files are not supported')
 
@@ -347,15 +358,8 @@ export async function readCzi(file: Blob): Promise<CziFile> {
     metadata,
     ...['ImageDocument', 'Metadata', 'Information', 'Image'],
   )
-  const tiles = new Set(entries.flatMap(({ dims: { M } }) => M?.start ?? []))
-  if (
-    scenes.length < 2 &&
-    tiles.size &&
-    Number(textAt(image, 'SizeM')) > tiles.size
-  )
-    throw new Error(
-      `CZI: the file holds ${tiles.size} of ${textAt(image, 'SizeM')} mosaic tiles, not supported`,
-    )
+  const sizeM = Number(textAt(image, 'SizeM'))
+  const held = mosaicTiles(entries).size
   const named = nodesNamed(metadata, 'Scene')
   return {
     scenes: (scenes.length ? scenes : [undefined]).map((scene) => ({
@@ -367,7 +371,83 @@ export async function readCzi(file: Blob): Promise<CziFile> {
       entries: entries.filter((e) => (sceneOf(e) ?? scene) === scene),
     })),
     metadata,
+    filePart,
+    ...(scenes.length < 2 && held && sizeM > held && { partOf: sizeM }),
   }
+}
+
+/** The numbers of the mosaic tiles in `entries`. */
+const mosaicTiles = (entries: CziBlock[]) =>
+  new Set(entries.flatMap(({ dims: { M } }) => M?.start ?? []))
+
+/** Refuses a file that holds only part of a mosaic. */
+export function checkWhole({ scenes, partOf }: CziFile) {
+  if (partOf)
+    throw new Error(
+      `CZI: the file holds ${mosaicTiles(scenes[0].entries).size} of ${partOf} mosaic tiles, not supported`,
+    )
+}
+
+/** What the files of one mosaic share, by the name a mismatch is given. */
+const traits = ({ scenes, metadata, filePart, partOf }: CziFile) => {
+  const { entries } = scenes[0]
+  const each = (of: (entry: CziBlock) => number) =>
+    [...new Set(entries.map(of))].sort((a, b) => a - b).join()
+  const document = ['ImageDocument', 'Metadata', 'Information', 'Document']
+  return {
+    'number of mosaic tiles': partOf,
+    'file part': filePart,
+    scene: each((e) => start(e, 'S')),
+    'pixel type': each((e) => e.pixelType),
+    calibration: spacingUm(metadata).join(),
+    'recording time': textAt(nodesAt(metadata, ...document)[0], 'CreationDate'),
+  }
+}
+
+/** The mosaic that ZEN saved as `parts`; throws what is missing or amiss. */
+export function joinParts(parts: { name: string; czi: CziFile }[]): CziFile {
+  const [first] = parts
+  const shared = Object.entries(traits(first.czi))
+  const holders = new Map<number, string>()
+  const blocks: CziBlock[][] = []
+  for (const { name, czi } of parts) {
+    const own = new Map(Object.entries(traits(czi)))
+    for (const [trait, value] of shared)
+      if (own.get(trait) !== value)
+        throw new Error(
+          `CZI: ${first.name} and ${name} differ in ${trait}, so they are not one mosaic`,
+        )
+    // A file's own pyramid may stop at another level than its siblings'.
+    const full = czi.scenes[0].entries.filter(
+      (e) => !e.isPyramid && !isReduced(e),
+    )
+    blocks.push(full)
+    for (const m of mosaicTiles(full)) {
+      const other = holders.get(m)
+      if (other)
+        throw new Error(
+          `CZI: ${other} and ${name} both hold mosaic tile M=${m}`,
+        )
+      holders.set(m, name)
+    }
+  }
+  const { partOf = 0, metadata, filePart } = first.czi
+  const missing: number[] = []
+  // SizeM is as the file claims: a few gaps are enough to name.
+  for (let m = 0; m < partOf && missing.length < 5; m++)
+    if (!holders.has(m)) missing.push(m)
+  if (missing.length || holders.size !== partOf)
+    throw new Error(
+      `CZI: ${parts.length} files hold ${holders.size} of ${partOf} mosaic tiles${missing.length ? `, missing M=${missing.join(', ')}` : ''}`,
+    )
+  return { scenes: [{ name: '', entries: blocks.flat() }], metadata, filePart }
+}
+
+/** A whole `file`. Published nv-ext-tile versions import this and `readPixels`. */
+export async function readCzi(file: Blob): Promise<CziFile> {
+  const czi = await readCziPart(file)
+  checkWhole(czi)
+  return czi
 }
 
 export async function openCzi(file: Blob): Promise<MicroscopyImage[]> {

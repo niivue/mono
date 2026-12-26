@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nv-ohif",
-  "version": "1.0.0-rc.388",
+  "version": "1.0.0-rc.402",
   "private": false,
   "type": "module",
   "description": "NiiVue viewport extension for the OHIF Viewer (render series with NiiVue: 3D volume rendering, meshes, overlays, multiplanar, drawing).",
@@ -46,7 +46,7 @@
   },
   "comment:uikit-dep": "@niivue/uikit is externalized in build:lib and is a runtime dependency: its magnifier overlays (the slide minimap comes from '@niivue/niivue/uikit', built on it). It is published from this monorepo in the same Nx release group, so `npm install @niivue/nv-ohif` resolves it. The workspace range is rewritten to the published version on pack/release; @niivue/niivue depends on the same uikit, so one copy is installed.",
   "dependencies": {
-    "@niivue/dcm2niix": "^1.4.20261122-rc.1",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/nv-ext-tile": "workspace:^",
     "@niivue/uikit": "workspace:*",
     "dcmjs": "^0.49.0 || ^0.52.0"

@@ -178,7 +178,7 @@ Run Vite under Node for this (`bunx vite`, not `bunx --bun vite`). Vite's WebSoc
 
 ## The core tools
 
-Coordinates called millimetres below are the scene's world units as loaded: millimetres for most volumes, micrometres for a volume whose header says micrometres (NIfTI `xyzt_units`). NiiVue does not convert them, and neither do the tools; every crosshair, landing point and extent they return carries a `unit` (`mm`, `um` or `m`).
+Coordinates called millimetres below are in the scene's unit, that of the first volume that states one: millimetres for most, micrometres for a volume whose header says so (NIfTI `xyzt_units`). NiiVue converts volumes added in another unit; the tools convert nothing. Every crosshair, landing point and extent they return carries a `unit` (`mm`, `um` or `m`).
 
 | Tool | Input | What it does |
 |---|---|---|

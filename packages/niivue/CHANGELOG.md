@@ -1,3 +1,137 @@
+## 1.0.0-rc.352 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides stored as lossless JPEG ([#1071](https://github.com/niivue/mono/pull/1071))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.265
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.351 (2026-12-26)
+
+### Fixes
+
+- **niivue:** convert volumes to the scene's spatial unit ([#1078](https://github.com/niivue/mono/pull/1078))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.350 (2026-12-26)
+
+### Features
+
+- **niivue:** hide orientation labels on images that record no orientation ([#1068](https://github.com/niivue/mono/pull/1068))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.349 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open OME-Zarr multi-well plates ([#1075](https://github.com/niivue/mono/pull/1075))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.348 (2026-12-26)
+
+### Features
+
+- **demo-ext-tile:** add CZI fluorescence, Harmony 7, spectral LSM and OIR lambda examples ([#1077](https://github.com/niivue/mono/pull/1077))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.347 (2026-12-26)
+
+### Fixes
+
+- **niivue:** show the channel names a Zeiss LSM records ([#1069](https://github.com/niivue/mono/pull/1069))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.346 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open ZEN tile sets saved as one CZI per tile ([#1074](https://github.com/niivue/mono/pull/1074))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.345 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open fluorescence Zeiss CZI slides ([#1067](https://github.com/niivue/mono/pull/1067))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.344 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Olympus OIR lambda scans and split recordings ([#1066](https://github.com/niivue/mono/pull/1066))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.343 (2026-12-25)
+
+### Fixes
+
+- **niivue:** resample RGB/RGBA overlays onto the background grid ([#1065](https://github.com/niivue/mono/pull/1065))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.342 (2026-12-25)
+
+### Fixes
+
+- **niivue:** free overlay textures when a chunked orient pass fails ([#1064](https://github.com/niivue/mono/pull/1064))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.341 (2026-12-25)
+
+### Features
+
+- **nv-ext-microscopy:** open Harmony 6 and 7 Opera Phenix plates ([#1063](https://github.com/niivue/mono/pull/1063))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.340 (2026-12-25)
+
+### Fixes
+
+- **niivue:** refuse CIFTI-2 files as mesh layers ([#1062](https://github.com/niivue/mono/pull/1062), [#1042](https://github.com/niivue/mono/issues/1042))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.339 (2026-12-25)
 
 ### Features

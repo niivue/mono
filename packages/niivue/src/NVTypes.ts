@@ -264,6 +264,15 @@ export type NVImage = {
    * other label is drawn at a quarter of its alpha. Label colormaps only.
    */
   selectedLabels?: number[]
+  /**
+   * The source records no anatomical orientation (a picture, a TIFF, an OME-Zarr
+   * that states none). While the background volume is marked, the orientation
+   * letters, slice compasses and orientation cube are not drawn, whatever their
+   * settings. Moving the volume (`setVolumeAffine`, `applyVolumeTransform`) keeps
+   * the mark; `setVolume(i, { isOrientationUnknown: false })` clears it once the
+   * affine is anatomical. Unset: known, as for any NIfTI.
+   */
+  isOrientationUnknown?: boolean
   /** Whether this volume has imaginary data (complex) */
   isImaginary?: boolean
   /**
@@ -1916,6 +1925,11 @@ export type ImageFromUrlOptions = {
    * scene-wide `volumeIsNearestInterpolation` forces nearest for every volume.
    */
   isNearestInterpolation?: boolean
+  /**
+   * The image has no anatomical orientation: as the background it shows no
+   * orientation letters, compass or cube. Unset: as the file's reader says.
+   */
+  isOrientationUnknown?: boolean
   /** Fetch frames on demand through this source (see {@link VolumeFrameSource}). */
   frameSource?: VolumeFrameSource
 }

@@ -57,7 +57,8 @@ TIFF, FITS, Olympus VSI, 3DHISTECH MRXS, Zeiss CZI and DICOM whole-slide files c
 DICOM files can hold several slides, so the next section matters here. A
 `.vsi` file keeps its tiles in a folder beside it, named like `_Name_`: pick or
 drop the folder that holds both. A `.mrxs` file needs the folder of the same
-name beside it. A local
+name beside it. A Zeiss mosaic that ZEN saved as several files (`name.czi`,
+`name(1).czi`, ...) opens as one slide: select them all. A local
 OME-Zarr folder or Deep Zoom image cannot be opened this way; serve it and
 open it by URL.
 
@@ -126,9 +127,9 @@ cutout service needs your own resolver to open again.
 ## JPEG 2000 tiles
 
 Some Aperio SVS files and DICOM slides, and 10x Genomics Xenium images, store
-their tiles as JPEG 2000, and some DICOM slides use JPEG-LS. Browsers cannot
-decode either, so these tiles fail to load until you add decoders from
-`@niivue/dcm2niix`:
+their tiles as JPEG 2000. Some DICOM slides use JPEG-LS, and some Olympus VSI
+scans use lossless JPEG. Browsers cannot decode these, so the tiles fail to
+load until you add decoders from `@niivue/dcm2niix`:
 
 <Tabs syncKey="pkg">
   <TabItem label="npm" icon="seti:npm">
@@ -161,7 +162,7 @@ bun add @niivue/dcm2niix@rc
   </TabItem>
 </Tabs>
 
-The package needs dcm2niix 1.4.20261105-rc.3 or newer. Then register the
+The package needs dcm2niix 1.4.20261225-rc.0 or newer. Then register the
 decoders once, before you open any slide:
 
 ```ts
@@ -214,15 +215,15 @@ shown above.
 
 ## Images with several channels
 
-Fluorescence images in OME-TIFF, QPTIFF and OME-Zarr often have many channels. They
-open blended together, using the channel names and colours stored in the
-file. The contrast comes from the file when it gives one, or else from a
-quick look at a low-resolution copy. When the file does not say which
-channels to show, the first four are shown. Hidden channels are not
-downloaded until you show them.
+Fluorescence images in OME-TIFF, QPTIFF, Leica SCN, Zeiss CZI and OME-Zarr often
+have many channels. They open blended together, using the channel names and
+colours stored in the file. The contrast comes from a quick look at a
+low-resolution copy, unless an OME-Zarr image gives its own. When the file does
+not say which channels to show, the first four are shown. Hidden channels are
+not downloaded until you show them.
 
 Three 8-bit channels in an OME-Zarr image are shown as an ordinary colour
-picture, and a one-channel image is shown in grey.
+picture, and a one-channel OME-Zarr image is shown in grey.
 
 For ready-made controls, such as a channel panel, a focal-plane slider and
 a minimap, see [UIKit](/packages/uikit/).
@@ -250,7 +251,8 @@ Besides standard pyramidal TIFF, these open as you would expect: Philips
 TIFF, Hamamatsu NDPI (up to 4 GiB) and Argos z-stacks. Ventana BIF tile
 joints, Trestle overlaps and Leica SCN regions open placed as the scanner
 laid them out; pass `tiff: { placement: false }` to `openSlide` for the grid
-of tiles stored in the file.
+of tiles stored in the file. A Leica SCN file opens on its first focal plane, and
+a fluorescence one on its first scanned region; the console says what is left out.
 
 ## Opening one format directly
 

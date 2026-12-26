@@ -3,6 +3,7 @@ import NiiVue, {
   CHANNEL_GRAY_COLORMAP,
   channelColormapsFor,
   DRAG_MODE,
+  getBitsPerVoxel,
   OVERLAY_COLOR_BLEND,
 } from '@niivue/niivue'
 import { loadMicroscopyVolumes, openPlate } from '@niivue/nv-ext-microscopy'
@@ -10,7 +11,8 @@ import { droppedFiles } from './drop'
 
 // A plate holds hundreds of wells, each imaged at several places (fields).
 // `openPlate` lists them from the plate's index; only the field picked here is
-// read, one volume per channel. Fields are not stitched.
+// read, one volume per channel. Fields are not stitched. OME-Zarr plates have
+// their own reader, which returns the same shape.
 
 const GALLERY = 'https://cellpainting-gallery.s3.amazonaws.com/'
 const JUMP = 'JUMP Cell Painting, Cell Painting Gallery (CC0)'
@@ -56,6 +58,12 @@ const SAMPLES = [
     credit: JUMP,
   },
   {
+    label: 'Opera Phenix, Harmony 7, 16 fields of one well (4 MB a field)',
+    url: 'https://data.niivue.com/microscopy/harmony7/Images/Index.xml',
+    credit:
+      'Sophia Mädler, Niklas Schmacke, scPortrait (CC BY 4.0), doi.org/10.5281/zenodo.14193689',
+  },
+  {
     label: 'ImageXpress, 6 wells (42 MB a field)',
     url: `${IMAGEXPRESS}.HTD`,
     credit: 'OASIS, Cell Painting Gallery (CC0), slice 20 of 41',
@@ -64,6 +72,8 @@ const SAMPLES = [
 ]
 /** Channels ticked at first: as many as fit. */
 const BUDGET = 512 * 2 ** 20
+/** An OME-Zarr channel past this is read only once it is ticked. */
+const ASK_BYTES = 256 * 2 ** 20
 
 const el = (id) => document.getElementById(id)
 const plateSelect = el('plate')
@@ -198,9 +208,12 @@ function showPlate() {
     return span
   }
   const items = []
-  for (let c = 1; c <= plate.columns; c++) items.push(heading(c, 1, c + 1))
+  for (let c = 1; c <= plate.columns; c++)
+    items.push(heading(plate.columnNames?.[c - 1] ?? c, 1, c + 1))
   for (let r = 0; r < plate.rows; r++) {
-    const letter = (r > 25 ? 'A' : '') + String.fromCharCode(65 + (r % 26))
+    const letter =
+      plate.rowNames?.[r] ??
+      (r > 25 ? 'A' : '') + String.fromCharCode(65 + (r % 26))
     items.push(heading(letter, r + 2, 1))
   }
   for (const w of plate.wells) {
@@ -209,6 +222,10 @@ function showPlate() {
     items.push(cell)
   }
   grid.replaceChildren(...items)
+  const [first = '', ...rest] = plate.problems ?? []
+  el('problems').textContent =
+    first + (rest.length ? ` (and ${rest.length} more)` : '')
+  el('problems').title = plate.problems?.join('\n') ?? ''
 }
 
 /** The fields where the stage put them, or a numbered list without positions. */
@@ -279,21 +296,39 @@ let offered = ''
 async function pickField(next) {
   field = next
   refresh()
+  let failure = ''
+  if (field.open) {
+    // An OME-Zarr field: its channels and size are in its own metadata.
+    reading.abort()
+    el('controls').disabled = true // still the last field's
+    say(`Reading ${well.name}, field ${field.name}...`)
+    try {
+      await next.open()
+    } catch (error) {
+      if (field !== next) return
+      console.error(error)
+      failure = `${well.name}, field ${field.name}: ${error.message}. Click it to try again.`
+    }
+    if (field !== next) return
+    refresh()
+  }
   if (!field.images.length) {
     reading.abort()
     offered = ''
     imageSelect.replaceChildren()
     el('imageRow').hidden = el('timeRow').hidden = true
     el('channels').replaceChildren()
-    sayProblem()
+    if (failure) say(failure)
+    else sayProblem()
     await nv1.loadVolumes([])
     return
   }
+  el('controls').disabled = false
   // Mostly the next field has the same images and channels: keep the choice.
   const offer = JSON.stringify(
     field.images.map((i) => [describe(i), i.dims, i.channels]),
   )
-  if (offer !== offered) {
+  if (offer !== offered || mustAsk(shownImage())) {
     offered = offer
     imageSelect.replaceChildren(
       ...field.images.map((image, i) => new Option(describe(image), i)),
@@ -331,13 +366,19 @@ function colormapsOf({ channels }) {
   )
 }
 
+const channelBytes = ({ dims, channels }) =>
+  (dims.reduce((a, b) => a * b) * getBitsPerVoxel(channels[0].datatypeCode)) / 8
+/** Its store has no level small enough to read unasked. */
+const mustAsk = (image) => field.open && channelBytes(image) > ASK_BYTES
+
 function showChannels() {
   const image = shownImage()
   const colormaps = colormapsOf(image)
-  const bytes = image.dims.reduce((a, b) => a * b) * 2
   // Bright all over, a brightfield channel would hide the fluorescence.
   const isMixed = !image.channels.every(isBrightfield)
-  let left = Math.max(1, Math.floor(BUDGET / bytes))
+  let left = mustAsk(image)
+    ? 0
+    : Math.max(1, Math.floor(BUDGET / channelBytes(image)))
   el('channels').replaceChildren(
     ...image.channels.map((channel, c) => {
       const label = document.createElement('label')
@@ -393,7 +434,11 @@ async function load() {
   el('time').disabled = true
   if (!channels.length) {
     await nv1.loadVolumes([])
-    return say(`${title}: no channel ticked`)
+    return say(
+      mustAsk(image)
+        ? `${title}: ${Math.round(channelBytes(image) / 2 ** 20)} MiB a channel, so none is read yet. Tick one to read it.`
+        : `${title}: no channel ticked`,
+    )
   }
   say(`Reading ${title}...`)
   const colormaps = colormapsOf(image)
@@ -419,7 +464,7 @@ async function load() {
     const um = image.spacingUm?.[0]
     summary =
       `${title}: ${x} x ${y}${z > 1 ? ` x ${z}` : ''}, ` +
-      `${um ? `${um.toFixed(3)} µm a pixel` : 'not calibrated'}, as recorded` +
+      `${um ? `${um.toFixed(3)} µm a pixel` : 'not calibrated'}, ${field.open ? image.name.toLowerCase() : 'as recorded'}` +
       `${credit && `. ${credit}`}`
     say(summary)
   } catch (error) {
@@ -435,12 +480,30 @@ async function load() {
   refresh()
 }
 
+const VENDOR_INDEX = /\.(xml|mlf|htd)$/i
+/** A vendor's folder can hold a Zarr made from it, and a Zarr other XML. */
+const VENDOR_FILE = /^(index(\.idx)?\.xml|measurementdata\.mlf|.*\.htd)$/i
+/** A plate from its URL or files, by the reader their names call for. */
+async function readPlate(source) {
+  const isUrl = typeof source === 'string'
+  const isZip =
+    !isUrl && source.length === 1 && /\.(zip|ozx)$/i.test(source[0].name)
+  const isZarr = isUrl
+    ? !VENDOR_INDEX.test(new URL(source, location.href).pathname)
+    : isZip ||
+      (source.some((f) => /^(zarr\.json|\.zattrs)$/.test(f.name)) &&
+        !source.some((f) => VENDOR_FILE.test(f.name)))
+  if (!isZarr) return openPlate(source)
+  const { openOmeZarrPlate } = await import('@niivue/nv-ext-tile/zarr')
+  return openOmeZarrPlate(isZip ? source[0] : source)
+}
+
 let opening = 0
 async function open(source, label, nextCredit = '') {
   const mine = ++opening
   say(`Opening ${label}...`)
   try {
-    const next = await openPlate(source)
+    const next = await readPlate(source)
     if (mine !== opening) return false
     plate = next
     plateSource = source
@@ -451,7 +514,7 @@ async function open(source, label, nextCredit = '') {
     const start =
       plate.wells.find((w) => wellStatus(w) !== 'unavailable') ?? plate.wells[0]
     await pickWell(start)
-    return true
+    return mine === opening
   } catch (error) {
     if (mine === opening) say(`Could not open ${label}: ${error.message}`)
     console.error(error)
@@ -471,7 +534,7 @@ async function openUrl(url) {
   plateSelect.value = shown
 }
 for (const { label, url } of SAMPLES) plateSelect.append(new Option(label, url))
-plateSelect.append(new Option('Index URL...', CUSTOM))
+plateSelect.append(new Option('Plate URL...', CUSTOM))
 const localOption = new Option('Your own plate', LOCAL)
 localOption.hidden = true
 plateSelect.append(localOption)
@@ -481,7 +544,7 @@ plateSelect.onchange = async () => {
     plateSelect.value = shown
     url = window
       .prompt(
-        'URL of a MeasurementData.mlf or Index.idx.xml (the host must send CORS)',
+        'URL of a MeasurementData.mlf, Index.idx.xml, Harmony Index.xml or OME-Zarr plate (the host must send CORS)',
       )
       ?.trim()
     if (!url) return

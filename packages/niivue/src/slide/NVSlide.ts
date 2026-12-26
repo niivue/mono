@@ -65,6 +65,7 @@ export type NVSlideTileCodec =
   | 'image/jpeg'
   | 'image/jp2'
   | 'image/jls'
+  | 'image/jpeg-lossless' // SOF3, which browsers cannot decode
 
 /** Sample types a tile may hold: unsigned 8 or 16 bit, int16, float32. */
 export type NVSlideSampleArray =

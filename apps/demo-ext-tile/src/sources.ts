@@ -51,6 +51,7 @@ const OPENSLIDE_CREDITS: Record<string, NVSlideAttribution> = {
   'Olympus/OS-1.zip': { license: FREE },
   'Mirax/Mirax2-Fluorescence-1.zip': { credit: 'Yves Sucaet', license: FREE },
   'Leica/Leica-1.scn': { credit: 'Yves Sucaet', license: FREE },
+  'Leica/Leica-Fluorescence-1.scn': { credit: 'Yves Sucaet', license: FREE },
   'Ventana/Ventana-1.bif': { credit: 'PathAI' },
   'DICOM/3DHISTECH-1.zip': { credit: '3DHISTECH' },
   'DICOM/3DHISTECH-2.zip': { credit: 'Dr. Mario Kreutzfeldt' },
@@ -123,6 +124,9 @@ const zarrOption = (name: string, note: string) =>
 // Precomputed states every resolution in nm, so this sky image claims 1 um
 // pixels; it opens uncalibrated (no ruler, measurements in pixels).
 const CARINA = 'precomputed://https://data.niivue.com/precomputed/carina'
+const IDR = 'https://livingobjects.ebi.ac.uk/idr/zarr/'
+// Its store states 1 um pixels, a 14 cm organoid: it opens uncalibrated too.
+const ORGANOID = `${IDR}v0.5/idr0083/9822152.zarr`
 const JWST = 'https://stpubdata.s3.amazonaws.com/jwst/public/'
 const jwstCredit = (title: string, program: string): NVSlideAttribution => ({
   title: `${title}, JWST program ${program}`,
@@ -156,13 +160,21 @@ const placenta = (folder: string) =>
     ],
   )
 // Zeiss CZI: one file, but not opened by URL either.
-const KIDNEY = 'https://data.niivue.com/microscopy/mouse-kidney'
+const MICROSCOPY = 'https://data.niivue.com/microscopy/'
+const KIDNEY = `${MICROSCOPY}mouse-kidney`
 const ONE_FILE = { folder: '', files: [] }
 const kidneyOption = (path: string, original: string, note: string) =>
   credited(
     new Option(`Mouse kidney, ${note}`, KIDNEY + path),
     openslideCredit(`Zeiss/${original}`),
   )
+const zeissOption = (name: string, title: string, size: string) =>
+  credited(new Option(`${title} (${size})`, `${MICROSCOPY}${name}.czi`), {
+    title,
+    credit: 'ZEISS, Sebastian Rhode',
+    license: 'GPL-3.0',
+    url: 'https://github.com/zeissmicroscopy/ZEN_API_Python_CZI_workshop',
+  })
 const FOLDER_SLIDES: Record<
   string,
   {
@@ -202,6 +214,8 @@ const FOLDER_SLIDES: Record<
   [`${KIDNEY}-jpegxr.czi`]: ONE_FILE,
   [`${KIDNEY}-20x-jpegxr.czi`]: ONE_FILE,
   [`${KIDNEY}-flat-jpegxr.czi`]: ONE_FILE,
+  [`${MICROSCOPY}brain-sections-dapi.czi`]: ONE_FILE,
+  [`${MICROSCOPY}cells-dapi-phase.czi`]: ONE_FILE,
 }
 const placentaOption = (name: string, format: string) =>
   credited(new Option(`Placenta, ${format}`, `${STREAMING}mrxs/${name}.mrxs`), {
@@ -231,6 +245,7 @@ export const sourceGroups = [
     tiffOption('Philips-TIFF/Philips-2.tiff', '914 MB'),
     tiffOption('Philips-TIFF/Philips-4.tiff', '291 MB, sparse'),
     tiffOption('Leica/Leica-1.scn', '292 MB'),
+    tiffOption('Leica/Leica-Fluorescence-1.scn', '22 MB, 3 channels'),
     tiffOption('Ventana/Ventana-1.bif', '227 MB, tile joints placed'),
     credited(
       new Option(
@@ -266,6 +281,8 @@ export const sourceGroups = [
     kidneyOption('-jpegxr.czi', 'Zeiss-5-JXR.czi', 'JPEG XR (69 MB)'),
     kidneyOption('-20x-jpegxr.czi', 'Zeiss-5-Cropped.czi', '20x (80 MB)'),
     kidneyOption('-flat-jpegxr.czi', 'Zeiss-5-Flat.czi', 'no pyramid (52 MB)'),
+    zeissOption('brain-sections-dapi', 'Brain sections, DAPI', '82 MB'),
+    zeissOption('cells-dapi-phase', 'Cells, DAPI and phase', '32 MB'),
   ]),
   group('3DHISTECH MIRAX', [
     credited(
@@ -344,6 +361,61 @@ export const sourceGroups = [
         citation:
           'Burrell, A., et al. (2026). A nanopathology pipeline for clinical research across scales using human tissue. BioImage Archive. https://doi.org/10.6019/S-BIAD2606',
         license: 'CC0',
+      },
+    ),
+    // Read from the Image Data Resource itself (EBI).
+    credited(
+      new Option(
+        'Multicolor mouse brain, IDR (19120 x 13350, 91 slices)',
+        `${IDR}v0.4/idr0048A/9846152.zarr`,
+      ),
+      {
+        title: 'Multicolor mouse brain, ChroMS microscopy, idr0048',
+        citation:
+          'Abdeladim, L., et al. (2019). Nature Communications. Image Data Resource. https://doi.org/10.17867/10000142',
+        // As IDR's study page states; its DataCite record says CC BY.
+        license: 'CC BY-NC 4.0',
+        url: 'https://doi.org/10.1038/s41467-019-09552-9',
+      },
+    ),
+    credited(
+      new Option(
+        'Intestinal organoid with SARS-CoV-2, IDR (144384 x 93184, EM)',
+        ORGANOID,
+      ),
+      {
+        title:
+          'Human intestinal organoid infected with SARS-CoV-2, TEM, idr0083',
+        citation:
+          'Lamers, M. M., et al. (2020). Science. Image Data Resource. https://doi.org/10.17867/10000135',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.1126/science.abc1669',
+      },
+    ),
+    credited(
+      new Option(
+        'Arabidopsis flower, IDR (light-sheet, 4 channels)',
+        `${IDR}v0.3/9836842.zarr`,
+      ),
+      {
+        title: 'Arabidopsis flower, light-sheet, idr0077',
+        citation:
+          'Valuchova, S., et al. (2020). eLife. Image Data Resource. https://doi.org/10.17867/10000144',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.7554/eLife.52546',
+      },
+    ),
+    credited(
+      new Option(
+        'Actin and microtubules, IDR (3 channels, 12 slices)',
+        `${IDR}v0.5/idr0050/4995115.zarr`,
+      ),
+      {
+        title: 'Endothelial cells under cyclic strain, idr0050',
+        citation:
+          'Springer, R., et al. (2019). PLOS ONE. Image Data Resource. https://doi.org/10.17867/10000119',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.1371/journal.pone.0210570',
       },
     ),
     zarrOption('webb-cosmic-cliffs', '238 MB, RGB'),
@@ -590,7 +662,7 @@ export async function listUrl(url: string, options: OpenSlideOptions) {
   }
   // The candidate reads `options` when it opens.
   if (first?.kind.endsWith('tiff')) options.pool = tiffPool()
-  if (first && url === CARINA) {
+  if (first && (url === CARINA || url === ORGANOID)) {
     const open = first.open
     first.open = async (signal) => {
       const source = await open(signal)

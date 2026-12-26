@@ -107,6 +107,27 @@ await nv.loadVolumes([
 Saving the scene as a document keeps the frame on screen as an ordinary
 volume.
 
+## Multi-well plates
+
+`openOmeZarrPlate` lists the wells of a plate and the places imaged in each
+(its fields). Image data is fetched only for the field you load:
+
+```js
+import { loadMicroscopyVolumes } from '@niivue/nv-ext-microscopy'
+import { openOmeZarrPlate } from '@niivue/nv-ext-tile/zarr'
+
+const plate = await openOmeZarrPlate('https://example.org/plate.zarr')
+const well = plate.wells.find((w) => w.name === 'B03')
+const field = well.fields[0]
+await field.open() // finds its channels, size and time points
+await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
+```
+
+It also takes the files of a plate's folder, or a zipped plate. A field missing
+from the store is marked `unavailable`, and `plate.problems` lists anything the
+plate's description gets wrong, such as a well listed twice.
+[Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).
+
 ## Segmentations and labels
 
 A store marked as a label image (it has `image-label` metadata) loads with
@@ -192,12 +213,15 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
 - The usual compressors (blosc, gzip, zstd and others) and sharded arrays.
 - Voxel spacing and position come from the store: millimetres when every
   spatial axis is in mm or larger, else micrometres (the crosshair readout
-  names the unit when it is not mm). Every channel and level of a store
-  lines up in the same place.
+  names the unit when it is not mm). A store that states no unit loads without
+  one. Every channel and level of a store lines up in the same place.
 - Without an affine, axes that state an RFC-4 anatomical direction
   (left/right, anterior/posterior, inferior/superior) are placed on RAS;
   otherwise row 0 shows at the top of an axial view and slice 0 is superior.
-- A 0.6 `affine` places and orients the volume, its x, y, z read as RAS+.
+  Unless every spatial axis states one, no orientation letters, compass or
+  cube are drawn while the image is the background.
+- A 0.6 `affine` places and orients the volume. Its x, y, z are read as RAS+
+  unless all three state an anatomical direction, such as LPS.
   Streaming refuses one near 45 degrees oblique; loading a whole level
   takes any angle.
 

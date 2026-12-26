@@ -11,7 +11,7 @@
   "dependencies": {
     "@astrojs/markdown-satteri": "0.4.9",
     "@astrojs/starlight": "0.42.11",
-    "@niivue/dcm2niix": "^1.4.20261105-rc.3",
+    "@niivue/dcm2niix": "^1.4.20261225-rc.0",
     "@niivue/niimath": "^1.4.20261114",
     "@niivue/niivue": "workspace:*",
     "astro": "7.4.11",

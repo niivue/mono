@@ -122,6 +122,14 @@ nv.sliceAlignment = 'image' // default: 'world'
 - Mosaics, custom layouts, multi-instance views, 3D renders and scenes with
   only meshes stay in world space.
 
+## Images without an orientation
+
+A picture, a TIFF or an OME-Zarr that states no anatomical orientation shows no
+edge letters, compass or orientation cube while it is the background. Your
+settings are kept, so they return with a background that has one. If you give
+such an image an anatomical affine, call
+`setVolume(0, { isOrientationUnknown: false })`.
+
 ## Mosaics
 
 A mosaic shows many slices at once. Set `mosaicString` to a short list of

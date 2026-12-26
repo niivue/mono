@@ -363,6 +363,7 @@ export async function restoreStreamedVolume(
       // The descriptor with the source's current revision, for the next save.
       descriptor: { ...v.source.descriptor, revision: src.revision },
     })
+    chunked.volume.isOrientationUnknown = v.isOrientationUnknown
     reservation.chunkSource = chunked.volume.chunkSource
     await chunked.init()
   } catch (err) {

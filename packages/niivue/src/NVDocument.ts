@@ -85,6 +85,7 @@ import type {
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
 import { isPairedDataLinkable } from '@/volume/pairedImage'
+import { convertSpatialUnits, spatialCode } from '@/volume/utils'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -156,6 +157,12 @@ export type NVDocumentVolume = {
   modulationImage?: string
   isColorbarVisible?: boolean
   isLegendVisible?: boolean
+  /** Written only when true. Absent, the volume counts as oriented whatever
+   * its file says, so older documents open as they were saved. */
+  isOrientationUnknown?: boolean
+  /** NIfTI spatial code (1 m, 2 mm, 3 um) the volume had in the scene. Written
+   * when its header is not embedded: the file or source may state another. */
+  spatialUnit?: number
   frame4D?: number
   /**
    * Lazy or streamed source (no version bump: an older reader keeps the
@@ -488,6 +495,7 @@ export function serialize(
         ]),
       }
       if (v.visible === false) vol.visible = false
+      if (v.isOrientationUnknown) vol.isOrientationUnknown = true
       const source = documentSource(v, kept)
       if (source) vol.source = source
       if (v.hiddenLabels?.length) vol.hiddenLabels = [...v.hiddenLabels]
@@ -548,6 +556,8 @@ export function serialize(
         }
       }
 
+      const unit = spatialCode(v.hdr.xyzt_units)
+      if (!vol.data && unit) vol.spatialUnit = unit
       return vol
     })
 
@@ -1077,6 +1087,7 @@ export function installVolume(
   prepared: NVImage,
   v: NVDocumentVolume,
 ): NVImage {
+  convertSpatialUnits(prepared, v.spatialUnit ?? 0)
   const vol = model.addPreparedVolume(prepared)
   // Restore the saved id so `modulationImage` / `attachedToId` links keep
   // pointing at the same volume. addPreparedVolume derived one from the name, which
@@ -1086,6 +1097,7 @@ export function installVolume(
   if (v.id !== undefined && v.id !== vol.id)
     vol.id = uniqueVolumeId(v.id, model.volumes, vol)
   if (v.isLegendVisible !== undefined) vol.isLegendVisible = v.isLegendVisible
+  vol.isOrientationUnknown = v.isOrientationUnknown
   if (v.frame4D !== undefined) vol.frame4D = v.frame4D
   // The modulator link is just a volume-id string; resolution is deferred
   // to render time (find-by-id), so it is safe even if the modulator volume

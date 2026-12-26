@@ -40,6 +40,7 @@ import { registerJpegxl } from './jpegxlCodec'
 import {
   allocTypedArrayLike,
   checkOmeZarrIndex,
+  hasLengthUnit,
   type OmeZarrAxis,
   type OmeZarrAxisIndices,
   type OmeZarrInfo,
@@ -52,6 +53,7 @@ import {
   omeZarrSpatialOrder,
   omeZarrSpatialScaleUm,
   parseOmeZarrAttrs,
+  RAS_TERMS,
 } from './omeZarr'
 import { ZIP_URL, zipStore } from './zipStore'
 
@@ -622,18 +624,6 @@ export function defaultOmeZarrLevel(
   return source.levels.length - 1
 }
 
-// RFC-4 anatomical directions (lowest to highest index) as RAS world axis and
-// sign. Quadruped and tissue terms (rostral, dorsal, apical, ...) have no one
-// RAS reading, so those axes take the default turn.
-const RAS_TERMS: Record<string, readonly [number, number]> = {
-  'left-to-right': [0, 1],
-  'right-to-left': [0, -1],
-  'posterior-to-anterior': [1, 1],
-  'anterior-to-posterior': [1, -1],
-  'inferior-to-superior': [2, 1],
-  'superior-to-inferior': [2, -1],
-}
-
 // Image axes (row 0 at the top, z into the screen) turned 180 degrees about x,
 // diag(1, -1, -1), so row 0 is at the top of an axial view. A turn, not a y
 // mirror: handedness is kept.
@@ -672,6 +662,22 @@ function anatomicalAxes(
   const det = parity * axes.reduce((p, [, s]) => p * s, 1)
   if (det < 0) axes[last] = [axes[last][0], -axes[last][1]]
   return axes
+}
+
+/**
+ * Whether the store places every spatial axis anatomically: by a 0.6 affine, or
+ * by an RFC-4 direction with a RAS reading on each axis, no two on one RAS axis.
+ */
+export function isOmeZarrOriented({
+  info,
+  axes,
+  indices,
+}: Pick<OmeZarrSource, 'info' | 'axes' | 'indices'>): boolean {
+  if (info.affine) return true
+  const worlds = indices.spatial.map(
+    (a): number | undefined => RAS_TERMS[axes[a].orientation ?? '']?.[0],
+  )
+  return !worlds.includes(undefined) && new Set(worlds).size === worlds.length
 }
 
 /**
@@ -727,19 +733,28 @@ export function omeZarrVoxelToWorld(
 
 /**
  * Scene units handed to core for a store: millimetres when every spatial axis
- * is in millimetres or larger (CT specimens), else micrometres (microscopy).
- * `perUm` converts this module's micrometres to them.
+ * is in millimetres or larger (CT specimens), else micrometres (microscopy),
+ * left unstated when no spatial axis, or none an affine maps to, has a known
+ * length unit. `perUm` converts this module's micrometres to them. A
+ * `storedOrder` load ignores the affine.
  */
-export function omeZarrSceneUnits(source: OmeZarrSource): {
+export function omeZarrSceneUnits(
+  source: OmeZarrSource,
+  storedOrder = false,
+): {
   xyztUnits: number
   perUm: number
 } {
-  const mm = source.indices.spatial.every(
-    (a) => omeAxisMicrons(source.axes[a]) >= 1000,
-  )
-  return mm
-    ? { xyztUnits: 10, perUm: 1e-3 } // mm + sec
-    : { xyztUnits: withSpatialUnits(10, NIFTI_UNITS_MICRON), perUm: 1 }
+  const axes = source.indices.spatial.map((a) => source.axes[a])
+  const { affine, isAffineCalibrated } = source.info
+  const isStated =
+    affine && !storedOrder ? isAffineCalibrated : axes.some(hasLengthUnit)
+  if (isStated && axes.every((axis) => omeAxisMicrons(axis) >= 1000))
+    return { xyztUnits: 10, perUm: 1e-3 } // mm + sec
+  return {
+    xyztUnits: withSpatialUnits(10, isStated ? NIFTI_UNITS_MICRON : 0),
+    perUm: 1,
+  }
 }
 
 /**
@@ -836,6 +851,38 @@ export function omeZarrBlockToDisplay(
   return { img, dims: [nx, ny, nz] }
 }
 
+/** One channel of `levels[level]` at timepoint `t`, x fastest. */
+export async function readOmeZarrFrame(
+  { arrays, indices, order }: OmeZarrSource,
+  level: number,
+  channel: number,
+  t: number,
+  signal?: AbortSignal,
+): Promise<TypedVoxelArray> {
+  const array = arrays[level]
+  // Spatial axes stay whole (null); time and channel pin to one index; any
+  // other axis the file declares is pinned to its first entry.
+  const selection = array.shape.map((_extent, axis) => {
+    if (axis === indices.channel) {
+      return channel
+    }
+    if (axis === indices.time) {
+      return t
+    }
+    return indices.spatial.includes(axis) ? null : 0
+  })
+  const block = await zarr.get(array, selection, { signal })
+  if (typeof block !== 'object' || block === null || !('data' in block)) {
+    throw new Error('OME-Zarr: reading a level returned no block')
+  }
+  return omeZarrBlockToDisplay(
+    block.data as TypedVoxelArray,
+    block.shape,
+    block.stride,
+    order,
+  ).img
+}
+
 /**
  * Build the per-channel load options from an already-opened store.
  *
@@ -862,40 +909,13 @@ export async function omeZarrVolumesFrom(
   // Validate up front so a bad index fails before any chunk is fetched.
   for (const channel of wanted) checkOmeZarrIndex('channel', channel, total)
 
-  const { indices, order } = source
-  const array = source.arrays[level]
   const dtype = source.levels[level].dtype
   const labels = options.labels ?? source.info.isLabel
   const colormaps = channelColormapsFor(
     wanted.map((channel) => source.info.channels[channel]?.color),
   )
-  // Spatial axes stay whole (null); time and channel pin to one index; any
-  // other axis the file declares is pinned to its first entry.
-  const readFrame = async (
-    channel: number,
-    t: number,
-    signal?: AbortSignal,
-  ): Promise<TypedVoxelArray> => {
-    const selection = array.shape.map((_extent, axis) => {
-      if (axis === indices.channel) {
-        return channel
-      }
-      if (axis === indices.time) {
-        return t
-      }
-      return indices.spatial.includes(axis) ? null : 0
-    })
-    const block = await zarr.get(array, selection, { signal })
-    if (typeof block !== 'object' || block === null || !('data' in block)) {
-      throw new Error('OME-Zarr: reading a level returned no block')
-    }
-    return omeZarrBlockToDisplay(
-      block.data as TypedVoxelArray,
-      block.shape,
-      block.stride,
-      order,
-    ).img
-  }
+  const readFrame = (channel: number, t: number, signal?: AbortSignal) =>
+    readOmeZarrFrame(source, level, channel, t, signal)
   const frames = options.lazyTime
     ? omeZarrFrameCache(
         options.frameCacheBytes ?? OME_ZARR_FRAME_CACHE_BYTES,
@@ -912,6 +932,7 @@ export async function omeZarrVolumesFrom(
     : null
   const group = typeof options.lazyTime === 'object' ? options.lazyTime : {}
   const units = omeZarrSceneUnits(source)
+  const isOrientationUnknown = !isOmeZarrOriented(source)
   const volumes = new Array<ImageFromUrlOptions>(wanted.length)
   // zarr.get already fetches a channel's chunks at once, so parallel channels
   // only help small, latency-bound channels; cap the bytes held in flight.
@@ -965,6 +986,7 @@ export async function omeZarrVolumesFrom(
         ),
         // Only 'all' loads inactive channels; requested ones always show.
         visible: options.channels !== 'all' || display.visible,
+        isOrientationUnknown,
         ...(frameSource ? { frameSource } : {}),
       }
     }

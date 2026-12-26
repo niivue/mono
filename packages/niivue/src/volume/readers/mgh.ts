@@ -123,6 +123,7 @@ export function readHeader(raw: Uint8Array, filename = ''): NIFTI1 {
   // study_aseg.mgz/ says nothing about the file.
   const base = filename.replace(/^.*[\\/]/, '')
   const hdr = new nifti.NIFTI1() as NIFTI1
+  hdr.xyzt_units = 10 // mm, seconds
   if (raw.byteLength < 284) {
     log.error('File too small to be a valid MGH/MGZ header.')
     throw new Error('Invalid MGH/MGZ header')

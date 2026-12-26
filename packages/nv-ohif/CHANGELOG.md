@@ -1,3 +1,122 @@
+## 1.0.0-rc.402 (2026-12-26)
+
+### Features
+
+- **nv-ext-tile:** open Olympus VSI slides stored as lossless JPEG ([#1071](https://github.com/niivue/mono/pull/1071))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.352
+- Updated nv-ext-drawing to 1.0.0-rc.354
+- Updated nv-ext-tile to 1.0.0-rc.268
+- Updated uikit to 1.0.0-rc.265
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.401 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.351
+- Updated nv-ext-drawing to 1.0.0-rc.353
+- Updated nv-ext-tile to 1.0.0-rc.267
+
+## 1.0.0-rc.400 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.350
+- Updated nv-ext-drawing to 1.0.0-rc.352
+- Updated nv-ext-tile to 1.0.0-rc.266
+
+## 1.0.0-rc.399 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.349
+- Updated nv-ext-drawing to 1.0.0-rc.351
+- Updated nv-ext-tile to 1.0.0-rc.265
+
+## 1.0.0-rc.398 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.348
+- Updated nv-ext-drawing to 1.0.0-rc.350
+- Updated nv-ext-tile to 1.0.0-rc.264
+
+## 1.0.0-rc.397 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.347
+- Updated nv-ext-drawing to 1.0.0-rc.349
+- Updated nv-ext-tile to 1.0.0-rc.263
+
+## 1.0.0-rc.396 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.262
+
+## 1.0.0-rc.395 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.346
+- Updated nv-ext-drawing to 1.0.0-rc.348
+- Updated nv-ext-tile to 1.0.0-rc.261
+
+## 1.0.0-rc.394 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.345
+- Updated nv-ext-drawing to 1.0.0-rc.347
+- Updated nv-ext-tile to 1.0.0-rc.260
+
+## 1.0.0-rc.393 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.344
+- Updated nv-ext-drawing to 1.0.0-rc.346
+- Updated nv-ext-tile to 1.0.0-rc.259
+
+## 1.0.0-rc.392 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.343
+- Updated nv-ext-drawing to 1.0.0-rc.345
+- Updated nv-ext-tile to 1.0.0-rc.258
+
+## 1.0.0-rc.391 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.342
+- Updated nv-ext-drawing to 1.0.0-rc.344
+- Updated nv-ext-tile to 1.0.0-rc.257
+
+## 1.0.0-rc.390 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.341
+- Updated nv-ext-drawing to 1.0.0-rc.343
+- Updated nv-ext-tile to 1.0.0-rc.256
+
+## 1.0.0-rc.389 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.340
+- Updated nv-ext-drawing to 1.0.0-rc.342
+- Updated nv-ext-tile to 1.0.0-rc.255
+
 ## 1.0.0-rc.388 (2026-12-25)
 
 ### Updated Dependencies

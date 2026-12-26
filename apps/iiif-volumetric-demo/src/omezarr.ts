@@ -1170,6 +1170,7 @@ function createStreamingVolume(
       modulateAlpha: 0,
       isColorbarVisible: true,
       isLegendVisible: false,
+      isOrientationUnknown: true,
       colormapLabel: null,
       chunkPlan,
       chunkSource,

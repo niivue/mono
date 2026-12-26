@@ -18,6 +18,7 @@ export function dsiStudioHeader(
 ): NIFTI1 {
   const [nx, ny, nz] = mat.dimension
   const hdr = nifti1Header([nVols > 1 ? 4 : 3, nx, ny, nz, nVols, 0, 0, 0])
+  hdr.xyzt_units = 10 // mm, seconds
   hdr.pixDims[1] = mat.voxel_size[0]
   hdr.pixDims[2] = mat.voxel_size[1]
   hdr.pixDims[3] = mat.voxel_size[2]

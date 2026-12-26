@@ -152,24 +152,79 @@ export function spatialUnit(xyztUnits: number): { label: string; mm: number } {
   }
 }
 
+/** The NIfTI spatial code in `xyztUnits`, 0 when it states no known unit. */
+export function spatialCode(xyztUnits: number): number {
+  const code = xyztUnits & 0x07
+  return code <= NIFTI_UNITS_MICRON ? code : 0
+}
+
+function scaleAffine(m: number[][], scale: number): number[][] {
+  return m.map((row, i) => (i < 3 ? row.map((v) => v * scale) : [...row]))
+}
+
+/** The affine of `vol` in the unit of `target`, as is when either is unknown. */
+export function affineInUnitOf(
+  vol: { hdr: NIFTIHeader },
+  target: NVImage,
+): number[][] {
+  const from = spatialCode(vol.hdr.xyzt_units)
+  const to = spatialCode(target.hdr.xyzt_units)
+  if (!from || !to) return vol.hdr.affine
+  return scaleAffine(vol.hdr.affine, spatialUnit(from).mm / spatialUnit(to).mm)
+}
+
 /**
- * Warn for each of `volumes` whose spatial units differ from `base`'s: labels
- * follow the base volume, so mixed units are unsupported.
+ * Restate `vol` in the unit of NIfTI spatial code `code` (0: no change). One
+ * that states no unit is only labelled: its numbers are taken to be in `code`.
+ * Its header and loaded pose are replaced, not edited: a volume copied from
+ * another viewer shares them.
  */
-export function warnMixedUnits(
-  base: { hdr: { xyzt_units: number } } | undefined,
-  volumes: readonly { name: string; hdr: { xyzt_units: number } }[],
-): void {
-  if (!base) return
-  const baseUnit = spatialUnit(base.hdr.xyzt_units).label
-  for (const v of volumes) {
-    const unit = spatialUnit(v.hdr.xyzt_units).label
-    if (unit !== baseUnit) {
-      log.warn(
-        `Volume '${v.name}' is in ${unit} but the base volume is in ${baseUnit}; mixed units are unsupported`,
-      )
-    }
+export function convertSpatialUnits(vol: NVImage, code: number): void {
+  const from = spatialCode(vol.hdr.xyzt_units)
+  if (!code || from === code) return
+  const xyzt_units = withSpatialUnits(vol.hdr.xyzt_units, code)
+  if (!from) {
+    vol.hdr = cloneNiftiHeader(vol.hdr, { xyzt_units })
+    return
   }
+  const scale = spatialUnit(from).mm / spatialUnit(code).mm
+  const scaleOffsets = (f: TransformFields | NIFTIHeader) => ({
+    qoffset_x: f.qoffset_x * scale,
+    qoffset_y: f.qoffset_y * scale,
+    qoffset_z: f.qoffset_z * scale,
+  })
+  const { hdr, originalAffine, originalForms } = vol
+  vol.hdr = cloneNiftiHeader(hdr, {
+    ...scaleOffsets(hdr),
+    affine: scaleAffine(hdr.affine, scale),
+    pixDims: hdr.pixDims.map((v, i) => (i > 0 && i < 4 ? v * scale : v)),
+    xyzt_units,
+  })
+  if (originalAffine) vol.originalAffine = scaleAffine(originalAffine, scale)
+  if (originalForms)
+    vol.originalForms = {
+      ...originalForms,
+      ...scaleOffsets(originalForms),
+      pixDims: originalForms.pixDims.map((v) => v * scale),
+    }
+  vol.extentsMin = vec3.scale(vec3.create(), vol.extentsMin, scale)
+  vol.extentsMax = vec3.scale(vec3.create(), vol.extentsMax, scale)
+  initVolumeGeometry(vol)
+}
+
+/**
+ * Convert `volumes` to spatial code `scene`, or by default to the unit of the
+ * first that states one, normally the background. Run whenever volumes join a
+ * scene, so all share a unit, and removing or reordering them needs no
+ * conversion.
+ */
+export function unifySpatialUnits(
+  volumes: readonly NVImage[],
+  scene = 0,
+): void {
+  const codes = volumes.map((v) => spatialCode(v.hdr.xyzt_units))
+  const code = scene || (codes.find((c) => c > 0) ?? 0)
+  for (const vol of volumes) convertSpatialUnits(vol, code)
 }
 
 /**
@@ -972,11 +1027,7 @@ export function hdrToArrayBuffer(
   view.setInt16(120, hdr.slice_end, isLittleEndian)
   // slice_code, xyzt_units
   view.setUint8(122, hdr.slice_code)
-  if (hdr.xyzt_units === 0) {
-    view.setUint8(123, 10)
-  } else {
-    view.setUint8(123, hdr.xyzt_units)
-  }
+  view.setUint8(123, hdr.xyzt_units)
 
   // cal_max, cal_min, slice_duration, toffset
   if (isDrawing8) {

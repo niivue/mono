@@ -222,7 +222,10 @@ function showPlate() {
     items.push(cell)
   }
   grid.replaceChildren(...items)
-  el('problems').textContent = plate.problems?.join('. ') ?? ''
+  const [first = '', ...rest] = plate.problems ?? []
+  el('problems').textContent =
+    first + (rest.length ? ` (and ${rest.length} more)` : '')
+  el('problems').title = plate.problems?.join('\n') ?? ''
 }
 
 /** The fields where the stage put them, or a numbered list without positions. */
@@ -478,6 +481,8 @@ async function load() {
 }
 
 const VENDOR_INDEX = /\.(xml|mlf|htd)$/i
+/** A vendor's folder can hold a Zarr made from it, and a Zarr other XML. */
+const VENDOR_FILE = /^(index(\.idx)?\.xml|measurementdata\.mlf|.*\.htd)$/i
 /** A plate from its URL or files, by the reader their names call for. */
 async function readPlate(source) {
   const isUrl = typeof source === 'string'
@@ -485,7 +490,9 @@ async function readPlate(source) {
     !isUrl && source.length === 1 && /\.(zip|ozx)$/i.test(source[0].name)
   const isZarr = isUrl
     ? !VENDOR_INDEX.test(new URL(source, location.href).pathname)
-    : isZip || source.some((f) => /^(zarr\.json|\.zattrs)$/.test(f.name))
+    : isZip ||
+      (source.some((f) => /^(zarr\.json|\.zattrs)$/.test(f.name)) &&
+        !source.some((f) => VENDOR_FILE.test(f.name)))
   if (!isZarr) return openPlate(source)
   const { openOmeZarrPlate } = await import('@niivue/nv-ext-tile/zarr')
   return openOmeZarrPlate(isZip ? source[0] : source)
@@ -507,7 +514,7 @@ async function open(source, label, nextCredit = '') {
     const start =
       plate.wells.find((w) => wellStatus(w) !== 'unavailable') ?? plate.wells[0]
     await pickWell(start)
-    return true
+    return mine === opening
   } catch (error) {
     if (mine === opening) say(`Could not open ${label}: ${error.message}`)
     console.error(error)

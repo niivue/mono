@@ -17,8 +17,8 @@ export interface Block {
   pixelType?: number
 }
 
-/** A file of `blocks`; numbers are 16-bit samples. */
-export function czi(blocks: Block[]) {
+/** A file of `blocks`, whose mosaic has `sizeM` tiles; numbers are 16-bit samples. */
+export function czi(blocks: Block[], sizeM?: number) {
   const parts: Buffer[] = []
   let at = 0
   const segment = (id: string, data: Buffer) => {
@@ -79,7 +79,7 @@ export function czi(blocks: Block[]) {
     52,
   )
   const xml =
-    Buffer.from(`<?xml version="1.0"?><ImageDocument><Metadata><Information><Image><Dimensions>
+    Buffer.from(`<?xml version="1.0"?><ImageDocument><Metadata><Information><Image>${sizeM ? `<SizeM>${sizeM}</SizeM>` : ''}<Dimensions>
     <Channels><Channel Id="a" Name="Ch1"/><Channel Id="b" Name="Ch2"><Color>#FF00FF33</Color></Channel></Channels>
     <S><Scenes><Scene Index="0" Name="A1"/><Scene Index="1" Name="B&amp;2"/></Scenes></S>
     </Dimensions></Image></Information>

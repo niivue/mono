@@ -58,7 +58,7 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
         ${[1, 2, 3].flatMap((f) => [2, 1, 3].map((z) => phenixImage(f, z, f === 3 && z === 3 ? 'Error' : 'Ok'))).join('')}
         ${phenixImage(4, 1)}${phenixImage(4, 3)}</Images></EvaluationInputData>`,
       'Images/._Index.idx.xml': 'left by macOS',
-      'Images/Index.xml': '<Harmony 5, not read />',
+      'Images/Index.xml': '<EvaluationInputData xmlns="a/HarmonyV5">not read',
       ...Object.fromEntries(
         [1, 2, 3, 4].flatMap((f) =>
           [1, 2, 3]
@@ -90,6 +90,37 @@ test('Opera Phenix: a stack, and fields that lack a plane', async () => {
   expect(missing.problems).toEqual(['f2z3.tiff is missing'])
   expect(failed.problems).toEqual(['f3z3.tiff: recorded as "Error"'])
   expect(gap.problems).toEqual(['A & B: some slices are not recorded'])
+})
+
+test('Opera Phenix: Index.xml of Harmony 6 and 7 describes channels in Maps', async () => {
+  const image = (channel: number) =>
+    `<Image Version="1"><State>Ok</State><URL>r02c03/ch${channel}.tiff</URL><Row>2</Row><Col>3</Col>
+    <FieldID>1</FieldID><PlaneID>1</PlaneID><TimepointID>1</TimepointID><ChannelID>${channel}</ChannelID></Image>`
+  const entry = (channel: number, name: string, nm: number) =>
+    `<Entry ChannelID="${channel}"><ChannelName>${name}</ChannelName>
+    <ImageResolutionX Unit="m">5E-07</ImageResolutionX><ImageResolutionY Unit="m">5E-07</ImageResolutionY>
+    <ImageSizeX>2</ImageSizeX><ImageSizeY>1</ImageSizeY>
+    <MainEmissionWavelength Unit="nm">${nm}</MainEmissionWavelength></Entry>`
+  const files = (namespace: string) =>
+    folder({
+      'other/Index.xml': '<catalog xmlns="x" />',
+      'Images/Index.xml': `<EvaluationInputData Version="2" xmlns="${namespace}"><Name>P</Name>
+        <PlateRows>8</PlateRows><PlateColumns>12</PlateColumns><Wells /><Maps>
+        <Map><Entry ChannelID="1"><FlatfieldProfile /></Entry><Entry ChannelID="2" /></Map>
+        <Map>${entry(2, 'DAPI', 456)}${entry(1, 'GFP', 522)}</Map></Maps>
+        <Images>${image(1)}${image(2)}</Images></EvaluationInputData>`,
+      'Images/r02c03/ch1.tiff': tiff(1),
+      'Images/r02c03/ch2.tiff': tiff(2),
+    })
+  const plate = await openPlate(files('43B2/HarmonyV7'))
+  const [opened] = plate.wells[0].fields[0].images
+  expect(opened.channels).toMatchObject([
+    { name: 'GFP', color: [0, 255, 0] },
+    { name: 'DAPI', color: [0, 0, 255] },
+  ])
+  expect(opened.spacingUm?.[0]).toBeCloseTo(0.5)
+  expect(Array.from((await opened.read(0, [1]))[0])).toEqual([2, 2])
+  await expect(openPlate(files('x'))).rejects.toThrow('No plate here')
 })
 
 test('Opera Phenix: unequal steps are not joined, a cut index is refused', async () => {

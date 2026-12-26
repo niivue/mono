@@ -495,3 +495,69 @@ export function parseLsmInfo(bytes: number[] | undefined): LsmInfo | null {
     scanType: view.getUint16(88, true),
   }
 }
+
+/**
+ * Channel names a Zeiss LSM records, else its band centres in nm; an entry is
+ * undefined where it gives neither. `block` is CZ_LSMINFO, whose table offsets
+ * are absolute in `file`. Layout from tifffile (BSD-3).
+ */
+export function parseLsmChannelNames(
+  block: number[] | undefined,
+  file: Uint8Array<ArrayBuffer>,
+  channels: number,
+): (string | undefined)[] {
+  if (!block) return []
+  const info = new DataView(Uint8Array.from(block).buffer)
+  // Early versions of the block end before one or both offsets.
+  const offset = (at: number) =>
+    at + 4 <= block.length ? info.getUint32(at, true) : 0
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength)
+  const names = lsmColorNames(view, offset(108), channels)
+  const centres = lsmBandCentres(view, offset(204), channels)
+  return Array.from(
+    { length: channels },
+    (_unused, c) => names[c] || centres[c],
+  )
+}
+
+/** ChannelColors' names; none when the table does not match the channels. */
+function lsmColorNames(view: DataView, at: number, channels: number): string[] {
+  if (at === 0 || at + 24 > view.byteLength) return []
+  const end = at + view.getUint32(at, true)
+  if (end > view.byteLength || view.getUint32(at + 8, true) !== channels)
+    return []
+  const names: string[] = []
+  let pos = at + view.getUint32(at + 16, true)
+  while (names.length < channels && pos + 4 <= end) {
+    const start = pos + 4
+    pos = start + view.getUint32(pos, true)
+    if (pos > end) break
+    const text = new Uint8Array(
+      view.buffer,
+      view.byteOffset + start,
+      pos - start,
+    )
+    names.push(
+      new TextDecoder('windows-1252').decode(text).split('\0')[0].trim(),
+    )
+  }
+  return names
+}
+
+/** ChannelWavelength's bands, stored as start and stop in metres. */
+function lsmBandCentres(
+  view: DataView,
+  at: number,
+  channels: number,
+): (string | undefined)[] {
+  if (at === 0 || at + 4 + channels * 16 > view.byteLength) return []
+  if (view.getUint32(at, true) !== channels) return []
+  return Array.from({ length: channels }, (_unused, c) => {
+    const start = view.getFloat64(at + 4 + c * 16, true)
+    const stop = view.getFloat64(at + 12 + c * 16, true)
+    // Skip an unset or implausible band (over 100 um).
+    return start > 0 && stop >= start && stop < 1e-4
+      ? `${Math.round((start + stop) * 0.5e9)} nm`
+      : undefined
+  })
+}

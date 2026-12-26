@@ -1,3 +1,97 @@
+## 1.0.0-rc.398 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.348
+- Updated nv-ext-drawing to 1.0.0-rc.350
+- Updated nv-ext-tile to 1.0.0-rc.264
+
+## 1.0.0-rc.397 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.347
+- Updated nv-ext-drawing to 1.0.0-rc.349
+- Updated nv-ext-tile to 1.0.0-rc.263
+
+## 1.0.0-rc.396 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated nv-ext-tile to 1.0.0-rc.262
+
+## 1.0.0-rc.395 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.346
+- Updated nv-ext-drawing to 1.0.0-rc.348
+- Updated nv-ext-tile to 1.0.0-rc.261
+
+## 1.0.0-rc.394 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.345
+- Updated nv-ext-drawing to 1.0.0-rc.347
+- Updated nv-ext-tile to 1.0.0-rc.260
+
+## 1.0.0-rc.393 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.344
+- Updated nv-ext-drawing to 1.0.0-rc.346
+- Updated nv-ext-tile to 1.0.0-rc.259
+
+## 1.0.0-rc.392 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.343
+- Updated nv-ext-drawing to 1.0.0-rc.345
+- Updated nv-ext-tile to 1.0.0-rc.258
+
+## 1.0.0-rc.391 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.342
+- Updated nv-ext-drawing to 1.0.0-rc.344
+- Updated nv-ext-tile to 1.0.0-rc.257
+
+## 1.0.0-rc.390 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.341
+- Updated nv-ext-drawing to 1.0.0-rc.343
+- Updated nv-ext-tile to 1.0.0-rc.256
+
+## 1.0.0-rc.389 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.340
+- Updated nv-ext-drawing to 1.0.0-rc.342
+- Updated nv-ext-tile to 1.0.0-rc.255
+
+## 1.0.0-rc.388 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.339
+- Updated nv-ext-drawing to 1.0.0-rc.341
+- Updated nv-ext-tile to 1.0.0-rc.254
+
+## 1.0.0-rc.387 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.338
+- Updated nv-ext-drawing to 1.0.0-rc.340
+- Updated nv-ext-tile to 1.0.0-rc.253
+
 ## 1.0.0-rc.386 (2026-12-25)
 
 ### Updated Dependencies

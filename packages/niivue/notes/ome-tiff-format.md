@@ -73,7 +73,9 @@ unit may hold a Latin-1 micro sign or a literal `\u00B5`, and ImageJ 1.38 lists
 all planes of a planar RGB image as one strip; both are read.
 
 A Zeiss LSM (`parseLsmInfo`) carries a binary CZ_LSMINFO block in tag 34412 on
-its first IFD: z, channel and time counts and voxel sizes (in metres). Each
+its first IFD: z, channel and time counts and voxel sizes (in metres). Channel
+names come from its ChannelColors table, else ChannelWavelength's band centres,
+both at absolute file offsets (`parseLsmChannelNames`). Each
 full-resolution IFD is one z plane with every channel as a sample (planar), in
 z-then-t order, followed by an RGB thumbnail IFD (`NewSubfileType` 1), which is
 skipped. A file whose image count is not z x t (line, XZ and mosaic scans) is

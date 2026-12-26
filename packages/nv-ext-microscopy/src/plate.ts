@@ -1,5 +1,5 @@
 import { NiiDataType, parseTiff, readTiffImage } from '@niivue/niivue'
-import { type Plane, stackOf } from './stack'
+import { type Plane, pathOf, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
 
 export interface Plate {
@@ -163,8 +163,6 @@ function remoteFiles(index: string): PlateFiles {
     },
   }
 }
-
-const pathOf = (file: File) => file.webkitRelativePath || file.name
 
 const FORMATS: [
   name: RegExp,

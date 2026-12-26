@@ -13,6 +13,37 @@ export function isRgbaDatatype(datatypeCode: number): boolean {
   return datatypeCode === 128 || datatypeCode === 2304
 }
 
+/**
+ * Matrix from `baseVol` texture coordinates to an RGB/RGBA volume's texture,
+ * or null when a nearest resample would change nothing. Unlike a scalar's, that
+ * texture is in RAS order (prepareRGBAData), so its corners come from `matRAS`.
+ */
+export function rgbaOverlayMatrix(
+  baseVol: NVImage,
+  vol: NVImage,
+): Float32Array | null {
+  const { dimsRAS, matRAS } = vol
+  if (vol === baseVol || !dimsRAS || !matRAS || !baseVol.dimsRAS) return null
+  const [, nx, ny, nz] = dimsRAS
+  const corner = (x: number, y: number, z: number) =>
+    NVTransforms.vox2mm(vol, [x - 0.5, y - 0.5, z - 0.5], matRAS)
+  const mtx = NVTransforms.calculateOverlayTransformMatrix(baseVol, {
+    ...vol,
+    mm000: corner(0, 0, 0),
+    mm100: corner(nx, 0, 0),
+    mm010: corner(0, ny, 0),
+    mm001: corner(0, 0, nz),
+  }) as Float32Array
+  const isSameVoxels = [nx, ny, nz].every((n, row) => {
+    if (baseVol.dimsRAS?.[row + 1] !== n) return false
+    let shift = 0
+    for (let col = 0; col < 4; col++)
+      shift += Math.abs(mtx[row * 4 + col] - (row === col ? 1 : 0))
+    return shift * n < 0.5
+  })
+  return isSameVoxels ? null : mtx
+}
+
 export function preparePaqdOverlayData(
   baseVol: NVImage,
   vol: NVImage,

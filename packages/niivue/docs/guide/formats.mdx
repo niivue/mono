@@ -141,9 +141,9 @@ becomes a volume.
 | Format | Extensions | Does not open |
 |---|---|---|
 | Nikon | `.nd2` | Files saved with lossy compression |
-| Zeiss | `.czi` | Mosaics (whole slides open with `nv-ext-tile`) |
+| Zeiss | `.czi` | Mosaics (with one focal plane and time point, they open with `nv-ext-tile`) |
 | Leica | `.lif` `.lof` | Rotated scans, `.xlef` projects |
-| Olympus / Evident | `.oir` | Lambda scans, recordings split over several files |
+| Olympus / Evident | `.oir` | Recordings split over several files, by URL |
 
 Multi-well plates open with `openPlate`:
 
@@ -174,7 +174,7 @@ not in a volume scene.
 | [DICOM whole-slide](/packages/nv-ext-tile/dicom/) | `.dcm` | Folder, DICOMweb server or hosted manifest |
 | Olympus / Evident | `.vsi` | Folder |
 | 3DHISTECH MIRAX | `.mrxs` | Folder |
-| Zeiss | `.czi` | File |
+| Zeiss | `.czi` | File, or all files of a split mosaic |
 | [OME-Zarr](https://ngff.openmicroscopy.org/) image | `.zarr` `.ozx` `.zip` | URL, or a zipped file |
 | Neuroglancer Precomputed | `precomputed://` | URL |
 | Deep Zoom | `.dzi` | URL |
@@ -201,7 +201,7 @@ resolution level whole, or stream pieces as you look around.
   scan too big to load, and `stackSlices` from `nv-ext-em` for a folder with
   one file per slice.
 - **CZI:** use `nv-ext-microscopy` for stacks and time series, and
-  `nv-ext-tile` for whole slides.
+  `nv-ext-tile` for whole slides, in color or fluorescence.
 - **OME-Zarr:** a flat image opens as a slide, and a 3D one as a volume.
 
 ## Headers with a separate data file

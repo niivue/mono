@@ -340,18 +340,22 @@ describe('channelColormapsFor', () => {
 })
 
 test.each([
-  [3, 2e-6, 2],
+  [3, 2e-6, 2, ['ChS1-T1', '423', '535 nm']],
   // A corrupt count: the image's 3 samples win. 1e-19 m stands for no z size.
-  [0x7fffffff, 1e-19, 0.5],
-])('a Zeiss LSM claiming %i channels and %d m slices picks a channel sample and timepoint, skipping thumbnails', async (claimed, zMetres, zUm) => {
+  [0x7fffffff, 1e-19, 0.5, ['Channel 0', 'Channel 1', 'Channel 2']],
+])('a Zeiss LSM claiming %i channels and %d m slices picks a channel sample, name and timepoint, skipping thumbnails', async (claimed, zMetres, zUm, names) => {
   // 3 channels x 2 z x 2 t, each image followed by a thumbnail. Sample c of
   // image k = z + 2t is filled with 10c + k.
-  const info = new DataView(new ArrayBuffer(90))
+  const info = new DataView(new ArrayBuffer(208))
   info.setUint32(0, 0x0400494c, true)
   for (const [i, v] of [2, claimed, 2].entries())
     info.setInt32(16 + i * 4, v, true)
   for (const [i, v] of [0.5e-6, 0.5e-6, zMetres].entries())
     info.setFloat64(40 + i * 8, v, true)
+  // The name and band tables sit at absolute offsets, past the images here.
+  const [namesAt, bandsAt] = [8192, 8292]
+  info.setUint32(108, namesAt, true)
+  info.setUint32(204, bandsAt, true)
   const singles: ArrayBuffer[] = []
   for (let k = 0; k < 4; k++) {
     singles.push(
@@ -382,8 +386,25 @@ test.each([
       }),
     )
   }
-  const source = describeTiff(parseTiff(chainTiffs(singles)))
+  const file = new Uint8Array(8400)
+  file.set(new Uint8Array(chainTiffs(singles)))
+  const tables = new DataView(file.buffer)
+  // Size, colour and name counts, then their offsets within the table; the
+  // third name is empty, so its band stands in.
+  for (const [i, v] of [61, 3, 3, 24, 36].entries())
+    tables.setUint32(namesAt + i * 4, v, true)
+  file.set(
+    new TextEncoder().encode(
+      '\x08\0\0\0ChS1-T1\0\x04\0\0\x00423\0\x01\0\0\0\0',
+    ),
+    namesAt + 36,
+  )
+  tables.setUint32(bandsAt, 3, true)
+  for (const [i, nm] of [500, 510, 418, 428, 530, 540].entries())
+    tables.setFloat64(bandsAt + 4 + i * 8, nm * 1e-9, true)
+  const source = describeTiff(parseTiff(file.buffer))
   expect([tiffChannelCount(source), tiffTimepointCount(source)]).toEqual([3, 2])
+  expect([0, 1, 2].map((c) => tiffChannelName(source, c))).toEqual(names)
   const volume = await readTiffVolume(source, { channel: 1, timepoint: 1 })
   expect([...volume.img]).toEqual([12, 12, 13, 13])
   expect(volume.spacingUm.map((v) => +v.toFixed(6))).toEqual([0.5, 0.5, zUm])

@@ -66,6 +66,7 @@ type VolumeReadResult = {
     scl_inter: number
     datatypeCode: number
     affine: number[][]
+    intent_code?: number
   }
   img: ArrayBuffer | TypedVoxelArray
 }
@@ -253,6 +254,12 @@ async function readLayerFile(
   const vol = await readVolumeScalars(buffer, ext, name)
   if (vol) {
     const { hdr, values } = vol
+    // CIFTI-2 values follow the vertex lists in its XML, which is not read.
+    const intent = hdr.intent_code ?? 0
+    if (intent >= 3000 && intent < 3100)
+      throw new Error(
+        `${name}: CIFTI-2 is not supported as a mesh layer; convert it to GIFTI`,
+      )
     const nVox = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
     // Dims 4-6 are frames, as for volumes (a 5D statistic map, say).
     const nFrame = Math.max(1, Math.floor(values.length / nVox))

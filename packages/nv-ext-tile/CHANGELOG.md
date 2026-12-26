@@ -1,3 +1,106 @@
+## 1.0.0-rc.264 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.348
+- Updated nv-ext-microscopy to 1.0.0-rc.30
+
+## 1.0.0-rc.263 (2026-12-26)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.347
+- Updated nv-ext-microscopy to 1.0.0-rc.29
+
+## 1.0.0-rc.262 (2026-12-25)
+
+### Fixes
+
+- **nv-ext-tile:** open every channel of a Leica SCN fluorescence slide ([#1070](https://github.com/niivue/mono/pull/1070))
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.261 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open ZEN tile sets saved as one CZI per tile ([#1074](https://github.com/niivue/mono/pull/1074))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.346
+- Updated nv-ext-microscopy to 1.0.0-rc.28
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.260 (2026-12-25)
+
+### Features
+
+- **nv-ext-tile:** open fluorescence Zeiss CZI slides ([#1067](https://github.com/niivue/mono/pull/1067))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.345
+- Updated nv-ext-microscopy to 1.0.0-rc.27
+
+### Thank You
+
+- Chris Rorden
+
+## 1.0.0-rc.259 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.344
+- Updated nv-ext-microscopy to 1.0.0-rc.26
+
+## 1.0.0-rc.258 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.343
+- Updated nv-ext-microscopy to 1.0.0-rc.25
+
+## 1.0.0-rc.257 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.342
+- Updated nv-ext-microscopy to 1.0.0-rc.24
+
+## 1.0.0-rc.256 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.341
+- Updated nv-ext-microscopy to 1.0.0-rc.23
+
+## 1.0.0-rc.255 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.340
+- Updated nv-ext-microscopy to 1.0.0-rc.22
+
+## 1.0.0-rc.254 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.339
+- Updated nv-ext-microscopy to 1.0.0-rc.21
+
+## 1.0.0-rc.253 (2026-12-25)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.338
+- Updated nv-ext-microscopy to 1.0.0-rc.20
+
 ## 1.0.0-rc.252 (2026-12-25)
 
 ### Updated Dependencies

@@ -690,12 +690,18 @@ export abstract class NVViewBase<
       this.volumeRenderer.wantedStackBlends = this._tileStackBlends(
         this._layoutFrame(dev),
       ) ?? { render: true, slice: true }
-    await this.volumeRenderer.updateOverlays(
-      dev,
-      vols[0],
-      channelStack ? vols : vols.slice(1),
-      this.model.volume.paqdUniforms,
-    )
+    await this.volumeRenderer
+      .updateOverlays(
+        dev,
+        vols[0],
+        channelStack ? vols : vols.slice(1),
+        this.model.volume.paqdUniforms,
+      )
+      .catch((err) => {
+        // The slices may still be bound to an overlay texture that was freed.
+        this._afterVolumeBindings(dev)
+        throw err
+      })
     if (this.model.volume.isBackgroundMasking) {
       await this._maskOverlayByBackground(dev, vols[0])
     }
@@ -712,12 +718,12 @@ export abstract class NVViewBase<
     const overlayVols = vols.slice(1)
     const drawn = overlayVols.filter(isVolumeDrawn)
     if (drawn.length === 0) return false
-    const handled = await this.volumeRenderer.updateAffineOverlays(
-      dev,
-      vols[0],
-      drawn,
-      overlayVols,
-    )
+    const handled = await this.volumeRenderer
+      .updateAffineOverlays(dev, vols[0], drawn, overlayVols)
+      .catch((err) => {
+        this._afterVolumeBindings(dev)
+        throw err
+      })
     if (!handled) return false
     this._cinematicOverlayVersion++
     this._afterVolumeBindings(dev)

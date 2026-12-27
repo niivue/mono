@@ -5,14 +5,20 @@
  *
  *   TILE_BENCH_DATA=<dir> bunx nx bench demo-ext-tile
  *
- * Env: BENCH_REPEATS (5), BENCH_DPR (2), BENCH_PORT (5397),
- * BENCH_ONLY=slide,wl,heap,slide3d,remote (default all), BENCH_STORES=<keys
- * of STORES> (default all), BENCH_OUT.
+ * Env: BENCH_REPEATS (5), BENCH_DPR (2), BENCH_PORT (5397), BENCH_RTT (0 ms),
+ * BENCH_MBPS (0 = unlimited), BENCH_BACKENDS (webgpu,webgl2), BENCH_PHASES
+ * (cold,warm), BENCH_ONLY=slide,zoom8x,wl,heap,slide3d,remote (default all),
+ * BENCH_STORES=<keys> (default the pinned STORES; others come from
+ * $TILE_BENCH_DATA/stores.json, {"key": "path in that folder"}, whose files
+ * SHA256SUMS.extra there must list, as shasum -a 256 prints them), BENCH_OUT.
+ * Exits 1 if a run failed or never got sharp.
  * Writes one JSON per run, then summary.json and summary.md, to BENCH_OUT.
  *
  * Sharp: every tile of the chosen level (after the cache/texture capacity cap)
  * is resident when a frame is drawn. Cold: fresh browser context. Warm: reload
- * in the same context (HTTP cache warm; decoded and GPU caches are per page).
+ * in the same context (decoded and GPU caches are per page; TIFF and manifest
+ * Range reads bypass the HTTP cache). firstMs is the first tile of the chosen
+ * level; coveredMs, every tile drawn or under a coarser one, can come before it.
  * Request counts and bytes come from this server's log (all local reads,
  * workers included); the remote store counts Playwright request events.
  */
@@ -24,6 +30,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { cpus, homedir, release, tmpdir, totalmem } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { build } from 'vite'
@@ -40,24 +47,47 @@ const DIST = join(OUT, 'dist')
 const PORT = Number(process.env.BENCH_PORT ?? 5397)
 const REPEATS = Number(process.env.BENCH_REPEATS ?? 5)
 const DPR = Number(process.env.BENCH_DPR ?? 2)
+const RTT = Number(process.env.BENCH_RTT ?? 0)
+const MBPS = Number(process.env.BENCH_MBPS ?? 0)
 const ONLY = process.env.BENCH_ONLY?.split(',')
-const BACKENDS = ['webgpu', 'webgl2']
+const BACKENDS = process.env.BENCH_BACKENDS?.split(',') ?? ['webgpu', 'webgl2']
+const PHASES = process.env.BENCH_PHASES?.split(',') ?? ['cold', 'warm']
 const STORES = {
   'cmu1-svs': '/bench-data/cmu-1.svs',
   'dicom-3dhistech1': '/bench-data/3dhistech-1/manifest.json',
   'imc-27ch-zarr': '/bench-data/imc.ome.zarr',
   'sentinel2-u16-zarr': '/bench-data/sentinel2.ome.zarr',
 }
+const EXTRA = JSON.parse(
+  await readFile(join(DATA, 'stores.json'), 'utf8').catch(() => '{}'),
+)
+const SELECTED = (
+  process.env.BENCH_STORES?.split(',') ?? Object.keys(STORES)
+).map((key) => {
+  const path = STORES[key] ?? (EXTRA[key] && `/bench-data/${EXTRA[key]}`)
+  if (!path) throw new Error(`BENCH_STORES: no store ${key}`)
+  return [key, path]
+})
 const REMOTE = {
   'ome-tiff-brain (remote, advisory)':
     'https://viv-demo.storage.googleapis.com/brain.pyramid.ome.tif',
 }
-const run = (name) => !ONLY || ONLY.includes(name)
+// Only these reload for a warm phase; the others are cold runs.
+const run = (name) =>
+  (!ONLY || ONLY.includes(name)) &&
+  (PHASES.includes('cold') || name === 'slide' || name === 'wl')
 
-// Hash of bench/fetch.mjs's per-file SHA256SUMS: equal means same fixtures.
-// Read first, so a missing $TILE_BENCH_DATA fails before the run.
+// A missing store fails before the run.
+for (const [, path] of SELECTED) await stat(join(DATA, path.slice(12)))
+// Hash of bench/fetch.mjs's per-file SHA256SUMS (and SHA256SUMS.extra, for
+// stores of stores.json): equal means same fixtures.
 const FIXTURES = createHash('sha256')
   .update(await readFile(join(DATA, 'SHA256SUMS')))
+  .update(
+    SELECTED.some(([key]) => !STORES[key])
+      ? await readFile(join(DATA, 'SHA256SUMS.extra'))
+      : '',
+  )
   .digest('hex')
   .slice(0, 16)
 await mkdir(OUT, { recursive: true })
@@ -76,8 +106,27 @@ await build({
   },
 })
 
-// Static server with Range, validators and a request log.
+// Static server with Range, validators, optional RTT/Mbps throttling, and a request log.
 const log = []
+const BYTES_PER_MS = MBPS > 0 ? MBPS * 125 : 0
+let nextByteSlot = 0
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const throttled = (file, start, end, res, entry) =>
+  pipeline(
+    createReadStream(file, { start, end, highWaterMark: 16384 }),
+    async function* (chunks) {
+      for await (const chunk of chunks) {
+        // Up to 10 ms of credit, or late timers would lower the rate.
+        const from = Math.max(performance.now() - 10, nextByteSlot)
+        nextByteSlot = from + chunk.length / BYTES_PER_MS
+        const wait = nextByteSlot - performance.now()
+        if (wait > 0.5) await sleep(wait)
+        entry.bytes += chunk.length
+        yield chunk
+      }
+    },
+    res,
+  ).catch(() => {}) // the page aborted the read
 const TYPES = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -89,11 +138,16 @@ const server = createServer(async (req, res) => {
   const path = normalize(
     decodeURIComponent(new URL(req.url, 'http://x').pathname),
   )
-  const file = path.startsWith('/bench-data/')
+  const isData = path.startsWith('/bench-data/')
+  const file = isData
     ? join(DATA, path.slice(12))
     : join(DIST, path === '/' ? 'index.html' : path)
   const entry = { path, range: req.headers.range, status: 404, bytes: 0 }
   log.push(entry)
+  if (isData && RTT > 0) {
+    await sleep(RTT)
+    if (req.destroyed || res.destroyed) return
+  }
   const st = await stat(file).catch(() => null)
   if (!st?.isFile()) return void res.writeHead(404).end()
   const etag = `"${st.size}-${st.mtimeMs}"`
@@ -112,8 +166,13 @@ const server = createServer(async (req, res) => {
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
   if (m) {
     if (m[1]) [start, end] = [Number(m[1]), m[2] ? Number(m[2]) : end]
-    else start = st.size - Number(m[2])
+    else start = Math.max(0, st.size - Number(m[2]))
     end = Math.min(end, st.size - 1)
+    if (start > end) {
+      entry.status = 416
+      headers['content-range'] = `bytes */${st.size}`
+      return void res.writeHead(416, headers).end()
+    }
     headers['content-range'] = `bytes ${start}-${end}/${st.size}`
   }
   entry.status = m ? 206 : 200
@@ -121,10 +180,14 @@ const server = createServer(async (req, res) => {
   res.writeHead(entry.status, headers)
   // HEAD sends no body, so it reads and counts nothing.
   if (req.method === 'HEAD') return void res.end()
+  if (isData && BYTES_PER_MS)
+    return void throttled(file, start, end, res, entry)
   const stream = createReadStream(file, { start, end })
   stream.on('data', (chunk) => {
     entry.bytes += chunk.length
   })
+  // Else the listener above reads, and counts, the rest of an aborted read.
+  res.on('close', () => stream.destroy())
   stream.pipe(res)
 })
 await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve))
@@ -159,16 +222,39 @@ function probe() {
   const name = r.draw ? 'draw' : 'render'
   const draw = r[name].bind(r)
   const px = new Uint8Array(4)
+  // Every tile is resident, or its corners lie on coarser tiles that are.
+  const isCovered = (v, s) =>
+    v.tiles.every((x) => {
+      if (s._cache.has(x.key)) return true
+      const dx = Math.min(1, x.screenWidth / 4)
+      const dy = Math.min(1, x.screenHeight / 4)
+      return [x.screenX + dx, x.screenX + x.screenWidth - dx].every((px) =>
+        [x.screenY + dy, x.screenY + x.screenHeight - dy].every((py) =>
+          v.fallback.some(
+            (f) =>
+              px >= f.screenX - 0.5 &&
+              px <= f.screenX + f.screenWidth + 0.5 &&
+              py >= f.screenY - 0.5 &&
+              py <= f.screenY + f.screenHeight + 0.5,
+          ),
+        ),
+      )
+    })
   const p = {
     t0: 0,
     firstAt: null,
+    coveredAt: null,
     sharpAt: null,
+    peakCpuCacheBytes: 0,
+    peakGpuBytes: 0,
+    peakJsHeapBytes: 0,
     sync: false,
     frames: 0,
     waiters: [],
     reset() {
       p.t0 = performance.now()
-      p.firstAt = p.sharpAt = null
+      p.firstAt = p.coveredAt = p.sharpAt = null
+      p.peakCpuCacheBytes = p.peakGpuBytes = p.peakJsHeapBytes = 0
     },
     nextFrame: () => new Promise((resolve) => p.waiters.push(resolve)),
     gpuBytes: () => r._textures.bytes + r._fuser.poolBytes,
@@ -190,10 +276,20 @@ function probe() {
     draw(...args)
     const s = b.slide()
     const v = s?.lastVisibleTiles
+    if (s) {
+      p.peakCpuCacheBytes = Math.max(p.peakCpuCacheBytes, s.cacheBytes)
+      p.peakGpuBytes = Math.max(p.peakGpuBytes, p.gpuBytes())
+    }
+    const heap = performance.memory?.usedJSHeapSize ?? 0
+    if (heap > p.peakJsHeapBytes) p.peakJsHeapBytes = heap
     const cached = v ? v.tiles.filter((x) => s._cache.has(x.key)).length : 0
     if (cached && p.firstAt === null) p.firstAt = t - p.t0
-    if (v?.tiles.length && cached === v.tiles.length && p.sharpAt === null)
-      p.sharpAt = performance.now() - p.t0
+    if (v?.tiles.length) {
+      if (p.coveredAt === null && isCovered(v, s))
+        p.coveredAt = performance.now() - p.t0
+      if (cached === v.tiles.length && p.sharpAt === null)
+        p.sharpAt = performance.now() - p.t0
+    }
     p.frames++
     const settle = (ms) => {
       const frame = { ms, level: v?.level?.index, tiles: v?.tiles.length }
@@ -233,13 +329,24 @@ async function env(page) {
   })
 }
 
-const waitSharp = (page, ms = 60000) =>
-  page
+const waitSharp = async (page, ms = 60000) => {
+  const timeouts = await page
     .waitForFunction(() => window.bench.sharpAt !== null, null, { timeout: ms })
-    .then(() =>
-      page.evaluate(() => ({ firstMs: bench.firstAt, sharpMs: bench.sharpAt })),
+    .then(
+      () => 0,
+      () => 1,
     )
-    .catch(() => ({ firstMs: null, sharpMs: null, timeout: true }))
+  if (timeouts) process.exitCode = 1
+  const t = await page.evaluate(() => ({
+    firstMs: bench.firstAt,
+    coveredMs: bench.coveredAt,
+    sharpMs: bench.sharpAt,
+    peakCpuCacheBytes: bench.peakCpuCacheBytes,
+    peakGpuBytes: bench.peakGpuBytes,
+    peakJsHeapBytes: bench.peakJsHeapBytes,
+  }))
+  return { ...t, timeouts }
+}
 
 // Runs `fn(arg)` in the page as a view change, then waits for sharp and counts reads.
 async function step(page, fn, arg) {
@@ -263,17 +370,29 @@ async function step(page, fn, arg) {
   }
 }
 
-async function openSlide(page, backend, url) {
+async function openSlide(page, backend, url, zoom = 1) {
   await page.waitForFunction(() => window.nvBench)
   const shown = await page.$eval('#backend', (e) => e.value)
   if (shown !== backend) throw new Error(`asked ${backend}, got ${shown}`)
   await page.evaluate(probe)
   const mark = log.length
-  const openMs = await page.evaluate(async (u) => {
-    bench.reset()
-    await nvBench.openUrl(u)
-    return performance.now() - bench.t0
-  }, url)
+  const openMs = await page.evaluate(
+    async ({ u, zoom }) => {
+      bench.reset()
+      await nvBench.openUrl(u)
+      // Replaces the view's opening fit, which its first frame does.
+      const s = nvBench.slide()
+      if (s && zoom > 1)
+        s.openOnScreen = (sc) =>
+          s.setViewport({
+            centerX: s.manifest.width / 2,
+            centerY: s.manifest.height / 2,
+            scale: s.fitScaleFor(sc) * zoom,
+          })
+      return performance.now() - bench.t0
+    },
+    { u: url, zoom },
+  )
   const open = { openMs, ...dataReads(mark) }
   const status = await page.$eval('#status', (e) => e.textContent)
   if (!(await page.evaluate(() => !!nvBench.slide()))) throw new Error(status)
@@ -345,6 +464,7 @@ async function wl(page) {
 
 const results = []
 async function save(rec) {
+  if (rec.metrics.error) process.exitCode = 1
   results.push(rec)
   const name = [rec.scenario, rec.store, rec.backend, rec.phase, rec.rep].join(
     '_',
@@ -356,25 +476,35 @@ async function save(rec) {
   console.log(name, JSON.stringify(rec.metrics).slice(0, 200))
 }
 
+const OPENS = [
+  ['slide', 1],
+  ['zoom8x', 8], // opened straight at 8x, cold only
+].filter(([name]) => run(name) || (name === 'slide' && run('wl')))
+
 let environment = null
 for (let rep = 0; rep < REPEATS; rep++)
   for (const backend of BACKENDS) {
     // W/L is measured on an opened slide, so it needs the store loop too.
-    if (run('slide') || run('wl'))
-      for (const [store, path] of Object.entries(STORES)) {
-        if (process.env.BENCH_STORES?.split(',').includes(store) === false)
-          continue
+    for (const [scenario, zoom] of OPENS)
+      for (const [store, path] of SELECTED) {
         const ctx = await newContext()
         const page = await ctx.newPage()
         try {
-          for (const phase of ['cold', 'warm']) {
+          // Warm is a reload, so it needs the cold pass even if that is not saved.
+          for (const phase of PHASES.includes('warm')
+            ? ['cold', 'warm']
+            : ['cold']) {
             if (phase === 'cold')
               await page.goto(
                 `${ORIGIN}/index.html?bench&url=&backend=${backend}`,
               )
             else await page.reload()
-            const o = await openSlide(page, backend, path)
+            const o = await openSlide(page, backend, path, zoom)
             environment ??= await env(page)
+            if (zoom > 1) {
+              await save({ scenario, store, backend, phase, rep, metrics: o })
+              break
+            }
             const pans = [await step(page, panStart)]
             for (let i = 0; i < 10; i++) pans.push(await step(page, pan))
             const out = await step(page, zoomOut)
@@ -400,18 +530,12 @@ for (let rep = 0; rep < REPEATS; rep++)
                 await page.getByLabel('Minimap').setChecked(true)
               }
             }
-            await save({
-              scenario: 'slide',
-              store,
-              backend,
-              phase,
-              rep,
-              metrics,
-            })
+            if (PHASES.includes(phase))
+              await save({ scenario, store, backend, phase, rep, metrics })
           }
         } catch (err) {
           await save({
-            scenario: 'slide',
+            scenario,
             store,
             backend,
             phase: 'error',
@@ -623,7 +747,7 @@ const summary = {
     viewport: '1920x1080',
     dpr: DPR,
     repeats: REPEATS,
-    network: `local http://127.0.0.1:${PORT}, no throttling`,
+    network: `local http://127.0.0.1:${PORT}, rtt=${RTT}ms, mbps=${MBPS || 'unlimited'}`,
     data: DATA,
     fixtures: FIXTURES,
   },

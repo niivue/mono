@@ -100,7 +100,7 @@ A deep-zoom slide is a different resource, so it has its own stack.
 | Tile textures | Per-tile RGBA8 GPU textures, with a 1-texel gutter | 128 MiB per renderer (`maxTileTextureBytes`), less the raw pool while it holds layers, gutter counted | `slide/tileTextureCache.ts` |
 | Raw layers | Scalar tiles' visible channels, R8UI/R16UI/R16I/R32F, LRU | 32 MB per renderer (`maxRawPoolBytes`, clamped to 0 to half of `maxTileTextureBytes`); shares the tile texture budget only while it holds layers, so RGB slides keep all of it | `slide/slideFuse.ts` |
 | Decoded tiles | `ImageBitmap` per RGB tile; samples per scalar tile | 96 MB, in decoded bytes | `slide/NVSlide.ts` |
-| HTTP cache | Range responses | Browser policy | not ours |
+| HTTP cache | Whole-file replies (DZI, IIIF); not Range reads, which use `no-store` | Browser policy | not ours |
 
 Tile textures are evicted once per frame, before `beginFrame()`, so the
 previous frame's working set is exempt and a texture referenced by an
@@ -324,9 +324,10 @@ whose plan exceeds the residency budget at a fine level is still needed to read
   placeholders even when finer resident tiles cover part of the view. It is the
   symmetric half of the same idea, worth less, because those tiles only cover
   the middle of the new viewport.
-- **A persistent tier for slides.** Slide tiles reach the browser as range
-  responses that the HTTP cache already handles reasonably, and the decoded
-  form is the expensive one to store. Not attempted.
+- **A persistent tier for slides.** TIFF and manifest Range reads bypass the
+  HTTP cache (Chromium runs cached ones of one URL one at a time), so a reload
+  or a second source on a slide (the demo's Compare) reads them again. Not
+  attempted.
 
 ## 9. Open
 

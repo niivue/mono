@@ -400,6 +400,13 @@ export class ManifestRangeSource implements SlideTileSource {
   private readonly baseUrl?: string
   readonly manifestUrl?: string
   private readonly closed = new AbortController()
+  /**
+   * Whether reads bypass the HTTP cache. A cached 206 does not show that the
+   * server honours Range (Chromium makes them from a cached whole file), so
+   * the second read ('probe') goes uncached to check ('probing').
+   */
+  private cachePolicy: 'use' | 'probe' | 'probing' | 'bypass' | 'whole-file' =
+    'use'
 
   constructor(
     manifest: NVSlideManifest,
@@ -479,20 +486,31 @@ export class ManifestRangeSource implements SlideTileSource {
       ? AbortSignal.any([signal, this.closed.signal])
       : this.closed.signal
     host.pushRangeEvent({ label: rangeLabel, status: 'pending' })
+    let isProbe = false
     try {
-      // Chromium can return a truncated body for a Range read it serves
-      // partly from its cache: a reply that is not exactly the range is
-      // read once more past the cache, then refused.
+      // Chromium runs concurrent Range reads of one cached URL one at a time,
+      // and can truncate a body it serves partly from its cache. So once the
+      // server honours Range, reads bypass the cache; a whole-file reply stays
+      // cacheable, or every fragment would download the file again. A reply
+      // that is not exactly the range is read once more, then refused.
       for (let attempt = 0; ; attempt++) {
         // A disposed source never reaches fetch; a caller's abort does (fetch rejects).
         const gate = attempt ? abort : this.closed.signal
         gate.throwIfAborted()
+        if (!attempt) {
+          // A retry stays the probe, so that its failure frees the next to be one.
+          isProbe = this.cachePolicy === 'probe'
+          if (isProbe) this.cachePolicy = 'probing'
+          else if (this.cachePolicy === 'use') this.cachePolicy = 'probe'
+        }
+        const isUncached =
+          attempt > 0 || isProbe || this.cachePolicy === 'bypass'
         const response = await replyBy(
           abort,
           this.fetch(sourceUrl, {
             headers: { Range: `bytes=${start}-${end}` },
             signal: abort,
-            ...(attempt ? { cache: 'no-store' as const } : {}),
+            ...(isUncached ? { cache: 'no-store' as const } : {}),
           }),
         )
         if (!response.ok) {
@@ -509,6 +527,13 @@ export class ManifestRangeSource implements SlideTileSource {
             await response.body?.cancel()
             continue
           }
+          this.cachePolicy = 'whole-file'
+          if (isUncached && !attempt) {
+            // Read it through the HTTP cache, so concurrent reads share one copy.
+            await response.body?.cancel()
+            attempt = -1
+            continue
+          }
           const whole = await readCapped(response, MAX_WHOLE_FILE, abort)
           host.addWireBytes(whole.byteLength)
           if (whole.byteLength <= end)
@@ -519,6 +544,8 @@ export class ManifestRangeSource implements SlideTileSource {
           host.updateRangeEvent(rangeLabel, 'fallback')
           return whole.slice(start, end + 1)
         }
+        if (isUncached && this.cachePolicy !== 'whole-file')
+          this.cachePolicy = 'bypass'
         // A reply past the range is never buffered whole.
         const bytes = await readCapped(response, fragment.length, abort)
         host.addWireBytes(bytes.byteLength)
@@ -543,6 +570,7 @@ export class ManifestRangeSource implements SlideTileSource {
         if (attempt) throw new Error(why)
       }
     } catch (error) {
+      if (isProbe && this.cachePolicy === 'probing') this.cachePolicy = 'probe'
       // The 'pending' entry must not outlive the request: a rejected fetch
       // (the load's signal firing, a network failure, an HTTP error) would
       // otherwise leave a stale 'pending' row in stats.lastRequests forever

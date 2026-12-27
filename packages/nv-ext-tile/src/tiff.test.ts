@@ -2128,7 +2128,7 @@ describe('OME-TIFF z/t planes (SlidePlaneCapable)', () => {
 })
 
 describe('Range replies', () => {
-  test('a short, misplaced or whole-file reply is read once more with no-store, then served', async () => {
+  test('a short, misplaced or whole-file reply is retried, with no-store on every Range read', async () => {
     const file = writeTiff(PYRAMID)
     const server = rangeServer(file)
     let spoil: 'short' | 'misplaced' | 'whole' | null = null
@@ -2172,7 +2172,7 @@ describe('Range replies', () => {
       const [lv, tile] = tileOf(source, 0, i)
       const bytes = await source.fetchTileBytes(lv, tile, kind)
       expect(bytes.length).toBe(tile.width * tile.height * 4)
-      expect(caches).toEqual([undefined, 'no-store'])
+      expect(caches).toEqual(['no-store', 'no-store'])
     }
   })
 

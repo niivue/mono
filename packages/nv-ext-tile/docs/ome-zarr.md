@@ -126,6 +126,8 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 It also takes the files of a plate's folder, or a zipped plate. A field missing
 from the store is marked `unavailable`, and `plate.problems` lists anything the
 plate's description gets wrong, such as a well listed twice.
+To stop an opening that is no longer wanted, pass a `signal` in the second
+argument: `openOmeZarrPlate(url, { signal })`.
 [Try the plate viewer](https://niivue.github.io/mono/demo-ext-tile/plate.html).
 
 ## Segmentations and labels

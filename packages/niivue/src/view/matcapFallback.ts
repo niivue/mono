@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { bareUrl, safeErrorMessage } from '@/NVLoader'
 
 /**
  * Load a matcap with `load`, falling back so a matcap that fails (a 404, a
@@ -15,7 +16,7 @@ export async function loadMatcapOrDefault<T>(
     return await load(matcap)
   } catch (err) {
     log.warn(
-      `Failed to load matcap ${matcap.slice(0, 80)} (${err}); drawing the default matcap`,
+      `Failed to load matcap ${bareUrl(matcap).slice(0, 80)} (${safeErrorMessage(err, matcap)}); drawing the default matcap`,
     )
   }
   if (defaultMatcap && defaultMatcap !== matcap) {
@@ -23,7 +24,7 @@ export async function loadMatcapOrDefault<T>(
       return await load(defaultMatcap)
     } catch {
       log.warn(
-        `Failed to load the default matcap ${defaultMatcap.slice(0, 80)}`,
+        `Failed to load the default matcap ${bareUrl(defaultMatcap).slice(0, 80)}`,
       )
     }
   }

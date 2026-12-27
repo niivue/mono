@@ -739,9 +739,19 @@ export class VolumeRenderer extends VolumeRendererBase<
     const masked =
       this.overlayTexture &&
       (await mask(device, background, this.overlayTexture))
-    const linear =
-      this._linearOverlayTexture &&
-      (await mask(device, background, this._linearOverlayTexture, true))
+    let linear: GPUTexture | null = null
+    try {
+      if (this._linearOverlayTexture)
+        linear = await mask(
+          device,
+          background,
+          this._linearOverlayTexture,
+          true,
+        )
+    } catch (err) {
+      masked?.destroy()
+      throw err
+    }
     this._deleteNonCachedOverlayTexture(device)
     this.overlayTexture = masked
     this._linearOverlayTexture = linear

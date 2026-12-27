@@ -102,6 +102,13 @@ const OME_ZARR_LEVEL_BUDGET_BYTES = 256 * 2 ** 20
 // Channel bytes omeZarrVolumesFrom may read at once (it reads up to 4).
 const OME_ZARR_IN_FLIGHT_BYTES = 32 * 2 ** 20
 
+/** How many of `count` channels of `channelBytes` each to read at once. */
+export const omeZarrParallelChannels = (count: number, channelBytes: number) =>
+  Math.max(
+    1,
+    Math.min(4, count, Math.floor(OME_ZARR_IN_FLIGHT_BYTES / channelBytes)),
+  )
+
 /** One resolution level, described in display terms. */
 export interface OmeZarrLevel {
   /** Store-relative path of the level's array. */
@@ -765,7 +772,9 @@ export function omeZarrSceneUnits(
  * level covers the same box, [-0.5, n0 - 0.5] * s0 per axis, so its voxel size
  * is the level-0 extent over its shape. Pass `level0` for a coarser level;
  * without it the level is its own level 0 and `spacingUm` is its spacing
- * (otherwise unused).
+ * (otherwise unused). The header is in micrometres unless `xyztUnits` is given:
+ * the spacing is converted to its length unit. Pass 8 (seconds, no length) for
+ * a store that states no length unit; its numbers are kept.
  */
 export function omeZarrChannelFile(
   dims: readonly [number, number, number],
@@ -777,8 +786,10 @@ export function omeZarrChannelFile(
     dims: readonly [number, number, number]
     spacingUm: readonly [number, number, number]
   } = { dims, spacingUm },
+  xyztUnits?: number,
 ): File {
-  const s0 = level0.spacingUm
+  const perUm = { 1: 1e-6, 2: 1e-3 }[(xyztUnits ?? 0) & 7] ?? 1 // to m, mm
+  const s0 = level0.spacingUm.map((s) => s * perUm)
   const spacing = dims.map((n, a) => (s0[a] * level0.dims[a]) / n) as [
     number,
     number,
@@ -792,7 +803,15 @@ export function omeZarrChannelFile(
     0, 0, spacing[2], oz,
     0, 0, 0, 1,
   ]
-  return channelVolumeFile(dims, spacing, datatypeCode, img, name, affine)
+  return channelVolumeFile(
+    dims,
+    spacing,
+    datatypeCode,
+    img,
+    name,
+    affine,
+    xyztUnits,
+  )
 }
 
 /**
@@ -936,13 +955,9 @@ export async function omeZarrVolumesFrom(
   const volumes = new Array<ImageFromUrlOptions>(wanted.length)
   // zarr.get already fetches a channel's chunks at once, so parallel channels
   // only help small, latency-bound channels; cap the bytes held in flight.
-  const concurrency = Math.max(
-    1,
-    Math.min(
-      4,
-      wanted.length,
-      Math.floor(OME_ZARR_IN_FLIGHT_BYTES / source.levels[level].channelBytes),
-    ),
+  const concurrency = omeZarrParallelChannels(
+    wanted.length,
+    source.levels[level].channelBytes,
   )
   let nextIndex = 0
   let failed = false

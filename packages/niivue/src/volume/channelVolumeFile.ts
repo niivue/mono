@@ -39,8 +39,8 @@ export function centeredAffine(
 }
 
 /**
- * One channel's voxels as a NIfTI named `${name}.nii`, with `spacing` in
- * micrometers and `xyzt_units` saying so unless `xyztUnits` states others.
+ * One channel's voxels as a NIfTI named `${name}.nii`. `spacing` and `affine`
+ * are in the length unit `xyztUnits` states, micrometers by default.
  * Origin-centred unless `affine` (flat row-major 4x4) is given.
  */
 export function channelVolumeFile(

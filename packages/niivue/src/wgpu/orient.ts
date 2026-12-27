@@ -56,7 +56,12 @@ export function createModTexture(
     dimension: '3d',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
-  writeModTexture(device, tex, mod)
+  try {
+    writeModTexture(device, tex, mod)
+  } catch (err) {
+    tex.destroy()
+    throw err
+  }
   return tex
 }
 
@@ -304,11 +309,13 @@ export async function createColormapResources(
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
-    device.queue.writeTexture(
-      { texture: colormapTexture },
-      texels.data,
-      { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
-      [texels.width, texels.height],
+    await wgpu.filledTexture(colormapTexture, () =>
+      device.queue.writeTexture(
+        { texture: colormapTexture },
+        texels.data,
+        { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
+        [texels.width, texels.height],
+      ),
     )
     return {
       colormapTexture,
@@ -327,12 +334,14 @@ export async function createColormapResources(
   const hasNegativeColormap = !!(
     nvimage.colormapNegative && nvimage.colormapNegative.length > 0
   )
-  const negativeColormapTexture = hasNegativeColormap
-    ? await wgpu.lutBytes2texture(
+  let negativeColormapTexture = colormapTexture
+  if (hasNegativeColormap)
+    await wgpu.filledTexture(colormapTexture, async () => {
+      negativeColormapTexture = await wgpu.lutBytes2texture(
         device,
         NVCmaps.lutrgba8(nvimage.colormapNegative, nvimage.isColormapInverted),
       )
-    : colormapTexture
+    })
   return {
     colormapTexture,
     negativeColormapTexture,
@@ -580,58 +589,64 @@ export async function prepareOrientTextureCache(
   }
   destroyOrientTextureCache(existingCache)
   const cached = ensureOrientPipeline(device, pipelineType)
-  const sourceTexture = device.createTexture({
-    size: dimsIn,
-    format,
-    dimension: '3d',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  })
-  writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
-  // Record what was just uploaded NOW: the colormap uploads below await, and an
-  // updateVolumeData landing in that gap bumps the version. Reading it after the
-  // awaits would mark those newer voxels as uploaded when they are not.
   const uploadedImage = nvimage.img
-  const uploadedVersion = nvimage._dataVersion ?? 0
-  const uniformBuffer = device.createBuffer({
-    size: ORIENT_UNIFORM_SIZE,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  return wgpu.buildOwned(async (own) => {
+    const sourceTexture = own(
+      device.createTexture({
+        size: dimsIn,
+        format,
+        dimension: '3d',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      }),
+    )
+    writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+    // Record what was just uploaded NOW: the colormap uploads below await, and an
+    // updateVolumeData landing in that gap bumps the version. Reading it after the
+    // awaits would mark those newer voxels as uploaded when they are not.
+    const uploadedVersion = nvimage._dataVersion ?? 0
+    const uniformBuffer = own(
+      device.createBuffer({
+        size: ORIENT_UNIFORM_SIZE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+    )
+    writeOrientUniforms(
+      device,
+      uniformBuffer,
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      keepColormapAlpha,
+    )
+    const modTexture = own(createModTexture(device, mod))
+    const outputTexture = own(createOrientOutputTexture(device, dimsOut))
+    const cmap = await createColormapResources(device, nvimage)
+    const bindGroup = createOrientBindGroup(device, cached.layout, {
+      uniformBuffer,
+      sourceTexture,
+      outputTexture,
+      modTexture,
+      ...cmap,
+    })
+    return {
+      sourceTexture,
+      outputTexture,
+      uniformBuffer,
+      ...cmap,
+      bindGroup,
+      dimsIn,
+      dimsOut,
+      datatypeCode: nvimage.hdr.datatypeCode,
+      frame4D,
+      colormapKey,
+      image: uploadedImage,
+      dataVersion: uploadedVersion,
+      pipelineType,
+      modTexture,
+      modKey,
+    }
   })
-  writeOrientUniforms(
-    device,
-    uniformBuffer,
-    nvimage,
-    mtx,
-    overlayOpacity,
-    mod,
-    keepColormapAlpha,
-  )
-  const modTexture = createModTexture(device, mod)
-  const outputTexture = createOrientOutputTexture(device, dimsOut)
-  const cmap = await createColormapResources(device, nvimage)
-  const bindGroup = createOrientBindGroup(device, cached.layout, {
-    uniformBuffer,
-    sourceTexture,
-    outputTexture,
-    modTexture,
-    ...cmap,
-  })
-  return {
-    sourceTexture,
-    outputTexture,
-    uniformBuffer,
-    ...cmap,
-    bindGroup,
-    dimsIn,
-    dimsOut,
-    datatypeCode: nvimage.hdr.datatypeCode,
-    frame4D,
-    colormapKey,
-    image: uploadedImage,
-    dataVersion: uploadedVersion,
-    pipelineType,
-    modTexture,
-    modKey,
-  }
 }
 
 export function dispatchOrient(
@@ -910,17 +925,18 @@ export async function maskOverlayByBackground(
   ]
   const cached = ensureMaskPipeline(device, clearsColor)
   const outputTexture = createOrientOutputTexture(device, dims)
-  const bindGroup = device.createBindGroup({
-    layout: cached.layout,
-    entries: [
-      { binding: 0, resource: volumeTexture.createView() },
-      { binding: 1, resource: overlayTexture.createView() },
-      { binding: 2, resource: outputTexture.createView() },
-    ],
+  return wgpu.filledTexture(outputTexture, () => {
+    const bindGroup = device.createBindGroup({
+      layout: cached.layout,
+      entries: [
+        { binding: 0, resource: volumeTexture.createView() },
+        { binding: 1, resource: overlayTexture.createView() },
+        { binding: 2, resource: outputTexture.createView() },
+      ],
+    })
+    dispatchCompute3D(device, cached.pipeline, bindGroup, dims)
+    return device.queue.onSubmittedWorkDone()
   })
-  dispatchCompute3D(device, cached.pipeline, bindGroup, dims)
-  await device.queue.onSubmittedWorkDone()
-  return outputTexture
 }
 
 export function destroy(device: GPUDevice): void {

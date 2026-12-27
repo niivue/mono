@@ -527,7 +527,7 @@ function rebuildSlide({ keepViewport = true } = {}) {
   if (!keepViewport) slideView?.controller?.clearMeasurements()
   const [u, v] = PLANE_AXES[axis]
   const spacing = chunkSource.levels[0].spacing
-  const mmPerUnit = (chunkSource.xyztUnits & 7) === 2 ? 1 : 1e-3
+  const mmPerUnit = (chunkSource.xyztUnits & 7) === 3 ? 1e-3 : 1
   const source = new VolumeSliceSource(chunkSource, {
     axis,
     index: planeIndex,
@@ -537,7 +537,7 @@ function rebuildSlide({ keepViewport = true } = {}) {
     id: els.dataset.value,
     name: `${DATASETS[els.dataset.value].label} (${axis} ${planeIndex})`,
     // ChunkedVolumeLevel.spacing is in the source's xyztUnits: micrometres
-    // (NIfTI code 3) for microscopy stores, mm for stores in mm or larger.
+    // (NIfTI code 3) for microscopy stores, else drawn as mm, as the volume is.
     pixelSpacingMM: [spacing[u] * mmPerUnit, spacing[v] * mmPerUnit],
   })
   sliceSource = source

@@ -112,7 +112,7 @@ a rebuild.
   uploads them), so a later affine move costs one orient pass per overlay and
   a GPU re-blend. Channel stacks keep one only for a lone drawn channel. Still allocating per update, by design: the blend output for two or
   more overlays, a channel stack's second one for slices, RGBA overlays among
-  several and the channels of a stack drawing several (a temporary texture each),
+  several or on another grid and the channels of a stack drawing several (a temporary texture each),
   multi-instance `_texCache` entries (rebuilt whole), the WebGPU masked
   overlay, and the gradient texture when lighting needs it.
   The window (calMin/calMax) is not recomputed. Volumes with a

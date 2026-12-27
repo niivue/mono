@@ -215,3 +215,92 @@ test('a well that cannot be read stops the others', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(reads.length).toBeLessThan(names.length)
 })
+
+/** `files` with the file at `path` replaced by `value` as JSON. */
+const withJson = (files: File[], path: string, value: unknown) => [
+  ...files,
+  Object.defineProperty(
+    new File([JSON.stringify(value)], 'zarr.json'),
+    'webkitRelativePath',
+    { value: `p.zarr/${path}` },
+  ),
+]
+const ome = (attrs: object) => ({ attributes: { ome: attrs } })
+
+test('a malformed well or an image outside the plate is a problem', async () => {
+  const paths = [{ path: 'A/1' }, {}, null, { path: 'A/2' }, { path: 'B/1' }]
+  const { files } = plateFiles(
+    3,
+    { 'A/1': ['0'], 'A/2': ['0'], 'B/1': ['0'] },
+    { wells: paths },
+  )
+  const noImages = withJson(files, 'A/1/zarr.json', ome({ well: {} }))
+  const images = [
+    null,
+    { path: '../../../x' },
+    { path: '%2E./x' },
+    { path: '0' },
+  ]
+  const plate = await openOmeZarrPlate(
+    withJson(noImages, 'A/2/zarr.json', ome({ well: { images } })),
+  )
+  expect(plate.wells.map((w) => [w.name, w.fields.length])).toEqual([
+    ['A02', 1],
+    ['B01', 1],
+  ])
+  expect(plate.problems.sort()).toEqual([
+    ...Array(2).fill('The plate lists a well without a usable path'),
+    'Well A/1 lists no images',
+    ...Array(3).fill('Well A/2 lists an image without a usable path'),
+  ])
+})
+
+test('a folder of several stores is refused', async () => {
+  const { files } = plateFiles(3, { 'A/1': ['0'] })
+  const other = Object.defineProperty(
+    new File(['{}'], 'zarr.json'),
+    'webkitRelativePath',
+    { value: 'other.zarr/zarr.json' },
+  )
+  await expect(openOmeZarrPlate([...files, other])).rejects.toThrow('More than')
+})
+
+test('a field with an unusable scale states no spacing', async () => {
+  const { files } = plateFiles(3, { 'A/1': ['0'] })
+  for (const [x, spacing] of [
+    [0.25, [0.25, 0.5, 2]],
+    [0, null],
+  ] as const) {
+    const scale = [1, 1, 2, 0.5, x]
+    const coordinateTransformations = [{ type: 'scale', scale }]
+    const datasets = [{ path: '0', coordinateTransformations }]
+    const multiscales = [{ axes: AXES, datasets }]
+    const plate = await openOmeZarrPlate(
+      withJson(files, 'A/1/0/zarr.json', {
+        zarr_format: 3,
+        node_type: 'group',
+        ...ome({ version: '0.5', multiscales }),
+      }),
+    )
+    const [field] = plate.wells[0].fields
+    await field.open()
+    expect(field.images[0].spacingUm).toEqual(
+      spacing as [number, number, number] | null,
+    )
+  }
+})
+
+test('an abort while the wells are read stops the opening', async () => {
+  const names = Array.from({ length: 99 }, (_, i) => `${i + 1}`)
+  const { files, reads } = plateFiles(
+    3,
+    Object.fromEntries(names.map((name) => [`A/${name}`, ['0']])),
+    { columns: names.map((name) => ({ name })) },
+  )
+  const abort = new AbortController()
+  const opened = openOmeZarrPlate(files, { signal: abort.signal })
+  for (let i = 0; i < 1000 && reads.length < 2; i++) await Promise.resolve()
+  abort.abort()
+  await expect(opened).rejects.toThrow('abort')
+  expect(reads.length).toBeLessThan(names.length)
+})

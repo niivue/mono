@@ -68,23 +68,29 @@ async function buildOrientMachinery(
 ): Promise<OrientMachinery> {
   const { format, pipelineType } = getTextureFormat(dt)
   const cached = ensureOrientPipeline(device, pipelineType)
-  const uniformBuffer = device.createBuffer({
-    size: 12 * 16,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  return wgpu.buildOwned(async (own) => {
+    const uniformBuffer = own(
+      device.createBuffer({
+        size: 12 * 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+    )
+    writeOrientUniforms(
+      device,
+      uniformBuffer,
+      nvimage,
+      IDENTITY_MTX,
+      0,
+      null,
+      false,
+      false,
+    )
+    const cmap = await createColormapResources(device, nvimage)
+    own(cmap.colormapTexture)
+    if (cmap.hasNegativeColormap) own(cmap.negativeColormapTexture)
+    const modTexture = createModTexture(device, modulation)
+    return { format, cached, uniformBuffer, ...cmap, modTexture }
   })
-  writeOrientUniforms(
-    device,
-    uniformBuffer,
-    nvimage,
-    IDENTITY_MTX,
-    0,
-    null,
-    false,
-    false,
-  )
-  const cmap = await createColormapResources(device, nvimage)
-  const modTexture = createModTexture(device, modulation)
-  return { format, cached, uniformBuffer, ...cmap, modTexture }
 }
 
 export async function createChunkUploaderGPU(

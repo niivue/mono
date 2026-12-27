@@ -484,7 +484,7 @@ const VENDOR_INDEX = /\.(xml|mlf|htd)$/i
 /** A vendor's folder can hold a Zarr made from it, and a Zarr other XML. */
 const VENDOR_FILE = /^(index(\.idx)?\.xml|measurementdata\.mlf|.*\.htd)$/i
 /** A plate from its URL or files, by the reader their names call for. */
-async function readPlate(source) {
+async function readPlate(source, signal) {
   const isUrl = typeof source === 'string'
   const isZip =
     !isUrl && source.length === 1 && /\.(zip|ozx)$/i.test(source[0].name)
@@ -495,15 +495,18 @@ async function readPlate(source) {
         !source.some((f) => VENDOR_FILE.test(f.name)))
   if (!isZarr) return openPlate(source)
   const { openOmeZarrPlate } = await import('@niivue/nv-ext-tile/zarr')
-  return openOmeZarrPlate(isZip ? source[0] : source)
+  return openOmeZarrPlate(isZip ? source[0] : source, { signal })
 }
 
 let opening = 0
+let openAbort = new AbortController()
 async function open(source, label, nextCredit = '') {
   const mine = ++opening
+  openAbort.abort()
+  openAbort = new AbortController()
   say(`Opening ${label}...`)
   try {
-    const next = await readPlate(source)
+    const next = await readPlate(source, openAbort.signal)
     if (mine !== opening) return false
     plate = next
     plateSource = source
@@ -516,7 +519,8 @@ async function open(source, label, nextCredit = '') {
     await pickWell(start)
     return mine === opening
   } catch (error) {
-    if (mine === opening) say(`Could not open ${label}: ${error.message}`)
+    if (mine !== opening) return false // replaced, so aborted
+    say(`Could not open ${label}: ${error.message}`)
     console.error(error)
     return false
   }

@@ -163,6 +163,28 @@ test('a stack in one piece is one read, which can be cancelled', async () => {
   expect(slice).toHaveBeenCalledTimes(2)
 })
 
+test('an abort stops a long read part way', async () => {
+  const side = 6 * 2 ** 10
+  const axes = [
+    [1, side, 1],
+    [2, side, side],
+    [3, 2, side * side],
+  ]
+  const size = 2 * side * side // 72 MiB: three pieces
+  const file = lif([['xyz', image(channel(0, 'Gray'), axes), size]])
+  const [xyz] = await openMicroscopy(file)
+  const whole = (await xyz.read(0, [0]))[0]
+  expect([whole[5], whole[33 * 2 ** 20 + 5], whole[size - 1]]).toEqual([
+    5, 5, 255,
+  ])
+  const slice = spyOn(file, 'slice')
+  const stop = new AbortController()
+  const stopped = xyz.read(0, [0], stop.signal)
+  stop.abort()
+  await expect(stopped).rejects.toThrow('abort')
+  expect(slice).toHaveBeenCalledTimes(2)
+})
+
 test('a LOF file describes its pixels after them', async () => {
   const head = Buffer.alloc(19)
   for (const mark of [0, 5, 10]) head.writeUInt8(0x2a, mark)

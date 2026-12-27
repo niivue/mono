@@ -137,6 +137,36 @@ export async function volume2TextureGradientRGBA(
   return texture
 }
 
+/** `texture` once `fill` has written it; destroyed if `fill` throws. */
+export async function filledTexture(
+  texture: GPUTexture,
+  fill: () => void | Promise<void>,
+): Promise<GPUTexture> {
+  try {
+    await fill()
+    return texture
+  } catch (err) {
+    texture.destroy()
+    throw err
+  }
+}
+
+/** What `build` makes; if it throws, all it passed to `own` is destroyed. */
+export async function buildOwned<T>(
+  build: (own: <R extends { destroy(): void }>(r: R) => R) => Promise<T>,
+): Promise<T> {
+  const owned: { destroy(): void }[] = []
+  try {
+    return await build((r) => {
+      owned.push(r)
+      return r
+    })
+  } catch (err) {
+    for (const r of owned) r.destroy()
+    throw err
+  }
+}
+
 export async function lutBytes2texture(
   device: GPUDevice,
   lut: Uint8ClampedArray,
@@ -147,14 +177,15 @@ export async function lutBytes2texture(
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
   const lutUpload = new Uint8Array(lut)
-  device.queue.writeTexture(
-    { texture: texture },
-    lutUpload,
-    { bytesPerRow: 256 * 4, rowsPerImage: 1 },
-    [256, 1],
-  )
-  await device.queue.onSubmittedWorkDone()
-  return texture
+  return filledTexture(texture, () => {
+    device.queue.writeTexture(
+      { texture: texture },
+      lutUpload,
+      { bytesPerRow: 256 * 4, rowsPerImage: 1 },
+      [256, 1],
+    )
+    return device.queue.onSubmittedWorkDone()
+  })
 }
 
 export async function lut2texture(

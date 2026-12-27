@@ -131,3 +131,12 @@ test('newBackgroundWhileFileIsRead_pendingLoadInstallsNothing', async () => {
   expect(await pending).toBe(false)
   expect(nv.drawingVolume).toBeNull()
 })
+
+test('drawingLabelledInAnotherUnit_loadsOnTheGridItCopied', async () => {
+  // The background states mm; the drawing copied its affine but says um.
+  const nv = await viewer()
+  const bytes = new Uint8Array(await nii(IDENTITY, firstVoxel()).arrayBuffer())
+  bytes[123] = 3 // xyzt_units
+  expect(await nv.loadDrawing(new File([bytes], 'd.nii'))).toBe(true)
+  expect(Array.from(nv.drawingVolume?.img as Uint8Array).indexOf(1)).toBe(0)
+})

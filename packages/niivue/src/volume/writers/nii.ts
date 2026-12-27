@@ -14,10 +14,6 @@ export async function write(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer,
 ): Promise<ArrayBuffer> {
-  // NIfTI-1 dims are int16: a larger one would reopen as fewer voxels.
-  if (hdr.dims.some((dim) => dim > 32767)) {
-    throw new Error(`NIfTI-1 cannot store dimensions ${hdr.dims.slice(1)}`)
-  }
   const hdrBytes = hdrToArrayBuffer(hdr) // 348 bytes
   const extFlag = new Uint8Array(4) // 4-byte extension flag (all zeros = no extensions)
   const voxOffset = 352 // 348 header + 4 extension flag

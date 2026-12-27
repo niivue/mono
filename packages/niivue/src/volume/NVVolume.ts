@@ -21,6 +21,7 @@ import {
   calMinMax,
   cloneNiftiHeader,
   complexRealPart,
+  dimsForFrames,
   ensureValidNonZero,
   framesInImage,
   initVolumeGeometry,
@@ -390,9 +391,8 @@ export function convertFloat32RGBVector(
     numBitsPerVoxel: 32,
     scl_slope: 1.0,
     scl_inter: 0.0,
+    dims: dimsForFrames(hdr.dims, 1),
   })
-  newHdr.dims[0] = 3
-  newHdr.dims[4] = 1
   log.info(
     `Converted RGB vector (intent 2003, dim4=3) to RGBA8 with sign-encoded alpha`,
   )

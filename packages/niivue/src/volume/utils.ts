@@ -1025,6 +1025,10 @@ export function hdrToArrayBuffer(
   isDrawing8 = false,
   isInputEndian = false,
 ): Uint8Array<ArrayBuffer> {
+  // NIfTI-1 dims are int16: a larger one would reopen as fewer voxels.
+  if (hdr.dims.some((dim) => dim > 32767)) {
+    throw new Error(`NIfTI-1 cannot store dimensions ${hdr.dims.slice(1)}`)
+  }
   const SHORT_SIZE = 2
   const FLOAT32_SIZE = 4
   let isLittleEndian = true

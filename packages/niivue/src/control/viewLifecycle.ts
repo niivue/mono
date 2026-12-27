@@ -316,7 +316,7 @@ export function createViewLifecycle(
       )
     }
     const ViewCtor = views[activeBackend] as ViewConstructor
-    let view: ViewInstance
+    let view: ViewInstance | undefined
     try {
       view = new ViewCtor(
         ctrl.canvas as HTMLCanvasElement,
@@ -325,6 +325,11 @@ export function createViewLifecycle(
       )
       await view.init()
     } catch (error) {
+      try {
+        view?.destroy()
+      } catch {
+        // keep the original error
+      }
       if (siblings.length > 0) {
         restoreSharedCanvas(ctrl, oldCanvas, siblings)
         ctrl.opts.backend = siblings[0]?.opts.backend

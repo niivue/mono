@@ -340,7 +340,14 @@ test('a resolved File picks its reader by its own name', async () => {
   const bytes = new Uint16Array([2, 2, 2, 8, 260, 1024, 0, 0, 0, 0, 0])
   const nv = new NiiVue({ backend: 'webgl2' })
   const fetchImpl = (async () => new Response(bytes)) as unknown as typeof fetch
-  await nv.loadVolumes([{ url, fetchImpl }])
+  const signed = 'https://x.test/scan.v16?token=a/b'
+  await nv.loadVolumes([
+    { url, fetchImpl },
+    { url: signed, fetchImpl },
+  ])
+  expect(nv.volumes[1].img).toEqual(new Uint16Array(bytes.subarray(3)))
+  expect(nv.volumes[1].name).toBe(signed)
+  await nv.removeVolume(1)
   const linked = { linkData: true, format: 'json' } as const
   const back = new NiiVue({ backend: 'webgl2' })
   await back.loadDocument(

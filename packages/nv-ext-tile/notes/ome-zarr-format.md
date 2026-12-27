@@ -127,7 +127,7 @@ Custom `fetch`, `dispose`, `frames` / `revision` and lazy-time prefetch: [README
   `multiscales`/`datasets`.
 - Fewer than 2 or more than 3 spatial axes, or a declared axis count that
   contradicts an array's rank.
-- int64/uint64 and non-numeric dtypes (NIfTI has no lossless home for them).
+- int64/uint64 and non-numeric dtypes.
 - Out-of-range channel, timepoint or level requests, validated before any
   chunk is fetched.
 - Streaming only: an affine so oblique that no voxel axis order puts each axis

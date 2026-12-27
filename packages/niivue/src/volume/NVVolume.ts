@@ -77,7 +77,11 @@ export function volumeFormat(url: string | File, name?: string) {
 /** The format, and the filename `loadVolume` hands its reader. */
 function readerInput(url: string | File, name?: string) {
   const { ext, source } = volumeFormat(url, name)
-  const readerName = source === url && name ? name : NVLoader.getName(source)
+  let readerName = source === url && name ? name : NVLoader.getName(source)
+  // The name is often the URL, whose query (a signature) would hide the
+  // extension from the reader.
+  if (NVLoader.getFileExt({ name: readerName }) !== ext)
+    readerName = readerName.replace(/[?#].*$/s, '')
   return { ext, readerName }
 }
 

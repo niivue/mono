@@ -140,8 +140,6 @@ removes the least. The default is 5, the most careful setting.
 the original, like FreeSurfer's conform step. By default the result matches
 a FreeSurfer conformed image: LIA orientation, smooth (linear)
 interpolation, and brightness rescaled to 0 to 255 and stored as 8-bit.
-A volume in micrometers also gets 1 mm voxels, so a sample smaller than a few
-millimeters fills only a few of them.
 Three settings change that:
 
 - `toRAS: true` gives RAS orientation instead of LIA.
@@ -153,6 +151,9 @@ const resliced = await ctx.applyVolumeTransform('conform', ctx.volumes[0], {
   toRAS: true,
 })
 ```
+
+A volume in micrometers also gets 1 mm voxels, so a sample smaller than a few
+millimeters fills only a few of them.
 
 ## Labeling separate blobs
 

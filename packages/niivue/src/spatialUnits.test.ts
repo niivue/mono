@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decode, encode } from 'cbor-x'
 import NiiVue, { writeVolume } from '@/index'
 import { documentFile, serveDevImages } from '@/testing/headless'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
@@ -193,28 +194,99 @@ test('a volume added while a streamed background is pending takes its unit', asy
   expect(nv.volumes.map((v) => v.hdr.affine[0][0])).toEqual([1, 1])
 })
 
-test('an IWI file, which states no unit, is saved and read in mm', async () => {
+test('an IWI file, which states no unit, is saved and read in mm and seconds', async () => {
   const nv = viewer()
-  await nv.loadVolumes([file(UM), file(MM)])
-  for (const { hdr, img } of nv.volumes) {
-    const { buffer } = img as Uint8Array<ArrayBuffer>
-    const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-64))
-    const url = new File([saved], 'x.iwi.cbor')
-    for (const scene of [MM, UM]) {
-      const back = viewer()
-      await back.loadVolumes([file(scene), { url }])
-      expect(placed(back)[1].box).toEqual(at(scene).box)
-    }
+  await nv.loadVolumes([file(UM, 2)])
+  const { hdr, img } = nv.volumes[0]
+  hdr.pixDims[4] = 2000 // block() states ms
+  const { buffer } = img as Uint8Array<ArrayBuffer>
+  const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-128))
+  // ITK-Wasm's layout, with whole numbers as the CBOR floats (fb) it needs.
+  const iwi = decode(new Uint8Array(saved))
+  expect(Array.from(iwi.direction, (v: number) => v + 0)).toEqual([
+    -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+  ])
+  expect(iwi.origin).toEqual([-10, -20, 30, 0])
+  expect(Buffer.from(saved).toString('latin1')).toContain('spacing\x84\xfb')
+  const url = new File([saved], 'x.iwi.cbor')
+  for (const scene of [MM, UM]) {
+    const back = viewer()
+    await back.loadVolumes([file(scene), { url }])
+    expect(placed(back)[1].box).toEqual(at(scene).box)
+    expect(volumeTR(back.volumes[1])).toBe(2)
   }
 })
 
-test('a 4D IWI file keeps the time step of a header in ms', async () => {
+test('a 2D uint16 slice saved as IWI keeps its place and scaled values', async () => {
+  const affine = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1]
+  const voxels = new Uint16Array(16).fill(1000)
+  const img = new Uint8Array(voxels.buffer)
+  const bytes = createNiftiArray([4, 4, 1], [1, 1, 1], affine, 512, img, MM)
   const nv = viewer()
-  await nv.loadVolumes([file(MM, 2)])
-  const { hdr, img } = nv.volumes[0]
-  hdr.pixDims[4] = 1500 // block() states ms
-  const { buffer } = img as Uint8Array<ArrayBuffer>
-  const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-128))
-  await nv.loadVolumes([{ url: new File([saved], 'x.iwi.cbor') }])
-  expect(volumeTR(nv.volumes[0])).toBe(1.5)
+  await nv.loadVolumes([{ url: new File([new Uint8Array(bytes)], 's.nii') }])
+  const { hdr } = nv.volumes[0]
+  hdr.dims[0] = 2
+  for (const [slope, value] of [
+    [1, 1000],
+    [0.5, 476],
+  ]) {
+    hdr.scl_slope = slope
+    hdr.scl_inter = slope === 1 ? 0 : -24
+    const saved = await writeVolume('x.iwi.cbor', hdr, voxels.slice().buffer)
+    const back = viewer()
+    await back.loadVolumes([{ url: new File([saved], 'x.iwi.cbor') }])
+    expect(back.volumes[0].img?.[0]).toBe(value)
+    expect(back.volumes[0].extentsMin).toEqual(nv.volumes[0].extentsMin)
+  }
+  // Float32 cannot hold a scaled uint32.
+  hdr.datatypeCode = 768
+  hdr.scl_inter = 0
+  const { buffer } = new Uint32Array(16).fill(2 ** 24 + 1)
+  const wide = await writeVolume('x.iwi.cbor', hdr, buffer)
+  expect(decode(new Uint8Array(wide)).data[0]).toBe(2 ** 23 + 0.5)
+})
+
+/** A uint8 image as ITK-Wasm writes it: `direction` holds each axis in LPS. */
+async function openItk(
+  size: number[],
+  spacing: number[],
+  origin: number[],
+  direction: number[],
+) {
+  const itk = encode({
+    imageType: {
+      dimension: size.length,
+      componentType: 'uint8',
+      pixelType: 'Scalar',
+      components: 1,
+    },
+    size,
+    spacing,
+    origin,
+    direction: new Float64Array(direction),
+    data: new Uint8Array(size.reduce((a, b) => a * b)),
+  })
+  const nv = viewer()
+  await nv.loadVolumes([{ url: new File([new Uint8Array(itk)], 'x.iwi.cbor') }])
+  return nv.volumes[0]
+}
+
+test('4D and 2D ITK-Wasm images keep their geometry', async () => {
+  // x runs along +A, y along +L; bytes as itkwasm-image-io 1.6.1 writes them.
+  const series = await openItk(
+    [4, 4, 4, 2],
+    [1, 2, 3, 1.5],
+    [-10, -20, 30, 0],
+    [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  )
+  expect(series.hdr.affine.map((row) => row.map((v) => v + 0))).toEqual([
+    [0, -2, 0, 10],
+    [1, 0, 0, 20],
+    [0, 0, 3, 30],
+    [0, 0, 0, 1],
+  ])
+  const slice = await openItk([4, 4], [1, 2], [-10, -20], [0, -1, 1, 0])
+  expect([...slice.extentsMin, ...slice.extentsMax]).toEqual([
+    3, 19.5, -0.5, 11, 23.5, 0.5,
+  ])
 })

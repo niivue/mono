@@ -453,7 +453,7 @@ From the package root (`@niivue/niivue`):
   `SlicePointerEvent`, `VoxelBox`.
 - **Volume transforms:** `OptionField`, `ResultDefaults`, `TransformInfo`,
   `TransformOptions`, `VolumeTransform`.
-- **Utilities:** `getImageDataRAS`, `getVoxelValue`, `NVWorker`.
+- **Utilities:** `getImageDataRAS`, `getVoxelValue`, `spatialUnit`, `NVWorker`.
 - **Sub-volume:** `extractSubVolume` (scaled Float32 NIfTI), `extractRawRegion`
   (raw typed voxels), `extractChunkBlock`, `subVolumeBox`, `subVolumeAffine`.
 - **Writer options:** `WriteOptions`.

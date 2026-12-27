@@ -345,14 +345,14 @@ export function computeConform(input: ConformInput): ConformOutput {
 
   const inImg = toTypedView(input.img, datatypeCode)
   const outDim = 256
-  // 1 mm, in the unit of the affine
-  const outVoxel = 1 / mmPerUnit
+  const outMM = 1
 
+  // In mm whatever the unit: Float32 rounding decides which edge voxels count.
   const [outAffine, , invVox2Vox] = conformVox2Vox(
     dims,
-    affine,
+    affine.map((v, i) => (i < 12 ? v * mmPerUnit : v)),
     outDim,
-    outVoxel,
+    outMM,
     toRAS,
   )
 
@@ -443,8 +443,11 @@ export function computeConform(input: ConformInput): ConformOutput {
   const outDatatypeCode = asFloat32 ? 16 : 2
   const bitsPerVoxel = asFloat32 ? 32 : 8
 
-  // Flatten output affine to array
-  const outAffineFlat = Array.from(outAffine as Float32Array)
+  // Flatten output affine to array, in the input's unit
+  const outAffineFlat = Array.from(outAffine as Float32Array, (v, i) =>
+    i < 12 ? v / mmPerUnit : v,
+  )
+  const outVoxel = outMM / mmPerUnit
 
   return {
     img: finalImg,

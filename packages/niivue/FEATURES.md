@@ -39,7 +39,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | Feature | Kind | Async | Signature / Notes | Bridge pattern |
 |---|---|---|---|---|
 | `loadVolumes(list)` | Method | Yes | `[{ url, ... }]` — see `ImageFromUrlOptions` | Primary load path |
-| `addVolume(volOrOptions)` | Method | Yes | Append a single volume | |
+| `addVolume(volOrOptions)` | Method | Yes | Append a single volume; resolves with it, or `null` if a newer load dropped it | |
 | `loadImage(opts)` / `addImage(opts)` | Method | Yes | Mixed volume-or-mesh variant | |
 | `loadDeferred4DVolumes(id)` | Method | Yes | Pull remaining 4D frames on demand | |
 | `removeAllVolumes()` | Method | Yes | | Wrap in Swift "Close all" |
@@ -64,11 +64,11 @@ NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads throug
 | Feature | Kind | Async | Signature / Notes |
 |---|---|---|---|
 | `loadMeshes(list)` | Method | Yes | `[{ url, ... }]` |
-| `addMesh(meshOrOptions)` | Method | Yes | |
+| `addMesh(meshOrOptions)` | Method | Yes | Resolves with the mesh, or `null` if a newer load dropped it |
 | `removeMesh(index)` | Method | Yes | |
 | `removeAllMeshes()` | Method | Yes | |
 | `setMesh(index, MeshUpdate)` | Method | Yes | Per-mesh props |
-| `addMeshLayer(meshIndex, opts)` | Method | Yes | Scalar overlay |
+| `addMeshLayer(meshIndex, opts)` | Method | Yes | Scalar overlay; resolves with the layer, or `null` if its mesh is gone |
 | `removeMeshLayer(meshIndex, layerIndex)` | Method | Yes | |
 | `setMeshLayerProperty(…)` | Method | Yes | |
 | `setMeshLayerFrame4D(…)` | Method | Yes | |

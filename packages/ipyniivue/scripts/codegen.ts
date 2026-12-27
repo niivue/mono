@@ -1157,7 +1157,8 @@ function splitSummaryAndBody(text: string): {
  * Decide whether a method's return type carries a value Python should
  * await for, vs. being fire-and-forget. Promise<this> covers method-
  * chaining returns like `loadVolumes(...): Promise<this>`; the JS
- * instance is not serializable, so we treat it as void.
+ * instance is not serializable, so we treat it as void. So are the live
+ * objects `addVolume`, `addMesh`, `addMeshLayer` and `addSignal` resolve with.
  */
 function methodReturnsValue(returns: string): boolean {
   const trimmed = returns.trim()
@@ -1165,6 +1166,8 @@ function methodReturnsValue(returns: string): boolean {
   if (trimmed === 'Promise<void>') return false
   if (trimmed === 'this') return false
   if (trimmed === 'Promise<this>') return false
+  if (/^Promise<NV(Image|Mesh|MeshLayer|Signal) \| null>$/.test(trimmed))
+    return false
   return true
 }
 

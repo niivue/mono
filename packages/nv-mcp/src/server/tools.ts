@@ -838,7 +838,8 @@ export function registerCoreTools(
       'passed as the address of a label table JSON the page can fetch. The overlay must share ' +
       "the base volume's space. The base may be what the page opened with or one from " +
       'load_volume; loading a new base clears the overlays. Like load_volume, it cannot read a ' +
-      "file on the person's computer by its path.",
+      "file on the person's computer by its path. Reports the overlay as `volume`, with its " +
+      'index, and every volume shown.',
     inputSchema: CORE_SCHEMAS.add_overlay,
     lead: (r) => {
       const volumes = (r as { volumes?: Array<{ name?: string }> })?.volumes

@@ -543,8 +543,10 @@ export interface View {
   setClipPlane(plane: number[]): void
   /** Replaces every volume on show with these. */
   loadVolumes(volumes: VolumeToLoad[]): Promise<unknown>
-  /** Adds one volume over those on show, keeping them: one to fetch, or one a transform made. */
-  addVolume(volume: VolumeToLoad | TransformedVolume): Promise<unknown>
+  /** Adds one volume over those on show, keeping them: one to fetch, or one a transform made. Gives it as shown, or null if a newer load dropped it. */
+  addVolume(
+    volume: VolumeToLoad | TransformedVolume,
+  ): Promise<ShownVolume | null>
   /** @internal Called before slow work whose result is then added; the check it gives is false once a newer load supersedes that. */
   _claimVolumeAdd?(): () => boolean
   /** Fetches a volume without adding it, for `addVolume` to take later. */
@@ -681,11 +683,16 @@ export interface View {
   // Meshes.
   meshes?: ReadonlyArray<ShownMesh>
   meshShaders?: readonly string[]
-  addMesh?(mesh: MeshToLoad): Promise<unknown>
+  /** Gives the mesh added, or null if a newer load dropped it. */
+  addMesh?(mesh: MeshToLoad): Promise<ShownMesh | null>
   removeMesh?(index: number): Promise<unknown>
   removeAllMeshes?(): Promise<unknown>
   setMesh?(index: number, update: MeshUpdate): Promise<unknown>
-  addMeshLayer?(index: number, layer: MeshLayerToLoad): Promise<unknown>
+  /** Gives the layer added, or null if its mesh is gone. */
+  addMeshLayer?(
+    index: number,
+    layer: MeshLayerToLoad,
+  ): Promise<ShownMeshLayer | null>
   removeMeshLayer?(index: number, layer: number): Promise<unknown>
   setMeshLayerProperty?(
     index: number,
@@ -715,7 +722,8 @@ export interface View {
   // Signals and their graph.
   signals?: ReadonlyArray<ShownSignal>
   loadSignals?(signals: SignalToLoad[]): Promise<unknown>
-  addSignal?(signal: SignalToLoad): Promise<unknown>
+  /** Gives the signal added, or null if a document replaced the scene. */
+  addSignal?(signal: SignalToLoad): Promise<ShownSignal | null>
   removeSignal?(index: number): unknown
   removeAllSignals?(): unknown
   setSignal?(index: number, update: SignalUpdate): unknown

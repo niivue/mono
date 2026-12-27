@@ -46,7 +46,9 @@ function meshView(overrides: Partial<View> = {}) {
     meshes,
     meshShaders: ['Phong', 'Matte', 'Outline'],
     addMesh: mock(async (mesh: MeshToLoad) => {
-      meshes.push(shown(mesh))
+      const added = shown(mesh)
+      meshes.push(added)
+      return added
     }),
     removeMesh: mock(async (index: number) => {
       await Promise.resolve()
@@ -62,6 +64,7 @@ function meshView(overrides: Partial<View> = {}) {
     addMeshLayer: mock(async (index: number, layer: MeshLayerToLoad) => {
       const { url: _url, ...rest } = layer
       meshes[index].layers = [...(meshes[index].layers ?? []), rest]
+      return rest
     }),
     removeMeshLayer: mock(async (index: number, layer: number) => {
       meshes[index].layers = (meshes[index].layers ?? []).filter(
@@ -164,11 +167,16 @@ describe('load_mesh', () => {
     expect(view.drawScene).toHaveBeenCalledTimes(1)
   })
 
-  it('says a mesh NiiVue could not read was not loaded, naming the formats it reads', async () => {
-    const view = meshView({
-      addMesh: mock(async () => {}),
-      meshExtensions: ['MZ3', 'GII'],
-    })
+  it('reports its own mesh when two loads overlap', async () => {
+    const { load_mesh } = meshHandlers(hostOf(meshView()))
+    const got = (await Promise.all(
+      ['a', 'b'].map((name) => load_mesh({ url: `https://x/${name}`, name })),
+    )) as { mesh: { name: string } }[]
+    expect(got.map(({ mesh }) => mesh.name)).toEqual(['a', 'b'])
+  })
+
+  it('keeps the meshes shown when a newer load drops the new one', async () => {
+    const view = meshView({ addMesh: mock(async () => null) })
     const meshes = view.meshes as ShownMesh[]
     const before = meshes.length
     view.removeMesh = mock(async () => {})
@@ -176,7 +184,7 @@ describe('load_mesh', () => {
     await expect(
       load_mesh({ url: 'https://x/points.json', replace: true }),
     ).rejects.toThrow(
-      'The mesh at https://x/points.json could not be loaded: NiiVue could not read it (the browser console says why). NiiVue reads meshes as MZ3, GII.',
+      'The mesh at https://x/points.json could not be loaded: a newer load superseded it.',
     )
     expect(view.removeMesh).not.toHaveBeenCalled()
     expect(meshes).toHaveLength(before)
@@ -189,7 +197,9 @@ describe('load_mesh', () => {
     view.addMesh = mock(async (mesh: MeshToLoad) => {
       await Promise.resolve()
       order.push('add')
-      meshes.push({ url: mesh.url, name: mesh.name })
+      const added = { url: mesh.url, name: mesh.name }
+      meshes.push(added)
+      return added
     })
     view.removeMesh = mock(async (index: number) => {
       await Promise.resolve()
@@ -206,7 +216,7 @@ describe('load_mesh', () => {
       url: 'https://x/a.mz3',
       name: 'A',
     })
-    expect(order).toEqual(['add', 'remove 1', 'remove 0'])
+    expect(order).toEqual(['add', 'remove 0', 'remove 0'])
     expect(view.removeAllMeshes).not.toHaveBeenCalled()
     expect(got.meshes).toEqual([
       { index: 0, name: 'A', url: 'https://x/a.mz3' },

@@ -789,9 +789,9 @@ test('a viewer destroyed during the add leaves no handle', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })
   const add = nv.addVolume.bind(nv)
   nv.addVolume = async (vol) => {
-    await add(vol)
+    const added = await add(vol)
     nv.destroy()
-    return nv
+    return added
   }
   await nv.loadChunkedVolume(source(1), { coarseFloor: false })
   expect(nv._chunkedVolumeCount).toBe(0)

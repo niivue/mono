@@ -491,17 +491,6 @@ export function coreHandlers(host: NiiVueHost): Handlers {
     }
   }
 
-  /** Adds `volume` and gives it as shown; undefined if a newer load dropped it. */
-  const addShown = async (volume: VolumeToLoad | TransformedVolume) => {
-    const before = new Set(view.volumes)
-    await view.addVolume(volume)
-    // NiiVue shows a copy, which keeps the header of a volume already fetched.
-    const hdr = 'hdr' in volume ? volume.hdr : undefined
-    return view.volumes.find(
-      (v) => !before.has(v) && (hdr ? v.hdr === hdr : v.name === volume.name),
-    )
-  }
-
   /** The volumes on show, as `add_overlay` and `where_am_i` report them. */
   const volumesShown = () => view.volumes.map(describeVolume)
 
@@ -872,18 +861,22 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       // Added over what is shown, whoever loaded it: the page's own start-up
       // volume as much as one from load_volume. A failed add leaves the
       // scene as it was.
-      try {
-        if (!(await addShown(volume))) throw new Error(NOT_ADDED)
-      } catch (error) {
+      const added = await view.addVolume(volume).catch((error: unknown) => {
         throw couldNotLoad(error)
-      }
+      })
+      if (!added || !view.volumes.includes(added))
+        throw couldNotLoad(new Error(NOT_ADDED))
       if (placed && beforeFrac.every((f, i) => f === view.crosshairPos[i]))
         view.crosshairPos = new Float32Array(
           view.model.mm2scene([before[0], before[1], before[2]]),
         )
       host.beforeAnswer?.()
       view.drawScene()
+      // Looked up last: moving the crosshair lets the page reorder the stack.
+      const index = view.volumes.indexOf(added)
+      if (index < 0) throw couldNotLoad(new Error(NOT_ADDED))
       return {
+        volume: describeVolume(added, index),
         volumes: volumesShown(),
         crosshair: {
           mm: Array.from(view.getCrosshairPos()),
@@ -1492,8 +1485,8 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const notAdded = `The ${name} result was not added: ${NOT_ADDED}.`
       // The source goes only once its replacement is in, so a failed add
       // leaves the stack as it was.
-      const shown = current?.() !== false && (await addShown(made))
-      if (!shown) throw new Error(notAdded)
+      const shown = current?.() !== false && (await view.addVolume(made))
+      if (!shown || !view.volumes.includes(shown)) throw new Error(notAdded)
       const source = view.volumes.indexOf(volume)
       if (replace && source >= 0) await view.removeVolume?.(source)
       view.drawScene()

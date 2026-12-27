@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import NiiVue, { writeVolume } from '@/index'
 import { documentFile, serveDevImages } from '@/testing/headless'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
-import { createNiftiArray } from '@/volume/utils'
+import { createNiftiArray, volumeTR } from '@/volume/utils'
 
 const MM = 2
 const UM = 3
@@ -206,4 +206,15 @@ test('an IWI file, which states no unit, is saved and read in mm', async () => {
       expect(placed(back)[1].box).toEqual(at(scene).box)
     }
   }
+})
+
+test('a 4D IWI file keeps the time step of a header in ms', async () => {
+  const nv = viewer()
+  await nv.loadVolumes([file(MM, 2)])
+  const { hdr, img } = nv.volumes[0]
+  hdr.pixDims[4] = 1500 // block() states ms
+  const { buffer } = img as Uint8Array<ArrayBuffer>
+  const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-128))
+  await nv.loadVolumes([{ url: new File([saved], 'x.iwi.cbor') }])
+  expect(volumeTR(nv.volumes[0])).toBe(1.5)
 })

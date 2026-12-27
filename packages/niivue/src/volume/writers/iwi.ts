@@ -1,6 +1,6 @@
 import { encode } from 'cbor-x'
 import type { NIFTI1, NIFTI2 } from '@/NVTypes'
-import { spatialUnit } from '../utils'
+import { spatialUnit, temporalUnitScale } from '../utils'
 
 export const extensions = ['IWI.CBOR']
 
@@ -28,10 +28,12 @@ export async function write(
   const origin = iwi.origin as number[]
   const direction = iwi.direction as Float64Array
 
-  // IWI has no unit field: ITK reads its geometry as mm.
+  // IWI has no unit field: ITK reads its geometry as mm, and time as seconds.
   const { mm: mmPerUnit } = spatialUnit(hdr.xyzt_units)
+  const unitScale = [mmPerUnit, mmPerUnit, mmPerUnit]
+  unitScale[3] = temporalUnitScale(hdr.xyzt_units)
   for (let i = 0; i < hdr.dims[0]; i++) {
-    spacing[i] = hdr.pixDims[i + 1] * (i < 3 ? mmPerUnit : 1)
+    spacing[i] = hdr.pixDims[i + 1] * (unitScale[i] ?? 1)
     size[i] = BigInt(hdr.dims[i + 1])
   }
 

@@ -1,3 +1,19 @@
+## 1.0.0-rc.410 (2026-12-27)
+
+### Features
+
+- **niivue:** load NIfTI pairs, formats by name and 4D past 2 GiB; add heroPosition ([#1090](https://github.com/niivue/mono/pull/1090))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.359
+- Updated nv-ext-drawing to 1.0.0-rc.361
+- Updated nv-ext-tile to 1.0.0-rc.276
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.409 (2026-12-27)
 
 ### Updated Dependencies

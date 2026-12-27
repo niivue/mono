@@ -1,3 +1,13 @@
+## 1.0.0-rc.359 (2026-12-27)
+
+### Features
+
+- **niivue:** load NIfTI pairs, formats by name and 4D past 2 GiB; add heroPosition ([#1090](https://github.com/niivue/mono/pull/1090))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.358 (2026-12-27)
 
 ### Fixes

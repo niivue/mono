@@ -26,6 +26,8 @@ export interface ConformInput {
   pixDims: number[]
   /** 4×4 affine as flat 16-element array (row-major) */
   affine: number[]
+  /** Millimeters per unit of the affine, e.g. 1e-3 for µm */
+  mmPerUnit: number
   sclSlope: number
   sclInter: number
   /** Options */
@@ -332,6 +334,7 @@ export function computeConform(input: ConformInput): ConformOutput {
     dims,
     pixDims: _pixDims,
     affine,
+    mmPerUnit,
     sclSlope,
     sclInter,
     toRAS = false,
@@ -342,13 +345,14 @@ export function computeConform(input: ConformInput): ConformOutput {
 
   const inImg = toTypedView(input.img, datatypeCode)
   const outDim = 256
-  const outMM = 1
+  // 1 mm, in the unit of the affine
+  const outVoxel = 1 / mmPerUnit
 
   const [outAffine, , invVox2Vox] = conformVox2Vox(
     dims,
     affine,
     outDim,
-    outMM,
+    outVoxel,
     toRAS,
   )
 
@@ -445,7 +449,7 @@ export function computeConform(input: ConformInput): ConformOutput {
   return {
     img: finalImg,
     dims: [3, outDim, outDim, outDim, 1, 1, 1, 1],
-    pixDims: [1, outMM, outMM, outMM, 1, 0, 0, 0],
+    pixDims: [1, outVoxel, outVoxel, outVoxel, 1, 0, 0, 0],
     affine: outAffineFlat,
     datatypeCode: outDatatypeCode,
     bitsPerVoxel,

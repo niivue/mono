@@ -1,5 +1,6 @@
 import { encode } from 'cbor-x'
 import type { NIFTI1, NIFTI2 } from '@/NVTypes'
+import { spatialUnit } from '../utils'
 
 export const extensions = ['IWI.CBOR']
 
@@ -27,16 +28,18 @@ export async function write(
   const origin = iwi.origin as number[]
   const direction = iwi.direction as Float64Array
 
+  // IWI has no unit field: ITK reads its geometry as mm.
+  const { mm: mmPerUnit } = spatialUnit(hdr.xyzt_units)
   for (let i = 0; i < hdr.dims[0]; i++) {
-    spacing[i] = hdr.pixDims[i + 1]
+    spacing[i] = hdr.pixDims[i + 1] * (i < 3 ? mmPerUnit : 1)
     size[i] = BigInt(hdr.dims[i + 1])
   }
 
   if (hdr.dims[0] > 2) {
     // NIFTI is RAS, IWI is LPS
-    origin[0] = -hdr.affine[0][3]
-    origin[1] = -hdr.affine[1][3]
-    origin[2] = hdr.affine[2][3]
+    origin[0] = -hdr.affine[0][3] * mmPerUnit
+    origin[1] = -hdr.affine[1][3] * mmPerUnit
+    origin[2] = hdr.affine[2][3] * mmPerUnit
     const mm = [hdr.pixDims[1], hdr.pixDims[2], hdr.pixDims[3]]
     direction[0] = hdr.affine[0][0] / -mm[0]
     direction[1] = hdr.affine[1][0] / -mm[0]

@@ -52,6 +52,7 @@ function iwi2nii(iwi: IWImage): {
 
   const hdr = new nifti.NIFTI1() as NIFTI1
   hdr.littleEndian = true
+  hdr.xyzt_units = 10 // mm, seconds
 
   // set dims
   hdr.dims = [3, 1, 1, 1, 0, 0, 0, 0]

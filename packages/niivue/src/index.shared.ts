@@ -560,6 +560,7 @@ export {
   hdrToArrayBuffer,
   NIFTI_UNITS_MICRON,
   robustMinMax,
+  spatialUnit,
   swapBytesInPlace,
   withSpatialUnits,
 } from './volume/utils'

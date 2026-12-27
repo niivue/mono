@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import NiiVue from '@/index'
+import NiiVue, { writeVolume } from '@/index'
 import { documentFile, serveDevImages } from '@/testing/headless'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { createNiftiArray } from '@/volume/utils'
@@ -191,4 +191,19 @@ test('a volume added while a streamed background is pending takes its unit', asy
   })
   await added
   expect(nv.volumes.map((v) => v.hdr.affine[0][0])).toEqual([1, 1])
+})
+
+test('an IWI file, which states no unit, is saved and read in mm', async () => {
+  const nv = viewer()
+  await nv.loadVolumes([file(UM), file(MM)])
+  for (const { hdr, img } of nv.volumes) {
+    const { buffer } = img as Uint8Array<ArrayBuffer>
+    const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-64))
+    const url = new File([saved], 'x.iwi.cbor')
+    for (const scene of [MM, UM]) {
+      const back = viewer()
+      await back.loadVolumes([file(scene), { url }])
+      expect(placed(back)[1].box).toEqual(at(scene).box)
+    }
+  }
 })

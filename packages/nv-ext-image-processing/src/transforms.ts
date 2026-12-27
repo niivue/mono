@@ -15,7 +15,7 @@ import type {
   TypedVoxelArray,
   VolumeTransform,
 } from '@niivue/niivue'
-import { NVWorker } from '@niivue/niivue'
+import { NVWorker, spatialUnit } from '@niivue/niivue'
 // @ts-expect-error — Vite worker import with inline bundling
 import ProcessingWorker from './worker?worker&inline'
 
@@ -153,6 +153,7 @@ export const conform: VolumeTransform = {
       dims: [...hdr.dims],
       pixDims: [...hdr.pixDims],
       affine: hdr.affine.flat(),
+      mmPerUnit: spatialUnit(hdr.xyzt_units).mm,
     }
     return run('conform', hdr, img, extOpts)
   },

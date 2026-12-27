@@ -506,7 +506,7 @@ export function serialize(
       // linked volume with no usable URL still embeds so the document round-trips.
       if (v.hdr && v.img) {
         // A document has no field for detached image data: link only when the
-        // loader finds it again beside the header (.HEAD+.BRIK).
+        // loader finds it again beside the header (.HEAD+.BRIK, .hdr+.img).
         const url = isPairedDataLinkable(
           v._fetchedUrl ?? v.url,
           v._urlImageData,

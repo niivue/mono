@@ -48,8 +48,9 @@ export function signalExtensions(): string[] {
 async function loadSignalRaw(
   input: string | File,
   sidecar?: SignalSidecar | null,
+  name?: string,
 ): Promise<NVSignalRaw> {
-  const ext = NVLoader.getFileExt(input)
+  const { ext } = NVLoader.resolveFormat(input, name, (e) => readerByExt.has(e))
   const reader = readerByExt.get(ext)
   if (!reader || typeof reader.read !== 'function') {
     throw new Error(`No signal reader available for extension "${ext}"`)
@@ -65,6 +66,7 @@ async function loadSignalRaw(
 /** Options for loading a signal from a URL or File. */
 export type SignalFromUrlOptions = {
   url: string | File
+  /** display name; its extension selects the reader when the URL has no known one */
   name?: string
   /** force signal-vs-volume routing for ambiguous NIfTI (used by the loader) */
   asSignal?: boolean
@@ -106,7 +108,7 @@ function createSignal(
 export async function loadSignal(
   opts: SignalFromUrlOptions,
 ): Promise<NVSignal> {
-  const raw = await loadSignalRaw(opts.url, opts.sidecar)
+  const raw = await loadSignalRaw(opts.url, opts.sidecar, opts.name)
   const name = opts.name ?? NVLoader.getName(opts.url)
   const url = typeof opts.url === 'string' ? opts.url : undefined
   return createSignal(raw, {

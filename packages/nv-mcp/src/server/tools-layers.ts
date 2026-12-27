@@ -159,7 +159,9 @@ export const LAYER_SCHEMAS = {
     name: z
       .string()
       .optional()
-      .describe('A name for it; the file name otherwise.'),
+      .describe(
+        'A filename including the format for extensionless URLs, or a display name; the file name otherwise.',
+      ),
     replace: z
       .boolean()
       .optional()
@@ -183,7 +185,12 @@ export const LAYER_SCHEMAS = {
       .array(
         z.object({
           url: LAYER_URL,
-          name: z.string().optional(),
+          name: z
+            .string()
+            .optional()
+            .describe(
+              'A filename including the format for extensionless URLs, or a display name.',
+            ),
           ...LAYER_FIELDS,
         }),
       )
@@ -262,7 +269,12 @@ export const LAYER_SCHEMAS = {
     ...TAB_ARG,
     mesh: MESH_ARG.optional(),
     url: LAYER_URL,
-    name: z.string().optional(),
+    name: z
+      .string()
+      .optional()
+      .describe(
+        'A filename including the format for extensionless URLs, or a display name.',
+      ),
     ...LAYER_FIELDS,
   },
   set_mesh_layer: {
@@ -303,7 +315,9 @@ export const LAYER_SCHEMAS = {
     name: z
       .string()
       .optional()
-      .describe('A name for it; the file name otherwise.'),
+      .describe(
+        'A filename including the format for extensionless URLs, or a display name; the file name otherwise.',
+      ),
     replace: z
       .boolean()
       .optional()

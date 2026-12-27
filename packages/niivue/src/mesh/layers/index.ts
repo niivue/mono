@@ -284,6 +284,18 @@ function displayName(url: string | File): string {
   return typeof url === 'string' ? NVLoader.bareUrl(url) : url.name
 }
 
+export function isVolumeExtension(ext: string): boolean {
+  return volumeReaderByExt.has(ext)
+}
+
+function isLayerExtension(ext: string): boolean {
+  return (
+    layerReaderByExt.has(ext) ||
+    meshReaderByExt.has(ext) ||
+    isVolumeExtension(ext)
+  )
+}
+
 /**
  * Fetch a layer file from URL and read its scalar data. A list is FreeSurfer
  * labels, bound into one label layer.
@@ -292,6 +304,7 @@ export async function loadLayerFromUrl(
   url: MeshLayerFromUrlOptions['url'],
   nVert: number,
   positions?: ArrayLike<number>,
+  name?: string,
 ): Promise<LayerReadResult> {
   if (Array.isArray(url)) {
     if (url.length === 0)
@@ -305,8 +318,8 @@ export async function loadLayerFromUrl(
     return readLabels(files, nVert)
   }
   const buffer = await NVLoader.fetchFile(url)
-  const ext = NVLoader.getFileExt(url)
-  return readLayerFile(buffer, ext, nVert, displayName(url), positions)
+  const { ext, source } = NVLoader.resolveFormat(url, name, isLayerExtension)
+  return readLayerFile(buffer, ext, nVert, displayName(source), positions)
 }
 
 /** RGBA offset into a 256-entry LUT for `frac` (clamped to 0..1). */
@@ -500,7 +513,7 @@ export async function loadLayersFromOptions(
       opts.name ?? (Array.isArray(opts.url) ? 'labels' : displayName(opts.url))
     let result: LayerReadResult
     try {
-      result = await loadLayerFromUrl(opts.url, nVert, positions)
+      result = await loadLayerFromUrl(opts.url, nVert, positions, opts.name)
     } catch (err) {
       let reason = 'Unknown error'
       if (err instanceof Error) reason = err.message

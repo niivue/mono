@@ -807,7 +807,11 @@ const SCENES: Scene[] = [
           : 0,
       )
       await nv.loadVolumes([
-        { url: p.nifti({ name: 'ball.nii', dims: [32, 32, 32], img: ball }) },
+        {
+          url: p.nifti({ name: 'ball.nii', dims: [32, 32, 32], img: ball }),
+          calMin: 0,
+          calMax: 118.95,
+        },
       ])
       const vol = nv.volumes[0]
       const initial = lib.chunkVolumeGrid(
@@ -1044,7 +1048,11 @@ const SCENES: Scene[] = [
           : 0,
       )
       await nv.loadVolumes([
-        { url: p.nifti({ name: 'ball.nii', dims: [32, 32, 32], img: ball }) },
+        {
+          url: p.nifti({ name: 'ball.nii', dims: [32, 32, 32], img: ball }),
+          calMin: 0,
+          calMax: 118.95,
+        },
       ])
       await nv.setVolumeChunkGrid(0, [2, 2, 2])
       const s = nv.chunkStreamStats()

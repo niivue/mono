@@ -35,9 +35,13 @@ Same pattern for: mesh readers (`mesh/readers/`), volume readers (`volume/reader
 
 ### Partial 4D loading (`limitFrames4D`)
 
-A 4D volume whose full extent exceeds V8's ~2 GiB single-`ArrayBuffer` cap (e.g. a
-344x344x127x45 float32 PET ≈ 2.5 GiB) can NOT be held in one buffer, so
-`limitFrames4D` is not just a speed-up.
+Every frame loads by default, past 2 GiB too: Chromium, Firefox and WebKit all
+allocate a single 8 GB `ArrayBuffer` (measured 2026-12; Chromium refuses 12 GB).
+Only when the allocation throws does `readFrames` cut the series to
+`FALLBACK_BYTES` (1.9 GB) and warn. Chromium cannot transfer 2 GiB out of a
+worker, so the worker declines a larger image from its header
+(`VolumeTooLargeError`) and the main thread streams it. An allocation that succeeds can still exhaust
+a small device, so `limitFrames4D` is not just a speed-up.
 
 **Streamed loads.** NIfTI (1 or 2, either byte order), MGH/MGZ and AFNI
 (`.HEAD` + `.BRIK`) always load through `NVVolume.streamVolume`, with or without
@@ -124,8 +128,7 @@ all are edge cases or pre-existing, the common paths are verified working):
   whole-prefix concat and no header-drop `slice` — the two big synchronous multi-GB
   copies are gone (measured ~550 ms faster + ~1.9 GiB less transient on a 2.5 GiB
   PET). `nii2volume` also skips its truncation slice when `img.byteLength ===
-  keepBytes` (always true for the partial path now). The per-`ArrayBuffer` 2 GiB
-  limit is never exceeded. NOTE: a ~1 s main-thread freeze remains on a multi-GB
+  keepBytes` (always true for the partial path now). NOTE: a ~1 s main-thread freeze remains on a multi-GB
   capped load, but it is the **GPU texture upload** (scales linearly with image
   size: ~190/510/990 ms for 5/15/31 frames), NOT the decompression — addressing it
   needs chunked/frame-by-frame texture upload with yields in the view layer
@@ -166,7 +169,7 @@ caller, forward it there too.
 filename-sensitive (MGH infers label volumes from it, VMR tells `.v16` from
 `.vmr`). For URLs with no known volume suffix, `volumeFormat` uses `name` or
 the URL's `filename` query parameter to choose the reader and partial loader.
-Pass the resolved filename to `reader.read` on both paths. See
+Meshes, tracts, mesh and tract layers, signals and `loadImage`/`addImage` share the rule (`NVLoader.resolveFormat`). Pass the resolved filename to `reader.read` on both paths. See
 `e2e/reader-name-override.spec.ts`.
 
 **A bad input is not retried on the main thread.** `loadBridge` falls back to a
@@ -176,7 +179,7 @@ transport). A healthy worker that fails on the payload tags the error
 file paid for its whole fetch + inflate + parse twice, the second time on the UI
 thread.
 
-**Detached-header formats:** AFNI (`.HEAD` + `.BRIK.gz`), NIfTI (`.hdr` + `.img`), NRRD (`.nhdr` + `.*`). The `urlImageData` property provides the image data URL alongside the header URL. For an AFNI `.HEAD` URL with no `urlImageData`, `NVModel.prepareVolume` probes for the `.BRIK`, then `.BRIK.gz`, beside it (`volume/pairedImage.ts`; GET with the body cancelled once the status is known, an HTML 200 counts as missing) and stashes the result in `_urlImageData` exactly like an explicit one. An explicit `urlImageData` is never probed. File loads are not paired.
+**Detached-header formats:** AFNI (`.HEAD` + `.BRIK.gz`), NIfTI (`.hdr` + `.img`), NRRD (`.nhdr` + `.*`). The `urlImageData` property provides the image data URL alongside the header URL. For an AFNI `.HEAD` or NIfTI `.hdr` URL with no `urlImageData`, `NVModel.prepareVolume` probes for the `.BRIK` or `.img`, then the same with `.gz`, beside it (`volume/pairedImage.ts`; GET with the body cancelled once the status is known, an HTML 200 counts as missing) and stashes the result in `_urlImageData` exactly like an explicit one. An explicit `urlImageData` is never probed. File loads are not paired. A NIfTI pair is not streamed (`limitFrames4D` still fetches it whole), and its header becomes single-file (`n+1`/`n+2`) for saving. Analyze 7.5 (no NIfTI magic) is rejected, as in 0.x. A detached file goes through `inflateDetached`: a gzip can be exactly as long as the raw voxels.
 
 ### V1 RGB vector volumes
 

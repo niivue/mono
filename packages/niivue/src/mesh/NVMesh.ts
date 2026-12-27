@@ -121,7 +121,12 @@ export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
 }
 
 async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
-  const ext = NVLoader.getFileExt(mesh.url)
+  const { ext } = NVLoader.resolveFormat(
+    mesh.url,
+    mesh.name,
+    (e) =>
+      readerByExt.has(e) || isTractExtension(e) || isConnectomeExtension(e),
+  )
 
   // Dispatch to tract loading
   if (isTractExtension(ext)) {

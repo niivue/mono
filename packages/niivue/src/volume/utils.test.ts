@@ -9,6 +9,7 @@ import {
 import {
   buildPaqdLut256,
   calMinMax,
+  calMinMaxFrame,
   createNiftiArray,
   createNiftiHeader,
   DRAWING_GRID_TOLERANCE,
@@ -204,6 +205,40 @@ describe('calMinMax', () => {
     expect(rMax).toBe(900)
   })
 
+  test('windows on the central half of the frame, or all of it if that is empty', () => {
+    // 8x8x8 frame of air (1..9); the central 4x4x4 holds tissue (100..163).
+    const dims = [4, 8, 8, 8, 2, 1, 1, 1]
+    const hdr = makeMinimalHeader({ dims })
+    const img = new Float32Array(1024).map((_, i) => 1 + (i % 9))
+    const isCenter = (v: number) => v >= 2 && v < 6
+    const fillCenter = (value: (n: number) => number) => {
+      let n = 0
+      for (let i = 512; i < 1024; i++)
+        if (isCenter(i % 8) && isCenter((i >> 3) % 8) && isCenter((i >> 6) % 8))
+          img[i] = value(n++)
+    }
+    fillCenter((n) => 100 + n)
+    const vol = { hdr, img, nVox3D: 512 } as unknown as NVImage
+    const [lo, hi, mn, mx] = calMinMaxFrame(vol, 1)
+    expect(lo).toBeGreaterThanOrEqual(100)
+    expect(hi).toBeGreaterThan(155)
+    expect([mn, mx]).toEqual([1, 163])
+    fillCenter(() => 0)
+    expect(calMinMaxFrame(vol, 1)[1]).toBeCloseTo(9, 1)
+  })
+
+  test('leaves the voxels of a Node Buffer alone', () => {
+    // Buffer.slice is a view, not a copy.
+    const hdr = makeMinimalHeader({
+      dims: [3, 8, 8, 8, 1, 1, 1, 1],
+      datatypeCode: NiiDataType.DT_UINT8,
+    })
+    const img = Buffer.from(Array.from({ length: 512 }, (_, i) => i & 255))
+    const before = Uint8Array.from(img)
+    calMinMax(hdr, img)
+    expect(Uint8Array.from(img)).toEqual(before)
+  })
+
   test('sclSlope_appliedToRange', () => {
     const hdr = makeMinimalHeader({
       dims: [3, 2, 2, 2, 1, 1, 1, 1],
@@ -219,13 +254,6 @@ describe('calMinMax', () => {
 })
 
 describe('robustMinMax', () => {
-  test('matchesCalMinMaxOnTheSameSamples', () => {
-    const hdr = makeMinimalHeader({ dims: [3, 10, 10, 10, 1, 1, 1, 1] })
-    const img = Float32Array.from({ length: 1000 }, (_, i) => (i % 7) * i)
-    img[3] = Number.NaN
-    expect(robustMinMax(img)).toEqual(calMinMax(hdr, img))
-  })
-
   test('resolvesDataSqueezedIntoOneBinBySparseExtremes', () => {
     // #992: one 9999 puts every other value in the first bin.
     const img = Float32Array.from([
@@ -836,21 +864,8 @@ describe('robustDisplayWindow', () => {
     const padded = new Float32Array(finite * 4).fill(Number.NaN)
     for (let i = 0; i < finite; i++) padded[i * 4] = value(i)
 
-    const floatHdr = (dims: [number, number, number]): NIFTIHeader =>
-      createNiftiHeader(
-        dims,
-        [1, 1, 1],
-        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
-        NiiDataType.DT_FLOAT32,
-      )
-    const packedWin = robustDisplayWindow(floatHdr([16, 16, 16]), packed).slice(
-      0,
-      2,
-    )
-    const paddedWin = robustDisplayWindow(floatHdr([16, 16, 64]), padded).slice(
-      0,
-      2,
-    )
+    const packedWin = robustMinMax(packed)?.slice(0, 2)
+    const paddedWin = robustMinMax(padded)?.slice(0, 2)
     // Same bin resolution over the same value range, so this is exact, not close.
     expect(paddedWin).toEqual(packedWin)
   })

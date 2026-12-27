@@ -15,8 +15,11 @@
 
 import * as NVLoader from '@/NVLoader'
 import { hdrToTransferable } from '@/volume/hdrTransfer'
-import { loadVolume, nii2volume } from '@/volume/NVVolume'
+import { loadVolume, nii2volume, VolumeTooLargeError } from '@/volume/NVVolume'
 import { post } from './workerPost'
+
+/** Chromium cannot transfer 2 GiB: the main thread loads such a volume. */
+const MAX_TRANSFER_BYTES = 2 ** 31 - 1
 
 interface LoadRequest {
   _wbId: number
@@ -47,6 +50,7 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
       urlImageData ?? null,
       limitFrames4D ?? Infinity,
       fileName,
+      MAX_TRANSFER_BYTES,
     )
     const volume = nii2volume(
       hdr,
@@ -70,10 +74,17 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     post({
       _wbId: id,
       _wbError: err instanceof Error ? err.message : String(err),
-      _wbErrorName: 'VolumeLoadError',
+      ...(!(err instanceof VolumeTooLargeError) && {
+        _wbErrorName: 'VolumeLoadError',
+      }),
     })
     return
   }
   // Untagged: a failure here is transport, not payload, so the bridge may retry.
-  post({ _wbId: id, volume: wire }, transfer)
+  try {
+    post({ _wbId: id, volume: wire }, transfer)
+  } catch (err) {
+    // An async throw would never reach the bridge, and the load would hang.
+    post({ _wbId: id, _wbError: String(err) })
+  }
 }

@@ -70,23 +70,8 @@ export function hasReader(ext: string): boolean {
   return readerByExt.has(ext)
 }
 
-/** A known URL suffix wins over the display name. Object URLs may supply
- * a filename via `name` or OpenNeuro's `?filename=` parameter. */
 export function volumeFormat(url: string | File, name?: string) {
-  const ext = NVLoader.getFileExt(url)
-  if (typeof url !== 'string' || hasReader(ext)) return { ext, source: url }
-  if (name && name !== url) {
-    const named = NVLoader.getFileExt(name)
-    if (hasReader(named)) return { ext: named, source: name }
-  }
-  const path = url.split('#', 1)[0]
-  const query = path.indexOf('?')
-  if (query >= 0) {
-    const filename = new URLSearchParams(path.slice(query + 1)).get('filename')
-    const named = NVLoader.getFileExt(filename)
-    if (filename && hasReader(named)) return { ext: named, source: filename }
-  }
-  return { ext, source: url }
+  return NVLoader.resolveFormat(url, name, hasReader)
 }
 
 export function volumeExtensions(): string[] {
@@ -109,23 +94,24 @@ export function registerExternalReader(
   )
 }
 
-/**
- * Largest 4D image we attempt to hold in a single ArrayBuffer. V8/Chrome caps a
- * single ArrayBuffer at ~2 GiB (2^31-1); we stay safely below so the decompressed
- * image plus its typed view and headroom always allocate. A 4D volume bigger than
- * this can only be opened partially — as many frames as fit.
- */
-const MAX_VOLUME_BYTES = 1_900_000_000 // ~1.77 GiB
+/** What a 4D image falls back to when the browser cannot allocate it whole:
+ * every engine allocates just under 2 GiB. */
+const FALLBACK_BYTES = 1_900_000_000
+
+/** The frames wanted exceed the caller's `maxBytes`; nothing was read. */
+export class VolumeTooLargeError extends Error {}
 
 /**
  * Read the first `limit` frames (dims 4-6) from the stream, which a header
  * parse has left at the first voxel, in host byte order. dim4 of an RGB
- * vector or MRSI volume is not time, so those read whole. Past the ~2 GiB ArrayBuffer cap, loads as many frames as fit.
+ * vector or MRSI volume is not time, so those read whole. When the browser
+ * cannot allocate them all, loads the frames that fit in FALLBACK_BYTES.
  */
 async function readFrames(
   bytes: ByteStream,
   hdr: NIFTI1 | NIFTI2,
   limit: number,
+  maxBytes: number,
   keepTail = 0,
 ): Promise<{ img: ArrayBuffer; tail?: Uint8Array }> {
   const dim = (i: number): number => (hdr.dims[i] > 1 ? hdr.dims[i] : 1)
@@ -139,20 +125,23 @@ async function readFrames(
       ? Math.max(1, Math.min(Math.floor(limit), nTotal))
       : nTotal
   if (!(frameBytes > 0)) throw new Error('header describes no voxels')
-  const fit = Math.floor(MAX_VOLUME_BYTES / frameBytes)
-  if (fit < 1) throw new RangeError('NiiVue: one 3D frame exceeds 2 GiB')
-  const nFrames = Math.min(requested, fit)
-  // A cut spectrum or vector would convert to a wrong image.
-  if (!isTime && nFrames < nTotal)
-    throw new RangeError('NiiVue: vector or spectral volume exceeds 2 GiB')
-  if (nFrames < requested) {
+  if (requested * frameBytes > maxBytes)
+    throw new VolumeTooLargeError('image too large for a worker')
+  let nFrames = requested
+  let img: Uint8Array
+  try {
+    img = await bytes.read(Math.floor(nFrames * frameBytes))
+  } catch (e) {
+    nFrames = Math.min(requested, Math.floor(FALLBACK_BYTES / frameBytes))
+    // A cut spectrum or vector would convert to a wrong image.
+    if (!(e instanceof RangeError) || !isTime || nFrames < 1) throw e
     // Data loss the user must always see, so bypass the level-gated logger.
     console.warn(
-      `NiiVue: 4D volume too large to load fully — ${((nTotal * frameBytes) / 2 ** 30).toFixed(2)} GiB exceeds the browser's ~2 GiB ArrayBuffer limit. Loaded ${nFrames} of ${nTotal} frames.`,
+      `NiiVue: no memory for all ${((requested * frameBytes) / 2 ** 30).toFixed(2)} GiB of this 4D volume. Loading ${nFrames} of ${nTotal} frames.`,
     )
+    img = await bytes.read(Math.floor(nFrames * frameBytes))
   }
   const length = Math.floor(nFrames * frameBytes)
-  const img = await bytes.read(length)
   // Short: the whole-file reader reports a truncated file.
   if (img.length < length) throw new Error('stream ended before the frames')
   let tail: Uint8Array | undefined
@@ -202,6 +191,7 @@ async function streamVolume(
   pairedImgData: string | File | null,
   name: string,
   limit: number,
+  maxBytes: number,
 ): Promise<VolumeReadResult | null> {
   const headerOf = isBuiltinReader(ext) ? streamHeaders[ext] : undefined
   const data = ext === 'HEAD' ? pairedImgData : url
@@ -216,12 +206,14 @@ async function streamVolume(
       bytes,
       hdr,
       limit,
+      maxBytes,
       isMgh ? mgh.MAX_TAIL_BYTES : 0,
     )
     return isMgh
       ? { hdr, img, labelTable: mgh.settleLabels(hdr, img, tail) }
       : { hdr, img }
   } catch (e) {
+    if (e instanceof VolumeTooLargeError) throw e
     log.debug(`streamed load failed; reading the whole file`, e)
     return null
   } finally {
@@ -241,6 +233,8 @@ export async function loadVolume(
    * paths agree; deriving it from `url` in only one of them is how they drift.
    */
   name?: string,
+  /** Throw a {@link VolumeTooLargeError} rather than stream a larger image. */
+  maxBytes = Infinity,
 ): Promise<VolumeReadResult> {
   const { ext, source } = volumeFormat(url, name)
   const readerName = source === url && name ? name : NVLoader.getName(source)
@@ -250,6 +244,7 @@ export async function loadVolume(
     pairedImgData,
     readerName,
     limitFrames4D,
+    maxBytes,
   )
   if (streamed) return streamed
   const result = await NVLoader.fetchFile(url)

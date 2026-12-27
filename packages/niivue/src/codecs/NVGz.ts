@@ -49,6 +49,28 @@ export async function decompressToArrayBuffer(
   ) as ArrayBuffer
 }
 
+/**
+ * A copy of the voxels in a detached data file, inflated if gzip. The gzip may
+ * be no smaller than the raw voxels, and raw voxels may start with the gzip
+ * magic. Only an exact-length file can be raw, so any other inflate failure is
+ * a damaged file and must not load as voxels.
+ */
+export async function inflateDetached(
+  data: ArrayBuffer,
+  nBytes: number,
+): Promise<ArrayBuffer> {
+  const stored = new Uint8Array(data)
+  const isGz = stored[0] === 0x1f && stored[1] === 0x8b && stored[2] === 8
+  if (isGz || stored.length < nBytes) {
+    try {
+      return await decompressToArrayBuffer(stored)
+    } catch (err) {
+      if (stored.length !== nBytes) throw err
+    }
+  }
+  return data.slice(0)
+}
+
 /** Decompress if gzip, otherwise return as-is. */
 export async function maybeDecompress(
   buffer: ArrayBuffer | ArrayBufferLike | Uint8Array,

@@ -627,6 +627,22 @@
       "doc": null
     },
     {
+      "jsName": "heroPosition",
+      "pyName": "hero_position",
+      "tsType": "HeroPosition",
+      "pyTraitlet": {
+        "kind": "Enum",
+        "values": [
+          "auto",
+          "left",
+          "top"
+        ]
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Where the hero tile sits, with the slices in the rest of the canvas:\n`'left'`, `'top'`, or `'auto'`, which picks left on a canvas wider than\ntall, else top. A `ROW` of slices suits the full width, so `'auto'` puts\nthe hero above it."
+    },
+    {
       "jsName": "heroSliceType",
       "pyName": "hero_slice_type",
       "tsType": "number",
@@ -2350,7 +2366,7 @@
         }
       ],
       "returns": "[number, number, number] | null",
-      "doc": "Convert a canvas position to a world-mm point by picking on the 2D slice\ntile under it (ray/slice-plane intersection — the same math the built-in\ncrosshair click uses, so the result matches `setCrosshairPos` picking).\n\nInput is canvas backing-store pixels — see {@link hitTest} for the exact\nconvention and the CSS-pixel/devicePixelRatio conversion.\n\nReturns null when the point misses every tile, lands on a 3D render tile,\nor no volume is loaded. World coordinates are in the scene's\nunit: that of the first volume that states one (`xyzt_units`), else mm.",
+      "doc": "Convert a canvas position to a world-mm point by picking on the 2D slice\ntile under it (ray/slice-plane intersection — the same math the built-in\ncrosshair click uses, so the result matches `setCrosshairPos` picking).\n\nInput is canvas backing-store pixels — see {@link hitTest} for the exact\nconvention and the CSS-pixel/devicePixelRatio conversion.\n\nReturns null when the point misses every tile, lands on a 3D render tile,\nor nothing is loaded. World coordinates are in the scene's\nunit: that of the first volume that states one (`xyzt_units`), else mm.",
       "returnsDoc": null
     },
     {
@@ -3366,10 +3382,16 @@
           "tsType": "[number, number, number]",
           "optional": false,
           "doc": null
+        },
+        {
+          "name": "volumeIndex",
+          "tsType": "number",
+          "optional": true,
+          "doc": null
         }
       ],
       "returns": "[number, number, number] | null",
-      "doc": "World mm as a fractional RAS voxel of the base volume (null without one).",
+      "doc": "World mm as a fractional RAS voxel of a volume (default: the base volume),\nor null without that volume.",
       "returnsDoc": null
     },
     {
@@ -3673,7 +3695,7 @@
           "name": "percentiles",
           "tsType": "readonly [number, number] | undefined",
           "optional": true,
-          "doc": "[low, high] in percent (default [2, 98]); zeros are\nleft out of the population, as for the default window."
+          "doc": "[low, high] in percent, of the whole frame. Omitted:\nthe default window, 2% to 98% of the central half of each axis. Zeros are\nleft out of the population either way."
         }
       ],
       "returns": "Promise<void>",
@@ -5110,10 +5132,16 @@
           "tsType": "[number, number, number]",
           "optional": false,
           "doc": null
+        },
+        {
+          "name": "volumeIndex",
+          "tsType": "number",
+          "optional": true,
+          "doc": null
         }
       ],
       "returns": "[number, number, number] | null",
-      "doc": "A RAS voxel of the base volume in world mm (null without a volume).",
+      "doc": "A RAS voxel of a volume (default: the base volume) in world mm, or null\nwithout that volume.",
       "returnsDoc": null
     },
     {

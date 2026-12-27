@@ -47,7 +47,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `setVolume(index, VolumeUpdate)` | Method | Yes | Per-layer props: `calMin`, `calMax`, `colormap`, `opacity`, `colormapNegative`, `modulationImage`, … | Slider/picker bindings |
 | `setModulationImage(targetId, modulatorId)` | Method | Yes | Modulate overlay brightness by another volume | |
 | `loadImgV1(volumeIndex, flipX?, flipY?, flipZ?)` | Method | Yes | Convert to V1 RGB vector | |
-| `recalculateCalMinMax(volumeIndex, frame?, percentiles?)` | Method | Yes | Reset window/level from data; `percentiles` `[low, high]` (default `[2, 98]`) | "Auto window" button |
+| `recalculateCalMinMax(volumeIndex, frame?, percentiles?)` | Method | Yes | Reset window/level from data; `percentiles` `[low, high]` of the whole frame (default: 2 to 98 of the central half of each axis) | "Auto window" button |
 | `volumeHistogram(volumeIndex, { bins?, frame? })` | Method | No | Counts with `coverage` (`volume`, a streamed volume's coarsest `level`, or a `sample` crop), cached per generation | Histogram widget |
 | `setVolume(i, { selectedLabels })` | Method | Yes | Highlight label IDs; the other labels draw at a quarter alpha (2D, 3D, cinematic) | |
 | `setVolume(i, { isColormapAlphaKept })` | Method | Yes | Overlay keeps its colormap's per-entry alpha (an opacity ramp) instead of opaque; 2D and 3D, both backends | |
@@ -55,7 +55,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `volumes` | Prop (get) | No | `readonly NVImage[]` | Observable list for SwiftUI |
 | `useLoader(…)` | Method | No | Register custom format reader | Usually unused from native |
 
-Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`), NRRD, MRtrix MIF,
+Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`, `.hdr`+`.img`), NRRD, MRtrix MIF,
 AFNI HEAD/BRIK, MGH/MGZ, ITK MHD/MHA, ECAT7, DSI Studio FIB/SRC, BMP, V16, VMR,
 NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`, MRC/CCP4 and Gatan DM3/DM4 through `@niivue/nv-ext-em`, Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks and multi-well plates through `@niivue/nv-ext-microscopy`; MINC is not ported.
 
@@ -116,8 +116,9 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `multiplanarType` | Prop | No | `AUTO/COLUMN/GRID/ROW` via `MULTIPLANAR_TYPE` |
 | `showRender` | Prop | No | `SHOW_RENDER.NEVER/ALWAYS/AUTO` |
 | `mosaicString` | Prop | No | DSL: e.g. `'A -20 0 20 ; S R X 0 S R X -0'` |
-| `heroFraction` | Prop | No | 0–1, hero tile width |
+| `heroFraction` | Prop | No | 0–1, hero tile share of the canvas |
 | `heroSliceType` | Prop | No | |
+| `heroPosition` | Prop | No | `'auto'` (default: left on a canvas wider than tall unless `multiplanarType` is `ROW`, else top), `'left'` or `'top'` |
 | `isEqualSize` | Prop | No | |
 | `isMosaicCentered` | Prop | No | |
 | `tileMargin` | Prop | No | |
@@ -277,8 +278,8 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 | `moveCrosshairInVox(di, dj, dk)` | Method | Keyboard/button navigation |
 | `getCrosshairPos()` / `setCrosshairPos([x,y,z])` | Method | |
 | `vox2frac([i,j,k])` | Method | |
-| `vox2mm([i,j,k])` | Method | Base-volume RAS voxel to world mm; `null` without a volume |
-| `mm2vox([x,y,z])` | Method | World mm to a fractional base-volume RAS voxel; `null` without a volume |
+| `vox2mm([i,j,k], volumeIndex?)` | Method | RAS voxel to world mm; base volume by default, `null` without that volume |
+| `mm2vox([x,y,z], volumeIndex?)` | Method | World mm to a fractional RAS voxel; base volume by default, `null` without that volume |
 | `createOnLocationChange(axCorSag?)` | Method | Emit location event |
 
 **Note for touch devices:** There is currently no public
@@ -298,7 +299,7 @@ All flat keys; mirrors the prop list above. Grouping (from source):
   `scaleMultiplier`, `gamma`, `backgroundColor`, `clipPlaneColor`,
   `isClipPlaneCutaway`.
 - **Layout**: `sliceType`, `mosaicString`, `showRender`, `multiplanarType`,
-  `heroFraction`, `heroSliceType`, `isEqualSize`, `isMosaicCentered`,
+  `heroFraction`, `heroSliceType`, `heroPosition`, `isEqualSize`, `isMosaicCentered`,
   `tileMargin`, `isRadiological`, `isSagittalNoseLeft`, `sliceAlignment`,
   `rotation2D`,
   `isFlipped2DHorizontal`, `isFlipped2DVertical`, `customLayout`.

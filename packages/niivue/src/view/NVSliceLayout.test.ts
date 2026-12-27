@@ -307,6 +307,44 @@ describe('whole-pixel multiplanar tiles', () => {
   })
 })
 
+describe('hero position', () => {
+  const { AUTO, ROW } = NVConstants.MULTIPLANAR_TYPE
+  const [wide, tall, square]: [number, number][] = [
+    [800, 400],
+    [400, 800],
+    [600, 600],
+  ]
+  test.each([
+    [wide, AUTO, undefined, 'left'],
+    [wide, ROW, undefined, 'top'],
+    [square, AUTO, undefined, 'top'],
+    [tall, AUTO, 'left', 'left'],
+    [wide, AUTO, 'top', 'top'],
+  ] as const)('%p layout %p position %p: %s', (canvasWH, type, heroPosition, expected) => {
+    const [w, h] = canvasWH
+    const [hero, ...slices] = screenSlicesLayout(
+      mpr({
+        canvasWH: [w, h],
+        multiplanarLayout: type,
+        heroImageFraction: 0.6,
+        heroPosition,
+        tileMargin: 10,
+      }),
+    )
+    const isLeft = expected === 'left'
+    expect(hero.leftTopWidthHeight).toEqual(
+      isLeft ? [0, 0, w * 0.6, h] : [0, 0, w, h * 0.6],
+    )
+    expect(slices.length).toBe(3)
+    for (const { leftTopWidthHeight } of slices) {
+      const [x, y, tw, th] = leftTopWidthHeight as number[]
+      expect(isLeft ? x : y).toBeGreaterThanOrEqual((isLeft ? w : h) * 0.6 + 10)
+      expect(x + tw).toBeLessThanOrEqual(w)
+      expect(y + th).toBeLessThanOrEqual(h)
+    }
+  })
+})
+
 describe('zoom growth', () => {
   // A grown tile must show the same mapping as its unzoomed-layout self, only
   // more of it: every orientation, mirror, turn and flip, in every layout
@@ -353,6 +391,11 @@ describe('zoom growth', () => {
       { multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.ROW },
       { multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.COLUMN },
       { heroImageFraction: 0.4, heroSliceType: NVConstants.SLICE_TYPE.CORONAL },
+      {
+        heroImageFraction: 0.4,
+        heroSliceType: NVConstants.SLICE_TYPE.CORONAL,
+        heroPosition: 'top',
+      },
       { isMultiplanarEqualSize: true, tileMargin: 6 },
       {
         sliceType: NVConstants.SLICE_TYPE.SAGITTAL,
@@ -824,6 +867,32 @@ describe('projectMMToNearestTile', () => {
     expect(proj.tileIndex).toBe(0)
     expect(proj.x).toBeCloseTo(canvasX, 5)
     expect(proj.y).toBeCloseTo(canvasY, 5)
+  })
+
+  test('picks the crosshair slice of a mesh-only scene', () => {
+    const [tile] = screenSlicesLayout({
+      canvasWH: [100, 100],
+      sliceType: NVConstants.SLICE_TYPE.AXIAL,
+      extentsMin: vec3.fromValues(0, 0, 0),
+      extentsMax: vec3.fromValues(100, 100, 80),
+    })
+    // Left by a volume just removed, until the next draw.
+    Object.assign(tile, orthoAxialTile([0, 0, 100, 100], 7))
+    const mm = screenSlicePick(
+      [tile],
+      {
+        volumes: [],
+        meshes: [{}],
+        tex2mm: null,
+        layout: { isRadiological: false },
+        scene: { crosshairPos: [0.5, 0.5, 0.25], pan2Dxyzmm: [0, 0, 0, 1] },
+        scene2mm: (f: number[]) => [f[0] * 100, f[1] * 100, f[2] * 80],
+      } as unknown as NVModel,
+      75,
+      25,
+      axialHit(0),
+    )
+    expect(mm?.map((v) => Math.round(v))).toEqual([75, 75, 20])
   })
 
   test('picksTheTileWhoseSlicePlaneIsNearest', () => {

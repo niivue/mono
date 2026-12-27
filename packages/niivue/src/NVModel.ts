@@ -1449,8 +1449,8 @@ export default class NVModel {
         : Math.max(1, Math.floor(limitFrames4D))
     const urlString = typeof url === 'string' ? url : url.name
     const name = overrides.name ?? urlString
-    // A `.HEAD` URL with no explicit `urlImageData` is paired with the `.BRIK`
-    // (or `.BRIK.gz`) beside it, as the original NiiVue did. The resolved value
+    // A `.HEAD` or `.hdr` URL with no explicit `urlImageData` is paired with the
+    // data file beside it, as the original NiiVue did for AFNI. The resolved value
     // is stashed below exactly like an explicit one.
     // Fetch, probe and link absolute URLs resolved now, before any await: a
     // route change or <base> must not split header, data and saved link.

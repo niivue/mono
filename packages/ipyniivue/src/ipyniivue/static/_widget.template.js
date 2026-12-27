@@ -72,6 +72,7 @@ const PROPS_RW = [
   ["graphPosition", "graph_position"],
   ["graphShowVolumeTimecourse", "graph_show_volume_timecourse"],
   ["heroFraction", "hero_fraction"],
+  ["heroPosition", "hero_position"],
   ["heroSliceType", "hero_slice_type"],
   ["is3DCrosshairVisible", "is_3d_crosshair_visible"],
   ["isAnnotationDrawn", "is_annotation_drawn"],

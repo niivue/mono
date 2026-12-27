@@ -62,7 +62,9 @@ A few more properties shape the tiles:
 
 - `heroFraction` (0 to 1) gives one large "hero" tile that share of the
   canvas, and `heroSliceType` picks which view it shows (the render by
-  default).
+  default). `heroPosition` puts it at the `'left'` or the `'top'`; the
+  default, `'auto'`, picks left on a canvas wider than tall, else top. With
+  `MULTIPLANAR_TYPE.ROW`, `'auto'` is always top.
 - `isEqualSize` makes every tile the same size, instead of sizing each one
   to its slice's extent.
 - `tileMargin` adds a gap, in pixels, between tiles.

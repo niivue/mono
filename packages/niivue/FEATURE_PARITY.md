@@ -36,7 +36,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `loadFromUrl/File/ArrayBuffer` generic loaders | ✅ | Via `useLoader` plugin system |
 | DICOM loading | ✅ | Convert in the browser with `@niivue/dcm2niix` (WASM), then load the NIfTI |
 | `loadDeferred4DVolumes()` | ✅ | |
-| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads as many frames as fit under V8's ~2 GiB `ArrayBuffer` cap. |
+| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads every frame, or those that fit in 1.9 GB when the browser cannot allocate them all. |
 | `getZarrVolume()` / Zarr format | ✅ | `@niivue/nv-ext-tile/zarr`: OME-Zarr multiscale stores via `loadOmeZarrVolumes` / `fetchOmeZarr` (whole level) and `streamOmeZarr` / `fetchOmeZarrChunkedSource` (streamed chunks); see `packages/nv-ext-tile/notes/ome-zarr-format.md` |
 | `NVImage` static loaders (`loadFromUrl/File/Base64`) | ✅ | Through the controller: `loadVolumes`/`addVolume` take a URL or `File` (`loadFiles` for dropped files). `NVImage` is plain data, not a class |
 
@@ -149,7 +149,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `multiplanarType` (auto/column/grid/row) | ✅ | Property |
 | View mode hotkey (V cycles slice type) | ✅ | `isViewModeHotKeyEnabled` (off by default; old was on). Key fixed to V, not configurable like `viewModeHotKey`. Like 0.6, all hotkeys act only on the viewer under the pointer |
 | `setCustomLayout` / `clearCustomLayout` / `getCustomLayout` | ✅ | `customLayout` property + `clearCustomLayout()` |
-| `heroFraction` / `heroSliceType` | ✅ | Properties |
+| `heroFraction` / `heroSliceType` / `heroPosition` | ✅ | Properties |
 | Mosaic view | ✅ | `mosaicString` property |
 | `setBounds()` | ✅ | |
 | `clearBounds()` | ✅ | Equivalent to `setBounds([0, 0, 1, 1])` |
@@ -376,7 +376,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
+| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox` (any volume, by index) and `vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No `nv.frac2mm` |
 | `getValue()` / `getValues()` / `getVolumeData()` / `setVolumeData()` | ⚠️ | Read `volume.img` (plain data); write with `updateVolumeData`. No `getValue`/`getValues` helpers |
 | `getImageMetadata()` / `hdr` / `dims` | ✅ | Plain fields: `hdr`, `dimsRAS`, `pixDimsRAS` |
 | `calMinMax()` / `calculateRAS()` | ✅ | Internal utilities in `volume/utils.ts` |
@@ -402,7 +402,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Format | Status |
 |--------|--------|
-| NIfTI (.nii/.nii.gz) | ✅ |
+| NIfTI (.nii/.nii.gz, .hdr/.img) | ✅ |
 | Complex NIfTI (COMPLEX64/128, not MRSI) | ✅ real part, as 0.6. Demo: `examples/vox.basic.html` (complex) |
 | NRRD | ✅ |
 | MRtrix MIF | ✅ |

@@ -1,31 +1,67 @@
 import * as nifti from 'nifti-reader-js'
 import type { ByteStream } from '@/codecs/NVByteStream'
-import { concatBytes, maybeDecompress } from '@/codecs/NVGz'
+import { concatBytes, inflateDetached, maybeDecompress } from '@/codecs/NVGz'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
 import { swapToNativeEndian } from '@/volume/utils'
 
-export const extensions = ['nii', 'nii.gz']
+export const extensions = ['nii', 'nii.gz', 'hdr']
 export const type = 'nii'
+
+/** The header of a detached pair, or null for a single file. */
+function readPairHeader(raw: ArrayBuffer): nifti.NIFTI1 | nifti.NIFTI2 | null {
+  const view = new DataView(raw)
+  // 348 or 540, in either byte order.
+  const size = Math.min(view.getUint32(0, true), view.getUint32(0, false))
+  const hdr = nifti.readHeader(raw.slice(0, size), true) as
+    | nifti.NIFTI1
+    | nifti.NIFTI2
+  if (!hdr.magic.startsWith('ni')) return null
+  // nifti-reader-js looks for extensions before vox_offset, which here is an
+  // offset in the other file.
+  if (raw.byteLength > size + 4 && view.getUint8(size)) {
+    hdr.extensions = nifti.Utils.getExtensionsAt(
+      view,
+      size + 4,
+      hdr.littleEndian,
+      raw.byteLength,
+    )
+  }
+  return hdr
+}
 
 export async function read(
   buffer: ArrayBuffer,
   _name?: string,
-  _pairedImgData: ArrayBuffer | null = null,
+  pairedImgData: ArrayBuffer | null = null,
 ): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
   // Inflate once (native, far faster than nifti-reader-js's fflate) and parse
   // header and image from the same buffer.
   const raw = await maybeDecompress(buffer)
-  const hdr = nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2
+  const pairHdr = pairedImgData && readPairHeader(raw)
+  const hdr = pairHdr || (nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2)
   // nifti.readImage sizes the payload from dims 1-5; NiiVue frames span dims 4-6.
   const nVox = [1, 2, 3, 4, 5, 6].reduce(
     (n, i) => n * (hdr.dims[i] > 1 ? hdr.dims[i] : 1),
     1,
   )
   const imgBytes = (nVox * hdr.numBitsPerVoxel) / 8
-  const img = raw.slice(hdr.vox_offset, hdr.vox_offset + imgBytes)
+  const voxels =
+    pairedImgData && pairHdr
+      ? await inflateDetached(pairedImgData, hdr.vox_offset + imgBytes)
+      : raw
+  // A pair's voxels are already a copy.
+  const img =
+    pairHdr && hdr.vox_offset === 0 && voxels.byteLength === imgBytes
+      ? voxels
+      : voxels.slice(hdr.vox_offset, hdr.vox_offset + imgBytes)
   if (img.byteLength < imgBytes) throw new Error('NIfTI image is truncated')
   // Voxels are in the file's byte order.
   swapToNativeEndian(hdr, img)
+  if (pairHdr) {
+    // The header is kept for saving, which writes a single file.
+    hdr.magic = hdr.magic.replace('ni', 'n+')
+    hdr.vox_offset = hdr instanceof nifti.NIFTI2 ? 544 : 352
+  }
 
   return {
     img: img,

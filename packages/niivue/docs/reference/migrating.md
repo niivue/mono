@@ -49,6 +49,7 @@ Complete mapping from old property names/locations to new API.
 | `multiplanarLayout` | `layout.multiplanarType` | `nv1.multiplanarType` |
 | `heroImageFraction` | `layout.heroFraction` | `nv1.heroFraction` |
 | `heroSliceType` | `layout.heroSliceType` | `nv1.heroSliceType` |
+| (automatic) | `layout.heroPosition` | `nv1.heroPosition`: `'auto'` (default, as in 0.x), `'left'` or `'top'` |
 | `isMultiplanarEqualSize` | `layout.isEqualSize` | `nv1.isEqualSize` |
 | `isCenterMosaic` | `layout.isMosaicCentered` | `nv1.isMosaicCentered` |
 | `tileMargin` | `layout.margin` | `nv1.tileMargin` |

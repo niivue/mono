@@ -219,6 +219,7 @@ export type {
   RulerUnits,
   Rotation2D,
   SliceAlignment,
+  HeroPosition,
   WheelZoomAnchor,
   RenderDragMode,
 } from './NVTypes'

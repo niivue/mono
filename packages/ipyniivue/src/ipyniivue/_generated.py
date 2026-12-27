@@ -206,6 +206,11 @@ overlapping traces are translucent so intersections are visible."""
 time-course is shown as a series (default true). Set false to plot only the
 attached physio traces (a \"show fMRI trace\" toggle)."""
     hero_fraction = traitlets.Float(None, allow_none=True).tag(sync=True)
+    hero_position = traitlets.Enum(["auto", "left", "top"], None, allow_none=True).tag(sync=True)
+    """Where the hero tile sits, with the slices in the rest of the canvas:
+`'left'`, `'top'`, or `'auto'`, which picks left on a canvas wider than
+tall, else top. A `ROW` of slices suits the full width, so `'auto'` puts
+the hero above it."""
     hero_slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     is_3d_crosshair_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_annotation_drawn = traitlets.Bool(None, allow_none=True).tag(sync=True)
@@ -818,7 +823,7 @@ and its volumes alive."""
         convention and the CSS-pixel/devicePixelRatio conversion.
 
         Returns null when the point misses every tile, lands on a 3D render tile,
-        or no volume is loaded. World coordinates are in the scene's
+        or nothing is loaded. World coordinates are in the scene's
         unit: that of the first volume that states one (`xyzt_units`), else mm.
 
         Parameters
@@ -1625,18 +1630,19 @@ and its volumes alive."""
         """
         return await self._request("mm2renderNDC", _make_args(mm))
 
-    async def mm2vox(self, mm: Any) -> Any:
-        """World mm as a fractional RAS voxel of the base volume (null without one).
+    async def mm2vox(self, mm: Any, volume_index: Any = _UNSET) -> Any:
+        """World mm as a fractional RAS voxel of a volume (default: the base volume), or null without that volume.
 
         Parameters
         ----------
         mm : [number, number, number]
+        volume_index : number
 
         Returns
         -------
         [number, number, number] | null
         """
-        return await self._request("mm2vox", _make_args(mm))
+        return await self._request("mm2vox", _make_args(mm, volume_index))
 
     async def mm_to_canvas(self, mm: Any) -> Any:
         """Project a world-mm point to canvas pixels on the best-matching 2D slice tile, using the MVP each tile cached on its last draw (so the result reflects the current pan/zoom exactly).
@@ -1854,8 +1860,9 @@ and its volumes alive."""
         volume_index : number
         frame : number | undefined
         percentiles : readonly [number, number] | undefined
-            [low, high] in percent (default [2, 98]); zeros are
-            left out of the population, as for the default window.
+            [low, high] in percent, of the whole frame. Omitted:
+            the default window, 2% to 98% of the central half of each axis. Zeros are
+            left out of the population either way.
         """
         self.send({"cmd": "recalculateCalMinMax", "args": _make_args(volume_index, frame, percentiles)})
 
@@ -2773,18 +2780,19 @@ and its volumes alive."""
         """
         return await self._request("vox2frac", _make_args(vox))
 
-    async def vox2mm(self, vox: Any) -> Any:
-        """A RAS voxel of the base volume in world mm (null without a volume).
+    async def vox2mm(self, vox: Any, volume_index: Any = _UNSET) -> Any:
+        """A RAS voxel of a volume (default: the base volume) in world mm, or null without that volume.
 
         Parameters
         ----------
         vox : [number, number, number]
+        volume_index : number
 
         Returns
         -------
         [number, number, number] | null
         """
-        return await self._request("vox2mm", _make_args(vox))
+        return await self._request("vox2mm", _make_args(vox, volume_index))
 
     def when_chunk_stream_settles(self, timeout_ms: Any = _UNSET) -> None:
         """Resolves once the bricks the view asked for are resident and drawn: the renderer admits one brick when the plan is set and streams the rest over the following frames, and a change that rebuilds the bricks' textures (turning on `volumeIllumination`, say) streams them again, so a screenshot taken straight after {@link setVolumeChunkGrid} or such a change would show a partly-tiled volume.

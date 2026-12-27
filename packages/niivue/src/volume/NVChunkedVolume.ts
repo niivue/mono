@@ -171,6 +171,7 @@ const SLICE_LAYOUT_PROPERTIES = new Set([
   'multiplanarType',
   'heroFraction',
   'heroSliceType',
+  'heroPosition',
   'isEqualSize',
   'isMosaicCentered',
   'tileMargin',
@@ -2203,8 +2204,8 @@ export class NVChunkedVolume {
   }
 
   /**
-   * Adopt a 2%-98% display window derived from `sample`, when the caller did
-   * not supply one.
+   * Adopt the default display window of `sample`, when the caller did not
+   * supply one. `isCropped`: the sample is a central crop, so use all of it.
    *
    * A streamed volume is constructed before a single voxel has been read, so
    * the window it starts with can only be a placeholder (`calMin` 0 /
@@ -2218,11 +2219,11 @@ export class NVChunkedVolume {
    * on the placeholder window is a range of 1, making the drag useless on a
    * streamed volume.
    */
-  private applyAutoWindow(sample: NVImage): void {
+  private applyAutoWindow(sample: NVImage, isCropped = false): void {
     if (!this.wantsAutoWindow || this.windowResolved || !sample.img) return
     let derived: [number, number, number, number]
     try {
-      derived = robustDisplayWindow(sample.hdr, sample.img)
+      derived = robustDisplayWindow(sample.hdr, sample.img, isCropped)
     } catch (err) {
       // calMinMax throws only for an all-non-finite sample. Keep the
       // placeholder rather than installing a NaN window.
@@ -2370,7 +2371,7 @@ export class NVChunkedVolume {
       if (this.disposed) return
       // A switch committed meanwhile: the window still fits, the sample does not.
       if (frame === this.shownFrame) this.probe = { image: probe, frame }
-      this.applyAutoWindow(probe)
+      this.applyAutoWindow(probe, true)
     } catch (err) {
       if (!this.dropped.signal.aborted)
         log.warn('NVChunkedVolume: window probe unavailable', err)

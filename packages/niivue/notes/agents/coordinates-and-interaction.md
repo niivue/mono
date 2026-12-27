@@ -195,7 +195,7 @@ render, mosaic, hero, custom layouts.
 
 ### Hero layout
 
-`layout.heroFraction` (0–1) splits canvas: hero tile (left) + multiplanar A+C+S (right). `layout.heroSliceType` selects hero content.
+`layout.heroFraction` (0–1) splits canvas: hero tile + multiplanar A+C+S in the rest. `layout.heroPosition` puts the hero `'left'` or `'top'`; `'auto'` (default) follows 0.x: left on a canvas wider than tall unless `multiplanarType` is `ROW`, else top. `layout.heroSliceType` selects hero content.
 
 ### Mosaic tile rendering differences
 

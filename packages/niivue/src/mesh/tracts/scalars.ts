@@ -1,5 +1,9 @@
 import { log } from '@/logger'
-import { readVolumeScalars, sampleVolumeScalars } from '@/mesh/layers'
+import {
+  isVolumeExtension,
+  readVolumeScalars,
+  sampleVolumeScalars,
+} from '@/mesh/layers'
 import * as NVLoader from '@/NVLoader'
 import type { MeshLayerFromUrlOptions, NVTractData } from '@/NVTypes'
 import { readMRtrixHeader } from './readers/tck'
@@ -91,7 +95,12 @@ export async function loadTractScalars(
       log.warn('A list of labels is a surface layer; a tract cannot take it')
       continue
     }
-    const ext = NVLoader.getFileExt(layer.url).toUpperCase()
+    const { ext, source } = NVLoader.resolveFormat(
+      layer.url,
+      layer.name,
+      (e) =>
+        dpvExtensions.has(e) || dpsExtensions.has(e) || isVolumeExtension(e),
+    )
     const buffer = await NVLoader.fetchFile(layer.url)
     const fullName = NVLoader.getName(layer.url)
     // A URL's query (a signed URL, say) is not part of the name; getFileExt
@@ -115,7 +124,7 @@ export async function loadTractScalars(
       log.debug(`Loaded tract dps "${name}" from TXT: ${nStreamlines} values`)
     } else {
       const label =
-        typeof layer.url === 'string' ? NVLoader.bareUrl(fullName) : fullName
+        typeof source === 'string' ? NVLoader.bareUrl(source) : source.name
       const vol = await readVolumeScalars(buffer, ext, label)
       const sampled =
         vol && sampleVolumeScalars(vol, tractData.vertices, 1, label)

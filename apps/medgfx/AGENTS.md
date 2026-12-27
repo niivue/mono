@@ -341,9 +341,10 @@ a synchronized group, so anything inside it is compiled into the appex.
   listener that clears any range. Verified on both the Catalyst and native
   macOS hosts; do not remove either half.
 - **The document route must keep `.` unescaped.** `NVMesh.loadMesh` reads the
-  reader extension from the URL and ignores the `name` passed with it, falling
-  back to the MZ3 reader on an unknown extension — so a fully-escaped route
-  makes `.mz3` work by accident while every other mesh format fails.
+  reader extension from the URL, then from the `name` passed with it, falling
+  back to the MZ3 reader when neither is known — so without a usable `name` a
+  fully-escaped route makes `.mz3` work by accident while every other mesh
+  format fails.
 - **`attachToCanvas` replaces the canvas element**, so `quicklook.ts` resolves
   it by `id` at every use. Do not add a `ResizeObserver`; NiiVue installs its
   own and owns `devicePixelRatio`.

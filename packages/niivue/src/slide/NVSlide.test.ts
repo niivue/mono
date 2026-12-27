@@ -412,6 +412,21 @@ describe('NVSlide coarse fallback layer', () => {
   })
 })
 
+it('asks for the coarsest level before the tiles of a big view', () => {
+  const asked: number[] = []
+  const source = new CountingSource(makePyramid())
+  source.fetchTileBytes = (level) => {
+    asked.push(level.index)
+    return new Promise(() => {})
+  }
+  const slide = NVSlide.fromSource(source)
+  slide.setViewport({ centerX: 16, centerY: 8, scale: 1 })
+  slide.setLevelChoice(0)
+  slide.requestVisibleTiles(WHOLE_SLIDE_SCREEN)
+  expect(asked.slice(0, 2)).toEqual([2, 0])
+  slide.dispose()
+})
+
 // A tile source that honours the AbortSignal and completes only when the test
 // releases it, so in-flight counts are deterministic regardless of scheduler
 // timing (a timer-based source flakes on slow CI runners: loads can complete
@@ -1013,6 +1028,28 @@ describe('NVSlide tile-cache budget', () => {
     slide.dispose()
   })
 
+  it('opens on the centre when the whole slide cannot be held', () => {
+    const screen = { widthCss: 8 * TILE_W, heightCss: 8 * TILE_H }
+    const open = (maxCacheBytes: number) => {
+      const slide = NVSlide.fromSource(new CountingSource(makeManifest(64)), {
+        maxCacheBytes,
+      })
+      const scales: number[] = []
+      slide.addEventListener('change', () => scales.push(slide.viewport.scale))
+      slide.openOnScreen(screen)
+      expect(scales).toEqual([slide.viewport.scale])
+      return slide
+    }
+    const small = open(700)
+    expect(small.visibleTiles(screen).capped).toBeUndefined()
+    expect(small.viewport.scale).toBeGreaterThan(small.fitScaleFor(screen))
+    expect(small.viewport.centerX).toBe(small.manifest.width / 2)
+    const roomy = open(1024 * 1024)
+    expect(roomy.viewport.scale).toBe(roomy.fitScaleFor(screen))
+    small.dispose()
+    roomy.dispose()
+  })
+
   it('caps a one-row view at the tile limit (#666)', () => {
     // 16 tiles in one row; the 525 B budget keeps 4 (the centred 6..9).
     const slide = NVSlide.fromSource(new CountingSource(makeManifest(16)), {
@@ -1322,9 +1359,9 @@ describe('NVSlide monochrome window', () => {
       pixel(slide, k(slide, i < 16 ? 0 : 1, t?.x ?? 0, t?.y ?? 0)),
     )
     expect(new Set(values)).toEqual(new Set([255]))
-    // 8x4 uint16 samples per tile, no RGBA bitmap: L0 and L1 (each fits one
-    // round of load slots, so no coverage is fetched).
-    expect(slide.cacheBytes).toBe(20 * (TILE_W * TILE_H * 2))
+    // 8x4 uint16 samples per tile, no RGBA bitmap: L0, L1 (each fits one round
+    // of load slots, so no coverage is fetched) and L2's preview tile.
+    expect(slide.cacheBytes).toBe(21 * (TILE_W * TILE_H * 2))
     expect(slide.cachedTile(k(slide, 0, 0, 0))?.bitmap).toBeUndefined()
     slide.dispose()
   })

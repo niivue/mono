@@ -258,6 +258,20 @@ export const sourceGroups = [
         url: 'https://zenodo.org/records/10629087',
       },
     ),
+    // DANDI's own copy: sub-AD24/micr/sub-AD24_sample-S03_FLUO.tif.
+    credited(
+      new Option(
+        'Brain sections (2.4 GB, 16-bit RGB in one strip, slow)',
+        'https://dandiarchive.s3.amazonaws.com/blobs/e9c/5ce/e9c5ce38-f6ae-4caf-8a2f-6e6e4cb83d04',
+      ),
+      {
+        title: 'DANDI 001514, sub-AD24 sample S03',
+        citation:
+          'Kim, Ian T; Huerta, Icnelia; Urena, Osmalyn; Yamamoto, Ryo; Paré, Denis (2025). Collateralization patterns of principal basolateral amygdala neurons delineate distinct output streams (Version 0.250712.1457). DANDI Archive. https://doi.org/10.48324/dandi.001514/0.250712.1457',
+        license: 'CC BY 4.0',
+        url: 'https://doi.org/10.48324/dandi.001514/0.250712.1457',
+      },
+    ),
   ]),
   group('Olympus VSI', [
     credited(

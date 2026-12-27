@@ -116,6 +116,9 @@ function fakeSlide(
       s.fits++
       s.viewport = { centerX: width / 2, centerY: height / 2, scale: 0.1 }
     },
+    openOnScreen() {
+      s.fitToScreen()
+    },
     clampViewport() {},
     dispose() {
       s.disposed++

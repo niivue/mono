@@ -25,7 +25,7 @@ const view = await createSlideView(canvas, { slide })
 `openSlide` tells the kind of file from the end of the URL:
 
 - `.svs`, `.tif`, `.tiff`, `.ndpi`, `.scn`, `.bif` and other TIFF-based
-  scanner files are read as tiled TIFF.
+  scanner files are read as tiled TIFF, or by rows when stored in strips.
 - `/studies/<uid>/series/<uid>` is a series of slides on a
   [DICOMweb server](/packages/nv-ext-tile/dicom/#slides-on-a-dicomweb-server).
 - Any other path ending in `.zarr`, `.ozx`, `.zip` or `/` is an OME-Zarr image (zipped, for `.ozx` and `.zip`).
@@ -230,8 +230,8 @@ a minimap, see [UIKit](/packages/uikit/).
 
 ## Focal planes and time points
 
-Some slides hold a stack of focal planes or a series of time points: OME-TIFF
-stacks, Argos z-stacks, OME-Zarr images with z or t, FITS cubes, and
+Some slides hold a stack of focal planes or a series of time points: OME-TIFF,
+ImageJ and tifffile stacks, Argos z-stacks, OME-Zarr images with z or t, FITS cubes, and
 [DICOM focal stacks](/packages/nv-ext-tile/dicom/#several-channels-or-focal-planes).
 `slide.planes` tells you how many there are, and `setPlaneIndex` moves
 between them:

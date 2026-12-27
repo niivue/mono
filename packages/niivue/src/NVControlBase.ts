@@ -9282,12 +9282,17 @@ export default class NiiVue extends EventTarget {
         )
         return false
       }
-      const affine = affineInUnitOf(nii, back)
-      const isSame =
+      const place = (affine: number[][]) =>
         sameDims && (!hasTransform || isSameGrid(affine, back.hdr.affine, nd))
-      const drawImg = isSame
-        ? reorientDrawingToRAS(back, imgData)
-        : remapDrawingToRAS(back, imgData, nd, affine)
+          ? reorientDrawingToRAS(back, imgData)
+          : remapDrawingToRAS(back, imgData, nd, affine)
+      const affine = affineInUnitOf(nii, back)
+      let drawImg = place(affine)
+      // A tool can copy the background's affine but label it with another unit.
+      if (typeof drawImg === 'string' && affine !== nii.hdr.affine) {
+        const asStored = place(nii.hdr.affine)
+        if (typeof asStored !== 'string') drawImg = asStored
+      }
       if (typeof drawImg === 'string') {
         const bd = back.hdr.dims
         log.warn(
@@ -10330,8 +10335,9 @@ export default class NiiVue extends EventTarget {
     const savedThumbnail = this.model.ui.thumbnailUrl
     // A thumbnail is decoration: one that cannot load (relative path,
     // offline, blocked) must not cost the document its data.
+    let thumbnailUrl = savedThumbnail
     try {
-      const thumbnailUrl =
+      thumbnailUrl =
         savedThumbnail && resolveUrl
           ? resolveUrl(savedThumbnail, 'thumbnail')
           : savedThumbnail
@@ -10343,7 +10349,9 @@ export default class NiiVue extends EventTarget {
         this.drawScene()
       }
     } catch (err) {
-      log.warn(`loadDocument: thumbnail not loaded: ${err}`)
+      log.warn(
+        `loadDocument: thumbnail not loaded: ${NVLoader.safeErrorMessage(err, savedThumbnail, thumbnailUrl)}`,
+      )
       // The setter replays loads deferred behind it; a newer document's own
       // thumbnail is not ours to hide.
       if (this._documentTail === load) this.isThumbnailVisible = false
@@ -10393,17 +10401,19 @@ export default class NiiVue extends EventTarget {
       if (!backgroundSkipped)
         errors.push(documentLoadError('drawing', new Error(message)))
     } else if (doc.drawingBitmapRLE && back) {
-      const dv = createDrawingVolume(back)
-      // Check the claimed length before decodeRLE allocates it.
-      if (doc.drawingBitmapLength !== dv.nVox3D) {
-        const message = `drawing length ${doc.drawingBitmapLength} does not match volume ${dv.nVox3D}`
+      const [, nx, ny, nz] = back.hdr.dims
+      const voxels = nx * ny * nz
+      // Check the claimed length before anything of that size is allocated.
+      if (doc.drawingBitmapLength !== voxels) {
+        const message = `drawing length ${doc.drawingBitmapLength} does not match volume ${voxels}`
         log.warn(`loadDocument: ${message}`)
         errors.push(documentLoadError('drawing', new Error(message)))
-      } else if (rleLength(doc.drawingBitmapRLE) !== dv.nVox3D) {
-        const message = `drawing data does not fill its volume's ${dv.nVox3D} voxels`
+      } else if (rleLength(doc.drawingBitmapRLE) !== voxels) {
+        const message = `drawing data does not fill its volume's ${voxels} voxels`
         log.warn(`loadDocument: ${message}`)
         errors.push(documentLoadError('drawing', new Error(message)))
       } else {
+        const dv = createDrawingVolume(back)
         dv.img = decodeRLE(doc.drawingBitmapRLE, doc.drawingBitmapLength)
         this._drawingGeneration++ // a loadDrawing still reading loses to this
         this._installDrawing(dv, 'load')

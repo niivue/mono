@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { log } from '@/logger'
 import { loadMatcapOrDefault } from '@/view/matcapFallback'
 
 /** A loader that fails for the URLs in `broken` and records every call. */
@@ -43,4 +44,15 @@ describe('loadMatcapOrDefault', () => {
     expect(await loadMatcapOrDefault('/gold.jpg', '', b.load)).toBe('white')
     expect(b.calls).toEqual(['/gold.jpg', ''])
   })
+})
+
+test('the warnings hold no signature', async () => {
+  const warn = spyOn(log, 'warn').mockImplementation(() => {})
+  const urls = ['https://h/a.jpg?sig=SECRET', 'https://h/b.jpg?sig=SECRET']
+  await loadMatcapOrDefault(urls[0], urls[1], loader(urls).load)
+  const lines = warn.mock.calls.flat().join('\n')
+  warn.mockRestore()
+  expect(lines).toContain('https://h/a.jpg')
+  expect(lines).toContain('https://h/b.jpg')
+  expect(lines).not.toContain('SECRET')
 })

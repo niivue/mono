@@ -48,8 +48,14 @@ export function safeErrorMessage(error: unknown, ...urls: unknown[]): string {
     .filter((u) => typeof u === 'string')
     .sort((a, b) => b.length - a.length)
   for (const u of known) {
-    const clean = bareUrl(u)
-    if (clean !== u) message = message.replaceAll(u, clean)
+    if (bareUrl(u) === u) continue
+    // With what follows it: the message may quote a longer URL that starts with
+    // `u`, whose rest can hold a signature. Closing punctuation is not URL.
+    const quoted = new RegExp(
+      `${u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[^\\s"<>]*[^\\s"<>.,:;!?)\\]}'])?`,
+      'g',
+    )
+    message = message.replace(quoted, bareUrl)
   }
   return message
     .replace(/[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"<>]+/gi, bareUrl)

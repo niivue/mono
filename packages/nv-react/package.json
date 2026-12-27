@@ -1,6 +1,6 @@
 {
   "name": "@niivue/nvreact",
-  "version": "1.0.0-rc.364",
+  "version": "1.0.0-rc.365",
   "private": false,
   "type": "module",
   "main": "./dist/lib.js",

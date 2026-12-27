@@ -1,3 +1,13 @@
+## 1.0.0-rc.364 (2026-12-27)
+
+### Fixes
+
+- hero tile settings, the slide demo's Source menu and stale feature docs ([#1093](https://github.com/niivue/mono/pull/1093))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.363 (2026-12-27)
 
 ### Fixes

@@ -1191,6 +1191,7 @@ export function overlay2Texture(
 
 /**
  * Build one RGBA8 overlay texture per chunk for a chunked oversized volume.
+ * Scalar data only: the renderer skips RGB/RGBA overlays before this.
  */
 export function overlay2TextureChunked(
   gl: WebGL2RenderingContext,
@@ -1204,12 +1205,6 @@ export function overlay2TextureChunked(
   mod = supportedModulation(gl, mod)
   const out: WebGLTexture[] = []
   if (plan.chunks.length === 0) return out
-  if (nvimage.hdr.datatypeCode === 128 || nvimage.hdr.datatypeCode === 2304) {
-    for (let i = 0; i < plan.chunks.length; i++) {
-      out.push(rgba2Texture(gl, nvimage))
-    }
-    return out
-  }
   if (!nvimageTarget.dimsRAS) {
     throw new Error('overlay2Texture: nvimageTarget.dimsRAS missing')
   }

@@ -56,7 +56,12 @@ export function createModTexture(
     dimension: '3d',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
-  writeModTexture(device, tex, mod)
+  try {
+    writeModTexture(device, tex, mod)
+  } catch (err) {
+    tex.destroy()
+    throw err
+  }
   return tex
 }
 
@@ -304,11 +309,13 @@ export async function createColormapResources(
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
-    device.queue.writeTexture(
-      { texture: colormapTexture },
-      texels.data,
-      { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
-      [texels.width, texels.height],
+    await wgpu.filledTexture(colormapTexture, () =>
+      device.queue.writeTexture(
+        { texture: colormapTexture },
+        texels.data,
+        { bytesPerRow: texels.width * 4, rowsPerImage: texels.height },
+        [texels.width, texels.height],
+      ),
     )
     return {
       colormapTexture,
@@ -327,12 +334,14 @@ export async function createColormapResources(
   const hasNegativeColormap = !!(
     nvimage.colormapNegative && nvimage.colormapNegative.length > 0
   )
-  const negativeColormapTexture = hasNegativeColormap
-    ? await wgpu.lutBytes2texture(
+  let negativeColormapTexture = colormapTexture
+  if (hasNegativeColormap)
+    await wgpu.filledTexture(colormapTexture, async () => {
+      negativeColormapTexture = await wgpu.lutBytes2texture(
         device,
         NVCmaps.lutrgba8(nvimage.colormapNegative, nvimage.isColormapInverted),
       )
-    : colormapTexture
+    })
   return {
     colormapTexture,
     negativeColormapTexture,
@@ -910,17 +919,18 @@ export async function maskOverlayByBackground(
   ]
   const cached = ensureMaskPipeline(device, clearsColor)
   const outputTexture = createOrientOutputTexture(device, dims)
-  const bindGroup = device.createBindGroup({
-    layout: cached.layout,
-    entries: [
-      { binding: 0, resource: volumeTexture.createView() },
-      { binding: 1, resource: overlayTexture.createView() },
-      { binding: 2, resource: outputTexture.createView() },
-    ],
+  return wgpu.filledTexture(outputTexture, () => {
+    const bindGroup = device.createBindGroup({
+      layout: cached.layout,
+      entries: [
+        { binding: 0, resource: volumeTexture.createView() },
+        { binding: 1, resource: overlayTexture.createView() },
+        { binding: 2, resource: outputTexture.createView() },
+      ],
+    })
+    dispatchCompute3D(device, cached.pipeline, bindGroup, dims)
+    return device.queue.onSubmittedWorkDone()
   })
-  dispatchCompute3D(device, cached.pipeline, bindGroup, dims)
-  await device.queue.onSubmittedWorkDone()
-  return outputTexture
 }
 
 export function destroy(device: GPUDevice): void {

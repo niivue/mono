@@ -690,7 +690,7 @@ const drawnCountMemo = new WeakMap<NVSlideLevelManifest, number>()
 
 // How many tiles `level` draws, THUMBNAIL_TILES + 1 standing for more. Its
 // placement is taken as valid: checking it would index every level of a deep
-// pyramid.
+// pyramid, so a level that fits is checked by the caller.
 function drawnCount(level: NVSlideLevelManifest): number {
   let count = drawnCountMemo.get(level)
   if (count === undefined) {
@@ -2273,9 +2273,12 @@ export class NVSlide extends EventTarget {
 
   // Tiles of `level` a picked thumbnail may want: a third of the view's
   // capacity, the quarter of the cache tileCapacity leaves the other owners.
-  // More would evict the view's tiles, and each reload the thumbnail's.
+  // More would evict the view's tiles, and each reload the thumbnail's. Two
+  // thumbnails split it, by their number and not by what each holds: a budget
+  // that moved with the tiles could swing the picked level back and forth.
   private _thumbnailBudget(level: NVSlideLevelManifest): number {
-    const share = Math.floor(this._capacity(level).tiles / 3)
+    const thumbnails = Math.max(1, this._thumbOwners.size)
+    const share = Math.floor(this._capacity(level).tiles / 3 / thumbnails)
     return Math.min(THUMBNAIL_TILES, share)
   }
 
@@ -2285,12 +2288,20 @@ export class NVSlide extends EventTarget {
     const levels = this.manifest.levels.toReversed()
     let best = levels[0]
     for (const level of levels) {
+      const budget = this._thumbnailBudget(level)
       const count = drawnCount(level)
       // On, not out: a finer level of larger tiles can need fewer.
-      if (!count || count > this._thumbnailBudget(level)) continue
+      if (!count || count > budget) continue
+      const placed = this.placementIndex(level) && level.placement
+      // An invalid placement draws as the grid, which can need more tiles.
+      if (
+        level.placement &&
+        !placed &&
+        drawnSlots(level, false, budget).size > budget
+      )
+        continue
       best = level
-      const { width, height } =
-        (this.placementIndex(level) && level.placement) || level
+      const { width, height } = placed || level
       if (Math.max(width, height) >= maxPx * THUMBNAIL_FIT) break
     }
     return best

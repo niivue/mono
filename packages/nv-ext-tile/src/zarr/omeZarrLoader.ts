@@ -102,6 +102,13 @@ const OME_ZARR_LEVEL_BUDGET_BYTES = 256 * 2 ** 20
 // Channel bytes omeZarrVolumesFrom may read at once (it reads up to 4).
 const OME_ZARR_IN_FLIGHT_BYTES = 32 * 2 ** 20
 
+/** How many of `count` channels of `channelBytes` each to read at once. */
+export const omeZarrParallelChannels = (count: number, channelBytes: number) =>
+  Math.max(
+    1,
+    Math.min(4, count, Math.floor(OME_ZARR_IN_FLIGHT_BYTES / channelBytes)),
+  )
+
 /** One resolution level, described in display terms. */
 export interface OmeZarrLevel {
   /** Store-relative path of the level's array. */
@@ -936,13 +943,9 @@ export async function omeZarrVolumesFrom(
   const volumes = new Array<ImageFromUrlOptions>(wanted.length)
   // zarr.get already fetches a channel's chunks at once, so parallel channels
   // only help small, latency-bound channels; cap the bytes held in flight.
-  const concurrency = Math.max(
-    1,
-    Math.min(
-      4,
-      wanted.length,
-      Math.floor(OME_ZARR_IN_FLIGHT_BYTES / source.levels[level].channelBytes),
-    ),
+  const concurrency = omeZarrParallelChannels(
+    wanted.length,
+    source.levels[level].channelBytes,
   )
   let nextIndex = 0
   let failed = false

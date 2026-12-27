@@ -17,6 +17,7 @@ import {
   omeZarrChannelName,
   omeZarrFetchStore,
   omeZarrNiftiDatatype,
+  omeZarrParallelChannels,
   openOmeZarr,
   readOmeZarrFrame,
 } from './omeZarrLoader'
@@ -54,8 +55,12 @@ interface PlateJson {
   acquisitions?: { id: number; name?: string }[]
   field_count?: number
 }
+interface WellImage {
+  path?: string
+  acquisition?: number
+}
 interface WellJson {
-  images: { path: string; acquisition?: number }[]
+  images?: unknown
 }
 
 /** Metadata files read at once. */
@@ -69,6 +74,8 @@ function folderStore(files: Iterable<File>): Store {
   )
   if (!groups.length) throw new Error('No OME-Zarr plate here')
   const root = groups.reduce((a, b) => (b.length < a.length ? b : a))
+  if (!groups.every((group) => group.startsWith(root)))
+    throw new Error('More than one OME-Zarr store here: open one of them')
   const bytesOf = async (blob?: Blob) =>
     blob && new Uint8Array(await blob.arrayBuffer())
   const find = (key: string) => byPath.get(root + key.slice(1))
@@ -90,14 +97,21 @@ const within = (store: Store, path: string): Store => ({
     store.getRange(`/${path}${key}`, range, options),
 })
 
+/** Whether a path of the metadata leaves its group, as a URL resolves it. */
+const isOutside = (path: string) => /(^|[/\\])(\.|%2e){2}([/\\]|$)/i.test(path)
+
 /** A group's OME metadata, or null when the store has no such group. */
 async function omeAttrs<T>(
   store: Store,
   path: '' | `/${string}`,
   version: 2 | 3,
+  signal?: AbortSignal,
 ): Promise<T | null> {
+  signal?.throwIfAborted()
   const file = version === 3 ? 'zarr.json' : '.zattrs'
-  const bytes = await store.get(path ? `${path}/${file}` : `/${file}`)
+  const bytes = await store.get(path ? `${path}/${file}` : `/${file}`, {
+    signal,
+  })
   if (!bytes) return null
   const node = JSON.parse(new TextDecoder().decode(bytes))
   const attrs = version === 3 ? node.attributes : node
@@ -108,9 +122,11 @@ async function omeAttrs<T>(
  * The wells and fields of an OME-Zarr plate (NGFF 0.4 or 0.5), from a URL, a
  * zipped store or the files of its folder. Reads the plate's metadata and each
  * well's, no pixels. `await field.open()` before using `field.images`.
+ * Aborting `signal` stops the reads of the metadata and rejects.
  */
 export async function openOmeZarrPlate(
   source: string | Blob | Iterable<File>,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<OmeZarrPlate> {
   const store: Store =
     typeof source === 'string'
@@ -119,10 +135,10 @@ export async function openOmeZarrPlate(
         ? zipStore(source)
         : folderStore(source)
   let version: 2 | 3 = 3
-  let attrs = await omeAttrs<{ plate?: PlateJson }>(store, '', version)
+  let attrs = await omeAttrs<{ plate?: PlateJson }>(store, '', version, signal)
   if (!attrs) {
     version = 2
-    attrs = await omeAttrs(store, '', version)
+    attrs = await omeAttrs(store, '', version, signal)
   }
   const plate = attrs?.plate
   if (!plate?.rows || !plate.columns || !plate.wells)
@@ -136,7 +152,7 @@ export async function openOmeZarrPlate(
     const names = path.split('/')
     const row = rowNames.indexOf(names[0])
     const column = columnNames.indexOf(names[1])
-    if (names.length !== 2 || row < 0 || column < 0)
+    if (names.length !== 2 || row < 0 || column < 0 || isOutside(path))
       problems.push(`Well ${path} is not in the plate's rows and columns`)
     else if (listed.has(path)) problems.push(`Well ${path} is listed twice`)
     else {
@@ -163,13 +179,23 @@ export async function openOmeZarrPlate(
         store,
         `/${path}`,
         version,
+        signal,
       )
       if (!attrs?.well) {
         problems.push(`Well ${path} is missing`)
         continue
       }
+      if (!Array.isArray(attrs.well.images)) {
+        problems.push(`Well ${path} lists no images`)
+        continue
+      }
       const seen = new Set<string>()
-      for (const { path: image, acquisition } of attrs.well.images) {
+      for (const entry of attrs.well.images as (WellImage | null)[]) {
+        const { path: image, acquisition } = entry ?? {}
+        if (typeof image !== 'string' || isOutside(image)) {
+          problems.push(`Well ${path} lists an image without a usable path`)
+          continue
+        }
         if (seen.has(image)) {
           problems.push(`Field ${path}/${image} is listed twice`)
           continue
@@ -196,6 +222,7 @@ export async function openOmeZarrPlate(
   } finally {
     waiting.length = 0 // one failed: the others stop
   }
+  signal?.throwIfAborted() // a zip or folder read runs on past an abort
 
   const wells = [...listed.values()]
     .filter((w) => w.fields.length)
@@ -255,15 +282,19 @@ function fieldOf(
 function imageOf(source: OmeZarrSource): MicroscopyImage {
   const { axes, indices, info, order } = source
   const index = defaultOmeZarrLevel(source)
-  const { dims, spacingUm, dtype, datasetIndex } = source.levels[index]
+  const { dims, spacingUm, dtype, datasetIndex, channelBytes } =
+    source.levels[index]
   const [x, y, z] = spacingUm
   const isFlat = dims[2] === 1
-  const isCalibrated =
-    info.datasets[datasetIndex].scale !== null &&
-    [order.x, order.y, ...(isFlat ? [] : [order.z])].every((i) => {
-      const { unit } = axes[indices.spatial[i]]
-      return unit !== null && omeLengthToMicrons(1, unit) > 0
-    })
+  const { scale } = info.datasets[datasetIndex]
+  const isCalibrated = [order.x, order.y, ...(isFlat ? [] : [order.z])].every(
+    (i) => {
+      const axis = indices.spatial[i]
+      const { unit } = axes[axis]
+      // An unusable scale is 0 here; the loader's spacing takes it as 1.
+      return unit !== null && omeLengthToMicrons(scale?.[axis] ?? 0, unit) > 0
+    },
+  )
   const datatypeCode = omeZarrNiftiDatatype(dtype)
   return {
     name: index ? `Reduced resolution, level ${index}` : 'Full resolution',
@@ -278,9 +309,28 @@ function imageOf(source: OmeZarrSource): MicroscopyImage {
         datatypeCode,
       }
     }),
-    read: (t, channels, signal) =>
-      Promise.all(
-        channels.map((c) => readOmeZarrFrame(source, index, c, t, signal)),
-      ),
+    async read(t, channels, signal) {
+      const frames = new Array(channels.length)
+      let next = 0
+      const work = async () => {
+        while (next < channels.length) {
+          const i = next++
+          frames[i] = await readOmeZarrFrame(
+            source,
+            index,
+            channels[i],
+            t,
+            signal,
+          )
+        }
+      }
+      const parallel = omeZarrParallelChannels(channels.length, channelBytes)
+      try {
+        await Promise.all(Array.from({ length: parallel }, work))
+      } finally {
+        next = channels.length // one failed: the others stop
+      }
+      return frames
+    },
   }
 }

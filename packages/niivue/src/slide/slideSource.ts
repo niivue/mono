@@ -497,9 +497,12 @@ export class ManifestRangeSource implements SlideTileSource {
         // A disposed source never reaches fetch; a caller's abort does (fetch rejects).
         const gate = attempt ? abort : this.closed.signal
         gate.throwIfAborted()
-        isProbe = !attempt && this.cachePolicy === 'probe'
-        if (isProbe) this.cachePolicy = 'probing'
-        else if (this.cachePolicy === 'use') this.cachePolicy = 'probe'
+        if (!attempt) {
+          // A retry stays the probe, so that its failure frees the next to be one.
+          isProbe = this.cachePolicy === 'probe'
+          if (isProbe) this.cachePolicy = 'probing'
+          else if (this.cachePolicy === 'use') this.cachePolicy = 'probe'
+        }
         const isUncached =
           attempt > 0 || isProbe || this.cachePolicy === 'bypass'
         const response = await replyBy(

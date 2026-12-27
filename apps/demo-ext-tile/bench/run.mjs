@@ -9,7 +9,8 @@
  * BENCH_MBPS (0 = unlimited), BENCH_BACKENDS (webgpu,webgl2), BENCH_PHASES
  * (cold,warm), BENCH_ONLY=slide,zoom8x,wl,heap,slide3d,remote (default all),
  * BENCH_STORES=<keys> (default the pinned STORES; others come from
- * $TILE_BENCH_DATA/stores.json, {"key": "path in that folder"}), BENCH_OUT.
+ * $TILE_BENCH_DATA/stores.json, {"key": "path in that folder"}, whose files
+ * SHA256SUMS.extra there must list, as shasum -a 256 prints them), BENCH_OUT.
  * Exits 1 if a run failed or never got sharp.
  * Writes one JSON per run, then summary.json and summary.md, to BENCH_OUT.
  *
@@ -71,7 +72,10 @@ const REMOTE = {
   'ome-tiff-brain (remote, advisory)':
     'https://viv-demo.storage.googleapis.com/brain.pyramid.ome.tif',
 }
-const run = (name) => !ONLY || ONLY.includes(name)
+// Only these reload for a warm phase; the others are cold runs.
+const run = (name) =>
+  (!ONLY || ONLY.includes(name)) &&
+  (PHASES.includes('cold') || name === 'slide' || name === 'wl')
 
 // A missing store fails before the run.
 for (const [, path] of SELECTED) await stat(join(DATA, path.slice(12)))
@@ -164,6 +168,11 @@ const server = createServer(async (req, res) => {
     if (m[1]) [start, end] = [Number(m[1]), m[2] ? Number(m[2]) : end]
     else start = Math.max(0, st.size - Number(m[2]))
     end = Math.min(end, st.size - 1)
+    if (start > end) {
+      entry.status = 416
+      headers['content-range'] = `bytes */${st.size}`
+      return void res.writeHead(416, headers).end()
+    }
     headers['content-range'] = `bytes ${start}-${end}/${st.size}`
   }
   entry.status = m ? 206 : 200
@@ -177,6 +186,8 @@ const server = createServer(async (req, res) => {
   stream.on('data', (chunk) => {
     entry.bytes += chunk.length
   })
+  // Else the listener above reads, and counts, the rest of an aborted read.
+  res.on('close', () => stream.destroy())
   stream.pipe(res)
 })
 await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve))

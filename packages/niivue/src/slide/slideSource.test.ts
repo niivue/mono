@@ -251,6 +251,22 @@ describe('ManifestRangeSource transport', () => {
       ...Array(4).fill(undefined),
     ])
     expect(ignores.counts.fallbacks).toBe(0)
+    // The deciding read is too big to keep and its retry fails: the next decides.
+    const retried = source([
+      ranged(LEN),
+      () => new Response('', { headers: { 'content-length': '99999999' } }),
+      () => {
+        throw new Error('lost')
+      },
+      ranged(LEN),
+    ])
+    await retried.read()
+    await expect(retried.read()).rejects.toThrow('lost')
+    await retried.read()
+    expect(caches(retried.calls)).toEqual([
+      undefined,
+      ...Array(3).fill('no-store'),
+    ])
   })
 
   test('a whole-file 200 over the cap throws and cancels the body (T3)', async () => {

@@ -326,7 +326,8 @@ whose plan exceeds the residency budget at a fine level is still needed to read
   the middle of the new viewport.
 - **A persistent tier for slides.** TIFF and manifest Range reads bypass the
   HTTP cache (Chromium runs cached ones of one URL one at a time), so a reload
-  or a second view of a slide reads them again. Not attempted.
+  or a second source on a slide (the demo's Compare) reads them again. Not
+  attempted.
 
 ## 9. Open
 

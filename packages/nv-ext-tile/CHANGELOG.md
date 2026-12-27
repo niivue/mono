@@ -1,3 +1,18 @@
+## 1.0.0-rc.278 (2026-12-27)
+
+### Performance
+
+- read slide tiles concurrently in Chromium by bypassing its HTTP cache ([#1089](https://github.com/niivue/mono/pull/1089))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.361
+- Updated nv-ext-microscopy to 1.0.0-rc.44
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.277 (2026-12-27)
 
 ### Fixes

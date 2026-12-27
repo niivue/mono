@@ -476,6 +476,10 @@ describe('setVolumeAffine and the qform', () => {
     const url = new File([raw], 'bold.nii')
     await nv.loadVolumes([{ url, limitFrames4D: 2 }])
     await nv.setVolumeAffine(0, shiftX)
+    // Until then a save holds, and states, two frames.
+    const partial = (await nv.saveVolume()) as Uint8Array
+    const { dims } = nifti.readHeader(partial.slice().buffer) as nifti.NIFTI1
+    expect([dims[0], dims[4], partial.length]).toEqual([4, 2, 352 + 16])
     await nv.loadDeferred4DVolumes(nv.volumes[0].id)
     expect(nv.volumes[0].nFrame4D).toBe(4)
     expect((await savedQform(nv))?.[0][3]).toBe(10)

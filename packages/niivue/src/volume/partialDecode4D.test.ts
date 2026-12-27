@@ -196,6 +196,7 @@ test('a deferred reload that returns fewer frames keeps the ones shown', async (
     await nv.setFrame4D(vol.id as string, 4)
     await nv.loadDeferred4DVolumes(vol.id as string)
     expect([vol.frame4D, vol.nFrame4D, vol.nTotalFrame4D]).toEqual([4, 5, 5])
+    expect(vol.hdr.dims[4]).toBe(5)
     expect(vol.img?.length).toBe(320)
   } finally {
     fetchMock.mockRestore()

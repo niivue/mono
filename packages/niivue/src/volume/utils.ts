@@ -70,6 +70,14 @@ export function cloneNiftiHeader(
   } as NIFTI1 | NIFTI2
 }
 
+/**
+ * NIfTI `dims` for the first `frames` frames of a volume, as one flat 4D
+ * sequence: a loaded prefix need not be a multiple of axes 5 and 6.
+ */
+export function dimsForFrames(dims: number[], frames: number): number[] {
+  return [frames > 1 ? 4 : 3, ...dims.slice(1, 4), frames, 1, 1, 1]
+}
+
 /** Derive RAS geometry (`calculateRAS`) and normalized `volScale` for a volume. */
 export function initVolumeGeometry(volume: NVImage): void {
   calculateRAS(volume)

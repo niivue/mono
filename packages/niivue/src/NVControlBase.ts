@@ -308,6 +308,8 @@ import {
   affineInUnitOf,
   calculateWorldExtents,
   calMinMaxFrame,
+  cloneNiftiHeader,
+  dimsForFrames,
   frameHistogram,
   isSameGrid,
   remapDrawingToRAS,
@@ -3738,7 +3740,8 @@ export default class NiiVue extends EventTarget {
   /**
    * Bind to a canvas. Resolves once the GPU is ready and the current scene is
    * drawn. A load may start before it resolves: its images are drawn once both
-   * have finished.
+   * have finished. If `destroy()` is called first, it still resolves: check
+   * `isDestroyed` before using the viewer.
    */
   async attachToCanvas(
     canvas: HTMLCanvasElement,
@@ -6676,6 +6679,9 @@ export default class NiiVue extends EventTarget {
           `loadDeferred4DVolumes: only ${prevFrames} of ${vol.nTotalFrame4D} frames fit in memory; remaining frames can't be loaded.`,
         )
         vol.nTotalFrame4D = prevFrames
+        vol.hdr = cloneNiftiHeader(vol.hdr, {
+          dims: dimsForFrames(vol.hdr.dims, prevFrames),
+        })
         this.drawScene()
         return
       }
@@ -8375,7 +8381,8 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Save voxel-based image to disk.
+   * Save voxel-based image to disk. A 4D volume that is partly loaded saves only
+   * the frames it holds: load its deferred frames first to save them all.
    *
    * @param options - configuration object with the following fields:
    *   - `filename`: name of the NIfTI image to create. If empty, returns data only.
@@ -8437,6 +8444,13 @@ export default class NiiVue extends EventTarget {
         volume.img.byteOffset,
         volume.img.byteOffset + volume.img.byteLength,
       )
+      const { nFrame4D = 1, nTotalFrame4D = 1 } = volume
+      if (nFrame4D < nTotalFrame4D) {
+        log.warn(`saveVolume: saving ${nFrame4D} of ${nTotalFrame4D} frames`)
+        hdr = cloneNiftiHeader(hdr, {
+          dims: dimsForFrames(hdr.dims, nFrame4D),
+        })
+      }
     }
     const buffer = await NVVolume.writeVolume(
       filename || 'image.nii',

@@ -2020,6 +2020,9 @@ and its volumes alive."""
     async def save_volume(self, options: Any = _UNSET) -> Any:
         """Save voxel-based image to disk.
 
+        A 4D volume that is partly loaded saves only
+        the frames it holds: load its deferred frames first to save them all.
+
         Parameters
         ----------
         options : SaveVolumeOptions

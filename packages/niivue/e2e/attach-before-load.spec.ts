@@ -64,9 +64,9 @@ test('a volume loaded concurrently with attach still loads', async ({
   expect(r.volumes).toBe(1)
 })
 
-// The view reads the model once while it starts. Loads that commit after that
-// read, but before the view is published, used to leave the canvas blank.
 for (const backend of ['webgl2', 'webgpu']) {
+  // The view reads the model once while it starts. Loads that commit after that
+  // read, but before the view is published, used to leave the canvas blank.
   test(`a volume committed while the view starts is drawn (${backend})`, async ({
     page,
   }) => {
@@ -111,5 +111,21 @@ for (const backend of ['webgl2', 'webgpu']) {
       })()`)
     expect(lit.want).toBeGreaterThan(200)
     expect(lit.got).toBe(lit.want)
+  })
+
+  test(`a viewer destroyed while attaching stays dead (${backend})`, async ({
+    page,
+  }) => {
+    const r = await page.evaluate(`(async () => {
+      ${setup}
+      const nv = new NiiVue({ backend: '${backend}' })
+      let attached = 0
+      nv.addEventListener('viewAttached', () => attached++)
+      const attaching = nv.attachToCanvas(mkCanvas())
+      nv.destroy()
+      await attaching
+      return { view: nv.view, attached }
+    })()`)
+    expect(r).toEqual({ view: null, attached: 0 })
   })
 }

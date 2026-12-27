@@ -113,11 +113,13 @@ async function finishViewRebuild(
   ctrl._wireViewHooks()
   if (ctrl.opts.thumbnail && ctrl.model.ui.isThumbnailVisible) {
     await loadThumbnailSafely(ctrl.view, ctrl.opts.thumbnail as string)
+    if (ctrl.isDestroyed) return
   }
   if (ctrl.opts.isInteractionEnabled !== false) initInteraction(ctrl)
   if (ctrl.opts.isInteractionEnabled !== false) setupDragAndDrop(ctrl)
   setupResizeHandler(ctrl)
   await ctrl._rebuildViewResources()
+  if (ctrl.isDestroyed) return
   if (ctrl.model.drawingVolume) ctrl.refreshDrawing()
   ctrl.restoreSlidePlaneView()
   ctrl.view.resize()
@@ -190,7 +192,7 @@ export function createViewLifecycle(
     let attachedBackend: SingleBackend = order[0]
     ctrl.view = null
 
-    for (let i = 0; i < order.length; i++) {
+    for (let i = 0; i < order.length && !ctrl.isDestroyed; i++) {
       const backend = order[i]
       if (!onlyBackend) ctrl.opts.backend = backend
       if (i > 0) {
@@ -225,6 +227,12 @@ export function createViewLifecycle(
       }
     }
 
+    // destroy() found no view to free, and wants no fallback or error message.
+    if (ctrl.isDestroyed) {
+      view?.destroy()
+      unregister(ctrl)
+      return ctrl
+    }
     if (!view) {
       ctrl.view = null
       unregister(ctrl)
@@ -246,6 +254,7 @@ export function createViewLifecycle(
         ctrl.model.ui.isThumbnailVisible = true
         ctrl.model.ui.thumbnailUrl = ctrl.opts.thumbnail as string
         await loadThumbnailSafely(view, ctrl.model.ui.thumbnailUrl)
+        if (ctrl.isDestroyed) return ctrl
       }
       if (ctrl.opts.isInteractionEnabled !== false) initInteraction(ctrl)
       if (ctrl.opts.isInteractionEnabled !== false) setupDragAndDrop(ctrl)
@@ -322,7 +331,9 @@ export function createViewLifecycle(
       }
       throw error
     }
-    ctrl.view = view
+    // With no view, the rebuild below does nothing but its siblings' share.
+    if (ctrl.isDestroyed) view.destroy()
+    else ctrl.view = view
     let failure: { error: unknown } | undefined
     try {
       await finishViewRebuild(ctrl, activeBackend)

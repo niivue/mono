@@ -475,9 +475,9 @@ export function panFollowCrosshair2D(
  * The inverse of the scale {@link calculateMvpMatrix2D} sets up: that function
  * maps the `mn[0]..mx[0]` span (divided by the 2D zoom) across the tile's full
  * pixel width, so the ratio below is the tile's uniform mm-per-pixel. It is the
- * same in both axes because the layout already gives the tile the aspect ratio
- * of its mm extents. Radiological convention only mirrors the U axis, so it
- * leaves the scale alone; a quarter `clipRot` lays U along the tile height.
+ * same in both axes because the layout sizes the mm window to the tile.
+ * Radiological convention only mirrors the U axis, so it leaves the scale
+ * alone; a quarter `clipRot` lays U along the tile height.
  *
  * Use it to size screen-weight chrome (crosshair thickness, marker radii) that
  * has to be expressed as world geometry.

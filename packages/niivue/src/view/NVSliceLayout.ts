@@ -482,9 +482,9 @@ const cloneScreen = (s: ScreenInfo): ScreenInfo => ({
  * Widen the in-plane mm window about its own centre: scale and centre hold.
  *
  * `fovMM` deliberately keeps the DATA's span while `mnMM`/`mxMM` become the
- * wider ortho window -- the two are equal for every other tile. Chrome that
- * should size against the image rather than the empty margin (the scale ruler)
- * reads `fovMM`; anything projecting the window reads `mnMM`/`mxMM`.
+ * ortho window (at zoom 1, within about a px of it on whole-px tiles). Chrome
+ * that should size against the image rather than the empty margin (the scale
+ * ruler) reads `fovMM`; anything projecting the window reads `mnMM`/`mxMM`.
  */
 const fillScreen = (s: ScreenInfo, spans: [number, number]): ScreenInfo => {
   const out = cloneScreen(s)
@@ -507,6 +507,55 @@ const tileDimsMM = (
   if (isEqual) return [maxDim, maxDim]
   const [u, v] = IDX_MAP[orient]
   return screenWH([range[u], range[v]], rotation2D)
+}
+
+// ---------- Whole-pixel tiles ----------
+
+/**
+ * Round a rect by its edges, so neighbours keep sharing one. The nudge sends
+ * both copies of a half-pixel edge the same way despite float noise.
+ */
+const snapRect = ([x, y, w, h]: number[]): number[] => {
+  const [left, top, right, bottom] = [x, y, x + w, y + h].map((edge) =>
+    Math.round(edge + 1e-6),
+  )
+  return [left, top, right - left, bottom - top]
+}
+
+/**
+ * Move tiles to whole device pixels, where WebGL2 and WebGPU viewports agree,
+ * resizing each mm window to match so every slice keeps the packed px/mm. An
+ * edge that rounds inward hides up to half a px.
+ */
+function snapTiles(tiles: SliceTile[], rotation2D?: Rotation2D): SliceTile[] {
+  for (const tile of tiles) {
+    const packed = tile.leftTopWidthHeight as number[]
+    const rect = snapRect(packed)
+    tile.leftTopWidthHeight = rect
+    const packedCell = growCells.get(tile)
+    if (!tile.screen || !packedCell) continue
+    const cell = snapRect(packedCell)
+    growCells.set(tile, cell)
+    for (const i of [0, 1]) {
+      // A slice thinner than a px keeps one, or zooming could not grow it.
+      // Take it from the free side, not from a neighbour.
+      if (rect[i + 2] > 0 || !(packed[i + 2] > 0)) continue
+      if (rect[i] > cell[i]) rect[i]--
+      else if (cell[i + 2] === 0) continue
+      rect[i + 2] = 1
+    }
+    if (!(rect[2] > 0 && rect[3] > 0)) continue
+    const { mnMM, mxMM } = tile.screen
+    const [u, v] = screenWH(
+      [rect[2] / packed[2], rect[3] / packed[3]],
+      rotation2D,
+    )
+    tile.screen = fillScreen(tile.screen, [
+      (mxMM[0] - mnMM[0]) * u,
+      (mxMM[1] - mnMM[1]) * v,
+    ])
+  }
+  return tiles
 }
 
 // ---------- Zoom growth ----------
@@ -544,6 +593,7 @@ function growZoomedTiles(
   clipRot: Rotation2D,
 ): void {
   const layoutZoom = config.zoom2D ?? 1
+  const isWholePx = config.sliceType === NVConstants.SLICE_TYPE.MULTIPLANAR
   const orientation = orientationOf(config)
   for (const tile of tiles) {
     const cell = growCells.get(tile)
@@ -596,11 +646,15 @@ function growZoomedTiles(
         const { lo } = a
         const centre = base[lo] + base[lo + 2] / 2
         const half = (a.spanMM * a.pxPerMM * zoom) / 2
-        const start = Math.max(cell[lo], Math.min(base[lo], centre - half))
-        const end = Math.min(
+        let start = Math.max(cell[lo], Math.min(base[lo], centre - half))
+        let end = Math.min(
           cell[lo] + cell[lo + 2],
           Math.max(base[lo] + base[lo + 2], centre + half),
         )
+        if (isWholePx) {
+          start = Math.round(start)
+          end = Math.round(end)
+        }
         const growLo = base[lo] - start
         const growHi = end - base[lo] - base[lo + 2]
         const toPlus = a.isPlusHi ? growHi : growLo
@@ -1009,7 +1063,7 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
     if (cell) cell[0] += offset
   }
 
-  return [heroTile, ...remaining]
+  return snapTiles([heroTile, ...remaining], config.rotation2D)
 }
 
 // ---------- Multiplanar ----------
@@ -1580,7 +1634,7 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
   }
 
   // Standard multiplanar
-  return layoutMultiplanar(config)
+  return snapTiles(layoutMultiplanar(config), config.rotation2D)
 }
 
 // ---------- Picking ----------

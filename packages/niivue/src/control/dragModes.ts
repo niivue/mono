@@ -524,14 +524,21 @@ function zoomToBox(ctrl: NiiVue): void {
   const zoom = scene.pan2Dxyzmm[3]
   // No volume grid (a mesh-only scene): stop at the wheel's ceiling instead.
   const cap = nativeZoom2D(ctrl, hit.tileIndex) ?? NVTransforms.ZOOM_2D_MAX
-  // A zoomed tile grows, so the box must fit the tile that zoom lays out. A
-  // tile's size per unit zoom never increases, so the zooms that fit end at
-  // one limit: bisect for it.
+  // A zoomed tile grows, so the box must fit the tile that zoom lays out.
+  // Rounding aside, a tile's size per unit zoom never increases, so the zooms
+  // that fit end at one limit: bisect for it.
+  const [, , tw, th] = tile.leftTopWidthHeight as number[]
+  // A box spanning a growing tile grows as fast as it, but whole-px rounding
+  // can add a px to the box and take one from the grown tile.
+  const slack = (box: number, was: number, now: number, z: number) =>
+    box > was - 2 && now > was ? 1 + z / zoom : 0.01
   const fits = (z: number) => {
     const [, , w, h] = NVSliceLayout.tileAtZoom(tile, z)
       .leftTopWidthHeight as number[]
-    // A box spanning the tile grows exactly as fast: allow float rounding.
-    return (bw * z) / zoom <= w + 0.01 && (bh * z) / zoom <= h + 0.01
+    return (
+      (bw * z) / zoom <= w + slack(bw, tw, w, z) &&
+      (bh * z) / zoom <= h + slack(bh, th, h, z)
+    )
   }
   let next = Math.max(zoom, cap)
   if (!fits(next)) {

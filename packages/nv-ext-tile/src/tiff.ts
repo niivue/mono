@@ -55,6 +55,12 @@ import {
   slideFetch,
 } from './rangeFetch'
 import { tiffPixelSpacingMM } from './tiffSpacing'
+import {
+  describedStack,
+  stackPlanes,
+  stripLevels,
+  stripLoads,
+} from './tiffStrips'
 import { ARGOS_TAG, argosStack } from './vendor/argos'
 import {
   type LeicaRegion,
@@ -83,9 +89,9 @@ export interface TiffSlideOptions {
   id?: string
   /** geotiff decoder pool (web workers). Owned by the caller; omit to decode on the main thread. */
   pool?: Pool
-  /** Focal plane: OME-TIFF default 0, Argos stack default the middle. */
+  /** Focal plane: OME-TIFF, ImageJ and tifffile default 0, Argos stack default the middle. */
   z?: number
-  /** OME-TIFF timepoint; default 0. */
+  /** OME-TIFF, ImageJ or tifffile timepoint; default 0. */
   t?: number
   /** Credit for the image, kept as `manifest.attribution` (text; `url` only when http(s)). */
   attribution?: NVSlideAttribution
@@ -100,7 +106,7 @@ export interface TiffSlideOptions {
 export interface TiffSlideUrlOptions extends TiffSlideOptions {
   /**
    * Custom fetch, e.g. one that adds auth headers; globalThis.fetch by default.
-   * Called as `(url, init)` for every Range read. A redirect is reused only on
+   * Called as `(url, init)` for every Range read, and a HEAD when the size is hidden. A redirect is reused only on
    * the URL's origin then (the default fetch reuses any).
    */
   fetch?: SlideFetch
@@ -158,12 +164,19 @@ class RangeClient extends BaseClient {
   private resolved: string | null = null
   // Targets that failed in a row; at 2 (e.g. CORS on the CDN) none is learned again.
   private failures = 0
-  // The file size, from the first exposed Content-Range.
+  // The file size, from the first exposed Content-Range, else a HEAD.
   private size: number | undefined
   // geotiff's block cache swallows client errors into "Request failed"; keep
   // the last one so opening a slide can report the real cause.
   lastError: unknown = null
   private eofError: unknown = null
+  /** The last error, unless it was or may have been (a 416 without CORS) the file's end. */
+  get serverError(): unknown {
+    const { lastError } = this
+    return lastError === this.eofError || lastError instanceof TypeError
+      ? null
+      : lastError
+  }
   // geotiff passes a signal only to the header and tile fetches, so every read
   // also listens to this: the caller's open signal while opening, then the
   // source's lifetime, which cancels deferred metadata reads (an ICC profile)
@@ -251,6 +264,24 @@ class RangeClient extends BaseClient {
     if (to.host) to.host.addWireBytes(n)
     else to.unboundBytes += n
   }
+  // A HEAD's Content-Length is readable cross-origin where Content-Range is not.
+  // Asked once, after a short reply, and believed only if that reply ended
+  // there: a capped reply does not, nor does a compressed body's length match.
+  private headLength: Promise<number> | undefined
+  private async learnSize(end: number): Promise<void> {
+    this.headLength ??= this.fetchImpl(this.url, {
+      method: 'HEAD',
+      // A server may never answer one.
+      signal: anySignal(this.root.openSignal, AbortSignal.timeout(5000)),
+    }).then(
+      async (head) => {
+        await head.body?.cancel()
+        return head.ok ? Number(head.headers.get('Content-Length')) : 0
+      },
+      () => 0,
+    )
+    if ((await this.headLength) === end) this.size ??= end
+  }
   private async rangeRequest(options: RequestInit): Promise<BaseResponse> {
     const range = new Headers(options.headers).get('Range') ?? ''
     // geotiff reads closed ranges and resumes a short 206 from its last byte.
@@ -260,6 +291,12 @@ class RangeClient extends BaseClient {
     const start = Number(a)
     const max = Number(b) - start + 1
     const bound = b === undefined ? Number.POSITIVE_INFINITY : max
+    // Past a known end: answered here, or the browser logs each 416 as an error.
+    if (this.size !== undefined && start >= this.size) {
+      this.lastError = this.eofError = new Error(`${this.url}: HTTP 416`)
+      const response = new Response(null, { status: 416 })
+      return new RangeResponse(response, new ArrayBuffer(0))
+    }
     // Chromium can hand back a truncated body for a partly cached range: a
     // reply that is short or misplaced is read once more past the cache. So is a
     // 200: Cloudflare sends one for its first read of a file too big to cache.
@@ -320,6 +357,8 @@ class RangeClient extends BaseClient {
       }
       // Learned only from a reply that proved itself.
       if (total !== undefined) this.size ??= total
+      else if (n < max && this.size === undefined)
+        await this.learnSize(start + n)
       // An EOF probe's 416 did not fail the read it ended; a sibling's error stands.
       if (this.lastError === this.eofError) this.lastError = null
       const to = this.root
@@ -365,8 +404,11 @@ async function pyramidImages(
   tiff: GeoTIFF,
   first: GeoTIFFImage,
   chain: boolean,
+  loads: ReturnType<typeof stripLoads>,
   philips?: PhilipsLevel[] | null,
 ): Promise<TiffLevel[]> {
+  const orStrips = (levels: TiffLevel[]) =>
+    levels.length || first.isTiled ? levels : stripLevels(first, loads)
   // OME-TIFF (bioformats 6+) keeps the pyramid of each plane in SubIFDs; the
   // main IFD chain then holds channels/z/t planes, not levels.
   const subIfds = (await first.fileDirectory.loadValue('SubIFDs')) as
@@ -386,12 +428,12 @@ async function pyramidImages(
           )
         }),
     )
-    return pyramidLevels([first, ...subs])
+    return orStrips(pyramidLevels([first, ...subs]))
   }
-  if (!chain) return pyramidLevels([first])
+  if (!chain) return orStrips(pyramidLevels([first]))
   // SVS / plain pyramidal TIFF: levels are the tiled images of the main chain.
   // The stripped ones (SVS thumbnail, label, macro) are not levels.
-  return pyramidLevels(await chainImages(tiff, first), philips)
+  return orStrips(pyramidLevels(await chainImages(tiff, first), philips))
 }
 
 const QPTIFF_ROOT = '<PerkinElmer-QPI-ImageDescription>'
@@ -746,11 +788,20 @@ const descriptionOf = async (tiff: GeoTIFF): Promise<string> => {
 /** The other files of a multi-file OME-TIFF set: each opened once, closed together. */
 class LinkedFiles {
   private readonly files = new Map<string, Promise<GeoTIFF>>()
-  private closed = false
-  constructor(private readonly openFile?: (name: string) => Promise<GeoTIFF>) {}
+  private readonly closed = new AbortController()
+  readonly loads = stripLoads(this.closed.signal)
+  constructor(
+    private readonly openFile?: (name: string) => Promise<GeoTIFF>,
+    readonly serverError: () => unknown = () => null,
+  ) {}
   open(name: string, uuid: string): Promise<GeoTIFF> {
     // The name is the file's own claim: only a file beside this one is read.
-    if (this.closed || !this.openFile || !name || /[/\\]|^\.\.?$/.test(name))
+    if (
+      this.closed.signal.aborted ||
+      !this.openFile ||
+      !name ||
+      /[/\\]|^\.\.?$/.test(name)
+    )
       throw new Error(`cannot open ${name || 'an unnamed file'}`)
     const key = `${uuid} ${name}`
     let file = this.files.get(key)
@@ -774,9 +825,80 @@ class LinkedFiles {
     }
   }
   close(): void {
-    this.closed = true
+    this.closed.abort()
     for (const file of this.files.values())
       file.then(async (tiff) => void (await tiff.close())).catch(() => {})
+  }
+}
+
+const RGB_CHANNELS: ChannelLabel[] = [
+  { name: 'Red', rgb: [255, 0, 0] },
+  { name: 'Green', rgb: [0, 255, 0] },
+  { name: 'Blue', rgb: [0, 0, 255] },
+]
+
+/** RGB of more than 8 bits, as a windowed channel per sample: RGBA tiles hold 8. */
+function splitDeepColor(pyramids: TiffLevel[][]): TiffLevel[][] {
+  const [levels = []] = pyramids
+  const img = levels[0]?.img
+  return img?.fileDirectory.getValue('PhotometricInterpretation') === 2 &&
+    img.getSamplesPerPixel() >= 3 &&
+    img.getBitsPerSample(0) > 8 &&
+    img.getBitsPerSample(0) % 8 === 0
+    ? RGB_CHANNELS.map((_, sample) => levels.map((l) => ({ ...l, sample })))
+    : pyramids
+}
+
+/** A stripped ImageJ or tifffile stack: channels, z and t by its description. */
+async function stripStack(
+  tiff: GeoTIFF,
+  first: GeoTIFFImage,
+  description: string,
+  { z = 0, t = 0, pool }: TiffSlideOptions,
+  { loads, serverError }: LinkedFiles,
+  signal?: AbortSignal,
+): Promise<TiffOpened | null> {
+  const stack = describedStack(description, first)
+  if (!stack) return null
+  const { sizes, strides } = stack
+  checkIndex('z', z, sizes.z)
+  checkIndex('t', t, sizes.t)
+  const planeAt = await stackPlanes(
+    tiff,
+    first,
+    sizes.c * sizes.z * sizes.t,
+    loads,
+    serverError,
+  )
+  const lacking = () => {
+    console.warn('TIFF: the file lacks the planes it describes; opened as one')
+    return null
+  }
+  if (!planeAt) return lacking()
+  // An RGB stack shows its first channel, in colour.
+  const shown = first.getSamplesPerPixel() === 1 ? sizes.c : 1
+  const openPlane = async (p: NVSlidePlaneIndex) =>
+    splitDeepColor(
+      await Promise.all(
+        Array.from({ length: shown }, (_, c) =>
+          planeAt(c * strides.c + p.z * strides.z + p.t * strides.t),
+        ),
+      ),
+    )
+  const plane = { z, t }
+  const pyramids = await openPlane(plane).catch((error: Error) => {
+    // geotiff-rs does not export this error's class.
+    if (error.message.startsWith('No image at index')) return lacking()
+    throw error
+  })
+  if (!pyramids) return null
+  return {
+    pyramids,
+    channels: await grayChannels(pyramids, undefined, pool, signal),
+    plane,
+    ...(sizes.z * sizes.t > 1
+      ? { axes: { z: sizes.z, t: sizes.t }, openPlane }
+      : {}),
   }
 }
 
@@ -833,6 +955,17 @@ async function openTiff(
       return { ...opened, pixelSpacingMM }
     }
   }
+  if (!first.isTiled) {
+    const stack = await stripStack(
+      tiff,
+      first,
+      description,
+      options,
+      linked,
+      signal,
+    )
+    if (stack) return stack
+  }
   let ome = /<(?:\w+:)?OME\b/.test(description)
     ? omePixels(description, first.getSamplesPerPixel())
     : null
@@ -856,10 +989,16 @@ async function openTiff(
       options.placement !== false
         ? await placedPyramid(tiff, first, description)
         : null
-    const pyramids = [
+    const pyramids = splitDeepColor([
       placed?.levels ??
-        (await pyramidImages(tiff, first, true, philipsLevels(description))),
-    ]
+        (await pyramidImages(
+          tiff,
+          first,
+          true,
+          linked.loads,
+          philipsLevels(description),
+        )),
+    ])
     return {
       pyramids,
       channels: await grayChannels(pyramids, ome?.channels, pool, signal),
@@ -874,10 +1013,15 @@ async function openTiff(
   const openChannel = async (c: number, p: NVSlidePlaneIndex) => {
     const { ifd, file } = planeIfd(pixels, { C: c, Z: p.z, T: p.t })
     if (file === undefined)
-      return pyramidImages(tiff, await tiff.getImage(ifd), false)
+      return pyramidImages(tiff, await tiff.getImage(ifd), false, linked.loads)
     try {
       const holder = await linked.open(file.name, file.uuid)
-      return await pyramidImages(holder, await holder.getImage(ifd), false)
+      return await pyramidImages(
+        holder,
+        await holder.getImage(ifd),
+        false,
+        linked.loads,
+      )
     } catch (cause) {
       throw new LinkedFileError(
         `OME-TIFF: plane C${c} Z${p.z} T${p.t} is in ${file.name || 'another file'}, which did not open: ${cause instanceof Error ? cause.message : cause}`,
@@ -904,9 +1048,9 @@ async function openTiff(
   const kept = found.filter((f) => f !== null)
   if (!kept.length) throw missing[0]
   for (const { message } of missing) console.warn(`${message}; left out`)
-  const openPlane = (p: NVSlidePlaneIndex) =>
-    Promise.all(kept.map(({ c }) => openChannel(c, p)))
-  const pyramids = kept.map(({ levels }) => levels)
+  const openPlane = async (p: NVSlidePlaneIndex) =>
+    splitDeepColor(await Promise.all(kept.map(({ c }) => openChannel(c, p))))
+  const pyramids = splitDeepColor(kept.map(({ levels }) => levels))
   // Numbered before any is left out, so an unnamed channel keeps its number.
   ome = {
     ...ome,
@@ -966,8 +1110,11 @@ async function grayChannels(
   pool: Pool | undefined,
   signal?: AbortSignal,
 ): Promise<TiffChannels | null> {
-  const img0 = pyramids[0]?.[0]?.img
-  if (!img0 || img0.getSamplesPerPixel() !== 1) return null
+  const level0 = pyramids[0]?.[0]
+  const img0 = level0?.img
+  if (!img0) return null
+  if (level0.sample !== undefined) labels = RGB_CHANNELS
+  else if (img0.getSamplesPerPixel() !== 1) return null
   const photometric = img0.fileDirectory.getValue('PhotometricInterpretation')
   if (pyramids.length === 1 && photometric !== 0 && photometric !== 1)
     return null
@@ -1057,7 +1204,7 @@ function dataRange(
     async ([y0, y1], [x0, x1]) => {
       const [data] = await level.img.readRasters({
         window: [x0, y0, x1, y1],
-        samples: [0],
+        samples: [level.sample ?? 0],
         pool,
         signal,
       })
@@ -1073,6 +1220,8 @@ interface TiffLevel {
   width: number
   height: number
   downsample: number
+  /** The sample this channel reads, when pixels hold several (`splitDeepColor`). */
+  sample?: number
   /** Leica regions side by side in one storage grid (placement). */
   regions?: TiffRegion[]
   /** NDPI: one JPEG strip read as virtual tiles of restart intervals. */
@@ -1770,10 +1919,12 @@ function fileName(url: string): string {
  * - A one-sample grey image (BlackIsZero/WhiteIsZero) is raw-gray samples with
  *   one `manifest.channelInfo` entry: u8/u16/i16/f32 native, wider types
  *   quantized to uint16 (`storedToValue`).
- * - A multi-channel OME-TIFF, QPTIFF or Leica SCN states one entry per channel and serves the visible
+ * - A multi-channel OME-TIFF, ImageJ or tifffile stack, QPTIFF or Leica SCN,
+ *   or RGB of 16 bits or more, states one entry per channel and serves the visible
  *   ones through `fetchTileSamples`, as ZarrSlideSource; a hidden channel's
  *   window is read when it is first shown.
- * - An OME-TIFF with several z or t planes is `SlidePlaneCapable`.
+ * - An OME-TIFF, ImageJ or tifffile stack with several z or t planes is
+ *   `SlidePlaneCapable`.
  * - Channels and planes in other files of a multi-file OME-TIFF set are read
  *   from the same folder; a channel whose file is missing is left out.
  *
@@ -1782,9 +1933,9 @@ function fileName(url: string): string {
  */
 export class TiffSlideSource implements SlideTileSource {
   readonly manifest: NVSlideManifest
-  /** Set only for a multi-channel OME-TIFF, QPTIFF or Leica SCN: NVSlide composites its channels. */
+  /** Set only for several channels (see the class): NVSlide composites them. */
   readonly fetchTileSamples?: SlideTileSource['fetchTileSamples']
-  /** An OME-TIFF z/t stack's planes (`SlidePlaneCapable`); unset otherwise. */
+  /** A z/t stack's planes (`SlidePlaneCapable`); unset otherwise. */
   readonly planes?: NVSlidePlaneAxes
   readonly preparePlane?: SlidePlaneCapable['preparePlane']
   /** A vendor layout's grid fallback warning, or the per-seam residuals. */
@@ -1869,14 +2020,17 @@ export class TiffSlideSource implements SlideTileSource {
     // A failed open aborts every read still in flight, a linked file's too.
     const opening = new AbortController()
     client.openSignal = anySignal(options.signal, opening.signal)
-    const linked = new LinkedFiles(async (name) => {
-      const other = client.linked(name)
-      return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
-        throw (error as Error)?.name === 'AggregateError'
-          ? (other.lastError ?? error)
-          : error
-      })
-    })
+    const linked = new LinkedFiles(
+      async (name) => {
+        const other = client.linked(name)
+        return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
+          throw (error as Error)?.name === 'AggregateError'
+            ? (other.lastError ?? error)
+            : error
+        })
+      },
+      () => client.serverError,
+    )
     let tiff: GeoTIFF
     let opened: TiffOpened
     try {
@@ -2257,13 +2411,13 @@ export class TiffSlideSource implements SlideTileSource {
         const label = `${level.index}/${tile.x}/${tile.y} c${c}`
         this.host?.pushRangeEvent({ label, status: 'pending' })
         try {
-          const img = pyramids[c]?.[level.index]?.img
+          const { img, sample = 0 } = pyramids[c]?.[level.index] ?? {}
           if (!img) throw new Error(`No TIFF channel ${c} level ${level.index}`)
           abort.throwIfAborted()
           // A zero-byte (absent) tile reads as zeros: black in a channel.
           const [data] = await img.readRasters({
             window: [x0, y0, x0 + w, y0 + h],
-            samples: [0],
+            samples: [sample],
             pool: this.pool,
             signal: abort,
           })

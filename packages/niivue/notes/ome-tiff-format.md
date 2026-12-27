@@ -86,8 +86,8 @@ size (the strip is read to its end-of-information code); float32 samples (data
 type 5 in tifffile's table, a code it does not apply) carry no `SampleFormat`
 (thumbnails stay 8-bit RGB). Ours, from a sample: a single plane can state 1e-19 m
 for z, read as unstated. `readTiffImage`
-applies these itself, so a single plane read matches the volume. Strip TIFF stacks like this are core's; nv-ext-tile
-opens only tiled pyramids.
+applies these itself, so a single plane read matches the volume. As volumes, strip TIFF stacks are core's; nv-ext-tile
+opens them as slides.
 
 ## Spacing is in micrometres
 

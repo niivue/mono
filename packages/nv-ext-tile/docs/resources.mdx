@@ -75,7 +75,7 @@ fit, rather than loading and evicting tiles forever. The slide's
 `lastVisibleTiles` then carries `requestedLevel` and `limitedBy` (`cache`,
 `texture` or `tiles`), and the slide fires `levelchange`. If even the
 coarsest level does not fit, only the block at the centre is drawn
-(`capped`) until the user zooms in. `cacheBytes` and `pendingCount` report
+(`capped`) until the user zooms in; `createSlideView` opens such a slide zoomed in. `cacheBytes` and `pendingCount` report
 what is held and what is still loading.
 
 ## Streamed volumes
@@ -146,6 +146,7 @@ shown.
 These are not settings today:
 
 - Visible tiles and chunks always load before anything speculative.
+  A slide's coarsest level may load first, if it adds at most an eighth more tiles.
   Slides keep a quarter of `maxCacheBytes` for the other users of the cache
   (the 3D slide plane, thumbnails and coarse coverage).
 - A slide fetches coarse coverage of the view only when the view needs more

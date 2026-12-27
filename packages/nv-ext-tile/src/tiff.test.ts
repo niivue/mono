@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { existsSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import {
   fromArrayBuffer,
   fromFile,
@@ -17,6 +18,7 @@ import { openSlide } from './open'
 import './testing/fileReader'
 import { registerDcm2niixTiffDecoders, TiffSlideSource } from './tiff'
 import { type TiffSpacingTags, tiffPixelSpacingMM } from './tiffSpacing'
+import { describedStack } from './tiffStrips'
 
 // 64x64 baseline JPEG (cjpeg -sample 1x1): left half (200,30,30), right half (30,30,200).
 const JPEG_TILE = Uint8Array.from(
@@ -790,7 +792,6 @@ describe('TiffSlideSource', () => {
       { ...rawLevel(0, 250, 175, 128), sampleFormat: 3 },
       /SampleFormat 3 is not supported/,
     )
-    await openRejects(jpeg(2, 16, 1), /16-bit color is not supported/)
     await openRejects(jpeg(6, 16, 34712), /16-bit color is not supported/)
     await openRejects(jpeg(1, 12), /12-bit JPEG is not supported/)
     await openRejects(jpeg(6, 8, 6), /old-style JPEG is not supported/)
@@ -3051,4 +3052,189 @@ test('a cancelled NDPI read that lands late does not report hit', async () => {
   land(new Uint8Array([1]))
   await expect(late).rejects.toThrow()
   expect(statuses).not.toContain('hit')
+})
+
+describe('stripped TIFF as virtual tiles', () => {
+  const W = 1100
+  const H = 600
+  const value = (x: number, y: number, plane = 0, sample = 0) =>
+    (x * 3 + y * 7 + plane * 1000 + sample * 5000) & 0xffff
+
+  // `planes` planes back to back behind one page, `rows` to a strip.
+  function stripped({
+    rows = H,
+    planes = 1,
+    samples = 1,
+    compression = 1,
+  } = {}): Level {
+    const tiles: Uint8Array[] = []
+    for (let y0 = 0; y0 < H; y0 += rows) {
+      const count = Math.min(rows, H - y0)
+      const strip = new Uint16Array(W * count * samples * planes)
+      let i = 0
+      for (let p = 0; p < planes; p++)
+        for (let y = y0; y < y0 + count; y++)
+          for (let x = 0; x < W; x++)
+            for (let s = 0; s < samples; s++) strip[i++] = value(x, y, p, s)
+      const bytes = new Uint8Array(strip.buffer)
+      tiles.push(compression === 8 ? deflateSync(bytes) : bytes)
+    }
+    return {
+      width: W,
+      height: H,
+      tile: rows,
+      compression,
+      photometric: samples === 3 ? 2 : 1,
+      tiles,
+      bits: 16,
+      samples,
+      edit: (entries) => {
+        const retag: Record<number, number> = { 323: 278, 324: 273, 325: 279 }
+        entries.splice(
+          entries.findIndex((e) => e[0] === 322),
+          1,
+        )
+        for (const e of entries) e[0] = retag[e[0] ?? 0] ?? e[0]
+      },
+    }
+  }
+
+  const at = async (source: TiffSlideSource, level: number, i: number) => {
+    const [lv, tile] = tileOf(source, level, i)
+    const bytes = await source.fetchTileBytes(lv, tile, `${level}/${i}`)
+    const samples = new Uint16Array(bytes.slice().buffer)
+    return { tile, samples }
+  }
+
+  test.each([
+    ['uncompressed strips off the tile grid', { rows: 100 }],
+    ['deflated strips', { rows: 100, compression: 8 }],
+  ])('%s: base and thinned levels', async (_, layout) => {
+    const { source } = await open(writeTiff([stripped(layout)]))
+    expect(source.manifest.levels.map((l) => [l.width, l.height])).toEqual([
+      [1100, 600],
+      [550, 300],
+      [275, 150],
+      [138, 75],
+    ])
+    // The last tile, cropped on both axes: (2, 2) of 3 x 3, then (1, 1) of 2 x 2.
+    const base = await at(source, 0, 8)
+    expect([base.tile.width, base.tile.height]).toEqual([76, 88])
+    expect(base.samples[0]).toBe(value(1024, 512))
+    expect(base.samples.at(-1)).toBe(value(1099, 599))
+    const half = await at(source, 1, 3)
+    expect(half.samples[0]).toBe(value(1024, 512))
+    expect(half.samples.at(-1)).toBe(value(1098, 598))
+  })
+
+  test('an ImageJ stack behind one page: channels and planes by offset', async () => {
+    const description = 'ImageJ=1.54p\nimages=6\nchannels=2\nslices=3\n'
+    const file = writePlanes([[stripped({ planes: 6 })]], description)
+    const { source } = await open(file)
+    expect(source.planes).toEqual({ z: 3, t: 1 })
+    const level = (await source.preparePlane?.({ z: 2, t: 0 }))?.levels[0]
+    const tile = level?.tiles[0]
+    if (!level || !tile) throw new Error('no plane')
+    const read = await source.fetchTileSamples?.(level, tile, [0, 1])
+    expect([read?.samples[0], read?.samples[512 * 256]]).toEqual([
+      value(0, 0, 4),
+      value(0, 0, 5),
+    ])
+  })
+
+  test('an absent strip is blank; one shorter than its rows is refused', async () => {
+    const counts = (n: number) => {
+      const level = stripped({ rows: 300 })
+      if (n === 0) level.tiles[1] = new Uint8Array(0)
+      else level.tiles[1] = (level.tiles[1] as Uint8Array).subarray(0, n)
+      return open(writeTiff([level]))
+    }
+    const { source } = await counts(0)
+    // Tile row 1 starts at row 256; the absent strip at row 300.
+    const { samples } = await at(source, 0, 3)
+    expect(samples[43 * 512]).toBe(value(0, 299))
+    expect(samples.subarray(44 * 512).every((v) => v === 0)).toBe(true)
+    await expect(counts(1000)).rejects.toThrow(/strip 1 is shorter/)
+  })
+
+  test('a file cut short is refused, not padded with blank rows', async () => {
+    const level = stripped()
+    const { edit } = level
+    level.edit = (entries) => {
+      edit?.(entries)
+      for (const e of entries) if (e[0] === 273) e[3] = Number(e[3]) + 100_000
+    }
+    const file = writeTiff([level])
+    await expect(open(file)).rejects.toThrow(/file ends/)
+    // A local file gives a short read, where a remote one is padded.
+    await expect(
+      TiffSlideSource.fromGeoTIFF(await fromArrayBuffer(file)),
+    ).rejects.toThrow(/file ends/)
+  })
+
+  test.each([
+    [
+      '[2, 3, 600, 1100], "unit": "um", "axes": "TCYX"',
+      { sizes: { c: 3, z: 1, t: 2 }, strides: { c: 1, z: 0, t: 3 } },
+    ],
+    [
+      '[2, 3, 600, 1100]',
+      { sizes: { c: 1, z: 6, t: 1 }, strides: { c: 0, z: 1, t: 0 } },
+    ],
+  ])('tifffile shape %s', async (shape, stack) => {
+    const page = await (
+      await fromArrayBuffer(writeTiff([stripped()]))
+    ).getImage()
+    expect(describedStack(`{"shape": ${shape}}\0`, page)).toEqual(stack)
+  })
+
+  test('asks an unexposed file size once, so no read starts past the end', async () => {
+    const file = writeTiff([stripped()])
+    const server = rangeServer(file, { contentRange: 'none' })
+    let heads = 0
+    await TiffSlideSource.fromUrl('http://test/a.tif', {
+      fetch: async (url, init) => {
+        if (init?.method !== 'HEAD') return server.fetchImpl(url, init)
+        heads++
+        const length = String(file.byteLength)
+        return new Response(null, { headers: { 'Content-Length': length } })
+      },
+    })
+    expect(heads).toBe(1)
+    expect(server.requests.every(([start]) => start < file.byteLength)).toBe(
+      true,
+    )
+  })
+
+  test('a HEAD that states another size (a compressed body) is not believed', async () => {
+    const server = rangeServer(writeTiff([stripped()]), {
+      contentRange: 'none',
+    })
+    const source = await TiffSlideSource.fromUrl('http://test/a.tif', {
+      fetch: async (url, init) =>
+        init?.method === 'HEAD'
+          ? new Response(null, { headers: { 'Content-Length': '70000' } })
+          : server.fetchImpl(url, init),
+    })
+    expect((await at(source, 0, 8)).samples.at(-1)).toBe(value(1099, 599))
+  })
+
+  test('a described stack that the file does not hold opens as one plane', async () => {
+    const text = 'ImageJ=1.54p\nimages=2\nslices=2\n'
+    // Local, so only the directory's place tells.
+    const tiff = await fromArrayBuffer(writePlanes([[stripped()]], text))
+    expect((await TiffSlideSource.fromGeoTIFF(tiff)).planes).toBeUndefined()
+  })
+
+  test('16-bit RGB: a channel per sample', async () => {
+    const { source } = await open(writeTiff([stripped({ samples: 3 })]))
+    expect(source.manifest.channelInfo?.map((c) => c.name)).toEqual([
+      'Red',
+      'Green',
+      'Blue',
+    ])
+    const [lv, tile] = tileOf(source)
+    const read = await source.fetchTileSamples?.(lv, tile, [2])
+    expect(read?.samples[1]).toBe(value(1, 0, 0, 2))
+  })
 })

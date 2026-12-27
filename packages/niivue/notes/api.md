@@ -248,7 +248,8 @@ raw (before `scl_slope`/`scl_inter`), and calMin/calMax are not recomputed.
 is the background or the only overlay, for scalar and RGB/RGBA data, and a
 volume it modulates only has its modulation weights rewritten. It still
 allocates new textures with two or more overlays (they are re-oriented and
-blended into a new texture), in multi-instance mode (`instances`, the edited
+blended into a new texture), for an RGB/RGBA overlay whose grid differs from
+the background's, in multi-instance mode (`instances`, the edited
 volume's texture is rebuilt), for WebGPU background masking, and for the
 gradient texture when lighting is on.
 

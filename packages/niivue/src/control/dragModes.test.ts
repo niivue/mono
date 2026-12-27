@@ -1,7 +1,7 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test'
-import { mat4 } from 'gl-matrix'
+import { mat4, vec3 } from 'gl-matrix'
 import { ZOOM_2D_MAX } from '@/math/NVTransforms'
-import { DRAG_MODE } from '@/NVConstants'
+import { DRAG_MODE, MULTIPLANAR_TYPE, SLICE_TYPE } from '@/NVConstants'
 import NiiVue from '@/NVControl'
 import type NiiVueGPU from '@/NVControlBase'
 import type { VectorAnnotation } from '@/NVTypes'
@@ -309,12 +309,46 @@ test('zoom box: centres the crosshair, fits up to native voxels, never zooms out
   const capped = release(0.005)
   expect(capped.setCrosshairPos.mock.calls[0]?.[0]?.[0]).toBeCloseTo(0.4)
   expectPan(capped.pan, [-0.4, -0.4, 0, 4])
+  // Uncapped, the whole 20 px box stays in view: 5x in a 100 px tile.
+  expect(release(null).pan[3]).toBeCloseTo(5, 2)
   // Already past native resolution: recentre only.
   expectPan(release(0.04).pan, [-0.4, -0.4, 0, 1])
   // A cancelled drag (pointercancel) changes nothing.
   expectPan(release(0.005, true).pan, [0, 0, 0, 1])
   // No volume grid (mesh only): the 45x fit stops at ZOOM_2D_MAX.
   expect(release(null, false, 9).pan[3]).toBe(ZOOM_2D_MAX)
+})
+
+test('zoom box: a box as wide as its whole-pixel tile still zooms in', () => {
+  const extentsMin = vec3.fromValues(0, 0, 0)
+  const extentsMax = vec3.fromValues(180, 217, 181)
+  const [axial] = NVSliceLayout.screenSlicesLayout({
+    canvasWH: [400, 300],
+    extentsMin,
+    extentsMax,
+    sliceType: SLICE_TYPE.MULTIPLANAR,
+    multiplanarLayout: MULTIPLANAR_TYPE.COLUMN,
+  })
+  const { ctrl, raw } = fakeCtrl({ withView: true })
+  // tileAtZoom looks geometry up by tile, so the view must hold this object.
+  const tile = Object.assign(axial, {
+    mvpMatrix: mat4.create(),
+    planeNormal: [0, 0, 1],
+    planePoint: [0, 0, 0],
+  })
+  Object.assign(raw, { view: { screenSlices: [tile] } })
+  Object.assign(raw.model, {
+    extentsMin,
+    extentsMax,
+    interaction: { isYoked3DTo2DZoom: false },
+  })
+  const [l, t, w] = tile.leftTopWidthHeight as number[]
+  raw._activeDragMode = DRAG_MODE.roiSelection
+  raw.dragStartXY = [l, t + 40]
+  raw.dragEndXY = [l + w, t + 60]
+  handleDragRelease(ctrl, false)
+  // The 94 px tile can widen to the 400 px pane, and the box fills it.
+  expect(raw.model.scene.pan2Dxyzmm[3]).toBeCloseTo(400 / w, 5)
 })
 
 describe('handleDragRelease for angle', () => {

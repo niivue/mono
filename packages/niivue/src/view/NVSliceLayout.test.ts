@@ -26,6 +26,7 @@ import {
   slicePanUV,
   sliceRotation,
   snapToShownSlice,
+  tileAtZoom,
   tileVisibleWindowMM,
   type VisibleWindowMM,
   visibleWindowMM,
@@ -279,6 +280,33 @@ const win = (w: VisibleWindowMM, axis: number): AxisWindowMM => {
   return got
 }
 
+describe('whole-pixel multiplanar tiles', () => {
+  const grid: Partial<SliceLayoutConfig> = {
+    canvasWH: [101, 99],
+    sliceType: NVConstants.SLICE_TYPE.MULTIPLANAR,
+    multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.GRID,
+    multiplanarShowRender: NVConstants.SHOW_RENDER.ALWAYS,
+  }
+
+  test('aSubPixelSliceKeepsAPixelToGrowFrom', () => {
+    // The edge-on tiles pack to 0.78 px, which rounds away at this height.
+    const over = cfg({
+      ...grid,
+      canvasWH: [800, 600],
+      extentsMax: vec3.fromValues(1024, 1024, 2),
+    })
+    const [coronal, axial] = screenSlicesLayout(over)
+    const [, y, , h] = coronal.leftTopWidthHeight as number[]
+    expect(h).toBe(1)
+    expect(y + h).toBe((axial.leftTopWidthHeight as number[])[1])
+    const [zoomed] = screenSlicesLayout({ ...over, zoom2D: 8 })
+    expect((zoomed.leftTopWidthHeight as number[])[3]).toBeGreaterThan(1)
+    expect(tileAtZoom(coronal, 8).leftTopWidthHeight).toEqual(
+      zoomed.leftTopWidthHeight,
+    )
+  })
+})
+
 describe('zoom growth', () => {
   // A grown tile must show the same mapping as its unzoomed-layout self, only
   // more of it: every orientation, mirror, turn and flip, in every layout
@@ -354,6 +382,8 @@ describe('zoom growth', () => {
             const [x, y, w, h] = tile.leftTopWidthHeight as number[]
             const b = base[t].leftTopWidthHeight as number[]
             if (w * h > b[2] * b[3] + 1) grew++
+            if (over.sliceType === NVConstants.SLICE_TYPE.MULTIPLANAR)
+              expect([...b, x, y, w, h].every(Number.isInteger)).toBe(true)
             expect(x).toBeGreaterThanOrEqual(-1e-9)
             expect(y).toBeGreaterThanOrEqual(-1e-9)
             expect(x + w).toBeLessThanOrEqual(800 + 1e-9)
@@ -386,11 +416,16 @@ describe('zoom growth', () => {
 })
 
 describe('visibleWindowMM', () => {
-  test('unpannedMultiplanarIsExactlyTheDataExtents', () => {
-    const w = visibleWindowMM(screenSlicesLayout(mpr()))
+  test('unpannedMultiplanarIsTheDataExtentsToWithinAPixel', () => {
+    const tiles = screenSlicesLayout(mpr())
+    const w = visibleWindowMM(tiles)
+    const { mnMM, mxMM } = tiles[0].screen as { mnMM: vec3; mxMM: vec3 }
+    const mmPerPx =
+      (mxMM[0] - mnMM[0]) / (tiles[0].leftTopWidthHeight as number[])[2]
     for (const axis of [0, 1, 2]) {
-      expect(win(w, axis).minMM).toBeCloseTo(EXTENTS_MIN[axis], 9)
-      expect(win(w, axis).maxMM).toBeCloseTo(EXTENTS_MAX[axis], 9)
+      const { minMM, maxMM } = win(w, axis)
+      expect(Math.abs(minMM - EXTENTS_MIN[axis])).toBeLessThan(mmPerPx)
+      expect(Math.abs(maxMM - EXTENTS_MAX[axis])).toBeLessThan(mmPerPx)
     }
   })
 
@@ -571,8 +606,8 @@ describe('everyTileWindowMM', () => {
   }
 
   test('equalsTheUnionWhileEveryTileAgrees', () => {
-    // Today's layouts give tiles sharing an axis the same window, so the two
-    // reductions coincide; this is the tie the union's doc says not to rely on.
+    // Here tiles sharing an axis have the same window, so the two reductions
+    // coincide; this is the tie the union's doc says not to rely on.
     const pan = [7, -3, 11, 2]
     for (const over of [{}, { isMultiplanarEqualSize: true }]) {
       const tiles = screenSlicesLayout(mpr(over))
@@ -1256,7 +1291,7 @@ describe('layout under rotation2D', () => {
         const s = t.screen as { mnMM: vec3; mxMM: vec3 }
         expect((s.mxMM[0] - s.mnMM[0]) / h).toBeCloseTo(
           (s.mxMM[1] - s.mnMM[1]) / w,
-          9,
+          7,
         )
       }
       for (let i = 0; i < tiles.length; i++)

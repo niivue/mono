@@ -293,7 +293,7 @@ test('an abort while the wells are read stops the opening', async () => {
   )
   const abort = new AbortController()
   const opened = openOmeZarrPlate(files, { signal: abort.signal })
-  while (reads.length < 2) await Promise.resolve()
+  for (let i = 0; i < 1000 && reads.length < 2; i++) await Promise.resolve()
   abort.abort()
   await expect(opened).rejects.toThrow('abort')
   expect(reads.length).toBeLessThan(names.length)

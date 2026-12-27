@@ -78,7 +78,8 @@ export interface SlideView {
   overlayStyle: Partial<SlideOverlayStyle>
   /**
    * Show `slide` (null: none), releasing the previous one and clearing the
-   * controller's annotations and rulers; fits it unless `fit` is false.
+   * controller's annotations and rulers; fits it unless `fit` is false. One
+   * too big to load whole (no pyramid) opens zoomed in on its centre.
    */
   setSlide(slide: NVSlide | null, opts?: { fit?: boolean }): void
   /** Fit the slide on the next sized frame, and again on resizes until the view moves. */
@@ -168,6 +169,8 @@ export async function createSlideViewWith(
   let frame = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let pendingFit = false
+  // The slide's opening view, until fit() asks for all of it.
+  let isOpening = true
   // The view a fit produced, kept until the user moves it: a resize refits.
   let fitted: { key: string; w: number; h: number } | null = null
   const overlays = new Set<OverlayRenderer>()
@@ -211,7 +214,8 @@ export async function createSlideViewWith(
         (fitted.w !== s.widthCss || fitted.h !== s.heightCss) &&
         fitted.key === viewKey(slide)
       if (pendingFit || refit) {
-        slide.fitToScreen(s)
+        if (isOpening) slide.openOnScreen(s)
+        else slide.fitToScreen(s)
         slide.clampViewport(s)
         fitted = { key: viewKey(slide), w: s.widthCss, h: s.heightCss }
         pendingFit = false
@@ -318,10 +322,12 @@ export async function createSlideViewWith(
       slide?.addEventListener('change', requestRender)
       fitted = null
       pendingFit = fit && !!slide
+      isOpening = true
       requestRender()
     },
     fit() {
       pendingFit = true
+      isOpening = false
       requestRender()
     },
     screen,

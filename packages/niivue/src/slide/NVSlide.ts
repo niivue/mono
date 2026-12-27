@@ -783,6 +783,8 @@ export class NVSlide extends EventTarget {
   private readonly _viewOwner: NVSlideRequestOwner
   // The 2D view's coarse coverage, at prefetch rank (ENG-03).
   private readonly _coverOwner: NVSlideRequestOwner
+  // The coarsest level, ahead of the view, so a slow slide is not blank.
+  private readonly _previewOwner: NVSlideRequestOwner
   private readonly _thumbOwners = new Map<string, NVSlideRequestOwner>()
   // Visible channels as bits; a slide of over 32 channels lists them instead.
   private _shownMask = 0
@@ -922,6 +924,7 @@ export class NVSlide extends EventTarget {
     })
     this._viewOwner = this.createRequestOwner('view')
     this._coverOwner = this.createRequestOwner('prefetch')
+    this._previewOwner = this.createRequestOwner('readout')
     void this._loadColorLut()
   }
 
@@ -1560,10 +1563,34 @@ export class NVSlide extends EventTarget {
   }
 
   fitToScreen(screen: NVSlideScreen, padding = 0.94): void {
+    this._fit(screen, padding)
+    this._emitChange()
+  }
+
+  private _fit(screen: NVSlideScreen, padding: number): void {
     this.viewport = {
       centerX: this.manifest.width / 2,
       centerY: this.manifest.height / 2,
       scale: this.fitScaleFor(screen, padding),
+    }
+  }
+
+  /**
+   * The opening view: the whole slide, or, when even the coarsest level needs
+   * more tiles for that than can be held (a big scan without a pyramid), the
+   * centre, zoomed in until the view fills.
+   */
+  openOnScreen(screen: NVSlideScreen): void {
+    const coarsest = this.manifest.levels.at(-1) as NVSlideLevelManifest
+    const capacity = this._capacity(coarsest).tiles
+    let padding = 0.94
+    this._fit(screen, padding)
+    while (
+      this.tileSpan(coarsest, screen).count > capacity &&
+      this.viewport.scale < this.maxScale
+    ) {
+      padding *= 1.1
+      this._fit(screen, padding)
     }
     this._emitChange()
   }
@@ -1924,6 +1951,7 @@ export class NVSlide extends EventTarget {
     if (!this.visible || !level) {
       this._viewOwner.want([])
       this._coverOwner.want([])
+      this._previewOwner.want([])
       return visible
     }
     // By index: a plane switch replaces the level objects, not the level.
@@ -1940,11 +1968,21 @@ export class NVSlide extends EventTarget {
       )
     }
     const focus = { x: this.viewport.centerX, y: this.viewport.centerY }
-    this._viewOwner.want(visible.tiles, focus)
     // Coverage only pays while the target takes more than one round of load
     // slots; a smaller target lands first anyway, so it would only add reads.
     let missing = 0
     for (const t of visible.tiles) if (!this._cache.has(t.key)) missing++
+    // Before the view's own, where it adds at most an eighth more tiles; kept
+    // until the view is complete, not dropped as its tiles land.
+    const coarsest = this.manifest.levels.at(-1) as NVSlideLevelManifest
+    const limit = missing ? Math.floor(visible.tiles.length / 8) : 0
+    this._previewOwner.want(
+      this.tileSpan(coarsest, screen).count <= limit
+        ? this.tilesForLevel(coarsest, screen, limit)
+        : [],
+      focus,
+    )
+    this._viewOwner.want(visible.tiles, focus)
     this._coverOwner.want(
       missing > this._maxConcurrentLoads ? this._coverTiles(level, screen) : [],
       focus,

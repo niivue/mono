@@ -51,6 +51,7 @@ export function loadImgV1(
   nvImage.hdr = result.hdr
   nvImage.img = result.img
   nvImage.nFrame4D = 1
+  nvImage.nTotalFrame4D = 1
   // One frame now: a frame picked before would read past the RGBA image.
   nvImage.frame4D = 0
   nvImage.dims = result.hdr.dims.slice(0, 4)

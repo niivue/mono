@@ -262,3 +262,21 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     expect(shown).toEqual(want)
   })
 }
+
+// A negative viewport made WebGPU drop the whole frame.
+test('a legend wider than the canvas is still drawn (webgpu)', async ({
+  page,
+}) => {
+  const ready = await page.evaluate(mount('webgpu'))
+  test.skip(!ready.ok, `backend unavailable: ${ready.why}`)
+  const lit = await page.evaluate(`(async () => {
+    const nv = window.__nv
+    nv.isLegendVisible = true
+    nv.canvas.style.width = '60px'
+    nv.resize()
+    await window.__frame()
+    const { width, data } = nv.getCanvasImage()
+    return { width, lit: data.some((v, i) => i % 4 < 3 && v > 100) }
+  })()`)
+  expect(lit).toEqual({ width: 60, lit: true })
+})

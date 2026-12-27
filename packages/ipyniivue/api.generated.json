@@ -4098,7 +4098,7 @@
         }
       ],
       "returns": "Promise<boolean | Uint8Array>",
-      "doc": "Save voxel-based image to disk.",
+      "doc": "Save voxel-based image to disk. A 4D volume that is partly loaded saves only\nthe frames it holds: load its deferred frames first to save them all.",
       "returnsDoc": "`true` if successful when writing to disk, or a `Uint8Array` if exported as binary data"
     },
     {

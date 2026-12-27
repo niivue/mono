@@ -84,7 +84,7 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
-import { convertSpatialUnits, spatialCode } from '@/volume/utils'
+import { convertSpatialUnits, dimsForFrames, spatialCode } from '@/volume/utils'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -549,16 +549,7 @@ export function serialize(
             partial &&
             (v._sourceFile != null || v._urlImageData != null || isUrlLost)
           ) {
-            // Represent the loaded prefix as a flat 4D sequence of `nFrame4D` frames.
-            // For a rare partial 5D/6D File volume this intentionally flattens the
-            // higher axes — only the first nFrame4D frames were loaded (not a clean
-            // multiple of dims[5]/dims[6]), so a flat 4D count is the only faithful
-            // representation of what the document actually contains.
-            const n = v.nFrame4D ?? 1
-            hdrData.dims[0] = n > 1 ? 4 : 3
-            hdrData.dims[4] = n
-            hdrData.dims[5] = 1
-            hdrData.dims[6] = 1
+            hdrData.dims = dimsForFrames(hdrData.dims, v.nFrame4D ?? 1)
           }
           vol.data = {
             hdr: hdrData,

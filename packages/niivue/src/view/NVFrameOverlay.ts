@@ -115,6 +115,11 @@ export function layoutFrame(
     // All three multiplanar layouts put the render last. Remove it from
     // drawing and picking together, leaving its inset-adjusted rect to the plot.
     if (useRenderTile) graphTile = screenSlices.pop()?.leftTopWidthHeight
+    // A legend or margins wider than the canvas leave none, and WebGPU drops a
+    // whole frame that sets a negative viewport.
+    screenSlices = screenSlices.filter(({ leftTopWidthHeight: ltwh }) =>
+      ltwh ? ltwh[2] > 0 && ltwh[3] > 0 : true,
+    )
   }
   return {
     ix,

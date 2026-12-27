@@ -158,7 +158,7 @@ describe('plain NIfTI-MRS load (#992)', () => {
     expect(nv.isGraphVisible).toBe(true)
     expect(nv.model.collectGraphData()?.series?.[0].y.length).toBe(1024)
     // An explicit spectrum (as MrsScene adds) replaces the automatic one.
-    nv.addMrsiSignal(nv.volumes[0].id as string, { name: 'mine' })
+    nv.addMrsiSignal(nv.volumes[0].id, { name: 'mine' })
     expect(nv.signals.map((s) => s.name)).toEqual(['mine'])
     // The swap keeps the graph the automatic one showed.
     expect(nv.model.collectGraphData()?.series?.[0]?.y.length).toBe(1024)
@@ -206,7 +206,7 @@ describe('plain NIfTI-MRS load (#992)', () => {
     expect([cb.volumes.length, cb.signals.length]).toEqual([0, 0])
     cb.addEventListener('change', (e) => {
       if (e.detail.property === 'isGraphVisible' && e.detail.value)
-        cb.addMrsiSignal(cb.volumes[0].id as string, { name: 'mine' })
+        cb.addMrsiSignal(cb.volumes[0].id, { name: 'mine' })
     })
     await cb.addVolume({ url })
     expect(cb.signals.map((s) => s.name)).toEqual(['mine'])
@@ -214,7 +214,7 @@ describe('plain NIfTI-MRS load (#992)', () => {
     const sl = new NiiVue({ backend: 'webgl2' })
     sl.addEventListener(
       'signalLoaded',
-      () => sl.addMrsiSignal(sl.volumes[0].id as string, { name: 'mine' }),
+      () => sl.addMrsiSignal(sl.volumes[0].id, { name: 'mine' }),
       { once: true },
     )
     await sl.loadVolumes([{ url }])

@@ -68,6 +68,19 @@ function summary(out: {
 
 type ReadResult = { hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }
 
+/** A (2, 3, 4) array. */
+function npyFile(
+  descr: string,
+  data: ArrayBufferView,
+  fortran = 'False',
+): ArrayBuffer {
+  const text = `{'descr': '${descr}', 'fortran_order': ${fortran}, 'shape': (2, 3, 4), }`
+  const head = enc.encode(`${text.padEnd(118, ' ')}\n`)
+  const pre = new Uint8Array([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0, 0, 0])
+  new DataView(pre.buffer).setUint16(8, head.length, true)
+  return concat(pre, head, bytesOf(data))
+}
+
 function ecatFile(
   calibration = 0,
   type = 6,
@@ -135,14 +148,7 @@ const fixtures: Record<string, () => Promise<ReadResult>> = {
     return vmr.read(buf, 'a.vmr')
   },
   ecat: async () => ecat.read(ecatFile()),
-  npy: async () => {
-    const text =
-      "{'descr': '<i2', 'fortran_order': False, 'shape': (2, 3, 4), }"
-    const head = enc.encode(text.padEnd(118, ' ') + '\n')
-    const pre = new Uint8Array([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0, 0, 0])
-    new DataView(pre.buffer).setUint16(8, head.length, true)
-    return await npy.read(concat(pre, head, bytesOf(new Int16Array(ramp(24)))))
-  },
+  npy: async () => npy.read(npyFile('<i2', new Int16Array(ramp(24)))),
   mif: async () => {
     const text = [
       'mrtrix image',
@@ -570,4 +576,16 @@ describe('volume reader headers', () => {
         .affine,
     )
   })
+})
+
+test('a Fortran-ordered npy opens as its C-ordered twin', async () => {
+  // -1 reads as a NaN in a float view, which may not keep its bits.
+  const cOrder = ramp(24).map((v) => BigInt(v - 1))
+  const fOrder = ramp(24).map(
+    (i) => cOrder[12 * (i % 2) + 4 * ((i >> 1) % 3) + Math.floor(i / 6)],
+  )
+  const c = await npy.read(npyFile('<i8', new BigInt64Array(cOrder)))
+  const f = await npy.read(npyFile('<i8', new BigInt64Array(fOrder), 'True'))
+  expect(f.hdr.dims).toEqual(c.hdr.dims)
+  expect([...new BigInt64Array(f.img as ArrayBuffer)]).toEqual(cOrder)
 })

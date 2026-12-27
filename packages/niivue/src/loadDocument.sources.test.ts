@@ -103,7 +103,7 @@ test('restore reopens the source through the host and shows the saved frame', as
   ])
   const vol = nv.volumes[0]
   expect(vol.name).toBe('stream')
-  expect(nv.getFrame4D(vol.id ?? '')).toBe(2)
+  expect(nv.getFrame4D(vol.id)).toBe(2)
   expect([vol.calMin, vol.calMax]).toEqual([5, 50])
   // Saving again keeps the descriptor.
   const again = JSON.parse(

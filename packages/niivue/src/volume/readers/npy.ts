@@ -18,6 +18,8 @@ const TYPE_SIZE: Record<string, number> = {
   u2: 2,
   i4: 4,
   u4: 4,
+  i8: 8,
+  u8: 8,
   f4: 4,
   f8: 8,
 }
@@ -30,6 +32,8 @@ const DATATYPE_CODE: Record<string, number> = {
   u2: NiiDataType.DT_UINT16,
   i4: NiiDataType.DT_INT32,
   u4: NiiDataType.DT_UINT32,
+  i8: NiiDataType.DT_INT64,
+  u8: NiiDataType.DT_UINT64,
   f4: NiiDataType.DT_FLOAT32,
   f8: NiiDataType.DT_FLOAT64,
 }
@@ -54,6 +58,24 @@ function parseDtype(dtype: string): {
     throw new Error(`Unsupported NPY dtype: ${dtype}`)
   }
   return { endian, suffix, bytesPerElement, datatypeCode }
+}
+
+/** Copy Fortran-ordered (first axis fastest) voxels into C order. */
+function fortranToC(
+  src: Uint32Array,
+  dst: Uint32Array,
+  shape: readonly number[],
+): void {
+  // Pad to 4 axes; the last is the fastest in C order.
+  const [d0, d1, d2, d3] = [...Array(4 - shape.length).fill(1), ...shape]
+  const step = d0 * d1 * d2
+  let i = 0
+  for (let a = 0; a < d0; a++)
+    for (let b = 0; b < d1; b++)
+      for (let c = 0; c < d2; c++) {
+        let j = a + d0 * (b + d1 * c)
+        for (let d = 0; d < d3; d++, j += step) dst[i++] = src[j]
+      }
 }
 
 function readNPYBuffer(buffer: ArrayBuffer): {
@@ -134,9 +156,23 @@ function readNPYBuffer(buffer: ArrayBuffer): {
     )
   }
 
-  const dataBuffer = buffer.slice(dataStart, dataStart + expectedBytes)
+  let dataBuffer = buffer.slice(dataStart, dataStart + expectedBytes)
   if (sourceLittleEndian !== hostLittleEndian && bytesPerElement > 1) {
     swapBytesInPlace(new Uint8Array(dataBuffer), bytesPerElement)
+  }
+
+  if (/'fortran_order': True/.test(headerText)) {
+    // Only the width matters; Float64Array could change the bits of a NaN.
+    const Words = {
+      1: Uint8Array,
+      2: Uint16Array,
+      4: Uint32Array,
+      8: BigUint64Array,
+    }[bytesPerElement] as Uint32ArrayConstructor
+    const src = new Words(dataBuffer)
+    const dst = new Words(src.length)
+    fortranToC(src, dst, shape)
+    dataBuffer = dst.buffer
   }
 
   const width = shape[shape.length - 1]

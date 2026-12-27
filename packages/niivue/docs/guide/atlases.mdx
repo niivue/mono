@@ -80,7 +80,8 @@ The legend lists only the labels a volume holds, so a large table such as
 
 Label volumes are sampled with nearest-neighbor interpolation on 2D slices,
 so region borders stay sharp. A volume's `isNearestInterpolation` option
-overrides that choice.
+overrides that choice. Reslicing onto the background grid never blends the IDs
+of a volume drawn with a label colormap.
 
 `totalsegmentator` (TotalSegmentator v2 `total` IDs) also lists each entry's SNOMED code in `codes`
 (`SCT:<type>[/SCT:<modifier>]`, the modifier being laterality) and carries

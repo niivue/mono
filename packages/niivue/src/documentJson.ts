@@ -49,7 +49,7 @@ function nonFiniteName(value: number): NonFiniteName {
 
 // btoa/atob exist in both the browser and Bun, so this is environment-portable
 // (no Buffer). Chunked so a large volume doesn't overflow the argument list.
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const CHUNK = 0x8000
   for (let i = 0; i < bytes.length; i += CHUNK) {

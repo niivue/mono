@@ -23,6 +23,7 @@ import {
   dispatchCompute3D,
   ensureOrientPipeline,
   getTextureFormat,
+  ORIENT_UNIFORM_SIZE,
   writeOrientUniforms,
 } from './orient'
 import * as wgpu from './wgpu'
@@ -71,7 +72,7 @@ async function buildOrientMachinery(
   return wgpu.buildOwned(async (own) => {
     const uniformBuffer = own(
       device.createBuffer({
-        size: 12 * 16,
+        size: ORIENT_UNIFORM_SIZE,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       }),
     )

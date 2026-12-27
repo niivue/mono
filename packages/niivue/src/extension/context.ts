@@ -230,7 +230,7 @@ export class NVExtensionContext {
   private mrsAccessFor(vol: NVImage | undefined): MrsVolumeAccess | null {
     if (!vol?.complexFID || !vol.mrsMeta) return null
     return {
-      id: vol.id ?? vol.name,
+      id: vol.id,
       complexData: vol.complexFID,
       meta: vol.mrsMeta,
       dims: {

@@ -702,7 +702,7 @@ export const SETTINGS: readonly Setting[] = [
   ),
   bool(
     'volumeIsNearestInterpolation',
-    'Whether slices sample nearest-neighbour rather than linear.',
+    'Whether slices sample, and overlays are resliced, nearest-neighbour rather than linear.',
   ),
   bool('volumeIsV1SliceShader', 'Whether the V1 slice shader is used.'),
 ]

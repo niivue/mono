@@ -7,6 +7,7 @@ import * as NVTransforms from '@/math/NVTransforms'
 import * as NVMesh from '@/mesh/NVMesh'
 import * as NVConstants from '@/NVConstants'
 import { COLORMAP_TYPE } from '@/NVConstants'
+import { fetchAsFile, getName } from '@/NVLoader'
 import type {
   AnnotationCalibration,
   AnnotationConfig,
@@ -38,6 +39,7 @@ import { isMeshDrawn } from '@/view/NVMeshVisibility'
 import { resolveNegativeRange } from '@/view/NVUILayout'
 import { isVolumeDrawn } from '@/view/NVVolumeVisibility'
 import { loadVolumePrepared } from '@/volume/loadBridge'
+import { volumeFormat } from '@/volume/NVVolume'
 import {
   pairedImageUrlCandidates,
   resolvePairedImage,
@@ -105,7 +107,8 @@ export default class NVModel {
   volumes: NVImage[]
   /** Volumes a document has yet to install; added ones avoid their ids. A
    * stream is known by its `chunkSource`, and takes its own. */
-  reservedVolumes: (Pick<NVImage, 'id' | 'chunkSource'> & {
+  reservedVolumes: (Pick<NVImage, 'chunkSource'> & {
+    id?: string
     /** The spatial unit its document was saved in. */
     spatialUnit?: number
   })[] = []
@@ -1437,7 +1440,7 @@ export default class NVModel {
       )
     }
     const opts = volume as ImageFromUrlOptions
-    const { url, urlImageData, limitFrames4D, ...overrides } =
+    const { url, urlImageData, limitFrames4D, fetchImpl, ...overrides } =
       NVCmaps.withColormapWindow(opts)
     if (!url) {
       throw new Error('prepareVolume requires a url or an NVImage object')
@@ -1460,25 +1463,45 @@ export default class NVModel {
     const href = typeof url === 'string' ? fetchedHref(url) : undefined
     const dataHref =
       typeof urlImageData === 'string' ? fetchedHref(urlImageData) : undefined
+    const src = href ?? url
     const pairedImage = await resolvePairedImage(
-      href ?? url,
+      src,
       dataHref ?? urlImageData,
+      fetchImpl,
     )
+    // The URL's query may be what names the file, and a download loses it.
+    const { source: named } = volumeFormat(src, name)
+    const readerName = named === src ? name : getName(named)
+    const fetched = (from: string | File, as = getName(from)) =>
+      fetchImpl && typeof from === 'string'
+        ? fetchAsFile(from, as, fetchImpl)
+        : from
+    const [source, pairedSource] = await Promise.all([
+      fetched(src, getName(named)),
+      pairedImage && fetched(pairedImage),
+    ])
     const base = await loadVolumePrepared(
-      href ?? url,
-      pairedImage,
+      source,
+      pairedSource,
       frameLimit,
-      name,
+      readerName,
     )
+    // A File may be held in memory: keep it only while a deferred 4D reload may
+    // re-read it.
+    const isPartial = (base.nFrame4D ?? 1) < (base.nTotalFrame4D ?? 1)
     const prepared: NVImage = {
       ...base,
+      id: name,
+      name,
       url: urlString,
       ...NVModel.volumeDefaults,
       ...overrides,
-      // A dropped File has no URL to re-fetch; keep it so a deferred 4D reload can
-      // re-open it. Runtime-only (the NVDocument serializer allowlists fields).
-      ...(url instanceof File ? { _sourceFile: url } : { _fetchedUrl: href }),
-      _sourceName: name,
+      // A dropped File has no URL to re-fetch, and a download needs its
+      // `fetchImpl`. Runtime-only (the NVDocument serializer allowlists fields).
+      ...(source instanceof File
+        ? { _sourceFile: isPartial ? source : undefined }
+        : { _fetchedUrl: href }),
+      _sourceName: readerName,
       // Detached-header formats (AFNI .HEAD+.BRIK, NRRD .nhdr+.raw, MRtrix
       // detached .mif, MetaImage detached .mha) need the paired image bytes
       // on every (re-)load; without it the readers throw "pairedImgData not
@@ -1486,7 +1509,10 @@ export default class NVModel {
       // this stash a deferred 4D reload would re-issue loadVolume with only
       // the header URL/File. Runtime-only, same allowlist contract as
       // _sourceFile above.
-      ...(pairedImage != null ? { _urlImageData: pairedImage } : {}),
+      ...(pairedSource != null &&
+      (isPartial || typeof pairedSource === 'string')
+        ? { _urlImageData: pairedSource }
+        : {}),
       // A document saves only the header URL, whose reload takes the first sibling.
       _isPairUnlinkable:
         urlImageData != null &&

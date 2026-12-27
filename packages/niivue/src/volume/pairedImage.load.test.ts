@@ -83,3 +83,43 @@ test('a linked document keeps a .HEAD linked only when its data is beside it', a
     nv.serializeDocument({ linkData: true, maxBytes: 1024 }),
   ).toThrow(RangeError)
 })
+
+test('fetchImpl makes every request of a load, and a deferred reload makes none', async () => {
+  const requested: string[] = []
+  const fetchImpl = (async (url: string) => {
+    requested.push(url)
+    // Only fetchImpl can reach this host.
+    const path = url.replace('https://host.invalid', '/volumes')
+    return fetch(server.url(path.replace(/download.*/, 'wm.mgz')))
+  }) as typeof fetch
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([
+    {
+      url: 'https://host.invalid/afni/DT_V1+orig.HEAD?token=a.b',
+      limitFrames4D: 1,
+      fetchImpl,
+    },
+    // Only the name says this is FreeSurfer's format.
+    { url: 'https://host.invalid/download?id=7', name: 'wm.mgz', fetchImpl },
+  ])
+  const [afni, wm] = nv.volumes
+  expect(wm.hdr.dims.slice(1, 4)).toEqual([256, 256, 256])
+  expect(wm.url).toBe('https://host.invalid/download?id=7')
+  expect('fetchImpl' in wm).toBe(false)
+  // A download is kept only for frames still to load.
+  expect([afni, wm].map((v) => !!v._sourceFile)).toEqual([true, false])
+  // The query names the reader, not the volume.
+  await nv.addImage('https://host.invalid/download?id=7&filename=wm.mgz', {
+    fetchImpl,
+  })
+  expect(nv.volumes[2].hdr.dims.slice(1, 4)).toEqual([256, 256, 256])
+  expect(nv.volumes[2].id).toBe(nv.volumes[2].name as string)
+  // No header sniff through the global fetch.
+  await nv.addImage('https://host.invalid/hippo.nii.gz', { fetchImpl })
+  expect(nv.volumes.length).toBe(4)
+  const before = requested.length
+  await nv.loadDeferred4DVolumes(afni.id)
+  expect(afni.nFrame4D).toBe(3)
+  expect(afni._sourceFile ?? afni._urlImageData).toBeUndefined()
+  expect(requested.length).toBe(before)
+})

@@ -533,9 +533,9 @@ export function serialize(
           }
           const imgData = typedArrayToBytes(v.img)
           const hdrData = extractHeaderData(v.hdr)
-          // A partial 4D volume loaded from a local File cannot be deferred-reloaded
-          // after restore: `_sourceFile` is runtime-only (not serialized) and `url` is
-          // just the bare filename. Collapse the saved header's frame count to the
+          // A partial 4D volume loaded from a File (local, or downloaded by
+          // `fetchImpl`) cannot be deferred-reloaded after restore: `_sourceFile`
+          // is runtime-only (not serialized). Collapse the saved header's frame count to the
           // frames actually embedded, so the restored volume presents as complete and
           // the graph offers no dead deferred action. URL-sourced self-contained-NII
           // partials have no `_sourceFile`, keep their full dims, and still reload
@@ -1044,11 +1044,13 @@ export function applyDocumentToModel(
 
 /**
  * Load a volume from a document entry without adding it to a model; throws
- * when the entry holds neither data nor a url or cannot be read.
+ * when the entry holds neither data nor a url or cannot be read. `file` is the
+ * content its url was resolved to.
  */
 export async function prepareVolume(
   v: NVDocumentVolume,
   signal?: AbortSignal,
+  file?: File,
 ): Promise<NVImage> {
   try {
     if (v.data) {
@@ -1083,7 +1085,21 @@ export async function prepareVolume(
       // (urlVolumeOptions drops undefined) so an omitted calMin/calMax doesn't
       // clobber the window nii2volume computes at load, mirroring the guarded
       // embedded branch above.
-      return await NVModel.prepareVolume(urlVolumeOptions(v))
+      const options = urlVolumeOptions(v)
+      if (!file) return await NVModel.prepareVolume(options)
+      // The file's own name picks its reader, not the display name.
+      const vol = await NVModel.prepareVolume({
+        ...options,
+        url: file,
+        name: file.name,
+      })
+      const name = v.name ?? v.url
+      return Object.assign(vol, {
+        url: v.url,
+        id: name,
+        name,
+        _sourceName: name,
+      })
     }
     throw new Error('entry has neither data nor a url')
   } catch (err) {
@@ -1161,6 +1177,7 @@ function embeddedMeshLayers(
 export async function prepareMesh(
   m: NVDocumentMesh,
   signal?: AbortSignal,
+  file?: File,
 ): Promise<NVMeshModel> {
   try {
     if (m.data) {
@@ -1258,12 +1275,13 @@ export async function prepareMesh(
           'visible',
           ...MESH_MATERIAL_KEYS,
         ]),
-        url: m.url,
+        url: file ?? m.url,
         isLegendVisible: m.isLegendVisible ?? true,
         layers: isSavedLayers ? undefined : selectUrlMeshLayers(m.layers),
         tractOptions: m.tractOptions,
         connectomeOptions: m.connectomeOptions,
       })
+      mesh.url = m.url
       // The tract and connectome loaders ignore these load options.
       if (m.visible !== undefined) mesh.visible = m.visible
       mesh.isLegendVisible = m.isLegendVisible ?? true

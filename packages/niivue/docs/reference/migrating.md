@@ -114,6 +114,7 @@ Complete mapping from old property names/locations to new API.
 | `modulateAlpha` | `modulateAlpha` | unchanged |
 | `frame4D` | `frame4D` | unchanged |
 | `limitFrames4D` | `limitFrames4D` | unchanged |
+| `headers` | `fetchImpl` | `fetchImpl: (url, init) => fetch(url, { ...init, headers })` |
 
 ## Per-Mesh Properties (NVMesh)
 

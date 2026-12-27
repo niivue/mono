@@ -51,6 +51,7 @@ import {
   settingsChangeEvents,
   snapshotSettings,
 } from '@/documentEvents'
+import { bytesToBase64 } from '@/documentJson'
 import { isTransientStreamedVolume } from '@/documentLinkData'
 import { type DocumentUrlResolver, resolveLinkedEntry } from '@/documentLinks'
 import { defaultMatcap, matcapFromName } from '@/documentMatcap'
@@ -782,6 +783,8 @@ export default class NiiVue extends EventTarget {
   /** Holds the page workers while attached (see _holdPageWorkers). */
   private _holdsPageWorkers = false
   private _attachesPending = 0
+  /** The update lock held while attaches are pending. */
+  private _attachToken: object | null = null
   private _attachSucceeded = false
   private _contextLossRecoveries = 0
   /** Live streamed-volume handles, so a setting that changes the required brick
@@ -2653,15 +2656,17 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Force nearest-neighbour 2D sampling for every volume. When false (the
-   * default), each volume's `isNearestInterpolation` decides, which defaults to
-   * nearest for label data and linear otherwise. The 3D render is always linear.
+   * Force nearest-neighbour 2D sampling for every volume, and nearest-neighbour
+   * reslicing of overlays onto the background grid. When false (the default),
+   * each volume's `isNearestInterpolation` decides, which defaults to nearest
+   * for label data and linear otherwise. The 3D render always samples linearly.
    */
   get volumeIsNearestInterpolation(): boolean {
     return this.model.volume.isNearestInterpolation
   }
   set volumeIsNearestInterpolation(v: boolean) {
-    this._set('volume', 'isNearestInterpolation', v)
+    // Resliced overlays bake the choice into their texture.
+    this._set('volume', 'isNearestInterpolation', v, 'gl')
   }
 
   /**
@@ -3730,6 +3735,11 @@ export default class NiiVue extends EventTarget {
     return this
   }
 
+  /**
+   * Bind to a canvas. Resolves once the GPU is ready and the current scene is
+   * drawn. A load may start before it resolves: its images are drawn once both
+   * have finished.
+   */
   async attachToCanvas(
     canvas: HTMLCanvasElement,
     isAntiAlias: boolean | null = null,
@@ -3758,14 +3768,24 @@ export default class NiiVue extends EventTarget {
     this._holdPageWorkers()
     this._attachesPending++
     try {
-      await attach()
+      const attaching = attach()
+      // attach() has dropped any old view by now, unless it rejected its
+      // arguments. The new view reads the model while it starts, so changes
+      // made meanwhile queue behind the lock and are uploaded once it is
+      // attached. Overlapping attaches share the lock.
+      if (!this.view) this._attachToken ??= this._beginUpdate()
+      await attaching
       this._attachSucceeded = true
     } catch (err) {
       if (this._attachesPending === 1 && !this._attachSucceeded)
         this._releasePageWorkers()
       throw err
     } finally {
-      this._attachesPending--
+      const token = this._attachToken
+      if (--this._attachesPending === 0 && token) {
+        this._attachToken = null
+        if (this._endUpdate(token)) void this._runPendingUpdate()
+      }
     }
   }
 
@@ -4714,7 +4734,6 @@ export default class NiiVue extends EventTarget {
     isAuto: boolean,
   ): NVSignalType {
     const m = vol.mrsMeta as NonNullable<NVImage['mrsMeta']>
-    const volumeId = vol.id as string
     const name = opts.name ?? `${vol.name} spectrum`
     const sig: NVSignalType = {
       id: name,
@@ -4736,7 +4755,7 @@ export default class NiiVue extends EventTarget {
         halveFirstPoint: true,
         ...(opts.display ?? {}),
       },
-      attachedToId: volumeId,
+      attachedToId: vol.id,
       followsCrosshair: true,
       // Copy so later caller mutation cannot change render state.
       annotations: opts.annotations?.map(NVSignal.cloneAnnotation) ?? [],
@@ -4769,8 +4788,7 @@ export default class NiiVue extends EventTarget {
     if (this._autoMrsi || this.model.signals.length) return
     // A volumeLoaded listener may already have removed it.
     const vol = added.find(
-      (v) =>
-        v.complexFID && v.mrsMeta && v.id && this.model.volumes.includes(v),
+      (v) => v.complexFID && v.mrsMeta && this.model.volumes.includes(v),
     )
     if (!vol) return
     this._attachMrsi(vol, {}, true)
@@ -5205,9 +5223,10 @@ export default class NiiVue extends EventTarget {
       await (replace ? this.loadMeshes([opts]) : this.addMesh(opts))
       return
     }
-    // `limitFrames4D` is a volume-only option, so setting it is explicit volume
-    // intent — skip the sniff's extra header read.
-    const wantsPartial = Number.isFinite(rest.limitFrames4D as number)
+    // `limitFrames4D` and `fetchImpl` are volume-only options, so setting one is
+    // explicit volume intent — skip the sniff's extra header read.
+    const wantsVolume =
+      Number.isFinite(rest.limitFrames4D as number) || !!rest.fetchImpl
     // Taken before any await: replacing loads rank by call order, not by
     // which header read returns first.
     const ticket = ++this._volumeTickets
@@ -5215,7 +5234,7 @@ export default class NiiVue extends EventTarget {
     if (
       (ext === 'NII' || ext === 'NII.GZ') &&
       asSignal !== false &&
-      !wantsPartial
+      !wantsVolume
     ) {
       // Sniff the header: only NON-SPATIAL NIfTI (dim1-3==1, dim4>1) is a
       // signal. Spatial spectroscopy (MRSI/CSI) stays on the volume path even
@@ -6721,6 +6740,11 @@ export default class NiiVue extends EventTarget {
         throw e
       }
     } finally {
+      // Complete: free the Files kept for this.
+      if ((vol.nFrame4D ?? 1) >= (vol.nTotalFrame4D ?? 1)) {
+        vol._sourceFile = undefined
+        if (vol._urlImageData instanceof File) vol._urlImageData = undefined
+      }
       this._deferredReloads.delete(id)
     }
   }
@@ -9916,8 +9940,11 @@ export default class NiiVue extends EventTarget {
    * `options.resolveUrl` sees every URL the document would load before it is
    * fetched: each linked volume and mesh (saved by URL with no embedded data,
    * see `SerializeOptions.linkData`) and the thumbnail. It returns the URL to
-   * fetch instead, or `null` to skip that item. A caller can resolve links
-   * against where the document lives rather than the page, or refuse some.
+   * fetch instead, a `File`, or `null` to skip that item, or a promise of one.
+   * A caller can resolve links against where the document lives rather than the
+   * page, fetch them itself, or refuse some. An item whose resolver throws or
+   * rejects has failed to load. One loaded from a `File` keeps the document's
+   * URL; a thumbnail is kept as a data URL.
    * Skipping the document's first volume also skips its drawing, which belongs
    * to that volume's grid.
    *
@@ -10027,10 +10054,19 @@ export default class NiiVue extends EventTarget {
     const meshEntries = new Map<NVMeshType, DocumentEntryMeta>()
     try {
       for (const [index, v] of (doc.volumes ?? []).entries()) {
-        const entry = resolveLinkedEntry(v, 'volume', resolveUrl)
+        const meta = { index, name: v.name, url: v.url }
+        const linked = await resolveLinkedEntry(v, 'volume', resolveUrl).catch(
+          (err) => {
+            errors.push(documentLoadError('volume', err, meta))
+            return undefined
+          },
+        )
+        if (load.signal.aborted) return
+        const entry = linked?.entry
         const saved = entry?.source
         if (!entry) {
-          if (index === 0) backgroundSkipped = true
+          // Skipped (null), not failed.
+          if (index === 0 && linked === null) backgroundSkipped = true
           volumes.push(null)
         }
         // A streamed entry has neither voxels nor a url (a linked lazy one has a url).
@@ -10051,17 +10087,17 @@ export default class NiiVue extends EventTarget {
           volumes.push(stream ? { index, entry, stream } : null)
         } else if (malformedSources.has(index) && !entry.data && !entry.url) {
           errors.push(
-            documentLoadError('volume', new Error('malformed source'), {
-              index,
-              name: v.name,
-              url: v.url,
-            }),
+            documentLoadError('volume', new Error('malformed source'), meta),
           )
           volumes.push(null)
         } else {
           renameColormaps(entry, names.alias)
           try {
-            const image = await NVDocument.prepareVolume(entry, load.signal)
+            const image = await NVDocument.prepareVolume(
+              entry,
+              load.signal,
+              linked?.file,
+            )
             renameColormaps(image, names.unalias)
             if (saved) await attachFrameSource(image, saved, restore)
             volumes.push({ index, entry, image })
@@ -10069,9 +10105,7 @@ export default class NiiVue extends EventTarget {
             if (load.signal.aborted) return
             errors.push(
               documentLoadError('volume', err, {
-                index,
-                name: v.name,
-                url: v.url,
+                ...meta,
                 resolvedUrl: entry.url,
               }),
             )
@@ -10084,11 +10118,17 @@ export default class NiiVue extends EventTarget {
       meshes = (
         await Promise.all(
           (doc.meshes ?? []).map(async (m, index) => {
-            const entry = resolveLinkedEntry(m, 'mesh', resolveUrl)
-            if (!entry) return null
-            renameColormaps(entry, names.alias)
+            let entry = m
             try {
-              const mesh = await NVDocument.prepareMesh(entry, load.signal)
+              const linked = await resolveLinkedEntry(m, 'mesh', resolveUrl)
+              if (!linked || load.signal.aborted) return null
+              entry = linked.entry
+              renameColormaps(entry, names.alias)
+              const mesh = await NVDocument.prepareMesh(
+                entry,
+                load.signal,
+                linked.file,
+              )
               renameColormaps(mesh, names.unalias)
               meshEntries.set(mesh, { index, name: m.name, url: m.url })
               return mesh
@@ -10366,10 +10406,15 @@ export default class NiiVue extends EventTarget {
     // offline, blocked) must not cost the document its data.
     let thumbnailUrl: string | null = savedThumbnail
     try {
-      thumbnailUrl =
-        savedThumbnail && resolveUrl
-          ? resolveUrl(savedThumbnail, 'thumbnail')
-          : savedThumbnail
+      if (savedThumbnail && resolveUrl) {
+        const link = await resolveUrl(savedThumbnail, 'thumbnail')
+        // Not an object URL: a rebuilt view reads it again.
+        thumbnailUrl =
+          link instanceof File
+            ? `data:${link.type};base64,${bytesToBase64(new Uint8Array(await link.arrayBuffer()))}`
+            : link
+        if (load.signal.aborted) return
+      }
       if (thumbnailUrl) {
         this.model.ui.thumbnailUrl = thumbnailUrl
         this.opts.thumbnail = thumbnailUrl

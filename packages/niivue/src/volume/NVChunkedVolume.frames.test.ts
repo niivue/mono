@@ -636,11 +636,11 @@ test('the newest frame request wins through a floor install wait', async () => {
   )._setBaseCoarseFloor.bind(nv)
   gated = true
   const installA = floor(vol)
-  const toFrame1 = nv.setFrame4D(vol.id ?? '', 1)
+  const toFrame1 = nv.setFrame4D(vol.id, 1)
   await until(() => installs.length === 1)
   await flush()
   const installB = floor(vol)
-  const toFrame2 = nv.setFrame4D(vol.id ?? '', 2)
+  const toFrame2 = nv.setFrame4D(vol.id, 2)
   await until(() => installs.length === 2)
   await flush()
   gated = false

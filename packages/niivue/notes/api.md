@@ -321,10 +321,11 @@ Note: `setDragMode(v)` still exists as a method (for string-to-number mapping).
 ### Volume Options
 Used by `loadVolumes()`, `addVolume()`, and `setVolume()`:
 - Display: `calMin`, `calMax`, `calMinNeg`, `calMaxNeg`, `colormap`, `colormapNegative`, `colormapType`
-- Behavior: `isTransparentBelowCalMin`, `opacity`, `visible` (hide without changing `opacity`), `modulateAlpha`, `isNearestInterpolation` (2D sampling; unset = nearest for label data, linear otherwise), `isOrientationUnknown` (as the background: no orientation letters, compass or cube)
+- Behavior: `isTransparentBelowCalMin`, `opacity`, `visible` (hide without changing `opacity`), `modulateAlpha`, `isNearestInterpolation` (2D sampling and overlay reslicing; unset = nearest for label data, linear otherwise), `isOrientationUnknown` (as the background: no orientation letters, compass or cube)
 - UI: `isColorbarVisible`, `isLegendVisible` (default true; `nv.isLegendVisible` gates the combined legend; a large table wraps into columns at a fixed font, then scrolls: wheel over the legend, or click the scrollbar track to page)
 - Labels: `atlasOutline`, `hiddenLabels` (label values hidden: transparent on volumes, triangles removed on mesh layers unless `isHiddenLabelCulled` is false; `nv.isLegendToggleEnabled` lets a legend colour-box click toggle them and a double-click solo one; PAQD volumes honour them too; hidden labels show as an outlined legend box)
 - 4D: `frame4D`, `limitFrames4D`
+- Load only: `fetchImpl` (a `fetch` replacement run on the page)
 
 ### Mesh Options
 Used by `loadMeshes()`, `addMesh()`, and `setMesh()`:

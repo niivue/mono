@@ -5,6 +5,20 @@ import type { Scene } from './renderHarness'
 // renderHarness.ts) on a fixed camera. See renderHarness.ts for how a scene
 // runs; the other render-*.spec.ts files hold scenes for narrower features.
 
+const overlaySetup: Scene['setup'] = async ({ nv, lib, p }) => {
+  nv.sliceType = lib.SLICE_TYPE.AXIAL
+  await nv.loadVolumes([
+    { url: p.anatomy() },
+    {
+      url: p.stats(),
+      colormap: 'warm',
+      colormapNegative: 'winter',
+      calMin: 1,
+      calMax: 4,
+    },
+  ])
+}
+
 export const SCENES: Scene[] = [
   {
     name: 'axial',
@@ -60,19 +74,72 @@ export const SCENES: Scene[] = [
   },
   {
     name: 'overlay',
+    setup: overlaySetup,
+    steps: [
+      {
+        name: 'nearest',
+        run: async ({ nv }) => {
+          nv.volumeIsNearestInterpolation = true
+        },
+      },
+      {
+        // NaN beside a voxel leaves its nearest value, not a hole.
+        name: 'masked',
+        run: async ({ nv }) => {
+          const img = Float32Array.from(nv.volumes[1].img as Float32Array)
+          for (let i = 0; i < img.length; i++) if (i % 16 > 10) img[i] = NaN
+          nv.volumeIsNearestInterpolation = false
+          await nv.updateVolumeData(1, img)
+        },
+      },
+    ],
+  },
+  {
+    // The same reslicing, one brick at a time.
+    name: 'overlay-chunked',
+    sameAs: 'overlay',
+    options: { maxTextureDimension3D: 24 },
+    setup: overlaySetup,
+  },
+  {
+    // Beside a grid 0.04 voxels off, one weight is too small to use. The value
+    // is large before scl_inter, so losing any of it would clear the overlay.
+    name: 'overlay-constant',
     setup: async ({ nv, lib, p }) => {
       nv.sliceType = lib.SLICE_TYPE.AXIAL
+      nv.volumeIsNearestInterpolation = true
+      const at = (mm: number) => [1, 0, 0, mm, 0, 1, 0, mm, 0, 0, 1, mm]
       await nv.loadVolumes([
-        { url: p.anatomy() },
         {
-          url: p.stats(),
-          colormap: 'warm',
-          colormapNegative: 'winter',
-          calMin: 1,
-          calMax: 4,
+          url: p.nifti({
+            name: 'base.nii',
+            dims: [8, 8, 8],
+            img: new Uint8Array(512),
+          }),
+        },
+        {
+          url: p.nifti({
+            name: 'constant.nii',
+            dims: [16, 16, 16],
+            datatype: 16,
+            img: new Float32Array(4096).fill(32769),
+            affine: [...at(-7.96), 0, 0, 0, 1],
+          }),
+          colormap: 'red',
+          calMin: 32768,
+          calMax: 32769,
         },
       ])
     },
+    steps: [
+      {
+        name: 'smooth',
+        sameAs: 'overlay-constant',
+        run: async ({ nv }) => {
+          nv.volumeIsNearestInterpolation = false
+        },
+      },
+    ],
   },
   {
     // The only scene with text: the colorbar's tick labels.

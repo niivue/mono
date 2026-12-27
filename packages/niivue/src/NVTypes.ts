@@ -225,7 +225,7 @@ export type NVImage = {
    * `name` (the URL); a repeat gets a `-2`, `-3`, ... suffix when the volume is
    * added, so the same file loaded twice has two ids. `name` is not changed.
    */
-  id?: string
+  id: string
   /**
    * Compiled label LUT, derived from {@link colormap} when it names a label
    * colormap (null for a continuous one). Read-only: set `colormap` instead.
@@ -234,8 +234,11 @@ export type NVImage = {
   /**
    * 2D slice sampling: true = nearest-neighbour, false = linear. Unset (the
    * default) picks nearest for categorical data (NIFTI_INTENT_LABEL or a label
-   * colormap) and linear otherwise. The 3D render always samples linearly. The
-   * scene-wide `volumeIsNearestInterpolation` forces nearest for every volume.
+   * colormap) and linear otherwise. The same choice applies when an overlay is
+   * resliced onto the background grid, except that RGB overlays and those with
+   * a label colormap are always nearest there. The 3D render always samples
+   * linearly. The scene-wide `volumeIsNearestInterpolation` forces nearest for
+   * every volume.
    */
   isNearestInterpolation?: boolean
   /**
@@ -390,9 +393,9 @@ export type NVImage = {
    */
   _dataVersion?: number
   /**
-   * @internal Original dropped/loaded `File` for this volume, kept so a deferred
-   * 4D re-read (`loadDeferred4DVolumes`) can re-open it — a `File` has no URL to
-   * re-fetch. Runtime-only: the serializer (NVDocument) uses an explicit field
+   * @internal `File` this volume was read from (dropped, downloaded by
+   * `fetchImpl` or resolved for a document), kept only while frames are deferred,
+   * so `loadDeferred4DVolumes` can re-open it. Runtime-only: the serializer (NVDocument) uses an explicit field
    * allowlist, so this is never written to a saved document.
    */
   _sourceFile?: File
@@ -1906,6 +1909,15 @@ export type ImageFromUrlOptions = {
    * via `loadDeferred4DVolumes()`, memory permitting.
    */
   limitFrames4D?: number
+  /**
+   * Fetches `url` and `urlImageData` in place of the load worker, for a host
+   * that must add credentials or whose workers cannot reach the network. It
+   * runs on the main thread (pass the page's `fetch` for just that); decoding
+   * stays in the worker. The whole file is downloaded, even with
+   * `limitFrames4D`. Not saved in a document. `loadImage` and `addImage` take
+   * it for volumes only.
+   */
+  fetchImpl?: typeof fetch
   /** Volume opacity 0-1 (default: 1) */
   opacity?: number
   /** Whether the volume is drawn (default: true). Hidden volumes keep their
@@ -1931,8 +1943,11 @@ export type ImageFromUrlOptions = {
   /**
    * 2D slice sampling: true = nearest-neighbour, false = linear. Unset (the
    * default) picks nearest for categorical data (NIFTI_INTENT_LABEL or a label
-   * colormap) and linear otherwise. The 3D render always samples linearly. The
-   * scene-wide `volumeIsNearestInterpolation` forces nearest for every volume.
+   * colormap) and linear otherwise. The same choice applies when an overlay is
+   * resliced onto the background grid, except that RGB overlays and those with
+   * a label colormap are always nearest there. The 3D render always samples
+   * linearly. The scene-wide `volumeIsNearestInterpolation` forces nearest for
+   * every volume.
    */
   isNearestInterpolation?: boolean
   /**
@@ -2035,7 +2050,7 @@ export type MeshFromUrlOptions = {
  */
 export type VolumeUpdate = Omit<
   ImageFromUrlOptions,
-  'url' | 'urlImageData' | 'limitFrames4D' | 'frameSource'
+  'url' | 'urlImageData' | 'limitFrames4D' | 'fetchImpl' | 'frameSource'
 > & {
   /** Set the current 4D frame index (0-based, clamped to valid range) */
   frame4D?: number

@@ -80,7 +80,8 @@ datatype/intent conversion is REAPPLIED — a DT_FLOAT64 4D volume is converted 
 Float32 on first load, and reloading raw f64 bytes through the converted header would
 corrupt it. It copies only reconstruction-derived fields (img/hdr/nVox3D/frame
 counts/intensity stats) and preserves display state (colormap/opacity/`frame4D`). A
-dropped `File` has no URL to re-fetch, so `prepareVolume` stashes the original `File`
+dropped `File` has no URL to re-fetch, and a partial `fetchImpl` download needs its
+`fetchImpl`, so `prepareVolume` stashes the `File` of a partial load
 as runtime-only `_sourceFile` (never serialized — NVDocument allowlists fields) and
 the reload re-opens that. A per-volume in-flight guard (`_deferredReloads`) drops
 duplicate clicks. When the reload makes **no progress** (the remaining frames still
@@ -110,7 +111,7 @@ collapses the *saved* header's frame dims (`dims[4]=nFrame4D`, `dims[5..6]=1`) w
 volume is partial AND non-reloadable (`_sourceFile` present) — the document embeds
 only the loaded frames, so the restored volume correctly presents as complete-at-N
 with no deferred affordance. This is gated strictly on `_sourceFile`, so a partial
-volume from a real URL (e.g. `mpld_asl` with `limitFrames4D`) keeps its full dims and
+volume the worker fetched from a URL (e.g. `mpld_asl` with `limitFrames4D`, no `fetchImpl`) keeps its full dims and
 still deferred-reloads on restore. (Browser-verified; no full NVD round-trip test
 yet. The controller now loads under Bun, so one could join `src/loadDocument.*.test.ts`.)
 

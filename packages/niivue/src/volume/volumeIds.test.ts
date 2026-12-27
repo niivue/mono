@@ -54,7 +54,7 @@ describe('assignUniqueVolumeIds', () => {
 
   test('falls back to the name, then to "volume", when there is no id', () => {
     const a = vol('named.nii', undefined)
-    const b = { id: undefined } as NVImage
+    const b = {} as NVImage
     assignUniqueVolumeIds([a, b])
     expect(a.id).toBe('named.nii')
     expect(b.id).toBe('volume')

@@ -41,3 +41,47 @@ export function sliceInterpolation(
     ),
   }
 }
+
+/**
+ * Whether reslicing overlay `vol` onto the grid of `base` through the orient
+ * matrix `mtx` blends the 8 voxels around each output voxel. Never for label
+ * IDs, nor where every output voxel lands on an input voxel's centre, since one
+ * read gives the same value. The shaders ignore it for RGB(A) data.
+ */
+export function isSmoothReslice(
+  vol: NVImage,
+  base: NVImage,
+  mtx: ArrayLike<number>,
+  forceNearest: boolean,
+): boolean {
+  return (
+    !forceNearest &&
+    !vol.colormapLabel &&
+    !isNearestVolume(vol) &&
+    !isVoxelAligned(
+      mtx,
+      vol.hdr.dims.slice(1, 4),
+      (base.dimsRAS as number[]).slice(1, 4),
+    )
+  )
+}
+
+/** Whether `mtx` (output to input texture coordinates, in rows) puts every
+ * output voxel within a hundredth of a voxel of an input voxel's centre. */
+function isVoxelAligned(
+  mtx: ArrayLike<number>,
+  dimsIn: readonly number[],
+  dimsOut: readonly number[],
+): boolean {
+  const offGrid = (x: number): number => Math.abs(x - Math.round(x))
+  return dimsIn.every((sizeIn, row) => {
+    let start = mtx[row * 4 + 3] * sizeIn - 0.5
+    let drift = 0
+    for (let axis = 0; axis < 3; axis++) {
+      const step = (mtx[row * 4 + axis] * sizeIn) / dimsOut[axis]
+      start += step / 2
+      drift += offGrid(step) * (dimsOut[axis] - 1)
+    }
+    return offGrid(start) + drift < 0.01
+  })
+}

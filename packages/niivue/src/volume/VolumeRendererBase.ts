@@ -70,6 +70,7 @@ import { chunkPlanMessage } from './chunkPlanMessage'
 import { ChunkTravelPredictor } from './chunkPrediction'
 import { chunkOffsetFor } from './chunkRender'
 import { decodedTierBudgetBytes } from './decodedChunkCache'
+import { isSmoothReslice } from './interpolation'
 import {
   buildModulationParams,
   type ModulationTextureParams,
@@ -178,6 +179,8 @@ export abstract class VolumeRendererBase<
   overlayAlphaBlend = OVERLAY_ALPHA_BLEND.MAX
   overlayColorBlend = OVERLAY_COLOR_BLEND.ADDITIVE
   overlayKeepsColormapAlpha = false
+  /** The scene-wide `volumeIsNearestInterpolation`: reslice nothing smoothly. */
+  isNearestForced = false
   /** The stack was blended with colour weights: slices draw its colour as is. */
   isOverlayLinear = false
   gamma = SCENE_DEFAULTS.gamma
@@ -251,6 +254,7 @@ export abstract class VolumeRendererBase<
     mod?: ModulationTextureParams | null,
     sharedModTex?: TTex | null,
     keepColormapAlpha?: boolean,
+    isSmooth?: boolean,
   ): Promise<TTex> | TTex
   protected abstract _orientOverlayChunked(
     ctx: TCtx,
@@ -260,6 +264,7 @@ export abstract class VolumeRendererBase<
     plan: ChunkPlan,
     opacity: number,
     mod: ModulationTextureParams | null,
+    isSmooth: boolean,
   ): Promise<TTex[]> | TTex[]
   protected abstract _prepareOrientCache(
     ctx: TCtx,
@@ -270,6 +275,7 @@ export abstract class VolumeRendererBase<
     existing: TOrientCache | null,
     mod: ModulationTextureParams | null,
     keepColormapAlpha?: boolean,
+    isSmooth?: boolean,
   ): Promise<TOrientCache> | TOrientCache
   protected abstract _destroyOrientCache(
     ctx: TCtx,
@@ -984,6 +990,12 @@ export abstract class VolumeRendererBase<
           baseVol,
           ...overlayVols,
         ])
+        const isSmooth = isSmoothReslice(
+          vol,
+          baseVol,
+          mtx,
+          this.isNearestForced,
+        )
         if (
           isRgbaDatatype(vol.hdr.datatypeCode) ||
           (vols.length > 1 &&
@@ -1001,6 +1013,7 @@ export abstract class VolumeRendererBase<
             mod,
             null,
             this.overlayKeepsColormapAlpha,
+            isSmooth,
           )
           temps.push(t)
           textures.push(t)
@@ -1015,6 +1028,7 @@ export abstract class VolumeRendererBase<
           caches[i] ?? null,
           mod,
           this.overlayKeepsColormapAlpha,
+          isSmooth,
         )
         caches[i] = cache
         textures.push(cache.outputTexture)
@@ -1274,6 +1288,10 @@ export abstract class VolumeRendererBase<
       buildModulationParams(v, baseVol, [baseVol, ...overlayVols]),
     )
 
+    const smooth = supported.map((v, i) =>
+      isSmoothReslice(v, baseVol, mtxs[i], this.isNearestForced),
+    )
+
     if (supported.length === 1) {
       this.overlayChunks = await this._orientOverlayChunked(
         ctx,
@@ -1283,6 +1301,7 @@ export abstract class VolumeRendererBase<
         plan,
         supported[0].opacity ?? 1,
         mods[0],
+        smooth[0],
       )
       this.overlayChunksPlan = plan
       this._invalidateBindGroupCache()
@@ -1314,6 +1333,8 @@ export abstract class VolumeRendererBase<
               dims,
               chunkModulationParams(safeMods[i], scale, offset),
               sharedModTextures[i],
+              false,
+              smooth[i],
             ),
           )
         }

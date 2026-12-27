@@ -434,6 +434,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     mod: ModulationTextureParams | null = null,
     sharedModTex: GPUTexture | null = null,
     keepColormapAlpha = false,
+    isSmooth = false,
   ): Promise<GPUTexture> {
     return orient.volume2Texture(
       device,
@@ -445,6 +446,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       mod,
       sharedModTex,
       keepColormapAlpha,
+      isSmooth,
     )
   }
 
@@ -456,6 +458,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     plan: ChunkPlan,
     opacity: number,
     mod: ModulationTextureParams | null,
+    isSmooth: boolean,
   ): Promise<GPUTexture[]> {
     return orient.overlay2TextureChunked(
       device,
@@ -465,6 +468,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       plan,
       opacity,
       mod,
+      isSmooth,
     )
   }
 
@@ -477,6 +481,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     existing: orient.OrientTextureCache | null,
     mod: ModulationTextureParams | null,
     keepColormapAlpha = false,
+    isSmooth = false,
   ): Promise<orient.OrientTextureCache> {
     const cache = await orient.prepareOrientTextureCache(
       device,
@@ -487,6 +492,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       existing,
       mod,
       keepColormapAlpha,
+      isSmooth,
     )
     orient.dispatchOrient(device, cache)
     return cache

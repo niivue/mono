@@ -26,6 +26,8 @@ export interface ConformInput {
   pixDims: number[]
   /** 4×4 affine as flat 16-element array (row-major) */
   affine: number[]
+  /** Millimeters per unit of the affine, e.g. 1e-3 for µm */
+  mmPerUnit: number
   sclSlope: number
   sclInter: number
   /** Options */
@@ -332,6 +334,7 @@ export function computeConform(input: ConformInput): ConformOutput {
     dims,
     pixDims: _pixDims,
     affine,
+    mmPerUnit,
     sclSlope,
     sclInter,
     toRAS = false,
@@ -344,9 +347,10 @@ export function computeConform(input: ConformInput): ConformOutput {
   const outDim = 256
   const outMM = 1
 
+  // In mm whatever the unit: Float32 rounding decides which edge voxels count.
   const [outAffine, , invVox2Vox] = conformVox2Vox(
     dims,
-    affine,
+    affine.map((v, i) => (i < 12 ? v * mmPerUnit : v)),
     outDim,
     outMM,
     toRAS,
@@ -439,13 +443,16 @@ export function computeConform(input: ConformInput): ConformOutput {
   const outDatatypeCode = asFloat32 ? 16 : 2
   const bitsPerVoxel = asFloat32 ? 32 : 8
 
-  // Flatten output affine to array
-  const outAffineFlat = Array.from(outAffine as Float32Array)
+  // Flatten output affine to array, in the input's unit
+  const outAffineFlat = Array.from(outAffine as Float32Array, (v, i) =>
+    i < 12 ? v / mmPerUnit : v,
+  )
+  const outVoxel = outMM / mmPerUnit
 
   return {
     img: finalImg,
     dims: [3, outDim, outDim, outDim, 1, 1, 1, 1],
-    pixDims: [1, outMM, outMM, outMM, 1, 0, 0, 0],
+    pixDims: [1, outVoxel, outVoxel, outVoxel, 1, 0, 0, 0],
     affine: outAffineFlat,
     datatypeCode: outDatatypeCode,
     bitsPerVoxel,

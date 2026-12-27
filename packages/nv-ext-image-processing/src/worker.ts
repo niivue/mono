@@ -103,6 +103,7 @@ const handlers: Record<string, Handler> = {
       dims: options.dims as number[],
       pixDims: options.pixDims as number[],
       affine: options.affine as number[],
+      mmPerUnit: options.mmPerUnit as number,
       sclSlope: sclSlope || 1,
       sclInter: sclInter || 0,
       toRAS: (options.toRAS as boolean) ?? false,

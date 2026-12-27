@@ -17,7 +17,8 @@
     "test": {
       "command": "bun test",
       "options": { "cwd": "{projectRoot}" },
-      "inputs": ["typescript"]
+      "dependsOn": ["^build"],
+      "inputs": ["typescript", "bundledDeps"]
     },
     "typecheck": { "executor": "nx:run-commands" },
     "lint": { "executor": "nx:run-commands" },

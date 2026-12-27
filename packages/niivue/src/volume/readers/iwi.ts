@@ -52,6 +52,7 @@ function iwi2nii(iwi: IWImage): {
 
   const hdr = new nifti.NIFTI1() as NIFTI1
   hdr.littleEndian = true
+  hdr.xyzt_units = 10 // mm, seconds
 
   // set dims
   hdr.dims = [3, 1, 1, 1, 0, 0, 0, 0]
@@ -119,17 +120,21 @@ function iwi2nii(iwi: IWImage): {
   if (iwi.direction && iwi.origin) {
     // NIFTI is RAS, IWI is LPS
     // https://www.nitrc.org/plugins/mwiki/index.php/dcm2nii:MainPage#Spatial_Coordinates
-    const m = iwi.direction.slice()
-    const mm = iwi.spacing?.slice()
-    if (!mm) {
+    if (!iwi.spacing) {
       throw new Error('IWI spacing is undefined')
     }
-    const o = iwi.origin
+    // A 2D image lies in the z = 0 plane, one unit thick.
+    const d = iwi.direction
+    const m = d.length === 4 ? [d[0], d[1], 0, d[2], d[3], 0, 0, 0, 1] : d
+    const mm = [...iwi.spacing, 1]
+    const o = [...iwi.origin, 0]
+    // One axis after another; older NiiVue files hold 3x3 for a 4D image.
+    const n = Math.sqrt(m.length)
     hdr.sform_code = 1
     hdr.affine = [
-      [m[0] * -mm[0], m[3] * -mm[1], m[6] * -mm[2], -o[0]],
-      [m[1] * -mm[0], m[4] * -mm[1], m[7] * -mm[2], -o[1]],
-      [m[2] * mm[0], m[5] * mm[1], m[8] * mm[2], o[2]],
+      [m[0] * -mm[0], m[n] * -mm[1], m[2 * n] * -mm[2], -o[0]],
+      [m[1] * -mm[0], m[n + 1] * -mm[1], m[2 * n + 1] * -mm[2], -o[1]],
+      [m[2] * mm[0], m[n + 2] * mm[1], m[2 * n + 2] * mm[2], o[2]],
       [0, 0, 0, 1],
     ]
   }

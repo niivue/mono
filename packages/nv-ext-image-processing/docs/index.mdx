@@ -152,6 +152,9 @@ const resliced = await ctx.applyVolumeTransform('conform', ctx.volumes[0], {
 })
 ```
 
+A volume in micrometers also gets 1 mm voxels, so a sample smaller than a few
+millimeters fills only a few of them.
+
 ## Labeling separate blobs
 
 `connectedLabel` finds groups of touching voxels and numbers them 1, 2, 3

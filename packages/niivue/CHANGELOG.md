@@ -1,3 +1,20 @@
+## 1.0.0-rc.356 (2026-12-27)
+
+### Features
+
+- ⚠️  **niivue:** resolve add methods with the added object ([#1083](https://github.com/niivue/mono/pull/1083), [#1059](https://github.com/niivue/mono/issues/1059))
+
+### Breaking Changes
+
+- **niivue:** resolve add methods with the added object  ([#1083](https://github.com/niivue/mono/pull/1083), [#1059](https://github.com/niivue/mono/issues/1059))
+  these methods no longer resolve with the NiiVue
+  instance, so chained calls must be split.
+  Closes #1059
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.355 (2026-12-26)
 
 ### Fixes

@@ -211,6 +211,48 @@ describe('ManifestRangeSource transport', () => {
     expect(counts.fallbacks).toBe(1)
   })
 
+  test('one uncached read decides whether reads bypass the HTTP cache', async () => {
+    const caches = (calls: Call[]) => calls.map((c) => c.init?.cache)
+    const whole = () => new Response(new Uint8Array(200))
+    const honours = source([
+      ranged(LEN),
+      ranged(LEN),
+      ranged(LEN),
+      whole,
+      whole,
+      whole,
+      ranged(LEN),
+    ])
+    for (let i = 0; i < 3; i++) await honours.read()
+    // Then a file whose server ignores Range: both reads go back to the cache.
+    await Promise.all([honours.read(), honours.read()])
+    expect(caches(honours.calls)).toEqual([
+      undefined,
+      ...Array(4).fill('no-store'),
+      undefined,
+      undefined,
+    ])
+    expect(honours.counts.fallbacks).toBe(1)
+    // A reopened slide: the 206s are Chromium's, from its cached whole file.
+    const ignores = source([
+      ranged(LEN),
+      whole,
+      ranged(LEN),
+      ranged(LEN),
+      ranged(LEN),
+      ranged(LEN),
+    ])
+    await ignores.read()
+    await Promise.all([ignores.read(), ignores.read(), ignores.read()])
+    await ignores.read()
+    expect(caches(ignores.calls)).toEqual([
+      undefined,
+      'no-store',
+      ...Array(4).fill(undefined),
+    ])
+    expect(ignores.counts.fallbacks).toBe(0)
+  })
+
   test('a whole-file 200 over the cap throws and cancels the body (T3)', async () => {
     let cancelled = false
     const body = new ReadableStream<Uint8Array>({

@@ -297,14 +297,14 @@ class RangeClient extends BaseClient {
       const response = new Response(null, { status: 416 })
       return new RangeResponse(response, new ArrayBuffer(0))
     }
-    // Chromium can hand back a truncated body for a partly cached range: a
-    // reply that is short or misplaced is read once more past the cache. So is a
-    // 200: Cloudflare sends one for its first read of a file too big to cache.
+    // no-store: Chromium runs concurrent cached Range reads of one URL one at a
+    // time, and can truncate them. A short, misplaced or 200 reply (Cloudflare
+    // sends one for its first read of a file too big to cache) is read once more.
     for (let attempt = 0; ; attempt++) {
       const response = await this.fetchRange({
         headers: options.headers,
         signal: anySignal(options.signal, this.root.openSignal),
-        ...(attempt ? { cache: 'no-store' as const } : {}),
+        cache: 'no-store',
       })
       // Strict: every geotiff read is ranged, so a second 200 is refused.
       const bad = rangeReplyError(response, range)

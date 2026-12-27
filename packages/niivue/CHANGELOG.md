@@ -1,3 +1,13 @@
+## 1.0.0-rc.362 (2026-12-27)
+
+### Features
+
+- **niivue:** int64 volumes, custom fetch and smooth overlay reslicing ([#992](https://github.com/niivue/mono/pull/992), [#1091](https://github.com/niivue/mono/pull/1091))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.361 (2026-12-27)
 
 ### Performance

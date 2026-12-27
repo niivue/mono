@@ -158,7 +158,13 @@ export class ByteStream {
       this.pos = end
       return new Uint8Array(bytes)
     }
-    const out = new Uint8Array(size)
+    let out: Uint8Array
+    try {
+      out = new Uint8Array(size)
+    } catch {
+      // Firefox throws the string "out of memory".
+      throw new RangeError(`no room for ${size} bytes`)
+    }
     const n = await this.readInto(out)
     return n < out.length ? out.slice(0, n) : out
   }

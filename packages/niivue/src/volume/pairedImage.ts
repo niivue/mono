@@ -32,9 +32,10 @@ export function splitUrlSuffix(url: string): { path: string; suffix: string } {
  * `x.img.gz`. The extension match is case-insensitive; a lowercase header
  * extension pairs with lowercase data (`.brik`, `.img`), anything else with
  * uppercase. A `?query` or `#fragment` (an access token or cache buster) is
- * carried over to each candidate unchanged. That does not keep a presigned URL (for example S3) valid: its signature covers the path,
- * so it fails once the extension changes. Callers with presigned URLs must
- * pass a separately signed `urlImageData`.
+ * carried over to each candidate unchanged. That does not keep a presigned URL
+ * (for example S3) valid: its signature covers the path, so it fails once the
+ * extension changes. Callers with presigned URLs must pass a separately signed
+ * `urlImageData`.
  */
 export function pairedImageUrlCandidates(url: string): string[] {
   const { path, suffix } = splitUrlSuffix(url)
@@ -45,18 +46,6 @@ export function pairedImageUrlCandidates(url: string): string[] {
   const dataExt = header === 'hdr' ? 'img' : 'brik'
   const data = match[1] === header ? dataExt : dataExt.toUpperCase()
   return [`${stem}.${data}${suffix}`, `${stem}.${data}.gz${suffix}`]
-}
-
-/** Whether a document may link `url` alone: no detached data, or the sibling the loader finds. */
-export function isPairedDataLinkable(
-  url: string | undefined,
-  pairedData: string | File | undefined,
-): boolean {
-  return (
-    pairedData == null ||
-    (typeof pairedData === 'string' &&
-      pairedImageUrlCandidates(url ?? '').includes(pairedData))
-  )
 }
 
 /**

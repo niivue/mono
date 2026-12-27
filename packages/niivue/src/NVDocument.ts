@@ -84,7 +84,6 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
-import { isPairedDataLinkable } from '@/volume/pairedImage'
 import { convertSpatialUnits, spatialCode } from '@/volume/utils'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
@@ -462,6 +461,17 @@ const SCENE_DOC_DEFAULTS = {
   isClipPlaneCutaway: NVConstants.SCENE_DEFAULTS.isClipPlaneCutaway,
 }
 
+/** A rename left `url` and `name` decoding otherwise than when it loaded. */
+function isFormatLost(
+  item: { url?: string; name?: string; _sourceName?: string },
+  format: (url: string, name?: string) => string,
+): boolean {
+  const { url = '', name, _sourceName } = item
+  return (
+    _sourceName !== undefined && format(url, name) !== format(url, _sourceName)
+  )
+}
+
 export function serialize(
   model: NVModel,
   slidePlane?: NVDocumentSlidePlane,
@@ -483,8 +493,12 @@ export function serialize(
   const volumes: NVDocumentVolume[] = model.volumes
     .filter((v) => !isTransientStreamedVolume(v) || v.frameSource?.descriptor)
     .map((v, _, kept) => {
+      // A reload from the URL would read other data, so embed, and omit the URL
+      // lest a reopened copy link it.
+      const isUrlLost =
+        v._isPairUnlinkable || isFormatLost(v, NVVolume.volumeReaderKey)
       const vol: NVDocumentVolume = {
-        url: isTransientStreamedVolume(v) ? undefined : v.url,
+        url: isTransientStreamedVolume(v) || isUrlLost ? undefined : v.url,
         ...pickKeys(v, [
           'name',
           'id',
@@ -505,14 +519,9 @@ export function serialize(
       // and this volume has a fetchable URL (then the loader refetches it). A
       // linked volume with no usable URL still embeds so the document round-trips.
       if (v.hdr && v.img) {
-        // A document has no field for detached image data: link only when the
-        // loader finds it again beside the header (.HEAD+.BRIK, .hdr+.img).
-        const url = isPairedDataLinkable(
-          v._fetchedUrl ?? v.url,
-          v._urlImageData,
-        )
-          ? linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
-          : null
+        const url = isUrlLost
+          ? null
+          : linkedUrl(v.url, 'volume', linkData, options?.linkUrl)
         if (url !== null) {
           // linked: bytes omitted, loader fetches from url
           vol.url = url
@@ -536,7 +545,10 @@ export function serialize(
           // allowlist contract as `_sourceFile`), so a saved partial would offer a
           // dead deferred action — collapse it too.
           const partial = (v.nFrame4D ?? 1) < (v.nTotalFrame4D ?? 1)
-          if (partial && (v._sourceFile != null || v._urlImageData != null)) {
+          if (
+            partial &&
+            (v._sourceFile != null || v._urlImageData != null || isUrlLost)
+          ) {
             // Represent the loaded prefix as a flat 4D sequence of `nFrame4D` frames.
             // For a rare partial 5D/6D File volume this intentionally flattens the
             // higher axes — only the first nFrame4D frames were loaded (not a clean
@@ -571,8 +583,10 @@ export function serialize(
 
     // Tracts always embed: scalars merged into `trx` at load from separate
     // TSF/TXT layer files are not recorded, so a URL reload would drop them.
+    const isUrlLost = isFormatLost(m, NVMesh.meshFormat)
+    if (isUrlLost) mesh.url = undefined
     const url =
-      m.kind === 'tract'
+      m.kind === 'tract' || isUrlLost
         ? null
         : linkedUrl(m.url, 'mesh', linkData, options?.linkUrl)
     const isLinked = url !== null
@@ -1061,6 +1075,7 @@ export async function prepareVolume(
         'isLegendVisible',
         'frame4D',
       ])
+      base._sourceName = v.name ?? ''
       return await NVModel.prepareVolume(base)
     }
     if (v.url) {
@@ -1178,6 +1193,7 @@ export async function prepareMesh(
         isLegendVisible: m.isLegendVisible ?? true,
         perVertexColors,
         layers,
+        _sourceName: m.name ?? '',
       }
 
       // Restore tract source data so retessellateTract() works

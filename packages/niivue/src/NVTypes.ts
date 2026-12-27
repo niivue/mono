@@ -398,6 +398,8 @@ export type NVImage = {
   _sourceFile?: File
   /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
   _fetchedUrl?: string
+  /** @internal `name` at load, which may have chosen the reader; a rename leaves it. Runtime-only. */
+  _sourceName?: string
   /** @internal The label table the file carries, drawn unless a colormap is given. Runtime-only. */
   _labelTable?: ColorTable
   /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
@@ -414,6 +416,8 @@ export type NVImage = {
    * matching {@link _sourceFile}.
    */
   _urlImageData?: string | File
+  /** @internal `_urlImageData` is not what the header URL alone would load, so a document embeds it. Runtime-only. */
+  _isPairUnlinkable?: boolean
   [key: string]: unknown
 }
 
@@ -717,8 +721,9 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
-  /** @internal See NVImage `_fetchedUrl` and `_edited`. Runtime-only. */
+  /** @internal See NVImage `_fetchedUrl`, `_sourceName` and `_edited`. Runtime-only. */
   _fetchedUrl?: string
+  _sourceName?: string
   _edited?: boolean
   /** Display name */
   name?: string
@@ -1898,8 +1903,7 @@ export type ImageFromUrlOptions = {
    * neither gzipped nor raw of known size, load whole, then truncate).
    * Without it, a 4D volume the browser cannot allocate whole is cut to the
    * frames that fit in 1.9 GB. Remaining frames can be loaded later
-   * via `loadDeferred4DVolumes()` (not yet supported for a dropped local `File`
-   * whose remaining frames exceed the cap).
+   * via `loadDeferred4DVolumes()`, memory permitting.
    */
   limitFrames4D?: number
   /** Volume opacity 0-1 (default: 1) */

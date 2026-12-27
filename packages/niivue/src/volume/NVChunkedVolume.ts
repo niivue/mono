@@ -43,6 +43,7 @@ import {
 } from './chunking'
 import { createStreamingNVImage } from './streamingVolume'
 import {
+  calMinMaxFrame,
   convertSpatialUnits,
   expandRgbToRgba,
   getBitsPerVoxel,
@@ -2223,7 +2224,9 @@ export class NVChunkedVolume {
     if (!this.wantsAutoWindow || this.windowResolved || !sample.img) return
     let derived: [number, number, number, number]
     try {
-      derived = robustDisplayWindow(sample.hdr, sample.img, isCropped)
+      derived = isCropped
+        ? calMinMaxFrame(sample, 0, [2, 98])
+        : robustDisplayWindow(sample.hdr, sample.img)
     } catch (err) {
       // calMinMax throws only for an all-non-finite sample. Keep the
       // placeholder rather than installing a NaN window.

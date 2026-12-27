@@ -770,13 +770,11 @@ function defaultWindow(
 /**
  * Calculates min/max intensity values from volume data.
  * Returns [robust_min, robust_max, global_min, global_max].
- * Robust values are the header's window, else the {@link defaultWindow}, or
- * the 2%-98% range of all of `img` when it is already a central crop.
+ * Robust values are the header's window, else the {@link defaultWindow}.
  */
 export function calMinMax(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
-  isCropped = false,
 ): [number, number, number, number] {
   const imgRaw = toTypedView(img, hdr.datatypeCode)
   if (!imgRaw) return [0, 255, 0, 255] // RGB data
@@ -794,16 +792,7 @@ export function calMinMax(
   ) {
     return [hdr.cal_min, hdr.cal_max, mnScale, mxScale]
   }
-  return isCropped
-    ? scaledHistogramRange(
-        imgRaw,
-        0,
-        nVox3D,
-        stats,
-        hdr.scl_slope,
-        hdr.scl_inter,
-      )
-    : defaultWindow(imgRaw, 0, hdr, stats)
+  return defaultWindow(imgRaw, 0, hdr, stats)
 }
 
 /**
@@ -823,7 +812,6 @@ export function calMinMax(
 export function robustDisplayWindow(
   hdr: NIFTI1 | NIFTI2,
   img: ArrayBuffer | TypedVoxelArray,
-  isCropped = false,
 ): [number, number, number, number] {
   const savedMin = hdr.cal_min
   const savedMax = hdr.cal_max
@@ -831,7 +819,7 @@ export function robustDisplayWindow(
   hdr.cal_min = 0
   hdr.cal_max = 0
   try {
-    return calMinMax(hdr, img, isCropped)
+    return calMinMax(hdr, img)
   } finally {
     hdr.cal_min = savedMin
     hdr.cal_max = savedMax

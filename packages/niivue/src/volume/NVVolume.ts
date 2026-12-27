@@ -74,6 +74,25 @@ export function volumeFormat(url: string | File, name?: string) {
   return NVLoader.resolveFormat(url, name, hasReader)
 }
 
+/** The format, and the filename `loadVolume` hands its reader. */
+function readerInput(url: string | File, name?: string) {
+  const { ext, source } = volumeFormat(url, name)
+  const readerName = source === url && name ? name : NVLoader.getName(source)
+  return { ext, readerName }
+}
+
+/** Formats whose reader decodes by filename: V16 or VMR, and MGH labels. */
+const NAME_SENSITIVE = new Set(['V16', 'VMR', 'MGH', 'MGZ'])
+
+/** Equal keys decode a file alike: the format (an unknown one reads as NIfTI),
+ * plus the base filename where the reader uses it. */
+export function volumeReaderKey(url: string | File, name?: string): string {
+  const { ext, readerName } = readerInput(url, name)
+  if (NAME_SENSITIVE.has(ext))
+    return `${ext}/${readerName.replace(/^.*[\\/]/, '')}`
+  return readerByExt.has(ext) ? ext : 'NII'
+}
+
 export function volumeExtensions(): string[] {
   return Array.from(readerByExt.keys()).sort()
 }
@@ -236,8 +255,7 @@ export async function loadVolume(
   /** Throw a {@link VolumeTooLargeError} rather than stream a larger image. */
   maxBytes = Infinity,
 ): Promise<VolumeReadResult> {
-  const { ext, source } = volumeFormat(url, name)
-  const readerName = source === url && name ? name : NVLoader.getName(source)
+  const { ext, readerName } = readerInput(url, name)
   const streamed = await streamVolume(
     ext,
     url,

@@ -42,8 +42,8 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     // Delegate to `loadVolume` rather than repeating fetch + reader lookup.
     // The hand-rolled copy that used to live here skipped `loadVolume`'s bounded
     // 4D fast path, so a `limitFrames4D` request fetched and inflated every
-    // frame and only then threw them away in `nii2volume`. `loadVolume` also
-    // owns the >2 GiB oversize recovery, which this path silently lacked.
+    // frame and only then threw them away in `nii2volume`. An image too large
+    // to transfer out is declined here and loads on the main thread.
     const fileName = name ?? NVLoader.getName(url)
     const { hdr, img, labelTable, isOrientationUnknown } = await loadVolume(
       url,
@@ -74,9 +74,8 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     post({
       _wbId: id,
       _wbError: err instanceof Error ? err.message : String(err),
-      ...(!(err instanceof VolumeTooLargeError) && {
-        _wbErrorName: 'VolumeLoadError',
-      }),
+      _wbErrorName:
+        err instanceof VolumeTooLargeError ? undefined : 'VolumeLoadError',
     })
     return
   }

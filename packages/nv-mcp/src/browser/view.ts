@@ -623,7 +623,7 @@ export interface View {
     isDrawingMask?: boolean
     drawPenValues?: number[]
   }): Descriptives | null
-  /** `percentiles` is [low, high] in percent; NiiVue's default is [2, 98]. */
+  /** `percentiles` is [low, high] in percent of all the data; by default NiiVue uses [2, 98] of the central half of each axis. */
   recalculateCalMinMax?(
     volumeIndex: number,
     frame?: number,

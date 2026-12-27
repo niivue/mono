@@ -38,7 +38,8 @@ Same pattern for: mesh readers (`mesh/readers/`), volume readers (`volume/reader
 Every frame loads by default, past 2 GiB too: Chromium, Firefox and WebKit all
 allocate a single 8 GB `ArrayBuffer` (measured 2026-12; Chromium refuses 12 GB).
 Only when the allocation throws does `readFrames` cut the series to
-`FALLBACK_BYTES` (1.9 GB) and warn. Chromium cannot transfer 2 GiB out of a
+`FALLBACK_BYTES` (1.9 GB) and warn, with `console.warn` rather than the
+level-gated `log.*`: silent data loss must always surface. Chromium cannot transfer 2 GiB out of a
 worker, so the worker declines a larger image from its header
 (`VolumeTooLargeError`) and the main thread streams it. An allocation that succeeds can still exhaust
 a small device, so `limitFrames4D` is not just a speed-up.
@@ -62,12 +63,6 @@ the gzip magic, a decode error) returns null, and the format's whole-file reader
 loads it and reports the error. AFNI's `vox_offset` describes the NIfTI it would
 save as; its BRIK voxels start at byte 0.
 
-**Auto-cap.** Without `limitFrames4D`, and on the "load deferred frames" path
-(`loadDeferred4DVolumes`, no limit), `readFrames` still loads **as many whole frames
-as fit** under `MAX_VOLUME_BYTES` (~1.77 GiB) and then emits an **always-visible**
-`console.warn` (the only justified bypass of the level-gated `log.*`: silent data
-loss must be surfaced regardless of `logLevel`).
-
 **Frame count follows the data, not the request.** `nii2volume` clamps `nFrame4D`
 to `min(floor(limit)-or-total, framesInImg, nTotalFrame4D)` where `framesInImg` is
 the shared `volume/utils.framesInImage(img.byteLength, nVox3D, bpv)` helper (also
@@ -89,8 +84,8 @@ dropped `File` has no URL to re-fetch, so `prepareVolume` stashes the original `
 as runtime-only `_sourceFile` (never serialized — NVDocument allowlists fields) and
 the reload re-opens that. A per-volume in-flight guard (`_deferredReloads`) drops
 duplicate clicks. When the reload makes **no progress** (the remaining frames still
-don't fit under the cap — e.g. a 2.5 GiB drop stuck at 35/40), it collapses
-`nTotalFrame4D` to the loaded count so the graph stops offering a deferred action the
+don't fit in memory), it keeps the frames shown and collapses
+`nTotalFrame4D` to their count so the graph stops offering a deferred action the
 user can't satisfy. The deferred graph click (`interactions.ts`) is fire-and-forget
 with a `.catch` (and the reload rolls CPU state back if `updateGLVolume` throws).
 
@@ -161,8 +156,7 @@ path: `workers/volumeLoad.worker.ts` reimplemented `loadVolume` (its own
 called `loadVolume(url, paired)` with no third argument, which defaults to
 `Infinity`. So every frame was fetched and inflated and then discarded by
 `nii2volume`; a 105-frame DWI peaked at 601 MB RSS to show one 1.5 MB frame. The
-worker now delegates to `loadVolume` (which also gives it the >2 GiB oversize
-recovery it lacked) and the fallback forwards the limit. If you add a third
+worker now delegates to `loadVolume` and the fallback forwards the limit. If you add a third
 caller, forward it there too.
 
 **`name` is reader metadata, and both paths must forward it.** Some readers are
@@ -174,7 +168,7 @@ Meshes, tracts, mesh and tract layers, signals and `loadImage`/`addImage` share 
 
 **A bad input is not retried on the main thread.** `loadBridge` falls back to a
 main-thread load only for INFRASTRUCTURE failure (no Worker, terminated,
-transport). A healthy worker that fails on the payload tags the error
+transport) or an image too large to transfer (`VolumeTooLargeError`). A healthy worker that fails on the payload tags the error
 `VolumeLoadError`, which the bridge rethrows — otherwise a malformed or missing
 file paid for its whole fetch + inflate + parse twice, the second time on the UI
 thread.

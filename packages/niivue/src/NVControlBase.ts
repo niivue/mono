@@ -6619,12 +6619,13 @@ export default class NiiVue extends EventTarget {
       // common self-contained-NII case, in which case `loadVolume`'s second arg
       // (null) just stays at its default.
       // `name` forwarded: a filename-sensitive reader (MGH label inference,
-      // VMR .v16/.vmr) must take the same branch on reload as on first load.
+      // VMR .v16/.vmr) must take the same branch on reload as on first load,
+      // whatever the volume has been renamed since.
       const nii = await NVVolume.loadVolume(
         src,
         vol._urlImageData ?? null,
         Infinity,
-        vol.name,
+        vol._sourceName ?? vol.name,
       )
       // Reconstruct through nii2volume so datatype/intent conversions (e.g.
       // DT_FLOAT64 -> DT_FLOAT32) are REAPPLIED. The re-fetched bytes are raw, so

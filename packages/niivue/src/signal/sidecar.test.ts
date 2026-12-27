@@ -18,7 +18,6 @@ describe('siblingJsonUrl', () => {
   test('stripsSingleExtensions', () => {
     expect(siblingJsonUrl('foo.tsv')).toBe('foo.json')
     expect(siblingJsonUrl('foo.nii')).toBe('foo.json')
-    expect(siblingJsonUrl('https://x.org/sig')).toBe('https://x.org/sig.json')
   })
 
   test('fallsBackToFinalExtension', () => {

@@ -435,6 +435,7 @@ export const LAYOUT_DEFAULTS: LayoutConfig = {
   multiplanarType: MULTIPLANAR_TYPE.AUTO,
   heroFraction: 0,
   heroSliceType: SLICE_TYPE.RENDER as number,
+  heroPosition: 'auto',
   isEqualSize: false,
   isMosaicCentered: true,
   margin: 0,

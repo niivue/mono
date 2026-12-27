@@ -77,7 +77,7 @@ export const VOLUME_SCHEMAS = {
       .length(2)
       .optional()
       .describe(
-        'The window auto_window takes, [low, high] in percent of the non-zero voxels; [2, 98] otherwise. Giving it recomputes the window, auto_window or not.',
+        'The window auto_window takes, [low, high] in percent of the non-zero voxels; otherwise 2 to 98 of the central half of each axis. Giving it recomputes the window, auto_window or not.',
       ),
   },
   remove_volume: {

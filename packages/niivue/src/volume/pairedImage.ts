@@ -1,4 +1,5 @@
 import { log } from '@/logger'
+import { bareUrl } from '@/NVLoader'
 
 /**
  * Detached-header pairing for URL loads.
@@ -9,14 +10,14 @@ import { log } from '@/logger'
  * NiiVue derived the data URL from the header URL; this module does the same
  * for URL (string) loads that give no explicit `urlImageData`.
  *
- * Only AFNI is paired here. The other detached formats name their data file
- * inside the header (NRRD `data file`, MetaImage `ElementDataFile`, MRtrix
- * `file:`), so it cannot be derived from the URL alone, and the rewrite has no
- * Analyze `.hdr`/`.img` reader.
+ * A NIfTI pair (`.hdr` plus `.img` or `.img.gz`) works the same way. The other
+ * detached formats name their data file inside the header (NRRD `data file`,
+ * MetaImage `ElementDataFile`, MRtrix `file:`), so it cannot be derived from
+ * the URL alone.
  */
 
 /** Split a URL string into its path and its `?query` / `#fragment` suffix. */
-function splitUrlSuffix(url: string): { path: string; suffix: string } {
+export function splitUrlSuffix(url: string): { path: string; suffix: string } {
   const cut = url.search(/[?#]/)
   return cut < 0
     ? { path: url, suffix: '' }
@@ -27,33 +28,24 @@ function splitUrlSuffix(url: string): { path: string; suffix: string } {
  * The data-file URLs to try for a detached header URL, in order of preference,
  * or `[]` when the URL is not a detached header this module pairs.
  *
- * `x+orig.HEAD` -> `x+orig.BRIK`, `x+orig.BRIK.gz`. The extension match is
- * case-insensitive; a lowercase `.head` pairs with `.brik` and anything else
- * with AFNI's own uppercase `.BRIK`. A `?query` or `#fragment` (an access token
- * or cache buster) is carried over to each candidate unchanged. That does not
- * keep a presigned URL (for example S3) valid: its signature covers the path,
- * so it fails once `.HEAD` becomes `.BRIK`. Callers with presigned URLs must
- * pass a separately signed `urlImageData`.
+ * `x+orig.HEAD` -> `x+orig.BRIK`, `x+orig.BRIK.gz`; `x.hdr` -> `x.img`,
+ * `x.img.gz`. The extension match is case-insensitive; a lowercase header
+ * extension pairs with lowercase data (`.brik`, `.img`), anything else with
+ * uppercase. A `?query` or `#fragment` (an access token or cache buster) is
+ * carried over to each candidate unchanged. That does not keep a presigned URL
+ * (for example S3) valid: its signature covers the path, so it fails once the
+ * extension changes. Callers with presigned URLs must pass a separately signed
+ * `urlImageData`.
  */
 export function pairedImageUrlCandidates(url: string): string[] {
   const { path, suffix } = splitUrlSuffix(url)
-  const match = /\.(head)$/i.exec(path)
+  const match = /\.(head|hdr)$/i.exec(path)
   if (!match) return []
   const stem = path.slice(0, match.index)
-  const brik = match[1] === 'head' ? 'brik' : 'BRIK'
-  return [`${stem}.${brik}${suffix}`, `${stem}.${brik}.gz${suffix}`]
-}
-
-/** Whether a document may link `url` alone: no detached data, or the sibling the loader finds. */
-export function isPairedDataLinkable(
-  url: string | undefined,
-  pairedData: string | File | undefined,
-): boolean {
-  return (
-    pairedData == null ||
-    (typeof pairedData === 'string' &&
-      pairedImageUrlCandidates(url ?? '').includes(pairedData))
-  )
+  const header = match[1].toLowerCase()
+  const dataExt = header === 'hdr' ? 'img' : 'brik'
+  const data = match[1] === header ? dataExt : dataExt.toUpperCase()
+  return [`${stem}.${data}${suffix}`, `${stem}.${data}.gz${suffix}`]
 }
 
 /**
@@ -82,10 +74,10 @@ async function urlExists(
 
 /**
  * The paired image data for a volume load. An explicit `urlImageData` always
- * wins. Otherwise, for a URL whose path ends in `.HEAD`, the first candidate
- * from {@link pairedImageUrlCandidates} that exists (`.BRIK`, then `.BRIK.gz`)
- * is returned. Returns `null` when nothing applies or nothing was found; the
- * reader then reports the missing data as before.
+ * wins. Otherwise, for a URL whose path ends in `.HEAD` or `.hdr`, the first
+ * candidate from {@link pairedImageUrlCandidates} that exists is returned.
+ * Returns `null` when nothing applies or nothing was found; the reader then
+ * reports the missing data as before.
  *
  * File loads are never probed: a dropped `File` has no siblings to fetch.
  */
@@ -102,7 +94,7 @@ export async function resolvePairedImage(
   }
   if (candidates.length > 0) {
     log.warn(
-      `No paired image data found for ${url} (tried ${candidates.join(', ')}); pass urlImageData to name it explicitly`,
+      `No paired image data found for ${bareUrl(url)} (tried ${candidates.map(bareUrl).join(', ')}); pass urlImageData to name it explicitly`,
     )
   }
   return null

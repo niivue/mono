@@ -7,6 +7,7 @@ const flipH = document.getElementById('flipH')
 const flipV = document.getElementById('flipV')
 const forceRenderCheck = document.getElementById('forceRenderCheck')
 const gl1 = document.getElementById('gl1')
+const heroPosition = document.getElementById('heroPosition')
 const heroSlide = document.getElementById('heroSlide')
 const marginSlide = document.getElementById('marginSlide')
 const mosaicBtn = document.getElementById('mosaicBtn')
@@ -32,6 +33,10 @@ heroSlide.oninput = function () {
   nv1.heroFraction = this.value * 0.1
 }
 
+heroPosition.onchange = function () {
+  nv1.heroPosition = this.value
+}
+
 sizeCheck.onclick = function () {
   nv1.isEqualSize = this.checked
 }
@@ -44,6 +49,7 @@ function updateMultiplanarEnabled() {
   const isDisabled = parseInt(sliceType.value, 10) !== 3
   multiplanarType.disabled = isDisabled
   heroSlide.disabled = isDisabled
+  heroPosition.disabled = isDisabled
   forceRenderCheck.disabled = isDisabled
   const isMosaic = parseInt(sliceType.value, 10) === 5
   mosaicStr.disabled = !isMosaic

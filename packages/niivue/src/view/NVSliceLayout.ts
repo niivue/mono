@@ -6,6 +6,7 @@ import * as NVConstants from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type {
   CustomLayoutTile,
+  HeroPosition,
   NVGlobalCamera,
   Rotation2D,
   ViewHitTest,
@@ -89,6 +90,7 @@ export type SliceLayoutConfig = {
   sliceMosaicString?: string
   heroImageFraction?: number
   heroSliceType?: number
+  heroPosition?: HeroPosition
   isMultiplanarEqualSize?: boolean
   isCrossLines?: boolean
   isCenterMosaic?: boolean
@@ -1015,15 +1017,27 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
     ? buildEqualScreens(extentsMin, extentsMax, orientation, maxDim)
     : buildScreens(extentsMin, extentsMax, orientation)
 
-  const heroW = canvasWH[0] * heroFraction
-  const remainW = canvasWH[0] - heroW - tileMargin
+  const position = config.heroPosition ?? 'auto'
+  const isLeft =
+    position === 'auto'
+      ? canvasWH[0] > canvasWH[1] &&
+        config.multiplanarLayout !== NVConstants.MULTIPLANAR_TYPE.ROW
+      : position === 'left'
+  // The canvas axis that the hero and the slices share.
+  const axis = isLeft ? 0 : 1
+  const heroWH: [number, number] = [...canvasWH]
+  heroWH[axis] *= heroFraction
+  const [heroW, heroH] = heroWH
+  const offset = heroWH[axis] + tileMargin
+  const remainWH: [number, number] = [...canvasWH]
+  remainWH[axis] -= offset
 
   // Build hero tile
   let heroTile: SliceTile
   if (heroType === NVConstants.SLICE_TYPE.RENDER) {
     heroTile = {
       axCorSag: NVConstants.SLICE_TYPE.RENDER,
-      leftTopWidthHeight: [0, 0, heroW, canvasWH[1]],
+      leftTopWidthHeight: [0, 0, heroW, heroH],
     }
   } else {
     const screen = screens[heroType]
@@ -1032,7 +1046,7 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
       throw new Error('Missing fovMM for hero slice')
     }
     const [fw, fh] = screenWH(fov, config.rotation2D)
-    const zoom = Math.min(heroW / fw, canvasWH[1] / fh)
+    const zoom = Math.min(heroW / fw, heroH / fh)
     const w = fw * zoom
     const h = fh * zoom
     heroTile = {
@@ -1040,27 +1054,26 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
       screen: cloneScreen(screen.screen as ScreenInfo),
       azimuth: screen.azimuth,
       elevation: screen.elevation,
-      leftTopWidthHeight: [(heroW - w) / 2, (canvasWH[1] - h) / 2, w, h],
+      leftTopWidthHeight: [(heroW - w) / 2, (heroH - h) / 2, w, h],
     }
-    growCells.set(heroTile, [0, 0, heroW, canvasWH[1]])
+    growCells.set(heroTile, [0, 0, heroW, heroH])
   }
 
   // Layout remaining A+C+S in reduced space
   const remaining = layoutMultiplanar({
     ...config,
-    canvasWH: [remainW, canvasWH[1]],
+    canvasWH: remainWH,
     heroImageFraction: 0,
     multiplanarShowRender: NVConstants.SHOW_RENDER.NEVER,
   })
 
-  // Offset remaining tiles to the right of hero
-  const offset = heroW + tileMargin
+  // Move the remaining tiles past the hero
   for (const tile of remaining) {
     if (tile.leftTopWidthHeight) {
-      tile.leftTopWidthHeight[0] += offset
+      tile.leftTopWidthHeight[axis] += offset
     }
     const cell = growCells.get(tile)
-    if (cell) cell[0] += offset
+    if (cell) cell[axis] += offset
   }
 
   return snapTiles([heroTile, ...remaining], config.rotation2D)
@@ -1489,6 +1502,7 @@ export function fitSlicesFromModel(
       sliceMosaicString: model.layout.mosaicString,
       heroImageFraction: model.layout.heroFraction,
       heroSliceType: model.layout.heroSliceType,
+      heroPosition: model.layout.heroPosition,
       isMultiplanarEqualSize: model.layout.isEqualSize,
       isCrossLines: model.ui.isCrossLinesVisible,
       isCenterMosaic: model.layout.isMosaicCentered,
@@ -1649,12 +1663,12 @@ export function screenSlicePick(
   const tile = screenSlices[hit.tileIndex]
   if (!tile || hit.isRender) return null
   const ltwh = tile.leftTopWidthHeight as number[]
-  if (model.volumes.length === 0) return null
-  if (!model.tex2mm) return null
+  if (!model.tex2mm && model.meshes.length === 0) return null
   const nx = Math.max(0, Math.min(1, (canvasX - ltwh[0]) / ltwh[2]))
   const ny = Math.max(0, Math.min(1, (canvasY - ltwh[1]) / ltwh[3]))
-  // Fast path: use cached MVP and plane from last render
-  if (tile.mvpMatrix && tile.planeNormal && tile.planePoint) {
+  // Fast path: use cached MVP and plane from last render. A removed volume's
+  // plane outlives it until the next one.
+  if (model.tex2mm && tile.mvpMatrix && tile.planeNormal && tile.planePoint) {
     return NVTransforms.intersectPlane(
       nx,
       ny,
@@ -1667,6 +1681,14 @@ export function screenSlicePick(
   if (!tile.screen) return null
   const [mvpMatrix] = sliceTileMatrices(model, tile, true)
   const sliceDim = NVConstants.sliceTypeDim(hit.sliceType)
+  if (!model.tex2mm) {
+    // Without a volume the slice is a world plane.
+    const point = model.scene2mm(model.scene.crosshairPos)
+    point[sliceDim] = tile.sliceMM ?? point[sliceDim]
+    const normal = vec3.create()
+    normal[sliceDim] = 1
+    return NVTransforms.intersectPlane(nx, ny, mvpMatrix as mat4, normal, point)
+  }
   const sliceFrac =
     tile.sliceMM !== undefined
       ? model.getSliceTexFracAtMM(sliceDim, tile.sliceMM)

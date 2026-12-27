@@ -102,7 +102,7 @@ with the extension placed after `@ohif/extension-cornerstone`:
   the initial window comes from the hanging protocol's `displaySetOptions[0].options.voi`
   when set, else the series' DICOM WindowCenter/WindowWidth when every slice
   shares it (as cornerstone),
-  else NiiVue's robust 2-98% range. Slices use cornerstone's radiological
+  else NiiVue's robust range (2-98% of the central half of each axis). Slices use cornerstone's radiological
   convention (patient right on screen left, sagittal nose left).
 - Ships **toolbar buttons + commands**: a views dropdown (axial / coronal /
   sagittal / multiplanar / 3D render), a **clip-plane** dropdown (off / anterior /

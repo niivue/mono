@@ -346,6 +346,12 @@ export const SETTINGS: readonly Setting[] = [
       values: SLICE_TYPES,
     },
   ),
+  setting(
+    'heroPosition',
+    'choice',
+    'Where the hero tile sits; auto is left on a wide canvas unless the slices are in a row, else top.',
+    { values: ['auto', 'left', 'top'] },
+  ),
   num('gamma', 'The gamma applied to volume colours, 0.1 to 10; 1 is none.', {
     min: 0.1,
     max: 10,

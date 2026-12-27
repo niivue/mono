@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test'
+import { NIFTI1 } from 'nifti-reader-js'
 import NiiVue from '@/index'
 import * as NVMesh from '@/mesh/NVMesh'
 import { devImageUrl, documentFile } from '@/testing/headless'
@@ -198,5 +199,99 @@ test('linked meshes reload in document order', async () => {
     expect(nv2.meshes.map((m) => m.name)).toEqual(['slow.mz3', 'fast.mz3'])
   } finally {
     spy.mockRestore()
+  }
+})
+
+test('a linked document embeds what its url and name no longer load', async () => {
+  const obj = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'
+  const pair = (voxel: number) => {
+    const hdr = new NIFTI1()
+    hdr.littleEndian = true
+    hdr.dims = [3, 2, 2, 2, 1, 1, 1, 1]
+    hdr.datatypeCode = 2
+    hdr.numBitsPerVoxel = 8
+    hdr.magic = 'ni1'
+    return { hdr: hdr.toArrayBuffer(), img: new Uint8Array(8).fill(voxel) }
+  }
+  const files: Record<string, BodyInit> = {
+    'https://x.test/tri': obj,
+    'https://x.test/t1.hdr': pair(1).hdr,
+    'https://x.test/t1.img': pair(1).img,
+    'https://x.test/t1.img.gz': Bun.gzipSync(pair(9).img),
+    // 2x2x2, then its voxels. Only the name tells the reader they are 16-bit.
+    'https://x.test/scan.v16': new Uint16Array([
+      2, 2, 2, 8, 260, 1024, 0, 0, 0, 0, 0,
+    ]),
+  }
+  const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(
+    (async (input: RequestInfo | URL) =>
+      new Response(files[String(input)])) as typeof fetch,
+  )
+  const nv = new NiiVue()
+  const back = new NiiVue()
+  try {
+    await nv.loadVolumes([
+      {
+        url: 'https://x.test/t1.hdr',
+        urlImageData: 'https://x.test/t1.img.gz',
+      },
+      { url: 'https://x.test/scan.v16' },
+    ])
+    await nv.loadMeshes([{ url: 'https://x.test/tri', name: 'tri.obj' }])
+    const json = () =>
+      toJson(nv.serializeDocument({ linkData: true, format: 'json' }))
+    expect(json().meshes[0].data).toBeUndefined()
+    expect(json().volumes[1].data).toBeUndefined()
+    await nv.setMesh(0, { name: 'Cortex' })
+    await nv.setVolume(1, { name: 'Brain' })
+    await back.loadDocument(
+      documentFile(nv.serializeDocument({ linkData: true })),
+    )
+    expect(back.volumes[0].img?.[0]).toBe(9)
+    expect(back.volumes[1].img).toEqual(nv.volumes[1].img)
+    expect(back.meshes.map((m) => m.name)).toEqual(['Cortex'])
+    // Saved again, the reopened copy must link neither.
+    const again = toJson(
+      back.serializeDocument({ linkData: true, format: 'json' }),
+    )
+    expect(again.volumes[0].data).toBeDefined()
+    expect(again.meshes[0].data).toBeDefined()
+  } finally {
+    fetchMock.mockRestore()
+    nv.destroy()
+    back.destroy()
+  }
+})
+
+test('a rename after reopening keeps the reader the saved name chose', async () => {
+  const nrrd =
+    'NRRD0004\ntype: uint8\ndimension: 4\nsizes: 2 2 2 2\nencoding: raw\n\n'
+  const files: Record<string, BodyInit> = {
+    'https://x.test/tri': 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n',
+    'https://x.test/brain': nrrd + '\x01'.repeat(8) + '\x02'.repeat(8),
+  }
+  const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(
+    (async (input: RequestInfo | URL) =>
+      new Response(files[String(input)])) as typeof fetch,
+  )
+  const [nv, back, last] = [new NiiVue(), new NiiVue(), new NiiVue()]
+  try {
+    await nv.loadVolumes([
+      { url: 'https://x.test/brain', name: 'brain.nrrd', limitFrames4D: 1 },
+    ])
+    await nv.loadMeshes([{ url: 'https://x.test/tri', name: 'tri.obj' }])
+    await back.loadDocument(documentFile(nv.serializeDocument()))
+    await back.setVolume(0, { name: 'Brain' })
+    await back.setMesh(0, { name: 'Cortex' })
+    await back.loadDeferred4DVolumes(back.volumes[0].id ?? '')
+    expect(back.volumes[0]).toMatchObject({ name: 'Brain', nFrame4D: 2 })
+    await last.loadDocument(
+      documentFile(back.serializeDocument({ linkData: true })),
+    )
+    expect(last.volumes.map((v) => v.img?.[8])).toEqual([2])
+    expect(last.meshes.map((m) => m.name)).toEqual(['Cortex'])
+  } finally {
+    fetchMock.mockRestore()
+    for (const n of [nv, back, last]) n.destroy()
   }
 })

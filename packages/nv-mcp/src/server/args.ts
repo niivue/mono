@@ -26,6 +26,14 @@ export const SIGNAL_ARG = z
   .union([z.number().int().min(0), z.string().min(1)])
   .describe('Which signal: its index as list_signals lists them, or its name.')
 
+/** The name of something loaded by URL, which may also tell its format. */
+export const NAME_ARG = z
+  .string()
+  .optional()
+  .describe(
+    'A filename including the format for extensionless URLs, or a display name.',
+  )
+
 /** A point, three numbers. */
 export function triple(description: string) {
   return z.array(z.number()).length(3).describe(description)

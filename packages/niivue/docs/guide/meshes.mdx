@@ -35,6 +35,9 @@ A mesh too large for the GPU is removed again and its load rejects.
 
 Per-mesh options:
 
+- `name`: the display name. If the URL has no recognised mesh suffix, NiiVue
+  uses the extension in `name` or the URL's `filename` query parameter to
+  select the reader. The `name` of a layer works the same way.
 - `color`: RGBA in the 0 to 1 range, used where the file has no vertex colors.
 - `opacity` and `visible`.
 - `shaderType`: how the surface is lit (see below).

@@ -12,16 +12,30 @@ import { concatBytes } from './NVGz'
 const isGzip = (b: Uint8Array): boolean => b[0] === 0x1f && b[1] === 0x8b
 // Deflate expands at most ~1032:1, so a compressed length bounds the output.
 const MAX_INFLATE_RATIO = 1032
+// Chromium cannot read 2 GiB from a Blob at once.
+const BLOB_CHUNK_BYTES = 2 ** 28
+const INFLATE_SLICE_BYTES = 2 ** 16
 
 // DecompressionStream's writable is typed `BufferSource`, wider than
 // `Uint8Array`, which trips pipeThrough's invariant check; we only write bytes.
 const gunzip = (stream: ReadableStream<Uint8Array>) =>
-  stream.pipeThrough(
-    new DecompressionStream('gzip') as unknown as ReadableWritablePair<
-      Uint8Array,
-      Uint8Array
-    >,
-  )
+  stream
+    .pipeThrough(
+      // WebKit delivers up to 20 MB at once and inflates each write whole,
+      // which runs out of memory on a sparse map.
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          for (let i = 0; i < chunk.length; i += INFLATE_SLICE_BYTES)
+            controller.enqueue(chunk.subarray(i, i + INFLATE_SLICE_BYTES))
+        },
+      }),
+    )
+    .pipeThrough(
+      new DecompressionStream('gzip') as unknown as ReadableWritablePair<
+        Uint8Array,
+        Uint8Array
+      >,
+    )
 
 export class ByteStream {
   /** Bytes consumed so far, inflated. */
@@ -46,7 +60,10 @@ export class ByteStream {
     if (src instanceof Blob) {
       const magic = new Uint8Array(await src.slice(0, 2).arrayBuffer())
       if (!isGzip(magic))
-        return Object.assign(new ByteStream(null, src), { size: src.size })
+        return Object.assign(new ByteStream(null, src), {
+          size: src.size,
+          limit: src.size,
+        })
       return Object.assign(new ByteStream(gunzip(src.stream()).getReader()), {
         gzip: true,
         limit: src.size * MAX_INFLATE_RATIO,
@@ -110,12 +127,14 @@ export class ByteStream {
   /** Fill `out` from the current position; fewer bytes only at the end. */
   async readInto(out: Uint8Array): Promise<number> {
     let n = 0
-    if (this.blob) {
+    while (this.blob && n < out.length) {
+      const at = this.pos + n
       const bytes = await this.blob
-        .slice(this.pos, this.pos + out.length)
+        .slice(at, at + Math.min(BLOB_CHUNK_BYTES, out.length - n))
         .arrayBuffer()
-      out.set(new Uint8Array(bytes))
-      n = bytes.byteLength
+      if (!bytes.byteLength) break
+      out.set(new Uint8Array(bytes), n)
+      n += bytes.byteLength
     }
     while (!this.blob && n < out.length) {
       const chunk = await this.next()
@@ -130,17 +149,22 @@ export class ByteStream {
   }
 
   /** The next `length` bytes, as a fresh buffer at byteOffset 0; shorter only
-   * at the end. */
+   * at the end. A RangeError (no room for the buffer) consumes nothing. */
   async read(length: number): Promise<Uint8Array> {
-    if (this.blob) {
-      const end = Math.min(this.pos + length, this.blob.size)
+    const size = Math.max(0, Math.min(length, this.limit - this.pos))
+    if (this.blob && size <= BLOB_CHUNK_BYTES) {
+      const end = this.pos + size
       const bytes = await this.blob.slice(this.pos, end).arrayBuffer()
-      this.pos += bytes.byteLength
+      this.pos = end
       return new Uint8Array(bytes)
     }
-    const out = new Uint8Array(
-      Math.max(0, Math.min(length, this.limit - this.pos)),
-    )
+    let out: Uint8Array
+    try {
+      out = new Uint8Array(size)
+    } catch {
+      // Firefox throws the string "out of memory".
+      throw new RangeError(`no room for ${size} bytes`)
+    }
     const n = await this.readInto(out)
     return n < out.length ? out.slice(0, n) : out
   }

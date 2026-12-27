@@ -112,16 +112,26 @@ export function createMesh(
   } as NVMeshType
 }
 
+export function meshFormat(url: string | File, name?: string): string {
+  return NVLoader.resolveFormat(
+    url,
+    name,
+    (e) =>
+      readerByExt.has(e) || isTractExtension(e) || isConnectomeExtension(e),
+  ).ext
+}
+
 export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   // Resolved before the fetch starts, so a route change mid-load cannot move it.
   const href = typeof mesh.url === 'string' ? fetchedHref(mesh.url) : undefined
   const loaded = await loadMeshData(mesh)
   loaded._fetchedUrl = href
+  loaded._sourceName = mesh.name ?? ''
   return loaded
 }
 
 async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
-  const ext = NVLoader.getFileExt(mesh.url)
+  const ext = meshFormat(mesh.url, mesh.name)
 
   // Dispatch to tract loading
   if (isTractExtension(ext)) {

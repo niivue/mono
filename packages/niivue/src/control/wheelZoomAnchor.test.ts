@@ -19,18 +19,14 @@ function fakeTile() {
   }
 }
 
-function fakeCtrl(opts: {
-  anchor: WheelZoomAnchor
-  tiles?: unknown[]
-  volumes?: unknown[]
-}) {
+function fakeCtrl(opts: { anchor: WheelZoomAnchor; tiles?: unknown[] }) {
   const scene2mm = mock((_frac: ArrayLike<number>) => CROSSHAIR_MM)
   const ctrl = {
     model: {
       interaction: { wheelZoomAnchor: opts.anchor },
       scene: { crosshairPos: [0.5, 0.5, 0.5] },
       scene2mm,
-      volumes: opts.volumes ?? [{}],
+      volumes: [{}],
       tex2mm: mat4.create(),
     },
     view: { screenSlices: opts.tiles ?? [fakeTile()] },
@@ -76,12 +72,5 @@ describe('resolveWheelZoomAnchorMM', () => {
     const mm = resolveWheelZoomAnchorMM(ctrl, 25, 75, hit)
     expect(mm).toEqual(CROSSHAIR_MM)
     expect(scene2mm).toHaveBeenCalledWith(ctrl.model.scene.crosshairPos)
-  })
-
-  test('pointer anchor falls back to the crosshair in a mesh-only scene', () => {
-    // screenSlicePick declines when no volumes are loaded
-    const { ctrl } = fakeCtrl({ anchor: 'pointer', volumes: [] })
-    const mm = resolveWheelZoomAnchorMM(ctrl, 25, 75, hit)
-    expect(mm).toEqual(CROSSHAIR_MM)
   })
 })

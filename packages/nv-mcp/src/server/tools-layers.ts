@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import {
   MESH_ARG,
+  NAME_ARG,
   named,
   registerSimple,
   rgba,
@@ -156,10 +157,7 @@ export const LAYER_SCHEMAS = {
       .string()
       .min(1)
       .describe('Where the mesh is: an address the page can fetch.'),
-    name: z
-      .string()
-      .optional()
-      .describe('A name for it; the file name otherwise.'),
+    name: NAME_ARG,
     replace: z
       .boolean()
       .optional()
@@ -183,7 +181,7 @@ export const LAYER_SCHEMAS = {
       .array(
         z.object({
           url: LAYER_URL,
-          name: z.string().optional(),
+          name: NAME_ARG,
           ...LAYER_FIELDS,
         }),
       )
@@ -262,7 +260,7 @@ export const LAYER_SCHEMAS = {
     ...TAB_ARG,
     mesh: MESH_ARG.optional(),
     url: LAYER_URL,
-    name: z.string().optional(),
+    name: NAME_ARG,
     ...LAYER_FIELDS,
   },
   set_mesh_layer: {
@@ -300,10 +298,7 @@ export const LAYER_SCHEMAS = {
       .string()
       .min(1)
       .describe('Where the signal is: an address the page can fetch.'),
-    name: z
-      .string()
-      .optional()
-      .describe('A name for it; the file name otherwise.'),
+    name: NAME_ARG,
     replace: z
       .boolean()
       .optional()

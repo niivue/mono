@@ -32,7 +32,7 @@ that `setVolume` takes later, so you load and adjust with one vocabulary:
 | `opacity` | 0 to 1 |
 | `visible` | Hide a volume without changing its opacity |
 | `isColorbarVisible` | Whether this volume gets a colorbar |
-| `urlImageData` | The data file for formats with a separate header, such as AFNI `.HEAD`/`.BRIK` |
+| `urlImageData` | The data file for formats with a separate header, such as NIfTI `.hdr`/`.img` or AFNI `.HEAD`/`.BRIK` |
 | `limitFrames4D` | Load only the first N frames of a 4D series |
 
 ## Several volumes
@@ -84,7 +84,8 @@ input.onchange = async () => {
 ```
 
 If you do not know whether a file is a volume, a mesh or a signal, call
-`nv.loadImage(file)`. It picks the loader from the file extension.
+`nv.loadImage(file)`. It picks the loader from the file extension, or from
+`name` when the URL has none.
 
 Drag and drop is on by default. Drop a file on the canvas and NiiVue loads it with `loadImage`, replacing what was shown.
 A dropped `.nvd` document goes to `loadDocument`, and a `.json` sidecar
@@ -152,7 +153,8 @@ See [dcm2niix](/plugins/dcm2niix/) for a live demo and more options.
 AFNI file, compressed or not, and stops the download there, even on servers
 without range requests. An AFNI `.BRIK` streams when gzipped, or uncompressed
 with a known size (a local file, or a `Content-Length`); otherwise it
-downloads whole. Click the graph's ellipsis to fetch the full series. See
+downloads whole, as a NIfTI `.hdr`/`.img` pair always does. Click the graph's
+ellipsis to fetch the full series. See
 [Timeseries](/gallery/vox-4d/).
 
 OME-Zarr stores load one pyramid level at a time. `loadOmeZarrVolumes`

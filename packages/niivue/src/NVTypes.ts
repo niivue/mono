@@ -398,6 +398,8 @@ export type NVImage = {
   _sourceFile?: File
   /** @internal Absolute URL `url` was fetched from (reloads and copy links use it). Runtime-only. */
   _fetchedUrl?: string
+  /** @internal `name` at load, which may have chosen the reader; a rename leaves it. Runtime-only. */
+  _sourceName?: string
   /** @internal The label table the file carries, drawn unless a colormap is given. Runtime-only. */
   _labelTable?: ColorTable
   /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
@@ -414,6 +416,8 @@ export type NVImage = {
    * matching {@link _sourceFile}.
    */
   _urlImageData?: string | File
+  /** @internal `_urlImageData` is not what the header URL alone would load, so a document embeds it. Runtime-only. */
+  _isPairUnlinkable?: boolean
   [key: string]: unknown
 }
 
@@ -717,8 +721,9 @@ export type NVMesh = {
   isLegendVisible?: boolean
   /** Source URL or filename */
   url?: string
-  /** @internal See NVImage `_fetchedUrl` and `_edited`. Runtime-only. */
+  /** @internal See NVImage `_fetchedUrl`, `_sourceName` and `_edited`. Runtime-only. */
   _fetchedUrl?: string
+  _sourceName?: string
   _edited?: boolean
   /** Display name */
   name?: string
@@ -827,6 +832,10 @@ export type Rotation2D = 0 | 90 | 180 | 270
  */
 export type SliceAlignment = 'world' | 'image'
 
+/** Where the hero tile sits. `'auto'`: left on a canvas wider than tall unless
+ * `multiplanarType` is `ROW`, else top. */
+export type HeroPosition = 'auto' | 'left' | 'top'
+
 export type LayoutConfig = {
   sliceType: number
   mosaicString: string
@@ -834,6 +843,7 @@ export type LayoutConfig = {
   multiplanarType: number
   heroFraction: number
   heroSliceType: number
+  heroPosition: HeroPosition
   isEqualSize: boolean
   isMosaicCentered: boolean
   margin: number
@@ -1552,6 +1562,7 @@ export type NiiVueOptions = {
   multiplanarType?: number
   heroFraction?: number
   heroSliceType?: number
+  heroPosition?: HeroPosition
   isEqualSize?: boolean
   isMosaicCentered?: boolean
   tileMargin?: number
@@ -1851,8 +1862,8 @@ export type ImageFromUrlOptions = {
   url: string | File
   /**
    * URL or File for detached image data (e.g., AFNI .HEAD/.BRIK). Optional for
-   * an AFNI `.HEAD` URL: when omitted, the `.BRIK` or `.BRIK.gz` beside it is
-   * used, whichever exists first.
+   * an AFNI `.HEAD` or NIfTI `.hdr` URL: when omitted, the `.BRIK` or `.img`
+   * (or its `.gz`) beside it is used, whichever exists first.
    */
   urlImageData?: string | File
   /** Display name. Its extension selects the reader when the URL has no known volume suffix. */
@@ -1890,10 +1901,9 @@ export type ImageFromUrlOptions = {
    * MGH/MGZ and AFNI, compressed or not, from a URL or local `File`, read only
    * the header + first N frames (other formats, and an AFNI BRIK that is
    * neither gzipped nor raw of known size, load whole, then truncate).
-   * Without it, a 4D volume larger than the browser's ~2 GiB ArrayBuffer cap
-   * auto-caps to as-many-frames-as-fit. Remaining frames can be loaded later
-   * via `loadDeferred4DVolumes()` (not yet supported for a dropped local `File`
-   * whose remaining frames exceed the cap).
+   * Without it, a 4D volume the browser cannot allocate whole is cut to the
+   * frames that fit in 1.9 GB. Remaining frames can be loaded later
+   * via `loadDeferred4DVolumes()`, memory permitting.
    */
   limitFrames4D?: number
   /** Volume opacity 0-1 (default: 1) */
@@ -1943,7 +1953,7 @@ export type MeshLayerFromUrlOptions = {
    * files bound into one label layer, like `mris_label2annot`.
    */
   url: string | File | (string | File)[]
-  /** Display name for this layer */
+  /** Display name. Its extension selects the reader when the URL has no known one. */
   name?: string
   /** Colormap name (default: 'warm') */
   colormap?: string
@@ -1981,7 +1991,7 @@ export type MeshLayerFromUrlOptions = {
 export type MeshFromUrlOptions = {
   /** URL or File pointing to the mesh */
   url: string | File
-  /** Display name for this mesh */
+  /** Display name. Its extension selects the reader when the URL has no known one. */
   name?: string
   /** Mesh opacity 0-1 (default: 1) */
   opacity?: number

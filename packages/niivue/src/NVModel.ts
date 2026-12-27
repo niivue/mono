@@ -38,7 +38,10 @@ import { isMeshDrawn } from '@/view/NVMeshVisibility'
 import { resolveNegativeRange } from '@/view/NVUILayout'
 import { isVolumeDrawn } from '@/view/NVVolumeVisibility'
 import { loadVolumePrepared } from '@/volume/loadBridge'
-import { resolvePairedImage } from '@/volume/pairedImage'
+import {
+  pairedImageUrlCandidates,
+  resolvePairedImage,
+} from '@/volume/pairedImage'
 import {
   extractVoxelFid,
   getVoxelValue,
@@ -1449,8 +1452,8 @@ export default class NVModel {
         : Math.max(1, Math.floor(limitFrames4D))
     const urlString = typeof url === 'string' ? url : url.name
     const name = overrides.name ?? urlString
-    // A `.HEAD` URL with no explicit `urlImageData` is paired with the `.BRIK`
-    // (or `.BRIK.gz`) beside it, as the original NiiVue did. The resolved value
+    // A `.HEAD` or `.hdr` URL with no explicit `urlImageData` is paired with the
+    // data file beside it, as the original NiiVue did for AFNI. The resolved value
     // is stashed below exactly like an explicit one.
     // Fetch, probe and link absolute URLs resolved now, before any await: a
     // route change or <base> must not split header, data and saved link.
@@ -1475,6 +1478,7 @@ export default class NVModel {
       // A dropped File has no URL to re-fetch; keep it so a deferred 4D reload can
       // re-open it. Runtime-only (the NVDocument serializer allowlists fields).
       ...(url instanceof File ? { _sourceFile: url } : { _fetchedUrl: href }),
+      _sourceName: name,
       // Detached-header formats (AFNI .HEAD+.BRIK, NRRD .nhdr+.raw, MRtrix
       // detached .mif, MetaImage detached .mha) need the paired image bytes
       // on every (re-)load; without it the readers throw "pairedImgData not
@@ -1483,6 +1487,10 @@ export default class NVModel {
       // the header URL/File. Runtime-only, same allowlist contract as
       // _sourceFile above.
       ...(pairedImage != null ? { _urlImageData: pairedImage } : {}),
+      // A document saves only the header URL, whose reload takes the first sibling.
+      _isPairUnlinkable:
+        urlImageData != null &&
+        pairedImage !== pairedImageUrlCandidates(href ?? '')[0],
       ...ownFrameSource(overrides.frameSource),
     }
     NVCmaps.resolveDefaultWindow(prepared)

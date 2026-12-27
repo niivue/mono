@@ -5,7 +5,7 @@ import {
   readDevImageBuffer,
   serveDevImages,
 } from '@/testing/headless'
-import { loadVolume, volumeFormat } from './NVVolume'
+import { loadVolume, VolumeTooLargeError, volumeFormat } from './NVVolume'
 import * as afni from './readers/afni'
 import * as mgh from './readers/mgh'
 import * as nii from './readers/nii'
@@ -166,5 +166,39 @@ test('a streamed load matches the format reader', async () => {
     }
   } finally {
     server.stop()
+  }
+})
+
+test('an image over maxBytes is declined unread, not loaded whole', async () => {
+  const file = await truncated4D()
+  await expect(
+    loadVolume(file, null, Infinity, 'trunc4d.nii.gz', FRAME),
+  ).rejects.toBeInstanceOf(VolumeTooLargeError)
+})
+
+test('a deferred reload that returns fewer frames keeps the ones shown', async () => {
+  const series = (frames: number) =>
+    new Response(
+      niftiBytes({
+        dims: [4, 4, 4, frames],
+        datatype: 'uint16',
+        voxel: (i) => i,
+      }),
+    )
+  // A shorter reply stands in for a reload cut to the memory available.
+  const fetchMock = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(series(10))
+    .mockResolvedValueOnce(series(3))
+  const nv = new NiiVue()
+  try {
+    await nv.loadVolumes([{ url: '/bold.nii', limitFrames4D: 5 }])
+    const vol = nv.volumes[0]
+    await nv.setFrame4D(vol.id as string, 4)
+    await nv.loadDeferred4DVolumes(vol.id as string)
+    expect([vol.frame4D, vol.nFrame4D, vol.nTotalFrame4D]).toEqual([4, 5, 5])
+    expect(vol.img?.length).toBe(320)
+  } finally {
+    fetchMock.mockRestore()
+    nv.destroy()
   }
 })

@@ -15,8 +15,11 @@
 
 import * as NVLoader from '@/NVLoader'
 import { hdrToTransferable } from '@/volume/hdrTransfer'
-import { loadVolume, nii2volume } from '@/volume/NVVolume'
+import { loadVolume, nii2volume, VolumeTooLargeError } from '@/volume/NVVolume'
 import { post } from './workerPost'
+
+/** Chromium cannot transfer 2 GiB: the main thread loads such a volume. */
+const MAX_TRANSFER_BYTES = 2 ** 31 - 1
 
 interface LoadRequest {
   _wbId: number
@@ -39,14 +42,15 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     // Delegate to `loadVolume` rather than repeating fetch + reader lookup.
     // The hand-rolled copy that used to live here skipped `loadVolume`'s bounded
     // 4D fast path, so a `limitFrames4D` request fetched and inflated every
-    // frame and only then threw them away in `nii2volume`. `loadVolume` also
-    // owns the >2 GiB oversize recovery, which this path silently lacked.
+    // frame and only then threw them away in `nii2volume`. An image too large
+    // to transfer out is declined here and loads on the main thread.
     const fileName = name ?? NVLoader.getName(url)
     const { hdr, img, labelTable, isOrientationUnknown } = await loadVolume(
       url,
       urlImageData ?? null,
       limitFrames4D ?? Infinity,
       fileName,
+      MAX_TRANSFER_BYTES,
     )
     const volume = nii2volume(
       hdr,
@@ -70,10 +74,16 @@ self.onmessage = async (e: MessageEvent<LoadRequest>) => {
     post({
       _wbId: id,
       _wbError: err instanceof Error ? err.message : String(err),
-      _wbErrorName: 'VolumeLoadError',
+      _wbErrorName:
+        err instanceof VolumeTooLargeError ? undefined : 'VolumeLoadError',
     })
     return
   }
   // Untagged: a failure here is transport, not payload, so the bridge may retry.
-  post({ _wbId: id, volume: wire }, transfer)
+  try {
+    post({ _wbId: id, volume: wire }, transfer)
+  } catch (err) {
+    // An async throw would never reach the bridge, and the load would hang.
+    post({ _wbId: id, _wbError: String(err) })
+  }
 }

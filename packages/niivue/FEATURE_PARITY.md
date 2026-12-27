@@ -36,7 +36,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `loadFromUrl/File/ArrayBuffer` generic loaders | ✅ | Via `useLoader` plugin system |
 | DICOM loading | ✅ | Convert in the browser with `@niivue/dcm2niix` (WASM), then load the NIfTI |
 | `loadDeferred4DVolumes()` | ✅ | |
-| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads as many frames as fit under V8's ~2 GiB `ArrayBuffer` cap. |
+| Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads every frame, or those that fit in 1.9 GB when the browser cannot allocate them all. |
 | `getZarrVolume()` / Zarr format | ✅ | `@niivue/nv-ext-tile/zarr`: OME-Zarr multiscale stores via `loadOmeZarrVolumes` / `fetchOmeZarr` (whole level) and `streamOmeZarr` / `fetchOmeZarrChunkedSource` (streamed chunks); see `packages/nv-ext-tile/notes/ome-zarr-format.md` |
 | `NVImage` static loaders (`loadFromUrl/File/Base64`) | ✅ | Through the controller: `loadVolumes`/`addVolume` take a URL or `File` (`loadFiles` for dropped files). `NVImage` is plain data, not a class |
 
@@ -73,7 +73,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | JSON document (export + import) | ✅ (new) | `serializeDocument({ format: 'json' })` / `saveDocument('x.json')` writes a human-readable/portable JSON NVD (typed arrays base64-tagged); `loadDocument` sniffs JSON vs CBOR and reads either. Same document structure as the CBOR `.nvd`. `documentJson.ts`. |
 | Import classic-NiiVue (legacy) JSON `.nvd` | ✅ via converter | Offline converter (`bun run convert:legacy <in> <out.nvd\|.json>`, `documentLegacy.ts`): maps the classic `opts`/`sceneData`/`imageOptionsArray`/`meshesString` to our format, LINKING volumes/meshes by their URL (embedded base64 blobs are not decoded — the URLs must be reachable). Not a runtime loader; a one-shot translation to a new-format document. |
 | Sparse SETTINGS (omit defaults; fill on load) | ✅ (new) | v9: `serialize()` omits any setting equal to its default (all 8 config groups). On load a specified setting always wins; an omitted setting is filled per a **fill policy** — DEFAULT resets it to its built-in default (a document is a complete scene), `'current'` keeps the instance value. Save control: `nv.settingsSavePolicy` (`neverSave`/`alwaysSave`); load control: `nv.settingsFillPolicy` / `loadDocument(src, { fill })` (group or `'group.key'`). Crosshair persistence = `{ 'scene.crosshairPos': 'current' }`. `documentSettings.ts` (`sparsifyGroup`/`fillGroup`). A mono addition. |
-| Sparse / dataless document (link volumes and meshes by URL) | ✅ | `serializeDocument({ linkData: true })` (or `saveDocument(name, { linkData: true })`) emits a document that references each volume and mesh by `url` instead of embedding its bytes; one with no linkable URL (drag-drop, `blob:`/`data:`) still embeds so it always round-trips. `linkUrl` rewrites each linked URL (e.g. to a bundle id that `loadDocument`'s `resolveUrl` maps back) or returns `null` to embed. A linked mesh keeps its layer values and connectome options embedded; tracts always embed (scalars merged from separate TSF/TXT files at load are not recorded). Verified: a linked mni152 doc is ~1 KB vs ~11 MB embedded. |
+| Sparse / dataless document (link volumes and meshes by URL) | ✅ | `serializeDocument({ linkData: true })` (or `saveDocument(name, { linkData: true })`) emits a document that references each volume and mesh by `url` instead of embedding its bytes; one with no linkable URL (drag-drop, `blob:`/`data:`), or whose URL would reload differently (an explicit `urlImageData` other than the first sibling, a rename that hides the format), still embeds so it always round-trips. `linkUrl` rewrites each linked URL (e.g. to a bundle id that `loadDocument`'s `resolveUrl` maps back) or returns `null` to embed. A linked mesh keeps its layer values and connectome options embedded; tracts always embed (scalars merged from separate TSF/TXT files at load are not recorded). Verified: a linked mni152 doc is ~1 KB vs ~11 MB embedded. |
 | Hydrate linked volumes on load | ✅ | `prepareVolume`'s `else if (v.url)` branch fetches from the URL when embedded `data` is absent (pre-existing), so a linked document rehydrates on open — verified end-to-end with `linkData` saves. |
 
 ## 6. Volume Management
@@ -149,7 +149,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `multiplanarType` (auto/column/grid/row) | ✅ | Property |
 | View mode hotkey (V cycles slice type) | ✅ | `isViewModeHotKeyEnabled` (off by default; old was on). Key fixed to V, not configurable like `viewModeHotKey`. Like 0.6, all hotkeys act only on the viewer under the pointer |
 | `setCustomLayout` / `clearCustomLayout` / `getCustomLayout` | ✅ | `customLayout` property + `clearCustomLayout()` |
-| `heroFraction` / `heroSliceType` | ✅ | Properties |
+| `heroFraction` / `heroSliceType` / `heroPosition` | ✅ | Properties |
 | Mosaic view | ✅ | `mosaicString` property |
 | `setBounds()` | ✅ | |
 | `clearBounds()` | ✅ | Equivalent to `setBounds([0, 0, 1, 1])` |
@@ -376,7 +376,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox`/`vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No per-image conversion and no `nv.frac2mm` |
+| Coordinate conversion (frac↔mm↔vox) | ⚠️ | Controller `vox2mm`/`mm2vox` (any volume, by index) and `vox2frac` (base volume); `nv.model.scene2mm`/`mm2scene` (scene fractions). No `nv.frac2mm` |
 | `getValue()` / `getValues()` / `getVolumeData()` / `setVolumeData()` | ⚠️ | Read `volume.img` (plain data); write with `updateVolumeData`. No `getValue`/`getValues` helpers |
 | `getImageMetadata()` / `hdr` / `dims` | ✅ | Plain fields: `hdr`, `dimsRAS`, `pixDimsRAS` |
 | `calMinMax()` / `calculateRAS()` | ✅ | Internal utilities in `volume/utils.ts` |
@@ -402,7 +402,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Format | Status |
 |--------|--------|
-| NIfTI (.nii/.nii.gz) | ✅ |
+| NIfTI (.nii/.nii.gz, .hdr/.img) | ✅ |
 | Complex NIfTI (COMPLEX64/128, not MRSI) | ✅ real part, as 0.6. Demo: `examples/vox.basic.html` (complex) |
 | NRRD | ✅ |
 | MRtrix MIF | ✅ |

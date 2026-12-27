@@ -158,6 +158,7 @@ import type {
   CustomLayoutTile,
   DrawTool,
   FocusBox,
+  HeroPosition,
   ImageFromUrlOptions,
   LodCompensationLevel,
   LodCompensationReport,
@@ -1402,7 +1403,7 @@ export default class NiiVue extends EventTarget {
    * convention and the CSS-pixel/devicePixelRatio conversion.
    *
    * Returns null when the point misses every tile, lands on a 3D render tile,
-   * or no volume is loaded. World coordinates are in the scene's
+   * or nothing is loaded. World coordinates are in the scene's
    * unit: that of the first volume that states one (`xyzt_units`), else mm.
    */
   canvasToMM(
@@ -1592,6 +1593,21 @@ export default class NiiVue extends EventTarget {
   }
   set heroSliceType(v: number) {
     this._set('layout', 'heroSliceType', v)
+  }
+
+  /**
+   * Where the hero tile sits, with the slices in the rest of the canvas:
+   * `'left'`, `'top'`, or `'auto'`, which picks left on a canvas wider than
+   * tall, else top. A `ROW` of slices suits the full width, so `'auto'` puts
+   * the hero above it.
+   * @default 'auto'
+   * @example nv1.heroPosition = 'top'
+   */
+  get heroPosition(): HeroPosition {
+    return this.model.layout.heroPosition
+  }
+  set heroPosition(v: HeroPosition) {
+    this._set('layout', 'heroPosition', v)
   }
 
   get isEqualSize(): boolean {
@@ -5161,9 +5177,7 @@ export default class NiiVue extends EventTarget {
     options: Record<string, unknown>,
     replace: boolean,
   ): Promise<void> {
-    const ext = NVLoader.getFileExt(
-      typeof pathOrFile === 'string' ? pathOrFile : pathOrFile.name,
-    )
+    const name = options.name as string | undefined
     const asSignal = options.asSignal as boolean | undefined
     const sidecar = (options.sidecar as SignalSidecar | undefined) ?? null
     const { asSignal: _as, sidecar: _sc, ...rest } = options
@@ -5175,12 +5189,15 @@ export default class NiiVue extends EventTarget {
       (e) => !volumeExts.includes(e) && !meshExts.includes(e),
     )
 
+    const { ext } = NVLoader.resolveFormat(pathOrFile, name, (e) =>
+      [meshExts, signalExts, volumeExts].some((exts) => exts.includes(e)),
+    )
     const knownSignal = asSignal === true || signalOnly.includes(ext)
     // A pending document applies whole or not at all: anything but a known
     // signal (a .nii is known only after its header read) cancels it now.
     if (replace && !knownSignal) this._documentLoad?.abort()
     if (knownSignal) {
-      await this.loadSignals([{ url: pathOrFile, sidecar }])
+      await this.loadSignals([{ url: pathOrFile, name, sidecar }])
       return
     }
     if (meshExts.includes(ext)) {
@@ -5210,7 +5227,7 @@ export default class NiiVue extends EventTarget {
           meta = await fetchSidecar(pathOrFile)
         }
         if (scene !== this._loadSeq.scene) return // a document replaced it
-        await this.loadSignals([{ url: pathOrFile, sidecar: meta }])
+        await this.loadSignals([{ url: pathOrFile, name, sidecar: meta }])
         return
       }
     }
@@ -6507,8 +6524,9 @@ export default class NiiVue extends EventTarget {
    * Updates the volume's calibration range and triggers a GPU update. A
    * streamed volume reads its histogram sample (see {@link volumeHistogram}).
    * A frame-source volume holds only its shown frame; another `frame` throws.
-   * @param percentiles - [low, high] in percent (default [2, 98]); zeros are
-   *   left out of the population, as for the default window.
+   * @param percentiles - [low, high] in percent, of the whole frame. Omitted:
+   *   the default window, 2% to 98% of the central half of each axis. Zeros are
+   *   left out of the population either way.
    */
   async recalculateCalMinMax(
     volumeIndex: number,
@@ -6540,7 +6558,10 @@ export default class NiiVue extends EventTarget {
         `recalculateCalMinMax: ${vol.name} holds only frame ${held}; show frame ${frame} first`,
       )
     const f = vol.frameSource ? 0 : (frame ?? vol.frame4D ?? 0)
-    const image = vol.img ? vol : this._chunkedOf(vol)?.histogramSample?.image
+    const sample = vol.img ? null : this._chunkedOf(vol)?.histogramSample
+    const image = vol.img ? vol : sample?.image
+    // The probe is already a central crop: use all of it.
+    if (sample?.coverage === 'sample') percentiles ??= [2, 98]
     if (!image) {
       log.warn(`recalculateCalMinMax: volume ${volumeIndex} has no sample`)
       return
@@ -6598,12 +6619,13 @@ export default class NiiVue extends EventTarget {
       // common self-contained-NII case, in which case `loadVolume`'s second arg
       // (null) just stays at its default.
       // `name` forwarded: a filename-sensitive reader (MGH label inference,
-      // VMR .v16/.vmr) must take the same branch on reload as on first load.
+      // VMR .v16/.vmr) must take the same branch on reload as on first load,
+      // whatever the volume has been renamed since.
       const nii = await NVVolume.loadVolume(
         src,
         vol._urlImageData ?? null,
         Infinity,
-        vol.name,
+        vol._sourceName ?? vol.name,
       )
       // Reconstruct through nii2volume so datatype/intent conversions (e.g.
       // DT_FLOAT64 -> DT_FLOAT32) are REAPPLIED. The re-fetched bytes are raw, so
@@ -6625,6 +6647,17 @@ export default class NiiVue extends EventTarget {
         log.warn(
           'loadDeferred4DVolumes: controller destroyed or volume removed during reload; discarding result',
         )
+        return
+      }
+      // No progress: the rest don't fit in memory. Keep the frames shown, which
+      // can outnumber those a cut reload returns, and collapse nTotalFrame4D so
+      // the graph stops offering an ellipsis the user can never satisfy.
+      if (loadedFrames <= prevFrames) {
+        log.warn(
+          `loadDeferred4DVolumes: only ${prevFrames} of ${vol.nTotalFrame4D} frames fit in memory; remaining frames can't be loaded.`,
+        )
+        vol.nTotalFrame4D = prevFrames
+        this.drawScene()
         return
       }
       // Snapshot the fields we replace so a GPU upload failure rolls them back —
@@ -6660,21 +6693,9 @@ export default class NiiVue extends EventTarget {
       vol._labelTable = rebuilt._labelTable
       NVModel.settleTableHint(vol)
       vol.nVox3D = rebuilt.nVox3D
-      // The re-fetch may have been capped by the ~2 GiB ArrayBuffer limit, so use
+      // The re-fetch may have been cut to the memory available, so use
       // the frames actually reconstructed — not the header total.
       vol.nFrame4D = Math.min(loadedFrames, vol.nTotalFrame4D ?? loadedFrames)
-      // No progress: the reload capped to the same (or fewer) frames — the rest
-      // genuinely don't fit under the cap. Collapse nTotalFrame4D so the graph stops
-      // offering a deferred ellipsis the user can never satisfy.
-      if (
-        loadedFrames <= prevFrames &&
-        vol.nFrame4D < (vol.nTotalFrame4D ?? 0)
-      ) {
-        log.warn(
-          `loadDeferred4DVolumes: only ${vol.nFrame4D} of ${vol.nTotalFrame4D} frames fit under the ~2 GiB limit; remaining frames can't be loaded.`,
-        )
-        vol.nTotalFrame4D = vol.nFrame4D
-      }
       vol.calMin = rebuilt.calMin
       vol.calMax = rebuilt.calMax
       vol.robustMin = rebuilt.robustMin
@@ -6704,17 +6725,25 @@ export default class NiiVue extends EventTarget {
     }
   }
 
-  /** A RAS voxel of the base volume in world mm (null without a volume). */
-  vox2mm(vox: [number, number, number]): [number, number, number] | null {
-    const vol = this.volumes[0]
+  /** A RAS voxel of a volume (default: the base volume) in world mm, or null
+   * without that volume. */
+  vox2mm(
+    vox: [number, number, number],
+    volumeIndex = 0,
+  ): [number, number, number] | null {
+    const vol = this.volumes[volumeIndex]
     if (!vol?.matRAS) return null
     const mm = NVTransforms.vox2mm(null, vox, vol.matRAS)
     return [mm[0], mm[1], mm[2]]
   }
 
-  /** World mm as a fractional RAS voxel of the base volume (null without one). */
-  mm2vox(mm: [number, number, number]): [number, number, number] | null {
-    const vol = this.volumes[0]
+  /** World mm as a fractional RAS voxel of a volume (default: the base volume),
+   * or null without that volume. */
+  mm2vox(
+    mm: [number, number, number],
+    volumeIndex = 0,
+  ): [number, number, number] | null {
+    const vol = this.volumes[volumeIndex]
     if (!vol?.matRAS) return null
     const vox = NVTransforms.mm2vox(vol, mm, true)
     return [vox[0], vox[1], vox[2]]

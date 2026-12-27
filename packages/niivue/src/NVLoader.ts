@@ -133,6 +133,29 @@ export function getFileExt(
   return upperCase ? ext : ext.toLowerCase()
 }
 
+/** A known URL suffix wins over the display name. Object URLs may supply
+ * a filename via `name` or OpenNeuro's `?filename=` parameter. */
+export function resolveFormat(
+  url: string | File,
+  name: string | undefined,
+  isKnown: (ext: string) => boolean,
+): { ext: string; source: string | File } {
+  const ext = getFileExt(url)
+  if (typeof url !== 'string' || isKnown(ext)) return { ext, source: url }
+  if (name && name !== url) {
+    const named = getFileExt(name)
+    if (isKnown(named)) return { ext: named, source: name }
+  }
+  const path = url.split('#', 1)[0]
+  const query = path.indexOf('?')
+  if (query >= 0) {
+    const filename = new URLSearchParams(path.slice(query + 1)).get('filename')
+    const named = getFileExt(filename)
+    if (filename && isKnown(named)) return { ext: named, source: filename }
+  }
+  return { ext, source: url }
+}
+
 /** Build an extension → module map from a module registry (`_registry.ts`). */
 export function buildExtensionMap<T extends { extensions?: string[] }>(
   modules: Record<string, T>,

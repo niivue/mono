@@ -1,4 +1,5 @@
 import type { SignalSidecar } from '@/NVTypes'
+import { splitUrlSuffix } from '@/volume/pairedImage'
 
 /**
  * Derive the sibling `.json` sidecar path for a signal data file by stripping
@@ -13,7 +14,10 @@ export function siblingJsonUrl(dataPath: string): string {
     }
   }
   const dot = dataPath.lastIndexOf('.')
-  return dot >= 0 ? `${dataPath.slice(0, dot)}.json` : `${dataPath}.json`
+  // A dot before the last slash is in a folder or host name.
+  return dot > dataPath.lastIndexOf('/')
+    ? `${dataPath.slice(0, dot)}.json`
+    : `${dataPath}.json`
 }
 
 function firstNumber(v: unknown): number | undefined {
@@ -94,7 +98,8 @@ export function hasMrsFields(s: SignalSidecar): boolean {
  */
 export async function fetchSidecar(dataUrl: string): Promise<SignalSidecar> {
   try {
-    const resp = await fetch(siblingJsonUrl(dataUrl))
+    const { path, suffix } = splitUrlSuffix(dataUrl)
+    const resp = await fetch(siblingJsonUrl(path) + suffix)
     if (!resp.ok) return {}
     return parseSidecar(await resp.json())
   } catch {

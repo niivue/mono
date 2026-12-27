@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import * as nifti from 'nifti-reader-js'
 import { pairedImageUrlCandidates, resolvePairedImage } from './pairedImage'
+import { read } from './readers/nii'
 
 /** A fetch stand-in that serves `files` by URL and 404s everything else. */
 function fakeFetch(files: Record<string, BodyInit>): {
@@ -31,6 +33,14 @@ describe('pairedImageUrlCandidates', () => {
       'data/anat+tlrc.brik',
       'data/anat+tlrc.brik.gz',
     ])
+  })
+
+  test('pairsANiftiHdrWithImgInTheSameCase', () => {
+    expect(pairedImageUrlCandidates('/v/t1.hdr')).toEqual([
+      '/v/t1.img',
+      '/v/t1.img.gz',
+    ])
+    expect(pairedImageUrlCandidates('/v/T1.HDR')[0]).toBe('/v/T1.IMG')
   })
 
   test('carriesAQueryStringAndFragmentToEachCandidate', () => {
@@ -115,5 +125,36 @@ describe('resolvePairedImage', () => {
     const file = new File(['x'], 'epi+orig.HEAD')
     expect(await resolvePairedImage(file, null, fetch)).toBeNull()
     expect(requested).toEqual([])
+  })
+})
+
+describe('NIfTI pair', () => {
+  const voxels = new Uint8Array(24).fill(1, 0, 2)
+  // Those voxels as gzip: also 24 bytes, so the length does not tell them apart.
+  const gzipped = new Uint8Array([
+    31, 139, 8, 0, 0, 0, 0, 0, 0, 19, 99, 100, 100, 192, 10, 0, 211, 69, 151,
+    185, 24, 0, 0, 0,
+  ])
+
+  test.each([
+    ['NIfTI-1', () => new nifti.NIFTI1(), 'ni1', 'n+1', 352],
+    ['NIfTI-2', () => new nifti.NIFTI2(), 'ni2', 'n+2', 544],
+  ] as const)('reads %s, and keeps a single-file header', async (_, create, magic, savedMagic, savedOffset) => {
+    const hdr = create()
+    hdr.littleEndian = true
+    hdr.dims = [3, 4, 3, 2, 1, 1, 1, 1]
+    hdr.datatypeCode = 2
+    hdr.numBitsPerVoxel = 8
+    hdr.magic = magic
+    hdr.extensionFlag = [1, 0, 0, 0]
+    hdr.addExtension(new nifti.NIFTIEXTENSION(16, 6, new ArrayBuffer(8), true))
+    hdr.vox_offset = 0 // into the .img, so not past the extension
+    for (const data of [voxels, gzipped]) {
+      const vol = await read(hdr.toArrayBuffer(true), undefined, data.buffer)
+      expect(new Uint8Array(vol.img as ArrayBuffer)).toEqual(voxels)
+      expect(vol.hdr.magic.slice(0, 3)).toBe(savedMagic)
+      expect(vol.hdr.vox_offset).toBe(savedOffset)
+      expect((vol.hdr as nifti.NIFTI1).extensions[0].ecode).toBe(6)
+    }
   })
 })

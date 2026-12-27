@@ -35,9 +35,14 @@ Same pattern for: mesh readers (`mesh/readers/`), volume readers (`volume/reader
 
 ### Partial 4D loading (`limitFrames4D`)
 
-A 4D volume whose full extent exceeds V8's ~2 GiB single-`ArrayBuffer` cap (e.g. a
-344x344x127x45 float32 PET ≈ 2.5 GiB) can NOT be held in one buffer, so
-`limitFrames4D` is not just a speed-up.
+Every frame loads by default, past 2 GiB too: Chromium, Firefox and WebKit all
+allocate a single 8 GB `ArrayBuffer` (measured 2026-12; Chromium refuses 12 GB).
+Only when the allocation throws does `readFrames` cut the series to
+`FALLBACK_BYTES` (1.9 GB) and warn, with `console.warn` rather than the
+level-gated `log.*`: silent data loss must always surface. Chromium cannot transfer 2 GiB out of a
+worker, so the worker declines a larger image from its header
+(`VolumeTooLargeError`) and the main thread streams it. An allocation that succeeds can still exhaust
+a small device, so `limitFrames4D` is not just a speed-up.
 
 **Streamed loads.** NIfTI (1 or 2, either byte order), MGH/MGZ and AFNI
 (`.HEAD` + `.BRIK`) always load through `NVVolume.streamVolume`, with or without
@@ -57,12 +62,6 @@ dims describe the full extent), so `nii2volume` reports `nFrame4D` "N of
 the gzip magic, a decode error) returns null, and the format's whole-file reader
 loads it and reports the error. AFNI's `vox_offset` describes the NIfTI it would
 save as; its BRIK voxels start at byte 0.
-
-**Auto-cap.** Without `limitFrames4D`, and on the "load deferred frames" path
-(`loadDeferred4DVolumes`, no limit), `readFrames` still loads **as many whole frames
-as fit** under `MAX_VOLUME_BYTES` (~1.77 GiB) and then emits an **always-visible**
-`console.warn` (the only justified bypass of the level-gated `log.*`: silent data
-loss must be surfaced regardless of `logLevel`).
 
 **Frame count follows the data, not the request.** `nii2volume` clamps `nFrame4D`
 to `min(floor(limit)-or-total, framesInImg, nTotalFrame4D)` where `framesInImg` is
@@ -85,8 +84,8 @@ dropped `File` has no URL to re-fetch, so `prepareVolume` stashes the original `
 as runtime-only `_sourceFile` (never serialized — NVDocument allowlists fields) and
 the reload re-opens that. A per-volume in-flight guard (`_deferredReloads`) drops
 duplicate clicks. When the reload makes **no progress** (the remaining frames still
-don't fit under the cap — e.g. a 2.5 GiB drop stuck at 35/40), it collapses
-`nTotalFrame4D` to the loaded count so the graph stops offering a deferred action the
+don't fit in memory), it keeps the frames shown and collapses
+`nTotalFrame4D` to their count so the graph stops offering a deferred action the
 user can't satisfy. The deferred graph click (`interactions.ts`) is fire-and-forget
 with a `.catch` (and the reload rolls CPU state back if `updateGLVolume` throws).
 
@@ -124,8 +123,7 @@ all are edge cases or pre-existing, the common paths are verified working):
   whole-prefix concat and no header-drop `slice` — the two big synchronous multi-GB
   copies are gone (measured ~550 ms faster + ~1.9 GiB less transient on a 2.5 GiB
   PET). `nii2volume` also skips its truncation slice when `img.byteLength ===
-  keepBytes` (always true for the partial path now). The per-`ArrayBuffer` 2 GiB
-  limit is never exceeded. NOTE: a ~1 s main-thread freeze remains on a multi-GB
+  keepBytes` (always true for the partial path now). NOTE: a ~1 s main-thread freeze remains on a multi-GB
   capped load, but it is the **GPU texture upload** (scales linearly with image
   size: ~190/510/990 ms for 5/15/31 frames), NOT the decompression — addressing it
   needs chunked/frame-by-frame texture upload with yields in the view layer
@@ -158,25 +156,24 @@ path: `workers/volumeLoad.worker.ts` reimplemented `loadVolume` (its own
 called `loadVolume(url, paired)` with no third argument, which defaults to
 `Infinity`. So every frame was fetched and inflated and then discarded by
 `nii2volume`; a 105-frame DWI peaked at 601 MB RSS to show one 1.5 MB frame. The
-worker now delegates to `loadVolume` (which also gives it the >2 GiB oversize
-recovery it lacked) and the fallback forwards the limit. If you add a third
+worker now delegates to `loadVolume` and the fallback forwards the limit. If you add a third
 caller, forward it there too.
 
 **`name` is reader metadata, and both paths must forward it.** Some readers are
 filename-sensitive (MGH infers label volumes from it, VMR tells `.v16` from
 `.vmr`). For URLs with no known volume suffix, `volumeFormat` uses `name` or
 the URL's `filename` query parameter to choose the reader and partial loader.
-Pass the resolved filename to `reader.read` on both paths. See
+Meshes, tracts, mesh and tract layers, signals and `loadImage`/`addImage` share the rule (`NVLoader.resolveFormat`). Pass the resolved filename to `reader.read` on both paths. See
 `e2e/reader-name-override.spec.ts`.
 
 **A bad input is not retried on the main thread.** `loadBridge` falls back to a
 main-thread load only for INFRASTRUCTURE failure (no Worker, terminated,
-transport). A healthy worker that fails on the payload tags the error
+transport) or an image too large to transfer (`VolumeTooLargeError`). A healthy worker that fails on the payload tags the error
 `VolumeLoadError`, which the bridge rethrows — otherwise a malformed or missing
 file paid for its whole fetch + inflate + parse twice, the second time on the UI
 thread.
 
-**Detached-header formats:** AFNI (`.HEAD` + `.BRIK.gz`), NIfTI (`.hdr` + `.img`), NRRD (`.nhdr` + `.*`). The `urlImageData` property provides the image data URL alongside the header URL. For an AFNI `.HEAD` URL with no `urlImageData`, `NVModel.prepareVolume` probes for the `.BRIK`, then `.BRIK.gz`, beside it (`volume/pairedImage.ts`; GET with the body cancelled once the status is known, an HTML 200 counts as missing) and stashes the result in `_urlImageData` exactly like an explicit one. An explicit `urlImageData` is never probed. File loads are not paired.
+**Detached-header formats:** AFNI (`.HEAD` + `.BRIK.gz`), NIfTI (`.hdr` + `.img`), NRRD (`.nhdr` + `.*`). The `urlImageData` property provides the image data URL alongside the header URL. For an AFNI `.HEAD` or NIfTI `.hdr` URL with no `urlImageData`, `NVModel.prepareVolume` probes for the `.BRIK` or `.img`, then the same with `.gz`, beside it (`volume/pairedImage.ts`; GET with the body cancelled once the status is known, an HTML 200 counts as missing) and stashes the result in `_urlImageData` exactly like an explicit one. An explicit `urlImageData` is never probed. File loads are not paired. A NIfTI pair is not streamed (`limitFrames4D` still fetches it whole), and its header becomes single-file (`n+1`/`n+2`) for saving. Analyze 7.5 (no NIfTI magic) is rejected, as in 0.x. A detached file goes through `inflateDetached`: a gzip can be exactly as long as the raw voxels.
 
 ### V1 RGB vector volumes
 

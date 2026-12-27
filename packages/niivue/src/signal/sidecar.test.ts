@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import {
+  fetchSidecar,
   hasMrsFields,
   parseMrsExtension,
   parseSidecar,
@@ -102,4 +103,16 @@ describe('hasMrsFields', () => {
   test('falseForPlainPhysio', () => {
     expect(hasMrsFields({ samplingFrequency: 200, startTime: 0 })).toBe(false)
   })
+})
+
+test('fetchSidecar keeps the query of the data URL', async () => {
+  const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(
+    (async () => new Response('{}')) as unknown as typeof fetch,
+  )
+  try {
+    await fetchSidecar('https://x.org/sig?v=1.2')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://x.org/sig.json?v=1.2')
+  } finally {
+    fetchMock.mockRestore()
+  }
 })

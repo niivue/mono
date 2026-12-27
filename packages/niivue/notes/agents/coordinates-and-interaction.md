@@ -15,7 +15,7 @@ All overlay volumes are resliced to match the background volume's grid, so `tex2
 
 ### 2D slice picking
 
-Each `SliceTile` caches `mvpMatrix`, `planeNormal`, and `planePoint` during render. `screenSlicePick` uses these for fast ray-plane intersection. For mosaic tiles with `sliceMM`, uses `getSliceTexFracAtMM()` instead of crosshair. Depth picking (double-click on 3D tiles) reads back depth buffer and unprojects to mm-space; when it misses (e.g. no volume) and a slide plane is set, the crosshair goes to the plane hit (`pickSlideWorld`).
+Each `SliceTile` caches `mvpMatrix`, `planeNormal`, and `planePoint` during render. `screenSlicePick` uses these for fast ray-plane intersection. For mosaic tiles with `sliceMM`, uses `getSliceTexFracAtMM()` instead of crosshair. With only meshes loaded the plane is a world plane through the crosshair (or at `sliceMM`). Depth picking (double-click on 3D tiles) reads back depth buffer and unprojects to mm-space; when it misses (e.g. no volume) and a slide plane is set, the crosshair goes to the plane hit (`pickSlideWorld`).
 
 ### 2D pan/zoom (`pan2Dxyzmm`) — external dependency
 
@@ -195,7 +195,7 @@ render, mosaic, hero, custom layouts.
 
 ### Hero layout
 
-`layout.heroFraction` (0–1) splits canvas: hero tile (left) + multiplanar A+C+S (right). `layout.heroSliceType` selects hero content.
+`layout.heroFraction` (0–1) splits canvas: hero tile + multiplanar A+C+S in the rest. `layout.heroPosition` puts the hero `'left'` or `'top'`; `'auto'` (default) follows 0.x: left on a canvas wider than tall unless `multiplanarType` is `ROW`, else top. `layout.heroSliceType` selects hero content.
 
 ### Mosaic tile rendering differences
 

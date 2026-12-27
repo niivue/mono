@@ -39,12 +39,8 @@ test('a whole volume histogram counts every finite voxel, cached per generation'
   expect(Array.from(next?.counts ?? [])).toEqual([100, 0, 0, 0])
 })
 
-test('recalculateCalMinMax takes percentiles; the default is the 2-98 window', async () => {
+test('recalculateCalMinMax takes percentiles of the whole frame', async () => {
   const nv = await ramp()
-  await nv.recalculateCalMinMax(0)
-  const dflt = [nv.volumes[0].calMin, nv.volumes[0].calMax]
-  await nv.recalculateCalMinMax(0, undefined, [2, 98])
-  expect([nv.volumes[0].calMin, nv.volumes[0].calMax]).toEqual(dflt)
   await nv.recalculateCalMinMax(0, undefined, [0, 100])
   expect([nv.volumes[0].calMin, nv.volumes[0].calMax]).toEqual([1, 100])
   for (const bad of [

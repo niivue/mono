@@ -1,3 +1,13 @@
+## 1.0.0-rc.363 (2026-12-27)
+
+### Fixes
+
+- **niivue:** viewers destroyed while attaching, wide legends on WebGPU and partial 4D saves ([#1092](https://github.com/niivue/mono/pull/1092))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.362 (2026-12-27)
 
 ### Features

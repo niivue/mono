@@ -281,6 +281,8 @@ try {
       document.getElementById('hud').textContent,
     ),
   )
+  const source = await page.locator('#source option:checked').textContent()
+  if (source !== '2 files (custom)') fail(`Source menu shows ${source}`)
   if (await page.locator('main.drop').count())
     fail('drop left the highlight on')
   if (

@@ -27,7 +27,9 @@ public final class NiiVueModel {
     public let showRenderRaw:           NiiVueProp<Int>    = NiiVueProp(path: "showRender",           initial: ShowRender.auto.rawValue)
     public let mosaicString:            NiiVueProp<String> = NiiVueProp(path: "mosaicString",         initial: "")
     public let customLayout:            NiiVueProp<[CustomLayoutTile]?> = NiiVueProp(path: "customLayout", initial: nil)
-    public let heroFraction:            NiiVueProp<Double> = NiiVueProp(path: "heroFraction",         initial: 0.5)
+    public let heroFraction:            NiiVueProp<Double> = NiiVueProp(path: "heroFraction",         initial: 0)
+    public let heroSliceTypeRaw:        NiiVueProp<Int>    = NiiVueProp(path: "heroSliceType",        initial: SliceType.render.rawValue)
+    public let heroPosition:            NiiVueProp<String> = NiiVueProp(path: "heroPosition",         initial: "auto")
     public let isRadiological:          NiiVueProp<Bool>   = NiiVueProp(path: "isRadiological",       initial: false)
     public let sliceAlignment:          NiiVueProp<String> = NiiVueProp(path: "sliceAlignment",       initial: "world")
 
@@ -83,7 +85,7 @@ public final class NiiVueModel {
 
         let defaults: [any AnyPropCell] = [
             sliceTypeRaw, multiplanarTypeRaw, showRenderRaw, mosaicString, customLayout,
-            heroFraction, isRadiological, sliceAlignment,
+            heroFraction, heroSliceTypeRaw, heroPosition, isRadiological, sliceAlignment,
             isColorbarVisible, isOrientCubeVisible, sliceCompassSize, isOrientationTextVisible,
             is3DCrosshairVisible, isCrossLinesVisible, isRulerVisible, isLegendVisible, meshXRay,
             backgroundColor, gamma, azimuth, elevation,
@@ -107,6 +109,11 @@ public final class NiiVueModel {
     public var sliceType: SliceType {
         get { SliceType(rawValue: sliceTypeRaw.value) ?? .multiplanar }
         set { sliceTypeRaw.value = newValue.rawValue }
+    }
+
+    public var heroSliceType: SliceType {
+        get { SliceType(rawValue: heroSliceTypeRaw.value) ?? .render }
+        set { heroSliceTypeRaw.value = newValue.rawValue }
     }
 
     public var multiplanarType: MultiplanarType {

@@ -39,6 +39,8 @@ export const DEFAULT_PROP_ALLOWLIST: PropAllowlist = {
   mosaicString: { kind: 'string', emitOnChange: true },
   customLayout: { kind: 'json', emitOnChange: true },
   heroFraction: { kind: 'number', emitOnChange: true },
+  heroSliceType: { kind: 'enum', emitOnChange: true },
+  heroPosition: { kind: 'string', emitOnChange: true },
   isRadiological: { kind: 'boolean', emitOnChange: true },
   sliceAlignment: { kind: 'string', emitOnChange: true },
 

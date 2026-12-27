@@ -343,6 +343,16 @@ describe('hero position', () => {
       expect(y + th).toBeLessThanOrEqual(h)
     }
   })
+
+  test('a hero type that is not one slice shows the render', () => {
+    const [hero] = screenSlicesLayout(
+      mpr({
+        heroImageFraction: 0.6,
+        heroSliceType: NVConstants.SLICE_TYPE.MULTIPLANAR,
+      }),
+    )
+    expect(hero.axCorSag).toBe(NVConstants.SLICE_TYPE.RENDER)
+  })
 })
 
 describe('zoom growth', () => {

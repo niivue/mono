@@ -434,7 +434,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | PLY, STL, OBJ, VTK | ✅ |
 | MZ3, OFF, GEO/BYU | ✅ |
 | BrainSuite DFS | ✅ |
-| ICO/TRI | ✅ |
+| ICO | ✅ |
 | BrainNet NV | ✅ |
 | BrainVoyager SRF | ✅ |
 | X3D | ✅ |

@@ -730,7 +730,8 @@ function showCurrent(value: string, label: string): void {
   current = value
   currentLabel = label
   sourceSelect.value = value
-  if (sourceSelect.value !== value) {
+  // Every local pick has the value 'local', so relabel the option it reuses.
+  if (sourceSelect.value !== value || customOption.value === value) {
     customOption.value = value
     customOption.text = `${label} (custom)`
     customUrlOption.before(customOption)

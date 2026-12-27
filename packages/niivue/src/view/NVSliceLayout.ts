@@ -1034,7 +1034,8 @@ function heroLayout(config: SliceLayoutConfig): SliceTile[] {
 
   // Build hero tile
   let heroTile: SliceTile
-  if (heroType === NVConstants.SLICE_TYPE.RENDER) {
+  // Anything but a single slice (RENDER, MULTIPLANAR) shows the render.
+  if (!screens[heroType]) {
     heroTile = {
       axCorSag: NVConstants.SLICE_TYPE.RENDER,
       leftTopWidthHeight: [0, 0, heroW, heroH],

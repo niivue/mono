@@ -143,7 +143,8 @@ grow. Growth follows the zoom, not the pan.
 - **`zoomToBox` bisects** for the largest zoom whose scaled box fits the tile laid
   out at that zoom (size per unit zoom never increases, so the fits are one
   interval), up to the native cap. Only a box spanning a growing tile gets slack
-  for whole-px rounding: on any other box it would crop the selection.
+  for whole-px rounding, and none past the tile's largest size: elsewhere it would
+  crop the selection.
 - **Zero-size tiles do not grow** (a planar mesh gives a 0 px tile; growth there
   was NaN and stopped WebGPU).
 - Pinned by `zoom growth` in `view/NVSliceLayout.test.ts` (every point keeps its

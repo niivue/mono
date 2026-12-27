@@ -347,8 +347,8 @@ test('zoom box: a box as wide as its whole-pixel tile still zooms in', () => {
   raw.dragStartXY = [l, t + 40]
   raw.dragEndXY = [l + w, t + 60]
   handleDragRelease(ctrl, false)
-  // The 94 px tile can widen to the 400 px pane
-  expect(raw.model.scene.pan2Dxyzmm[3]).toBeGreaterThan(4)
+  // The 94 px tile can widen to the 400 px pane, and the box fills it.
+  expect(raw.model.scene.pan2Dxyzmm[3]).toBeCloseTo(400 / w, 5)
 })
 
 describe('handleDragRelease for angle', () => {

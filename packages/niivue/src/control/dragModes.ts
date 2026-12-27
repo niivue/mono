@@ -530,17 +530,21 @@ function zoomToBox(ctrl: NiiVue): void {
   const [, , tw, th] = tile.leftTopWidthHeight as number[]
   // A box spanning a growing tile grows as fast as it, but whole-px rounding
   // can add a px to the box and take one from the grown tile.
-  const slack = (box: number, was: number, now: number, z: number) =>
-    box > was - 2 && now > was ? 1 + z / zoom : 0.01
+  const slack = (box: number, was: number, z: number) =>
+    box > was - 2 ? 1 + z / zoom : 0.01
   const fits = (z: number) => {
     const [, , w, h] = NVSliceLayout.tileAtZoom(tile, z)
       .leftTopWidthHeight as number[]
     return (
-      (bw * z) / zoom <= w + slack(bw, tw, w, z) &&
-      (bh * z) / zoom <= h + slack(bh, th, h, z)
+      (bw * z) / zoom <= w + slack(bw, tw, z) &&
+      (bh * z) / zoom <= h + slack(bh, th, z)
     )
   }
-  let next = Math.max(zoom, cap)
+  const most = Math.max(zoom, cap)
+  const [, , mw, mh] = NVSliceLayout.tileAtZoom(tile, most)
+    .leftTopWidthHeight as number[]
+  // Without slack against the tile's full size, or it would crop the box.
+  let next = Math.max(zoom, Math.min(most, zoom * Math.min(mw / bw, mh / bh)))
   if (!fits(next)) {
     let lo = zoom
     for (let i = 0; i < 30; i++) {

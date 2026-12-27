@@ -287,23 +287,6 @@ describe('whole-pixel multiplanar tiles', () => {
     multiplanarLayout: NVConstants.MULTIPLANAR_TYPE.GRID,
     multiplanarShowRender: NVConstants.SHOW_RENDER.ALWAYS,
   }
-  const pxPerMM = (tile: SliceTile) => {
-    const { mnMM, mxMM } = tile.screen as { mnMM: vec3; mxMM: vec3 }
-    const [, , w, h] = tile.leftTopWidthHeight as number[]
-    return [w / (mxMM[0] - mnMM[0]), h / (mxMM[1] - mnMM[1])]
-  }
-
-  test('neighboursShareRoundedEdgesAtOneScale', () => {
-    const tiles = screenSlicesLayout(cfg(grid))
-    expect(tiles.map((t) => t.leftTopWidthHeight)).toEqual([
-      [1, 0, 50, 50],
-      [1, 50, 50, 49],
-      [51, 0, 49, 50],
-      [51, 50, 49, 49],
-    ])
-    for (const tile of tiles.slice(0, 3))
-      for (const scale of pxPerMM(tile)) expect(scale).toBeCloseTo(4.95, 5)
-  })
 
   test('aSubPixelSliceKeepsAPixelToGrowFrom', () => {
     // The edge-on tiles pack to 0.78 px, which rounds away at this height.

@@ -81,7 +81,7 @@ NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads throug
 | `meshExtensions` / `meshWriteExtensions` | Prop (get) | No | Supported file formats |
 
 Mesh formats: GIfTI, FreeSurfer, PLY, STL, OBJ, VTK, MZ3, OFF, GEO/BYU, DFS,
-ICO/TRI, BrainNet NV, BrainVoyager SRF, X3D, ASC, WRL, IWM. Tracts: TCK, TRK,
+ICO, BrainNet NV, BrainVoyager SRF, X3D, ASC, WRL, IWM. Tracts: TCK, TRK,
 TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 
 ## 4. Scene (Camera, Clipping, Background)
@@ -417,9 +417,9 @@ zero-copy when possible), `getVoxelValue(volume, x, y, z, frame)` (one scaled vo
 | `registerVolumeTransform(VolumeTransform)` | Method | |
 | `applyVolumeTransform(name, vol, opts?)` | Method (via extension context) | |
 
-Built-in transforms include `conform` (1mm isotropic) and
-`createConnectedLabelImage`. Additional segmentation / interpolation transforms
-ship in `@niivue/nv-ext-drawing` and `@niivue/nv-ext-image-processing`.
+No transforms are built in. `@niivue/nv-ext-image-processing` ships `conform`
+(1mm isotropic), `connectedLabel`, `otsu` and `removeHaze`. Drawing
+segmentation / interpolation tools ship in `@niivue/nv-ext-drawing`.
 
 ## 20. 4D Volumes
 

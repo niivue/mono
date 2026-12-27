@@ -1,3 +1,19 @@
+## 1.0.0-rc.43 (2026-12-27)
+
+### Fixes
+
+- follow-ups from the 2026-12-26 post-merge reviews ([#1088](https://github.com/niivue/mono/pull/1088))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.360
+
+### Thank You
+
+- Christopher Drake
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.42 (2026-12-27)
 
 ### Updated Dependencies

@@ -1,3 +1,16 @@
+## 1.0.0-rc.360 (2026-12-27)
+
+### Fixes
+
+- follow-ups from the 2026-12-26 post-merge reviews ([#1088](https://github.com/niivue/mono/pull/1088))
+- keep real sizes when saving IWI and conforming a volume in micrometers ([#1087](https://github.com/niivue/mono/pull/1087), [#1078](https://github.com/niivue/mono/issues/1078))
+
+### Thank You
+
+- Christopher Drake
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.359 (2026-12-27)
 
 ### Features

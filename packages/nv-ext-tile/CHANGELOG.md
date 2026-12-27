@@ -1,3 +1,20 @@
+## 1.0.0-rc.277 (2026-12-27)
+
+### Fixes
+
+- follow-ups from the 2026-12-26 post-merge reviews ([#1088](https://github.com/niivue/mono/pull/1088))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.360
+- Updated nv-ext-microscopy to 1.0.0-rc.43
+
+### Thank You
+
+- Christopher Drake
+- Claude Opus 5.6
+- neurolabusc
+
 ## 1.0.0-rc.276 (2026-12-27)
 
 ### Updated Dependencies

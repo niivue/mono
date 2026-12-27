@@ -113,6 +113,17 @@ decision).
 
 **`SliceTile`** key fields: `leftTopWidthHeight`, `axCorSag`, `screen` (ortho mm bounds; aligned mm with a `frame`), `frame` (image-space slices only), `azimuth`/`elevation`, `sliceMM` (mosaic mm position), `renderOrientation`, `crossLines`, `showLabels`. Cached `mvpMatrix`/`planeNormal`/`planePoint` populated during render for picking.
 
+### Whole-pixel multiplanar tiles (`snapTiles`)
+
+Multiplanar and hero tiles sit on whole device pixels, because WebGL2 truncates a
+fractional viewport and WebGPU does not (#1084). Round shared edges, never widths,
+or neighbours gap or overlap. The projection ignores the tile's size, so its mm
+window is resized with it, at the packed px/mm: refitting the scale to the rounded
+rects made every slice jump in size on a 1 px resize. A slice thinner than a px keeps
+one px where its cell has room. `growZoomedTiles` rounds inside `at(zoom)`, so
+`tileAtZoom` agrees with the drawn tile. Single, mosaic and custom layouts are
+not rounded.
+
 ### Zoom growth (`growZoomedTiles`, always on above zoom 1)
 
 Above 2D zoom 1, a letterboxed single tile and the slice tiles of row, column,
@@ -131,7 +142,8 @@ grow. Growth follows the zoom, not the pan.
   `cloneSliceTile` (`getScreenTiles`) and its own results carry the geometry.
 - **`zoomToBox` bisects** for the largest zoom whose scaled box fits the tile laid
   out at that zoom (size per unit zoom never increases, so the fits are one
-  interval), up to the native cap.
+  interval), up to the native cap. Only a box spanning a growing tile gets slack
+  for whole-px rounding: on any other box it would crop the selection.
 - **Zero-size tiles do not grow** (a planar mesh gives a 0 px tile; growth there
   was NaN and stopped WebGPU).
 - Pinned by `zoom growth` in `view/NVSliceLayout.test.ts` (every point keeps its
@@ -153,10 +165,11 @@ render, mosaic, hero, custom layouts.
   narrows); a zero/infinite scale puts NaN mm bounds in the projection. A filled
   slice also leaves `fitSlicesAndGraph` no letterbox slack to give the 4D graph.
   All pinned in `view/NVSliceLayout.test.ts`.
-- **`fovMM` stays the DATA's span; only `mnMM`/`mxMM` widen.** They are equal on
-  every other tile. Chrome that must size against the image rather than the empty
-  margin reads `fovMM` (the scale ruler does, or its bar outgrows a small volume);
-  anything projecting the window reads `mnMM`/`mxMM`.
+- **`fovMM` stays the DATA's span; only `mnMM`/`mxMM` widen.** At zoom 1 they are
+  equal on other tiles, to about a px on whole-pixel ones. Chrome that must size
+  against the image rather than the empty margin reads `fovMM` (the scale ruler does,
+  or its bar outgrows a small volume); anything projecting the window reads
+  `mnMM`/`mxMM`.
 - **No edge-voxel smear into the new margins.** Both backends draw a unit quad in
   TEXTURE space (`gl/sliceShader.ts`, `wgpu/slice.wgsl`), so its corners are the
   volume's mm extents and sampler wrap mode is unreachable.

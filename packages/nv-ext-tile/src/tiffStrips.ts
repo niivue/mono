@@ -5,23 +5,33 @@
 
 import type { BaseDecoder, GeoTIFF } from '@niivue/geotiff-rs'
 import { GeoTIFFImage } from '@niivue/geotiff-rs'
+import { parseImageJDescription } from '@niivue/niivue'
 import { sharedLoads } from './fitsLoads'
+import { copyStrided } from './zarr/copyStrided'
 
 const TILE_WIDTH = 512
 const TILE_HEIGHT = 256
 // Levels are added until the longest side is at most this.
 const COARSEST_PX = 256
-const MAX_BAND_CACHE = 128 * 1024 * 1024
-// A compressed strip decodes whole, for each band that touches it.
+const MAX_CACHE = 128 * 1024 * 1024
 const MAX_DECODED_STRIP = 256 * 1024 * 1024
 const MAX_CHANNELS = 256
 // Strips decoded at once for one band, by their decoded size.
 const DECODE_BATCH = 32 * 1024 * 1024
+// geotiff-rs finds a page by one call per page before it: a deep jump in one
+// go overflows Chromium's stack.
+const PAGE_HOP = 1024
+const BITS_PER_SAMPLE = 258
 
 type Decoder = Parameters<GeoTIFFImage['getTileOrStrip']>[3]
 
-/** Each file's recent bands, shared by its levels and planes. */
-const caches = new WeakMap<object, ReturnType<typeof sharedLoads<Uint8Array>>>()
+/** A slide's recent bands and decoded strips, over all its files, levels and planes. */
+export const stripLoads = (closed: AbortSignal) => ({
+  bands: sharedLoads<Uint8Array>(closed, MAX_CACHE),
+  // Apart, so bands do not evict the one big strip they are cut from.
+  strips: sharedLoads<Uint8Array>(closed, MAX_CACHE),
+})
+type StripLoads = ReturnType<typeof stripLoads>
 let nextId = 0
 
 const pixelBytes = (img: GeoTIFFImage, sample = 0): number =>
@@ -31,9 +41,9 @@ const pixelBytes = (img: GeoTIFFImage, sample = 0): number =>
 
 /** One row and column in `step` of a stripped image, `shift` bytes on from it, as a tiled one. */
 class StripImage extends GeoTIFFImage {
-  private readonly id = nextId++
-  private readonly bands: ReturnType<typeof sharedLoads<Uint8Array>>
   constructor(
+    private readonly loads: StripLoads,
+    private readonly id: number,
     private readonly base: GeoTIFFImage,
     private readonly offsets: ArrayLike<number | bigint>,
     private readonly byteCounts: ArrayLike<number | bigint> | undefined,
@@ -42,10 +52,6 @@ class StripImage extends GeoTIFFImage {
   ) {
     super(base.fileDirectory, base.littleEndian, false, base.source)
     this.isTiled = true
-    this.bands =
-      caches.get(base.source) ??
-      sharedLoads<Uint8Array>(new AbortController().signal, MAX_BAND_CACHE)
-    caches.set(base.source, this.bands)
   }
   override getWidth(): number {
     return Math.ceil(this.base.getWidth() / this.step)
@@ -67,8 +73,8 @@ class StripImage extends GeoTIFFImage {
     decoder: Decoder,
     signal?: AbortSignal,
   ) {
-    const [band] = await this.bands(
-      `${this.id} ${y} ${sample}`,
+    const [band] = await this.loads.bands(
+      `${this.id}/${this.step} ${y} ${sample}`,
       async (abort) => [await this.readBand(y, sample, decoder, abort)],
       signal,
     )
@@ -79,10 +85,15 @@ class StripImage extends GeoTIFFImage {
     const tile = new Uint8Array(tileBytes * rows)
     const from = x * tileBytes
     const length = Math.min(tileBytes, rowBytes - from)
-    for (let r = 0; r < rows; r++) {
-      const start = r * rowBytes + from
-      tile.set(band.subarray(start, start + length), r * tileBytes)
-    }
+    copyStrided(
+      tile,
+      band,
+      [length, rows, 1],
+      [1, rowBytes, 0],
+      tileBytes,
+      0,
+      from,
+    )
     return { x, y, sample, data: tile.buffer }
   }
 
@@ -118,13 +129,6 @@ class StripImage extends GeoTIFFImage {
     return out
   }
 
-  private stripOf(row: number, sample: number): number {
-    const rowsPerStrip = this.base.getTileHeight()
-    const perPlane = Math.ceil(this.base.getHeight() / rowsPerStrip)
-    const plane = this.planarConfiguration === 2 ? sample : 0
-    return plane * perPlane + Math.floor(row / rowsPerStrip)
-  }
-
   private async rawRows(
     rows: number[],
     sample: number,
@@ -135,10 +139,14 @@ class StripImage extends GeoTIFFImage {
     const { base } = this
     const length = base.getWidth() * pixel
     const rowsPerStrip = base.getTileHeight()
+    const firstStrip =
+      base.planarConfiguration === 2
+        ? sample * Math.ceil(base.getHeight() / rowsPerStrip)
+        : 0
     const present: number[] = []
     const slices = []
     for (const [r, row] of rows.entries()) {
-      const strip = this.stripOf(row, sample)
+      const strip = firstStrip + Math.floor(row / rowsPerStrip)
       const within = (row % rowsPerStrip) * length
       const held = Number(this.byteCounts?.[strip] ?? Number.POSITIVE_INFINITY)
       // Absent: no data, not whatever its offset points at.
@@ -198,14 +206,22 @@ class StripImage extends GeoTIFFImage {
     for (let i = 0; i < strips.length; i += batch)
       await Promise.all(
         strips.slice(i, i + batch).map(async (y) => {
-          const { data } = await base.getTileOrStrip(
-            0,
-            y,
-            sample,
-            decoder as BaseDecoder,
+          const [strip] = await this.loads.strips(
+            `${this.id} ${y} ${sample}`,
+            async (abort) => {
+              const { data } = await base.getTileOrStrip(
+                0,
+                y,
+                sample,
+                decoder as BaseDecoder,
+                abort,
+              )
+              return [new Uint8Array(data)]
+            },
             signal,
           )
-          const strip = new Uint8Array(data)
+          if (strip.byteLength < base.getBlockHeight(y) * length)
+            throw new Error(`TIFF: strip ${y} is shorter than its rows`)
           for (const [r, row] of rows.entries()) {
             if (stripOf(row) !== y) continue
             const at = (row % rowsPerStrip) * length
@@ -219,6 +235,7 @@ class StripImage extends GeoTIFFImage {
 /** Uncompressed whole-byte samples, so a row can be read by itself. */
 const isRaw = (img: GeoTIFFImage): boolean =>
   (img.fileDirectory.getValue('Compression') ?? 1) === 1 &&
+  img.getBitsPerSample(0) > 0 &&
   img.getBitsPerSample(0) % 8 === 0
 
 export interface StripLevel {
@@ -231,10 +248,20 @@ export interface StripLevel {
 /** A stripped image's virtual levels, finest first; `shift`: the bytes to a later plane stored like it. */
 export async function stripLevels(
   base: GeoTIFFImage,
+  loads: StripLoads,
   shift = 0,
 ): Promise<StripLevel[]> {
   const width = base.getWidth()
   const height = base.getHeight()
+  // A tag of float type can hold Infinity or NaN, and the levels never end.
+  if (!Number.isSafeInteger(width * height))
+    throw new Error(`TIFF: ${width} x ${height} is not an image size`)
+  // Left out, it is 1 (bilevel); geotiff-rs reads no pixels without it.
+  if (!base.fileDirectory.hasTag('BitsPerSample'))
+    base.fileDirectory.actualizedFields.set(
+      BITS_PER_SAMPLE,
+      Array(base.getSamplesPerPixel()).fill(1),
+    )
   const strip = width * base.getTileHeight() * pixelBytes(base)
   if (!isRaw(base) && strip > MAX_DECODED_STRIP)
     throw new Error(
@@ -244,9 +271,25 @@ export async function stripLevels(
     base.fileDirectory.loadValue('StripOffsets'),
     base.fileDirectory.loadValue('StripByteCounts'),
   ])
+  const strips =
+    Math.ceil(height / base.getTileHeight()) *
+    (base.planarConfiguration === 2 ? base.getSamplesPerPixel() : 1)
+  if (!offsets || offsets.length < strips)
+    throw new Error(
+      `TIFF: ${offsets?.length ?? 0} offsets for ${strips} strips`,
+    )
+  const id = nextId++
   const levels: StripLevel[] = []
   for (let step = 1; ; step *= 2) {
-    const img = new StripImage(base, offsets ?? [], byteCounts, step, shift)
+    const img = new StripImage(
+      loads,
+      id,
+      base,
+      offsets,
+      byteCounts,
+      step,
+      shift,
+    )
     levels.push({
       img,
       width: img.getWidth(),
@@ -271,16 +314,15 @@ export function describedStack(
 ): Stack | null {
   // Innermost axis first; ImageJ's order is always CZT.
   let dims: [StackAxis, number][] = []
-  if (description.startsWith('ImageJ=')) {
-    const size = (key: string) =>
-      Number(new RegExp(`^${key}=(\\d+)`, 'm').exec(description)?.[1] ?? 1)
+  const imagej = parseImageJDescription(description)
+  if (imagej) {
+    const { images, channels, slices, frames } = imagej
     dims = [
-      ['c', size('channels')],
-      ['z', size('slices')],
-      ['t', size('frames')],
+      ['c', channels],
+      // An early ImageJ states only the count.
+      ['z', slices || Math.floor(images / (channels * frames)) || 1],
+      ['t', frames],
     ]
-    // An early ImageJ states only the count.
-    if (dims.every(([, n]) => n === 1)) dims = [['z', size('images')]]
   } else if (description.startsWith('{"shape":')) {
     let json: { shape?: unknown; axes?: unknown }
     try {
@@ -322,39 +364,54 @@ export function describedStack(
 }
 
 /**
- * Opens plane `n` of a stack. ImageJ and tifffile store planes back to back
- * (ImageJ past 4 GB with one page for all of them), so an uncompressed plane is
- * found by arithmetic, not a read per page before it. Null when the file does
- * not hold `planes`: a description kept from a longer stack.
+ * Opens plane `n` of a stack: a page each, or, as ImageJ writes past 4 GB, one
+ * page for uncompressed planes stored back to back. Null when a one-page file
+ * is seen not to hold `planes`: a description kept from a longer stack.
  */
 export async function stackPlanes(
   tiff: GeoTIFF,
   first: GeoTIFFImage,
   planes: number,
+  loads: StripLoads,
+  serverError: () => unknown,
 ): Promise<((n: number) => Promise<StripLevel[]>) | null> {
-  const start = async (img: GeoTIFFImage) =>
-    Number(await img.fileDirectory.loadValueIndexed('StripOffsets', 0))
+  if (first.fileDirectory.nextIFDByteOffset)
+    return async (n) => {
+      const page = async () => {
+        for (let i = PAGE_HOP; i < n; i += PAGE_HOP) await tiff.getImage(i)
+        return tiff.getImage(n)
+      }
+      // geotiff-rs keeps a failed page read, and so every later page's, for
+      // good: forget them and ask again.
+      const img = await page().catch(() => {
+        tiff.ifdRequests.length = 1
+        return page()
+      })
+      return stripLevels(img, loads)
+    }
+  if (!isRaw(first)) return null
   const bytes = first.getWidth() * first.getHeight() * first.getBytesPerPixel()
-  const isSinglePage = !first.fileDirectory.nextIFDByteOffset
-  const isContiguous =
-    isRaw(first) &&
-    (isSinglePage ||
-      (await start(await tiff.getImage(1))) === (await start(first)) + bytes)
-  if (isSinglePage && !isContiguous) return null
-  if (isContiguous) {
-    const { source } = first
-    const offset = (await start(first)) + planes * bytes - 1
-    const probe = () => source.fetch([{ offset, length: 1, exact: true }])
-    // Past the end: nothing, zeros where the size is known, or an error, which
-    // a failed read also gives, so it is asked twice.
+  const start = Number(
+    await first.fileDirectory.loadValueIndexed('StripOffsets', 0),
+  )
+  const end = start + planes * bytes
+  // The directory lies where a plane would, or the file ends first.
+  if (tiff.firstIFDOffset > start && tiff.firstIFDOffset < end) return null
+  const { source } = first
+  if (!source.fileSize) {
+    // A local file, or a hidden size: past the end a read is empty, or an
+    // error, which a failed read also gives, so it is asked twice.
+    const probe = () =>
+      source.fetch([{ offset: end - 1, length: 1, exact: true }])
     const [byte] = await probe()
       .catch(probe)
-      .catch(() => [])
-    if (!byte?.byteLength || offset >= (source.fileSize ?? Infinity))
-      return null
+      .catch(() => {
+        const error = serverError()
+        if (error) throw error
+        return []
+      })
+    if (!byte?.byteLength) return null
   }
-  return async (n) =>
-    isContiguous
-      ? stripLevels(first, n * bytes)
-      : stripLevels(await tiff.getImage(n))
+  if (end > (source.fileSize ?? Number.POSITIVE_INFINITY)) return null
+  return (n) => stripLevels(first, loads, n * bytes)
 }

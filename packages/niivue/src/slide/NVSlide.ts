@@ -1583,15 +1583,12 @@ export class NVSlide extends EventTarget {
   openOnScreen(screen: NVSlideScreen): void {
     const coarsest = this.manifest.levels.at(-1) as NVSlideLevelManifest
     const capacity = this._capacity(coarsest).tiles
-    let padding = 0.94
-    this._fit(screen, padding)
+    this._fit(screen, 0.94)
     while (
       this.tileSpan(coarsest, screen).count > capacity &&
       this.viewport.scale < this.maxScale
-    ) {
-      padding *= 1.1
-      this._fit(screen, padding)
-    }
+    )
+      this.viewport.scale *= 1.1
     this._emitChange()
   }
 

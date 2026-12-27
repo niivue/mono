@@ -55,7 +55,12 @@ import {
   slideFetch,
 } from './rangeFetch'
 import { tiffPixelSpacingMM } from './tiffSpacing'
-import { describedStack, stackPlanes, stripLevels } from './tiffStrips'
+import {
+  describedStack,
+  stackPlanes,
+  stripLevels,
+  stripLoads,
+} from './tiffStrips'
 import { ARGOS_TAG, argosStack } from './vendor/argos'
 import {
   type LeicaRegion,
@@ -165,6 +170,13 @@ class RangeClient extends BaseClient {
   // the last one so opening a slide can report the real cause.
   lastError: unknown = null
   private eofError: unknown = null
+  /** The last error, unless it was or may have been (a 416 without CORS) the file's end. */
+  get serverError(): unknown {
+    const { lastError } = this
+    return lastError === this.eofError || lastError instanceof TypeError
+      ? null
+      : lastError
+  }
   // geotiff passes a signal only to the header and tile fetches, so every read
   // also listens to this: the caller's open signal while opening, then the
   // source's lifetime, which cancels deferred metadata reads (an ICC profile)
@@ -259,7 +271,8 @@ class RangeClient extends BaseClient {
   private async learnSize(end: number): Promise<void> {
     this.headLength ??= this.fetchImpl(this.url, {
       method: 'HEAD',
-      signal: this.root.openSignal,
+      // A server may never answer one.
+      signal: anySignal(this.root.openSignal, AbortSignal.timeout(5000)),
     }).then(
       async (head) => {
         await head.body?.cancel()
@@ -391,10 +404,11 @@ async function pyramidImages(
   tiff: GeoTIFF,
   first: GeoTIFFImage,
   chain: boolean,
+  loads: ReturnType<typeof stripLoads>,
   philips?: PhilipsLevel[] | null,
 ): Promise<TiffLevel[]> {
   const orStrips = (levels: TiffLevel[]) =>
-    levels.length || first.isTiled ? levels : stripLevels(first)
+    levels.length || first.isTiled ? levels : stripLevels(first, loads)
   // OME-TIFF (bioformats 6+) keeps the pyramid of each plane in SubIFDs; the
   // main IFD chain then holds channels/z/t planes, not levels.
   const subIfds = (await first.fileDirectory.loadValue('SubIFDs')) as
@@ -774,11 +788,20 @@ const descriptionOf = async (tiff: GeoTIFF): Promise<string> => {
 /** The other files of a multi-file OME-TIFF set: each opened once, closed together. */
 class LinkedFiles {
   private readonly files = new Map<string, Promise<GeoTIFF>>()
-  private closed = false
-  constructor(private readonly openFile?: (name: string) => Promise<GeoTIFF>) {}
+  private readonly closed = new AbortController()
+  readonly loads = stripLoads(this.closed.signal)
+  constructor(
+    private readonly openFile?: (name: string) => Promise<GeoTIFF>,
+    readonly serverError: () => unknown = () => null,
+  ) {}
   open(name: string, uuid: string): Promise<GeoTIFF> {
     // The name is the file's own claim: only a file beside this one is read.
-    if (this.closed || !this.openFile || !name || /[/\\]|^\.\.?$/.test(name))
+    if (
+      this.closed.signal.aborted ||
+      !this.openFile ||
+      !name ||
+      /[/\\]|^\.\.?$/.test(name)
+    )
       throw new Error(`cannot open ${name || 'an unnamed file'}`)
     const key = `${uuid} ${name}`
     let file = this.files.get(key)
@@ -802,7 +825,7 @@ class LinkedFiles {
     }
   }
   close(): void {
-    this.closed = true
+    this.closed.abort()
     for (const file of this.files.values())
       file.then(async (tiff) => void (await tiff.close())).catch(() => {})
   }
@@ -832,6 +855,7 @@ async function stripStack(
   first: GeoTIFFImage,
   description: string,
   { z = 0, t = 0, pool }: TiffSlideOptions,
+  { loads, serverError }: LinkedFiles,
   signal?: AbortSignal,
 ): Promise<TiffOpened | null> {
   const stack = describedStack(description, first)
@@ -839,11 +863,18 @@ async function stripStack(
   const { sizes, strides } = stack
   checkIndex('z', z, sizes.z)
   checkIndex('t', t, sizes.t)
-  const planeAt = await stackPlanes(tiff, first, sizes.c * sizes.z * sizes.t)
-  if (!planeAt) {
+  const planeAt = await stackPlanes(
+    tiff,
+    first,
+    sizes.c * sizes.z * sizes.t,
+    loads,
+    serverError,
+  )
+  const lacking = () => {
     console.warn('TIFF: the file lacks the planes it describes; opened as one')
     return null
   }
+  if (!planeAt) return lacking()
   // An RGB stack shows its first channel, in colour.
   const shown = first.getSamplesPerPixel() === 1 ? sizes.c : 1
   const openPlane = async (p: NVSlidePlaneIndex) =>
@@ -855,7 +886,12 @@ async function stripStack(
       ),
     )
   const plane = { z, t }
-  const pyramids = await openPlane(plane)
+  const pyramids = await openPlane(plane).catch((error: Error) => {
+    // geotiff-rs does not export this error's class.
+    if (error.message.startsWith('No image at index')) return lacking()
+    throw error
+  })
+  if (!pyramids) return null
   return {
     pyramids,
     channels: await grayChannels(pyramids, undefined, pool, signal),
@@ -920,7 +956,14 @@ async function openTiff(
     }
   }
   if (!first.isTiled) {
-    const stack = await stripStack(tiff, first, description, options, signal)
+    const stack = await stripStack(
+      tiff,
+      first,
+      description,
+      options,
+      linked,
+      signal,
+    )
     if (stack) return stack
   }
   let ome = /<(?:\w+:)?OME\b/.test(description)
@@ -948,7 +991,13 @@ async function openTiff(
         : null
     const pyramids = splitDeepColor([
       placed?.levels ??
-        (await pyramidImages(tiff, first, true, philipsLevels(description))),
+        (await pyramidImages(
+          tiff,
+          first,
+          true,
+          linked.loads,
+          philipsLevels(description),
+        )),
     ])
     return {
       pyramids,
@@ -964,10 +1013,15 @@ async function openTiff(
   const openChannel = async (c: number, p: NVSlidePlaneIndex) => {
     const { ifd, file } = planeIfd(pixels, { C: c, Z: p.z, T: p.t })
     if (file === undefined)
-      return pyramidImages(tiff, await tiff.getImage(ifd), false)
+      return pyramidImages(tiff, await tiff.getImage(ifd), false, linked.loads)
     try {
       const holder = await linked.open(file.name, file.uuid)
-      return await pyramidImages(holder, await holder.getImage(ifd), false)
+      return await pyramidImages(
+        holder,
+        await holder.getImage(ifd),
+        false,
+        linked.loads,
+      )
     } catch (cause) {
       throw new LinkedFileError(
         `OME-TIFF: plane C${c} Z${p.z} T${p.t} is in ${file.name || 'another file'}, which did not open: ${cause instanceof Error ? cause.message : cause}`,
@@ -1966,14 +2020,17 @@ export class TiffSlideSource implements SlideTileSource {
     // A failed open aborts every read still in flight, a linked file's too.
     const opening = new AbortController()
     client.openSignal = anySignal(options.signal, opening.signal)
-    const linked = new LinkedFiles(async (name) => {
-      const other = client.linked(name)
-      return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
-        throw (error as Error)?.name === 'AggregateError'
-          ? (other.lastError ?? error)
-          : error
-      })
-    })
+    const linked = new LinkedFiles(
+      async (name) => {
+        const other = client.linked(name)
+        return fromCustomClient(other, SOURCE_OPTIONS).catch((error) => {
+          throw (error as Error)?.name === 'AggregateError'
+            ? (other.lastError ?? error)
+            : error
+        })
+      },
+      () => client.serverError,
+    )
     let tiff: GeoTIFF
     let opened: TiffOpened
     try {

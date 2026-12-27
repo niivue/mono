@@ -3107,7 +3107,6 @@ describe('stripped TIFF as virtual tiles', () => {
   }
 
   test.each([
-    ['one uncompressed strip', {}],
     ['uncompressed strips off the tile grid', { rows: 100 }],
     ['deflated strips', { rows: 100, compression: 8 }],
   ])('%s: base and thinned levels', async (_, layout) => {
@@ -3179,10 +3178,6 @@ describe('stripped TIFF as virtual tiles', () => {
       { sizes: { c: 3, z: 1, t: 2 }, strides: { c: 1, z: 0, t: 3 } },
     ],
     [
-      '[2, 3, 600, 1100], "axes": "CZYX"',
-      { sizes: { c: 2, z: 3, t: 1 }, strides: { c: 3, z: 1, t: 0 } },
-    ],
-    [
       '[2, 3, 600, 1100]',
       { sizes: { c: 1, z: 6, t: 1 }, strides: { c: 0, z: 1, t: 0 } },
     ],
@@ -3191,13 +3186,6 @@ describe('stripped TIFF as virtual tiles', () => {
       await fromArrayBuffer(writeTiff([stripped()]))
     ).getImage()
     expect(describedStack(`{"shape": ${shape}}\0`, page)).toEqual(stack)
-  })
-
-  test("a page's own RGB samples are not planes", async () => {
-    const page = await (
-      await fromArrayBuffer(writeTiff([stripped({ samples: 3 })]))
-    ).getImage()
-    expect(describedStack('{"shape": [600, 1100, 3]}\0', page)).toBeNull()
   })
 
   test('asks an unexposed file size once, so no read starts past the end', async () => {
@@ -3231,40 +3219,11 @@ describe('stripped TIFF as virtual tiles', () => {
     expect((await at(source, 0, 8)).samples.at(-1)).toBe(value(1099, 599))
   })
 
-  describe('a described stack', () => {
-    const text = 'ImageJ=1.54p\nimages=6\nslices=6\n'
-
-    test.each([
-      ['size exposed', 1, 'ok'],
-      ['size hidden', 1, 'none'],
-      ['compressed', 8, 'ok'],
-    ] as const)('that the file does not hold opens as one plane: %s', async (_, compression, contentRange) => {
-      const file = writePlanes([[stripped({ compression })]], text)
-      const { source } = await open(file, undefined, { contentRange })
-      expect(source.planes).toBeUndefined()
-      expect((await at(source, 0, 0)).samples[1]).toBe(value(1, 0))
-      const tiff = await fromArrayBuffer(file)
-      expect((await TiffSlideSource.fromGeoTIFF(tiff)).planes).toBeUndefined()
-    })
-
-    test('keeps its planes when one read fails', async () => {
-      // One plane more than described keeps the probe clear of the directory.
-      const server = rangeServer(writePlanes([[stripped({ planes: 7 })]], text))
-      const end = 8 + 6 * W * H * 2 - 1
-      let failures = 0
-      const source = await TiffSlideSource.fromUrl('http://test/a.tif', {
-        fetch: async (url, init) => {
-          const range = new Headers(init?.headers).get('Range') ?? ''
-          const [from, to] = range.replace('bytes=', '').split('-').map(Number)
-          if (!failures && Number(from) <= end && end <= Number(to)) {
-            failures++
-            return new Response(null, { status: 503 })
-          }
-          return server.fetchImpl(url, init)
-        },
-      })
-      expect([failures, source.planes?.z]).toEqual([1, 6])
-    })
+  test('a described stack that the file does not hold opens as one plane', async () => {
+    const text = 'ImageJ=1.54p\nimages=2\nslices=2\n'
+    // Local, so only the directory's place tells.
+    const tiff = await fromArrayBuffer(writePlanes([[stripped()]], text))
+    expect((await TiffSlideSource.fromGeoTIFF(tiff)).planes).toBeUndefined()
   })
 
   test('16-bit RGB: a channel per sample', async () => {

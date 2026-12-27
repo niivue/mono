@@ -1,3 +1,33 @@
+## 1.0.0-rc.358 (2026-12-27)
+
+### Fixes
+
+- ⚠️  **niivue:** put multiplanar tiles on whole pixels so WebGL2 and WebGPU match ([#1086](https://github.com/niivue/mono/pull/1086), [#1084](https://github.com/niivue/mono/issues/1084), [#1085](https://github.com/niivue/mono/issues/1085), [#1083](https://github.com/niivue/mono/issues/1083), [#1059](https://github.com/niivue/mono/issues/1059))
+
+### Breaking Changes
+
+- **niivue:** put multiplanar tiles on whole pixels so WebGL2 and WebGPU match  ([#1086](https://github.com/niivue/mono/pull/1086), [#1084](https://github.com/niivue/mono/issues/1084), [#1085](https://github.com/niivue/mono/issues/1085), [#1083](https://github.com/niivue/mono/issues/1083), [#1059](https://github.com/niivue/mono/issues/1059))
+  these methods no longer resolve with the NiiVue
+  instance, so chained calls must be split.
+  Closes #1059
+  * chore(release): publish
+  - project: niivue 1.0.0-rc.356
+  - project: nv-ext-image-processing 1.0.0-rc.358
+  - project: nv-ext-microscopy 1.0.0-rc.39
+  - project: nv-ext-save-html 1.0.0-rc.357
+  - project: nv-web-component 1.0.0-rc.354
+  - project: nv-ext-drawing 1.0.0-rc.358
+  - project: nv-ext-tile 1.0.0-rc.273
+  - project: nv-ext-em 1.0.0-rc.356
+  - project: nv-react 1.0.0-rc.357
+  - project: nv-ohif 1.0.0-rc.407
+  - project: nv-mcp 1.0.0-rc.358
+  * fix(nv-ext-tile): harden stripped TIFF stacks, caching and short reads
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.357 (2026-12-27)
 
 ### Features

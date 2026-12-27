@@ -589,58 +589,64 @@ export async function prepareOrientTextureCache(
   }
   destroyOrientTextureCache(existingCache)
   const cached = ensureOrientPipeline(device, pipelineType)
-  const sourceTexture = device.createTexture({
-    size: dimsIn,
-    format,
-    dimension: '3d',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  })
-  writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
-  // Record what was just uploaded NOW: the colormap uploads below await, and an
-  // updateVolumeData landing in that gap bumps the version. Reading it after the
-  // awaits would mark those newer voxels as uploaded when they are not.
   const uploadedImage = nvimage.img
-  const uploadedVersion = nvimage._dataVersion ?? 0
-  const uniformBuffer = device.createBuffer({
-    size: ORIENT_UNIFORM_SIZE,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  return wgpu.buildOwned(async (own) => {
+    const sourceTexture = own(
+      device.createTexture({
+        size: dimsIn,
+        format,
+        dimension: '3d',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      }),
+    )
+    writeSourceTexture(device, sourceTexture, nvimage, dimsIn, bytesPerVoxel)
+    // Record what was just uploaded NOW: the colormap uploads below await, and an
+    // updateVolumeData landing in that gap bumps the version. Reading it after the
+    // awaits would mark those newer voxels as uploaded when they are not.
+    const uploadedVersion = nvimage._dataVersion ?? 0
+    const uniformBuffer = own(
+      device.createBuffer({
+        size: ORIENT_UNIFORM_SIZE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+    )
+    writeOrientUniforms(
+      device,
+      uniformBuffer,
+      nvimage,
+      mtx,
+      overlayOpacity,
+      mod,
+      keepColormapAlpha,
+    )
+    const modTexture = own(createModTexture(device, mod))
+    const outputTexture = own(createOrientOutputTexture(device, dimsOut))
+    const cmap = await createColormapResources(device, nvimage)
+    const bindGroup = createOrientBindGroup(device, cached.layout, {
+      uniformBuffer,
+      sourceTexture,
+      outputTexture,
+      modTexture,
+      ...cmap,
+    })
+    return {
+      sourceTexture,
+      outputTexture,
+      uniformBuffer,
+      ...cmap,
+      bindGroup,
+      dimsIn,
+      dimsOut,
+      datatypeCode: nvimage.hdr.datatypeCode,
+      frame4D,
+      colormapKey,
+      image: uploadedImage,
+      dataVersion: uploadedVersion,
+      pipelineType,
+      modTexture,
+      modKey,
+    }
   })
-  writeOrientUniforms(
-    device,
-    uniformBuffer,
-    nvimage,
-    mtx,
-    overlayOpacity,
-    mod,
-    keepColormapAlpha,
-  )
-  const modTexture = createModTexture(device, mod)
-  const outputTexture = createOrientOutputTexture(device, dimsOut)
-  const cmap = await createColormapResources(device, nvimage)
-  const bindGroup = createOrientBindGroup(device, cached.layout, {
-    uniformBuffer,
-    sourceTexture,
-    outputTexture,
-    modTexture,
-    ...cmap,
-  })
-  return {
-    sourceTexture,
-    outputTexture,
-    uniformBuffer,
-    ...cmap,
-    bindGroup,
-    dimsIn,
-    dimsOut,
-    datatypeCode: nvimage.hdr.datatypeCode,
-    frame4D,
-    colormapKey,
-    image: uploadedImage,
-    dataVersion: uploadedVersion,
-    pipelineType,
-    modTexture,
-    modKey,
-  }
 }
 
 export function dispatchOrient(

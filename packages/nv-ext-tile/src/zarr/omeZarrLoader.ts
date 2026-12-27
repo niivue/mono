@@ -772,8 +772,9 @@ export function omeZarrSceneUnits(
  * level covers the same box, [-0.5, n0 - 0.5] * s0 per axis, so its voxel size
  * is the level-0 extent over its shape. Pass `level0` for a coarser level;
  * without it the level is its own level 0 and `spacingUm` is its spacing
- * (otherwise unused). The header says micrometres unless `xyztUnits` is given:
- * pass 8 (seconds, no length) for a store that states no length unit.
+ * (otherwise unused). The header is in micrometres unless `xyztUnits` is given:
+ * the spacing is converted to its length unit. Pass 8 (seconds, no length) for
+ * a store that states no length unit; its numbers are kept.
  */
 export function omeZarrChannelFile(
   dims: readonly [number, number, number],
@@ -787,7 +788,8 @@ export function omeZarrChannelFile(
   } = { dims, spacingUm },
   xyztUnits?: number,
 ): File {
-  const s0 = level0.spacingUm
+  const perUm = { 1: 1e-6, 2: 1e-3 }[(xyztUnits ?? 0) & 7] ?? 1 // to m, mm
+  const s0 = level0.spacingUm.map((s) => s * perUm)
   const spacing = dims.map((n, a) => (s0[a] * level0.dims[a]) / n) as [
     number,
     number,

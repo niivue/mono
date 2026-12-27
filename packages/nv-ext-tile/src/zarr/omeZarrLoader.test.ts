@@ -8,6 +8,7 @@ import {
   defaultOmeZarrLevel,
   fetchOmeZarr,
   omeZarrBlockToDisplay,
+  omeZarrChannelFile,
   omeZarrChannelName,
   omeZarrChannelOptions,
   omeZarrFetchStore,
@@ -707,4 +708,25 @@ describe('countingFetch', () => {
     expect(outcome).toBe('AbortError')
     expect(cancelled).toBe(true)
   })
+})
+
+test('omeZarrChannelFile converts its micrometres to the unit it states', async () => {
+  const level0 = { dims: [4, 4, 4], spacingUm: [1000, 1000, 1000] } as const
+  const header = async (xyztUnits?: number) => {
+    const file = omeZarrChannelFile(
+      [2, 2, 2],
+      [2000, 2000, 2000],
+      2,
+      new Uint8Array(8),
+      'c',
+      level0,
+      xyztUnits,
+    )
+    const view = new DataView(await file.arrayBuffer())
+    return [80, 280, 292].map((at) => view.getFloat32(at, true))
+  }
+  // pixDims[1], then the affine's first scale and origin.
+  expect(await header()).toEqual([2000, 2000, 500])
+  expect(await header(10)).toEqual([2, 2, 0.5])
+  expect(await header(8)).toEqual([2000, 2000, 500])
 })

@@ -786,6 +786,9 @@ export class NVSlide extends EventTarget {
   // The coarsest level, ahead of the view, so a slow slide is not blank.
   private readonly _previewOwner: NVSlideRequestOwner
   private readonly _thumbOwners = new Map<string, NVSlideRequestOwner>()
+  // Keys of the last thumbnail drawn, and of the one a lone spare tile is for.
+  private _lastThumb = ''
+  private _soleThumb = ''
   // Visible channels as bits; a slide of over 32 channels lists them instead.
   private _shownMask = 0
   private _shownWide: number[] | null = null
@@ -2196,6 +2199,7 @@ export class NVSlide extends EventTarget {
    * Without a `level`: the coarsest that reaches about 70% of `maxPx`, of those
    * needing at most 64 tiles and a quarter of the cache, else the finest of
    * them. With none, as many of the coarsest's middle tiles as that allows.
+   * Several thumbnails share that quarter, a given `level` too.
    * Without `maxPx` either: the coarsest.
    */
   thumbnailBitmap(
@@ -2209,6 +2213,9 @@ export class NVSlide extends EventTarget {
     // Apart: a picked call may want fewer of the level's tiles.
     const key = `${this.tileKey(level, { x: 0, y: 0 })}/${maxPx}${isPicked ? '/auto' : ''}`
     let owner = this._thumbOwners.get(key)
+    // Drawn twice in a row, it is the only one in use: two alternate.
+    if (!owner || key === this._lastThumb) this._soleThumb = key
+    this._lastThumb = key
     if (!owner) {
       owner = this.createRequestOwner('thumbnail')
       this._thumbOwners.set(key, owner)
@@ -2220,9 +2227,10 @@ export class NVSlide extends EventTarget {
     }
     const placed = !!this.placementIndex(level)
     const tiles = thumbnailTiles(level, placed)
-    const wanted = isPicked
-      ? tiles.slice(0, this._thumbnailBudget(level))
-      : tiles
+    const wanted =
+      isPicked || this._thumbOwners.size > 1
+        ? tiles.slice(0, this._thumbnailBudget(level, key))
+        : tiles
     owner.want(wanted, {
       x: this.manifest.width / 2,
       y: this.manifest.height / 2,
@@ -2271,14 +2279,18 @@ export class NVSlide extends EventTarget {
     return bitmap
   }
 
-  // Tiles of `level` a picked thumbnail may want: a third of the view's
-  // capacity, the quarter of the cache tileCapacity leaves the other owners.
+  // Tiles of `level` a picked thumbnail, or each of several, may want: a third
+  // of the view's capacity, the quarter of the cache tileCapacity leaves the other owners.
   // More would evict the view's tiles, and each reload the thumbnail's. Two
   // thumbnails split it, by their number and not by what each holds: a budget
   // that moved with the tiles could swing the picked level back and forth.
-  private _thumbnailBudget(level: NVSlideLevelManifest): number {
+  // One spare tile goes to `_soleThumb`: `key`, when given, says who asks.
+  private _thumbnailBudget(level: NVSlideLevelManifest, key?: string): number {
     const thumbnails = Math.max(1, this._thumbOwners.size)
-    const share = Math.floor(this._capacity(level).tiles / 3 / thumbnails)
+    const room = Math.floor(this._capacity(level).tiles / 3)
+    if (key && key !== this._soleThumb && room < thumbnails) return 0
+    // An owner outlives its size or level, so a lone thumbnail can count as two.
+    const share = Math.max(Math.min(room, 1), Math.floor(room / thumbnails))
     return Math.min(THUMBNAIL_TILES, share)
   }
 

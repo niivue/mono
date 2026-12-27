@@ -51,7 +51,7 @@ interface PlateJson {
   name?: string
   rows: { name: string }[]
   columns: { name: string }[]
-  wells: { path: string; rowIndex?: number; columnIndex?: number }[]
+  wells: ({ path?: string; rowIndex?: number; columnIndex?: number } | null)[]
   acquisitions?: { id: number; name?: string }[]
   field_count?: number
 }
@@ -148,7 +148,12 @@ export async function openOmeZarrPlate(
   const problems: string[] = []
 
   const listed = new Map<string, OmeZarrPlateWell>()
-  for (const { path, rowIndex, columnIndex } of plate.wells) {
+  for (const entry of plate.wells) {
+    const { path, rowIndex, columnIndex } = entry ?? {}
+    if (typeof path !== 'string') {
+      problems.push('The plate lists a well without a usable path')
+      continue
+    }
     const names = path.split('/')
     const row = rowNames.indexOf(names[0])
     const column = columnNames.indexOf(names[1])

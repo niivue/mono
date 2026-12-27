@@ -336,8 +336,8 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 
 - Opening reads the plate's metadata and one small file per well, no pixels.
 - A field the store lacks becomes `unavailable` when opened, and `problems` names the file. An absent chunk is not reported: Zarr defines it as the fill value.
-- `plate.problems` lists contradictions, such as a well listed twice or a `field_count` the wells do not match. Fields come only from each well's own list.
-- One image per field, named by its resolution: the finest level of 256 MiB or less per channel, or the coarsest when none is that small. Check `dims` before loading a store with a single level. Without a unit on every axis longer than one slice it is uncalibrated.
+- `plate.problems` lists contradictions, such as a well listed twice or a `field_count` the wells do not match, and malformed wells or images, which are skipped. Fields come only from each well's own list.
+- One image per field, named by its resolution: the finest level of 256 MiB or less per channel, or the coarsest when none is that small. Check `dims` before loading a store with a single level. Without a unit and a usable scale on every axis longer than one slice it is uncalibrated.
 - Labels are neither fields nor channels; open one by its own URL with `loadOmeZarrVolumes`. NGFF states no field positions, so `position` is null.
 
 For a 2D image (one y/x plane per level), `ZarrSlideSource` streams chunks into `NVSlide` as tiles instead:

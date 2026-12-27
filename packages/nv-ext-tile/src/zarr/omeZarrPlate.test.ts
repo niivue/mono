@@ -228,7 +228,12 @@ const withJson = (files: File[], path: string, value: unknown) => [
 const ome = (attrs: object) => ({ attributes: { ome: attrs } })
 
 test('a malformed well or an image outside the plate is a problem', async () => {
-  const { files } = plateFiles(3, { 'A/1': ['0'], 'A/2': ['0'], 'B/1': ['0'] })
+  const paths = [{ path: 'A/1' }, {}, null, { path: 'A/2' }, { path: 'B/1' }]
+  const { files } = plateFiles(
+    3,
+    { 'A/1': ['0'], 'A/2': ['0'], 'B/1': ['0'] },
+    { wells: paths },
+  )
   const noImages = withJson(files, 'A/1/zarr.json', ome({ well: {} }))
   const images = [
     null,
@@ -244,6 +249,7 @@ test('a malformed well or an image outside the plate is a problem', async () => 
     ['B01', 1],
   ])
   expect(plate.problems.sort()).toEqual([
+    ...Array(2).fill('The plate lists a well without a usable path'),
     'Well A/1 lists no images',
     ...Array(3).fill('Well A/2 lists an image without a usable path'),
   ])

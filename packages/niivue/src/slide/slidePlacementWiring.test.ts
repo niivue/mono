@@ -121,7 +121,11 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
     }
   })
 
-  test('a thumbnail past its budget leaves the view its place in the cache', async () => {
+  // Bytes: room for 23 tiles, or 6, where a thumbnail resized and back still
+  // gets one.
+  test.each([
+    12000, 3072,
+  ])('a thumbnail past its budget leaves the view its place in the cache (%i)', async (bytes) => {
     const columns = 100
     const level: NVSlideLevelManifest = {
       ...{ index: 0, width: 16 * columns, height: 16, columns, rows: 1 },
@@ -130,7 +134,7 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
         ...{ x, y: 0, width: 16, height: 16 },
       })),
     }
-    const slide = placedSlide(PIECES, [level], 12000)
+    const slide = placedSlide(PIECES, [level], bytes)
     const key = (x: number) => slide.tileKey(level, { x, y: 0 })
     const saved = globalThis.OffscreenCanvas
     globalThis.OffscreenCanvas = class {
@@ -143,17 +147,23 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
         await slide.loadSampleAt(((x + 0.5) * 44) / columns, 8)
         // A frame: the renderer draws the view's tile, then the minimap.
         expect(slide.cachedTile(key(0))).not.toBeNull()
-        slide.thumbnailBitmap(undefined, 160)
+        slide.thumbnailBitmap(undefined, x === 1 ? 160 : 150)
       }
       expect(slide.cachedTile(key(1))).toBeNull() // the cache did overflow
-      expect(slide.cachedTile(key(50))).not.toBeNull() // the thumbnail's own
+      expect(slide.cachedTile(key(49))).not.toBeNull() // the thumbnail's own
     } finally {
       globalThis.OffscreenCanvas = saved
       slide.dispose()
     }
   })
 
-  test('a second thumbnail does not set the first one and the view reloading', async () => {
+  // Room for `slots` tiles, `shown` of them the view's. The given level needs 4,
+  // or 16: all the room the view leaves. Last, that is one tile for the two.
+  test.each([
+    [4, 32, 64, 48, 256, 112, 80],
+    [3, 64, 64, 48, 256, 112, 80],
+    [4, 32, 4, 3, 264, 40, 10],
+  ])('a second thumbnail, of level %i, does not set the first one and the view reloading', async (given, maxPx, slots, shown, center, widthCss, heightCss) => {
     const T = 16
     const grid = (index: number, n: number): NVSlideLevelManifest => ({
       ...{ index, width: n * T, height: n * T, columns: n, rows: n },
@@ -163,12 +173,11 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
       })),
     })
     const levels = [32, 16, 8, 4, 2, 1].map((n, i) => grid(i, n))
-    // Room for 64 tiles: the view's 48 and 16 for the others.
-    const slide = placedSlide(PIECES, levels, T * T * 64, {
+    const slide = placedSlide(PIECES, levels, T * T * slots, {
       ...{ width: 512, height: 512 },
     })
     slide.levelChoice = 0
-    slide.setViewport({ centerX: 256, centerY: 256, scale: 1 })
+    slide.setViewport({ centerX: center, centerY: center, scale: 1 })
     const saved = globalThis.OffscreenCanvas
     globalThis.OffscreenCanvas = class {
       getContext() {
@@ -179,12 +188,12 @@ describe('placed tiles through NVSlide (SRC-20)', () => {
     try {
       for (let frame = 0; frame < 30; frame++) {
         const { tiles } = slide.requestVisibleTiles({
-          ...{ widthCss: 112, heightCss: 80, devicePixelRatio: 1 },
+          ...{ widthCss, heightCss, devicePixelRatio: 1 },
         })
-        expect(tiles.length).toBe(48)
+        expect(tiles.length).toBe(shown)
         for (const t of tiles) slide.cachedTile(t.key)
         slide.thumbnailBitmap(undefined, 64) // the minimap
-        slide.thumbnailBitmap(levels[4], 32) // a colour reference
+        slide.thumbnailBitmap(levels[given], maxPx) // a colour reference
         await new Promise((r) => setTimeout(r, 1))
         if (frame === 15) settled = slide.stats.requested
       }

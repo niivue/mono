@@ -151,6 +151,22 @@ export async function filledTexture(
   }
 }
 
+/** What `build` makes; if it throws, all it passed to `own` is destroyed. */
+export async function buildOwned<T>(
+  build: (own: <R extends { destroy(): void }>(r: R) => R) => Promise<T>,
+): Promise<T> {
+  const owned: { destroy(): void }[] = []
+  try {
+    return await build((r) => {
+      owned.push(r)
+      return r
+    })
+  } catch (err) {
+    for (const r of owned) r.destroy()
+    throw err
+  }
+}
+
 export async function lutBytes2texture(
   device: GPUDevice,
   lut: Uint8ClampedArray,

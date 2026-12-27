@@ -166,7 +166,7 @@ TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
 | `volumeAlphaShader` | Prop | Selects ray-march variant |
 | `volumeIsBackgroundMasking` | Prop | |
 | `volumeIsAlphaClipDark` | Prop | |
-| `volumeIsNearestInterpolation` | Prop | Force nearest 2D sampling for all volumes; otherwise per-volume `isNearestInterpolation` (default: nearest for label intent/colormap) |
+| `volumeIsNearestInterpolation` | Prop | Force nearest 2D sampling and overlay reslicing for all volumes; otherwise per-volume `isNearestInterpolation` (default: nearest for label intent/colormap) |
 | `volumeIsV1SliceShader` | Prop | Treat overlay as fiber direction |
 | `volumeOverlayAlphaBlend` | Prop | `OVERLAY_ALPHA_BLEND`: `MAX` (0, default), `ADDITIVE` (1, opacities sum capped at 1; for fractions summing to 1, e.g. tissue maps), `UNION` (2, 1-prod(1-a), order-free). Only with 2+ overlays |
 | `volumeOverlayColorBlend` | Prop | `OVERLAY_COLOR_BLEND`: `ADDITIVE` (0, default, opacity-weighted sum), `MEAN` (1, opacity-weighted average), `OVER` (2, composited in volume order, later overlays on top; with alpha `UNION` this is source-over), `MAX` (3, per-component max of the opacity-weighted colours; with alpha `MAX` this is Vol-E's channel fusion). Only with 2+ overlays |
@@ -372,6 +372,7 @@ a drag and `azimuth` updates — Swift state needs to follow).
 | `saveDocument(filename?)` | Method | No | Async; downloads a gzipped CBOR `.nvd` (plain text for `.json`). A matcap from `opts.matcaps` is saved by its name (`'cortex'`), not its URL |
 | `copyToClipboard()` / `pasteFromClipboard(files?)` | Method | No | Cmd/Ctrl+C/V over the canvas: a PNG plus (Chromium) a scene that links unedited URL data; gated by `isDragDropEnabled` |
 | `loadDocument(urlOrFile)` | Method | Yes | Reverse of save. A matcap saved by name is looked up in this instance's `matcaps`; see §7 |
+| `loadDocument(src, { resolveUrl })` | Method | Yes | Maps each linked URL to another URL, a `File`, or `null` to skip it, or a promise of one |
 | `loadDocument(src, { resolveSource })` | Method | Yes | Reopens a lazy or streamed volume, or the slide plane (`slide: true`; saved focal plane / time point reselected), from its saved source descriptor (URL without query or credentials) with the host's credentials (a slide's saved `attribution` is passed too); a newer `loadDocument`, `loadVolumes` or `loadImage` aborts a pending restore |
 | `volumeWriteExtensions`, `volumeExtensions` | Prop (get) | No | |
 

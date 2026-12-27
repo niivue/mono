@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test'
 import { test } from './sharedPage'
+import { syntheticVolume } from './syntheticVolume'
 
 // niivue/mono#61: loading a volume while attachToCanvas was still initializing threw
 // `createBindGroup ... 'buffer' ... Required member is undefined` and left a random
@@ -62,3 +63,53 @@ test('a volume loaded concurrently with attach still loads', async ({
   expect(r.error).toBeNull()
   expect(r.volumes).toBe(1)
 })
+
+// The view reads the model once while it starts. Loads that commit after that
+// read, but before the view is published, used to leave the canvas blank.
+for (const backend of ['webgl2', 'webgpu']) {
+  test(`a volume committed while the view starts is drawn (${backend})`, async ({
+    page,
+  }) => {
+    const lit = await page.evaluate(`(async () => {
+        ${setup}
+        const synth = ${syntheticVolume}
+        const load = (nv) => nv.loadVolumes([{ url: synth() }])
+        const count = async (nv) => {
+          await nv.whenUpdatesSettle()
+          const px = nv.getCanvasImage().data
+          let n = 0
+          for (let i = 0; i < px.length; i += 4) if (px[i] > 20) n++
+          return n
+        }
+        const opts = { backend: '${backend}', isColorbarVisible: false }
+        const before = new NiiVue(opts)
+        await before.attachToCanvas(mkCanvas())
+        await load(before)
+        const want = await count(before)
+
+        const View = before.view.constructor.prototype
+        const update = View.updateBindGroups
+        const nv = new NiiVue(opts)
+        let loading
+        View.updateBindGroups = async function (...args) {
+          await update.apply(this, args)
+          if (loading) return
+          // A rejected attach must not end the wait of the pending one.
+          await nv.attachTo('no-such-id').catch(() => {})
+          loading = load(nv)
+          // A load that waits for the view instead commits nothing here.
+          for (let i = 0; i < 50 && !nv.volumes.length; i++)
+            await new Promise((r) => setTimeout(r, 10))
+        }
+        try {
+          await nv.attachToCanvas(mkCanvas())
+          await loading
+        } finally {
+          View.updateBindGroups = update
+        }
+        return { want, got: await count(nv) }
+      })()`)
+    expect(lit.want).toBeGreaterThan(200)
+    expect(lit.got).toBe(lit.want)
+  })
+}

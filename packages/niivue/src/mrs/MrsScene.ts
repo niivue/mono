@@ -398,8 +398,8 @@ export class MrsScene {
     // a metabolite map does not show values outside the masked brain region.
     const targets = this.nv.volumes
       .filter((v) => v === this.mrsi || this.maps.includes(v))
-      .flatMap((v) => v.id ?? [])
-    const modId = on ? (mask.id ?? '') : ''
+      .map((v) => v.id)
+    const modId = on ? mask.id : ''
     return Promise.all(
       targets.map((id) => this.nv.setModulationImage(id, modId, 1)),
     )

@@ -328,6 +328,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     mod: ModulationTextureParams | null = null,
     sharedModTex: WebGLTexture | null = null,
     keepColormapAlpha = false,
+    isSmooth = false,
   ): WebGLTexture {
     return orientOverlay.overlay2Texture(
       gl,
@@ -339,6 +340,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       mod,
       sharedModTex,
       keepColormapAlpha,
+      isSmooth,
     )
   }
 
@@ -350,6 +352,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     plan: ChunkPlan,
     opacity: number,
     mod: ModulationTextureParams | null,
+    isSmooth: boolean,
   ): WebGLTexture[] {
     return orientOverlay.overlay2TextureChunked(
       gl,
@@ -359,6 +362,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       plan,
       opacity,
       mod,
+      isSmooth,
     )
   }
 
@@ -371,6 +375,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     existing: orientOverlay.OverlayTextureCache | null,
     mod: ModulationTextureParams | null,
     keepColormapAlpha = false,
+    isSmooth = false,
   ): orientOverlay.OverlayTextureCache {
     return orientOverlay.prepareOverlayTextureCache(
       gl,
@@ -381,6 +386,7 @@ export class VolumeRenderer extends VolumeRendererBase<
       existing,
       mod,
       keepColormapAlpha,
+      isSmooth,
     )
   }
 

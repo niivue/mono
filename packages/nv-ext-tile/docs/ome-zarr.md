@@ -235,7 +235,7 @@ and idr0101) and Human Organ Atlas hearts.
 - **The URL points inside the store.** Point it at the root group.
 - **The group has no `multiscales` metadata.** It is plain Zarr, not
   OME-Zarr.
-- **The data is 64-bit integer**, which has no lossless place in NiiVue.
+- **The data is 64-bit integer**, which the Zarr loaders do not read.
 - **There are fewer than two or more than three spatial axes.**
 - **A level, channel or time point is out of range.** This is checked
   before anything is downloaded.

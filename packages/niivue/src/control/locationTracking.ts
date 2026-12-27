@@ -90,7 +90,7 @@ export function buildLocationMessage(
       const entry: NiiVueLocationValue = {
         name: vol.name,
         value: val,
-        id: vol.id ?? vol.name,
+        id: vol.id,
         mm: [mm[0], mm[1], mm[2]],
         vox: [vvox[0], vvox[1], vvox[2]],
       }

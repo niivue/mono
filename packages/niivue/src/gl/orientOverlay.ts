@@ -193,6 +193,8 @@ uniform int keepColormapAlpha;
 uniform highp sampler2D colormap;
 uniform highp sampler2D colormapNeg;
 uniform mat4 mtx;
+// Blend the 8 voxels around each output voxel instead of reading the nearest.
+uniform bool isSmooth;
 uniform int isLabel;
 uniform float labelMin;
 uniform float labelWidth;
@@ -218,6 +220,34 @@ vec3 idColor(float id) {
     return vec3((uvec3(h, h >> 8u, h >> 16u) & 255u) % 192u + 64u) / 255.0;
 }
 
+bool isNonFinite(float v) {
+    return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u;
+}
+
+// By hand, as integer textures cannot be filtered. A NaN or infinite neighbour
+// gives the nearest voxel, so that masked regions do not grow. Sums differences
+// from the nearest: a skipped weight then never shifts the value itself, which
+// can be large before scl_inter.
+float blendRaw(vec3 uvw, float nearest) {
+    ivec3 dimsIn = textureSize(intensityVol, 0);
+    vec3 pos = uvw * vec3(dimsIn) - 0.5;
+    ivec3 lo = ivec3(floor(pos));
+    vec3 t = pos - vec3(lo);
+    float sum = nearest;
+    for (int i = 0; i < 8; ++i) {
+        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        vec3 w = mix(1.0 - t, t, vec3(corner));
+        float weight = w.x * w.y * w.z;
+        // Rounding on an axis that lines up is not a neighbour.
+        if (weight < 0.0001) continue;
+        ivec3 tc = clamp(lo + corner, ivec3(0), dimsIn - 1);
+        float v = float(texelFetch(intensityVol, tc, 0).r);
+        if (isNonFinite(v)) return nearest;
+        sum += (v - nearest) * weight;
+    }
+    return sum;
+}
+
 void main(void) {
     // Transform output coordinates to input coordinates using the matrix
     vec4 vx = vec4(TexCoord.xy, coordZ, 1.0) * mtx;
@@ -234,6 +264,7 @@ void main(void) {
 #endif
     // Sample input volume and apply calibration: calibrated = raw * slope + intercept
     float raw = float(texture(intensityVol, vx.xyz).r);
+    if (isSmooth) raw = blendRaw(vx.xyz, raw);
     float f = (scl_slope * raw) + scl_inter;
     // Label colormap: discrete integer index -> LUT color
     if (isLabel != 0) {
@@ -241,7 +272,7 @@ void main(void) {
         float rawLabel = round(f);
         // Index 0 is always unlabeled (air/background) -> transparent, as are
         // NaN and infinity (all exponent bits set)
-        if (rawLabel == 0.0 || (floatBitsToUint(f) & 0x7f800000u) == 0x7f800000u) {
+        if (rawLabel == 0.0 || isNonFinite(f)) {
             FragColor = vec4(0.0);
             return;
         }
@@ -372,6 +403,7 @@ function getUniformLocations(
     colormapNeg: gl.getUniformLocation(program, 'colormapNeg'),
     intensityVol: gl.getUniformLocation(program, 'intensityVol'),
     mtx: gl.getUniformLocation(program, 'mtx'),
+    isSmooth: gl.getUniformLocation(program, 'isSmooth'),
     isLabel: gl.getUniformLocation(program, 'isLabel'),
     labelMin: gl.getUniformLocation(program, 'labelMin'),
     labelWidth: gl.getUniformLocation(program, 'labelWidth'),
@@ -834,6 +866,7 @@ function runOrientPass(
   mod: ModulationTextureParams | null,
   keepColormapAlpha: boolean,
   outline: boolean,
+  isSmooth: boolean,
 ): void {
   const saved = saveOffscreenState(gl)
   try {
@@ -870,6 +903,7 @@ function runOrientPass(
         keepColormapAlpha || nvimage.isColormapAlphaKept ? 1 : 0,
       )
     if (uniforms.mtx) gl.uniformMatrix4fv(uniforms.mtx, false, mtx)
+    if (uniforms.isSmooth) gl.uniform1i(uniforms.isSmooth, isSmooth ? 1 : 0)
     if (uniforms.isLabel) gl.uniform1i(uniforms.isLabel, u.isLabel)
     if (uniforms.labelMin) gl.uniform1f(uniforms.labelMin, u.labelMin)
     if (uniforms.labelWidth) gl.uniform1f(uniforms.labelWidth, u.labelWidth)
@@ -969,6 +1003,7 @@ export function prepareOverlayTextureCache(
   existingCache: OverlayTextureCache | null = null,
   mod: ModulationTextureParams | null = null,
   keepColormapAlpha = false,
+  isSmooth = false,
 ): OverlayTextureCache {
   mod = supportedModulation(gl, mod)
   if (!nvimageTarget.dimsRAS) {
@@ -1029,6 +1064,7 @@ export function prepareOverlayTextureCache(
       mod,
       keepColormapAlpha,
       true,
+      isSmooth,
     )
     return existingCache
   }
@@ -1064,6 +1100,7 @@ export function prepareOverlayTextureCache(
     mod,
     keepColormapAlpha,
     true,
+    isSmooth,
   )
   return cache
 }
@@ -1081,6 +1118,7 @@ function runOneShotOrient(
   modTexture: WebGLTexture | null,
   keepColormapAlpha: boolean,
   outline: boolean,
+  isSmooth: boolean,
 ): WebGLTexture {
   const res = createPassResources(
     gl,
@@ -1100,6 +1138,7 @@ function runOneShotOrient(
       mod,
       keepColormapAlpha,
       outline,
+      isSmooth,
     )
     return res.outputTexture
   } catch (err) {
@@ -1129,6 +1168,7 @@ export function overlay2Texture(
   mod: ModulationTextureParams | null = null,
   sharedModTexture: WebGLTexture | null = null,
   keepColormapAlpha = false,
+  isSmooth = false,
 ): WebGLTexture {
   mod = supportedModulation(gl, mod)
   if (!nvimageTarget.dimsRAS) {
@@ -1149,6 +1189,7 @@ export function overlay2Texture(
       1,
       null,
       null,
+      false,
       false,
       false,
     )
@@ -1183,6 +1224,7 @@ export function overlay2Texture(
       modTexture,
       keepColormapAlpha,
       true,
+      isSmooth,
     )
   } finally {
     if (!sharedModTexture && modTexture) gl.deleteTexture(modTexture)
@@ -1201,6 +1243,7 @@ export function overlay2TextureChunked(
   plan: ChunkPlan,
   overlayOpacity = 1,
   mod: ModulationTextureParams | null = null,
+  isSmooth = false,
 ): WebGLTexture[] {
   mod = supportedModulation(gl, mod)
   const out: WebGLTexture[] = []
@@ -1246,6 +1289,7 @@ export function overlay2TextureChunked(
         chunkModulationParams(mod, scale, offset),
         false,
         true,
+        isSmooth,
       )
     }
   } catch (err) {
@@ -1299,6 +1343,7 @@ export function orientChunkToTexture(
     0,
     mod,
     modTexture,
+    false,
     false,
     false,
   )

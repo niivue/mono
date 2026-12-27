@@ -146,7 +146,7 @@ test('deferred frames and drawings follow a converted volume', async () => {
   const nv = viewer()
   await nv.loadVolumes([file(MM)])
   await nv.addVolume({ ...file(UM, 3), limitFrames4D: 1 })
-  await nv.loadDeferred4DVolumes(nv.volumes[1].id as string)
+  await nv.loadDeferred4DVolumes(nv.volumes[1].id)
   expect(nv.volumes[1].nFrame4D).toBe(3)
   expect(placed(nv)[1]).toEqual(at(MM))
   expect(await nv.loadDrawing(file(UM).url)).toBe(true)

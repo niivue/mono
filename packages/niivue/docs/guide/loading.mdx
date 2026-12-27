@@ -34,6 +34,10 @@ that `setVolume` takes later, so you load and adjust with one vocabulary:
 | `isColorbarVisible` | Whether this volume gets a colorbar |
 | `urlImageData` | The data file for formats with a separate header, such as NIfTI `.hdr`/`.img` or AFNI `.HEAD`/`.BRIK` |
 | `limitFrames4D` | Load only the first N frames of a 4D series |
+| `fetchImpl` | A `fetch` replacement for the image and its data file. See [Requests with credentials](#requests-with-credentials) |
+
+You do not have to wait for `attachToCanvas` before loading: whichever
+finishes last draws the scene.
 
 ## Several volumes
 
@@ -146,6 +150,44 @@ const result = await dcm2niix.input(files).compressionLevel(9).bids('n').run()
 ```
 
 See [dcm2niix](/plugins/dcm2niix/) for a live demo and more options.
+
+## Requests with credentials
+
+NiiVue fetches volumes in a web worker. To add a header, or where workers
+cannot reach the network, pass your own `fetch`, which runs in the page:
+
+```js
+await nv.loadVolumes([
+  {
+    url: 'https://pacs.example/scan.nii.gz',
+    fetchImpl: (url, init) =>
+      fetch(url, { ...init, headers: { Authorization: token } }),
+  },
+])
+```
+
+Decoding stays in the worker. The whole file is downloaded, even with
+`limitFrames4D`.
+
+For the links in a document, `resolveUrl` returns another URL, a `File`, or
+`null` to skip the item, or a promise of one. An item loaded from a `File`
+keeps its original link when the document is saved again:
+
+```js
+await nv.loadDocument('/scene.nvd', {
+  resolveUrl: async (url) => {
+    const link = new URL(url, location.href)
+    // A document can link anywhere: send the token only to your own server.
+    if (link.origin !== 'https://pacs.example') return null
+    const reply = await fetch(link, { headers: { Authorization: token } })
+    if (!reply.ok) throw new Error(`${reply.status}`)
+    return new File([await reply.blob()], link.pathname.split('/').pop())
+  },
+})
+```
+
+The `File` name selects the reader. A format with a separate data file needs a
+URL, not a `File`.
 
 ## Large data
 

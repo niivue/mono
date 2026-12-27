@@ -476,7 +476,7 @@ describe('setVolumeAffine and the qform', () => {
     const url = new File([raw], 'bold.nii')
     await nv.loadVolumes([{ url, limitFrames4D: 2 }])
     await nv.setVolumeAffine(0, shiftX)
-    await nv.loadDeferred4DVolumes(nv.volumes[0].id as string)
+    await nv.loadDeferred4DVolumes(nv.volumes[0].id)
     expect(nv.volumes[0].nFrame4D).toBe(4)
     expect((await savedQform(nv))?.[0][3]).toBe(10)
   })

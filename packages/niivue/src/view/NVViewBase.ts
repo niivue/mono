@@ -98,6 +98,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkFadeMs: number
   overlayAlphaBlend: number
   overlayColorBlend: number
+  isNearestForced: boolean
   overlayKeepsColormapAlpha: boolean
   isOverlayLinear: boolean
   wantedStackBlends: StackBlends
@@ -701,6 +702,8 @@ export abstract class NVViewBase<
   ): Promise<void> {
     this.volumeRenderer.overlayAlphaBlend = this.model.volume.overlayAlphaBlend
     this.volumeRenderer.overlayColorBlend = this.model.volume.overlayColorBlend
+    this.volumeRenderer.isNearestForced =
+      this.model.volume.isNearestInterpolation
     const channelStack = this._isChannelStack(vols)
     this.volumeRenderer.overlayKeepsColormapAlpha = channelStack
     if (channelStack)

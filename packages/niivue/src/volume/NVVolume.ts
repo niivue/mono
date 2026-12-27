@@ -77,7 +77,11 @@ export function volumeFormat(url: string | File, name?: string) {
 /** The format, and the filename `loadVolume` hands its reader. */
 function readerInput(url: string | File, name?: string) {
   const { ext, source } = volumeFormat(url, name)
-  const readerName = source === url && name ? name : NVLoader.getName(source)
+  let readerName = source === url && name ? name : NVLoader.getName(source)
+  // The name is often the URL, whose query (a signature) would hide the
+  // extension from the reader.
+  if (NVLoader.getFileExt({ name: readerName }) !== ext)
+    readerName = readerName.replace(/[?#].*$/s, '')
   return { ext, readerName }
 }
 
@@ -419,6 +423,54 @@ function convertFloat64ToFloat32(
 }
 
 /**
+ * Narrow a 64-bit integer volume, which no GPU texture holds: to 32-bit
+ * integers when every voxel fits, which keeps label IDs exact, else to float32.
+ * Read as 32-bit words, several times faster than BigInt64Array.
+ */
+function convertInt64To32(
+  hdr: NIFTI1 | NIFTI2,
+  img: ArrayBuffer | TypedVoxelArray,
+): { hdr: NIFTI1 | NIFTI2; img: TypedVoxelArray } {
+  const isSigned = hdr.datatypeCode === NiiDataType.DT_INT64
+  const n = Math.floor(img.byteLength / 8)
+  // Not for `words`: engines read Uint32Array far slower here.
+  const Int = isSigned ? Int32Array : Uint32Array
+  const words =
+    img instanceof ArrayBuffer
+      ? new Int32Array(img, 0, n * 2)
+      : new Int32Array(img.buffer as ArrayBuffer, img.byteOffset, n * 2)
+  let dst: TypedVoxelArray = new Int(n)
+  let datatypeCode: number = isSigned
+    ? NiiDataType.DT_INT32
+    : NiiDataType.DT_UINT32
+  let i = 0
+  if (isSigned) {
+    for (; i < n; i++) {
+      const lo = words[2 * i]
+      if (words[2 * i + 1] !== lo >> 31) break
+      dst[i] = lo
+    }
+  } else {
+    for (; i < n; i++) {
+      if (words[2 * i + 1] !== 0) break
+      dst[i] = words[2 * i]
+    }
+  }
+  if (i < n) {
+    dst = new Float32Array(n)
+    datatypeCode = NiiDataType.DT_FLOAT32
+    const high = new Int(words.buffer, words.byteOffset, n * 2)
+    for (i = 0; i < n; i++)
+      dst[i] = high[2 * i + 1] * 2 ** 32 + (words[2 * i] >>> 0)
+  }
+  log.info('Converted a 64-bit integer volume to 32 bits for GPU upload')
+  return {
+    hdr: cloneNiftiHeader(hdr, { datatypeCode, numBitsPerVoxel: 32 }),
+    img: dst,
+  }
+}
+
+/**
  * Keep the real part of a complex volume, as 0.6, FSLeyes and MRIcroGL show
  * it. MRSI volumes (complex with NIfTI-MRS metadata) take their own path.
  */
@@ -455,6 +507,13 @@ export function nii2volume(
   }
   if (hdr.datatypeCode === NiiDataType.DT_FLOAT64) {
     const converted = convertFloat64ToFloat32(hdr, img)
+    hdr = converted.hdr
+    img = converted.img
+  } else if (
+    hdr.datatypeCode === NiiDataType.DT_INT64 ||
+    hdr.datatypeCode === NiiDataType.DT_UINT64
+  ) {
+    const converted = convertInt64To32(hdr, img)
     hdr = converted.hdr
     img = converted.img
   }

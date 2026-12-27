@@ -415,9 +415,10 @@ trilinear leaves on band edges. 2D slices are unaffected. Costs 8 fetches
 per sample instead of 1. Chunked volumes need a brick halo of at least 2.
 See VolumeRenderConfig.isCubicInterpolation."""
     volume_is_nearest_interpolation = traitlets.Bool(None, allow_none=True).tag(sync=True)
-    """Force nearest-neighbour 2D sampling for every volume. When false (the
-default), each volume's `isNearestInterpolation` decides, which defaults to
-nearest for label data and linear otherwise. The 3D render is always linear."""
+    """Force nearest-neighbour 2D sampling for every volume, and nearest-neighbour
+reslicing of overlays onto the background grid. When false (the default),
+each volume's `isNearestInterpolation` decides, which defaults to nearest
+for label data and linear otherwise. The 3D render always samples linearly."""
     volume_is_overlay_opacity_corrected = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """See VolumeRenderConfig.isOverlayOpacityCorrected."""
     volume_is_v1_slice_shader = traitlets.Bool(None, allow_none=True).tag(sync=True)
@@ -1434,8 +1435,11 @@ and its volumes alive."""
         """`options.resolveUrl` sees every URL the document would load before it is fetched: each linked volume and mesh (saved by URL with no embedded data, see `SerializeOptions.linkData`) and the thumbnail.
 
         It returns the URL to
-        fetch instead, or `null` to skip that item. A caller can resolve links
-        against where the document lives rather than the page, or refuse some.
+        fetch instead, a `File`, or `null` to skip that item, or a promise of one.
+        A caller can resolve links against where the document lives rather than the
+        page, fetch them itself, or refuse some. An item whose resolver throws or
+        rejects has failed to load. One loaded from a `File` keeps the document's
+        URL; a thumbnail is kept as a data URL.
         Skipping the document's first volume also skips its drawing, which belongs
         to that volume's grid.
 

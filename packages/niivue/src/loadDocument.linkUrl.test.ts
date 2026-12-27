@@ -295,3 +295,68 @@ test('a rename after reopening keeps the reader the saved name chose', async () 
     for (const n of [nv, back, last]) n.destroy()
   }
 })
+
+test('resolveUrl may return a promise of a File, and the link survives a resave', async () => {
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: SPHERE }])
+  await nv.loadMeshes([{ url: LH }])
+  const linked = { linkData: true, format: 'json' } as const
+  const bytes = nv.serializeDocument({ ...linked, linkUrl })
+
+  const nv2 = new NiiVue({ backend: 'webgl2' })
+  await nv2.loadDocument(documentFile(bytes, 'doc.json'), {
+    resolveUrl: async (id) =>
+      new File([await (await fetch(urls.get(id) ?? '')).blob()], id),
+  })
+  expect(nv2.volumes[0].img).toEqual(nv.volumes[0].img)
+  // Complete, so the download is not held as well as its voxels.
+  expect(nv2.volumes[0]._sourceFile).toBeUndefined()
+  expect(nv2.meshes[0].positions).toEqual(nv.meshes[0].positions)
+  const resaved = toJson(nv2.serializeDocument(linked))
+  expect(resaved.volumes[0]).toMatchObject({ url: 't1.nii.gz' })
+  expect(resaved.volumes[0].data).toBeUndefined()
+  expect(resaved.meshes[0].url).toBe('m1.mz3')
+
+  // One item's rejection does not lose the others.
+  const nv3 = new NiiVue({ backend: 'webgl2' })
+  const kinds: string[] = []
+  nv3.addEventListener('documentLoaded', (e) => {
+    for (const { kind, message } of e.detail.errors)
+      kinds.push(`${kind}: ${message}`)
+  })
+  await nv3.loadDocument(documentFile(bytes, 'doc.json'), {
+    resolveUrl: async (id, kind) => {
+      if (kind === 'volume') throw new Error('offline')
+      return resolveUrl(id)
+    },
+  })
+  expect(kinds).toEqual(['volume: offline'])
+  expect(nv3.meshes.length).toBe(1)
+})
+
+test('a resolved File picks its reader by its own name', async () => {
+  // Read as VMR, not V16, by the display name's ending.
+  const url = 'https://x.test/download?filename=scan.v16&id=7'
+  const bytes = new Uint16Array([2, 2, 2, 8, 260, 1024, 0, 0, 0, 0, 0])
+  const nv = new NiiVue({ backend: 'webgl2' })
+  const fetchImpl = (async () => new Response(bytes)) as unknown as typeof fetch
+  const signed = 'https://x.test/scan.v16?token=a/b'
+  await nv.loadVolumes([
+    { url, fetchImpl },
+    { url: signed, fetchImpl },
+  ])
+  expect(nv.volumes[1].img).toEqual(new Uint16Array(bytes.subarray(3)))
+  expect(nv.volumes[1].name).toBe(signed)
+  await nv.removeVolume(1)
+  const linked = { linkData: true, format: 'json' } as const
+  const back = new NiiVue({ backend: 'webgl2' })
+  await back.loadDocument(
+    documentFile(nv.serializeDocument(linked), 'doc.json'),
+    { resolveUrl: () => new File([bytes], 'scan.v16') },
+  )
+  expect(back.volumes[0]?.img).toEqual(nv.volumes[0].img)
+  expect(back.volumes[0].name).toBe(url)
+  const again = toJson(back.serializeDocument(linked)).volumes[0]
+  expect(again).toMatchObject({ url })
+  expect(again.data).toBeUndefined()
+})

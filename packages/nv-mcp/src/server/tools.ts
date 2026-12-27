@@ -466,7 +466,7 @@ export const CORE_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        'Nearest-neighbour sampling instead of linear, for label maps.',
+        'Nearest-neighbour slice sampling and overlay reslicing instead of linear, for label maps.',
       ),
     colormap_alpha: z
       .boolean()

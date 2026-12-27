@@ -247,20 +247,30 @@ export class LineReader {
   }
 }
 
-export async function fetchFile(input: string | File): Promise<ArrayBuffer> {
-  let buf: ArrayBuffer
-  if (input instanceof File) {
-    // Local file from drag and drop
-    buf = await input.arrayBuffer()
-  } else {
-    // Remote file from server
-    const resp = await fetch(input)
-    if (!resp.ok) {
-      throw new Error(
-        `fetchVolume failed to load ${bareUrl(input)}: ${resp.status} ${resp.statusText}`,
-      )
-    }
-    buf = await resp.arrayBuffer()
+async function fetchOk(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const resp = await fetchImpl(url)
+  if (!resp.ok) {
+    throw new Error(
+      `fetchVolume failed to load ${bareUrl(url)}: ${resp.status} ${resp.statusText}`,
+    )
   }
-  return buf
+  return resp
+}
+
+export async function fetchFile(input: string | File): Promise<ArrayBuffer> {
+  return (input instanceof File ? input : await fetchOk(input)).arrayBuffer()
+}
+
+/** `url` downloaded through `fetchImpl` into a `File` with the base name of `name`. */
+export async function fetchAsFile(
+  url: string,
+  name: string,
+  fetchImpl: typeof fetch,
+): Promise<File> {
+  const blob = await (await fetchOk(url, fetchImpl)).blob()
+  // The readers take a File's name as it is, so no query may hide its extension.
+  return new File([blob], name.replace(/[?#].*$/s, '').replace(/^.*[\\/]/s, ''))
 }

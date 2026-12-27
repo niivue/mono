@@ -21,8 +21,8 @@ import { destroyBlend } from './blendOverlays'
 import orientWGSL from './orient.wgsl?raw'
 import * as wgpu from './wgpu'
 
-// Uniform buffer: 12 vec4 = matrix(4) + params/negParams/flags(3) + modMtx(4) + modFlags(1)
-const ORIENT_UNIFORM_SIZE = 12 * 16
+// Uniform buffer: 13 vec4 = matrix(4) + params/negParams/flags(3) + modMtx(4) + modFlags(1) + isSmooth(1)
+export const ORIENT_UNIFORM_SIZE = 13 * 16
 
 function supportedModulation(
   device: GPUDevice,
@@ -425,6 +425,7 @@ export function writeOrientUniforms(
   mod: ModulationTextureParams | null = null,
   keepColormapAlpha = false,
   outline = true,
+  isSmooth = false,
 ): void {
   const ab = new ArrayBuffer(ORIENT_UNIFORM_SIZE)
   const dv = new DataView(ab)
@@ -453,6 +454,7 @@ export function writeOrientUniforms(
     true,
   )
   dv.setFloat32(188, u.offTableAlpha, true)
+  dv.setFloat32(192, isSmooth ? 1 : 0, true)
   device.queue.writeBuffer(uniformBuffer, 0, ab)
 }
 
@@ -505,6 +507,7 @@ export async function prepareOrientTextureCache(
   existingCache: OrientTextureCache | null = null,
   mod: ModulationTextureParams | null = null,
   keepColormapAlpha = false,
+  isSmooth = false,
 ): Promise<OrientTextureCache> {
   mod = supportedModulation(device, mod)
   if (!nvimage.dimsRAS || !nvimageTarget.dimsRAS)
@@ -584,6 +587,8 @@ export async function prepareOrientTextureCache(
       overlayOpacity,
       mod,
       keepColormapAlpha,
+      true,
+      isSmooth,
     )
     return existingCache
   }
@@ -618,6 +623,8 @@ export async function prepareOrientTextureCache(
       overlayOpacity,
       mod,
       keepColormapAlpha,
+      true,
+      isSmooth,
     )
     const modTexture = own(createModTexture(device, mod))
     const outputTexture = own(createOrientOutputTexture(device, dimsOut))
@@ -672,6 +679,7 @@ export async function volume2Texture(
   mod: ModulationTextureParams | null = null,
   sharedModTexture: GPUTexture | null = null,
   keepColormapAlpha = false,
+  isSmooth = false,
   shared?: { source: GPUTexture; cmap: ColormapResources },
 ): Promise<GPUTexture> {
   mod = supportedModulation(device, mod)
@@ -737,6 +745,8 @@ export async function volume2Texture(
       overlayOpacity,
       mod,
       keepColormapAlpha,
+      true,
+      isSmooth,
     )
     cmap ??= await createColormapResources(device, nvimage)
     const bindGroup = createOrientBindGroup(device, cached.layout, {
@@ -787,6 +797,7 @@ export async function overlay2TextureChunked(
   plan: ChunkPlan,
   overlayOpacity = 1,
   mod: ModulationTextureParams | null = null,
+  isSmooth = false,
 ): Promise<GPUTexture[]> {
   mod = supportedModulation(device, mod)
   const out: GPUTexture[] = []
@@ -822,6 +833,7 @@ export async function overlay2TextureChunked(
           chunkModulationParams(mod, scale, offset),
           sharedModTexture,
           false,
+          isSmooth,
           shared,
         ),
       )

@@ -67,8 +67,9 @@ test('Cmd/Ctrl+C copies a PNG and a scene; paste reopens the scene', async ({
     const bytes = await (await fetch('/volumes/mni152.nii.gz')).arrayBuffer()
     await nv.loadFiles([new File([bytes], 'mni152.nii.gz')])
     const fromFile = await copyScene()
+    const dropped = nv.volumes[0]
     paste()
-    await waitUntil(() => nv.volumes[0] && !nv.volumes[0]._sourceFile)
+    await waitUntil(() => nv.volumes[0] && nv.volumes[0] !== dropped)
     const recopied = await copyScene()
     // A paste whose clipboard read outlasts a newer load must not replace it.
     let release

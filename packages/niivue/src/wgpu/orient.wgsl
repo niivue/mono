@@ -15,6 +15,7 @@ struct Uniforms {
   modMtxRow2 : vec4<f32>, // modulation matrix row 2
   modMtxRow3 : vec4<f32>, // modulation matrix row 3
   modFlags  : vec4<f32>,  // x = modulation mode (0 none, 1 RGB, 2 alpha), y = atlasOutline, z = keep colormap alpha, w = alpha of generated label colours outside the table (0 = not drawn)
+  isSmooth  : f32,        // blend the 8 voxels around each output voxel instead of reading the nearest
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -41,6 +42,38 @@ fn idColor(id : f32) -> vec3<f32> {
   h ^= h >> 16u;
   let rgb = (vec3<u32>(h, h >> 8u, h >> 16u) & vec3<u32>(255u)) % vec3<u32>(192u);
   return vec3<f32>(rgb + vec3<u32>(64u)) / 255.0;
+}
+
+fn isNonFinite(v : f32) -> bool {
+  return (bitcast<u32>(v) & 0x7f800000u) == 0x7f800000u;
+}
+
+// By hand, as integer textures cannot be filtered. A NaN or infinite neighbour
+// gives the nearest voxel, so that masked regions do not grow. Sums differences
+// from the nearest: a skipped weight then never shifts the value itself, which
+// can be large before scl_inter. Mirrors the WebGL2 orient shader.
+fn blendRaw(uvw : vec3<f32>, nearest : f32) -> f32 {
+  let dimsIn = vec3<i32>(textureDimensions(scalarTex));
+  let pos = uvw * vec3<f32>(dimsIn) - 0.5;
+  let lo = vec3<i32>(floor(pos));
+  let t = pos - vec3<f32>(lo);
+  var sum = nearest;
+  for (var i = 0; i < 8; i = i + 1) {
+    let corner = vec3<i32>(i & 1, (i >> 1u) & 1, i >> 2u);
+    let w = mix(1.0 - t, t, vec3<f32>(corner));
+    let weight = w.x * w.y * w.z;
+    // Rounding on an axis that lines up is not a neighbour.
+    if (weight < 0.0001) {
+      continue;
+    }
+    let tc = clamp(lo + corner, vec3<i32>(0), dimsIn - 1);
+    let v = f32(textureLoad(scalarTex, tc, 0).r);
+    if (isNonFinite(v)) {
+      return nearest;
+    }
+    sum += (v - nearest) * weight;
+  }
+  return sum;
 }
 
 @compute @workgroup_size(8, 8, 4)
@@ -81,7 +114,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(texel));
     return;
   }
-  let val = f32(texel.r);
+  var val = f32(texel.r);
+  if (u.isSmooth > 0.5) {
+    val = blendRaw(vec3<f32>(inU, inV, inW), val);
+  }
 
   // Calibration: calibrated = raw * slope + intercept
   let slope = u.params.x;
@@ -101,7 +137,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     let rawLabel = round(f);
     // Index 0 is always unlabeled (air/background) → transparent, as are NaN
     // and infinity (all exponent bits set)
-    if (rawLabel == 0.0 || (bitcast<u32>(f) & 0x7f800000u) == 0x7f800000u) {
+    if (rawLabel == 0.0 || isNonFinite(f)) {
       textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(0.0));
       return;
     }

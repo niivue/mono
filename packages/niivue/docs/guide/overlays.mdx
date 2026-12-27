@@ -15,6 +15,14 @@ threshold:
 
 <Demo name="overlays" />
 
+## Different grids
+
+An overlay is resliced onto the background's grid. Continuous data is blended
+from the 8 nearest voxels (trilinear); labels and RGB images take the nearest
+one. Set `isNearestInterpolation: true` on the overlay to see its own voxels,
+or `nv.volumeIsNearestInterpolation = true` for every volume. The values
+reported under the crosshair are always the overlay's own.
+
 ## Mixed units
 
 A volume's file or format can state its positions in mm, µm or metres. One added

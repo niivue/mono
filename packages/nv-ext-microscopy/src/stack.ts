@@ -67,6 +67,33 @@ export async function mapPool<T, R>(
   return out
 }
 
+/** `readBytes` in pieces, so that an abort stops a long read part way. */
+export async function readInPieces(
+  file: Blob,
+  from: number,
+  length: number,
+  signal?: AbortSignal,
+) {
+  const PIECE = 32 * 2 ** 20
+  if (length <= PIECE || from + length > file.size)
+    return readBytes(file, from, length)
+  const out = new Uint8Array(length)
+  const starts = Array.from(
+    { length: Math.ceil(length / PIECE) },
+    (_, i) => i * PIECE,
+  )
+  await mapPool(
+    starts,
+    2,
+    async (at) => {
+      const size = Math.min(PIECE, length - at)
+      out.set(new Uint8Array(await readBytes(file, from + at, size)), at)
+    },
+    signal,
+  )
+  return out.buffer
+}
+
 /**
  * Copies pixels `step` samples apart, from `first` on, to pixels side by side
  * from `at` on; `row` and `toRow` are from one row to the next. `red`, for color:

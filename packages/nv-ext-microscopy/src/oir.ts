@@ -221,8 +221,13 @@ export async function openOir(
             if (bytesOf(plane) !== planeBytes)
               throw new Error('OIR: a plane has an unexpected size')
             const { blocks } = plane
-            const from = Math.min(...blocks.map((b) => b.at))
-            const size = Math.max(...blocks.map((b) => b.at + b.length)) - from
+            let from = Infinity
+            let end = 0
+            for (const b of blocks) {
+              from = Math.min(from, b.at)
+              end = Math.max(end, b.at + b.length)
+            }
+            const size = end - from
             // Strips with only their names between them: one read.
             const near =
               size < 2 * planeBytes &&

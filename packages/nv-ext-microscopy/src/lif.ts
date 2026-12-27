@@ -3,7 +3,14 @@
  * and channel. Layout from Python `liffile` (BSD-3).
  */
 import { NiiDataType, type TypedVoxelArray } from '@niivue/niivue'
-import { arrayOf, copyPixels, mapPool, openEach, readBytes } from './stack'
+import {
+  arrayOf,
+  copyPixels,
+  mapPool,
+  openEach,
+  readBytes,
+  readInPieces,
+} from './stack'
 import type { MicroscopyImage } from './volumes'
 import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
 
@@ -242,7 +249,9 @@ function openImage(
         const make = arrayOf(datatypeCode)
         const from = block.at + m * tile.inc + t * time.inc + inc
         if (isWhole)
-          return new make(await readBytes(file, from, z.count * z.inc))
+          return new make(
+            await readInPieces(file, from, z.count * z.inc, signal),
+          )
         const voxels = new make(x.count * y.count * z.count * components)
         for (let o = 0; o < outer.count; o++) {
           const at = from + o * outer.inc

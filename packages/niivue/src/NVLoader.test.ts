@@ -13,12 +13,19 @@ describe('getFileExt', () => {
 })
 
 test('safeErrorMessage hides the rest of a URL that extends a known one', () => {
-  for (const url of ['https://h/a b.nii?x=1', 'https://h/a.nii?x=1', '/a b?x=1'])
-    expect(
-      safeErrorMessage(new Error(`GET ${url}&sig=SECRET: 403`), url),
-    ).toBe(`GET ${url.split('?')[0].replace('https://h/a b', 'https://h/a%20b')}: 403`)
+  for (const url of [
+    'https://h/a b.nii?x=1',
+    'https://h/a.nii?x=1',
+    '/a b?x=1',
+  ])
+    expect(safeErrorMessage(new Error(`GET ${url}&sig=SECRET: 403`), url)).toBe(
+      `GET ${url.split('?')[0].replace('https://h/a b', 'https://h/a%20b')}: 403`,
+    )
   // A known URL that is only the folder keeps the file's name.
   expect(
-    safeErrorMessage(new Error('no https://u:p@h/d/x.nii?s=1'), 'https://u:p@h/d'),
+    safeErrorMessage(
+      new Error('no https://u:p@h/d/x.nii?s=1'),
+      'https://u:p@h/d',
+    ),
   ).toBe('no https://h/d/x.nii')
 })

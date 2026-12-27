@@ -10335,7 +10335,7 @@ export default class NiiVue extends EventTarget {
     const savedThumbnail = this.model.ui.thumbnailUrl
     // A thumbnail is decoration: one that cannot load (relative path,
     // offline, blocked) must not cost the document its data.
-    let thumbnailUrl = savedThumbnail
+    let thumbnailUrl: string | null = savedThumbnail
     try {
       thumbnailUrl =
         savedThumbnail && resolveUrl

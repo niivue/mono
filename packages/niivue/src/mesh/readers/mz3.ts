@@ -127,9 +127,9 @@ export async function read(buffer: ArrayBufferLike, n_vert = 0): Promise<MZ3> {
     const colormap = JSON.parse(jsonText) as ColorMap
     colormapLabel = makeLabelLut(colormap)
   } else if (isRGBA && isSCALAR && colors) {
-    let mx = scalars[0]
-    for (let i = 1; i < nvert; i++) {
-      mx = Math.max(mx, scalars[i])
+    let mx = -Infinity
+    for (let i = 0; i < nvert; i++) {
+      if (scalars[i] > mx) mx = scalars[i]
     }
     const Labels: ColorMap = { R: [], G: [], B: [], A: [], I: [], labels: [] }
     if (mx >= 0 && mx <= 65535) {
@@ -180,7 +180,7 @@ export async function read(buffer: ArrayBufferLike, n_vert = 0): Promise<MZ3> {
         Labels.labels?.push(`${id}`)
       }
     }
-    colormapLabel = makeLabelLut(Labels)
+    if (Labels.I.length > 0) colormapLabel = makeLabelLut(Labels)
   }
   if (n_vert > 0 && colormapLabel) {
     return { scalars, colormapLabel }

@@ -44,8 +44,8 @@ await nv.setVolume(0, { calMin: 40, calMax: 90 })
 the demo uses to size its sliders. To go back to the automatic window, call
 `await nv.recalculateCalMinMax(0)`.
 
-By default, values below `calMin` are transparent on an overlay. Set
-`isTransparentBelowCalMin: false` to clamp them to the first color instead.
+By default, values below `calMin` are transparent on an overlay. Only
+[mesh layers](/guide/meshes/) can clamp them to the first color instead.
 An overlay draws every in-window voxel opaque; `isColormapAlphaKept: true`
 keeps the colormap's own alpha, so an `A` ramp fades it in (PET over CT).
 For the background volume, `nv.volumeIsAlphaClipDark = true` makes voxels

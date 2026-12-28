@@ -1,3 +1,4 @@
+import { finiteLabelRange } from '@/cmap/NVCmaps'
 import { log } from '@/logger'
 import { COLORMAP_TYPE } from '@/NVConstants'
 import type { LayerReadResult } from '../types'
@@ -44,12 +45,7 @@ export function read(buffer: ArrayBuffer, nVert: number): LayerReadResult {
     pos += 4
   }
   // Normalize to [0,1] and invert
-  let mn = f32[0]
-  let mx = f32[0]
-  for (let i = 1; i < f32.length; i++) {
-    if (f32[i] < mn) mn = f32[i]
-    if (f32[i] > mx) mx = f32[i]
-  }
+  const [mn, mx] = finiteLabelRange(f32, 1, 0) ?? [0, 0]
   const range = mx - mn
   if (range > 0) {
     const scale = 1.0 / range

@@ -443,7 +443,9 @@ export const CORE_SCHEMAS = {
     transparent_below_cal_min: z
       .boolean()
       .optional()
-      .describe('Whether values under cal_min are left unpainted.'),
+      .describe(
+        'Stored but not drawn: a volume never clamps values under cal_min.',
+      ),
     frame: z
       .number()
       .int()

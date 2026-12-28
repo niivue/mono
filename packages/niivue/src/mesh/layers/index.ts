@@ -89,6 +89,7 @@ const LAYER_DEFAULTS: Omit<NVMeshLayer, 'values' | 'globalMin' | 'globalMax'> =
     isColormapInverted: false,
     colormapType: COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN,
     isTransparentBelowCalMin: true,
+    isTransparentAboveCalMax: false,
     isAdditiveBlend: false,
     isColorbarVisible: true,
     colormapLabel: null,
@@ -105,8 +106,8 @@ const LAYER_DEFAULTS: Omit<NVMeshLayer, 'values' | 'globalMin' | 'globalMax'> =
  * carried.
  */
 export function applyLayerColormap(layer: NVMeshLayer): NVMeshLayer {
-  // finiteLabelRange skips NaN vertices; globalMin/globalMax are NaN when the
-  // first vertex is NaN, which would shrink a generated palette to 0..255.
+  // finiteLabelRange skips non-finite vertices; a NaN bound would shrink a
+  // generated palette to 0..255.
   layer.colormapLabel = NVCmaps.labelLutFor(
     layer.colormap,
     NVCmaps.finiteLabelRange(layer.values, 1, 0) ?? [0, 0],
@@ -122,17 +123,17 @@ export function createLayer(
   nVert: number,
   options: Partial<NVMeshLayer> = {},
 ): NVMeshLayer {
-  // Compute global min/max
-  let mn = values[0]
-  let mx = values[0]
-  for (let i = 1; i < values.length; i++) {
-    if (values[i] < mn) mn = values[i]
-    if (values[i] > mx) mx = values[i]
-  }
+  const [mn, mx] = NVCmaps.finiteLabelRange(values, 1, 0) ?? [
+    Number.NaN,
+    Number.NaN,
+  ]
   const nFrame4D =
     options.nFrame4D ?? Math.max(1, Math.floor(values.length / nVert))
-  const calMin = options.calMin ?? mn
-  const calMax = options.calMax ?? mx
+  // NaN is what older documents saved for a layer that starts with NaN
+  const givenMin = options.calMin ?? Number.NaN
+  const givenMax = options.calMax ?? Number.NaN
+  const calMin = Number.isNaN(givenMin) ? mn : givenMin
+  const calMax = Number.isNaN(givenMax) ? mx : givenMax
   // Strip undefined values so they don't override LAYER_DEFAULTS
   const defined = Object.fromEntries(
     Object.entries(options).filter(([, v]) => v !== undefined),
@@ -404,6 +405,15 @@ export function compositeLayers(
     const isDrawnBelowMin =
       ct === COLORMAP_TYPE.ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN ||
       (ct === COLORMAP_TYPE.MIN_TO_MAX && !layer.isTransparentBelowCalMin)
+    // Lowest value drawn with the positive colormap. Negative values reach it
+    // when there is no negative colormap; a translucent layer hides them.
+    const drawnBelowMin = isZeroBased ? Math.min(calMin, 0) : -Infinity
+    // Rounded as the float32 values are, so a value at a limit is drawn
+    const drawnMin = Math.fround(isDrawnBelowMin ? drawnBelowMin : calMin)
+    const drawnMinNeg = isDrawnBelowMin ? -Infinity : Math.fround(negThresh)
+    const isMaxHidden = layer.isTransparentAboveCalMax
+    const drawnMax = isMaxHidden ? Math.fround(calMax) : Infinity
+    const drawnMaxNeg = isMaxHidden ? Math.fround(negMaxColor) : Infinity
 
     for (let i = 0; i < nVert; i++) {
       const scalar = layer.values[frameOffset + i]
@@ -432,7 +442,8 @@ export function compositeLayers(
         // Negative colormap: use absolute magnitudes
         const absScalar = Math.abs(scalar)
         if (negRange <= 0) continue
-        if (absScalar < negThresh && !isDrawnBelowMin) continue
+        if (absScalar < drawnMinNeg) continue
+        if (absScalar > drawnMaxNeg) continue
         const k = scalarLutOffset(
           (absScalar - negMn) / negRange,
           layer.isColormapInverted,
@@ -452,7 +463,8 @@ export function compositeLayers(
       } else {
         // Positive colormap
         if (posRange <= 0) continue
-        if (scalar >= 0 && scalar < calMin && !isDrawnBelowMin) continue
+        // Negated so that NaN is skipped too
+        if (!(scalar >= drawnMin && scalar <= drawnMax)) continue
         const k = scalarLutOffset(
           (scalar - posMn) / posRange,
           layer.isColormapInverted,
@@ -534,6 +546,7 @@ export async function loadLayersFromOptions(
       colormapType: opts.colormapType ?? result.colormapType,
       isTransparentBelowCalMin:
         opts.isTransparentBelowCalMin ?? result.isTransparentBelowCalMin,
+      isTransparentAboveCalMax: opts.isTransparentAboveCalMax,
       colormap: opts.colormap,
       colormapNegative: opts.colormapNegative ?? result.colormapNegative,
       calMin: opts.calMin ?? result.calMin,

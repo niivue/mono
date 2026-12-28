@@ -9,7 +9,7 @@ Moved from `packages/niivue/AGENTS.md`; read it when working on colormaps, label
 **Negative colormaps:** Enabled by setting `colormapNegative` to a non-empty string. `calMinNeg`/`calMaxNeg` default to mirroring `calMin`/`calMax`.
 
 **`colormapType`** (`COLORMAP_TYPE` enum in `NVConstants.ts`):
-- `0` MIN_TO_MAX: Maps [calMin, calMax] across LUT. `isTransparentBelowCalMin` controls below-threshold.
+- `0` MIN_TO_MAX: Maps [calMin, calMax] across LUT. `isTransparentBelowCalMin` controls below-threshold (mesh layers only; volumes store it but no shader reads it).
 - `1` ZERO_TO_MAX_TRANSPARENT: Maps [0, calMax], transparent below calMin.
 - `2` ZERO_TO_MAX_TRANSLUCENT: Maps [0, calMax], faded alpha below calMin.
 

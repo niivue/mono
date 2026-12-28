@@ -810,8 +810,32 @@ test('levels not listed finest first are refused', async () => {
   await expect(open([2, 4])).rejects.toThrow(
     'level 1 (4x4) is not smaller than level 0',
   )
-  await expect(open([4, 4])).rejects.toThrow('level 1 (4x4) is not smaller')
+  await expect(open([4, 4, 2])).rejects.toThrow('level 1 (4x4) is not smaller')
   expect((await open([4, 2])).manifest.levels[1].downsample).toBe(2)
+})
+
+test('last levels that shrink only in z are left out; the window comes from a level with a range', async () => {
+  const source = await ZarrSlideSource.fromStore(
+    await writeImage(
+      { multiscales: multiscale(['z', 'y', 'x'], 4) },
+      [
+        [8, 2, 2],
+        [4, 1, 1],
+        [2, 1, 1],
+        [1, 1, 1],
+      ].map((shape) => ({
+        shape,
+        chunks: shape,
+        data: Uint8Array.from(
+          { length: shape[0] * shape[1] * shape[2] },
+          (_, i) => 10 + (i % 4),
+        ),
+      })),
+      'uint8',
+    ),
+  )
+  expect(source.manifest.levels.map((l) => l.width)).toEqual([2, 1])
+  expect(source.window).toEqual({ calMin: 10, calMax: 13 })
 })
 
 test('aborting fromUrl cancels its requests; tile reads after open keep their own signal', async () => {

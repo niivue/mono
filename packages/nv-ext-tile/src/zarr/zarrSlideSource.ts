@@ -292,6 +292,14 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     omeZarrNiftiDatatype(dtype)
     const ys = indices.spatial[order.y]
     const xs = indices.spatial[order.x]
+    // z can keep shrinking after the plane stops; those levels add nothing. Only
+    // trailing ones go, so level numbers still match the chunk workers'.
+    for (let i = levels.length - 1; i > 0; i--) {
+      const [last, prev] = [levels[i].shape, levels[i - 1].shape]
+      if (last[xs] !== prev[xs] || last[ys] !== prev[ys]) break
+      levels.pop()
+      src.arrays.pop()
+    }
     const zs = order.z < 0 ? -1 : indices.spatial[order.z]
     const cDim = indices.channel
     const count = (dim: number) => (dim < 0 ? 1 : shape[dim])
@@ -500,13 +508,18 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       const { omero, range } = omeroOf(c)
       return !omero || (quantized && !range)
     }
+    // The coarsest level with enough pixels for a 2-98% range: a pyramid may
+    // go on to 1 x 1, whose one value is no range.
+    const sampled = Math.max(
+      0,
+      src.arrays.findLastIndex((a) => a.shape[xs] * a.shape[ys] >= 1024),
+    )
     const display = async (
       c: number,
       signal: AbortSignal,
     ): Promise<Display> => {
       const { omero, range } = omeroOf(c)
-      const last = src.arrays.length - 1
-      const coarse = src.arrays[last]
+      const coarse = src.arrays[sampled]
       const sample = needsRead(c)
         ? await sampleLevel(
             coarse.shape[xs],
@@ -519,7 +532,7 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
                 select(
                   zarr.slice(...y),
                   zarr.slice(...x),
-                  last,
+                  sampled,
                   zarr.slice(c, c + 1),
                   opened,
                 ),

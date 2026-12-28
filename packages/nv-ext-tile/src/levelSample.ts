@@ -32,8 +32,8 @@ function spread(n: number, tile: number): [number, number][] {
 
 /**
  * `[p2, p98, min, max]` of the finite values of a level's sample grid (the
- * volume rule, `robustMinMax`); `[Infinity, -Infinity, ...]` when none is
- * finite. `read(y, x)` returns the samples of one cell, any order. A failed
+ * volume rule, `robustMinMax`), min and max for p2 and p98 when those are
+ * equal; `[Infinity, -Infinity, ...]` when none is finite. `read(y, x)` returns the samples of one cell, any order. A failed
  * read rejects at once; reads already started (at most READS - 1) finish
  * unawaited, so a stalled one cannot hold the open.
  */
@@ -94,7 +94,8 @@ export async function sampleLevel(
   const robust = robustMinMax(kept.subarray(0, n))
   if (!robust) return [lo, hi, lo, hi]
   const [low, high] = exactRange(kept.subarray(0, n), robust) ?? robust
-  return [low, high, lo, hi]
+  // A few values among zeros can miss the kept samples; min and max have them.
+  return high > low ? [low, high, lo, hi] : [lo, hi, lo, hi]
 }
 
 /**

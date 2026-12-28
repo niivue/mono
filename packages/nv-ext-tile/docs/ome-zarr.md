@@ -213,6 +213,7 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
 - Two or three spatial axes. A 2D image loads as a volume one slice thick.
 - 8, 16 and 32-bit integers, signed or unsigned, and 32 and 64-bit floats.
 - The usual compressors (blosc, gzip, zstd and others) and sharded arrays.
+- 8-bit grey or RGB JPEG-XL, in recent Chromium browsers only.
 - Voxel spacing and position come from the store: millimetres when every
   spatial axis is in mm or larger, else micrometres (the crosshair readout
   names the unit when it is not mm). A store that states no unit loads without

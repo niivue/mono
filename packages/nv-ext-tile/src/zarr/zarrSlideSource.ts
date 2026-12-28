@@ -120,8 +120,8 @@ type Block = { data: Samples; stride: number[] }
  * them, and a single channel (or `channel`) goes as `raw-gray`. uint8/uint16
  * pass through; other dtypes are quantized to uint16 per channel over the
  * omero min..max, else an approximate data range sampled from the coarsest
- * level, stating the inverse as `channelInfo[c].storedToValue`. Without a
- * usable omero window, a channel's default window is the 2-98% range of that
+ * level (or, when that is flat, a finer one), stating the inverse as
+ * `channelInfo[c].storedToValue`. Without a usable omero window, a channel's default window is the 2-98% range of that
  * sample, as for volumes. A hidden channel that needs that sample reads it
  * when first shown, before its first tile ({@link SlideSourceHost.channelInfoChanged}).
  * A store with z or t > 1 opens at plane {@link ZarrSlideOptions.z}/`t` and
@@ -519,32 +519,57 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       signal: AbortSignal,
     ): Promise<Display> => {
       const { omero, range } = omeroOf(c)
-      const coarse = src.arrays[sampled]
-      const sample = needsRead(c)
-        ? await sampleLevel(
-            coarse.shape[xs],
-            coarse.shape[ys],
-            coarse.chunks[xs],
-            coarse.chunks[ys],
-            async (y, x) => {
-              const { data } = await zarr.get(
-                coarse,
-                select(
-                  zarr.slice(...y),
-                  zarr.slice(...x),
-                  sampled,
-                  zarr.slice(c, c + 1),
-                  opened,
-                ),
-                { signal },
-              )
-              return data as ArrayLike<number>
-            },
-          )
-        : null
-      const [lo, hi] = range ?? sample?.slice(2) ?? []
+      const sampleAt = (level: number) => {
+        const a = src.arrays[level]
+        return sampleLevel(
+          a.shape[xs],
+          a.shape[ys],
+          a.chunks[xs],
+          a.chunks[ys],
+          async (y, x) => {
+            const { data } = await zarr.get(
+              a,
+              select(
+                zarr.slice(...y),
+                zarr.slice(...x),
+                level,
+                zarr.slice(c, c + 1),
+                opened,
+              ),
+              { signal },
+            )
+            return data as ArrayLike<number>
+          },
+        )
+      }
+      const coarse = needsRead(c) ? await sampleAt(sampled) : null
+      let sample = coarse
+      // A sparse mask can vanish from the coarse level, leaving no window that
+      // shows it. Two finer levels bound an empty plane's reads.
+      for (
+        let level = sampled - 1;
+        sample && sample[2] === sample[3] && level >= Math.max(0, sampled - 2);
+        level--
+      )
+        try {
+          sample = await sampleAt(level)
+        } catch {
+          // The finer level only refines the window.
+          signal.throwIfAborted()
+          break
+        }
+      const float = dtype.startsWith('float')
+      // A flat integer sample quantizes at one step per unit. Keep that where it
+      // holds the finer range: values the finer level misses stay distinct.
+      const isUnitStep =
+        !float &&
+        coarse &&
+        sample &&
+        sample[2] >= coarse[2] - 32767 &&
+        sample[3] <= coarse[2] + 32767
+      const [lo, hi] = range ?? (isUnitStep ? coarse : sample)?.slice(2) ?? []
       const { quantize = null, noData = false } = quantized
-        ? quantizeRange(lo, hi, dtype.startsWith('float'))
+        ? quantizeRange(lo, hi, float)
         : {}
       // Without a usable omero window: the 2-98% range of the sample, as for
       // volumes (calMinMax).

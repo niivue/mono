@@ -838,6 +838,51 @@ test('last levels that shrink only in z are left out; the window comes from a le
   expect(source.window).toEqual({ calMin: 10, calMax: 13 })
 })
 
+test('a sparse mask missing from the coarsest level sets the window, and keeps its values distinct', async () => {
+  // Each level holds every other row and column of the one before.
+  const mask = (n: number, values: number[]) => {
+    const data = new Int32Array(n * n)
+    values.forEach((v, i) => {
+      data[(i + 1) * (n + 1)] = v
+    })
+    return { shape: [n, n], chunks: [n, n], data }
+  }
+  const source = await ZarrSlideSource.fromStore(
+    await writeImage(
+      { multiscales: multiscale(['y', 'x'], 3) },
+      [mask(128, [8, 3, 16]), mask(64, [3]), mask(32, [])],
+      'int32',
+    ),
+  )
+  const map = source.manifest.channelInfo?.[0]?.storedToValue
+  const toValue = (v = 0) => v * (map?.scale ?? 0) + (map?.offset ?? 0)
+  expect(toValue(source.window?.calMin)).toBeCloseTo(0)
+  expect(toValue(source.window?.calMax)).toBeCloseTo(3)
+  const level = source.manifest.levels[0]
+  const stored = u16(await source.fetchTileBytes(level, tileAt(level, 0), 't'))
+  expect([129, 258, 387].map((i) => Math.round(toValue(stored[i])))).toEqual([
+    8, 3, 16,
+  ])
+})
+
+test('an unreadable finer level does not stop a slide with a flat coarsest one', async () => {
+  const store = await writeImage(
+    { multiscales: multiscale(['y', 'x'], 2) },
+    [64, 32].map((n) => ({
+      shape: [n, n],
+      chunks: [n, n],
+      data: new Int32Array(n * n),
+    })),
+    'int32',
+  )
+  const get = store.get.bind(store)
+  store.get = ((key: string) => {
+    if (/^\/0\/(c\/)?0/.test(key)) throw new Error('offline')
+    return get(key as never)
+  }) as never
+  await expect(ZarrSlideSource.fromStore(store)).resolves.toBeDefined()
+})
+
 test('aborting fromUrl cancels its requests; tile reads after open keep their own signal', async () => {
   const store = await writeImage(
     { multiscales: multiscale(['y', 'x'], 1) },

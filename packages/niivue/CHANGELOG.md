@@ -1,3 +1,17 @@
+## 1.0.0-rc.365 (2026-12-28)
+
+### Performance
+
+- sharper-sooner slide tiles for TIFF, OME-Zarr and DICOM ([#1094](https://github.com/niivue/mono/pull/1094))
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.266
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.364 (2026-12-27)
 
 ### Fixes

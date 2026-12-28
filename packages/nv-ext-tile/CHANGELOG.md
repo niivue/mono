@@ -1,3 +1,18 @@
+## 1.0.0-rc.282 (2026-12-28)
+
+### Performance
+
+- sharper-sooner slide tiles for TIFF, OME-Zarr and DICOM ([#1094](https://github.com/niivue/mono/pull/1094))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.365
+- Updated nv-ext-microscopy to 1.0.0-rc.48
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.281 (2026-12-27)
 
 ### Updated Dependencies

@@ -345,7 +345,7 @@ describe('OmeZarrChunkWorkerPool', () => {
     local.dispose?.()
   })
 
-  test('the pool reads each chunk once: c-spanning and RGB c-chunk 3 stay on this thread, RGB c-chunk 1 goes to the workers', async () => {
+  test('the pool reads each chunk once: c-spanning stays on this thread, RGB c-chunk 3 and 1 go to the workers', async () => {
     const { ZarrSlideSource } = await import('./zarrSlideSource')
     const chunkReads = async (url: string, pooledRead: boolean) => {
       const source = await ZarrSlideSource.fromUrl(url, {
@@ -526,24 +526,29 @@ describe('OmeZarrChunkWorkerPool', () => {
     type Inner = { pool: unknown; cache: { maxBytes: number } }
     try {
       const base = `http://127.0.0.1:${server.port}`
-      const open = (path: string) =>
+      const open = (path: string, channel?: number) =>
         ZarrSlideSource.fromUrl(`${base}${path}`, {
           workers: 3,
           cacheBytes: 4000,
+          channel,
         })
-      // Level 0 sliced along c, level 1 spanning it: a pool, and this thread
+      // One channel. Level 0 sliced along c, level 1 spanning it: a pool, and this thread
       // keeps half (the share of the levels it reads), the workers a third
       // each of the rest.
-      const mixed = (await open('/mixed.zarr')) as unknown as Inner & {
+      const mixed = (await open('/mixed.zarr', 0)) as unknown as Inner & {
         pool: { pool: { cacheBytesPerWorker: number } }
       }
       expect(mixed.pool).not.toBeNull()
       expect(mixed.cache.maxBytes).toBe(2000)
       expect(mixed.pool.pool.cacheBytesPerWorker).toBe(666)
-      // RGB chunked [3, y, x]: every level spans c, so no pool.
+      // One channel of [3, y, x] chunks: every level spans c, so no pool.
+      const one = (await open('/rgb3.zarr', 0)) as unknown as Inner
+      expect(one.pool).toBeNull()
+      expect(one.cache.maxBytes).toBe(4000)
+      // As RGB a worker decodes such a chunk once.
       const rgb3 = (await open('/rgb3.zarr')) as unknown as Inner
-      expect(rgb3.pool).toBeNull()
-      expect(rgb3.cache.maxBytes).toBe(4000)
+      expect(rgb3.pool).not.toBeNull()
+      expect(rgb3.cache.maxBytes).toBe(1000)
       // c-chunk 1: a pool, and this thread keeps one share of four.
       const rgb1 = await open('/rgb1.zarr')
       const inner = rgb1 as unknown as Inner

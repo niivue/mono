@@ -84,6 +84,9 @@ export interface OmeZarrChunkFetch extends ChunkedVolumeFetch {
   channel?: number
 }
 
+/** An RGB slide tile from a chunk worker: opaque RGBA bytes, or a bitmap of them. */
+export type DisplayTile = 'rgba' | 'bitmap'
+
 /** A hash of the structure (axes, levels, dtype, omero): a source's `revision`. */
 function structureRevision(source: OmeZarrSource): string {
   const json = JSON.stringify([
@@ -329,6 +332,41 @@ async function readLevelRegion(
   copyStrided(out, data, [rx, ry, rz], steps, sx, sx * sy, base)
   recordChunkPhase('assemble', performance.now() - assembleStart, expectedBytes)
   return new Uint8Array(out.buffer, out.byteOffset, expectedBytes)
+}
+
+/**
+ * Channels 0-2 of a uint8 plane region (stored x/y) as opaque RGBA. Chunks
+ * decode straight into it, whether they hold one channel or all three.
+ */
+export async function readRgbaRegion(
+  source: Pick<OmeZarrSource, 'arrays' | 'indices' | 'order'>,
+  req: ChunkedVolumeFetch,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { indices, order } = source
+  const array = source.arrays[req.levelIndex]
+  const [x0, y0, z0] = req.texOrigin
+  const [w, h] = req.texDims
+  const data = new Uint8Array(w * h * 4)
+  new Uint32Array(data.buffer).fill(0xff000000)
+  const stride: number[] = []
+  const along = (step: number, from: number, count: number) => {
+    stride.push(step)
+    return zarr.slice(from, from + count)
+  }
+  const selection = array.shape.map((_, axis) => {
+    if (axis === indices.channel) return along(1, 0, 3)
+    if (axis === indices.time) return req.frame ?? 0
+    const position = indices.spatial.indexOf(axis)
+    if (position < 0) return 0
+    if (position === order.x) return along(4, x0, w)
+    if (position === order.y) return along(4 * w, y0, h)
+    return z0
+  })
+  await zarr.get(array, selection, {
+    signal: req.signal,
+    out: { data, stride },
+  })
+  return data
 }
 
 /**

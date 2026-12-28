@@ -7,17 +7,19 @@
  *
  * The worker opens its OWN view of the store, because a zarrita array is not
  * structured-cloneable. The pool sends the metadata the main thread read with
- * the first request, so opening costs no request; a worker without it (one
+ * the first message, so opening costs no request; a worker without it (one
  * whose first open failed) reads it itself. It buys the whole pipeline per
  * worker: its own byte LRU, its own timing recorder, no shared state to
  * synchronise. It is the same code path the main thread takes
  * ({@link openOmeZarrChunkedSource}), not a reimplementation of it.
  *
  * Protocol (NVWorker bridge):
- *   Request:  { _wbId, taskId, url, options, req, metadata? }
- *   Success:  { _wbId, bytes, timing, cache, persist, wireBytes }  (bytes transferred)
+ *   Request:  { _wbId, taskId, url, options, req, display?, metadata? }
+ *   Success:  { _wbId, bytes, timing, cache, persist, wireBytes }  (bytes transferred;
+ *             an ImageBitmap for `display: 'bitmap'`)
  *   Error:    { _wbId, _wbError, _wbErrorName }
  *   Cancel:   { cancel: taskId }                (no reply, fire and forget)
+ *   Warm:     { _wbId, url, options, metadata, warm }  (opens the store)
  *
  * `timing`, `cache`, `persist` and `wireBytes` are CUMULATIVE for this worker; the pool
  * diffs them against what it last saw so nothing is double counted when
@@ -25,13 +27,15 @@
  */
 
 import type { ChunkedVolumeFetch } from '@niivue/niivue'
-import { chunkTimingSnapshot } from '@niivue/niivue'
+import { chunkTimingSnapshot, timeChunkPhaseAsync } from '@niivue/niivue'
 import { configureWasm } from '@niivue/zarrita-rs/inline'
 import {
+  type DisplayTile,
   type FetchOmeZarrChunkedSourceOptions,
   OME_ZARR_CHUNK_ERROR,
   type OmeZarrChunkedSource,
   openOmeZarrChunkedSource,
+  readRgbaRegion,
 } from './omeZarrChunkedSource'
 
 // This worker is one of a pool already, so decode on this thread rather than
@@ -88,6 +92,27 @@ function ownBuffer(bytes: Uint8Array): Uint8Array {
   return new Uint8Array(bytes)
 }
 
+/** An RGB tile as RGBA, or as a bitmap where this worker can make one. */
+async function displayTile(
+  source: OmeZarrChunkedSource,
+  req: ChunkedVolumeFetch,
+  display: DisplayTile,
+): Promise<Uint8Array | ImageBitmap> {
+  const [w, h] = req.texDims
+  const rgba = await timeChunkPhaseAsync(
+    'read',
+    () => readRgbaRegion(source.zarr, req),
+    w * h * 4,
+  )
+  if (display === 'rgba') return rgba
+  try {
+    const image = new ImageData(new Uint8ClampedArray(rgba.buffer), w, h)
+    return await createImageBitmap(image, { premultiplyAlpha: 'none' })
+  } catch {
+    return rgba
+  }
+}
+
 self.onmessage = async (e: MessageEvent) => {
   const {
     _wbId: id,
@@ -95,20 +120,30 @@ self.onmessage = async (e: MessageEvent) => {
     url,
     options,
     req,
+    display,
     metadata,
     cancel,
+    warm,
   } = e.data as {
     _wbId?: number
     taskId?: number
     url?: string
     options?: FetchOmeZarrChunkedSourceOptions
     req?: ChunkedVolumeFetch
+    display?: DisplayTile
     metadata?: Map<string, Uint8Array | undefined>
     cancel?: number
+    warm?: boolean
   }
 
   if (typeof cancel === 'number') {
     inflight.get(cancel)?.abort()
+    return
+  }
+  if (warm && url) {
+    // A store that will not open says so to the first read.
+    await sourceFor(url, options ?? {}, metadata).catch(() => {})
+    post({ _wbId: id })
     return
   }
   if (typeof url !== 'string' || !req) {
@@ -120,8 +155,10 @@ self.onmessage = async (e: MessageEvent) => {
   if (typeof taskId === 'number') inflight.set(taskId, controller)
   try {
     const source = await sourceFor(url, options ?? {}, metadata)
-    const bytes = await source.fetchChunk({ ...req, signal: controller.signal })
-    const out = ownBuffer(bytes)
+    const read = { ...req, signal: controller.signal }
+    const out = display
+      ? await displayTile(source, read, display)
+      : ownBuffer(await source.fetchChunk(read))
     post(
       {
         _wbId: id,
@@ -131,7 +168,7 @@ self.onmessage = async (e: MessageEvent) => {
         persist: source.persistStats?.() ?? null,
         wireBytes,
       },
-      [out.buffer as ArrayBuffer],
+      ['close' in out ? out : (out.buffer as ArrayBuffer)],
     )
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err))

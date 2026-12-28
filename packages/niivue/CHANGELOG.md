@@ -1,3 +1,13 @@
+## 1.0.0-rc.368 (2026-12-28)
+
+### Features
+
+- **nv-ext-tile:** read RGB JPEG-XL OME-Zarr, and window sparse masks ([#1098](https://github.com/niivue/mono/pull/1098))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.367 (2026-12-28)
 
 ### Features

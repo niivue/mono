@@ -1,3 +1,13 @@
+## 1.0.0-rc.366 (2026-12-28)
+
+### Features
+
+- **niivue:** hide mesh layer values above calMax, and negatives below calMin ([#1096](https://github.com/niivue/mono/pull/1096))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.365 (2026-12-28)
 
 ### Performance

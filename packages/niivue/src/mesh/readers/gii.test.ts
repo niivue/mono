@@ -73,3 +73,19 @@ describe('gii scalar concatenation', () => {
     expect(Array.from(res.scalars ?? [])).toEqual([0.5, 1.5, 2.5, 3.5])
   })
 })
+
+test('reads labels in CDATA or plain text, attributes in any order', async () => {
+  const label = (key: number, name: string) =>
+    `<Label ${key ? `Alpha="1" Key="${key}"` : 'Key="0" Alpha="0"'} Red="1" Green="0" Blue="0">${name}</Label>`
+  const data = Buffer.from(Int32Array.from([0, 1, 2]).buffer).toString('base64')
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<GIFTI Version="1.0" NumberOfDataArrays="1">
+<LabelTable>${label(0, '<![CDATA[???]]>')}${label(1, 'Left_I_IV')}${label(2, 'Crus I &amp; II')}</LabelTable>
+<DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_INT32" ArrayIndexingOrder="RowMajorOrder" Dimensionality="1" Dim0="3" Encoding="Base64Binary" Endian="LittleEndian"><Data>${data}</Data></DataArray>
+</GIFTI>`
+  const buffer = new TextEncoder().encode(xml).buffer as ArrayBuffer
+  const { colormapLabel } = await read(buffer, 3)
+  expect(colormapLabel).toMatchObject({
+    labels: ['???', 'Left_I_IV', 'Crus I & II'],
+  })
+})

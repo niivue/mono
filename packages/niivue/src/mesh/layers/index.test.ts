@@ -254,13 +254,15 @@ describe('compositeLayers window', () => {
     expect([l.calMin, l.calMax]).toEqual([1, 3])
   })
 
-  test('aValueAtATypedLimitIsDrawn', () => {
-    // As float32, 0.1 is a little more than the number 0.1
-    const l = createLayer(Float32Array.from([-0.1, 0.1]), 2, {
-      calMin: -0.1,
-      calMax: 0.1,
+  test.each([
+    // As float32, 0.1 is a little more than the number 0.1 and 0.7 a little less
+    ['one colormap', { calMin: -0.1, calMax: 0.1 }, 0.1],
+    ['two', { calMin: 0.7, calMax: 1, colormapNegative: 'winter' }, 0.7],
+  ])('a value at a typed limit is drawn, %s', (_name, options, limit) => {
+    const l = createLayer(Float32Array.from([-limit, limit]), 2, {
       isTransparentAboveCalMax: true,
       opacity: 1,
+      ...options,
     })
     const out = new Uint32Array(2)
     compositeLayers(null, [1, 1, 1, 1], [l], out)

@@ -413,6 +413,7 @@ export function compositeLayers(
     const drawnBelowMin = isZeroBased ? Math.min(calMin, 0) : -Infinity
     // Rounded as the float32 values are, so a value at a limit is drawn
     const drawnMin = Math.fround(isDrawnBelowMin ? drawnBelowMin : calMin)
+    const drawnMinNeg = isDrawnBelowMin ? -Infinity : Math.fround(negThresh)
     const isMaxHidden = layer.isTransparentAboveCalMax
     const drawnMax = isMaxHidden ? Math.fround(calMax) : Infinity
     const drawnMaxNeg = isMaxHidden ? Math.fround(negMaxColor) : Infinity
@@ -444,7 +445,7 @@ export function compositeLayers(
         // Negative colormap: use absolute magnitudes
         const absScalar = Math.abs(scalar)
         if (negRange <= 0) continue
-        if (absScalar < negThresh && !isDrawnBelowMin) continue
+        if (absScalar < drawnMinNeg) continue
         if (absScalar > drawnMaxNeg) continue
         const k = scalarLutOffset(
           (absScalar - negMn) / negRange,

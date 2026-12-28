@@ -1,3 +1,13 @@
+## 1.0.0-rc.283 (2026-12-28)
+
+### Fixes
+
+- **nv-ext-tile:** open and window OME-Zarr slides whose pyramid goes down to 1 x 1 ([#1095](https://github.com/niivue/mono/pull/1095))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.282 (2026-12-28)
 
 ### Performance

@@ -1,3 +1,13 @@
+## 1.0.0-rc.367 (2026-12-28)
+
+### Features
+
+- **niivue:** refit the scene to moved mesh vertices, and read all GIFTI label tables ([#1097](https://github.com/niivue/mono/pull/1097))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.366 (2026-12-28)
 
 ### Features

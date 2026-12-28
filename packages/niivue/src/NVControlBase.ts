@@ -5939,8 +5939,11 @@ export default class NiiVue extends EventTarget {
    * you edit `mesh.positions` in place, call this method (or assign a new
    * array); otherwise later redraws keep the old normals.
    *
-   * Scene extents are NOT recomputed, so the camera framing stays put while
-   * vertices move. Only `kind: 'mesh'` is supported (tract and connectome
+   * By default the extents of the mesh and scene are NOT recomputed, so the
+   * camera framing stays put while vertices move. For a lasting move (two
+   * hemispheres placed side by side, say) set `isExtentsUpdated`: the scene is
+   * framed anew, and the crosshair keeps its fraction of the scene, not its mm.
+   * Only `kind: 'mesh'` is supported (tract and connectome
    * geometry is regenerated from their source data). No `meshUpdated` event is
    * emitted: this is meant to be called every frame, and it changes no display
    * option. If the mesh has no GPU buffer yet (e.g. while the view is being
@@ -5955,7 +5958,11 @@ export default class NiiVue extends EventTarget {
    * }
    * requestAnimationFrame(frame)
    */
-  updateMeshPositions(meshIndex: number, positions?: ArrayLike<number>): void {
+  updateMeshPositions(
+    meshIndex: number,
+    positions?: ArrayLike<number>,
+    options: { isExtentsUpdated?: boolean } = {},
+  ): void {
     const meshes = this.model.getMeshes()
     if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return
     const m = meshes[meshIndex]
@@ -5976,6 +5983,10 @@ export default class NiiVue extends EventTarget {
     }
     m._edited = true
     m._positionsVersion = (m._positionsVersion ?? 0) + 1
+    if (options.isExtentsUpdated) {
+      Object.assign(m, NVMesh.meshExtents(m.positions))
+      this.model._setupPivot3D()
+    }
     if (this.view?.updateMeshVertices(m)) {
       this.drawScene()
       return

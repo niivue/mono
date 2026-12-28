@@ -5052,10 +5052,16 @@
           "tsType": "ArrayLike<number> | undefined",
           "optional": true,
           "doc": null
+        },
+        {
+          "name": "options",
+          "tsType": "{ isExtentsUpdated?: boolean | undefined; }",
+          "optional": true,
+          "doc": null
         }
       ],
       "returns": "void",
-      "doc": "Replace a triangulated mesh's vertex positions and re-upload them into its\nexisting GPU buffer (normals are regenerated) — the fast path for animating\nor deforming a mesh. Pass `positions` as x,y,z triples in mm with the same\nvertex count the mesh already has; it is copied into `mesh.positions`.\nOmit `positions` after editing `mesh.positions` in place yourself.\n\nVertex normals are cached per mesh and recomputed only when `positions`\nor `indices` is replaced with a new array or this method is called. If\nyou edit `mesh.positions` in place, call this method (or assign a new\narray); otherwise later redraws keep the old normals.\n\nScene extents are NOT recomputed, so the camera framing stays put while\nvertices move. Only `kind: 'mesh'` is supported (tract and connectome\ngeometry is regenerated from their source data). No `meshUpdated` event is\nemitted: this is meant to be called every frame, and it changes no display\noption. If the mesh has no GPU buffer yet (e.g. while the view is being\nrebuilt), a GPU update that uploads this mesh is scheduled instead.",
+      "doc": "Replace a triangulated mesh's vertex positions and re-upload them into its\nexisting GPU buffer (normals are regenerated) — the fast path for animating\nor deforming a mesh. Pass `positions` as x,y,z triples in mm with the same\nvertex count the mesh already has; it is copied into `mesh.positions`.\nOmit `positions` after editing `mesh.positions` in place yourself.\n\nVertex normals are cached per mesh and recomputed only when `positions`\nor `indices` is replaced with a new array or this method is called. If\nyou edit `mesh.positions` in place, call this method (or assign a new\narray); otherwise later redraws keep the old normals.\n\nBy default the extents of the mesh and scene are NOT recomputed, so the\ncamera framing stays put while vertices move. For a lasting move (two\nhemispheres placed side by side, say) set `isExtentsUpdated`: the scene is\nframed anew, and the crosshair keeps its fraction of the scene, not its mm.\nOnly `kind: 'mesh'` is supported (tract and connectome\ngeometry is regenerated from their source data). No `meshUpdated` event is\nemitted: this is meant to be called every frame, and it changes no display\noption. If the mesh has no GPU buffer yet (e.g. while the view is being\nrebuilt), a GPU update that uploads this mesh is scheduled instead.",
       "returnsDoc": null
     },
     {

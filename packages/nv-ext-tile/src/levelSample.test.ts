@@ -74,3 +74,10 @@ test('one very bright pixel does not stretch the window over the rest', async ()
   )
   expect(range).toEqual([21, 981, 1, 7856836.5])
 })
+
+test('one value among more zeros than are kept still sets the window', async () => {
+  const data = new Uint8Array(1024 * 1024)
+  data[5] = 3
+  const range = await sampleLevel(2048, 1024, 1024, 1024, async () => data)
+  expect(range).toEqual([0, 3, 0, 3])
+})

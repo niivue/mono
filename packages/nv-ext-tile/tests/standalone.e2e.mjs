@@ -171,7 +171,8 @@ const TIFFS = {
 }
 
 // 5 x 4 x 3 volumes, voxel i = 4i + 1, in one JPEG-XL chunk written by Python's
-// imagecodecs: Zarr v3, the same chunk as v2, and uint16 and 4-bit (refused).
+// imagecodecs: Zarr v3, the same chunk as v2, and uint16, 4-bit and planar
+// (refused).
 const JXL = b64(
   '/woYMEETAAiKWwIIAAEAUABLGIsVkkiEuLuQSYDPQHlPEVEsAAgAAQBYAEsYixWSSI24S9AEwgGaFxDMuYJVggYIAAUAZABLGIsVkliBaGeSORmYB4DNFyB43RWsPkEZ',
 )
@@ -229,6 +230,11 @@ const JXL_STORES = {
   'bits4/zarr.json': jxlRoot,
   'bits4/0/zarr.json': jxlArray('uint8', { lossless: true, bitspersample: 4 }),
   'bits4/0/c/0/0/0': JXL,
+  'planar/zarr.json': jxlRoot,
+  'planar/0/zarr.json': jxlArray('uint8', { lossless: true, planar: true }),
+  'planar/0/c/0/0/0': b64(
+    '/woYMFCgA+gAFDcCCAAAAQCAAEsYk46Dg5kEiaPUKaCJRL9AUAABAGAAAIABAACCYRgA',
+  ),
 }
 
 // A 3 x 2 RGB image, sample = 100c + 10y + x, uncompressed: one chunk per
@@ -273,7 +279,35 @@ const rgbStore = (name, c) => ({
     ]),
   ),
 })
-const RGB_STORES = { ...rgbStore('split', 1), ...rgbStore('whole', 3) }
+const RGB_STORES = {
+  ...rgbStore('split', 1),
+  ...rgbStore('whole', 3),
+  // The same image as JPEG-XL written by imagecodecs, laid out as in DANDI 001762.
+  'jxl/zarr.json': {
+    ...jxlRoot,
+    attributes: {
+      ome: {
+        version: '0.5',
+        multiscales: rgbStore('whole', 3)['whole/.zattrs'].multiscales,
+      },
+    },
+  },
+  'jxl/0/zarr.json': {
+    ...jxlArray('uint8'),
+    shape: [3, 2, 3],
+    chunk_grid: { name: 'regular', configuration: { chunk_shape: [3, 2, 3] } },
+    codecs: [
+      { name: 'transpose', configuration: { order: [1, 2, 0] } },
+      {
+        name: 'jpegxl',
+        configuration: { lossless: true, photometric: 'rgb', bitspersample: 8 },
+      },
+    ],
+  },
+  'jxl/0/c/0/0/0': b64(
+    '/woIQBAJCAABAHAASxiLFcIB4u2NywXCAAgU4JGnD5fGvHFbqUhgBA==',
+  ),
+}
 
 const IMPORTS = {
   '@niivue/niivue': './niivue/niivue.js',
@@ -326,7 +360,7 @@ const PAGES = {
   'zarr-jxl.html': page(`
     const { loadOmeZarrVolumes, fetchOmeZarrChunkedSource } = await import('@niivue/nv-ext-tile/zarr')
     const out = {}
-    for (const name of ['v3', 'v2', 'u16', 'bits4']) {
+    for (const name of ['v3', 'v2', 'u16', 'bits4', 'planar']) {
       const url = new URL('./jxl/' + name, location.href).href
       const whole = await loadOmeZarrVolumes(url).then(
         async ([v]) => [...new Uint8Array(await v.url.arrayBuffer()).slice(-60)], String)
@@ -353,7 +387,7 @@ const PAGES = {
   'zarr-rgb.html': page(`
     const { ZarrSlideSource } = await import('@niivue/nv-ext-tile/zarr')
     const out = {}
-    for (const name of ['split', 'whole']) {
+    for (const name of ['split', 'whole', 'jxl']) {
       const source = await ZarrSlideSource.fromUrl(new URL('./rgb/' + name, location.href).href)
       const level = source.manifest.levels[0]
       const shown = await source.fetchTileForDisplay(level, level.tiles[0], 'x')
@@ -858,7 +892,7 @@ try {
           (i % 5)
       ],
   )
-  const { v3, v2, u16, bits4 } = jxl.result
+  const { v3, v2, u16, bits4, planar } = jxl.result
   check(
     [v3, v2].every(
       (r) =>
@@ -871,8 +905,9 @@ try {
       [bits4?.whole, bits4?.streamed].every((e) =>
         String(e).includes('4 bits per sample are not supported'),
       ) &&
+      [planar?.whole, planar?.streamed].every((e) => typeof e === 'string') &&
       !jxl.logs.some((t) => t.includes('chunk worker failed')),
-    `zarr: JPEG-XL slices decode exactly on the page and a worker, uint16 and 4-bit are refused ${JSON.stringify(jxl.result)}`,
+    `zarr: JPEG-XL slices decode exactly on the page and a worker, uint16, 4-bit and planar are refused ${JSON.stringify(jxl.result)}`,
   )
   const zarrExt = zarr.requests.filter((u) => u.startsWith('ext/'))
   check(
@@ -1015,10 +1050,10 @@ try {
     255,
   ]).join()
   check(
-    [rgb.result.split, rgb.result.whole].every(
+    [rgb.result.split, rgb.result.whole, rgb.result.jxl].every(
       (r) => r?.bitmap && r.pixels === rgba && r.bytes === rgba,
     ) && !rgb.logs.some((t) => t.includes('chunk worker failed')),
-    `zarr-rgb: tiles arrive as bitmaps from the chunk workers, split or whole chunks ${JSON.stringify(rgb.result)}`,
+    `zarr-rgb: tiles arrive as bitmaps from the chunk workers, split, whole or JPEG-XL chunks ${JSON.stringify(rgb.result)}`,
   )
   const stream = results['stream.html'].result
   check(

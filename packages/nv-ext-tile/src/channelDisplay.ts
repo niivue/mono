@@ -48,7 +48,8 @@ export function quantizeRange(
   let noData = false
   if (!(hi > lo)) {
     noData = !Number.isFinite(lo)
-    const mid = noData ? 0 : lo
+    // Integers land on whole steps.
+    const mid = noData ? 0 : float ? lo : lo - 0.5
     const half = !noData && float ? Math.max(Math.abs(mid) / 2, 1) : 32767.5
     ;[lo, hi] = [mid - half, mid + half]
   }

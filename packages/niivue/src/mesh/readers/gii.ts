@@ -74,7 +74,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       }
     }
     const tagString = decodeSlice(startPos + 1, pos)
-    const startTag = tagString.split(' ')[0].trim()
+    const startTag = tagString.split(/\s/, 1)[0]
     const contentStartPos = pos
     let contentEndPos = pos
     let endPos = pos
@@ -142,7 +142,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       return ''
     }
     const spos = p + tagName.length
-    const epos = line.indexOf(']', spos)
+    const epos = line.indexOf(']]>', spos)
     return line.slice(spos, epos)
   }
   const Labels: ColorMap = { R: [], G: [], B: [], A: [], I: [], labels: [] }

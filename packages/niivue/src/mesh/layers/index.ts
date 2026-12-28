@@ -106,8 +106,8 @@ const LAYER_DEFAULTS: Omit<NVMeshLayer, 'values' | 'globalMin' | 'globalMax'> =
  * carried.
  */
 export function applyLayerColormap(layer: NVMeshLayer): NVMeshLayer {
-  // finiteLabelRange skips non-finite vertices, which would shrink a generated
-  // palette to 0..255.
+  // finiteLabelRange skips non-finite vertices; a NaN bound would shrink a
+  // generated palette to 0..255.
   layer.colormapLabel = NVCmaps.labelLutFor(
     layer.colormap,
     NVCmaps.finiteLabelRange(layer.values, 1, 0) ?? [0, 0],
@@ -132,8 +132,11 @@ export function createLayer(
   }
   const nFrame4D =
     options.nFrame4D ?? Math.max(1, Math.floor(values.length / nVert))
-  const calMin = options.calMin ?? mn
-  const calMax = options.calMax ?? mx
+  // NaN is what older documents saved for a layer that starts with NaN
+  const givenMin = options.calMin ?? Number.NaN
+  const givenMax = options.calMax ?? Number.NaN
+  const calMin = Number.isNaN(givenMin) ? mn : givenMin
+  const calMax = Number.isNaN(givenMax) ? mx : givenMax
   // Strip undefined values so they don't override LAYER_DEFAULTS
   const defined = Object.fromEntries(
     Object.entries(options).filter(([, v]) => v !== undefined),
@@ -405,14 +408,14 @@ export function compositeLayers(
     const isDrawnBelowMin =
       ct === COLORMAP_TYPE.ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN ||
       (ct === COLORMAP_TYPE.MIN_TO_MAX && !layer.isTransparentBelowCalMin)
-    // Values drawn with the positive colormap. Without a negative colormap that
-    // includes negative ones, which a translucent layer does not fade in.
-    let drawnMin = calMin
-    if (ct === COLORMAP_TYPE.ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN)
-      drawnMin = Math.min(calMin, 0)
-    else if (isDrawnBelowMin) drawnMin = -Infinity
-    const drawnMax = layer.isTransparentAboveCalMax ? calMax : Infinity
-    const drawnMaxNeg = layer.isTransparentAboveCalMax ? negMaxColor : Infinity
+    // Lowest value drawn with the positive colormap. Negative values reach it
+    // when there is no negative colormap; a translucent layer hides them.
+    const drawnBelowMin = isZeroBased ? Math.min(calMin, 0) : -Infinity
+    // Rounded as the float32 values are, so a value at a limit is drawn
+    const drawnMin = Math.fround(isDrawnBelowMin ? drawnBelowMin : calMin)
+    const isMaxHidden = layer.isTransparentAboveCalMax
+    const drawnMax = isMaxHidden ? Math.fround(calMax) : Infinity
+    const drawnMaxNeg = isMaxHidden ? Math.fround(negMaxColor) : Infinity
 
     for (let i = 0; i < nVert; i++) {
       const scalar = layer.values[frameOffset + i]

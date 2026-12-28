@@ -44,8 +44,8 @@ export function read(buffer: ArrayBuffer, nVert: number): LayerReadResult {
     pos += 4
   }
   // Normalize to [0,1] and invert
-  let mn = f32[0]
-  let mx = f32[0]
+  let mn = f32.find((v) => !Number.isNaN(v)) ?? Number.NaN
+  let mx = mn
   for (let i = 1; i < f32.length; i++) {
     if (f32[i] < mn) mn = f32[i]
     if (f32[i] > mx) mx = f32[i]

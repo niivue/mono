@@ -514,7 +514,8 @@ export type NVMeshLayer = {
   calMinNeg: number
   /**
    * Negative colormap maximum (more extreme end, further from zero).
-   * Values beyond calMaxNeg are clamped to the max colormap color.
+   * Values beyond calMaxNeg are clamped to the max colormap color,
+   * unless isTransparentAboveCalMax.
    * Can be specified as negative (e.g. -5) or positive (5) — absolute value is used.
    * Default: mirrors calMax when colormapNegative is set.
    */

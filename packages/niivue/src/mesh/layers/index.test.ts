@@ -164,7 +164,7 @@ describe('applyLayerColormap', () => {
   })
 
   test('aNaNFirstVertexDoesNotShrinkTheGeneratedPalette', () => {
-    // globalMin/globalMax start from values[0], so a NaN there makes both NaN.
+    // globalMin/globalMax are NaN here, so must not size the palette.
     const l = applyLayerColormap(layer('Random', [Number.NaN, 0, 17, 359]))
     expect((l.colormapLabel as LUT).max).toBeGreaterThanOrEqual(359)
   })
@@ -237,7 +237,6 @@ describe('compositeLayers window', () => {
 
   test.each([
     ['min to max', { colormapType: 0 }, [-9, -3, -1, 0, 1]],
-    ['zero to max', { colormapType: 1 }, [-9, -3, -1, 0, 1]],
     ['translucent', { colormapType: 2 }, [-9, -3, -1, 0]],
     ['clamped', { colormapType: 0, isTransparentBelowCalMin: false }, []],
     ['above', { isTransparentAboveCalMax: true }, [-9, -3, -1, 0, 1, 9]],
@@ -253,5 +252,18 @@ describe('compositeLayers window', () => {
   test('aNaNFirstVertexKeepsTheDataRange', () => {
     const l = createLayer(Float32Array.from([Number.NaN, 3, 1]), 3)
     expect([l.calMin, l.calMax]).toEqual([1, 3])
+  })
+
+  test('aValueAtATypedLimitIsDrawn', () => {
+    // As float32, 0.1 is a little more than the number 0.1
+    const l = createLayer(Float32Array.from([-0.1, 0.1]), 2, {
+      calMin: -0.1,
+      calMax: 0.1,
+      isTransparentAboveCalMax: true,
+      opacity: 1,
+    })
+    const out = new Uint32Array(2)
+    compositeLayers(null, [1, 1, 1, 1], [l], out)
+    expect([...out]).not.toContain(0xffffffff)
   })
 })

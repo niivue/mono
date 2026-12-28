@@ -10,7 +10,7 @@
  * where they must be, next to the GPU context.
  *
  * Each worker opens the store from the metadata the main thread already read
- * (sent with its first request; a worker without it reads it itself) and
+ * (sent with its first message; a worker without it reads it itself) and
  * keeps its own byte LRU, so a request is routed by hashing its region (its
  * shard, on a sharded level) rather than by picking the idlest worker -- see
  * {@link routeChunkToWorker} for why that matters.
@@ -36,6 +36,7 @@ import {
 } from './chunkWorkerRouting'
 import OmeZarrChunkWorker from './omeZarrChunk.worker?worker&inline'
 import type {
+  DisplayTile,
   FetchOmeZarrChunkedSourceOptions,
   OmeZarrChunkFetch,
 } from './omeZarrChunkedSource'
@@ -46,7 +47,7 @@ import type {
 
 /** What one worker returns for one chunk. */
 interface ChunkReply {
-  bytes: Uint8Array
+  bytes: Uint8Array | ImageBitmap
   timing: ChunkTimingSnapshot
   cache: ByteLruStats | null
   persist: PersistentCacheStats | null
@@ -141,11 +142,38 @@ export class OmeZarrChunkWorkerPool {
   }
 
   /**
+   * Start every worker now, so the first zoom does not wait for them. Rejects
+   * when one cannot run.
+   */
+  async warm(): Promise<void> {
+    await Promise.all(
+      this.workers.map((worker, i) => {
+        this.seeded[i] = true
+        return worker.execute({
+          url: this.url,
+          options: this.workerOptions[i],
+          metadata: this.metadata,
+          warm: true,
+        })
+      }),
+    )
+  }
+
+  /**
    * Read one chunk on a worker. Rejects with an `AbortError` when `req.signal`
    * fires, and with the worker's own error otherwise; the caller decides
-   * whether that error is worth a main-thread retry.
+   * whether that error is worth a main-thread retry. `display` reads an RGB
+   * slide tile instead; the caller closes a bitmap.
    */
-  async fetchChunk(req: OmeZarrChunkFetch): Promise<Uint8Array> {
+  fetchChunk(req: OmeZarrChunkFetch): Promise<Uint8Array>
+  fetchChunk(
+    req: OmeZarrChunkFetch,
+    display: DisplayTile,
+  ): Promise<Uint8Array | ImageBitmap>
+  async fetchChunk(
+    req: OmeZarrChunkFetch,
+    display?: DisplayTile,
+  ): Promise<Uint8Array | ImageBitmap> {
     // A read that arrives after dispose belongs to a volume being torn down.
     // Reporting it as an abort keeps the caller from "recovering" by reading
     // the same bytes on the main thread for a view that no longer wants them.
@@ -181,6 +209,7 @@ export class OmeZarrChunkWorkerPool {
         url: this.url,
         options: this.workerOptions[index],
         req: { levelIndex, texOrigin, texDims, bytesPerVoxel, frame, channel },
+        display,
         ...(metadata ? { metadata } : {}),
       })
       this.merge(index, reply)

@@ -1,4 +1,5 @@
 import type {
+  ChunkedVolumeFetch,
   NVSlideChannelInfo,
   NVSlideLevelManifest,
   NVSlideManifest,
@@ -34,7 +35,9 @@ import {
   omeroWindowUsable,
 } from './omeZarr'
 import {
+  type DisplayTile,
   OME_ZARR_CHUNK_ERROR,
+  readRgbaRegion,
   type StoreAdapter,
   withMetadata,
 } from './omeZarrChunkedSource'
@@ -77,8 +80,9 @@ export interface ZarrSlideUrlOptions extends ZarrSlideOptions {
   fetch?: ZarrFetch
   /**
    * Chunk workers that read and decode tiles. Omit for the default (half the
-   * reported cores, at most four); 0 decodes on this thread, as does a page
-   * without Workers or a worker that fails. `cacheBytes` is split across them.
+   * reported cores, at most four), started as the slide opens; 0 decodes on
+   * this thread, as does a page without Workers or a worker that fails.
+   * `cacheBytes` is split across them and this thread.
    */
   workers?: number
   /**
@@ -136,7 +140,15 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
   private readonly cacheBytes: number
   /** Chunk workers that read and decode tiles off this thread (fromUrl). */
   private pool: OmeZarrChunkWorkerPool | null = null
-  /** The opened store's arrays and axes, for the pool's shard routing. */
+  /**
+   * Levels this thread reads despite a pool, as their chunks span c: one worker
+   * read per channel would decode each chunk per channel. RGB is one read, so
+   * only its sharded levels stay: one worker per shard decodes too little at
+   * once, and spread out, each worker waits for the shard's index (zoom to
+   * sharp 670 -> 785 ms at 60 ms latency).
+   */
+  private local: boolean[] = []
+  /** The opened store's arrays and axes, for shard routing and RGB reads here. */
   private layout!: Pick<OmeZarrSource, 'arrays' | 'indices' | 'order'>
 
   private constructor(
@@ -220,12 +232,14 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     }
     checkOpen()
     // A pool that cannot load leaves tiles on this thread, as does a store
-    // whose every level spans c (an RGB store chunked [3, y, x]).
+    // whose every level is `local`.
     const mod = await poolModule?.catch(() => null)
-    // Levels whose chunks span c are read on this thread.
-    const spanning = source.arrays.filter(
-      (a) => (a.chunks[source.cDim] ?? 1) !== 1,
-    ).length
+    const shards = shardExtents(opened.layout, metadata)
+    opened.local = opened.arrays.map(
+      (a, i) =>
+        (a.chunks[opened.cDim] ?? 1) !== 1 && (!opened.rgb || !!shards[i]),
+    )
+    const spanning = opened.local.filter(Boolean).length
     if (mod && spanning < source.arrays.length) {
       // One budget: an equal share each, and this thread at least its part of
       // the levels it reads.
@@ -245,11 +259,12 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
           size: workers,
           cacheBytesPerWorker: share,
           persistPerWorker: false,
-          shards: shardExtents(opened.layout, metadata),
+          shards,
         },
         metadata,
       )
       source.pool.onWireBytes = (bytes) => opened.host?.addWireBytes(bytes)
+      opened.onPool(opened.closed.signal, (pool) => pool.warm()).catch(() => {}) // disposed meanwhile
     }
     checkOpen()
     return source
@@ -734,18 +749,21 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const c = this.channel
-    if (!this.rgb) await untilAborted(this.ready(c), signal)
+    if (this.rgb) {
+      const rgba = this.rgbTile(level, tile, label, 'rgba', signal)
+      return rgba as Promise<Uint8Array>
+    }
+    await untilAborted(this.ready(c), signal)
     const { data, stride } = await this.read(
       level,
       tile,
-      this.rgb ? 0 : c,
-      this.rgb ? 3 : c + 1,
+      c,
+      c + 1,
       label,
       signal,
     )
-    const [sy, sx, sc] = this.pos.map((p) => stride[p] ?? 0)
+    const [sy, sx] = this.pos.map((p) => stride[p] ?? 0)
     const { width: w, height: h } = tile
-    if (this.rgb) return rgba(data, sy, sx, sc, w, h)
     const q = this.quantize[c] ?? null
     const ids = this.labelIds(level)
     if (!q && !ids && sx === 1 && sy === w && data instanceof planeArray(level))
@@ -756,6 +774,35 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       copyStrided(out, data, [w, h, 1], [sx, sy, 0], w, 0)
     else grayInto(out as Uint8Array | Uint16Array, 0, data, sy, sx, w, h, q)
     return asBytes(out)
+  }
+
+  /** `fetchTileBytes`, or an RGB tile as a bitmap made on a chunk worker. */
+  fetchTileForDisplay(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<ImageBitmap | Uint8Array> {
+    return this.rgb
+      ? this.rgbTile(level, tile, label, 'bitmap', signal)
+      : this.fetchTileBytes(level, tile, label, signal)
+  }
+
+  /** An RGB tile as opaque RGBA, or a bitmap where the chunk workers make one. */
+  private rgbTile(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    display: DisplayTile,
+    signal?: AbortSignal,
+  ): Promise<ImageBitmap | Uint8Array> {
+    return this.tracked(label, signal, async (read) => {
+      const req = { ...this.request(level, tile), signal: read }
+      const pooled =
+        !this.local[level.index] &&
+        (await this.onPool(read, (pool) => pool.fetchChunk(req, display)))
+      return pooled || readRgbaRegion(this.layout, req)
+    })
   }
 
   /**
@@ -875,47 +922,43 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     return run
   }
 
-  /**
-   * Channels c0..c1 of a tile read and decoded on the chunk workers, laid out
-   * c, y, x; null when a worker failed (not the read), so this thread reads.
-   */
-  private async readOnPool(
+  /** The region of `tile`, as the chunk workers take it. */
+  private request(
     level: NVSlideLevelManifest,
     tile: NVSlideTileManifest,
-    c0: number,
-    c1: number,
-    signal?: AbortSignal,
-  ): Promise<Block | null> {
-    const pool = this.pool
-    if (!pool) return null
+  ): ChunkedVolumeFetch {
     const plane = level.plane ?? { z: 0, t: 0 }
-    const Typed = TYPED[this.dtype]
-    const { width: w, height: h } = tile
-    const req = {
+    return {
       levelIndex: level.index,
       texOrigin: [
         tile.x * (level.tileWidth ?? 0),
         tile.y * (level.tileHeight ?? 0),
         this.zAt(level.index, plane.z),
-      ] as [number, number, number],
-      texDims: [w, h, 1] as [number, number, number],
-      bytesPerVoxel: Typed.BYTES_PER_ELEMENT,
+      ],
+      texDims: [tile.width, tile.height, 1],
+      bytesPerVoxel: TYPED[this.dtype].BYTES_PER_ELEMENT,
       frame: plane.t,
-      ...(signal ? { signal } : {}),
     }
-    let planes: Uint8Array[]
+  }
+
+  /**
+   * A read on the chunk workers; null without them or when a worker failed
+   * (not the read), so this thread reads.
+   */
+  private async onPool<T>(
+    signal: AbortSignal,
+    run: (pool: OmeZarrChunkWorkerPool) => Promise<T>,
+  ): Promise<T | null> {
+    const pool = this.pool
+    if (!pool) return null
     try {
-      planes = await Promise.all(
-        Array.from({ length: c1 - c0 }, (_, i) =>
-          pool.fetchChunk({ ...req, channel: c0 + i }),
-        ),
-      )
+      return await run(pool)
     } catch (err) {
       const name = (err as { name?: unknown })?.name
       // A sibling read's worker failure disposed the pool under this one.
-      const dropped =
-        this.pool !== pool && !signal?.aborted && !this.closed.signal.aborted
-      if (dropped) return null
+      if (this.pool !== pool && !signal.aborted) return null
+      // Dispose kills the workers under a read or their warm-up.
+      if (this.closed.signal.aborted || err === signal.reason) throw err
       if (name === 'AbortError' || name === OME_ZARR_CHUNK_ERROR) throw err
       console.warn(
         `OME-Zarr slide: chunk worker failed, reading on the main thread: ${String(err)}`,
@@ -923,27 +966,34 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       this.dropPool()
       return null
     }
-    // Workers transfer buffers they own outright, so a plane views all of one.
-    const one = planes.length === 1 ? planes[0] : null
-    const data = one
-      ? new Typed(one.buffer as ArrayBuffer)
-      : new Typed(new ArrayBuffer(planes.reduce((n, p) => n + p.byteLength, 0)))
-    if (!one) {
-      const bytes = new Uint8Array(data.buffer)
-      let o = 0
-      for (const p of planes) {
-        bytes.set(p, o)
-        o += p.byteLength
-      }
-    }
-    const stride: number[] = []
-    stride[this.pos[0]] = w
-    stride[this.pos[1]] = 1
-    if (this.pos[2] >= 0) stride[this.pos[2]] = w * h
-    return { data, stride }
   }
 
-  private async read(
+  /** Run a tile read under the source's signal, reporting it to the host. */
+  private async tracked<T>(
+    label: string,
+    signal: AbortSignal | undefined,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    this.closed.signal.throwIfAborted()
+    const read = anySignal(signal, this.closed.signal)
+    this.host?.pushRangeEvent({ label, status: 'pending' })
+    try {
+      const result = await run(read)
+      // A bitmap that arrives after its abort has no other owner.
+      if (read.aborted) (result as { close?(): void }).close?.()
+      read.throwIfAborted()
+      this.host?.updateRangeEvent(label, 'hit')
+      return result
+    } catch (error) {
+      // zarrita shares a shard-index read, so an abort may be another tile's.
+      const aborted =
+        read.aborted || (error as { name?: unknown })?.name === 'AbortError'
+      this.host?.updateRangeEvent(label, aborted ? 'aborted' : 'failed')
+      throw error
+    }
+  }
+
+  private read(
     level: NVSlideLevelManifest,
     tile: NVSlideTileManifest,
     c0: number,
@@ -951,24 +1001,23 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     label: string,
     signal?: AbortSignal,
   ): Promise<Block> {
-    this.closed.signal.throwIfAborted()
-    const x0 = tile.x * (level.tileWidth ?? 0)
-    const y0 = tile.y * (level.tileHeight ?? 0)
-    const read = anySignal(signal, this.closed.signal)
-    this.host?.pushRangeEvent({ label, status: 'pending' })
-    try {
-      // A chunk spanning c is read once on this thread instead: one worker
-      // read per channel would fetch and decode it per channel.
-      const cc = this.arrays[level.index].chunks[this.cDim] ?? 1
-      const pooled =
-        this.pool &&
-        cc === 1 &&
-        (await this.readOnPool(level, tile, c0, c1, read))
-      if (pooled) {
-        read.throwIfAborted()
-        this.host?.updateRangeEvent(label, 'hit')
-        return pooled
+    return this.tracked(label, signal, async (read) => {
+      const req = { ...this.request(level, tile), signal: read }
+      // On the pool, callers ask for one channel at a time.
+      const plane =
+        !this.local[level.index] &&
+        (await this.onPool(read, (pool) =>
+          pool.fetchChunk({ ...req, channel: c0 }),
+        ))
+      if (plane) {
+        const stride: number[] = []
+        stride[this.pos[0]] = tile.width
+        stride[this.pos[1]] = 1
+        // Workers transfer buffers they own outright, so this views all of one.
+        const Typed = TYPED[this.dtype]
+        return { data: new Typed(plane.buffer as ArrayBuffer), stride }
       }
+      const [x0, y0] = req.texOrigin
       const sel = this.select(
         zarr.slice(y0, y0 + tile.height),
         zarr.slice(x0, x0 + tile.width),
@@ -979,16 +1028,8 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       const { data, stride } = await zarr.get(this.arrays[level.index], sel, {
         signal: read,
       })
-      read?.throwIfAborted()
-      this.host?.updateRangeEvent(label, 'hit')
       return { data: data as Samples, stride }
-    } catch (error) {
-      // zarrita shares a shard-index read, so an abort may be another tile's.
-      const aborted =
-        read?.aborted || (error as { name?: unknown })?.name === 'AbortError'
-      this.host?.updateRangeEvent(label, aborted ? 'aborted' : 'failed')
-      throw error
-    }
+    })
   }
 }
 
@@ -1020,26 +1061,6 @@ function checkPlane(what: string, value: number, n: number): void {
     throw new RangeError(
       `OME-Zarr slide: ${what} ${value} is out of range (0..${n - 1})`,
     )
-}
-
-// Strides are fixed per tile, so each loop is one case.
-function rgba(
-  data: ArrayLike<number>,
-  sy: number,
-  sx: number,
-  sc: number,
-  w: number,
-  h: number,
-): Uint8Array {
-  const out = new Uint8Array(w * h * 4)
-  for (let y = 0, o = 0; y < h; y++)
-    for (let x = 0, i = y * sy; x < w; x++, i += sx, o += 4) {
-      out[o] = data[i]
-      out[o + 1] = data[i + sc]
-      out[o + 2] = data[i + 2 * sc]
-      out[o + 3] = 255
-    }
-  return out
 }
 
 // f32 holds every integer up to 2^24 exactly.

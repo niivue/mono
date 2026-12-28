@@ -39,9 +39,9 @@
     }
   },
   "dependencies": {
-    "@niivue/geotiff-rs": "3.1.0-rc.3",
+    "@niivue/geotiff-rs": "3.1.0-rc.4",
     "@niivue/nv-ext-microscopy": "workspace:^",
-    "@niivue/zarrita-rs": "0.7.5-rc.2"
+    "@niivue/zarrita-rs": "0.7.5-rc.4"
   },
   "devDependencies": {
     "@niivue/dcm2niix": "^1.4.20261225-rc.0",

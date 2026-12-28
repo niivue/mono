@@ -239,6 +239,19 @@ export interface SlideTileSource {
     signal?: AbortSignal,
   ): Promise<Uint8Array>
   /**
+   * `fetchTileBytes` for a source that can also hand over a finished tile: an
+   * ImageBitmap of the tile's size with straight alpha, which NVSlide then
+   * owns, or the same bytes. Called instead of `fetchTileBytes` for upright
+   * `raw-rgba` colour tiles while that codec has its built-in decoder: code that
+   * wraps one to change a tile must wrap both. Optional.
+   */
+  fetchTileForDisplay?(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<ImageBitmap | Uint8Array>
+  /**
    * Decoded samples for one tile, one plane per entry of `channels` (indices
    * into {@link NVSlide.channels}, in that order): the visible ones, possibly
    * none (return `planes: 0`). When present NVSlide calls it instead of
@@ -723,6 +736,15 @@ export function cropSamples(
     }
   return { ...frame, samples, width: w, height: h }
 }
+
+const builtInRgba = tileDecoders.get('raw-rgba')
+
+/** Whether a bitmap from the source equals what `decodeTileBitmap` would make. */
+export const takesTileBitmap = (level: NVSlideLevelManifest): boolean =>
+  (level.codec ?? 'raw-rgba') === 'raw-rgba' &&
+  !level.tileOrientation &&
+  !isMonochrome(level) &&
+  tileDecoders.get('raw-rgba') === builtInRgba
 
 export async function decodeTileBitmap(
   level: NVSlideLevelManifest,

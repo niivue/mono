@@ -412,6 +412,63 @@ describe('NVSlide coarse fallback layer', () => {
   })
 })
 
+describe('NVSlide tiles a source finished itself', () => {
+  const rawManifest = () =>
+    makeSlideManifest({
+      levels: [
+        makeSlideLevel({
+          columns: 1,
+          rows: 1,
+          tileWidth: TILE_W,
+          tileHeight: TILE_H,
+          codec: 'raw-rgba',
+        }),
+      ],
+    })
+
+  it('caches the bitmap, but closes one that arrives after dispose', async () => {
+    for (const late of [false, true]) {
+      let closed = 0
+      const bitmap = { ...fakeBitmap(), close: () => closed++ }
+      let deliver = () => {}
+      const source = new CountingSource(rawManifest()) as SlideTileSource
+      source.fetchTileForDisplay = () =>
+        new Promise((resolve) => {
+          deliver = () => resolve(bitmap as unknown as ImageBitmap)
+        })
+      const slide = NVSlide.fromSource(source)
+      wantAll(slide, slide.manifest.levels[0] as NVSlideLevelManifest)
+      if (late) slide.dispose()
+      deliver()
+      await waitFor(() => slide.stats.completed + slide.stats.aborted === 1)
+      expect(closed).toBe(late ? 1 : 0)
+      expect(slide.cacheBytes).toBe(late ? 0 : DECODED_TILE_BYTES)
+      slide.dispose()
+      expect(closed).toBe(1)
+    }
+  })
+
+  it('gives a registered raw-rgba decoder the bytes instead', async () => {
+    const builtIn = NVSlide.tileDecoder('raw-rgba') as SlideTileDecoder
+    const source = new CountingSource(rawManifest()) as SlideTileSource
+    source.fetchTileForDisplay = () => Promise.reject(new Error('not asked'))
+    let decoded = 0
+    NVSlide.registerTileDecoder('raw-rgba', async () => {
+      decoded++
+      return fakeBitmap()
+    })
+    try {
+      const slide = NVSlide.fromSource(source)
+      wantAll(slide, slide.manifest.levels[0] as NVSlideLevelManifest)
+      await waitFor(() => slide.stats.completed + slide.stats.failures === 1)
+      expect(decoded).toBe(1)
+      slide.dispose()
+    } finally {
+      NVSlide.registerTileDecoder('raw-rgba', builtIn)
+    }
+  })
+})
+
 it('asks for the coarsest level before the tiles of a big view', () => {
   const asked: number[] = []
   const source = new CountingSource(makePyramid())

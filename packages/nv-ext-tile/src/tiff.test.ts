@@ -706,6 +706,23 @@ describe('TiffSlideSource', () => {
     const edge = await source.fetchTileBytes(level, t3, 'j3')
     expect(edge.length).toBe(36 * 6 * 4)
     expect(near(pixel(edge, 36, 2, 2), [200, 30, 30, 255])).toBe(true)
+    // Bun has no ImageBitmap, so the worker's tile arrives as its bytes.
+    const pool = new Pool(1)
+    try {
+      const pooled = await TiffSlideSource.fromUrl('http://test/slide.tif', {
+        fetch: rangeServer(writeTiff([jpegLevel])).fetchImpl,
+        pool,
+      })
+      for (const [t, want] of [
+        [t0, full],
+        [t3, edge],
+      ] as const)
+        expect(await pooled.fetchTileForDisplay(level, t, 'display')).toEqual(
+          want,
+        )
+    } finally {
+      await pool.destroy()
+    }
   })
 
   const openRejects = (lv: Level, error: RegExp) =>

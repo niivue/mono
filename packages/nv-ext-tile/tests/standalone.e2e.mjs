@@ -231,6 +231,50 @@ const JXL_STORES = {
   'bits4/0/c/0/0/0': JXL,
 }
 
+// A 3 x 2 RGB image, sample = 100c + 10y + x, uncompressed: one chunk per
+// channel (split) and one for all three (whole).
+const RGB = Buffer.from(
+  [0, 1, 2].flatMap((c) => [0, 1, 2, 10, 11, 12].map((v) => 100 * c + v)),
+)
+const rgbStore = (name, c) => ({
+  [`${name}/.zgroup`]: { zarr_format: 2 },
+  [`${name}/.zattrs`]: {
+    multiscales: [
+      {
+        version: '0.4',
+        axes: [
+          { name: 'c', type: 'channel' },
+          { name: 'y', type: 'space' },
+          { name: 'x', type: 'space' },
+        ],
+        datasets: [
+          {
+            path: '0',
+            coordinateTransformations: [{ type: 'scale', scale: [1, 1, 1] }],
+          },
+        ],
+      },
+    ],
+  },
+  [`${name}/0/.zarray`]: {
+    zarr_format: 2,
+    shape: [3, 2, 3],
+    chunks: [c, 2, 3],
+    dtype: '|u1',
+    fill_value: 0,
+    order: 'C',
+    filters: null,
+    compressor: null,
+  },
+  ...Object.fromEntries(
+    Array.from({ length: 3 / c }, (_, i) => [
+      `${name}/0/${i}.0.0`,
+      RGB.subarray(i * c * 6, (i + 1) * c * 6),
+    ]),
+  ),
+})
+const RGB_STORES = { ...rgbStore('split', 1), ...rgbStore('whole', 3) }
+
 const IMPORTS = {
   '@niivue/niivue': './niivue/niivue.js',
   '@niivue/niivue/webgl2': './niivue/niivue.webgl2.js',
@@ -305,6 +349,25 @@ const PAGES = {
     const made = window.madeWorkers
     source.dispose()
     return { planes: source.planes, z0, z1, made, live: window.liveWorkers }`),
+  // An RGB tile comes from a chunk worker as a bitmap, for either layout.
+  'zarr-rgb.html': page(`
+    const { ZarrSlideSource } = await import('@niivue/nv-ext-tile/zarr')
+    const out = {}
+    for (const name of ['split', 'whole']) {
+      const source = await ZarrSlideSource.fromUrl(new URL('./rgb/' + name, location.href).href)
+      const level = source.manifest.levels[0]
+      const shown = await source.fetchTileForDisplay(level, level.tiles[0], 'x')
+      const bitmap = shown instanceof ImageBitmap
+      const ctx = new OffscreenCanvas(3, 2).getContext('2d')
+      if (bitmap) ctx.drawImage(shown, 0, 0)
+      out[name] = {
+        bitmap,
+        pixels: [...ctx.getImageData(0, 0, 3, 2).data].join(),
+        bytes: [...(await source.fetchTileBytes(level, level.tiles[0], 'x'))].join(),
+      }
+      source.dispose()
+    }
+    return out`),
   // streamOmeZarr owns its manager and workers: replacing the volume or
   // destroying the viewer releases both (managers, live workers per step).
   'stream.html': page(`
@@ -694,7 +757,9 @@ const server = createServer(async (req, res) => {
         )
     return res.writeHead(404).end()
   }
-  const jxl = rest.startsWith('jxl/') && JXL_STORES[rest.slice('jxl/'.length)]
+  const jxl =
+    (rest.startsWith('jxl/') && JXL_STORES[rest.slice('jxl/'.length)]) ||
+    (rest.startsWith('rgb/') && RGB_STORES[rest.slice('rgb/'.length)])
   if (jxl)
     return res
       .writeHead(200)
@@ -942,6 +1007,19 @@ try {
       `${name}: z 0 and z 1 tiles ${workers ? 'on the chunk workers' : 'on this thread (CSP blocks workers)'}, none left after dispose ${JSON.stringify(r)}`,
     )
   }
+  const rgb = results['zarr-rgb.html']
+  const rgba = Array.from({ length: 6 }, (_, i) => [
+    RGB[i],
+    RGB[i + 6],
+    RGB[i + 12],
+    255,
+  ]).join()
+  check(
+    [rgb.result.split, rgb.result.whole].every(
+      (r) => r?.bitmap && r.pixels === rgba && r.bytes === rgba,
+    ) && !rgb.logs.some((t) => t.includes('chunk worker failed')),
+    `zarr-rgb: tiles arrive as bitmaps from the chunk workers, split or whole chunks ${JSON.stringify(rgb.result)}`,
+  )
   const stream = results['stream.html'].result
   check(
     JSON.stringify(stream.steps?.map((s) => s[0])) === '[1,1,1,0,1,0,0]' &&

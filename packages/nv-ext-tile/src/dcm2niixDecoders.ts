@@ -7,7 +7,7 @@ import {
 
 type Pool = { decoder: Promise<FrameDecoder>; active: number; retired: boolean }
 
-// dcm2niix never respawns a dead worker: once both have died (WASM load failure,
+// dcm2niix never respawns a dead worker: once all have died (WASM load failure,
 // codec trap) every decode rejects. Its worker failures are plain Errors; a bad
 // frame (FrameDecodeError), an abort (AbortError), a full queue or a terminated
 // pool ('frame decoder ...') must not replace the pool, nor may an abort whose
@@ -21,6 +21,11 @@ function isWorkerFailure(err: unknown): boolean {
   )
 }
 
+// Half the cores, 2 to 8. Unlike chunk workers (at most four), these are bound by
+// the CPU: 7 workers draw a zoom into JPEG 2000 up to 2.8x sooner than 2.
+const poolSize = () =>
+  Math.max(2, Math.min(8, Math.floor((navigator.hardwareConcurrency ?? 4) / 2)))
+
 const LUT_SIZE = 33 // the standard device-link grid; exact to 0.5 at its nodes
 
 type Dcm2niixDecoders = {
@@ -33,7 +38,7 @@ type Dcm2niixDecoders = {
 export function createDcm2niixDecoders(
   createDecoder: () => Promise<FrameDecoder> = () =>
     import('@niivue/dcm2niix').then((m) =>
-      m.createFrameDecoder({ workers: 2 }),
+      m.createFrameDecoder({ workers: poolSize() }),
     ),
 ): Dcm2niixDecoders {
   let pool: Pool | null = null

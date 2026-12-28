@@ -2,6 +2,7 @@ import { decompress } from '@/codecs/NVGz'
 import { base64ToBytes } from '@/documentJson'
 import { log } from '@/logger'
 import type { ColorMap, MZ3 } from '@/NVTypes'
+import { decodeXmlEntities } from '@/volume/tiffMetadata'
 import { makeLabelLut } from '../../cmap/NVCmaps.js'
 
 type XmlTag = {
@@ -147,7 +148,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
   const Labels: ColorMap = { R: [], G: [], B: [], A: [], I: [], labels: [] }
   while (tag.endPos < len && tag.name.length > 1) {
     tag = readXMLtag()
-    if (tag.name.startsWith('Label Key')) {
+    if (/^Label\s/.test(tag.name)) {
       line = tag.name
       Labels.I.push(readNumericTag('Key='))
       Labels.R.push(Math.round(255 * readNumericTag('Red=', true)))
@@ -155,7 +156,11 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       Labels.B.push(Math.round(255 * readNumericTag('Blue=', true)))
       Labels.A.push(Math.round(255 * readNumericTag('Alpha', true)))
       line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
-      Labels.labels?.push(readBracketTag('<![CDATA['))
+      Labels.labels?.push(
+        line.startsWith('<![CDATA[')
+          ? readBracketTag('<![CDATA[')
+          : decodeXmlEntities(line),
+      )
     }
     if (tag.name.trim() === 'Data') {
       if (isVectors) {

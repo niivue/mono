@@ -51,7 +51,7 @@ in step.
 Fast paths for animating or live-editing data that is already loaded, without
 a rebuild.
 
-- **`updateMeshPositions(meshIndex, positions?)`** (sync): copies into the
+- **`updateMeshPositions(meshIndex, positions?, options?)`** (sync): copies into the
   existing `mesh.positions` (same vertex count, `kind === 'mesh'` only), bumps
   `mesh._positionsVersion`, then `view.updateMeshVertices(mesh)` repacks the
   interleaved vertices (`packMeshVertices` in `mesh/vertexFormat.ts`; the version
@@ -60,8 +60,9 @@ a rebuild.
   `queue.writeBuffer`; WebGPU mesh vertex buffers carry `COPY_DST` for this).
   If the mesh has no GPU buffer yet, or the byte size no longer matches, it
   falls back to `_updateGLMeshes()`, which re-uploads it because its stamp's
-  `_positionsVersion` no longer matches. Scene extents are deliberately not
-  recomputed, so the camera does not chase a moving mesh. On success only the
+  `_positionsVersion` no longer matches. Mesh and scene extents are
+  deliberately not recomputed, so the camera does not chase a moving mesh;
+  `isExtentsUpdated` recomputes both after a lasting move. On success only the
   stamp's `positions` / `positionsVersion` are refreshed
   (`stampAfterVertexWrite`): the index buffer was not rewritten.
 - **`updateVolumeData(volumeIndex, data?)`** (async): copies all frames or one

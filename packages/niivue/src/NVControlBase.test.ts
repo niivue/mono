@@ -39,6 +39,28 @@ describe('NVControlBase under bun test', () => {
     expect(NVWorker.isSupported()).toBe(false)
   })
 
+  test('updateMeshPositions refits the scene only when asked', async () => {
+    const mesh = (x: number) => {
+      const positions = Float32Array.from([x, 0, 0, x + 1, 1, 0, x, 1, 1])
+      return {
+        kind: 'mesh',
+        positions,
+        ...NVMesh.meshExtents(positions),
+      } as unknown as NVMeshType
+    }
+    const nv = new NiiVue()
+    await nv.addMesh(mesh(0))
+    await nv.addMesh(mesh(0))
+    const moved = mesh(9).positions
+    nv.updateMeshPositions(1, moved)
+    expect([nv.meshes[1].extentsMax[0], nv.model.extentsMax[0]]).toEqual([1, 1])
+    nv.updateMeshPositions(1, undefined, { isExtentsUpdated: true })
+    expect([...nv.meshes[1].extentsMin]).toEqual([9, 0, 0])
+    expect([...nv.model.extentsMin, ...nv.model.extentsMax]).toEqual([
+      0, 0, 0, 10, 1, 1,
+    ])
+  })
+
   test('loadMeshes rejects on unreadable meshes and emits meshLoaded only for meshes the model accepts', async () => {
     const load = spyOn(NVMesh, 'loadMesh').mockImplementation(async (opts) => {
       if (opts.url === 'bad') throw new Error('unreadable')

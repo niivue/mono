@@ -2668,7 +2668,7 @@ and its volumes alive."""
         """
         self.send({"cmd": "updateGLVolume", "args": []})
 
-    def update_mesh_positions(self, mesh_index: Any, positions: Any = _UNSET) -> None:
+    def update_mesh_positions(self, mesh_index: Any, positions: Any = _UNSET, options: Any = _UNSET) -> None:
         """Replace a triangulated mesh's vertex positions and re-upload them into its existing GPU buffer (normals are regenerated) — the fast path for animating or deforming a mesh.
 
         Pass `positions` as x,y,z triples in mm with the same
@@ -2680,8 +2680,11 @@ and its volumes alive."""
         you edit `mesh.positions` in place, call this method (or assign a new
         array); otherwise later redraws keep the old normals.
 
-        Scene extents are NOT recomputed, so the camera framing stays put while
-        vertices move. Only `kind: 'mesh'` is supported (tract and connectome
+        By default the extents of the mesh and scene are NOT recomputed, so the
+        camera framing stays put while vertices move. For a lasting move (two
+        hemispheres placed side by side, say) set `isExtentsUpdated`: the scene is
+        framed anew, and the crosshair keeps its fraction of the scene, not its mm.
+        Only `kind: 'mesh'` is supported (tract and connectome
         geometry is regenerated from their source data). No `meshUpdated` event is
         emitted: this is meant to be called every frame, and it changes no display
         option. If the mesh has no GPU buffer yet (e.g. while the view is being
@@ -2691,8 +2694,9 @@ and its volumes alive."""
         ----------
         mesh_index : number
         positions : ArrayLike<number> | undefined
+        options : { isExtentsUpdated?: boolean | undefined; }
         """
-        self.send({"cmd": "updateMeshPositions", "args": _make_args(mesh_index, positions)})
+        self.send({"cmd": "updateMeshPositions", "args": _make_args(mesh_index, positions, options)})
 
     def update_volume_data(self, volume_index: Any, data: Any = _UNSET) -> None:
         """Replace a loaded volume's voxel values and re-upload them to the GPU — the fast path for animating or live-editing volume data.

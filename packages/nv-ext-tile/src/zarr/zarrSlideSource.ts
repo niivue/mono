@@ -121,9 +121,10 @@ type Block = { data: Samples; stride: number[] }
  * pass through; other dtypes are quantized to uint16 per channel over the
  * omero min..max, else an approximate data range sampled from the coarsest
  * level (or, when that is flat, a finer one), stating the inverse as
- * `channelInfo[c].storedToValue`. Without a usable omero window, a channel's default window is the 2-98% range of that
- * sample, as for volumes. A hidden channel that needs that sample reads it
- * when first shown, before its first tile ({@link SlideSourceHost.channelInfoChanged}).
+ * `channelInfo[c].storedToValue`. Without a usable omero window, a channel's
+ * default window is the 2-98% range of that sample, as for volumes. A hidden
+ * channel that needs that sample reads it when first shown, before its first
+ * tile ({@link SlideSourceHost.channelInfoChanged}).
  * A store with z or t > 1 opens at plane {@link ZarrSlideOptions.z}/`t` and
  * switches with `preparePlane`.
  */
@@ -546,18 +547,17 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
       let sample = coarse
       // A sparse mask can vanish from the coarse level, leaving no window that
       // shows it. Two finer levels bound an empty plane's reads.
-      for (
-        let level = sampled - 1;
-        sample && sample[2] === sample[3] && level >= Math.max(0, sampled - 2);
-        level--
-      )
+      for (const level of [sampled - 1, sampled - 2]) {
+        if (level < 0 || !sample || sample[2] !== sample[3]) break
         try {
-          sample = await sampleAt(level)
+          const finer = await sampleAt(level)
+          // Its spread tiles can hold only NaN, which says nothing.
+          if (finer[2] <= finer[3]) sample = finer
         } catch {
-          // The finer level only refines the window.
+          // The finer level only refines the window; the next may be readable.
           signal.throwIfAborted()
-          break
         }
+      }
       const float = dtype.startsWith('float')
       // A flat integer sample quantizes at one step per unit. Keep that where it
       // holds the finer range: values the finer level misses stay distinct.

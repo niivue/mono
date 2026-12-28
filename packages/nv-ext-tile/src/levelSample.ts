@@ -2,9 +2,10 @@ import { robustMinMax } from '@niivue/niivue'
 
 // A slide source's default windows come from a GRID x GRID grid of tiles
 // spread over the coarsest level, at most SPAN square from the middle of each:
-// open reads at most GRID^2 tiles per channel whatever the level's size, and a
-// level of up to GRID x GRID tiles is read whole. The spread, not the centre
-// alone, keeps a background-heavy centre from collapsing the window.
+// a sample reads at most GRID^2 tiles per channel whatever the level's size
+// (Zarr samples up to two finer levels when the coarsest is flat), and a level
+// of up to GRID x GRID tiles is read whole. The spread, not the centre alone,
+// keeps a background-heavy centre from collapsing the window.
 const GRID = 4
 const SPAN = 1024
 // Reads in flight per channel.
@@ -33,9 +34,10 @@ function spread(n: number, tile: number): [number, number][] {
 /**
  * `[p2, p98, min, max]` of the finite values of a level's sample grid (the
  * volume rule, `robustMinMax`), min and max for p2 and p98 when those are
- * equal; `[Infinity, -Infinity, ...]` when none is finite. `read(y, x)` returns the samples of one cell, any order. A failed
- * read rejects at once; reads already started (at most READS - 1) finish
- * unawaited, so a stalled one cannot hold the open.
+ * equal; `[Infinity, -Infinity, ...]` when none is finite. `read(y, x)` returns
+ * the samples of one cell, any order. A failed read rejects at once; reads
+ * already started (at most READS - 1) finish unawaited, so a stalled one cannot
+ * hold the open.
  */
 export async function sampleLevel(
   width: number,

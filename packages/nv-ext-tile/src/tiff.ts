@@ -2189,12 +2189,38 @@ export class TiffSlideSource implements SlideTileSource {
     return value instanceof Uint8Array ? value : Uint8Array.from(value)
   }
 
-  async fetchTileBytes(
+  fetchTileBytes(
     level: NVSlideLevelManifest,
     tile: NVSlideTileManifest,
     label: string,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
+    return this.readTile(
+      level,
+      tile,
+      label,
+      signal,
+      false,
+    ) as Promise<Uint8Array>
+  }
+
+  /** `fetchTileBytes`, or a whole JPEG tile as a bitmap made in the pool's worker. */
+  fetchTileForDisplay(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<ImageBitmap | Uint8Array> {
+    return this.readTile(level, tile, label, signal, true)
+  }
+
+  private async readTile(
+    level: NVSlideLevelManifest,
+    tile: NVSlideTileManifest,
+    label: string,
+    signal: AbortSignal | undefined,
+    display: boolean,
+  ): Promise<ImageBitmap | Uint8Array> {
     // NVSlide calls fetchTileSamples instead when the source has it.
     if (this.fetchTileSamples)
       throw new Error('Multi-channel TIFF: read tiles with fetchTileSamples')
@@ -2263,7 +2289,7 @@ export class TiffSlideSource implements SlideTileSource {
       const x0 = at.x * img.getTileWidth()
       const y0 = at.y * img.getTileHeight()
       const window = [x0, y0, x0 + tile.width, y0 + tile.height]
-      let bytes: Uint8Array
+      let bytes: ImageBitmap | Uint8Array
       if (gray) {
         const Samples = planeArray(gray.kind)
         if (absent) bytes = new Uint8Array(pixels * Samples.BYTES_PER_ELEMENT)
@@ -2284,18 +2310,30 @@ export class TiffSlideSource implements SlideTileSource {
         }
       } else if (absent) bytes = new Uint8Array(pixels * 4)
       else {
-        const rgb = await img.readRGB({
-          window,
-          interleave: true,
-          pool: this.pool,
-          signal: abort,
-          enableAlpha: true,
-        })
-        bytes = toRgba(
-          rgb,
-          pixels,
-          img.fileDirectory.getValue('ExtraSamples')?.[0] === 1,
-        )
+        // A host may open the file with an older geotiff-rs, without this method.
+        const rgb =
+          display && img.readRGBForDisplay
+            ? await img.readRGBForDisplay({
+                window,
+                pool: this.pool,
+                signal: abort,
+              })
+            : await img.readRGB({
+                window,
+                interleave: true,
+                pool: this.pool,
+                signal: abort,
+                enableAlpha: true,
+              })
+        if ('close' in rgb) {
+          if (abort.aborted) rgb.close()
+          bytes = rgb
+        } else
+          bytes = toRgba(
+            rgb,
+            pixels,
+            img.fileDirectory.getValue('ExtraSamples')?.[0] === 1,
+          )
       }
       abort.throwIfAborted()
       this.host?.updateRangeEvent(label, 'hit')

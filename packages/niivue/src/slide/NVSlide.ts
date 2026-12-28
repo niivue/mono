@@ -52,6 +52,7 @@ import {
   type SlidePlaneCapable,
   type SlideTileSource,
   settleBy,
+  takesTileBitmap,
   tileDecoders,
 } from './slideSource'
 import { composeThumbnail } from './slideThumbnail'
@@ -2592,18 +2593,19 @@ export class NVSlide extends EventTarget {
         }
         if (o) samples = orientSamples(samples, o)
       } else {
-        const tileBytes = await this._source.fetchTileBytes(
-          level,
-          tile,
-          label,
-          signal,
-        )
-        // A source that cannot stop a read in progress may still resolve after
-        // the abort; the tile is no longer wanted either way.
-        signal.throwIfAborted()
-        const decoded = await decodeTileBitmap(level, tile, tileBytes, signal)
-        if ('samples' in decoded) samples = decoded
-        else bitmap = decoded
+        const fetched =
+          this._source.fetchTileForDisplay && takesTileBitmap(level)
+            ? await this._source.fetchTileForDisplay(level, tile, label, signal)
+            : await this._source.fetchTileBytes(level, tile, label, signal)
+        if ('close' in fetched) bitmap = fetched
+        else {
+          // A source that cannot stop a read in progress may still resolve after
+          // the abort; the tile is no longer wanted either way.
+          signal.throwIfAborted()
+          const decoded = await decodeTileBitmap(level, tile, fetched, signal)
+          if ('samples' in decoded) samples = decoded
+          else bitmap = decoded
+        }
       }
       if (signal.aborted || this._disposed) {
         // Disposed or dropped while decoding: caching now would leave a bitmap

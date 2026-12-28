@@ -224,8 +224,8 @@ const slide = NVSlide.fromSource(new DicomWsiSource(index.slides[0], files, { at
 - Supported transfer syntaxes: native Explicit VR Little Endian (unsigned 8/16-bit monochrome and interleaved 8-bit RGB),
   JPEG baseline/extended (browser), JPEG 2000 and JPEG-LS
   (`registerDcm2niixDecoders`, with `@niivue/dcm2niix` as an optional peer dependency;
-  a decoder the host already registered wins). A dcm2niix pool whose workers die is
-  replaced, and the tile or profile retried once.
+  a decoder the host already registered wins). The dcm2niix pool has half
+  the cores, 2 to 8 workers; one whose workers die is replaced, and the tile or profile retried once.
 - Slides are shown with row 0 of the total pixel matrix at the top (`displayYAxis: 'down'`),
   as OpenSlide shows them.
 - Index speed for the 8 OpenSlide DICOM-WSI test sets (local SSD; Chrome reads through

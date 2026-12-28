@@ -749,14 +749,10 @@ export class ZarrSlideSource implements SlideTileSource, SlidePlaneCapable {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const c = this.channel
-    if (this.rgb)
-      return this.rgbTile(
-        level,
-        tile,
-        label,
-        'rgba',
-        signal,
-      ) as Promise<Uint8Array>
+    if (this.rgb) {
+      const rgba = this.rgbTile(level, tile, label, 'rgba', signal)
+      return rgba as Promise<Uint8Array>
+    }
     await untilAborted(this.ready(c), signal)
     const { data, stride } = await this.read(
       level,

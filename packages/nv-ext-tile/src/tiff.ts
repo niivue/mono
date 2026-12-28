@@ -2195,13 +2195,8 @@ export class TiffSlideSource implements SlideTileSource {
     label: string,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    return this.readTile(
-      level,
-      tile,
-      label,
-      signal,
-      false,
-    ) as Promise<Uint8Array>
+    const bytes = this.readTile(level, tile, label, signal, false)
+    return bytes as Promise<Uint8Array>
   }
 
   /** `fetchTileBytes`, or a whole JPEG tile as a bitmap made in the pool's worker. */

@@ -101,7 +101,10 @@ Layer options mirror volume overlays: `colormap`, `calMin`, `calMax`,
 `outlineWidth`. For signed data set `colormapNegative` along with
 `calMinNeg` and `calMaxNeg`. `colormapType` picks how values below `calMin`
 look: 0 maps the full min-to-max range, 1 (the default) hides values below
-the threshold, and 2 shows them translucent.
+the threshold, and 2 shows them translucent. With type 0,
+`isTransparentBelowCalMin: false` clamps them to the first color instead.
+Values above `calMax` take the last color; `isTransparentAboveCalMax: true`
+hides them. Both are set per layer, and NaN vertices show the mesh color.
 
 For label layers, `hiddenLabels` lists label values to hide; their
 triangles are removed, as hidden voxels vanish. Each triangle takes its

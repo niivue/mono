@@ -7,6 +7,7 @@ import { devImagePath, niftiBytes } from '@/testing/headless'
 import {
   applyLayerColormap,
   compositeLayers,
+  createLayer,
   loadLayerFromUrl,
   loadLayersFromOptions,
 } from './index'
@@ -222,4 +223,35 @@ test('compositeLayersColoursIdsPastTheGeneratedPalette', () => {
   expect([...new Uint8Array(out.buffer, 0, 3)]).toEqual(idColor(id))
   expect([...new Uint8Array(out.buffer, 4, 3)]).toEqual(idColor(4294967040))
   expect(out.slice(2)).toEqual(base.slice(2))
+})
+
+describe('compositeLayers window', () => {
+  // Which values a 2..4 window leaves at the mesh colour
+  const values = [Number.NaN, -9, -3, -1, 0, 1, 2, 3, 4, 9]
+  const hidden = (options: Partial<NVMeshLayer>) => {
+    const l = { ...layer('viridis', values), calMin: 2, calMax: 4, ...options }
+    const out = new Uint32Array(values.length)
+    compositeLayers(null, [1, 1, 1, 1], [l], out)
+    return values.filter((_, i) => out[i] === 0xffffffff)
+  }
+
+  test.each([
+    ['min to max', { colormapType: 0 }, [-9, -3, -1, 0, 1]],
+    ['zero to max', { colormapType: 1 }, [-9, -3, -1, 0, 1]],
+    ['translucent', { colormapType: 2 }, [-9, -3, -1, 0]],
+    ['clamped', { colormapType: 0, isTransparentBelowCalMin: false }, []],
+    ['above', { isTransparentAboveCalMax: true }, [-9, -3, -1, 0, 1, 9]],
+    [
+      'above, two colormaps',
+      { isTransparentAboveCalMax: true, colormapNegative: 'winter' },
+      [-9, -1, 0, 1, 9],
+    ],
+  ])('%s', (_name, options, expected) => {
+    expect(hidden(options)).toEqual([Number.NaN, ...expected])
+  })
+
+  test('aNaNFirstVertexKeepsTheDataRange', () => {
+    const l = createLayer(Float32Array.from([Number.NaN, 3, 1]), 3)
+    expect([l.calMin, l.calMax]).toEqual([1, 3])
+  })
 })

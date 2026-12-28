@@ -109,7 +109,7 @@ Complete mapping from old property names/locations to new API.
 | `colormap` | `colormap` | unchanged |
 | `colormapNegative` | `colormapNegative` | unchanged |
 | `colormapType` | `colormapType` | unchanged |
-| `isTransparentBelowCalMin` | `isTransparentBelowCalMin` | unchanged |
+| `isTransparentBelowCalMin` | `isTransparentBelowCalMin` | ignored: only mesh layers clamp |
 | `opacity` | `opacity` | unchanged |
 | `modulateAlpha` | `modulateAlpha` | unchanged |
 | `frame4D` | `frame4D` | unchanged |

@@ -89,6 +89,7 @@ const LAYER_DEFAULTS: Omit<NVMeshLayer, 'values' | 'globalMin' | 'globalMax'> =
     isColormapInverted: false,
     colormapType: COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN,
     isTransparentBelowCalMin: true,
+    isTransparentAboveCalMax: false,
     isAdditiveBlend: false,
     isColorbarVisible: true,
     colormapLabel: null,
@@ -105,8 +106,8 @@ const LAYER_DEFAULTS: Omit<NVMeshLayer, 'values' | 'globalMin' | 'globalMax'> =
  * carried.
  */
 export function applyLayerColormap(layer: NVMeshLayer): NVMeshLayer {
-  // finiteLabelRange skips NaN vertices; globalMin/globalMax are NaN when the
-  // first vertex is NaN, which would shrink a generated palette to 0..255.
+  // finiteLabelRange skips non-finite vertices, which would shrink a generated
+  // palette to 0..255.
   layer.colormapLabel = NVCmaps.labelLutFor(
     layer.colormap,
     NVCmaps.finiteLabelRange(layer.values, 1, 0) ?? [0, 0],
@@ -123,8 +124,8 @@ export function createLayer(
   options: Partial<NVMeshLayer> = {},
 ): NVMeshLayer {
   // Compute global min/max
-  let mn = values[0]
-  let mx = values[0]
+  let mn = values.find((v) => !Number.isNaN(v)) ?? Number.NaN
+  let mx = mn
   for (let i = 1; i < values.length; i++) {
     if (values[i] < mn) mn = values[i]
     if (values[i] > mx) mx = values[i]
@@ -404,6 +405,14 @@ export function compositeLayers(
     const isDrawnBelowMin =
       ct === COLORMAP_TYPE.ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN ||
       (ct === COLORMAP_TYPE.MIN_TO_MAX && !layer.isTransparentBelowCalMin)
+    // Values drawn with the positive colormap. Without a negative colormap that
+    // includes negative ones, which a translucent layer does not fade in.
+    let drawnMin = calMin
+    if (ct === COLORMAP_TYPE.ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN)
+      drawnMin = Math.min(calMin, 0)
+    else if (isDrawnBelowMin) drawnMin = -Infinity
+    const drawnMax = layer.isTransparentAboveCalMax ? calMax : Infinity
+    const drawnMaxNeg = layer.isTransparentAboveCalMax ? negMaxColor : Infinity
 
     for (let i = 0; i < nVert; i++) {
       const scalar = layer.values[frameOffset + i]
@@ -433,6 +442,7 @@ export function compositeLayers(
         const absScalar = Math.abs(scalar)
         if (negRange <= 0) continue
         if (absScalar < negThresh && !isDrawnBelowMin) continue
+        if (absScalar > drawnMaxNeg) continue
         const k = scalarLutOffset(
           (absScalar - negMn) / negRange,
           layer.isColormapInverted,
@@ -452,7 +462,8 @@ export function compositeLayers(
       } else {
         // Positive colormap
         if (posRange <= 0) continue
-        if (scalar >= 0 && scalar < calMin && !isDrawnBelowMin) continue
+        // Negated so that NaN is skipped too
+        if (!(scalar >= drawnMin && scalar <= drawnMax)) continue
         const k = scalarLutOffset(
           (scalar - posMn) / posRange,
           layer.isColormapInverted,
@@ -534,6 +545,7 @@ export async function loadLayersFromOptions(
       colormapType: opts.colormapType ?? result.colormapType,
       isTransparentBelowCalMin:
         opts.isTransparentBelowCalMin ?? result.isTransparentBelowCalMin,
+      isTransparentAboveCalMax: opts.isTransparentAboveCalMax,
       colormap: opts.colormap,
       colormapNegative: opts.colormapNegative ?? result.colormapNegative,
       calMin: opts.calMin ?? result.calMin,

@@ -196,7 +196,7 @@ export type NVImage = {
   calMinNeg?: number
   calMaxNeg?: number
   colormapType?: number
-  /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
+  /** Stored but not drawn: only mesh layers can clamp values below calMin. Default: true. */
   isTransparentBelowCalMin?: boolean
   opacity?: number
   /** Whether the volume is drawn (default: true). Hidden volumes are neither
@@ -545,6 +545,8 @@ export type NVMeshLayer = {
    * Default: true.
    */
   isTransparentBelowCalMin: boolean
+  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Default: false. */
+  isTransparentAboveCalMax: boolean
   /** Whether to use additive blending instead of alpha blending */
   isAdditiveBlend: boolean
   /** Whether to show colorbar for this layer */
@@ -1897,7 +1899,7 @@ export type ImageFromUrlOptions = {
   calMaxNeg?: number
   /** Colormap type (`COLORMAP_TYPE`): 0=min-to-max, 1=zero-to-max (transparent below), 2=zero-to-max (translucent below). Default: 0. */
   colormapType?: number
-  /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
+  /** Stored but not drawn: only mesh layers can clamp values below calMin. Default: true. */
   isTransparentBelowCalMin?: boolean
   /**
    * Maximum number of 4D frames to load (default: Infinity = load all). NIfTI,
@@ -1992,6 +1994,8 @@ export type MeshLayerFromUrlOptions = {
   colormapType?: number
   /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
   isTransparentBelowCalMin?: boolean
+  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Default: false. */
+  isTransparentAboveCalMax?: boolean
   /** Whether to use additive blending */
   isAdditiveBlend?: boolean
   /** Outline width */

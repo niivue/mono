@@ -123,13 +123,10 @@ export function createLayer(
   nVert: number,
   options: Partial<NVMeshLayer> = {},
 ): NVMeshLayer {
-  // Compute global min/max
-  let mn = values.find((v) => !Number.isNaN(v)) ?? Number.NaN
-  let mx = mn
-  for (let i = 1; i < values.length; i++) {
-    if (values[i] < mn) mn = values[i]
-    if (values[i] > mx) mx = values[i]
-  }
+  const [mn, mx] = NVCmaps.finiteLabelRange(values, 1, 0) ?? [
+    Number.NaN,
+    Number.NaN,
+  ]
   const nFrame4D =
     options.nFrame4D ?? Math.max(1, Math.floor(values.length / nVert))
   // NaN is what older documents saved for a layer that starts with NaN

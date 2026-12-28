@@ -104,7 +104,7 @@ look: 0 maps the full min-to-max range, 1 (the default) hides values below
 the threshold, and 2 shows them translucent. With type 0,
 `isTransparentBelowCalMin: false` clamps them to the first color instead.
 Values above `calMax` take the last color; `isTransparentAboveCalMax: true`
-hides them. Both are set per layer. NaN vertices show what is beneath the
+hides them. Label layers ignore both. NaN vertices show what is beneath the
 layer.
 
 For label layers, `hiddenLabels` lists label values to hide; their

@@ -34,16 +34,12 @@ const LAYER_FIELDS = {
     .number()
     .nullable()
     .optional()
-    .describe(
-      'The low end of the negative window; null on either bound mirrors the positive window.',
-    ),
+    .describe('The low end of the negative window; null mirrors cal_min.'),
   cal_max_neg: z
     .number()
     .nullable()
     .optional()
-    .describe(
-      'The high end of the negative window; null on either bound mirrors the positive window.',
-    ),
+    .describe('The high end of the negative window; null mirrors cal_max.'),
   opacity: z
     .number()
     .min(0)
@@ -61,7 +57,9 @@ const LAYER_FIELDS = {
   transparent_below_cal_min: z
     .boolean()
     .optional()
-    .describe('Whether values under cal_min are left unpainted.'),
+    .describe(
+      'Whether values under cal_min are left unpainted. Only affects min-to-max layers, such as FreeSurfer curvature.',
+    ),
   additive: z
     .boolean()
     .optional()

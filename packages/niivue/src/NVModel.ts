@@ -550,11 +550,11 @@ export default class NVModel {
       },
       defaultColormap: string,
       defaultType: number,
-      includeInverted: boolean,
+      isVolume: boolean,
     ) => {
       const isZeroBased =
         (src.colormapType ?? defaultType) !== COLORMAP_TYPE.MIN_TO_MAX
-      const inv = includeInverted ? { isInverted: src.isColormapInverted } : {}
+      const inv = isVolume ? { isInverted: src.isColormapInverted } : {}
       bars.push({
         colormapName: src.colormap ?? defaultColormap,
         min: isZeroBased ? 0 : src.calMin,
@@ -568,6 +568,7 @@ export default class NVModel {
           src.calMax,
           src.calMinNeg as number,
           src.calMaxNeg as number,
+          isVolume,
         )
         bars.push({
           colormapName: src.colormapNegative,

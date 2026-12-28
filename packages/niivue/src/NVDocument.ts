@@ -1188,6 +1188,21 @@ export async function prepareMesh(
         perVertexColors = new Uint32Array(pvcBuffer)
       }
       const layers = embeddedMeshLayers(m.layers, positions.length / 3)
+      // For a layer that starts with NaN, older documents saved NaN limits (null
+      // in JSON) and the black vertices they drew. createLayer repairs only the
+      // limits.
+      if (
+        m.layers?.some((l) =>
+          Number.isNaN((l.calMin ?? Number.NaN) + (l.calMax ?? Number.NaN)),
+        )
+      ) {
+        NVMeshLayers.compositeLayers(
+          perVertexColors,
+          m.color ?? [1, 1, 1, 1],
+          layers,
+          colors,
+        )
+      }
 
       // Build species-specific source data
       const kind = m.kind ?? 'mesh'

@@ -546,7 +546,7 @@ export type NVMeshLayer = {
    * Default: true.
    */
   isTransparentBelowCalMin: boolean
-  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Default: false. */
+  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Ignored by label layers. Default: false. */
   isTransparentAboveCalMax: boolean
   /** Whether to use additive blending instead of alpha blending */
   isAdditiveBlend: boolean
@@ -1995,7 +1995,7 @@ export type MeshLayerFromUrlOptions = {
   colormapType?: number
   /** Whether values below calMin are transparent (true) or clamped to min color (false). Only affects MIN_TO_MAX. Default: true. */
   isTransparentBelowCalMin?: boolean
-  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Default: false. */
+  /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Ignored by label layers. Default: false. */
   isTransparentAboveCalMax?: boolean
   /** Whether to use additive blending */
   isAdditiveBlend?: boolean

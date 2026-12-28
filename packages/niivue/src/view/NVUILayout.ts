@@ -13,21 +13,23 @@ export function estimateFontSize(
  * Resolve negative colormap calibration range from cal_minNeg/cal_maxNeg.
  * Returns [threshold, maxColor] where threshold is the smaller absolute magnitude
  * (closer to zero) and maxColor is the larger (further from zero).
- * Falls back to [cal_min, cal_max] when negative range is not finite.
+ * An unset limit mirrors its positive one; volumes (`isPaired`) ignore a lone
+ * limit, as their shaders do.
  */
 export function resolveNegativeRange(
   calMin: number,
   calMax: number,
   calMinNeg: number,
   calMaxNeg: number,
+  isPaired = false,
 ): [number, number] {
-  if (Number.isFinite(calMinNeg) && Number.isFinite(calMaxNeg)) {
-    return [
-      Math.min(Math.abs(calMinNeg), Math.abs(calMaxNeg)),
-      Math.max(Math.abs(calMinNeg), Math.abs(calMaxNeg)),
-    ]
-  }
-  return [calMin, calMax]
+  const hasMin = Number.isFinite(calMinNeg)
+  const hasMax = Number.isFinite(calMaxNeg)
+  if (isPaired ? !(hasMin && hasMax) : !(hasMin || hasMax))
+    return [calMin, calMax]
+  const mn = hasMin ? Math.abs(calMinNeg) : calMin
+  const mx = hasMax ? Math.abs(calMaxNeg) : calMax
+  return [Math.min(mn, mx), Math.max(mn, mx)]
 }
 
 export function orientCubePosition(

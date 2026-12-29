@@ -101,7 +101,8 @@ nv.volumeCheckerboardSize = 25 // mm; 0 returns to the blend
 
 The squares alternate on 2D slices only, each at full strength whatever its
 opacity (0 still hides a volume). An overlay's squares hide the base even below
-its threshold, so this suits two scans better than a statistical map. Give each
+its threshold, so this suits two scans better than a statistical map. Several
+overlays share the overlay squares, blended by their opacities. Give each
 volume its own colormap to tell the squares apart.
 `nv.volumeIsCheckerboardSwapped = true` trades the squares, so toggling it on a
 timer flickers between the two scans. The

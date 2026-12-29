@@ -48,7 +48,9 @@ for (const nv of viewers) {
     I: [0, 160, 255],
   })
   nv.addEventListener('locationChange', (e) => {
-    el('location').textContent = e.detail.string
+    const isBefore = nv === before
+    el(isBefore ? 'beforeLocation' : 'afterLocation').textContent =
+      `${isBefore ? 'Before' : 'After'}: ${e.detail.string}`
   })
 }
 // Both panels are in template space, so one crosshair serves both.

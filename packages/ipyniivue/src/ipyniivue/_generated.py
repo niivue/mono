@@ -380,8 +380,8 @@ the compass as it does the slice."""
     """Compare two volumes on 2D slices as a checkerboard: squares this many mm
 wide alternate between the base and the overlay, each at full strength
 (opacity only hides, at 0). 0, the default, blends them as usual. For a
-tint per volume, give each its own colormap. The 3D render and a channel
-stack are unaffected."""
+tint per volume, give each its own colormap. The 3D render, a channel stack
+and `volumeIsV1SliceShader` lines are unaffected."""
     volume_gradient_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
 ray-march, [0, 1]; 0 (the default) is a no-op. Raising it suppresses

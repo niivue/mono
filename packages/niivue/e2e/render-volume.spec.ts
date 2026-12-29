@@ -713,12 +713,6 @@ const SCENES: Scene[] = [
     setup: checkerboardSetup,
     steps: [
       {
-        name: 'swapped',
-        run: async ({ nv }) => {
-          nv.volumeIsCheckerboardSwapped = true
-        },
-      },
-      {
         name: 'masked',
         run: runMaskedCheckerboard,
       },

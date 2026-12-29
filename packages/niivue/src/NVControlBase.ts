@@ -2596,8 +2596,8 @@ export default class NiiVue extends EventTarget {
    * Compare two volumes on 2D slices as a checkerboard: squares this many mm
    * wide alternate between the base and the overlay, each at full strength
    * (opacity only hides, at 0). 0, the default, blends them as usual. For a
-   * tint per volume, give each its own colormap. The 3D render and a channel
-   * stack are unaffected.
+   * tint per volume, give each its own colormap. The 3D render, a channel stack
+   * and `volumeIsV1SliceShader` lines are unaffected.
    */
   get volumeCheckerboardSize(): number {
     return this.model.volume.checkerboardSize

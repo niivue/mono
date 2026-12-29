@@ -94,6 +94,7 @@ import {
   sliceInterpolation,
 } from '@/volume/interpolation'
 import { volumeCacheKey } from '@/volume/orientChunked'
+import { sceneUnit } from '@/volume/utils'
 
 export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkFadeMs: number
@@ -108,6 +109,7 @@ export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   freeStackBlends(dev: TDev, want: StackBlends): boolean
   clipPlaneOverlay: boolean
   readonly overlayTexture: TTex | null
+  readonly placeholderOverlay: TTex | null
   readonly paqdTexture: TTex | null
   readonly paqdLutTexture: TTex | null
   readonly paqdChunks: TTex[] | null
@@ -197,7 +199,7 @@ export type MeshGpuBase = {
 export type SliceRenderModel = {
   overlayAlphaShader: number
   overlayOutlineWidth: number
-  /** Checkerboard square in mm: 0 = off, negative = squares swapped. */
+  /** Checkerboard square in scene units: 0 = off, negative = squares swapped. */
   checkerSize: number
   isBackgroundMasking: boolean
   /** volumes[0]'s; 0 for a channel stack, which blends it into the overlay. */
@@ -1164,11 +1166,11 @@ export abstract class NVViewBase<
           if (
             hasSliceOverlay &&
             !channelStack &&
+            !md.volume.isV1SliceShader && // its lines exist only in the blend
             md.volume.checkerboardSize > 0
           ) {
-            sliceMd.checkerSize = md.volume.isCheckerboardSwapped
-              ? -md.volume.checkerboardSize
-              : md.volume.checkerboardSize
+            const size = md.volume.checkerboardSize / sceneUnit(md).mm
+            sliceMd.checkerSize = md.volume.isCheckerboardSwapped ? -size : size
             sliceMd.opacity = Math.ceil(sliceMd.opacity) // full, unless hidden
           }
           if (chunked) {
@@ -1208,9 +1210,15 @@ export abstract class NVViewBase<
               mvpMatrix as Float32Array,
               matRAS as Float32Array,
             )
+            const checkerSize = sliceMd.checkerSize
             for (const ci of crossing) {
               const chunkTex = chunked.chunkTextures[ci]
               if (!chunkTex) continue
+              // Keep the base where the overlay brick has not streamed in.
+              const isOverlayPending =
+                chunked.overlayChunks?.[ci] ===
+                this.volumeRenderer.placeholderOverlay
+              sliceMd.checkerSize = isOverlayPending ? 0 : checkerSize
               // Per texture: while a blend change re-fuses, old and new coexist.
               if (chunked.stackFuse)
                 sliceMd.isOverlayLinear = chunked.stackFuse.isLinear(ci)

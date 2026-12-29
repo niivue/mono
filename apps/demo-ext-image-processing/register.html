@@ -10,6 +10,8 @@
       @import '@niivue/demo-kit/styles/niivue.css';
       footer {
         display: flex;
+        flex-wrap: wrap;
+        gap: 0 24px;
         justify-content: space-between;
       }
       main {
@@ -74,7 +76,8 @@
       </section>
     </main>
     <footer>
-      <span id="location"></span>
+      <span id="beforeLocation"></span>
+      <span id="afterLocation"></span>
       <span id="status" role="status"></span>
     </footer>
     <script type="module" src="src/register.ts"></script>

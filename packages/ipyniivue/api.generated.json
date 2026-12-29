@@ -1427,7 +1427,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": "Compare two volumes on 2D slices as a checkerboard: squares this many mm\nwide alternate between the base and the overlay, each at full strength\n(opacity only hides, at 0). 0, the default, blends them as usual. For a\ntint per volume, give each its own colormap. The 3D render and a channel\nstack are unaffected."
+      "doc": "Compare two volumes on 2D slices as a checkerboard: squares this many mm\nwide alternate between the base and the overlay, each at full strength\n(opacity only hides, at 0). 0, the default, blends them as usual. For a\ntint per volume, give each its own colormap. The 3D render, a channel stack\nand `volumeIsV1SliceShader` lines are unaffected."
     },
     {
       "jsName": "volumeGradientOpacity",

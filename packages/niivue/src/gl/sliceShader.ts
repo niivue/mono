@@ -9,6 +9,7 @@ uniform float slice;
 uniform vec3 chunkSubOrigin;
 uniform vec3 chunkSubSize;
 out vec3 texPos;
+out vec2 checkerMM;
 
 void main(void) {
   // pos.xy are in 0-1 range; map them into this chunk's in-plane data
@@ -38,6 +39,10 @@ void main(void) {
   // Transform from fractional to mm space, then apply MVP
   vec4 mm = frac2mm * vec4(texPos, 1.0);
   gl_Position = mvpMtx * mm;
+  // In-plane mm from the volume corner, along the voxel axes: squares stay
+  // square and fixed to the anatomy whatever the voxel shape, zoom or tilt.
+  vec3 mmPos = texPos * vec3(length(frac2mm[0].xyz), length(frac2mm[1].xyz), length(frac2mm[2].xyz));
+  checkerMM = axCorSag > 1 ? mmPos.yz : axCorSag > 0 ? mmPos.xz : mmPos.xy;
 }
 `
 
@@ -64,6 +69,8 @@ uniform highp sampler2D paqdLut;
 uniform int axCorSag;
 uniform int isV1SliceShader;
 uniform float overlayOutlineWidth;
+uniform float checkerSize;  // checkerboard square in mm, 0 = off, negative = squares swapped
+uniform int isBackgroundMasking;
 // Chunked-volume sampling transform. Identity for non-chunked volumes
 // (chunkSubOrigin 0, chunkSubSize 1, chunkDataOrigin 0, chunkDataSize 1).
 uniform vec3 chunkSubOrigin;
@@ -81,6 +88,7 @@ uniform float fadeAlpha;
 uniform float invGamma;
 
 in vec3 texPos;
+in vec2 checkerMM;
 out vec4 color;
 ${applyGammaGlsl}
 // Overlay alpha of the voxel holding pos. The outline classifies whole voxels:
@@ -185,10 +193,22 @@ void main() {
         }
       }
       if (isChannelStack == 2) ocolor.a = overlayOpacity;
-      float a = color.a + ocolor.a * (1.0 - color.a);
-      if (a > 0.0) {
-        color.rgb = mix(color.rgb, ocolor.rgb, ocolor.a / a);
-        color.a = a;
+      if (checkerSize != 0.0) {
+        // Squares alternate base and overlay, unblended. Background masking
+        // clears only the overlay's alpha, and skips bricks: keep the base there.
+        vec2 square = floor(checkerMM / abs(checkerSize));
+        bool isOdd = fract((square.x + square.y) * 0.5) > 0.25;
+        bool isMasked = (isBackgroundMasking != 0) && background.a == 0.0;
+        if (isOdd == (checkerSize > 0.0) && !isMasked) {
+          bool isClipped = (isAlphaClipDark != 0) && (ocolor.a == 0.0);
+          color = vec4(ocolor.rgb, isClipped ? 0.0 : 1.0);
+        }
+      } else {
+        float a = color.a + ocolor.a * (1.0 - color.a);
+        if (a > 0.0) {
+          color.rgb = mix(color.rgb, ocolor.rgb, ocolor.a / a);
+          color.a = a;
+        }
       }
     }
   }

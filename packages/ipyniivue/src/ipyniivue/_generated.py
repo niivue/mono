@@ -376,6 +376,12 @@ the compass as it does the slice."""
     thumbnail_url = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     tile_margin = traitlets.Float(None, allow_none=True).tag(sync=True)
     volume_alpha_shader = traitlets.Float(None, allow_none=True).tag(sync=True)
+    volume_checkerboard_size = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """Compare two volumes on 2D slices as a checkerboard: squares this many mm
+wide alternate between the base and the overlay, each at full strength
+(opacity only hides, at 0). 0, the default, blends them as usual. For a
+tint per volume, give each its own colormap. The 3D render and a channel
+stack are unaffected."""
     volume_gradient_opacity = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Gradient-magnitude opacity modulation for the BACKGROUND volume's 3D
 ray-march, [0, 1]; 0 (the default) is a no-op. Raising it suppresses
@@ -402,6 +408,9 @@ volumes[0] is chunked unless every volume is streamed, and in
 multi-instance mode. A hidden or
 opacity-0 volume drops out of the blend, and a PAQD volume keeps its own
 atlas path rather than joining as a channel."""
+    volume_is_checkerboard_swapped = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Trade the squares of `volumeCheckerboardSize`: the overlay is drawn where
+the base was. Toggle it on a timer to flicker between the two."""
     volume_is_colormap_alpha_on_2d = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """Honour the background volume's per-voxel colormap alpha on 2D slices,
 the way the 3D ray-march always has. Default false, because most neuro

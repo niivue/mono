@@ -86,6 +86,28 @@ await nv.setVolume(1, { opacity: 0.6 })
 slices. The value is the outline width in overlay voxels; it applies to the
 whole viewer, and 0 (the default) turns it off.
 
+## Checkerboard
+
+To judge an alignment, show the two scans in alternating squares and follow an
+edge from one square to the next:
+
+```js
+await nv.loadVolumes([
+  { url: 'fixed.nii.gz' },
+  { url: 'moving.nii.gz', opacity: 0.5 },
+])
+nv.volumeCheckerboardSize = 25 // mm; 0 returns to the blend
+```
+
+The squares alternate on 2D slices only, each at full strength whatever its
+opacity (0 still hides a volume). An overlay's squares hide the base even below
+its threshold, so this suits two scans better than a statistical map. Give each
+volume its own colormap to tell the squares apart.
+`nv.volumeIsCheckerboardSwapped = true` trades the squares, so toggling it on a
+timer flickers between the two scans. The
+[registration demo](https://niivue.com/demo-ext-image-processing/register.html)
+compares two scans before and after alignment.
+
 ## Several overlays
 
 With two or more overlays, two viewer settings decide how overlapping voxels

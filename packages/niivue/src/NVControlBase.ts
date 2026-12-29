@@ -2592,6 +2592,29 @@ export default class NiiVue extends EventTarget {
     this._set('volume', 'outlineWidth', v)
   }
 
+  /**
+   * Compare two volumes on 2D slices as a checkerboard: squares this many mm
+   * wide alternate between the base and the overlay, each at full strength
+   * (opacity only hides, at 0). 0, the default, blends them as usual. For a
+   * tint per volume, give each its own colormap. The 3D render and a channel
+   * stack are unaffected.
+   */
+  get volumeCheckerboardSize(): number {
+    return this.model.volume.checkerboardSize
+  }
+  set volumeCheckerboardSize(v: number) {
+    this._set('volume', 'checkerboardSize', v)
+  }
+
+  /** Trade the squares of `volumeCheckerboardSize`: the overlay is drawn where
+   * the base was. Toggle it on a timer to flicker between the two. */
+  get volumeIsCheckerboardSwapped(): boolean {
+    return this.model.volume.isCheckerboardSwapped
+  }
+  set volumeIsCheckerboardSwapped(v: boolean) {
+    this._set('volume', 'isCheckerboardSwapped', v)
+  }
+
   get volumeAlphaShader(): number {
     return this.model.volume.alphaShader
   }

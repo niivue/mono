@@ -611,10 +611,15 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'volumeOutlineWidth',
-    'The width of the outline drawn around the volume in the render.',
+    'The width, in overlay voxels, of the outline around overlay clusters on 2D slices; 0 is off.',
     {
       min: 0,
     },
+  ),
+  num(
+    'volumeCheckerboardSize',
+    'Compare the first volume with its overlay on 2D slices as a checkerboard of squares this many mm wide; 0 blends them as usual.',
+    { min: 0 },
   ),
   num(
     'volumeTransmittanceCutoff',
@@ -683,6 +688,10 @@ export const SETTINGS: readonly Setting[] = [
   bool(
     'volumeIsBackgroundMasking',
     'Whether overlays are hidden where the base is zero.',
+  ),
+  bool(
+    'volumeIsCheckerboardSwapped',
+    'Whether the volumeCheckerboardSize squares of the first volume and its overlay trade places.',
   ),
   bool(
     'volumeIsChannelStack',

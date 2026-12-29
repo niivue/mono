@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@niivue/demo-kit": "workspace:*",
+    "@niivue/niimath": "^1.4.20261114",
     "@niivue/niivue": "workspace:*",
     "@niivue/nv-ext-image-processing": "workspace:*",
     "@niivue/dev-images": "workspace:*"

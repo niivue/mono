@@ -197,6 +197,11 @@ export type MeshGpuBase = {
 export type SliceRenderModel = {
   overlayAlphaShader: number
   overlayOutlineWidth: number
+  /** Checkerboard square in mm: 0 = off, negative = squares swapped. */
+  checkerSize: number
+  isBackgroundMasking: boolean
+  /** volumes[0]'s; 0 for a channel stack, which blends it into the overlay. */
+  opacity: number
   isAlphaClipDark: boolean
   isColormapAlphaOn2D: boolean
   drawRimOpacity: number
@@ -1135,6 +1140,9 @@ export abstract class NVViewBase<
           const sliceMd: SliceRenderModel = {
             overlayAlphaShader: md.volume.alphaShader,
             overlayOutlineWidth: md.overlayOutlineWidth(),
+            checkerSize: 0,
+            isBackgroundMasking: md.volume.isBackgroundMasking,
+            opacity: channelStack ? 0 : drawnOpacity(vol),
             isAlphaClipDark: md.volume.isAlphaClipDark,
             isColormapAlphaOn2D: md.volume.isColormapAlphaOn2D,
             drawRimOpacity: md.draw.rimOpacity,
@@ -1149,6 +1157,20 @@ export abstract class NVViewBase<
               ? 1
               : 0
           const chunked = this.volumeRenderer.getActiveChunkedSlice()
+          // Without a drawn overlay the overlay squares would be black holes.
+          const hasSliceOverlay = chunked
+            ? chunked.overlayChunks
+            : this.volumeRenderer.overlayTexture
+          if (
+            hasSliceOverlay &&
+            !channelStack &&
+            md.volume.checkerboardSize > 0
+          ) {
+            sliceMd.checkerSize = md.volume.isCheckerboardSwapped
+              ? -md.volume.checkerboardSize
+              : md.volume.checkerboardSize
+            sliceMd.opacity = Math.ceil(sliceMd.opacity) // full, unless hidden
+          }
           if (chunked) {
             const chunkedNumVolumes = this._isWebGPU
               ? numSliceVolumes
@@ -1166,7 +1188,8 @@ export abstract class NVViewBase<
                 i,
                 vol,
                 floorTex,
-                sliceMd,
+                // The floor has no overlay to put in the squares.
+                { ...sliceMd, checkerSize: 0 },
                 mvpMatrix as Float32Array,
                 tile.axCorSag,
                 sliceFrac,

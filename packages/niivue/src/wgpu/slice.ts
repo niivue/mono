@@ -7,7 +7,6 @@ import {
 import type { NVImage } from '@/NVTypes'
 import type { DrawingTextureStore } from '@/view/NVDrawingStore'
 import { NVRenderer } from '@/view/NVRenderer'
-import { drawnOpacity } from '@/view/NVVolumeVisibility'
 import { MAX_CHUNKS_PER_TILE } from '@/volume/ChunkStreamRenderer'
 import {
   type ChunkSampleTransform,
@@ -20,8 +19,8 @@ import { applyGammaWgsl, paqdEaseAlphaWgsl } from './volumeShaderLib'
 
 const UNIFORM_ALIGNMENT = 256 // WebGPU minimum uniform buffer offset alignment
 // 2x mat4x4f (128) + scalars (44) + paqdUniforms vec4f (16, 16-aligned at 176)
-// + 5x vec3f chunk transform (80, 16-aligned each) = 272 bytes.
-const SLICE_UNIFORM_SIZE = 272
+// + 5x vec3f chunk transform (80, 16-aligned each) + isBackgroundMasking i32, padded to 16 = 288 bytes.
+const SLICE_UNIFORM_SIZE = 288
 const alignedSliceSize =
   Math.ceil(SLICE_UNIFORM_SIZE / UNIFORM_ALIGNMENT) * UNIFORM_ALIGNMENT
 const MAX_TILES = 128
@@ -425,6 +424,9 @@ export class SliceRenderer extends NVRenderer {
     md: {
       overlayAlphaShader?: number
       overlayOutlineWidth?: number
+      checkerSize: number
+      isBackgroundMasking: boolean
+      opacity: number
       isAlphaClipDark?: boolean
       isColormapAlphaOn2D?: boolean
       drawRimOpacity?: number
@@ -507,9 +509,7 @@ export class SliceRenderer extends NVRenderer {
     const uniformData = new Float32Array(SLICE_UNIFORM_SIZE / 4)
     uniformData.set(mvpMatrix, 0) // mat4x4f mvpMtx (16 floats)
     uniformData.set(vol.frac2mm as Float32Array, 16) // mat4x4f frac2mm (16 floats)
-    // f32 opacity: 0 when hidden, and 0 for a channel stack, whose volumes[0]
-    // is blended into the overlay texture instead.
-    uniformData[32] = md.isChannelStack ? 0 : drawnOpacity(vol)
+    uniformData[32] = md.opacity // f32 opacity
     uniformData[33] = md.overlayAlphaShader ?? 1.0 // f32 overlayAlphaShader
     uniformData[34] = sliceFrac // f32 slice
     uniformData[35] = overlayOpacity // f32 overlayOpacity
@@ -554,11 +554,13 @@ export class SliceRenderer extends NVRenderer {
     uniformData[60] = ct.dataSize[0]
     uniformData[61] = ct.dataSize[1]
     uniformData[62] = ct.dataSize[2]
+    uniformData[63] = md.checkerSize // f32 checkerSize (pad lane)
     uniformData[64] = ct.volumeDims[0]
     uniformData[65] = ct.volumeDims[1]
     uniformData[66] = ct.volumeDims[2]
     // fadeAlpha lives in volumeTexDimsFull's trailing pad lane (float 67).
     uniformData[67] = chunk?.fadeAlpha ?? 1
+    intView[68] = md.isBackgroundMasking ? 1 : 0 // i32 isBackgroundMasking
 
     device.queue.writeBuffer(this.paramsBuffer, dynamicOffset, uniformData)
 

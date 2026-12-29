@@ -118,7 +118,7 @@ nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 `isColorbarVisible`, `isOrientCubeVisible`, `sliceCompassSize`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible`, `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`
 
 **Volume** (prefix `volume` -- delegate to `model.volume`):
-`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumeOpacityCorrection`, `volumePaqdUniforms`
+`volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeCheckerboardSize`, `volumeIsCheckerboardSwapped`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumeOpacityCorrection`, `volumePaqdUniforms`
 
 `volumeOpacityCorrection` (0 to 1, default 1) scales the step-size opacity
 correction of the background in the `COMPOSITE` and `CINEMATIC` modes. Lower it

@@ -981,6 +981,10 @@ export type UIConfig = {
 export type VolumeRenderConfig = {
   illumination: number
   outlineWidth: number
+  /** Square size in mm of the 2D checkerboard of base and overlay; 0 = off. */
+  checkerboardSize: number
+  /** Trade the checkerboard squares of base and overlay. */
+  isCheckerboardSwapped: boolean
   alphaShader: number
   isBackgroundMasking: boolean
   isAlphaClipDark: boolean
@@ -1638,6 +1642,10 @@ export type NiiVueOptions = {
   // Volume (prefixed)
   volumeIllumination?: number
   volumeOutlineWidth?: number
+  /** 2D checkerboard of base and overlay, square size in mm (default 0, off) */
+  volumeCheckerboardSize?: number
+  /** Trade the checkerboard squares of base and overlay (default false) */
+  volumeIsCheckerboardSwapped?: boolean
   volumeAlphaShader?: number
   volumeIsBackgroundMasking?: boolean
   volumeIsAlphaClipDark?: boolean

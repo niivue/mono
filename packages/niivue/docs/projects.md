@@ -7,6 +7,7 @@ These teams build on NiiVue, from browser tools and desktop apps to the
 viewers inside large analysis suites and data platforms.
 
 - [AFIDs Validator](https://validator.afids.io/) checks anatomical fiducial placements against the AFIDs protocol ([source](https://github.com/afids/afids-validator))
+- [agate](https://aydenbronsdon.com/agate.html) runs MONAI segmentation models in the browser with WebGPU, checked voxel by voxel against MONAI ([source](https://github.com/bronsdonayden/agate))
 - [Analysis of Functional NeuroImages (AFNI)](https://afni.nimh.nih.gov/) neuroimaging analysis suite that uses NiiVue for [afni_proc.py](https://pubmed.ncbi.nlm.nih.gov/39257641/)
 - [Anatwin](https://github.com/trongtuyen99/Anatwin) 3D surgical planning demo for the liver and jaw, with linked CT slices in NiiVue
 - [aoa-neuro-demos](https://nickriccardi.github.io/aoa-neuro-demos/) in-browser brain demos for an Academy of Aphasia workshop ([source](https://github.com/NickRiccardi/aoa-neuro-demos))
@@ -19,11 +20,11 @@ viewers inside large analysis suites and data platforms.
 - [Brain Atlas](https://github.com/dibyamgr/brain-atlas-3d-tumour-mapping) educational brain tumour explorer that compares expert labels with a MONAI model
 - [Brain Viewer](https://github.com/carloalbertobarbano/brainviewer) simple desktop viewer for MRI, fMRI and cortical surfaces, made for non-experts
 - [brain-tumor-segmentation](https://github.com/Kushall-07/brain-tumor-segmentation) SwinUNETR brain tumor segmentation with 2D/3D visualization
-- [brain-tumour-neuropsychology-atlas](https://atlas-of-neuropsychology-on-brain-t.vercel.app/) maps postoperative outcomes of brain tumour surgery to MNI152 regions ([source](https://github.com/muhanailyas/brain-tumour-neuropsychology-atlas))
 - [brain2print](https://brain2print.org/) browser-based conversion of voxels to printable meshes
 - [Brainana Viewer](https://github.com/brainana/brainana-viewer) cross-platform desktop viewer for macaque brain MRI: surfaces, atlases and functional maps from the [Brainana](https://brainana.readthedocs.io/) pipeline
 - [brainchop](https://github.com/neuroneural/brainchop) [drag-and-drop segmentation, brain extraction and parcellation](https://neuroneural.github.io/brainchop/)
 - [BrainLife.io](https://brainlife.io/about/) cloud platform that embeds NiiVue in [ezbids](https://brainlife.io/ezbids/), a [volume and tractography viewer](https://github.com/brainlife/ui-wmc-niivue-visualizer) and a [tract-profile viewer](https://github.com/brainlife/ui-tractprofile-viewer)
+- [brainshow](https://github.com/sapienza-brain-imaging-lab/brainshow) React libraries and web apps from the Sapienza Brain Imaging Lab to view volumes, surfaces and SPM maps, and to share BIDS datasets
 - [BrowserQC](https://browserqc.org/) quality metrics for NIfTI and DICOM images
 - [CACTAS](https://github.com/mpsych/CACTAS) extends NiiVue drawing and segmentation
 - [CALMaR](https://calmar.neurodesk.org/) co-designed automated lesion mapping and reporting

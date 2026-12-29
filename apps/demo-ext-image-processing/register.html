@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>NiiVue - Checkerboard Registration</title>
+    <link rel="icon" href="data:,">
+    <style>
+      @import '@niivue/demo-kit/styles/niivue.css';
+      footer {
+        display: flex;
+        justify-content: space-between;
+      }
+      main {
+        gap: 2px;
+      }
+      section {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+      }
+      section h2 {
+        position: absolute;
+        z-index: 1;
+        margin: 8px 12px;
+        font-size: 14px;
+        pointer-events: none;
+      }
+      #animate[aria-pressed='true'] {
+        background: var(--nv-accent);
+        color: var(--nv-surface);
+      }
+      @media (max-width: 700px) {
+        main {
+          flex-direction: column;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="nv-bar">
+      <select id="sliceType" aria-label="View">
+        <option value="0">Axial</option>
+        <option value="1">Coronal</option>
+        <option value="2">Sagittal</option>
+        <option value="4">Render</option>
+        <option value="3" selected>A+C+S+R</option>
+      </select>
+      <label for="moving">Scan</label>
+      <select id="moving"></select>
+      <label for="compare">Compare</label>
+      <select id="compare">
+        <option value="checkerboard" selected>Checkerboard</option>
+        <option value="blend">Blend</option>
+      </select>
+      <label for="size">Squares</label>
+      <input type="range" id="size" min="5" max="60" step="1" value="25" />
+      <output id="sizeText" for="size"></output>
+      <button type="button" id="animate" aria-pressed="false">Animate</button>
+      <label for="tint">Tint</label>
+      <input type="checkbox" id="tint" checked />
+      <label for="webgpuCheck">WebGPU</label>
+      <input type="checkbox" id="webgpuCheck" />
+    </header>
+    <main>
+      <section>
+        <h2>Before</h2>
+        <canvas id="before"></canvas>
+      </section>
+      <section>
+        <h2>After</h2>
+        <canvas id="after"></canvas>
+      </section>
+    </main>
+    <footer>
+      <span id="location"></span>
+      <span id="status" role="status"></span>
+    </footer>
+    <script type="module" src="src/register.ts"></script>
+  </body>
+</html>

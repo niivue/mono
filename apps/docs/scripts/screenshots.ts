@@ -47,6 +47,19 @@ const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
     await page.click('#applyBtn') // the options dialog, left at its defaults
     return undefined
   },
+  // Both panels: the scan before and after registration.
+  'demo-ext-image-processing-register': async (page) => {
+    await page.selectOption('#sliceType', '0')
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById('status')
+          ?.textContent?.startsWith('Registered in'),
+      null,
+      { timeout: 120000 },
+    )
+    return (await page.locator('main').boundingBox()) ?? undefined
+  },
   // The finer of the protein surfaces, which fills the middle of the 3D view.
   'demo-ext-em': async (page) => {
     await page.selectOption('#data', 'emd-3061')

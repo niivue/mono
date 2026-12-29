@@ -2,6 +2,8 @@
 
 Demo app for the [`@niivue/nv-ext-image-processing`](../../packages/nv-ext-image-processing) extension — Otsu thresholding, haze removal, and more.
 
+`register.html` aligns a scan to the MNI152 template with [niimath](https://github.com/rordenlab/niimath) and compares the two as a checkerboard (`volumeCheckerboardSize`), before and after.
+
 ## Getting Started
 
 ```bash

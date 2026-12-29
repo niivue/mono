@@ -167,6 +167,8 @@ map.
 | `cinematicFrameMs` | Prop (read-only) | Mean GPU ms of the cinematic ray march (not the whole frame) over the first 10 frames after a restart, fewer if refinement ends first; null until measured, outside `CINEMATIC`, or without a GPU timer |
 | `volumeOpacityCorrection` | Prop | 0–1 (default 1); scales the background's step-size opacity correction in `COMPOSITE` and `CINEMATIC`. Lower it when a high-resolution volume renders dark |
 | `volumeOutlineWidth` | Prop | Overlay outline thickness |
+| `volumeCheckerboardSize` | Prop | 2D checkerboard of volumes[0] and the overlay, square size in mm (0 = off, blend); full strength whatever their opacities (0 still hides). Tint with colormaps |
+| `volumeIsCheckerboardSwapped` | Prop | Base and overlay trade checkerboard squares (default false) |
 | `volumeAlphaShader` | Prop | Selects ray-march variant |
 | `volumeIsBackgroundMasking` | Prop | |
 | `volumeIsAlphaClipDark` | Prop | |

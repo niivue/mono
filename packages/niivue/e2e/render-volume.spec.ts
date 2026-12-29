@@ -10,6 +10,44 @@ import { registerScenes, type Scene } from './renderHarness'
 const CHUNK_LIMIT = 24
 const RENDER = 4
 
+const CHECKERBOARD = { sliceType: 3, volumeCheckerboardSize: 7, showRender: 0 }
+const checkerboardSetup: Scene['setup'] = async ({ nv, p }) => {
+  const base = p.nifti({
+    name: 'tall.nii',
+    dims: [32, 32, 32],
+    mm: [1, 1, 1.5],
+    img: p.anatomyImg(),
+  })
+  await nv.loadVolumes([
+    { url: base, opacity: 0.6 },
+    {
+      url: p.oblique(),
+      colormap: 'copper',
+      isColormapInverted: true,
+      opacity: 0.3,
+    },
+  ])
+}
+
+// A bright overlay stays masked outside the base.
+const runMaskedCheckerboard: Scene['setup'] = async ({ nv, p, settle }) => {
+  const img = p.grid(() => 200)
+  img[0] = 0
+  await nv.loadVolumes([
+    { url: p.anatomy() },
+    {
+      url: p.nifti({ name: 'block.nii', dims: [32, 32, 32], img }),
+      colormap: 'copper',
+    },
+  ])
+  nv.volumeIsCheckerboardSwapped = true
+  nv.volumeIsBackgroundMasking = true
+  // 7 mm edges hit pixel centres here, where renderers round apart.
+  nv.volumeCheckerboardSize = 7.25
+  await nv.whenUpdatesSettle()
+  await settle()
+}
+
 const SCENES: Scene[] = [
   {
     // VOLUME_RENDER_MODE is one field: MAXIMUM and SLICES must each draw
@@ -665,6 +703,39 @@ const SCENES: Scene[] = [
       check(origin === 60, `colorbar origin ${origin}`)
       check(overlayWidth === 160, `overlay width ${overlayWidth}`)
     },
+  },
+  {
+    // Checkerboard squares stay square over non-cubic voxels, ignore both
+    // opacities, show an overlay whose transparent end is bright, and line up
+    // across the bricks of a chunked base.
+    name: 'checkerboard',
+    options: CHECKERBOARD,
+    setup: checkerboardSetup,
+    steps: [
+      {
+        name: 'swapped',
+        run: async ({ nv }) => {
+          nv.volumeIsCheckerboardSwapped = true
+        },
+      },
+      {
+        name: 'masked',
+        run: runMaskedCheckerboard,
+      },
+    ],
+  },
+  {
+    name: 'checkerboard-chunked',
+    sameAs: 'checkerboard',
+    options: { ...CHECKERBOARD, maxTextureDimension3D: CHUNK_LIMIT },
+    setup: checkerboardSetup,
+    steps: [
+      {
+        name: 'masked',
+        sameAs: 'checkerboard--masked',
+        run: runMaskedCheckerboard,
+      },
+    ],
   },
 ]
 

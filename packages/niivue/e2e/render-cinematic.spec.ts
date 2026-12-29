@@ -564,8 +564,9 @@ const SCENES: Scene[] = [
         for (let y = 4; y < 12; y++)
           for (let x = 2; x < 14; x++) {
             const i = x + 16 * (y + 16 * z)
-            paqd.set([1, 0, x < 8 ? 255 : 50, 0], 4 * i)
-            if (z > 9) values[i] = 6
+            // Apart: renderers round a shared surface differently.
+            if (z < 9) paqd.set([1, 0, x < 8 ? 255 : 50, 0], 4 * i)
+            else if (z > 9) values[i] = 6
           }
       const dims: [number, number, number] = [16, 16, 16]
       await nv.loadVolumes([

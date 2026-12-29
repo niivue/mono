@@ -47,6 +47,8 @@ Per-mesh options:
   and `flat` shaders (see below).
 - `isColorbarVisible` and `isLegendVisible` (default true; the legend lists
   the labels of an atlas mesh, see [Mesh atlas](/gallery/mesh-atlas/)).
+- `anatomicalStructurePrimary`: the structure [CIFTI layers](/guide/formats/#cifti-grayordinates)
+  match, such as `CortexLeft`, when the file states none.
 
 ## Changing a loaded mesh
 
@@ -84,7 +86,8 @@ not ported yet, and matcap textures (`loadMatcap`) shade volumes, not meshes.
 ## Layers
 
 Give a mesh scalar layers with `layers` in its load options, or later with
-`addMeshLayer(meshIndex, options)`. Layers composite in order, so put the
+`addMeshLayer(meshIndex, options)`, which also takes a prepared layer such as
+[`readCifti`](/guide/formats/#cifti-grayordinates) returns. Layers composite in order, so put the
 background (curvature, say) first. Layers can come from FreeSurfer curv,
 annot and label files, SMP and STC files, and from MZ3, GIfTI, NIfTI or
 MGH files that hold per-vertex scalars. A voxel volume (NIfTI, MGH, NRRD,
@@ -93,8 +96,8 @@ frame, so a statistical map can be painted onto a surface in the same space. Of 
 8 voxels around a vertex, the one farthest from zero wins, so peaks and
 label values survive; NaN voxels (outside an SPM mask, say) are skipped.
 Vertices outside the volume, or with only NaN around them, read 0. An RGB
-volume is refused: it has no scalar per voxel. So is a CIFTI-2 file (`.dscalar.nii`):
-convert it to GIfTI first, for example with `wb_command -cifti-separate`.
+volume is refused: it has no scalar per voxel. [Dense CIFTI-2 maps](/guide/formats/#cifti-grayordinates)
+use vertex indices on a matching surface, including on inflated meshes.
 
 Layer options mirror volume overlays: `colormap`, `calMin`, `calMax`,
 `opacity`, `isColorbarVisible`, `isColormapInverted`, `isAdditiveBlend` and
@@ -141,6 +144,9 @@ them at that opacity:
 nv.meshXRay = 0.3
 ```
 
+The 3D crosshair shows through opaque surfaces at 15% opacity by default.
+A positive `meshXRay` sets the opacity of the hidden crosshair segments too.
+
 On 2D slices, `meshThicknessOn2D` keeps only the part of a mesh within that
 many millimeters of the slice plane. Set it to `Infinity` to show the whole
 mesh. See [FreeSurfer clip](/gallery/freesurfer-clip/).
@@ -150,6 +156,7 @@ mesh. See [FreeSurfer clip](/gallery/freesurfer-clip/).
 - [Mesh basics](/gallery/mesh-basic/)
 - [Mesh layers](/gallery/mesh-layers/), with positive and negative thresholds
 - [Mesh atlas](/gallery/mesh-atlas/), MZ3, FreeSurfer label and annot atlases with a legend, and a label's values as a statistical map
+- [CIFTI grayordinates](/gallery/cifti/), cortical surfaces beside subcortical slices
 - [FreeSurfer clip](/gallery/freesurfer-clip/) and
   [FreeSurfer crosscut](/gallery/freesurfer-crosscut-oblique/)
 

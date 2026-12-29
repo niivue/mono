@@ -199,7 +199,7 @@ export const CORE_SCHEMAS = {
       .string()
       .optional()
       .describe(
-        'A NiiVue colormap name for a non-label overlay; warm otherwise.',
+        "Defaults to the file's label table or warm for scalar overlays.",
       ),
     opacity: z
       .number()

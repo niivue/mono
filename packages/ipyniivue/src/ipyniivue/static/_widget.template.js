@@ -237,6 +237,7 @@ const EVENTS = [
   "drawingEnabled",
   "frameChange",
   "graphRangeChange",
+  "legendLabelClick",
   "locationChange",
   "meshLoaded",
   "meshRemoved",

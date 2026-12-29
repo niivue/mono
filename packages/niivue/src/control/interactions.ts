@@ -2426,6 +2426,11 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       const centroid = entry.centroid?.()
       if (centroid) ctrl.setCrosshairPos(centroid)
+      ctrl.emit('legendLabelClick', {
+        label: entry.label,
+        labelValue: value,
+        centroid,
+      })
       return // Don't process tile interactions if legend was clicked
     }
 

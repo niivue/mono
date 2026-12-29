@@ -8,11 +8,13 @@ import type {
   LUT,
   MeshLayerFromUrlOptions,
   MZ3,
+  NIFTIHeader,
   NVMeshLayer,
   TypedVoxelArray,
 } from '@/NVTypes'
 import { isComplexDatatype } from '@/signal/mrs'
 import { resolveNegativeRange } from '@/view/NVUILayout'
+import { isCifti, parseCifti } from '@/volume/cifti'
 import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
 import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
@@ -60,14 +62,7 @@ type VolumeReader = {
   ) => VolumeReadResult | Promise<VolumeReadResult>
 }
 type VolumeReadResult = {
-  hdr: {
-    dims: number[]
-    scl_slope: number
-    scl_inter: number
-    datatypeCode: number
-    affine: number[][]
-    intent_code?: number
-  }
+  hdr: NIFTIHeader
   img: ArrayBuffer | TypedVoxelArray
 }
 const volumeModules: Record<string, VolumeReader> = volumeReaderModules
@@ -161,7 +156,10 @@ export async function readVolumeScalars(
 ): Promise<{ hdr: VolumeReadResult['hdr']; values: Float32Array } | null> {
   const volReader = volumeReaderByExt.get(ext.toUpperCase())
   if (!volReader) return null
-  const { hdr, img } = await volReader.read(buffer, name)
+  return volumeScalars(await volReader.read(buffer, name), name)
+}
+
+function volumeScalars({ hdr, img }: VolumeReadResult, name: string) {
   if (
     hdr.datatypeCode === NiiDataType.DT_RGB24 ||
     hdr.datatypeCode === NiiDataType.DT_RGBA32
@@ -227,6 +225,7 @@ async function readLayerFile(
   nVert: number,
   name: string,
   positions?: ArrayLike<number>,
+  structure?: string,
 ): Promise<LayerReadResult> {
   ext = ext.toUpperCase()
 
@@ -252,15 +251,23 @@ async function readLayerFile(
   }
 
   // 3. Volume readers (NII, MGH): per-vertex scalars, or a voxel grid to sample
-  const vol = await readVolumeScalars(buffer, ext, name)
-  if (vol) {
-    const { hdr, values } = vol
-    // CIFTI-2 values follow the vertex lists in its XML, which is not read.
-    const intent = hdr.intent_code ?? 0
-    if (intent >= 3000 && intent < 3100)
-      throw new Error(
-        `${name}: CIFTI-2 is not supported as a mesh layer; convert it to GIFTI`,
+  const reader = volumeReaderByExt.get(ext)
+  if (reader) {
+    const result = await reader.read(buffer, name)
+    if (isCifti(result.hdr)) {
+      const dense = parseCifti(result.hdr, result.img)
+      const { values, nFrame4D, labelTable } = dense.surface(
+        structure ?? '',
+        nVert,
       )
+      return {
+        values,
+        nFrame4D,
+        colormapLabel: labelTable && NVCmaps.fileLabelLut(labelTable),
+      }
+    }
+    const vol = volumeScalars(result, name)
+    const { hdr, values } = vol
     const nVox = hdr.dims[1] * hdr.dims[2] * hdr.dims[3]
     // Dims 4-6 are frames, as for volumes (a 5D statistic map, say).
     const nFrame = Math.max(1, Math.floor(values.length / nVox))
@@ -306,6 +313,7 @@ export async function loadLayerFromUrl(
   nVert: number,
   positions?: ArrayLike<number>,
   name?: string,
+  structure?: string,
 ): Promise<LayerReadResult> {
   if (Array.isArray(url)) {
     if (url.length === 0)
@@ -320,7 +328,14 @@ export async function loadLayerFromUrl(
   }
   const buffer = await NVLoader.fetchFile(url)
   const { ext, source } = NVLoader.resolveFormat(url, name, isLayerExtension)
-  return readLayerFile(buffer, ext, nVert, displayName(source), positions)
+  return readLayerFile(
+    buffer,
+    ext,
+    nVert,
+    displayName(source),
+    positions,
+    structure,
+  )
 }
 
 /** RGBA offset into a 256-entry LUT for `frac` (clamped to 0..1). */
@@ -517,6 +532,7 @@ export function compositeLayers(
 export async function loadLayersFromOptions(
   layerOptions: MeshLayerFromUrlOptions[],
   positions: Float32Array,
+  structure?: string,
 ): Promise<NVMeshLayer[]> {
   const nVert = positions.length / 3
   const layers: NVMeshLayer[] = []
@@ -525,7 +541,13 @@ export async function loadLayersFromOptions(
       opts.name ?? (Array.isArray(opts.url) ? 'labels' : displayName(opts.url))
     let result: LayerReadResult
     try {
-      result = await loadLayerFromUrl(opts.url, nVert, positions, opts.name)
+      result = await loadLayerFromUrl(
+        opts.url,
+        nVert,
+        positions,
+        opts.name,
+        structure,
+      )
     } catch (err) {
       let reason = 'Unknown error'
       if (err instanceof Error) reason = err.message

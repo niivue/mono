@@ -270,9 +270,20 @@ void main(void) {
     if (isLabel != 0) {
         // Float: an ID may be past the signed 32-bit range.
         float rawLabel = round(f);
-        // Index 0 is always unlabeled (air/background) -> transparent, as are
-        // NaN and infinity (all exponent bits set)
-        if (rawLabel == 0.0 || isNonFinite(f)) {
+        // NaN and infinity: all exponent bits set
+        if (isNonFinite(f)) {
+            FragColor = vec4(0.0);
+            return;
+        }
+        float labelIdx = rawLabel - labelMin;
+        int clampedIdx = int(clamp(labelIdx, 0.0, labelWidth - 1.0));
+        // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
+        FragColor = texelFetch(colormap, ivec2(clampedIdx % 256, clampedIdx / 256), 0);
+        if (labelIdx != float(clampedIdx))
+            FragColor = vec4(idColor(rawLabel), offTableAlpha);
+        // Background (usually index 0) and hidden labels. Black too: a base
+        // volume's slices ignore alpha.
+        if (FragColor.a == 0.0) {
             FragColor = vec4(0.0);
             return;
         }
@@ -301,14 +312,6 @@ void main(void) {
                 return;
             }
         }
-        float labelIdx = rawLabel - labelMin;
-        int clampedIdx = int(clamp(labelIdx, 0.0, labelWidth - 1.0));
-        // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
-        FragColor = texelFetch(colormap, ivec2(clampedIdx % 256, clampedIdx / 256), 0);
-        if (labelIdx != float(clampedIdx))
-            // Black too: a base volume's slices ignore alpha.
-            FragColor = offTableAlpha > 0.0
-                ? vec4(idColor(rawLabel), offTableAlpha) : vec4(0.0);
         if (overlayOpacity > 0.0)
             FragColor.a *= overlayOpacity;
         return;

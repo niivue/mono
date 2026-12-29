@@ -2,6 +2,7 @@
  * Olympus / Evident OIR: raw planes, each in one or more blocks, for one
  * detector, wavelength, slice and time point. Layout from Python `oirfile` (BSD-3).
  */
+import { parseXml, type XmlNode } from '@niivue/niivue'
 import {
   DATATYPES,
   distinct,
@@ -13,7 +14,7 @@ import {
   stackOf,
 } from './stack'
 import type { MicroscopyImage } from './volumes'
-import { nodesNamed, parseXml, textAt, type XmlNode } from './xml'
+import { nodesNamed, textAt } from './xml'
 
 const latin1 = new TextDecoder('latin1')
 const METADATA = 0

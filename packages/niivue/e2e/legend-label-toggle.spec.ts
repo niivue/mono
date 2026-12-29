@@ -81,6 +81,8 @@ test('legend box click toggles a label, name click moves the crosshair, document
     const nv = window.__nv
     nv.isLegendVisible = true
     nv.isLegendToggleEnabled = true
+    window.__labels = []
+    nv.addEventListener('legendLabelClick', e => window.__labels.push(e.detail.labelValue))
     await window.__frame()
     const l = nv.view.legendLayout
     const e = l.entries[0]
@@ -106,6 +108,7 @@ test('legend box click toggles a label, name click moves the crosshair, document
   const before = await crosshair()
   await page.mouse.click(at.name[0], at.name[1])
   expect(await crosshair()).not.toEqual(before)
+  expect(await page.evaluate('window.__labels')).toEqual([at.value])
   expect(await hidden()).toEqual([at.value])
 
   const reloaded = await page.evaluate(`(async () => {

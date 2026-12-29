@@ -11,6 +11,7 @@ export {
   lookupColorMap,
   makeLabelLut,
 } from './cmap/NVCmaps'
+export { readCifti, type Cifti } from './cifti'
 export { polygonBoolean } from './annotation/clipper'
 // A measureLine or measureAngle from mm points, as the measuring tools build one.
 export { measureAnnotation } from './annotation/index'
@@ -498,6 +499,7 @@ export {
   type ImageJStackInfo,
   type OmeChannel,
   decodeXmlEntities,
+  parseAttributes,
   type OmeTiffInfo,
   omeChannelName,
   omeLengthToMicrons,
@@ -507,6 +509,7 @@ export {
   parseOmeColor,
   parseOmeXml,
 } from './volume/tiffMetadata'
+export { parseXml, type XmlNode } from './volume/xml'
 export {
   fetchTiff,
   loadTiffVolumes,

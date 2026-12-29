@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CIFTI grayordinates | NiiVue</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/niivue.css" />
+    <style>
+      main { display: grid; grid-template-rows: 55% 45% }
+      section { position: relative; min-width: 0 }
+      main[hidden] { display: none }
+      main.cortex { grid-template-rows: 100% }
+      .cortex section:last-child { display: none }
+      .nv-hud { top: 8px; left: 8px }
+      #map { max-width: 23em }
+      #local { max-width: 16em }
+      @media (max-aspect-ratio: 4/5) {
+        main { grid-template-rows: 68% 32% }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label for="dataset">CIFTI</label>
+      <select id="dataset">
+        <option value="networks">Cole-Anticevic networks</option>
+        <option value="parcels">Cole-Anticevic parcels</option>
+        <option value="ica">Resting-state ICA</option>
+        <option value="sulc">Sulcal depth</option>
+        <option value="rsn">Resting-state networks</option>
+      </select>
+      <label for="map">Map</label>
+      <select id="map"></select>
+      <label for="surface">Surface</label>
+      <select id="surface">
+        <option value="midthickness">Midthickness</option>
+        <option value="inflated">Inflated</option>
+      </select>
+      <label for="shaderSelect">Shader</label>
+      <select id="shaderSelect"></select>
+      <input type="color" id="colorBtn" value="#808080" aria-label="Background color" title="Background color" />
+      <label><input type="checkbox" id="medial" /> Medial</label>
+      <label><input type="checkbox" id="crosshair" checked /> Crosshair</label>
+      <label><input type="checkbox" id="legend" checked /> Legend</label>
+      <input type="file" id="local" aria-label="Open local fs_LR 32k CIFTI" accept=".nii,.gz" />
+      <button type="button" id="about">About</button>
+    </header>
+    <main id="views">
+      <section>
+        <canvas id="right" aria-label="Right hemisphere"></canvas>
+        <canvas id="left" aria-label="Left hemisphere"></canvas>
+        <span class="nv-hud">Left</span>
+        <span class="nv-hud" id="rightLabel">Right</span>
+      </section>
+      <section><canvas id="slices" aria-label="Subcortex on MNI152"></canvas></section>
+    </main>
+    <footer><span id="status" role="status">Loading HCP surfaces…</span> <span id="location"></span></footer>
+    <script type="module" src="cifti.js"></script>
+  </body>
+</html>

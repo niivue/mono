@@ -62,7 +62,7 @@ describe('loadLayerFromUrl', () => {
     expect(Array.from(layer.values)).toEqual([0, 1, 1, 0, 10, 11, 11, 0])
   })
 
-  test('refusesACiftiFile', async () => {
+  test('refusesACiftiIntentWithoutXml', async () => {
     const nii = niftiBytes({
       dims: [10, 1, 1],
       datatype: 'float32',

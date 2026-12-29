@@ -83,13 +83,13 @@ function bindClipPlaneColor(nv, selectEl, alphas = CLIP_ALPHAS) {
   }
 }
 
-function bindBackgroundColor(nv, inputEl) {
+export function bindBackgroundColor(viewers, inputEl) {
   inputEl.oninput = () => {
     const hex = inputEl.value
     const r = parseInt(hex.slice(1, 3), 16) / 255
     const g = parseInt(hex.slice(3, 5), 16) / 255
     const b = parseInt(hex.slice(5, 7), 16) / 255
-    nv.backgroundColor = [r, g, b, 1.0]
+    for (const nv of viewers) nv.backgroundColor = [r, g, b, 1.0]
   }
 }
 
@@ -180,7 +180,7 @@ export function bindCommonControls(nv, els) {
   if (els.backend) bindBackendToggle(nv, els.backend)
   if (els.location) bindLocation(nv, els.location, els.locationPrefix ?? '')
   if (els.sliceType) bindSliceType(nv, els.sliceType)
-  if (els.backgroundColor) bindBackgroundColor(nv, els.backgroundColor)
+  if (els.backgroundColor) bindBackgroundColor([nv], els.backgroundColor)
   if (els.clipPresets) bindClipPresets(nv, els.clipPresets, els.clipPresetList)
   if (els.clipColor) bindClipPlaneColor(nv, els.clipColor, els.clipAlphas)
 }

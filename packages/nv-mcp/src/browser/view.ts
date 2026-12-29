@@ -219,6 +219,8 @@ export interface MeshToLoad {
   visible?: boolean
   isColorbarVisible?: boolean
   isLegendVisible?: boolean
+  /** For matching CIFTI layers when the file states none. */
+  anatomicalStructurePrimary?: string
   layers?: MeshLayerToLoad[]
 }
 

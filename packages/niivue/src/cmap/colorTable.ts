@@ -17,6 +17,8 @@ export type ColorTable = {
   G: number[]
   B: number[]
   T: number[]
+  /** Explicit alpha for CIFTI labels. */
+  A?: number[]
   labels: string[]
 }
 

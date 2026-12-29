@@ -296,6 +296,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
         name: text(params, 'name') ?? nameFromUrl(url),
         ...meshFields(params),
       }
+      put(mesh, 'anatomicalStructurePrimary', text(params, 'structure'))
       const layers = params?.layers
       if (layers !== undefined && layers !== null) {
         if (!Array.isArray(layers)) throw new Error('layers must be a list.')

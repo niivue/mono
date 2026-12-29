@@ -331,6 +331,7 @@ Used by `loadVolumes()`, `addVolume()`, and `setVolume()`:
 Used by `loadMeshes()`, `addMesh()`, and `setMesh()`:
 - Display: `opacity`, `visible` (hide without changing `opacity`), `color`, `shaderType`
 - UI: `isColorbarVisible`, `isLegendVisible` (default true; `nv.isLegendVisible` gates the combined legend)
+- CIFTI: `anatomicalStructurePrimary` (the structure layers match when the file states none)
 
 ### Layer Options
 Used by `addMeshLayer()` and `setMeshLayerProperty()`:

@@ -129,7 +129,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Colorbar visibility | ✅ | `isColorbarVisible` |
 | Ruler visibility | ✅ | `isRulerVisible` (2D tiles, mosaic render tiles; not `global3d`, whose camera is perspective); `rulerUnits` fixes the unit |
 | Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `sliceCompassSize` adds a compass to each 2D slice, off (0) by default |
-| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`. Arms the volume render hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`; off while `meshXRay` > 0, which redraws them itself) |
+| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`. Arms a volume render or mesh hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`), or at `meshXRay` when it is above 0 |
 | Radiological convention | ✅ | `isRadiological` |
 | Sagittal nose left (`sagittalNoseLeft`) | ✅ | `isSagittalNoseLeft`, independent of `isRadiological` as in the old package. Default `null` follows `isRadiological` (radiological: nose left), so unset scenes and documents render as before; `true`/`false` override. Classic NVD `opts.sagittalNoseLeft` is mapped |
 | 2D rotate / flip | ✅ | New (not in the old package; for OHIF viewport rotate/flip): `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`. `rotate2D(quarterTurns)` / `flip2D(axis)` act on screen. Slice tiles only, both backends; labels, ruler and picking follow |
@@ -450,7 +450,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | SMP | ✅ |
 | STC | ✅ |
 | GIfTI overlay | ✅ |
-| CIfTI-2 | Not planned |
+| CIFTI-2 | Partial: dense scalar, label and series maps on surfaces and voxel grids; no connectivity or parcel axes. Demo: `examples/cifti.html` |
 | MZ3 overlay | ✅ |
 | FreeSurfer ANNOT | ✅ Demo: `examples/mesh.atlas.html` |
 | FreeSurfer LABEL | ✅ New: not in 0.6. One label with values is a statistical map; without, a region. A `url` list binds labels into one label layer (`mris_label2annot`). Demo: `examples/mesh.atlas.html` |

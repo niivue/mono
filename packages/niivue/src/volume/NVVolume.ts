@@ -11,6 +11,7 @@ import type {
   TypedVoxelArray,
 } from '@/NVTypes'
 import { isComplexDatatype } from '@/signal/mrs'
+import { isCifti, parseCifti } from './cifti'
 import { isMrsiVolume, prepareMrsiVolume } from './mrsi'
 import { volumeReaderModules } from './readers/_registry'
 import * as afni from './readers/afni'
@@ -143,7 +144,8 @@ async function readFrames(
   const nTotal = dim(4) * dim(5) * dim(6)
   const isTime =
     hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_RGB_VECTOR &&
-    !isMrsiVolume(hdr)
+    !isMrsiVolume(hdr) &&
+    !isCifti(hdr)
   const requested =
     isTime && Number.isFinite(limit)
       ? Math.max(1, Math.min(Math.floor(limit), nTotal))
@@ -221,10 +223,14 @@ async function streamVolume(
   const data = ext === 'HEAD' ? pairedImgData : url
   if (!headerOf || !data) return null
   let bytes: ByteStream | null = null
+  let hdr: NIFTI1 | null = null
   try {
     bytes = await ByteStream.open(data)
-    const hdr = await headerOf(bytes, name, url)
+    hdr = await headerOf(bytes, name, url)
     if (!hdr) return null
+    // A 91k dense connectome would request 33 GB before reaching the XML reader.
+    if (isCifti(hdr) && ![3000, 3002, 3006, 3007].includes(hdr.intent_code))
+      throw new Error('Expected a CIFTI-2 dense scalar, label or series volume')
     const isMgh = headerOf === mghHeader
     const { img, tail } = await readFrames(
       bytes,
@@ -242,7 +248,7 @@ async function streamVolume(
             headerOf === nii.readHeader && nii.isUnoriented(hdr),
         }
   } catch (e) {
-    if (e instanceof VolumeTooLargeError) throw e
+    if (e instanceof VolumeTooLargeError || (hdr && isCifti(hdr))) throw e
     log.debug(`streamed load failed; reading the whole file`, e)
     return null
   } finally {
@@ -500,6 +506,17 @@ export function nii2volume(
   labelTable?: ColorTable,
   isOrientationUnknown?: boolean,
 ): NVImage {
+  if (isCifti(hdr)) {
+    const dense = parseCifti(hdr, img)
+    const count = resolveFrame4DCount(limitFrames4D, dense.frames, dense.frames)
+    const volume = dense.volume(0, count, dense.frames)
+    if (!volume)
+      throw new Error('This CIFTI has no voxels. Load it as a surface layer.')
+    hdr = volume.hdr
+    img = volume.img
+    labelTable = volume.labelTable
+    isOrientationUnknown = false
+  }
   // Convert float32 RGB vector volumes (intent_code 2003, dim4=3) to RGBA8
   if (
     hdr.intent_code === NiiIntentCode.NIFTI_INTENT_RGB_VECTOR &&

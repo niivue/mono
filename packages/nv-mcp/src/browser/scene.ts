@@ -805,7 +805,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         0,
         1,
       )
-      const colormap = text(params, 'colormap') ?? 'warm'
+      const colormap = text(params, 'colormap')
       const toLoad: VolumeToLoad = { url, name, colormap, opacity }
       put(toLoad, 'calMin', windowBound(params, 'cal_min'))
       put(toLoad, 'calMax', windowBound(params, 'cal_max'))
@@ -850,6 +850,12 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         })
       if (current?.() === false) throw couldNotLoad(new Error(NOT_ADDED))
       if (registerLabels) volume.colormap = registerLabels()
+      // A default applied before preparation would discard embedded label tables.
+      else if (
+        !colormap &&
+        !('colormapLabel' in volume && volume.colormapLabel)
+      )
+        volume.colormap = 'warm'
       // NiiVue keeps the crosshair as a fraction of the scene, and a volume
       // with a different box changes the scene, so the same fraction would
       // land somewhere else. It is read in millimetres first and put back,

@@ -74,7 +74,7 @@ await nv.loadVolumes(await loadMicroscopyVolumes(field.images))
 
 ## Adding a format
 
-Return a `MicroscopyImage` for each image in the file (`src/volumes.ts`) and pick the reader in `src/index.ts`, behind a dynamic import. `stackOf` (`src/stack.ts`) builds one from single planes, `parseXml` (`src/xml.ts`) reads XML metadata.
+Return a `MicroscopyImage` for each image in the file (`src/volumes.ts`) and pick the reader in `src/index.ts`, behind a dynamic import. `stackOf` (`src/stack.ts`) builds one from single planes, `parseXml` (from `@niivue/niivue`) reads XML metadata.
 
 ## Development
 

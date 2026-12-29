@@ -228,11 +228,16 @@ async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
     )
   }
 
+  // The file's own structure wins; a FreeSurfer surface, say, states none.
+  const anatomicalStructurePrimary =
+    meshData.anatomicalStructurePrimary || mesh.anatomicalStructurePrimary
+
   // Load external layer files if specified
   if (layerOptions && layerOptions.length > 0) {
     const externalLayers = await loadLayersFromOptions(
       layerOptions,
       meshData.positions,
+      anatomicalStructurePrimary,
     )
     layers.push(...externalLayers)
   }
@@ -246,6 +251,7 @@ async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   const urlString = typeof url === 'string' ? url : url.name
   const opts = {
     ...restOptions,
+    anatomicalStructurePrimary,
     color,
     url: urlString,
     name: restOptions.name ?? urlString,

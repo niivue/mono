@@ -428,7 +428,8 @@ export function fileLabelLut(table: ColorTable): LUT {
     const { I, R, G, B, T, labels } = table
     // samseg writes 255 (invisible) for most structures, so a full transparency
     // means none was set. Background never covers the volume below.
-    const A = T.map((t, k) => (I[k] === 0 ? 0 : t === 255 ? 255 : 255 - t))
+    const A =
+      table.A ?? T.map((t, k) => (I[k] === 0 ? 0 : t === 255 ? 255 : 255 - t))
     lut = makeLabelLut({ I, R, G, B, A, labels })
     _fileLuts.set(table, lut)
   }

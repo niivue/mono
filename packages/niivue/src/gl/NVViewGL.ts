@@ -558,24 +558,13 @@ export default class NVGlview extends NVViewBase<
   protected _drawTileCrosshair(
     gl: WebGL2RenderingContext,
     _tileIndex: number,
-    _tileCount: number,
     axCorSag: number,
     chRadiusMM: number,
     chMvp: Float32Array,
     normalMatrix: Float32Array,
-    hiddenAlpha: number,
   ): number {
     this.crosshairRenderer.update(this.model, chRadiusMM)
     this.crosshairRenderer.draw(gl, chMvp, normalMatrix, axCorSag)
-    if (hiddenAlpha > 0) {
-      this.crosshairRenderer.drawXRay(
-        gl,
-        chMvp,
-        normalMatrix,
-        axCorSag,
-        hiddenAlpha,
-      )
-    }
     return 0
   }
 
@@ -595,7 +584,8 @@ export default class NVGlview extends NVViewBase<
     ccPlanes: Float32Array,
     xrayAlpha: number,
     chMvp: Float32Array,
-    chSlot: number,
+    _chSlot: number,
+    hiddenAlpha: number,
   ): void {
     if (hasSlab) gl.depthRange(0, NVTransforms.SLAB_DEPTH_MAX)
     for (const m of meshes) {
@@ -617,41 +607,39 @@ export default class NVGlview extends NVViewBase<
       )
     }
     if (hasSlab) gl.depthRange(0, 1)
-    if (xrayAlpha > 0) {
-      if (chSlot >= 0) {
-        this.crosshairRenderer.drawXRay(
+    if (hiddenAlpha > 0) {
+      this.crosshairRenderer.drawXRay(
+        gl,
+        chMvp,
+        normalMatrix,
+        axCorSag,
+        hiddenAlpha,
+      )
+    }
+    if (xrayAlpha > 0 && meshes.length > 0) {
+      if (hasSlab) gl.depthRange(0, NVTransforms.SLAB_DEPTH_MAX)
+      for (const m of meshes) {
+        const mGpu = this._getMeshGpu(m)
+        if (!mGpu) continue
+        const opacity = (m.opacity ?? 1.0) * xrayAlpha
+        const shaderType =
+          isSlice && mGpu.sliceShaderType
+            ? mGpu.sliceShaderType
+            : mGpu.shaderType
+        mesh.drawWithGpu(
           gl,
-          chMvp,
+          m,
+          mGpu,
+          meshMvp,
           normalMatrix,
-          axCorSag,
-          xrayAlpha,
+          opacity,
+          shaderType,
+          ccMM,
+          ccPlanes,
+          true,
         )
       }
-      if (meshes.length > 0) {
-        if (hasSlab) gl.depthRange(0, NVTransforms.SLAB_DEPTH_MAX)
-        for (const m of meshes) {
-          const mGpu = this._getMeshGpu(m)
-          if (!mGpu) continue
-          const opacity = (m.opacity ?? 1.0) * xrayAlpha
-          const shaderType =
-            isSlice && mGpu.sliceShaderType
-              ? mGpu.sliceShaderType
-              : mGpu.shaderType
-          mesh.drawWithGpu(
-            gl,
-            m,
-            mGpu,
-            meshMvp,
-            normalMatrix,
-            opacity,
-            shaderType,
-            ccMM,
-            ccPlanes,
-            true,
-          )
-        }
-        if (hasSlab) gl.depthRange(0, 1)
-      }
+      if (hasSlab) gl.depthRange(0, 1)
     }
   }
 

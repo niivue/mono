@@ -253,6 +253,8 @@ export type NVDocumentMesh = {
   isLegendVisible?: boolean
   /** Mesh species: 'mesh', 'tract', or 'connectome' (default: 'mesh') */
   kind?: MeshKind
+  /** GIfTI structure, for matching CIFTI layers added after a restore. */
+  anatomicalStructurePrimary?: string
   /** Tract source data (only for kind === 'tract') */
   tractData?: NVDocumentTractData
   /** Tract display/tessellation options (only for kind === 'tract') */

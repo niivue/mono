@@ -151,6 +151,7 @@ describe('load_mesh', () => {
       opacity: 2,
       color: [1, 0, 0],
       shader: 'Matte',
+      structure: 'CortexRight',
       layers: [{ url: 'https://x/thick.gii', colormap: 'hot', cal_max: 5 }],
     })) as { mesh: { index: number; name: string }; meshes: unknown[] }
     expect(view.addMesh).toHaveBeenCalledWith({
@@ -159,6 +160,7 @@ describe('load_mesh', () => {
       opacity: 1,
       color: [1, 0, 0, 1],
       shaderType: 'Matte',
+      anatomicalStructurePrimary: 'CortexRight',
       layers: [{ url: 'https://x/thick.gii', colormap: 'hot', calMax: 5 }],
     })
     expect(got.mesh.index).toBe(2)

@@ -46,6 +46,49 @@ Built into `@niivue/niivue`.
 | Picture | `.png` `.jpg` `.jpeg` `.bmp` `.gif` | A single slice |
 | Allen image atlas | `.json` with `.png` | Through `loadAllenAtlasVolumes` |
 
+## CIFTI grayordinates
+
+Dense CIFTI-2 files store scalars (`.dscalar.nii`), labels (`.dlabel.nii`) or
+a series (`.dtseries.nii`). Each value belongs to a surface vertex or a voxel.
+A file can contain both. Surface coordinates and triangles come from separate
+meshes with the same vertex ordering.
+
+Pass the file to `loadVolumes` for the voxel component or as a mesh layer
+on a matching GIfTI surface with `AnatomicalStructurePrimary`. For a
+surface that does not state it, pass `anatomicalStructurePrimary`
+(such as `CortexLeft`) to `loadMeshes`. Use
+`setFrame4D` and `setMeshLayerFrame4D` with the same zero-based index.
+The volume grid uses the CIFTI transform in millimeters. Unmapped voxels
+are zero, or NaN when the file gives label zero a visible color. Omitted
+vertices are NaN.
+
+To read once and display one map at a time, use `readCifti`. This avoids
+expanding a long series into a full 4D grid and keeps each label map's
+own colors. A direct load expands up to 2 GiB: a volume
+keeps the frames that fit, or fewer with `limitFrames4D`, and a larger
+mesh layer is refused.
+
+Here `nv` already has the matching left and right surfaces and a background
+image.
+
+```js
+import { readCifti } from '@niivue/niivue'
+
+const data = await readCifti(await file.arrayBuffer())
+const frame = 0
+for (const [i, mesh] of nv.meshes.entries()) {
+  const layer = data.surface(mesh.anatomicalStructurePrimary, mesh.positions.length / 3, frame)
+  await nv.addMeshLayer(i, layer)
+}
+const volume = data.volume(frame)
+if (volume) await nv.addVolume(volume)
+```
+
+`data.frames` counts maps. Named maps expose `data.mapNames` and a series
+exposes `data.series` with `start`, `step` and `unit`. For multiple label
+tables select one map with `readCifti`. Connectivity and parcel axes are
+unsupported, as are CIFTI-1 files with voxels. See the [CIFTI gallery example](/gallery/cifti/).
+
 ## Meshes
 
 Built into `@niivue/niivue`. See [Meshes and layers](/guide/meshes/).
@@ -75,6 +118,7 @@ a mesh's `layers`.
 | Format | Extensions | Holds |
 |---|---|---|
 | GIfTI | `.gii` | Values or regions |
+| [CIFTI-2](#cifti-grayordinates) | `.dscalar.nii` `.dlabel.nii` `.dtseries.nii` | Dense maps on a matching surface |
 | MZ3 | `.mz3` | Values or regions |
 | FreeSurfer values | `.curv` `.crv` `.thickness` `.area` `.sulc` | Values |
 | FreeSurfer regions | `.annot` `.label` | Regions; a `.label` can hold values instead |
@@ -242,7 +286,7 @@ nv.useLoader(mnc2nii, 'mnc', 'nii')
 
 ## Not supported
 
-NiiVue has no built-in reader for MagicaVoxel VOX or CIFTI-2 files. You can
+NiiVue has no built-in reader for MagicaVoxel VOX files. You can
 write your own [plugin loader](#plugin-loaders) for these or other formats.
 Your function takes the file's bytes and returns NIfTI bytes for a volume
 or MZ3 bytes for a mesh.

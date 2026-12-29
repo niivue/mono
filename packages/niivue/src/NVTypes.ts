@@ -426,6 +426,7 @@ export type NVImage = {
 }
 
 export type MZ3 = {
+  anatomicalStructurePrimary?: string
   positions?: Float32Array | null
   indices?: Uint32Array | null
   colors?: Float32Array | null
@@ -700,6 +701,8 @@ export type NVConnectomeOptions = {
 // NVMesh — supports three species via `kind` discriminator
 // ============================================================
 export type NVMesh = {
+  /** GIfTI AnatomicalStructurePrimary, for matching CIFTI layers. */
+  anatomicalStructurePrimary?: string
   /** Species discriminator: 'mesh' (triangulated), 'tract' (streamlines), 'connectome' (nodes+edges) */
   kind: MeshKind
   // --- Derived GPU-ready data (always present for all species) ---
@@ -2042,6 +2045,8 @@ export type MeshFromUrlOptions = {
   shininess?: number
   /** Whether mesh is visible (default: true) */
   visible?: boolean
+  /** Structure for matching CIFTI layers (e.g. CortexLeft) when the file states none */
+  anatomicalStructurePrimary?: string
   /** Scalar overlay layers to load onto this mesh */
   layers?: MeshLayerFromUrlOptions[]
   /** Tract tessellation options (only used for tract file formats) */

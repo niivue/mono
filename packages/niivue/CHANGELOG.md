@@ -1,3 +1,13 @@
+## 1.0.0-rc.370 (2026-12-29)
+
+### Features
+
+- **niivue:** read and display dense CIFTI-2 files ([#1101](https://github.com/niivue/mono/pull/1101))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.369 (2026-12-29)
 
 ### Fixes

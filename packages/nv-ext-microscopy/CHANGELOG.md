@@ -1,3 +1,17 @@
+## 1.0.0-rc.53 (2026-12-29)
+
+### Features
+
+- **niivue:** read and display dense CIFTI-2 files ([#1101](https://github.com/niivue/mono/pull/1101))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.370
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.52 (2026-12-29)
 
 ### Updated Dependencies

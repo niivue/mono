@@ -11,6 +11,8 @@ const ghBase = process.env.VITE_BASE ?? ''
 
 export default defineConfig({
   base: ghBase || '/',
+  // niimath's worker loads its WASM by URL; pre-bundling breaks it.
+  optimizeDeps: { exclude: ['@niivue/niimath'] },
   plugins: [devImagesPlugin(), ghPagesRewritePlugin()],
   server: {
     port: 8081,
@@ -21,6 +23,7 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         imgproc: fileURLToPath(new URL('imgproc.html', import.meta.url)),
+        register: fileURLToPath(new URL('register.html', import.meta.url)),
       },
     },
   },

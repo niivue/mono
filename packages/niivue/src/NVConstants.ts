@@ -497,6 +497,8 @@ export const UI_DEFAULTS: UIConfig = {
 export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   illumination: 0.0,
   outlineWidth: 0,
+  checkerboardSize: 0,
+  isCheckerboardSwapped: false,
   alphaShader: 1,
   isBackgroundMasking: false,
   isAlphaClipDark: false,

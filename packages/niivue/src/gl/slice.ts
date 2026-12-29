@@ -7,7 +7,6 @@ import {
 import type { NVImage } from '@/NVTypes'
 import type { DrawingTextureStore } from '@/view/NVDrawingStore'
 import { NVRenderer } from '@/view/NVRenderer'
-import { drawnOpacity } from '@/view/NVVolumeVisibility'
 import {
   type ChunkSampleTransform,
   identityChunkSampleTransform,
@@ -26,6 +25,9 @@ import { sliceFragShader, sliceVertShader } from './sliceShader'
 type SliceModel = {
   overlayAlphaShader?: number
   overlayOutlineWidth?: number
+  checkerSize: number
+  isBackgroundMasking: boolean
+  opacity: number
   isAlphaClipDark?: boolean
   isColormapAlphaOn2D?: boolean
   drawRimOpacity?: number
@@ -213,10 +215,7 @@ export class SliceRenderer extends NVRenderer {
     if (this._shader.uniforms.slice)
       gl.uniform1f(this._shader.uniforms.slice, sliceFrac)
     if (this._shader.uniforms.opacity)
-      gl.uniform1f(
-        this._shader.uniforms.opacity,
-        md.isChannelStack ? 0 : drawnOpacity(vol),
-      )
+      gl.uniform1f(this._shader.uniforms.opacity, md.opacity)
     if (this._shader.uniforms.overlayAlphaShader)
       gl.uniform1f(
         this._shader.uniforms.overlayAlphaShader,
@@ -267,6 +266,13 @@ export class SliceRenderer extends NVRenderer {
       gl.uniform1f(
         this._shader.uniforms.overlayOutlineWidth,
         md.overlayOutlineWidth ?? 0,
+      )
+    if (this._shader.uniforms.checkerSize)
+      gl.uniform1f(this._shader.uniforms.checkerSize, md.checkerSize)
+    if (this._shader.uniforms.isBackgroundMasking)
+      gl.uniform1i(
+        this._shader.uniforms.isBackgroundMasking,
+        md.isBackgroundMasking ? 1 : 0,
       )
 
     // Chunked-volume sampling transform (identity for non-chunked volumes)

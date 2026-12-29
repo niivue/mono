@@ -29,8 +29,10 @@ struct SliceUniforms {
     chunkDataOrigin: vec3f,
     drawRimWidth: f32,            // rim probe distance in pixels, chunkDataOrigin's pad lane (float 59)
     chunkDataSize: vec3f,
+    checkerSize: f32,             // checkerboard square in scene units, 0 = off, negative = squares swapped; chunkDataSize's pad lane (float 63)
     volumeTexDimsFull: vec3f,     // full volume voxel dims (texture-size-independent)
     fadeAlpha: f32,               // streaming cross-fade weight [0,1]; 1 = fully present
+    isBackgroundMasking: i32,
 };
 
 @group(0) @binding(0) var<uniform> u: SliceUniforms;
@@ -46,6 +48,7 @@ struct SliceUniforms {
 struct VertexOutput {
     @builtin(position) position: vec4f,
     @location(0) texPos: vec3f,
+    @location(1) checkerMM: vec2f,
 };
 
 @vertex
@@ -86,6 +89,10 @@ fn vertex_main(@builtin(vertex_index) vIdx: u32) -> VertexOutput {
     var out: VertexOutput;
     out.position = u.mvpMtx * mm;
     out.texPos = texPos;
+    // In-plane mm from the volume corner, along the voxel axes: squares stay
+    // square and fixed to the anatomy whatever the voxel shape, zoom or tilt.
+    let mmPos = texPos * vec3f(length(u.frac2mm[0].xyz), length(u.frac2mm[1].xyz), length(u.frac2mm[2].xyz));
+    out.checkerMM = select(select(mmPos.xy, mmPos.xz, u.axCorSag > 0), mmPos.yz, u.axCorSag > 1);
     return out;
 }
 
@@ -195,9 +202,21 @@ fn fragment_main(in: VertexOutput) -> @location(0) vec4f {
             }
             // 2: the fused colour is already linear, its alpha is for 3D
             if (u.isChannelStack == 2) { ocolor.a = u.overlayOpacity; }
-            let a = color.a + ocolor.a * (1.0 - color.a);
-            if (a > 0.0) {
-                color = vec4f(mix(color.rgb, ocolor.rgb, ocolor.a / a), a);
+            if (u.checkerSize != 0.0) {
+                // Squares alternate base and overlay, unblended. Background masking
+                // clears only the overlay's alpha, and skips bricks: keep the base there.
+                let square = floor(in.checkerMM / abs(u.checkerSize));
+                let isOdd = fract((square.x + square.y) * 0.5) > 0.25;
+                let isMasked = u.isBackgroundMasking != 0 && background.a == 0.0;
+                if (isOdd == (u.checkerSize > 0.0) && !isMasked) {
+                    let isClipped = u.isAlphaClipDark != 0 && ocolor.a == 0.0;
+                    color = vec4f(ocolor.rgb, select(1.0, 0.0, isClipped));
+                }
+            } else {
+                let a = color.a + ocolor.a * (1.0 - color.a);
+                if (a > 0.0) {
+                    color = vec4f(mix(color.rgb, ocolor.rgb, ocolor.a / a), a);
+                }
             }
         }
     }

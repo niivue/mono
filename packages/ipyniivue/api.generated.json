@@ -1419,6 +1419,17 @@
       "doc": null
     },
     {
+      "jsName": "volumeCheckerboardSize",
+      "pyName": "volume_checkerboard_size",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Compare two volumes on 2D slices as a checkerboard: squares this many mm\nwide alternate between the base and the overlay, each at full strength\n(opacity only hides, at 0). 0, the default, blends them as usual. For a\ntint per volume, give each its own colormap. The 3D render, a channel stack\nand `volumeIsV1SliceShader` lines are unaffected."
+    },
+    {
       "jsName": "volumeGradientOpacity",
       "pyName": "volume_gradient_opacity",
       "tsType": "number",
@@ -1472,6 +1483,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": "Blend volumes[0] with the overlays as an equal channel instead of drawing\nit as an opaque base; slices draw the fused channels on black.\nPair with volumeOverlayColorBlend = OVERLAY_COLOR_BLEND.MAX for\nfluorescence-style fusion. See VolumeRenderConfig.isChannelStack for how\ncolormap and opacity weigh in. Ignored with a single volume, while\nvolumes[0] is chunked unless every volume is streamed, and in\nmulti-instance mode. A hidden or\nopacity-0 volume drops out of the blend, and a PAQD volume keeps its own\natlas path rather than joining as a channel."
+    },
+    {
+      "jsName": "volumeIsCheckerboardSwapped",
+      "pyName": "volume_is_checkerboard_swapped",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Trade the squares of `volumeCheckerboardSize`: the overlay is drawn where\nthe base was. Toggle it on a timer to flicker between the two."
     },
     {
       "jsName": "volumeIsColormapAlphaOn2D",

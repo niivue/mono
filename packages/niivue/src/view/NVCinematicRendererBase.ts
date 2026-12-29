@@ -6,6 +6,7 @@ import {
   type CinematicFrameOptions,
   CinematicFrameTimer,
   type CinematicGeometry,
+  type CinematicPaqd,
   type CinematicTileInput,
   tileKey,
 } from './NVCinematic'
@@ -49,6 +50,7 @@ export abstract class NVCinematicRendererBase<
   protected optionsKey = ''
   // Borrowed from the standard renderer; it owns the texture and its updates.
   protected overlayTex: TTex | null = null
+  protected paqd: CinematicPaqd<TTex> | null = null
   protected overlayVersion = -1
   protected timer = new CinematicFrameTimer()
   protected isRefining = false
@@ -97,15 +99,18 @@ export abstract class NVCinematicRendererBase<
     drawing: CinematicDrawing | null,
     options: CinematicFrameOptions,
     overlayTex: TTex | null,
+    paqd: CinematicPaqd<TTex> | null,
     overlayVersion: number,
   ): boolean {
     this.preparedThisFrame = true
     if (!this.isReady) return false
     if (
       overlayTex !== this.overlayTex ||
-      (overlayTex && overlayVersion !== this.overlayVersion)
+      paqd?.tex !== this.paqd?.tex ||
+      ((overlayTex || paqd) && overlayVersion !== this.overlayVersion)
     ) {
       this.overlayTex = overlayTex
+      this.paqd = paqd
       this.overlayVersion = overlayVersion
       for (const tile of this.tiles.values()) tile.key = ''
       this._onOverlayChanged()
@@ -236,6 +241,7 @@ export abstract class NVCinematicRendererBase<
     this.tfColor = this.tfMat = this.tfMaxA = null
     this.geometry = null
     this.overlayTex = null
+    this.paqd = null
     this.overlayVersion = -1
     this.tf = null
     this.cpu = new CinematicCpuCache()

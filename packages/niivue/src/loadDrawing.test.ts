@@ -37,6 +37,32 @@ test('equalDimsFlippedAffine_remapsByPosition', async () => {
   expect(Array.from(nv.drawingVolume?.img as Uint8Array).indexOf(1)).toBe(2)
 })
 
+test('flat2DImage_loadsADrawingSavedOnItsGrid', async () => {
+  // ITK leaves both the third dim and the slice column 0.
+  const flat = [...IDENTITY]
+  flat[10] = 0
+  const img = Uint8Array.of(0, 1, 0, 0, 0, 0)
+  const bytes = createNiftiArray([3, 2, 1], [1, 1, 1], flat, 2, img)
+  new DataView(bytes.buffer, bytes.byteOffset).setInt16(46, 0, true) // dim[3]
+  const file = new File([bytes], 'd.nii')
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: file }])
+  expect(await nv.loadDrawing(file)).toBe(true)
+  expect(Array.from(nv.drawingVolume?.img as Uint8Array)).toEqual([...img])
+})
+
+test('flat2DImage_refusesANaNAffineMaskOfAnotherSpacing', async () => {
+  const flat = (dx: number, affine: number[]) => {
+    const img = Uint8Array.of(0, 1, 0, 0, 0, 0)
+    const bytes = createNiftiArray([3, 2, 1], [dx, 1, 1], affine, 2, img)
+    return new File([bytes], 'd.nii')
+  }
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: flat(2, [2, ...IDENTITY.slice(1)]) }])
+  const nan = [-1, -1, NaN, 0, 0, NaN, NaN, 0, 0, NaN, NaN, NaN, 0, 0, 0, 1]
+  expect(await nv.loadDrawing(flat(1, nan))).toBe(false)
+})
+
 test('equalDimsNoSpatialTransform_keepsIndexCopy', async () => {
   // Background 7 voxels off in y, so no affine the raw file might be given
   // matches it: only the index-copy branch loads this.

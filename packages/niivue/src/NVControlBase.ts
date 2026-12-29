@@ -315,6 +315,7 @@ import {
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
+  repairGeometry,
   shownFrame,
   spatialCode,
   transformFields,
@@ -9338,6 +9339,7 @@ export default class NiiVue extends EventTarget {
         img instanceof ArrayBuffer
           ? new Uint8Array(img)
           : new Uint8Array(img.buffer, img.byteOffset, img.byteLength)
+      repairGeometry(nii.hdr) // as the background's was
       const nd = nii.hdr.dims
       const drawVoxels = nd[1] * nd[2] * nd[3]
       if (imgData.length < drawVoxels) {

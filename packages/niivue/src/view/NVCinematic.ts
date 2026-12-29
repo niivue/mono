@@ -20,7 +20,7 @@ export const HIDDEN_LABEL = 255
 /** Material table width in RGBA32F texels: two per label id. */
 export const MATERIAL_TEXELS = 512
 /** March uniform size in floats (see packMarchParams and cinematic.wgsl Params). */
-export const MARCH_PARAM_FLOATS = 140
+export const MARCH_PARAM_FLOATS = 144
 /** Display uniform size in floats (see packDisplayParams). */
 export const DISPLAY_PARAM_FLOATS = 16
 export const EXT_PARAM_FLOATS = 24
@@ -495,6 +495,7 @@ export function packMarchParams(p: {
   labelInfo: readonly number[]
   overlayInfo: readonly number[]
   clipColor?: readonly number[]
+  paqd?: ArrayLike<number>
 }): Float32Array {
   const s = p.options
   const { geometry: geo, tf } = p
@@ -535,6 +536,7 @@ export function packMarchParams(p: {
   const lightingMode = s.isDeferredLighting ? 2 : s.isStochasticLighting ? 1 : 0
   out.set([lightingMode, opacity, tf.cutSolid, cutExtinction], 132)
   out.set(p.clipColor ?? [0, 0, 0, 0], 136)
+  out.set(p.paqd ?? [0, 0, 0, 0], 140)
   return out
 }
 
@@ -642,6 +644,8 @@ export type CinematicTileInput = {
   isBackgroundVisible: boolean
   gamma: number
   isOverlayOpacityCorrected: boolean
+  /** `volumePaqdUniforms`. */
+  paqdUniforms: ArrayLike<number>
   background: ArrayLike<number>
 }
 
@@ -658,6 +662,7 @@ export function tileKey(optionsKey: string, t: CinematicTileInput): string {
     t.isBackgroundVisible,
     t.gamma,
     t.isOverlayOpacityCorrected,
+    Array.from(t.paqdUniforms).join(),
     Array.from(t.background).join(),
   ].join('|')
 }
@@ -670,6 +675,7 @@ export function tileMarchParams(
   options: CinematicFrameOptions,
   labelInfo: readonly number[],
   hasOverlay: boolean,
+  hasPaqd: boolean,
 ): Float32Array {
   return packMarchParams({
     geometry,
@@ -689,6 +695,7 @@ export function tileMarchParams(
       t.isOverlayOpacityCorrected ? 1 : 0,
     ],
     clipColor: clipTint(t.clipPlaneColor),
+    paqd: hasPaqd ? t.paqdUniforms : undefined,
   })
 }
 
@@ -780,6 +787,9 @@ export function resampleLabelIds(
   return out
 }
 
+/** The PAQD layer's voxels and label colours, borrowed from the volume renderer. */
+export type CinematicPaqd<TTex> = { tex: TTex; lut: TTex }
+
 /** The drawing as cinematic's labels. */
 export type CinematicDrawing = {
   vol: NVImage
@@ -839,14 +849,14 @@ export function cinematicOptionsForFrame(
     : { ...options, labelMode: 'only' }
 }
 
-/** The standard overlay texture may be borrowed only without label, PAQD or streamed layers (PAQD lives in its own texture). */
+/** The standard overlay texture may be borrowed only without label or streamed layers (PAQD has its own texture). */
 export function canUseCinematicOverlays(volumes: readonly NVImage[]): boolean {
   return volumes
     .slice(1)
     .every(
       (v) =>
         drawnOpacity(v) <= 0 ||
-        (!v.colormapLabel && !isPaqd(v.hdr) && !v.chunkPlan && !v.chunkSource),
+        ((!v.colormapLabel || isPaqd(v.hdr)) && !v.chunkPlan && !v.chunkSource),
     )
 }
 

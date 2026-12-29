@@ -8,6 +8,7 @@
 
 import { SHADER_CONSTANTS } from '@/view/shaderConstants'
 import { FULLSCREEN_TRI_VERT } from './glUtil'
+import { paqdEaseAlphaGlsl } from './volumeShaderLib'
 
 const header = `#version 300 es
 precision highp float;
@@ -208,6 +209,7 @@ layout(std140) uniform Params {
   vec4 overlayInfo;
   vec4 lighting;
   vec4 clipColor;
+  vec4 paqd;
 } P;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 uniform sampler3D gradTex;
@@ -215,6 +217,8 @@ uniform sampler2D tfColor;
 uniform sampler2D tfMat;
 uniform sampler3D extTex;
 uniform sampler3D overlayTex;
+uniform sampler3D paqdTex;
+uniform sampler2D paqdLut;
 uniform usampler3D matTex;
 layout(location = 0) out vec4 accumOut;
 layout(location = 1) out float depthOut;
@@ -372,6 +376,71 @@ vec3 secondaryLoss(vec3 lift, vec3 n, vec3 A, vec3 B, vec3 lightDF, bool hasClip
     occl = mix(1.0, coneTransmittance(lift, aoDF, P.ext.w, P.ao.y, hasClip, rand(), 0.5, 6.0), P.ao.x);
   }
   return A * (1.0 - occl) + B * (1.0 - shadow);
+}
+
+${paqdEaseAlphaGlsl}
+vec4 samplePaqd(vec3 p) {
+  vec3 dims = vec3(textureSize(paqdTex, 0));
+  vec4 raw = texelFetch(paqdTex, ivec3(clamp(p * dims, vec3(0.0), dims - 1.0)), 0);
+  vec3 c1 = texelFetch(paqdLut, ivec2(int(round(raw.r * 255.0)), 0), 0).rgb;
+  vec3 c2 = texelFetch(paqdLut, ivec2(int(round(raw.g * 255.0)), 0), 0).rgb;
+  return vec4(mix(c1, c2, raw.a / max(raw.b + raw.a, 0.004)), paqdEaseAlpha(raw.b, P.paqd));
+}
+
+vec4 sampleLayer(bool isPaqd, vec3 p) {
+  if (isPaqd) { return samplePaqd(p); }
+  return textureLod(overlayTex, p, 0.0);
+}
+
+struct LayerRay {
+  vec3 ro;
+  vec3 df;
+  float start;
+  float far;
+  float stepMM;
+  float depthPerMM;
+};
+
+void marchLayer(bool isPaqd, LayerRay r, inout vec4 acc, inout float depth) {
+  ivec3 dims = isPaqd ? textureSize(paqdTex, 0) : textureSize(overlayTex, 0);
+  float voxels = r.stepMM * length(r.df * vec3(dims));
+  float t = r.start;
+  float fastStep = 1.9 * r.stepMM;
+  for (int i = 0; i < 8192 && t < r.far; i++) {
+    vec3 p = r.ro + r.df * t;
+    if ((P.overlayInfo.y < 0.5 || isVisible(p)) && sampleLayer(isPaqd, p).a >= 0.01) { break; }
+    t += fastStep;
+  }
+  t = r.start + max(0.0, floor((t - fastStep - r.start) / r.stepMM)) * r.stepMM;
+  // As in the classic renderer, PAQD ignores gamma and the correction flag.
+  bool isCorrected = isPaqd || P.overlayInfo.w > 0.5;
+  vec3 gamma = vec3(isPaqd ? 1.0 : P.overlayInfo.z);
+  vec4 layer = vec4(0.0);
+  float first = 1e30;
+  float farthest = 0.0;
+  for (int i = 0; i < 8192 && t < r.far; i++) {
+    vec3 p = r.ro + r.df * t;
+    if (P.overlayInfo.y < 0.5 || isVisible(p)) {
+      vec4 c = sampleLayer(isPaqd, p);
+      if (c.a >= 0.01) {
+        first = min(first, t);
+        farthest = t;
+        float a = isCorrected ? 1.0 - pow(1.0 - min(c.a, 0.9999), voxels) : c.a;
+        vec3 rgb = srgbToLinear(pow(c.rgb, gamma));
+        layer += (1.0 - layer.a) * vec4(rgb * a, a);
+        if (layer.a > 0.995) { break; }
+      }
+    }
+    t += r.stepMM;
+  }
+  if (layer.a > 0.001) {
+    float amount = layer.a;
+    float behind = max(0.0, farthest - depth / r.depthPerMM) * length(r.df);
+    if (acc.a <= 0.0) { amount = 1.0; }
+    else { amount *= 1.0 - acc.a * pow(min(behind / 0.5, 1.0), 0.3); }
+    acc = vec4(mix(acc.rgb, layer.rgb, amount), max(acc.a, layer.a));
+    depth = min(depth, first * r.depthPerMM);
+  }
 }
 
 void main() {
@@ -705,46 +774,11 @@ void main() {
     acc = vec4(acc.rgb - loss, acc.a);
   }
 
-  // Standard overlay texture and depth-aware mix; mirrors cinematic.wgsl.
-  if (P.overlayInfo.x > 0.5) {
-    float overlayStep = max(stepMM, P.tf.w);
-    float overlayVoxels = overlayStep * length(df * vec3(textureSize(overlayTex, 0)));
-    float start = rayNear + overlayStep * rayJitter;
-    float overlayT = start;
-    float fastStep = 1.9 * overlayStep;
-    for (int i = 0; i < 8192 && overlayT < rayFar; i++) {
-      vec3 p = ro + df * overlayT;
-      if ((P.overlayInfo.y < 0.5 || isVisible(p)) && textureLod(overlayTex, p, 0.0).a >= 0.01) { break; }
-      overlayT += fastStep;
-    }
-    overlayT = start + max(0.0, floor((overlayT - fastStep - start) / overlayStep)) * overlayStep;
-    vec4 overlay = vec4(0.0);
-    float first = 1e30;
-    float farthest = 0.0;
-    for (int i = 0; i < 8192 && overlayT < rayFar; i++) {
-      vec3 p = ro + df * overlayT;
-      if (P.overlayInfo.y < 0.5 || isVisible(p)) {
-        vec4 c = textureLod(overlayTex, p, 0.0);
-        if (c.a >= 0.01) {
-          first = min(first, overlayT);
-          farthest = overlayT;
-          float a = P.overlayInfo.w > 0.5 ? 1.0 - pow(1.0 - min(c.a, 0.9999), overlayVoxels) : c.a;
-          vec3 rgb = srgbToLinear(pow(c.rgb, vec3(P.overlayInfo.z)));
-          overlay += (1.0 - overlay.a) * vec4(rgb * a, a);
-          if (overlay.a > 0.995) { break; }
-        }
-      }
-      overlayT += overlayStep;
-    }
-    if (overlay.a > 0.001) {
-      float amount = overlay.a;
-      float behind = max(0.0, farthest - depth / depthPerMM) * length(df);
-      if (acc.a <= 0.0) { amount = 1.0; }
-      else { amount *= 1.0 - acc.a * pow(min(behind / 0.5, 1.0), 0.3); }
-      acc = vec4(mix(acc.rgb, overlay.rgb, amount), max(acc.a, overlay.a));
-      depth = min(depth, first * depthPerMM);
-    }
-  }
+  // Overlay and PAQD layers; mirrors cinematic.wgsl.
+  float layerStep = max(stepMM, P.tf.w);
+  LayerRay layerRay = LayerRay(ro, df, rayNear + layerStep * rayJitter, rayFar, layerStep, depthPerMM);
+  if (P.overlayInfo.x > 0.5) { marchLayer(false, layerRay, acc, depth); }
+  if (P.paqd.z != 0.0 || P.paqd.w != 0.0) { marchLayer(true, layerRay, acc, depth); }
   accumOut = acc;
   depthOut = depth;
 }`

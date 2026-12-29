@@ -4,6 +4,7 @@ import {
   type BakedTransferFunction,
   type CinematicDrawing,
   type CinematicFrameOptions,
+  type CinematicPaqd,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -383,6 +384,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     drawing: CinematicDrawing | null,
     options: CinematicFrameOptions,
     overlayTex: WebGLTexture | null,
+    paqd: CinematicPaqd<WebGLTexture> | null,
     overlayVersion: number,
   ): boolean {
     const gl = this.gl
@@ -397,6 +399,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         drawing,
         options,
         overlayTex,
+        paqd,
         overlayVersion,
       )
     )
@@ -608,6 +611,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         options,
         this.labelInfo,
         !!this.overlayTex,
+        !!this.paqd,
       )
       gl.bindBuffer(gl.UNIFORM_BUFFER, this.marchParams)
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, params)
@@ -621,6 +625,8 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         ['matTex', gl.TEXTURE_3D, this.matIdTex],
         ['matTable', gl.TEXTURE_2D, this.matTable],
         ['overlayTex', gl.TEXTURE_3D, this.overlayTex ?? this.gradTex],
+        ['paqdTex', gl.TEXTURE_3D, this.paqd?.tex ?? this.gradTex],
+        ['paqdLut', gl.TEXTURE_2D, this.paqd?.lut ?? this.tfColor],
       ])
       if (tile.frame === 0) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, tile.firstFbo)

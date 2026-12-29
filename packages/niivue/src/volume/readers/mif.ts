@@ -55,7 +55,8 @@ export async function read(
   let TR = 0
   let isDetached = false
   line = readStr()
-  while (pos < len && !line.startsWith('END')) {
+  // A detached header (.mih) stops without END, usually at its `file` line.
+  while (line && !line.startsWith('END')) {
     let items = line.split(':')
     line = readStr()
     if (items.length < 2) break
@@ -122,11 +123,11 @@ export async function read(
         TR = parseFloat(items[0])
         break
       case 'file':
+        // One line per volume can point into the same file: the first starts it.
+        if (isDetached) break
         isDetached = !items[0].startsWith('. ')
-        if (!isDetached) {
-          items = items[0].split(' ')
-          hdr.vox_offset = parseInt(items[1], 10)
-        }
+        // Optional after a file name, where it defaults to 0.
+        hdr.vox_offset = Number(items[0].match(/\s(\d+)$/)?.[1] ?? 0)
         break
       default:
         break
@@ -145,21 +146,18 @@ export async function read(
     }
   }
   if (TR > 0) hdr.pixDims[4] = TR
-  if (isDetached && !pairedImgData) {
-    log.warn('MIH header provided without paired image data')
-  }
+  const source = isDetached ? pairedImgData : buffer
+  if (!source) throw new Error('MIH header needs its image data file')
+  if (isBit) hdr.numBitsPerVoxel = 1
+  const dataEnd = hdr.vox_offset + Math.ceil((nvox * hdr.numBitsPerVoxel) / 8)
+  if (source.byteLength < dataEnd) throw new Error('MIF image is truncated')
+  const data = source.slice(hdr.vox_offset, dataEnd)
 
-  let rawImg: ArrayBuffer
-  if (pairedImgData && isDetached) {
-    rawImg = pairedImgData.slice(0)
-  } else if (isBit) {
+  let rawImg = data
+  if (isBit) {
     hdr.numBitsPerVoxel = 8
     const img8 = new Uint8Array(nvox)
-    const buffer1 = buffer.slice(
-      hdr.vox_offset,
-      hdr.vox_offset + Math.ceil(nvox / 8),
-    )
-    const img1 = new Uint8Array(buffer1)
+    const img1 = new Uint8Array(data)
     let j = 0
     for (let i = 0; i < nvox; i++) {
       const bit = i % 8
@@ -167,11 +165,6 @@ export async function read(
       if (bit === 7) j++
     }
     rawImg = img8.buffer
-  } else {
-    rawImg = buffer.slice(
-      hdr.vox_offset,
-      hdr.vox_offset + nvox * (hdr.numBitsPerVoxel / 8),
-    )
   }
 
   // Before any typed view: a foreign-order float can read as NaN, and copying

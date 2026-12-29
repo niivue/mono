@@ -255,9 +255,9 @@ const expected: Record<string, Record<string, unknown>> = {
     dims: [3, 4, 3, 2, 0, 0, 0, 0],
     pixDims: [1, 1, 1, 1, 1, 0, 0, 0],
     affine: [
-      [0, 0, -1, 1],
-      [-1, 0, 0, 0.5],
-      [0, -1, 0, 0],
+      [0, 0, -1, 0],
+      [-1, 0, 0, 1],
+      [0, -1, 0, 0.5],
       [0, 0, 0, 1],
     ],
     datatypeCode: 512,
@@ -272,9 +272,9 @@ const expected: Record<string, Record<string, unknown>> = {
     dims: [3, 4, 3, 2, 0, 0, 0, 0],
     pixDims: [1, 1.5, 2, 3, 1, 0, 0, 0],
     affine: [
-      [0, 0, -1.5, 1.5],
-      [-2, 0, 0, 1],
-      [0, -3, 0, 0],
+      [0, 0, -3, 0],
+      [-1.5, 0, 0, 1.5],
+      [0, -2, 0, 1],
       [0, 0, 0, 1],
     ],
     datatypeCode: 2,
@@ -588,4 +588,24 @@ test('a Fortran-ordered npy opens as its C-ordered twin', async () => {
   const f = await npy.read(npyFile('<i8', new BigInt64Array(fOrder), 'True'))
   expect(f.hdr.dims).toEqual(c.hdr.dims)
   expect([...new BigInt64Array(f.img as ArrayBuffer)]).toEqual(cOrder)
+})
+
+test('mif: a detached header without END reads its data file from the offset', async () => {
+  const head = (type: string, file: string) =>
+    concat(
+      enc.encode(
+        `mrtrix image\ndim: 3,1,1\nvox: 1,1,1\nlayout: +0,+1,+2\ndatatype: ${type}\nfile: ${file}\n`,
+      ),
+    )
+  const voxels = async (type: string, file: string, data: number[]) => {
+    const paired = concat(new Uint8Array(data))
+    const { img } = await mif.read(head(type, file), 'a.mih', paired)
+    return [...new Uint8Array(img as ArrayBuffer)]
+  }
+  expect(await voxels('UInt8', 'a.dat 2', [91, 92, 7, 8, 9])).toEqual([7, 8, 9])
+  expect(
+    await voxels('UInt8', 'a.dat 0\nfile: a.dat 3', [1, 2, 3, 4, 5, 6]),
+  ).toEqual([1, 2, 3])
+  expect(await voxels('Bit', 'a.dat', [0b10100000])).toEqual([1, 0, 1])
+  await expect(voxels('UInt8', 'a.dat', [7])).rejects.toThrow('truncated')
 })

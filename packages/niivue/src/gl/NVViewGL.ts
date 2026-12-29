@@ -19,6 +19,7 @@ import type { BoxTile } from '@/view/NVBoxEdges'
 import type {
   CinematicDrawing,
   CinematicFrameOptions,
+  CinematicPaqd,
   CinematicTileInput,
 } from '@/view/NVCinematic'
 import type { GlyphBatch } from '@/view/NVFont'
@@ -348,6 +349,7 @@ export default class NVGlview extends NVViewBase<
     drawn: CinematicDrawing | null,
     opts: CinematicFrameOptions,
     overlay: WebGLTexture | null,
+    paqd: CinematicPaqd<WebGLTexture> | null,
     overlayVersion: number,
   ): boolean {
     return this.cinematicRenderer.prepare(
@@ -356,6 +358,7 @@ export default class NVGlview extends NVViewBase<
       drawn,
       opts,
       overlay,
+      paqd,
       overlayVersion,
     )
   }

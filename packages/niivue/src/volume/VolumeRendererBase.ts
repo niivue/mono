@@ -874,7 +874,7 @@ export abstract class VolumeRendererBase<
     const standardVols = visible.filter((v) => !isPaqd(v.hdr))
 
     if (paqdVols.length > 0) {
-      const prepared = preparePaqdOverlayData(baseVol, paqdVols[0], dimsOut)
+      const prepared = preparePaqdOverlayData(baseVol, paqdVols, dimsOut)
       if (prepared) {
         const { paqdData, lut256 } = prepared
         this.paqdPickGrid = { data: paqdData, dims: dimsOut }

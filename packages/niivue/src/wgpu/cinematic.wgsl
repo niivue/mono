@@ -24,6 +24,7 @@ struct Params {
   overlayInfo: vec4f, // standard overlays on, clip with anatomy, inverse gamma, correct step opacity
   lighting: vec4f, // mode (0 = exact, 1 = unbiased stochastic, 2 = 2-layer deferred), opacity correction, cut faces: 1 / peak alpha (0 = off), extinction per refStep
   clipColor: vec4f, // cut-face tint: rgb (sRGB), strength (0 = none)
+  paqd: vec4f, // volumePaqdUniforms; zeros without a PAQD layer
 }
 
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
@@ -42,6 +43,8 @@ override LIGHT_MODE: u32 = 0u;
 @group(0) @binding(10) var matTable: texture_2d<f32>;
 @group(0) @binding(11) var<storage, read_write> depthOut: array<f32>; // NDC depth of the first hit, frame 0
 @group(0) @binding(12) var overlayTex: texture_3d<f32>;
+@group(0) @binding(13) var paqdTex: texture_3d<f32>;
+@group(0) @binding(14) var paqdLut: texture_2d<f32>;
 
 var<private> rng: u32;
 
@@ -85,6 +88,75 @@ fn isVisible(p: vec3f) -> bool {
     inAll = inAll && (dot(P.clip[i].xyz, p) - P.clip[i].w >= 0.0);
   }
   return inAll != (P.clipInfo.y > 0.5);
+}
+
+// PAQD voxel (label 1, label 2, probability 1, probability 2) to colour and
+// eased opacity, as rayMarchPaqd in render.wgsl.
+fn samplePaqd(p: vec3f) -> vec4f {
+  let dims = vec3f(textureDimensions(paqdTex));
+  let raw = textureLoad(paqdTex, vec3i(clamp(p * dims, vec3f(0.0), dims - 1.0)), 0);
+  let c1 = textureLoad(paqdLut, vec2i(i32(round(raw.r * 255.0)), 0), 0).rgb;
+  let c2 = textureLoad(paqdLut, vec2i(i32(round(raw.g * 255.0)), 0), 0).rgb;
+  return vec4f(mix(c1, c2, raw.a / max(raw.b + raw.a, 0.004)), paqdEaseAlpha(raw.b, P.paqd));
+}
+
+fn sampleLayer(isPaqd: bool, p: vec3f) -> vec4f {
+  if (isPaqd) { return samplePaqd(p); }
+  return textureSampleLevel(overlayTex, samp, p, 0.0);
+}
+
+struct LayerRay {
+  ro: vec3f,
+  df: vec3f,
+  start: f32,
+  far: f32,
+  step: f32,
+  depthPerMM: f32,
+}
+
+// Unlit march of the overlay or PAQD texture, mixed into `acc` by depth.
+// `isPaqd` is a constant at each call, so each compiles to its own loop.
+fn marchLayer(isPaqd: bool, r: LayerRay, acc: ptr<function, vec4f>, depth: ptr<function, f32>) {
+  let dims = select(textureDimensions(overlayTex), textureDimensions(paqdTex), isPaqd);
+  let voxels = r.step * length(r.df * vec3f(dims));
+  var t = r.start;
+  let fastStep = 1.9 * r.step;
+  for (var i = 0; i < 8192 && t < r.far; i++) {
+    let p = r.ro + r.df * t;
+    if ((P.overlayInfo.y < 0.5 || isVisible(p)) && sampleLayer(isPaqd, p).a >= 0.01) { break; }
+    t += fastStep;
+  }
+  t = r.start + max(0.0, floor((t - fastStep - r.start) / r.step)) * r.step;
+  // As in the classic renderer, PAQD ignores gamma and the correction flag.
+  let isCorrected = isPaqd || P.overlayInfo.w > 0.5;
+  let gamma = vec3f(select(P.overlayInfo.z, 1.0, isPaqd));
+  var layer = vec4f(0.0);
+  var first = 1e30;
+  var farthest = 0.0;
+  for (var i = 0; i < 8192 && t < r.far; i++) {
+    let p = r.ro + r.df * t;
+    if (P.overlayInfo.y < 0.5 || isVisible(p)) {
+      let c = sampleLayer(isPaqd, p);
+      if (c.a >= 0.01) {
+        first = min(first, t);
+        farthest = t;
+        let a = select(c.a, 1.0 - pow(1.0 - min(c.a, 0.9999), voxels), isCorrected);
+        let rgb = srgbToLinear(pow(c.rgb, gamma));
+        layer += (1.0 - layer.a) * vec4f(rgb * a, a);
+        if (layer.a > 0.995) { break; }
+      }
+    }
+    t += r.step;
+  }
+  // Match the classic renderer's depth-aware overlay mix, in texture units.
+  if (layer.a > 0.001) {
+    var amount = layer.a;
+    let behind = max(0.0, farthest - *depth / r.depthPerMM) * length(r.df);
+    if ((*acc).a <= 0.0) { amount = 1.0; }
+    else { amount *= 1.0 - (*acc).a * pow(min(behind / 0.5, 1.0), 0.3); }
+    *acc = vec4f(mix((*acc).rgb, layer.rgb, amount), max((*acc).a, layer.a));
+    *depth = min(*depth, first * r.depthPerMM);
+  }
 }
 
 // Cone-traced transmittance with precomputed frac-space direction `df`,
@@ -558,49 +630,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     acc = vec4f(acc.rgb - loss, acc.a);
   }
 
-  // Reuse the standard renderer's classified, registered overlay texture.
+  // Overlays the standard renderer has already registered to the background.
   // A separate march preserves activations in transparent/removed anatomy;
   // clipPlaneOverlay opts into clipping them with the background.
-  if (P.overlayInfo.x > 0.5) {
-    let overlayStep = max(stepMM, P.tf.w);
-    let overlayVoxels = overlayStep * length(df * vec3f(textureDimensions(overlayTex)));
-    let start = rayNear + overlayStep * rayJitter;
-    var overlayT = start;
-    let fastStep = 1.9 * overlayStep;
-    for (var i = 0; i < 8192 && overlayT < rayFar; i++) {
-      let p = ro + df * overlayT;
-      if ((P.overlayInfo.y < 0.5 || isVisible(p)) && textureSampleLevel(overlayTex, samp, p, 0.0).a >= 0.01) { break; }
-      overlayT += fastStep;
-    }
-    overlayT = start + max(0.0, floor((overlayT - fastStep - start) / overlayStep)) * overlayStep;
-    var overlay = vec4f(0.0);
-    var first = 1e30;
-    var farthest = 0.0;
-    for (var i = 0; i < 8192 && overlayT < rayFar; i++) {
-      let p = ro + df * overlayT;
-      if (P.overlayInfo.y < 0.5 || isVisible(p)) {
-        let c = textureSampleLevel(overlayTex, samp, p, 0.0);
-        if (c.a >= 0.01) {
-          first = min(first, overlayT);
-          farthest = overlayT;
-          let a = select(c.a, 1.0 - pow(1.0 - min(c.a, 0.9999), overlayVoxels), P.overlayInfo.w > 0.5);
-          let rgb = srgbToLinear(pow(c.rgb, vec3f(P.overlayInfo.z)));
-          overlay += (1.0 - overlay.a) * vec4f(rgb * a, a);
-          if (overlay.a > 0.995) { break; }
-        }
-      }
-      overlayT += overlayStep;
-    }
-    // Match the classic renderer's depth-aware overlay mix, in texture units.
-    if (overlay.a > 0.001) {
-      var amount = overlay.a;
-      let behind = max(0.0, farthest - depth / depthPerMM) * length(df);
-      if (acc.a <= 0.0) { amount = 1.0; }
-      else { amount *= 1.0 - acc.a * pow(min(behind / 0.5, 1.0), 0.3); }
-      acc = vec4f(mix(acc.rgb, overlay.rgb, amount), max(acc.a, overlay.a));
-      depth = min(depth, first * depthPerMM);
-    }
-  }
+  let layerStep = max(stepMM, P.tf.w);
+  let layerRay = LayerRay(ro, df, rayNear + layerStep * rayJitter, rayFar, layerStep, depthPerMM);
+  if (P.overlayInfo.x > 0.5) { marchLayer(false, layerRay, &acc, &depth); }
+  if (P.paqd.z != 0.0 || P.paqd.w != 0.0) { marchLayer(true, layerRay, &acc, &depth); }
 
   let idx = gid.y * res.x + gid.x;
   let prev = select(accum[idx], vec4f(0.0), frame == 0u);

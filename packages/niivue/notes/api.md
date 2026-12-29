@@ -132,7 +132,7 @@ small voxels rays saturate in the dim partial-volume rim of a surface.
 | `COMPOSITE` (0, default) | emission-absorption OVER | a solid, depth-ordered object |
 | `MAXIMUM` (1) | maximum-intensity projection | the brightest sample per ray, through everything in front of it |
 | `SLICES` (2) | orthogonal slices | the three crosshair planes, composited front to back |
-| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus statistical overlays, a label volume or the drawing |
+| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus statistical overlays, a label volume or the drawing, and PAQD atlases |
 
 `SLICES` does not ray-march: it takes at most three samples per ray, so it is
 the cheapest 3D view. Overlays, PAQD and the drawing are sampled on the planes
@@ -150,7 +150,7 @@ surface ramp, `surface`, and `normalize` to calibrate uncalibrated intensities;
 calibrated volumes use the colormap's own `min`/`max`), and its `hiddenLabels`
 hide structures. With no overlay or label volume visible, the drawing is the
 labels, with `drawColormap` as materials; `drawOpacity` only turns it on or off
-(0). Without visible label, PAQD or streamed overlays, standard overlays use the same
+(0). Without visible label or streamed overlays, standard overlays use the same
 registration, colormaps, positive/negative thresholds, opacity and visibility
 as the other render modes (`loadVolumes` / `setVolume`). They are unlit volumes,
 mixed by depth; `clipPlaneOverlay` clips them with the anatomy when enabled;
@@ -158,7 +158,7 @@ mixed by depth; `clipPlaneOverlay` clips them with the anatomy when enabled;
 voxels match `COMPOSITE`) apply. They reuse the existing overlay texture and do
 not cast anatomical shadows. A hidden background (`opacity: 0` or
 `visible: false`) still shows the overlays. Not drawn: statistics mixed with a
-visible label volume (the labels draw, one warning), PAQD and streamed overlays
+visible label volume (the labels draw, one warning), streamed overlays
 (one warning), channel stacks, and a drawing with a visible overlay or label
 volume (one warning). Meshes and the crosshair composite by depth. A
 streamed background is traced only under a `'slices'` budget plan, from its

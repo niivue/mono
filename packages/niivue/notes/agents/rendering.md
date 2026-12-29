@@ -49,4 +49,4 @@ baked alpha instead.
 
 ### PAQD (probabilistic atlas with quantized distances)
 
-GPU-side visualization: raw data (idx1, idx2, prob1, prob2 as rgba8unorm) uploaded with 256-entry label LUT texture. Shaders perform LUT lookup, probability-weighted blending, and alpha easing. **Split sampling**: label indices use nearest-neighbor; probabilities use linear interpolation.
+GPU-side visualization: raw data (idx1, idx2, prob1, prob2 as rgba8unorm) uploaded with 256-entry label LUT texture. Shaders perform LUT lookup, probability-weighted blending, and alpha easing. **Split sampling**: label indices use nearest-neighbor; probabilities use linear interpolation. Several atlases merge into one layer and LUT on the CPU (`preparePaqdOverlayData`): 255 shown labels in all, renumbered, the two likeliest per voxel.

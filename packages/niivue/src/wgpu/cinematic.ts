@@ -3,6 +3,7 @@ import {
   type BakedTransferFunction,
   type CinematicDrawing,
   type CinematicFrameOptions,
+  type CinematicPaqd,
   type CinematicTileInput,
   DISPLAY_PARAM_FLOATS,
   EXT_PARAM_FLOATS,
@@ -24,6 +25,7 @@ import displayWGSL from './cinematicDisplay.wgsl?raw'
 import downsampleWGSL from './cinematicDownsample.wgsl?raw'
 import extinctionWGSL from './cinematicExtinction.wgsl?raw'
 import gradientWGSL from './cinematicGradient.wgsl?raw'
+import { paqdEaseAlphaWgsl } from './volumeShaderLib'
 
 /** Per-tile accumulation, keyed by tile index. */
 interface TileState extends CinematicTileStateBase {
@@ -96,7 +98,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         },
       })
     this.marchModule = device.createShaderModule({
-      code: commonWGSL + marchWGSL,
+      code: commonWGSL + paqdEaseAlphaWgsl + marchWGSL,
     })
     this.marchPipelines = [null, null, null]
     this.marchPipelines[0] = this._marchPipeline(0)
@@ -276,6 +278,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
     drawing: CinematicDrawing | null,
     options: CinematicFrameOptions,
     overlayTex: GPUTexture | null,
+    paqd: CinematicPaqd<GPUTexture> | null,
     overlayVersion: number,
   ): boolean {
     if (!this.device) {
@@ -289,6 +292,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         drawing,
         options,
         overlayTex,
+        paqd,
         overlayVersion,
       )
     )
@@ -497,6 +501,14 @@ export class CinematicRenderer extends NVCinematicRendererBase<
           binding: 12,
           resource: (this.overlayTex ?? this.gradTex).createView(),
         },
+        {
+          binding: 13,
+          resource: (this.paqd?.tex ?? this.gradTex).createView(),
+        },
+        {
+          binding: 14,
+          resource: (this.paqd?.lut ?? this.tfColor).createView(),
+        },
       ],
     })
     return tile.marchBindGroup
@@ -534,6 +546,7 @@ export class CinematicRenderer extends NVCinematicRendererBase<
         options,
         this.labelInfo,
         !!this.overlayTex,
+        !!this.paqd,
       )
       device.queue.writeBuffer(
         tile.params,

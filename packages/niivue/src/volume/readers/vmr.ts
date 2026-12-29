@@ -7,10 +7,12 @@ export const extensions = ['vmr', 'v16']
 export const type = 'nii'
 
 function bvAffine(hdr: NIFTI1): number[][] {
+  // File axes run anterior-posterior, superior-inferior, right-left.
+  const [, ap, si, rl] = hdr.pixDims
   return [
-    [0, 0, -hdr.pixDims[1], (hdr.dims[1] - 2) * 0.5 * hdr.pixDims[1]],
-    [-hdr.pixDims[2], 0, 0, (hdr.dims[2] - 2) * 0.5 * hdr.pixDims[2]],
-    [0, -hdr.pixDims[3], 0, (hdr.dims[3] - 2) * 0.5 * hdr.pixDims[3]],
+    [0, 0, -rl, (hdr.dims[3] - 2) * 0.5 * rl],
+    [-ap, 0, 0, (hdr.dims[1] - 2) * 0.5 * ap],
+    [0, -si, 0, (hdr.dims[2] - 2) * 0.5 * si],
     [0, 0, 0, 1],
   ]
 }

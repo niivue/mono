@@ -541,6 +541,72 @@ const SCENES: Scene[] = [
     ],
   },
   {
+    // A PAQD atlas draws with a statistical overlay: label 1 (green) is
+    // certain on one side, too improbable to show on the other.
+    name: 'cinematic-paqd',
+    options: {
+      sliceType: RENDER,
+      volumeRenderMode: CINEMATIC,
+      volumeCinematic: { maxFrames: 2 },
+      azimuth: 180,
+      elevation: 0,
+    },
+    setup: async ({ nv, p }) => {
+      nv.addColormap('e2ePaqd', {
+        R: [0, 0],
+        G: [0, 255],
+        B: [0, 0],
+        labels: ['', 'one'],
+      })
+      const paqd = new Uint8Array(4 * 16 ** 3)
+      const values = new Float32Array(16 ** 3)
+      for (let z = 4; z < 12; z++)
+        for (let y = 4; y < 12; y++)
+          for (let x = 2; x < 14; x++) {
+            const i = x + 16 * (y + 16 * z)
+            paqd.set([1, 0, x < 8 ? 255 : 50, 0], 4 * i)
+            if (z > 9) values[i] = 6
+          }
+      const dims: [number, number, number] = [16, 16, 16]
+      await nv.loadVolumes([
+        {
+          url: p.nifti({
+            name: 'base.nii',
+            dims,
+            img: new Uint8Array(16 ** 3).fill(100),
+          }),
+          calMin: 0,
+          calMax: 255,
+          opacity: 0,
+        },
+        {
+          url: p.nifti({
+            name: 'paqd.nii',
+            dims,
+            datatype: 2304,
+            intent: 1002,
+            img: paqd,
+          }),
+          colormap: 'e2ePaqd',
+        },
+        {
+          url: p.nifti({ name: 'stats.nii', dims, datatype: 16, img: values }),
+          colormap: 'redyell',
+          calMin: 3,
+          calMax: 6,
+        },
+      ])
+    },
+    steps: [
+      {
+        name: 'low-threshold',
+        run: async ({ nv }) => {
+          nv.volumePaqdUniforms = [0.01, 0.1, 0.5, 1]
+        },
+      },
+    ],
+  },
+  {
     // Labels in CINEMATIC from the first frame (cinematic-labels switches late).
     name: 'cinematic-labels-start',
     options: {

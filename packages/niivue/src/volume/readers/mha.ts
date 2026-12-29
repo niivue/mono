@@ -3,7 +3,12 @@ import { decompressToArrayBuffer } from '@/codecs/NVGz'
 import { log } from '@/logger'
 import { NiiDataType } from '@/NVConstants'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { nifti1Header, swapToNativeEndian } from '@/volume/utils'
+import {
+  getTypedArrayConstructor,
+  isPlatformLittleEndian,
+  nifti1Header,
+  swapToNativeEndian,
+} from '@/volume/utils'
 
 export const extensions = ['mha', 'mhd']
 export const type = 'nii'
@@ -39,6 +44,9 @@ export async function read(
   hdr.littleEndian = true
   let isGz = false
   let isDetached = false
+  let isAscii = false
+  let channels = 1
+  let headerSize = 0
   const mat33 = mat3.fromValues(1, 0, 0, 0, 1, 0, 0, 0, 1)
   const offset = vec3.fromValues(0, 0, 0)
   let matrixRank = -1
@@ -55,6 +63,9 @@ export async function read(
     if (key === 'BinaryDataByteOrderMSB' || key === 'ElementByteOrderMSB')
       hdr.littleEndian = !isTrue
     if (key === 'CompressedData') isGz = isTrue
+    if (key === 'BinaryData') isAscii = !isTrue
+    if (key === 'HeaderSize') headerSize = parseInt(value, 10)
+    if (key === 'ElementNumberOfChannels') channels = parseInt(value, 10)
     if (key === 'DistanceUnits') {
       if (value === 'um') hdr.xyzt_units = 11 // microns, seconds
       isCm = value === 'cm'
@@ -132,6 +143,14 @@ export async function read(
     line = readStr()
   }
 
+  if (channels > 1) {
+    if (hdr.datatypeCode !== NiiDataType.DT_UINT8 || ![3, 4].includes(channels))
+      throw new Error(`Unsupported MHA channels: ${channels}`)
+    hdr.datatypeCode =
+      channels === 3 ? NiiDataType.DT_RGB24 : NiiDataType.DT_RGBA32
+    hdr.numBitsPerVoxel = 8 * channels
+  }
+
   // NIfTI has no code for cm.
   if (isCm) {
     vec3.scale(offset, offset, 10)
@@ -161,15 +180,30 @@ export async function read(
   if (bytes[pos] === 10) pos++
   hdr.vox_offset = pos
 
-  let dataSection: ArrayBuffer
-  if (isDetached && pairedImgData) {
-    dataSection = pairedImgData.slice(0)
-  } else {
-    dataSection = buffer.slice(hdr.vox_offset)
-  }
+  const imgBytes =
+    (hdr.dims.slice(1).reduce((n, d) => n * d, 1) * hdr.numBitsPerVoxel) / 8
+  const file = isDetached ? pairedImgData : buffer
+  if (!file) throw new Error('MHD needs its data file')
+  // As MetaIO: from the start of the file, or -1 for voxels that end it. Never
+  // inside this header, which a short file would show as voxels.
+  if (headerSize === -1 && !isGz && !isAscii)
+    headerSize = file.byteLength - imgBytes
+  let dataSection = file.slice(Math.max(isDetached ? 0 : pos, headerSize))
   if (isGz) {
     dataSection = await decompressToArrayBuffer(new Uint8Array(dataSection))
   }
+  if (isAscii) {
+    // Colour types hold bytes.
+    const Values = getTypedArrayConstructor(hdr.datatypeCode) ?? Uint8Array
+    const text = new TextDecoder().decode(dataSection).trim()
+    dataSection = new Values(text.split(/\s+/).map(Number))
+      .buffer as ArrayBuffer
+    hdr.littleEndian = isPlatformLittleEndian()
+  }
+  if (dataSection.byteLength < imgBytes)
+    throw new Error('MHA image is truncated')
+  if (dataSection.byteLength > imgBytes)
+    dataSection = dataSection.slice(0, imgBytes)
   swapToNativeEndian(hdr, dataSection)
 
   return { hdr, img: dataSection }

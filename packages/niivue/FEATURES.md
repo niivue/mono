@@ -55,7 +55,7 @@ Source of truth: `packages/niivue/src/index.ts` (package exports),
 | `volumes` | Prop (get) | No | `readonly NVImage[]` | Observable list for SwiftUI |
 | `useLoader(…)` | Method | No | Register custom format reader | Usually unused from native |
 
-Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`, `.hdr`+`.img`), NRRD, MRtrix MIF,
+Supported built-in volume formats: NIfTI (`.nii`/`.nii.gz`, `.hdr`+`.img`, Analyze 7.5 pairs), NRRD, MRtrix MIF,
 AFNI HEAD/BRIK, MGH/MGZ, ITK MHD/MHA, ECAT7, DSI Studio FIB/SRC, BMP, V16, VMR,
 NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads through `@niivue/nv-ext-tile/zarr`, DICOM through `@niivue/dcm2niix`, MRC/CCP4 and Gatan DM3/DM4 through `@niivue/nv-ext-em`, Nikon ND2, Zeiss CZI, Leica LIF and Olympus OIR stacks and multi-well plates through `@niivue/nv-ext-microscopy`; MINC is not ported.
 

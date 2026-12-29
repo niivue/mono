@@ -311,15 +311,18 @@ import {
   cloneNiftiHeader,
   dimsForFrames,
   frameHistogram,
+  headerInDisplayOrder,
   isSameGrid,
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
+  repairGeometry,
   shownFrame,
   spatialCode,
   transformFields,
   unifySpatialUnits,
   volumeTR,
+  voxelsInDisplayOrder,
 } from '@/volume/utils'
 import { assignUniqueVolumeIds, uniqueVolumeId } from '@/volume/volumeIds'
 import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
@@ -2313,8 +2316,8 @@ export default class NiiVue extends EventTarget {
    * projection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three
    * crosshair planes, composited front to back, with overlays sampled on them
    * as the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path
-   * tracing of the background volume with one label volume, standard overlays
-   * or the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
+   * tracing of the background volume with the drawing, or PAQD atlases with
+   * one label volume or standard overlays, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
    *
    * Only those four values are stored: a fractional value rounds to the
    * nearest mode and anything else falls back to COMPOSITE (see
@@ -8415,7 +8418,13 @@ export default class NiiVue extends EventTarget {
       return false
     }
     if (!this._checkBounds(volumes, volumeByIndex, 'Volume')) return false
-    const volume = volumes[volumeByIndex]
+    // A drawing is on the background's grid.
+    const volume = volumes[isSaveDrawing ? 0 : volumeByIndex]
+    const outName = filename || 'image.nii'
+    // Readers ignore the affine of a NIfTI with both transform codes 0, so a
+    // picture stored top row first would reopen upside down.
+    const isDisplayOrder =
+      !!volume.isOrientationUnknown && /\.nii(\.gz)?$/i.test(outName)
     let hdr = volume.hdr
     let imgBuffer: ArrayBuffer
     if (isSaveDrawing) {
@@ -8439,12 +8448,12 @@ export default class NiiVue extends EventTarget {
         hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
         hdr.intent_name = 'freesurfer'
       }
-      // Reorient drawing from RAS to native voxel order
-      const nativeDrawing = reorientDrawingToNative(
-        volume,
-        getDrawingBitmap(this.model.drawingVolume),
-      )
-      imgBuffer = nativeDrawing.buffer as ArrayBuffer
+      // The bitmap is in displayed (RAS) order.
+      const bitmap = getDrawingBitmap(this.model.drawingVolume)
+      // Copied: the bitmap can be a view of a larger buffer.
+      imgBuffer = new Uint8Array(
+        isDisplayOrder ? bitmap : reorientDrawingToNative(volume, bitmap),
+      ).buffer
     } else {
       if (!volume.img) {
         log.debug('Volume has no image data')
@@ -8462,12 +8471,17 @@ export default class NiiVue extends EventTarget {
           dims: dimsForFrames(hdr.dims, nFrame4D),
         })
       }
+      if (isDisplayOrder)
+        imgBuffer = voxelsInDisplayOrder(
+          volume,
+          hdr.numBitsPerVoxel / 8,
+          imgBuffer,
+        )
     }
-    const buffer = await NVVolume.writeVolume(
-      filename || 'image.nii',
-      hdr,
-      imgBuffer,
-    )
+    if (isDisplayOrder) hdr = headerInDisplayOrder(volume, hdr)
+    const buffer = await NVVolume.writeVolume(outName, hdr, imgBuffer, {
+      isOrientationUnknown: isDisplayOrder,
+    })
     const outBytes = new Uint8Array(buffer)
     if (!filename) {
       return outBytes
@@ -9293,7 +9307,8 @@ export default class NiiVue extends EventTarget {
    * A rotation, rescale or shift that moves any centre further is refused
    * (no resampling); a slighter one loads as if exact.
    * A drawing whose header has no spatial transform (qform and sform codes 0)
-   * is placed by index, so it must match the background's dims.
+   * must match the background's dims. It is placed by index or, if the
+   * orientation of both is unknown, as it would itself be displayed.
    * Resolves false on failure, or when a later `loadDrawing`,
    * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
    * while this one is loading.
@@ -9338,6 +9353,7 @@ export default class NiiVue extends EventTarget {
         img instanceof ArrayBuffer
           ? new Uint8Array(img)
           : new Uint8Array(img.buffer, img.byteOffset, img.byteLength)
+      repairGeometry(nii.hdr) // as the background's was
       const nd = nii.hdr.dims
       const drawVoxels = nd[1] * nd[2] * nd[3]
       if (imgData.length < drawVoxels) {
@@ -9352,7 +9368,18 @@ export default class NiiVue extends EventTarget {
       // index). Any other grid (e.g. a DICOM SEG in its frame order, or a
       // flipped copy) loads only if voxel-aligned.
       const hasTransform = nii.hdr.sform_code > 0 || nii.hdr.qform_code > 0
-      const sameDims = validateDrawingDimensions(nd, back.hdr.dims)
+      // On an image of unknown orientation, a drawing that also states none goes
+      // where it would itself be displayed: a picture's rows are flipped, a
+      // NIfTI's (saveVolume) are not. MetaImage and MRtrix masks have an affine
+      // but no codes, so they stay placed by index.
+      const own =
+        !hasTransform && nii.isOrientationUnknown && back.isOrientationUnknown
+          ? { ...back, hdr: nii.hdr }
+          : null
+      if (own) NVTransforms.calculateRAS(own)
+      const sameDims = own?.dimsRAS
+        ? validateDrawingDimensions(own.dimsRAS, back.dimsRAS)
+        : validateDrawingDimensions(nd, back.hdr.dims)
       // A raw label array's affine is made up by the reader: never remap it.
       if (!hasTransform && !sameDims) {
         log.warn(
@@ -9362,7 +9389,7 @@ export default class NiiVue extends EventTarget {
       }
       const place = (affine: number[][]) =>
         sameDims && (!hasTransform || isSameGrid(affine, back.hdr.affine, nd))
-          ? reorientDrawingToRAS(back, imgData)
+          ? reorientDrawingToRAS(own ?? back, imgData)
           : remapDrawingToRAS(back, imgData, nd, affine)
       const affine = affineInUnitOf(nii, back)
       let drawImg = place(affine)

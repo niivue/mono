@@ -11,9 +11,19 @@
   <body>
     <header>
       <select id="paqdSelect">
-        <option value="rim" selected>Rim</option>
+        <option value="default" selected>Default</option>
+        <option value="rim">Rim</option>
         <option value="opaque">Opaque</option>
         <option value="translucent" >Translucent</option>
+      </select>
+      &nbsp;
+      <label for="renderMode">Render mode</label>
+      <select id="renderMode">
+        <option value="volume" selected>volume</option>
+        <option value="mip">maximum (MIP)</option>
+        <option value="slices">slices</option>
+        <option value="cinematic-faster" title="Use deferred lighting for faster rendering">cinematic faster</option>
+        <option value="cinematic-better" title="Trace lighting along each ray for more accurate shadows in translucent tissue">cinematic better</option>
       </select>
       &nbsp;
       <button type="button" id="clipBtn">Clip</button>

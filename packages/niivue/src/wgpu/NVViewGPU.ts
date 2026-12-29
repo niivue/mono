@@ -20,6 +20,7 @@ import type { BoxTile } from '@/view/NVBoxEdges'
 import type {
   CinematicDrawing,
   CinematicFrameOptions,
+  CinematicPaqd,
   CinematicTileInput,
 } from '@/view/NVCinematic'
 import type { GlyphBatch } from '@/view/NVFont'
@@ -513,6 +514,7 @@ export default class NVView extends NVViewBase<
     drawn: CinematicDrawing | null,
     opts: CinematicFrameOptions,
     overlay: GPUTexture | null,
+    paqd: CinematicPaqd<GPUTexture> | null,
     overlayVersion: number,
   ): boolean {
     ctx.cinematicEncoder = ctx.device.createCommandEncoder()
@@ -523,6 +525,7 @@ export default class NVView extends NVViewBase<
       drawn,
       opts,
       overlay,
+      paqd,
       overlayVersion,
     )
   }

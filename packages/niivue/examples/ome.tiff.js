@@ -93,6 +93,25 @@ const SAMPLES = [
     note: 'A zipped TIFF saved by ImageJ, which keeps channels and voxel size in its own text block.',
   })),
   {
+    label: 'ImageJ .tif: brain MRI, 54 slices (2.6 MB)',
+    url: 'https://data.niivue.com/formats/chris_PD.tif',
+    credit: 'Chris Rorden, proton density MRI (CC BY-NC 4.0)',
+    note: 'An uncompressed, unzipped ImageJ stack, with its voxel size in mm.',
+  },
+  {
+    label: 'Zeiss LSM: PC3 cell, 3 channels, 10 slices (8.5 MB)',
+    url: 'https://data.niivue.com/formats/pc3-cell.lsm',
+    credit: 'Joanna W. Pylvänäinen: doi.org/10.5281/zenodo.14771563 (MIT)',
+    note: 'A confocal stack of one cancer cell. The LSM header gives the voxel size and channel names.',
+  },
+  {
+    label: 'Zeiss LSM: Arabidopsis root, 38 slices (33 MB)',
+    url: 'https://data.niivue.com/formats/arabidopsis-root.lsm',
+    credit:
+      'Zhihai Chi, Ambrose Chris: doi.org/10.5281/zenodo.15839799 (CC BY 4.0)',
+    note: 'One 12-bit channel: BRK1-YFP at the cell edges.',
+  },
+  {
     label: 'Zeiss LSM: cells with five dyes, 28 wavelengths (2.9 MB)',
     url: 'https://data.niivue.com/microscopy/cells-spectral.lsm',
     credit:

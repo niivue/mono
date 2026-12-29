@@ -22,7 +22,7 @@ Status:
 | basic.multiplanar | Ported | vox.basic | |
 | view *(unlinked)* | Ported | vox.basic | |
 | clone.multiplanar *(unlinked)* | Dropped | | `cloneVolume()` not planned |
-| test_images | Partial | vox.basic, docs:loading | NRRD, FIB and CACTUS samples not shown |
+| test_images | Partial | vox.basic, web.extras, docs:loading | FIB and CACTUS samples not shown |
 | complex | Ported | vox.basic | real part, as 0.6 |
 | fixedsize | No demo | | Fixed-size canvas |
 | afni | Partial | vox.modulate (Format: AFNI) | HEAD/BRIK loads; 4D AFNI with graph not shown |

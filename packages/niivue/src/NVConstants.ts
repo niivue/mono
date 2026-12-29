@@ -60,7 +60,7 @@ export enum DRAG_MODE {
  * soft shadows and ambient occlusion, refined over `cinematic.maxFrames`
  * frames. A label volume (resampled onto volume 0's grid when on another) supplies per-label materials;
  * without one, standard overlays draw unlit, and with no overlay either the
- * drawing supplies the labels. A streamed background is traced only under a
+ * drawing supplies the labels. PAQD atlases draw with any but the drawing. A streamed background is traced only under a
  * `'slices'` budget plan, without overlays or labels, and otherwise falls back
  * to COMPOSITE. See `VolumeRenderConfig.cinematic`.
  *
@@ -507,7 +507,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   overlayAlphaBlend: OVERLAY_ALPHA_BLEND.MAX,
   overlayColorBlend: OVERLAY_COLOR_BLEND.ADDITIVE,
   matcap: '',
-  paqdUniforms: [0.01, 0.5, 0.25, 0.4] as [number, number, number, number],
+  paqdUniforms: [0.3, 0.5, 0.5, 1.0] as [number, number, number, number],
   transmittanceCutoff: 0.95,
   renderMode: VOLUME_RENDER_MODE.COMPOSITE,
   layerGradientMode: LAYER_GRADIENT_MODE.CENTRAL,

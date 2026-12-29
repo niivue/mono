@@ -158,3 +158,33 @@ describe('NIfTI pair', () => {
     }
   })
 })
+
+test('an Analyze pair loads with an unknown orientation', async () => {
+  const header = new DataView(new ArrayBuffer(348))
+  header.setInt32(0, 348)
+  for (const [i, d] of [3, 2, 1, 1].entries()) header.setInt16(40 + 2 * i, d)
+  header.setInt16(70, 4) // int16
+  header.setInt16(72, 16)
+  for (const i of [1, 2, 3]) header.setFloat32(76 + 4 * i, i)
+  header.setFloat32(112, 0.5) // SPM's scale
+  // orient and originator, which NIfTI would read as its transform codes.
+  for (const at of [252, 254, 256, 258]) header.setInt16(at, 1)
+  header.setUint8(344, 0x6e) // smin, starting like NIfTI's magic
+  const voxels = Uint8Array.of(0, 1, 1, 0)
+
+  const { hdr, img, isOrientationUnknown } = await read(
+    header.buffer,
+    'a.hdr',
+    voxels.buffer,
+  )
+  expect(isOrientationUnknown).toBe(true)
+  expect([hdr.qform_code, hdr.sform_code, hdr.scl_slope]).toEqual([0, 0, 0.5])
+  expect(hdr.xyzt_units).toBe(16) // ms
+  expect(hdr.affine).toEqual([
+    [1, 0, 0, 0],
+    [0, 2, 0, 0],
+    [0, 0, 3, 0],
+    [0, 0, 0, 1],
+  ])
+  expect([...new Int16Array(img as ArrayBuffer)]).toEqual([1, 256])
+})

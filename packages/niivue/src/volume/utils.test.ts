@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { calculateRAS, vox2mm } from '@/math/NVTransforms'
 import { NiiDataType } from '@/NVConstants'
-import type { NIFTIHeader, NVImage } from '@/NVTypes'
+import type { NIFTI1, NIFTIHeader, NVImage } from '@/NVTypes'
 import {
   makeNiftiHeader as makeMinimalHeader,
   makeMockVolume as makeMinimalVolume,
 } from '@/testing/volumeFixtures'
+import { nii2volume } from './NVVolume'
 import {
   buildPaqdLut256,
   calMinMax,
@@ -25,6 +26,7 @@ import {
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
+  repairAffine,
   residentPickSampler,
   robustDisplayWindow,
   robustMinMax,
@@ -35,6 +37,43 @@ import {
   volumeTR,
   voxelSizeMM,
 } from './utils'
+
+test('nii2volume_ITK2DImage_getsASliceOneVoxelThick', () => {
+  // ITK leaves both the third dim and the slice column 0.
+  const hdr = makeMinimalHeader({
+    dims: [2, 2, 2, 0, 0, 0, 0, 0],
+    pixDims: [1, 2, 3, 0, 0, 0, 0, 0],
+    affine: [
+      [-2, 0, 0, 5],
+      [0, 3, 0, 6],
+      [0, 0, 0, 7],
+      [0, 0, 0, 1],
+    ],
+  })
+  const vol = nii2volume(hdr as NIFTI1, new Float32Array(4))
+  expect(vol.hdr.affine).toEqual([
+    [-2, 0, 0, 5],
+    [0, 3, 0, 6],
+    [0, 0, -1, 7],
+    [0, 0, 0, 1],
+  ])
+  expect([vol.extentsMin[2], vol.extentsMax[2]]).toEqual([6.5, 7.5])
+})
+
+test('repairAffine_NaNs_fallsBackToPixdim', () => {
+  const itkWasm2D = [
+    [-1, -1, NaN, 0],
+    [0, NaN, NaN, 0],
+    [0, NaN, NaN, NaN],
+    [0, 0, 0, 1],
+  ]
+  expect(repairAffine(itkWasm2D, [1, 2, 3, 1])).toEqual([
+    [2, 0, 0, 0],
+    [0, 3, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ])
+})
 
 // ---------------------------------------------------------------------------
 // temporalUnitScale / volumeTR

@@ -205,7 +205,7 @@ Coordinates called millimetres below are in the scene's unit, that of the first 
 Cinematic rendering uses the same `add_overlay` and `set_volume` controls for
 statistical maps, including positive/negative colormaps, thresholds and opacity,
 and still shows them when the background is hidden. Not drawn: statistics mixed
-with a visible label volume (the labels draw), PAQD and streamed overlays,
+with a visible label volume (the labels draw), streamed overlays,
 channel stacks, or anything over a streamed volume (itself traced only under a
 `'slices'` budget plan). The voxel drawing is drawn as labels, unless an overlay or
 label volume is visible.

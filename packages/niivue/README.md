@@ -360,6 +360,10 @@ const nv = new NiiVue({
 
 TIFF, PNG, JPEG, BMP and GIF images open with row 0 at the top (a half turn about x, not a mirror). Drawings and scenes saved on them with an earlier rc no longer line up.
 
+A NIfTI with `qform_code` and `sform_code` both 0 opens with `isOrientationUnknown`: no orientation letters, compass or cube. Set it to `false` to show them.
+
+`volumePaqdUniforms` defaults to `[0.3, 0.5, 0.5, 1]`, as in 0.69.
+
 Unused slide and streaming options were removed:
 
 - `NVSlideSpatialTransform`, `NVSlideOptions.spatialTransform`, `NVSlide.spatialTransform` and `setSpatialTransform` are gone. Nothing read them; place a slide in world space with `setSlidePlane`'s `pixelToWorld`.

@@ -11,7 +11,7 @@ import {
   voxelBoxSize,
 } from '@/drawing/voxelBox'
 import { log } from '@/logger'
-import { calculateRAS } from '@/math/NVTransforms'
+import { calculateRAS, mat4ToArray } from '@/math/NVTransforms'
 import { isPaqd, NiiDataType } from '@/NVConstants'
 import type {
   NIFTI1,
@@ -115,6 +115,40 @@ export function affineColumnSpacing(
     Math.hypot(f[1], f[5], f[9]),
     Math.hypot(f[2], f[6], f[10]),
   ]
+}
+
+/**
+ * Makes an affine drawable. ITK saves 2D images with an all-zero slice column,
+ * which becomes the normal of the other two. A matrix with NaNs, or more columns
+ * missing, holds no usable orientation: like 0.x, use the voxel size alone.
+ */
+export function repairAffine(
+  affine: number[][],
+  pixDims: number[],
+): number[][] {
+  const size = pixDims.slice(1, 4)
+  const k = affineColumnSpacing(affine).indexOf(0)
+  const isUsable = affine.flat().every(Number.isFinite)
+  if (isUsable && k < 0) return affine
+  const column = (c: number) => affine.map((row) => row[c])
+  const normal = vec3.create()
+  if (isUsable) vec3.cross(normal, column((k + 1) % 3), column((k + 2) % 3))
+  if (vec3.length(normal) === 0) {
+    return mat4ToArray(mat4.fromScaling(mat4.create(), size))
+  }
+  vec3.normalize(normal, normal)
+  return affine.map((row, r) =>
+    row.map((v, c) => (c === k && r < 3 ? normal[r] * size[k] : v)),
+  )
+}
+
+/** Gives a header drawable spatial dims, spacing and affine, in place. */
+export function repairGeometry(hdr: NIFTIHeader): void {
+  for (let i = 1; i < 4; i++) {
+    hdr.dims[i] = Math.max(hdr.dims[i], 1)
+    hdr.pixDims[i] = ensureValidNonZero(hdr.pixDims[i])
+  }
+  hdr.affine = repairAffine(hdr.affine, hdr.pixDims)
 }
 
 /**
@@ -1669,6 +1703,55 @@ export function reorientRGBA(
     img2RASstart,
     img2RASstep,
   )
+}
+
+/** Every frame of a volume's native-order voxels in displayed (RAS) order. */
+export function voxelsInDisplayOrder(
+  volume: NVImage,
+  bytesPerVoxel: number,
+  img: ArrayBuffer,
+): ArrayBuffer {
+  const { dimsRAS, img2RASstart, img2RASstep } = volume
+  if (!dimsRAS || !img2RASstart || !img2RASstep) return img
+  if (isIdentityPermutation(volume)) return img
+  const frameBytes = dimsRAS[1] * dimsRAS[2] * dimsRAS[3] * bytesPerVoxel
+  const out = new Uint8Array(img.byteLength)
+  for (let at = 0; at < out.length; at += frameBytes)
+    out.set(
+      reorientRGBA(
+        new Uint8Array(img, at, frameBytes),
+        bytesPerVoxel,
+        dimsRAS,
+        img2RASstart,
+        img2RASstep,
+      ),
+      at,
+    )
+  return out.buffer
+}
+
+/** The header for a volume's voxels in displayed (RAS) order. */
+export function headerInDisplayOrder(
+  volume: NVImage,
+  hdr: NIFTI1 | NIFTI2,
+): NIFTI1 | NIFTI2 {
+  const { dimsRAS, pixDimsRAS } = volume
+  if (!dimsRAS || !pixDimsRAS) return hdr
+  const [, dx, dy, dz] = pixDimsRAS.map(Math.abs)
+  return cloneNiftiHeader(hdr, {
+    dims: [
+      Math.max(3, hdr.dims[0]),
+      ...dimsRAS.slice(1, 4),
+      ...hdr.dims.slice(4),
+    ],
+    pixDims: [1, dx, dy, dz, ...hdr.pixDims.slice(4)],
+    affine: [
+      [dx, 0, 0, 0],
+      [0, dy, 0, 0],
+      [0, 0, dz, 0],
+      [0, 0, 0, 1],
+    ],
+  })
 }
 
 // Own loop: the generic byte loop in extractChunkBytesReoriented is 8-23%

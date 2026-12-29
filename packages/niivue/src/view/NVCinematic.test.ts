@@ -259,7 +259,7 @@ describe('geometry, light and uniforms', () => {
       overlayInfo: [1, 0, 1, 1],
     }
     const out = packMarchParams(args)
-    expect(out.length).toBe(140)
+    expect(out.length).toBe(144)
     expect(Array.from(out.subarray(48, 50))).toEqual([64, 32])
     expect(out[61]).toBe(5)
     expect(Array.from(out.subarray(124, 128))).toEqual([1, 0, 0.5, 0])
@@ -294,11 +294,15 @@ describe('geometry, light and uniforms', () => {
       isBackgroundVisible: false,
       gamma: 1,
       isOverlayOpacityCorrected: true,
+      paqdUniforms: [0.25, 0.5, 0.5, 1],
       background: [0, 0, 0, 1],
     }
     expect(tileKey('k', t)).not.toBe(tileKey('k', { ...t, gamma: 2 }))
     expect(tileKey('k', t)).not.toBe(
       tileKey('k', { ...t, clipPlaneColor: [0.7, 0, 0.7, 0] }),
+    )
+    expect(tileKey('k', t)).not.toBe(
+      tileKey('k', { ...t, paqdUniforms: [0, 0.5, 0.5, 1] }),
     )
     const out = tileMarchParams(
       t,
@@ -308,6 +312,7 @@ describe('geometry, light and uniforms', () => {
       VOLUME_DEFAULTS.cinematic,
       [1, 0, 0.5, 9],
       false,
+      true,
     )
     expect(Array.from(out.subarray(48, 50))).toEqual([64, 32])
     expect(out[61]).toBe(3)
@@ -321,6 +326,7 @@ describe('geometry, light and uniforms', () => {
       Math.fround(0.7),
       Math.fround(0.2),
     ])
+    expect(Array.from(out.subarray(140, 144))).toEqual([0.25, 0.5, 0.5, 1])
   })
 
   test('clipTintOnlyForNegativeAlpha', () => {

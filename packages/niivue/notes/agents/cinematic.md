@@ -5,7 +5,7 @@ Moved from `packages/niivue/AGENTS.md`; read it when working on cinematic (path-
 ## Cinematic render mode
 
 `volumeRenderMode = VOLUME_RENDER_MODE.CINEMATIC` (3): progressive path
-tracing of volumes[0] plus one label volume, standard overlays or the drawing, in the render tiles of both
+tracing of volumes[0] plus the drawing, or PAQD atlases with one label volume or standard overlays, in the render tiles of both
 view tile loops. Settings: `model.volume.cinematic` (`CinematicOptions`,
 defaults in `VOLUME_DEFAULTS.cinematic`), controller `volumeCinematic` (setter
 merges a partial object), constructor `volumeCinematic`, saved in NVD with the
@@ -110,7 +110,7 @@ tile, while other modes keep its cut-outs. `normalize` is ignored.
 whole-volume, so it waits for a drag's end (`isHeld`) and never touches the
 intensities.
 
-**Standard overlays:** without a visible label, PAQD or streamed overlay
+**Standard overlays:** without a visible label or streamed overlay
 (`canUseCinematicOverlays`), both cinematic
 renderers borrow `volumeRenderer.overlayTexture`, whose prep path owns
 registration, colormaps, asymmetric thresholds, opacity, visibility and stack
@@ -127,12 +127,17 @@ casts shadows. The view bumps `_cinematicOverlayVersion` after
 stack/affine updates so an in-place texture rewrite restarts accumulation; the
 cinematic renderer never frees the borrowed texture.
 
+**PAQD:** the atlases are a second layer of the same march
+(`marchLayer`), after the standard overlays, from the classic renderer's own
+textures (`CinematicPaqd`) with `volumePaqdUniforms`. It also draws with a label
+volume.
+
 **Opacity:** `volumeOpacityCorrection` scales the extinction, in the march
 (`lighting.y`) and the extinction pass (a longer reference step).
 
 **Limits:** not drawn, with one `log.warn`: standard overlays mixed with a
 visible label volume (the label volume draws alone), and any visible
-PAQD, streamed or second label overlay (all standard overlays omitted).
+streamed or second label overlay (all standard overlays omitted).
 Channel stacks draw no overlays. A streamed background is traced only under a
 `'slices'` budget plan, from its whole-volume floor (`renderFloorVolume`) at the
 streamed volume's own `frac2mm`, without overlays, labels or the drawing; with

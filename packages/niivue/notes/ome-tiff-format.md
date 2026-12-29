@@ -173,7 +173,7 @@ palette entry when the file states none. A lone channel with no colour is gray.
 - **Contiguous ImageJ stacks** (every plane behind one IFD, as tifffile's
   `truncate` writes) are refused rather than read as one plane.
 - **LSM:** real files tested are uncompressed; LZW, float and predictor quirks
-  are tested on synthetic files. Not handled: channel colours and names, and
+  are tested on synthetic files. Not handled: channel colours, and
   files over 4 GB (wrapped strip offsets). Each channel decodes the whole
   planar image, so loading every channel decodes it once per channel.
 - **Deflate uses `DecompressionStream`**, so that one path is not reachable from

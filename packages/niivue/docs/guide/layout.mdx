@@ -126,11 +126,13 @@ nv.sliceAlignment = 'image' // default: 'world'
 
 ## Images without an orientation
 
-A picture, a TIFF or an OME-Zarr that states no anatomical orientation shows no
+A picture, a TIFF, an Analyze 7.5 pair, a NIfTI with `qform_code` and
+`sform_code` 0, or an OME-Zarr that states no anatomical orientation shows no
 edge letters, compass or orientation cube while it is the background. Your
-settings are kept, so they return with a background that has one. If you give
-such an image an anatomical affine, call
-`setVolume(0, { isOrientationUnknown: false })`.
+settings are kept, so they return with a background that has one. Saved as
+NIfTI, such an image is stored as displayed, with both codes 0. If you give it
+an anatomical affine, call `setVolume(0, { isOrientationUnknown: false })`, or
+saving drops that affine.
 
 ## Mosaics
 

@@ -255,9 +255,9 @@ const expected: Record<string, Record<string, unknown>> = {
     dims: [3, 4, 3, 2, 0, 0, 0, 0],
     pixDims: [1, 1, 1, 1, 1, 0, 0, 0],
     affine: [
-      [0, 0, -1, 1],
-      [-1, 0, 0, 0.5],
-      [0, -1, 0, 0],
+      [0, 0, -1, 0],
+      [-1, 0, 0, 1],
+      [0, -1, 0, 0.5],
       [0, 0, 0, 1],
     ],
     datatypeCode: 512,
@@ -272,9 +272,9 @@ const expected: Record<string, Record<string, unknown>> = {
     dims: [3, 4, 3, 2, 0, 0, 0, 0],
     pixDims: [1, 1.5, 2, 3, 1, 0, 0, 0],
     affine: [
-      [0, 0, -1.5, 1.5],
-      [-2, 0, 0, 1],
-      [0, -3, 0, 0],
+      [0, 0, -3, 0],
+      [-1.5, 0, 0, 1.5],
+      [0, -2, 0, 1],
       [0, 0, 0, 1],
     ],
     datatypeCode: 2,
@@ -553,6 +553,51 @@ describe('volume reader headers', () => {
     expect(ranked.hdr.affine).toEqual(want)
   })
 
+  test('mha reads ASCII voxels and colour channels', async () => {
+    const text = [
+      'ObjectType = Image',
+      'NDims = 2',
+      'DimSize = 2 1',
+      'ElementSpacing = 1 1',
+      'BinaryData = False',
+      'BinaryDataByteOrderMSB = True',
+      'ElementType = MET_SHORT',
+      'ElementDataFile = LOCAL',
+      '-1 258\n',
+    ].join('\n')
+    const gray = await mha.read(enc.encode(text).buffer as ArrayBuffer)
+    expect([...new Int16Array(gray.img as ArrayBuffer)]).toEqual([-1, 258])
+    const rgb = text
+      .replace('MET_SHORT', 'MET_UCHAR\nElementNumberOfChannels = 3')
+      .replace('-1 258', '1 2 3 4 5 6')
+    const color = await mha.read(enc.encode(rgb).buffer as ArrayBuffer)
+    expect(color.hdr.datatypeCode).toBe(128)
+    expect([...new Uint8Array(color.img as ArrayBuffer)]).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ])
+  })
+
+  test.each([
+    2, -1,
+  ])('mhd skips a data file prefix: HeaderSize %d', async (n) => {
+    const text = [
+      'ObjectType = Image',
+      'DimSize = 2 1',
+      `HeaderSize = ${n}`,
+      'ElementType = MET_UCHAR',
+      'ElementDataFile = a.raw\n',
+    ].join('\n')
+    const { img } = await mha.read(
+      enc.encode(text).buffer as ArrayBuffer,
+      'a.mhd',
+      Uint8Array.of(99, 98, 1, 2).buffer,
+    )
+    expect([...new Uint8Array(img as ArrayBuffer)]).toEqual([1, 2])
+    // Short embedded voxels: the header must not make up the difference.
+    const short = enc.encode(`${text.replace('a.raw', 'LOCAL')}1`)
+    expect(mha.read(short.buffer as ArrayBuffer)).rejects.toThrow('truncated')
+  })
+
   test('mha reads a 2D TransformMatrix as NDims x NDims', async () => {
     const { hdr } = await readMhaSpatial(
       ['TransformMatrix = 0 1 1 0', 'Offset = 10 20'],
@@ -588,4 +633,24 @@ test('a Fortran-ordered npy opens as its C-ordered twin', async () => {
   const f = await npy.read(npyFile('<i8', new BigInt64Array(fOrder), 'True'))
   expect(f.hdr.dims).toEqual(c.hdr.dims)
   expect([...new BigInt64Array(f.img as ArrayBuffer)]).toEqual(cOrder)
+})
+
+test('mif: a detached header without END reads its data file from the offset', async () => {
+  const head = (type: string, file: string) =>
+    concat(
+      enc.encode(
+        `mrtrix image\ndim: 3,1,1\nvox: 1,1,1\nlayout: +0,+1,+2\ndatatype: ${type}\nfile: ${file}\n`,
+      ),
+    )
+  const voxels = async (type: string, file: string, data: number[]) => {
+    const paired = concat(new Uint8Array(data))
+    const { img } = await mif.read(head(type, file), 'a.mih', paired)
+    return [...new Uint8Array(img as ArrayBuffer)]
+  }
+  expect(await voxels('UInt8', 'a.dat 2', [91, 92, 7, 8, 9])).toEqual([7, 8, 9])
+  expect(
+    await voxels('UInt8', 'a.dat 0\nfile: a.dat 3', [1, 2, 3, 4, 5, 6]),
+  ).toEqual([1, 2, 3])
+  expect(await voxels('Bit', 'a.dat', [0b10100000])).toEqual([1, 0, 1])
+  await expect(voxels('UInt8', 'a.dat', [7])).rejects.toThrow('truncated')
 })

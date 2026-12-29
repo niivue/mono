@@ -1,16 +1,17 @@
-import NiiVue from '../src/index.ts'
+import NiiVue, { VOLUME_RENDER_MODE } from '../src/index.ts'
 import { bindCommonControls } from './displayControls.js'
 
 const aboutBtn = document.getElementById('aboutBtn')
 const clipBtn = document.getElementById('clipBtn')
 const gl1 = document.getElementById('gl1')
 const paqdSelect = document.getElementById('paqdSelect')
+const renderMode = document.getElementById('renderMode')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
 paqdSelect.onchange = function () {
   const _index = this.selectedIndex
   /** @type {[number, number, number, number]} */
-  let paqdUniforms = [0.2, 0.7, 0.9, 0.4]
+  let paqdUniforms = [0.3, 0.5, 0.5, 1.0]
   switch (this.value) {
     case 'rim':
       paqdUniforms = [0.2, 0.7, 0.9, 0.4]
@@ -24,6 +25,19 @@ paqdSelect.onchange = function () {
   }
   nv1.volumePaqdUniforms = paqdUniforms
   nv1.updateGLVolume()
+}
+const RENDER_MODES = {
+  volume: VOLUME_RENDER_MODE.COMPOSITE,
+  mip: VOLUME_RENDER_MODE.MAXIMUM,
+  slices: VOLUME_RENDER_MODE.SLICES,
+  'cinematic-faster': VOLUME_RENDER_MODE.CINEMATIC,
+  'cinematic-better': VOLUME_RENDER_MODE.CINEMATIC,
+}
+renderMode.onchange = () => {
+  nv1.volumeCinematic = {
+    isDeferredLighting: renderMode.value === 'cinematic-faster',
+  }
+  nv1.volumeRenderMode = RENDER_MODES[renderMode.value]
 }
 clipBtn.onclick = () => {
   if (nv1.getClipPlaneDepthAziElev()[0] >= 1.0) {
@@ -75,3 +89,4 @@ nv1.isColorbarVisible = true
 nv1.setVolume(0, { isColorbarVisible: false })
 nv1.setVolume(1, { isColorbarVisible: false })
 paqdSelect.onchange()
+renderMode.onchange() // a reload can restore the menu's choice

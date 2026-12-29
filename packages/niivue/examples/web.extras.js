@@ -8,9 +8,42 @@ const fontSlide = document.getElementById('fontSlide')
 const gl1 = document.getElementById('gl1')
 const mat2Select = document.getElementById('mat2Select')
 const matSelect = document.getElementById('matSelect')
+const status = document.getElementById('status')
 const volumeSelect = document.getElementById('volumeSelect')
 const webgpuCheck = document.getElementById('webgpuCheck')
 
+// Volumes grouped by file format. Header-only files list their data file second.
+// ome.tiff.html has the TIFF and LSM samples.
+const DATA_BASE = 'https://data.niivue.com/'
+const FORMATS = {
+  'NIfTI (.nii.gz)': [], // filled from the manifest
+  'NIfTI pair (.hdr .img)': [['formats/chris_t1.hdr', 'formats/chris_t1.img']],
+  'AFNI (.HEAD .BRIK)': [
+    ['formats/chris_t2+orig.HEAD', 'formats/chris_t2+orig.BRIK.gz'],
+  ],
+  'BrainVoyager (.vmr .v16)': [
+    ['formats/chris_t1.vmr'],
+    ['formats/chris_t2.v16'],
+  ],
+  'DSI Studio (.fz)': [['HCD1464653.qsdr.fz']],
+  'ECAT7 (.v)': [['formats/chris_t1.v']],
+  'FreeSurfer (.mgz)': [['formats/chris_t1.mgz']],
+  'ITK-Wasm (.iwi.cbor)': [['formats/chris_PD.iwi.cbor']],
+  'MetaImage (.mha .mhd)': [
+    ['formats/chris_t1.mha'],
+    ['formats/chris_MRA.mhd', 'formats/chris_MRA.zraw'],
+  ],
+  'MRtrix (.mif .mih)': [
+    ['formats/chris_PD.mif'],
+    ['formats/chris_t1.mih', 'formats/chris_t1.dat'],
+  ],
+  'NRRD (.nrrd .nhdr)': [
+    ['formats/chris_t2.nrrd'],
+    ['formats/chris_PD.nhdr', 'formats/chris_PD.raw.gz'],
+  ],
+  'NumPy (.npy .npz)': [['formats/chris_t1.npy'], ['formats/chris_t2.npz']],
+  'Picture (.jpg .png)': [['rgb_bmp.jpg'], ['gray_bmp.png']],
+}
 // Load from the community asset repositories rather than bundling.
 // All four base URLs below serve a `manifest.json` listing available
 // files, plus the files themselves.
@@ -68,11 +101,38 @@ await nv1.attachToCanvas(gl1)
 nv1.setClipPlane([0, 180, 20])
 await nv1.loadVolumes([{ url: '/volumes/mni152.nii.gz' }])
 // --- Volumes -------------------------------------------------------
-await populateFromManifest(volumeSelect, VOLUME_BASE, 'volume')
+let shownOption = volumeSelect.selectedOptions[0]
 volumeSelect.onchange = async () => {
-  await nv1.removeAllVolumes()
-  const base = VOLUME_BASE + volumeSelect.value
-  await nv1.addVolume({ url: `${base}` })
+  const option = volumeSelect.selectedOptions[0]
+  const url = option.value
+  volumeSelect.disabled = true // so a slow download cannot replace a later choice
+  try {
+    await nv1.loadVolumes([{ url, urlImageData: option.dataset.imageData }])
+    shownOption = option
+    status.textContent = url
+  } catch (err) {
+    shownOption.selected = true
+    status.textContent = `Could not load ${url}: ${err.message}`
+  } finally {
+    volumeSelect.disabled = false
+  }
+}
+for (const [label, files] of Object.entries(FORMATS)) {
+  const group = document.createElement('optgroup')
+  group.label = label
+  for (const [file, imageData] of files) {
+    const opt = new Option(file.split('/').pop(), DATA_BASE + encodeURI(file))
+    if (imageData) opt.dataset.imageData = DATA_BASE + encodeURI(imageData)
+    group.appendChild(opt)
+  }
+  volumeSelect.appendChild(group)
+}
+const niftiGroup = volumeSelect.querySelector('optgroup')
+try {
+  for (const file of await fetchManifest(VOLUME_BASE))
+    niftiGroup.appendChild(new Option(file, VOLUME_BASE + file))
+} catch (err) {
+  console.error(`Could not load volume manifest from ${VOLUME_BASE}:`, err)
 }
 // --- Fonts ---------------------------------------------------------
 // setFontFromUrl({ atlas, metrics }) fetches the PNG + JSON pair and

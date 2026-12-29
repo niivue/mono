@@ -22,9 +22,9 @@ import {
   cloneNiftiHeader,
   complexRealPart,
   dimsForFrames,
-  ensureValidNonZero,
   framesInImage,
   initVolumeGeometry,
+  repairGeometry,
   resolveFrame4DCount,
   swapToNativeEndian,
   toTypedViewOrU8,
@@ -235,7 +235,12 @@ async function streamVolume(
     )
     return isMgh
       ? { hdr, img, labelTable: mgh.settleLabels(hdr, img, tail) }
-      : { hdr, img }
+      : {
+          hdr,
+          img,
+          isOrientationUnknown:
+            headerOf === nii.readHeader && nii.isUnoriented(hdr),
+        }
   } catch (e) {
     if (e instanceof VolumeTooLargeError) throw e
     log.debug(`streamed load failed; reading the whole file`, e)
@@ -532,6 +537,7 @@ export function nii2volume(
     hdr = converted.hdr
     img = converted.img
   }
+  repairGeometry(hdr)
   const { extentsMin, extentsMax } = calculateWorldExtents(
     hdr.dims.slice(1, 4),
     new Float32Array(hdr.affine.flat()),
@@ -541,10 +547,6 @@ export function nii2volume(
   }
   if (!Number.isFinite(hdr.scl_slope) || hdr.scl_slope === 0.0) {
     hdr.scl_slope = 1.0
-  }
-  for (let i = 1; i < 4; i++) {
-    hdr.dims[i] = Math.max(hdr.dims[i], 1)
-    hdr.pixDims[i] = ensureValidNonZero(hdr.pixDims[i])
   }
   // Compute total 4D frames from header (handles 5D/6D by multiplying dims 4-6)
   const nTotalFrame4D = [4, 5, 6].reduce(

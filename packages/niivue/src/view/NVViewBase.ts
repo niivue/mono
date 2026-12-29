@@ -32,6 +32,7 @@ import { type BoxTile, packBoxEdges } from '@/view/NVBoxEdges'
 import {
   type CinematicDrawing,
   type CinematicFrameOptions,
+  type CinematicPaqd,
   type CinematicTileInput,
   canUseCinematicOverlays,
   cinematicDrawing,
@@ -363,6 +364,7 @@ export abstract class NVViewBase<
     drawn: CinematicDrawing | null,
     opts: CinematicFrameOptions,
     overlay: TTex | null,
+    paqd: CinematicPaqd<TTex> | null,
     overlayVersion: number,
   ): boolean
   protected abstract _tileRect(ltwh: number[]): number[]
@@ -945,13 +947,17 @@ export abstract class NVViewBase<
           cinematicLabels = findLabelVolume(volumes)
           drawnLabels = cinematicDrawing(md, volumes)
         }
-        const useOverlays =
-          !isStreamed &&
-          !this._isChannelStack(volumes) &&
-          canUseCinematicOverlays(volumes)
+        const canLayer = !isStreamed && !this._isChannelStack(volumes)
+        const useOverlays = canLayer && canUseCinematicOverlays(volumes)
+        const { paqdTexture, paqdLutTexture } = this.volumeRenderer
+        const paqd =
+          canLayer && paqdTexture && paqdLutTexture
+            ? { tex: paqdTexture, lut: paqdLutTexture }
+            : null
         const overlay = useOverlays ? this.volumeRenderer.overlayTexture : null
         hasCinematicOverlay =
-          !!overlay && volumes.slice(1).some((v) => drawnOpacity(v) > 0)
+          !!paqd ||
+          (!!overlay && volumes.slice(1).some((v) => drawnOpacity(v) > 0))
         isCinematic = this._prepareCinematic(
           pass,
           traced,
@@ -967,6 +973,7 @@ export abstract class NVViewBase<
             frac2mm: base.frac2mm,
           },
           overlay,
+          paqd,
           this._cinematicOverlayVersion,
         )
         isCinematicBackgroundVisible =
@@ -976,11 +983,14 @@ export abstract class NVViewBase<
         }
         if (
           !useOverlays &&
-          volumes.slice(1).filter(isVolumeDrawn).length >
-            (cinematicLabels ? 1 : 0)
+          volumes
+            .slice(1)
+            .filter(
+              (v) => isVolumeDrawn(v) && !(paqd && NVConstants.isPaqd(v.hdr)),
+            ).length > (cinematicLabels ? 1 : 0)
         ) {
           this._warnCinematic(
-            'overlays not drawn: cinematic draws standard overlays or one label volume, not a mix, PAQD, a channel stack, or anything on a streamed volume',
+            'overlays not drawn: cinematic draws standard overlays or one label volume (not both), plus PAQD atlases, but no channel stack and nothing on a streamed volume',
           )
         }
       }
@@ -1231,6 +1241,7 @@ export abstract class NVViewBase<
               isBackgroundVisible: isCinematicBackgroundVisible,
               gamma: md.scene.gamma,
               isOverlayOpacityCorrected: md.volume.isOverlayOpacityCorrected,
+              paqdUniforms: md.volume.paqdUniforms,
               background: md.scene.backgroundColor,
             })
           }

@@ -1,3 +1,18 @@
+## 1.0.0-rc.373 (2026-12-29)
+
+### Features
+
+- **niivue:** checkerboard comparison of two volumes ([#1102](https://github.com/niivue/mono/pull/1102), [#1099](https://github.com/niivue/mono/issues/1099))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.371
+- Updated uikit to 1.0.0-rc.267
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.372 (2026-12-29)
 
 ### Features

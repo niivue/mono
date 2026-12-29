@@ -1,3 +1,14 @@
+## 1.0.0-rc.369 (2026-12-29)
+
+### Fixes
+
+- **niivue:** 1.0 closeout issues ([#1100](https://github.com/niivue/mono/pull/1100))
+
+### Thank You
+
+- Chris Rorden
+- Claude Opus 5.6
+
 ## 1.0.0-rc.368 (2026-12-28)
 
 ### Features
